@@ -27,6 +27,8 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
       - name: Build
         run: dotnet build tests/EasyEcs.UnitTest --configuration Release --framework ${{ matrix.framework }}
       - name: Test
@@ -42,14 +44,18 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
       - name: Restore
         run: dotnet restore
       - name: Build
         run: dotnet build --no-restore --configuration Release
       - name: Every generated job is inlined by its runner (tools/perf/inlining.sh; the JIT inlines no method of more than 32 IL locals)
         run: tools/perf/inlining.sh --no-build
-      - name: Pack (verify the package builds)
-        run: dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
+      - name: Pack (verify the package builds and carries linux-x64's mimalloc)
+        run: |
+          dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
+          unzip -l artifacts/EasyEcs.*[0-9].nupkg | grep -q 'runtimes/linux-x64/native/libmimalloc.so'
       - name: Run the samples (the deterministic ones must print their README's expected output)
         env:
           DOTNET_RUN_OPTIONS: --no-build
@@ -77,7 +83,8 @@ jobs:
           fi
 
   arm64:
-    # Every vector form must run on ARM64 (NEON); the 128-bit paths are tested here on real AdvSimd hardware.
+    # Every vector form must run on ARM64 (NEON); the 128-bit paths are tested here on real AdvSimd hardware. No mimalloc
+    # is built here: the whole suite runs on the pinned heap, the fallback of a runtime the package carries no library for.
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7

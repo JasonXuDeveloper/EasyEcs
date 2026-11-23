@@ -59,6 +59,9 @@ jobs:
             10.0.x
             11.0.x
 
+      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
+
       - name: Build and test the bumped version
         run: |
           dotnet build --configuration Release
@@ -97,12 +100,16 @@ jobs:
             10.0.x
             11.0.x
 
+      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
+
       - name: Pack
         run: |
           dotnet build src/EasyEcs.Core/EasyEcs.Core.csproj --configuration Release
           dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
           dotnet pack templates/EasyEcs.Templates/EasyEcs.Templates.csproj --configuration Release --output artifacts
           ls artifacts/EasyEcs.$VERSION.nupkg artifacts/EasyEcs.Templates.$VERSION.nupkg
+          unzip -l artifacts/EasyEcs.$VERSION.nupkg | grep -q 'runtimes/linux-x64/native/libmimalloc.so' # the native columns' library
 
       - name: NuGet login (Trusted Publishing)
         id: nuget
