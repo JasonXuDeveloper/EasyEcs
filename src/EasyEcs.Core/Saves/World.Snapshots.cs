@@ -43,8 +43,13 @@ public sealed partial class World
                 Meta.AsSpan(0, _nextId).CopyTo(snapshot.Meta);
                 snapshot.NextId = _nextId;
                 snapshot.TypesRemoved = TypesRemoved;
-                Fit(ref snapshot.FreeIds, _freeIdCount);
-                _freeIds.AsSpan(0, _freeIdCount).CopyTo(snapshot.FreeIds);
+                if (snapshot.FreeIds.Length < _freeIdCount)
+                {
+                    snapshot.FreeIds.Retire();
+                    snapshot.FreeIds = NativeArray<int>.Allocate(snapshot.Native, Math.Max(_freeIdCount, snapshot.FreeIds.Length * 2));
+                }
+
+                _freeIds.AsSpan(0, _freeIdCount).CopyTo(snapshot.FreeIds.AsSpan());
                 snapshot.FreeCount = _freeIdCount;
                 snapshot.EntityCount = _entityCount;
             }
@@ -54,7 +59,8 @@ public sealed partial class World
             // Writes from here on are newer than the copies: the next capture into the snapshot or restore from it
             // copies only what they wrote, though no update moved the tick between.
             ulong synced = ++_changeTick;
-            for (int i = 0; i < tables.Length; i++) snapshot.Tables[i] = tables[i].Capture(snapshot.Tables[i], synced, Rewrites, same);
+            for (int i = 0; i < tables.Length; i++) snapshot.Tables[i] = tables[i].Capture(snapshot.Tables[i], snapshot.Native, synced, Rewrites, same);
+            snapshot.Native.FreeRetired(); // the copies' blocks a capture replaced: nothing reads them
             snapshot.TableCount = tables.Length;
             Synced(snapshot);
 
@@ -158,7 +164,12 @@ public sealed partial class World
                 _nextId = used;
                 // Ids recorded free, then ids first used after the capture; LIFO takes the recorded ones first.
                 int free = snapshot.FreeCount + (used - snapshot.NextId);
-                if (_freeIds.Length < free) _freeIds = new int[Math.Max(swap ? Math.Max(free, _freeIds.Length * 2) : free, Meta.Length)]; // as long as the records
+                if (_freeIds.Length < free)
+                {
+                    _freeIds.Retire(); // outside passes: freed below
+                    _freeIds = NativeArray<int>.Allocate(Native, Math.Max(swap ? Math.Max(free, _freeIds.Length * 2) : free, Meta.Length)); // as long as the records
+                }
+
                 for (int id = used - 1, i = 0; id >= snapshot.NextId; id--, i++) _freeIds[i] = id;
                 snapshot.FreeIds.AsSpan(0, snapshot.FreeCount).CopyTo(_freeIds.AsSpan(used - snapshot.NextId));
                 _freeIdCount = free;

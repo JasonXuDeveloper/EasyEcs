@@ -152,7 +152,7 @@ public sealed partial class World
         if (_dirty.Length > 8) _dirty = new Archetype[8]; // dense tables: none is dirty
         _passCounts = [];
         int free = Math.Max(64, (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)_freeIdCount), int.MaxValue));
-        if (free < _freeIds.Length) Array.Resize(ref _freeIds, free);
+        if (free < _freeIds.Length) _freeIds = _freeIds.Resized(Native, free);
 
         _saveBuffer = null;
         _saveTypes = [];

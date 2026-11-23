@@ -129,9 +129,9 @@ public readonly ref struct MaybeColumn<T> where T : struct, IComponent
         _start = meta.Slot;
         if (column < 0) return;
         _first = ref Unsafe.Add(ref table.Data<T>(column), _start);
-        if (table.Bits(column) is { } bits)
+        if (table.Bits(column) is { IsNull: false } bits)
         {
-            _present = ref MemoryMarshal.GetArrayDataReference(bits);
+            _present = ref bits.Ref0;
             _words = bits.Length;
         }
         if (write && default(T) is ITracked) (_table, _tick) = (table, world.ChangeTick);

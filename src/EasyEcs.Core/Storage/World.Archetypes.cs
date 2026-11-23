@@ -417,11 +417,7 @@ public sealed partial class World
 
     private void ClearArchetypes()
     {
-        var all = _allArchetypes;
-        for (int i = 0; i < all.Length; i++)
-            Array.Clear(all[i].Slots);
-
-        _archetypes.Clear();
+        _archetypes.Clear(); // the tables' blocks were retired (Archetype.RetireColumns): Dispose frees them next
         _groupedTables.Clear();
         _prefabTables?.Clear();
         _allArchetypes = Array.Empty<Archetype>();

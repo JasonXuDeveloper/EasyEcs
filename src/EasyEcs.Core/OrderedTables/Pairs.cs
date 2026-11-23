@@ -725,7 +725,7 @@ internal sealed class PairState
         int count = table.Count, words = (count + 63) >> 6;
         if (into.Length < words) into = new ulong[Math.Max(words, into.Length * 2)]; // warm-up only
         bool tombstones = count != table.AliveCount;
-        ref EntityId slots = ref MemoryMarshal.GetArrayDataReference(table.Slots);
+        ref EntityId slots = ref table.Slots.Ref0;
         for (int w = 0; w < words; w++)
         {
             ulong bits = RowFilter.RowMask(w, count);
@@ -1832,7 +1832,7 @@ internal sealed class PairState
                 var nan = Vector128<float>.Zero;
                 for (int row = w * size, end = Math.Min(row + size, count); row < end; row++)
                 {
-                    if (present != null && ((present[row >> 6] >> row) & 1) == 0) continue; // shift is mod 64
+                    if (!present.IsNull && ((present[row >> 6] >> row) & 1) == 0) continue; // shift is mod 64
                     var point = TOrder.Point(in Unsafe.Add(ref row0, row)).AsVector128();
                     low = Vector128.MinNative(low, point);
                     high = Vector128.MaxNative(high, point);

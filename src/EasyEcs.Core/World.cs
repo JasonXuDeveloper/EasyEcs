@@ -17,7 +17,7 @@ public sealed partial class World : IDisposable
 
     // Next never-used id, and recycled ids (LIFO, so hot ids stay hot and arrays stay bounded by peak population).
     private int _nextId;
-    private int[] _freeIds; // as long as Meta (all destroyed at once), so destroys grow nothing: Grow keeps it so
+    private NativeArray<int> _freeIds; // a block of Native's, as long as Meta (all destroyed at once), so destroys grow nothing: Grow keeps it so
     private int _freeIdCount;
     private int _entityCount;
 
@@ -43,9 +43,10 @@ public sealed partial class World : IDisposable
         _options = options ?? new WorldOptions();
         Meta = AllocateMeta(Math.Max(1, _options.InitialEntityCapacity), true);
         HugePages.Populate(Meta); // the initial capacity is a reservation: its records written without a fault per page
-        _freeIds = new int[Meta.Length]; // destroying what the initial capacity made room for grows nothing either
-        HugePages.Populate(_freeIds);
+        _freeIds = NativeArray<int>.Allocate(Native, Meta.Length, true); // destroying what the initial capacity made room for grows nothing either
+        _freeIds.Populate();
         _queryLookup = _queryCache.GetAlternateLookup<QueryLookup>();
+        _columnSpares = new ColumnSpares(Native);
         _emptyArchetype = GetOrCreateArchetype(default);
         ArgumentOutOfRangeException.ThrowIfNegative(_options.DestroyLogCapacity, nameof(options));
         if (_options.DestroyLogCapacity > 0) _destroyLog = new DestroyRecord[_options.DestroyLogCapacity];
@@ -465,7 +466,7 @@ public sealed partial class World : IDisposable
     {
         var archetype = meta.Archetype;
         int slot = meta.Slot;
-        if (_freeIdCount == _freeIds.Length) Array.Resize(ref _freeIds, _freeIds.Length * 2);
+        if (_freeIdCount == _freeIds.Length) _freeIds = _freeIds.Resized(Native, _freeIds.Length * 2);
         ReleaseRecord(ref meta, id, archetype);
         archetype.ReleaseBuffers(slot, 1);
         RemoveRow(archetype, slot);
@@ -538,7 +539,7 @@ public sealed partial class World : IDisposable
     {
         int count = archetype.Count;
         if (_freeIds.Length < _freeIdCount + count)
-            Array.Resize(ref _freeIds, (int)BitOperations.RoundUpToPowerOf2((uint)(_freeIdCount + count)));
+            _freeIds = _freeIds.Resized(Native, (int)BitOperations.RoundUpToPowerOf2((uint)(_freeIdCount + count)));
         var rows = archetype.Slots.AsSpan(0, count);
         for (int k = 0; k < count; k++)
         {
@@ -667,8 +668,8 @@ public sealed partial class World : IDisposable
         // destroying what a reservation made room for grows nothing. 4 bytes per id beside the record's 16.
         if (_freeIds.Length < capacity)
         {
-            Array.Resize(ref _freeIds, capacity);
-            if (prefault) HugePages.Populate(_freeIds);
+            _freeIds = _freeIds.Resized(Native, capacity);
+            if (prefault) _freeIds.Populate();
         }
         var indexes = _indexes;
         for (int i = 0; i < indexes.Length; i++) indexes[i]?.Reserve(capacity);
