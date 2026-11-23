@@ -57,13 +57,14 @@ public sealed class MarkedRows
         if (shift != 0 && lanes >> (64 - shift) is var high and not 0) Put(table, word + 1, high);
     }
 
-    private void Put(Archetype table, int word, ulong bits)
+    private unsafe void Put(Archetype table, int word, ulong bits)
     {
+        // _bits is as long as _tables and _words (grown with them): an index below _count needs no range check.
         if (bits == 0) return;
         int last = _count - 1;
         if (last >= 0 && _words[last] == word && ReferenceEquals(_tables[last], table))
         {
-            _bits[last] |= bits;
+            _bits.Data[last] |= bits;
             return;
         }
 
@@ -77,7 +78,7 @@ public sealed class MarkedRows
 
         _tables[_count] = table;
         _words[_count] = word;
-        _bits[_count++] = bits;
+        _bits.Data[_count++] = bits;
     }
 
     /// <summary>
@@ -104,7 +105,7 @@ public sealed class MarkedRows
 
     internal int Word(int i) => _words[i];
 
-    internal ulong Bits(int i) => _bits[i];
+    internal unsafe ulong Bits(int i) => _bits.Data[i]; // i < Count, below the words' length
 
     /// <summary>Throws when a structural change moved rows after the first mark: the marks no longer name the rows marked.</summary>
     internal void CheckUnmoved()

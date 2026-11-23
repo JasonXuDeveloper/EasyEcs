@@ -172,7 +172,7 @@ public sealed partial class World
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void StampRow<T>(in EntityMeta meta) where T : struct, IComponent
     {
-        if (default(T) is ITracked) TableOf(meta).Stamp<T>(meta.Slot, _changeTick);
+        if (default(T) is ITracked) NearTableOf(meta).Stamp<T>(meta.Slot, _changeTick);
     }
 
     /// <summary>Ref to <typeparamref name="T"/> in the row of <paramref name="meta"/>, whose archetype must have it.</summary>
@@ -185,15 +185,15 @@ public sealed partial class World
     /// the column the row only gets the component back; else the entity moves along the cached archetype edge (no
     /// mask hashing). Inside the structural gate.
     /// </summary>
-    internal unsafe Archetype AddBit(ref EntityMeta meta, int id, ushort bit)
+    internal Archetype AddBit(ref EntityMeta meta, int id, ushort bit)
     {
-        var from = TableOf(meta);
-        // The table has the column: the row's presence word through the column entry the record's table id names, a
-        // load shorter than through the table's column map and presence arrays.
-        var map = ByBitOf(meta);
-        if (bit < (uint)map.Length && Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit).Column != null)
+        var from = OwnTableOf(meta);
+        int column = from.ColumnIndex(bit);
+        if (column >= 0)
         {
-            Regain(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit), in meta, bit);
+            if (!from.MarkPresent(column, meta.Slot)) return from;
+            StorageVersion++; // passes re-read presence bits
+            if (from.HasDisabled) Undisable(from, column, meta.Slot);
             return from;
         }
 
@@ -217,7 +217,7 @@ public sealed partial class World
         ulong had = 1UL << slot;
         if ((word & had) != 0) return;
         word |= had;
-        var table = TableOf(meta);
+        var table = NearTableOf(meta);
         int column = table.ColumnIndex(bit);
         table.Regained(column);
         StorageVersion++; // passes re-read presence bits
@@ -231,7 +231,7 @@ public sealed partial class World
     /// </summary>
     internal Archetype AddBits(ref EntityMeta meta, int id, ReadOnlySpan<ushort> bits, int signature)
     {
-        var from = TableOf(meta);
+        var from = OwnTableOf(meta);
         var transition = from.GetAddSetEdge(signature) ?? CreateSetEdge(from, bits, signature);
         MoveTo(ref meta, id, transition);
         var table = transition.Target; // the entity's table now: returned, so callers write without looking again
@@ -285,7 +285,7 @@ public sealed partial class World
         if (bit >= (uint)map.Length) return;
         ref var lookup = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
         if (lookup.Column == null) return;
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         int column = archetype.ColumnIndex(bit);
         // The row's presence word through the entry too; the first row to lack the component allocates the bits.
@@ -322,7 +322,7 @@ public sealed partial class World
     /// </summary>
     internal void RemoveBits(ref EntityMeta meta, ReadOnlySpan<ushort> bits)
     {
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         bool removed = false;
         for (int i = 0; i < bits.Length; i++) removed |= TakeBit(archetype, slot, bits[i]);
@@ -338,7 +338,7 @@ public sealed partial class World
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Released(ref EntityMeta meta)
     {
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         if (archetype.ColumnIndex(RetiredBit) is not (var tag and >= 0) || !archetype.Has(tag, slot) || archetype.HoldsCleanup(slot)) return;
         var entity = archetype.Slots[slot];
@@ -390,11 +390,11 @@ public sealed partial class World
     /// </summary>
     internal bool DisableBit(ref EntityMeta meta, int id, ushort bit, ushort tag)
     {
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int column = archetype.ColumnIndex(bit);
         if (column < 0 || !archetype.Has(column, meta.Slot)) return false;
         AddBit(ref meta, id, tag); // may move the row: the value and its presence come along
-        archetype = TableOf(meta);
+        archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         column = archetype.ColumnIndex(bit);
         archetype.MarkAbsent(column, slot, keep: true);
@@ -409,7 +409,7 @@ public sealed partial class World
     /// </summary>
     internal bool EnableBit(ref EntityMeta meta, ushort bit, ushort tag)
     {
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int tagColumn = archetype.ColumnIndex(tag);
         if (tagColumn < 0 || !archetype.MarkAbsent(tagColumn, meta.Slot)) return false;
         archetype.MarkPresent(archetype.ColumnIndex(bit), meta.Slot);

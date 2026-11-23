@@ -421,7 +421,7 @@ public sealed partial class World : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool Destroy(ref EntityMeta meta, EntityId entity)
     {
-        if (!TableOf(meta).HasCleanup) Free(ref meta, entity.Index);
+        if (!OwnTableOf(meta).HasCleanup) Free(ref meta, entity.Index);
         else if (!Retire(ref meta, entity.Index)) return false;
         Orphaned(entity);
         return true;
@@ -437,15 +437,15 @@ public sealed partial class World : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool Retire(ref EntityMeta meta, int id)
     {
-        if (!TableOf(meta).HoldsCleanup(meta.Slot))
+        if (!OwnTableOf(meta).HoldsCleanup(meta.Slot))
         {
             Free(ref meta, id);
             return true;
         }
 
-        bool retired = IsRetiredRow(TableOf(meta), meta.Slot);
+        bool retired = IsRetiredRow(OwnTableOf(meta), meta.Slot);
         AddBit(ref meta, id, RetiredBit);
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         bool removed = false;
         for (int c = 0; c < archetype.Components.Length; c++)
@@ -482,7 +482,7 @@ public sealed partial class World : IDisposable
     /// <summary>Destroy alive entity <paramref name="id"/> (<paramref name="meta"/> is its record). Inside the structural gate.</summary>
     private void Free(ref EntityMeta meta, int id)
     {
-        var archetype = TableOf(meta);
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         if (_freeIdCount == _freeIds.Length) _freeIds = _freeIds.Resized(Native, _freeIds.Length * 2);
         ReleaseRecord(ref meta, id, archetype);

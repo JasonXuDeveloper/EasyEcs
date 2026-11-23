@@ -276,7 +276,7 @@ public readonly partial struct Entity : IEquatable<Entity>
             ref var meta = ref world.Live(new Entity(world, id, version));
             ushort bit = ComponentType<T>.Bit;
             // A disabled T is there, paused: it comes back with the value it kept (as Enable), not reset to default.
-            if (world.TableOf(meta).HasDisabled && world.EnableRow<T>(ref meta, id, version)) return ref world.Row<T>(ref meta, bit);
+            if (world.OwnTableOf(meta).HasDisabled && world.EnableRow<T>(ref meta, id, version)) return ref world.Row<T>(ref meta, bit);
             if (ComponentType<T>.Unique) world.Claim(id, initial); // the initial value's key, before the row moves
             var table = world.AddBit(ref meta, id, bit); // the entity's table now
             ref T value = ref Unsafe.Add(ref table.Base<T>(bit), meta.Slot);
