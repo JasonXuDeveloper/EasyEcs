@@ -83,8 +83,8 @@ public partial class HugePagesTests
         var table = world.CreateEntity(new PageMark(1), new PageLink()).LocateArchetype(out _, true);
         for (int c = 0; c < table.Columns.Length; c++)
         {
-            var column = (byte[])table.Columns[c];
-            Assert.That(ResidentPages(column), Is.EqualTo(column.Length / 4096).Within(2), $"column {c}");
+            var column = (ColumnBlock)table.Columns[c];
+            Assert.That(ResidentPages(column.Rows, column.Bytes), Is.EqualTo((int)(column.Bytes / 4096)).Within(2), $"column {c}");
         }
 
         Assert.That(ResidentPages(table.Slots), Is.EqualTo(table.Slots.Length * 8 / 4096).Within(2), "entity rows");
@@ -146,11 +146,15 @@ public partial class HugePagesTests
     }
 
     /// <summary>The resident 4 KiB pages of the whole pages inside <paramref name="array"/> (mincore).</summary>
-    private static unsafe int ResidentPages<T>(T[] array) where T : struct
+    private static unsafe int ResidentPages<T>(T[] array) where T : struct =>
+        ResidentPages((nint)Unsafe.AsPointer(ref Unsafe.As<T, byte>(ref MemoryMarshal.GetArrayDataReference(array))), (nint)array.Length * Unsafe.SizeOf<T>());
+
+    /// <summary>The resident 4 KiB pages of the <paramref name="bytes"/> at <paramref name="at"/> (a pinned array or a native block).</summary>
+    private static unsafe int ResidentPages(nint at, nint bytes)
     {
-        nuint data = (nuint)Unsafe.AsPointer(ref Unsafe.As<T, byte>(ref MemoryMarshal.GetArrayDataReference(array)));
+        nuint data = (nuint)at;
         nuint start = (data + 4095) & ~(nuint)4095;
-        nuint end = (data + (nuint)((long)array.Length * Unsafe.SizeOf<T>())) & ~(nuint)4095;
+        nuint end = (data + (nuint)bytes) & ~(nuint)4095;
         var residency = new byte[(int)((end - start) / 4096)];
         fixed (byte* r = residency)
             if (mincore((void*)start, end - start, r) != 0) return -1;
