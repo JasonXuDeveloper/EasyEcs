@@ -10,6 +10,43 @@ on:
   workflow_dispatch:
 
 jobs:
+  # mimalloc, the allocator of the worlds' native memory, built from its pinned source for every runtime the package
+  # carries (owner, ledger L20 / L24 / L23: one job per runtime in parallel, on GitHub's standard hosted runners), each
+  # proven on its own runner: the library loads and the native memory tests pass.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-26.04 }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: osx-arm64, os: macos-15 }
+          - { rid: win-x64, os: windows-2025 }
+          - { rid: win-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    name: native (${{ matrix.rid }})
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build mimalloc (tools/native/mimalloc.sh)
+        run: tools/native/mimalloc.sh --rid ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.rid }} # downloaded into artifacts/native/<rid>/ by the jobs that pack
+          path: artifacts/native/${{ matrix.rid }}/
+          if-no-files-found: error
+      - uses: actions/setup-dotnet@v6
+        with:
+          # the SDK global.json names (11) builds net10.0 and the unit tests' net11.0; .NET 10 runs the rest
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: The library loads and the native memory tests pass on this runtime
+        run: dotnet test tests/EasyEcs.UnitTest --configuration Release --framework net10.0 --filter "FullyQualifiedName~NativeColumnsTests|FullyQualifiedName~ResizeTests"
+
   # The unit tests on both runtimes in parallel (owner, L27): the package targets net10.0, and a .NET 11 project
   # compiles its generated code against .NET 11's reference assemblies and runs it there. The jobs below run once.
   test:
@@ -27,7 +64,7 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
+      - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
         run: tools/native/mimalloc.sh
       - name: Build
         run: dotnet build tests/EasyEcs.UnitTest --configuration Release --framework ${{ matrix.framework }}
@@ -36,6 +73,7 @@ jobs:
 
   build:
     runs-on: ubuntu-26.04
+    needs: native
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -44,18 +82,19 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
-        run: tools/native/mimalloc.sh
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts/native # one directory per runtime (the native job's artifacts are named by runtime)
       - name: Restore
         run: dotnet restore
       - name: Build
         run: dotnet build --no-restore --configuration Release
       - name: Every generated job is inlined by its runner (tools/perf/inlining.sh; the JIT inlines no method of more than 32 IL locals)
         run: tools/perf/inlining.sh --no-build
-      - name: Pack (verify the package builds and carries linux-x64's mimalloc)
+      - name: Pack (verify the package builds and carries mimalloc for every runtime)
         run: |
           dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
-          unzip -l artifacts/EasyEcs.*[0-9].nupkg | grep -q 'runtimes/linux-x64/native/libmimalloc.so'
+          tools/native/check-package.sh artifacts/EasyEcs.*[0-9].nupkg
       - name: Run the samples (the deterministic ones must print their README's expected output)
         env:
           DOTNET_RUN_OPTIONS: --no-build
@@ -83,8 +122,7 @@ jobs:
           fi
 
   arm64:
-    # Every vector form must run on ARM64 (NEON); the 128-bit paths are tested here on real AdvSimd hardware. No mimalloc
-    # is built here: the whole suite runs on the pinned heap, the fallback of a runtime the package carries no library for.
+    # Every vector form must run on ARM64 (NEON); the 128-bit paths are tested here on real AdvSimd hardware, on mimalloc.
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
@@ -94,6 +132,8 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
       - name: Build
         run: dotnet build tests/EasyEcs.UnitTest --configuration Release --framework net10.0
       - name: Test (net10.0; the net11.0 tests run in the x64 matrix)
@@ -147,10 +187,16 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
       - name: Publish the battle server with Native AOT (tracked components, saves; warnings are errors)
         run: dotnet publish tests/EasyEcs.Aot -c Release -r linux-x64 -o artifacts/aot
-      - name: Run the native executable
-        run: artifacts/aot/EasyEcs.Aot
+      - name: Run the native executable, on mimalloc (published beside it) and on the pinned heap without it
+        run: |
+          LD_DEBUG=libs artifacts/aot/EasyEcs.Aot 2> artifacts/aot-libs.txt
+          grep -q "calling init: .*/libmimalloc.so" artifacts/aot-libs.txt
+          mv artifacts/aot/libmimalloc.so artifacts/libmimalloc.so
+          artifacts/aot/EasyEcs.Aot
 
   godot:
     runs-on: ubuntu-26.04
