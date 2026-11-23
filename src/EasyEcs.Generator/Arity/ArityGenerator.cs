@@ -1111,7 +1111,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             // The entity moved (or died): its old row is a tombstone that holds the job's writes, which
                             // go to the new row, typed (a component the job removed is not there).
                             ref var meta = ref world.MetaRef(Index);
-                            if (meta.Version == Version && meta.Archetype is { } moved)
+                            if (meta.Version == Version && world.TableOf(meta) is { } moved)
                             {
             {{Lines(n, i => $"                    if ((TJob.WriteMask & {1 << (i - 1)}) != 0) CarryTo(moved, meta.Slot, in r{i});")}}
                             }
@@ -1129,9 +1129,9 @@ public sealed class ArityGenerator : IIncrementalGenerator
     private static string SetRows(int n, string signature) =>
         Lines(n, i => $"            world.Claim(id, in c{i});") + "\n" +
         Lines(n, i => $"            ushort b{i} = ComponentType<T{i}>.Bit;") + "\n" +
-        $"            world.AddBits(ref meta, id, [{List(n, i => $"b{i}")}], {signature});\n" +
-        Lines(n, i => $"            World.Row<T{i}>(ref meta, b{i}) = c{i};") + "\n" +
-        Lines(n, i => $"            meta.Archetype.Stamp<T{i}>(meta.Slot, world.ChangeTick);") + "\n" +
+        $"            var table = world.AddBits(ref meta, id, [{List(n, i => $"b{i}")}], {signature});\n" +
+        Lines(n, i => $"            Unsafe.Add(ref table.Base<T{i}>(b{i}), meta.Slot) = c{i};") + "\n" +
+        Lines(n, i => $"            world.StampRow<T{i}>(in meta);") + "\n" +
         Lines(n, i => $"            world.Written(id, version, in c{i});");
 
     /// <summary>Stamp row <paramref name="row"/> of every component the job writes (only tracked ones emit code).</summary>
