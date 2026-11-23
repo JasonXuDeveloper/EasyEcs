@@ -181,7 +181,7 @@ public readonly ref struct RowClusters
                 }
         }
 
-        Array.Sort(keys, ids, 0, m);
+        keys.AsSpan(0, m).Sort(ids.AsSpan(0, m));
         // The sides in the sorted order: high0 + cutoff, then low and high + cutoff of axes 1 and 2 (0 where unused).
         var sides = Scratch(ref t_sides, 5 * m);
         Span<float> high0 = sides.AsSpan(0, m), low1 = sides.AsSpan(m, m), high1 = sides.AsSpan(2 * m, m),
@@ -210,14 +210,24 @@ public readonly ref struct RowClusters
     // The search's scratch, per thread (a batch method's run searches on its pass's threads), kept from one search to
     // the next: not ArrayPool.Shared, which under high memory load drops its arrays at every gen2 collection, so a
     // search after one rented them anew in steady state. Find calls no user code, so one search per thread at a time.
-    [ThreadStatic] private static float[] t_keys, t_sides;
-    [ThreadStatic] private static int[] t_ids;
+    // Blocks of the thread's own NativeColumns: the scratch outlives any one world, and once the thread ends nothing
+    // reaches its owner, whose finalizer frees them.
+    [ThreadStatic] private static NativeColumns t_blocks;
+    [ThreadStatic] private static NativeArray<float> t_keys, t_sides;
+    [ThreadStatic] private static NativeArray<int> t_ids;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T[] Scratch<T>(ref T[] kept, int length) => kept != null && kept.Length >= length ? kept : Grow(ref kept, length);
+    private static NativeArray<T> Scratch<T>(ref NativeArray<T> kept, int length) where T : unmanaged =>
+        kept.Length >= length ? kept : Grow(ref kept, length);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static T[] Grow<T>(ref T[] kept, int length) => kept = new T[(int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(length, 64))];
+    private static NativeArray<T> Grow<T>(ref NativeArray<T> kept, int length) where T : unmanaged
+    {
+        var owner = t_blocks ??= new NativeColumns();
+        kept.Retire();
+        owner.FreeRetired(); // the search that held it is over: only this thread searches with it
+        return kept = NativeArray<T>.Allocate(owner, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(length, 64)));
+    }
 
     // The sides of the clusters ids name (a's as their index, b's as its complement) in that order; the high sides plus
     // cutoff. Axes a table's boxes do not cover are 0 on both sides, so their test always passes.

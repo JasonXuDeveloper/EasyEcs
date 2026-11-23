@@ -34,6 +34,8 @@ public interface IIndexed<TKey> : IIndexed where TKey : IEquatable<TKey>
 /// chain, + 1) that the next entity fills. Entities never move, so a loop reads them in order and finds each once,
 /// whatever is destroyed during it.
 /// <br/>
+/// The array is a block of the index's world (<see cref="NativeArray{T}"/>: entity ids are plain data, whatever the key).
+/// <br/>
 /// The key of a unique index has one entity, held inline (<see cref="AddSingle"/>): no array (<see cref="Ids"/> null,
 /// <see cref="Count"/> 1), the entity's index in <see cref="Used"/> and its incarnation in <see cref="Version"/> (a
 /// unique key is never an <see cref="EntityId"/>, so the head is in no <see cref="TargetSlots"/>). A lookup reads the
@@ -41,7 +43,7 @@ public interface IIndexed<TKey> : IIndexed where TKey : IEquatable<TKey>
 /// </summary>
 internal struct IndexHead
 {
-    public EntityId[] Ids;
+    public NativeArray<EntityId> Ids;
     public int Used, Free, Count, Version;
 
     /// <summary>Add <paramref name="id"/> in the first hole, else at the end; its place in <see cref="Ids"/>.</summary>
@@ -55,7 +57,7 @@ internal struct IndexHead
         }
         else
         {
-            if (Ids == null || Used == Ids.Length) Ids = spares.Grow(Ids, Used, Used + 1);
+            if (Ids.Length == Used) Ids = spares.Grow(Ids, Used, Used + 1); // a null array has none
             place = Used++;
         }
 
@@ -79,7 +81,7 @@ internal struct IndexHead
     /// <summary>Make room for <paramref name="more"/> entities at once (a run of rows with this key), instead of growing step by step.</summary>
     public void Reserve(int more, SpareIds spares)
     {
-        if (Free == 0 && (Ids == null || Used + more > Ids.Length)) Ids = spares.Grow(Ids, Used, Used + more);
+        if (Free == 0 && Used + more > Ids.Length) Ids = spares.Grow(Ids, Used, Used + more);
     }
 
     /// <summary>
@@ -88,7 +90,7 @@ internal struct IndexHead
     /// </summary>
     public bool Remove(int place, SpareIds spares)
     {
-        if (Ids == null) // a unique key's entity, inline (an array list never empties into a null array before this)
+        if (Ids.IsNull) // a unique key's entity, inline (an array list never empties into a null array before this)
         {
             this = default;
             return true;
@@ -99,62 +101,66 @@ internal struct IndexHead
         Free = place + 1;
         if (--Count != 0) return false;
         spares.Return(Ids);
-        Ids = null;
+        Ids = default;
         Used = Free = 0;
         return true;
     }
 
     /// <summary>A walk over the entities the list holds now.</summary>
-    public readonly ListWalk Walk() => Ids == null ? new(Single, Count) : new(Ids, Used);
+    public readonly ListWalk Walk() => Ids.IsNull ? new(Single, Count) : new(Ids, Used);
 }
 
-/// <summary>The arrays of emptied lists of an index, by length, for the next lists that grow: keys that come and go allocate nothing.</summary>
-internal sealed class SpareIds
+/// <summary>
+/// The arrays of emptied lists of an index, by length, for the next lists that grow: keys that come and go allocate
+/// nothing. Blocks of the world's <paramref name="native"/>: kept here, never freed before the world (a walk may still
+/// read an emptied list).
+/// </summary>
+internal sealed class SpareIds(NativeColumns native)
 {
-    private readonly List<EntityId[]>[] _byLength = new List<EntityId[]>[32]; // by log2 of the length
+    private readonly List<ColumnBlock>[] _byLength = new List<ColumnBlock>[32]; // by log2 of the length
 
     /// <summary>
     /// An array holding the first <paramref name="used"/> ids of <paramref name="ids"/> with room for
     /// <paramref name="needed"/>: twice as long, or the power of two that fits (4 at least).
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public EntityId[] Grow(EntityId[] ids, int used, int needed)
+    public NativeArray<EntityId> Grow(NativeArray<EntityId> ids, int used, int needed)
     {
-        int length = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(Math.Max(needed, 4), ids == null ? 0 : ids.Length * 2));
+        int length = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(Math.Max(needed, 4), ids.Length * 2));
         var spares = _byLength[BitOperations.Log2((uint)length)];
-        EntityId[] grown;
+        NativeArray<EntityId> grown;
         if (spares is { Count: > 0 })
         {
-            grown = spares[^1];
+            grown = NativeArray<EntityId>.Of(spares[^1]);
             spares.RemoveAt(spares.Count - 1);
         }
-        else grown = new EntityId[length];
+        else grown = NativeArray<EntityId>.Allocate(native, length);
 
-        if (ids != null)
+        if (!ids.IsNull)
         {
-            ids.AsSpan(0, used).CopyTo(grown);
+            ids.AsSpan(0, used).CopyTo(grown.AsSpan());
             Return(ids);
         }
 
         return grown;
     }
 
-    public void Return(EntityId[] ids) => (_byLength[BitOperations.Log2((uint)ids.Length)] ??= []).Add(ids);
+    public void Return(NativeArray<EntityId> ids) => (_byLength[BitOperations.Log2((uint)ids.Length)] ??= []).Add(ids.Block);
 
     /// <summary>Forget every list of <paramref name="heads"/>, keeping their arrays for the lists that grow next.</summary>
     public void Clear<TKey>(Dictionary<TKey, IndexHead> heads) where TKey : notnull
     {
         foreach (var head in heads.Values)
-            if (head.Ids != null) Return(head.Ids);
+            if (!head.Ids.IsNull) Return(head.Ids);
         heads.Clear();
     }
 
     /// <summary>Keep at least <paramref name="count"/> arrays of the shortest length, for as many new keys (cold).</summary>
     public void Reserve(int count)
     {
-        var shortest = _byLength[2] ??= new List<EntityId[]>(count);
+        var shortest = _byLength[2] ??= new List<ColumnBlock>(count);
         shortest.EnsureCapacity(count);
-        while (shortest.Count < count) shortest.Add(new EntityId[4]);
+        while (shortest.Count < count) shortest.Add(NativeArray<EntityId>.Allocate(native, 4).Block);
     }
 }
 
@@ -164,11 +170,11 @@ internal sealed class SpareIds
 /// </summary>
 internal struct ListWalk
 {
-    private readonly EntityId[] _ids;
+    private readonly NativeArray<EntityId> _ids;
     private readonly EntityId _single;
     private int _place;
 
-    public ListWalk(EntityId[] ids, int used)
+    public ListWalk(NativeArray<EntityId> ids, int used)
     {
         _ids = ids;
         _place = used;
@@ -178,7 +184,7 @@ internal struct ListWalk
     /// <summary>The walk of a head without an array: its inline entity when <paramref name="count"/> is 1, else none.</summary>
     public ListWalk(EntityId single, int count)
     {
-        _ids = null;
+        _ids = default;
         _place = count;
         _single = single;
     }
@@ -186,7 +192,7 @@ internal struct ListWalk
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Next(out EntityId id)
     {
-        if (_ids == null) // a unique key's entity (or an empty list: _place 0)
+        if (_ids.IsNull) // a unique key's entity (or an empty list: _place 0)
         {
             id = _single;
             return _place-- > 0;
@@ -196,7 +202,7 @@ internal struct ListWalk
         // check.
         while (--_place >= 0)
         {
-            id = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_ids), _place);
+            id = Unsafe.Add(ref _ids.Ref0, _place);
             if (id.Index >= 0) return true;
         }
 
@@ -258,7 +264,7 @@ internal struct TargetSlots
         if (slots == null || (uint)target.Index >= (uint)slots.Length) return null;
         ref var head = ref slots[target.Index];
         if (stage == 1) return Unsafe.AsPointer(ref head);
-        return stage == 2 && head.Ids is { Length: > 0 } ids ? Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(ids)) : null;
+        return stage == 2 && head.Ids.Length > 0 ? head.Ids.Data : null;
     }
 
     /// <summary>Forget every list, giving their arrays to <paramref name="spares"/> for the lists that grow next.</summary>
@@ -266,7 +272,7 @@ internal struct TargetSlots
     {
         if (_slots == null) return;
         for (int i = 0; i < _slots.Length; i++)
-            if (_slots[i].Ids is { } ids) spares.Return(ids);
+            if (!_slots[i].Ids.IsNull) spares.Return(_slots[i].Ids);
         Array.Clear(_slots);
     }
 }
@@ -296,7 +302,7 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     // Key -> its list (IndexHead: the entities in one array, read in order by a lookup). _nodes (indexed by entity id)
     // knows each entity's key and place in its list, so moving it between keys and dropping it are O(1).
     private readonly HeadMap<TKey> _heads = HeadMap<TKey>.Create(); // integer tuples keyed by their bytes
-    private readonly SpareIds _spares = new();
+    private readonly SpareIds _spares;
 
     // Relations (EntityId keys): the lists by the target's index, no hashing. A target whose index is still held by
     // links to an older incarnation, and EntityId.Null, use _heads.
@@ -337,6 +343,7 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     internal ValueIndex(World world)
     {
         _world = world;
+        _spares = new SpareIds(world.Native);
         _built = Unique; // created before any row of T (World.IndexUnique)
         if (Unique && KeySlotsOf<T>.Map is KeySlots<TKey> keySlots)
         {

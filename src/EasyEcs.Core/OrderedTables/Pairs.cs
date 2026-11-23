@@ -143,7 +143,8 @@ public readonly ref struct PairRun
     private readonly World _world;
     private readonly Archetype _table, _other;
     private readonly ulong[] _rows, _neighbors;
-    private readonly int[] _starts, _ranges, _nearStarts, _near;
+    private readonly int[] _starts, _ranges, _nearStarts;
+    private readonly NativeArray<int> _near;
     private readonly float[] _reach;
     private readonly int _first, _end, _size;
 
@@ -151,11 +152,11 @@ public readonly ref struct PairRun
     private readonly PairSchedule _schedule;
 
     internal PairRun(World world, Archetype table, Archetype other, ulong[] rows, ulong[] neighbors, int[] starts,
-        int[] ranges, float[] reach, int first, int end, int size, int[] nearStarts, int[] near, PairSchedule schedule)
+        int[] ranges, float[] reach, int first, int end, int size, int[] nearStarts, NativeArray<int> near, PairSchedule schedule)
         : this(world, table, other, rows, neighbors, starts, ranges, reach, first, end, size, nearStarts, near) => _schedule = schedule;
 
     internal PairRun(World world, Archetype table, Archetype other, ulong[] rows, ulong[] neighbors, int[] starts,
-        int[] ranges, float[] reach, int first, int end, int size, int[] nearStarts = null, int[] near = null)
+        int[] ranges, float[] reach, int first, int end, int size, int[] nearStarts = null, NativeArray<int> near = default)
     {
         _nearStarts = nearStarts;
         _near = near;
@@ -233,7 +234,7 @@ public readonly ref struct PairRun
         // _nearStarts holds Count + 1 starts of the method's table, rising within _near: in bounds for every row.
         ref int starts = ref MemoryMarshal.GetArrayDataReference(_nearStarts);
         int start = Unsafe.Add(ref starts, row);
-        return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_near), start), Unsafe.Add(ref starts, row + 1) - start);
+        return MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref _near.Ref0, start), Unsafe.Add(ref starts, row + 1) - start);
     }
 
     /// <summary>
@@ -292,7 +293,7 @@ public readonly ref struct PairRun
     internal PairSchedule Schedule => _schedule;
 
     /// <summary>What a chunk of a parallel pass rebuilds the run from (its own clusters).</summary>
-    internal (World, Archetype, Archetype, ulong[], ulong[], int[], int[], float[], int[], int[]) Parts() =>
+    internal (World, Archetype, Archetype, ulong[], ulong[], int[], int[], float[], int[], NativeArray<int>) Parts() =>
         (_world, _table, _other, _rows, _neighbors, _starts, _ranges, _reach, _nearStarts, _near);
 
     /// <summary>The entity of row <paramref name="row"/> of the method's table. O(1).</summary>
@@ -438,7 +439,8 @@ public sealed partial class World
         private World _world;
         private Archetype _table, _other;
         private ulong[] _rows, _neighbors;
-        private int[] _starts, _ranges, _nearStarts, _near;
+        private int[] _starts, _ranges, _nearStarts;
+        private NativeArray<int> _near;
         private float[] _reach;
         private int _end, _size, _clusters;
         private TJob[] _parts = []; // each chunk's copy of the job when it keeps partial results (Merges)
@@ -474,7 +476,8 @@ public sealed partial class World
             _world = null;
             _table = _other = null;
             _rows = _neighbors = null;
-            _starts = _ranges = _nearStarts = _near = null;
+            _starts = _ranges = _nearStarts = null;
+            _near = default;
             _reach = null;
             if (TJob.Merges && RuntimeHelpers.IsReferenceOrContainsReferences<TJob>()) Array.Clear(_parts); // the copies hold the job's references
         }
@@ -543,7 +546,7 @@ public sealed partial class World
     private PairState NewPairState(int id)
     {
         if (id >= _pairStates.Length) Array.Resize(ref _pairStates, Math.Max(id + 1, _pairStates.Length * 2));
-        return _pairStates[id] = new PairState();
+        return _pairStates[id] = new PairState(Native);
     }
 }
 
@@ -568,8 +571,11 @@ internal static class PairJobs
 /// pair within the cutoff can be missing); a box that left, a table that grew, shrank or was sorted, or a reach that
 /// grew draws them again. Owner thread only (the job's pass); memory bounded by the tables.
 /// </summary>
-internal sealed class PairState
+internal sealed class PairState(NativeColumns native)
 {
+    /// <summary>The world's owner of the blocks of the neighbor lists (<see cref="PairList.Near"/>).</summary>
+    private readonly NativeColumns _native = native;
+
     /// <summary>Updates between sorts of the ordered tables (GROMACS's nstlist).</summary>
     public const int Interval = 10;
 
@@ -711,7 +717,7 @@ internal sealed class PairState
             PairSchedule schedule = null;
             if (_half) (schedule = list.Schedule ??= new PairSchedule()).Drawn(list.Draws); // warm-up: one per list
             run = new PairRun(world, own.Table, other, _rows, skips ? _neighbors : null, list.Starts, list.Ranges, own.Cutoff, 0,
-                own.ClusterCount, size, listed ? list.NearStarts : null, listed ? list.Near : null, schedule);
+                own.ClusterCount, size, listed ? list.NearStarts : null, listed ? list.Near : default, schedule);
             return true;
         }
     }
@@ -1661,7 +1667,7 @@ internal sealed class PairState
         // Later lists grow only when their entries overflow: the estimate (Share * Candidates) jumps with the candidates
         // when a margin grows or boxes escape, and a list replaced for an estimate its entries never reach allocates
         // after warm-up (an allocation test failed once that way) or at every build (44 KB a tick, PairListsBenchmark).
-        if (near.Length == 0 && list.Entries > 0) near = new int[(int)Math.Min(list.Entries * 1.25f, Array.MaxLength)];
+        if (near.Length == 0 && list.Entries > 0) near = near.Resized(_native, (int)Math.Min(list.Entries * 1.25f, Array.MaxLength));
         for (int w = 0; w < n; w++)
         {
             float reach = own.KeptCutoff[w];
@@ -1676,7 +1682,7 @@ internal sealed class PairState
                     for (int j = list.Ranges[k], stop = list.Ranges[k + 1]; j < stop; j++)
                         if (!(Vector3.DistanceSquared(point, TOrder.Point(in Unsafe.Add(ref others, j))) > r2))
                         {
-                            if (found == near.Length) Array.Resize(ref near, Math.Max(64, found * 2)); // grows to the densest list
+                            if (found == near.Length) near = near.Resized(_native, Math.Max(64, found * 2)); // grows to the densest list
                             near[found++] = j;
                         }
             }
@@ -1700,7 +1706,7 @@ internal sealed class PairState
     /// rows keeps the rows after it only (a prefix of the ascending list goes), in place. O(entries).
     /// Apart from the build's loop, so the full lists' loop stays as it is.
     /// </summary>
-    private static void Halve(int[] starts, int[] near, int count)
+    private static void Halve(int[] starts, NativeArray<int> near, int count)
     {
         int kept = 0;
         for (int i = 0; i < count; i++)
@@ -1918,7 +1924,10 @@ internal sealed class PairState
 
         // The list of each row's neighbors (Verlet's): its rows, the draw and saves it was built from, the moves it
         // allows, how long the last one held, and the estimate of its cost for the current draw.
-        public int[] NearStarts = [], Near = [];
+        public int[] NearStarts = [];
+
+        /// <summary>The rows' neighbor lists: a block of the world's (they grow with the pairs, the one large array of a pair pass).</summary>
+        public NativeArray<int> Near;
         public bool Listed;
         public int ListedDraw = -1, SaveA, SaveB, BuiltPass, Life = PairState.Interval, EstimatedDraw = -1;
         public int Estimates;
