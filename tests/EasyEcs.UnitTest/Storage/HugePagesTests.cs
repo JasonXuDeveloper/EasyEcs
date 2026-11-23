@@ -40,7 +40,7 @@ public partial class HugePagesTests
             var records = HugePages.AllocatePinned<EntityMeta>((5 << 20) / 16 + 3);
             HugePages.Populate(records);
             for (int i = 0; i < records.Length; i++)
-                Assert.That(records[i].Archetype == null && records[i].Version == 0 && records[i].Slot == 0, Is.True, $"record {i}");
+                Assert.That(records[i].Table == 0 && records[i].Version == 0 && records[i].Slot == 0, Is.True, $"record {i}");
         }
         finally
         {
@@ -88,7 +88,7 @@ public partial class HugePagesTests
         }
 
         Assert.That(ResidentPages(table.Slots.Block.Rows, table.Slots.Block.Bytes), Is.EqualTo(table.Slots.Length * 8 / 4096).Within(2), "entity rows");
-        Assert.That(ResidentPages(world.Meta), Is.EqualTo(world.Meta.Length * 16 / 4096).Within(2), "entity records");
+        Assert.That(ResidentPages(world.Meta.Block.Rows, world.Meta.Block.Bytes), Is.EqualTo(world.Meta.Length * 16 / 4096).Within(2), "entity records");
     }
 
     [Test]

@@ -64,8 +64,8 @@ public unsafe class NativeColumnsTests
             Assert.That(block.Bytes, Is.EqualTo((nint)table.Slots.Length * ComponentInfo.Of(table.Components[c]).Size), $"column {c}");
         }
 
-        // The table's two unmanaged columns, its entity rows and the empty table's, the free ids.
-        Assert.That(world.Native.Blocks, Is.EqualTo(native ? 5 : 0));
+        // The table's two unmanaged columns, its entity rows and the empty table's, the entity records, the free ids.
+        Assert.That(world.Native.Blocks, Is.EqualTo(native ? 6 : 0));
     }
 
     [Test]
@@ -78,7 +78,9 @@ public unsafe class NativeColumnsTests
         world.CreateEntities(entities, new NativeHp(1), new NativePlace(1, 2));
         Assert.That(world.Native.Blocks, Is.GreaterThan(0));
         world.Dispose();
-        Assert.That(world.Native.Blocks, Is.Zero);
+        // The entity records stay (handles still read them to find themselves stale): the finalizer frees them.
+        Assert.That(world.Native.Blocks, Is.EqualTo(1));
+        Assert.That(entities[0].IsAlive, Is.False);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

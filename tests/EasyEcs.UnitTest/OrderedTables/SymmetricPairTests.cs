@@ -217,7 +217,7 @@ public class SymmetricPairTests
         Archetype last = null;
         foreach (var item in world.Read<T1, T2>())
         {
-            var table = world.Meta[item.Entity.Id.Index].Archetype;
+            var table = world.TableOf(world.Meta[item.Entity.Id.Index]);
             if (!ReferenceEquals(table, last)) tables.Add([]);
             last = table;
             tables[^1].Add(item.Entity);
