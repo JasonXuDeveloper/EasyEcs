@@ -339,17 +339,31 @@ internal sealed class Archetype
     /// (and a managed value, so the GC can collect what it referenced, unless <paramref name="keep"/>: a disabled
     /// component keeps its value). Returns true when the row had it. Inside the structural gate.
     /// </summary>
-    [MethodImpl(MethodImplOptions.NoInlining)] // a call, as before its word came from a block: the callers stay small
     public bool MarkAbsent(int column, int slot, bool keep = false)
     {
         ref ulong word = ref PresentWord(column, slot >> 6);
         ulong bit = 1UL << slot;
         if ((word & bit) == 0) return false;
         word &= ~bit;
-        AbsentOf(column)++;
-        if (!keep && _hasManaged && Info(column) is { Managed: true } info) info.Discard(Columns[column], slot, 1);
+        Lost(column, slot, keep);
         return true;
     }
+
+    /// <summary>
+    /// Row <paramref name="slot"/>'s presence bit of column <paramref name="column"/> was cleared by the caller (through
+    /// its column entry, <see cref="Lookup.Bits"/>): count the row as lacking it and discard a managed value (as
+    /// <see cref="MarkAbsent"/>). Inside the structural gate.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void Lost(int column, int slot, bool keep = false)
+    {
+        AbsentOf(column)++;
+        if (!keep && _hasManaged && Info(column) is { Managed: true } info) info.Discard(Columns[column], slot, 1);
+    }
+
+    /// <summary>A row got back the component of column <paramref name="column"/> (its presence bit set by the caller through its column entry).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void Regained(int column) => AbsentOf(column)--;
 
     /// <summary>
     /// <see cref="MarkAbsent"/> for the rows of presence word <paramref name="word"/> set in <paramref name="rows"/>

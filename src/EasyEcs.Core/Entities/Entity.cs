@@ -174,7 +174,7 @@ public readonly partial struct Entity : IEquatable<Entity>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe ref T Row<T>(ref Archetype.Lookup lookup, int slot) where T : struct, IComponent
+    internal static unsafe ref T Row<T>(ref Archetype.Lookup lookup, int slot) where T : struct, IComponent
     {
         // A JIT-time constant: an unmanaged column's row 0 is cached in the entry (a block that never moves, see Lookup.Rows).
         if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())

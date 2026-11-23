@@ -28,6 +28,15 @@ internal readonly unsafe struct NativeArray<T> where T : unmanaged
         Length = length;
     }
 
+    /// <summary>The array of <paramref name="length"/> elements at <paramref name="data"/>, the rows of <paramref name="block"/> (its parts kept apart, <see cref="World.HotFields"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal NativeArray(ColumnBlock block, T* data, int length)
+    {
+        Block = block;
+        Data = data;
+        Length = length;
+    }
+
     /// <summary><paramref name="length"/> zeroed elements of <paramref name="owner"/>'s; <paramref name="sized"/> as in <see cref="NativeColumns.Allocate"/>.</summary>
     public static NativeArray<T> Allocate(NativeColumns owner, int length, bool sized = false) =>
         new(owner.Allocate((nint)length * sizeof(T), sized), length);
