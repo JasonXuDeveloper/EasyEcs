@@ -24,8 +24,12 @@ build/EasyEcs.props  packed as build/EasyEcs.props: adds EasyEcs.Generated to In
                      passes, tile loads); the repository's Directory.Build.props imports it
 build/EasyEcs.targets packed as build/EasyEcs.targets: a Native AOT publish links mimalloc statically (DirectPInvoke,
                      the runtime's library under build/native/<rid>/; EasyEcsStaticMimalloc=false keeps the shared
-                     one beside the executable); the repository's Directory.Build.targets imports it with
-                     artifacts/native/
+                     one beside the executable); a WebAssembly app's native build (Mono AOT, WasmBuildNative) compiles
+                     mimalloc's sources (build/native/mimalloc/ of the package) through build/mimalloc.c
+                     (NativeFileReference; EasyEcsWasmMimalloc=false keeps the pinned heap); the repository's
+                     Directory.Build.targets imports it with artifacts/native/
+build/mimalloc.c     packed as build/mimalloc.c: the file emcc compiles mimalloc's sources through (#include "static.c");
+                     its name is the module the "mimalloc" LibraryImports resolve to
 ```
 
 ## Components/

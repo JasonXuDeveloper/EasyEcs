@@ -48,7 +48,8 @@
     <!-- mimalloc for the world's native memory (Storage/NativeBlocks.cs), built per runtime by tools/native/mimalloc.sh
          into artifacts/native/<rid>/: every runtime's packed as runtimes/<rid>/native/ (its license in
          THIRD-PARTY-NOTICES.txt) and its static library as build/native/<rid>/ (Native AOT links it: build/EasyEcs.targets),
-         the SDK host's copied beside the assembly for this repository's projects. Without it
+         its sources as build/native/mimalloc/ (a WebAssembly app's native build compiles them), the SDK host's copied
+         beside the assembly for this repository's projects. Without it
          the memory stays on the pinned heap. A release packs all six (release.yml checks); a local pack holds the ones
          built here. -->
     <PropertyGroup>
@@ -73,6 +74,10 @@
         <None Include="$(MimallocRoot)win-x64\mimalloc-static.lib" Condition="Exists('$(MimallocRoot)win-x64\mimalloc-static.lib')" Visible="false" Pack="true" PackagePath="build/native/win-x64/"/>
         <None Include="$(MimallocRoot)win-arm64\mimalloc-static.lib" Condition="Exists('$(MimallocRoot)win-arm64\mimalloc-static.lib')" Visible="false" Pack="true" PackagePath="build/native/win-arm64/"/>
         <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\"/>
+        <!-- WebAssembly: mimalloc's sources and the file emcc compiles them through (build/EasyEcs.targets) -->
+        <None Include="build\mimalloc.c" Pack="true" PackagePath="build;buildTransitive"/>
+        <None Include="$(MimallocRoot)src\mimalloc-v2.1.7\include\**\*.h" Visible="false" Pack="true" PackagePath="build/native/mimalloc/include/;buildTransitive/native/mimalloc/include/"/>
+        <None Include="$(MimallocRoot)src\mimalloc-v2.1.7\src\**\*.c;$(MimallocRoot)src\mimalloc-v2.1.7\src\**\*.h" Visible="false" Pack="true" PackagePath="build/native/mimalloc/src/;buildTransitive/native/mimalloc/src/"/>
     </ItemGroup>
 
     <!-- World.Save / Load: Nino writes managed components and singletons ([NinoType]); unmanaged columns are raw rows.

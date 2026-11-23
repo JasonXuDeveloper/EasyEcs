@@ -3,7 +3,8 @@
          Storage/NativeBlocks.cs and the runtime's static library), so the published binary needs no file beside it.
          The package carries the static libraries under build/native/<rid>/ (tools/native/mimalloc.sh); this
          repository's projects find them in artifacts/native/<rid>/ (Directory.Build.targets sets EasyEcsNativeRoot).
-         EasyEcsStaticMimalloc=false keeps the shared library published beside the executable instead. -->
+         EasyEcsStaticMimalloc=false keeps the shared library published beside the executable instead. WebAssembly:
+         below. -->
     <PropertyGroup>
         <EasyEcsNativeRoot Condition="'$(EasyEcsNativeRoot)' == ''">$(MSBuildThisFileDirectory)..\build\native\</EasyEcsNativeRoot>
         <_EasyEcsStaticMimalloc>$(EasyEcsNativeRoot)$(RuntimeIdentifier)\libmimalloc.a</_EasyEcsStaticMimalloc>
@@ -12,5 +13,18 @@
     <ItemGroup Condition="'$(PublishAot)' == 'true' And '$(EasyEcsStaticMimalloc)' != 'false' And '$(RuntimeIdentifier)' != '' And Exists('$(_EasyEcsStaticMimalloc)')">
         <DirectPInvoke Include="mimalloc"/>
         <NativeLibrary Include="$(_EasyEcsStaticMimalloc)"/>
+    </ItemGroup>
+
+    <!-- WebAssembly: an app that builds its native module (Mono AOT or WasmBuildNative, which need the wasm-tools
+         workload) compiles mimalloc's sources into it (the package's build/native/mimalloc/, emcc of build/mimalloc.c),
+         a prebuilt library matching only one emscripten. Without a native build the memory stays on the pinned heap.
+         EasyEcsWasmMimalloc=false keeps it there. -->
+    <PropertyGroup>
+        <EasyEcsMimallocSource Condition="'$(EasyEcsMimallocSource)' == ''">$(MSBuildThisFileDirectory)native\mimalloc\</EasyEcsMimallocSource>
+        <_EasyEcsWasmMimalloc Condition="'$(RuntimeIdentifier)' == 'browser-wasm' And ('$(WasmBuildNative)' == 'true' Or '$(RunAOTCompilation)' == 'true') And '$(EasyEcsWasmMimalloc)' != 'false' And Exists('$(EasyEcsMimallocSource)src\static.c')">true</_EasyEcsWasmMimalloc>
+        <EmccExtraLDFlags Condition="'$(_EasyEcsWasmMimalloc)' == 'true'">$(EmccExtraLDFlags) "-I$(EasyEcsMimallocSource)include" "-I$(EasyEcsMimallocSource)src" -DMI_SECURE=0 -DNDEBUG</EmccExtraLDFlags>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_EasyEcsWasmMimalloc)' == 'true'">
+        <NativeFileReference Include="$(MSBuildThisFileDirectory)mimalloc.c"/>
     </ItemGroup>
 </Project>
