@@ -735,7 +735,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{cons}}
                         where TJob : struct, IForEachMasked<{{tps}}>, allows ref struct
                     {
-                        ref EntityId slots = ref MemoryMarshal.GetArrayDataReference(archetype.Slots);
+                        ref EntityId slots = ref archetype.Slots.Ref0;
                 {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
                         // The rows of a cache line in every column (row 0 of each is on a line): 64 bytes over the largest
                         // power of two dividing each size, the largest of them. A JIT-time constant.
@@ -801,7 +801,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{cons}}
                         where TJob : struct, IForEachMasked<{{tps}}>, allows ref struct
                     {
-                        ref EntityId slots = ref MemoryMarshal.GetArrayDataReference(archetype.Slots);
+                        ref EntityId slots = ref archetype.Slots.Ref0;
                 {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
                 {{BatchRun(n, "        ", "start", "length")}}
                     }
@@ -835,7 +835,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{cons}}
                         where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
                     {
-                        ref EntityId slots = ref MemoryMarshal.GetArrayDataReference(archetype.Slots);
+                        ref EntityId slots = ref archetype.Slots.Ref0;
                 {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
                         if (test)
                         {
@@ -1303,7 +1303,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     // a register it pushes a column ref out, which is then stored and reloaded every row, a dependency
                     // chain through memory (a structural job's call leaves too few callee-saved registers for all).
                     int seen = StorageVersion;
-                    ref EntityId slots = ref MemoryMarshal.GetArrayDataReference(archetype.Slots);
+                    ref EntityId slots = ref archetype.Slots.Ref0;
                     ref EntityId idp = ref Unsafe.Add(ref slots, start);
                     ref EntityId end = ref Unsafe.Add(ref slots, count);
             {{startAt}}
@@ -1402,7 +1402,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                 {
                     int seen = StorageVersion;
-                    ref EntityId slots = ref MemoryMarshal.GetArrayDataReference(archetype.Slots);
+                    ref EntityId slots = ref archetype.Slots.Ref0;
             {{Lines(n, i => $"            ref T{i} c{i} = ref archetype.Base<T{i}>(b{i});")}}
             {{Stamps(n, "        ")}}
                     for (; pass != 0; pass &= pass - 1)
@@ -1467,7 +1467,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{Constraints(n, "        ")}}
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                 {
-                    ref EntityId ids = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(archetype.Slots), start);
+                    ref EntityId ids = ref Unsafe.Add(ref archetype.Slots.Ref0, start);
             {{startAt}}
             {{StampRows(n, "        ", "start", "end - start")}}
             {{(n >= 3 ? IndexedRows(n, rowArgIndexed) : "")}}
@@ -1493,7 +1493,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                 {
                     bool tombstones = archetype.Count != archetype.AliveCount;
-                    ref EntityId ids = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(archetype.Slots), start);
+                    ref EntityId ids = ref Unsafe.Add(ref archetype.Slots.Ref0, start);
             {{startAt}}
                     int words = (count + 63) >> 6;
                     for (int w = start >> 6; w < words; w++)
