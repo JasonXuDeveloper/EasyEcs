@@ -39,8 +39,13 @@ public sealed partial class World
             bool same = InSync(snapshot);
             if (!same) // else the records and free ids are the snapshot's already
             {
-                Fit(ref snapshot.Meta, _nextId);
-                Meta.AsSpan(0, _nextId).CopyTo(snapshot.Meta);
+                if (snapshot.Meta.Length < _nextId)
+                {
+                    snapshot.Meta.Retire();
+                    snapshot.Meta = NativeArray<EntityMeta>.Allocate(snapshot.Native, Math.Max(_nextId, snapshot.Meta.Length * 2));
+                }
+
+                Meta.AsSpan(0, _nextId).CopyTo(snapshot.Meta.AsSpan());
                 snapshot.NextId = _nextId;
                 snapshot.TypesRemoved = TypesRemoved;
                 if (snapshot.FreeIds.Length < _freeIdCount)
@@ -155,9 +160,9 @@ public sealed partial class World
                 {
                     ref var meta = ref Meta[id];
                     // An entity alive now that the snapshot does not hold (that incarnation) is destroyed by the restore.
-                    if (log != null && meta.Archetype != null && (id >= saved.Length || saved[id].Archetype == null || saved[id].Version != meta.Version))
+                    if (log != null && meta.Table != 0 && (id >= saved.Length || saved[id].Table == 0 || saved[id].Version != meta.Version))
                         LogDestroy(log, new EntityId(id, meta.Version));
-                    if (id < saved.Length && saved[id].Archetype != null) meta = saved[id];
+                    if (id < saved.Length && saved[id].Table != 0) meta = saved[id];
                     else meta = new EntityMeta { Version = Math.Max(meta.Version, id < saved.Length ? saved[id].Version : 0) + 1 };
                 }
 

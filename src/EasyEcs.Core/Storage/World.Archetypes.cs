@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 namespace EasyEcs;
 
@@ -42,6 +43,49 @@ public sealed partial class World
     {
         using (Shared())
             if (Volatile.Read(ref PassDepth) == 0) Native.FreeRetired();
+    }
+
+    /// <summary>
+    /// The tables by id (<see cref="Archetype.Id"/>; 0 is none): what an entity record names (<see cref="EntityMeta.Table"/>).
+    /// Grown copy-on-write inside the structural gate; an id a dropped table freed is given to the next new table.
+    /// </summary>
+    internal Archetype[] Tables = new Archetype[16];
+
+    /// <summary>
+    /// Each table's <see cref="Archetype.ByBit"/> by its id, beside <see cref="Tables"/>: a handle's read goes from its
+    /// record to its column in two dependent loads (this entry, then the column's), as it did when the record named
+    /// the table itself, without loading the table.
+    /// </summary>
+    internal Archetype.Lookup[][] ByBits = new Archetype.Lookup[16][];
+
+    private int _nextTableId = 1;
+    private readonly Stack<int> _freeTableIds = new();
+
+    /// <summary>The table of <paramref name="meta"/>, null for a free id. No bounds check: records hold ids of this world's tables.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype TableOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Tables), meta.Table);
+
+    /// <summary>The column entries of the table of <paramref name="meta"/> (a live entity's: <see cref="ByBits"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype.Lookup[] ByBitOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBits), meta.Table);
+
+    /// <summary>Give <paramref name="table"/> an id: a freed one, else the next. Inside the structural gate.</summary>
+    private void AssignId(Archetype table)
+    {
+        int id = _freeTableIds.Count != 0 ? _freeTableIds.Pop() : _nextTableId++;
+        if (id >= Tables.Length)
+        {
+            var grown = new Archetype[Tables.Length * 2];
+            Tables.CopyTo(grown, 0);
+            var maps = new Archetype.Lookup[grown.Length][];
+            ByBits.CopyTo(maps, 0);
+            Volatile.Write(ref ByBits, maps);
+            Volatile.Write(ref Tables, grown); // readers of the old arrays still find every table they held
+        }
+
+        table.Id = id;
+        ByBits[id] = table.ByBit;
+        Tables[id] = table;
     }
 
     // Bumped by every structural change (and every storage reallocation or compaction), so an in-flight ForEach pass
@@ -103,7 +147,7 @@ public sealed partial class World
         ref var meta = ref MetaRef(id);
         int slot = target.Add(id, meta.Version);
         meta.Slot = slot;
-        meta.Archetype = target;
+        meta.Table = target.Id;
         StorageVersion++;
         return slot;
     }
@@ -160,6 +204,7 @@ public sealed partial class World
         // A new table owns its mask: a caller's reused mask (Load) keeps changing its bits past 256.
         var componentMask = mask.Clone();
         archetype = new Archetype(Native, in componentMask, groups);
+        AssignId(archetype);
         if (archetype.Unique) IndexUnique(archetype); // before the table is registered: throws when no index can be made
         if (TypeDefaults.Any || _orderRequests != null) ApplyDefaults(archetype);
         if (groups == null) _archetypes[componentMask] = archetype;

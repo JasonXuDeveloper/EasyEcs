@@ -5,8 +5,8 @@ using System.Runtime.InteropServices;
 namespace EasyEcs;
 
 /// <summary>
-/// The native allocator of a world's unmanaged memory (its tables' unmanaged columns and entity rows, its free ids, its
-/// snapshots' copies of them): mimalloc (MIT), built from one pinned release by
+/// The native allocator of a world's unmanaged memory (its entity records, its tables' unmanaged columns and entity rows,
+/// its free ids, its snapshots' copies of them; <see cref="NativeColumns"/>): mimalloc (MIT), built from one pinned release by
 /// <c>tools/native/mimalloc.sh</c> and carried by the package as <c>runtimes/&lt;rid&gt;/native</c>. Its blocks are
 /// 64-byte aligned without padding, stay resident when freed and go to the next block a world allocates (another
 /// world's included), and count toward no garbage collector budget: the pinned arrays they replace are large-object

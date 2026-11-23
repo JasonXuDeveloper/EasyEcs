@@ -24,6 +24,9 @@ internal sealed class Archetype
 {
     public readonly BitMask ComponentMask;
 
+    /// <summary>The table's id in its world (<see cref="World.Tables"/>), which entity records name it by.</summary>
+    public int Id;
+
     /// <summary>Component bits of this archetype, ascending.</summary>
     public readonly ushort[] Components;
 
@@ -196,6 +199,7 @@ internal sealed class Archetype
             Unique |= info.Unique;
             _columnOf[Components[i]] = (short)i;
             ByBit[Components[i]].Set(Columns[i], info.Managed);
+            if (info.Owner >= 0) unsafe { ByBit[Components[i]].Words = (nint)Words[i].Data; }
         }
     }
 
@@ -217,7 +221,11 @@ internal sealed class Archetype
         /// </summary>
         public nint Rows;
 
-        private nint _pad;
+        /// <summary>
+        /// For a change-tick column: word 0 of its summaries (<see cref="Archetype.Words"/>), so a handle's stamp finds
+        /// its word from the entry alone and loads the table only when the word's tick moves. 0 for other columns.
+        /// </summary>
+        public nint Words;
 
         /// <summary>Point the entry at <paramref name="column"/> (inside the structural gate).</summary>
         public void Set(object column, bool managed)
@@ -233,7 +241,23 @@ internal sealed class Archetype
 
     /// <summary>The presence bits of column <paramref name="column"/>, allocated (every row present) when it has none.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private NativeArray<ulong> BitsOrAllocate(int column) => Bits(column) is { IsNull: false } bits ? bits : AllocateBits(column);
+    private unsafe NativeArray<ulong> BitsOrAllocate(int column)
+    {
+        if (Bits(column).IsNull) AllocateBits(column);
+        return Bits(column);
+    }
+
+    /// <summary>
+    /// Presence word <paramref name="word"/> of column <paramref name="column"/>, its bits allocated (every row present)
+    /// when it has none: one address, no array of bits returned by value through the stack.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private unsafe ref ulong PresentWord(int column, int word)
+    {
+        ulong* bits = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Present), column).Data;
+        if (bits == null) bits = AllocateBits(column);
+        return ref bits[word];
+    }
 
     /// <summary>
     /// The presence word of row <paramref name="slot"/> in <paramref name="bits"/> (a column's presence bits). No bounds
@@ -315,9 +339,10 @@ internal sealed class Archetype
     /// (and a managed value, so the GC can collect what it referenced, unless <paramref name="keep"/>: a disabled
     /// component keeps its value). Returns true when the row had it. Inside the structural gate.
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // a call, as before its word came from a block: the callers stay small
     public bool MarkAbsent(int column, int slot, bool keep = false)
     {
-        ref ulong word = ref Word(BitsOrAllocate(column), slot);
+        ref ulong word = ref PresentWord(column, slot >> 6);
         ulong bit = 1UL << slot;
         if ((word & bit) == 0) return false;
         word &= ~bit;
@@ -333,7 +358,7 @@ internal sealed class Archetype
     /// </summary>
     public ulong MarkAbsentWord(int column, int word, ulong rows, bool keep = false)
     {
-        ref ulong present = ref Unsafe.Add(ref BitsOrAllocate(column).Ref0, word);
+        ref ulong present = ref PresentWord(column, word);
         rows &= present;
         present &= ~rows;
         AbsentOf(column) += BitOperations.PopCount(rows);
@@ -365,7 +390,7 @@ internal sealed class Archetype
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private unsafe NativeArray<ulong> AllocateBits(int column)
+    private unsafe ulong* AllocateBits(int column)
     {
         var bits = NativeArray<ulong>.Allocate(_native, (Slots.Length + 63) >> 6);
         bits.AsSpan().Fill(ulong.MaxValue);
@@ -376,7 +401,7 @@ internal sealed class Archetype
         // Inside the structural gate: no pass reads the table meanwhile (parallel ones run frozen), so plain stores do.
         Present[column] = bits;
         ByBit[Components[column]].Bits = (nint)bits.Data;
-        return bits;
+        return bits.Data;
     }
 
     /// <summary>Copy the presence bits of row <paramref name="from"/> to row <paramref name="to"/>.</summary>
@@ -1116,6 +1141,7 @@ internal sealed class Archetype
             if (!Words[c].IsNull)
             {
                 Words[c] = Words[c].Resized(_native, (capacity + 63) >> 6);
+                unsafe { ByBit[Components[c]].Words = (nint)Words[c].Data; }
                 Blocks[c] = Blocks[c].Resized(_native, (capacity + 4095) >> 12);
                 Removals[c] = Removals[c].Resized(_native, (capacity + 4095) >> 12);
             }
@@ -1140,7 +1166,7 @@ internal sealed class Archetype
     /// row moves into the slot (one row copy, tables stay dense); during a pass, or when the table already has
     /// tombstones, the row becomes a tombstone. Returns true when the table has just become <see cref="Dirty"/>.
     /// </summary>
-    public bool Remove(int slot, EntityMeta[] meta, bool inPass)
+    public bool Remove(int slot, NativeArray<EntityMeta> meta, bool inPass)
     {
         AliveCount--;
         if (HasAbsent) ForgetAbsent(slot);
@@ -1168,7 +1194,7 @@ internal sealed class Archetype
     }
 
     /// <summary>Move the entity of row <paramref name="from"/> (data, id, version, presence bits, meta slot) into row <paramref name="to"/>.</summary>
-    private void MoveRow(int from, int to, EntityMeta[] meta)
+    private void MoveRow(int from, int to, NativeArray<EntityMeta> meta)
     {
         var columns = Columns;
         var infos = _infos.AsSpan(0, columns.Length); // parallel arrays of equal length: no bounds checks below
@@ -1180,7 +1206,7 @@ internal sealed class Archetype
         ref var rows = ref Slots.Ref0;
         var entity = Unsafe.Add(ref rows, from);
         Unsafe.Add(ref rows, to) = entity;
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(meta), entity.Index).Slot = to;
+        Unsafe.Add(ref meta.Ref0, entity.Index).Slot = to;
         if (Order != null) Order.Moved(this, to); // a row from elsewhere in the table joins the cluster of its new row
     }
 
@@ -1692,7 +1718,7 @@ internal sealed class Archetype
     /// Close the tombstones by moving the last alive rows into them (O(tombstones x columns); row order does not
     /// matter for a table), rewriting the moved entities' slots. Never while a pass iterates.
     /// </summary>
-    public void FillHoles(EntityMeta[] meta)
+    public void FillHoles(NativeArray<EntityMeta> meta)
     {
         // Holes below AliveCount are exactly as many as alive rows at or above it: each takes the last of those, found
         // from the end (a vectorized range search for a non-negative row in Rows64). Holes at or above AliveCount fall
@@ -1728,7 +1754,7 @@ internal sealed class Archetype
     /// world's StorageVersion, since columns change. Inside the structural gate, outside passes, on a dense table.
     /// O(rows × columns), allocation-free in steady state (one spare per shape, made by the first sort).
     /// </summary>
-    public void Permute(ReadOnlySpan<int> order, EntityMeta[] meta, ColumnSpares spares)
+    public void Permute(ReadOnlySpan<int> order, NativeArray<EntityMeta> meta, ColumnSpares spares)
     {
         int n = Count;
         if (order.Length != n || AliveCount != n) throw new InvalidOperationException("A permutation covers every row of a dense table");
@@ -1766,7 +1792,7 @@ internal sealed class Archetype
         spares.Give(Slots.Block);
         Slots = slots;
         // Rows of a dense table hold live entities, whose ids are valid meta indices.
-        ref var records = ref MemoryMarshal.GetArrayDataReference(meta);
+        ref var records = ref meta.Ref0;
         for (int i = 0; i < n; i++) Unsafe.Add(ref records, Slots[i].Index).Slot = i;
     }
 

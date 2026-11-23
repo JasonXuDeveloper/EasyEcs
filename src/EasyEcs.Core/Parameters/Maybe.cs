@@ -124,7 +124,7 @@ public readonly ref struct MaybeColumn<T> where T : struct, IComponent
         if (entities.Length == 0) return;
         var world = entities.World;
         ref var meta = ref world.MetaRef(entities.Slots[0].Index);   // the run's first row: its table and slot
-        var table = meta.Archetype;
+        var table = world.TableOf(meta);
         int column = table.ColumnIndex(ComponentType<T>.Bit);
         _start = meta.Slot;
         if (column < 0) return;

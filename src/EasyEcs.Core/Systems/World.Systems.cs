@@ -471,7 +471,9 @@ public sealed partial class World
         _entityCount = 0;
         Collectible.Untrack(this);
         ComponentInfo.Reclaim(); // bits of unloaded contexts this world still mentioned
-        Native.Dispose(); // every native block, after the indexes holding some were cleared (the finalizer has nothing left to free)
+        // Every native block, after the indexes holding some were cleared, but the entity records: handles index them
+        // unchecked to find themselves stale, so they stay until the finalizer frees them with nothing reaching the world.
+        Native.Dispose(Meta.Block);
         Gate.Close(); // the cleared tables take no rows: every later structural change throws
         if (first != null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
     }
