@@ -197,10 +197,12 @@ public unsafe class NativeColumnsTests
         var lone = world.CreateEntity(new NativePlace(5, 6)); // a table of its own, emptied below: dropped by the trim
         lone.Destroy();
         for (int i = entities.Length - 1; i >= 100; i--) entities[i].Destroy();
-        int before = world.Native.Blocks;
+        long before = world.Native.Bytes;
         world.TrimExcess();
-        Assert.That(world.Native.HasRetired, Is.False);
-        Assert.That(world.Native.Blocks, Is.LessThan(before), "the dropped table's blocks are freed");
+        // The trimmed table's 100k-row blocks go at once; blocks under NativeColumns.LargeBlock wait for the next update.
+        Assert.That(before - world.Native.Bytes, Is.GreaterThanOrEqualTo(100_000L * (sizeof(int) + 2 * sizeof(float))), "the large blocks are freed");
+        world.Update();
+        Assert.That(world.Native.HasRetired, Is.False, "the small ones go at the next update");
         for (int i = 0; i < 100; i++) Assert.That(entities[i].Get<NativePlace>(), Is.EqualTo(new NativePlace(1, 2)));
     }
 
