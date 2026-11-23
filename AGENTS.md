@@ -129,6 +129,9 @@ tools/docs/                    the docs tools. DocCheck/: compiles the C# fences
 tools/agents.sh                writes the AGENTS.md indexes (directories, skills); --check also finds a CLAUDE.md that is not @AGENTS.md,
                                a source file of src/, tests/ or benchmarks/ missing from its file map, and a map line naming a file that does not
                                exist (CI, verify)
+tools/native/mimalloc.sh       builds mimalloc (the unmanaged columns' allocator) from its pinned release (v2.1.7, commit 8c532c32)
+                               into artifacts/native/<rid>/, which EasyEcs.Core.csproj copies beside the assembly and packs as
+                               runtimes/<rid>/native/ (linux-x64; the other runtimes keep the pinned heap); CI runs it first
 tools/build.sh, tools/Shared/  build.sh builds one project and prints its output assembly (the perf scripts use it); Shared/ holds the
                                sources the tools and the tests link (BenchmarkRunner.cs, GeneratorHost.cs)
 ```
