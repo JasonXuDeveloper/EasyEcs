@@ -6,6 +6,7 @@
 #   tools/native/mimalloc.sh                 the host's runtime
 #   tools/native/mimalloc.sh --rid osx-x64   another runtime the host's toolchain builds (macOS builds both of its own)
 #   tools/native/mimalloc.sh --force         rebuild even when the library is there
+#   tools/native/mimalloc.sh --source        only the sources, in artifacts/native/src/ (packed for WebAssembly apps)
 # Runtimes: linux-x64, linux-arm64, osx-x64, osx-arm64 (bash, cmake, a C compiler), win-x64, win-arm64 (Git Bash on
 # Windows, cmake, Visual Studio). Needs git. Without the library EasyEcs keeps its memory on the pinned heap.
 set -euo pipefail
@@ -14,10 +15,11 @@ VERSION=v2.1.7
 COMMIT=8c532c32c3c96e5ba1f2283e032f69ead8add00f
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-force=0 rid=
+force=0 rid= source=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force) force=1 ;;
+    --source) source=1 ;;
     --rid) rid=$2; shift ;;
     *) echo "mimalloc.sh: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -51,7 +53,7 @@ case "$rid" in
 esac
 
 out="$root/artifacts/native/$rid"
-if [[ $force == 0 && -f "$out/$file" && -f "$out/$lib" ]]; then echo "$out/$file"; exit 0; fi
+if [[ $source == 0 && $force == 0 && -f "$out/$file" && -f "$out/$lib" ]]; then echo "$out/$file"; exit 0; fi
 
 work="$root/artifacts/native/src"
 src="$work/mimalloc-$VERSION"
@@ -65,6 +67,7 @@ if [[ "$actual" != "$COMMIT" ]]; then
   echo "mimalloc.sh: $VERSION is $actual, expected $COMMIT" >&2
   exit 1
 fi
+if [[ $source == 1 ]]; then echo "$src"; exit 0; fi
 
 build="$work/build-$rid"
 cmake -S "$src" -B "$build" "${flags[@]}" > /dev/null

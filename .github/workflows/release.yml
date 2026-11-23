@@ -146,6 +146,7 @@ jobs:
 
       - name: Pack
         run: |
+          tools/native/mimalloc.sh --source # mimalloc's sources, packed for WebAssembly apps
           dotnet build src/EasyEcs.Core/EasyEcs.Core.csproj --configuration Release
           dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
           dotnet pack templates/EasyEcs.Templates/EasyEcs.Templates.csproj --configuration Release --output artifacts
