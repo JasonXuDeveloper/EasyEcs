@@ -87,7 +87,7 @@ public partial class HugePagesTests
             Assert.That(ResidentPages(column.Rows, column.Bytes), Is.EqualTo((int)(column.Bytes / 4096)).Within(2), $"column {c}");
         }
 
-        Assert.That(ResidentPages(table.Slots), Is.EqualTo(table.Slots.Length * 8 / 4096).Within(2), "entity rows");
+        Assert.That(ResidentPages(table.Slots.Block.Rows, table.Slots.Block.Bytes), Is.EqualTo(table.Slots.Length * 8 / 4096).Within(2), "entity rows");
         Assert.That(ResidentPages(world.Meta), Is.EqualTo(world.Meta.Length * 16 / 4096).Within(2), "entity records");
     }
 

@@ -123,8 +123,8 @@ public unsafe class ResizeTests(bool native)
         int words = (rows + 63) >> 6, blocks = (rows + 4095) >> 12;
         for (int c = 0; c < table.Columns.Length; c++)
         {
-            if (table.Present[c] is { } bits) Assert.That(bits.AsSpan(words).IndexOfAnyExcept(0UL), Is.EqualTo(-1), $"{step}: presence bits {c}");
-            if (table.Words[c] == null) continue;
+            if (table.Present[c] is { IsNull: false } bits) Assert.That(bits.AsSpan(words).IndexOfAnyExcept(0UL), Is.EqualTo(-1), $"{step}: presence bits {c}");
+            if (table.Words[c].IsNull) continue;
             Assert.That(MemoryMarshal.AsBytes(table.Words[c].AsSpan(words)).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: word ticks {c}");
             Assert.That(MemoryMarshal.AsBytes(table.Blocks[c].AsSpan(blocks)).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: block ticks {c}");
             Assert.That(MemoryMarshal.AsBytes(table.Removals[c].AsSpan(blocks)).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: removal ticks {c}");
