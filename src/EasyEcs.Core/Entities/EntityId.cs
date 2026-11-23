@@ -6,7 +6,7 @@ namespace EasyEcs;
 /// <summary>
 /// The identity of an entity: its index and the incarnation of that index (8 bytes, unmanaged). Store it wherever an
 /// entity is referred to from data (a relation, a target, an owner, a message): a component holding only unmanaged
-/// values keeps an unmanaged column, which is pinned, copied as a block and never scanned by the GC, and serializes as
+/// values keeps an unmanaged column, which never moves, is copied as a block and never scanned by the GC, and serializes as
 /// raw bytes. Turn it back into a handle with <see cref="World.TryGetEntity(EntityId, out Entity)"/>; a handle converts
 /// to its id implicitly. <c>default</c> is <see cref="Null"/>, which no entity has.
 /// </summary>

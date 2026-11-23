@@ -128,6 +128,7 @@ public sealed partial class World
     {
         if (left < 0) Interlocked.CompareExchange(ref PassDepth, 0, left);
         if (_dirtyCount > 0) CloseTombstones();
+        if (Native.HasRetired) ReleaseRetired(); // the blocks resizes replaced during passes: no pass holds them now
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

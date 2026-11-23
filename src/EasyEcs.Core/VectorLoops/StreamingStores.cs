@@ -62,7 +62,7 @@ public static unsafe class StreamingStores
     /// The rows from lane <paramref name="lane"/> of <paramref name="column"/> (rows of <paramref name="lanesPerRow"/>
     /// lanes) up to the first row whose address is a multiple of <paramref name="vectorBytes"/>, where the loop's
     /// non-temporal stores start; 0 when no row within one vector's bytes is (a column that does not start on a cache
-    /// line: every store then checks and stores plainly). The column is pinned (a table's unmanaged column), so its
+    /// line: every store then checks and stores plainly). The column never moves (a table's unmanaged column), so its
     /// address holds. O(<paramref name="vectorBytes"/>) at most, once per run.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -146,7 +146,7 @@ public static unsafe class StreamingStores
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void Copy(ref byte to, ref byte from, nuint bytes)
     {
-        fixed (byte* d = &to, s = &from) // a snapshot's byte[] is not pinned, unlike a table's columns
+        fixed (byte* d = &to, s = &from) // a snapshot's byte[] is not pinned, unlike a table's column blocks
             Copy(d, s, bytes);
     }
 

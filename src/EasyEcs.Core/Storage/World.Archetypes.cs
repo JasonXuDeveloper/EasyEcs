@@ -26,6 +26,24 @@ public sealed partial class World
     /// <summary>Hold the shared gate (cold paths the threads of a parallel stage reach) until the scope is disposed.</summary>
     internal SharedScope Shared() => new(ref Gate);
 
+    /// <summary>
+    /// The native blocks of the tables' unmanaged columns (<see cref="NativeColumns"/>): freed by <see cref="Dispose"/>
+    /// or its finalizer, a block a resize replaced once no pass runs (<see cref="ReleaseRetired"/>).
+    /// </summary>
+    internal readonly NativeColumns Native = new();
+
+    /// <summary>
+    /// Free the native blocks resizes replaced, unless a pass runs (it may hold an address into one; the last pass to
+    /// end frees them, <see cref="EndPass"/>). Any thread, under the shared gate as the tombstones' closing: structural
+    /// changes, the only retirements, are frozen while other threads run passes.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal void ReleaseRetired()
+    {
+        using (Shared())
+            if (Volatile.Read(ref PassDepth) == 0) Native.FreeRetired();
+    }
+
     // Bumped by every structural change (and every storage reallocation or compaction), so an in-flight ForEach pass
     // knows when to refresh its cached array references and check whether its job moved the visited entity.
     internal int StorageVersion;
@@ -141,7 +159,7 @@ public sealed partial class World
 
         // A new table owns its mask: a caller's reused mask (Load) keeps changing its bits past 256.
         var componentMask = mask.Clone();
-        archetype = new Archetype(in componentMask, groups);
+        archetype = new Archetype(Native, in componentMask, groups);
         if (archetype.Unique) IndexUnique(archetype); // before the table is registered: throws when no index can be made
         if (TypeDefaults.Any || _orderRequests != null) ApplyDefaults(archetype);
         if (groups == null) _archetypes[componentMask] = archetype;
@@ -374,6 +392,7 @@ public sealed partial class World
             Array.Clear(_dirty, 0, _dirtyCount);
             _dirtyCount = 0;
             StorageVersion++;
+            Native.FreeRetired(); // no pass runs across an update
         }
     }
 

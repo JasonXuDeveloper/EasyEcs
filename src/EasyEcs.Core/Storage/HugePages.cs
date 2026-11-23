@@ -33,8 +33,9 @@ namespace EasyEcs;
 /// rows of <c>CreateEntities</c>) are not: each first touch faults a page right before the copy writes it, still in
 /// the cache, where populating them all first zeroes the whole array ahead of the copy.
 /// </para>
-/// The arrays stay ordinary pinned arrays the GC frees, so a <c>ref</c> kept across a resize still reads live memory: no
-/// native block to free late. Nothing elsewhere: other systems, THP set to <c>never</c>, a libc without
+/// The unmanaged columns' native blocks (<see cref="ColumnBlock"/>) take the same treatment through <see cref="Prepare"/>,
+/// <see cref="Clear"/> and <see cref="Populate(byte*, nint)"/>; a block a resize replaced is freed late, once no pass
+/// runs (<see cref="NativeColumns"/>). Nothing elsewhere: other systems, THP set to <c>never</c>, a libc without
 /// <c>madvise</c> or <c>mincore</c> (the first failure turns it off).
 /// </summary>
 internal static unsafe partial class HugePages
@@ -73,28 +74,49 @@ internal static unsafe partial class HugePages
         bool zeroed = !Enabled || RuntimeHelpers.IsReferenceOrContainsReferences<T>();
         var array = zeroed ? GC.AllocateArray<T>(length, pinned: true) : GC.AllocateUninitializedArray<T>(length, pinned: true);
         byte* start = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(array));
+        if (zeroed) Advise(start, bytes);
+        else Prepare(start, bytes);
+        return array;
+    }
+
+    /// <summary>
+    /// The 2 MiB-aligned interior of the <paramref name="bytes"/> at <paramref name="start"/> (memory nothing touched
+    /// since it was allocated) advised onto huge pages, where they are on; whether it was. Under two huge pages nothing.
+    /// </summary>
+    private static bool Advise(byte* start, nint bytes)
+    {
+        if (!Enabled || bytes < 2 * Page) return false;
         byte* first = (byte*)(((nuint)start + (nuint)Page - 1) & ~((nuint)Page - 1));
         byte* end = (byte*)(((nuint)start + (nuint)bytes) & ~((nuint)Page - 1));
-        if (Enabled && !Advise(first, (nuint)(end - first)) && !zeroed)
+        return Advise(first, (nuint)(end - first));
+    }
+
+    /// <summary>
+    /// Zero the <paramref name="bytes"/> at <paramref name="start"/>, allocated uninitialized and untouched since (a large
+    /// pinned array, or a native block a reservation, the initial capacity or a copy sized: <see cref="ColumnBlock"/>),
+    /// their whole 2 MiB pages advised onto huge pages first: each 2 MiB the process never touched dropped, each resident
+    /// one zeroed in place, the head and tail around them zeroed plainly (see the class). Where huge pages are off, or
+    /// under two of them, a plain clear.
+    /// </summary>
+    internal static void Prepare(byte* start, nint bytes)
+    {
+        if (!Advise(start, bytes))
         {
-            new Span<T>(array).Clear();
-            zeroed = true;
+            ClearPlain(start, bytes);
+            return;
         }
 
-        if (!zeroed)
+        byte* first = (byte*)(((nuint)start + (nuint)Page - 1) & ~((nuint)Page - 1));
+        byte* end = (byte*)(((nuint)start + (nuint)bytes) & ~((nuint)Page - 1));
+        ClearPlain(start, (nint)(first - start));
+        ClearPlain(end, (nint)(start + bytes - end));
+        byte* residency = stackalloc byte[(int)(Page / BasePage)];
+        for (byte* chunk = first; chunk < end; chunk += Page)
         {
-            new Span<byte>(start, (int)(first - start)).Clear();
-            new Span<byte>(end, (int)(start + bytes - end)).Clear();
-            byte* residency = stackalloc byte[(int)(Page / BasePage)];
-            for (byte* chunk = first; chunk < end; chunk += Page)
-            {
-                // Untouched: dropped (it may hold swapped-out data, so nothing is assumed zero); resident: zeroed in place.
-                if (Untouched(chunk, residency)) madvise(chunk, (nuint)Page, MadvDontNeed);
-                else new Span<byte>(chunk, (int)Page).Clear();
-            }
+            // Untouched: dropped (it may hold swapped-out data, so nothing is assumed zero); resident: zeroed in place.
+            if (Untouched(chunk, residency)) madvise(chunk, (nuint)Page, MadvDontNeed);
+            else ClearPlain(chunk, Page);
         }
-
-        return array;
     }
 
     /// <summary>
@@ -119,7 +141,7 @@ internal static unsafe partial class HugePages
     /// is resident already, and walking its pages again made creating a reserved 1M-entity world 1.05x slower.
     /// Nothing elsewhere: other systems, an older kernel (the first failure turns it off).
     /// </summary>
-    private static void Populate(byte* start, nint bytes)
+    internal static void Populate(byte* start, nint bytes)
     {
         if (!Prefault) return;
         byte* from = (byte*)((nuint)start & ~(nuint)(BasePage - 1)); // pages holding the array are committed whole

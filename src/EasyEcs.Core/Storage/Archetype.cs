@@ -27,8 +27,14 @@ internal sealed class Archetype
     /// <summary>Component bits of this archetype, ascending.</summary>
     public readonly ushort[] Components;
 
-    /// <summary>Component columns, parallel to <see cref="Components"/>; each has <see cref="Slots"/>.Length rows.</summary>
-    public readonly Array[] Columns;
+    /// <summary>
+    /// Component columns, parallel to <see cref="Components"/>; each has <see cref="Slots"/>.Length rows: a <c>T[]</c>
+    /// for a component holding references, a <see cref="ColumnBlock"/> for an unmanaged one (<see cref="Row0{T}"/>).
+    /// </summary>
+    public readonly object[] Columns;
+
+    /// <summary>The world's owner of native blocks, which the unmanaged columns come from (<see cref="NativeColumns"/>).</summary>
+    private readonly NativeColumns _native;
 
     /// <summary>Column descriptions, parallel to <see cref="Components"/>.</summary>
     private readonly ComponentInfo[] _infos;
@@ -151,14 +157,15 @@ internal sealed class Archetype
     /// <summary>Rows of a new table, and the fewest a trimmed one keeps (<see cref="Trim"/>).</summary>
     public const int InitialCapacity = 64;
 
-    public Archetype(in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
+    public Archetype(NativeColumns native, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
     {
+        _native = native;
         ComponentMask = componentMask;
         Groups = groups;
         Components = componentMask.ToBitArray();
         Slots = new EntityId[initialCapacity];
 
-        Columns = new Array[Components.Length];
+        Columns = new object[Components.Length];
         Present = new ulong[Components.Length][];
         Absent = new int[Components.Length];
         LastWrite = new ulong[Components.Length];
@@ -175,7 +182,7 @@ internal sealed class Archetype
             _infos[i] = info;
             _hasManaged |= info.Managed;
             _hasBuffers |= info.IsBuffer;
-            Columns[i] = info.Create(initialCapacity);
+            Columns[i] = NewColumn(info, initialCapacity, true);
             if (info.Owner >= 0)
             {
                 Words[i] = new WordTicks[(initialCapacity + 63) >> 6];
@@ -198,23 +205,23 @@ internal sealed class Archetype
     /// </summary>
     public struct Lookup
     {
-        public Array Column;
+        public object Column;
         public ulong[] Bits;
 
         /// <summary>
-        /// Row 0 of an unmanaged column (<see cref="Aligned"/>): the column is pinned, so the address stays valid while
-        /// <see cref="Column"/> holds it. A handle's access then needs no column header or alignment arithmetic. 0 for
-        /// a managed column.
+        /// Row 0 of an unmanaged column (<see cref="ColumnBlock.Rows"/>): the address stays valid while the block is the
+        /// column (a block a resize replaced is freed only once no pass runs, <see cref="NativeColumns"/>). A handle's
+        /// access then reads no block. 0 for a managed column.
         /// </summary>
         public nint Rows;
 
         private nint _pad;
 
         /// <summary>Point the entry at <paramref name="column"/> (inside the structural gate).</summary>
-        public unsafe void Set(Array column, bool managed)
+        public void Set(object column, bool managed)
         {
             Column = column;
-            Rows = managed ? 0 : (nint)Unsafe.AsPointer(ref Aligned(column));
+            Rows = managed ? 0 : Unsafe.As<ColumnBlock>(column).Rows;
         }
     }
 
@@ -398,16 +405,9 @@ internal sealed class Archetype
     /// <summary>Bytes per cache line: unmanaged columns start their rows on one (<see cref="Aligned"/>).</summary>
     public const int CacheLine = 64;
 
-    /// <summary>
-    /// Row 0 of an unmanaged column: the first 64-byte boundary of its pinned byte array. The array never moves (pinned
-    /// object heap) and has a line of slack (<see cref="ComponentInfo{T}.Create"/>), so the rows fit after it.
-    /// </summary>
+    /// <summary>Row 0 of an unmanaged column (a <see cref="ColumnBlock"/>), on a 64-byte boundary.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static unsafe ref byte Aligned(Array column)
-    {
-        ref byte data = ref MemoryMarshal.GetArrayDataReference(Unsafe.As<byte[]>(column));
-        return ref Unsafe.Add(ref data, (nint)(-(nint)Unsafe.AsPointer(ref data) & (CacheLine - 1)));
-    }
+    public static unsafe ref byte Aligned(object column) => ref *(byte*)Unsafe.As<ColumnBlock>(column).Rows;
 
     /// <summary>Row 0 of column <paramref name="index"/> (from <see cref="ColumnIndex"/>; must be valid).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -416,12 +416,35 @@ internal sealed class Archetype
 
     /// <summary>Row 0 of a column of <typeparamref name="T"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ref T Row0<T>(Array column) where T : struct, IComponent
+    public static unsafe ref T Row0<T>(object column) where T : struct, IComponent
     {
         // A JIT-time constant: each instantiation keeps one branch.
         if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             return ref MemoryMarshal.GetArrayDataReference(Unsafe.As<T[]>(column));
-        return ref Unsafe.As<byte, T>(ref Aligned(column));
+        return ref Unsafe.AsRef<T>((void*)Unsafe.As<ColumnBlock>(column).Rows);
+    }
+
+    /// <summary>
+    /// A new column of <paramref name="capacity"/> rows of <paramref name="info"/>'s type, zeroed: a <c>T[]</c>, or a
+    /// block of the world's (<see cref="NativeColumns.Allocate"/>; <paramref name="sized"/> as there).
+    /// </summary>
+    private object NewColumn(ComponentInfo info, int capacity, bool sized) =>
+        info.Managed ? info.Create(capacity) : _native.Allocate((nint)capacity * info.Size, sized);
+
+    /// <summary>
+    /// Every native block of the table goes to the world's retired ones, and the table holds no rows (a dropped table,
+    /// a disposed world): nothing reads a column that is no table's any more. Inside the structural gate.
+    /// </summary>
+    public void RetireColumns()
+    {
+        for (int i = 0; i < Columns.Length; i++)
+        {
+            if (_infos[i].Managed) continue;
+            Unsafe.As<ColumnBlock>(Columns[i]).Retire();
+            ByBit[Components[i]] = default; // a handle's read finds no column
+        }
+
+        Count = AliveCount = 0;
     }
 
     /// <summary>Row 0 of the column of <paramref name="bit"/>, which the archetype must have (iteration base).</summary>
@@ -500,7 +523,7 @@ internal sealed class Archetype
 
     /// <summary>
     /// The change-tick column of <typeparamref name="T"/> for <see cref="MutColumn"/>: its index (-1 when the table has
-    /// none), its word summaries and its ticks. The ticks are a pinned column, so their address holds as long as the
+    /// none), its word summaries and its ticks. The ticks are an unmanaged column (a block that never moves), so their address holds as long as the
     /// table's storage is not reallocated: for the run of a pass that changes no structure.
     /// </summary>
     internal unsafe int TicksOf<T>(out WordTicks[] words, out RowTick* ticks) where T : struct, IComponent
@@ -1007,7 +1030,7 @@ internal sealed class Archetype
     /// Make room for <paramref name="rows"/> rows in one growth (bulk creation, pre-sizing): to <paramref name="rows"/>
     /// rounded up to whole presence words (64 rows), or to twice the capacity when that is more, so tables that grow by
     /// many reservations still double. Not to the next power of two: the 100,000 rows of a start-up are 100,032 rows,
-    /// not 131,072 (each column and the entity rows are large-object allocations, which count toward the full
+    /// not 131,072 (the entity rows and managed columns are large-object allocations, which count toward the full
     /// collections a process pays for; see decision D28, docs/content/decisions.mdx). <paramref name="prefault"/> when
     /// the rows are written later (a user's reservation): their pages are faulted in now (<see cref="HugePages.Populate{T}(T[])"/>);
     /// a call writing them at once (a creation, a load, a restore) leaves them to the first touch.
@@ -1043,7 +1066,8 @@ internal sealed class Archetype
     /// records (World.AllocateMeta), so a table grown row by row allocates what it did without them.
     /// <paramref name="prefault"/>: the entity rows and unmanaged columns faulted in (<see cref="Reserve"/>). The arrays
     /// of unmanaged elements are allocated uninitialized and only what the copy leaves is zeroed (<see cref="Resized{T}"/>,
-    /// <see cref="ComponentInfo.Resize"/>): the GC zeroes memory it hands out again whole, the copied rows included.
+    /// <see cref="NativeColumns.Resize"/>, which retires the old block): the GC zeroes memory it hands out again whole,
+    /// the copied rows included.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int capacity, bool sized, bool prefault)
@@ -1052,8 +1076,17 @@ internal sealed class Archetype
         if (prefault) HugePages.Populate(Slots); // the rows a reservation made room for, written without a fault per page
         for (int i = 0; i < Columns.Length; i++)
         {
-            ByBit[Components[i]].Set(Columns[i] = _infos[i].Resize(Columns[i], capacity, sized), _infos[i].Managed);
-            if (prefault && !_infos[i].Managed) HugePages.Populate(Unsafe.As<byte[]>(Columns[i])); // unmanaged: byte[]
+            var info = _infos[i];
+            if (info.Managed)
+            {
+                ByBit[Components[i]].Set(Columns[i] = info.Resize(Unsafe.As<Array>(Columns[i]), capacity), true);
+                continue;
+            }
+
+            // The old block is retired, not freed: a pass in flight may still read it (NativeColumns).
+            var block = _native.Resize(Unsafe.As<ColumnBlock>(Columns[i]), (nint)capacity * info.Size, sized);
+            ByBit[Components[i]].Set(Columns[i] = block, false);
+            if (prefault) unsafe { HugePages.Populate((byte*)block.Rows, block.Bytes); }
         }
         foreach (short c in _bitColumns)
         {
@@ -1655,7 +1688,7 @@ internal sealed class Archetype
             var info = _infos[c];
             if (info.Size == 0) continue; // a tag: no values to move
             var old = Columns[c];
-            var into = spares.Take(old) ?? info.Create(Slots.Length);
+            var into = spares.Take(old) ?? NewColumn(info, Slots.Length, false);
             if (info.Managed) info.Permute(old, into, order);
             else
             {
@@ -1817,7 +1850,7 @@ internal sealed class Archetype
     /// fixed-width loads for the common sizes (no memmove call); managed ones through their typed copy.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void CopyElement(ComponentInfo info, Array source, int sourceSlot, Array target, int targetSlot)
+    public static void CopyElement(ComponentInfo info, object source, int sourceSlot, object target, int targetSlot)
     {
         int size = info.Size;
         if (size < 0)
@@ -2068,8 +2101,8 @@ internal sealed class Transition
     public void CopyRow(int slot, int targetSlot)
     {
         // Step columns are valid indices of both archetypes' Columns (built from them above): no bounds checks.
-        ref Array from = ref MemoryMarshal.GetArrayDataReference(Source.Columns);
-        ref Array to = ref MemoryMarshal.GetArrayDataReference(Target.Columns);
+        ref object from = ref MemoryMarshal.GetArrayDataReference(Source.Columns);
+        ref object to = ref MemoryMarshal.GetArrayDataReference(Target.Columns);
         foreach (ref readonly var step in _unmanaged.AsSpan())
         {
             int size = step.Size;
@@ -2095,14 +2128,14 @@ internal sealed class Transition
 /// <summary>
 /// The spare columns of a world's re-sorts (<see cref="Archetype.Permute"/>): a sort gathers each column into a spare of
 /// its shape (array type and length) and swaps it in, and the old column becomes the spare, so the rows move once and
-/// nothing is copied back. One spare per shape (unmanaged columns are pinned byte arrays, so tables of one capacity and
-/// row size share one), managed ones cleared (they keep nothing alive): the memory of one column per shape of the
+/// nothing is copied back. One spare per shape (unmanaged columns are blocks, so tables of one capacity and row size
+/// share one; a native block let go is retired, <see cref="ColumnBlock.Retire"/>), managed ones cleared (they keep nothing alive): the memory of one column per shape of the
 /// ordered tables, given back by <see cref="World.TrimExcess"/>. Also the sort's scratch (<see cref="Scratch{T}"/>): its
 /// keys and rows, the words of a column's presence bits and tick bounds. Owner thread, inside the structural gate.
 /// </summary>
 internal sealed class ColumnSpares
 {
-    private Array[] _spares = [];
+    private object[] _spares = [];
     private int _count;
 
     /// <summary>The roles of <see cref="Scratch{T}"/>: the radix sort's two buffers of keys of each width and of rows, and one of words.</summary>
@@ -2129,15 +2162,15 @@ internal sealed class ColumnSpares
     }
 
     /// <summary>
-    /// The spare of <paramref name="like"/>'s type and length, taken out (its contents meaningless, null references for a
-    /// managed one); null when none.
+    /// The spare of <paramref name="like"/>'s shape (an array's type and length, a block's bytes), taken out (its
+    /// contents meaningless, null references for a managed one); null when none.
     /// </summary>
-    public Array Take(Array like)
+    public object Take(object like)
     {
         for (int i = 0; i < _count; i++)
         {
             var spare = _spares[i];
-            if (spare.Length != like.Length || spare.GetType() != like.GetType()) continue;
+            if (!SameShape(spare, like)) continue;
             _spares[i] = _spares[--_count];
             _spares[_count] = null;
             return spare;
@@ -2148,19 +2181,31 @@ internal sealed class ColumnSpares
 
     /// <summary>
     /// Keep <paramref name="column"/> (a column or slots a sort replaced; a managed one cleared by the caller) as the
-    /// spare of its shape, unless one is kept already (then it goes to the GC: one spare per shape).
+    /// spare of its shape, unless one is kept already (then it goes: to the GC, or a native block to its world's retired
+    /// ones: one spare per shape).
     /// </summary>
-    public void Give(Array column)
+    public void Give(object column)
     {
         for (int i = 0; i < _count; i++)
-            if (_spares[i].Length == column.Length && _spares[i].GetType() == column.GetType()) return;
+            if (SameShape(_spares[i], column))
+            {
+                (column as ColumnBlock)?.Retire();
+                return;
+            }
+
         if (_count == _spares.Length) Array.Resize(ref _spares, Math.Max(4, _count * 2));
         _spares[_count++] = column;
     }
 
+    private static bool SameShape(object spare, object like) =>
+        spare.GetType() == like.GetType() && (spare is ColumnBlock block
+            ? block.Bytes == Unsafe.As<ColumnBlock>(like).Bytes
+            : Unsafe.As<Array>(spare).Length == Unsafe.As<Array>(like).Length);
+
     /// <summary>Let every spare and scratch go (<see cref="World.TrimExcess"/>).</summary>
     public void Clear()
     {
+        for (int i = 0; i < _count; i++) (_spares[i] as ColumnBlock)?.Retire();
         _spares = [];
         _count = 0;
         Array.Clear(_scratch);

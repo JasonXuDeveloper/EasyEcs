@@ -71,6 +71,7 @@ public sealed partial class World
             ForgetTypes(doomed, bits);
             TypesRemoved++;
             StorageVersion++;
+            Native.FreeRetired(); // outside passes: the dropped tables' blocks
         }
 
         ComponentInfo.Reclaim(); // the bits of a context that unloaded already
