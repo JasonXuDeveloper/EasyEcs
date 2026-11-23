@@ -1,22 +1,52 @@
 #!/usr/bin/env bash
-# Builds mimalloc from source for the unmanaged columns (docs/plans/designs/native-columns.md): one pinned release,
-# never a downloaded binary. The shared library lands in artifacts/native/<rid>/, where EasyEcs.Core.csproj copies it
-# beside the assembly (tests, benchmarks, samples) and packs it as runtimes/<rid>/native/.
-#   tools/native/mimalloc.sh            the host's runtime (linux-x64 only for now)
-#   tools/native/mimalloc.sh --force    rebuild even when the library is there
-# Needs git, cmake and a C compiler. Without the library EasyEcs keeps its columns on the pinned heap.
+# Builds mimalloc from source for EasyEcs's native memory (docs/plans/designs/native-columns.md): one pinned release,
+# never a downloaded binary. The library lands in artifacts/native/<rid>/, where EasyEcs.Core.csproj copies the host's
+# beside the assembly (tests, benchmarks, samples) and packs every runtime's as runtimes/<rid>/native/.
+#   tools/native/mimalloc.sh                 the host's runtime
+#   tools/native/mimalloc.sh --rid osx-x64   another runtime the host's toolchain builds (macOS builds both of its own)
+#   tools/native/mimalloc.sh --force         rebuild even when the library is there
+# Runtimes: linux-x64, linux-arm64, osx-x64, osx-arm64 (bash, cmake, a C compiler), win-x64, win-arm64 (Git Bash on
+# Windows, cmake, Visual Studio). Needs git. Without the library EasyEcs keeps its memory on the pinned heap.
 set -euo pipefail
 
 VERSION=v2.1.7
 COMMIT=8c532c32c3c96e5ba1f2283e032f69ead8add00f
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-force=0
-[[ "${1:-}" == "--force" ]] && force=1
+force=0 rid=
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --force) force=1 ;;
+    --rid) rid=$2; shift ;;
+    *) echo "mimalloc.sh: unknown argument $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
-case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) rid=linux-x64; file=libmimalloc.so ;;
-  *) echo "mimalloc.sh: no build for $(uname -s)-$(uname -m) yet: EasyEcs uses the pinned heap there" >&2; exit 0 ;;
+if [[ -z "$rid" ]]; then
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) rid=linux-x64 ;;
+    Linux-aarch64) rid=linux-arm64 ;;
+    Darwin-x86_64) rid=osx-x64 ;;
+    Darwin-arm64) rid=osx-arm64 ;;
+    MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) rid=win-x64 ;;
+    MINGW*-aarch64|MSYS*-aarch64|MINGW*-arm64|MSYS*-arm64) rid=win-arm64 ;;
+    *) echo "mimalloc.sh: no runtime for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+  esac
+fi
+
+# Flags common to every runtime: no override of malloc (only EasyEcs calls it), no secure mode (guard pages cost every
+# block), no tests.
+flags=(-DCMAKE_BUILD_TYPE=Release -DMI_OVERRIDE=OFF -DMI_SECURE=OFF -DMI_BUILD_SHARED=ON -DMI_BUILD_OBJECT=OFF
+  -DMI_BUILD_TESTS=OFF -DMI_BUILD_STATIC=OFF)
+case "$rid" in
+  linux-x64|linux-arm64) file=libmimalloc.so ;;
+  osx-x64) file=libmimalloc.dylib; flags+=(-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
+  osx-arm64) file=libmimalloc.dylib; flags+=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
+  # No redirection DLL: it links a prebuilt mimalloc-redirect.lib from the source tree, and only overriding malloc needs it.
+  win-x64) file=mimalloc.dll; flags+=(-A x64 -DMI_WIN_REDIRECT=OFF) ;;
+  win-arm64) file=mimalloc.dll; flags+=(-A ARM64 -DMI_WIN_REDIRECT=OFF) ;;
+  *) echo "mimalloc.sh: unknown runtime $rid" >&2; exit 2 ;;
 esac
 
 out="$root/artifacts/native/$rid"
@@ -36,13 +66,12 @@ if [[ "$actual" != "$COMMIT" ]]; then
 fi
 
 build="$work/build-$rid"
-# No override of malloc (only EasyEcs calls it), no secure mode (guard pages cost every block), a shared library only.
-cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release -DMI_OVERRIDE=OFF -DMI_SECURE=OFF -DMI_BUILD_SHARED=ON \
-  -DMI_BUILD_STATIC=OFF -DMI_BUILD_OBJECT=OFF -DMI_BUILD_TESTS=OFF > /dev/null
+cmake -S "$src" -B "$build" "${flags[@]}" > /dev/null
 cmake --build "$build" --config Release -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" > /dev/null
 
 mkdir -p "$out"
-# The versioned file (libmimalloc.so.2.1) under the name the runtime probes for "mimalloc".
-cp -L "$build/$file" "$out/$file"
-cp "$src/LICENSE" "$out/mimalloc-LICENSE.txt"
+# A multi-config generator (Visual Studio) puts the files under Release/; the versioned file (libmimalloc.so.2.1,
+# libmimalloc.2.1.dylib) is copied under the name the runtime probes for "mimalloc".
+from="$build"; [[ -f "$build/Release/$file" ]] && from="$build/Release"
+cp -L "$from/$file" "$out/$file"
 echo "$out/$file"

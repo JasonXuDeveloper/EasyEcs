@@ -59,7 +59,7 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
+      - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
         run: tools/native/mimalloc.sh
 
       - name: Build and test the bumped version
@@ -81,9 +81,49 @@ jobs:
           git merge --no-edit origin/master
           git push origin HEAD:master "v$VERSION"
 
+  # mimalloc, the allocator of the worlds' native memory, built from its pinned source for every runtime the package
+  # carries (owner, ledger L20 / L24 / L23: one job per runtime in parallel, on GitHub's standard hosted runners), each
+  # proven on its own runner: the library loads and the native memory tests pass.
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-26.04 }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: osx-arm64, os: macos-15 }
+          - { rid: win-x64, os: windows-2025 }
+          - { rid: win-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    name: native (${{ matrix.rid }})
+    defaults:
+      run:
+        shell: bash
+    needs: tag
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+      - name: Build mimalloc (tools/native/mimalloc.sh)
+        run: tools/native/mimalloc.sh --rid ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.rid }} # downloaded into artifacts/native/<rid>/ by the jobs that pack
+          path: artifacts/native/${{ matrix.rid }}/
+          if-no-files-found: error
+      - uses: actions/setup-dotnet@v6
+        with:
+          # the SDK global.json names (11) builds net10.0 and the unit tests' net11.0; .NET 10 runs the rest
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: The library loads and the native memory tests pass on this runtime
+        run: dotnet test tests/EasyEcs.UnitTest --configuration Release --framework net10.0 --filter "FullyQualifiedName~NativeColumnsTests|FullyQualifiedName~ResizeTests"
+
   publish:
     runs-on: ubuntu-26.04
-    needs: tag
+    needs: [ tag, native ]
     permissions:
       contents: write # the GitHub release
       id-token: write # the OIDC token NuGet exchanges for a temporary API key
@@ -100,8 +140,9 @@ jobs:
             10.0.x
             11.0.x
 
-      - name: Build mimalloc for the unmanaged columns (tools/native/mimalloc.sh, from its pinned source)
-        run: tools/native/mimalloc.sh
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts/native # one directory per runtime (the native job's artifacts are named by runtime)
 
       - name: Pack
         run: |
@@ -109,7 +150,7 @@ jobs:
           dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
           dotnet pack templates/EasyEcs.Templates/EasyEcs.Templates.csproj --configuration Release --output artifacts
           ls artifacts/EasyEcs.$VERSION.nupkg artifacts/EasyEcs.Templates.$VERSION.nupkg
-          unzip -l artifacts/EasyEcs.$VERSION.nupkg | grep -q 'runtimes/linux-x64/native/libmimalloc.so' # the native columns' library
+          tools/native/check-package.sh artifacts/EasyEcs.$VERSION.nupkg # mimalloc for every runtime, or no release
 
       - name: NuGet login (Trusted Publishing)
         id: nuget
