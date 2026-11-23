@@ -41,7 +41,7 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
     // Target lists by target index; a target whose index holds another incarnation's list, and only it, goes to _older.
     private TargetSlots _byTarget;
     private readonly Dictionary<EntityId, IndexHead> _older = new();
-    private readonly SpareIds _spares = new();
+    private readonly SpareIds _spares;
     private bool _built;
 
     private struct Link
@@ -56,6 +56,7 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
     {
         _world = world;
         _links = NativeArray<Link>.Allocate(world.Native, 16);
+        _spares = new SpareIds(world.Native);
     }
 
     /// <summary>The entities linking to <paramref name="target"/>, once per link. Destroying entities during the loop is allowed, changing links is not.</summary>

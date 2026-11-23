@@ -20,12 +20,16 @@ public sealed class MarkedRows
     private readonly World _world;
     private Archetype[] _tables = new Archetype[16];
     private int[] _words = new int[16];
-    private ulong[] _bits = new ulong[16];
+    private NativeArray<ulong> _bits; // a block of the world's, grown with the marks (MarkedRows is pooled per world)
     private int _count;
     private int _version; // the world's StorageVersion at the first mark: the rows must not have moved since
     internal MarkedRows NextFree; // the world's pool, a stack
 
-    private MarkedRows(World world) => _world = world;
+    private MarkedRows(World world)
+    {
+        _world = world;
+        _bits = NativeArray<ulong>.Allocate(world.Native, 16);
+    }
 
     /// <summary>Empty marks of <paramref name="world"/>, from its pool. O(1).</summary>
     public static MarkedRows Rent(World world)
@@ -68,7 +72,7 @@ public sealed class MarkedRows
         {
             Array.Resize(ref _tables, _count * 2);
             Array.Resize(ref _words, _count * 2);
-            Array.Resize(ref _bits, _count * 2);
+            _bits = _bits.Resized(_world.Native, _count * 2); // the old block retired: freed once no pass runs
         }
 
         _tables[_count] = table;

@@ -112,7 +112,8 @@ internal sealed class PairHalves<TJob> : World.ParallelWork where TJob : struct,
     private World _world;
     private Archetype _table, _other;
     private ulong[] _rows, _neighbors;
-    private int[] _starts, _ranges, _nearStarts, _near;
+    private int[] _starts, _ranges, _nearStarts;
+    private NativeArray<int> _near;
     private float[] _reach;
     private PairSchedule _schedule;
     private int _end, _size, _clusters, _chunks, _phase;
@@ -240,7 +241,8 @@ internal sealed class PairHalves<TJob> : World.ParallelWork where TJob : struct,
         _world = null;
         _table = _other = null;
         _rows = _neighbors = null;
-        _starts = _ranges = _nearStarts = _near = null;
+        _starts = _ranges = _nearStarts = null;
+        _near = default;
         _reach = null;
         _schedule = null;
         if (TJob.Merges && RuntimeHelpers.IsReferenceOrContainsReferences<TJob>()) Array.Clear(_parts); // the copies hold the job's references
