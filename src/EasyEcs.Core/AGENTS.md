@@ -22,6 +22,10 @@ WorldOptions.cs      configuration (ParallelSystems, MaxDegreeOfParallelism, Mea
                      capacities)
 build/EasyEcs.props  packed as build/EasyEcs.props: adds EasyEcs.Generated to InterceptorsNamespaces (lambda
                      passes, tile loads); the repository's Directory.Build.props imports it
+build/EasyEcs.targets packed as build/EasyEcs.targets: a Native AOT publish links mimalloc statically (DirectPInvoke,
+                     the runtime's library under build/native/<rid>/; EasyEcsStaticMimalloc=false keeps the shared
+                     one beside the executable); the repository's Directory.Build.targets imports it with
+                     artifacts/native/
 ```
 
 ## Components/
@@ -73,7 +77,7 @@ Diagnostics/World.Introspection.cs  world.DescribeTables() (tables, columns, siz
 Entities/Entity.cs            the entity handle (id, version, world): Has/Get/Read/TryGet/GetOrAdd/SetIfChanged/
                               Disable/Enable/Clone/Destroy
 Entities/EntityId.cs          index + incarnation (8 bytes, unmanaged): how data refers to an entity
-Entities/EntityMeta.cs        16-byte per-entity record (archetype, version, slot)
+Entities/EntityMeta.cs        16-byte per-entity record (table id, version, slot), plain data on a native block
 Entities/World.DestroyLog.cs  WorldOptions.DestroyLogCapacity: the ring of (EntityId, tick) records of freed ids,
                               DestroyedSince / DestroyLogOldestTick
 Entities/Prefab.cs            a recipe of component values outside any world (one row of a private world)
@@ -296,10 +300,12 @@ Storage/NativeBlocks.cs      mimalloc for a world's unmanaged memory: two Librar
                              EasyEcs.NativeColumns, Allocate (64-byte aligned, uninitialized) / Free; Enabled false where
                              it does not load: the pinned heap for the whole process
 Storage/NativeArray.cs       NativeArray<T>: a T[]'s surface (indexer, Length, spans, Ref0) over a block of a
-                             NativeColumns: entity rows, free ids, presence bits, change-tick summaries, relation links,
-                             sort scratch, snapshot copies; Allocate / Resized (the old block retired) / Retire
+                             NativeColumns: entity records and rows, free ids, presence bits, change-tick summaries,
+                             index id lists, relation links, marked rows' words, save selections, sort and cluster
+                             scratch, snapshot copies; Allocate / Resized (the old block retired) / Retire
 Storage/NativeColumns.cs     ColumnBlock (a block: native, or a pinned array as the fallback; Rows, Bytes, Retire) and
-                             NativeColumns, one per world (World.Native) and per snapshot: the live and retired
+                             NativeColumns, one per world (World.Native), per snapshot and per thread searching
+                             clusters: the live and retired
                              native blocks, Allocate / Resize (uninitialized, what the copy leaves zeroed through
                              HugePages.Clear / Prepare), Retire, FreeRetired (World.ReleaseRetired: when the last pass
                              ends, at an update, a trim, a type removal), Dispose and the finalizer (a world never disposed)
@@ -312,7 +318,8 @@ Storage/World.Components.cs  AddBit/AddBits/RemoveBit/RemoveBits (shared core of
 Storage/World.Bulk.cs        SetAll / RemoveAll / DisableAll / EnableAll (IRowOp structs, whole words of rows at once);
                              the same ops over MarkedRows, in the order the pass marked them (a row that moves leaves a
                              tombstone inside a pass of their own, so tables keep the method's row order)
-Storage/World.Archetypes.cs  archetype registry, transition edges, copy-on-write query cache, CompactArchetypes,
+Storage/World.Archetypes.cs  archetype registry (Tables: the tables by the id entity records name, TableOf; ids of
+                             dropped tables reused), transition edges, copy-on-write query cache, CompactArchetypes,
                              the structural gate (Structural())
 Storage/StructuralGate.cs    owner flag (plain check-and-set, throws when reentered or while frozen: Freeze/Thaw around
                              parallel regions, batch jobs and INoStructuralChanges passes) +

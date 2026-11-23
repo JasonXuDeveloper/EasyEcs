@@ -1,0 +1,8 @@
+<Project>
+    <!-- What the package's build/EasyEcs.targets does for its users, for this repository's projects: a Native AOT publish
+         links mimalloc statically, from the runtimes tools/native/mimalloc.sh built into artifacts/native/. -->
+    <PropertyGroup>
+        <EasyEcsNativeRoot>$(MSBuildThisFileDirectory)artifacts\native\</EasyEcsNativeRoot>
+    </PropertyGroup>
+    <Import Project="$(MSBuildThisFileDirectory)src/EasyEcs.Core/build/EasyEcs.targets"/>
+</Project>

@@ -41,11 +41,14 @@
         <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
         <!-- InterceptorsNamespaces for lambda passes and tile loads, in every project that references the package (directly or not) -->
         <None Include="build\EasyEcs.props" Pack="true" PackagePath="build;buildTransitive"/>
+        <!-- Native AOT links mimalloc statically from build/native/<rid>/ (DirectPInvoke), in every project referencing the package -->
+        <None Include="build\EasyEcs.targets" Pack="true" PackagePath="build;buildTransitive"/>
     </ItemGroup>
 
     <!-- mimalloc for the world's native memory (Storage/NativeBlocks.cs), built per runtime by tools/native/mimalloc.sh
          into artifacts/native/<rid>/: every runtime's packed as runtimes/<rid>/native/ (its license in
-         THIRD-PARTY-NOTICES.txt), the SDK host's copied beside the assembly for this repository's projects. Without it
+         THIRD-PARTY-NOTICES.txt) and its static library as build/native/<rid>/ (Native AOT links it: build/EasyEcs.targets),
+         the SDK host's copied beside the assembly for this repository's projects. Without it
          the memory stays on the pinned heap. A release packs all six (release.yml checks); a local pack holds the ones
          built here. -->
     <PropertyGroup>
@@ -63,6 +66,12 @@
         <None Include="$(MimallocRoot)win-arm64\mimalloc.dll" Condition="Exists('$(MimallocRoot)win-arm64\mimalloc.dll')" Visible="false" Pack="true" PackagePath="runtimes/win-arm64/native/"/>
         <None Include="$(MimallocHost)" Condition="Exists('$(MimallocHost)')" Link="$([System.IO.Path]::GetFileName('$(MimallocHost)'))"
               Visible="false" CopyToOutputDirectory="PreserveNewest" Pack="false"/>
+        <None Include="$(MimallocRoot)linux-x64\libmimalloc.a" Condition="Exists('$(MimallocRoot)linux-x64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/linux-x64/"/>
+        <None Include="$(MimallocRoot)linux-arm64\libmimalloc.a" Condition="Exists('$(MimallocRoot)linux-arm64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/linux-arm64/"/>
+        <None Include="$(MimallocRoot)osx-x64\libmimalloc.a" Condition="Exists('$(MimallocRoot)osx-x64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/osx-x64/"/>
+        <None Include="$(MimallocRoot)osx-arm64\libmimalloc.a" Condition="Exists('$(MimallocRoot)osx-arm64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/osx-arm64/"/>
+        <None Include="$(MimallocRoot)win-x64\mimalloc-static.lib" Condition="Exists('$(MimallocRoot)win-x64\mimalloc-static.lib')" Visible="false" Pack="true" PackagePath="build/native/win-x64/"/>
+        <None Include="$(MimallocRoot)win-arm64\mimalloc-static.lib" Condition="Exists('$(MimallocRoot)win-arm64\mimalloc-static.lib')" Visible="false" Pack="true" PackagePath="build/native/win-arm64/"/>
         <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\"/>
     </ItemGroup>
 

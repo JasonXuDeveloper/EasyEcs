@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds mimalloc from source for EasyEcs's native memory (docs/plans/designs/native-columns.md): one pinned release,
 # never a downloaded binary. The library lands in artifacts/native/<rid>/, where EasyEcs.Core.csproj copies the host's
-# beside the assembly (tests, benchmarks, samples) and packs every runtime's as runtimes/<rid>/native/.
+# beside the assembly (tests, benchmarks, samples) and packs every runtime's as runtimes/<rid>/native/, with the static
+# library Native AOT links into the executable as build/native/<rid>/.
 #   tools/native/mimalloc.sh                 the host's runtime
 #   tools/native/mimalloc.sh --rid osx-x64   another runtime the host's toolchain builds (macOS builds both of its own)
 #   tools/native/mimalloc.sh --force         rebuild even when the library is there
@@ -38,19 +39,19 @@ fi
 # Flags common to every runtime: no override of malloc (only EasyEcs calls it), no secure mode (guard pages cost every
 # block), no tests.
 flags=(-DCMAKE_BUILD_TYPE=Release -DMI_OVERRIDE=OFF -DMI_SECURE=OFF -DMI_BUILD_SHARED=ON -DMI_BUILD_OBJECT=OFF
-  -DMI_BUILD_TESTS=OFF -DMI_BUILD_STATIC=OFF)
+  -DMI_BUILD_TESTS=OFF -DMI_BUILD_STATIC=ON)
 case "$rid" in
-  linux-x64|linux-arm64) file=libmimalloc.so ;;
-  osx-x64) file=libmimalloc.dylib; flags+=(-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
-  osx-arm64) file=libmimalloc.dylib; flags+=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
+  linux-x64|linux-arm64) file=libmimalloc.so; lib=libmimalloc.a ;;
+  osx-x64) file=libmimalloc.dylib; lib=libmimalloc.a; flags+=(-DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
+  osx-arm64) file=libmimalloc.dylib; lib=libmimalloc.a; flags+=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
   # No redirection DLL: it links a prebuilt mimalloc-redirect.lib from the source tree, and only overriding malloc needs it.
-  win-x64) file=mimalloc.dll; flags+=(-A x64 -DMI_WIN_REDIRECT=OFF) ;;
-  win-arm64) file=mimalloc.dll; flags+=(-A ARM64 -DMI_WIN_REDIRECT=OFF) ;;
+  win-x64) file=mimalloc.dll; lib=mimalloc-static.lib; flags+=(-A x64 -DMI_WIN_REDIRECT=OFF) ;;
+  win-arm64) file=mimalloc.dll; lib=mimalloc-static.lib; flags+=(-A ARM64 -DMI_WIN_REDIRECT=OFF) ;;
   *) echo "mimalloc.sh: unknown runtime $rid" >&2; exit 2 ;;
 esac
 
 out="$root/artifacts/native/$rid"
-if [[ $force == 0 && -f "$out/$file" ]]; then echo "$out/$file"; exit 0; fi
+if [[ $force == 0 && -f "$out/$file" && -f "$out/$lib" ]]; then echo "$out/$file"; exit 0; fi
 
 work="$root/artifacts/native/src"
 src="$work/mimalloc-$VERSION"
@@ -74,4 +75,5 @@ mkdir -p "$out"
 # libmimalloc.2.1.dylib) is copied under the name the runtime probes for "mimalloc".
 from="$build"; [[ -f "$build/Release/$file" ]] && from="$build/Release"
 cp -L "$from/$file" "$out/$file"
+cp "$from/$lib" "$out/$lib" # Native AOT links it into the executable (src/EasyEcs.Core/build/EasyEcs.targets)
 echo "$out/$file"
