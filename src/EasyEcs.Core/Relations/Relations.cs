@@ -31,12 +31,12 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
 
     // Links live in one array, recycled through a free list. Each is in two lists: its target's (an IndexHead, the
     // link knowing its place there, so it leaves in O(1)) and its source's (singly linked, walked when the source's
-    // links are rewritten or dropped).
-    private Link[] _links = new Link[16];
+    // links are rewritten or dropped). A block of the world's (World.Native), as the one below.
+    private NativeArray<Link> _links;
     private int _linkCount, _free = -1;
 
     // First link of each source entity, + 1 (0: none), by entity index.
-    private int[] _bySource = [];
+    private NativeArray<int> _bySource;
 
     // Target lists by target index; a target whose index holds another incarnation's list, and only it, goes to _older.
     private TargetSlots _byTarget;
@@ -52,7 +52,11 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         public int NextOfSource; // the source's list, or the free list
     }
 
-    internal RelationIndex(World world) => _world = world;
+    internal RelationIndex(World world)
+    {
+        _world = world;
+        _links = NativeArray<Link>.Allocate(world.Native, 16);
+    }
 
     /// <summary>The entities linking to <paramref name="target"/>, once per link. Destroying entities during the loop is allowed, changing links is not.</summary>
     public Sources Find(EntityId target)
@@ -111,8 +115,8 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         if (target.IsNull) return;
         int link = _free >= 0 ? _free : _linkCount++;
         if (link == _free) _free = _links[link].NextOfSource;
-        else if (link == _links.Length) Array.Resize(ref _links, _links.Length * 2);
-        if (source >= _bySource.Length) Array.Resize(ref _bySource, Math.Max(source + 1, _bySource.Length * 2));
+        else if (link == _links.Length) _links = _links.Resized(_world.Native, _links.Length * 2);
+        if (source >= _bySource.Length) _bySource = _bySource.Resized(_world.Native, Math.Max(source + 1, _bySource.Length * 2));
 
         ref var node = ref _links[link];
         ref var head = ref AddHead(target);
@@ -188,7 +192,7 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
 
     void World.IValueIndex.Reserve(int ids)
     {
-        if (ids > _bySource.Length) Array.Resize(ref _bySource, ids);
+        if (ids > _bySource.Length) _bySource = _bySource.Resized(_world.Native, ids);
     }
 
     void World.IValueIndex.ReserveKeys(int more) { } // links come from buffer writes, not from the entities reserved
@@ -197,10 +201,10 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
 
     void World.IValueIndex.Reset(bool rebuild)
     {
-        Array.Clear(_links, 0, _linkCount);
+        _links.AsSpan(0, _linkCount).Clear();
         _linkCount = 0;
         _free = -1;
-        Array.Clear(_bySource);
+        _bySource.AsSpan().Clear();
         _byTarget.Clear(_spares);
         _spares.Clear(_older);
         _targetCount = 0;

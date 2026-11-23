@@ -782,16 +782,16 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         var plan = _plan;
         var require = plan.Require;
         for (int i = 0; i < require.Length; i++)
-            if (archetype.Bits(require[i]) is { } present) bits &= At(present, word);
+            if (archetype.Bits(require[i]) is { IsNull: false } present) bits &= At(present, word);
         var exclude = plan.Exclude;
         for (int i = 0; i < exclude.Length; i++)
-            bits &= archetype.Bits(exclude[i]) is { } present ? ~At(present, word) : 0;
+            bits &= archetype.Bits(exclude[i]) is { IsNull: false } present ? ~At(present, word) : 0;
         var anyOf = plan.AnyOf;
         if (anyOf.Length != 0)
         {
             ulong any = 0;
             for (int i = 0; i < anyOf.Length; i++)
-                any |= archetype.Bits(anyOf[i]) is { } present ? At(present, word) : ulong.MaxValue;
+                any |= archetype.Bits(anyOf[i]) is { IsNull: false } present ? At(present, word) : ulong.MaxValue;
             bits &= any;
         }
 
@@ -823,7 +823,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
             ulong newer = Newer(archetype, pairs[i + 1], word, _since);
             if (newer == 0) continue;
             // Without presence bits every row has the component: it was written, never removed.
-            ulong present = archetype.Bits(pairs[i]) is { } bits ? At(bits, word) : ulong.MaxValue;
+            ulong present = archetype.Bits(pairs[i]) is { IsNull: false } bits ? At(bits, word) : ulong.MaxValue;
             any |= newer & (written ? present : ~present);
         }
 
@@ -832,7 +832,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
 
     /// <summary>Word <paramref name="word"/> of presence bits, which cover the table's capacity (words of rows are below it).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong At(ulong[] present, int word) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(present), word);
+    private static ulong At(NativeArray<ulong> present, int word) => Unsafe.Add(ref present.Ref0, word);
 
     /// <summary>
     /// The first word at or after <paramref name="word"/> (below <paramref name="words"/>) that may have a passing row,
@@ -841,7 +841,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// </summary>
     public int NextPassing(Archetype archetype, int word, int words)
     {
-        if (word >= words || Decider(archetype, out bool excluded) is not { } bits) return word;
+        if (word >= words || Decider(archetype, out bool excluded) is not { IsNull: false } bits) return word;
         int found = bits.AsSpan(word, words - word).IndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
         return found < 0 ? words : word + found;
     }
@@ -852,7 +852,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// </summary>
     public int PrevPassing(Archetype archetype, int word)
     {
-        if (word < 0 || Decider(archetype, out bool excluded) is not { } bits) return word;
+        if (word < 0 || Decider(archetype, out bool excluded) is not { IsNull: false } bits) return word;
         return bits.AsSpan(0, word + 1).LastIndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
     }
 
@@ -863,7 +863,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// </summary>
     public int WholeEnd(Archetype archetype, int word, int words)
     {
-        if (word >= words || Decider(archetype, out bool excluded) is not { } bits) return word;
+        if (word >= words || Decider(archetype, out bool excluded) is not { IsNull: false } bits) return word;
         int found = bits.AsSpan(word, words - word).IndexOfAnyExcept(excluded ? 0 : ulong.MaxValue);
         return found < 0 ? words : word + found;
     }
@@ -872,23 +872,23 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// The presence bits that alone decide which rows pass: the plan has no WithAny or Changed column and exactly one of
     /// its required or excluded columns has bits (the others are held by every row); null otherwise (cold: per run).
     /// </summary>
-    private ulong[] Decider(Archetype archetype, out bool excluded)
+    private NativeArray<ulong> Decider(Archetype archetype, out bool excluded)
     {
         excluded = false;
         var plan = _plan;
-        if (plan.AnyOf.Length != 0 || plan.Ticked) return null;
-        ulong[] decider = null;
+        if (plan.AnyOf.Length != 0 || plan.Ticked) return default;
+        NativeArray<ulong> decider = default;
         foreach (short column in plan.Require)
         {
-            if (archetype.Bits(column) is not { } bits) continue;
-            if (decider != null) return null;
+            if (archetype.Bits(column) is not { IsNull: false } bits) continue;
+            if (!decider.IsNull) return default;
             decider = bits;
         }
 
         foreach (short column in plan.Exclude)
         {
             // Without bits every row has it and none passes (the caller's mode is None then).
-            if (decider != null || archetype.Bits(column) is not { } bits) return null;
+            if (!decider.IsNull || archetype.Bits(column) is not { IsNull: false } bits) return default;
             (decider, excluded) = (bits, true);
         }
 
@@ -931,11 +931,11 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         return next;
     }
 
-    private static int NextWritten(BlockTicks[] blocks, WordTicks[] summary, bool removed, int word, int words, ulong since)
+    private static int NextWritten(NativeArray<BlockTicks> blocks, NativeArray<WordTicks> summary, bool removed, int word, int words, ulong since)
     {
         // words <= summary.Length and (words + 63) / 64 <= blocks.Length: the summaries cover the column's capacity,
         // words cover the table's rows.
-        ref var first = ref MemoryMarshal.GetArrayDataReference(blocks);
+        ref var first = ref blocks.Ref0;
         while (word < words)
         {
             int index = word >> 6;
@@ -962,10 +962,10 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// The first word of [<paramref name="word"/>, <paramref name="end"/>) whose write (or removal) tick is at least
     /// <paramref name="since"/>, -1 when none.
     /// </summary>
-    private static int ScanWords(WordTicks[] summary, bool removed, int word, int end, ulong since)
+    private static int ScanWords(NativeArray<WordTicks> summary, bool removed, int word, int end, ulong since)
     {
         // end <= summary.Length (see NextWritten): no bounds checks.
-        ref var s = ref MemoryMarshal.GetArrayDataReference(summary);
+        ref var s = ref summary.Ref0;
         for (; word < end; word++)
             if ((removed ? Unsafe.Add(ref s, word).Removed : Unsafe.Add(ref s, word).Write) >= since) return word;
         return -1;
@@ -1036,7 +1036,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         /// The rows of word <paramref name="word"/> of <paramref name="slots"/> that pass, one bit each in
         /// <paramref name="bits"/> (tombstones may pass: check ids). False stops the walk.
         /// </summary>
-        bool Word(EntityId[] slots, int word, ulong bits);
+        bool Word(NativeArray<EntityId> slots, int word, ulong bits);
     }
 
     /// <summary>
@@ -1068,7 +1068,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         public int Count;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)] // in the walk's loop: no call per word
-        public bool Word(EntityId[] slots, int word, ulong bits)
+        public bool Word(NativeArray<EntityId> slots, int word, ulong bits)
         {
             for (; bits != 0; bits &= bits - 1)
                 if (slots[(word << 6) + BitOperations.TrailingZeroCount(bits)].Index >= 0) Count++;
@@ -1081,7 +1081,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         public bool Found;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)] // in the walk's loop: no call per word
-        public bool Word(EntityId[] slots, int word, ulong bits)
+        public bool Word(NativeArray<EntityId> slots, int word, ulong bits)
         {
             for (; bits != 0; bits &= bits - 1)
                 if (slots[(word << 6) + BitOperations.TrailingZeroCount(bits)].Index >= 0)
@@ -1100,7 +1100,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         public int Written;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)] // in the walk's loop: no call per word
-        public bool Word(EntityId[] slots, int word, ulong bits)
+        public bool Word(NativeArray<EntityId> slots, int word, ulong bits)
         {
             int first = word << 6;
             if (!tombstones && _into.Length - Written >= 64)
@@ -1139,9 +1139,9 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
             {
                 var bits = Vector512<ulong>.AllBitsSet;
                 for (int i = 0; i < require.Length; i++)
-                    if (archetype.Bits(require[i]) is { } present) bits &= Vector512.LoadUnsafe(ref At(present), (nuint)w);
+                    if (archetype.Bits(require[i]) is { IsNull: false } present) bits &= Vector512.LoadUnsafe(ref At(present), (nuint)w);
                 for (int i = 0; i < exclude.Length; i++)
-                    bits = archetype.Bits(exclude[i]) is { } present ? Vector512.AndNot(bits, Vector512.LoadUnsafe(ref At(present), (nuint)w)) : default;
+                    bits = archetype.Bits(exclude[i]) is { IsNull: false } present ? Vector512.AndNot(bits, Vector512.LoadUnsafe(ref At(present), (nuint)w)) : default;
                 count += PopCount(bits);
             }
         else if (Vector.IsHardwareAccelerated)
@@ -1149,9 +1149,9 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
             {
                 var bits = Vector<ulong>.AllBitsSet;
                 for (int i = 0; i < require.Length; i++)
-                    if (archetype.Bits(require[i]) is { } present) bits &= Vector.LoadUnsafe(ref At(present), (nuint)w);
+                    if (archetype.Bits(require[i]) is { IsNull: false } present) bits &= Vector.LoadUnsafe(ref At(present), (nuint)w);
                 for (int i = 0; i < exclude.Length; i++)
-                    bits = archetype.Bits(exclude[i]) is { } present ? Vector.AndNot(bits, Vector.LoadUnsafe(ref At(present), (nuint)w)) : default;
+                    bits = archetype.Bits(exclude[i]) is { IsNull: false } present ? Vector.AndNot(bits, Vector.LoadUnsafe(ref At(present), (nuint)w)) : default;
                 for (int lane = 0; lane < lanes; lane++) count += BitOperations.PopCount(bits[lane]);
             }
 
@@ -1159,7 +1159,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         if (full << 6 < rows) count += BitOperations.PopCount(Word(archetype, full) & RowMask(full, rows));
         return count;
 
-        static ref ulong At(ulong[] present) => ref MemoryMarshal.GetArrayDataReference(present);
+        static ref ulong At(NativeArray<ulong> present) => ref present.Ref0;
     }
 
     // Lane by lane, unrolled: an indexed loop over a Vector512 goes through memory (7.6 μs instead of 1.25 μs above).
@@ -1434,7 +1434,7 @@ internal sealed class QueryWalk
     {
         Ticket = Ticket,
         Walk = this,
-        Rows = ref MemoryMarshal.GetArrayDataReference(Current.Slots),
+        Rows = ref Current.Slots.Ref0,
         Table = Current,
         Slot = slot,
         Count = _mode == RowFilter.All ? _count : -1,
@@ -1497,7 +1497,7 @@ internal sealed class QueryWalk
     public int NextTested(int slot)
     {
         int count = _count, words = (count + 63) >> 6;
-        ref EntityId rows = ref MemoryMarshal.GetArrayDataReference(Current.Slots); // slot < count <= rows
+        ref EntityId rows = ref Current.Slots.Ref0; // slot < count <= rows
         slot++;
         while (slot < count)
         {

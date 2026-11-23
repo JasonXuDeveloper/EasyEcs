@@ -561,11 +561,9 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
         var present = rows.Present[column];
         for (int r = 0; r < rows.Count; r++)
         {
-            if (present != null && (present[r >> 6] & (1UL << r)) == 0) continue; // absent or disabled
-            // A load's rows are plain arrays: T[] for a managed T, unaligned bytes for the others.
-            var key = (RuntimeHelpers.IsReferenceOrContainsReferences<T>()
-                ? Unsafe.As<T[]>(values)[r]
-                : Unsafe.ReadUnaligned<T>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Unsafe.As<byte[]>(values)), r * Unsafe.SizeOf<T>()))).Key;
+            if (!present.IsNull && (present[r >> 6] & (1UL << r)) == 0) continue; // absent or disabled
+            // A load's rows: T[] for a managed T, a block for the others (Archetype.TableCopy).
+            var key = Unsafe.Add(ref Archetype.Row0<T>(values), r).Key;
             if (!IsNull(key) && !_batch.Add(key))
                 throw new System.IO.InvalidDataException($"The save holds key {key} of unique {typeof(T).Name} twice");
         }

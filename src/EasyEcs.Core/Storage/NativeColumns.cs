@@ -50,12 +50,16 @@ internal sealed unsafe class ColumnBlock
     /// <summary>The pinned array of a pinned block (its slack around the rows), null for a native one: for tests.</summary>
     internal byte[] Pinned => _pinned;
 
-    /// <summary>The block is no column's any more (a resize copied it, its table was dropped, a spare was let go).</summary>
+    /// <summary>The block is no longer used (a resize copied it, its table was dropped, a spare was let go).</summary>
     public void Retire() => Owner?.Retire(this);
 }
 
 /// <summary>
-/// The native blocks of one world's unmanaged columns (<see cref="ColumnBlock"/>), and the only code that frees them.
+/// The native blocks of one world (<see cref="ColumnBlock"/>), and the only code that frees them: its tables' unmanaged
+/// columns, entity rows, presence bits and change-tick summaries, its free ids, its relation indexes' links, its sorts'
+/// scratch (<see cref="NativeArray{T}"/>), or a snapshot's copies (<see cref="WorldSnapshot.Native"/>, one per
+/// snapshot). Whatever holds a managed reference stays on the GC heap, which must see it: managed columns, the entity
+/// records (each names its table), index lists kept by key.
 /// <para>
 /// A block a resize replaced is not freed at once: a pass in flight may still hold a <c>ref</c> or an address into it
 /// until it refreshes its refs (the world's StorageVersion), where a pinned array would stay alive for the GC. It waits
@@ -83,6 +87,9 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
 
     /// <summary>Native blocks held (live and retired), for tests.</summary>
     internal int Blocks => _liveCount + _retiredCount;
+
+    /// <summary>Bytes of the native blocks held (live and retired), for tests.</summary>
+    internal long Bytes { get; private set; }
 
     /// <summary>
     /// A zeroed column of <paramref name="bytes"/>. <paramref name="sized"/> when a reservation, the initial capacity or a
@@ -139,6 +146,7 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
     private ColumnBlock Add(byte* rows, nint bytes)
     {
         var block = new ColumnBlock(this, rows, bytes);
+        Bytes += bytes;
         if (_liveCount == _live.Length) Array.Resize(ref _live, Math.Max(16, _liveCount * 2));
         block.Index = _liveCount;
         _live[_liveCount++] = block;
@@ -164,6 +172,7 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
     {
         for (int i = 0; i < _retiredCount; i++)
         {
+            Bytes -= _retired[i].Bytes;
             NativeBlocks.Free((byte*)_retired[i].Rows);
             _retired[i] = null;
         }
@@ -185,6 +194,7 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
         FreeRetired();
         for (int i = 0; i < _liveCount; i++)
         {
+            Bytes -= _live[i].Bytes;
             NativeBlocks.Free((byte*)_live[i].Rows);
             _live[i].Index = -1;
             _live[i] = null;

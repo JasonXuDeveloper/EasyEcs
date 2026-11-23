@@ -323,8 +323,8 @@ public sealed partial class World
     private static void WriteColumn(ref Writer writer, Archetype table, int c, int count)
     {
         var bits = table.Bits(c);
-        writer.Write(bits != null);
-        if (bits != null) writer.WriteUnmanagedRaw<ulong>(bits.AsSpan(0, (count + 63) >> 6));
+        writer.Write(!bits.IsNull);
+        if (!bits.IsNull) writer.WriteUnmanagedRaw<ulong>(bits.AsSpan(0, (count + 63) >> 6));
         var info = table.Info(c);
         if (info.Managed) info.Write(ref writer, table.Columns[c], 0, count);
         else info.WriteRows(ref writer, MemoryMarshal.CreateReadOnlySpan(ref Archetype.Aligned(table.Columns[c]), count * info.Size));
@@ -333,7 +333,7 @@ public sealed partial class World
     /// <summary><see cref="WriteColumn"/> for a group: the rows of <paramref name="rows"/>, in that order.</summary>
     private void WriteRows(ref Writer writer, Archetype table, int c, ReadOnlySpan<int> rows)
     {
-        bool sparse = table.Bits(c) != null;
+        bool sparse = !table.Bits(c).IsNull;
         writer.Write(sparse);
         if (sparse)
         {
@@ -458,7 +458,12 @@ public sealed partial class World
         snapshot.NextId = nextId;
         for (int id = 0; id < nextId; id++) snapshot.Meta[id].Version = reader.Read<int>();
         snapshot.FreeCount = Count(ref reader, sizeof(int));
-        if (snapshot.FreeIds.Length < snapshot.FreeCount) snapshot.FreeIds = new int[Grown(snapshot.FreeIds.Length, snapshot.FreeCount)];
+        if (snapshot.FreeIds.Length < snapshot.FreeCount)
+        {
+            snapshot.FreeIds.Retire();
+            snapshot.FreeIds = NativeArray<int>.Allocate(snapshot.Native, Grown(snapshot.FreeIds.Length, snapshot.FreeCount));
+        }
+
         reader.ReadUnmanagedRaw(snapshot.FreeIds.AsSpan(0, snapshot.FreeCount));
         foreach (int id in snapshot.FreeIds.AsSpan(0, snapshot.FreeCount))
             if ((uint)id >= (uint)nextId) throw Damaged();
@@ -469,6 +474,7 @@ public sealed partial class World
             for (int i = 0; i < snapshot.TableCount; i++) Empty(snapshot.Tables[i], _allArchetypes[i]);
             int tableCount = Count(ref reader, 2 * sizeof(int));
             for (int t = 0; t < tableCount; t++) LoadTable(ref reader, bits, snapshot);
+            snapshot.Native.FreeRetired(); // the copies' blocks GrowRows replaced: nothing reads them
 
             var tables = _allArchetypes; // with the tables the load created
             if (snapshot.Tables.Length < tables.Length) Array.Resize(ref snapshot.Tables, tables.Length);
@@ -575,7 +581,7 @@ public sealed partial class World
         int index = Array.LastIndexOf(_allArchetypes, table); // few tables: a scan, no map
         if (snapshot.Tables.Length <= index) Array.Resize(ref snapshot.Tables, _allArchetypes.Length);
         ref var rows = ref snapshot.Tables[index];
-        if (rows?.Table != table) rows = new Archetype.TableCopy(table); // a copy of the table this index held before
+        if (rows?.Table != table) rows = new Archetype.TableCopy(table, snapshot.Native); // a copy of the table this index held before
 
         int count = Count(ref reader, Unsafe.SizeOf<EntityId>());
         int start = rows.Count;
@@ -613,7 +619,7 @@ public sealed partial class World
         {
             var saved = MemoryMarshal.Cast<byte, ulong>(reader.ReadRaw(((count + 63) >> 6) * sizeof(ulong)));
             ref var present = ref rows.Present[column];
-            if (present == null) // every earlier row present
+            if (present.IsNull) // every earlier row present
             {
                 present = rows.TakeBits(column, (rows.Slots.Length + 63) >> 6);
                 for (int r = 0; r < start; r++) present[r >> 6] |= 1UL << r;
@@ -623,11 +629,11 @@ public sealed partial class World
                 if ((saved[r >> 6] & (1UL << r)) != 0) present[(start + r) >> 6] |= 1UL << (start + r);
                 else rows.Absent[column]++;
         }
-        else if (rows.Present[column] is { } present)
+        else if (rows.Present[column] is { IsNull: false } present)
             for (int r = start; r < start + count; r++) present[r >> 6] |= 1UL << r;
 
         if (info.Managed) info.Read(ref reader, rows.Columns[column], start, count);
-        else info.ReadRows(ref reader, Unsafe.As<byte[]>(rows.Columns[column]).AsSpan(start * info.Size, count * info.Size));
+        else info.ReadRows(ref reader, MemoryMarshal.CreateSpan(ref Unsafe.Add(ref Archetype.Aligned(rows.Columns[column]), start * info.Size), count * info.Size));
     }
 
     /// <summary>Make the entity records of <paramref name="snapshot"/> cover ids below <paramref name="count"/> (dead ones).</summary>
@@ -671,20 +677,15 @@ public sealed partial class World
     {
         if (rows.Slots.Length >= count) return;
         count = Grown(rows.Slots.Length, count); // reused load after load: grown a few times, not once per larger group
-        Array.Resize(ref rows.Slots, count);
+        rows.Slots = rows.Slots.Resized(rows.Owner, count); // a load writes no pass's rows: the old block freed by the caller
         for (int c = 0; c < table.Columns.Length; c++)
         {
             var info = table.Info(c);
             ref var column = ref rows.Columns[c];
-            if (info.Managed) column = column == null ? info.Create(count) : info.Resize(column, count);
-            else
-            {
-                var bytes = new byte[count * info.Size];
-                if (column != null) Unsafe.As<byte[]>(column).CopyTo(bytes, 0);
-                column = bytes;
-            }
+            if (info.Managed) column = column == null ? info.Create(count) : info.Resize(Unsafe.As<Array>(column), count);
+            else column = column == null ? rows.Owner.Allocate((nint)count * info.Size, false) : rows.Owner.Resize(Unsafe.As<ColumnBlock>(column), (nint)count * info.Size, false);
 
-            if (rows.Present[c] != null) Array.Resize(ref rows.Present[c], (count + 63) >> 6);
+            if (!rows.Present[c].IsNull) rows.Present[c] = rows.Present[c].Resized(rows.Owner, (count + 63) >> 6);
         }
     }
 }

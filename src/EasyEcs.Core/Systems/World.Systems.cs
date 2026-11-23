@@ -462,7 +462,6 @@ public sealed partial class World
         }
 
         ClearArchetypes();
-        Native.Dispose(); // every native block (the finalizer has nothing left to free)
         ResetIndexes(false); // an index still held finds nothing
         ClearSingletons();
         _arrivals?.Dispose();
@@ -472,6 +471,7 @@ public sealed partial class World
         _entityCount = 0;
         Collectible.Untrack(this);
         ComponentInfo.Reclaim(); // bits of unloaded contexts this world still mentioned
+        Native.Dispose(); // every native block, after the indexes holding some were cleared (the finalizer has nothing left to free)
         Gate.Close(); // the cleared tables take no rows: every later structural change throws
         if (first != null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
     }

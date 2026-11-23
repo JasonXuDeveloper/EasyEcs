@@ -225,7 +225,7 @@ public readonly partial struct Entity : IEquatable<Entity>
 
     /// <summary>The column entry of <paramref name="bit"/> in <paramref name="archetype"/> when row <paramref name="slot"/> has it, else a null ref.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref Archetype.Lookup Column(Archetype archetype, uint bit, int slot, bool strict)
+    private static unsafe ref Archetype.Lookup Column(Archetype archetype, uint bit, int slot, bool strict)
     {
         var map = archetype.ByBit;
         if (bit >= (uint)map.Length) return ref Missing(bit, strict);
@@ -233,7 +233,7 @@ public readonly partial struct Entity : IEquatable<Entity>
         ref var lookup = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
         if (lookup.Column == null) return ref Missing(bit, strict);
         // Presence bits cover the table's capacity and the slot is below it: no bounds check.
-        if (lookup.Bits is { } bits && (Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(bits), (uint)slot >> 6) & (1UL << slot)) == 0)
+        if (lookup.Bits != 0 && (Unsafe.Add(ref Unsafe.AsRef<ulong>((void*)lookup.Bits), (uint)slot >> 6) & (1UL << slot)) == 0)
             return ref Missing(bit, strict);
         return ref lookup;
     }

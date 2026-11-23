@@ -355,7 +355,7 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
         for (int i = 0; i < n; i++)
         {
             // A row lacking the component (removed or disabled since it joined) sorts last: no box holds it.
-            TBits key = present == null || (present[i >> 6] >> i & 1) != 0 // shift is mod 64
+            TBits key = present.IsNull || (present[i >> 6] >> i & 1) != 0 // shift is mod 64
                 ? TBits.CreateTruncating(TOrder.Key(in Unsafe.Add(ref row0, i), cell))
                 : TBits.AllBitsSet;
             keys[i] = key;
@@ -368,8 +368,8 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
         if (sorted) return false;
         var keys2 = spares.Scratch<TBits>(role + 1, n);
         var rows2 = spares.Scratch<int>(ColumnSpares.OtherRows, n);
-        TBits[] fromKeys = keys, toKeys = keys2;
-        int[] fromRows = rows, toRows = rows2;
+        NativeArray<TBits> fromKeys = keys, toKeys = keys2;
+        NativeArray<int> fromRows = rows, toRows = rows2;
         for (int b = 0; b < bytes; b++)
         {
             var count = counts.Slice(b << 8, 256);
@@ -414,7 +414,7 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
             var high = new Vector3(float.NegativeInfinity);
             for (int row = b * ClusterSize, end = Math.Min(row + ClusterSize, n); row < end; row++)
             {
-                if (present != null && (present[row >> 6] >> row & 1) == 0) continue;
+                if (!present.IsNull && (present[row >> 6] >> row & 1) == 0) continue;
                 var point = TOrder.Point(in Unsafe.Add(ref row0, row));
                 low = Vector3.Min(low, point);
                 high = Vector3.Max(high, point);

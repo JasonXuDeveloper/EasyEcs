@@ -231,7 +231,7 @@ public static unsafe class LookupLanes
         ref var lookup = ref map[bit];
         // An unmanaged column never moves (Lookup.Rows): its row 0 stays where it is while the column is the table's,
         // and a row's byte offset (slot * size) is below the column's length, an int.
-        if (lookup.Bits != null || lookup.Rows == 0) return false;
+        if (lookup.Bits != 0 || lookup.Rows == 0) return false;
         column = lookup.Rows;
         return true;
     }

@@ -290,12 +290,16 @@ Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB page
                              Clear: the part of a resized array the copy left (Archetype.Resize allocates
                              uninitialized), zeroed on resident 4 KiB pages, the untouched ones dropped (mincore),
                              plainly under 64 KiB
-Storage/NativeBlocks.cs      mimalloc for the unmanaged columns: loaded once (NativeLibrary, the package's
-                             runtimes/<rid>/native, built by tools/native/mimalloc.sh), the hidden AppContext switch
+Storage/NativeBlocks.cs      mimalloc for a world's unmanaged memory: two LibraryImports (mi_malloc_aligned, mi_free)
+                             resolved once (the package's runtimes/<rid>/native for six runtimes, built by
+                             tools/native/mimalloc.sh; beside a Native AOT executable), the hidden AppContext switch
                              EasyEcs.NativeColumns, Allocate (64-byte aligned, uninitialized) / Free; Enabled false where
                              it does not load: the pinned heap for the whole process
-Storage/NativeColumns.cs     ColumnBlock (an unmanaged column's rows: a native block, or a pinned array as the fallback;
-                             Rows, Bytes, Retire) and NativeColumns, one per world (World.Native): the live and retired
+Storage/NativeArray.cs       NativeArray<T>: a T[]'s surface (indexer, Length, spans, Ref0) over a block of a
+                             NativeColumns: entity rows, free ids, presence bits, change-tick summaries, relation links,
+                             sort scratch, snapshot copies; Allocate / Resized (the old block retired) / Retire
+Storage/NativeColumns.cs     ColumnBlock (a block: native, or a pinned array as the fallback; Rows, Bytes, Retire) and
+                             NativeColumns, one per world (World.Native) and per snapshot: the live and retired
                              native blocks, Allocate / Resize (uninitialized, what the copy leaves zeroed through
                              HugePages.Clear / Prepare), Retire, FreeRetired (World.ReleaseRetired: when the last pass
                              ends, at an update, a trim, a type removal), Dispose and the finalizer (a world never disposed)
