@@ -268,10 +268,16 @@ Storage/HugePagesTests.cs  arrays zeroed over memory used before, on and off, pr
                            prefault; the kernel backing a large array with huge pages; worlds, lookups and
                            snapshots alike with and without, grown by doubling, reserved and trimmed too; Clear
                            (a resize's tail) zeroing dirty memory and leaving pages never touched unfaulted
+Storage/NativeColumnsTests.cs  the unmanaged columns on mimalloc: the library loads where it is beside the tests,
+                           aligned blocks native or pinned (the switch), Dispose and the finalizer of a world never
+                           disposed freeing them, a resize during a pass keeping the old block until the pass ends,
+                           one outside passes freed by the next update, TrimExcess freeing a dropped table's, worlds
+                           on blocks and on the pinned heap saving alike, gen2 collections while worlds are created
 Storage/ResizeTests.cs     a table grown and trimmed over memory dirtied before (Archetype.Resize allocates
-                           uninitialized): every byte past the rows zero (columns' slack and rows, entity rows,
-                           presence bits, change-tick summaries, managed columns), a component added unwritten reads
-                           its default, saves and snapshots of worlds grown over other dirt alike
+                           uninitialized), on native blocks and on the pinned heap: every byte past the rows zero
+                           (columns' slack and rows, entity rows, presence bits, change-tick summaries, managed
+                           columns), a component added unwritten reads its default, saves and snapshots of worlds
+                           grown over other dirt alike
 ```
 
 ## Systems/

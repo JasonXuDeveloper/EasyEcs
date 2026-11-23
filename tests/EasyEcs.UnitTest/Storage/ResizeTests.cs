@@ -16,16 +16,46 @@ public record struct ResizeName(string Name) : IComponent;
 /// A table's growth and trim (Archetype.Resize) allocate their arrays uninitialized and clear only what the copy leaves:
 /// over memory the process dirtied before, every byte past the rows (columns' slack and unwritten rows, entity rows,
 /// presence bits, change-tick summaries, managed columns) reads zero, and values, saves and snapshots read as they did.
+/// Once with the unmanaged columns on mimalloc's blocks, once on the pinned heap (NativeBlocks.Enabled).
 /// </summary>
-public class ResizeTests
+[TestFixture(true), TestFixture(false)]
+public unsafe class ResizeTests(bool native)
 {
+    private bool _was;
+
+    [SetUp]
+    public void UseBlocks()
+    {
+        _was = NativeBlocks.Enabled;
+        if (native && !NativeBlocks.Loaded) Assert.Ignore("mimalloc is not loaded here (tools/native/mimalloc.sh)");
+        NativeBlocks.Enabled = native;
+    }
+
+    [TearDown]
+    public void Restore() => NativeBlocks.Enabled = _was;
+
     private const int Many = 300_000; // 2.4 MB per long column: doubling steps of every size up to the large object heap
     /// <summary>
-    /// Fill pinned memory with <paramref name="dirt"/> and free it, so the next pinned allocations are handed dirty memory;
-    /// returns whether an uninitialized allocation afterwards saw some (else the test cannot tell a clear from luck).
+    /// Fill pinned memory and mimalloc's blocks with <paramref name="dirt"/> and free them, so the next allocations are
+    /// handed dirty memory; returns whether an uninitialized allocation afterwards saw some (else the test cannot tell a
+    /// clear from luck).
     /// </summary>
     private static bool DirtyThePinnedHeap(byte dirt = 0xA5)
     {
+        if (NativeBlocks.Loaded)
+        {
+            var blocks = new nint[24];
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                int bytes = 1024 << (i % 14);
+                byte* block = NativeBlocks.Allocate(bytes);
+                new Span<byte>(block, bytes).Fill(dirt);
+                blocks[i] = (nint)block;
+            }
+
+            foreach (var block in blocks) NativeBlocks.Free((byte*)block);
+        }
+
         for (int round = 0; round < 2; round++)
         {
             var held = new byte[24][];
@@ -53,28 +83,40 @@ public class ResizeTests
         return seen;
     }
 
-    /// <summary>The offset of row 0 in an unmanaged column's byte array.</summary>
-    private static int Head(byte[] column) =>
-        (int)Unsafe.ByteOffset(ref MemoryMarshal.GetArrayDataReference(column), ref Archetype.Aligned(column));
+    /// <summary>An unmanaged column's block: native or pinned as the fixture asks.</summary>
+    private ColumnBlock Block(object column)
+    {
+        var block = (ColumnBlock)column;
+        Assert.That(block.Native, Is.EqualTo(native));
+        return block;
+    }
+
+    /// <summary>The bytes of <paramref name="block"/> from row <paramref name="rows"/> (of <paramref name="size"/> bytes) to its end are zero, and a pinned array's slack.</summary>
+    private static void AssertZeroPast(ColumnBlock block, int rows, int size, string step)
+    {
+        Assert.That(new ReadOnlySpan<byte>((byte*)block.Rows + (nint)rows * size, (int)(block.Bytes - (nint)rows * size)).IndexOfAnyExcept((byte)0),
+            Is.EqualTo(-1), $"{step}: past row {rows}");
+        if (block.Pinned is not { } pinned) return;
+        int head = (int)(block.Rows - (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(pinned)));
+        Assert.That(pinned.AsSpan(0, head).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: slack before row 0");
+        Assert.That(pinned.AsSpan(head + (int)block.Bytes).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: slack after the rows");
+    }
 
     /// <summary>Every byte of <paramref name="table"/>'s arrays past its first <paramref name="rows"/> rows is zero.</summary>
-    private static void AssertClearPast(Archetype table, int rows, string step)
+    private void AssertClearPast(Archetype table, int rows, string step)
     {
         for (int c = 0; c < table.Columns.Length; c++)
         {
             var info = ComponentInfo.Of(table.Components[c]);
             if (info.Managed)
             {
-                var values = table.Columns[c];
+                var values = (Array)table.Columns[c];
                 object empty = Activator.CreateInstance(values.GetType().GetElementType()!); // a component struct's default
                 for (int i = rows; i < values.Length; i++) Assert.That(values.GetValue(i), Is.EqualTo(empty), $"{step}: managed column {c}, row {i}");
                 continue;
             }
 
-            var column = (byte[])table.Columns[c];
-            int head = Head(column);
-            Assert.That(column.AsSpan(0, head).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: column {c}, slack before row 0");
-            Assert.That(column.AsSpan(head + rows * info.Size).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: column {c}, past row {rows}");
+            AssertZeroPast(Block(table.Columns[c]), rows, info.Size, $"{step}: column {c}");
         }
 
         Assert.That(MemoryMarshal.AsBytes(table.Slots.AsSpan(rows)).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: entity rows");
@@ -150,10 +192,9 @@ public class ResizeTests
         Assert.That(table.Slots.Length, Is.LessThan(Many));
         for (int c = 0; c < table.Columns.Length; c++)
         {
-            var column = (byte[])table.Columns[c];
-            int head = Head(column), end = head + table.Slots.Length * ComponentInfo.Of(table.Components[c]).Size;
-            Assert.That(column.AsSpan(0, head).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"column {c}, slack before row 0");
-            Assert.That(column.AsSpan(end).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"column {c}, slack after the rows");
+            var block = Block(table.Columns[c]);
+            Assert.That(block.Bytes, Is.EqualTo((nint)table.Slots.Length * ComponentInfo.Of(table.Components[c]).Size), $"column {c}");
+            AssertZeroPast(block, table.Slots.Length, ComponentInfo.Of(table.Components[c]).Size, $"column {c}");
         }
 
         for (int i = 0; i < 1000; i++) Assert.That(entities[i].Get<ResizeValue>().Value, Is.EqualTo(i));
