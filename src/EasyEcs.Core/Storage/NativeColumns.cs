@@ -55,11 +55,12 @@ internal sealed unsafe class ColumnBlock
 }
 
 /// <summary>
-/// The native blocks of one world (<see cref="ColumnBlock"/>), and the only code that frees them: its tables' unmanaged
-/// columns, entity rows, presence bits and change-tick summaries, its free ids, its relation indexes' links, its sorts'
-/// scratch (<see cref="NativeArray{T}"/>), or a snapshot's copies (<see cref="WorldSnapshot.Native"/>, one per
-/// snapshot). Whatever holds a managed reference stays on the GC heap, which must see it: managed columns, the entity
-/// records (each names its table), index lists kept by key.
+/// The native blocks of one world (<see cref="ColumnBlock"/>), and the only code that frees them: its entity records,
+/// its tables' unmanaged columns, entity rows, presence bits and change-tick summaries, its free ids, its value and
+/// relation indexes' id lists and links, its marked rows' words, its saves' selection and its sorts' scratch
+/// (<see cref="NativeArray{T}"/>); or a snapshot's copies (<see cref="WorldSnapshot.Native"/>, one per snapshot); or a
+/// thread's cluster-search scratch (RowClusters). Whatever holds a managed reference stays on the GC heap, which must
+/// see it: managed columns, the dictionaries of index keys, the arrays of tables and other objects.
 /// <para>
 /// A block a resize replaced is not freed at once: a pass in flight may still hold a <c>ref</c> or an address into it
 /// until it refreshes its refs (the world's StorageVersion), where a pinned array would stay alive for the GC. It waits
@@ -143,10 +144,11 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
         return resized;
     }
 
-    private ColumnBlock Add(byte* rows, nint bytes)
+    private ColumnBlock Add(byte* rows, nint bytes) => Add(new ColumnBlock(this, rows, bytes));
+
+    private ColumnBlock Add(ColumnBlock block)
     {
-        var block = new ColumnBlock(this, rows, bytes);
-        Bytes += bytes;
+        Bytes += block.Bytes;
         if (_liveCount == _live.Length) Array.Resize(ref _live, Math.Max(16, _liveCount * 2));
         block.Index = _liveCount;
         _live[_liveCount++] = block;
@@ -180,11 +182,25 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
         _retiredCount = 0;
     }
 
-    /// <summary>Free every block, live and retired (<see cref="World.Dispose"/>); the finalizer has nothing left to do.</summary>
-    public void Dispose()
+    /// <summary>
+    /// Free every block, live and retired, but <paramref name="keep"/> (<see cref="World.Dispose"/>: the entity records,
+    /// which handles still read to find themselves stale); the finalizer frees that one once nothing reaches the world.
+    /// </summary>
+    public void Dispose(ColumnBlock keep = null)
     {
+        if (keep is not { Native: true, Index: >= 0 }) // nothing to keep, or a pinned array the GC keeps
+        {
+            FreeAll();
+            GC.SuppressFinalize(this);
+            return;
+        }
+
+        Retire(keep);
+        _retired[--_retiredCount] = null; // out of the frees below, then back as the only live block
         FreeAll();
-        GC.SuppressFinalize(this);
+        _freed = false;
+        Bytes = 0;
+        Add(keep);
     }
 
     private void FreeAll()

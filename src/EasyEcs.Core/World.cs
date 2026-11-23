@@ -13,7 +13,7 @@ namespace EasyEcs;
 public sealed partial class World : IDisposable
 {
     // Never shrinks (handles index it without bounds checks); grows by doubling under the structural gate.
-    internal EntityMeta[] Meta;
+    internal NativeArray<EntityMeta> Meta;
 
     // Next never-used id, and recycled ids (LIFO, so hot ids stay hot and arrays stay bounded by peak population).
     private int _nextId;
@@ -42,7 +42,7 @@ public sealed partial class World : IDisposable
     {
         _options = options ?? new WorldOptions();
         Meta = AllocateMeta(Math.Max(1, _options.InitialEntityCapacity), true);
-        HugePages.Populate(Meta); // the initial capacity is a reservation: its records written without a fault per page
+        Meta.Populate(); // the initial capacity is a reservation: its records written without a fault per page
         _freeIds = NativeArray<int>.Allocate(Native, Meta.Length, true); // destroying what the initial capacity made room for grows nothing either
         _freeIds.Populate();
         _queryLookup = _queryCache.GetAlternateLookup<QueryLookup>();
@@ -303,7 +303,7 @@ public sealed partial class World : IDisposable
         var world = entity.World;
         if (world == null) Entity.ThrowStale();
         ref var meta = ref world!.Live(entity);
-        return (meta.Archetype, meta.Slot);
+        return (world.TableOf(meta), meta.Slot);
     }
 
     /// <summary>This world's table with the components of <paramref name="source"/>, a prefab's table (cached per table).</summary>
@@ -358,7 +358,7 @@ public sealed partial class World : IDisposable
         using (Structural())
         {
             ref var meta = ref MetaRef(entity.Index); // ids of this world's handles are always < Meta.Length
-            if (meta.Archetype == null || meta.Version != entity.Version) return;
+            if (meta.Table == 0 || meta.Version != entity.Version) return;
             Destroy(ref meta, entity.Id);
             if (_targetCount != 0) FollowLinks();
         }
@@ -386,7 +386,7 @@ public sealed partial class World : IDisposable
                 var id = entities[i];
                 if ((uint)id.Index >= (uint)Meta.Length) continue; // an id of a larger world: not one of these
                 ref var meta = ref MetaRef(id.Index);
-                if (meta.Archetype != null && meta.Version == id.Version && Destroy(ref meta, id)) destroyed++;
+                if (meta.Table != 0 && meta.Version == id.Version && Destroy(ref meta, id)) destroyed++;
             }
 
             if (_targetCount != 0) FollowLinks();
@@ -403,7 +403,7 @@ public sealed partial class World : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool Destroy(ref EntityMeta meta, EntityId entity)
     {
-        if (!meta.Archetype.HasCleanup) Free(ref meta, entity.Index);
+        if (!TableOf(meta).HasCleanup) Free(ref meta, entity.Index);
         else if (!Retire(ref meta, entity.Index)) return false;
         Orphaned(entity);
         return true;
@@ -419,15 +419,15 @@ public sealed partial class World : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool Retire(ref EntityMeta meta, int id)
     {
-        if (!meta.Archetype.HoldsCleanup(meta.Slot))
+        if (!TableOf(meta).HoldsCleanup(meta.Slot))
         {
             Free(ref meta, id);
             return true;
         }
 
-        bool retired = IsRetiredRow(meta.Archetype, meta.Slot);
+        bool retired = IsRetiredRow(TableOf(meta), meta.Slot);
         AddBit(ref meta, id, RetiredBit);
-        var archetype = meta.Archetype;
+        var archetype = TableOf(meta);
         int slot = meta.Slot;
         bool removed = false;
         for (int c = 0; c < archetype.Components.Length; c++)
@@ -464,7 +464,7 @@ public sealed partial class World : IDisposable
     /// <summary>Destroy alive entity <paramref name="id"/> (<paramref name="meta"/> is its record). Inside the structural gate.</summary>
     private void Free(ref EntityMeta meta, int id)
     {
-        var archetype = meta.Archetype;
+        var archetype = TableOf(meta);
         int slot = meta.Slot;
         if (_freeIdCount == _freeIds.Length) _freeIds = _freeIds.Resized(Native, _freeIds.Length * 2);
         ReleaseRecord(ref meta, id, archetype);
@@ -485,7 +485,7 @@ public sealed partial class World : IDisposable
         if (_indexByBit != null) Unindex(archetype, id);
         if (_destroyLog is { } log) LogDestroy(log, new EntityId(id, meta.Version));
         meta.Version++; // invalidates every outstanding handle
-        meta.Archetype = null;
+        meta.Table = 0;
         _entityCount--;
         _freeIds[_freeIdCount++] = id;
     }
@@ -575,7 +575,7 @@ public sealed partial class World : IDisposable
     public bool TryGetEntity(EntityId id, out Entity entity)
     {
         var meta = Meta;
-        if ((uint)id.Index < (uint)meta.Length && meta[id.Index].Version == id.Version && meta[id.Index].Archetype != null)
+        if ((uint)id.Index < (uint)meta.Length && meta[id.Index].Version == id.Version && meta[id.Index].Table != 0)
         {
             entity = new Entity(this, id);
             return true;
@@ -625,7 +625,7 @@ public sealed partial class World : IDisposable
     internal void ReturnCollected() => _collectedDepth--;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ref EntityMeta MetaRef(int id) => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Meta), id);
+    internal ref EntityMeta MetaRef(int id) => ref Unsafe.Add(ref Meta.Ref0, id);
 
     /// <summary>
     /// The meta record of <paramref name="entity"/>, which must be alive (throws otherwise). Must be called inside the
@@ -636,7 +636,7 @@ public sealed partial class World : IDisposable
     {
         if (!ReferenceEquals(entity.World, this)) Entity.ThrowStale();
         ref var meta = ref MetaRef(entity.Index); // ids of this world's handles are always < Meta.Length
-        if (meta.Version != entity.Version || meta.Archetype == null) Entity.ThrowStale();
+        if (meta.Version != entity.Version || meta.Table == 0) Entity.ThrowStale();
         return ref meta;
     }
 
@@ -661,8 +661,9 @@ public sealed partial class World : IDisposable
     private void Grow(int capacity, bool sized, bool prefault)
     {
         var grown = AllocateMeta(capacity, sized);
-        if (prefault) HugePages.Populate(grown);
-        Meta.AsSpan().CopyTo(grown);
+        if (prefault) grown.Populate();
+        Meta.AsSpan().CopyTo(grown.AsSpan());
+        Meta.Retire(); // a pass may still hold a record: freed once none runs
         Meta = grown;
         // As many ids as the records may be free at once (all destroyed): the free list grows with the records, so
         // destroying what a reservation made room for grows nothing. 4 bytes per id beside the record's 16.
@@ -688,14 +689,7 @@ public sealed partial class World : IDisposable
     /// object heap left to the entity rows and the caller's own arrays (the handle span of <c>CreateEntities</c>). See
     /// decision D28 (docs/content/decisions.mdx).
     /// </summary>
-    private static EntityMeta[] AllocateMeta(int length, bool sized)
-    {
-        if (!sized || length < LargeMeta) return new EntityMeta[length];
-        return HugePages.AllocatePinned<EntityMeta>(length);
-    }
-
-    /// <summary>Records from which an <see cref="EntityMeta"/> array is a large object (85,000 bytes).</summary>
-    private const int LargeMeta = 85_000 / 16;
+    private NativeArray<EntityMeta> AllocateMeta(int length, bool sized) => NativeArray<EntityMeta>.Allocate(Native, length, sized);
 
     private readonly Archetype _emptyArchetype;
 
@@ -727,9 +721,9 @@ public sealed partial class World : IDisposable
         {
             // The records grow, never shrink (Meta is assigned only by the constructor and Grow, which always grows), so
             // the captured length stays inside the current records: no range check per id.
-            ref var meta = ref MemoryMarshal.GetArrayDataReference(_world.Meta);
+            ref var meta = ref _world.Meta.Ref0;
             while (++_index < _length)
-                if (Unsafe.Add(ref meta, _index).Archetype != null)
+                if (Unsafe.Add(ref meta, _index).Table != 0)
                     return true;
             return false;
         }

@@ -83,7 +83,7 @@ public sealed partial class World
                 for (int i = 0; i < count; i++)
                 {
                     ref var saved = ref source.MetaRef(source._loadOrder[i].Index);
-                    ClaimRows(saved.Archetype, saved.Slot, 1, 1, targets[i].Index);
+                    ClaimRows(source.TableOf(saved), saved.Slot, 1, 1, targets[i].Index);
                 }
 
             // Every saved entity maps to its entity of targets: the loaded values' references are rewritten in the source
@@ -103,7 +103,7 @@ public sealed partial class World
             for (int i = 0; i < count; i++)
             {
                 ref var from = ref source.MetaRef(source._loadOrder[i].Index);
-                LoadInto(from.Archetype, from.Slot, targets[i].Index, markWritten);
+                LoadInto(source.TableOf(from), from.Slot, targets[i].Index, markWritten);
             }
 
             StorageVersion++;
@@ -151,7 +151,7 @@ public sealed partial class World
     private void LoadInto(Archetype source, int row, int id, bool markWritten)
     {
         ref var meta = ref MetaRef(id);
-        var before = meta.Archetype;
+        var before = TableOf(meta);
         if (_indexByBit != null) // the values the load replaces leave their indexes (they come back with the new ones)
             for (int sc = 0; sc < source.Columns.Length; sc++)
                 if (IndexOf(source.Components[sc]) is { } index && Loads(source, sc, row))
@@ -159,7 +159,7 @@ public sealed partial class World
 
         if (source.LoadSignature < 0) source.LoadSignature = Interlocked.Increment(ref TypeIndex<ComponentSignature>.Count) - 1;
         MoveTo(ref meta, id, before.GetAddSetEdge(source.LoadSignature) ?? CreateSetEdge(before, source.Components, source.LoadSignature));
-        var table = meta.Archetype;
+        var table = TableOf(meta);
         int slot = meta.Slot;
         for (int sc = 0; sc < source.Columns.Length; sc++)
         {
@@ -455,8 +455,8 @@ public sealed partial class World
         slot = 0;
         if ((uint)id.Index >= (uint)Meta.Length) return false;
         ref var meta = ref MetaRef(id.Index);
-        if (meta.Archetype == null || meta.Version != id.Version) return false;
-        (table, slot) = (meta.Archetype, meta.Slot);
+        if (meta.Table == 0 || meta.Version != id.Version) return false;
+        (table, slot) = (TableOf(meta), meta.Slot);
         return !table.HasCleanup || !IsRetiredRow(table, slot);
     }
 
@@ -552,7 +552,7 @@ public sealed partial class World
             int id = AllocateId(); // no growth: the ids and the rows were reserved
             ref var meta = ref MetaRef(id);
             meta.Slot = target.Add(id, meta.Version);
-            meta.Archetype = target;
+            meta.Table = target.Id;
             if (!map) continue;
             int source = slots[rows.IsEmpty ? first + r : rows[r]].Index;
             _arrived[source] = new EntityId(id, meta.Version);

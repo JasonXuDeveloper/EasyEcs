@@ -75,14 +75,14 @@ public sealed partial class World
         if (GroupTablesOf(bit) is not { } grouping) return;
         int group = Unsafe.As<IGroupOf<T>>(grouping).GroupOf(in value);
         ref var meta = ref MetaRef(id);
-        if (meta.Archetype.GroupOf(bit) != group) MoveTo(ref meta, id, RegroupEdge(meta.Archetype, bit, group));
+        if (TableOf(meta).GroupOf(bit) != group) MoveTo(ref meta, id, RegroupEdge(TableOf(meta), bit, group));
     }
 
     /// <summary>Move entity <paramref name="id"/> to the groups of its grouped components' values (copied rows). Inside the structural gate.</summary>
     private void RegroupRow(int id)
     {
         ref var meta = ref MetaRef(id);
-        var table = meta.Archetype;
+        var table = TableOf(meta);
         var components = table.Components;
         for (int c = 0; c < components.Length; c++)
         {
@@ -91,7 +91,7 @@ public sealed partial class World
             int group = grouping.GroupOf(table, meta.Slot);
             if (table.GroupOf(bit) == group) continue;
             MoveTo(ref meta, id, RegroupEdge(table, bit, group));
-            table = meta.Archetype;
+            table = TableOf(meta);
         }
     }
 

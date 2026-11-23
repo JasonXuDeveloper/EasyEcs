@@ -137,7 +137,7 @@ public static unsafe class LookupLanes
         if (!Prefetching.IsSupported) return;
         var meta = world.Meta;
         if ((uint)index < (uint)meta.Length)
-            Prefetching.Line(Unsafe.AsPointer(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(meta), index)));
+            Prefetching.Line(Unsafe.AsPointer(ref Unsafe.Add(ref meta.Ref0, index)));
     }
 
     /// <summary>
@@ -152,8 +152,8 @@ public static unsafe class LookupLanes
         if (!Prefetching.IsSupported) return;
         var meta = world.Meta;
         if ((uint)index >= (uint)meta.Length) return;
-        ref var record = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(meta), index);
-        var table = record.Archetype;
+        ref var record = ref Unsafe.Add(ref meta.Ref0, index);
+        var table = world.TableOf(record);
         if (table == null) return;
         var map = table.ByBit;
         if (bit >= (uint)map.Length) return;
@@ -191,24 +191,23 @@ public static unsafe class LookupLanes
 
         var inRange = Vector256.LessThan(index.AsUInt32(), Vector256.Create((uint)meta.Length)).AsInt32();
         var twice = (index & inRange) << 1;
-        ref var first = ref MemoryMarshal.GetArrayDataReference(meta);
+        ref var first = ref meta.Ref0;
         fixed (byte* records = &Unsafe.As<EntityMeta, byte>(ref first))
         {
             has = Vector256.Equals(Avx2.GatherVector256((int*)(records + VersionAt), twice, 8), version) & inRange;
             slots = Avx2.GatherMaskVector256(Vector256<int>.Zero, (int*)(records + SlotAt), twice, has, 8);
         }
 
-        // Matching versions mean live entities, which have a table (Entity.LocateArchetype). The references are read
-        // as references, never gathered as addresses a collection could move between two reads.
+        // Matching versions mean live entities, which have a table (Entity.LocateArchetype): compared by id, the table
+        // read once.
         uint live = has.ExtractMostSignificantBits();
-        while (live != 0)
-        {
-            var at = Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(live))).Archetype;
-            if (table == null) table = at;
-            else if (at != table) return false;
-            live &= live - 1;
-        }
-
+        if (live == 0) return true;
+        int id = Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(live))).Table;
+        for (live &= live - 1; live != 0; live &= live - 1)
+            if (Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(live))).Table != id) return false;
+        var at = world.TableOf(Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(has.ExtractMostSignificantBits()))));
+        if (table == null) table = at;
+        else if (at != table) return false;
         return true;
     }
 

@@ -17,7 +17,7 @@ public sealed class WorldSnapshot
     /// is dropped, or with its world (<see cref="World.Dispose"/> cannot reach it: a snapshot outlives it as plain data).
     /// </summary>
     internal readonly NativeColumns Native = new();
-    internal EntityMeta[] Meta = [];
+    internal NativeArray<EntityMeta> Meta;
     internal int NextId;           // the entity records in use: Meta[..NextId]
     internal NativeArray<int> FreeIds;
     internal int FreeCount;        // FreeIds[..FreeCount]

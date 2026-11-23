@@ -128,7 +128,13 @@ public sealed partial class World
     /// </summary>
     private void Unregister(HashSet<Archetype> dropped)
     {
-        foreach (var table in dropped) table.RetireColumns();
+        foreach (var table in dropped)
+        {
+            table.RetireColumns();
+            Tables[table.Id] = null; // no record names an empty table: its id goes to the next one
+            ByBits[table.Id] = null;
+            _freeTableIds.Push(table.Id);
+        }
         foreach (var pair in new List<KeyValuePair<BitMask, Archetype>>(_archetypes))
             if (dropped.Contains(pair.Value))
                 _archetypes.Remove(pair.Key);
@@ -159,10 +165,11 @@ public sealed partial class World
         _saveTables = [];
         _saveCounts = [];
         _saveStarts = [];
-        _saveSelected = [];
-        _saveOrder = [];
-        _saveRows = [];
-        _saveBits = [];
+        _saveSelected.Retire(); // freed by the trim's FreeRetired
+        _saveOrder.Retire();
+        _saveRows.Retire();
+        _saveBits.Retire();
+        (_saveSelected, _saveOrder, _saveRows, _saveBits) = (default, default, default, default);
         _loadSnapshot = null;
         _loadBits = [];
 
