@@ -201,6 +201,7 @@ public sealed partial class World
         ThreadSetup.CatchUp(); // per-thread state another thread set up (a system may run here what ran on a helper)
         // No pass can run across an update: one still counted was interrupted by an exception. Close its tombstones.
         if (Volatile.Read(ref PassDepth) != 0) CompactArchetypes();
+        else if (Native.HasRetired) Native.FreeRetired(); // the blocks resizes replaced outside passes since the last one
 
         long update = ++group.Updates;
         // EntityRandom's tick counts the Update() calls: new numbers each update, none for an Update<TGroup>().
@@ -454,8 +455,14 @@ public sealed partial class World
         // is stale (a handle matching its record's version is alive: Entity.LocateArchetype).
         foreach (ref var meta in Meta.AsSpan()) meta = new EntityMeta { Version = meta.Version + 1 };
         // The rows' buffer lists go back to their pools (a world per match: the next one takes them), as destroys give them.
-        foreach (var table in _allArchetypes) table.ReleaseBuffers(0, table.Count);
+        foreach (var table in _allArchetypes)
+        {
+            table.ReleaseBuffers(0, table.Count);
+            table.RetireColumns(); // a query still held walks no rows
+        }
+
         ClearArchetypes();
+        Native.Dispose(); // every native block (the finalizer has nothing left to free)
         ResetIndexes(false); // an index still held finds nothing
         ClearSingletons();
         _arrivals?.Dispose();

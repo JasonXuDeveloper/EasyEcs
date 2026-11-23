@@ -222,34 +222,34 @@ internal abstract class ComponentInfo
     public abstract Type Type { get; }
 
     /// <summary>
-    /// A column of <paramref name="capacity"/> rows. <paramref name="sized"/> when the capacity is the one asked for (a
-    /// reservation, a copy of a table), not a doubling step: only those go onto huge pages (<see cref="HugePages"/>).
+    /// A managed column (a <c>T[]</c>) of <paramref name="capacity"/> rows. An unmanaged column is a block of its world's
+    /// (<see cref="NativeColumns"/>).
     /// </summary>
-    public abstract Array Create(int capacity, bool sized = true);
+    public abstract Array Create(int capacity);
 
     /// <summary>
-    /// A copy of <paramref name="column"/> with <paramref name="capacity"/> rows: grown, or shrunk to rows that hold no
-    /// value any more; <paramref name="sized"/> as in <see cref="Create"/>.
+    /// A copy of managed column <paramref name="column"/> with <paramref name="capacity"/> rows: grown, or shrunk to rows
+    /// that hold no value any more.
     /// </summary>
-    public abstract Array Resize(Array column, int capacity, bool sized);
+    public abstract Array Resize(Array column, int capacity);
 
-    public abstract void CopyManaged(Array source, int sourceSlot, Array target, int targetSlot);
+    public abstract void CopyManaged(object source, int sourceSlot, object target, int targetSlot);
 
     /// <summary>
     /// Copy a managed element into another entity (<see cref="World.Instantiate(Prefab)"/>, <see cref="Entity.Clone"/>): like
     /// <see cref="CopyManaged"/>, but a <see cref="DynamicBuffer{T}"/> shares its list until one side writes it
     /// (<see cref="BufferStore.Share"/>).
     /// </summary>
-    public abstract void CloneManaged(Array source, int sourceSlot, Array target, int targetSlot);
+    public abstract void CloneManaged(object source, int sourceSlot, object target, int targetSlot);
 
-    public abstract void Clear(Array column, int start, int count);
+    public abstract void Clear(object column, int start, int count);
 
     /// <summary>
     /// <see cref="Clear"/> of values that die (their component was removed, their entity destroyed): the lists of a
     /// buffer column go back to the pool of their element type (<see cref="BufferStore.Recycle"/>). Never for rows
     /// whose values were copied elsewhere (a moved row): the copies still hold them.
     /// </summary>
-    public abstract void Discard(Array column, int start, int count);
+    public abstract void Discard(object column, int start, int count);
 
     /// <summary>
     /// Copy rows [0, <paramref name="count"/>) of a managed column for a snapshot (capture or restore): values, and for
@@ -259,7 +259,7 @@ internal abstract class ComponentInfo
     /// written since the capture takes copies of the source's elements instead of sharing its list
     /// (<see cref="BufferStore.AssignOwn"/>).
     /// </summary>
-    public abstract void CopyRows(Array source, Array target, int count, bool swap = false, bool own = false);
+    public abstract void CopyRows(object source, object target, int count, bool swap = false, bool own = false);
 
     /// <summary>
     /// Copy the rows <paramref name="rows"/> selects (bit i: row <paramref name="first"/> + i) of a managed column
@@ -267,17 +267,17 @@ internal abstract class ComponentInfo
     /// and for <see cref="DynamicBuffer{T}"/> columns copies of the elements in a list of the target row's own
     /// (<see cref="BufferStore.AssignOwn"/>), so neither side's next write copies a shared list.
     /// </summary>
-    public abstract void CopyWritten(Array source, Array target, int first, ulong rows);
+    public abstract void CopyWritten(object source, object target, int first, ulong rows);
 
     /// <summary>
     /// Rows [0, order.Length) of managed column <paramref name="column"/> gathered into <paramref name="into"/> (a column
     /// of the same length holding no reference) in a new order: row <c>i</c> takes the value of row
     /// <paramref name="order"/>[i]; then the column's rows are cleared, so it holds no reference either (a spare).
     /// </summary>
-    public abstract void Permute(Array column, Array into, ReadOnlySpan<int> order);
+    public abstract void Permute(object column, object into, ReadOnlySpan<int> order);
 
     /// <summary>A boxed copy of row <paramref name="slot"/> of <paramref name="column"/> (the debugger view; cold, allocates).</summary>
-    public abstract object Box(Array column, int slot);
+    public abstract object Box(object column, int slot);
 
     /// <summary>Bytes of one row of the column (an element of a managed column: its references, not what they point at).</summary>
     public abstract int Stride { get; }
@@ -293,13 +293,13 @@ internal abstract class ComponentInfo
     /// Write rows [<paramref name="start"/>, +<paramref name="count"/>) of managed column <paramref name="column"/> with
     /// Nino (a <see cref="DynamicBuffer{T}"/> as its elements). Unmanaged columns are written as raw rows by the table.
     /// </summary>
-    public abstract void Write(ref Writer writer, Array column, int start, int count);
+    public abstract void Write(ref Writer writer, object column, int start, int count);
 
     /// <summary>
     /// Point the <see cref="EntityId"/> fields of rows [<paramref name="start"/>, +<paramref name="count"/>) (and of a
     /// buffer's elements) at the entities a migration created (<see cref="World.LoadEntities"/>).
     /// </summary>
-    public abstract void Remap(Array column, int start, int count, IdMap map);
+    public abstract void Remap(object column, int start, int count, IdMap map);
 
     /// <summary>Whether <see cref="Remap"/> changes anything: a buffer (its list is made the arrival's own) or a type with <see cref="EntityId"/> fields.</summary>
     public abstract bool Remaps { get; }
@@ -320,7 +320,7 @@ internal abstract class ComponentInfo
     public abstract int SavedLayout { get; }
 
     /// <summary>Read <paramref name="count"/> rows written by <see cref="Write"/> into managed column <paramref name="column"/> from <paramref name="start"/>.</summary>
-    public abstract void Read(ref Reader reader, Array column, int start, int count);
+    public abstract void Read(ref Reader reader, object column, int start, int count);
 }
 
 /// <param name="owner">
@@ -341,9 +341,9 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
             $"{typeof(T).Name} is unique, but its module registered no index (the EasyEcs generator does it from C# 14 on, " +
             "for types it can name; a key type of EntityId cannot be unique): call world.Index<T, TKey>() once before writing it");
 
-    // Unmanaged columns are pinned byte arrays (pinned object heap, never moved by the GC) with one cache line of
-    // slack, so their rows can start on a 64-byte boundary (Archetype.Aligned): SIMD loads and power-of-two sized
-    // components then never straddle two lines. Managed columns are plain T[] (the GC must see their references).
+    // Unmanaged columns are blocks (ColumnBlock: native memory, or a pinned array where mimalloc is not loaded) whose
+    // rows start on a 64-byte boundary (Archetype.Aligned): SIMD loads and power-of-two sized components then never
+    // straddle two lines. Managed columns are plain T[] (the GC must see their references).
     public override Type Type => owner ?? typeof(T);
 
     public override string Name => TypeRegistry.NameOf<T>.Value;
@@ -361,7 +361,7 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
 
     public override void ReservePool(int buffers) => Buffer?.ReservePool(buffers);
 
-    public override void Write(ref Writer writer, Array column, int start, int count)
+    public override void Write(ref Writer writer, object column, int start, int count)
     {
         var rows = Unsafe.As<T[]>(column);
         if (default(T) is IBuffer) // a JIT-time constant
@@ -380,7 +380,7 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
 
     public override bool Remaps => default(T) is IBuffer || TypeRegistry.EntityIdOffsets<T>.Value.Length != 0;
 
-    public override void Remap(Array column, int start, int count, IdMap map)
+    public override void Remap(object column, int start, int count, IdMap map)
     {
         if (default(T) is IBuffer) // a JIT-time constant
         {
@@ -394,7 +394,7 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
         map.Apply(MemoryMarshal.CreateSpan(ref Unsafe.Add(ref row0, start), count));
     }
 
-    public override void Read(ref Reader reader, Array column, int start, int count)
+    public override void Read(ref Reader reader, object column, int start, int count)
     {
         var rows = Unsafe.As<T[]>(column);
         if (default(T) is IBuffer)
@@ -407,50 +407,22 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
             for (int i = start; i < start + count; i++) NinoDeserializer.Deserialize(ref rows[i], ref reader);
     }
 
-    public override object Box(Array column, int slot) =>
+    public override object Box(object column, int slot) =>
         Managed ? Unsafe.As<T[]>(column)[slot] : Unsafe.Add(ref Archetype.Row0<T>(column), slot);
 
-    public override Array Create(int capacity, bool sized = true)
+    public override Array Create(int capacity) => new T[capacity];
+
+    public override Array Resize(Array column, int capacity)
     {
-        if (Managed) return new T[capacity];
-        int bytes = capacity * Size + Archetype.CacheLine;
-        return sized ? HugePages.AllocatePinned<byte>(bytes) : GC.AllocateArray<byte>(bytes, pinned: true);
+        var typed = Unsafe.As<T[]>(column);
+        Array.Resize(ref typed, capacity);
+        return typed;
     }
 
-    public override Array Resize(Array column, int capacity, bool sized)
-    {
-        if (Managed)
-        {
-            var typed = Unsafe.As<T[]>(column);
-            Array.Resize(ref typed, capacity);
-            return typed;
-        }
-
-        // A doubling step or a trim: allocated uninitialized, every byte the copy leaves (the slack before row 0, the rows
-        // past the old capacity, the slack after them) zeroed below, so the column reads as one allocated zeroed would;
-        // the GC would zero the rows the copy overwrites as well. A sized one comes zeroed (HugePages).
-        var resized = sized ? Create(capacity) : GC.AllocateUninitializedArray<byte>(capacity * Size + Archetype.CacheLine, pinned: true);
-        var target = Unsafe.As<byte[]>(resized);
-        // The smaller capacity in bytes: both arrays have a line of slack before their aligned rows.
-        int bytes = Math.Min(Unsafe.As<byte[]>(column).Length, target.Length) - Archetype.CacheLine;
-        ref byte rows = ref Archetype.Aligned(resized);
-        Unsafe.CopyBlockUnaligned(ref rows, ref Archetype.Aligned(column), (uint)bytes);
-        if (sized) return resized;
-        int head = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetArrayDataReference(target), ref rows);
-        target.AsSpan(0, head).Clear();
-        unsafe
-        {
-            // Pinned: the address holds. The pages past the copy a fresh allocation never touched stay untouched.
-            HugePages.Clear((byte*)Unsafe.AsPointer(ref rows) + bytes, target.Length - head - bytes);
-        }
-
-        return resized;
-    }
-
-    public override void CopyManaged(Array source, int sourceSlot, Array target, int targetSlot) =>
+    public override void CopyManaged(object source, int sourceSlot, object target, int targetSlot) =>
         Unsafe.As<T[]>(target)[targetSlot] = Unsafe.As<T[]>(source)[sourceSlot];
 
-    public override void CloneManaged(Array source, int sourceSlot, Array target, int targetSlot)
+    public override void CloneManaged(object source, int sourceSlot, object target, int targetSlot)
     {
         ref T value = ref Unsafe.As<T[]>(target)[targetSlot];
         value = Unsafe.As<T[]>(source)[sourceSlot];
@@ -459,7 +431,7 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
         store = store?.Share();
     }
 
-    public override void Permute(Array column, Array into, ReadOnlySpan<int> order)
+    public override void Permute(object column, object into, ReadOnlySpan<int> order)
     {
         var rows = Unsafe.As<T[]>(column);
         var moved = Unsafe.As<T[]>(into);
@@ -467,13 +439,13 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
         Array.Clear(rows, 0, order.Length); // the spare keeps no reference alive
     }
 
-    public override void Clear(Array column, int start, int count) => Array.Clear(column, start, count);
+    public override void Clear(object column, int start, int count) => Array.Clear(Unsafe.As<T[]>(column), start, count);
 
-    public override void Discard(Array column, int start, int count)
+    public override void Discard(object column, int start, int count)
     {
         if (default(T) is not IBuffer) // a JIT-time constant
         {
-            Array.Clear(column, start, count);
+            Array.Clear(Unsafe.As<T[]>(column), start, count);
             return;
         }
 
@@ -486,7 +458,7 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
         }
     }
 
-    public override void CopyWritten(Array source, Array target, int first, ulong rows)
+    public override void CopyWritten(object source, object target, int first, ulong rows)
     {
         var from = Unsafe.As<T[]>(source);
         var to = Unsafe.As<T[]>(target);
@@ -498,11 +470,11 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
         }
     }
 
-    public override void CopyRows(Array source, Array target, int count, bool swap = false, bool own = false)
+    public override void CopyRows(object source, object target, int count, bool swap = false, bool own = false)
     {
         if (default(T) is not IBuffer) // a JIT-time constant
         {
-            Array.Copy(source, target, count);
+            Array.Copy(Unsafe.As<T[]>(source), Unsafe.As<T[]>(target), count);
             return;
         }
 

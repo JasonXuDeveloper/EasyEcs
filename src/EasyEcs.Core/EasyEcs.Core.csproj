@@ -43,6 +43,16 @@
         <None Include="build\EasyEcs.props" Pack="true" PackagePath="build;buildTransitive"/>
     </ItemGroup>
 
+    <!-- mimalloc for the unmanaged columns (Storage/NativeBlocks.cs), built by tools/native/mimalloc.sh into
+         artifacts/native/<rid>/: copied beside the assembly for this repository's projects, packed as
+         runtimes/<rid>/native/ with its license. Without it the columns stay on the pinned heap. -->
+    <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\artifacts\native\linux-x64\libmimalloc.so')">
+        <None Include="..\..\artifacts\native\linux-x64\libmimalloc.so" Link="libmimalloc.so" Visible="false"
+              CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="runtimes/linux-x64/native/"/>
+        <None Include="..\..\artifacts\native\linux-x64\mimalloc-LICENSE.txt" Visible="false"
+              Pack="true" PackagePath="THIRD-PARTY-NOTICES/mimalloc-LICENSE.txt"/>
+    </ItemGroup>
+
     <!-- World.Save / Load: Nino writes managed components and singletons ([NinoType]); unmanaged columns are raw rows.
          The Nino package brings Nino.Serialization and, through buildTransitive, Nino.Generator to every project that
          references EasyEcs, so [NinoType] components get their formatters with no other package. -->

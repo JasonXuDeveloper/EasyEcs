@@ -171,7 +171,7 @@ public sealed partial class World : IDisposable
     {
         foreach (var table in _allArchetypes)
             for (int c = 0; c < table.Columns.Length; c++)
-                if (table.Info(c).IsBuffer) BufferStore.MarkUncounted(table.Columns[c], table.Count);
+                if (table.Info(c).IsBuffer) BufferStore.MarkUncounted(Unsafe.As<Array>(table.Columns[c]), table.Count);
     }
 
     /// <summary>
@@ -678,7 +678,8 @@ public sealed partial class World : IDisposable
     /// <summary>
     /// Entity records for <paramref name="length"/> ids. A large array (85,000 bytes and up) sized by a reservation
     /// (<paramref name="sized"/>: <see cref="EnsureEntityCapacity"/>, <c>Reserve</c>, <c>CreateEntities</c>, the
-    /// initial capacity, a restore) goes to the pinned object heap, beside the unmanaged columns; the steps of a doubling
+    /// initial capacity, a restore) goes to the pinned object heap (the unmanaged columns are native blocks, or pinned
+    /// arrays where mimalloc does not load: NativeColumns); the steps of a doubling
     /// stay on the large object heap, which can still be compacted when asked to, so the arrays a doubling discards leave
     /// no hole for good. Neither heap compacts by default, so pinning moves nothing that would have moved. Each heap sets
     /// off a full collection once its own allocations since the last one pass its budget (3 MiB after a collection of a

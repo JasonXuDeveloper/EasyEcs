@@ -104,7 +104,7 @@ public readonly unsafe struct MutColumn
 {
     private readonly Archetype _table;
     private readonly WordTicks[] _words;
-    private readonly RowTick* _ticks; // a pinned column (Archetype.TicksOf)
+    private readonly RowTick* _ticks; // an unmanaged column, which never moves (Archetype.TicksOf)
     private readonly int _column, _first;
     private readonly ulong _tick;
 

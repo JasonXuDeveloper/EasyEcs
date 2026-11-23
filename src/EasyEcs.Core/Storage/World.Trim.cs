@@ -74,6 +74,7 @@ public sealed partial class World
             _groupedTables.TrimExcess();
             TrimBuffers();
             StorageVersion++; // columns moved: refs into them are refreshed by the next pass
+            Native.FreeRetired(); // outside passes: the blocks the trim and the dropped tables let go
         }
     }
 
@@ -127,6 +128,7 @@ public sealed partial class World
     /// </summary>
     private void Unregister(HashSet<Archetype> dropped)
     {
+        foreach (var table in dropped) table.RetireColumns();
         foreach (var pair in new List<KeyValuePair<BitMask, Archetype>>(_archetypes))
             if (dropped.Contains(pair.Value))
                 _archetypes.Remove(pair.Key);

@@ -157,7 +157,7 @@ public static unsafe class LookupLanes
         if (table == null) return;
         var map = table.ByBit;
         if (bit >= (uint)map.Length) return;
-        // An unmanaged column's row 0 (pinned, Archetype.Lookup.Rows), 0 for a managed or missing one; a record's slot
+        // An unmanaged column's row 0 (Archetype.Lookup.Rows), 0 for a managed or missing one; a record's slot
         // is a row of its table, below the column's length.
         nint rows = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit).Rows;
         if (rows != 0) Prefetching.Line((void*)(rows + (nint)record.Slot * size));
@@ -229,7 +229,7 @@ public static unsafe class LookupLanes
         }
 
         ref var lookup = ref map[bit];
-        // An unmanaged column is pinned (Lookup.Rows): its row 0 stays where it is while the column is the table's,
+        // An unmanaged column never moves (Lookup.Rows): its row 0 stays where it is while the column is the table's,
         // and a row's byte offset (slot * size) is below the column's length, an int.
         if (lookup.Bits != null || lookup.Rows == 0) return false;
         column = lookup.Rows;

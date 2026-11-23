@@ -276,8 +276,9 @@ Saves/World.Types.cs          RemoveTypes(assembly): unload a plugin's types fro
 
 ```
 Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB pages (Linux transparent huge pages):
-                             AllocatePinned, for the unmanaged columns and entity records a reservation, the initial
-                             capacity or a copy sized (not doubling steps): allocated uninitialized, the 2 MiB-aligned
+                             AllocatePinned (Prepare for a native block), for the unmanaged columns and entity records a
+                             reservation, the initial capacity or a copy sized (not doubling steps): allocated
+                             uninitialized, the 2 MiB-aligned
                              interior advised MADV_HUGEPAGE, each untouched 2 MiB dropped (MADV_DONTNEED), each resident
                              one (mincore) zeroed in place; not collapsed (MADV_COLLAPSE costs kernel time); Enabled
                              where THP is not "never", off after a failed call; Populate: the arrays of a user's
@@ -289,6 +290,15 @@ Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB page
                              Clear: the part of a resized array the copy left (Archetype.Resize allocates
                              uninitialized), zeroed on resident 4 KiB pages, the untouched ones dropped (mincore),
                              plainly under 64 KiB
+Storage/NativeBlocks.cs      mimalloc for the unmanaged columns: loaded once (NativeLibrary, the package's
+                             runtimes/<rid>/native, built by tools/native/mimalloc.sh), the hidden AppContext switch
+                             EasyEcs.NativeColumns, Allocate (64-byte aligned, uninitialized) / Free; Enabled false where
+                             it does not load: the pinned heap for the whole process
+Storage/NativeColumns.cs     ColumnBlock (an unmanaged column's rows: a native block, or a pinned array as the fallback;
+                             Rows, Bytes, Retire) and NativeColumns, one per world (World.Native): the live and retired
+                             native blocks, Allocate / Resize (uninitialized, what the copy leaves zeroed through
+                             HugePages.Clear / Prepare), Retire, FreeRetired (World.ReleaseRetired: when the last pass
+                             ends, at an update, a trim, a type removal), Dispose and the finalizer (a world never disposed)
 Storage/MarkedRows.cs        the rows a vector loop marked for one structural change (words of 64 rows per table,
                              pooled per world), applied when the pass ends: SetAll / RemoveAll / DisableAll /
                              EnableAll / DestroyAll (Storage/World.Bulk.cs: SetMarked ... DestroyMarked, WalkMarks)
@@ -306,8 +316,9 @@ Storage/StructuralGate.cs    owner flag (plain check-and-set, throws when reente
 Storage/World.Groups.cs      GroupBy: tables split by the value of an IGroup component
 Storage/World.Trim.cs        TrimExcess: drop empty tables, shrink the others, release side buffers, renumber live
                              snapshots (tracked weakly)
-Storage/Archetype.cs         a table: mask, EntitySlot rows (version + id), one column per component (unmanaged
-                             columns pinned and 64-byte aligned), presence bits + absent counts per column,
+Storage/Archetype.cs         a table: mask, EntitySlot rows (version + id), one column per component (a T[] for a
+                             managed one, a ColumnBlock of the world's for an unmanaged one: 64-byte aligned; Row0 /
+                             Aligned read its Rows; RetireColumns), presence bits + absent counts per column,
                              per-bit and per-signature add transitions (copy plans); swap-remove / tombstones,
                              FillHoles, Permute (a re-sort: every column, presence bit, change tick and slot,
                              gathered into a spare and swapped in: ColumnSpares, one per array type and length, which also
