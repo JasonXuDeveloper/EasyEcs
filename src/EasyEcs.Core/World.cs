@@ -12,8 +12,24 @@ namespace EasyEcs;
 /// </summary>
 public sealed partial class World : IDisposable
 {
-    // Never shrinks (handles index it without bounds checks); grows by doubling under the structural gate.
-    internal NativeArray<EntityMeta> Meta;
+    /// <summary>
+    /// The entity records. Never shrinks (handles index it without bounds checks); grows by doubling under the structural
+    /// gate. Held in <see cref="Hot"/>, beside the tables' column entries a handle reads next.
+    /// </summary>
+    internal unsafe NativeArray<EntityMeta> Meta
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => new(Hot.MetaBlock, Hot.MetaData, Hot.MetaLength);
+        set
+        {
+            Hot.MetaBlock = value.Block;
+            Hot.MetaData = value.Data;
+            Hot.MetaLength = value.Length;
+        }
+    }
+
+    /// <summary>What every handle access reads of the world, on one cache line (<see cref="HotFields"/>).</summary>
+    internal HotFields Hot;
 
     // Next never-used id, and recycled ids (LIFO, so hot ids stay hot and arrays stay bounded by peak population).
     private int _nextId;
@@ -41,6 +57,8 @@ public sealed partial class World : IDisposable
     public World(WorldOptions options = null)
     {
         _options = options ?? new WorldOptions();
+        Hot.Tables = new Archetype[16];
+        Hot.ByBits = new Archetype.Lookup[16][];
         Meta = AllocateMeta(Math.Max(1, _options.InitialEntityCapacity), true);
         Meta.Populate(); // the initial capacity is a reservation: its records written without a fault per page
         _freeIds = NativeArray<int>.Allocate(Native, Meta.Length, true); // destroying what the initial capacity made room for grows nothing either
@@ -574,8 +592,7 @@ public sealed partial class World : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGetEntity(EntityId id, out Entity entity)
     {
-        var meta = Meta;
-        if ((uint)id.Index < (uint)meta.Length && meta[id.Index].Version == id.Version && meta[id.Index].Table != 0)
+        if ((uint)id.Index < (uint)Hot.MetaLength && MetaRef(id.Index) is { Table: not 0 } meta && meta.Version == id.Version)
         {
             entity = new Entity(this, id);
             return true;
@@ -625,7 +642,7 @@ public sealed partial class World : IDisposable
     internal void ReturnCollected() => _collectedDepth--;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ref EntityMeta MetaRef(int id) => ref Unsafe.Add(ref Meta.Ref0, id);
+    internal unsafe ref EntityMeta MetaRef(int id) => ref Unsafe.Add(ref *Hot.MetaData, (nint)(uint)id); // ids are never negative: zero-extended
 
     /// <summary>
     /// The meta record of <paramref name="entity"/>, which must be alive (throws otherwise). Must be called inside the

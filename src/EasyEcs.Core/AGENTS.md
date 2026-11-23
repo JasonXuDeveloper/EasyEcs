@@ -318,7 +318,9 @@ Storage/World.Components.cs  AddBit/AddBits/RemoveBit/RemoveBits (shared core of
 Storage/World.Bulk.cs        SetAll / RemoveAll / DisableAll / EnableAll (IRowOp structs, whole words of rows at once);
                              the same ops over MarkedRows, in the order the pass marked them (a row that moves leaves a
                              tombstone inside a pass of their own, so tables keep the method's row order)
-Storage/World.Archetypes.cs  archetype registry (Tables: the tables by the id entity records name, TableOf; ids of
+Storage/World.Archetypes.cs  archetype registry (Tables: the tables by the id entity records name, TableOf; ByBits /
+                             ByBitOf: their column entries by the same id; HotFields: the records' address and length,
+                             ByBits and Tables on one cache line of the world; ids of
                              dropped tables reused), transition edges, copy-on-write query cache, CompactArchetypes,
                              the structural gate (Structural())
 Storage/StructuralGate.cs    owner flag (plain check-and-set, throws when reentered or while frozen: Freeze/Thaw around

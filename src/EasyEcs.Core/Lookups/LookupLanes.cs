@@ -153,10 +153,8 @@ public static unsafe class LookupLanes
         var meta = world.Meta;
         if ((uint)index >= (uint)meta.Length) return;
         ref var record = ref Unsafe.Add(ref meta.Ref0, index);
-        var table = world.TableOf(record);
-        if (table == null) return;
-        var map = table.ByBit;
-        if (bit >= (uint)map.Length) return;
+        var map = world.ByBitOf(record); // the column entries by the record's table id, without loading the table
+        if (map == null || bit >= (uint)map.Length) return;
         // An unmanaged column's row 0 (Archetype.Lookup.Rows), 0 for a managed or missing one; a record's slot
         // is a row of its table, below the column's length.
         nint rows = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit).Rows;

@@ -49,25 +49,51 @@ public sealed partial class World
     /// The tables by id (<see cref="Archetype.Id"/>; 0 is none): what an entity record names (<see cref="EntityMeta.Table"/>).
     /// Grown copy-on-write inside the structural gate; an id a dropped table freed is given to the next new table.
     /// </summary>
-    internal Archetype[] Tables = new Archetype[16];
+    /// <summary>
+    /// The fields every handle access reads, in the order it reads them: the records' address, the tables' column
+    /// entries (<see cref="ByBits"/>), the records' length (an id from outside, <c>TryGetEntity</c>), then
+    /// <see cref="Tables"/> and the records' block. As separate fields of the world they sat hundreds of bytes apart
+    /// (CoreCLR lays a class's references first, its other fields after them, its structs last), so a handle's read
+    /// touched two of the world's cache lines; here the first three share 24 bytes and the whole struct 40, which one
+    /// 64-byte line holds unless the world's 8-byte-aligned address puts the struct across a boundary.
+    /// </summary>
+    [StructLayout(LayoutKind.Explicit)]
+    internal unsafe struct HotFields
+    {
+        [FieldOffset(0)] public EntityMeta* MetaData;
+        [FieldOffset(8)] public Archetype.Lookup[][] ByBits;
+        [FieldOffset(16)] public int MetaLength;
+        [FieldOffset(24)] public Archetype[] Tables;
+        [FieldOffset(32)] public ColumnBlock MetaBlock;
+    }
+
+    internal Archetype[] Tables
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Hot.Tables;
+    }
 
     /// <summary>
     /// Each table's <see cref="Archetype.ByBit"/> by its id, beside <see cref="Tables"/>: a handle's read goes from its
     /// record to its column in two dependent loads (this entry, then the column's), as it did when the record named
     /// the table itself, without loading the table.
     /// </summary>
-    internal Archetype.Lookup[][] ByBits = new Archetype.Lookup[16][];
+    internal Archetype.Lookup[][] ByBits
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Hot.ByBits;
+    }
 
     private int _nextTableId = 1;
     private readonly Stack<int> _freeTableIds = new();
 
     /// <summary>The table of <paramref name="meta"/>, null for a free id. No bounds check: records hold ids of this world's tables.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Archetype TableOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Tables), meta.Table);
+    internal Archetype TableOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Tables), (nint)(uint)meta.Table); // an id is never negative: zero-extended
 
     /// <summary>The column entries of the table of <paramref name="meta"/> (a live entity's: <see cref="ByBits"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Archetype.Lookup[] ByBitOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBits), meta.Table);
+    internal Archetype.Lookup[] ByBitOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBits), (nint)(uint)meta.Table);
 
     /// <summary>Give <paramref name="table"/> an id: a freed one, else the next. Inside the structural gate.</summary>
     private void AssignId(Archetype table)
@@ -79,8 +105,8 @@ public sealed partial class World
             Tables.CopyTo(grown, 0);
             var maps = new Archetype.Lookup[grown.Length][];
             ByBits.CopyTo(maps, 0);
-            Volatile.Write(ref ByBits, maps);
-            Volatile.Write(ref Tables, grown); // readers of the old arrays still find every table they held
+            Volatile.Write(ref Hot.ByBits, maps);
+            Volatile.Write(ref Hot.Tables, grown); // readers of the old arrays still find every table they held
         }
 
         table.Id = id;
