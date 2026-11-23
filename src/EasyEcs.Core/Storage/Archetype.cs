@@ -239,6 +239,13 @@ internal sealed class Archetype
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public NativeArray<ulong> Bits(int column) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Present), column);
 
+    /// <summary>
+    /// The address of <see cref="Bits"/>' words, null when every row has the component: the one field a per-row or
+    /// per-word test reads (the array's other parts, its block and length, stay unread).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public unsafe ulong* BitsAt(int column) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Present), column).Data;
+
     /// <summary>The presence bits of column <paramref name="column"/>, allocated (every row present) when it has none.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private unsafe NativeArray<ulong> BitsOrAllocate(int column)
@@ -280,7 +287,7 @@ internal sealed class Archetype
 
     /// <summary>Whether row <paramref name="slot"/> has the component of column <paramref name="column"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Has(int column, int slot) => Bits(column) is not { IsNull: false } bits || (Word(bits, slot) & (1UL << slot)) != 0; // shift is mod 64
+    public unsafe bool Has(int column, int slot) => BitsAt(column) is var bits && (bits == null || (bits[slot >> 6] & (1UL << slot)) != 0); // shift is mod 64
 
     /// <summary>The group of grouped component <paramref name="bit"/> in this table (0 when it has no such column or no groups).</summary>
     public int GroupOf(int bit) => Groups != null && ColumnIndex(bit) is var column and >= 0 ? Groups[column] : 0;
@@ -323,10 +330,11 @@ internal sealed class Archetype
     /// Returns true when the row lacked it. Inside the structural gate.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool MarkPresent(int column, int slot)
+    public unsafe bool MarkPresent(int column, int slot)
     {
-        if (Bits(column) is not { IsNull: false } bits) return false;
-        ref ulong word = ref Word(bits, slot);
+        ulong* bits = BitsAt(column);
+        if (bits == null) return false; // every row has it
+        ref ulong word = ref bits[slot >> 6];
         ulong bit = 1UL << slot;
         if ((word & bit) != 0) return false;
         word |= bit;
@@ -385,10 +393,11 @@ internal sealed class Archetype
     /// <see cref="MarkPresent"/> for the rows of presence word <paramref name="word"/> set in <paramref name="rows"/>;
     /// whether one of them lacked the component. Inside the structural gate.
     /// </summary>
-    public bool MarkPresentWord(int column, int word, ulong rows)
+    public unsafe bool MarkPresentWord(int column, int word, ulong rows)
     {
-        if (Bits(column) is not { IsNull: false } bits) return false; // every row has it
-        ref ulong present = ref Unsafe.Add(ref bits.Ref0, word);
+        ulong* bits = BitsAt(column);
+        if (bits == null) return false; // every row has it
+        ref ulong present = ref bits[word];
         ulong flipped = rows & ~present;
         AbsentOf(column) -= BitOperations.PopCount(flipped);
         present |= rows;
@@ -419,20 +428,20 @@ internal sealed class Archetype
     }
 
     /// <summary>Copy the presence bits of row <paramref name="from"/> to row <paramref name="to"/>.</summary>
-    private void CopyBits(int from, int to)
+    private unsafe void CopyBits(int from, int to)
     {
         foreach (short c in _bitColumns)
         {
-            var bits = Present[c];
+            ulong* bits = BitsAt(c); // presence bits cover the capacity: rows from and to are below it
             ulong bit = 1UL << to;
             bits[to >> 6] = (bits[from >> 6] & (1UL << from)) != 0 ? bits[to >> 6] | bit : bits[to >> 6] & ~bit;
         }
     }
 
     /// <summary>Set every presence bit of row <paramref name="slot"/> (a new row has all its components).</summary>
-    private void SetBits(int slot)
+    private unsafe void SetBits(int slot)
     {
-        foreach (short c in _bitColumns) Word(Bits(c), slot) |= 1UL << slot;
+        foreach (short c in _bitColumns) BitsAt(c)[slot >> 6] |= 1UL << slot;
     }
 
     /// <summary>The change-tick column of tracked component <typeparamref name="T"/>, or -1.</summary>
@@ -625,8 +634,8 @@ internal sealed class Archetype
     /// summaries exist), and the index is of a row below the capacity (summaries are resized with the rows, <c>Resize</c>).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref TSummary Summary<TSummary>(NativeArray<TSummary>[] summaries, int column, int index) where TSummary : unmanaged =>
-        ref Unsafe.Add(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(summaries), column).Ref0, index);
+    private static unsafe ref TSummary Summary<TSummary>(NativeArray<TSummary>[] summaries, int column, int index) where TSummary : unmanaged =>
+        ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(summaries), column).Data[index];
 
     /// <summary>
     /// The first row of the change ticks of <typeparamref name="T"/>, a tracked component the table has: query
@@ -710,7 +719,7 @@ internal sealed class Archetype
     {
         int w = slot >> 6;
         ulong bit = 1UL << slot; // shift is mod 64
-        ref var word = ref Words[column][w];
+        ref var word = ref Summary(Words, column, w); // the summaries cover the capacity
         if (tick > word.Write)
         {
             word.Rest = word.Write;
@@ -1589,10 +1598,12 @@ internal sealed class Archetype
     /// are skipped whole, and in a block whose other words are older (<see cref="BlockTicks.Rest"/>) only its latest
     /// words are looked at (one bit scan).
     /// </summary>
-    private int NextWritten(int column, ulong since, int word, int words)
+    private unsafe int NextWritten(int column, ulong since, int word, int words)
     {
-        var blocks = Blocks[column];
-        var summaries = Words[column];
+        // The summaries cover the column's capacity (words < it, a block per 64 of them): plain pointers held in
+        // locals, no range check and no reload of a block's address per word.
+        BlockTicks* blocks = Blocks[column].Data;
+        WordTicks* summaries = Words[column].Data;
         while (word < words)
         {
             int b = word >> 6;
@@ -1619,9 +1630,9 @@ internal sealed class Archetype
     /// <paramref name="since"/> or later (one bit each): the word's latest rows when every other row is older, else
     /// read from the rows' ticks.
     /// </summary>
-    private ulong WrittenRows(int column, int word, ulong since)
+    private unsafe ulong WrittenRows(int column, int word, ulong since)
     {
-        ref readonly var summary = ref Words[column][word];
+        ref readonly var summary = ref Words[column].Data[word]; // the summaries cover the capacity
         if (summary.Write < since) return 0;
         if (summary.Rest < since) return summary.Rows;
         ref ulong ticks = ref Unsafe.Add(ref Unsafe.As<RowTick, ulong>(ref Data<RowTick>(column)), word << 6);
@@ -2231,6 +2242,7 @@ internal sealed class ColumnSpares(NativeColumns native)
     public const int Keys32 = 0, OtherKeys32 = 1, Keys64 = 2, OtherKeys64 = 3, Rows = 4, OtherRows = 5, Words = 6;
 
     private readonly ColumnBlock[] _scratch = new ColumnBlock[Words + 1]; // blocks of the world's (NativeColumns)
+    private bool _scratched; // a block in _scratch
 
     /// <summary>
     /// The world's scratch for <paramref name="role"/>, at least <paramref name="length"/> long (contents meaningless),
@@ -2248,6 +2260,7 @@ internal sealed class ColumnSpares(NativeColumns native)
         _scratch[role]?.Retire();
         var grown = NativeArray<T>.Allocate(native, (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(length, 64)));
         _scratch[role] = grown.Block;
+        _scratched = true;
         return grown;
     }
 
@@ -2298,7 +2311,9 @@ internal sealed class ColumnSpares(NativeColumns native)
         for (int i = 0; i < _count; i++) (_spares[i] as ColumnBlock)?.Retire();
         _spares = [];
         _count = 0;
+        if (!_scratched) return; // no sort since the last trim: no scratch to let go
         foreach (var block in _scratch) block?.Retire();
         Array.Clear(_scratch);
+        _scratched = false;
     }
 }

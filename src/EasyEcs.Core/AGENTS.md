@@ -308,7 +308,7 @@ Storage/NativeColumns.cs     ColumnBlock (a block: native, or a pinned array as 
                              clusters: the live and retired
                              native blocks, Allocate / Resize (uninitialized, what the copy leaves zeroed through
                              HugePages.Clear / Prepare), Retire, FreeRetired (World.ReleaseRetired: when the last pass
-                             ends, at an update, a trim, a type removal), Dispose and the finalizer (a world never disposed)
+                             ends, at an update, a type removal; a trim frees the large ones: FreeLargeRetired), Dispose and the finalizer (a world never disposed)
 Storage/MarkedRows.cs        the rows a vector loop marked for one structural change (words of 64 rows per table,
                              pooled per world), applied when the pass ends: SetAll / RemoveAll / DisableAll /
                              EnableAll / DestroyAll (Storage/World.Bulk.cs: SetMarked ... DestroyMarked, WalkMarks)

@@ -332,7 +332,7 @@ public sealed partial class World
             {
                 int slot = (w << 6) + BitOperations.TrailingZeroCount(bits);
                 if (slot >= table.Count) break; // past the rows of the table (bits ascend)
-                var entity = table.Slots[slot];
+                var entity = Unsafe.Add(ref table.Slots.Ref0, slot); // slot < Count <= the rows' length (a row's op may move the slots: read again)
                 if (entity.Index >= 0) op.Apply(this, table, slot, entity); // a tombstone: a row destroyed by a cascade
             }
         }

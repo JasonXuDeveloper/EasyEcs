@@ -54,8 +54,9 @@ public sealed partial class World
     /// entries (<see cref="ByBits"/>), the records' length (an id from outside, <c>TryGetEntity</c>), then
     /// <see cref="Tables"/> and the records' block. As separate fields of the world they sat hundreds of bytes apart
     /// (CoreCLR lays a class's references first, its other fields after them, its structs last), so a handle's read
-    /// touched two of the world's cache lines; here the first three share 24 bytes and the whole struct 40, which one
-    /// 64-byte line holds unless the world's 8-byte-aligned address puts the struct across a boundary.
+    /// touched two of the world's cache lines; here the first three share 24 bytes and the whole struct 48, which one
+    /// 64-byte line holds unless the world's 8-byte-aligned address puts the struct across a boundary. <c>Last</c> is
+    /// the table the last structural change went through (<see cref="NearTableOf"/>).
     /// </summary>
     [StructLayout(LayoutKind.Explicit)]
     internal unsafe struct HotFields
@@ -65,6 +66,7 @@ public sealed partial class World
         [FieldOffset(16)] public int MetaLength;
         [FieldOffset(24)] public Archetype[] Tables;
         [FieldOffset(32)] public ColumnBlock MetaBlock;
+        [FieldOffset(40)] public Archetype Last;
     }
 
     internal Archetype[] Tables
@@ -90,6 +92,31 @@ public sealed partial class World
     /// <summary>The table of <paramref name="meta"/>, null for a free id. No bounds check: records hold ids of this world's tables.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Archetype TableOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Tables), (nint)(uint)meta.Table); // an id is never negative: zero-extended
+
+    /// <summary>
+    /// <see cref="TableOf"/> through the table the last structural change went through (<c>Hot.Last</c>), when the record
+    /// names it: the test hangs on a branch the CPU predicts, not on the load of <see cref="Tables"/>' element, which
+    /// otherwise sits between the record and every field of the table (a structural change looks its table up two or
+    /// three times: its own, a stamp, an index). A loop changing entities of one table hits it every time. Any thread
+    /// may read it (a reference is written whole, and a table keeps its id while it is registered); only structural
+    /// changes write it (<see cref="OwnTableOf"/>), and a dropped table's id clears it before the id is given again.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype NearTableOf(in EntityMeta meta)
+    {
+        var last = Hot.Last;
+        if (last != null && last.Id == meta.Table) return last;
+        return TableOf(meta);
+    }
+
+    /// <summary><see cref="NearTableOf"/> for a structural change (inside the gate): the table is remembered for the next one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype OwnTableOf(in EntityMeta meta)
+    {
+        var last = Hot.Last;
+        if (last != null && last.Id == meta.Table) return last;
+        return Hot.Last = TableOf(meta);
+    }
 
     /// <summary>The column entries of the table of <paramref name="meta"/> (a live entity's: <see cref="ByBits"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -488,6 +515,7 @@ public sealed partial class World
 
     private void ClearArchetypes()
     {
+        Hot.Last = null; // no table is left
         _archetypes.Clear(); // the tables' blocks were retired (Archetype.RetireColumns): Dispose frees them next
         _groupedTables.Clear();
         _prefabTables?.Clear();

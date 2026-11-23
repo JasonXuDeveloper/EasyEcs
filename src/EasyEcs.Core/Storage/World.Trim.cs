@@ -74,7 +74,7 @@ public sealed partial class World
             _groupedTables.TrimExcess();
             TrimBuffers();
             StorageVersion++; // columns moved: refs into them are refreshed by the next pass
-            Native.FreeRetired(); // outside passes: the blocks the trim and the dropped tables let go
+            Native.FreeLargeRetired(); // outside passes: the large blocks the trim and the dropped tables let go
         }
     }
 
@@ -128,6 +128,7 @@ public sealed partial class World
     /// </summary>
     private void Unregister(HashSet<Archetype> dropped)
     {
+        Hot.Last = null; // it may be one of them, and their ids go to new tables
         foreach (var table in dropped)
         {
             table.RetireColumns();
@@ -165,11 +166,14 @@ public sealed partial class World
         _saveTables = [];
         _saveCounts = [];
         _saveStarts = [];
-        _saveSelected.Retire(); // freed by the trim's FreeRetired
-        _saveOrder.Retire();
-        _saveRows.Retire();
-        _saveBits.Retire();
-        (_saveSelected, _saveOrder, _saveRows, _saveBits) = (default, default, default, default);
+        if (!(_saveSelected.IsNull & _saveOrder.IsNull & _saveRows.IsNull & _saveBits.IsNull)) // a save made some: freed by the trim's FreeRetired
+        {
+            _saveSelected.Retire();
+            _saveOrder.Retire();
+            _saveRows.Retire();
+            _saveBits.Retire();
+            (_saveSelected, _saveOrder, _saveRows, _saveBits) = (default, default, default, default);
+        }
         _loadSnapshot = null;
         _loadBits = [];
 

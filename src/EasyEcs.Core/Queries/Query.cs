@@ -776,22 +776,22 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
 
     /// <summary>Rows <c>64 * word</c> .. <c>64 * word + 63</c> that pass, one bit each (tombstones may pass: check ids).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ulong Word(Archetype archetype, int word)
+    public unsafe ulong Word(Archetype archetype, int word)
     {
         ulong bits = ulong.MaxValue;
         var plan = _plan;
         var require = plan.Require;
         for (int i = 0; i < require.Length; i++)
-            if (archetype.Bits(require[i]) is { IsNull: false } present) bits &= At(present, word);
+            if (archetype.BitsAt(require[i]) is var present && present != null) bits &= present[word];
         var exclude = plan.Exclude;
         for (int i = 0; i < exclude.Length; i++)
-            bits &= archetype.Bits(exclude[i]) is { IsNull: false } present ? ~At(present, word) : 0;
+            bits &= archetype.BitsAt(exclude[i]) is var present && present != null ? ~present[word] : 0;
         var anyOf = plan.AnyOf;
         if (anyOf.Length != 0)
         {
             ulong any = 0;
             for (int i = 0; i < anyOf.Length; i++)
-                any |= archetype.Bits(anyOf[i]) is { IsNull: false } present ? At(present, word) : ulong.MaxValue;
+                any |= archetype.BitsAt(anyOf[i]) is var present && present != null ? present[word] : ulong.MaxValue;
             bits &= any;
         }
 
@@ -815,7 +815,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// Rows of word <paramref name="word"/> for which one component of set <paramref name="pairs"/> is present
     /// (<paramref name="written"/>) or absent (a removal) with a tick at or after the pass's: the OR of the set.
     /// </summary>
-    private ulong AnyNewer(Archetype archetype, short[] pairs, int word, bool written)
+    private unsafe ulong AnyNewer(Archetype archetype, short[] pairs, int word, bool written)
     {
         ulong any = 0;
         for (int i = 0; i < pairs.Length; i += 2)
@@ -823,26 +823,22 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
             ulong newer = Newer(archetype, pairs[i + 1], word, _since);
             if (newer == 0) continue;
             // Without presence bits every row has the component: it was written, never removed.
-            ulong present = archetype.Bits(pairs[i]) is { IsNull: false } bits ? At(bits, word) : ulong.MaxValue;
+            ulong present = archetype.BitsAt(pairs[i]) is var bits && bits != null ? bits[word] : ulong.MaxValue;
             any |= newer & (written ? present : ~present);
         }
 
         return any;
     }
 
-    /// <summary>Word <paramref name="word"/> of presence bits, which cover the table's capacity (words of rows are below it).</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong At(NativeArray<ulong> present, int word) => Unsafe.Add(ref present.Ref0, word);
-
     /// <summary>
     /// The first word at or after <paramref name="word"/> (below <paramref name="words"/>) that may have a passing row,
     /// skipping words with none 4 per compare when one presence column decides (see <see cref="Decider"/>); otherwise
     /// <paramref name="word"/>. Returns <paramref name="words"/> when none is left.
     /// </summary>
-    public int NextPassing(Archetype archetype, int word, int words)
+    public unsafe int NextPassing(Archetype archetype, int word, int words)
     {
-        if (word >= words || Decider(archetype, out bool excluded) is not { IsNull: false } bits) return word;
-        int found = bits.AsSpan(word, words - word).IndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
+        if (word >= words || Decider(archetype, out bool excluded) is var bits && bits == null) return word;
+        int found = new ReadOnlySpan<ulong>(bits + word, words - word).IndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
         return found < 0 ? words : word + found;
     }
 
@@ -850,10 +846,10 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// The last word at or below <paramref name="word"/> that may have a passing row, like <see cref="NextPassing"/>
     /// walking down; -1 when none is left.
     /// </summary>
-    public int PrevPassing(Archetype archetype, int word)
+    public unsafe int PrevPassing(Archetype archetype, int word)
     {
-        if (word < 0 || Decider(archetype, out bool excluded) is not { IsNull: false } bits) return word;
-        return bits.AsSpan(0, word + 1).LastIndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
+        if (word < 0 || Decider(archetype, out bool excluded) is var bits && bits == null) return word;
+        return new ReadOnlySpan<ulong>(bits, word + 1).LastIndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
     }
 
     /// <summary>
@@ -861,10 +857,10 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// rows do not all pass, 4 words per compare when one presence column decides (see <see cref="Decider"/>);
     /// otherwise <paramref name="word"/>. Returns <paramref name="words"/> when all pass.
     /// </summary>
-    public int WholeEnd(Archetype archetype, int word, int words)
+    public unsafe int WholeEnd(Archetype archetype, int word, int words)
     {
-        if (word >= words || Decider(archetype, out bool excluded) is not { IsNull: false } bits) return word;
-        int found = bits.AsSpan(word, words - word).IndexOfAnyExcept(excluded ? 0 : ulong.MaxValue);
+        if (word >= words || Decider(archetype, out bool excluded) is var bits && bits == null) return word;
+        int found = new ReadOnlySpan<ulong>(bits + word, words - word).IndexOfAnyExcept(excluded ? 0 : ulong.MaxValue);
         return found < 0 ? words : word + found;
     }
 
@@ -872,24 +868,29 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// The presence bits that alone decide which rows pass: the plan has no WithAny or Changed column and exactly one of
     /// its required or excluded columns has bits (the others are held by every row); null otherwise (cold: per run).
     /// </summary>
-    private NativeArray<ulong> Decider(Archetype archetype, out bool excluded)
+    private unsafe ulong* Decider(Archetype archetype, out bool excluded)
     {
+        // The words' address alone (presence bits cover the table's capacity, the callers' words are below it): no
+        // array to copy per run.
         excluded = false;
         var plan = _plan;
-        if (plan.AnyOf.Length != 0 || plan.Ticked) return default;
-        NativeArray<ulong> decider = default;
+        if (plan.AnyOf.Length != 0 || plan.Ticked) return null;
+        ulong* decider = null;
         foreach (short column in plan.Require)
         {
-            if (archetype.Bits(column) is not { IsNull: false } bits) continue;
-            if (!decider.IsNull) return default;
+            ulong* bits = archetype.BitsAt(column);
+            if (bits == null) continue;
+            if (decider != null) return null;
             decider = bits;
         }
 
         foreach (short column in plan.Exclude)
         {
             // Without bits every row has it and none passes (the caller's mode is None then).
-            if (!decider.IsNull || archetype.Bits(column) is not { IsNull: false } bits) return default;
-            (decider, excluded) = (bits, true);
+            ulong* bits = archetype.BitsAt(column);
+            if (decider != null || bits == null) return null;
+            decider = bits;
+            excluded = true;
         }
 
         return decider;
@@ -904,19 +905,19 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// <paramref name="word"/>. Returns <paramref name="words"/> when none is left.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int NextWord(Archetype archetype, int word, int words)
+    public unsafe int NextWord(Archetype archetype, int word, int words)
     {
         var plan = _plan;
         if (plan.Lead < 0) return plan.HasAnySets ? NextOfAnySet(archetype, word, words) : word;
-        return NextWritten(plan.LeadRemoved ? archetype.Removals[plan.Lead] : archetype.Blocks[plan.Lead],
-            archetype.Words[plan.Lead], plan.LeadRemoved, word, words, _since);
+        return NextWritten((plan.LeadRemoved ? archetype.Removals : archetype.Blocks)[plan.Lead].Data,
+            archetype.Words[plan.Lead].Data, plan.LeadRemoved, word, words, _since);
     }
 
     /// <summary>
     /// <see cref="NextWord"/> for a plan whose only tick tests are ChangedAny / RemovedAny sets: the first word one
     /// column of the set reaches (removals are sparser than writes, so a RemovedAny set decides when there is one).
     /// </summary>
-    private int NextOfAnySet(Archetype archetype, int word, int words)
+    private unsafe int NextOfAnySet(Archetype archetype, int word, int words)
     {
         var plan = _plan;
         bool removed = plan.AnyRemoved.Length != 0;
@@ -925,17 +926,17 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         for (int i = 1; i < pairs.Length && next > word; i += 2)
         {
             int column = pairs[i];
-            next = NextWritten(removed ? archetype.Removals[column] : archetype.Blocks[column], archetype.Words[column], removed, word, next, _since);
+            next = NextWritten((removed ? archetype.Removals : archetype.Blocks)[column].Data, archetype.Words[column].Data, removed, word, next, _since);
         }
 
         return next;
     }
 
-    private static int NextWritten(NativeArray<BlockTicks> blocks, NativeArray<WordTicks> summary, bool removed, int word, int words, ulong since)
+    private static unsafe int NextWritten(BlockTicks* blocks, WordTicks* summary, bool removed, int word, int words, ulong since)
     {
-        // words <= summary.Length and (words + 63) / 64 <= blocks.Length: the summaries cover the column's capacity,
-        // words cover the table's rows.
-        ref var first = ref blocks.Ref0;
+        // words <= the summaries' length and (words + 63) / 64 <= the blocks': the summaries cover the column's
+        // capacity, words cover the table's rows. Pointers, not the arrays: nothing to copy or check per call.
+        ref var first = ref Unsafe.AsRef<BlockTicks>(blocks);
         while (word < words)
         {
             int index = word >> 6;
@@ -962,10 +963,10 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// The first word of [<paramref name="word"/>, <paramref name="end"/>) whose write (or removal) tick is at least
     /// <paramref name="since"/>, -1 when none.
     /// </summary>
-    private static int ScanWords(NativeArray<WordTicks> summary, bool removed, int word, int end, ulong since)
+    private static unsafe int ScanWords(WordTicks* summary, bool removed, int word, int end, ulong since)
     {
-        // end <= summary.Length (see NextWritten): no bounds checks.
-        ref var s = ref summary.Ref0;
+        // end <= the summaries' length (see NextWritten): no bounds checks.
+        ref var s = ref Unsafe.AsRef<WordTicks>(summary);
         for (; word < end; word++)
             if ((removed ? Unsafe.Add(ref s, word).Removed : Unsafe.Add(ref s, word).Write) >= since) return word;
         return -1;
@@ -975,10 +976,10 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// Rows of word <paramref name="word"/> whose tick in column <paramref name="column"/> (a change-tick
     /// column: 8-byte unmanaged rows, 64-byte aligned) is at least <paramref name="since"/>.
     /// </summary>
-    private static ulong Newer(Archetype archetype, int column, int word, ulong since)
+    private static unsafe ulong Newer(Archetype archetype, int column, int word, ulong since)
     {
         // Rows past the column's capacity do not exist (their bits are masked by the callers' row counts).
-        ref var summary = ref archetype.Words[column][word];
+        ref var summary = ref Unsafe.AsRef<WordTicks>(archetype.Words[column].Data + word); // summaries cover the capacity
         if (summary.Write < since) return 0; // no row of the word written since
         // The rows of the word's latest tick, when every other row is older than since: no tick is read.
         if (summary.Rest < since) return summary.Rows;

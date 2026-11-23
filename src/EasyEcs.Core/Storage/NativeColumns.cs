@@ -65,7 +65,7 @@ internal sealed unsafe class ColumnBlock
 /// A block a resize replaced is not freed at once: a pass in flight may still hold a <c>ref</c> or an address into it
 /// until it refreshes its refs (the world's StorageVersion), where a pinned array would stay alive for the GC. It waits
 /// in the retired list until no pass runs (<see cref="World.ReleaseRetired"/>: when the last pass ends, at an update,
-/// a trim, a type removal). <see cref="World.Dispose"/> frees every block; a world never disposed has them freed by
+/// a type removal; a trim frees the large ones, <see cref="FreeLargeRetired"/>). <see cref="World.Dispose"/> frees every block; a world never disposed has them freed by
 /// this object's finalizer, so the world itself has no finalizer and is never kept alive for one.
 /// </para>
 /// Owner thread, inside the structural gate (allocation, retirement), or the shared gate with no pass running
@@ -167,6 +167,7 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
         block.Index = -1;
         if (_retiredCount == _retired.Length) Array.Resize(ref _retired, Math.Max(16, _retiredCount * 2));
         _retired[_retiredCount++] = block;
+        if (block.Bytes >= LargeBlock) _largeRetired++;
     }
 
     /// <summary>Free the retired blocks: no pass may hold an address into them any more.</summary>
@@ -180,7 +181,41 @@ internal sealed unsafe class NativeColumns : CriticalFinalizerObject
         }
 
         _retiredCount = 0;
+        _largeRetired = 0;
     }
+
+    /// <summary>
+    /// Free the retired blocks of <see cref="LargeBlock"/> bytes or more, the memory a trim exists to give back; the
+    /// smaller ones stay retired until the next <see cref="FreeRetired()"/> (an update). A free costs mimalloc a look at
+    /// its page (TrimBenchmark: 1,792 frees of 512 B to 4 KiB blocks at about 36 ns each made TrimExcess of 256 tables
+    /// 1.25-1.57x the pinned heap's, whose arrays the GC collects later), and those blocks add up to little.
+    /// </summary>
+    public void FreeLargeRetired()
+    {
+        if (_largeRetired == 0) return; // the small ones stay: no walk over them
+        _largeRetired = 0;
+        int kept = 0;
+        for (int i = 0; i < _retiredCount; i++)
+        {
+            var block = _retired[i];
+            _retired[i] = null;
+            if (block.Bytes < LargeBlock)
+            {
+                _retired[kept++] = block;
+                continue;
+            }
+
+            Bytes -= block.Bytes;
+            NativeBlocks.Free((byte*)block.Rows);
+        }
+
+        _retiredCount = kept;
+    }
+
+    /// <summary>The size from which <see cref="FreeLargeRetired"/> frees a block at once: 64 KiB.</summary>
+    internal const nint LargeBlock = 64 * 1024;
+
+    private int _largeRetired; // retired blocks of LargeBlock bytes or more
 
     /// <summary>
     /// Free every block, live and retired, but <paramref name="keep"/> (<see cref="World.Dispose"/>: the entity records,
