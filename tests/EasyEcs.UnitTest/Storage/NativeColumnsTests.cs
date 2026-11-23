@@ -12,6 +12,7 @@ public record struct NativeHp(int Value) : IComponent;
 public record struct NativePlace(long X, long Y) : IComponent;
 public record struct NativeName(string Name) : IComponent;
 public record struct NativeFlag(byte Value) : IComponent;
+public record struct NativeLink(EntityId Target) : IRelation;
 
 /// <summary>
 /// The unmanaged columns on mimalloc's blocks (NativeColumns, NativeBlocks): which columns are native, a world never
@@ -37,7 +38,8 @@ public unsafe class NativeColumnsTests
     public void MimallocLoadsWhereThePackageCarriesIt()
     {
         // Built by tools/native/mimalloc.sh and copied beside the assembly: it must load (CI builds it before the tests).
-        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "libmimalloc.so"))) Assert.Ignore("no libmimalloc.so beside the tests");
+        string file = OperatingSystem.IsWindows() ? "mimalloc.dll" : OperatingSystem.IsMacOS() ? "libmimalloc.dylib" : "libmimalloc.so";
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, file))) Assert.Ignore($"no {file} beside the tests");
         Assert.That(NativeBlocks.Loaded, Is.True);
     }
 
@@ -62,7 +64,8 @@ public unsafe class NativeColumnsTests
             Assert.That(block.Bytes, Is.EqualTo((nint)table.Slots.Length * ComponentInfo.Of(table.Components[c]).Size), $"column {c}");
         }
 
-        Assert.That(world.Native.Blocks, Is.EqualTo(native ? 2 : 0)); // the table's two unmanaged columns; the empty table has none
+        // The table's two unmanaged columns, its entity rows and the empty table's, the free ids.
+        Assert.That(world.Native.Blocks, Is.EqualTo(native ? 5 : 0));
     }
 
     [Test]
@@ -103,6 +106,50 @@ public unsafe class NativeColumnsTests
 
         Assert.That(world.IsAlive, Is.False, "the world has no finalizer: collected at once");
         Assert.That(blocks.IsAlive, Is.False, "the blocks' owner finalized and collected");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference AbandonedSnapshot(World world)
+    {
+        var snapshot = world.Capture();
+        Assert.That(snapshot.Native.Blocks, Is.GreaterThan(0), "the copies are blocks of the snapshot's");
+        return new WeakReference(snapshot.Native, trackResurrection: true);
+    }
+
+    [Test]
+    public void ADroppedSnapshotHasItsCopiesFreedByTheFinalizer()
+    {
+        RequireMimalloc();
+        NativeBlocks.Enabled = true;
+        using var world = new World();
+        world.CreateEntities(new Entity[10_000], new NativeHp(1), new NativePlace(1, 2));
+        var blocks = AbandonedSnapshot(world);
+        for (int i = 0; i < 4 && blocks.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(blocks.IsAlive, Is.False);
+    }
+
+    [Test]
+    public void RelationLinksLiveOnBlocksAndFollowTheirSources()
+    {
+        RequireMimalloc();
+        NativeBlocks.Enabled = true;
+        using var world = new World();
+        var target = world.CreateEntity();
+        var sources = new Entity[1000];
+        for (int i = 0; i < sources.Length; i++)
+        {
+            sources[i] = world.CreateEntity();
+            sources[i].Link(new NativeLink(target)); // the links outgrow their first block several times
+        }
+
+        Assert.That(world.Relations<NativeLink>().Find(target).Count, Is.EqualTo(sources.Length));
+        for (int i = 0; i < sources.Length; i += 2) sources[i].Destroy();
+        Assert.That(world.Relations<NativeLink>().Find(target).Count, Is.EqualTo(sources.Length / 2));
     }
 
     [Test]
