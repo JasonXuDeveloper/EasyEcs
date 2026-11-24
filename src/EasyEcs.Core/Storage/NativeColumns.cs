@@ -56,11 +56,13 @@ internal sealed unsafe class ColumnBlock
 
 /// <summary>
 /// The native blocks of one world (<see cref="ColumnBlock"/>), and the only code that frees them: its entity records,
-/// its tables' unmanaged columns, entity rows, presence bits and change-tick summaries, its free ids, its value and
-/// relation indexes' id lists and links, its marked rows' words, its saves' selection and its sorts' scratch
+/// its tables' unmanaged columns, entity rows, presence bits and change-tick summaries, its free ids, its relation
+/// indexes' links, its marked rows' words, its saves' selection, its sorts' scratch and its pair passes' neighbor lists
 /// (<see cref="NativeArray{T}"/>); or a snapshot's copies (<see cref="WorldSnapshot.Native"/>, one per snapshot); or a
 /// thread's cluster-search scratch (RowClusters). Whatever holds a managed reference stays on the GC heap, which must
-/// see it: managed columns, the dictionaries of index keys, the arrays of tables and other objects.
+/// see it: managed columns, the dictionaries of index keys, the arrays of tables and other objects. So do the value
+/// indexes' id lists: a list's head lives in the dictionary of its keys, and a block's reference and address make it
+/// 40 bytes against an array's 24 (LookupUnique 1.20x, RekeyAndLookup 1.63x the arrays').
 /// <para>
 /// A block a resize replaced is not freed at once: a pass in flight may still hold a <c>ref</c> or an address into it
 /// until it refreshes its refs (the world's StorageVersion), where a pinned array would stay alive for the GC. It waits

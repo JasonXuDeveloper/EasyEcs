@@ -56,7 +56,7 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
     {
         _world = world;
         _links = NativeArray<Link>.Allocate(world.Native, 16);
-        _spares = new SpareIds(world.Native);
+        _spares = new SpareIds();
     }
 
     /// <summary>The entities linking to <paramref name="target"/>, once per link. Destroying entities during the loop is allowed, changing links is not.</summary>
