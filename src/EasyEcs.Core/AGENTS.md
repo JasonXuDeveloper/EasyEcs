@@ -305,8 +305,9 @@ Storage/NativeBlocks.cs      mimalloc for a world's unmanaged memory: two Librar
                              it does not load: the pinned heap for the whole process
 Storage/NativeArray.cs       NativeArray<T>: a T[]'s surface (indexer, Length, spans, Ref0) over a block of a
                              NativeColumns: entity records and rows, free ids, presence bits, change-tick summaries,
-                             index id lists, relation links, marked rows' words, save selections, sort and cluster
-                             scratch, snapshot copies; Allocate / Resized (the old block retired) / Retire
+                             relation links, marked rows' words, save selections, sort and cluster scratch, neighbor
+                             lists, snapshot copies (a value index's id lists stay arrays: NativeColumns says why);
+                             Allocate / Resized (the old block retired) / Retire
 Storage/NativeColumns.cs     ColumnBlock (a block: native, or a pinned array as the fallback; Rows, Bytes, Retire) and
                              NativeColumns, one per world (World.Native), per snapshot and per thread searching
                              clusters: the live and retired

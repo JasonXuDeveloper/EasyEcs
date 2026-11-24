@@ -1645,7 +1645,7 @@ internal sealed class PairState(NativeColumns native)
     /// points of a table whose rows moved past a quarter of the skin since its last save. False when a cluster has no
     /// finite cutoff or a table no point. O(candidates).
     /// </summary>
-    private bool Build<T, TOrder>(PairList list, int bit, float skin) where T : struct, IComponent where TOrder : struct, IRowOrder<T>
+    private unsafe bool Build<T, TOrder>(PairList list, int bit, float skin) where T : struct, IComponent where TOrder : struct, IRowOrder<T>
     {
         Clusters own = list.Table, their = list.Other;
         var table = own.Table;
@@ -1668,6 +1668,10 @@ internal sealed class PairState(NativeColumns native)
         // when a margin grows or boxes escape, and a list replaced for an estimate its entries never reach allocates
         // after warm-up (an allocation test failed once that way) or at every build (44 KB a tick, PairListsBenchmark).
         if (near.Length == 0 && list.Entries > 0) near = near.Resized(_native, (int)Math.Min(list.Entries * 1.25f, Array.MaxLength));
+        // The block's address and length in locals, read again only when it grows: an entry is one store, no range check
+        // against the array (found < capacity) and no reload of its address after the store.
+        int* entries = near.Data;
+        int capacity = near.Length;
         for (int w = 0; w < n; w++)
         {
             float reach = own.KeptCutoff[w];
@@ -1682,8 +1686,14 @@ internal sealed class PairState(NativeColumns native)
                     for (int j = list.Ranges[k], stop = list.Ranges[k + 1]; j < stop; j++)
                         if (!(Vector3.DistanceSquared(point, TOrder.Point(in Unsafe.Add(ref others, j))) > r2))
                         {
-                            if (found == near.Length) near = near.Resized(_native, Math.Max(64, found * 2)); // grows to the densest list
-                            near[found++] = j;
+                            if (found == capacity) // grows to the densest list
+                            {
+                                near = near.Resized(_native, Math.Max(64, found * 2));
+                                entries = near.Data;
+                                capacity = near.Length;
+                            }
+
+                            entries[found++] = j;
                         }
             }
         }
@@ -1706,15 +1716,16 @@ internal sealed class PairState(NativeColumns native)
     /// rows keeps the rows after it only (a prefix of the ascending list goes), in place. O(entries).
     /// Apart from the build's loop, so the full lists' loop stays as it is.
     /// </summary>
-    private static void Halve(int[] starts, NativeArray<int> near, int count)
+    private static unsafe void Halve(int[] starts, NativeArray<int> near, int count)
     {
+        int* entries = near.Data; // starts[count] entries, below the block's length
         int kept = 0;
         for (int i = 0; i < count; i++)
         {
             int from = starts[i], to = starts[i + 1]; // starts[i + 1] is read before row i + 1 rewrites it
             starts[i] = kept;
             for (int k = from; k < to; k++)
-                if (near[k] > i) near[kept++] = near[k];
+                if (entries[k] > i) entries[kept++] = entries[k];
         }
 
         starts[count] = kept;
