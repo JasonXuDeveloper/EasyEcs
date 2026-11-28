@@ -273,7 +273,13 @@ public sealed partial class World
         // The entity records: versions of every id used, and the free ids (LIFO order kept). A group has none: its
         // rows name their ids.
         writer.Write(all ? _nextId : 0);
-        for (int id = 0; all && id < _nextId; id++) writer.Write(Meta[id].Version);
+        if (all)
+        {
+            // The records as a span, taken once: the writer's calls would otherwise reload the block's address and
+            // length from the world and check the index on every record.
+            var records = Meta.AsSpan(0, _nextId);
+            for (int id = 0; id < records.Length; id++) writer.Write(records[id].Version);
+        }
         writer.Write<int>(all ? _freeIds.AsSpan(0, _freeIdCount) : default);
 
         // The tables: their columns' types, their rows' entities, then one slice per column. Groups are not saved: they
@@ -296,7 +302,11 @@ public sealed partial class World
 
             writer.Write(count);
             if (all) writer.WriteUnmanagedRaw<EntityId>(table.Slots.AsSpan(0, count));
-            else foreach (int row in rows) writer.Write(table.Slots[row]);
+            else
+            {
+                var slots = table.Slots.AsSpan(0, table.Count); // once, not per row (see the records above)
+                foreach (int row in rows) writer.Write(slots[row]);
+            }
             for (int c = 0; c < table.Components.Length; c++)
             {
                 if (_saveTypes[table.Components[c]] < 0) continue;

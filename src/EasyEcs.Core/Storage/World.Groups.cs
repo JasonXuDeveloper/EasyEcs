@@ -104,7 +104,7 @@ public sealed partial class World
     private void RegroupRows(Archetype table, int first, int count)
     {
         if (_groupByBit == null) return;
-        for (int r = first + count - 1; r >= first; r--) RegroupRow(table.Slots[r].Index);
+        for (int r = first + count - 1; r >= first; r--) RegroupRow(table.Slots[r].Index); // a row moves per call: read again
     }
 
     /// <summary>

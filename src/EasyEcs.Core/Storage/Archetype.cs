@@ -1818,7 +1818,10 @@ internal sealed class Archetype
         Slots = slots;
         // Rows of a dense table hold live entities, whose ids are valid meta indices.
         ref var records = ref meta.Ref0;
-        for (int i = 0; i < n; i++) Unsafe.Add(ref records, Slots[i].Index).Slot = i;
+        // The rows' ids through a ref taken once: a store to a record would otherwise reload Slots' address and length
+        // from the table and check the index on every row.
+        ref var ids = ref slots.Ref0;
+        for (int i = 0; i < n; i++) Unsafe.Add(ref records, Unsafe.Add(ref ids, i).Index).Slot = i;
     }
 
     /// <summary>Rows [0, order.Length) of an unmanaged column of <paramref name="size"/>-byte rows gathered into <paramref name="into"/> in the new order.</summary>
@@ -1851,10 +1854,13 @@ internal sealed class Archetype
     }
 
     /// <summary>The presence bits of rows [0, order.Length) in the new order; the bits past them stay.</summary>
-    private static void PermuteBits(NativeArray<ulong> bits, ReadOnlySpan<int> order, ColumnSpares spares)
+    private static unsafe void PermuteBits(NativeArray<ulong> present, ReadOnlySpan<int> order, ColumnSpares spares)
     {
+        // The words through their addresses (the bits cover the table's capacity, the scratch at least words): no range
+        // check per row.
         int words = (order.Length + 63) >> 6;
-        var scratch = spares.Scratch<ulong>(ColumnSpares.Words, words);
+        ulong* bits = present.Data;
+        ulong* scratch = spares.Scratch<ulong>(ColumnSpares.Words, words).Data;
         for (int w = 0; w < words; w++)
         {
             int first = w << 6, end = Math.Min(first + 64, order.Length);
@@ -1868,7 +1874,7 @@ internal sealed class Archetype
             scratch[w] = word;
         }
 
-        scratch.AsSpan(0, words).CopyTo(bits.AsSpan());
+        new ReadOnlySpan<ulong>(scratch, words).CopyTo(new Span<ulong>(bits, words));
     }
 
     /// <summary>
@@ -1879,11 +1885,13 @@ internal sealed class Archetype
     /// the blocks (writes and removals) from the words. A pass after the sort finds every row written or removed since
     /// its tick, in its new place.
     /// </summary>
-    private void RebuildTicks(int column, ReadOnlySpan<int> order, ColumnSpares spares)
+    private unsafe void RebuildTicks(int column, ReadOnlySpan<int> order, ColumnSpares spares)
     {
-        var words = Words[column];
+        // The summaries cover the capacity and the scratch at least count words: their addresses, no range check per row.
+        var summaries = Words[column];
+        WordTicks* words = summaries.Data;
         int count = (order.Length + 63) >> 6;
-        var removed = spares.Scratch<ulong>(ColumnSpares.Words, count);
+        ulong* removed = spares.Scratch<ulong>(ColumnSpares.Words, count).Data;
         for (int w = 0; w < count; w++)
         {
             ulong bound = 0;
@@ -1913,8 +1921,8 @@ internal sealed class Archetype
             words[w] = new WordTicks { Write = write, Rest = rest, Rows = rows, Removed = removed[w] };
         }
 
-        RebuildBlocks(Blocks[column], words, count, static (in WordTicks word) => word.Write);
-        RebuildBlocks(Removals[column], words, count, static (in WordTicks word) => word.Removed);
+        RebuildBlocks(Blocks[column], summaries, count, static (in WordTicks word) => word.Write);
+        RebuildBlocks(Removals[column], summaries, count, static (in WordTicks word) => word.Removed);
     }
 
     private delegate ulong WordTick(in WordTicks word);
