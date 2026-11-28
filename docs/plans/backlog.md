@@ -268,7 +268,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       - C19: built (NativeColumns + NativeBlocks, `tools/native/mimalloc.sh` pinned to v2.1.7 / 8c532c32, CI on
         runner labels already in use: the package carries linux-x64's library, other runtimes keep the pinned heap);
         prototype 0.14-0.70x of pinned for allocate-fill-free; `GC.AddMemoryPressure` dropped (it starts gen2
-        collections). Rebuild and measure.
+        collections). Built on every runtime and measured: see the C19 item below.
 - [x] **`feat-net11`** merged (f2da0801) (owner, 2026-11-14, ledger L14): `net11.0` beside `net10.0` in the package, tests, benchmarks,
       CI and docs; .NET 11's performance features tried one by one, each kept only as a measured win.
       Running on branch `feat-net11` (from e83188c). Package A (compatibility) handed back: both targets build at 0
@@ -893,10 +893,36 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       rounds, net10.0, 0 B: LookupUnique base 102.5 / 74.3 us, head 53.0 / 49.9 us; LookupGrid 29.0 / 28.5 against
       23.7 / 25.2 us; LookupDirect (no hash on its path) level over four rounds (base 16.8 / 19.5 / 22.3 / 19.7, head
       20.7 / 20.1 / 17.8 / 22.2 us); RekeyAndLookup, RekeyAndLookupUnique, CreateUnique, TradeAndCount level.
-- [ ] **C19. The core's unmanaged columns on mimalloc** (owner, 2026-11-07: option (b); `native-columns.md`), last in
+- [x] **C19. The core's unmanaged columns on mimalloc** (owner, 2026-11-07: option (b); `native-columns.md`), last in
       the lane and after Finish 1b's move: columns off `Array`, Dispose and a finalizer, `GC.AddMemoryPressure`, the
       NuGet `runtimes/` binaries and the pinned-heap fallback. Proof: `native-columns.md` section 4 (nothing slower,
       gen2 collections during creation counted); the M4 part is "owner, after code".
+      Built on branch `perf-c19` (7fb0c9aa..7d6c5513, not merged): every unmanaged buffer a world owns on mimalloc
+      v2.1.7 blocks (columns, presence bits, change summaries, entity records, marked rows, cluster scratch, Verlet
+      near lists, save selection), on all six runtimes (L39), statically linked under Native AOT (L42) and compiled
+      into a WebAssembly app's native build from the packed sources (L41); value index lists and the pair warm-up
+      scratch stay on the GC heap (index lists on blocks measured slower). Entity records name their table by id (L40):
+      `World.HotFields` puts Meta's address and length, the table and bit-lookup arrays and the last table touched on
+      one 64-byte line, so a handle's reads and a structural change resolve the table through a predicted branch;
+      hot readers of native buffers go through the block's address (Tier1 showed reloads and range checks through
+      `NativeArray`'s indexer). Retired blocks free when no pass runs; a trim frees blocks of 64 KiB and up at once.
+      Final A/B (head 7d6c5513 against base 117897c4, the master it was merged from, default job, net10.0, two rounds alternating
+      order, the bar max(3 %, base spread) in both rounds), 0 B everywhere the base had 0 B:
+      - wins: ColdCreate PerEntity 0.33-0.45x, Bulk 0.52-0.79x; WorldCreate 100k 0.41-0.43x (managed bytes per world
+        6.8 MB -> 1.6 MB, 68 -> 16 MB at 1M; gen2 per 1000 creations 948 -> 497 at 100k, 500 at 1M and 4M on both
+        sides from the entity id arrays still on the LOH); Snapshot Capture 0.67-0.69x, Load 0.76-0.88x, FullCopy Grow
+        100k 0.29-0.32x, RollbackSpawning 0.67-0.80x; PageFault Reserve 0.46-0.66x, Wave 0.37-0.73x, Grow 0.63-0.83x;
+        CreateAddDestroy 0.82-0.91x; HundredTicks 500 0.74-0.89x; earlier rounds SetExisting 0.71-0.79x,
+        TrackedHandleWrite 0.83-0.88x, TryGetEntity 0.93-0.95x.
+      - slower in both rounds: TrimExcess 1.28-1.73x (the trim now frees the blocks it lets go inside the call; base
+        dropped arrays for a later GC); WorldCreate 1M 1.16-1.17x and FullCopy Grow 4M 1.12-1.28x (large blocks fresh
+        from the OS; the Pinned control moved 1.07-1.17x on the same runs); PageFault Create 1M 1.10-1.13x; RowOrder
+        Churn1 / Reverse 1M 1.12-1.26x; Pairs GeneratedRows 1.11-1.24x, GeneratedBoth 1.09-1.18x, PairHalves Sparse
+        1.08-1.26x, PairLists Crowd 1.11x; Sparse PassOverTheFew 1.10-1.14x; HundredTicks 50 1.20-1.22x;
+        ChangeTracking WriteAndRead 100k 1.03-1.14x; ForEachSystemWrite 1.05-1.10x. The pair jobs' Tier1 code is
+        the same size on both sides and the pinned fallback is as slow as head on them, so their cause is not the
+        memory and is not found; staggered block starts changed nothing (not aliasing). Merging with these
+        rows is the owner's call.
 
 Not to build here: a generated countdown timer (`[Expires]`): the owner kept timers hand-written (2026-11-07,
 owner-review "Countdown timers"); its lesson is a docs to-do.
