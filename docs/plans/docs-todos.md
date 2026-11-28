@@ -4064,3 +4064,66 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [ ] **Changelog (Performance):** tables grown or trimmed without a reservation (a grow and trim of 100k rows up to
       1.2x faster, fewer page faults).
 - [ ] **Roadmap:** none.
+
+## perf-c19 (backlog C19: a world's unmanaged memory on mimalloc; ledger L39-L42)
+
+- [ ] **Decision record: mimalloc blocks for a world's unmanaged buffers** (`decisions.mdx` + `.zh.mdx`, beside the
+      huge-page and growth records): entity records, entity rows, unmanaged columns, presence bits, change-tick
+      summaries, free ids, relation links, marked rows' words, save selections, sort and cluster scratch, a pair pass's
+      neighbor lists and snapshot copies live on 64-byte-aligned blocks of mimalloc v2.1.7 (`NativeColumns` per world,
+      per snapshot, per searching thread; `NativeArray<T>` the array surface over a block). Managed columns and every
+      array of references stay on the GC heap, which must see them. Why: the pinned heap's large arrays are gen2 objects
+      whose allocation starts gen2 collections (8 worlds of 1M entities: 3 gen2 collections on the pinned heap, 2 with
+      the columns moved, 1 with every buffer); mimalloc allocates, fills and frees a column in 0.22-0.71x of the pinned
+      heap's time (NativeColumnsBenchmark, 100k to 4M rows); WorldCreate 0.38-0.86x, ColdCreateComparison 0.32-0.67x,
+      Capture 0.51-0.67x, Load 0.85-0.87x. Considered: NativeMemory (the C runtime's allocator: about the pinned heap's
+      time, NativeColumnsBenchmark.NativeMemory), GC.AddMemoryPressure (it starts the gen2 collections being removed),
+      the columns alone (the first build). Numbers: backlog C19.
+- [ ] **Decision record: what stays on the GC heap, measured** — a value index's id lists: a list's head lives in the
+      dictionary of its keys, and a block's reference, address and length make it 40 bytes against an array's 24
+      (IndexBenchmark LookupUnique 1.20x, RekeyAndLookup 1.42-1.63x, CreateUnique 1.16-1.28x the arrays'); a pair pass's
+      warm-up scratch (PairState, PairList, Grid, Clusters, PairHalves, PairSchedule and PairRun's fixed arrays): sized
+      by the first draws and never regrown in steady state, so neither gen2 churn nor large (coordinator's call); only
+      the Verlet neighbor lists, which grow with the rows, moved.
+- [ ] **Decision record: when a block is freed**: a block a resize, a trim or a dropped table replaces is retired, not
+      freed, since a pass in flight may hold an address into it (a pinned array stayed alive for the GC); retired blocks
+      go when no pass runs (the last pass's end, an update, a type removal). A trim frees the retired blocks of 64 KiB or
+      more at once and leaves the small ones to the next update: a free costs mimalloc a look at its page, and a trim of
+      256 tables freeing 1,792 blocks of 512 B to 4 KiB was 1.25-1.57x the pinned heap's, whose arrays the GC collects
+      later. Dispose frees every block but the records' (handles still read them to find themselves stale), which the
+      owner's finalizer frees with a world never disposed. Considered: freeing at once (unsafe for passes in flight),
+      reference counts per block (a count per access).
+- [ ] **Decision record: the entity record names its table by id** (`EntityMeta.Table`; `World.Tables`, `World.ByBits`
+      by the same id; `World.HotFields`): a record on a native block holds no reference. What keeps the extra load off
+      the hot paths: a handle's read goes record -> `ByBits[id]` -> column entry, as many dependent loads as record ->
+      table -> entries before (HandleAccess 0.93-0.95x, TryGetEntity 0.93-0.95x, TrackedHandleWrite 0.83-0.88x); the
+      records' address and length, `ByBits` and `Tables` share one 64-byte line of the world (an explicit-layout struct:
+      as fields CoreCLR put them hundreds of bytes apart); Set of a component the row has and Remove of one its table
+      lacks find the row through the column entry (ToggleParts.SetExisting 0.71-0.79x); a structural change reaches its
+      table through `Hot.Last`, the table the last one went through, tested by a predicted branch instead of loaded
+      (MicroBenchmarks.RemoveMany 1.20x -> 1.02-1.09x). Where a path needs the table object itself on a read (`entity.Run`
+      with a filter: `SingleEntityBenchmark.Run` 1.06-1.23x in the last screen), the load remains: see backlog C19.
+- [ ] **Decision record: Native AOT links mimalloc statically** (L42): a Native AOT publish links the runtime's
+      `libmimalloc.a` / `mimalloc-static.lib` (`build/EasyEcs.targets`: DirectPInvoke + NativeLibrary;
+      `EasyEcsStaticMimalloc=false` keeps the shared library beside the executable). Measured: tests/EasyEcs.Aot passes
+      with no library beside the binary (statically linked: `mi_malloc_aligned` in the binary's symbols), wall time of the
+      AOT check 72.7 ms median against 71.0 ms with the shared library (25 runs each, alternated; quartiles overlap):
+      level in time, one file fewer to ship.
+- [ ] **Decision record: WebAssembly compiles mimalloc's sources** (L41): the package carries mimalloc's sources
+      (`build/native/mimalloc/`) and `build/mimalloc.c`, which an app building its native module for browser-wasm (Mono
+      AOT or WasmBuildNative) compiles through emcc (`NativeFileReference`: the file's name is the module the LibraryImports
+      resolve to, and no prebuilt library has to match the app's emscripten); without a native build, or with
+      `EasyEcsWasmMimalloc=false`, the pinned heap. Measured on the live demo in headless Chrome, three runs alternated:
+      20,000 entities 0.571-0.604 against 0.594-0.633 ms a step, 100,000 level (2.87-2.96 ms both); the bundle 56 KB
+      larger (9.26 against 9.21 MB).
+- [ ] **Guide** (`guide/performance/memory`): a world's unmanaged memory is mimalloc's, outside the GC heap: what
+      `DescribeTables` counts, that disposing a world frees it at once and a world never disposed is freed by a
+      finalizer, the hidden switch `EasyEcs.NativeColumns` (AppContext) and the pinned-heap fallback where the library
+      does not load, Native AOT's static link and WebAssembly's native build. **Threading** (`guide/performance/threading`):
+      a resize during a parallel pass keeps the old block until no pass runs; nothing to do for the user.
+- [ ] **Changelog (Performance):** a world's unmanaged memory on mimalloc: fewer gen2 collections, faster creation,
+      capture and load; the package carries mimalloc for linux-x64/arm64, win-x64/arm64 and osx-x64/arm64, links it into
+      Native AOT executables and compiles it into WebAssembly apps that build natively.
+- [ ] **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
+      first): Core and Directory.Build.targets changed, so CI's demo-source hash fails until then.
+- [ ] **Roadmap:** none (C19 is a backlog item).
