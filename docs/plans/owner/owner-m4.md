@@ -85,6 +85,12 @@ Run each once its lane has merged (the backlog marks them "owner, after code"):
   reads `/proc`: skipped on macOS); anything slower -> the osx-arm64 RID keeps the pinned heap. Plus a Godot export of
   `samples/Godot` to iOS and Android: it starts and its columns come from mimalloc (the log line the fallback writes is
   absent).
+  C19 merged with four families slower on the x86 VM, whose causes need hardware counters it lacks (ledger L45):
+  Voxel HundredTicks 50 (a Dynamic PGO outcome: compare with `DOTNET_TieredPGO=0`), the Access family (HasInLoop,
+  MaybeParameterRow, WithFilterQuery, EntityReadPerRow, SetTogether), SingleEntityBenchmark.Run with a filter, and
+  ChangeTracking Tick / NearestZombie RingsSortPerTick 50. On a machine with counters (Linux `perf stat -e
+  cache-misses,dTLB-load-misses,cycles,instructions`, or Instruments' CPU Counters on the M4) run those classes on
+  117897c4 and on master, and compare misses per row; the backlog's C19 entry names the evidence so far.
 - Optional (microarch M3 candidate 9): if a wide fused walk ever drops on the M4 in the bench sync, run
   `bench --filter '*FusionBenchmark*'` with 8M rows to see the prefetcher's streams.
 
