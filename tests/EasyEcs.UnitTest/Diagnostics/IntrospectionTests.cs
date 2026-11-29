@@ -96,7 +96,7 @@ public class IntrospectionTests
         foreach (var table in trimmed)
             Assert.That(table.Capacity, Is.EqualTo(Math.Max(64, (int)BitOperations.RoundUpToPowerOf2((uint)table.Rows))));
         Assert.That(Bytes(world), Is.LessThan(bytes / 4));
-        world.Update(); // the small blocks the trim retired go at the next update (NativeColumns.FreeLargeRetired)
+        world.Update(); // the blocks the trim retired go at the next update
         Assert.That(memory - GC.GetTotalMemory(true) - world.Native.Bytes, Is.GreaterThan(4L << 20)); // columns of ~25,000 rows went
 
         // Handles, values and queries are what they were.
