@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Diagnostics.CodeAnalysis;
 
 namespace EasyEcs;
 
@@ -94,6 +95,10 @@ internal readonly unsafe struct NativeArray<T> where T : unmanaged
     /// <summary>The block goes to its owner's retired ones (freed once no pass runs).</summary>
     public void Retire() => Block?.Retire();
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    // Throw-only, without NoInlining (Entity.ThrowStale): the JIT then sees it never returns and keeps it out of the
+    // caller's register allocation. With NoInlining it was a call the JIT took to return, inside the caller's loop:
+    // the caller-saved registers were clobbered there, so a pair loop reading the neighbor's Entity per pair kept its
+    // column refs on the stack (PairsBenchmark.GeneratedRows 1.14-1.21x the T[] it replaced).
+    [DoesNotReturn]
     private static void ThrowIndex() => throw new IndexOutOfRangeException();
 }
