@@ -187,7 +187,7 @@ public unsafe class NativeColumnsTests
     }
 
     [Test]
-    public void TrimExcessFreesTheBlocksItLetsGo()
+    public void TrimExcessFreesTheBlocksItLetsGoAtTheNextUpdate()
     {
         RequireMimalloc();
         NativeBlocks.Enabled = true;
@@ -197,13 +197,36 @@ public unsafe class NativeColumnsTests
         var lone = world.CreateEntity(new NativePlace(5, 6)); // a table of its own, emptied below: dropped by the trim
         lone.Destroy();
         for (int i = entities.Length - 1; i >= 100; i--) entities[i].Destroy();
+        world.Update(); // nothing retired before the trim
         long before = world.Native.Bytes;
         world.TrimExcess();
-        // The trimmed table's 100k-row blocks go at once; blocks under NativeColumns.LargeBlock wait for the next update.
-        Assert.That(before - world.Native.Bytes, Is.GreaterThanOrEqualTo(100_000L * (sizeof(int) + 2 * sizeof(float))), "the large blocks are freed");
+        // The trim retires what it lets go (a free inside the call would cost mimalloc a look at each page); the next
+        // update frees it.
+        Assert.That(world.Native.HasRetired, Is.True, "the trim only retires");
         world.Update();
-        Assert.That(world.Native.HasRetired, Is.False, "the small ones go at the next update");
+        Assert.That(world.Native.HasRetired, Is.False, "the next update frees them");
+        Assert.That(before - world.Native.Bytes, Is.GreaterThanOrEqualTo(100_000L * (sizeof(int) + 2 * sizeof(float))), "the 100k-row blocks are freed");
         for (int i = 0; i < 100; i++) Assert.That(entities[i].Get<NativePlace>(), Is.EqualTo(new NativePlace(1, 2)));
+    }
+
+    [Test]
+    public void ReserveAndTrimWithoutAnUpdateHoldOneTrimsBlocks()
+    {
+        RequireMimalloc();
+        NativeBlocks.Enabled = true;
+        using var world = new World();
+        world.CreateEntity(new NativeHp(1), new NativePlace(1, 2));
+        world.Update();
+        world.Reserve<NativeHp, NativePlace>(100_000);
+        world.TrimExcess();
+        long once = world.Native.Bytes;
+        for (int i = 0; i < 20; i++)
+        {
+            world.Reserve<NativeHp, NativePlace>(100_000);
+            world.TrimExcess(); // frees the previous trim's blocks, retires its own
+        }
+
+        Assert.That(world.Native.Bytes, Is.LessThanOrEqualTo(once), "retired blocks do not pile up between trims");
     }
 
     [Test]
