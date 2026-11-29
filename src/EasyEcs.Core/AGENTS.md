@@ -22,6 +22,14 @@ WorldOptions.cs      configuration (ParallelSystems, MaxDegreeOfParallelism, Mea
                      capacities)
 build/EasyEcs.props  packed as build/EasyEcs.props: adds EasyEcs.Generated to InterceptorsNamespaces (lambda
                      passes, tile loads); the repository's Directory.Build.props imports it
+build/EasyEcs.targets packed as build/EasyEcs.targets: a Native AOT publish links mimalloc statically (DirectPInvoke,
+                     the runtime's library under build/native/<rid>/; EasyEcsStaticMimalloc=false keeps the shared
+                     one beside the executable); a WebAssembly app's native build (Mono AOT, WasmBuildNative) compiles
+                     mimalloc's sources (build/native/mimalloc/ of the package) through build/mimalloc.c
+                     (NativeFileReference; EasyEcsWasmMimalloc=false keeps the pinned heap); the repository's
+                     Directory.Build.targets imports it with artifacts/native/
+build/mimalloc.c     packed as build/mimalloc.c: the file emcc compiles mimalloc's sources through (#include "static.c");
+                     its name is the module the "mimalloc" LibraryImports resolve to
 ```
 
 ## Components/
@@ -73,7 +81,7 @@ Diagnostics/World.Introspection.cs  world.DescribeTables() (tables, columns, siz
 Entities/Entity.cs            the entity handle (id, version, world): Has/Get/Read/TryGet/GetOrAdd/SetIfChanged/
                               Disable/Enable/Clone/Destroy
 Entities/EntityId.cs          index + incarnation (8 bytes, unmanaged): how data refers to an entity
-Entities/EntityMeta.cs        16-byte per-entity record (archetype, version, slot)
+Entities/EntityMeta.cs        16-byte per-entity record (table id, version, slot), plain data on a native block
 Entities/World.DestroyLog.cs  WorldOptions.DestroyLogCapacity: the ring of (EntityId, tick) records of freed ids,
                               DestroyedSince / DestroyLogOldestTick
 Entities/Prefab.cs            a recipe of component values outside any world (one row of a private world)
@@ -276,8 +284,9 @@ Saves/World.Types.cs          RemoveTypes(assembly): unload a plugin's types fro
 
 ```
 Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB pages (Linux transparent huge pages):
-                             AllocatePinned, for the unmanaged columns and entity records a reservation, the initial
-                             capacity or a copy sized (not doubling steps): allocated uninitialized, the 2 MiB-aligned
+                             AllocatePinned (Prepare for a native block), for the unmanaged columns and entity records a
+                             reservation, the initial capacity or a copy sized (not doubling steps): allocated
+                             uninitialized, the 2 MiB-aligned
                              interior advised MADV_HUGEPAGE, each untouched 2 MiB dropped (MADV_DONTNEED), each resident
                              one (mincore) zeroed in place; not collapsed (MADV_COLLAPSE costs kernel time); Enabled
                              where THP is not "never", off after a failed call; Populate: the arrays of a user's
@@ -289,6 +298,22 @@ Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB page
                              Clear: the part of a resized array the copy left (Archetype.Resize allocates
                              uninitialized), zeroed on resident 4 KiB pages, the untouched ones dropped (mincore),
                              plainly under 64 KiB
+Storage/NativeBlocks.cs      mimalloc for a world's unmanaged memory: two LibraryImports (mi_malloc_aligned, mi_free)
+                             resolved once (the package's runtimes/<rid>/native for six runtimes, built by
+                             tools/native/mimalloc.sh; beside a Native AOT executable), the hidden AppContext switch
+                             EasyEcs.NativeColumns, Allocate (64-byte aligned, uninitialized) / Free; Enabled false where
+                             it does not load: the pinned heap for the whole process
+Storage/NativeArray.cs       NativeArray<T>: a T[]'s surface (indexer, Length, spans, Ref0) over a block of a
+                             NativeColumns: entity records and rows, free ids, presence bits, change-tick summaries,
+                             relation links, marked rows' words, save selections, sort and cluster scratch, neighbor
+                             lists, snapshot copies (a value index's id lists stay arrays: NativeColumns says why);
+                             Allocate / Resized (the old block retired) / Retire
+Storage/NativeColumns.cs     ColumnBlock (a block: native, or a pinned array as the fallback; Rows, Bytes, Retire) and
+                             NativeColumns, one per world (World.Native), per snapshot and per thread searching
+                             clusters: the live and retired
+                             native blocks, Allocate / Resize (uninitialized, what the copy leaves zeroed through
+                             HugePages.Clear / Prepare), Retire, FreeRetired (World.ReleaseRetired: when the last pass
+                             ends, at an update, a type removal; what a trim lets go waits for the next update or trim), Dispose and the finalizer (a world never disposed)
 Storage/MarkedRows.cs        the rows a vector loop marked for one structural change (words of 64 rows per table,
                              pooled per world), applied when the pass ends: SetAll / RemoveAll / DisableAll /
                              EnableAll / DestroyAll (Storage/World.Bulk.cs: SetMarked ... DestroyMarked, WalkMarks)
@@ -298,7 +323,10 @@ Storage/World.Components.cs  AddBit/AddBits/RemoveBit/RemoveBits (shared core of
 Storage/World.Bulk.cs        SetAll / RemoveAll / DisableAll / EnableAll (IRowOp structs, whole words of rows at once);
                              the same ops over MarkedRows, in the order the pass marked them (a row that moves leaves a
                              tombstone inside a pass of their own, so tables keep the method's row order)
-Storage/World.Archetypes.cs  archetype registry, transition edges, copy-on-write query cache, CompactArchetypes,
+Storage/World.Archetypes.cs  archetype registry (Tables: the tables by the id entity records name, TableOf; ByBits /
+                             ByBitOf: their column entries by the same id; HotFields: the records' address and length,
+                             ByBits and Tables on one cache line of the world; ids of
+                             dropped tables reused), transition edges, copy-on-write query cache, CompactArchetypes,
                              the structural gate (Structural())
 Storage/StructuralGate.cs    owner flag (plain check-and-set, throws when reentered or while frozen: Freeze/Thaw around
                              parallel regions, batch jobs and INoStructuralChanges passes) +
@@ -306,8 +334,9 @@ Storage/StructuralGate.cs    owner flag (plain check-and-set, throws when reente
 Storage/World.Groups.cs      GroupBy: tables split by the value of an IGroup component
 Storage/World.Trim.cs        TrimExcess: drop empty tables, shrink the others, release side buffers, renumber live
                              snapshots (tracked weakly)
-Storage/Archetype.cs         a table: mask, EntitySlot rows (version + id), one column per component (unmanaged
-                             columns pinned and 64-byte aligned), presence bits + absent counts per column,
+Storage/Archetype.cs         a table: mask, EntitySlot rows (version + id), one column per component (a T[] for a
+                             managed one, a ColumnBlock of the world's for an unmanaged one: 64-byte aligned; Row0 /
+                             Aligned read its Rows; RetireColumns), presence bits + absent counts per column,
                              per-bit and per-signature add transitions (copy plans); swap-remove / tombstones,
                              FillHoles, Permute (a re-sort: every column, presence bit, change tick and slot,
                              gathered into a spare and swapped in: ColumnSpares, one per array type and length, which also

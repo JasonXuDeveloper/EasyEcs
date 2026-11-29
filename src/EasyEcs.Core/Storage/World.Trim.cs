@@ -53,6 +53,10 @@ public sealed partial class World
         using (Structural())
         {
             FillDirtyTables(); // left by a pass an exception interrupted: tables are dense from here
+            // The blocks retired before this call go now (no pass runs); the ones this trim lets go wait for the next
+            // update (a free costs mimalloc a look at each page). So a world that trims without updating, a reserve and
+            // a trim in a loop, holds one trim's blocks at most.
+            if (Native.HasRetired) Native.FreeRetired();
             var held = HeldBySnapshots();
             var dropped = new HashSet<Archetype>();
             foreach (var table in _allArchetypes)
@@ -127,6 +131,14 @@ public sealed partial class World
     /// </summary>
     private void Unregister(HashSet<Archetype> dropped)
     {
+        Hot.Last = null; // it may be one of them, and their ids go to new tables
+        foreach (var table in dropped)
+        {
+            table.RetireColumns();
+            Tables[table.Id] = null; // no record names an empty table: its id goes to the next one
+            ByBits[table.Id] = null;
+            _freeTableIds.Push(table.Id);
+        }
         foreach (var pair in new List<KeyValuePair<BitMask, Archetype>>(_archetypes))
             if (dropped.Contains(pair.Value))
                 _archetypes.Remove(pair.Key);
@@ -150,17 +162,21 @@ public sealed partial class World
         if (_dirty.Length > 8) _dirty = new Archetype[8]; // dense tables: none is dirty
         _passCounts = [];
         int free = Math.Max(64, (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)_freeIdCount), int.MaxValue));
-        if (free < _freeIds.Length) Array.Resize(ref _freeIds, free);
+        if (free < _freeIds.Length) _freeIds = _freeIds.Resized(Native, free);
 
         _saveBuffer = null;
         _saveTypes = [];
         _saveTables = [];
         _saveCounts = [];
         _saveStarts = [];
-        _saveSelected = [];
-        _saveOrder = [];
-        _saveRows = [];
-        _saveBits = [];
+        if (!(_saveSelected.IsNull & _saveOrder.IsNull & _saveRows.IsNull & _saveBits.IsNull)) // a save made some: freed by the trim's FreeRetired
+        {
+            _saveSelected.Retire();
+            _saveOrder.Retire();
+            _saveRows.Retire();
+            _saveBits.Retire();
+            (_saveSelected, _saveOrder, _saveRows, _saveBits) = (default, default, default, default);
+        }
         _loadSnapshot = null;
         _loadBits = [];
 

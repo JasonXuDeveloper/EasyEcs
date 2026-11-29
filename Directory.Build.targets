@@ -1,0 +1,10 @@
+<Project>
+    <!-- What the package's build/EasyEcs.targets does for its users, for this repository's projects: a Native AOT publish
+         links mimalloc statically, from the runtimes tools/native/mimalloc.sh built into artifacts/native/, and a WebAssembly
+         app's native build compiles its sources (tools/native/mimalloc.sh clones them into artifacts/native/src/). -->
+    <PropertyGroup>
+        <EasyEcsNativeRoot>$(MSBuildThisFileDirectory)artifacts\native\</EasyEcsNativeRoot>
+        <EasyEcsMimallocSource>$(MSBuildThisFileDirectory)artifacts\native\src\mimalloc-v2.1.7\</EasyEcsMimallocSource>
+    </PropertyGroup>
+    <Import Project="$(MSBuildThisFileDirectory)src/EasyEcs.Core/build/EasyEcs.targets"/>
+</Project>

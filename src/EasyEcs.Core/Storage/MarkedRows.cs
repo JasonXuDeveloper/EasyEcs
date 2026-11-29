@@ -20,12 +20,16 @@ public sealed class MarkedRows
     private readonly World _world;
     private Archetype[] _tables = new Archetype[16];
     private int[] _words = new int[16];
-    private ulong[] _bits = new ulong[16];
+    private NativeArray<ulong> _bits; // a block of the world's, grown with the marks (MarkedRows is pooled per world)
     private int _count;
     private int _version; // the world's StorageVersion at the first mark: the rows must not have moved since
     internal MarkedRows NextFree; // the world's pool, a stack
 
-    private MarkedRows(World world) => _world = world;
+    private MarkedRows(World world)
+    {
+        _world = world;
+        _bits = NativeArray<ulong>.Allocate(world.Native, 16);
+    }
 
     /// <summary>Empty marks of <paramref name="world"/>, from its pool. O(1).</summary>
     public static MarkedRows Rent(World world)
@@ -53,13 +57,14 @@ public sealed class MarkedRows
         if (shift != 0 && lanes >> (64 - shift) is var high and not 0) Put(table, word + 1, high);
     }
 
-    private void Put(Archetype table, int word, ulong bits)
+    private unsafe void Put(Archetype table, int word, ulong bits)
     {
+        // _bits is as long as _tables and _words (grown with them): an index below _count needs no range check.
         if (bits == 0) return;
         int last = _count - 1;
         if (last >= 0 && _words[last] == word && ReferenceEquals(_tables[last], table))
         {
-            _bits[last] |= bits;
+            _bits.Data[last] |= bits;
             return;
         }
 
@@ -68,12 +73,12 @@ public sealed class MarkedRows
         {
             Array.Resize(ref _tables, _count * 2);
             Array.Resize(ref _words, _count * 2);
-            Array.Resize(ref _bits, _count * 2);
+            _bits = _bits.Resized(_world.Native, _count * 2); // the old block retired: freed once no pass runs
         }
 
         _tables[_count] = table;
         _words[_count] = word;
-        _bits[_count++] = bits;
+        _bits.Data[_count++] = bits;
     }
 
     /// <summary>
@@ -100,7 +105,7 @@ public sealed class MarkedRows
 
     internal int Word(int i) => _words[i];
 
-    internal ulong Bits(int i) => _bits[i];
+    internal unsafe ulong Bits(int i) => _bits.Data[i]; // i < Count, below the words' length
 
     /// <summary>Throws when a structural change moved rows after the first mark: the marks no longer name the rows marked.</summary>
     internal void CheckUnmoved()

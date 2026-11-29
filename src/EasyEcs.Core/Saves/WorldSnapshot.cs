@@ -11,9 +11,15 @@ public sealed class WorldSnapshot
     internal WorldSnapshot(World world) => World = world;
 
     internal readonly World World;
-    internal EntityMeta[] Meta = [];
+
+    /// <summary>
+    /// The native blocks of the copies (entity rows, unmanaged columns, free ids): freed by the finalizer once the snapshot
+    /// is dropped, or with its world (<see cref="World.Dispose"/> cannot reach it: a snapshot outlives it as plain data).
+    /// </summary>
+    internal readonly NativeColumns Native = new();
+    internal NativeArray<EntityMeta> Meta;
     internal int NextId;           // the entity records in use: Meta[..NextId]
-    internal int[] FreeIds = [];
+    internal NativeArray<int> FreeIds;
     internal int FreeCount;        // FreeIds[..FreeCount]
     internal Archetype.TableCopy[] Tables = [];
     internal int TableCount;       // Tables[..TableCount], by the world's table order

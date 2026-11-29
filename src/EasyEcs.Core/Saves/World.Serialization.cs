@@ -132,12 +132,20 @@ public sealed partial class World
     private int[] _saveCounts = [];
     private int[] _saveStarts = [];
     private int _saveTableCount;
-    private ulong[] _saveSelected = [];
-    private EntityId[] _saveOrder = [];
+    // The selection words, the order and the rows are blocks of Native's (a save runs outside passes).
+    private NativeArray<ulong> _saveSelected;
+    private NativeArray<EntityId> _saveOrder;
     private int _saveOrderCount;
-    private int[] _saveRows = [];
-    private ulong[] _saveBits = [];
+    private NativeArray<int> _saveRows;
+    private NativeArray<ulong> _saveBits;
     private int _saveStamp; // marks the tables a save of entities found (Archetype.SaveMark)
+
+    /// <summary>A zeroed save buffer of <paramref name="length"/> in place of <paramref name="buffer"/>, which is retired (freed once no pass runs).</summary>
+    private void Replace<T>(ref NativeArray<T> buffer, int length) where T : unmanaged
+    {
+        buffer.Retire();
+        buffer = NativeArray<T>.Allocate(Native, length);
+    }
 
     /// <summary>Every table with rows, all of them written. Inside the gate.</summary>
     private void SelectAll()
@@ -170,8 +178,8 @@ public sealed partial class World
     private void Select(ReadOnlySpan<EntityId> entities)
     {
         int words = (_nextId + 63) >> 6;
-        if (_saveSelected.Length < words) _saveSelected = new ulong[words]; // all clear: each Select clears its bits
-        if (_saveOrder.Length < entities.Length) _saveOrder = new EntityId[entities.Length];
+        if (_saveSelected.Length < words) Replace(ref _saveSelected, words); // all clear: each Select clears its bits
+        if (_saveOrder.Length < entities.Length) Replace(ref _saveOrder, entities.Length);
         if (++_saveStamp == 0) // the stamps wrapped: forget them once
         {
             foreach (var table in _allArchetypes) table.SaveMark = 0;
@@ -185,7 +193,7 @@ public sealed partial class World
             if (!IsAlive(id) || (_saveSelected[id.Index >> 6] & (1UL << id.Index)) != 0) continue;
             _saveSelected[id.Index >> 6] |= 1UL << id.Index;
             _saveOrder[_saveOrderCount++] = id;
-            var table = Meta[id.Index].Archetype;
+            var table = TableOf(Meta[id.Index]);
             if (table.SaveMark != _saveStamp)
             {
                 table.SaveMark = _saveStamp;
@@ -197,7 +205,7 @@ public sealed partial class World
 
         var order = _saveOrder.AsSpan(0, _saveOrderCount);
         foreach (var id in order) _saveSelected[id.Index >> 6] = 0; // clear for the next Select
-        if (_saveRows.Length < order.Length) _saveRows = new int[Math.Max(16, order.Length)];
+        if (_saveRows.Length < order.Length) Replace(ref _saveRows, Math.Max(16, order.Length));
         int start = 0;
         for (int t = 0; t < _saveTableCount; t++)
         {
@@ -209,7 +217,7 @@ public sealed partial class World
         foreach (var id in order)
         {
             ref var meta = ref Meta[id.Index];
-            int t = meta.Archetype.SaveIndex;
+            int t = TableOf(meta).SaveIndex;
             _saveRows[_saveStarts[t] + _saveCounts[t]++] = meta.Slot;
         }
     }
@@ -265,7 +273,13 @@ public sealed partial class World
         // The entity records: versions of every id used, and the free ids (LIFO order kept). A group has none: its
         // rows name their ids.
         writer.Write(all ? _nextId : 0);
-        for (int id = 0; all && id < _nextId; id++) writer.Write(Meta[id].Version);
+        if (all)
+        {
+            // The records as a span, taken once: the writer's calls would otherwise reload the block's address and
+            // length from the world and check the index on every record.
+            var records = Meta.AsSpan(0, _nextId);
+            for (int id = 0; id < records.Length; id++) writer.Write(records[id].Version);
+        }
         writer.Write<int>(all ? _freeIds.AsSpan(0, _freeIdCount) : default);
 
         // The tables: their columns' types, their rows' entities, then one slice per column. Groups are not saved: they
@@ -288,7 +302,11 @@ public sealed partial class World
 
             writer.Write(count);
             if (all) writer.WriteUnmanagedRaw<EntityId>(table.Slots.AsSpan(0, count));
-            else foreach (int row in rows) writer.Write(table.Slots[row]);
+            else
+            {
+                var slots = table.Slots.AsSpan(0, table.Count); // once, not per row (see the records above)
+                foreach (int row in rows) writer.Write(slots[row]);
+            }
             for (int c = 0; c < table.Components.Length; c++)
             {
                 if (_saveTypes[table.Components[c]] < 0) continue;
@@ -323,8 +341,8 @@ public sealed partial class World
     private static void WriteColumn(ref Writer writer, Archetype table, int c, int count)
     {
         var bits = table.Bits(c);
-        writer.Write(bits != null);
-        if (bits != null) writer.WriteUnmanagedRaw<ulong>(bits.AsSpan(0, (count + 63) >> 6));
+        writer.Write(!bits.IsNull);
+        if (!bits.IsNull) writer.WriteUnmanagedRaw<ulong>(bits.AsSpan(0, (count + 63) >> 6));
         var info = table.Info(c);
         if (info.Managed) info.Write(ref writer, table.Columns[c], 0, count);
         else info.WriteRows(ref writer, MemoryMarshal.CreateReadOnlySpan(ref Archetype.Aligned(table.Columns[c]), count * info.Size));
@@ -333,13 +351,13 @@ public sealed partial class World
     /// <summary><see cref="WriteColumn"/> for a group: the rows of <paramref name="rows"/>, in that order.</summary>
     private void WriteRows(ref Writer writer, Archetype table, int c, ReadOnlySpan<int> rows)
     {
-        bool sparse = table.Bits(c) != null;
+        bool sparse = !table.Bits(c).IsNull;
         writer.Write(sparse);
         if (sparse)
         {
             int words = (rows.Length + 63) >> 6;
-            if (_saveBits.Length < words) _saveBits = new ulong[words];
-            Array.Clear(_saveBits, 0, words);
+            if (_saveBits.Length < words) Replace(ref _saveBits, words);
+            _saveBits.AsSpan(0, words).Clear();
             for (int r = 0; r < rows.Length; r++)
                 if (table.Has(c, rows[r])) _saveBits[r >> 6] |= 1UL << r;
             writer.WriteUnmanagedRaw<ulong>(_saveBits.AsSpan(0, words));
@@ -453,12 +471,21 @@ public sealed partial class World
 
         var snapshot = _loadSnapshot ??= new WorldSnapshot(this);
         int nextId = Count(ref reader, sizeof(int));
-        if (snapshot.Meta.Length < nextId) snapshot.Meta = new EntityMeta[Grown(snapshot.Meta.Length, nextId)]; // loads of a growing world: a few times
-        else Array.Clear(snapshot.Meta, 0, nextId); // an id the bytes give no row is dead
+        if (snapshot.Meta.Length < nextId) // loads of a growing world: a few times
+        {
+            snapshot.Meta.Retire();
+            snapshot.Meta = NativeArray<EntityMeta>.Allocate(snapshot.Native, Grown(snapshot.Meta.Length, nextId));
+        }
+        else snapshot.Meta.AsSpan(0, nextId).Clear(); // an id the bytes give no row is dead
         snapshot.NextId = nextId;
         for (int id = 0; id < nextId; id++) snapshot.Meta[id].Version = reader.Read<int>();
         snapshot.FreeCount = Count(ref reader, sizeof(int));
-        if (snapshot.FreeIds.Length < snapshot.FreeCount) snapshot.FreeIds = new int[Grown(snapshot.FreeIds.Length, snapshot.FreeCount)];
+        if (snapshot.FreeIds.Length < snapshot.FreeCount)
+        {
+            snapshot.FreeIds.Retire();
+            snapshot.FreeIds = NativeArray<int>.Allocate(snapshot.Native, Grown(snapshot.FreeIds.Length, snapshot.FreeCount));
+        }
+
         reader.ReadUnmanagedRaw(snapshot.FreeIds.AsSpan(0, snapshot.FreeCount));
         foreach (int id in snapshot.FreeIds.AsSpan(0, snapshot.FreeCount))
             if ((uint)id >= (uint)nextId) throw Damaged();
@@ -469,6 +496,7 @@ public sealed partial class World
             for (int i = 0; i < snapshot.TableCount; i++) Empty(snapshot.Tables[i], _allArchetypes[i]);
             int tableCount = Count(ref reader, 2 * sizeof(int));
             for (int t = 0; t < tableCount; t++) LoadTable(ref reader, bits, snapshot);
+            snapshot.Native.FreeRetired(); // the copies' blocks GrowRows replaced: nothing reads them
 
             var tables = _allArchetypes; // with the tables the load created
             if (snapshot.Tables.Length < tables.Length) Array.Resize(ref snapshot.Tables, tables.Length);
@@ -575,7 +603,7 @@ public sealed partial class World
         int index = Array.LastIndexOf(_allArchetypes, table); // few tables: a scan, no map
         if (snapshot.Tables.Length <= index) Array.Resize(ref snapshot.Tables, _allArchetypes.Length);
         ref var rows = ref snapshot.Tables[index];
-        if (rows?.Table != table) rows = new Archetype.TableCopy(table); // a copy of the table this index held before
+        if (rows?.Table != table) rows = new Archetype.TableCopy(table, snapshot.Native); // a copy of the table this index held before
 
         int count = Count(ref reader, Unsafe.SizeOf<EntityId>());
         int start = rows.Count;
@@ -588,9 +616,9 @@ public sealed partial class World
             if (id < 0 || ids[r].IsNull) throw Damaged();
             if (id >= snapshot.NextId) Extend(snapshot, id + 1); // a group's bytes record no ids of their own
             ref var meta = ref snapshot.Meta[id];
-            if (meta.Archetype != null) throw Damaged(); // one row per entity
+            if (meta.Table != 0) throw Damaged(); // one row per entity
             meta.Version = ids[r].Version;
-            meta.Archetype = table;
+            meta.Table = table.Id;
             meta.Slot = start + r;
         }
 
@@ -613,7 +641,7 @@ public sealed partial class World
         {
             var saved = MemoryMarshal.Cast<byte, ulong>(reader.ReadRaw(((count + 63) >> 6) * sizeof(ulong)));
             ref var present = ref rows.Present[column];
-            if (present == null) // every earlier row present
+            if (present.IsNull) // every earlier row present
             {
                 present = rows.TakeBits(column, (rows.Slots.Length + 63) >> 6);
                 for (int r = 0; r < start; r++) present[r >> 6] |= 1UL << r;
@@ -623,19 +651,19 @@ public sealed partial class World
                 if ((saved[r >> 6] & (1UL << r)) != 0) present[(start + r) >> 6] |= 1UL << (start + r);
                 else rows.Absent[column]++;
         }
-        else if (rows.Present[column] is { } present)
+        else if (rows.Present[column] is { IsNull: false } present)
             for (int r = start; r < start + count; r++) present[r >> 6] |= 1UL << r;
 
         if (info.Managed) info.Read(ref reader, rows.Columns[column], start, count);
-        else info.ReadRows(ref reader, Unsafe.As<byte[]>(rows.Columns[column]).AsSpan(start * info.Size, count * info.Size));
+        else info.ReadRows(ref reader, MemoryMarshal.CreateSpan(ref Unsafe.Add(ref Archetype.Aligned(rows.Columns[column]), start * info.Size), count * info.Size));
     }
 
     /// <summary>Make the entity records of <paramref name="snapshot"/> cover ids below <paramref name="count"/> (dead ones).</summary>
     private static void Extend(WorldSnapshot snapshot, int count)
     {
         if (snapshot.Meta.Length < count)
-            Array.Resize(ref snapshot.Meta, Math.Max(Math.Max(count, snapshot.Meta.Length * 2), snapshot.World.Meta.Length));
-        Array.Clear(snapshot.Meta, snapshot.NextId, count - snapshot.NextId);
+            snapshot.Meta = snapshot.Meta.Resized(snapshot.Native, Math.Max(Math.Max(count, snapshot.Meta.Length * 2), snapshot.World.Meta.Length));
+        snapshot.Meta.AsSpan(snapshot.NextId, count - snapshot.NextId).Clear();
         snapshot.NextId = count;
     }
 
@@ -671,20 +699,15 @@ public sealed partial class World
     {
         if (rows.Slots.Length >= count) return;
         count = Grown(rows.Slots.Length, count); // reused load after load: grown a few times, not once per larger group
-        Array.Resize(ref rows.Slots, count);
+        rows.Slots = rows.Slots.Resized(rows.Owner, count); // a load writes no pass's rows: the old block freed by the caller
         for (int c = 0; c < table.Columns.Length; c++)
         {
             var info = table.Info(c);
             ref var column = ref rows.Columns[c];
-            if (info.Managed) column = column == null ? info.Create(count) : info.Resize(column, count, false);
-            else
-            {
-                var bytes = new byte[count * info.Size];
-                if (column != null) Unsafe.As<byte[]>(column).CopyTo(bytes, 0);
-                column = bytes;
-            }
+            if (info.Managed) column = column == null ? info.Create(count) : info.Resize(Unsafe.As<Array>(column), count);
+            else column = column == null ? rows.Owner.Allocate((nint)count * info.Size, false) : rows.Owner.Resize(Unsafe.As<ColumnBlock>(column), (nint)count * info.Size, false);
 
-            if (rows.Present[c] != null) Array.Resize(ref rows.Present[c], (count + 63) >> 6);
+            if (!rows.Present[c].IsNull) rows.Present[c] = rows.Present[c].Resized(rows.Owner, (count + 63) >> 6);
         }
     }
 }

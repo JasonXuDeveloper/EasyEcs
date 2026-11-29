@@ -124,14 +124,14 @@ public readonly ref struct MaybeColumn<T> where T : struct, IComponent
         if (entities.Length == 0) return;
         var world = entities.World;
         ref var meta = ref world.MetaRef(entities.Slots[0].Index);   // the run's first row: its table and slot
-        var table = meta.Archetype;
+        var table = world.TableOf(meta);
         int column = table.ColumnIndex(ComponentType<T>.Bit);
         _start = meta.Slot;
         if (column < 0) return;
         _first = ref Unsafe.Add(ref table.Data<T>(column), _start);
-        if (table.Bits(column) is { } bits)
+        if (table.Bits(column) is { IsNull: false } bits)
         {
-            _present = ref MemoryMarshal.GetArrayDataReference(bits);
+            _present = ref bits.Ref0;
             _words = bits.Length;
         }
         if (write && default(T) is ITracked) (_table, _tick) = (table, world.ChangeTick);

@@ -13,7 +13,7 @@ public sealed partial class World
     private bool _ordered;
 
     // The spare column of each shape the re-sorts swap in (Archetype.Permute): created by the first sort, kept for the next.
-    private readonly ColumnSpares _columnSpares = new();
+    private readonly ColumnSpares _columnSpares;
 
     // The orders this world was asked for (OrderRows), by component bit, and the type each makes (RowOrder<T, TOrder>:
     // its order type may come from another assembly than the component, a plugin's pair method over a host's
