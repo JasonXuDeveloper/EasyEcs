@@ -53,6 +53,10 @@ public sealed partial class World
         using (Structural())
         {
             FillDirtyTables(); // left by a pass an exception interrupted: tables are dense from here
+            // The blocks retired before this call go now (no pass runs); the ones this trim lets go wait for the next
+            // update (a free costs mimalloc a look at each page). So a world that trims without updating, a reserve and
+            // a trim in a loop, holds one trim's blocks at most.
+            if (Native.HasRetired) Native.FreeRetired();
             var held = HeldBySnapshots();
             var dropped = new HashSet<Archetype>();
             foreach (var table in _allArchetypes)
@@ -74,7 +78,6 @@ public sealed partial class World
             _groupedTables.TrimExcess();
             TrimBuffers();
             StorageVersion++; // columns moved: refs into them are refreshed by the next pass
-            Native.FreeLargeRetired(); // outside passes: the large blocks the trim and the dropped tables let go
         }
     }
 
