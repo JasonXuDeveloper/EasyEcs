@@ -39,12 +39,22 @@ public sealed partial class World
             bool same = InSync(snapshot);
             if (!same) // else the records and free ids are the snapshot's already
             {
-                Fit(ref snapshot.Meta, _nextId);
-                Meta.AsSpan(0, _nextId).CopyTo(snapshot.Meta);
+                if (snapshot.Meta.Length < _nextId)
+                {
+                    snapshot.Meta.Retire();
+                    snapshot.Meta = NativeArray<EntityMeta>.Allocate(snapshot.Native, Math.Max(_nextId, snapshot.Meta.Length * 2));
+                }
+
+                Meta.AsSpan(0, _nextId).CopyTo(snapshot.Meta.AsSpan());
                 snapshot.NextId = _nextId;
                 snapshot.TypesRemoved = TypesRemoved;
-                Fit(ref snapshot.FreeIds, _freeIdCount);
-                _freeIds.AsSpan(0, _freeIdCount).CopyTo(snapshot.FreeIds);
+                if (snapshot.FreeIds.Length < _freeIdCount)
+                {
+                    snapshot.FreeIds.Retire();
+                    snapshot.FreeIds = NativeArray<int>.Allocate(snapshot.Native, Math.Max(_freeIdCount, snapshot.FreeIds.Length * 2));
+                }
+
+                _freeIds.AsSpan(0, _freeIdCount).CopyTo(snapshot.FreeIds.AsSpan());
                 snapshot.FreeCount = _freeIdCount;
                 snapshot.EntityCount = _entityCount;
             }
@@ -54,7 +64,8 @@ public sealed partial class World
             // Writes from here on are newer than the copies: the next capture into the snapshot or restore from it
             // copies only what they wrote, though no update moved the tick between.
             ulong synced = ++_changeTick;
-            for (int i = 0; i < tables.Length; i++) snapshot.Tables[i] = tables[i].Capture(snapshot.Tables[i], synced, Rewrites, same);
+            for (int i = 0; i < tables.Length; i++) snapshot.Tables[i] = tables[i].Capture(snapshot.Tables[i], snapshot.Native, synced, Rewrites, same);
+            snapshot.Native.FreeRetired(); // the copies' blocks a capture replaced: nothing reads them
             snapshot.TableCount = tables.Length;
             Synced(snapshot);
 
@@ -149,16 +160,21 @@ public sealed partial class World
                 {
                     ref var meta = ref Meta[id];
                     // An entity alive now that the snapshot does not hold (that incarnation) is destroyed by the restore.
-                    if (log != null && meta.Archetype != null && (id >= saved.Length || saved[id].Archetype == null || saved[id].Version != meta.Version))
+                    if (log != null && meta.Table != 0 && (id >= saved.Length || saved[id].Table == 0 || saved[id].Version != meta.Version))
                         LogDestroy(log, new EntityId(id, meta.Version));
-                    if (id < saved.Length && saved[id].Archetype != null) meta = saved[id];
+                    if (id < saved.Length && saved[id].Table != 0) meta = saved[id];
                     else meta = new EntityMeta { Version = Math.Max(meta.Version, id < saved.Length ? saved[id].Version : 0) + 1 };
                 }
 
                 _nextId = used;
                 // Ids recorded free, then ids first used after the capture; LIFO takes the recorded ones first.
                 int free = snapshot.FreeCount + (used - snapshot.NextId);
-                if (_freeIds.Length < free) _freeIds = new int[Math.Max(swap ? Math.Max(free, _freeIds.Length * 2) : free, Meta.Length)]; // as long as the records
+                if (_freeIds.Length < free)
+                {
+                    _freeIds.Retire(); // outside passes: freed below
+                    _freeIds = NativeArray<int>.Allocate(Native, Math.Max(swap ? Math.Max(free, _freeIds.Length * 2) : free, Meta.Length)); // as long as the records
+                }
+
                 for (int id = used - 1, i = 0; id >= snapshot.NextId; id--, i++) _freeIds[i] = id;
                 snapshot.FreeIds.AsSpan(0, snapshot.FreeCount).CopyTo(_freeIds.AsSpan(used - snapshot.NextId));
                 _freeIdCount = free;

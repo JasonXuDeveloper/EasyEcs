@@ -212,7 +212,7 @@ internal abstract class RowOrder
     /// order, then the boxes drawn. Returns whether rows moved. Inside the structural gate, outside passes, on a dense
     /// table. O(rows × (key bytes + columns)).
     /// </summary>
-    public abstract bool Sort(Archetype table, EntityMeta[] meta, ColumnSpares spares);
+    public abstract bool Sort(Archetype table, NativeArray<EntityMeta> meta, ColumnSpares spares);
 
     /// <summary>Widen the box of the cluster of row <paramref name="row"/> (in the table's column) to hold the row.</summary>
     protected abstract void Widen(Archetype table, int row);
@@ -322,7 +322,7 @@ internal abstract class RowOrder
 internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, float margin, int clusterSize)
     : RowOrder(ComponentType<T>.Bit, axes, cell, interval, margin, clusterSize) where T : struct, IComponent where TOrder : struct, IRowOrder<T>
 {
-    public override bool Sort(Archetype table, EntityMeta[] meta, ColumnSpares spares)
+    public override bool Sort(Archetype table, NativeArray<EntityMeta> meta, ColumnSpares spares)
     {
         int column = table.ColumnIndex(Bit);
         bool moved = TOrder.KeyBytes <= 4 ? Order<uint>(table, column, meta, spares) : Order<ulong>(table, column, meta, spares);
@@ -337,19 +337,21 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
     /// a Morton key of a small map sorts in its low bytes only), ping-ponging between two buffers of the world's scratch
     /// (<see cref="ColumnSpares.Scratch{T}"/>).
     /// </summary>
-    private bool Order<TBits>(Archetype table, int column, EntityMeta[] meta, ColumnSpares spares)
+    private unsafe bool Order<TBits>(Archetype table, int column, NativeArray<EntityMeta> meta, ColumnSpares spares)
         where TBits : unmanaged, IBinaryInteger<TBits>, IUnsignedNumber<TBits>
     {
         int n = table.Count, bytes = Math.Clamp(TOrder.KeyBytes, 1, Unsafe.SizeOf<TBits>());
         float cell = Cell;
         if (n < 2) return false;
         int role = Unsafe.SizeOf<TBits>() == 4 ? ColumnSpares.Keys32 : ColumnSpares.Keys64; // then its other buffer
-        var keys = spares.Scratch<TBits>(role, n);
-        var rows = spares.Scratch<int>(ColumnSpares.Rows, n);
+        // The scratch is at least n long (ColumnSpares.Scratch) and the presence bits cover the table's rows: the loops
+        // index plain pointers held in locals, no range check and no reload of a block's address per row.
+        TBits* keys = spares.Scratch<TBits>(role, n).Data;
+        int* rows = spares.Scratch<int>(ColumnSpares.Rows, n).Data;
         Span<int> counts = stackalloc int[bytes * 256];
         counts.Clear();
         ref T row0 = ref table.Data<T>(column);
-        var present = table.Bits(column);
+        ulong* present = table.Bits(column).Data; // null: every row has it
         TBits previous = TBits.Zero;
         bool sorted = true;
         for (int i = 0; i < n; i++)
@@ -366,10 +368,8 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
         }
 
         if (sorted) return false;
-        var keys2 = spares.Scratch<TBits>(role + 1, n);
-        var rows2 = spares.Scratch<int>(ColumnSpares.OtherRows, n);
-        TBits[] fromKeys = keys, toKeys = keys2;
-        int[] fromRows = rows, toRows = rows2;
+        TBits* fromKeys = keys, toKeys = spares.Scratch<TBits>(role + 1, n).Data;
+        int* fromRows = rows, toRows = spares.Scratch<int>(ColumnSpares.OtherRows, n).Data;
         for (int b = 0; b < bytes; b++)
         {
             var count = counts.Slice(b << 8, 256);
@@ -390,22 +390,26 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
                 toRows[at] = fromRows[i];
             }
 
-            (fromKeys, toKeys) = (toKeys, fromKeys);
-            (fromRows, toRows) = (toRows, fromRows);
+            TBits* keysWritten = toKeys;
+            toKeys = fromKeys;
+            fromKeys = keysWritten;
+            int* rowsWritten = toRows;
+            toRows = fromRows;
+            fromRows = rowsWritten;
         }
 
-        table.Permute(fromRows.AsSpan(0, n), meta, spares);
+        table.Permute(new ReadOnlySpan<int>(fromRows, n), meta, spares);
         return true;
     }
 
     /// <summary>The box of every cluster over the points of its rows that have the component, widened by the margin.</summary>
-    private void Draw(Archetype table, int column)
+    private unsafe void Draw(Archetype table, int column)
     {
         int n = table.Count, clusters = (n + ClusterSize - 1) / ClusterSize;
         Reserve(clusters);
         if (Axes == 0) return;
         ref T row0 = ref table.Data<T>(column);
-        var present = table.Bits(column);
+        ulong* present = table.Bits(column).Data; // null: every row has it (a pointer in a local: no reload per row)
         int capacity = BoxCapacity;
         ref float boxes = ref MemoryMarshal.GetArrayDataReference(Boxes);
         for (int b = 0; b < clusters; b++)

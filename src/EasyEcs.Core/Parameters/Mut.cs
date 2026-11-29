@@ -103,12 +103,12 @@ public readonly ref struct Mut<T> where T : struct, IComponent
 public readonly unsafe struct MutColumn
 {
     private readonly Archetype _table;
-    private readonly WordTicks[] _words;
-    private readonly RowTick* _ticks; // a pinned column (Archetype.TicksOf)
+    private readonly NativeArray<WordTicks> _words;
+    private readonly RowTick* _ticks; // an unmanaged column, which never moves (Archetype.TicksOf)
     private readonly int _column, _first;
     private readonly ulong _tick;
 
-    private MutColumn(Archetype table, WordTicks[] words, RowTick* ticks, int column, int first, ulong tick)
+    private MutColumn(Archetype table, NativeArray<WordTicks> words, RowTick* ticks, int column, int first, ulong tick)
     {
         _table = table;
         _words = words;
@@ -149,7 +149,7 @@ public readonly unsafe struct MutColumn
         int row = _first + index;
         // No bounds checks: the row is one of the run's, below the table's capacity, which its summaries cover. Summaries
         // only grow and no row holds a later tick than the world's: a word at this tick has its block and column at it.
-        ref var word = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_words), row >> 6);
+        ref var word = ref Unsafe.Add(ref _words.Ref0, row >> 6);
         ulong bit = 1UL << row; // shift is mod 64
         if (word.Write == _tick) word.Rows |= bit;
         else _table.NoteWord(_column, row, bit, _tick);

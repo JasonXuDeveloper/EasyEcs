@@ -85,7 +85,7 @@ public class IntrospectionTests
         int c1 = world.Count<C1>();
         var tables = world.DescribeTables();
         long bytes = Bytes(world);
-        long memory = GC.GetTotalMemory(true);
+        long memory = GC.GetTotalMemory(true) + world.Native.Bytes; // the GC's and the native blocks'
         Assert.That(tables.Length, Is.GreaterThan(256));
 
         world.TrimExcess();
@@ -96,7 +96,8 @@ public class IntrospectionTests
         foreach (var table in trimmed)
             Assert.That(table.Capacity, Is.EqualTo(Math.Max(64, (int)BitOperations.RoundUpToPowerOf2((uint)table.Rows))));
         Assert.That(Bytes(world), Is.LessThan(bytes / 4));
-        Assert.That(memory - GC.GetTotalMemory(true), Is.GreaterThan(4L << 20));                // columns of ~25,000 rows went
+        world.Update(); // the blocks the trim retired go at the next update
+        Assert.That(memory - GC.GetTotalMemory(true) - world.Native.Bytes, Is.GreaterThan(4L << 20)); // columns of ~25,000 rows went
 
         // Handles, values and queries are what they were.
         foreach (var (entity, i) in survivors)

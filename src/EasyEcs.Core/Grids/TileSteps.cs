@@ -823,7 +823,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         // cells unless a serial method changed structure since, which the version and the table's mask catch (no stamp
         // then, as Entity.Stamp: a destroyed tile or cells removed).
         ref var meta = ref _world.MetaRef(i);
-        if (meta.Version == entry.Version && meta.Archetype is { } table && table.ComponentMask.HasBit(ComponentType<DynamicBuffer<TCell>>.Bit))
+        if (meta.Version == entry.Version && _world.TableOf(meta) is { } table && table.ComponentMask.HasBit(ComponentType<DynamicBuffer<TCell>>.Bit))
             table.Stamp<DynamicBuffer<TCell>>(meta.Slot, _world.ChangeTick);
         if (!_sleeps) return;
         for (uint slots = TileOffsets<TTile>.Facing(entry.Edges) & TileOffsets<TTile>.SlotMask; slots != 0; slots &= slots - 1)

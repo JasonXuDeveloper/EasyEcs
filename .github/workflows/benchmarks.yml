@@ -32,6 +32,8 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
+        run: tools/native/mimalloc.sh
       - name: Run the benchmarks (tools/perf/bench.sh)
         env:
           CLASSES: ${{ inputs.classes }}

@@ -274,9 +274,8 @@ Storage/BulkBenchmark.cs           a round reset in bulk (SetAll / RemoveAll) ag
 Storage/GroupBenchmark.cs          players by zone: GroupBy against a value index and a scan
 Storage/HugePageTouchBenchmark.cs  a large pinned array allocated and touched page by page: plain, collapsed,
                                    advised, dropped, and kept as HugePages.AllocatePinned does
-Storage/NativeColumnsBenchmark.cs  #159: a world's unmanaged arrays on the pinned heap against
-                                   NativeMemory.AlignedAlloc, with and without GC.AddMemoryPressure, and the world
-                                   created whole
+Storage/NativeColumnsBenchmark.cs  C19: a world's unmanaged arrays allocated, written and freed on the pinned
+                                   heap, NativeMemory.AlignedAlloc (glibc) and mimalloc, and the world created whole
 Storage/PageFaultBenchmark.cs      the ops that allocate a large world's arrays at 1M and 16M: create, grow, reserve,
                                    load, capture, restore, a wave of spawns into a reservation, one Instantiate per
                                    entity; pages 4 KiB / 2 MiB and prefault off / on in one binary

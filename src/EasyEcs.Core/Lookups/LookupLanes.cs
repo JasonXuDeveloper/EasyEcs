@@ -137,7 +137,7 @@ public static unsafe class LookupLanes
         if (!Prefetching.IsSupported) return;
         var meta = world.Meta;
         if ((uint)index < (uint)meta.Length)
-            Prefetching.Line(Unsafe.AsPointer(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(meta), index)));
+            Prefetching.Line(Unsafe.AsPointer(ref Unsafe.Add(ref meta.Ref0, index)));
     }
 
     /// <summary>
@@ -152,12 +152,10 @@ public static unsafe class LookupLanes
         if (!Prefetching.IsSupported) return;
         var meta = world.Meta;
         if ((uint)index >= (uint)meta.Length) return;
-        ref var record = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(meta), index);
-        var table = record.Archetype;
-        if (table == null) return;
-        var map = table.ByBit;
-        if (bit >= (uint)map.Length) return;
-        // An unmanaged column's row 0 (pinned, Archetype.Lookup.Rows), 0 for a managed or missing one; a record's slot
+        ref var record = ref Unsafe.Add(ref meta.Ref0, index);
+        var map = world.ByBitOf(record); // the column entries by the record's table id, without loading the table
+        if (map == null || bit >= (uint)map.Length) return;
+        // An unmanaged column's row 0 (Archetype.Lookup.Rows), 0 for a managed or missing one; a record's slot
         // is a row of its table, below the column's length.
         nint rows = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit).Rows;
         if (rows != 0) Prefetching.Line((void*)(rows + (nint)record.Slot * size));
@@ -191,24 +189,23 @@ public static unsafe class LookupLanes
 
         var inRange = Vector256.LessThan(index.AsUInt32(), Vector256.Create((uint)meta.Length)).AsInt32();
         var twice = (index & inRange) << 1;
-        ref var first = ref MemoryMarshal.GetArrayDataReference(meta);
+        ref var first = ref meta.Ref0;
         fixed (byte* records = &Unsafe.As<EntityMeta, byte>(ref first))
         {
             has = Vector256.Equals(Avx2.GatherVector256((int*)(records + VersionAt), twice, 8), version) & inRange;
             slots = Avx2.GatherMaskVector256(Vector256<int>.Zero, (int*)(records + SlotAt), twice, has, 8);
         }
 
-        // Matching versions mean live entities, which have a table (Entity.LocateArchetype). The references are read
-        // as references, never gathered as addresses a collection could move between two reads.
+        // Matching versions mean live entities, which have a table (Entity.LocateArchetype): compared by id, the table
+        // read once.
         uint live = has.ExtractMostSignificantBits();
-        while (live != 0)
-        {
-            var at = Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(live))).Archetype;
-            if (table == null) table = at;
-            else if (at != table) return false;
-            live &= live - 1;
-        }
-
+        if (live == 0) return true;
+        int id = Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(live))).Table;
+        for (live &= live - 1; live != 0; live &= live - 1)
+            if (Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(live))).Table != id) return false;
+        var at = world.TableOf(Unsafe.Add(ref first, index.GetElement(BitOperations.TrailingZeroCount(has.ExtractMostSignificantBits()))));
+        if (table == null) table = at;
+        else if (at != table) return false;
         return true;
     }
 
@@ -229,9 +226,9 @@ public static unsafe class LookupLanes
         }
 
         ref var lookup = ref map[bit];
-        // An unmanaged column is pinned (Lookup.Rows): its row 0 stays where it is while the column is the table's,
+        // An unmanaged column never moves (Lookup.Rows): its row 0 stays where it is while the column is the table's,
         // and a row's byte offset (slot * size) is below the column's length, an int.
-        if (lookup.Bits != null || lookup.Rows == 0) return false;
+        if (lookup.Bits != 0 || lookup.Rows == 0) return false;
         column = lookup.Rows;
         return true;
     }

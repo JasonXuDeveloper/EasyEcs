@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 namespace EasyEcs;
 
@@ -25,6 +26,120 @@ public sealed partial class World
 
     /// <summary>Hold the shared gate (cold paths the threads of a parallel stage reach) until the scope is disposed.</summary>
     internal SharedScope Shared() => new(ref Gate);
+
+    /// <summary>
+    /// The native blocks of the tables' unmanaged columns (<see cref="NativeColumns"/>): freed by <see cref="Dispose"/>
+    /// or its finalizer, a block a resize replaced once no pass runs (<see cref="ReleaseRetired"/>).
+    /// </summary>
+    internal readonly NativeColumns Native = new();
+
+    /// <summary>
+    /// Free the native blocks resizes replaced, unless a pass runs (it may hold an address into one; the last pass to
+    /// end frees them, <see cref="EndPass"/>). Any thread, under the shared gate as the tombstones' closing: structural
+    /// changes, the only retirements, are frozen while other threads run passes.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal void ReleaseRetired()
+    {
+        using (Shared())
+            if (Volatile.Read(ref PassDepth) == 0) Native.FreeRetired();
+    }
+
+    /// <summary>
+    /// The tables by id (<see cref="Archetype.Id"/>; 0 is none): what an entity record names (<see cref="EntityMeta.Table"/>).
+    /// Grown copy-on-write inside the structural gate; an id a dropped table freed is given to the next new table.
+    /// </summary>
+    /// <summary>
+    /// The fields every handle access reads, in the order it reads them: the records' address, the tables' column
+    /// entries (<see cref="ByBits"/>), the records' length (an id from outside, <c>TryGetEntity</c>), then
+    /// <see cref="Tables"/> and the records' block. As separate fields of the world they sat hundreds of bytes apart
+    /// (CoreCLR lays a class's references first, its other fields after them, its structs last), so a handle's read
+    /// touched two of the world's cache lines; here the first three share 24 bytes and the whole struct 48, which one
+    /// 64-byte line holds unless the world's 8-byte-aligned address puts the struct across a boundary. <c>Last</c> is
+    /// the table the last structural change went through (<see cref="NearTableOf"/>).
+    /// </summary>
+    [StructLayout(LayoutKind.Explicit)]
+    internal unsafe struct HotFields
+    {
+        [FieldOffset(0)] public EntityMeta* MetaData;
+        [FieldOffset(8)] public Archetype.Lookup[][] ByBits;
+        [FieldOffset(16)] public int MetaLength;
+        [FieldOffset(24)] public Archetype[] Tables;
+        [FieldOffset(32)] public ColumnBlock MetaBlock;
+        [FieldOffset(40)] public Archetype Last;
+    }
+
+    internal Archetype[] Tables
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Hot.Tables;
+    }
+
+    /// <summary>
+    /// Each table's <see cref="Archetype.ByBit"/> by its id, beside <see cref="Tables"/>: a handle's read goes from its
+    /// record to its column in two dependent loads (this entry, then the column's), as it did when the record named
+    /// the table itself, without loading the table.
+    /// </summary>
+    internal Archetype.Lookup[][] ByBits
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Hot.ByBits;
+    }
+
+    private int _nextTableId = 1;
+    private readonly Stack<int> _freeTableIds = new();
+
+    /// <summary>The table of <paramref name="meta"/>, null for a free id. No bounds check: records hold ids of this world's tables.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype TableOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Tables), (nint)(uint)meta.Table); // an id is never negative: zero-extended
+
+    /// <summary>
+    /// <see cref="TableOf"/> through the table the last structural change went through (<c>Hot.Last</c>), when the record
+    /// names it: the test hangs on a branch the CPU predicts, not on the load of <see cref="Tables"/>' element, which
+    /// otherwise sits between the record and every field of the table (a structural change looks its table up two or
+    /// three times: its own, a stamp, an index). A loop changing entities of one table hits it every time. Any thread
+    /// may read it (a reference is written whole, and a table keeps its id while it is registered); only structural
+    /// changes write it (<see cref="OwnTableOf"/>), and a dropped table's id clears it before the id is given again.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype NearTableOf(in EntityMeta meta)
+    {
+        var last = Hot.Last;
+        if (last != null && last.Id == meta.Table) return last;
+        return TableOf(meta);
+    }
+
+    /// <summary><see cref="NearTableOf"/> for a structural change (inside the gate): the table is remembered for the next one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype OwnTableOf(in EntityMeta meta)
+    {
+        var last = Hot.Last;
+        if (last != null && last.Id == meta.Table) return last;
+        return Hot.Last = TableOf(meta);
+    }
+
+    /// <summary>The column entries of the table of <paramref name="meta"/> (a live entity's: <see cref="ByBits"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype.Lookup[] ByBitOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBits), (nint)(uint)meta.Table);
+
+    /// <summary>Give <paramref name="table"/> an id: a freed one, else the next. Inside the structural gate.</summary>
+    private void AssignId(Archetype table)
+    {
+        int id = _freeTableIds.Count != 0 ? _freeTableIds.Pop() : _nextTableId++;
+        if (id >= Tables.Length)
+        {
+            var grown = new Archetype[Tables.Length * 2];
+            Tables.CopyTo(grown, 0);
+            var maps = new Archetype.Lookup[grown.Length][];
+            ByBits.CopyTo(maps, 0);
+            Volatile.Write(ref Hot.ByBits, maps);
+            Volatile.Write(ref Hot.Tables, grown); // readers of the old arrays still find every table they held
+        }
+
+        table.Id = id;
+        ByBits[id] = table.ByBit;
+        Tables[id] = table;
+    }
 
     // Bumped by every structural change (and every storage reallocation or compaction), so an in-flight ForEach pass
     // knows when to refresh its cached array references and check whether its job moved the visited entity.
@@ -85,7 +200,7 @@ public sealed partial class World
         ref var meta = ref MetaRef(id);
         int slot = target.Add(id, meta.Version);
         meta.Slot = slot;
-        meta.Archetype = target;
+        meta.Table = target.Id;
         StorageVersion++;
         return slot;
     }
@@ -141,7 +256,8 @@ public sealed partial class World
 
         // A new table owns its mask: a caller's reused mask (Load) keeps changing its bits past 256.
         var componentMask = mask.Clone();
-        archetype = new Archetype(in componentMask, groups);
+        archetype = new Archetype(Native, in componentMask, groups);
+        AssignId(archetype);
         if (archetype.Unique) IndexUnique(archetype); // before the table is registered: throws when no index can be made
         if (TypeDefaults.Any || _orderRequests != null) ApplyDefaults(archetype);
         if (groups == null) _archetypes[componentMask] = archetype;
@@ -374,6 +490,7 @@ public sealed partial class World
             Array.Clear(_dirty, 0, _dirtyCount);
             _dirtyCount = 0;
             StorageVersion++;
+            Native.FreeRetired(); // no pass runs across an update
         }
     }
 
@@ -398,11 +515,8 @@ public sealed partial class World
 
     private void ClearArchetypes()
     {
-        var all = _allArchetypes;
-        for (int i = 0; i < all.Length; i++)
-            Array.Clear(all[i].Slots);
-
-        _archetypes.Clear();
+        Hot.Last = null; // no table is left
+        _archetypes.Clear(); // the tables' blocks were retired (Archetype.RetireColumns): Dispose frees them next
         _groupedTables.Clear();
         _prefabTables?.Clear();
         _allArchetypes = Array.Empty<Archetype>();

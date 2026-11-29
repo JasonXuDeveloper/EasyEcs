@@ -13,6 +13,8 @@ if ! dotnet workload list | grep -q '^wasm-tools-net10 '; then
 fi
 
 docs="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# mimalloc's sources, which the Mono AOT build compiles into the native module (src/EasyEcs.Core/build/EasyEcs.targets)
+"$docs/../tools/native/mimalloc.sh" --source > /dev/null
 project="$docs/../demo/EasyEcs.Demo/EasyEcs.Demo.csproj"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT

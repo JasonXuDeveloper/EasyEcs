@@ -41,6 +41,43 @@
         <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
         <!-- InterceptorsNamespaces for lambda passes and tile loads, in every project that references the package (directly or not) -->
         <None Include="build\EasyEcs.props" Pack="true" PackagePath="build;buildTransitive"/>
+        <!-- Native AOT links mimalloc statically from build/native/<rid>/ (DirectPInvoke), in every project referencing the package -->
+        <None Include="build\EasyEcs.targets" Pack="true" PackagePath="build;buildTransitive"/>
+    </ItemGroup>
+
+    <!-- mimalloc for the world's native memory (Storage/NativeBlocks.cs), built per runtime by tools/native/mimalloc.sh
+         into artifacts/native/<rid>/: every runtime's packed as runtimes/<rid>/native/ (its license in
+         THIRD-PARTY-NOTICES.txt) and its static library as build/native/<rid>/ (Native AOT links it: build/EasyEcs.targets),
+         its sources as build/native/mimalloc/ (a WebAssembly app's native build compiles them), the SDK host's copied
+         beside the assembly for this repository's projects. Without it
+         the memory stays on the pinned heap. A release packs all six (release.yml checks); a local pack holds the ones
+         built here. -->
+    <PropertyGroup>
+        <MimallocRoot>$(MSBuildThisFileDirectory)..\..\artifacts\native\</MimallocRoot>
+        <MimallocHost>$(MimallocRoot)$(NETCoreSdkRuntimeIdentifier)\libmimalloc.so</MimallocHost>
+        <MimallocHost Condition="$(NETCoreSdkRuntimeIdentifier.StartsWith('osx'))">$(MimallocRoot)$(NETCoreSdkRuntimeIdentifier)\libmimalloc.dylib</MimallocHost>
+        <MimallocHost Condition="$(NETCoreSdkRuntimeIdentifier.StartsWith('win'))">$(MimallocRoot)$(NETCoreSdkRuntimeIdentifier)\mimalloc.dll</MimallocHost>
+    </PropertyGroup>
+    <ItemGroup>
+        <None Include="$(MimallocRoot)linux-x64\libmimalloc.so" Condition="Exists('$(MimallocRoot)linux-x64\libmimalloc.so')" Visible="false" Pack="true" PackagePath="runtimes/linux-x64/native/"/>
+        <None Include="$(MimallocRoot)linux-arm64\libmimalloc.so" Condition="Exists('$(MimallocRoot)linux-arm64\libmimalloc.so')" Visible="false" Pack="true" PackagePath="runtimes/linux-arm64/native/"/>
+        <None Include="$(MimallocRoot)osx-x64\libmimalloc.dylib" Condition="Exists('$(MimallocRoot)osx-x64\libmimalloc.dylib')" Visible="false" Pack="true" PackagePath="runtimes/osx-x64/native/"/>
+        <None Include="$(MimallocRoot)osx-arm64\libmimalloc.dylib" Condition="Exists('$(MimallocRoot)osx-arm64\libmimalloc.dylib')" Visible="false" Pack="true" PackagePath="runtimes/osx-arm64/native/"/>
+        <None Include="$(MimallocRoot)win-x64\mimalloc.dll" Condition="Exists('$(MimallocRoot)win-x64\mimalloc.dll')" Visible="false" Pack="true" PackagePath="runtimes/win-x64/native/"/>
+        <None Include="$(MimallocRoot)win-arm64\mimalloc.dll" Condition="Exists('$(MimallocRoot)win-arm64\mimalloc.dll')" Visible="false" Pack="true" PackagePath="runtimes/win-arm64/native/"/>
+        <None Include="$(MimallocHost)" Condition="Exists('$(MimallocHost)')" Link="$([System.IO.Path]::GetFileName('$(MimallocHost)'))"
+              Visible="false" CopyToOutputDirectory="PreserveNewest" Pack="false"/>
+        <None Include="$(MimallocRoot)linux-x64\libmimalloc.a" Condition="Exists('$(MimallocRoot)linux-x64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/linux-x64/"/>
+        <None Include="$(MimallocRoot)linux-arm64\libmimalloc.a" Condition="Exists('$(MimallocRoot)linux-arm64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/linux-arm64/"/>
+        <None Include="$(MimallocRoot)osx-x64\libmimalloc.a" Condition="Exists('$(MimallocRoot)osx-x64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/osx-x64/"/>
+        <None Include="$(MimallocRoot)osx-arm64\libmimalloc.a" Condition="Exists('$(MimallocRoot)osx-arm64\libmimalloc.a')" Visible="false" Pack="true" PackagePath="build/native/osx-arm64/"/>
+        <None Include="$(MimallocRoot)win-x64\mimalloc-static.lib" Condition="Exists('$(MimallocRoot)win-x64\mimalloc-static.lib')" Visible="false" Pack="true" PackagePath="build/native/win-x64/"/>
+        <None Include="$(MimallocRoot)win-arm64\mimalloc-static.lib" Condition="Exists('$(MimallocRoot)win-arm64\mimalloc-static.lib')" Visible="false" Pack="true" PackagePath="build/native/win-arm64/"/>
+        <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\"/>
+        <!-- WebAssembly: mimalloc's sources and the file emcc compiles them through (build/EasyEcs.targets) -->
+        <None Include="build\mimalloc.c" Pack="true" PackagePath="build;buildTransitive"/>
+        <None Include="$(MimallocRoot)src\mimalloc-v2.1.7\include\**\*.h" Visible="false" Pack="true" PackagePath="build/native/mimalloc/include/;buildTransitive/native/mimalloc/include/"/>
+        <None Include="$(MimallocRoot)src\mimalloc-v2.1.7\src\**\*.c;$(MimallocRoot)src\mimalloc-v2.1.7\src\**\*.h" Visible="false" Pack="true" PackagePath="build/native/mimalloc/src/;buildTransitive/native/mimalloc/src/"/>
     </ItemGroup>
 
     <!-- World.Save / Load: Nino writes managed components and singletons ([NinoType]); unmanaged columns are raw rows.

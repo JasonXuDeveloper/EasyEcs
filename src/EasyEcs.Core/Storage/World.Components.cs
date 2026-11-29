@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Threading;
 
@@ -128,6 +129,7 @@ public sealed partial class World
     {
         if (left < 0) Interlocked.CompareExchange(ref PassDepth, 0, left);
         if (_dirtyCount > 0) CloseTombstones();
+        if (Native.HasRetired) ReleaseRetired(); // the blocks resizes replaced during passes: no pass holds them now
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -163,27 +165,63 @@ public sealed partial class World
         _dirty[_dirtyCount++] = archetype;
     }
 
+    /// <summary>
+    /// Stamp the row of <paramref name="meta"/> as written when <typeparamref name="T"/> tracks changes (a JIT-time
+    /// constant): an untracked component's write loads no table.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void StampRow<T>(in EntityMeta meta) where T : struct, IComponent
+    {
+        if (default(T) is ITracked) NearTableOf(meta).Stamp<T>(meta.Slot, _changeTick);
+    }
+
     /// <summary>Ref to <typeparamref name="T"/> in the row of <paramref name="meta"/>, whose archetype must have it.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ref T Row<T>(scoped ref EntityMeta meta, ushort bit) where T : struct, IComponent =>
-        ref Unsafe.Add(ref meta.Archetype.Base<T>(bit), meta.Slot);
+    internal ref T Row<T>(scoped ref EntityMeta meta, ushort bit) where T : struct, IComponent =>
+        ref Unsafe.Add(ref TableOf(meta).Base<T>(bit), meta.Slot);
 
     /// <summary>
     /// Add one component bit to entity <paramref name="id"/> (<paramref name="meta"/> is its record). When its table has
     /// the column the row only gets the component back; else the entity moves along the cached archetype edge (no
     /// mask hashing). Inside the structural gate.
     /// </summary>
-    internal void AddBit(ref EntityMeta meta, int id, ushort bit)
+    internal Archetype AddBit(ref EntityMeta meta, int id, ushort bit)
     {
-        var from = meta.Archetype;
+        var from = OwnTableOf(meta);
         int column = from.ColumnIndex(bit);
         if (column >= 0)
         {
-            if (!from.MarkPresent(column, meta.Slot)) return;
+            if (!from.MarkPresent(column, meta.Slot)) return from;
             StorageVersion++; // passes re-read presence bits
             if (from.HasDisabled) Undisable(from, column, meta.Slot);
+            return from;
         }
-        else MoveTo(ref meta, id, from.GetAddEdge(bit) ?? CreateEdge(from, bit));
+
+        var transition = from.GetAddEdge(bit) ?? CreateEdge(from, bit);
+        MoveTo(ref meta, id, transition);
+        return transition.Target;
+    }
+
+    /// <summary>
+    /// The row of <paramref name="meta"/> has the component of <paramref name="bit"/> again, its table having the column
+    /// (<paramref name="entry"/>, the table's column entry): its presence bit set through the entry, the column counted,
+    /// a disabled one's tag dropped. Nothing when it has it. Inside the structural gate.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private unsafe void Regain(ref Archetype.Lookup entry, in EntityMeta meta, ushort bit)
+    {
+        nint bits = entry.Bits;
+        if (bits == 0) return; // every row has it
+        int slot = meta.Slot;
+        ref ulong word = ref Unsafe.Add(ref Unsafe.AsRef<ulong>((void*)bits), (uint)slot >> 6);
+        ulong had = 1UL << slot;
+        if ((word & had) != 0) return;
+        word |= had;
+        var table = NearTableOf(meta);
+        int column = table.ColumnIndex(bit);
+        table.Regained(column);
+        StorageVersion++; // passes re-read presence bits
+        if (table.HasDisabled) Undisable(table, column, slot);
     }
 
     /// <summary>
@@ -191,11 +229,14 @@ public sealed partial class World
     /// <paramref name="signature"/>), so only the first call of a signature from an archetype builds a mask. Inside the
     /// structural gate.
     /// </summary>
-    internal void AddBits(ref EntityMeta meta, int id, ReadOnlySpan<ushort> bits, int signature)
+    internal Archetype AddBits(ref EntityMeta meta, int id, ReadOnlySpan<ushort> bits, int signature)
     {
-        var from = meta.Archetype;
-        MoveTo(ref meta, id, from.GetAddSetEdge(signature) ?? CreateSetEdge(from, bits, signature));
-        if (meta.Archetype.HasAbsent) GiveBack(meta.Archetype, meta.Slot, 1, bits);
+        var from = OwnTableOf(meta);
+        var transition = from.GetAddSetEdge(signature) ?? CreateSetEdge(from, bits, signature);
+        MoveTo(ref meta, id, transition);
+        var table = transition.Target; // the entity's table now: returned, so callers write without looking again
+        if (table.HasAbsent) GiveBack(table, meta.Slot, 1, bits);
+        return table;
     }
 
     /// <summary>
@@ -235,14 +276,34 @@ public sealed partial class World
     /// Remove one component bit: the row keeps its column and only loses the component (no move). A missing component
     /// is ignored. Inside the structural gate.
     /// </summary>
-    internal void RemoveBit<T>(ref EntityMeta meta) where T : struct, IComponent
+    internal unsafe void RemoveBit<T>(ref EntityMeta meta) where T : struct, IComponent
     {
-        var archetype = meta.Archetype;
-        int slot = meta.Slot;
         ushort bit = ComponentType<T>.Bit;
+        // A table without the column (the common Remove of a missing component): told by the column entries the record's
+        // table id names, before the table itself is loaded.
+        var map = ByBitOf(meta);
+        if (bit >= (uint)map.Length) return;
+        ref var lookup = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
+        if (lookup.Column == null) return;
+        var archetype = OwnTableOf(meta);
+        int slot = meta.Slot;
         int column = archetype.ColumnIndex(bit);
-        if (column < 0) return;
-        if (archetype.MarkAbsent(column, slot))
+        // The row's presence word through the entry too; the first row to lack the component allocates the bits.
+        bool removed;
+        if (lookup.Bits != 0)
+        {
+            ref ulong word = ref Unsafe.Add(ref Unsafe.AsRef<ulong>((void*)lookup.Bits), (uint)slot >> 6);
+            ulong had = 1UL << slot;
+            removed = (word & had) != 0;
+            if (removed)
+            {
+                word &= ~had;
+                archetype.Lost(column, slot);
+            }
+        }
+        else removed = archetype.MarkAbsent(column, slot);
+
+        if (removed)
         {
             // Gone with T known: a tracked component's tick column is in every table that has it (WithCompanions),
             // and the removal's tick is the world's, so it is stamped like a write (and noted as a removal).
@@ -261,7 +322,7 @@ public sealed partial class World
     /// </summary>
     internal void RemoveBits(ref EntityMeta meta, ReadOnlySpan<ushort> bits)
     {
-        var archetype = meta.Archetype;
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         bool removed = false;
         for (int i = 0; i < bits.Length; i++) removed |= TakeBit(archetype, slot, bits[i]);
@@ -277,7 +338,7 @@ public sealed partial class World
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Released(ref EntityMeta meta)
     {
-        var archetype = meta.Archetype;
+        var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         if (archetype.ColumnIndex(RetiredBit) is not (var tag and >= 0) || !archetype.Has(tag, slot) || archetype.HoldsCleanup(slot)) return;
         var entity = archetype.Slots[slot];
@@ -329,11 +390,11 @@ public sealed partial class World
     /// </summary>
     internal bool DisableBit(ref EntityMeta meta, int id, ushort bit, ushort tag)
     {
-        var archetype = meta.Archetype;
+        var archetype = OwnTableOf(meta);
         int column = archetype.ColumnIndex(bit);
         if (column < 0 || !archetype.Has(column, meta.Slot)) return false;
         AddBit(ref meta, id, tag); // may move the row: the value and its presence come along
-        archetype = meta.Archetype;
+        archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         column = archetype.ColumnIndex(bit);
         archetype.MarkAbsent(column, slot, keep: true);
@@ -348,7 +409,7 @@ public sealed partial class World
     /// </summary>
     internal bool EnableBit(ref EntityMeta meta, ushort bit, ushort tag)
     {
-        var archetype = meta.Archetype;
+        var archetype = OwnTableOf(meta);
         int tagColumn = archetype.ColumnIndex(tag);
         if (tagColumn < 0 || !archetype.MarkAbsent(tagColumn, meta.Slot)) return false;
         archetype.MarkPresent(archetype.ColumnIndex(bit), meta.Slot);
@@ -365,9 +426,24 @@ public sealed partial class World
     {
         ushort bit = ComponentType<T>.Bit;
         Claim(id, in value); // a unique key: free, or the entity's own (before the row moves)
-        AddBit(ref meta, id, bit);
-        Row<T>(ref meta, bit) = value;
-        meta.Archetype.Stamp<T>(meta.Slot, ChangeTick);
+        // The table has T's column (the common Set): the row written through its column entry, found from the record's
+        // table id as Get finds it, its presence bit given back first if it lacked T; no load of the table itself on
+        // the way (a dependent load fewer than through AddBit).
+        var map = ByBitOf(meta);
+        if (bit < (uint)map.Length && Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit).Column != null)
+        {
+            ref var lookup = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
+            Regain(ref lookup, in meta, bit);
+            Entity.Row<T>(ref lookup, meta.Slot) = value;
+            StampRow<T>(in meta);
+        }
+        else
+        {
+            var table = AddBit(ref meta, id, bit); // the entity's table now: no second look through its record
+            Unsafe.Add(ref table.Base<T>(bit), meta.Slot) = value;
+            table.Stamp<T>(meta.Slot, ChangeTick);
+        }
+
         Written(id, version, in value);
     }
 
@@ -380,7 +456,7 @@ public sealed partial class World
         ushort bit = ComponentType<T>.Bit;
         if (ComponentType<T>.Unique) ClaimKept<T>(ref meta, id);
         if (!EnableBit(ref meta, bit, DisabledType<T>.Bit)) return false;
-        meta.Archetype.Stamp<T>(meta.Slot, ChangeTick);
+        StampRow<T>(in meta);
         Written(id, version, in Row<T>(ref meta, bit));
         return true;
     }
@@ -389,7 +465,7 @@ public sealed partial class World
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ClaimKept<T>(ref EntityMeta meta, int id) where T : struct, IComponent
     {
-        var table = meta.Archetype;
+        var table = TableOf(meta);
         if (table.ColumnIndex(DisabledType<T>.Bit) is var tag and >= 0 && table.Has(tag, meta.Slot))
             Claim(id, in Row<T>(ref meta, ComponentType<T>.Bit));
     }
@@ -408,7 +484,7 @@ public sealed partial class World
 
         int slot = target.Add(id, meta.Version);
         int oldSlot = meta.Slot;
-        meta.Archetype = target; // before the copy: meta is dead in its loop, which keeps the loop's registers free
+        meta.Table = target.Id; // before the copy: meta is dead in its loop, which keeps the loop's registers free
         meta.Slot = slot;
         transition.CopyRow(oldSlot, slot);
         RemoveRow(transition.Source, oldSlot); // may move another entity into oldSlot (outside passes)
@@ -439,11 +515,11 @@ public sealed partial class World
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal void CarryOver(Archetype from, int slot, int id, int writes, ReadOnlySpan<ushort> bits)
     {
-        if (writes == 0 || !KeepsAnyWritten(MetaRef(id).Archetype, writes, bits)) return;
+        if (writes == 0 || !KeepsAnyWritten(TableOf(MetaRef(id)), writes, bits)) return;
         using (Structural())
         {
             ref var meta = ref MetaRef(id);
-            var to = meta.Archetype;
+            var to = TableOf(meta);
             if (to == null || meta.Version != from.Slots[slot].Version) return; // destroyed (the id may be reused already)
             for (int k = 0; k < bits.Length; k++)
             {
