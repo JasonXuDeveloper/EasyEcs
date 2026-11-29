@@ -897,32 +897,47 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       the lane and after Finish 1b's move: columns off `Array`, Dispose and a finalizer, `GC.AddMemoryPressure`, the
       NuGet `runtimes/` binaries and the pinned-heap fallback. Proof: `native-columns.md` section 4 (nothing slower,
       gen2 collections during creation counted); the M4 part is "owner, after code".
-      Built on branch `perf-c19` (7fb0c9aa..7d6c5513, not merged): every unmanaged buffer a world owns on mimalloc
-      v2.1.7 blocks (columns, presence bits, change summaries, entity records, marked rows, cluster scratch, Verlet
-      near lists, save selection), on all six runtimes (L39), statically linked under Native AOT (L42) and compiled
-      into a WebAssembly app's native build from the packed sources (L41); value index lists and the pair warm-up
-      scratch stay on the GC heap (index lists on blocks measured slower). Entity records name their table by id (L40):
-      `World.HotFields` puts Meta's address and length, the table and bit-lookup arrays and the last table touched on
-      one 64-byte line, so a handle's reads and a structural change resolve the table through a predicted branch;
-      hot readers of native buffers go through the block's address (Tier1 showed reloads and range checks through
-      `NativeArray`'s indexer). Retired blocks free when no pass runs; a trim frees blocks of 64 KiB and up at once.
-      Final A/B (head 7d6c5513 against base 117897c4, the master it was merged from, default job, net10.0, two rounds alternating
-      order, the bar max(3 %, base spread) in both rounds), 0 B everywhere the base had 0 B:
-      - wins: ColdCreate PerEntity 0.33-0.45x, Bulk 0.52-0.79x; WorldCreate 100k 0.41-0.43x (managed bytes per world
-        6.8 MB -> 1.6 MB, 68 -> 16 MB at 1M; gen2 per 1000 creations 948 -> 497 at 100k, 500 at 1M and 4M on both
-        sides from the entity id arrays still on the LOH); Snapshot Capture 0.67-0.69x, Load 0.76-0.88x, FullCopy Grow
-        100k 0.29-0.32x, RollbackSpawning 0.67-0.80x; PageFault Reserve 0.46-0.66x, Wave 0.37-0.73x, Grow 0.63-0.83x;
-        CreateAddDestroy 0.82-0.91x; HundredTicks 500 0.74-0.89x; earlier rounds SetExisting 0.71-0.79x,
-        TrackedHandleWrite 0.83-0.88x, TryGetEntity 0.93-0.95x.
-      - slower in both rounds: TrimExcess 1.28-1.73x (the trim now frees the blocks it lets go inside the call; base
-        dropped arrays for a later GC); WorldCreate 1M 1.16-1.17x and FullCopy Grow 4M 1.12-1.28x (large blocks fresh
-        from the OS; the Pinned control moved 1.07-1.17x on the same runs); PageFault Create 1M 1.10-1.13x; RowOrder
-        Churn1 / Reverse 1M 1.12-1.26x; Pairs GeneratedRows 1.11-1.24x, GeneratedBoth 1.09-1.18x, PairHalves Sparse
-        1.08-1.26x, PairLists Crowd 1.11x; Sparse PassOverTheFew 1.10-1.14x; HundredTicks 50 1.20-1.22x;
-        ChangeTracking WriteAndRead 100k 1.03-1.14x; ForEachSystemWrite 1.05-1.10x. The pair jobs' Tier1 code is
-        the same size on both sides and the pinned fallback is as slow as head on them, so their cause is not the
-        memory and is not found; staggered block starts changed nothing (not aliasing). Merging with these
-        rows is the owner's call.
+      Built on branch `perf-c19` (7fb0c9aa..HEAD, not merged; the owner holds the merge until the slower rows are
+      found and fixed, L43): every unmanaged buffer a world owns on mimalloc v2.1.7 blocks (columns, presence bits,
+      change summaries, entity records, marked rows, cluster scratch, Verlet near lists, save selection), on all six
+      runtimes (L39), statically linked under Native AOT (L42) and compiled into a WebAssembly app's native build from
+      the packed sources (L41); value index lists and the pair warm-up scratch stay on the GC heap (index lists on blocks
+      measured slower). Entity records name their table by id (L40): `World.HotFields` puts Meta's address and length,
+      the table and bit-lookup arrays and the last table touched on one 64-byte line. Retired blocks free when no pass
+      runs; a trim frees nothing inside the call (L44): what it lets go waits for the next update or trim.
+      Causes found by bisecting the commits on each slower row (trees 7fb0c9aa, 67b83f1a, 63ceca96, a1a559b8, 80553a8a,
+      head; launch count 3) and diffing the jobs' Tier1 listings, each fixed and screened:
+      - RowOrder Churn1 / Reverse: 15beaee5 (records on a block) made them 1.5-2.0x; 80553a8a's pointer readers brought
+        them back (head 0.84-1.07x of base, level with 7d6c5513 in a three-way screen).
+      - TrimExcess 1.28-1.73x: the trim freed its large blocks inside the call; deferred (L44): 0.71-0.87x.
+      - PageFault Create, WorldCreate 1M / 4M, FullCopyBenchmark.Grow 4M (1.07-1.47x): mimalloc's 10 ms purge delay gave
+        a disposed or trimmed world's pages back to the OS before the next world took them (2,817 minor faults a round
+        against the pinned heap's 954). `NativeBlocks.PurgeDelayMs` = 1,000 ms (unless MIMALLOC_PURGE_DELAY is set):
+        Create 0.59-0.69x, WorldCreate 1M 0.77-0.85x, Grow 4M 0.46x. Never purging (0.44-0.89x) and MADV_FREE
+        (0.68-0.87x) measured and not taken.
+      - PairsBenchmark.GeneratedRows 1.14-1.21x, from 67b83f1a (entity rows on a block): `NativeArray`'s indexer threw
+        through a NoInlining helper the JIT took to return, a call inside the pair loop that clobbered the caller-saved
+        registers (184-byte frame against 88, the column refs spilled). [DoesNotReturn] without NoInlining: frame 88,
+        364 instructions against 389, GeneratedRows 0.92-1.04x.
+      Final A/B (head against base 117897c4, default job, net10.0, two rounds alternating order, bar max(3 %, base
+      spread)), 0 B everywhere the base had 0 B: wins ColdCreate PerEntity 0.32-0.41x, Bulk 0.46-0.72x, SaveLoad
+      0.67-0.71x; WorldCreate 100k 0.36-0.37x (managed bytes per world 6.8 -> 1.6 MB, gen2 per 1000 creations 948 ->
+      497); Snapshot Capture 0.67x, Load 0.65-0.74x, FullCopy Grow 0.30-0.46x, RollbackSpawning 0.70x; every PageFault
+      row 0.32-0.95x; TrackedHandleWrite 0.87x, ChurnBatch 0.84-0.89x; LookupChase Prefetched / Parallel 0.72-0.93x.
+      Still slower in both rounds of this A/B and of the one before it (7d6c5513, same code on these paths; a three-way
+      screen shows head level with 7d6c5513, so they are not from the fixes above):
+      - Voxel TickBenchmark.HundredTicks 50, 1.20-1.27x: the cost is per process, not per tick (a launch runs all its
+        iterations near 18 ms or all near 28 ms; head's launches land in the slow mode 6-9 times in 24 against base's
+        2-3), from 80553a8a; with Dynamic PGO off (DOTNET_TieredPGO=0) head is 0.85-1.08x of base, so the slow mode is
+        a PGO outcome; Hot.Last removed takes it to 5 in 24 (1.04x of base). Not fixed.
+      - AccessBenchmark.HasInLoop 1.07-1.28x, MaybeParameterRow 1.11-1.20x, WithFilterQuery 1.10-1.16x, EntityReadPerRow
+        1.02-1.18x, SetTogether 1.03-1.12x; SingleEntityBenchmark.Run with a filter 1.05-1.17x; ChangeTrackingBenchmark
+        Tick 100k/1000/tracked 1.08-1.13x; NearestZombie RingsSortPerTick 50 1.04-1.14x. HasInLoop's Tier1 loop has the
+        same dependent loads as base's (record, then the table's column entries through `ByBits[id]` instead of the
+        table object; one load fewer on the chain) and ComponentParameter's runner is smaller than base's; staggered
+        block starts (a per-block offset of 64 to 4,032 bytes) made them no faster (1.04-1.23x), so neither the code
+        nor 4K aliasing explains them. The VM exposes no hardware counters (no `cpu` PMU in
+        /sys/bus/event_source/devices), so cache and TLB misses cannot be counted here: out of reach on this machine.
 
 Not to build here: a generated countdown timer (`[Expires]`): the owner kept timers hand-written (2026-11-07,
 owner-review "Countdown timers"); its lesson is a docs to-do.
