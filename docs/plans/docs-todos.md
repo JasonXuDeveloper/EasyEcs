@@ -4065,7 +4065,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       1.2x faster, fewer page faults).
 - [ ] **Roadmap:** none.
 
-## perf-c19 (backlog C19: a world's unmanaged memory on mimalloc; ledger L39-L42)
+## perf-c19 (backlog C19: a world's unmanaged memory on mimalloc; ledger L39-L44)
 
 - [ ] **Decision record: mimalloc blocks for a world's unmanaged buffers** (`decisions.mdx` + `.zh.mdx`, beside the
       huge-page and growth records): entity records, entity rows, unmanaged columns, presence bits, change-tick
@@ -4087,12 +4087,25 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the Verlet neighbor lists, which grow with the rows, moved.
 - [ ] **Decision record: when a block is freed**: a block a resize, a trim or a dropped table replaces is retired, not
       freed, since a pass in flight may hold an address into it (a pinned array stayed alive for the GC); retired blocks
-      go when no pass runs (the last pass's end, an update, a type removal). A trim frees the retired blocks of 64 KiB or
-      more at once and leaves the small ones to the next update: a free costs mimalloc a look at its page, and a trim of
-      256 tables freeing 1,792 blocks of 512 B to 4 KiB was 1.25-1.57x the pinned heap's, whose arrays the GC collects
-      later. Dispose frees every block but the records' (handles still read them to find themselves stale), which the
-      owner's finalizer frees with a world never disposed. Considered: freeing at once (unsafe for passes in flight),
-      reference counts per block (a count per access).
+      go when no pass runs (the last pass's end, an update, a type removal). A trim frees nothing inside the call (owner,
+      L44): what it lets go waits for the next update or trim, and a trim frees what was retired before it, so a world
+      that trims without updating holds one trim's blocks at most. A free costs mimalloc a look at its page: freeing the
+      large blocks inside the trim made TrimExcess 1.28-1.73x the pinned heap's, whose arrays the GC collects later;
+      deferred, 0.71-0.79x. Dispose frees every block but the records' (handles still read them to find themselves
+      stale), which the owner's finalizer frees with a world never disposed. Considered: freeing at once (unsafe for
+      passes in flight), reference counts per block (a count per access).
+- [ ] **Decision record: freed memory stays mapped for a second** (`NativeBlocks.PurgeDelayMs`): mimalloc's purge delay
+      set to 1,000 ms (arenas 10 s) unless the process sets `MIMALLOC_PURGE_DELAY`. At the default 10 ms a disposed or
+      trimmed world's pages went back to the OS before the next world took them and every page faulted in again
+      (PageFaultBenchmark.Create 1M: 2,817 minor faults a round against the pinned heap's 954; Create 1.07-1.16x,
+      WorldCreate 1M 1.16x, FullCopyBenchmark.Grow 4M 1.30-1.47x). At 1 s: 0.41-0.79x the pinned heap's. Considered:
+      never purging (0.44-0.89x, but a trimmed world's memory would never go back), MADV_FREE instead of decommit
+      (0.68-0.87x). The memory goes back to the OS a second after it is freed, on the allocator's next call.
+- [ ] **Decision record: throw helpers on hot paths never carry NoInlining** (extend the existing rule's record, or add
+      one beside it): `NativeArray`'s range check called a NoInlining `ThrowIndex`, a call the JIT took to return; inside
+      a pair loop reading the neighbor's Entity it clobbered the caller-saved registers and the loop kept its column refs
+      on the stack (184-byte frame against 88; PairsBenchmark.GeneratedRows 1.14-1.21x, then 0.92-1.04x with
+      `[DoesNotReturn]` alone, as Entity.ThrowStale).
 - [ ] **Decision record: the entity record names its table by id** (`EntityMeta.Table`; `World.Tables`, `World.ByBits`
       by the same id; `World.HotFields`): a record on a native block holds no reference. What keeps the extra load off
       the hot paths: a handle's read goes record -> `ByBits[id]` -> column entry, as many dependent loads as record ->
