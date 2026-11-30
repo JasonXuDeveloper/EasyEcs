@@ -100,6 +100,24 @@ public class EmitBenchmark
         return count;
     }
 
+    /// <summary>ComponentThenScan's parallel pass alone: the rows stay on the cores that wrote them last time.</summary>
+    [Benchmark]
+    public int PendingOnly()
+    {
+        Strikes.Pending(_world);
+        return 0;
+    }
+
+    /// <summary>ComponentThenScan's serial scan alone: the rows stay in the caller's cache.</summary>
+    [Benchmark]
+    public int CollectOnly()
+    {
+        Strikes.Collect(_world, _collected);
+        int count = _collected.Count;
+        _collected.Clear();
+        return count;
+    }
+
     [Benchmark]
     public int ConcurrentQueue()
     {
