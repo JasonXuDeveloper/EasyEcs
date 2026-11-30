@@ -94,6 +94,13 @@ Run each once its lane has merged (the backlog marks them "owner, after code"):
 - Optional (microarch M3 candidate 9): if a wide fused walk ever drops on the M4 in the bench sync, run
   `bench --filter '*FusionBenchmark*'` with 8M rows to see the prefetcher's streams.
 
+- **Lane shape 4's Countdown (owner, L47), on an x86 machine with AVX-512 and hardware counters, not the M4.**
+  TimerWheel's Countdown rerun alone was slower than the emitted loop in all six rounds (+5.6..+15.3 %) although its
+  walk's loop is shorter (`docs/plans/designs/lane-kernel.md` "Shape 4"). Run
+  `perf stat -e cycles,instructions,ld_blocks_partial.address_alias,l2_rqsts.miss` over
+  `bench --filter '*TimerWheelBenchmark.Countdown*'` on e7ce5f2d (base) and on the work branch: more address aliases
+  on the branch confirms 4K aliasing, and the fix is then an offset between the walk's load and store columns.
+
 ## 6. Not on the M4
 
 - **SVE's PRFB**: the M4 has SVE in streaming mode only. The proof is the CI's `arm64` job (`ubuntu-24.04-arm`), run by

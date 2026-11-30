@@ -291,7 +291,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       and StepHelpers level, **TimerWheel's Countdown +5.6..+15.3 % in every round at AVX-512** (level in the A/B,
       -6..-9 % under SSE), cause not found: its walk's loop is shorter than the emitted one (13 against 15 instructions,
       the mask in a register), a variant with base's vector mask runs as head; the lead (an L2-bound loop issuing its
-      loads and stores in another order, 4K aliasing) needs counters this VM lacks. Gate green (full suite net10.0 / net11.0, the vector classes
+      loads and stores in another order, 4K aliasing) needs counters this VM lacks; owner (L47): merged, Countdown is checked on a machine with counters with the owner-m4 runs. Gate green (full suite net10.0 / net11.0, the vector classes
       under the three width settings, inlining.sh, agents.sh, build 0 warnings). Left, with causes (lane-kernel.md
       "Shape 4"): masks combined (Grade, Gate, Scenario's Move), `Maybe<T>`'s masks (4), Lowest's kept row.
       Next: float reductions (paired chains; a Fast sum's widths), then masks combined (a mask register through a lane
