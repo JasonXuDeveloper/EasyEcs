@@ -43,7 +43,9 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
 
 - [x] **`feat-lane4-rest`** merged 2026-11-09 (691ae22): the inlining fix (`MaskedRuns` out of line), G5, G7, G8, G15,
       G17, G18, G11 9c measured; G7's NaN sign is the JIT's choice (evidence in the test's comment).
-- [ ] **`feat-lane-kernel`** (owner, L29; `designs/lane-kernel.md`), three packages, merged in order D -> E -> F:
+- [x] **`feat-lane-kernel`** merged: D 227f62d9, E fe99f0e3, F e3743ce6, the size rule 37930073. The shapes F left
+      (select under one comparison, Min/Max against constants, 8-byte lanes, reductions such as Tally, the masked walk's
+      passing-bits constant) are `feat-lane-shapes` below. (owner, L29; `designs/lane-kernel.md`), three packages, merged in order D -> E -> F:
       **D** (`feat-lane-kernel` 05f91b47: flat jobs through `LaneKernel`, one NoInlining walk per run). Final A/B
       2026-11-16 (scratchpad kernelD2/cmp2/D.txt; head2 started under load 13.5): 56 level, 3 faster (Pow -10 %,
       FragmentsMove2 1,000 -6 %, EditMethodBodyIde -23 %), 4 slower: FragmentsIntegrateScalar 100k +10.6 %, VectorForms
@@ -246,6 +248,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       entity method back (page en + zh); GeneratedTextTests: empty methods 1 (an interceptor of LambdaPassTests), both
       parentheses kinds 0. A/B (PairLists, PairHalves, BattleServer Tick, two rounds; PairLists' Generated three more): no row slower
       in every round, 0 B; ForPairs and Reaches of the PairLists jobs compile to the same machine code as base (FullOpts).
+- [ ] **`feat-lane-shapes`** (owner, L33: shape by shape until each is level): the lane kernel for the shapes package F
+      left, one shape per hand-back, each kept only as a win or level at 0 B with nothing slower (lane-kernel.md).
 - [ ] **`feat-lane1-core`**: the first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
       merged and pushed before the next. What the lost run found (to rebuild or to record, not to re-research):
@@ -286,7 +290,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Benchmarks workflow (`tools/perf/sync-ci.sh`), .NET 11 as the headline runtime with .NET 10 as fallback,
       BenchmarkDotNet 0.15 made to run on .NET 11; net11.0 equals net10.0 within error on the headline worlds; no .NET
       11 API ships code (net11.md section 3). Open: the first CI `--site` run and its sync; D21's .NET 11 part.
-- [ ] **`feat-generated-text-2`** (owner, 2026-11-14, ledger L15): running on branch `feat-generated-text-2` (from
+- [x] **`feat-generated-text-2`** merged (packages A and B, 0da239ce; C-F through feat-lane-kernel) (owner, 2026-11-14, ledger L15): running on branch `feat-generated-text-2` (from
       b95fb459 + feat-ground-cells). **Package A handed back** (a-h and what a read of the output added): `Tidy` (the
       last pass of `Code.Aliased`) aliases every type a file names twice or more and drops the parentheses precedence
       does not need (the benchmark assembly's 16,999 method bodies IL-identical); Kernel / Loops: no temp before a
