@@ -599,6 +599,19 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// initializer sets it to (null when the job fills it itself). Singletons are resolved once per pass, not per
     /// entity; the caller's values are held by reference unless a parallel job copies them for its threads.
     /// </summary>
+    /// <summary>
+    /// The singletons a job holds by reference (<c>s1</c>, on one thread), as a lane walk's fold takes them: a running
+    /// total folded into its fields (SystemGenerator.Lanes.cs).
+    /// </summary>
+    private static List<Scoped> Singletons(ForEachModel method)
+    {
+        var singletons = new List<Scoped>();
+        for (int i = 0; i < method.Parameters.Length; i++)
+            if (!method.Parallel && method.Parameters[i] is { Kind: Symbols.ParamKind.Singleton } p)
+                singletons.Add(new($"s{i}", $"ref {p.Type} s{i}", $"ref s{i}"));
+        return singletons;
+    }
+
     private static (string Declaration, string? Initializer)? JobField(ForEachModel method, int i, string world)
     {
         var p = method.Parameters[i];
@@ -1099,7 +1112,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 // The masked words of a component only a flat loop takes run the method, and so do those whose loop
                 // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
                 if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && masked) sb.Append($"{indent}nint i = 0;\n");
-                else if (method.Simd is { } simd) EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start);
+                else if (method.Simd is { } simd) EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method));
                 if (method.Simd is { VectorTail: true }) { } // the tail took the last rows
                 else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
                 else sb.Append(method.Simd == null
