@@ -15,7 +15,8 @@ public record struct Push3(float X, float Y, float Z) : IComponent;
 public record struct Sag(float Value) : ISingletonComponent;
 public record struct Gait(int Value) : ISingletonComponent;
 
-/// <summary>Flat jobs (SystemGenerator.LaneStepOf): each one walk over Core's lane kernel, uniforms broadcast before its loop.</summary>
+/// <summary>Flat jobs (SystemGenerator.LaneStepOf): each one walk over Core's lane kernel, uniforms broadcast before its loop
+/// (Step and Ease: the ones of ++ and -- as a constant of the step).</summary>
 [EcsSystem]
 public ref struct LaneKernelSystem
 {
@@ -27,6 +28,8 @@ public ref struct LaneKernelSystem
     [ForEach] static void Fall(ref Rise r, in Lift l, in Sag g) => r.Value += (l.Value - g.Value) * g.Value + 0.5f;
     [ForEach] static void Pace(ref Tock t, in Tick k, in Gait s) => t.Value = t.Value * s.Value + (k.Value ^ s.Value);
     [ForEach] static void Sink(ref Glide2 p, in Push2 v, in Sag g) => p = new Glide2(p.X - v.X * g.Value, p.Y - v.Y * g.Value);
+    [ForEach] static void Step(ref Tock t, in Tick k) { t.Value++; t.Value += k.Value; }
+    [ForEach] static void Ease(ref Rise r, in Lift l) { r.Value--; r.Value *= l.Value; }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -41,6 +44,8 @@ public ref struct LaneKernelRows
     [ForEach(SimdMode = SimdMode.Off)] static void Fall(ref Rise r, in Lift l, in Sag g) => r.Value += (l.Value - g.Value) * g.Value + 0.5f;
     [ForEach(SimdMode = SimdMode.Off)] static void Pace(ref Tock t, in Tick k, in Gait s) => t.Value = t.Value * s.Value + (k.Value ^ s.Value);
     [ForEach(SimdMode = SimdMode.Off)] static void Sink(ref Glide2 p, in Push2 v, in Sag g) => p = new Glide2(p.X - v.X * g.Value, p.Y - v.Y * g.Value);
+    [ForEach(SimdMode = SimdMode.Off)] static void Step(ref Tock t, in Tick k) { t.Value++; t.Value += k.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Ease(ref Rise r, in Lift l) { r.Value--; r.Value *= l.Value; }
 }
 
 /// <summary>
@@ -60,7 +65,7 @@ public class LaneKernelTests
         using var world = new World();
         world.AddSystem<LaneKernelSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(8).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+        Assert.That(loops, Has.Length.EqualTo(10).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
         Assert.That(loops.Count(l => l.Contains(", flat,")), Is.EqualTo(3)); // Slide, Drift and Sink: lanes of whole rows
     }
 

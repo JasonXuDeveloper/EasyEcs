@@ -587,7 +587,9 @@ public class GeneratorTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         Assert.That(generated, Does.Contain("internal ref struct AJob0 : __IForEach_"), generated);  // per row
         Assert.That(generated, Does.Contain("internal ref struct BJob1 : global::EasyEcs.IForEachMasked<"), generated);
-        Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, "__Vec.LoadUnsafe").Count, Is.EqualTo(2), generated); // B only: its batch and masked forms (and their Vector512.LoadUnsafe)
+        // B only: a flat job (f.V++ adds a constant of ones), its batch and masked forms one walk over the lane kernel
+        Assert.That(generated, Does.Contain("LaneKernel.RunInlined(ref __lanes, rows);").And.Contain("LaneKernel.RunMasked(ref __lanes, pass, rows);"), generated);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, @"\.Load(Unsafe)?\(ref e").Count, Is.EqualTo(1), generated);
     }
 
     [Test]
@@ -599,8 +601,8 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t)).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("var __c1_0 = __Vec.LoadUnsafe(ref e1, (nuint)i);"), generated);
-        Assert.That(generated, Does.Not.Contain("__c2_0"), generated);
+        Assert.That(generated, Does.Contain("var __c1_0 = LF.Load(ref e1, i);"), generated); // a flat job: the lane kernel's walk
+        Assert.That(generated, Does.Not.Contain("__c2_0").And.Not.Contain("e2 = ref"), generated);
     }
 
     // Each field alike (field i of every component to field i, the same operations): the columns as flat lanes.
@@ -664,7 +666,7 @@ public class GeneratorTests
         Assert.That(reasons.Count(r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged), Is.EqualTo(1)); // O
         Assert.That(reasons.Count(r => r == IncrementalStepRunReason.Modified), Is.EqualTo(1));                                      // S
         string generated = driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\""));
-        Assert.That(generated, Does.Contain("ForEachMaskedParallel<").And.Contain("__Vec.LoadUnsafe"));
+        Assert.That(generated, Does.Contain("ForEachMaskedParallel<").And.Contain("LaneKernel.RunInlined(ref __lanes, rows)"));
     }
 
     // Maybe<T>: HasValue is a lane mask of the presence bits, Value's fields are lanes of the run's optional column; a
