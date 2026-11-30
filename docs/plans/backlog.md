@@ -784,11 +784,35 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       0.98, 1.22, 1.02, 0.89) and with counters in BDN (4,977 / 5,233 against 5,259 / 5,150): a wide work (more than
       99 % of runs) whose wide and alone costs (4.5, 5.7 us) are close. What is left of Sum 10k past its serial pass
       (about 100 ns): Match, SmallPass's walk, Cut's per-table filters and two chunk walks.
-- [ ] **C0g. ComponentThenScan 100k and its serial scan**: the parallel pass writes PendingHit on the helpers' cores
+- [x] **C0g. ComponentThenScan 100k and its serial scan**: the parallel pass writes PendingHit on the helpers' cores
       and the serial scan then reads every line from them (parts 36 + 88 us, whole 200-270 us); CollectOnly alone
       1.00 / 1.17 / 1.09 of 2ef8d8fd. Settle CollectOnly in more rounds (a real slowdown of the serial row walk becomes
       the item), and measure what the scan pays for lines another core wrote (a chunk order kept per core across passes
       would leave them where the next pass reads them). Sonnet for the rounds.
+      **Done (perf-c0g): no slowdown, no code change; the cause is not who wrote the lines.** PendingOnly / CollectOnly
+      are now rows of EmitBenchmark. (1) CollectOnly, 2ef8d8fd / head 920ad1d2 (C19 in), default job, four rounds in
+      alternated order: 100k 0.99, 0.98, 0.96, 0.96; 10k 1.02, 0.98, 1.01, 1.07: the serial row walk did not slow down.
+      ComponentThenScan 100k 0.87, 0.94, 0.95, 0.81 and 10k 0.69-0.86, PendingOnly 100k 0.63-0.69: head is faster.
+      (2) A probe of the case (scratch driver, the counters inside the runner, medians past 4 s of tier-up) splits the
+      whole tick at head: pass 55-60 us (17-23 us alone), scan 101-108 us (45 us alone). The scan pays the same 105-112
+      us when the caller runs the pass itself serially: its 1.2 MB of PendingHit rows plus the 600 KB list outgrow the
+      caller's 2 MiB L2 once any pass has touched the 1.6 MB of Attack and Aim, and it reads them at one core's
+      bandwidth from outside its L2, whether the L3 or another core holds them. No chunk order changes that: the
+      reader is one core. The pass pays 30-35 us of its excess for the scan's length: the helpers spin 100 us
+      (Workers.SpinTicks, D125), the scan takes 105 us, so every tick wakes parked helpers; with a 1 ms spin the pass
+      drops to 32-35 us in the whole tick (D125 measured that trade: longer spins cost CPU per tick and the battle
+      server a few percent). (3) The chunk order kept per core (one cursor per participant, a helper thread's number
+      fixing its share, then stealing the others' in turn; TBB's affinity partitioner, D125's "Considered") cut chunk
+      moves from 10.6 to 4.3 of 16 per run (1.9 with the long spin) but left the whole tick level (pass 57 / 56 us).
+      A/B head / affinity, default job, two rounds alternated: wins where a light pass's share fits a core's L2 and
+      the pass runs again (PendingOnly 100k 0.79, 0.82; ChunkSize Light 100k 0.82, 0.81; Light 1k 0.94, 0.90), losses
+      in both rounds past max(3 %, spread) where rows are heavy or uneven (ChunkSize Heavy 1k 1.13, 1.10; Uneven 1k
+      1.08, 1.05; Uneven 1M 1.07, 1.04; PendingOnly 10k 1.05, 1.04; ParallelPass Tick 1.27, 1.05), ComponentThenScan
+      100k 1.14 / 0.81: D125's verdict again, not shipped. A variant keeping shares only for passes moving at least 4
+      bytes per ns of a row's measured time whose rows outgrow half an L2 and fit one per thread was built (scratchpad
+      homes-gated.patch, not committed) and its rounds were cut off before a result: it is the one open idea, worth a
+      round on a quiet machine before anyone retries this; the rest of the gap is the hardware (one core's bandwidth)
+      and D125's spin trade.
 
 - [x] **C1. `RemoveTypes` roots the removed types** (`core.md` §1): `_orderRequests`, `_tileSteps`, `PairState`'s
       clusters and lists, `_columnSpares` survive `ForgetTypes`; `Mentions` ignores `_orderRequests`, so a reused bit
