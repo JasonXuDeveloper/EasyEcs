@@ -214,8 +214,8 @@ Parallel/ParallelSystemsBenchmark.cs  ParallelSystems (Measure)
 Parameters/AccumulateBenchmark.cs    an [Accumulate] total through Reduce<T>, serial and parallel, against the singleton
                                      added to row by row
 Parameters/DrainBenchmark.cs         a [Drain] pass against the hand-written walk and Clear of Emitted<T>
-Parameters/EmitBenchmark.cs          Emit<T> in parallel and on one thread against a component scanned after, a
-                                     ConcurrentQueue and an Interlocked cursor
+Parameters/EmitBenchmark.cs          Emit<T> in parallel and on one thread against a component scanned after (and its two
+                                     passes alone: PendingOnly, CollectOnly), a ConcurrentQueue and an Interlocked cursor
 Parameters/EntityRandomBenchmark.cs  EntityRandom against Philox and the generators it was chosen over
 Parameters/HistogramBenchmark.cs     keyed reductions
 Parameters/MaybeBenchmark.cs         ReadOnlyMaybe<T> against two methods
