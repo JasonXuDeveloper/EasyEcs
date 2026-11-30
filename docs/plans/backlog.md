@@ -250,17 +250,19 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       in every round, 0 B; ForPairs and Reaches of the PairLists jobs compile to the same machine code as base (FullOpts).
 - [ ] **`feat-lane-shapes`** (owner, L33: shape by shape until each is level): the lane kernel for the shapes package F
       left, one shape per hand-back, each kept only as a win or level at 0 B with nothing slower (lane-kernel.md).
-- [ ] **`feat-lane1-core`**: the first run (from 3315196) was **lost with its container on 2026-11-09** before any
+- [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
+      C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
       merged and pushed before the next. What the lost run found (to rebuild or to record, not to re-research):
       - C11 dropped: both variants lose (Runner 1000 10.3 -> 16.4 us, ChunkSize Light 100k 18.1 -> 22.2 us,
         SumParallelReduce 6.0 -> 8.1 us): noise in "summed thread time x the last probe's ratio" sends passes to runs
         alone, and costs taken from runs alone cut light passes into fewer, longer chunks. One variant (base chunk
         sizing, probes alone decide) was never measured.
-      - C12 keep: QueryTick 0.46-0.52x of base; untracked queries equal base's generated code. Rebuild.
+      - C12 keep: QueryTick 0.46-0.52x of base; untracked queries equal base's generated code. Rebuilt (C12 below).
       - C13 dropped: the Tier1 listing shows the walk state round-tripping through the stack per row in base and
         head; the id load is not on that chain, and the mode test lengthens the loop (QueryWrite 1.21x).
-      - C14 keep: LateHoles Move2 0.79-0.84x, Move3 0.82-0.92x, Step 100k 0.86-0.89x, 0 B. Rebuild.
+      - C14 keep: LateHoles Move2 0.79-0.84x, Move3 0.82-0.92x, Step 100k 0.86-0.89x, 0 B. Rebuilt: its masked half was
+        already in base, the batch half a wash (C14 below).
       - C15 dropped: CleanupBenchmark 105.6 -> 133.5 us; the release pass tests all 10k rows' bits and every freed
         entity leaves a hole the pass end fills from the tail (destroy 53 -> 29 us, release 32 -> 76 us).
       - C16 unconfirmed: store step fine (FullCopy Grow 0.95-0.97x), ColdCreate PerEntity 1.14-1.33x on a noisy
