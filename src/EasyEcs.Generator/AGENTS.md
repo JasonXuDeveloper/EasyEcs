@@ -440,8 +440,18 @@ method's body produced, so no symbol is bound again. A job is flat when:
   (`LF.Create(0.5f)`) is a local `__kN` of the walk, broadcast before its loop too: written in place it stays in a
   register only where the JIT's CSE takes it, and where it does not each vector reloads it from memory (Haul's walk
   under SSE4.1: a fourth load per vector, 1.06-1.12x the emitted loop at 1,000 rows);
-- nothing else of `Code`: no bail, reduction (`Restore` / `Fold` / `Chains`), structural change, record or vector
-  tail, gather, draw, prefetch, streamed column, wide component, statics, pair mode, narrow index or cold branch;
+- a reduction (`Code.Fold`) only of a whole run's rows into int accumulators or long ones (int lanes widened:
+  `LI.WidenLower<LL>`, the walk's `LL` the long lanes of its width), written as sums, Min / Max into an accumulator
+  and a sum under one equality (`var __m0 = Equals(x, y)` used once by `ConditionalSelect(__m0, a + v, a)`:
+  `LI.AddWhereEqual`, the masked add; through a mask local or `SelectEqual` the add is blended); its identity and
+  accumulators (`Reduction`) are declared before the walk's loop, its fold (lanes summed, Min / Max lane by lane)
+  follows it, into the run's `Reduce<T>` (`l1`) or a singleton's running total (`s1`), which the walk's struct holds
+  by reference; a width folds only when its loop ran (`if (i >= end) return;`, the emitted loops' guard). Float
+  reductions (`Chains`: their paired loops), a kept row (its fold reads the run's entities), counters and a masked
+  word's reduction keep the loops; integer sums wrap and Min / Max of ints take any order, so the third width
+  changes no result;
+- nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
+  wide component, statics, pair mode, narrow index or cold branch;
 - the walk declares at most `InlinedLocals` IL locals (it inlines once per width: into `LaneKernel.Walk` for a whole run,
   into the runner's walk over words for a masked word).
 

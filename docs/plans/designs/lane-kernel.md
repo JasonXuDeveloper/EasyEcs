@@ -737,6 +737,89 @@ select under one comparison and Min / Max against constants (of the 20). The loa
 operation (above) is a Core question for any shape: a step of `V`-typed operations, or the lane types' operators
 taking the load, measured on a job of int multiplies under SSE.
 
+### Shape 3: integer reductions (branch feat-lane-shapes-reduce, 503a092c + 2db83bd6)
+
+**Why the study's Tally was slower** (package F: TallyTyped / TallyGenerated 1.15-1.29x at 100,000 rows; Tier1,
+`$S/shapes3/asm/tally.log`). With `AddWhereEqual` the loop is the emitted one but for its constants: the study's walk
+wrote `LI.One`, `LI.Create(1)` and `LI.Create(0)` in the loop, and the JIT folded each into its operation as an
+embedded broadcast from memory (`vpaddd zmm0, zmm0, dword ptr [reloc] {1to16}`, `vpandd zmm6, zmm5, [reloc] {1to16}`):
+three loads a vector where the emitted loop's one load and two registers bound it. Declared before the loop (`__kN`,
+what the generator's walks already do, package F "Constants"), the study's loop is the emitted one instruction for
+instruction (`vpaddd zmm0, zmm0, zmm4; vpandd; vptestnmd k1; vpaddd zmm1 {k1}; vpminsd; vpmaxsd`), and TallyTyped runs
+6.36 us against TallyGenerated's 6.69 (`tally2.log`, one in-process round). No Core form was missing.
+
+**The form.** A whole run's reduction of int accumulators, or of long ones a sum widens int lanes into, is a walk:
+its identity and accumulators declared before the loop (`var __id1 = Tally.Identity; var __a1_0 = LI.Create(__id1.Count);`,
+long ones `LL.Create`), its step the emitted loop's (`LI.WidenLower<LL>(c)`, `LI.Min(acc, c)`, and the conditional sum
+`var __m0 = Equals(x, y)` + `ConditionalSelect(__m0, acc + v, acc)` as `LI.AddWhereEqual(acc, v, x, y)`), its fold after
+the loop (`LI.Sum`, Min / Max lane by lane through `LI.Element`) into the run's `Reduce<T>` local or the singleton's
+running total, which `__Lanes` holds by reference (`public ref Reduce<Tally> l1;`, `l1 = ref l1` in Execute): no
+write-back, and the call per run keeps taking the job by value. A width folds only when its loop ran
+(`if (i >= end) return;`), as the emitted loops' guard. Core: `ILaneWalk4.Walk<LF, LI, LL, M>` (every walk names
+`LL`, the long lanes of its width) and `ILane.WidenLower / WidenUpper<TWide>`. Bit for bit: integer sums wrap and Min /
+Max of ints take any order, so the third width (128 bits after 512 and 256) and its fold change no result.
+
+**What moved.** 14 walks of the benchmark project: KernelBenchmark's Tally and Wealth, AccessBenchmark's four Sum
+systems (a singleton's running total), ReduceBenchmark's SumSerial / SumParallel / SumParallelGenerated,
+AccumulateBenchmark's PurseTotals (AddByHand, Add, AddParallel). Tally's walk keeps one call per run (its lane
+operations past `InlinedWalkOperations`); the widened sums inline into their runners. Tier1 (`$S/shapes3/asm/wealth-*.asm`):
+Wealth's 512-bit loop is base's (`vpmovsxdq; vpaddq` twice), no lane call left; the identity's getter is called once per
+width that runs, as base's.
+
+**What stays, and why** (the census' 25 less the 14): 8 interleave (a component of several fields: the lane kernel has
+no deinterleaving form); float reductions keep their paired chains (`Code.Chains`: Spread's Min / Max, Energy's sum
+under FloatMode.Fast): the walk needs the two-accumulator loop, and a float sum's association is the emitted loops'
+only on their widths (512, then `Vector<T>`'s), not with a 128-bit width after 256; Survey and Cycle count a comparison
+(`acc - mask`) and select under it, KernelBenchmark's Lowest keeps a row (`LessThan`, the lanes' indices, a fold reading
+the run's entities): the next shape's comparisons and selects.
+
+**A/B** (`$S/shapes3/ab/ab.sh`, base dfa3d938, head 9f130257; three rounds, order alternating, KernelBenchmark's Tally
+and Wealth rows, LaneKernelBenchmark's Tally rows, AccessBenchmark's Tracked / Untracked rows, ReduceBenchmark's
+SumSerial / SumParallelReduce / SumParallelGenerated, AccumulateBenchmark, BattleServer, WorldSimulation; default and
+`DOTNET_EnableAVX2=0`; `ab/ab.txt`). 82 rows (41 a setting), 0 B on both sides; none slower in every round past
+max(3 %, base's spread). Faster: default ReduceBenchmark SumParallelReduce 100,000 (-8.1 / -4.4 / -6.9 %, a moved
+job) and SumSerialRef 1,000 (-7.5 / -6.8 / -9.8 %, code unchanged). The machine was noisy (base spreads to 22 %);
+the moved jobs' rows level, e.g. default TallyGenerated 100,000 +2.1 / +2.6 / +15.5 % (spread 3.1), WealthGenerated
+1,000 -3.0 / -0.6 / +4.1 %, Accumulated 100,000 +8.9 / -2.2 / +4.1 % (one in-process pair, `asm/acc.txt`: 8.36 against
+8.05 us, the same 512-bit loop, `asm/acc-*.asm`). Three rows leaned slower without passing the bar: SSE
+WealthGenerated 100,000 (+5.1 / +3.3 / +4.5 %, spread 4.5), LaneKernelBenchmark TallyGenerated 37 (default +5.0 /
++5.8 / -1.5, SSE +11.2 / +2.6 / +5.4 %). Rerun alone (`ab/ab2.sh`, KernelBenchmark's WealthGenerated and
+LaneKernelBenchmark's TallyGenerated, three rounds, `ab/ab2.txt`): all level; still leaning at the smallest runs
+(TallyGenerated 37: default +5.2 / +10.7 / +1.8, SSE +5.9 / +3.4 / +9.2 %, spreads 6.6 and 3.8; WealthGenerated
+1,000: +5.6 / +2.8 / +3.9, SSE +5.0 / +12.9 / +3.8 %), level at 100,000 (SSE WealthGenerated +2.2 / +8.7 / -0.3 %).
+Tier1 under `DOTNET_EnableAVX2=0` (`asm/wsse-*.asm`): Wealth's 128-bit loop is base's instruction for instruction
+(`vpmovsxdq; vpaddq; vpsrldq; vpmovsxdq; vpaddq`). What a 37-row run of Tally pays is the call per run (its walk is
+past `InlinedWalkOperations` once the fold's operations count) and the 128-bit width's identity and fold for its one
+vector against base's four rows through the method. **Tried:** counting only the step's operations, so Tally's walk
+is inlined into the runner (`ab/ab3.sh`, base 9f130257 against that, three rounds, `ab/ab3.txt`): 37 rows -1.6 /
+-0.9 / -0.5 % (SSE -3.2 / -6.0 / -0.1 %), but SSE LaneKernelBenchmark TallyGenerated 100,000 slower in every round
+(+6.4 / +3.7 / +4.5 %, spread 3.4): dropped, the fold counts. Ships: level at 0 B.
+
+**Proof.** LaneKernelTests' ReductionsMatchTheMethodBitForBit (a `Reduce<T>` of a count, a sum under a condition, a Min
+and a Max of ints; a long sum of ints; a singleton's running totals) against SimdMode.Off at every length to 70, 255,
+1,000, 1,021, with masked words, three updates; ReductionsTakeTheLaneKernel reads the schedule. The full suite on
+net10.0 and net11.0 (4,761 passed each); the vector-loop classes (and ReduceTests, AccumulateTests) under
+`DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`, `DOTNET_EnableHWIntrinsic=0` on both (`$S/shapes3/gate.sh`,
+`gate.log`); the solution's Release build at 0 warnings; `tools/perf/inlining.sh` over KernelBenchmark,
+AccessBenchmark, ReduceBenchmark, AccumulateBenchmark, LaneKernelBenchmark, WorldSimulation, BattleServer: every job
+inlined (`inl.log`); GeneratedTextTests unchanged (its corpus has no lane walk of a reduction).
+
+**SSE4.1 alone** (`DOTNET_EnableAVX=0`, outside the A/B's settings; one in-process round each, `asm/sse0-*`):
+KernelBenchmark's TallyGenerated 34.1 -> 18.6 us at 100,000 rows, 332 -> 213 ns at 1,000. The emitted
+`Vector<T>` loop's one select is `Interleaved.Select`'s xor form (package E: the blend's XMM0 mask cost a store and
+reload a vector where an accumulator sat in XMM0), four operations on the conditional sum's loop-carried chain; the
+walk's `AddWhereEqual` is `Vector128.ConditionalSelect`, and in the walk's own method (its call per run) the
+comparison is computed straight into XMM0 (`pand xmm0, xmm5; pcmpeqd xmm0, xmm7; paddd xmm7, xmm6; pblendvb xmm2,
+xmm7`): no store and reload, two operations on the chain (`asm/tally-sse-base.asm`, `asm/tally-sse-head.asm`). The
+xor form stays right for the emitted loops, where the runner's allocator did put a carried value in XMM0.
+
+**Next shape.** The select under one comparison and Min / Max against constants (the census' 20, with Survey's and
+Cycle's counts and selects under a comparison, Lowest's kept row); then float reductions: the walk's paired loop for
+`Chains` (Spread's Min / Max take any order), and for a FloatMode.Fast sum (Energy) a width chain of the emitted
+loops' widths (512, then `Vector<T>`'s), since a 128-bit width after 256 adds its rows in another order. The lane
+struct's unfolded load under SSE (shape 2) did not show in these walks: Wealth's and Tally's loads are a `vmovups` in
+base too (their values feed two operations).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

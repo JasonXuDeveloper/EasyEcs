@@ -47,12 +47,14 @@ public sealed partial class SystemGenerator
     /// counted (<see cref="Locals"/>) but are not split further: no form of the generator's has one.
     /// </summary>
     private static void EmitLoops(StringBuilder sb, StringBuilder members, Kernel.Code simd, string[] components, string indent, string call,
-        bool masked, string? rows, IReadOnlyList<Scoped> scope, int start)
+        bool masked, string? rows, IReadOnlyList<Scoped> scope, int start, IReadOnlyList<Scoped>? singletons = null)
     {
-        // A flat job: one step over Core's lane types, the widths and masked words Core's (SystemGenerator.Lanes.cs).
-        if (LaneStepOf(simd) is { } step && (!masked || step.Masked))
+        // A flat job: one step over Core's lane types, the widths and masked words Core's (SystemGenerator.Lanes.cs); a
+        // reduction's walk holds the partial results it folds into by reference: the run's locals, the job's singletons.
+        var targets = singletons == null ? scope : scope.Concat(singletons).ToList();
+        if (LaneStepOf(simd) is { } step && (!masked || step.Masked) && (step.Targets ?? []).All(t => targets.Any(s => s.Name == t)))
         {
-            EmitLanes(sb, members, step, simd, components, indent, masked);
+            EmitLanes(sb, members, step, simd, components, indent, masked, targets);
             return;
         }
         var flat = masked ? null : simd.Flat;
