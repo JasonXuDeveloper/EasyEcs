@@ -770,6 +770,30 @@ public class GeneratorTests
         Assert.That(walk.Substring(loop), Does.Contain("__k0").And.Contain("__k1").And.Not.Contain("LF.Create("), generated); // each constant once
     }
 
+    // A select under one comparison is the lane types' fused member (its mask stays a mask register at AVX-512); a mask
+    // local used twice is the comparison again at each use, an operand written before its last use copied first; Min /
+    // Max against a float literal are x86's minps / maxps with its broadcast first (MinConstant); masks combined, and a float >= (not the negation of a <
+    // where a lane is NaN), keep the emitted loops (lane-kernel.md, shape 4).
+    [TestCase("[ForEach] static void A(ref P p) => p.V = p.V > 0 ? p.V - 1 : 30;", "LI.Keep<M>(pass, LI.SelectGreaterThan(__c1_0, __k0, __c1_0 - __k1, __k2), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V < h.V ? 0f : f.V;", "LF.Keep<M>(passF, LF.SelectGreaterThan(__c2_0, __c1_0, __k0, __c1_0), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref P p, in Q q) { if (p.V != q.V) p.V = q.V; }", "__c1_0 = LI.SelectEqual(__c1_0, __c2_0, __c1_0, __c2_0);")]
+    [TestCase("[ForEach] static void A(ref P p, ref F f) { p.V--; if (p.V <= 0) { p.V = 3; f.V *= 0.5f; } }", "__c2_0 = LI.As<LF, float>(LI.SelectGreaterThan(__m0o0, __k1, LF.As<LI, int>(__c2_0), LF.As<LI, int>(__c2_0 * __k3)));")]
+    [TestCase("[ForEach] static void A(ref P p, ref F f) { if (p.V <= 0) { p.V = 100; f.V += 1f; } }", "var __m0o0 = __c1_0;\n                    __c1_0 = LI.SelectGreaterThan(__m0o0, __k0, __c1_0, __k1);")]
+    [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = System.Math.Max(System.Math.Min(f.V + h.V, 10f), -10f);", "LF.MaxConstant(LF.MinConstant(__c1_0 + __c2_0, __k0), __k1)")]
+    [TestCase("[ForEach] static void A(ref F f) => f.V = System.MathF.Sqrt(f.V);", "LF.Sqrt(__c1_0)")]
+    [TestCase("[ForEach] static void A(ref F f, in H h) { if (f.V < 0f || f.V > 10f) f.V = h.V; }", null)]
+    [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V >= h.V ? 0f : f.V;", null)]
+    public void ASelectUnderOneComparisonIsTheFusedMember(string members, string step)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, $"[EcsSystem] public ref struct S {{ {members} }}"), out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        if (step == null)
+            Assert.That(generated, Does.Not.Contain("ILaneWalk4.Walk<LF, LI, LL, M>").And.Contain("ConditionalSelect("), generated);
+        else
+            Assert.That(generated, Does.Contain("ILaneWalk4.Walk<LF, LI, LL, M>").And.Contain(step), generated);
+    }
+
     // The runner inlines a whole run's walk (LaneKernel.RunInlined) of at most 16 lane operations over at most 6 components,
     // and calls the larger ones once per run (LaneKernel.Run): its three call sites of Execute take three widths of the
     // walk each, and past that edge the runner reaches the JIT's 512 locals (lane-kernel.md, package F, "The call per run").
@@ -1034,7 +1058,8 @@ public class GeneratorTests
 
     // A reduction: one accumulator per lane and field from T.Identity, each field folded on its own into the run's
     // partial result (T.Combine combines field by field): a sum as the lanes' horizontal sum, a Min / Max in lane order,
-    // with no call of Combine per lane.
+    // with no call of Combine per lane. A whole run walks the lane kernel (the sum under a comparison the masked add,
+    // AddWhereGreaterThan); a masked word keeps its loops.
     [Test]
     public void AReductionFoldsEachFieldOnItsOwn()
     {
@@ -1044,11 +1069,12 @@ public class GeneratorTests
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         Assert.That(generated, Does.Contain("var __id1 = __Count.Identity;")
-            .And.Contain("var __a1_0 = __Vec.Create<int>(__id1.N);")
-            .And.Contain("var __a1_1 = __Vec.Create<int>(__id1.Low);")
-            .And.Contain("__a1_0 = __Interleaved.Select(__m0, __a1_0 + __c1_0, __a1_0);")
-            .And.Contain("__a1_1 = __Vec.Min(__a1_1, __c1_0);")
-            .And.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));")
+            .And.Contain("var __a1_0 = LI.Create(__id1.N);")
+            .And.Contain("var __a1_1 = LI.Create(__id1.Low);")
+            .And.Contain("__a1_0 = LI.AddWhereGreaterThan(__a1_0, __c1_0, __c1_0, __k0);")
+            .And.Contain("__a1_1 = LI.Min(__a1_1, __c1_0);")
+            .And.Contain("l1.Value.N = unchecked((int)(l1.Value.N + LI.Sum(__a1_0)));")
+            .And.Contain("for (int __j = 0; __j < LI.Count; __j++) l1.Value.Low = __Math.Min(l1.Value.Low, LI.Element(__a1_1, __j));")
             .And.Contain("for (int __j = 0; __j < __Vec_int.Count; __j++) l1.Value.Low = __Math.Min(l1.Value.Low, __a1_1[__j]);")
             .And.Not.Contain("Combine(__v)"), generated);
         // In a masked word each write of an accumulator leaves the lanes that do not pass as they were: no select after.
