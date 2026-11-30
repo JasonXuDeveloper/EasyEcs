@@ -3837,6 +3837,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       components' fields) also runs its rows left after the widest vector at 256 and 128 bits; the generated file of
       such a method is about half as long. Only if the A/B is level or better.
 
+## feat-lane-shapes (owner L33: the lane kernel's shapes after package F; one section per shape that ships)
+
+- [ ] **Shape 1, `++` / `--`** (branch feat-lane-shapes-step): the vector-loop guide page's "what makes a job flat"
+      (feat-lane-kernel's item) gains "a counter's `++` or `--`"; the decision record of the lane kernel names it with
+      the literals among the constants. No changelog line of its own: the same machine code as the emitted loops at
+      512 and 256 bits, plus the 128-bit width for the rows a 256-bit vector leaves (feat-lane-kernel's Performance line
+      covers it). A/B numbers: lane-kernel.md, "feat-lane-shapes".
+
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
 - **Causes, traced in loaded runs** (4 copies of AllocationTests + NeighborTests at once, AVX-512 off; an
