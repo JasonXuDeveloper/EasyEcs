@@ -48,6 +48,20 @@ public ref struct LaneKernelRows
     [ForEach(SimdMode = SimdMode.Off)] static void Ease(ref Rise r, in Lift l) { r.Value--; r.Value *= l.Value; }
 }
 
+/// <summary>[ForEach] methods outside systems taking a value: the uniform read through the value's local of the setup.</summary>
+public static class LaneKernelPasses
+{
+    [ForEach] static void Scale(ref Rise r, in Lift l, float by) => r.Value = r.Value * by + l.Value;
+    [ForEach] static void Raise(ref Tock t, in Tick k, int by) => t.Value += k.Value * by + 1;
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+public static class LaneKernelPassRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Scale(ref Rise r, in Lift l, float by) => r.Value = r.Value * by + l.Value;
+    [ForEach(SimdMode = SimdMode.Off)] static void Raise(ref Tock t, in Tick k, int by) => t.Value += k.Value * by + 1;
+}
+
 /// <summary>
 /// The lane kernel's flat jobs against the methods row by row, bit for bit: every length to past a 512-bit vector's
 /// tails, long runs, NaN (any NaN as one) and the zeros, and masked words (rows whose read component is disabled); a singleton's value
@@ -89,6 +103,31 @@ public class LaneKernelTests
                 scalar.Update();
             }
             Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), $"{count} rows{(holes ? ", masked words" : "")}");
+        }
+    }
+
+    // A parameter's value as the walk's uniform (its local of the setup read as the job's field): entry points and
+    // lambda passes against the methods row by row, a new value each run, NaN and infinity among them.
+    [TestCaseSource(nameof(Lengths))]
+    public void ValuesOfARunMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), lambda = Make(count, holes), scalar = Make(count, holes);
+            for (int round = 0; round < 3; round++)
+            {
+                float by = round switch { 0 => 0.75f, 1 => float.NaN, _ => float.PositiveInfinity };
+                int step = 3 - round * 7;
+                LaneKernelPasses.Scale(vector, by);
+                LaneKernelPasses.Raise(vector, step);
+                lambda.ForEach(by, static (ref Rise r, in Lift l, float x) => r.Value = r.Value * x + l.Value);
+                lambda.ForEach(step, static (ref Tock t, in Tick k, int x) => t.Value += k.Value * x + 1);
+                LaneKernelPassRows.Scale(scalar, by);
+                LaneKernelPassRows.Raise(scalar, step);
+            }
+            string expected = Columns(scalar), where = $"{count} rows{(holes ? ", masked words" : "")}";
+            Assert.That(Columns(vector), Is.EqualTo(expected), where);
+            Assert.That(Columns(lambda), Is.EqualTo(expected), where + ", lambda passes");
         }
     }
 

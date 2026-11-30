@@ -688,6 +688,55 @@ job inlined.
 local's value as the uniform's is form 1 again), then reductions (25 jobs; the walk's accumulators and the copy
 written back, `AddWhereEqual`), then the select under one comparison and Min / Max against constants (of the 20).
 
+### Shape 2: a parameter's value through its setup local (branch feat-lane-shapes-uniform, 9f5d1c1e)
+
+**The form.** A value parameter is a local of the setup (`var __p2 = x2;`, Kernel.Make) its broadcast reads
+(`Create<float>(__p2)`); `UniformNames` refused the uniform because its value named `__p2`. `AliasLine` now reads
+that local as it reads a singleton's `ref readonly` alias: the uniform's value is the job's field (`__u0 = x2` in
+Execute), which is what the emitted loop's broadcast reads once `Unheld` drops the local. A step that names such a local
+itself keeps the loops (it has no value in the walk). Bit for bit by construction: the same scalar broadcast. Exactly
+the census' 7 jobs move (lane jobs of the benchmark project 104 -> 111): InlineArrayBenchmark's SpectrumGenerated
+(flat, 8 fields), Healing.Scaled (LambdaPassBenchmark's VectorMethod, whole runs inlined and masked words), the lambda
+pass of VectorLambda and LambdaFusionBenchmark's four lambda passes; no other file of the generated text changes. The
+SystemGenerator's text 2,963,297 -> 2,956,771 bytes (52,360 -> 52,270 lines); Healing's file 7,884 -> 5,983 bytes.
+GeneratedTextTests unchanged.
+
+**Tier1** (`$S/shapes2/asm`, Healing.Scaled's and VectorLambda's runners, `World:Masked`). Default: the 512- and
+256-bit loops hold base's instructions with the uniform a register broadcast before each loop, plus the 128-bit width;
+the masked path's constant now broadcast before its loop (base reloaded it in the loop at 512 bits). Under
+`DOTNET_EnableAVX2=0` the loop is base's but for one instruction: the Regen column's load is a `vmovups` of its own
+where base folded it into `vpmulld`'s operand (9 instructions a vector against 8; both loops aligned, two 32-byte
+chunks each). The lane types wrap the vector in a struct (`Lane128<T>.Load` returns `new(Vector128.LoadUnsafe(...))`),
+and the JIT does not contain a load through it: writing the load at its one use in the step (`LI.Load(ref e2, i) *
+__u0`, an experiment in `$S/shapes2/ab/exp`) leaves the same listing. A Core form, not this shape's: the walk of every
+lane job loads this way (shape 1's listings too).
+
+**A/B** (`$S/shapes2/ab/ab.sh`, base f025ee5c, head 9f5d1c1e; three rounds, order alternating, InlineArrayBenchmark,
+LambdaPassBenchmark, LambdaFusionBenchmark, BattleServer, WorldSimulation; default and `DOTNET_EnableAVX2=0`;
+`ab/ab.txt`). 86 rows (43 a setting), 0 B on both sides. Past the bar only rows whose code did not change: default
+LambdaPass ScalarMethod 1,000 (Healing.Divided) +5.3 / +8.5 / +7.5 %, SSE SpectrumHandWritten 100,000 +6.2 / +3.1 /
++7.2 % (and faster: SSE SpectrumHandWritten 1,000, LambdaFusion Fused 10,000 MovementParallel). The moved jobs' rows
+level: SpectrumGenerated -3.0 / -6.1 / -2.8 % (1,000) and -1.7 / -1.3 / -1.9 % (100,000), VectorLambda 1,000 +16.2 /
++13.4 / -0.4 %, VectorMethod 100,000 +7.4 / +9.4 / +4.5 % (spread 4.9), LambdaFusion's rows within their spreads (8M
+rows: 9-30 %). Rerun alone (`ab/ab2.sh`: LambdaPassBenchmark and InlineArray's Spectrum rows, three rounds,
+`ab/ab2.txt`): all level but SSE VectorLambda 100,000 +8.7 / +6.1 / +5.6 %, level in the first run (+9.5 / -2.4 /
+-2.2); rerun alone again (`ab/ab3.sh`, SSE, LambdaPass's vector rows, `ab/ab3.txt`): -3.6 / -2.3 / +1.0 %, level.
+SSE VectorLambda 1,000 leans slower in each run without passing the bar (+6.0 / -8.8 / +0.3, +3.3 / +2.5 / +3.4,
++4.4 / +2.9 / +6.2 %; about 6 ns of 180): the unfolded load above. Ships: level at 0 B.
+
+**Proof.** LaneKernelTests' ValuesOfARunMatchTheMethodBitForBit: entry points (`LaneKernelPasses`, a float and an int
+value) and lambda passes against SimdMode.Off at every length to 70, 255, 1,000, 1,021, masked words, a new value each
+run (NaN, infinity); GeneratorTests' AValueOfTheRunIsALaneWalksUniform reads `__u0 = x2` and no `__p2` for a method
+outside systems and a lambda pass; LambdaPassTests' plain body reads the walk. The full suite on net10.0 and net11.0
+(4,687 passed each); the vector-loop classes under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`,
+`DOTNET_EnableHWIntrinsic=0` on both (`$S/shapes2/gate.sh`, `gate.log`); `tools/perf/inlining.sh` over its default
+classes and InlineArray, LambdaPass, LambdaFusion, LaneKernel: every job inlined.
+
+**Next shape.** Reductions (25 jobs; the walk's accumulators and the copy written back, `AddWhereEqual`), then the
+select under one comparison and Min / Max against constants (of the 20). The load a lane struct keeps out of its
+operation (above) is a Core question for any shape: a step of `V`-typed operations, or the lane types' operators
+taking the load, measured on a job of int multiplies under SSE.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
