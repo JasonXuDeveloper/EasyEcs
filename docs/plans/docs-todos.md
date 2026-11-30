@@ -3849,6 +3849,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       value), not a singleton's alone; KernelBenchmark's or LambdaPassBenchmark's "a lambda pass gets the method's vector
       loop" prose stays true. No changelog line of its own (feat-lane-kernel's Performance line covers it). A/B numbers:
       lane-kernel.md, "Shape 2".
+- [ ] **Shape 3, integer reductions** (branch feat-lane-shapes-reduce): the vector-loop guide page's "what makes a job
+      flat" gains a reduction of a whole run into int sums, Min / Max and a sum under one equality (and a long sum of
+      ints), its masked words and float reductions keeping the emitted loops; the reductions page (Reduce<T>) says
+      such a pass runs the lane kernel's widths (a 128-bit vector for the rows a 256-bit one leaves). The decision
+      record of the lane kernel names the cause of the study's slower Tally (constants written in the loop, folded as
+      loads) and the walk holding its partial result by reference. No changelog line of its own (feat-lane-kernel's
+      Performance line covers it). A/B numbers: lane-kernel.md, "Shape 3".
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
