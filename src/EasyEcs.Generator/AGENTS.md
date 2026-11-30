@@ -335,8 +335,9 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
                                       the shape from Kernel.Code alone (below, "The lane kernel's shape"), StepText writes the
                                       step over LF / LI (loads, stores, constants as __kN, uniforms by name, a masked word's
-                                      writes as Keep<M>), WalkText the walk around it (the uniforms and constants broadcast
-                                      before its loop),
+                                      writes as Keep<M>; Compared: selects under one comparison as the fused members, Min /
+                                      Max, square roots, a comparison's count), WalkText the walk around it (the uniforms and
+                                      constants broadcast before its loop),
                                       EmitLanes the job's __Lanes struct (the column refs, the uniforms' scalars read in
                                       Execute, one ILaneWalk4.Walk) and Execute's call of LaneKernel.Run / RunFlat /
                                       RunMasked (RunInlined / RunFlatInlined for a walk the runner can inline:
@@ -429,8 +430,16 @@ method's body produced, so no symbol is bound again. A job is flat when:
   several fields alike (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`);
 - its statements are straight-line lane arithmetic: loads at `i`, stores at `i`, `+ - * / & | ^ ~`, unary `-`,
   locals, literals, constants of its setup and the ones a `++` / `--` adds (`Vector<T>.One`, a constant `__kN` like a
-  literal's); any other call or token (a comparison, a select
-  under a condition, Min / Max, a conversion, `Interleaved`, `LaneMath`) keeps the loops;
+  literal's), and the comparisons `Compared` writes over the lane types: a select under one comparison as the fused
+  member (`SelectGreaterThan(x, y, a, b)`, `SelectEqual`; an int `<`, `<=`, `>=` and `!=` by swapping operands or
+  values, a float `<` by swapping operands; a sum where it holds, `old + v`, as `AddWhereGreaterThan` /
+  `AddWhereEqual`, the masked add), a mask local of one comparison written into each use (its operand locals written
+  before the mask's last use copied at its line: `var __m0o0 = __c1_0;`), Min / Max (against a float literal neither
+  NaN nor zero: `MinConstant(x, __kN)`, x86's `minps` with the constant first, which the JIT gives only where it sees
+  the constant: a broadcast local through a lane struct is the IEEE sequence, `vrangeps` and two `vfixupimmps`, and the
+  constant written in the call stays a load in the loop), a float square root, and a comparison left as a value (a
+  count's `acc - mask`); any other call or token (masks combined with `& | ~` and selected under, a float `<=` / `>=`
+  under a select, a conversion, `Interleaved`, `LaneMath`) keeps the loops;
 - its setup holds constants and uniform scalars of float or int lanes (a singleton's value, a parameter's:
   `var __uN = V.Create<T>(value)`, through one local of the setup at most: a singleton's `ref readonly` alias or a
   parameter's value, `var __p2 = x2;`, which the step itself may not name), each uniform read in
