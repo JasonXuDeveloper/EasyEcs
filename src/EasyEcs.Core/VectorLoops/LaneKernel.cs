@@ -63,6 +63,15 @@ public interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> where T :
 #pragma warning restore CS1591
 
     /// <summary>
+    /// The lower half of int lanes widened to long lanes (<typeparamref name="TWide"/>, the long lanes of the same width):
+    /// a reduction's sum of int fields into a long.
+    /// </summary>
+    static abstract TWide WidenLower<TWide>(TSelf a) where TWide : struct, ILane<TWide, long>;
+
+    /// <summary>The upper half of int lanes widened to long lanes (<see cref="WidenLower{TWide}"/>).</summary>
+    static abstract TWide WidenUpper<TWide>(TSelf a) where TWide : struct, ILane<TWide, long>;
+
+    /// <summary>
     /// A write of <paramref name="value"/> over <paramref name="old"/>: every lane in a whole run (<see cref="EveryRow"/>),
     /// the lanes <paramref name="pass"/> sets in a masked word (<see cref="PassingRows"/>), the rest kept as they were.
     /// </summary>
@@ -114,6 +123,10 @@ public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane512<T> a, int index) => a.V[index];
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Passing(ulong rows, int first) => new(Interleaved.Lanes32In512(rows, first).As<int, T>());
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TTo As<TTo, U>(Lane512<T> a) where TTo : struct, ILane<TTo, U> where U : unmanaged => Unsafe.BitCast<Lane512<T>, TTo>(a);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenLower<TWide>(Lane512<T> a) where TWide : struct, ILane<TWide, long> =>
+        Unsafe.BitCast<Vector512<long>, TWide>(Vector512.WidenLower(a.V.As<T, int>()));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenUpper<TWide>(Lane512<T> a) where TWide : struct, ILane<TWide, long> =>
+        Unsafe.BitCast<Vector512<long>, TWide>(Vector512.WidenUpper(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Keep<M>(Lane512<T> pass, Lane512<T> value, Lane512<T> old) where M : struct, IMode =>
         typeof(M) == typeof(PassingRows) ? new(Vector512.ConditionalSelect(pass.V, value.V, old.V)) : value;
 #pragma warning restore CS1591
@@ -169,6 +182,10 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TTo As<TTo, U>(Lane256<T> a) where TTo : struct, ILane<TTo, U> where U : unmanaged => Unsafe.BitCast<Lane256<T>, TTo>(a);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenLower<TWide>(Lane256<T> a) where TWide : struct, ILane<TWide, long> =>
+        Unsafe.BitCast<Vector256<long>, TWide>(Vector256.WidenLower(a.V.As<T, int>()));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenUpper<TWide>(Lane256<T> a) where TWide : struct, ILane<TWide, long> =>
+        Unsafe.BitCast<Vector256<long>, TWide>(Vector256.WidenUpper(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Keep<M>(Lane256<T> pass, Lane256<T> value, Lane256<T> old) where M : struct, IMode =>
         typeof(M) == typeof(PassingRows) ? new(Vector256.ConditionalSelect(pass.V, value.V, old.V)) : value;
 #pragma warning restore CS1591
@@ -224,6 +241,10 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TTo As<TTo, U>(Lane128<T> a) where TTo : struct, ILane<TTo, U> where U : unmanaged => Unsafe.BitCast<Lane128<T>, TTo>(a);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenLower<TWide>(Lane128<T> a) where TWide : struct, ILane<TWide, long> =>
+        Unsafe.BitCast<Vector128<long>, TWide>(Vector128.WidenLower(a.V.As<T, int>()));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenUpper<TWide>(Lane128<T> a) where TWide : struct, ILane<TWide, long> =>
+        Unsafe.BitCast<Vector128<long>, TWide>(Vector128.WidenUpper(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Keep<M>(Lane128<T> pass, Lane128<T> value, Lane128<T> old) where M : struct, IMode =>
         typeof(M) == typeof(PassingRows) ? new(Vector128.ConditionalSelect(pass.V, value.V, old.V)) : value;
 #pragma warning restore CS1591
@@ -231,7 +252,7 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
 
 /// <summary>
 /// A generated job's vector loop over 4-byte lanes (<see cref="LaneKernel"/>): its body once, over the float and int lanes
-/// of a width, each width its own instantiation.
+/// of a width (and the long lanes a reduction widens int lanes into), each width its own instantiation.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public interface ILaneWalk4
@@ -242,9 +263,12 @@ public interface ILaneWalk4
     /// masked word writes only the lanes of the rows <paramref name="word"/> sets (<see cref="LaneKernel.Lanes{LI,M}"/>).
     /// The walk declares its uniforms' and constants' broadcasts before its loop: the JIT does not hoist a broadcast out
     /// of the loop once the loop holds as many vector locals as the registers it counts (a lane struct's inlined
-    /// temporaries count too), and a constant written in the loop stays in a register only where its CSE takes it.
+    /// temporaries count too), and a constant written in the loop stays in a register only where its CSE takes it. A
+    /// reduction's walk declares its accumulators before its loop too and folds them after it, into the partial result
+    /// it holds by reference (a walk runs on a copy of the job: the call per run takes it by value).
     /// </summary>
-    void Walk<LF, LI, M>(nint i, nint end, ulong word) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode;
+    void Walk<LF, LI, LL, M>(nint i, nint end, ulong word)
+        where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long> where M : struct, IMode;
 }
 
 /// <summary>
@@ -351,8 +375,8 @@ public static class LaneKernel
     private static void Widths<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
         where TJob : struct, ILaneWalk4, allows ref struct where M : struct, IMode
     {
-        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<float>, Lane512<int>, M>(0, e512, pass);
-        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<float>, Lane256<int>, M>(e512, e256, pass);
-        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<float>, Lane128<int>, M>(e256, e128, pass);
+        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<float>, Lane512<int>, Lane512<long>, M>(0, e512, pass);
+        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<float>, Lane256<int>, Lane256<long>, M>(e512, e256, pass);
+        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<float>, Lane128<int>, Lane128<long>, M>(e256, e128, pass);
     }
 }
