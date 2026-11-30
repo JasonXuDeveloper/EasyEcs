@@ -24,8 +24,21 @@ public sealed partial class SystemGenerator
     /// <param name="Fold">A reduction's fold after the walk's loop: its accumulators into the partial results.</param>
     /// <param name="Targets">The partial results the fold writes (<c>l1</c>, a run's <c>Reduce&lt;T&gt;</c>; <c>s1</c>, a
     /// singleton's running total): the walk's struct holds each by reference.</param>
+    /// <param name="Chains">A float reduction's accumulators (<c>Code.Chains</c>, <c>name|op</c>): a float sum's rows
+    /// run on the emitted loops' widths (<see cref="SumsFloats"/>).</param>
+    /// <param name="Paired">The walk runs two vectors per iteration into two sets of the chains' accumulators, as the
+    /// emitted loops do where they pair (<c>PairedText</c>): exactly there, so a float sum adds in their order.</param>
     internal sealed record LaneStep(string Text, int Fields, bool Masked, IReadOnlyList<Uniform> Uniforms, IReadOnlyList<string> Constants,
-        string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null);
+        string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false)
+    {
+        /// <summary>
+        /// A float sum among the chains: its rows run on the widths of the emitted loops, 512 bits then
+        /// <c>Vector&lt;T&gt;</c>'s (<c>LaneKernel.RunVectorT</c>). FloatMode.Fast allows the lanes' order, and the emitted
+        /// loops' is the one kept: a 128-bit width after 256 would add rows the method adds one by one there. Min and Max
+        /// give the same bits in any order and run on every width (512, 256, 128).
+        /// </summary>
+        public bool SumsFloats => Chains?.Any(c => c.EndsWith("|+", System.StringComparison.Ordinal)) == true;
+    }
 
     /// <summary>A uniform scalar of the run: the step's name for its broadcast, its lane type (float or int), its C# in Execute.</summary>
     internal readonly record struct Uniform(string Name, string Type, string Value);
@@ -41,10 +54,11 @@ public sealed partial class SystemGenerator
     /// combined with another, no other call;</item>
     /// <item>no structural change, record, bail, gather, draw, lookup prefetch, streamed column, wide or interleaved
     /// component;</item>
-    /// <item>a reduction of a whole run's rows into int (or widened long) accumulators: sums, Min / Max, a sum under one
-    /// equality (<c>AddWhereEqual</c>); its accumulators declared before the walk's loop, folded after it into the
-    /// partial results the walk holds by reference. A float reduction (its chains paired, <c>Code.Chains</c>), a kept row
-    /// and a masked word's reduction keep the loops;</item>
+    /// <item>a reduction of a whole run's rows into int (or widened long) or float accumulators: sums, Min / Max, a sum
+    /// under one equality (<c>AddWhereEqual</c>); its accumulators declared before the walk's loop, folded after it into
+    /// the partial results the walk holds by reference; a float one's chains paired where the emitted loops pair them, a
+    /// float sum on their widths (<see cref="LaneStep.SumsFloats"/>). A kept row and a masked word's reduction keep the
+    /// loops;</item>
     /// <item>constants and uniform scalars of float or int (a singleton's dt, a parameter's value) as its only setup, each
     /// broadcast before the walk's loop.</item>
     /// </list>
@@ -54,7 +68,7 @@ public sealed partial class SystemGenerator
     {
         if (simd is not { Size: 4, Bails: false, VectorTail: false, Gathers: false, Draws: false,
                 Wide: null, Statics.Length: 0, Pairs: false, IndexTop: 0, Cold: null, Streams: false }
-            || simd.StructuralChanges.Length > 0 || simd.Chains.Length > 0 || simd.Prefetched.Length > 0) return null;
+            || simd.StructuralChanges.Length > 0 || simd.Prefetched.Length > 0) return null;
         var uniforms = new List<Uniform>();
         var constants = new List<string>();
         bool reduces = simd.Fold.Length > 0; // (its Restore runs only at a bail, which a lane job has not)
@@ -66,8 +80,13 @@ public sealed partial class SystemGenerator
         if (StepText(simd.Setup, simd.Body + simd.Stores, simd.Columns, uniforms, constants, accumulators) is not { } whole) return null;
         // a masked word's reduction keeps its loops: its accumulators keep the lanes that do not pass, another text
         if (accumulators != null)
-            return Reduction(simd.Setup, simd.Fold, accumulators) is var (prologue, fold, targets)
-                ? Fits(new(whole, 1, false, uniforms, constants, prologue, fold, targets)) : null;
+        {
+            if (Reduction(simd.Setup, simd.Fold, accumulators) is not var (prologue, fold, targets)) return null;
+            // the chains pair where the emitted loops pair them (their setup, then the paired loop: PairedText)
+            bool paired = simd.Chains.Length > 0 && PairedText(string.Concat(simd.Setup.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")),
+                simd, $"{Kernel.V}<{simd.Lane}>", simd.Columns.Length) != null;
+            return Fits(new(whole, 1, false, uniforms, constants, prologue, fold, targets, simd.Chains.Length > 0 ? simd.Chains.ToList() : null, paired));
+        }
         var maskedConstants = new List<string>();
         if (!simd.MaskedScalar && StepText(simd.Setup, simd.MaskedBody + simd.MaskedStores, simd.Columns, [], maskedConstants, null) is { } masked
             && Unkept(masked) == whole && Fits(new(masked, 1, true, uniforms, maskedConstants)) is { } maskedStep) return maskedStep;
@@ -107,8 +126,8 @@ public sealed partial class SystemGenerator
     /// <summary>A reduction's identity in its setup (<c>var __id1 = global::Tally.Identity;</c>).</summary>
     private static readonly Regex Identity = new(@"^var __id\d+ = [^\u0001;]+;$");
 
-    /// <summary>A reduction's accumulator in its setup: its name, its lanes (int, or long: int lanes widened), its first value.</summary>
-    private static readonly Regex AccumulatorLine = new(@"^var (__a\d+_\d+(?:_\d+)?) = " + Regex.Escape(Kernel.V) + @"\.Create<(int|long)>\(([^\u0001]+)\);$");
+    /// <summary>A reduction's accumulator in its setup: its name, its lanes (int, float, or long: int lanes widened), its first value.</summary>
+    private static readonly Regex AccumulatorLine = new(@"^var (__a\d+_\d+(?:_\d+)?) = " + Regex.Escape(Kernel.V) + @"\.Create<(int|long|float)>\(([^\u0001]+)\);$");
 
     private static readonly Regex LaneSum = new(Regex.Escape(Kernel.V) + @"\.Sum\((__a\d+_\d+(?:_\d+)?)\)");
     private static readonly Regex LaneElement = new(@"\b(__a\d+_\d+(?:_\d+)?)\[([^\[\]]+)\]");
@@ -543,6 +562,7 @@ public sealed partial class SystemGenerator
         if (step.Fold.Length > 0) walk.Append("if (i >= end) return;\n").Append(step.Prologue);
         foreach (var u in uniforms) walk.Append($"var {u.Name} = {(u.Type == "float" ? "LF" : "LI")}.Create(this.{u.Name});\n");
         for (int k = 0; k < constants.Count; k++) walk.Append($"var __k{k} = {constants[k]};\n");
+        walk.Append(PairedLoop(step));
         walk.Append("for (; i < end; i += LF.Count)\n{\n");
         if (masked)
         {
@@ -555,13 +575,50 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>
+    /// A float reduction's loop of two vectors per iteration (<see cref="LaneStep.Paired"/>), before the walk's loop of
+    /// one: the step, then the step again into a second set of the chains' accumulators (<c>__a1_0b</c>, each started at
+    /// its first's value), the two sets combined after it (a sum added, a Min / Max of the two). It is the emitted
+    /// loops' paired loop over the lane types (<c>SystemGenerator.Paired</c>): the same vectors into the same sets, so
+    /// a float sum's lanes add in the same order. The chain of a float add (3-4 cycles a vector) halves; the vector left
+    /// runs the loop of one.
+    /// </summary>
+    private static string PairedLoop(LaneStep step)
+    {
+        if (!step.Paired || step.Chains is not { Count: > 0 } chains) return "";
+        var paired = new StringBuilder();
+        string one = string.Concat(step.Text.Split('\n').Where(l => l.Length > 0).Select(l => "        " + l + "\n")), two = one;
+        foreach (var chain in chains)
+        {
+            string name = chain.Substring(0, chain.IndexOf('|'));
+            two = Regex.Replace(two, $@"\b{name}\b", name + "b");
+            paired.Append($"var {name}b = {name};\n");
+        }
+        paired.Append("for (nint last = end - 2 * LF.Count; i <= last; i += LF.Count)\n{\n");
+        paired.Append("    {\n").Append(one).Append("    }\n");
+        paired.Append("    i += LF.Count;\n");
+        paired.Append("    {\n").Append(two).Append("    }\n}\n");
+        foreach (var chain in chains)
+        {
+            int bar = chain.IndexOf('|');
+            string name = chain.Substring(0, bar), op = chain.Substring(bar + 1);
+            paired.Append(op == "+" ? $"{name} = {name} + {name}b;\n" : $"{name} = LF.{op}({name}, {name}b);\n");
+        }
+        return paired.ToString();
+    }
+
+    /// <summary>
     /// The lane operations of a step's walk: each lane member it names (a load, a store, a kept write), each operator,
-    /// each constant and uniform it broadcasts. The JIT imports each as an inlinee, with temporaries of its own, at each
-    /// width and each call site of the runner the walk is inlined into, so they measure what the walk takes of the
+    /// each constant and uniform it broadcasts; a paired loop's step again and its combines (<see cref="PairedLoop"/>; a
+    /// loop's own counting is not a lane operation). The JIT imports each as an inlinee, with temporaries of its own, at
+    /// each width and each call site of the runner the walk is inlined into, so they measure what the walk takes of the
     /// runner's locals.
     /// </summary>
-    internal static int LaneOperations(LaneStep step) =>
-        LaneOperation.Matches(step.Text + step.Prologue + step.Fold).Count + step.Constants.Count + step.Uniforms.Count;
+    internal static int LaneOperations(LaneStep step)
+    {
+        int step1 = LaneOperation.Matches(step.Text).Count;
+        int paired = step.Paired && step.Chains is { } chains ? step1 + chains.Count : 0;
+        return step1 + paired + LaneOperation.Matches(step.Prologue + step.Fold).Count + step.Constants.Count + step.Uniforms.Count;
+    }
 
     private static readonly Regex LaneOperation = new(@"\bL[FIL]\.\w+|[+\-*/&|^~]");
 
@@ -606,6 +663,7 @@ public sealed partial class SystemGenerator
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
         string run = masked ? "RunMasked(ref __lanes, pass, rows)"
             : step.Fields > 1 ? $"RunFlat{inlined}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows
+            : step.SumsFloats ? $"RunVectorT{inlined}(ref __lanes, rows)" // a float sum: the emitted loops' widths, their order
             : $"Run{inlined}(ref __lanes, rows)";
         sb.Append($"{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
         if (masked) return;
