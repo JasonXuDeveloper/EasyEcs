@@ -340,7 +340,8 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       constants broadcast before its loop),
                                       EmitLanes the job's __Lanes struct (the column refs, the uniforms' scalars read in
                                       Execute, one ILaneWalk4.Walk) and Execute's call of LaneKernel.Run / RunFlat /
-                                      RunMasked (RunInlined / RunFlatInlined for a walk the runner can inline:
+                                      RunMasked / RunVectorT (a float sum's widths; RunInlined / RunFlatInlined /
+                                      RunVectorTInlined for a walk the runner can inline:
                                       InlinesWalk, below), the rows after it the method's;
                                       every other shape keeps EmitLoops' loops per width;
                                       Systems/SystemGenerator.Cells.cs: a cell method's pass (Cell<TCell, TTile> inputs of one tile, the
@@ -449,22 +450,27 @@ method's body produced, so no symbol is bound again. A job is flat when:
   (`LF.Create(0.5f)`) is a local `__kN` of the walk, broadcast before its loop too: written in place it stays in a
   register only where the JIT's CSE takes it, and where it does not each vector reloads it from memory (Haul's walk
   under SSE4.1: a fourth load per vector, 1.06-1.12x the emitted loop at 1,000 rows);
-- a reduction (`Code.Fold`) only of a whole run's rows into int accumulators or long ones (int lanes widened:
+- a reduction (`Code.Fold`) only of a whole run's rows into int, float or long accumulators (int lanes widened:
   `LI.WidenLower<LL>`, the walk's `LL` the long lanes of its width), written as sums, Min / Max into an accumulator
   and a sum under one equality (`var __m0 = Equals(x, y)` used once by `ConditionalSelect(__m0, a + v, a)`:
   `LI.AddWhereEqual`, the masked add; through a mask local or `SelectEqual` the add is blended); its identity and
   accumulators (`Reduction`) are declared before the walk's loop, its fold (lanes summed, Min / Max lane by lane)
   follows it, into the run's `Reduce<T>` (`l1`) or a singleton's running total (`s1`), which the walk's struct holds
-  by reference; a width folds only when its loop ran (`if (i >= end) return;`, the emitted loops' guard). Float
-  reductions (`Chains`: their paired loops), a kept row (its fold reads the run's entities), counters and a masked
-  word's reduction keep the loops; integer sums wrap and Min / Max of ints take any order, so the third width
-  changes no result;
+  by reference; a width folds only when its loop ran (`if (i >= end) return;`, the emitted loops' guard). Integer sums
+  wrap and Min / Max (of ints, and of floats: IEEE's, NaN and the zeros included) take any order, so the third width
+  changes no result. A float reduction's accumulators (`Code.Chains`, a chain of 3-4 cycles a vector) are paired
+  exactly where the emitted loops pair them (`PairedText`): a loop of two vectors into two sets before the loop of
+  one (`PairedLoop`, its step and combines counted in `LaneOperations`); a float sum (FloatMode.Fast,
+  `LaneStep.SumsFloats`) runs on the emitted loops' widths, 512 bits then `Vector<T>`'s alone
+  (`LaneKernel.RunVectorT`), so its lanes add the rows in their order: a 128-bit width after 256 would add rows the
+  method adds one by one there. A kept row (its fold reads the run's entities), counters and a masked word's
+  reduction keep the loops;
 - nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
   wide component, statics, pair mode, narrow index or cold branch;
 - the walk declares at most `InlinedLocals` IL locals (it inlines once per width: into `LaneKernel.Walk` for a whole run,
   into the runner's walk over words for a masked word).
 
-A whole run's walk is inlined into the runner itself (`LaneKernel.RunInlined` / `RunFlatInlined`, no call per run)
+A whole run's walk is inlined into the runner itself (`LaneKernel.RunInlined` / `RunFlatInlined` / `RunVectorTInlined`, no call per run)
 when `InlinesWalk` holds: at most `InlinedWalkOperations` (16) lane operations (`LaneOperations`: each `LF.` / `LI.`
 member of the step, each operator, each constant and uniform broadcast) over at most `InlinedWalkComponents` (6)
 components. The runner's three call sites of Execute take three widths of the walk each, and every inlined lane
