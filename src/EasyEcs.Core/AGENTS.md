@@ -420,7 +420,8 @@ VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/pla
                                 ILaneWalk4 (a job's walk over one width of its float and int lanes, and the long lanes a reduction
                                 widens into, written once: its uniforms, constants and accumulators before its loop, the JIT not
                                 hoisting them, a reduction folded after it by reference), LaneKernel (Run / RunFlat / RunMasked: the width chain 512 -> 256 -> 128, its ends
-                                computed inline (Ends); a whole run's walks in one NoInlining method per run, the job passed by value,
+                                computed inline (Ends); RunVectorT: 512 then Vector<T>'s width alone, the emitted loops'
+                                widths, for a float sum's order; a whole run's walks in one NoInlining method per run, the job passed by value,
                                 or inlined into the runner for a small walk (RunInlined / RunFlatInlined: the generator's size rule);
                                 a masked word's walks inlined into the runner's walk over words, a call per word costing as
                                 much as its vectors; each returns the row the method takes from; Lanes: a masked word's

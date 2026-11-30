@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -332,7 +333,21 @@ public static class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunFlat<TJob>(ref TJob job, nint lanes, int fields) where TJob : struct, ILaneWalk4, allows ref struct
     {
-        nint e128 = Ends(lanes, fields, out nint e512, out nint e256);
+        nint e128 = Ends(lanes, fields, false, out nint e512, out nint e256);
+        if (e128 != 0) Walk(job, e512, e256, e128); // a run too short for any vector makes no call
+        return e128;
+    }
+
+    /// <summary>
+    /// <see cref="Run{TJob}"/> on the widths of the emitted vector loops: 512 bits, then <c>Vector&lt;T&gt;</c>'s alone (256
+    /// or 128 bits), the rows after it left to the method. A float sum's walk (FloatMode.Fast): its lanes add the rows of
+    /// each width in that width's order, so these widths keep the emitted loops' result bit for bit, where a 128-bit width
+    /// after 256 would add rows they leave to the method one by one.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunVectorT<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk4, allows ref struct
+    {
+        nint e128 = Ends(rows, 1, true, out nint e512, out nint e256);
         if (e128 != 0) Walk(job, e512, e256, e128); // a run too short for any vector makes no call
         return e128;
     }
@@ -350,21 +365,35 @@ public static class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunFlatInlined<TJob>(ref TJob job, nint lanes, int fields) where TJob : struct, ILaneWalk4, allows ref struct
     {
-        nint e128 = Ends(lanes, fields, out nint e512, out nint e256);
+        nint e128 = Ends(lanes, fields, false, out nint e512, out nint e256);
         if (e128 == 0) return 0; // a run too short for any vector broadcasts nothing
         var copy = job; // the column refs in registers: through a ref, every store to a column might write them
         Widths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
         return e128;
     }
 
-    // Each width ends at a multiple of its vectors of whole rows (fields is a constant once this is inlined, so the
-    // remainders are shifts or multiplies); returns where the 128-bit vectors end.
+    /// <summary><see cref="RunVectorT{TJob}"/> with the walks inlined into the caller (<see cref="RunInlined{TJob}"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static nint Ends(nint lanes, int fields, out nint e512, out nint e256)
+    public static nint RunVectorTInlined<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk4, allows ref struct
+    {
+        nint e128 = Ends(rows, 1, true, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        Widths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        return e128;
+    }
+
+    // Each width ends at a multiple of its vectors of whole rows (fields and vectorT are constants once this is inlined,
+    // so the remainders are shifts or multiplies); returns where the 128-bit vectors end. With vectorT the width after
+    // 512 is Vector<T>'s alone (Vector<byte>.Count is a JIT constant): 256 or 128 bits, none when it is 512 itself.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static nint Ends(nint lanes, int fields, bool vectorT, out nint e512, out nint e256)
     {
         e512 = Vector512.IsHardwareAccelerated && lanes >= 16 * fields ? lanes - lanes % (16 * fields) : 0;
-        e256 = Vector256.IsHardwareAccelerated && lanes - e512 >= 8 * fields ? lanes - (lanes - e512) % (8 * fields) : e512;
-        return Vector128.IsHardwareAccelerated && lanes - e256 >= 4 * fields ? lanes - (lanes - e256) % (4 * fields) : e256;
+        bool w256 = vectorT ? Vector.IsHardwareAccelerated && Vector<byte>.Count == 32 : Vector256.IsHardwareAccelerated;
+        bool w128 = vectorT ? Vector.IsHardwareAccelerated && Vector<byte>.Count == 16 : Vector128.IsHardwareAccelerated;
+        e256 = w256 && lanes - e512 >= 8 * fields ? lanes - (lanes - e512) % (8 * fields) : e512;
+        return w128 && lanes - e256 >= 4 * fields ? lanes - (lanes - e256) % (4 * fields) : e256;
     }
 
     /// <summary>
