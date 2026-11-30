@@ -79,11 +79,12 @@ public sealed partial class SystemGenerator
                 text = Regex.Replace(text, $@"\b{constant.Groups[1].Value}\b", constant.Groups[2].Value.Replace("$", "$$"));
                 continue;
             }
-            // a reference a uniform reads through (a singleton's value): written into the uniforms that name it
+            // a local a uniform reads through (a singleton's value by reference, a parameter's by value): written into
+            // the uniforms that name it, so each reads the job's field in Execute as the emitted loop's broadcast does
             var alias = AliasLine.Match(line);
             if (alias.Success)
             {
-                aliases[alias.Groups[1].Value] = alias.Groups[2].Value;
+                aliases[alias.Groups[1].Success ? alias.Groups[1].Value : alias.Groups[2].Value] = alias.Groups[3].Value;
                 continue;
             }
             // a uniform of the run: a scalar of Execute's scope that names no other line of the setup
@@ -94,6 +95,8 @@ public sealed partial class SystemGenerator
             if (value.Contains(Kernel.V) || UniformNames.IsMatch(value)) return null;
             uniforms.Add(new(uniform.Groups[1].Value, uniform.Groups[2].Value, value));
         }
+        // the step reads the run's values only through its uniforms' broadcasts: a setup local named in it has no walk's value
+        foreach (var name in aliases.Keys) if (Code.Word(text, name) >= 0) return null;
         bool lanes = true; // every lane float or int: LF, LI
         string Lane(string type)
         {
@@ -125,8 +128,11 @@ public sealed partial class SystemGenerator
 
     private static readonly Regex UniformLine = new(@"^var (__u\d+) = " + Regex.Escape(Kernel.V) + @"\.Create<(float|int)>\((.+)\);$");
 
-    /// <summary>A reference of Execute's scope the uniforms read through (<c>ref readonly T __p3 = ref s3.Value;</c>): a field path.</summary>
-    private static readonly Regex AliasLine = new(@"^ref readonly [\w.:<>, ]+ (__p\d+) = ref ([\w.]+);$");
+    /// <summary>
+    /// A local of Execute's scope the uniforms read through, a field path: a reference (<c>ref readonly T __p3 = ref s3.Value;</c>)
+    /// or a parameter's value (<c>var __p2 = x2;</c>).
+    /// </summary>
+    private static readonly Regex AliasLine = new(@"^(?:ref readonly [\w.:<>, ]+ (__p\d+) = ref|var (__p\d+) =) ([\w.]+);$");
 
     /// <summary>What a uniform's value may not name: another line of the setup, the row, a column.</summary>
     private static readonly Regex UniformNames = new(@"\b(?:__\w+|i|e\d+)\b");
