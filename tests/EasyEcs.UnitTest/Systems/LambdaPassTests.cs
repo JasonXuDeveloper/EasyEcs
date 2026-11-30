@@ -181,7 +181,8 @@ public class LambdaPassTests
     {
         var (code, errors) = Generate("public static class Run { public static void F(World world, int n) => world.ForEach(n, static (ref P p, in Q q, int n) => p.V += q.V * n); }");
         Assert.That(errors, Is.Empty, code);
-        Assert.That(code, Does.Contain("Vector512"), code);
+        // a flat job: one walk over the lane kernel, n its uniform read from the job's field
+        Assert.That(code, Does.Contain("LaneKernel.RunInlined(ref __lanes, rows)").And.Contain("__u0 = x2"), code);
     }
 
     // A structural change under a condition, as a [ForEach] method's: the vector loop marks the rows, the change is

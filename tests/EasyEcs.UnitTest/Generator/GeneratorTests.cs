@@ -736,6 +736,23 @@ public class GeneratorTests
             .And.Contain("__c1_1 = __V512.ConditionalSelect(__passF, __c1_1 + __c2_1 * __u0, __c1_1);"), generated); // the flat loop, then the masked one per lane
     }
 
+    // A parameter's value is a local of the setup (var __p2 = x2;) its broadcast reads: the walk's uniform reads the job's
+    // field in Execute, as the emitted loop's broadcast does, for a method outside systems and a lambda pass alike.
+    [Test]
+    public void AValueOfTheRunIsALaneWalksUniform()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public static class Passes { [ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, in H h, float x) => f.V = f.V * x + h.V; }",
+            "public static class Calls { public static void Run(World w, float y) => w.ForEach(y, static (ref F f, in H h, float x) => f.V = f.V * x + h.V); }"),
+            out var output, out _);
+        var generated = output.SyntaxTrees.Where(t => IsCode(t) || t.FilePath.EndsWith(".Lambdas.g.cs")).Select(t => t.ToString()).Where(t => t.Contains("ILaneWalk4.Walk<LF, LI, M>")).ToArray();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, string.Join("\n", generated));
+        Assert.That(generated, Has.Length.EqualTo(2), string.Join("\n", output.SyntaxTrees.Where(IsCode)));
+        foreach (string text in generated)
+            Assert.That(text, Does.Match(@"__Lanes \{ [^}]*__u0 = x2 \}").And.Contain("LaneKernel.RunInlined(ref __lanes, rows);")
+                .And.Contain("var __u0 = LF.Create(this.__u0);").And.Not.Contain("__p2"), text);
+    }
+
     // A lane job's constants are locals of its walk, broadcast before its loop: written in place, the JIT's CSE may leave
     // one in memory, a load per vector (Haul's walk under SSE4.1, lane-kernel.md package F).
     [Test]
