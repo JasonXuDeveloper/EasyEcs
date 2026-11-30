@@ -403,7 +403,7 @@ public class GeneratorTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         // A flat job is one step over Core's lane kernel (SystemGenerator.Lanes.cs), its widths Core's; any other shape
         // gets its loops per width: Vector512 first where the hardware runs it, then Vector<T> for the rows left.
-        bool kernel = generated.Contains("ILaneWalk4.Walk<LF, LI, M>(nint i, nint end, ulong word)") && (generated.Contains("LaneKernel.Run(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInlined(ref __lanes, rows)"));
+        bool kernel = generated.Contains("ILaneWalk4.Walk<LF, LI, LL, M>(nint i, nint end, ulong word)") && (generated.Contains("LaneKernel.Run(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInlined(ref __lanes, rows)"));
         Assert.That(kernel || generated.Contains("for (nint last = rows - __Vec_"), Is.EqualTo(vectorized), generated);
         if (!kernel)
         {
@@ -745,7 +745,7 @@ public class GeneratorTests
             "public static class Passes { [ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, in H h, float x) => f.V = f.V * x + h.V; }",
             "public static class Calls { public static void Run(World w, float y) => w.ForEach(y, static (ref F f, in H h, float x) => f.V = f.V * x + h.V); }"),
             out var output, out _);
-        var generated = output.SyntaxTrees.Where(t => IsCode(t) || t.FilePath.EndsWith(".Lambdas.g.cs")).Select(t => t.ToString()).Where(t => t.Contains("ILaneWalk4.Walk<LF, LI, M>")).ToArray();
+        var generated = output.SyntaxTrees.Where(t => IsCode(t) || t.FilePath.EndsWith(".Lambdas.g.cs")).Select(t => t.ToString()).Where(t => t.Contains("ILaneWalk4.Walk<LF, LI, LL, M>")).ToArray();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, string.Join("\n", generated));
         Assert.That(generated, Has.Length.EqualTo(2), string.Join("\n", output.SyntaxTrees.Where(IsCode)));
         foreach (string text in generated)
@@ -763,7 +763,7 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        string walk = generated.Substring(generated.IndexOf("ILaneWalk4.Walk<LF, LI, M>", System.StringComparison.Ordinal));
+        string walk = generated.Substring(generated.IndexOf("ILaneWalk4.Walk<LF, LI, LL, M>", System.StringComparison.Ordinal));
         int loop = walk.IndexOf("for (; i < end; i += LF.Count)", System.StringComparison.Ordinal);
         Assert.That(loop, Is.GreaterThan(0), generated);
         Assert.That(walk.Substring(0, loop), Does.Contain("var __k0 = LF.Create(0.5f);").And.Contain("var __k1 = LF.Create(0.25f);"), generated);
@@ -788,7 +788,7 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        string walk = generated.Substring(generated.IndexOf("ILaneWalk4.Walk<LF, LI, M>", System.StringComparison.Ordinal));
+        string walk = generated.Substring(generated.IndexOf("ILaneWalk4.Walk<LF, LI, LL, M>", System.StringComparison.Ordinal));
         walk = walk.Substring(0, walk.IndexOf("\n            }\n", System.StringComparison.Ordinal));
         // the step's lines: the loop's own (its header, a masked word's passing lanes) aside
         var step = walk.Substring(walk.IndexOf("for (; i < end; i += LF.Count)", System.StringComparison.Ordinal)).Split('\n').Skip(1)
@@ -1006,7 +1006,7 @@ public class GeneratorTests
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, source), out var output, out _);
         string generated = string.Join("\n", output.SyntaxTrees.Where(t => IsCode(t)).Select(t => t.ToString()));
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated.Contains("for (nint last = rows - __V512_float.Count;") || generated.Contains("ILaneWalk4.Walk<LF, LI, M>"), generated);
+        Assert.That(generated.Contains("for (nint last = rows - __V512_float.Count;") || generated.Contains("ILaneWalk4.Walk<LF, LI, LL, M>"), generated);
         Assert.That(generated, Does.Not.Contain("Vector5123").And.Not.Contain("Intrinsics.Vector512<float> __p").And.Not.Contain("Intrinsics.Vector512<float> x"), generated);
         Assert.That(generated.IndexOf('\u0001'), Is.EqualTo(-1), "a token left in the loop"); // ordinal: culture comparison ignores U+0001
     }

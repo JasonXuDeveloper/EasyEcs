@@ -48,6 +48,56 @@ public ref struct LaneKernelRows
     [ForEach(SimdMode = SimdMode.Off)] static void Ease(ref Rise r, in Lift l) { r.Value--; r.Value *= l.Value; }
 }
 
+/// <summary>A reduction of int lanes: a count, a sum under a condition, the lowest and the highest.</summary>
+public partial struct LaneTally : ISingletonComponent
+{
+    [Sum] public int Count;
+    [Sum] public int Even;
+    [Min] public int Low;
+    [Max] public int High;
+}
+
+/// <summary>A sum of int lanes into a long: the lanes widened into two accumulators of long lanes.</summary>
+public partial struct LaneWealth : ISingletonComponent
+{
+    [Sum] public long Total;
+}
+
+/// <summary>A singleton's running totals: a long sum of int lanes and a count, folded into its fields after each width.</summary>
+public struct LaneBank : ISingletonComponent { public long Total; public int Count; }
+
+/// <summary>Reductions (SystemGenerator.LaneStepOf): each one walk, its accumulators before its loop, folded after it.</summary>
+[EcsSystem]
+public ref struct LaneReduceSystem
+{
+    [ForEach] static void Tally(in Tick k, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Count++;
+        if ((k.Value & 1) == 0) tally.Value.Even += k.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, k.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
+
+    [ForEach] static void Wealth(in Tock t, ref Reduce<LaneWealth> wealth) => wealth.Value.Total += t.Value;
+    [ForEach] static void Bank(in Tock t, in Tick k, ref LaneBank bank) { bank.Total += t.Value; bank.Count += k.Value; }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneReduceRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Tally(in Tick k, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Count++;
+        if ((k.Value & 1) == 0) tally.Value.Even += k.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, k.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)] static void Wealth(in Tock t, ref Reduce<LaneWealth> wealth) => wealth.Value.Total += t.Value;
+    [ForEach(SimdMode = SimdMode.Off)] static void Bank(in Tock t, in Tick k, ref LaneBank bank) { bank.Total += t.Value; bank.Count += k.Value; }
+}
+
 /// <summary>[ForEach] methods outside systems taking a value: the uniform read through the value's local of the setup.</summary>
 public static class LaneKernelPasses
 {
@@ -128,6 +178,39 @@ public class LaneKernelTests
             string expected = Columns(scalar), where = $"{count} rows{(holes ? ", masked words" : "")}";
             Assert.That(Columns(vector), Is.EqualTo(expected), where);
             Assert.That(Columns(lambda), Is.EqualTo(expected), where + ", lambda passes");
+        }
+    }
+
+    [Test]
+    public void ReductionsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneReduceSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(3).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+    }
+
+    // Reductions as walks (their accumulators per width, folded after the loop into the partial result or the singleton
+    // held by reference) against the methods row by row: int sums wrap and Min / Max of ints take any order, so the
+    // results are the method's at every length; masked words keep their loops, whole runs walk.
+    [TestCaseSource(nameof(Lengths))]
+    public void ReductionsMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            vector.AddSystem<LaneReduceSystem>();
+            scalar.AddSystem<LaneReduceRows>();
+            string where = $"{count} rows{(holes ? ", masked words" : "")}";
+            for (int round = 0; round < 3; round++)
+            {
+                foreach (var world in new[] { vector, scalar }) world.GetOrAddSingleton<LaneBank>() = new LaneBank { Total = round * 1_000_000_007L, Count = -round };
+                vector.Update();
+                scalar.Update();
+                Assert.That(vector.GetOrAddSingleton<LaneTally>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneTally>()), where);
+                Assert.That(vector.GetOrAddSingleton<LaneWealth>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneWealth>()), where);
+                Assert.That(vector.GetOrAddSingleton<LaneBank>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneBank>()), where);
+            }
         }
     }
 
