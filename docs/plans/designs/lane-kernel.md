@@ -820,6 +820,113 @@ loops' widths (512, then `Vector<T>`'s), since a 128-bit width after 256 adds it
 struct's unfolded load under SSE (shape 2) did not show in these walks: Wealth's and Tally's loads are a `vmovups` in
 base too (their values feed two operations).
 
+### Shape 4: selects under one comparison, Min / Max (branch feat-lane-shapes-select)
+
+**What was slower first, and why** (in-process round, `$S/shapes4/asm`). KernelBenchmark's Step at 1,000 rows ran 6-10 %
+over its emitted loop with the study's fused members (`SelectGreaterThan`, `Min(x, T constant)`); Tier1 of its walk
+(`asm/step-walk-head.asm` against `asm/step-runs-base.asm`): the select was the emitted one (`vcmpgtps k1;
+vblendmps {k1}`) and `Min(x, 10f)` the cheap `vminps`, but each of the two constants written in the call was a
+`vbroadcastss` from memory inside the loop, where the emitted loop holds all six of its constants in registers: two
+loads more a vector. Declared before the loop as a `__kN` like every other constant (`Min(x, __k2)`) the JIT reads
+the operand as a lane struct's field, not a constant, and writes IEEE's Min (`vrangeps` and two `vfixupimmps`, then
+the same for Max: `asm/step-walk-k.asm`), 181 ns. The fix is a Core form: `ILane.MinConstant(a, k)` /
+`MaxConstant(a, k)`, x86's `minps k, a` / `maxps k, a` (`Avx512F` / `Avx` / `Sse.Min` with the constant first),
+which is IEEE's minimum for a constant neither NaN nor zero (a NaN lane of `a` kept, equal lanes the same bits) and
+the instruction the JIT gives the emitted `Min(x, Create(10f))`; other lane types and ARM64 take `Min` itself. Tier1
+(`asm/step-walk-k1.asm`): the walk's 512-bit loop is the emitted loop's sixteen instructions, the six constants in
+registers, `vminps zmm9, zmm4, zmm9; vmaxps zmm9, zmm5, zmm9; vcmpgtps k1; vblendmps zmm8 {k1}`; Step 1,000 rows
+138.7 ns (base 134.6-145 in the same rounds).
+
+**The form** (`SystemGenerator.Compared`, on the kernel's text before the lane names; Core: `Sqrt`, `MinConstant`,
+`MaxConstant`, `AddWhereGreaterThan`):
+- a select under one comparison is the fused member, `SelectGreaterThan(x, y, a, b)` or `SelectEqual`: int `<`,
+  `<=`, `>=` and `!=` by swapping the operands or the values (exact for ints), a float `<` by swapping the operands
+  (NaN fails both); a float `<=` / `>=` is not the negation of a `>` where a lane is NaN, so it keeps the loops. A
+  select of other lanes than the comparison's (an int mask over floats, Expire) goes through `As` around the member;
+- a mask local of one comparison (with its `~` and casts) is written into each of its uses, the comparison computed
+  again there (the JIT shares it at some sites: Countdown's first 512-bit loop has one `vptestnmd` for its two
+  selects); an operand local written before the mask's last use is copied at the mask's line (`var __m0o0 = __c1_0;`,
+  Cycle, Respawn, Expire);
+- a sum where the comparison holds (`old + v`) is `AddWhereGreaterThan` / `AddWhereEqual`, the masked add (a select
+  of the sum blends it, the lesson of Tally);
+- Min / Max against a float literal neither NaN nor zero are `MinConstant` / `MaxConstant` over the `__kN`; of two
+  vectors, or of ints, `Min` / `Max`; `MathF.Sqrt` is `LF.Sqrt`;
+- a comparison left as a value (a count, `acc - mask`: Survey, Cycle) is `LF.GreaterThan` and its cast `As<LI, int>`.
+Masks combined with `& | ~` and selected under stay the emitted loops: through a lane struct such a mask is a vector.
+
+**What moved.** 15 walks of the benchmark project (123 -> 138 `ILaneWalk4.Walk`): KernelBenchmark's Step,
+StepHelpers, Wave, Expire, Cool, Survey, Cycle, ClampVector (flat), ParallelSystemsBenchmark's TickCooldowns,
+StreamPasses' Settle (flat) and Drain, Locality.Timers' Wake and CountDown, ChangeTracking's ReplicateAll and
+RespawnRef. The SystemGenerator's text 2,954,962 -> 2,931,143 bytes (52,200 -> 51,906 lines); TickCooldowns' file
+6,729 -> 4,848 bytes. GeneratedTextTests unchanged.
+
+**What stays, and why** (the census' 20 and shape 3's three; `$S/shapes4/diag.sh`): masks combined (Grade, Gate,
+Scenario's Move: `LT | GT`, `__l0 & ~__l3` selected under); a `Maybe<T>`'s mask (Optional, Regeneration's WithMaybe,
+VectorForms' Boost, AccessBenchmark's MaybeParameter: the lanes' presence as a mask local of the setup); Lowest (a
+kept row: its fold reads the run's entities); Accrue (8-byte lanes), Ratio (`LaneMath.Quotient`, shifts), Quantize
+(conversions): not this shape.
+
+**A/B** (`$S/shapes4/ab/ab.sh`, base e7ce5f2d, head = base + 6f7d999b, b299884b; three rounds, order alternating,
+KernelBenchmark's moved rows (Step, StepHelpers, StepParallel, Holes, Halves, Cycle, CycleHoles, Wave, ClampVector,
+Expire, Cool, Survey; ExpireScalar as a control), ChangeTrackingBenchmark's Tick, ChangeTrackingSomeRowsBenchmark's
+Write, TimerWheelBenchmark's Scan and Countdown, StreamingStoreGateBenchmark's Predict and Mix,
+ParallelSystemsBenchmark, BattleServer, WorldSimulation; default and `DOTNET_EnableAVX2=0`; `ab/ab.txt`). 108 rows (54
+a setting), 0 B on both sides; none slower in every round past max(3 %, base's spread). Faster in every round:
+
+| Row | default | `DOTNET_EnableAVX2=0` |
+|---|---|---|
+| Cycle 1,000 / 100,000 | -42.5 / -36.9 / -43.4 %, -48.0 / -46.3 / -47.6 % | -7.8 / -14.2 / -9.3 %, -13.3 / -17.0 / -16.4 % |
+| Expire 1,000 / 100,000 | -50.6 / -47.3 / -45.5 %, level | -17.3 / -17.4 / -20.5 %, -26.2 / -23.9 / -22.6 % |
+| Halves (Step's masked words) 100,000 | -31.0 / -30.8 / -33.1 % | 1,000 -33.5 / -21.3 / -20.1 %, -39.3 / -40.1 / -34.8 % |
+| Holes (Step's masked words) 1,000 / 100,000 | level (-11 / -10 / +5, -23 / -14 / -26 %, spread 12-15) | -43.5 / -43.0 / -38.8 %, -35.9 / -40.6 / -37.7 % |
+| Cool 1,000 / 100,000 | level | -13.5 / -15.1 / -17.3 %, -18.1 / -17.4 / -17.3 % |
+| Countdown (Timers' CountDown) | level | -8.0 / -8.6 / -6.2 % |
+| ChangeTracking Tick, Written=10 (ReplicateAll) | level | -4.9 / -10.1 / -6.9 % |
+| ChangeTrackingSomeRows Write, Mut=False (RespawnRef) | level | -11.2 / -16.1 / -10.5 % |
+
+Why, from the listings: a mask the emitted loop keeps in a local and uses twice is a vector there (Countdown's base
+512-bit loop: `vptestnmd k1; vpmovm2d`, then two `vpternlogd` blends, 15 instructions; the walk's: `vptestnmd k1` and
+two `vpblendmd {k1}`, 13; llvm-mca 3.1 against 8.1 cycles a vector on icelake-server: `asm/cd-runs-*.asm`), and Cycle,
+Expire and Cool hold such a mask (Cycle's for two selects and its count). Holes and Halves are Step's masked words,
+whose emitted masked loop holds three selects (package E's table), the walk's a `Keep` of the fused select. Under
+`DOTNET_EnableAVX2=0` the emitted `Vector<T>` loops with several selects keep their blends over masks as vectors
+(package E), the walk's 128-bit width the fused members.
+Rows that leaned slower without passing the bar: default Countdown +3.6 / +3.3 / +1.8 % (spread 1.7), Step and
+StepHelpers 100,000 +3.3 / +5.3 / -8.5 % and +3.2 / +6.4 / -4.2 %; their walks' loops are the emitted ones or shorter
+(Step's 512-bit loop the same sixteen instructions with three plain loads where base folds one into `vmulps`, llvm-mca
+5.9 cycles a vector both; Countdown's shorter). Rerun alone (`ab/ab2.sh`, default, six rounds alternating, `ab/ab2.txt`): Step and StepHelpers level at
+both sizes (100,000: +0.5 / -0.8 / -2.9 / +5.7 / +4.9 / +3.0 % and +1.7 / -2.4 / -0.7 / +5.3 / -0.2 / -3.6 %, spreads
+14 and 5); **Countdown slower in every round, +8.8 / +7.7 / +15.3 / +8.6 / +5.6 / +8.4 % (spread 4.8), cause not
+found.** What the listings rule out (`asm/cd-*.asm`, `asm/oop-cd-*.asm`): the walk's 512-bit loop is shorter than the
+emitted one (13 instructions against 15: `vptestnmd k1` and two `vpblendmd {k1}` where base keeps the mask as a
+vector, `vpmovm2d` and two `vpternlogd`; llvm-mca 3.1 against 8.1 cycles a vector), the table is one run of 100,000
+rows (no 256- or 128-bit vector, no tail), and both runners hold the loop at the same offset unaligned (`align [0
+bytes]`). A variant writing the mask as a lane local (`LI.Select` over `LI.Equal`, base's form through the lane types,
+`ab/headrun`) runs as head in-process (17.87-19.56 us against head's 17.90-18.01 and base's 17.43-17.50), so the
+fused form is not it; in-process the gap is 3 % (`cda.out`, `cdp.out`: `DOTNET_JitAlignLoopAdaptive=0` +3 %,
+`DOTNET_TieredPGO=0` +4.5 %) where out-of-process it is 8 %. The loop is bound by L2 (three columns of 400 KB, 5.7
+cycles a vector against llvm-mca's 3.1), so the lead is the order the shorter loop issues its loads and stores in (a
+4K-alias of a store with the next vector's loads would match, and needs the counters this VM does not expose). Under
+`DOTNET_EnableAVX2=0` the same job is 6-9 % faster. The 16M-row StreamingStoreGate rows swing 10-35 % between rounds on
+both sides (Drain's loops the same instructions: `asm/drain-*.asm`), ExpireScalar (code unchanged) 18-41 %.
+
+**Proof.** LaneKernelTests' SelectsMatchTheMethodBitForBit (twelve methods: a select of int lanes, a float `>` and
+`<`, Min / Max against literals, of two vectors, a square root, `!=`, an int mask over floats used twice, an operand
+written before the mask's last use, a float `==`, a count of a comparison and a sum under one) against SimdMode.Off
+at every length to 70, 255, 1,000, 1,021, with masked words, three updates; SelectsTakeTheLaneKernel;
+AddWhereEqualIsTheSelectOfTheSum checks AddWhereGreaterThan at each width; GeneratorTests'
+ASelectUnderOneComparisonIsTheFusedMember (the walk's text of seven forms, two that keep the loops) and
+AReductionFoldsEachFieldOnItsOwn (now a walk with the masked add). The full suite on net10.0 and net11.0 (4,844 passed each);
+the vector-loop classes (and ReduceTests, AccumulateTests) under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`,
+`DOTNET_EnableHWIntrinsic=0` on both (`$S/shapes4/gate.sh`, `gate.log`); the solution's Release build at 0 warnings;
+`tools/perf/inlining.sh` over KernelBenchmark, ChangeTracking(SomeRows)Benchmark, TimerWheelBenchmark,
+StreamingStoreGateBenchmark, ParallelSystemsBenchmark, WorldSimulation, BattleServer and LaneKernelBenchmark: every
+job inlined (`inl.log`); GeneratedTextTests unchanged.
+
+**Next shape.** Float reductions (the walk's paired loop for `Chains`; a FloatMode.Fast sum needs the emitted loops'
+widths), then masks combined (`&`, `|`, `~` of comparisons selected under): through a lane struct a mask local is a
+vector, so it needs a member per combination or the runtime change the study's recommendation names.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

@@ -240,8 +240,9 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   calls), a masked word's walks into the runner's walk over words (`MaskedRuns`, a root holding nothing else of the
   job: a call per word of at most 64 rows cost as much as its vectors); the exact test is `SystemGenerator.LaneStepOf`
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
-  joins the kernel only once it measures level or better at 0 B against its emitted loops (selects under a comparison,
-  Min / Max against constants, 8-byte lanes, reductions: package F); a value the loop does not change, a constant
+  joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
+  `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max; left: masks
+  combined, float reductions, 8-byte lanes: lane-kernel.md, "feat-lane-shapes"); a value the loop does not change, a constant
   included, is declared before the walk's loop, never left for the JIT to hoist (RyuJIT declines to hoist a cheap tree
   such as a broadcast once its count of the loop's vector locals reaches the registers it assumes, and a lane struct's
   inlined temporaries count; a constant written in place stays in a register only where its CSE takes it, and where
@@ -249,7 +250,12 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   package F); an operation the JIT must fuse with a select (a masked add, a mask register) is
   one lane member holding the whole expression (`SelectEqual`, `AddWhereEqual`): a lane member's argument that is not a
   local or a constant reaches it as the inliner's temporary, and `ConditionalSelect(m, a + b, a)` over temporaries is a
-  blend, not `vpaddd {k}` (Tally, package F); a new lane operation goes into `ILane` and `StepText` together, and
+  blend, not `vpaddd {k}` (Tally, package F); a mask local of one comparison is written into each of its uses as the
+  fused member, never kept as a lane local (it would be a vector, `vpmovm2d` and a `vpternlogd` blend; shape 4); a
+  float Min / Max against a constant is `MinConstant` / `MaxConstant` over the constant's broadcast declared before
+  the loop (x86's `minps` with the constant first): written in the call the constant stays a load in the loop, and a
+  broadcast local reaches `Vector512.Min` as a lane struct's field, the IEEE sequence (`vrangeps` and two
+  `vfixupimmps`; lane-kernel.md, "Shape 4"); masks combined with `& | ~` keep the emitted loops; a new lane operation goes into `ILane` and `StepText` together, and
   LaneKernelTests runs bit for bit under every width setting (default, `DOTNET_PreferredVectorBitWidth=256`,
   `DOTNET_EnableAVX=0`, `DOTNET_EnableHWIntrinsic=0`).
 
