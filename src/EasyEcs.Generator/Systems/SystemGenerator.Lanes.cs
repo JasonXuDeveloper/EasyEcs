@@ -30,7 +30,8 @@ public sealed partial class SystemGenerator
     /// measured level on (KernelBenchmark's Integrate, two rounds, 0 B):
     /// <list type="bullet">
     /// <item>lanes of 4 bytes, float or int, of components of one field (or a flat loop over several, each alike);</item>
-    /// <item>straight-line lane arithmetic (<c>+ - * / &amp; | ^ ~</c>, unary <c>-</c>) of the row's loads and constants:
+    /// <item>straight-line lane arithmetic (<c>+ - * / &amp; | ^ ~</c>, unary <c>-</c>) of the row's loads and constants
+    /// (the ones a <c>++</c> or <c>--</c> adds among them):
     /// no condition (a mask kept across statements), no other call;</item>
     /// <item>no reduction, structural change, record, bail, gather, draw, lookup prefetch, streamed column, wide or
     /// interleaved component;</item>
@@ -105,6 +106,8 @@ public sealed partial class SystemGenerator
         text = LaneLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i)");
         text = LaneStore.Replace(text, m => $"{m.Groups[1].Value}{Column(m.Groups[3].Value)}.Store({m.Groups[2].Value}, ref e{m.Groups[3].Value}, i);");
         text = LaneCreate.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(");
+        // ++ and -- add a vector of ones: a constant of the step like a literal's broadcast (below)
+        text = LaneOne.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create({(m.Groups[1].Value == "float" ? "1f" : "1")})");
         if (!lanes || text.IndexOf('\u0001') >= 0 || Code.Word(text, "__pass") >= 0) return null;
         if (!Regex.IsMatch(StepTokens.Replace(text, " "), @"^[\s+\-*/&|^~()=,;]*$")) return null;
         // each constant a local of the walk, broadcast before its loop: written in place, the JIT keeps it in a register
@@ -132,6 +135,9 @@ public sealed partial class SystemGenerator
     private static readonly Regex LaneLoad = new(Regex.Escape(Kernel.V) + @"\.LoadUnsafe\(ref e(\d+), \(nuint\)i\)");
     private static readonly Regex LaneStore = new(@"(?m)^([ \t]*)" + Regex.Escape(Kernel.V) + @"\.StoreUnsafe\((.*), ref e(\d+), \(nuint\)i\);$");
     private static readonly Regex LaneCreate = new(Regex.Escape(Kernel.V) + @"\.Create<(\w+)>\(");
+
+    /// <summary>The vector of ones a <c>++</c> or <c>--</c> adds (<c>Vector&lt;int&gt;.One</c>).</summary>
+    private static readonly Regex LaneOne = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.One\b");
 
     /// <summary>A constant vector of a step: a literal's broadcast or a named constant's (<c>float.Epsilon</c>).</summary>
     private static readonly Regex LaneConstant = new(@"\bL[FI]\.Create\((?<p>\()?-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*(?(p)\))\)|\bL[FI]\.Create\((?:float|int)\.[A-Za-z]\w*\)");
