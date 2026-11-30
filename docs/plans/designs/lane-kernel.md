@@ -640,6 +640,54 @@ over the ten benchmark classes: every job inlined, no lane operation left as a c
 - **The passing bits' constant of a masked walk** (above): hoisted by declaring it before the walk's loop
   (`LI.PassingBits` and a `Passing(bits, word, i)`), measured against today's copy per vector.
 
+## feat-lane-shapes (owner L33: the shapes F left, one per hand-back)
+
+`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`.
+
+**The census** (`$S/shapes1/diag.patch`: a probe that writes, in each job's Execute, why `LaneStepOf` refused it; the
+benchmark project at b06a48da). Of the jobs left on the emitted loops (a whole run's Execute each): 72 refused only for
+`Vector<int>.One` (the ones a `++` / `--` adds: SystemDispatchBenchmark 64, AccessBenchmark 5, SparseBenchmark 2,
+KernelBenchmark's Count 1; one more of byte lanes); 38 interleaved; 25 reductions (8 of them interleaved too); 14
+streamed; 20 a select, comparison or Min / Max (3 of them a `Maybe<T>`'s mask); 7 a parameter's uniform through a local
+of the setup (`var __p2 = x2;`: ArrayPasses, Healing, two lambda passes); the rest bails, marked rows, gathers, wide
+components, byte lanes, lanes of two sizes, a conversion, an integer quotient. Shape 1 was the most jobs and needed nothing of Core.
+
+### Shape 1: ++ and -- (branch feat-lane-shapes-step, e51a4146)
+
+**The form.** `StepText` writes `Vector<T>.One` as `LF.Create(1f)` / `LI.Create(1)`: a constant of the step, `__kN`
+broadcast before the walk's loop like a literal's. Bit for bit by construction (a vector of ones). 72 jobs of the
+benchmark project take the lane kernel (whole runs inlined, `RunInlined`, and their masked words); the corpus of
+GeneratedTextTests has none, its text is unchanged. The benchmark project's generated text 6,522,410 -> 6,423,790
+bytes (113,486 -> 111,756 lines); a SystemDispatchBenchmark system's file 6,006 -> 4,638 bytes.
+
+**Tier1** (`$S/shapes1/asm`): KernelBenchmark's Count (`World:Masked`, AVX-512) holds the emitted loops' instructions
+at 512 and 256 bits (`vmovups; vpaddd; vmovups` a vector; the ones a register broadcast before the loop where base
+folded them into the add's operand) and a 128-bit loop for the rows the 256-bit one left. Under `DOTNET_EnableAVX2=0`
+AccessBenchmark's WithTag and WithFilter runners (`Masked`, `ForEachBatchRuns`) are base's bytes, PGO counts aside:
+one 128-bit width on both sides.
+
+**A/B** (`$S/shapes1/ab/ab.sh`, base b06a48da, head c9bb692b; three rounds, order alternating, KernelBenchmark's Count
+rows, SystemDispatchBenchmark, AccessBenchmark, SparseBenchmark, BattleServer, WorldSimulation; default and
+`DOTNET_EnableAVX2=0`; `ab/ab.txt`). 78 rows (39 a setting), 0 B on both sides (base's EntityHasPerRow 1 B once). Four
+past the bar: default SystemDispatch Plain +10.4 / +5.7 / +6.0 % (spread 5.6); SSE AccessBenchmark WithAttribute
++15.5 / +15.2 / +14.2 %, WithTagAttribute +28.8 / +28.7 / +16.9 %, SystemDispatch ParallelPasses +5.8 / +4.5 / +4.8 %.
+Rerun alone with the runners' listings in the same processes (`ab/ab2.sh`, three rounds, `ab/ab2.txt`): all four level
+(Plain +3.4 / -1.7 / -3.1 %, ParallelPasses SSE -2.1 / -3.6 / +4.0 %, WithAttribute +19.0 / -11.9 / -19.2 %,
+WithTagAttribute -23.3 / +6.8 / +27.3 %). WithTag and WithFilter are bimodal per process on either side (base 8.7 and
+11.5 us, head the same) with the same machine code: the process's layout, not the change. Count 1,000 (default)
++30.1 / -3.8 / +2.3 %, 100,000 and SSE level. Ships: level at 0 B.
+
+**Proof.** LaneKernelTests' Step (`++` of int lanes) and Ease (`--` of floats) bit for bit against SimdMode.Off at every
+length to 70, 255, 1,000, 1,021, with masked words; GeneratorTests read the lane kernel's walk where `f.V++` was an
+emitted loop. The full suite on net10.0 and net11.0 (4,613 passed each); the vector-loop classes under
+`DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`, `DOTNET_EnableHWIntrinsic=0` on both (`$S/shapes1/widths.sh`);
+`tools/perf/inlining.sh` over its default classes and SystemDispatch, Access, Sparse, LaneKernel, VectorForms: every
+job inlined.
+
+**Next shape.** A parameter's uniform through a local of the setup (7 jobs: `UniformNames` refuses `__p2`; reading the
+local's value as the uniform's is form 1 again), then reductions (25 jobs; the walk's accumulators and the copy
+written back, `AddWhereEqual`), then the select under one comparison and Min / Max against constants (of the 20).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
