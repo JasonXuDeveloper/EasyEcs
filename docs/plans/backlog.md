@@ -264,7 +264,20 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       `ab3.txt`) level. SSE VectorLambda 1,000 leans +3-6 % without passing the bar: the lane struct keeps the load out
       of `vpmulld` (a Core form, lane-kernel.md "Shape 2"). Gate green (full suite net10.0 / net11.0, the vector
       classes under the three width settings, inlining.sh, agents.sh, build 0 warnings).
-      Next: reductions (25), selects and Min / Max (20).
+      **Shape 3, integer reductions** (branch `feat-lane-shapes-reduce`, Core 503a092c, Generator 2db83bd6, tests
+      8694536d, study 9f130257; not merged): the study's Tally was slower only for its constants written in the loop
+      (embedded broadcasts, two loads more a vector; hoisted it is the emitted loop, 0.95x). A whole run's reduction into
+      int or widened long accumulators walks (identity and accumulators before the loop, fold after it by reference into
+      the run's `Reduce<T>` or the singleton; `AddWhereEqual`; `Walk<LF, LI, LL, M>`): 14 walks (Tally, Wealth, Access's
+      four Sums, Reduce's three, Accumulate's three). A/B three rounds, default and `DOTNET_EnableAVX2=0`
+      (`$S/shapes3/ab/ab.txt`): 82 rows level at 0 B, none slower, two faster (SumParallelReduce 100k a moved job);
+      the rows leaning slower rerun alone (`ab2.txt`) level; Tally's walk inlined instead of called tried and dropped
+      (SSE 100k +4-6 %, `ab3.txt`). Under SSE4.1 alone Tally runs 1.6-1.8x faster (the walk's blend against the emitted
+      loop's xor select). Gate green (full suite net10.0 / net11.0, the vector classes under the three width
+      settings, inlining.sh, agents.sh, build 0 warnings). Left of the 25, with their causes (lane-kernel.md
+      "Shape 3"): 8 interleaved, float reductions (paired chains; a Fast sum's association needs the emitted widths),
+      Survey / Cycle / Lowest (comparisons, selects, a kept row: the next shape).
+      Next: selects and Min / Max (20, with Survey, Cycle, Lowest), then float reductions.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
