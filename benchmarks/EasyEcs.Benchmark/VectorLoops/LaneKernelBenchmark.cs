@@ -429,12 +429,14 @@ internal static class TypedJobs
             var a1s = LI.Create(id.Sum);
             var a2 = LI.Create(id.Low);
             var a3 = LI.Create(id.High);
+            var k0 = LI.One;
+            var k1 = LI.Create(0);
             for (nint last = rows - LI.Count; i <= last; i += LI.Count)
             {
                 if (!LaneKernel.Lanes<LI, M>(pass, i, out var p)) continue;
                 var c1 = LI.Load(ref e1, i);
-                a0 = LI.Keep<M>(p, a0 + LI.One, a0);
-                a1s = LI.Keep<M>(p, LI.AddWhereEqual(a1s, c1, c1 & LI.Create(1), LI.Create(0)), a1s);
+                a0 = LI.Keep<M>(p, a0 + k0, a0);
+                a1s = LI.Keep<M>(p, LI.AddWhereEqual(a1s, c1, c1 & k0, k1), a1s);
                 a2 = LI.Keep<M>(p, LI.Min(a2, c1), a2);
                 a3 = LI.Keep<M>(p, LI.Max(a3, c1), a3);
             }
