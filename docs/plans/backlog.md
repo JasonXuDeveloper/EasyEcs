@@ -277,7 +277,25 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       settings, inlining.sh, agents.sh, build 0 warnings). Left of the 25, with their causes (lane-kernel.md
       "Shape 3"): 8 interleaved, float reductions (paired chains; a Fast sum's association needs the emitted widths),
       Survey / Cycle / Lowest (comparisons, selects, a kept row: the next shape).
-      Next: selects and Min / Max (20, with Survey, Cycle, Lowest), then float reductions.
+      **Shape 4, selects under one comparison and Min / Max** (branch `feat-lane-shapes-select`, Core 6f7d999b,
+      Generator b299884b, tests 2a77e675; not merged): the cause of Step's first 1.06-1.10x at 1,000 rows was its Min /
+      Max constants, a load in the loop when written in the call and the IEEE sequence (`vrangeps`, `vfixupimmps`)
+      through a broadcast local: `ILane.MinConstant` / `MaxConstant` (x86's `minps` with the constant's broadcast
+      first) gives the emitted loop's sixteen instructions. Selects under one comparison as the fused members, a mask
+      local written into each use (an operand written before its last use copied), the masked add
+      (`AddWhereGreaterThan`), Min / Max, `Sqrt`, a comparison's count: 15 walks (Step, StepHelpers, Wave, Expire, Cool,
+      Survey, Cycle, ClampVector, TickCooldowns, Settle, Drain, Timers' Wake and CountDown, ReplicateAll, RespawnRef).
+      A/B three rounds, default and `DOTNET_EnableAVX2=0` (`$S/shapes4/ab/ab.txt`): 108 rows level at 0 B, none
+      slower; faster Cycle (-37..-48 % default), Expire 1,000 (-46..-51 %), Halves, and under SSE Holes, Halves, Cool,
+      Expire, Cycle, Countdown, ChangeTracking's two. The rows leaning slower rerun alone, six rounds (`ab2.txt`): Step
+      and StepHelpers level, **TimerWheel's Countdown +5.6..+15.3 % in every round at AVX-512** (level in the A/B,
+      -6..-9 % under SSE), cause not found: its walk's loop is shorter than the emitted one (13 against 15 instructions,
+      the mask in a register), a variant with base's vector mask runs as head; the lead (an L2-bound loop issuing its
+      loads and stores in another order, 4K aliasing) needs counters this VM lacks. Gate green (full suite net10.0 / net11.0, the vector classes
+      under the three width settings, inlining.sh, agents.sh, build 0 warnings). Left, with causes (lane-kernel.md
+      "Shape 4"): masks combined (Grade, Gate, Scenario's Move), `Maybe<T>`'s masks (4), Lowest's kept row.
+      Next: float reductions (paired chains; a Fast sum's widths), then masks combined (a mask register through a lane
+      struct is the JIT's limit: a member per combination, or the runtime issue of lane-kernel.md's recommendation).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,

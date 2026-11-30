@@ -37,7 +37,8 @@ public sealed partial class SystemGenerator
     /// <item>lanes of 4 bytes, float or int, of components of one field (or a flat loop over several, each alike);</item>
     /// <item>straight-line lane arithmetic (<c>+ - * / &amp; | ^ ~</c>, unary <c>-</c>) of the row's loads and constants
     /// (the ones a <c>++</c> or <c>--</c> adds among them):
-    /// no condition (a mask kept across statements), no other call;</item>
+    /// selects under one comparison, Min / Max, square roots and a comparison's count (<see cref="Compared"/>), no mask
+    /// combined with another, no other call;</item>
     /// <item>no structural change, record, bail, gather, draw, lookup prefetch, streamed column, wide or interleaved
     /// component;</item>
     /// <item>a reduction of a whole run's rows into int (or widened long) accumulators: sums, Min / Max, a sum under one
@@ -180,6 +181,7 @@ public sealed partial class SystemGenerator
             return "";
         }
         if (accumulators is { Count: > 0 }) text = Accumulated(text, accumulators);
+        text = Compared(text, columns, uniforms);
         string Column(string k) => int.Parse(k) is var c && c >= 1 && c <= columns.Length ? Lane(columns[c - 1]) : Lane("");
         text = PassSelect.Replace(text, m => m.Groups[1].Value is "float" ? "LF.Keep<M>(passF, " : "LI.Keep<M>(pass, ");
         text = LaneLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i)");
@@ -234,6 +236,221 @@ public sealed partial class SystemGenerator
         return text;
     }
 
+    /// <summary>
+    /// A step's comparisons over the lane types (shape 4, lane-kernel.md): each select under one comparison as the fused
+    /// member (<c>SelectGreaterThan(x, y, a, b)</c>, <c>SelectEqual</c>), which keeps the comparison's mask in a mask
+    /// register at AVX-512 (a mask kept in a local through a lane struct becomes a vector: <c>vpmovm2d</c> and a
+    /// <c>vpternlogd</c> blend), and a sum where it holds as the masked add (<c>AddWhereGreaterThan</c>); a float Min /
+    /// Max against a literal neither NaN nor zero as <c>MinConstant(x, __kN)</c>, x86's <c>minps</c> with the constant's
+    /// broadcast first (the JIT gives <c>vminps</c> only where it sees the constant: written in the call it stays a load in
+    /// the loop, and a broadcast local reaches <c>Min</c> as a lane struct's field, the IEEE sequence of <c>vrangeps</c>
+    /// and two <c>vfixupimmps</c>); Min / Max of two vectors or of ints, a square root, and a comparison used as a value
+    /// (a count's <c>acc - mask</c>) as their lane members. A mask local of one comparison (<c>var __m0 = GreaterThan(x, y)</c>, its negations and casts) is written
+    /// into each of its uses, the comparison computed again there, when its operands keep their values until its last
+    /// use; an operand local written before then is copied first. What is left (a mask combined with others, a select
+    /// under one, a float <c>&lt;=</c> or <c>&gt;=</c>) stays the kernel's text, which the step refuses: those jobs keep
+    /// their loops.
+    /// </summary>
+    private static string Compared(string text, EquatableArray<string> columns, IReadOnlyList<Uniform> uniforms)
+    {
+        if (text.IndexOf(V + ".", System.StringComparison.Ordinal) < 0) return text;
+        text = MasksInlined(text);
+        // each select, the last first: its arguments hold no later select, so each is rewritten whole and the text
+        // before it keeps its positions; a select of the passing lanes (a masked word's Keep) is left to PassSelect
+        text = Rewritten(text, SelectCall, (args, _) =>
+        {
+            if (args is not [var mask, var a, var b] || Comparison(mask) is not { } comparison) return null;
+            var (op, type, x, y, negated, valueType) = comparison;
+            // int lanes: x < y is y > x, x >= y is not y > x, x <= y is not x > y (exact); float lanes: < swaps the
+            // operands (NaN fails both), but >= and <= are not the negation of a > (NaN fails both) and stay the kernel's
+            if (op is "GreaterThanOrEqual" or "LessThanOrEqual")
+            {
+                if (type != "int") return null;
+                negated = !negated;
+            }
+            if (op is "LessThan" or "GreaterThanOrEqual") (x, y) = (y, x);
+            if (negated) (a, b) = (b, a);
+            string lane = LaneOf(type), values = LaneOf(valueType), member = op == "Equals" ? "SelectEqual" : "SelectGreaterThan";
+            // a sum under the comparison (old + v where it holds, old where not) is the masked add's member: through a
+            // select the sum reaches it as an argument's temporary and is blended, one more operation on a reduction's
+            // loop-carried chain (lane-kernel.md, "Reductions"); an add commutes bit for bit for ints and floats alike
+            if (values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
+                && Bare(a) is var sum && sum.StartsWith(b + " + ", System.StringComparison.Ordinal) && Operand.IsMatch(sum.Substring(b.Length + 3)))
+                return $"{lane}.AddWhere{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {sum.Substring(b.Length + 3)}, {x}, {y})";
+            return values == lane
+                ? $"{lane}.{member}({x}, {y}, {a}, {b})"
+                : $"{lane}.As<{values}, {valueType}>({lane}.{member}({x}, {y}, {values}.As<{lane}, {type}>({a}), {values}.As<{lane}, {type}>({b})))";
+        });
+        var locals = new Dictionary<string, string>();
+        foreach (var u in uniforms) locals[u.Name] = u.Type;
+        foreach (Match local in LocalLine.Matches(text))
+            if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
+        // Min / Max and the square root, an inner one first: once rewritten it names its lanes for the outer one's type
+        foreach (var name in new[] { "Min", "Max", "SquareRoot" })
+            text = Rewritten(text, $"{V}.{name}(", (args, _) =>
+            {
+                if (TypeOf(args[0], columns, locals) is not { } type || LaneOf(type) is not ("LF" or "LI")) return null;
+                string lane = LaneOf(type);
+                if (name == "SquareRoot") return args is [var r] && type == "float" ? $"LF.Sqrt({r})" : null;
+                if (args is not [var p, var q]) return null;
+                // a float constant neither NaN nor zero: x86's minps / maxps with it first (MinConstant), its broadcast a __kN before the loop
+                return type == "float" && LiteralBroadcast.Match(q) is { Success: true } literal && float.TryParse(literal.Groups[2].Value.TrimEnd('f', 'F'),
+                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value) && value != 0 && !float.IsNaN(value)
+                    ? $"LF.{name}Constant({p}, {q})"
+                    : $"{lane}.{name}({p}, {q})";
+            });
+        // a comparison left as a value (a count of the lanes it holds: acc - mask) and the casts of its mask
+        text = Rewritten(text, $"{V}.", (args, call) =>
+        {
+            var cast = MaskCast.Match(call);
+            if (cast.Success && args is [var e] && e != "__pass") return $"{LaneOf(cast.Groups[1].Value)}.As<{LaneOf(cast.Groups[2].Value)}, {cast.Groups[2].Value}>({e})";
+            var compare = Compare.Match(call);
+            if (!compare.Success || args is not [var x, var y] || LaneOf(compare.Groups[2].Value) is not ("LF" or "LI") || compare.Groups[1].Value is "GreaterThanOrEqual" or "LessThanOrEqual") return null;
+            string lane = LaneOf(compare.Groups[2].Value);
+            return compare.Groups[1].Value switch
+            {
+                "Equals" => $"{lane}.Equal({x}, {y})",
+                "LessThan" => $"{lane}.GreaterThan({y}, {x})",
+                _ => $"{lane}.GreaterThan({x}, {y})",
+            };
+        });
+        return text;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with each call starting with <paramref name="prefix"/> (up to its open parenthesis) replaced
+    /// by what <paramref name="write"/> makes of its arguments and its name (null: kept), the last call first: its
+    /// arguments hold no call after it, so each is rewritten whole and the text before it keeps its positions.
+    /// </summary>
+    private static string Rewritten(string text, string prefix, System.Func<List<string>, string, string?> write)
+    {
+        for (int at = text.LastIndexOf(prefix, System.StringComparison.Ordinal); at >= 0;
+             at = at == 0 ? -1 : text.LastIndexOf(prefix, at - 1, System.StringComparison.Ordinal))
+        {
+            int open = text.IndexOf('(', at);
+            if (open < 0 || !CallName.IsMatch(text.Substring(at, open - at + 1))) continue; // a member, not a call
+            if (Arguments(text, open) is { } args && write(args, text.Substring(at, open - at + 1)) is { } written)
+                text = text.Substring(0, at) + written + text.Substring(CloseOf(text, open) + 1);
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// The mask locals of one comparison (<see cref="Comparison"/>) written into their uses, in order (a mask of masks,
+    /// <c>var __alive2 = ~__m0;</c>, is one once its own is written in); a local an operand names that is written
+    /// before the mask's last use is copied at the mask's line (<c>var __m0o0 = __c1_0;</c>) and the copy compared.
+    /// </summary>
+    private static string MasksInlined(string text)
+    {
+        var lines = text.Split('\n').ToList();
+        for (int k = 0; k < lines.Count; k++)
+        {
+            var def = MaskLine.Match(lines[k]);
+            if (!def.Success || Comparison(def.Groups[3].Value) == null) continue;
+            string name = def.Groups[2].Value, expr = def.Groups[3].Value;
+            int last = -1;
+            for (int j = k + 1; j < lines.Count; j++)
+                if (Code.Word(lines[j], name) >= 0) last = j;
+            if (last < 0 || Enumerable.Range(k + 1, lines.Count - k - 1).Any(j => Assigns(lines[j], name))) continue;
+            var copies = new StringBuilder();
+            int n = 0;
+            foreach (var operand in Operands.Matches(expr).Cast<Match>().Select(m => m.Value).Distinct().ToList())
+            {
+                if (!Enumerable.Range(k + 1, last - k - 1).Any(j => Assigns(lines[j], operand))) continue;
+                string copy = $"{name}o{n++}";
+                copies.Append($"{def.Groups[1].Value}var {copy} = {operand};\n");
+                expr = Regex.Replace(expr, $@"\b{operand}\b", copy);
+            }
+            for (int j = k + 1; j <= last; j++) lines[j] = Regex.Replace(lines[j], $@"\b{name}\b", $"({expr})".Replace("$", "$$"));
+            lines[k] = copies.ToString().TrimEnd('\n');
+            if (lines[k].Length == 0) lines.RemoveAt(k--);
+        }
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Whether <paramref name="line"/> writes the local <paramref name="name"/> (<c>name = ...</c>, <c>var name = ...</c>).</summary>
+    private static bool Assigns(string line, string name) => Regex.IsMatch(line, $@"^\s*(?:var\s+)?{Regex.Escape(name)}\s*=[^=]");
+
+    /// <summary>
+    /// <paramref name="mask"/> as one comparison of the kernel's text: its operator, its lanes' type, its operands, whether
+    /// it is negated (<c>~</c>, an odd number of times) and the lanes' type of the select it masks (the outer cast's,
+    /// <c>As&lt;int, float&gt;</c>); null for anything else (masks combined, a mask local, the passing lanes).
+    /// </summary>
+    private static (string Op, string Type, string X, string Y, bool Negated, string Values)? Comparison(string mask)
+    {
+        bool negated = false;
+        string? values = null;
+        for (string m = mask.Trim(); ;)
+        {
+            if (m.StartsWith("~", System.StringComparison.Ordinal)) { negated = !negated; m = m.Substring(1).TrimStart(); continue; }
+            if (m.Length > 1 && m[0] == '(' && CloseOf(m, 0) == m.Length - 1) { m = m.Substring(1, m.Length - 2).Trim(); continue; }
+            var cast = MaskCast.Match(m);
+            if (cast.Success && cast.Index == 0 && CloseOf(m, cast.Length - 1) == m.Length - 1)
+            {
+                values ??= cast.Groups[2].Value;
+                m = m.Substring(cast.Length, m.Length - cast.Length - 1);
+                continue;
+            }
+            var compare = Compare.Match(m);
+            if (!compare.Success || compare.Index != 0 || CloseOf(m, compare.Length - 1) != m.Length - 1
+                || Arguments(m, compare.Length - 1) is not [var x, var y]) return null;
+            string type = compare.Groups[2].Value;
+            if (type is not ("int" or "float")) return null;
+            return (compare.Groups[1].Value, type, x, y, negated, values ?? type);
+        }
+    }
+
+    /// <summary>The index of the parenthesis closing the one at <paramref name="open"/>, or -1.</summary>
+    private static int CloseOf(string text, int open)
+    {
+        int depth = 0;
+        for (int k = open; k < text.Length; k++)
+            if (text[k] == '(') depth++;
+            else if (text[k] == ')' && --depth == 0) return k;
+        return -1;
+    }
+
+    /// <summary>
+    /// The lanes' type (float, int, long) of an expression of the kernel's text or the lane types, by the first token that
+    /// tells it: a lane member, a broadcast, a cast, a comparison, a column, a uniform or a local of the step.
+    /// </summary>
+    private static string? TypeOf(string expr, EquatableArray<string> columns, Dictionary<string, string> locals)
+    {
+        var token = TypeToken.Match(expr);
+        if (!token.Success) return null;
+        if (token.Groups["to"].Success) return token.Groups["to"].Value;
+        if (token.Groups["lane"].Success) return token.Groups["lane"].Value switch { "F" => "float", "I" => "int", _ => "long" };
+        if (token.Groups["column"].Success)
+            return int.Parse(token.Groups["column"].Value) is var c && c >= 1 && c <= columns.Length ? columns[c - 1] : null;
+        if (token.Groups["local"].Success) return locals.TryGetValue(token.Groups["local"].Value, out var t) ? t : null;
+        return token.Groups["type"].Value;
+    }
+
+    private const string V = Kernel.V;
+    private const string SelectCall = V + ".ConditionalSelect(";
+
+    private static readonly Regex TypeToken = new(
+        @"\bL[FIL]\.As<L[FIL], (?<to>\w+)>|\bL(?<lane>[FIL])\." +
+        "|" + Regex.Escape(V) + @"\.As<\w+, (?<type>\w+)>|" + Regex.Escape(V) + @"\.(?:Create|GreaterThan|LessThan|GreaterThanOrEqual|LessThanOrEqual|Equals)<(?<type>\w+)>" +
+        "|" + Regex.Escape(V) + @"<(?<type>\w+)>\.|" + Regex.Escape(V) + @"\.LoadUnsafe\(ref e(?<column>\d+)|\b__c(?<column>\d+)_\d+\b|\b(?<local>__\w+)\b");
+
+    /// <summary>A comparison of the kernel's text: its operator and its lanes' type.</summary>
+    private static readonly Regex Compare = new(Regex.Escape(V) + @"\.(GreaterThan|LessThan|GreaterThanOrEqual|LessThanOrEqual|Equals)<(\w+)>\(");
+
+    /// <summary>A mask's cast between float and int lanes: from, to.</summary>
+    private static readonly Regex MaskCast = new(Regex.Escape(V) + @"\.As<(float|int), (float|int)>\(");
+
+    /// <summary>A local of a step's statements and its value (a mask of one comparison when <see cref="Comparison"/> reads it).</summary>
+    private static readonly Regex MaskLine = new(@"^([ \t]*)var (__\w+) = (.+);$");
+    private static readonly Regex LocalLine = new(@"(?m)^[ \t]*var (__\w+) = (.+);$");
+    private static readonly Regex Operands = new(@"\b__\w+\b");
+
+    /// <summary>A call's name up to its open parenthesis: a member of the kernel's vector type, its type arguments.</summary>
+    private static readonly Regex CallName = new(@"^\u0001[\w.]+(?:<[\w, ]+>)?\($");
+
+    /// <summary>A broadcast of a literal of the kernel's text: its type and the literal (Min / Max take it in the call).</summary>
+    private static readonly Regex LiteralBroadcast = new(@"^" + Regex.Escape(V) + @"\.Create<(float|int)>\((-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?)\)$");
+
     /// <summary><paramref name="x"/> without the parentheses around all of it (the kernel's <c>(__a1_1 + __c1_0)</c>).</summary>
     private static string Bare(string x) => x.Length > 1 && x[0] == '(' && Arguments(x, 0) is [var inner] && inner.Length == x.Length - 2 ? inner : x;
 
@@ -246,11 +463,15 @@ public sealed partial class SystemGenerator
             switch (text[k])
             {
                 case '(': depth++; break;
+                // a type's arguments (As<int, float>): their comma is not the call's
+                case '<' when k > 0 && char.IsLetterOrDigit(text[k - 1]) && TypeArguments.Match(text, k) is { Success: true } types: k += types.Length - 1; break;
                 case ',' when depth == 1: args.Add(text.Substring(start, k - start).Trim()); start = k + 1; break;
                 case ')' when --depth == 0: args.Add(text.Substring(start, k - start).Trim()); return args;
             }
         return null;
     }
+
+    private static readonly Regex TypeArguments = new(@"\G<[\w.:, ]+>");
 
     private static readonly Regex Widen = new(Regex.Escape(Kernel.V) + @"\.Widen(Lower|Upper)\(");
     private static readonly Regex AccumulatorMinMax = new(Regex.Escape(Kernel.V) + @"\.(Min|Max)\((__a\d+_\d+(?:_\d+)?), ");
@@ -284,7 +505,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FI]\.(?:Load|Store|Create|Keep<M>)|\bLL\.Create|\bL[IL]\.(?:Min|Max|AddWhereEqual|Widen(?:Lower|Upper)<LL>)|\b(?:var|ref|i|pass|passF|e\d+|__\w+)\b|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        @"\bL[FI]\.(?:Load|Store|Create|Keep<M>|Select(?:GreaterThan|Equal)|GreaterThan|Equal|As<L[FI], (?:float|int)>)|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\bL[FIL]\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|i|pass|passF|e\d+|__\w+)\b|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's.</summary>
     private static string Unkept(string text)

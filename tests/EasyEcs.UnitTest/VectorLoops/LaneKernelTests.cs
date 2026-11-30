@@ -112,6 +112,80 @@ public static class LaneKernelPassRows
     [ForEach(SimdMode = SimdMode.Off)] static void Raise(ref Tock t, in Tick k, int by) => t.Value += k.Value * by + 1;
 }
 
+/// <summary>A count of the rows over a bound (a comparison's lanes subtracted from the accumulator).</summary>
+public partial struct LaneHot : ISingletonComponent
+{
+    [Sum] public int Hot;
+}
+
+/// <summary>A sum under a comparison (the masked add, AddWhereGreaterThan).</summary>
+public partial struct LanePositive : ISingletonComponent
+{
+    [Sum] public int Sum;
+}
+
+/// <summary>
+/// Selects under one comparison (SystemGenerator.Compared): each as the fused member, a mask used twice computed again
+/// at each use, an operand written before the mask's last use copied first; Min / Max against a literal and of two
+/// vectors, a square root, a count of a comparison in a reduction.
+/// </summary>
+[EcsSystem]
+public ref struct LaneSelectSystem
+{
+    [ForEach] static void Cooldown(ref Tock t) => t.Value = t.Value > 0 ? t.Value - 1 : 30;
+    [ForEach] static void Cap(ref Rise r, in Lift l) => r.Value = r.Value > 100f ? 100f : r.Value + l.Value * 0.125f;
+    [ForEach] static void Floor(ref Rise r) { if (r.Value < -5f) r.Value = -5f; }
+    [ForEach] static void Bound(ref Rise r, in Lift l) => r.Value = Math.Max(Math.Min(r.Value + l.Value - 0.25f, 10f), -10f);
+    [ForEach] static void Clamp(ref Rise r, in Lift l) => r.Value = Math.Min(Math.Max(r.Value, -l.Value), l.Value);
+    [ForEach] static void Root(ref Rise r) => r.Value = MathF.Sqrt(r.Value * r.Value + 1f) * 0.5f;
+    [ForEach] static void Copy(ref Tock t, in Tick k) { if (t.Value != k.Value) t.Value = k.Value; }
+    [ForEach] static void Expire(ref Tock t, ref Rise r)
+    {
+        t.Value--;
+        if (t.Value <= 0) { t.Value = 3; r.Value *= 0.5f; }
+    }
+    [ForEach] static void Respawn(ref Tock t, ref Rise r)
+    {
+        if (t.Value <= 0) { t.Value = 100; r.Value += 1f; }
+    }
+    [ForEach] static void Same(ref Rise r, in Lift l) { if (r.Value == l.Value) r.Value = 0f; }
+    [ForEach] static void Cycle(ref Rise r, in Lift l, ref Reduce<LaneHot> hot)
+    {
+        if (r.Value > 50f) { r.Value -= 100f + l.Value; hot.Value.Hot++; }
+        else r.Value += 30f;
+    }
+    [ForEach] static void Positive(in Tick k, ref Reduce<LanePositive> positive) { if (k.Value > 0) positive.Value.Sum += k.Value; }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneSelectRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Cooldown(ref Tock t) => t.Value = t.Value > 0 ? t.Value - 1 : 30;
+    [ForEach(SimdMode = SimdMode.Off)] static void Cap(ref Rise r, in Lift l) => r.Value = r.Value > 100f ? 100f : r.Value + l.Value * 0.125f;
+    [ForEach(SimdMode = SimdMode.Off)] static void Floor(ref Rise r) { if (r.Value < -5f) r.Value = -5f; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Bound(ref Rise r, in Lift l) => r.Value = Math.Max(Math.Min(r.Value + l.Value - 0.25f, 10f), -10f);
+    [ForEach(SimdMode = SimdMode.Off)] static void Clamp(ref Rise r, in Lift l) => r.Value = Math.Min(Math.Max(r.Value, -l.Value), l.Value);
+    [ForEach(SimdMode = SimdMode.Off)] static void Root(ref Rise r) => r.Value = MathF.Sqrt(r.Value * r.Value + 1f) * 0.5f;
+    [ForEach(SimdMode = SimdMode.Off)] static void Copy(ref Tock t, in Tick k) { if (t.Value != k.Value) t.Value = k.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Expire(ref Tock t, ref Rise r)
+    {
+        t.Value--;
+        if (t.Value <= 0) { t.Value = 3; r.Value *= 0.5f; }
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Respawn(ref Tock t, ref Rise r)
+    {
+        if (t.Value <= 0) { t.Value = 100; r.Value += 1f; }
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Same(ref Rise r, in Lift l) { if (r.Value == l.Value) r.Value = 0f; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Cycle(ref Rise r, in Lift l, ref Reduce<LaneHot> hot)
+    {
+        if (r.Value > 50f) { r.Value -= 100f + l.Value; hot.Value.Hot++; }
+        else r.Value += 30f;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Positive(in Tick k, ref Reduce<LanePositive> positive) { if (k.Value > 0) positive.Value.Sum += k.Value; }
+}
+
 /// <summary>
 /// The lane kernel's flat jobs against the methods row by row, bit for bit: every length to past a 512-bit vector's
 /// tails, long runs, NaN (any NaN as one) and the zeros, and masked words (rows whose read component is disabled); a singleton's value
@@ -214,8 +288,41 @@ public class LaneKernelTests
         }
     }
 
+    [Test]
+    public void SelectsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneSelectSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(12).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+    }
+
+    // Selects under one comparison, Min / Max, a square root and a count of a comparison as walks against the methods
+    // row by row: the fused members select the same lanes (an int <= as the select of a > swapped, a float < as a >
+    // of the operands swapped, != as == swapped), NaN and the zeros among the values; masked words too.
+    [TestCaseSource(nameof(Lengths))]
+    public void SelectsMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            vector.AddSystem<LaneSelectSystem>();
+            scalar.AddSystem<LaneSelectRows>();
+            string where = $"{count} rows{(holes ? ", masked words" : "")}";
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), where);
+                Assert.That(vector.GetOrAddSingleton<LaneHot>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneHot>()), where);
+                Assert.That(vector.GetOrAddSingleton<LanePositive>(), Is.EqualTo(scalar.GetOrAddSingleton<LanePositive>()), where);
+            }
+        }
+    }
+
     // A sum under a condition in one member (the add masked by the comparison, as the emitted loops' ConditionalSelect
-    // of an add contracts): every width against the select it stands for, lanes that match and lanes that do not.
+    // of an add contracts): every width against the select it stands for, lanes that match and lanes that do not
+    // (AddWhereGreaterThan: lanes over, equal and under).
     [Test]
     public void AddWhereEqualIsTheSelectOfTheSum()
     {
@@ -240,8 +347,12 @@ public class LaneKernelTests
                     y[j] = random.Next(4);
                 }
                 var sum = L.AddWhereEqual(L.Load(ref acc[0], 0), L.Load(ref value[0], 0), L.Load(ref x[0], 0), L.Load(ref y[0], 0));
+                var over = L.AddWhereGreaterThan(L.Load(ref acc[0], 0), L.Load(ref value[0], 0), L.Load(ref x[0], 0), L.Load(ref y[0], 0));
                 for (int j = 0; j < L.Count; j++)
+                {
                     Assert.That(L.Element(sum, j), Is.EqualTo(x[j] == y[j] ? unchecked(acc[j] + value[j]) : acc[j]), $"{typeof(L).Name} lane {j}");
+                    Assert.That(L.Element(over, j), Is.EqualTo(x[j] > y[j] ? unchecked(acc[j] + value[j]) : acc[j]), $"{typeof(L).Name} lane {j}");
+                }
             }
         }
     }

@@ -3856,6 +3856,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       record of the lane kernel names the cause of the study's slower Tally (constants written in the loop, folded as
       loads) and the walk holding its partial result by reference. No changelog line of its own (feat-lane-kernel's
       Performance line covers it). A/B numbers: lane-kernel.md, "Shape 3".
+- [ ] **Shape 4, selects under one comparison and Min / Max** (branch feat-lane-shapes-select): the vector-loop guide
+      page's "what makes a job flat" gains a select under one comparison (a ternary or an `if` writing under one
+      `<`, `>`, `==`, `!=`, int `<=` / `>=`; a mask used by several writes), Min / Max, `MathF.Sqrt` and a count of a
+      comparison, and says masks combined with `&&` / `||` and float `<=` / `>=` under a select keep the emitted loops.
+      The decision record of the lane kernel names the cause of Step's first slower run (Min / Max constants: a load in
+      the loop, or the IEEE sequence through a lane struct) and `MinConstant`. The changelog's Performance line may name
+      the selects (Cycle and Expire 1.8-2x at AVX-512, masked words 1.1-1.6x under SSE: KernelBenchmark's rows, the
+      site's numbers once CI reruns them). A/B numbers: lane-kernel.md, "Shape 4".
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

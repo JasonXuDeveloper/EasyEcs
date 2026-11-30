@@ -414,8 +414,9 @@ VectorLoops/TableLanes.cs       a uniform table of up to 16 values read at a lan
 VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/plans/designs/lane-kernel.md, hidden): ILane<TSelf, T>
                                 and Lane512 / Lane256 / Lane128<T> (a vector of T as a struct type argument the JIT specializes per
                                 width; operators, the fused members: SelectEqual / SelectGreaterThan keep a mask register,
-                                AddWhereEqual a sum under a condition as a masked add; WidenLower / WidenUpper: int lanes into
-                                long ones; Keep<M>: a masked word's write),
+                                AddWhereEqual / AddWhereGreaterThan a sum under a condition as a masked add, MinConstant /
+                                MaxConstant x86's minps / maxps with a constant's broadcast first; WidenLower / WidenUpper: int
+                                lanes into long ones; Keep<M>: a masked word's write),
                                 ILaneWalk4 (a job's walk over one width of its float and int lanes, and the long lanes a reduction
                                 widens into, written once: its uniforms, constants and accumulators before its loop, the JIT not
                                 hoisting them, a reduction folded after it by reference), LaneKernel (Run / RunFlat / RunMasked: the width chain 512 -> 256 -> 128, its ends
