@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace EasyEcs;
 
@@ -47,14 +48,29 @@ public interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> where T :
     static abstract TSelf operator -(TSelf a);
     static abstract TSelf Min(TSelf a, TSelf b);
     static abstract TSelf Max(TSelf a, TSelf b);
+    static abstract TSelf Sqrt(TSelf a);
     static abstract TSelf GreaterThan(TSelf a, TSelf b);
     static abstract TSelf Equal(TSelf a, TSelf b);
     static abstract TSelf Select(TSelf mask, TSelf a, TSelf b);
     static abstract TSelf Min(TSelf a, T constant);
     static abstract TSelf Max(TSelf a, T constant);
+
+    /// <summary>
+    /// <c>Min(a, constant)</c> where <paramref name="constant"/> is a broadcast of a constant neither NaN nor zero (a
+    /// walk's <c>__kN</c>, declared before its loop): x86's <c>minps constant, a</c>, which is IEEE's minimum for such a
+    /// constant (a NaN lane of <paramref name="a"/> kept, equal lanes the same bits), the instruction the JIT gives
+    /// <c>Min(a, Create(constant))</c> where it sees the constant. Through a lane struct's local it does not: it writes
+    /// the IEEE sequence (<c>vrangeps</c> and two <c>vfixupimmps</c>), and a constant written in the call stays a load in
+    /// the loop (lane-kernel.md, shape 4). Other lanes, and other hardware, take <c>Min</c> itself.
+    /// </summary>
+    static abstract TSelf MinConstant(TSelf a, TSelf constant);
+
+    /// <summary><c>Max(a, constant)</c> for a broadcast of a constant neither NaN nor zero (<see cref="MinConstant"/>): <c>maxps constant, a</c>.</summary>
+    static abstract TSelf MaxConstant(TSelf a, TSelf constant);
     static abstract TSelf SelectGreaterThan(TSelf x, TSelf y, TSelf a, TSelf b);
     static abstract TSelf SelectEqual(TSelf x, TSelf y, TSelf a, TSelf b);
     static abstract TSelf AddWhereEqual(TSelf acc, TSelf value, TSelf x, TSelf y);
+    static abstract TSelf AddWhereGreaterThan(TSelf acc, TSelf value, TSelf x, TSelf y);
     static abstract bool IsZero(TSelf a);
     static abstract T Sum(TSelf a);
     static abstract T Element(TSelf a, int index);
@@ -102,6 +118,7 @@ public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> operator -(Lane512<T> a) => new(-a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Min(Lane512<T> a, Lane512<T> b) => new(Vector512.Min(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Max(Lane512<T> a, Lane512<T> b) => new(Vector512.Max(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Sqrt(Lane512<T> a) => new(Vector512.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> GreaterThan(Lane512<T> a, Lane512<T> b) => new(Vector512.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Equal(Lane512<T> a, Lane512<T> b) => new(Vector512.Equals(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Select(Lane512<T> mask, Lane512<T> a, Lane512<T> b) => new(Vector512.ConditionalSelect(mask.V, a.V, b.V));
@@ -109,6 +126,11 @@ public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Min(Lane512<T> a, T constant) => new(Vector512.Min(a.V, Vector512.Create(constant)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Max(Lane512<T> a, T constant) => new(Vector512.Max(a.V, Vector512.Create(constant)));
+    // x86's minps / maxps with the constant first: NaN lanes of a kept, as IEEE's Min / Max for a constant neither NaN nor zero
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> MinConstant(Lane512<T> a, Lane512<T> constant) =>
+        typeof(T) == typeof(float) && Avx512F.IsSupported ? new(Avx512F.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector512.Min(a.V, constant.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> MaxConstant(Lane512<T> a, Lane512<T> constant) =>
+        typeof(T) == typeof(float) && Avx512F.IsSupported ? new(Avx512F.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector512.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SelectGreaterThan(Lane512<T> x, Lane512<T> y, Lane512<T> a, Lane512<T> b) =>
         new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), a.V, b.V));
@@ -118,6 +140,8 @@ public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
     // register (vpaddd {k}); through SelectEqual the sum reaches the select as an argument's temporary and is blended
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddWhereEqual(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
         new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V + value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddWhereGreaterThan(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsZero(Lane512<T> a) => a.V == Vector512<T>.Zero;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Sum(Lane512<T> a) => Vector512.Sum(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane512<T> a, int index) => a.V[index];
@@ -156,6 +180,7 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> operator -(Lane256<T> a) => new(-a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Min(Lane256<T> a, Lane256<T> b) => new(Vector256.Min(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Max(Lane256<T> a, Lane256<T> b) => new(Vector256.Max(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Sqrt(Lane256<T> a) => new(Vector256.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> GreaterThan(Lane256<T> a, Lane256<T> b) => new(Vector256.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Equal(Lane256<T> a, Lane256<T> b) => new(Vector256.Equals(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Select(Lane256<T> mask, Lane256<T> a, Lane256<T> b) => new(Vector256.ConditionalSelect(mask.V, a.V, b.V));
@@ -163,6 +188,11 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Min(Lane256<T> a, T constant) => new(Vector256.Min(a.V, Vector256.Create(constant)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Max(Lane256<T> a, T constant) => new(Vector256.Max(a.V, Vector256.Create(constant)));
+    // x86's minps / maxps with the constant first: NaN lanes of a kept, as IEEE's Min / Max for a constant neither NaN nor zero
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> MinConstant(Lane256<T> a, Lane256<T> constant) =>
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector256.Min(a.V, constant.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> MaxConstant(Lane256<T> a, Lane256<T> constant) =>
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector256.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectGreaterThan(Lane256<T> x, Lane256<T> y, Lane256<T> a, Lane256<T> b) =>
         new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), a.V, b.V));
@@ -170,6 +200,8 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
         new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereEqual(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
         new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V + value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
+        new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsZero(Lane256<T> a) => a.V == Vector256<T>.Zero;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Sum(Lane256<T> a) => Vector256.Sum(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane256<T> a, int index) => a.V[index];
@@ -215,6 +247,7 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> operator -(Lane128<T> a) => new(-a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Min(Lane128<T> a, Lane128<T> b) => new(Vector128.Min(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Max(Lane128<T> a, Lane128<T> b) => new(Vector128.Max(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Sqrt(Lane128<T> a) => new(Vector128.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> GreaterThan(Lane128<T> a, Lane128<T> b) => new(Vector128.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Equal(Lane128<T> a, Lane128<T> b) => new(Vector128.Equals(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Select(Lane128<T> mask, Lane128<T> a, Lane128<T> b) => new(Vector128.ConditionalSelect(mask.V, a.V, b.V));
@@ -222,6 +255,11 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Min(Lane128<T> a, T constant) => new(Vector128.Min(a.V, Vector128.Create(constant)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Max(Lane128<T> a, T constant) => new(Vector128.Max(a.V, Vector128.Create(constant)));
+    // x86's minps / maxps with the constant first: NaN lanes of a kept, as IEEE's Min / Max for a constant neither NaN nor zero
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> MinConstant(Lane128<T> a, Lane128<T> constant) =>
+        typeof(T) == typeof(float) && Sse.IsSupported ? new(Sse.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector128.Min(a.V, constant.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> MaxConstant(Lane128<T> a, Lane128<T> constant) =>
+        typeof(T) == typeof(float) && Sse.IsSupported ? new(Sse.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector128.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectGreaterThan(Lane128<T> x, Lane128<T> y, Lane128<T> a, Lane128<T> b) =>
         new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), a.V, b.V));
@@ -229,6 +267,8 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
         new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereEqual(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
         new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V + value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
+        new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsZero(Lane128<T> a) => a.V == Vector128<T>.Zero;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Sum(Lane128<T> a) => Vector128.Sum(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane128<T> a, int index) => a.V[index];
