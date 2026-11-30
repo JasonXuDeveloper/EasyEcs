@@ -432,7 +432,8 @@ method's body produced, so no symbol is bound again. A job is flat when:
   literal's); any other call or token (a comparison, a select
   under a condition, Min / Max, a conversion, `Interleaved`, `LaneMath`) keeps the loops;
 - its setup holds constants and uniform scalars of float or int lanes (a singleton's value, a parameter's:
-  `var __uN = V.Create<T>(value)`, through a `ref readonly` alias of the setup at most), each uniform read in
+  `var __uN = V.Create<T>(value)`, through one local of the setup at most: a singleton's `ref readonly` alias or a
+  parameter's value, `var __p2 = x2;`, which the step itself may not name), each uniform read in
   Execute into the walk's struct and broadcast before the walk's loop: a broadcast written in the loop stays there
   once the loop holds many vector locals (RyuJIT's hoisting declines cheap trees under its register-pressure estimate,
   and a lane struct's inlined temporaries count; lane-kernel.md, package F); each constant vector of the step

@@ -3844,6 +3844,11 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the literals among the constants. No changelog line of its own: the same machine code as the emitted loops at
       512 and 256 bits, plus the 128-bit width for the rows a 256-bit vector leaves (feat-lane-kernel's Performance line
       covers it). A/B numbers: lane-kernel.md, "feat-lane-shapes".
+- [ ] **Shape 2, a parameter's value** (branch feat-lane-shapes-uniform): the same page's "what makes a job flat" says
+      the uniforms are a singleton's value or a value the pass is given (an entry point's argument, a lambda pass's
+      value), not a singleton's alone; KernelBenchmark's or LambdaPassBenchmark's "a lambda pass gets the method's vector
+      loop" prose stays true. No changelog line of its own (feat-lane-kernel's Performance line covers it). A/B numbers:
+      lane-kernel.md, "Shape 2".
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
