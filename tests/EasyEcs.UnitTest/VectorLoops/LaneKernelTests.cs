@@ -307,6 +307,86 @@ public ref struct LaneMaskRows
     [ForEach(SimdMode = SimdMode.Off), With<Tick>] static void Marked(ref Tock t, ReadOnlyMaybe<LaneMark> m) { if (m.HasValue) t.Value++; }
 }
 
+public record struct Gauge(int Now, int Max) : IComponent;
+public record struct Body4(float X, float Y, float VX, float VY) : IComponent;
+
+/// <summary>The extremes of both fields of a two-field component: Bounds' form (a Min and a Max of floats per field).</summary>
+public partial struct LaneBox : ISingletonComponent
+{
+    [Min] public float MinX;
+    [Min] public float MinY;
+    [Max] public float MaxX;
+    [Max] public float MaxY;
+}
+
+/// <summary>An int sum and Max of the fields of a two-field component.</summary>
+public partial struct LaneStock : ISingletonComponent
+{
+    [Sum] public int Now;
+    [Max] public int Max;
+}
+
+/// <summary>
+/// Components of several fields used apart (shape 7: Interleaved's loads and stores at each width of the lane kernel):
+/// fields crossed, a select over one field under another's comparison, an int clamp and a select of two fields, four
+/// fields under masks combined (which keep the emitted loops), three fields beside a one-field component; reductions of
+/// each field (Bounds' Min and Max of floats, an int sum and Max).
+/// </summary>
+[EcsSystem]
+public ref struct LaneInterleavedSystem
+{
+    [ForEach] static void Swirl(ref Glide2 p, in Push2 v) => p = new Glide2(p.X + v.Y * 0.5f, p.Y - v.X);
+    [ForEach] static void Flip(ref Glide3 p, in Lift l) { if (p.Z > l.Value) p.X = -p.X; p.Y += l.Value; }
+    [ForEach] static void Fill(ref Gauge g, in Tick k) => g = g with { Now = Math.Min(g.Max, g.Now + (k.Value & 3)) };
+    [ForEach] static void Wrap(ref Gauge g, in Tick k) { g.Now = g.Now < g.Max ? g.Now + 1 : k.Value; }
+    [ForEach] static void Bounce(ref Body4 b, in Lift l)
+    {
+        b.X += b.VX;
+        b.Y += b.VY;
+        if (b.X < -10f || b.X > 10f) b.VX = -b.VX * l.Value;
+    }
+    [ForEach] static void Box(in Glide2 p, ref Reduce<LaneBox> box)
+    {
+        box.Value.MinX = MathF.Min(box.Value.MinX, p.X);
+        box.Value.MinY = MathF.Min(box.Value.MinY, p.Y);
+        box.Value.MaxX = MathF.Max(box.Value.MaxX, p.X);
+        box.Value.MaxY = MathF.Max(box.Value.MaxY, p.Y);
+    }
+    [ForEach] static void Stock(in Gauge g, ref Reduce<LaneStock> stock)
+    {
+        stock.Value.Now += g.Now;
+        stock.Value.Max = Math.Max(stock.Value.Max, g.Max);
+    }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneInterleavedRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Swirl(ref Glide2 p, in Push2 v) => p = new Glide2(p.X + v.Y * 0.5f, p.Y - v.X);
+    [ForEach(SimdMode = SimdMode.Off)] static void Flip(ref Glide3 p, in Lift l) { if (p.Z > l.Value) p.X = -p.X; p.Y += l.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Fill(ref Gauge g, in Tick k) => g = g with { Now = Math.Min(g.Max, g.Now + (k.Value & 3)) };
+    [ForEach(SimdMode = SimdMode.Off)] static void Wrap(ref Gauge g, in Tick k) { g.Now = g.Now < g.Max ? g.Now + 1 : k.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Bounce(ref Body4 b, in Lift l)
+    {
+        b.X += b.VX;
+        b.Y += b.VY;
+        if (b.X < -10f || b.X > 10f) b.VX = -b.VX * l.Value;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Box(in Glide2 p, ref Reduce<LaneBox> box)
+    {
+        box.Value.MinX = MathF.Min(box.Value.MinX, p.X);
+        box.Value.MinY = MathF.Min(box.Value.MinY, p.Y);
+        box.Value.MaxX = MathF.Max(box.Value.MaxX, p.X);
+        box.Value.MaxY = MathF.Max(box.Value.MaxY, p.Y);
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Stock(in Gauge g, ref Reduce<LaneStock> stock)
+    {
+        stock.Value.Now += g.Now;
+        stock.Value.Max = Math.Max(stock.Value.Max, g.Max);
+    }
+}
+
 /// <summary>
 /// The lane kernel's flat jobs against the methods row by row, bit for bit: every length to past a 512-bit vector's
 /// tails, long runs, NaN (any NaN as one) and the zeros, and masked words (rows whose read component is disabled); a singleton's value
@@ -583,6 +663,104 @@ public class LaneKernelTests
         }
     }
 
+    [Test]
+    public void InterleavedJobsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneInterleavedSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(7));
+        // Fill and Wrap share a walk (one component): the runner inlines both, so their walks share one walk's budget,
+        // and Wrap's, past it, keeps the emitted loops (SystemGenerator.WithSharedWalks); Bounce selects under masks
+        // combined, which keep the emitted loops on Interleaved's permutes (the trees' blends on the permutes' port)
+        Assert.That(loops.Where(l => !l.StartsWith("Wrap:") && !l.StartsWith("Bounce:")),
+            Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields"));
+        Assert.That(loops.Single(l => l.StartsWith("Wrap:")), Does.Contain("vector (Vector512 or Vector<int>), interleaved fields").And.Contain("one walk with Fill"));
+        Assert.That(loops.Single(l => l.StartsWith("Bounce:")), Does.Contain("vector (Vector512 or Vector<float>), interleaved fields"));
+    }
+
+    // Components of several fields used apart as walks against the methods row by row: Interleaved's loads and stores at
+    // each width the kernel runs them on (512, 256 bits; 128 on ARM64 only, x64's rows after 256 bits the method's), NaN
+    // and the zeros among the values, masked words too; the reductions of each field (a Min and a Max of floats, NaN and
+    // the zeros compared by their bits).
+    [TestCaseSource(nameof(Lengths))]
+    public void InterleavedJobsMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            foreach (var world in new[] { vector, scalar })
+            {
+                int i = 0;
+                var all = new System.Collections.Generic.List<Entity>();
+                foreach (var e in world.Entities) all.Add(e);
+                foreach (var e in all)
+                {
+                    float F(int k) => KernelTests.NextFloat(new Random(i * 4 + k), i + k);
+                    e.Set(new Gauge(i * 7 % 23 - 5, i % 11));
+                    e.Set(new Body4(F(0) * 4f, F(1), F(2), F(3)));
+                    i++;
+                }
+            }
+            vector.AddSystem<LaneInterleavedSystem>();
+            scalar.AddSystem<LaneInterleavedRows>();
+            string where = $"{count} rows{(holes ? ", masked words" : "")}";
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), where);
+                Assert.That(Box(vector.GetOrAddSingleton<LaneBox>()), Is.EqualTo(Box(scalar.GetOrAddSingleton<LaneBox>())), where);
+                Assert.That(vector.GetOrAddSingleton<LaneStock>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneStock>()), where);
+            }
+        }
+
+        static int[] Box(LaneBox b) => [Bits(b.MinX), Bits(b.MinY), Bits(b.MaxX), Bits(b.MaxY)];
+    }
+
+    // Interleaved's loads and stores at each width, with the index vectors a walk reads before its loop (LaneShuffle):
+    // the fields of a vector of rows of 2, 3 and 4 fields, and the rows written back from them, against the column read
+    // and written field by field.
+    [Test]
+    public void InterleavedLoadsAreTheFieldsOfTheRows()
+    {
+        if (System.Runtime.Intrinsics.Vector512.IsHardwareAccelerated) Check<Lane512<int>>();
+        if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated && System.Runtime.Intrinsics.X86.Avx2.IsSupported) Check<Lane256<int>>();
+        if (System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported) Check<Lane128<int>>();
+
+        static void Check<L>() where L : struct, ILane<L, int>
+        {
+            for (int fields = 2; fields <= 4; fields++)
+            {
+                var column = new int[L.Count * fields * 2];
+                for (int j = 0; j < column.Length; j++) column[j] = j * 31 - 7;
+                var written = new int[column.Length];
+                for (nint row = 0; row <= L.Count; row += L.Count)
+                {
+                    var f = new L[4];
+                    if (fields == 2) L.Load2(ref column[0], row, S(LaneShuffle.Load2A), S(LaneShuffle.Load2B), out f[0], out f[1]);
+                    else if (fields == 3)
+                        L.Load3(ref column[0], row, S(LaneShuffle.Load3A), S(LaneShuffle.Load3B), S(LaneShuffle.Load3C), S(LaneShuffle.Load3D),
+                            S(LaneShuffle.Load3E), S(LaneShuffle.Load3F), out f[0], out f[1], out f[2]);
+                    else L.Load4(ref column[0], row, S(LaneShuffle.Load4A), S(LaneShuffle.Load4B), S(LaneShuffle.Load4C), S(LaneShuffle.Load4D),
+                        out f[0], out f[1], out f[2], out f[3]);
+                    for (int j = 0; j < L.Count; j++)
+                        for (int k = 0; k < fields; k++)
+                            Assert.That(L.Element(f[k], j), Is.EqualTo(column[(row + j) * fields + k]), $"{typeof(L).Name}, {fields} fields, row {row + j}");
+                    if (fields == 2) L.Store2(f[0], f[1], S(LaneShuffle.Store2A), S(LaneShuffle.Store2B), ref written[0], row);
+                    else if (fields == 3)
+                        L.Store3(f[0], f[1], f[2], S(LaneShuffle.Store3A), S(LaneShuffle.Store3B), S(LaneShuffle.Store3C), S(LaneShuffle.Store3D),
+                            S(LaneShuffle.Store3E), S(LaneShuffle.Store3F), ref written[0], row);
+                    else L.Store4(f[0], f[1], f[2], f[3], S(LaneShuffle.Store4A), S(LaneShuffle.Store4B), S(LaneShuffle.Store4C),
+                        S(LaneShuffle.Store4D), ref written[0], row);
+                }
+                Assert.That(written, Is.EqualTo(column), $"{typeof(L).Name}, {fields} fields");
+            }
+
+            static L S(int table) => L.Shuffle(table);
+        }
+    }
+
     // A select under a Maybe's presence bits and the masked add: every width against the select they stand for.
     [Test]
     public void SelectPassingIsTheSelectOfThePresentRows()
@@ -687,6 +865,9 @@ public class LaneKernelTests
             text.Append(Bits(e.Read<Rise>().Value)).Append(',').Append(e.Read<Tock>().Value).Append(',');
             var (g2, g3) = (e.Read<Glide2>(), e.Read<Glide3>());
             foreach (float f in new[] { g2.X, g2.Y, g3.X, g3.Y, g3.Z }) text.Append(Bits(f)).Append(',');
+            if (e.TryGet(out Gauge gauge)) text.Append(gauge.Now).Append(',').Append(gauge.Max).Append(',');
+            if (e.TryGet(out Body4 b4))
+                foreach (float f in new[] { b4.X, b4.Y, b4.VX, b4.VY }) text.Append(Bits(f)).Append(',');
             text.Append(';');
         }
         return text.ToString();
