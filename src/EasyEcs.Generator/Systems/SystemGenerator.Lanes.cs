@@ -886,6 +886,13 @@ public sealed partial class SystemGenerator
     private static string Shuffles(string lane, string op, string fields) => string.Join(", ",
         "ABCDEF".Substring(0, fields switch { "2" => 2, "3" => 6, _ => 4 }).Select(k => $"{lane}.Shuffle(global::EasyEcs.LaneShuffle.{op}{fields}{k})"));
 
+    /// <summary>
+    /// Whether <c>LaneKernel.RunInterleaved</c> runs a width: 512 bits, 256 with AVX2, 128 on ARM64 (its
+    /// <c>InterleavedWidths</c>), as intrinsics the JIT's importer reads as constants.
+    /// </summary>
+    private const string InterleavedWidths = "global::System.Runtime.Intrinsics.Vector512.IsHardwareAccelerated || global::System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated && "
+        + "global::System.Runtime.Intrinsics.X86.Avx2.IsSupported || global::System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported";
+
     /// <summary>Interleaved's load of a component of several fields: its fields' count, its column, its out arguments.</summary>
     private static readonly Regex InterleavedLoad = new(@"global::EasyEcs\.Interleaved\.Load([234])\(ref e(\d+), \(nuint\)i, ((?:out " + Regex.Escape(Kernel.V) + @"<\w+> __c\d+_\d+(?:, )?)+)\)");
     private static readonly Regex InterleavedOut = new(@"out " + Regex.Escape(Kernel.V) + @"<\w+> ");
@@ -1049,14 +1056,21 @@ public sealed partial class SystemGenerator
             .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {t.Argument}"))
             .Concat(optionals.Select(o => $"__r{o.Index} = ref {unsafeType}.As<{o.Component}, {o.Lane}>(ref m{o.Index}.Lanes), __z{o.Index} = (nint)m{o.Index}.RowMask"))
             .Concat(columns.Select(c => $"{c.Name} = {c.Name}"));
-        sb.Append($"{indent}var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n");
+        string lanes = $"var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n";
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
         string run = step.Interleaves ? (masked ? "RunInterleavedMasked(ref __lanes, pass, rows)" : $"RunInterleaved{inlined}(ref __lanes, rows)")
             : masked ? "RunMasked(ref __lanes, pass, rows)"
             : step.Fields > 1 ? $"RunFlat{inlined}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows
             : step.SumsFloats ? $"RunVectorT{inlined}(ref __lanes, rows)" // a float sum: the emitted loops' widths, their order
             : $"Run{inlined}(ref __lanes, rows)";
-        sb.Append($"{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
+        if (step.Interleaves)
+            // only where a width runs: the walk's struct takes the run's partial results by reference, and where no width
+            // runs (x64 without AVX2) every row is the method's, which then updated a result in memory every row
+            // (ReduceBenchmark's Bounds 1.1-1.5x under DOTNET_EnableAVX2=0) where the emitted loops' rows keep it in
+            // registers. The condition is the intrinsics themselves, constants the importer folds, so the branch is never
+            // imported there: behind a property (a call, inlined only later) the local was address-exposed all the same
+            sb.Append($"{indent}nint i = 0;\n{indent}if ({InterleavedWidths})\n{indent}{{\n{indent}    {lanes}{indent}    i = global::EasyEcs.LaneKernel.{run};\n{indent}}}\n");
+        else sb.Append($"{indent}{lanes}{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
         if (masked) return;
         members.Append($"\n        private ref struct __Lanes : global::EasyEcs.ILaneWalk4{(step.Vectors == null ? "" : ", global::EasyEcs.ILaneForms4")}\n        {{\n");
         foreach (int k in named) members.Append($"            public ref {simd.Columns[k - 1]} e{k};\n");

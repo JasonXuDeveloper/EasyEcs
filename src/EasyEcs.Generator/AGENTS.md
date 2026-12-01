@@ -437,7 +437,10 @@ method's body produced, so no symbol is bound again. A job is flat when:
   used apart (`Interleaves`, shape 7: Interleaved's loads and stores as `LF.Load2`-`4` / `Store2`-`4` of the column's
   lanes, their permutes' index vectors constants `__kN` of the walk, `LF.Shuffle(LaneShuffle.Load2A)`, as the JIT left
   them a load each in the loop when the members read them; `LaneKernel.RunInterleaved*`: 512 bits, 256 with AVX2, 128
-  on ARM64 alone, the emitted loops' widths, since x64 has no 128-bit deinterleave); a field of another type than its
+  on ARM64 alone, the emitted loops' widths, since x64 has no 128-bit deinterleave; Execute builds the walk behind
+  those widths' intrinsics written in place (`InterleavedWidths`: constants the importer folds, so where no width runs
+  the branch is never imported and a reduction's result is not taken by reference, which kept it in memory for the
+  method's rows; behind a property, a call inlined later, it was); a field of another type than its
   column (`__s`), selects under masks combined (the trees' blends run on the permutes' port: MoveBodies 25.1 against
   21.2 cycles a vector by llvm-mca) and a float sum keep the loops, and so does a job of a system's fused group whose
   walk would take the group's inlined walks past `InlinedWalkOperations` (`WithSharedWalks`, `Code.LoopsKept`: the
