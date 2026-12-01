@@ -403,7 +403,9 @@ public class GeneratorTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         // A flat job is one step over Core's lane kernel (SystemGenerator.Lanes.cs), its widths Core's; any other shape
         // gets its loops per width: Vector512 first where the hardware runs it, then Vector<T> for the rows left.
-        bool kernel = generated.Contains("ILaneWalk4.Walk<LF, LI, LL, M>(nint i, nint end, ulong word)") && (generated.Contains("LaneKernel.Run(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInlined(ref __lanes, rows)"));
+        // (a component of several fields used apart: the kernel on Interleaved's widths, RunInterleaved, shape 7)
+        bool kernel = generated.Contains("ILaneWalk4.Walk<LF, LI, LL, M>(nint i, nint end, ulong word)") && (generated.Contains("LaneKernel.Run(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInlined(ref __lanes, rows)")
+            || generated.Contains("LaneKernel.RunInterleaved(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInterleavedInlined(ref __lanes, rows)"));
         Assert.That(kernel || generated.Contains("for (nint last = rows - __Vec_"), Is.EqualTo(vectorized), generated);
         if (!kernel)
         {
@@ -629,7 +631,8 @@ public class GeneratorTests
         // the generator's own
         bool kernel = generated.Contains("LaneKernel.RunFlat(ref __lanes, rows * 2, 2) / 2;") || generated.Contains("LaneKernel.RunFlatInlined(ref __lanes, rows * 2, 2) / 2;");
         Assert.That(kernel || generated.Contains("lanes = rows * 2;"), Is.EqualTo(flat), generated);
-        Assert.That(generated.Contains("for (nint last = rows - __Vec_"), Is.True, generated); // masked words, or the loop
+        // masked words, or the loop: a component of several fields used apart is the lane kernel's walk too (shape 7)
+        Assert.That(generated.Contains("for (nint last = rows - __Vec_") || !flat && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
         if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain("Interleaved.Load2("), generated); // the masked Execute deinterleaves
     }
 
@@ -1160,7 +1163,7 @@ public class GeneratorTests
             "[EcsSystem] public ref struct O { [ForEach] static void B(ref Other o) => o.V++; }", Parse);
         var compilation = Compile().AddSyntaxTrees(components, systems);
         var driver = Driver().RunGenerators(compilation);
-        Assert.That(driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\"")), Does.Contain("Interleaved.Load2("));
+        Assert.That(driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\"")), Does.Contain("LF.Load2("));
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(components, CSharpSyntaxTree.ParseText(
             components.ToString().Replace("public float X, Y;", "public float X, Y, Z;"), Parse)));
 
@@ -1168,7 +1171,7 @@ public class GeneratorTests
         Assert.That(reasons.Count(r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged), Is.EqualTo(1)); // O
         Assert.That(reasons.Count(r => r == IncrementalStepRunReason.Modified), Is.EqualTo(1));                                      // S
         string generated = driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\""));
-        Assert.That(generated, Does.Contain("Interleaved.Load3(").And.Contain("Interleaved.Store3("), generated);
+        Assert.That(generated, Does.Contain("LF.Load3(").And.Contain("LF.Store3("), generated); // the lane kernel's walk (shape 7)
     }
 
     [Test]
@@ -3073,9 +3076,10 @@ public class GeneratorTests
         image.Position = 0;
         using var pe = new System.Reflection.PortableExecutable.PEReader(image);
         var locals = InlinedLocals(pe);
-        // each method's whole and masked forms (Blend: also its loops, split out of Execute)
+        // each method's whole and masked forms (Blend, fields used apart: the lane kernel's walk, shape 7, its Execute no
+        // longer split into loops)
         Assert.That(locals.Count(l => l.Method.StartsWith("Move") && l.Method.Contains("::Execute")), Is.EqualTo(4));
-        Assert.That(locals.Any(l => l.Method.StartsWith("Blend") && l.Method.Contains("::__MaskedLoop512")), "Blend's masked Execute is split");
+        Assert.That(locals.Count(l => l.Method.StartsWith("Blend") && l.Method.Contains("::Execute")), Is.EqualTo(2), "Blend's Execute is not split");
         Assert.That(locals.Any(l => l.Method.StartsWith("Haul") && l.Method.Contains("Loop512")), "Haul gets its AVX-512 form");
         Assert.That(locals.Where(l => l.Locals > 32), Is.Empty);
     }
