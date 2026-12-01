@@ -1018,6 +1018,130 @@ applies'), not a lane walk; `tools/agents.sh --check` 0 problems.
 lane struct a mask local is a vector, so it needs a member per combination or the runtime change the study's
 recommendation names.
 
+### Shape 6: masks combined, a `Maybe<T>`'s presence (branch feat-lane-shapes-masks)
+
+**What shape 4 left.** Masks combined with `& | ~` and selected under (KernelBenchmark's Grade and Gate, Scenario's
+Move) and a `Maybe<T>`'s presence (KernelBenchmark's Optional, Regeneration's WithMaybe, VectorForms' MaybeParallel,
+AccessBenchmark's MaybeParameter): `var __has2 = Interleaved.Lanes32In512(m2.Present(i), 0)`, a mask the walk had no
+value for, and its lanes (`__r2`, `__z2`) setup locals.
+
+**Masks combined as lane vectors: the cause** (FullOpts, `$S/shapes6/asm`, `tools/perf/loopbound.py`). The first form
+wrote each comparison over the lane types and combined them with the lane operators, `LF.Select(m, a, b)` under the
+result. Through a lane struct every comparison's mask register is converted to a vector (`vcmpps k1; vpmovm2d`),
+combined with `vpord` / `vpandd` and blended by `vpternlogd`, where the emitted loop combines the masks in mask
+registers (`korw`, `kandw`) and blends once under the result (`vblendmps {k1}`): Move's 512-bit loop 16 instructions
+against 13, Gate's 34 against 28 (llvm-mca 12.9 against 10.3 cycles a vector on icelake-server), Grade's 42 against 37.
+The study's lesson (a mask kept through a lane struct is a vector) holds for any combination: no member per combination
+fixes it in general.
+
+**The form: trees of selects at 512 bits.** A select under a formula of comparisons is a tree of selects under one
+comparison each, the fused members of shape 4: `Select(f & g, x, y)` is `Select(f, Select(g, x, y), y)`, `Select(f | g,
+x, y)` is `Select(f, x, Select(g, x, y))`, `Select(~f, x, y)` is `Select(f, y, x)`: the same lanes bit for bit, NaN
+included (a lane picks x or y by the same comparisons). Mask locals are written into the tree from their definitions
+(their operands not written before the use); a value the tree names twice that is not a local or a constant is a local
+of its own first (`var __s0 = ...;`). Each comparison stays in a mask register and each leaf is one blend under it,
+where the emitted loop pays one mask operation per combine: Move's loop 14 instructions against 13, Grade's 34 against
+37 (llvm-mca 11.1 against 11.2). A comparison at two leaves pays a blend the emitted loop's one combined mask does not:
+Gate's bool `fast` stands in both of its conditions (11 blends, llvm-mca 13.5 against 10.3; an in-process screen +18 /
++24 %), so a tree with a repeated comparison keeps the loops.
+
+**Without mask registers: the masks as vectors.** The first A/B (`$S/shapes6/ab/bdn1`, one round, trees at every width)
+under `DOTNET_EnableAVX2=0`: GradeGenerated +31.2 % at 1,000 rows, +6.8 % at 100,000. Without mask registers each
+select of a tree is a `blendvps` or three instructions (`and`, `andn`, `or`) where the emitted loop combines masks at
+one instruction per operator and blends once: Grade's 128-bit loop 50 instructions against 47 (llvm-mca 15.0 against
+11.9). So only the 512-bit width takes the trees; the other widths take the kernel's text with the masks as vectors, its
+mask locals kept and computed once (`WithVectors`, `LaneStep.Vectors`), as the emitted loops do. Two more causes on the
+way, both fixed:
+- **Float selects as `and` / `andn` / `or`.** Through a lane struct the JIT no longer knows a mask's lanes are whole, so
+  `Vector128.ConditionalSelect` of floats became three instructions where the emitted loop's select under a comparison
+  is `vblendvps`. `Lane256` / `Lane128.Select` of float lanes is `BlendVariable` with AVX (the sign bit of a whole lane
+  is the lane; without AVX, SSE4.1's `blendvps` pins its mask to XMM0, package E's spill, so ConditionalSelect stays).
+  Move's 128-bit loop is then the emitted loop instruction for instruction (14), Grade's 46 against 47.
+- **Both forms in one walk: "inline exceeds budget".** A choice per statement (a width test around each select) left
+  Grade's walk a call from `LaneKernel.Walk` (`tools/perf/inlining.sh`): the inliner charges the walk's whole IL, both
+  forms. The forms are two methods of the walk (`ILaneForms4.Trees` / `Vectors`) and Core's `LaneKernel.Forms` picks one
+  by `typeof(LF) == typeof(Lane512<float>)`, folded while the JIT imports it: the other form's call is never imported.
+  Grade's and Move's FullOpts listings are the same machine code with the forms as private methods of `__Lanes`
+  (`asm/n-*.txt`), which round 1 of the A/B measured.
+
+**A `Maybe<T>`'s presence.** The presence mask's line is dropped and its one use is a fused member computing the mask in
+the call, `LF.SelectPassing(m2.Present(i), a, b)` / `LI.AddWherePassing(acc, v, m2.Present(i))` (`Lanes32In512`, or the
+256- / 128-bit bits, then the select or the masked add): a mask register at AVX-512 (WithMaybe's 512-bit loop: `vpcmpeqd
+k1` and a blend or a masked add, as the emitted loop). The walk's struct holds the column (`m2`, Execute's
+`MaybeColumn`, for its presence bits per vector), its lanes (`ref __r2`) and their mask (`__z2`, 0 for a table without
+it); a tag's Maybe holds only the column. A presence used twice or combined with other masks keeps the loops.
+
+**Masked words.** A masked word's select under `mask & __pass` is the tree (or, at the other widths, the select) kept by
+the passing lanes, `Keep<M>(pass, ..., old)`: its text is the whole run's again, so the masked words of shape 4's jobs
+whose masks were `comparison & __pass` take the walk too (Timers' Wake and CountDown, ChangeTracking's ReplicateAll and
+RespawnRef), and the Maybe jobs' (`__has2 & __pass`). A whole run walks the masked step (its `Keep<EveryRow>` the value
+itself), so the masked step's `Keep` counts in the whole run's lane operations: KernelBenchmark's Cool went from 16 to
+17, past `InlinedWalkOperations`, its whole run a call per run instead of the inlined walk (CoolGenerated 1,000 rows
++5.9 / +7.3 % in the A/B's first two rounds; its `ForEachBatchRuns` 2,188 bytes of code against 1,303 and a
+`LaneKernel.Walk`). A masked step is now taken only when it does not move the whole run's walk from inlined to called;
+Cool's masked words keep their loops and its text is base's.
+
+**What moved.** Whole runs: Grade, Move, Optional, WithMaybe, MaybeParallel, MaybeParameter (140 -> 146 walks of the
+benchmark project). Masked words: those four Maybe jobs and the four above (88 -> 96 `RunMasked`). The SystemGenerator's
+text 2,924,525 -> 2,907,408 bytes; Grade's and Move's walks are written twice (a method per form).
+
+**What stays, and why:** Gate (a comparison at two leaves of its trees: a blend more than the emitted loop's combined
+mask, 1.2x at AVX-512, and as vectors at 512 bits the `vpmovm2d` per comparison); a reduction under masks combined (no
+job of the census; its vector form is unwritten); a float `<=` / `>=` under a select (not the negation of a `>` where a
+lane is NaN); a presence used twice.
+
+**A/B** (`$S/shapes6/ab/ab.sh`, base e40d9e66; head this branch before Cool's rule, Grade's and Move's forms as private
+methods of `__Lanes` in round 1 and as `ILaneForms4` after it, the same FullOpts machine code; three rounds, order
+alternating; KernelBenchmark's Grade, Gate, Optional and Cool rows with their scalar twins, TimerWheelBenchmark,
+ChangeTrackingBenchmark, ChangeTrackingSomeRowsBenchmark, MaybeBenchmark, VectorFormsBenchmark, AccessBenchmark's
+MaybeParameterRow, WorldSimulation; default and `DOTNET_EnableAVX2=0`; `ab/ab.txt`). 102 rows (51 a setting), 0 B on
+both sides. The machine was as noisy as in shape 5: rows whose code is the same on both sides (the scalar twins, Gate,
+TimerWheel's Wheel) moved -17..+15 % a round. The moved jobs' rows:
+
+| Row | default | `DOTNET_EnableAVX2=0` |
+|---|---|---|
+| OptionalGenerated 100,000 | -20.7 / -12.7 / -20.4 % (spread 5.1) | -4.5 / -1.1 / -1.6 % (3.8) |
+| OptionalGenerated 1,000 | -0.6 / +9.4 / -3.6 % (9.4) | -15.2 / -11.3 / -4.2 % (7.6) |
+| MaybeParameterRow | -2.8 / +0.8 / +4.7 % (3.4) | -16.3 / -15.5 / -16.0 % (12.0) |
+| GradeGenerated 1,000 | +16.9 / -8.8 / +8.0 % (20.5) | +3.2 / +14.1 / +3.4 % (11.5) |
+| GradeGenerated 100,000 | -12.0 / -11.8 / -2.4 % (4.8) | +11.7 / -0.9 / +2.8 % (7.2) |
+| MaybeBenchmark OneMethod (WithMaybe) | +3.4 / -7.7 / -3.6 % (2.6) | -7.8 / -13.7 / -12.9 % (11.9) |
+| VectorForms MaybeParallel | -9.7 / +0.1 / +1.8 % (5.3) | -0.5 / -7.4 / -10.9 % (5.4) |
+| WorldSimulation Tick 100,000 (Move) | +8.9 / +17.0 / +2.9 % (3.7) | +0.6 / +6.8 / -7.6 % (10.2) |
+| TimerWheel Countdown (masked words) | +0.9 / -11.9 / +9.8 % (11.7) | +27.1 / -0.1 / +16.9 % (35.6) |
+
+Faster in every round past max(3 %, base's spread): default OptionalGenerated 100,000 and SSE MaybeParameterRow. Slower
+in every round past the bar: only SSE ChangeTracking QueryTick (Written=1000, Changed=False, +6.3 / +12.5 / +6.6 %,
+spread 4.4), which runs no job of the change (an ad-hoc query, none at all for Changed=False). The two wins (Optional at
+AVX-512, MaybeParameter under SSE) are not claimed past these rounds: their listings were not compared further. The rows
+leaning slower (WorldSimulation and Grade at default, TimerWheel and Grade under SSE) and that QueryTick row, rerun
+alone with their controls, six rounds alternating (`ab/ab2.sh`, the final tree, `ab/ab2.txt`): every row level at 0 B,
+none slower in every round past max(3 %, base's spread). SSE QueryTick (Written=1000, Changed=False) -17.3 / +1.2 / +7.0
+/ -10.5 / -4.9 / -2.1 %. Default GradeGenerated 1,000 leans slower in every round without passing the bar (+4.9 / +6.8 /
++5.6 / +1.9 / +5.0 / +2.7 %, spread 4.2): its walk is past `InlinedWalkOperations`, so a run calls `LaneKernel.Walk`
+where base's loops were inline in the runner (about 20 cycles on a run of 62 vectors; shape 3's Tally at 37 rows had the
+same cause), and at 100,000 rows it is faster (-2.0 / -16.1 / -9.6 / -17.7 / +4.3 / -14.2 %). Shape 6 is level: no row
+slower, Optional at AVX-512 and MaybeParameter under SSE faster.
+
+**Proof.** LaneKernelTests' CombinedMasksAndMaybesMatchTheMethodBitForBit (an `|` of two float comparisons, bool locals
+joined by `&&`, `||` and `!` around a clamp (Gate's, which keeps its loops), a switch expression with a guard and a
+switch statement over an int (Grade's), a float and an int Maybe and a tag's, tables with every row, some and none of
+each Maybe, presence bits per row, masked words) against SimdMode.Off at every length to 70, 255, 1,000, 1,021, three
+updates, NaN and the zeros among the values; CombinedMasksAndMaybesTakeTheLaneKernel reads the schedule (Gate's loops
+kept); SelectPassingIsTheSelectOfThePresentRows checks the members at each width; GeneratorTests'
+ASelectUnderOneComparisonIsTheFusedMember (a tree of an `|`, of `&&` and `!`, a repeated comparison keeping the loops, a
+float Maybe, an int Maybe's masked add), ASwitchIsMasksOfItsArms (the switch's trees, `LaneKernel.Forms`) and
+AMaskedStepNeverCostsTheWholeRunItsInlinedWalk (Cool's form). The gate at the Generator's final text
+(`$S/shapes6/gate.sh`, `gate.log`): the solution's Release build at 0 warnings; the full suite on net10.0 and net11.0
+(5,071 passed each, 17 skipped); the vector-loop classes (and the Maybe, Scratch, Changed, Locality classes) under
+`DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`, `DOTNET_EnableHWIntrinsic=0` on both; `tools/perf/inlining.sh` over its
+default classes and KernelBenchmark, TimerWheel, ChangeTracking(SomeRows), Maybe, VectorForms, Access and
+WorldSimulation: every job inlined at default, under `DOTNET_EnableAVX2=0` only `BrakeForcedJob45::__Loop256` (too many
+locals), base's known failure; `tools/agents.sh --check` 0 problems; GeneratedTextTests within its budgets (a first form
+spelled `global::EasyEcs.ILane<...>` in two private methods' constraint clauses and broke the `global::` budget by 5:
+the forms are `ILaneForms4`'s explicit implementations, which need none). The last change after the gate (`Selected`'s
+lanes read once) leaves the benchmark project's generated text byte for byte the same.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
