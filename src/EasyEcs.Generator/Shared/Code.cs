@@ -64,6 +64,8 @@ internal static class Code
         ("global::EasyEcs.Interleaved", "__Interleaved", "global::EasyEcs.Interleaved"),
         ("global::EasyEcs.LaneKernel", "__LaneKernel", "global::EasyEcs.LaneKernel"),
         ("global::EasyEcs.LaneShuffle", "__LaneShuffle", "global::EasyEcs.LaneShuffle"),
+        ("global::System.Runtime.Intrinsics.X86.Avx2", "__Avx2", "global::System.Runtime.Intrinsics.X86.Avx2"),
+        ("global::System.Runtime.Intrinsics.Arm.AdvSimd", "__AdvSimd", "global::System.Runtime.Intrinsics.Arm.AdvSimd"),
         ("global::EasyEcs.ILaneWalk4", "__ILaneWalk4", "global::EasyEcs.ILaneWalk4"),
     ];
 
