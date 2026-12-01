@@ -241,8 +241,12 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   job: a call per word of at most 64 rows cost as much as its vectors); the exact test is `SystemGenerator.LaneStepOf`
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
-  `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max; left: masks
-  combined, float reductions, 8-byte lanes: lane-kernel.md, "feat-lane-shapes"); a value the loop does not change, a constant
+  `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions;
+  left: masks combined, 8-byte lanes: lane-kernel.md, "feat-lane-shapes"); a float sum's walk keeps the emitted
+  loops' order bit for bit: their pairing (`PairedText`), their widths (`LaneKernel.RunVectorT`: 512 bits, then
+  `Vector<T>`'s alone, never a 128-bit width after 256) and their fold (lane-kernel.md, "Shape 5"); a Core change
+  that adds a parameter to a runner every flat job inlines (`Ends`) moves their prologues and loop alignment, so a
+  new width set is a method of its own (`VectorTEnds`); a value the loop does not change, a constant
   included, is declared before the walk's loop, never left for the JIT to hoist (RyuJIT declines to hoist a cheap tree
   such as a broadcast once its count of the loop's vector locals reaches the registers it assumes, and a lane struct's
   inlined temporaries count; a constant written in place stays in a register only where its CSE takes it, and where
