@@ -72,6 +72,16 @@ public interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> where T :
     static abstract TSelf SelectEqual(TSelf x, TSelf y, TSelf a, TSelf b);
     static abstract TSelf AddWhereEqual(TSelf acc, TSelf value, TSelf x, TSelf y);
     static abstract TSelf AddWhereGreaterThan(TSelf acc, TSelf value, TSelf x, TSelf y);
+
+    /// <summary>
+    /// <paramref name="a"/> in the lanes of the rows <paramref name="rows"/> sets (bit j for lane j: a <c>Maybe&lt;T&gt;</c>'s
+    /// presence, <c>MaybeColumn.Present</c>), <paramref name="b"/> in the others: the lane mask computed in the call, so
+    /// at AVX-512 it stays a mask register (a mask kept in a lane struct's local is a vector: lane-kernel.md, shape 6).
+    /// </summary>
+    static abstract TSelf SelectPassing(ulong rows, TSelf a, TSelf b);
+
+    /// <summary><c>acc + value</c> in the lanes of the rows <paramref name="rows"/> sets, <paramref name="acc"/> in the others (<see cref="SelectPassing"/>): a masked add.</summary>
+    static abstract TSelf AddWherePassing(TSelf acc, TSelf value, ulong rows);
     static abstract bool IsZero(TSelf a);
     static abstract T Sum(TSelf a);
     static abstract T Element(TSelf a, int index);
@@ -143,6 +153,11 @@ public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
         new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddWhereGreaterThan(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
         new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
+    // a Maybe<T>'s presence as the select's mask, in one expression: a mask register at AVX-512
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SelectPassing(ulong rows, Lane512<T> a, Lane512<T> b) =>
+        new(Vector512.ConditionalSelect(Interleaved.Lanes32In512(rows, 0).As<int, T>(), a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddWherePassing(Lane512<T> acc, Lane512<T> value, ulong rows) =>
+        new(Vector512.ConditionalSelect(Interleaved.Lanes32In512(rows, 0).As<int, T>(), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsZero(Lane512<T> a) => a.V == Vector512<T>.Zero;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Sum(Lane512<T> a) => Vector512.Sum(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane512<T> a, int index) => a.V[index];
@@ -184,7 +199,11 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Sqrt(Lane256<T> a) => new(Vector256.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> GreaterThan(Lane256<T> a, Lane256<T> b) => new(Vector256.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Equal(Lane256<T> a, Lane256<T> b) => new(Vector256.Equals(a.V, b.V));
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Select(Lane256<T> mask, Lane256<T> a, Lane256<T> b) => new(Vector256.ConditionalSelect(mask.V, a.V, b.V));
+    // a mask of whole lanes (a comparison's, combined): float lanes blend by each lane's sign bit, as the emitted loop's
+    // select under a comparison does; through a lane struct the JIT no longer knows the mask's lanes are whole and
+    // writes and, andn, or (lane-kernel.md, shape 6)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Select(Lane256<T> mask, Lane256<T> a, Lane256<T> b) =>
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.BlendVariable(b.V.AsSingle(), a.V.AsSingle(), mask.V.AsSingle()).As<float, T>()) : new(Vector256.ConditionalSelect(mask.V, a.V, b.V));
     // a constant operand imported as one (the JIT's cheap Min / Max where it cannot be NaN): the inliner passes a
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Min(Lane256<T> a, T constant) => new(Vector256.Min(a.V, Vector256.Create(constant)));
@@ -203,6 +222,11 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
         new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
         new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
+    // a Maybe<T>'s presence as the select's mask, in one expression: a mask register at AVX-512
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectPassing(ulong rows, Lane256<T> a, Lane256<T> b) =>
+        new(Vector256.ConditionalSelect(Vector256.Equals(Vector256.Create((int)rows) & Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128), Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128)).As<int, T>(), a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWherePassing(Lane256<T> acc, Lane256<T> value, ulong rows) =>
+        new(Vector256.ConditionalSelect(Vector256.Equals(Vector256.Create((int)rows) & Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128), Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128)).As<int, T>(), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsZero(Lane256<T> a) => a.V == Vector256<T>.Zero;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Sum(Lane256<T> a) => Vector256.Sum(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane256<T> a, int index) => a.V[index];
@@ -251,7 +275,10 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Sqrt(Lane128<T> a) => new(Vector128.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> GreaterThan(Lane128<T> a, Lane128<T> b) => new(Vector128.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Equal(Lane128<T> a, Lane128<T> b) => new(Vector128.Equals(a.V, b.V));
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Select(Lane128<T> mask, Lane128<T> a, Lane128<T> b) => new(Vector128.ConditionalSelect(mask.V, a.V, b.V));
+    // a mask of whole lanes: float lanes blend by each lane's sign bit (Lane256's Select); with AVX only (VEX: any register;
+    // SSE4.1's BLENDVPS pins its mask to XMM0, package E's spill)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Select(Lane128<T> mask, Lane128<T> a, Lane128<T> b) =>
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Sse41.BlendVariable(b.V.AsSingle(), a.V.AsSingle(), mask.V.AsSingle()).As<float, T>()) : new(Vector128.ConditionalSelect(mask.V, a.V, b.V));
     // a constant operand imported as one (the JIT's cheap Min / Max where it cannot be NaN): the inliner passes a
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Min(Lane128<T> a, T constant) => new(Vector128.Min(a.V, Vector128.Create(constant)));
@@ -270,6 +297,11 @@ public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
         new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
         new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
+    // a Maybe<T>'s presence as the select's mask, in one expression: a mask register at AVX-512
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectPassing(ulong rows, Lane128<T> a, Lane128<T> b) =>
+        new(Vector128.ConditionalSelect(Vector128.Equals(Vector128.Create((int)rows) & Vector128.Create(1, 2, 4, 8), Vector128.Create(1, 2, 4, 8)).As<int, T>(), a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWherePassing(Lane128<T> acc, Lane128<T> value, ulong rows) =>
+        new(Vector128.ConditionalSelect(Vector128.Equals(Vector128.Create((int)rows) & Vector128.Create(1, 2, 4, 8), Vector128.Create(1, 2, 4, 8)).As<int, T>(), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool IsZero(Lane128<T> a) => a.V == Vector128<T>.Zero;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Sum(Lane128<T> a) => Vector128.Sum(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Element(Lane128<T> a, int index) => a.V[index];
@@ -309,6 +341,25 @@ public interface ILaneWalk4
     /// it holds by reference (a walk runs on a copy of the job: the call per run takes it by value).
     /// </summary>
     void Walk<LF, LI, LL, M>(nint i, nint end, ulong word)
+        where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long> where M : struct, IMode;
+}
+
+/// <summary>
+/// A generated job's walk in two forms (<see cref="LaneKernel.Forms{TJob, LF, LI, LL, M}"/>): its selects under masks
+/// combined as trees of selects under one comparison each at 512 bits, where a comparison's mask is a mask register and a
+/// blend under it one instruction, and as selects under the masks combined as vectors at the other widths, where a
+/// blend without a mask register is up to three instructions and a mask combined one per operator (lane-kernel.md,
+/// shape 6).
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneForms4
+{
+    /// <summary>The 512-bit width's form of <see cref="ILaneWalk4.Walk{LF, LI, LL, M}"/>.</summary>
+    void Trees<LF, LI, LL, M>(nint i, nint end, ulong word)
+        where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long> where M : struct, IMode;
+
+    /// <summary>The other widths' form of <see cref="ILaneWalk4.Walk{LF, LI, LL, M}"/>.</summary>
+    void Vectors<LF, LI, LL, M>(nint i, nint end, ulong word)
         where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long> where M : struct, IMode;
 }
 
@@ -424,6 +475,19 @@ public static class LaneKernel
         var copy = job;
         Widths<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
+    }
+
+    /// <summary>
+    /// The walk of a job in two forms (<see cref="ILaneForms4"/>): <c>Trees</c> at 512 bits, <c>Vectors</c> at the others. The
+    /// width is a <c>typeof</c> the JIT folds while it imports this method, so the other form's call is never imported and
+    /// costs the root's inlining budget nothing (both forms in one body did: "inline exceeds budget", a walk left as a call).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Forms<TJob, LF, LI, LL, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms4, allows ref struct
+        where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long> where M : struct, IMode
+    {
+        if (typeof(LF) == typeof(Lane512<float>)) job.Trees<LF, LI, LL, M>(i, end, word);
+        else job.Vectors<LF, LI, LL, M>(i, end, word);
     }
 
     /// <summary>The lanes a vector of rows from <paramref name="i"/> writes: every lane, or those of the rows of <paramref name="pass"/>; false when none passes.</summary>

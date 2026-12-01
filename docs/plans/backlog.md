@@ -308,8 +308,28 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       wide loop as on base; agents.sh, build 0 warnings). Left, with causes (lane-kernel.md "Shape 5"): Bounds
       (interleaved), FindNearest (a kept row), the masked words of Spread and Energy, a float sum into a double (lanes
       of two sizes).
-      Next: masks combined (a mask register through a lane struct is the JIT's limit: a member per combination, or the
-      runtime issue of lane-kernel.md's recommendation).
+      **Shape 6, masks combined and a `Maybe<T>`'s presence** (branch `feat-lane-shapes-masks`, Core d7424dd5, Generator
+      aa63593c, tests 4451c4cb; not merged): masks combined through lane structs are vectors (`vpmovm2d` per
+      comparison, `vpord`, `vpternlogd`: Move 16 instructions against 13, Gate 34 against 28), so a select under a
+      formula is a tree of selects under one comparison each at 512 bits (`SelectTrees`, each comparison in a mask
+      register), and the kernel's masks as vectors at the other widths (`WithVectors`: without mask registers a tree's
+      blend is up to three instructions, Grade 1.3x under `DOTNET_EnableAVX2=0` as trees), the two forms
+      `ILaneForms4`'s methods picked by `LaneKernel.Forms` (one body holding both: "inline exceeds budget");
+      `Lane256` / `Lane128.Select` of floats a `BLENDVPS` with AVX (through a lane struct the JIT wrote and, andn, or).
+      A `Maybe<T>`'s presence: `SelectPassing` / `AddWherePassing`. A masked word's `mask & __pass` the tree kept by the
+      passing lanes; a masked step never costs the whole run its inlined walk (Cool: 17 operations with its Keep, a
+      call per run). Moved: Grade, Move, Optional, WithMaybe, MaybeParallel, MaybeParameter, and masked words of those
+      Maybe jobs and Wake, CountDown, ReplicateAll, RespawnRef. A/B three rounds, default and `DOTNET_EnableAVX2=0`
+      (`$S/shapes6/ab/ab.txt`): 102 rows at 0 B, faster Optional 100,000 (-13..-21 %) and SSE MaybeParameter (-16 %),
+      the one row slower in every round (SSE ChangeTracking QueryTick) runs no job of the change; the rows leaning
+      slower rerun alone six rounds (`ab2.txt`): all level (Grade 1,000 at default leaning +2..+7 %: its walk is a call
+      per run, past `InlinedWalkOperations`; 100,000 rows -2..-18 %). Gate green (full suite net10.0 / net11.0, the
+      vector classes under the three width settings, inlining.sh, agents.sh, build 0 warnings). Left, with causes
+      (lane-kernel.md "Shape 6"): Gate (a comparison at two leaves of its trees: a blend more than the emitted loop's
+      combined mask, 1.2x), a reduction under masks combined (no job; its vector form unwritten), a float `<=` / `>=`
+      under a select, a presence used twice.
+      Next (the census' rest): Lowest and FindNearest (a kept row), Bounds (interleaved), 8-byte lanes (Accrue), the
+      masked words of reductions.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
