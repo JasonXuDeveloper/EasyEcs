@@ -328,6 +328,13 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (lane-kernel.md "Shape 6"): Gate (a comparison at two leaves of its trees: a blend more than the emitted loop's
       combined mask, 1.2x), a reduction under masks combined (no job; its vector form unwritten), a float `<=` / `>=`
       under a select, a presence used twice.
+      **Next (owner, L48):** shape 7 interleaved (`feat-lane-shapes-interleaved`, running); shape 8 every primitive
+      lane size a vector holds (1, 2, 4, 8 bytes: Kernel.Narrow's byte / short lanes, double and long, and jobs of two
+      sizes such as a float sum into a double; a walk per size, `ILaneStep4`'s general `Step<L1, L2, L4, L8, LF, LD>`);
+      shape 9 values of 16, 32, 64 bytes as whole lanes (users' unmanaged structs, Vector2/3/4 of Kernel.Struct, the
+      components Kernel.Wide gathers: copies, selects and equality on the whole value, fields through shape 7's
+      deinterleaving); then quotients and conversions (Ratio, Quantize), kept rows (Lowest, FindNearest), masked-word
+      reductions.
       Next (the census' rest): Lowest and FindNearest (a kept row), Bounds (interleaved), 8-byte lanes (Accrue), the
       masked words of reductions.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
