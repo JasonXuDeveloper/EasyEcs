@@ -98,6 +98,44 @@ public ref struct LaneReduceRows
     [ForEach(SimdMode = SimdMode.Off)] static void Bank(in Tock t, in Tick k, ref LaneBank bank) { bank.Total += t.Value; bank.Count += k.Value; }
 }
 
+/// <summary>The extremes of a float column: a Min and a Max of floats, the same in any order.</summary>
+public partial struct LaneSpread : ISingletonComponent
+{
+    [Min] public float Low;
+    [Max] public float High;
+}
+
+/// <summary>A float sum (FloatMode.Fast): its lanes add the rows in the emitted loops' order.</summary>
+public partial struct LaneEnergy : ISingletonComponent
+{
+    [Sum] public float Total;
+}
+
+/// <summary>Float reductions (SystemGenerator.LaneStepOf): their chains paired in the walk as in the emitted loops.</summary>
+[EcsSystem]
+public ref struct LaneFloatReduceSystem
+{
+    [ForEach] static void Spread(in Rise r, ref Reduce<LaneSpread> spread)
+    {
+        spread.Value.Low = MathF.Min(spread.Value.Low, r.Value);
+        spread.Value.High = MathF.Max(spread.Value.High, r.Value);
+    }
+
+    [ForEach(FloatMode = FloatMode.Fast)]
+    static void Energy(in Rise r, in Lift l, ref Reduce<LaneEnergy> energy) => energy.Value.Total += r.Value * l.Value * l.Value;
+}
+
+/// <summary>The Min and Max row by row (SimdMode.Off); the sum's order is the emitted loops' (<see cref="LaneKernelTests"/>).</summary>
+[EcsSystem]
+public ref struct LaneFloatReduceRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Spread(in Rise r, ref Reduce<LaneSpread> spread)
+    {
+        spread.Value.Low = MathF.Min(spread.Value.Low, r.Value);
+        spread.Value.High = MathF.Max(spread.Value.High, r.Value);
+    }
+}
+
 /// <summary>[ForEach] methods outside systems taking a value: the uniform read through the value's local of the setup.</summary>
 public static class LaneKernelPasses
 {
@@ -286,6 +324,99 @@ public class LaneKernelTests
                 Assert.That(vector.GetOrAddSingleton<LaneBank>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneBank>()), where);
             }
         }
+    }
+
+    [Test]
+    public void FloatReductionsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneFloatReduceSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(2));
+        Assert.That(loops[0], Does.Contain("vector (lane kernel: Vector512, Vector256, Vector128)")); // Min and Max: any order
+        Assert.That(loops[1], Does.Contain("vector (lane kernel: Vector512, Vector<float>'s width)")); // a float sum: the emitted loops' widths
+    }
+
+    // A float Min and Max as a walk with paired chains against the method row by row: they give the same bits in any
+    // order (NaN and the zeros among the values), on every width; masked words keep their loops.
+    [TestCaseSource(nameof(Lengths))]
+    public void FloatMinAndMaxMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            vector.AddSystem<LaneFloatReduceSystem>();
+            scalar.AddSystem<LaneFloatReduceRows>();
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                var (v, s) = (vector.GetOrAddSingleton<LaneSpread>(), scalar.GetOrAddSingleton<LaneSpread>());
+                Assert.That((Bits(v.Low), Bits(v.High)), Is.EqualTo((Bits(s.Low), Bits(s.High))), $"{count} rows{(holes ? ", masked words" : "")}");
+            }
+        }
+    }
+
+    // A float sum (FloatMode.Fast) as a walk adds its rows in the emitted loops' order, bit for bit: 512 bits two vectors
+    // an iteration into two sets of lanes, then one, then Vector<T>'s width the same way, the rows after it one by one
+    // (EmittedSum, the emitted loops written out). A 128-bit width after 256 would add rows the method adds there.
+    [TestCaseSource(nameof(Lengths))]
+    public void AFloatSumAddsInTheEmittedLoopsOrder(int count)
+    {
+        using var world = new World();
+        var random = new Random(count);
+        var (rise, lift) = (new float[count], new float[count]);
+        world.Reserve<Rise, Lift>(count);
+        for (int i = 0; i < count; i++)
+        {
+            (rise[i], lift[i]) = ((float)(random.NextDouble() * 20 - 10), (float)(random.NextDouble() * 4 - 2));
+            world.CreateEntity(new Rise(rise[i]), new Lift(lift[i]));
+        }
+        world.AddSystem<LaneFloatReduceSystem>();
+        for (int round = 0; round < 3; round++)
+        {
+            world.Update();
+            Assert.That(Bits(world.GetOrAddSingleton<LaneEnergy>().Total), Is.EqualTo(Bits(EmittedSum(rise, lift))), $"{count} rows");
+        }
+    }
+
+    // The emitted loops of LaneFloatReduceSystem.Energy (SystemGenerator.VectorLoops with its paired loop) over one run.
+    private static float EmittedSum(float[] r, float[] l)
+    {
+        float total = 0; // LaneEnergy.Identity
+        int i = 0, rows = r.Length;
+        if (System.Runtime.Intrinsics.Vector512.IsHardwareAccelerated && rows >= 16)
+        {
+            System.Runtime.Intrinsics.Vector512<float> a = default, b = a;
+            for (int last = rows - 32; i <= last; i += 16)
+            {
+                a += Load512(r, i) * Load512(l, i) * Load512(l, i);
+                i += 16;
+                b += Load512(r, i) * Load512(l, i) * Load512(l, i);
+            }
+            a += b;
+            for (int last = rows - 16; i <= last; i += 16) a += Load512(r, i) * Load512(l, i) * Load512(l, i);
+            total += System.Runtime.Intrinsics.Vector512.Sum(a);
+        }
+        int n = System.Numerics.Vector<float>.Count;
+        if (System.Numerics.Vector.IsHardwareAccelerated && rows - i >= n)
+        {
+            System.Numerics.Vector<float> a = default, b = a;
+            for (int last = rows - 2 * n; i <= last; i += n)
+            {
+                a += new System.Numerics.Vector<float>(r, i) * new System.Numerics.Vector<float>(l, i) * new System.Numerics.Vector<float>(l, i);
+                i += n;
+                b += new System.Numerics.Vector<float>(r, i) * new System.Numerics.Vector<float>(l, i) * new System.Numerics.Vector<float>(l, i);
+            }
+            a += b;
+            for (int last = rows - n; i <= last; i += n)
+                a += new System.Numerics.Vector<float>(r, i) * new System.Numerics.Vector<float>(l, i) * new System.Numerics.Vector<float>(l, i);
+            total += System.Numerics.Vector.Sum(a);
+        }
+        for (; i < rows; i++) total += r[i] * l[i] * l[i];
+        return total;
+
+        static System.Runtime.Intrinsics.Vector512<float> Load512(float[] x, int at) => System.Runtime.Intrinsics.Vector512.Create(x.AsSpan(at, 16));
     }
 
     [Test]

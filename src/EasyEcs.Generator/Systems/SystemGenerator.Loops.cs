@@ -305,7 +305,17 @@ public sealed partial class SystemGenerator
     /// </summary>
     private static void Paired(StringBuilder loop, Kernel.Code simd, string vector, int columns)
     {
-        if (simd.Chains.Length == 0 || simd.Bails || simd.Gathers || simd.Wide != null) return;
+        if (PairedText(loop.ToString(), simd, vector, columns) is { } paired) loop.Append(paired);
+    }
+
+    /// <summary>
+    /// <see cref="Paired"/>'s loop after <paramref name="before"/> (the loop's text so far: its setup), or null where the
+    /// loop keeps one set of accumulators. The lane kernel's walk of a float reduction pairs exactly where this does
+    /// (<c>LaneStepOf</c>), so a float sum adds its rows in the emitted loops' order.
+    /// </summary>
+    private static string? PairedText(string before, Kernel.Code simd, string vector, int columns)
+    {
+        if (simd.Chains.Length == 0 || simd.Bails || simd.Gathers || simd.Wide != null) return null;
         string one = string.Concat((simd.Body + simd.Stores).Split('\n').Where(l => l.Length > 0).Select(l => "        " + l + "\n"));
         string two = one;
         var paired = new StringBuilder();
@@ -325,8 +335,7 @@ public sealed partial class SystemGenerator
             string name = chain.Substring(0, bar), op = chain.Substring(bar + 1);
             paired.Append(op == "+" ? $"{name} = {name} + {name}b;\n" : $"{name} = {Kernel.V}.{op}({name}, {name}b);\n");
         }
-        if (Locals(loop.ToString() + paired + one + simd.Fold) + columns + 1 > InlinedLocals) return; // + the next loop's own last
-        loop.Append(paired);
+        return Locals(before + paired + one + simd.Fold) + columns + 1 > InlinedLocals ? null : paired.ToString(); // + the next loop's own last
     }
 
     /// <summary>

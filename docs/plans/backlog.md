@@ -294,8 +294,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       loads and stores in another order, 4K aliasing) needs counters this VM lacks; owner (L47): merged, Countdown is checked on a machine with counters with the owner-m4 runs. Gate green (full suite net10.0 / net11.0, the vector classes
       under the three width settings, inlining.sh, agents.sh, build 0 warnings). Left, with causes (lane-kernel.md
       "Shape 4"): masks combined (Grade, Gate, Scenario's Move), `Maybe<T>`'s masks (4), Lowest's kept row.
-      Next: float reductions (paired chains; a Fast sum's widths), then masks combined (a mask register through a lane
-      struct is the JIT's limit: a member per combination, or the runtime issue of lane-kernel.md's recommendation).
+      **Shape 5, float reductions** (branch `feat-lane-shapes-float`, Core 549fc3df + 62ba79b9, Generator e799a91c,
+      tests 1b115730; not merged): the walk keeps the emitted loops' order bit for bit, the pairing (`PairedText`, two
+      vectors an iteration into two sets where the emitted loops pair), the widths (`LaneKernel.RunVectorT`: 512 bits,
+      then `Vector<T>`'s alone, the rest the method's; `Run`'s 128-bit width after 256 would add rows the emitted loops
+      leave to the method) and the fold (`LF.Sum`); a float Min / Max is the same bits in any order and runs `Run`.
+      Moved: Spread and Energy. The first A/B's one slower row (SSE IntegrateGenerated, unchanged text, +6..+23 %) was
+      Core's first form: a `bool` parameter of `Ends` moved every flat runner's prologue registers and Integrate's loop
+      across a 32-byte boundary; `VectorTEnds` apart (62ba79b9) gives base's runner. A/B three rounds, default and
+      `DOTNET_EnableAVX2=0` (`$S/shapes5/ab/ab3.txt`): 38 rows level at 0 B but SSE Tally 1,000 (unchanged code);
+      the rows leaning slower rerun alone six rounds (`ab4.txt`): level. Gate green (full suite net10.0 / net11.0, the
+      vector classes under the three width settings, inlining.sh: every job inlined, under SSE but BrakeForced's forced
+      wide loop as on base; agents.sh, build 0 warnings). Left, with causes (lane-kernel.md "Shape 5"): Bounds
+      (interleaved), FindNearest (a kept row), the masked words of Spread and Energy, a float sum into a double (lanes
+      of two sizes).
+      Next: masks combined (a mask register through a lane struct is the JIT's limit: a member per combination, or the
+      runtime issue of lane-kernel.md's recommendation).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,

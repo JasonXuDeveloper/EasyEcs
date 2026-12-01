@@ -1085,9 +1085,11 @@ public class GeneratorTests
 
     // A floating-point Min, Max or Fast sum is a chain of 3-4 cycles per vector: the loop over whole vectors runs two
     // vectors per iteration into two sets of those accumulators, folded after it; the loop after it takes the vector
-    // left. Integer accumulators (a 1-cycle chain) and masked words keep one set.
+    // left. A whole run is the lane kernel's walk with that paired loop (where the emitted loops pair it), a float sum
+    // on the emitted loops' widths (RunVectorT: their order); integer accumulators (a 1-cycle chain) and masked words
+    // keep one set.
     [TestCase("[ForEach(FloatMode = FloatMode.Fast)] static void A(in F f, ref Reduce<Total> t) => t.Value.V += f.V;", "__a1_0 = __a1_0 + __a1_0b;", true)]
-    [TestCase("[ForEach] static void A(in F f, ref Reduce<Low> l) => l.Value.V = System.MathF.Min(l.Value.V, f.V);", "__a1_0 = __Vec.Min(__a1_0, __a1_0b);", true)]
+    [TestCase("[ForEach] static void A(in F f, ref Reduce<Low> l) => l.Value.V = System.MathF.Min(l.Value.V, f.V);", "__a1_0 = LF.Min(__a1_0, __a1_0b);", true)]
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Count> c) { c.Value.N++; c.Value.Low = System.Math.Min(c.Value.Low, p.V); }", null, false)]
     public void AFloatReductionRunsTwoVectorsPerIteration(string method, string fold, bool paired)
     {
@@ -1098,15 +1100,16 @@ public class GeneratorTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         if (!paired)
         {
-            Assert.That(generated, Does.Not.Contain("2 * global::"), generated);
+            Assert.That(generated, Does.Not.Contain("2 * global::").And.Not.Contain("2 * LF.Count"), generated);
             return;
         }
         Assert.That(generated, Does.Contain("var __a1_0b = __a1_0;")
-            .And.Contain("for (nint last = rows - 2 * __Vec_float.Count; i <= last; i += __Vec_float.Count)")
-            .And.Contain("for (nint last = rows - 2 * __V512_float.Count;")
+            .And.Contain("for (nint last = end - 2 * LF.Count; i <= last; i += LF.Count)")
+            .And.Contain("__a1_0b = ")
             .And.Contain(fold), generated);
+        Assert.That(generated, fold.Contains('+') ? Does.Contain("__LaneKernel.RunVectorT") : Does.Not.Contain("RunVectorT"), generated);
         // the masked words' loop keeps one set
-        Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, "var __a1_0b").Count, Is.EqualTo(2), generated);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, "var __a1_0b").Count, Is.EqualTo(1), generated);
     }
 
     // T.Combine is part of the loop: an edit of it in another file re-emits the method (here: no longer field by field).
