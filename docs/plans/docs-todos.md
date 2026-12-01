@@ -3864,6 +3864,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the loop, or the IEEE sequence through a lane struct) and `MinConstant`. The changelog's Performance line may name
       the selects (Cycle and Expire 1.8-2x at AVX-512, masked words 1.1-1.6x under SSE: KernelBenchmark's rows, the
       site's numbers once CI reruns them). A/B numbers: lane-kernel.md, "Shape 4".
+- [ ] **Shape 5, float reductions** (branch feat-lane-shapes-float): the vector-loop guide page's "what makes a job
+      flat" gains a float Min / Max and a FloatMode.Fast sum of one-field components, and says a float sum keeps the
+      emitted loops' result bit for bit (the same pairing, 512 bits then `Vector<T>`'s width, the rest the method's,
+      so the bits do not change when a job moves to the kernel). The decision record of the lane kernel names why a
+      float sum's walk takes `RunVectorT`'s widths and not `Run`'s, and the cause of the first slower run (a parameter
+      more in `Ends` moving a loop's alignment). No changelog line of its own (level, no speed to claim). A/B numbers:
+      lane-kernel.md, "Shape 5".
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

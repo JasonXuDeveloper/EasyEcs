@@ -927,6 +927,97 @@ job inlined (`inl.log`); GeneratedTextTests unchanged.
 widths), then masks combined (`&`, `|`, `~` of comparisons selected under): through a lane struct a mask local is a
 vector, so it needs a member per combination or the runtime change the study's recommendation names.
 
+### Shape 5: float reductions (branch feat-lane-shapes-float, Core 549fc3df + 62ba79b9, Generator e799a91c)
+
+**The census** (`$S/shapes5/gen-base`, the benchmark project's generated text at 5462a614): the jobs whose emitted
+loops pair a float chain (`Code.Chains`, `var __a1_0b = __a1_0;`) are KernelBenchmark's Spread (a float Min and Max
+of one column) and Energy (a FloatMode.Fast sum), ReduceBenchmark's BoundsHandWritten / BoundsGenerated (a Min and Max
+of both fields of a two-field component: interleaved) and Showcase's FindNearest (a `[MinBy]` kept row); ElementPasses'
+SumFloats is an element loop, not a job. Shape 3's "Energy is the order's question" was the only new constraint.
+
+**The order.** Each width's emitted loop starts its own accumulators, pairs two vectors an iteration into two sets
+where its locals allow (`SystemGenerator.Paired`), adds the sets, takes the vector left, then folds into the partial
+result; the widths are 512 bits, then `Vector<T>`'s (256 bits with AVX2 or AVX-512, 128 under
+`DOTNET_EnableAVX2=0`), the rows after it the method's. A float sum's result depends on all three: which rows each
+lane adds, the pairing, and which rows go to the method. The walk keeps all three:
+- the pairing: `PairedText` (the paired loop's text, shared with `Paired`) says whether the emitted loops pair, read
+  from the same setup and fold; the walk's `PairedLoop` is that loop over the lane types (`for (nint last = end - 2 *
+  LF.Count; i <= last; i += LF.Count)`, the step, `i += LF.Count`, the step into `__a1_0b`, then `__a1_0 = __a1_0 +
+  __a1_0b`), the same vectors into the same sets (a width's end is a multiple of its vectors, so `i + 2 * Count <=
+  end` is the emitted `i + 2 * Count <= rows`);
+- the widths: `LaneKernel.RunVectorT` (and `RunVectorTInlined`): 512 bits, then `Vector<T>`'s alone (`VectorTEnds`:
+  `Vector<byte>.Count` is a JIT constant), the rows after it left to the method, where `Run` would take a 128-bit
+  vector after 256 bits for rows the emitted loops leave to the method one by one;
+- the fold: `LF.Sum` is `Vector512.Sum` / `Vector256.Sum` / `Vector128.Sum`, the node the JIT gives `Vector.Sum` at
+  that width.
+A float Min / Max (IEEE's, NaN and the zeros included: `Vector512.Min` and `MathF.Min` alike) gives the same bits in
+any order, so Spread pairs as the emitted loop does and runs `Run`'s three widths.
+
+**What moved.** Spread (`Run`, one call per run: 18 lane operations with its paired step and fold) and Energy
+(`RunVectorTInlined`: 14). The KernelBenchmark file 424,248 -> 421,462 bytes; no other file of the benchmark project
+changes, GeneratedTextTests unchanged. Tier1 (`$S/shapes5/asm/er-*.asm`): Energy's 512-bit paired loop is base's ten
+instructions (`vmovups` x2, `vmulps` x2, `vaddps` per vector, two accumulators), the second `vmulps` with its operands
+swapped (commutative, the same bits), the fold base's `vextractf32x8` / `vpermilps` sequence; the `Vector<T>` width
+256 bits, as base.
+
+**What stays, and why:** Bounds (interleaved: the lane kernel has no deinterleaving form), FindNearest (a kept row: its
+fold reads the run's entities, Lowest's cause in shape 4), the masked words of Spread and Energy (a masked word's
+reduction keeps its loops: another text), a float sum into a double (lanes of two sizes: the walk has no `LD`; no job
+of the census has one).
+
+**What was slower first, and why.** The first A/B (`$S/shapes5/ab/ab.sh`, base 5462a614, head 1b115730, three
+rounds, `ab/ab.txt`): every row level but SSE IntegrateGenerated 100,000 (+12.7 / +17.8 / +23.1 %, spread 1.5), a job
+whose generated text did not change; rerun alone (`ab2.sh`, `bdn2`) SSE IntegrateGenerated 1,000 +6.3 / +12.4 /
++10.9 % (spread 2.4). Its Tier1 listings (`asm/intsse-*-t1.asm`): the same 128-bit loop, but other registers in the
+runner's prologue (15 bytes shorter), so the loop's `align` padding stopped at 0x230 (16 bytes) where base's reached
+0x240 (32): the loop crossed a 32-byte boundary. The cause was Core's first form, a `bool vectorT` parameter of `Ends`
+(constant at every call): one tree more in every flat job's import. `VectorTEnds` apart (62ba79b9) leaves `Ends` as it
+was: Integrate's runner is base's instruction for instruction (`asm/intsse2-head-t1.asm`).
+
+**A/B** (`$S/shapes5/ab/ab3.sh`, base 5462a614, head 62ba79b9; three rounds, order alternating; KernelBenchmark's
+Energy and Spread rows with their scalar twins as controls, Integrate, Haul, Tally, Wealth, BattleServer,
+WorldSimulation; default and `DOTNET_EnableAVX2=0`; `ab/ab3.txt`): 38 rows (19 a setting), 0 B on both sides. This
+machine was noisier than in shapes 1-4 (base's own spread 2-30 %, the scalar controls, whose code is the same on both
+sides, moving -14..+9 % a round). None slower in every round past max(3 %, base's spread) but SSE TallyGenerated
+1,000 (+4.8 / +5.5 / +5.9 %, spread 2.0), a job whose text and runner did not change (Core's diff only adds
+`RunVectorT`, `RunVectorTInlined` and `VectorTEnds`). The moved rows and Integrate:
+
+| Row | default | `DOTNET_EnableAVX2=0` |
+|---|---|---|
+| EnergyGenerated 1,000 | -2.0 / +19.6 / +10.7 % (spread 6.1) | -1.9 / -1.9 / +3.9 % (5.6) |
+| EnergyGenerated 100,000 | -1.6 / -16.8 / -9.1 % (14.1) | +1.6 / -4.8 / +1.6 % (8.9) |
+| SpreadGenerated 1,000 | -3.9 / -9.1 / +8.9 % (11.8) | -1.3 / -9.6 / -7.4 % (6.9) |
+| SpreadGenerated 100,000 | -5.4 / +2.6 / -1.8 % (5.0) | -1.6 / +1.7 / +1.8 % (10.6) |
+| IntegrateGenerated 1,000 | +2.3 / -11.1 / -3.7 % (29.5) | +0.0 / -17.1 / -6.2 % (16.9) |
+| IntegrateGenerated 100,000 | -3.8 / -5.2 / +7.3 % (4.4) | +9.1 / +8.0 / -19.3 % (17.4) |
+
+SSE BattleServer was faster in every round (-4.6 / -11.2 / -5.3 %, spread 3.1) with no job of its changed: not
+claimed. The rows leaning slower (SSE Tally 1,000; default Energy 1,000 and Tally 1,000 +13 / +12 % in two rounds;
+SSE Wealth 1,000) rerun alone, six rounds alternating (`ab/ab4.sh`, `ab/ab4.txt`, Tally, Wealth, Energy, both
+settings): all twelve rows level, none slower in every round past max(3 %, base's spread) (SSE Tally 1,000 +11.2 / -5.8 /
++4.1 / -8.1 / -1.2 / +7.5 %; default Energy 1,000 +8.7 / -5.2 / -2.6 / +0.5 / -4.4 / +8.9 %; SSE Energy 100,000
+-2.5 / +1.9 / -12.4 / -4.4 / +12.6 / -6.1 %). Shape 5 is level: no row slower, none faster beyond this machine's
+noise.
+
+**Proof.** LaneKernelTests' FloatMinAndMaxMatchTheMethodBitForBit (NaN and the zeros, masked words) against
+SimdMode.Off and AFloatSumAddsInTheEmittedLoopsOrder against `EmittedSum`, the emitted loops written out (512 bits
+paired, then `Vector<T>`'s), at every length to 70, 255, 1,000, 1,021, three updates; the oracle checked against
+base's emitted loops (the generator's refusal of chains put back: green under default, `DOTNET_EnableAVX512F=0`,
+`DOTNET_EnableAVX2=0`), and a walk on `Run`'s widths fails it (12 lengths at default and without AVX-512: the 128-bit
+width after 256); FloatReductionsTakeTheLaneKernel reads the schedule (`vector (lane kernel: Vector512,
+Vector<float>'s width)` for the sum); GeneratorTests' AFloatReductionRunsTwoVectorsPerIteration reads the paired
+walk and `RunVectorT`. At 62ba79b9: the solution's Release build at 0 warnings; the full suite on net10.0 and net11.0
+(4,991 passed each, 17 skipped); the vector-loop classes under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`,
+`DOTNET_EnableHWIntrinsic=0` on both (`$S/shapes5/gate2.sh` then `gate3.sh`, `gate2.log` / `gate3.log`);
+`tools/perf/inlining.sh` over its default classes (KernelBenchmark among them): every job inlined at default; under
+`DOTNET_EnableAVX2=0` one call, `BrakeForcedJob45::__Loop256` (too many locals), the same on base 5462a614: BrakeForced
+is Brake under SimdMode.Require, every wide form forced open past the cost gates (D131, 'the 32-locals limit still
+applies'), not a lane walk; `tools/agents.sh --check` 0 problems.
+
+**Next shape.** Masks combined (`&`, `|`, `~` of comparisons selected under: Grade, Gate, Scenario's Move): through a
+lane struct a mask local is a vector, so it needs a member per combination or the runtime change the study's
+recommendation names.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
