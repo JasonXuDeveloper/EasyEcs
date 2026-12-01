@@ -430,6 +430,12 @@ VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/pla
                                 a masked word's walks inlined into the runner's walk over words, a call per word costing as
                                 much as its vectors; each returns the row the method takes from; Lanes: a masked word's
                                 passing lanes)
+VectorLoops/LaneKernel.Interleaved.cs  the lane kernel's components of several fields (lane-kernel.md, "Shape 7"):
+                                ILane's Load2-4 / Store2-4 (Interleaved's 4-byte permutes per width, their index vectors
+                                arguments: LaneShuffle, ILane.Shuffle, read by a walk before its loop, as the JIT does not
+                                hoist them out of it), and LaneKernel.RunInterleaved / RunInterleavedInlined /
+                                RunInterleavedMasked: the widths Interleaved has a form for (512, 256 with AVX2, 128 on
+                                ARM64 only), the emitted loops' widths
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one
