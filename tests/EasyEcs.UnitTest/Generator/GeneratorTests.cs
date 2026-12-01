@@ -772,16 +772,26 @@ public class GeneratorTests
 
     // A select under one comparison is the lane types' fused member (its mask stays a mask register at AVX-512); a mask
     // local used twice is the comparison again at each use, an operand written before its last use copied first; Min /
-    // Max against a float literal are x86's minps / maxps with its broadcast first (MinConstant); masks combined, and a float >= (not the negation of a <
-    // where a lane is NaN), keep the emitted loops (lane-kernel.md, shape 4).
+    // Max against a float literal are x86's minps / maxps with its broadcast first (MinConstant); masks combined are a tree
+    // of those selects at 512 bits (mask registers) and the kernel's masks as vectors at the other widths, a method of the
+    // walk per form (shape 6), unless a comparison stands at two leaves of the tree; a float >= (not the negation of a <
+    // where a lane is NaN) keeps the emitted loops (lane-kernel.md, shapes 4 and 6). A Maybe's presence is the fused
+    // member over the vector's presence bits, a sum where it is present the masked add.
     [TestCase("[ForEach] static void A(ref P p) => p.V = p.V > 0 ? p.V - 1 : 30;", "LI.Keep<M>(pass, LI.SelectGreaterThan(__c1_0, __k0, __c1_0 - __k1, __k2), __c1_0);")]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V < h.V ? 0f : f.V;", "LF.Keep<M>(passF, LF.SelectGreaterThan(__c2_0, __c1_0, __k0, __c1_0), __c1_0);")]
-    [TestCase("[ForEach] static void A(ref P p, in Q q) { if (p.V != q.V) p.V = q.V; }", "__c1_0 = LI.SelectEqual(__c1_0, __c2_0, __c1_0, __c2_0);")]
+    [TestCase("[ForEach] static void A(ref P p, in Q q) { if (p.V != q.V) p.V = q.V; }", "__c1_0 = LI.Keep<M>(pass, LI.SelectEqual(__c1_0, __c2_0, __c1_0, __c2_0), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, ref F f) { p.V--; if (p.V <= 0) { p.V = 3; f.V *= 0.5f; } }", "__c2_0 = LI.As<LF, float>(LI.SelectGreaterThan(__m0o0, __k1, LF.As<LI, int>(__c2_0), LF.As<LI, int>(__c2_0 * __k3)));")]
     [TestCase("[ForEach] static void A(ref P p, ref F f) { if (p.V <= 0) { p.V = 100; f.V += 1f; } }", "var __m0o0 = __c1_0;\n                    __c1_0 = LI.SelectGreaterThan(__m0o0, __k0, __c1_0, __k1);")]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = System.Math.Max(System.Math.Min(f.V + h.V, 10f), -10f);", "LF.MaxConstant(LF.MinConstant(__c1_0 + __c2_0, __k0), __k1)")]
     [TestCase("[ForEach] static void A(ref F f) => f.V = System.MathF.Sqrt(f.V);", "LF.Sqrt(__c1_0)")]
-    [TestCase("[ForEach] static void A(ref F f, in H h) { if (f.V < 0f || f.V > 10f) f.V = h.V; }", null)]
+    [TestCase("[ForEach] static void A(ref F f, in H h) { if (f.V < 0f || f.V > 10f) f.V = h.V; }",
+        "__c1_0 = LF.Keep<M>(passF, LF.SelectGreaterThan(__k0, __c1_0, __c2_0, LF.SelectGreaterThan(__c1_0, __k1, __c2_0, __c1_0)), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref F f, in H h) { bool hot = f.V > 1f; bool slow = h.V > 2f; if (hot && !slow) f.V = h.V * 2f; }",
+        "LF.Keep<M>(passF, LF.SelectGreaterThan(__c1_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, __c1_0, __c2_0 * __k1), __c1_0), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref F f, in H h) { bool hot = f.V > 1f || f.V < -1f; if (hot && h.V > 0f) f.V = 0f; else if (!hot) f.V = h.V; }", null)]
+    [TestCase("[ForEach] static void A(ref F f, ReadOnlyMaybe<H> h) => f.V = h.HasValue ? f.V * h.Value.V : f.V * 0.5f;",
+        "LF.Keep<M>(passF, LF.SelectPassing(m1.Present(i), __c1_0 * __q1_0, __c1_0 * __k0), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref P p, ReadOnlyMaybe<Q> q) { if (q.HasValue) p.V += 3; }", "LI.AddWherePassing(__c1_0, __k0, m1.Present(i))")]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V >= h.V ? 0f : f.V;", null)]
     public void ASelectUnderOneComparisonIsTheFusedMember(string members, string step)
     {
@@ -798,9 +808,11 @@ public class GeneratorTests
     // and calls the larger ones once per run (LaneKernel.Run): its three call sites of Execute take three widths of the
     // walk each, and past that edge the runner reaches the JIT's 512 locals (lane-kernel.md, package F, "The call per run").
     // The first walk: a load, a store, the write kept (masked words take the step), four multiplies, three adds, two
-    // subtractions and four constants (16); the second one subtraction more (17); then a small walk over seven components.
+    // subtractions and four constants (16); the second two subtractions more (18: with one, 17, the masked step would cost
+    // the whole run of 16 its inlined walk, so its masked words keep their loops: AMaskedStepNeverCostsTheWholeRunItsInlinedWalk);
+    // then a small walk over seven components.
     [TestCase("[ForEach] static void A(ref F f) => f.V = f.V * 0.5f + f.V * 0.25f + f.V * 0.125f + f.V * 2f - f.V - f.V;", 16, true)]
-    [TestCase("[ForEach] static void A(ref F f) => f.V = f.V * 0.5f + f.V * 0.25f + f.V * 0.125f + f.V * 2f - f.V - f.V - f.V;", 17, false)]
+    [TestCase("[ForEach] static void A(ref F f) => f.V = f.V * 0.5f + f.V * 0.25f + f.V * 0.125f + f.V * 2f - f.V - f.V - f.V - f.V;", 18, false)]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V += h.V * 0.5f;", 7, true)]
     [TestCase("[ForEach] static void A(ref F f, in H h, in C1 a, in C2 b, in C3 c, in C4 d, in C5 e) => f.V += h.V + a.V + b.V + c.V + d.V + e.V;", 15, false)]
     [TestCase("[ForEach] static void A(ref F f, in H h, in C1 a, in C2 b, in C3 c, in C4 d) => f.V += h.V + a.V + b.V + c.V + d.V;", 13, true)]
@@ -821,6 +833,20 @@ public class GeneratorTests
             + System.Text.RegularExpressions.Regex.Matches(walk, @"var __[uk]\d+ = ").Count; // the broadcasts before the loop
         Assert.That(counted, Is.EqualTo(operations), walk);
         Assert.That(generated, Does.Contain(inlined ? "LaneKernel.RunInlined(ref __lanes, rows)" : "LaneKernel.Run(ref __lanes, rows)"), generated);
+    }
+
+    // A whole run walks the masked step (its Keep<EveryRow> the value), so a masked step's Keep counts in the whole run's
+    // lane operations: KernelBenchmark's Cool has 16 and 17 with its Keep, which would cost the whole run its inlined walk
+    // (a call per run, 1.06x at 1,000 rows); its masked words keep their loops instead (lane-kernel.md, shape 6).
+    [Test]
+    public void AMaskedStepNeverCostsTheWholeRunItsInlinedWalk()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "[EcsSystem] public ref struct S { [ForEach] static void A(ref P p, ref F f) { if (--p.V <= 0) p.V = 3; f.V = System.MathF.Sqrt(f.V * f.V + 1f) * 0.5f; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("LaneKernel.RunInlined(ref __lanes, rows)").And.Not.Contain("LaneKernel.RunMasked("), generated);
     }
 
     // A wide component (a float, a bool, a byte and an int a row): the float lane gathered from 3 words per row by
@@ -1036,18 +1062,15 @@ public class GeneratorTests
     }
 
     // Kernel.Switches.cs: a switch expression as selects from the last arm up, each arm's mask (its guard and-ed in, read
-    // under the lanes no arm above took) held once; a switch statement's sections as masked writes.
+    // under the lanes no arm above took) held once; a switch statement's sections as masked writes. Both walk the lane
+    // kernel, each mask a tree of selects under one comparison at 512 bits, the masks as vectors at the other widths
+    // (shape 6; lane-kernel.md): a guard and-ed in is a select inside its arm's, the default first and a label of two
+    // values (an |) two selects; a masked word keeps the select by its passing lanes.
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = h.V switch { < 0 => 0, > 10 when f.V > 1 => 1, _ => f.V };",
-        "var __m1 = __Vec.As<float, int>(__Vec.LessThan<float>(__c2_0, __Vec.Create<float>(0f)));",
-        "var __t4 = __Vec.As<float, int>(__Vec.GreaterThan<float>(__c1_0, __Vec.Create<float>(1f)));",
-        "var __m5 = __Vec.As<float, int>(__Vec.GreaterThan<float>(__c2_0, __Vec.Create<float>(10f))) & __t4;",
-        "__c1_0 = __Vec.ConditionalSelect(__Vec.As<int, float>(__m1), __Vec.Create<float>(0f), __Vec.ConditionalSelect(__Vec.As<int, float>(__m5), __Vec.Create<float>(1f), __c1_0));")] // two selects: the blend (Kernel.Selects)
+        "__c1_0 = LF.Keep<M>(passF, LF.SelectGreaterThan(__k0, __c2_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, LF.SelectGreaterThan(__c1_0, __k2, __k2, __c1_0), __c1_0)), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, in Q q) { switch (q.V) { default: p.V++; break; case 1: case 2: p.V = 0; break; } }",
-        "var __m1 = __Vec.Equals<int>(__c2_0, __Vec.Create<int>(1));",
-        "var __m3 = __Vec.Equals<int>(__c2_0, __Vec.Create<int>(2));",
-        "var __m4 = __m1 | __m3;",
-        "__c1_0 = __Interleaved.Select(~__m4, __c1_0 + __Vec_int.One, __Vec.Create<int>(0));",  // the default first, both sections one write; the loop's one select
-        "__c1_0 = __Vec.ConditionalSelect(__pass, __Vec.ConditionalSelect(~__m4, __c1_0 + __Vec_int.One, __u5), __c1_0);")] // a masked word selects by __pass once
+        "__c1_0 = LI.Keep<M>(pass, LI.SelectEqual(__c2_0, __k0, __k1, LI.SelectEqual(__c2_0, __k2, __k1, __c1_0 + __k0)), __c1_0);",
+        "__LaneKernel.Forms<__Lanes, LF, LI, LL, M>(ref this, i, end, word);")]
     public void ASwitchIsMasksOfItsArms(string method, params string[] lines)
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, $"[EcsSystem] public ref struct S {{ {method} }}"), out var output, out _);

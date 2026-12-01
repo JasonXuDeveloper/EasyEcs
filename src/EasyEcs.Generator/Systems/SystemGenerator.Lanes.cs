@@ -28,8 +28,12 @@ public sealed partial class SystemGenerator
     /// run on the emitted loops' widths (<see cref="SumsFloats"/>).</param>
     /// <param name="Paired">The walk runs two vectors per iteration into two sets of the chains' accumulators, as the
     /// emitted loops do where they pair (<c>PairedText</c>): exactly there, so a float sum adds in their order.</param>
+    /// <param name="Optionals">The <c>Maybe&lt;T&gt;</c> parameters the step reads: their lanes and columns are fields of the walk's struct.</param>
+    /// <param name="Vectors">For a step whose selects under masks combined are trees (<see cref="SelectTrees"/>, the
+    /// 512-bit width's form), the same step with those masks combined as vectors: the form of the other widths.</param>
     internal sealed record LaneStep(string Text, int Fields, bool Masked, IReadOnlyList<Uniform> Uniforms, IReadOnlyList<string> Constants,
-        string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false)
+        string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false,
+        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null)
     {
         /// <summary>
         /// A float sum among the chains: its rows run on the widths of the emitted loops, 512 bits then
@@ -44,14 +48,22 @@ public sealed partial class SystemGenerator
     internal readonly record struct Uniform(string Name, string Type, string Value);
 
     /// <summary>
+    /// A <c>Maybe&lt;T&gt;</c> parameter the step reads (shape 6): its index (<c>mN</c>, Execute's <c>MaybeColumn</c>), its
+    /// component type and its lanes' type. The walk's struct holds the column (its presence bits per vector,
+    /// <c>mN.Present(i)</c>), its lanes (<c>__rN</c>) and the mask of their rows (<c>__zN</c>: 0 for a table without it).
+    /// </summary>
+    internal readonly record struct Optional(int Index, string Component, string Lane);
+
+    /// <summary>
     /// The lane kernel's step of <paramref name="simd"/>, or null when the job is not flat. Flat is the shape the kernel
     /// measured level on (KernelBenchmark's Integrate, two rounds, 0 B):
     /// <list type="bullet">
     /// <item>lanes of 4 bytes, float or int, of components of one field (or a flat loop over several, each alike);</item>
     /// <item>straight-line lane arithmetic (<c>+ - * / &amp; | ^ ~</c>, unary <c>-</c>) of the row's loads and constants
     /// (the ones a <c>++</c> or <c>--</c> adds among them):
-    /// selects under one comparison, Min / Max, square roots and a comparison's count (<see cref="Compared"/>), no mask
-    /// combined with another, no other call;</item>
+    /// selects under one comparison, Min / Max, square roots and a comparison's count (<see cref="Compared"/>), masks
+    /// combined as trees of those selects at 512 bits and as vectors at the other widths (<see cref="SelectTrees"/>,
+    /// <see cref="WithVectors"/>), a <c>Maybe&lt;T&gt;</c>'s presence, no other call;</item>
     /// <item>no structural change, record, bail, gather, draw, lookup prefetch, streamed column, wide or interleaved
     /// component;</item>
     /// <item>a reduction of a whole run's rows into int (or widened long) or float accumulators: sums, Min / Max, a sum
@@ -71,13 +83,15 @@ public sealed partial class SystemGenerator
             || simd.StructuralChanges.Length > 0 || simd.Prefetched.Length > 0) return null;
         var uniforms = new List<Uniform>();
         var constants = new List<string>();
+        var optionals = new List<Optional>();
         bool reduces = simd.Fold.Length > 0; // (its Restore runs only at a bail, which a lane job has not)
         if (simd.Flat is { } flat)
-            return !reduces && StepText(flat.Setup, flat.Body + flat.Stores, simd.Columns, uniforms, constants, null) is { } text
-                ? Fits(new(text, flat.Fields, false, uniforms, constants)) : null;
+            return !reduces && StepText(flat.Setup, flat.Body + flat.Stores, simd.Columns, uniforms, constants, null, optionals, true, out bool trees) is { } text
+                && optionals.Count == 0 && WithVectors(new(text, flat.Fields, false, uniforms, constants), trees, flat.Setup, flat.Body + flat.Stores, simd) is { } flatStep ? Fits(flatStep) : null;
         if (simd.Interleaves || simd.FlatOnly) return null;
         var accumulators = reduces ? new Dictionary<string, string>() : null;
-        if (StepText(simd.Setup, simd.Body + simd.Stores, simd.Columns, uniforms, constants, accumulators) is not { } whole) return null;
+        if (StepText(simd.Setup, simd.Body + simd.Stores, simd.Columns, uniforms, constants, accumulators, optionals, true, out bool combined) is not { } whole
+            || combined && accumulators != null) return null; // (a reduction's masks combined keep the loops: its vector form is unwritten)
         // a masked word's reduction keeps its loops: its accumulators keep the lanes that do not pass, another text
         if (accumulators != null)
         {
@@ -85,16 +99,41 @@ public sealed partial class SystemGenerator
             // the chains pair where the emitted loops pair them (their setup, then the paired loop: PairedText)
             bool paired = simd.Chains.Length > 0 && PairedText(string.Concat(simd.Setup.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")),
                 simd, $"{Kernel.V}<{simd.Lane}>", simd.Columns.Length) != null;
-            return Fits(new(whole, 1, false, uniforms, constants, prologue, fold, targets, simd.Chains.Length > 0 ? simd.Chains.ToList() : null, paired));
+            return Fits(new(whole, 1, false, uniforms, constants, prologue, fold, targets, simd.Chains.Length > 0 ? simd.Chains.ToList() : null, paired, optionals));
         }
         var maskedConstants = new List<string>();
-        if (!simd.MaskedScalar && StepText(simd.Setup, simd.MaskedBody + simd.MaskedStores, simd.Columns, [], maskedConstants, null) is { } masked
-            && Unkept(masked) == whole && Fits(new(masked, 1, true, uniforms, maskedConstants)) is { } maskedStep) return maskedStep;
-        return Fits(new(whole, 1, false, uniforms, constants));
+        var wholeStep = WithVectors(new(whole, 1, false, uniforms, constants, Optionals: optionals), combined, simd.Setup, simd.Body + simd.Stores, simd);
+        if (!simd.MaskedScalar && StepText(simd.Setup, simd.MaskedBody + simd.MaskedStores, simd.Columns, [], maskedConstants, null, [], true, out bool maskedTrees) is { } masked
+            && Unkept(masked) == whole && maskedTrees == combined
+            && WithVectors(new(masked, 1, true, uniforms, maskedConstants, Optionals: optionals), maskedTrees, simd.Setup, simd.MaskedBody + simd.MaskedStores, simd) is { } maskedStep
+            && (maskedStep.Vectors == null || wholeStep?.Vectors != null && Unkept(maskedStep.Vectors.Text) == wholeStep.Vectors.Text)
+            // the whole run walks the masked step too (Keep<EveryRow> a value): its Keep operations must not cost the
+            // runner the whole run's inlined walk (Cool: 16 lane operations, 17 with its Keep, a call per run, 1.06x at
+            // 1,000 rows), so then the masked words keep their loops
+            && (wholeStep == null || LaneOperations(maskedStep) <= InlinedWalkOperations || LaneOperations(wholeStep) > InlinedWalkOperations)
+            && Fits(maskedStep) is { } fitting) return fitting;
+        return wholeStep == null ? null : Fits(wholeStep);
+    }
+
+    /// <summary>
+    /// <paramref name="step"/>, whose selects under masks combined are trees when <paramref name="trees"/>, with the form
+    /// of the widths other than 512 bits: the kernel's text again with each such mask combined as a vector (mask locals
+    /// kept, the comparisons computed once, as the emitted loops do: a tree pays a blend per comparison, one instruction
+    /// under a mask register and up to three without, where a mask combined as a vector costs one instruction per
+    /// operator: Grade under DOTNET_EnableAVX2=0, 1.3x the emitted loop as trees); null when that form cannot be written.
+    /// </summary>
+    private static LaneStep? WithVectors(LaneStep step, bool trees, string setup, string text, Kernel.Code simd)
+    {
+        if (!trees) return step;
+        var constants = new List<string>();
+        return StepText(setup, text, simd.Columns, [], constants, null, [], false, out _) is { } vectors
+            ? step with { Vectors = step with { Text = vectors, Constants = constants } }
+            : null;
     }
 
     /// <summary><paramref name="step"/> when its walk stays within the IL locals the JIT inlines (into each width's Walk), else null.</summary>
-    private static LaneStep? Fits(LaneStep step) => Locals(WalkText(step)) <= InlinedLocals ? step : null;
+    private static LaneStep? Fits(LaneStep step) =>
+        Locals(WalkText(step)) <= InlinedLocals && (step.Vectors == null || Locals(WalkText(step.Vectors)) <= InlinedLocals) ? step : null;
 
     /// <summary>
     /// A reduction's walk around its loop: the setup's identity and accumulator lines as the prologue (each accumulator a
@@ -155,12 +194,25 @@ public sealed partial class SystemGenerator
     /// Min / Max and a sum under one equality.
     /// </summary>
     private static string? StepText(string setup, string text, EquatableArray<string> columns, List<Uniform> uniforms, List<string> constants,
-        Dictionary<string, string>? accumulators)
+        Dictionary<string, string>? accumulators, List<Optional> optionals, bool trees, out bool combined)
     {
+        combined = false;
         var aliases = new Dictionary<string, string>();
+        var rowMasks = new HashSet<int>();
         foreach (var line in setup.Split('\n'))
         {
             if (line.Length == 0) continue;
+            // a Maybe<T>'s lanes and the mask of their rows: fields of the walk's struct, read in Execute (EmitLanes)
+            if (OptionalLine.Match(line) is { Success: true } optional)
+            {
+                optionals.Add(new(int.Parse(optional.Groups[2].Value), optional.Groups[3].Value, optional.Groups[1].Value));
+                continue;
+            }
+            if (RowMaskLine.Match(line) is { Success: true } rowMask)
+            {
+                rowMasks.Add(int.Parse(rowMask.Groups[1].Value));
+                continue;
+            }
             // a reduction's identity and accumulators: the walk's prologue (Reduction)
             if (accumulators != null && Identity.IsMatch(line)) continue;
             if (accumulators != null && AccumulatorLine.Match(line) is { Success: true } accumulator)
@@ -192,6 +244,11 @@ public sealed partial class SystemGenerator
         }
         // the step reads the run's values only through its uniforms' broadcasts: a setup local named in it has no walk's value
         foreach (var name in aliases.Keys) if (Code.Word(text, name) >= 0) return null;
+        if (optionals.Any(o => !rowMasks.Contains(o.Index)) || rowMasks.Any(k => optionals.All(o => o.Index != k))) return null;
+        // a Maybe<T>'s presence: each mask line gone, its one use the fused member over the vector's presence bits (Compared)
+        var presence = new Dictionary<string, string>();
+        foreach (Match has in PresenceLine.Matches(text)) presence[has.Groups[1].Value] = has.Groups[2].Value;
+        if (presence.Count > 0) text = PresenceLine.Replace(text, "");
         bool lanes = true; // every lane float or int (LF, LI), and long only for a reduction's widened accumulators (LL)
         string Lane(string type)
         {
@@ -200,7 +257,9 @@ public sealed partial class SystemGenerator
             return "";
         }
         if (accumulators is { Count: > 0 }) text = Accumulated(text, accumulators);
-        text = Compared(text, columns, uniforms);
+        text = Compared(text, columns, uniforms, optionals, presence, trees, out combined);
+        if (Regex.IsMatch(text, @"\b__has\d+\b")) return null; // a presence mask the fused members did not take (used twice, combined)
+        text = OptionalLoad.Replace(text, m => $"{Lane(optionals.FirstOrDefault(o => o.Index == int.Parse(m.Groups[1].Value)).Lane ?? "")}.Load(ref __r{m.Groups[1].Value}, i & __z{m.Groups[1].Value})");
         string Column(string k) => int.Parse(k) is var c && c >= 1 && c <= columns.Length ? Lane(columns[c - 1]) : Lane("");
         text = PassSelect.Replace(text, m => m.Groups[1].Value is "float" ? "LF.Keep<M>(passF, " : "LI.Keep<M>(pass, ");
         text = LaneLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i)");
@@ -266,19 +325,62 @@ public sealed partial class SystemGenerator
     /// and two <c>vfixupimmps</c>); Min / Max of two vectors or of ints, a square root, and a comparison used as a value
     /// (a count's <c>acc - mask</c>) as their lane members. A mask local of one comparison (<c>var __m0 = GreaterThan(x, y)</c>, its negations and casts) is written
     /// into each of its uses, the comparison computed again there, when its operands keep their values until its last
-    /// use; an operand local written before then is copied first. What is left (a mask combined with others, a select
-    /// under one, a float <c>&lt;=</c> or <c>&gt;=</c>) stays the kernel's text, which the step refuses: those jobs keep
-    /// their loops.
+    /// use; an operand local written before then is copied first. Masks combined are trees of those selects
+    /// (<see cref="SelectTrees"/>), a <c>Maybe&lt;T&gt;</c>'s presence the fused members over the vector's presence bits
+    /// (<c>SelectPassing</c>, <c>AddWherePassing</c>). What is left (a mask combined that no tree takes, a float
+    /// <c>&lt;=</c> or <c>&gt;=</c>) stays the kernel's text, which the step refuses: those jobs keep their loops.
     /// </summary>
-    private static string Compared(string text, EquatableArray<string> columns, IReadOnlyList<Uniform> uniforms)
+    private static string Compared(string text, EquatableArray<string> columns, IReadOnlyList<Uniform> uniforms, IReadOnlyList<Optional> optionals,
+        Dictionary<string, string> presence, bool trees, out bool combined)
     {
+        combined = false;
         if (text.IndexOf(V + ".", System.StringComparison.Ordinal) < 0) return text;
-        text = MasksInlined(text);
+        // the trees' form inlines a mask of one comparison into its uses (each a fused member); the vectors' form keeps
+        // every mask local as it is, computed once
+        if (trees) text = MasksInlined(text);
+        var locals = new Dictionary<string, string>();
+        foreach (var u in uniforms) locals[u.Name] = u.Type;
+        foreach (var o in optionals) locals[$"__r{o.Index}"] = o.Lane;
+        foreach (Match local in LocalLine.Matches(text))
+            if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
+        if (trees) text = SelectTrees(text, columns, locals, out combined);
         // each select, the last first: its arguments hold no later select, so each is rewritten whole and the text
         // before it keeps its positions; a select of the passing lanes (a masked word's Keep) is left to PassSelect
-        text = Rewritten(text, SelectCall, (args, _) =>
+        text = Rewritten(text, SelectCall, (args, _) => args is [var mask, var a, var b] ? Selected(mask, a, b) : null);
+        string? Selected(string mask, string a, string b)
         {
-            if (args is not [var mask, var a, var b] || Comparison(mask) is not { } comparison) return null;
+            // a Maybe<T>'s presence (its mask line gone): the fused member over the vector's presence bits, a mask register
+            // at AVX-512; a sum where it holds the masked add
+            if (Presence(mask) is var (has, cast, passing) && presence.TryGetValue(has, out var bits))
+            {
+                string on = LaneOf(cast ?? "int");
+                string selected = Simple.IsMatch(b) && Bare(a) is var added
+                    && added.StartsWith(b + " + ", System.StringComparison.Ordinal) && Addend.IsMatch(added.Substring(b.Length + 3))
+                    ? $"{on}.AddWherePassing({b}, {added.Substring(b.Length + 3)}, {bits})"
+                    : $"{on}.SelectPassing({bits}, {a}, {b})";
+                // a masked word's rows that have it (__has1 & __pass): the select kept by the passing lanes, Keep<M> (PassSelect)
+                return passing ? $"{V}.ConditionalSelect({(cast == "float" ? $"{V}.As<int, float>(__pass)" : "__pass")}, {selected}, {b})" : selected;
+            }
+            if (Comparison(mask) is not { } comparison)
+            {
+                // masks combined that SelectTrees left (as a vector through a lane struct: lane-kernel.md, shape 6) keep the
+                // loops; the vectors' form selects under the mask as written, a masked word's passing lanes around it (Keep)
+                if (trees) return null;
+                string m = Bare(mask);
+                var outer = MaskCast.Match(m);
+                bool wrapped = outer.Success && outer.Index == 0 && CloseOf(m, outer.Length - 1) == m.Length - 1;
+                if (wrapped) m = Bare(m.Substring(outer.Length, m.Length - outer.Length - 1));
+                string? of = TypeOf(mask, columns, locals); // the select's lanes: a mask's outer cast tells them
+                if (of is not ("int" or "float")) return null;
+                if (m.EndsWith(" & __pass", System.StringComparison.Ordinal))
+                {
+                    m = m.Substring(0, m.Length - " & __pass".Length);
+                    if (wrapped) m = $"{V}.As<{outer.Groups[1].Value}, {outer.Groups[2].Value}>({m})";
+                    return Code.Word(m, "__pass") < 0 && Selected(m, a, b) is { } kept
+                        ? $"{SelectCall}{(of == "float" ? $"{V}.As<int, float>(__pass)" : "__pass")}, {kept}, {b})" : null;
+                }
+                return Code.Word(mask, "__pass") < 0 ? $"{LaneOf(of)}.Select({mask}, {a}, {b})" : null;
+            }
             var (op, type, x, y, negated, valueType) = comparison;
             // int lanes: x < y is y > x, x >= y is not y > x, x <= y is not x > y (exact); float lanes: < swaps the
             // operands (NaN fails both), but >= and <= are not the negation of a > (NaN fails both) and stay the kernel's
@@ -299,9 +401,7 @@ public sealed partial class SystemGenerator
             return values == lane
                 ? $"{lane}.{member}({x}, {y}, {a}, {b})"
                 : $"{lane}.As<{values}, {valueType}>({lane}.{member}({x}, {y}, {values}.As<{lane}, {type}>({a}), {values}.As<{lane}, {type}>({b})))";
-        });
-        var locals = new Dictionary<string, string>();
-        foreach (var u in uniforms) locals[u.Name] = u.Type;
+        }
         foreach (Match local in LocalLine.Matches(text))
             if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
         // Min / Max and the square root, an inner one first: once rewritten it names its lanes for the outer one's type
@@ -334,6 +434,209 @@ public sealed partial class SystemGenerator
             };
         });
         return text;
+    }
+
+    /// <summary>
+    /// Each select under masks combined (<c>&amp; | ~</c> of comparisons, of mask locals and of a <c>Maybe&lt;T&gt;</c>'s
+    /// presence) as a tree of selects under one comparison each, which <see cref="Compared"/> writes as the fused members:
+    /// <c>Select(f &amp; g, x, y)</c> is <c>Select(f, Select(g, x, y), y)</c>, <c>Select(f | g, x, y)</c> is
+    /// <c>Select(f, x, Select(g, x, y))</c>, <c>Select(~f, x, y)</c> is <c>Select(f, y, x)</c>: the same lanes, bit for bit.
+    /// Through a lane struct a mask kept in a local, or combined from members' results, is a vector (each comparison's
+    /// mask register converted, <c>vpmovm2d</c>, then <c>vpord</c> / <c>vpandd</c> and a <c>vpternlogd</c> blend); the tree
+    /// keeps each comparison in a mask register and blends under it, one blend where the emitted loop combines two masks
+    /// (<c>korw</c>) and blends once (lane-kernel.md, shape 6). A value the tree names twice that is not a local or a
+    /// constant is computed once first, a local of its own (<c>var __s0 = ...;</c>); a mask local the trees took is gone.
+    /// A mask of anything else (an xor, a float <c>&lt;=</c>, a mask local whose operands are written before its use, a
+    /// comparison at two leaves) is left as it was. <paramref name="combined"/>: a tree of two comparisons or more was
+    /// written, the 512-bit width's form only (<see cref="WithVectors"/> writes the other widths').
+    /// </summary>
+    private static string SelectTrees(string text, EquatableArray<string> columns, Dictionary<string, string> locals, out bool combined)
+    {
+        combined = false;
+        var lines = text.Split('\n').ToList();
+        int spilled = 0;
+        while (spilled < 64 && Regex.IsMatch(string.Join("\n", lines), @"\b__s" + spilled + @"\b")) spilled++;
+        bool changed = false;
+        for (int k = 0; k < lines.Count; k++)
+        {
+            for (int at = lines[k].LastIndexOf(SelectCall, System.StringComparison.Ordinal); at >= 0;
+                 at = at == 0 ? -1 : lines[k].LastIndexOf(SelectCall, at - 1, System.StringComparison.Ordinal))
+            {
+                string line = lines[k];
+                int open = at + SelectCall.Length - 1;
+                if (Arguments(line, open) is not [var mask, var a, var b] || Comparison(mask) != null || Presence(mask) != null) continue;
+                string? values = TypeOf(mask, columns, locals); // the select's lanes: a mask's outer cast tells them
+                if (values is not ("int" or "float")) continue;
+                // a comparison at two leaves is a blend more than the emitted loop's one mask, combined once and kept (Gate:
+                // a bool local in two conditions, 1.2x the loop); those keep the loops
+                if (MaskTree(mask, lines, k, 0) is not { } tree || Leaves(tree).GroupBy(l => l).Any(g => g.Count() > 1)) continue;
+                // a masked word's passing lanes (mask & __pass): the tree's select kept by them (Keep<M>, PassSelect), its
+                // text the whole run's (LaneStepOf compares them); anywhere else in the tree they keep the loops
+                var passing = tree is Both { Right: Leaf { Text: "__pass" } } p1 ? p1.Left : tree is Both { Left: Leaf { Text: "__pass" } } p2 ? p2.Right : null;
+                if (Leaves(passing ?? tree).Contains("__pass")) continue;
+                // the values named more than once by the tree, each computed once first
+                var spills = new StringBuilder();
+                string indent = line.Substring(0, line.Length - line.TrimStart().Length);
+                string Once(string v)
+                {
+                    if (Simple.IsMatch(v)) return v;
+                    string name = $"__s{spilled++}";
+                    spills.Append($"{indent}var {name} = {v};\n");
+                    return name;
+                }
+                // a tree of two comparisons or more is the 512-bit width's form only (LaneStep.Vectors, WithVectors)
+                var formula = passing ?? tree;
+                string selected = Tree(formula, a, b, values, columns, locals, Once);
+                combined |= Leaves(formula).Count() > 1;
+                string written = passing == null ? selected
+                    : $"{SelectCall}{(values == "float" ? $"{V}.As<int, float>(__pass)" : "__pass")}, {selected}, {b})";
+                lines[k] = line.Substring(0, at) + written + line.Substring(CloseOf(line, open) + 1);
+                if (spills.Length > 0)
+                {
+                    lines.Insert(k, spills.ToString().TrimEnd('\n'));
+                    k++;
+                }
+                changed = true; // the line changed from at on only: the selects before it stand
+            }
+        }
+        if (!changed) return text;
+        // the mask locals no select names any more: gone (pure lanes, recomputed in the trees)
+        for (bool removed = true; removed;)
+        {
+            removed = false;
+            for (int k = lines.Count - 1; k >= 0; k--)
+                if (MaskLine.Match(lines[k]) is { Success: true } def && !lines.Where((l, j) => j != k).Any(l => Code.Word(l, def.Groups[2].Value) >= 0))
+                {
+                    lines.RemoveAt(k);
+                    removed = true;
+                }
+        }
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>A value a select tree may name twice as it is: a local (negated or not), a broadcast of a literal, the ones of a <c>++</c>.</summary>
+    private static readonly Regex Simple = new(@"^(?:-?__\w+|" + Regex.Escape(V) + @"\.Create<\w+>\([^()]*\)|" + Regex.Escape(V) + @"<\w+>\.One)$");
+
+    /// <summary>A mask formula: a comparison (with its casts) or a presence at a leaf, ~, &amp; and | above.</summary>
+    private abstract record Mask;
+    private sealed record Leaf(string Text) : Mask;
+    private sealed record Not(Mask Of) : Mask;
+    private sealed record Both(Mask Left, Mask Right) : Mask;
+    private sealed record Either(Mask Left, Mask Right) : Mask;
+
+    /// <summary>
+    /// <paramref name="mask"/>, used on line <paramref name="use"/>, as a formula over single comparisons (mask locals
+    /// written into it from their definitions, when nothing they read is written between there and the use); null when
+    /// it holds anything else.
+    /// </summary>
+    private static Mask? MaskTree(string mask, List<string> lines, int use, int depth)
+    {
+        if (depth > 8) return null;
+        int at = 0;
+        var tree = Disjunction();
+        return tree != null && Skip() == mask.Length ? tree : null;
+
+        int Skip()
+        {
+            while (at < mask.Length && mask[at] == ' ') at++;
+            return at;
+        }
+        Mask? Disjunction()
+        {
+            var left = Conjunction();
+            while (left != null && Skip() < mask.Length && mask[at] == '|')
+            {
+                at++;
+                left = Conjunction() is { } right ? new Either(left, right) : null;
+            }
+            return left;
+        }
+        Mask? Conjunction()
+        {
+            var left = Unary();
+            while (left != null && Skip() < mask.Length && mask[at] == '&')
+            {
+                at++;
+                left = Unary() is { } right ? new Both(left, right) : null;
+            }
+            return left;
+        }
+        Mask? Unary()
+        {
+            if (Skip() >= mask.Length) return null;
+            if (mask[at] == '~')
+            {
+                at++;
+                return Unary() is { } of ? new Not(of) : null;
+            }
+            if (mask[at] == '(')
+            {
+                int close = CloseOf(mask, at);
+                if (close < 0) return null;
+                var inner = MaskTree(mask.Substring(at + 1, close - at - 1), lines, use, depth + 1);
+                at = close + 1;
+                return inner;
+            }
+            var name = Regex.Match(mask.Substring(at), @"^__\w+\b");
+            if (name.Success)
+            {
+                at += name.Length;
+                if (Regex.IsMatch(name.Value, @"^__has\d+$") || name.Value == "__pass") return new Leaf(name.Value);
+                // a mask local: its definition, when its operands keep their values until this use
+                int def = lines.FindLastIndex(use - 1, l => MaskLine.Match(l) is { Success: true } m && m.Groups[2].Value == name.Value);
+                if (def < 0 || Enumerable.Range(def + 1, lines.Count - def - 1).Any(j => Assigns(lines[j], name.Value))) return null;
+                string expr = MaskLine.Match(lines[def]).Groups[3].Value;
+                foreach (Match operand in Operands.Matches(expr))
+                    if (Enumerable.Range(def + 1, use - def - 1).Any(j => Assigns(lines[j], operand.Value))) return null;
+                return MaskTree(expr, lines, use, depth + 1);
+            }
+            if (string.CompareOrdinal(mask, at, V, 0, V.Length) != 0) return null;
+            int open = mask.IndexOf('(', at);
+            int end = open < 0 ? -1 : CloseOf(mask, open);
+            if (end < 0) return null;
+            string call = mask.Substring(at, end + 1 - at);
+            at = end + 1;
+            // a cast of a formula between int and float lanes: its bits, the leaves' casts written at the tree's selects
+            var cast = MaskCast.Match(call);
+            if (cast.Success && cast.Index == 0 && CloseOf(call, cast.Length - 1) == call.Length - 1 && Comparison(call) == null)
+                return MaskTree(call.Substring(cast.Length, call.Length - cast.Length - 1), lines, use, depth + 1);
+            return Comparison(call) != null ? new Leaf(call) : null;
+        }
+    }
+
+    /// <summary>The leaves of <paramref name="mask"/>, in order.</summary>
+    private static IEnumerable<string> Leaves(Mask mask) => mask switch
+    {
+        Not not => Leaves(not.Of),
+        Both both => Leaves(both.Left).Concat(Leaves(both.Right)),
+        Either either => Leaves(either.Left).Concat(Leaves(either.Right)),
+        Leaf leaf => [leaf.Text],
+        _ => [],
+    };
+
+    /// <summary>
+    /// The selects of <paramref name="mask"/>'s tree between <paramref name="x"/> and <paramref name="y"/>, of
+    /// <paramref name="values"/> lanes; a value an <c>&amp;</c> or <c>|</c> names on both sides goes through
+    /// <paramref name="once"/> (a local computed before the statement, unless it is one already).
+    /// </summary>
+    private static string Tree(Mask mask, string x, string y, string values, EquatableArray<string> columns, Dictionary<string, string> locals,
+        System.Func<string, string> once)
+    {
+        switch (mask)
+        {
+            case Not not:
+                return Tree(not.Of, y, x, values, columns, locals, once);
+            case Both both: // f & g: g's select where f holds, y elsewhere
+                y = once(y);
+                return Tree(both.Left, Tree(both.Right, x, y, values, columns, locals, once), y, values, columns, locals, once);
+            case Either either: // f | g: x where f holds, g's select elsewhere
+                x = once(x);
+                return Tree(either.Left, x, Tree(either.Right, x, y, values, columns, locals, once), values, columns, locals, once);
+            default: // a comparison or a presence, cast to the select's lanes
+                string leaf = ((Leaf)mask).Text;
+                string type = Regex.IsMatch(leaf, @"^__has\d+$") ? "int" : TypeOf(leaf, columns, locals) ?? values;
+                return $"{SelectCall}{(type == values ? leaf : $"{V}.As<{type}, {values}>({leaf})")}, {x}, {y})";
+        }
     }
 
     /// <summary>
@@ -419,6 +722,30 @@ public sealed partial class SystemGenerator
         }
     }
 
+    /// <summary>
+    /// <paramref name="mask"/> as a <c>Maybe&lt;T&gt;</c>'s presence mask (<c>__has2</c>, or its cast to float lanes,
+    /// <c>As&lt;int, float&gt;(__has2)</c>): its name and the lanes' type of the cast; null for anything else.
+    /// </summary>
+    private static (string Has, string? Cast, bool Passing)? Presence(string mask)
+    {
+        string m = Bare(mask.Trim());
+        var cast = MaskCast.Match(m);
+        string? to = null;
+        if (cast.Success && cast.Index == 0 && CloseOf(m, cast.Length - 1) == m.Length - 1 && cast.Groups[1].Value == "int")
+        {
+            to = cast.Groups[2].Value;
+            m = Bare(m.Substring(cast.Length, m.Length - cast.Length - 1).Trim());
+        }
+        var has = PresenceMask.Match(m);
+        return has.Success ? (has.Groups["has"].Value, to, has.Groups["pass"].Success) : null;
+    }
+
+    /// <summary>A <c>Maybe&lt;T&gt;</c>'s presence mask, alone or with a masked word's passing lanes (<c>__has1 &amp; __pass</c>).</summary>
+    private static readonly Regex PresenceMask = new(@"^(?:(?<has>__has\d+)(?<pass> & __pass)?|(?<pass>__pass) & (?<has>__has\d+))$");
+
+    /// <summary>What a masked add adds: a local, a parenthesized or called expression, a broadcast or the ones of a <c>++</c>.</summary>
+    private static readonly Regex Addend = new(@"^(?:__\w+|\(.*\)|[\w.<>]+\(.*\)|" + Regex.Escape(V) + @"<\w+>\.One|" + Regex.Escape(V) + @"\.Create<\w+>\([^()]*\))$");
+
     /// <summary>The index of the parenthesis closing the one at <paramref name="open"/>, or -1.</summary>
     private static int CloseOf(string text, int open)
     {
@@ -500,6 +827,18 @@ public sealed partial class SystemGenerator
     /// <summary>A sum's operand that is one term: a local, or a parenthesized or called expression.</summary>
     private static readonly Regex Operand = new(@"^(?:__\w+|\(.*\)|[\w.<>]+\(.*\))$");
 
+    /// <summary>A <c>Maybe&lt;T&gt;</c>'s lanes in the setup (<c>ref int __r1 = ref ...Unsafe.As&lt;Shield, int&gt;(ref m1.Lanes);</c>): its index, lanes' type, component.</summary>
+    private static readonly Regex OptionalLine = new(@"^ref (int|float) __r(\d+) = ref global::System\.Runtime\.CompilerServices\.Unsafe\.As<([\w.:<>, ]+), \1>\(ref m\2\.Lanes\);$");
+
+    /// <summary>The mask of a <c>Maybe&lt;T&gt;</c>'s rows in the setup (<c>var __z1 = m1.RowMask;</c>).</summary>
+    private static readonly Regex RowMaskLine = new(@"^var __z(\d+) = m\1\.RowMask;$");
+
+    /// <summary>A <c>Maybe&lt;T&gt;</c>'s presence of a vector's rows as a lane mask: its name and the bits.</summary>
+    private static readonly Regex PresenceLine = new(@"(?m)^[ \t]*var (__has\d+) = global::EasyEcs\.Interleaved\.Lanes32" + Regex.Escape(Kernel.LanesForm) + @"\((m\d+\.Present\(i\)), 0\);\r?\n?");
+
+    /// <summary>A load of a <c>Maybe&lt;T&gt;</c>'s lanes (row 0 of zeros for a table without it).</summary>
+    private static readonly Regex OptionalLoad = new(Regex.Escape(Kernel.V) + @"\.LoadUnsafe\(ref __r(\d+), \(nuint\)i & __z\1\)");
+
     private static readonly Regex UniformLine = new(@"^var (__u\d+) = " + Regex.Escape(Kernel.V) + @"\.Create<(float|int)>\((.+)\);$");
 
     /// <summary>
@@ -524,7 +863,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FI]\.(?:Load|Store|Create|Keep<M>|Select(?:GreaterThan|Equal)|GreaterThan|Equal|As<L[FI], (?:float|int)>)|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\bL[FIL]\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|i|pass|passF|e\d+|__\w+)\b|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        @"\bL[FI]\.(?:Load|Store|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<L[FI], (?:float|int)>)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\bL[FIL]\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|i|pass|passF|e\d+|__\w+)\b|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's.</summary>
     private static string Unkept(string text)
@@ -615,12 +954,15 @@ public sealed partial class SystemGenerator
     /// </summary>
     internal static int LaneOperations(LaneStep step)
     {
+        if (step.Vectors is { } vectors) return System.Math.Max(LaneOperations(step with { Vectors = null }), LaneOperations(vectors)); // one form a width
         int step1 = LaneOperation.Matches(step.Text).Count;
         int paired = step.Paired && step.Chains is { } chains ? step1 + chains.Count : 0;
         return step1 + paired + LaneOperation.Matches(step.Prologue + step.Fold).Count + step.Constants.Count + step.Uniforms.Count;
     }
 
     private static readonly Regex LaneOperation = new(@"\bL[FIL]\.\w+|[+\-*/&|^~]");
+
+
 
     /// <summary>
     /// The most lane operations (<see cref="LaneOperations"/>) of a whole run's walk the runner inlines (Core's
@@ -657,8 +999,14 @@ public sealed partial class SystemGenerator
         var named = Enumerable.Range(1, components.Length).Where(k => Names(step.Text, $"e{k}")).ToList();
         const string unsafeType = "global::System.Runtime.CompilerServices.Unsafe";
         var held = (step.Targets ?? []).Select(t => targets.First(s => s.Name == t)).ToList();
+        // a Maybe<T>'s lanes and the mask of their rows, and its column (Execute's MaybeColumn: the presence bits a vector
+        // reads, a tag's too), each as the step names it
+        var optionals = (step.Optionals ?? []).Where(o => Names(step.Text, $"__r{o.Index}")).ToList();
+        var columns = targets.Where(s => s.Name.StartsWith("m", System.StringComparison.Ordinal) && Names(step.Text, s.Name + ".Present")).ToList();
         var fields = named.Select(k => $"e{k} = ref {unsafeType}.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k})")
-            .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {t.Argument}"));
+            .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {t.Argument}"))
+            .Concat(optionals.Select(o => $"__r{o.Index} = ref {unsafeType}.As<{o.Component}, {o.Lane}>(ref m{o.Index}.Lanes), __z{o.Index} = (nint)m{o.Index}.RowMask"))
+            .Concat(columns.Select(c => $"{c.Name} = {c.Name}"));
         sb.Append($"{indent}var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n");
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
         string run = masked ? "RunMasked(ref __lanes, pass, rows)"
@@ -667,13 +1015,30 @@ public sealed partial class SystemGenerator
             : $"Run{inlined}(ref __lanes, rows)";
         sb.Append($"{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
         if (masked) return;
-        members.Append("\n        private ref struct __Lanes : global::EasyEcs.ILaneWalk4\n        {\n");
+        members.Append($"\n        private ref struct __Lanes : global::EasyEcs.ILaneWalk4{(step.Vectors == null ? "" : ", global::EasyEcs.ILaneForms4")}\n        {{\n");
         foreach (int k in named) members.Append($"            public ref {simd.Columns[k - 1]} e{k};\n");
         foreach (var u in step.Uniforms) members.Append($"            public {u.Type} {u.Name};\n");
         foreach (var t in held) members.Append($"            public {t.Parameter};\n"); // a partial result the fold writes, by reference
-        members.Append("\n            [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]\n");
-        members.Append("            void global::EasyEcs.ILaneWalk4.Walk<LF, LI, LL, M>(nint i, nint end, ulong word)\n            {\n");
-        Indented(members, "                ", WalkText(step));
-        members.Append("            }\n        }\n");
+        foreach (var o in optionals) members.Append($"            public ref {o.Lane} __r{o.Index};\n            public nint __z{o.Index};\n");
+        foreach (var c in columns) members.Append($"            public {c.Parameter.Substring(3)};\n"); // "in global::EasyEcs.MaybeColumn<T> m1"
+        const string inline = "\n            [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]\n";
+        members.Append(inline).Append("            void global::EasyEcs.ILaneWalk4.Walk<LF, LI, LL, M>(nint i, nint end, ulong word)");
+        if (step.Vectors == null)
+        {
+            members.Append("\n            {\n");
+            Indented(members, "                ", WalkText(step));
+            members.Append("            }\n        }\n");
+            return;
+        }
+        // a select under masks combined: the tree of selects at 512 bits (mask registers), the masks as vectors at the
+        // other widths (WithVectors); a method per form (ILaneForms4), the width's chosen by Core's LaneKernel.Forms
+        members.Append(" =>\n                global::EasyEcs.LaneKernel.Forms<__Lanes, LF, LI, LL, M>(ref this, i, end, word);\n");
+        foreach (var (name, trees) in new[] { ("Trees", true), ("Vectors", false) })
+        {
+            members.Append(inline).Append($"            void global::EasyEcs.ILaneForms4.{name}<LF, LI, LL, M>(nint i, nint end, ulong word)\n            {{\n");
+            Indented(members, "                ", WalkText(trees ? step : step.Vectors!));
+            members.Append("            }\n");
+        }
+        members.Append("        }\n");
     }
 }
