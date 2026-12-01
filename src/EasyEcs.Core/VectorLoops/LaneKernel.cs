@@ -29,7 +29,7 @@ public struct PassingRows : IMode;
 /// static abstract member: direct, inlined, one instruction on the exact vector type.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> where T : unmanaged
+public partial interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> where T : unmanaged
 {
 #pragma warning disable CS1591 // each is the Vector512 / Vector256 / Vector128 operation of its name
     static abstract int Count { get; }
@@ -107,7 +107,7 @@ public interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> where T :
 
 /// <summary>Lanes of <c>Vector512</c>.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
+public partial struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
 {
 #pragma warning disable CS1591
     public Vector512<T> V;
@@ -174,7 +174,7 @@ public struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
 
 /// <summary>Lanes of <c>Vector256</c>.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
+public partial struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
 {
 #pragma warning disable CS1591
     public Vector256<T> V;
@@ -250,7 +250,7 @@ public struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
 
 /// <summary>Lanes of <c>Vector128</c>.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
+public partial struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
 {
 #pragma warning disable CS1591
     public Vector128<T> V;
@@ -371,7 +371,7 @@ public interface ILaneForms4
 /// accelerates no width (arm32, <c>DOTNET_EnableHWIntrinsic=0</c>) it returns 0: every row runs the method.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public static class LaneKernel
+public static partial class LaneKernel
 {
     /// <summary>The whole vectors of a run of <paramref name="rows"/> rows; returns the first row no vector took.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
