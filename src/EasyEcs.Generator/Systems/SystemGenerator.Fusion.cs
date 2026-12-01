@@ -52,6 +52,39 @@ public sealed partial class SystemGenerator
         return groups;
     }
 
+    /// <summary>
+    /// <paramref name="model"/> with the lane walks of each fused group (<see cref="FusionGroups"/>) within one runner's
+    /// inlining budget: the runner inlines every method of the group, so their inlined walks share
+    /// <see cref="InlinedWalkOperations"/>, in the group's order. A method on Interleaved's loads and stores (shape 7)
+    /// whose walk no longer fits keeps its emitted loops (<see cref="Kernel.Code.LoopsKept"/>): through a call per run
+    /// it would pay a call per 256-row slice of the shared walk, and inlined it pushed FusionBenchmark's Vitals runner
+    /// past the JIT's 512 locals ("too many locals", its walk left a call), where the emitted loops fit.
+    /// </summary>
+    private static UpdateModel WithSharedWalks(UpdateModel model)
+    {
+        if (!model.Owner.IsSystem || model.One) return model;
+        var groups = FusionGroups(model);
+        ForEachModel[]? methods = null;
+        for (int start = 0; start < groups.Length; start++)
+        {
+            if (groups[start] < 2) continue;
+            int budget = InlinedWalkOperations;
+            for (int i = start; i < start + groups[start]; i++)
+            {
+                var method = model.Methods[i];
+                if (LaneStepOf(method.Simd) is not { } step || !InlinesWalk(step, method.Query.Length)) continue;
+                int operations = LaneOperations(step);
+                if (operations <= budget) budget -= operations;
+                else if (step.Interleaves)
+                {
+                    methods ??= model.Methods.ToArray();
+                    methods[i] = method with { Simd = method.Simd! with { LoopsKept = true } };
+                }
+            }
+        }
+        return methods == null ? model : model with { Methods = new(methods) };
+    }
+
     /// <summary>A method's note in SystemInfo.Loops when it shares a walk: the other methods of its walk.</summary>
     private static string FusionNote(UpdateModel model, int[] groups, int index)
     {

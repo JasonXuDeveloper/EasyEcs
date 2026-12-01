@@ -33,7 +33,7 @@ public sealed partial class SystemGenerator
     /// 512-bit width's form), the same step with those masks combined as vectors: the form of the other widths.</param>
     internal sealed record LaneStep(string Text, int Fields, bool Masked, IReadOnlyList<Uniform> Uniforms, IReadOnlyList<string> Constants,
         string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false,
-        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null)
+        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null, bool Interleaves = false)
     {
         /// <summary>
         /// A float sum among the chains: its rows run on the widths of the emitted loops, 512 bits then
@@ -58,13 +58,16 @@ public sealed partial class SystemGenerator
     /// The lane kernel's step of <paramref name="simd"/>, or null when the job is not flat. Flat is the shape the kernel
     /// measured level on (KernelBenchmark's Integrate, two rounds, 0 B):
     /// <list type="bullet">
-    /// <item>lanes of 4 bytes, float or int, of components of one field (or a flat loop over several, each alike);</item>
+    /// <item>lanes of 4 bytes, float or int, of components of one field (or a flat loop over several, each alike), or of
+    /// several fields used apart (shape 7: Interleaved's loads and stores as the lanes' <c>Load2</c>-<c>4</c> /
+    /// <c>Store2</c>-<c>4</c>, on the widths Interleaved has a form for, <c>LaneKernel.RunInterleaved</c>; a field of
+    /// another type than its column keeps the loops);</item>
     /// <item>straight-line lane arithmetic (<c>+ - * / &amp; | ^ ~</c>, unary <c>-</c>) of the row's loads and constants
     /// (the ones a <c>++</c> or <c>--</c> adds among them):
     /// selects under one comparison, Min / Max, square roots and a comparison's count (<see cref="Compared"/>), masks
     /// combined as trees of those selects at 512 bits and as vectors at the other widths (<see cref="SelectTrees"/>,
     /// <see cref="WithVectors"/>), a <c>Maybe&lt;T&gt;</c>'s presence, no other call;</item>
-    /// <item>no structural change, record, bail, gather, draw, lookup prefetch, streamed column, wide or interleaved
+    /// <item>no structural change, record, bail, gather, draw, lookup prefetch, streamed column or wide
     /// component;</item>
     /// <item>a reduction of a whole run's rows into int (or widened long) or float accumulators: sums, Min / Max, a sum
     /// under one equality (<c>AddWhereEqual</c>); its accumulators declared before the walk's loop, folded after it into
@@ -78,6 +81,19 @@ public sealed partial class SystemGenerator
     /// </summary>
     internal static LaneStep? LaneStepOf(Kernel.Code? simd)
     {
+        // a component of several fields (shape 7): its loads and stores Interleaved's at each width the kernel runs it on
+        // (LaneKernel.RunInterleaved). Two forms keep the loops: a float sum (its order is the emitted loops' widths:
+        // RunVectorT has no interleaved form, and no job sums floats of such a component), and selects under masks
+        // combined (SelectTrees): the permutes of the loads and stores bind the loop to the port the trees' blends run on,
+        // one blend a leaf where the emitted loop combines the masks on another port (korw) and selects once
+        // (ParallelSystemsBenchmark's MoveBodies: 49 instructions against 55, llvm-mca 25.1 cycles a vector against 21.2)
+        if (simd is { LoopsKept: true }) return null; // a fused group's walks past the runner's budget (WithSharedWalks)
+        if (simd is not { Interleaves: true, Flat: null }) return LaneStepOfRows(simd);
+        return LaneStepOfRows(simd) is { SumsFloats: false, Vectors: null } step ? step with { Interleaves = true } : null;
+    }
+
+    private static LaneStep? LaneStepOfRows(Kernel.Code? simd)
+    {
         if (simd is not { Size: 4, Bails: false, VectorTail: false, Gathers: false, Draws: false,
                 Wide: null, Statics.Length: 0, Pairs: false, IndexTop: 0, Cold: null, Streams: false }
             || simd.StructuralChanges.Length > 0 || simd.Prefetched.Length > 0) return null;
@@ -88,7 +104,7 @@ public sealed partial class SystemGenerator
         if (simd.Flat is { } flat)
             return !reduces && StepText(flat.Setup, flat.Body + flat.Stores, simd.Columns, uniforms, constants, null, optionals, true, out bool trees) is { } text
                 && optionals.Count == 0 && WithVectors(new(text, flat.Fields, false, uniforms, constants), trees, flat.Setup, flat.Body + flat.Stores, simd) is { } flatStep ? Fits(flatStep) : null;
-        if (simd.Interleaves || simd.FlatOnly) return null;
+        if (simd.FlatOnly) return null;
         var accumulators = reduces ? new Dictionary<string, string>() : null;
         if (StepText(simd.Setup, simd.Body + simd.Stores, simd.Columns, uniforms, constants, accumulators, optionals, true, out bool combined) is not { } whole
             || combined && accumulators != null) return null; // (a reduction's masks combined keep the loops: its vector form is unwritten)
@@ -257,10 +273,20 @@ public sealed partial class SystemGenerator
             return "";
         }
         if (accumulators is { Count: > 0 }) text = Accumulated(text, accumulators);
+        // a component of several fields: Interleaved's deinterleaving load and interleaving store as the lane members of
+        // its column's lanes (Load2-4, Store2-4: the same shuffles at each width); a field of another type than its column
+        // (loaded as the column's lanes, __s, and reinterpreted) keeps the loops
+        if (InterleavedSpan.IsMatch(text)) return null;
+        string Column(string k) => int.Parse(k) is var c && c >= 1 && c <= columns.Length ? Lane(columns[c - 1]) : Lane("");
+        // its permutes' index vectors are constants of the walk (LaneShuffle, below as __kN): read inside the members, the
+        // walk's loop loaded each from memory every vector where the emitted loop holds them in registers
+        text = InterleavedLoad.Replace(text, m => $"{Column(m.Groups[2].Value)}.Load{m.Groups[1].Value}(ref e{m.Groups[2].Value}, i, " +
+            $"{Shuffles(Column(m.Groups[2].Value), "Load", m.Groups[1].Value)}, {InterleavedOut.Replace(m.Groups[3].Value, "out var ")})");
+        text = InterleavedStore.Replace(text, m => $"{m.Groups[1].Value}{Column(m.Groups[4].Value)}.Store{m.Groups[2].Value}({m.Groups[3].Value}, " +
+            $"{Shuffles(Column(m.Groups[4].Value), "Store", m.Groups[2].Value)}, ref e{m.Groups[4].Value}, i);");
         text = Compared(text, columns, uniforms, optionals, presence, trees, out combined);
         if (Regex.IsMatch(text, @"\b__has\d+\b")) return null; // a presence mask the fused members did not take (used twice, combined)
         text = OptionalLoad.Replace(text, m => $"{Lane(optionals.FirstOrDefault(o => o.Index == int.Parse(m.Groups[1].Value)).Lane ?? "")}.Load(ref __r{m.Groups[1].Value}, i & __z{m.Groups[1].Value})");
-        string Column(string k) => int.Parse(k) is var c && c >= 1 && c <= columns.Length ? Lane(columns[c - 1]) : Lane("");
         text = PassSelect.Replace(text, m => m.Groups[1].Value is "float" ? "LF.Keep<M>(passF, " : "LI.Keep<M>(pass, ");
         text = LaneLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i)");
         text = LaneStore.Replace(text, m => $"{m.Groups[1].Value}{Column(m.Groups[3].Value)}.Store({m.Groups[2].Value}, ref e{m.Groups[3].Value}, i);");
@@ -853,17 +879,33 @@ public sealed partial class SystemGenerator
     private static readonly Regex PassSelect = new(Regex.Escape(Kernel.V) + @"\.ConditionalSelect\((?:" + Regex.Escape(Kernel.V) + @"\.As<int, (float|int)>\(__pass\)|__pass), ");
     private static readonly Regex LaneLoad = new(Regex.Escape(Kernel.V) + @"\.LoadUnsafe\(ref e(\d+), \(nuint\)i\)");
     private static readonly Regex LaneStore = new(@"(?m)^([ \t]*)" + Regex.Escape(Kernel.V) + @"\.StoreUnsafe\((.*), ref e(\d+), \(nuint\)i\);$");
+    /// <summary>
+    /// The index vectors an interleaved load or store of <paramref name="fields"/> fields takes (<c>LaneShuffle</c>: two
+    /// for two fields, six for three, four for four), each a constant of the walk's lanes <paramref name="lane"/>.
+    /// </summary>
+    private static string Shuffles(string lane, string op, string fields) => string.Join(", ",
+        "ABCDEF".Substring(0, fields switch { "2" => 2, "3" => 6, _ => 4 }).Select(k => $"{lane}.Shuffle(global::EasyEcs.LaneShuffle.{op}{fields}{k})"));
+
+    /// <summary>Interleaved's load of a component of several fields: its fields' count, its column, its out arguments.</summary>
+    private static readonly Regex InterleavedLoad = new(@"global::EasyEcs\.Interleaved\.Load([234])\(ref e(\d+), \(nuint\)i, ((?:out " + Regex.Escape(Kernel.V) + @"<\w+> __c\d+_\d+(?:, )?)+)\)");
+    private static readonly Regex InterleavedOut = new(@"out " + Regex.Escape(Kernel.V) + @"<\w+> ");
+
+    /// <summary>A field loaded as its column's lanes of another type (<c>out Vector&lt;int&gt; __s1_1</c>), reinterpreted after.</summary>
+    private static readonly Regex InterleavedSpan = new(@"out " + Regex.Escape(Kernel.V) + @"<\w+> __s\d+_\d+");
+
+    /// <summary>Interleaved's store of a component of several fields: its indent, fields' count, values, column.</summary>
+    private static readonly Regex InterleavedStore = new(@"(?m)^([ \t]*)global::EasyEcs\.Interleaved\.Store([234])\((.*), ref e(\d+), \(nuint\)i\);$");
     private static readonly Regex LaneCreate = new(Regex.Escape(Kernel.V) + @"\.Create<(\w+)>\(");
 
     /// <summary>The vector of ones a <c>++</c> or <c>--</c> adds (<c>Vector&lt;int&gt;.One</c>).</summary>
     private static readonly Regex LaneOne = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.One\b");
 
     /// <summary>A constant vector of a step: a literal's broadcast or a named constant's (<c>float.Epsilon</c>).</summary>
-    private static readonly Regex LaneConstant = new(@"\bL[FIL]\.Create\((?<p>\()?-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*(?(p)\))\)|\bL[FIL]\.Create\((?:float|int|long)\.[A-Za-z]\w*\)");
+    private static readonly Regex LaneConstant = new(@"\bL[FIL]\.Create\((?<p>\()?-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*(?(p)\))\)|\bL[FIL]\.Create\((?:float|int|long)\.[A-Za-z]\w*\)|\bL[FI]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)");
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FI]\.(?:Load|Store|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<L[FI], (?:float|int)>)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\bL[FIL]\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|i|pass|passF|e\d+|__\w+)\b|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        @"\bL[FI]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<L[FI], (?:float|int)>)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\bL[FIL]\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|out|i|pass|passF|e\d+|__\w+)\b|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's.</summary>
     private static string Unkept(string text)
@@ -1009,7 +1051,8 @@ public sealed partial class SystemGenerator
             .Concat(columns.Select(c => $"{c.Name} = {c.Name}"));
         sb.Append($"{indent}var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n");
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
-        string run = masked ? "RunMasked(ref __lanes, pass, rows)"
+        string run = step.Interleaves ? (masked ? "RunInterleavedMasked(ref __lanes, pass, rows)" : $"RunInterleaved{inlined}(ref __lanes, rows)")
+            : masked ? "RunMasked(ref __lanes, pass, rows)"
             : step.Fields > 1 ? $"RunFlat{inlined}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows
             : step.SumsFloats ? $"RunVectorT{inlined}(ref __lanes, rows)" // a float sum: the emitted loops' widths, their order
             : $"Run{inlined}(ref __lanes, rows)";

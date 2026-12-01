@@ -318,6 +318,7 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       masked walk) and pairs of systems declared or ordered one after the other as one job
                                       (__A__B_Fusion, run by the set's RunFused switch when both are adjacent, enabled and due); a walk with a chasing
                                       method gets a twin walk (..._FusedNChases) of its methods' twins, picked past the cache;
+                                      WithSharedWalks: a group's inlined lane walks share one runner's InlinedWalkOperations;
                                       the type models (systems, other types' [ForEach] / [Drain], [EntityMethod]) are built from
                                       declarations alone by the transform of the node holding the type's first attribute (no
                                       Collect); entry points are source output calling a partial pass whose body the
@@ -333,7 +334,8 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
-                                      the shape from Kernel.Code alone (below, "The lane kernel's shape"), StepText writes the
+                                      the shape from Kernel.Code alone (below, "The lane kernel's shape"; a fused group's
+                                      share of the runner's inlined walks: SystemGenerator.Fusion.cs, WithSharedWalks), StepText writes the
                                       step over LF / LI (loads, stores, constants as __kN, uniforms by name, a masked word's
                                       writes as Keep<M>; Compared: selects under one comparison as the fused members, Min /
                                       Max, square roots, a comparison's count; SelectTrees: masks combined as trees of those
@@ -430,8 +432,16 @@ A [ForEach] job's vector loop is Core's lane kernel (`LaneKernel`, one `Walk` wr
 method's body produced, so no symbol is bound again. A job is flat when:
 
 - its lanes are 4 bytes, float or int (`Size` 4, every loaded, stored or broadcast lane `float` or `int`);
-- it is the row loop of components of one field each (not `Interleaves`, not `FlatOnly`), or a flat loop over
-  several fields alike (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`);
+- it is the row loop of components of one field each (not `FlatOnly`), or a flat loop over several fields alike
+  (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`), or the row loop of components of several fields
+  used apart (`Interleaves`, shape 7: Interleaved's loads and stores as `LF.Load2`-`4` / `Store2`-`4` of the column's
+  lanes, their permutes' index vectors constants `__kN` of the walk, `LF.Shuffle(LaneShuffle.Load2A)`, as the JIT left
+  them a load each in the loop when the members read them; `LaneKernel.RunInterleaved*`: 512 bits, 256 with AVX2, 128
+  on ARM64 alone, the emitted loops' widths, since x64 has no 128-bit deinterleave); a field of another type than its
+  column (`__s`), selects under masks combined (the trees' blends run on the permutes' port: MoveBodies 25.1 against
+  21.2 cycles a vector by llvm-mca) and a float sum keep the loops, and so does a job of a system's fused group whose
+  walk would take the group's inlined walks past `InlinedWalkOperations` (`WithSharedWalks`, `Code.LoopsKept`: the
+  runner inlines every method of the group; FusionBenchmark's Vitals reached the JIT's 512 locals);
 - its statements are straight-line lane arithmetic: loads at `i`, stores at `i`, `+ - * / & | ^ ~`, unary `-`,
   locals, literals, constants of its setup and the ones a `++` / `--` adds (`Vector<T>.One`, a constant `__kN` like a
   literal's), and the comparisons `Compared` writes over the lane types: a select under one comparison as the fused
