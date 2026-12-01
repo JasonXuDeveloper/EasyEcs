@@ -336,7 +336,10 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       the shape from Kernel.Code alone (below, "The lane kernel's shape"), StepText writes the
                                       step over LF / LI (loads, stores, constants as __kN, uniforms by name, a masked word's
                                       writes as Keep<M>; Compared: selects under one comparison as the fused members, Min /
-                                      Max, square roots, a comparison's count), WalkText the walk around it (the uniforms and
+                                      Max, square roots, a comparison's count; SelectTrees: masks combined as trees of those
+                                      selects, the 512-bit form, WithVectors the other widths' form, the masks as vectors; a
+                                      Maybe<T>'s presence as SelectPassing / AddWherePassing, its lanes and column fields of
+                                      __Lanes), WalkText the walk around it (the uniforms and
                                       constants broadcast before its loop),
                                       EmitLanes the job's __Lanes struct (the column refs, the uniforms' scalars read in
                                       Execute, one ILaneWalk4.Walk) and Execute's call of LaneKernel.Run / RunFlat /
@@ -439,8 +442,21 @@ method's body produced, so no symbol is bound again. A job is flat when:
   NaN nor zero: `MinConstant(x, __kN)`, x86's `minps` with the constant first, which the JIT gives only where it sees
   the constant: a broadcast local through a lane struct is the IEEE sequence, `vrangeps` and two `vfixupimmps`, and the
   constant written in the call stays a load in the loop), a float square root, and a comparison left as a value (a
-  count's `acc - mask`); any other call or token (masks combined with `& | ~` and selected under, a float `<=` / `>=`
-  under a select, a conversion, `Interleaved`, `LaneMath`) keeps the loops;
+  count's `acc - mask`); masks combined with `& | ~` (comparisons, mask locals written into it, a masked word's
+  `__pass`) and selected under: at 512 bits a tree of those selects (`SelectTrees`: `Select(f & g, x, y)` is
+  `Select(f, Select(g, x, y), y)`, `|` and `~` alike, a value named twice computed once first, `var __s0 = ...;`), each
+  comparison in a mask register where a mask combined through a lane struct is a vector (`vpmovm2d`, `vpord`,
+  `vpternlogd`); at the other widths the kernel's masks as vectors, mask locals kept (`WithVectors`, `LaneStep.Vectors`:
+  a tree's blend is up to three instructions without mask registers where a mask combined is one per operator, Grade
+  1.3x under `DOTNET_EnableAVX2=0`), `LF.Select` blending float lanes by their sign bits (`vblendvps`, as the emitted
+  select under a comparison); the walk's two forms are `ILaneForms4.Trees` / `Vectors` of
+  `__Lanes`, its `Walk` Core's `LaneKernel.Forms`, which picks one by `typeof(LF) == typeof(Lane512<float>)` (folded
+  while the JIT imports it: one body holding both forms left Grade's walk a call, "inline exceeds budget"); only when no
+  comparison stands at two leaves of a tree (a blend more than the emitted loop's mask combined once: Gate, 1.2x) and
+  the step reduces nothing; a `Maybe<T>`'s presence (`var __has2 = Lanes32(m2.Present(i), 0)`, used once) as
+  `SelectPassing(m2.Present(i), a, b)` / `AddWherePassing`, the mask computed in the member, its lanes (`__r2`, `__z2`)
+  and its column (`m2`) fields of the walk's struct; any other call or token (a float `<=` / `>=` under a select, a
+  conversion, `Interleaved`, `LaneMath`) keeps the loops;
 - its setup holds constants and uniform scalars of float or int lanes (a singleton's value, a parameter's:
   `var __uN = V.Create<T>(value)`, through one local of the setup at most: a singleton's `ref readonly` alias or a
   parameter's value, `var __p2 = x2;`, which the step itself may not name), each uniform read in
@@ -479,5 +495,7 @@ or the scalar tail as calls (the sweep in lane-kernel.md, package F, "The call p
 `NoInlining` `LaneKernel.Walk`, one call per run.
 
 Masked words take the same step when their text (`MaskedBody`) is the whole run's with each write as
-`Keep<M>(pass, value, old)` (`Unkept`); otherwise, and for a flat loop of several fields (whose masked words
+`Keep<M>(pass, value, old)` (`Unkept`) and its `Keep` operations do not move the whole run's walk past
+`InlinedWalkOperations` (the whole run walks the masked step: Cool's, 17 operations against 16, cost the inlined walk a
+call per run); otherwise, and for a flat loop of several fields (whose masked words
 deinterleave), they keep their loops. The rule of what becomes a vector loop at all is audit-vector-loops'.
