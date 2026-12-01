@@ -414,9 +414,23 @@ public static partial class LaneKernel
         nint e128 = InterleavedEnds(rows, out nint e512, out nint e256);
         if (e128 == 0) return 0; // a run too short for any vector broadcasts nothing
         var copy = job;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            // the 512-bit walk inlined, the one 256-bit vector a run may leave (8 to 15 rows) through a call: an inlined
+            // walk lands at each of the runner's call sites per width, and a runner of two systems' fused walk
+            // (OrderingBenchmark's Trade and Spend) reached the JIT's 512 locals with both widths inlined
+            copy.Walk<Lane512<float>, Lane512<int>, Lane512<long>, EveryRow>(0, e512, 0);
+            if (e256 != e512) WalkInterleaved256(copy, e512, e256);
+            return e128;
+        }
         InterleavedWidths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
         return e128;
     }
+
+    // RunInterleavedInlined's 256-bit vector after the 512-bit ones: a method of its own, called once per run at most
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WalkInterleaved256<TJob>(TJob copy, nint e512, nint e256) where TJob : struct, ILaneWalk4, allows ref struct =>
+        copy.Walk<Lane256<float>, Lane256<int>, Lane256<long>, EveryRow>(e512, e256, 0);
 
     /// <summary>A masked word of a job of <see cref="RunInterleaved{TJob}"/>'s: <see cref="RunMasked{TJob}"/> on its widths.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
