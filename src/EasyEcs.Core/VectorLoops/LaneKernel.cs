@@ -333,7 +333,7 @@ public static class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunFlat<TJob>(ref TJob job, nint lanes, int fields) where TJob : struct, ILaneWalk4, allows ref struct
     {
-        nint e128 = Ends(lanes, fields, false, out nint e512, out nint e256);
+        nint e128 = Ends(lanes, fields, out nint e512, out nint e256);
         if (e128 != 0) Walk(job, e512, e256, e128); // a run too short for any vector makes no call
         return e128;
     }
@@ -347,7 +347,7 @@ public static class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunVectorT<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk4, allows ref struct
     {
-        nint e128 = Ends(rows, 1, true, out nint e512, out nint e256);
+        nint e128 = VectorTEnds(rows, out nint e512, out nint e256);
         if (e128 != 0) Walk(job, e512, e256, e128); // a run too short for any vector makes no call
         return e128;
     }
@@ -365,7 +365,7 @@ public static class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunFlatInlined<TJob>(ref TJob job, nint lanes, int fields) where TJob : struct, ILaneWalk4, allows ref struct
     {
-        nint e128 = Ends(lanes, fields, false, out nint e512, out nint e256);
+        nint e128 = Ends(lanes, fields, out nint e512, out nint e256);
         if (e128 == 0) return 0; // a run too short for any vector broadcasts nothing
         var copy = job; // the column refs in registers: through a ref, every store to a column might write them
         Widths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
@@ -376,24 +376,33 @@ public static class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunVectorTInlined<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk4, allows ref struct
     {
-        nint e128 = Ends(rows, 1, true, out nint e512, out nint e256);
+        nint e128 = VectorTEnds(rows, out nint e512, out nint e256);
         if (e128 == 0) return 0;
         var copy = job;
         Widths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
         return e128;
     }
 
-    // Each width ends at a multiple of its vectors of whole rows (fields and vectorT are constants once this is inlined,
-    // so the remainders are shifts or multiplies); returns where the 128-bit vectors end. With vectorT the width after
-    // 512 is Vector<T>'s alone (Vector<byte>.Count is a JIT constant): 256 or 128 bits, none when it is 512 itself.
+    // Each width ends at a multiple of its vectors of whole rows (fields is a constant once this is inlined, so the
+    // remainders are shifts or multiplies); returns where the 128-bit vectors end.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static nint Ends(nint lanes, int fields, bool vectorT, out nint e512, out nint e256)
+    private static nint Ends(nint lanes, int fields, out nint e512, out nint e256)
     {
         e512 = Vector512.IsHardwareAccelerated && lanes >= 16 * fields ? lanes - lanes % (16 * fields) : 0;
-        bool w256 = vectorT ? Vector.IsHardwareAccelerated && Vector<byte>.Count == 32 : Vector256.IsHardwareAccelerated;
-        bool w128 = vectorT ? Vector.IsHardwareAccelerated && Vector<byte>.Count == 16 : Vector128.IsHardwareAccelerated;
-        e256 = w256 && lanes - e512 >= 8 * fields ? lanes - (lanes - e512) % (8 * fields) : e512;
-        return w128 && lanes - e256 >= 4 * fields ? lanes - (lanes - e256) % (4 * fields) : e256;
+        e256 = Vector256.IsHardwareAccelerated && lanes - e512 >= 8 * fields ? lanes - (lanes - e512) % (8 * fields) : e512;
+        return Vector128.IsHardwareAccelerated && lanes - e256 >= 4 * fields ? lanes - (lanes - e256) % (4 * fields) : e256;
+    }
+
+    // Ends for RunVectorT: after 512 bits the width of Vector<T> alone (Vector<byte>.Count is a JIT constant), 256 or 128
+    // bits, none when it is 512 itself. A method of its own, not a flag of Ends: a parameter more in the importer's
+    // trees of every flat job moved the registers of their runners' prologues and, with them, a loop's alignment
+    // (IntegrateGenerated under DOTNET_EnableAVX2=0, lane-kernel.md "Shape 5").
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static nint VectorTEnds(nint rows, out nint e512, out nint e256)
+    {
+        e512 = Vector512.IsHardwareAccelerated && rows >= 16 ? rows - rows % 16 : 0;
+        e256 = Vector.IsHardwareAccelerated && Vector<byte>.Count == 32 && rows - e512 >= 8 ? rows - (rows - e512) % 8 : e512;
+        return Vector.IsHardwareAccelerated && Vector<byte>.Count == 16 && rows - e256 >= 4 ? rows - (rows - e256) % 4 : e256;
     }
 
     /// <summary>
