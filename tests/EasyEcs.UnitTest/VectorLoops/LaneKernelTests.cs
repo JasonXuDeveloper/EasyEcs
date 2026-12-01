@@ -224,6 +224,89 @@ public ref struct LaneSelectRows
     [ForEach(SimdMode = SimdMode.Off)] static void Positive(in Tick k, ref Reduce<LanePositive> positive) { if (k.Value > 0) positive.Value.Sum += k.Value; }
 }
 
+public record struct Spur(float Value) : IComponent;
+public record struct Notch(int Value) : IComponent;
+public struct LaneMark : IComponent;
+
+/// <summary>
+/// Selects under masks combined (SystemGenerator.SelectTrees: a tree of selects under one comparison each) and under a
+/// Maybe&lt;T&gt;'s presence (the fused members over the vector's presence bits): an | of two float comparisons, bool locals
+/// joined by &amp;&amp;, || and ! around a clamp, a switch expression with a guard and a switch statement over an int,
+/// a float and an int Maybe and a tag's.
+/// </summary>
+[EcsSystem]
+public ref struct LaneMaskSystem
+{
+    [ForEach] static void Bounce(ref Rise r, in Lift l) { if (l.Value < -1f || l.Value > 1f) r.Value = -r.Value; }
+    [ForEach] static void Gate(ref Rise r, in Lift l, in Tick k)
+    {
+        bool fast = l.Value > 2 || l.Value < -2;
+        bool heavy = k.Value > 25;
+        if (fast && !heavy) r.Value = Math.Clamp(r.Value, -5f, 5f);
+        else if (!fast || r.Value is > 50 and < 100) r.Value = MathF.Max(r.Value - 1, -50);
+    }
+    [ForEach] static void Grade(ref Tock t, in Tick k, ref Rise r)
+    {
+        r.Value = k.Value switch
+        {
+            < -50 => r.Value * 0.5f,
+            < 0 when r.Value > 0 => -r.Value,
+            > 50 => r.Value + 1f,
+            _ => 3f,
+        };
+        switch (k.Value & 3)
+        {
+            case 0: t.Value += 2; break;
+            case 1 or 2: t.Value -= k.Value; break;
+            default: t.Value ^= 1; break;
+        }
+    }
+    [ForEach] static void Optional(ref Rise r, in Lift l, ReadOnlyMaybe<Spur> s)
+    {
+        if (s.HasValue) r.Value += l.Value * 0.25f / MathF.Max(s.Value.Value, 0.5f);
+        else r.Value += l.Value * 0.25f;
+    }
+    [ForEach] static void Regen(ref Tock t, ReadOnlyMaybe<Notch> n) => t.Value += n.HasValue ? 1 + n.Value.Value : 1;
+    [ForEach, With<Tick>] static void Marked(ref Tock t, ReadOnlyMaybe<LaneMark> m) { if (m.HasValue) t.Value++; }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneMaskRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Bounce(ref Rise r, in Lift l) { if (l.Value < -1f || l.Value > 1f) r.Value = -r.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Gate(ref Rise r, in Lift l, in Tick k)
+    {
+        bool fast = l.Value > 2 || l.Value < -2;
+        bool heavy = k.Value > 25;
+        if (fast && !heavy) r.Value = Math.Clamp(r.Value, -5f, 5f);
+        else if (!fast || r.Value is > 50 and < 100) r.Value = MathF.Max(r.Value - 1, -50);
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Grade(ref Tock t, in Tick k, ref Rise r)
+    {
+        r.Value = k.Value switch
+        {
+            < -50 => r.Value * 0.5f,
+            < 0 when r.Value > 0 => -r.Value,
+            > 50 => r.Value + 1f,
+            _ => 3f,
+        };
+        switch (k.Value & 3)
+        {
+            case 0: t.Value += 2; break;
+            case 1 or 2: t.Value -= k.Value; break;
+            default: t.Value ^= 1; break;
+        }
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Optional(ref Rise r, in Lift l, ReadOnlyMaybe<Spur> s)
+    {
+        if (s.HasValue) r.Value += l.Value * 0.25f / MathF.Max(s.Value.Value, 0.5f);
+        else r.Value += l.Value * 0.25f;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Regen(ref Tock t, ReadOnlyMaybe<Notch> n) => t.Value += n.HasValue ? 1 + n.Value.Value : 1;
+    [ForEach(SimdMode = SimdMode.Off), With<Tick>] static void Marked(ref Tock t, ReadOnlyMaybe<LaneMark> m) { if (m.HasValue) t.Value++; }
+}
+
 /// <summary>
 /// The lane kernel's flat jobs against the methods row by row, bit for bit: every length to past a 512-bit vector's
 /// tails, long runs, NaN (any NaN as one) and the zeros, and masked words (rows whose read component is disabled); a singleton's value
@@ -447,6 +530,88 @@ public class LaneKernelTests
                 Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), where);
                 Assert.That(vector.GetOrAddSingleton<LaneHot>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneHot>()), where);
                 Assert.That(vector.GetOrAddSingleton<LanePositive>(), Is.EqualTo(scalar.GetOrAddSingleton<LanePositive>()), where);
+            }
+        }
+    }
+
+    [Test]
+    public void CombinedMasksAndMaybesTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneMaskSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(6));
+        // Gate's bool local stands in both conditions: a comparison at two leaves of a tree keeps the emitted loops
+        Assert.That(loops.Where(l => !l.StartsWith("Gate:")), Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+        Assert.That(loops.Single(l => l.StartsWith("Gate:")), Does.Contain("vector").And.Not.Contain("lane kernel"));
+    }
+
+    // Selects under masks combined, as trees of selects under one comparison each, and under a Maybe's presence, as
+    // walks against the methods row by row: NaN and the zeros among the values (a NaN fails every comparison, so an
+    // ! of one is its select swapped, never a <=), rows with and without each Maybe (a table with every row, one with
+    // some, one with none), masked words too.
+    [TestCaseSource(nameof(Lengths))]
+    public void CombinedMasksAndMaybesMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            foreach (var world in new[] { vector, scalar })
+            {
+                int i = 0;
+                var all = new System.Collections.Generic.List<Entity>();
+                foreach (var e in world.Entities) all.Add(e);
+                foreach (var e in all)
+                {
+                    // three tables: every Maybe, some (a component absent from the table), and presence bits per row
+                    if (i % 5 != 2) e.Set(new Spur(i % 7 - 3f));
+                    if (i % 4 != 1) e.Set(new Notch(i % 9 - 4));
+                    if (i % 4 == 0) e.Set(new LaneMark());
+                    if (i % 6 == 3) e.Disable<Spur>();
+                    i++;
+                }
+            }
+            vector.AddSystem<LaneMaskSystem>();
+            scalar.AddSystem<LaneMaskRows>();
+            string where = $"{count} rows{(holes ? ", masked words" : "")}";
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), where);
+            }
+        }
+    }
+
+    // A select under a Maybe's presence bits and the masked add: every width against the select they stand for.
+    [Test]
+    public void SelectPassingIsTheSelectOfThePresentRows()
+    {
+        Check<Lane512<int>>();
+        Check<Lane256<int>>();
+        Check<Lane128<int>>();
+
+        static void Check<L>() where L : struct, ILane<L, int>
+        {
+            var random = new Random(7);
+            var a = new int[L.Count];
+            var b = new int[L.Count];
+            for (int round = 0; round < 64; round++)
+            {
+                ulong rows = (ulong)random.NextInt64() ^ ((ulong)random.NextInt64() << 1);
+                for (int j = 0; j < L.Count; j++)
+                {
+                    a[j] = random.Next(int.MinValue, int.MaxValue);
+                    b[j] = random.Next(int.MinValue, int.MaxValue);
+                }
+                var selected = L.SelectPassing(rows, L.Load(ref a[0], 0), L.Load(ref b[0], 0));
+                var added = L.AddWherePassing(L.Load(ref a[0], 0), L.Load(ref b[0], 0), rows);
+                for (int j = 0; j < L.Count; j++)
+                {
+                    bool present = (rows >> j & 1) != 0;
+                    Assert.That(L.Element(selected, j), Is.EqualTo(present ? a[j] : b[j]), $"{typeof(L).Name} lane {j}");
+                    Assert.That(L.Element(added, j), Is.EqualTo(present ? unchecked(a[j] + b[j]) : a[j]), $"{typeof(L).Name} lane {j}");
+                }
             }
         }
     }
