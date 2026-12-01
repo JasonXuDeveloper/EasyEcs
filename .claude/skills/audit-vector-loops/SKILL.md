@@ -241,8 +241,9 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   job: a call per word of at most 64 rows cost as much as its vectors); the exact test is `SystemGenerator.LaneStepOf`
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
-  `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions;
-  left: masks combined, 8-byte lanes: lane-kernel.md, "feat-lane-shapes"); a float sum's walk keeps the emitted
+  `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions,
+  masks combined as select trees and a `Maybe<T>`'s presence; left: a comparison at two leaves of a tree, 8-byte
+  lanes: lane-kernel.md, "feat-lane-shapes"); a float sum's walk keeps the emitted
   loops' order bit for bit: their pairing (`PairedText`), their widths (`LaneKernel.RunVectorT`: 512 bits, then
   `Vector<T>`'s alone, never a 128-bit width after 256) and their fold (lane-kernel.md, "Shape 5"); a Core change
   that adds a parameter to a runner every flat job inlines (`Ends`) moves their prologues and loop alignment, so a
@@ -259,7 +260,14 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   float Min / Max against a constant is `MinConstant` / `MaxConstant` over the constant's broadcast declared before
   the loop (x86's `minps` with the constant first): written in the call the constant stays a load in the loop, and a
   broadcast local reaches `Vector512.Min` as a lane struct's field, the IEEE sequence (`vrangeps` and two
-  `vfixupimmps`; lane-kernel.md, "Shape 4"); masks combined with `& | ~` keep the emitted loops; a new lane operation goes into `ILane` and `StepText` together, and
+  `vfixupimmps`; lane-kernel.md, "Shape 4"); masks combined with `& | ~` are at 512 bits a tree of selects under one
+  comparison each (`SelectTrees`), never a mask combined through lane structs (a vector: `vpmovm2d` per comparison,
+  `vpord`, `vpternlogd`), and at the other widths the masks as vectors (no mask registers there: a select is up to
+  three instructions, Grade's tree 1.3x under `DOTNET_EnableAVX2=0`), the two forms two methods of the walk (`ILaneForms4`)
+  chosen by a `typeof` the JIT folds at import (`LaneKernel.Forms`; both in one body cost the runner's inlining budget); only where no comparison
+  stands at two leaves (each leaf is a blend, so a mask shared by two conditions costs blends the emitted loop's one
+  combined mask does not: Gate 1.2x; lane-kernel.md, "Shape 6"); a
+  `Maybe<T>`'s presence is the mask computed inside the member (`SelectPassing`, `AddWherePassing`); a new lane operation goes into `ILane` and `StepText` together, and
   LaneKernelTests runs bit for bit under every width setting (default, `DOTNET_PreferredVectorBitWidth=256`,
   `DOTNET_EnableAVX=0`, `DOTNET_EnableHWIntrinsic=0`).
 

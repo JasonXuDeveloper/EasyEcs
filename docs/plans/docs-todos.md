@@ -3871,6 +3871,16 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       float sum's walk takes `RunVectorT`'s widths and not `Run`'s, and the cause of the first slower run (a parameter
       more in `Ends` moving a loop's alignment). No changelog line of its own (level, no speed to claim). A/B numbers:
       lane-kernel.md, "Shape 5".
+- [ ] **Shape 6, masks combined and a `Maybe<T>`'s presence** (branch feat-lane-shapes-masks): the vector-loop guide
+      page's "what makes a job flat" gains selects under masks combined with `&&`, `||`, `!` (bool locals, a switch's
+      arms and guards, a label of two values) and an optional component (`ReadOnlyMaybe<T>`, a tag's included), and
+      says a comparison two conditions share (a bool local in both) keeps the emitted loops, as a float `<=` / `>=`
+      does. The decision record of the lane kernel names why masks combined are trees of selects at 512 bits and
+      vectors at the other widths (a mask register per comparison against `vpmovm2d` through a lane struct; a blend of
+      up to three instructions without mask registers), why the two forms are two methods (`ILaneForms4`,
+      `LaneKernel.Forms`: both in one body cost the runner's inlining budget), and why a masked step never costs the
+      whole run its inlined walk (Cool). The changelog's Performance line may name Optional (a `Maybe<T>` at AVX-512)
+      and MaybeParameter under SSE, from the site's numbers once CI reruns them. A/B numbers: lane-kernel.md, "Shape 6".
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
