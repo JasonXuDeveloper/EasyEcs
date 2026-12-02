@@ -1417,6 +1417,90 @@ and net11.0 (5,291 passed, 17 skipped); the vector-loop classes under `DOTNET_En
 MultiWorld, Fusion, LookupGather, FlagLanes, VectorForms): every job inlined at default widths, and under
 `DOTNET_EnableAVX2=0` only base's BrakeForcedJob45 `__Loop256` (too many locals); `tools/agents.sh --check`.
 
+### Shape 9: values of 16, 32 and 64 bytes (branch feat-lane-shapes-structs)
+
+**The census** (`$S/shapes9/gen-diag`, a probe in each job's emitted loops naming why the kernel refused them, at
+55ca5758; and `ProbeWhole`, a test writing the generated text of thirteen methods over whole values; both reverted).
+The benchmark project's jobs still on emitted loops whose values are wider than one lane are Travel (three doubles
+used apart, the one job shape 8 left for 8-byte fields) and Kernel.Wide's six gathers (components of up to 64 bytes,
+a few fields read). The forms the owner named (L48) were probed one by one:
+- **A whole value copied or selected** (`a.Value = b.Value` of a Vector4 or Vector3, `a = new Mix { ... }`, a select
+  of all fields of a 32-byte struct under a condition): a component of one Vector4 field is already a flat vector
+  loop of floats (Kernel.Struct; its copy is a streaming store, which the lane kernel has none of, so it keeps its
+  emitted loop); a component of up to four int and float fields is shape 7's interleaved form, its emitted loops kept
+  where a field is of another type than its column (`Mix`: the `As` between int and float lanes); a component of 5 to 16 fields (`Rig`, eight floats; `Big`, eight longs) stays scalar in Kernel, *before* the
+  lane kernel is asked: "component Rig has 8 fields (a vector loop splits up to 4), and gathering the 8 fields it
+  uses takes 176 permutes per 16 rows, for no vector operation". A copy of a whole value is a memcpy of the rows; the
+  vector form for it is a lane of the value's width (one row a lane: a 64-byte value is one Vector512), not fields
+  split into lanes. That is a new Kernel form (the row loop of whole values, with a mask spread over each row's
+  dwords for a select), not a move of emitted loops onto the lane kernel: no job of the benchmark project or of the
+  samples has it. Recorded as an open question for the owner (hand-back), with this design.
+- **Equality of a whole value** (`a.Value == b.Value`, Vector3 / Vector4): scalar in Kernel ("it calls a user-defined
+  operator"). The same new form (a compare of the value's lanes, all of a row's dwords equal) would take it.
+- **A value's fields through shape 7's members** (8-byte fields: Travel). This is what moved; below.
+- **Kernel.Wide's gathers** keep their emitted loops: each width's text is its own (the permute trees' index vectors
+  differ per width, so no one walk body serves 512, 256 and 128), the AVX2 form is taken only for heavy math while
+  the kernel's chain would add the narrower widths to every job, and the emitted 512-bit text is already the permute
+  tree the walk would write. Moving them would add widths and prologues for no instruction less.
+
+**The form.** Core: `Lane512<T>.Shuffle(table)` returns `Interleaved.Tables64`'s index vectors where
+`Unsafe.SizeOf<T>() == 8` (Tables64 now internal), and `Load2 / 3 / 4`, `Store2 / 3 / 4` at 512 bits take an 8-byte
+branch first (`PermuteVar8x64x2` over the index arguments, Interleaved's own 8-byte sequences); at 256 bits the 8-byte
+forms were already immediates. New runners `RunInterleaved8`, `RunInterleavedInlined8`, `RunInterleavedMasked8` (the
+widths Interleaved has an 8-byte form for: 8 rows at 512, 4 with AVX2, 2 on ARM64; a whole masked word walked alone
+at 512 bits, as `RunMasked*`). `ILane.FusedMultiplyAdd` (float or double lanes: `Math.FusedMultiplyAdd`), and
+`MinConstant` / `MaxConstant` over double (`maxpd` with the constant first, as float's). The generator lifts its
+refusal of 8-byte interleaved fields (`LaneStepOf`: `simd.Size is 4 or 8`, Shuffle constants of `L[FIDL]`), rewrites
+`V.FusedMultiplyAdd(a, b, c)` to the lane member, and a Min / Max of a double literal to the constant member.
+
+**What moved** (the benchmark project's generated text against base's, `gen-base` / `gen-head2`): KernelBenchmark's
+Travel (whole runs `RunInterleaved8`, called per run past the inlined budget: 17 constants; masked words
+`RunInterleavedMasked8`), and with the side item below Cycle (whole runs, now `RunInlined`) and FusionBenchmark's
+Vitals / VitalsApart Decay. Every other job's text is base's.
+
+**The side item: a difference under a comparison over 4-byte lanes.** Shape 8 wrote `SubtractWhereEqual` /
+`SubtractWhereGreaterThan` for the new lane sizes only. Over 4-byte lanes the step was `SelectGreaterThan(c, k,
+acc - v, acc)` (Cycle's `heat -= 100 + mass`, Decay's `hp - dose * 2` under `dose > 0`); with the member it is the
+masked subtract of the emitted loop. Cycle's whole runs also fit the inlined budget with the select's temporary
+gone (`RunInlined`).
+
+**A/B** (`$S/shapes9/ab/ab.sh`, base 55ca5758, head this branch; three rounds, order alternating; default widths
+and `DOTNET_EnableAVX2=0`; `ab/bdn.txt`): KernelBenchmark's Travel, Cycle and Integrate rows, FusionBenchmark (every
+case: Vitals runs Decay), BattleServerBenchmark and WorldSimulationBenchmark. Every row is at 0 B (FusionBenchmark's
+parallel cases show 1-17 B on both sides, the thread pool's).
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX2=0` |
+|---|---|---|
+| TravelGenerated 1,000 | -12.2 .. -15.5 % | level (-5.0 .. +2.3) |
+| TravelGenerated 100,000 | -18.3 .. -36.4 % | level (-5.1 .. +1.7) |
+| CycleGenerated 1,000 | -9.1 .. -13.0 % | -17.7 .. -20.6 % |
+| CycleGenerated 100,000 | level (-5.8 .. +2.2) | -17.2 .. -20.1 % |
+| CycleHolesGenerated 1,000 / 100,000 | level | level |
+| Fusion Vitals, Fused and Apart, 10,000 .. 8,000,000 | level (-43.7 .. +8.7, spreads 6-39 %) | level (-30.3 .. +9.8) |
+| Integrate*, Travel / Cycle scalar rows | level | level |
+| BattleServer, WorldSimulation 10,000 / 100,000 | level (text unchanged) | level |
+
+No row is slower (every round past max(3 %, the base's spread)). Under `DOTNET_EnableAVX2=0` head's Travel has no
+vector width (Interleaved has no 8-byte form at 128 bits on x64) and walks its rows one at a time, level with base's
+emitted loop.
+The rows leaning slower (FusionBenchmark Apart under `DOTNET_EnableAVX2=0`: Movement 1,000,000 +62.1 / +12.2 / +12.2 %
+with its text unchanged, Systems and Vitals at 1,000,000) were rerun alone for six rounds (`ab/rr.txt`, every Apart
+case): every row level. Vitals 8,000,000 went -12.5 / -20.1 / +21.2 / +18.6 / +11.4 / +8.5 % against a base spread of
+40 % (memory-bound at that size; base's own rounds ran 16.9 down to 12.1 ms). One head round of it showed 52 B
+(`rr/sse-head3`), none of the other eleven head runs nor any other row: a runtime allocation during that run, not the
+walk (a steady-state allocation shows in every round).
+
+**Proof.** LaneSizesTests' JobsOfEveryLaneSizeMatchTheMethodBitForBit gains Drift (three doubles: a fused
+multiply-add, `Math.Max` of a double constant, a select), Pair (two doubles under another component's comparison,
+masked words through Swell's holes) and Mix (four longs, a select of a field) against SimdMode.Off;
+JobsOfEveryLaneSizeTakeTheLaneKernel reads the schedule (12 jobs); LaneKernelTests' InterleavedLoadsAreTheFieldsOfTheRows
+checks `Load2-4` / `Store2-4` over int and long lanes at each width Interleaved has a form for. Gate on the final code: Release build 0
+warnings; the full suite on net10.0 and net11.0 (5,291 passed, 17 skipped); the vector-loop classes under
+`DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes; `inlining.sh`
+(KernelBenchmark, WorldSimulation, BattleServer, MultiWorld, Fusion, LookupGather, FlagLanes, VectorForms; it now
+counts `WalkInterleaved8` / `WalkInterleaved256x8` as the meant calls they are): every job inlined at default widths,
+and under `DOTNET_EnableAVX2=0` only base's BrakeForcedJob45 `__Loop256`; `tools/agents.sh --check`.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
