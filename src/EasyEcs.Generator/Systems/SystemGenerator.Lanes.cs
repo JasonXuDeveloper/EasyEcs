@@ -89,7 +89,7 @@ public sealed partial class SystemGenerator
         // (ParallelSystemsBenchmark's MoveBodies: 49 instructions against 55, llvm-mca 25.1 cycles a vector against 21.2)
         if (simd is { LoopsKept: true }) return null; // a fused group's walks past the runner's budget (WithSharedWalks)
         if (simd is not { Interleaves: true, Flat: null }) return LaneStepOfRows(simd);
-        if (simd.Size != 4) return null; // 8-byte fields: Interleaved's own forms read their tables in the loop (shape 8)
+        if (simd.Size is not (4 or 8)) return null; // 8-byte fields (shape 9): Tables64's index vectors as the walk's constants
         return LaneStepOfRows(simd) is { SumsFloats: false, Vectors: null } step ? step with { Interleaves = true } : null;
     }
 
@@ -507,9 +507,9 @@ public sealed partial class SystemGenerator
             if (values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
                 && Bare(a) is var sum && sum.StartsWith(b + " + ", System.StringComparison.Ordinal) && Operand.IsMatch(sum.Substring(b.Length + 3)))
                 return $"{lane}.AddWhere{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {sum.Substring(b.Length + 3)}, {x}, {y})";
-            // lanes of 1, 2 or 8 bytes: a difference likewise (old - v), the value also a local of the step read here
+            // a difference likewise (old - v; 4-byte lanes too since shape 9: Cycle, Vitals' Decay), the value also a local of the step read here
             // alone (Kernel.Narrow writes it on its own line: Brighten's var __w8 = __c1_0 - __c2_0), its line then gone
-            if (otherSizes && values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
+            if (values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
                 && (Fused(a) ?? Bare(a)) is var difference && difference.StartsWith(b + " - ", System.StringComparison.Ordinal)
                 && Operand.IsMatch(difference.Substring(b.Length + 3)))
             {
@@ -527,6 +527,10 @@ public sealed partial class SystemGenerator
             foreach (var name in new[] { "AddSaturate", "SubtractSaturate", "ShiftLeft", "ShiftRightLogical", "ShiftRightArithmetic" })
                 text = Rewritten(text, $"{V}.{name}(", (args, _) =>
                     args is [var x, var y] && TypeOf(x, columns, locals) is { } t && LaneOf(t) != "" ? $"{LaneOf(t)}.{name}({x}, {y})" : null);
+        // a fused multiply-add of float or double lanes (Math.FusedMultiplyAdd: shape 9's Travel), of its first operand's lanes
+        text = Rewritten(text, $"{V}.FusedMultiplyAdd(", (args, _) =>
+            args is [var fa, var fb, var fc] && TypeOf(fa, columns, locals) is "float" or "double" && (otherSizes || TypeOf(fa, columns, locals) == "float")
+                ? $"{LaneOf(TypeOf(fa, columns, locals)!)}.FusedMultiplyAdd({fa}, {fb}, {fc})" : null);
         // Min / Max and the square root, an inner one first: once rewritten it names its lanes for the outer one's type
         foreach (var name in new[] { "Min", "Max", "SquareRoot" })
             text = Rewritten(text, $"{V}.{name}(", (args, _) =>
@@ -536,9 +540,11 @@ public sealed partial class SystemGenerator
                 if (name == "SquareRoot") return args is [var r] && type == "float" ? $"LF.Sqrt({r})" : null;
                 if (args is not [var p, var q]) return null;
                 // a float constant neither NaN nor zero: x86's minps / maxps with it first (MinConstant), its broadcast a __kN before the loop
-                return type == "float" && LiteralBroadcast.Match(q) is { Success: true } literal && float.TryParse(literal.Groups[2].Value.TrimEnd('f', 'F'),
-                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float value) && value != 0 && !float.IsNaN(value)
-                    ? $"LF.{name}Constant({p}, {q})"
+                // (and a double constant alike: maxpd)
+                return type is "float" or "double" && LiteralBroadcast.Match(q) is { Success: true } literal && literal.Groups[1].Value == type
+                    && double.TryParse(literal.Groups[2].Value.TrimEnd('f', 'F', 'd', 'D'),
+                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double value) && value != 0 && !double.IsNaN(value)
+                    ? $"{lane}.{name}Constant({p}, {q})"
                     : $"{lane}.{name}({p}, {q})";
             });
         // a comparison left as a value (a count of the lanes it holds: acc - mask) and the casts of its mask
@@ -919,7 +925,7 @@ public sealed partial class SystemGenerator
     private static readonly Regex CallName = new(@"^\u0001[\w.]+(?:<[\w, ]+>)?\($");
 
     /// <summary>A broadcast of a literal of the kernel's text: its type and the literal (Min / Max take it in the call).</summary>
-    private static readonly Regex LiteralBroadcast = new(@"^" + Regex.Escape(V) + @"\.Create<(float|int)>\((-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fF]?)\)$");
+    private static readonly Regex LiteralBroadcast = new(@"^" + Regex.Escape(V) + @"\.Create<(float|int|double)>\((-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdD]?)\)$");
 
     /// <summary><paramref name="x"/> without the parentheses around all of it (the kernel's <c>(__a1_1 + __c1_0)</c>).</summary>
     private static string Bare(string x) => x.Length > 1 && x[0] == '(' && Arguments(x, 0) is [var inner] && inner.Length == x.Length - 2 ? inner : x;
@@ -1021,12 +1027,12 @@ public sealed partial class SystemGenerator
 
     /// <summary>A constant vector of a step: a literal's broadcast or a named constant's (<c>float.Epsilon</c>).</summary>
     private static readonly Regex LaneConstant = new(@"\b" + LaneName + @"\.Create\((?<p>\()?-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*(?(p)\))\)|\b" + LaneName
-        + @"\.Create\((?:float|int|long|double)\.[A-Za-z]\w*\)|\b" + LaneName + @"\.Create\(" + NarrowLiteral + @"\)|\bL[FI]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)");
+        + @"\.Create\((?:float|int|long|double)\.[A-Za-z]\w*\)|\b" + LaneName + @"\.Create\(" + NarrowLiteral + @"\)|\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)");
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FI]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<"
-        + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\b"
+        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<"
+        + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
         + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>
@@ -1195,7 +1201,7 @@ public sealed partial class SystemGenerator
         string lanes = $"var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n";
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
         string sized = step.Size == 4 ? "" : step.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        string run = step.Interleaves ? (masked ? "RunInterleavedMasked(ref __lanes, pass, rows)" : $"RunInterleaved{inlined}(ref __lanes, rows)")
+        string run = step.Interleaves ? (masked ? $"RunInterleavedMasked{sized}(ref __lanes, pass, rows)" : $"RunInterleaved{inlined}{sized}(ref __lanes, rows)")
             : masked ? $"RunMasked{sized}(ref __lanes, pass, rows)"
             : step.Size != 4 ? $"Run{inlined}{sized}(ref __lanes, rows)"
             : step.Fields > 1 ? $"RunFlat{inlined}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows

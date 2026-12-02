@@ -96,6 +96,12 @@ public partial interface ILane<TSelf, T>
 
     /// <summary><paramref name="acc"/> - <paramref name="value"/> where <paramref name="x"/> &gt; <paramref name="y"/>, else <paramref name="acc"/> (<see cref="SubtractWhereEqual"/>).</summary>
     static abstract TSelf SubtractWhereGreaterThan(TSelf acc, TSelf value, TSelf x, TSelf y);
+
+    /// <summary>
+    /// <paramref name="a"/> * <paramref name="b"/> + <paramref name="c"/> rounded once, lanes of float or double
+    /// (<c>Math.FusedMultiplyAdd</c>, the vector operation of that name: shape 9's Travel).
+    /// </summary>
+    static abstract TSelf FusedMultiplyAdd(TSelf a, TSelf b, TSelf c);
 }
 
 public partial struct Lane512<T>
@@ -119,6 +125,9 @@ public partial struct Lane512<T>
         new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V - value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SubtractWhereGreaterThan(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
         new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), acc.V - value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> FusedMultiplyAdd(Lane512<T> a, Lane512<T> b, Lane512<T> c) =>
+        typeof(T) == typeof(float) ? new(Vector512.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
+        : new(Vector512.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
 }
 
@@ -165,6 +174,9 @@ public partial struct Lane256<T>
         new(acc.V - (value.V & Vector256.Equals(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
         new(acc.V - (value.V & Vector256.GreaterThan(x.V, y.V)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> FusedMultiplyAdd(Lane256<T> a, Lane256<T> b, Lane256<T> c) =>
+        typeof(T) == typeof(float) ? new(Vector256.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
+        : new(Vector256.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
 }
 
@@ -209,6 +221,9 @@ public partial struct Lane128<T>
         new(acc.V - (value.V & Vector128.Equals(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
         new(acc.V - (value.V & Vector128.GreaterThan(x.V, y.V)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> FusedMultiplyAdd(Lane128<T> a, Lane128<T> b, Lane128<T> c) =>
+        typeof(T) == typeof(float) ? new(Vector128.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
+        : new(Vector128.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
 }
 

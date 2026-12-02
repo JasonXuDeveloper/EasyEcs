@@ -139,9 +139,11 @@ public partial struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Max(Lane512<T> a, T constant) => new(Vector512.Max(a.V, Vector512.Create(constant)));
     // x86's minps / maxps with the constant first: NaN lanes of a kept, as IEEE's Min / Max for a constant neither NaN nor zero
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> MinConstant(Lane512<T> a, Lane512<T> constant) =>
-        typeof(T) == typeof(float) && Avx512F.IsSupported ? new(Avx512F.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector512.Min(a.V, constant.V));
+        typeof(T) == typeof(float) && Avx512F.IsSupported ? new(Avx512F.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>())
+        : typeof(T) == typeof(double) && Avx512F.IsSupported ? new(Avx512F.Min(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector512.Min(a.V, constant.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> MaxConstant(Lane512<T> a, Lane512<T> constant) =>
-        typeof(T) == typeof(float) && Avx512F.IsSupported ? new(Avx512F.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector512.Max(a.V, constant.V));
+        typeof(T) == typeof(float) && Avx512F.IsSupported ? new(Avx512F.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>())
+        : typeof(T) == typeof(double) && Avx512F.IsSupported ? new(Avx512F.Max(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector512.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SelectGreaterThan(Lane512<T> x, Lane512<T> y, Lane512<T> a, Lane512<T> b) =>
         new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), a.V, b.V));
@@ -210,9 +212,11 @@ public partial struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Max(Lane256<T> a, T constant) => new(Vector256.Max(a.V, Vector256.Create(constant)));
     // x86's minps / maxps with the constant first: NaN lanes of a kept, as IEEE's Min / Max for a constant neither NaN nor zero
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> MinConstant(Lane256<T> a, Lane256<T> constant) =>
-        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector256.Min(a.V, constant.V));
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>())
+        : typeof(T) == typeof(double) && Avx.IsSupported ? new(Avx.Min(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector256.Min(a.V, constant.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> MaxConstant(Lane256<T> a, Lane256<T> constant) =>
-        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector256.Max(a.V, constant.V));
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>())
+        : typeof(T) == typeof(double) && Avx.IsSupported ? new(Avx.Max(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector256.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectGreaterThan(Lane256<T> x, Lane256<T> y, Lane256<T> a, Lane256<T> b) =>
         new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), a.V, b.V));
@@ -285,9 +289,11 @@ public partial struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Max(Lane128<T> a, T constant) => new(Vector128.Max(a.V, Vector128.Create(constant)));
     // x86's minps / maxps with the constant first: NaN lanes of a kept, as IEEE's Min / Max for a constant neither NaN nor zero
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> MinConstant(Lane128<T> a, Lane128<T> constant) =>
-        typeof(T) == typeof(float) && Sse.IsSupported ? new(Sse.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector128.Min(a.V, constant.V));
+        typeof(T) == typeof(float) && Sse.IsSupported ? new(Sse.Min(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>())
+        : typeof(T) == typeof(double) && Sse2.IsSupported ? new(Sse2.Min(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector128.Min(a.V, constant.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> MaxConstant(Lane128<T> a, Lane128<T> constant) =>
-        typeof(T) == typeof(float) && Sse.IsSupported ? new(Sse.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>()) : new(Vector128.Max(a.V, constant.V));
+        typeof(T) == typeof(float) && Sse.IsSupported ? new(Sse.Max(constant.V.AsSingle(), a.V.AsSingle()).As<float, T>())
+        : typeof(T) == typeof(double) && Sse2.IsSupported ? new(Sse2.Max(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector128.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectGreaterThan(Lane128<T> x, Lane128<T> y, Lane128<T> a, Lane128<T> b) =>
         new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), a.V, b.V));

@@ -15,11 +15,16 @@ public record struct Grain(int Value) : IComponent;
 public record struct Tide(double Value) : IComponent;
 public record struct Swell(double Value) : IComponent;
 public record struct Wave(long Value) : IComponent;
+public record struct Arc(double X, double Y, double Z) : IComponent;
+public record struct Dual(double A, double B) : IComponent;
+public record struct Tetra(long A, long B, long C, long D) : IComponent;
 
 /// <summary>
 /// Jobs of every lane size a vector holds besides 4 bytes (lane-kernel.md, "Shape 8"): byte, sbyte, ushort and short
 /// lanes (Kernel.Narrow's forms: a saturating add, a shift, comparisons, selects under masks combined), double and long
-/// lanes, and long lanes beside int ones (an int column widened into a long one).
+/// lanes, and long lanes beside int ones (an int column widened into a long one); components of several fields of 8
+/// bytes used apart (shape 9: Interleaved's 8-byte loads and stores over Tables64, a fused multiply-add, Min / Max of a
+/// double constant, selects of their fields).
 /// </summary>
 [EcsSystem]
 public ref struct LaneSizeSystem
@@ -44,6 +49,23 @@ public ref struct LaneSizeSystem
     [ForEach] static void Accrue(ref Fund f, in Grain g) => f.Value += g.Value * 3L;
     [ForEach] static void Ebb(ref Tide t, in Swell s) => t.Value = t.Value * 0.5 + s.Value;
     [ForEach] static void Roll(ref Wave w, in Fund f) => w.Value = (w.Value * 3 + f.Value) ^ 7;
+    [ForEach] static void Drift(ref Arc a)
+    {
+        a.X = Math.FusedMultiplyAdd(a.Y, 0.5, a.X);
+        a.Y = Math.Max(a.Y - a.Z * 0.25, -100);
+        a.Z = a.Z > 10 ? -a.Z : a.Z + 1;
+    }
+    [ForEach] static void Pair(ref Dual d, in Swell s)
+    {
+        if (s.Value > d.A) d.B = Math.Min(d.A, 2.5);
+        d.A = d.A * 0.5 + s.Value;
+    }
+    [ForEach] static void Mix(ref Tetra q, in Fund f)
+    {
+        q.A += q.B * 3;
+        q.C = q.D ^ q.A;
+        q.D = q.D > f.Value ? q.B : q.D - f.Value;
+    }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -70,6 +92,23 @@ public ref struct LaneSizeRows
     [ForEach(SimdMode = SimdMode.Off)] static void Accrue(ref Fund f, in Grain g) => f.Value += g.Value * 3L;
     [ForEach(SimdMode = SimdMode.Off)] static void Ebb(ref Tide t, in Swell s) => t.Value = t.Value * 0.5 + s.Value;
     [ForEach(SimdMode = SimdMode.Off)] static void Roll(ref Wave w, in Fund f) => w.Value = (w.Value * 3 + f.Value) ^ 7;
+    [ForEach(SimdMode = SimdMode.Off)] static void Drift(ref Arc a)
+    {
+        a.X = Math.FusedMultiplyAdd(a.Y, 0.5, a.X);
+        a.Y = Math.Max(a.Y - a.Z * 0.25, -100);
+        a.Z = a.Z > 10 ? -a.Z : a.Z + 1;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Pair(ref Dual d, in Swell s)
+    {
+        if (s.Value > d.A) d.B = Math.Min(d.A, 2.5);
+        d.A = d.A * 0.5 + s.Value;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Mix(ref Tetra q, in Fund f)
+    {
+        q.A += q.B * 3;
+        q.C = q.D ^ q.A;
+        q.D = q.D > f.Value ? q.B : q.D - f.Value;
+    }
 }
 
 /// <summary>
@@ -87,7 +126,7 @@ public class LaneSizesTests
         using var world = new World();
         world.AddSystem<LaneSizeSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(9).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"), string.Join("\n", loops));
+        Assert.That(loops, Has.Length.EqualTo(12).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
     }
 
     [TestCaseSource(nameof(Lengths))]
@@ -161,6 +200,9 @@ public class LaneSizesTests
                 new Heap((ushort)random.Next(65536)), new Haul((ushort)random.Next(65536)), new Lean((short)random.Next(-32768, 32768)),
                 new Fund(random.NextInt64(long.MinValue, long.MaxValue)), new Grain(random.Next(int.MinValue, int.MaxValue)));
             e.Set(new Tide(KernelTests.NextFloat(random, i) * 1e3), new Swell(KernelTests.NextFloat(random, i + 1)), new Wave(random.NextInt64()));
+            e.Set(new Arc(KernelTests.NextFloat(random, i) * 40, KernelTests.NextFloat(random, i + 2) * 1e3, KernelTests.NextFloat(random, i + 3) * 30),
+                new Dual(KernelTests.NextFloat(random, i + 4) * 8, KernelTests.NextFloat(random, i + 5)),
+                new Tetra(random.NextInt64(), random.NextInt64(-1000, 1000), random.NextInt64(), random.NextInt64()));
             // a disabled component the methods read leaves its row out: the table's words of rows are masked
             if (holes && i % 3 == 1)
             {
@@ -182,7 +224,9 @@ public class LaneSizesTests
         foreach (var e in world.Entities)
             text.Append(e.Read<Hue>().Value).Append(',').Append(e.Read<Tilt>().Value).Append(',').Append(e.Read<Heap>().Value).Append(',')
                 .Append(e.Read<Lean>().Value).Append(',').Append(e.Read<Fund>().Value).Append(',').Append(Bits(e.Read<Tide>().Value)).Append(',')
-                .Append(e.Read<Wave>().Value).Append(';');
+                .Append(e.Read<Wave>().Value).Append(',').Append(Bits(e.Read<Arc>().X)).Append(',').Append(Bits(e.Read<Arc>().Y)).Append(',')
+                .Append(Bits(e.Read<Arc>().Z)).Append(',').Append(Bits(e.Read<Dual>().A)).Append(',').Append(Bits(e.Read<Dual>().B)).Append(',')
+                .Append(e.Read<Tetra>().A).Append(',').Append(e.Read<Tetra>().B).Append(',').Append(e.Read<Tetra>().C).Append(',').Append(e.Read<Tetra>().D).Append(';');
         return text.ToString();
     }
 }

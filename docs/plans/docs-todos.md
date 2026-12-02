@@ -3900,6 +3900,12 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       and why a difference under a comparison is one member (`SubtractWhere*`: the select of a separate difference
       was a blend more than the emitted loop's masked subtract). No changelog line of its own unless the A/B shows a
       win (lane-kernel.md, "Shape 8").
+- [ ] **Shape 9, 8-byte fields used apart** (branch feat-lane-shapes-structs): the vector-loop guide page says a
+      component of several double or long fields used apart (`Travel`: three doubles) runs at 512 bits and at 256 with
+      AVX2 (128 on ARM64), that `Math.FusedMultiplyAdd` and `Math.Min` / `Math.Max` of a double constant stay one
+      instruction, and that Kernel.Wide's gathers keep their emitted loops (why: index vectors per width). The decision
+      record names why a difference under a comparison is one member at every lane size (`SubtractWhere*`: Cycle
+      -17..-21 % under SSE). Changelog: Travel-shaped jobs 12-36 % faster at default widths (lane-kernel.md, "Shape 9").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
