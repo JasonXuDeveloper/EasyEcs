@@ -987,7 +987,7 @@ public static partial class Interleaved
         public static Vector512<int> Store4D { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector512.Create(8, 9, 24, 25, 10, 11, 26, 27, 12, 13, 28, 29, 14, 15, 30, 31); }
     }
 
-    private static class Tables64
+    internal static class Tables64
     {
         public static Vector512<long> Load2A { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector512.Create(0L, 2, 4, 6, 8, 10, 12, 14); }
         public static Vector512<long> Load2B { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector512.Create(1L, 3, 5, 7, 9, 11, 13, 15); }
