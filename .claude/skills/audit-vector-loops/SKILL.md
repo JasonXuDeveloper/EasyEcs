@@ -242,8 +242,11 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
   `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions,
-  masks combined as select trees and a `Maybe<T>`'s presence, components of several fields used apart; left: a
-  comparison at two leaves of a tree, 8-byte lanes, masks combined over interleaved fields: lane-kernel.md,
+  masks combined as select trees and a `Maybe<T>`'s presence, components of several fields used apart, lanes of 1, 2
+  and 8 bytes and long lanes beside int ones (shape 8: a walk interface and runners per size, `LaneKernel.Run1` ...); left: a
+  comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a negated mask over them (no and-not
+  through the lane structs' temporaries), a 4-byte masked word whose kept value is a cast, interleaved 8-byte
+  fields, masks combined over interleaved fields: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
   constant a lane member would read inside the loop (Interleaved's permute index vectors) is an argument the walk
