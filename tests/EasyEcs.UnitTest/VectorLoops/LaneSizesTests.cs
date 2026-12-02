@@ -32,8 +32,7 @@ public ref struct LaneSizeSystem
     }
     [ForEach] static void Rage(ref Hue h, in Dim d, in Tilt t)
     {
-        if (d.Value > (byte)t.Value) h.Value = 2;
-        else if (h.Value == 2) h.Value = 1;
+        if (d.Value > (byte)t.Value && h.Value < 2) h.Value = 2;
     }
     [ForEach] static void Sway(ref Tilt t, in Dim d) { if (t.Value < -3) t.Value = (sbyte)(t.Value + (sbyte)(d.Value & 7)); }
     [ForEach] static void Pile(ref Heap h, in Haul l)
@@ -59,8 +58,7 @@ public ref struct LaneSizeRows
     }
     [ForEach(SimdMode = SimdMode.Off)] static void Rage(ref Hue h, in Dim d, in Tilt t)
     {
-        if (d.Value > (byte)t.Value) h.Value = 2;
-        else if (h.Value == 2) h.Value = 1;
+        if (d.Value > (byte)t.Value && h.Value < 2) h.Value = 2;
     }
     [ForEach(SimdMode = SimdMode.Off)] static void Sway(ref Tilt t, in Dim d) { if (t.Value < -3) t.Value = (sbyte)(t.Value + (sbyte)(d.Value & 7)); }
     [ForEach(SimdMode = SimdMode.Off)] static void Pile(ref Heap h, in Haul l)

@@ -785,7 +785,7 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V < h.V ? 0f : f.V;", "LF.Keep<M>(passF, LF.SelectGreaterThan(__c2_0, __c1_0, __k0, __c1_0), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, in Q q) { if (p.V != q.V) p.V = q.V; }", "__c1_0 = LI.Keep<M>(pass, LI.SelectEqual(__c1_0, __c2_0, __c1_0, __c2_0), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, ref F f) { p.V--; if (p.V <= 0) { p.V = 3; f.V *= 0.5f; } }", "__c2_0 = LI.As<LF, float>(LI.SelectGreaterThan(__m0o0, __k1, LF.As<LI, int>(__c2_0), LF.As<LI, int>(__c2_0 * __k3)));")]
-    [TestCase("[ForEach] static void A(ref P p, ref F f) { if (p.V <= 0) { p.V = 100; f.V += 1f; } }", "var __m0o0 = __c1_0;\n                    __c1_0 = LI.Keep<M>(pass, LI.SelectGreaterThan(__m0o0, __k0, __c1_0, __k1), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref P p, ref F f) { if (p.V <= 0) { p.V = 100; f.V += 1f; } }", "var __m0o0 = __c1_0;\n                    __c1_0 = LI.SelectGreaterThan(__m0o0, __k0, __c1_0, __k1);")]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = System.Math.Max(System.Math.Min(f.V + h.V, 10f), -10f);", "LF.MaxConstant(LF.MinConstant(__c1_0 + __c2_0, __k0), __k1)")]
     [TestCase("[ForEach] static void A(ref F f) => f.V = System.MathF.Sqrt(f.V);", "LF.Sqrt(__c1_0)")]
     [TestCase("[ForEach] static void A(ref F f, in H h) { if (f.V < 0f || f.V > 10f) f.V = h.V; }",
