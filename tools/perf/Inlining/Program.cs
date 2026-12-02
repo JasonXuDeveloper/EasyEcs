@@ -51,7 +51,8 @@ sealed class Inlining : EventListener
             || owner.StartsWith("EasyEcs.Lane128", StringComparison.Ordinal) || name.EndsWith("ILaneWalk4.Walk", StringComparison.Ordinal)
             || name.EndsWith("ILaneWalk1.Walk", StringComparison.Ordinal) || name.EndsWith("ILaneWalk2.Walk", StringComparison.Ordinal)
             || name.EndsWith("ILaneWalk8.Walk", StringComparison.Ordinal)
-            || owner == "EasyEcs.LaneKernel" && name is not ("Walk" or "Walk1" or "Walk2" or "Walk8" or "WalkInterleaved" or "WalkInterleaved256")) // the NoInlining walks of a whole run (LaneKernel.Run, Run1 / 2 / 8, RunInterleaved)
+            || owner == "EasyEcs.LaneKernel" && name is not ("Walk" or "Walk1" or "Walk2" or "Walk8" or "WalkInterleaved" or "WalkInterleaved256"
+                or "WalkInterleaved8" or "WalkInterleaved256x8")) // the NoInlining walks of a whole run (LaneKernel.Run, Run1 / 2 / 8, RunInterleaved, RunInterleaved8)
         {
             Failed.TryAdd($"{Get("MethodBeingCompiledName")} <- {owner}::{name}: {Get("FailReason")}", true);
             return;
