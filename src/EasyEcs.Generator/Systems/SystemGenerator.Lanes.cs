@@ -432,9 +432,15 @@ public sealed partial class SystemGenerator
         foreach (Match local in LocalLine.Matches(text))
             if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
         if (trees) text = SelectTrees(text, columns, locals, maskType, out combined);
+        // a local a fused member took whole (a difference SubtractWhere computes itself)
+        var fused = new List<string>();
+        string? Fused(string local) =>
+            Regex.IsMatch(local, @"^__w\d+$") && Regex.Match(text, $@"(?m)^[ \t]*var {local} = (.+);$") is { Success: true } line
+            && Regex.Matches(text, $@"\b{local}\b").Count == 2 ? Bare(line.Groups[1].Value) : null;
         // each select, the last first: its arguments hold no later select, so each is rewritten whole and the text
         // before it keeps its positions; a select of the passing lanes (a masked word's Keep) is left to PassSelect
         text = Rewritten(text, SelectCall, (args, _) => args is [var mask, var a, var b] ? Selected(mask, a, b) : null);
+        foreach (var local in fused) text = Regex.Replace(text, $@"(?m)^[ \t]*var {Regex.Escape(local)} = .*;\n", "");
         string? Selected(string mask, string a, string b)
         {
             // a Maybe<T>'s presence (its mask line gone): the fused member over the vector's presence bits, a mask register
@@ -486,6 +492,15 @@ public sealed partial class SystemGenerator
             if (values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
                 && Bare(a) is var sum && sum.StartsWith(b + " + ", System.StringComparison.Ordinal) && Operand.IsMatch(sum.Substring(b.Length + 3)))
                 return $"{lane}.AddWhere{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {sum.Substring(b.Length + 3)}, {x}, {y})";
+            // lanes of 1, 2 or 8 bytes: a difference likewise (old - v), the value also a local of the step read here
+            // alone (Kernel.Narrow writes it on its own line: Brighten's var __w8 = __c1_0 - __c2_0), its line then gone
+            if (otherSizes && values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
+                && (Fused(a) ?? Bare(a)) is var difference && difference.StartsWith(b + " - ", System.StringComparison.Ordinal)
+                && Operand.IsMatch(difference.Substring(b.Length + 3)))
+            {
+                if (Fused(a) != null) fused.Add(a);
+                return $"{lane}.SubtractWhere{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {difference.Substring(b.Length + 3)}, {x}, {y})";
+            }
             return values == lane
                 ? $"{lane}.{member}({x}, {y}, {a}, {b})"
                 : $"{lane}.As<{values}, {valueType}>({lane}.{member}({x}, {y}, {values}.As<{lane}, {type}>({a}), {values}.As<{lane}, {type}>({b})))";
@@ -995,7 +1010,7 @@ public sealed partial class SystemGenerator
     private static readonly Regex StepTokens = new(
         @"\bL[FI]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\b"
-        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's.</summary>
     private static string Unkept(string text)
