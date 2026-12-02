@@ -123,10 +123,14 @@ public sealed partial class SystemGenerator
         }
         var maskedConstants = new List<string>();
         var wholeStep = WithVectors(new(whole, 1, false, uniforms, constants, Optionals: optionals, Size: size), combined, simd.Setup, simd.Body + simd.Stores, simd);
+        // a mask negated over lanes of another size than 4 keeps the loops (shape 8): through the lane structs' temporaries
+        // the JIT forms no and-not, so `m & ~n` is a compare of all ones, a xor and an and under SSE where the emitted loop
+        // has one pandn, and no ternary logic at 512 bits (Wake 1.1-1.2x, Rage's vectors 1.2x under DOTNET_EnableAVX2=0)
+        if (size != 4 && wholeStep is { } negated && (negated.Text.IndexOf('~') >= 0 || negated.Vectors?.Text.IndexOf('~') >= 0)) return null;
         if (!simd.MaskedScalar && StepText(simd.Setup, simd.MaskedBody + simd.MaskedStores, simd.Columns, [], maskedConstants, null, [], true, size, out bool maskedTrees) is { } masked
-            && Unkept(masked) == whole && maskedTrees == combined
+            && Unkept(masked, size != 4) == whole && maskedTrees == combined
             && WithVectors(new(masked, 1, true, uniforms, maskedConstants, Optionals: optionals, Size: size), maskedTrees, simd.Setup, simd.MaskedBody + simd.MaskedStores, simd) is { } maskedStep
-            && (maskedStep.Vectors == null || wholeStep?.Vectors != null && Unkept(maskedStep.Vectors.Text) == wholeStep.Vectors.Text)
+            && (maskedStep.Vectors == null || wholeStep?.Vectors != null && Unkept(maskedStep.Vectors.Text, size != 4) == wholeStep.Vectors.Text)
             // the whole run walks the masked step too (Keep<EveryRow> a value): its Keep operations must not cost the
             // runner the whole run's inlined walk (Cool: 16 lane operations, 17 with its Keep, a call per run, 1.06x at
             // 1,000 rows), so then the masked words keep their loops
@@ -349,6 +353,17 @@ public sealed partial class SystemGenerator
         text = LaneOne.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create({(m.Groups[1].Value == "float" ? "1f" : m.Groups[1].Value == "long" ? "1L" : "1")})");
         // narrow lanes' zeros (a bool field's test against false: GreaterThan(x, Zero)) as a constant like a literal's
         if (size != 4) text = LaneZero.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(({m.Groups[1].Value})0)");
+        // a narrow literal Kernel.Narrow hoists as a uniform (`nerve.Value != 0`'s `unchecked((byte)0)`) is a constant of
+        // the walk like the emitted loop's broadcast in place: read from the job's field, the JIT could not fold a compare
+        // against zero (Wake: an equality, a not and an and where the emitted loop has one ternary logic, 1.1x)
+        if (size != 4)
+            for (int u = uniforms.Count - 1; u >= 0; u--)
+                if (UniformLiteral.IsMatch(uniforms[u].Value))
+                {
+                    string name = uniforms[u].Name, broadcast = $"{Lane(uniforms[u].Type)}.Create({Regex.Replace(uniforms[u].Value, @"\((\d+)\)\)$", "$1)")})";
+                    text = Regex.Replace(text, $@"\b{name}\b", broadcast.Replace("$", "$$"));
+                    uniforms.RemoveAt(u);
+                }
         if (!lanes || text.IndexOf('\u0001') >= 0 || Code.Word(text, "__pass") >= 0) return null;
         if (!Regex.IsMatch(StepTokens.Replace(text, " "), @"^[\s+\-*/&|^~()=,;]*$")) return null;
         // each constant a local of the walk, broadcast before its loop: written in place, the JIT keeps it in a register
@@ -973,6 +988,8 @@ public sealed partial class SystemGenerator
     private static readonly Regex LaneZero = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.Zero\b");
 
     /// <summary>A literal of narrow lanes: cast to their type, in unchecked where it wraps.</summary>
+    /// <summary>A uniform's value that is a narrow literal of no sign: Kernel.Narrow's <c>unchecked((byte)(0))</c>, its own parentheses kept (a negative one stays a uniform: Tidy reads <c>(byte)-3</c> as a parenthesized type).</summary>
+    private static readonly Regex UniformLiteral = new(@"^unchecked\(\((?:byte|sbyte|ushort|short)\)\(?\d+\)?\)$");
     private const string NarrowLiteral = @"(?:unchecked\(\((?:byte|sbyte|ushort|short)\)-?\d+\)|\((?:byte|sbyte|ushort|short)\)-?\d+)";
     /// <summary>
     /// The index vectors an interleaved load or store of <paramref name="fields"/> fields takes (<c>LaneShuffle</c>: two
@@ -1012,8 +1029,14 @@ public sealed partial class SystemGenerator
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bLF\.(?:Min|Max)Constant|\b"
         + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
-    /// <summary>A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's.</summary>
-    private static string Unkept(string text)
+    /// <summary>
+    /// A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's. With
+    /// <paramref name="typeArguments"/> (lanes of another size than 4) a type argument list's commas
+    /// (<c>LUS.As&lt;LS, short&gt;(x)</c>) are not Keep's; over 4-byte lanes they still are, so a masked word whose kept
+    /// value is a cast keeps its loops there (Grade's: its masked walk spilled its constants under SSE and its Widths
+    /// stayed a call per word, 1.14-1.18x the emitted loops: lane-kernel.md, "Shape 8").
+    /// </summary>
+    private static string Unkept(string text, bool typeArguments)
     {
         const string keep = ".Keep<M>(";
         for (int at = text.IndexOf(keep, System.StringComparison.Ordinal); at >= 2; at = text.IndexOf(keep, System.StringComparison.Ordinal))
@@ -1027,7 +1050,7 @@ public sealed partial class SystemGenerator
                 {
                     case '(': depth++; break;
                     case ')': if (--depth == 0) close = k; break;
-                    case '<' when char.IsLetterOrDigit(text[k - 1]): angles++; break;
+                    case '<' when typeArguments && char.IsLetterOrDigit(text[k - 1]): angles++; break;
                     case '>' when angles > 0: angles--; break;
                     case ',' when depth == 1 && angles == 0: commas.Add(k); break;
                 }

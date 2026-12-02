@@ -439,7 +439,12 @@ method's body produced, so no symbol is bound again. A job is flat when:
   of the lane type the size drives (`LB.Count`), a masked word's passing lanes `LaneKernel.LanesOf` cast to each lane
   type the step names (`passB`); Kernel.Narrow's operations as lane members (`AddSaturate`, `SubtractSaturate`,
   `ShiftLeft`, `ShiftRightLogical`, `ShiftRightArithmetic`), comparisons of any lane type the size holds (an untyped
-  `V.GreaterThan(x, y)` typed by its operand). Lanes of another size than 4 take no reduction and no flat loop, and an
+  `V.GreaterThan(x, y)` typed by its operand), a difference under a comparison (`old - v` inline or a local read there
+  alone) as its fused member `SubtractWhereEqual` / `SubtractWhereGreaterThan` (through a select it was a blend more
+  than the emitted loop's masked subtract; 4-byte steps keep their text), a uniform whose value is a narrow literal of
+  no sign (`unchecked((byte)(0))`) a constant `__kN` (`UniformLiteral`: read from the job's field, the JIT could not
+  fold `x != 0` into a test). A step of another size that negates a mask (`~`, in either form) keeps its loops: the
+  JIT forms no and-not or ternary logic across the lane structs' temporaries (Wake, Rage: 1.1-1.2x). Lanes of another size than 4 take no reduction and no flat loop, and an
   interleaved component of 8-byte fields keeps its loops (the lane members' 8-byte branches read Interleaved's tables
   inside the loop: shape 7's in-loop loads);
 - it is the row loop of components of one field each (not `FlatOnly`), or a flat loop over several fields alike
@@ -518,7 +523,9 @@ or the scalar tail as calls (the sweep in lane-kernel.md, package F, "The call p
 `NoInlining` `LaneKernel.Walk`, one call per run.
 
 Masked words take the same step when their text (`MaskedBody`) is the whole run's with each write as
-`Keep<M>(pass, value, old)` (`Unkept`) and its `Keep` operations do not move the whole run's walk past
+`Keep<M>(pass, value, old)` (`Unkept`, which over lanes of another size than 4 splits `Keep`'s arguments outside type
+argument lists, `LUS.As<LS, short>(x)`; over 4-byte lanes a kept cast keeps the masked loops: Grade's masked walk
+spilled under SSE, 1.14-1.18x) and its `Keep` operations do not move the whole run's walk past
 `InlinedWalkOperations` (the whole run walks the masked step: Cool's, 17 operations against 16, cost the inlined walk a
 call per run); otherwise, and for a flat loop of several fields (whose masked words
 deinterleave), they keep their loops. The rule of what becomes a vector loop at all is audit-vector-loops'.
