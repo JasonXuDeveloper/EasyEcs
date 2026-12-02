@@ -507,9 +507,9 @@ public sealed partial class SystemGenerator
             if (values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
                 && Bare(a) is var sum && sum.StartsWith(b + " + ", System.StringComparison.Ordinal) && Operand.IsMatch(sum.Substring(b.Length + 3)))
                 return $"{lane}.AddWhere{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {sum.Substring(b.Length + 3)}, {x}, {y})";
-            // lanes of 1, 2 or 8 bytes: a difference likewise (old - v), the value also a local of the step read here
+            // a difference likewise (old - v; 4-byte lanes too since shape 9: Cycle, Vitals' Decay), the value also a local of the step read here
             // alone (Kernel.Narrow writes it on its own line: Brighten's var __w8 = __c1_0 - __c2_0), its line then gone
-            if (otherSizes && values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
+            if (values == lane && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal)
                 && (Fused(a) ?? Bare(a)) is var difference && difference.StartsWith(b + " - ", System.StringComparison.Ordinal)
                 && Operand.IsMatch(difference.Substring(b.Length + 3)))
             {
