@@ -329,6 +329,12 @@ VectorLoops/LaneKernelTests.cs      flat jobs over the lane kernel (one field, i
                                     1,021 rows (run under each width setting: lane-kernel.md); their schedule lines;
                                     ILane.AddWhereEqual / AddWhereGreaterThan against the select of the sum at each width;
                                     a float sum (FloatMode.Fast) against the emitted loops' order written out (EmittedSum)
+VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of long lanes beside int ones over the lane
+                                    kernel (a saturating add, shifts, selects under one comparison and under masks
+                                    combined, byte / sbyte / ushort / short / double / long columns, an int column widened
+                                    into longs) against the methods row by row, bit for bit at every length to 140, 255,
+                                    1,000, 1,021, masked words too; their schedule lines; ILane.Rows against the word's bits
+                                    at each width and lane size
 VectorLoops/LaneMathTests.cs        the math a vector loop lowers: integer division, a float divided by a power of two,
                                     Pow, the throwing Abs / CopySign / Sign, FloatMode.Fast's forms; the Vector128 forms
                                     against the scalar operations; every 32-bit input under the explicit category

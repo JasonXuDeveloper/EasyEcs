@@ -46,7 +46,8 @@ namespace EasyEcs.Benchmark;
 /// (light) 3 and 2 of a wide component's 8 eight-byte words (doubles, longs). Dive takes AVX2's permutes too; Steer, Glide
 /// and Ledger run rows there, and Ledger on AVX-512 as well. <c>Brake</c> uses 2 of the 8 floats of a wide component under
 /// light math, a shape ARM64's gate refuses (table lookups against too few operations at 4 rows a vector):
-/// <c>BrakeForced</c> is the same method with SimdMode.Require, every form forced open (owner-m4.md 4). <c>Brighten</c> runs on byte lanes (a saturating sum and a wrapping one, 64 rows per Vector512).
+/// <c>BrakeForced</c> is the same method with SimdMode.Require, every form forced open (owner-m4.md 4). <c>Brighten</c> runs on byte lanes (a saturating sum and a wrapping one, 64 rows per Vector512);
+/// <c>BrightenHoles</c> / <c>GradeHoles</c> run Brighten / Grade over masked words (every third row's read component removed in place).
 /// <c>Wave</c> calls Sin and Exp per row (FloatMode.Fast: .NET's vector forms). <c>StepParallel</c> / <c>SeekParallel</c> run
 /// <c>Step</c> / <c>Seek</c> on several threads, the per-row parallel job against the vector loop in each chunk. <c>Holes</c> / <c>Halves</c> run <c>Step</c> over
 /// a table where every third row / a random half of the rows lacks <c>Mass</c> (<c>RigHoles</c>: Brake's math over a wide
@@ -58,7 +59,7 @@ public partial class KernelBenchmark
 {
     [Params(1_000, 100_000)] public int Entities;
 
-    private World _world, _ratios, _fields, _fragments, _gaps, _holes, _halves, _pixels, _vectors, _calm, _hot, _craft, _ledger, _rigs, _steer;
+    private World _world, _ratios, _fields, _fragments, _gaps, _holes, _halves, _pixels, _pixelHoles, _ratioHoles, _vectors, _calm, _hot, _craft, _ledger, _rigs, _steer;
 
     [GlobalSetup]
     public void Setup()
@@ -84,6 +85,16 @@ public partial class KernelBenchmark
         for (int i = 0; i < Entities; i++)
             _ratios.CreateEntity(new Ticks { Value = random.Next(-1_000_000, 1_000_000) }, new Den { Value = random.Next(1, 100) * (random.Next(2) * 2 - 1) },
                 new Heat { Value = (float)random.NextDouble() * 200 - 50 });
+
+        // Grade and Brighten over masked words: every third row's read component removed in place
+        _ratioHoles = new World(new WorldOptions { InitialEntityCapacity = Entities });
+        _ratioHoles.Reserve<Ticks, Den, Heat>(Entities);
+        for (int i = 0; i < Entities; i++)
+        {
+            var row = _ratioHoles.CreateEntity(new Ticks { Value = random.Next(-1_000_000, 1_000_000) }, new Den { Value = random.Next(1, 100) * (random.Next(2) * 2 - 1) },
+                new Heat { Value = (float)random.NextDouble() * 200 - 50 });
+            if (i % 3 == 0) row.Remove<Den>();
+        }
 
         _holes = Holes(Entities, i => i % 3 == 0);
         _fragments = Fragments();
@@ -111,6 +122,14 @@ public partial class KernelBenchmark
         _pixels.Reserve<Lum, Glow>(Entities);
         for (int i = 0; i < Entities; i++)
             _pixels.CreateEntity(new Lum { V = (byte)random.Next(256) }, new Glow { V = (byte)random.Next(256) });
+
+        _pixelHoles = new World(new WorldOptions { InitialEntityCapacity = Entities });
+        _pixelHoles.Reserve<Lum, Glow>(Entities);
+        for (int i = 0; i < Entities; i++)
+        {
+            var pixel = _pixelHoles.CreateEntity(new Lum { V = (byte)random.Next(256) }, new Glow { V = (byte)random.Next(256) });
+            if (i % 3 == 0) pixel.Remove<Glow>();
+        }
 
         _calm = Wounded(Entities, 0);
         _hot = Wounded(Entities, 0.01);
@@ -246,6 +265,8 @@ public partial class KernelBenchmark
         _halves.Dispose();
         _rigs.Dispose();
         _pixels.Dispose();
+        _pixelHoles.Dispose();
+        _ratioHoles.Dispose();
         _vectors.Dispose();
         _craft.Dispose();
         _calm.Dispose();
@@ -305,6 +326,16 @@ public partial class KernelBenchmark
 
     [Benchmark]
     public void GradeGenerated() => Kernels.Grade(_ratios);
+
+    [Benchmark]
+    public void GradeHolesScalar()
+    {
+        var job = new GradeRows();
+        _ratioHoles.ForEach<Ticks, Den, Heat, GradeRows>(ref job);
+    }
+
+    [Benchmark]
+    public void GradeHolesGenerated() => Kernels.Grade(_ratioHoles);
 
     [Benchmark]
     public void HolesScalar()
@@ -696,6 +727,16 @@ public partial class KernelBenchmark
 
     [Benchmark]
     public void BrightenGenerated() => Kernels.Brighten(_pixels);
+
+    [Benchmark]
+    public void BrightenHolesScalar()
+    {
+        var job = new BrightenRows();
+        _pixelHoles.ForEach<Lum, Glow, BrightenRows>(ref job);
+    }
+
+    [Benchmark]
+    public void BrightenHolesGenerated() => Kernels.Brighten(_pixelHoles);
 
     [Benchmark]
     public void StepParallelScalar()
