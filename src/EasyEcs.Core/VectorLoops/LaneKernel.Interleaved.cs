@@ -62,12 +62,28 @@ public partial interface ILane<TSelf, T>
 }
 
 // Each width's members are Interleaved's sequences of 4-byte lanes (the lane kernel's) with the index vectors as
-// arguments; 8-byte lanes take Interleaved's own forms.
+// arguments, and at 512 bits those of 8-byte lanes too (Tables64, shape 9: read inside the members, Interleaved's own
+// forms loaded each index vector every vector); the 256-bit forms of 8-byte lanes take immediates, Interleaved's own.
 public partial struct Lane512<T>
 {
 #pragma warning disable CS1591
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Lane512<T> Shuffle(int table) => new((table switch
+    public static Lane512<T> Shuffle(int table) => Unsafe.SizeOf<T>() == 8 ? new((table switch
+    {
+        // 8-byte lanes (shape 9): the same 24 index vectors over eight lanes, Interleaved's Tables64
+        LaneShuffle.Load2A => Interleaved.Tables64.Load2A, LaneShuffle.Load2B => Interleaved.Tables64.Load2B,
+        LaneShuffle.Store2A => Interleaved.Tables64.Store2A, LaneShuffle.Store2B => Interleaved.Tables64.Store2B,
+        LaneShuffle.Load3A => Interleaved.Tables64.Load3A, LaneShuffle.Load3B => Interleaved.Tables64.Load3B,
+        LaneShuffle.Load3C => Interleaved.Tables64.Load3C, LaneShuffle.Load3D => Interleaved.Tables64.Load3D,
+        LaneShuffle.Load3E => Interleaved.Tables64.Load3E, LaneShuffle.Load3F => Interleaved.Tables64.Load3F,
+        LaneShuffle.Store3A => Interleaved.Tables64.Store3A, LaneShuffle.Store3B => Interleaved.Tables64.Store3B,
+        LaneShuffle.Store3C => Interleaved.Tables64.Store3C, LaneShuffle.Store3D => Interleaved.Tables64.Store3D,
+        LaneShuffle.Store3E => Interleaved.Tables64.Store3E, LaneShuffle.Store3F => Interleaved.Tables64.Store3F,
+        LaneShuffle.Load4A => Interleaved.Tables64.Load4A, LaneShuffle.Load4B => Interleaved.Tables64.Load4B,
+        LaneShuffle.Load4C => Interleaved.Tables64.Load4C, LaneShuffle.Load4D => Interleaved.Tables64.Load4D,
+        LaneShuffle.Store4A => Interleaved.Tables64.Store4A, LaneShuffle.Store4B => Interleaved.Tables64.Store4B,
+        LaneShuffle.Store4C => Interleaved.Tables64.Store4C, _ => Interleaved.Tables64.Store4D,
+    }).As<long, T>()) : new((table switch
     {
         LaneShuffle.Load2A => Interleaved.Tables32.Load2A, LaneShuffle.Load2B => Interleaved.Tables32.Load2B,
         LaneShuffle.Store2A => Interleaved.Tables32.Store2A, LaneShuffle.Store2B => Interleaved.Tables32.Store2B,
@@ -86,6 +102,15 @@ public partial struct Lane512<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Load2(ref T at, nint i, Lane512<T> a, Lane512<T> b, out Lane512<T> f0, out Lane512<T> f1)
     {
+        if (Unsafe.SizeOf<T>() == 8)
+        {
+            ref double s8 = ref Unsafe.As<T, double>(ref at);
+            var q0 = Vector512.LoadUnsafe(ref s8, (nuint)i * 2);
+            var q1 = Vector512.LoadUnsafe(ref s8, (nuint)i * 2 + 8);
+            f0 = new(Avx512F.PermuteVar8x64x2(q0, a.V.AsInt64(), q1).As<double, T>());
+            f1 = new(Avx512F.PermuteVar8x64x2(q0, b.V.AsInt64(), q1).As<double, T>());
+            return;
+        }
         if (Unsafe.SizeOf<T>() != 4)
         {
             Interleaved.Load2(ref at, (nuint)i, out Vector512<T> x, out Vector512<T> y);
@@ -104,6 +129,17 @@ public partial struct Lane512<T>
     public static void Load3(ref T at, nint i, Lane512<T> a, Lane512<T> b, Lane512<T> c, Lane512<T> d, Lane512<T> e, Lane512<T> f,
         out Lane512<T> f0, out Lane512<T> f1, out Lane512<T> f2)
     {
+        if (Unsafe.SizeOf<T>() == 8)
+        {
+            ref double s8 = ref Unsafe.As<T, double>(ref at);
+            var q0 = Vector512.LoadUnsafe(ref s8, (nuint)i * 3);
+            var q1 = Vector512.LoadUnsafe(ref s8, (nuint)i * 3 + 8);
+            var q2 = Vector512.LoadUnsafe(ref s8, (nuint)i * 3 + 16);
+            f0 = new(Avx512F.PermuteVar8x64x2(Avx512F.PermuteVar8x64x2(q0, a.V.AsInt64(), q1), b.V.AsInt64(), q2).As<double, T>());
+            f1 = new(Avx512F.PermuteVar8x64x2(Avx512F.PermuteVar8x64x2(q0, c.V.AsInt64(), q1), d.V.AsInt64(), q2).As<double, T>());
+            f2 = new(Avx512F.PermuteVar8x64x2(Avx512F.PermuteVar8x64x2(q0, e.V.AsInt64(), q1), f.V.AsInt64(), q2).As<double, T>());
+            return;
+        }
         if (Unsafe.SizeOf<T>() != 4)
         {
             Interleaved.Load3(ref at, (nuint)i, out Vector512<T> x, out Vector512<T> y, out Vector512<T> z);
@@ -125,6 +161,23 @@ public partial struct Lane512<T>
     public static void Load4(ref T at, nint i, Lane512<T> a, Lane512<T> b, Lane512<T> c, Lane512<T> d,
         out Lane512<T> f0, out Lane512<T> f1, out Lane512<T> f2, out Lane512<T> f3)
     {
+        if (Unsafe.SizeOf<T>() == 8)
+        {
+            ref double s8 = ref Unsafe.As<T, double>(ref at);
+            var q0 = Vector512.LoadUnsafe(ref s8, (nuint)i * 4);
+            var q1 = Vector512.LoadUnsafe(ref s8, (nuint)i * 4 + 8);
+            var q2 = Vector512.LoadUnsafe(ref s8, (nuint)i * 4 + 16);
+            var q3 = Vector512.LoadUnsafe(ref s8, (nuint)i * 4 + 24);
+            var p0 = Avx512F.PermuteVar8x64x2(q0, a.V.AsInt64(), q1);
+            var p2 = Avx512F.PermuteVar8x64x2(q0, b.V.AsInt64(), q1);
+            var p1 = Avx512F.PermuteVar8x64x2(q2, a.V.AsInt64(), q3);
+            var p3 = Avx512F.PermuteVar8x64x2(q2, b.V.AsInt64(), q3);
+            f0 = new(Avx512F.PermuteVar8x64x2(p0, c.V.AsInt64(), p1).As<double, T>());
+            f1 = new(Avx512F.PermuteVar8x64x2(p0, d.V.AsInt64(), p1).As<double, T>());
+            f2 = new(Avx512F.PermuteVar8x64x2(p2, c.V.AsInt64(), p3).As<double, T>());
+            f3 = new(Avx512F.PermuteVar8x64x2(p2, d.V.AsInt64(), p3).As<double, T>());
+            return;
+        }
         if (Unsafe.SizeOf<T>() != 4)
         {
             Interleaved.Load4(ref at, (nuint)i, out Vector512<T> x, out Vector512<T> y, out Vector512<T> z, out Vector512<T> w);
@@ -152,6 +205,13 @@ public partial struct Lane512<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Store2(Lane512<T> f0, Lane512<T> f1, Lane512<T> a, Lane512<T> b, ref T at, nint i)
     {
+        if (Unsafe.SizeOf<T>() == 8)
+        {
+            ref double s8 = ref Unsafe.As<T, double>(ref at);
+            Avx512F.PermuteVar8x64x2(f0.V.AsDouble(), a.V.AsInt64(), f1.V.AsDouble()).StoreUnsafe(ref s8, (nuint)i * 2);
+            Avx512F.PermuteVar8x64x2(f0.V.AsDouble(), b.V.AsInt64(), f1.V.AsDouble()).StoreUnsafe(ref s8, (nuint)i * 2 + 8);
+            return;
+        }
         if (Unsafe.SizeOf<T>() != 4)
         {
             Interleaved.Store2(f0.V, f1.V, ref at, (nuint)i);
@@ -166,6 +226,15 @@ public partial struct Lane512<T>
     public static void Store3(Lane512<T> f0, Lane512<T> f1, Lane512<T> f2, Lane512<T> a, Lane512<T> b, Lane512<T> c, Lane512<T> d,
         Lane512<T> e, Lane512<T> f, ref T at, nint i)
     {
+        if (Unsafe.SizeOf<T>() == 8)
+        {
+            ref double s8 = ref Unsafe.As<T, double>(ref at);
+            Vector512<double> x8 = f0.V.AsDouble(), y8 = f1.V.AsDouble(), z8 = f2.V.AsDouble();
+            Avx512F.PermuteVar8x64x2(Avx512F.PermuteVar8x64x2(x8, a.V.AsInt64(), y8), b.V.AsInt64(), z8).StoreUnsafe(ref s8, (nuint)i * 3);
+            Avx512F.PermuteVar8x64x2(Avx512F.PermuteVar8x64x2(x8, c.V.AsInt64(), y8), d.V.AsInt64(), z8).StoreUnsafe(ref s8, (nuint)i * 3 + 8);
+            Avx512F.PermuteVar8x64x2(Avx512F.PermuteVar8x64x2(x8, e.V.AsInt64(), y8), f.V.AsInt64(), z8).StoreUnsafe(ref s8, (nuint)i * 3 + 16);
+            return;
+        }
         if (Unsafe.SizeOf<T>() != 4)
         {
             Interleaved.Store3(f0.V, f1.V, f2.V, ref at, (nuint)i);
@@ -182,6 +251,19 @@ public partial struct Lane512<T>
     public static void Store4(Lane512<T> f0, Lane512<T> f1, Lane512<T> f2, Lane512<T> f3, Lane512<T> a, Lane512<T> b, Lane512<T> c,
         Lane512<T> d, ref T at, nint i)
     {
+        if (Unsafe.SizeOf<T>() == 8)
+        {
+            ref double s8 = ref Unsafe.As<T, double>(ref at);
+            var p0 = Avx512F.PermuteVar8x64x2(f0.V.AsDouble(), a.V.AsInt64(), f1.V.AsDouble());
+            var p1 = Avx512F.PermuteVar8x64x2(f0.V.AsDouble(), b.V.AsInt64(), f1.V.AsDouble());
+            var p2 = Avx512F.PermuteVar8x64x2(f2.V.AsDouble(), a.V.AsInt64(), f3.V.AsDouble());
+            var p3 = Avx512F.PermuteVar8x64x2(f2.V.AsDouble(), b.V.AsInt64(), f3.V.AsDouble());
+            Avx512F.PermuteVar8x64x2(p0, c.V.AsInt64(), p2).StoreUnsafe(ref s8, (nuint)i * 4);
+            Avx512F.PermuteVar8x64x2(p0, d.V.AsInt64(), p2).StoreUnsafe(ref s8, (nuint)i * 4 + 8);
+            Avx512F.PermuteVar8x64x2(p1, c.V.AsInt64(), p3).StoreUnsafe(ref s8, (nuint)i * 4 + 16);
+            Avx512F.PermuteVar8x64x2(p1, d.V.AsInt64(), p3).StoreUnsafe(ref s8, (nuint)i * 4 + 24);
+            return;
+        }
         if (Unsafe.SizeOf<T>() != 4)
         {
             Interleaved.Store4(f0.V, f1.V, f2.V, f3.V, ref at, (nuint)i);
@@ -457,6 +539,79 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void WalkInterleaved<TJob>(TJob copy, nint e512, nint e256, nint e128) where TJob : struct, ILaneWalk4, allows ref struct =>
         InterleavedWidths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+
+    /// <summary>
+    /// <see cref="RunInterleaved{TJob}"/> over 8-byte lanes (shape 9, <see cref="ILaneWalk8"/>): a component of several
+    /// double or long fields, 8 rows a vector at 512 bits, 4 at 256 with AVX2, 2 at 128 on ARM64 only.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunInterleaved8<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        nint e128 = InterleavedEnds8(rows, out nint e512, out nint e256);
+        if (e128 != 0) WalkInterleaved8(job, e512, e256, e128);
+        return e128;
+    }
+
+    /// <summary><see cref="RunInterleaved8{TJob}"/> with the walks inlined into the caller (<see cref="RunInterleavedInlined{TJob}"/>'s form).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunInterleavedInlined8<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        nint e128 = InterleavedEnds8(rows, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            // the 512-bit walk inlined, the one 256-bit vector a run may leave (4 to 7 rows) through a call
+            copy.Walk<Lane512<double>, Lane512<long>, EveryRow>(0, e512, 0);
+            if (e256 != e512) WalkInterleaved256x8(copy, e512, e256);
+            return e128;
+        }
+        InterleavedWidths8<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        return e128;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WalkInterleaved256x8<TJob>(TJob copy, nint e512, nint e256) where TJob : struct, ILaneWalk8, allows ref struct =>
+        copy.Walk<Lane256<double>, Lane256<long>, EveryRow>(e512, e256, 0);
+
+    /// <summary>A masked word of a job of <see cref="RunInterleaved8{TJob}"/>'s, on its widths.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunInterleavedMasked8<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        var copy = job;
+        if (Vector512.IsHardwareAccelerated && rows == 64)
+        {
+            copy.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass); // a whole word: whole vectors at 512 bits (RunMasked8's form)
+            return 64;
+        }
+        nint e512 = Vector512.IsHardwareAccelerated && rows >= 8 ? rows & ~(nint)7 : 0;
+        nint e256 = Vector256.IsHardwareAccelerated && Avx2.IsSupported && rows - e512 >= 4 ? rows - ((rows - e512) & 3) : e512;
+        nint e128 = AdvSimd.Arm64.IsSupported && rows - e256 >= 2 ? rows - ((rows - e256) & 1) : e256;
+        InterleavedWidths8<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
+        return e128;
+    }
+
+    // RunInterleaved8's ends: 8, 4 and 2 rows a vector at the widths Interleaved has a form for
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static nint InterleavedEnds8(nint rows, out nint e512, out nint e256)
+    {
+        e512 = Vector512.IsHardwareAccelerated && rows >= 8 ? rows & ~(nint)7 : 0;
+        e256 = Vector256.IsHardwareAccelerated && Avx2.IsSupported && rows - e512 >= 4 ? rows - ((rows - e512) & 3) : e512;
+        return AdvSimd.Arm64.IsSupported && rows - e256 >= 2 ? rows - ((rows - e256) & 1) : e256;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WalkInterleaved8<TJob>(TJob copy, nint e512, nint e256, nint e128) where TJob : struct, ILaneWalk8, allows ref struct =>
+        InterleavedWidths8<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void InterleavedWidths8<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
+        where TJob : struct, ILaneWalk8, allows ref struct where M : struct, IMode
+    {
+        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<double>, Lane512<long>, M>(0, e512, pass);
+        if (Vector256.IsHardwareAccelerated && Avx2.IsSupported) copy.Walk<Lane256<double>, Lane256<long>, M>(e512, e256, pass);
+        if (AdvSimd.Arm64.IsSupported) copy.Walk<Lane128<double>, Lane128<long>, M>(e256, e128, pass);
+    }
 
     // Widths at the widths Interleaved has a form for: a width it lacks is not imported (x64's 128-bit walk would call NEON)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

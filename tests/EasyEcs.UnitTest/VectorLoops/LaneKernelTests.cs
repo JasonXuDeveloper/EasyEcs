@@ -724,17 +724,30 @@ public class LaneKernelTests
     [Test]
     public void InterleavedLoadsAreTheFieldsOfTheRows()
     {
-        if (System.Runtime.Intrinsics.Vector512.IsHardwareAccelerated) Check<Lane512<int>>();
-        if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated && System.Runtime.Intrinsics.X86.Avx2.IsSupported) Check<Lane256<int>>();
-        if (System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported) Check<Lane128<int>>();
+        // 4-byte lanes (shape 7) and 8-byte ones (shape 9: Tables64's index vectors at 512 bits, immediates at 256)
+        if (System.Runtime.Intrinsics.Vector512.IsHardwareAccelerated)
+        {
+            Check<Lane512<int>, int>(j => j * 31 - 7);
+            Check<Lane512<long>, long>(j => j * 0x1_0000_0031L - 7);
+        }
+        if (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated && System.Runtime.Intrinsics.X86.Avx2.IsSupported)
+        {
+            Check<Lane256<int>, int>(j => j * 31 - 7);
+            Check<Lane256<long>, long>(j => j * 0x1_0000_0031L - 7);
+        }
+        if (System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported)
+        {
+            Check<Lane128<int>, int>(j => j * 31 - 7);
+            Check<Lane128<long>, long>(j => j * 0x1_0000_0031L - 7);
+        }
 
-        static void Check<L>() where L : struct, ILane<L, int>
+        static void Check<L, T>(Func<int, T> value) where L : struct, ILane<L, T> where T : unmanaged
         {
             for (int fields = 2; fields <= 4; fields++)
             {
-                var column = new int[L.Count * fields * 2];
-                for (int j = 0; j < column.Length; j++) column[j] = j * 31 - 7;
-                var written = new int[column.Length];
+                var column = new T[L.Count * fields * 2];
+                for (int j = 0; j < column.Length; j++) column[j] = value(j);
+                var written = new T[column.Length];
                 for (nint row = 0; row <= L.Count; row += L.Count)
                 {
                     var f = new L[4];

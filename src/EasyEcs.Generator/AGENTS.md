@@ -441,12 +441,14 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `ShiftLeft`, `ShiftRightLogical`, `ShiftRightArithmetic`), comparisons of any lane type the size holds (an untyped
   `V.GreaterThan(x, y)` typed by its operand), a difference under a comparison (`old - v` inline or a local read there
   alone) as its fused member `SubtractWhereEqual` / `SubtractWhereGreaterThan` (through a select it was a blend more
-  than the emitted loop's masked subtract; 4-byte steps keep their text), a uniform whose value is a narrow literal of
+  than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow literal of
   no sign (`unchecked((byte)(0))`) a constant `__kN` (`UniformLiteral`: read from the job's field, the JIT could not
   fold `x != 0` into a test). A step of another size that negates a mask (`~`, in either form) keeps its loops: the
-  JIT forms no and-not or ternary logic across the lane structs' temporaries (Wake, Rage: 1.1-1.2x). Lanes of another size than 4 take no reduction and no flat loop, and an
-  interleaved component of 8-byte fields keeps its loops (the lane members' 8-byte branches read Interleaved's tables
-  inside the loop: shape 7's in-loop loads);
+  JIT forms no and-not or ternary logic across the lane structs' temporaries (Wake, Rage: 1.1-1.2x). Lanes of another size than 4 take no reduction and no flat loop. An
+  interleaved component of 8-byte fields (shape 9: Travel) is an `ILaneWalk8` over `RunInterleaved8` /
+  `RunInterleavedInlined8` / `RunInterleavedMasked8` (8 rows at 512 bits, 4 with AVX2, 2 on ARM64), its permutes' index
+  vectors `Interleaved.Tables64`'s as constants `__kN` (`LD.Shuffle(...)`); `Math.FusedMultiplyAdd` of float or double
+  is `L*.FusedMultiplyAdd`, and Min / Max of a double literal `LD.MinConstant` / `MaxConstant` like a float's;
 - it is the row loop of components of one field each (not `FlatOnly`), or a flat loop over several fields alike
   (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`), or the row loop of components of several fields
   used apart (`Interleaves`, shape 7: Interleaved's loads and stores as `LF.Load2`-`4` / `Store2`-`4` of the column's
