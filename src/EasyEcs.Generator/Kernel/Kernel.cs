@@ -142,6 +142,13 @@ internal sealed partial class Kernel
         public bool MaskedScalar { get; init; }
 
         /// <summary>
+        /// The loop keeps its emitted form, not the lane kernel's: a method sharing its walk with others (a system's
+        /// fused group) whose lane walk would push the runner, which inlines every method of the group, past the
+        /// locals the JIT inlines into it (<c>SystemGenerator.WithSharedWalks</c>).
+        /// </summary>
+        public bool LoopsKept { get; init; }
+
+        /// <summary>
         /// A wide component's AVX2 form pays (its lines start with <see cref="Mark256"/>, heavy math only): a Vector&lt;T&gt;
         /// loop of its own runs it where <c>Interleaved.IsWide256</c> and the AVX-512 form does not run.
         /// </summary>

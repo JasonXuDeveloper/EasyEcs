@@ -169,6 +169,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// </summary>
     private static string Emit(UpdateModel model)
     {
+        model = WithSharedWalks(model);
         var owner = model.Owner;
         var sb = new StringBuilder(Header);
         // The using directives the copies of methods with element loops need for their extension calls.
@@ -1522,6 +1523,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             {
                 lanes == null ? $"vector (Vector512 or Vector<{simd.Lane}>)"
                 : lanes.SumsFloats ? $"vector (lane kernel: Vector512, Vector<{simd.Lane}>'s width)" // a float sum's order
+                : lanes.Interleaves ? "vector (lane kernel: Vector512, Vector256, Vector128 on ARM64)" // Interleaved's widths
                 : "vector (lane kernel: Vector512, Vector256, Vector128)",
             };
             if (simd.Flat != null) parts.Add("flat");

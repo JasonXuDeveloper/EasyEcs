@@ -405,7 +405,7 @@ public static partial class Interleaved
     // managed array that is not); lanes move as float or double, whatever their type, as the shuffles do.
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe void Load2<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1)
+    internal static unsafe void Load2<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1)
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
@@ -426,7 +426,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe void Load3<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1, out Vector128<T> f2)
+    internal static unsafe void Load3<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1, out Vector128<T> f2)
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
@@ -447,7 +447,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe void Load4<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1, out Vector128<T> f2, out Vector128<T> f3)
+    internal static unsafe void Load4<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1, out Vector128<T> f2, out Vector128<T> f3)
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
@@ -468,7 +468,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe void Store2<T>(Vector128<T> f0, Vector128<T> f1, ref T column, nuint row)
+    internal static unsafe void Store2<T>(Vector128<T> f0, Vector128<T> f1, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
             fixed (float* d = &Unsafe.As<T, float>(ref column))
@@ -479,7 +479,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe void Store3<T>(Vector128<T> f0, Vector128<T> f1, Vector128<T> f2, ref T column, nuint row)
+    internal static unsafe void Store3<T>(Vector128<T> f0, Vector128<T> f1, Vector128<T> f2, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
             fixed (float* d = &Unsafe.As<T, float>(ref column))
@@ -490,7 +490,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe void Store4<T>(Vector128<T> f0, Vector128<T> f1, Vector128<T> f2, Vector128<T> f3, ref T column, nuint row)
+    internal static unsafe void Store4<T>(Vector128<T> f0, Vector128<T> f1, Vector128<T> f2, Vector128<T> f3, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
             fixed (float* d = &Unsafe.As<T, float>(ref column))
@@ -517,7 +517,7 @@ public static partial class Interleaved
     // transpose (8 shuffles either way, 8.0 cycles both: llvm-mca of probes of both forms, feat-interleaved-256).
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Load2<T>(ref T column, nuint row, out Vector256<T> f0, out Vector256<T> f1)
+    internal static void Load2<T>(ref T column, nuint row, out Vector256<T> f0, out Vector256<T> f1)
     {
         if (Avx512F.VL.IsSupported)
         {
@@ -559,7 +559,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store2<T>(Vector256<T> f0, Vector256<T> f1, ref T column, nuint row)
+    internal static void Store2<T>(Vector256<T> f0, Vector256<T> f1, ref T column, nuint row)
     {
         if (Avx512F.VL.IsSupported)
         {
@@ -599,7 +599,7 @@ public static partial class Interleaved
     // are coprime), so two blends gather them into one vector and one permute puts them in row order.
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Load3<T>(ref T column, nuint row, out Vector256<T> f0, out Vector256<T> f1, out Vector256<T> f2)
+    internal static void Load3<T>(ref T column, nuint row, out Vector256<T> f0, out Vector256<T> f1, out Vector256<T> f2)
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
@@ -624,7 +624,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store3<T>(Vector256<T> f0, Vector256<T> f1, Vector256<T> f2, ref T column, nuint row)
+    internal static void Store3<T>(Vector256<T> f0, Vector256<T> f1, Vector256<T> f2, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
@@ -649,15 +649,15 @@ public static partial class Interleaved
     }
 
     // Vectors of literals: constants of the compiled code, no static to initialize under Native AOT (see Masks).
-    private static Vector256<int> Permute3X { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(0, 3, 6, 1, 4, 7, 2, 5); } // its own inverse
-    private static Vector256<int> Permute3Y { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(1, 4, 7, 2, 5, 0, 3, 6); }
-    private static Vector256<int> Unpermute3Y { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(5, 0, 3, 6, 1, 4, 7, 2); }
-    private static Vector256<int> Permute3Z { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(2, 5, 0, 3, 6, 1, 4, 7); } // its own inverse
+    internal static Vector256<int> Permute3X { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(0, 3, 6, 1, 4, 7, 2, 5); } // its own inverse
+    internal static Vector256<int> Permute3Y { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(1, 4, 7, 2, 5, 0, 3, 6); }
+    internal static Vector256<int> Unpermute3Y { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(5, 0, 3, 6, 1, 4, 7, 2); }
+    internal static Vector256<int> Permute3Z { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(2, 5, 0, 3, 6, 1, 4, 7); } // its own inverse
 
     // Four fields: a 4 x 4 transpose (per 128-bit half for 4-byte lanes).
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Load4<T>(ref T column, nuint row, out Vector256<T> f0, out Vector256<T> f1, out Vector256<T> f2, out Vector256<T> f3)
+    internal static void Load4<T>(ref T column, nuint row, out Vector256<T> f0, out Vector256<T> f1, out Vector256<T> f2, out Vector256<T> f3)
     {
         if (Unsafe.SizeOf<T>() == 4 && Avx512F.VL.IsSupported)
         {
@@ -715,7 +715,7 @@ public static partial class Interleaved
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store4<T>(Vector256<T> f0, Vector256<T> f1, Vector256<T> f2, Vector256<T> f3, ref T column, nuint row)
+    internal static void Store4<T>(Vector256<T> f0, Vector256<T> f1, Vector256<T> f2, Vector256<T> f3, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4 && Avx512F.VL.IsSupported)
         {
@@ -938,7 +938,7 @@ public static partial class Interleaved
     /// The index vectors of the 256-bit two-source permutes (AVX-512VL): an index below the lane count picks from the
     /// first source, one at or above it from the second. Literals, as Tables32's (no class-initialization check).
     /// </summary>
-    private static class Tables256
+    internal static class Tables256
     {
         public static Vector256<int> Even32 { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(0, 2, 4, 6, 8, 10, 12, 14); }
         public static Vector256<int> Odd32 { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(1, 3, 5, 7, 9, 11, 13, 15); }
@@ -959,7 +959,7 @@ public static partial class Interleaved
         public static Vector256<int> Store4High { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector256.Create(2, 6, 10, 14, 3, 7, 11, 15); }
     }
 
-    private static class Tables32
+    internal static class Tables32
     {
         public static Vector512<int> Load2A { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector512.Create(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30); }
         public static Vector512<int> Load2B { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Vector512.Create(1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31); }

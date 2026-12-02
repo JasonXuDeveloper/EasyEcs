@@ -1142,6 +1142,147 @@ spelled `global::EasyEcs.ILane<...>` in two private methods' constraint clauses 
 the forms are `ILaneForms4`'s explicit implementations, which need none). The last change after the gate (`Selected`'s
 lanes read once) leaves the benchmark project's generated text byte for byte the same.
 
+### Shape 7: components of several fields used apart (branch feat-lane-shapes-interleaved)
+
+**The census** (`$S/shapes7/gen-diag`, a probe writing in each job's emitted loops why the kernel refused them, at
+331982a3): of the jobs whose whole runs deinterleave a component (`Code.Interleaves`, not a flat loop), about 38 for that
+reason alone, the census of "feat-lane-shapes"; 8 more are reductions (Bounds and HandBounds: a float Min / Max per
+field; Showcase's SumHealth / SumMana, an int sum; ReplicationSystem's two counts; AoiSystem's conversions;
+FindNearest's kept row); the rest gathers, marked rows, streamed columns, bails, 8-byte lanes.
+
+**The form.** Core (`LaneKernel.Interleaved.cs`): `ILane.Load2`-`4` / `Store2`-`4`, Interleaved's 4-byte permutes at
+each width (AVX-512's `vpermt2ps`, AVX-512VL's at 256 bits or AVX2's shuffles and blends, NEON's LD2-4), and
+`LaneKernel.RunInterleaved` / `RunInterleavedInlined` / `RunInterleavedMasked`: the widths Interleaved has a form for,
+512 bits, 256 with AVX2, 128 on ARM64 alone. x64 has no 128-bit deinterleave: there the rows after the 256-bit vectors
+are the method's, and without AVX2 the whole run is, the emitted loops' widths and rows (`Interleaved.IsAccelerated`).
+New members, not a flag of `Run` (shape 5's lesson: a parameter more in `Ends` moved every flat runner's prologue), and
+the 128-bit walk is not imported on x64 (its NEON calls). The generator (`StepText`) writes
+`Interleaved.Load2(ref e1, (nuint)i, out Vector<int> __c1_0, out ...)` as `LI.Load2(ref e1, i, __k0, __k1, out var
+__c1_0, out var __c1_1)` and the store alike; a field of another type than its column (`__s`), a float sum (no
+`RunVectorT` form) keep the loops.
+
+**What was slower first, and why** (Tier1, `tools/perf/loopbound.sh`, `$S/shapes7/asm`):
+- **The permutes' index vectors read in the loop.** With the tables read inside the lane members (Interleaved's own
+  `Tables32.Load2A` getters), ParallelSystemsBenchmark's Regenerate walk loaded each of its four index vectors from
+  memory every vector (`vmovups zmm3, [rip+...]` before each `vpermt2ps`: 21 instructions against the emitted loop's
+  16, which holds them in registers). The constants lesson of package F again: a value the loop does not change is
+  declared before the walk's loop. The index vectors are now arguments of the members (`LaneShuffle`,
+  `ILane.Shuffle(table)`), constants `__kN` of the walk: Regenerate's loop is 17 instructions, llvm-mca 5.1 cycles a
+  vector as base's (the one more is the select of 0 written `vpaddd; vpblendmd {z}` where base masks the add).
+- **Masks combined over interleaved fields.** MoveBodies (`X is < 0 or > 10_000`): the walk's tree of selects (shape 6)
+  is 49 instructions against the emitted 55, but llvm-mca 25.1 cycles a vector against 21.2 (icelake-server): the
+  sixteen permutes bind the loop to port 5, and the tree's four blends run there, where the emitted loop combines its
+  masks with `korw` (port 0) and selects once with a masked `vxorps`. Selects under masks combined keep the loops.
+- **A fused group past the runner's locals.** FusionBenchmark's Vitals system fuses Decay and Regenerate into one walk;
+  the runner inlines both, and both walks inlined (9 and 6 operations, each within the single-walk rule) left
+  `ForEachBatchRuns` past the JIT's 512 locals ("too many locals", Regenerate's walk a call; base: every job inlined).
+  The methods of a system's fused group now share one runner's `InlinedWalkOperations` (`WithSharedWalks`): an
+  interleaved walk past the group's budget keeps its emitted loops (`Code.LoopsKept`). A sweep of 2-field methods
+  (`$S/shapes7/sw`: 1 to 5 components, 2 to 16 terms, and fused pairs) found no single walk within the rule failing;
+  fused pairs fail on base too (their Executes "too many locals"), so only the shared budget is the kernel's to keep.
+- **The partial results by reference where no width runs.** The first A/B (`$S/shapes7/ab/bdn`, two rounds) under
+  `DOTNET_EnableAVX2=0`: ReduceBenchmark's BoundsParallelHandWritten 1,000 rows +19.0 / +28.2 %, 10,000 +11.5 / +18.5 %,
+  BoundsParallelGenerated 10,000 +17.1 / +5.6 % (spread under 7 %). Without AVX2 no width runs (`InterleavedEnds` is 0)
+  and every row is the method's, as in the emitted loops; but Execute still built the walk's struct, which holds the
+  run's `Reduce<T>` by reference (`l1 = ref l1`, shape 3's form), so the local was address-exposed and each row's Min /
+  Max went through memory (`asm/bsse2-*.asm`: the dense site's row loop four `vmovss [rbp-..]` stores and loads a row
+  where base keeps xmm0-3). Behind a property of Core (`LaneKernel.InterleavedRuns`, tried: `bdn2`, Bounds +13 to +48 %
+  again) the local stayed exposed: the getter is a call inlined after import, and the branch is gone only by then.
+  Execute now builds and runs the walk behind the widths' intrinsics written in place (`Vector512.IsHardwareAccelerated
+  || Vector256.IsHardwareAccelerated && Avx2.IsSupported || AdvSimd.Arm64.IsSupported`): constants the importer folds,
+  so the branch is never imported without AVX2, and the runner is base's code byte for byte (877 bytes, the row loop in
+  registers: `asm/bsse3-head.asm`). With AVX2 or AVX-512 the branch folds true; the earlier shapes' reductions always
+  run a width, so only the rows after their vectors take the reference.
+- **Two systems' fused walk at FullOpts.** `tools/perf/inlining.sh` over OrderingBenchmark: the runner of Trade's and
+  Spend's fused walk (`Run_Run_Fused0`, two systems ordered one after the other) left Spend's walk and its lane
+  operations calls, "too many locals", at FullOpts (at Tier1 every walk was inlined: `asm/OrderingBenchmark-head-3.asm`).
+  Each inlined walk lands at the runner's three call sites per width, and the permutes' index vectors added locals to
+  each. A system's job cannot see its fused partner (the pairs are found across all systems after the jobs are written),
+  so the fix is the walk's own size: `RunInterleavedInlined` inlines the 512-bit walk and calls the 256-bit one
+  (`WalkInterleaved256`, NoInlining) for the one vector of 8 to 15 rows a run may leave, where Vector512 runs; with
+  AVX2 alone the 256-bit walk is the inlined one. Every job of the moved classes is then inlined.
+
+**What moved.** 28 whole runs of the benchmark project (and their masked words where the masked step is the same text):
+KernelBenchmark's Seek and SeekParallel, OrderingBenchmark's eight systems, ParallelSystemsBenchmark's
+RegenerateHealth / RegenerateMana, FusionBenchmark's Decay (Vitals, VitalsApart) and Regenerate (VitalsApart),
+SlicesBenchmark's four Think systems, InlineArrayBenchmark's Mix, ReduceBenchmark's BoundsHandWritten /
+BoundsGenerated (float Min / Max per field, paired chains), Showcase's ManaSystem, ReplicationSystem's Send /
+SendGoal, Reports' SumHealth / SumMana, the battle server's lambda pass.
+
+**What stays, and why:** masks combined (MoveBodies, FusionBenchmark's Bounce / Movement, LambdaFusion's four,
+EmitBenchmark's Strikes: the trees' blends on the permutes' port), Vitals' Regenerate (its fused group's budget),
+mixed fields (ParallelFor's two: a float field of an int column), HuntWalk (a conversion), AoiSystem (a conversion),
+FindNearest (a kept row), the masked words of flat jobs (they deinterleave: a masked form of `RunFlat` with the
+interleaved members, not tried), and the jobs refused for another reason (gathers, marked rows, streamed columns,
+bails, 8-byte lanes).
+
+**What shapes 8 and 9 can build on** (owner L48: every lane size, whole values of 16 / 32 / 64 bytes, their fields
+through this shape's deinterleaving). The members are generic over the lane type `T` and their index vectors are named
+by the operation and the field count alone (`LaneShuffle.Load2A` ... `Store4D`), not by a lane size: `Interleaved`'s
+`Tables64` holds the same 24 vectors for 8-byte lanes, so 8-byte fields need only `Shuffle(table)` to return them
+where `Unsafe.SizeOf<T>() == 8` (a JIT constant) and the members' 8-byte branches to take them as the 4-byte ones do;
+today those branches call Interleaved's own forms (the tables read inside the members: right, but the in-loop loads of
+"What was slower first"), and the generator refuses 8-byte lanes before it reaches them. No signature changes for
+that. A whole value of 16 / 32 / 64 bytes read field by field is this shape's `LoadN` / `StoreN` over its fields'
+column; read whole (a copy, a select, an equality) it needs no deinterleave at all. The width chain
+(`RunInterleaved*`: the widths `Interleaved` has a form for) is the one to extend when NEON's 128-bit form or an x64
+128-bit deinterleave joins.
+
+**A/B** (`$S/shapes7/ab/ab.sh`, base 331982a3, head 6d05385f + 233642a9 + 9c420ea1 + e6543580; three rounds, order
+alternating; OrderingBenchmark, ParallelSystemsBenchmark, FusionBenchmark, SlicesBenchmark, InlineArrayBenchmark's Mix
+rows, BattleServerBenchmark, ReduceBenchmark's Bounds rows, KernelBenchmark's Seek rows and Integrate rows as controls,
+WorldSimulation; default and `DOTNET_EnableAVX2=0`; `ab/bdn3.txt`). 162 rows (81 a setting), 0 B on both sides (a few
+parallel rows show 1-48 B once on either side). The two earlier A/Bs found the causes above (`ab/bdn`: Bounds under
+SSE with the result by reference; `ab/bdn2`: the same through a property). The machine was as noisy as in shapes 5 and
+6 (rows whose code is the same on both sides, the scalar twins, WorldSimulation, FusionBenchmark's Movement and
+Systems cases, moved -22..+49 % a round). Default: none slower in every round past max(3 %, base's spread); faster in
+every round past it SeekGenerated 1,000 (-21.1 / -19.1 / -14.6 %), SeekParallelGenerated 100,000 (-8.3 / -17.1 /
+-15.7 %), ParallelSystems Tick Parallel=True Measure=True (-18.5 / -17.1 / -21.7 %), and two rows whose code did not
+change (WorldSimulation 10,000, FusionBenchmark Apart Systems 100,000). `DOTNET_EnableAVX2=0` (no width runs: every
+moved job is its rows, as base's): one row past the bar, OrderingBenchmark Ordered (+17.1 / +5.6 / +6.3 %, spread 3.0),
+and ParallelSystems Tick Parallel=False Measure=False faster (-7.3 / -3.5 / -6.8 %). The moved jobs' rows:
+
+| Row | default | `DOTNET_EnableAVX2=0` |
+|---|---|---|
+| SeekGenerated 1,000 / 100,000 | -21.1 / -19.1 / -14.6 %, -5.3 / -13.1 / -10.7 % (11.1) | +23.3 / -5.3 / -7.4 %, +13.1 / -7.3 / -12.9 % (20) |
+| SeekParallelGenerated 1,000 / 100,000 | -7.6 / -21.4 / -6.3 % (11.2), -8.3 / -17.1 / -15.7 % | level (12-30) |
+| OrderingBenchmark Ordered / Registered | -3.4 / +14.0 / +2.6 % (14.8), -3.9 / +3.5 / -6.7 % | +17.1 / +5.6 / +6.3 % (3.0), -3.0 / -0.5 / -3.5 % |
+| ParallelSystems Tick (P=F M=F, P=T M=T) | -3.9 / -3.1 / -1.0 %, -18.5 / -17.1 / -21.7 % | -7.3 / -3.5 / -6.8 %, +0.9 / +6.6 / -14.5 % |
+| BoundsParallelGenerated 1,000 / 100,000 | -1.7 / +2.9 / +2.6 %, -19.2 / -10.9 / -0.5 % | +5.8 / -4.7 / +0.3 %, +5.4 / +8.8 / +1.0 % |
+| BoundsParallelHandWritten 10,000 / 100,000 | -5.5 / +8.0 / -19.8 %, +8.3 / -10.6 / -4.6 % | +3.8 / -5.7 / +5.8 %, +4.3 / +4.0 / +0.6 % (5.3) |
+| MixGenerated 1,000 / 100,000 | +3.1 / -2.7 / -11.9 %, +13.9 / -18.0 / -9.6 % (24) | -15.3 / -2.8 / -5.3 %, -3.3 / +16.1 / -5.8 % |
+| FusionBenchmark Fused Vitals 100,000 / 8M | +6.6 / +5.3 / -6.1 % (17.7), +2.6 / +4.4 / +0.5 % | +10.1 / -16.9 / -12.3 %, +0.8 / +11.6 / +13.4 % (35) |
+| SlicesBenchmark Update / Cycle | +6.7 / +1.9 / -6.5 %, -13.8 / -1.2 / +9.0 % | -1.9 / -6.6 / +5.7 %, +19.5 / -2.1 / -4.4 % |
+| BattleServer Tick | +1.7 / -5.4 / -1.2 % (15.7) | +3.2 / +7.7 / +2.2 % (6.9) |
+
+The rows past the bar or leaning (OrderingBenchmark, ParallelSystemsBenchmark, both settings) rerun alone, six rounds
+alternating (`ab/drive2.sh`, `ab/rr.txt`): all level at 0 B, none slower in every round past max(3 %, base's spread):
+SSE Ordered -7.2 / +5.2 / +17.5 / +0.2 / +2.1 / -4.7 % (spread 17.0), default Ordered -7.9 / -3.1 / -7.2 / +12.1 /
++47.3 / -9.0 % (24.5), the ParallelSystems rows within -12..+27 % of spreads 8-28 % on both sides. Under SSE Ordered's
+runners (`asm/ordsse-*.asm`) are base's but for the block layout of the rows' loop (1,864 bytes against 1,860, 1,969
+against 1,931: the `align` and a rotated loop moved), nothing of the kernel running there. Shape 7 is level: no row
+slower; Seek at 1,000 rows (-15..-21 %) and SeekParallel at 100,000 (-8..-17 %) faster at AVX-512 (not claimed past
+these rounds: Seek's 512-bit loop bounds the same by llvm-mca, 48.6 cycles a vector on both sides, `asm/seek-*.mca`).
+
+**Proof.** LaneKernelTests' InterleavedJobsMatchTheMethodBitForBit (fields crossed, a select over one field under
+another's comparison, an int clamp and a select of two fields, four fields under masks combined (kept), three fields
+beside a one-field component, Bounds' Min and Max of floats per field and an int sum and Max, a fused pair of which one
+keeps its loops) against SimdMode.Off at every length to 70, 255, 1,000, 1,021, three updates, NaN and the zeros among
+the values, with masked words; InterleavedJobsTakeTheLaneKernel reads the schedule (the fused pair's second and the
+masks combined keep the loops); InterleavedLoadsAreTheFieldsOfTheRows checks Load2-4 / Store2-4 with LaneShuffle's
+index vectors at each width the machine runs; GeneratorTests (QualifyingMethodsGetAVectorLoop,
+ComponentsWhoseFieldsMatchAreFlatLanes, AFieldAddedToAComponentReemitsTheLoopsThatSplitIt,
+LargeJobsStayWithinTheInlinersLocals), ViewTests and ParallelForTests read the walks. The gate at e6543580
+(`$S/shapes7/gate.sh`, `gate.log`): the solution's Release build at 0 warnings; the full suite on net10.0 and net11.0
+(5,146 passed each, 17 skipped); the vector-loop classes (and the Reduce, Accumulate, Changed, Locality, Maybe,
+Scratch classes) under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`, `DOTNET_EnableHWIntrinsic=0` on both;
+`tools/perf/inlining.sh` over its default classes and Kernel, Ordering, ParallelSystems, Fusion, Slices, LambdaFusion,
+InlineArray, BattleServer, Reduce and WorldSimulation: every job inlined at default, under `DOTNET_EnableAVX2=0` only
+`BrakeForcedJob45::__Loop256` (base's known failure); `tools/agents.sh --check` 0 problems; GeneratedTextTests within
+its budgets (the walks' `global::EasyEcs.LaneShuffle`, `Avx2` and `AdvSimd` are in the alias block). The benchmark
+project's generated text (SystemGenerator) 2,907,408 -> 2,855,965 bytes; Slices' Think file 8,756 -> 5,967 bytes.
+ARM64 (the 128-bit width through NEON's LD2-4) is untested here: the owner's M4 runs.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

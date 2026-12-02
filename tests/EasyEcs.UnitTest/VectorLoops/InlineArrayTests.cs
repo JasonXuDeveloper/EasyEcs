@@ -361,7 +361,7 @@ public class InlineArrayTests
             "Fade4: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words vector",
             "Fade8: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words scalar",
             "Fade16: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words scalar",
-            "Mix: vector (Vector512 or Vector<float>), interleaved fields, masked words vector",
+            "Mix: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector",
             "Nearest: vector (Vector512 or Vector<float>), interleaved fields, write-only columns streamed past the last-level cache, masked words vector",
         }));
     }
