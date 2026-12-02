@@ -86,6 +86,16 @@ public partial interface ILane<TSelf, T>
     static abstract TSelf ShiftRightLogical(TSelf a, int count);
     static abstract TSelf ShiftRightArithmetic(TSelf a, int count);
 #pragma warning restore CS1591
+
+    /// <summary>
+    /// <paramref name="acc"/> - <paramref name="value"/> where <paramref name="x"/> == <paramref name="y"/>, else
+    /// <paramref name="acc"/> (<see cref="AddWhereEqual"/>'s subtraction: the subtract masked by the comparison's mask
+    /// register, where through a select it reaches it as an argument's temporary and is blended).
+    /// </summary>
+    static abstract TSelf SubtractWhereEqual(TSelf acc, TSelf value, TSelf x, TSelf y);
+
+    /// <summary><paramref name="acc"/> - <paramref name="value"/> where <paramref name="x"/> &gt; <paramref name="y"/>, else <paramref name="acc"/> (<see cref="SubtractWhereEqual"/>).</summary>
+    static abstract TSelf SubtractWhereGreaterThan(TSelf acc, TSelf value, TSelf x, TSelf y);
 }
 
 public partial struct Lane512<T>
@@ -105,6 +115,10 @@ public partial struct Lane512<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> ShiftLeft(Lane512<T> a, int count) => new(a.V << count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> ShiftRightLogical(Lane512<T> a, int count) => new(a.V >>> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> ShiftRightArithmetic(Lane512<T> a, int count) => new(a.V >> count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SubtractWhereEqual(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V - value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SubtractWhereGreaterThan(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), acc.V - value.V, acc.V));
 #pragma warning restore CS1591
 }
 
@@ -145,6 +159,10 @@ public partial struct Lane256<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftLeft(Lane256<T> a, int count) => new(a.V << count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightLogical(Lane256<T> a, int count) => new(a.V >>> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightArithmetic(Lane256<T> a, int count) => new(a.V >> count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereEqual(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
+        new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V - value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
+        new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V - value.V, acc.V));
 #pragma warning restore CS1591
 }
 
@@ -185,6 +203,10 @@ public partial struct Lane128<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftLeft(Lane128<T> a, int count) => new(a.V << count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightLogical(Lane128<T> a, int count) => new(a.V >>> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightArithmetic(Lane128<T> a, int count) => new(a.V >> count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereEqual(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
+        new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V - value.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
+        new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V - value.V, acc.V));
 #pragma warning restore CS1591
 }
 
