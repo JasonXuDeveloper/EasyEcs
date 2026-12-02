@@ -389,7 +389,8 @@ public sealed partial class SystemGenerator
     {
         if (simd == null) return null;
         // the lane kernel runs at 128 bits wherever a width runs (and the masked words' loops it leaves need as much)
-        if (LaneStepOf(simd) != null) return "global::System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated";
+        if (LaneStepOf(simd) is { Interleaves: false }) return "global::System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated";
+        // a component of several fields runs where Interleaved has a width (LaneKernel.RunInterleaved's), as the emitted loops
         var widths = new List<string>();
         if (simd.Flat != null) widths.Add($"{Vector}.IsHardwareAccelerated");
         if (simd.FlatOnly) return widths[0];

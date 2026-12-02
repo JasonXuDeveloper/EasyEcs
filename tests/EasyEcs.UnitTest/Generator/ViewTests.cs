@@ -526,7 +526,8 @@ public class ViewRuleTests
             $"[EcsSystem] public ref struct S {{ [ForEach] static void A(MV m, in Dt dt) => {call}; }}"), out var output, out _);
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         string generated = string.Concat(output.SyntaxTrees.Select(t => t.ToString()));
-        Assert.That(generated, Does.Contain("Interleaved.Load2("));                 // a vector loop either way
+        // a vector loop either way: the flat one's masked words deinterleave, the other a lane walk of the fields (shape 7)
+        Assert.That(generated, Does.Contain(flat ? "Interleaved.Load2(" : "LF.Load2("));
         // the flat loop, or the lane kernel's walk over rows * 2 lanes (the singleton's value broadcast before it)
         Assert.That(generated.Contains("lanes = rows * 2;") || generated.Contains("RunFlat(ref __lanes, rows * 2, 2)") || generated.Contains("RunFlatInlined(ref __lanes, rows * 2, 2)"), Is.EqualTo(flat), generated);
     }
