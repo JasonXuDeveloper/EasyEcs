@@ -3881,6 +3881,16 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       `LaneKernel.Forms`: both in one body cost the runner's inlining budget), and why a masked step never costs the
       whole run its inlined walk (Cool). The changelog's Performance line may name Optional (a `Maybe<T>` at AVX-512)
       and MaybeParameter under SSE, from the site's numbers once CI reruns them. A/B numbers: lane-kernel.md, "Shape 6".
+- [ ] **Shape 7, components of several fields used apart** (branch feat-lane-shapes-interleaved): the vector-loop
+      guide page's "what makes a job flat" gains a component of several fields whose fields are used apart (not alike,
+      which was already a flat loop), with what keeps the emitted loops there: selects under masks combined, a field of
+      another type than its first, a float sum, and a method of a system's fused walk past the walk's share; and says
+      such a job runs at 512 and 256 bits on x64 (AVX2 or AVX-512) and at 128 on ARM64, the rows after them the method's,
+      as before. The decision record of the lane kernel names why the permutes' index vectors are arguments the walk
+      reads before its loop (read inside the lane members, a load each a vector), why masks combined keep the loops over
+      interleaved fields (the trees' blends on the permutes' port), and why a system's fused methods share one walk's
+      budget (Vitals: the runner past the JIT's 512 locals). No changelog line of its own unless the A/B shows a win
+      (lane-kernel.md, "Shape 7").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
