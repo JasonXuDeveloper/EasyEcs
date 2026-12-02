@@ -328,8 +328,30 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (lane-kernel.md "Shape 6"): Gate (a comparison at two leaves of its trees: a blend more than the emitted loop's
       combined mask, 1.2x), a reduction under masks combined (no job; its vector form unwritten), a float `<=` / `>=`
       under a select, a presence used twice.
-      Next (the census' rest): Lowest and FindNearest (a kept row), Bounds (interleaved), 8-byte lanes (Accrue), the
-      masked words of reductions.
+      **Shape 7, components of several fields used apart** (branch `feat-lane-shapes-interleaved`, Core 21620ae7 +
+      e6543580, Generator dead671f + 233642a9, tests 6d05385f + 9c420ea1; not merged): Interleaved's loads and stores
+      as `ILane.Load2`-`4` / `Store2`-`4`, their permutes' index vectors arguments the walk reads before its loop
+      (`LaneShuffle`: read inside the members, each was a load a vector, Regenerate 21 instructions against 16), on the
+      widths Interleaved has a form for (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 only; x64 has no
+      128-bit deinterleave), the walk built behind the widths' intrinsics written in place (where no width runs, a
+      `Reduce<T>` taken by reference into the walk's struct kept the rows' result in memory: Bounds 1.1-1.5x under
+      `DOTNET_EnableAVX2=0`; behind a property it stayed exposed), the 256-bit width of an inlined walk a call where
+      512 runs (two systems' fused runner, Ordering's Trade then Spend, past 512 locals at FullOpts), a system's fused
+      group sharing one walk's budget (`WithSharedWalks`: Vitals). Moved: 28 whole runs (Seek, SeekParallel, Ordering's
+      eight, ParallelSystems' Regenerate x2, Fusion's Decay x2 and VitalsApart's Regenerate, Slices' Think x4, Mix,
+      Bounds x2, Showcase's Mana, Send, SendGoal, SumHealth, SumMana, the battle server's lambda pass) and their
+      masked words. Kept, with causes (lane-kernel.md "Shape 7"): masks combined (the trees' blends on the permutes'
+      port: MoveBodies llvm-mca 25.1 against 21.2 cycles a vector; Bounce, Movement, LambdaFusion, Strikes), a field of
+      another type than its column (ParallelFor's), conversions (HuntWalk, Aoi), a kept row (FindNearest), Vitals'
+      Regenerate (its fused group's budget), flat jobs' masked words. A/B three rounds, default and
+      `DOTNET_EnableAVX2=0` (`$S/shapes7/ab/bdn3.txt`): 162 rows at 0 B; faster SeekGenerated 1,000 (-15..-21 %),
+      SeekParallelGenerated 100,000 (-8..-17 %), ParallelSystems parallel (-17..-22 %); SSE Ordering Ordered past the bar
+      (+6..+17 %) rerun alone six rounds (`rr.txt`): level (-7..+18 %, spread 17), every rerun row level. Gate green (full suite net10.0 / net11.0, the vector
+      classes under the three width settings, inlining.sh: every job inlined but base's BrakeForced under SSE, agents.sh,
+      build 0 warnings). For shapes 8 and 9 (owner L48): the members are generic over T and their index vectors named by
+      operation and field count; Interleaved's Tables64 holds the same set for 8-byte lanes.
+      Next (the census' rest): Lowest and FindNearest (a kept row), 8-byte lanes (Accrue; shapes 8 and 9, owner L48),
+      the masked words of reductions, masks combined over interleaved fields.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,

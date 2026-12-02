@@ -435,7 +435,8 @@ VectorLoops/LaneKernel.Interleaved.cs  the lane kernel's components of several f
                                 arguments: LaneShuffle, ILane.Shuffle, read by a walk before its loop, as the JIT does not
                                 hoist them out of it), and LaneKernel.RunInterleaved / RunInterleavedInlined /
                                 RunInterleavedMasked: the widths Interleaved has a form for (512, 256 with AVX2, 128 on
-                                ARM64 only), the emitted loops' widths
+                                ARM64 only), the emitted loops' widths; RunInterleavedInlined inlines the 512-bit walk and
+                                calls the 256-bit one for a run's last vector (two systems' fused runner past 512 locals)
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one

@@ -228,9 +228,9 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   the inherent reason.
 - **Which loop text a vector job gets: the lane kernel for flat jobs** (owner L33, docs/plans/designs/lane-kernel.md).
   A job whose loop is straight-line lane arithmetic over 4-byte float / int lanes of one-field components (or a flat
-  loop over fields alike), with constants and uniform scalars (a singleton's value) for its setup and no mask kept
-  across statements, reduction, structural change, record, bail, gather, draw, prefetch, streamed column, wide or
-  interleaved component, is one `Walk` over Core's lane types (`ILane`, `Lane512/256/128<T>`) and Core's `LaneKernel`
+  loop over fields alike, or components of several fields deinterleaved), with constants and uniform scalars (a
+  singleton's value) for its setup and no mask kept across statements, reduction, structural change, record, bail,
+  gather, draw, prefetch, streamed column or wide component, is one `Walk` over Core's lane types (`ILane`, `Lane512/256/128<T>`) and Core's `LaneKernel`
   inlines it at 512, 256, then 128 bits: a whole run's walks into one `NoInlining` method per run, the job passed by
   value (walks inlined into the runner exhaust its inlining budget, a method per width costs a call per width on small
   tables), or, for a walk of at most 16 lane operations over at most 6 components, into the runner itself
@@ -242,8 +242,24 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
   `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions,
-  masks combined as select trees and a `Maybe<T>`'s presence; left: a comparison at two leaves of a tree, 8-byte
-  lanes: lane-kernel.md, "feat-lane-shapes"); a float sum's walk keeps the emitted
+  masks combined as select trees and a `Maybe<T>`'s presence, components of several fields used apart; left: a
+  comparison at two leaves of a tree, 8-byte lanes, masks combined over interleaved fields: lane-kernel.md,
+  "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
+  (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
+  constant a lane member would read inside the loop (Interleaved's permute index vectors) is an argument the walk
+  declares before its loop (`LaneShuffle`, `ILane.Shuffle`): read in the member, the walk's loop loaded each from memory
+  every vector where the emitted loop holds them in registers (lane-kernel.md, "Shape 7"); the methods of a system's
+  fused group are inlined into one runner, so their inlined walks share one `InlinedWalkOperations` (`WithSharedWalks`),
+  and two systems' fused walk (pairs found after the jobs are written) inlines two jobs' walks too: check
+  `tools/perf/inlining.sh` over a class with such pairs (OrderingBenchmark) whenever a walk grows (shape 7 calls the
+  256-bit width of an interleaved walk where 512 runs, `WalkInterleaved256`, to fit);
+  a loop bound by one port (Interleaved's permutes on port 5) loses to a form adding uops there (the select trees'
+  blends: MoveBodies 1.18x by llvm-mca), so check the port of a shape's extra instructions; a walk's struct that takes a
+  local by reference (a reduction's `Reduce<T>`) exposes it for the whole method even where no width runs, so the
+  method's rows update it in memory: build the walk behind the intrinsics of the widths it runs written in place
+  (`Vector512.IsHardwareAccelerated || ...`, constants the importer folds so the branch is never imported; behind a
+  property the call is inlined only after import and the local stays exposed; Bounds 1.1-1.5x under
+  `DOTNET_EnableAVX2=0` before); a float sum's walk keeps the emitted
   loops' order bit for bit: their pairing (`PairedText`), their widths (`LaneKernel.RunVectorT`: 512 bits, then
   `Vector<T>`'s alone, never a 128-bit width after 256) and their fold (lane-kernel.md, "Shape 5"); a Core change
   that adds a parameter to a runner every flat job inlines (`Ends`) moves their prologues and loop alignment, so a
