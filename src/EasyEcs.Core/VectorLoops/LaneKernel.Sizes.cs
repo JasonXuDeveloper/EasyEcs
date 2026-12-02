@@ -159,10 +159,12 @@ public partial struct Lane256<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftLeft(Lane256<T> a, int count) => new(a.V << count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightLogical(Lane256<T> a, int count) => new(a.V >>> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightArithmetic(Lane256<T> a, int count) => new(a.V >> count);
+    // below 512 bits a difference under a mask is the value masked and subtracted: a select was a vpblendvb more than the
+    // emitted loop, whose mask joins the pass (BrightenHoles under SSE, 1.03-1.14x; lane-kernel.md "Shape 8")
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereEqual(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
-        new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V - value.V, acc.V));
+        new(acc.V - (value.V & Vector256.Equals(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
-        new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V - value.V, acc.V));
+        new(acc.V - (value.V & Vector256.GreaterThan(x.V, y.V)));
 #pragma warning restore CS1591
 }
 
@@ -204,9 +206,9 @@ public partial struct Lane128<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightLogical(Lane128<T> a, int count) => new(a.V >>> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightArithmetic(Lane128<T> a, int count) => new(a.V >> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereEqual(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
-        new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V - value.V, acc.V));
+        new(acc.V - (value.V & Vector128.Equals(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
-        new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V - value.V, acc.V));
+        new(acc.V - (value.V & Vector128.GreaterThan(x.V, y.V)));
 #pragma warning restore CS1591
 }
 
@@ -251,10 +253,14 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked1<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk1, allows ref struct
     {
-        nint e512 = Vector512.IsHardwareAccelerated && rows >= 64 ? rows & ~(nint)63 : 0;
-        nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 32 ? rows - ((rows - e512) & 31) : e512;
-        nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 16 ? rows - ((rows - e256) & 15) : e256;
         var copy = job;
+        // a whole word is whole 512-bit vectors: their walk alone, no width's ends computed or checked (WordEnds)
+        if (Vector512.IsHardwareAccelerated && rows == 64)
+        {
+            copy.Walk<Lane512<byte>, Lane512<sbyte>, PassingRows>(0, 64, pass);
+            return 64;
+        }
+        nint e128 = WordEnds(rows, 64, out nint e512, out nint e256);
         Widths1<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
     }
@@ -283,10 +289,13 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked2<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk2, allows ref struct
     {
-        nint e512 = Vector512.IsHardwareAccelerated && rows >= 32 ? rows & ~(nint)31 : 0;
-        nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 16 ? rows - ((rows - e512) & 15) : e512;
-        nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 8 ? rows - ((rows - e256) & 7) : e256;
         var copy = job;
+        if (Vector512.IsHardwareAccelerated && rows == 64)
+        {
+            copy.Walk<Lane512<ushort>, Lane512<short>, PassingRows>(0, 64, pass);
+            return 64;
+        }
+        nint e128 = WordEnds(rows, 32, out nint e512, out nint e256);
         Widths2<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
     }
@@ -315,10 +324,13 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked8<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
     {
-        nint e512 = Vector512.IsHardwareAccelerated && rows >= 8 ? rows & ~(nint)7 : 0;
-        nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 4 ? rows - ((rows - e512) & 3) : e512;
-        nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 2 ? rows - ((rows - e256) & 1) : e256;
         var copy = job;
+        if (Vector512.IsHardwareAccelerated && rows == 64)
+        {
+            copy.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass);
+            return 64;
+        }
+        nint e128 = WordEnds(rows, 8, out nint e512, out nint e256);
         Widths8<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
     }
@@ -361,6 +373,21 @@ public static partial class LaneKernel
     {
         if (typeof(LD) == typeof(Lane512<double>)) job.Trees<LD, LL, M>(i, end, word);
         else job.Vectors<LD, LL, M>(i, end, word);
+    }
+
+    /// <summary>
+    /// A masked word's ends at each width, its 512-bit vector <paramref name="perVector"/> rows (a power of two). A whole
+    /// word, 64 rows, never comes here: at 512 bits it is whole vectors at every lane size, and the RunMasked runners walk
+    /// it alone. Computing the three widths' ends cost 17 instructions a word where the emitted loop's guard is 5, and the
+    /// 256 and 128-bit checks after the walk 5 more (MaskedNarrow's masked words, a step of one saturating sum: 1.04-1.08x
+    /// slower until both went, lane-kernel.md "Shape 8").
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static nint WordEnds(nint rows, int perVector, out nint e512, out nint e256)
+    {
+        e512 = Vector512.IsHardwareAccelerated && rows >= perVector ? rows & ~(nint)(perVector - 1) : 0;
+        e256 = Vector256.IsHardwareAccelerated && rows - e512 >= perVector / 2 ? rows - ((rows - e512) & (perVector / 2 - 1)) : e512;
+        return Vector128.IsHardwareAccelerated && rows - e256 >= perVector / 4 ? rows - ((rows - e256) & (perVector / 4 - 1)) : e256;
     }
 
     // Ends of 8-byte lanes: 8, 4 and 2 rows a vector.
