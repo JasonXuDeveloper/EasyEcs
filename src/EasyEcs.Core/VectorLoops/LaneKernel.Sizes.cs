@@ -1,0 +1,392 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
+namespace EasyEcs;
+
+// The lane kernel's other lane sizes (docs/plans/designs/lane-kernel.md, "Shape 8"): walks over lanes of 1, 2 and 8
+// bytes, each width's vectors holding 64 / 32 / 8 rows at 512 bits, and the members their steps need. New interfaces
+// and runners beside the 4-byte ones, not parameters of them: a tree more in the 4-byte runners' import moved their
+// prologues and a loop's alignment (shape 5's lesson). Generated code only.
+
+/// <summary>
+/// A generated job's vector loop over 1-byte lanes (<see cref="LaneKernel.Run1{TJob}"/>): its body once, over the byte
+/// lanes of a width and the sbyte lanes of the same width (its signed values and its masks), each width its own
+/// instantiation (<see cref="ILaneWalk4"/>'s contract).
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneWalk1
+{
+    /// <summary>The vectors of rows from <paramref name="i"/> to <paramref name="end"/>, in steps of <c>LB.Count</c> (<see cref="ILaneWalk4.Walk{LF, LI, LL, M}"/>).</summary>
+    void Walk<LB, LSB, M>(nint i, nint end, ulong word) where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode;
+}
+
+/// <summary>A generated job's vector loop over 2-byte lanes (<see cref="LaneKernel.Run2{TJob}"/>): ushort and short lanes of a width.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneWalk2
+{
+    /// <summary>The vectors of rows from <paramref name="i"/> to <paramref name="end"/>, in steps of <c>LUS.Count</c>.</summary>
+    void Walk<LUS, LS, M>(nint i, nint end, ulong word) where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode;
+}
+
+/// <summary>A generated job's vector loop over 8-byte lanes (<see cref="LaneKernel.Run8{TJob}"/>): double and long lanes of a width.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneWalk8
+{
+    /// <summary>The vectors of rows from <paramref name="i"/> to <paramref name="end"/>, in steps of <c>LD.Count</c>.</summary>
+    void Walk<LD, LL, M>(nint i, nint end, ulong word) where LD : struct, ILane<LD, double> where LL : struct, ILane<LL, long> where M : struct, IMode;
+}
+
+/// <summary>A walk of 1-byte lanes in two forms (<see cref="ILaneForms4"/>): trees at 512 bits, masks as vectors at the others.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneForms1
+{
+    /// <summary>The 512-bit width's form of <see cref="ILaneWalk1.Walk{LB, LSB, M}"/>.</summary>
+    void Trees<LB, LSB, M>(nint i, nint end, ulong word) where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode;
+
+    /// <summary>The other widths' form of <see cref="ILaneWalk1.Walk{LB, LSB, M}"/>.</summary>
+    void Vectors<LB, LSB, M>(nint i, nint end, ulong word) where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode;
+}
+
+/// <summary>A walk of 2-byte lanes in two forms (<see cref="ILaneForms4"/>).</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneForms2
+{
+    /// <summary>The 512-bit width's form of <see cref="ILaneWalk2.Walk{LUS, LS, M}"/>.</summary>
+    void Trees<LUS, LS, M>(nint i, nint end, ulong word) where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode;
+
+    /// <summary>The other widths' form of <see cref="ILaneWalk2.Walk{LUS, LS, M}"/>.</summary>
+    void Vectors<LUS, LS, M>(nint i, nint end, ulong word) where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode;
+}
+
+/// <summary>A walk of 8-byte lanes in two forms (<see cref="ILaneForms4"/>).</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneForms8
+{
+    /// <summary>The 512-bit width's form of <see cref="ILaneWalk8.Walk{LD, LL, M}"/>.</summary>
+    void Trees<LD, LL, M>(nint i, nint end, ulong word) where LD : struct, ILane<LD, double> where LL : struct, ILane<LL, long> where M : struct, IMode;
+
+    /// <summary>The other widths' form of <see cref="ILaneWalk8.Walk{LD, LL, M}"/>.</summary>
+    void Vectors<LD, LL, M>(nint i, nint end, ulong word) where LD : struct, ILane<LD, double> where LL : struct, ILane<LL, long> where M : struct, IMode;
+}
+
+public partial interface ILane<TSelf, T>
+{
+    /// <summary>
+    /// The lane mask of the <see cref="Count"/> rows from <paramref name="first"/> of a word whose passing rows are the
+    /// bits of <paramref name="rows"/>, for lanes of <typeparamref name="T"/>'s size (1, 2, 4 or 8 bytes: Interleaved's
+    /// <c>Lanes8</c> to <c>Lanes64</c> at this width).
+    /// </summary>
+    static abstract TSelf Rows(ulong rows, int first);
+
+#pragma warning disable CS1591 // each is the Vector512 / Vector256 / Vector128 operation of its name
+    static abstract TSelf AddSaturate(TSelf a, TSelf b);
+    static abstract TSelf SubtractSaturate(TSelf a, TSelf b);
+    static abstract TSelf ShiftLeft(TSelf a, int count);
+    static abstract TSelf ShiftRightLogical(TSelf a, int count);
+    static abstract TSelf ShiftRightArithmetic(TSelf a, int count);
+#pragma warning restore CS1591
+}
+
+public partial struct Lane512<T>
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Lane512<T> Rows(ulong rows, int first) => Unsafe.SizeOf<T>() switch
+    {
+        1 => new(Interleaved.Lanes8In512(rows, first).As<sbyte, T>()),
+        2 => new(Interleaved.Lanes16In512(rows, first).As<short, T>()),
+        4 => new(Interleaved.Lanes32In512(rows, first).As<int, T>()),
+        _ => new(Interleaved.Lanes64In512(rows, first).As<long, T>()),
+    };
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddSaturate(Lane512<T> a, Lane512<T> b) => new(Vector512.AddSaturate(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SubtractSaturate(Lane512<T> a, Lane512<T> b) => new(Vector512.SubtractSaturate(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> ShiftLeft(Lane512<T> a, int count) => new(a.V << count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> ShiftRightLogical(Lane512<T> a, int count) => new(a.V >>> count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> ShiftRightArithmetic(Lane512<T> a, int count) => new(a.V >> count);
+#pragma warning restore CS1591
+}
+
+public partial struct Lane256<T>
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Lane256<T> Rows(ulong rows, int first)
+    {
+        ulong x = rows >> first;
+        switch (Unsafe.SizeOf<T>())
+        {
+            case 1:
+            {
+                var bits = Vector256.Create(LaneRows.Bits8).AsSByte();
+                return new(Vector256.Equals(Vector256.Create(LaneRows.Spread8(x, 0), LaneRows.Spread8(x, 1), LaneRows.Spread8(x, 2), LaneRows.Spread8(x, 3)).AsSByte() & bits, bits).As<sbyte, T>());
+            }
+            case 2:
+            {
+                var bits = Vector256.Create(LaneRows.Bits16).AsInt16();
+                return new(Vector256.Equals(Vector256.Create(LaneRows.Spread16(x, 0), LaneRows.Spread16(x, 1), LaneRows.Spread16(x, 2), LaneRows.Spread16(x, 3)).AsInt16() & bits, bits).As<short, T>());
+            }
+            case 4:
+            {
+                var bits = Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128);
+                return new(Vector256.Equals(Vector256.Create((int)x) & bits, bits).As<int, T>());
+            }
+            default:
+            {
+                var bits = Vector256.Create(1L, 2, 4, 8);
+                return new(Vector256.Equals(Vector256.Create((long)x) & bits, bits).As<long, T>());
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddSaturate(Lane256<T> a, Lane256<T> b) => new(Vector256.AddSaturate(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractSaturate(Lane256<T> a, Lane256<T> b) => new(Vector256.SubtractSaturate(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftLeft(Lane256<T> a, int count) => new(a.V << count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightLogical(Lane256<T> a, int count) => new(a.V >>> count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightArithmetic(Lane256<T> a, int count) => new(a.V >> count);
+#pragma warning restore CS1591
+}
+
+public partial struct Lane128<T>
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Lane128<T> Rows(ulong rows, int first)
+    {
+        ulong x = rows >> first;
+        switch (Unsafe.SizeOf<T>())
+        {
+            case 1:
+            {
+                var bits = Vector128.Create(LaneRows.Bits8).AsSByte();
+                return new(Vector128.Equals(Vector128.Create(LaneRows.Spread8(x, 0), LaneRows.Spread8(x, 1)).AsSByte() & bits, bits).As<sbyte, T>());
+            }
+            case 2:
+            {
+                var bits = Vector128.Create(LaneRows.Bits16).AsInt16();
+                return new(Vector128.Equals(Vector128.Create(LaneRows.Spread16(x, 0), LaneRows.Spread16(x, 1)).AsInt16() & bits, bits).As<short, T>());
+            }
+            case 4:
+            {
+                var bits = Vector128.Create(1, 2, 4, 8);
+                return new(Vector128.Equals(Vector128.Create((int)x) & bits, bits).As<int, T>());
+            }
+            default:
+            {
+                var bits = Vector128.Create(1L, 2);
+                return new(Vector128.Equals(Vector128.Create((long)x) & bits, bits).As<long, T>());
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddSaturate(Lane128<T> a, Lane128<T> b) => new(Vector128.AddSaturate(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractSaturate(Lane128<T> a, Lane128<T> b) => new(Vector128.SubtractSaturate(a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftLeft(Lane128<T> a, int count) => new(a.V << count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightLogical(Lane128<T> a, int count) => new(a.V >>> count);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightArithmetic(Lane128<T> a, int count) => new(a.V >> count);
+#pragma warning restore CS1591
+}
+
+/// <summary>A word's bits spread into lanes of 1 or 2 bytes (<see cref="ILane{TSelf,T}.Rows"/> at 256 and 128 bits): Interleaved's <c>Lanes8</c> / <c>Lanes16</c>.</summary>
+internal static class LaneRows
+{
+    // lane j of a ulong's 16-bit lanes holds bit j; of its bytes, bit j
+    internal const ulong Bits16 = 0x0008_0004_0002_0001UL, Bits8 = 0x8040_2010_0804_0201UL;
+
+    /// <summary>Bits [4k, 4k + 4) of <paramref name="x"/> copied into each 16-bit lane of a ulong.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ulong Spread16(ulong x, int k) => ((x >> (4 * k)) & 0xF) * 0x0001_0001_0001_0001UL;
+
+    /// <summary>Byte <paramref name="k"/> of <paramref name="x"/> copied into each byte of a ulong.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ulong Spread8(ulong x, int k) => ((x >> (8 * k)) & 0xFF) * 0x0101_0101_0101_0101UL;
+}
+
+public static partial class LaneKernel
+{
+    /// <summary>The whole vectors of 1-byte lanes of a run of <paramref name="rows"/> rows (64, 32, 16 rows a vector); returns the first row no vector took.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint Run1<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk1, allows ref struct
+    {
+        nint e128 = Ends(rows, 4, out nint e512, out nint e256); // a vector of bytes holds the rows of four of 4-byte lanes
+        if (e128 != 0) Walk1(job, e512, e256, e128);
+        return e128;
+    }
+
+    /// <summary><see cref="Run1{TJob}"/> with the walks inlined into the caller (<see cref="RunInlined{TJob}"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunInlined1<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk1, allows ref struct
+    {
+        nint e128 = Ends(rows, 4, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        Widths1<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        return e128;
+    }
+
+    /// <summary>A masked word's whole vectors of 1-byte lanes (<see cref="RunMasked{TJob}"/>): at 512 bits one vector is the word.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunMasked1<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk1, allows ref struct
+    {
+        nint e512 = Vector512.IsHardwareAccelerated && rows >= 64 ? rows & ~(nint)63 : 0;
+        nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 32 ? rows - ((rows - e512) & 31) : e512;
+        nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 16 ? rows - ((rows - e256) & 15) : e256;
+        var copy = job;
+        Widths1<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
+        return e128;
+    }
+
+    /// <summary>The whole vectors of 2-byte lanes of a run (32, 16, 8 rows a vector); returns the first row no vector took.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint Run2<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk2, allows ref struct
+    {
+        nint e128 = Ends(rows, 2, out nint e512, out nint e256);
+        if (e128 != 0) Walk2(job, e512, e256, e128);
+        return e128;
+    }
+
+    /// <summary><see cref="Run2{TJob}"/> with the walks inlined into the caller.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunInlined2<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk2, allows ref struct
+    {
+        nint e128 = Ends(rows, 2, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        Widths2<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        return e128;
+    }
+
+    /// <summary>A masked word's whole vectors of 2-byte lanes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunMasked2<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk2, allows ref struct
+    {
+        nint e512 = Vector512.IsHardwareAccelerated && rows >= 32 ? rows & ~(nint)31 : 0;
+        nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 16 ? rows - ((rows - e512) & 15) : e512;
+        nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 8 ? rows - ((rows - e256) & 7) : e256;
+        var copy = job;
+        Widths2<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
+        return e128;
+    }
+
+    /// <summary>The whole vectors of 8-byte lanes of a run (8, 4, 2 rows a vector); returns the first row no vector took.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint Run8<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        nint e128 = Ends8(rows, out nint e512, out nint e256);
+        if (e128 != 0) Walk8(job, e512, e256, e128);
+        return e128;
+    }
+
+    /// <summary><see cref="Run8{TJob}"/> with the walks inlined into the caller.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunInlined8<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        nint e128 = Ends8(rows, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        Widths8<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        return e128;
+    }
+
+    /// <summary>A masked word's whole vectors of 8-byte lanes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunMasked8<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        nint e512 = Vector512.IsHardwareAccelerated && rows >= 8 ? rows & ~(nint)7 : 0;
+        nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 4 ? rows - ((rows - e512) & 3) : e512;
+        nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 2 ? rows - ((rows - e256) & 1) : e256;
+        var copy = job;
+        Widths8<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
+        return e128;
+    }
+
+    /// <summary>
+    /// The lanes a vector of rows from <paramref name="i"/> writes, for lanes of any size (<see cref="ILane{TSelf,T}.Rows"/>):
+    /// every lane, or those of the rows of <paramref name="pass"/>; false when none passes (<see cref="Lanes{LI, M}"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool LanesOf<L, T, M>(ulong pass, nint i, out L lanes) where L : struct, ILane<L, T> where T : unmanaged where M : struct, IMode
+    {
+        lanes = default;
+        if (typeof(M) != typeof(PassingRows)) return true;
+        lanes = L.Rows(pass, (int)i);
+        return !L.IsZero(lanes);
+    }
+
+    /// <summary>The walk of 1-byte lanes in its two forms, picked by width (<see cref="Forms{TJob, LF, LI, LL, M}"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Forms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
+        where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode
+    {
+        if (typeof(LB) == typeof(Lane512<byte>)) job.Trees<LB, LSB, M>(i, end, word);
+        else job.Vectors<LB, LSB, M>(i, end, word);
+    }
+
+    /// <summary>The walk of 2-byte lanes in its two forms, picked by width.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Forms2<TJob, LUS, LS, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms2, allows ref struct
+        where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode
+    {
+        if (typeof(LUS) == typeof(Lane512<ushort>)) job.Trees<LUS, LS, M>(i, end, word);
+        else job.Vectors<LUS, LS, M>(i, end, word);
+    }
+
+    /// <summary>The walk of 8-byte lanes in its two forms, picked by width.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Forms8<TJob, LD, LL, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms8, allows ref struct
+        where LD : struct, ILane<LD, double> where LL : struct, ILane<LL, long> where M : struct, IMode
+    {
+        if (typeof(LD) == typeof(Lane512<double>)) job.Trees<LD, LL, M>(i, end, word);
+        else job.Vectors<LD, LL, M>(i, end, word);
+    }
+
+    // Ends of 8-byte lanes: 8, 4 and 2 rows a vector.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static nint Ends8(nint rows, out nint e512, out nint e256)
+    {
+        e512 = Vector512.IsHardwareAccelerated && rows >= 8 ? rows & ~(nint)7 : 0;
+        e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 4 ? rows - ((rows - e512) & 3) : e512;
+        return Vector128.IsHardwareAccelerated && rows - e256 >= 2 ? rows - ((rows - e256) & 1) : e256;
+    }
+
+    // a whole run's walks, one call per run (Walk's reasons)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Walk1<TJob>(TJob copy, nint e512, nint e256, nint e128) where TJob : struct, ILaneWalk1, allows ref struct =>
+        Widths1<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Walk2<TJob>(TJob copy, nint e512, nint e256, nint e128) where TJob : struct, ILaneWalk2, allows ref struct =>
+        Widths2<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Walk8<TJob>(TJob copy, nint e512, nint e256, nint e128) where TJob : struct, ILaneWalk8, allows ref struct =>
+        Widths8<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Widths1<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
+        where TJob : struct, ILaneWalk1, allows ref struct where M : struct, IMode
+    {
+        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<byte>, Lane512<sbyte>, M>(0, e512, pass);
+        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<byte>, Lane256<sbyte>, M>(e512, e256, pass);
+        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<byte>, Lane128<sbyte>, M>(e256, e128, pass);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Widths2<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
+        where TJob : struct, ILaneWalk2, allows ref struct where M : struct, IMode
+    {
+        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<ushort>, Lane512<short>, M>(0, e512, pass);
+        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<ushort>, Lane256<short>, M>(e512, e256, pass);
+        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<ushort>, Lane128<short>, M>(e256, e128, pass);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Widths8<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
+        where TJob : struct, ILaneWalk8, allows ref struct where M : struct, IMode
+    {
+        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<double>, Lane512<long>, M>(0, e512, pass);
+        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<double>, Lane256<long>, M>(e512, e256, pass);
+        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<double>, Lane128<long>, M>(e256, e128, pass);
+    }
+}
