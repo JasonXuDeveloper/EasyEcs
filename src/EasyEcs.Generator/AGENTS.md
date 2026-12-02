@@ -431,7 +431,17 @@ A [ForEach] job's vector loop is Core's lane kernel (`LaneKernel`, one `Walk` wr
 512 -> 256 -> 128 Core's) exactly when `SystemGenerator.LaneStepOf` returns a step; it reads only the `Kernel.Code` the
 method's body produced, so no symbol is bound again. A job is flat when:
 
-- its lanes are 4 bytes, float or int (`Size` 4, every loaded, stored or broadcast lane `float` or `int`);
+- its lanes are 4 bytes, float or int (`Size` 4, every loaded, stored or broadcast lane `float` or `int`, and `long`
+  where an int column widens into a long one, Accrue's two loads at `i` and `i + LL.Count`, a whole run only: a masked
+  word's widened pass `__pw` keeps its loops), or of one other size (shape 8, `LaneStep.Size`): byte and sbyte lanes
+  (`ILaneWalk1`, `LB` / `LSB`, masks sbyte), ushort and short (`ILaneWalk2`, `LUS` / `LS`), double and long
+  (`ILaneWalk8`, `LD` / `LL`), Core's `Run1` / `Run2` / `Run8` and their Inlined / Masked forms, the walk's loop in steps
+  of the lane type the size drives (`LB.Count`), a masked word's passing lanes `LaneKernel.LanesOf` cast to each lane
+  type the step names (`passB`); Kernel.Narrow's operations as lane members (`AddSaturate`, `SubtractSaturate`,
+  `ShiftLeft`, `ShiftRightLogical`, `ShiftRightArithmetic`), comparisons of any lane type the size holds (an untyped
+  `V.GreaterThan(x, y)` typed by its operand). Lanes of another size than 4 take no reduction and no flat loop, and an
+  interleaved component of 8-byte fields keeps its loops (the lane members' 8-byte branches read Interleaved's tables
+  inside the loop: shape 7's in-loop loads);
 - it is the row loop of components of one field each (not `FlatOnly`), or a flat loop over several fields alike
   (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`), or the row loop of components of several fields
   used apart (`Interleaves`, shape 7: Interleaved's loads and stores as `LF.Load2`-`4` / `Store2`-`4` of the column's
