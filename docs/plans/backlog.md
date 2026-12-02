@@ -369,11 +369,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       at 0 B; faster Paint (-8..-14 %, SSE -17..-18 %), BrightenHoles (-24..-35 %), Brighten under SSE (-9..-26 %); no row
       slower. Gate green (build 0 warnings, full suite net10.0 / net11.0, the vector classes under the three width
       settings, inlining.sh: base's BrakeForced under SSE only, agents.sh).
-      **Next (owner, L48):** shape 9 values of 16, 32, 64 bytes as whole lanes (users'
-      unmanaged structs, Vector2/3/4 of Kernel.Struct, the components Kernel.Wide gathers: copies, selects and equality
-      on the whole value, fields through shape 7's members, Tables64 for 8-byte fields); then quotients and conversions
-      (Ratio, Quantize, HuntWalk, Aoi), kept rows (Lowest, FindNearest), masked-word reductions, masks combined over
-      interleaved fields.
+      **Shape 9, values of 16, 32 and 64 bytes** (branch `feat-lane-shapes-structs`; not merged): components of 8-byte
+      fields used apart over the lane kernel (`Shuffle` returns `Interleaved.Tables64`'s index vectors for 8-byte lanes,
+      `Load2-4` / `Store2-4` at 512 bits an 8-byte branch, runners `RunInterleaved8` / `RunInterleavedInlined8` /
+      `RunInterleavedMasked8`), `ILane.FusedMultiplyAdd`, `MinConstant` / `MaxConstant` over double; side item: a
+      difference under a comparison as `SubtractWhere*` over 4-byte lanes too (Cycle, Vitals' Decay). Moved: Travel
+      (whole runs and masked words), Cycle's whole runs, Decay. Kept, with causes (lane-kernel.md "Shape 9"): Kernel.Wide's
+      six gathers (index vectors per width, no one walk body; the AVX2 form gated to heavy math while the kernel adds the
+      narrower widths; the emitted text is already the permute tree). Whole values copied, selected or compared (a
+      Vector3 / Vector4 `==`, a struct of 5-16 fields copied) are scalar in Kernel before the lane kernel is asked: a new
+      form (one row a lane), the owner's call (hand-back). A/B (`$S/shapes9/ab/bdn.txt`, `rr.txt`): every row at 0 B;
+      faster TravelGenerated (-12..-36 %), CycleGenerated 1,000 (-9..-13 %), Cycle under SSE (-17..-21 %); no row slower.
+      Gate green (build 0 warnings, full suite net10.0 / net11.0, the vector classes under the three width settings,
+      inlining.sh: base's BrakeForced under SSE only, agents.sh).
+      **Next (owner, L48):** whole values as lanes if the owner takes it (hand-back of shape 9); then quotients and
+      conversions (Ratio, Quantize, HuntWalk, Aoi), kept rows (Lowest, FindNearest), masked-word reductions, masks
+      combined over interleaved fields.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
