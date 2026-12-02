@@ -1283,6 +1283,140 @@ its budgets (the walks' `global::EasyEcs.LaneShuffle`, `Avx2` and `AdvSimd` are 
 project's generated text (SystemGenerator) 2,907,408 -> 2,855,965 bytes; Slices' Think file 8,756 -> 5,967 bytes.
 ARM64 (the 128-bit width through NEON's LD2-4) is untested here: the owner's M4 runs.
 
+### Shape 8: every primitive lane size a vector holds (branch feat-lane-shapes-sizes)
+
+**The census** (`$S/shapes8/gen-diag`, a probe in each job's emitted loops naming why the kernel refused them, at
+28b87516; reverted): the benchmark project's jobs of lanes other than 4 bytes are Kernel.Narrow's byte jobs (Flags'
+Rage, Wake and Paint; VectorForms' MaskedNarrow, MaybeNarrow and MarkNarrow; KernelBenchmark's Brighten; TileSystems'
+Sleep), one job of long lanes beside int ones (KernelBenchmark's Accrue: `Balance += Ticks * 3L`, Kernel.Pairs' two
+long vectors per int vector), and one of 8-byte fields interleaved (Travel: three doubles). No job of short / ushort,
+of flat double / long lanes or of a float sum into a double exists there; the tests' `LaneSizeSystem` covers each
+size (Pile and Bend over ushort and short, Ebb and Roll over double and long).
+
+**The form.** Core (`LaneKernel.Sizes.cs`): a walk interface per size, `ILaneWalk1.Walk<LB, LSB, M>` (byte lanes and
+sbyte lanes: the signed values and the masks of Kernel.Narrow), `ILaneWalk2.Walk<LUS, LS, M>`,
+`ILaneWalk8.Walk<LD, LL, M>`, their two-form `ILaneForms1 / 2 / 8` (shape 6's trees and vectors), and runners
+`Run1 / RunInlined1 / RunMasked1` (and 2, 8): the same chain 512 -> 256 -> 128, each width's ends at its vector's rows
+of that size (a byte vector is 64 rows at 512 bits, so a masked word is one vector), the 4-byte `Ends` reused for 1 and
+2 bytes (`fields` 4 and 2: 16 * 4 = 64 rows). New interfaces and runners, not a type parameter more on
+`ILaneWalk4` or a flag of `Run`: shape 5 found that one parameter more in `Ends` moved every flat runner's prologue
+and a loop's alignment. A long column beside int ones needs no new walk: `ILaneWalk4` already carries `LL` (shape 3's
+widened sums), so Accrue is a 4-byte walk whose long column loads at `i` and `i + LL.Count`. `ILane` gains `Rows` (a
+word's passing rows as lanes of `T`'s size: Interleaved's `Lanes8In512` ... `Lanes64In512` at 512 bits, a spread of
+the word's bytes or nibbles and a compare at 256 / 128), `AddSaturate`, `SubtractSaturate`, `ShiftLeft`,
+`ShiftRightLogical`, `ShiftRightArithmetic` (Kernel.Narrow's operations), and `SubtractWhereEqual` /
+`SubtractWhereGreaterThan` (below); `LaneKernel.LanesOf<L, T, M>` is `Lanes<LI, M>` for any lane. The generator
+(`LaneStep.Size`): `StepText` maps each lane type to its lane struct (`LB`, `LSB`, `LUS`, `LS`, `LD`, `LL`), masks to
+the size's signed type, an untyped comparison (a bool field's `GreaterThan(load, Zero)`) to its operand's type, and a
+masked word's passing lanes to each lane type the step names (`passB`).
+
+**What was slower first, and why** (Tier1, `$S/shapes8/asm`):
+- **A difference under a comparison blended.** Brighten (`if (lum > 250) lum -= glow`), short runs (`quick.sh`,
+  in-process): 1,000 rows 36.6 -> 39.4 ns, 100,000 2,666 -> 2,934 ns. Kernel.Narrow writes the difference on a line
+  of its own (`var __w8 = __c1_0 - __c2_0;`) and selects it; through `SelectGreaterThan` the difference reaches the
+  select as an argument's temporary, so the loop was `vpsubb; vpblendmb {k1}` where base's emitted loop subtracts
+  under the mask, `vpsubb zmm2 {k1}` (`asm/br-*-masked.asm`: one instruction more in an 8-instruction loop). Shape 3
+  had found the same for a sum (`AddWhereEqual`). The fix is the same member for a difference: `SubtractWhereEqual` /
+  `SubtractWhereGreaterThan`, the step's local folded in when it is read there alone (its line then gone). The loop
+  is base's instruction for instruction (`asm/br2-head.asm`), 36.9 ns and 2,601 ns in the same short run. Below 512
+  bits the select was still one more: `ConditionalSelect` at 128 bits is a `vpblendvb` (2 uops) followed by the masked
+  word's `Keep`, where the emitted loop joins the comparison to the pass mask and blends once. BrightenHoles under
+  `DOTNET_EnableAVX2=0` was +3..+14 % in all three rounds of the final A/B (`ab/fin2.txt`). At 128 and 256 bits the
+  members are now `acc - (value & mask)`: the loop is base's instruction for instruction (`asm/sbn2-head.asm`), and in
+  the rerun (`ab/rr3.txt`) BrightenHoles under SSE is level and Brighten's whole runs 9-26 % faster than the emitted
+  loops. Written for
+  the new lane sizes only: the 4-byte steps' text is unchanged by this shape (a difference under a comparison over
+  4-byte lanes is a later A/B of its own).
+- **A narrow literal read from the job.** Wake (`alert.Value && nerve.Value != 0`), the first A/B: +11..+24 % at
+  default widths, +18..+21 % under `DOTNET_EnableAVX2=0`. Kernel.Narrow hoists the zero as a uniform,
+  `var __u0 = V.Create<byte>(unchecked((byte)(0)))`, and the walk read it from its struct
+  (`LB.Create(this.__u0)`): the emitted loop broadcasts the literal in place, so the JIT folds `x != 0` into a test
+  (`vptestnmb`) where the walk compared against a broadcast register (`vpcmpeqb`), one instruction more in Wake's loop
+  and a broadcast more per width (`asm/w3-*.asm`, `w4-head.asm`). A uniform whose value is a literal of no sign is now a
+  constant `__kN` of the walk (`UniformLiteral`; a negative one stays a uniform, since Tidy reads `(byte)-3` as a
+  parenthesized type). Brighten's two unused uniforms (`2`, `255`, left by Body.Prune) went with it. Written for the
+  new lane sizes only; 4-byte uniforms are never narrow literals.
+- **A masked word's step never compared equal.** The masked step is the whole run's with `Keep<M>(pass, new, old)`
+  around each write, and `Unkept` strips those to compare. It split Keep's arguments at every comma at depth 1,
+  including a type argument list's (`LUS.As<LS, short>(__w2)`), so a step whose kept value is a cast never matched and
+  its masked words kept their loops. Bend (short lanes) showed it. `Unkept` now skips commas inside `<...>` for
+  lanes of another size than 4. Over 4-byte lanes it does not: Grade (`LI.As<LF, float>` in its kept value) had the
+  same mismatch since shape 6, and with it fixed its masked words walked, 1.14-1.18x the emitted loops under
+  `DOTNET_EnableAVX2=0` in the rerun (`GradeHoles` 1,000 and 100,000 rows): the masked walk's six broadcasts and its
+  `Keep` blends outgrew SSE's 16 registers (four constants spilled to the stack, `asm/sg-head.asm`) and its column
+  refs were read again each vector. Grade's masked words keep their loops, as at base.
+- **A negated mask.** Wake (`fear > nerve || alert && nerve != 0`) stayed 1.07-1.16x at default widths and 1.21-1.22x
+  under SSE after the constant above, and Rage (`else if`) 1.18-1.21x under SSE: `m & ~n` through the lane structs'
+  temporaries is `pcmpeqd` (all ones), `pxor`, `pand` where the emitted loop has one `pandn` (`asm/sw-*.asm`), and
+  at 512 bits Wake's `a | b & ~c` is a `vptestnmb`, a `vpternlogd` NOT, an and and an or where the emitted loop
+  folds the three into one `vpternlogd` (`w4-head.asm`). The importer forms and-not and ternary logic only within
+  one tree, and each lane operation's result is a struct temporary. A step of lanes other than 4 bytes that negates
+  a mask in either form keeps its loops (`LaneStepOfRows`); an `AndNot` member written by the generator would need
+  each operand's lane type, which the step's text does not carry (a later shape, with its A/B).
+
+- **A masked word's ends.** MaskedNarrow (a saturating sum under a masked word) stayed 1.04-1.08x in all six rerun
+  rounds at default widths: a masked word is at most 64 rows, one 512-bit vector of bytes, and `RunMasked1` computed
+  the three widths' ends for each word, 17 instructions where the emitted loop's guard is 5 (`asm/dm-*.asm`), against
+  a step of 5. With the ends of a whole word given as 64 (`WordEnds`) the prologue was the loop's, but the 256 and
+  128-bit walks' checks after it stayed (`asm/dm2-head.asm`, 5 instructions in ~60), 1.03-1.06x in the final A/B. A
+  whole word (64 rows) at 512 bits is whole vectors at every lane size, so `RunMasked1 / 2 / 8` now walk it alone at
+  512 bits and return; `WordEnds` computes the other words' ends. In two in-process runs (`dm3a`, `dm3b`)
+  MaskedNarrow went 13.92 -> 12.70 us and 13.53 -> 12.45 us, and BrightenHoles 496.5 -> 331.3 ns at 1,000 rows and
+  50,774 -> 32,247 ns at 100,000 rows (`bh3`).
+
+**What moved** (the benchmark project's generated text against base's, `$S/shapes8/gen-base` / `gen-head5`): Flags'
+Paint (a bool read, a shift; whole runs and masked words), VectorForms' MaskedNarrow (a saturating sum, whole runs
+and masked words), KernelBenchmark's Brighten (whole runs and masked words: `BrightenHoles`, new) and Accrue (whole
+runs: a long column in a 4-byte walk). Every other job's text is byte for byte base's.
+
+**What stays, and why:** Wake and Rage (a negated mask, above), Grade's masked words (above), MaybeNarrow (a `Maybe<T>` of byte lanes: `SelectPassing` is written over 4-byte presence,
+`Lanes32`; a byte form is a member more, no job measured it), MarkNarrow and TileSystems' Sleep (marked rows: no lane
+job takes structural changes), Accrue's masked words (the pass widened, `__pw_0 = WidenLower(__pass)`: no lane form),
+Travel (8-byte fields interleaved: the lane members' 8-byte branches call Interleaved's own forms, its `Tables64`
+read inside the loop, shape 7's in-loop loads; the generator refuses them before it reaches them), reductions and
+flat loops of lanes other than 4 bytes (no job; `LaneStepOfRows` returns null for them), a float sum into a double
+(no job; it would need `LD` in a 4-byte walk, an interface of its own).
+
+**What shape 9 can build on.** The walk per size is the pattern for whole values of 16 / 32 / 64 bytes: a value read
+whole (a copy, a select, an equality) is a lane of the vector's width, one row a lane, so `ILane.Rows` over its size
+and an `ILaneWalk16` (and 32, 64) with the runners' ends at 4 / 2 / 1 rows a vector follow the same form; `LanesOf`
+already takes any lane. Its fields through shape 7's `LoadN` / `StoreN` over 8-byte lanes need `Shuffle(table)` to
+return `Tables64`'s vectors where `Unsafe.SizeOf<T>() == 8`, then the generator can lift its refusal of 8-byte
+interleaved fields.
+
+**A/B** (`$S/shapes8/ab/ab.sh`, base 28b87516 with the two new benchmarks, head this branch; order alternating;
+default and `DOTNET_EnableAVX2=0`). The first run (`ab/bdn.txt`, every lane-kernel class) and its six-round rerun
+(`ab/rr.txt`) found the causes above. The final code was run three rounds over FlagLanesBenchmark's vector rows,
+KernelBenchmark's Brighten, Accrue and Grade rows, VectorFormsBenchmark.Vector, BattleServerBenchmark and
+WorldSimulationBenchmark (`ab/fin2.txt`), and the rows leaning slower there (Brighten's, GradeScalar, VectorForms.Vector,
+WorldSimulation) were rerun alone for six rounds after the SubtractWhere fix (`ab/rr3.txt`). Every row is at 0 B.
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX2=0` |
+|---|---|---|
+| FlagLanes BoolReadVector 100,000 (Paint) | -7.6 / -8.8 / -13.6 % | -16.5 / -17.6 / -18.1 % |
+| BrightenHolesGenerated 1,000 | -23.8 .. -31.0 % (6 rounds) | level (-4.6 .. +7.3, spread 9.0) |
+| BrightenHolesGenerated 100,000 | -28.3 .. -34.8 % (6 rounds) | level (-9.9 .. +3.8, spread 8.4) |
+| BrightenGenerated 1,000 / 100,000 | level | -8.5 .. -13.2 % / -19.7 .. -26.4 % (6 rounds) |
+| VectorForms MaskedNarrow | level (-6.4 .. +0.8) | level (-1.5 .. +6.4, every round under the bar but one) |
+| AccrueGenerated 1,000 / 100,000 | level | level |
+| Grade, GradeHoles, BoolVector, EnumVector, MarkNarrow, MaybeNarrow | level | level |
+| WorldSimulation 10,000 / 100,000, BattleServer | level (text unchanged) | level |
+
+No row is slower (each round past max(3 %, the base's spread)). WorldSimulation 10,000 at default widths leaned
++1.1 .. +8.8 % over the six rounds with its text unchanged (no lane job of another size runs in it).
+
+**Proof.** LaneSizesTests' JobsOfEveryLaneSizeMatchTheMethodBitForBit (Fade: a saturating sum; Shade: a shift, a
+saturating sum and a difference under a comparison; Rage: masks combined over byte lanes; Sway: sbyte lanes beside
+byte ones; Pile and Bend: ushort and short lanes; Accrue: an int column widened into longs; Ebb and Roll: double and
+long lanes) against SimdMode.Off at every length to 140, 255, 1,000, 1,021, three updates, masked words too;
+JobsOfEveryLaneSizeTakeTheLaneKernel reads the schedule; RowsAreTheLanesOfTheRowsOfAWord checks `ILane.Rows` against
+the word's bits at each width and lane size. GeneratorTests' ByteSaturationIdiomsAreTheSaturatingForms,
+QualifyingMethodsGetAVectorLoop and ASelectUnderOneComparisonIsTheFusedMember read the walks. Gate on the final code: Release build 0 warnings; the full suite on net10.0
+and net11.0 (5,291 passed, 17 skipped); the vector-loop classes under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0` and
+`DOTNET_EnableHWIntrinsic=0` on both runtimes; `inlining.sh` (KernelBenchmark, WorldSimulation, BattleServer,
+MultiWorld, Fusion, LookupGather, FlagLanes, VectorForms): every job inlined at default widths, and under
+`DOTNET_EnableAVX2=0` only base's BrakeForcedJob45 `__Loop256` (too many locals); `tools/agents.sh --check`.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

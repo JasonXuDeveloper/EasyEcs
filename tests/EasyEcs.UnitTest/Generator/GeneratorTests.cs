@@ -404,8 +404,9 @@ public class GeneratorTests
         // A flat job is one step over Core's lane kernel (SystemGenerator.Lanes.cs), its widths Core's; any other shape
         // gets its loops per width: Vector512 first where the hardware runs it, then Vector<T> for the rows left.
         // (a component of several fields used apart: the kernel on Interleaved's widths, RunInterleaved, shape 7)
-        bool kernel = generated.Contains("ILaneWalk4.Walk<LF, LI, LL, M>(nint i, nint end, ulong word)") && (generated.Contains("LaneKernel.Run(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInlined(ref __lanes, rows)")
-            || generated.Contains("LaneKernel.RunInterleaved(ref __lanes, rows)") || generated.Contains("LaneKernel.RunInterleavedInlined(ref __lanes, rows)"));
+        // (lanes of 1, 2 or 8 bytes: a walk per size, ILaneWalk1 / 2 / 8 and Run1 / 2 / 8, shape 8)
+        bool kernel = System.Text.RegularExpressions.Regex.IsMatch(generated, @"ILaneWalk[1248]\.Walk<\w+, \w+(?:, \w+)?, M>\(nint i, nint end, ulong word\)")
+            && System.Text.RegularExpressions.Regex.IsMatch(generated, @"LaneKernel\.Run(?:Inlined|Interleaved|InterleavedInlined)?[128]?\(ref __lanes, rows\)");
         Assert.That(kernel || generated.Contains("for (nint last = rows - __Vec_"), Is.EqualTo(vectorized), generated);
         if (!kernel)
         {
@@ -947,7 +948,8 @@ public class GeneratorTests
     }
 
     // Narrow lanes: a byte sum brought back into range by Math.Min is AddSaturate, a difference raised to 0 by Math.Max is
-    // SubtractSaturate, a wrapping sum stays the lanes' own +, and the masked words run the method on their passing rows.
+    // SubtractSaturate, a wrapping sum stays the lanes' own +, over the lane kernel's byte lanes (shape 8), the masked
+    // words' passing lanes a word's bits as byte lanes (LaneKernel.LanesOf).
     [Test]
     public void ByteSaturationIdiomsAreTheSaturatingForms()
     {
@@ -956,13 +958,12 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("__Vec.SubtractSaturate(__c1_0, __c2_0)")
-            .And.Contain("__V512.AddSaturate(")
+        Assert.That(generated, Does.Contain("ILaneWalk1.Walk<LB, LSB, M>")
+            .And.Contain("LB.SubtractSaturate(__c1_0, __c2_0)")
+            .And.Contain("LB.AddSaturate(__c1_0, __c2_0)")
             .And.Contain("__c1_0 + __c2_0")
-            .And.Contain("Interleaved.Lanes8"), generated); // masked words of byte lanes: a word's bits as lanes
-        // the masked Execute: the vector loop over the word, its passing rows as lanes
-        string masked = generated.Substring(generated.IndexOf("ulong pass,", System.StringComparison.Ordinal));
-        Assert.That(masked, Does.Contain("Lanes8"), generated);
+            .And.Contain("LaneKernel.LanesOf<LSB, sbyte, M>(word, i, out var pass)")
+            .And.Contain("LaneKernel.RunMasked1(ref __lanes, pass, rows)"), generated); // masked words of byte lanes: a word's bits as lanes
     }
 
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping

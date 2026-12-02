@@ -3891,6 +3891,15 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       interleaved fields (the trees' blends on the permutes' port), and why a system's fused methods share one walk's
       budget (Vitals: the runner past the JIT's 512 locals). No changelog line of its own unless the A/B shows a win
       (lane-kernel.md, "Shape 7").
+- [ ] **Shape 8, every primitive lane size a vector holds** (branch feat-lane-shapes-sizes): the vector-loop guide
+      page says a job over byte, sbyte, short, ushort, double or long columns (Kernel.Narrow's saturating sums, shifts
+      and masks, a long column beside int ones) runs at 512 / 256 / 128 bits like a 4-byte one, and what keeps its
+      emitted loops: a reduction or a flat loop of lanes other than 4 bytes, an optional of byte lanes, marked rows,
+      a masked word of a widened column, 8-byte fields interleaved, a mask negated over lanes other than 4 bytes. The decision record of the lane kernel names why
+      each size is its own walk interface and runner (one type parameter more moved every runner's prologue, shape 5)
+      and why a difference under a comparison is one member (`SubtractWhere*`: the select of a separate difference
+      was a blend more than the emitted loop's masked subtract). No changelog line of its own unless the A/B shows a
+      win (lane-kernel.md, "Shape 8").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

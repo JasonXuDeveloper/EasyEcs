@@ -350,9 +350,26 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       classes under the three width settings, inlining.sh: every job inlined but base's BrakeForced under SSE, agents.sh,
       build 0 warnings). For shapes 8 and 9 (owner L48): the members are generic over T and their index vectors named by
       operation and field count; Interleaved's Tables64 holds the same set for 8-byte lanes.
-      **Next (owner, L48):** shape 8 every primitive lane size a vector holds (1, 2, 4, 8 bytes: Kernel.Narrow's byte /
-      short lanes, double and long (Accrue), and jobs of two sizes such as a float sum into a double; a walk per size,
-      `ILaneStep4`'s general `Step<L1, L2, L4, L8, LF, LD>`); shape 9 values of 16, 32, 64 bytes as whole lanes (users'
+      **Shape 8, every primitive lane size a vector holds** (branch `feat-lane-shapes-sizes`; not merged): a walk per
+      size (`ILaneWalk1<LB, LSB, M>`, `ILaneWalk2<LUS, LS, M>`, `ILaneWalk8<LD, LL, M>`, their `ILaneForms`, runners
+      `Run1` / `RunInlined1` / `RunMasked1` and 2, 8: new types, not a parameter more on the 4-byte ones, shape 5's
+      prologue cost), `ILane.Rows` (a word's rows as lanes of any size), Kernel.Narrow's operations as lane members
+      (saturating sums, shifts), `SubtractWhereEqual` / `SubtractWhereGreaterThan` (a difference under a comparison as
+      its fused member: through a select it was `vpsubb; vpblendmb` against base's masked `vpsubb`, Brighten +8-10 %;
+      below 512 bits `acc - (value & mask)`, a `vpblendvb` less, BrightenHoles under SSE +3..+14 % before),
+      `Unkept` skipping a type argument's commas over other sizes (Bend's masked words), a narrow literal uniform as a
+      constant of the walk (read from the job, `x != 0` was no test: Wake +11..+24 %), a whole masked word walked
+      alone at 512 bits (`RunMasked*`; the ends of three widths each word were MaskedNarrow's +4..+8 %). Moved: Flags' Paint; VectorForms'
+      MaskedNarrow; Brighten (and its masked words); Accrue's whole runs (a long column in a 4-byte walk). Kept, with
+      causes (lane-kernel.md "Shape 8"): Wake and Rage (a negated mask: no and-not or ternary logic through the lane
+      structs' temporaries, 1.1-1.2x), Grade's masked words (SSE spills, 1.14-1.18x), MaybeNarrow (`SelectPassing` over
+      4-byte presence), MarkNarrow and Sleep (marked rows), Accrue's masked words (a widened pass), Travel (8-byte fields
+      interleaved: Tables64 read in the loop), reductions
+      and flat loops of other sizes and a float sum into a double (no job). A/B (`$S/shapes8/ab/fin2.txt`, `rr3.txt`): every row
+      at 0 B; faster Paint (-8..-14 %, SSE -17..-18 %), BrightenHoles (-24..-35 %), Brighten under SSE (-9..-26 %); no row
+      slower. Gate green (build 0 warnings, full suite net10.0 / net11.0, the vector classes under the three width
+      settings, inlining.sh: base's BrakeForced under SSE only, agents.sh).
+      **Next (owner, L48):** shape 9 values of 16, 32, 64 bytes as whole lanes (users'
       unmanaged structs, Vector2/3/4 of Kernel.Struct, the components Kernel.Wide gathers: copies, selects and equality
       on the whole value, fields through shape 7's members, Tables64 for 8-byte fields); then quotients and conversions
       (Ratio, Quantize, HuntWalk, Aoi), kept rows (Lowest, FindNearest), masked-word reductions, masks combined over

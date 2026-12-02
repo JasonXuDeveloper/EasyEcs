@@ -49,7 +49,9 @@ sealed class Inlining : EventListener
         // fit the runner's locals and budget at each of its call sites: lane-kernel.md, package F, "The call per run").
         if (owner.StartsWith("EasyEcs.Lane512", StringComparison.Ordinal) || owner.StartsWith("EasyEcs.Lane256", StringComparison.Ordinal)
             || owner.StartsWith("EasyEcs.Lane128", StringComparison.Ordinal) || name.EndsWith("ILaneWalk4.Walk", StringComparison.Ordinal)
-            || owner == "EasyEcs.LaneKernel" && name is not ("Walk" or "WalkInterleaved" or "WalkInterleaved256")) // the NoInlining walks of a whole run (LaneKernel.Run, RunInterleaved)
+            || name.EndsWith("ILaneWalk1.Walk", StringComparison.Ordinal) || name.EndsWith("ILaneWalk2.Walk", StringComparison.Ordinal)
+            || name.EndsWith("ILaneWalk8.Walk", StringComparison.Ordinal)
+            || owner == "EasyEcs.LaneKernel" && name is not ("Walk" or "Walk1" or "Walk2" or "Walk8" or "WalkInterleaved" or "WalkInterleaved256")) // the NoInlining walks of a whole run (LaneKernel.Run, Run1 / 2 / 8, RunInterleaved)
         {
             Failed.TryAdd($"{Get("MethodBeingCompiledName")} <- {owner}::{name}: {Get("FailReason")}", true);
             return;

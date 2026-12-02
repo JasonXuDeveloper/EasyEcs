@@ -1,0 +1,188 @@
+using System;
+using System.Linq;
+using NUnit.Framework;
+
+namespace EasyEcs.UnitTest;
+
+public record struct Hue(byte Value) : IComponent;
+public record struct Dim(byte Value) : IComponent;
+public record struct Tilt(sbyte Value) : IComponent;
+public record struct Heap(ushort Value) : IComponent;
+public record struct Haul(ushort Value) : IComponent;
+public record struct Lean(short Value) : IComponent;
+public record struct Fund(long Value) : IComponent;
+public record struct Grain(int Value) : IComponent;
+public record struct Tide(double Value) : IComponent;
+public record struct Swell(double Value) : IComponent;
+public record struct Wave(long Value) : IComponent;
+
+/// <summary>
+/// Jobs of every lane size a vector holds besides 4 bytes (lane-kernel.md, "Shape 8"): byte, sbyte, ushort and short
+/// lanes (Kernel.Narrow's forms: a saturating add, a shift, comparisons, selects under masks combined), double and long
+/// lanes, and long lanes beside int ones (an int column widened into a long one).
+/// </summary>
+[EcsSystem]
+public ref struct LaneSizeSystem
+{
+    [ForEach] static void Fade(ref Hue h, in Dim d) => h = new Hue((byte)Math.Min(h.Value + d.Value, 255));
+    [ForEach] static void Shade(ref Hue h, in Dim d)
+    {
+        h.Value = (byte)Math.Min(h.Value + (d.Value >> 2), 255);
+        if (h.Value > 250) h.Value = (byte)(h.Value - d.Value);
+    }
+    [ForEach] static void Rage(ref Hue h, in Dim d, in Tilt t)
+    {
+        if (d.Value > (byte)t.Value && h.Value < 2) h.Value = 2;
+    }
+    [ForEach] static void Sway(ref Tilt t, in Dim d) { if (t.Value < -3) t.Value = (sbyte)(t.Value + (sbyte)(d.Value & 7)); }
+    [ForEach] static void Pile(ref Heap h, in Haul l)
+    {
+        h.Value = (ushort)(h.Value + l.Value * 3);
+        if (h.Value > 60000) h.Value = l.Value;
+    }
+    [ForEach] static void Bend(ref Lean l, in Haul h) => l.Value = (short)(l.Value - (short)(h.Value >> 3));
+    [ForEach] static void Accrue(ref Fund f, in Grain g) => f.Value += g.Value * 3L;
+    [ForEach] static void Ebb(ref Tide t, in Swell s) => t.Value = t.Value * 0.5 + s.Value;
+    [ForEach] static void Roll(ref Wave w, in Fund f) => w.Value = (w.Value * 3 + f.Value) ^ 7;
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneSizeRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Fade(ref Hue h, in Dim d) => h = new Hue((byte)Math.Min(h.Value + d.Value, 255));
+    [ForEach(SimdMode = SimdMode.Off)] static void Shade(ref Hue h, in Dim d)
+    {
+        h.Value = (byte)Math.Min(h.Value + (d.Value >> 2), 255);
+        if (h.Value > 250) h.Value = (byte)(h.Value - d.Value);
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Rage(ref Hue h, in Dim d, in Tilt t)
+    {
+        if (d.Value > (byte)t.Value && h.Value < 2) h.Value = 2;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Sway(ref Tilt t, in Dim d) { if (t.Value < -3) t.Value = (sbyte)(t.Value + (sbyte)(d.Value & 7)); }
+    [ForEach(SimdMode = SimdMode.Off)] static void Pile(ref Heap h, in Haul l)
+    {
+        h.Value = (ushort)(h.Value + l.Value * 3);
+        if (h.Value > 60000) h.Value = l.Value;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Bend(ref Lean l, in Haul h) => l.Value = (short)(l.Value - (short)(h.Value >> 3));
+    [ForEach(SimdMode = SimdMode.Off)] static void Accrue(ref Fund f, in Grain g) => f.Value += g.Value * 3L;
+    [ForEach(SimdMode = SimdMode.Off)] static void Ebb(ref Tide t, in Swell s) => t.Value = t.Value * 0.5 + s.Value;
+    [ForEach(SimdMode = SimdMode.Off)] static void Roll(ref Wave w, in Fund f) => w.Value = (w.Value * 3 + f.Value) ^ 7;
+}
+
+/// <summary>
+/// The lane kernel's jobs of lanes of 1, 2 and 8 bytes against the methods row by row, bit for bit: every length to past a
+/// 512-bit vector of bytes (64 rows) and its tails, long runs, and masked words (rows whose read component is disabled:
+/// a word's passing rows as lanes of each size, LaneKernel.LanesOf).
+/// </summary>
+public class LaneSizesTests
+{
+    private static readonly int[] Lengths = [.. Enumerable.Range(0, 140), 255, 1000, 1021];
+
+    [Test]
+    public void JobsOfEveryLaneSizeTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneSizeSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(9).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"), string.Join("\n", loops));
+    }
+
+    [TestCaseSource(nameof(Lengths))]
+    public void JobsOfEveryLaneSizeMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            vector.AddSystem<LaneSizeSystem>();
+            scalar.AddSystem<LaneSizeRows>();
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), $"{count} rows{(holes ? ", masked words" : "")}, round {round}");
+            }
+        }
+    }
+
+    [Test]
+    public void RowsAreTheLanesOfTheRowsOfAWord()
+    {
+        Check<Lane512<byte>, byte>();
+        Check<Lane256<byte>, byte>();
+        Check<Lane128<byte>, byte>();
+        Check<Lane512<short>, short>();
+        Check<Lane256<short>, short>();
+        Check<Lane128<short>, short>();
+        Check<Lane512<int>, int>();
+        Check<Lane256<int>, int>();
+        Check<Lane128<int>, int>();
+        Check<Lane512<long>, long>();
+        Check<Lane256<long>, long>();
+        Check<Lane128<long>, long>();
+
+        static void Check<L, T>() where L : struct, ILane<L, T> where T : unmanaged, IEquatable<T>
+        {
+            var random = new Random(7);
+            for (int round = 0; round < 64; round++)
+            {
+                ulong rows = (ulong)random.NextInt64() ^ ((ulong)random.NextInt64() << 1);
+                for (int first = 0; first + L.Count <= 64; first += L.Count)
+                {
+                    var lanes = L.Rows(rows, first);
+                    for (int j = 0; j < L.Count; j++)
+                    {
+                        bool set = ((rows >> (first + j)) & 1) != 0;
+                        T expected = set ? AllOnes<T>() : default;
+                        Assert.That(L.Element(lanes, j), Is.EqualTo(expected), $"{typeof(L).Name} row {first + j}");
+                    }
+                }
+            }
+        }
+
+        static T AllOnes<T>() where T : unmanaged
+        {
+            T value = default;
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(new Span<T>(ref value)).Fill(0xFF);
+            return value;
+        }
+    }
+
+    private static World Make(int count, bool holes)
+    {
+        var world = new World();
+        var random = new Random(count);
+        world.Reserve<Hue, Dim, Tilt, Heap, Haul, Lean, Fund, Grain>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var e = world.CreateEntity(new Hue((byte)random.Next(256)), new Dim((byte)random.Next(256)), new Tilt((sbyte)random.Next(-128, 128)),
+                new Heap((ushort)random.Next(65536)), new Haul((ushort)random.Next(65536)), new Lean((short)random.Next(-32768, 32768)),
+                new Fund(random.NextInt64(long.MinValue, long.MaxValue)), new Grain(random.Next(int.MinValue, int.MaxValue)));
+            e.Set(new Tide(KernelTests.NextFloat(random, i) * 1e3), new Swell(KernelTests.NextFloat(random, i + 1)), new Wave(random.NextInt64()));
+            // a disabled component the methods read leaves its row out: the table's words of rows are masked
+            if (holes && i % 3 == 1)
+            {
+                e.Disable<Dim>();
+                e.Disable<Haul>();
+                e.Disable<Grain>();
+                e.Disable<Swell>();
+            }
+        }
+        return world;
+    }
+
+    // The bits of each double, every NaN as one (KernelTests.Same).
+    private static long Bits(double value) => double.IsNaN(value) ? long.MinValue : BitConverter.DoubleToInt64Bits(value);
+
+    private static string Columns(World world)
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var e in world.Entities)
+            text.Append(e.Read<Hue>().Value).Append(',').Append(e.Read<Tilt>().Value).Append(',').Append(e.Read<Heap>().Value).Append(',')
+                .Append(e.Read<Lean>().Value).Append(',').Append(e.Read<Fund>().Value).Append(',').Append(Bits(e.Read<Tide>().Value)).Append(',')
+                .Append(e.Read<Wave>().Value).Append(';');
+        return text.ToString();
+    }
+}
