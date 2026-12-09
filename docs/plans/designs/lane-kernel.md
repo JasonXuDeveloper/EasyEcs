@@ -1658,6 +1658,86 @@ widths and `DOTNET_EnableAVX512=0`: every generated job inlined, on base and hea
 17 skipped); the vector-loop classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and
 `DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
 
+### Shape 12: whole values of 16 to 64 bytes (branch feat-lane-shapes-whole)
+
+**The benchmark first** (owner, L48 / L49): `WholeValueBenchmark` (benchmarks/EasyEcs.Benchmark/VectorLoops) models
+components holding one struct used whole, at 1,000 and 100,000 rows, whole runs and tables with holes, each method
+against its `SimdMode.Off` twin and three against a loop written by hand: Recompute (eight int stats = base + bonus),
+Grow (eight int stats = base * the row's level, an int component), Snapshot (a 4x4 float matrix copied), Respawn
+(the base copied under `health <= 0`), Show (a matrix copied under a flag), Turn (a quaternion), Sync (a Vector4
+compared with `!=` and copied with a dirty flag). At base (3cbf87c7) every one of them is scalar: a component of
+more than 4 fields was refused before the lane kernel was asked (shape 9's census).
+
+**The form.** Kernel (`Kernel.Lanes` with `Wholes`): a whole value of 5 to 16 lanes of one 4- or 8-byte type, up to 64
+bytes, is a flat loop of n lanes a row (`MaxWholeLanes`); it is tried first and, on any failure, the method is
+translated again without it, so Kernel.Wide's gathering forms and their reasons stay. Beside such a flat-only component
+a component of one field of the lane size is the row's value spread over the row's lanes: Core's
+`ILane.LoadRows(ref at, lane, n, spread)` and `ILane.Spread(n)` (LaneKernel.Wholes.cs; the rows a vector covers loaded
+once and spread by one VPERMD / VPERMQ by the constant index vector, broadcast before the walk's loop; `n >= Count` a
+broadcast, `n == 1` a plain load), `Interleaved.Rows` / `RowsIn512` for the emitted loops; for a power of two of lanes,
+never written. A flat job of 4-byte lanes reading its columns walks the lane kernel (`RunFlatInlined(ref __lanes,
+rows * 8, 8) / 8`); a job only writing its column keeps the emitted loops and their streaming stores.
+
+**What vectorized:** Recompute, Grow (the benchmark), the tests' Recompute, Grow, Pull (doubles) and the 16-lane
+float jobs. **What stays scalar, and why** (each a reason EECS055 reports):
+- *A whole value written under a condition* (Respawn, Show, the tests' Reach): the flat loop is a select that loads
+  every row's value and stores every row, where the method copies the passing rows alone, and the copy is already
+  vector moves of the row. The first form took them: RespawnGenerated at 1,000 rows +20..+140 %, ShowGenerated 1.7 /
+  2.4 / 3.8 us against 1.05-1.2 at default / AVX2 / SSE4.1 (the branch is learned: the same rows each tick); llvm-mca
+  put Show's zmm walk at 3.1 cycles a row-vector against the method's 2.4, and at ymm a 64-byte row is two vectors. A
+  masked store would skip the unchanged rows at AVX-512 alone: `vpmaskmovd` (AVX2's) is microcoded on Zen 2 and 3,
+  and the 256-bit width would still lose. Reason: "it writes a whole value under a condition: a vector loop would
+  load and store every row's value where the method copies the passing rows alone".
+- *A whole value only copied* (Snapshot): the method's struct copy is the row's vector moves already; the flat loop
+  only adds its own (SnapshotGenerated 1.26x under SSE4.1 at 1,000 rows, level elsewhere). `WholeCopy`: a flat body
+  of loads and lane copies alone. Reason: "it only copies whole values: the method's copy of a row is already vector
+  moves, which a vector loop would not shorten".
+- *A Vector4's `==` / `!=`* (Sync): the first form wrote it as the and of its lanes' equalities as one mask; the vector
+  loop stores every row while the method skips the unchanged ones (steady state: nothing changes), SyncGenerated
+  +26..+56 % at 100,000 rows. Removed; it stays "a user-defined operator".
+- *A statement on a Vector3 of the whole value* (the tests' Stride): three lanes at once, no flat loop.
+
+**llvm-mca** (`$S/shapes12/lb/`, `loopbound.sh` over the Tier1 listings; icelake-server, cycles per loop iteration):
+RecomputeJob0 zmm 8 instructions, 2.1 cycles a vector of two rows (ymm 1.8 a row, xmm 1.8 a half row); GrowJob2 zmm
+12 instructions, 2.7 (ymm 10 / 2.1, xmm 11 / 2.4), its LoadRows one VPERMD. The hand-written GrowBatch at ymm 11 / 2.5.
+
+**A/B** (`$S/shapes12/ab/ab.sh`, `cmp.py`, `bdn2.txt`, `rr.txt`; base 3cbf87c7 with the benchmark file, head this
+branch; three rounds, order alternating, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX2=0`). Slower
+only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
+|---|---|---|---|
+| GrowGenerated 1,000 | -67.5 .. -72.5 % | -65.4 .. -68.7 % | -45.0 .. -45.8 % |
+| GrowGenerated 100,000 | -19.0 .. -24.9 % | -14.9 .. -24.3 % (level by the spread: 16.9 %) | -11.6 .. -22.7 % |
+| RecomputeGenerated 1,000 | -67.9 .. -70.4 % | -62.7 .. -65.7 % | -43.5 .. -50.2 % |
+| RecomputeGenerated 100,000 | level (-1.4 .. -10.9) | level | level (-3.1 .. -19.3) |
+| RecomputeHolesGenerated 1,000 | -5.7 .. -13.2 % | level (-9.7 .. -17.1, spread 14 %) | -23.6 .. -28.4 % |
+| RecomputeHolesGenerated 100,000 | level | level | -6.4 .. -20.4 % |
+| Snapshot, Respawn, Show, Sync, Turn (scalar, text unchanged) | level | level | level |
+
+Rows whose code is the same on both sides (the `Scalar` twins, the loops written by hand) leaned slower in some
+settings of `bdn2` (RespawnHandWritten under SSE4.1 +25..+30 %, SnapshotHandWritten and SnapshotScalar at 100,000 with
+AVX2); rerun alone for three more rounds (`rr.txt`, Snapshot* and Respawn* under both settings) every one was level,
+and RespawnScalar 100,000 under SSE4.1 (+5.4..+6.4 %, its `SimdMode.Off` text unchanged) was the only row past its
+spread there: the 100,000-row rows are memory-bound and drift between processes. The census (the generated text of
+the benchmark project and the tests against base's) changes only the Wholes jobs and the new test types:
+BattleServer, WorldSimulation and the other vector-loop classes are untouched.
+
+**Proof.** `WholeValueTests`: Recompute, Grow, Pull and the 16-lane jobs against their `SimdMode.Off` twins bit for bit
+at every length to 70, 255, 1,000 and 1,021 rows, masked words included; the schedule's 10 loops (the lane kernel for
+Grow, the reasons of the scalar ones); `ILane.LoadRows` against each row's value at n of 1 to 32, every width, int,
+float, long and double. `GeneratorTests.WholeValuesAreFlatLanes` (the runner and `LoadRows` in the text, 16 lanes a
+row, a write-only job's emitted loops) and `ScalarLoopsNameTheirReason` (the two refusals). `inlining.sh` (Wholes,
+Kernel, WorldSimulation, BattleServer, Fusion, InlineArray) at default widths and `DOTNET_EnableAVX512=0`: every
+generated job inlined. Gate (`$S/shapes12/gate.sh`, `gate/`): Release build (one EECS031 in the new test, fixed);
+the full suite on net10.0 and net11.0 (5,452 passed, 17 skipped each); the vector-loop classes under
+`DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
+
+**Next found here:** G4's masked words of flat wholes (a flat loop of several fields keeps its masked loops: the masked
+words deinterleave), `StoreRows` (a row's value spread back, a written one-field component beside a whole), the spread
+for flat loops of 2-4 fields, a masked store (k-mask) for whole-value selects at AVX-512 alone, and the stores skipped
+for vectors whose mask passes no lane (Sync: `TestZ` per vector before its store).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
