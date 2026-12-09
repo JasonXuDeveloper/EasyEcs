@@ -1027,6 +1027,37 @@ public class GeneratorTests
             .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
     }
 
+    // A select against +0 bits (shape 14): where its mask is a vector (the vectors' form) Select(m, x, 0) is x & m and
+    // Select(m, 0, x) is AndNot(x, m), one instruction where a blend against a zero the JIT cannot see was up to three; an
+    // enum's zero Kernel.Narrow hoists as a uniform (Calm's (byte)0) is that zero too, in the trees' fused members its
+    // constant's broadcast (which the JIT folds), and the uniform goes. -0f keeps its select (its sign bit), and so does a
+    // select of no zero arm.
+    [Test]
+    public void SelectsAgainstZeroAreAndsOfTheirMasks()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public enum Mood : byte { Calm, Wary } public struct E8 : IComponent { public Mood V; }",
+            "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void Z(ref F f, in H h) { if (h.V < -1f || h.V > 1f) f.V = 0f; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void K(ref F f, in H h) => f.V = h.V < -1f || h.V > 1f ? f.V : 0f;"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void M(ref F f, in H h) { if (h.V < -1f || h.V > 1f) f.V = -0f; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void Y(ref F f, in H h) { if (h.V < -1f || h.V > 1f) f.V = 2f; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void C(ref E8 e, in B8 b, in C8 c) { if (!(b.V > 0) && !(c.V > 0)) e.V = Mood.Calm; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"Z\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        foreach (var job in new[] { "Z", "K", "M", "Y", "C" }) Assert.That(generated, Does.Contain($"{job}: vector (lane kernel"), generated);
+        string Job(string job) => generated.Substring(generated.IndexOf($"struct {job}", System.StringComparison.Ordinal)) is var rest
+            ? rest.Substring(0, rest.IndexOf("WriteMask", System.StringComparison.Ordinal)) : "";
+        string Vectors(string job) => Job(job).Substring(Job(job).IndexOf(".Vectors<", System.StringComparison.Ordinal));
+        Assert.That(Vectors("ZJob0"), Does.Contain("LF.AndNot(__c1_0, ").And.Not.Contain("LF.Select("), generated);
+        Assert.That(Vectors("KJob1"), Does.Contain(" & __c1_0, __c1_0)").And.Not.Contain("LF.Select("), generated);
+        Assert.That(Vectors("MJob2"), Does.Contain("LF.Select(").And.Not.Contain("AndNot"), generated);
+        Assert.That(Vectors("YJob3"), Does.Contain("LF.Select(").And.Not.Contain("AndNot"), generated);
+        // Calm: the mask's and with the value at 256 and 128 bits, the zero a constant of the trees, no uniform left
+        Assert.That(Vectors("CJob4"), Does.Contain(" & __c1_0, __c1_0)").And.Not.Contain("LB.Select("), generated);
+        Assert.That(Job("CJob4"), Does.Contain("LB.Create((byte)0)").And.Not.Contain("__u1"), generated);
+    }
+
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
     // sum beside it is read by nothing and is not written (Body.Prune). A cell step that takes nothing besides its cell
     // computes the cells of its blank rows once per system, in static readonly fields Tier1 folds, not once per tile.

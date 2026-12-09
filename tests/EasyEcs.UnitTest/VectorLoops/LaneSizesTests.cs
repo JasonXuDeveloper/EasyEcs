@@ -25,7 +25,7 @@ public record struct Tetra(long A, long B, long C, long D) : IComponent;
 /// lanes, and long lanes beside int ones (an int column widened into a long one); components of several fields of 8
 /// bytes used apart (shape 9: Interleaved's 8-byte loads and stores over Tables64, a fused multiply-add, Min / Max of a
 /// double constant, selects of their fields); negated masks as and-nots (shape 11) and selects under nots alone, their
-/// arms swapped (shape 13).
+/// arms swapped (shape 13); selects against +0 bits as ands and and-nots of their masks, -0.0 still a select (shape 14).
 /// </summary>
 [EcsSystem]
 public ref struct LaneSizeSystem
@@ -80,6 +80,11 @@ public ref struct LaneSizeSystem
     [ForEach] static void Flare(ref Hue h, in Dim d) { if (!(d.Value > 100) || !(h.Value < 50)) h.Value = (byte)(h.Value ^ d.Value); }
     [ForEach] static void Rest(ref Heap h, in Haul l) { if (!(l.Value > 9) && !(h.Value > 500)) h.Value = 1; }
     [ForEach] static void Lapse(ref Wave w, in Fund f) { if (!(f.Value > 0) || !(w.Value < 5)) w.Value = 3; }
+    // a select against +0 bits (shape 14): the mask's and with the value, or its and-not; -0.0 keeps its select
+    [ForEach] static void Hush(ref Hue h, in Dim d) { if (!(d.Value > 3) && !(h.Value > 200)) h.Value = 0; }
+    [ForEach] static void Snuff(ref Heap h, in Haul l) { if (l.Value > 900 || h.Value < 30) h.Value = 0; }
+    [ForEach] static void Damp(ref Tide t, in Swell s) => t.Value = s.Value > 0.5 || t.Value < -2 ? t.Value : 0;
+    [ForEach] static void Chill(ref Tide t, in Swell s) { if (s.Value > 0.25 || t.Value < -3) t.Value = -0.0; }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -134,6 +139,10 @@ public ref struct LaneSizeRows
     [ForEach(SimdMode = SimdMode.Off)] static void Flare(ref Hue h, in Dim d) { if (!(d.Value > 100) || !(h.Value < 50)) h.Value = (byte)(h.Value ^ d.Value); }
     [ForEach(SimdMode = SimdMode.Off)] static void Rest(ref Heap h, in Haul l) { if (!(l.Value > 9) && !(h.Value > 500)) h.Value = 1; }
     [ForEach(SimdMode = SimdMode.Off)] static void Lapse(ref Wave w, in Fund f) { if (!(f.Value > 0) || !(w.Value < 5)) w.Value = 3; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Hush(ref Hue h, in Dim d) { if (!(d.Value > 3) && !(h.Value > 200)) h.Value = 0; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Snuff(ref Heap h, in Haul l) { if (l.Value > 900 || h.Value < 30) h.Value = 0; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Damp(ref Tide t, in Swell s) => t.Value = s.Value > 0.5 || t.Value < -2 ? t.Value : 0;
+    [ForEach(SimdMode = SimdMode.Off)] static void Chill(ref Tide t, in Swell s) { if (s.Value > 0.25 || t.Value < -3) t.Value = -0.0; }
 }
 
 /// <summary>
@@ -151,7 +160,7 @@ public class LaneSizesTests
         using var world = new World();
         world.AddSystem<LaneSizeSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(19).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
+        Assert.That(loops, Has.Length.EqualTo(23).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
     }
 
     [TestCaseSource(nameof(Lengths))]
