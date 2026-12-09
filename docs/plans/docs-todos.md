@@ -3914,6 +3914,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the lane kernel names why a conversion's constants are arguments (read inside the member the JIT left them as
       memory operands in the loop: Quantize 4-13 % slower). Changelog: Ratio-shaped jobs 5.5-6.3x and Quantize-shaped
       jobs 13-15 % faster without AVX2 (lane-kernel.md, "Shape 10").
+- [ ] **Shape 11, negated masks** (branch feat-lane-shapes-negated): the vector-loop guide page says a job whose
+      condition negates a mask over 1, 2 or 8-byte fields (`!flag`, `a != b` under `&&`, `!(x > y)`) runs on the lane
+      kernel at 512 / 256 / 128 bits, and that a negation alone under a select (`!a && !b` choosing between two values)
+      keeps its emitted loops. The decision record of the lane kernel names why a negated mask is one member
+      (`AndNot`: the JIT forms no and-not across the lane structs) and why each width walks a copy of the job (a job by
+      reference reloaded its column refs per vector: Wake 18 % slower with AVX2). No changelog line: the A/B is level
+      or faster, with no headline row (lane-kernel.md, "Shape 11").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

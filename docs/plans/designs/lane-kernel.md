@@ -1592,6 +1592,72 @@ earlier shapes' gates set `DOTNET_EnableAVX512F=0`, which .NET 10 / 11 ignore (a
 This gate ran the real knob, `DOTNET_EnableAVX512=0`, over shapes 1-10 (base's inlining clean there too), and the
 AVX2-width A/B (`ab/bdn3.txt`) is the first of the lane kernel at that width.
 
+### Shape 11: negated masks (branch feat-lane-shapes-negated)
+
+**The census** (`$S/shapes11/gen-base` / `gt-base` against `gen-head` / `gt-head`, the generated text of the benchmark
+project and the unit tests, `diffjobs.py`). A negated mask (`!(a > b)`, `a != b` under an `&&`, a bool or enum flag
+read as false) is a `~` in the step's text; over lanes of another size than 4 the generator refused it (shape 8: the
+JIT forms no and-not across the lane structs' temporaries, so `~n & m` was a compare of all ones, a xor and an and
+where the emitted loop has one `pandn`). Refused for this reason: FlagLanesBenchmark's Wake (a bool, `BoolVector`)
+and Rage (an enum, `EnumVector`), and the tests' FlagKernels Wake, Rage and Calm. Over 4-byte lanes the kernel took
+`~` already: KernelBenchmark's Grade and the tests' CountJob2, GradeJob2 and TickJob0 kept the not and the and.
+
+**The form.** Core: `ILane.AndNot(a, b)` (`a & ~b`, `Vector512/256/128.AndNot`; `LaneKernel.Logic.cs`, a new member,
+no signature changed). Generator (`AndNots`, in `StepText` before the token check): `(~x)` loses its parentheses, an
+`&`-only group in parentheses joins the and around it (the vectors' form writes `(~a & ~b) & m`), then `~n & m` is
+rewritten as `L.AndNot(m, n)` first, so `~a & ~b & m` is `AndNot(AndNot(m, b), a)`, and then `m & ~n`. The refusal of
+shape 8 holds only for a `~` the rewrite leaves: a not no and takes.
+
+**What was slower first, and why.** With AndNot alone, Wake ran 17.8 % slower than base with AVX2 (round 1 of the
+first A/B, `ab/bdn-old1`). The Tier1 listing: Widths1 was not inlined into Wake's runner (`RunInlined1`), so the
+job came by reference, and every store of the loop to a column might write the column refs the walk reads from the
+same struct; the loop loaded them again per vector (three `mov rX, bword ptr [rdi+..]` in its 20 instructions,
+1.18x the emitted loop). Core's fix: the runners of 1, 2 and 8-byte lanes walk each width on a local copy of the job
+(Widths1 / 2 / 8, Forms1 / 2 / 8, the RunMasked runners' whole word). No store reaches the copy, so the refs stay in
+registers. Paint and MaskedNarrow keep their text but take this change, so they are in the A/B.
+
+**Wake at 512 bits** is `vpandnd` + `vpord` where the emitted loop has one `vpternlogd`: in the walk the JIT does not fold
+the and-not and the or into one ternary logic op as it does in the emitted loop's `~a & b | c`. One instruction
+more; llvm-mca puts Wake level at every width, and the A/B level at default widths.
+
+**What moved.** Benchmarks: Wake and Rage (FlagLanesBenchmark). Tests: FlagKernels Wake and Rage, and the new
+LaneSizes jobs (Glint over bytes, Stack over ushort, Hold over long). Text changed on 4-byte jobs already on the
+kernel: Grade, CountJob2, GradeJob2 and TickJob0 (`~n & m` as AndNot).
+
+**What stays, and why: the tests' Calm.** `~a & ~b` alone under a select: a not no and takes (De Morgan's
+`~(a | b)` would still leave a not). The fix is swapping the select's arms over `a | b`; it has no benchmark, so it
+is a next item.
+
+**llvm-mca** (`$S/shapes11/lb/`, `loopbound.sh` over Tier1 listings, base b3b7fd12 against head; icelake-server):
+Wake level at every width (xmm 17 instructions against 16, about 3.3 against 3.1 cycles; zmm the ternlog note
+above). Rage head better at xmm, ymm and zmm. Grade at ymm and xmm 42 instructions and 8.3 cycles against 45 and
+9.0 (the masked twins 46 / 8.7 against 49 / 9.2); zmm identical. MaskedNarrow at xmm and ymm equal or better (27
+against 29 instructions, 7 against 9); zmm identical.
+
+**A/B** (`$S/shapes11/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base b3b7fd12, three rounds, order alternating; filters
+FlagLanesBenchmark, KernelBenchmark.Grade*, VectorFormsBenchmark). Slower only where every round exceeds max(3 %,
+the base's spread). Every row at 0 B.
+
+| Row (head / base, 100,000 rows) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
+|---|---|---|---|
+| FlagLanes BoolVector (Wake) | level (-7.8 .. +8.2, spread 8.7 %) | level (-3.0 .. +10.5, spread 15.1 %) | level (-1.3 .. +3.4) |
+| FlagLanes EnumVector (Rage) | level (-5.5 .. +10.6, spread 7.4 %) | level (-1.4 .. +4.4) | level (-3.5 .. +7.0, spread 12.7 %) |
+| GradeGenerated 1,000 | level (-10.4 .. -1.2) | -4.5 .. -9.6 % (faster) | level |
+| GradeGenerated 100,000 | level | level (-4.5 .. -1.2) | level |
+| GradeHolesGenerated 1,000 / 100,000 | level | level (100,000: +5.8 .. +13.4 in three rounds; six-round rerun `ab/rr.txt` -8.3 .. +6.5, spread 17 %) | level |
+| VectorForms Vector MarkNarrow, MaskedNarrow, MaybeNarrow, MaybeParallel, Pow | level | level | level |
+| VectorForms Vector MaskedParallel | level | -3.0 .. -12.0 % (level by the spread: 4.8 %) | level |
+| Scalar rows of the three classes | level (scalar text unchanged) | level | level |
+
+**Proof.** `LaneSizesTests`: Glint, Stack and Hold against their `SimdMode.Off` twins bit for bit at every length
+(masked words included), the schedule's 15 lane kernel loops, and `AndNotIsTheAndOfTheNegation` (byte, sbyte,
+ushort, short, int, float, long, double at each width, bytewise). `GeneratorTests.NegatedMasksAreAndNotsOfTheLaneKernel`
+(two and-nots for `~a & ~b & m`; a not no and takes keeps its loops). `inlining.sh` over the A/B classes at default
+widths and `DOTNET_EnableAVX512=0`: every generated job inlined, on base and head. Gate (`$S/shapes11/gate.sh`,
+`gate/`): Release build 0 warnings; the full suite on net10.0 (5,368 passed, 17 skipped) and net11.0 (5,369 passed,
+17 skipped); the vector-loop classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and
+`DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

@@ -398,9 +398,20 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the three widths: base's BrakeForced under SSE only, agents.sh). The width setting
       `DOTNET_EnableAVX512F=0` of the earlier shapes' gates is ignored by .NET 10 / 11 (the AVX-512 knob is
       `DOTNET_EnableAVX512`): shape 10's gate ran the real one, which covers shapes 1-9 too.
-      **Next (owner, L48):** shape 11, negated masks (an `AndNot` lane member: Wake, Rage); shape 12, whole values of
-      16/32/64 bytes as one lane per row (a benchmark first); then kept rows (Lowest, FindNearest), masked-word
-      reductions, masks combined over interleaved fields.
+      **Shape 11, negated masks** (branch `feat-lane-shapes-negated`; not merged): `ILane.AndNot(a, b)` (a new
+      member); the generator rewrites `m & ~n` and `~n & m` of a step as `L.AndNot(m, n)` (`~n & m` first, so
+      `~a & ~b & m` is two and-nots; `&`-only groups in parentheses flattened), and shape 8's refusal of a `~` over
+      lanes of another size than 4 holds only for a not no and takes. The runners of 1, 2 and 8-byte lanes walk each
+      width on a local copy of the job: where Widths was not inlined, the job came by reference and the loop reloaded
+      its column refs per vector (Wake 17.8 % slower with AVX2 before the fix). Moved: Wake, Rage (FlagLanesBenchmark)
+      and the tests' Wake, Rage and new LaneSizes jobs; Grade's 4-byte text writes AndNot too. Kept: the tests' Calm
+      (`~a & ~b` alone under a select; the fix is swapping the select's arms over `a | b`). A/B (`$S/shapes11/ab/cmp3.txt`,
+      `rr.txt`): every row at 0 B, no row slower; GradeGenerated 1,000 -4.5..-9.6 % at the AVX2 width (lane-kernel.md
+      "Shape 11"). Gate green (build 0 warnings, full suite net10.0 / net11.0, the vector classes under the three
+      settings, inlining.sh at default and `DOTNET_EnableAVX512=0`, agents.sh).
+      **Next (owner, L48):** shape 12, whole values of 16/32/64 bytes as one lane per row (a benchmark first); then
+      kept rows (Lowest, FindNearest), masked-word reductions, masks combined over interleaved fields, Calm's select
+      with its arms swapped (a not no and takes).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
