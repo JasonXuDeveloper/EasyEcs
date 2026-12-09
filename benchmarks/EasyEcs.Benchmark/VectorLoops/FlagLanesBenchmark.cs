@@ -1,3 +1,7 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using BenchmarkDotNet.Attributes;
 
 namespace EasyEcs.Benchmark;
@@ -6,8 +10,10 @@ namespace EasyEcs.Benchmark;
 /// Methods over enum and bool components. Before enums and bools had lanes these methods ran row by row (<c>*Scalar</c>:
 /// the same method with <c>SimdMode.Off</c>, the loop they had); now each is a vector loop of 1-byte lanes
 /// (<c>*Vector</c>). <c>Enum</c> sets a byte enum from two byte components; <c>Bool</c> writes a bool from a comparison
-/// and itself; <c>BoolRead</c> writes a byte under a bool. Both forms end bit for bit equal (KernelTests checks every
-/// pair of operands). Steady state allocates 0 bytes.
+/// and itself; <c>BoolRead</c> writes a byte under a bool; <c>Calm</c> sets an enum where two bools are both false (a
+/// select under <c>~a &amp; ~b</c>, its arms swapped over <c>a | b</c> by the lane kernel), also by hand
+/// (<c>CalmHandWritten</c>: 256-bit vectors of the three columns). The forms end bit for bit equal (KernelTests checks
+/// every pair of operands). Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
 public class FlagLanesBenchmark
@@ -20,9 +26,10 @@ public class FlagLanesBenchmark
     public void Setup()
     {
         _world = new World();
-        _world.Reserve<Mood, Fear, Nerve, Alert, Glow>(Rows);
+        _world.Reserve<Mood, Fear, Nerve, Alert, Glow, Ease, Seen>(Rows);
         for (int i = 0; i < Rows; i++)
-            _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i));
+            _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
+                new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
         for (int i = 0; i < 10; i++)
         {
             EnumScalar();
@@ -31,6 +38,9 @@ public class FlagLanesBenchmark
             BoolVector();
             BoolReadScalar();
             BoolReadVector();
+            CalmScalar();
+            CalmGenerated();
+            CalmHandWritten();
         }
     }
 
@@ -43,6 +53,9 @@ public class FlagLanesBenchmark
     [Benchmark] public void BoolVector() => Flags.Wake(_world);
     [Benchmark] public void BoolReadScalar() => Flags.PaintScalar(_world);
     [Benchmark] public void BoolReadVector() => Flags.Paint(_world);
+    [Benchmark] public void CalmScalar() => Flags.CalmScalar(_world);
+    [Benchmark] public void CalmGenerated() => Flags.Calm(_world);
+    [Benchmark] public void CalmHandWritten() => Flags.CalmBatch(_world);
 
     public enum Moods : byte { Calm, Wary, Angry }
     public record struct Mood(Moods Value) : IComponent;
@@ -50,6 +63,8 @@ public class FlagLanesBenchmark
     public record struct Nerve(byte Value) : IComponent;
     public record struct Alert(bool Value) : IComponent;
     public record struct Glow(byte Value) : IComponent;
+    public record struct Ease(Moods Value) : IComponent;
+    public record struct Seen(bool Value) : IComponent;
 }
 
 public static class Flags
@@ -88,5 +103,35 @@ public static class Flags
     {
         if (alert.Value) glow.Value = fear.Value;
         else glow.Value = (byte)(glow.Value >> 1);
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Calm(ref FlagLanesBenchmark.Ease ease, in FlagLanesBenchmark.Alert alert, in FlagLanesBenchmark.Seen seen)
+    {
+        if (!alert.Value && !seen.Value) ease.Value = FlagLanesBenchmark.Moods.Calm;
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void CalmScalar(ref FlagLanesBenchmark.Ease ease, in FlagLanesBenchmark.Alert alert, in FlagLanesBenchmark.Seen seen)
+    {
+        if (!alert.Value && !seen.Value) ease.Value = FlagLanesBenchmark.Moods.Calm;
+    }
+
+    // by hand: 32 rows a 256-bit vector, the enum kept where either bool is set (Calm is 0: an and with the mask)
+    [ForEach]
+    internal static void CalmBatch(Span<FlagLanesBenchmark.Ease> ease, ReadOnlySpan<FlagLanesBenchmark.Alert> alert, ReadOnlySpan<FlagLanesBenchmark.Seen> seen)
+    {
+        ref byte e = ref Unsafe.As<FlagLanesBenchmark.Ease, byte>(ref MemoryMarshal.GetReference(ease));
+        ref byte a = ref Unsafe.As<FlagLanesBenchmark.Alert, byte>(ref MemoryMarshal.GetReference(alert));
+        ref byte s = ref Unsafe.As<FlagLanesBenchmark.Seen, byte>(ref MemoryMarshal.GetReference(seen));
+        int k = 0;
+        if (Vector256.IsHardwareAccelerated)
+            for (; k <= ease.Length - Vector256<byte>.Count; k += Vector256<byte>.Count)
+            {
+                var either = Vector256.LoadUnsafe(ref a, (nuint)k) | Vector256.LoadUnsafe(ref s, (nuint)k);
+                (Vector256.LoadUnsafe(ref e, (nuint)k) & ~Vector256.Equals(either, Vector256<byte>.Zero)).StoreUnsafe(ref e, (nuint)k);
+            }
+        for (; k < ease.Length; k++)
+            if (!alert[k].Value && !seen[k].Value) ease[k].Value = FlagLanesBenchmark.Moods.Calm;
     }
 }
