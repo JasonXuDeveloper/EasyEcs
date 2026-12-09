@@ -253,7 +253,15 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   masks (shape 11: the JIT forms an and-not only within one tree, never across a lane struct's `~` and `&`, so
   `m & ~n` is the member `AndNot(m, n)`, `~a & ~b & m` two of them; and a walk reached by reference loads its column
   refs again per vector after each store, since a store might write them: the runners walk each width on a local
-  copy; read the walk's Tier1 loop for `mov rX, bword ptr [rdi+..]` inside it); left: a
+  copy; read the walk's Tier1 loop for `mov rX, bword ptr [rdi+..]` inside it), whole values of 16 to 64 bytes
+  as flat loops of their lanes (shape 12: a component of one field beside them is its row's value spread over the row's
+  lanes, `LoadRows` with a `Spread(n)` constant; but a vector form wins only where it computes: a whole value only
+  copied is already the method's vector moves (Snapshot 1.26x under SSE4.1), and a whole value written under a
+  condition becomes a select that loads and stores every row where the method copies the passing rows, a branch the
+  predictor learns when the rows repeat each tick (Respawn, Show 1.2-2.3x at 1,000 rows), so both stay scalar with
+  their reason; a Vector4's `==` skips the unchanged rows the same way (Sync); a masked store would save the unchanged
+  rows at AVX-512 alone, `vpmaskmovd` being microcoded on Zen 2 and 3: measure the method's branch before a select of
+  wide rows); left: a
   comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and takes over
   them (`~a & ~b` alone under a select: the select's arms swapped over `a | b` would need none), a 4-byte masked word whose kept value is a cast, masks combined over
   interleaved fields, a kept row, a masked word's reduction: lane-kernel.md,

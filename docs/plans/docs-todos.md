@@ -3921,6 +3921,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (`AndNot`: the JIT forms no and-not across the lane structs) and why each width walks a copy of the job (a job by
       reference reloaded its column refs per vector: Wake 18 % slower with AVX2). No changelog line: the A/B is level
       or faster, with no headline row (lane-kernel.md, "Shape 11").
+- [ ] **Shape 12, whole values of 16 to 64 bytes** (branch feat-lane-shapes-whole): the vector-loop guide page says
+      a component holding one struct of 5 to 16 fields of one 4- or 8-byte type (eight int stats, a 4x4 matrix, eight
+      doubles) gets a vector loop when the method does the same to each field (stats recomputed, grown by a level), a
+      component of one field beside it read as the row's value; and that a whole value only copied, or written under a
+      condition, stays scalar on purpose, with EECS055's reasons quoted (the method's struct copy is already vector
+      moves; a select would store every row where the method copies the passing rows). The analyzer page's EECS055
+      gains the two reasons. The decision record of the lane kernel names the two refusals and their numbers. A
+      changelog line (Performance): stats recomputed from a base, 3x faster at 1,000 rows (lane-kernel.md, "Shape 12").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

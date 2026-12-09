@@ -409,9 +409,23 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       `rr.txt`): every row at 0 B, no row slower; GradeGenerated 1,000 -4.5..-9.6 % at the AVX2 width (lane-kernel.md
       "Shape 11"). Gate green (build 0 warnings, full suite net10.0 / net11.0, the vector classes under the three
       settings, inlining.sh at default and `DOTNET_EnableAVX512=0`, agents.sh).
-      **Next (owner, L48):** shape 12, whole values of 16/32/64 bytes as one lane per row (a benchmark first); then
-      kept rows (Lowest, FindNearest), masked-word reductions, masks combined over interleaved fields, Calm's select
-      with its arms swapped (a not no and takes).
+      **Shape 12, whole values of 16 to 64 bytes** (branch `feat-lane-shapes-whole`; not merged; owner L48 / L49): the
+      benchmark first (`WholeValueBenchmark`: Recompute, Grow, Snapshot, Respawn, Show, Turn, Sync); a whole value of 5
+      to 16 lanes of one 4- or 8-byte type is a flat loop of n lanes a row, tried first (the method translated again
+      without it on any failure), a one-field component beside it the row's value spread over its lanes
+      (`ILane.LoadRows` / `Spread`, one VPERMD / VPERMQ by a constant). Moved: Recompute, Grow (lane kernel). Kept
+      scalar with their reasons, measured: a whole value written under a condition (Respawn, Show: the select stores
+      every row where the method copies the passing ones, 1.2-2.3x slower), one only copied (Snapshot: already vector
+      moves, 1.26x under SSE4.1), a Vector4's `==` (Sync: the method skips the unchanged rows). A/B (`$S/shapes12/ab/`
+      `bdn2.txt`, `rr.txt`): every row at 0 B, no row slower; GrowGenerated / RecomputeGenerated 1,000 -65..-72 % at
+      512 and 256 bits, -44..-50 % under SSE4.1 (lane-kernel.md "Shape 12"). Gate green (Release build, full suite
+      net10.0 / net11.0, the vector classes under the three settings, inlining.sh at default and
+      `DOTNET_EnableAVX512=0`, agents.sh).
+      **Next:** Calm's select with its arms swapped over `a | b` (a not no and takes), kept rows (Lowest, FindNearest),
+      masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
+      `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
+      store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane
+      (Sync).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
