@@ -136,6 +136,63 @@ public ref struct LaneFloatReduceRows
     }
 }
 
+/// <summary>The row with the lowest int key ([MinBy]): a tie keeps the earlier row.</summary>
+public partial record struct LaneLeast(EntityId Holder, [MinBy] int Score) : ISingletonComponent;
+
+#pragma warning disable EECS017 // the holder as an Entity: the kept row's other form (the fold reads the run's entity itself)
+/// <summary>The row with the highest float key ([MaxBy]), held as its Entity: a NaN never replaces another.</summary>
+public partial struct LaneHeaviest : ISingletonComponent
+{
+    public Entity Holder;
+    [MaxBy] public float Weight;
+}
+#pragma warning restore EECS017
+
+/// <summary>The row nearest a point of the run ([MinBy] of a float distance over a component of two fields).</summary>
+public partial record struct LaneNearest(EntityId Holder, [MinBy] float Distance) : ISingletonComponent;
+
+/// <summary>Kept rows (SystemGenerator.LaneStepOf): per lane the best key and its row, folded after the walk's loop.</summary>
+[EcsSystem]
+public ref struct LaneKeptSystem
+{
+    [ForEach] static void Least(Entity e, in Tick k, ref Reduce<LaneLeast> least)
+    {
+        if (k.Value < least.Value.Score) least.Value = new LaneLeast(e.Id, k.Value);
+    }
+
+    [ForEach] static void Heaviest(Entity e, in Rise r, ref Reduce<LaneHeaviest> heaviest)
+    {
+        if (heaviest.Value.Weight < r.Value) heaviest.Value = new LaneHeaviest { Holder = e, Weight = r.Value };
+    }
+
+    [ForEach] static void Nearest(Entity e, in Glide2 p, in Sag at, ref Reduce<LaneNearest> nearest)
+    {
+        float dx = p.X - at.Value, dy = p.Y + at.Value, distance = dx * dx + dy * dy;
+        if (distance < nearest.Value.Distance) nearest.Value = new LaneNearest(e.Id, distance);
+    }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneKeptRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Least(Entity e, in Tick k, ref Reduce<LaneLeast> least)
+    {
+        if (k.Value < least.Value.Score) least.Value = new LaneLeast(e.Id, k.Value);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)] static void Heaviest(Entity e, in Rise r, ref Reduce<LaneHeaviest> heaviest)
+    {
+        if (heaviest.Value.Weight < r.Value) heaviest.Value = new LaneHeaviest { Holder = e, Weight = r.Value };
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)] static void Nearest(Entity e, in Glide2 p, in Sag at, ref Reduce<LaneNearest> nearest)
+    {
+        float dx = p.X - at.Value, dy = p.Y + at.Value, distance = dx * dx + dy * dy;
+        if (distance < nearest.Value.Distance) nearest.Value = new LaneNearest(e.Id, distance);
+    }
+}
+
 /// <summary>[ForEach] methods outside systems taking a value: the uniform read through the value's local of the setup.</summary>
 public static class LaneKernelPasses
 {
@@ -572,6 +629,59 @@ public class LaneKernelTests
                 Assert.That(vector.GetOrAddSingleton<LaneTally>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneTally>()), where);
                 Assert.That(vector.GetOrAddSingleton<LaneWealth>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneWealth>()), where);
                 Assert.That(vector.GetOrAddSingleton<LaneBank>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneBank>()), where);
+            }
+        }
+    }
+
+    [Test]
+    public void KeptRowsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.GetOrAddSingleton<Sag>() = new Sag(0.5f);
+        world.AddSystem<LaneKeptSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(3));
+        Assert.That(loops[0], Does.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+        Assert.That(loops[1], Does.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+        Assert.That(loops[2], Does.Contain("vector (lane kernel")); // two fields used apart: Interleaved's widths
+    }
+
+    // Kept rows as walks (per lane the best key and its row, the lanes folded by key and then by row, the holder read
+    // from the run's entities after the vectors) against the methods row by row: the row kept is the first of the best
+    // in row order whichever widths take the rows, so value and holder are the method's at every length, ties (a
+    // narrow range of keys, then every key alike), NaN and the zeros included; masked words keep their loops.
+    [TestCaseSource(nameof(Lengths))]
+    public void KeptRowsMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            vector.AddSystem<LaneKeptSystem>();
+            scalar.AddSystem<LaneKeptRows>();
+            string where = $"{count} rows{(holes ? ", masked words" : "")}";
+            var (ve, se) = (All(vector), All(scalar));
+            for (int round = 0; round < 4; round++)
+            {
+                foreach (var (world, entities) in new[] { (vector, ve), (scalar, se) })
+                {
+                    world.GetOrAddSingleton<Sag>() = new Sag(round * 0.75f - 1f);
+                    // rounds 2 and 3: keys from a few values (ties in every vector), then one value for every row
+                    if (round >= 2)
+                        for (int i = 0; i < entities.Length; i++)
+                        {
+                            int k = round == 2 ? i * 7 % 5 : 0;
+                            if (entities[i].Has<Tick>()) entities[i].Get<Tick>() = new Tick(k - 2); // (disabled on a masked word's holes)
+                            entities[i].Get<Rise>() = new Rise(new[] { 1f, -0f, float.NaN, 0f, 1f }[k]);
+                            entities[i].Get<Glide2>() = new Glide2(k, -k);
+                        }
+                }
+                vector.Update();
+                scalar.Update();
+                Assert.That(vector.GetOrAddSingleton<LaneLeast>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneLeast>()), where);
+                var (vh, sh) = (vector.GetOrAddSingleton<LaneHeaviest>(), scalar.GetOrAddSingleton<LaneHeaviest>());
+                Assert.That((vh.Holder.Id, Bits(vh.Weight)), Is.EqualTo((sh.Holder.Id, Bits(sh.Weight))), where);
+                var (vn, sn) = (vector.GetOrAddSingleton<LaneNearest>(), scalar.GetOrAddSingleton<LaneNearest>());
+                Assert.That((vn.Holder, Bits(vn.Distance)), Is.EqualTo((sn.Holder, Bits(sn.Distance))), where);
             }
         }
     }
@@ -1030,6 +1140,13 @@ public class LaneKernelTests
                 }
             }
         }
+    }
+
+    private static Entity[] All(World world)
+    {
+        var all = new System.Collections.Generic.List<Entity>();
+        foreach (var e in world.Entities) all.Add(e);
+        return [.. all];
     }
 
     private static World Make(int count, bool holes)
