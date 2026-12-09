@@ -1501,6 +1501,97 @@ warnings; the full suite on net10.0 and net11.0 (5,291 passed, 17 skipped); the 
 counts `WalkInterleaved8` / `WalkInterleaved256x8` as the meant calls they are): every job inlined at default widths,
 and under `DOTNET_EnableAVX2=0` only base's BrakeForcedJob45 `__Loop256`; `tools/agents.sh --check`.
 
+### Shape 10: integer quotients and conversions (branch feat-lane-shapes-convert)
+
+**The census** (`$S/shapes10/gen-diag`, the probe of shape 9 in each refused job's emitted loops, at 5cd8e0ff,
+reverted). The benchmark project's jobs refused for a quotient, a conversion or a field of another type than its
+column: KernelBenchmark's Ratio (`x / 7`: `LaneMath.Quotient`; `x % 8`: Kernel's shifts, which the generator rewrote
+only over narrow lanes), Quantize (`(int)f` and back: `V.ConvertToInt32` / `ConvertToSingle`), HuntWalkSystem's Steer
+(`prey.Target.Index`, an int field of `EntityId` read as a float: interleaved, `ConvertToSingle`), Scenario.AoiSystem
+(two `ConvertToInt32` into a cell, a count under the cell's change: a reduction of an interleaved component), and
+ParallelForBenchmark's two lambda jobs over `Hit(int Target, float Amount)` (a float field of an int column: `out
+V<int> __s1_1` and `As`, refused as `InterleavedSpan`). Widening and narrowing between lane sizes already had its
+members (shape 8: `WidenLower` / `WidenUpper`, Accrue); no other job of the project or the samples held one.
+
+**The form.** Core (`LaneKernel.Convert.cs`, new members, no signature changed): `ILane.ConvertToInt32<TTo>(a, fixup,
+limit, max)`, `ConvertToSingle<TTo>(a)` (float and int lanes of one width; `TTo` the other lane type, as `WidenLower<TTo>`
+is) and `Quotient(x, y)` (`LaneMath.Quotient` at the width; at 256 bits `Vector<int>`'s form where `Vector<T>` is 256
+bits wide, which is the emitted loop's code, else two 128-bit halves). Generator: `V.ConvertToInt32(f)` of a float and
+`V.ConvertToSingle(n)` of an int as those members, `LaneMath.Quotient(` as `LI.Quotient(`, the shifts as lane members
+over 4-byte lanes too (they were narrow lanes' only), `__s` fields taken by Interleaved's loads (the `InterleavedSpan`
+refusal removed), and a token's type read from the walk's locals first (`TypeOf`): `__c1_1`, the float view of an int
+column's field, was typed as the column, so `SquareRoot` of it stayed `V.` (ParallelFor's second job refused) and a
+Min / Max of it would have taken the int member.
+
+**What was slower first, and why.** The first form called `Vector512.ConvertToInt32(f)` inside the member. Quantize's
+walk was the emitted loop's instructions with three operands from memory (`vfixupimmps zmm5, zmm3, dword ptr
+[RWD12] {1to16}`, `vcmpgeps k1, zmm5, [RWD16] {1to16}`, `vblendmps zmm5 {k1}, zmm5, [RWD20] {1to16}`): the saturating
+conversion's constants (NaN's fixup table 0x88, 2^31, int.MaxValue), which the JIT builds while importing the call and
+then contains as embedded broadcasts. The emitted loop holds them in registers because its CSE meets them twice (the
+whole run's loop and the masked word's) and makes one local before both; a walk has one loop per width, so nothing
+hoists them. llvm-mca: 8.5 cycles a vector against base's 6.7 (icelake-server), 8.0 against 7.3 (znver4); A/B
+QuantizeGenerated 1,000 +6.3 / +8.8 / +13.2 %, 100,000 +4.3 / +4.2 / +1.5 % (`ab/bdn.txt`). The fix is the lesson of
+shape 7 (index vectors) for a constant the JIT makes: `ConvertToInt32` takes the three constants as arguments
+(`LI.Create(136)`, `LF.Create(2147483648f)`, `LI.Create(int.MaxValue)`, the walk's `__kN`, broadcast before its loop)
+and writes the JIT's own sequence with them (`Avx512F.Fixup`, `ConvertToVector512Int32WithTruncation`, the select of
+max where the fixed value is 2^31 or more; at 256 and 128 bits through `Avx512F.VL`); without AVX-512 it is
+`LaneConvert.ToInt32`: NaN to +0 by its ordered mask, `ConvertToInt32Native` (0x80000000 out of range), XOR'd with the
+`>= 2^31` mask, which turns int.MinValue's bits into int.MaxValue's (2^31 the one constant; on ARM64 the plain
+conversion, which saturates). The walk's loop is then base's instruction for instruction, the constants in zmm0-zmm5
+(6.7 / 7.3 cycles, `asm/kern-head2.asm`), and under `DOTNET_EnableAVX2=0` LaneConvert's form beats the JIT's
+128-bit sequence.
+
+**What moved** (generated text against base's: only these files differ): Ratio (whole runs `RunInlined`'s walk:
+the shifts and `LI.Quotient`; masked words `Keep`), Quantize (`Run`: past the inlined budget with its constants),
+Aoi (`RunInterleaved` with its count folded into `l2`, the count a `SelectEqual` of the sum: level, so the blend
+against the emitted loop's masked add did not show), and ParallelFor's Light and Heavy lambda jobs.
+
+**What stays, and why: HuntWalk's Steer.** It took the kernel (`RunInterleavedInlined`, in the fused group with Aim's
+chase) and measured level at every width, but `inlining.sh` under `DOTNET_EnableAVX512=0` (AVX2, the 256-bit walk)
+found `ForEachBatchRuns <- Lane256<float>::get_Count: too many locals` in the runner of the group's chase twin
+(`Aim_Steer_Fused0Chases`): the Tier1 listing (`asm/batchruns-avx2.asm`) has `call [Lane256[float]:get_Count()]` in
+the walk's loop, once per 8 rows, with the constant `__k4` spilled around it. The twin's runner holds the chasing
+method's prefetch state, and with the 256-bit walk inlined it passes the JIT's 512 locals; at 512 bits the 256-bit
+vector is a `NoInlining` call (`WalkInterleaved256`), so default widths fit. The Walk row stayed level only because
+Aim's chase dominates it. `WithSharedWalks` now gives a group with a chase twin (`FusedChases`) no budget for an
+interleaved walk, as it does for a group past `InlinedWalkOperations`: Steer keeps its emitted loops and its text is
+base's again (`gen-head3`; `LaneKernelTests.AnInterleavedJobFusedWithAChaseKeepsItsLoops`, which fails without the
+change). A walk through a call per run (`RunInterleaved`) would pay a call per 256-row block of the fused walk.
+
+**A/B** (`$S/shapes10/ab/ab.sh` / `ab2.sh`, base 5cd8e0ff; head the first form, `ab/bdn.txt`; head2 the final form for
+the rows its conversion touches, `ab/bdn2.txt`; three rounds, order alternating, default widths and
+`DOTNET_EnableAVX2=0`; the AVX2 width, `DOTNET_EnableAVX512=0`, head2 against base, `ab3.sh`, `ab/bdn3.txt`). Every row
+at 0 B (the .NET Parallel.For rows' ~2 KB on both sides are the thread pool's).
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
+|---|---|---|---|
+| RatioGenerated 1,000 / 100,000 | level (-2.8 .. +3.8) | level (-1.1 .. +7.4, spreads 4-9 %) | -81.7 .. -84.2 % (5.5-6.3x) |
+| QuantizeGenerated 1,000 (final form) | level (+1.0 .. +2.0) | -9.1 .. -17.6 % | -13.0 .. -14.9 % |
+| QuantizeGenerated 100,000 (final form) | level (-1.9 .. +3.5) | level (-4.0 .. -15.4, spread 9.0 %) | -13.4 .. -15.4 % |
+| ChaseForms Walk (HuntWalk, on the kernel then), 1,000 .. 16,000,000 | level (-53 .. +0.1, spreads 5-40 %) | level | level |
+| ParallelFor Light / Heavy Lambda | level (spreads 9-94 %) | level | level |
+| WorldSimulation (Aoi) 10,000 / 100,000 (final form) | level | level | level (6-round rerun, `ab/rr.txt`: -14.0 .. +17.0 % against a spread of 17.9 %; 10,000 -0.5 .. +3.6) |
+| Integrate*, Ratio / Quantize scalar rows, BattleServer | level | level | level |
+
+Under `DOTNET_EnableAVX2=0` base's Ratio ran `LaneMath.Quotient(Vector<int>)` at 128 bits, whose
+`Vector.ConvertToInt64` of doubles has no instruction without AVX-512DQ (the runtime converts lane by lane); the
+kernel's 128-bit width is `LaneMath.Quotient(Vector128<int>)`, four lanes as one Vector256 of doubles
+(`vcvtdq2pd` / `vdivpd` / `vcvttpd2dq`, AVX alone), so the same quotient is 5.5-6.3x faster there. At default widths
+the 512-bit walk is the emitted loop's code (32.2 against 33.2 cycles a vector by llvm-mca).
+
+**Proof.** `LaneKernelTests`: the schedule's lines (`QuotientsAndConversionsTakeTheLaneKernel`; HuntWalk's form kept:
+`AnInterleavedJobFusedWithAChaseKeepsItsLoops`), the five jobs against their `SimdMode.Off` twins bit for bit at every
+length (NaN, infinities, values past int's range, int.MinValue, masked words; `QuotientsAndConversionsMatchTheMethodBitForBit`)
+and each width's `ConvertToInt32` / `ConvertToSingle` / `Quotient` against the scalar operations. Gate (`$S/shapes10/gate.sh`,
+`gate/`): Release build 0 warnings; the full suite on net10.0 (5,366 passed, 17 skipped; HugePages' test not executed,
+environmental) and net11.0 (5,367 passed, 17 skipped); the vector-loop classes under `DOTNET_EnableAVX512=0`,
+`DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes; `inlining.sh` over KernelBenchmark,
+WorldSimulation, BattleServer, MultiWorld, Fusion, LookupGather, ChaseFormsPrefetch and ParallelFor at default widths,
+`DOTNET_EnableAVX512=0` (clean) and `DOTNET_EnableAVX2=0` (base's BrakeForced only); `tools/agents.sh --check`. The
+earlier shapes' gates set `DOTNET_EnableAVX512F=0`, which .NET 10 / 11 ignore (audit-vector-loops): AVX-512 stayed on.
+This gate ran the real knob, `DOTNET_EnableAVX512=0`, over shapes 1-10 (base's inlining clean there too), and the
+AVX2-width A/B (`ab/bdn3.txt`) is the first of the lane kernel at that width.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
