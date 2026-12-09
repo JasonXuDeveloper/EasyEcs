@@ -88,9 +88,23 @@ public sealed partial class SystemGenerator
         // one blend a leaf where the emitted loop combines the masks on another port (korw) and selects once
         // (ParallelSystemsBenchmark's MoveBodies: 49 instructions against 55, llvm-mca 25.1 cycles a vector against 21.2)
         if (simd is { LoopsKept: true }) return null; // a fused group's walks past the runner's budget (WithSharedWalks)
-        if (simd is not { Interleaves: true, Flat: null }) return LaneStepOfRows(simd);
+        if (simd is not { Interleaves: true, Flat: null }) return Unused(LaneStepOfRows(simd));
         if (simd.Size is not (4 or 8)) return null; // 8-byte fields (shape 9): Tables64's index vectors as the walk's constants
-        return LaneStepOfRows(simd) is { SumsFloats: false, Vectors: null } step ? step with { Interleaves = true } : null;
+        return Unused(LaneStepOfRows(simd)) is { SumsFloats: false, Vectors: null } step ? step with { Interleaves = true } : null;
+    }
+
+    /// <summary>
+    /// <paramref name="step"/> without the uniforms of a zero literal that no form of its walk names any more: a select's
+    /// zero arm (<see cref="Compared"/>) is an and, an and-not or the constant's broadcast, so the uniform Kernel.Narrow
+    /// hoisted for it (Calm's <c>__u1 = (byte)0</c>) would be a field read in Execute and broadcast for nothing.
+    /// </summary>
+    private static LaneStep? Unused(LaneStep? step)
+    {
+        if (step == null) return null;
+        var kept = step.Uniforms.Where(u => !IsZeroLiteral(u.Value) || Code.Word(step.Text, u.Name) >= 0
+            || step.Vectors != null && Code.Word(step.Vectors.Text, u.Name) >= 0).ToList();
+        return kept.Count == step.Uniforms.Count ? step
+            : step with { Uniforms = kept, Vectors = step.Vectors == null ? null : step.Vectors with { Uniforms = kept } };
     }
 
     private static LaneStep? LaneStepOfRows(Kernel.Code? simd)
@@ -458,6 +472,19 @@ public sealed partial class SystemGenerator
         string? Fused(string local) =>
             Regex.IsMatch(local, @"^__w\d+$") && Regex.Match(text, $@"(?m)^[ \t]*var {local} = (.+);$") is { Success: true } line
             && Regex.Matches(text, $@"\b{local}\b").Count == 2 ? Bare(line.Groups[1].Value) : null;
+        // a select's arm of +0 bits the generator proves (shape 14): a broadcast of a zero literal of its lanes, their Zero,
+        // or a uniform whose value is such a literal (Kernel.Narrow hoists Calm's enum constant as __u1 = (byte)0, a field
+        // the JIT reads in Execute and cannot fold); never -0f, whose sign bit an and would not give
+        var zeros = new Dictionary<string, string>();
+        foreach (var u in uniforms) if (IsZeroLiteral(u.Value)) zeros[u.Name] = u.Type;
+        string? ZeroOf(string arm) => zeros.TryGetValue(Bare(arm), out var type) ? type
+            : ZeroBroadcast.Match(Bare(arm)) is { Success: true } zero
+                ? zero.Groups[3].Success ? zero.Groups[3].Value : IsZeroLiteral(zero.Groups[2].Value) ? zero.Groups[1].Value : null
+                : null;
+        // a zero uniform in a fused member as the constant's broadcast (a __kN of the walk): the JIT folds a select of a
+        // constant zero, a vpand at 256 and 128 bits and a zero-masked move under a mask register at 512, where a mask register
+        // makes the and of a comparison's mask a vector first (vpmovm2d), so the member stays
+        string Constant(string arm) => zeros.TryGetValue(Bare(arm), out var type) ? $"{V}.Create<{type}>({ZeroOfType(type)})" : arm;
         // each select, the last first: its arguments hold no later select, so each is rewritten whole and the text
         // before it keeps its positions; a select of the passing lanes (a masked word's Keep) is left to PassSelect
         text = Rewritten(text, SelectCall, (args, _) => args is [var mask, var a, var b] ? Selected(mask, a, b) : null);
@@ -503,7 +530,14 @@ public sealed partial class SystemGenerator
                     mask = wrapped ? $"{V}.As<{outer.Groups[1].Value}, {outer.Groups[2].Value}>({plain})" : plain;
                     (a, b) = (b, a);
                 }
-                return Code.Word(mask, "__pass") < 0 ? $"{LaneOf(of)}.Select({mask}, {a}, {b})" : null;
+                if (Code.Word(mask, "__pass") >= 0) return null;
+                // a mask as a vector selecting against +0 bits (shape 14): Select(m, x, 0) is x & m, Select(m, 0, x) is
+                // AndNot(x, m), bit for bit, one instruction where the blend against a zero the JIT cannot see is up to three
+                // (Calm: vpand, vpandn of the zero, vpor); the mask's lanes are all ones or none (comparisons and their
+                // combinations), so float lanes, which Select blends by their sign bits, keep the same bits too
+                if (ZeroOf(b) != null) return $"({mask} & {a})";
+                if (ZeroOf(a) != null) return $"{LaneOf(of)}.AndNot({b}, {mask})";
+                return $"{LaneOf(of)}.Select({mask}, {a}, {b})";
             }
             var (op, type, x, y, negated, valueType) = comparison;
             // int lanes: x < y is y > x, x >= y is not y > x, x <= y is not x > y (exact); float lanes: < swaps the
@@ -531,6 +565,7 @@ public sealed partial class SystemGenerator
                 if (Fused(a) != null) fused.Add(a);
                 return $"{lane}.SubtractWhere{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {difference.Substring(b.Length + 3)}, {x}, {y})";
             }
+            (a, b) = (Constant(a), Constant(b));
             return values == lane
                 ? $"{lane}.{member}({x}, {y}, {a}, {b})"
                 : $"{lane}.As<{values}, {valueType}>({lane}.{member}({x}, {y}, {values}.As<{lane}, {type}>({a}), {values}.As<{lane}, {type}>({b})))";
@@ -1242,6 +1277,40 @@ public sealed partial class SystemGenerator
 
     /// <summary>Lanes of zeros (<c>V&lt;byte&gt;.Zero</c>): their type.</summary>
     private static readonly Regex LaneZero = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.Zero\b");
+
+    /// <summary>
+    /// A value of +0 bits (shape 14): a zero literal of no sign, cast or not, in parentheses or unchecked or not
+    /// (<c>(byte)0</c>, <c>unchecked((byte)(0))</c>, <c>((byte)(0))</c>, <c>0f</c>, <c>(float)0</c>), <c>default</c>,
+    /// <c>false</c>; never <c>-0f</c>.
+    /// </summary>
+    private static bool IsZeroLiteral(string value)
+    {
+        string v = value.Trim();
+        while (true)
+        {
+            if (v.StartsWith("unchecked(", System.StringComparison.Ordinal) && CloseOf(v, "unchecked".Length) == v.Length - 1)
+                v = v.Substring("unchecked(".Length, v.Length - "unchecked(".Length - 1);
+            else if (Bare(v) is var inner && inner != v) v = inner;
+            else if (ZeroCast.Match(v) is { Success: true } cast) v = v.Substring(cast.Length);
+            else return ZeroLiteral.IsMatch(v);
+        }
+    }
+
+    /// <summary>A zero literal once its parentheses, unchecked and casts are peeled (<see cref="IsZeroLiteral"/>).</summary>
+    private static readonly Regex ZeroLiteral = new(@"^(?:0+(?:\.0*)?|\.0+)(?:[eE][+-]?\d+)?[fFdDmMlLuU]*$|^default(?:\(\w+\))?$|^false$");
+
+    /// <summary>A cast to a lane type in front of a value (<see cref="IsZeroLiteral"/>).</summary>
+    private static readonly Regex ZeroCast = new(@"^\((?:" + LaneTypes + @"|uint|ulong|bool)\)(?=[\w(.])");
+
+    /// <summary>A broadcast of the kernel's text, its value a zero when <see cref="IsZeroLiteral"/>, or its lanes' <c>Zero</c>: their type.</summary>
+    private static readonly Regex ZeroBroadcast = new(
+        "^" + Regex.Escape(V) + @"\.Create<(" + LaneTypes + @")>\((.+)\)$|^" + Regex.Escape(V) + @"<(" + LaneTypes + @")>\.Zero$");
+
+    /// <summary>The zero literal a broadcast of <paramref name="type"/>'s lanes takes (a constant <c>__kN</c> of the walk).</summary>
+    private static string ZeroOfType(string type) => type switch
+    {
+        "float" => "0f", "double" => "0d", "long" => "0L", "int" => "0", _ => $"({type})0",
+    };
 
     /// <summary>A literal of narrow lanes: cast to their type, in unchecked where it wraps.</summary>
     /// <summary>A uniform's value that is a narrow literal of no sign: Kernel.Narrow's <c>unchecked((byte)(0))</c>, its own parentheses kept (a negative one stays a uniform: Tidy reads <c>(byte)-3</c> as a parenthesized type).</summary>
