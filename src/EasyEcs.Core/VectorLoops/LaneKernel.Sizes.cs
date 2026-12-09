@@ -272,7 +272,8 @@ public static partial class LaneKernel
         // a whole word is whole 512-bit vectors: their walk alone, no width's ends computed or checked (WordEnds)
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            copy.Walk<Lane512<byte>, Lane512<sbyte>, PassingRows>(0, 64, pass);
+            var walk = copy;
+            walk.Walk<Lane512<byte>, Lane512<sbyte>, PassingRows>(0, 64, pass);
             return 64;
         }
         nint e128 = WordEnds(rows, 64, out nint e512, out nint e256);
@@ -307,7 +308,8 @@ public static partial class LaneKernel
         var copy = job;
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            copy.Walk<Lane512<ushort>, Lane512<short>, PassingRows>(0, 64, pass);
+            var walk = copy;
+            walk.Walk<Lane512<ushort>, Lane512<short>, PassingRows>(0, 64, pass);
             return 64;
         }
         nint e128 = WordEnds(rows, 32, out nint e512, out nint e256);
@@ -342,7 +344,8 @@ public static partial class LaneKernel
         var copy = job;
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            copy.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass);
+            var walk = copy;
+            walk.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass);
             return 64;
         }
         nint e128 = WordEnds(rows, 8, out nint e512, out nint e256);
@@ -368,8 +371,9 @@ public static partial class LaneKernel
     public static void Forms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
         where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode
     {
-        if (typeof(LB) == typeof(Lane512<byte>)) job.Trees<LB, LSB, M>(i, end, word);
-        else job.Vectors<LB, LSB, M>(i, end, word);
+        var walk = job;
+        if (typeof(LB) == typeof(Lane512<byte>)) walk.Trees<LB, LSB, M>(i, end, word);
+        else walk.Vectors<LB, LSB, M>(i, end, word);
     }
 
     /// <summary>The walk of 2-byte lanes in its two forms, picked by width.</summary>
@@ -377,8 +381,9 @@ public static partial class LaneKernel
     public static void Forms2<TJob, LUS, LS, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms2, allows ref struct
         where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode
     {
-        if (typeof(LUS) == typeof(Lane512<ushort>)) job.Trees<LUS, LS, M>(i, end, word);
-        else job.Vectors<LUS, LS, M>(i, end, word);
+        var walk = job;
+        if (typeof(LUS) == typeof(Lane512<ushort>)) walk.Trees<LUS, LS, M>(i, end, word);
+        else walk.Vectors<LUS, LS, M>(i, end, word);
     }
 
     /// <summary>The walk of 8-byte lanes in its two forms, picked by width.</summary>
@@ -386,8 +391,9 @@ public static partial class LaneKernel
     public static void Forms8<TJob, LD, LL, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms8, allows ref struct
         where LD : struct, ILane<LD, double> where LL : struct, ILane<LL, long> where M : struct, IMode
     {
-        if (typeof(LD) == typeof(Lane512<double>)) job.Trees<LD, LL, M>(i, end, word);
-        else job.Vectors<LD, LL, M>(i, end, word);
+        var walk = job;
+        if (typeof(LD) == typeof(Lane512<double>)) walk.Trees<LD, LL, M>(i, end, word);
+        else walk.Vectors<LD, LL, M>(i, end, word);
     }
 
     /// <summary>
@@ -427,30 +433,35 @@ public static partial class LaneKernel
     private static void Walk8<TJob>(TJob copy, nint e512, nint e256, nint e128) where TJob : struct, ILaneWalk8, allows ref struct =>
         Widths8<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
 
+    // Each width walks a copy of its own (as Forms1 / 2 / 8 and the RunMasked runners' whole word): where the JIT does
+    // not inline Widths into the runner (RunInlined1 of Wake, Paint), the job comes by reference, and every store of
+    // the loop to a column might write the column refs the walk reads from it, so the loop loaded them again per
+    // vector (three loads of 20 instructions: Wake 1.18x the emitted loop with AVX2, lane-kernel.md "Shape 11"); a
+    // local copy no store reaches keeps them in registers
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Widths1<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
         where TJob : struct, ILaneWalk1, allows ref struct where M : struct, IMode
     {
-        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<byte>, Lane512<sbyte>, M>(0, e512, pass);
-        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<byte>, Lane256<sbyte>, M>(e512, e256, pass);
-        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<byte>, Lane128<sbyte>, M>(e256, e128, pass);
+        if (Vector512.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane512<byte>, Lane512<sbyte>, M>(0, e512, pass); }
+        if (Vector256.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane256<byte>, Lane256<sbyte>, M>(e512, e256, pass); }
+        if (Vector128.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane128<byte>, Lane128<sbyte>, M>(e256, e128, pass); }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Widths2<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
         where TJob : struct, ILaneWalk2, allows ref struct where M : struct, IMode
     {
-        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<ushort>, Lane512<short>, M>(0, e512, pass);
-        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<ushort>, Lane256<short>, M>(e512, e256, pass);
-        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<ushort>, Lane128<short>, M>(e256, e128, pass);
+        if (Vector512.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane512<ushort>, Lane512<short>, M>(0, e512, pass); }
+        if (Vector256.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane256<ushort>, Lane256<short>, M>(e512, e256, pass); }
+        if (Vector128.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane128<ushort>, Lane128<short>, M>(e256, e128, pass); }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Widths8<TJob, M>(ref TJob copy, nint e512, nint e256, nint e128, ulong pass)
         where TJob : struct, ILaneWalk8, allows ref struct where M : struct, IMode
     {
-        if (Vector512.IsHardwareAccelerated) copy.Walk<Lane512<double>, Lane512<long>, M>(0, e512, pass);
-        if (Vector256.IsHardwareAccelerated) copy.Walk<Lane256<double>, Lane256<long>, M>(e512, e256, pass);
-        if (Vector128.IsHardwareAccelerated) copy.Walk<Lane128<double>, Lane128<long>, M>(e256, e128, pass);
+        if (Vector512.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane512<double>, Lane512<long>, M>(0, e512, pass); }
+        if (Vector256.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane256<double>, Lane256<long>, M>(e512, e256, pass); }
+        if (Vector128.IsHardwareAccelerated) { var walk = copy; walk.Walk<Lane128<double>, Lane128<long>, M>(e256, e128, pass); }
     }
 }
