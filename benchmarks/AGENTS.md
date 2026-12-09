@@ -138,7 +138,8 @@ Locality/CoreClusters.cs    the cluster-pair kernel on the core's order and clus
 Locality/Crowd.cs           the crowd world, its grids, lists and Morton-sorted cluster pairs
 Locality/CrowdPairs.cs      the generated pair methods over the crowd
 Locality/Isa.cs             the ISA the kernels run (printed by setup)
-Locality/Nearest.cs         the samples' nearest searches and their sorted-cluster forms
+Locality/Nearest.cs         the samples' nearest searches, their sorted-cluster forms and FindNearest's generated
+                            pass
 Locality/Operators.cs       compress (Selection) and batch probes (ProbeTable)
 Locality/SortedClusters.cs  the Morton sort, clusters of 8 with boxes, the box tree
 Locality/Streams.cs         non-temporal stores and copies
@@ -170,7 +171,8 @@ Lookups/PrefetchFormsBenchmark.cs  ProbePrefetch: index probes, unique and share
 ## OrderedTables/
 
 ```
-OrderedTables/NearestPlayerBenchmark.cs  the sample's nearest search against a search of sorted clusters
+OrderedTables/NearestPlayerBenchmark.cs  the sample's nearest search against the battle server's generated pass (a
+                                         [MinBy] kept row, vector and row by row) and a search of sorted clusters
                                          (Locality/Nearest.cs, Locality/SortedClusters.cs)
 OrderedTables/NearestZombieBenchmark.cs  the same for the zombies' search
 OrderedTables/PairChurnBenchmark.cs      the generated pair method over a moving crowd whose rows are replaced every tick

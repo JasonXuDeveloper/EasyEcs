@@ -231,7 +231,7 @@ public static partial class ZombieHunt
 /// sample's linear scan of the players' positions against a search of their sorted clusters (with and without the sort).
 /// Ties as <see cref="ZombieHunt"/>: the scan keeps the first in table order, the clusters the smallest entity index.
 /// </summary>
-public static class PlayerSearch
+public static partial class PlayerSearch
 {
     public record struct Position(float X, float Y) : IComponent;
     public record struct Player : IComponent;
@@ -276,6 +276,25 @@ public static class PlayerSearch
         }
 
         return nearest;
+    }
+
+    /// <summary>The nearest player as the battle server finds it: a [ForEach] pass keeping a row ([MinBy]).</summary>
+    public partial record struct Nearest(EntityId Player, [MinBy] float Distance) : ISingletonComponent;
+
+    /// <summary>BattleServer's FindNearest: the generated pass, its vector loop keeping the best distance and its row per lane.</summary>
+    [ForEach, With<Player>]
+    public static void FindNearest(Entity player, in Position p, ref Reduce<Nearest> nearest, float x, float y)
+    {
+        float dx = p.X - x, dy = p.Y - y, distance = dx * dx + dy * dy;
+        if (distance < nearest.Value.Distance) nearest.Value = new Nearest(player.Id, distance);
+    }
+
+    /// <summary><see cref="FindNearest(Entity, in Position, ref Reduce{Nearest}, float, float)"/> row by row.</summary>
+    [ForEach(SimdMode = SimdMode.Off), With<Player>]
+    public static void FindNearestRows(Entity player, in Position p, ref Reduce<Nearest> nearest, float x, float y)
+    {
+        float dx = p.X - x, dy = p.Y - y, distance = dx * dx + dy * dy;
+        if (distance < nearest.Value.Distance) nearest.Value = new Nearest(player.Id, distance);
     }
 
     public static void Sort(World world)
