@@ -123,9 +123,10 @@ public sealed partial class SystemGenerator
         }
         var maskedConstants = new List<string>();
         var wholeStep = WithVectors(new(whole, 1, false, uniforms, constants, Optionals: optionals, Size: size), combined, simd.Setup, simd.Body + simd.Stores, simd);
-        // a mask negated over lanes of another size than 4 keeps the loops (shape 8): through the lane structs' temporaries
-        // the JIT forms no and-not, so `m & ~n` is a compare of all ones, a xor and an and under SSE where the emitted loop
-        // has one pandn, and no ternary logic at 512 bits (Wake 1.1-1.2x, Rage's vectors 1.2x under DOTNET_EnableAVX2=0)
+        // a mask negated over lanes of another size than 4 that AndNots left (a not that no and takes) keeps the loops
+        // (shape 8): through the lane structs' temporaries the JIT forms no and-not, so `m & ~n` was a compare of all
+        // ones, a xor and an and under SSE where the emitted loop has one pandn (Wake 1.1-1.2x, Rage's vectors 1.2x under
+        // DOTNET_EnableAVX2=0); each `m & ~n` is the lane member AndNot since shape 11
         if (size != 4 && wholeStep is { } negated && (negated.Text.IndexOf('~') >= 0 || negated.Vectors?.Text.IndexOf('~') >= 0)) return null;
         if (!simd.MaskedScalar && StepText(simd.Setup, simd.MaskedBody + simd.MaskedStores, simd.Columns, [], maskedConstants, null, [], true, size, out bool maskedTrees) is { } masked
             && Unkept(masked, size != 4) == whole && maskedTrees == combined
@@ -364,6 +365,7 @@ public sealed partial class SystemGenerator
                     uniforms.RemoveAt(u);
                 }
         if (!lanes || text.IndexOf('\u0001') >= 0 || Code.Word(text, "__pass") >= 0) return null;
+        text = AndNots(text, columns);
         if (!Regex.IsMatch(StepTokens.Replace(text, " "), @"^[\s+\-*/&|^~()=,;]*$")) return null;
         // each constant a local of the walk, broadcast before its loop: written in place, the JIT keeps it in a register
         // only when its CSE takes it, and where it does not (Haul's walk under SSE) each vector reloads it from memory, a
@@ -887,6 +889,143 @@ public sealed partial class SystemGenerator
     /// <summary>What a masked add adds: a local, a parenthesized or called expression, a broadcast or the ones of a <c>++</c>.</summary>
     private static readonly Regex Addend = new(@"^(?:__\w+|\(.*\)|[\w.<>]+\(.*\)|" + Regex.Escape(V) + @"<\w+>\.One|" + Regex.Escape(V) + @"\.Create<\w+>\([^()]*\))$");
 
+    /// <summary>
+    /// Each and of a mask with the negation of another (<c>m &amp; ~n</c>, <c>~n &amp; m</c>) in a step's
+    /// <paramref name="text"/> as the lane member <c>L.AndNot(m, n)</c> (shape 11, lane-kernel.md). Through the lane
+    /// structs the operator <c>~</c> returns a temporary the operator <c>&amp;</c> takes, and the JIT forms and-not only
+    /// within one tree: the not was a compare of all ones and a xor before the and (SSE's <c>pcmpeqd; pxor; pand</c>),
+    /// where the emitted loop has one <c>pandn</c> (Wake and Rage 1.1-1.2x, which kept their loops for it). The lanes are
+    /// the negated operand's (a cast's, a local's), else the other's; an and of nots and a mask (<c>~a &amp; ~b &amp; m</c>)
+    /// is two of them, an and in parentheses joining the and around it; a <c>~</c> of anything else (a not that no and
+    /// takes, an and of something that binds tighter) stays as written.
+    /// </summary>
+    private static string AndNots(string text, EquatableArray<string> columns)
+    {
+        if (text.IndexOf('~') < 0) return text;
+        // a negation in parentheses of its own (the kernel's text writes (~x)): the operand alone, ~ binding tighter than &
+        for (int at = text.IndexOf("(~", System.StringComparison.Ordinal); at >= 0; at = text.IndexOf("(~", at + 1, System.StringComparison.Ordinal))
+            if ((at == 0 || !(char.IsLetterOrDigit(text[at - 1]) || text[at - 1] is '_' or '>'))
+                && OperandEnd(text, at + 2) is var close and >= 0 && close < text.Length && text[close] == ')')
+                text = text.Substring(0, at) + text.Substring(at + 1, close - at - 1) + text.Substring(close + 1);
+        // an and of operands in parentheses where nothing around binds tighter than &: its operands join the and around
+        // it (the vectors' form writes (~a & ~b) & m, whose m must reach both nots)
+        for (int at = text.IndexOf('('); at >= 0; at = text.IndexOf('(', at + 1))
+            if ((at == 0 || !(char.IsLetterOrDigit(text[at - 1]) || text[at - 1] is '_' or '>')) && Starts(text, at)
+                && CloseOf(text, at) is var close and >= 0 && Ends(text, close + 1) && OnlyAnds(text.Substring(at + 1, close - at - 1)))
+            {
+                text = text.Substring(0, at) + text.Substring(at + 1, close - at - 1) + text.Substring(close + 1);
+                at--; // a parenthesis right inside it now stands at at
+            }
+        var locals = new Dictionary<string, string>();
+        foreach (Match local in LocalLine.Matches(text))
+            if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            for (int at = text.IndexOf('~'); at >= 0 && !changed; at = text.IndexOf('~', at + 1))
+            {
+                int end = OperandEnd(text, at + 1); // ~n: n from at + 1 to end
+                if (end < 0) continue;
+                string negated = text.Substring(at + 1, end - at - 1);
+                string? Lanes(string other) =>
+                    (TypeOf(negated, columns, locals) ?? TypeOf(other, columns, locals)) is { } type && LaneOf(type) is { Length: > 0 } lane ? lane : null;
+                // ~n & m, m no negation, first: ~a & ~b & m is AndNot(AndNot(m, b), a), two and-nots, where the and of the
+                // two nots first (m & ~n below) would leave the not of ~a standing
+                if (Starts(text, at) && end + 4 <= text.Length && text.Substring(end, 3) == " & " && text[end + 3] != '~'
+                    && OperandEnd(text, end + 3) is var after and >= 0 && Ends(text, after)
+                    && Lanes(text.Substring(end + 3, after - end - 3)) is { } right)
+                {
+                    text = text.Substring(0, at) + $"{right}.AndNot({text.Substring(end + 3, after - end - 3)}, {negated})" + text.Substring(after);
+                    changed = true;
+                }
+                // m & ~n: nothing that binds tighter than & on m's left or on ~n's right
+                else if (at >= 4 && text.Substring(at - 3, 3) == " & " && Ends(text, end)
+                    && OperandStart(text, at - 4) is var start and >= 0 && Starts(text, start)
+                    && Lanes(text.Substring(start, at - 3 - start)) is { } left)
+                {
+                    text = text.Substring(0, start) + $"{left}.AndNot({text.Substring(start, at - 3 - start)}, {negated})" + text.Substring(end);
+                    changed = true;
+                }
+            }
+        }
+        return text;
+
+        // nothing that binds tighter than & before the operand starting at k: an open parenthesis, a comma, =, |, ^, &
+        static bool Starts(string text, int k)
+        {
+            while (k > 0 && text[k - 1] == ' ') k--;
+            return k == 0 || text[k - 1] is '(' or ',' or '=' or '|' or '^' or '&' or '\n';
+        }
+        // nothing that binds tighter than & after the operand ending at k
+        static bool Ends(string text, int k)
+        {
+            while (k < text.Length && text[k] == ' ') k++;
+            return k == text.Length || text[k] is ')' or ',' or ';' or '|' or '^' or '&';
+        }
+        // operands (names, calls, negations, parentheses) joined by & alone
+        static bool OnlyAnds(string inner)
+        {
+            for (int k = 0, depth = 0; k < inner.Length; k++)
+                if (inner[k] == '(') depth++;
+                else if (inner[k] == ')') depth--;
+                else if (depth > 0) continue;
+                else if (inner[k] == '<' && inner.IndexOf('>', k) is var close and > 0 && TypeArgumentList.IsMatch(inner.Substring(k, close - k + 1))) k = close;
+                else if (!(char.IsLetterOrDigit(inner[k]) || inner[k] is '_' or '.' or '~' or '&' or ' ')) return false;
+            return inner.Length > 0;
+        }
+    }
+
+    /// <summary>
+    /// The end (exclusive) of the operand of a step's text starting at <paramref name="k"/>: a parenthesized expression, or
+    /// a name with its type arguments and call (<c>LB.As&lt;LSB, sbyte&gt;(x)</c>, <c>__m0</c>); -1 for anything else.
+    /// </summary>
+    private static int OperandEnd(string text, int k)
+    {
+        if (k >= text.Length) return -1;
+        if (text[k] == '(') return CloseOf(text, k) is var close and >= 0 ? close + 1 : -1;
+        int at = k;
+        while (at < text.Length && (char.IsLetterOrDigit(text[at]) || text[at] is '_' or '.')) at++;
+        if (at == k) return -1;
+        if (at < text.Length && text[at] == '<')
+        {
+            int close = text.IndexOf('>', at);
+            if (close < 0 || !TypeArgumentList.IsMatch(text.Substring(at, close - at + 1))) return -1;
+            at = close + 1;
+        }
+        if (at < text.Length && text[at] == '(') return CloseOf(text, at) is var call and >= 0 ? call + 1 : -1;
+        return at;
+    }
+
+    /// <summary>
+    /// The start of the operand of a step's text ending at <paramref name="k"/> (its last character), as
+    /// <see cref="OperandEnd"/> reads one, a negation before it included; -1 for anything else.
+    /// </summary>
+    private static int OperandStart(string text, int k)
+    {
+        if (k < 0) return -1;
+        int at = k;
+        if (text[at] == ')')
+        {
+            for (int depth = 0; at >= 0; at--)
+                if (text[at] == ')') depth++;
+                else if (text[at] == '(' && --depth == 0) break;
+            if (at < 0) return -1;
+            at--; // before the parenthesis: a call's name, or nothing
+            if (at >= 0 && text[at] == '>')
+            {
+                int open = text.LastIndexOf('<', at);
+                if (open < 0 || !TypeArgumentList.IsMatch(text.Substring(open, at - open + 1))) return -1;
+                at = open - 1;
+            }
+        }
+        while (at >= 0 && (char.IsLetterOrDigit(text[at]) || text[at] is '_' or '.')) at--;
+        if (at >= 0 && text[at] == '~') at--;
+        return at == k ? -1 : at + 1;
+    }
+
+    /// <summary>A type argument list of a step's text: <c>&lt;LSB, sbyte&gt;</c>.</summary>
+    private static readonly Regex TypeArgumentList = new(@"^<[\w, ]+>$");
+
     /// <summary>The index of the parenthesis closing the one at <paramref name="open"/>, or -1.</summary>
     private static int CloseOf(string text, int open)
     {
@@ -1046,7 +1185,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<"
+        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
         + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 

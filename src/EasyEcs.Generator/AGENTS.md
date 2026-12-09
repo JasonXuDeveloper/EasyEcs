@@ -443,8 +443,12 @@ method's body produced, so no symbol is bound again. A job is flat when:
   alone) as its fused member `SubtractWhereEqual` / `SubtractWhereGreaterThan` (through a select it was a blend more
   than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow literal of
   no sign (`unchecked((byte)(0))`) a constant `__kN` (`UniformLiteral`: read from the job's field, the JIT could not
-  fold `x != 0` into a test). A step of another size that negates a mask (`~`, in either form) keeps its loops: the
-  JIT forms no and-not or ternary logic across the lane structs' temporaries (Wake, Rage: 1.1-1.2x). Lanes of another size than 4 take no reduction and no flat loop. An
+  fold `x != 0` into a test). A mask anded with a negated one (`m & ~n`, `~n & m`; shape 11) is the lane member
+  `AndNot(m, n)` (`AndNots`: the JIT forms no and-not across the lane structs' temporaries, SSE's `pcmpeqd; pxor; pand`
+  where the emitted loop has one `pandn`), an and of nots and a mask (`~a & ~b & m`) two of them, an and in parentheses
+  joining the and around it; a step of another size than 4 that keeps a `~` (a not no and takes: `~a & ~b` alone, the
+  test corpus's Calm) keeps its loops. Wake and Rage take the kernel (Wake's `a | AndNot(b, c)` at 512 bits is a
+  `vpandnd` and a `vpord` where the emitted loop folds them into one `vpternlogd`: level). Lanes of another size than 4 take no reduction and no flat loop. An
   interleaved component of 8-byte fields (shape 9: Travel) is an `ILaneWalk8` over `RunInterleaved8` /
   `RunInterleavedInlined8` / `RunInterleavedMasked8` (8 rows at 512 bits, 4 with AVX2, 2 on ARM64), its permutes' index
   vectors `Interleaved.Tables64`'s as constants `__kN` (`LD.Shuffle(...)`); `Math.FusedMultiplyAdd` of float or double

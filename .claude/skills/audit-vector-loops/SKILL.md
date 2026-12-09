@@ -249,9 +249,13 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   `ConvertToInt32`'s fixup table, stays a memory operand in a walk's loop where the emitted loop's CSE across its masked
   loop hoisted it, so the member takes it as an argument the walk broadcasts: check the walk's Tier1 loop for
   `{1to16}` operands; and run inlining.sh under `DOTNET_EnableAVX512=0` too, where the 256-bit walk is the one inlined:
-  a fused group with a chase twin left `LF.Count` a call there, so its interleaved walk keeps its loops); left: a
-  comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a negated mask over them (no and-not
-  through the lane structs' temporaries), a 4-byte masked word whose kept value is a cast, masks combined over
+  a fused group with a chase twin left `LF.Count` a call there, so its interleaved walk keeps its loops), negated
+  masks (shape 11: the JIT forms an and-not only within one tree, never across a lane struct's `~` and `&`, so
+  `m & ~n` is the member `AndNot(m, n)`, `~a & ~b & m` two of them; and a walk reached by reference loads its column
+  refs again per vector after each store, since a store might write them: the runners walk each width on a local
+  copy; read the walk's Tier1 loop for `mov rX, bword ptr [rdi+..]` inside it); left: a
+  comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and takes over
+  them (`~a & ~b` alone under a select: the select's arms swapped over `a | b` would need none), a 4-byte masked word whose kept value is a cast, masks combined over
   interleaved fields, a kept row, a masked word's reduction: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
