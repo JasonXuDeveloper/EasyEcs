@@ -262,8 +262,10 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   their reason; a Vector4's `==` skips the unchanged rows the same way (Sync); a masked store would save the unchanged
   rows at AVX-512 alone, `vpmaskmovd` being microcoded on Zen 2 and 3: measure the method's branch before a select of
   wide rows); left: a
-  comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and takes over
-  them (`~a & ~b` alone under a select: the select's arms swapped over `a | b` would need none), a 4-byte masked word whose kept value is a cast, masks combined over
+  comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and and no
+  select takes over them (a select under nots alone swaps its arms over the mask without them, shape 13: `~a & ~b ? x
+  : y` is `(a | b) ? y : x`; read a rewrite of the text past the kernel's `\u0001` call marks and the commas of type
+  argument lists, which a split by arguments cuts), a 4-byte masked word whose kept value is a cast, masks combined over
   interleaved fields, a kept row, a masked word's reduction: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
