@@ -31,9 +31,12 @@ public sealed partial class SystemGenerator
     /// <param name="Optionals">The <c>Maybe&lt;T&gt;</c> parameters the step reads: their lanes and columns are fields of the walk's struct.</param>
     /// <param name="Vectors">For a step whose selects under masks combined are trees (<see cref="SelectTrees"/>, the
     /// 512-bit width's form), the same step with those masks combined as vectors: the form of the other widths.</param>
+    /// <param name="Kept">A kept row's holders (<c>[MinBy]</c> / <c>[MaxBy]</c>): the fold writes the key into its partial
+    /// result and the row into <c>wN</c>, a local of Execute the walk holds by reference, which Execute reads the
+    /// holder's entity at once the vectors are done (the walk has no entities).</param>
     internal sealed record LaneStep(string Text, int Fields, bool Masked, IReadOnlyList<Uniform> Uniforms, IReadOnlyList<string> Constants,
         string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false,
-        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null, bool Interleaves = false, int Size = 4)
+        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null, bool Interleaves = false, int Size = 4, IReadOnlyList<KeptHolder>? Kept = null)
     {
         /// <summary>
         /// A float sum among the chains: its rows run on the widths of the emitted loops, 512 bits then
@@ -43,6 +46,13 @@ public sealed partial class SystemGenerator
         /// </summary>
         public bool SumsFloats => Chains?.Any(c => c.EndsWith("|+", System.StringComparison.Ordinal)) == true;
     }
+
+    /// <summary>
+    /// A kept row's holder (<see cref="LaneStep.Kept"/>): <paramref name="Name"/> (<c>w2</c>) the walk's reference to the
+    /// row Execute's local <c>__w2</c> holds, -1 while no row beat the partial result; <paramref name="Write"/> the holder's
+    /// write Execute runs at that row (<c>l2.Value.Holder = entities[__w2].Id;</c>).
+    /// </summary>
+    internal readonly record struct KeptHolder(string Name, string Write);
 
     /// <summary>A uniform scalar of the run: the step's name for its broadcast, its lane type (float or int), its C# in Execute.</summary>
     internal readonly record struct Uniform(string Name, string Type, string Value);
@@ -72,8 +82,9 @@ public sealed partial class SystemGenerator
     /// <item>a reduction of a whole run's rows into int (or widened long) or float accumulators: sums, Min / Max, a sum
     /// under one equality (<c>AddWhereEqual</c>); its accumulators declared before the walk's loop, folded after it into
     /// the partial results the walk holds by reference; a float one's chains paired where the emitted loops pair them, a
-    /// float sum on their widths (<see cref="LaneStep.SumsFloats"/>). A kept row and a masked word's reduction keep the
-    /// loops;</item>
+    /// float sum on their widths (<see cref="LaneStep.SumsFloats"/>); a kept row (<c>[MinBy]</c> / <c>[MaxBy]</c>) as its
+    /// best key and row per lane, folded by key then lowest row into the partial result, its row into a local of Execute
+    /// (<see cref="LaneStep.Kept"/>). A masked word's reduction keeps the loops;</item>
     /// <item>constants and uniform scalars of float or int (a singleton's dt, a parameter's value) as its only setup, each
     /// broadcast before the walk's loop.</item>
     /// </list>
@@ -129,11 +140,12 @@ public sealed partial class SystemGenerator
         // a masked word's reduction keeps its loops: its accumulators keep the lanes that do not pass, another text
         if (accumulators != null)
         {
-            if (Reduction(simd.Setup, simd.Fold, accumulators) is not var (prologue, fold, targets)) return null;
+            if (Reduction(simd.Setup, simd.Fold, accumulators) is not var (prologue, fold, targets, kept)) return null;
             // the chains pair where the emitted loops pair them (their setup, then the paired loop: PairedText)
             bool paired = simd.Chains.Length > 0 && PairedText(string.Concat(simd.Setup.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")),
                 simd, $"{Kernel.V}<{simd.Lane}>", simd.Columns.Length) != null;
-            return Fits(new(whole, 1, false, uniforms, constants, prologue, fold, targets, simd.Chains.Length > 0 ? simd.Chains.ToList() : null, paired, optionals));
+            return Fits(new(whole, 1, false, uniforms, constants, prologue, fold, targets, simd.Chains.Length > 0 ? simd.Chains.ToList() : null, paired, optionals,
+                Kept: kept.Count > 0 ? kept : null));
         }
         var maskedConstants = new List<string>();
         var wholeStep = WithVectors(new(whole, 1, false, uniforms, constants, Optionals: optionals, Size: size), combined, simd.Setup, simd.Body + simd.Stores, simd);
@@ -178,10 +190,21 @@ public sealed partial class SystemGenerator
     /// A reduction's walk around its loop: the setup's identity and accumulator lines as the prologue (each accumulator a
     /// broadcast of its lanes), the fold over the lane types, and the partial results it writes; null when the fold
     /// names anything but its accumulators, their lanes and the run's partial results (<c>l1</c>) or singletons
-    /// (<c>s1</c>): a kept row's fold reads the run's entities, a variable's sum is a local of the method.
+    /// (<c>s1</c>): a variable's sum is a local of the method. A kept row's fold (Kernel's: the best lane by key, a tie to
+    /// the lower row, the partial result replaced by a strictly better key) reads the run's entities at the row it keeps:
+    /// over the lanes it keeps that row in <c>wN</c> (<see cref="KeptHolder"/>), whose holder Execute writes once the
+    /// vectors are done, before the method's rows (which compare against the key alone and replace both).
     /// </summary>
-    private static (string Prologue, string Fold, IReadOnlyList<string> Targets)? Reduction(string setup, string fold, Dictionary<string, string> accumulators)
+    private static (string Prologue, string Fold, IReadOnlyList<string> Targets, IReadOnlyList<KeptHolder> Kept)? Reduction(string setup, string fold,
+        Dictionary<string, string> accumulators)
     {
+        var kept = new List<KeptHolder>();
+        fold = HolderWrite.Replace(fold, m =>
+        {
+            string name = "w" + m.Groups[1].Value;
+            kept.Add(new(name, m.Value.Replace("__best", "__" + name)));
+            return $"{name} = __best;";
+        });
         var prologue = new StringBuilder();
         foreach (var line in setup.Split('\n'))
         {
@@ -195,7 +218,7 @@ public sealed partial class SystemGenerator
         fold = LaneCount.Replace(fold, m => LaneOf(m.Groups[1].Value) is { Length: > 0 } lane ? lane + ".Count" : m.Value);
         if (fold.IndexOf('\u0001') >= 0 || FoldTokens.Replace(fold, " ").Trim().Length > 0
             || ReductionTokens.Replace(prologue.ToString(), " ").Trim().Length > 0) return null;
-        return (prologue.ToString(), fold, Target.Matches(fold).Cast<Match>().Select(m => m.Value).Distinct().ToList());
+        return (prologue.ToString(), fold, Target.Matches(fold).Cast<Match>().Select(m => m.Value).Distinct().ToList(), kept);
     }
 
     /// <summary>The lane type of a reduction's accumulator, a broadcast or a ++'s ones: LF, LI, LL (int lanes widened); else none.</summary>
@@ -253,7 +276,10 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a fold may name: types, the lane folds and their loop, the accumulators, the partial results and their fields.</summary>
     private static readonly Regex FoldTokens = new(
-        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|Element|Count)\b|\b__(?:a\d+(?:_\d+)*|j|v)\b|(?<![\w.])[ls]\d+\b|\.\w+|\b(?:for|var|int|long|uint|ulong|float|double|unchecked|default)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:]");
+        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|Element|Count)\b|\b__(?:a\d+(?:_\d+)*|j|v|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:for|if|var|int|long|uint|ulong|float|double|unchecked|default)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
+
+    /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
+    private static readonly Regex HolderWrite = new(@"(?<![\w.])l(\d+)\.Value\.\w+ = entities\[__best\](?:\.Id)?;");
 
     /// <summary>
     /// <paramref name="text"/>, a loop's statements over <c>Kernel.V</c>, as a step's over the lane types, its setup's
@@ -367,6 +393,9 @@ public sealed partial class SystemGenerator
         text = LaneCreate.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(");
         // ++ and -- add a vector of ones: a constant of the step like a literal's broadcast (below)
         text = LaneOne.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create({(m.Groups[1].Value == "float" ? "1f" : m.Groups[1].Value == "long" ? "1L" : "1")})");
+        // a kept row's index (KeptRowWrite: the row of each lane, `Create<int>(row) + Indices`): the walk's i is the run's row,
+        // and the lanes' indices a constant of the walk like a literal's broadcast (below)
+        text = LaneIndices.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Indices").Replace(Kernel.Row, "(int)i");
         // narrow lanes' zeros (a bool field's test against false: GreaterThan(x, Zero)) as a constant like a literal's
         if (size != 4) text = LaneZero.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(({m.Groups[1].Value})0)");
         // a narrow literal Kernel.Narrow hoists as a uniform (`nerve.Value != 0`'s `unchecked((byte)0)`) is a constant of
@@ -1342,15 +1371,18 @@ public sealed partial class SystemGenerator
     /// <summary>The vector of ones a <c>++</c> or <c>--</c> adds (<c>Vector&lt;int&gt;.One</c>).</summary>
     private static readonly Regex LaneOne = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.One\b");
 
+    /// <summary>The lanes' indices a kept row adds to its row (<c>Vector&lt;int&gt;.Indices</c>).</summary>
+    private static readonly Regex LaneIndices = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.Indices\b");
+
     /// <summary>A constant vector of a step: a literal's broadcast or a named constant's (<c>float.Epsilon</c>).</summary>
     private static readonly Regex LaneConstant = new(@"\b" + LaneName + @"\.Create\((?<p>\()?-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*(?(p)\))\)|\b" + LaneName
-        + @"\.Create\((?:float|int|long|double)\.[A-Za-z]\w*\)|\b" + LaneName + @"\.Create\(" + NarrowLiteral + @"\)|\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)");
+        + @"\.Create\((?:float|int|long|double)\.[A-Za-z]\w*\)|\b" + LaneName + @"\.Create\(" + NarrowLiteral + @"\)|\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\bLI\.Indices\b");
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
         @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
-        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>
     /// A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's. With
@@ -1514,8 +1546,10 @@ public sealed partial class SystemGenerator
         var fields = named.Select(k => $"e{k} = ref {unsafeType}.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k})")
             .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {t.Argument}"))
             .Concat(optionals.Select(o => $"__r{o.Index} = ref {unsafeType}.As<{o.Component}, {o.Lane}>(ref m{o.Index}.Lanes), __z{o.Index} = (nint)m{o.Index}.RowMask"))
-            .Concat(columns.Select(c => $"{c.Name} = {c.Name}"));
+            .Concat(columns.Select(c => $"{c.Name} = {c.Name}")).Concat((step.Kept ?? []).Select(k => $"{k.Name} = ref __{k.Name}"));
         string lanes = $"var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n";
+        // a kept row: the row the walk keeps (-1 for none), its holder read from the run's entities once the vectors are done
+        foreach (var k in step.Kept ?? []) sb.Append($"{indent}int __{k.Name} = -1;\n");
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
         string sized = step.Size == 4 ? "" : step.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string run = step.Interleaves ? (masked ? $"RunInterleavedMasked{sized}(ref __lanes, pass, rows)" : $"RunInterleaved{inlined}{sized}(ref __lanes, rows)")
@@ -1532,6 +1566,7 @@ public sealed partial class SystemGenerator
             // imported there: behind a property (a call, inlined only later) the local was address-exposed all the same
             sb.Append($"{indent}nint i = 0;\n{indent}if ({InterleavedWidths})\n{indent}{{\n{indent}    {lanes}{indent}    i = global::EasyEcs.LaneKernel.{run};\n{indent}}}\n");
         else sb.Append($"{indent}{lanes}{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
+        foreach (var k in step.Kept ?? []) sb.Append($"{indent}if (__{k.Name} >= 0) {k.Write}\n");
         if (masked) return;
         // the walk's lane types: float, int and long lanes; or those of one other size (shape 8) and its mask's
         string walkSize = step.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -1542,6 +1577,7 @@ public sealed partial class SystemGenerator
         foreach (var t in held) members.Append($"            public {t.Parameter};\n"); // a partial result the fold writes, by reference
         foreach (var o in optionals) members.Append($"            public ref {o.Lane} __r{o.Index};\n            public nint __z{o.Index};\n");
         foreach (var c in columns) members.Append($"            public {c.Parameter.Substring(3)};\n"); // "in global::EasyEcs.MaybeColumn<T> m1"
+        foreach (var k in step.Kept ?? []) members.Append($"            public ref int {k.Name};\n"); // a kept row's row, by reference
         const string inline = "\n            [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]\n";
         members.Append(inline).Append($"            void global::EasyEcs.ILaneWalk{walkSize}.Walk<{types}>(nint i, nint end, ulong word)");
         if (step.Vectors == null)

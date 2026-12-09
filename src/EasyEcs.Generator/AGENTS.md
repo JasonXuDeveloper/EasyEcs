@@ -536,8 +536,12 @@ method's body produced, so no symbol is bound again. A job is flat when:
   one (`PairedLoop`, its step and combines counted in `LaneOperations`); a float sum (FloatMode.Fast,
   `LaneStep.SumsFloats`) runs on the emitted loops' widths, 512 bits then `Vector<T>`'s alone
   (`LaneKernel.RunVectorT`), so its lanes add the rows in their order: a 128-bit width after 256 would add rows the
-  method adds one by one there. A kept row (its fold reads the run's entities), counters and a masked word's
-  reduction keep the loops;
+  method adds one by one there. A kept row (`[MinBy]` / `[MaxBy]`, shape 15: Kernel's best key and
+  its row per lane, the row `LI.Create((int)i) + __kN` with `__kN` the walk's `LI.Indices`) folds by key, then the lowest
+  row, into the partial result, replacing it only on a strictly better key (so the widths' split changes nothing, ties
+  included), and writes its row into `wN`, a local of Execute the walk's struct holds by reference (`-1` for none),
+  whose holder Execute reads from the run's entities once the vectors are done (`LaneStep.Kept`, `HolderWrite`);
+  counters and a masked word's reduction keep the loops;
 - nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
   wide component, statics, pair mode, narrow index or cold branch;
 - the walk declares at most `InlinedLocals` IL locals (it inlines once per width: into `LaneKernel.Walk` for a whole run,
