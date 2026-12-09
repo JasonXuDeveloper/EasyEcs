@@ -1000,19 +1000,31 @@ public class GeneratorTests
     }
 
     // Negated masks over byte lanes (shape 11): m & ~n is the lane member AndNot (the and-not the JIT forms only within
-    // one tree, not across the lane structs' temporaries), ~a & ~b & m two of them, so the job takes the lane kernel; a
-    // not no and takes (~a & ~b alone under a select) keeps the loops.
+    // one tree, not across the lane structs' temporaries), ~a & ~b & m two of them, so the job takes the lane kernel. A
+    // select under nots alone (shape 13) swaps its arms over the mask without them: ~a & ~b as a | b, ~a | ~b as a & b,
+    // in the vectors' form a mask local of nots that only selects read rewritten so (the trees' form swaps per leaf); a
+    // not no select takes (a value's) keeps the loops.
     [Test]
     public void NegatedMasksAreAndNotsOfTheLaneKernel()
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
             "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void A(ref B8 b, in C8 c) { b.V = (byte)(b.V > 3 && c.V != 0 ? 1 : b.V); if (c.V != 1 && c.V != 2 && b.V < 9) b.V = 7; }"
-            + " [ForEach(SimdMode = SimdMode.Require)] static void N(ref B8 b, in C8 c) { if (!(b.V > 3) && !(c.V > 3)) b.V = 7; } }"),
+            + " [ForEach(SimdMode = SimdMode.Require)] static void N(ref B8 b, in C8 c) { if (!(b.V > 3) && !(c.V > 3)) b.V = 7; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void O(ref B8 b, in C8 c) { if (!(b.V > 3) || !(c.V > 3)) b.V = 7; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void K(ref B8 b, in C8 c) => b.V = (byte)~(b.V ^ c.V); }"),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         Assert.That(generated, Does.Contain("LSB.AndNot(LSB.AndNot(").And.Contain("A: vector (lane kernel")
-            .And.Contain("N: vector (").And.Not.Contain("N: vector (lane kernel"), generated);
+            .And.Contain("N: vector (lane kernel").And.Contain("O: vector (lane kernel")
+            .And.Contain("K: vector (").And.Not.Contain("K: vector (lane kernel"), generated);
+        // the vectors' form: each mask local without its nots, the select's value where the mask holds the row's own
+        string Vectors(string job) => generated.Substring(generated.IndexOf($"struct {job}", System.StringComparison.Ordinal)) is var rest
+            ? rest.Substring(rest.IndexOf("Vectors<LB, LSB, M>", System.StringComparison.Ordinal), 900) : "";
+        Assert.That(Vectors("NJob1"), Does.Match(@"var __m0 = LB\.As<LSB, sbyte>\(LB\.GreaterThan\([^;]*\)\) \| LB\.As<LSB, sbyte>\(LB\.GreaterThan\(")
+            .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
+        Assert.That(Vectors("OJob2"), Does.Match(@"var __m0 = LB\.As<LSB, sbyte>\(LB\.GreaterThan\([^;]*\)\) & LB\.As<LSB, sbyte>\(LB\.GreaterThan\(")
+            .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
     }
 
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
