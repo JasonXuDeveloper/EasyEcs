@@ -431,8 +431,18 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       text unchanged). Gate green (`$S/shapes13/gate.sh`: Release build 0 warnings, full suite net10.0 5,452 / net11.0 5,451 passed,
       the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes, inlining.sh at
       default and `DOTNET_EnableAVX512=0`, agents.sh) (lane-kernel.md "Shape 13").
-      **Next:** kept rows (Lowest, FindNearest), a select with a zero arm as an and (`Select(m, x, 0)` is `x & m`:
-      Calm's walk and its emitted loop blend against zero),
+      **Shape 14, selects against a zero arm** (branch `feat-lane-shapes-zero`, 8d2794df + tests 9f8ed2ad; not merged):
+      in the vectors' form a select whose arm is proven +0 bits (a zero literal, the lanes' `Zero`, a uniform of one) is
+      `mask & x` / `AndNot(x, mask)`; the trees' fused members keep the select with a zero uniform as a constant (an
+      and of a 512-bit comparison would cost `vpmovm2d`); `-0f` keeps its select; the emitted loops stay (their zeros
+      are constants the JIT folds). Changed: FlagLanesBenchmark's Calm (the uniform `(byte)0` gone; 256 / 128-bit loop
+      15 -> 13 instructions, 3.1 -> 2.8 cycles a vector on icelake-server, zmm unchanged), the tests' Calm, Clamp,
+      ClampParallel, Tint. A/B (`$S/shapes14/ab/cmp3.txt`): every row at 0 B, no row slower, Calm level (memory-bound at
+      100,000 rows). Gate green (`$S/shapes14/gate.sh`: Release build 0 warnings, full suite net10.0 5,453 / net11.0
+      5,452 passed, the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes,
+      inlining.sh at default and `DOTNET_EnableAVX512=0`, agents.sh) (lane-kernel.md "Shape 14").
+      **Next:** kept rows (Lowest, FindNearest), a narrow uniform written `(byte)0` as a constant like
+      `unchecked((byte)(0))` (SwitchRules Tint's comparison operand, from shape 14),
       masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
       `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
       store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane
