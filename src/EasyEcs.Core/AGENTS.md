@@ -453,6 +453,11 @@ VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.
                                 copy of its own, so no column store makes the loop load the column refs again (shape 11)
 VectorLoops/LaneKernel.Logic.cs the lane kernel's negated masks (lane-kernel.md, "Shape 11"): ILane's AndNot (a & ~b, one
                                 pandn / vpandn: through the lane structs the JIT forms no and-not across `~` and `&`)
+VectorLoops/LaneKernel.Wholes.cs the lane kernel's whole values (lane-kernel.md, "Shape 12"): ILane's LoadRows (a column of
+                                one field read as each row's value spread over the n lanes of that row in a flat walk of
+                                n lanes per row: the vector's rows loaded at lane / n, then one VPERMD / VPERMQ by the index
+                                vector Spread(n), a walk's constant; n of a vector or more a broadcast) and Spread;
+                                Interleaved.Rows / RowsIn512 (the same for the emitted flat loops)
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one

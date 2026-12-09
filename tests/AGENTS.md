@@ -357,6 +357,12 @@ VectorLoops/StructuralLoopTests.cs  structural changes in vector loops against t
 VectorLoops/SwitchLoopTests.cs      switch expressions, switch statements and patterns as lane masks against their twins row
                                     by row: NaN, first match, guards, a default section first, narrow lanes, structs,
                                     helpers, a switch that is not exhaustive, parallel, 0 B
+VectorLoops/WholeValueTests.cs      whole values of 16, 32 and 64 bytes as one lane per field (lane-kernel.md, "Shape 12"):
+                                    flat loops of 8 and 16 lanes per row over int, float and double fields, a row's
+                                    component of one field spread over its lanes (LoadRows), the copies and the writes
+                                    under a condition that stay scalar (and their reasons), against the methods row by row
+                                    bit for bit at every length to 70, 255, 1,000 and 1,021 rows, masked words too;
+                                    ILane.LoadRows against each row's value at every n, width and lane type
 ```
 
 ```
