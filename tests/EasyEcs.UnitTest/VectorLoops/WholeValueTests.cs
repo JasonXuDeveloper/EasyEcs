@@ -1,0 +1,344 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using NUnit.Framework;
+
+namespace EasyEcs.UnitTest;
+
+/// <summary>Eight int stats: a whole value of 32 bytes.</summary>
+public struct Stat8 { public int Hp, Mana, Attack, Defense, Speed, Crit, Dodge, Luck; }
+
+/// <summary>A 4x4 matrix: a whole value of 64 bytes of floats.</summary>
+public struct Mat16 { public float M11, M12, M13, M14, M21, M22, M23, M24, M31, M32, M33, M34, M41, M42, M43, M44; }
+
+/// <summary>Eight floats: 32 bytes.</summary>
+public struct Oct8 { public float A, B, C, D, E, F, G, H; }
+
+/// <summary>Six floats (two Vector3s): 24 bytes, not a power of two of lanes.</summary>
+public struct Hex6 { public Vector3 From, To; }
+
+/// <summary>Eight doubles: 64 bytes of 8-byte lanes.</summary>
+public struct Dbl8 { public double A, B, C, D, E, F, G, H; }
+
+public struct Stat : IComponent { public Stat8 Value; }
+public struct StatBase : IComponent { public Stat8 Value; }
+public struct StatBonus : IComponent { public Stat8 Value; }
+public struct LifeLeft : IComponent { public int Value; }
+public struct Pose16 : IComponent { public Mat16 Value; }
+public struct Pose16Last : IComponent { public Mat16 Value; }
+public struct Shown : IComponent { public int Value; }
+public struct Gain8 : IComponent { public Oct8 Value; }
+public struct GainScale : IComponent { public float Value; }
+public struct Span6 : IComponent { public Hex6 Value; }
+public struct Span6Step : IComponent { public Hex6 Value; }
+public struct Wide8 : IComponent { public Dbl8 Value; }
+public struct Wide8Goal : IComponent { public Dbl8 Value; }
+public struct Gate8 : IComponent { public double Value; }
+public struct Facing4 : IComponent { public Vector4 Value; }
+public struct Facing4Sent : IComponent { public Vector4 Value; }
+public struct Changed4 : IComponent { public int Value; }
+
+/// <summary>
+/// Whole values as one lane per field (lane-kernel.md, "Shape 12"): a component of 5 to 16 lanes of one type walked as
+/// a flat loop of n lanes per row, beside components of one field whose row's value each of the row's lanes reads
+/// (spread: LoadRows), 4- and 8-byte lanes; and a Vector4's == / != as the and of its fields' equalities.
+/// </summary>
+[EcsSystem]
+public ref struct WholeValueSystem
+{
+    [ForEach] static void Recompute(ref Stat s, in StatBase b, in StatBonus bonus)
+    {
+        s.Value.Hp = Math.Min(b.Value.Hp + bonus.Value.Hp, 999);
+        s.Value.Mana = Math.Min(b.Value.Mana + bonus.Value.Mana, 999);
+        s.Value.Attack = Math.Min(b.Value.Attack + bonus.Value.Attack, 999);
+        s.Value.Defense = Math.Min(b.Value.Defense + bonus.Value.Defense, 999);
+        s.Value.Speed = Math.Min(b.Value.Speed + bonus.Value.Speed, 999);
+        s.Value.Crit = Math.Min(b.Value.Crit + bonus.Value.Crit, 999);
+        s.Value.Dodge = Math.Min(b.Value.Dodge + bonus.Value.Dodge, 999);
+        s.Value.Luck = Math.Min(b.Value.Luck + bonus.Value.Luck, 999);
+    }
+    [ForEach] static void Snapshot(ref Pose16Last last, in Pose16 pose) => last.Value = pose.Value;
+    [ForEach] static void Respawn(ref Stat s, in StatBase b, in LifeLeft life) { if (life.Value <= 0) s.Value = b.Value; }
+    [ForEach] static void Show(ref Pose16Last last, in Pose16 pose, in Shown shown) { if (shown.Value != 0) last.Value = pose.Value; }
+    [ForEach] static void Grow(ref Gain8 g, in GainScale k)
+    {
+        g.Value.A *= k.Value; g.Value.B *= k.Value; g.Value.C *= k.Value; g.Value.D *= k.Value;
+        g.Value.E *= k.Value; g.Value.F *= k.Value; g.Value.G *= k.Value; g.Value.H *= k.Value;
+    }
+    [ForEach] static void Stride(ref Span6 s, in Span6Step step)
+    {
+        s.Value.From += step.Value.From;
+        s.Value.To += step.Value.To;
+    }
+    [ForEach] static void Reach(ref Wide8 w, in Wide8Goal goal, in Gate8 gate) { if (gate.Value > 0.5) w.Value = goal.Value; }
+    [ForEach] static void Pull(ref Wide8 w, in Wide8Goal goal, in Gate8 gate)
+    {
+        w.Value.A += (goal.Value.A - w.Value.A) * gate.Value; w.Value.B += (goal.Value.B - w.Value.B) * gate.Value;
+        w.Value.C += (goal.Value.C - w.Value.C) * gate.Value; w.Value.D += (goal.Value.D - w.Value.D) * gate.Value;
+        w.Value.E += (goal.Value.E - w.Value.E) * gate.Value; w.Value.F += (goal.Value.F - w.Value.F) * gate.Value;
+        w.Value.G += (goal.Value.G - w.Value.G) * gate.Value; w.Value.H += (goal.Value.H - w.Value.H) * gate.Value;
+    }
+    [ForEach] static void Sync(ref Facing4Sent sent, ref Changed4 changed, in Facing4 facing)
+    {
+        if (facing.Value != sent.Value)
+        {
+            sent.Value = facing.Value;
+            changed.Value = 1;
+        }
+    }
+    [ForEach] static void Same(ref Changed4 changed, in Facing4 facing, in Facing4Sent sent) { if (facing.Value == sent.Value) changed.Value = 0; }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct WholeValueRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Recompute(ref Stat s, in StatBase b, in StatBonus bonus)
+    {
+        s.Value.Hp = Math.Min(b.Value.Hp + bonus.Value.Hp, 999);
+        s.Value.Mana = Math.Min(b.Value.Mana + bonus.Value.Mana, 999);
+        s.Value.Attack = Math.Min(b.Value.Attack + bonus.Value.Attack, 999);
+        s.Value.Defense = Math.Min(b.Value.Defense + bonus.Value.Defense, 999);
+        s.Value.Speed = Math.Min(b.Value.Speed + bonus.Value.Speed, 999);
+        s.Value.Crit = Math.Min(b.Value.Crit + bonus.Value.Crit, 999);
+        s.Value.Dodge = Math.Min(b.Value.Dodge + bonus.Value.Dodge, 999);
+        s.Value.Luck = Math.Min(b.Value.Luck + bonus.Value.Luck, 999);
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Snapshot(ref Pose16Last last, in Pose16 pose) => last.Value = pose.Value;
+    [ForEach(SimdMode = SimdMode.Off)] static void Respawn(ref Stat s, in StatBase b, in LifeLeft life) { if (life.Value <= 0) s.Value = b.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Show(ref Pose16Last last, in Pose16 pose, in Shown shown) { if (shown.Value != 0) last.Value = pose.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Grow(ref Gain8 g, in GainScale k)
+    {
+        g.Value.A *= k.Value; g.Value.B *= k.Value; g.Value.C *= k.Value; g.Value.D *= k.Value;
+        g.Value.E *= k.Value; g.Value.F *= k.Value; g.Value.G *= k.Value; g.Value.H *= k.Value;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Stride(ref Span6 s, in Span6Step step)
+    {
+        s.Value.From += step.Value.From;
+        s.Value.To += step.Value.To;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Reach(ref Wide8 w, in Wide8Goal goal, in Gate8 gate) { if (gate.Value > 0.5) w.Value = goal.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Pull(ref Wide8 w, in Wide8Goal goal, in Gate8 gate)
+    {
+        w.Value.A += (goal.Value.A - w.Value.A) * gate.Value; w.Value.B += (goal.Value.B - w.Value.B) * gate.Value;
+        w.Value.C += (goal.Value.C - w.Value.C) * gate.Value; w.Value.D += (goal.Value.D - w.Value.D) * gate.Value;
+        w.Value.E += (goal.Value.E - w.Value.E) * gate.Value; w.Value.F += (goal.Value.F - w.Value.F) * gate.Value;
+        w.Value.G += (goal.Value.G - w.Value.G) * gate.Value; w.Value.H += (goal.Value.H - w.Value.H) * gate.Value;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Sync(ref Facing4Sent sent, ref Changed4 changed, in Facing4 facing)
+    {
+        if (facing.Value != sent.Value)
+        {
+            sent.Value = facing.Value;
+            changed.Value = 1;
+        }
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Same(ref Changed4 changed, in Facing4 facing, in Facing4Sent sent) { if (facing.Value == sent.Value) changed.Value = 0; }
+}
+
+/// <summary>
+/// The whole-value jobs against the methods row by row, bit for bit (any NaN equal to any NaN: KernelTests.Same): every
+/// length to past a 512-bit vector of rows of every width, long runs, and masked words (rows whose read component is
+/// disabled); and LoadRows at each width and lane size.
+/// </summary>
+public class WholeValueTests
+{
+    private static readonly int[] Lengths = [.. Enumerable.Range(0, 70), 255, 1000, 1021];
+
+    [Test]
+    public void WholeValuesTakeAVectorLoop()
+    {
+        using var world = new World();
+        world.AddSystem<WholeValueSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        string all = string.Join("\n", loops);
+        string Of(string name) => loops.Single(l => l.StartsWith(name + ":"));
+        Assert.That(loops, Has.Length.EqualTo(10), all);
+        // arithmetic on each lane of a whole value, beside a row's value too: a flat loop
+        foreach (var name in new[] { "Recompute", "Grow", "Pull" })
+            Assert.That(Of(name), Does.Contain(": vector (").And.Contain("flat"), all);
+        // a flat job of 4-byte lanes reading its components (no column it only writes) walks the lane kernel
+        Assert.That(Of("Grow"), Does.Contain("lane kernel"), all);
+        // a whole value only copied: the method's struct copy is already vector moves
+        Assert.That(Of("Snapshot"), Does.Contain(": scalar (").And.Contain("only copies whole values"), all);
+        // a whole value written under a condition: the method copies the passing rows alone
+        foreach (var name in new[] { "Respawn", "Show", "Reach" })
+            Assert.That(Of(name), Does.Contain(": scalar (").And.Contain("writes a whole value under a condition"), all);
+        // a statement on a Vector3 of the whole value is three lanes at once: no flat loop, and the reason says why
+        Assert.That(Of("Stride"), Does.Contain("scalar (component Span6 has 6 fields").And.Contain("every statement on one lane of each whole value"), all);
+        // a Vector4's == is its operator: the method compares and skips the unchanged rows
+        foreach (var name in new[] { "Sync", "Same" })
+            Assert.That(Of(name), Does.Contain(": scalar (").And.Contain("user-defined operator"), all);
+    }
+
+    [TestCaseSource(nameof(Lengths))]
+    public void WholeValuesMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            vector.AddSystem<WholeValueSystem>();
+            scalar.AddSystem<WholeValueRows>();
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                var a = All(vector);
+                var b = All(scalar);
+                Assert.That(a.Count, Is.EqualTo(b.Count));
+                for (int k = 0; k < a.Count; k++)
+                    Assert.That(Row(a[k]), Is.EqualTo(Row(b[k])), $"{count} rows{(holes ? ", masked words" : "")}, round {round}, row {k}");
+            }
+        }
+    }
+
+    [Test]
+    public void LoadRowsSpreadsEachRowOverItsLanes()
+    {
+        foreach (int n in new[] { 1, 2, 4, 8, 16, 32 })
+        {
+            Check<Lane512<int>, int>(n);
+            Check<Lane256<int>, int>(n);
+            Check<Lane128<int>, int>(n);
+            Check<Lane512<float>, float>(n);
+            Check<Lane256<float>, float>(n);
+            Check<Lane128<float>, float>(n);
+            Check<Lane512<long>, long>(n);
+            Check<Lane256<long>, long>(n);
+            Check<Lane128<long>, long>(n);
+            Check<Lane512<double>, double>(n);
+            Check<Lane256<double>, double>(n);
+            Check<Lane128<double>, double>(n);
+        }
+
+        static void Check<L, T>(int n) where L : struct, ILane<L, T> where T : unmanaged
+        {
+            var rows = new T[64];
+            new Random(n).NextBytes(MemoryMarshal.AsBytes(rows.AsSpan()));
+            var spread = L.Spread(n);
+            for (int lane = 0; lane + L.Count <= rows.Length * n && lane < 4096; lane += L.Count)
+            {
+                var lanes = L.LoadRows(ref rows[0], lane, n, spread);
+                for (int j = 0; j < L.Count; j++)
+                {
+                    T expected = rows[(lane + j) / n], actual = L.Element(lanes, j);
+                    Assert.That(MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in actual)).SequenceEqual(MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in expected))), Is.True,
+                        $"{typeof(L).Name}, {n} lanes a row, lane {lane + j}");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public void TheEmittedLoopsSpreadEachRowOverItsLanes()
+    {
+        var rows = Enumerable.Range(0, 64).Select(k => k * 3 - 7).ToArray();
+        foreach (int n in new[] { 2, 4, 8, 16 })
+            for (int lane = 0; lane + Vector512<int>.Count <= rows.Length * n; lane += Vector512<int>.Count)
+            {
+                var wide = Interleaved.RowsIn512(ref rows[0], lane, n);
+                for (int j = 0; j < Vector512<int>.Count; j++) Assert.That(wide[j], Is.EqualTo(rows[(lane + j) / n]), $"512 bits, {n} a row, lane {lane + j}");
+                if (lane % Vector<int>.Count != 0) continue;
+                var narrow = Interleaved.Rows(ref rows[0], lane, n);
+                for (int j = 0; j < Vector<int>.Count; j++) Assert.That(narrow[j], Is.EqualTo(rows[(lane + j) / n]), $"Vector<T>, {n} a row, lane {lane + j}");
+            }
+    }
+
+    private static World Make(int count, bool holes)
+    {
+        var world = new World();
+        var random = new Random(count);
+        world.Reserve<Stat, StatBase, StatBonus, LifeLeft, Pose16, Pose16Last, Shown>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var e = world.CreateEntity(new Stat { Value = Stats(random) }, new StatBase { Value = Stats(random) }, new StatBonus { Value = Stats(random) },
+                new LifeLeft { Value = random.Next(-3, 4) }, new Pose16 { Value = Matrix(random, i) }, new Pose16Last { Value = Matrix(random, i + 1) },
+                new Shown { Value = random.Next(3) - 1 });
+            e.Set(new Gain8 { Value = Octet(random, i) }, new GainScale { Value = KernelTests.NextFloat(random, i + 2) },
+                new Span6 { Value = new Hex6 { From = Vector3(random, i), To = Vector3(random, i + 1) } },
+                new Span6Step { Value = new Hex6 { From = Vector3(random, i + 2), To = Vector3(random, i + 3) } });
+            e.Set(new Wide8 { Value = Doubles(random, i) }, new Wide8Goal { Value = Doubles(random, i + 1) }, new Gate8 { Value = i % 9 == 0 ? double.NaN : random.NextDouble() });
+            // a facing equal to the one sent on some rows, unequal by one field, or by a NaN or the zeros' sign
+            var facing = new Vector4(KernelTests.NextFloat(random, i), KernelTests.NextFloat(random, i + 1), KernelTests.NextFloat(random, i + 2), KernelTests.NextFloat(random, i + 3));
+            var sent = (i % 4) switch { 0 => facing, 1 => facing with { Z = facing.Z + 1 }, 2 => facing with { X = facing.X == 0 ? -facing.X : facing.X }, _ => new Vector4(KernelTests.NextFloat(random, i + 4)) };
+            e.Set(new Facing4 { Value = facing }, new Facing4Sent { Value = sent }, new Changed4 { Value = random.Next(2) });
+            // a disabled component the methods read leaves its row out: the table's words of rows are masked
+            if (holes && i % 3 == 1)
+            {
+                e.Disable<StatBonus>();
+                e.Disable<LifeLeft>();
+                e.Disable<Pose16>();
+                e.Disable<GainScale>();
+                e.Disable<Span6Step>();
+                e.Disable<Gate8>();
+                e.Disable<Facing4>();
+            }
+        }
+        return world;
+    }
+
+    private static Stat8 Stats(Random r) => new()
+    {
+        Hp = r.Next(-2000, 2000), Mana = r.Next(600), Attack = r.Next(), Defense = r.Next(int.MinValue, 0), Speed = r.Next(1000),
+        Crit = int.MaxValue - r.Next(3), Dodge = r.Next(-5, 5), Luck = r.Next(),
+    };
+
+    private static Mat16 Matrix(Random r, int i)
+    {
+        var m = new Mat16();
+        var lanes = MemoryMarshal.CreateSpan(ref m.M11, 16);
+        for (int k = 0; k < 16; k++) lanes[k] = KernelTests.NextFloat(r, i + k);
+        return m;
+    }
+
+    private static Oct8 Octet(Random r, int i)
+    {
+        var o = new Oct8();
+        var lanes = MemoryMarshal.CreateSpan(ref o.A, 8);
+        for (int k = 0; k < 8; k++) lanes[k] = KernelTests.NextFloat(r, i + k);
+        return o;
+    }
+
+    private static Dbl8 Doubles(Random r, int i)
+    {
+        var d = new Dbl8();
+        var lanes = MemoryMarshal.CreateSpan(ref d.A, 8);
+        for (int k = 0; k < 8; k++) lanes[k] = (i + k) % 7 == 0 ? double.NaN : r.NextDouble() * 200 - 100;
+        return d;
+    }
+
+    private static Vector3 Vector3(Random r, int i) => new(KernelTests.NextFloat(r, i), KernelTests.NextFloat(r, i + 1), KernelTests.NextFloat(r, i + 2));
+
+    // A row's components as bits, every NaN one value (which NaN an operation of two returns is not defined).
+    private static System.Collections.Generic.List<Entity> All(World world)
+    {
+        var all = new System.Collections.Generic.List<Entity>();
+        foreach (var e in world.Entities) all.Add(e);
+        return all;
+    }
+
+    private static string Row(Entity e)
+    {
+        var text = new System.Text.StringBuilder();
+        void Add<T>(in T value) where T : unmanaged
+        {
+            var bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value));
+            if (typeof(T) == typeof(Mat16) || typeof(T) == typeof(Oct8) || typeof(T) == typeof(Hex6) || typeof(T) == typeof(Vector4))
+                foreach (var f in MemoryMarshal.Cast<byte, float>(bytes)) text.Append(float.IsNaN(f) ? "NaN" : BitConverter.SingleToInt32Bits(f).ToString()).Append(',');
+            else if (typeof(T) == typeof(Dbl8))
+                foreach (var d in MemoryMarshal.Cast<byte, double>(bytes)) text.Append(double.IsNaN(d) ? "NaN" : BitConverter.DoubleToInt64Bits(d).ToString()).Append(',');
+            else text.Append(Convert.ToHexString(bytes)).Append(',');
+            text.Append(';');
+        }
+        Add(e.Read<Stat>().Value);
+        Add(e.Read<Pose16Last>().Value);
+        Add(e.Read<Gain8>().Value);
+        Add(e.Read<Span6>().Value);
+        Add(e.Read<Wide8>().Value);
+        Add(e.Read<Facing4Sent>().Value);
+        Add(e.Read<Changed4>().Value);
+        return text.ToString();
+    }
+}
