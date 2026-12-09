@@ -265,7 +265,11 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and and no
   select takes over them (a select under nots alone swaps its arms over the mask without them, shape 13: `~a & ~b ? x
   : y` is `(a | b) ? y : x`; read a rewrite of the text past the kernel's `\u0001` call marks and the commas of type
-  argument lists, which a split by arguments cuts), a 4-byte masked word whose kept value is a cast, masks combined over
+  argument lists, which a split by arguments cuts; a select against a zero arm is an and or an and-not of its mask in
+  the vectors' form, shape 14: the JIT folds a select of a zero only where it sees the constant, never a uniform read
+  from the walk's struct nor `LF.Select`'s explicit blend, and the trees' form keeps its fused members with the zero a
+  constant, since `x & mask` over a 512-bit comparison makes the mask register a vector first, `vpmovm2d`; an arm
+  of `-0f` keeps its select), a 4-byte masked word whose kept value is a cast, masks combined over
   interleaved fields, a kept row, a masked word's reduction: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
