@@ -454,7 +454,13 @@ method's body produced, so no symbol is bound again. A job is flat when:
   vectors `Interleaved.Tables64`'s as constants `__kN` (`LD.Shuffle(...)`); `Math.FusedMultiplyAdd` of float or double
   is `L*.FusedMultiplyAdd`, and Min / Max of a double literal `LD.MinConstant` / `MaxConstant` like a float's;
 - it is the row loop of components of one field each (not `FlatOnly`), or a flat loop over several fields alike
-  (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`), or the row loop of components of several fields
+  (`Code.Flat`: the kernel walks `rows * fields` lanes, `RunFlat`; a whole value of 5 to 16 lanes of one 4- or 8-byte
+  type, up to 64 bytes, is such a flat loop (shape 12, `Kernel.Lanes` with `Wholes`: tried first, the method translated
+  again without it on any failure, so the gathering forms stay; a whole value written under a condition, a select of
+  every row's value where the method copies the passing rows, or only copied, which the method's struct copy already
+  does in vector moves, stays scalar with its reason), and beside a flat-only component a component of one
+  field of the lane size is each row's value read by its lanes, `LF.LoadRows(ref e, i, n, __kN)` with the constant
+  `LF.Spread(n)`, for a power of two of lanes, never written), or the row loop of components of several fields
   used apart (`Interleaves`, shape 7: Interleaved's loads and stores as `LF.Load2`-`4` / `Store2`-`4` of the column's
   lanes, their permutes' index vectors constants `__kN` of the walk, `LF.Shuffle(LaneShuffle.Load2A)`, as the JIT left
   them a load each in the loop when the members read them; `LaneKernel.RunInterleaved*`: 512 bits, 256 with AVX2, 128

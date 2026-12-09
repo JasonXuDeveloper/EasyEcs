@@ -347,6 +347,8 @@ public sealed partial class SystemGenerator
         text = PassSelect.Replace(text, m => m.Groups[1].Success
             ? $"{LaneOf(m.Groups[2].Value)}.Keep<M>(pass{LaneOf(m.Groups[2].Value).Substring(1)}, " : $"{LaneOf(maskType)}.Keep<M>(pass, ");
         text = LaneLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i)");
+        // a row's value spread over its n lanes beside whole values (shape 12): LoadRows, its index vector a constant of the walk
+        text = RowsLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.LoadRows(ref e{m.Groups[1].Value}, i, {m.Groups[2].Value}, {Column(m.Groups[1].Value)}.Spread({m.Groups[2].Value}))");
         text = LaneStore.Replace(text, m => $"{m.Groups[1].Value}{Column(m.Groups[3].Value)}.Store({m.Groups[2].Value}, ref e{m.Groups[3].Value}, i);");
         text = LaneCreate.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(");
         // ++ and -- add a vector of ones: a constant of the step like a literal's broadcast (below)
@@ -1137,6 +1139,7 @@ public sealed partial class SystemGenerator
     private static readonly Regex UniformNames = new(@"\b(?:__\w+|i|e\d+)\b");
 
     private static readonly Regex PassSelect = new(Regex.Escape(Kernel.V) + @"\.ConditionalSelect\((?:" + Regex.Escape(Kernel.V) + @"\.As<(\w+), (" + LaneTypes + @")>\(__pass\)|__pass), ");
+    private static readonly Regex RowsLoad = new(@"global::EasyEcs\.Interleaved\.Rows" + Regex.Escape(Kernel.LanesForm) + @"\(ref e(\d+), i, (\d+)\)");
     private static readonly Regex LaneLoad = new(Regex.Escape(Kernel.V) + @"\.LoadUnsafe\(ref e(\d+), \(nuint\)i\)");
     private static readonly Regex LaneStore = new(@"(?m)^([ \t]*)" + Regex.Escape(Kernel.V) + @"\.StoreUnsafe\((.*), ref e(\d+), \(nuint\)i\);$");
 
@@ -1181,11 +1184,11 @@ public sealed partial class SystemGenerator
 
     /// <summary>A constant vector of a step: a literal's broadcast or a named constant's (<c>float.Epsilon</c>).</summary>
     private static readonly Regex LaneConstant = new(@"\b" + LaneName + @"\.Create\((?<p>\()?-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*(?(p)\))\)|\b" + LaneName
-        + @"\.Create\((?:float|int|long|double)\.[A-Za-z]\w*\)|\b" + LaneName + @"\.Create\(" + NarrowLiteral + @"\)|\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)");
+        + @"\.Create\((?:float|int|long|double)\.[A-Za-z]\w*\)|\b" + LaneName + @"\.Create\(" + NarrowLiteral + @"\)|\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)");
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
+        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
         + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 

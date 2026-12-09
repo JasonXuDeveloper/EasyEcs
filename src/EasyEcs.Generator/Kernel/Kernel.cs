@@ -286,6 +286,7 @@ internal sealed partial class Kernel
     private bool _fast; // FloatMode.Fast: float sums reordered and the vector approximations of Sin, Exp, Log and kin
     private int _temps;
     private int _flat = -1; // translating the statements of field _flat of a flat loop: that field is lane 0, others refused
+    private HashSet<int>? _spread; // a flat loop's components of one field per row beside whole values: each row's value spread over its lanes
 
     private Kernel(int size)
     {
@@ -664,7 +665,26 @@ internal sealed partial class Kernel
         reason = null;
         try
         {
-            return Translate(lane, root, fieldOf, ct);
+            // A whole value of 5 to 16 lanes (Lanes) takes only the flat loop; where the method's flat loop fails, the
+            // component is read again as before: a loop gathering the fields used (Kernel.Wide.cs) or the reason.
+            var wholes = new Wholes();
+            try
+            {
+                return Translate(lane, root, fieldOf, ct, wholes);
+            }
+            catch (Unsupported) when (wholes.Taken)
+            {
+                try
+                {
+                    return Translate(lane, root, fieldOf, ct, null);
+                }
+                catch (Unsupported scalar) when (scalar.Reason == $"component {wholes.Name} has {wholes.Lanes} fields (a vector loop splits up to {MaxFields})")
+                {
+                    // no gathering form either: the reason says what the flat loop needed
+                    throw new Unsupported(scalar.Reason + (wholes.Why != null ? $"; {wholes.Why}" : ": a whole value of more is a flat loop, when the method does the same to each of its lanes,"
+                        + " every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it"));
+                }
+            }
         }
         catch (Unsupported unsupported)
         {
@@ -858,8 +878,26 @@ internal sealed partial class Kernel
         _ =>$"parameter '{p.Name}' is not a component, a singleton, a Reduce<T> or a value",
     };
 
+    /// <summary>
+    /// Whether <see cref="Translate"/> took a component as a whole value of more than <see cref="MaxFields"/> lanes
+    /// (<see cref="Lanes(ITypeSymbol, out bool, Wholes)"/>): a flat loop's alone, which the caller retries without.
+    /// </summary>
+    private sealed class Wholes
+    {
+        public bool Taken;
+        public string? Name; // the first whole value's component and its lanes, for the reason
+        public int Lanes;
+        public string? Why; // a flat loop the whole value took and the method's form refused (a write under a condition)
+    }
+
+    /// <summary>The most lanes a whole value has in a flat loop (<see cref="Lanes(ITypeSymbol, out bool, Wholes)"/>): 16, a 4x4 matrix of floats.</summary>
+    private const int MaxWholeLanes = 16;
+
+    /// <summary>A flat loop's body that only loads columns and copies lanes of one into another (Snapshot): no work a vector loop shortens.</summary>
+    private static readonly System.Text.RegularExpressions.Regex WholeCopy = new(@"^(\s*(var __c\d+_0 = [^\n]*\.LoadUnsafe\([^\n]*\);|__c\d+_0 = __c\d+_0;))+\s*$");
+
     private static Code Translate(Lane lane, IOperation body, System.Func<int, Symbols.ParamKind, string> fieldOf,
-        System.Threading.CancellationToken ct)
+        System.Threading.CancellationToken ct, Wholes? wholes)
     {
         var (method, model) = (lane.Method, lane.Model);
         ITypeSymbol? first = null;
@@ -917,7 +955,7 @@ internal sealed partial class Kernel
                     WideLayout? wide = null;
                     try
                     {
-                        fields = Lanes(p.Type, out bool many);
+                        fields = Lanes(p.Type, out bool many, wholes);
                         if (many)
                         {
                             (flatOnly ??= new List<int>()).Add(components.Count + 1);
@@ -1295,8 +1333,19 @@ internal sealed partial class Kernel
         foreach (var (names, text) in columns)
             if (names.Any(n => n.Length == 0 || uses.Contains(n))) read.Append(text);
         if (kernel._wideOf.Count > 0) kernel.FitLocals(kernel._setup.ToString() + prologue + read + hold + kernel._body + stores);
-        var flat = Flat(kernel, root, () => Make(false));
+        var flat = Flat(kernel, root, () => Make(false), flatOnly != null);
         if (flatOnly != null && flat == null) throw FlatOnly();
+        // A whole value written under a condition (shape 12: Respawn, Show) stays scalar: the select loads each row's
+        // value and stores every row, where the method copies the passing rows only, and the copy is already a vector
+        // move of the row (a 64-byte matrix is one or two of them). Where the row's condition is predicted (1,000 rows,
+        // the same each tick) the method ran 1.2-2.3x faster; a masked store would save the load and the unchanged rows
+        // at AVX-512 alone (vpmaskmovd, AVX2's, is microcoded on Zen 2 and 3).
+        if (wholes is { Taken: true } && flat != null && flat.Body.Contains(".ConditionalSelect("))
+            throw new Unsupported(wholes.Why = "it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone");
+        // A whole value copied and nothing computed (Snapshot) stays scalar too: the method's copy is the row's vector moves
+        // already, so the flat loop only adds its own (SSE4.1 at 1,000 rows 1.26x slower, level elsewhere).
+        if (wholes is { Taken: true } && flat != null && WholeCopy.IsMatch(flat.Body))
+            throw new Unsupported(wholes.Why = "it only copies whole values: the method's copy of a row is already vector moves, which a vector loop would not shorten");
         kernel.FitUnrolled(kernel._setup.ToString() + prologue + read + hold + kernel._body + stores, kernel._components.Count);
         kernel.GatePerLane(kernel._body.ToString(), Symbols.Simd(lane.Declaration ?? lane.Method) == Symbols.SimdRequire); // Kernel.PerLane.cs
         // Narrow lanes have no shuffles: a component of several fields takes the flat loop or none.
@@ -1352,15 +1401,23 @@ internal sealed partial class Kernel
     /// on the same uniform values, in the same order). Then field i of every row runs those operations, as in the
     /// method: lane by lane, the results are the method's bit for bit.
     /// </summary>
-    private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make)
+    private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make, bool wholes)
     {
         if (main._change != null || main._emits.Count > 0 || main._bails || main._index != null || main._lookups.Count > 0 || main._alive != null || main._reductions.Count > 0 || main._locals.Count > 0 || main._wides.Count > 0 || main._structs.Count > 0 || main._optionals.Count > 0 || main._wideOf.Count > 0) return null;
         var components = main._components.Values.ToArray();
         if (components.Any(c => c.Fields.Length == 0)) return null; // a tag's column holds no lanes to flatten
-        var type = components[0].Fields[0].Type;
-        int fields = components[0].Fields.Length;
-        if (fields < 2 || components.Any(c => c.Fields.Length != fields || c.Fields.Any(f => !SymbolEqualityComparer.Default.Equals(f.Type, type))))
+        int fields = components.Max(c => c.Fields.Length);
+        var type = components.First(c => c.Fields.Length == fields).Fields[0].Type;
+        // Beside a component of more lanes than a row loop splits (whole values, inline arrays: wholes), a component of
+        // one field of the same type is each row's value read by every lane of the row: spread over them (LoadRows), for
+        // a power of two of lanes per row. Read only: a write of it would be one lane of the row's n.
+        var spread = new HashSet<int>(components.Where(c => c.Fields.Length == 1 && fields > 1).Select(c => c.Index));
+        if (spread.Count > 0 && (!wholes || (fields & (fields - 1)) != 0 || components.Any(c => spread.Contains(c.Index) && c.Ref && main._written.Contains(c.Index))))
             return null;
+        if (fields < 2 || components.Any(c => !spread.Contains(c.Index) && (c.Fields.Length != fields || c.Fields.Any(f => !SymbolEqualityComparer.Default.Equals(f.Type, type)))
+                || spread.Contains(c.Index) && SizeOf(c.Fields[0].Type) != SizeOf(type)))
+            return null; // (a row's value of another type of the lane size is its column's lanes: a visible flag beside a matrix of floats)
+        if (spread.Count == components.Length) return null; // (a whole value read by no lane)
 
         // The statements, a loop of a constant trip count as one statement per step with its variable bound (Kernel.Unrolled.cs).
         var statements = new List<(IOperation Op, (Unrolled Loop, int Step)[] Bound)>();
@@ -1395,7 +1452,7 @@ internal sealed partial class Kernel
                         every = true;
                         continue;
                     }
-                    if (main.LaneOf(op) is not { } lane) continue;
+                    if (main.LaneOf(op) is not { } lane || spread.Contains(lane.Index)) continue; // a row's value: every field's
                     mixed |= field >= 0 && lane.Field != field;
                     field = lane.Field;
                 }
@@ -1419,6 +1476,7 @@ internal sealed partial class Kernel
             if (groups[f].Count == 0) return null; // a field the method leaves alone: a flat loop would not
             var kernel = make();
             kernel._flat = f;
+            kernel._spread = spread;
             try
             {
                 foreach (var (statement, bound) in groups[f])
@@ -1449,8 +1507,14 @@ internal sealed partial class Kernel
 
         var loads = new StringBuilder();
         var stores = new StringBuilder();
+        if (spread.Overlaps(first!._written)) return null;
         foreach (var (index, _, _) in first!._components.Values.OrderBy(c => c.Index))
         {
+            if (spread.Contains(index))
+            {
+                loads.Append($"var __c{index}_0 = {Interleaved}.Rows{LanesForm}(ref e{index}, i, {fields});\n");
+                continue;
+            }
             loads.Append($"var __c{index}_0 = {V}.LoadUnsafe(ref e{index}, (nuint)i);\n");
             if (first._written.Contains(index)) stores.Append($"{V}.StoreUnsafe(__c{index}_0, ref e{index}, (nuint)i);\n");
         }
@@ -1478,14 +1542,27 @@ internal sealed partial class Kernel
     /// <see cref="Lanes(ITypeSymbol)"/>, or for a component of more than <see cref="MaxFields"/> lanes that holds an
     /// inline array (or is one) all of its lanes: a loop over its rows cannot split them, but a flat loop takes them when
     /// the method does the same to each (<see cref="Flat"/>, the only loop such a component gets: <see cref="Code.FlatOnly"/>).
+    /// So does a whole value of up to <see cref="MaxWholeLanes"/> lanes of one type when <paramref name="wholes"/> is given,
+    /// which records it: its caller translates the method again without it where the flat loop fails.
     /// </summary>
-    private static LaneField[] Lanes(ITypeSymbol type, out bool many)
+    private static LaneField[] Lanes(ITypeSymbol type, out bool many, Wholes? wholes)
     {
         many = false;
         if (IsLaneType(type) || type is not INamedTypeSymbol { TypeKind: TypeKind.Struct } named || !SequentialLayout(named))
             return Lanes(type);
         var paths = Paths(type, $"component {type.Name}");
-        if (paths.Length <= MaxFields || !IsInlineArray(type) && !paths.Any(p => p.Any(f => IsInlineArray(f.Type)))) return Lanes(type);
+        if (paths.Length <= MaxFields) return Lanes(type);
+        if (!IsInlineArray(type) && !paths.Any(p => p.Any(f => IsInlineArray(f.Type))))
+        {
+            // A whole value (a matrix, a struct of eight stats): the flat loop takes it when every lane is of one type
+            // of 4 or 8 bytes, at most 64 bytes in all, and the method does the same to each (lane-kernel.md, shape 12).
+            var leaf = paths[0][paths[0].Length - 1].Type;
+            if (wholes == null || paths.Length > MaxWholeLanes || !IsLaneType(leaf) || SizeOf(leaf) is not (4 or 8) || paths.Length * SizeOf(leaf) > 64
+                || paths.Any(p => !SymbolEqualityComparer.Default.Equals(p[p.Length - 1].Type, leaf)))
+                return Lanes(type);
+            if (!wholes.Taken) (wholes.Name, wholes.Lanes) = (type.Name, paths.Length);
+            wholes.Taken = true;
+        }
         many = true;
         return paths.Select(p => LaneField.Of(p[p.Length - 1])).ToArray();
     }
@@ -2422,7 +2499,7 @@ internal sealed partial class Kernel
             return null;
         int f = Leaf(_paths[parameter], members, element);
         if (f < 0) return null;
-        if (_flat < 0) return (c.Index, f, c.Ref);
+        if (_flat < 0 || _spread?.Contains(c.Index) == true) return (c.Index, f, c.Ref); // (a row's value spread over its lanes is lane 0)
         if (f != _flat) throw new Unsupported("a statement mixes fields"); // Flat checked this; never reported
         return (c.Index, 0, c.Ref);
     }
