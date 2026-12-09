@@ -449,7 +449,10 @@ VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.
                                 by WordEnds), Forms1 / 2 / 8, LanesOf (a
                                 masked word's passing lanes of any size); ILane's Rows (a word's rows as lanes of T's size),
                                 AddSaturate / SubtractSaturate and the shifts (Kernel.Narrow's operations); new members and
-                                runners beside the 4-byte ones, whose signatures stay (shape 5's lesson)
+                                runners beside the 4-byte ones, whose signatures stay (shape 5's lesson); each width walks a
+                                copy of its own, so no column store makes the loop load the column refs again (shape 11)
+VectorLoops/LaneKernel.Logic.cs the lane kernel's negated masks (lane-kernel.md, "Shape 11"): ILane's AndNot (a & ~b, one
+                                pandn / vpandn: through the lane structs the JIT forms no and-not across `~` and `&`)
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one

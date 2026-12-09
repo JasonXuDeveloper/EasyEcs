@@ -966,6 +966,22 @@ public class GeneratorTests
             .And.Contain("LaneKernel.RunMasked1(ref __lanes, pass, rows)"), generated); // masked words of byte lanes: a word's bits as lanes
     }
 
+    // Negated masks over byte lanes (shape 11): m & ~n is the lane member AndNot (the and-not the JIT forms only within
+    // one tree, not across the lane structs' temporaries), ~a & ~b & m two of them, so the job takes the lane kernel; a
+    // not no and takes (~a & ~b alone under a select) keeps the loops.
+    [Test]
+    public void NegatedMasksAreAndNotsOfTheLaneKernel()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void A(ref B8 b, in C8 c) { b.V = (byte)(b.V > 3 && c.V != 0 ? 1 : b.V); if (c.V != 1 && c.V != 2 && b.V < 9) b.V = 7; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void N(ref B8 b, in C8 c) { if (!(b.V > 3) && !(c.V > 3)) b.V = 7; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("LSB.AndNot(LSB.AndNot(").And.Contain("A: vector (lane kernel")
+            .And.Contain("N: vector (").And.Not.Contain("N: vector (lane kernel"), generated);
+    }
+
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
     // sum beside it is read by nothing and is not written (Body.Prune). A cell step that takes nothing besides its cell
     // computes the cells of its blank rows once per system, in static readonly fields Tier1 folds, not once per tile.

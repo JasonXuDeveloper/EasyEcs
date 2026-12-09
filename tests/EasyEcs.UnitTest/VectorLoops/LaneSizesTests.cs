@@ -66,6 +66,14 @@ public ref struct LaneSizeSystem
         q.C = q.D ^ q.A;
         q.D = q.D > f.Value ? q.B : q.D - f.Value;
     }
+    // negated masks (shape 11): each != an and-not of its equality (ILane.AndNot), two of them and-nots of the third
+    [ForEach] static void Glint(ref Hue h, in Dim d)
+    {
+        if (d.Value != 0 && h.Value > 3) h.Value = d.Value;
+        if (d.Value != 1 && d.Value != 2 && h.Value < 9) h.Value = (byte)(h.Value + 1);
+    }
+    [ForEach] static void Stack(ref Heap h, in Haul l) { if (l.Value != 7 && h.Value < 100) h.Value = (ushort)(h.Value + l.Value); }
+    [ForEach] static void Hold(ref Wave w, in Fund f) { if (f.Value != 0 && w.Value > 5) w.Value = f.Value; }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -109,6 +117,13 @@ public ref struct LaneSizeRows
         q.C = q.D ^ q.A;
         q.D = q.D > f.Value ? q.B : q.D - f.Value;
     }
+    [ForEach(SimdMode = SimdMode.Off)] static void Glint(ref Hue h, in Dim d)
+    {
+        if (d.Value != 0 && h.Value > 3) h.Value = d.Value;
+        if (d.Value != 1 && d.Value != 2 && h.Value < 9) h.Value = (byte)(h.Value + 1);
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Stack(ref Heap h, in Haul l) { if (l.Value != 7 && h.Value < 100) h.Value = (ushort)(h.Value + l.Value); }
+    [ForEach(SimdMode = SimdMode.Off)] static void Hold(ref Wave w, in Fund f) { if (f.Value != 0 && w.Value > 5) w.Value = f.Value; }
 }
 
 /// <summary>
@@ -126,7 +141,7 @@ public class LaneSizesTests
         using var world = new World();
         world.AddSystem<LaneSizeSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(12).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
+        Assert.That(loops, Has.Length.EqualTo(15).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
     }
 
     [TestCaseSource(nameof(Lengths))]
@@ -186,6 +201,52 @@ public class LaneSizesTests
             T value = default;
             System.Runtime.InteropServices.MemoryMarshal.AsBytes(new Span<T>(ref value)).Fill(0xFF);
             return value;
+        }
+    }
+
+    /// <summary>ILane.AndNot (shape 11) is a &amp; ~b bit for bit, at each width and lane type.</summary>
+    [Test]
+    public void AndNotIsTheAndOfTheNegation()
+    {
+        Check<Lane512<byte>, byte>();
+        Check<Lane256<byte>, byte>();
+        Check<Lane128<byte>, byte>();
+        Check<Lane512<sbyte>, sbyte>();
+        Check<Lane256<sbyte>, sbyte>();
+        Check<Lane128<sbyte>, sbyte>();
+        Check<Lane512<ushort>, ushort>();
+        Check<Lane256<short>, short>();
+        Check<Lane128<short>, short>();
+        Check<Lane512<int>, int>();
+        Check<Lane256<int>, int>();
+        Check<Lane128<int>, int>();
+        Check<Lane512<float>, float>();
+        Check<Lane256<float>, float>();
+        Check<Lane128<float>, float>();
+        Check<Lane512<long>, long>();
+        Check<Lane256<double>, double>();
+        Check<Lane128<long>, long>();
+
+        static void Check<L, T>() where L : struct, ILane<L, T> where T : unmanaged
+        {
+            var random = new Random(11);
+            var a = new T[L.Count];
+            var b = new T[L.Count];
+            for (int round = 0; round < 64; round++)
+            {
+                random.NextBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes(a.AsSpan()));
+                random.NextBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes(b.AsSpan()));
+                var lanes = L.AndNot(L.Load(ref a[0], 0), L.Load(ref b[0], 0));
+                for (int j = 0; j < L.Count; j++)
+                {
+                    T element = L.Element(lanes, j);
+                    var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in element));
+                    var x = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in a[j]));
+                    var y = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in b[j]));
+                    for (int k = 0; k < bytes.Length; k++)
+                        Assert.That(bytes[k], Is.EqualTo((byte)(x[k] & ~y[k])), $"{typeof(L).Name} lane {j}");
+                }
+            }
         }
     }
 
