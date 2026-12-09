@@ -531,6 +531,14 @@ public class GeneratorTests
     [TestCase("[System.Runtime.CompilerServices.InlineArray(4)] public struct Quad { private float _q; } public struct Held : IComponent { public Quad Q; } [ForEach] static void A(ref Held h, in P q) => h.Q[q.V] += 1;", "it reads 'h.Q[q.V]' at an index that is not a constant: a vector loop reads an inline array's elements at constants or the counter of a loop of constant bounds of at most 16 steps")]
     [TestCase("[System.Runtime.CompilerServices.InlineArray(4)] public struct Quad { private float _q; } public struct Held : IComponent { public Quad Q; } [ForEach] static void A(ref Held h) { for (int k = 0; k < 4; k++) { if (h.Q[k] > 1) break; h.Q[k] += 1; } }", "loop 'for (int k = 0; k < 4; k++)' leaves an iteration early ('break;'): a vector loop runs every step of a loop of the method for one row; write the rest of the step under an if")]
     [TestCase("[System.Runtime.CompilerServices.InlineArray(17)] public struct Long17 { private float _q; } public struct Held : IComponent { public Long17 Q; } [ForEach] static void A(ref Held h) => h.Q[0] += 1;", "field Held.Q is an inline array of 17 elements: a vector loop reads one of at most 16 as lanes")]
+    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, ref P p, in Base b) { if (p.V <= 0) { s.V = b.V; p.V = 1; } }",
+        "component Stats has 8 fields (a vector loop splits up to 4): a whole value of more is a flat loop, when the method does the same to each of its lanes, every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it")] // a row's value written (shape 12)
+    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b) { s.V = b.V; s.V.A += 1; }",
+        "component Stats has 8 fields (a vector loop splits up to 4): a whole value of more is a flat loop, when the method does the same to each of its lanes, every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it")] // one lane apart
+    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }",
+        "component Stats has 8 fields (a vector loop splits up to 4); it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone")] // a select of a whole value (shape 12)
+    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b) => s.V = b.V;",
+        "component Stats has 8 fields (a vector loop splits up to 4); it only copies whole values: the method's copy of a row is already vector moves, which a vector loop would not shorten")] // a copy of a whole value (shape 12)
     public void ScalarLoopsNameTheirReason(string members, string reason, bool fixable = false)
     {
         var diagnostics = Analyze([Components, Lanes, $"public static partial class S {{ {members} }}"]).Result.Where(d => d.Id == "EECS055").ToArray();
@@ -635,6 +643,31 @@ public class GeneratorTests
         // masked words, or the loop: a component of several fields used apart is the lane kernel's walk too (shape 7)
         Assert.That(generated.Contains("for (nint last = rows - __Vec_") || !flat && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
         if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain("Interleaved.Load2("), generated); // the masked Execute deinterleaves
+    }
+
+    private const string Wholes = """
+        public struct Oct { public int A, B, C, D, E, F, G, H; }
+        public struct Stats : IComponent { public Oct V; }
+        public struct Base : IComponent { public Oct V; }
+        public struct Hp : IComponent { public int V; }
+        """;
+
+    // Shape 12: a whole value of 5 to 16 lanes of one type is a flat loop over its lanes, a component of one field
+    // beside it each row's value spread over the row's lanes (LoadRows, its index vector a constant of the walk); a
+    // column only written streams past the cache and keeps the emitted loops (lanes = rows * 8). A whole value written
+    // under a condition, or only copied, stays scalar (ScalarLoopsNameTheirReason).
+    [TestCase("[ForEach] static void A(ref Stats s, in Base b, in Hp h) { s.V.A += b.V.A * h.V; s.V.B += b.V.B * h.V; s.V.C += b.V.C * h.V; s.V.D += b.V.D * h.V; s.V.E += b.V.E * h.V; s.V.F += b.V.F * h.V; s.V.G += b.V.G * h.V; s.V.H += b.V.H * h.V; }",
+        "LaneKernel.RunFlatInlined(ref __lanes, rows * 8, 8) / 8;", "LI.LoadRows(ref e3, i, 8, __k0)")]
+    [TestCase("[ForEach] static void A(ref Stats s, in Base b, in Hp h) { s.V.A = b.V.A + h.V; s.V.B = b.V.B + h.V; s.V.C = b.V.C + h.V; s.V.D = b.V.D + h.V; s.V.E = b.V.E + h.V; s.V.F = b.V.F + h.V; s.V.G = b.V.G + h.V; s.V.H = b.V.H + h.V; }", "lanes = rows * 8;", "__V512.LoadUnsafe(ref e2, (nuint)i)")]
+    [TestCase("[ForEach] static void A(ref Sixteen r, in F f) { r.F0 *= f.V; r.F1 *= f.V; r.F2 *= f.V; r.F3 *= f.V; r.F4 *= f.V; r.F5 *= f.V; r.F6 *= f.V; r.F7 *= f.V; r.F8 *= f.V; r.F9 *= f.V; r.F10 *= f.V; r.F11 *= f.V; r.F12 *= f.V; r.F13 *= f.V; r.F14 *= f.V; r.F15 *= f.V; }",
+        "rows * 16, 16) / 16;", "LF.LoadRows(ref e2, i, 16, __k0)")]
+    public void WholeValuesAreFlatLanes(string members, string run, string load)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, Wholes, $"[EcsSystem] public ref struct S {{ {members} }}"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain(run).And.Contain(load), generated);
     }
 
     // A parallel method's vector loop runs in each chunk's batch job: its singletons are the job's SingletonRefs, its
