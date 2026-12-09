@@ -329,7 +329,12 @@ VectorLoops/LaneKernelTests.cs      flat jobs over the lane kernel (one field, i
                                     1,021 rows (run under each width setting: lane-kernel.md); their schedule lines;
                                     ILane.AddWhereEqual / AddWhereGreaterThan against the select of the sum at each width;
                                     a float sum (FloatMode.Fast) against the emitted loops' order written out (EmittedSum);
-                                    ILane.Load2-4 / Store2-4 over int and long lanes against the rows' fields
+                                    ILane.Load2-4 / Store2-4 over int and long lanes against the rows' fields; quotients
+                                    by 7 and 8, float / int conversions (NaN, infinities, saturation), int fields into
+                                    float ones, a float field of an int column and a count of changed cells against
+                                    the methods (masked words too); ILane.ConvertToInt32 / ConvertToSingle / Quotient
+                                    against the scalar operations at each width; an interleaved job fused with a chase
+                                    keeping its emitted loops
 VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of long lanes beside int ones over the lane
                                     kernel (a saturating add, shifts, selects under one comparison and under masks
                                     combined, byte / sbyte / ushort / short / double / long columns, an int column widened

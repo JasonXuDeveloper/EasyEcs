@@ -58,7 +58,10 @@ public sealed partial class SystemGenerator
     /// <see cref="InlinedWalkOperations"/>, in the group's order. A method on Interleaved's loads and stores (shape 7)
     /// whose walk no longer fits keeps its emitted loops (<see cref="Kernel.Code.LoopsKept"/>): through a call per run
     /// it would pay a call per 256-row slice of the shared walk, and inlined it pushed FusionBenchmark's Vitals runner
-    /// past the JIT's 512 locals ("too many locals", its walk left a call), where the emitted loops fit.
+    /// past the JIT's 512 locals ("too many locals", its walk left a call), where the emitted loops fit. A group with a
+    /// chase twin (<see cref="FusedChases"/>) has no budget for such a walk: the twin's runner holds the chasing
+    /// methods' prefetches, and HuntWalk's Steer inlined there at 256 bits (AVX2 without AVX-512) left
+    /// <c>LF.Count</c> a call in its loop ("too many locals").
     /// </summary>
     private static UpdateModel WithSharedWalks(UpdateModel model)
     {
@@ -68,7 +71,7 @@ public sealed partial class SystemGenerator
         for (int start = 0; start < groups.Length; start++)
         {
             if (groups[start] < 2) continue;
-            int budget = InlinedWalkOperations;
+            int budget = FusedChases(model, start, groups[start]) ? 0 : InlinedWalkOperations;
             for (int i = start; i < start + groups[start]; i++)
             {
                 var method = model.Methods[i];

@@ -387,6 +387,83 @@ public ref struct LaneInterleavedRows
     }
 }
 
+/// <summary>A component of an int field and a float field (shape 10: a field of another type than its column).</summary>
+public record struct Weighted(int Id, float Weight) : IComponent;
+
+/// <summary>A count of rows whose cell changed (AoiSystem's reduction).</summary>
+public partial struct LaneMoves : ISingletonComponent
+{
+    [Sum] public int Count;
+}
+
+/// <summary>
+/// Integer quotients and conversions between lane types (shape 10): a quotient and remainder by constants (8: shifts, 7:
+/// LaneMath.Quotient through doubles) beside a float halved, a float truncated to an int and back (NaN, infinities and
+/// values past int's range saturate), int fields converted into float ones (interleaved), a float field of a column of
+/// another type (Interleaved's int lanes reinterpreted), a cell computed from two floats and counted where it changed.
+/// </summary>
+[EcsSystem]
+public ref struct LaneConvertSystem
+{
+    [ForEach] static void Ratio(ref Tock t, in Tick k, ref Rise r) { t.Value = t.Value / 7 + t.Value % 8 + k.Value; r.Value = r.Value / 2f + 1f; }
+    [ForEach] static void Quantize(ref Rise r, ref Tock t)
+    {
+        int whole = (int)r.Value;
+        t.Value = (t.Value & 1023) + whole;
+        r.Value = whole + (r.Value - whole) * 0.5f + t.Value * 1e-4f;
+    }
+    [ForEach] static void Steer(ref Glide2 g, in Gauge m, in Tick k) => g = new Glide2(g.X * 0.5f + m.Now, g.Y * 0.5f + m.Max + k.Value);
+    [ForEach] static void Weigh(ref Weighted w, in Lift l) => w.Weight = w.Weight * l.Value + w.Id;
+    [ForEach] static void Cell(in Glide2 p, ref Tock cell, ref Reduce<LaneMoves> moves)
+    {
+        int c = (int)(p.Y * (1f / 64f)) * 64 + (int)(p.X * (1f / 64f));
+        if (c == cell.Value) return;
+        cell.Value = c;
+        moves.Value.Count++;
+    }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneConvertRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Ratio(ref Tock t, in Tick k, ref Rise r) { t.Value = t.Value / 7 + t.Value % 8 + k.Value; r.Value = r.Value / 2f + 1f; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Quantize(ref Rise r, ref Tock t)
+    {
+        int whole = (int)r.Value;
+        t.Value = (t.Value & 1023) + whole;
+        r.Value = whole + (r.Value - whole) * 0.5f + t.Value * 1e-4f;
+    }
+    [ForEach(SimdMode = SimdMode.Off)] static void Steer(ref Glide2 g, in Gauge m, in Tick k) => g = new Glide2(g.X * 0.5f + m.Now, g.Y * 0.5f + m.Max + k.Value);
+    [ForEach(SimdMode = SimdMode.Off)] static void Weigh(ref Weighted w, in Lift l) => w.Weight = w.Weight * l.Value + w.Id;
+    [ForEach(SimdMode = SimdMode.Off)] static void Cell(in Glide2 p, ref Tock cell, ref Reduce<LaneMoves> moves)
+    {
+        int c = (int)(p.Y * (1f / 64f)) * 64 + (int)(p.X * (1f / 64f));
+        if (c == cell.Value) return;
+        cell.Value = c;
+        moves.Value.Count++;
+    }
+}
+
+public record struct Quarry(EntityId Target) : IComponent;
+
+/// <summary>
+/// A chase fused with an interleaved job (PrefetchFormsBenchmark's HuntWalk): the walk has a chase twin, whose runner
+/// holds the chasing method's prefetches, so Steer keeps its emitted loops (SystemGenerator.WithSharedWalks; inlined
+/// there at 256 bits, it left LF.Count a call in its loop).
+/// </summary>
+[EcsSystem]
+public ref struct LaneChaseSystem
+{
+    [ForEach] static void Aim(in Glide2 p, in Quarry q, ref Push2 h, Lookup<Glide2> places)
+    {
+        var at = places[q.Target];
+        h = at.HasValue ? new Push2(at.Value.X - p.X, at.Value.Y - p.Y) : default;
+    }
+
+    [ForEach] static void Steer(in Glide2 p, in Quarry q, ref Push2 h) => h = new Push2(h.X * 0.5f + p.X, h.Y * 0.5f + q.Target.Index);
+}
+
 /// <summary>
 /// The lane kernel's flat jobs against the methods row by row, bit for bit: every length to past a 512-bit vector's
 /// tails, long runs, NaN (any NaN as one) and the zeros, and masked words (rows whose read component is disabled); a singleton's value
@@ -844,6 +921,107 @@ public class LaneKernelTests
         }
     }
 
+    [Test]
+    public void QuotientsAndConversionsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<LaneConvertSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(5));
+        Assert.That(loops.Where(l => l.StartsWith("Ratio:") || l.StartsWith("Quantize:")),
+            Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
+        Assert.That(loops.Where(l => l.StartsWith("Steer:") || l.StartsWith("Weigh:") || l.StartsWith("Cell:")),
+            Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields"));
+    }
+
+    [Test]
+    public void AnInterleavedJobFusedWithAChaseKeepsItsLoops()
+    {
+        using var world = new World();
+        world.AddSystem<LaneChaseSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        var steer = loops.Single(l => l.StartsWith("Steer:"));
+        Assert.That(steer, Does.Contain("interleaved fields").And.Contain("one walk with Aim").And.Not.Contain("lane kernel"));
+    }
+
+    // Quotients and conversions against the methods row by row: values of every sign past the shifts' and the doubles'
+    // edges (int.MaxValue, negatives from the conversions), floats with NaN, infinities and values past int's range (the
+    // conversion saturates, NaN to 0), int fields into float ones, a float field of an int column, masked words too; the
+    // count of the cells that changed (a whole run's reduction).
+    [TestCaseSource(nameof(Lengths))]
+    public void QuotientsAndConversionsMatchTheMethodBitForBit(int count)
+    {
+        foreach (bool holes in new[] { false, true })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            foreach (var world in new[] { vector, scalar })
+            {
+                int i = 0;
+                var all = new System.Collections.Generic.List<Entity>();
+                foreach (var e in world.Entities) all.Add(e);
+                foreach (var e in all)
+                {
+                    float F(int k) => KernelTests.NextFloat(new Random(i * 4 + k), i + k);
+                    e.Set(new Gauge(i % 5 == 0 ? int.MaxValue - i : i * 7919 - 100_000, i % 3 == 0 ? int.MinValue + i : i));
+                    e.Set(new Weighted(i % 7 == 0 ? int.MinValue : i * 31 - 500, F(0) * 1e6f));
+                    if (i % 4 == 0) e.Set(new Rise(i % 8 == 0 ? float.NaN : 3e9f * (i % 3 - 1)));
+                    if (i % 6 == 1) e.Set(new Tock(i % 4 == 1 ? int.MinValue + i : -i * 12345));
+                    i++;
+                }
+            }
+            vector.AddSystem<LaneConvertSystem>();
+            scalar.AddSystem<LaneConvertRows>();
+            string where = $"{count} rows{(holes ? ", masked words" : "")}";
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), where);
+                Assert.That(vector.GetOrAddSingleton<LaneMoves>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneMoves>()), where);
+            }
+        }
+    }
+
+    // The members at each width against the scalar operations the vector ones match: ConvertToInt32 (toward zero,
+    // saturating, NaN to 0) and ConvertToSingle of every kind of value, Quotient of every sign by constants and by lanes
+    // of their own (int.MinValue by 1, by int.MaxValue).
+    [Test]
+    public void ConversionsAndQuotientsAreTheScalarOperations()
+    {
+        Check<Lane512<int>, Lane512<float>>();
+        Check<Lane256<int>, Lane256<float>>();
+        Check<Lane128<int>, Lane128<float>>();
+
+        static void Check<LI, LF>() where LI : struct, ILane<LI, int> where LF : struct, ILane<LF, float>
+        {
+            var random = new Random(10);
+            float[] edges = [float.NaN, float.PositiveInfinity, float.NegativeInfinity, 2147483648f, -2147483904f, -0f, 0.99999994f, -1.5f, 16777217f];
+            int[] divisors = [1, -1, 7, -7, 8, 3, int.MaxValue, int.MinValue];
+            var f = new float[LI.Count];
+            var n = new int[LI.Count];
+            var d = new int[LI.Count];
+            for (int round = 0; round < 256; round++)
+            {
+                for (int j = 0; j < LI.Count; j++)
+                {
+                    f[j] = random.Next(4) == 0 ? edges[random.Next(edges.Length)] : (float)(random.NextDouble() * 6e9 - 3e9) / (1 << random.Next(31));
+                    n[j] = random.Next(4) == 0 ? (random.Next(2) == 0 ? int.MinValue : int.MaxValue) : random.Next(int.MinValue, int.MaxValue);
+                    d[j] = random.Next(2) == 0 ? divisors[random.Next(divisors.Length)] : random.Next(int.MinValue, int.MaxValue) | 1;
+                    if (n[j] == int.MinValue && d[j] == -1) d[j] = 7;
+                }
+                var ints = LF.ConvertToInt32<LI>(LF.Load(ref f[0], 0), LI.Create(136), LF.Create(2147483648f), LI.Create(int.MaxValue));
+                var floats = LI.ConvertToSingle<LF>(LI.Load(ref n[0], 0));
+                var quotients = LI.Quotient(LI.Load(ref n[0], 0), LI.Load(ref d[0], 0));
+                for (int j = 0; j < LI.Count; j++)
+                {
+                    Assert.That(LI.Element(ints, j), Is.EqualTo((int)f[j]), $"{typeof(LI).Name} lane {j}: (int){f[j]}");
+                    Assert.That(BitConverter.SingleToInt32Bits(LF.Element(floats, j)), Is.EqualTo(BitConverter.SingleToInt32Bits(n[j])), $"{typeof(LF).Name} lane {j}");
+                    Assert.That(LI.Element(quotients, j), Is.EqualTo(n[j] / d[j]), $"{typeof(LI).Name} lane {j}: {n[j]} / {d[j]}");
+                }
+            }
+        }
+    }
+
     private static World Make(int count, bool holes)
     {
         var world = new World();
@@ -879,6 +1057,7 @@ public class LaneKernelTests
             var (g2, g3) = (e.Read<Glide2>(), e.Read<Glide3>());
             foreach (float f in new[] { g2.X, g2.Y, g3.X, g3.Y, g3.Z }) text.Append(Bits(f)).Append(',');
             if (e.TryGet(out Gauge gauge)) text.Append(gauge.Now).Append(',').Append(gauge.Max).Append(',');
+            if (e.TryGet(out Weighted w)) text.Append(w.Id).Append(',').Append(Bits(w.Weight)).Append(',');
             if (e.TryGet(out Body4 b4))
                 foreach (float f in new[] { b4.X, b4.Y, b4.VX, b4.VY }) text.Append(Bits(f)).Append(',');
             text.Append(';');

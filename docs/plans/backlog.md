@@ -382,9 +382,25 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       faster TravelGenerated (-12..-36 %), CycleGenerated 1,000 (-9..-13 %), Cycle under SSE (-17..-21 %); no row slower.
       Gate green (build 0 warnings, full suite net10.0 / net11.0, the vector classes under the three width settings,
       inlining.sh: base's BrakeForced under SSE only, agents.sh).
-      **Next (owner, L48):** whole values as lanes if the owner takes it (hand-back of shape 9); then quotients and
-      conversions (Ratio, Quantize, HuntWalk, Aoi), kept rows (Lowest, FindNearest), masked-word reductions, masks
-      combined over interleaved fields.
+      **Shape 10, integer quotients and conversions** (branch `feat-lane-shapes-convert`; not merged): `ILane`
+      gains `ConvertToInt32<TTo>(a, fixup, limit, max)` (the saturation constants as arguments, the walk's `__kN`:
+      read inside the member the JIT kept them as `{1to16}` memory operands and Quantize ran 4-13 % slower; with
+      AVX-512 the JIT's own sequence, else `LaneConvert.ToInt32`), `ConvertToSingle<TTo>` and `Quotient`; the
+      generator rewrites the conversions, `LaneMath.Quotient`, the shifts over 4-byte lanes and `__s` fields
+      (another type than the column) read by Interleaved's loads. Moved: Ratio, Quantize, Aoi, ParallelFor's Light
+      and Heavy lambda jobs. Kept: HuntWalk's Steer, fused with Aim's chase: in the chase twin's runner at 256 bits
+      (`DOTNET_EnableAVX512=0`) its inlined walk passed the JIT's 512 locals and left `LF.Count` a call in its loop, so
+      `WithSharedWalks` gives a group with a chase twin no budget for an interleaved walk (lane-kernel.md "Shape 10").
+      A/B (`$S/shapes10/ab/bdn.txt`, `bdn2.txt`, `bdn3.txt`, `rr.txt`): every row at 0 B; under `DOTNET_EnableAVX2=0`
+      Ratio -82..-84 % (5.5-6.3x: Lane128's quotient through a Vector256 of doubles) and Quantize -13..-15 %; Quantize
+      -9..-18 % at the AVX2 width (1,000 rows); level at default widths; no row slower. Gate green (build 0 warnings, full suite net10.0 /
+      net11.0, the vector classes under `DOTNET_EnableAVX512=0` / `EnableAVX2=0` / `EnableHWIntrinsic=0`, inlining.sh at
+      the three widths: base's BrakeForced under SSE only, agents.sh). The width setting
+      `DOTNET_EnableAVX512F=0` of the earlier shapes' gates is ignored by .NET 10 / 11 (the AVX-512 knob is
+      `DOTNET_EnableAVX512`): shape 10's gate ran the real one, which covers shapes 1-9 too.
+      **Next (owner, L48):** shape 11, negated masks (an `AndNot` lane member: Wake, Rage); shape 12, whole values of
+      16/32/64 bytes as one lane per row (a benchmark first); then kept rows (Lowest, FindNearest), masked-word
+      reductions, masks combined over interleaved fields.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
