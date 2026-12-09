@@ -243,10 +243,16 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
   `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions,
   masks combined as select trees and a `Maybe<T>`'s presence, components of several fields used apart, lanes of 1, 2
-  and 8 bytes and long lanes beside int ones (shape 8: a walk interface and runners per size, `LaneKernel.Run1` ...); left: a
+  and 8 bytes and long lanes beside int ones (shape 8: a walk interface and runners per size, `LaneKernel.Run1` ...),
+  8-byte fields used apart (shape 9), integer quotients and conversions between float and int lanes and a field of
+  another type than its column (shape 10: a constant the JIT builds inside a vector operation, such as
+  `ConvertToInt32`'s fixup table, stays a memory operand in a walk's loop where the emitted loop's CSE across its masked
+  loop hoisted it, so the member takes it as an argument the walk broadcasts: check the walk's Tier1 loop for
+  `{1to16}` operands; and run inlining.sh under `DOTNET_EnableAVX512=0` too, where the 256-bit walk is the one inlined:
+  a fused group with a chase twin left `LF.Count` a call there, so its interleaved walk keeps its loops); left: a
   comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a negated mask over them (no and-not
-  through the lane structs' temporaries), a 4-byte masked word whose kept value is a cast, interleaved 8-byte
-  fields, masks combined over interleaved fields: lane-kernel.md,
+  through the lane structs' temporaries), a 4-byte masked word whose kept value is a cast, masks combined over
+  interleaved fields, a kept row, a masked word's reduction: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
   constant a lane member would read inside the loop (Interleaved's permute index vectors) is an argument the walk

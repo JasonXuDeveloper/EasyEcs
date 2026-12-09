@@ -324,8 +324,7 @@ public sealed partial class SystemGenerator
         if (accumulators is { Count: > 0 }) text = Accumulated(text, accumulators);
         // a component of several fields: Interleaved's deinterleaving load and interleaving store as the lane members of
         // its column's lanes (Load2-4, Store2-4: the same shuffles at each width); a field of another type than its column
-        // (loaded as the column's lanes, __s, and reinterpreted) keeps the loops
-        if (InterleavedSpan.IsMatch(text)) return null;
+        // is loaded as the column's lanes (__s) and reinterpreted by As, as the emitted loops do (shape 10)
         string Column(string k) => int.Parse(k) is var c && c >= 1 && c <= columns.Length ? Lane(columns[c - 1]) : Lane("");
         // its permutes' index vectors are constants of the walk (LaneShuffle, below as __kN): read inside the members, the
         // walk's loop loaded each from memory every vector where the emitted loop holds them in registers
@@ -522,11 +521,23 @@ public sealed partial class SystemGenerator
         }
         foreach (Match local in LocalLine.Matches(text))
             if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
-        // narrow lanes' saturating sums and shifts (Kernel.Narrow) as their lane members, of the lanes of their first operand
-        if (otherSizes)
-            foreach (var name in new[] { "AddSaturate", "SubtractSaturate", "ShiftLeft", "ShiftRightLogical", "ShiftRightArithmetic" })
+        // narrow lanes' saturating sums and shifts (Kernel.Narrow) as their lane members, of the lanes of their first
+        // operand; the shifts of int lanes too (shape 10: a quotient or remainder by a power of two, Ratio's x % 8)
+        foreach (var name in new[] { "AddSaturate", "SubtractSaturate", "ShiftLeft", "ShiftRightLogical", "ShiftRightArithmetic" })
+            if (otherSizes || name.StartsWith("Shift", System.StringComparison.Ordinal))
                 text = Rewritten(text, $"{V}.{name}(", (args, _) =>
                     args is [var x, var y] && TypeOf(x, columns, locals) is { } t && LaneOf(t) != "" ? $"{LaneOf(t)}.{name}({x}, {y})" : null);
+        // conversions between float and int lanes of a width (shape 10: Quantize, HuntWalk), each the vector operation the
+        // emitted loops call; an int quotient by a divisor that is no power of two (LaneMath.Quotient through doubles)
+        if (!otherSizes)
+        {
+            // the float conversion's constants (NaN's fixup table, 2^31, int.MaxValue) as arguments, so the walk
+            // broadcasts them before its loop as __kN: in the member they stayed three loads a vector (Quantize)
+            text = Rewritten(text, $"{V}.ConvertToInt32(", (args, _) => args is [var f] && TypeOf(f, columns, locals) == "float"
+                ? $"LF.ConvertToInt32<LI>({f}, LI.Create(136), LF.Create(2147483648f), LI.Create(int.MaxValue))" : null);
+            text = Rewritten(text, $"{V}.ConvertToSingle(", (args, _) => args is [var n] && TypeOf(n, columns, locals) == "int" ? $"LI.ConvertToSingle<LF>({n})" : null);
+            text = Quotient.Replace(text, "LI.Quotient(");
+        }
         // a fused multiply-add of float or double lanes (Math.FusedMultiplyAdd: shape 9's Travel), of its first operand's lanes
         text = Rewritten(text, $"{V}.FusedMultiplyAdd(", (args, _) =>
             args is [var fa, var fb, var fc] && TypeOf(fa, columns, locals) is "float" or "double" && (otherSizes || TypeOf(fa, columns, locals) == "float")
@@ -895,7 +906,10 @@ public sealed partial class SystemGenerator
         var token = TypeToken.Match(expr);
         if (!token.Success) return null;
         if (token.Groups["to"].Success) return token.Groups["to"].Value;
+        if (token.Groups["convert"].Success) return token.Groups["convert"].Value == "Int32" ? "int" : "float";
         if (token.Groups["lane"].Success) return TypeOfLane(token.Groups["lane"].Value);
+        // a field of another type than its column (shape 10): its local reinterprets the column's lanes (var __c1_1 = As<int, float>(__s1_1))
+        if (token.Groups["column"].Success && locals.TryGetValue(token.Value, out var field)) return field;
         if (token.Groups["column"].Success)
             return int.Parse(token.Groups["column"].Value) is var c && c >= 1 && c <= columns.Length ? columns[c - 1] : null;
         if (token.Groups["local"].Success) return locals.TryGetValue(token.Groups["local"].Value, out var t) ? t : null;
@@ -906,7 +920,7 @@ public sealed partial class SystemGenerator
     private const string SelectCall = V + ".ConditionalSelect(";
 
     private static readonly Regex TypeToken = new(
-        @"\b" + LaneName + @"\.As<" + LaneName + @", (?<to>\w+)>|\b(?<lane>" + LaneName + @")\." +
+        @"(?:\b" + LaneName + @"|" + Regex.Escape(V) + @")\.ConvertTo(?<convert>Int32|Single)\b|\b" + LaneName + @"\.As<" + LaneName + @", (?<to>\w+)>|\b(?<lane>" + LaneName + @")\." +
         "|" + Regex.Escape(V) + @"\.As<\w+, (?<type>\w+)>|" + Regex.Escape(V) + @"\.(?:Create|GreaterThan|LessThan|GreaterThanOrEqual|LessThanOrEqual|Equals)<(?<type>\w+)>" +
         "|" + Regex.Escape(V) + @"<(?<type>\w+)>\.|" + Regex.Escape(V) + @"\.LoadUnsafe\(ref e(?<column>\d+)|\b__c(?<column>\d+)_\d+\b|\b(?<local>__\w+)\b");
 
@@ -948,6 +962,9 @@ public sealed partial class SystemGenerator
     }
 
     private static readonly Regex TypeArguments = new(@"\G<[\w.:, ]+>");
+
+    /// <summary>Kernel's quotient of int lanes by a divisor that is no power of two (<c>LaneMath.Quotient</c>, through doubles).</summary>
+    private static readonly Regex Quotient = new(@"global::EasyEcs\.LaneMath\.Quotient\(");
 
     private static readonly Regex Widen = new(Regex.Escape(Kernel.V) + @"\.Widen(Lower|Upper)\(");
     private static readonly Regex AccumulatorMinMax = new(Regex.Escape(Kernel.V) + @"\.(Min|Max)\((__a\d+_\d+(?:_\d+)?), ");
@@ -1012,11 +1029,9 @@ public sealed partial class SystemGenerator
         + "global::System.Runtime.Intrinsics.X86.Avx2.IsSupported || global::System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported";
 
     /// <summary>Interleaved's load of a component of several fields: its fields' count, its column, its out arguments.</summary>
-    private static readonly Regex InterleavedLoad = new(@"global::EasyEcs\.Interleaved\.Load([234])\(ref e(\d+), \(nuint\)i, ((?:out " + Regex.Escape(Kernel.V) + @"<\w+> __c\d+_\d+(?:, )?)+)\)");
+    private static readonly Regex InterleavedLoad = new(@"global::EasyEcs\.Interleaved\.Load([234])\(ref e(\d+), \(nuint\)i, ((?:out " + Regex.Escape(Kernel.V) + @"<\w+> __[cs]\d+_\d+(?:, )?)+)\)");
     private static readonly Regex InterleavedOut = new(@"out " + Regex.Escape(Kernel.V) + @"<\w+> ");
 
-    /// <summary>A field loaded as its column's lanes of another type (<c>out Vector&lt;int&gt; __s1_1</c>), reinterpreted after.</summary>
-    private static readonly Regex InterleavedSpan = new(@"out " + Regex.Escape(Kernel.V) + @"<\w+> __s\d+_\d+");
 
     /// <summary>Interleaved's store of a component of several fields: its indent, fields' count, values, column.</summary>
     private static readonly Regex InterleavedStore = new(@"(?m)^([ \t]*)global::EasyEcs\.Interleaved\.Store([234])\((.*), ref e(\d+), \(nuint\)i\);$");
@@ -1033,7 +1048,7 @@ public sealed partial class SystemGenerator
     private static readonly Regex StepTokens = new(
         @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
-        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>
     /// A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's. With

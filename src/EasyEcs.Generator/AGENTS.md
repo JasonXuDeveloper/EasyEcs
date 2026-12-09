@@ -457,11 +457,14 @@ method's body produced, so no symbol is bound again. A job is flat when:
   on ARM64 alone, the emitted loops' widths, since x64 has no 128-bit deinterleave; Execute builds the walk behind
   those widths' intrinsics written in place (`InterleavedWidths`: constants the importer folds, so where no width runs
   the branch is never imported and a reduction's result is not taken by reference, which kept it in memory for the
-  method's rows; behind a property, a call inlined later, it was); a field of another type than its
-  column (`__s`), selects under masks combined (the trees' blends run on the permutes' port: MoveBodies 25.1 against
+  method's rows; behind a property, a call inlined later, it was); a field of another type than its column is loaded
+  as the column's lanes (`out V<int> __s1_1`) and reinterpreted (`var __c1_1 = LI.As<LF, float>(__s1_1)`), as the
+  emitted loops do (shape 10: ParallelFor's two jobs over `Hit`); selects under masks combined (the trees' blends run on the permutes' port: MoveBodies 25.1 against
   21.2 cycles a vector by llvm-mca) and a float sum keep the loops, and so does a job of a system's fused group whose
   walk would take the group's inlined walks past `InlinedWalkOperations` (`WithSharedWalks`, `Code.LoopsKept`: the
-  runner inlines every method of the group; FusionBenchmark's Vitals reached the JIT's 512 locals);
+  runner inlines every method of the group; FusionBenchmark's Vitals reached the JIT's 512 locals), or whose group
+  has a chase twin (`FusedChases`: the twin's runner holds the prefetches; HuntWalk's Steer inlined there at 256 bits
+  left `LF.Count` a call in its loop);
 - its statements are straight-line lane arithmetic: loads at `i`, stores at `i`, `+ - * / & | ^ ~`, unary `-`,
   locals, literals, constants of its setup and the ones a `++` / `--` adds (`Vector<T>.One`, a constant `__kN` like a
   literal's), and the comparisons `Compared` writes over the lane types: a select under one comparison as the fused
@@ -485,8 +488,16 @@ method's body produced, so no symbol is bound again. A job is flat when:
   comparison stands at two leaves of a tree (a blend more than the emitted loop's mask combined once: Gate, 1.2x) and
   the step reduces nothing; a `Maybe<T>`'s presence (`var __has2 = Lanes32(m2.Present(i), 0)`, used once) as
   `SelectPassing(m2.Present(i), a, b)` / `AddWherePassing`, the mask computed in the member, its lanes (`__r2`, `__z2`)
-  and its column (`m2`) fields of the walk's struct; any other call or token (a float `<=` / `>=` under a select, a
-  conversion, `Interleaved`, `LaneMath`) keeps the loops;
+  and its column (`m2`) fields of the walk's struct; conversions between float and int lanes (`V.ConvertToInt32(f)` as
+  `LF.ConvertToInt32<LI>(f, __kN...)`, its constants (NaN's fixup table, 2^31, int.MaxValue) arguments the walk
+  broadcasts before its loop: inside the member the JIT kept them three loads a vector where the emitted loop's CSE
+  hoisted them, Quantize 1.04-1.13x; `V.ConvertToSingle(n)` as `LI.ConvertToSingle<LF>(n)`; Quantize, Aoi; the
+  operand's type read from the local where the token names one, so a field of another type is typed by its `As`),
+  and Kernel's integer division as it writes it (shape 10: Ratio): a power of two
+  as the shifts, `LI.ShiftRightArithmetic` / `ShiftRightLogical` over 4-byte lanes too, any other divisor
+  `LaneMath.Quotient` as `LI.Quotient` (through doubles; at 256 bits `Vector<int>`'s form where it is 256 bits wide,
+  the emitted loop's code); any other call or token (a float `<=` / `>=` under a select, `Interleaved`, another
+  `LaneMath` function) keeps the loops;
 - its setup holds constants and uniform scalars of float or int lanes (a singleton's value, a parameter's:
   `var __uN = V.Create<T>(value)`, through one local of the setup at most: a singleton's `ref readonly` alias or a
   parameter's value, `var __p2 = x2;`, which the step itself may not name), each uniform read in

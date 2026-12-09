@@ -437,6 +437,11 @@ VectorLoops/LaneKernel.Interleaved.cs  the lane kernel's components of several f
                                 RunInterleavedMasked: the widths Interleaved has a form for (512, 256 with AVX2, 128 on
                                 ARM64 only), the emitted loops' widths; RunInterleavedInlined inlines the 512-bit walk and
                                 calls the 256-bit one for a run's last vector (two systems' fused runner past 512 locals)
+VectorLoops/LaneKernel.Convert.cs  the lane kernel's integer quotients and conversions (lane-kernel.md, "Shape 10"):
+                                ILane's ConvertToInt32<TTo> (the saturating conversion, its constants arguments a walk
+                                broadcasts before its loop: with AVX-512 the JIT's own sequence, else LaneConvert's),
+                                ConvertToSingle<TTo> and Quotient (LaneMath.Quotient at the width; at 256 bits
+                                Vector<int>'s form where Vector<T> is 256 bits wide, else two 128-bit halves)
 VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.md, "Shape 8"): ILaneWalk1 / ILaneWalk2 /
                                 ILaneWalk8 (a walk over byte and sbyte, ushort and short, double and long lanes) and their
                                 ILaneForms1 / 2 / 8, LaneKernel.Run1 / RunInlined1 / RunMasked1 (and 2, 8: each width's ends at
