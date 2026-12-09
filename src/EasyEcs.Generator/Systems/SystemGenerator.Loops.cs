@@ -505,8 +505,8 @@ public sealed partial class SystemGenerator
         string text = Unheld(loop.Replace(Kernel.Visited, "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString());
         string wide = flat != null ? $"{Vector512}.IsHardwareAccelerated" : Wide(Hardware(simd), null);
         string narrowGuard = flat != null ? $"{Vector}.IsHardwareAccelerated" : Narrow(Hardware(simd), null);
-        string wideText = flat != null ? text.Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512) : Wide(text, null);
-        string narrowText = flat != null ? Kernel.Selects(text).Replace(Kernel.V, Vector) : Narrow(text, null);
+        string wideText = flat != null ? text.Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512") : Wide(text, null);
+        string narrowText = flat != null ? Kernel.Selects(text).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "") : Narrow(text, null);
 
         var method = new StringBuilder();
         method.Append($"if ({wide})\n{{\n");
@@ -546,8 +546,8 @@ public sealed partial class SystemGenerator
         string text = loop.ToString();
         return
         [
-            new("Flat512", guard.Replace(Kernel.V, Vector512), text.Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512)),
-            new("Flat", guard.Replace(Kernel.V, Vector), Kernel.Selects(text).Replace(Kernel.V, Vector)),
+            new("Flat512", guard.Replace(Kernel.V, Vector512), text.Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512")),
+            new("Flat", guard.Replace(Kernel.V, Vector), Kernel.Selects(text).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
         ];
     }
 
