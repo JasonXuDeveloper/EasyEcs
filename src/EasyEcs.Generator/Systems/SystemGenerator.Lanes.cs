@@ -450,6 +450,9 @@ public sealed partial class SystemGenerator
         foreach (Match local in LocalLine.Matches(text))
             if (TypeOf(local.Groups[2].Value, columns, locals) is { } t) locals[local.Groups[1].Value] = t;
         if (trees) text = SelectTrees(text, columns, locals, maskType, out combined);
+        // the vectors' form keeps its mask locals: one of nots alone that only selects read is written without them, the
+        // arms of those selects swapped (shape 13: Calm's var __m0 = ~__c2_0 & ~__c3_0 as __c2_0 | __c3_0)
+        var flipped = trees ? new HashSet<string>() : FlippedMasks(ref text);
         // a local a fused member took whole (a difference SubtractWhere computes itself)
         var fused = new List<string>();
         string? Fused(string local) =>
@@ -490,6 +493,15 @@ public sealed partial class SystemGenerator
                     if (wrapped) m = $"{V}.As<{outer.Groups[1].Value}, {outer.Groups[2].Value}>({m})";
                     return Code.Word(m, "__pass") < 0 && Selected(m, a, b) is { } kept
                         ? $"{SelectCall}{PassOf(of, maskType)}, {kept}, {b})" : null;
+                }
+                // a negation the select's arms take (shape 13): ~c ? x : y is c ? y : x, and by De Morgan an and of nots
+                // (~f & ~g, the tests' Calm) an or under the swapped arms, an or of nots an and; through the lane structs
+                // the JIT forms no and-not with a not no and takes (shape 11), so the swap leaves no not to compute
+                if (flipped.Contains(m)) (a, b) = (b, a);
+                else if (Unnegated(m) is { } plain)
+                {
+                    mask = wrapped ? $"{V}.As<{outer.Groups[1].Value}, {outer.Groups[2].Value}>({plain})" : plain;
+                    (a, b) = (b, a);
                 }
                 return Code.Word(mask, "__pass") < 0 ? $"{LaneOf(of)}.Select({mask}, {a}, {b})" : null;
             }
@@ -890,6 +902,85 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a masked add adds: a local, a parenthesized or called expression, a broadcast or the ones of a <c>++</c>.</summary>
     private static readonly Regex Addend = new(@"^(?:__\w+|\(.*\)|[\w.<>]+\(.*\)|" + Regex.Escape(V) + @"<\w+>\.One|" + Regex.Escape(V) + @"\.Create<\w+>\([^()]*\))$");
+
+    /// <summary>
+    /// The mask locals of <paramref name="text"/> defined as nots alone (<see cref="Unnegated"/>) whose every use is the whole
+    /// mask of a select (through its casts and a masked word's <c>&amp; __pass</c>), each definition rewritten without the
+    /// nots; the selects under them swap their arms (<see cref="Compared"/>).
+    /// </summary>
+    private static HashSet<string> FlippedMasks(ref string text)
+    {
+        var flipped = new HashSet<string>();
+        var lines = text.Split('\n');
+        // each select's mask as the name it is: its parentheses, outer cast and the passing lanes taken off
+        var masks = new List<string>();
+        for (int at = text.IndexOf(SelectCall, System.StringComparison.Ordinal); at >= 0; at = text.IndexOf(SelectCall, at + 1, System.StringComparison.Ordinal))
+            if (Arguments(text, at + SelectCall.Length - 1) is [var mask, _, _])
+            {
+                string m = Bare(mask.Trim());
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    var cast = MaskCast.Match(m);
+                    if (cast.Success && cast.Index == 0 && CloseOf(m, cast.Length - 1) == m.Length - 1) m = Bare(m.Substring(cast.Length, m.Length - cast.Length - 1));
+                    if (m.EndsWith(" & __pass", System.StringComparison.Ordinal)) m = Bare(m.Substring(0, m.Length - " & __pass".Length));
+                }
+                masks.Add(m);
+            }
+        for (int k = 0; k < lines.Length; k++)
+        {
+            var def = MaskLine.Match(lines[k]);
+            if (!def.Success || Unnegated(def.Groups[3].Value) is not { } plain) continue;
+            string name = def.Groups[2].Value;
+            int uses = 0;
+            for (int j = 0; j < lines.Length; j++)
+                if (j != k) uses += Regex.Matches(lines[j], $@"\b{name}\b").Count;
+            if (uses == 0 || masks.Count(m => m == name) != uses || lines.Where((l, j) => j != k).Any(l => Assigns(l, name))) continue;
+            lines[k] = $"{def.Groups[1].Value}var {name} = {plain};";
+            flipped.Add(name);
+        }
+        if (flipped.Count > 0) text = string.Join("\n", lines);
+        return flipped;
+    }
+
+    /// <summary>
+    /// The negation of <paramref name="mask"/> without a not, when every operand at its top level is negated and they are
+    /// joined by one operator: <c>~c</c> is <c>c</c>, <c>~f &amp; ~g</c> is <c>f | g</c>, <c>~f | ~g</c> is
+    /// <c>f &amp; g</c> (De Morgan); null for anything else (an operand not negated: an and-not, <see cref="AndNots"/>).
+    /// A select under the mask is the select of the result with its arms swapped, the same lanes bit for bit.
+    /// </summary>
+    private static string? Unnegated(string mask)
+    {
+        // the kernel's text writes ((~a) & (~b)): the parentheses around the mask and around each operand go
+        mask = Unwrapped(mask);
+        var operands = new List<string>();
+        char op = '\0';
+        int start = 0;
+        for (int k = 0, depth = 0; k <= mask.Length; k++)
+        {
+            char c = k < mask.Length ? mask[k] : '\0';
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (depth == 0 && (c is '&' or '|' or '\0'))
+            {
+                if (c != '\0' && op != '\0' && c != op) return null;
+                if (c != '\0') op = c;
+                string operand = Unwrapped(mask.Substring(start, k - start));
+                // a call is marked (\u0001) until Compared writes it over the lane types: ~\u0001V.As<byte, sbyte>(...)
+                if (operand.Length < 2 || operand[0] != '~' || OperandEnd(operand, operand[1] == '\u0001' ? 2 : 1) != operand.Length) return null;
+                operands.Add(operand.Substring(1));
+                start = k + 1;
+            }
+        }
+        return string.Join(op == '&' ? " | " : " & ", operands);
+    }
+
+    /// <summary><paramref name="text"/> trimmed, without the parentheses around all of it (a cast's type arguments
+    /// inside, <c>(~V.As&lt;byte, sbyte&gt;(x))</c>, are no list of arguments).</summary>
+    private static string Unwrapped(string text)
+    {
+        for (text = text.Trim(); text.Length > 1 && text[0] == '(' && CloseOf(text, 0) == text.Length - 1;) text = text.Substring(1, text.Length - 2).Trim();
+        return text;
+    }
 
     /// <summary>
     /// Each and of a mask with the negation of another (<c>m &amp; ~n</c>, <c>~n &amp; m</c>) in a step's

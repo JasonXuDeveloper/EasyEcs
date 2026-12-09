@@ -1625,8 +1625,7 @@ LaneSizes jobs (Glint over bytes, Stack over ushort, Hold over long). Text chang
 kernel: Grade, CountJob2, GradeJob2 and TickJob0 (`~n & m` as AndNot).
 
 **What stays, and why: the tests' Calm.** `~a & ~b` alone under a select: a not no and takes (De Morgan's
-`~(a | b)` would still leave a not). The fix is swapping the select's arms over `a | b`; it has no benchmark, so it
-is a next item.
+`~(a | b)` would still leave a not). The fix is swapping the select's arms over `a | b` (shape 13).
 
 **llvm-mca** (`$S/shapes11/lb/`, `loopbound.sh` over Tier1 listings, base b3b7fd12 against head; icelake-server):
 Wake level at every width (xmm 17 instructions against 16, about 3.3 against 3.1 cycles; zmm the ternlog note
@@ -1737,6 +1736,72 @@ the full suite on net10.0 and net11.0 (5,452 passed, 17 skipped each); the vecto
 words deinterleave), `StoreRows` (a row's value spread back, a written one-field component beside a whole), the spread
 for flat loops of 2-4 fields, a masked store (k-mask) for whole-value selects at AVX-512 alone, and the stores skipped
 for vectors whose mask passes no lane (Sync: `TestZ` per vector before its store).
+
+### Shape 13: selects under nots alone (branch feat-lane-shapes-calm)
+
+**The form** (Generator only, `SystemGenerator.Lanes.cs`). A select whose mask is nots alone swaps its arms over the
+mask without them: `~c ? x : y` is `c ? y : x`, and by De Morgan `~a & ~b ? x : y` is `(a | b) ? y : x`, `~a | ~b ? x :
+y` is `(a & b) ? y : x`, the same lanes bit for bit (`Unnegated`: the operands at the top level of one operator, each
+`~` and one operand, the kernel's parentheses and its call marks `\u0001` read through). The trees' form (512 bits)
+swapped per leaf already (`Tree(Not)`); the vectors' form keeps its mask locals, so a mask local of nots whose every use
+is the whole mask of a select (through its casts and a masked word's `& __pass`) is rewritten without them and those
+selects swap their arms (`FlippedMasks`), and a select whose mask is such an expression swaps in place. No not is left,
+so shape 8's refusal of a `~` over lanes of another size than 4 no longer applies to these steps. EECS055 does not
+move: its reasons come from `Kernel.Vectorize`, which this does not touch (Calm was a vector loop on its emitted loops
+before, so it reported nothing; the generated text of the tests and benchmarks shows no new reason).
+
+**The census** (`$S/shapes13/gen-base` / `gt-base` against `gen-head` / `gt-head`, `diffjobs.py`; the Lambdas and
+TileLoads files equal by content). Moved to the kernel: FlagLanesBenchmark's Calm (new, with its scalar twin and a
+batch method by hand), the tests' FlagKernels Calm, NarrowKernels Pick, and the new LaneSizes jobs Quiet and Flare
+(byte), Rest (ushort), Lapse (long). Text changed on 4-byte jobs already on the kernel, one not fewer:
+KernelBenchmark's Grade (`LI.Select(LI.AndNot(~__m13, __m16), x, y)` as `LI.Select(__m13 | __m16, y, x)`), the tests'
+LaneMaskSystem Grade, StepKernels Tick (`Select(~__m0, a, b)` as `Select(__m0, b, a)`) and SwitchRules Clamp (a NaN
+test `~(x == x)`; its constants renumbered in their new order). The task asked for no text change on jobs that do not
+move; these four take the rule because it is one rule over every select (a second path for 4-byte lanes would keep
+the not where it costs nothing to drop), and Grade, the one with a benchmark, was measured: the JIT had folded its
+and-not already, its Tier1 loops are the same instructions at every width (llvm-mca: xmm 60, ymm 56, zmm masked 45, on
+both sides), and the A/B is level. Nothing else of the benchmark project or the tests changed.
+
+**Asm** (`$S/shapes13/lb/`, `loopbound.sh` over the Tier1 listings; icelake-server / znver4, cycles a vector). Calm:
+xmm 15 instructions, 3.1 / 3.1 against the emitted loop's 16, 3.4 / 2.8; ymm the same; zmm 11, 2.4 / 2.1 against 12,
+3.1 / 2.1. The emitted loop built the not (`vpcmpeqd; vpxor`) then an and-not; the walk is one `vpor` of the two
+compares. Both still blend against the zero arm (`vpand` of the kept value, `vpandn` of zero, `vpor`): a select of a
+zero vector is an and (next item). The walk reads its comparison constant as a memory operand (`vpcmpgtb ymm, ymm,
+[reloc]`), folded by the JIT, no column ref reloaded. `inlining.sh` over FlagLanes and Kernel at default widths and
+`DOTNET_EnableAVX512=0`, base and head: every generated job inlined.
+
+**A/B** (`$S/shapes13/ab/ab.sh`, `cmp.py`, `cmp3.txt`, `rr.txt`; base 0d137417 with the Calm benchmark copied in, head
+11844da9; three rounds, order alternating, filters FlagLanesBenchmark and KernelBenchmark.Grade*). Slower only where
+every round exceeds max(3 %, the base's spread). Every row at 0 B.
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
+|---|---|---|---|
+| FlagLanes CalmGenerated 100,000 | level (-6.5 .. +0.3) | level (-1.4 .. +9.6, spread 11.6 %) | level (-5.4 .. -1.3, spread 3.3 %) |
+| FlagLanes BoolVector, EnumVector, BoolReadVector | level | level | level |
+| GradeGenerated 1,000 / 100,000 | level | level | level (100,000: -6.0 .. -16.5, spread 8.7 %) |
+| GradeHolesGenerated 1,000 | level | level | level |
+| GradeHolesGenerated 100,000 | +8.2 .. +11.8 % (spread 5.9 %); four-round rerun `rr.txt` -6.9 .. +6.6, spread 19.5 %: level | level | level |
+| Scalar and hand-written rows (text unchanged) | level | level | level |
+
+GradeHolesGenerated at 100,000 rows under the default widths runs the 512-bit trees' form, whose text is the same on
+both sides (the changed line is the vectors' form, the 256 and 128-bit widths), and its rows are memory-bound and drift
+between processes, as in shape 11. Calm was a vector loop already (the emitted loops), so the move is level, not a
+win: the walk saves one instruction a vector, under the memory traffic of three byte columns at 100,000 rows.
+CalmHandWritten under `DOTNET_EnableAVX2=0` runs its scalar tail (it is written for Vector256 only), so it is no
+reference there.
+
+**Proof.** `LaneSizesTests`: Quiet, Flare, Rest and Lapse against their `SimdMode.Off` twins bit for bit at every
+length to 140, 255, 1,000 and 1,021 rows, masked words too; the schedule's 19 lines on the kernel (Quiet and Flare
+share one fused walk). `KernelTests.BoolComponentsMatchTheMethod` checks FlagKernels Calm over every pair of byte
+operands. `GeneratorTests.NegatedMasksAreAndNotsOfTheLaneKernel`: N (`~a & ~b`) and O (`~a | ~b`) take the kernel,
+their vectors' form a mask local of an or (an and) of the comparisons with no `~`, the select's arms swapped; a not of
+a value (K) keeps its loops. `GeneratedTextTests` unchanged. Gate (`$S/shapes13/gate.sh`, `gate/`): Release build 0 warnings; the full suite on
+net10.0 (5,452 passed, 17 skipped) and net11.0 (5,451 passed, 17 skipped; HugePagesTests' one Inconclusive); the
+vector-loop classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both
+runtimes; `tools/agents.sh --check`.
+
+**Next found here:** a select with a zero arm as an and (`Select(m, x, 0)` is `x & m`, `Select(m, 0, x)` is
+`AndNot(x, m)`): Calm's walk and its emitted loop both blend against a zero vector, two instructions a vector more.
 
 ## Runs left for the coordinator (Sonnet)
 

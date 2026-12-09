@@ -3916,8 +3916,8 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       jobs 13-15 % faster without AVX2 (lane-kernel.md, "Shape 10").
 - [ ] **Shape 11, negated masks** (branch feat-lane-shapes-negated): the vector-loop guide page says a job whose
       condition negates a mask over 1, 2 or 8-byte fields (`!flag`, `a != b` under `&&`, `!(x > y)`) runs on the lane
-      kernel at 512 / 256 / 128 bits, and that a negation alone under a select (`!a && !b` choosing between two values)
-      keeps its emitted loops. The decision record of the lane kernel names why a negated mask is one member
+      kernel at 512 / 256 / 128 bits (a negation alone under a select, `!a && !b` choosing between two values, too
+      since shape 13). The decision record of the lane kernel names why a negated mask is one member
       (`AndNot`: the JIT forms no and-not across the lane structs) and why each width walks a copy of the job (a job by
       reference reloaded its column refs per vector: Wake 18 % slower with AVX2). No changelog line: the A/B is level
       or faster, with no headline row (lane-kernel.md, "Shape 11").
@@ -3929,6 +3929,11 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       moves; a select would store every row where the method copies the passing rows). The analyzer page's EECS055
       gains the two reasons. The decision record of the lane kernel names the two refusals and their numbers. A
       changelog line (Performance): stats recomputed from a base, 3x faster at 1,000 rows (lane-kernel.md, "Shape 12").
+- [ ] **Shape 13, selects under nots alone** (branch feat-lane-shapes-calm): no new guide line beyond shape 11's
+      (a negated condition over 1, 2 or 8-byte fields runs on the lane kernel, now also `!a && !b` / `!a || !b`
+      choosing between two values). The decision record of the lane kernel names the rewrite (a select's arms swapped
+      over the mask without its nots, De Morgan for an and or an or of nots). No changelog line: the moved jobs were
+      vector loops already and the A/B is level (lane-kernel.md, "Shape 13").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

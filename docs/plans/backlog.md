@@ -421,7 +421,18 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       512 and 256 bits, -44..-50 % under SSE4.1 (lane-kernel.md "Shape 12"). Gate green (Release build, full suite
       net10.0 / net11.0, the vector classes under the three settings, inlining.sh at default and
       `DOTNET_EnableAVX512=0`, agents.sh).
-      **Next:** Calm's select with its arms swapped over `a | b` (a not no and takes), kept rows (Lowest, FindNearest),
+      **Shape 13, selects under nots alone** (branch `feat-lane-shapes-calm`; not merged): a select whose mask is nots
+      alone swaps its arms over the mask without them (`~c ? x : y` as `c ? y : x`, `~a & ~b` as `a | b`, `~a | ~b` as
+      `a & b`; the vectors' form rewrites a mask local of nots that only selects read). Moved: FlagLanesBenchmark's Calm
+      (new: generated, scalar, by hand) and the tests' Calm, Pick and new LaneSizes jobs (Quiet, Flare, Rest, Lapse);
+      4-byte jobs already on the kernel (Grade, Tick, Clamp) lose a not, Grade's Tier1 loops unchanged. A/B
+      (`$S/shapes13/ab/cmp3.txt`, `rr.txt`): every row at 0 B, no row slower (Calm was a vector loop already: level;
+      GradeHoles 100,000 at default widths past its spread in three rounds, level in a four-round rerun, its 512-bit
+      text unchanged). Gate green (`$S/shapes13/gate.sh`: Release build 0 warnings, full suite net10.0 5,452 / net11.0 5,451 passed,
+      the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes, inlining.sh at
+      default and `DOTNET_EnableAVX512=0`, agents.sh) (lane-kernel.md "Shape 13").
+      **Next:** kept rows (Lowest, FindNearest), a select with a zero arm as an and (`Select(m, x, 0)` is `x & m`:
+      Calm's walk and its emitted loop blend against zero),
       masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
       `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
       store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane
