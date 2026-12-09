@@ -449,7 +449,10 @@ method's body produced, so no symbol is bound again. A job is flat when:
   joining the and around it. A select under nots alone (shape 13) swaps its arms over the mask without them (`~c ? x : y`
   as `c ? y : x`, `~a & ~b` as `a | b`, `~a | ~b` as `a & b`: `Unnegated`; in the vectors' form a mask local of nots
   that only selects read is rewritten so, `FlippedMasks`), so the tests' Calm takes the kernel and a 4-byte step loses
-  its not; a step of another size than 4 that still keeps a `~` (a not no and and no select takes, a value's) keeps its
+  its not; a select against an arm of +0 bits (shape 14: a zero literal of its lanes, their `Zero`, or a uniform whose
+  value is one, `IsZeroLiteral`) is `mask & x` / `AndNot(x, mask)` in the vectors' form and its zero a constant `__kN`
+  in the trees' fused members, the uniform dropped (`Unused`): the JIT folds a zero only where it sees one; `-0f`
+  keeps its select; a step of another size than 4 that still keeps a `~` (a not no and and no select takes, a value's) keeps its
   loops. Wake and Rage take the kernel (Wake's `a | AndNot(b, c)` at 512 bits is a
   `vpandnd` and a `vpord` where the emitted loop folds them into one `vpternlogd`: level). Lanes of another size than 4 take no reduction and no flat loop. An
   interleaved component of 8-byte fields (shape 9: Travel) is an `ILaneWalk8` over `RunInterleaved8` /

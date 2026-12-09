@@ -3934,6 +3934,11 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       choosing between two values). The decision record of the lane kernel names the rewrite (a select's arms swapped
       over the mask without its nots, De Morgan for an and or an or of nots). No changelog line: the moved jobs were
       vector loops already and the A/B is level (lane-kernel.md, "Shape 13").
+- [ ] **Shape 14, selects against a zero arm** (branch feat-lane-shapes-zero): no new guide line (no job changes
+      whether it is a vector loop). The decision record of the lane kernel names the rule: a select against a proven
+      +0 arm is an and / and-not of its mask at 256 and 128 bits, the 512-bit fused members keep their select (a mask
+      register made a vector costs more), `-0` keeps its select, and why the generator does it (the JIT folds only a
+      zero it sees). No changelog line: level (lane-kernel.md, "Shape 14").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

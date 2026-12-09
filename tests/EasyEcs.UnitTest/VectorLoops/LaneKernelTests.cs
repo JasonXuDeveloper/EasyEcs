@@ -232,7 +232,8 @@ public struct LaneMark : IComponent;
 /// Selects under masks combined (SystemGenerator.SelectTrees: a tree of selects under one comparison each) and under a
 /// Maybe&lt;T&gt;'s presence (the fused members over the vector's presence bits): an | of two float comparisons, bool locals
 /// joined by &amp;&amp;, || and ! around a clamp, a switch expression with a guard and a switch statement over an int,
-/// a float and an int Maybe and a tag's.
+/// a float and an int Maybe and a tag's; selects against +0 bits under masks combined, of floats and ints, and against
+/// -0f (shape 14).
 /// </summary>
 [EcsSystem]
 public ref struct LaneMaskSystem
@@ -268,6 +269,11 @@ public ref struct LaneMaskSystem
     }
     [ForEach] static void Regen(ref Tock t, ReadOnlyMaybe<Notch> n) => t.Value += n.HasValue ? 1 + n.Value.Value : 1;
     [ForEach, With<Tick>] static void Marked(ref Tock t, ReadOnlyMaybe<LaneMark> m) { if (m.HasValue) t.Value++; }
+    // selects against +0 bits (shape 14): the mask's and-not of the value, its and; -0f keeps its select (its sign bit)
+    [ForEach] static void Snuff(ref Rise r, in Lift l) { if (l.Value < -3f || l.Value > 3f) r.Value = 0f; }
+    [ForEach] static void Hold(ref Rise r, in Lift l) => r.Value = l.Value < -2f || l.Value > 2f ? r.Value : 0;
+    [ForEach] static void Chill(ref Rise r, in Lift l) { if (l.Value < -4f || l.Value > 4f) r.Value = -0f; }
+    [ForEach] static void Drop(ref Tock t, in Tick k) { if (k.Value > 25 || k.Value < -25) t.Value = 0; }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -305,6 +311,10 @@ public ref struct LaneMaskRows
     }
     [ForEach(SimdMode = SimdMode.Off)] static void Regen(ref Tock t, ReadOnlyMaybe<Notch> n) => t.Value += n.HasValue ? 1 + n.Value.Value : 1;
     [ForEach(SimdMode = SimdMode.Off), With<Tick>] static void Marked(ref Tock t, ReadOnlyMaybe<LaneMark> m) { if (m.HasValue) t.Value++; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Snuff(ref Rise r, in Lift l) { if (l.Value < -3f || l.Value > 3f) r.Value = 0f; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Hold(ref Rise r, in Lift l) => r.Value = l.Value < -2f || l.Value > 2f ? r.Value : 0;
+    [ForEach(SimdMode = SimdMode.Off)] static void Chill(ref Rise r, in Lift l) { if (l.Value < -4f || l.Value > 4f) r.Value = -0f; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Drop(ref Tock t, in Tick k) { if (k.Value > 25 || k.Value < -25) t.Value = 0; }
 }
 
 public record struct Gauge(int Now, int Max) : IComponent;
@@ -697,7 +707,7 @@ public class LaneKernelTests
         using var world = new World();
         world.AddSystem<LaneMaskSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(6));
+        Assert.That(loops, Has.Length.EqualTo(10));
         // Gate's bool local stands in both conditions: a comparison at two leaves of a tree keeps the emitted loops
         Assert.That(loops.Where(l => !l.StartsWith("Gate:")), Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
         Assert.That(loops.Single(l => l.StartsWith("Gate:")), Does.Contain("vector").And.Not.Contain("lane kernel"));

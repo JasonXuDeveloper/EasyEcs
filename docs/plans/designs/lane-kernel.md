@@ -1802,6 +1802,71 @@ runtimes; `tools/agents.sh --check`.
 
 **Next found here:** a select with a zero arm as an and (`Select(m, x, 0)` is `x & m`, `Select(m, 0, x)` is
 `AndNot(x, m)`): Calm's walk and its emitted loop both blend against a zero vector, two instructions a vector more.
+Done in shape 14.
+
+### Shape 14: selects against a zero arm (branch feat-lane-shapes-zero)
+
+**The form** (Generator only, `SystemGenerator.Lanes.cs`, `Compared`). A select whose arm the generator proves +0 bits
+is an and of its mask in the vectors' form (256 and 128 bits): `Select(m, x, 0)` is `m & x`, `Select(m, 0, x)` is
+`AndNot(x, m)`. A zero is a broadcast of a zero literal of the lanes' type, their `Zero`, or a uniform whose value is
+such a literal (`IsZeroLiteral`: parentheses, `unchecked` and casts peeled, then `0`, `0f`, `0.0d`, `default`,
+`false`); `-0f` / `-0.0` keep their select. The masks are comparisons and their combinations, every lane all ones or
+none, so the and gives the select's bits exactly, NaN and -0 lanes of the kept arm included, and for float lanes
+`LF.Select`'s sign-bit blend (`vblendvps`) agrees with it on such masks. The trees' form (512 bits) keeps its fused
+members (`SelectGreaterThan(x, y, a, 0)`): there the comparison is a mask register and `x & mask` would make it a
+vector first (`vpmovm2d`), so only a zero uniform becomes the constant `__kN` (`Constant`), which the JIT reads as
+zero. A uniform of a zero literal that no form names any more is dropped from the walk's struct (`Unused`).
+
+**Why the generator and not the JIT.** The scratch harness (`$S/shapes14/zt`, `DOTNET_TieredCompilation=0`) shows the
+JIT folds `ConditionalSelect(m, x, Zero)` and `ConditionalSelect(m, Zero, x)` wherever it sees the zero, a
+`Vector256.Create(0)` local included: `vpand` / `vpandn` at 256 bits, a zero-masked op or `vpblendmd` against a zeroed
+register at 512. It cannot see a zero read from a field: Kernel.Narrow hoists Calm's `Moods.Calm` as the uniform
+`__u1 = (byte)0`, which the walk broadcast from `this.__u1` (base: `vpand; vpandn; vpor` at 256 / 128 bits), nor fold
+`LF.Select`'s explicit `BlendVariable` against a zero constant (SwitchRules' Clamp). The emitted loops (Kernel's text,
+not this code) keep their selects: every zero arm in them is a constant the JIT sees (census `$S/shapes14/census-gen.txt`:
+ArrayPasses Nearest, EmitBenchmark Pending, Chase HuntGathered, CrowdPairs Reset, LookupChase / LookupGather Clear,
+Trivial, Bearing, Seekers Lose, TileSystems CellLife; `Zero`, `Create(0)` or a setup literal), and they share no
+select emission with the walk.
+
+**The census** (`$S/shapes14/gen-base` / `gt-base` against `gen-head` / `gt-head`, `diffjobs.py`; the Lambdas and
+TileLoads files differ only by the hash of the checkout's path). Benchmark project: only FlagLanesBenchmark's Calm
+(vectors' form `LSB.As<LB, byte>(__m0) & __c1_0`, trees' form the zero `__k0` it already broadcast for its
+comparisons, uniform gone). Tests: FlagKernels Calm (the same), SwitchRules Clamp and SwitchPasses ClampParallel (a
+float `LF.Select(m, __k0, rest)` with `__k0 = 0f` as `LF.AndNot(rest, m)`), SwitchRules Tint (a zero uniform in a
+fused `SelectEqual` as `__k2`), and the new jobs. No other job's text changed: EECS055's reasons come from
+`Kernel.Vectorize`, which this does not touch.
+
+**Asm** (`$S/shapes14/lb/`, `loopbound.sh FlagLanesBenchmark 1000 CalmGenerated`, icelake-server / znver4, cycles a
+vector). Calm's walk: xmm 15 instructions 3.1 / 3.1 -> 13, 2.8 / 3.1; ymm the same; zmm 11, 2.4 / 2.1 on both sides
+(the inner `vpblendmb` now blends against the zero register its comparisons use, and the prologue loses the
+uniform's broadcast). The 128-bit loop under AVX-512 was `vpternlogd` of the zero (one op) and is `vpand`.
+`inlining.sh FlagLanes` at default widths and `DOTNET_EnableAVX512=0`, base and head: every generated job inlined.
+
+**A/B** (`$S/shapes14/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base b690f767, head 8d2794df; three rounds, order alternating,
+filter FlagLanesBenchmark). Slower only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
+|---|---|---|---|
+| CalmGenerated 100,000 | level (-3.8 .. +8.1, spread 4.9 %) | level (-4.4 .. -16.6, spread 12.1 %) | level (-3.0 .. -11.2, spread 9.5 %) |
+| BoolVector, EnumVector, BoolReadVector (text unchanged) | level | level (BoolReadVector +2.5 .. +3.1, spread 2.9 %) | level |
+| Scalar and hand-written rows (text unchanged) | level | level | level |
+
+Calm at 100,000 rows streams three byte columns, so two instructions fewer a vector at 256 and 128 bits are under the
+memory traffic: level, faster in every round at 256 and 128 bits but inside the base's spread. BoolReadVector's job is
+the same text and the same Tier1 code on both sides.
+
+**Proof.** `LaneKernelTests` (LaneMaskSystem against LaneMaskRows): Snuff (`0f` under `||`), Hold (`? r : 0`), Drop
+(int) take the kernel with the and / and-not, Chill (`-0f`) keeps `LF.Select`, all bit for bit at every length to 70,
+255, 1,000 and 1,021 rows, NaN and -0 rows of the kept arm included; the schedule's 10 lines. `LaneSizesTests`: Hush
+and Snuff (byte and ushort, under `!a && !b` and `||`), Damp (double, `? t : 0`) and Chill (double `-0.0`) against
+their `SimdMode.Off` twins; the schedule's 23 lines on the kernel. `GeneratorTests.SelectsAgainstZeroAreAndsOfTheirMasks`:
+Z and K (and-not and and), M (`-0f`) and Y (`2f`) keep `LF.Select` with no and-not, and C (a byte enum's `Calm` as the
+uniform) is an and with no uniform left. Gate (`$S/shapes14/gate.sh`, `gate/`): Release build 0 warnings; the full
+suite on net10.0 (5,453 passed, 17 skipped) and net11.0 (5,452 passed, 17 skipped); the vector-loop classes under
+`DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
+
+**Next found here:** a uniform of a narrow zero written `(byte)0` (SwitchRules Tint's `__u0`, a comparison operand)
+stays a field read where `unchecked((byte)(0))` is a constant (`UniformLiteral`): one rule over both spellings.
 
 ## Runs left for the coordinator (Sonnet)
 
