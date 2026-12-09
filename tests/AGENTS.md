@@ -324,7 +324,8 @@ VectorLoops/LaneKernelTests.cs      flat jobs over the lane kernel (one field, i
                                     reductions: a Reduce<T>, a long sum of ints, a singleton's running totals; selects
                                     under one comparison, a mask used twice, Min / Max against literals and of two
                                     vectors, a square root, a count of a comparison and a sum under one; float
-                                    reductions: a Min and a Max with paired chains) against
+                                    reductions: a Min and a Max with paired chains; kept rows,
+                                    [MinBy] / [MaxBy] of int and float keys, ties, NaN and the zeros) against
                                     the methods row by row, bit for bit at every length to 70, 255, 1,000 and
                                     1,021 rows (run under each width setting: lane-kernel.md); their schedule lines;
                                     ILane.AddWhereEqual / AddWhereGreaterThan against the select of the sum at each width;
