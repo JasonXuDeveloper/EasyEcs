@@ -446,8 +446,11 @@ method's body produced, so no symbol is bound again. A job is flat when:
   fold `x != 0` into a test). A mask anded with a negated one (`m & ~n`, `~n & m`; shape 11) is the lane member
   `AndNot(m, n)` (`AndNots`: the JIT forms no and-not across the lane structs' temporaries, SSE's `pcmpeqd; pxor; pand`
   where the emitted loop has one `pandn`), an and of nots and a mask (`~a & ~b & m`) two of them, an and in parentheses
-  joining the and around it; a step of another size than 4 that keeps a `~` (a not no and takes: `~a & ~b` alone, the
-  test corpus's Calm) keeps its loops. Wake and Rage take the kernel (Wake's `a | AndNot(b, c)` at 512 bits is a
+  joining the and around it. A select under nots alone (shape 13) swaps its arms over the mask without them (`~c ? x : y`
+  as `c ? y : x`, `~a & ~b` as `a | b`, `~a | ~b` as `a & b`: `Unnegated`; in the vectors' form a mask local of nots
+  that only selects read is rewritten so, `FlippedMasks`), so the tests' Calm takes the kernel and a 4-byte step loses
+  its not; a step of another size than 4 that still keeps a `~` (a not no and and no select takes, a value's) keeps its
+  loops. Wake and Rage take the kernel (Wake's `a | AndNot(b, c)` at 512 bits is a
   `vpandnd` and a `vpord` where the emitted loop folds them into one `vpternlogd`: level). Lanes of another size than 4 take no reduction and no flat loop. An
   interleaved component of 8-byte fields (shape 9: Travel) is an `ILaneWalk8` over `RunInterleaved8` /
   `RunInterleavedInlined8` / `RunInterleavedMasked8` (8 rows at 512 bits, 4 with AVX2, 2 on ARM64), its permutes' index
