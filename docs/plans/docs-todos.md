@@ -3906,6 +3906,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       instruction, and that Kernel.Wide's gathers keep their emitted loops (why: index vectors per width). The decision
       record names why a difference under a comparison is one member at every lane size (`SubtractWhere*`: Cycle
       -17..-21 % under SSE). Changelog: Travel-shaped jobs 12-36 % faster at default widths (lane-kernel.md, "Shape 9").
+- [ ] **Shape 10, integer quotients and conversions** (branch feat-lane-shapes-convert): the vector-loop guide
+      page says a job that converts between int and float (`(int)f`, `(float)n`), divides integers by a column
+      (`LaneMath.Quotient`), shifts 4-byte lanes or reads a field of another type than its column (an int field read
+      beside floats) runs on the lane kernel at 512 / 256 / 128 bits, and that `(int)f` keeps C#'s saturating result
+      (NaN to 0, out of range to int.MinValue / int.MaxValue as the method gives) bit for bit. The decision record of
+      the lane kernel names why a conversion's constants are arguments (read inside the member the JIT left them as
+      memory operands in the loop: Quantize 4-13 % slower). Changelog: Ratio-shaped jobs 5.5-6.3x and Quantize-shaped
+      jobs 13-15 % faster without AVX2 (lane-kernel.md, "Shape 10").
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
