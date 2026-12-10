@@ -1205,7 +1205,7 @@ public class GeneratorTests
     // A kept row ([MinBy] / [MaxBy]) is a lane walk: per lane a compare and the fused selects of the key and of the row
     // (the run's row plus the lanes' indices, a constant of the walk), the lanes folded into the key of the partial
     // result and the row Execute holds (wN), whose holder Execute reads from the run's entities once the vectors are
-    // done, before the method's rows; two sets of the key and row where the walk fits them. A float key over a component of several fields and the run's values (FindNearest's
+    // done, before the method's rows; two sets of the key and row, over the run's halves, where the walk fits them. A float key over a component of several fields and the run's values (FindNearest's
     // form) walks the interleaved widths; masked words keep their loops, as every reduction's.
     [Test]
     public void AKeptRowWalksTheLaneKernel()
@@ -1230,13 +1230,20 @@ public class GeneratorTests
             .And.Contain("public ref int w2;")
             .And.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;")
             .And.Contain("__LaneKernel.Run(ref __lanes, rows)"), a);
-        // the key and the row are one chain of a comparison and its blend: two sets of them, two vectors an iteration,
-        // the fold reading the second set's lanes after the first's
+        // the key and the row are one chain of a comparison and its blend: two sets of them, the second over the run's
+        // first half, the first over its second half and the tail, combined by the step's own selects (the earlier set
+        // kept on a tie) before the one fold
         Assert.That(a, Does.Contain("var __a2_0b = __a2_0;")
-            .And.Contain("var __a2_1b = __a2_1;")
-            .And.Contain("for (nint last = end - 2 * LF.Count; i <= last; i += LF.Count)")
+            .And.Contain("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;")
+            .And.Contain("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)")
             .And.Contain("__a2_1b = LI.SelectGreaterThan(__t0o0, __c1_0, LI.Create((int)i) + __k0, __a2_1b);")
-            .And.Contain("if (LI.Element(__a2_1b, __j) >= 0 && (__best < 0 || LI.Element(__a2_0b, __j) < __key"), a);
+            .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __c1_0, LI.Create((int)__h) + __k0, __a2_1);")
+            .And.Contain("i = __h;")
+            .And.Contain("__a2_0 = LI.SelectGreaterThan(__t0o0, __kept, __kept, __a2_0b);")
+            .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __kept, __a2_1, __a2_1b);"), a);
+        Assert.That(a, Does.Not.Contain("LI.Element(__a2_1b"), a); // one fold
+        // a Max: the later set's lanes taken only on a strictly greater key
+        Assert.That(b, Does.Contain("__a2_1 = LF.As<LI, int>(LF.SelectGreaterThan(__kept, __t0o0, LI.As<LF, float>(__a2_1), LI.As<LF, float>(__a2_1b)));"), b);
         // an Entity holder, a float key: the rows' int lanes selected under the float comparison
         Assert.That(b, Does.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2];")
             .And.Contain("LI.As<LF, float>(LI.Create((int)i) + __k0)")
