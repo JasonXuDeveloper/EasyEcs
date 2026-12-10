@@ -441,9 +441,10 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `ShiftLeft`, `ShiftRightLogical`, `ShiftRightArithmetic`), comparisons of any lane type the size holds (an untyped
   `V.GreaterThan(x, y)` typed by its operand), a difference under a comparison (`old - v` inline or a local read there
   alone) as its fused member `SubtractWhereEqual` / `SubtractWhereGreaterThan` (through a select it was a blend more
-  than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow literal of
-  no sign, Kernel.Narrow's `unchecked((byte)(0))` or a constant's cast `(byte)0` (shape 16), a constant `__kN`
-  spelled `(byte)0` as the narrow zero's is, so one value is one constant (`NarrowUniformLiteral`, over `Peeled`, the
+  than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow integer
+  literal, Kernel.Narrow's `unchecked((byte)(0))` or a constant's cast `(byte)0` (shape 16), a negative one too
+  (`unchecked((byte)(-3))`, `(sbyte)-3`, `-(sbyte)3`; shape 19), a constant `__kN` of its value in the lanes' range,
+  spelled `(byte)0` as the narrow zero's is and `(sbyte)(-3)` with its sign in parentheses, so one value is one constant (`NarrowUniformLiteral`, over `Peeled`, the
   one reading of a literal's spellings it shares with `IsZeroLiteral`: read
   from the job's field, the JIT could not
   fold `x != 0` into a test). A mask anded with a negated one (`m & ~n`, `~n & m`; shape 11) is the lane member
