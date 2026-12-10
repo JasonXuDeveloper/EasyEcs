@@ -442,7 +442,10 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `V.GreaterThan(x, y)` typed by its operand), a difference under a comparison (`old - v` inline or a local read there
   alone) as its fused member `SubtractWhereEqual` / `SubtractWhereGreaterThan` (through a select it was a blend more
   than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow literal of
-  no sign (`unchecked((byte)(0))`) a constant `__kN` (`UniformLiteral`: read from the job's field, the JIT could not
+  no sign, Kernel.Narrow's `unchecked((byte)(0))` or a constant's cast `(byte)0` (shape 16), a constant `__kN`
+  spelled `(byte)0` as the narrow zero's is, so one value is one constant (`NarrowUniformLiteral`, over `Peeled`, the
+  one reading of a literal's spellings it shares with `IsZeroLiteral`: read
+  from the job's field, the JIT could not
   fold `x != 0` into a test). A mask anded with a negated one (`m & ~n`, `~n & m`; shape 11) is the lane member
   `AndNot(m, n)` (`AndNots`: the JIT forms no and-not across the lane structs' temporaries, SSE's `pcmpeqd; pxor; pand`
   where the emitted loop has one `pandn`), an and of nots and a mask (`~a & ~b & m`) two of them, an and in parentheses
