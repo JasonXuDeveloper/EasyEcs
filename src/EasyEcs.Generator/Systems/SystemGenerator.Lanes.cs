@@ -107,12 +107,14 @@ public sealed partial class SystemGenerator
     /// <summary>
     /// <paramref name="step"/> without the uniforms of a zero literal that no form of its walk names any more: a select's
     /// zero arm (<see cref="Compared"/>) is an and, an and-not or the constant's broadcast, so the uniform Kernel.Narrow
-    /// hoisted for it (Calm's <c>__u1 = (byte)0</c>) would be a field read in Execute and broadcast for nothing.
+    /// hoisted for it (Calm's <c>__u1 = (byte)0</c>) would be a field read in Execute and broadcast for nothing; and of
+    /// all bits set that no form names (Brighten's 255, its chain dropped by Kernel.Narrow's Body.Prune), which, kept a
+    /// uniform (<see cref="NarrowUniformLiteral"/>), is not dropped with the step's unused constants.
     /// </summary>
     private static LaneStep? Unused(LaneStep? step)
     {
         if (step == null) return null;
-        var kept = step.Uniforms.Where(u => !IsZeroLiteral(u.Value) || Code.Word(step.Text, u.Name) >= 0
+        var kept = step.Uniforms.Where(u => !IsZeroLiteral(u.Value) && !IsAllBitsSet(u) || Code.Word(step.Text, u.Name) >= 0
             || step.Vectors != null && Code.Word(step.Vectors.Text, u.Name) >= 0).ToList();
         return kept.Count == step.Uniforms.Count ? step
             : step with { Uniforms = kept, Vectors = step.Vectors == null ? null : step.Vectors with { Uniforms = kept } };
@@ -1334,18 +1336,33 @@ public sealed partial class SystemGenerator
     /// value the step names twice is one constant <c>__kN</c> (Tint's zero, Wake's) and no constant needs
     /// <c>unchecked</c>. Every cast peeled is to the uniform's own type and each minus an integer negation, and wrapping
     /// to the type commutes with negation, so the value is the digits negated as often as peeled, wrapped once. Null for
-    /// any other value and for lanes of 4 or 8 bytes.
+    /// all bits set (-1, <c>(byte)255</c>: kept a uniform), any other value and lanes of 4 or 8 bytes.
     /// </summary>
     private static string? NarrowUniformLiteral(Uniform u)
     {
-        int bits = u.Type switch { "byte" or "sbyte" => 8, "ushort" or "short" => 16, _ => 0 };
+        // All bits set (-1, (byte)255) stays a uniform: the JIT rematerializes an all-ones constant in the loop
+        // (vpcmpeqd ymm, ymm, ymm a vector under AVX2 and SSE) where it keeps the uniform's broadcast in a register
+        // (FlagLanes' SignedVector, Steady's lean == -1: 4-6 % slower under AVX2, lane-kernel.md "Shape 19").
+        if (NarrowValue(u, out int bits) is not { } value || value == (1L << bits) - 1) return null;
+        if (u.Type is "sbyte" or "short" && value >= 1L << (bits - 1)) value -= 1L << bits;
+        return value < 0 ? $"({u.Type})({value})" : $"({u.Type}){value}";
+    }
+
+    /// <summary>A narrow uniform of all bits set (-1, <c>(byte)255</c>), which <see cref="NarrowUniformLiteral"/> keeps.</summary>
+    private static bool IsAllBitsSet(Uniform u) => NarrowValue(u, out int bits) is { } value && value == (1L << bits) - 1;
+
+    /// <summary>
+    /// The value of a uniform of narrow lanes that is an integer literal, wrapped to its bits (0 to 2^bits - 1), whatever
+    /// its spelling (<see cref="Peeled"/>); null for any other value and for lanes of 4 or 8 bytes.
+    /// </summary>
+    private static long? NarrowValue(Uniform u, out int bits)
+    {
+        bits = u.Type switch { "byte" or "sbyte" => 8, "ushort" or "short" => 16, _ => 0 };
         if (bits == 0) return null;
         string v = Peeled(u.Value, u.Type, out bool negated);
         if (!Digits.IsMatch(v) || !uint.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out uint n))
             return null;
-        long value = (negated ? -(long)n : n) & ((1L << bits) - 1);
-        if (u.Type is "sbyte" or "short" && value >= 1L << (bits - 1)) value -= 1L << bits;
-        return value < 0 ? $"({u.Type})({value})" : $"({u.Type}){value}";
+        return (negated ? -(long)n : n) & ((1L << bits) - 1);
     }
 
     /// <summary>
