@@ -2168,6 +2168,126 @@ classes and TileTests under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTN
 - ARM64's form (`tbl`) is the JIT's for `Vector128.Shuffle` of constant indices and was not listed on hardware here
   (owner-m4 runs).
 
+### Shape 18: a masked word's work outside its vectors (branch feat-lane-shapes-maskedruns)
+
+`$S/shapes18/` holds the listings (`asm/`), the scripts and the reports (`ab/`, `gate/`, `gen/`).
+
+**The cause** (`$S/shapes18/asm/wake-maskedruns-base-def.asm`, Tier1 of `World:MaskedRuns[..., WakeJob2]` at 512 bits,
+`loopbound.sh FlagLanesBenchmark 100000 BoolHolesVector`). FlagLanes' holes table lacks Fear in one row of every 8, so
+every word is a masked word and a word of byte lanes is one 512-bit vector. Its path through `MaskedRuns`, counted block
+by block on the Tier1 listing, was 174 instructions, of which the walk's vector was 29 (8.1 cycles by llvm-mca). The
+largest part, 65 of them, was `RowFilter.Word` inlined: the plan and its arrays reloaded from the stack, a loop over
+the three required columns (each `BitsAt`'s load of the presence array, its null test, the bits' load for the one
+column with holes), then the empty tests of Exclude, AnyOf and Changed, and `NextWord`'s `Lead` / `HasAnySets` tests.
+The JIT cannot hoist any of it: plans and archetypes are classes, and the job's call writes memory, so every word read
+the filter's lists again. The rest was the walk over words itself (the pending run's bounds, the word's range and
+alive rows, the passing rows' line and bounds), its values in stack slots around the inlined walk. Inside the walk,
+the "no lane passes" test materialized the mask (`vpmovm2b`) to test it (`vptestmb; kortestq`) on the vector ports,
+ahead of the vector's loads, where the shifted word the mask is built from answers it in a scalar test.
+
+**The form** (Core 8d018d87, Generator cf7c5501, Core eaa6cb9e; Core a72e18cf, Generator 1ad7059c after the A/B below).
+
+- `RowWords` (`Queries/Query.cs`), set up once per table or chunk from the `RowFilter`: where one presence column
+  alone decides which rows pass (`RowFilter.Decider`: no WithAny, no tick test, exactly one required or excluded
+  column with bits), a word is that column's word, `decider[w] ^ flip` (all ones for an excluded column), one load;
+  else `RowFilter.Word`. `NextWord` is the word itself when a column decides (no tick test), `NextPassing` and the
+  new `WholeEnd` scan the deciding column 4 words per compare (`RowFilter.FirstExcept`, which `RowFilter.NextPassing`
+  / `WholeEnd` now share). `MaskedRuns` (ArityGenerator's template) reads its words through it, and a word whose rows
+  all pass takes the whole words after it into the pending run at once (`WholeEnd`; a table with tombstones still
+  tests each word's ids), so a table of sparse holes no longer pays the walk per whole word.
+- `LaneKernel.Lanes` / `LanesOf` test the vector's rows in the word first (`AnyRow`: `shrx; test; je`), then build
+  the lane mask from the same shifted word; the walk loses `vptestmb; kortestq` and the branch waits on no vector.
+- The walk holds no register more than base's across the job. The first head (eaa6cb9e) kept the filter and the
+  table inside `RowWords`; with the table also live as `MaskedRuns`' argument, the job's inlined row loop of a scalar
+  masked word ran one register short and spilled one per row (`asm/rig-maskedruns-head-avx2.asm`, Tier1 of
+  RigHolesGenerated at 1,000 rows under `DOTNET_EnableAVX512=0`: `mov [rbp-0xD8], r13` ... `mov r13, [rbp-0xD8]`
+  around every row's body; base's loop has none), 5-12 % slower in all three rounds under AVX2 and SSE (first A/B
+  below). `RowWords` now holds the two scalars alone, its fallbacks taking the walk's own filter and table (a72e18cf);
+  with them in registers the loop still reloaded the count of words per row (`asm/rig-maskedruns-head4-avx2.asm`), so
+  `MaskedRuns` keeps neither that count (the loop tests `w << 6 < count`, the calls compute it) nor `first` (a word
+  starts at `Math.Max(w << 6, end)`: `end` is `first` in the first word and at most `w << 6` after) (1ad7059c). Its row
+  loop is spill-free again (`asm/rig-maskedruns-head5-avx2.asm`).
+
+The generated text of every job is base's (`$S/shapes18/gentext.sh`, `gendiff.py`, `gen/normalized-diff.txt` on the
+final head: the benchmarks' and the unit tests' generator output with the tree's path normalized; only
+`World.Queries.g.cs`, `MaskedRuns`, changes, and the tests' new systems are added).
+
+**Asm** (Tier1, 512 bits, Wake's masked word through `MaskedRuns`, instructions on the path of one masked word of
+64 passing-or-not rows, counted per block; the walk's loop by llvm-mca, icelake-server):
+
+| | base fbcbf3f8 | RowWords (cf7c5501) | eaa6cb9e | final 1ad7059c |
+|---|---|---|---|---|
+| a masked word's path through MaskedRuns | 174 | 117 | 116 | 122 |
+| of which the walk's vector | 29 (8.1 cycles) | 29 (8.1) | 27 (6.8) | 27 (6.8) |
+| of which the passing rows (`Word` / `RowWords`) and `NextWord` | 65 | 11 | 11 | 11 |
+
+The final head's 6 more than eaa6cb9e's are the `RowFilter` passed by value to `RowWords`' inlined members: the JIT
+stores the struct's two fields to a stack copy twice a word (`[rbp-0x80]` / `[rbp-0x78]`, `[rbp-0x98]` / `[rbp-0x90]`,
+`asm/wake-maskedruns-head3-def.asm`) for the fallback's instance call it never takes there (follow-up below). What is
+left of the path, about 80 instructions, is the walk over words (the word's range, the pending run's two bounds and
+its tests, tombstones' test, the passing rows' line, the span refs handed to the job's Execute) with its locals in
+stack slots: no one of them is the cause of a cycle on its own.
+
+**A/B** (BenchmarkDotNet, `$S/shapes18/ab/ab.sh`, three rounds alternating order, base fbcbf3f8 against the head, at
+default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes Enum / Bool and their holes rows,
+VectorForms' Vector rows, Kernel's Brighten and every holes row; a row is slower only if every round exceeds
+max(3 %, base spread)). The first head, eaa6cb9e (`ab/cmp-v1.txt`): every holes row faster or level, controls level,
+but RigHolesGenerated at 1,000 rows slower in all three rounds under AVX2 (+6.3 / +12.1 / +5.2 %, spread 2.6) and
+SSE (+5.9 / +4.6 / +4.8 %, spread 4.2), the spill per row above. The final head, 1ad7059c (`ab/cmp-bdn2.txt`), head
+against base, % per round:
+
+| row | default | AVX512=0 | AVX=0 |
+|---|---|---|---|
+| FlagLanes BoolHolesVector (100k) | -27.1 / -23.8 / -28.2 faster | -31.0 / -24.9 / -23.5 faster | -17.5 / -23.7 / -21.3 faster |
+| FlagLanes EnumHolesVector (100k) | -28.0 / -24.5 / -27.7 faster | -26.1 / -19.3 / -23.6 faster | -18.4 / -21.7 / -18.0 faster |
+| FlagLanes BoolVector / EnumVector (controls) | level | level | level |
+| VectorForms MaskedNarrow | -30.7 / -29.4 / -37.4 faster | -17.1 / -18.1 / -22.8 faster | -17.7 / -27.5 / -22.7 faster |
+| VectorForms MarkNarrow | level (+0.1 / -16.0 / -23.2) | -18.3 / -15.4 / -22.3 faster | -15.6 / -22.6 / -22.1 faster |
+| VectorForms MaybeNarrow, Masked/MaybeParallel, Pow | level | level | level |
+| Kernel BrightenHoles (1k / 100k) | faster / faster | faster / level (-8..-19) | faster / faster |
+| Kernel Holes, HolesHaul, CycleHoles, GradeHoles | faster or level | faster or level | faster or level |
+| Kernel RigHoles 1,000 | -5.6 / -5.0 / -2.9 level | -2.2 / -4.9 / -3.1 level | -1.3 / -9.8 / +3.1 level |
+| Kernel RigHoles 100,000 | level | level (+17.5 / -27.5 / -4.5, spread 44.7) | -11.2 / -5.1 / -7.0 level |
+| Kernel Brighten (controls, 1k / 100k) | level | level | level |
+
+No row is slower; every row is 0 B (VectorForms Pow at default widths read 1 B in one of the head's three rounds and
+0 B in the others; it walks no masked word, so `MaskedRuns` cannot allocate there).
+
+**Proof.** `LaneSizesTests.JobsOfEveryLaneSizeMatchTheMethodBitForBit` now runs every length 0-139, 255, 1000, 1021
+over five hole patterns (`HolePattern`: none, every word masked, sparse holes with runs of whole words, words of no
+passing row / one hole / none in turn, the table's first and last rows), the holes removed in place on even rows and
+disabled on odd ones, Tilt beside Dim so Rage and Sway read two columns with holes (no one column decides:
+`RowFilter.Word`), and a new pair `ExcludedLaneSystem` / `ExcludedLaneRows` whose `[Without<Dim>]` table's excluded
+column decides (its words inverted), bit for bit against the `SimdMode.Off` twins (9417ca05). KernelTests' hole
+patterns (4-byte lanes, flat jobs, tails) run through the same `MaskedRuns`. Mutations (`$S/shapes18/mutate.sh`,
+`mutate.out`, on eaa6cb9e): the excluded column not inverted (140 failures), `WholeEnd` one word too far (3),
+`NextPassing` skipping every word (24), `AnyRow` missing the vector's last row (22), the indexer passing every row
+(142); `WholeEnd` bounded by the partial last word instead of the whole words is equivalent (that word is whole only
+when its rows all pass). With holes only disabled (the test's old form), the flip mutation passed: Lift's excluded
+column never decided a masked word there (a disable moves the row to the table with the tag's column); with rows
+removed in place it fails 140 tests.
+
+Gate on the final head (`$S/shapes18/gate.sh`, `gate/`): Release build 0 warnings; full suite on net10.0 and net11.0
+(5,529 passed, 17 skipped each); the vector-loop classes, TileTests, QueryFilter and Disable under
+`DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes
+(2,186-2,214 passed each); `tools/perf/inlining.sh` of FlagLanes, VectorForms and Kernel at default widths and
+`DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --check`: 0 problems.
+
+**Next found here:**
+
+- `RowWords`' members take the `RowFilter` by value; inlined, the JIT stores it to a stack copy twice a word for the
+  fallback's instance call (6 instructions of Wake's masked word, above). `in RowFilter` would drop the copies; it
+  moves the walk's registers again, so it needs its own listing of RigHoles' row loop and an A/B.
+- The walk over words keeps about 80 instructions a masked word outside the job, its locals in stack slots around the
+  inlined walk; a masked word of byte lanes is still about 3 whole vectors (BoolHolesVector against BoolVector).
+- The walk is register-bound: a scalar masked word's row loop inlined into it spills per row with one more value
+  live across the job (the Rig regression above). A change to `MaskedRuns`' locals is checked on
+  RigHolesGenerated's Tier1 row loop under `DOTNET_EnableAVX512=0`.
+- `World.Bulk`'s per-word walks (`rows.Word` + `NextPassing` per word) and `Pairs`' do not read through `RowWords`;
+  they are cold paths (structural changes in bulk, pair tables).
+- From shape 17, still open: at 512 bits a select by the compare's k-mask (`vpblendmb`) instead of `vpmovm2b` +
+  `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
