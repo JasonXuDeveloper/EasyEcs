@@ -6,9 +6,10 @@ namespace EasyEcs.Benchmark;
 
 /// <summary>
 /// docs/plans/designs/locality.md 4.2, phase 0: BattleServer's NearestPlayer (<see cref="PlayerSearch"/>) over its 100,000 units
-/// (33,333 players), per query: the sample's scan of the players (the baseline) against a search of their sorted
-/// clusters, sorted once in setup, and with the sort paid by 64 queries. Setup checks every query finds a player at the
-/// same distance.
+/// (33,333 players), per query: the sample's scan of the players (the baseline) against the battle server's generated
+/// pass (a [MinBy] kept row: its vector loop, and row by row) and a search of their sorted clusters, sorted once in
+/// setup, and with the sort paid by 64 queries. Setup checks every query finds a player at the same distance, and the
+/// generated passes the scan's player.
 /// </summary>
 [MemoryDiagnoser]
 public class NearestPlayerBenchmark
@@ -32,6 +33,11 @@ public class NearestPlayerBenchmark
             float scan = PlayerSearch.DistanceTo(_world, PlayerSearch.Scan(_world, at).Id, at);
             float clusters = PlayerSearch.DistanceTo(_world, PlayerSearch.Search(_world, at), at);
             if (scan != clusters) throw new InvalidOperationException($"at {at}: the clusters find {clusters}, the scan {scan}");
+            PlayerSearch.FindNearest(_world, at.X, at.Y);
+            var generated = _world.GetSingleton<PlayerSearch.Nearest>();
+            PlayerSearch.FindNearestRows(_world, at.X, at.Y);
+            if (generated != _world.GetSingleton<PlayerSearch.Nearest>() || generated.Player != PlayerSearch.Scan(_world, at).Id)
+                throw new InvalidOperationException($"at {at}: the generated pass finds {generated}, the scan {PlayerSearch.Scan(_world, at).Id}");
         }
     }
 
@@ -43,6 +49,32 @@ public class NearestPlayerBenchmark
     {
         int sum = 0;
         foreach (var at in _at) sum += PlayerSearch.Scan(_world, at).Id.Index;
+        return sum;
+    }
+
+    /// <summary>The battle server's generated pass (BattleServer.FindNearest): a [MinBy] kept row, its vector loop.</summary>
+    [Benchmark(OperationsPerInvoke = Queries)]
+    public int Generated()
+    {
+        int sum = 0;
+        foreach (var at in _at)
+        {
+            PlayerSearch.FindNearest(_world, at.X, at.Y);
+            sum += _world.GetSingleton<PlayerSearch.Nearest>().Player.Index;
+        }
+        return sum;
+    }
+
+    /// <summary><see cref="Generated"/> row by row (SimdMode.Off).</summary>
+    [Benchmark(OperationsPerInvoke = Queries)]
+    public int GeneratedRows()
+    {
+        int sum = 0;
+        foreach (var at in _at)
+        {
+            PlayerSearch.FindNearestRows(_world, at.X, at.Y);
+            sum += _world.GetSingleton<PlayerSearch.Nearest>().Player.Index;
+        }
         return sum;
     }
 
