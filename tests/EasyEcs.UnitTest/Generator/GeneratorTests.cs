@@ -1058,6 +1058,37 @@ public class GeneratorTests
         Assert.That(Job("CJob4"), Does.Contain("LB.Create((byte)0)").And.Not.Contain("__u1"), generated);
     }
 
+    // Shape 16: a narrow literal hoisted as a uniform is a constant of the walk however it is spelled: an enum's member
+    // and a switch arm's value (`(byte)2`) as Kernel.Narrow's `unchecked((byte)(0))` already were, written as the narrow
+    // zero is (`(byte)0`), so a zero the step names twice is one constant; a negative literal stays a uniform.
+    [Test]
+    public void NarrowLiteralUniformsAreConstantsOfTheWalk()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public enum Mood : byte { Calm, Wary, Angry } public struct E8 : IComponent { public Mood V; } public struct W8 : IComponent { public bool V; }",
+            "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void R(ref E8 e, in B8 b, in C8 c) { if (b.V > c.V) e.V = Mood.Angry; else if (e.V == Mood.Angry) e.V = Mood.Wary; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void T(ref B8 b) => b.V = b.V switch { 0 => 1, 255 => 0, < 100 => (byte)(b.V + 2), _ => (byte)(b.V - 1) };"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void W(ref W8 w, in B8 b, in C8 c) => w.V = b.V > c.V || w.V && c.V != 0;"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void N(ref S8 s) => s.V = s.V > -3 ? (sbyte)-3 : s.V; }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"R\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        foreach (var job in new[] { "R", "T", "W", "N" }) Assert.That(generated, Does.Contain($"{job}: vector (lane kernel"), generated);
+        string Job(string job) => generated.Substring(generated.IndexOf($"struct {job}", System.StringComparison.Ordinal)) is var rest
+            ? rest.Substring(0, rest.IndexOf("WriteMask", System.StringComparison.Ordinal)) : "";
+        int Count(string text, string part) => (text.Length - text.Replace(part, "").Length) / part.Length;
+        // Rage: Angry and Wary as constants, no field of the walk read in Execute
+        Assert.That(Job("RJob0"), Does.Contain("LB.Create((byte)2)").And.Contain("LB.Create((byte)1)").And.Not.Contain("public byte __u"), generated);
+        // Tint: the four arms' literals constants, the zero of the comparison and of the arm one constant
+        Assert.That(Job("TJob1"), Does.Contain("LB.Create((byte)255)").And.Contain("LB.Create((byte)100)").And.Not.Contain("public byte __u"), generated);
+        Assert.That(Count(Job("TJob1"), "LB.Create((byte)0)"), Is.EqualTo(1), generated);
+        // Wake: the test against false and Kernel.Narrow's zero one constant, never unchecked
+        Assert.That(Count(Job("WJob2"), "LB.Create((byte)0)"), Is.EqualTo(1), generated);
+        Assert.That(Job("WJob2"), Does.Not.Contain("unchecked((byte)0)"), generated);
+        // a negative literal stays a uniform: Tidy would read (sbyte)-3 as a parenthesized type
+        Assert.That(Job("NJob3"), Does.Contain("public sbyte __u"), generated);
+    }
+
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
     // sum beside it is read by nothing and is not written (Body.Prune). A cell step that takes nothing besides its cell
     // computes the cells of its blank rows once per system, in static readonly fields Tier1 folds, not once per tile.
