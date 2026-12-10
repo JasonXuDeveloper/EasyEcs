@@ -405,14 +405,17 @@ public sealed partial class SystemGenerator
         text = LaneIndices.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Indices").Replace(Kernel.Row, "(int)i");
         // narrow lanes' zeros (a bool field's test against false: GreaterThan(x, Zero)) as a constant like a literal's
         if (size != 4) text = LaneZero.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(({m.Groups[1].Value})0)");
-        // a narrow literal Kernel.Narrow hoists as a uniform (`nerve.Value != 0`'s `unchecked((byte)0)`) is a constant of
-        // the walk like the emitted loop's broadcast in place: read from the job's field, the JIT could not fold a compare
-        // against zero (Wake: an equality, a not and an and where the emitted loop has one ternary logic, 1.1x)
+        // a narrow literal hoisted as a uniform is a constant of the walk like the emitted loop's broadcast in place, however
+        // it is spelled: Kernel.Narrow's `unchecked((byte)(0))` (`nerve.Value != 0`) or a constant's cast `(byte)0` (an
+        // enum's member, a switch arm's value: Rage's Moods, SwitchRules' Tint; shape 16). Read from the job's field, the
+        // JIT could not fold a compare against zero (Wake: an equality, a not and an and where the emitted loop has one
+        // ternary logic, 1.1x), and each such uniform costs a field read in Execute and a broadcast before the loop; written
+        // as the narrow zero above is, `(byte)0`, so one value is one constant
         if (size != 4)
             for (int u = uniforms.Count - 1; u >= 0; u--)
-                if (UniformLiteral.IsMatch(uniforms[u].Value))
+                if (NarrowUniformLiteral(uniforms[u]) is { } literal)
                 {
-                    string name = uniforms[u].Name, broadcast = $"{Lane(uniforms[u].Type)}.Create({Regex.Replace(uniforms[u].Value, @"\((\d+)\)\)$", "$1)")})";
+                    string name = uniforms[u].Name, broadcast = $"{Lane(uniforms[u].Type)}.Create({literal})";
                     text = Regex.Replace(text, $@"\b{name}\b", broadcast.Replace("$", "$$"));
                     uniforms.RemoveAt(u);
                 }
@@ -1319,7 +1322,32 @@ public sealed partial class SystemGenerator
     /// (<c>(byte)0</c>, <c>unchecked((byte)(0))</c>, <c>((byte)(0))</c>, <c>0f</c>, <c>(float)0</c>), <c>default</c>,
     /// <c>false</c>; never <c>-0f</c>.
     /// </summary>
-    private static bool IsZeroLiteral(string value)
+    private static bool IsZeroLiteral(string value) => ZeroLiteral.IsMatch(Peeled(value, null));
+
+    /// <summary>
+    /// A uniform of narrow lanes whose value is a literal of no sign (shape 16), however it is spelled (Kernel.Narrow's
+    /// <c>unchecked((byte)(0))</c>, a constant's <c>(byte)0</c>, <c>((byte)(0))</c>), in the one spelling of a narrow
+    /// constant: <c>(byte)0</c> as <see cref="LaneZero"/> and <see cref="ZeroOfType"/> write it, so a value the step
+    /// names twice is one constant <c>__kN</c> (Tint's zero, Wake's), in <c>unchecked</c> only where it wraps. Every cast
+    /// peeled is to the uniform's own type, so the digits are its value. Null for any other value, for a negative one (Tidy
+    /// reads <c>(byte)-3</c> as a parenthesized type, so it stays a uniform) and for lanes of 4 or 8 bytes.
+    /// </summary>
+    private static string? NarrowUniformLiteral(Uniform u)
+    {
+        ulong top = u.Type switch { "byte" => byte.MaxValue, "sbyte" => (ulong)sbyte.MaxValue, "ushort" => ushort.MaxValue, "short" => (ulong)short.MaxValue, _ => 0 };
+        if (top == 0) return null;
+        string v = Peeled(u.Value, u.Type);
+        if (!Digits.IsMatch(v)) return null;
+        return ulong.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong n) && n <= top
+            ? $"({u.Type}){n}" : $"unchecked(({u.Type}){v})";
+    }
+
+    /// <summary>
+    /// <paramref name="value"/> with its parentheses, <c>unchecked</c> and casts peeled: casts to any lane type when
+    /// <paramref name="castTo"/> is null (a zero stays zero through each), else only casts to that type. The one reading
+    /// of a literal's spellings, for <see cref="IsZeroLiteral"/> and <see cref="NarrowUniformLiteral"/>.
+    /// </summary>
+    private static string Peeled(string value, string? castTo)
     {
         string v = value.Trim();
         while (true)
@@ -1327,10 +1355,13 @@ public sealed partial class SystemGenerator
             if (v.StartsWith("unchecked(", System.StringComparison.Ordinal) && CloseOf(v, "unchecked".Length) == v.Length - 1)
                 v = v.Substring("unchecked(".Length, v.Length - "unchecked(".Length - 1);
             else if (Bare(v) is var inner && inner != v) v = inner;
-            else if (ZeroCast.Match(v) is { Success: true } cast) v = v.Substring(cast.Length);
-            else return ZeroLiteral.IsMatch(v);
+            else if (ZeroCast.Match(v) is { Success: true } cast && (castTo == null || cast.Value == $"({castTo})")) v = v.Substring(cast.Length);
+            else return v;
         }
     }
+
+    /// <summary>A literal of no sign and no suffix (<see cref="NarrowUniformLiteral"/>).</summary>
+    private static readonly Regex Digits = new(@"^\d+$");
 
     /// <summary>A zero literal once its parentheses, unchecked and casts are peeled (<see cref="IsZeroLiteral"/>).</summary>
     private static readonly Regex ZeroLiteral = new(@"^(?:0+(?:\.0*)?|\.0+)(?:[eE][+-]?\d+)?[fFdDmMlLuU]*$|^default(?:\(\w+\))?$|^false$");
@@ -1349,8 +1380,6 @@ public sealed partial class SystemGenerator
     };
 
     /// <summary>A literal of narrow lanes: cast to their type, in unchecked where it wraps.</summary>
-    /// <summary>A uniform's value that is a narrow literal of no sign: Kernel.Narrow's <c>unchecked((byte)(0))</c>, its own parentheses kept (a negative one stays a uniform: Tidy reads <c>(byte)-3</c> as a parenthesized type).</summary>
-    private static readonly Regex UniformLiteral = new(@"^unchecked\(\((?:byte|sbyte|ushort|short)\)\(?\d+\)?\)$");
     private const string NarrowLiteral = @"(?:unchecked\(\((?:byte|sbyte|ushort|short)\)-?\d+\)|\((?:byte|sbyte|ushort|short)\)-?\d+)";
     /// <summary>
     /// The index vectors an interleaved load or store of <paramref name="fields"/> fields takes (<c>LaneShuffle</c>: two

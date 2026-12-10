@@ -12,8 +12,9 @@ namespace EasyEcs.Benchmark;
 /// (<c>*Vector</c>). <c>Enum</c> sets a byte enum from two byte components; <c>Bool</c> writes a bool from a comparison
 /// and itself; <c>BoolRead</c> writes a byte under a bool; <c>Calm</c> sets an enum where two bools are both false (a
 /// select under <c>~a &amp; ~b</c>, its arms swapped over <c>a | b</c> by the lane kernel), also by hand
-/// (<c>CalmHandWritten</c>: 256-bit vectors of the three columns). The forms end bit for bit equal (KernelTests checks
-/// every pair of operands). Steady state allocates 0 bytes.
+/// (<c>CalmHandWritten</c>: 256-bit vectors of the three columns). <c>*Holes*</c> run Enum and Bool over a second world
+/// where every eighth row lacks its <c>Fear</c> (presence holes: every word of rows is a masked word). The forms end bit
+/// for bit equal (KernelTests checks every pair of operands). Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
 public class FlagLanesBenchmark
@@ -21,6 +22,7 @@ public class FlagLanesBenchmark
     [Params(100_000)] public int Rows;
 
     private World _world;
+    private World _holes;
 
     [GlobalSetup]
     public void Setup()
@@ -30,6 +32,13 @@ public class FlagLanesBenchmark
         for (int i = 0; i < Rows; i++)
             _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
                 new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
+        _holes = new World();
+        _holes.Reserve<Mood, Fear, Nerve, Alert>(Rows);
+        for (int i = 0; i < Rows; i++)
+        {
+            var e = _holes.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0));
+            if (i % 8 == 3) e.Remove<Fear>(); // a presence hole of a queried component: every word a masked word
+        }
         for (int i = 0; i < 10; i++)
         {
             EnumScalar();
@@ -41,11 +50,19 @@ public class FlagLanesBenchmark
             CalmScalar();
             CalmGenerated();
             CalmHandWritten();
+            EnumHolesScalar();
+            EnumHolesVector();
+            BoolHolesScalar();
+            BoolHolesVector();
         }
     }
 
     [GlobalCleanup]
-    public void Dispose() => _world.Dispose();
+    public void Dispose()
+    {
+        _world.Dispose();
+        _holes.Dispose();
+    }
 
     [Benchmark(Baseline = true)] public void EnumScalar() => Flags.RageScalar(_world);
     [Benchmark] public void EnumVector() => Flags.Rage(_world);
@@ -56,6 +73,10 @@ public class FlagLanesBenchmark
     [Benchmark] public void CalmScalar() => Flags.CalmScalar(_world);
     [Benchmark] public void CalmGenerated() => Flags.Calm(_world);
     [Benchmark] public void CalmHandWritten() => Flags.CalmBatch(_world);
+    [Benchmark] public void EnumHolesScalar() => Flags.RageScalar(_holes);
+    [Benchmark] public void EnumHolesVector() => Flags.Rage(_holes);
+    [Benchmark] public void BoolHolesScalar() => Flags.WakeScalar(_holes);
+    [Benchmark] public void BoolHolesVector() => Flags.Wake(_holes);
 
     public enum Moods : byte { Calm, Wary, Angry }
     public record struct Mood(Moods Value) : IComponent;
