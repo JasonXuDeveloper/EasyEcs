@@ -107,12 +107,14 @@ public sealed partial class SystemGenerator
     /// <summary>
     /// <paramref name="step"/> without the uniforms of a zero literal that no form of its walk names any more: a select's
     /// zero arm (<see cref="Compared"/>) is an and, an and-not or the constant's broadcast, so the uniform Kernel.Narrow
-    /// hoisted for it (Calm's <c>__u1 = (byte)0</c>) would be a field read in Execute and broadcast for nothing.
+    /// hoisted for it (Calm's <c>__u1 = (byte)0</c>) would be a field read in Execute and broadcast for nothing; and of
+    /// all bits set that no form names (Brighten's 255, its chain dropped by Kernel.Narrow's Body.Prune), which, kept a
+    /// uniform (<see cref="NarrowUniformLiteral"/>), is not dropped with the step's unused constants.
     /// </summary>
     private static LaneStep? Unused(LaneStep? step)
     {
         if (step == null) return null;
-        var kept = step.Uniforms.Where(u => !IsZeroLiteral(u.Value) || Code.Word(step.Text, u.Name) >= 0
+        var kept = step.Uniforms.Where(u => !IsZeroLiteral(u.Value) && !IsAllBitsSet(u) || Code.Word(step.Text, u.Name) >= 0
             || step.Vectors != null && Code.Word(step.Vectors.Text, u.Name) >= 0).ToList();
         return kept.Count == step.Uniforms.Count ? step
             : step with { Uniforms = kept, Vectors = step.Vectors == null ? null : step.Vectors with { Uniforms = kept } };
@@ -407,7 +409,8 @@ public sealed partial class SystemGenerator
         if (size != 4) text = LaneZero.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(({m.Groups[1].Value})0)");
         // a narrow literal hoisted as a uniform is a constant of the walk like the emitted loop's broadcast in place, however
         // it is spelled: Kernel.Narrow's `unchecked((byte)(0))` (`nerve.Value != 0`) or a constant's cast `(byte)0` (an
-        // enum's member, a switch arm's value: Rage's Moods, SwitchRules' Tint; shape 16). Read from the job's field, the
+        // enum's member, a switch arm's value: Rage's Moods, SwitchRules' Tint; shape 16), negative ones too (Kernel.Narrow's
+        // `unchecked((byte)(-3))` of `t.Value < -3`, a constant's `(sbyte)-3`; shape 19). Read from the job's field, the
         // JIT could not fold a compare against zero (Wake: an equality, a not and an and where the emitted loop has one
         // ternary logic, 1.1x), and each such uniform costs a field read in Execute and a broadcast before the loop; written
         // as the narrow zero above is, `(byte)0`, so one value is one constant
@@ -1322,40 +1325,69 @@ public sealed partial class SystemGenerator
     /// (<c>(byte)0</c>, <c>unchecked((byte)(0))</c>, <c>((byte)(0))</c>, <c>0f</c>, <c>(float)0</c>), <c>default</c>,
     /// <c>false</c>; never <c>-0f</c>.
     /// </summary>
-    private static bool IsZeroLiteral(string value) => ZeroLiteral.IsMatch(Peeled(value, null));
+    private static bool IsZeroLiteral(string value) => ZeroLiteral.IsMatch(Peeled(value, null, out _));
 
     /// <summary>
-    /// A uniform of narrow lanes whose value is a literal of no sign (shape 16), however it is spelled (Kernel.Narrow's
-    /// <c>unchecked((byte)(0))</c>, a constant's <c>(byte)0</c>, <c>((byte)(0))</c>), in the one spelling of a narrow
-    /// constant: <c>(byte)0</c> as <see cref="LaneZero"/> and <see cref="ZeroOfType"/> write it, so a value the step
-    /// names twice is one constant <c>__kN</c> (Tint's zero, Wake's), in <c>unchecked</c> only where it wraps. Every cast
-    /// peeled is to the uniform's own type, so the digits are its value. Null for any other value, for a negative one (Tidy
-    /// reads <c>(byte)-3</c> as a parenthesized type, so it stays a uniform) and for lanes of 4 or 8 bytes.
+    /// A uniform of narrow lanes whose value is an integer literal (shapes 16 and 19), however it is spelled (Kernel.Narrow's
+    /// <c>unchecked((byte)(0))</c> and <c>unchecked((byte)(-3))</c>, a constant's <c>(byte)0</c> or <c>(sbyte)-3</c>,
+    /// <c>((short)(-32768))</c>, a minus over a cast <c>-(sbyte)3</c>), in the one spelling of a narrow constant: the value
+    /// in the lanes' own range, <c>(byte)0</c> as <see cref="LaneZero"/> and <see cref="ZeroOfType"/> write it, a negative
+    /// one <c>(sbyte)(-3)</c> (its sign in parentheses: Tidy reads <c>(sbyte)-3</c> as a parenthesized name minus 3), so a
+    /// value the step names twice is one constant <c>__kN</c> (Tint's zero, Wake's) and no constant needs
+    /// <c>unchecked</c>. Every cast peeled is to the uniform's own type and each minus an integer negation, and wrapping
+    /// to the type commutes with negation, so the value is the digits negated as often as peeled, wrapped once. Null for
+    /// all bits set (-1, <c>(byte)255</c>: kept a uniform), any other value and lanes of 4 or 8 bytes.
     /// </summary>
     private static string? NarrowUniformLiteral(Uniform u)
     {
-        ulong top = u.Type switch { "byte" => byte.MaxValue, "sbyte" => (ulong)sbyte.MaxValue, "ushort" => ushort.MaxValue, "short" => (ulong)short.MaxValue, _ => 0 };
-        if (top == 0) return null;
-        string v = Peeled(u.Value, u.Type);
-        if (!Digits.IsMatch(v)) return null;
-        return ulong.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong n) && n <= top
-            ? $"({u.Type}){n}" : $"unchecked(({u.Type}){v})";
+        // All bits set (-1, (byte)255) stays a uniform: the JIT rematerializes an all-ones constant in the loop
+        // (vpcmpeqd ymm, ymm, ymm a vector under AVX2 and SSE) where it keeps the uniform's broadcast in a register
+        // (FlagLanes' SignedVector, Steady's lean == -1: 4-6 % slower under AVX2, lane-kernel.md "Shape 19").
+        if (NarrowValue(u, out int bits) is not { } value || value == (1L << bits) - 1) return null;
+        if (u.Type is "sbyte" or "short" && value >= 1L << (bits - 1)) value -= 1L << bits;
+        return value < 0 ? $"({u.Type})({value})" : $"({u.Type}){value}";
+    }
+
+    /// <summary>A narrow uniform of all bits set (-1, <c>(byte)255</c>), which <see cref="NarrowUniformLiteral"/> keeps.</summary>
+    private static bool IsAllBitsSet(Uniform u) => NarrowValue(u, out int bits) is { } value && value == (1L << bits) - 1;
+
+    /// <summary>
+    /// The value of a uniform of narrow lanes that is an integer literal, wrapped to its bits (0 to 2^bits - 1), whatever
+    /// its spelling (<see cref="Peeled"/>); null for any other value and for lanes of 4 or 8 bytes.
+    /// </summary>
+    private static long? NarrowValue(Uniform u, out int bits)
+    {
+        bits = u.Type switch { "byte" or "sbyte" => 8, "ushort" or "short" => 16, _ => 0 };
+        if (bits == 0) return null;
+        string v = Peeled(u.Value, u.Type, out bool negated);
+        if (!Digits.IsMatch(v) || !uint.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out uint n))
+            return null;
+        return (negated ? -(long)n : n) & ((1L << bits) - 1);
     }
 
     /// <summary>
     /// <paramref name="value"/> with its parentheses, <c>unchecked</c> and casts peeled: casts to any lane type when
-    /// <paramref name="castTo"/> is null (a zero stays zero through each), else only casts to that type. The one reading
-    /// of a literal's spellings, for <see cref="IsZeroLiteral"/> and <see cref="NarrowUniformLiteral"/>.
+    /// <paramref name="castTo"/> is null (a zero stays zero through each), else only casts to that type and unary minuses
+    /// too, <paramref name="negated"/> whether an odd number of them was (a zero test peels none: <c>-0f</c> is no +0).
+    /// The one reading of a literal's spellings, for <see cref="IsZeroLiteral"/> and <see cref="NarrowUniformLiteral"/>.
     /// </summary>
-    private static string Peeled(string value, string? castTo)
+    private static string Peeled(string value, string? castTo, out bool negated)
     {
         string v = value.Trim();
+        negated = false;
         while (true)
         {
             if (v.StartsWith("unchecked(", System.StringComparison.Ordinal) && CloseOf(v, "unchecked".Length) == v.Length - 1)
                 v = v.Substring("unchecked(".Length, v.Length - "unchecked(".Length - 1);
             else if (Bare(v) is var inner && inner != v) v = inner;
-            else if (ZeroCast.Match(v) is { Success: true } cast && (castTo == null || cast.Value == $"({castTo})")) v = v.Substring(cast.Length);
+            else if (castTo == null && ZeroCast.Match(v) is { Success: true } cast) v = v.Substring(cast.Length);
+            else if (castTo != null && v.StartsWith($"({castTo})", System.StringComparison.Ordinal) && v.Length > castTo.Length + 2)
+                v = v.Substring(castTo.Length + 2).TrimStart();
+            else if (castTo != null && v.Length > 1 && v[0] == '-' && v[1] != '-')
+            {
+                v = v.Substring(1).TrimStart();
+                negated = !negated;
+            }
             else return v;
         }
     }
@@ -1380,7 +1412,7 @@ public sealed partial class SystemGenerator
     };
 
     /// <summary>A literal of narrow lanes: cast to their type, in unchecked where it wraps.</summary>
-    private const string NarrowLiteral = @"(?:unchecked\(\((?:byte|sbyte|ushort|short)\)-?\d+\)|\((?:byte|sbyte|ushort|short)\)-?\d+)";
+    private const string NarrowLiteral = @"(?:unchecked\(\((?:byte|sbyte|ushort|short)\)-?\d+\)|\((?:byte|sbyte|ushort|short)\)(?:-?\d+|\(-\d+\)))";
     /// <summary>
     /// The index vectors an interleaved load or store of <paramref name="fields"/> fields takes (<c>LaneShuffle</c>: two
     /// for two fields, six for three, four for four), each a constant of the walk's lanes <paramref name="lane"/>.
