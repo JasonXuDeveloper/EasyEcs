@@ -467,8 +467,25 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       passed; the vector classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and
       `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 16").
-      **Next:** from shape 16: masked words of byte lanes cost 5-6x the whole runs (FlagLanes' holes rows, emitted
-      loop and walk alike: 64-68 instructions a word at 512 bits), a negative narrow literal still a uniform
+      **Shape 17, masked words of narrow lanes** (branch `feat-lane-shapes-maskedwords`; Core 3531818e, tests
+      44ddcc3e; not merged): the cause was the lane mask of 1- and 2-byte lanes, 43 of a masked word's 68
+      instructions at 512 bits (eight multiplies and eight inserts per vector). `Interleaved.Lanes8` / `Lanes16` and
+      their 512 / 256 / 128-bit forms now broadcast the word and shuffle each lane's byte into it with one in-lane
+      `vpshufb` (NEON `tbl`), five instructions a vector; `ILane.Rows` of narrow lanes calls them at every width
+      (`LaneRows` gone), so the emitted loops, `Maybe<T>` presence, marked rows' tails and the lane kernel share it.
+      Generated text unchanged. Wake's masked word 68 -> 29 instructions (21.1 -> 8.1 cycles), Rage's 64 -> 25,
+      MaskedNarrow's 61 -> 20. A/B (`$S/shapes17/ab/cmp234.txt`, rounds 2-4 after a container restart): every row at 0
+      B, none slower; BoolHoles -17..-24 %, EnumHoles -17 %, MaybeNarrow -46 %, MaskedNarrow / MarkNarrow -20 % at
+      default widths, smaller under AVX2 and SSE. Gate green (`$S/shapes17/gate.sh`: Release build 0 warnings; full
+      suite net10.0 5,529 / net11.0 5,530 passed; the vector classes and TileTests under the three settings and
+      `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh)
+      (lane-kernel.md "Shape 17").
+      **Next:** from shape 17: `MaskedRuns`' work per masked word (presence through the filter's lists, alive rows,
+      spills around the inlined walk), now most of a masked word of byte lanes (BoolHoles 12 µs against BoolVector
+      2.8); `LanesOf` / `Lanes` testing "no lane passes" on the materialized mask (`vpmovm2b; vptestmb; kortestq`)
+      where the shifted word answers it in a scalar test; at 512 bits a select by the compare's k-mask
+      (`vpblendmb`) instead of `vpmovm2b` + `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4); from shape
+      16: a negative narrow literal still a uniform
       (`NarrowLiteral` without a parenthesized sign); from shape 15: `InlinedLocals`
       counted per scope (FindNearest's two sets), the fold's `Element` spilling the vector once a lane, a running row
       vector instead of broadcast plus indices, BattleServer's FindWeakest still `SimdMode.Off` with a stale comment,
