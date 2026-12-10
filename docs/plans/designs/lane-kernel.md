@@ -1867,6 +1867,7 @@ suite on net10.0 (5,453 passed, 17 skipped) and net11.0 (5,452 passed, 17 skippe
 
 **Next found here:** a uniform of a narrow zero written `(byte)0` (SwitchRules Tint's `__u0`, a comparison operand)
 stays a field read where `unchecked((byte)(0))` is a constant (`UniformLiteral`): one rule over both spellings.
+Done in shape 16.
 
 ### Shape 15: kept rows (branch feat-lane-shapes-kept)
 
@@ -1984,6 +1985,80 @@ FindNearest is level under `DOTNET_EnableAVX512=0` and under `DOTNET_EnableAVX2=
 - BattleServer's FindWeakest is still `SimdMode.Off`, with a comment saying no vector form exists.
 - FindNearest gains at 512 bits with a level loop body, and the cause has not been isolated: profile the base's
   prologue, tail and fold.
+
+### Shape 16: narrow literal uniforms in every spelling (branch feat-lane-shapes-narrowzero)
+
+**The cause.** Kernel.Narrow hoists a narrow literal as a uniform in two spellings. Its own constants (`x != 0`) are
+`V.Create<byte>(unchecked((byte)(0)))`; a constant the method names (an enum's member, a switch arm's value) goes
+through `Kernel.Loops`' broadcast of a uniform, `V.Create<byte>((byte)2)`. The walk made a constant only of the first:
+`UniformLiteral` was a regex of the `unchecked` spelling alone. So FlagLanes' Rage read `Moods.Angry` and `Moods.Wary`
+from fields of the walk set in Execute and broadcast them before its loop, and SwitchRules' Tint read all four of its
+arms' literals so.
+
+**The form** (Generator a1e2139c, `SystemGenerator.Lanes.cs`). `NarrowUniformLiteral` reads a uniform of byte, sbyte,
+ushort or short lanes through `Peeled`: its parentheses, `unchecked` and the casts to the uniform's own type taken off
+(the digits are then its value). `Peeled` is the one reading of a literal's spellings: shape 14's `IsZeroLiteral` is
+now `ZeroLiteral.IsMatch(Peeled(value, null))`, where a zero stays zero through a cast to any lane type. The constant
+is written as `LaneZero` and `ZeroOfType` write a narrow zero, `(byte)0`, in `unchecked` only past the type's range, so
+one value is one constant `__kN`. Two zeros had been two constants of the same value (Wake's `LB.Create((byte)0)` of
+the test against false and `LB.Create(unchecked((byte)0))` of `nerve.Value != 0`; Tint would have had two), each
+counted by `LaneOperations`. A negative literal stays a uniform (Tidy reads `(byte)-3` as a parenthesized type), as
+before. EECS055 does not move: its reasons come from `Kernel.Vectorize`.
+
+**The census** (`$S/shapes16/gen-base` / `gt-base` against `gen-head2` / `gt-head2`, `diffjobs.py`; `norm/` the same
+with `unchecked((T)N)` written `(T)N`, to tell spelling from substance; the Lambdas and TileLoads files equal by
+content).
+
+- Uniforms that became constants: FlagLanesBenchmark's Rage (`__u1 = (byte)2, __u3 = (byte)1`), the tests'
+  FlagKernels Rage, SwitchRules Tint (four, its two zeros one constant), LaneSizes' Rage, Quiet (`(byte)2`), Rest
+  (`(ushort)1`), NarrowKernels Pick (four).
+- Wake (FlagLanesBenchmark and the tests' FlagKernels): its two zeros one constant. That took one lane operation off
+  its masked step, which then fits the budget, so Wake's masked words walk the lane kernel (`RunMasked1`) where they
+  kept the emitted loops. Its whole runs' text differs only by the merged constant.
+- Spelling only (`unchecked((byte)250)` as `(byte)250`, the same IL): KernelBenchmark's Brighten, the tests' Cycle,
+  Flare, Glint, Hush, Pile, Shade, Snuff, Stack, Sway, Compound.
+- No other job's text changed.
+
+**Asm** (`$S/shapes16/asm/`, `ext.py` over the Tier1 listings; `inlining.sh FlagLanesBenchmark` at default widths and
+`DOTNET_EnableAVX512=0`, base and head: every generated job inlined). Rage's 512-bit loop is the same 13 instructions
+on both sides (`vpcmpgtub; vpblendmb; vpcmpeqb; vpblendmb; vpblendmb` over three loads and a store): the JIT had
+already hoisted the uniforms' broadcasts into registers. What goes is the prologue's field reads and their broadcasts,
+now `vbroadcastss` of a constant. So the whole runs are level by construction; the change is fewer fields, one constant
+per value, and Wake's masked words on the walk.
+
+**A/B** (`$S/shapes16/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base 49867db8 with the new FlagLanesBenchmark copied in, head
+7072199d; three rounds, order alternating; round 1 every FlagLanes row, rounds 2-3 the changed ones). The new rows
+`EnumHoles*` / `BoolHoles*` run Rage and Wake over a world where every eighth row lacks its Fear, so every word is
+masked. Slower only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
+
+| Row (head / base, 100,000 rows) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| EnumVector (Rage) | level (-1.0 / +9.0 / +3.6, spread 12.0 %) | level (+4.4 / -2.4 / -2.9) | level (-1.8 / +0.7 / +4.8) |
+| BoolVector (Wake) | level (+0.5 / +0.7 / -10.0) | level (-0.1 / -2.1 / -3.2) | level (+5.7 / -4.7 / -11.9) |
+| EnumHolesVector (Rage, masked) | level (+1.0 / -2.1 / +0.9) | level (-3.3 / +0.5 / +2.6) | level (+0.1 / +1.1 / +8.0) |
+| BoolHolesVector (Wake's masked words, emitted loop to walk) | level (-3.5 / -9.4 / -4.1, spread 11.2 %) | level (-1.6 / +1.2 / +3.0) | level (+0.7 / +5.8 / +4.9, spread 2.3 %) |
+| Scalar rows and the other FlagLanes rows (text unchanged) | level | level | level |
+
+Level everywhere, as the listings predict. Wake's masked words under SSE leaned slower in two rounds of three (+5.8,
++4.9) but not in the third; at 512 bits they leaned faster in all three, inside the base's spread.
+
+**Proof.** `GeneratorTests.NarrowLiteralUniformsAreConstantsOfTheWalk` (400a73f9): Rage (an enum's members), Tint (a
+switch's arms) and Wake take the kernel with no narrow uniform left, each zero one `LB.Create((byte)0)`, never
+`unchecked((byte)0)`; a negative `(sbyte)-3` stays a uniform. Rage, Tint, Wake, Quiet, Rest and Pick were already
+checked bit for bit against their `SimdMode.Off` twins with and without holes (`KernelTests`, `SwitchLoopTests`,
+`LaneSizesTests`). Gate (`$S/shapes16/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 (5,529
+passed, 17 skipped) and net11.0 (5,528 passed, 17 skipped); LaneKernel, LaneSizes, KernelTests, SwitchLoop and the new
+test under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on
+both runtimes; `tools/agents.sh --check`.
+
+**Next found here:**
+
+- Masked words of byte lanes cost five to six times the whole runs (BoolHolesVector 20 µs against BoolVector 3.6 µs
+  with one row in eight missing; EnumHoles the same), on the emitted loops and on the walk alike: the masked loop is
+  64-68 instructions a word at 512 bits against 12-15 for a whole vector (llvm-mca 21 cycles against 2.8 on
+  icelake-server). Find where they go (`LanesOf`, `Keep<M>`, the word's bits widened to byte lanes).
+- A negative narrow literal (`unchecked((sbyte)(-3))`, `(short)(-32768)`) stays a uniform: written
+  `unchecked((sbyte)(-3))` it would be a constant too, once `NarrowLiteral` accepts the parenthesized sign.
 
 ## Runs left for the coordinator (Sonnet)
 
