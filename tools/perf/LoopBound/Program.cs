@@ -21,7 +21,8 @@ foreach (var values in BenchmarkRunner.Combinations(type, v => v.All(x => x is i
     var instance = BenchmarkRunner.Create(type, values);
     foreach (var method in methods)
     {
-        var run = method.CreateDelegate<Action>(instance);
+        // a method returning its result (an id, a count) runs through reflection: the method itself still tiers up
+        Action run = method.ReturnType == typeof(void) ? method.CreateDelegate<Action>(instance) : () => method.Invoke(instance, null);
         for (int round = 0; round < 2; round++) // the tiering thread compiles in the background: give it time, then run Tier1
         {
             for (int i = 0; i < calls; i++)
