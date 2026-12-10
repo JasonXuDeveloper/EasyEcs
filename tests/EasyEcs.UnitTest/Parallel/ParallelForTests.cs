@@ -247,7 +247,7 @@ public class ParallelForTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         string generated = string.Concat(output.SyntaxTrees.Where(t => t.FilePath.EndsWith(".Lambdas.g.cs")).Select(t => t.ToString()));
         Assert.That(generated, Does.Contain("internal struct LambdaJob0 : global::EasyEcs.IForSpan<__Cell>")
-            .And.Contain("__world.ParallelFor(ref __items, ref job);").And.Contain("LF.Load2(ref e1, i, ").And.Contain("__c1_0 = LF.Keep<M>(passF, __c1_0 * __u0 + __c1_1, __c1_0);"), generated); // the lane kernel's walk of the two fields (shape 7)
+            .And.Contain("__world.ParallelFor(ref __items, ref job);").And.Contain("LF.Load2(ref e1, i, ").And.Contain("__c1_0 = LF.Keep<M>(passF, word, i, __c1_0 * __u0 + __c1_1, __c1_0);"), generated); // the lane kernel's walk of the two fields (shape 7)
     }
 
     private static async Task<Diagnostic[]> RulesOf(string call) =>

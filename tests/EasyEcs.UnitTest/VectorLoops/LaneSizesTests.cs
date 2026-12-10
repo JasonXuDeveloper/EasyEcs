@@ -343,6 +343,56 @@ public class LaneSizesTests
     }
 
     /// <summary>
+    /// ILane.Keep writes the value in the lanes of the word's rows from i and keeps the old one in the others, at every
+    /// width and lane size: 512 bits build the lane mask from the word in the call (a mask register, lane-kernel.md
+    /// "Shape 20"), 256 and 128 select by the walk's vector of it. A whole run's Keep is the value.
+    /// </summary>
+    [Test]
+    public void KeepWritesTheLanesOfTheRowsOfAWord()
+    {
+        Check<Lane512<byte>, byte>(b => (byte)b);
+        Check<Lane256<byte>, byte>(b => (byte)b);
+        Check<Lane128<byte>, byte>(b => (byte)b);
+        Check<Lane512<short>, short>(b => (short)(b * 257));
+        Check<Lane256<short>, short>(b => (short)(b * 257));
+        Check<Lane128<short>, short>(b => (short)(b * 257));
+        Check<Lane512<int>, int>(b => b * 16843009);
+        Check<Lane256<int>, int>(b => b * 16843009);
+        Check<Lane128<int>, int>(b => b * 16843009);
+        Check<Lane512<float>, float>(b => b - 0.5f);
+        Check<Lane256<float>, float>(b => b - 0.5f);
+        Check<Lane128<float>, float>(b => b - 0.5f);
+        Check<Lane512<long>, long>(b => b * -72340172838076673L);
+        Check<Lane256<long>, long>(b => b * -72340172838076673L);
+        Check<Lane128<long>, long>(b => b * -72340172838076673L);
+
+        static void Check<L, T>(Func<int, T> of) where L : struct, ILane<L, T> where T : unmanaged, IEquatable<T>
+        {
+            var random = new Random(13);
+            var old = new T[L.Count];
+            var value = new T[L.Count];
+            for (int j = 0; j < L.Count; j++) (old[j], value[j]) = (of(j + 1), of(j + 101));
+            var o = L.Load(ref old[0], 0);
+            var v = L.Load(ref value[0], 0);
+            for (int round = 0; round < 64; round++)
+            {
+                ulong word = round switch { 0 => 0, 1 => ulong.MaxValue, 2 => 0x8000_0000_0000_0001UL, _ => (ulong)random.NextInt64() ^ ((ulong)random.NextInt64() << 1) };
+                for (nint i = 0; i + L.Count <= 64; i++) // a run starts anywhere in the word
+                {
+                    var kept = L.Keep<PassingRows>(L.Rows(word, (int)i), word, i, v, o);
+                    var whole = L.Keep<EveryRow>(default, word, i, v, o);
+                    for (int j = 0; j < L.Count; j++)
+                    {
+                        T expected = ((word >> (int)(i + j)) & 1) != 0 ? value[j] : old[j];
+                        Assert.That(L.Element(kept, j), Is.EqualTo(expected), $"{typeof(L).Name} row {i + j}");
+                        Assert.That(L.Element(whole, j), Is.EqualTo(value[j]), $"{typeof(L).Name} whole run");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// The emitted loops' lane masks of narrow lanes (Interleaved.Lanes8 / Lanes16 at Vector&lt;T&gt;'s width, the word's
     /// bytes shuffled into the lanes: lane-kernel.md "Shape 17") hold each row's bit, from any row of the word.
     /// </summary>
