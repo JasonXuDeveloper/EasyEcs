@@ -542,8 +542,11 @@ method's body produced, so no symbol is bound again. A job is flat when:
   included), and writes its row into `wN`, a local of Execute the walk's struct holds by reference (`-1` for none),
   whose holder Execute reads from the run's entities once the vectors are done (`LaneStep.Kept`, `HolderWrite`);
   its key and row, one chain of a comparison and its blend (6 cycles a vector by llvm-mca at 512 bits), take two sets
-  in the paired loop (`Chains` `name|kept`, no combine: `FoldText` reads the second set's lanes after the first's),
-  unless the walk would pass `InlinedLocals` with them (FindNearest's interleaved walk keeps one);
+  in the paired loop (`Chains` `name|kept`): the second set walks the run's first half, the first its second half
+  and the tail, and `KeptCombine` writes the step's own selects with the second set as the lanes kept so far and the
+  first as the candidate, so the earlier row wins a tie, before the one fold (`FoldText`; a second fold of the lanes
+  cost more than the chain saved on runs of 1,000 rows); a walk the second set takes past `InlinedLocals` keeps one
+  (FindNearest's interleaved walk);
   counters and a masked word's reduction keep the loops;
 - nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
   wide component, statics, pair mode, narrow index or cold branch;
