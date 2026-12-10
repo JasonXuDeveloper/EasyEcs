@@ -169,7 +169,7 @@ public ref struct ExcludedLaneRows
 /// <summary>
 /// Negative narrow literals (lane-kernel.md, "Shape 19"): compares against and writes of -1, -3, -128 and -32768 in every
 /// spelling (a literal converted, a cast of a negative literal, a minus over a cast, the sign in parentheses), each a
-/// constant of the walk.
+/// constant of the walk but -1, all bits set, which stays a uniform.
 /// </summary>
 [EcsSystem]
 public ref struct NegativeLiteralSystem
