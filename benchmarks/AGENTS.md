@@ -318,7 +318,9 @@ VectorLoops/ElementLoopBenchmark.cs         a loop over a row's buffer: as writt
                                             batch method's loop over its rows against the method for one row
 VectorLoops/FlagLanesBenchmark.cs           enum and bool components: the vector loop against the same method with
                                             SimdMode.Off; Calm (a select under two nots) also against a batch
-                                            method by hand; Enum and Bool again over presence holes (masked words)
+                                            method by hand; Enum and Bool again over presence holes (masked words);
+                                            Signed and Short: negative literals of sbyte and short lanes (Signed over the
+                                            holes too)
 VectorLoops/InlineArrayBenchmark.cs         loops over a row's inline arrays unrolled into the vector loop: Spectrum each element
                                             alike against the loop by hand, Mix elements used apart, Nearest an argmin over a
                                             value's waypoints; each against SimdMode.Off
@@ -346,7 +348,8 @@ VectorLoops/StructuralLoopBenchmark.cs      a tag set under a condition: vector 
 VectorLoops/TablePrefetchBenchmark.cs       many small tables (5 to 20 rows) in the L2 and past it: what a generated pass pays
                                             per table; measured a prefetch of the next table's columns (dropped)
 VectorLoops/VectorFormsBenchmark.cs         masked words in parallel chunks, Maybe<T> in parallel and of byte lanes, masked words
-                                            of byte lanes, Pow of floats under FloatMode.Fast: each method against SimdMode.Off
+                                            of byte lanes, negative literals of sbyte lanes over masked words, Pow of floats
+                                            under FloatMode.Fast: each method against SimdMode.Off
 VectorLoops/WholeValueBenchmark.cs          whole values of 16, 32 and 64 bytes (a quaternion, eight int attributes, a 4x4
                                             matrix) as one lane per row: stats recomputed, stats grown by a level, a pose snapshot, a respawn under a
                                             row condition, a pose shown, a turn and a sync with a dirty flag, whole runs and
