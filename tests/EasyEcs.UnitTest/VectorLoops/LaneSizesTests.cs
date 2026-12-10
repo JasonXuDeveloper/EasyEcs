@@ -18,6 +18,10 @@ public record struct Wave(long Value) : IComponent;
 public record struct Arc(double X, double Y, double Z) : IComponent;
 public record struct Dual(double A, double B) : IComponent;
 public record struct Tetra(long A, long B, long C, long D) : IComponent;
+public record struct Slant(sbyte Value) : IComponent;
+public record struct Keel(short Value) : IComponent;
+public record struct Plumb(byte Value) : IComponent;
+public record struct Shim(short Value) : IComponent;
 
 /// <summary>
 /// Jobs of every lane size a vector holds besides 4 bytes (lane-kernel.md, "Shape 8"): byte, sbyte, ushort and short
@@ -163,6 +167,30 @@ public ref struct ExcludedLaneRows
 }
 
 /// <summary>
+/// Negative narrow literals (lane-kernel.md, "Shape 19"): compares against and writes of -1, -3, -128 and -32768 in every
+/// spelling (a literal converted, a cast of a negative literal, a minus over a cast, the sign in parentheses), each a
+/// constant of the walk.
+/// </summary>
+[EcsSystem]
+public ref struct NegativeLiteralSystem
+{
+    [ForEach] static void Floor(ref Slant s) { if (s.Value == -128) s.Value = -1; else if (s.Value < -3) s.Value = (sbyte)-3; }
+    [ForEach] static void Flip(ref Slant s, in Plumb g) => s.Value = g.Value > 100 && s.Value != -1 ? (sbyte)-(sbyte)100 : s.Value;
+    [ForEach] static void Sink(ref Keel s) { if (s.Value == -32768) s.Value = -1; else if (s.Value > (short)(-2)) s.Value = (short)(s.Value - 3); }
+    [ForEach] static void Drop(ref Keel s, in Shim g) { if (g.Value < 9 || s.Value < -32000) s.Value = (short)-32768; }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct NegativeLiteralRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Floor(ref Slant s) { if (s.Value == -128) s.Value = -1; else if (s.Value < -3) s.Value = (sbyte)-3; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Flip(ref Slant s, in Plumb g) => s.Value = g.Value > 100 && s.Value != -1 ? (sbyte)-(sbyte)100 : s.Value;
+    [ForEach(SimdMode = SimdMode.Off)] static void Sink(ref Keel s) { if (s.Value == -32768) s.Value = -1; else if (s.Value > (short)(-2)) s.Value = (short)(s.Value - 3); }
+    [ForEach(SimdMode = SimdMode.Off)] static void Drop(ref Keel s, in Shim g) { if (g.Value < 9 || s.Value < -32000) s.Value = (short)-32768; }
+}
+
+/// <summary>
 /// Which rows of a test table a masked pass leaves out (their read components removed or disabled): every word masked (Dense), most
 /// words whole between masked ones (Sparse), words with no passing row, one hole or none in turn (Words), or the table's
 /// first and last rows alone (Ends).
@@ -204,6 +232,70 @@ public class LaneSizesTests
                 scalar.Update();
                 Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), $"{count} rows, holes {holes}, round {round}");
             }
+        }
+    }
+
+    [Test]
+    public void NegativeLiteralsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<NegativeLiteralSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(4).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
+    }
+
+    // Every row starts at a boundary or beside one (-128, -127, -4 to 1, 127; -32768, -32767, -32001, -3 to 1, 32767) or at
+    // random, in every hole pattern (Plumb and Shim removed or disabled: Flip's and Drop's words masked).
+    [TestCaseSource(nameof(Lengths))]
+    public void NegativeLiteralsMatchTheMethodBitForBit(int count)
+    {
+        sbyte[] bytes = [-128, -127, -4, -3, -2, -1, 0, 1, 127];
+        short[] shorts = [-32768, -32767, -32001, -32000, -3, -2, -1, 0, 1, 32767];
+        foreach (var holes in Enum.GetValues<HolePattern>())
+        {
+            using World vector = Make(), scalar = Make();
+            vector.AddSystem<NegativeLiteralSystem>();
+            scalar.AddSystem<NegativeLiteralRows>();
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Text(vector), Is.EqualTo(Text(scalar)), $"{count} rows, holes {holes}, round {round}");
+            }
+
+            World Make()
+            {
+                var world = new World();
+                var random = new Random(count);
+                world.Reserve<Slant, Keel, Plumb, Shim>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    var e = world.CreateEntity(new Slant(i % 3 == 2 ? (sbyte)random.Next(-128, 128) : bytes[i % bytes.Length]),
+                        new Keel(i % 3 == 2 ? (short)random.Next(-32768, 32768) : shorts[i % shorts.Length]), new Plumb((byte)random.Next(256)),
+                        new Shim((short)random.Next(-40, 40)));
+                    if (IsHole(holes, i, count))
+                    {
+                        if (i % 2 == 0)
+                        {
+                            e.Remove<Plumb>();
+                            e.Remove<Shim>();
+                        }
+                        else
+                        {
+                            e.Disable<Plumb>();
+                            e.Disable<Shim>();
+                        }
+                    }
+                }
+                return world;
+            }
+        }
+
+        static string Text(World world)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var e in world.Entities) text.Append(e.Read<Slant>().Value).Append(',').Append(e.Read<Keel>().Value).Append(';');
+            return text.ToString();
         }
     }
 
