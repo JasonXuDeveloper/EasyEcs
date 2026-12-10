@@ -146,9 +146,34 @@ public ref struct LaneSizeRows
 }
 
 /// <summary>
+/// Masked words whose rows pass where a component is absent: the excluded column alone decides (RowWords: its words
+/// inverted, the runs of words that all pass or none found 4 words per compare).
+/// </summary>
+[EcsSystem]
+public ref struct ExcludedLaneSystem
+{
+    [ForEach, Without<Dim>] static void Lift(ref Heap h, in Lean l) { if (l.Value > 0) h.Value = (ushort)(h.Value + 3); }
+}
+
+/// <summary>The same method row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct ExcludedLaneRows
+{
+    [ForEach(SimdMode = SimdMode.Off), Without<Dim>] static void Lift(ref Heap h, in Lean l) { if (l.Value > 0) h.Value = (ushort)(h.Value + 3); }
+}
+
+/// <summary>
+/// Which rows of a test table a masked pass leaves out (their read components removed or disabled): every word masked (Dense), most
+/// words whole between masked ones (Sparse), words with no passing row, one hole or none in turn (Words), or the table's
+/// first and last rows alone (Ends).
+/// </summary>
+public enum HolePattern { None, Dense, Sparse, Words, Ends }
+
+/// <summary>
 /// The lane kernel's jobs of lanes of 1, 2 and 8 bytes against the methods row by row, bit for bit: every length to past a
-/// 512-bit vector of bytes (64 rows) and its tails, long runs, and masked words (rows whose read component is disabled:
-/// a word's passing rows as lanes of each size, LaneKernel.LanesOf).
+/// 512-bit vector of bytes (64 rows) and its tails, long runs, and masked words (rows whose read component is removed or disabled:
+/// a word's passing rows as lanes of each size, LaneKernel.LanesOf) in every pattern of <see cref="HolePattern"/>, read
+/// through one deciding column (RowWords) or several (RowFilter.Word), required or excluded.
 /// </summary>
 public class LaneSizesTests
 {
@@ -166,16 +191,18 @@ public class LaneSizesTests
     [TestCaseSource(nameof(Lengths))]
     public void JobsOfEveryLaneSizeMatchTheMethodBitForBit(int count)
     {
-        foreach (bool holes in new[] { false, true })
+        foreach (var holes in Enum.GetValues<HolePattern>())
         {
             using World vector = Make(count, holes), scalar = Make(count, holes);
             vector.AddSystem<LaneSizeSystem>();
+            vector.AddSystem<ExcludedLaneSystem>();
             scalar.AddSystem<LaneSizeRows>();
+            scalar.AddSystem<ExcludedLaneRows>();
             for (int round = 0; round < 3; round++)
             {
                 vector.Update();
                 scalar.Update();
-                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), $"{count} rows{(holes ? ", masked words" : "")}, round {round}");
+                Assert.That(Columns(vector), Is.EqualTo(Columns(scalar)), $"{count} rows, holes {holes}, round {round}");
             }
         }
     }
@@ -295,7 +322,7 @@ public class LaneSizesTests
         }
     }
 
-    private static World Make(int count, bool holes)
+    private static World Make(int count, HolePattern holes)
     {
         var world = new World();
         var random = new Random(count);
@@ -309,26 +336,54 @@ public class LaneSizesTests
             e.Set(new Arc(KernelTests.NextFloat(random, i) * 40, KernelTests.NextFloat(random, i + 2) * 1e3, KernelTests.NextFloat(random, i + 3) * 30),
                 new Dual(KernelTests.NextFloat(random, i + 4) * 8, KernelTests.NextFloat(random, i + 5)),
                 new Tetra(random.NextInt64(), random.NextInt64(-1000, 1000), random.NextInt64(), random.NextInt64()));
-            // a disabled component the methods read leaves its row out: the table's words of rows are masked
-            if (holes && i % 3 == 1)
+            // a component the methods read, removed in place or disabled, leaves its row out: the table's words of rows
+            // are masked (Tilt beside Dim: Rage and Sway read two columns with holes, so no one column decides). Removed
+            // rows keep their place in the table whose rows pass where Dim is absent (Lift's excluded column decides).
+            if (IsHole(holes, i, count))
             {
-                e.Disable<Dim>();
-                e.Disable<Haul>();
-                e.Disable<Grain>();
-                e.Disable<Swell>();
+                if (i % 2 == 0) Remove(e);
+                else Disable(e);
             }
         }
         return world;
+
+        static void Remove(Entity e)
+        {
+            e.Remove<Dim>();
+            e.Remove<Tilt>();
+            e.Remove<Haul>();
+            e.Remove<Grain>();
+            e.Remove<Swell>();
+        }
+
+        static void Disable(Entity e)
+        {
+            e.Disable<Dim>();
+            e.Disable<Tilt>();
+            e.Disable<Haul>();
+            e.Disable<Grain>();
+            e.Disable<Swell>();
+        }
     }
+
+    private static bool IsHole(HolePattern holes, int row, int count) => holes switch
+    {
+        HolePattern.Dense => row % 3 == 1,
+        HolePattern.Sparse => row % 97 == 5,
+        HolePattern.Words => ((row >> 6) & 3) switch { 0 => true, 1 => (row & 63) == 17, _ => false },
+        HolePattern.Ends => row == 0 || row == count - 1,
+        _ => false,
+    };
 
     // The bits of each double, every NaN as one (KernelTests.Same).
     private static long Bits(double value) => double.IsNaN(value) ? long.MinValue : BitConverter.DoubleToInt64Bits(value);
 
+    // A hole's Tilt (removed or disabled) reads as 0: no method writes it.
     private static string Columns(World world)
     {
         var text = new System.Text.StringBuilder();
         foreach (var e in world.Entities)
-            text.Append(e.Read<Hue>().Value).Append(',').Append(e.Read<Tilt>().Value).Append(',').Append(e.Read<Heap>().Value).Append(',')
+            text.Append(e.Read<Hue>().Value).Append(',').Append(e.Has<Tilt>() ? e.Read<Tilt>().Value : 0).Append(',').Append(e.Read<Heap>().Value).Append(',')
                 .Append(e.Read<Lean>().Value).Append(',').Append(e.Read<Fund>().Value).Append(',').Append(Bits(e.Read<Tide>().Value)).Append(',')
                 .Append(e.Read<Wave>().Value).Append(',').Append(Bits(e.Read<Arc>().X)).Append(',').Append(Bits(e.Read<Arc>().Y)).Append(',')
                 .Append(Bits(e.Read<Arc>().Z)).Append(',').Append(Bits(e.Read<Dual>().A)).Append(',').Append(Bits(e.Read<Dual>().B)).Append(',')

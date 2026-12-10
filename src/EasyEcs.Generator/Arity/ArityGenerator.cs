@@ -742,19 +742,22 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         int line = 1 << (31 - BitOperations.LeadingZeroCount((uint)({{List(n, i => $"(64 >> Math.Min(6, BitOperations.TrailingZeroCount(Unsafe.SizeOf<T{i}>())))", " | ")}})));
                         // Word by word: whole words make runs, the others go to the job with their passing rows.
                         bool tombstones = archetype.Count != archetype.AliveCount;
-                        int words = (count + 63) >> 6, start = first, end = first; // the pending run: start .. end
-                        for (int w = first >> 6; w < words; w++)
+                        var passes = new RowWords(rows, archetype); // the filter's columns read once, not per word
+                        // The pending run: start .. end. No local holds the count of words, nor first (end is first in the first
+                        // word, at most w << 6 after): the walk holds no register more across the job (RigHolesGenerated).
+                        int start = first, end = first;
+                        for (int w = first >> 6; w << 6 < count; w++)
                         {
-                            int next = rows.NextWord(archetype, w, words); // words no Changed column reaches
+                            int next = passes.NextWord(rows, archetype, w, (count + 63) >> 6); // words no Changed column reaches
                             if (next != w)
                             {
                                 w = next - 1;
                                 continue;
                             }
 
-                            int at = Math.Max(w << 6, first);
+                            int at = Math.Max(w << 6, end); // the pass's first row in its first word
                             ulong range = RowFilter.RowMask(w, count) & (ulong.MaxValue << at); // shift is mod 64
-                            ulong bits = rows.Word(archetype, w) & range;
+                            ulong bits = passes.Word(rows, archetype, w) & range;
                             if (tombstones && bits != 0) bits &= AliveRows(ref Unsafe.Add(ref slots, w << 6), Math.Min(64, count - (w << 6)));
                             // A word that does not continue the pending run ends it, before the word goes to the job: the
                             // job sees the rows in table order (the rows it marks, the records it emits and its partial
@@ -768,14 +771,18 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                             if (whole)
                             {
+                                // The whole words after it join the run at once where one column decides (4 words per
+                                // compare; a table with tombstones tests each word's ids).
                                 if (end != at) start = at;
-                                end = Math.Min((w + 1) << 6, count);
+                                int past = tombstones ? w + 1 : passes.WholeEnd(w + 1, count >> 6);
+                                end = Math.Min(past << 6, count);
+                                w = past - 1;
                                 continue;
                             }
 
                             if (bits == 0)
                             {
-                                w = rows.NextPassing(archetype, w + 1, words) - 1; // words without a passing row
+                                w = passes.NextPassing(rows, archetype, w + 1, (count + 63) >> 6) - 1; // words without a passing row
                                 continue;
                             }
 

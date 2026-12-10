@@ -480,10 +480,24 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       suite net10.0 5,529 / net11.0 5,530 passed; the vector classes and TileTests under the three settings and
       `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 17").
-      **Next:** from shape 17: `MaskedRuns`' work per masked word (presence through the filter's lists, alive rows,
-      spills around the inlined walk), now most of a masked word of byte lanes (BoolHoles 12 µs against BoolVector
-      2.8); `LanesOf` / `Lanes` testing "no lane passes" on the materialized mask (`vpmovm2b; vptestmb; kortestq`)
-      where the shifted word answers it in a scalar test; at 512 bits a select by the compare's k-mask
+      **Shape 18, a masked word's work outside its vectors** (branch `feat-lane-shapes-maskedruns`; Core 8d018d87,
+      a72e18cf, eaa6cb9e, Generator cf7c5501, 1ad7059c, tests 9417ca05; not merged): the cause was `MaskedRuns`
+      reading each word's passing rows through the filter's lists (65 of Wake's 174 instructions a masked word, the
+      plan reloaded after every job call). `RowWords` reads the one deciding presence column (one load a word, runs
+      of whole or empty words 4 per compare, `RowFilter.FirstExcept`), `AnyRow` tests a vector's rows on the shifted
+      word before any mask; 174 -> 122 instructions, the walk's vector 8.1 -> 6.8 cycles. The first head kept the
+      table in `RowWords`, a spill per row in RigHoles' scalar row loop (5-12 % slower under AVX2 and SSE, three
+      rounds); `RowWords` holds two scalars and `MaskedRuns` neither the count of words nor `first` now, and the row
+      loop is spill-free. Generated text: `MaskedRuns` alone. A/B (`$S/shapes18/ab/cmp-bdn2.txt`): no row slower, 0 B;
+      BoolHoles / EnumHoles -18..-31 %, MaskedNarrow / MarkNarrow -15..-37 %, Kernel's holes rows faster or level,
+      controls level. Gate green (`$S/shapes18/gate.sh`: Release build 0 warnings; full suite net10.0 / net11.0 5,529
+      passed; the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes;
+      inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 18").
+      **Next:** from shape 18: `RowWords`' members take the `RowFilter` by value, stored to a stack copy twice a word
+      (6 of Wake's 122; `in` drops them, checked on RigHoles' row loop and an A/B); the walk over words still about 80
+      instructions a masked word with its locals in stack slots (a byte-lane masked word about 3 whole vectors);
+      `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold); from shape 17: at 512 bits a select by
+      the compare's k-mask
       (`vpblendmb`) instead of `vpmovm2b` + `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4); from shape
       16: a negative narrow literal still a uniform
       (`NarrowLiteral` without a parenthesized sign); from shape 15: `InlinedLocals`

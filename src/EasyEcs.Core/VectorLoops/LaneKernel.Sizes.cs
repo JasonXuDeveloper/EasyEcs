@@ -331,8 +331,9 @@ public static partial class LaneKernel
     {
         lanes = default;
         if (typeof(M) != typeof(PassingRows)) return true;
+        if (!AnyRow(pass, i, L.Count)) return false;
         lanes = L.Rows(pass, (int)i);
-        return !L.IsZero(lanes);
+        return true;
     }
 
     /// <summary>The walk of 1-byte lanes in its two forms, picked by width (<see cref="Forms{TJob, LF, LI, LL, M}"/>).</summary>

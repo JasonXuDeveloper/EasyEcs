@@ -835,12 +835,10 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// skipping words with none 4 per compare when one presence column decides (see <see cref="Decider"/>); otherwise
     /// <paramref name="word"/>. Returns <paramref name="words"/> when none is left.
     /// </summary>
-    public unsafe int NextPassing(Archetype archetype, int word, int words)
-    {
-        if (word >= words || Decider(archetype, out bool excluded) is var bits && bits == null) return word;
-        int found = new ReadOnlySpan<ulong>(bits + word, words - word).IndexOfAnyExcept(excluded ? ulong.MaxValue : 0);
-        return found < 0 ? words : word + found;
-    }
+    public unsafe int NextPassing(Archetype archetype, int word, int words) =>
+        word >= words || Decider(archetype, out bool excluded) is var bits && bits == null
+            ? word
+            : FirstExcept(bits, word, words, excluded ? ulong.MaxValue : 0);
 
     /// <summary>
     /// The last word at or below <paramref name="word"/> that may have a passing row, like <see cref="NextPassing"/>
@@ -857,10 +855,19 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// rows do not all pass, 4 words per compare when one presence column decides (see <see cref="Decider"/>);
     /// otherwise <paramref name="word"/>. Returns <paramref name="words"/> when all pass.
     /// </summary>
-    public unsafe int WholeEnd(Archetype archetype, int word, int words)
+    public unsafe int WholeEnd(Archetype archetype, int word, int words) =>
+        word >= words || Decider(archetype, out bool excluded) is var bits && bits == null
+            ? word
+            : FirstExcept(bits, word, words, excluded ? 0 : ulong.MaxValue);
+
+    /// <summary>
+    /// The first of the words <paramref name="word"/> .. <paramref name="words"/> - 1 of <paramref name="bits"/> that is
+    /// not <paramref name="value"/> (4 per compare), <paramref name="words"/> when every one is; <paramref name="word"/>
+    /// is below <paramref name="words"/>.
+    /// </summary>
+    internal static unsafe int FirstExcept(ulong* bits, int word, int words, ulong value)
     {
-        if (word >= words || Decider(archetype, out bool excluded) is var bits && bits == null) return word;
-        int found = new ReadOnlySpan<ulong>(bits + word, words - word).IndexOfAnyExcept(excluded ? 0 : ulong.MaxValue);
+        int found = new ReadOnlySpan<ulong>(bits + word, words - word).IndexOfAnyExcept(value);
         return found < 0 ? words : word + found;
     }
 
@@ -868,7 +875,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     /// The presence bits that alone decide which rows pass: the plan has no WithAny or Changed column and exactly one of
     /// its required or excluded columns has bits (the others are held by every row); null otherwise (cold: per run).
     /// </summary>
-    private unsafe ulong* Decider(Archetype archetype, out bool excluded)
+    internal unsafe ulong* Decider(Archetype archetype, out bool excluded)
     {
         // The words' address alone (presence bits cover the table's capacity, the callers' words are below it): no
         // array to copy per run.
@@ -1276,6 +1283,52 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         return left >= 64 ? ulong.MaxValue : (1UL << left) - 1;
     }
 }
+
+/// <summary>
+/// The passing rows of one table for a walk over its words (a masked pass's <c>MaskedRuns</c>), set up once per table
+/// or chunk: where one presence column alone decides (<see cref="RowFilter.Decider"/>), each word is that column's
+/// word (inverted for an excluded one), one load, and the runs of words that all pass or none are found 4 words per
+/// compare; otherwise <see cref="RowFilter.Word"/> and <see cref="RowFilter.NextPassing"/>. Read per word, the filter's
+/// lists of columns cost a masked word of byte lanes more than its vector (FlagLanesBenchmark.BoolHolesVector; plans
+/// and archetypes are classes, so the JIT reloads them after every call of the job).
+/// </summary>
+internal readonly unsafe struct RowWords
+{
+    // Two scalars only: the walk passes the filter and the table to the fallbacks, so no copy of the table keeps one
+    // more register live across the job's inlined row loop (a spill per row in KernelBenchmark.RigHolesGenerated).
+    private readonly ulong* _decider;
+    private readonly ulong _flip; // all ones when the deciding column is excluded
+
+    public RowWords(RowFilter rows, Archetype archetype)
+    {
+        _decider = rows.Decider(archetype, out bool excluded);
+        _flip = excluded ? ulong.MaxValue : 0;
+    }
+
+    /// <summary>Rows <c>64 * word</c> .. <c>64 * word + 63</c> that pass (<see cref="RowFilter.Word"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ulong Word(RowFilter rows, Archetype archetype, int word) =>
+        _decider != null ? _decider[word] ^ _flip : rows.Word(archetype, word);
+
+    /// <summary><see cref="RowFilter.NextWord"/>: the first word at or after <paramref name="word"/> a tick test lets through.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int NextWord(RowFilter rows, Archetype archetype, int word, int words) =>
+        _decider != null ? word : rows.NextWord(archetype, word, words);
+
+    /// <summary><see cref="RowFilter.NextPassing"/>: the first word at or after <paramref name="word"/> that may have a passing row.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int NextPassing(RowFilter rows, Archetype archetype, int word, int words) =>
+        _decider == null || word >= words ? rows.NextPassing(archetype, word, words) : RowFilter.FirstExcept(_decider, word, words, _flip);
+
+    /// <summary>
+    /// The first word at or after <paramref name="word"/> (below <paramref name="words"/>, whole words of rows) whose
+    /// rows do not all pass; <paramref name="word"/> when no column decides (<see cref="RowFilter.WholeEnd"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int WholeEnd(int word, int words) =>
+        _decider == null || word >= words ? word : RowFilter.FirstExcept(_decider, word, words, ~_flip);
+}
+
 /// <summary>
 /// Where a query walk stands after a <see cref="QueryWalk"/> call, returned by value: the enumerator copies it into its
 /// own fields and is never passed by reference, so the JIT keeps its fields in registers in the caller's loop.
