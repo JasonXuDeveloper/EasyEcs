@@ -14,7 +14,8 @@ namespace EasyEcs.Benchmark;
 /// select under <c>~a &amp; ~b</c>, its arms swapped over <c>a | b</c> by the lane kernel), also by hand
 /// (<c>CalmHandWritten</c>: 256-bit vectors of the three columns). <c>*Holes*</c> run Enum and Bool over a second world
 /// where every eighth row lacks its <c>Fear</c> (presence holes: every word of rows is a masked word). <c>Signed</c>
-/// compares an sbyte with -1 and -3 and writes -128 (negative narrow literals, constants of the walk since shape 19),
+/// compares an sbyte with -1 and -3 and writes -128 (negative narrow literals: -3 and -128 constants of the walk since
+/// shape 19, -1, all bits set, a uniform),
 /// <c>SignedHoles</c> over the holes, <c>Short</c> the same over a short (-30000, -1). The forms end bit for bit equal
 /// (KernelTests and LaneSizesTests check every pair of operands). Steady state allocates 0 bytes.
 /// </summary>
@@ -159,7 +160,8 @@ public static class Flags
         if (!alert.Value && !seen.Value) ease.Value = FlagLanesBenchmark.Moods.Calm;
     }
 
-    // an sbyte against -1 and -3, -128 written: each a constant of the walk (shape 19), uniforms read in Execute before
+    // an sbyte against -1 and -3, -128 written: -3 and -128 constants of the walk (shape 19), uniforms read in Execute
+    // before; -1, all bits set, stays a uniform (the JIT rematerializes an all-ones constant in the loop)
     [ForEach(SimdMode = SimdMode.Require)]
     public static void Steady(ref FlagLanesBenchmark.Lean lean, in FlagLanesBenchmark.Fear fear)
     {
