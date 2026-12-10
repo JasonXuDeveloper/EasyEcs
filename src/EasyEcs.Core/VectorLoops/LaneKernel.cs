@@ -506,9 +506,20 @@ public static partial class LaneKernel
     {
         lanes = default;
         if (typeof(M) != typeof(PassingRows)) return true;
+        if (!AnyRow(pass, i, LI.Count)) return false;
         lanes = LI.Passing(pass, (int)i);
-        return !LI.IsZero(lanes);
+        return true;
     }
+
+    /// <summary>
+    /// Whether a row of <paramref name="pass"/> from <paramref name="i"/> to <paramref name="i"/> + <paramref name="count"/>
+    /// - 1 passes: a scalar test of the word, before any lane mask is built (tested on the mask, it was a move of the
+    /// compare's mask into a vector and a test of it, on the vector ports, ahead of the vector's loads).
+    /// <paramref name="count"/> (a lane type's) is a JIT-time constant.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool AnyRow(ulong pass, nint i, int count) =>
+        (pass >> (int)i & (count >= 64 ? ulong.MaxValue : (1UL << count) - 1)) != 0; // i < 64: a row of the word
 
     // One method per job, the three widths' loops of a whole run in it, called once per run: the JIT's inlining budget is
     // per root method, and a runner holding every width of both modes ran out of it (the lane operations of a step of six
