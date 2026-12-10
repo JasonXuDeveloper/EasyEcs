@@ -17,6 +17,8 @@ namespace EasyEcs.Benchmark;
 /// <item><c>Pow</c>: MathF.Pow(x, 1.5f) under FloatMode.Fast (LaneMath.Pow), no holes.</item>
 /// <item><c>MarkNarrow</c>: a tag set under a condition of byte lanes (marked rows, applied in bulk), then cleared by
 /// RemoveAll for the next run; before, a structural change with narrow lanes kept the method scalar.</item>
+/// <item><c>NegativeNarrow</c>: an sbyte compared with -3 and -100 and set to -128, masked words of 64 lanes: the negative
+/// literals constants of the walk (lane-kernel.md, shape 19) where they were uniforms read in Execute.</item>
 /// </list>
 /// The vector and scalar worlds end alike (checked in setup). Allocates 0 bytes.
 /// </summary>
@@ -27,7 +29,7 @@ public class VectorFormsBenchmark
 
     [Params(8)] public int HoleEvery;
 
-    [Params("MaskedParallel", "MaybeParallel", "MaskedNarrow", "MaybeNarrow", "Pow", "MarkNarrow")] public string Case;
+    [Params("MaskedParallel", "MaybeParallel", "MaskedNarrow", "MaybeNarrow", "Pow", "MarkNarrow", "NegativeNarrow")] public string Case;
 
     private World _vector, _scalar;
 
@@ -37,6 +39,7 @@ public class VectorFormsBenchmark
     public record struct Dye(byte Value) : IComponent;
     public record struct Tint(byte Value) : IComponent;
     public record struct Gloss(byte Value) : IComponent;
+    public record struct Slope(sbyte Value) : IComponent;
     public struct Lit : IComponent;
 
     [GlobalSetup]
@@ -55,16 +58,20 @@ public class VectorFormsBenchmark
             if (!scalar.MoveNext() || scalar.Current.Component2 != row.Component2
                 || MathF.Abs(scalar.Current.Component1.Value - row.Component1.Value) > 1e-5f * MathF.Abs(row.Component1.Value)) // Pow: FloatMode.Fast, within 2 ulps
                 throw new InvalidOperationException($"{Case}: the vector loop differs from the method");
+        var slopes = _scalar.Read<Slope>().GetEnumerator();
+        foreach (var row in _vector.Read<Slope>())
+            if (!slopes.MoveNext() || slopes.Current.Component1 != row.Component1)
+                throw new InvalidOperationException($"{Case}: the vector loop differs from the method");
     }
 
     private World Populate()
     {
         var world = new World(new WorldOptions { InitialEntityCapacity = Rows });
-        world.Reserve<Charge, Drain, Boost, Dye, Tint, Gloss>(Rows);
+        world.Reserve<Charge, Drain, Boost, Dye, Tint, Gloss, Slope>(Rows);
         var entities = new Entity[Rows];
         for (int i = 0; i < Rows; i++)
             entities[i] = world.CreateEntity(new Charge(i % 101 * 0.5f + 1), new Drain(i % 7 * 0.25f), new Boost(i % 5 + 1),
-                new Dye((byte)(i * 37)), new Tint((byte)(i * 11)), new Gloss((byte)i));
+                new Dye((byte)(i * 37)), new Tint((byte)(i * 11)), new Gloss((byte)i), new Slope((sbyte)(i * 3)));
         bool holes = Case != "Pow";
         for (int i = 0; i < Rows; i++)
         {
@@ -99,6 +106,7 @@ public class VectorFormsBenchmark
             case "MaskedNarrow": Forms.MaskedNarrowScalar(_scalar); break;
             case "MaybeNarrow": Forms.MaybeNarrowScalar(_scalar); break;
             case "MarkNarrow": Forms.MarkNarrowScalar(_scalar); _scalar.RemoveAll<Lit>(); break;
+            case "NegativeNarrow": Forms.NegativeNarrowScalar(_scalar); break;
             default: Forms.PowScalar(_scalar); break;
         }
     }
@@ -113,6 +121,7 @@ public class VectorFormsBenchmark
             case "MaskedNarrow": Forms.MaskedNarrow(_vector); break;
             case "MaybeNarrow": Forms.MaybeNarrow(_vector); break;
             case "MarkNarrow": Forms.MarkNarrow(_vector); _vector.RemoveAll<Lit>(); break;
+            case "NegativeNarrow": Forms.NegativeNarrow(_vector); break;
             default: Forms.Pow(_vector); break;
         }
     }
@@ -161,6 +170,14 @@ public class VectorFormsBenchmark
         {
             if (dye.Value > 250 && tint.Value < 128) e.Set(new Lit());
         }
+
+        [ForEach]
+        internal static void NegativeNarrow(ref Slope slope, in Tint tint) =>
+            slope = new Slope(slope.Value < -3 && tint.Value > 9 ? slope.Value < -100 ? (sbyte)-128 : (sbyte)(slope.Value - 1) : (sbyte)(slope.Value + 3));
+
+        [ForEach(SimdMode = SimdMode.Off)]
+        internal static void NegativeNarrowScalar(ref Slope slope, in Tint tint) =>
+            slope = new Slope(slope.Value < -3 && tint.Value > 9 ? slope.Value < -100 ? (sbyte)-128 : (sbyte)(slope.Value - 1) : (sbyte)(slope.Value + 3));
 
         [ForEach(FloatMode = FloatMode.Fast)]
         internal static void Pow(ref Charge charge) => charge = new Charge(MathF.Pow(charge.Value, 1.5f) * 0.001f + 1);
