@@ -1294,38 +1294,37 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
 /// </summary>
 internal readonly unsafe struct RowWords
 {
+    // Two scalars only: the walk passes the filter and the table to the fallbacks, so no copy of the table keeps one
+    // more register live across the job's inlined row loop (a spill per row in KernelBenchmark.RigHolesGenerated).
     private readonly ulong* _decider;
     private readonly ulong _flip; // all ones when the deciding column is excluded
-    private readonly RowFilter _rows;
-    private readonly Archetype _archetype;
 
     public RowWords(RowFilter rows, Archetype archetype)
     {
-        _rows = rows;
-        _archetype = archetype;
         _decider = rows.Decider(archetype, out bool excluded);
         _flip = excluded ? ulong.MaxValue : 0;
     }
 
     /// <summary>Rows <c>64 * word</c> .. <c>64 * word + 63</c> that pass (<see cref="RowFilter.Word"/>).</summary>
-    public ulong this[int word]
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _decider != null ? _decider[word] ^ _flip : _rows.Word(_archetype, word);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ulong Word(RowFilter rows, Archetype archetype, int word) =>
+        _decider != null ? _decider[word] ^ _flip : rows.Word(archetype, word);
 
     /// <summary><see cref="RowFilter.NextWord"/>: the first word at or after <paramref name="word"/> a tick test lets through.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int NextWord(int word, int words) => _decider != null ? word : _rows.NextWord(_archetype, word, words);
+    public int NextWord(RowFilter rows, Archetype archetype, int word, int words) =>
+        _decider != null ? word : rows.NextWord(archetype, word, words);
 
     /// <summary><see cref="RowFilter.NextPassing"/>: the first word at or after <paramref name="word"/> that may have a passing row.</summary>
-    public int NextPassing(int word, int words) =>
-        _decider == null || word >= words ? _rows.NextPassing(_archetype, word, words) : RowFilter.FirstExcept(_decider, word, words, _flip);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int NextPassing(RowFilter rows, Archetype archetype, int word, int words) =>
+        _decider == null || word >= words ? rows.NextPassing(archetype, word, words) : RowFilter.FirstExcept(_decider, word, words, _flip);
 
     /// <summary>
     /// The first word at or after <paramref name="word"/> (below <paramref name="words"/>, whole words of rows) whose
     /// rows do not all pass; <paramref name="word"/> when no column decides (<see cref="RowFilter.WholeEnd"/>).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int WholeEnd(int word, int words) =>
         _decider == null || word >= words ? word : RowFilter.FirstExcept(_decider, word, words, ~_flip);
 }
