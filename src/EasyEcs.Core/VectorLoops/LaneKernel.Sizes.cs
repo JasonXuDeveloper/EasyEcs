@@ -140,16 +140,8 @@ public partial struct Lane256<T>
         ulong x = rows >> first;
         switch (Unsafe.SizeOf<T>())
         {
-            case 1:
-            {
-                var bits = Vector256.Create(LaneRows.Bits8).AsSByte();
-                return new(Vector256.Equals(Vector256.Create(LaneRows.Spread8(x, 0), LaneRows.Spread8(x, 1), LaneRows.Spread8(x, 2), LaneRows.Spread8(x, 3)).AsSByte() & bits, bits).As<sbyte, T>());
-            }
-            case 2:
-            {
-                var bits = Vector256.Create(LaneRows.Bits16).AsInt16();
-                return new(Vector256.Equals(Vector256.Create(LaneRows.Spread16(x, 0), LaneRows.Spread16(x, 1), LaneRows.Spread16(x, 2), LaneRows.Spread16(x, 3)).AsInt16() & bits, bits).As<short, T>());
-            }
+            case 1: return new(Interleaved.Lanes8In256(rows, first).As<sbyte, T>());
+            case 2: return new(Interleaved.Lanes16In256(rows, first).As<short, T>());
             case 4:
             {
                 var bits = Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128);
@@ -189,16 +181,8 @@ public partial struct Lane128<T>
         ulong x = rows >> first;
         switch (Unsafe.SizeOf<T>())
         {
-            case 1:
-            {
-                var bits = Vector128.Create(LaneRows.Bits8).AsSByte();
-                return new(Vector128.Equals(Vector128.Create(LaneRows.Spread8(x, 0), LaneRows.Spread8(x, 1)).AsSByte() & bits, bits).As<sbyte, T>());
-            }
-            case 2:
-            {
-                var bits = Vector128.Create(LaneRows.Bits16).AsInt16();
-                return new(Vector128.Equals(Vector128.Create(LaneRows.Spread16(x, 0), LaneRows.Spread16(x, 1)).AsInt16() & bits, bits).As<short, T>());
-            }
+            case 1: return new(Interleaved.Lanes8In128(rows, first).As<sbyte, T>());
+            case 2: return new(Interleaved.Lanes16In128(rows, first).As<short, T>());
             case 4:
             {
                 var bits = Vector128.Create(1, 2, 4, 8);
@@ -225,21 +209,6 @@ public partial struct Lane128<T>
         typeof(T) == typeof(float) ? new(Vector128.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
         : new(Vector128.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
-}
-
-/// <summary>A word's bits spread into lanes of 1 or 2 bytes (<see cref="ILane{TSelf,T}.Rows"/> at 256 and 128 bits): Interleaved's <c>Lanes8</c> / <c>Lanes16</c>.</summary>
-internal static class LaneRows
-{
-    // lane j of a ulong's 16-bit lanes holds bit j; of its bytes, bit j
-    internal const ulong Bits16 = 0x0008_0004_0002_0001UL, Bits8 = 0x8040_2010_0804_0201UL;
-
-    /// <summary>Bits [4k, 4k + 4) of <paramref name="x"/> copied into each 16-bit lane of a ulong.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ulong Spread16(ulong x, int k) => ((x >> (4 * k)) & 0xF) * 0x0001_0001_0001_0001UL;
-
-    /// <summary>Byte <paramref name="k"/> of <paramref name="x"/> copied into each byte of a ulong.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ulong Spread8(ulong x, int k) => ((x >> (8 * k)) & 0xFF) * 0x0101_0101_0101_0101UL;
 }
 
 public static partial class LaneKernel

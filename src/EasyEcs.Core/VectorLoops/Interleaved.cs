@@ -121,75 +121,102 @@ public static partial class Interleaved
     }
 
     /// <summary>
-    /// <see cref="Lanes32"/> for lanes of 2 bytes: <c>Vector&lt;short&gt;.Count</c> rows. Each ulong of the vector holds
-    /// 4 lanes: 4 bits of the word spread into its 16-bit lanes (one multiply), tested against lane j's bit.
+    /// <see cref="Lanes32"/> for lanes of 2 bytes: <c>Vector&lt;short&gt;.Count</c> rows (<see cref="Lanes16In512"/> at
+    /// the width of <c>Vector&lt;T&gt;</c>).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector<short> Lanes16(ulong rows, int first)
+    public static Vector<short> Lanes16(ulong rows, int first) => Vector<byte>.Count switch
     {
-        ulong x = rows >> first;
-        Vector<ulong> spread = Vector<byte>.Count switch
-        {
-            16 => Vector128.Create(Spread16(x, 0), Spread16(x, 1)).AsVector(),
-            32 => Vector256.Create(Spread16(x, 0), Spread16(x, 1), Spread16(x, 2), Spread16(x, 3)).AsVector(),
-            _ => Spread16In512(x).AsVector(),
-        };
-        var bits = new Vector<ulong>(Bits16).As<ulong, short>();
-        return Vector.Equals(spread.As<ulong, short>() & bits, bits);
-    }
+        16 => Lanes16In128(rows, first).AsVector(),
+        32 => Lanes16In256(rows, first).AsVector(),
+        _ => Lanes16In512(rows, first).AsVector(),
+    };
 
     /// <summary>
-    /// <see cref="Lanes32"/> for lanes of 1 byte: <c>Vector&lt;byte&gt;.Count</c> rows. Each ulong of the vector holds
-    /// 8 lanes: a byte of the word spread into its bytes (one multiply), tested against lane j's bit.
+    /// <see cref="Lanes32"/> for lanes of 1 byte: <c>Vector&lt;byte&gt;.Count</c> rows (<see cref="Lanes8In512"/> at the
+    /// width of <c>Vector&lt;T&gt;</c>).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector<sbyte> Lanes8(ulong rows, int first)
+    public static Vector<sbyte> Lanes8(ulong rows, int first) => Vector<byte>.Count switch
     {
-        ulong x = rows >> first;
-        Vector<ulong> spread = Vector<byte>.Count switch
-        {
-            16 => Vector128.Create(Spread8(x, 0), Spread8(x, 1)).AsVector(),
-            32 => Vector256.Create(Spread8(x, 0), Spread8(x, 1), Spread8(x, 2), Spread8(x, 3)).AsVector(),
-            _ => Spread8In512(x).AsVector(),
-        };
-        var bits = new Vector<ulong>(Bits8).As<ulong, sbyte>();
-        return Vector.Equals(spread.As<ulong, sbyte>() & bits, bits);
-    }
+        16 => Lanes8In128(rows, first).AsVector(),
+        32 => Lanes8In256(rows, first).AsVector(),
+        _ => Lanes8In512(rows, first).AsVector(),
+    };
 
-    /// <summary><see cref="Lanes16"/> for <c>Vector512&lt;short&gt;</c>: 32 rows.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector512<short> Lanes16In512(ulong rows, int first)
-    {
-        var bits = Vector512.Create(Bits16).AsInt16();
-        return Vector512.Equals(Spread16In512(rows >> first).AsInt16() & bits, bits);
-    }
+    // The lane masks of narrow lanes (Lanes8In512 ... Lanes16In128). The word is broadcast into every 8-byte lane, a
+    // byte shuffle within each 16-byte lane (PSHUFB / VPSHUFB, NEON TBL; constant indices that stay in their 16-byte
+    // lane, so the JIT emits the one in-lane instruction) gives each lane the byte of the word holding its row's bit, and
+    // each lane is tested against its bit. Five instructions a vector: the shift, the broadcast, the shuffle, the and and
+    // the compare. Each 8-byte lane spread by a multiply and inserted one at a time, as before, was 43 at 512 bits, two
+    // thirds of a masked word of byte lanes (FlagLanes' holes rows, lane-kernel.md "Shape 17").
+    // Index bytes: a byte lane i of 16-byte lane m reads byte 16m + k, which holds byte k of the word (k < 8).
 
     /// <summary><see cref="Lanes8"/> for <c>Vector512&lt;sbyte&gt;</c>: 64 rows, the whole word.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector512<sbyte> Lanes8In512(ulong rows, int first)
     {
         var bits = Vector512.Create(Bits8).AsSByte();
-        return Vector512.Equals(Spread8In512(rows >> first).AsSByte() & bits, bits);
+        // 8-byte lane j takes byte j of the word: index 16 (j / 2) + j
+        var at = Vector512.Create(0, Each, 18 * Each, 19 * Each, 36 * Each, 37 * Each, 54 * Each, 55 * Each).AsByte();
+        var spread = Vector512.Shuffle(Vector512.Create(rows >> first).AsByte(), at).AsSByte();
+        return Vector512.Equals(spread & bits, bits);
     }
 
-    // Lane j of a ulong's 16-bit lanes holds bit j; of its bytes, bit j.
-    private const ulong Bits16 = 0x0008_0004_0002_0001UL, Bits8 = 0x8040_2010_0804_0201UL;
-
-    /// <summary>Bits [4k, 4k + 4) of <paramref name="x"/> copied into each 16-bit lane of a ulong.</summary>
+    /// <summary><see cref="Lanes8"/> for <c>Vector256&lt;sbyte&gt;</c>: 32 rows.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Spread16(ulong x, int k) => ((x >> (4 * k)) & 0xF) * 0x0001_0001_0001_0001UL;
+    public static Vector256<sbyte> Lanes8In256(ulong rows, int first)
+    {
+        var bits = Vector256.Create(Bits8).AsSByte();
+        var at = Vector256.Create(0, Each, 18 * Each, 19 * Each).AsByte();
+        var spread = Vector256.Shuffle(Vector256.Create(rows >> first).AsByte(), at).AsSByte();
+        return Vector256.Equals(spread & bits, bits);
+    }
 
-    /// <summary>Byte <paramref name="k"/> of <paramref name="x"/> copied into each byte of a ulong.</summary>
+    /// <summary><see cref="Lanes8"/> for <c>Vector128&lt;sbyte&gt;</c>: 16 rows.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Spread8(ulong x, int k) => ((x >> (8 * k)) & 0xFF) * 0x0101_0101_0101_0101UL;
+    public static Vector128<sbyte> Lanes8In128(ulong rows, int first)
+    {
+        var bits = Vector128.Create(Bits8).AsSByte();
+        var spread = Vector128.Shuffle(Vector128.Create(rows >> first).AsByte(), Vector128.Create(0, Each).AsByte()).AsSByte();
+        return Vector128.Equals(spread & bits, bits);
+    }
 
+    /// <summary><see cref="Lanes16"/> for <c>Vector512&lt;short&gt;</c>: 32 rows.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<ulong> Spread16In512(ulong x) => Vector512.Create(Spread16(x, 0), Spread16(x, 1), Spread16(x, 2),
-        Spread16(x, 3), Spread16(x, 4), Spread16(x, 5), Spread16(x, 6), Spread16(x, 7));
+    public static Vector512<short> Lanes16In512(ulong rows, int first)
+    {
+        // the eight 16-bit lanes of 16-byte lane m are rows 8m to 8m + 7: both bytes of each take byte m of the word
+        // (index 17m) and are tested against the row's bit; a lane passes when both bytes do
+        var bits = Vector512.Create(Bits16Low, Bits16High, Bits16Low, Bits16High, Bits16Low, Bits16High, Bits16Low, Bits16High).AsSByte();
+        var at = Vector512.Create(0, 0, 17 * Each, 17 * Each, 34 * Each, 34 * Each, 51 * Each, 51 * Each).AsByte();
+        var spread = Vector512.Shuffle(Vector512.Create(rows >> first).AsByte(), at).AsSByte();
+        return Vector512.Equals(spread & bits, bits).AsInt16();
+    }
 
+    /// <summary><see cref="Lanes16"/> for <c>Vector256&lt;short&gt;</c>: 16 rows.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<ulong> Spread8In512(ulong x) => Vector512.Create(Spread8(x, 0), Spread8(x, 1), Spread8(x, 2),
-        Spread8(x, 3), Spread8(x, 4), Spread8(x, 5), Spread8(x, 6), Spread8(x, 7));
+    public static Vector256<short> Lanes16In256(ulong rows, int first)
+    {
+        var bits = Vector256.Create(Bits16Low, Bits16High, Bits16Low, Bits16High).AsSByte();
+        var at = Vector256.Create(0, 0, 17 * Each, 17 * Each).AsByte();
+        var spread = Vector256.Shuffle(Vector256.Create(rows >> first).AsByte(), at).AsSByte();
+        return Vector256.Equals(spread & bits, bits).AsInt16();
+    }
+
+    /// <summary><see cref="Lanes16"/> for <c>Vector128&lt;short&gt;</c>: 8 rows.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<short> Lanes16In128(ulong rows, int first)
+    {
+        var bits = Vector128.Create(Bits16Low, Bits16High).AsSByte();
+        var spread = Vector128.Shuffle(Vector128.Create(rows >> first).AsByte(), Vector128<byte>.Zero).AsSByte();
+        return Vector128.Equals(spread & bits, bits).AsInt16();
+    }
+
+    // Byte j of an 8-byte lane holds bit j; Bits16Low / High: 16-bit lane j of a 16-byte lane bit j in both bytes
+    // (lanes 0-3, 4-7); Each: one value in every byte of an index lane
+    private const ulong Bits8 = 0x8040_2010_0804_0201UL, Bits16Low = 0x0808_0404_0202_0101UL, Bits16High = 0x8080_4040_2020_1010UL,
+        Each = 0x0101_0101_0101_0101UL;
 
     /// <summary>
     /// The last <paramref name="count"/> rows of a run (fewer than a vector's) copied from <paramref name="rows"/> into
