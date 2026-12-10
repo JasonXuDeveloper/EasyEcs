@@ -244,7 +244,12 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   that edge it reaches the JIT's 512 locals; a change to the step's text or to the runner rechecks the edge with the
   sweep of lane-kernel.md, "The call per run", and `tools/perf/inlining.sh`, which reports lane operations left as
   calls), a masked word's walks into the runner's walk over words (`MaskedRuns`, a root holding nothing else of the
-  job: a call per word of at most 64 rows cost as much as its vectors); the exact test is `SystemGenerator.LaneStepOf`
+  job: a call per word of at most 64 rows cost as much as its vectors; what it does per word besides the job is
+  counted too, since a word of byte lanes is one 512-bit vector: it reads the passing rows through `RowWords`, set up
+  once, never the filter's lists per word, and a vector with no passing row is a scalar test of the word, `AnyRow`,
+  before any mask is built; the walk holds no value more across the job than it needs, as a scalar masked word's row
+  loop inlined into it spills per row past the registers: a change to `MaskedRuns`' locals is checked on
+  RigHolesGenerated's Tier1 row loop under `DOTNET_EnableAVX512=0`; lane-kernel.md, "Shape 18"); the exact test is `SystemGenerator.LaneStepOf`
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
   `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions,
