@@ -444,7 +444,9 @@ method's body produced, so no symbol is bound again. A job is flat when:
   than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow integer
   literal, Kernel.Narrow's `unchecked((byte)(0))` or a constant's cast `(byte)0` (shape 16), a negative one too
   (`unchecked((byte)(-3))`, `(sbyte)-3`, `-(sbyte)3`; shape 19), a constant `__kN` of its value in the lanes' range,
-  spelled `(byte)0` as the narrow zero's is and `(sbyte)(-3)` with its sign in parentheses, so one value is one constant (`NarrowUniformLiteral`, over `Peeled`, the
+  spelled `(byte)0` as the narrow zero's is and `(sbyte)(-3)` with its sign in parentheses, so one value is one constant
+  (all bits set, -1 or `(byte)255`, stays a uniform: the JIT rematerializes an all-ones constant in the loop at 256 and
+  128 bits, a `vpcmpeqd` a vector, where it holds a uniform in a register; `NarrowUniformLiteral`, over `Peeled`, the
   one reading of a literal's spellings it shares with `IsZeroLiteral`: read
   from the job's field, the JIT could not
   fold `x != 0` into a test). A mask anded with a negated one (`m & ~n`, `~n & m`; shape 11) is the lane member
