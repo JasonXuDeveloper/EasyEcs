@@ -147,11 +147,12 @@ public sealed partial class SystemGenerator
             var chains = simd.Chains.Length > 0 ? simd.Chains.ToList() : null;
             var reduction = new LaneStep(whole, 1, false, uniforms, constants, prologue, fold, targets, chains, paired, optionals,
                 Kept: kept.Count > 0 ? kept : null);
-            // a kept row's key and row are one loop-carried chain, a comparison and its blend (6 cycles a vector by
-            // llvm-mca at 512 bits, twice the loop's ports): two sets of them halve it, and the fold reads both sets by key
-            // then lowest row, so the row kept is the same (FoldText); a walk the second set takes past InlinedLocals keeps one
+            // a kept row's key and row are one chain of a comparison and its blend (6 cycles a vector by
+            // llvm-mca at 512 bits, twice the loop's ports): two sets of them over the run's two halves halve it
+            // (PairedLoop, KeptCombine); a walk the second set takes past InlinedLocals keeps one
             var keys = KeptAccumulator.Matches(prologue).Cast<Match>().Select(m => m.Groups[1].Value + "|kept").ToList();
-            return kept.Count > 0 && keys.Count > 0 && Fits(reduction with { Chains = keys, Paired = true }) is { } twoSets ? twoSets : Fits(reduction);
+            return kept.Count > 0 && KeptCombine(whole, keys) != null && Fits(reduction with { Chains = keys, Paired = true }) is { } twoSets
+                ? twoSets : Fits(reduction);
         }
         var maskedConstants = new List<string>();
         var wholeStep = WithVectors(new(whole, 1, false, uniforms, constants, Optionals: optionals, Size: size), combined, simd.Setup, simd.Body + simd.Stores, simd);
@@ -1460,31 +1461,67 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>
-    /// The walk's fold: <see cref="LaneStep.Fold"/>, whose lane loop a paired kept row runs again over the second set
-    /// (<c>__a2_0b</c>, <c>__a2_1b</c>) before the partial result is written. Kernel's fold takes the lane of the best key
-    /// and, among equal keys, the lowest row, whatever order it reads the lanes in, so reading the second set's lanes after
-    /// the first's keeps the row the method keeps.
+    /// The walk's fold: <see cref="LaneStep.Fold"/>, after a paired kept row's two sets are combined into the first
+    /// (<see cref="KeptCombine"/>).
     /// </summary>
-    private static string FoldText(LaneStep step)
+    private static string FoldText(LaneStep step) =>
+        step.Kept != null && step.Paired && step.Chains is { } chains && KeptCombine(step.Text, chains) is { } combine
+            ? combine + step.Fold
+            : step.Fold;
+
+    /// <summary>
+    /// A paired kept row's two sets combined, lane by lane, into the first: the second set (<c>__a2_0b</c>,
+    /// <c>__a2_1b</c>) walked the run's first half and the first set its second half and the tail (<see cref="PairedLoop"/>),
+    /// so every row of the second set comes before every row of the first, and the step's own selects, with the second
+    /// set as the lanes kept so far and the first as the candidate, take a lane of the first only on a strictly better key:
+    /// the earlier row on a tie, as the method keeps the first, NaN never taken. Null when the step is not the two selects
+    /// of a key that is a local (<c>__a2_0 = Select(old, key, key, __a2_0)</c>, then the row's under the same compare).
+    /// </summary>
+    private static string? KeptCombine(string text, IReadOnlyList<string> chains)
     {
-        if (step.Kept == null || !step.Paired || step.Chains is not { } chains) return step.Fold;
-        return KeptLanes.Replace(step.Fold, m =>
+        if (chains.Count != 2) return null;
+        string key = chains[0].Substring(0, chains[0].IndexOf('|')), row = chains[1].Substring(0, chains[1].IndexOf('|'));
+        var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        string? first = lines.FirstOrDefault(l => l.StartsWith(key + " = ", System.StringComparison.Ordinal));
+        string? second = lines.FirstOrDefault(l => l.StartsWith(row + " = ", System.StringComparison.Ordinal));
+        if (first == null || second == null || !KeptRow.IsMatch(second) || Arguments(first) is not { Count: 4 } args
+            || !Regex.IsMatch(args[2], @"^__\w+$") || args[1] != args[2] && args[0] != args[2]) return null;
+        var combine = new StringBuilder("{\n").Append($"    var __kept = {key};\n");
+        foreach (var line in lines.Where(l => Regex.IsMatch(l, $@"^var __t\w+ = {key};$")).Append(first).Append(second))
         {
-            string second = m.Value;
-            foreach (var chain in chains)
-            {
-                string name = chain.Substring(0, chain.IndexOf('|'));
-                second = Regex.Replace(second, $@"\b{name}\b", name + "b");
-            }
-            return m.Value + second;
-        }, 1);
+            string written = Regex.Replace(line, $@"\b({key}|{row})\b", "$1b");
+            written = Regex.Replace(written, $@"^({key}|{row})b = ", "$1 = ");
+            written = Regex.Replace(written, $@"\b{args[2]}\b", "__kept");
+            combine.Append("    ").Append(KeptRow.Replace(written, row)).Append('\n');
+        }
+        return combine.Append("}\n").ToString();
     }
+
+    /// <summary>The arguments of a statement's outer call (<c>x = F(a, b, c, d);</c>), split at its top-level commas.</summary>
+    private static List<string>? Arguments(string statement)
+    {
+        int open = statement.IndexOf('('), close = statement.LastIndexOf(')');
+        if (open < 0 || close < open) return null;
+        var args = new List<string>();
+        int depth = 0, angles = 0, from = open + 1;
+        for (int k = open + 1; k < close; k++)
+            switch (statement[k])
+            {
+                case '(': depth++; break;
+                case ')': depth--; break;
+                case '<' when char.IsLetterOrDigit(statement[k - 1]): angles++; break;
+                case '>' when angles > 0: angles--; break;
+                case ',' when depth == 0 && angles == 0: args.Add(statement.Substring(from, k - from).Trim()); from = k + 1; break;
+            }
+        args.Add(statement.Substring(from, close - from).Trim());
+        return args;
+    }
+
+    /// <summary>A kept row's row in the step: the walk's row plus the lanes' indices (<c>LI.Create((int)i) + __k0</c>).</summary>
+    private static readonly Regex KeptRow = new(@"LI\.Create\(\(int\)i\) \+ __k\d+");
 
     /// <summary>A kept row's accumulators in its prologue (<c>var __a2_0 = LI.Create(...)</c>: the key, then the row).</summary>
     private static readonly Regex KeptAccumulator = new(@"\bvar (__a\d+_\d+) = ");
-
-    /// <summary>A kept row's lane loop in its fold (Kernel's: the loop over the lanes and its if, two lines).</summary>
-    private static readonly Regex KeptLanes = new(@"[ \t]*for \(int __j = 0; __j < \w+\.Count; __j\+\+\)\n[^\n]*\n");
 
     /// <summary>
     /// A float reduction's loop of two vectors per iteration (<see cref="LaneStep.Paired"/>), before the walk's loop of
@@ -1496,8 +1533,26 @@ public sealed partial class SystemGenerator
     /// </summary>
     private static string PairedLoop(LaneStep step)
     {
+        static string Indented(string text) => string.Concat(text.Split('\n').Where(l => l.Length > 0).Select(l => "        " + l + "\n"));
         if (!step.Paired || step.Chains is not { Count: > 0 } chains) return "";
         var paired = new StringBuilder();
+        if (step.Kept != null)
+        {
+            // a kept row: the second set walks the run's first half at i, the first set its second half at __h, then the
+            // tail in the walk's loop, so the sets' rows stay in order for KeptCombine
+            string earlier = step.Text, later = Regex.Replace(step.Text, @"\bi\b", "__h");
+            foreach (var chain in chains)
+            {
+                string name = chain.Substring(0, chain.IndexOf('|'));
+                earlier = Regex.Replace(earlier, $@"\b{name}\b", name + "b");
+                paired.Append($"var {name}b = {name};\n");
+            }
+            paired.Append("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;\n");
+            paired.Append("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)\n{\n");
+            paired.Append("    {\n").Append(Indented(earlier)).Append("    }\n");
+            paired.Append("    {\n").Append(Indented(later)).Append("    }\n}\n");
+            return paired.Append("i = __h;\n").ToString();
+        }
         string one = string.Concat(step.Text.Split('\n').Where(l => l.Length > 0).Select(l => "        " + l + "\n")), two = one;
         foreach (var chain in chains)
         {
