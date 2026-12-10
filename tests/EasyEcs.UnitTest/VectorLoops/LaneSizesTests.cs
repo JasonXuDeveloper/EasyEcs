@@ -201,8 +201,8 @@ public class LaneSizesTests
             var random = new Random(7);
             for (int round = 0; round < 64; round++)
             {
-                ulong rows = (ulong)random.NextInt64() ^ ((ulong)random.NextInt64() << 1);
-                for (int first = 0; first + L.Count <= 64; first += L.Count)
+                ulong rows = round switch { 0 => 0, 1 => ulong.MaxValue, _ => (ulong)random.NextInt64() ^ ((ulong)random.NextInt64() << 1) };
+                for (int first = 0; first + L.Count <= 64; first++) // any row of the word: a run starts anywhere in it
                 {
                     var lanes = L.Rows(rows, first);
                     for (int j = 0; j < L.Count; j++)
@@ -220,6 +220,32 @@ public class LaneSizesTests
             T value = default;
             System.Runtime.InteropServices.MemoryMarshal.AsBytes(new Span<T>(ref value)).Fill(0xFF);
             return value;
+        }
+    }
+
+    /// <summary>
+    /// The emitted loops' lane masks of narrow lanes (Interleaved.Lanes8 / Lanes16 at Vector&lt;T&gt;'s width, the word's
+    /// bytes shuffled into the lanes: lane-kernel.md "Shape 17") hold each row's bit, from any row of the word.
+    /// </summary>
+    [Test]
+    public void NarrowLaneMasksAreTheRowsOfAWord()
+    {
+        var random = new Random(11);
+        for (int round = 0; round < 64; round++)
+        {
+            ulong rows = round switch { 0 => 0, 1 => ulong.MaxValue, 2 => 0x8000_0000_0000_0001UL, _ => (ulong)random.NextInt64() ^ ((ulong)random.NextInt64() << 1) };
+            for (int first = 0; first + System.Numerics.Vector<sbyte>.Count <= 64; first++)
+            {
+                var lanes = Interleaved.Lanes8(rows, first);
+                for (int j = 0; j < System.Numerics.Vector<sbyte>.Count; j++)
+                    Assert.That(lanes[j], Is.EqualTo(((rows >> (first + j)) & 1) != 0 ? (sbyte)-1 : (sbyte)0), $"byte lanes, row {first + j}");
+            }
+            for (int first = 0; first + System.Numerics.Vector<short>.Count <= 64; first++)
+            {
+                var lanes = Interleaved.Lanes16(rows, first);
+                for (int j = 0; j < System.Numerics.Vector<short>.Count; j++)
+                    Assert.That(lanes[j], Is.EqualTo(((rows >> (first + j)) & 1) != 0 ? (short)-1 : (short)0), $"16-bit lanes, row {first + j}");
+            }
         }
     }
 
