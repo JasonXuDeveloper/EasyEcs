@@ -204,7 +204,13 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   (`Kernel.RunningTotals`: identity accumulators folded into its fields once per run, single thread; a float sum needs
   FloatMode.Fast); a `[MinBy]` / `[MaxBy]` kept row of a 4-byte key and one Entity / EntityId field, written
   `if (key < r.Value.Key) r.Value = new T { Key = key, Holder = e.Id };` (`Kernel.KeptReduction` / `KeptRowWrite`: the
-  best key and its row per lane, a tie to the lower row, as the method's strict compare keeps the first). Row order is
+  best key and its row per lane, a tie to the lower row, as the method's strict compare keeps the first); on the lane kernel a
+  row is `LI.Create((int)i) + LI.Indices`, the holder an `int` the job writes after the run, shape 15). A
+  loop-carried select chain (a kept row's key and row: compare and blend, one per vector) is halved with two sets of
+  accumulators over the run's two halves, not over alternate vectors: the first half's set is the kept-so-far of the
+  step's own selects with the second's as the candidate, so a tie keeps the lower row, and one fold follows. Alternate
+  vectors needed a second fold of the lanes, which cost more than the chain saved on runs of 1,000 rows; a walk that
+  two sets would push past `InlinedLocals` (FindNearest's interleaved one) keeps one set. Row order is
   part of every per-chunk result and of the marked rows: a pass hands its job the rows in table order (the masked walk
   hands a run of whole words to the job before the word after it, `MaskedRuns`), and a test of a vector form with a
   structural change or a record compares the order of the rows against its scalar twin, in tables with presence holes
@@ -270,7 +276,7 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   from the walk's struct nor `LF.Select`'s explicit blend, and the trees' form keeps its fused members with the zero a
   constant, since `x & mask` over a 512-bit comparison makes the mask register a vector first, `vpmovm2d`; an arm
   of `-0f` keeps its select), a 4-byte masked word whose kept value is a cast, masks combined over
-  interleaved fields, a kept row, a masked word's reduction: lane-kernel.md,
+  interleaved fields, a masked word's reduction: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
   constant a lane member would read inside the loop (Interleaved's permute index vectors) is an argument the walk

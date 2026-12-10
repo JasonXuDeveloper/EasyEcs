@@ -418,7 +418,8 @@ VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/pla
                                 AddWherePassing the same under a Maybe<T>'s presence bits; Select of float lanes a
                                 blend by sign bits at 256 and 128 bits (BLENDVPS with AVX), MinConstant /
                                 MaxConstant x86's minps / maxps with a constant's broadcast first; WidenLower / WidenUpper: int
-                                lanes into long ones; Keep<M>: a masked word's write),
+                                lanes into long ones; Keep<M>: a masked word's write; Indices: each lane's index, a kept row's
+                                rows),
                                 ILaneWalk4 (a job's walk over one width of its float and int lanes, and the long lanes a reduction
                                 widens into, written once: its uniforms, constants and accumulators before its loop, the JIT not
                                 hoisting them, a reduction folded after it by reference), ILaneForms4 (a walk's two forms:

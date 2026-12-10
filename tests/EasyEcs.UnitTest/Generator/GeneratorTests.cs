@@ -1202,6 +1202,61 @@ public class GeneratorTests
             .And.Not.Contain("var __h1_0 = __a1_0;"), generated);
     }
 
+    // A kept row ([MinBy] / [MaxBy]) is a lane walk: per lane a compare and the fused selects of the key and of the row
+    // (the run's row plus the lanes' indices, a constant of the walk), the lanes folded into the key of the partial
+    // result and the row Execute holds (wN), whose holder Execute reads from the run's entities once the vectors are
+    // done, before the method's rows; two sets of the key and row, over the run's halves, where the walk fits them. A float key over a component of several fields and the run's values (FindNearest's
+    // form) walks the interleaved widths; masked words keep their loops, as every reduction's.
+    [Test]
+    public void AKeptRowWalksTheLaneKernel()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public partial record struct Lo(EntityId Who, [MinBy] int Hp) : ISingletonComponent;"
+            + " public partial struct Far : ISingletonComponent { public Entity Who; [MaxBy] public float D; }"
+            + " public partial record struct Near(EntityId Who, [MinBy] float D) : ISingletonComponent;"
+            + "[EcsSystem] public ref struct S { [ForEach] static void A(Entity e, in P p, ref Reduce<Lo> l) { if (p.V < l.Value.Hp) l.Value = new Lo(e.Id, p.V); }"
+            + " [ForEach] static void B(Entity e, in F f, ref Reduce<Far> r) { if (r.Value.D < f.V) r.Value = new Far { Who = e, D = f.V }; } }"
+            + " public static class R { [ForEach] public static void C(Entity e, in Two t, ref Reduce<Near> n, float x, float y) { float dx = t.A - x, dy = t.B - y, d = dx * dx + dy * dy; if (d < n.Value.D) n.Value = new Near(e.Id, d); } }"),
+            out var output, out _);
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        string Of(string name) => output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains($"Name = \"{name}\"")).ToString();
+        string a = Of("A"), b = Of("B"), c = Of("C");
+        // the walk keeps each lane's best key and row (the run's row plus the lanes' indices, a constant of the walk) and
+        // writes the row it keeps into Execute's local; Execute reads the holder once the vectors are done
+        Assert.That(a, Does.Contain("w2 = ref __w2")
+            .And.Contain("var __k0 = LI.Indices;")
+            .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __c1_0, LI.Create((int)i) + __k0, __a2_1);")
+            .And.Contain("if (__best >= 0 && __key < l2.Value.Hp) { l2.Value.Hp = __key; w2 = __best; }")
+            .And.Contain("public ref int w2;")
+            .And.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;")
+            .And.Contain("__LaneKernel.Run(ref __lanes, rows)"), a);
+        // the key and the row are one chain of a comparison and its blend: two sets of them, the second over the run's
+        // first half, the first over its second half and the tail, combined by the step's own selects (the earlier set
+        // kept on a tie) before the one fold
+        Assert.That(a, Does.Contain("var __a2_0b = __a2_0;")
+            .And.Contain("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;")
+            .And.Contain("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)")
+            .And.Contain("__a2_1b = LI.SelectGreaterThan(__t0o0, __c1_0, LI.Create((int)i) + __k0, __a2_1b);")
+            .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __c1_0, LI.Create((int)__h) + __k0, __a2_1);")
+            .And.Contain("i = __h;")
+            .And.Contain("__a2_0 = LI.SelectGreaterThan(__t0o0, __kept, __kept, __a2_0b);")
+            .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __kept, __a2_1, __a2_1b);"), a);
+        Assert.That(a, Does.Not.Contain("LI.Element(__a2_1b"), a); // one fold
+        // a Max: the later set's lanes taken only on a strictly greater key
+        Assert.That(b, Does.Contain("__a2_1 = LF.As<LI, int>(LF.SelectGreaterThan(__kept, __t0o0, LI.As<LF, float>(__a2_1), LI.As<LF, float>(__a2_1b)));"), b);
+        // an Entity holder, a float key: the rows' int lanes selected under the float comparison
+        Assert.That(b, Does.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2];")
+            .And.Contain("LI.As<LF, float>(LI.Create((int)i) + __k0)")
+            .And.Contain("if (__best >= 0 && __key > l2.Value.D) { l2.Value.D = __key; w2 = __best; }"), b);
+        Assert.That(c, Does.Contain("__LaneKernel.RunInterleaved(ref __lanes, rows)")
+            .And.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;"), c);
+        // its walk with a second set would pass the locals the JIT inlines (InlinedLocals): one set
+        Assert.That(c, Does.Not.Contain("__a2_1b"), c);
+        // masked words keep their emitted loops
+        foreach (string job in new[] { a, b, c })
+            Assert.That(job, Does.Contain("ConditionalSelect(__t").And.Contain(" & __pass, __V512.Create<int>((int)i) + __V512_int.Indices"), job);
+    }
+
     // A floating-point Min, Max or Fast sum is a chain of 3-4 cycles per vector: the loop over whole vectors runs two
     // vectors per iteration into two sets of those accumulators, folded after it; the loop after it takes the vector
     // left. A whole run is the lane kernel's walk with that paired loop (where the emitted loops pair it), a float sum
