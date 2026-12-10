@@ -101,9 +101,16 @@ public partial interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> w
 
     /// <summary>
     /// A write of <paramref name="value"/> over <paramref name="old"/>: every lane in a whole run (<see cref="EveryRow"/>),
-    /// the lanes <paramref name="pass"/> sets in a masked word (<see cref="PassingRows"/>), the rest kept as they were.
+    /// the lanes of the passing rows in a masked word (<see cref="PassingRows"/>), the rest kept as they were. The passing
+    /// lanes come twice: <paramref name="pass"/>, the walk's vector of them (<see cref="LaneKernel.LanesOf{L, T, M}"/>),
+    /// which 256 and 128 bits select by, and the rows of <paramref name="word"/> from row <paramref name="i"/>, from which
+    /// 512 bits build them again in this call (<see cref="Interleaved.LanesIn512{T}"/>): x64's JIT keeps an AVX-512
+    /// compare in a mask register only inside the expression that uses it, and a mask held in a local (the walk's
+    /// <c>pass</c>) is a vector, moved out of the mask register and selected by bitwise logic (<c>vpmovm2b; vpternlogd</c>)
+    /// where the select in the call is one blend by the mask (<c>vpblendmb</c>; lane-kernel.md, "Shape 20"). The width's
+    /// unused form is dead code.
     /// </summary>
-    static abstract TSelf Keep<M>(TSelf pass, TSelf value, TSelf old) where M : struct, IMode;
+    static abstract TSelf Keep<M>(TSelf pass, ulong word, nint i, TSelf value, TSelf old) where M : struct, IMode;
 }
 
 /// <summary>Lanes of <c>Vector512</c>.</summary>
@@ -171,8 +178,9 @@ public partial struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
         Unsafe.BitCast<Vector512<long>, TWide>(Vector512.WidenLower(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenUpper<TWide>(Lane512<T> a) where TWide : struct, ILane<TWide, long> =>
         Unsafe.BitCast<Vector512<long>, TWide>(Vector512.WidenUpper(a.V.As<T, int>()));
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Keep<M>(Lane512<T> pass, Lane512<T> value, Lane512<T> old) where M : struct, IMode =>
-        typeof(M) == typeof(PassingRows) ? new(Vector512.ConditionalSelect(pass.V, value.V, old.V)) : value;
+    // the lane mask built in the select's expression, a bare vector (not Rows' lane struct): a mask register and one blend (ILane.Keep)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Keep<M>(Lane512<T> pass, ulong word, nint i, Lane512<T> value, Lane512<T> old) where M : struct, IMode =>
+        typeof(M) == typeof(PassingRows) ? new(Vector512.ConditionalSelect(Interleaved.LanesIn512<T>(word, (int)i), value.V, old.V)) : value;
 #pragma warning restore CS1591
 }
 
@@ -250,7 +258,7 @@ public partial struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
         Unsafe.BitCast<Vector256<long>, TWide>(Vector256.WidenLower(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenUpper<TWide>(Lane256<T> a) where TWide : struct, ILane<TWide, long> =>
         Unsafe.BitCast<Vector256<long>, TWide>(Vector256.WidenUpper(a.V.As<T, int>()));
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Keep<M>(Lane256<T> pass, Lane256<T> value, Lane256<T> old) where M : struct, IMode =>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Keep<M>(Lane256<T> pass, ulong word, nint i, Lane256<T> value, Lane256<T> old) where M : struct, IMode =>
         typeof(M) == typeof(PassingRows) ? new(Vector256.ConditionalSelect(pass.V, value.V, old.V)) : value;
 #pragma warning restore CS1591
 }
@@ -328,7 +336,7 @@ public partial struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
         Unsafe.BitCast<Vector128<long>, TWide>(Vector128.WidenLower(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TWide WidenUpper<TWide>(Lane128<T> a) where TWide : struct, ILane<TWide, long> =>
         Unsafe.BitCast<Vector128<long>, TWide>(Vector128.WidenUpper(a.V.As<T, int>()));
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Keep<M>(Lane128<T> pass, Lane128<T> value, Lane128<T> old) where M : struct, IMode =>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Keep<M>(Lane128<T> pass, ulong word, nint i, Lane128<T> value, Lane128<T> old) where M : struct, IMode =>
         typeof(M) == typeof(PassingRows) ? new(Vector128.ConditionalSelect(pass.V, value.V, old.V)) : value;
 #pragma warning restore CS1591
 }
