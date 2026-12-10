@@ -493,14 +493,28 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       controls level. Gate green (`$S/shapes18/gate.sh`: Release build 0 warnings; full suite net10.0 / net11.0 5,529
       passed; the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes;
       inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 18").
-      **Next:** from shape 18: `RowWords`' members take the `RowFilter` by value, stored to a stack copy twice a word
+      **Shape 19, negative narrow literals** (branch `feat-lane-shapes-neglit`; Generator 102467a5, f2c1a56f, tests
+      5165cf1b, 30852be2, benchmarks e2b245b0, a88a5b8e; not merged): the cause was `Peeled` peeling no sign, so
+      `NarrowUniformLiteral` left every negative spelling (Kernel.Narrow's `unchecked((byte)(-3))`, `(sbyte)(-128)`,
+      `-(sbyte)3`) a uniform read in Execute. `Peeled` with the uniform's type peels its casts and unary minuses,
+      `NarrowValue` wraps the value once, and the constant is written `(sbyte)(-3)`. All bits set (-1, `(byte)255`)
+      stays a uniform: as a constant the JIT rematerialized it in the loop under AVX2 and SSE (`vpcmpeqd` a vector),
+      SignedVector 3.5-6.2 % slower under `DOTNET_EnableAVX512=0` in the first A/B; `Unused` drops such a uniform no
+      form names (Brighten's 255). Generated text: Steady, Settle, NegativeNarrow, the tests' Sway, NegativeLiteral
+      and Tint (255 a uniform again). A/B (`$S/shapes19/ab/cmp-v2.txt`): every row level at the three settings, 0 B.
+      Gate green (`$S/shapes19/gate.sh`: Release build 0 warnings; full suite net10.0 5,673 / net11.0 5,674 passed;
+      the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at
+      default and `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 19").
+      **Next:** from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
+      `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
+      against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
+      from shape 18: `RowWords`' members take the `RowFilter` by value, stored to a stack copy twice a word
       (6 of Wake's 122; `in` drops them, checked on RigHoles' row loop and an A/B); the walk over words still about 80
       instructions a masked word with its locals in stack slots (a byte-lane masked word about 3 whole vectors);
       `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold); from shape 17: at 512 bits a select by
       the compare's k-mask
       (`vpblendmb`) instead of `vpmovm2b` + `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4); from shape
-      16: a negative narrow literal still a uniform
-      (`NarrowLiteral` without a parenthesized sign); from shape 15: `InlinedLocals`
+      15: `InlinedLocals`
       counted per scope (FindNearest's two sets), the fold's `Element` spilling the vector once a lane, a running row
       vector instead of broadcast plus indices, BattleServer's FindWeakest still `SimdMode.Off` with a stale comment,
       FindNearest's 512-bit gain with a level loop body not yet isolated;
