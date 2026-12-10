@@ -1868,6 +1868,123 @@ suite on net10.0 (5,453 passed, 17 skipped) and net11.0 (5,452 passed, 17 skippe
 **Next found here:** a uniform of a narrow zero written `(byte)0` (SwitchRules Tint's `__u0`, a comparison operand)
 stays a field read where `unchecked((byte)(0))` is a constant (`UniformLiteral`): one rule over both spellings.
 
+### Shape 15: kept rows (branch feat-lane-shapes-kept)
+
+**The form** (Core cd47a167, Generator ba38c210 + 68ac0c2f, `SystemGenerator.Lanes.cs`). A `[MinBy]` / `[MaxBy]` kept
+row of a 4-byte key and one Entity / EntityId holder (`Kernel.KeptReduction`: ReduceBenchmark's Lowest, the battle
+server's FindNearest, the tests' FindFewest / FindHeaviest / FindLeast) walks the lane kernel instead of its emitted
+loop. Per lane the walk keeps the best key and its row. The row is `LI.Create((int)i) + __kN` with `__kN =
+LI.Indices` (`ILane.Indices`, new in Core: each lane's index as a vector of each width), and key and row are both
+blended under the step's one comparison of the key. The kernel's scalar fold takes the best key, then the lowest
+row. It replaces the partial result only on a strictly better key, as the method's strict compare keeps the first.
+The holder's row goes into `int __wN = -1`, a local of Execute that the walk holds by `ref` (`public ref int wN;`).
+Execute writes it after the run: `if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;`.
+
+**Two sets over the run's halves.** Key and row form a loop-carried chain: a compare and a blend for each vector,
+6.1 cycles a vector at 512 bits on icelake-server by llvm-mca. The walk keeps two sets of accumulators:
+
+- set B walks the run's first half at `i`;
+- set A walks the second half at `__h`, then takes the tail;
+- before the one fold, `KeptCombine` writes the step's own selects with B as the kept-so-far and A as the candidate,
+  so a tie keeps the lower row, which is in the first half.
+
+The first pairing (c5e1163f) alternated vectors and folded the lanes of both sets. That second fold cost more than
+the chain saved on runs of 1,000 rows: LowestVector 1,000 at default widths was +12.2 .. +21.8 % in three rounds
+(A/B `bdn2`). The halves replaced it. A walk that two sets would push past `InlinedLocals` (32, counted
+syntactically) keeps one set. FindNearest's interleaved walk (Position's X / Y) is one, so it stays at one chain.
+
+**What stayed.** Masked words keep their emitted loops; a masked word's reduction is still open. The emitted loop of
+a kept row (`KeptRowWrite`) stays for every job the walk does not take. EECS055's reasons are unchanged: they come
+from `Kernel.Vectorize`, which this change does not touch.
+
+**The census** (`$S/shapes15/gen-base` / `gt-base` against `gen-head` / `gt-head`, `diffjobs.py`).
+
+- Benchmark project:
+  - ReduceBenchmark's LowestVectorJob9.
+  - Showcase's FindNearestJob3 (BattleServer.cs).
+  - NearestPlayerBenchmark's new Generated row: FindNearest over the nearest-player world. FindNearestRows is its
+    `SimdMode.Off` twin. Both came in 9718779b, the A/B's base.
+- Tests: ReduceTests FindFewest / FindHeaviest / FindLeast, KeptRows Least / Heaviest, and the new LaneKernelTests and
+  GeneratorTests types.
+
+No other job's text changed.
+
+**Asm** (`$S/shapes15/asm`, `asm2`, `asm-head1`; `loopbound.sh`). The cycles are for one iteration of the loop on
+icelake-server and znver4. LoopBound now runs benchmark methods that return their result (f20b79b8).
+
+| Loop | Width | Instructions | icelake-server | znver4 |
+|---|---|---|---|---|
+| base LowestVectorJob9 | zmm | 10 a vector | 6.1 (the chain) | 2.4 |
+| head Lowest walk | zmm | 16 per 2 vectors | 6.1 (3.05 a vector) | 4.7 (2.35 a vector) |
+| base LowestVectorJob9 | ymm | 14 a vector | 3.1 | 3.1 |
+| head Lowest walk | ymm | 26 per 2 vectors | 6.0 (3.0 a vector) | 4.1 (2.05 a vector) |
+| base FindNearestJob0 | zmm | 20 | 6.1 (the chain) | 6.1 |
+| head FindNearest walk | zmm | 19-20 | 6.1 (the chain) | 6.2 |
+| base FindNearestJob0 | ymm | 25 | 7.3 | 5.7 |
+| head FindNearest walk | ymm | 26 | 7.1 | 7.0 |
+
+By the model, FindNearest's loop body is level. Its gain at 512 bits therefore comes from outside the body llvm-mca
+reads. The base ran the emitted loop for each run with its own prologue, tail and fold; the walk inlines into the
+kernel's run (`RunInterleaved`). Which of these pays has not been isolated yet (a follow-up below).
+
+`inlining.sh ReduceBenchmark` and `NearestPlayerBenchmark`, at default widths and at `DOTNET_EnableAVX512=0`, on
+base and head: every generated job inlined.
+
+**A/B** (`$S/shapes15/ab/ab.sh`, `cmp.py`, `cmp3.txt`).
+
+- Base: 9718779b with the LoopBound fix. Head: c44d5301.
+- Three rounds, in alternating order.
+- Filter: ReduceBenchmark Lowest* and NearestPlayerBenchmark.
+- A row is faster, or slower, only where every round is past max(3 %, the base's spread).
+- Every row ran at 0 B. LowestHandWritten 1,000,000 reported 1 B in one run; its text is unchanged.
+
+| Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
+|---|---|---|---|
+| NearestPlayer Generated 100,000 | faster (-31.5 .. -40.5) | level (-0.8 .. -6.2, spread 8.7 %) | level (+0.7 .. -4.4) |
+| LowestVector 1,000 | level (-14.2 .. -26.8, spread 14.5 %) | faster (-13.4 .. -23.6) | level (-7.3 .. -26.3, spread 14.3 %) |
+| LowestVector 10,000 | faster (-29.9 .. -36.3) | faster (-10.9 .. -31.7) | faster (-17.7 .. -28.7) |
+| LowestVector 100,000 | level (-8.3 .. -26.1, spread 20.0 %) | level (-2.6 .. -9.7, spread 7.1 %) | level (-6.0 .. -20.7, spread 13.2 %) |
+| LowestVector 1,000,000 | faster (-18.6 .. -28.4) | faster (-12.3 .. -28.3) | faster (-22.0 .. -25.4) |
+| Scalar rows (LowestGenerated, LowestHandWritten, GeneratedRows, Scan; text unchanged) | level | level (LowestHandWritten 1,000,000 faster, noise) | level |
+
+No row is slower. Every round of every LowestVector row is faster than its base at every width. The rows marked
+level are those where the base's spread is wider than the gain.
+
+FindNearest is level under `DOTNET_EnableAVX512=0` and under `DOTNET_EnableAVX2=0`:
+
+- At 256 bits its interleaved walk is the same loop as before (7.1 cycles against 7.3).
+- At 128 bits it runs the scalar method on both sides, because x64 has no 128-bit deinterleave.
+
+**Proof.**
+
+- `LaneKernelTests` (LaneKeptSystem against LaneKeptRows, `SimdMode.Off`):
+  - Least, Heaviest and Nearest take the kernel: int and float keys, `[MinBy]` and `[MaxBy]`, one of them
+    interleaved.
+  - They match the method bit for bit at every length up to 70, and at 255, 1,000 and 1,021 rows.
+  - The data includes ties, NaN, +0 / -0, and rounds where every key is equal.
+- `GeneratorTests.AKeptRowWalksTheLaneKernel` checks:
+  - the holder, the indices, the halves and their combine, and the one fold;
+  - the EntityId and Entity holders;
+  - the interleaved row with one set;
+  - masked words on their emitted loops.
+- A mutation that flipped the fold's tie-break failed 69 tests.
+- Gate (`$S/shapes15/gate.sh`, `gate/`):
+  - Release build, 0 warnings.
+  - Full suite on net10.0 and net11.0: 5,528 passed and 17 skipped on each.
+  - The vector-loop classes and ReduceTests under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and
+    `DOTNET_EnableHWIntrinsic=0`, on both runtimes.
+  - `tools/agents.sh --check`.
+
+**Next found here:**
+
+- `InlinedLocals` counts syntactically, which blocks FindNearest's two sets. Roslyn reuses the slots of disjoint
+  scopes, so a count per scope would let them fit.
+- The fold's `Element` spills the vector to the stack once for each lane.
+- The row could be a running index vector stepped by `LF.Count`, instead of a broadcast of `i` plus the indices.
+- BattleServer's FindWeakest is still `SimdMode.Off`, with a comment saying no vector form exists.
+- FindNearest gains at 512 bits with a level loop body, and the cause has not been isolated: profile the base's
+  prologue, tail and fold.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
