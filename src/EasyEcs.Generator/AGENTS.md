@@ -568,7 +568,7 @@ or the scalar tail as calls (the sweep in lane-kernel.md, package F, "The call p
 `NoInlining` `LaneKernel.Walk`, one call per run.
 
 Masked words take the same step when their text (`MaskedBody`) is the whole run's with each write as
-`Keep<M>(pass, value, old)` (`Unkept`, which over lanes of another size than 4 splits `Keep`'s arguments outside type
+`Keep<M>(pass, word, i, value, old)` (`Unkept`, which over lanes of another size than 4 splits `Keep`'s arguments outside type
 argument lists, `LUS.As<LS, short>(x)`; over 4-byte lanes a kept cast keeps the masked loops: Grade's masked walk
 spilled under SSE, 1.14-1.18x) and its `Keep` operations do not move the whole run's walk past
 `InlinedWalkOperations` (the whole run walks the masked step: Cool's, 17 operations against 16, cost the inlined walk a
