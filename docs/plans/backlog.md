@@ -454,8 +454,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Release build 0 warnings; full suite net10.0 / net11.0 5,528 passed each; the vector classes and ReduceTests
       under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and
       `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 15").
-      **Next:** a narrow uniform written `(byte)0` as a constant like
-      `unchecked((byte)(0))` (SwitchRules Tint's comparison operand, from shape 14); from shape 15: `InlinedLocals`
+      **Shape 16, narrow literal uniforms in every spelling** (branch `feat-lane-shapes-narrowzero`; Generator
+      a1e2139c, tests 400a73f9, benchmarks 7072199d; not merged): a uniform of narrow lanes whose value is a literal
+      of no sign is a constant of the walk whether Kernel.Narrow wrote `unchecked((byte)(0))` or a constant's cast
+      wrote `(byte)2` (`NarrowUniformLiteral` over `Peeled`, the one reading of a literal's spellings it shares with
+      `IsZeroLiteral`), written `(byte)0` as the narrow zero is, so one value is one constant. Changed: FlagLanes'
+      Rage, the tests' Rage, Tint, Quiet, Rest, Pick (uniforms gone); Wake's two zeros one constant, which brought its
+      masked words under the budget onto the walk (`RunMasked1`); spelling only elsewhere. Rage's Tier1 loop is the
+      same 13 instructions (the JIT had hoisted the uniforms): only the prologue changes. A/B
+      (`$S/shapes16/ab/cmp3.txt`, new FlagLanes rows over presence holes): every row level at 0 B at the three
+      widths. Gate green (`$S/shapes16/gate.sh`: Release build 0 warnings; full suite net10.0 5,529 / net11.0 5,528
+      passed; the vector classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and
+      `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh)
+      (lane-kernel.md "Shape 16").
+      **Next:** from shape 16: masked words of byte lanes cost 5-6x the whole runs (FlagLanes' holes rows, emitted
+      loop and walk alike: 64-68 instructions a word at 512 bits), a negative narrow literal still a uniform
+      (`NarrowLiteral` without a parenthesized sign); from shape 15: `InlinedLocals`
       counted per scope (FindNearest's two sets), the fold's `Element` spilling the vector once a lane, a running row
       vector instead of broadcast plus indices, BattleServer's FindWeakest still `SimdMode.Off` with a stale comment,
       FindNearest's 512-bit gain with a level loop body not yet isolated;
