@@ -2054,8 +2054,7 @@ both runtimes; `tools/agents.sh --check`.
 **Next found here:**
 
 - Masked words of byte lanes cost five to six times the whole runs: the lane mask's expansion, done in shape 17.
-- A negative narrow literal (`unchecked((sbyte)(-3))`, `(short)(-32768)`) stays a uniform: written
-  `unchecked((sbyte)(-3))` it would be a constant too, once `NarrowLiteral` accepts the parenthesized sign.
+- A negative narrow literal (`unchecked((sbyte)(-3))`, `(short)(-32768)`) stays a uniform: done in shape 19.
 
 ### Shape 17: masked words of narrow lanes (branch feat-lane-shapes-maskedwords)
 
@@ -2287,6 +2286,106 @@ Gate on the final head (`$S/shapes18/gate.sh`, `gate/`): Release build 0 warning
   they are cold paths (structural changes in bulk, pair tables).
 - From shape 17, still open: at 512 bits a select by the compare's k-mask (`vpblendmb`) instead of `vpmovm2b` +
   `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4).
+
+### Shape 19: negative narrow literals (branch feat-lane-shapes-neglit)
+
+`$S/shapes19/` holds the listings (`asm/`), the scripts and the reports (`ab/`, `gate/`, `gen/`).
+
+**The cause.** Shape 16's `NarrowUniformLiteral` took a uniform of narrow lanes as a constant only when `Peeled` left
+digits, and `Peeled` never peeled a sign: its cast pattern (`ZeroCast`, looking ahead for `[\w(.]`) stops before a
+`-`, and the digits test has no sign. So every negative spelling stayed a uniform read from the job's field in
+Execute and broadcast before the loop: Kernel.Narrow's own `unchecked((byte)(-3))` (a compare `t.Value < -3` in
+unsigned lanes: LaneSizes' Sway), a constant's `(sbyte)(-128)`, `(short)(-32768)`, a minus over a cast `-(sbyte)3`.
+
+**The form** (Generator 102467a5, f2c1a56f; `SystemGenerator.Lanes.cs`).
+
+- `Peeled(value, castTo, out negated)` is still the one reading of a literal's spellings: with the uniform's type it
+  also peels a prefix cast to that type and a unary minus (not `--`), toggling `negated`; `IsZeroLiteral` passes no
+  type and peels no minus (`-0f` is no +0). `NarrowValue` reads the digits as the value wrapped to the lanes' bits
+  (wrapping commutes with negation, so the digits are negated once if an odd number of minuses was peeled), and
+  `NarrowUniformLiteral` writes it in the lanes' own range, a negative one with its sign in parentheses,
+  `(sbyte)(-3)`: Tidy's parenthesis pass reads `(sbyte)-3` as a parenthesized name minus 3. `NarrowLiteral` (the
+  token the step's text admits) accepts that spelling.
+- All bits set (-1, `(byte)255`, `(ushort)65535`) stays a uniform (f2c1a56f, after the first A/B below): the JIT
+  rematerializes an all-ones constant inside the loop at 256 and 128 bits (`vpcmpeqd ymm5, ymm5, ymm5` a vector,
+  `asm/FlagLanesBenchmark-head-avx2.asm`, Steady's `EveryRow` walk, 18 instructions against base's 17) where it held
+  the uniform's broadcast in a register. llvm-mca reads the idiom as a dependency on the register (7.0 cycles, chain);
+  the hardware breaks it, but the uop stays: SignedVector was slower in all three rounds under
+  `DOTNET_EnableAVX512=0`. `Unused` drops such a uniform when no form of the walk names it, as it drops a zero's:
+  KernelBenchmark's Brighten hoists a 255 whose chain Kernel.Narrow prunes; as a constant it vanished unused, as a
+  uniform it would have been a field read in Execute for nothing. Tint's `255 => 0` arm (the tests' SwitchRules), a
+  constant since shape 16, is a uniform again.
+
+**The census** (`$S/shapes19/gentext.sh`, `tools/gendiff2.py base head2`, `gen/fix-vs-base.txt`: the benchmarks' and
+the unit tests' generator output, the tree's path normalized). Five files change, each only by uniforms that became
+constants of the walk (fields and their reads in Execute gone, `__kN` broadcasts before the loop) or, for 255 in Tint,
+a constant that became a uniform:
+
+- FlagLanesBenchmark's Steady (-3 as `(byte)253`, -128) and Settle (-30000; its -1 stays a uniform), VectorForms'
+  NegativeNarrow (-3, -100 as `(byte)156`, -128), the tests' LaneSizes Sway (-3), NegativeLiteralSystem (Floor,
+  Flip, Sink, Drop), SwitchRules' Tint (255 back to a uniform). Brighten's text is base's.
+- No other job's text changed; EECS055 does not move (its reasons are `Kernel.Vectorize`'s).
+
+**Asm** (Tier1, `tools/perf/loopbound.sh` at 100,000 rows, `asm/*.lb`, instructions and llvm-mca icelake-server cycles
+a vector):
+
+| Loop | base c6c12d35 | first head e2b245b0 | final head |
+|---|---|---|---|
+| Steady, whole run, 512 bits | 13 (3.1) | 13 (3.1) | 13 (3.1) |
+| Steady, masked word, 512 bits | 102 | 100 | 102 |
+| Steady, whole run, AVX2 | 17 (3.7) | 18 (7.0, the remat read as a chain) | 17 (3.7) |
+| Steady, whole run, SSE | 21 | 21 (`pcmpeqd xmm5, xmm5` for a `movaps`) | not listed |
+| Settle, whole run, 512 bits | 8 | 9 | 8 |
+| NegativeNarrow, masked walk, AVX2 | 31 | 32 (two constants rebroadcast `vbroadcastss [rip]` in the loop) | 32 |
+
+**A/B** (BenchmarkDotNet, `$S/shapes19/ab/ab.sh`, three rounds alternating order, base = the head tree with
+c6c12d35's generator, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Signed, Short,
+Enum and Bool rows, VectorForms' Vector rows; a row is slower only if every round exceeds max(3 %, base spread)).
+
+The first head, e2b245b0 (`ab/cmp-v1.txt`): every row level or faster at 0 B but SignedVector under AVX2, +6.2 / +5.8
+/ +3.5 % (spread 1.8), the rematerialized all-ones above (SSE +10.1 / +2.7 / +4.3, spread 8.5: level). The final
+head (`ab/cmp-v2.txt`), head against base, % per round:
+
+| Row (100,000 rows) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| FlagLanes SignedVector (Steady) | level (+8.2 / +7.2 / -3.1, spread 2.7) | level (-0.9 / +0.4 / -0.2) | level (-0.3 / -3.0 / +3.4) |
+| FlagLanes SignedHolesVector (Steady, masked) | level (+1.7 / +0.6 / -4.3) | level (+0.9 / -4.1 / -1.3) | level (-1.1 / +0.3 / +1.8) |
+| FlagLanes ShortVector (Settle) | level (-0.2 / +3.7 / +2.8, spread 5.7) | level (-1.1 / +0.3 / -1.6) | level (+0.3 / -0.5 / +0.4) |
+| VectorForms NegativeNarrow | level (-7.4 / +5.5 / -1.2) | level (-5.4 / +1.2 / -0.2) | level (+0.2 / +3.5 / -7.1) |
+| FlagLanes BoolVector / EnumVector (controls, text unchanged) | level (Bool +13.9 / +4.4 / +2.4) | level | level |
+| VectorForms MarkNarrow, MaskedNarrow, MaybeNarrow, Pow, the parallel rows (unchanged) | level | level | level |
+| Every scalar twin (SimdMode.Off, unchanged) | level | level | level |
+
+No row is slower; every row is 0 B. Rounds 1 and 2 ran between the gate's test runs (the BDN step waits on the
+shared lock and then runs on a machine the tests left hot): at default widths SignedVector read +8.2 / +7.2 and
+BoolVector, whose text did not change, +13.9 / +4.4 there; round 3, run alone, -3.1 and +2.4. The 512-bit loops are
+the same 13 instructions on base and both heads, the loop at the same offset (0x2E, no padding) as on the first head,
+which was level there in all three rounds (+1.8 / +0.6 / -0.6).
+
+**Proof.** `LaneSizesTests.NegativeLiteralsTakeTheLaneKernel` / `NegativeLiteralsMatchTheMethodBitForBit` (5165cf1b):
+four methods over sbyte and short lanes (Floor, Flip, Sink, Drop: -1, -3, -100, -128, -32000, -32768 in every
+spelling: a literal converted, a cast of a negative literal, a minus over a cast, the sign in parentheses) bit for bit
+against their `SimdMode.Off` twins at every length and hole pattern, the rows starting at the boundaries (-128, -127,
+127; -32768, -32767, 32767). `GeneratorTests.NarrowLiteralUniformsAreConstantsOfTheWalk` (5165cf1b, 30852be2): N, Q
+and P keep no uniform and no `unchecked` (`LB.Create((byte)253)` beside `LSB.Create((sbyte)(-3))`, `(sbyte)(-2)`,
+`(short)(-32768)`), U keeps -1 a uniform, Tint's 255 its one uniform. Mutation: negation ignored in `Peeled`, 249 of
+292 LaneSizes and NarrowLiteral tests failed.
+
+Gate on the final head (`$S/shapes19/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 (5,673
+passed, 17 skipped) and net11.0 (5,674 passed, 17 skipped); the vector-loop classes, TileTests, QueryFilter and
+Disable under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0`
+on both runtimes (2,322-2,358 passed each); `tools/perf/inlining.sh` of FlagLanes and VectorForms at default widths
+and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --check`: 0 problems.
+
+**Next found here:**
+
+- The same bits in two lane types are two constants: Kernel.Narrow's compare against -3 in byte lanes
+  (`LB.Create((byte)253)`) beside the arm's `LSB.Create((sbyte)(-3))` (N, Steady), one broadcast and one register
+  more than one constant read through `As`.
+- Two constants in NegativeNarrow's masked AVX2 walk are rebroadcast in the loop (`vbroadcastss [rip]`) under register
+  pressure where base's uniforms stayed in registers (32 against 31 instructions); level in the A/B.
+- An all-ones constant of 4-byte lanes (`LI.Create(-1)`, a 4-byte step's literal) would meet the same rematerialization;
+  its walks were not listed for it here.
 
 ## Runs left for the coordinator (Sonnet)
 
