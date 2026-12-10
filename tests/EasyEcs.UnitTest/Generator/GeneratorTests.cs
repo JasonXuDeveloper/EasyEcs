@@ -1061,7 +1061,8 @@ public class GeneratorTests
     // Shapes 16 and 19: a narrow literal hoisted as a uniform is a constant of the walk however it is spelled: an enum's
     // member and a switch arm's value (`(byte)2`) as Kernel.Narrow's `unchecked((byte)(0))` already were, written as the
     // narrow zero is (`(byte)0`), so a zero the step names twice is one constant; a negative one (`(sbyte)-3`, Kernel.Narrow's
-    // `unchecked((byte)(-3))`, `-(sbyte)3`, -128, -32768) as its value in the lanes' range, its sign in parentheses.
+    // `unchecked((byte)(-3))`, `-(sbyte)3`, -128, -32768) as its value in the lanes' range, its sign in parentheses; all
+    // bits set (-1) stays a uniform (lane-kernel.md "Shape 19").
     [Test]
     public void NarrowLiteralUniformsAreConstantsOfTheWalk()
     {
@@ -1072,19 +1073,22 @@ public class GeneratorTests
             + " [ForEach(SimdMode = SimdMode.Require)] static void T(ref B8 b) => b.V = b.V switch { 0 => 1, 255 => 0, < 100 => (byte)(b.V + 2), _ => (byte)(b.V - 1) };"
             + " [ForEach(SimdMode = SimdMode.Require)] static void W(ref W8 w, in B8 b, in C8 c) => w.V = b.V > c.V || w.V && c.V != 0;"
             + " [ForEach(SimdMode = SimdMode.Require)] static void N(ref S8 s) => s.V = s.V > -3 ? (sbyte)-3 : s.V;"
-            + " [ForEach(SimdMode = SimdMode.Require)] static void Q(ref S8 s) { if (s.V == -128) s.V = (sbyte)-(sbyte)1; }"
-            + " [ForEach(SimdMode = SimdMode.Require)] static void P(ref K16 k) { if (k.V < -2) k.V = (short)(-32768); } }"),
+            + " [ForEach(SimdMode = SimdMode.Require)] static void Q(ref S8 s) { if (s.V == -128) s.V = (sbyte)-(sbyte)2; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void P(ref K16 k) { if (k.V < -2) k.V = (short)(-32768); }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void U(ref S8 s) => s.V = s.V == -1 ? (sbyte)3 : s.V; }"),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"R\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        foreach (var job in new[] { "R", "T", "W", "N", "Q", "P" }) Assert.That(generated, Does.Contain($"{job}: vector (lane kernel"), generated);
+        foreach (var job in new[] { "R", "T", "W", "N", "Q", "P", "U" }) Assert.That(generated, Does.Contain($"{job}: vector (lane kernel"), generated);
         string Job(string job) => generated.Substring(generated.IndexOf($"struct {job}", System.StringComparison.Ordinal)) is var rest
             ? rest.Substring(0, rest.IndexOf("WriteMask", System.StringComparison.Ordinal)) : "";
         int Count(string text, string part) => (text.Length - text.Replace(part, "").Length) / part.Length;
         // Rage: Angry and Wary as constants, no field of the walk read in Execute
         Assert.That(Job("RJob0"), Does.Contain("LB.Create((byte)2)").And.Contain("LB.Create((byte)1)").And.Not.Contain("public byte __u"), generated);
-        // Tint: the four arms' literals constants, the zero of the comparison and of the arm one constant
-        Assert.That(Job("TJob1"), Does.Contain("LB.Create((byte)255)").And.Contain("LB.Create((byte)100)").And.Not.Contain("public byte __u"), generated);
+        // Tint: the arms' literals constants, the zero of the comparison and of the arm one constant; 255, all bits set,
+        // the one uniform
+        Assert.That(Job("TJob1"), Does.Contain("LB.Create((byte)100)").And.Not.Contain("LB.Create((byte)255)"), generated);
+        Assert.That(Count(Job("TJob1"), "public byte __u"), Is.EqualTo(1), generated);
         Assert.That(Count(Job("TJob1"), "LB.Create((byte)0)"), Is.EqualTo(1), generated);
         // Wake: the test against false and Kernel.Narrow's zero one constant, never unchecked
         Assert.That(Count(Job("WJob2"), "LB.Create((byte)0)"), Is.EqualTo(1), generated);
@@ -1094,8 +1098,10 @@ public class GeneratorTests
         foreach (var job in new[] { "NJob3", "QJob4", "PJob5" })
             Assert.That(Job(job), Does.Not.Contain(" __u").And.Not.Contain("unchecked"), generated);
         Assert.That(Job("NJob3"), Does.Contain("LB.Create((byte)253)").And.Contain("LSB.Create((sbyte)(-3))"), generated);
-        Assert.That(Job("QJob4"), Does.Contain("LB.Create((byte)128)").And.Contain("LSB.Create((sbyte)(-1))"), generated);
+        Assert.That(Job("QJob4"), Does.Contain("LB.Create((byte)128)").And.Contain("LSB.Create((sbyte)(-2))"), generated);
         Assert.That(Job("PJob5"), Does.Contain("LS.Create((short)(-32768))"), generated);
+        // all bits set (-1) stays a uniform: the JIT rematerializes an all-ones constant in the loop under AVX2 and SSE
+        Assert.That(Job("UJob6"), Does.Contain(" __u").And.Not.Contain("Create((byte)255)").And.Not.Contain("Create((sbyte)(-1))"), generated);
     }
 
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
