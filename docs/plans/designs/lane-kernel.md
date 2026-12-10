@@ -2053,12 +2053,120 @@ both runtimes; `tools/agents.sh --check`.
 
 **Next found here:**
 
-- Masked words of byte lanes cost five to six times the whole runs (BoolHolesVector 20 µs against BoolVector 3.6 µs
-  with one row in eight missing; EnumHoles the same), on the emitted loops and on the walk alike: the masked loop is
-  64-68 instructions a word at 512 bits against 12-15 for a whole vector (llvm-mca 21 cycles against 2.8 on
-  icelake-server). Find where they go (`LanesOf`, `Keep<M>`, the word's bits widened to byte lanes).
+- Masked words of byte lanes cost five to six times the whole runs: the lane mask's expansion, done in shape 17.
 - A negative narrow literal (`unchecked((sbyte)(-3))`, `(short)(-32768)`) stays a uniform: written
   `unchecked((sbyte)(-3))` it would be a constant too, once `NarrowLiteral` accepts the parenthesized sign.
+
+### Shape 17: masked words of narrow lanes (branch feat-lane-shapes-maskedwords)
+
+**The cause** (`$S/shapes17/asm/flags-base-def.asm`, Tier1 of `WakeJob2+__Lanes:Walk[Lane512<byte>, Lane512<sbyte>,
+PassingRows]`; `loopbound.sh FlagLanesBenchmark`). A masked word of byte lanes spent 43 of its 68 instructions on its
+lane mask, before any column was read. `Interleaved.Lanes8In512` (and `ILane.Rows` of 1-byte lanes, which called it at
+512 bits and had its own copy of the same arithmetic at 256 and 128, `LaneRows`) built the mask one 8-byte lane at a
+time: for each of the eight, a shift, a `movzx` and an `imul` by `0x0101010101010101` spreading byte k of the word into
+the eight bytes, then `vmovq` / `vpinsrq` / `vinserti128` / `vinserti64x4` assembling the vector, and only then the
+`vpandd; vpcmpeqb` against each lane's bit. Eight multiplies and eight inserts, all on the integer and shuffle ports,
+for one vector. The emitted loops call the same helpers (`Interleaved.Lanes8` / `Lanes8In512`, a `Maybe<T>`'s
+presence `__has`, the tail of a loop that marks rows), so RageJob0's emitted masked loop (64 instructions) and Wake's
+walk (68) paid alike. 16-bit lanes the same way (`Spread16`: four rows per multiply). The walk, `Keep<M>` and the
+runner cost what the whole runs cost; the expansion was the difference.
+
+**The form** (Core 3531818e, `Interleaved.cs`). The word is broadcast into every 8-byte lane (`vpbroadcastq`), a byte
+shuffle whose constant indices stay in their 16-byte lane gives each lane the byte of the word holding its row's bit
+(`vpshufb`, which the JIT emits for `Vector512.Shuffle` / `Vector256.Shuffle` / `Vector128.Shuffle` of in-lane
+constant indices; NEON `tbl` on ARM64), and each lane is tested against its bit (`vpandd; vpcmpeqb`). Five instructions
+a vector at every width:
+
+```
+shrx     rax, rcx, rax                 ; the word from the vector's first row
+vpbroadcastq zmm2, rax
+vpshufb  zmm2, zmm2, zmmword ptr [reloc @RWD64]   ; 8-byte lane j: byte j of the word (index 16 (j / 2) + j)
+vpandd   zmm2, zmm2, zmm1              ; 0x8040201008040201: lane i's bit i % 8
+vpcmpeqb k1, zmm2, zmm1
+```
+
+16-bit lanes take the same three steps: the eight 16-bit lanes of 16-byte lane m are rows 8m to 8m + 7, so both bytes
+of each take byte m of the word (index 17m) and the bit `1 << (j % 8)` in both bytes; the byte compare makes a lane all
+ones exactly when its row passes. `Lanes8` / `Lanes16` (the `Vector<T>` forms) are the width's form;
+`Lane256<T>.Rows` / `Lane128<T>.Rows` of 1- and 2-byte lanes call `Interleaved.Lanes8In256` ... `Lanes16In128`, so
+one implementation serves the emitted loops and the lane kernel, and `LaneRows` is gone. The indices are correct under
+`Shuffle`'s cross-lane meaning too (each names a byte of the broadcast word), so a width the hardware does not
+accelerate computes the same lanes in software. x64's baseline in .NET 10 has SSSE3 (`DOTNET_EnableSSSE3=0` leaves
+`Ssse3.IsSupported` true), so the 128-bit form is `pshufb` wherever Vector128 is accelerated. The generator does not
+change: the generated text of every job is base's byte for byte.
+
+**Asm** (`$S/shapes17/asm/`: `loopbound.sh FlagLanesBenchmark 100000 EnumHolesVector,BoolHolesVector` and
+`VectorFormsBenchmark 100000 Vector`, base e170070a against head 44ddcc3e, icelake-server cycles per iteration by
+llvm-mca; the probe of the three forms under FullOpts, `$S/shapes17/probe`):
+
+| Loop | Width | base instr. | head instr. | base cycles | head cycles |
+|---|---|---|---|---|---|
+| FlagLanes Rage, masked word (emitted loop) | zmm | 64 | 25 | 22.1 | 7.5 |
+| FlagLanes Wake, masked word (`RunMasked1`'s walk) | zmm | 68 | 29 | 21.1 | 8.1 |
+| VectorForms MaskedNarrow, masked word (walk) | zmm | 61 | 20 | 16.1 | 4.9 |
+| VectorForms MaybeNarrow, whole run (`__has` of a byte presence) | zmm | 68 | 29 | 18.5 | 6.9 |
+| VectorForms MaybeNarrow, masked word | zmm | 95 | 54 | 26.1 | 11.7 |
+| FlagLanes Rage / Wake, a 256-bit vector of a masked word | ymm | 44 / 46 | 29 / 31 | 12.0 / 10.3 | 7.1 / 6.4 |
+| VectorForms MaskedNarrow | ymm | 40 | 21 | 9.1 | 4.3 |
+| FlagLanes Rage / Wake, a 128-bit vector | xmm | 42 / 37 | 37 / 32 | 10.4 / 8.6 | 9.1 / 7.1 |
+
+A whole vector of the same jobs is 12-15 instructions (2.8-3.1 cycles), so a masked word of byte lanes now costs about
+2.5 whole vectors where it cost 7. What is left beyond the five instructions is the mask's own use: `vpmovm2b` of the
+compare's k-mask into a vector, `vptestmb; kortestq` for the kernel's "no lane passes" test (`LanesOf`), and the select
+by `vpternlogd`. `inlining.sh FlagLanesBenchmark`, `VectorFormsBenchmark` and `KernelBenchmark`, at default widths and
+`DOTNET_EnableAVX512=0`, base and head: every generated job inlined.
+
+**A/B** (`$S/shapes17/ab/ab.sh`, `cmp.py`, `cmp234.txt`; base e170070a, head 44ddcc3e; the rows whose jobs build a
+narrow lane mask, FlagLanes' whole rows and Brighten's whole runs as controls, VectorForms' 4-byte cases and Pow as
+others). The container restarted inside round 2, and the machine ran about 30 % faster after it, so round 1 (both sides
+before the restart) is read on its own, and def's round 2 was run again with both sides after it. The verdict is over
+rounds 2-4, order alternating; slower only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
+
+| Row (head / base, 100,000 rows) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| FlagLanes BoolHolesVector (Wake's masked words, walk) | faster (-24.1 / -16.6 / -21.2) | faster (-12.7 / -17.8 / -17.1) | faster (-6.6 / -9.0 / -9.2) |
+| FlagLanes EnumHolesVector (Rage's masked words, emitted loop) | faster (-18.0 / -17.0 / -17.1) | faster (-11.0 / -12.6 / -13.2) | faster (-7.4 / -7.0 / -7.0) |
+| VectorForms MaybeNarrow (a byte presence, `__has`) | faster (-47.4 / -46.9 / -46.4) | faster (-23.8 / -31.8 / -22.4) | level (-9.0 / -9.7 / -19.6, spread 14.3 %) |
+| VectorForms MaskedNarrow (masked words, walk) | faster (-19.8 / -20.5 / -22.0) | faster (-18.9 / -20.8 / -20.6) | faster (-6.9 / -8.7 / -10.3) |
+| VectorForms MarkNarrow (marked rows' tails and words) | faster (-19.9 / -21.3 / -21.6) | faster (-13.2 / -14.8 / -13.9) | level (+1.5 / -2.7 / -15.7, spread 21.6 %) |
+| Kernel BrightenHolesGenerated 100,000 | faster (-7.9 / -9.0 / -10.6) | faster (-7.0 / -9.0 / -7.2) | level (-1.4 / -1.2 / -4.8) |
+| Kernel BrightenHolesGenerated 1,000 | level (-18.6 / -4.1 / -9.9, spread 14.0 %) | faster (-10.8 / -10.6 / -9.5) | level (-3.6 / -5.2 / -8.3) |
+| Controls: FlagLanes EnumVector / BoolVector, Brighten 1,000 / 100,000, Pow | level (within -2.6 .. +2.3) | level (within -2.4 .. +6.8) | level (within -4.7 .. +6.1) |
+| VectorForms MaskedParallel / MaybeParallel (4-byte lanes, unchanged code) | level (swings to ±30 %, spread 10-30 %) | level | level |
+
+No row is slower. Round 1, before the restart, agrees at default widths (BoolHoles -25.1, MaybeNarrow -41.6,
+MarkNarrow -25.2, MaskedNarrow -19.1) and under SSE (-5.6 .. -11.9 on the changed rows); its `DOTNET_EnableAVX512=0`
+pass, head first, ran every row slower by up to 27 % (Pow, the 4-byte parallel rows, whose code did not change,
+included) and is the order effect the alternation exists for.
+
+What the wins leave: BoolHolesVector is now about 12 µs against BoolVector's 2.8. The masked word's loop is 8 cycles
+against 3 for a whole vector; the rest is `MaskedRuns`' work per word outside it (the word's presence bits read through
+the filter's lists of columns, its alive rows, the passing rows' bounds, with values spilled to the stack and reloaded
+around the inlined walk; `$S/shapes17/asm/maskedruns-wake-head-def.txt`, not yet counted per word), which every lane size pays and which
+whole runs pay once per run.
+
+**Proof.** `LaneSizesTests.RowsAreTheLanesOfTheRowsOfAWord` now checks `ILane.Rows` from every first row of the word
+(a run starts anywhere in it; it stepped by whole vectors) with the empty and the full word, and the new
+`NarrowLaneMasksAreTheRowsOfAWord` checks `Interleaved.Lanes8` / `Lanes16` alike (44ddcc3e). The jobs with holes were
+already bit for bit against their `SimdMode.Off` twins (`LaneSizesTests`, `KernelTests`, `SwitchLoopTests`,
+`StructuralLoopTests`: masked words, `Maybe<T>` of narrow lanes, marked rows). A mutation (a wrong index byte at 512 bits and a
+wrong 16-bit lane at 256) failed 12 tests of LaneSizes and KernelTests at default widths and 9 under
+`DOTNET_EnableAVX512=0`. Gate (`$S/shapes17/gate.sh`, `gate/`): Release build
+0 warnings; full suite on net10.0 (5,529 passed, 17 skipped) and net11.0 (5,530 passed, 17 skipped); the vector-loop
+classes and TileTests under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and
+`DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
+
+**Next found here:**
+
+- `MaskedRuns`' cost per masked word, now most of a masked word of byte lanes (above): every word reads its presence
+  bits through the filter's lists and its alive rows before the job runs.
+
+- The "no lane passes" test of a masked vector (`LanesOf`, `Lanes`) materializes the mask (`vpmovm2b`) and tests it
+  (`vptestmb; kortestq`); the word's own bits answer it in a scalar test of the shifted word the mask was built from.
+- At 512 bits the compare's k-mask is turned into a vector and back (`vpmovm2b`, then `vpternlogd` for the select);
+  a select by the k-mask itself (`vpblendmb`) would keep it in the mask register.
+- ARM64's form (`tbl`) is the JIT's for `Vector128.Shuffle` of constant indices and was not listed on hardware here
+  (owner-m4 runs).
 
 ## Runs left for the coordinator (Sonnet)
 
