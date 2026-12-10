@@ -1342,7 +1342,7 @@ public sealed partial class SystemGenerator
     {
         // All bits set (-1, (byte)255) stays a uniform: the JIT rematerializes an all-ones constant in the loop
         // (vpcmpeqd ymm, ymm, ymm a vector under AVX2 and SSE) where it keeps the uniform's broadcast in a register
-        // (FlagLanes' SignedVector, Steady's lean == -1: 4-6 % slower under AVX2, lane-kernel.md "Shape 19").
+        // (FlagLanes' SignedVector, Steady's lean == -1: 3.5-6.2 % slower under AVX2, lane-kernel.md "Shape 19").
         if (NarrowValue(u, out int bits) is not { } value || value == (1L << bits) - 1) return null;
         if (u.Type is "sbyte" or "short" && value >= 1L << (bits - 1)) value -= 1L << bits;
         return value < 0 ? $"({u.Type})({value})" : $"({u.Type}){value}";
