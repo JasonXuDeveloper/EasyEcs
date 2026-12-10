@@ -13,8 +13,11 @@ namespace EasyEcs.Benchmark;
 /// and itself; <c>BoolRead</c> writes a byte under a bool; <c>Calm</c> sets an enum where two bools are both false (a
 /// select under <c>~a &amp; ~b</c>, its arms swapped over <c>a | b</c> by the lane kernel), also by hand
 /// (<c>CalmHandWritten</c>: 256-bit vectors of the three columns). <c>*Holes*</c> run Enum and Bool over a second world
-/// where every eighth row lacks its <c>Fear</c> (presence holes: every word of rows is a masked word). The forms end bit
-/// for bit equal (KernelTests checks every pair of operands). Steady state allocates 0 bytes.
+/// where every eighth row lacks its <c>Fear</c> (presence holes: every word of rows is a masked word). <c>Signed</c>
+/// compares an sbyte with -1 and -3 and writes -128 (negative narrow literals: -3 and -128 constants of the walk since
+/// shape 19, -1, all bits set, a uniform),
+/// <c>SignedHoles</c> over the holes, <c>Short</c> the same over a short (-30000, -1). The forms end bit for bit equal
+/// (KernelTests and LaneSizesTests check every pair of operands). Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
 public class FlagLanesBenchmark
@@ -29,14 +32,19 @@ public class FlagLanesBenchmark
     {
         _world = new World();
         _world.Reserve<Mood, Fear, Nerve, Alert, Glow, Ease, Seen>(Rows);
-        for (int i = 0; i < Rows; i++)
-            _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
-                new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
-        _holes = new World();
-        _holes.Reserve<Mood, Fear, Nerve, Alert>(Rows);
+        _world.Reserve<Lean, Drift>(Rows);
         for (int i = 0; i < Rows; i++)
         {
-            var e = _holes.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0));
+            var e = _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
+                new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
+            e.Set(new Lean((sbyte)(i * 5)), new Drift((short)(i * 331)));
+        }
+        _holes = new World();
+        _holes.Reserve<Mood, Fear, Nerve, Alert, Lean>(Rows);
+        for (int i = 0; i < Rows; i++)
+        {
+            var e = _holes.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0),
+                new Lean((sbyte)(i * 5)));
             if (i % 8 == 3) e.Remove<Fear>(); // a presence hole of a queried component: every word a masked word
         }
         for (int i = 0; i < 10; i++)
@@ -54,6 +62,12 @@ public class FlagLanesBenchmark
             EnumHolesVector();
             BoolHolesScalar();
             BoolHolesVector();
+            SignedScalar();
+            SignedVector();
+            SignedHolesScalar();
+            SignedHolesVector();
+            ShortScalar();
+            ShortVector();
         }
     }
 
@@ -77,6 +91,12 @@ public class FlagLanesBenchmark
     [Benchmark] public void EnumHolesVector() => Flags.Rage(_holes);
     [Benchmark] public void BoolHolesScalar() => Flags.WakeScalar(_holes);
     [Benchmark] public void BoolHolesVector() => Flags.Wake(_holes);
+    [Benchmark] public void SignedScalar() => Flags.SteadyScalar(_world);
+    [Benchmark] public void SignedVector() => Flags.Steady(_world);
+    [Benchmark] public void SignedHolesScalar() => Flags.SteadyScalar(_holes);
+    [Benchmark] public void SignedHolesVector() => Flags.Steady(_holes);
+    [Benchmark] public void ShortScalar() => Flags.SettleScalar(_world);
+    [Benchmark] public void ShortVector() => Flags.Settle(_world);
 
     public enum Moods : byte { Calm, Wary, Angry }
     public record struct Mood(Moods Value) : IComponent;
@@ -86,6 +106,8 @@ public class FlagLanesBenchmark
     public record struct Glow(byte Value) : IComponent;
     public record struct Ease(Moods Value) : IComponent;
     public record struct Seen(bool Value) : IComponent;
+    public record struct Lean(sbyte Value) : IComponent;
+    public record struct Drift(short Value) : IComponent;
 }
 
 public static class Flags
@@ -137,6 +159,28 @@ public static class Flags
     {
         if (!alert.Value && !seen.Value) ease.Value = FlagLanesBenchmark.Moods.Calm;
     }
+
+    // an sbyte against -1 and -3, -128 written: -3 and -128 constants of the walk (shape 19), uniforms read in Execute
+    // before; -1, all bits set, stays a uniform (the JIT rematerializes an all-ones constant in the loop)
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Steady(ref FlagLanesBenchmark.Lean lean, in FlagLanesBenchmark.Fear fear)
+    {
+        if (lean.Value == -1) lean.Value = -128;
+        else if (lean.Value < -3) lean.Value = (sbyte)(lean.Value + (sbyte)(fear.Value & 3));
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void SteadyScalar(ref FlagLanesBenchmark.Lean lean, in FlagLanesBenchmark.Fear fear)
+    {
+        if (lean.Value == -1) lean.Value = -128;
+        else if (lean.Value < -3) lean.Value = (sbyte)(lean.Value + (sbyte)(fear.Value & 3));
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Settle(ref FlagLanesBenchmark.Drift drift) => drift.Value = drift.Value < -30000 ? (short)-1 : (short)(drift.Value - 9);
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void SettleScalar(ref FlagLanesBenchmark.Drift drift) => drift.Value = drift.Value < -30000 ? (short)-1 : (short)(drift.Value - 9);
 
     // by hand: 32 rows a 256-bit vector, the enum kept where either bool is set (Calm is 0: an and with the mask)
     [ForEach]
