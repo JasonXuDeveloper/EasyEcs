@@ -275,7 +275,9 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   the vectors' form, shape 14: the JIT folds a select of a zero only where it sees the constant, never a uniform read
   from the walk's struct nor `LF.Select`'s explicit blend, and the trees' form keeps its fused members with the zero a
   constant, since `x & mask` over a 512-bit comparison makes the mask register a vector first, `vpmovm2d`; an arm
-  of `-0f` keeps its select), a 4-byte masked word whose kept value is a cast, masks combined over
+  of `-0f` keeps its select; a narrow literal hoisted as a uniform is a constant of the walk in every spelling, shape
+  16: `unchecked((byte)(0))` and a constant's `(byte)0` read through one `Peeled`, written `(byte)0` as the narrow
+  zero is, so one value is one constant and the step's lane operations count it once, `LaneOperations`), a 4-byte masked word whose kept value is a cast, masks combined over
   interleaved fields, a masked word's reduction: lane-kernel.md,
   "feat-lane-shapes"); a component of several fields runs on the widths Interleaved has a form for
   (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 alone; x64 has no 128-bit deinterleave), and any
