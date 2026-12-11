@@ -22,6 +22,7 @@ public record struct Slant(sbyte Value) : IComponent;
 public record struct Keel(short Value) : IComponent;
 public record struct Plumb(byte Value) : IComponent;
 public record struct Shim(short Value) : IComponent;
+public record struct Flag(bool Value) : IComponent;
 
 /// <summary>
 /// Jobs of every lane size a vector holds besides 4 bytes (lane-kernel.md, "Shape 8"): byte, sbyte, ushort and short
@@ -188,6 +189,36 @@ public ref struct NegativeLiteralRows
     [ForEach(SimdMode = SimdMode.Off)] static void Flip(ref Slant s, in Plumb g) => s.Value = g.Value > 100 && s.Value != -1 ? (sbyte)-(sbyte)100 : s.Value;
     [ForEach(SimdMode = SimdMode.Off)] static void Sink(ref Keel s) { if (s.Value == -32768) s.Value = -1; else if (s.Value > (short)(-2)) s.Value = (short)(s.Value - 3); }
     [ForEach(SimdMode = SimdMode.Off)] static void Drop(ref Keel s, in Shim g) { if (g.Value < 9 || s.Value < -32000) s.Value = (short)-32768; }
+}
+
+/// <summary>
+/// Bool columns written from masks combined (lane-kernel.md, "Shape 21"): at 512 bits a column the step writes once and
+/// reads only in that write's masks is its bytes, the masks a tree of fused selects of 1 and 0 (Wake, Stir); a column
+/// read after its write keeps the masks and the emitted loops (Echo). Each walks apart (FusionMode.Off).
+/// </summary>
+[EcsSystem]
+public ref struct BoolLaneSystem
+{
+    [ForEach(FusionMode = FusionMode.Off)] static void Wake(ref Flag f, in Hue h, in Dim d) => f.Value = h.Value > d.Value || f.Value && d.Value != 0;
+    [ForEach(FusionMode = FusionMode.Off)] static void Stir(ref Flag f, in Hue h, in Dim d) => f.Value = !f.Value && h.Value < 9 || d.Value == 4;
+    [ForEach(FusionMode = FusionMode.Off)] static void Echo(ref Flag f, ref Hue h, in Dim d)
+    {
+        f.Value = d.Value > 3 && h.Value != 5;
+        if (f.Value) h.Value = (byte)(h.Value + 1);
+    }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct BoolLaneRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Wake(ref Flag f, in Hue h, in Dim d) => f.Value = h.Value > d.Value || f.Value && d.Value != 0;
+    [ForEach(SimdMode = SimdMode.Off)] static void Stir(ref Flag f, in Hue h, in Dim d) => f.Value = !f.Value && h.Value < 9 || d.Value == 4;
+    [ForEach(SimdMode = SimdMode.Off)] static void Echo(ref Flag f, ref Hue h, in Dim d)
+    {
+        f.Value = d.Value > 3 && h.Value != 5;
+        if (f.Value) h.Value = (byte)(h.Value + 1);
+    }
 }
 
 /// <summary>
@@ -389,6 +420,61 @@ public class LaneSizesTests
                     }
                 }
             }
+        }
+    }
+
+    [Test]
+    public void BoolsWrittenFromMasksTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<BoolLaneSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(3), string.Join("\n", loops));
+        Assert.That(loops[..2], Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
+        Assert.That(loops[2], Does.StartWith("Echo: vector (Vector512 or Vector<byte>)"), string.Join("\n", loops));
+    }
+
+    // Small values beside each other (Hue against Dim, Dim at 0 and 4), every hole pattern (Dim removed or disabled: the
+    // words masked), the flags as the rows leave them for three rounds.
+    [TestCaseSource(nameof(Lengths))]
+    public void BoolsWrittenFromMasksMatchTheMethodBitForBit(int count)
+    {
+        foreach (var holes in Enum.GetValues<HolePattern>())
+        {
+            using World vector = Make(), scalar = Make();
+            vector.AddSystem<BoolLaneSystem>();
+            scalar.AddSystem<BoolLaneRows>();
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(Text(vector), Is.EqualTo(Text(scalar)), $"{count} rows, holes {holes}, round {round}");
+            }
+
+            World Make()
+            {
+                var world = new World();
+                var random = new Random(count);
+                world.Reserve<Flag, Hue, Dim>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    var e = world.CreateEntity(new Flag(random.Next(2) == 0), new Hue((byte)random.Next(12)), new Dim((byte)(random.Next(3) == 0 ? 0 : random.Next(12))));
+                    if (IsHole(holes, i, count))
+                    {
+                        if (i % 2 == 0) e.Remove<Dim>();
+                        else e.Disable<Dim>();
+                    }
+                }
+                return world;
+            }
+        }
+
+        static string Text(World world)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var e in world.Entities)
+                text.Append(System.Runtime.CompilerServices.Unsafe.BitCast<bool, byte>(e.Read<Flag>().Value)).Append(',').Append(e.Read<Hue>().Value).Append(';');
+            return text.ToString();
         }
     }
 
