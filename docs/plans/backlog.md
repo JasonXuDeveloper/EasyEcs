@@ -516,8 +516,23 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (`$S/shapes20/gate.sh`: Release build 0 warnings; full suite net10.0 / net11.0 5,675 passed each; the vector
       classes under the four settings on both runtimes; inlining.sh of FlagLanes, VectorForms and Kernel at default and
       `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 20").
-      **Next:** from shape 20: a method's masks combined (Wake's three compares) are vectors at 512 bits
-      (`vpmovm2b` x3, `vpandnd`, `vpord`) where `kandnq` / `korq` and one `vpmovm2b` would do; selects of a mask used
+      **Shape 21, a bool column written from masks combined, its bytes at 512 bits** (branch
+      `feat-lane-shapes-kmask-combine`; Generator 050f33cb, tests 56ed4dbc; not merged): the cause was the kernel holding
+      a bool column as a mask (load a compare, store its negation): its read, Keep's old value and the store were
+      vectors, so Wake's three compares left their k registers (`vpmovm2b` x3, `vpandnd`, `vpord`, `vpsubb`); the k
+      combination alone (`kandq` / `korq` through bare vectors) saved one instruction in the probe. In the 512-bit
+      `Trees` step such a column is its bytes (`SystemGenerator.BoolBytes`): the masks `Select(m, 1, 0)`, which
+      `SelectTrees` writes as fused blends under one k register each, kept against the loaded bytes. Wake's 512-bit
+      masked walk 29 to 22 instructions, no `vpmovm2b` (llvm-mca 6.4 to 5.1 cycles); the 256 / 128-bit walks keep the
+      masks (Wake's 256-bit loop the same). A/B (`$S/shapes21/ab/cmp.txt`, three rounds at the three settings): every
+      row level, 0 B (Wake's whole run -4.9 / -18.0 / -5.5 at default widths, inside its spread). Gate green
+      (`$S/shapes21/gate.sh`: Release build 0 warnings; full suite net10.0 5,820 / net11.0 5,819 passed; the vector
+      classes under the four settings on both runtimes; inlining.sh of FlagLanes, VectorForms and Kernel at default and
+      `DOTNET_EnableAVX512=0`; agents.sh)
+      (lane-kernel.md "Shape 21").
+      **Next:** from shape 21: the k combination as bytes (`kandq` / `korq`, the probe's K9) one instruction under the
+      select tree, through a bare-vector 512-bit path; a bool read again after its write keeps the mask form; unsigned
+      256-bit compares with AVX512VL through `vpmovm2b` (NegativeNarrow, Brighten), not measured; selects of a mask used
       twice (shape 13) meet the same `vpmovm2b`, not listed; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
       `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
       against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
