@@ -1288,18 +1288,21 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
 /// The passing rows of one table for a walk over its words (a masked pass's <c>MaskedRuns</c>), set up once per table
 /// or chunk: where one presence column alone decides (<see cref="RowFilter.Decider"/>), each word is that column's
 /// word (inverted for an excluded one), one load, and the runs of words that all pass or none are found 4 words per
-/// compare; otherwise <see cref="RowFilter.Word"/> and <see cref="RowFilter.NextPassing"/>. Read per word, the filter's
+/// compare; otherwise <see cref="RowFilter.Word"/> and <see cref="RowFilter.NextWord"/>. Read per word, the filter's
 /// lists of columns cost a masked word of byte lanes more than its vector (FlagLanesBenchmark.BoolHolesVector; plans
 /// and archetypes are classes, so the JIT reloads them after every call of the job).
 /// </summary>
 internal readonly unsafe struct RowWords
 {
     // Two scalars only: the walk passes the filter and the table to the fallbacks, so no copy of the table keeps one
-    // more register live across the job's inlined row loop (a spill per row in KernelBenchmark.RigHolesGenerated).
+    // more register live across the job's inlined row loop (a spill per row in KernelBenchmark.RigHolesGenerated). The
+    // filter comes by reference: taken by value, its two fields held two of the five registers a call keeps (System V)
+    // through the whole walk, and the members stored a copy of it per word for the fallback's call (lane-kernel.md
+    // "Shape 22").
     private readonly ulong* _decider;
     private readonly ulong _flip; // all ones when the deciding column is excluded
 
-    public RowWords(RowFilter rows, Archetype archetype)
+    public RowWords(in RowFilter rows, Archetype archetype)
     {
         _decider = rows.Decider(archetype, out bool excluded);
         _flip = excluded ? ulong.MaxValue : 0;
@@ -1307,18 +1310,23 @@ internal readonly unsafe struct RowWords
 
     /// <summary>Rows <c>64 * word</c> .. <c>64 * word + 63</c> that pass (<see cref="RowFilter.Word"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ulong Word(RowFilter rows, Archetype archetype, int word) =>
+    public ulong Word(in RowFilter rows, Archetype archetype, int word) =>
         _decider != null ? _decider[word] ^ _flip : rows.Word(archetype, word);
 
     /// <summary><see cref="RowFilter.NextWord"/>: the first word at or after <paramref name="word"/> a tick test lets through.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int NextWord(RowFilter rows, Archetype archetype, int word, int words) =>
+    public int NextWord(in RowFilter rows, Archetype archetype, int word, int words) =>
         _decider != null ? word : rows.NextWord(archetype, word, words);
 
-    /// <summary><see cref="RowFilter.NextPassing"/>: the first word at or after <paramref name="word"/> that may have a passing row.</summary>
+    /// <summary>
+    /// The first word at or after <paramref name="word"/> that may have a passing row, after a word with none: the
+    /// deciding column's next word with one (<see cref="RowFilter.NextPassing"/>), else the next word a tick test lets
+    /// through (<see cref="RowFilter.NextWord"/>, which is <paramref name="word"/> for a plan without one). A walk asks
+    /// only after a word without a passing row, so its words that pass pay no tick skip of their own.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int NextPassing(RowFilter rows, Archetype archetype, int word, int words) =>
-        _decider == null || word >= words ? rows.NextPassing(archetype, word, words) : RowFilter.FirstExcept(_decider, word, words, _flip);
+    public int NextPassing(in RowFilter rows, Archetype archetype, int word, int words) =>
+        _decider == null ? rows.NextWord(archetype, word, words) : word >= words ? word : RowFilter.FirstExcept(_decider, word, words, _flip);
 
     /// <summary>
     /// The first word at or after <paramref name="word"/> (below <paramref name="words"/>, whole words of rows) whose
