@@ -144,6 +144,23 @@ public static partial class Interleaved
         _ => Lanes8In512(rows, first).AsVector(),
     };
 
+    /// <summary>
+    /// The lane mask of the <c>Vector512&lt;T&gt;.Count</c> rows from <paramref name="first"/> by the size of
+    /// <typeparamref name="T"/> (<see cref="Lanes8In512"/>, <see cref="Lanes16In512"/>, <see cref="Lanes32In512"/>,
+    /// <see cref="Lanes64In512"/>): the lane kernel's 512-bit passing lanes (<c>Lane512&lt;T&gt;.Rows</c>, <c>Keep</c>).
+    /// A bare vector, so that a select taking it in its own expression keeps the compare in a mask register and blends
+    /// by it (<c>vpcmpeqb k1; vpblendmb {k1}</c>). Wrapped in a lane struct, even one built in the same expression, the
+    /// JIT gives the mask a temporary, and on x64 a temporary holding a mask is a vector: <c>vpmovm2b</c> out of the mask
+    /// register, then <c>vpternlogd</c> for the select (lane-kernel.md, "Shape 20"). The sizes are conditionals the JIT
+    /// folds by <typeparamref name="T"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<T> LanesIn512<T>(ulong rows, int first) where T : unmanaged =>
+        Unsafe.SizeOf<T>() == 1 ? Lanes8In512(rows, first).As<sbyte, T>()
+        : Unsafe.SizeOf<T>() == 2 ? Lanes16In512(rows, first).As<short, T>()
+        : Unsafe.SizeOf<T>() == 4 ? Lanes32In512(rows, first).As<int, T>()
+        : Lanes64In512(rows, first).As<long, T>();
+
     // The lane masks of narrow lanes (Lanes8In512 ... Lanes16In128). The word is broadcast into every 8-byte lane, a
     // byte shuffle within each 16-byte lane (PSHUFB / VPSHUFB, NEON TBL; constant indices that stay in their 16-byte
     // lane, so the JIT emits the one in-lane instruction) gives each lane the byte of the word holding its row's bit, and

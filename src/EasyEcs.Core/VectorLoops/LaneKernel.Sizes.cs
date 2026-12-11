@@ -108,13 +108,7 @@ public partial struct Lane512<T>
 {
 #pragma warning disable CS1591
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Lane512<T> Rows(ulong rows, int first) => Unsafe.SizeOf<T>() switch
-    {
-        1 => new(Interleaved.Lanes8In512(rows, first).As<sbyte, T>()),
-        2 => new(Interleaved.Lanes16In512(rows, first).As<short, T>()),
-        4 => new(Interleaved.Lanes32In512(rows, first).As<int, T>()),
-        _ => new(Interleaved.Lanes64In512(rows, first).As<long, T>()),
-    };
+    public static Lane512<T> Rows(ulong rows, int first) => new(Interleaved.LanesIn512<T>(rows, first));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddSaturate(Lane512<T> a, Lane512<T> b) => new(Vector512.AddSaturate(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> SubtractSaturate(Lane512<T> a, Lane512<T> b) => new(Vector512.SubtractSaturate(a.V, b.V));

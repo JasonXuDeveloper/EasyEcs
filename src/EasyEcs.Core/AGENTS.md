@@ -394,7 +394,9 @@ VectorLoops/StreamingStores.cs  the non-temporal stores of generated vector loop
                                 AVX) and Copy (four pages at a time around the caches), taken by Capture / Restore through
                                 Archetype.CopyBlock (a resize keeps memmove: its allocation outweighs the copy)
 VectorLoops/Interleaved.cs      the deinterleaving loads / interleaving stores of generated vector loops over components
-                                of 2 to 4 fields of one lane type, and the lane masks of the passing rows of a word;
+                                of 2 to 4 fields of one lane type, and the lane masks of the passing rows of a word
+                                (LanesIn512: the 512-bit one by T's size, a bare vector so that a select taking it keeps
+                                the compare in a mask register, lane-kernel.md "Shape 20");
                                 Select: the select of a generated Vector<T> / Vector128 loop with one select (three
                                 bitwise operations on x64 without AVX, where SSE4.1's blend pins its mask to XMM0; else
                                 ConditionalSelect);
@@ -420,7 +422,7 @@ VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/pla
                                 AddWherePassing the same under a Maybe<T>'s presence bits; Select of float lanes a
                                 blend by sign bits at 256 and 128 bits (BLENDVPS with AVX), MinConstant /
                                 MaxConstant x86's minps / maxps with a constant's broadcast first; WidenLower / WidenUpper: int
-                                lanes into long ones; Keep<M>: a masked word's write; Indices: each lane's index, a kept row's
+                                lanes into long ones; Keep<M>: a masked word's write, at 512 bits by its lane mask built in the call; Indices: each lane's index, a kept row's
                                 rows),
                                 ILaneWalk4 (a job's walk over one width of its float and int lanes, and the long lanes a reduction
                                 widens into, written once: its uniforms, constants and accumulators before its loop, the JIT not

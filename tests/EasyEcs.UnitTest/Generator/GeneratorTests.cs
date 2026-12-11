@@ -814,20 +814,20 @@ public class GeneratorTests
     // walk per form (shape 6), unless a comparison stands at two leaves of the tree; a float >= (not the negation of a <
     // where a lane is NaN) keeps the emitted loops (lane-kernel.md, shapes 4 and 6). A Maybe's presence is the fused
     // member over the vector's presence bits, a sum where it is present the masked add.
-    [TestCase("[ForEach] static void A(ref P p) => p.V = p.V > 0 ? p.V - 1 : 30;", "LI.Keep<M>(pass, LI.SelectGreaterThan(__c1_0, __k0, __c1_0 - __k1, __k2), __c1_0);")]
-    [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V < h.V ? 0f : f.V;", "LF.Keep<M>(passF, LF.SelectGreaterThan(__c2_0, __c1_0, __k0, __c1_0), __c1_0);")]
-    [TestCase("[ForEach] static void A(ref P p, in Q q) { if (p.V != q.V) p.V = q.V; }", "__c1_0 = LI.Keep<M>(pass, LI.SelectEqual(__c1_0, __c2_0, __c1_0, __c2_0), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref P p) => p.V = p.V > 0 ? p.V - 1 : 30;", "LI.Keep<M>(pass, word, i, LI.SelectGreaterThan(__c1_0, __k0, __c1_0 - __k1, __k2), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V < h.V ? 0f : f.V;", "LF.Keep<M>(passF, word, i, LF.SelectGreaterThan(__c2_0, __c1_0, __k0, __c1_0), __c1_0);")]
+    [TestCase("[ForEach] static void A(ref P p, in Q q) { if (p.V != q.V) p.V = q.V; }", "__c1_0 = LI.Keep<M>(pass, word, i, LI.SelectEqual(__c1_0, __c2_0, __c1_0, __c2_0), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, ref F f) { p.V--; if (p.V <= 0) { p.V = 3; f.V *= 0.5f; } }", "__c2_0 = LI.As<LF, float>(LI.SelectGreaterThan(__m0o0, __k1, LF.As<LI, int>(__c2_0), LF.As<LI, int>(__c2_0 * __k3)));")]
     [TestCase("[ForEach] static void A(ref P p, ref F f) { if (p.V <= 0) { p.V = 100; f.V += 1f; } }", "var __m0o0 = __c1_0;\n                    __c1_0 = LI.SelectGreaterThan(__m0o0, __k0, __c1_0, __k1);")]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = System.Math.Max(System.Math.Min(f.V + h.V, 10f), -10f);", "LF.MaxConstant(LF.MinConstant(__c1_0 + __c2_0, __k0), __k1)")]
     [TestCase("[ForEach] static void A(ref F f) => f.V = System.MathF.Sqrt(f.V);", "LF.Sqrt(__c1_0)")]
     [TestCase("[ForEach] static void A(ref F f, in H h) { if (f.V < 0f || f.V > 10f) f.V = h.V; }",
-        "__c1_0 = LF.Keep<M>(passF, LF.SelectGreaterThan(__k0, __c1_0, __c2_0, LF.SelectGreaterThan(__c1_0, __k1, __c2_0, __c1_0)), __c1_0);")]
+        "__c1_0 = LF.Keep<M>(passF, word, i, LF.SelectGreaterThan(__k0, __c1_0, __c2_0, LF.SelectGreaterThan(__c1_0, __k1, __c2_0, __c1_0)), __c1_0);")]
     [TestCase("[ForEach] static void A(ref F f, in H h) { bool hot = f.V > 1f; bool slow = h.V > 2f; if (hot && !slow) f.V = h.V * 2f; }",
-        "LF.Keep<M>(passF, LF.SelectGreaterThan(__c1_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, __c1_0, __c2_0 * __k1), __c1_0), __c1_0);")]
+        "LF.Keep<M>(passF, word, i, LF.SelectGreaterThan(__c1_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, __c1_0, __c2_0 * __k1), __c1_0), __c1_0);")]
     [TestCase("[ForEach] static void A(ref F f, in H h) { bool hot = f.V > 1f || f.V < -1f; if (hot && h.V > 0f) f.V = 0f; else if (!hot) f.V = h.V; }", null)]
     [TestCase("[ForEach] static void A(ref F f, ReadOnlyMaybe<H> h) => f.V = h.HasValue ? f.V * h.Value.V : f.V * 0.5f;",
-        "LF.Keep<M>(passF, LF.SelectPassing(m1.Present(i), __c1_0 * __q1_0, __c1_0 * __k0), __c1_0);")]
+        "LF.Keep<M>(passF, word, i, LF.SelectPassing(m1.Present(i), __c1_0 * __q1_0, __c1_0 * __k0), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, ReadOnlyMaybe<Q> q) { if (q.HasValue) p.V += 3; }", "LI.AddWherePassing(__c1_0, __k0, m1.Present(i))")]
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = f.V >= h.V ? 0f : f.V;", null)]
     public void ASelectUnderOneComparisonIsTheFusedMember(string members, string step)
@@ -1209,9 +1209,9 @@ public class GeneratorTests
     // (shape 6; lane-kernel.md): a guard and-ed in is a select inside its arm's, the default first and a label of two
     // values (an |) two selects; a masked word keeps the select by its passing lanes.
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = h.V switch { < 0 => 0, > 10 when f.V > 1 => 1, _ => f.V };",
-        "__c1_0 = LF.Keep<M>(passF, LF.SelectGreaterThan(__k0, __c2_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, LF.SelectGreaterThan(__c1_0, __k2, __k2, __c1_0), __c1_0)), __c1_0);")]
+        "__c1_0 = LF.Keep<M>(passF, word, i, LF.SelectGreaterThan(__k0, __c2_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, LF.SelectGreaterThan(__c1_0, __k2, __k2, __c1_0), __c1_0)), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, in Q q) { switch (q.V) { default: p.V++; break; case 1: case 2: p.V = 0; break; } }",
-        "__c1_0 = LI.Keep<M>(pass, LI.SelectEqual(__c2_0, __k0, __k1, LI.SelectEqual(__c2_0, __k2, __k1, __c1_0 + __k0)), __c1_0);",
+        "__c1_0 = LI.Keep<M>(pass, word, i, LI.SelectEqual(__c2_0, __k0, __k1, LI.SelectEqual(__c2_0, __k2, __k1, __c1_0 + __k0)), __c1_0);",
         "__LaneKernel.Forms<__Lanes, LF, LI, LL, M>(ref this, i, end, word);")]
     public void ASwitchIsMasksOfItsArms(string method, params string[] lines)
     {

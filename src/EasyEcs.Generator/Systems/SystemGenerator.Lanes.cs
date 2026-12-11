@@ -392,9 +392,10 @@ public sealed partial class SystemGenerator
         text = Compared(text, columns, uniforms, optionals, presence, trees, maskType, out combined);
         if (Regex.IsMatch(text, @"\b__has\d+\b")) return null; // a presence mask the fused members did not take (used twice, combined)
         text = OptionalLoad.Replace(text, m => $"{Lane(optionals.FirstOrDefault(o => o.Index == int.Parse(m.Groups[1].Value)).Lane ?? "")}.Load(ref __r{m.Groups[1].Value}, i & __z{m.Groups[1].Value})");
-        // a masked word's write: kept by the passing lanes, the walk's pass (its masks' lanes) or its cast (passF, passB, ...)
+        // a masked word's write: kept by the passing lanes, the walk's pass (its masks' lanes) or its cast (passF, passB, ...),
+        // and the word's rows from i, from which 512 bits build the lane mask in the call (a mask register: ILane.Keep, shape 20)
         text = PassSelect.Replace(text, m => m.Groups[1].Success
-            ? $"{LaneOf(m.Groups[2].Value)}.Keep<M>(pass{LaneOf(m.Groups[2].Value).Substring(1)}, " : $"{LaneOf(maskType)}.Keep<M>(pass, ");
+            ? $"{LaneOf(m.Groups[2].Value)}.Keep<M>(pass{LaneOf(m.Groups[2].Value).Substring(1)}, word, i, " : $"{LaneOf(maskType)}.Keep<M>(pass, word, i, ");
         text = LaneLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i)");
         // a row's value spread over its n lanes beside whole values (shape 12): LoadRows, its index vector a constant of the walk
         text = RowsLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.LoadRows(ref e{m.Groups[1].Value}, i, {m.Groups[2].Value}, {Column(m.Groups[1].Value)}.Spread({m.Groups[2].Value}))");
@@ -1450,10 +1451,10 @@ public sealed partial class SystemGenerator
     private static readonly Regex StepTokens = new(
         @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
-        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|word|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>
-    /// A masked step's text with each <c>Keep&lt;M&gt;(pass, value, old)</c> as its value: the whole run's. With
+    /// A masked step's text with each <c>Keep&lt;M&gt;(pass, word, i, value, old)</c> as its value: the whole run's. With
     /// <paramref name="typeArguments"/> (lanes of another size than 4) a type argument list's commas
     /// (<c>LUS.As&lt;LS, short&gt;(x)</c>) are not Keep's; over 4-byte lanes they still are, so a masked word whose kept
     /// value is a cast keeps its loops there (Grade's: its masked walk spilled its constants under SSE and its Widths
@@ -1477,8 +1478,8 @@ public sealed partial class SystemGenerator
                     case '>' when angles > 0: angles--; break;
                     case ',' when depth == 1 && angles == 0: commas.Add(k); break;
                 }
-            if (close < 0 || commas.Count != 2) return "";
-            text = text.Substring(0, start) + text.Substring(commas[0] + 2, commas[1] - commas[0] - 2) + text.Substring(close + 1);
+            if (close < 0 || commas.Count != 4) return "";
+            text = text.Substring(0, start) + text.Substring(commas[2] + 2, commas[3] - commas[2] - 2) + text.Substring(close + 1);
         }
         return text;
     }

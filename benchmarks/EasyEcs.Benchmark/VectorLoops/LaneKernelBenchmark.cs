@@ -334,12 +334,12 @@ internal static class TypedJobs
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Step<LF, LI, M>(nint i, LI pass, LF passF) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode
+        public void Step<LF, LI, M>(nint i, ulong word, LI pass, LF passF) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode
         {
             ref float e1 = ref Unsafe.As<Heat, float>(ref r1);
             var c1 = LF.Load(ref e1, i);
             var c2 = LF.Load(ref Unsafe.As<Speed, float>(ref r2), i);
-            c1 = LF.Keep<M>(passF, c1 + c2 * LF.Create(0.033333335f), c1);
+            c1 = LF.Keep<M>(passF, word, i, c1 + c2 * LF.Create(0.033333335f), c1);
             LF.Store(c1, ref e1, i);
         }
 
@@ -381,16 +381,16 @@ internal static class TypedJobs
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Step<LF, LI, M>(nint i, LI pass, LF passF) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode
+        public void Step<LF, LI, M>(nint i, ulong word, LI pass, LF passF) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode
         {
             ref float e1 = ref Unsafe.As<Heat, float>(ref r1), e2 = ref Unsafe.As<Speed, float>(ref r2);
             var c1 = LF.Load(ref e1, i);
             var c2 = LF.Load(ref e2, i);
             var c3 = LF.Load(ref Unsafe.As<Mass, float>(ref r3), i);
             var l0 = c1 * LF.Create(0.5f) - c3 * LF.Create(u3);
-            c2 = LF.Keep<M>(passF, LF.Max(LF.Min(c2 + l0 - LF.Create(0.25f), LF.Create(10f)), LF.Create(-10f)), c2);
+            c2 = LF.Keep<M>(passF, word, i, LF.Max(LF.Min(c2 + l0 - LF.Create(0.25f), LF.Create(10f)), LF.Create(-10f)), c2);
             var m6 = LF.GreaterThan(c1, LF.Create(100f));
-            c1 = LF.Keep<M>(passF, LF.Select(m6, LF.Create(100f), c1 + c2 * LF.Create(0.125f)), c1);
+            c1 = LF.Keep<M>(passF, word, i, LF.Select(m6, LF.Create(100f), c1 + c2 * LF.Create(0.125f)), c1);
             LF.Store(c1, ref e1, i);
             LF.Store(c2, ref e2, i);
         }
@@ -435,10 +435,10 @@ internal static class TypedJobs
             {
                 if (!LaneKernel.Lanes<LI, M>(pass, i, out var p)) continue;
                 var c1 = LI.Load(ref e1, i);
-                a0 = LI.Keep<M>(p, a0 + k0, a0);
-                a1s = LI.Keep<M>(p, LI.AddWhereEqual(a1s, c1, c1 & k0, k1), a1s);
-                a2 = LI.Keep<M>(p, LI.Min(a2, c1), a2);
-                a3 = LI.Keep<M>(p, LI.Max(a3, c1), a3);
+                a0 = LI.Keep<M>(p, pass, i, a0 + k0, a0);
+                a1s = LI.Keep<M>(p, pass, i, LI.AddWhereEqual(a1s, c1, c1 & k0, k1), a1s);
+                a2 = LI.Keep<M>(p, pass, i, LI.Min(a2, c1), a2);
+                a3 = LI.Keep<M>(p, pass, i, LI.Max(a3, c1), a3);
             }
             a1.Value.Count = unchecked(a1.Value.Count + LI.Sum(a0));
             a1.Value.Sum = unchecked(a1.Value.Sum + LI.Sum(a1s));
@@ -502,8 +502,8 @@ internal static class WalkJobs
                 var c2 = LF.Load(ref e2, i);
                 var c3 = LF.Load(ref e3, i);
                 var l0 = c1 * LF.Create(0.5f) - c3 * u2;
-                c2 = LF.Keep<M>(LI.As<LF, float>(p), LF.Max(LF.Min(c2 + l0 - LF.Create(0.25f), 10f), -10f), c2);
-                c1 = LF.Keep<M>(LI.As<LF, float>(p), LF.SelectGreaterThan(c1, LF.Create(100f), LF.Create(100f), c1 + c2 * LF.Create(0.125f)), c1);
+                c2 = LF.Keep<M>(LI.As<LF, float>(p), pass, i, LF.Max(LF.Min(c2 + l0 - LF.Create(0.25f), 10f), -10f), c2);
+                c1 = LF.Keep<M>(LI.As<LF, float>(p), pass, i, LF.SelectGreaterThan(c1, LF.Create(100f), LF.Create(100f), c1 + c2 * LF.Create(0.125f)), c1);
                 LF.Store(c1, ref e1, i);
                 LF.Store(c2, ref e2, i);
             }
