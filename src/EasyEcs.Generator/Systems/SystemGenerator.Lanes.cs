@@ -448,9 +448,9 @@ public sealed partial class SystemGenerator
     /// comparison, its store the mask's negation), and a mask in a lane struct is a vector, so each comparison of the
     /// combination left its mask register (<c>vpmovm2b</c>) to be combined by <c>vpandnd</c> / <c>vpord</c>, the old value
     /// kept a vector and the store negated it. As bytes the column's read in the masks is a comparison of its load like
-    /// any other leaf, the write kept against the loaded bytes, the store the bytes (Wake's walk 22 instructions to 18,
-    /// lane-kernel.md "Shape 21"). Only a column read in the masks of its one write before it (its load, the write, the
-    /// store); the other widths keep the masks as vectors (<see cref="WithVectors"/>), where a tree costs a blend a leaf.
+    /// any other leaf, the write kept against the loaded bytes, the store the bytes (Wake's 512-bit walk 29 instructions
+    /// to 22, lane-kernel.md "Shape 21"). Only a column read in the masks of its one write before it (its load, the write,
+    /// the store); the other widths keep the masks as vectors (<see cref="WithVectors"/>), where a tree costs a blend a leaf.
     /// </summary>
     private static string BoolBytes(string text)
     {
