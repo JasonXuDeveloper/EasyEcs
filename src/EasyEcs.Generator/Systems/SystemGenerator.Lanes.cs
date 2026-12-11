@@ -225,6 +225,10 @@ public sealed partial class SystemGenerator
         fold = LaneSum.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane) ? $"{lane}.Sum({m.Groups[1].Value})" : m.Value);
         fold = LaneElement.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane) ? $"{lane}.Element({m.Groups[1].Value}, {m.Groups[2].Value})" : m.Value);
         fold = LaneCount.Replace(fold, m => LaneOf(m.Groups[1].Value) is { Length: > 0 } lane ? lane + ".Count" : m.Value);
+        // a kept row's best lane: the member of its key's lanes, the rows' int lanes as those lanes' bits
+        fold = KeptFold.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane)
+            ? $"{lane}.KeptRow({m.Groups[1].Value}, {(lane == "LI" ? m.Groups[2].Value : $"LI.As<{lane}, {TypeOfLane(lane)}>({m.Groups[2].Value})")}, "
+            : m.Value);
         if (fold.IndexOf('\u0001') >= 0 || FoldTokens.Replace(fold, " ").Trim().Length > 0
             || ReductionTokens.Replace(prologue.ToString(), " ").Trim().Length > 0) return null;
         return (prologue.ToString(), fold, Target.Matches(fold).Cast<Match>().Select(m => m.Value).Distinct().ToList(), kept);
@@ -271,6 +275,9 @@ public sealed partial class SystemGenerator
 
     private static readonly Regex LaneSum = new(Regex.Escape(Kernel.V) + @"\.Sum\((__a\d+_\d+(?:_\d+)?)\)");
     private static readonly Regex LaneElement = new(@"\b(__a\d+_\d+(?:_\d+)?)\[([^\[\]]+)\]");
+    /// <summary>A kept row's fold (Kernel's: <c>LaneKernel.KeptRow(__a2_0, __a2_1, true, out float __key)</c>): its key's and rows' accumulators.</summary>
+    private static readonly Regex KeptFold = new(@"\bglobal::EasyEcs\.LaneKernel\.KeptRow\((__a\d+_\d+), (__a\d+_\d+), ");
+
     private static readonly Regex LaneCount = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.Count");
 
     /// <summary>The partial results a fold writes: a run's <c>Reduce&lt;T&gt;</c> local, a singleton's running total.</summary>
@@ -285,7 +292,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a fold may name: types, the lane folds and their loop, the accumulators, the partial results and their fields.</summary>
     private static readonly Regex FoldTokens = new(
-        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|Element|Count)\b|\b__(?:a\d+(?:_\d+)*|j|v|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:for|if|var|int|long|uint|ulong|float|double|unchecked|default)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
+        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|Element|Count|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|j|v|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:for|if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
 
     /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
     private static readonly Regex HolderWrite = new(@"(?<![\w.])l(\d+)\.Value\.\w+ = entities\[__best\](?:\.Id)?;");
@@ -1545,7 +1552,16 @@ public sealed partial class SystemGenerator
         if (step.Fold.Length > 0) walk.Append("if (i >= end) return;\n").Append(step.Prologue);
         foreach (var u in uniforms) walk.Append($"var {u.Name} = {LaneOf(u.Type)}.Create(this.{u.Name});\n");
         for (int k = 0; k < constants.Count; k++) walk.Append($"var __k{k} = {constants[k]};\n");
-        walk.Append(PairedLoop(step));
+        // a kept row's row: a running vector of each lane's row, stepped by the lanes' count after each vector, where a
+        // broadcast of i plus the lanes' indices cost each vector a broadcast from a register (lane-kernel.md, "Shape 23")
+        string? rowStart = step.Kept != null && KeptRow.Match(text) is { Success: true } row ? row.Value : null;
+        if (rowStart != null)
+        {
+            text = text.Replace(rowStart, "__row");
+            walk.Append($"var __rowStep = LI.Create({Driving(step.Size)}.Count);\n");
+        }
+        string paired = PairedLoop(step with { Text = text }, rowStart);
+        walk.Append(paired.Length > 0 || rowStart == null ? paired : $"var __row = {rowStart};\n");
         walk.Append($"for (; i < end; i += {Driving(step.Size)}.Count)\n{{\n");
         if (masked && step.Size == 4)
         {
@@ -1565,6 +1581,7 @@ public sealed partial class SystemGenerator
             }
         }
         foreach (var line in text.Split('\n')) if (line.Length > 0) walk.Append("    ").Append(line).Append('\n');
+        if (rowStart != null) walk.Append("    __row += __rowStep;\n");
         walk.Append("}\n").Append(FoldText(step));
         return walk.ToString();
     }
@@ -1640,29 +1657,35 @@ public sealed partial class SystemGenerator
     /// a float sum's lanes add in the same order. The chain of a float add (3-4 cycles a vector) halves; the vector left
     /// runs the loop of one.
     /// </summary>
-    private static string PairedLoop(LaneStep step)
+    private static string PairedLoop(LaneStep step, string? rowStart = null)
     {
-        static string Indented(string text) => string.Concat(text.Split('\n').Where(l => l.Length > 0).Select(l => "        " + l + "\n"));
+        static string Indented(string text, string indent) => string.Concat(text.Split('\n').Where(l => l.Length > 0).Select(l => indent + l + "\n"));
         if (!step.Paired || step.Chains is not { Count: > 0 } chains) return "";
         var paired = new StringBuilder();
-        if (step.Kept != null)
+        if (step.Kept != null && rowStart != null)
         {
             // a kept row: the second set walks the run's first half at i, the first set its second half at __h, then the
-            // tail in the walk's loop, so the sets' rows stay in order for KeptCombine
-            string earlier = step.Text, later = Regex.Replace(step.Text, @"\bi\b", "__h");
+            // tail in the walk's loop, so the sets' rows stay in order for KeptCombine; each set's running row
+            // (__rowb, __row) starts at its half. The second half assigns the first half's locals instead of declaring
+            // its own: Roslyn gives every local of disjoint scopes a slot of its own (FindNearest's two sets declared
+            // past InlinedLocals; lane-kernel.md, "Shape 23")
+            string earlier = Regex.Replace(step.Text, @"\b__row\b", "__rowb"), later = Regex.Replace(step.Text, @"\bi\b", "__h");
+            later = Regex.Replace(Regex.Replace(later, @"\bout var (\w+)", "out $1"), @"(?<![\w.])var (\w+) = ", "$1 = ");
             foreach (var chain in chains)
             {
                 string name = chain.Substring(0, chain.IndexOf('|'));
                 earlier = Regex.Replace(earlier, $@"\b{name}\b", name + "b");
                 paired.Append($"var {name}b = {name};\n");
             }
+            paired.Append($"var __rowb = {rowStart};\n");
             paired.Append("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;\n");
+            paired.Append($"var __row = {Regex.Replace(rowStart, @"\bi\b", "__h")};\n");
             paired.Append("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)\n{\n");
-            paired.Append("    {\n").Append(Indented(earlier)).Append("    }\n");
-            paired.Append("    {\n").Append(Indented(later)).Append("    }\n}\n");
+            paired.Append(Indented(earlier, "    ")).Append(Indented(later, "    "));
+            paired.Append("    __rowb += __rowStep;\n    __row += __rowStep;\n}\n");
             return paired.Append("i = __h;\n").ToString();
         }
-        string one = string.Concat(step.Text.Split('\n').Where(l => l.Length > 0).Select(l => "        " + l + "\n")), two = one;
+        string one = Indented(step.Text, "        "), two = one;
         foreach (var chain in chains)
         {
             string name = chain.Substring(0, chain.IndexOf('|'));

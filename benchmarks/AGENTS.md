@@ -35,7 +35,7 @@ WorldSimulation.cs           the headline world, a realistic server tick (compil
 WorldSimulationBenchmark.cs  WorldSimulationBenchmark, MultiWorldBenchmark: the headline
 BattleServer.cs              the battle server, every feature; docs/content/example.mdx includes its regions
                              (linked into the unit tests and the AOT check)
-BattleServerBenchmark.cs     BattleServerBenchmark
+BattleServerBenchmark.cs     BattleServerBenchmark: a tick, and the census between ticks (Reports' runners)
 MicroBenchmarks.cs           single operations isolated (diagnostics, not the headline)
 GeneratorCorpus.cs           the battle server and 40 modules, shared with the unit tests that check it clean
                              (tools/Shared/GeneratorHost.cs: the generators, parse options, references)

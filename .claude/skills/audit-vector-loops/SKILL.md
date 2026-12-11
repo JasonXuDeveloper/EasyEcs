@@ -205,12 +205,15 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   FloatMode.Fast); a `[MinBy]` / `[MaxBy]` kept row of a 4-byte key and one Entity / EntityId field, written
   `if (key < r.Value.Key) r.Value = new T { Key = key, Holder = e.Id };` (`Kernel.KeptReduction` / `KeptRowWrite`: the
   best key and its row per lane, a tie to the lower row, as the method's strict compare keeps the first); on the lane kernel a
-  row is `LI.Create((int)i) + LI.Indices`, the holder an `int` the job writes after the run, shape 15). A
+  row is a running vector started at `LI.Create((int)i) + LI.Indices` and stepped by the lanes' count, the holder an
+  `int` the job writes after the run, shapes 15 and 23; the lanes fold by `LaneKernel.KeptRow`'s tree of halves, never
+  lane by lane at a variable index, which stores the vector to the stack once per lane). A
   loop-carried select chain (a kept row's key and row: compare and blend, one per vector) is halved with two sets of
   accumulators over the run's two halves, not over alternate vectors: the first half's set is the kept-so-far of the
   step's own selects with the second's as the candidate, so a tie keeps the lower row, and one fold follows. Alternate
-  vectors needed a second fold of the lanes, which cost more than the chain saved on runs of 1,000 rows; a walk that
-  two sets would push past `InlinedLocals` (FindNearest's interleaved one) keeps one set. Row order is
+  vectors needed a second fold of the lanes, which cost more than the chain saved on runs of 1,000 rows; the second half
+  assigns the first half's locals (Roslyn gives the locals of disjoint scopes a slot each: a count per scope would be
+  wrong), and a walk that two sets would still push past `InlinedLocals` keeps one set. Row order is
   part of every per-chunk result and of the marked rows: a pass hands its job the rows in table order (the masked walk
   hands a run of whole words to the job before the word after it, `MaskedRuns`), and a test of a vector form with a
   structural change or a record compares the order of the rows against its scalar twin, in tables with presence holes

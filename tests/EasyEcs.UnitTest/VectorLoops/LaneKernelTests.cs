@@ -151,6 +151,12 @@ public partial struct LaneHeaviest : ISingletonComponent
 /// <summary>The row nearest a point of the run ([MinBy] of a float distance over a component of two fields).</summary>
 public partial record struct LaneNearest(EntityId Holder, [MinBy] float Distance) : ISingletonComponent;
 
+/// <summary>
+/// The row whose first field of two reaches farthest ([MaxBy] of a float key read from a component of two fields, the
+/// other unread: the battle server's FindWeakest's form, Health's Value beside its Max).
+/// </summary>
+public partial record struct LaneFarthest(EntityId Holder, [MaxBy] float Reach) : ISingletonComponent;
+
 /// <summary>Kept rows (SystemGenerator.LaneStepOf): per lane the best key and its row, folded after the walk's loop.</summary>
 [EcsSystem]
 public ref struct LaneKeptSystem
@@ -169,6 +175,11 @@ public ref struct LaneKeptSystem
     {
         float dx = p.X - at.Value, dy = p.Y + at.Value, distance = dx * dx + dy * dy;
         if (distance < nearest.Value.Distance) nearest.Value = new LaneNearest(e.Id, distance);
+    }
+
+    [ForEach] static void Farthest(Entity e, in Push2 v, ref Reduce<LaneFarthest> farthest)
+    {
+        if (farthest.Value.Reach < v.X) farthest.Value = new LaneFarthest(e.Id, v.X);
     }
 }
 
@@ -190,6 +201,11 @@ public ref struct LaneKeptRows
     {
         float dx = p.X - at.Value, dy = p.Y + at.Value, distance = dx * dx + dy * dy;
         if (distance < nearest.Value.Distance) nearest.Value = new LaneNearest(e.Id, distance);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)] static void Farthest(Entity e, in Push2 v, ref Reduce<LaneFarthest> farthest)
+    {
+        if (farthest.Value.Reach < v.X) farthest.Value = new LaneFarthest(e.Id, v.X);
     }
 }
 
@@ -640,10 +656,11 @@ public class LaneKernelTests
         world.GetOrAddSingleton<Sag>() = new Sag(0.5f);
         world.AddSystem<LaneKeptSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(3));
+        Assert.That(loops, Has.Length.EqualTo(4));
         Assert.That(loops[0], Does.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
         Assert.That(loops[1], Does.Contain("vector (lane kernel: Vector512, Vector256, Vector128)"));
         Assert.That(loops[2], Does.Contain("vector (lane kernel")); // two fields used apart: Interleaved's widths
+        Assert.That(loops[3], Does.Contain("vector (lane kernel"));
     }
 
     // Kept rows as walks (per lane the best key and its row, the lanes folded by key and then by row, the holder read
@@ -673,6 +690,7 @@ public class LaneKernelTests
                             if (entities[i].Has<Tick>()) entities[i].Get<Tick>() = new Tick(k - 2); // (disabled on a masked word's holes)
                             entities[i].Get<Rise>() = new Rise(new[] { 1f, -0f, float.NaN, 0f, 1f }[k]);
                             entities[i].Get<Glide2>() = new Glide2(k, -k);
+                            if (entities[i].Has<Push2>()) entities[i].Get<Push2>() = new Push2(new[] { 0f, -0f, float.NaN, 1f, 0f }[k], k);
                         }
                 }
                 vector.Update();
@@ -682,6 +700,8 @@ public class LaneKernelTests
                 Assert.That((vh.Holder.Id, Bits(vh.Weight)), Is.EqualTo((sh.Holder.Id, Bits(sh.Weight))), where);
                 var (vn, sn) = (vector.GetOrAddSingleton<LaneNearest>(), scalar.GetOrAddSingleton<LaneNearest>());
                 Assert.That((vn.Holder, Bits(vn.Distance)), Is.EqualTo((sn.Holder, Bits(sn.Distance))), where);
+                var (vf, sf) = (vector.GetOrAddSingleton<LaneFarthest>(), scalar.GetOrAddSingleton<LaneFarthest>());
+                Assert.That((vf.Holder, Bits(vf.Reach)), Is.EqualTo((sf.Holder, Bits(sf.Reach))), where);
             }
         }
     }
@@ -1139,6 +1159,60 @@ public class LaneKernelTests
                     Assert.That(LI.Element(quotients, j), Is.EqualTo(n[j] / d[j]), $"{typeof(LI).Name} lane {j}: {n[j]} / {d[j]}");
                 }
             }
+        }
+    }
+
+    // ILane.KeptRow at each width (the tree of halves) against the scalar fold it replaced, lane by lane: the best key,
+    // a tie to the lower row, lanes without a row (-1, the identity's key) never taken; keys from a few values (ties in
+    // most rounds), +0 and -0 alike; [MinBy] and [MaxBy], int and float keys. A lane holds a row only for a key strictly
+    // better than the identity (the walk's selects), so the keys are finite and the identity an infinity.
+    [Test]
+    public void KeptRowIsTheScalarFoldOfTheLanes()
+    {
+        Check<Lane512<int>, Lane512<float>>();
+        Check<Lane256<int>, Lane256<float>>();
+        Check<Lane128<int>, Lane128<float>>();
+
+        static void Check<LI, LF>() where LI : struct, ILane<LI, int> where LF : struct, ILane<LF, float>
+        {
+            var random = new Random(23);
+            float[] values = [0f, -0f, 1f, -1f, float.MaxValue, float.MinValue, 2.5f];
+            var f = new float[LI.Count];
+            var n = new int[LI.Count];
+            var rows = new int[LI.Count];
+            for (int round = 0; round < 4096; round++)
+            {
+                bool lowest = round % 2 == 0;
+                float fIdentity = lowest ? float.PositiveInfinity : float.NegativeInfinity;
+                int nIdentity = lowest ? int.MaxValue : int.MinValue;
+                // distinct rows (a run's), some lanes holding none
+                int next = random.Next(1000);
+                for (int j = 0; j < LI.Count; j++)
+                {
+                    rows[j] = random.Next(4) == 0 ? -1 : next + random.Next(1, 50) * LI.Count + j;
+                    f[j] = rows[j] < 0 ? fIdentity : values[random.Next(round % 3 == 0 ? 2 : values.Length)];
+                    n[j] = rows[j] < 0 ? nIdentity : random.Next(round % 3 == 0 ? 2 : 6) - 3;
+                }
+                int fRow = LF.KeptRow(LF.Load(ref f[0], 0), LI.As<LF, float>(LI.Load(ref rows[0], 0)), lowest, out float fKey);
+                int nRow = LI.KeptRow(LI.Load(ref n[0], 0), LI.Load(ref rows[0], 0), lowest, out int nKey);
+                var (fBest, fBestKey) = Fold(f, rows, lowest);
+                var (nBest, nBestKey) = Fold(Array.ConvertAll(n, x => (float)x), rows, lowest);
+                string where = $"{typeof(LI).Name} round {round}";
+                Assert.That(fRow, Is.EqualTo(fBest), where);
+                Assert.That(nRow, Is.EqualTo(nBest), where);
+                if (fBest >= 0) Assert.That(BitConverter.SingleToInt32Bits(fKey), Is.EqualTo(BitConverter.SingleToInt32Bits(fBestKey)), where);
+                if (nBest >= 0) Assert.That((float)nKey, Is.EqualTo(nBestKey), where);
+            }
+        }
+
+        // the fold the walks wrote before: lane by lane, the best key, then the lower row
+        static (int Row, float Key) Fold(float[] keys, int[] rows, bool lowest)
+        {
+            int best = -1;
+            float key = default;
+            for (int j = 0; j < keys.Length; j++)
+                if (rows[j] >= 0 && (best < 0 || (lowest ? keys[j] < key : keys[j] > key) || keys[j] == key && rows[j] < best)) (best, key) = (rows[j], keys[j]);
+            return (best, key);
         }
     }
 
