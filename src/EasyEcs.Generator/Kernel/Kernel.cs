@@ -1273,9 +1273,9 @@ internal sealed partial class Kernel
                 string kt = r.Fields[0].Type.ToDisplayString(Symbols.Fqn), better = row.Lowest ? "<" : ">";
                 held.Append($"var __h{r.Index}_0 = {key};\nvar __h{r.Index}_1 = {at};\n");
                 restore.Append($"{key} = __h{r.Index}_0;\n{at} = __h{r.Index}_1;\n");
-                fold.Append($"{{\n    int __best = -1;\n    {kt} __key = default;\n");
-                fold.Append($"    for (int __j = 0; __j < {Vec("int")}.Count; __j++)\n");
-                fold.Append($"        if ({at}[__j] >= 0 && (__best < 0 || {key}[__j] {better} __key || {key}[__j] == __key && {at}[__j] < __best)) {{ __best = {at}[__j]; __key = {key}[__j]; }}\n");
+                // the lanes' best by a tree of halves (LaneKernel.KeptRow): read lane by lane at a variable index, each
+                // lane stored the vector to the stack again (lane-kernel.md, "Shape 23")
+                fold.Append($"{{\n    int __best = global::EasyEcs.LaneKernel.KeptRow({key}, {at}, {(row.Lowest ? "true" : "false")}, out {kt} __key);\n");
                 fold.Append($"    if (__best >= 0 && __key {better} {into}.{row.Key}) {{ {into}.{row.Key} = __key; {into}.{row.Holder} = entities[__best]{(row.IsEntity ? "" : ".Id")}; }}\n}}\n");
                 continue;
             }

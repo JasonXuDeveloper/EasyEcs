@@ -456,6 +456,10 @@ VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.
                                 AddSaturate / SubtractSaturate and the shifts (Kernel.Narrow's operations); new members and
                                 runners beside the 4-byte ones, whose signatures stay (shape 5's lesson); each width walks a
                                 copy of its own, so no column store makes the loop load the column refs again (shape 11)
+VectorLoops/LaneKernel.Kept.cs  a kept row's fold (lane-kernel.md, "Shape 23"): ILane's KeptRow and LaneKernel.KeptRow at
+                                Vector512 / 256 / 128 / Vector<T> (a [MinBy] / [MaxBy] reduction's best key and its row,
+                                ties to the lower row, by a tree of halves: a lane read at a variable index stored the
+                                vector to the stack once per lane), for the walks and the emitted loops alike
 VectorLoops/LaneKernel.Logic.cs the lane kernel's negated masks (lane-kernel.md, "Shape 11"): ILane's AndNot (a & ~b, one
                                 pandn / vpandn: through the lane structs the JIT forms no and-not across `~` and `&`)
 VectorLoops/LaneKernel.Wholes.cs the lane kernel's whole values (lane-kernel.md, "Shape 12"): ILane's LoadRows (a column of

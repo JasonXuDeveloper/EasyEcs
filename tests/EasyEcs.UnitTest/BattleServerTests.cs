@@ -269,6 +269,35 @@ public class BattleServerTests
         Assert.That(weakest.Value, Is.EqualTo(lowest));
     }
 
+    // FindWeakest's vector loop (a kept row of an int key read from Health's two fields: two sets over the run's halves,
+    // the lanes folded by a tree of halves) against the method row by row (SimdMode.Off), on every tick of a battle
+    // whose players' health ties often (full, then hit by the same damage): the same player at the same health, the
+    // earlier row on a tie, the chunks combined in the same order.
+    [Test]
+    public void TheWeakestPlayerIsTheMethodsRowByRow()
+    {
+        using var server = new BattleServer(Units);
+        for (int tick = 0; tick < 240; tick++)
+        {
+            server.Tick();
+            if (tick % 4 != 0) continue;
+            Reports.FindWeakest(server.World);
+            var vector = server.World.Weakest;
+            WeakestRows.FindWeakest(server.World);
+            Assert.That(vector, Is.EqualTo(server.World.Weakest), $"tick {tick}");
+        }
+    }
+
+    /// <summary>The battle server's FindWeakest row by row (<see cref="TheWeakestPlayerIsTheMethodsRowByRow"/>).</summary>
+    internal static class WeakestRows
+    {
+        [ForEach(Parallel = true, SimdMode = SimdMode.Off), With<Player>, Without<Dead>]
+        static void FindWeakest(Entity player, in Health hp, ref Reduce<Weakest> weakest)
+        {
+            if (hp.Value < weakest.Value.Health) weakest.Value = new Weakest(player.Id, hp.Value);
+        }
+    }
+
     [Test]
     public void TheCensusIsNotAChange()
     {

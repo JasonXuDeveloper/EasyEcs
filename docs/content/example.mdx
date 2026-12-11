@@ -193,7 +193,9 @@ Why it pays and what counts as a write: [Change tracking](/en/docs/guide/changes
 
 A static `[ForEach]` method of an ordinary static class is a runner: the generator writes an entry point that takes
 the world and the method's other arguments (`Reports.SumMana(world, ref total)`). The host calls them between ticks.
-`SumHealth` and `SumMana` add into reductions, and `Scatter` runs in parallel chunks. `FindNearest` keeps the living player with the lowest
+`SumHealth` and `SumMana` add into reductions, and `Scatter` runs in parallel chunks. `FindWeakest` keeps the living
+player with the lowest health (`Weakest`, a `[MinBy]` reduction): a vector loop per chunk keeps each chunk's weakest,
+and the chunks combine in order, so the earlier row wins a tie on any number of threads. `FindNearest` keeps the living player with the lowest
 distance to a point: its `Nearest` result is a `[MinBy]` reduction, and the point is the caller's coordinates. `See` is a pair
 method: `[Neighbor]` marks the other unit of the pair, and the generator writes the search for the neighbors from the
 distance test, so `Sightings` counts who each living player would be told about without comparing every pair.
