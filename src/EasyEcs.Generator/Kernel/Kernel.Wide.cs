@@ -47,6 +47,12 @@ internal sealed partial class Kernel
     internal const string Mark128 = "\u0001W128:";
 
     /// <summary>
+    /// The token that starts a line every loop but the Vector512 one keeps: a statement the 512-bit loop writes another way,
+    /// in lines of <see cref="Mark512"/> beside it (a kept row's masked selects, Kernel.KeptRowWrite).
+    /// </summary>
+    internal const string MarkNarrow = "\u0001WN:";
+
+    /// <summary>
     /// A wide component's layout: <paramref name="K"/> words of <paramref name="Unit"/> bytes per row, the paths to the
     /// lanes the method uses (in word order), their words and the members the code names for each (a field, or the
     /// property it backs).
