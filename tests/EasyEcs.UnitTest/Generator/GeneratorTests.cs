@@ -1090,8 +1090,8 @@ public class GeneratorTests
         Assert.That(Job("TJob1"), Does.Contain("LB.Create((byte)100)").And.Not.Contain("LB.Create((byte)255)"), generated);
         Assert.That(Count(Job("TJob1"), "public byte __u"), Is.EqualTo(1), generated);
         Assert.That(Count(Job("TJob1"), "LB.Create((byte)0)"), Is.EqualTo(1), generated);
-        // Wake: the test against false and Kernel.Narrow's zero one constant, never unchecked
-        Assert.That(Count(Job("WJob2"), "LB.Create((byte)0)"), Is.EqualTo(1), generated);
+        // Wake: the test against false and Kernel.Narrow's zero one constant (of each form: shape 21), never unchecked
+        Assert.That(Count(Job("WJob2"), "LB.Create((byte)0)"), Is.EqualTo(2), generated);
         Assert.That(Job("WJob2"), Does.Not.Contain("unchecked((byte)0)"), generated);
         // negative literals: Kernel.Narrow's compare against -3 in byte lanes (253), the arm's (sbyte)-3, -128 and -32768
         // (their compares in unsigned lanes), a minus over a cast; never a uniform, never unchecked
@@ -1102,6 +1102,33 @@ public class GeneratorTests
         Assert.That(Job("PJob5"), Does.Contain("LS.Create((short)(-32768))"), generated);
         // all bits set (-1) stays a uniform: the JIT rematerializes an all-ones constant in the loop under AVX2 and SSE
         Assert.That(Job("UJob6"), Does.Contain(" __u").And.Not.Contain("Create((byte)255)").And.Not.Contain("Create((sbyte)(-1))"), generated);
+    }
+
+    // Shape 21: a bool column the step writes once from masks combined, read only in them (Wake), is its bytes in the
+    // 512-bit form: loaded and stored as they are, the masks a tree of fused selects of 1 and 0, each comparison in a mask
+    // register (the column's read a comparison of its load like any other leaf), the write kept against the loaded bytes.
+    // The other widths keep the masks as vectors (the bool a mask, stored negated). A column read after its write keeps
+    // the masks (and its emitted loops: Echo).
+    [Test]
+    public void ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, "public struct W8 : IComponent { public bool V; }",
+            "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void W(ref W8 w, in B8 b, in C8 c) => w.V = b.V > c.V || w.V && c.V != 0;"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void E(ref W8 w, ref B8 b, in C8 c) { w.V = c.V > 3 && b.V != 5; if (w.V) b.V = 1; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"W\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        string Part(string from, string to) => generated.Substring(generated.IndexOf(from, System.StringComparison.Ordinal)) is var rest
+            ? rest.Substring(0, rest.IndexOf(to, System.StringComparison.Ordinal)) : "";
+        string wake = Part("struct WJob0", "WriteMask");
+        int split = wake.IndexOf("__ILaneForms1.Vectors", System.StringComparison.Ordinal);
+        Assert.That(split, Is.GreaterThan(0), generated);
+        string trees = wake.Substring(0, split), vectors = wake.Substring(split);
+        Assert.That(trees, Does.Contain("var __c1_0 = LB.Load(ref e1, i);")
+            .And.Contain("__c1_0 = LB.Keep<M>(passB, word, i, LB.SelectGreaterThan(__c2_0, __c3_0, __k0, LB.SelectGreaterThan(__c1_0, __k1, LB.SelectEqual(__c3_0, __k1, __k1, __k0), __k1)), __c1_0);")
+            .And.Contain("LB.Store(__c1_0, ref e1, i);"), generated);
+        Assert.That(vectors, Does.Contain("LB.Store(LSB.As<LB, byte>(-__c1_0), ref e1, i);").And.Not.Contain("SelectGreaterThan"), generated);
+        Assert.That(Part("struct EJob1", "WriteMask"), Does.Not.Contain("Trees").And.Contain("__V512.StoreUnsafe(__V512.As<sbyte, byte>(-__c1_0), ref e1, (nuint)i);"), generated);
     }
 
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
