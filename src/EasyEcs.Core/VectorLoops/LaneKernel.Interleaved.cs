@@ -578,12 +578,14 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunInterleavedMasked8<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
     {
-        var copy = job;
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            copy.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass); // a whole word: whole vectors at 512 bits (RunMasked8's form)
+            var walk = job;
+            walk.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass); // a whole word: whole vectors at 512 bits (RunMasked8's form)
             return 64;
         }
+
+        var copy = job;
         nint e512 = Vector512.IsHardwareAccelerated && rows >= 8 ? rows & ~(nint)7 : 0;
         nint e256 = Vector256.IsHardwareAccelerated && Avx2.IsSupported && rows - e512 >= 4 ? rows - ((rows - e512) & 3) : e512;
         nint e128 = AdvSimd.Arm64.IsSupported && rows - e256 >= 2 ? rows - ((rows - e256) & 1) : e256;

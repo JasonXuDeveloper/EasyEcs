@@ -231,14 +231,15 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked1<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk1, allows ref struct
     {
-        var copy = job;
-        // a whole word is whole 512-bit vectors: their walk alone, no width's ends computed or checked (WordEnds)
+        // a whole word is whole 512-bit vectors: their walk alone, no width's ends computed or checked (WordEnds); the
+        // other widths' copy is made after it, so its fields are not stored to the frame on the whole word's path too
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            var walk = copy;
+            var walk = job;
             walk.Walk<Lane512<byte>, Lane512<sbyte>, PassingRows>(0, 64, pass);
             return 64;
         }
+        var copy = job;
         nint e128 = WordEnds(rows, 64, out nint e512, out nint e256);
         Widths1<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
@@ -268,13 +269,13 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked2<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk2, allows ref struct
     {
-        var copy = job;
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            var walk = copy;
+            var walk = job;
             walk.Walk<Lane512<ushort>, Lane512<short>, PassingRows>(0, 64, pass);
             return 64;
         }
+        var copy = job;
         nint e128 = WordEnds(rows, 32, out nint e512, out nint e256);
         Widths2<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
@@ -304,13 +305,13 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked8<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
     {
-        var copy = job;
         if (Vector512.IsHardwareAccelerated && rows == 64)
         {
-            var walk = copy;
+            var walk = job;
             walk.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass);
             return 64;
         }
+        var copy = job;
         nint e128 = WordEnds(rows, 8, out nint e512, out nint e256);
         Widths8<TJob, PassingRows>(ref copy, e512, e256, e128, pass);
         return e128;
