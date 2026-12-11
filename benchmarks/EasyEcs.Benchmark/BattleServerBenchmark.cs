@@ -32,4 +32,8 @@ public class BattleServerBenchmark
 
     [Benchmark]
     public void Tick() => _server.Tick();
+
+    /// <summary>The census between ticks: the parallel runners of <see cref="Reports"/> (sums and FindWeakest, a [MinBy] kept row) and counts.</summary>
+    [Benchmark]
+    public Census Census() => _server.Census();
 }

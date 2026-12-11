@@ -440,7 +440,7 @@ public static class Reports
     [ForEach(Parallel = true)]
     static void SumMana(in Mana mana, ref Reduce<ManaPool> total) => total.Value.Mana += mana.Value;
 
-    [ForEach(Parallel = true, SimdMode = SimdMode.Off), With<Player>, Without<Dead>]   // a row kept by its key: no vector form yet
+    [ForEach(Parallel = true), With<Player>, Without<Dead>]
     static void FindWeakest(Entity player, in Health hp, ref Reduce<Weakest> weakest)
     {
         if (hp.Value < weakest.Value.Health) weakest.Value = new Weakest(player.Id, hp.Value);
