@@ -545,6 +545,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       full suite net10.0 5,967 / net11.0 5,966 passed; the vector classes under the four settings on both runtimes;
       inlining.sh of FlagLanes, VectorForms and Kernel at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 22").
+      **Shape 23, a kept row's fold** (branch `feat-lane-shapes-fold`; Core ab0733c0, Generator ce46e45c, tests 3290edb4,
+      benchmarks 2ce586e1, docs 44c88318; not merged): shape 15's follow-ups. `LaneKernel.KeptRow` folds a kept row's
+      lanes by a tree of halves (ties to the lower row) in the walks and the emitted loops, where the fold read each lane
+      at a variable index and stored the vector to the stack once a lane. The walk's row is a running vector
+      (`__row += __rowStep`, no broadcast of `i` a vector). The paired loop's second half assigns the first half's
+      locals: Roslyn slots every local of disjoint scopes apart, so a count per scope would undercount, and the second
+      half's own declarations had pushed FindNearest past `InlinedLocals`; it now takes two sets (31 by the count,
+      IL 26). BattleServer's FindWeakest drops `SimdMode.Off` and the stale comment (`TheWeakestPlayerIsTheMethodsRowByRow`
+      against a row-by-row twin); BattleServerBenchmark gains its Census row. FindNearest's 512-bit gain over the emitted
+      loop was its chain: `vpmovm2d`, latency 3 on Ice Lake and 1 in llvm-mca's model. A/B (`$S/shapes23/ab/cmp.txt`,
+      three rounds at the three settings): Census faster at 512 and 256 bits, FindNearest's Generated at 512 and 256,
+      LowestVector faster in every round at 1,000 rows at every width; no row slower (Scan under SSE, the same Tier1
+      code on both sides, past the bar in three rounds and level in four more), 0 B. Gate green (`$S/shapes23/gate.sh`:
+      Release build 0 warnings; full suite net10.0 / net11.0 5,969 passed each; the vector classes, ReduceTests and
+      BattleServerTests under the four settings on both runtimes; inlining.sh of Reduce, NearestPlayer and BattleServer
+      at default and `DOTNET_EnableAVX512=0`; agents.sh; docs check) (lane-kernel.md "Shape 23").
       **Next:** from shape 22: the table the one call-kept value of the masked walk spilled and reloaded each word
       (its register taken by the range); the job's walk struct stored before the whole-word test for the other widths
       (4 stores a 512-bit masked word); `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold);
@@ -555,10 +571,9 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
       against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
       from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
-      15: `InlinedLocals`
-      counted per scope (FindNearest's two sets), the fold's `Element` spilling the vector once a lane, a running row
-      vector instead of broadcast plus indices, BattleServer's FindWeakest still `SimdMode.Off` with a stale comment,
-      FindNearest's 512-bit gain with a level loop body not yet isolated;
+      23: Min / Max folds of plain reductions still read lane by lane (`[__j]`), the emitted masked kept loops'
+      `__t0 & __pass` select through `vpmovm2d`, the 128-bit walk's running row spilled once a pair (xmm0 pinned by the
+      tail's `pblendvb`), the tail loop's compare computed twice; from shape 15:
       masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
       `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
       store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane

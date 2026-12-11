@@ -2701,6 +2701,122 @@ skipped); the vector-loop classes under `DOTNET_EnableAVX512=0` (2,649 passed), 
 - `World.Bulk`'s and `Pairs`' per-word walks still read `rows.Word` / `NextPassing` per word, not through `RowWords`
   (cold paths, left).
 
+### Shape 23: a kept row's fold, running row and two sets (branch feat-lane-shapes-fold)
+
+`$S/shapes23/` holds the listings (`asm/`: Tier1 of ReduceBenchmark's LowestVector and NearestPlayerBenchmark's
+Generated at 100,000 rows, base and head, under default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`, with
+`loopbound.sh`'s llvm-mca rows), the IL locals probe (`ilprobe/`, a count of `MethodBody.LocalVariables`), the
+generated text of both sides (`gen-base`, `gen-h1`), the scripts and the reports (`ab/`, `gate/`).
+
+**The causes**, one per item shape 15 left.
+
+1. `InlinedLocals` per scope. Roslyn's Release IL gives every local of disjoint scopes a slot of its own: in the
+   two-set Lowest walk one name declared in three blocks took slots 7, 8 and 9. Counting per scope would undercount
+   (it only stack-schedules some copies, `var __t0o0 = acc` as a `dup`). FindNearest's interleaved walk with two sets
+   declared 35 locals by the generator's count (`Locals`: every declaration, as the IL slots them; the IL held 28,
+   Roslyn stack-scheduling a few copies),
+   past `InlinedLocals` by the count, so it kept one set. The cause was the second half of the paired loop declaring
+   its own copy of every local of the first half's step, not the count.
+2. The fold read each lane at a variable index (`__a[__j]` for 16 lanes at 512 bits). Base's Tier1 Lowest walk
+   stored the key vector to the stack for each lane read (`vmovups [rbp-0x70], zmm1` and up to two more zmm stores
+   a lane) in a branchy loop of 16 iterations, once per run.
+3. The row of each lane was `LI.Create((int)i) + __kN` per vector: a `vpbroadcastd` of `i` and an add in every
+   vector, where the rows step by the lanes' count.
+4. FindWeakest's `SimdMode.Off` and its comment ("a row kept by its key: no vector form yet") were stale: shape 15
+   gives it the kernel (interleaved Health, a kept row) once the attribute goes.
+5. FindNearest's 512-bit gain over the emitted loop with a level loop body by llvm-mca: the world is one table of
+   33,333 players, so prologue, fold and tail are one per query and negligible. The shape-15 base's emitted loop
+   (`$S/shapes15/asm2/nearest-base-def.asm`, `__Loop512`) took the mask as a vector for both selects
+   (`vcmpltps k1; vpmovm2d zmm8, k1; vpternlogd`); the walk keeps it in k1 (`vcmpgtps k1; vblendmps`). llvm-mca's
+   icelake-server model gives `vpmovm2d` a latency of 1 where Ice Lake's is 3 (uops.info): a chain of about 8 cycles
+   against 5, about -37 %, the measured -31.5 to -40.5 %. The gain was in the loop's chain, which the model
+   understates, not outside the loop.
+
+**The form** (Core ab0733c0, Generator ce46e45c).
+
+- `LaneKernel.KeptRow` (Core `VectorLoops/LaneKernel.Kept.cs`; `ILane.KeptRow` at Lane512 / 256 / 128): a kept row's
+  lanes folded by a tree of halves, each step the step's own select (a strictly better key, or an equal key and a
+  lower row), so ties keep the lower row as the lane-by-lane fold did; the signed row compare holds because a lane
+  holding a row has a key strictly better than the identity. Kernel.cs's fold calls it, so the emitted loops (masked
+  words included) fold by the same tree; `Reduction` maps it to `{lane}.KeptRow`.
+- The walk keeps the row as a running vector: `var __row = LI.Create((int)i) + __kN` before the loop,
+  `__row += __rowStep` (`LI.Create(LF.Count)`) after each vector.
+- `PairedLoop` for a kept row: the second half assigns the first half's locals (`out X`, `X = `) instead of declaring
+  its own, its rows `__rowb` and `__row` started at `i` and `__h`. FindNearest's two-set walk counts
+  31 (IL 26; one set in base: 16, IL 15), FindWeakest's IL 20, Lowest's 15 (base 14). FindNearest now takes two sets.
+
+**Asm** (Tier1, the walk's loop over one vector or a pair; llvm-mca cycles per iteration, icelake-server / znver4):
+
+| Loop | Width | base | head |
+|---|---|---|---|
+| Lowest (two sets) | zmm | 16 instructions, 6.1 (chain) / 4.7 | 14, 6.1 (chain) / 4.1 |
+| Lowest (two sets) | ymm | 26, 6.0 / 4.1 | 22, 5.4 / 4.1 |
+| Lowest (two sets) | xmm | 34, 9.4 / 5.7 | 34, 8.7 / 5.7 |
+| FindNearest | zmm | one set, 20 a vector, 6.1 (chain) / 6.2 | two sets, 34 a pair, 11.5 (ports) / 11.1 |
+| FindNearest | ymm | one set, 26 a vector, 7.1 / 7.0 | two sets, 44 a pair, 14.4 / 11.6 |
+
+No `vpbroadcastd` in the loops. The fold at 512 bits is about 37 instructions without a memory access (`vextract`,
+compares, `vpternlogd`, `pshufd`); at 256 bits the same tree of and / andn / or. Under `DOTNET_EnableAVX=0` the
+128-bit walk inlines KeptRow's tree (two `pshufd` steps, no call), and its loop keeps 34 instructions: the broadcast
+is gone but the first half's running row is stored and reloaded once a pair (`[rbp-0x10]`, xmm0, which the tail
+loop's `pblendvb` pins). FindNearest under SSE keeps the scalar job on both sides (x64 has no 128-bit deinterleave).
+
+**A/B** (`ab/cmp.txt`, three rounds, alternating order, base 50e6f228 with BattleServerBenchmark's Census row added,
+head 44c88318; head/base % per round, L33's bar max(3 %, the base's spread); every row 0 B):
+
+| Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| BattleServer.Census@100000 | -44.4, -47.2, -46.2: faster | -29.3, -29.3, -20.1: faster | +0.6, +4.8, +1.9: level |
+| Kernel.BrightenGenerated@1000 | +4.9, -11.4, -2.7: level | +9.1, -6.0, -13.3: level | -1.5, -8.6, -2.5: level |
+| Kernel.BrightenGenerated@100000 | +1.8, -4.8, -6.5: level | -8.4, -5.1, +10.3: level | -1.4, -0.8, +2.0: level |
+| NearestPlayer.Clusters@100000 | -0.9, -2.8, -1.8: level | +1.7, -2.8, +8.3: level | +2.7, -5.2, -5.3: level |
+| NearestPlayer.ClustersWithSort@100000 | +3.6, +3.1, +0.8: level | -1.8, +1.5, +1.1: level | -4.9, -7.9, +1.9: level |
+| NearestPlayer.Generated@100000 | -17.7, -13.8, -18.0: faster | -27.8, -34.1, -24.9: faster | +5.6, -2.6, +9.3: level |
+| NearestPlayer.GeneratedRows@100000 | +7.9, +0.3, -9.3: level | +4.7, +1.9, +4.4: level | +2.1, -3.3, -6.4: level |
+| NearestPlayer.Scan@100000 | -7.7, +2.6, +3.3: level | +12.5, -6.4, +17.3: level | +4.7, +10.3, +5.9: past the bar; rerun of four rounds +0.2, -13.7, -1.3, +8.6: level |
+| Reduce.LowestGenerated@1000 | -2.8, +8.0, -2.4: level | -1.9, -0.7, +4.5: level | +2.1, -4.6, -0.9: level |
+| Reduce.LowestGenerated@10000 | +1.2, -1.1, +15.2: level | +5.2, +4.3, +3.2: level | +4.5, +0.3, +4.4: level |
+| Reduce.LowestGenerated@100000 | +11.3, -8.2, +7.8: level | +32.2, +17.2, +6.5: level | +3.3, -14.2, +1.2: level |
+| Reduce.LowestGenerated@1000000 | +6.3, -8.9, -3.6: level | +3.9, -7.8, +7.9: level | +19.4, +4.5, -7.9: level |
+| Reduce.LowestHandWritten@1000 | -1.2, +0.1, +6.5: level | +2.9, -6.8, -1.6: level | +3.5, -4.0, +3.5: level |
+| Reduce.LowestHandWritten@10000 | -9.2, +0.5, +3.0: level | +2.0, -1.2, +6.2: level | -6.2, +1.5, +0.9: level |
+| Reduce.LowestHandWritten@100000 | +1.1, -2.6, +1.8: level | +14.0, -19.7, +11.2: level | +4.0, -8.8, +4.4: level |
+| Reduce.LowestHandWritten@1000000 | +8.5, +3.1, -10.9: level | +7.4, +2.4, -4.9: level | -7.2, +1.9, -7.7: level |
+| Reduce.LowestVector@1000 | -49.7, -57.9, -55.0: faster | -10.7, -15.0, -14.9: faster | -11.5, -9.9, -15.3: faster |
+| Reduce.LowestVector@10000 | -29.3, -30.9, -29.5: faster | -10.7, -19.0, -26.7: level | -12.3, -8.1, -9.1: faster |
+| Reduce.LowestVector@100000 | -14.3, -11.8, -28.9: faster | +0.4, -14.5, +0.8: level | +7.3, -11.6, -3.3: level |
+| Reduce.LowestVector@1000000 | -0.7, -19.5, -2.9: level | -15.2, -22.3, +1.1: level | -17.2, -5.2, -15.7: level |
+| Reduce.SumSerialReduce@1000 | +0.3, -1.6, -3.3: level | +3.4, -2.6, +0.4: level | +1.5, -4.8, -0.4: level |
+| Reduce.SumSerialReduce@10000 | +3.5, -6.7, -0.9: level | +2.0, +1.7, +0.8: level | +4.6, -1.3, -1.7: level |
+| Reduce.SumSerialReduce@100000 | +2.9, +2.9, -0.8: level | +3.6, -3.9, +9.7: level | -5.8, +4.1, +3.5: level |
+| Reduce.SumSerialReduce@1000000 | -0.2, -5.5, +2.0: level | +3.8, -5.5, +3.6: level | -1.0, -5.1, -6.0: level |
+
+LowestGenerated and LowestHandWritten (`SimdMode.Off`, their jobs' text identical on both sides), SumSerialReduce,
+Brighten, Clusters and Scan are controls. Scan under `DOTNET_EnableAVX=0` passed the bar in the three rounds with the
+same Tier1 code on both sides (239 lines, diffed); four more rounds of it alone were level. Census under SSE is level:
+FindWeakest's interleaved walk has no 128-bit form on x64, so both sides run the method.
+
+**Proof.** `LaneKernelTests.KeptRowIsTheScalarFoldOfTheLanes`: KeptRow at Lane512, Lane256 and Lane128 against the
+scalar fold over 4,096 rounds (±Infinity identities, finite keys with ties, `float.MaxValue`, `float.MinValue`, ±0);
+turning the row compare around fails 78 of 137 cases. `KeptRowsTakeTheLaneKernel` with an interleaved `[MaxBy]`
+(`LaneFarthest`) against its `SimdMode.Off` twin, ties included. `BattleServerTests.TheWeakestPlayerIsTheMethodsRowByRow`:
+FindWeakest against a row-by-row twin every fourth tick of 240. `GeneratorTests.AKeptRowWalksTheLaneKernel`: the
+running row, KeptRow, the second half's assignments, the two sets of the interleaved walk, no `Element(`.
+
+**Gate** (`gate.sh`, on head 44c88318): Release build 0 warnings; full suite net10.0 / net11.0 5,969 passed each (17
+skipped); the vector-loop classes with ReduceTests and BattleServerTests under `DOTNET_EnableAVX512=0` (2,723 passed),
+`DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,695 each) and `DOTNET_EnableHWIntrinsic=0` (2,687) on both runtimes;
+`inlining.sh` of ReduceBenchmark (22), NearestPlayerBenchmark (5) and BattleServerBenchmark (2) at default widths and
+`DOTNET_EnableAVX512=0`: every generated job inlined; `agents.sh --check` 0 problems; `bun run check` and DocCheck of
+the example page (en, zh) clean.
+
+**Next found here:**
+
+- Min / Max folds of plain reductions still read the accumulators lane by lane (`[__j]`).
+- The emitted masked kept loops still select under `__t0 & __pass` as a vector (`vpmovm2d`), the cost item 5 found.
+- The 128-bit walk's first-half running row spills once a pair (xmm0 taken by the tail's `pblendvb`).
+- The tail loop computes the same compare twice (`vcmpgtps k1`, in base too).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
