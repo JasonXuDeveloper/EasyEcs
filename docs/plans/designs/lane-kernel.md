@@ -2474,6 +2474,117 @@ at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; `too
 - Selects of a mask used twice (shape 13) hold the mask in a local by design; at 512 bits they meet the same
   `vpmovm2b`; not listed here.
 
+### Shape 21: a bool column written from masks combined, its bytes at 512 bits (branch feat-lane-shapes-kmask-combine)
+
+`$S/shapes21/` holds the listings (`asm/`, `walks.py`), the probe (`probe/`), the scripts and the reports (`ab/`,
+`gate/`).
+
+**The cause.** Wake (`alert = fear > nerve || alert && nerve != 0`) turned each of its three compares into a vector at
+512 bits (`vpmovm2b` x3), combined them with `vpandnd` / `vpord`, and stored `vpsubb` of the result. Two reasons, one
+behind the other:
+
+- x64's JIT keeps an AVX-512 compare in a k register only inside the expression that consumes it, and And / Or /
+  AndNot become `kandq` / `korq` only when every operand is a compare node; a lane struct (`Lane512<T>`) wrapping a
+  compare, or a local holding one, is a vector (shape 20's cause).
+- The lane kernel holds a bool column as a mask: its load is `As<sbyte>(GreaterThan(load, 0))` and its store
+  `As<byte>(-mask)`. So the column's own read (`alert`) is a vector before the combination starts, the old value Keep
+  blends against is a vector, and the store negates one: even an expression of bare compares would leave a
+  `vpmovm2b` for the old value and the result.
+
+The probe (`probe/Program.cs`, Wake's masked 512-bit loop in eleven forms, net10 and net11 alike; vector instructions
+in the loop, `probe/loop.py`):
+
+| Form | Instructions | What it shows |
+|---|---|---|
+| K0, today's text (lane structs, the bool a mask) | 22 | `vpmovm2b` x3, `vpandnd`, `vpord`, `vpsubb` |
+| K1 / K2, bare `Vector512`, the bool a mask | 21 | the combination through a local or inline: still vectors |
+| K3, one expression of bare compares, the bool a mask | 21 | `kandq` / `korq`, then `vpmovm2b` x2 for the old value and the store |
+| K7 / K8, the lane structs unwrapped by `Unsafe.BitCast` into one bare expression | 19 / 21 | the k combination is reachable from generic code, but with the bool a mask it saves one instruction |
+| K4 / K9, the k combination, the bool as its bytes (`Select(m, 1, 0)`, kept against the loaded bytes) | 18 | no `vpmovm2b`, no `vpsubb` |
+| K10, the bool as its bytes, the mask a tree of fused selects (the existing `SelectTrees`) | 19 (18 in the loop) | `vptestnmb; vpblendmb; vpcmpgtub; vpblendmb; vpcmpgtub; vpblendmb` |
+
+The representation is the cause that matters: the k combination alone (K8) saves one instruction, the bool as its
+bytes saves four, and as bytes the existing select tree (shape 6's `Trees` form) gets within one of the k form without
+a new kernel member or a bare-vector path in the generator.
+
+**The form** (Generator 050f33cb, tests 56ed4dbc). `SystemGenerator.BoolBytes`, in the 512-bit (`Trees`) step of
+byte lanes only: a bool column loaded as a mask, written once from masks combined (plainly or through a masked word's
+`ConditionalSelect(__pass, x, old)`), read nowhere else but in that write and the store, becomes its bytes: the load
+raw, its read inside the masks `GreaterThan(bytes, 0)` (a leaf like any compare), the write
+`Select(masks, One, 0)` (which `SelectTrees` writes as nested `SelectGreaterThan` / `SelectEqual` blends), a masked
+word's write kept against the loaded bytes, the store the bytes. The other widths (`WithVectors`, 256 / 128 bits,
+`DOTNET_EnableAVX512=0`, ARM64) keep the masks as vectors: there a tree costs a blend a leaf where `vpand` / `vpor` of
+vectors cost one each. The `Simple` operand test now takes a `Create` with one level of parentheses
+(`Create<byte>((byte)0)`), which it spilled into a local before. Wake's generated `Trees` text:
+
+```csharp
+__c1_0 = LB.Keep<M>(passB, word, i, LB.SelectGreaterThan(__c2_0, __c3_0, __k0, LB.SelectGreaterThan(__c1_0, __k1,
+    LB.SelectEqual(__c3_0, __k1, __k1, __k0), __k1)), __c1_0);
+LB.Store(__c1_0, ref e1, i);
+```
+
+Over every benchmark's generated files only Wake's (`Flags.*.ForEach.g.cs`) changed.
+
+**Asm** (Tier1, `tools/perf/loopbound.sh` at 100,000 rows, `asm/*-{basef,headf}-{def,avx2}.{asm,lb}`, base 2fa0505f
+against head 56ed4dbc).
+
+| Walk | base | head |
+|---|---|---|
+| Wake 512-bit PassingRows (BoolHoles) | 29 instructions; `vpmovm2b` x3, `vpandnd`, `vpord`, `vpsubb`; 6.4 cycles (icelake-server), 5.2 (znver4) | 22; `vptestnmb k1; vpblendmb; vpcmpgtub k1; vpblendmb; vpcmpgtub k1; vpblendmb`, Keep `vpcmpeqb k1; vpblendmb`; no `vpmovm2b`; 5.1 / 4.6 |
+| Wake 512-bit job, whole loop (Bool) | 26; 6.4 / 4.8 | 22; 5.1 / 4.6 |
+| Wake 256-bit PassingRows (`DOTNET_EnableAVX512=0`) | 34; 6.1 / 5.6 | 31; 6.0 / 5.2 |
+| Wake 256-bit job (whole and masked) | 31 and 120 | 31 and 120, the same |
+
+Every other `ILaneWalk*` / `Trees` / `Vectors` listing of FlagLanes, VectorForms and Kernel whose generated text did
+not change either matches on both sides or differs only by which tier or loop the capture caught (VectorForms
+MaybeParallel 60 / 63, MaskedNarrow's 256-bit EveryRow 22 / 162 with the OSR body, Kernel Step's 128-bit walk 43 / 44,
+FlagLanes Calm and Steady captured in one listing and not the other). Wake's 256 / 128-bit walks now run through
+`ILaneForms1.Vectors` (the job has a `Trees` form), the same instructions in its loop.
+
+**A/B** (BenchmarkDotNet, `$S/shapes21/ab/ab.sh`, three rounds alternating order, base 2fa0505f against head
+56ed4dbc, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Enum, Bool and *Holes rows,
+VectorForms' Vector rows, Kernel's Brighten, *Holes and HolesHaul rows; L33's bar). `ab/cmp.txt`, head against base,
+% per round:
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| FlagLanes BoolHolesVector (Wake, masked) | level (-0.2 / -1.0 / +1.3) | level (+2.8 / +6.9 / +3.5, spread 8.4) | level (-2.6 / +0.6 / +2.5) |
+| FlagLanes BoolVector (Wake, whole) | level (-4.9 / -18.0 / -5.5, spread 8.7) | level (-6.9 / -3.4 / +2.0) | level (-10.3 / -1.9 / -2.8) |
+| FlagLanes EnumHolesVector, EnumVector, SignedHolesVector | level | level | level |
+| VectorForms MaskedNarrow, NegativeNarrow, MarkNarrow, Maybe*, MaskedParallel, Pow | level | level | level |
+| Kernel Brighten, BrightenHoles, CycleHoles, GradeHoles, Holes, HolesHaul, RigHoles (1,000 / 100,000) | level | level | level |
+
+Every row is level by the bar and every row is 0 B. Wake's whole run at default widths read faster in all three rounds
+(-4.9 / -18.0 / -5.5) but inside the base's spread twice; its masked run, bound by the per-word work outside the
+vectors (shape 18), is level. BoolHoles under `DOTNET_EnableAVX512=0` read positive three times inside its spread (8.4):
+the 256-bit listing of its loop is the same on both sides, so it is noise like the other unchanged rows (Kernel's
+HolesGenerated at 1,000, -45.9 in round 1). The change is shorter 512-bit code at the same speed or better: 7 of
+Wake's 29 instructions a vector, 1.3 cycles of 6.4 by llvm-mca.
+
+**Proof.** `LaneSizesTests.BoolsWrittenFromMasksTakeTheLaneKernel` and
+`BoolsWrittenFromMasksMatchTheMethodBitForBit` (Wake, Stir with a not of the bool, Echo reading the bool after its
+write, which keeps its emitted loops) against `SimdMode.Off` twins at every length to 140, 255, 1,000 and 1,021 rows,
+masked words too, three rounds; `GeneratorTests.ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits` (the `Trees`
+text, `Vectors` keeping the negated store, a bool read after its write left alone).
+
+Gate on head 56ed4dbc (`$S/shapes21/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 (5,820
+passed, 17 skipped) and net11.0 (5,819 passed, 17 skipped); the vector-loop classes, TileTests, QueryFilter and
+Disable under `DOTNET_EnableAVX512=0` (2,503 passed), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,475 each) and
+`DOTNET_EnableHWIntrinsic=0` (2,467) on both runtimes; `tools/perf/inlining.sh` of FlagLanes, VectorForms and Kernel
+at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --check`: 0 problems.
+
+**Next found here:**
+
+- The k combination proper (`kandq` / `korq`, the probe's K7 / K9) is reachable from generic code by unwrapping the
+  lane structs (`Unsafe.BitCast<LB, Vector512<T>>`) into one expression; as bytes it would save one instruction
+  against the select tree (K9 18, K10 19), which needs a bare-vector path for the 512-bit form only.
+- A bool column read again after its write, or written twice, keeps the mask form (Echo); a bool that only feeds a
+  select (not stored) never was a vector problem.
+- Selects of a mask used twice (shape 13) hold the mask in a local by design; at 512 bits they meet the same
+  `vpmovm2b`; not listed.
+- Unsigned 256-bit compares with AVX512VL go through `vpmovm2b` (NegativeNarrow, Brighten under the default widths at
+  256 bits); not measured.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
