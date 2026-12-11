@@ -1313,11 +1313,6 @@ internal readonly unsafe struct RowWords
     public ulong Word(in RowFilter rows, Archetype archetype, int word) =>
         _decider != null ? _decider[word] ^ _flip : rows.Word(archetype, word);
 
-    /// <summary><see cref="RowFilter.NextWord"/>: the first word at or after <paramref name="word"/> a tick test lets through.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int NextWord(in RowFilter rows, Archetype archetype, int word, int words) =>
-        _decider != null ? word : rows.NextWord(archetype, word, words);
-
     /// <summary>
     /// The first word at or after <paramref name="word"/> that may have a passing row, after a word with none: the
     /// deciding column's next word with one (<see cref="RowFilter.NextPassing"/>), else the next word a tick test lets
