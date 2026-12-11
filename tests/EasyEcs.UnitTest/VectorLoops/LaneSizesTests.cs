@@ -23,6 +23,8 @@ public record struct Keel(short Value) : IComponent;
 public record struct Plumb(byte Value) : IComponent;
 public record struct Shim(short Value) : IComponent;
 public record struct Flag(bool Value) : IComponent;
+public record struct Gleam(byte Value) : IComponent, ITracked;
+public record struct Wick(byte Value) : IComponent;
 
 /// <summary>
 /// Jobs of every lane size a vector holds besides 4 bytes (lane-kernel.md, "Shape 8"): byte, sbyte, ushort and short
@@ -168,6 +170,23 @@ public ref struct ExcludedLaneRows
 }
 
 /// <summary>
+/// Masked words of a Changed filter (lane-kernel.md, "Shape 22"): no presence column decides, so the walk reads each
+/// word through RowFilter.Word and skips the words and blocks no write reached after a word without a passing row.
+/// </summary>
+[EcsSystem]
+public ref struct ChangedLaneSystem
+{
+    [ForEach, Changed<Gleam>] static void Kindle(ref Wick w, in Gleam g) { if (g.Value > 9) w.Value = (byte)(w.Value + g.Value); }
+}
+
+/// <summary>The same method row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct ChangedLaneRows
+{
+    [ForEach(SimdMode = SimdMode.Off), Changed<Gleam>] static void Kindle(ref Wick w, in Gleam g) { if (g.Value > 9) w.Value = (byte)(w.Value + g.Value); }
+}
+
+/// <summary>
 /// Negative narrow literals (lane-kernel.md, "Shape 19"): compares against and writes of -1, -3, -128 and -32768 in every
 /// spelling (a literal converted, a cast of a negative literal, a minus over a cast, the sign in parentheses), each a
 /// constant of the walk but -1, all bits set, which stays a uniform.
@@ -265,6 +284,67 @@ public class LaneSizesTests
             }
         }
     }
+
+    [Test]
+    public void ChangedRowsTakeTheLaneKernel()
+    {
+        using var world = new World();
+        world.AddSystem<ChangedLaneSystem>();
+        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Has.Length.EqualTo(1).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
+    }
+
+    // The rows written between updates: every row, rows of every third word, one row in 4,096 (a block of change ticks
+    // with one written word), the table's last row, or none; a pass after the first sees only those (Changed<Gleam>).
+    [TestCaseSource(nameof(ChangedLengths))]
+    public void ChangedRowsMatchTheMethodBitForBit(int count)
+    {
+        var a = new Entity[count];
+        var b = new Entity[count];
+        using World vector = Make(a), scalar = Make(b);
+        vector.AddSystem<ChangedLaneSystem>();
+        scalar.AddSystem<ChangedLaneRows>();
+        var random = new Random(count + 1);
+        for (int round = 0; round < 6; round++)
+        {
+            vector.Update();
+            scalar.Update();
+            Assert.That(Text(vector), Is.EqualTo(Text(scalar)), $"{count} rows, round {round}");
+            for (int i = 0; i < count; i++)
+            {
+                bool written = round switch
+                {
+                    0 => true,
+                    1 => (i >> 6) % 3 == 1 && i % 5 != 0,
+                    2 => i % 4096 == 4000 % Math.Max(1, count),
+                    3 => i == count - 1,
+                    _ => false,
+                };
+                if (!written) continue;
+                var value = new Gleam((byte)random.Next(256));
+                a[i].Set(value);
+                b[i].Set(value);
+            }
+        }
+
+        World Make(Entity[] entities)
+        {
+            var world = new World();
+            var random = new Random(count);
+            world.Reserve<Gleam, Wick>(count);
+            for (int i = 0; i < count; i++) entities[i] = world.CreateEntity(new Gleam((byte)random.Next(256)), new Wick((byte)random.Next(256)));
+            return world;
+        }
+
+        static string Text(World world)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var e in world.Entities) text.Append(e.Read<Wick>().Value).Append(';');
+            return text.ToString();
+        }
+    }
+
+    private static readonly int[] ChangedLengths = [.. Enumerable.Range(0, 140), 255, 1000, 1021, 4097, 9000];
 
     [Test]
     public void NegativeLiteralsTakeTheLaneKernel()
