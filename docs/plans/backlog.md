@@ -505,15 +505,26 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Gate green (`$S/shapes19/gate.sh`: Release build 0 warnings; full suite net10.0 5,673 / net11.0 5,674 passed;
       the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at
       default and `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 19").
-      **Next:** from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
+      **Shape 20, a masked word's 512-bit Keep by a mask register** (branch `feat-lane-shapes-kmask`; Core af22ce35,
+      Generator 7ff690e5, tests 30a71386, benchmarks 88c9621e; not merged): the cause was the walk's lane mask held in
+      a local (`pass`): x64's JIT keeps an AVX-512 compare in a k register only inside the expression that uses it, so
+      Keep's select was `vpmovm2b` + `vpternlogd`. `ILane.Keep<M>(pass, word, i, value, old)`; `Lane512.Keep` builds
+      the mask in its own select from `Interleaved.LanesIn512<T>` (a bare vector by T's size, which `Lane512.Rows`
+      wraps): `vpcmpeqb k1; vpblendmb {k1}`. Every 512-bit PassingRows walk listed 2-4 instructions shorter (Wake,
+      Steady, MaskedNarrow, NegativeNarrow, Brighten, Step), the 256 / 128-bit walks unchanged. A/B
+      (`$S/shapes20/ab/cmp-v1.txt`, three rounds at the three settings): every row level, 0 B. Gate green
+      (`$S/shapes20/gate.sh`: Release build 0 warnings; full suite net10.0 / net11.0 5,675 passed each; the vector
+      classes under the four settings on both runtimes; inlining.sh of FlagLanes, VectorForms and Kernel at default and
+      `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 20").
+      **Next:** from shape 20: a method's masks combined (Wake's three compares) are vectors at 512 bits
+      (`vpmovm2b` x3, `vpandnd`, `vpord`) where `kandnq` / `korq` and one `vpmovm2b` would do; selects of a mask used
+      twice (shape 13) meet the same `vpmovm2b`, not listed; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
       `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
       against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
       from shape 18: `RowWords`' members take the `RowFilter` by value, stored to a stack copy twice a word
       (6 of Wake's 122; `in` drops them, checked on RigHoles' row loop and an A/B); the walk over words still about 80
       instructions a masked word with its locals in stack slots (a byte-lane masked word about 3 whole vectors);
-      `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold); from shape 17: at 512 bits a select by
-      the compare's k-mask
-      (`vpblendmb`) instead of `vpmovm2b` + `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4); from shape
+      `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold); from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
       15: `InlinedLocals`
       counted per scope (FindNearest's two sets), the fold's `Element` spilling the vector once a lane, a running row
       vector instead of broadcast plus indices, BattleServer's FindWeakest still `SimdMode.Off` with a stale comment,

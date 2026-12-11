@@ -383,8 +383,11 @@ internal static class StudyWalk4
 /// <summary>Package D's step form: Core's walk calling the job's step per vector (<see cref="LaneStep4"/>).</summary>
 internal interface ILaneStep4
 {
-    /// <summary>The vector of rows from <paramref name="i"/>; a masked word writes only the lanes of <paramref name="pass"/>.</summary>
-    void Step<LF, LI, M>(nint i, LI pass, LF passF) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode;
+    /// <summary>
+    /// The vector of rows from <paramref name="i"/>; a masked word writes only the lanes of <paramref name="pass"/>, the
+    /// rows of <paramref name="word"/> from <paramref name="i"/> (both forms of them, as <c>ILane.Keep</c> takes them).
+    /// </summary>
+    void Step<LF, LI, M>(nint i, ulong word, LI pass, LF passF) where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where M : struct, IMode;
 }
 
 /// <summary>Core's width chain over a step per vector (the step form package D shipped and package F replaced by the walk).</summary>
@@ -416,7 +419,7 @@ internal static class LaneStep4
     {
         var copy = job;
         for (; i < end; i += LF.Count)
-            if (LaneKernel.Lanes<LI, M>(pass, i, out var lanes)) copy.Step<LF, LI, M>(i, lanes, LI.As<LF, float>(lanes));
+            if (LaneKernel.Lanes<LI, M>(pass, i, out var lanes)) copy.Step<LF, LI, M>(i, pass, lanes, LI.As<LF, float>(lanes));
         return i;
     }
 }

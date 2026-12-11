@@ -345,7 +345,8 @@ VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of lon
                                     their boundaries: -1, -3, -128, -32768) against the
                                     methods row by row, bit for bit at every length to 140, 255, 1,000, 1,021, masked words
                                     too; their schedule lines; ILane.Rows against the word's bits at each width and lane
-                                    size from any row, Interleaved.Lanes8 / Lanes16 alike; ILane.AndNot against a & ~b at
+                                    size from any row, Interleaved.Lanes8 / Lanes16 alike; ILane.Keep writing the lanes of
+                                    the word's rows at each width and lane size; ILane.AndNot against a & ~b at
                                     each width and lane type
 VectorLoops/LaneMathTests.cs        the math a vector loop lowers: integer division, a float divided by a power of two,
                                     Pow, the throwing Abs / CopySign / Sign, FloatMode.Fast's forms; the Vector128 forms
