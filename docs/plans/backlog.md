@@ -530,16 +530,31 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       classes under the four settings on both runtimes; inlining.sh of FlagLanes, VectorForms and Kernel at default and
       `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 21").
-      **Next:** from shape 21: the k combination as bytes (`kandq` / `korq`, the probe's K9) one instruction under the
+      **Shape 22, a masked word's work outside its vectors, round two** (branch `feat-lane-shapes-wordwalk`; Core
+      b2aca44d, 6dc3347d, Generator f7ae41b4, tests 8c4f14b5; not merged): the cause was too many values live across the
+      walk's cold calls for the five registers a call keeps (System V): the `RowFilter` by value held two of them for
+      the whole walk and was copied to the frame twice a word for the fallback's call, and the JIT kept `w << 6` as a
+      second value; the word, the run's bounds, `at` and `bits` went through the frame. `RowWords` takes the filter by
+      `in`, `MaskedRuns` loops over each word's first row and asks for the tick skip only after a word without a passing
+      row (`RowWords.NextPassing` over `RowFilter.NextWord` where no column decides; `RowWords.NextWord` gone), and the
+      masked runners copy the job for the other widths after the whole word's path. Wake's masked word at 512 bits 117
+      -> 101 instructions (33 -> 19 frame accesses; outside its vector 95 -> 78), at 256 bits 109 -> 95 outside its two
+      vectors; RigHoles' scalar row loop spill-free at both widths. A/B (`$S/shapes22/ab/cmp.txt`, three rounds at the
+      three settings): no row slower, 9 of 78 faster in every round (FlagLanes' hole patterns, MaskedParallel /
+      NegativeNarrow / MarkNarrow), the rest level, 0 B. Gate green (`$S/shapes22/gate.sh`: Release build 0 warnings;
+      full suite net10.0 5,967 / net11.0 5,966 passed; the vector classes under the four settings on both runtimes;
+      inlining.sh of FlagLanes, VectorForms and Kernel at default and `DOTNET_EnableAVX512=0`; agents.sh)
+      (lane-kernel.md "Shape 22").
+      **Next:** from shape 22: the table the one call-kept value of the masked walk spilled and reloaded each word
+      (its register taken by the range); the job's walk struct stored before the whole-word test for the other widths
+      (4 stores a 512-bit masked word); `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold);
+      from shape 21: the k combination as bytes (`kandq` / `korq`, the probe's K9) one instruction under the
       select tree, through a bare-vector 512-bit path; a bool read again after its write keeps the mask form; unsigned
       256-bit compares with AVX512VL through `vpmovm2b` (NegativeNarrow, Brighten), not measured; selects of a mask used
       twice (shape 13) meet the same `vpmovm2b`, not listed; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
       `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
       against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
-      from shape 18: `RowWords`' members take the `RowFilter` by value, stored to a stack copy twice a word
-      (6 of Wake's 122; `in` drops them, checked on RigHoles' row loop and an A/B); the walk over words still about 80
-      instructions a masked word with its locals in stack slots (a byte-lane masked word about 3 whole vectors);
-      `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold); from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
+      from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
       15: `InlinedLocals`
       counted per scope (FindNearest's two sets), the fold's `Element` spilling the vector once a lane, a running row
       vector instead of broadcast plus indices, BattleServer's FindWeakest still `SimdMode.Off` with a stale comment,

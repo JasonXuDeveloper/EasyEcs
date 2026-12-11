@@ -122,7 +122,8 @@ Generator/GeneratedTextTests.cs      the generated text's dead lines counted per
                                      (global:: outside the alias block, needless parentheses, identity copies, unread locals,
                                      marks zeroed then OR-ed once, empty methods, constants made in a method), each against a
                                      budget that may only fall (audit-generator, "The generated text")
-Generator/GeneratorTests.cs          generated code, the vector loops and EECS055 / EECS056's reasons, caching;
+Generator/GeneratorTests.cs          generated code, the vector loops and EECS055 / EECS056's reasons, the masked runner's
+                                     walk over words (ArityGenerator), caching;
                                      GeneratorBenchmark's corpus clean (GeneratorCorpus.cs, linked); the samples, the
                                      template and the demo clean (SamplesAreClean, with its tracked exceptions); the harness: Compile,
                                      Driver, Analyze, Components (over tools/Shared/GeneratorHost.cs, linked)
@@ -343,7 +344,8 @@ VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of lon
                                     Max of a double, negated masks as and-nots of byte, ushort and long lanes, selects
                                     under nots alone with their arms swapped, negative literals in every spelling at
                                     their boundaries: -1, -3, -128, -32768; bool columns written from masks
-                                    combined, their bytes at 512 bits) against the
+                                    combined, their bytes at 512 bits; a Changed filter's masked words, writes
+                                    sparse across words and blocks) against the
                                     methods row by row, bit for bit at every length to 140, 255, 1,000, 1,021, masked words
                                     too; their schedule lines; ILane.Rows against the word's bits at each width and lane
                                     size from any row, Interleaved.Lanes8 / Lanes16 alike; ILane.Keep writing the lanes of

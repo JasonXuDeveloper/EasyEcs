@@ -2585,6 +2585,122 @@ at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; `too
 - Unsigned 256-bit compares with AVX512VL go through `vpmovm2b` (NegativeNarrow, Brighten under the default widths at
   256 bits); not measured.
 
+### Shape 22: a masked word's work outside its vectors, round two (branch feat-lane-shapes-wordwalk)
+
+`$S/shapes22/` holds the listings (`asm/final/`: Tier1 of `World:MaskedRuns` for Wake, `FlagLanesBenchmark` at
+100,000 rows, and RigHoles, `KernelBenchmark` at 1,000 rows, at default widths and `DOTNET_EnableAVX512=0`, each step
+of the search: base, in1-in5, head1; `path.py` counts a path of blocks and its frame accesses), the scripts and the
+reports (`ab/`, `gate/`).
+
+**The cause.** Too many values live across the walk's calls, not an address-exposed local nor a call left out of line.
+`MaskedRuns` calls out of its loop (a pending run's `MaskedRun`, `AliveRows`, the filter's fallbacks, `FirstExcept`),
+cold calls all, but the register allocator gives a value live across any call one of the five registers a call keeps
+on System V x64 (rbx, r12-r15) or a frame slot, and with the job inlined beside it the walk had more such values than
+registers. Base's Tier1 listing of Wake (`wake-base-def.mr.asm`) shows who held the five: `count` (rbx), `this` (r13),
+the table (r12, spilled to `[rbp-0x160]` whenever the word's range took its register) and the `RowFilter` passed by
+value, its two fields in r14 / r15 for the whole walk although only the fallbacks read it. Everything the masked word
+itself works with went to the frame: the word (`w`, and `w << 6`, which the JIT kept as a second value, stored three
+times and loaded twice a word at `[rbp-0x124]`), the pending run's `start` / `end`, `at`, `bits`, the decider and
+its flip. And the `RowWords` members, taking the filter by value, stored it to a copy twice a word (`[rbp-0x80]` /
+`[rbp-0x78]`, `[rbp-0x98]` / `[rbp-0x90]`) for the fallback's instance call the deciding column never takes. Inside
+the job, `RunMasked1` copied the job's walk before testing for a whole 512-bit word, so the other widths' copy was
+stored to the frame on the whole word's path too (`[rbp-0x208]` / `[rbp-0x210]`, beside the job's own spans).
+
+**The form** (Core b2aca44d, Generator f7ae41b4, Core 6dc3347d).
+
+- `RowWords`' members take the filter by `in` (`MaskedRuns` passes its parameter's address: its home is written once
+  in the prolog, no copy per word), which frees r14 / r15 for the word's row and the pending run's end.
+- `MaskedRuns` loops over each word's first row (`for (int row = first & -64; row < count; row += 64)`, the word
+  `row >> 6`, the range `RowMask(0, count - row)`): one value where the JIT kept `w` and `w << 6`.
+- No tick test before every word: `RowWords.NextPassing`, asked after a word without a passing row, skips by
+  `RowFilter.NextWord` where no column decides (a Changed plan: an unwritten word's `Word` is 0, and its skip then
+  jumps the words and blocks no write reached) and by the deciding column otherwise; `RowWords.NextWord` is gone. A
+  Changed pass pays `Word` once at the head of an unwritten stretch and no `NextWord` on its written words.
+- `RunMasked1` / `RunMasked2` / `RunMasked8` / `RunInterleavedMasked8` copy the job for the other widths after the
+  whole word's path, which walks its own copy.
+
+Tried and dropped: no word local at all (`row >> 6` written at each use, in5): the JIT made the same temp and spilled
+it (`[rbp-0x7C]`), 101 instructions either way; the local reads better.
+
+**Asm** (Tier1, the path of one masked word of Wake through `MaskedRuns`, every block counted once but the job's
+vector loop, which runs once at 512 bits and twice at 256; frame accesses are the instructions naming `[rbp...]`):
+
+| Wake's masked word | base 00aa2a6a | `in` (in1) | + the copy (in2) | + the row loop (in3) | head (in4 / head1) |
+|---|---|---|---|---|---|
+| 512 bits: instructions (frame accesses) | 117 (33) | 113 (25) | 110 (22) | 110 (21) | 101 (19) |
+| of which the job's vector loop | 22 | 22 | 22 | 22 | 23 (its `jmp` back) |
+| 256 bits (`DOTNET_EnableAVX512=0`): outside the vector loop | 109 (34) | | | | 95 (23) |
+| 256 bits: the vector loop, twice | 31 | | | | 31 |
+
+So the walk outside the vectors is 95 -> 78 instructions at 512 bits and 109 -> 95 at 256. RigHoles' scalar row loop
+(the register-pressure check of shape 18) stays spill-free at both widths: `bt; jae`, its body and `inc; cmp; jge`,
+22 instructions a passing row on both sides, no frame access (`rig-{base,head1}-{def,avx2}.mr.asm`).
+
+What is left, about 78 instructions: the table (r14) still spilled and reloaded each word where the range takes its
+register, `at` and `bits` through the frame across `AliveRows` / `MaskedRun`, the word (`[rbp-0x4C]`) for the cold
+calls, and the job's own spans and length stored before its whole-word test (4 stores) for the other widths' path.
+
+**A/B** (base 00aa2a6a against head 8c4f14b5, frozen trees; three rounds in alternating order under each setting;
+`ab/cmp.txt`; head/base % per round, verdict by L33: a row is slower only if every round exceeds max(3 %, the base's
+spread)). No row is slower in any setting; 9 of 78 rows are faster in all three rounds (the hole patterns of FlagLanes,
+MaskedParallel / NegativeNarrow / MarkNarrow, HolesHaul at AVX=0), the rest level. Every row is 0 B (Pow under AVX512=0
+read 1 B in the head's third round; it has no holes and never reaches `MaskedRuns`, as in shape 18). RigHoles 100,000
+under AVX512=0 read +15.9 and +7.9 in rounds 1-2 and -4.6 in round 3: noise, as its per-word path is 79 -> 69
+instructions (24 -> 15 frame accesses) and its row loop the same 22 instructions on both sides; the controls with no
+code change (Brighten) moved as much (+7.3, -10.7).
+
+| row | default | AVX512=0 | AVX=0 |
+|---|---|---|---|
+| FlagLanes.BoolHolesVector@100000 | -5.6, -13.0, -9.9: level | -5.0, -21.1, -9.0: level | -10.2, -9.2, -7.4: faster |
+| FlagLanes.BoolVector@100000 | -4.5, -0.6, +5.1: level | +1.6, +2.2, +7.1: level | +0.7, +3.3, -2.2: level |
+| FlagLanes.EnumHolesVector@100000 | -6.8, -15.3, -12.5: faster | -7.3, -11.2, -14.0: faster | -6.5, -8.5, -10.6: level |
+| FlagLanes.EnumVector@100000 | +0.3, +1.4, -1.4: level | -0.4, -1.6, +4.5: level | +5.3, +3.6, +2.6: level |
+| FlagLanes.SignedHolesVector@100000 | -8.2, -13.8, -12.5: faster | -7.3, -14.4, -7.4: level | -3.2, -15.5, -11.4: level |
+| Kernel.Brighten@1000 | +2.9, -5.2, -4.6: level | +4.0, -3.3, -0.7: level | +4.0, -3.8, +0.8: level |
+| Kernel.Brighten@100000 | -4.8, -1.0, +10.2: level | +7.3, -10.7, -5.0: level | -3.4, +1.0, +1.1: level |
+| Kernel.BrightenHoles@1000 | -14.4, -9.9, -0.3: level | +3.1, -7.4, -8.0: level | +2.6, -3.8, +4.2: level |
+| Kernel.BrightenHoles@100000 | -6.9, -3.4, -0.6: level | -3.1, +4.5, +0.8: level | +1.4, +4.6, +0.3: level |
+| Kernel.CycleHoles@1000 | -6.1, +3.0, +0.5: level | -0.4, -0.8, -2.5: level | -7.5, -2.0, -5.1: level |
+| Kernel.CycleHoles@100000 | -8.4, -12.3, -0.2: level | -9.8, -6.4, -10.1: level | +1.3, +3.2, +3.4: level |
+| Kernel.GradeHoles@1000 | -1.2, -22.4, -10.8: level | +1.9, -2.1, -5.0: level | -3.7, -4.1, -4.5: level |
+| Kernel.GradeHoles@100000 | +2.4, -7.0, -4.1: level | +11.0, -5.3, +5.9: level | +1.0, -2.1, +0.7: level |
+| Kernel.Holes@1000 | -8.0, -11.4, -3.5: level | +7.0, -6.9, -5.5: level | -6.5, -4.9, -10.2: level |
+| Kernel.Holes@100000 | +5.9, -4.1, +13.9: level | +3.2, +5.8, -5.1: level | -6.9, -5.2, +1.7: level |
+| Kernel.HolesHaul@1000 | -8.1, -1.4, -9.3: level | -5.7, +4.0, -3.1: level | -9.0, -13.0, -10.1: faster |
+| Kernel.HolesHaul@100000 | -6.2, -14.6, -11.6: level | +6.0, -18.5, -8.0: level | -6.9, -7.9, +1.4: level |
+| Kernel.RigHoles@1000 | +2.6, +4.7, +0.1: level | +10.7, -0.6, +0.3: level | -10.8, -7.9, -5.0: level |
+| Kernel.RigHoles@100000 | -2.9, -2.5, +7.6: level | +15.9, +7.9, -4.6: level | +20.9, -3.7, -3.4: level |
+| VectorForms.MarkNarrow | -12.1, -17.4, -2.2: level | -12.5, -17.0, -17.7: faster | -2.1, -8.5, +2.2: level |
+| VectorForms.MaskedNarrow | -18.6, -18.5, -1.2: level | -8.7, -13.2, -6.1: level | -7.6, -17.5, -4.4: level |
+| VectorForms.MaskedParallel | -5.5, -8.9, -14.3: faster | -1.7, -2.1, -5.9: level | +20.7, +0.0, +11.2: level |
+| VectorForms.MaybeNarrow | +1.4, -5.0, -5.2: level | +1.9, +0.4, -3.3: level | +4.1, -6.9, +1.2: level |
+| VectorForms.MaybeParallel | -10.1, -2.1, -9.4: level | +1.8, -8.1, -1.0: level | +3.3, -0.8, +3.3: level |
+| VectorForms.NegativeNarrow | -14.7, -14.6, -12.8: faster | -12.9, -10.3, -9.3: faster | -8.1, -19.2, -7.7: level |
+| VectorForms.Pow | +6.9, -2.8, -53.2: level | -0.8, -9.6, +13.8: level | +7.0, -7.0, +4.3: level |
+
+**Proof.** `LaneSizesTests.ChangedRowsTakeTheLaneKernel` and `ChangedRowsMatchTheMethodBitForBit`: a byte-lane method
+under `Changed<Gleam>` (no column decides: `RowFilter.Word`, the tick skip after an empty word) against its
+`SimdMode.Off` twin at every length to 140, 255, 1,000, 1,021, 4,097 and 9,000 rows, writes on every row, on rows of
+every third word, on one row a 4,096-row block, on the last row and on none; a mutation of the skip by one word fails
+80 of its 145 cases. `GeneratorTests.TheMaskedRunnerWalksWordsByTheirFirstRow` checks `MaskedRuns`' text (the
+filter by `in`, the row loop, no `NextWord`). The hole patterns of `LaneSizesTests` and `KernelTests` run every width
+through the same walk.
+
+**Gate** (`gate.sh`, on head 8c4f14b5): Release build 0 warnings; full suite net10.0 5,967 / net11.0 5,966 passed (17
+skipped); the vector-loop classes under `DOTNET_EnableAVX512=0` (2,649 passed), `DOTNET_EnableAVX=0` and
+`DOTNET_EnableAVX2=0` (2,621 each) and `DOTNET_EnableHWIntrinsic=0` (2,613) on both runtimes; `inlining.sh` of FlagLanes
+(19), VectorForms (2) and Kernel (114) at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined;
+`agents.sh --check` 0 problems.
+
+**Next found here:**
+
+- The table stays the one value of the walk's five call-kept registers that is spilled and reloaded per word (r14,
+  taken by the range); `this` holds one for `MaskedRun` and the job's `EntitySpan` alone.
+- The job's walk struct (its spans and length) is stored to the frame before the whole-word test for the other widths'
+  path: 4 stores a masked word at 512 bits.
+- `World.Bulk`'s and `Pairs`' per-word walks still read `rows.Word` / `NextPassing` per word, not through `RowWords`
+  (cold paths, left).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
