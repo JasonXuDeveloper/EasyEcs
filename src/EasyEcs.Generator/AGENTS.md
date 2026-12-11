@@ -556,11 +556,12 @@ method's body produced, so no symbol is bound again. A job is flat when:
   included), and writes its row into `wN`, a local of Execute the walk's struct holds by reference (`-1` for none),
   whose holder Execute reads from the run's entities once the vectors are done (`LaneStep.Kept`, `HolderWrite`);
   its key and row, one chain of a comparison and its blend (6 cycles a vector by llvm-mca at 512 bits), take two sets
-  in the paired loop (`Chains` `name|kept`): the second set walks the run's first half, the first its second half
-  and the tail, and the fold is `KeptRow` of both sets (`FoldText`, `TwoSets`: the sets combined lane by lane by
-  the tree's own step, the lower row winning a tie, then the one tree; a second fold of the lanes cost more than the
-  chain saved on runs of 1,000 rows; shape 24: the step's own selects there, `pblendvb` under SSE, pinned the running
-  row to xmm0 and spilled it each pair); the second half assigns the first half's locals rather than
+  in the paired loop (`Chains` `name|kept`): the second set walks the run's odd vector, if any, then its first half,
+  the first set its second half, with no loop after the pairs (shape 24: that loop's selects, each with its own
+  compare in a block so cold, were `pblendvb` under SSE4.1, whose XMM0 held the paired loop's running row, stored and
+  reloaded each pair), and the fold is `KeptRow` of both sets (`FoldText`, `TwoSets`: the sets combined lane by lane
+  by the tree's own step, the lower row winning a tie, then the one tree; a second fold of the lanes cost more than the
+  chain saved on runs of 1,000 rows); the second half assigns the first half's locals rather than
   declaring its own (Roslyn gives every local of disjoint scopes a slot of its own, so FindNearest's interleaved walk
   declared past `InlinedLocals` and kept one set before shape 23); a walk the second set still takes past
   `InlinedLocals` keeps one;

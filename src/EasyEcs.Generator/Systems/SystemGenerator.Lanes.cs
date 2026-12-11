@@ -1561,6 +1561,9 @@ public sealed partial class SystemGenerator
         }
         string paired = PairedLoop(step with { Text = text }, rowStart);
         walk.Append(paired.Length > 0 || rowStart == null ? paired : $"var __row = {rowStart};\n");
+        // a kept row's paired loop takes every vector, its odd one first (the runners' ends are whole vectors of the
+        // width): no loop after it (PairedLoop)
+        if (rowStart != null && paired.Length > 0 && !masked) return walk.Append(FoldText(step)).ToString();
         walk.Append($"for (; i < end; i += {Driving(step.Size)}.Count)\n{{\n");
         if (masked && step.Size == 4)
         {
@@ -1593,12 +1596,11 @@ public sealed partial class SystemGenerator
 
     /// <summary>
     /// A kept row's fold (<c>LF.KeptRow(__a2_0, LI.As&lt;LF, float&gt;(__a2_1), true, out float __key)</c>) of the two
-    /// sets of its key and row (<c>__a2_0b</c>, <c>__a2_1b</c>: the second set walked the run's first half, the first its
-    /// second half and the tail, <see cref="PairedLoop"/>): <c>KeptRow</c> of both sets, which combines them lane by lane
+    /// sets of its key and row (<c>__a2_0b</c>, <c>__a2_1b</c>: the second set walked the run's odd vector and first half,
+    /// the first its second half, <see cref="PairedLoop"/>): <c>KeptRow</c> of both sets, which combines them lane by lane
     /// by the tree's own step (the better key, a tie to the lower row, as the method keeps the earlier row) before the one
-    /// fold. The step's own selects combined them before (shape 23): under SSE4.1 their blends took XMM0, the walk's loop
-    /// then storing its first running row to the stack and loading it back each pair (lane-kernel.md, "Shape 24"). Null
-    /// when the fold is not one KeptRow of <paramref name="chains"/>' key and row.
+    /// fold, the code the emitted loops' fold runs too (lane-kernel.md, "Shape 24"). Null when the fold is not one KeptRow
+    /// of <paramref name="chains"/>' key and row.
     /// </summary>
     private static string? TwoSets(string fold, IReadOnlyList<string> chains)
     {
@@ -1629,11 +1631,14 @@ public sealed partial class SystemGenerator
         var paired = new StringBuilder();
         if (step.Kept != null && rowStart != null)
         {
-            // a kept row: the second set walks the run's first half at i, the first set its second half at __h, then the
-            // tail in the walk's loop (TwoSets folds them by key, then row); each set's running row
-            // (__rowb, __row) starts at its half. The second half assigns the first half's locals instead of declaring
-            // its own: Roslyn gives every local of disjoint scopes a slot of its own (FindNearest's two sets declared
-            // past InlinedLocals; lane-kernel.md, "Shape 23")
+            // a kept row: the second set walks the run's odd vector, if it has one, then its first half at i, the first set
+            // its second half at __h (TwoSets folds them by key, then row); each set's running row (__rowb, __row) starts
+            // at its half. The pairs take every vector, so the walk has no loop after them: the vector left after the
+            // pairs was a loop whose selects, each with its own compare (the JIT shares none in a block so cold), it
+            // lowered to pblendvb under SSE4.1, which takes XMM0, the running row's register in the paired loop, so the loop stored and reloaded
+            // it each pair (lane-kernel.md, "Shape 24"). The second half assigns the first half's locals instead of
+            // declaring its own: Roslyn gives every local of disjoint scopes a slot of its own (FindNearest's two sets
+            // declared past InlinedLocals; lane-kernel.md, "Shape 23")
             string earlier = Regex.Replace(step.Text, @"\b__row\b", "__rowb"), later = Regex.Replace(step.Text, @"\bi\b", "__h");
             later = Regex.Replace(Regex.Replace(later, @"\bout var (\w+)", "out $1"), @"(?<![\w.])var (\w+) = ", "$1 = ");
             foreach (var chain in chains)
@@ -1643,12 +1648,13 @@ public sealed partial class SystemGenerator
                 paired.Append($"var {name}b = {name};\n");
             }
             paired.Append($"var __rowb = {rowStart};\n");
-            paired.Append("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;\n");
+            paired.Append("if (((end - i) / LF.Count & 1) != 0)\n{\n").Append(Indented(earlier, "    ")).Append("    __rowb += __rowStep;\n    i += LF.Count;\n}\n");
+            paired.Append("nint __h = i + (end - i) / 2;\n");
             paired.Append($"var __row = {Regex.Replace(rowStart, @"\bi\b", "__h")};\n");
             paired.Append("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)\n{\n");
             paired.Append(Indented(earlier, "    ")).Append(Indented(later, "    "));
             paired.Append("    __rowb += __rowStep;\n    __row += __rowStep;\n}\n");
-            return paired.Append("i = __h;\n").ToString();
+            return paired.ToString();
         }
         string one = Indented(step.Text, "        "), two = one;
         foreach (var chain in chains)
