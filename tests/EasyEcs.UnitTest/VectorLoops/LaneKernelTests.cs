@@ -1216,6 +1216,103 @@ public class LaneKernelTests
         }
     }
 
+    // ILane.KeptRow of two sets (a walk's paired loop: the second set's rows the run's first half) at each width against the
+    // scalar fold of both sets' lanes: the best key, a tie to the lower row whichever set holds it.
+    [Test]
+    public void TwoSetKeptRowIsTheScalarFoldOfBothSets()
+    {
+        Check<Lane512<int>, Lane512<float>>();
+        Check<Lane256<int>, Lane256<float>>();
+        Check<Lane128<int>, Lane128<float>>();
+
+        static void Check<LI, LF>() where LI : struct, ILane<LI, int> where LF : struct, ILane<LF, float>
+        {
+            var random = new Random(24);
+            float[] values = [0f, -0f, 1f, -1f, float.MaxValue, float.MinValue, 2.5f];
+            int n = LI.Count;
+            var f = new float[2 * n];
+            var k = new int[2 * n];
+            var rows = new int[2 * n];
+            for (int round = 0; round < 4096; round++)
+            {
+                bool lowest = round % 2 == 0;
+                float fIdentity = lowest ? float.PositiveInfinity : float.NegativeInfinity;
+                int kIdentity = lowest ? int.MaxValue : int.MinValue;
+                // [0, n): the first set, [n, 2n): the second; rows of a lane distinct across the sets (even and odd)
+                for (int j = 0; j < 2 * n; j++)
+                {
+                    rows[j] = random.Next(4) == 0 ? -1 : 2 * (random.Next(1, 500) * n + j % n) + (j < n ? 0 : 1);
+                    f[j] = rows[j] < 0 ? fIdentity : values[random.Next(round % 3 == 0 ? 2 : values.Length)];
+                    k[j] = rows[j] < 0 ? kIdentity : random.Next(round % 3 == 0 ? 2 : 6) - 3;
+                }
+                int fRow = LF.KeptRow(LF.Load(ref f[0], 0), LI.As<LF, float>(LI.Load(ref rows[0], 0)),
+                    LF.Load(ref f[0], n), LI.As<LF, float>(LI.Load(ref rows[0], n)), lowest, out float fKey);
+                int kRow = LI.KeptRow(LI.Load(ref k[0], 0), LI.Load(ref rows[0], 0), LI.Load(ref k[0], n), LI.Load(ref rows[0], n), lowest, out int kKey);
+                var (fBest, fBestKey) = Fold(f, rows, lowest);
+                var (kBest, kBestKey) = Fold(Array.ConvertAll(k, x => (float)x), rows, lowest);
+                string where = $"{typeof(LI).Name} round {round}";
+                Assert.That(fRow, Is.EqualTo(fBest), where);
+                Assert.That(kRow, Is.EqualTo(kBest), where);
+                if (fBest >= 0) Assert.That(BitConverter.SingleToInt32Bits(fKey), Is.EqualTo(BitConverter.SingleToInt32Bits(fBestKey)), where);
+                if (kBest >= 0) Assert.That((float)kKey, Is.EqualTo(kBestKey), where);
+            }
+        }
+
+        static (int Row, float Key) Fold(float[] keys, int[] rows, bool lowest)
+        {
+            int best = -1;
+            float key = default;
+            for (int j = 0; j < keys.Length; j++)
+                if (rows[j] >= 0 && (best < 0 || (lowest ? keys[j] < key : keys[j] > key) || keys[j] == key && rows[j] < best)) (best, key) = (rows[j], keys[j]);
+            return (best, key);
+        }
+    }
+
+    // ILane.MinAcross / MaxAcross (a tree of halves) at each width and lane type against Min / Max folded lane by lane, as
+    // the walks folded before: the same bits, NaN, the zeros and the infinities included (IEEE's minimum and maximum take
+    // any order).
+    [Test]
+    public void MinAndMaxAcrossAreTheScalarFold()
+    {
+        Each<float>([0f, -0f, 1f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity, float.Epsilon, 3.5f]);
+        Each<double>([0d, -0d, 1d, -1d, double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.Epsilon, 3.5d]);
+        Each<int>([0, 1, -1, int.MinValue, int.MaxValue, 7, -7]);
+        Each<long>([0L, 1L, -1L, long.MinValue, long.MaxValue, 1L << 40, -(1L << 40)]);
+        Each<short>([0, 1, -1, short.MinValue, short.MaxValue, 300]);
+        Each<ushort>([0, 1, ushort.MaxValue, 0x8000, 300]);
+        Each<sbyte>([0, 1, -1, sbyte.MinValue, sbyte.MaxValue, 5]);
+        Each<byte>([0, 1, byte.MaxValue, 0x80, 5]);
+
+        static void Each<T>(T[] values) where T : unmanaged, System.Numerics.INumber<T>
+        {
+            Check<Lane512<T>, T>(values);
+            Check<Lane256<T>, T>(values);
+            Check<Lane128<T>, T>(values);
+        }
+
+        static void Check<L, T>(T[] values) where L : struct, ILane<L, T> where T : unmanaged, System.Numerics.INumber<T>
+        {
+            var random = new Random(L.Count);
+            var lanes = new T[L.Count];
+            for (int round = 0; round < 2048; round++)
+            {
+                // a few values (repeats in most rounds), or any of them
+                int pool = round % 3 == 0 ? 2 : values.Length;
+                for (int j = 0; j < lanes.Length; j++) lanes[j] = values[random.Next(pool)];
+                T min = lanes[0], max = lanes[0];
+                for (int j = 1; j < lanes.Length; j++) (min, max) = (T.Min(min, lanes[j]), T.Max(max, lanes[j]));
+                var vector = L.Load(ref lanes[0], 0);
+                string where = $"{typeof(L).Name} round {round}";
+                Assert.That(Bits(L.MinAcross(vector)), Is.EqualTo(Bits(min)), where);
+                Assert.That(Bits(L.MaxAcross(vector)), Is.EqualTo(Bits(max)), where);
+            }
+        }
+
+        // every NaN as one: which NaN a fold of two returns is not the rule's
+        static string Bits<T>(T value) where T : unmanaged, System.Numerics.INumber<T> =>
+            T.IsNaN(value) ? "NaN" : Convert.ToHexString(System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)));
+    }
+
     private static Entity[] All(World world)
     {
         var all = new System.Collections.Generic.List<Entity>();
