@@ -1131,6 +1131,25 @@ public class GeneratorTests
         Assert.That(Part("struct EJob1", "WriteMask"), Does.Not.Contain("Trees").And.Contain("__V512.StoreUnsafe(__V512.As<sbyte, byte>(-__c1_0), ref e1, (nuint)i);"), generated);
     }
 
+    // The masked runner's walk over words (lane-kernel.md, "Shape 22"): the filter by reference (no copy stored per word),
+    // the loop over each word's first row (no second register for the word's row), and a tick skip asked only after a
+    // word without a passing row (RowWords.NextPassing), not before every word.
+    [Test]
+    public void TheMaskedRunnerWalksWordsByTheirFirstRow()
+    {
+        CSharpGeneratorDriver.Create([new ArityGenerator().AsSourceGenerator()], parseOptions: Parse)
+            .RunGeneratorsAndUpdateCompilation(CSharpCompilation.Create("EasyEcs.Core"), out var output, out _);
+        string queries = output.SyntaxTrees.Single(t => t.FilePath.EndsWith("World.Queries.g.cs")).ToString();
+        string runs = queries.Substring(queries.IndexOf("private void MaskedRuns<T1, TJob>", System.StringComparison.Ordinal));
+        runs = runs.Substring(0, runs.IndexOf("private void MaskedRun<", System.StringComparison.Ordinal));
+        Assert.That(runs, Does.Contain("var passes = new RowWords(in rows, archetype);")
+            .And.Contain("for (int row = first & -64; row < count; row += 64)")
+            .And.Contain("ulong range = RowFilter.RowMask(0, count - row) & (ulong.MaxValue << at);")
+            .And.Contain("ulong bits = passes.Word(in rows, archetype, w) & range;")
+            .And.Contain("row = (passes.NextPassing(in rows, archetype, w + 1, (count + 63) >> 6) - 1) << 6;")
+            .And.Not.Contain("NextWord").And.Not.Contain("w << 6"), runs);
+    }
+
     // A count of byte neighbors compared with constants (the Game of Life) is a chain of saturating adds: the wrapping
     // sum beside it is read by nothing and is not written (Body.Prune). A cell step that takes nothing besides its cell
     // computes the cells of its blank rows once per system, in static readonly fields Tier1 folds, not once per tile.

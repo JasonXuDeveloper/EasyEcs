@@ -742,23 +742,17 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         int line = 1 << (31 - BitOperations.LeadingZeroCount((uint)({{List(n, i => $"(64 >> Math.Min(6, BitOperations.TrailingZeroCount(Unsafe.SizeOf<T{i}>())))", " | ")}})));
                         // Word by word: whole words make runs, the others go to the job with their passing rows.
                         bool tombstones = archetype.Count != archetype.AliveCount;
-                        var passes = new RowWords(rows, archetype); // the filter's columns read once, not per word
+                        var passes = new RowWords(in rows, archetype); // the filter's columns read once, not per word
                         // The pending run: start .. end. No local holds the count of words, nor first (end is first in the first
-                        // word, at most w << 6 after): the walk holds no register more across the job (RigHolesGenerated).
+                        // word, at most row after): the walk holds no register more across the job (RigHolesGenerated).
                         int start = first, end = first;
-                        for (int w = first >> 6; w << 6 < count; w++)
+                        for (int row = first & -64; row < count; row += 64)
                         {
-                            int next = passes.NextWord(rows, archetype, w, (count + 63) >> 6); // words no Changed column reaches
-                            if (next != w)
-                            {
-                                w = next - 1;
-                                continue;
-                            }
-
-                            int at = Math.Max(w << 6, end); // the pass's first row in its first word
-                            ulong range = RowFilter.RowMask(w, count) & (ulong.MaxValue << at); // shift is mod 64
-                            ulong bits = passes.Word(rows, archetype, w) & range;
-                            if (tombstones && bits != 0) bits &= AliveRows(ref Unsafe.Add(ref slots, w << 6), Math.Min(64, count - (w << 6)));
+                            int w = row >> 6;
+                            int at = Math.Max(row, end); // the pass's first row in its first word
+                            ulong range = RowFilter.RowMask(0, count - row) & (ulong.MaxValue << at); // the rows left from row; shift is mod 64
+                            ulong bits = passes.Word(in rows, archetype, w) & range;
+                            if (tombstones && bits != 0) bits &= AliveRows(ref Unsafe.Add(ref slots, row), Math.Min(64, count - row));
                             // A word that does not continue the pending run ends it, before the word goes to the job: the
                             // job sees the rows in table order (the rows it marks, the records it emits and its partial
                             // results follow that order, as the method's own would).
@@ -776,20 +770,21 @@ public sealed class ArityGenerator : IIncrementalGenerator
                                 if (end != at) start = at;
                                 int past = tombstones ? w + 1 : passes.WholeEnd(w + 1, count >> 6);
                                 end = Math.Min(past << 6, count);
-                                w = past - 1;
+                                row = (past - 1) << 6;
                                 continue;
                             }
 
                             if (bits == 0)
                             {
-                                w = passes.NextPassing(rows, archetype, w + 1, (count + 63) >> 6) - 1; // words without a passing row
+                                // words without a passing row, or no Changed column reaches
+                                row = (passes.NextPassing(in rows, archetype, w + 1, (count + 63) >> 6) - 1) << 6;
                                 continue;
                             }
 
                             // From the line of its first passing row (not before the pass's first row): the job's vectors
                             // load and store whole lines; from the row itself, every 512-bit one split across two
                             // (KernelBenchmark.Move2Gaps, 0.84-0.90x).
-                            int low = Math.Max(at, ((w << 6) + BitOperations.TrailingZeroCount(bits)) & -line), high = (w << 6) + 64 - BitOperations.LeadingZeroCount(bits);
+                            int low = Math.Max(at, (row + BitOperations.TrailingZeroCount(bits)) & -line), high = row + 64 - BitOperations.LeadingZeroCount(bits);
                             ulong passing = bits >> (low & 63);
                 {{StampWord(n, "            ", "w", "bits")}}
                             job.Execute(new EntitySpan(this, archetype, low, ref Unsafe.Add(ref slots, low), high - low), passing, {{List(n, i => $"MemoryMarshal.CreateSpan(ref Unsafe.Add(ref r{i}, low), high - low)")}});
