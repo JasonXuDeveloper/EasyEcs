@@ -539,8 +539,8 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `LI.WidenLower<LL>`, the walk's `LL` the long lanes of its width), written as sums, Min / Max into an accumulator
   and a sum under one equality (`var __m0 = Equals(x, y)` used once by `ConditionalSelect(__m0, a + v, a)`:
   `LI.AddWhereEqual`, the masked add; through a mask local or `SelectEqual` the add is blended); its identity and
-  accumulators (`Reduction`) are declared before the walk's loop, its fold (lanes summed, Min / Max lane by lane)
-  follows it, into the run's `Reduce<T>` (`l1`) or a singleton's running total (`s1`), which the walk's struct holds
+  accumulators (`Reduction`) are declared before the walk's loop, its fold (lanes summed, Min / Max by `LF.MinAcross`
+  / `MaxAcross`, a tree of halves: shape 24) follows it, into the run's `Reduce<T>` (`l1`) or a singleton's running total (`s1`), which the walk's struct holds
   by reference; a width folds only when its loop ran (`if (i >= end) return;`, the emitted loops' guard). Integer sums
   wrap and Min / Max (of ints, and of floats: IEEE's, NaN and the zeros included) take any order, so the third width
   changes no result. A float reduction's accumulators (`Code.Chains`, a chain of 3-4 cycles a vector) are paired
@@ -552,14 +552,15 @@ method's body produced, so no symbol is bound again. A job is flat when:
   its row per lane, the row a running vector `__row` started at `LI.Create((int)i) + __kN` with `__kN` the walk's
   `LI.Indices` and stepped by `__rowStep`, the lanes' count, after each vector: shape 23, a broadcast of `i` a vector
   less) folds by key, then the lowest row (`LaneKernel.KeptRow`'s tree of halves, the emitted loops' fold too; read lane
-  by lane, each lane stored the vector to the stack), into the partial result, replacing it only on a strictly better key (so the widths' split changes nothing, ties
+  by lane at a variable index, each lane stored the vector to the stack), into the partial result, replacing it only on a strictly better key (so the widths' split changes nothing, ties
   included), and writes its row into `wN`, a local of Execute the walk's struct holds by reference (`-1` for none),
   whose holder Execute reads from the run's entities once the vectors are done (`LaneStep.Kept`, `HolderWrite`);
   its key and row, one chain of a comparison and its blend (6 cycles a vector by llvm-mca at 512 bits), take two sets
   in the paired loop (`Chains` `name|kept`): the second set walks the run's first half, the first its second half
-  and the tail, and `KeptCombine` writes the step's own selects with the second set as the lanes kept so far and the
-  first as the candidate, so the earlier row wins a tie, before the one fold (`FoldText`; a second fold of the lanes
-  cost more than the chain saved on runs of 1,000 rows); the second half assigns the first half's locals rather than
+  and the tail, and the fold is `KeptRow` of both sets (`FoldText`, `TwoSets`: the sets combined lane by lane by
+  the tree's own step, the lower row winning a tie, then the one tree; a second fold of the lanes cost more than the
+  chain saved on runs of 1,000 rows; shape 24: the step's own selects there, `pblendvb` under SSE, pinned the running
+  row to xmm0 and spilled it each pair); the second half assigns the first half's locals rather than
   declaring its own (Roslyn gives every local of disjoint scopes a slot of its own, so FindNearest's interleaved walk
   declared past `InlinedLocals` and kept one set before shape 23); a walk the second set still takes past
   `InlinedLocals` keeps one;

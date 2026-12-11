@@ -266,7 +266,7 @@ public sealed partial class SystemGenerator
     /// Where a cell pass puts a reduction's accumulators and fold: once per tile around the walk (<see cref="Setup"/>
     /// before it, <see cref="Fold"/> after it, each width under its own guard, <see cref="Count"/> the row's cells), not
     /// once per row. A row of a voxel chunk is one vector of 16 bytes, so the per-row start of nine two-byte fields and
-    /// their fold (14 horizontal sums, four Min / Max lane by lane) cost more than the row's arithmetic.
+    /// their fold (14 horizontal sums, four Min / Max folds) cost more than the row's arithmetic.
     /// </summary>
     internal sealed class Hoisted(string count)
     {
@@ -290,7 +290,7 @@ public sealed partial class SystemGenerator
         System.Text.RegularExpressions.Regex.Replace(text, @"\b__(id|a)(\d+)(?!\d)", "__$1$2" + tag);
 
     /// <summary>The Vector128 loop's text: <see cref="Narrow"/>'s, the vector type Vector128.</summary>
-    private static string Width128(string s) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512)).Replace(WideGuard, "")
+    private static string Width128(string s) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512).Replace(Kernel.MarkNarrow, "")).Replace(WideGuard, "")
         .Replace(Kernel.SquareRoot, Vector128 + ".Sqrt(").Replace(Kernel.V, Vector128).Replace(Kernel.LanesForm, "");
 
     private const string Vector128 = "global::System.Runtime.Intrinsics.Vector128";
