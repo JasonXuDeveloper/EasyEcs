@@ -389,6 +389,8 @@ public sealed partial class SystemGenerator
             text = LaneLoadAfter.Replace(text, m => $"{Column(m.Groups[1].Value)}.Load(ref e{m.Groups[1].Value}, i + {Lane(m.Groups[2].Value)}.Count)");
             text = LaneStoreAfter.Replace(text, m => $"{m.Groups[1].Value}{Column(m.Groups[3].Value)}.Store({m.Groups[2].Value}, ref e{m.Groups[3].Value}, i + {Lane(m.Groups[4].Value)}.Count);");
         }
+        // a bool column the step writes from masks combined: its bytes at 512 bits, the masks a tree of selects (shape 21)
+        if (trees && size == 1) text = BoolBytes(text);
         text = Compared(text, columns, uniforms, optionals, presence, trees, maskType, out combined);
         if (Regex.IsMatch(text, @"\b__has\d+\b")) return null; // a presence mask the fused members did not take (used twice, combined)
         text = OptionalLoad.Replace(text, m => $"{Lane(optionals.FirstOrDefault(o => o.Index == int.Parse(m.Groups[1].Value)).Lane ?? "")}.Load(ref __r{m.Groups[1].Value}, i & __z{m.Groups[1].Value})");
@@ -438,6 +440,51 @@ public sealed partial class SystemGenerator
         // the step inlines into each width's walk: within the IL locals the JIT inlines
         return Locals(text) <= InlinedLocals ? text : null;
     }
+
+    /// <summary>
+    /// A bool column the step writes once from masks combined (<c>alert = fear &gt; nerve || alert &amp;&amp; nerve != 0</c>)
+    /// held as its bytes in the 512-bit form, the masks the select of 1 or 0 under them (<c>Select(m, One, 0)</c>, which
+    /// <see cref="SelectTrees"/> writes as a tree of fused selects): the kernel holds a bool as a mask (its load a
+    /// comparison, its store the mask's negation), and a mask in a lane struct is a vector, so each comparison of the
+    /// combination left its mask register (<c>vpmovm2b</c>) to be combined by <c>vpandnd</c> / <c>vpord</c>, the old value
+    /// kept a vector and the store negated it. As bytes the column's read in the masks is a comparison of its load like
+    /// any other leaf, the write kept against the loaded bytes, the store the bytes (Wake's walk 22 instructions to 18,
+    /// lane-kernel.md "Shape 21"). Only a column read in the masks of its one write before it (its load, the write, the
+    /// store); the other widths keep the masks as vectors (<see cref="WithVectors"/>), where a tree costs a blend a leaf.
+    /// </summary>
+    private static string BoolBytes(string text)
+    {
+        foreach (Match load in BoolLoadLine.Matches(text))
+        {
+            string name = load.Groups[2].Value, column = load.Groups[3].Value, indent = load.Groups[1].Value;
+            var store = Regex.Match(text, $@"(?m)^[ \t]*{Regex.Escape(V)}\.StoreUnsafe\({Regex.Escape(V)}\.As<sbyte, byte>\(-{name}\), ref e{column}, \(nuint\)i\);$");
+            var writes = Regex.Matches(text, $@"(?m)^([ \t]*){name} = (.+);$");
+            if (!store.Success || writes.Count != 1 || writes[0].Index < load.Index || store.Index < writes[0].Index) continue;
+            string value = writes[0].Groups[2].Value, kept = "";
+            // a masked word's write: the masks under the passing lanes, the old bytes kept (Keep<M>)
+            if (value.StartsWith(SelectCall + "__pass, ", System.StringComparison.Ordinal) && Arguments(value, SelectCall.Length - 1) is [_, var passed, var old]
+                && old == name && CloseOf(value, SelectCall.Length - 1) == value.Length - 1)
+            {
+                value = passed;
+                kept = $"{SelectCall}{V}.As<sbyte, byte>(__pass), ";
+            }
+            // the column read in its write only, as a mask
+            if (Regex.Matches(text, $@"\b{name}\b").Count != 3 + (kept.Length > 0 ? 1 : 0) + Regex.Matches(value, $@"\b{name}\b").Count) continue;
+            string mask = Regex.Replace(value, $@"\b{name}\b", $"{V}.As<byte, sbyte>({V}.GreaterThan({name}, {V}<byte>.Zero))");
+            string bytes = $"{SelectCall}{V}.As<sbyte, byte>({mask}), {V}<byte>.One, {V}.Create<byte>((byte)0))";
+            string written = kept.Length > 0 ? $"{kept}{bytes}, {name})" : bytes;
+            // last first: the earlier positions stand
+            text = text.Substring(0, store.Index) + $"{store.Value.Substring(0, store.Value.Length - store.Value.TrimStart().Length)}{V}.StoreUnsafe({name}, ref e{column}, (nuint)i);" + text.Substring(store.Index + store.Length);
+            text = text.Substring(0, writes[0].Index) + $"{writes[0].Groups[1].Value}{name} = {written};" + text.Substring(writes[0].Index + writes[0].Length);
+            text = text.Substring(0, load.Index) + $"{indent}var {name} = {V}.LoadUnsafe(ref e{column}, (nuint)i);" + text.Substring(load.Index + load.Length);
+            return BoolBytes(text);
+        }
+        return text;
+    }
+
+    /// <summary>A bool column's load as a mask (Kernel's <c>BoolLoad</c>): <c>var __c1_0 = As&lt;byte, sbyte&gt;(GreaterThan(load, Zero));</c>.</summary>
+    private static readonly Regex BoolLoadLine = new(@"(?m)^([ \t]*)var (__c\d+_0) = " + Regex.Escape(V) + @"\.As<byte, sbyte>\(" + Regex.Escape(V)
+        + @"\.GreaterThan\(" + Regex.Escape(V) + @"\.LoadUnsafe\(ref e(\d+), \(nuint\)i\), " + Regex.Escape(V) + @"<byte>\.Zero\)\);$");
 
     /// <summary>
     /// A reduction's step over its accumulators: <c>WidenLower</c> / <c>WidenUpper</c> of int lanes into long ones, Min /
@@ -750,7 +797,7 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>A value a select tree may name twice as it is: a local (negated or not), a broadcast of a literal, the ones of a <c>++</c>.</summary>
-    private static readonly Regex Simple = new(@"^(?:-?__\w+|" + Regex.Escape(V) + @"\.Create<\w+>\([^()]*\)|" + Regex.Escape(V) + @"<\w+>\.One)$");
+    private static readonly Regex Simple = new(@"^(?:-?__\w+|" + Regex.Escape(V) + @"\.Create<\w+>\((?:[^()]|\([^()]*\))*\)|" + Regex.Escape(V) + @"<\w+>\.One)$");
 
     /// <summary>A mask formula: a comparison (with its casts) or a presence at a leaf, ~, &amp; and | above.</summary>
     private abstract record Mask;
