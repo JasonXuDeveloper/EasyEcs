@@ -339,7 +339,9 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       step over LF / LI (loads, stores, constants as __kN, uniforms by name, a masked word's
                                       writes as Keep<M>; Compared: selects under one comparison as the fused members, Min /
                                       Max, square roots, a comparison's count; SelectTrees: masks combined as trees of those
-                                      selects, the 512-bit form, WithVectors the other widths' form, the masks as vectors; a
+                                      selects, the 512-bit form, WithVectors the other widths' form, the masks as vectors;
+                                      BoolBytes: a bool column written once from masks combined is its bytes in the 512-bit
+                                      form, the masks a select of 1 and 0 the trees take; a
                                       Maybe<T>'s presence as SelectPassing / AddWherePassing, its lanes and column fields of
                                       __Lanes), WalkText the walk around it (the uniforms and
                                       constants broadcast before its loop),
@@ -501,7 +503,11 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `__pass`) and selected under: at 512 bits a tree of those selects (`SelectTrees`: `Select(f & g, x, y)` is
   `Select(f, Select(g, x, y), y)`, `|` and `~` alike, a value named twice computed once first, `var __s0 = ...;`), each
   comparison in a mask register where a mask combined through a lane struct is a vector (`vpmovm2d`, `vpord`,
-  `vpternlogd`); at the other widths the kernel's masks as vectors, mask locals kept (`WithVectors`, `LaneStep.Vectors`:
+  `vpternlogd`); a bool column the step writes once from masks combined and reads only in them (Wake's `alert = fear >
+  nerve || alert && nerve != 0`) is its bytes in that form (`BoolBytes`: loaded and stored as they are, the masks
+  `Select(m, 1, 0)` for the trees, its own read a comparison of its load, the write kept against the loaded bytes; as
+  a mask its old value and its negated store kept a vector, each comparison `vpmovm2b`, shape 21); at the other widths
+  the kernel's masks as vectors, mask locals kept (`WithVectors`, `LaneStep.Vectors`:
   a tree's blend is up to three instructions without mask registers where a mask combined is one per operator, Grade
   1.3x under `DOTNET_EnableAVX2=0`), `LF.Select` blending float lanes by their sign bits (`vblendvps`, as the emitted
   select under a comparison); the walk's two forms are `ILaneForms4.Trees` / `Vectors` of
