@@ -342,7 +342,8 @@ VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of lon
                                     into longs, components of 8-byte fields used apart with a fused multiply-add and Min /
                                     Max of a double, negated masks as and-nots of byte, ushort and long lanes, selects
                                     under nots alone with their arms swapped, negative literals in every spelling at
-                                    their boundaries: -1, -3, -128, -32768) against the
+                                    their boundaries: -1, -3, -128, -32768; bool columns written from masks
+                                    combined, their bytes at 512 bits) against the
                                     methods row by row, bit for bit at every length to 140, 255, 1,000, 1,021, masked words
                                     too; their schedule lines; ILane.Rows against the word's bits at each width and lane
                                     size from any row, Interleaved.Lanes8 / Lanes16 alike; ILane.Keep writing the lanes of
