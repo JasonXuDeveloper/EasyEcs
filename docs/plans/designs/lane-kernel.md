@@ -2284,8 +2284,8 @@ Gate on the final head (`$S/shapes18/gate.sh`, `gate/`): Release build 0 warning
   RigHolesGenerated's Tier1 row loop under `DOTNET_EnableAVX512=0`.
 - `World.Bulk`'s per-word walks (`rows.Word` + `NextPassing` per word) and `Pairs`' do not read through `RowWords`;
   they are cold paths (structural changes in bulk, pair tables).
-- From shape 17, still open: at 512 bits a select by the compare's k-mask (`vpblendmb`) instead of `vpmovm2b` +
-  `vpternlogd`; ARM64's `tbl` form listed on hardware (owner-m4).
+- From shape 17, still open: ARM64's `tbl` form listed on hardware (owner-m4). (The 512-bit select by the compare's
+  k-mask is shape 20.)
 
 ### Shape 19: negative narrow literals (branch feat-lane-shapes-neglit)
 
@@ -2386,6 +2386,93 @@ and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --che
   pressure where base's uniforms stayed in registers (32 against 31 instructions); level in the A/B.
 - An all-ones constant of 4-byte lanes (`LI.Create(-1)`, a 4-byte step's literal) would meet the same rematerialization;
   its walks were not listed for it here.
+
+### Shape 20: a masked word's 512-bit Keep by a mask register (branch feat-lane-shapes-kmask)
+
+`$S/shapes20/` holds the listings (`asm/`, `walks.py`), the probe (`probe/`), the scripts and the reports (`ab/`,
+`gate/`).
+
+**The cause.** A masked word's write was `ConditionalSelect(pass, value, old)` with `pass` the walk's vector of passing
+lanes (`LaneKernel.LanesOf`, `Rows(word, i)` held in a local). At 512 bits that lane mask is a compare
+(`vpcmpeqb k1`), and x64's JIT keeps an AVX-512 compare in a mask register only inside the expression that consumes
+it: a local holding it, or a lane struct wrapping it even in the same expression, is a vector. So the mask left the k
+register (`vpmovm2b zmm, k1`) and the select was bitwise logic (`vpternlogd ..., -84`). The probe
+(`probe/Program.cs`, `K.G_Switch` / `G_Ternary` / `G_Mask`, net10 and net11 alike): the mask built inside
+`ConditionalSelect` from a bare `Vector512<T>` gives `vpcmpeqb k1; vpblendmb zmm {k1}`; the same mask returned through
+`Lane512<T>` (by a `switch` or by conditionals) gives `vpcmpeqb k1; vpmovm2b; vpternlogd`.
+
+**The form** (Core af22ce35, Generator 7ff690e5, benchmarks 88c9621e).
+
+- `Interleaved.LanesIn512<T>(rows, first)`: the 512-bit lane mask of the rows by `T`'s size as conditionals the JIT
+  folds (`Lanes8In512` ... `Lanes64In512`), a bare vector. `Lane512<T>.Rows` wraps it.
+- `ILane.Keep<M>(pass, word, i, value, old)`: the word and the row come beside the walk's vector. `Lane512.Keep`
+  builds the mask again in its own select (`ConditionalSelect(Interleaved.LanesIn512<T>(word, (int)i), ...)`);
+  `Lane256` / `Lane128` select by `pass` as before (their masks are vectors already). The walk's `pass` stays for the
+  "no lane passes" test and the 256 / 128-bit forms; at 512 bits its compare is dead when only Keep reads it.
+- The generator writes `Keep<M>(pass, word, i, value, old)`; `Unkept` reads the value as Keep's fourth argument.
+
+**Asm** (Tier1, `tools/perf/loopbound.sh` at 100,000 rows, `asm/*-{base,head}-{def,avx2}.{asm,lb}`; `walks.py`
+compares every `ILaneWalk*.Walk` listing of the two sides).
+
+| Walk (512 bits, PassingRows) | base | head |
+|---|---|---|
+| FlagLanes Wake | 40 lines; `vpmovm2b` + `vpternlogd` | 37; `vpblendmb {k1}` |
+| FlagLanes Steady | 39 | 36; the two selects `vpblendmb {k2}` |
+| VectorForms MaskedNarrow | 28 | 25 |
+| VectorForms NegativeNarrow | 35 | 32 |
+| Kernel Brighten | 36; two `vpternlogd` | 32; two `vpblendmb {k1}` (one mask for both) |
+| Kernel Step (int / float lanes) | 48; `vpmovm2d` + `vpternlogd` | 46; `vpblendmd {k1}` twice |
+
+llvm-mca (icelake-server, cycles a vector): Wake's masked walk 7.1 to 6.4, MaskedNarrow 19 to 18 instructions,
+Brighten 25 to 24 (5.4 to 5.2), Step 36 to 35 (10.0 to 9.6). Under `DOTNET_EnableAVX512=0` every 256 and 128-bit walk
+is the same listing on both sides except Step's 256-bit walk (one `mov` less, register choice).
+
+**A/B** (BenchmarkDotNet, `$S/shapes20/ab/ab.sh`, three rounds alternating order on a quiet machine, base 282889f1
+against head 88c9621e, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Enum, Bool and
+*Holes rows, VectorForms' Vector rows, Kernel's Brighten, *Holes and HolesHaul rows; L33's bar: a row is slower only if
+every round exceeds max(3 %, base spread)). `ab/cmp-v1.txt`, head against base, % per round:
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| FlagLanes BoolHolesVector (Wake, masked) | level (-0.1 / +4.7 / -0.5) | level (+19.7 / -0.5 / -10.1, spread 16.6) | level |
+| FlagLanes EnumHolesVector | level (+5.7 / +2.1 / -5.9) | level | level |
+| FlagLanes SignedHolesVector (Steady, masked) | level (+6.3 / -3.3 / +7.4, spread 12.8) | level | level |
+| VectorForms MaskedNarrow | level (+0.8 / +0.7 / -3.5) | level (+8.8 / +4.8 / -3.9) | level |
+| VectorForms NegativeNarrow | level (+0.2 / +0.9 / +7.7) | level | level |
+| Kernel BrightenHoles 1,000 / 100,000 | level (-2.8 / +3.7 / -0.5; -1.5 / +3.6 / +5.4) | level | level |
+| Kernel Holes (Step) 1,000 / 100,000 | level (-5.1 / -5.0 / -14.6; -3.7 / -2.6 / -16.4) | level | level |
+| Kernel CycleHoles, GradeHoles, RigHoles, HolesHaul | level | level | level |
+| Controls (Bool, Enum, Brighten whole runs, the other VectorForms cases) | level | level | level |
+
+No row is slower and none is faster by the bar; every row is 0 B. The machine stayed noisy (base spreads 1-23 %): the
+256 and 128-bit rows, whose listings are identical on both sides, moved as much as the 512-bit ones (BoolHoles under
+AVX2 +19.7 in round 1). Two rows read positive in all three rounds under the bar: Brighten's whole run at 100,000
+(+5.3 / +4.9 / +15.5, spread 11.4) and CycleHoles at 1,000 (+3.4 / +4.8 / +4.1, spread 3.5); neither walk's listing
+changed (Brighten's EveryRow walk and Cycle's masked loop are the same instructions on both sides), so they are noise.
+The change is shorter code at the same speed: a masked word's 512-bit vector is few instructions of a walk bound by its
+loads and the per-word work outside it (shape 18).
+
+**Proof.** `LaneSizesTests.KeepWritesTheLanesOfTheRowsOfAWord` (30a71386): Keep of PassingRows writes the value in the
+lanes of the word's rows from i and keeps the old one in the others, Keep of EveryRow is the value, at each width and
+byte, short, int, float and long lanes, every i, words 0, all ones, the two ends and random ones. The generated text's
+Keep with the word and row (GeneratorTests, ParallelForTests' expected text).
+
+Gate on head 88c9621e (`$S/shapes20/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 and
+net11.0 (5,675 passed, 17 skipped each); the vector-loop classes, TileTests, QueryFilter and Disable under
+`DOTNET_EnableAVX512=0` (2,359 passed), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,331 each) and
+`DOTNET_EnableHWIntrinsic=0` (2,323) on both runtimes; `tools/perf/inlining.sh` of FlagLanes, VectorForms and Kernel
+at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --check`: 0 problems.
+
+**Next found here:**
+
+- No 512-bit PassingRows walk of these classes keeps a `vpmovm2b` for its pass any more, nor a `vptestmb; kortestq`:
+  the walk tests the word's bits (`shrx; test`) and the vector `pass` is dead at 512 bits. What is left is the body's
+  own masks combined: Wake (`alert = fear > nerve || alert && nerve != 0`) turns its three compares into vectors
+  (`vpmovm2b` x3, then `vpandnd`, `vpord`, and `vpsubb` for the bool's 0 / 1), where `kandnq` / `korq` on the k
+  registers and one `vpmovm2b` of the result would do. Same cause: `Kernel`'s text combines the masks as lane values
+  (`&`, `|`, AndNot over vectors), and a lane value holding a mask is a vector.
+- Selects of a mask used twice (shape 13) hold the mask in a local by design; at 512 bits they meet the same
+  `vpmovm2b`; not listed here.
 
 ## Runs left for the coordinator (Sonnet)
 
