@@ -573,7 +573,8 @@ method's body produced, so no symbol is bound again. A job is flat when:
 
 A whole run's walk is inlined into the runner itself (`LaneKernel.RunInlined` / `RunFlatInlined` / `RunVectorTInlined`, no call per run)
 when `InlinesWalk` holds: at most `InlinedWalkOperations` (16) lane operations (`LaneOperations`: each `LF.` / `LI.`
-member of the step, each operator, each constant and uniform broadcast) over at most `InlinedWalkComponents` (6)
+member of the step, each operator, each constant and uniform broadcast; a Min / Max fold, `LF.MinAcross`, four: its
+inlinees at each width) over at most `InlinedWalkComponents` (6)
 components. The runner's three call sites of Execute take three widths of the walk each, and every inlined lane
 operation brings temporaries: past the edge the runner reaches the JIT's 512 locals and leaves lane operations, the walk
 or the scalar tail as calls (the sweep in lane-kernel.md, package F, "The call per run"). A larger walk keeps the

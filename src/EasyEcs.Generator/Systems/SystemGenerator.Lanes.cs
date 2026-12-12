@@ -1689,10 +1689,19 @@ public sealed partial class SystemGenerator
         if (step.Vectors is { } vectors) return System.Math.Max(LaneOperations(step with { Vectors = null }), LaneOperations(vectors)); // one form a width
         int step1 = LaneOperation.Matches(step.Text).Count;
         int paired = step.Paired && step.Chains is { } chains ? step1 + chains.Count : 0;
-        return step1 + paired + LaneOperation.Matches(step.Prologue + FoldText(step)).Count + step.Constants.Count + step.Uniforms.Count;
+        string fold = FoldText(step);
+        return step1 + paired + LaneOperation.Matches(step.Prologue + fold).Count + (FoldWeight - 1) * Across.Matches(fold).Count
+            + step.Constants.Count + step.Uniforms.Count;
     }
 
     private static readonly Regex LaneOperation = new(@"\b" + LaneName + @"\.\w+|[+\-*/&|^~]");
+
+    // A Min / Max fold (LF.MinAcross) is one lane member and four inlinees: the lane type's, then LaneKernel's at 512,
+    // 256 and 128 bits, each with temporaries of its own. Counted as one, KernelBenchmark's Spread (a float Min and Max
+    // into a Reduce<T>) took the inlined walk and its parallel runner reached the JIT's 512 locals at the 128-bit width
+    // (lane-kernel.md, "Shape 24").
+    private const int FoldWeight = 4;
+    private static readonly Regex Across = new(@"\b" + LaneName + @"\.(?:MinAcross|MaxAcross)\(");
 
 
 
