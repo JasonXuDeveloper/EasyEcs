@@ -159,17 +159,29 @@ public static partial class LaneKernel
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MinAcross<T>(Vector512<T> a) => Across(Pick(a.GetLower(), a.GetUpper(), true), true);
+    public static T MinAcross<T>(Vector512<T> a) => MinAcross(Vector256.Min(a.GetLower(), a.GetUpper()));
 
     /// <inheritdoc cref="MinAcross{T}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MinAcross<T>(Vector256<T> a) => Across(a, true);
+    public static T MinAcross<T>(Vector256<T> a) => MinAcross(Vector128.Min(a.GetLower(), a.GetUpper()));
 
+    // Within 128 bits each step is written out rather than through Down and a select of Min or Max: every inlined
+    // helper takes JIT locals for its arguments and result, and a job of many folds (a cell pass's result per tile and
+    // width) reached the JIT's 512 locals with them, leaving its loop's own calls (Vector128.Count) not inlined
+    // (lane-kernel.md, "Shape 24"). The halves are swapped (a pshufd), then each 8-byte lane shifted (a psrlq), as many
+    // times as the lanes' size leaves (constants the JIT folds by T); lane 0 holds the result.
     /// <inheritdoc cref="MinAcross{T}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MinAcross<T>(Vector128<T> a) => Across(a, true);
+    public static T MinAcross<T>(Vector128<T> a)
+    {
+        a = Vector128.Min(a, Vector128.Shuffle(a.AsInt64(), Vector128.Create(1L, 0L)).As<long, T>());
+        if (Unsafe.SizeOf<T>() <= 4) a = Vector128.Min(a, Vector128.ShiftRightLogical(a.AsUInt64(), 32).As<ulong, T>());
+        if (Unsafe.SizeOf<T>() <= 2) a = Vector128.Min(a, Vector128.ShiftRightLogical(a.AsUInt64(), 16).As<ulong, T>());
+        if (Unsafe.SizeOf<T>() == 1) a = Vector128.Min(a, Vector128.ShiftRightLogical(a.AsUInt64(), 8).As<ulong, T>());
+        return a.ToScalar();
+    }
 
     /// <inheritdoc cref="MinAcross{T}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -180,43 +192,30 @@ public static partial class LaneKernel
     /// <summary>The highest lane, as <c>Max</c> folds lanes (<see cref="MinAcross{T}(Vector512{T})"/>'s counterpart).</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MaxAcross<T>(Vector512<T> a) => Across(Pick(a.GetLower(), a.GetUpper(), false), false);
+    public static T MaxAcross<T>(Vector512<T> a) => MaxAcross(Vector256.Max(a.GetLower(), a.GetUpper()));
 
     /// <inheritdoc cref="MaxAcross{T}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MaxAcross<T>(Vector256<T> a) => Across(a, false);
+    public static T MaxAcross<T>(Vector256<T> a) => MaxAcross(Vector128.Max(a.GetLower(), a.GetUpper()));
 
     /// <inheritdoc cref="MaxAcross{T}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T MaxAcross<T>(Vector128<T> a) => Across(a, false);
+    public static T MaxAcross<T>(Vector128<T> a)
+    {
+        a = Vector128.Max(a, Vector128.Shuffle(a.AsInt64(), Vector128.Create(1L, 0L)).As<long, T>());
+        if (Unsafe.SizeOf<T>() <= 4) a = Vector128.Max(a, Vector128.ShiftRightLogical(a.AsUInt64(), 32).As<ulong, T>());
+        if (Unsafe.SizeOf<T>() <= 2) a = Vector128.Max(a, Vector128.ShiftRightLogical(a.AsUInt64(), 16).As<ulong, T>());
+        if (Unsafe.SizeOf<T>() == 1) a = Vector128.Max(a, Vector128.ShiftRightLogical(a.AsUInt64(), 8).As<ulong, T>());
+        return a.ToScalar();
+    }
 
     /// <inheritdoc cref="MaxAcross{T}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T MaxAcross<T>(Vector<T> a) =>
         Vector<byte>.Count == 64 ? MaxAcross(a.AsVector512()) : Vector<byte>.Count == 32 ? MaxAcross(a.AsVector256()) : MaxAcross(a.AsVector128());
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T Across<T>(Vector256<T> a, bool lowest) => Across(lowest ? Vector128.Min(a.GetLower(), a.GetUpper()) : Vector128.Max(a.GetLower(), a.GetUpper()), lowest);
-
-    // the lanes moved down by 8, 4, 2 and 1 bytes, as many as the lanes' size leaves (constants the JIT folds by T)
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T Across<T>(Vector128<T> a, bool lowest)
-    {
-        a = Pick(a, Down(a, 8), lowest);
-        if (Unsafe.SizeOf<T>() <= 4) a = Pick(a, Down(a, 4), lowest);
-        if (Unsafe.SizeOf<T>() <= 2) a = Pick(a, Down(a, 2), lowest);
-        if (Unsafe.SizeOf<T>() == 1) a = Pick(a, Down(a, 1), lowest);
-        return a.ToScalar();
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<T> Pick<T>(Vector256<T> a, Vector256<T> b, bool lowest) => lowest ? Vector256.Min(a, b) : Vector256.Max(a, b);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<T> Pick<T>(Vector128<T> a, Vector128<T> b, bool lowest) => lowest ? Vector128.Min(a, b) : Vector128.Max(a, b);
 
     // the lanes of a moved down by `bytes` (8: the halves swapped, a pshufd; less: each 8-byte lane shifted, a psrlq):
     // lane 0 then holds what lane bytes / size held, the only lane a fold reads at its end
