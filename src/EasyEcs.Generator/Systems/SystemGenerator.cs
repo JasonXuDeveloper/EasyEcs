@@ -1061,7 +1061,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         // call of the method per row kept the columns' refs and the row count live across a call, and the register
         // allocator stored them to the frame on every masked word, before the walk's whole-word test (lane-kernel.md
         // "Shape 25"). Only for a method that does not take the row's entity: the run's EntitySpan, passed along, is
-        // five more values stored per word.
+        // five more values stored per word. Only where 256-bit vectors run (a constant the importer folds, so the
+        // other branch is never imported): at 128 bits nothing was stored before the whole-word test, and the call on
+        // nearly every word cost 9-23 % (KernelBenchmark.HolesGenerated under DOTNET_EnableAVX=0), so the loop stays.
         bool restApart = apart && method.Simd is { FlatOnly: false, MaskedScalar: false, VectorTail: false } && !method.IsChaseTwin
             && !args.Contains("entities");
         // A vector loop also takes the words of 64 rows of which some pass (IForEachMasked): their passing rows as a
@@ -1127,7 +1129,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 else sb.Append(method.Simd == null
                     ? $"{indent}for (nint i = 0; i < rows; i++) // nint: no sign extension per row\n{indent}    {call}\n"
                     : masked && restApart
-                        ? $"{indent}if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); // the rows after the last whole vector that pass: the method itself\n"
+                        ? $"{indent}if (global::System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated) {{ if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); }} // the rows after the last whole vector that pass: the method itself\n"
+                          + $"{indent}else for (; i < rows; i++)\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
                     : masked
                         ? $"{indent}for (; i < rows; i++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
                         : $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}    {call}\n");
