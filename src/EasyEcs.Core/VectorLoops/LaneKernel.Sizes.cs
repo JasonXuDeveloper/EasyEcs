@@ -342,11 +342,8 @@ public static partial class LaneKernel
 
     /// <summary>
     /// Whether AVX-512's mask registers serve every width of lanes of <typeparamref name="T"/>'s size (AVX512VL, and BW
-    /// for 1- and 2-byte lanes): then a comparison's mask stays a register at 256 and 128 bits too, a blend under it one
-    /// instruction, and a mask made a vector costs one more (<c>vpmovm2b</c>). An unsigned comparison of narrow lanes has
-    /// no VEX form, so there it is a mask register whatever the code, and those widths take the walk's <c>Trees</c> form
-    /// (<see cref="Forms1{TJob, LB, LSB, M}"/>, <see cref="Forms2{TJob, LUS, LS, M}"/>); the fused SubtractWhere* members
-    /// subtract under it at every lane size (lane-kernel.md, "Shape 26"). A JIT-time constant.
+    /// for 1- and 2-byte lanes): then a comparison's mask stays a register at 256 and 128 bits too, and the fused
+    /// SubtractWhere* members subtract under it (lane-kernel.md, "Shape 26"). A JIT-time constant once inlined.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool MaskRegisters<T>() => Unsafe.SizeOf<T>() <= 2 ? Avx512BW.VL.IsSupported : Avx512F.VL.IsSupported;
@@ -357,7 +354,24 @@ public static partial class LaneKernel
         where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode
     {
         var walk = job;
-        if (typeof(LB) == typeof(Lane512<byte>) || MaskRegisters<byte>()) walk.Trees<LB, LSB, M>(i, end, word);
+        if (typeof(LB) == typeof(Lane512<byte>)) walk.Trees<LB, LSB, M>(i, end, word);
+        else walk.Vectors<LB, LSB, M>(i, end, word);
+    }
+
+    /// <summary>
+    /// The walk of 1-byte lanes whose step compares unsigned lanes in order: the <c>Trees</c> form at 512 bits and, under
+    /// AVX512VL, at 256 and 128 bits too. x64 has no VEX compare of unsigned bytes or shorts, so with AVX512VL such a
+    /// comparison is a mask register at every width, and the <c>Vectors</c> form made each a vector (<c>vpmovm2b</c>);
+    /// signed and equality compares have VEX forms into vectors, under which a tree's blend is a <c>vpblendvb</c> more
+    /// (Steady, 1.09-1.12x at 256 bits), so those steps keep <see cref="Forms1{TJob, LB, LSB, M}"/> (lane-kernel.md,
+    /// "Shape 26"). The test is the intrinsic itself, which the importer folds, so the form not taken is never imported.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void UnsignedForms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
+        where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode
+    {
+        var walk = job;
+        if (typeof(LB) == typeof(Lane512<byte>) || Avx512BW.VL.IsSupported) walk.Trees<LB, LSB, M>(i, end, word);
         else walk.Vectors<LB, LSB, M>(i, end, word);
     }
 
@@ -367,7 +381,17 @@ public static partial class LaneKernel
         where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode
     {
         var walk = job;
-        if (typeof(LUS) == typeof(Lane512<ushort>) || MaskRegisters<ushort>()) walk.Trees<LUS, LS, M>(i, end, word);
+        if (typeof(LUS) == typeof(Lane512<ushort>)) walk.Trees<LUS, LS, M>(i, end, word);
+        else walk.Vectors<LUS, LS, M>(i, end, word);
+    }
+
+    /// <summary>The walk of 2-byte lanes whose step compares unsigned lanes in order (<see cref="UnsignedForms1{TJob, LB, LSB, M}"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void UnsignedForms2<TJob, LUS, LS, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms2, allows ref struct
+        where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode
+    {
+        var walk = job;
+        if (typeof(LUS) == typeof(Lane512<ushort>) || Avx512BW.VL.IsSupported) walk.Trees<LUS, LS, M>(i, end, word);
         else walk.Vectors<LUS, LS, M>(i, end, word);
     }
 

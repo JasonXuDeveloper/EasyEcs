@@ -499,7 +499,7 @@ public static partial class LaneKernel
     /// The walk of a job in two forms (<see cref="ILaneForms4"/>): <c>Trees</c> at 512 bits, <c>Vectors</c> at the others (with
     /// AVX512VL too: the JIT compares 4-byte lanes at 256 bits in vectors, VEX's own compares, so a tree's blend is a
     /// <c>vblendvps</c> where a mask combined is one <c>vpternlogd</c>; Grade 37 instructions against 39, slower by llvm-mca,
-    /// lane-kernel.md "Shape 26"; narrow lanes differ: <see cref="Forms1{TJob, LB, LSB, M}"/>). The
+    /// lane-kernel.md "Shape 26"; a narrow step comparing unsigned lanes differs: <see cref="UnsignedForms1{TJob, LB, LSB, M}"/>). The
     /// width is a <c>typeof</c> the JIT folds while it imports this method, so the other form's call is never imported and
     /// costs the root's inlining budget nothing (both forms in one body did: "inline exceeds budget", a walk left as a call).
     /// </summary>
