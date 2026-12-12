@@ -167,12 +167,57 @@ public sealed partial class SystemGenerator
             && Unkept(masked, size != 4) == whole && maskedTrees == combined
             && WithVectors(new(masked, 1, true, uniforms, maskedConstants, Optionals: optionals, Size: size), maskedTrees, simd.Setup, simd.MaskedBody + simd.MaskedStores, simd) is { } maskedStep
             && (maskedStep.Vectors == null || wholeStep?.Vectors != null && Unkept(maskedStep.Vectors.Text, size != 4) == wholeStep.Vectors.Text)
+            && KeptSelects(maskedStep) is var keptSelects
             // the whole run walks the masked step too (Keep<EveryRow> a value): its Keep operations must not cost the
             // runner the whole run's inlined walk (Cool: 16 lane operations, 17 with its Keep, a call per run, 1.06x at
             // 1,000 rows), so then the masked words keep their loops
-            && (wholeStep == null || LaneOperations(maskedStep) <= InlinedWalkOperations || LaneOperations(wholeStep) > InlinedWalkOperations)
-            && Fits(maskedStep) is { } fitting) return fitting;
+            && (wholeStep == null || LaneOperations(keptSelects) <= InlinedWalkOperations || LaneOperations(wholeStep) > InlinedWalkOperations)
+            && Fits(keptSelects) is { } fitting) return fitting;
         return wholeStep == null ? null : Fits(wholeStep);
+    }
+
+    /// <summary>
+    /// <paramref name="step"/> with each kept select of its vectors' form over narrow lanes,
+    /// <c>Keep&lt;M&gt;(pass, word, i, Select(m, a, old), old)</c>, as the select under the mask kept by the passing lanes,
+    /// <c>Select(Keep&lt;M&gt;(pass, word, i, m, 0), a, old)</c>: one and where the kept select blended twice, as the emitted
+    /// loops fold the word's lanes into the mask (Rage's masked words without mask registers, three instructions a write
+    /// more than the emitted loop, 1.05-1.11x under AVX2; lane-kernel.md, "Shape 26"). The whole run's Keep of
+    /// <c>EveryRow</c> is its value, so the whole run's select is unchanged. At 512 bits a kept select is a mask register's
+    /// merge and the trees are left as they are.
+    /// </summary>
+    private static LaneStep KeptSelects(LaneStep step)
+    {
+        if (step.Vectors is not { } vectors || step.Size is not (1 or 2)) return step;
+        string text = vectors.Text;
+        var constants = vectors.Constants.ToList();
+        const string keep = ".Keep<M>(";
+        var sb = new StringBuilder();
+        int from = 0;
+        for (int at = text.IndexOf(keep, System.StringComparison.Ordinal); at >= 0; at = text.IndexOf(keep, at + keep.Length, System.StringComparison.Ordinal))
+        {
+            int start = at;
+            while (start > 0 && char.IsLetter(text[start - 1])) start--;
+            if (start < from) continue; // inside a kept select already rewritten
+            string lane = text.Substring(start, at - start);
+            int open = at + keep.Length - 1, close = open;
+            for (int depth = 0; close < text.Length; close++)
+                if (text[close] == '(') depth++;
+                else if (text[close] == ')' && --depth == 0) break;
+            string select = lane + ".Select(";
+            if (close == text.Length || Arguments(text, open) is not [var pass, var word, var row, var value, var old]
+                || !value.StartsWith(select, System.StringComparison.Ordinal) || Arguments(value, select.Length - 1) is not [var mask, var a, var b]
+                || b != old || value.Length != select.Length + mask.Length + a.Length + b.Length + 5) continue;
+            string type = lane switch { "LB" => "byte", "LSB" => "sbyte", "LUS" => "ushort", "LS" => "short", _ => "" };
+            if (type.Length == 0) continue;
+            string zero = $"{lane}.Create(({type})0)";
+            int k = constants.IndexOf(zero);
+            if (k < 0) { k = constants.Count; constants.Add(zero); }
+            sb.Append(text, from, start - from).Append($"{lane}.Select({lane}.Keep<M>({pass}, {word}, {row}, {mask}, __k{k}), {a}, {old})");
+            from = close + 1;
+        }
+        if (from == 0) return step;
+        sb.Append(text, from, text.Length - from);
+        return step with { Vectors = vectors with { Text = sb.ToString(), Constants = constants } };
     }
 
     /// <summary>
@@ -294,6 +339,8 @@ public sealed partial class SystemGenerator
         @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|MinAcross|MaxAcross|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
 
     /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
+    /// <summary>An ordered comparison of unsigned narrow lanes (byte, ushort) in a step's text: no VEX form (shape 26).</summary>
+    private static readonly Regex UnsignedOrdered = new(@"\b(?:LB|LUS)\.(?:Select|AddWhere|SubtractWhere)?GreaterThan\(");
     private static readonly Regex HolderWrite = new(@"(?<![\w.])l(\d+)\.Value\.\w+ = entities\[__best\](?:\.Id)?;");
 
     /// <summary>
@@ -1884,12 +1931,16 @@ public sealed partial class SystemGenerator
             return;
         }
         // a select under masks combined: the tree of selects at 512 bits (mask registers), the masks as vectors at the
-        // other widths (WithVectors); a method per form (ILaneForms4), the width's chosen by Core's LaneKernel.Forms
-        members.Append($" =>\n                global::EasyEcs.LaneKernel.Forms{sized}<__Lanes, {types}>(ref this, i, end, word);\n");
+        // other widths (WithVectors); a method per form (ILaneForms4), the width's chosen by Core's LaneKernel.Forms. A
+        // narrow step comparing unsigned lanes in order takes the trees wherever AVX512VL gives those compares a mask
+        // register at every width (UnsignedForms: they have no VEX form, so as vectors each was a vpmovm2b; shape 26)
+        string treesText = WalkText(step);
+        string forms = step.Size is 1 or 2 && UnsignedOrdered.IsMatch(treesText) ? "UnsignedForms" : "Forms";
+        members.Append($" =>\n                global::EasyEcs.LaneKernel.{forms}{sized}<__Lanes, {types}>(ref this, i, end, word);\n");
         foreach (var (name, trees) in new[] { ("Trees", true), ("Vectors", false) })
         {
             members.Append(inline).Append($"            void global::EasyEcs.ILaneForms{walkSize}.{name}<{types}>(nint i, nint end, ulong word)\n            {{\n");
-            Indented(members, "                ", WalkText(trees ? step : step.Vectors!));
+            Indented(members, "                ", trees ? treesText : WalkText(step.Vectors!));
             members.Append("            }\n");
         }
         members.Append("        }\n");
