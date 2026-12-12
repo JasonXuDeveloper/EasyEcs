@@ -151,9 +151,9 @@ public sealed partial class SystemGenerator
                 Kept: kept.Count > 0 ? kept : null);
             // a kept row's key and row are one chain of a comparison and its blend (6 cycles a vector by
             // llvm-mca at 512 bits, twice the loop's ports): two sets of them over the run's two halves halve it
-            // (PairedLoop, KeptCombine); a walk the second set takes past InlinedLocals keeps one
+            // (PairedLoop, TwoSets); a walk the second set takes past InlinedLocals keeps one
             var keys = KeptAccumulator.Matches(prologue).Cast<Match>().Select(m => m.Groups[1].Value + "|kept").ToList();
-            return kept.Count > 0 && KeptCombine(whole, keys) != null && Fits(reduction with { Chains = keys, Paired = true }) is { } twoSets
+            return kept.Count > 0 && TwoSets(fold, keys) != null && Fits(reduction with { Chains = keys, Paired = true }) is { } twoSets
                 ? twoSets : Fits(reduction);
         }
         var maskedConstants = new List<string>();
@@ -221,10 +221,9 @@ public sealed partial class SystemGenerator
             else if (AccumulatorLine.Match(line) is { Success: true } acc)
                 prologue.Append($"var {acc.Groups[1].Value} = {LaneOf(acc.Groups[2].Value)}.Create({acc.Groups[3].Value});\n");
         }
-        // each accumulator's lanes: their horizontal sum, lane j (a Min / Max folded lane by lane), their count
+        // each accumulator's lanes: their horizontal sum, their lowest or highest (a Min / Max, by a tree of halves)
         fold = LaneSum.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane) ? $"{lane}.Sum({m.Groups[1].Value})" : m.Value);
-        fold = LaneElement.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane) ? $"{lane}.Element({m.Groups[1].Value}, {m.Groups[2].Value})" : m.Value);
-        fold = LaneCount.Replace(fold, m => LaneOf(m.Groups[1].Value) is { Length: > 0 } lane ? lane + ".Count" : m.Value);
+        fold = LaneAcross.Replace(fold, m => accumulators.TryGetValue(m.Groups[2].Value, out var lane) ? $"{lane}.{m.Groups[1].Value}Across({m.Groups[2].Value})" : m.Value);
         // a kept row's best lane: the member of its key's lanes, the rows' int lanes as those lanes' bits
         fold = KeptFold.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane)
             ? $"{lane}.KeptRow({m.Groups[1].Value}, {(lane == "LI" ? m.Groups[2].Value : $"LI.As<{lane}, {TypeOfLane(lane)}>({m.Groups[2].Value})")}, "
@@ -274,11 +273,11 @@ public sealed partial class SystemGenerator
     private static readonly Regex AccumulatorLine = new(@"^var (__a\d+_\d+(?:_\d+)?) = " + Regex.Escape(Kernel.V) + @"\.Create<(int|long|float)>\(([^\u0001]+)\);$");
 
     private static readonly Regex LaneSum = new(Regex.Escape(Kernel.V) + @"\.Sum\((__a\d+_\d+(?:_\d+)?)\)");
-    private static readonly Regex LaneElement = new(@"\b(__a\d+_\d+(?:_\d+)?)\[([^\[\]]+)\]");
+    /// <summary>A Min / Max reduction's fold of its lanes (Kernel's: <c>LaneKernel.MinAcross(__a1_0)</c>): which, and the accumulator.</summary>
+    private static readonly Regex LaneAcross = new(@"\bglobal::EasyEcs\.LaneKernel\.(Min|Max)Across\((__a\d+_\d+(?:_\d+)?)\)");
     /// <summary>A kept row's fold (Kernel's: <c>LaneKernel.KeptRow(__a2_0, __a2_1, true, out float __key)</c>): its key's and rows' accumulators.</summary>
     private static readonly Regex KeptFold = new(@"\bglobal::EasyEcs\.LaneKernel\.KeptRow\((__a\d+_\d+), (__a\d+_\d+), ");
 
-    private static readonly Regex LaneCount = new(Regex.Escape(Kernel.V) + @"<(\w+)>\.Count");
 
     /// <summary>The partial results a fold writes: a run's <c>Reduce&lt;T&gt;</c> local, a singleton's running total.</summary>
     private static readonly Regex Target = new(@"(?<![\w.])[ls]\d+\b");
@@ -292,7 +291,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a fold may name: types, the lane folds and their loop, the accumulators, the partial results and their fields.</summary>
     private static readonly Regex FoldTokens = new(
-        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|Element|Count|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|j|v|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:for|if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
+        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|MinAcross|MaxAcross|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
 
     /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
     private static readonly Regex HolderWrite = new(@"(?<![\w.])l(\d+)\.Value\.\w+ = entities\[__best\](?:\.Id)?;");
@@ -1562,6 +1561,9 @@ public sealed partial class SystemGenerator
         }
         string paired = PairedLoop(step with { Text = text }, rowStart);
         walk.Append(paired.Length > 0 || rowStart == null ? paired : $"var __row = {rowStart};\n");
+        // a kept row's paired loop takes every vector, its odd one first (the runners' ends are whole vectors of the
+        // width): no loop after it (PairedLoop)
+        if (rowStart != null && paired.Length > 0 && !masked) return walk.Append(FoldText(step)).ToString();
         walk.Append($"for (; i < end; i += {Driving(step.Size)}.Count)\n{{\n");
         if (masked && step.Size == 4)
         {
@@ -1587,60 +1589,25 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>
-    /// The walk's fold: <see cref="LaneStep.Fold"/>, after a paired kept row's two sets are combined into the first
-    /// (<see cref="KeptCombine"/>).
+    /// The walk's fold: <see cref="LaneStep.Fold"/>, a paired kept row's two sets folded together (<see cref="TwoSets"/>).
     /// </summary>
     private static string FoldText(LaneStep step) =>
-        step.Kept != null && step.Paired && step.Chains is { } chains && KeptCombine(step.Text, chains) is { } combine
-            ? combine + step.Fold
-            : step.Fold;
+        step.Kept != null && step.Paired && step.Chains is { } chains && TwoSets(step.Fold, chains) is { } twoSets ? twoSets : step.Fold;
 
     /// <summary>
-    /// A paired kept row's two sets combined, lane by lane, into the first: the second set (<c>__a2_0b</c>,
-    /// <c>__a2_1b</c>) walked the run's first half and the first set its second half and the tail (<see cref="PairedLoop"/>),
-    /// so every row of the second set comes before every row of the first, and the step's own selects, with the second
-    /// set as the lanes kept so far and the first as the candidate, take a lane of the first only on a strictly better key:
-    /// the earlier row on a tie, as the method keeps the first, NaN never taken. Null when the step is not the two selects
-    /// of a key that is a local (<c>__a2_0 = Select(old, key, key, __a2_0)</c>, then the row's under the same compare).
+    /// A kept row's fold (<c>LF.KeptRow(__a2_0, LI.As&lt;LF, float&gt;(__a2_1), true, out float __key)</c>) of the two
+    /// sets of its key and row (<c>__a2_0b</c>, <c>__a2_1b</c>: the second set walked the run's odd vector and first half,
+    /// the first its second half, <see cref="PairedLoop"/>): <c>KeptRow</c> of both sets, which combines them lane by lane
+    /// by the tree's own step (the better key, a tie to the lower row, as the method keeps the earlier row) before the one
+    /// fold, the code the emitted loops' fold runs too (lane-kernel.md, "Shape 24"). Null when the fold is not one KeptRow
+    /// of <paramref name="chains"/>' key and row.
     /// </summary>
-    private static string? KeptCombine(string text, IReadOnlyList<string> chains)
+    private static string? TwoSets(string fold, IReadOnlyList<string> chains)
     {
         if (chains.Count != 2) return null;
         string key = chains[0].Substring(0, chains[0].IndexOf('|')), row = chains[1].Substring(0, chains[1].IndexOf('|'));
-        var lines = text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
-        string? first = lines.FirstOrDefault(l => l.StartsWith(key + " = ", System.StringComparison.Ordinal));
-        string? second = lines.FirstOrDefault(l => l.StartsWith(row + " = ", System.StringComparison.Ordinal));
-        if (first == null || second == null || !KeptRow.IsMatch(second) || Arguments(first) is not { Count: 4 } args
-            || !Regex.IsMatch(args[2], @"^__\w+$") || args[1] != args[2] && args[0] != args[2]) return null;
-        var combine = new StringBuilder("{\n").Append($"    var __kept = {key};\n");
-        foreach (var line in lines.Where(l => Regex.IsMatch(l, $@"^var __t\w+ = {key};$")).Append(first).Append(second))
-        {
-            string written = Regex.Replace(line, $@"\b({key}|{row})\b", "$1b");
-            written = Regex.Replace(written, $@"^({key}|{row})b = ", "$1 = ");
-            written = Regex.Replace(written, $@"\b{args[2]}\b", "__kept");
-            combine.Append("    ").Append(KeptRow.Replace(written, row)).Append('\n');
-        }
-        return combine.Append("}\n").ToString();
-    }
-
-    /// <summary>The arguments of a statement's outer call (<c>x = F(a, b, c, d);</c>), split at its top-level commas.</summary>
-    private static List<string>? Arguments(string statement)
-    {
-        int open = statement.IndexOf('('), close = statement.LastIndexOf(')');
-        if (open < 0 || close < open) return null;
-        var args = new List<string>();
-        int depth = 0, angles = 0, from = open + 1;
-        for (int k = open + 1; k < close; k++)
-            switch (statement[k])
-            {
-                case '(': depth++; break;
-                case ')': depth--; break;
-                case '<' when char.IsLetterOrDigit(statement[k - 1]): angles++; break;
-                case '>' when angles > 0: angles--; break;
-                case ',' when depth == 0 && angles == 0: args.Add(statement.Substring(from, k - from).Trim()); from = k + 1; break;
-            }
-        args.Add(statement.Substring(from, close - from).Trim());
-        return args;
+        var call = new Regex($@"\b(L[FIL]\.KeptRow\()({key}), ((?:LI\.As<L[FIL], \w+>\()?)({row})(\)?), ");
+        return call.Matches(fold).Count == 1 ? call.Replace(fold, "$1$2, $3$4$5, $2b, $3$4b$5, ") : null;
     }
 
     /// <summary>A kept row's row in the step: the walk's row plus the lanes' indices (<c>LI.Create((int)i) + __k0</c>).</summary>
@@ -1664,11 +1631,14 @@ public sealed partial class SystemGenerator
         var paired = new StringBuilder();
         if (step.Kept != null && rowStart != null)
         {
-            // a kept row: the second set walks the run's first half at i, the first set its second half at __h, then the
-            // tail in the walk's loop, so the sets' rows stay in order for KeptCombine; each set's running row
-            // (__rowb, __row) starts at its half. The second half assigns the first half's locals instead of declaring
-            // its own: Roslyn gives every local of disjoint scopes a slot of its own (FindNearest's two sets declared
-            // past InlinedLocals; lane-kernel.md, "Shape 23")
+            // a kept row: the second set walks the run's odd vector, if it has one, then its first half at i, the first set
+            // its second half at __h (TwoSets folds them by key, then row); each set's running row (__rowb, __row) starts
+            // at its half. The pairs take every vector, so the walk has no loop after them: the vector left after the
+            // pairs was a loop whose selects, each with its own compare (the JIT shares none in a block so cold), it
+            // lowered to pblendvb under SSE4.1, which takes XMM0, the running row's register in the paired loop, so the loop stored and reloaded
+            // it each pair (lane-kernel.md, "Shape 24"). The second half assigns the first half's locals instead of
+            // declaring its own: Roslyn gives every local of disjoint scopes a slot of its own (FindNearest's two sets
+            // declared past InlinedLocals; lane-kernel.md, "Shape 23")
             string earlier = Regex.Replace(step.Text, @"\b__row\b", "__rowb"), later = Regex.Replace(step.Text, @"\bi\b", "__h");
             later = Regex.Replace(Regex.Replace(later, @"\bout var (\w+)", "out $1"), @"(?<![\w.])var (\w+) = ", "$1 = ");
             foreach (var chain in chains)
@@ -1678,12 +1648,13 @@ public sealed partial class SystemGenerator
                 paired.Append($"var {name}b = {name};\n");
             }
             paired.Append($"var __rowb = {rowStart};\n");
-            paired.Append("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;\n");
+            paired.Append("if (((end - i) / LF.Count & 1) != 0)\n{\n").Append(Indented(earlier, "    ")).Append("    __rowb += __rowStep;\n    i += LF.Count;\n}\n");
+            paired.Append("nint __h = i + (end - i) / 2;\n");
             paired.Append($"var __row = {Regex.Replace(rowStart, @"\bi\b", "__h")};\n");
             paired.Append("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)\n{\n");
             paired.Append(Indented(earlier, "    ")).Append(Indented(later, "    "));
             paired.Append("    __rowb += __rowStep;\n    __row += __rowStep;\n}\n");
-            return paired.Append("i = __h;\n").ToString();
+            return paired.ToString();
         }
         string one = Indented(step.Text, "        "), two = one;
         foreach (var chain in chains)
@@ -1718,10 +1689,19 @@ public sealed partial class SystemGenerator
         if (step.Vectors is { } vectors) return System.Math.Max(LaneOperations(step with { Vectors = null }), LaneOperations(vectors)); // one form a width
         int step1 = LaneOperation.Matches(step.Text).Count;
         int paired = step.Paired && step.Chains is { } chains ? step1 + chains.Count : 0;
-        return step1 + paired + LaneOperation.Matches(step.Prologue + FoldText(step)).Count + step.Constants.Count + step.Uniforms.Count;
+        string fold = FoldText(step);
+        return step1 + paired + LaneOperation.Matches(step.Prologue + fold).Count + (FoldWeight - 1) * Across.Matches(fold).Count
+            + step.Constants.Count + step.Uniforms.Count;
     }
 
     private static readonly Regex LaneOperation = new(@"\b" + LaneName + @"\.\w+|[+\-*/&|^~]");
+
+    // A Min / Max fold (LF.MinAcross) is one lane member and four inlinees: the lane type's, then LaneKernel's at 512,
+    // 256 and 128 bits, each with temporaries of its own. Counted as one, KernelBenchmark's Spread (a float Min and Max
+    // into a Reduce<T>) took the inlined walk and its parallel runner reached the JIT's 512 locals at the 128-bit width
+    // (lane-kernel.md, "Shape 24").
+    private const int FoldWeight = 4;
+    private static readonly Regex Across = new(@"\b" + LaneName + @"\.(?:MinAcross|MaxAcross)\(");
 
 
 

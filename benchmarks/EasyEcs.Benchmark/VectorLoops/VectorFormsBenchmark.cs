@@ -19,17 +19,19 @@ namespace EasyEcs.Benchmark;
 /// RemoveAll for the next run; before, a structural change with narrow lanes kept the method scalar.</item>
 /// <item><c>NegativeNarrow</c>: an sbyte compared with -3 and -100 and set to -128, masked words of 64 lanes: the negative
 /// literals constants of the walk (lane-kernel.md, shape 19) where they were uniforms read in Execute.</item>
+/// <item><c>MaskedKept</c>: a parallel [MinBy] kept row over masked words (the emitted loops: a kept row's masked word
+/// keeps them), the key and its row selected under the comparison and the passing rows (lane-kernel.md, shape 24).</item>
 /// </list>
 /// The vector and scalar worlds end alike (checked in setup). Allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
-public class VectorFormsBenchmark
+public partial class VectorFormsBenchmark
 {
     [Params(100_000)] public int Rows;
 
     [Params(8)] public int HoleEvery;
 
-    [Params("MaskedParallel", "MaybeParallel", "MaskedNarrow", "MaybeNarrow", "Pow", "MarkNarrow", "NegativeNarrow")] public string Case;
+    [Params("MaskedParallel", "MaybeParallel", "MaskedNarrow", "MaybeNarrow", "Pow", "MarkNarrow", "NegativeNarrow", "MaskedKept")] public string Case;
 
     private World _vector, _scalar;
 
@@ -41,6 +43,9 @@ public class VectorFormsBenchmark
     public record struct Gloss(byte Value) : IComponent;
     public record struct Slope(sbyte Value) : IComponent;
     public struct Lit : IComponent;
+
+    /// <summary>The row with the lowest charge net of its drain, its id with it ([MinBy]).</summary>
+    public partial record struct Faint(EntityId Holder, [MinBy] float Key) : ISingletonComponent;
 
     [GlobalSetup]
     public void Setup()
@@ -62,6 +67,8 @@ public class VectorFormsBenchmark
         foreach (var row in _vector.Read<Slope>())
             if (!slopes.MoveNext() || slopes.Current.Component1 != row.Component1)
                 throw new InvalidOperationException($"{Case}: the vector loop differs from the method");
+        if (Case == "MaskedKept" && _vector.Faint != _scalar.Faint)
+            throw new InvalidOperationException($"{Case}: the vector loop keeps {_vector.Faint}, the method {_scalar.Faint}");
     }
 
     private World Populate()
@@ -107,6 +114,7 @@ public class VectorFormsBenchmark
             case "MaybeNarrow": Forms.MaybeNarrowScalar(_scalar); break;
             case "MarkNarrow": Forms.MarkNarrowScalar(_scalar); _scalar.RemoveAll<Lit>(); break;
             case "NegativeNarrow": Forms.NegativeNarrowScalar(_scalar); break;
+            case "MaskedKept": Forms.MaskedKeptScalar(_scalar); break;
             default: Forms.PowScalar(_scalar); break;
         }
     }
@@ -122,6 +130,7 @@ public class VectorFormsBenchmark
             case "MaybeNarrow": Forms.MaybeNarrow(_vector); break;
             case "MarkNarrow": Forms.MarkNarrow(_vector); _vector.RemoveAll<Lit>(); break;
             case "NegativeNarrow": Forms.NegativeNarrow(_vector); break;
+            case "MaskedKept": Forms.MaskedKept(_vector); break;
             default: Forms.Pow(_vector); break;
         }
     }
@@ -178,6 +187,20 @@ public class VectorFormsBenchmark
         [ForEach(SimdMode = SimdMode.Off)]
         internal static void NegativeNarrowScalar(ref Slope slope, in Tint tint) =>
             slope = new Slope(slope.Value < -3 && tint.Value > 9 ? slope.Value < -100 ? (sbyte)-128 : (sbyte)(slope.Value - 1) : (sbyte)(slope.Value + 3));
+
+        [ForEach(Parallel = true)]
+        internal static void MaskedKept(Entity entity, in Charge charge, in Drain drain, ref Reduce<Faint> faint)
+        {
+            float key = charge.Value - drain.Value;
+            if (key < faint.Value.Key) faint.Value = new Faint(entity.Id, key);
+        }
+
+        [ForEach(Parallel = true, SimdMode = SimdMode.Off)]
+        internal static void MaskedKeptScalar(Entity entity, in Charge charge, in Drain drain, ref Reduce<Faint> faint)
+        {
+            float key = charge.Value - drain.Value;
+            if (key < faint.Value.Key) faint.Value = new Faint(entity.Id, key);
+        }
 
         [ForEach(FloatMode = FloatMode.Fast)]
         internal static void Pow(ref Charge charge) => charge = new Charge(MathF.Pow(charge.Value, 1.5f) * 0.001f + 1);
