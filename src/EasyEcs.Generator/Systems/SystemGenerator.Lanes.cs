@@ -179,17 +179,16 @@ public sealed partial class SystemGenerator
     /// <summary>
     /// <paramref name="step"/> with each kept select of its vectors' form over narrow lanes,
     /// <c>Keep&lt;M&gt;(pass, word, i, Select(m, a, old), old)</c>, as the select under the mask kept by the passing lanes,
-    /// <c>Select(Keep&lt;M&gt;(pass, word, i, m, 0), a, old)</c>: one and where the kept select blended twice, as the emitted
-    /// loops fold the word's lanes into the mask (Rage's masked words without mask registers, three instructions a write
-    /// more than the emitted loop, 1.05-1.11x under AVX2; lane-kernel.md, "Shape 26"). The whole run's Keep of
-    /// <c>EveryRow</c> is its value, so the whole run's select is unchanged. At 512 bits a kept select is a mask register's
-    /// merge and the trees are left as they are.
+    /// <c>Select(LaneKernel.Passing&lt;L, T, M&gt;(pass, m), a, old)</c>: one and where the kept select blended twice, as the
+    /// emitted loops fold the word's lanes into the mask (Rage's masked words without mask registers, three instructions a
+    /// write more than the emitted loop, 1.05-1.11x under AVX2; lane-kernel.md, "Shape 26"). A whole run's Passing is the
+    /// mask, so its select is unchanged. At 512 bits a kept select is a mask register's merge and the trees are left as they
+    /// are.
     /// </summary>
     private static LaneStep KeptSelects(LaneStep step)
     {
         if (step.Vectors is not { } vectors || step.Size is not (1 or 2)) return step;
         string text = vectors.Text;
-        var constants = vectors.Constants.ToList();
         const string keep = ".Keep<M>(";
         var sb = new StringBuilder();
         int from = 0;
@@ -209,15 +208,12 @@ public sealed partial class SystemGenerator
                 || b != old || value.Length != select.Length + mask.Length + a.Length + b.Length + 5) continue;
             string type = lane switch { "LB" => "byte", "LSB" => "sbyte", "LUS" => "ushort", "LS" => "short", _ => "" };
             if (type.Length == 0) continue;
-            string zero = $"{lane}.Create(({type})0)";
-            int k = constants.IndexOf(zero);
-            if (k < 0) { k = constants.Count; constants.Add(zero); }
-            sb.Append(text, from, start - from).Append($"{lane}.Select({lane}.Keep<M>({pass}, {word}, {row}, {mask}, __k{k}), {a}, {old})");
+            sb.Append(text, from, start - from).Append($"{lane}.Select(global::EasyEcs.LaneKernel.Passing<{lane}, {type}, M>({pass}, {mask}), {a}, {old})");
             from = close + 1;
         }
         if (from == 0) return step;
         sb.Append(text, from, text.Length - from);
-        return step with { Vectors = vectors with { Text = sb.ToString(), Constants = constants } };
+        return step with { Vectors = vectors with { Text = sb.ToString() } };
     }
 
     /// <summary>
