@@ -1131,9 +1131,38 @@ public class GeneratorTests
         Assert.That(Part("struct EJob1", "WriteMask"), Does.Not.Contain("Trees").And.Contain("__V512.StoreUnsafe(__V512.As<sbyte, byte>(-__c1_0), ref e1, (nuint)i);"), generated);
     }
 
+    // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of
+    // them), so no column ref or row count is live across the method's call in the walk over words; a method taking its
+    // entity keeps the loop inline (the run's EntitySpan would be five more values passed per word). Lanes of 4 bytes
+    // take it only where 256-bit vectors run (at 128 bits the call on nearly every word cost more than it saved); a
+    // lane kernel of narrower lanes takes it at every width.
+    [Test]
+    public void AMaskedWordsRowsAfterItsVectorsRunOutOfLine()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void A(ref B8 b, in C8 c) => b.V = (byte)(b.V + c.V);"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void E(Entity e, ref B8 b, in C8 c) => b.V = (byte)(b.V + c.V);"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void W(ref F f, in H h) => f.V = f.V * 0.5f + h.V; }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        string Part(string from, string to) => generated.Substring(generated.IndexOf(from, System.StringComparison.Ordinal)) is var rest
+            ? rest.Substring(0, rest.IndexOf(to, System.StringComparison.Ordinal)) : "";
+        string a = Part("struct AJob0", "WriteMask"), e = Part("struct EJob1", "WriteMask"), w = Part("struct WJob2", "WriteMask");
+        Assert.That(w, Does.Contain("if (__V256.IsHardwareAccelerated) { if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i); }")
+            .And.Contain("else for (; i < rows; i++)\n"), generated);
+        Assert.That(a, Does.Contain("if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i);")
+            .And.Not.Contain("IsHardwareAccelerated) { if (i < rows) __Rest").And.Not.Contain("else for (; i < rows; i++)")
+            .And.Contain("[__MethodImpl(__MethodImplOptions.NoInlining)]\n        private void __Rest(ulong pass, ")
+            .And.Contain("for (nint i = 0; i < rows; i++)\n                if (((pass >> (int)i) & 1) != 0) "), generated);
+        Assert.That(e, Does.Not.Contain("__Rest").And.Contain("for (; i < rows; i++) // the rows after the last whole vector that pass"), generated);
+    }
+
     // The masked runner's walk over words (lane-kernel.md, "Shape 22"): the filter by reference (no copy stored per word),
     // the loop over each word's first row (no second register for the word's row), and a tick skip asked only after a
-    // word without a passing row (RowWords.NextPassing), not before every word.
+    // word without a passing row (RowWords.NextPassing), not before every word. The table by reference to the walk's cold
+    // calls and the stamp tested by the type at the call (shape 25): the table lives in its frame home, never in a
+    // register stored and reloaded per word.
     [Test]
     public void TheMaskedRunnerWalksWordsByTheirFirstRow()
     {
@@ -1145,8 +1174,10 @@ public class GeneratorTests
         Assert.That(runs, Does.Contain("var passes = new RowWords(in rows, archetype);")
             .And.Contain("for (int row = first & -64; row < count; row += 64)")
             .And.Contain("ulong range = RowFilter.RowMask(0, count - row) & (ulong.MaxValue << at);")
-            .And.Contain("ulong bits = passes.Word(in rows, archetype, w) & range;")
-            .And.Contain("row = (passes.NextPassing(in rows, archetype, w + 1, (count + 63) >> 6) - 1) << 6;")
+            .And.Contain("ulong bits = passes.Word(in rows, in archetype, w) & range;")
+            .And.Contain("row = (passes.NextPassing(in rows, in archetype, w + 1, (count + 63) >> 6) - 1) << 6;")
+            .And.Contain("MaskedRun<T1, TJob>(ref job, in archetype, start, end - start, b1);")
+            .And.Contain("if ((TJob.WriteMask & ~TJob.SelfStamped & 1) != 0 && default(T1) is ITracked) archetype.StampWord<T1>(w, bits, _changeTick);")
             .And.Not.Contain("NextWord").And.Not.Contain("w << 6"), runs);
     }
 
