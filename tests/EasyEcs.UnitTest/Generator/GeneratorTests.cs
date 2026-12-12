@@ -1133,7 +1133,8 @@ public class GeneratorTests
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of
     // them), so no column ref or row count is live across the method's call in the walk over words; a method taking its
-    // entity keeps the loop inline (the run's EntitySpan would be five more values passed per word).
+    // entity keeps the loop inline (the run's EntitySpan would be five more values passed per word). Only where 256-bit
+    // vectors run: at 128 bits the loop stays (the call on nearly every word cost more than it saved).
     [Test]
     public void AMaskedWordsRowsAfterItsVectorsRunOutOfLine()
     {
@@ -1146,7 +1147,8 @@ public class GeneratorTests
         string Part(string from, string to) => generated.Substring(generated.IndexOf(from, System.StringComparison.Ordinal)) is var rest
             ? rest.Substring(0, rest.IndexOf(to, System.StringComparison.Ordinal)) : "";
         string a = Part("struct AJob0", "WriteMask"), e = Part("struct EJob1", "WriteMask");
-        Assert.That(a, Does.Contain("if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i);")
+        Assert.That(a, Does.Contain("if (__V256.IsHardwareAccelerated) { if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i); }")
+            .And.Contain("else for (; i < rows; i++)\n")
             .And.Contain("[__MethodImpl(__MethodImplOptions.NoInlining)]\n        private void __Rest(ulong pass, ")
             .And.Contain("for (nint i = 0; i < rows; i++)\n                if (((pass >> (int)i) & 1) != 0) "), generated);
         Assert.That(e, Does.Not.Contain("__Rest").And.Contain("for (; i < rows; i++) // the rows after the last whole vector that pass"), generated);
