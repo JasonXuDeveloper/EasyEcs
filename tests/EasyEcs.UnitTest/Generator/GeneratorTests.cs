@@ -1133,22 +1133,26 @@ public class GeneratorTests
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of
     // them), so no column ref or row count is live across the method's call in the walk over words; a method taking its
-    // entity keeps the loop inline (the run's EntitySpan would be five more values passed per word). Only where 256-bit
-    // vectors run: at 128 bits the loop stays (the call on nearly every word cost more than it saved).
+    // entity keeps the loop inline (the run's EntitySpan would be five more values passed per word). Lanes of 4 bytes
+    // take it only where 256-bit vectors run (at 128 bits the call on nearly every word cost more than it saved); a
+    // lane kernel of narrower lanes takes it at every width.
     [Test]
     public void AMaskedWordsRowsAfterItsVectorsRunOutOfLine()
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
             "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void A(ref B8 b, in C8 c) => b.V = (byte)(b.V + c.V);"
-            + " [ForEach(SimdMode = SimdMode.Require)] static void E(Entity e, ref B8 b, in C8 c) => b.V = (byte)(b.V + c.V); }"),
+            + " [ForEach(SimdMode = SimdMode.Require)] static void E(Entity e, ref B8 b, in C8 c) => b.V = (byte)(b.V + c.V);"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void W(ref F f, in H h) => f.V = f.V * 0.5f + h.V; }"),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         string Part(string from, string to) => generated.Substring(generated.IndexOf(from, System.StringComparison.Ordinal)) is var rest
             ? rest.Substring(0, rest.IndexOf(to, System.StringComparison.Ordinal)) : "";
-        string a = Part("struct AJob0", "WriteMask"), e = Part("struct EJob1", "WriteMask");
-        Assert.That(a, Does.Contain("if (__V256.IsHardwareAccelerated) { if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i); }")
-            .And.Contain("else for (; i < rows; i++)\n")
+        string a = Part("struct AJob0", "WriteMask"), e = Part("struct EJob1", "WriteMask"), w = Part("struct WJob2", "WriteMask");
+        Assert.That(w, Does.Contain("if (__V256.IsHardwareAccelerated) { if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i); }")
+            .And.Contain("else for (; i < rows; i++)\n"), generated);
+        Assert.That(a, Does.Contain("if (i < rows) __Rest(pass >> (int)i, ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), rows - i);")
+            .And.Not.Contain("IsHardwareAccelerated) { if (i < rows) __Rest").And.Not.Contain("else for (; i < rows; i++)")
             .And.Contain("[__MethodImpl(__MethodImplOptions.NoInlining)]\n        private void __Rest(ulong pass, ")
             .And.Contain("for (nint i = 0; i < rows; i++)\n                if (((pass >> (int)i) & 1) != 0) "), generated);
         Assert.That(e, Does.Not.Contain("__Rest").And.Contain("for (; i < rows; i++) // the rows after the last whole vector that pass"), generated);
