@@ -343,8 +343,10 @@ public static partial class LaneKernel
     /// <summary>
     /// Whether AVX-512's mask registers serve every width of lanes of <typeparamref name="T"/>'s size (AVX512VL, and BW
     /// for 1- and 2-byte lanes): then a comparison's mask stays a register at 256 and 128 bits too, a blend under it one
-    /// instruction, and a mask made a vector costs one more (<c>vpmovm2b</c>), so those widths take the walk's
-    /// <c>Trees</c> form and the fused members their selects (lane-kernel.md, "Shape 26"). A JIT-time constant.
+    /// instruction, and a mask made a vector costs one more (<c>vpmovm2b</c>). An unsigned comparison of narrow lanes has
+    /// no VEX form, so there it is a mask register whatever the code, and those widths take the walk's <c>Trees</c> form
+    /// (<see cref="Forms1{TJob, LB, LSB, M}"/>, <see cref="Forms2{TJob, LUS, LS, M}"/>); the fused SubtractWhere* members
+    /// subtract under it at every lane size (lane-kernel.md, "Shape 26"). A JIT-time constant.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool MaskRegisters<T>() => Unsafe.SizeOf<T>() <= 2 ? Avx512BW.VL.IsSupported : Avx512F.VL.IsSupported;
@@ -375,7 +377,7 @@ public static partial class LaneKernel
         where LD : struct, ILane<LD, double> where LL : struct, ILane<LL, long> where M : struct, IMode
     {
         var walk = job;
-        if (typeof(LD) == typeof(Lane512<double>) || MaskRegisters<double>()) walk.Trees<LD, LL, M>(i, end, word);
+        if (typeof(LD) == typeof(Lane512<double>)) walk.Trees<LD, LL, M>(i, end, word);
         else walk.Vectors<LD, LL, M>(i, end, word);
     }
 
