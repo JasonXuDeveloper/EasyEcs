@@ -561,6 +561,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Release build 0 warnings; full suite net10.0 / net11.0 5,969 passed each; the vector classes, ReduceTests and
       BattleServerTests under the four settings on both runtimes; inlining.sh of Reduce, NearestPlayer and BattleServer
       at default and `DOTNET_EnableAVX512=0`; agents.sh; docs check) (lane-kernel.md "Shape 23").
+      **Shape 24, shape 23's follow-ups** (branch `feat-lane-shapes-reduce`; benchmarks f3ad6732, Core 5ef1344d +
+      b43c7ea5, Generator 815cca88 + da2d9e2f + 4aff35b2, tests 99eaabce + 5b231fcc, plans: this entry; not merged):
+      Min / Max folds of plain reductions by a tree of halves (`LaneKernel.MinAcross` / `MaxAcross`, one body per
+      width), no stack store left in the Bounds walks (base 18 at 512 bits, 9 at 256); the emitted masked kept loop's
+      512-bit selects under `kandw` with the compare and the word's lanes written inline (23 -> 20 instructions, no
+      `vpmovm2d` / `vpternlogd`); the paired kept walk takes its odd vector first and has no loop after the pairs, so
+      the SSE4.1 walk's running row stays in a register (34 -> 32 instructions, no stack access); the tail's compare
+      twice stays (the JIT does not CSE a block that cold; a mask local is a vector). Two regressions found and fixed:
+      TileTally's Cell under SSE4.1 (+9-14 %: the folds' inlinees took the job to the JIT's 512 locals, its loop's
+      `Vector128.Count` left a call; the fold written out in one body) and KernelBenchmark's Spread taking the inlined
+      walk past the runner's locals (a fold counts four lane operations). A/B (`$S/shapes24/ab/cmp*.txt`, three rounds
+      at the three settings): Spread / Tally / BoundsParallel at 1,000 rows 33-57 % faster at default widths, Bounds
+      at 10,000 15-19 %, TileTally's Cell under SSE 7-11 %, MaskedKept's vector form 12-16 % (level by spread); no row
+      slower, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 5,970
+      passed each; the vector classes, TileTests, ReduceTests, BattleServerTests, LocalityTests under the four settings on
+      both runtimes; inlining.sh of six classes at default and `DOTNET_EnableAVX512=0`; agents.sh; docs check) (lane-kernel.md "Shape 24").
       **Next:** from shape 22: the table the one call-kept value of the masked walk spilled and reloaded each word
       (its register taken by the range); the job's walk struct stored before the whole-word test for the other widths
       (4 stores a 512-bit masked word); `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold);
@@ -571,9 +587,10 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
       against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
       from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
-      23: Min / Max folds of plain reductions still read lane by lane (`[__j]`), the emitted masked kept loops'
-      `__t0 & __pass` select through `vpmovm2d`, the 128-bit walk's running row spilled once a pair (xmm0 pinned by the
-      tail's `pblendvb`), the tail loop's compare computed twice; from shape 15:
+      24: the odd vector's block computes its compare twice (once per run and width, off the chain), the masked kept
+      row's `kandw` twice for a float key, the walks' 256-bit int selects as `vpand; vpandn; vpor` without AVX-512, a
+      cell pass of many folds still at the JIT's 512 locals (its folds calls past the limit, as base's lane reads were);
+      from shape 15:
       masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
       `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
       store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane
