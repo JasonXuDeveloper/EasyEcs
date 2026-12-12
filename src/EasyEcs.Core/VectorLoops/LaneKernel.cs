@@ -496,7 +496,8 @@ public static partial class LaneKernel
     }
 
     /// <summary>
-    /// The walk of a job in two forms (<see cref="ILaneForms4"/>): <c>Trees</c> at 512 bits, <c>Vectors</c> at the others. The
+    /// The walk of a job in two forms (<see cref="ILaneForms4"/>): <c>Trees</c> at 512 bits (and at every width where AVX-512's
+    /// mask registers serve it: <see cref="MaskRegisters{T}"/>), <c>Vectors</c> at the others. The
     /// width is a <c>typeof</c> the JIT folds while it imports this method, so the other form's call is never imported and
     /// costs the root's inlining budget nothing (both forms in one body did: "inline exceeds budget", a walk left as a call).
     /// </summary>
@@ -504,7 +505,7 @@ public static partial class LaneKernel
     public static void Forms<TJob, LF, LI, LL, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms4, allows ref struct
         where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long> where M : struct, IMode
     {
-        if (typeof(LF) == typeof(Lane512<float>)) job.Trees<LF, LI, LL, M>(i, end, word);
+        if (typeof(LF) == typeof(Lane512<float>) || MaskRegisters<float>()) job.Trees<LF, LI, LL, M>(i, end, word);
         else job.Vectors<LF, LI, LL, M>(i, end, word);
     }
 
