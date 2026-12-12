@@ -362,12 +362,12 @@ public sealed partial class SystemGenerator
     /// (<see cref="Kernel.Mark512"/>) and permutes behind <paramref name="layout"/> (null: no wide component; "": the
     /// hardware alone, for the schedule's line).
     /// </summary>
-    private static string Wide(string s, string? layout) => Lines(s, Kernel.Mark512, Kernel.Mark128, Kernel.Mark256)
+    private static string Wide(string s, string? layout) => Lines(s, Kernel.Mark512, Kernel.Mark128, Kernel.Mark256, Kernel.MarkNarrow)
         .Replace(WideGuard, layout == null ? "" : " && global::System.Runtime.Intrinsics.X86.Avx512F.IsSupported" + (layout.Length > 0 ? " && " + layout : ""))
         .Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Accelerated, "IsAccelerated512").Replace(Kernel.LanesForm, "In512");
 
     /// <summary>The Vector&lt;T&gt; loop's text: <see cref="Wide"/>'s counterpart, a wide component's 128-bit lines and table lookups.</summary>
-    private static string Narrow(string s, string? layout) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512, Kernel.Mark256))
+    private static string Narrow(string s, string? layout) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512, Kernel.Mark256).Replace(Kernel.MarkNarrow, ""))
         .Replace(WideGuard, layout == null ? "" : " && global::EasyEcs.Interleaved.IsWideAccelerated" + (layout.Length > 0 ? " && " + layout : ""))
         .Replace(Kernel.V, Vector).Replace(Accelerated, "IsAccelerated").Replace(Kernel.LanesForm, "");
 
@@ -375,7 +375,7 @@ public sealed partial class SystemGenerator
     /// A wide component's Vector&lt;T&gt; loop of 256 bits (AVX2): <see cref="Narrow"/>'s text with the AVX2 lines
     /// (<see cref="Kernel.Mark256"/>); where the AVX-512 form runs (<paramref name="wide512"/>), it leaves the rows to it.
     /// </summary>
-    private static string Narrow256(string s, string layout, bool wide512) => Lines(s, Kernel.Mark256, Kernel.Mark512, Kernel.Mark128)
+    private static string Narrow256(string s, string layout, bool wide512) => Lines(s, Kernel.Mark256, Kernel.Mark512, Kernel.Mark128).Replace(Kernel.MarkNarrow, "")
         .Replace(WideGuard, " && global::EasyEcs.Interleaved.IsWide256" + (wide512 ? " && !global::System.Runtime.Intrinsics.X86.Avx512F.IsSupported" : "")
             + (layout.Length > 0 ? " && " + layout : ""))
         .Replace(Kernel.V, Vector).Replace(Accelerated, "IsAccelerated").Replace(Kernel.LanesForm, "");
@@ -457,7 +457,7 @@ public sealed partial class SystemGenerator
         foreach (var line in (simd.MaskedBody + simd.MaskedStores + simd.Fold).Split('\n')) if (line.Length > 0) tail.Append(line).Append('\n');
         foreach (int k in simd.Written) tail.Append($"{interleaved}.StoreTail(ref {unsafeType}.Add(ref r{k}, __at), __n);\n");
         if (!split) tail.Append("i = rows;\n");
-        return new("Tail", "i < rows", Kernel.Selects(tail).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
+        return new("Tail", "i < rows", Kernel.Selects(Lines(tail.ToString(), Kernel.MarkNarrow, Kernel.Mark512)).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
             .Replace(Kernel.LanesForm, "").ToString(), Tail: true);
     }
 

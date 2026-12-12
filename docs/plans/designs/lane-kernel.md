@@ -1732,7 +1732,10 @@ generated job inlined. Gate (`$S/shapes12/gate.sh`, `gate/`): Release build (one
 the full suite on net10.0 and net11.0 (5,452 passed, 17 skipped each); the vector-loop classes under
 `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
 
-**Next found here:** G4's masked words of flat wholes (a flat loop of several fields keeps its masked loops: the masked
+**Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops. G4's masked words of flat wholes (a flat loop of several fields keeps its masked loops: the masked
 words deinterleave), `StoreRows` (a row's value spread back, a written one-field component beside a whole), the spread
 for flat loops of 2-4 fields, a masked store (k-mask) for whole-value selects at AVX-512 alone, and the stores skipped
 for vectors whose mask passes no lane (Sync: `TestZ` per vector before its store).
@@ -1800,7 +1803,10 @@ net10.0 (5,452 passed, 17 skipped) and net11.0 (5,451 passed, 17 skipped; HugePa
 vector-loop classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both
 runtimes; `tools/agents.sh --check`.
 
-**Next found here:** a select with a zero arm as an and (`Select(m, x, 0)` is `x & m`, `Select(m, 0, x)` is
+**Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops. a select with a zero arm as an and (`Select(m, x, 0)` is `x & m`, `Select(m, 0, x)` is
 `AndNot(x, m)`): Calm's walk and its emitted loop both blend against a zero vector, two instructions a vector more.
 Done in shape 14.
 
@@ -1865,7 +1871,10 @@ uniform) is an and with no uniform left. Gate (`$S/shapes14/gate.sh`, `gate/`): 
 suite on net10.0 (5,453 passed, 17 skipped) and net11.0 (5,452 passed, 17 skipped); the vector-loop classes under
 `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX2=0` and `DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
 
-**Next found here:** a uniform of a narrow zero written `(byte)0` (SwitchRules Tint's `__u0`, a comparison operand)
+**Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops. a uniform of a narrow zero written `(byte)0` (SwitchRules Tint's `__u0`, a comparison operand)
 stays a field read where `unchecked((byte)(0))` is a constant (`UniformLiteral`): one rule over both spellings.
 Done in shape 16.
 
@@ -1978,6 +1987,9 @@ FindNearest is level under `DOTNET_EnableAVX512=0` and under `DOTNET_EnableAVX2=
 
 **Next found here:**
 
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
+
 - `InlinedLocals` counts syntactically, which blocks FindNearest's two sets. Roslyn reuses the slots of disjoint
   scopes, so a count per scope would let them fit.
 - The fold's `Element` spills the vector to the stack once for each lane.
@@ -2052,6 +2064,9 @@ test under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` 
 both runtimes; `tools/agents.sh --check`.
 
 **Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
 
 - Masked words of byte lanes cost five to six times the whole runs: the lane mask's expansion, done in shape 17.
 - A negative narrow literal (`unchecked((sbyte)(-3))`, `(short)(-32768)`) stays a uniform: done in shape 19.
@@ -2156,6 +2171,9 @@ classes and TileTests under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTN
 `DOTNET_EnableHWIntrinsic=0` on both runtimes; `tools/agents.sh --check`.
 
 **Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
 
 - `MaskedRuns`' cost per masked word, now most of a masked word of byte lanes (above): every word reads its presence
   bits through the filter's lists and its alive rows before the job runs.
@@ -2274,6 +2292,9 @@ Gate on the final head (`$S/shapes18/gate.sh`, `gate/`): Release build 0 warning
 
 **Next found here:**
 
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
+
 - `RowWords`' members take the `RowFilter` by value; inlined, the JIT stores it to a stack copy twice a word for the
   fallback's instance call (6 instructions of Wake's masked word, above). `in RowFilter` would drop the copies; it
   moves the walk's registers again, so it needs its own listing of RigHoles' row loop and an A/B.
@@ -2379,6 +2400,9 @@ and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --che
 
 **Next found here:**
 
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
+
 - The same bits in two lane types are two constants: Kernel.Narrow's compare against -3 in byte lanes
   (`LB.Create((byte)253)`) beside the arm's `LSB.Create((sbyte)(-3))` (N, Steady), one broadcast and one register
   more than one constant read through `As`.
@@ -2464,6 +2488,9 @@ net11.0 (5,675 passed, 17 skipped each); the vector-loop classes, TileTests, Que
 at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --check`: 0 problems.
 
 **Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
 
 - No 512-bit PassingRows walk of these classes keeps a `vpmovm2b` for its pass any more, nor a `vptestmb; kortestq`:
   the walk tests the word's bits (`shrx; test`) and the vector `pass` is dead at 512 bits. What is left is the body's
@@ -2574,6 +2601,9 @@ Disable under `DOTNET_EnableAVX512=0` (2,503 passed), `DOTNET_EnableAVX=0` and `
 at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; `tools/agents.sh --check`: 0 problems.
 
 **Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
 
 - The k combination proper (`kandq` / `korq`, the probe's K7 / K9) is reachable from generic code by unwrapping the
   lane structs (`Unsafe.BitCast<LB, Vector512<T>>`) into one expression; as bytes it would save one instruction
@@ -2694,6 +2724,9 @@ skipped); the vector-loop classes under `DOTNET_EnableAVX512=0` (2,649 passed), 
 
 **Next found here:**
 
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
+
 - The table stays the one value of the walk's five call-kept registers that is spilled and reloaded per word (r14,
   taken by the range); `this` holds one for `MaskedRun` and the job's `EntitySpan` alone.
 - The job's walk struct (its spans and length) is stored to the frame before the whole-word test for the other widths'
@@ -2812,10 +2845,160 @@ the example page (en, zh) clean.
 
 **Next found here:**
 
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
+
 - Min / Max folds of plain reductions still read the accumulators lane by lane (`[__j]`).
 - The emitted masked kept loops still select under `__t0 & __pass` as a vector (`vpmovm2d`), the cost item 5 found.
 - The 128-bit walk's first-half running row spills once a pair (xmm0 taken by the tail's `pblendvb`).
 - The tail loop computes the same compare twice (`vcmpgtps k1`, in base too).
+
+### Shape 24: Min / Max folds, a masked kept row's selects, the paired walk's tail (branch feat-lane-shapes-reduce)
+
+`$S/shapes24/` holds the listings (`asm/`: Tier1 of ReduceBenchmark's LowestVector and BoundsParallelGenerated,
+VectorFormsBenchmark's Vector (MaskedKept, the new case) and NearestPlayerBenchmark's Generated at 100,000 rows,
+`base` f3ad6732, `h1` 99eaabce, `i4` / `i5` the two tail forms tried, under default widths, `DOTNET_EnableAVX512=0` and
+`DOTNET_EnableAVX=0`, with `loopbound.sh`'s llvm-mca rows and `keep-*` loop bodies), the k-mask probe (`probe/`), the
+generated text (`gen-base`, `gen-h1`), the scripts and the reports (`ab/`, `gate/`). Base f3ad6732 is d64cde12 with
+VectorFormsBenchmark's MaskedKept case (a `[MinBy]` kept row over masked words in parallel, f3ad6732), as shape 23
+added its Census row.
+
+**The causes**, one per item shape 23 left.
+
+1. A Min / Max reduction's fold (a `Reduce<T>` field, a variable of an element loop, a singleton's running total, a
+   cell pass's result per tile) read each accumulator lane at a variable index, `for (__j ...) x = Min(x, a[__j])`:
+   base's Tier1 BoundsGenerated walk stored the accumulators to the stack for those reads, 8 vector stores at 512 bits
+   and 4 at 256, in a loop of 16 or 8 iterations a field, once per run and width.
+2. The emitted masked kept loop selected under `__t0 & __pass` held in locals. x64's JIT keeps an AVX-512 compare in a
+   k register only inside the expression that consumes it; a local holding it, or an `&` of such locals, is a vector:
+   `vcmpltps k1; vpmovm2d; vpandd; vpternlogd` twice (`probe/`: the same with the compare inline and `& __pass` a
+   local). With both the compare and the word's lanes (`Interleaved.Lanes32In512`) written into each select, the JIT
+   shares them (one `vcmpltps`, one lane mask) and selects under `kandw` by `vpblendmd` / `vblendmps`, the row's add
+   merged (`vpaddd {k}`). At 256 bits the same inline form takes the k-mask compare of AVX512VL, latency 3 where
+   `vpcmpgtd ymm` is 1, a longer chain (probe: 5 against 3), so only the 512-bit loop changes.
+3. The 128-bit walk's first running row lived in XMM0 and was stored and reloaded each pair because of the loop after
+   the paired loop, the vector the pairs leave: in a block so cold the JIT shares neither compare between the key's and
+   the row's selects, and a select whose mask is a compare becomes `pblendvb` under SSE4.1, which takes its mask in
+   XMM0. Combining the two sets by the step's own selects (shape 23's KeptCombine) was not the cause: with the
+   two-set `KeptRow` alone (h1) the spill stayed, and the tail written as one block instead of a loop (i4) too.
+4. The tail's compare twice (`vpcmpgtd k1` before each blend, at every width): the same block weight, so the JIT does
+   not CSE it. Written as one block (`if (i < end)`, i4) it stays two compares. Both read the same registers, so the
+   second is one uop off the chain, once per run and width.
+
+**The form** (Core 5ef1344d and b43c7ea5, Generator 815cca88, da2d9e2f and 4aff35b2).
+
+- `LaneKernel.MinAcross` / `MaxAcross` (Core `VectorLoops/LaneKernel.Folds.cs`, formerly `LaneKernel.Kept.cs`; ILane's
+  members at Lane512 / 256 / 128): the lanes folded by a tree of halves (512 -> 256 -> 128, then the lanes moved down by
+  8, 4, 2, 1 bytes, a shuffle of the two 8-byte halves or a 64-bit shift, written out in one body per width: item 5),
+  every lane type. `Vector128.Min` / `Max` of floats are
+  IEEE 754:2019's minimum / maximum, as `Math.Min` / `Max`, so any order gives the same bits, NaN and the zeros
+  included. Kernel.cs's fold is now one loop over the fields for sums and Min / Max alike (`{V}.Sum` or
+  `LaneKernel.MinAcross`), the walks' `LF.MinAcross` through `Reduction`'s regex; `__j` is gone from the generated text.
+- `KeptRow` of two sets (Core): the sets combined lane by lane by the tree's own step (`Kept`), then one tree. The
+  paired walk folds through it (`TwoSets`) instead of writing the step's own selects (`KeptCombine`, deleted).
+- The masked kept row's 512-bit lines (`Mark512`): the row's select first, then the key's, each under
+  `compare & Interleaved.Lanes32In512(pass, (int)i)` written inline; the narrower loops keep `__t0 & __pass`
+  (`MarkNarrow`, a mark the 512-bit loop drops and the others keep).
+- The paired kept walk takes the run's odd vector first, into the second set (`if (((end - i) / LF.Count & 1) != 0)`),
+  then the pairs from `__h = i + (end - i) / 2`; the runners' ends are whole vectors of each width, so the walk has no
+  loop after the pairs and ends with the fold. The odd vector's block keeps item 4's second compare.
+
+**Asm** (Tier1, per loop iteration; llvm-mca cycles, icelake-server / znver4; base f3ad6732, head da2d9e2f's text, i5):
+
+| Loop | Width | base | head |
+|---|---|---|---|
+| MaskedKept, masked word (emitted loop) | zmm | 23 instructions, `vpmovm2d` ×2, `vpternlogd` ×2; 7.1 / 6.1 | 20, `kandw` ×2, `vpblendmd` / `vblendmps`; 8.1 (chain) / 4.8 |
+| Lowest, two-set walk | xmm | 34, `[rbp-0x10]` stored and loaded each pair; 8.7 / 5.7 | 32, no stack access; 8.7 / 5.4 |
+| Lowest, two-set walk | zmm / ymm | 14 / 22 | 14 / 22 (the same loops) |
+| FindNearest, two-set interleaved walk | zmm | 34; 11.5 / 11.1 | 33; 11.1 / 11.1 |
+| BoundsGenerated walk (four Min / Max fields): stack stores in the method | zmm / ymm | 8 / 4 | 0 / 0 |
+
+The masked kept loop's chain by llvm-mca is a cycle longer (`vcmpltps k` 3, `kandw` 1, `vblendmps` 1 against
+`vpmovm2d`'s 1 in the model, which shape 23 found to be 3 on Ice Lake). `kandw` is computed twice where the float
+key's select reinterprets the mask (`As<int, float>`), so the JIT sees two different trees. FindNearest under SSE keeps
+the emitted loops on both sides (no 128-bit deinterleave on x64).
+
+**A/B** (`ab/cmp.txt`, three rounds, alternating order; head/base % per round, L33's bar max(3 %, the base's spread);
+every row 0 B):
+
+Round set 1 (`ab/cmp.txt`, base f3ad6732 against 5b231fcc, all the rows below):
+
+| Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| Kernel SpreadGenerated, 1,000 | -51.8 / -52.8 / -56.2 faster | -30.1 / -8.0 / -14.6 level | -6.1 / +2.6 / -0.3 level |
+| Kernel TallyGenerated, 1,000 | -54.6 / -56.5 / -55.3 faster | +3.4 / -10.2 / -8.1 level | level |
+| Reduce BoundsParallelGenerated, 10,000 | -16.0 / -14.1 / -14.9 faster | level | level |
+| Reduce BoundsParallelHandWritten, 1,000 / 10,000 | -35.0 / -29.3 / -28.8, -18.0 / -16.1 / -19.1 faster | level | level |
+| Reduce LowestVector, 10,000 | level | level | -4.4 / -4.9 / -15.6 faster |
+| VectorForms MaskedKept, Vector | -12.3 / -13.3 / -15.5 (spread 18.2: level) | (512 bits only) | |
+| BattleServer Census, NearestPlayer Generated | level | level | level |
+| TileTally Cell, 1 thread | level | level | **+14.4 / +12.6 / +8.9 slower** |
+| Kernel TallyScalar, 100,000 (control) | level | +10.1 / +6.4 / +3.1 slower (spread 2.5) | level |
+
+Every other row (Lowest*, Bounds* of every kind, SumSerialReduce, NearestPlayer Scan / GeneratedRows, Spread / Tally
+Scalar, TileTally Hand, VectorForms' other cases) level at all three settings.
+
+**The slower row's cause, item 5.** TileTally's cell pass (a `ref Reduce<T>` of two short fields' Min and Max per
+tile) folds eight accumulators at each of three widths in one job. Each inlined fold took the JIT's locals for every
+helper it went through (`MinAcross` -> `Across` -> three `Pick` and three `Down`, each argument and result a temp), and
+the job reached the JIT's 512 locals: the inliner's failures under SSE4.1 (`tools/perf/Inlining`, every failure of
+`Spread_0` listed) gained `Vector128.Count`, `CountWhereAllBitsSet`, `Cell`'s constructor, `TileRow.Y` / `Z` and the
+accessor to the method, all "too many locals", the first two in the row loop. `MinAcross` / `MaxAcross` within 128 bits
+are now one body each (Core b43c7ea5: the swap and the shifts written out, no helper), and the job's failures are
+base's set again (the folds themselves calls past the limit, as base's `get_Item` were). The Bounds walk's Tier1 is
+unchanged by it (no stack store in the walks at 512 or 256 bits; base: 18 and 9).
+
+**The gate's inlining check, item 6.** `tools/perf/inlining.sh KernelBenchmark` at default widths listed seven lane
+operations of Spread's 128-bit walk left as calls in the parallel runner (`ForEachBatchRuns`, "too many locals"; base:
+every job inlined). Spread (a float Min and Max into a `Reduce<T>`) crossed `InlinedWalkOperations` the other way: base's
+fold loops counted `LF.Count` and `LF.Element` each time, the fold by `LF.MinAcross` counted one, so the runner took the
+walk inlined (`RunInlined`, base `Run`), and each fold brings four inlinees (the lane type's, then LaneKernel's at 512,
+256 and 128 bits). `LaneOperations` counts a Min / Max fold as four (Generator 4aff35b2): Spread is `Run` again, the only
+job of the benchmark project whose runner changed (the generated text against 5b231fcc's: that line and item 3's walks),
+and every job of KernelBenchmark inlines at default widths and under `DOTNET_EnableAVX512=0`.
+
+Round set 2 (`ab/cmp2.txt`, base f3ad6732 against b43c7ea5, the rows MinAcross reaches: TileTally, Kernel Tally*,
+Reduce Bounds*, VectorForms at default; three rounds per setting, 0 B): no row slower.
+
+| Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| TileTally Cell, 1 thread | -9.2 / -6.0 / -6.7 level (spread 6.4) | level | -11.0 / -6.8 / -9.6 faster |
+| Kernel TallyGenerated, 1,000 | -57.2 / -55.5 / -55.3 faster | -7.0 / -9.1 / -4.7 faster | level |
+| Kernel TallyScalar, 100,000 | level | +0.7 / +0.2 / +1.2 level | level |
+| Reduce BoundsParallelGenerated, 1,000 / 10,000 | -32.3 / -37.5 / -36.1, -18.7 / -16.6 / -15.8 faster | -9.4 / -6.7 / -8.0 faster (1,000) | level |
+| Reduce BoundsParallelHandWritten, 1,000 / 10,000 | -34.4 / -34.9 / -34.1, -19.6 / -19.4 / -15.8 faster | -8.7 / -7.2 / -6.0 faster (1,000) | level |
+
+(BoundsParallelHandWritten is the same method over a hand-written `IReduction<T>` combine; both fold four float
+Min / Max fields, so both gain.)
+
+Round set 3 (`ab/cmp3.txt`, base f3ad6732 against 4aff35b2, KernelBenchmark's Spread and Tally rows, three rounds per
+setting, 0 B): SpreadGenerated at 1,000 rows -51.8 / -51.8 / -51.1 at default widths with its walk called once per run
+again (the gain is the fold's: base stored both accumulators to the stack for each lane), TallyGenerated at 1,000 -56.0 /
+-56.1 / -55.2 at default and -7.2 / -5.3 / -6.0 under `DOTNET_EnableAVX512=0`, every other row level, no row slower.
+
+**Proof.** `LaneKernelTests.MinAndMaxAcrossAreTheScalarFold`: MinAcross / MaxAcross at Lane512, Lane256 and Lane128 of
+float and double (NaN, ±0, ±Infinity, Epsilon), int, long, short, ushort, sbyte and byte against Min / Max folded lane
+by lane over 2,048 rounds each, bit for bit. `TwoSetKeptRowIsTheScalarFoldOfBothSets`: the two-set KeptRow at each width
+against the fold of both sets' lanes (ties, ±0, rows absent), 4,096 rounds. `KeptRowsMatchTheMethodBitForBit` (masked
+words included, so the 512-bit k-mask selects) and the reductions' tests against their `SimdMode.Off` twins at every
+length; `GeneratorTests`: the Min fold through MinAcross and no `__j`, the two-set fold, the odd vector first and no
+loop after the pairs, the masked kept row's 512-bit selects.
+
+**Gate** (`$S/shapes24/gate.sh`, at 4aff35b2): Release build 0 warnings; the full suite 5,970 passed on net10.0 and on
+net11.0; the vector classes, TileTests, ReduceTests, BattleServerTests and LocalityTests under `DOTNET_EnableAVX512=0`
+(2,766), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,738 each) and `DOTNET_EnableHWIntrinsic=0` (2,730) on both
+runtimes, 0 failed; `tools/perf/inlining.sh` of Reduce, NearestPlayer, BattleServer, VectorForms, Kernel and TileTally at
+default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; agents.sh 0 problems; docs check.
+
+**Next found here:**
+
+- A job of many folds still meets the JIT's 512 locals: TileTally's folds past the limit are calls, as base's
+  lane reads were; a cell pass's folds in a NoInlining method of the job would leave the locals to its loops.
+
+- At 256 bits without AVX-512 the walks' int selects are `vpand; vpandn; vpor` (the compare shared, so the JIT no
+  longer sees a compare mask and keeps no `vpblendvb`): three uops a select.
+- The masked kept row's `kandw` twice for a float key (the two selects' masks typed apart).
+- The odd vector's block computes its compare twice (item 4, once per run and width).
 
 ## Runs left for the coordinator (Sonnet)
 

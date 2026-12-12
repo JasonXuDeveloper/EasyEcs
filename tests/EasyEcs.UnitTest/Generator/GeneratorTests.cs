@@ -1268,8 +1268,8 @@ public class GeneratorTests
     }
 
     // A reduction: one accumulator per lane and field from T.Identity, each field folded on its own into the run's
-    // partial result (T.Combine combines field by field): a sum as the lanes' horizontal sum, a Min / Max in lane order,
-    // with no call of Combine per lane. A whole run walks the lane kernel (the sum under a comparison the masked add,
+    // partial result (T.Combine combines field by field): a sum as the lanes' horizontal sum, a Min / Max as
+    // LaneKernel.MinAcross / MaxAcross's tree of halves (no lane read at a variable index), with no call of Combine per lane. A whole run walks the lane kernel (the sum under a comparison the masked add,
     // AddWhereGreaterThan); a masked word keeps its loops.
     [Test]
     public void AReductionFoldsEachFieldOnItsOwn()
@@ -1285,9 +1285,9 @@ public class GeneratorTests
             .And.Contain("__a1_0 = LI.AddWhereGreaterThan(__a1_0, __c1_0, __c1_0, __k0);")
             .And.Contain("__a1_1 = LI.Min(__a1_1, __c1_0);")
             .And.Contain("l1.Value.N = unchecked((int)(l1.Value.N + LI.Sum(__a1_0)));")
-            .And.Contain("for (int __j = 0; __j < LI.Count; __j++) l1.Value.Low = __Math.Min(l1.Value.Low, LI.Element(__a1_1, __j));")
-            .And.Contain("for (int __j = 0; __j < __Vec_int.Count; __j++) l1.Value.Low = __Math.Min(l1.Value.Low, __a1_1[__j]);")
-            .And.Not.Contain("Combine(__v)"), generated);
+            .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, LI.MinAcross(__a1_1));")
+            .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, __LaneKernel.MinAcross(__a1_1));")
+            .And.Not.Contain("__j").And.Not.Contain("Combine(__v)"), generated);
         // In a masked word each write of an accumulator leaves the lanes that do not pass as they were: no select after.
         Assert.That(generated, Does.Contain("__a1_0 = __Vec.ConditionalSelect(__m0 & __pass, __a1_0 + __c1_0, __a1_0);")
             .And.Contain("__a1_1 = __Vec.ConditionalSelect(__pass, __Vec.Min(__a1_1, __c1_0), __a1_1);")
@@ -1320,17 +1320,18 @@ public class GeneratorTests
         Assert.That(a, Does.Contain("w2 = ref __w2")
             .And.Contain("var __k0 = LI.Indices;")
             .And.Contain("var __rowStep = LI.Create(LF.Count);")
-            .And.Contain("int __best = LI.KeptRow(__a2_0, __a2_1, true, out int __key);")
             .And.Contain("if (__best >= 0 && __key < l2.Value.Hp) { l2.Value.Hp = __key; w2 = __best; }")
             .And.Contain("public ref int w2;")
             .And.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;")
             .And.Contain("__LaneKernel.Run(ref __lanes, rows)"), a);
         // the key and the row are one chain of a comparison and its blend: two sets of them, the second over the run's
-        // first half, the first over its second half and the tail, each with its running row, combined by the step's
-        // own selects (the earlier set kept on a tie) before the one fold
+        // odd vector and first half, the first over its second half, each with its running row (no loop after the pairs:
+        // its selects took XMM0 under SSE4.1, the running row's register), folded together by the
+        // two-set KeptRow (the sets combined lane by lane, the lower row kept on a tie)
         Assert.That(a, Does.Contain("var __a2_0b = __a2_0;")
             .And.Contain("var __rowb = LI.Create((int)i) + __k0;")
-            .And.Contain("nint __h = i + (end - i) / (2 * LF.Count) * LF.Count;")
+            .And.Contain("if (((end - i) / LF.Count & 1) != 0)")
+            .And.Contain("nint __h = i + (end - i) / 2;")
             .And.Contain("var __row = LI.Create((int)__h) + __k0;")
             .And.Contain("for (nint __half = __h; i < __half; i += LF.Count, __h += LF.Count)")
             .And.Contain("__a2_1b = LI.SelectGreaterThan(__t0o0, __c1_0, __rowb, __a2_1b);")
@@ -1338,25 +1339,27 @@ public class GeneratorTests
             .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __c1_0, __row, __a2_1);")
             .And.Contain("__rowb += __rowStep;")
             .And.Contain("__row += __rowStep;")
-            .And.Contain("i = __h;")
-            .And.Contain("__a2_0 = LI.SelectGreaterThan(__t0o0, __kept, __kept, __a2_0b);")
-            .And.Contain("__a2_1 = LI.SelectGreaterThan(__t0o0, __kept, __a2_1, __a2_1b);"), a);
-        Assert.That(a, Does.Not.Contain("var __c1_0 = LI.Load(ref e1, __h);").And.Not.Contain("Element("), a); // shared locals, no lane read
-        // a Max: the later set's lanes taken only on a strictly greater key
-        Assert.That(b, Does.Contain("__a2_1 = LF.As<LI, int>(LF.SelectGreaterThan(__kept, __t0o0, LI.As<LF, float>(__a2_1), LI.As<LF, float>(__a2_1b)));"), b);
+            .And.Contain("int __best = LI.KeptRow(__a2_0, __a2_1, __a2_0b, __a2_1b, true, out int __key);"), a);
+        Assert.That(a, Does.Not.Contain("var __c1_0 = LI.Load(ref e1, __h);").And.Not.Contain("Element(").And.Not.Contain("__kept")
+            .And.Not.Contain("for (; i < end;"), a); // shared locals, no lane read, no loop after the pairs
+        // a Max of float keys: the rows' int lanes of both sets as float lanes
+        Assert.That(b, Does.Contain("int __best = LF.KeptRow(__a2_0, LI.As<LF, float>(__a2_1), __a2_0b, LI.As<LF, float>(__a2_1b), false, out float __key);"), b);
         // an Entity holder, a float key: the rows' int lanes selected under the float comparison, folded as float lanes
         Assert.That(b, Does.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2];")
             .And.Contain("LI.As<LF, float>(__rowb)")
-            .And.Contain("int __best = LF.KeptRow(__a2_0, LI.As<LF, float>(__a2_1), false, out float __key);")
             .And.Contain("if (__best >= 0 && __key > l2.Value.D) { l2.Value.D = __key; w2 = __best; }"), b);
         // the interleaved walk takes the two sets too: its second half declares no local of its own
         Assert.That(c, Does.Contain("__LaneKernel.RunInterleaved(ref __lanes, rows)")
             .And.Contain("var __a2_1b = __a2_1;")
             .And.Contain("LF.Load2(ref e1, __h, __k0, __k1, out __c1_0, out __c1_1);")
             .And.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;"), c);
-        // masked words keep their emitted loops, folded by the same tree
+        // masked words keep their emitted loops, folded by the same tree; at 512 bits each select's mask is the comparison
+        // and the word's lanes written inline (a k-mask blend: a local held them as a vector, vpmovm2d), the row first,
+        // since the key's select changes what the comparison reads; the other widths keep the mask local
         foreach (string job in new[] { a, b, c })
-            Assert.That(job, Does.Contain("ConditionalSelect(__t").And.Contain(" & __pass, __V512.Create<int>((int)i) + __V512_int.Indices")
+            Assert.That(job, Does.Contain("ConditionalSelect(__t").And.Contain(" & __pass, __Vec.Create<int>((int)i) + __Vec_int.Indices")
+                .And.Contain("& __Interleaved.Lanes32In512(pass, (int)i), __V512.Create<int>((int)i) + __V512_int.Indices, __a2_1);")
+                .And.Not.Contain(" & __pass, __V512.Create<int>((int)i)")
                 .And.Contain("int __best = __LaneKernel.KeptRow(__a2_0, __a2_1, "), job);
     }
 

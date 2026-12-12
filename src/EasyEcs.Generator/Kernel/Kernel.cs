@@ -1218,14 +1218,14 @@ internal sealed partial class Kernel
             kernel._setup.Append($"m{index}.StampPresent((int)rows, {Visited});\n");
         }
         // The reductions' lane accumulators: kept before the body (a bail sets them back, a masked word keeps the lanes
-        // that do not pass), folded after the loop, lane by lane, into the run's partial result.
+        // that do not pass), folded after the loop into the run's partial result.
         var held = new StringBuilder();
         var restore = new StringBuilder();
         var fold = new StringBuilder();
-        string count = $"{Vec(Column(first))}.Count";
         // An integer field of a reduction the body never writes (a field the method leaves alone, a count kept by a
         // counter: Counts) holds its identity: its accumulators are not started or folded. A fold per run is what a run of
-        // a few rows pays most for: four Min / Max loops lane by lane cost Cycle more than its 1,000 rows' arithmetic.
+        // a few rows pays most for: Cycle's four Min / Max folds, read lane by lane when measured, cost more than its 1,000
+        // rows' arithmetic.
         // (A float's stay: its chains are paired by name, SystemGenerator.Paired.)
         string written = kernel._body.ToString() + kernel._body.Masked;
         bool Unused(string acc, ITypeSymbol type) => !IsFloat(type) && !System.Text.RegularExpressions.Regex.IsMatch(written, $@"\b{acc}\b");
@@ -1244,24 +1244,6 @@ internal sealed partial class Kernel
         }
         foreach (var r in kernel._reductions.Values.OrderBy(r => r.Index))
         {
-            // a variable: lane by lane into it as the loop writes it (Min / Max as Math does, a sum that wraps)
-            string t = (r.Type ?? r.Fields[0].Type).ToDisplayString(Symbols.Fqn);
-            if (r.Type == null && r.Ops[0] == "+")
-            {
-                // a sum into a variable: the lanes' horizontal sum, added once (the lanes are of the variable's type, so
-                // an integer wraps as the loop's own adds do; a float sum is FloatMode.Fast's, any order). Lane by lane
-                // through the variable's ref cost a call of the vector form more than the whole loop on short spans.
-                string acc = $"__a{r.Index}_0";
-                foreach (var h in Suffixes(kernel.IsDoubled(r.Fields[0].Type)))
-                {
-                    if (Unused(acc + h, r.Fields[0].Type)) continue;
-                    held.Append($"var __h{r.Index}_0{h} = {acc}{h};\n");
-                    restore.Append($"{acc}{h} = __h{r.Index}_0{h};\n");
-                    if (h.Length > 0) masked.Insert(0, $"{acc}{h} = {V}.ConditionalSelect({kernel.PassAs(h, Elem(r.Fields[0].Type))}, {acc}{h}, __h{r.Index}_0{h});\n");
-                    fold.Append($"{r.Partial} = unchecked(({t})({r.Partial} + {V}.Sum({acc}{h})));\n");
-                }
-                continue;
-            }
             if (r.Kept is { } row)
             {
                 // a vector sent to the method (a bail, an unresolved lookup) would write the partial out of the rows' order
@@ -1279,48 +1261,27 @@ internal sealed partial class Kernel
                 fold.Append($"    if (__best >= 0 && __key {better} {into}.{row.Key}) {{ {into}.{row.Key} = __key; {into}.{row.Holder} = entities[__best]{(row.IsEntity ? "" : ".Id")}; }}\n}}\n");
                 continue;
             }
-            if (r.Type != null)
-            {
-                // a Reduce<T>: T.Combine combines each field on its own (Reduced), so each field folds on its own, into
-                // the partial's field: a sum as the lanes' horizontal sum (an integer wraps either way; a float sum is
-                // FloatMode.Fast's, any order), a Min / Max lane by lane as Combine does. Combine itself per lane cost a
-                // call per lane with every accumulator spilled around it: on a cell pass's short rows (16 bytes of a
-                // voxel chunk) more than the rows' arithmetic.
-                for (int f = 0; f < r.Fields.Length; f++)
-                {
-                    string acc = $"__a{r.Index}_{f}", ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn), into = r.Running ? $"{r.Partial}.{r.Fields[f].Name}" : $"{r.Partial}.Value.{r.Fields[f].Name}";
-                    foreach (var h in Suffixes(kernel.IsDoubled(r.Fields[f].Type)))
-                    {
-                        if (Unused(acc + h, r.Fields[f].Type)) continue;
-                        held.Append($"var __h{r.Index}_{f}{h} = {acc}{h};\n");
-                        restore.Append($"{acc}{h} = __h{r.Index}_{f}{h};\n");
-                        if (h.Length > 0) masked.Insert(0, $"{acc}{h} = {V}.ConditionalSelect({kernel.PassAs(h, Elem(r.Fields[f].Type))}, {acc}{h}, __h{r.Index}_{f}{h});\n");
-                        fold.Append(r.Ops[f] == "+" ? $"{into} = unchecked(({ft})({into} + {V}.Sum({acc}{h})));\n"
-                            : $"for (int __j = 0; __j < {Vec(Elem(r.Fields[f].Type))}.Count; __j++) {into} = global::System.Math.{r.Ops[f]}({into}, {acc}{h}[__j]);\n");
-                    }
-                }
-                continue;
-            }
-            fold.Append($"for (int __j = 0; __j < {count}; __j++)\n{{\n    var __v = default({t});\n");
+            // each field on its own into its partial (a variable, a Reduce<T>'s field: T.Combine combines each field on its
+            // own, Reduced; a running total's field): a sum as the lanes' horizontal sum, added once (the lanes are of the
+            // field's type, so an integer wraps as the loop's own adds do; a float sum is FloatMode.Fast's, any order), a Min /
+            // Max as the lanes' lowest or highest by a tree of halves (LaneKernel.MinAcross: Min / Max take any order, IEEE's
+            // for floats as Math's). Lane by lane, through the variable's ref or Combine per lane, cost a call of the vector
+            // form more than the whole loop on short spans (a cell pass's short rows: 16 bytes of a voxel chunk), and a lane
+            // read at a variable index stored the whole vector to the stack for each lane (lane-kernel.md, "Shape 24").
             for (int f = 0; f < r.Fields.Length; f++)
             {
-                string acc = $"__a{r.Index}_{f}", type = Elem(r.Fields[f].Type);
-                bool pair = kernel.IsDoubled(r.Fields[f].Type);
-                foreach (var h in Suffixes(pair))
+                string acc = $"__a{r.Index}_{f}", ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn);
+                string into = r.Type == null ? r.Partial : r.Running ? $"{r.Partial}.{r.Fields[f].Name}" : $"{r.Partial}.Value.{r.Fields[f].Name}";
+                foreach (var h in Suffixes(kernel.IsDoubled(r.Fields[f].Type)))
                 {
+                    if (Unused(acc + h, r.Fields[f].Type)) continue;
                     held.Append($"var __h{r.Index}_{f}{h} = {acc}{h};\n");
                     restore.Append($"{acc}{h} = __h{r.Index}_{f}{h};\n");
-                    if (h.Length > 0) masked.Insert(0, $"{acc}{h} = {V}.ConditionalSelect({kernel.PassAs(h, type)}, {acc}{h}, __h{r.Index}_{f}{h});\n");
+                    if (h.Length > 0) masked.Insert(0, $"{acc}{h} = {V}.ConditionalSelect({kernel.PassAs(h, Elem(r.Fields[f].Type))}, {acc}{h}, __h{r.Index}_{f}{h});\n");
+                    fold.Append(r.Ops[f] == "+" ? $"{into} = unchecked(({ft})({into} + {V}.Sum({acc}{h})));\n"
+                        : $"{into} = global::System.Math.{r.Ops[f]}({into}, global::EasyEcs.LaneKernel.{r.Ops[f]}Across({acc}{h}));\n");
                 }
-                // lane j of the loop's vectors: lane j of a pair's lower half, or lane j - Count of its upper one
-                string member = r.Type == null ? "" : "." + r.Fields[f].Name;
-                fold.Append(pair
-                    ? $"    __v{member} = __j < {Vec(type)}.Count ? {acc}_0[__j] : {acc}_1[__j - {Vec(type)}.Count];\n"
-                    : $"    __v{member} = {acc}[__j];\n");
             }
-            fold.Append(r.Type != null ? $"    {r.Partial}.Combine(__v);\n}}\n"
-                : r.Ops[0] == "+" ? $"    {r.Partial} = unchecked(({t})({r.Partial} + __v));\n}}\n"
-                : $"    {r.Partial} = global::System.Math.{r.Ops[0]}({r.Partial}, __v);\n}}\n");
         }
         string prologue = kernel._bails ? "bool __bail = false;\n" : "";
         string hold = kernel._bails || kernel._lookups.Count > 0 ? held.ToString() : ""; // a lookup sends unresolved vectors to the method too (Kernel.RunRows)
@@ -2133,11 +2094,28 @@ internal sealed partial class Kernel
         if (!keySet || !holderSet) throw Form();
         _active = And(mask, _alive);
         var type = kept.Fields[0].Type;
-        string lane = Hold(Expr(key), type), best = $"__a{kept.Index}_0";
-        string better = Hold(Compare(row.Lowest ? "LessThan" : "GreaterThan", lane, best, type), type);
-        string lanes = And(mask, better)!;
-        Write(best, lane, type, lanes);
-        Write($"__a{kept.Index}_1", $"({V}.Create<int>({Row}) + {Vec("int")}.Indices)", _compilation!.GetSpecialType(SpecialType.System_Int32), lanes);
+        string lane = Hold(Expr(key), type), best = $"__a{kept.Index}_0", at = $"__a{kept.Index}_1";
+        string comparison = Compare(row.Lowest ? "LessThan" : "GreaterThan", lane, best, type), better = Hold(comparison, type);
+        string lanes = And(mask, better)!, rows = $"({V}.Create<int>({Row}) + {Vec("int")}.Indices)";
+        if (mask != null || _alive != null || _half >= 0 || _size != 4)
+        {
+            Write(best, lane, type, lanes);
+            Write(at, rows, _compilation!.GetSpecialType(SpecialType.System_Int32), lanes);
+            return true;
+        }
+        // A masked word's 512-bit loop selects under the comparison and the passing rows written in each select (the
+        // row's first, against the key before its write): x64's JIT keeps an AVX-512 compare in a mask register only in
+        // the expression that consumes it, and CSEs the two, so the loop is vpcmpltd k, kandw, vpblendmd. Through the
+        // locals (__t0 & __pass) both masks were vectors, vpmovm2d (latency 3 on Ice Lake) and vpandd before a
+        // vpternlogd on the loop's chain (lane-kernel.md, "Shape 24"). The other widths keep the locals: there the
+        // compare is a vector already (AVX2's vpcmpgtd, latency 1), and in a mask register it would lengthen the chain.
+        string passing = $"({comparison} & global::EasyEcs.Interleaved.Lanes32{LanesForm}({Visited}, {Row}))";
+        string Select(string name, string value, string by, ITypeSymbol of) => $"{name} = {V}.ConditionalSelect({MaskAs(by, of)}, {value}, {name});\n";
+        var ints = _compilation!.GetSpecialType(SpecialType.System_Int32);
+        _body.Append(Select(best, lane, lanes, type) + Select(at, rows, lanes, ints),
+            MarkNarrow + Select(best, lane, And(lanes, "__pass")!, type) + MarkNarrow + Select(at, rows, And(lanes, "__pass")!, ints)
+            + Mark512 + Select(at, rows, passing, ints) + Mark512 + Select(best, lane, passing, type));
+        _lastWrite = null;
         return true;
     }
 
