@@ -433,6 +433,7 @@ public sealed partial class SystemGenerator
                 }
         if (!lanes || text.IndexOf('\u0001') >= 0 || Code.Word(text, "__pass") >= 0) return null;
         text = AndNots(text, columns);
+        text = MasksInTheirLanes(text);
         if (!Regex.IsMatch(StepTokens.Replace(text, " "), @"^[\s+\-*/&|^~()=,;]*$")) return null;
         // each constant a local of the walk, broadcast before its loop: written in place, the JIT keeps it in a register
         // only when its CSE takes it, and where it does not (Haul's walk under SSE) each vector reloads it from memory, a
@@ -455,8 +456,9 @@ public sealed partial class SystemGenerator
     /// combination left its mask register (<c>vpmovm2b</c>) to be combined by <c>vpandnd</c> / <c>vpord</c>, the old value
     /// kept a vector and the store negated it. As bytes the column's read in the masks is a comparison of its load like
     /// any other leaf, the write kept against the loaded bytes, the store the bytes (Wake's 512-bit walk 29 instructions
-    /// to 22, lane-kernel.md "Shape 21"). Only a column read in the masks of its one write before it (its load, the write,
-    /// the store); the other widths keep the masks as vectors (<see cref="WithVectors"/>), where a tree costs a blend a leaf.
+    /// to 22, lane-kernel.md "Shape 21"). Only a column read before its one write in that write's masks alone and after its
+    /// store nowhere; a read after the write is the written bytes' comparison (shape 26: Echo); the other widths keep the
+    /// masks as vectors (<see cref="WithVectors"/>), where a tree costs a blend a leaf.
     /// </summary>
     private static string BoolBytes(string text)
     {
@@ -474,13 +476,19 @@ public sealed partial class SystemGenerator
                 value = passed;
                 kept = $"{SelectCall}{V}.As<sbyte, byte>(__pass), ";
             }
-            // the column read in its write only, as a mask
-            if (Regex.Matches(text, $@"\b{name}\b").Count != 3 + (kept.Length > 0 ? 1 : 0) + Regex.Matches(value, $@"\b{name}\b").Count) continue;
-            string mask = Regex.Replace(value, $@"\b{name}\b", $"{V}.As<byte, sbyte>({V}.GreaterThan({name}, {V}<byte>.Zero))");
+            // the column read before its write only in that write, and after the store nowhere; a read after the write
+            // (Echo's `if (f.Value) h.Value++`) is the written bytes' comparison, a mask register at 512 bits like any leaf
+            // (shape 26: as a mask, the select under it took the combination as a vector, vpmovm2b)
+            int written0 = writes[0].Index, written1 = written0 + writes[0].Length;
+            int first = Code.Word(text, name, load.Index + load.Length), after = Code.Word(text, name, store.Index + store.Length);
+            if (first < written0 || after >= 0) continue;
+            string asMask = $"{V}.As<byte, sbyte>({V}.GreaterThan({name}, {V}<byte>.Zero))";
+            string mask = Regex.Replace(value, $@"\b{name}\b", asMask);
+            string between = Regex.Replace(text.Substring(written1, store.Index - written1), $@"\b{name}\b", asMask.Replace("$", "$$"));
             string bytes = $"{SelectCall}{V}.As<sbyte, byte>({mask}), {V}<byte>.One, {V}.Create<byte>((byte)0))";
             string written = kept.Length > 0 ? $"{kept}{bytes}, {name})" : bytes;
             // last first: the earlier positions stand
-            text = text.Substring(0, store.Index) + $"{store.Value.Substring(0, store.Value.Length - store.Value.TrimStart().Length)}{V}.StoreUnsafe({name}, ref e{column}, (nuint)i);" + text.Substring(store.Index + store.Length);
+            text = text.Substring(0, written1) + between + $"{store.Value.Substring(0, store.Value.Length - store.Value.TrimStart().Length)}{V}.StoreUnsafe({name}, ref e{column}, (nuint)i);" + text.Substring(store.Index + store.Length);
             text = text.Substring(0, writes[0].Index) + $"{writes[0].Groups[1].Value}{name} = {written};" + text.Substring(writes[0].Index + writes[0].Length);
             text = text.Substring(0, load.Index) + $"{indent}var {name} = {V}.LoadUnsafe(ref e{column}, (nuint)i);" + text.Substring(load.Index + load.Length);
             return BoolBytes(text);
@@ -1112,6 +1120,93 @@ public sealed partial class SystemGenerator
         for (text = text.Trim(); text.Length > 1 && text[0] == '(' && CloseOf(text, 0) == text.Length - 1;) text = text.Substring(1, text.Length - 2).Trim();
         return text;
     }
+
+    /// <summary>
+    /// The mask locals of a step held in the lanes they select (shape 26): the kernel types a comparison's mask by its
+    /// integer lanes (<c>var __m0 = LB.As&lt;LSB, sbyte&gt;(LB.GreaterThan(x, y));</c>) and casts it back at each select
+    /// (<c>LB.Select(LSB.As&lt;LB, byte&gt;(LSB.AndNot(__m2, __m0)), a, b)</c>). Where every use of a set of such locals is an
+    /// expression of them alone (<c>&amp; | ~</c>, <c>AndNot</c>) cast back to the lanes they came from, the casts go: the
+    /// locals keep those lanes, the and-nots are that lane type's. A cast is a reinterpretation, so the bits are the
+    /// same; each was an inlinee of the walk and a lane operation of its count (<see cref="LaneOperations"/>), which kept
+    /// Rage's masked words on their emitted loops (18 operations against 16), whose mask used twice left its mask
+    /// register (<c>vpmovm2b</c>) at 512 bits.
+    /// </summary>
+    private static string MasksInTheirLanes(string text)
+    {
+        // the definitions: casts of one lane type to its integer lanes, combined by & | ~ and nothing else
+        var defs = new Dictionary<string, (Match Def, string Lane, string Mask, List<(int Start, int Open, int Close)> Casts)>();
+        foreach (Match def in MaskLocal.Matches(text))
+        {
+            var e = def.Groups[3];
+            var spans = new List<(int Start, int Open, int Close)>();
+            string lane = "", mask = "", rest = "";
+            int from = e.Index, end = e.Index + e.Length;
+            for (var cast = CastBack.Match(text, from); cast.Success && cast.Index < end; cast = CastBack.Match(text, from))
+            {
+                int open = cast.Index + cast.Length - 1, close = CloseOf(text, open);
+                if (close < 0 || close >= end || (lane.Length > 0 && (lane != cast.Groups[1].Value || mask != cast.Groups[2].Value))) { rest = "?"; break; }
+                lane = cast.Groups[1].Value; mask = cast.Groups[2].Value;
+                rest += text.Substring(from, cast.Index - from);
+                spans.Add((cast.Index, open, close));
+                from = close + 1;
+            }
+            rest += text.Substring(from, end - from);
+            if (spans.Count > 0 && Regex.IsMatch(rest, @"^[\s&|~()]*$")) defs[def.Groups[2].Value] = (def, lane, mask, spans);
+        }
+        if (defs.Count == 0) return text;
+        // the wrappers: a cast back (B.As<A, t>(expr)) whose expression is the set's locals combined, nothing else
+        var heads = new HashSet<int>(defs.Values.SelectMany(d => d.Casts.Select(c => c.Start)));
+        var casts = new List<(int Start, int Open, int Close, string Mask, string Lane)>();
+        foreach (Match cast in CastBack.Matches(text))
+        {
+            int open = cast.Index + cast.Length - 1, close = CloseOf(text, open);
+            if (close < 0 || heads.Contains(cast.Index)) continue;
+            casts.Add((cast.Index, open, close, cast.Groups[1].Value, cast.Groups[2].Value));
+        }
+        for (bool changed = true; changed;)
+        {
+            changed = false;
+            foreach (var name in defs.Keys.ToList())
+            {
+                var (def, lane, mask, _) = defs[name];
+                // each use inside a cast back to the def's lanes whose expression names only the set's locals of those lanes
+                bool kept = true;
+                for (int at = Code.Word(text, name, def.Index + def.Length); at >= 0 && kept; at = Code.Word(text, name, at + name.Length))
+                    kept = casts.Any(c => c.Open < at && at < c.Close && c.Mask == mask && c.Lane == lane
+                        && Combination(text.Substring(c.Open + 1, c.Close - c.Open - 1), mask, n => defs.TryGetValue(n, out var d) && d.Mask == mask && d.Lane == lane));
+                if (!kept) { defs.Remove(name); changed = true; }
+            }
+        }
+        if (defs.Count == 0) return text;
+        // the casts whose expression names a local of the set and the definitions' casts, last first: earlier positions stand
+        var edits = new List<(int Start, int End, string Text)>();
+        foreach (var c in casts)
+        {
+            string inner = text.Substring(c.Open + 1, c.Close - c.Open - 1);
+            if (Regex.Matches(inner, @"\b__\w+\b").Cast<Match>().Any(m => defs.ContainsKey(m.Value)))
+                edits.Add((c.Start, c.Close + 1, inner.Replace(c.Mask + ".AndNot(", c.Lane + ".AndNot(")));
+        }
+        // a definition's casts dropped around their expressions (which may hold casts of their own, edited apart)
+        foreach (var d in defs.Values)
+            foreach (var (start, open, close) in d.Casts)
+            {
+                edits.Add((start, open + 1, ""));
+                edits.Add((close, close + 1, ""));
+            }
+        foreach (var (start, end, edit) in edits.OrderByDescending(e => e.Start)) text = text.Substring(0, start) + edit + text.Substring(end);
+        return text;
+    }
+
+    /// <summary>An expression of mask locals alone (<paramref name="local"/>), combined by <c>&amp; | ~</c> and <paramref name="mask"/>'s AndNot.</summary>
+    private static bool Combination(string expression, string mask, System.Func<string, bool> local) =>
+        Regex.Replace(expression.Replace(mask + ".AndNot(", "("), @"\b__\w+\b", m => local(m.Value) ? " " : "?") is var rest
+        && Regex.IsMatch(rest, @"^[\s&|~(),]*$");
+
+    /// <summary>A mask local: <c>var __m0 = LB.As&lt;LSB, sbyte&gt;(...) | ...;</c> (groups: indent, name, expression).</summary>
+    private static readonly Regex MaskLocal = new(@"(?m)^([ \t]*)var (__m\w+) = (.*);$");
+
+    /// <summary>A cast between a lane type and its integer lanes: <c>LSB.As&lt;LB, byte&gt;(</c> (groups: from, to).</summary>
+    private static readonly Regex CastBack = new(@"\b(" + LaneName + @")\.As<(" + LaneName + @"), (?:" + LaneTypes + @")>\(");
 
     /// <summary>
     /// Each and of a mask with the negation of another (<c>m &amp; ~n</c>, <c>~n &amp; m</c>) in a step's
