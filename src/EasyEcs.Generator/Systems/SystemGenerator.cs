@@ -1053,9 +1053,17 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         // method (Kernel.RunRows): one call of a row loop of its own (__Rows) per span, so the vector loop's code holds no
         // row loop of its own for them (D131, the form measured). Locals of the run (a reduction, a context, a Maybe's or
         // a Mut's column, a grid's neighbors) keep the rows in place.
-        string? rows = method.Simd is { Gathers: true } && runs && !local.Contains(true) && grids.Length == 0
-            && method.Parameters.All(p => p.Kind is not (Symbols.ParamKind.Optional or Symbols.ParamKind.Mutable or Symbols.ParamKind.View))
+        bool apart = runs && !local.Contains(true) && grids.Length == 0
+            && method.Parameters.All(p => p.Kind is not (Symbols.ParamKind.Optional or Symbols.ParamKind.Mutable or Symbols.ParamKind.View));
+        string? rows = method.Simd is { Gathers: true } && apart
             ? $"__Rows(entities, {{0}}, {List(components.Length, k => $"ref r{k}")}, i, __end);" : null;
+        // A masked word's rows after its last whole vector, out of line (__Rest, from the first of them): inline, the
+        // call of the method per row kept the columns' refs and the row count live across a call, and the register
+        // allocator stored them to the frame on every masked word, before the walk's whole-word test (lane-kernel.md
+        // "Shape 25"). Only for a method that does not take the row's entity: the run's EntitySpan, passed along, is
+        // five more values stored per word.
+        bool restApart = apart && method.Simd is { FlatOnly: false, MaskedScalar: false, VectorTail: false } && !method.IsChaseTwin
+            && !args.Contains("entities");
         // A vector loop also takes the words of 64 rows of which some pass (IForEachMasked): their passing rows as a
         // lane mask, the other lanes stored back as loaded; on one thread (ForEachMasked) or in each chunk of a parallel
         // pass (ForEachMaskedParallel).
@@ -1118,6 +1126,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
                 else sb.Append(method.Simd == null
                     ? $"{indent}for (nint i = 0; i < rows; i++) // nint: no sign extension per row\n{indent}    {call}\n"
+                    : masked && restApart
+                        ? $"{indent}if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); // the rows after the last whole vector that pass: the method itself\n"
                     : masked
                         ? $"{indent}for (; i < rows; i++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
                         : $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}    {call}\n");
@@ -1131,6 +1141,13 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         }
         }
         sb.Append(loops);
+        if (restApart)
+        {
+            // A masked word's rows after its last whole vector that pass, one by one, out of the walk over words.
+            sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+            sb.Append($"        private void __Rest(ulong pass, {List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint rows)\n");
+            sb.Append($"        {{\n            for (nint i = 0; i < rows; i++)\n                if (((pass >> (int)i) & 1) != 0) {call}\n        }}\n");
+        }
         if (rows != null)
         {
             // The rows [i, end) of a run that pass, one by one (Kernel.RunRows), out of the vector loop.
