@@ -16,7 +16,8 @@ namespace EasyEcs.Benchmark;
 /// where every eighth row lacks its <c>Fear</c> (presence holes: every word of rows is a masked word). <c>Signed</c>
 /// compares an sbyte with -1 and -3 and writes -128 (negative narrow literals: -3 and -128 constants of the walk since
 /// shape 19, -1, all bits set, a uniform),
-/// <c>SignedHoles</c> over the holes, <c>Short</c> the same over a short (-30000, -1). The forms end bit for bit equal
+/// <c>SignedHoles</c> over the holes, <c>Short</c> the same over a short (-30000, -1). <c>Echo</c> writes a bool from
+/// two comparisons and then reads it, raising a byte where it holds (the written bytes' comparison since shape 26). The forms end bit for bit equal
 /// (KernelTests and LaneSizesTests check every pair of operands). Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
@@ -32,12 +33,12 @@ public class FlagLanesBenchmark
     {
         _world = new World();
         _world.Reserve<Mood, Fear, Nerve, Alert, Glow, Ease, Seen>(Rows);
-        _world.Reserve<Lean, Drift>(Rows);
+        _world.Reserve<Lean, Drift, Beat, Pulse>(Rows);
         for (int i = 0; i < Rows; i++)
         {
             var e = _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
                 new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
-            e.Set(new Lean((sbyte)(i * 5)), new Drift((short)(i * 331)));
+            e.Set(new Lean((sbyte)(i * 5)), new Drift((short)(i * 331)), new Beat(i % 5 == 0), new Pulse((byte)(i * 3)));
         }
         _holes = new World();
         _holes.Reserve<Mood, Fear, Nerve, Alert, Lean>(Rows);
@@ -68,6 +69,8 @@ public class FlagLanesBenchmark
             SignedHolesVector();
             ShortScalar();
             ShortVector();
+            EchoScalar();
+            EchoVector();
         }
     }
 
@@ -97,6 +100,8 @@ public class FlagLanesBenchmark
     [Benchmark] public void SignedHolesVector() => Flags.Steady(_holes);
     [Benchmark] public void ShortScalar() => Flags.SettleScalar(_world);
     [Benchmark] public void ShortVector() => Flags.Settle(_world);
+    [Benchmark] public void EchoScalar() => Flags.EchoScalar(_world);
+    [Benchmark] public void EchoVector() => Flags.Echo(_world);
 
     public enum Moods : byte { Calm, Wary, Angry }
     public record struct Mood(Moods Value) : IComponent;
@@ -108,6 +113,8 @@ public class FlagLanesBenchmark
     public record struct Seen(bool Value) : IComponent;
     public record struct Lean(sbyte Value) : IComponent;
     public record struct Drift(short Value) : IComponent;
+    public record struct Beat(bool Value) : IComponent;
+    public record struct Pulse(byte Value) : IComponent;
 }
 
 public static class Flags
@@ -174,6 +181,20 @@ public static class Flags
     {
         if (lean.Value == -1) lean.Value = -128;
         else if (lean.Value < -3) lean.Value = (sbyte)(lean.Value + (sbyte)(fear.Value & 3));
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Echo(ref FlagLanesBenchmark.Beat beat, ref FlagLanesBenchmark.Pulse pulse, in FlagLanesBenchmark.Fear fear)
+    {
+        beat.Value = fear.Value > 40 && pulse.Value != 9;
+        if (beat.Value) pulse.Value = (byte)(pulse.Value + 1);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void EchoScalar(ref FlagLanesBenchmark.Beat beat, ref FlagLanesBenchmark.Pulse pulse, in FlagLanesBenchmark.Fear fear)
+    {
+        beat.Value = fear.Value > 40 && pulse.Value != 9;
+        if (beat.Value) pulse.Value = (byte)(pulse.Value + 1);
     }
 
     [ForEach(SimdMode = SimdMode.Require)]
