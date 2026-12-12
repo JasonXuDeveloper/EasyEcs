@@ -149,14 +149,23 @@ public sealed partial class World
         {
             var table = tables[t];
             var rows = new RowFilter(match.Filters[t], since);
-            if (table.AliveCount == 0 || rows.Mode(table) == RowFilter.None) continue;
+            int mode = rows.Mode(table);
+            if (table.AliveCount == 0 || mode == RowFilter.None) continue;
             int count = table.Count;
             if (count == table.AliveCount && op.Words(this, table))
             {
                 int words = ((count - 1) >> 6) + 1;
+                if (mode == RowFilter.All)
+                {
+                    // every row passes: no word of the filter read
+                    for (int w = 0; w < words; w++) flipped |= op.ApplyWord(this, table, w, RowFilter.RowMask(w, count));
+                    continue;
+                }
+
+                var passes = new RowWords(in rows, table); // the filter's columns read once, not per word
                 for (int w = 0; w < words; w++)
-                    if ((rows.Word(table, w) & RowFilter.RowMask(w, count)) is var passing and not 0) flipped |= op.ApplyWord(this, table, w, passing);
-                    else w = rows.NextPassing(table, w + 1, words) - 1; // words without a passing row
+                    if ((passes.Word(in rows, in table, w) & RowFilter.RowMask(w, count)) is var passing and not 0) flipped |= op.ApplyWord(this, table, w, passing);
+                    else w = passes.NextPassing(in rows, in table, w + 1, words) - 1; // words without a passing row
                 continue;
             }
 

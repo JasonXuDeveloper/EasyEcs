@@ -751,7 +751,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             int w = row >> 6;
                             int at = Math.Max(row, end); // the pass's first row in its first word
                             ulong range = RowFilter.RowMask(0, count - row) & (ulong.MaxValue << at); // the rows left from row; shift is mod 64
-                            ulong bits = passes.Word(in rows, archetype, w) & range;
+                            ulong bits = passes.Word(in rows, in archetype, w) & range;
                             if (tombstones && bits != 0) bits &= AliveRows(ref Unsafe.Add(ref slots, row), Math.Min(64, count - row));
                             // A word that does not continue the pending run ends it, before the word goes to the job: the
                             // job sees the rows in table order (the rows it marks, the records it emits and its partial
@@ -759,7 +759,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             bool whole = bits == range;
                             if (end > start && (!whole || end != at))
                             {
-                                MaskedRun<{{tps}}, TJob>(ref job, archetype, start, end - start, {{bits}});
+                                MaskedRun<{{tps}}, TJob>(ref job, in archetype, start, end - start, {{bits}});
                                 start = end;
                             }
 
@@ -777,7 +777,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             if (bits == 0)
                             {
                                 // words without a passing row, or no Changed column reaches
-                                row = (passes.NextPassing(in rows, archetype, w + 1, (count + 63) >> 6) - 1) << 6;
+                                row = (passes.NextPassing(in rows, in archetype, w + 1, (count + 63) >> 6) - 1) << 6;
                                 continue;
                             }
 
@@ -790,16 +790,18 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             job.Execute(new EntitySpan(this, archetype, low, ref Unsafe.Add(ref slots, low), high - low), passing, {{List(n, i => $"MemoryMarshal.CreateSpan(ref Unsafe.Add(ref r{i}, low), high - low)")}});
                         }
 
-                        if (end > start) MaskedRun<{{tps}}, TJob>(ref job, archetype, start, end - start, {{bits}});
+                        if (end > start) MaskedRun<{{tps}}, TJob>(ref job, in archetype, start, end - start, {{bits}});
                     }
 
                     /// <summary>
                     /// A run of whole words of <c>MaskedRuns</c>: the job's loop over rows that all pass. Out of line, so the
                     /// walk over words holds only its own state (with the job inlined at each run, the masked words'
-                    /// loop paid for it: LateHolesBenchmark.Step); a call per run of words is nothing beside its rows.
+                    /// loop paid for it: LateHolesBenchmark.Step); a call per run of words is nothing beside its rows. The table by
+                    /// reference: the walk's parameter stays in its frame home, never in a register the masked words hold
+                    /// across the job's cold calls (lane-kernel.md, "Shape 25").
                     /// </summary>
                     [MethodImpl(MethodImplOptions.NoInlining)]
-                    private void MaskedRun<{{tps}}, TJob>(ref TJob job, Archetype archetype, int start, int length, {{List(n, i => $"ushort b{i}")}})
+                    private void MaskedRun<{{tps}}, TJob>(ref TJob job, in Archetype archetype, int start, int length, {{List(n, i => $"ushort b{i}")}})
                 {{cons}}
                         where TJob : struct, IForEachMasked<{{tps}}>, allows ref struct
                     {
@@ -1153,9 +1155,13 @@ public sealed class ArityGenerator : IIncrementalGenerator
         StampRows(n, indent, start, $"({length})") + "\n" + indent
         + $"    job.Execute(new EntitySpan(this, archetype, {start}, ref Unsafe.Add(ref slots, {start}), {length}), {List(n, i => $"MemoryMarshal.CreateSpan(ref Unsafe.Add(ref r{i}, {start}), {length})")});";
 
-    /// <summary>Stamp the rows <paramref name="rows"/> (bits) of word <paramref name="word"/> of every component the job writes.</summary>
+    /// <summary>
+    /// Stamp the rows <paramref name="rows"/> (bits) of word <paramref name="word"/> of every tracked component the job
+    /// writes. The test of the type is the caller's: inside StampWord the call still null-checked the table and read the
+    /// world's tick for a component without ticks, which kept both live in a walk over words (lane-kernel.md "Shape 25").
+    /// </summary>
     private static string StampWord(int n, string indent, string word, string rows) =>
-        Lines(n, i => $"{indent}    if ((TJob.WriteMask & ~TJob.SelfStamped & {1 << (i - 1)}) != 0) archetype.StampWord<T{i}>({word}, {rows}, _changeTick);");
+        Lines(n, i => $"{indent}    if ((TJob.WriteMask & ~TJob.SelfStamped & {1 << (i - 1)}) != 0 && default(T{i}) is ITracked) archetype.StampWord<T{i}>({word}, {rows}, _changeTick);");
 
     /// <summary>Stamp a run of rows of every component the job writes.</summary>
     private static string StampRows(int n, string indent, string start, string count) =>

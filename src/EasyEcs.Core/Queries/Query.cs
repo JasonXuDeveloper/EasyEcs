@@ -1290,7 +1290,9 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
 /// word (inverted for an excluded one), one load, and the runs of words that all pass or none are found 4 words per
 /// compare; otherwise <see cref="RowFilter.Word"/> and <see cref="RowFilter.NextWord"/>. Read per word, the filter's
 /// lists of columns cost a masked word of byte lanes more than its vector (FlagLanesBenchmark.BoolHolesVector; plans
-/// and archetypes are classes, so the JIT reloads them after every call of the job).
+/// and archetypes are classes, so the JIT reloads them after every call of the job). The members take the table by
+/// reference: a walk passing its own parameter's address keeps the table in its frame home, where a value argument
+/// of the inlined member was copied to a temporary on every word (lane-kernel.md, "Shape 25").
 /// </summary>
 internal readonly unsafe struct RowWords
 {
@@ -1310,7 +1312,7 @@ internal readonly unsafe struct RowWords
 
     /// <summary>Rows <c>64 * word</c> .. <c>64 * word + 63</c> that pass (<see cref="RowFilter.Word"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ulong Word(in RowFilter rows, Archetype archetype, int word) =>
+    public ulong Word(in RowFilter rows, in Archetype archetype, int word) =>
         _decider != null ? _decider[word] ^ _flip : rows.Word(archetype, word);
 
     /// <summary>
@@ -1320,7 +1322,7 @@ internal readonly unsafe struct RowWords
     /// only after a word without a passing row, so its words that pass pay no tick skip of their own.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int NextPassing(in RowFilter rows, Archetype archetype, int word, int words) =>
+    public int NextPassing(in RowFilter rows, in Archetype archetype, int word, int words) =>
         _decider == null ? rows.NextWord(archetype, word, words) : word >= words ? word : RowFilter.FirstExcept(_decider, word, words, _flip);
 
     /// <summary>

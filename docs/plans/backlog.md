@@ -577,10 +577,23 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       slower, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 5,970
       passed each; the vector classes, TileTests, ReduceTests, BattleServerTests, LocalityTests under the four settings on
       both runtimes; inlining.sh of six classes at default and `DOTNET_EnableAVX512=0`; agents.sh; docs check) (lane-kernel.md "Shape 24").
-      **Next:** from shape 22: the table the one call-kept value of the masked walk spilled and reloaded each word
-      (its register taken by the range); the job's walk struct stored before the whole-word test for the other widths
-      (4 stores a 512-bit masked word); `World.Bulk`'s and `Pairs`' per-word walks not through `RowWords` (cold);
-      from shape 21: the k combination as bytes (`kandq` / `korq`, the probe's K9) one instruction under the
+      **Shape 25, shape 22's follow-ups** (branch `feat-lane-shapes-words`; benchmarks 0d473149, Generator a358bab2 +
+      2ec57ddd + 09c196aa + 3a1fd938, Core 670b9564 + 38ef61eb, tests c4a50ad4 + 8d2729cd + 51519c0b, plans: this entry;
+      not merged): the 4 stores before the whole-word test were the inline tail's call per row (refs, row count, pass
+      live across it), now `__Rest` out of line (4-byte lanes only where 256-bit vectors run: under SSE the call on
+      nearly every word cost 9-23 %, HolesGenerated; narrow lane kernels at every width: inline, a byte walk's index got
+      a frame home in some processes, SignedHolesVector 8-14 %); the table's spill was `StampWord`'s null check and
+      tick load for untracked types (the type tested at the call) and the by-value table of `RowWords` / `MaskedRun`
+      (by `in`): Wake's masked word 101 -> 91 instructions, frame accesses 19 -> 10 at 512 bits, 23 -> 13 at 256;
+      Bulk reads no filter word for a table whose rows all pass, RowWords otherwise. Pairs through RowWords level at
+      every setting, not shipped (words read once per table and pass). A/B (`$S/shapes25/ab/cmp*.txt`, three rounds,
+      the three settings): Bulk 8-28 % faster, FlagLanes Bool / EnumHolesVector 4-16 %, MaskedNarrow under AVX2
+      9-13 %, PairFilter 40,000 / 3 under AVX2 11-13 %; no row slower in the form shipped, 0 B. Gate green (Release
+      build 0 warnings; full suite net10.0 / net11.0 5,972 passed each; the vector, Masked, Bulk, Pair classes under the
+      four settings on both runtimes; inlining.sh of five classes at default and `DOTNET_EnableAVX512=0`; agents.sh)
+      (lane-kernel.md "Shape 25").
+      **Next:** from shape 25: a byte-lane walk's index spilled under SSE in some processes only with the tail inline
+      (LSRA, cause per process not found); the decider and flip still loaded per word; from shape 21: the k combination as bytes (`kandq` / `korq`, the probe's K9) one instruction under the
       select tree, through a bare-vector 512-bit path; a bool read again after its write keeps the mask form; unsigned
       256-bit compares with AVX512VL through `vpmovm2b` (NegativeNarrow, Brighten), not measured; selects of a mask used
       twice (shape 13) meet the same `vpmovm2b`, not listed; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside

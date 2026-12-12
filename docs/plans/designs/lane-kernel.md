@@ -3000,6 +3000,123 @@ default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; agents.
 - The masked kept row's `kandw` twice for a float key (the two selects' masks typed apart).
 - The odd vector's block computes its compare twice (item 4, once per run and width).
 
+### Shape 25: the masked word walk's registers, Bulk and Pairs through RowWords (branch feat-lane-shapes-words)
+
+`$S/shapes25/` holds the listings (`asm/`: Tier1 of `MaskedRuns` for FlagLanesBenchmark's BoolHolesVector (Wake) and
+SignedHolesVector and KernelBenchmark's RigHolesGenerated and HolesGenerated, tags `base` 0722c89e, `h1`-`h9` the forms
+tried, `head` / `head2` / `head4` the A/B trees, under default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`),
+the scripts (`asm.sh`, `asm-one.sh`, `path.py`: a block path's instructions and frame accesses) and the reports (`ab/`,
+`gate/`). Base for the A/B is 0722c89e with BulkBenchmark's StunAndLiftArmored (0d473149).
+
+**The causes**, one per item shape 22 left.
+
+1. The masked word's inline tail (`for (; i < rows; i++) if (pass bit) Method(...)`, a call per row) kept the column
+   refs, the row count and `pass` live across a call. With 5 callee-saved registers on System V x64, LSRA stored them
+   to the frame where they were defined, on every masked word, before the walk's whole-word test: base's 4 stores
+   before that test at 512 bits (item 2's stores) came from this call, not from the job's walk struct.
+2. `archetype.StampWord<T>` for an untracked T still null-checked the table (`cmp byte ptr [r11], r11b`) and loaded
+   `this._changeTick` before its type test returned. That kept `this` and the table live on the hot path, the table in a
+   register spilled and reloaded per word (shape 22's first item).
+3. `RowWords.Word` / `NextPassing` and `MaskedRun` took the table by value. Inlined, each word copied the table
+   reference to a frame temporary for the argument (`[rbp-0x150]` in h7); by `in`, the walk's own parameter stays in
+   its frame home, and the cold calls read it there.
+4. Bulk (`World.Bulk.cs` WalkDown) read `rows.Word` (the filter's lists) on every word, even for a table whose rows all
+   pass (`RowFilter.All`, every case of BulkBenchmark). Pairs (`PairState`'s Passing) reads the words once per table
+   and pass: O(words) beside a pair pass of O(pairs).
+
+**The form** (Generator a358bab2, 2ec57ddd, 09c196aa, 3a1fd938; Core 670b9564, 38ef61eb; tests c4a50ad4, 8d2729cd,
+51519c0b).
+
+- A masked word's rows after its last whole vector run out of line: `__Rest(pass >> i, ref r1[i], ..., rows - i)`, a
+  NoInlining method of the job holding the same loop, generated only for a method that does not take its entity (the
+  run's EntitySpan passed along is five more values per word). Lanes of 4 bytes or more take it only where 256-bit
+  vectors run (`if (Vector256.IsHardwareAccelerated)`, folded by the importer, so each machine imports one branch);
+  under SSE and ARM64 they keep base's inline loop. A lane kernel of narrower lanes (`LaneStep.Size < 4`) takes it at
+  every width.
+- The stamp is tested by the type at the call: `if ((TJob.WriteMask & ~TJob.SelfStamped & bit) != 0 && default(T) is
+  ITracked) archetype.StampWord<T>(...)`.
+- `RowWords.Word` / `NextPassing` and `MaskedRun` take `in Archetype`; `MaskedRuns` keeps its parameter by value (by
+  `in`, h1 and h4, the JIT held the table's address in r15 and spilled `this`: worse).
+- Bulk: a table whose rows all pass (`RowFilter.All`) reads no word of the filter; a tested one reads its words through
+  `RowWords` (the deciding column's word, the filter read once per table).
+- Pairs: tried (Passing through `RowWords`), level at every setting (PairFilterBenchmark, A/B set 1), not shipped: the
+  words are read once per table and pass, nothing beside the pairs.
+
+**Asm** (Tier1; instructions on one masked word's path through `MaskedRuns`, frame accesses in parentheses; Wake =
+FlagLanesBenchmark.BoolHolesVector at 100,000 rows):
+
+| Path | base | h3 (rest out of line) | h6 (+ stamp by type) | h7 (+ MaskedRun by in) | h8 (+ RowWords by in) |
+|---|---|---|---|---|---|
+| Wake, 512 bits, a masked word | 101 (19) | 97 (15) | 95 (14) | 93 (12) | 91 (10) |
+| Wake, 256 bits, a masked word outside its vectors | 94 (23) | | | | 85 (13) |
+| Wake, the method's frame / frame accesses | 424 B / 231 | | | | 360 B / 203 |
+
+The vector loops are unchanged (19 + 3 instructions at 512 bits; 64 -> 62 over two iterations at 256). In h8 the table
+and `this` stay in their frame homes and are in no register on the hot path. Left in it: the decider and flip loaded
+per word (2 loads), start, at and bits through the frame, the tombstone flag's test, the 3 column bases; at 256 bits r2
+/ r3 stored once for the 128-bit / `__Rest` path. RigHoles' frame accesses 172 -> 164 (default) / 162 (AVX2).
+
+**Under SSE**, two findings, both causes in the listings:
+
+- `__Rest` for 4-byte lanes (KernelBenchmark.HolesGenerated, every third row a hole): the run starts at its first
+  passing row aligned down to 16 and ends at its last passing row, so 1-3 rows follow the last vector of nearly every
+  word, and the call is paid per word: 13 instructions of arguments, the call, `__Rest`'s prologue (base inlined the
+  loop: 17 instructions a row). At 128 bits there was nothing to save: base's masked word path held no store of item
+  1 (frame accesses 226 base, 225 head). +8.8 / +10.7 / +23.3 % (spread 0.7). Hence the 256-bit gate.
+- With the loop inline at 128 bits, a byte-lane walk (FlagLanes SignedHolesVector) gives its vector loop's index a
+  frame home in some processes (a store and a load per vector: the same tree listed twice gave 1 and 4 frame accesses in
+  the loop; base gave 1 twice): +8.2 / +13.7 / +8.9 % (spread 2.2) with the gate alone (head2). A counter of the tail's
+  own (an inlined twin of `__Rest`, head3) kept the spill; `__Rest` out of line for narrow lanes (head4) does
+  not show it, and the SSE A/B is level.
+
+**A/B** (`ab/cmp.txt`, `cmp2.txt`, `cmp4.txt`; three rounds each, alternating order, head/base % per round, L33's bar
+max(3 %, the base's spread); every row 0 B):
+
+Set 1 (`cmp.txt`, base against the tree before the 256-bit gate: every item, Pairs included, `__Rest` at every width), all three settings:
+
+| Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
+|---|---|---|---|
+| Bulk DisableAndEnable, 100,000 | -7.6 / -15.1 / -15.5 faster | -21.6 / -22.8 / -23.3 faster | -19.5 / -20.5 / -27.9 faster |
+| Bulk StunAndLift, 100,000 | -13.1 / -21.8 / -21.3 faster | -12.4 / -21.0 / -20.1 faster | -14.8 / -13.0 / -18.9 faster |
+| Bulk StunAndLiftArmored, 100,000 | -9.3 / -19.3 / -21.6 (spread 12.7: level) | -10.4 / -24.2 / -17.6 faster | -19.6 / -22.4 / -16.5 faster |
+| FlagLanes BoolHolesVector | -12.3 / -15.8 / -15.9 faster | -7.5 / -3.9 / -6.9 faster | level |
+| FlagLanes EnumHolesVector | -8.2 / -6.9 / -12.9 faster | level | -7.9 / -5.5 / -4.4 faster |
+| PairFilter Generated, 40,000 / 3 | level | -11.1 / -12.9 / -11.7 faster | level |
+| VectorForms MaskedNarrow | level | -10.8 / -9.0 / -12.5 faster | level |
+| Kernel HolesGenerated, 100,000 | level | level | **+10.7 / +8.8 / +23.3 slower** |
+
+Every other row (FlagLanes Enum / BoolVector, SignedHoles, Kernel's Brighten, Cycle, Grade, Holes, HolesHaul, RigHoles
+at 1,000 and 100,000, PairFilter's other cases, VectorForms' other cases) level at all three settings.
+
+Set 2 (`cmp2.txt`, base against 09c196aa: the 256-bit gate for every lane size; the masked rows and a control, all
+three settings): HolesGenerated under SSE level (-1.0 / +1.5 / -11.2); FlagLanes Bool / Enum / SignedHolesVector
+-5..-12 % faster at default; **SignedHolesVector under SSE +8.2 / +13.7 / +8.9 slower**; every other row level.
+
+Set 3 (`cmp4.txt`, base against 3a1fd938, the form shipped; SSE, the masked rows): every row level, BrightenHoles at
+100,000 faster (-5.2 / -6.4 / -5.3), SignedHolesVector +0.9 / -6.9 / +3.4, HolesGenerated -5.2 / -1.9 / -13.5. At
+default and `DOTNET_EnableAVX512=0` each job's text is set 1's (narrow lanes) or set 2's (4-byte lanes).
+
+**Proof.** `GeneratorTests.AMaskedWordsRowsAfterItsVectorsRunOutOfLine`: `__Rest` for a byte-lane method at every width,
+behind the 256-bit gate with the inline loop for a float one, none for a method taking its entity;
+`TheMaskedRunnerWalksWordsByTheirFirstRow`: the table by `in`, the stamp's type test. The vector classes' masked tests
+against their `SimdMode.Off` twins at every length (a mutation, `__Rest(pass, ...)` without the shift, failed 572 of
+1,958), BulkTests and the pair tests.
+
+**Gate** (`$S/shapes25/gate.sh`, at 51519c0b): Release build 0 warnings (EECS031 in the new benchmark's setup fixed:
+`Reserve` before its loop); the full suite 5,972 passed (17 skipped) on net10.0 and on net11.0; the vector classes,
+TileTests, ReduceTests, BattleServerTests, LocalityTests and the Masked / Bulk / Pair / FlagLanes tests under
+`DOTNET_EnableAVX512=0` (2,901), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,873 each) and
+`DOTNET_EnableHWIntrinsic=0` (2,865, 9 skipped) on both runtimes, 0 failed; `tools/perf/inlining.sh` of FlagLanes,
+VectorForms, Kernel, Bulk and PairFilter at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined;
+agents.sh 0 problems. The docs check did not run (`react-router` not installed in the worktree; no page changed).
+
+**Next found here:**
+
+- A byte-lane walk's index spilled under SSE in some processes and not others with the loop inline (the same tree, two
+  listings): LSRA's choice depends on something per process; the JIT's dump (`DOTNET_JitStdOutFile` with
+  `JitDump` needs a checked runtime) would name it.
+- The decider and flip are still loaded per word (2 loads); a walk holding them in registers needs two of the five.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
