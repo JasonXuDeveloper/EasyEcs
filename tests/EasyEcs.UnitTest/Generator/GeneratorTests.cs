@@ -1110,13 +1110,14 @@ public class GeneratorTests
     // register (the column's read a comparison of its load like any other leaf), the write kept against the loaded bytes.
     // The other widths keep the masks as vectors (the bool a mask, stored negated). A column read after its write
     // (Echo, shape 26) reads the written bytes: each read after the write a comparison of them, in the trees a fused
-    // select under it.
+    // select under it. A signed step (G, Steady's) keeps Forms1 where an unsigned one takes UnsignedForms1 (shape 26).
     [Test]
     public void ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits()
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, "public struct W8 : IComponent { public bool V; }",
             "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void W(ref W8 w, in B8 b, in C8 c) => w.V = b.V > c.V || w.V && c.V != 0;"
-            + " [ForEach(SimdMode = SimdMode.Require)] static void E(ref W8 w, ref B8 b, in C8 c) { w.V = c.V > 3 && b.V != 5; if (w.V) b.V = 1; } }"),
+            + " [ForEach(SimdMode = SimdMode.Require)] static void E(ref W8 w, ref B8 b, in C8 c) { w.V = c.V > 3 && b.V != 5; if (w.V) b.V = 1; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void G(ref S8 s, in C8 c) { if (s.V == -1) s.V = -128; else if (s.V < -3) s.V = (sbyte)(s.V + (sbyte)(c.V & 3)); } }"),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"W\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
@@ -1133,6 +1134,13 @@ public class GeneratorTests
         string echo = Part("struct EJob1", "WriteMask");
         Assert.That(echo, Does.Contain("__ILaneForms1.Trees").And.Contain("LB.Store(__c1_0, ref e1, i);")
             .And.Match(@"__c2_0 = LB\.Keep<M>\(passB, word, i, LB\.SelectGreaterThan\(__c1_0, __k\d+, "), generated);
+        // shape 26: a step comparing unsigned lanes in order takes the trees wherever AVX512VL serves the width (its
+        // compares a mask register at every width); one of signed and equality compares (VEX forms) keeps the vectors
+        Assert.That(wake, Does.Contain("LaneKernel.UnsignedForms1<__Lanes, LB, LSB, M>"), generated);
+        Assert.That(echo, Does.Contain("LaneKernel.UnsignedForms1<__Lanes, LB, LSB, M>"), generated);
+        string signed = Part("struct GJob2", "WriteMask");
+        Assert.That(signed, Does.Contain("LaneKernel.Forms1<__Lanes, LB, LSB, M>").And.Contain("LSB.SelectGreaterThan(")
+            .And.Not.Contain("UnsignedForms1"), generated);
     }
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of
