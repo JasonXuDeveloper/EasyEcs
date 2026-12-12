@@ -327,6 +327,16 @@ public static partial class LaneKernel
     }
 
     /// <summary>
+    /// A mask of a masked word's write kept by its passing lanes (<c>mask &amp; pass</c>), the mask itself for a whole run:
+    /// a select under it writes only the rows that pass, one and where <see cref="ILane{TSelf,T}.Keep{M}"/> of the select
+    /// blended again (the vectors' form of a narrow step, lane-kernel.md "Shape 26"; through Keep's select against a zero
+    /// the JIT saw no zero and blended).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static L Passing<L, T, M>(L pass, L mask) where L : struct, ILane<L, T> where T : unmanaged where M : struct, IMode =>
+        typeof(M) == typeof(PassingRows) ? mask & pass : mask;
+
+    /// <summary>
     /// The lanes a vector of rows from <paramref name="i"/> writes, for lanes of any size (<see cref="ILane{TSelf,T}.Rows"/>):
     /// every lane, or those of the rows of <paramref name="pass"/>; false when none passes (<see cref="Lanes{LI, M}"/>).
     /// </summary>
