@@ -1021,10 +1021,11 @@ public class GeneratorTests
         // the vectors' form: each mask local without its nots, the select's value where the mask holds the row's own
         string Vectors(string job) => generated.Substring(generated.IndexOf($"struct {job}", System.StringComparison.Ordinal)) is var rest
             ? rest.Substring(rest.IndexOf("Vectors<LB, LSB, M>", System.StringComparison.Ordinal), 900) : "";
-        Assert.That(Vectors("NJob1"), Does.Match(@"var __m0 = LB\.As<LSB, sbyte>\(LB\.GreaterThan\([^;]*\)\) \| LB\.As<LSB, sbyte>\(LB\.GreaterThan\(")
-            .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
-        Assert.That(Vectors("OJob2"), Does.Match(@"var __m0 = LB\.As<LSB, sbyte>\(LB\.GreaterThan\([^;]*\)\) & LB\.As<LSB, sbyte>\(LB\.GreaterThan\(")
-            .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
+        // (shape 26: a mask local only selects read is held in the lanes it selects, no cast to its integer lanes and back)
+        Assert.That(Vectors("NJob1"), Does.Match(@"var __m0 = LB\.GreaterThan\([^;]*\) \| LB\.GreaterThan\(")
+            .And.Contain("LB.Select(__m0, __c1_0, ").And.Not.Contain("~").And.Not.Contain("LSB.As<LB, byte>(__m0)"), generated);
+        Assert.That(Vectors("OJob2"), Does.Match(@"var __m0 = LB\.GreaterThan\([^;]*\) & LB\.GreaterThan\(")
+            .And.Contain("LB.Select(__m0, __c1_0, ").And.Not.Contain("~").And.Not.Contain("LSB.As<LB, byte>(__m0)"), generated);
     }
 
     // A select against +0 bits (shape 14): where its mask is a vector (the vectors' form) Select(m, x, 0) is x & m and
@@ -1107,8 +1108,9 @@ public class GeneratorTests
     // Shape 21: a bool column the step writes once from masks combined, read only in them (Wake), is its bytes in the
     // 512-bit form: loaded and stored as they are, the masks a tree of fused selects of 1 and 0, each comparison in a mask
     // register (the column's read a comparison of its load like any other leaf), the write kept against the loaded bytes.
-    // The other widths keep the masks as vectors (the bool a mask, stored negated). A column read after its write keeps
-    // the masks (and its emitted loops: Echo).
+    // The other widths keep the masks as vectors (the bool a mask, stored negated). A column read after its write
+    // (Echo, shape 26) reads the written bytes: each read after the write a comparison of them, in the trees a fused
+    // select under it.
     [Test]
     public void ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits()
     {
@@ -1128,7 +1130,9 @@ public class GeneratorTests
             .And.Contain("__c1_0 = LB.Keep<M>(passB, word, i, LB.SelectGreaterThan(__c2_0, __c3_0, __k0, LB.SelectGreaterThan(__c1_0, __k1, LB.SelectEqual(__c3_0, __k1, __k1, __k0), __k1)), __c1_0);")
             .And.Contain("LB.Store(__c1_0, ref e1, i);"), generated);
         Assert.That(vectors, Does.Contain("LB.Store(LSB.As<LB, byte>(-__c1_0), ref e1, i);").And.Not.Contain("SelectGreaterThan"), generated);
-        Assert.That(Part("struct EJob1", "WriteMask"), Does.Not.Contain("Trees").And.Contain("__V512.StoreUnsafe(__V512.As<sbyte, byte>(-__c1_0), ref e1, (nuint)i);"), generated);
+        string echo = Part("struct EJob1", "WriteMask");
+        Assert.That(echo, Does.Contain("__ILaneForms1.Trees").And.Contain("LB.Store(__c1_0, ref e1, i);")
+            .And.Match(@"__c2_0 = LB\.Keep<M>\(passB, word, i, LB\.SelectGreaterThan\(__c1_0, __k\d+, "), generated);
     }
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of
