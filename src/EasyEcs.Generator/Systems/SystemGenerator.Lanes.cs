@@ -335,8 +335,28 @@ public sealed partial class SystemGenerator
         @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|MinAcross|MaxAcross|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
 
     /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
-    /// <summary>An ordered comparison of unsigned narrow lanes (byte, ushort) in a step's text: no VEX form (shape 26).</summary>
-    private static readonly Regex UnsignedOrdered = new(@"\b(?:LB|LUS)\.(?:Select|AddWhere|SubtractWhere)?GreaterThan\(");
+    /// <summary>A comparison of narrow lanes in a step's text, fused or not: its lane type and kind (shape 26).</summary>
+    private static readonly Regex NarrowComparison = new(@"\b(LB|LSB|LUS|LS)\.(?:Select|AddWhere|SubtractWhere)?(GreaterThan|Equal)\(");
+
+    /// <summary>
+    /// Whether a narrow step's trees compare unsigned lanes in order more often than otherwise (each comparison once, by its
+    /// operands): with AVX512VL an unsigned ordered comparison has no VEX form and is a mask register at every width, a
+    /// vector only through <c>vpmovm2b</c>, where a signed or equality comparison is VEX's into a vector, which a tree
+    /// blends by <c>vpblendvb</c>. Calm, Echo and Wake (more unsigned) gain the trees at 256 bits; Steady (signed and an
+    /// equality, 1.09-1.14x) and Rage (one of each, 1.05-1.08x) lose them (lane-kernel.md, "Shape 26").
+    /// </summary>
+    private static bool MostlyUnsigned(string trees)
+    {
+        var seen = new HashSet<string>();
+        int unsigned = 0, other = 0;
+        foreach (Match m in NarrowComparison.Matches(trees))
+            if (Arguments(trees, m.Index + m.Length - 1) is [var x, var y, ..] && seen.Add($"{m.Groups[1].Value}.{m.Groups[2].Value}({x}, {y})"))
+            {
+                if (m.Groups[2].Value == "GreaterThan" && m.Groups[1].Value is "LB" or "LUS") unsigned++;
+                else other++;
+            }
+        return unsigned > other;
+    }
     private static readonly Regex HolderWrite = new(@"(?<![\w.])l(\d+)\.Value\.\w+ = entities\[__best\](?:\.Id)?;");
 
     /// <summary>
@@ -1928,10 +1948,10 @@ public sealed partial class SystemGenerator
         }
         // a select under masks combined: the tree of selects at 512 bits (mask registers), the masks as vectors at the
         // other widths (WithVectors); a method per form (ILaneForms4), the width's chosen by Core's LaneKernel.Forms. A
-        // narrow step comparing unsigned lanes in order takes the trees wherever AVX512VL gives those compares a mask
-        // register at every width (UnsignedForms: they have no VEX form, so as vectors each was a vpmovm2b; shape 26)
+        // narrow step comparing unsigned lanes in order more than otherwise takes the trees wherever AVX512VL gives those
+        // compares a mask register at every width (UnsignedForms: no VEX form, so as vectors each was a vpmovm2b; shape 26)
         string treesText = WalkText(step);
-        string forms = step.Size is 1 or 2 && UnsignedOrdered.IsMatch(treesText) ? "UnsignedForms" : "Forms";
+        string forms = step.Size is 1 or 2 && MostlyUnsigned(treesText) ? "UnsignedForms" : "Forms";
         members.Append($" =>\n                global::EasyEcs.LaneKernel.{forms}{sized}<__Lanes, {types}>(ref this, i, end, word);\n");
         foreach (var (name, trees) in new[] { ("Trees", true), ("Vectors", false) })
         {
