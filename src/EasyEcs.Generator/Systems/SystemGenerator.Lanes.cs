@@ -172,26 +172,8 @@ public sealed partial class SystemGenerator
             // runner the whole run's inlined walk (Cool: 16 lane operations, 17 with its Keep, a call per run, 1.06x at
             // 1,000 rows), so then the masked words keep their loops
             && (wholeStep == null || LaneOperations(keptSelects) <= InlinedWalkOperations || LaneOperations(wholeStep) > InlinedWalkOperations)
-            // and so they must with the casts MasksInTheirLanes drops: dropped, they took Rage's masked words under the
-            // edge, whose walk was 1.08-1.14x faster than the emitted loops at 512 bits but 1.06-1.13x slower at 256
-            // (lane-kernel.md, "Shape 26"), and a row slower at one width keeps the form it had
-            && (wholeStep == null || CastOperations(simd, size, true) is not { } castMasked || castMasked <= InlinedWalkOperations
-                || CastOperations(simd, size, false) is not { } castWhole || castWhole > InlinedWalkOperations)
             && Fits(keptSelects) is { } fitting) return fitting;
         return wholeStep == null ? null : Fits(wholeStep);
-    }
-
-    /// <summary>
-    /// The lane operations of the method's masked step (<paramref name="masked"/>) or whole run's with its mask locals
-    /// cast as <see cref="StepText"/> writes them before <see cref="MasksInTheirLanes"/>; null when it has no such step.
-    /// </summary>
-    private static int? CastOperations(Kernel.Code simd, int size, bool masked)
-    {
-        string body = masked ? simd.MaskedBody + simd.MaskedStores : simd.Body + simd.Stores;
-        var (uniforms, constants, optionals) = (new List<Uniform>(), new List<string>(), new List<Optional>());
-        return StepText(simd.Setup, body, simd.Columns, uniforms, constants, null, optionals, true, size, out bool trees, inLanes: false) is { } text
-            && WithVectors(new(text, 1, masked, uniforms, constants, Optionals: optionals, Size: size), trees, simd.Setup, body, simd, inLanes: false) is { } step
-            ? LaneOperations(step) : null;
     }
 
     /// <summary>
@@ -1210,10 +1192,8 @@ public sealed partial class SystemGenerator
     /// (<c>LB.Select(LSB.As&lt;LB, byte&gt;(LSB.AndNot(__m2, __m0)), a, b)</c>). Where every use of a set of such locals is an
     /// expression of them alone (<c>&amp; | ~</c>, <c>AndNot</c>) cast back to the lanes they came from, the casts go: the
     /// locals keep those lanes, the and-nots are that lane type's. A cast is a reinterpretation, so the bits are the
-    /// same; each was an inlinee of the walk and a lane operation of its count (<see cref="LaneOperations"/>). The masked
-    /// words' rule counts them still (<see cref="CastOperations"/>): Rage's masked words, 18 operations with them against
-    /// 16, keep their emitted loops, whose walk on the kernel was faster at 512 bits but slower at 256 (lane-kernel.md,
-    /// "Shape 26").
+    /// same; each was an inlinee of the walk and a lane operation of its count (<see cref="LaneOperations"/>). Rage's masked
+    /// words take the kernel since a whole word walks the widest width alone (lane-kernel.md, "Shape 28").
     /// </summary>
     private static string MasksInTheirLanes(string text)
     {
