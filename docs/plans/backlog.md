@@ -606,14 +606,21 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (`ColumnLocals`). A/B (`$S/shapes26/ab/cmp6.txt`, three rounds, the four settings): Calm, Brighten, Cycle at
       `w256` 8-17 % faster; no row slower in the form shipped, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 5,973 passed each; the vector
       classes under the five settings on both runtimes; inlining.sh of three classes at three settings; agents.sh) (lane-kernel.md "Shape 26").
-      **Next:** from shape 26: the masked runner's work per word at 256 bits (Rage's masked words); `LanesOf`'s lane-bit
-      table broadcast per vector at 256 and 128 bits; MarkNarrow's `vpmovm2b`; Echo's two constants of one value
-      (`LB.Create(1)`, `LB.Create((byte)1)`); `loopbound.py`'s `vpcmpfalseub`; K9 on a step of many blends under few
+      **Shape 27, the constants and masks the walks rebuild** (branch `feat-lane-shapes-consts`; Generator e49887a5,
+      tests 5574a88c, docs b67c0304, plans: this entry; not merged): a structural change's mask written into its ballot
+      and a masked word's passing lanes anded as bits after it (`MarkBits`: MarkNarrow's `vpmovm2*` 29 -> 18, its masked
+      512-bit loop 29 -> 25 instructions, 7.5 -> 5.4 cycles; 3-6 % faster at the default widths); a narrow `++`'s one
+      spelled as a literal's (Echo's two constants of 01h one). Not built, causes recorded: the same bits in two lane types
+      and 4-byte all-ones constants (no benchmark walk carries one); NegativeNarrow's rebroadcasts and `LanesOf`'s table
+      (the masked runner's word loop, where the JIT hoists nothing; uniforms measured level in shape 19). A/B
+      (`$S/shapes27/ab/cmp.txt`, three rounds, the four settings): no row slower, 0 B. Gate green (Release build 0
+      warnings; full suite net10.0 / net11.0 5,980 passed each; the vector classes under the five settings on both
+      runtimes; inlining.sh of three classes at three settings; agents.sh) (lane-kernel.md "Shape 27").
+      **Next:** from shape 27: the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); a masked word's skip
+      test building the passing lanes' vector where a mark is all it feeds; from shape 26: the masked runner's work per
+      word at 256 bits (Rage's masked words); `loopbound.py`'s `vpcmpfalseub`; K9 on a step of many blends under few
       compares; from shape 25: a byte-lane walk's index spilled under SSE in some processes only with the tail inline
-      (LSRA, cause per process not found); the decider and flip still loaded per word; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
-      `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
-      against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
-      from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
+      (LSRA, cause per process not found); the decider and flip still loaded per word; from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
       24: the odd vector's block computes its compare twice (once per run and width, off the chain), the masked kept
       row's `kandw` twice for a float key, the walks' 256-bit int selects as `vpand; vpandn; vpor` without AVX-512, a
       cell pass of many folds still at the JIT's 512 locals (its folds calls past the limit, as base's lane reads were);
