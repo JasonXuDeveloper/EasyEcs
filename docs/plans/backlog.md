@@ -616,11 +616,19 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (`$S/shapes27/ab/cmp.txt`, three rounds, the four settings): no row slower, 0 B. Gate green (Release build 0
       warnings; full suite net10.0 / net11.0 5,980 passed each; the vector classes under the five settings on both
       runtimes; inlining.sh of three classes at three settings; agents.sh) (lane-kernel.md "Shape 27").
-      **Next:** from shape 27: the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); a masked word's skip
-      test building the passing lanes' vector where a mark is all it feeds; from shape 26: the masked runner's work per
-      word at 256 bits (Rage's masked words); `loopbound.py`'s `vpcmpfalseub`; K9 on a step of many blends under few
-      compares; from shape 25: a byte-lane walk's index spilled under SSE in some processes only with the tail inline
-      (LSRA, cause per process not found); the decider and flip still loaded per word; from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
+      **Shape 28, the masked runner's work per word** (branch `feat-lane-shapes-runner`; Core 8a932f5d, 64ad6b40,
+      Generator d663676d, f9137417, tests 0b742cd6, docs ff03a081, plans: this entry; not merged): a whole masked word
+      walked at the widest width alone (`WholeWord1` / `2` / `8`, the 4-byte `RunMasked`): at 256 bits the word loop
+      83 -> 70 instructions, Rage's masked words on the kernel (`CastOperations` deleted) -4.4 to -7.4 % against base's
+      emitted loops at `w256`, Rage -7.5 to -9.8 % at the default widths; a mark's masked skip tests the word's bits
+      (`SkipByBits`: MarkNarrow 5-20 % faster at every setting). Not built, causes recorded: constants across the word
+      loop (the JIT's LICM declines the inlinee's defs, `JitConstCSE=3` changes nothing); the decider and flip (one
+      flip load per word left, off the chain); the byte-lane index spill under SSE (dynamic PGO's per-process block
+      weights steer LSRA: five processes, five listings; with `TieredPGO=0` five identical). A/B (`$S/shapes28/ab/cmp.txt`,
+      three rounds, the four settings): no row slower, 0 B. Gate: lane-kernel.md "Shape 28".
+      **Next:** from shape 28: Rage's 256-bit `vpcmpgtub k1; vpmovm2b` (Forms1's Vectors over a signed step); from shape 27:
+      the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); `loopbound.py`'s `vpcmpfalseub`; K9 on a step
+      of many blends under few compares; from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
       24: the odd vector's block computes its compare twice (once per run and width, off the chain), the masked kept
       row's `kandw` twice for a float key, the walks' 256-bit int selects as `vpand; vpandn; vpor` without AVX-512, a
       cell pass of many folds still at the JIT's 512 locals (its folds calls past the limit, as base's lane reads were);

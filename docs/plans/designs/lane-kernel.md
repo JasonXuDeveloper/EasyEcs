@@ -3363,6 +3363,110 @@ failed; `inlining.sh` of FlagLanes (21), VectorForms (2) and StructuralLoop (5) 
 still builds the passing lanes' vector (`Lanes8(pass, i) == Zero`) where a mark is all it feeds (`(pass >> i) &
 lanes`); the column loads no longer folded under AVX2 at a mark (front end only).
 
+### Shape 28: the masked runner's work per word (branch feat-lane-shapes-runner)
+
+`$S/shapes28/` holds the listings (`asm/`: Tier1 of FlagLanes, VectorForms and Kernel at 1,000 rows by `loopbound.sh`;
+tags `base` def315e8, `probe` (Rage's masked words on the kernel, no runner change), `head1` / `head2` the head; widths
+`def`, `avx2`, `sse`, `w256`; `rage-mr-*.asm`, `wake-mr-*.asm`: `MaskedRuns` extracted; `lsra/`: one tree's SSE listings
+in ten processes), the generated files (`gen-base`, `gen-head`), the scripts and the reports (`ab/`: `ab.sh`, `cmp.py`,
+`cmp.txt`; `gate/`).
+
+**1. The masked runner's work per word at 256 bits: shipped (WholeWord1 / 2 / 8, RunMasked).** Rage's masked words on
+the kernel were 1.06-1.13x the emitted loops at 256 bits (shape 26). The cause is in `RunMasked1`, not the walk: a
+whole word (64 rows) walked alone only `if (Vector512.IsHardwareAccelerated)`; at 256 bits it went through `WordEnds`
+every word (`cmp rsi, 32`, the and / sub of each width's end, the 128-bit `cmp 16`), broadcast the 128-bit walk's
+constant (`vbroadcastss xmm0`) and checked the 128-bit loop and the `__Rest` bounds, for two vectors of work. 64 rows
+are whole vectors at every width and lane size, so `WholeWord1` / `2` / `8` walk them at the widest width the hardware
+runs (512, else 256, else 128) and return; the 4-byte `RunMasked` takes the same form. Tier1 (`MaskedRuns`' word loop,
+instructions, llvm-mca icelake-server):
+
+| Walk | base | head |
+|---|---|---|
+| Rage masked word, `w256` (probe: on the kernel, old runner) | 81 | 72; 13.8 cycles |
+| Wake masked word, `w256` | 83 | 70 |
+| Wake masked word, AVX2 | 85 | 69 (Rage 69) |
+| Wake masked word, default widths | 74 | 74 (unchanged: 512 bits walked a word alone already) |
+| Wake masked word, SSE | 74 | 77 (the processes' spread, item 4b: 71-77 for one tree) |
+
+Per vector at `w256` the head's walk is 24 instructions against the emitted loop's 23 (`vpcmpgtub k1; vpmovm2b` stays:
+Rage's step takes `Forms1`'s Vectors, not `MostlyUnsigned`); the runner's work per word 8 instructions against 10. With
+that, the `CastOperations` clause of `LaneStepOf` (Rage's masked words kept on the emitted loops) had no reason left and
+is deleted, with `CastOperations`. inlining.sh of KernelBenchmark and FlagLanes at the default widths, AVX512=0, `w256`
+and SSE: every generated job inlined (the four whole-run jobs KernelBenchmark leaves out under SSE, Brake, Dive, Share,
+Steer: "too many locals", are base's too).
+
+**2. The masked skip's passing-lanes vector: shipped (SkipByBits).** Since shape 27 a mark takes the word's bits after
+its ballot, so a mark's masked loop read `__pass` only in its skip: `var __pass = Lanes8(pass, i); if (__pass ==
+Zero) continue;` built the vector (a broadcast, the lane-bit table, a compare) to test it. `SkipByBits` (Generator,
+SystemGenerator.Loops.cs) writes `if (((pass >> (int)i) & (ulong.MaxValue >> (64 - V.Count))) == 0) continue;` there,
+where `__pass` appears only in its declaration and the skip; a select or an and reading it keeps the vector test
+(microarch.md: the word's bits tested before the mask was built measured 4-11 % slower on BattleServer). The benchmarks'
+marks take it (Falls, Sleep, MarkNarrow, StructuralLoop's lambda); the generated text differs from base in those lines
+alone. MarkNarrow's masked `Execute`, instructions (`vptest` / `kortest` in it): default 134 -> 123 (2 -> 0), `w256` 95
+-> 90 (1 -> 0), AVX2 106 -> 100 (1 -> 0).
+
+**3. Constants across the word loop: not built.** `RunMasked1` inlines the walk per word; the JIT propagates the walk's
+constant locals into `MaskedRuns`' word loop and hoists none (Steady's -1 a `vpcmpeqd` per word at `w256`, 253 / 156
+a `vbroadcastss` per word, the lane-bit table's `vbroadcastsd [RWD08]` per vector inside the AnyRow block), while the
+whole run's `Walk1` hoists every one. `DOTNET_JitConstCSE=3` (`cse3` listings) leaves the listing as it is: constant CSE
+is not the gate, loop-invariant code motion out of the word loop is, and it declines for the inlinee's defs. Shape 26
+built the table before the test with no change. A form holding them in registers across words needs the job to own
+the word loop (a per-word `Execute` of `IForEachMasked` that walks every word), an interface change for one instruction
+per constant per word; item 1's head removed more per word than that. What would change the verdict: a JIT that hoists
+out of the runner's word loop, or a masked walk whose constants outnumber its vectors.
+
+**4a. The decider and flip read per word: not built.** In the head's Tier1 (`wake-mr-def-head1.asm`) the decider stays
+in a register (`r15`) across words and the flip is one frame load per word (`mov r14, [rbp-0xC8]`), then `xor r14,
+[r15+8*rsi]`: no second read is left. The flip's load is off the dependence chain; a register for it would be a sixth
+callee-saved value in a loop that already spills.
+
+**4b. The byte-lane walk index spilled in some processes: cause found, not fixable from the text.** One tree's SSE
+listings in five processes (`lsra/on-1..5`) give `MaskedRuns`' masked loop 71, 71, 72, 76 and 77 instructions for Rage
+and Wake: the same IL, the word loop's scalars (the walk index, the word's end, the trimmed word) in registers in some
+processes and in `[rbp-0x48]` / `[rbp-0x58]` / `[rbp-0x60]` in others (diff of `RageJob0_18.s` and `_15.s`). Dynamic
+PGO's block weights differ per process (Tier0 instrumentation counts whichever words the first calls see), and LSRA
+spills by weight. With `DOTNET_TieredPGO=0` (`lsra/off-*`) the five processes' `MaskedRuns` listings are identical
+(the five with it on are five different listings). Nothing in the generated text or the runner picks the weights; a fix would be the JIT's.
+
+**A/B** (BenchmarkDotNet, `$S/shapes28/ab/ab.sh`, base def315e8 against the head tree, three rounds alternating order,
+the four settings; FlagLanes Vector rows and CalmGenerated, VectorForms, StructuralLoop Vector and Lambda,
+WorldSimulation and BattleServer Tick, Slices Update, Kernel's holes rows; L33's bar). Rows past the bar in every round:
+
+| Setting | Row | Rounds | Verdict |
+|---|---|---|---|
+| def | FlagLanes EnumHolesVector (Rage's masked words) | -7.5 / -8.8 / -9.8 | faster |
+| def | Kernel GradeHoles 100,000 | -13.2 / -11.5 / -11.7 | faster |
+| def | VectorForms MarkNarrow | -10.5 / -8.2 / -10.5 | faster |
+| avx2 | FlagLanes BoolHolesVector (Wake) | -10.4 / -9.2 / -6.7 | faster |
+| avx2 | VectorForms MarkNarrow | -18.5 / -20.5 / -18.6 | faster |
+| avx2 | VectorForms MaskedNarrow | -4.0 / -3.8 / -10.9 | faster |
+| sse | VectorForms MarkNarrow | -5.4 / -10.6 / -10.9 | faster |
+| w256 | FlagLanes BoolHolesVector | -6.6 / -7.5 / -9.0 | faster |
+| w256 | VectorForms MarkNarrow | -11.3 / -17.3 / -14.0 | faster |
+| w256 | VectorForms MaskedNarrow | -3.1 / -6.5 / -7.6 | faster |
+| w256 | VectorForms NegativeNarrow | -8.3 / -7.7 / -4.9 | faster |
+
+No row slower in every round; 0 B everywhere. Rage's masked words at `w256`, 1.06-1.13x slower on the kernel in shape
+26, are -7.4 / -4.4 / -2.6 % against base's emitted loops (level by the bar, faster in every round), SignedHoles
+-5.7 / -8.7 / -6.4 (inside base's 6 % spread). Rows slower in two rounds and not the third ran code that did not change:
+NegativeNarrow at the default widths (+6.0 / +5.8, its `MaskedRuns` Tier1 identical to base's but for the job's name),
+Pow (no holes, +5.1 / +8.5), Echo (no holes), StructuralLoop at 10,000 rows (no holes: its masked loops, the only text
+that changed, never run); NegativeNarrow under SSE (+7.2 / +9.0) runs the same per-vector loop as base, with less per
+word.
+
+**Proof.** `GeneratorTests.AMarksMaskIsInItsBallot` (the marks' skips test the word's bits, a loop whose lanes a select
+reads keeps the vector test); LaneSizesTests, LaneKernelTests and KernelTests run the masked words of every lane size
+against the methods row by row at each width setting (the gate's vector classes).
+
+**Gate** (`$S/shapes28/gate/`): Release build 0 warnings; the full suite on net10.0 and net11.0, 5,980 passed and 17
+skipped each; the vector classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0`,
+`DOTNET_EnableHWIntrinsic=0`, `DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,623-2,659 passed
+each, none failed; `inlining.sh` of FlagLanes (21), VectorForms (2), StructuralLoop (5) and Kernel (114) at the default
+widths, `DOTNET_EnableAVX512=0` and `w256`: every generated job inlined; `agents.sh --check`.
+
+**Next found here:** Rage's 256-bit `vpcmpgtub k1; vpmovm2b` (Forms1's Vectors over a signed step); the word loop's
+constants (item 3, the JIT's LICM); LSRA's per-process spills under dynamic PGO (item 4b).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
