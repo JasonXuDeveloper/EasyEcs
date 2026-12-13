@@ -490,8 +490,10 @@ public sealed partial class SystemGenerator
         text = RowsLoad.Replace(text, m => $"{Column(m.Groups[1].Value)}.LoadRows(ref e{m.Groups[1].Value}, i, {m.Groups[2].Value}, {Column(m.Groups[1].Value)}.Spread({m.Groups[2].Value}))");
         text = LaneStore.Replace(text, m => $"{m.Groups[1].Value}{Column(m.Groups[3].Value)}.Store({m.Groups[2].Value}, ref e{m.Groups[3].Value}, i);");
         text = LaneCreate.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create(");
-        // ++ and -- add a vector of ones: a constant of the step like a literal's broadcast (below)
-        text = LaneOne.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create({(m.Groups[1].Value == "float" ? "1f" : m.Groups[1].Value == "long" ? "1L" : "1")})");
+        // ++ and -- add a vector of ones, a bool's bytes select one (BoolBytes): a constant of the step like a literal's
+        // broadcast (below), a narrow one spelled `(byte)1` as a literal's is, so one value is one constant (Echo's
+        // `LB.Create(1)` beside `LB.Create((byte)1)` were two registers of 01h: lane-kernel.md "Shape 27")
+        text = LaneOne.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Create({m.Groups[1].Value switch { "float" => "1f", "long" => "1L", "byte" or "sbyte" or "ushort" or "short" => $"({m.Groups[1].Value})1", _ => "1" }})");
         // a kept row's index (KeptRowWrite: the row of each lane, `Create<int>(row) + Indices`): the walk's i is the run's row,
         // and the lanes' indices a constant of the walk like a literal's broadcast (below)
         text = LaneIndices.Replace(text, m => $"{Lane(m.Groups[1].Value)}.Indices").Replace(Kernel.Row, "(int)i");
