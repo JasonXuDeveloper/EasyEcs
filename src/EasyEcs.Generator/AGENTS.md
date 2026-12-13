@@ -331,6 +331,9 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       Systems/SystemGenerator.Loops.cs: the loops of a job's Execute Kernel translated (each width's
                                       vector loop, the flat loops, the vector tail), in Execute while it declares at most 32 IL
                                       locals (Locals counts them), else each in an AggressiveInlining method of the job (D135);
+                                      MarkBits: a structural change's mask written into its ballot (a mask or bool local read
+                                      only there), a masked word's passing lanes anded as bits after it (`pass >> i`), so
+                                      the mask stays a k register with AVX-512;
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
@@ -450,7 +453,8 @@ method's body produced, so no symbol is bound again. A job is flat when:
   than the emitted loop's masked subtract; over 4-byte lanes too since shape 9: Cycle, Vitals' Decay), a uniform whose value is a narrow integer
   literal, Kernel.Narrow's `unchecked((byte)(0))` or a constant's cast `(byte)0` (shape 16), a negative one too
   (`unchecked((byte)(-3))`, `(sbyte)-3`, `-(sbyte)3`; shape 19), a constant `__kN` of its value in the lanes' range,
-  spelled `(byte)0` as the narrow zero's is and `(sbyte)(-3)` with its sign in parentheses, so one value is one constant
+  spelled `(byte)0` as the narrow zero's is and `(sbyte)(-3)` with its sign in parentheses, and a narrow `++`'s one
+  `(byte)1` as a literal's (shape 27: Echo's 01h was two constants), so one value is one constant
   (all bits set, -1 or `(byte)255`, stays a uniform: the JIT rematerializes an all-ones constant in the loop at 256 and
   128 bits, a `vpcmpeqd` a vector, where it holds a uniform in a register; `NarrowUniformLiteral`, over `Peeled`, the
   one reading of a literal's spellings it shares with `IsZeroLiteral`: read
