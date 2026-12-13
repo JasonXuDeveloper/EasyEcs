@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace EasyEcs;
 
@@ -156,10 +157,14 @@ public partial struct Lane256<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> ShiftRightArithmetic(Lane256<T> a, int count) => new(a.V >> count);
     // below 512 bits a difference under a mask is the value masked and subtracted: a select was a vpblendvb more than the
     // emitted loop, whose mask joins the pass (BrightenHoles under SSE, 1.03-1.14x; lane-kernel.md "Shape 8")
+    // with AVX-512's mask registers at this width (AVX512VL) the select of the difference, a masked subtract under the
+    // comparison's mask register (lane-kernel.md, "Shape 26": masked and subtracted, the mask left its register, vpmovm2b)
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereEqual(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
-        new(acc.V - (value.V & Vector256.Equals(x.V, y.V)));
+        LaneKernel.MaskRegisters<T>() ? new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V - value.V, acc.V))
+        : new(acc.V - (value.V & Vector256.Equals(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SubtractWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
-        new(acc.V - (value.V & Vector256.GreaterThan(x.V, y.V)));
+        LaneKernel.MaskRegisters<T>() ? new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V - value.V, acc.V))
+        : new(acc.V - (value.V & Vector256.GreaterThan(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> FusedMultiplyAdd(Lane256<T> a, Lane256<T> b, Lane256<T> c) =>
         typeof(T) == typeof(float) ? new(Vector256.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
         : new(Vector256.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
@@ -195,10 +200,14 @@ public partial struct Lane128<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftLeft(Lane128<T> a, int count) => new(a.V << count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightLogical(Lane128<T> a, int count) => new(a.V >>> count);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> ShiftRightArithmetic(Lane128<T> a, int count) => new(a.V >> count);
+    // with AVX-512's mask registers at this width (AVX512VL) the select of the difference, a masked subtract under the
+    // comparison's mask register (lane-kernel.md, "Shape 26": masked and subtracted, the mask left its register, vpmovm2b)
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereEqual(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
-        new(acc.V - (value.V & Vector128.Equals(x.V, y.V)));
+        LaneKernel.MaskRegisters<T>() ? new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V - value.V, acc.V))
+        : new(acc.V - (value.V & Vector128.Equals(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SubtractWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
-        new(acc.V - (value.V & Vector128.GreaterThan(x.V, y.V)));
+        LaneKernel.MaskRegisters<T>() ? new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V - value.V, acc.V))
+        : new(acc.V - (value.V & Vector128.GreaterThan(x.V, y.V)));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> FusedMultiplyAdd(Lane128<T> a, Lane128<T> b, Lane128<T> c) =>
         typeof(T) == typeof(float) ? new(Vector128.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
         : new(Vector128.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
@@ -318,6 +327,16 @@ public static partial class LaneKernel
     }
 
     /// <summary>
+    /// A mask of a masked word's write kept by its passing lanes (<c>mask &amp; pass</c>), the mask itself for a whole run:
+    /// a select under it writes only the rows that pass, one and where <see cref="ILane{TSelf,T}.Keep{M}"/> of the select
+    /// blended again (the vectors' form of a narrow step, lane-kernel.md "Shape 26"; through Keep's select against a zero
+    /// the JIT saw no zero and blended).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static L Passing<L, T, M>(L pass, L mask) where L : struct, ILane<L, T> where T : unmanaged where M : struct, IMode =>
+        typeof(M) == typeof(PassingRows) ? mask & pass : mask;
+
+    /// <summary>
     /// The lanes a vector of rows from <paramref name="i"/> writes, for lanes of any size (<see cref="ILane{TSelf,T}.Rows"/>):
     /// every lane, or those of the rows of <paramref name="pass"/>; false when none passes (<see cref="Lanes{LI, M}"/>).
     /// </summary>
@@ -331,6 +350,14 @@ public static partial class LaneKernel
         return true;
     }
 
+    /// <summary>
+    /// Whether AVX-512's mask registers serve every width of lanes of <typeparamref name="T"/>'s size (AVX512VL, and BW
+    /// for 1- and 2-byte lanes): then a comparison's mask stays a register at 256 and 128 bits too, and the fused
+    /// SubtractWhere* members subtract under it (lane-kernel.md, "Shape 26"). A JIT-time constant once inlined.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool MaskRegisters<T>() => Unsafe.SizeOf<T>() <= 2 ? Avx512BW.VL.IsSupported : Avx512F.VL.IsSupported;
+
     /// <summary>The walk of 1-byte lanes in its two forms, picked by width (<see cref="Forms{TJob, LF, LI, LL, M}"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Forms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
@@ -341,6 +368,24 @@ public static partial class LaneKernel
         else walk.Vectors<LB, LSB, M>(i, end, word);
     }
 
+    /// <summary>
+    /// The walk of 1-byte lanes whose step compares unsigned lanes in order more often than otherwise: the <c>Trees</c>
+    /// form at 512 bits and, under AVX512VL, at 256 and 128 bits too. x64 has no VEX compare of unsigned bytes or shorts,
+    /// so with AVX512VL such a comparison is a mask register at every width, and the <c>Vectors</c> form made each a vector
+    /// (<c>vpmovm2b</c>); signed and equality compares have VEX forms into vectors, under which a tree's blend is a
+    /// <c>vpblendvb</c> (Steady 1.09-1.14x, Rage 1.05-1.08x at 256 bits), so those steps keep
+    /// <see cref="Forms1{TJob, LB, LSB, M}"/> (lane-kernel.md, "Shape 26"). The test is the intrinsic itself, which the
+    /// importer folds, so the form not taken is never imported.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void UnsignedForms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
+        where LB : struct, ILane<LB, byte> where LSB : struct, ILane<LSB, sbyte> where M : struct, IMode
+    {
+        var walk = job;
+        if (typeof(LB) == typeof(Lane512<byte>) || Avx512BW.VL.IsSupported) walk.Trees<LB, LSB, M>(i, end, word);
+        else walk.Vectors<LB, LSB, M>(i, end, word);
+    }
+
     /// <summary>The walk of 2-byte lanes in its two forms, picked by width.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Forms2<TJob, LUS, LS, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms2, allows ref struct
@@ -348,6 +393,16 @@ public static partial class LaneKernel
     {
         var walk = job;
         if (typeof(LUS) == typeof(Lane512<ushort>)) walk.Trees<LUS, LS, M>(i, end, word);
+        else walk.Vectors<LUS, LS, M>(i, end, word);
+    }
+
+    /// <summary>The walk of 2-byte lanes whose step compares unsigned lanes in order (<see cref="UnsignedForms1{TJob, LB, LSB, M}"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void UnsignedForms2<TJob, LUS, LS, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms2, allows ref struct
+        where LUS : struct, ILane<LUS, ushort> where LS : struct, ILane<LS, short> where M : struct, IMode
+    {
+        var walk = job;
+        if (typeof(LUS) == typeof(Lane512<ushort>) || Avx512BW.VL.IsSupported) walk.Trees<LUS, LS, M>(i, end, word);
         else walk.Vectors<LUS, LS, M>(i, end, word);
     }
 
