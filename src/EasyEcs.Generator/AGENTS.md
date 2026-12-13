@@ -343,10 +343,12 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       BoolBytes: a bool column written once from masks combined is its bytes in the 512-bit
                                       form, the masks a select of 1 and 0 the trees take, a read after the write the written
                                       bytes' comparison; MasksInTheirLanes: a mask local only casts back to its lanes read
-                                      kept in those lanes, the casts dropped; a
+                                      kept in those lanes, the casts dropped (CastOperations: the masked words' count
+                                      with them); KeptSelects: a kept select of the vectors' form
+                                      under LaneKernel.Passing; MostlyUnsigned: the steps walking UnsignedForms; a
                                       Maybe<T>'s presence as SelectPassing / AddWherePassing, its lanes and column fields of
                                       __Lanes), WalkText the walk around it (the uniforms and
-                                      constants broadcast before its loop),
+                                      constants broadcast before its loop, the column refs ref locals: ColumnLocals),
                                       EmitLanes the job's __Lanes struct (the column refs, the uniforms' scalars read in
                                       Execute, one ILaneWalk4.Walk) and Execute's call of LaneKernel.Run / RunFlat /
                                       RunMasked / RunVectorT (a float sum's widths; RunInlined / RunFlatInlined /
@@ -510,10 +512,15 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `Select(m, 1, 0)` for the trees, its own read a comparison of its load, the write kept against the loaded bytes; as
   a mask its old value and its negated store kept a vector, each comparison `vpmovm2b`, shape 21; a read after the
   write, before the store, a comparison of the written bytes, shape 26: Echo); a mask local cast to another lane type
-  only to be cast back (`MasksInTheirLanes`) stays in its lanes, the casts dropped, so a masked word's `Keep` no longer
-  counts them past `InlinedWalkOperations` (shape 26: Rage's masked words); under AVX512VL the 1- and 2-byte walks take
-  the trees at 256 and 128 bits too (`LaneKernel.MaskRegisters`: their unsigned compares have no VEX form and land in a
-  k register, a vector only through `vpmovm2b`; 4- and 8-byte lanes keep the vectors, whose compares are VEX); at the other widths
+  only to be cast back (`MasksInTheirLanes`) stays in its lanes, the casts dropped (the masked words' rule below still
+  counts them: `CastOperations`), and in the vectors' form a kept select of
+  narrow lanes, `Keep(pass, Select(m, a, old), old)`, is `Select(LaneKernel.Passing(pass, m), a, old)` (`KeptSelects`:
+  one and where Keep blended again; Steady's and Echo's masked words, shape 26); a 1- or 2-byte step comparing
+  unsigned lanes in order more often than otherwise (`MostlyUnsigned`, each comparison once) walks
+  `LaneKernel.UnsignedForms1` / `2`, the trees at 256 and 128 bits too under AVX512VL (those compares have no VEX form
+  and land in a k register, a vector only through `vpmovm2b`: Calm, Echo, Wake); the others keep `Forms1` / `2` (signed
+  and equality compares are VEX's into vectors, under the trees a `vpblendvb` a leaf: Steady 1.09-1.14x, Rage
+  1.05-1.08x), and 4- and 8-byte lanes keep the vectors; at the other widths
   the kernel's masks as vectors, mask locals kept (`WithVectors`, `LaneStep.Vectors`:
   a tree's blend is up to three instructions without mask registers where a mask combined is one per operator, Grade
   1.3x under `DOTNET_EnableAVX2=0`), `LF.Select` blending float lanes by their sign bits (`vblendvps`, as the emitted
@@ -575,6 +582,9 @@ method's body produced, so no symbol is bound again. A job is flat when:
   counters and a masked word's reduction keep the loops;
 - nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
   wide component, statics, pair mode, narrow index or cold branch;
+- the walk reads its column refs once, into ref locals before its loop (`ref var e1 = ref this.e1;`, `ColumnLocals`,
+  while it stays within `InlinedLocals`): read through the walk's struct, which the runner passes by reference, each
+  was a load a vector after every store (shape 26: Rage's masked words at 256 bits);
 - the walk declares at most `InlinedLocals` IL locals (it inlines once per width: into `LaneKernel.Walk` for a whole run,
   into the runner's walk over words for a masked word).
 
@@ -592,5 +602,7 @@ Masked words take the same step when their text (`MaskedBody`) is the whole run'
 argument lists, `LUS.As<LS, short>(x)`; over 4-byte lanes a kept cast keeps the masked loops: Grade's masked walk
 spilled under SSE, 1.14-1.18x) and its `Keep` operations do not move the whole run's walk past
 `InlinedWalkOperations` (the whole run walks the masked step: Cool's, 17 operations against 16, cost the inlined walk a
-call per run); otherwise, and for a flat loop of several fields (whose masked words
+call per run), counted too with the casts `MasksInTheirLanes` drops (`CastOperations`: dropped, they took Rage's masked
+words onto the kernel, 1.08-1.14x faster at 512 bits but 1.06-1.13x slower at 256, shape 26); otherwise, and for a
+flat loop of several fields (whose masked words
 deinterleave), they keep their loops. The rule of what becomes a vector loop at all is audit-vector-loops'.
