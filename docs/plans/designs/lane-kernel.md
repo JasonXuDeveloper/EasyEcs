@@ -3275,6 +3275,94 @@ lane-bit table of `LanesOf` broadcast per vector (LICM keeps it in the loop at 2
 loops keep `vpmovm2b`; Echo's two constants of one value (`LB.Create(1)` beside `LB.Create((byte)1)`); `loopbound.py`
 prints `vpcmpfalseub` for a not-equal compare; item 1's K9 on a step of many blends under few compares.
 
+### Shape 27: the constants and masks the walks rebuild (branch feat-lane-shapes-consts)
+
+`$S/shapes27/` holds the listings (`asm/`: Tier1 of FlagLanes and VectorForms at 1,000 rows by `loopbound.sh`; tags
+`base` 5a36a074 and `head1`; widths `def`, `avx2`, `sse`, `w256`; `m2s.py` counts `vpmovm2*` per job), the generated
+files of the benchmarks (`gen-base`, `gen-head`), the scripts and the reports (`ab/`: `ab.sh`, `cmp.py`, `cmp.txt`;
+`gate/`).
+
+**1. MarkNarrow's `vpmovm2b` (shape 26's follow-up): shipped.** A structural change's mark took its mask through a
+local (`var __m0 = a & b;`) and, in a masked word, anded the word's passing lanes as a vector first (`var __d0 = __pass
+& __m0;`), then `Ballot(__d0)`. With AVX-512 the compares land in k registers; a vector held in a local is a vector, so
+the JIT left the mask register (`vpmovm2b`) for the ballot to read back. Written inside the ballot's expression the k
+register is the bits (`kmovq`). `MarkBits` (Generator, SystemGenerator.Loops.cs) writes a mask local, or a bool local,
+read only by the mark into its ballot (when nothing between its line and the mark writes what it reads), takes the
+passing lanes off the and and ands their bits after the ballot instead: `Ballot(m) & (pass >> i)` (in the tail,
+`ulong.MaxValue >> (64 - __n)` for a run's last copied rows, `pass >> __at` for a word's); a change on every row marks
+`pass >> i` alone. Ballot's bits above its lanes are zero, so the and of bits is the and of lanes. Over 4-byte lanes too
+(Falls, the scenario's and the battle server's structural systems, Seekers, Slices' Think, Tile's Sleep): the same
+text, no `vpmovm2d`.
+
+Tier1 at the default widths (instructions a vector, llvm-mca icelake-server):
+
+| Walk | base | head |
+|---|---|---|
+| MarkNarrow, whole 512-bit loop | 17; 4.1 | 16; 3.8 |
+| MarkNarrow, masked 512-bit loop | 29; 7.5 | 25; 5.4 |
+| MarkNarrow, `vpmovm2*` in the job (`m2s.py`) | 29 | 18 |
+| MarkNarrow at `w256`, whole | 17; 3.6 | 18; 3.6 |
+| MarkNarrow under AVX2, whole | 18; 4.1 | 20; 4.1 |
+
+The `vpmovm2b` left is the 256-bit vectors' (`kandd k1; vpmovm2b ymm; vpmovmskb`): the JIT turns a 512-bit mask's
+`ExtractMostSignificantBits` into `kmovq` but not a 256-bit one's, a JIT limit visible in the listing. At `w256` and
+under AVX2 the head's loop loads its columns into registers before the mark's `d0` load and adds them there (two
+`vmovups` where base folded the loads into `vpaddb` / `vpcmpltub`): the same uops, two more instructions for the front
+end; the A/B has MarkNarrow under AVX2 +2.1-3.4 % and under SSE +1.8-2.7 %, inside the bar in every round.
+
+**2. Echo's one value as two constants: shipped.** `++` / `--` of a narrow value and a bool written from a mask add or
+select a vector of ones, which `LaneOne` wrote `LB.Create(1)`, while a literal's broadcast is `LB.Create((byte)1)`:
+two texts, so two constants (`__kN`) of 01h, two registers. The narrow one is now spelled as the literal's, so
+`LaneConstant`'s dedup by text keeps one: Echo's walk references `RWD08` (01h) 3 times against 6, 15 instructions a
+vector both sides; EchoVector level at every setting.
+
+**3. Constants shared between steps of a walk, the same bits in two lane types (shape 19): not built.** No benchmark
+walk carries one after shape 19: a scan of the generated files (`gen-base`) finds two constants of one value only as a
+float and an int zero (different bits' use, `vxorps` each, no load); `LB.Create((byte)253)` beside
+`LSB.Create((sbyte)(-3))` is in the tests' corpus only. What would change the verdict: a walk with two loads of one
+constant's bits in its loop.
+
+**4. NegativeNarrow's rebroadcasts under AVX2 and `LanesOf`'s lane-bit table at 256 / 128 bits: not built.** The cause
+is the masked runner, not the constants: `RunMasked1` inlines the walk per word, and the JIT propagates the walk's
+constant locals into that loop without hoisting them (253 and 156 as `vbroadcastss` a vector, the lane-bit table as
+`vbroadcastsd [RWD08]`; Steady's uniform -1 even rematerialized, `vpcmpeqd`, at `w256`), where the whole run's small
+`Walk1` hoists every one into a register. A constant as the first operand of `vpcmpgtb` needs a register without EVEX
+(no swapped compare), so a hoist would save one load a vector; a word is two vectors at 256 bits, and holding them
+across the word loop is what uniforms already did (shape 19 measured uniforms against constants level). Out of reach of
+the text; it would pay if the JIT hoisted out of the runner's word loop.
+
+**5. All-ones constants of 4-byte lanes (shape 19): not built.** No benchmark walk has a 4-byte all-ones constant; the
+corpus's one is a test's masked `Keep` of -1 (Neighbors). Its rematerialization is `vpcmpeqd`, one uop and no load.
+
+**A/B** (BenchmarkDotNet, `$S/shapes27/ab/ab.sh`, base 5a36a074 against the head tree, three rounds alternating order,
+the four settings; FlagLanes, VectorForms, StructuralLoop Vector and Lambda, WorldSimulation and BattleServer Tick,
+Slices Update; L33's bar). Rows past the bar in every round:
+
+| Setting | Row | Rounds | Verdict |
+|---|---|---|---|
+| def | VectorForms MarkNarrow | -3.3 / -5.9 / -4.2 | faster |
+| avx2 | StructuralLoop Lambda 10,000 / 1 % | -3.8 / -5.6 / -6.0 | faster |
+| w256 | StructuralLoop Vector 10,000 / 1 % | -4.8 / -11.9 / -7.7 | faster |
+
+Every other row level, 0 B everywhere. The parallel rows (MaskedKept, MaskedParallel, MaybeParallel, Slices Parallel)
+swing 20-77 % between rounds with jobs whose generated text is identical on both sides.
+
+**Proof.** `GeneratorTests.AMarksMaskIsInItsBallot` (a mask and a bool local written into the ballot and the passing
+bits anded after it, a local kept when the column it reads is written before the mark, a change on every row marking
+the word's bits), `ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits` (Echo's one `LB.Create((byte)1)`),
+`StructuralLoopTests.MarksWithTheirMaskInTheBallotAreTheMethods` (Quake, Crack and Settle against `SimdMode.Off`
+twins at 1 to 1,021 rows with holes).
+
+**Gate** (`$S/shapes27/gate/`): Release build 0 warnings; the full suite on net10.0 and net11.0, 5,980 passed and 17
+skipped each; the vector classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0`,
+`DOTNET_EnableHWIntrinsic=0` and `DOTNET_PreferredVectorBitWidth=256` on both runtimes, 2,623-2,659 passed each, none
+failed; `inlining.sh` of FlagLanes (21), VectorForms (2) and StructuralLoop (5) at the default widths,
+`DOTNET_EnableAVX512=0` and `w256`: every generated job inlined; `agents.sh --check`.
+
+**Next found here:** the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); the masked word's skip test
+still builds the passing lanes' vector (`Lanes8(pass, i) == Zero`) where a mark is all it feeds (`(pass >> i) &
+lanes`); the column loads no longer folded under AVX2 at a mark (front end only).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

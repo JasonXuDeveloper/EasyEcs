@@ -23,7 +23,7 @@ public class GeneratedTextTests
     /// <summary>The most of each kind the output may hold (the counts at the last cleanup).</summary>
     private static readonly Dictionary<string, int> Budget = new()
     {
-        ["global:: outside using directives"] = 17_888, // type names said once in a file, and those in doc comments (the battle server now declares a [Prefab], a [View], a [Drain] and a [MinBy]: each writes a file of its own; its Sightings pair pass and LootValue entity method; Fixtures' Allocations.Baseline, a public helper the recorder copies, settles with a cast through the cast cache)
+        ["global:: outside using directives"] = 17_907, // type names said once in a file, and those in doc comments (StructuralLoopTests' Crack and Settle and their Cracked component; the battle server now declares a [Prefab], a [View], a [Drain] and a [MinBy]: each writes a file of its own; its Sightings pair pass and LootValue entity method; Fixtures' Allocations.Baseline, a public helper the recorder copies, settles with a cast through the cast cache)
         ["parentheses around a literal, a name or parentheses"] = 0,
         ["identity copies"] = 40, // a lane held under a name of its own where the generator cannot see that neither is written again
         ["locals never read"] = 4_562,
