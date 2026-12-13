@@ -592,11 +592,25 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       build 0 warnings; full suite net10.0 / net11.0 5,972 passed each; the vector, Masked, Bulk, Pair classes under the
       four settings on both runtimes; inlining.sh of five classes at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 25").
-      **Next:** from shape 25: a byte-lane walk's index spilled under SSE in some processes only with the tail inline
-      (LSRA, cause per process not found); the decider and flip still loaded per word; from shape 21: the k combination as bytes (`kandq` / `korq`, the probe's K9) one instruction under the
-      select tree, through a bare-vector 512-bit path; a bool read again after its write keeps the mask form; unsigned
-      256-bit compares with AVX512VL through `vpmovm2b` (NegativeNarrow, Brighten), not measured; selects of a mask used
-      twice (shape 13) meet the same `vpmovm2b`, not listed; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
+      **Shape 26, shape 21's follow-ups** (branch `feat-lane-shapes-bytes`; Generator f0cbf0bf + ad29e0c1 + c8ebad03 +
+      49234908 + 16d68ff4, Core f81636d2 + 8b4921df + f458c71a + ac49cd65 + 56e0a418, tests 34b6f908 + af4e470f +
+      4fad23a5, benchmarks 3b009a11, docs d3ce0918 + 2482dd70, plans: this entry; not merged): K9 (masks combined in k
+      registers, the bool as bytes) not built: port 5 binds it and the tree alike at 6.0 cycles on Icelake, a win on Zen
+      4 only; a bool read after its write is the written bytes' comparison (Echo on the kernel, `w256` 5-9 % faster);
+      unsigned narrow compares under AVX512VL walk the trees at 256 and 128 bits (`UnsignedForms1` / `2`, `MostlyUnsigned`;
+      signed and equality steps keep the vectors: Steady 8.5-13.5 % slower with the trees) and Lane256 / Lane128's
+      SubtractWhere* select under the k mask: `vpmovm2*` at `w256` Calm 44 -> 0, Wake 72 -> 0, Brighten 28 -> 0; mask
+      locals kept in their lanes (`MasksInTheirLanes`), but Rage's masked words keep their loops (`CastOperations`: on
+      the kernel 7-13 % faster at 512 bits, 6-13 % slower at 256, the runner's work per word); kept selects under
+      `LaneKernel.Passing` (SignedHolesVector under AVX2 7-9 % faster); the walk's column refs read once
+      (`ColumnLocals`). A/B (`$S/shapes26/ab/cmp6.txt`, three rounds, the four settings): Calm, Brighten, Cycle at
+      `w256` 8-17 % faster; no row slower in the form shipped, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 5,973 passed each; the vector
+      classes under the five settings on both runtimes; inlining.sh of three classes at three settings; agents.sh) (lane-kernel.md "Shape 26").
+      **Next:** from shape 26: the masked runner's work per word at 256 bits (Rage's masked words); `LanesOf`'s lane-bit
+      table broadcast per vector at 256 and 128 bits; MarkNarrow's `vpmovm2b`; Echo's two constants of one value
+      (`LB.Create(1)`, `LB.Create((byte)1)`); `loopbound.py`'s `vpcmpfalseub`; K9 on a step of many blends under few
+      compares; from shape 25: a byte-lane walk's index spilled under SSE in some processes only with the tail inline
+      (LSRA, cause per process not found); the decider and flip still loaded per word; from shape 19: the same bits in two lane types two constants (`LB.Create((byte)253)` beside
       `LSB.Create((sbyte)(-3))`); NegativeNarrow's masked AVX2 walk rebroadcasting two constants in its loop (32
       against 31 instructions, level); an all-ones constant of 4-byte lanes may meet the same rematerialization (not listed);
       from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape

@@ -503,6 +503,56 @@ public class LaneSizesTests
         }
     }
 
+    /// <summary>
+    /// A difference under a comparison (SubtractWhereEqual / SubtractWhereGreaterThan) at every width and lane size:
+    /// under AVX-512VL the 256- and 128-bit members subtract under the comparison's mask register (shape 26), otherwise
+    /// they subtract the value anded with the mask, as 512 bits always do under its register.
+    /// </summary>
+    [Test]
+    public void SubtractsUnderAComparisonAreTheMethods()
+    {
+        Check<Lane512<byte>, byte>(b => (byte)(b * 37), (x, y) => x > y, (a, v) => (byte)(a - v));
+        Check<Lane256<byte>, byte>(b => (byte)(b * 37), (x, y) => x > y, (a, v) => (byte)(a - v));
+        Check<Lane128<byte>, byte>(b => (byte)(b * 37), (x, y) => x > y, (a, v) => (byte)(a - v));
+        Check<Lane512<sbyte>, sbyte>(b => (sbyte)(b * 37), (x, y) => x > y, (a, v) => (sbyte)(a - v));
+        Check<Lane256<sbyte>, sbyte>(b => (sbyte)(b * 37), (x, y) => x > y, (a, v) => (sbyte)(a - v));
+        Check<Lane128<sbyte>, sbyte>(b => (sbyte)(b * 37), (x, y) => x > y, (a, v) => (sbyte)(a - v));
+        Check<Lane512<ushort>, ushort>(b => (ushort)(b * 9973), (x, y) => x > y, (a, v) => (ushort)(a - v));
+        Check<Lane256<ushort>, ushort>(b => (ushort)(b * 9973), (x, y) => x > y, (a, v) => (ushort)(a - v));
+        Check<Lane128<ushort>, ushort>(b => (ushort)(b * 9973), (x, y) => x > y, (a, v) => (ushort)(a - v));
+        Check<Lane512<int>, int>(b => b * 16843009 - 7, (x, y) => x > y, (a, v) => a - v);
+        Check<Lane256<int>, int>(b => b * 16843009 - 7, (x, y) => x > y, (a, v) => a - v);
+        Check<Lane128<int>, int>(b => b * 16843009 - 7, (x, y) => x > y, (a, v) => a - v);
+        Check<Lane512<float>, float>(b => b % 7 - 3.5f, (x, y) => x > y, (a, v) => a - v);
+        Check<Lane256<float>, float>(b => b % 7 - 3.5f, (x, y) => x > y, (a, v) => a - v);
+        Check<Lane128<float>, float>(b => b % 7 - 3.5f, (x, y) => x > y, (a, v) => a - v);
+
+        static void Check<L, T>(Func<int, T> of, Func<T, T, bool> greater, Func<T, T, T> subtract)
+            where L : struct, ILane<L, T> where T : unmanaged, IEquatable<T>
+        {
+            var random = new Random(29);
+            var a = new T[L.Count];
+            var v = new T[L.Count];
+            var x = new T[L.Count];
+            var y = new T[L.Count];
+            for (int round = 0; round < 32; round++)
+            {
+                for (int j = 0; j < L.Count; j++)
+                {
+                    (a[j], v[j], x[j]) = (of(random.Next(256)), of(random.Next(256)), of(random.Next(256)));
+                    y[j] = random.Next(3) == 0 ? x[j] : of(random.Next(256)); // equal lanes too
+                }
+                L la = L.Load(ref a[0], 0), lv = L.Load(ref v[0], 0), lx = L.Load(ref x[0], 0), ly = L.Load(ref y[0], 0);
+                L equal = L.SubtractWhereEqual(la, lv, lx, ly), above = L.SubtractWhereGreaterThan(la, lv, lx, ly);
+                for (int j = 0; j < L.Count; j++)
+                {
+                    Assert.That(L.Element(equal, j), Is.EqualTo(x[j].Equals(y[j]) ? subtract(a[j], v[j]) : a[j]), $"{typeof(L).Name} equal, lane {j}");
+                    Assert.That(L.Element(above, j), Is.EqualTo(greater(x[j], y[j]) ? subtract(a[j], v[j]) : a[j]), $"{typeof(L).Name} greater, lane {j}");
+                }
+            }
+        }
+    }
+
     [Test]
     public void BoolsWrittenFromMasksTakeTheLaneKernel()
     {
@@ -510,8 +560,8 @@ public class LaneSizesTests
         world.AddSystem<BoolLaneSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
         Assert.That(loops, Has.Length.EqualTo(3), string.Join("\n", loops));
-        Assert.That(loops[..2], Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
-        Assert.That(loops[2], Does.StartWith("Echo: vector (Vector512 or Vector<byte>)"), string.Join("\n", loops));
+        // Echo reads its bool after writing it: the written bytes' comparison (shape 26)
+        Assert.That(loops, Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
     }
 
     // Small values beside each other (Hue against Dim, Dim at 0 and 4), every hole pattern (Dim removed or disabled: the

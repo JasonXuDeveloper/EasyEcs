@@ -3117,6 +3117,164 @@ agents.sh 0 problems. The docs check did not run (`react-router` not installed i
   `JitDump` needs a checked runtime) would name it.
 - The decider and flip are still loaded per word (2 loads); a walk holding them in registers needs two of the five.
 
+### Shape 26: shape 21's follow-ups, masks in their lanes and mask registers below 512 bits (branch feat-lane-shapes-bytes)
+
+`$S/shapes26/` holds the listings (`asm/`: Tier1 of FlagLanes, VectorForms and Kernel at 1,000 rows by
+`loopbound.sh`; tags `base` da8f6948, `baseE` (base with FlagLanes' Echo rows), `head` (the first head: the trees at
+every width for every lane size), `head2`, `head4` (UnsignedForms, Passing), `head6` (ColumnLocals) and `head8` (the
+head shipped: Rage's masked words back on their loops); widths `def`, `avx2` (`DOTNET_EnableAVX512=0`), `sse`
+(`DOTNET_EnableAVX=0`) and `w256` (`DOTNET_PreferredVectorBitWidth=256`: AVX512VL with 256-bit vectors, the default
+of Skylake-X / Cascade Lake servers); `m2s.py` counts `vpmovm2*` per job; `mca/` the masked loops through llvm-mca),
+the probe listings of item 1 (`item1/`), the scripts and the reports (`ab/`: `cmp.txt`, `cmp3.txt`, `cmp4.txt`,
+`cmp6.txt`; `gate/`).
+
+**1. Masks combined as k registers, the bool as bytes (shape 21's K9 against K10): not built.** Shape 21's probe
+listings, the loop bodies through llvm-mca (cycles a vector, then the ports' bound):
+
+| Form | Instructions | icelake-server | znver4 |
+|---|---|---|---|
+| K9, `kandq` / `korq` over bare `Vector512` (`Unsafe.BitCast` of the lane structs) | 16 | 7.1 (ports 6.0) | 5.1 (3.5) |
+| K10, today's tree of fused selects | 16 | 6.6 (ports 6.0) | 5.6 (4.0) |
+
+The cause: both forms put six uops a vector on Icelake's port 5 (the compares and `vptestnmb`, the masked word's
+`vpshufb` / `vpbroadcastq`); the k form moves the blends to `kandq` / `korq` on port 0, where the tree's blends ran on
+ports 0 and 5, so port 5 binds both at 6.0 cycles. The k form wins only on Zen 4 (0.5 cycles), not on the machine the
+decisions are measured on, and needs a bare-vector path for one width. Not built; it would pay once a step's port 5
+pressure is not the compares themselves (a step of many blends under few compares).
+
+**2. A bool column read after its write (Echo): shipped.** `BoolBytes` (shape 21) took a bool column only when its one
+write was the last word of it; Echo (`f = d > 3 && h != 5; if (f) h++`) reads it again, so it kept the mask form: the
+column a vector after its write (`vpmovm2b`), the select under it a blend of a vector, the store negated, and so its
+emitted loops. The fix: a read of the column after its write and before its store is the written bytes' comparison
+(`GreaterThan(bytes, 0)`), a leaf like the column's read before the write; a read after the store keeps the mask form.
+Echo takes the lane kernel (FlagLanes gets `EchoScalar` / `EchoVector`, Beat and Pulse):
+
+```csharp
+__c1_0 = LB.SelectGreaterThan(__c3_0, __k0, LB.SelectEqual(__c2_0, __k1, __k2, __k3), __k2);
+var __w4 = __c2_0 + __k4;
+__c2_0 = LB.SelectGreaterThan(__c1_0, __k2, __w4, __c2_0);
+LB.Store(__c1_0, ref e1, i);
+```
+
+Echo's 512-bit loop is 15 instructions on both sides, no `vpmovm2b` against base's one and its `vpsubb`; llvm-mca
+3.0 -> 2.8 cycles (icelake-server), 2.3 -> 3.0 (znver4: three blends on two ports). At `w256` 15 instructions, no
+`vpmovm2b` (base 6 in the job). EchoVector at `w256` 5-9 % faster in every A/B, level elsewhere.
+
+**3. Unsigned compares at 256 and 128 bits under AVX512VL: shipped for steps comparing unsigned lanes mostly.** x64
+has no VEX compare of unsigned bytes or shorts, so with AVX512VL the JIT compares them into a k register at every
+width, and the kernel's `Vectors` form (the masks as vectors below 512 bits) turned each into a vector: `vpmovm2b`, then
+`vpand` / `vpor` (Calm at `w256`: `vpcmpgtub k1; vpmovm2b` twice, `vpor`, `vpand`). Brighten's and Cycle's
+`SubtractWhereGreaterThan` (shape 8: the value masked and subtracted) did the same (`vpcmpgtub k1; vpmovm2b; vpand;
+vpsubb`). The fixes (Core):
+
+- `Lane256` / `Lane128`'s `SubtractWhereEqual` / `SubtractWhereGreaterThan` select the difference under the compare
+  where AVX512VL serves the lane size (`LaneKernel.MaskRegisters<T>()`, a JIT-time constant): `vpsubb {k1}`,
+  `vsubps ymm {k1}`.
+- `LaneKernel.UnsignedForms1` / `UnsignedForms2` take the `Trees` form at every width when `Avx512BW.VL.IsSupported`
+  (the intrinsic in the condition, which the importer folds; a call to a helper imported both forms). The generator
+  walks them for a 1- or 2-byte step whose distinct comparisons are more often unsigned ordered (`LB` / `LUS`
+  `GreaterThan`) than anything else (`MostlyUnsigned`). The first head took the trees for every narrow step: Steady
+  (sbyte: signed compares, VEX into vectors, each tree leaf a `vpblendvb`) was 8.5-13.5 % slower at `w256` in all three
+  rounds, and Rage (one unsigned and one equality compare) 4.5-8 %; a head with the trees at every lane size made
+  Grade's 4-byte walk 9.8 -> 10.0 cycles (icelake-server), 6.6 -> 7.9 (znver4). So signed, equality and 4- / 8-byte
+  steps keep `Forms1` / `2` / `Forms` (the vectors below 512 bits).
+
+Tier1 at `w256` (the 256-bit walks; instructions a vector, llvm-mca icelake-server / znver4):
+
+| Walk | base | head |
+|---|---|---|
+| Calm (FlagLanes), whole | 13; `vpmovm2b` x2, `vpor`, `vpand`; 2.0 / 2.0 | 11; `vpcmpgtub k1; vpblendmb` x2; 1.7 / 2.0 |
+| Wake, whole | 16; 2.6 / 2.4 | 14; 2.4 / 2.1 |
+| Echo, whole | (emitted loops) | 15; 3.1 / 2.2 |
+| Rage, whole | 13; 2.3 / 2.1 | 13; 2.3 / 2.1 |
+| Steady (sbyte), whole | 27; 5.7 / 4.6 | 26; 5.5 / 4.5 |
+| Brighten (Kernel), whole / PassingRows | 13 / 24; 2.3 / 2.1, 4.8 / 4.0 | 11 / 23; 2.1 / 1.7, 4.7 / 3.8 |
+| Cycle (float `SubtractWhereGreaterThan`), whole | 17; 3.7 / 3.0 | 15; `vcmpgtps k1; vsubps {k1}`; 3.1 / 2.6 |
+| Grade (4-byte, unchanged) | 35 / 39 | 35 / 39 |
+
+`vpmovm2*` in the Tier1 listings of the jobs (`m2s.py`, every method of the job summed): at `w256` Calm 44 -> 0, Echo
+6 -> 0, Wake 72 -> 0, Brighten 28 -> 0, Cycle 14 -> 7; at the default widths (the runs' last vectors) Calm 43 -> 0,
+Echo 12 -> 0, Wake 58 -> 0, Brighten 28 -> 0, Cycle 28 -> 21 (its count's `vpmovm2d` stays: a comparison left a
+value). Without AVX512VL (`avx2`, `sse`) the Core change compiles away. A/B at `w256`: Calm 8-11 %, Brighten 8-15 %,
+Cycle 10-17 % faster in every round.
+
+**4. Shape 13's mask used twice (Rage's masked words): the casts dropped, the masked words not moved.** The cause was
+not the mask but the count: the kernel typed each mask local by its integer lanes (`var __m0 = LB.As<LSB,
+sbyte>(LB.GreaterThan(x, y))`) and cast it back at each select (`LSB.As<LB, byte>(__m0)`); each cast is a lane
+operation of `LaneOperations`, so Rage's masked step counted 18 against `InlinedWalkOperations`' 16 and its masked
+words kept their emitted loops (Cool's rule), whose mask used twice left its k register (`vpmovm2b` x3 at 512 bits).
+`MasksInTheirLanes` (Generator) keeps such a mask local in the lanes it selects, the casts dropped (a reinterpretation:
+the same bits). Rage's masked words then took `RunMasked1`: at the default widths 7-13 % faster in every round (bdn3,
+bdn4, bdn6), at `w256` 6-13 % slower in every round (bdn3, bdn4, bdn6), under AVX2 first 4-11 % slower (bdn).
+
+Under AVX2 the cause was `Keep`: the vectors' form wrote a kept select as `Select(Keep(pass, m, 0), a, old)` and Keep
+blended again (`vpand; vpandn; vpor`, 35 instructions against the emitted loop's 29); Keep against a constant zero did
+not fold (the zero a hoisted register). `LaneKernel.Passing<L, T, M>(pass, mask)` (`mask & pass` for a masked word,
+the mask for a whole run) and `KeptSelects` (the vectors' form of a narrow step writes `Select(Passing(pass, m), a,
+old)`) made it one `vpand`: 31 instructions, AVX2 level (bdn6). Steady's and Echo's masked words take it too
+(SignedHolesVector under AVX2 7-9 % faster in every round of bdn6).
+
+At `w256` two causes were found and one removed. The walk read its column refs through its struct each vector (`mov
+rax, bword ptr [rdi]` three times: the runner passes the struct by reference and a store through a column may write
+it, so the JIT reloads its fields after each store); `ColumnLocals` (below) reads them once. The lane-bit table of
+`LaneKernel.LanesOf` stays broadcast in the loop (`vbroadcastsd ymm1, [RWD08]`), as written in the skipped vectors'
+block and in the block every vector runs alike (tried: built before the test, no change), where the emitted loop
+hoisted it. Rage's masked 256-bit loop is then 21 instructions against the emitted loop's 24, llvm-mca 4.0 cycles
+against 4.3 (icelake-server, skylake-avx512), and still 6-13 % slower (bdn6, every round): the loop body is not the
+cost; a word of 64 rows is two vectors at 256 bits, and the runner's work per word (`RunMasked1`'s width ends, the
+constants broadcast per word, the 128-bit width's checks) was not narrowed further. A row slower at one width keeps
+the form it had, so the masked words' rule counts the casts still (`CastOperations`: the masked and whole steps'
+operations with the casts) and Rage's masked words keep their emitted loops; the whole run's text keeps the casts
+dropped (Tier1 equal to base's: 13 instructions at `w256`, 12 at 512 bits).
+
+**5. Column refs read once (`ColumnLocals`, Generator): shipped.** Every lane walk (both forms, every size, whole runs
+and masked words) begins `ref var e1 = ref this.e1;` for each column it loads or stores, while it stays within
+`InlinedLocals`; 307 walks of the benchmarks' generated files gain them, none loses the kernel. Rage's masked 256-bit
+loop 24 -> 21 instructions (the three reloads); bdn6 (three rounds, the four settings, every row of ab.sh) has no row
+past the bar from it.
+
+**A/B** (BenchmarkDotNet, `$S/shapes26/ab/ab3.sh`, three rounds alternating order, base da8f6948 with the Echo rows;
+L33's bar). The last run, bdn6 (head6: ColumnLocals on head4), every row of ab.sh at the four settings; head8 differs
+from head6 only in Rage's masked words, which are base's emitted loops again (EnumHolesVector's job identical to
+base's). Rows past the bar, head against base, % per round:
+
+| Setting | Row | Rounds | Verdict |
+|---|---|---|---|
+| def | FlagLanes EnumHolesVector (Rage's masked words; not shipped) | -11.2 / -12.9 / -9.4 | faster |
+| avx2 | FlagLanes SignedHolesVector (Steady's masked words, Passing) | -7.1 / -7.0 / -8.6 | faster |
+| w256 | FlagLanes CalmGenerated | -9.0 / -9.1 / -8.2 | faster |
+| w256 | FlagLanes EnumHolesVector (not shipped) | +5.8 / +5.8 / +12.8 | slower |
+| w256 | Kernel Brighten 1,000 / 100,000 | -11.5 / -10.7 / -8.6, -12.6 / -7.7 / -11.6 | faster |
+| w256 | Kernel Cycle 1,000 / 100,000 | -14.9 / -13.8 / -13.1, -16.0 / -10.4 / -14.0 | faster |
+
+Every other row level (EchoVector at `w256` -8.2 / -6.3 / -2.3, level by spread; 5-9 % faster in bdn, bdn3, bdn4), 0 B
+everywhere. The parallel rows (MaskedKept, MaskedParallel, MaybeParallel) swing 25-75 % between rounds with identical
+Tier1 jobs; one run had MaskedKept at `w256` past the bar (+24 / +42 / +25, bdn3), level in bdn4 and bdn6.
+SignedHolesVector at the default widths was +4-5 % in bdn3 with identical Tier1 (shape 25's per-process LSRA effect on
+that row); level in bdn4 and bdn6.
+
+**Proof.** `GeneratorTests.NegatedMasksAreAndNotsOfTheLaneKernel` (the mask locals without their casts),
+`ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits` (Echo's trees: the bytes stored, the read after the write a
+fused select under their comparison; UnsignedForms1 for Wake and Echo, Forms1 for a signed step and for one unsigned
+and one equality comparison; the column refs read once), `LaneSizesTests.BoolsWrittenFromMasksTakeTheLaneKernel`
+(Echo on the kernel) and `BoolsWrittenFromMasksMatchTheMethodBitForBit` (Wake, Stir, Echo against `SimdMode.Off`
+twins, every length to 140, 255, 1,000 and 1,021 rows, every hole pattern, three rounds),
+`SubtractsUnderAComparisonAreTheMethods` (both members of every lane size at every width against the scalar result,
+equal lanes included); the lane classes under `DOTNET_PreferredVectorBitWidth=256` too.
+
+**Gate** (`$S/shapes26/gate/`): Release build 0 warnings; the full suite on net10.0 and net11.0, 5,973 passed and 17
+skipped each; the vector classes (LaneKernel, LaneSizes, KernelTests, the loop, whole-value, inline-array, system,
+tile, filter and Disable tests) under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0`,
+`DOTNET_EnableHWIntrinsic=0` and `DOTNET_PreferredVectorBitWidth=256` on both runtimes, 2,617-2,653 passed each, none
+failed; `inlining.sh` of FlagLanes (21), VectorForms (2) and Kernel (114) at the default widths, `DOTNET_EnableAVX512=0`
+and `w256`: every generated job inlined; `agents.sh --check`.
+
+**Next found here:** the masked runner's work per word at 256 bits (two vectors a word: `RunMasked1`'s width ends,
+the constants broadcast per word) against the emitted loop's, which kept Rage's masked words off the kernel; the
+lane-bit table of `LanesOf` broadcast per vector (LICM keeps it in the loop at 256 and 128 bits); MarkNarrow's emitted
+loops keep `vpmovm2b`; Echo's two constants of one value (`LB.Create(1)` beside `LB.Create((byte)1)`); `loopbound.py`
+prints `vpcmpfalseub` for a not-equal compare; item 1's K9 on a step of many blends under few compares.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

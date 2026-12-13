@@ -1021,10 +1021,11 @@ public class GeneratorTests
         // the vectors' form: each mask local without its nots, the select's value where the mask holds the row's own
         string Vectors(string job) => generated.Substring(generated.IndexOf($"struct {job}", System.StringComparison.Ordinal)) is var rest
             ? rest.Substring(rest.IndexOf("Vectors<LB, LSB, M>", System.StringComparison.Ordinal), 900) : "";
-        Assert.That(Vectors("NJob1"), Does.Match(@"var __m0 = LB\.As<LSB, sbyte>\(LB\.GreaterThan\([^;]*\)\) \| LB\.As<LSB, sbyte>\(LB\.GreaterThan\(")
-            .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
-        Assert.That(Vectors("OJob2"), Does.Match(@"var __m0 = LB\.As<LSB, sbyte>\(LB\.GreaterThan\([^;]*\)\) & LB\.As<LSB, sbyte>\(LB\.GreaterThan\(")
-            .And.Contain("LB.Select(LSB.As<LB, byte>(__m0), __c1_0, ").And.Not.Contain("~"), generated);
+        // (shape 26: a mask local only selects read is held in the lanes it selects, no cast to its integer lanes and back)
+        Assert.That(Vectors("NJob1"), Does.Match(@"var __m0 = LB\.GreaterThan\([^;]*\) \| LB\.GreaterThan\(")
+            .And.Contain("LB.Select(__m0, __c1_0, ").And.Not.Contain("~").And.Not.Contain("LSB.As<LB, byte>(__m0)"), generated);
+        Assert.That(Vectors("OJob2"), Does.Match(@"var __m0 = LB\.GreaterThan\([^;]*\) & LB\.GreaterThan\(")
+            .And.Contain("LB.Select(__m0, __c1_0, ").And.Not.Contain("~").And.Not.Contain("LSB.As<LB, byte>(__m0)"), generated);
     }
 
     // A select against +0 bits (shape 14): where its mask is a vector (the vectors' form) Select(m, x, 0) is x & m and
@@ -1107,14 +1108,18 @@ public class GeneratorTests
     // Shape 21: a bool column the step writes once from masks combined, read only in them (Wake), is its bytes in the
     // 512-bit form: loaded and stored as they are, the masks a tree of fused selects of 1 and 0, each comparison in a mask
     // register (the column's read a comparison of its load like any other leaf), the write kept against the loaded bytes.
-    // The other widths keep the masks as vectors (the bool a mask, stored negated). A column read after its write keeps
-    // the masks (and its emitted loops: Echo).
+    // The other widths keep the masks as vectors (the bool a mask, stored negated). A column read after its write
+    // (Echo, shape 26) reads the written bytes: each read after the write a comparison of them, in the trees a fused
+    // select under it. A signed step (G, Steady's) and one of as many unsigned as other comparisons (R, Rage's) keep
+    // Forms1, where a step comparing unsigned lanes mostly takes UnsignedForms1 (shape 26).
     [Test]
     public void ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits()
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, "public struct W8 : IComponent { public bool V; }",
             "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void W(ref W8 w, in B8 b, in C8 c) => w.V = b.V > c.V || w.V && c.V != 0;"
-            + " [ForEach(SimdMode = SimdMode.Require)] static void E(ref W8 w, ref B8 b, in C8 c) { w.V = c.V > 3 && b.V != 5; if (w.V) b.V = 1; } }"),
+            + " [ForEach(SimdMode = SimdMode.Require)] static void E(ref W8 w, ref B8 b, in C8 c) { w.V = c.V > 3 && b.V != 5; if (w.V) b.V = 1; }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void G(ref S8 s, in C8 c) { if (s.V == -1) s.V = -128; else if (s.V < -3) s.V = (sbyte)(s.V + (sbyte)(c.V & 3)); }"
+            + " [ForEach(SimdMode = SimdMode.Require)] static void R(ref B8 m, in C8 f) { if (f.V > m.V) m.V = 2; else if (m.V == 2) m.V = 1; } }"),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"W\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
@@ -1128,7 +1133,22 @@ public class GeneratorTests
             .And.Contain("__c1_0 = LB.Keep<M>(passB, word, i, LB.SelectGreaterThan(__c2_0, __c3_0, __k0, LB.SelectGreaterThan(__c1_0, __k1, LB.SelectEqual(__c3_0, __k1, __k1, __k0), __k1)), __c1_0);")
             .And.Contain("LB.Store(__c1_0, ref e1, i);"), generated);
         Assert.That(vectors, Does.Contain("LB.Store(LSB.As<LB, byte>(-__c1_0), ref e1, i);").And.Not.Contain("SelectGreaterThan"), generated);
-        Assert.That(Part("struct EJob1", "WriteMask"), Does.Not.Contain("Trees").And.Contain("__V512.StoreUnsafe(__V512.As<sbyte, byte>(-__c1_0), ref e1, (nuint)i);"), generated);
+        string echo = Part("struct EJob1", "WriteMask");
+        Assert.That(echo, Does.Contain("__ILaneForms1.Trees").And.Contain("LB.Store(__c1_0, ref e1, i);")
+            .And.Match(@"__c2_0 = LB\.Keep<M>\(passB, word, i, LB\.SelectGreaterThan\(__c1_0, __k\d+, "), generated);
+        // shape 26: a step comparing unsigned lanes in order takes the trees wherever AVX512VL serves the width (its
+        // compares a mask register at every width); one of signed and equality compares (VEX forms) keeps the vectors
+        Assert.That(wake, Does.Contain("LaneKernel.UnsignedForms1<__Lanes, LB, LSB, M>"), generated);
+        Assert.That(echo, Does.Contain("LaneKernel.UnsignedForms1<__Lanes, LB, LSB, M>"), generated);
+        string signed = Part("struct GJob2", "WriteMask");
+        Assert.That(signed, Does.Contain("LaneKernel.Forms1<__Lanes, LB, LSB, M>").And.Contain("LSB.SelectGreaterThan(")
+            .And.Not.Contain("UnsignedForms1"), generated);
+        // one unsigned and one equality comparison (Rage's): as many VEX compares as mask registers, the vectors kept
+        string even = Part("struct RJob3", "WriteMask");
+        Assert.That(even, Does.Contain("LaneKernel.Forms1<__Lanes, LB, LSB, M>").And.Contain("LB.SelectEqual(")
+            .And.Not.Contain("UnsignedForms1"), generated);
+        // shape 26: each form reads its column refs once before its loop, not through the walk's struct each vector
+        Assert.That(even, Does.Contain("ref var e1 = ref this.e1;").And.Contain("ref var e2 = ref this.e2;"), generated);
     }
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of

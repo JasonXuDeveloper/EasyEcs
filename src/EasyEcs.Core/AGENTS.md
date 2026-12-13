@@ -451,9 +451,12 @@ VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.
                                 ILaneWalk8 (a walk over byte and sbyte, ushort and short, double and long lanes) and their
                                 ILaneForms1 / 2 / 8, LaneKernel.Run1 / RunInlined1 / RunMasked1 (and 2, 8: each width's ends at
                                 its vector's rows of that size; a whole masked word walked alone at 512 bits, the others' ends
-                                by WordEnds), Forms1 / 2 / 8, LanesOf (a
+                                by WordEnds), Forms1 / 2 / 8, UnsignedForms1 / 2 (a step comparing unsigned lanes in order mostly:
+                                the Trees form at every width under AVX512VL, shape 26), Passing (a masked word's mask
+                                anded with its passing lanes), LanesOf (a
                                 masked word's passing lanes of any size); ILane's Rows (a word's rows as lanes of T's size),
-                                AddSaturate / SubtractSaturate and the shifts (Kernel.Narrow's operations); new members and
+                                AddSaturate / SubtractSaturate and the shifts (Kernel.Narrow's operations), SubtractWhere*
+                                (a masked subtract under AVX512VL at 256 and 128 bits); new members and
                                 runners beside the 4-byte ones, whose signatures stay (shape 5's lesson); each width walks a
                                 copy of its own, so no column store makes the loop load the column refs again (shape 11)
 VectorLoops/LaneKernel.Folds.cs a reduction's lanes folded by a tree of halves (lane-kernel.md, "Shape 23", "Shape 24"; a
