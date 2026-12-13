@@ -286,6 +286,7 @@ public sealed partial class SystemGenerator
         // Vector512 names the same operations alike, except the square root (Vector.SquareRoot, Vector512.Sqrt).
         string text = MarkBits(loop.Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString(),
             masked ? "(pass >> (int)i)" : null);
+        if (masked) text = SkipByBits(text, $"{vector}.Count");
         var loops = new List<Loop>();
         if (simd.Wide == null || simd.Wide512) loops.Add(new("Loop512", Wide(guard, simd.Wide), Wide(text, simd.Wide)));
         if (simd.Wide == null || simd.Wide128) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
@@ -337,6 +338,28 @@ public sealed partial class SystemGenerator
         }
         return anded ? text.Insert(mark.Groups[1].Index + mark.Groups[1].Length, $" & {passBits}") : text;
     }
+
+    /// <summary>
+    /// A masked word's loop whose passing lanes nothing reads but the skip of a vector without a passing row (a mark that
+    /// takes their bits, <see cref="MarkBits"/>; a step writing nothing else) tests the word's bits of the vector's rows
+    /// instead, <paramref name="count"/> of them from <c>i</c>, and builds no lanes: the lanes were five vector
+    /// instructions a vector (the shift, broadcast, shuffle, and, compare) and the test a <c>vptest</c> on the vector
+    /// ports (MarkNarrow's masked words, lane-kernel.md "Shape 28"). Where a select or an and reads them the vector test
+    /// stays: the word's bits tested before the mask was built measured 4-11 % slower on BattleServer (microarch.md).
+    /// </summary>
+    private static string SkipByBits(string text, string count)
+    {
+        var skip = SkipLine.Match(text);
+        if (!skip.Success || Regex.Matches(text, @"\b__pass\b").Count != 2) return text;
+        var declared = new Regex(@"(?m)^[ \t]*var __pass = [^\n]*\n").Match(text);
+        if (!declared.Success || declared.Index > skip.Index) return text;
+        string test = $"{skip.Groups[1].Value}if (((pass >> (int)i) & (ulong.MaxValue >> (64 - {count}))) == 0) continue;\n";
+        return text.Substring(0, declared.Index) + text.Substring(declared.Index + declared.Length, skip.Index - declared.Index - declared.Length)
+            + test + text.Substring(skip.Index + skip.Length);
+    }
+
+    /// <summary>A masked loop's skip of a vector without a passing row (<see cref="SkipByBits"/>), its indent captured.</summary>
+    private static readonly Regex SkipLine = new(@"(?m)^([ \t]*)if \(__pass == [^\n]*\.Zero\) continue;\n");
 
     /// <summary>Whether <paramref name="text"/> has a <c>|</c> or <c>^</c> outside its parentheses.</summary>
     private static bool OrsAtTop(string text)

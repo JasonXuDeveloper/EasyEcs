@@ -433,7 +433,7 @@ VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/pla
                                 widths, for a float sum's order; a whole run's walks in one NoInlining method per run, the job passed by value,
                                 or inlined into the runner for a small walk (RunInlined / RunFlatInlined: the generator's size rule);
                                 a masked word's walks inlined into the runner's walk over words, a call per word costing as
-                                much as its vectors; each returns the row the method takes from; Lanes: a masked word's
+                                much as its vectors, a whole word, 64 rows, the widest width's walk alone (shape 28); each returns the row the method takes from; Lanes: a masked word's
                                 passing lanes, a vector with none skipped by a scalar test of the word first, AnyRow)
 VectorLoops/LaneKernel.Interleaved.cs  the lane kernel's components of several fields (lane-kernel.md, "Shape 7"):
                                 ILane's Load2-4 / Store2-4 (Interleaved's 4-byte permutes per width, their index vectors
@@ -450,8 +450,8 @@ VectorLoops/LaneKernel.Convert.cs  the lane kernel's integer quotients and conve
 VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.md, "Shape 8"): ILaneWalk1 / ILaneWalk2 /
                                 ILaneWalk8 (a walk over byte and sbyte, ushort and short, double and long lanes) and their
                                 ILaneForms1 / 2 / 8, LaneKernel.Run1 / RunInlined1 / RunMasked1 (and 2, 8: each width's ends at
-                                its vector's rows of that size; a whole masked word walked alone at 512 bits, the others' ends
-                                by WordEnds), Forms1 / 2 / 8, UnsignedForms1 / 2 (a step comparing unsigned lanes in order mostly:
+                                its vector's rows of that size; a whole masked word walked alone at the widest width,
+                                WholeWord1 / 2 / 8, shape 28; the others' ends by WordEnds), Forms1 / 2 / 8, UnsignedForms1 / 2 (a step comparing unsigned lanes in order mostly:
                                 the Trees form at every width under AVX512VL, shape 26), Passing (a masked word's mask
                                 anded with its passing lanes), LanesOf (a
                                 masked word's passing lanes of any size); ILane's Rows (a word's rows as lanes of T's size),

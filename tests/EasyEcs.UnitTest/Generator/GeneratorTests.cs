@@ -1181,6 +1181,14 @@ public class GeneratorTests
         Assert.That(a, Does.Contain("d0.Mark(in entities, (int)i, pass >> (int)i);").And.Contain("d0.Mark(in entities, (int)__at, ulong.MaxValue >> (64 - __n));"), generated);
         // a bool local read only by the mark is written into it as a mask local is
         Assert.That(k, Does.Not.Contain("var __l0").And.Contain(" & (pass >> (int)i));"), generated);
+        // shape 28: where the mark takes the passing lanes' bits nothing reads the lanes, so a vector without a passing row
+        // is skipped by the word's bits, no lanes built; a select reading them keeps the vector test (L writes b on every row
+        // that passes)
+        foreach (string job in new[] { m, a, k })
+            Assert.That(job, Does.Contain("if (((pass >> (int)i) & (ulong.MaxValue >> (64 - __V512_byte.Count))) == 0) continue;")
+                .And.Contain("if (((pass >> (int)i) & (ulong.MaxValue >> (64 - __Vec_byte.Count))) == 0) continue;")
+                .And.Not.Contain("var __pass = ").And.Not.Contain("__pass =="), generated);
+        Assert.That(l, Does.Contain("if (__pass == "), generated);
     }
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of

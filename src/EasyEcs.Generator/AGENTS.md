@@ -333,7 +333,8 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       locals (Locals counts them), else each in an AggressiveInlining method of the job (D135);
                                       MarkBits: a structural change's mask written into its ballot (a mask or bool local read
                                       only there), a masked word's passing lanes anded as bits after it (`pass >> i`), so
-                                      the mask stays a k register with AVX-512;
+                                      the mask stays a k register with AVX-512; SkipByBits: a masked loop whose passing lanes
+                                      only its skip reads tests the word's bits of the vector's rows (`(pass >> i) & lanes`);
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
@@ -346,8 +347,7 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       BoolBytes: a bool column written once from masks combined is its bytes in the 512-bit
                                       form, the masks a select of 1 and 0 the trees take, a read after the write the written
                                       bytes' comparison; MasksInTheirLanes: a mask local only casts back to its lanes read
-                                      kept in those lanes, the casts dropped (CastOperations: the masked words' count
-                                      with them); KeptSelects: a kept select of the vectors' form
+                                      kept in those lanes, the casts dropped; KeptSelects: a kept select of the vectors' form
                                       under LaneKernel.Passing; MostlyUnsigned: the steps walking UnsignedForms; a
                                       Maybe<T>'s presence as SelectPassing / AddWherePassing, its lanes and column fields of
                                       __Lanes), WalkText the walk around it (the uniforms and
@@ -516,8 +516,7 @@ method's body produced, so no symbol is bound again. A job is flat when:
   `Select(m, 1, 0)` for the trees, its own read a comparison of its load, the write kept against the loaded bytes; as
   a mask its old value and its negated store kept a vector, each comparison `vpmovm2b`, shape 21; a read after the
   write, before the store, a comparison of the written bytes, shape 26: Echo); a mask local cast to another lane type
-  only to be cast back (`MasksInTheirLanes`) stays in its lanes, the casts dropped (the masked words' rule below still
-  counts them: `CastOperations`), and in the vectors' form a kept select of
+  only to be cast back (`MasksInTheirLanes`) stays in its lanes, the casts dropped, and in the vectors' form a kept select of
   narrow lanes, `Keep(pass, Select(m, a, old), old)`, is `Select(LaneKernel.Passing(pass, m), a, old)` (`KeptSelects`:
   one and where Keep blended again; Steady's and Echo's masked words, shape 26); a 1- or 2-byte step comparing
   unsigned lanes in order more often than otherwise (`MostlyUnsigned`, each comparison once) walks
@@ -606,7 +605,6 @@ Masked words take the same step when their text (`MaskedBody`) is the whole run'
 argument lists, `LUS.As<LS, short>(x)`; over 4-byte lanes a kept cast keeps the masked loops: Grade's masked walk
 spilled under SSE, 1.14-1.18x) and its `Keep` operations do not move the whole run's walk past
 `InlinedWalkOperations` (the whole run walks the masked step: Cool's, 17 operations against 16, cost the inlined walk a
-call per run), counted too with the casts `MasksInTheirLanes` drops (`CastOperations`: dropped, they took Rage's masked
-words onto the kernel, 1.08-1.14x faster at 512 bits but 1.06-1.13x slower at 256, shape 26); otherwise, and for a
+call per run; Rage's masked words take the kernel since a whole word walks the widest width alone, shape 28); otherwise, and for a
 flat loop of several fields (whose masked words
 deinterleave), they keep their loops. The rule of what becomes a vector loop at all is audit-vector-loops'.
