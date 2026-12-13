@@ -369,12 +369,13 @@ public static partial class LaneKernel
     }
 
     /// <summary>
-    /// The walk of 1-byte lanes whose step compares unsigned lanes in order: the <c>Trees</c> form at 512 bits and, under
-    /// AVX512VL, at 256 and 128 bits too. x64 has no VEX compare of unsigned bytes or shorts, so with AVX512VL such a
-    /// comparison is a mask register at every width, and the <c>Vectors</c> form made each a vector (<c>vpmovm2b</c>);
-    /// signed and equality compares have VEX forms into vectors, under which a tree's blend is a <c>vpblendvb</c> more
-    /// (Steady, 1.09-1.12x at 256 bits), so those steps keep <see cref="Forms1{TJob, LB, LSB, M}"/> (lane-kernel.md,
-    /// "Shape 26"). The test is the intrinsic itself, which the importer folds, so the form not taken is never imported.
+    /// The walk of 1-byte lanes whose step compares unsigned lanes in order more often than otherwise: the <c>Trees</c>
+    /// form at 512 bits and, under AVX512VL, at 256 and 128 bits too. x64 has no VEX compare of unsigned bytes or shorts,
+    /// so with AVX512VL such a comparison is a mask register at every width, and the <c>Vectors</c> form made each a vector
+    /// (<c>vpmovm2b</c>); signed and equality compares have VEX forms into vectors, under which a tree's blend is a
+    /// <c>vpblendvb</c> (Steady 1.09-1.14x, Rage 1.05-1.08x at 256 bits), so those steps keep
+    /// <see cref="Forms1{TJob, LB, LSB, M}"/> (lane-kernel.md, "Shape 26"). The test is the intrinsic itself, which the
+    /// importer folds, so the form not taken is never imported.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void UnsignedForms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
