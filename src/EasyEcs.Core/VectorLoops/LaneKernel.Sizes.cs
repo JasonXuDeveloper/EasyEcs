@@ -240,12 +240,13 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked1<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk1, allows ref struct
     {
-        // a whole word is whole 512-bit vectors: their walk alone, no width's ends computed or checked (WordEnds); the
-        // other widths' copy is made after it, so its fields are not stored to the frame on the whole word's path too
-        if (Vector512.IsHardwareAccelerated && rows == 64)
+        // a whole word is whole vectors at every width: the widest's walk alone, no width's ends computed or checked
+        // (WordEnds, WholeWord1); the other widths' copy is made after it, so its fields are not stored to the frame on
+        // the whole word's path too
+        if (rows == 64 && Vector128.IsHardwareAccelerated)
         {
             var walk = job;
-            walk.Walk<Lane512<byte>, Lane512<sbyte>, PassingRows>(0, 64, pass);
+            WholeWord1(ref walk, pass);
             return 64;
         }
         var copy = job;
@@ -278,10 +279,10 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked2<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk2, allows ref struct
     {
-        if (Vector512.IsHardwareAccelerated && rows == 64)
+        if (rows == 64 && Vector128.IsHardwareAccelerated)
         {
             var walk = job;
-            walk.Walk<Lane512<ushort>, Lane512<short>, PassingRows>(0, 64, pass);
+            WholeWord2(ref walk, pass);
             return 64;
         }
         var copy = job;
@@ -314,10 +315,10 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked8<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk8, allows ref struct
     {
-        if (Vector512.IsHardwareAccelerated && rows == 64)
+        if (rows == 64 && Vector128.IsHardwareAccelerated)
         {
             var walk = job;
-            walk.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass);
+            WholeWord8(ref walk, pass);
             return 64;
         }
         var copy = job;
@@ -417,9 +418,41 @@ public static partial class LaneKernel
     }
 
     /// <summary>
+    /// A whole masked word, 64 rows, of 1-byte lanes: whole vectors at every width, so the widest width's walk alone (one
+    /// vector at 512 bits, two at 256, four at 128). Through <see cref="WordEnds"/> a word at 256 bits computed the three
+    /// widths' ends, broadcast the 128-bit walk's constants and checked its loop and the rows after it, every word (Rage's
+    /// masked words 1.06-1.13x the emitted loops at 256 bits; lane-kernel.md, "Shape 28").
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WholeWord1<TJob>(ref TJob walk, ulong pass) where TJob : struct, ILaneWalk1, allows ref struct
+    {
+        if (Vector512.IsHardwareAccelerated) walk.Walk<Lane512<byte>, Lane512<sbyte>, PassingRows>(0, 64, pass);
+        else if (Vector256.IsHardwareAccelerated) walk.Walk<Lane256<byte>, Lane256<sbyte>, PassingRows>(0, 64, pass);
+        else walk.Walk<Lane128<byte>, Lane128<sbyte>, PassingRows>(0, 64, pass);
+    }
+
+    /// <summary><see cref="WholeWord1{TJob}"/> of 2-byte lanes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WholeWord2<TJob>(ref TJob walk, ulong pass) where TJob : struct, ILaneWalk2, allows ref struct
+    {
+        if (Vector512.IsHardwareAccelerated) walk.Walk<Lane512<ushort>, Lane512<short>, PassingRows>(0, 64, pass);
+        else if (Vector256.IsHardwareAccelerated) walk.Walk<Lane256<ushort>, Lane256<short>, PassingRows>(0, 64, pass);
+        else walk.Walk<Lane128<ushort>, Lane128<short>, PassingRows>(0, 64, pass);
+    }
+
+    /// <summary><see cref="WholeWord1{TJob}"/> of 8-byte lanes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WholeWord8<TJob>(ref TJob walk, ulong pass) where TJob : struct, ILaneWalk8, allows ref struct
+    {
+        if (Vector512.IsHardwareAccelerated) walk.Walk<Lane512<double>, Lane512<long>, PassingRows>(0, 64, pass);
+        else if (Vector256.IsHardwareAccelerated) walk.Walk<Lane256<double>, Lane256<long>, PassingRows>(0, 64, pass);
+        else walk.Walk<Lane128<double>, Lane128<long>, PassingRows>(0, 64, pass);
+    }
+
+    /// <summary>
     /// A masked word's ends at each width, its 512-bit vector <paramref name="perVector"/> rows (a power of two). A whole
-    /// word, 64 rows, never comes here: at 512 bits it is whole vectors at every lane size, and the RunMasked runners walk
-    /// it alone. Computing the three widths' ends cost 17 instructions a word where the emitted loop's guard is 5, and the
+    /// word, 64 rows, never comes here: it is whole vectors at every width and lane size, and the RunMasked runners walk
+    /// it alone (<see cref="WholeWord1{TJob}"/>). Computing the three widths' ends cost 17 instructions a word where the emitted loop's guard is 5, and the
     /// 256 and 128-bit checks after the walk 5 more (MaskedNarrow's masked words, a step of one saturating sum: 1.04-1.08x
     /// slower until both went, lane-kernel.md "Shape 8").
     /// </summary>
