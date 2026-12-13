@@ -487,6 +487,16 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint RunMasked<TJob>(ref TJob job, ulong pass, nint rows) where TJob : struct, ILaneWalk4, allows ref struct
     {
+        if (rows == 64 && Vector128.IsHardwareAccelerated)
+        {
+            // a whole word is whole vectors at every width: the widest's walk alone, no ends computed or checked
+            // (lane-kernel.md, "Shape 28"; RunMasked1's form)
+            var walk = job;
+            if (Vector512.IsHardwareAccelerated) walk.Walk<Lane512<float>, Lane512<int>, Lane512<long>, PassingRows>(0, 64, pass);
+            else if (Vector256.IsHardwareAccelerated) walk.Walk<Lane256<float>, Lane256<int>, Lane256<long>, PassingRows>(0, 64, pass);
+            else walk.Walk<Lane128<float>, Lane128<int>, Lane128<long>, PassingRows>(0, 64, pass);
+            return 64;
+        }
         nint e512 = Vector512.IsHardwareAccelerated && rows >= 16 ? rows & ~(nint)15 : 0;
         nint e256 = Vector256.IsHardwareAccelerated && rows - e512 >= 8 ? rows - ((rows - e512) & 7) : e512;
         nint e128 = Vector128.IsHardwareAccelerated && rows - e256 >= 4 ? rows - ((rows - e256) & 3) : e256;
