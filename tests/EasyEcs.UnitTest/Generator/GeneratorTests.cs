@@ -1136,6 +1136,10 @@ public class GeneratorTests
         string echo = Part("struct EJob1", "WriteMask");
         Assert.That(echo, Does.Contain("__ILaneForms1.Trees").And.Contain("LB.Store(__c1_0, ref e1, i);")
             .And.Match(@"__c2_0 = LB\.Keep<M>\(passB, word, i, LB\.SelectGreaterThan\(__c1_0, __k\d+, "), generated);
+        // shape 27: the bool's one and the ++'s one are one constant, spelled as a narrow literal (two registers of 01h before)
+        Assert.That(echo, Does.Contain("LB.Create((byte)1)").And.Not.Contain("LB.Create(1)"), generated);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(echo.Substring(0, echo.IndexOf("__ILaneForms1.Vectors", System.StringComparison.Ordinal)),
+            @"= LB\.Create\(\(byte\)1\);").Count, Is.EqualTo(1), generated);
         // shape 26: a step comparing unsigned lanes in order takes the trees wherever AVX512VL serves the width (its
         // compares a mask register at every width); one of signed and equality compares (VEX forms) keeps the vectors
         Assert.That(wake, Does.Contain("LaneKernel.UnsignedForms1<__Lanes, LB, LSB, M>"), generated);
@@ -1149,6 +1153,34 @@ public class GeneratorTests
             .And.Not.Contain("UnsignedForms1"), generated);
         // shape 26: each form reads its column refs once before its loop, not through the walk's struct each vector
         Assert.That(even, Does.Contain("ref var e1 = ref this.e1;").And.Contain("ref var e2 = ref this.e2;"), generated);
+    }
+
+    // Shape 27: a change's mark takes its mask in the ballot's own expression (a mask local read only there written into
+    // it, a masked word's passing lanes anded as the word's bits after it), so with AVX-512 the mask register is the bits;
+    // a mask whose inputs are written between its line and the mark stays a local, and a change on every row marks the
+    // word's bits alone.
+    [Test]
+    public void AMarksMaskIsInItsBallot()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, "public struct T8 : IComponent { }",
+            "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require), Without<T8>] static void M(Entity e, in B8 b, in C8 c) { if (b.V > 250 && c.V < 128) e.Set(new T8()); }"
+            + " [ForEach(SimdMode = SimdMode.Require), Without<T8>] static void L(Entity e, ref B8 b) { bool hit = b.V > 9; b.V = 0; if (hit) e.Set(new T8()); }"
+            + " [ForEach(SimdMode = SimdMode.Require), Without<T8>] static void A(Entity e, in B8 b) => e.Set(new T8());"
+            + " [ForEach(SimdMode = SimdMode.Require), Without<T8>] static void K(Entity e, in B8 b) { bool hit = b.V > 9; if (hit) e.Set(new T8()); } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"M\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        string Part(string from, string to) => generated.Substring(generated.IndexOf(from, System.StringComparison.Ordinal)) is var rest
+            ? rest.Substring(0, rest.IndexOf(to, System.StringComparison.Ordinal)) : "";
+        string m = Part("struct MJob0 ", "WriteMask"), l = Part("struct LJob1 ", "WriteMask"), a = Part("struct AJob2 ", "WriteMask"), k = Part("struct KJob3 ", "WriteMask");
+        Assert.That(m, Does.Contain("d0.Mark(in entities, (int)i, __Lanes.Ballot(__V512.As<byte, sbyte>(__V512.LessThan<byte>(__u1, __c1_0)) & __V512.As<byte, sbyte>(__V512.LessThan<byte>(__c2_0, __u2))) & (pass >> (int)i));")
+            .And.Contain("d0.Mark(in entities, (int)i, __Lanes.Ballot(__V512.As<byte, sbyte>(__V512.LessThan<byte>(__u1, __c1_0)) & __V512.As<byte, sbyte>(__V512.LessThan<byte>(__c2_0, __u2))));")
+            .And.Contain(" & (pass >> (int)__at));").And.Contain(" & (ulong.MaxValue >> (64 - __n)));")
+            .And.Not.Contain("var __l0").And.Not.Contain("var __d0").And.Not.Contain("Lanes8(ulong.MaxValue"), generated);
+        Assert.That(l, Does.Contain("var __l0 = ").And.Contain("Ballot(__l0)"), generated);
+        Assert.That(a, Does.Contain("d0.Mark(in entities, (int)i, pass >> (int)i);").And.Contain("d0.Mark(in entities, (int)__at, ulong.MaxValue >> (64 - __n));"), generated);
+        // a bool local read only by the mark is written into it as a mask local is
+        Assert.That(k, Does.Not.Contain("var __l0").And.Contain(" & (pass >> (int)i));"), generated);
     }
 
     // Shape 25: a masked word's rows after its last whole vector run the method out of line (__Rest, from the first of
