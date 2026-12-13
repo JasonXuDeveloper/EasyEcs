@@ -284,7 +284,8 @@ public sealed partial class SystemGenerator
         if (!masked && !simd.Gathers) Constants(loop);
         // Only the tokens are replaced: setup lines name user types (in Vector3 wind, in Vector<float> bias) as written.
         // Vector512 names the same operations alike, except the square root (Vector.SquareRoot, Vector512.Sqrt).
-        string text = loop.Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString();
+        string text = MarkBits(loop.Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString(),
+            masked ? "(pass >> (int)i)" : null);
         var loops = new List<Loop>();
         if (simd.Wide == null || simd.Wide512) loops.Add(new("Loop512", Wide(guard, simd.Wide), Wide(text, simd.Wide)));
         if (simd.Wide == null || simd.Wide128) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
@@ -292,6 +293,69 @@ public sealed partial class SystemGenerator
         if (simd.VectorTail) loops.Add(TailLoop(simd, components, masked, split));
         return loops;
     }
+
+    /// <summary>
+    /// The rows a change marks (<c>d0.Mark(in entities, row, Lanes.Ballot(m))</c>) with their mask in the ballot's own
+    /// expression: a mask local read only there (<c>var __m0 = a &amp; b;</c>) written into it, and a masked word's
+    /// passing lanes (<c>__pass &amp; m</c>) anded as bits after it, <paramref name="passBits"/> (the word's rows from the
+    /// vector's first, or the copied rows of a run's last vector), which are those lanes' bits: Ballot's bits above its
+    /// lanes are zero. Through a local the mask was a vector, so with AVX-512 the compares and their <c>kandq</c> left their
+    /// mask register (<c>vpmovm2b</c>) to be read back (<c>vpmovb2m</c>) for the ballot, and a masked word anded its
+    /// passing lanes' vector first; in the ballot's expression the mask register is the bits (<c>kmovq</c>), and anded
+    /// with the word's bits in a general register (MarkNarrow, lane-kernel.md "Shape 27"). A local is written in only when
+    /// nothing between its line and the mark writes what it reads. <paramref name="passBits"/> null: a whole vector.
+    /// </summary>
+    private static string MarkBits(string text, string? passBits)
+    {
+        var mark = MarkCall.Match(text);
+        if (!mark.Success) return text;
+        // the ballot's argument as it stands, written back into the text after each step
+        string Put(string arg) => text.Substring(0, mark.Groups[2].Index) + arg + text.Substring(mark.Groups[2].Index + mark.Groups[2].Length);
+        bool anded = false;
+        while (true)
+        {
+            string arg = Bare(mark.Groups[2].Value);
+            if (passBits != null && !anded && arg == "__pass")
+                return text.Substring(0, mark.Groups[1].Index) + passBits + text.Substring(mark.Groups[1].Index + mark.Groups[1].Length);
+            // `__pass & a | b` is `(__pass & a) | b`: the pass is taken off only when it ands the whole rest
+            if (passBits != null && !anded && arg.StartsWith("__pass & ", System.StringComparison.Ordinal) && !OrsAtTop(arg))
+            {
+                text = Put(arg.Substring("__pass & ".Length));
+                anded = true;
+            }
+            else
+            {
+                if (!MarkedLocal.IsMatch(arg)) break;
+                var declared = new Regex($@"(?m)^[ \t]*var {arg} = ([^\n]*);\n").Match(text);
+                if (!declared.Success || declared.Index > mark.Index || Regex.Matches(text, $@"\b{arg}\b").Count != 2) break;
+                string value = declared.Groups[1].Value, between = text.Substring(declared.Index + declared.Length, mark.Index - declared.Index - declared.Length);
+                if (Regex.Matches(value, @"\b__\w+\b").Cast<Match>().Any(n => Regex.IsMatch(between, $@"\b{n.Value}\s*[|&^+\-*/]?=(?!=)"))) break;
+                text = Put(value).Remove(declared.Index, declared.Length);
+            }
+            mark = MarkCall.Match(text);
+            if (!mark.Success) return text; // not reached: each step keeps the ballot's parentheses balanced
+        }
+        return anded ? text.Insert(mark.Groups[1].Index + mark.Groups[1].Length, $" & {passBits}") : text;
+    }
+
+    /// <summary>Whether <paramref name="text"/> has a <c>|</c> or <c>^</c> outside its parentheses.</summary>
+    private static bool OrsAtTop(string text)
+    {
+        int depth = 0;
+        foreach (char c in text)
+        {
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (depth == 0 && (c == '|' || c == '^')) return true;
+        }
+        return false;
+    }
+
+    /// <summary>A change's mark (<see cref="MarkBits"/>): its ballot, and the ballot's argument.</summary>
+    private static readonly Regex MarkCall = new(@"d0\.Mark\(in entities, [^,]+, (global::EasyEcs\.Lanes\.Ballot\(((?>[^()]+|\((?<o>)|\)(?<-o>))*(?(o)(?!)))\))\);");
+
+    /// <summary>A mask local of a method's loop (<c>__m0</c>, <c>__d0</c>, a bool local <c>__l0</c>), which <see cref="MarkBits"/> writes into the ballot.</summary>
+    private static readonly Regex MarkedLocal = new(@"^__[mdl]\d+$");
 
     /// <summary>
     /// Before the loop over whole vectors of a method whose reductions carry a floating-point chain
@@ -457,7 +521,10 @@ public sealed partial class SystemGenerator
         foreach (var line in (simd.MaskedBody + simd.MaskedStores + simd.Fold).Split('\n')) if (line.Length > 0) tail.Append(line).Append('\n');
         foreach (int k in simd.Written) tail.Append($"{interleaved}.StoreTail(ref {unsafeType}.Add(ref r{k}, __at), __n);\n");
         if (!split) tail.Append("i = rows;\n");
-        return new("Tail", "i < rows", Kernel.Selects(Lines(tail.ToString(), Kernel.MarkNarrow, Kernel.Mark512)).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
+        // the passing lanes no line reads once the mark takes their bits (MarkBits): not declared
+        string text = MarkBits(tail.ToString(), masked ? "(pass >> (int)__at)" : "(ulong.MaxValue >> (64 - __n))");
+        if (Regex.Matches(text, @"\b__pass\b").Count == 1) text = Regex.Replace(text, @"(?m)^var __pass = [^\n]*\n", "");
+        return new("Tail", "i < rows", Kernel.Selects(Lines(text, Kernel.MarkNarrow, Kernel.Mark512)).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
             .Replace(Kernel.LanesForm, "").ToString(), Tail: true);
     }
 
