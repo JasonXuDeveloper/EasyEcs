@@ -205,6 +205,7 @@ public ref struct ScalarRules
 public record struct Grit(byte Value) : IComponent;
 public record struct Fuse(byte Value) : IComponent;
 public struct Shaken : IComponent;
+public struct Cracked : IComponent;
 
 /// <summary>A tag set under a condition of byte lanes: rows marked in every word (Interleaved.Lanes8, Lanes.Ballot).</summary>
 public static class NarrowMarks
@@ -232,6 +233,38 @@ public static class NarrowMarks
     internal static void FizzleScalar(Entity e, ref Grit g)
     {
         if (--g.Value == 0 || g.Value++ == 100) e.Set(new Shaken());
+    }
+
+    // The mark's mask read after its input is written (it stays a local of the loop: shape 27, MarkBits).
+    [ForEach(SimdMode = SimdMode.Require), Without<Cracked>]
+    internal static void Crack(Entity e, ref Grit g, in Fuse f)
+    {
+        bool hit = g.Value > 9 && f.Value != 3;
+        g.Value = f.Value;
+        if (hit) e.Set(new Cracked());
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), Without<Cracked>]
+    internal static void CrackScalar(Entity e, ref Grit g, in Fuse f)
+    {
+        bool hit = g.Value > 9 && f.Value != 3;
+        g.Value = f.Value;
+        if (hit) e.Set(new Cracked());
+    }
+
+    // A change on every row: the mark is the word's bits alone.
+    [ForEach(SimdMode = SimdMode.Require), With<Shaken>, Without<Cracked>]
+    internal static void Settle(Entity e, ref Grit g)
+    {
+        g.Value++;
+        e.Set(new Cracked());
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), With<Shaken>, Without<Cracked>]
+    internal static void SettleScalar(Entity e, ref Grit g)
+    {
+        g.Value++;
+        e.Set(new Cracked());
     }
 }
 
@@ -420,6 +453,59 @@ public class StructuralLoopTests
                 Assert.That(a[i].Has<Shaken>(), Is.EqualTo(b[i].Has<Shaken>()), $"row {i}, round {round}");
                 Assert.That(a[i].Read<Grit>(), Is.EqualTo(b[i].Read<Grit>()), $"row {i}, round {round}");
             }
+        }
+    }
+
+    /// <summary>
+    /// The marks of byte lanes with their mask in the ballot (lane-kernel.md, "Shape 27"): a mask of two compares, one
+    /// whose input is written before the mark, and a change on every row, in tables with presence holes and tails of
+    /// every length: the marked rows are the method's, row for row.
+    /// </summary>
+    [TestCase(1, 1)]
+    [TestCase(63, 2)]
+    [TestCase(64, 3)]
+    [TestCase(65, 4)]
+    [TestCase(130, 5)]
+    [TestCase(1000 + 21, 6)]
+    public void MarksWithTheirMaskInTheBallotAreTheMethods(int count, int seed)
+    {
+        var a = new Entity[count];
+        var b = new Entity[count];
+        using var vector = new World();
+        using var scalar = new World();
+        var random = new Random(seed);
+        for (int i = 0; i < count; i++)
+        {
+            var (g, f) = (new Grit((byte)random.Next(256)), new Fuse((byte)random.Next(8)));
+            a[i] = vector.CreateEntity(g, f);
+            b[i] = scalar.CreateEntity(g, f);
+            if (i % 7 == 3) // presence holes: masked words
+            {
+                a[i].Remove<Fuse>();
+                b[i].Remove<Fuse>();
+            }
+        }
+        NarrowMarks.Quake(vector);
+        NarrowMarks.QuakeScalar(scalar);
+        NarrowMarks.Crack(vector);
+        NarrowMarks.CrackScalar(scalar);
+        for (int i = 0; i < count; i++)
+        {
+            Assert.That(a[i].Has<Cracked>(), Is.EqualTo(b[i].Has<Cracked>()), $"row {i}");
+            Assert.That(a[i].Read<Grit>(), Is.EqualTo(b[i].Read<Grit>()), $"row {i}");
+        }
+        for (int i = 0; i < count; i++)
+            if (i % 3 == 0 && a[i].Has<Cracked>()) // Settle's rows: Shaken without Cracked, in holes again
+            {
+                a[i].Remove<Cracked>();
+                b[i].Remove<Cracked>();
+            }
+        NarrowMarks.Settle(vector);
+        NarrowMarks.SettleScalar(scalar);
+        for (int i = 0; i < count; i++)
+        {
+            Assert.That(a[i].Has<Cracked>(), Is.EqualTo(b[i].Has<Cracked>()), $"row {i}, settled");
+            Assert.That(a[i].Has<Shaken>(), Is.EqualTo(b[i].Has<Shaken>()), $"row {i}, settled");
         }
     }
 
