@@ -1307,6 +1307,10 @@ public class GeneratorTests
         // one fold per pass (the halo read in place and the texture's: two passes in the text)
         Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, @"\+ __a3q_0c\)").Count,
             Is.EqualTo(System.Text.RegularExpressions.Regex.Matches(generated, @"__res0\.Write\(\) =").Count), generated);
+        // Top (a short of byte lanes, two halves) is one tree of both halves' Max: a fold per half took a job of three
+        // widths to the JIT's 512 locals, the folds past it calls (TileTally under SSE; lane-kernel.md, "Shape 29")
+        Assert.That(generated, Does.Contain("x3.Value.Top = __Math.Max(x3.Value.Top, __LaneKernel.MaxAcross(__V128.Max(__a3q_1_0, __a3q_1_1)));")
+            .And.Not.Contain("__LaneKernel.MaxAcross(__a3q_1_0)"), generated);
     }
 
     // FloatMode.Fast: the vector approximations of .NET (Vector.Sin, Vector512.Sin) in both loops; degrees to radians as
