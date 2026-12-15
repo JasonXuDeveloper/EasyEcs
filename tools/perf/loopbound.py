@@ -178,9 +178,17 @@ def job(header):
 def loops(listing, register):
     """(job, kind, body lines, calls) of every innermost loop using the register class, one per distinct body."""
     text = open(listing, encoding="utf-8", errors="replace").read()
+    torn = 0
     for method in re.split(r"^; Assembly listing for method ", text, flags=re.M)[1:]:
         header = method.split("\n", 1)[0]
         if not re.search(r"\((Tier1|FullOpts|Tier1-OSR)\)", header):
+            continue
+        # The JIT's threads (the program's, the tiering worker's) write their listings into one file at once, so a
+        # method's text can hold another's lines (a second prolog, a second "; ... code" kind) or lose its end: a loop
+        # read from it mixes two methods. Such a method is skipped.
+        if "; Total bytes of code" not in method or len(re.findall(r"^G_M\d+_IG01:", method, re.M)) != 1 \
+                or len(re.findall(r"^; (?:Instrumented )?(?:Tier0|Tier1|Tier1-OSR|FullOpts|MinOpts) code", method, re.M)) > 1:
+            torn += 1
             continue
         lines = method.split("\n")
         labels = {m.group(1): i for i, l in enumerate(lines) if (m := LABEL.match(l))}
@@ -202,6 +210,8 @@ def loops(listing, register):
             shifts = any(c.startswith(("shrx", "shr ")) for c in body)
             masked = shifts and any(c.startswith(("kortest", "shlx", "shl ")) for c in body)
             yield job(header), "masked" if masked else "whole", body, calls
+    if torn:
+        print(f"{listing}: {torn} optimized methods skipped, their text torn by another thread's listing", file=sys.stderr)
 
 
 def main():
