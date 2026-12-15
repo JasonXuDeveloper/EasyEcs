@@ -359,17 +359,6 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool MaskRegisters<T>() => Unsafe.SizeOf<T>() <= 2 ? Avx512BW.VL.IsSupported : Avx512F.VL.IsSupported;
 
-    /// <summary>
-    /// Whether <c>Lane256</c> / <c>Lane128</c>'s selects (Select, SelectGreaterThan, SelectEqual, AddWhere*) are one
-    /// variable blend by each lane's top bits, VPBLENDVB / VBLENDVPS / VBLENDVPD: AVX2 without AVX512VL. The JIT writes
-    /// ConditionalSelect as a blend only under a comparison it sees in the call; a comparison two selects share, CSE'd
-    /// into a local, or a mask through a lane struct, was and, andn, or, three uops (lane-kernel.md, "Shape 29"). With
-    /// AVX512VL a select is one vpternlogd or a blend under a mask register; without AVX SSE4.1's blends pin their mask to
-    /// XMM0 (package E).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] // a JIT-time constant once inlined; as a property the inliner's budget left it a call in large runners
-    internal static bool Blends() => Avx2.IsSupported && !Avx512F.VL.IsSupported;
-
     /// <summary>The walk of 1-byte lanes in its two forms, picked by width (<see cref="Forms{TJob, LF, LI, LL, M}"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Forms1<TJob, LB, LSB, M>(ref TJob job, nint i, nint end, ulong word) where TJob : struct, ILaneForms1, allows ref struct
