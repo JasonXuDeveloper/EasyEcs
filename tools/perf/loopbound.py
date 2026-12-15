@@ -136,10 +136,11 @@ LABEL = re.compile(r"^(G_M\d+_IG\d+):")
 JUMP = re.compile(r"^\s+(j\w+)\s+(?:SHORT\s+)?(G_M\d+_IG\d+)")
 
 
-# The JIT names an AVX-512 integer compare's predicate (imm8 0-7: eq, lt, le, false, neq, nlt, nle, true) as
-# vpcmp{eq,lt,le,false,ne,ge,gt,true}{u}{b,w,d,q}; LLVM's assembler takes eq / lt / le / neq / nlt / nle as aliases
-# but not gt, ge, false or true (an error, so llvm-mca printed no row for the loop). The same uops whatever the predicate.
-PREDICATES = {"false": 3, "ge": 5, "gt": 6, "true": 7}
+# The JIT spells an AVX-512 integer compare by its predicate, vpcmp{eq,lt,le,...}{u}{b,w,d,q}; LLVM's assembler takes eq,
+# lt, le, neq, nlt and nle but not gt, ge, false or true (an error, so llvm-mca printed no row for the loop). The JIT's
+# "false" is its not-equal compare (a ~Equals of byte lanes, Lane256 under AVX512VL), written with neq's immediate. The
+# same uops whatever the predicate.
+PREDICATES = {"false": 4, "ge": 5, "gt": 6, "true": 7}
 COMPARE = re.compile(r"^(\s*)vpcmp(false|ge|gt|true)(u?)([bwdq])\s+(k\d)(\s*\{k\d\})?,\s*(.*)$")
 
 
