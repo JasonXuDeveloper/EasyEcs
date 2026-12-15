@@ -367,7 +367,8 @@ public static partial class LaneKernel
     /// AVX512VL a select is one vpternlogd or a blend under a mask register; without AVX SSE4.1's blends pin their mask to
     /// XMM0 (package E).
     /// </summary>
-    internal static bool Blends => Avx2.IsSupported && !Avx512F.VL.IsSupported;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // a JIT-time constant once inlined; as a property the inliner's budget left it a call in large runners
+    internal static bool Blends() => Avx2.IsSupported && !Avx512F.VL.IsSupported;
 
     /// <summary>The walk of 1-byte lanes in its two forms, picked by width (<see cref="Forms{TJob, LF, LI, LL, M}"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
