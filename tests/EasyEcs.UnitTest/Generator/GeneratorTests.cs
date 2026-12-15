@@ -1347,12 +1347,13 @@ public class GeneratorTests
     // Kernel.Switches.cs: a switch expression as selects from the last arm up, each arm's mask (its guard and-ed in, read
     // under the lanes no arm above took) held once; a switch statement's sections as masked writes. Both walk the lane
     // kernel, each mask a tree of selects under one comparison at 512 bits, the masks as vectors at the other widths
-    // (shape 6; lane-kernel.md): a guard and-ed in is a select inside its arm's, the default first and a label of two
-    // values (an |) two selects; a masked word keeps the select by its passing lanes.
+    // (shape 6; lane-kernel.md): a guard and-ed in is a select inside its arm's, the default first, and a label of two
+    // values (an | of two equalities) one select under either (SelectEqualEither: korw and one blend, shape 29); a masked
+    // word keeps the select by its passing lanes.
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V = h.V switch { < 0 => 0, > 10 when f.V > 1 => 1, _ => f.V };",
         "__c1_0 = LF.Keep<M>(passF, word, i, LF.SelectGreaterThan(__k0, __c2_0, __k0, LF.SelectGreaterThan(__c2_0, __k1, LF.SelectGreaterThan(__c1_0, __k2, __k2, __c1_0), __c1_0)), __c1_0);")]
     [TestCase("[ForEach] static void A(ref P p, in Q q) { switch (q.V) { default: p.V++; break; case 1: case 2: p.V = 0; break; } }",
-        "__c1_0 = LI.Keep<M>(pass, word, i, LI.SelectEqual(__c2_0, __k0, __k1, LI.SelectEqual(__c2_0, __k2, __k1, __c1_0 + __k0)), __c1_0);",
+        "__c1_0 = LI.Keep<M>(pass, word, i, LI.SelectEqualEither(__c2_0, __k0, __c2_0, __k1, __k2, __c1_0 + __k0), __c1_0);",
         "__LaneKernel.Forms<__Lanes, LF, LI, LL, M>(ref this, i, end, word);")]
     public void ASwitchIsMasksOfItsArms(string method, params string[] lines)
     {
