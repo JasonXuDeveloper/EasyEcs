@@ -509,7 +509,9 @@ method's body produced, so no symbol is bound again. A job is flat when:
   constant written in the call stays a load in the loop), a float square root, and a comparison left as a value (a
   count's `acc - mask`); masks combined with `& | ~` (comparisons, mask locals written into it, a masked word's
   `__pass`) and selected under: at 512 bits a tree of those selects (`SelectTrees`: `Select(f & g, x, y)` is
-  `Select(f, Select(g, x, y), y)`, `|` and `~` alike, a value named twice computed once first, `var __s0 = ...;`), each
+  `Select(f, Select(g, x, y), y)`, `|` and `~` alike, a value named twice computed once first, `var __s0 = ...;`; an
+  `|` of two equalities of the select's lanes one select under either, `SelectEqualEither`: `korw` and one blend, shape
+  29), each
   comparison in a mask register where a mask combined through a lane struct is a vector (`vpmovm2d`, `vpord`,
   `vpternlogd`); a bool column the step writes once from masks combined and reads only in them (Wake's `alert = fear >
   nerve || alert && nerve != 0`) is its bytes in that form (`BoolBytes`: loaded and stored as they are, the masks

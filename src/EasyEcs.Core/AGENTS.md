@@ -466,7 +466,9 @@ VectorLoops/LaneKernel.Folds.cs a reduction's lanes folded by a tree of halves (
                                 loop), MinAcross / MaxAcross (a Min / Max reduction's lowest or highest lane), for the
                                 walks and the emitted loops alike
 VectorLoops/LaneKernel.Logic.cs the lane kernel's negated masks (lane-kernel.md, "Shape 11"): ILane's AndNot (a & ~b, one
-                                pandn / vpandn: through the lane structs the JIT forms no and-not across `~` and `&`)
+                                pandn / vpandn: through the lane structs the JIT forms no and-not across `~` and `&`); and
+                                SelectEqualEither (a select under either of two equalities: korw and one blend at 512 bits,
+                                where a select tree blended twice; shape 29)
 VectorLoops/LaneKernel.Wholes.cs the lane kernel's whole values (lane-kernel.md, "Shape 12"): ILane's LoadRows (a column of
                                 one field read as each row's value spread over the n lanes of that row in a flat walk of
                                 n lanes per row: the vector's rows loaded at lane / n, then one VPERMD / VPERMQ by the index
