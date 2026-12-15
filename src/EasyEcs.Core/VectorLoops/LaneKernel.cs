@@ -212,20 +212,11 @@ public partial struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Sqrt(Lane256<T> a) => new(Vector256.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> GreaterThan(Lane256<T> a, Lane256<T> b) => new(Vector256.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Equal(Lane256<T> a, Lane256<T> b) => new(Vector256.Equals(a.V, b.V));
-    // a select under a mask of whole lanes (a comparison's, combined) as one blend by each lane's top bits, which a lane's
-    // bytes all share: AVX2 without AVX512VL (LaneKernel.Blends()), where ConditionalSelect is a blend only under a
-    // comparison it sees, and a comparison two selects share (a CSE'd local) or a mask through a lane struct is
-    // and, andn, or (lane-kernel.md, "Shape 29")
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<T> Blend(Vector256<T> mask, Vector256<T> a, Vector256<T> b) =>
-        typeof(T) == typeof(float) ? Avx.BlendVariable(b.AsSingle(), a.AsSingle(), mask.AsSingle()).As<float, T>()
-        : typeof(T) == typeof(double) ? Avx.BlendVariable(b.AsDouble(), a.AsDouble(), mask.AsDouble()).As<double, T>()
-        : Avx2.BlendVariable(b.AsByte(), a.AsByte(), mask.AsByte()).As<byte, T>();
     // a mask of whole lanes (a comparison's, combined): float lanes blend by each lane's sign bit, as the emitted loop's
     // select under a comparison does; through a lane struct the JIT no longer knows the mask's lanes are whole and
     // writes and, andn, or (lane-kernel.md, shape 6)
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Select(Lane256<T> mask, Lane256<T> a, Lane256<T> b) =>
-        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.BlendVariable(b.V.AsSingle(), a.V.AsSingle(), mask.V.AsSingle()).As<float, T>())
-        : LaneKernel.Blends() ? new(Blend(mask.V, a.V, b.V)) : new(Vector256.ConditionalSelect(mask.V, a.V, b.V));
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Avx.BlendVariable(b.V.AsSingle(), a.V.AsSingle(), mask.V.AsSingle()).As<float, T>()) : new(Vector256.ConditionalSelect(mask.V, a.V, b.V));
     // a constant operand imported as one (the JIT's cheap Min / Max where it cannot be NaN): the inliner passes a
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Min(Lane256<T> a, T constant) => new(Vector256.Min(a.V, Vector256.Create(constant)));
@@ -239,13 +230,13 @@ public partial struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
         : typeof(T) == typeof(double) && Avx.IsSupported ? new(Avx.Max(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector256.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectGreaterThan(Lane256<T> x, Lane256<T> y, Lane256<T> a, Lane256<T> b) =>
-        LaneKernel.Blends() ? new(Blend(Vector256.GreaterThan(x.V, y.V), a.V, b.V)) : new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), a.V, b.V));
+        new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectEqual(Lane256<T> x, Lane256<T> y, Lane256<T> a, Lane256<T> b) =>
-        LaneKernel.Blends() ? new(Blend(Vector256.Equals(x.V, y.V), a.V, b.V)) : new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), a.V, b.V));
+        new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereEqual(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
-        LaneKernel.Blends() ? new(Blend(Vector256.Equals(x.V, y.V), acc.V + value.V, acc.V)) : new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V + value.V, acc.V));
+        new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
-        LaneKernel.Blends() ? new(Blend(Vector256.GreaterThan(x.V, y.V), acc.V + value.V, acc.V)) : new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
+        new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
     // a Maybe<T>'s presence as the select's mask, in one expression: a mask register at AVX-512
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectPassing(ulong rows, Lane256<T> a, Lane256<T> b) =>
         new(Vector256.ConditionalSelect(Vector256.Equals(Vector256.Create((int)rows) & Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128), Vector256.Create(1, 2, 4, 8, 16, 32, 64, 128)).As<int, T>(), a.V, b.V));
@@ -300,19 +291,10 @@ public partial struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Sqrt(Lane128<T> a) => new(Vector128.Sqrt(a.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> GreaterThan(Lane128<T> a, Lane128<T> b) => new(Vector128.GreaterThan(a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Equal(Lane128<T> a, Lane128<T> b) => new(Vector128.Equals(a.V, b.V));
-    // a select under a mask of whole lanes (a comparison's, combined) as one blend by each lane's top bits, which a lane's
-    // bytes all share: AVX2 without AVX512VL (LaneKernel.Blends()), where ConditionalSelect is a blend only under a
-    // comparison it sees, and a comparison two selects share (a CSE'd local) or a mask through a lane struct is
-    // and, andn, or (lane-kernel.md, "Shape 29")
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<T> Blend(Vector128<T> mask, Vector128<T> a, Vector128<T> b) =>
-        typeof(T) == typeof(float) ? Sse41.BlendVariable(b.AsSingle(), a.AsSingle(), mask.AsSingle()).As<float, T>()
-        : typeof(T) == typeof(double) ? Sse41.BlendVariable(b.AsDouble(), a.AsDouble(), mask.AsDouble()).As<double, T>()
-        : Sse41.BlendVariable(b.AsByte(), a.AsByte(), mask.AsByte()).As<byte, T>();
     // a mask of whole lanes: float lanes blend by each lane's sign bit (Lane256's Select); with AVX only (VEX: any register;
     // SSE4.1's BLENDVPS pins its mask to XMM0, package E's spill)
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Select(Lane128<T> mask, Lane128<T> a, Lane128<T> b) =>
-        typeof(T) == typeof(float) && Avx.IsSupported ? new(Sse41.BlendVariable(b.V.AsSingle(), a.V.AsSingle(), mask.V.AsSingle()).As<float, T>())
-        : LaneKernel.Blends() ? new(Blend(mask.V, a.V, b.V)) : new(Vector128.ConditionalSelect(mask.V, a.V, b.V));
+        typeof(T) == typeof(float) && Avx.IsSupported ? new(Sse41.BlendVariable(b.V.AsSingle(), a.V.AsSingle(), mask.V.AsSingle()).As<float, T>()) : new(Vector128.ConditionalSelect(mask.V, a.V, b.V));
     // a constant operand imported as one (the JIT's cheap Min / Max where it cannot be NaN): the inliner passes a
     // constant argument through, where a vector of it in a lane struct reaches the call as a field
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Min(Lane128<T> a, T constant) => new(Vector128.Min(a.V, Vector128.Create(constant)));
@@ -326,13 +308,13 @@ public partial struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
         : typeof(T) == typeof(double) && Sse2.IsSupported ? new(Sse2.Max(constant.V.AsDouble(), a.V.AsDouble()).As<double, T>()) : new(Vector128.Max(a.V, constant.V));
     // the comparison and the select in one expression: the mask stays a mask register (AVX-512), not a vector
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectGreaterThan(Lane128<T> x, Lane128<T> y, Lane128<T> a, Lane128<T> b) =>
-        LaneKernel.Blends() ? new(Blend(Vector128.GreaterThan(x.V, y.V), a.V, b.V)) : new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), a.V, b.V));
+        new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectEqual(Lane128<T> x, Lane128<T> y, Lane128<T> a, Lane128<T> b) =>
-        LaneKernel.Blends() ? new(Blend(Vector128.Equals(x.V, y.V), a.V, b.V)) : new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), a.V, b.V));
+        new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereEqual(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
-        LaneKernel.Blends() ? new(Blend(Vector128.Equals(x.V, y.V), acc.V + value.V, acc.V)) : new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V + value.V, acc.V));
+        new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
-        LaneKernel.Blends() ? new(Blend(Vector128.GreaterThan(x.V, y.V), acc.V + value.V, acc.V)) : new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
+        new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V + value.V, acc.V));
     // a Maybe<T>'s presence as the select's mask, in one expression: a mask register at AVX-512
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectPassing(ulong rows, Lane128<T> a, Lane128<T> b) =>
         new(Vector128.ConditionalSelect(Vector128.Equals(Vector128.Create((int)rows) & Vector128.Create(1, 2, 4, 8), Vector128.Create(1, 2, 4, 8)).As<int, T>(), a.V, b.V));
