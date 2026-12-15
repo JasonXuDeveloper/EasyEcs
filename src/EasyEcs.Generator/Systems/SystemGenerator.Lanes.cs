@@ -672,6 +672,10 @@ public sealed partial class SystemGenerator
                 // a masked word's rows that have it (__has1 & __pass): the select kept by the passing lanes, Keep<M> (PassSelect)
                 return passing ? $"{V}.ConditionalSelect({PassOf(cast ?? "int", maskType)}, {selected}, {b})" : selected;
             }
+            // either of two equalities (Tree: Select(f | g, x, y) of two leaves) as its fused member, one blend
+            if (trees && EitherSides(mask) is ({ } f, { } g) && Comparison(f) is ("Equals", var ft, var x1, var y1, false, var fv) && ft == fv
+                && Comparison(g) is ("Equals", var gt, var x2, var y2, false, var gv) && gt == ft && gv == ft)
+                return $"{LaneOf(ft)}.SelectEqualEither({x1}, {y1}, {x2}, {y2}, {Constant(a)}, {Constant(b)})";
             if (Comparison(mask) is not { } comparison)
             {
                 // masks combined that SelectTrees left (as a vector through a lane struct: lane-kernel.md, shape 6) keep the
@@ -990,6 +994,11 @@ public sealed partial class SystemGenerator
             case Both both: // f & g: g's select where f holds, y elsewhere
                 y = once(y);
                 return Tree(both.Left, Tree(both.Right, x, y, values, columns, locals, once), y, values, columns, locals, once);
+            // two equalities of one lane type, each a leaf: one select under both (SelectEqualEither: korw and a blend at 512
+            // bits, where the tree blended twice; lane-kernel.md, "Shape 29")
+            case Either { Left: Leaf left, Right: Leaf right } when Comparison(left.Text) is ("Equals", var lt, _, _, false, var lv) && lt == lv && lv == values
+                && Comparison(right.Text) is ("Equals", var rt, _, _, false, var rv) && rt == lt && rv == lt:
+                return $"{SelectCall}{left.Text} | {right.Text}, {x}, {y})";
             case Either either: // f | g: x where f holds, g's select elsewhere
                 x = once(x);
                 return Tree(either.Left, x, Tree(either.Right, x, y, values, columns, locals, once), values, columns, locals, once);
@@ -1059,6 +1068,26 @@ public sealed partial class SystemGenerator
     /// it is negated (<c>~</c>, an odd number of times) and the lanes' type of the select it masks (the outer cast's,
     /// <c>As&lt;int, float&gt;</c>); null for anything else (masks combined, a mask local, the passing lanes).
     /// </summary>
+    /// <summary><paramref name="mask"/>'s two sides when it is <c>f | g</c> at its top level (parentheses around it dropped), else nulls.</summary>
+    private static (string?, string?) EitherSides(string mask)
+    {
+        string m = mask.Trim();
+        while (m.Length > 1 && m[0] == '(' && CloseOf(m, 0) == m.Length - 1) m = m.Substring(1, m.Length - 2).Trim();
+        int depth = 0, at = -1;
+        for (int i = 0; i < m.Length; i++)
+        {
+            char c = m[i];
+            if (c is '(' or '<') depth++;
+            else if (c is ')' or '>') depth--;
+            else if (depth == 0 && c == '|' && (i + 1 >= m.Length || m[i + 1] != '|'))
+            {
+                if (at >= 0) return (null, null); // three or more: the tree's selects
+                at = i;
+            }
+        }
+        return at < 0 ? (null, null) : (m.Substring(0, at).Trim(), m.Substring(at + 1).Trim());
+    }
+
     private static (string Op, string Type, string X, string Y, bool Negated, string Values)? Comparison(string mask)
     {
         bool negated = false;
@@ -1661,7 +1690,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
-        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
+        @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|EqualEither|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
         + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|word|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
