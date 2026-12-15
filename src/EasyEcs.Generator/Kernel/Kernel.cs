@@ -1272,15 +1272,22 @@ internal sealed partial class Kernel
             {
                 string acc = $"__a{r.Index}_{f}", ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn);
                 string into = r.Type == null ? r.Partial : r.Running ? $"{r.Partial}.{r.Fields[f].Name}" : $"{r.Partial}.Value.{r.Fields[f].Name}";
+                var halves = new List<string>();
                 foreach (var h in Suffixes(kernel.IsDoubled(r.Fields[f].Type)))
                 {
                     if (Unused(acc + h, r.Fields[f].Type)) continue;
+                    halves.Add(acc + h);
                     held.Append($"var __h{r.Index}_{f}{h} = {acc}{h};\n");
                     restore.Append($"{acc}{h} = __h{r.Index}_{f}{h};\n");
                     if (h.Length > 0) masked.Insert(0, $"{acc}{h} = {V}.ConditionalSelect({kernel.PassAs(h, Elem(r.Fields[f].Type))}, {acc}{h}, __h{r.Index}_{f}{h});\n");
-                    fold.Append(r.Ops[f] == "+" ? $"{into} = unchecked(({ft})({into} + {V}.Sum({acc}{h})));\n"
-                        : $"{into} = global::System.Math.{r.Ops[f]}({into}, global::EasyEcs.LaneKernel.{r.Ops[f]}Across({acc}{h}));\n");
+                    if (r.Ops[f] == "+") fold.Append($"{into} = unchecked(({ft})({into} + {V}.Sum({acc}{h})));\n");
                 }
+                // a widened field's two halves Min / Max'ed lane by lane first, then one tree (any order: IEEE's for floats):
+                // a fold apart per half took a cell pass's job, three widths of folds, to the JIT's 512 locals, the folds
+                // past it calls (TileTally; lane-kernel.md, "Shape 29")
+                if (r.Ops[f] != "+" && halves.Count > 0)
+                    fold.Append($"{into} = global::System.Math.{r.Ops[f]}({into}, global::EasyEcs.LaneKernel.{r.Ops[f]}Across("
+                        + (halves.Count == 1 ? halves[0] : $"{V}.{r.Ops[f]}({halves[0]}, {halves[1]})") + "));\n");
             }
         }
         string prologue = kernel._bails ? "bool __bail = false;\n" : "";
