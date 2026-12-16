@@ -128,6 +128,11 @@ experimental in .NET 10).
 - WP2 per-component exports (spawn from arrays, get/set, singletons, runs for declared queries such as
   `[assembly: ExportQuery<Position, Velocity>]`, bulk copy); a caching test; analyzer rules for components that cannot
   be exported; `InteropBenchmark` (per call, per run, bulk copy, against the in-process update).
+  Done (backlog N2): `[assembly: ExportComponent<T>]` / `ExportQuery<T1..T9>`, NativeAbi 1.1 (`easyecs_size_of`, a
+  component's get / set / remove / get_many / set_many, a singleton's get / set, a query's spawn and zero-copy runs),
+  the generator's `Native/Exports.cs`, EECS136-138; choices in docs-todos.md "N2". WP3 writes the header from the same
+  plan (`Exports.Plan`): the C names, each run's struct `{ intptr_t count; const uint64_t* entities; T* ... }` and the
+  components' layouts for `_Static_assert(sizeof/offsetof)`.
 - WP3 header and bindings writer (MSBuild target: `easyecs.g.h`, `.d.ts` + `index.mjs`, `lib.rs`, `easyecs.go`;
   `_Static_assert(sizeof/offsetof)`; a smoke test per language in CI).
 - WP4 host systems (`ForEachRuns`, schedule placement, a gate throw in a callback caught; fragmented-archetype bench).

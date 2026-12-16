@@ -7,9 +7,10 @@ using static EasyEcs.Generator.Code;
 namespace EasyEcs.Generator;
 
 /// <summary>
-/// Expands the T1..T9 API families of EasyEcs.Core from one template each, so the hand-written runtime stays a
-/// single shared implementation. Only runs when compiling EasyEcs.Core itself: the pipeline depends on nothing but
-/// the assembly name (an equatable bool), so it is computed once and cached for every later edit.
+/// Expands the T1..T9 API families of EasyEcs.Core (and EasyEcs.Native's ExportQuery attributes) from one template each,
+/// so the hand-written runtime stays a single shared implementation. Only runs when compiling one of those two: the
+/// pipeline depends on nothing but the assembly name (an equatable string), so it is computed once and cached for every
+/// later edit.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ArityGenerator : IIncrementalGenerator
@@ -18,19 +19,53 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var isCore = context.CompilationProvider
-            .Select(static (c, _) => c.AssemblyName == "EasyEcs.Core")
+        var assembly = context.CompilationProvider
+            .Select(static (c, _) => c.AssemblyName is "EasyEcs.Core" or "EasyEcs.Native" ? c.AssemblyName : null)
             .WithTrackingName("IsEasyEcsCore");
 
-        context.RegisterSourceOutput(isCore, static (spc, isCoreAssembly) =>
+        context.RegisterSourceOutput(assembly, static (spc, name) =>
         {
-            if (!isCoreAssembly) return;
+            if (name == "EasyEcs.Native")
+            {
+                spc.AddSource("ExportQueryAttributes.g.cs", SourceText.From(ExportQueries(), Encoding.UTF8));
+                return;
+            }
+
+            if (name == null) return;
             spc.AddSource("Entity.Structural.g.cs", SourceText.From(Structural(), Encoding.UTF8));
             spc.AddSource("World.Queries.g.cs", SourceText.From(Queries(), Encoding.UTF8));
             spc.AddSource("QueryItems.g.cs", SourceText.From(QueryItems(), Encoding.UTF8));
             spc.AddSource("Filters.g.cs", SourceText.From(Filters(), Encoding.UTF8));
             spc.AddSource("World.Lambdas.g.cs", SourceText.From(Lambdas(), Encoding.UTF8));
         });
+    }
+
+    /// <summary>
+    /// EasyEcs.Native's <c>[assembly: ExportQuery&lt;T1, ..., Tn&gt;]</c>, one to <see cref="MaxArity"/> components (read by
+    /// the generator's Native/Exports.cs; a spawn makes each entity through <c>World.CreateEntity</c> of the same arity).
+    /// </summary>
+    private static string ExportQueries()
+    {
+        var sb = new StringBuilder(Header).Append("using System;\n\nnamespace EasyEcs.Native;\n");
+        for (int n = 1; n <= MaxArity; n++)
+            sb.Append($$"""
+
+                /// <summary>
+                /// <c>[assembly: ExportQuery&lt;{{TypeParams(n)}}&gt;(Name = "movers")]</c>: the library exports the query's functions
+                /// (<see cref="NativeAbi"/>): <c>easyecs_movers_spawn</c> creates entities with these components from one array per
+                /// component, <c>easyecs_movers_runs</c> hands out the runs of rows of the entities having them, each a count, the
+                /// entities and a pointer per component into the world's own rows (no copy: the host reads and writes them in
+                /// place). Each component is also exported on its own, as <see cref="ExportComponentAttribute{T}"/> does. The rows
+                /// are written as raw memory, so a component kept in an index or a group (<see cref="IIndexed"/>,
+                /// <see cref="IGroup"/>) cannot be in a query (EECS136), and the components are distinct.
+                /// </summary>
+                {{Lines(n, i => $"/// <typeparam name=\"T{i}\">Component {i} of the query.</typeparam>")}}
+                [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+                public sealed class ExportQueryAttribute<{{TypeParams(n)}}> : ExportAttribute
+                {{Lines(n, i => $"    where T{i} : unmanaged, IComponent")}};
+
+                """);
+        return sb.ToString();
     }
 
     /// <summary>The most values a lambda pass takes from its caller (<c>world.ForEach(a, b, c, d, static (...) =&gt; ...)</c>).</summary>

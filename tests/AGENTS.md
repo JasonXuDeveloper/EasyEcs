@@ -69,7 +69,9 @@ Analyzer/AnalyzerTests.cs               the rules' harness: Diagnose / Costs / A
                                         the code it leaves alone
 Analyzer/AnalyzerTests.Declarations.cs  declaration rules
 Analyzer/AnalyzerTests.Forms.cs         form rules, and EECS103's idioms and guards
-Analyzer/AnalyzerTests.Native.cs        EECS134's reasons and the clean forms (each against what NativeGenerator writes), EECS135
+Analyzer/AnalyzerTests.Native.cs        EECS134's reasons and the clean forms (each against what NativeGenerator writes), EECS135;
+                                        EECS136's reasons (each skipped by the generator), a managed type as the compiler's
+                                        CS8377, EECS137's clashes, EECS138, clean exports
 Analyzer/AnalyzerTests.Pairs.cs         EECS105-107
 Analyzer/AnalyzerTests.Parallel.cs      parallel rules
 Analyzer/AnalyzerTests.Parts.cs         generated parts' rules
@@ -129,7 +131,9 @@ Generator/GeneratorTests.cs          generated code, the vector loops and EECS05
                                      template and the demo clean (SamplesAreClean, with its tracked exceptions); the harness: Compile,
                                      Driver, Analyze, Components (over tools/Shared/GeneratorHost.cs, linked)
 Generator/NativeGeneratorTests.cs    the C exports of an [ExportWorld] method: each function once, the direct and the
-                                     UnsafeAccessor call, none without the attribute, no unsafe code, both stages cached
+                                     UnsafeAccessor call, none without the attribute, no unsafe code, both stages cached;
+                                     the exports of components, singletons and queries (each function once, their lines,
+                                     snake-case names), ExportDeclarations and Exports cached
 Generator/PartTests.cs               generated parts, EECS062-069
 Generator/PrefabDeclarationTests.cs  [Prefab], EECS102
 Generator/ViewTests.cs               [View] parameters, Mut fields, AsX, EECS053 through views, EECS098-101
@@ -191,6 +195,11 @@ Native/NativeExportTests.cs  EasyEcs.Native's C ABI, the generated exports of th
                              through unmanaged function pointers: version, create / update / destroy, groups by name,
                              entity count / is-alive / destroy, stale and reused world handles, an exception as a status
                              and its message, the last error per thread and grown, 0 B in steady state
+Native/NativeComponentExportTests.cs  the per-component exports (1.1) of this assembly's ExportComponent / ExportQuery
+                             attributes, through function pointers: easyecs_size_of, spawn from arrays (defaults, no ids),
+                             get / set / remove by id and stale ids, arrays of ids, a singleton, runs written in place,
+                             rows lacking a component skipped, runs past the capacity counted, a tracked column stamped,
+                             a spawn failing mid-pass (ids zeroed) and a unique key taken as statuses, 0 B in steady state
 ```
 
 ## OrderedTables/
@@ -396,12 +405,15 @@ tests/EasyEcs.Aot/               published with Native AOT, warnings as errors, 
                                  generated forms of an [Accumulate] total, a [Drain] pass, a [ForEach(MaxRows = N)]
                                  budget (consumed, and a write following its row) and enum / bool lanes
 tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native AOT, NativeLib=Shared, warnings as errors)
-                                 and the C program that drives it; CI publishes it, checks its ten easyecs_ symbols, compiles
+                                 and the C program that drives it; CI publishes it, checks its 25 easyecs_ symbols, compiles
                                  smoke.c with cc and runs it
-  SmokeWorld.cs                  the world: Move ([ForEach]), Spawn, the Reap and Fail groups, [ExportWorld] private in a
-                                 static class (an UnsafeAccessor under Native AOT)
+  SmokeWorld.cs                  the world: Move ([ForEach]), Spawn, Tick (the Clock singleton), the Reap and Fail groups,
+                                 [ExportWorld] private in a static class (an UnsafeAccessor under Native AOT); the movers
+                                 query and the Clock exported
   smoke.c                        every function of the ABI from C: create, update, groups by name, count, is-alive and
-                                 destroy by id, a system's exception as a status and its message, stale world handles
+                                 destroy by id, a system's exception as a status and its message, stale world handles;
+                                 1.1: sizes, spawn from arrays, get / set by id and as arrays, a run written in place
+                                 and the update after it, the singleton, a stale id
 tests/EasyEcs.Aot.Library/       a library whose [ForEach] callers live in other assemblies (ForeignBodyTests, EasyEcs.Aot)
   Foreign.cs                     components and helpers whose constructors and bodies its generator records
   Regen.cs                       a generic system of the library over an interface the using assembly implements

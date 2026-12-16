@@ -750,7 +750,7 @@ internal sealed class Archetype
     /// Rows [<paramref name="start"/>, <paramref name="start"/> + <paramref name="count"/>) (at least one) of change-tick
     /// column <paramref name="column"/> get <paramref name="tick"/>, the world's current one (no row holds a later tick).
     /// </summary>
-    private void StampRange(int column, int start, int count, ulong tick)
+    internal void StampRange(int column, int start, int count, ulong tick)
     {
         int end = start + count;
         MemoryMarshal.CreateSpan(ref Unsafe.Add(ref Unsafe.As<RowTick, ulong>(ref Data<RowTick>(column)), start), count).Fill(tick);
