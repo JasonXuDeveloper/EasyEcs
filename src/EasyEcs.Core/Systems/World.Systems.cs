@@ -195,6 +195,37 @@ public sealed partial class World
         if (index < groups.Length && groups[index] is { } group) Run(group);
     }
 
+    /// <summary>
+    /// The index of this world's group named <paramref name="name"/> (the group type's name as
+    /// <see cref="DescribeSchedule"/> shows it, "Default" for the default group, 0), for <see cref="UpdateGroup"/>: -1 when
+    /// the world has no such group (no system of it was added), -2 when two of its groups have that name (types of one
+    /// name in two namespaces). The index is the group's in every world of the process. Cold: O(groups). EasyEcs.Native's
+    /// <c>easyecs_world_group</c>, which cannot name a group type.
+    /// </summary>
+    internal int GroupIndex(string name)
+    {
+        var groups = _groups;
+        int found = -1;
+        for (int i = 0; i < groups.Length; i++)
+        {
+            if (groups[i] is not { } group || !string.Equals(group.Name, name, StringComparison.Ordinal)) continue;
+            if (found >= 0) return -2;
+            found = i;
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// <see cref="Update{TGroup}"/> of the group at <paramref name="index"/> (<see cref="GroupIndex"/>; 0 is
+    /// <see cref="Update()"/>): a group this world has no system of is a no-op, as there. Allocation-free.
+    /// </summary>
+    internal void UpdateGroup(int index)
+    {
+        var groups = _groups;
+        if ((uint)index < (uint)groups.Length && groups[index] is { } group) Run(group);
+    }
+
     private unsafe void Run(SystemSchedule group)
     {
         if (_disposed) throw new ObjectDisposedException(nameof(World));
