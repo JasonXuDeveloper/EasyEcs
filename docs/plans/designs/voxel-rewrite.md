@@ -393,6 +393,15 @@ Stopped, with the numbers (the patches are not kept):
   verdict: a draw of a few clusters in O(those clusters) (the other
   table's grid kept between draws, the newly covered clusters added to the list), and the item table's clusters
   kept tight under churn (`research-pair-wide-clusters`).
+  research-pair-draw-few (2026-12-16) built the first: a pass over few seekers checks and draws only their clusters,
+  the other table's grid kept while its boxes are, clusters added to the list without a draw. The search (Lose sliced,
+  Acquire `With<Seeking>`, Found) on that core: `ZombieTargetSystem` 0.123 ms a tick (MeasureSystems, 2,000 players,
+  3,600 ticks, two runs) against 0.158-0.160 on the old core and Pick's 0.085-0.095, its output equal to the old
+  core's. Still not kept: the players move out of a box at almost every pass (their boxes kept again on 86 % of the
+  passes), so their 2,000 rows are refreshed (23 us), their grid placed and the list drawn again (32 us) each pass;
+  keeping only the boxes that left (tried, d54e0097, reverted) moved that cost into extensions (0.1231 ms). Step 4
+  waits on a neighbors' table whose boxes hold across passes, a pair method sliced as Pick (a share of the seekers a
+  tick), and Pickup / merge under churn (`research-pair-wide-clusters`).
 - Step 5 and step 6: done on research-voxel-pingpong (section 12).
 - Step 8: HeightMap and Footing are already plain element loops; Terrain's hand `Vector128` as a cell method (Q5) not
   attempted.
