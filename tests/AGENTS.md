@@ -202,6 +202,10 @@ Native/BindingsWriterTests.cs  the bindings writer (src/EasyEcs.Native.Bindings)
                              pointers, the model's functions the generated exports one for one, padding before bytes C
                              aligns lower and up to .NET's size, a packed layout refused, each language's file stating every
                              function and layout
+Native/NativeHostSystemTests.cs  host systems (1.2) through function pointers: easyecs_movers_add_system before / after a
+                             system and in another group, every run at once, writes stamped and reads not, a structural call
+                             inside the callback failing as a status and the update with it, an update from inside refused,
+                             arguments, removal of host systems only, a destroyed world's systems, 0 B
 Native/NativeComponentExportTests.cs  the per-component exports (1.1) of this assembly's ExportComponent / ExportQuery
                              attributes, through function pointers: easyecs_size_of, spawn from arrays (defaults, no ids),
                              get / set / remove by id and stale ids, arrays of ids, a singleton, runs written in place,
@@ -267,6 +271,9 @@ Queries/ChangedTests.cs  [Changed<T>], Mut<T>, ChangedAny
 Queries/QueryTests.cs    queries
 Queries/RemovedTests.cs  [Removed<T>], and the destroy log
 Queries/RunTests.cs      entity.Run
+Queries/RunsTests.cs     World.ForEachRuns: runs across tables and split where rows lack a component, written tracked columns
+                         stamped and others not, a structural change in the job throwing and the world thawed, the sets
+                         checked, 0 B
 ```
 
 ## Relations/
@@ -414,7 +421,7 @@ tests/EasyEcs.Aot/               published with Native AOT, warnings as errors, 
 tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native AOT, NativeLib=Shared, warnings as errors)
                                  and the host programs that drive it through the bindings its build wrote (the bindings
                                  writer, imported from src/EasyEcs.Native/build/EasyEcs.Native.targets); CI publishes it,
-                                 checks its 30 easyecs_ symbols and runs smoke.sh
+                                 checks its 32 easyecs_ symbols and runs smoke.sh
   SmokeWorld.cs                  the world: Move ([ForEach]), Spawn, Tick (the Clock singleton), the Reap and Fail groups,
                                  [ExportWorld] private in a static class (an UnsafeAccessor under Native AOT); the movers
                                  query, the Clock and Unit exported (Unit: a byte enum, a bool, a struct held, an entity, an
@@ -423,13 +430,18 @@ tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native
                                  artifacts/native-abi/smoke-<language>: C (and the header as C++), Rust (clippy clean),
                                  Node (its index.d.ts checked by tsc), Go (gofmt, vet)
   smoke.rs                       the safe crate: groups, an error's status and message, spawn from slices, get / set as
-                                 arrays, runs written in place, the singleton, the mixed layout, a world moved to a thread
-  smoke.mjs                      the koffi module: the same, typed arrays for arrays and runs, a destroyed world refused
-  smoke.go                       the cgo package: the same, goroutines sharing one world
+                                 arrays, runs written in place, the singleton, the mixed layout, a host system (a closure
+                                 after Move; its Err and its panic failing the update; removed), a world moved to a thread
+  smoke.mjs                      the koffi module: the same, typed arrays for arrays and runs, a host system (its throw the
+                                 update's cause), a destroyed world refused
+  smoke.go                       the cgo package: the same, a host system (its error and its panic the update's Cause),
+                                 goroutines sharing one world
   smoke.c                        every function of the ABI from C, over easyecs.g.h: create, update, groups by name, count, is-alive and
                                  destroy by id, a system's exception as a status and its message, stale world handles;
                                  1.1: sizes, spawn from arrays, get / set by id and as arrays, a run written in place
-                                 and the update after it, the singleton, a stale id
+                                 and the update after it, the singleton, a stale id; 1.2: a host system after Move, its
+                                 arguments, a structural call inside its callback and an update from inside it as statuses,
+                                 its removal
 tests/EasyEcs.Aot.Library/       a library whose [ForEach] callers live in other assemblies (ForeignBodyTests, EasyEcs.Aot)
   Foreign.cs                     components and helpers whose constructors and bodies its generator records
   Regen.cs                       a generic system of the library over an interface the using assembly implements

@@ -175,6 +175,10 @@ Native/InteropBenchmark.cs  EasyEcs.Native's C ABI through function pointers to 
                             through easyecs_world_update against World.Update, a call per entity (get / set), the bulk
                             copies by ids, the runs alone and with the host's own Move over their pointers, spawn from
                             arrays against CreateEntity per row, 1,000 and 100,000 movers
+Native/HostSystemBenchmark.cs  a host system's cost per run on 64 tables of 16 or 1,000 movers (six tags apart): the
+                            in-process [ForEach] update against easyecs_world_update with a host system in Move's place
+                            (an empty callback: the walk, the run array and one call; a scalar move over the runs) and
+                            World.ForEachRuns with the move as its job
 ```
 
 ## OrderedTables/
