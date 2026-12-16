@@ -99,7 +99,7 @@ public static class Zones
 ```csharp
 public record struct Body(float X, float Y, float Vx, float Vy) : IComponent;
 public record struct Vitals(int Health, int Max) : IComponent;
-public record struct Alarms(int Count) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Alarms : ISingletonComponent { public int Count; }
 
 [EcsSystem]
 public ref struct MoveBodies // 写 Body
@@ -116,7 +116,7 @@ public ref struct RegenerateHealth // 写 Vitals
 [EcsSystem]
 public ref struct LowHealthAlarm // 读 Vitals：和 RegenerateHealth 冲突
 {
-    [ForEach] static void Count(in Vitals v, ref Alarms alarms) { if (v.Health < 10) alarms.Count++; }
+    [ForEach] static void Count(in Vitals v, ref Reduce<Alarms> alarms) { if (v.Health < 10) alarms.Value.Count++; }
 }
 ```
 
@@ -515,7 +515,7 @@ public ref struct MatchLogins
 </Step>
 <Step>
 
-**结算并清空**：后面的系统读 `Emitted<T>.Items`（一个[动态缓冲](/zh/docs/guide/data/dynamic-buffers)），结算这些记录，然后清空，这样不会结算两次。
+**结算并清空**：后面的系统用 `[Drain]` 方法按 `in` 接收每条记录；生成器按顺序遍历 `Emitted<T>.Items`（一个[动态缓冲](/zh/docs/guide/data/dynamic-buffers)）并在之后清空，这样不会结算两次。
 
 </Step>
 </Steps>
@@ -536,12 +536,10 @@ public ref struct StrikeSystem
 [EcsSystem]
 public ref struct ApplyHitsSystem
 {
-    static void OnUpdate(World world)
+    [Drain]   // 每条记录依次处理一次；列表由生成器清空
+    static void Apply(in Hit hit, World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
-        foreach (ref readonly var hit in hits.AsReadOnlySpan())
-            if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
-        hits.Clear();   // 只结算一次
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
 }
 ```
