@@ -1,0 +1,46 @@
+<Project>
+    <!-- EasyEcs.Native's bindings (docs/plans/designs/interop.md WP3): after a build of a project with an [ExportWorld]
+         method, the bindings writer (EasyEcs.Native.Bindings, packed in tools/) reads the model the generator wrote into
+         the built assembly and writes, under $(EasyEcsBindingsDir):
+           c/easyecs.g.h                       the C header (sizes and offsets checked by _Static_assert)
+           rust/easyecs-sys, rust/easyecs      the -sys crate and its safe wrapper
+           node/                               the Node module over koffi (index.mjs, index.d.ts, package.json)
+           go/                                 the Go package (cgo)
+         A publish copies them beside the library ($(PublishDir)easyecs/). The Rust, Go and Node files link or load the
+         library from $(EasyEcsLibraryDir) (the publish directory) unless their environment names another
+         (EASYECS_LIB_DIR, CGO_LDFLAGS, EASYECS_LIB). Off with EasyEcsBindings=false. -->
+    <PropertyGroup>
+        <EasyEcsBindings Condition="'$(EasyEcsBindings)' == ''">true</EasyEcsBindings>
+    </PropertyGroup>
+
+    <Target Name="_EasyEcsBindingsPaths">
+        <PropertyGroup>
+            <EasyEcsBindingsDir Condition="'$(EasyEcsBindingsDir)' == ''">$(OutDir)easyecs\</EasyEcsBindingsDir>
+            <EasyEcsBindingsDir>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(EasyEcsBindingsDir)))</EasyEcsBindingsDir>
+            <EasyEcsLibraryDir Condition="'$(EasyEcsLibraryDir)' == ''">$(PublishDir)</EasyEcsLibraryDir>
+            <EasyEcsLibraryDir>$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(EasyEcsLibraryDir)))</EasyEcsLibraryDir>
+            <!-- the writer: a project's own build of it (an EasyEcsBindingsTool item), else the package's -->
+            <EasyEcsBindingsTool Condition="'$(EasyEcsBindingsTool)' == '' and '@(EasyEcsBindingsTool)' != ''">@(EasyEcsBindingsTool->'%(FullPath)')</EasyEcsBindingsTool>
+            <EasyEcsBindingsTool Condition="'$(EasyEcsBindingsTool)' == ''">$(MSBuildThisFileDirectory)..\tools\net10.0\EasyEcs.Native.Bindings.dll</EasyEcsBindingsTool>
+            <_EasyEcsDotnet>$(DOTNET_HOST_PATH)</_EasyEcsDotnet>
+            <_EasyEcsDotnet Condition="'$(_EasyEcsDotnet)' == ''">dotnet</_EasyEcsDotnet>
+            <_EasyEcsBindingsSettings>$(IntermediateOutputPath)easyecs.bindings.settings</_EasyEcsBindingsSettings>
+            <_EasyEcsBindingsStamp>$(IntermediateOutputPath)easyecs.bindings.stamp</_EasyEcsBindingsStamp>
+        </PropertyGroup>
+        <!-- the directories as an input: naming another writes the files again -->
+        <WriteLinesToFile File="$(_EasyEcsBindingsSettings)" Lines="$(EasyEcsBindingsDir);$(EasyEcsLibraryDir);$(EasyEcsBindingsTool)" Overwrite="true" WriteOnlyWhenDifferent="true"/>
+    </Target>
+
+    <Target Name="EasyEcsWriteBindings" AfterTargets="Build" DependsOnTargets="_EasyEcsBindingsPaths" Condition="'$(EasyEcsBindings)' == 'true' and '$(DesignTimeBuild)' != 'true'"
+            Inputs="$(TargetPath);$(EasyEcsBindingsTool);$(_EasyEcsBindingsSettings)" Outputs="$(_EasyEcsBindingsStamp)">
+        <Exec Command="&quot;$(_EasyEcsDotnet)&quot; &quot;$(EasyEcsBindingsTool)&quot; &quot;$(TargetPath)&quot; &quot;$(TargetName)&quot; &quot;$(EasyEcsLibraryDir.TrimEnd('\/'))&quot; &quot;$(EasyEcsBindingsDir.TrimEnd('\/'))&quot;"/>
+        <Touch Files="$(_EasyEcsBindingsStamp)" AlwaysCreate="true"/>
+    </Target>
+
+    <Target Name="EasyEcsPublishBindings" AfterTargets="Publish" DependsOnTargets="_EasyEcsBindingsPaths" Condition="'$(EasyEcsBindings)' == 'true'">
+        <ItemGroup>
+            <_EasyEcsBindingFile Include="$(EasyEcsBindingsDir)**\*" Exclude="$(EasyEcsBindingsDir)**\node_modules\**;$(EasyEcsBindingsDir)**\target\**"/>
+        </ItemGroup>
+        <Copy SourceFiles="@(_EasyEcsBindingFile)" DestinationFiles="@(_EasyEcsBindingFile->'$(PublishDir)easyecs\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true"/>
+    </Target>
+</Project>
