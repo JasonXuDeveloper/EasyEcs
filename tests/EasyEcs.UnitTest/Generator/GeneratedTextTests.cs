@@ -14,7 +14,7 @@ namespace EasyEcs.UnitTest;
 /// <summary>
 /// The generated text against the rules of audit-generator, "The generated text": the generators run over the battle
 /// server, GeneratorBenchmark's modules and the corpora of every vector form (KernelTests, StructuralLoopTests,
-/// FusionTests, LambdaPassTests), and each kind of line that does nothing is counted. A count may only fall: a change
+/// FusionTests, LambdaPassTests) and of the C exports (NativeExportTests), and each kind of line that does nothing is counted. A count may only fall: a change
 /// that adds such lines fails here, and a cleanup lowers the count it removes (the budgets below, docs/plans/backlog.md
 /// G14-G17). Output bytes are GeneratorBenchmark's column.
 /// </summary>
@@ -23,7 +23,7 @@ public class GeneratedTextTests
     /// <summary>The most of each kind the output may hold (the counts at the last cleanup).</summary>
     private static readonly Dictionary<string, int> Budget = new()
     {
-        ["global:: outside using directives"] = 17_907, // type names said once in a file, and those in doc comments (StructuralLoopTests' Crack and Settle and their Cracked component; the battle server now declares a [Prefab], a [View], a [Drain] and a [MinBy]: each writes a file of its own; its Sightings pair pass and LootValue entity method; Fixtures' Allocations.Baseline, a public helper the recorder copies, settles with a cast through the cast cache)
+        ["global:: outside using directives"] = 17_961, // type names said once in a file (+54: NativeExportTests joined the corpus, its components and systems a file each, its exports' names said once), and those in doc comments (StructuralLoopTests' Crack and Settle and their Cracked component; the battle server now declares a [Prefab], a [View], a [Drain] and a [MinBy]: each writes a file of its own; its Sightings pair pass and LootValue entity method; Fixtures' Allocations.Baseline, a public helper the recorder copies, settles with a cast through the cast cache)
         ["parentheses around a literal, a name or parentheses"] = 0,
         ["identity copies"] = 40, // a lane held under a name of its own where the generator cannot see that neither is written again
         ["locals never read"] = 4_562,
@@ -67,10 +67,10 @@ public class GeneratedTextTests
     private static (SyntaxTree[] Trees, Compilation Compilation) Generate()
     {
         var sources = GeneratorCorpus.Sources(false).Select((s, i) => (Path: $"Corpus{i}.cs", Text: s)).ToList();
-        foreach (var file in new[] { "Fixtures.cs", "VectorLoops/KernelTests.cs", "VectorLoops/StructuralLoopTests.cs", "Systems/FusionTests.cs", "Systems/LambdaPassTests.cs" })
+        foreach (var file in new[] { "Fixtures.cs", "VectorLoops/KernelTests.cs", "VectorLoops/StructuralLoopTests.cs", "Systems/FusionTests.cs", "Systems/LambdaPassTests.cs", "Native/NativeExportTests.cs" })
             sources.Add((file, File.ReadAllText(Path.Combine(Here(), "..", file))));
         var trees = sources.Select(s => CSharpSyntaxTree.ParseText(s.Text, GeneratorCorpus.Parse, path: s.Path)).ToArray();
-        var references = GeneratorCorpus.References().Add(MetadataReference.CreateFromFile(typeof(TestAttribute).Assembly.Location));
+        var references = GeneratorCorpus.References().Add(MetadataReference.CreateFromFile(typeof(TestAttribute).Assembly.Location)).Add(NativeGeneratorTests.Native);
         var compilation = GeneratorCorpus.Compilation([.. trees], references);
         var driver = GeneratorCorpus.Driver().RunGeneratorsAndUpdateCompilation(compilation, out var generated, out _);
         return (driver.GetRunResult().GeneratedTrees.ToArray(), generated);
