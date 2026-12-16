@@ -16,6 +16,13 @@ namespace VoxelServer;
 // since lists of their own, so the first run after the capture starts from other rows than every run after it. Not
 // counted: the runtime's own threads (the JIT compiles a method that turned hot on a thread of its own, and may
 // allocate doing so).
+//
+// The snapshot holds what the server never does: the buffers' lists as they were at the capture, kept while the rows
+// written since hold copies, up to as many as the world held then, past the lists the server reserved. Past its
+// reserve a pool is not exact: each thread keeps up to 64 lists of its own, and whether the thread that needs one finds
+// it depends on how the threads spread them, which a rehearsal cannot settle (a replay of the water's step took 2 or 6
+// new lists of a chunk's water in about one run in 70). So the check reserves the buffers again after its capture: the
+// pools then hold the server's reserve besides every list in use, the snapshot's among them.
 public static class Steady
 {
     public const int Ticks = 5 * Rules.TicksPerSecond;
@@ -23,6 +30,9 @@ public static class Steady
     public static void Check(World world, RegionFiles regions, in Capacity capacity)
     {
         var snapshot = world.Capture();
+        ref readonly var prefabs = ref world.Prefabs;
+        world.ReserveBuffers(prefabs.Chunk, capacity.Chunks); // the lists free again, as many as the server reserved
+        world.ReserveBuffers(prefabs.Player, capacity.Players);
         using var files = new RegionFiles(capacity.Chunks * 4);
         regions.CopyTo(files);
         long allocated = 0;
