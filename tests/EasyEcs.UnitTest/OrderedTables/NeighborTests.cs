@@ -751,9 +751,9 @@ public class NeighborTests
     /// <summary>
     /// A filter passing few rows over quarries that stay put: the seekers' clusters are drawn alone, and a pass whose
     /// seekers changed adds their clusters to the list (and draws again those whose rows left their boxes or whose sight
-    /// grew) instead of drawing it again. The pulls equal a walk over every quarry in row order bit for bit, serial and
-    /// parallel, with lists of each row's neighbors on, off and picked, while hunters move, jump, widen their sight and
-    /// come and go.
+    /// grew, and those a quarry that jumped now meets) instead of drawing it again. The pulls equal a walk over every quarry
+    /// in row order bit for bit, serial and parallel, with lists of each row's neighbors on, off and picked, while hunters
+    /// move, jump, widen their sight and come and go.
     /// </summary>
     [TestCase(0)] // PairState.ListMode: Auto, Off, On
     [TestCase(1)]
@@ -785,6 +785,8 @@ public class NeighborTests
                 ref var p = ref item.Component1;
                 p = random.Next(500) == 0 ? Place() : new PairSpot(p.X + 0.02f * ((float)random.NextDouble() - 0.5f), p.Y);
             }
+            foreach (var item in world.Query<PairSpot, PairQuarry>()) // a quarry or two jumps: their boxes kept again alone
+                if (random.Next(1500) == 0) item.Component1 = Place();
 
             if (tick % 17 == 8) // a sight grows past the reach its cluster was drawn with
                 for (int i = 0; i < 20; i++)
