@@ -4,9 +4,12 @@ using EasyEcs.Native;
 using EasyEcs.Native.Aot;
 
 // The exports of 1.1: the movers query (spawn from arrays, runs of rows) and so Position's and Velocity's own functions,
-// the Clock singleton's.
+// the Clock singleton's, and Unit's: a layout of mixed fields (a byte enum, a bool, padding, a struct held, an entity, a
+// fixed array) that each binding must lay out as .NET does (the header's _Static_asserts, Rust's and Go's compile-time
+// checks, the Node module's at load).
 [assembly: ExportQuery<Position, Velocity>(Name = "movers")]
 [assembly: ExportComponent<Clock>]
+[assembly: ExportComponent<Unit>]
 
 namespace EasyEcs.Native.Aot;
 
@@ -27,6 +30,34 @@ public struct Velocity : IComponent
 public struct Clock : ISingletonComponent
 {
     public long Ticks;
+}
+
+public enum Team : byte
+{
+    Red,
+    Blue,
+}
+
+public struct Reach
+{
+    public float Min;
+    public float Max;
+}
+
+public struct Unit : IComponent
+{
+    public Team Team;
+    public bool Alive;
+    public int Health;
+    public Reach Reach;
+    public EntityId Target;
+    public Slots Slots;
+}
+
+[System.Runtime.CompilerServices.InlineArray(3)]
+public struct Slots
+{
+    private short _slot;
 }
 
 public struct Reap : ISystemGroup;

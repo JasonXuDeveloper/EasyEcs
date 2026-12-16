@@ -32,6 +32,8 @@
         <ProjectReference Include="..\..\src\EasyEcs.CodeFixes\EasyEcs.CodeFixes.csproj"/>
         <!-- the C exports of the world NativeExportTests declares ([ExportWorld]), called through function pointers -->
         <ProjectReference Include="..\..\src\EasyEcs.Native\EasyEcs.Native.csproj"/>
+        <!-- the bindings writer: its model of this assembly's exports, its layouts and files (BindingsWriterTests) -->
+        <ProjectReference Include="..\..\src\EasyEcs.Native.Bindings\EasyEcs.Native.Bindings.csproj"/>
         <!-- a library's public generic system, closed here (GenericTests) -->
         <ProjectReference Include="..\EasyEcs.Aot.Library\EasyEcs.Aot.Library.csproj"/>
         <!-- the README's battle server, compiled unchanged (BattleServerTests) -->
