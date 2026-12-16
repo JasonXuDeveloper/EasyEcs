@@ -19,6 +19,13 @@
         <ProjectReference Include="..\..\src\EasyEcs.Core\EasyEcs.Core.csproj"/>
         <ProjectReference Include="..\..\src\EasyEcs.Native\EasyEcs.Native.csproj"/>
         <ProjectReference Include="..\..\src\EasyEcs.Generator\EasyEcs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+        <!-- the bindings writer EasyEcs.Native's build target runs (the package carries it in tools/), built for any runtime -->
+        <ProjectReference Include="..\..\src\EasyEcs.Native.Bindings\EasyEcs.Native.Bindings.csproj" OutputItemType="EasyEcsBindingsTool"
+                          ReferenceOutputAssembly="false" UndefineProperties="RuntimeIdentifier;SelfContained"/>
     </ItemGroup>
+
+    <!-- What the EasyEcs.Native package's build/EasyEcs.Native.targets does for its users: the bindings, written after the
+         build (bin/.../easyecs/) and copied beside the library by a publish (artifacts/native-abi/easyecs/) -->
+    <Import Project="..\..\src\EasyEcs.Native\build\EasyEcs.Native.targets"/>
 
 </Project>
