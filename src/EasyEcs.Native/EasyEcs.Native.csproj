@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- EasyEcs.Native: a world driven from C, Rust, Go or Node through a Native AOT shared library
+         (docs/plans/designs/interop.md). The exports are generated into the application's own assembly, since Native AOT
+         exports only the root assembly's [UnmanagedCallersOnly] methods ([ExportWorld], EasyEcs.Generator's
+         NativeGenerator); this assembly holds what they call: the world handles, the status codes, the per-thread last
+         error. Packed as the EasyEcs.Native package with the bindings (backlog N5). -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <Nullable>disable</Nullable>
+        <LangVersion>preview</LangVersion>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <IsAotCompatible>true</IsAotCompatible>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\EasyEcs.Core\EasyEcs.Core.csproj"/>
+    </ItemGroup>
+
+</Project>
