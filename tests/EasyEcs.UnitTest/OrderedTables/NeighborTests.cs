@@ -328,6 +328,33 @@ public static class Neighbors
         prey = new PairPrey(other.Id.Index, d2);
     }
 
+    /// <summary>
+    /// The pull of the quarries within each seeking hunter's sight, summed in the quarries' row order: a float sum whose
+    /// bits follow the order of the pairs, over a filter that passes few rows (a vector loop of a cluster's lanes).
+    /// </summary>
+    [ForEach]
+    [With<PairHunter>, With<PairSeeking>]
+    public static void Sense(in PairSpot p, in PairSight sight, ref PairShove pull, [Neighbor] in PairSpot q, [Neighbor] in PairQuarry _)
+    {
+        float dx = q.X - p.X, dy = q.Y - p.Y, d2 = dx * dx + dy * dy, r2 = sight.Range * sight.Range;
+        if (d2 >= r2) return;
+        float w = r2 - d2;
+        pull.X += w * dx;
+        pull.Y += w * dy;
+    }
+
+    /// <summary><see cref="Sense"/> on several threads.</summary>
+    [ForEach(Parallel = true)]
+    [With<PairHunter>, With<PairSeeking>]
+    public static void SenseParallel(in PairSpot p, in PairSight sight, ref PairShove pull, [Neighbor] in PairSpot q, [Neighbor] in PairQuarry _)
+    {
+        float dx = q.X - p.X, dy = q.Y - p.Y, d2 = dx * dx + dy * dy, r2 = sight.Range * sight.Range;
+        if (d2 >= r2) return;
+        float w = r2 - d2;
+        pull.X += w * dx;
+        pull.Y += w * dy;
+    }
+
     /// <summary><see cref="Seek"/> on several threads.</summary>
     [ForEach(Parallel = true)]
     [With<PairHunter>, With<PairSeeking>]
@@ -721,6 +748,116 @@ public class NeighborTests
         long partial = world.PairDraws().Partial;
         Assert.That(partial, Is.GreaterThan(30), "the few seekers' clusters drawn alone");
         Assert.That(full, Is.GreaterThan(0), "every cluster drawn when most hunters seek");
+    }
+
+    /// <summary>
+    /// A filter passing few rows over quarries that stay put: the seekers' clusters are drawn alone, and a pass whose
+    /// seekers changed adds their clusters to the list (and draws again those whose rows left their boxes or whose sight
+    /// grew) instead of drawing it again. The pulls equal a walk over every quarry in row order bit for bit, serial and
+    /// parallel, with lists of each row's neighbors on, off and picked, while hunters move, jump, widen their sight and
+    /// come and go, and quarries jump now and then (every list drawn again).
+    /// </summary>
+    [TestCase(0)] // PairState.ListMode: Auto, Off, On
+    [TestCase(1)]
+    [TestCase(2)]
+    public void ClustersGainingSeekersAreAddedToTheListBitForBit(int mode)
+    {
+        var lists = (PairState.ListMode)mode;
+        using var world = new World(new WorldOptions { MaxDegreeOfParallelism = 4 });
+        var random = new Random(5);
+        const float extent = 80;
+        PairSpot Place() => new((float)random.NextDouble() * extent, (float)random.NextDouble() * extent);
+        for (int i = 0; i < 3000; i++) world.CreateEntity(Place(), new PairQuarry());
+        var hunters = new List<Entity>();
+        Entity Hunter()
+        {
+            var e = world.CreateEntity(Place(), new PairSight(0.5f + (float)random.NextDouble() * 3), new PairShove(), new PairPrey(),
+                new PairHunter(), new PairSeeking());
+            e.Remove<PairSeeking>();
+            return e;
+        }
+
+        for (int i = 0; i < 5000; i++) hunters.Add(Hunter());
+        var quarries = new List<(int Index, PairSpot At)>();
+        var extended = world.PairDraws().Extended;
+        for (int tick = 0; tick < 60; tick++)
+        {
+            foreach (var item in world.Query<PairSpot, PairHunter>())
+            {
+                ref var p = ref item.Component1;
+                p = random.Next(500) == 0 ? Place() : new PairSpot(p.X + 0.02f * ((float)random.NextDouble() - 0.5f), p.Y);
+            }
+            if (tick % 7 == 3) // quarries jump now and then: their table's boxes kept again, the lists drawn again
+                foreach (var item in world.Query<PairSpot, PairQuarry>())
+                    if (random.Next(300) == 0) item.Component1 = Place();
+
+            if (tick % 17 == 8) // a sight grows past the reach its cluster was drawn with
+                for (int i = 0; i < 20; i++)
+                    if (hunters[random.Next(hunters.Count)] is { IsAlive: true } h) h.Set(new PairSight(h.Get<PairSight>().Range * 2));
+            if (tick % 23 == 11) // hunters come and go: the table changes, every box is kept again
+                for (int i = 0; i < 10; i++)
+                {
+                    int at = random.Next(hunters.Count);
+                    hunters[at].Destroy();
+                    hunters[at] = Hunter();
+                }
+
+            foreach (var hunter in hunters)
+                if (hunter.IsAlive && hunter.Has<PairSeeking>() && random.Next(3) != 0) hunter.Remove<PairSeeking>();
+            for (int i = 0, seekers = 2 + tick % 5 * 4; i < seekers; i++)
+                if (hunters[random.Next(hunters.Count)] is { IsAlive: true } h) h.Set(new PairSeeking());
+            world.Update();
+
+            var serial = WithLists(lists, () =>
+            {
+                Neighbors.Reset(world);
+                Neighbors.Sense(world);
+                Neighbors.ResetPrey(world);
+                Neighbors.Seek(world);
+                var pulls = new Dictionary<EntityId, (PairShove, PairPrey)>();
+                foreach (var item in world.Query<PairShove, PairPrey>()) pulls[item.Entity.Id] = (item.Component1, item.Component2);
+                return pulls;
+            });
+            // The quarries in their table's order, after the pass (its first sorts the table).
+            quarries.Clear();
+            foreach (var item in world.Query<PairSpot, PairQuarry>()) quarries.Add((item.Entity.Id.Index, item.Component1));
+            int seeking = 0;
+            foreach (var item in world.Query<PairSpot, PairSight, PairSeeking>())
+            {
+                var p = item.Component1;
+                float r2 = item.Component2.Range * item.Component2.Range, x = 0, y = 0, bestD = float.PositiveInfinity;
+                int best = -1;
+                foreach (var (index, q) in quarries)
+                {
+                    float dx = q.X - p.X, dy = q.Y - p.Y, d2 = dx * dx + dy * dy;
+                    if (d2 >= r2) continue;
+                    float w = r2 - d2;
+                    x += w * dx;
+                    y += w * dy;
+                    float ex = p.X - q.X, ey = p.Y - q.Y, e2 = ex * ex + ey * ey;
+                    if (e2 > bestD || e2 == bestD && index >= best) continue;
+                    (best, bestD) = (index, e2);
+                }
+
+                var (pull, prey) = serial[item.Entity.Id];
+                Assert.That(pull, Is.EqualTo(new PairShove(x, y)), $"tick {tick}, hunter {item.Entity.Id}");
+                Assert.That(prey.Index, Is.EqualTo(best), $"tick {tick}, hunter {item.Entity.Id}: the nearest");
+                seeking++;
+            }
+
+            Assert.That(seeking, Is.GreaterThan(0));
+            var parallel = WithLists(lists, () =>
+            {
+                Neighbors.Reset(world);
+                Neighbors.SenseParallel(world);
+                var pulls = new Dictionary<EntityId, PairShove>();
+                foreach (var item in world.Query<PairShove>()) pulls[item.Entity.Id] = item.Component1;
+                return pulls;
+            });
+            foreach (var (id, (pull, _)) in serial) Assert.That(parallel[id], Is.EqualTo(pull), $"tick {tick}, the parallel pass");
+        }
+
+        Assert.That(world.PairDraws().Extended - extended, Is.GreaterThan(30), "clusters added to the lists without a draw");
     }
 
     [Test]
