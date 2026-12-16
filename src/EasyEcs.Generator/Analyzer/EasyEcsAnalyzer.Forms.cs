@@ -300,7 +300,7 @@ public static partial class EasyEcsAnalyzer
             item = model.GetDeclaredSymbol(((ForStatementSyntax)loop).Declaration!.Variables[0], ct) as ILocalSymbol;
             // Every use of the counter is list[i]: the record. Any other use (the position, a second list) is the walk's own.
             if (item == null || body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(n => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(n, ct).Symbol, item)
-                    && !(n.Parent is BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax { Expression: var indexed } } && SyntaxFactory.AreEquivalent(indexed, walked)))) return;
+                    && !(n.Parent is ArgumentSyntax { Parent: BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax { Expression: var indexed } } } && SyntaxFactory.AreEquivalent(indexed, walked)))) return;
         }
         if (item == null) return;
 
