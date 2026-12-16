@@ -64,11 +64,14 @@ public readonly struct SystemHandle : IEquatable<SystemHandle>
         }
     }
 
-    /// <summary>The system's type (its <see cref="EcsSystemAttribute">[EcsSystem]</see> ref struct), for tools and logs.</summary>
+    /// <summary>
+    /// The system's type (its <see cref="EcsSystemAttribute">[EcsSystem]</see> ref struct), for tools and logs; null for a
+    /// system of another language added through EasyEcs.Native (a host system), which has a <see cref="Name"/> only.
+    /// </summary>
     public Type Type => Row.Code.Type;
 
-    /// <summary>The system type's name as reports show it (<c>Regen&lt;Health&gt;</c>).</summary>
-    public string Name => ScheduleInfo.NameOf(Row.Code.Type);
+    /// <summary>The system type's name as reports show it (<c>Regen&lt;Health&gt;</c>), or a host system's name.</summary>
+    public string Name => Row.Code.Name;
 
     /// <summary>
     /// Disabled systems are skipped by <see cref="World.Update()"/> and <see cref="World.Update{TGroup}()"/>. Enabling

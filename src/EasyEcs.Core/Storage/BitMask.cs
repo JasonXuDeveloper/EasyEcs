@@ -177,6 +177,27 @@ internal struct BitMask : IEquatable<BitMask>
     /// <summary>One past the highest bit the mask can hold (256 per vector).</summary>
     public readonly int Capacity => 256 * (1 + (_overflow?.Length ?? 0));
 
+    /// <summary>
+    /// The indices of the set bits in ascending order, written to <paramref name="into"/> while it has room: how many
+    /// bits are set (the first <c>into.Length</c> written). No allocation; O(capacity / 64).
+    /// </summary>
+    public readonly int CopyBits(Span<ushort> into)
+    {
+        int count = 0;
+        for (int v = 0, vectors = 1 + (_overflow?.Length ?? 0); v < vectors; v++)
+        {
+            var vector = v == 0 ? _bits : _overflow![v - 1];
+            for (int w = 0; w < Vector256<long>.Count; w++)
+                for (ulong word = (ulong)vector.GetElement(w); word != 0; word &= word - 1)
+                {
+                    if (count < into.Length) into[count] = (ushort)((v << 8) + (w << 6) + System.Numerics.BitOperations.TrailingZeroCount(word));
+                    count++;
+                }
+        }
+
+        return count;
+    }
+
     /// <summary>Indices of the set bits in ascending order (cold path: archetype creation).</summary>
     public readonly ushort[] ToBitArray()
     {
