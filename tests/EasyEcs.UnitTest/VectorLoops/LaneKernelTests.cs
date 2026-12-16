@@ -79,7 +79,9 @@ public ref struct LaneReduceSystem
     }
 
     [ForEach] static void Wealth(in Tock t, ref Reduce<LaneWealth> wealth) => wealth.Value.Total += t.Value;
+#pragma warning disable EECS086 // running totals of a ref singleton in the lane kernel: the form under test
     [ForEach] static void Bank(in Tock t, in Tick k, ref LaneBank bank) { bank.Total += t.Value; bank.Count += k.Value; }
+#pragma warning restore EECS086
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -95,7 +97,9 @@ public ref struct LaneReduceRows
     }
 
     [ForEach(SimdMode = SimdMode.Off)] static void Wealth(in Tock t, ref Reduce<LaneWealth> wealth) => wealth.Value.Total += t.Value;
+#pragma warning disable EECS086 // running totals of a ref singleton in the lane kernel: the form under test
     [ForEach(SimdMode = SimdMode.Off)] static void Bank(in Tock t, in Tick k, ref LaneBank bank) { bank.Total += t.Value; bank.Count += k.Value; }
+#pragma warning restore EECS086
 }
 
 /// <summary>The extremes of a float column: a Min and a Max of floats, the same in any order.</summary>

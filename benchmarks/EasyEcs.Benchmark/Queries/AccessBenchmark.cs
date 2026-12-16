@@ -42,13 +42,17 @@ public class AccessBenchmark
     [EcsSystem]
     public ref struct TrackedRef
     {
+#pragma warning disable EECS086 // the singleton is the sink of an access comparison, not what is measured
         [ForEach] static void Sum(ref Gold gold, ref Total total) => total.V += gold.V;
+#pragma warning restore EECS086
     }
 
     [EcsSystem]
     public ref struct UntrackedRef
     {
+#pragma warning disable EECS086 // the singleton is the sink of an access comparison, not what is measured
         [ForEach] static void Sum(ref Speed speed, ref Total total) => total.V += speed.V;
+#pragma warning restore EECS086
     }
 
     [EcsSystem]
@@ -85,13 +89,17 @@ public class AccessBenchmark
     [EcsSystem]
     public ref struct TrackedIn
     {
+#pragma warning disable EECS086 // the singleton is the sink of an access comparison, not what is measured
         [ForEach] static void Sum(in Gold gold, ref Total total) => total.V += gold.V;
+#pragma warning restore EECS086
     }
 
     [EcsSystem]
     public ref struct UntrackedIn
     {
+#pragma warning disable EECS086 // the singleton is the sink of an access comparison, not what is measured
         [ForEach] static void Sum(in Speed speed, ref Total total) => total.V += speed.V;
+#pragma warning restore EECS086
     }
 
     [EcsSystem]

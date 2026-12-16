@@ -135,12 +135,14 @@ public class MaxRowsTests
     [EcsSystem]
     public ref struct Fragile
     {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
         [ForEach(MaxRows = 10), Consume]
         static void Take(in Wanted wanted, ref Served served)
         {
             if (wanted.Key == 3) throw new InvalidOperationException("three");
             served.Count++;
         }
+#pragma warning restore EECS086
     }
 
     // A runner: an entry point that takes the world.

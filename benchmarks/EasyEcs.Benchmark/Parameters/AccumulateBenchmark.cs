@@ -82,12 +82,14 @@ public struct HandPurse : ISingletonComponent
 
 public static class PurseTotals
 {
+#pragma warning disable EECS086 // the hand-written baseline of the benchmark
     [ForEach]
     public static void AddByHand(in Coins coins, ref HandPurse purse)
     {
         purse.Total += coins.Value;
         purse.Count++;
     }
+#pragma warning restore EECS086
 
     [ForEach]
     public static void Add(in Coins coins, ref Reduce<Purse> purse)

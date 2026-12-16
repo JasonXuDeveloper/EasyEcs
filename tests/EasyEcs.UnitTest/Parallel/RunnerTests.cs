@@ -18,8 +18,10 @@ public static class Reports
     [ForEach]
     private static void Floor(ref Health hp, in int floor) => hp.Value = Math.Max(hp.Value, floor);  // in: a readonly reference
 
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
     [ForEach]
     private static void Tick(ref Seen seen, ref Clock clock) => seen.Count = (int)clock.Tick++;
+#pragma warning restore EECS086
 
     [ForEach, Changed<Armor>]
     private static void Changed(ref int seen) => seen++;

@@ -1267,6 +1267,7 @@ public partial class KernelBenchmark
         }
 
         // Running totals of a singleton taken by ref: the lanes fold into it once per run (written in the method, as above).
+#pragma warning disable EECS086 // running totals of a ref singleton in the vector loop: the form under test
         [ForEach]
         internal static void Survey(in Heat heat, in Ticks ticks, ref Census census)
         {
@@ -1274,6 +1275,7 @@ public partial class KernelBenchmark
             census.Sum += ticks.Value;
             census.Peak = Math.Max(census.Peak, ticks.Value);
         }
+#pragma warning restore EECS086
 
         // Math with no vector form called once per lane (LaneMath.PerLane): Aim is the call alone (the gate keeps it as
         // written; Forced opens it), Bearing an Atan2 among a direction's arithmetic, Sway a Sin without FloatMode.Fast.

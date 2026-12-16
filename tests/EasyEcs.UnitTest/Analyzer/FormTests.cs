@@ -140,14 +140,14 @@ public class FormTests
     }
 
     /// <summary>
-    /// A singleton nothing resets is a total: EECS086 advises [Accumulate], a Warning with a fix when the singleton
-    /// already combines with itself, a suggestion (Info) when its declaration must be rewritten.
+    /// A singleton nothing resets is a total: EECS086 advises [Accumulate], always a Warning, with a fix when the
+    /// singleton already combines with itself or is a plain struct of numbers (<see cref="APlainStructTotalCarriesItsFix"/>).
     /// </summary>
-    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Peak k) => k.High += p.V; }", DiagnosticSeverity.Info,
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Peak k) => k.High += p.V; }", DiagnosticSeverity.Warning,
         "Parameter 'k' of [ForEach] method 'A' adds to singleton Peak row by row (High: a sum), so the method runs on one thread and without a vector loop; declare Peak partial with [Accumulate, Sum] and take it as 'ref Reduce<Peak>': each chunk keeps a partial result, and the pass's result is combined into the total Peak holds")]
-    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Census c) => c.Alive += p.V; }", DiagnosticSeverity.Info,  // Low: summed, adding 0
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Census c) => c.Alive += p.V; }", DiagnosticSeverity.Warning,  // Low: summed, adding 0
         "Parameter 'c' of [ForEach] method 'A' adds to singleton Census row by row (Alive: a sum), so the method runs on one thread and without a vector loop; declare Census partial with [Accumulate, Sum] and take it as 'ref Reduce<Census>': each chunk keeps a partial result, and the pass's result is combined into the total Census holds")]
-    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Peak k) { if (p.V > k.High) k.High = p.V; } }", DiagnosticSeverity.Info,
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Peak k) { if (p.V > k.High) k.High = p.V; } }", DiagnosticSeverity.Warning,
         "Parameter 'k' of [ForEach] method 'A' adds to singleton Peak row by row (High: a maximum), so the method runs on one thread and without a vector loop; declare Peak partial with [Accumulate, Sum] and [Max] on High and take it as 'ref Reduce<Peak>': each chunk keeps a partial result, and the pass's result is combined into the total Peak holds")]
     [TestCase("public static class R { [ForEach] static void A(in P p, ref Sum s) => s.N += p.V; }", DiagnosticSeverity.Warning,
         "Parameter 's' of [ForEach] method 'A' adds to singleton Sum row by row (N: a sum), so the method runs on one thread and without a vector loop; declare Sum [Accumulate], take it as 'ref Reduce<Sum>' and accumulate into 's.Value': each chunk keeps a partial result, and the pass's result is combined into the total Sum holds")]
@@ -160,6 +160,26 @@ public class FormTests
         var diagnostics = (await GeneratorTests.Analyze([Data + source])).Where(d => d.Id == "EECS086").ToArray();
         Assert.That(diagnostics.Select(d => d.GetMessage()), Is.EqualTo(new[] { message }));
         Assert.That(diagnostics[0].Severity, Is.EqualTo(severity));
+    }
+
+    /// <summary>
+    /// The fix of a total (<c>Fix=Accumulate</c>) is offered for a singleton that reduces and for a plain struct of one
+    /// source declaration (its properties say to add [Accumulate, Sum] and the other operations on their fields); a
+    /// positional record (its members are properties the lanes cannot fold into) is a Warning without one.
+    /// </summary>
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Peak k) => k.High += p.V; }", "AccumulateSum", "")]
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Peak k) { if (p.V > k.High) k.High = p.V; } }", "AccumulateSum", "High:Max")]
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Census c) { c.Alive++; c.Low = System.MathF.Min(c.Low, p.V); } }", "AccumulateSum", "Low:Min")]
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Seen s) { s.Any |= p.V > 0; s.All &= p.V > 0; } }", "AccumulateSum", "Any:Any,All:All")]
+    [TestCase("public static class R { [ForEach] static void A(in P p, ref Sum s) => s.N += p.V; }", "Accumulate", null)]              // it reduces already
+    [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Tally t) => t.Total -= p.V; }", null, null)]        // a positional record
+    public async Task APlainStructTotalCarriesItsFix(string source, string declare, string ops)
+    {
+        var report = (await GeneratorTests.Analyze([Data + source])).Single(d => d.Id == "EECS086");
+        Assert.That(report.Severity, Is.EqualTo(DiagnosticSeverity.Warning));
+        Assert.That(report.Properties.TryGetValue("Declare", out var found) ? found : null, Is.EqualTo(declare));
+        Assert.That(report.Properties.ContainsKey("Fix"), Is.EqualTo(declare != null));
+        if (declare == "AccumulateSum") Assert.That(report.Properties["Ops"], Is.EqualTo(ops));
     }
 
     [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(ref P p, ref Census c) { c.Alive++; c.Low = System.MathF.Min(c.Low, p.V); p.V = c.Alive; } }")] // reads the running value

@@ -43,11 +43,13 @@ public class DrainBenchmark
         _world.GetOrAddSingleton<Emitted<Hit>>().Items.AddRange(_hits);
         ref var tally = ref _world.GetSingleton<Tally>();
         ref var hits = ref _world.GetOrAddSingleton<Emitted<Hit>>().Items;
+#pragma warning disable EECS109 // the hand-written baseline of the benchmark
         foreach (ref readonly var hit in hits.AsReadOnlySpan())
         {
             tally.Total += hit.Amount;
             tally.Order = tally.Order * 31 + hit.Target;
         }
+#pragma warning restore EECS109
         hits.Clear();
         return tally.Total ^ tally.Order;
     }

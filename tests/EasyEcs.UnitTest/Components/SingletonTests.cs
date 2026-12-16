@@ -27,7 +27,9 @@ public class SingletonTests
     [EcsSystem]
     public ref struct Ticker
     {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
         [ForEach, With<Health>] static void Tick(ref Clock clock) => clock.Tick++;
+#pragma warning restore EECS086
     }
 
     [Test]

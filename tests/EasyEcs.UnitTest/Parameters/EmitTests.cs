@@ -47,12 +47,10 @@ public class EmitTests
     [EcsSystem, UpdateAfter<ParallelStrikes>]
     public ref struct ApplyHits
     {
-        static void OnUpdate(World world)
+        [Drain]
+        static void Apply(in Hit hit, World world)
         {
-            ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
-            foreach (ref readonly var hit in hits.AsReadOnlySpan())
-                if (world.TryGetEntity(hit.Target, out var target)) target.Get<Hp>().Value -= hit.Amount;
-            hits.Clear();
+            if (world.TryGetEntity(hit.Target, out var target)) target.Get<Hp>().Value -= hit.Amount;
         }
     }
 
