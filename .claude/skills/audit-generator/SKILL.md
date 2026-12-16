@@ -201,6 +201,10 @@ Write it like hand-written code:
   pointers cross as `nint`, a method to call goes as a type argument (a struct implementing an interface with a static
   abstract member, `IWorldFactory`) rather than a function pointer; its test compiles the output with
   `AllowUnsafe(false)` (NativeGeneratorTests).
+- **One list for every output it feeds**: what two outputs state (NativeGenerator's C exports and the bindings' model
+  the writer turns into the C header, the Rust, Node and Go files) is written from one list (`Bindings.Functions`), so a
+  function added there reaches every language; a per-language list kept by hand is a finding. The writer's own outputs
+  follow each language's formatter (gofmt, clippy clean; tests/EasyEcs.Native.Aot/smoke.sh checks them).
 - **Layout**: indentation and line breaks as a formatter would leave them (ArityGenerator output had 270 lines off).
 
 Prove a text change by what it changes:
