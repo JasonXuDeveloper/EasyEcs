@@ -201,14 +201,46 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       sample's steady-state check at 2,000 players failed twice of nine runs (49,488 B in WaterFlowSystem's replay, the
       core tree and the step 4 tree; base, core and head 0 B in six runs after), on code no pair method touches.
       Open: `research-pair-draw-few` (below); the steady-state flake at 2,000 players (`research-water-steady-2000`).
-- [ ] **`research-pair-draw-few`** (from research-pair-filtered-rows; Opus): a pass whose filter passes few rows still
-      pays O(both tables) per pass and per draw: both tables' boxes refreshed and every row's cutoff read each pass,
-      and a draw of five clusters costs 0.15-0.2 ms in VoxelServer's zombie search (the bounds and the grid of the
-      other table's 250 clusters, the counting sorts over both), redone on 85 % of the passes as new seekers raise
-      their clusters' reach. Try: the other table's grid kept between draws while its boxes are, newly covered
-      clusters added to the list without a draw (the reach that grew only for them), boxes refreshed and cutoffs read
-      for the covered clusters only. Measure on PairFilterBenchmark and the zombie search (the form of voxel-rewrite.md section 11)
-      before VoxelServer step 4 is tried again.
+- [x] **`research-pair-draw-few`** closed 2026-12-16 (branch `research-pair-draw-few`, not merged; commits: Core few
+      clusters fb8212be, Tests fd7a4ff5, Core wide boxes and estimate 0dc6b3e7, Docs file maps fcd1b02d, Core lone
+      jumps d54e0097 reverted by a381b857, Tests 8ae38f96 / f9dcb7c8, Plans). Kept, pairs bit for bit:
+      (1) a pass over a filter passing few rows (fewer clusters holding one than one in four) of a table unchanged
+      since its keep checks only those clusters' boxes and reads only their rows' cutoffs (`PairState.Few`; the
+      generated cutoffs start at the run's first cluster), keeping a cluster that left its box or whose reach grew
+      again alone (`Clusters.KeepOne`, logged in `Rekeys`); not for a table that is also a neighbors' table of the pass.
+      (2) Such a list is drawn through the other table's grid kept while its boxes are (`NeighborGrid`, `GridOf`), and
+      gains the clusters it lacks without a draw (`Extend`, `AddRanges`: the new seekers' clusters and those kept again
+      alone); a list's ranges are a (start, end) per cluster, so clusters append in any order. (3) A cluster added tests
+      the other table's wide boxes by their sides kept side by side (68 of 2,500 at 40,000 hunters had cost each added
+      cluster a read of both tables' boxes). (4) A list extended since its draw keeps the ranges in Auto without the
+      estimate of its lists (O(the clusters it covers) every pass, 41 of 354 us a tick at 40,000 hunters; no list was
+      ever built there). Causes found with a probe of the pass (outside BenchmarkDotNet, attribution only):
+      PairFilter (40,000, 3 per mille) pair pass 574 -> 325 us a tick: own table 25 (was the whole table's boxes and
+      cutoffs), the quarries' refresh 35 (O(their rows), every pass), list 163 (draws 52 on 24 % of the passes, the
+      quarries' boxes kept again by their motion and the sort, the grid placed again 14; extensions 110: 116 clusters
+      added a tick at about 1 us each, 37 cells and 26 boxes met), listed 12, the job 86 (the candidates).
+      A/B (default job, base 355027a0, head = fcd1b02d's code, rounds interleaved, order reversed in round 2):
+      PairFilter (us a tick, round 1 / 2) (4,000, 3) 85.8 / 73.0 -> 55.7 / 53.4 (0.65 / 0.73), (4,000, 30) 281 / 270 ->
+      264 / 243 (0.94 / 0.90), (4,000, every hunter) 3,103 / 3,027 -> 3,130 / 2,763 (1.01 / 0.91), (40,000, 3) 961 / 879
+      -> 623 / 603 (0.65 / 0.69); PairChurn 0.89-1.06, PairLists 0.88-1.15, PairsBenchmark Generated* / CoreClusters
+      (unchanged code: the control) / PairGroups 0.85-1.32: no row above max(3 %, base's spread) in both rounds;
+      PairHalves: Full 100k Crowd 4 threads above in rounds 1 / 2 (1.095 / 1.258, base spread 0.09 then), run in two
+      more interleaved rounds: 0.705 / 0.950 (none of its 24 rows above max(3 %, base spread) in all four; its code
+      differs from base by the list's layout and an O(1) check per pass). 0 B everywhere.
+      Dropped after measuring: keeping a lone jump's boxes one by one on any table (d54e0097: the other table's grid
+      stays placed, a list adds what a moved box meets): VoxelServer's zombie search 0.1231 ms a tick against
+      0.1226-0.1234 without it (the list draws it saved, about 18 us a tick, went into extensions testing the moved
+      boxes), and PairFilter, where it never fires (0.01 a tick), 1.03-1.05 of the tree without it in both rounds.
+      VoxelServer step 4 (the zombie search of voxel-rewrite.md section 11 on this core): not worth trying again yet.
+      `ZombieTargetSystem` (MeasureSystems, 2,000 players, 3,600 ticks, two runs): Pick 0.095 / 0.085 ms, the search on
+      base 0.160 / 0.158, on head 0.123 / 0.123 (outputs equal to base's: bit for bit on the sample); TickBenchmark
+      (2,000 players, six rounds, its spread 0.4-0.5 on this VM) head / base core of the search 0.93-1.15, head / the
+      old sample 0.82-1.09. What is left of the search's pass (probe, whole run): the players' boxes refreshed 23 us
+      (O(their rows) every pass), and kept again on 86 % of the passes (the bots walk out of a box at almost every
+      pass), so the grid is placed and the list drawn again (32 us), the job 27, the zombies' few 10; Lose / Found 25.
+      What would change the verdict: a neighbors' table whose boxes hold across passes (a margin per table, or a
+      refresh of only the boxes near the covered clusters), a pair method sliced as Pick was (a share of the seekers
+      a tick), and Pickup / merge's churned item table (`research-pair-wide-clusters`).
 - [ ] **`research-water-steady-2000`** (from research-pair-filtered-rows; Sonnet to reproduce, Opus for the cause):
       VoxelServer `--players 2000`: `Steady.Check` failed in two of nine runs (49,488 B allocated by WaterFlowSystem in
       the replayed ticks; the other systems and the main thread 0), on trees whose sample runs no pair method; base,
@@ -1693,7 +1725,8 @@ numbers are written once about the final code).
       most fitting form, new features included. Proof: outputs and README / page output blocks match, 0 B steady
       state, tests three ways, A/B no slower.
       a. **VoxelServer** (steps 1-3 and finish-scan 3 merged 2026-11-17 from exemplar-voxel; step 4 tried
-         again on research-pair-filtered-rows, not kept: waits on research-pair-draw-few and research-pair-wide-clusters; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
+         again on research-pair-filtered-rows, not kept; research-pair-draw-few (closed) made the zombie search 0.77 of
+         its cost there, still 1.3-1.45x Pick: waits on research-pair-wide-clusters and a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
          WP5b, not tried); step 8: Terrain as a cell method not tried) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,

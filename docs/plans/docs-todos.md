@@ -4152,6 +4152,24 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       30), and pair passes whose lists are drawn often (churned tables: up to 1.1x).
 - [ ] **Roadmap:** none (a fix of an existing feature).
 
+## research-pair-draw-few (backlog research-pair-draw-few: a pass over few rows costs its clusters)
+
+- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside research-pair-filtered-rows' record, which it extends):
+      a pair pass whose filter passes few rows checks only the boxes of the clusters holding one and reads only their
+      rows' cutoffs (a cluster that left its box or whose reach grew kept again alone), its list is drawn through the
+      other table's grid kept while that table's boxes are, and a cluster that gains a passing row is added to the
+      list without a draw; a list extended since its draw keeps the ranges without the estimate of its neighbor
+      lists. Why: the pass paid O(both tables) per pass and per draw (the probe: own table, a draw of every cluster's
+      grid, the counting sorts). Considered and dropped: keeping a lone jump's boxes one by one on any table (level on
+      VoxelServer's zombie search, 1.03-1.05 on PairFilter where it never fires). Numbers: backlog
+      research-pair-draw-few (PairFilter 0.65-0.73 of base at 3 per mille, 0.90-0.94 at 30, level when every row passes).
+- [ ] **Guide** (`guide/pairs`, filters and costs): replace the research-pair-filtered-rows line "each pass reads both
+      tables' boxes" with what is true now: a filter that few rows pass costs its passing clusters and the
+      neighbors' table's boxes (still read every pass: a neighbors' table that moves fast draws the list again).
+- [ ] **Changelog (Performance):** pair methods whose filter passes few rows (1.4-1.5x more at 3 of 1,000 rows passing,
+      on top of research-pair-filtered-rows').
+- [ ] **Roadmap:** none (a fix of an existing feature); VoxelServer step 4 stays open (backlog).
+
 ## perf-c16 (backlog C16: a table's resize allocates uninitialized)
 
 - [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D28's growth and the huge-page records): a doubling step
