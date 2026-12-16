@@ -301,19 +301,21 @@ Native/Exports.cs          what [assembly: ExportComponent<T>] / [assembly: Expo
                            C name, types, EECS136's problem; indexes and groups through Symbols.IndexedKey / IsGrouped,
                            as a generated part adds them), Snake (a type's C name), Plan (the functions written: each
                            query, each component once under its own or its type's name, clashing keys left out: EECS137),
-                           Key (a component's name, a query's {name}_run)
+                           Key (a component's name, a query's {name}_run; its host systems' callback {name}_system_fn
+                           a key too)
 Native/Bindings.cs         what the bindings writer (src/EasyEcs.Native.Bindings) needs, read once for the generator and the
                            writer: Functions (every C function, fixed and each export's, with its C parameters and the body
                            its generated method calls: the one list WorldExports and the model are written from), Column
                            (a query's column: name and struct), Shapes (an exported type's fields by C type: scalars, an
                            enum's underlying type, an EntityId's uint64_t, fixed buffers and [InlineArray]s, structs it
                            spells out, bytes for the rest), Model (the text the generator writes as
-                           EasyEcs.Generated.WorldBindings.Model: functions, exports, structs before their holders)
+                           EasyEcs.Generated.WorldBindings.Model, format 2: functions, exports, each query's host
+                           systems' callback type, structs before their holders)
 Native/NativeGenerator.cs  [ExportWorld] -> EasyEcs.Generated.WorldExports: one [UnmanagedCallersOnly(EntryPoint =
                            "easyecs_...")] method per function of the ABI, each a line calling EasyEcs.Native.NativeExports,
                            the method as a type argument (a private struct implementing IWorldFactory); no unsafe code.
                            Beside them the exports' functions (a component's get / set / remove / get_many / set_many, a
-                           singleton's get / set, a query's spawn / runs), one line each with the C name last; a
+                           singleton's get / set, a query's spawn / runs / add_system), one line each with the C name last; a
                            query's columns, CreateEntity per row and Reserve in a private struct implementing INativeQuery;
                            easyecs_size_of's table in Layout (INativeLayout). Stages ExportWorlds (per method),
                            ExportWorld (the compilation's one valid method, else nothing), ExportDeclarations (each
