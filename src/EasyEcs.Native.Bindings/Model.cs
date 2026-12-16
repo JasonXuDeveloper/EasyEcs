@@ -18,6 +18,9 @@ internal sealed record Parameter(string Type, string Name)
 /// <summary>An exported C function: its return type, symbol and parameters.</summary>
 internal sealed record Function(string Returns, string Symbol, IReadOnlyList<Parameter> Parameters);
 
+/// <summary>A C function pointer type a function takes (a query's host systems' callback): its return type, name and parameters.</summary>
+internal sealed record Callback(string Returns, string Name, IReadOnlyList<Parameter> Parameters);
+
 /// <summary>
 /// A field of a struct that crosses, at its measured offset: a C scalar (<c>float</c>, <c>int32_t</c>, <c>bool</c>,
 /// <c>void*</c>), another struct (<see cref="Struct"/>), or bytes (<c>uint8_t</c> with a count: a type no binding spells
@@ -38,7 +41,11 @@ internal sealed record Component(string Name, Struct Struct, bool Singleton);
 
 /// <summary>An exported query: its C name, its run's struct and its columns (each the run's field and the spawn's
 /// parameter, and its component's struct), in order.</summary>
-internal sealed record Query(string Name, Struct Run, IReadOnlyList<(string Name, Struct Struct)> Columns);
+internal sealed record Query(string Name, Struct Run, IReadOnlyList<(string Name, Struct Struct)> Columns)
+{
+    /// <summary>The C type of its host systems' callback (<c>easyecs_movers_system_fn</c>).</summary>
+    public string SystemFn => $"easyecs_{Name}_system_fn";
+}
 
 /// <summary>
 /// The bindings' model of one built assembly: the constant <c>EasyEcs.Generated.WorldBindings.Model</c> the generator wrote
@@ -53,11 +60,12 @@ internal sealed class Model
     public required IReadOnlyList<Struct> Structs { get; init; } // in declaration order: a field's struct before its holder
     public required IReadOnlyList<Component> Components { get; init; } // components and singletons, in the model's order
     public required IReadOnlyList<Query> Queries { get; init; }
+    public required IReadOnlyList<Callback> Callbacks { get; init; } // the function pointer types the functions take
 
     /// <summary>The functions of an export, by suffix (<c>get</c>, <c>spawn</c>): <c>easyecs_{name}_{suffix}</c>.</summary>
     public Function Of(string name, string suffix) => Functions.Single(f => f.Symbol == $"easyecs_{name}_{suffix}");
 
-    private const string Format = "easyecs-bindings\t1";
+    private const string Format = "easyecs-bindings\t2";
 
     /// <summary>
     /// Reads the model of the assembly at <paramref name="path"/> (null when it has none: no [ExportWorld] method), loading
@@ -80,6 +88,7 @@ internal sealed class Model
         if (string.Join("\t", lines[0]) != Format)
             throw new InvalidDataException($"the model is '{string.Join("\t", lines[0])}', this writer reads '{Format}': the EasyEcs.Native package and its generator differ");
         var functions = new List<Function>();
+        var callbacks = new List<Callback>();
         var structs = new Dictionary<string, Struct>();
         var order = new List<Struct>();
         var exports = new List<string[]>();
@@ -89,11 +98,10 @@ internal sealed class Model
             switch (line[0])
             {
                 case "function":
-                    functions.Add(new Function(line[1], line[2], line.Skip(3).Select(p =>
-                    {
-                        int space = p.LastIndexOf(' ');
-                        return new Parameter(p[..space], p[(space + 1)..]);
-                    }).ToList()));
+                    functions.Add(new Function(line[1], line[2], Parameters(line)));
+                    break;
+                case "callback":
+                    callbacks.Add(new Callback(line[1], line[2], Parameters(line)));
                     break;
                 case "struct":
                     var fields = new List<string[]>();
@@ -122,8 +130,15 @@ internal sealed class Model
             queries.Add(new Query(e[1], run, columns));
         }
 
-        return new Model { Library = library, Functions = functions, Structs = order, Components = components, Queries = queries };
+        return new Model { Library = library, Functions = functions, Structs = order, Components = components, Queries = queries, Callbacks = callbacks };
     }
+
+    /// <summary>A record's parameters after its return type and name: "type name" each.</summary>
+    private static List<Parameter> Parameters(string[] line) => line.Skip(3).Select(p =>
+    {
+        int space = p.LastIndexOf(' ');
+        return new Parameter(p[..space], p[(space + 1)..]);
+    }).ToList();
 
     /// <summary>
     /// The struct <paramref name="name"/> as <paramref name="type"/> lies in memory: each field at the runtime's offset,

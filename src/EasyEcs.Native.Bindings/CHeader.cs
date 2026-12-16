@@ -33,6 +33,17 @@ internal static class CHeader
             Struct(text, q.Run, pointers: true);
         }
 
+        foreach (var c in model.Callbacks)
+            text.Append($"/* A host system's callback: every run of an update at once; 0 to go on, negative to fail the system. */\n"
+                        + $"typedef {c.Returns} (*{c.Name})({string.Join(", ", c.Parameters.Select(p => $"{p.Type} {Name(p.Name)}"))});\n");
+        foreach (var q in model.Queries)
+        {
+            text.Append($"/* The columns of query {q.Name} a host system writes (_add_system's writes): their tracked components are stamped. */\n");
+            for (int i = 0; i < q.Columns.Count; i++)
+                text.Append($"#define {WriteFlag(q, i)} (1u << {i})\n");
+        }
+
+        text.Append('\n');
         foreach (var f in model.Functions)
             text.Append($"{f.Returns} {f.Symbol}({(f.Parameters.Count == 0 ? "void" : string.Join(", ", f.Parameters.Select(p => $"{p.Type} {Name(p.Name)}")))});\n");
         text.Append("\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n");
@@ -54,6 +65,9 @@ internal static class CHeader
                 text.Append($"EASYECS_STATIC_ASSERT(offsetof({s.Name}, {Name(f.Name)}) == {f.Offset}, \"{s.Name}.{f.Name} lies at byte {f.Offset} in .NET\");\n");
         text.Append('\n');
     }
+
+    /// <summary>The flag of column <paramref name="i"/> of <paramref name="q"/> in a host system's writes: <c>EASYECS_MOVERS_WRITES_POSITION</c>.</summary>
+    public static string WriteFlag(Query q, int i) => $"EASYECS_{q.Name.ToUpperInvariant()}_WRITES_{q.Columns[i].Name.ToUpperInvariant()}";
 
     private static readonly HashSet<string> Keywords =
     [
