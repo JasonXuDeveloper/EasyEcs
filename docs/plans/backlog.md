@@ -1717,10 +1717,15 @@ After Lane 1's C19 (mimalloc columns: pointer lifetime and retired blocks) and L
 `[StructLayout(Sequential)]` keeps the vector loop). New projects only (`src/EasyEcs.Native`, its tests, a sample), so it
 runs beside any lane once those two merged.
 
-- [ ] **N1. Fixed world ABI** (`interop.md` WP1): `easyecs_abi_version`, world create/destroy, update, update group,
+- [x] **N1. Fixed world ABI** (`interop.md` WP1; branch `feat-n1-abi`): `easyecs_abi_version`, world create/destroy, update, update group,
       count, destroy, is-alive, `easyecs_last_error`; generated into the user's root assembly; every export catches.
-      Proof: tests call the exports through `NativeLibrary`; CI publishes the AOT library and runs a C smoke test beside
-      `tests/EasyEcs.Aot`.
+      Done: `src/EasyEcs.Native` (`[ExportWorld]`, NativeAbi 1.0, handles, statuses, the per-thread last error,
+      NativeExports), the generator's `Native/NativeGenerator.cs` (ten `easyecs_` exports, no unsafe code), groups by
+      name (`easyecs_world_group`, Core's internal `World.GroupIndex` / `UpdateGroup`), EECS134-135 (+ EECS134's fix).
+      Proof: `NativeExportTests` call the exports through unmanaged function pointers (every function, stale handles,
+      exceptions, the last error per thread, 0 B steady); `NativeGeneratorTests` (caching of both stages, aliases,
+      no unsafe); `AnalyzerTests.Native`, `CodeFixTests`; CI's native-aot job publishes `tests/EasyEcs.Native.Aot`
+      as a shared library, checks its ten symbols and runs `smoke.c` compiled with cc. Docs to-dos: docs-todos.md "N1".
 - [ ] **N2. Per-component exports** (WP2): spawn from arrays, get/set by id, singletons, runs of rows for declared
       queries, bulk copy in and out; analyzer rules for components that cannot be exported (managed fields,
       `Explicit` layout). Proof: a generator caching test; `InteropBenchmark` (BenchmarkDotNet: per call, per run,

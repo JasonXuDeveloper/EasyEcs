@@ -4282,3 +4282,73 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       `migrate-from-*`, `vs-*`, `ecs-principles`; en + zh) were there before A2 and remain: the docs gate is not at 0
       yet. A2 added none (its fences were converted; `performance.mdx`'s flag tab expects EECS055, `change-tracking`'s
       status replica is `SimdMode.Off`).
+
+## N1: the fixed world ABI (feat-n1-abi; interop.md WP1, backlog Lane 6)
+
+New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's `Native/NativeGenerator.cs`, EECS134-135
+(EECS134's fix: static / internal), `tests/EasyEcs.Native.Aot` (+ `smoke.c`, run by CI). Nothing breaks: no migration entry.
+
+- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (new; N6 writes the full page with `samples/Interop`): what
+      the library is (a world written in C#, driven from C / Rust / Go / Node through a Native AOT shared library); when
+      (a host in another language owns the loop; warn: components and fast systems stay C#, I2); how: `[ExportWorld]
+      static World Create()` in the project published with `PublishAot` + `NativeLib=Shared` (`You write` / `The
+      generator writes` tabs: the `WorldExports` class), the C declarations (NativeAbi's list), the call sequence of
+      `smoke.c` (create, update, `easyecs_world_group` once then `easyecs_world_update_group`, count, is-alive, destroy,
+      `easyecs_last_error`); the contract: a world handle is an opaque non-zero `uint64_t` (stale handles refused), an
+      entity is its `EntityId`'s 8 bytes (version low, index high), statuses (0 or a count; -1 Failed, -2
+      InvalidWorld, -3 InvalidArgument), the last error per thread, errno-like (a success leaves it; valid until the
+      thread's next failure), calls into one world serialized by the host, different worlds on different threads,
+      `easyecs_abi_version()` = major << 16 | minor and what a host checks; pitfalls: the method in a library that is not
+      the published one exports nothing (only the root assembly's entry points reach the library), one library per
+      process (interop.md), `EasyEcsStaticMimalloc` links mimalloc into the `.so`; EECS134 / EECS135; what it costs (a
+      call: a lookup of the handle, no allocation; numbers from N2's `InteropBenchmark`). Related cards: Native AOT,
+      threading. A query in `docs/scripts/search-expectations.json` (en + zh).
+- [ ] **analyzer.mdx / .zh.mdx**: EECS134 (Error; reasons; the fix makes the method static when it reads no instance
+      state and nothing calls it, internal for a private method of a struct) and EECS135 (Error, at the compilation's
+      end, each method reported); the range is now EECS002-EECS135 (with S1's pages, the instruction files' "EECS002-EECS133",
+      `skills/easyecs/SKILL.md`).
+- [ ] **api.mdx / .zh.mdx**: a section for EasyEcs.Native: `[ExportWorld]`, `NativeAbi` (Version, the status
+      constants) and each C function with its complexity (all O(1) but create: the method's; destroy: Dispose's;
+      `easyecs_world_group`: O(groups), cold; `easyecs_entity_destroy`: Entity.Destroy's). `NativeExports` and
+      `IWorldFactory` are `EditorBrowsable(Never)`, generated code only.
+- [ ] **ApiDocs**: `tools/docs/ApiDocs` reads EasyEcs.Core only: add EasyEcs.Native's XML docs (its public members have
+      them) and their zh entries in `tools/docs/ApiDocs/zh/`, then regenerate the reference.
+- [ ] **README "What's new" and the changelog (New)**: a world exported as a C shared library (`EasyEcs.Native`,
+      `[ExportWorld]`), once N5 packs the package (the changelog states what users can install).
+- [ ] **Glossary** (en + zh): C ABI, FFI, Native AOT shared library (`NativeLib=Shared`), export / entry point, handle.
+- [ ] **Public skill** (`skills/easyecs/SKILL.md`): `[ExportWorld]` and its rules (one per assembly, static, no
+      parameters, in the published project), EECS134-135.
+- [ ] **Decision records** (with N6's I1-I5 records; drafts):
+  - **The exports are generated into the user's assembly, each one line calling EasyEcs.Native.** Native AOT exports
+    only the root assembly's `[UnmanagedCallersOnly]` methods by default; ILC's `UnmanagedEntryPointsAssembly` item could
+    export EasyEcs.Native's own, but `easyecs_world_create` must call the user's method, so the generator writes the
+    class anyway (it also keeps the library's symbols to the published project's). The bodies (handle lookup, catches)
+    live once in `NativeExports`; the generated methods are one line each (`EasyEcs.Generated.WorldExports`).
+  - **The generator is EasyEcs.Generator's (`NativeGenerator`)**, idle without `EasyEcs.Native.ExportWorldAttribute`
+    in the compilation (one FAWMN stage), so the detection is shared with the analyzer (`ExportWorlds`) as every other
+    generated form's; considered: a generator in the EasyEcs.Native package (a second generator assembly to ship).
+  - **World handles are `uint64_t` `(version << 32) | (index + 1)`**, not pointers or `GCHandle`s: a destroyed world's
+    handle is refused (InvalidWorld) instead of crashing or reaching another world (the slot's next world has the next
+    version); never 0; an integer, so Go's GC never sees a bogus pointer in an `unsafe.Pointer` and Rust / Node hold a
+    plain value. Lookups are lock-free (copy-on-write entries, immutable per slot); create / destroy take a lock (cold).
+  - **An entity is its `EntityId`'s 8 bytes** (version low, index high): arrays of ids cross without a copy (WP2).
+  - **The ABI version is `major << 16 | minor`** from `easyecs_abi_version()`: a major changes or removes functions (a
+    host built for another major must not call), a minor only adds them (a host needs the same major and at least its
+    minor). N1 is 1.0.
+  - **Statuses are negative `int32_t`s, values non-negative** (counts, flags): one return per call, no out parameter for
+    a count; `-1 Failed` (an exception: its type and message), `-2 InvalidWorld`, `-3 InvalidArgument`. **The last error
+    is per thread and errno-like**: a success leaves it, the pointer stays valid until the thread's next failure (a
+    pinned array of the thread's, freed with it), "" before any; each message starts with the export's name.
+  - **Groups by name at run time** (`easyecs_world_group(world, "Physics", &id)` once, then
+    `easyecs_world_update_group(world, id)`): the id is the group's process-wide index, the same in every world; the
+    name is the group type's as `DescribeSchedule` shows it ("Default" is 0); a name two groups share is refused. Ids
+    generated as constants would change when a group is added and need the header (N3) to be safe; a name per update
+    would cost a lookup each tick. A group the world has no system of is a no-op, as `Update<TGroup>()`. Core exposes
+    `World.GroupIndex` / `UpdateGroup` internally to EasyEcs.Native (InternalsVisibleTo), not as public API.
+  - **The generated code needs no `unsafe`**: pointers are `nint`, the `[ExportWorld]` method goes as a type argument
+    (`IWorldFactory`, a static abstract `Create`) instead of a function pointer, so a plain library project compiles it
+    (the first draft failed with CS0227); audit-generator now says so.
+  - **One `[ExportWorld]` per assembly, which may be private**: two would export each symbol twice (EECS135); a private
+    method of a class is reached through an UnsafeAccessor naming the class (Native AOT keeps it: `smoke.c` runs one);
+    a private method of a struct cannot be (UnsafeAccessorType takes a class), EECS134 with the fix "make it internal".
+- [ ] **Roadmap**: N1 shipped inside Lane 6's item (the roadmap names the interop goal once).
