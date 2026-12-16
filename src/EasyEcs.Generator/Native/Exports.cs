@@ -175,7 +175,7 @@ internal static class Exports
                 }
         }
 
-        // Every C symbol once: no function suffix of one kind ends another's (Suffixes: a component's and a query's of one
+        // Every C symbol once: no function suffix of one kind ends another's (a component's and a query's of one
         // name differ), and none is a fixed function's tail (version, error, create, ...), so the keys clash alone: a
         // component's or singleton's name, a query's run's (easyecs_size_of's names, the C types').
         var byKey = new Dictionary<string, int>();
@@ -198,12 +198,4 @@ internal static class Exports
     /// (<c>movers_run</c>, the C struct <c>easyecs_movers_run</c>), so a query may share its one component's name.
     /// </summary>
     public static string Key(Planned planned) => planned.Kind == Kind.Query ? planned.Name + "_run" : planned.Name;
-
-    /// <summary>The C function names an export of <paramref name="kind"/> makes after its name (<c>_get</c>, ...).</summary>
-    public static string[] Suffixes(Kind kind) => kind switch
-    {
-        Kind.Component => ["get", "set", "remove", "get_many", "set_many"],
-        Kind.Singleton => ["get", "set"],
-        _ => ["spawn", "runs"],
-    };
 }
