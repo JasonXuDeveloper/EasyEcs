@@ -16,7 +16,28 @@ namespace EasyEcs.Native;
 /// int32_t     easyecs_entity_count(uint64_t world);          // World.EntityCount
 /// int32_t     easyecs_entity_destroy(uint64_t world, uint64_t entity);  // 1 destroyed, 0 not alive
 /// int32_t     easyecs_entity_is_alive(uint64_t world, uint64_t entity); // 1 alive, 0 not
+/// int32_t     easyecs_size_of(const char* name);             // the bytes of an exported type: "position", "movers_run" (1.1)
 /// </code>
+/// Since 1.1, the types the assembly declares with <see cref="ExportComponentAttribute{T}">[assembly: ExportComponent&lt;T&gt;]</see>
+/// and <c>[assembly: ExportQuery&lt;T1, ...&gt;]</c> add functions named after them (<c>position</c> is
+/// <c>Position</c>'s C name; <c>movers</c> a query's):
+/// <code>
+/// int32_t easyecs_position_get(uint64_t world, uint64_t entity, Position* value);        // 1 copied, 0 not alive or lacks it
+/// int32_t easyecs_position_set(uint64_t world, uint64_t entity, const Position* value);  // 1 added or replaced, 0 not alive
+/// int32_t easyecs_position_remove(uint64_t world, uint64_t entity);                      // 1 removed, 0 not alive or lacks it
+/// int32_t easyecs_position_get_many(uint64_t world, const uint64_t* entities, int32_t count, Position* values); // how many had it (the rest zeroed)
+/// int32_t easyecs_position_set_many(uint64_t world, const uint64_t* entities, int32_t count, const Position* values); // how many were alive
+/// int32_t easyecs_clock_get(uint64_t world, Clock* value);        // a singleton: 1 copied, 0 the world has none
+/// int32_t easyecs_clock_set(uint64_t world, const Clock* value);  // added or replaced
+/// int32_t easyecs_movers_spawn(uint64_t world, int32_t count, const Position* position, const Velocity* velocity,
+///                              uint64_t* entities);              // count entities from the arrays (NULL: default values)
+/// int32_t easyecs_movers_runs(uint64_t world, easyecs_movers_run* runs, int32_t capacity); // how many runs (the first capacity written)
+/// typedef struct { intptr_t count; const uint64_t* entities; Position* position; Velocity* velocity; } easyecs_movers_run;
+/// </code>
+/// A run's pointers are the world's own rows (no copy): valid until the next call into that world that may change its
+/// structure (any call but the getters, <c>_runs</c>, <c>easyecs_entity_count</c> and <c>easyecs_entity_is_alive</c>).
+/// Writes through them reach the world as they are; <c>_runs</c> stamps the tracked components of the rows it hands out
+/// as written (as <c>World.Query</c> does), so <c>[Changed&lt;T&gt;]</c> passes see them.
 /// A world handle is an opaque non-zero <c>uint64_t</c> (an index and a version: a destroyed world's handle is refused,
 /// never another world); an entity is its <see cref="EntityId"/>'s 8 bytes as a <c>uint64_t</c> (the version in the low 32
 /// bits, the index in the high 32), so arrays of ids cross without a copy. Calls into one world
@@ -29,7 +50,7 @@ public static class NativeAbi
     /// changes or removes a function, so a host built against another major must not call this library; a new minor
     /// only adds functions, so a host needs the same major and at least the minor it was built against.
     /// </summary>
-    public const uint Version = 1u << 16;
+    public const uint Version = 1u << 16 | 1;
 
     /// <summary>The call succeeded (a function returning a count or a flag returns that value, never negative).</summary>
     public const int Ok = 0;
@@ -40,6 +61,7 @@ public static class NativeAbi
     /// <summary>The world handle is 0, destroyed, or was never created by this library.</summary>
     public const int InvalidWorld = -2;
 
-    /// <summary>An argument is out of range: a null pointer, a negative group, a group name the world does not have.</summary>
+    /// <summary>An argument is out of range: a null pointer, a negative group or count, a group name the world does not
+    /// have, a name <c>easyecs_size_of</c> does not know.</summary>
     public const int InvalidArgument = -3;
 }
