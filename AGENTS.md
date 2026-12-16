@@ -38,7 +38,7 @@ adding or changing one (CI runs `tools/agents.sh --check`).
 | [`benchmarks/`](benchmarks/AGENTS.md) | adding, changing or running a benchmark |
 | [`docs/`](docs/AGENTS.md) | changing the docs site or a page of `docs/content` (en or zh) |
 | [`src/EasyEcs.Core/`](src/EasyEcs.Core/AGENTS.md) | reading or changing anything in `src/EasyEcs.Core` (entities, tables, queries, systems, the parallel runner, indexes, saves) |
-| [`src/EasyEcs.Generator/`](src/EasyEcs.Generator/AGENTS.md) | reading or changing the generators (`Arity/`, `Declarations/`, `Systems/`), the vector loops (`Kernel/`) or the analyzer (`Analyzer/`) |
+| [`src/EasyEcs.Generator/`](src/EasyEcs.Generator/AGENTS.md) | reading or changing the generators (`Arity/`, `Declarations/`, `Systems/`, `Native/`), the vector loops (`Kernel/`) or the analyzer (`Analyzer/`) |
 | [`tests/`](tests/AGENTS.md) | adding or changing a test, or finding where a feature is tested |
 <!-- agents-index:end -->
 
@@ -56,8 +56,8 @@ src/EasyEcs.Core/              net10.0 library, namespace EasyEcs, in folders by
                                World.cs and WorldOptions.cs at the root, Components/, Diagnostics/, Entities/, Grids/,
                                Indexes/, Lookups/, OrderedTables/, Parallel/, Parameters/, Queries/, Relations/, Saves/,
                                Storage/, Systems/, VectorLoops/ (file map: src/EasyEcs.Core/AGENTS.md)
-src/EasyEcs.Generator/         netstandard2.0: Arity/, Declarations/ and Systems/ (the generators), Kernel/ (the vector
-                               loops), Analyzer/ (the rules), Shared/ (file map: src/EasyEcs.Generator/AGENTS.md)
+src/EasyEcs.Generator/         netstandard2.0: Arity/, Declarations/, Systems/ and Native/ (the generators), Kernel/ (the
+                               vector loops), Analyzer/ (the rules), Shared/ (file map: src/EasyEcs.Generator/AGENTS.md)
 src/EasyEcs.CodeFixes/         EasyEcsCodeFixes.cs: fixes for the analyzer's diagnostics (bundled in the package);
                                EasyEcsCodeFixes.Forms.cs: EECS080 (a job and its calls to [EntityMethod], solution-wide),
                                EECS084 ([Consume]), EECS116 (the tile's step by ref, writing Write(row), or a cell method's out of its own cell type: CellStepped; the commit, its system and AddSystem statements, and the buffer's type deleted when nothing else names them), EECS117 ([GaussSeidel]), EECS119 ([ForEach(MaxRows = N)] from an OnUpdate's CollectIds and loop), EECS103 (a hand-written vector loop as the method for one row), EECS107 (a hand-written neighbor search as the pair method); EasyEcsCodeFixes.Systems.cs: EECS074 (a ref struct), EECS075
@@ -69,8 +69,17 @@ src/EasyEcs.CodeFixes/         EasyEcsCodeFixes.cs: fixes for the analyzer's dia
                                EECS091 (a component split, solution-wide, offered only when every use can follow it);
                                EasyEcsCodeFixes.Lambdas.cs: EECS095 (pass captured values before a static lambda),
                                EECS096 (make the private member a lambda's body names internal)
-tests/                         EasyEcs.UnitTest (NUnit, one file per feature, in folders named as Core's plus Generator/ and
-                               Analyzer/) and EasyEcs.Aot (Native AOT check)
+src/EasyEcs.Native/            net10.0 library, namespace EasyEcs.Native: a world driven from C, Rust, Go or Node through a
+                               Native AOT shared library (docs/plans/designs/interop.md; the exports are generated into the
+                               user's assembly by the generator's Native/NativeGenerator.cs). ExportWorldAttribute.cs:
+                               [ExportWorld], the method making the world; NativeAbi.cs: the version (major << 16 | minor),
+                               the status codes and the list of C functions; NativeExports.cs: the bodies the generated
+                               exports call (each catches into a status) and IWorldFactory; NativeWorlds.cs: world
+                               handles ((version << 32) | (index + 1), lock-free lookups); LastError.cs: a thread's last
+                               failure as UTF-8 (easyecs_last_error)
+tests/                         EasyEcs.UnitTest (NUnit, one file per feature, in folders named as Core's plus Generator/,
+                               Analyzer/ and Native/), EasyEcs.Aot (Native AOT check) and EasyEcs.Native.Aot (a world as a
+                               C shared library, driven by a C program)
                                (file map: tests/AGENTS.md)
 benchmarks/                    EasyEcs.Benchmark (one class per feature, in folders named as Core's plus Generator/; the
                                headline worlds and the harness at the root), EasyEcs.Comparison
