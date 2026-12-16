@@ -136,9 +136,27 @@ LABEL = re.compile(r"^(G_M\d+_IG\d+):")
 JUMP = re.compile(r"^\s+(j\w+)\s+(?:SHORT\s+)?(G_M\d+_IG\d+)")
 
 
+# The JIT spells an AVX-512 integer compare by its predicate, vpcmp{eq,lt,le,...}{u}{b,w,d,q}; LLVM's assembler takes eq,
+# lt, le, neq, nlt and nle but not gt, ge, false or true (an error, so llvm-mca printed no row for the loop). The JIT's
+# "false" is its not-equal compare (a ~Equals of byte lanes, Lane256 under AVX512VL), written with neq's immediate. The
+# same uops whatever the predicate.
+PREDICATES = {"false": 4, "ge": 5, "gt": 6, "true": 7}
+COMPARE = re.compile(r"^(\s*)vpcmp(false|ge|gt|true)(u?)([bwdq])\s+(k\d)(\s*\{k\d\})?,\s*(.*)$")
+
+
+def mnemonic(line):
+    """An AVX-512 integer compare whose alias LLVM does not take, spelled as vpcmp{u}{b,w,d,q} with its predicate.
+    A compare of a mask register's destination only: vpcmpgtb / w / d / q into a vector is SSE2's, which LLVM takes."""
+    m = COMPARE.match(line)
+    if not m:
+        return line
+    pad, predicate, unsigned, size, mask, write, operands = m.groups()
+    return f"{pad}vpcmp{unsigned}{size} {mask}{write or ''}, {operands}, {PREDICATES[predicate]}"
+
+
 def clean(line):
     """A listing line as llvm-mca input: no comments, GC pointer sizes as qword, data labels as a rip address."""
-    line = line.split(";")[0].rstrip()
+    line = mnemonic(line.split(";")[0].rstrip())
     if not line.strip() or line.strip().startswith("align"):
         return None
     line = re.sub(r"\b[gb]word ptr", "qword ptr", line)
@@ -148,16 +166,29 @@ def clean(line):
 
 
 def job(header):
-    m = re.search(r"\+([A-Za-z0-9_]+(?:Job\d+\w*|Fusion\w*))[\]:]", header)
-    return m.group(1) if m else re.sub(r"\(.*", "", header)[-60:]
+    """The job a method runs (its type argument or its own type), after the runner's name when it is a runner's
+    (LaneKernel:Run1[..., RageJob0+__Lanes] is Run1.RageJob0): one runner inlines a job into several methods."""
+    m = re.search(r"\+([A-Za-z0-9_]+(?:Job\d+\w*|Fusion\w*))(?=[\]:,+])", header)
+    if not m:
+        return re.sub(r"\(.*", "", header)[-60:]
+    runner = re.match(r"[\w.`]*:(\w+)\[", header)
+    return f"{runner.group(1)}.{m.group(1)}" if runner and runner.start(1) < m.start() else m.group(1)
 
 
 def loops(listing, register):
     """(job, kind, body lines, calls) of every innermost loop using the register class, one per distinct body."""
     text = open(listing, encoding="utf-8", errors="replace").read()
+    torn = 0
     for method in re.split(r"^; Assembly listing for method ", text, flags=re.M)[1:]:
         header = method.split("\n", 1)[0]
         if not re.search(r"\((Tier1|FullOpts|Tier1-OSR)\)", header):
+            continue
+        # The JIT's threads (the program's, the tiering worker's) write their listings into one file at once, so a
+        # method's text can hold another's lines (a second prolog, a second "; ... code" kind) or lose its end: a loop
+        # read from it mixes two methods. Such a method is skipped.
+        if "; Total bytes of code" not in method or len(re.findall(r"^G_M\d+_IG01:", method, re.M)) != 1 \
+                or len(re.findall(r"^; (?:Instrumented )?(?:Tier0|Tier1|Tier1-OSR|FullOpts|MinOpts) code", method, re.M)) > 1:
+            torn += 1
             continue
         lines = method.split("\n")
         labels = {m.group(1): i for i, l in enumerate(lines) if (m := LABEL.match(l))}
@@ -179,6 +210,8 @@ def loops(listing, register):
             shifts = any(c.startswith(("shrx", "shr ")) for c in body)
             masked = shifts and any(c.startswith(("kortest", "shlx", "shl ")) for c in body)
             yield job(header), "masked" if masked else "whole", body, calls
+    if torn:
+        print(f"{listing}: {torn} optimized methods skipped, their text torn by another thread's listing", file=sys.stderr)
 
 
 def main():
@@ -207,9 +240,10 @@ def main():
             continue
         shown = set()
         for n, (name, kind, body, calls) in enumerate(loops(given, a.reg)):
-            if not a.all and (calls or (name, kind) in shown):
+            # one row per job and loop kind, the first method's (the runners inline a job's walk into several)
+            if not a.all and (calls or (name.split(".")[-1], kind) in shown):
                 continue
-            shown.add((name, kind))
+            shown.add((name.split(".")[-1], kind))
             path = os.path.join(folder, f"{name}_{n}.s")
             open(path, "w").write(".intel_syntax noprefix\nLOOP:\n" + "\n".join(body) + "\n")
             row(name, kind, len(body), path, calls)

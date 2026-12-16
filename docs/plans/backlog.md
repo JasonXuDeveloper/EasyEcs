@@ -626,13 +626,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       flip load per word left, off the chain); the byte-lane index spill under SSE (dynamic PGO's per-process block
       weights steer LSRA: five processes, five listings; with `TieredPGO=0` five identical). A/B (`$S/shapes28/ab/cmp.txt`,
       three rounds, the four settings): no row slower, 0 B. Gate: lane-kernel.md "Shape 28".
-      **Next:** from shape 28: Rage's 256-bit `vpcmpgtub k1; vpmovm2b` (Forms1's Vectors over a signed step); from shape 27:
-      the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); `loopbound.py`'s `vpcmpfalseub`; K9 on a step
-      of many blends under few compares; from shape 17: ARM64's `tbl` form listed on hardware (owner-m4); from shape
-      24: the odd vector's block computes its compare twice (once per run and width, off the chain), the masked kept
-      row's `kandw` twice for a float key, the walks' 256-bit int selects as `vpand; vpandn; vpor` without AVX-512, a
-      cell pass of many folds still at the JIT's 512 locals (its folds calls past the limit, as base's lane reads were);
-      from shape 15:
+      **Shape 29, the follow-ups on compares, selects and folds** (branch `feat-lane-shapes-selects`; Core 5f75f940,
+      Generator b492ae04, c9b295a1, tests 899ec97f, d7d41c75, tools 335c9039, 229e0c2f, fe443dec, docs d650c133, plans:
+      this entry; Core 90a5d2bd + 031a668a built and dropped by bf6236b6; not merged): a select tree's `|` of two
+      equalities is one `SelectEqualEither` (`korw` and one blend at 512 bits: Grade, level); a widened field's Min / Max
+      folds both halves in one tree (TileTally's cell job under SSE no longer at the JIT's 512 locals, level);
+      `loopbound.py` takes the JIT's `vpcmpgtub` / `vpcmpfalseub` spellings and skips listings torn by two threads. Not
+      built, causes recorded: the odd vector's compare twice (dynamic PGO's rare block, CSE declines it); the masked kept
+      row's `kandw` twice (lowered per select after CSE; an int-typed blend changed nothing); the 256-bit selects as
+      variable blends under AVX2 (measured: Cycle 5-9 % faster, LowestVector 5-15 % slower: this machine is a Granite
+      Rapids, whose `vpblendvb` is 3 uops of latency 3); Rage's 256-bit round trip (not the loop's bound, today's form the
+      fastest of three by llvm-mca; `min != a` folds back into a k compare). A/B (`$S/shapes29/ab*/cmp.txt`): the head
+      shipped level at def, avx2 and sse, 0 B. Gate: lane-kernel.md "Shape 29".
+      **Next:** from shape 29: the variable blends on a decision machine where they are the cheaper form (Skylake / Ice
+      Lake, Zen), `kandw` / `korw` once per select (a JIT lowering), CSE in a block PGO finds rare; from shape 27: the
+      256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); from shape 17: ARM64's `tbl` form listed on
+      hardware (owner-m4); from shape 15:
       masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
       `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
       store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane
