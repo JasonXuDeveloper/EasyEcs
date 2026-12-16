@@ -11,7 +11,7 @@ namespace EasyEcs.Generator;
 /// each one line calling its body in EasyEcs.Native.NativeExports, which catches every exception. Written into the
 /// method's own assembly, since Native AOT exports only the root assembly's entry points. One method per compilation
 /// (two would export each symbol twice): with two, or an invalid one, nothing is written and the analyzer reports it
-/// (EECS134, EECS135).
+/// (EECS134, EECS135). The text goes through <see cref="Code.Aliased"/>: the names it repeats through one alias block.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class NativeGenerator : IIncrementalGenerator
@@ -27,9 +27,10 @@ public sealed class NativeGenerator : IIncrementalGenerator
         var exported = methods.Collect()
             .Select(static (all, _) => all.Length == 1 && all[0].Valid ? all[0] : null)
             .WithTrackingName("ExportWorld");
-        context.RegisterSourceOutput(exported, static (spc, m) =>
+        // The names its aliases must not take (Code.Aliased: a user's type of that name would conflict with the alias).
+        context.RegisterSourceOutput(exported.Combine(Code.Reserved(context)), static (spc, pair) =>
         {
-            if (m != null) spc.AddSource("EasyEcs.WorldExports.g.cs", SourceText.From(Emit(m), Encoding.UTF8));
+            if (pair.Left is { } m) spc.AddSource("EasyEcs.WorldExports.g.cs", SourceText.From(Code.Aliased(Emit(m), pair.Right), Encoding.UTF8));
         });
     }
 
@@ -73,8 +74,6 @@ public sealed class NativeGenerator : IIncrementalGenerator
     private static string Emit(ExportWorldModel m)
     {
         var sb = new StringBuilder(Code.Header);
-        sb.Append("using Exports = global::EasyEcs.Native.NativeExports;\n");
-        sb.Append("using Exported = global::System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute;\n\n");
         sb.Append("namespace EasyEcs.Generated;\n\n");
         sb.Append($"/// <summary>The C exports of the world <c>{m.Display}</c> makes ([ExportWorld]): EasyEcs.Native.NativeAbi lists them.</summary>\n");
         sb.Append($"{Code.GeneratedCode(Symbols.GeneratorName)}\ninternal static class WorldExports\n{{\n");
@@ -92,8 +91,8 @@ public sealed class NativeGenerator : IIncrementalGenerator
         sb.Append("    }\n\n");
         foreach (var (export, signature, call) in Functions)
         {
-            sb.Append($"    [Exported(EntryPoint = \"{export}\")]\n");
-            sb.Append($"    public static {signature} => Exports.{call};\n");
+            sb.Append($"    [global::System.Runtime.InteropServices.UnmanagedCallersOnly(EntryPoint = \"{export}\")]\n");
+            sb.Append($"    public static {signature} => global::EasyEcs.Native.NativeExports.{call};\n");
         }
 
         return sb.Append("}\n").ToString();
