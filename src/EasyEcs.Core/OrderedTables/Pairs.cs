@@ -70,8 +70,10 @@ public interface IPairJob
 
     /// <summary>
     /// The square of each row's cutoff (as <see cref="CutoffSquared"/>) of <paramref name="job"/> (the job itself, of
-    /// type <typeparamref name="TSelf"/>) for the rows of <paramref name="table"/>'s table (<see cref="PairRun.Rows{T}"/>;
-    /// it has no clusters): row r into <paramref name="into"/>[r]. Read once per pass when <see cref="CutoffPerRow"/>,
+    /// type <typeparamref name="TSelf"/>) for the rows of <paramref name="table"/>'s table (<see cref="PairRun.Rows{T}"/>)
+    /// from its first cluster's (<see cref="PairRun.First"/>) to <paramref name="into"/>'s length: row r into
+    /// <paramref name="into"/>[r] (a pass over the few clusters holding a passing row reads them one cluster at a time).
+    /// Read once per pass when <see cref="CutoffPerRow"/>,
     /// so only such a job implements it (static: a job that is a ref struct implements every instance member, and the
     /// others would write it empty).
     /// </summary>
@@ -212,8 +214,9 @@ public readonly ref struct PairRun
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlySpan<int> Ranges(int cluster)
     {
-        int start = _starts[cluster];
-        return _ranges.AsSpan(start, _starts[cluster + 1] - start);
+        // _starts holds the (start, end) of each cluster's ranges, within _ranges.
+        int start = _starts[2 * cluster];
+        return _ranges.AsSpan(start, _starts[2 * cluster + 1] - start);
     }
 
     /// <summary>
@@ -521,18 +524,22 @@ public sealed partial class World
         return margin;
     }
 
-    /// <summary>The draws of the pair states' lists, over every pair job, and those of a few clusters only (tests; <see cref="PairState.Draws"/>).</summary>
-    internal (long All, long Partial) PairDraws()
+    /// <summary>
+    /// The draws of the pair states' lists, over every pair job, those of a few clusters only, and the lists extended by
+    /// clusters instead of drawn (tests; <see cref="PairState.Draws"/>).
+    /// </summary>
+    internal (long All, long Partial, long Extended) PairDraws()
     {
-        long all = 0, partial = 0;
+        long all = 0, partial = 0, extended = 0;
         foreach (var state in _pairStates)
         {
             if (state == null) continue;
             all += state.Draws;
             partial += state.PartialDraws;
+            extended += state.Extends;
         }
 
-        return (all, partial);
+        return (all, partial, extended);
     }
 
     private PairState PairStateOf(int id)
@@ -628,6 +635,9 @@ internal sealed class PairState(NativeColumns native)
     // Scratch of a draw's lists: the pairs by cluster of the other table, and the count of each such cluster.
     private int[] _byA = new int[64], _byB = new int[64], _counts = new int[64];
 
+    // Scratch of an extension of a list: the clusters it adds (a bit per cluster).
+    private ulong[] _added = new ulong[1];
+
     /// <summary>
     /// The distance on one axis beyond which no pair passes a test of <paramref name="squared"/>, widened a little
     /// against the rounding of the method's float arithmetic (a pair whose distance on one axis is past the reach has a
@@ -692,8 +702,11 @@ internal sealed class PairState(NativeColumns native)
                 Passing(table, filter, mode, ref _rows);
                 _ownMode = mode;
                 _activeKnown = false;
-                _own = Refresh<T, TOrder>(table, bit, axes, size);
-                if (Reaches(world, ref job, _own, reach)) Keep(_own); // a cutoff grew past the one the lists were drawn for
+                if (!Few<T, TOrder, TJob>(world, ref job, table, bit, axes, size, reach))
+                {
+                    _own = Refresh<T, TOrder>(table, bit, axes, size);
+                    if (Reaches(world, ref job, _own, reach)) Keep(_own); // a cutoff grew past the one the lists were drawn for
+                }
                 _b = _half ? _a - 1 : 0; // each unordered pair of tables once: the table itself, then the ones after it
             }
 
@@ -743,7 +756,8 @@ internal sealed class PairState(NativeColumns native)
 
     /// <summary>
     /// The clusters of the method's table (<see cref="_own"/>) holding a row that passes (after <see cref="Passing"/>),
-    /// into <see cref="_active"/>, once per table of the pass: none counted when every row passes. O(clusters).
+    /// into <see cref="_active"/>, once per table of the pass: none counted when every row passes. O(rows / 64 + the
+    /// clusters holding one): a word of rows without a passing one is skipped whole.
     /// </summary>
     private void Active()
     {
@@ -759,21 +773,92 @@ internal sealed class PairState(NativeColumns native)
 
         int n = (count + size - 1) / size, words = (n + 63) >> 6, active = 0;
         if (_active.Length < words) _active = new ulong[Math.Max(words, _active.Length * 2)]; // warm-up only
+        Array.Clear(_active, 0, words);
         ulong lanes = ulong.MaxValue >> (64 - size);
-        for (int k = 0; k < words; k++)
+        int perWord = 64 / size; // size divides 64: a cluster's rows lie in one word
+        for (int r = 0, rowWords = (count + 63) >> 6; r < rowWords; r++)
         {
-            ulong bits = 0;
-            for (int w = k << 6, end = Math.Min(n, w + 64); w < end; w++)
-            {
-                int first = w * size; // size divides 64: a cluster's rows lie in one word
-                if (((_rows[first >> 6] >> (first & 63)) & lanes) != 0) bits |= 1UL << w; // shift is mod 64
-            }
-
-            _active[k] = bits;
-            active += BitOperations.PopCount(bits);
+            ulong rows = _rows[r];
+            for (int c = r * perWord; rows != 0; c++, rows >>= size) // size is under 64: a vector of floats
+                if ((rows & lanes) != 0)
+                {
+                    _active[c >> 6] |= 1UL << c; // shift is mod 64
+                    active++;
+                }
         }
 
         _activeCount = active;
+    }
+
+    /// <summary>
+    /// A pass over a filter passing few rows (fewer clusters holding one than one in <see cref="PartialShare"/>) of a
+    /// table whose clusters were kept and that did not change since (no sort, no row came or went): only those clusters'
+    /// boxes are drawn and their rows' cutoffs read, and a cluster whose rows left its kept box or whose reach grew is kept
+    /// again alone (<see cref="Clusters.KeepOne"/>), which its lists draw again for that cluster
+    /// (<see cref="Extend"/>). The other clusters' boxes are not checked: their rows do not pass, so no list reads them
+    /// this pass, and a cluster that gains a passing row is checked then. Not for a table that is also a neighbors'
+    /// table of the pass (its boxes are the other side of a list: every one counts). False, with nothing done but the
+    /// clusters holding a passing row found, when it does not apply. O(the clusters' rows + rows / 64).
+    /// </summary>
+    private bool Few<T, TOrder, TJob>(World world, scoped ref TJob job, Archetype table, int bit, int axes, int size, float reach)
+        where T : struct, IComponent where TOrder : struct, IRowOrder<T> where TJob : struct, IPairJob, allows ref struct
+    {
+        bool perRow = float.IsNaN(reach);
+        if (_half || !perRow && !float.IsFinite(reach) || !_byTable.TryGetValue(table, out var clusters) || clusters.Pass == _pass ||
+            !clusters.Kept) return false;
+        int count = table.Count, n = (count + size - 1) / size, column = table.ColumnIndex(bit);
+        long version = table.Order?.Version ?? 0;
+        if (column < 0 || clusters.Count != count || clusters.Version != version || clusters.Size != size || clusters.Axes != axes ||
+            clusters.ClusterCount != n) return false;
+        _own = clusters;
+        Active();
+        if (_activeCount < 0 || _activeCount * PartialShare >= n) return false;
+        var theirs = _theirs.Archetypes;
+        for (int k = 0; k < theirs.Length; k++)
+            if (ReferenceEquals(theirs[k], table)) return false;
+        if (clusters.Rekeyed + _activeCount > n)
+        {
+            clusters.Kept = false; // the log is full: the full pass keeps every box (and empties it)
+            return false;
+        }
+
+        clusters.Pass = _pass;
+        clusters.Passes++;
+        float margin = float.IsFinite(_margin) ? _margin : 0, largest = 0;
+        ref T row0 = ref table.Data<T>(column);
+        var present = table.Bits(column);
+        ulong lanes = ulong.MaxValue >> (64 - size);
+        var cutoff = clusters.Cutoff;
+        var kept = clusters.KeptCutoff;
+        if (perRow && _cutoffs.Length < count) _cutoffs = new double[Math.Max(count, _cutoffs.Length * 2)]; // warm-up only
+        for (int k = 0, words = (n + 63) >> 6; k < words; k++)
+            for (ulong bits = _active[k]; bits != 0; bits &= bits - 1)
+            {
+                int w = (k << 6) + BitOperations.TrailingZeroCount(bits), first = w * size;
+                bool left = clusters.Box<T, TOrder>(ref row0, present, count, w, check: true);
+                float most = reach;
+                if (perRow)
+                {
+                    // The cutoffs of this cluster's rows only (the job's loop starts at the run's first cluster).
+                    int end = Math.Min(first + size, count);
+                    TJob.CutoffsSquared(in job, new PairRun(world, table, table, _rows, null, null, null, null, w, w + 1, size), _cutoffs.AsSpan(0, end));
+                    most = 0;
+                    for (ulong passing = (_rows[first >> 6] >> (first & 63)) & lanes; passing != 0; passing &= passing - 1)
+                        most = Math.Max(most, Reach(_cutoffs[first + BitOperations.TrailingZeroCount(passing)]));
+                }
+
+                cutoff[w] = most;
+                largest = Math.Max(largest, most);
+                if (left || most > kept[w]) clusters.KeepOne(w, margin);
+            }
+
+        if (float.IsFinite(largest) && largest > _largest)
+        {
+            _largest = largest;
+            if (float.IsNaN(_margin)) _margin = largest * MarginShare;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -948,8 +1033,11 @@ internal sealed class PairState(NativeColumns native)
     /// <summary>The margin the boxes are kept with (tests).</summary>
     internal float Margin => _margin;
 
-    /// <summary>The lists drawn, and those drawn for the clusters holding a passing row only (<see cref="PairList.Partial"/>; tests).</summary>
-    internal long Draws, PartialDraws;
+    /// <summary>
+    /// The lists drawn, those drawn for the clusters holding a passing row only (<see cref="PairList.Partial"/>), and the
+    /// lists extended by clusters instead (<see cref="Extend"/>; tests).
+    /// </summary>
+    internal long Draws, PartialDraws, Extends;
 
     private void Keep(Clusters clusters) => clusters.Keep(float.IsFinite(_margin) ? _margin : 0);
 
@@ -960,7 +1048,8 @@ internal sealed class PairState(NativeColumns native)
         int slot = other.Slot;
         var list = (uint)slot < (uint)lists.Length ? lists[slot] : null;
         list ??= AddList(table, other);
-        if (list.Builds != table.Builds || list.OtherBuilds != other.Builds || list.Partial && !Covers(list)) Draw(list);
+        if (list.Builds != table.Builds || list.OtherBuilds != other.Builds) Draw(list);
+        else if ((list.Synced != table.Rekeyed || list.Partial && !Covers(list)) && !Extend(list)) Draw(list);
         return list;
     }
 
@@ -991,9 +1080,19 @@ internal sealed class PairState(NativeColumns native)
         var b = list.Other;
         int na = a.ClusterCount, axes = a.Axes;
         // A filter passing few rows: only the clusters holding one (the job skips the others), the list drawn again when
-        // another gains one (Covers).
+        // another gains one (Covers), or extended by it (Extend).
         Active();
-        list.Partial = _activeCount >= 0 && _activeCount * PartialShare < na;
+        bool partial = _activeCount >= 0 && _activeCount * PartialShare < na;
+        bool few = partial && !list.Half && !ReferenceEquals(a, b) && axes >= 2 && GridOf(b) != null;
+        if (few)
+        {
+            // Every cluster's ranges but the drawn ones' are empty: those of the last draw are emptied, or all of them
+            // after a draw of every cluster.
+            if (list.Incremental) Uncover(list);
+            else Array.Clear(list.Starts);
+        }
+
+        list.Partial = partial;
         Draws++;
         if (list.Partial)
         {
@@ -1002,6 +1101,16 @@ internal sealed class PairState(NativeColumns native)
             if (list.Covered.Length < words) list.Covered = new ulong[Math.Max(words, list.Covered.Length * 2)]; // warm-up only
             Array.Copy(_active, list.Covered, words);
         }
+
+        list.Synced = a.Rekeyed;
+        list.Extended = false;
+        if (few)
+        {
+            DrawFew(list);
+            return;
+        }
+
+        list.Incremental = false;
 
         int found = axes >= 2 && Spreads(a, b, axes, out int g0, out int g1) ? Grid(list, g0, g1) : Sweep(list);
 
@@ -1027,26 +1136,33 @@ internal sealed class PairState(NativeColumns native)
         }
 
         list.Reserve(na, found);
-        var starts = list.Starts;
+        var starts = list.Starts; // per cluster of a, the start and end of its clusters of b in order, then of its ranges
         Array.Clear(starts, 0, na + 2);
         for (int k = 0; k < found; k++) starts[_byA[k] + 2]++;
         for (int i = 0; i < na; i++) starts[i + 2] += starts[i + 1];
         var order = list.Order;
         for (int k = 0; k < found; k++) order[starts[_byA[k] + 1]++] = _byB[k];
-        // starts[i + 1] is now the end of cluster i's clusters, starts[i] its start.
+        // starts[i + 1] is now the end of cluster i's clusters, starts[i] its start: moved to the pairs' slots from the
+        // last (cluster i's slots 2i, 2i + 1 lie at or after i + 1, which a later cluster's no longer needs).
+        for (int i = na - 1; i >= 0; i--)
+        {
+            starts[2 * i + 1] = starts[i + 1];
+            starts[2 * i] = starts[i];
+        }
+
         int size = b.Size, rows = b.Count, at = 0;
         var ranges = list.Ranges;
         long candidates = 0;
         for (int i = 0; i < na; i++)
         {
-            int from = starts[i], to = starts[i + 1];
-            starts[i] = at;
+            int from = starts[2 * i], to = starts[2 * i + 1];
+            starts[2 * i] = at;
             long span = 0;
             for (int k = from; k < to; k++)
             {
                 int first = order[k] * size, end = Math.Min(first + size, rows);
                 span += end - first;
-                if (at > starts[i] && ranges[at - 1] == first) ranges[at - 1] = end; // the cluster after the last: one range
+                if (at > starts[2 * i] && ranges[at - 1] == first) ranges[at - 1] = end; // the cluster after the last: one range
                 else
                 {
                     ranges[at++] = first;
@@ -1054,14 +1170,200 @@ internal sealed class PairState(NativeColumns native)
                 }
             }
 
+            starts[2 * i + 1] = at;
             candidates += span * Math.Min(a.Size, a.Count - i * a.Size);
         }
 
         list.Drawn = candidates;
-        starts[na] = at;
         list.Builds = a.Builds;
         list.OtherBuilds = b.Builds;
         list.Draws++;
+    }
+
+    /// <summary>
+    /// The other table's grid kept for the lists drawn a few clusters at a time (<see cref="Clusters.Grid"/>): placed
+    /// again only when the table's boxes were kept again; null when its boxes spread along fewer than two axes or were
+    /// kept one by one (never for a neighbors' table: <see cref="Few{T, TOrder, TJob}"/>). O(1), or O(boxes + cells) to
+    /// place it.
+    /// </summary>
+    private NeighborGrid GridOf(Clusters b)
+    {
+        if (b.Rekeyed != 0) return null;
+        var grid = b.Grid ??= new NeighborGrid();
+        if (grid.Builds != b.Builds)
+        {
+            grid.Builds = b.Builds;
+            grid.Flat = !Spreads(b, b, b.Axes, out int g0, out int g1);
+            if (!grid.Flat) Place(b, g0, g1, grid);
+        }
+
+        return grid.Flat ? null : grid;
+    }
+
+    /// <summary>
+    /// Empty the ranges of the clusters <paramref name="list"/> drew a few at a time, and its bits of them: what a draw
+    /// of other clusters starts from. O(clusters drawn + clusters / 64).
+    /// </summary>
+    private static void Uncover(PairList list)
+    {
+        var covered = list.Covered;
+        var starts = list.Starts;
+        for (int k = 0; k < covered.Length; k++)
+        {
+            for (ulong bits = covered[k]; bits != 0; bits &= bits - 1)
+            {
+                int i = (k << 6) + BitOperations.TrailingZeroCount(bits);
+                starts[2 * i] = starts[2 * i + 1] = 0;
+            }
+
+            covered[k] = 0;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="list"/> drawn for the clusters holding a passing row only (<see cref="PairList.Covered"/>, the
+    /// others' ranges empty), each through the other table's kept grid (<see cref="AddRanges"/>): the other table is
+    /// placed only when its boxes were kept again, and the draw costs the clusters it covers, not both tables. Its
+    /// ranges get room for four times what they hold, which the clusters it gains later fill (<see cref="Extend"/>).
+    /// O(the clusters covered and their pairs).
+    /// </summary>
+    private void DrawFew(PairList list)
+    {
+        Clusters a = list.Table, b = list.Other;
+        int na = a.ClusterCount;
+        list.Reserve(na, 0);
+        list.Used = 0;
+        list.Drawn = 0;
+        var covered = list.Covered;
+        for (int k = 0, words = (na + 63) >> 6; k < words; k++)
+            for (ulong bits = covered[k]; bits != 0; bits &= bits - 1)
+                AddRanges(list, (k << 6) + BitOperations.TrailingZeroCount(bits));
+        if (list.Ranges.Length < 4 * list.Used) list.Ranges = Grown(list.Ranges, 4 * list.Used, list.Used); // warm-up only
+
+        list.Incremental = true;
+        list.Builds = a.Builds;
+        list.OtherBuilds = b.Builds;
+        list.Draws++;
+    }
+
+    /// <summary>
+    /// The clusters <paramref name="list"/> lacks added to it without drawing it again: those that gained a passing row
+    /// since it was drawn and those its table kept again one by one since (<see cref="Clusters.KeepOne"/>), each drawn
+    /// through the other table's kept grid, its ranges appended. False when the list was not drawn a few clusters at a
+    /// time, the other table's grid was placed again, it would cover one cluster in <see cref="PartialShare"/> or more,
+    /// or half its ranges' room went to clusters drawn before (the draw that follows starts them again). O(the clusters
+    /// added and their pairs + clusters / 64).
+    /// </summary>
+    private bool Extend(PairList list)
+    {
+        Clusters a = list.Table, b = list.Other;
+        if (!list.Incremental || b.Grid == null || b.Grid.Builds != b.Builds || b.Rekeyed != 0 || list.Used * 2 > list.Ranges.Length)
+            return false;
+        Active();
+        if (_activeCount < 0) return false;
+        int na = a.ClusterCount, words = (na + 63) >> 6, held = 0;
+        var covered = list.Covered;
+        if (_added.Length < words) _added = new ulong[Math.Max(words, _added.Length * 2)]; // warm-up only
+        var added = _added;
+        for (int k = 0; k < words; k++)
+        {
+            added[k] = _active[k] & ~covered[k];
+            held += BitOperations.PopCount(covered[k] | added[k]);
+        }
+
+        if (held * PartialShare >= na) return false;
+        var rekeys = a.Rekeys;
+        for (int e = list.Synced; e < a.Rekeyed; e++) // kept again: its ranges, if it has any or needs them, again
+        {
+            int w = rekeys[e];
+            if ((((covered[w >> 6] | _active[w >> 6]) >> w) & 1) != 0) added[w >> 6] |= 1UL << w; // shift is mod 64
+        }
+
+        for (int k = 0; k < words; k++)
+        {
+            for (ulong bits = added[k]; bits != 0; bits &= bits - 1)
+                AddRanges(list, (k << 6) + BitOperations.TrailingZeroCount(bits));
+            covered[k] |= added[k];
+        }
+
+        list.Synced = a.Rekeyed;
+        list.Draws++;
+        list.Extended = true;
+        Extends++;
+        return true;
+    }
+
+    /// <summary>
+    /// Cluster <paramref name="i"/>'s ranges of <paramref name="list"/>: the other table's clusters its kept box widened
+    /// by its kept reach meets, found through the other table's kept grid (<see cref="NeighborGrid"/>: the cells it
+    /// covers, then the wide boxes; every box when it is wide and covers more cells than there are boxes), the same
+    /// pairs as <see cref="Grid"/>'s, in row order, appended to the list's ranges. O(the cells it covers + the wide
+    /// boxes + its pairs log its pairs).
+    /// </summary>
+    private void AddRanges(PairList list, int i)
+    {
+        Clusters a = list.Table, b = list.Other;
+        var other = b.Grid;
+        var grid = other.Box;
+        int g0 = other.First, g1 = other.Second, ca = a.Capacity, cb = b.Capacity, nb = b.ClusterCount, axes = a.Axes, found = 0;
+        float lo0 = a.Low[g0 * ca + i], hi0 = a.High[g0 * ca + i], lo1 = a.Low[g1 * ca + i], hi1 = a.High[g1 * ca + i];
+        if (lo0 <= hi0) // an inverted box holds no row
+        {
+            float r = a.KeptCutoff[i];
+            float l0 = lo0 - r, h0 = hi0 + r, l1 = lo1 - r, h1 = hi1 + r;
+            bool wide = !(hi0 - lo0 <= other.Wide0) || !(hi1 - lo1 <= other.Wide1) || !float.IsFinite(h0 - l0) || !float.IsFinite(h1 - l1);
+            // A wide box walks the cells it covers while they are fewer than the boxes; the others walk theirs.
+            if (!grid.Covers(l0 - other.Reach0, h0, l1 - other.Reach1, h1, wide ? nb : int.MaxValue, out var range) && wide)
+            {
+                for (int j = 0; j < nb; j++) // every box of the other table, the wide ones with them
+                    if (b.Low[g0 * cb + j] <= b.High[g0 * cb + j] && Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
+            }
+            else
+            {
+                Walk(a, i, r, other.Cells, false, false, range, grid.Count0, ref found);
+                // The wide boxes by their sides on the grid's axes, read in order (Meets' own test of those axes: a few
+                // compares each where Meets reads both tables' boxes at their clusters), then every axis for those met.
+                var sides = other.WideSides;
+                for (int w = 0, wides = other.WideCount; w < wides; w++)
+                {
+                    if (!(l0 <= sides[4 * w + 1]) | !(sides[4 * w] <= h0) | !(l1 <= sides[4 * w + 3]) | !(sides[4 * w + 2] <= h1)) continue;
+                    int j = other.Wide[w];
+                    if (Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
+                }
+            }
+        }
+
+        // The other's clusters in order, neighboring ones merged into one range.
+        Array.Sort(_pairB, 0, found);
+        int size = b.Size, rows = b.Count, at = list.Used, begin = at;
+        if (list.Ranges.Length < at + 2 * found) list.Ranges = Grown(list.Ranges, Math.Max(at + 2 * found, list.Ranges.Length * 2), at); // warm-up only
+        var ranges = list.Ranges;
+        long span = 0;
+        for (int k = 0; k < found; k++)
+        {
+            int first = _pairB[k] * size, end = Math.Min(first + size, rows);
+            span += end - first;
+            if (at > begin && ranges[at - 1] == first) ranges[at - 1] = end;
+            else
+            {
+                ranges[at++] = first;
+                ranges[at++] = end;
+            }
+        }
+
+        list.Starts[2 * i] = begin;
+        list.Starts[2 * i + 1] = at;
+        list.Used = at;
+        list.Drawn += span * Math.Min(a.Size, a.Count - i * a.Size);
+    }
+
+    /// <summary>A larger copy of <paramref name="array"/>, its first <paramref name="used"/> elements kept (cold).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int[] Grown(int[] array, int length, int used)
+    {
+        var grown = new int[length];
+        Array.Copy(array, grown, used);
+        return grown;
     }
 
     /// <summary>
@@ -1141,9 +1443,9 @@ internal sealed class PairState(NativeColumns native)
         return found;
     }
 
-    // Scratch of a draw's grids: the table's boxes (widened by their reach) and the other's, by cell; the other's wide boxes.
-    private readonly CellBoxes _gridA = new(), _gridB = new();
-    private int[] _wide = new int[64];
+    // Scratch of a draw's grids: the table's boxes (widened by their reach) by cell; the other's, with its wide boxes.
+    private readonly CellBoxes _gridA = new();
+    private readonly NeighborGrid _gridB = new();
 
     /// <summary>
     /// The pairs of boxes that meet, found through a grid over the two axes the boxes spread the most along, its cells
@@ -1161,8 +1463,105 @@ internal sealed class PairState(NativeColumns native)
         Clusters a = list.Table, b = list.Other;
         int na = a.ClusterCount, nb = b.ClusterCount, axes = a.Axes, ca = a.Capacity, cb = b.Capacity;
         bool half = list.Half;
-        // The cells: the mean extent of the other table's finite boxes, at least their spread over the square root of
-        // the boxes, at most that many cells a side.
+        var other = _gridB;
+        Place(b, g0, g1, other);
+        var grid = other.Box;
+        float wide0 = other.Wide0, wide1 = other.Wide1, reachB0 = other.Reach0, reachB1 = other.Reach1;
+        int wide = other.WideCount, cells = grid.Count0 * grid.Count1;
+        int[] wides = other.Wide;
+        CellBoxes gridA = _gridA, gridB = other.Cells;
+        gridA.Reserve(na, cells);
+        int[] cellsA = gridA.Cells;
+
+        // The table's boxes widened by their reach into their cells, its wide ones apart (marked -2).
+        float reachA0 = 0, reachA1 = 0;
+        bool partial = list.Partial;
+        var covered = list.Covered;
+        for (int i = 0; i < na; i++)
+        {
+            float lo0 = a.Low[g0 * ca + i], hi0 = a.High[g0 * ca + i], lo1 = a.Low[g1 * ca + i], hi1 = a.High[g1 * ca + i];
+            cellsA[i] = -1;
+            if (!(lo0 <= hi0) || partial && ((covered[i >> 6] >> i) & 1) == 0) continue; // no row, or none passing in a partial list
+            float r = a.KeptCutoff[i];
+            float l0 = lo0 - r, h0 = hi0 + r, l1 = lo1 - r, h1 = hi1 + r;
+            if (!(hi0 - lo0 <= wide0) || !(hi1 - lo1 <= wide1) || !float.IsFinite(h0 - l0) || !float.IsFinite(h1 - l1)) cellsA[i] = -2;
+            else
+            {
+                reachA0 = Math.Max(reachA0, h0 - l0);
+                reachA1 = Math.Max(reachA1, h1 - l1);
+                cellsA[i] = grid.Cell(l0, l1);
+            }
+        }
+
+        gridA.Bucket(a, na, cells, widen: true);
+
+        int found = 0;
+        for (int i = 0; i < na; i++) // each box of the table against the other's grid; a wide one against its wide boxes too
+        {
+            if (cellsA[i] == -1) continue;
+            float r = a.KeptCutoff[i];
+            float l0 = a.Low[g0 * ca + i] - r, h0 = a.High[g0 * ca + i] + r, l1 = a.Low[g1 * ca + i] - r, h1 = a.High[g1 * ca + i] + r;
+            if (cellsA[i] == -2)
+            {
+                if (!grid.Covers(l0 - reachB0, h0, l1 - reachB1, h1, nb, out var range))
+                {
+                    for (int j = half ? i : 0; j < nb; j++) // every box of the other table, the wide ones with them
+                        if (b.Low[g0 * cb + j] <= b.High[g0 * cb + j] && Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
+                    continue;
+                }
+
+                Walk(a, i, r, gridB, half, false, range, grid.Count0, ref found);
+                for (int w = 0; w < wide; w++)
+                {
+                    int j = wides[w];
+                    if ((!half || j >= i) && Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
+                }
+
+                continue;
+            }
+
+            grid.Covers(l0 - reachB0, h0, l1 - reachB1, h1, int.MaxValue, out var cellsOf);
+            Walk(a, i, r, gridB, half, false, cellsOf, grid.Count0, ref found);
+        }
+
+        // Each wide box of the other table against the table's grid, or against the table's boxes when its cells
+        // outnumber them: a partial list's few boxes in the grid (walking the cells cost a draw of VoxelServer's zombie
+        // search more than its five boxes), else every cluster up to the box's own for a half list.
+        int placedA = gridA.Starts[cells];
+        var boxesA = gridA.Boxes;
+        for (int w = 0; w < wide; w++)
+        {
+            int j = wides[w];
+            float l0 = b.Low[g0 * cb + j], h0 = b.High[g0 * cb + j], l1 = b.Low[g1 * cb + j], h1 = b.High[g1 * cb + j];
+            if (!grid.Covers(l0 - reachA0, h0, l1 - reachA1, h1, partial ? placedA : na, out var range))
+            {
+                if (partial)
+                    for (int k = 0; k < placedA; k++)
+                    {
+                        int i = boxesA[k];
+                        if ((!half || i <= j) && Meets(a, i, a.KeptCutoff[i], b, j, axes)) Add(ref found, i, j);
+                    }
+                else
+                    for (int i = 0, end = half ? Math.Min(j + 1, na) : na; i < end; i++)
+                        if (cellsA[i] >= 0 && Meets(a, i, a.KeptCutoff[i], b, j, axes)) Add(ref found, i, j);
+                continue;
+            }
+
+            Walk(b, j, 0, gridA, half, true, range, grid.Count0, ref found);
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The other table's side of a draw's grid over axes <paramref name="g0"/> and <paramref name="g1"/>: the cells (the
+    /// mean extent of its finite boxes, at least their spread over the square root of the boxes, at most that many cells a
+    /// side), its boxes by cell, its wide ones (wider than four cells, NaN or infinite) apart, and the largest box placed
+    /// per axis. O(boxes + cells).
+    /// </summary>
+    private static void Place(Clusters b, int g0, int g1, NeighborGrid into)
+    {
+        int nb = b.ClusterCount, cb = b.Capacity;
         float origin0 = float.PositiveInfinity, origin1 = float.PositiveInfinity, top0 = float.NegativeInfinity, top1 = float.NegativeInfinity;
         double extent0 = 0, extent1 = 0;
         int finite = 0;
@@ -1200,108 +1599,69 @@ internal sealed class PairState(NativeColumns native)
         grid.Inverse1 = 1 / grid.Size1;
         float wide0 = 4 * grid.Size0, wide1 = 4 * grid.Size1;
         int cells = grid.Count0 * grid.Count1;
-        CellBoxes gridA = _gridA, gridB = _gridB;
-        gridB.Reserve(nb, cells);
-        gridA.Reserve(na, cells);
-        if (_wide.Length < nb) _wide = new int[gridB.Cells.Length]; // warm-up only
-        int[] cellsA = gridA.Cells, cellsB = gridB.Cells;
+        var boxes = into.Cells;
+        boxes.Reserve(nb, cells);
+        if (into.Wide.Length < nb)
+        {
+            into.Wide = new int[boxes.Cells.Length]; // warm-up only
+            into.WideSides = new float[4 * boxes.Cells.Length];
+        }
 
-        // The other table's boxes into their cells, its wide ones (and those with an infinite side) apart.
+        int[] cellsB = boxes.Cells, wides = into.Wide;
+        var sides = into.WideSides;
+
+        // The boxes into their cells, the wide ones (and those with an infinite side) apart.
         int wide = 0;
-        float reachB0 = 0, reachB1 = 0; // the largest box in each grid, per axis
+        float reach0 = 0, reach1 = 0; // the largest box in the grid, per axis
         for (int j = 0; j < nb; j++)
         {
             float l0 = b.Low[g0 * cb + j], h0 = b.High[g0 * cb + j], l1 = b.Low[g1 * cb + j], h1 = b.High[g1 * cb + j];
             cellsB[j] = -1;
             if (!(l0 <= h0)) continue; // an inverted box holds no row
-            if (!(h0 - l0 <= wide0) || !(h1 - l1 <= wide1)) _wide[wide++] = j; // NaN, infinite or wide
+            if (!(h0 - l0 <= wide0) || !(h1 - l1 <= wide1)) // NaN, infinite or wide
+            {
+                sides[4 * wide] = l0;
+                sides[4 * wide + 1] = h0;
+                sides[4 * wide + 2] = l1;
+                sides[4 * wide + 3] = h1;
+                wides[wide++] = j;
+            }
             else
             {
-                reachB0 = Math.Max(reachB0, h0 - l0);
-                reachB1 = Math.Max(reachB1, h1 - l1);
+                reach0 = Math.Max(reach0, h0 - l0);
+                reach1 = Math.Max(reach1, h1 - l1);
                 cellsB[j] = grid.Cell(l0, l1);
             }
         }
 
-        // The table's boxes widened by their reach into their cells, its wide ones apart (marked -2).
-        float reachA0 = 0, reachA1 = 0;
-        bool partial = list.Partial;
-        var covered = list.Covered;
-        for (int i = 0; i < na; i++)
-        {
-            float lo0 = a.Low[g0 * ca + i], hi0 = a.High[g0 * ca + i], lo1 = a.Low[g1 * ca + i], hi1 = a.High[g1 * ca + i];
-            cellsA[i] = -1;
-            if (!(lo0 <= hi0) || partial && ((covered[i >> 6] >> i) & 1) == 0) continue; // no row, or none passing in a partial list
-            float r = a.KeptCutoff[i];
-            float l0 = lo0 - r, h0 = hi0 + r, l1 = lo1 - r, h1 = hi1 + r;
-            if (!(hi0 - lo0 <= wide0) || !(hi1 - lo1 <= wide1) || !float.IsFinite(h0 - l0) || !float.IsFinite(h1 - l1)) cellsA[i] = -2;
-            else
-            {
-                reachA0 = Math.Max(reachA0, h0 - l0);
-                reachA1 = Math.Max(reachA1, h1 - l1);
-                cellsA[i] = grid.Cell(l0, l1);
-            }
-        }
+        boxes.Bucket(b, nb, cells, widen: false);
+        into.Box = grid;
+        into.First = g0;
+        into.Second = g1;
+        into.Wide0 = wide0;
+        into.Wide1 = wide1;
+        into.Reach0 = reach0;
+        into.Reach1 = reach1;
+        into.WideCount = wide;
+    }
 
-        gridB.Bucket(b, nb, cells, widen: false);
-        gridA.Bucket(a, na, cells, widen: true);
+    /// <summary>
+    /// The other table's side of a draw's grid (<see cref="Place"/>): the cells, its boxes by cell, its wide boxes and the
+    /// largest box placed per axis; kept on the table's clusters (<see cref="Clusters.Grid"/>) for the lists drawn a few
+    /// clusters at a time, from the keep it was placed from (<see cref="Builds"/>, -1: none; a table whose boxes spread
+    /// along fewer than two axes has none, <see cref="Flat"/>).
+    /// </summary>
+    private sealed class NeighborGrid
+    {
+        public BoxGrid Box;
+        public readonly CellBoxes Cells = new();
+        public int[] Wide = new int[64];
 
-        int found = 0;
-        for (int i = 0; i < na; i++) // each box of the table against the other's grid; a wide one against its wide boxes too
-        {
-            if (cellsA[i] == -1) continue;
-            float r = a.KeptCutoff[i];
-            float l0 = a.Low[g0 * ca + i] - r, h0 = a.High[g0 * ca + i] + r, l1 = a.Low[g1 * ca + i] - r, h1 = a.High[g1 * ca + i] + r;
-            if (cellsA[i] == -2)
-            {
-                if (!grid.Covers(l0 - reachB0, h0, l1 - reachB1, h1, nb, out var range))
-                {
-                    for (int j = half ? i : 0; j < nb; j++) // every box of the other table, the wide ones with them
-                        if (b.Low[g0 * cb + j] <= b.High[g0 * cb + j] && Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
-                    continue;
-                }
-
-                Walk(a, i, r, gridB, half, false, range, grid.Count0, ref found);
-                for (int w = 0; w < wide; w++)
-                {
-                    int j = _wide[w];
-                    if ((!half || j >= i) && Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
-                }
-
-                continue;
-            }
-
-            grid.Covers(l0 - reachB0, h0, l1 - reachB1, h1, int.MaxValue, out var cellsOf);
-            Walk(a, i, r, gridB, half, false, cellsOf, grid.Count0, ref found);
-        }
-
-        // Each wide box of the other table against the table's grid, or against the table's boxes when its cells
-        // outnumber them: a partial list's few boxes in the grid (walking the cells cost a draw of VoxelServer's zombie
-        // search more than its five boxes), else every cluster up to the box's own for a half list.
-        int placedA = gridA.Starts[cells];
-        var boxesA = gridA.Boxes;
-        for (int w = 0; w < wide; w++)
-        {
-            int j = _wide[w];
-            float l0 = b.Low[g0 * cb + j], h0 = b.High[g0 * cb + j], l1 = b.Low[g1 * cb + j], h1 = b.High[g1 * cb + j];
-            if (!grid.Covers(l0 - reachA0, h0, l1 - reachA1, h1, partial ? placedA : na, out var range))
-            {
-                if (partial)
-                    for (int k = 0; k < placedA; k++)
-                    {
-                        int i = boxesA[k];
-                        if ((!half || i <= j) && Meets(a, i, a.KeptCutoff[i], b, j, axes)) Add(ref found, i, j);
-                    }
-                else
-                    for (int i = 0, end = half ? Math.Min(j + 1, na) : na; i < end; i++)
-                        if (cellsA[i] >= 0 && Meets(a, i, a.KeptCutoff[i], b, j, axes)) Add(ref found, i, j);
-                continue;
-            }
-
-            Walk(b, j, 0, gridA, half, true, range, grid.Count0, ref found);
-        }
-
-        return found;
+        /// <summary>The sides of each wide box on the grid's axes, side by side (low and high on the first, then the second).</summary>
+        public float[] WideSides = new float[4 * 64];
+        public int WideCount, First, Second, Builds = -1;
+        public float Wide0, Wide1, Reach0, Reach1;
+        public bool Flat;
     }
 
     /// <summary>
@@ -1559,6 +1919,10 @@ internal sealed class PairState(NativeColumns native)
 
         if (mode == ListMode.Auto)
         {
+            // A list extended since its draw keeps the ranges: its clusters follow the filter from pass to pass, so lists
+            // built now would be built again at its next extension, and their estimate (O(the clusters it covers)) cost a
+            // pass over a filter passing few rows more than its pairs (PairFilterBenchmark at 40,000 hunters: 41 us).
+            if (list.Extended) return false;
             if (list.EstimatedDraw != list.Draws) Estimate<T, TOrder>(list, bit, skin);
             // Per pass: the ranges' steps against the list's entries, its build (a test per candidate) spread over the
             // passes the last one held, and the check of both tables' rows.
@@ -1600,10 +1964,11 @@ internal sealed class PairState(NativeColumns native)
 
         int step = sample ? Math.Max(1, drawn / Samples) : int.MaxValue, index = 0;
         double candidates = 0, sampled = 0, entries = 0;
-        for (int w = 0; w < n; w++)
+        for (int c = 0, words = (n + 63) >> 6; c < words; c++)
+        for (ulong bits = partial ? covered[c] : RowFilter.RowMask(c, n); bits != 0; bits &= bits - 1) // a partial list's clusters only
         {
-            if (partial && ((covered[w >> 6] >> w) & 1) == 0) continue;
-            int first = w * size, end = Math.Min(first + size, count), at = list.Starts[w], to = list.Starts[w + 1];
+            int w = (c << 6) + BitOperations.TrailingZeroCount(bits);
+            int first = w * size, end = Math.Min(first + size, count), at = list.Starts[2 * w], to = list.Starts[2 * w + 1];
             long span = 0;
             for (int k = at; k < to; k += 2) span += list.Ranges[k + 1] - list.Ranges[k];
             candidates += (double)span * (end - first);
@@ -1677,7 +2042,7 @@ internal sealed class PairState(NativeColumns native)
             float reach = own.KeptCutoff[w];
             if (!float.IsFinite(reach)) return false;
             float r2 = Radius(reach, skin);
-            int first = w * size, end = Math.Min(first + size, count), at = list.Starts[w], to = list.Starts[w + 1];
+            int first = w * size, end = Math.Min(first + size, count), at = list.Starts[2 * w], to = list.Starts[2 * w + 1];
             for (int i = first; i < end; i++)
             {
                 starts[i] = found;
@@ -1806,6 +2171,21 @@ internal sealed class PairState(NativeColumns native)
         public long Version;
         public float[] Low = [], High = [], Cutoff = [], KeptCutoff = [];
 
+        /// <summary>
+        /// The clusters kept one by one since the table's last <see cref="Keep"/> (<see cref="KeepOne"/>), in order, and
+        /// their count: a list of the table that read the first k of them draws the rest again. At most one per cluster
+        /// before the next keep of every box (<see cref="PairState.Few{T, TOrder, TJob}"/> keeps them all instead).
+        /// </summary>
+        public int[] Rekeys = [];
+        public int Rekeyed;
+
+        /// <summary>
+        /// The grid of this table's boxes as the other table of a list drawn a few clusters at a time
+        /// (<see cref="PairList.Partial"/>), kept while its boxes are (<see cref="NeighborGrid.Builds"/>): a list that
+        /// gains a cluster walks it without placing the boxes again.
+        /// </summary>
+        public NeighborGrid Grid;
+
         // The points a list's moves are measured from (Saves counts the saves), and the farthest move this pass.
         public Vector3[] Saved = [];
         public int SavedCount = -1, Saves, MovedPass = -1;
@@ -1823,6 +2203,8 @@ internal sealed class PairState(NativeColumns native)
             _high = new float[3 * capacity];
             Cutoff = new float[capacity];
             KeptCutoff = new float[capacity];
+            Rekeys = new int[capacity];
+            Rekeyed = 0;
             Capacity = capacity;
             Kept = false;
         }
@@ -1841,41 +2223,53 @@ internal sealed class PairState(NativeColumns native)
             ref T row0 = ref table.Data<T>(column);
             var present = table.Bits(column);
             int escaped = 0;
-            var infinity = Vector128.Create(float.PositiveInfinity);
             for (int w = 0, clusters = ClusterCount; w < clusters; w++)
-            {
-                var low = infinity;
-                var high = -infinity;
-                var nan = Vector128<float>.Zero;
-                for (int row = w * size, end = Math.Min(row + size, count); row < end; row++)
-                {
-                    if (!present.IsNull && ((present[row >> 6] >> row) & 1) == 0) continue; // shift is mod 64
-                    var point = TOrder.Point(in Unsafe.Add(ref row0, row)).AsVector128();
-                    low = Vector128.MinNative(low, point);
-                    high = Vector128.MaxNative(high, point);
-                    nan |= ~Vector128.Equals(point, point);
-                }
-
-                if (nan != Vector128<float>.Zero)
-                {
-                    low = -infinity;
-                    high = infinity;
-                }
-
-                bool left = false;
-                for (int k = 0; k < axes; k++)
-                {
-                    float l = low[k], h = high[k];
-                    _low[k * c + w] = l;
-                    _high[k * c + w] = h;
-                    left |= check && l <= h && (l < Low[k * c + w] || h > High[k * c + w]);
-                }
-
-                if (left) escaped++;
-            }
+                if (Box<T, TOrder>(ref row0, present, count, w, check))
+                    escaped++;
 
             Escaped = escaped;
             return escaped != 0;
+        }
+
+        /// <summary>
+        /// The box of cluster <paramref name="w"/> over the points of its rows that hold the component (row 0 of the
+        /// column <paramref name="row0"/>, its presence bits <paramref name="present"/>), into this pass's boxes; when
+        /// <paramref name="check"/>, whether it left the kept one. O(rows of a cluster).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Box<T, TOrder>(ref T row0, NativeArray<ulong> present, int count, int w, bool check)
+            where T : struct, IComponent where TOrder : struct, IRowOrder<T>
+        {
+            int c = Capacity, size = Size, axes = Axes;
+            var infinity = Vector128.Create(float.PositiveInfinity);
+            var low = infinity;
+            var high = -infinity;
+            var nan = Vector128<float>.Zero;
+            for (int row = w * size, end = Math.Min(row + size, count); row < end; row++)
+            {
+                if (!present.IsNull && ((present[row >> 6] >> row) & 1) == 0) continue; // shift is mod 64
+                var point = TOrder.Point(in Unsafe.Add(ref row0, row)).AsVector128();
+                low = Vector128.MinNative(low, point);
+                high = Vector128.MaxNative(high, point);
+                nan |= ~Vector128.Equals(point, point);
+            }
+
+            if (nan != Vector128<float>.Zero)
+            {
+                low = -infinity;
+                high = infinity;
+            }
+
+            bool left = false;
+            for (int k = 0; k < axes; k++)
+            {
+                float l = low[k], h = high[k];
+                _low[k * c + w] = l;
+                _high[k * c + w] = h;
+                left |= check && l <= h && (l < Low[k * c + w] || h > High[k * c + w]);
+            }
+
+            return left;
         }
 
         /// <summary>Boxes over everything for every cluster (their rows have no point): never left.</summary>
@@ -1905,6 +2299,25 @@ internal sealed class PairState(NativeColumns native)
             Array.Copy(Cutoff, KeptCutoff, clusters);
             Kept = true;
             Builds++;
+            Rekeyed = 0;
+        }
+
+        /// <summary>
+        /// Keep cluster <paramref name="w"/>'s box of this pass alone, widened by <paramref name="margin"/>, and its reach
+        /// (a pass over the clusters holding a passing row, <see cref="PairState.Few{T, TOrder, TJob}"/>): logged in
+        /// <see cref="Rekeys"/>, which each list of the table reads to draw that cluster again. O(1).
+        /// </summary>
+        public void KeepOne(int w, float margin)
+        {
+            int c = Capacity;
+            for (int k = 0; k < Axes; k++)
+            {
+                Low[k * c + w] = _low[k * c + w] - margin;
+                High[k * c + w] = _high[k * c + w] + margin;
+            }
+
+            KeptCutoff[w] = Cutoff[w];
+            Rekeys[Rekeyed++] = w;
         }
     }
 
@@ -1922,6 +2335,18 @@ internal sealed class PairState(NativeColumns native)
         /// </summary>
         public bool Partial;
         public ulong[] Covered = [];
+
+        /// <summary>
+        /// Drawn a few clusters at a time (<see cref="PairState.DrawFew"/>): each covered cluster's ranges where
+        /// <see cref="Starts"/> says, the others' empty, the first <see cref="Used"/> of <see cref="Ranges"/> taken; so
+        /// clusters are added without a draw (<see cref="PairState.Extend"/>), which sets <see cref="Extended"/> until the next
+        /// draw.
+        /// </summary>
+        public bool Incremental, Extended;
+        public int Used;
+
+        /// <summary>The clusters of the table kept one by one that this list read (<see cref="Clusters.Rekeyed"/>).</summary>
+        public int Synced;
         public int Builds = -1, OtherBuilds = -1, Draws;
         public int[] Starts = [], Ranges = [], Order = [];
 
@@ -1946,7 +2371,7 @@ internal sealed class PairState(NativeColumns native)
 
         public void Reserve(int clusters, int pairs)
         {
-            if (Starts.Length < clusters + 2) Starts = new int[Math.Max(clusters + 2, Starts.Length * 2)];
+            if (Starts.Length < 2 * clusters + 2) Starts = new int[Math.Max(2 * clusters + 2, Starts.Length * 2)];
             if (Order.Length < pairs) Order = new int[Math.Max(pairs, Order.Length * 2)];
             if (Ranges.Length < 2 * pairs) Ranges = new int[Math.Max(2 * pairs, Ranges.Length * 2)];
         }

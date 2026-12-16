@@ -199,7 +199,7 @@ internal sealed class PairHalves<TJob> : World.ParallelWork where TJob : struct,
                 else taken |= used[w];
             }
 
-            for (int k = _starts[w], to = _starts[w + 1]; k < to; k += 2)
+            for (int k = _starts[2 * w], to = _starts[2 * w + 1]; k < to; k += 2)
                 for (int x = _ranges[k] / size, last = (_ranges[k + 1] - 1) / size; x <= last; x++)
                     if (mark) used[x] |= color;
                     else taken |= used[x];
