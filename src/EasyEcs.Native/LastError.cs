@@ -14,6 +14,13 @@ namespace EasyEcs.Native;
 internal static unsafe class LastError
 {
     [ThreadStatic] private static byte[] _message;
+    [ThreadStatic] private static int _failures;
+
+    /// <summary>How many failures this thread recorded: a call that failed meanwhile moved it (a host system's callback).</summary>
+    public static int Failures => _failures;
+
+    /// <summary>The thread's message as a string (cold: a failure's report).</summary>
+    public static string Message => _message == null ? "" : Encoding.UTF8.GetString(_message, 0, Array.IndexOf(_message, (byte)0));
 
     private static readonly byte[] Empty = GC.AllocateArray<byte>(1, pinned: true); // "" before the thread's first failure
 
@@ -28,6 +35,7 @@ internal static unsafe class LastError
         if (_message == null || _message.Length <= length) _message = GC.AllocateUninitializedArray<byte>(Math.Max(length + 1, 256), pinned: true);
         Encoding.UTF8.GetBytes(message, _message);
         _message[length] = 0;
+        _failures++;
         return status;
     }
 
