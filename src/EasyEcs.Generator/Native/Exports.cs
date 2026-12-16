@@ -177,17 +177,21 @@ internal static class Exports
 
         // Every C symbol once: no function suffix of one kind ends another's (a component's and a query's of one
         // name differ), and none is a fixed function's tail (version, error, create, ...), so the keys clash alone: a
-        // component's or singleton's name, a query's run's (easyecs_size_of's names, the C types').
+        // component's or singleton's name, a query's run's and its host systems' callback's (the C types').
         var byKey = new Dictionary<string, int>();
-        foreach (var (planned, _) in all) byKey[Key(planned)] = byKey.TryGetValue(Key(planned), out int n) ? n + 1 : 1;
+        foreach (var (planned, _) in all)
+            foreach (var key in Keys(planned))
+                byKey[key] = byKey.TryGetValue(key, out int n) ? n + 1 : 1;
         var kept = ImmutableArray.CreateBuilder<Planned>();
         foreach (var (planned, export) in all)
         {
-            int count = byKey[Key(planned)];
-            if (count == 1) kept.Add(planned);
+            string? taken = null;
+            foreach (var key in Keys(planned))
+                if (byKey[key] > 1) taken ??= key;
+            if (taken == null) kept.Add(planned);
             else clashes?.Add((export, planned.Kind == Kind.Query
-                ? $"the run of query '{planned.Name}' and a component are both named '{Key(planned)}'"
-                : $"'{planned.Name}' names {count} exports"));
+                ? $"the {(taken == Key(planned) ? "run" : "host systems' callback")} of query '{planned.Name}' and a component are both named '{taken}'"
+                : $"'{planned.Name}' names {byKey[taken]} exports"));
         }
 
         return kept.ToImmutable();
@@ -198,4 +202,8 @@ internal static class Exports
     /// (<c>movers_run</c>, the C struct <c>easyecs_movers_run</c>), so a query may share its one component's name.
     /// </summary>
     public static string Key(Planned planned) => planned.Kind == Kind.Query ? planned.Name + "_run" : planned.Name;
+
+    /// <summary>The export's names among the C types: <see cref="Key"/>, and a query's host systems' callback type
+    /// (<c>movers_system_fn</c>, the C type <c>easyecs_movers_system_fn</c>).</summary>
+    private static string[] Keys(Planned planned) => planned.Kind == Kind.Query ? [Key(planned), planned.Name + "_system_fn"] : [planned.Name];
 }
