@@ -1381,13 +1381,23 @@ Starts now; Forms / Views / Lambdas areas wait for feat-inner-loops, Parts / Til
       Actors EECS109, VoxelServer EECS109 / EECS086 / EECS107); the template's `Spawner` is `[NotSaved]`;
       GameLoop's EECS086 was a false positive (a method that changes structure: fixed in EECS086). GeneratorCorpus
       filters only Info EECS055.
-- [ ] **A2. Finish 2b: EECS086's non-reducing total, EECS109 and EECS055's bool reason become Warnings** (owner,
+- [x] **A2. Finish 2b: EECS086's non-reducing total, EECS109 and EECS055's bool reason become Warnings** (owner,
       2026-10-27; `analyzer.md` 1b-1d), after the exemplar pass removed their blockers (BattleServer `Battle` ->
       `[Accumulate]`, VoxelServer's `SendPackets` -> `[Drain]` and its bools split, Actors' `Storage.Save`): EECS086
       always Warning, the `[Accumulate]` fix extended to a plain numeric struct (a positional record warns without a
       fix); EECS109 Warning only when the walk could be a static `[Drain]` method (Info with its reason otherwise,
       `samples/Actors/Host/Storage.cs`), the indexed `for` and the non-ref `foreach` detected too; EECS055's bool
       reason (code in feat-inner-loops item e). Proof: `analyzer.md` 1b-1d tests, A1 green.
+      Done (branch feat-a2-warnings): EECS086 is always a Warning; its fix (`Declare=AccumulateSum`, `Ops`) now also
+      takes a plain numeric struct of one source declaration (partial, `[Accumulate, Sum]`, the other operations on
+      their fields); a positional record warns without a fix. EECS109 is a Warning when the walk's body uses only the
+      record, singleton `ref` locals and the World (`DrainProblem`), else an Info naming the reason
+      (`HandWrittenDrainApart`); it also reads the indexed `for` over `Count` (every use of the counter `list[i]`) and a
+      foreach over the `Emitted<T>` expression itself (no non-ref local copy: a DynamicBuffer copy shares its list,
+      EECS012). EECS055's bool reason is `Unsupported(..., true)`: always a Warning. Flagged and fixed: EmitTests'
+      `ApplyHits` as `[Drain]`; benchmarks and tests that keep a ref-singleton counter on purpose carry a pragma with
+      the reason (samples had none). Docs fences: nine counters as `Reduce<T>` of `[Accumulate, Sum]` structs (a
+      positional record's properties stay scalar: "holds Total in a property"), three Emitted walks as `[Drain]`.
 - [x] **A3. Rule: `Reduce<T>.Value` read as the total** (`analyzer.md` 3a; common-mistakes #reduce-value), Warning,
       the accumulation reader shared with Kernel / `Accumulations`. Proof: positives and negatives listed there.
       Done: EECS128 (provisional id). A read flowing back into the same field or the value holding it, a kept
