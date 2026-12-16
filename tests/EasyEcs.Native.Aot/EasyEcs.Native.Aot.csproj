@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- A world exported as a C shared library (EasyEcs.Native, docs/plans/designs/interop.md WP1): published with Native
+         AOT (warnings are errors) and driven by smoke.c, a C program linked against it. CI publishes it, compiles
+         smoke.c with cc and runs it (dotnet publish tests/EasyEcs.Native.Aot -r linux-x64). -->
+    <PropertyGroup>
+        <OutputType>Library</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <Nullable>disable</Nullable>
+        <IsPackable>false</IsPackable>
+        <PublishAot>true</PublishAot>
+        <NativeLib>Shared</NativeLib>
+        <IlcInstructionSet>native</IlcInstructionSet>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\EasyEcs.Core\EasyEcs.Core.csproj"/>
+        <ProjectReference Include="..\..\src\EasyEcs.Native\EasyEcs.Native.csproj"/>
+        <ProjectReference Include="..\..\src\EasyEcs.Generator\EasyEcs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+    </ItemGroup>
+
+</Project>
