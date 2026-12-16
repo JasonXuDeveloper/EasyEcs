@@ -144,6 +144,11 @@ experimental in .NET 10).
   NativeAbi 1.2 (`easyecs_{query}_add_system`: one callback per update with every run of an exported query, alone in
   its stage, the gate frozen; `easyecs_world_remove_system`), in every binding from the same table;
   `HostSystemBenchmark`; choices in docs-todos.md "N4". WP5 is optional; N5 packs the package and the tool.
+- Packaging (backlog N5, after WP4): done. The NuGet package `EasyEcs.Native` (assembly, build target, the writer in
+  `tools/net10.0/`, depending on EasyEcs with every asset); the fixed ABI published as crates.io `easyecs-sys` +
+  `easyecs`, npm `easyecs-native` and the Go module `.../bindings/go/easyecs/v4` (`bindings/`), which the generated
+  `easyecs-world` crate, module and package depend on at exactly their version; the Release workflow publishes them,
+  CI dry-runs them; choices in docs-todos.md "N5".
 - WP5 (optional) WebAssembly npm package.
 - WP6 docs: `guide/interop.mdx` + zh, `samples/Interop`, migration, README, the public skill.
 - Order: after `native-columns.md` (pointer lifetime); WP1 -> WP2 -> WP3 minimum; CI commits separate.

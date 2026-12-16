@@ -4606,6 +4606,78 @@ EECS137 (a C type both would declare).
     `cgo.Handle` held in C memory (no Go pointer in C), its runs' slice reused between updates.
 - [ ] **Roadmap**: N4 inside Lane 6's item.
 
+## N5: packaging (feat-n5-packaging; interop.md, backlog Lane 6)
+
+New: the NuGet package `EasyEcs.Native` (its assembly, `build/EasyEcs.Native.targets`, the bindings writer under
+`tools/net10.0/`, a dependency on `EasyEcs` of its version with every asset); the published packages of `bindings/`: the
+crates `easyecs-sys` (the twelve fixed functions, declared, and the statuses) and `easyecs` (`Entity`, `Error`, `Group`,
+`SystemId`, `check` / `check_abi` / `check_size` / `host_status`, `WorldCore`), the npm package `easyecs-native` (koffi,
+`load`, `check`, `checkAbi`, `checkSizes`, `writesOf`, `WorldCore`), the Go module
+`github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs/v4` (`Bind`, `Check`, `CheckABI`, `CheckSize`, `World`,
+`HostSystem`, `AddSystem`); `tools/native/bindings.sh`; `tests/EasyEcs.Native.Package/package.sh`. **Behaviour change
+for N3 / N4 users (nothing released yet, so no migration entry):** the generated files are now one crate
+`rust/easyecs-world` (was `rust/easyecs-sys` + `rust/easyecs`), the Node module and the Go module are named
+`easyecs-world` (were `easyecs`; Go's package name stays `easyecs`), and each depends on the published package of
+exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/rust/easyecs-world" }` and
+`use easyecs_world::...`, a Node host `npm install .../easyecs/node` and `from 'easyecs-world'`, a Go host
+`require easyecs-world v0.0.0` + `replace easyecs-world => .../easyecs/go` and `go mod tidy` (which adds the module).
+
+- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Install" first: `dotnet add
+      package EasyEcs.Native` (it brings EasyEcs), `PublishAot` + `NativeLib=Shared`, publish per RID (one build per
+      platform: users build their own library, the packages hold no world); then per language what the host project
+      writes (the lines above), and that the generated files fetch `easyecs` / `easyecs-sys` (crates.io),
+      `easyecs-native` (npm) or the Go module at the same version as the NuGet package (a stale binding is refused by
+      the version pin and `check_library`). The "Bindings" section's paths and names change to `easyecs-world`; what the
+      published packages hold (the fixed ABI, `WorldCore`) and that `World` derefs / extends / embeds it. Pitfalls: an
+      offline build needs the registry packages cached (Cargo's vendor, an npm cache, `GOFLAGS=-mod=mod` with a module
+      cache), `go mod tidy` after the first build, one library per process (a process linking two worlds' crates fails).
+- [ ] **README "What's new" and the changelog (New)**: EasyEcs.Native on NuGet (with N1-N4's features: `[ExportWorld]`,
+      exports, bindings, host systems) and the crates / npm package / Go module, linking the guide page.
+- [ ] **api.mdx / .zh.mdx**: the package's table (what each package holds; no runtime API of their own beyond the ABI's).
+- [ ] **Glossary** (en + zh): crate, npm package, Go module, Trusted Publishing (可信发布).
+- [ ] **Public skill**: install `EasyEcs.Native`, never hand-copy the generated bindings into a registry package; the
+      generated crate / module is the project's, its dependencies the published ones.
+- [ ] **Decision records** (drafts):
+  - **What the registries publish: the fixed ABI, not the bindings** (I3). The bindings depend on each project's types,
+    so no registry can hold them; what every project shares is the twelve fixed functions, the statuses, the errors,
+    the world's own calls and the host systems' plumbing. Those are published (crates.io `easyecs-sys` + `easyecs`, npm
+    `easyecs-native`, a Go module), written by hand and held to `NativeAbi` by `BindingsWriterTests`; the generated
+    files shrink to the project's exports (`easyecs-world` and the header: 1,616 lines for the smoke world against 2,175) and get docs
+    (docs.rs, npm, pkg.go.dev) and one implementation of the core. Considered: publishing nothing (the generated files
+    standing alone, as N3 shipped them): no name to install or document, every project carrying its own copy of the core;
+    a crate holding the whole bindings with run-time layouts (a second, unchecked description of the types).
+  - **Names**: crates `easyecs-sys` and `easyecs` (the Rust convention of a `-sys` crate and its safe crate, both free);
+    npm `easyecs-native` (`easyecs` belongs to another project; the NuGet package's name); the Go module in the
+    repository's `bindings/go/easyecs` (its path is its name, its tag `bindings/go/easyecs/vX.Y.Z` its release); a
+    project's generated crate, module and package `easyecs-world` in every language (`private` / `publish = false`).
+  - **Exactly one version**: every package carries Directory.Build.props' version, stamped at staging
+    (`tools/native/bindings.sh`; the sources say 0.0.0, so the version stays in one file), and the generated files pin
+    it exactly (`=4.7.0`, `"4.7.0"`, Go's minimal version): the fixed part and the writer come from one commit, so a
+    mismatch can never compile. Go's path carries the major (`/v4`, import versioning): the one copy outside
+    Directory.Build.props, bumped by the Release workflow and checked by `bindings.sh`.
+  - **Declared, not linked**: the library is the user's (its file is named after their project), so the published
+    packages cannot link it. Rust declares the fixed functions in `easyecs-sys` and the generated crate's build script
+    links the library (one link for the whole program); Node's `easyecs-native` loads the file `open()` names and the
+    generated module declares its functions on the same koffi library (koffi re-exported: a type registered by one copy
+    of koffi is unknown to another); Go's module calls the fixed functions through a table of their addresses that the
+    generated package hands it at init (`Bind`), because a cgo package referencing symbols another package links fails to
+    link on some platforms (its own test link) and cgo types do not cross packages.
+  - **`WorldCore` and the generated `World`**: Rust's generated `World` holds a `WorldCore` and derefs to it (no inherent
+    methods on a foreign type), Node's extends it, Go's embeds it (methods promoted; its mutex reached through
+    `Lock` / `Unlock`); host systems go through the core (`add_system` with the query's add function, `_addSystem`,
+    `AddSystem` + `HostSystemOf`), so boxing, registration, the failure kept as the update's cause and release on removal
+    or destroy have one implementation per language.
+  - **The package**: `EasyEcs.Native` depends on `EasyEcs` with every asset (`PrivateAssets="none"`: its generator writes
+    the exports, its build files link mimalloc), so it is the one package a user adds; its build target is `build/` only
+    (only the published project's own assembly exports); the writer is packed under `tools/net10.0/` (its assemblies,
+    deps.json, runtimeconfig.json; `RollForward Major`). No prebuilt native binaries: users publish their own library
+    per RID (as mimalloc's runtimes are the main package's only native files).
+  - **Publishing**: the Release workflow, the owner's dispatch only: crates and npm before NuGet (a project built against
+    the new package finds its dependencies), Trusted Publishing (OIDC) as for NuGet, tokens only for the first release;
+    CI checks every push as the registries would (`cargo publish --dry-run`, `npm pack --dry-run`, gofmt / vet / build) and
+    runs the package test.
+- [ ] **Roadmap**: N5 inside Lane 6's item; the packages named.
+
 ## ReserveBuffers and a snapshot (research-water-steady-2000, 2026-12-16)
 
 - [ ] **`ReserveBuffers` / `DynamicBuffer<T>.FillPool`** (XML docs + their zh entries in `tools/docs/ApiDocs/zh/`,
