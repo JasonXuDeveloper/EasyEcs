@@ -3467,6 +3467,169 @@ widths, `DOTNET_EnableAVX512=0` and `w256`: every generated job inlined; `agents
 **Next found here:** Rage's 256-bit `vpcmpgtub k1; vpmovm2b` (Forms1's Vectors over a signed step); the word loop's
 constants (item 3, the JIT's LICM); LSRA's per-process spills under dynamic PGO (item 4b).
 
+### Shape 29: the follow-ups on compares, selects and folds (branch feat-lane-shapes-selects)
+
+`$S/shapes29/` holds the listings (`asm/`: Tier1 of FlagLanes, VectorForms, Reduce, TileTally and Kernel at 1,000 rows
+by `loopbound.sh`; tags `base` ab4a2dee, `h1` (the 256-bit unsigned compare by min and the float key's int blend, both
+dropped), `h3` (the head); widths `def`, `avx2` (`DOTNET_EnableAVX512=0`), `sse` (`DOTNET_EnableAVX=0`), `w256`
+(`DOTNET_PreferredVectorBitWidth=256`); `keep-*` the loop bodies; `ReduceBenchmark-def-h3pgo0.asm`, item 1a's listing
+under `DOTNET_TieredPGO=0`), the probes through llvm-mca (`probe/`: Rage's three 256-bit forms, Grade's 512-bit
+trees against K9 and the either form), the generated files (`gen-base`, `gen-h1`, `gen-h3`), the inlining reports
+(`inl/`), the scripts and the reports (`ab/`: `ab.sh`, `cmp.py`, `cmp.txt`; `gate/`). The machine is new (4 cores, an
+Intel Xeon of family 6 model 173, a Granite Rapids: AVX-512 with FP16 and AMX; llvm-mca's `graniterapids`
+model is this machine's, `icelake-server` the earlier shapes'): base and head are measured here, no number compares with an earlier shape's.
+
+**1a. The odd vector's compare twice: not built, the cause is dynamic PGO.** In the paired kept walk's odd-vector block
+(Lowest at 512 bits) the key's and the row's selects each compare (`vpcmpgtd k1, zmm0, zmm5` twice, base and head
+alike). With `DOTNET_TieredPGO=0` the same walk's block compares once and both blends read `k1`
+(`ReduceBenchmark-def-h3pgo0.asm`): the profile finds the block rare (a run of an even number of vectors never enters
+it) and the JIT's CSE declines a cheap tree in a rarely run block. The text is the same either way, so no spelling of
+it changes the JIT's choice; one uop, off the chain, once per run and width that has an odd vector.
+
+**1b. The masked kept row's `kandw` twice for a float key: not built, the cause is lowering.** Shape 24 read it as the
+two selects' masks typed apart (`As<int, float>` around the float key's). The float key's select written as an int
+blend under the very same mask tree (`As<int, float>(ConditionalSelect(mask, As<float, int>(key), As<float, int>(best)))`,
+`h1`) left the listing as it was: `kandw k3, k2, k1` for the row's `vpaddd {k3}`, `kandw k1, k2, k1` for the key's
+`vblendmps {k1}`, 19 instructions either way (`keep-vf-def-*`). The JIT forms `kandw` when it lowers each
+`ConditionalSelect` whose mask is an and of two compares, after CSE: the and is a vector tree there, and a shared one
+would be a vector local (`vpmovm2d`, shape 24's cause). One `kandw` per vector on port 0, one of them on the key's chain
+(`vcmpltps` 3, `kandw` 1, `vblendmps` 1); the change was dropped.
+
+**1c. The 256-bit int selects without AVX-512: built, measured, dropped (the blend is the slower form here).** The
+cause is wider than the note said: without AVX512VL, `ConditionalSelect` is a variable blend only under a comparison
+the JIT sees in that call; two selects sharing one comparison (CSE'd into a local: the kept row's key and row) or a
+mask through a lane struct (`Select`) is `vpand; vpandn; vpor`. Lane256 / Lane128's `Select`, `SelectGreaterThan`,
+`SelectEqual` and `AddWhere*` blending by the lanes' top bits under AVX2 without AVX512VL (`LaneKernel.Blends`:
+`vpblendvb` / `vblendvps` / `vblendvpd`, Core 90a5d2bd + 031a668a) cut the 256-bit loops under
+`DOTNET_EnableAVX512=0` (instructions a vector, `h1` / `h3` against base): Lowest's two-set walk 22 -> 14, Grade
+40 -> 34, Rage 18 -> 14, Paint 17 -> 13, Steady 17 -> 13, Echo 18 -> 16, Cycle 18 -> 14, Expire 16 -> 12. The A/B had
+CycleGenerated at 100,000 rows -7.4 / -5.3 / -8.7 and FlagLanes ShortVector -4.1 / -5.6 / -4.0, but LowestVector at
+1,000 and 10,000 rows +7.1 / +9.1 / +5.1 and +12.1 / +15.0 / +6.5 and LaneKernelBenchmark's TallyGenerated at
+100,000 +3.0 / +5.6 / +4.9, slower in every round. The cause is the machine: this container's Xeon is a Granite
+Rapids (family 6, model 173: AMX, AVX512-FP16), whose `vpblendvb` / `vblendvps` are three uops of latency 3 (llvm-mca
+`graniterapids`, `sapphirerapids`, `alderlake` alike; `skylake` and `icelake-server` two uops of latency 2, `znver4`
+one of latency 1), where `vpand; vpandn; vpor` is three uops whose critical path is 2. On a loop-carried chain (the
+kept row's key and row) the blend is a cycle longer: Lowest's walk by llvm-mca `graniterapids` 5.4 cycles a vector on
+both sides, its chain 3 -> 4. Dropped (Core bf6236b6): Lane256 / Lane128 are base's. What would change the verdict: a
+decision machine of the Skylake / Ice Lake or Zen class, where the blend is the cheaper form, or a per-core choice the
+JIT does not offer.
+
+**1d. A cell pass's folds at the JIT's 512 locals: shipped (Generator).** TileTally's cell pass keeps a short
+(`First` / `Last`) of byte cells as two halves per width, and folded each half by its own `MinAcross` / `MaxAcross`: 12
+folds a tile over three widths. Under SSE the job reached the JIT's 512 locals and left them calls (inlining.sh of base:
+`Spread_0 <- LaneKernel::MaxAcross / MinAcross: too many locals`; Tier1: 7 calls of them in the job). The halves are now
+`Min` / `Max`'d lane by lane, then folded once (any order: integers; IEEE's minimum / maximum for floats): 6 folds a
+tile, inlining.sh of TileTally clean at all four settings, no fold call left in the job's Tier1.
+
+**2. Rage's 256-bit `vpcmpgtub k1; vpmovm2b`: not built, the round trip is not the bound.** Rage's step compares bytes
+unsigned (`fear > nerve`) and for equality (`mood == Angry`), so it walks `Forms1`'s Vectors form at 256 bits; with
+AVX512VL x64 has no VEX unsigned byte compare and the JIT compares into k1, which the mask's two uses (the select and
+the and-not) need as a vector. Three forms, the loop bodies through llvm-mca (`probe/`; cycles a vector,
+graniterapids / icelake-server / znver4):
+
+| Form | Instructions | Cycles |
+|---|---|---|
+| today's (`vpcmpub k1; vpmovm2b`, then two `vpternlogd`) | 13 | 2.4 / 2.6 / 2.2 |
+| the sign bias (`vpxor` both operands with 80h, then VEX `vpcmpgtb`) | 12 | 2.7 / 2.7 / 2.1 |
+| the trees (`vpcmpub k1` shared by two `vpblendmb`, the equality a `vpblendvb`) | 11 | 2.7 / 2.6 / 2.1 |
+
+Today's form is the fastest of the three on this machine's model and level on Ice Lake's: the loop is bound by its
+ports and front end (2.2-2.3 cycles), not by the round trip; shape 26 measured the trees 4.5-8 % slower at `w256`. A fourth form, `a > b` as `min(a, b) != a` in `Lane256.GreaterThan`
+(`h1`), made it worse: the JIT folds the `~` of the equality into a not-equal compare into k1 again (`vpcmpub ..., 4`,
+which its listing spells `vpcmpfalseub`) and added the `vpminub` (14 instructions). What would change the verdict: a
+step whose unsigned compares sit on its loop's chain.
+
+**3. K9 on a step of more blends than compares: shipped as `SelectEqualEither` (Core, Generator).** The trees' form
+wrote `Select(f | g, x, y)` as `Select(f, x, Select(g, x, y))`: two blends under two mask registers. Grade's switch
+(`case 1 or 2`, then the default under neither) is the benchmarks' step of that shape: 11 blends under 6 compares at
+512 bits. Where both sides of the `|` are equalities of the select's lanes, the tree's select is one under both
+(`Tree`, `EitherSides`), which `Compared` writes as `LI.SelectEqualEither(x1, y1, x2, y2, a, b)`: `korw` and one blend
+at 512 bits (the compares or'ed in one expression stay mask registers), the vectors' or and one select at 256 and 128
+bits. Grade's 512-bit walk: 33 instructions on both sides, two `vpblendmd` become two `korw` (the JIT computes the or
+once per select, as `kandw` in 1b), the blends on ports 0 and 5 moved to port 0's mask unit: llvm-mca's ports bound 8.5 -> 7.5 (graniterapids),
+7.5 -> 7.0 (icelake-server), znver4 12.6 -> 12.1 cycles; graniterapids' cycles stay 12.6 (the loop's float select
+chain). The probe's full K9 (`korw` twice and `kandnw`, one blend a statement, `probe/grade-k9.s`) is no better on the
+models than the either form, which takes one member.
+
+**4. `loopbound.py`: shipped (Tools).** The JIT spells AVX-512 integer compares by predicate; LLVM takes eq, lt, le,
+neq, nlt, nle but not gt, ge, false, true, so a loop holding `vpcmpgtub` / `vpcmpfalseub` got no row (an assembler
+error). They are written `vpcmp{u}{b,w,d,q} k, a, b, imm`; the JIT's "false" is its not-equal compare (item 2's
+`~Equals`), so it takes neq's immediate. The crashes: llvm-mca ran 7,692 times over the Kernel listings of base at
+SSE and AVX2 (every loop body, both models, both modes) with no failure, and every `loopbound.sh` run of this shape
+(5 classes, 4 settings, 3 trees) exited 0; the script holds no native code. What the listings did show: the program's
+thread and the tiering worker write into the one `DOTNET_JitStdOutFile` at once, so a method's text holds another's
+lines (a second prolog, an "Instrumented Tier0" body inside a Tier1-OSR one) or loses its end (Kernel at `w256`: 25
+of 477 optimized methods; TileTally's cell job at three settings): a loop read from it mixes two methods. The script
+now skips such methods and counts them on stderr; a row's job names its runner (`Run1.RageJob0`).
+
+**Tier1** (instructions a vector of the loop, llvm-mca cycles graniterapids / icelake-server; base ab4a2dee, head the
+tree shipped):
+
+| Loop | Setting | base | head |
+|---|---|---|---|
+| Grade, the lane kernel's 512-bit walk | def | 33, 11 blends; ports 8.5 / 7.5 | 33, 9 blends and 2 `korw`; ports 7.5 / 7.0 |
+| TileTally's cell job, its fold calls | sse | 7 (`MinAcross` / `MaxAcross`, "too many locals") | 0 |
+| Lowest's two-set walk (the dropped blends, `h1`) | avx2 | 22; 5.4 / 5.4 cycles, chain 3 | 14; 5.4 / 4.1 cycles, chain 4 |
+| Rage, whole 256-bit loop (the dropped min form, `h1`) | w256 | 13 | 14 |
+| MaskedKept, masked 512-bit loop (the dropped int blend, `h1`) | def | 19, `kandw` x2 | 19, `kandw` x2 |
+
+Every other job's generated text is base's but for Grade's two lines and TileTally's folds (`gen-base` against
+`gen-h3`: two files differ).
+
+**A/B** (BenchmarkDotNet, the default job; three rounds alternating order; L33's bar, max(3 %, the base's spread over
+the rounds); head/base % per round). Round set 1 (`ab/cmp.txt`): base against `h3` (the blends of 1c, K9, the folds),
+the four settings, Kernel's Grade, Cycle, Expire, Clamp, Gate, Step, Brighten, Cool, Spread, Tally, Holes, RigHoles,
+Optional and Integrate (`LaneKernelBenchmark`'s rows of the same names came with the filter), FlagLanes' vector rows
+and CalmGenerated, VectorForms, StructuralLoop Vector and Lambda, WorldSimulation and BattleServer Tick, TileTally,
+Reduce's LowestVector and BoundsParallelGenerated, NearestPlayer Generated. Round set 2 (`ab2/cmp.txt`): base against
+the head shipped (`h4`: 1c dropped), def and avx2, Kernel's Grade, GradeHoles, Cycle, Step, Expire, FlagLanes,
+VectorForms, TileTally, LowestVector, WorldSimulation and BattleServer Tick. Round set 3 (`ab3/cmp.txt`): the same at
+sse, VectorForms and FlagLanes. Rows past the bar in every round:
+
+| Set | Setting | Row | Rounds | Verdict |
+|---|---|---|---|---|
+| 1 (`h3`) | avx2 | Kernel CycleGenerated, 100,000 | -7.4 / -5.3 / -8.7 | faster (1c's blends) |
+| 1 (`h3`) | avx2 | FlagLanes ShortVector | -4.1 / -5.6 / -4.0 | faster (1c) |
+| 1 (`h3`) | avx2 | Reduce LowestVector, 1,000 / 10,000 | +7.1 / +9.1 / +5.1, +12.1 / +15.0 / +6.5 | slower (1c: dropped) |
+| 1 (`h3`) | avx2 | LaneKernel TallyGenerated, 100,000 | +3.0 / +5.6 / +4.9 | slower (1c: dropped) |
+| 1 (`h3`) | w256 | Kernel StepGenerated, 100,000 | -7.6 / -8.1 / -13.3 | faster |
+| 1 (`h3`) | def | VectorForms MaybeNarrow | +4.5 / +3.9 / +3.4 | slower; level in set 2 (+5.1 / -3.6 / -8.8) |
+| 1 (`h3`) | sse | VectorForms MaybeNarrow, NegativeNarrow | +9.6 / +6.6 / +6.0, +7.2 / +5.4 / +3.9 | slower; level in set 3 |
+| 2 (`h4`) | def | LaneKernel StepGenerated, 100,000 | +5.1 / +13.8 / +7.0 | slower: noise (below) |
+| 2 (`h4`) | avx2 | Reduce LowestVector, 1,000,000 | +8.8 / +5.8 / +28.2 | slower: noise (below) |
+
+The rows of set 1 slower at def and sse ran loops identical to base's (VectorForms' narrow jobs, `vf-*-base` against
+`vf-*-h4`: no change in any narrow job's loop), and set 2 and 3 have them level: `h3`'s Lane256 / Lane128 members carried
+the blends' IL (a branch on `Blends()` in each select) under every setting, which moves the runners' inlining budget.
+The two rows of set 2 past the bar run code the head does not change: LaneKernelBenchmark's StepGenerated is
+KernelBenchmark's Step job (no `SelectEqualEither` in it, its 512-bit loop the same 19 instructions in both trees,
+`keep-lk-*`), and the same job's own row in KernelBenchmark was -7.7 / -3.8 / -4.8 in the same runs; LowestVector under
+AVX2 runs base's loop in both trees (22 instructions, `keep-r2-*`), a parallel pass over 1,000,000 rows whose other
+sizes swing 24-35 % between rounds. Grade (K9) level at every setting (def: -5.1 / -2.3 / +4.7 at 1,000, -2.6 / +1.6 /
+-4.0 at 100,000), TileTally (the folds) level at every setting (its rows swing 13-61 % between rounds on this machine).
+Every row 0 B but one round of TileTally's Cell at one thread in set 2 (3 B a pass, r3 def head; the other 17 head runs
+and every base run 0 B; the cell passes' 0 B tests, `Allocations.Steady`, pass in the gate): BenchmarkDotNet counts the
+process's allocations, which the runtime's own threads touch now and then.
+
+**Proof.** `LaneSizesTests.SelectEqualEitherIsTheSelectUnderEitherEquality` (the member at each width and lane type,
+both equalities, either and neither); `GeneratorTests.ASwitchIsMasksOfItsArms` (a label of two values one
+`SelectEqualEither`), `ACellResultFoldsOncePerTile` (a widened field's halves folded in one tree);
+`LaneKernelTests` (Grade's switch against its `SimdMode.Off` twin at every length, every width setting), the tile and
+reduce tests for the folds.
+
+**Gate** (`$S/shapes29/gate/`, on the head shipped): Release build 0 warnings; the full suite on net10.0 and net11.0,
+5,981 passed and 17 skipped each; the vector classes (Kernel, KernelLookup, LaneKernel, LaneSizes, LaneMath, Lanes,
+ElementLoop, InlineArray, StreamingStore, StructuralLoop, SwitchLoop, WholeValue, HelperLoop, ForeignBody, Tile, Reduce,
+Disable, BattleServer, Fusion, LambdaPass) at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
+`DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,828-2,863 passed each, none failed; `inlining.sh` of
+Kernel (114), FlagLanes (21), VectorForms (2), StructuralLoop (5), TileTally (2) and Reduce (22) at the four settings:
+every generated job inlined but Kernel's four under SSE (BrakeForced, Dive, Share, Steer: "too many locals"), base's
+four; `agents.sh --check`.
+
+**Next found here:** the variable blends of 1c on a decision machine where they are the cheaper form (Skylake / Ice
+Lake, Zen); `kandw` / `korw` computed once per select (the JIT lowers each select's and / or of compares on its own,
+1b and item 3); CSE in a block dynamic PGO finds rare (1a); the JIT's listings written by two threads into one file.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

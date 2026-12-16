@@ -680,6 +680,53 @@ public class LaneSizesTests
         }
     }
 
+    /// <summary>
+    /// ILane.SelectEqualEither (shape 29) is a where x1 == y1 or x2 == y2, else b, at each width and lane type (lanes of
+    /// four values, so both equalities, either and neither occur).
+    /// </summary>
+    [Test]
+    public void SelectEqualEitherIsTheSelectUnderEitherEquality()
+    {
+        Check<Lane512<byte>, byte>(v => (byte)v);
+        Check<Lane256<sbyte>, sbyte>(v => (sbyte)v);
+        Check<Lane128<byte>, byte>(v => (byte)v);
+        Check<Lane512<short>, short>(v => (short)v);
+        Check<Lane256<ushort>, ushort>(v => (ushort)v);
+        Check<Lane128<short>, short>(v => (short)v);
+        Check<Lane512<int>, int>(v => v);
+        Check<Lane256<int>, int>(v => v);
+        Check<Lane128<int>, int>(v => v);
+        Check<Lane512<float>, float>(v => v);
+        Check<Lane256<float>, float>(v => v);
+        Check<Lane128<float>, float>(v => v);
+        Check<Lane512<long>, long>(v => v);
+        Check<Lane256<double>, double>(v => v);
+        Check<Lane128<long>, long>(v => v);
+
+        static void Check<L, T>(Func<int, T> of) where L : struct, ILane<L, T> where T : unmanaged, IEquatable<T>
+        {
+            var random = new Random(29);
+            var x1 = new T[L.Count];
+            var y1 = new T[L.Count];
+            var x2 = new T[L.Count];
+            var y2 = new T[L.Count];
+            var a = new T[L.Count];
+            var b = new T[L.Count];
+            for (int round = 0; round < 64; round++)
+            {
+                for (int j = 0; j < L.Count; j++)
+                {
+                    (x1[j], y1[j], x2[j], y2[j]) = (of(random.Next(4)), of(random.Next(4)), of(random.Next(4)), of(random.Next(4)));
+                    (a[j], b[j]) = (of(random.Next(100)), of(100 + random.Next(100)));
+                }
+                var lanes = L.SelectEqualEither(L.Load(ref x1[0], 0), L.Load(ref y1[0], 0), L.Load(ref x2[0], 0), L.Load(ref y2[0], 0),
+                    L.Load(ref a[0], 0), L.Load(ref b[0], 0));
+                for (int j = 0; j < L.Count; j++)
+                    Assert.That(L.Element(lanes, j), Is.EqualTo(x1[j].Equals(y1[j]) || x2[j].Equals(y2[j]) ? a[j] : b[j]), $"{typeof(L).Name} lane {j}");
+            }
+        }
+    }
+
     private static World Make(int count, HolePattern holes)
     {
         var world = new World();
