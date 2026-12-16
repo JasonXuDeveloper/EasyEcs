@@ -82,19 +82,25 @@ src/EasyEcs.Native/            net10.0 library, namespace EasyEcs.Native: a worl
                                handles ((version << 32) | (index + 1), lock-free lookups); LastError.cs: a thread's last
                                failure as UTF-8 (easyecs_last_error); build/EasyEcs.Native.targets: after a build, the
                                bindings writer writes the project's bindings into $(EasyEcsBindingsDir) (bin/.../easyecs/,
-                               copied beside the library by a publish)
+                               copied beside the library by a publish); HostSystems.cs: the host systems
+                               (easyecs_{query}_add_system), schedule entries of no type whose update hands the host's
+                               callback every run of the query at once, the structure frozen (HostSystems.Set, their
+                               ISystemSet; a negative status a HostSystemException)
 src/EasyEcs.Native.Bindings/   net10.0 tool, the bindings writer EasyEcs.Native.targets runs (packed in tools/ with
                                EasyEcs.Native, backlog N5): Program.cs (arguments, files written only when changed);
                                Model.cs: the model the generator wrote into the built assembly (WorldBindings.Model, the
                                generator's Native/Bindings.cs) read, each struct measured as the runtime lays it out (IL
                                sizeof and field addresses), padding where C would lay it out otherwise, a packed layout
                                refused; Writer.cs: the status codes, banner and casing the writers share; CHeader.cs:
-                               c/easyecs.g.h (typedefs, _Static_assert of sizes and offsets, prototypes); RustCrates.cs:
+                               c/easyecs.g.h (typedefs, _Static_assert of sizes and offsets, the host systems' callback
+                               typedefs and write flags, prototypes); RustCrates.cs:
                                rust/easyecs-sys (extern "C", #[repr(C)] with const asserts, build.rs linking the library)
-                               and rust/easyecs (World: Send, not Sync, Results, runs as slices borrowed with &mut);
-                               NodeModule.cs: node/ (index.mjs over koffi, index.d.ts, package.json); GoPackage.cs: go/
-                               (cgo: Go structs checked at compile time, a World behind a mutex, each call's error copied
-                               in the same cgo call)
+                               and rust/easyecs (World: Send, not Sync, Results, runs as slices borrowed with &mut; host
+                               systems as Send closures, a panic caught); NodeModule.cs: node/ (index.mjs over koffi,
+                               index.d.ts, package.json; host systems as koffi callbacks, a throw the update's cause);
+                               GoPackage.cs: go/ (cgo: Go structs checked at compile time, a World behind a mutex, each
+                               call's error copied in the same cgo call; host systems through systems.go's exported
+                               functions and a cgo.Handle)
 tests/                         EasyEcs.UnitTest (NUnit, one file per feature, in folders named as Core's plus Generator/,
                                Analyzer/ and Native/), EasyEcs.Aot (Native AOT check) and EasyEcs.Native.Aot (a world as a
                                C shared library, driven by a C program)

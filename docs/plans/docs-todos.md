@@ -4511,6 +4511,101 @@ names its parameters after the components (C# only, no caller). The C struct of 
     as the generated C# follows the formatter (audit-generator, "One list for every output it feeds").
 - [ ] **Roadmap**: N3 inside Lane 6's item.
 
+## N4: host systems (feat-n4-host-systems; interop.md WP4, backlog Lane 6)
+
+New: core `World.ForEachRuns<TJob>(ComponentSet components, ComponentSet writes, ref TJob job)`, `IForEachRun`, `ComponentRun`
+(`Count`, `Entities`, `Read<T>`, `Write<T>`); internal: `World.VisitRuns` / `StampRun` (the walk `ForEachRuns`, `_runs` and
+host systems share), schedule entries of no type (`SystemCode.Entry.Runtime`, `SetOf`, `World.AddSystem(Entry)`,
+`RemoveSystem(SystemHandle)`, `GroupName`, `SystemTypeNamed`), `BitMask.CopyBits`. `SystemHandle.Type` is null for a host
+system and `SystemHandle.Name` is its name. EasyEcs.Native 1.2: `easyecs_world_remove_system`, per query
+`easyecs_{query}_add_system` and its callback type `easyecs_{query}_system_fn`, the write flags
+`EASYECS_{QUERY}_WRITES_{COLUMN}`; `HostSystems` (internal); the bindings' model format 2 (`callback` records); the Rust,
+Node and Go host systems. Nothing breaks (a minor: 1.0 / 1.1 hosts run unchanged; `SystemHandle.Type` is null only for a
+system no C# code could add before): no migration entry. A component or singleton named `{query}_system_fn` is now
+EECS137 (a C type both would declare).
+
+- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Host systems" after "Bindings":
+      when (a system in the host's language over C#'s components: game logic a Rust or Go team owns, a scripting layer;
+      warn: no vector loop, change filters, parallel chunks or analyzer for it, the numbers below), how: `_add_system`
+      (name, group from `easyecs_world_group`, `after` / `before` one system's name as `DescribeSchedule` names it, the
+      writes as `EASYECS_{QUERY}_WRITES_*` flags), the callback's contract (every run of the query at once, one call per
+      update; the runs valid for the call only; on the updating thread, alone in its stage; the world's structure frozen:
+      a structural call returns `EASYECS_FAILED`, and `easyecs_world_update` / `_update_group` / `_destroy` of that world
+      are refused; 0 to go on, negative to fail the system as a C# exception does, the update's message naming it and the
+      failed call), removal (`easyecs_world_remove_system`, the world's destroy takes them all); one example per language
+      (`You write` tabs C / Rust / Node / Go from `smoke.*`: Rust `add_movers_system(name, Group(0), Some("Move"), None,
+      MoversRun::POSITION, |runs| ...)` with `Result`, a panic caught; Node `addMoversSystem(name, fn, { after, writes:
+      ['position'] })`, a throw the update's `cause`; Go `AddMoversSystem(name, 0, "Move", "", MoversWritesPosition,
+      func([]MoversRun) error)`, its error or panic the update's `Cause`, the world's mutex held: the function must not
+      call the world). Pitfalls: a callback calling into the world (refused or deadlocking in Go), keeping a run past the
+      call, writing a column not in `writes` (not stamped: `[Changed<T>]` passes miss it), ordering a C# system after a host
+      system (no type to name: host systems keep the order they were added in), Rust closures `Send + 'static`. What it
+      costs: `HostSystemBenchmark` (BenchTable once in the site's set) and the per-language call cost of the research
+      (one call per update, not per run).
+- [ ] **A guide section on `World.ForEachRuns`** (guide/basics/queries or the interop page's "Before you start"): a job per
+      run over a `ComponentSet` made at run time (`With(Type)`), `Read<T>` / `Write<T>` spans, the access mask stamping
+      tracked writes, the frozen structure (a structural change throws), serial; when ([ForEach] is the form for code
+      that knows its types: vector loops, parallel chunks, change filters; ForEachRuns is for code that learns them at
+      run time). Full example from `RunsTests`.
+- [ ] **api.mdx / .zh.mdx**: `World.ForEachRuns` O(tables + runs) plus O(rows / 64) for a table whose rows must be tested
+      and a lookup of the set's match per call (allocation-free up to 64 components); `ComponentRun.Read` / `Write` /
+      `Entities` O(1); `IForEachRun`. EasyEcs.Native's rows: `_add_system` O(systems²) as `AddSystem` (cold),
+      `easyecs_world_remove_system` as `RemoveSystem`, a host system's update O(tables + runs) plus the callback.
+- [ ] **ApiDocs zh entries** (`tools/docs/ApiDocs/zh/`: `componentrun.xml`, `iforeachrun.xml` new; `world.xml`'s
+      ForEachRuns; `systemhandle.xml`'s Type and Name changed), then regenerate the reference (0 problems; the base
+      already had EntityId's and ReserveBuffers' entries stale).
+- [ ] **analyzer.mdx / .zh.mdx**: EECS137's new clash (a component named like a query's `{query}_system_fn`).
+- [ ] **Glossary** (en + zh): host system (宿主系统), callback (回调), access mask (写入掩码: the columns a host system writes).
+- [ ] **Public skill**: a host system over an exported query rather than `_runs` in the host's loop when it must run at its
+      place among the world's systems; declare its writes; never call the world from its callback.
+- [ ] **Decision records** (drafts):
+  - **A host system is a callback over an exported query, not over component names given at run time.** The run struct,
+    its header type, Rust's typed slices, Node's typed arrays and Go's slices already exist per query (N2, N3), and
+    their layouts are checked at compile and load time; a generic form (`const char* const* components` and a run of
+    `void**`) would hand every binding untyped pointers and a second, unchecked way to name columns. The run-time form is
+    core's `World.ForEachRuns` over a `ComponentSet` (`With(Type)`), for C# code that learns its types at run time; the
+    native layer builds its set once per system from the query's columns (`NativeQuery<TQuery>`: bits, sizes, ticks, its
+    kept match).
+  - **One callback per update with every run, not one per run.** A call from the host costs 7 ns from C or Rust, 45 from
+    Node, 110 from Go (interop.md); a fragmented world has a run per table, so a call per run would make Node and Go pay
+    their transition per table. The runs go into a pinned array of the system's (grown to the most an update had, then
+    reused: 0 B), as `_runs` writes them. Numbers: HostSystemBenchmark (backlog N4).
+  - **Placed by the host at run time, in the world's schedule**: core's schedule takes entries of no type
+    (`SystemCode.Entry.Runtime`: a name, a group, before / after types, an access, a number in the set
+    `HostSystems.Set`, whose switch finds the callback), internal (EasyEcs.Native through InternalsVisibleTo, as
+    `GroupIndex` / `UpdateGroup`). The host names its group by id and one system to run after and one before, by the name
+    `DescribeSchedule` shows; host systems keep the order they were added in among themselves, and a C# system cannot
+    name one (no type). Considered: host systems declared in C# (`[assembly: ExportSystem<Q>]` slots the host fills),
+    which would place them through attributes but need a C# change per host system, against "registered from C"; a public
+    core API for systems made at run time (a scripting host's), left until a C# user needs one (its shape would follow
+    `Entry.Runtime`).
+  - **Serial, on the updating thread, the structure frozen**: its access runs alone (a stage of its own: the caller's
+    thread runs it inline, never a helper, as Node takes no call from another thread); the gate is frozen around the
+    callback (`FreezeAlone`), so a structural call through the library throws inside its export, which returns
+    `EASYECS_FAILED` with the gate's message (no exception crosses); `easyecs_world_update`, `_update_group` and
+    `_destroy` refuse a world whose gate is not free (an update or a destroy from inside would walk or free the runs the
+    callback holds). `ForEachRuns` freezes the same way, a structural change from its job throwing out of it.
+  - **A negative return fails the system as an exception does**: `HostSystemException`, under the world's
+    `SystemErrorPolicy` (Throw: the update returns `EASYECS_FAILED`; Disable: switched off, its error kept), its message
+    naming the system and, when a call into the library failed during the callback (`LastError.Failures` moved), that
+    call's message. Bindings add their own error: Rust's `Err` status or a panic caught (`catch_unwind`: unwinding into C#
+    is undefined), Node's throw kept as the update's `cause`, Go's error or panic (`recover`) as `Error.Cause`.
+  - **The access mask is the query's columns the host writes** (`uint32_t writes`, bit i for column i, flags per column
+    in each language): their tracked components are stamped each update and the schedule shows them; the other columns
+    are reads. A host could write an undeclared column through its pointer (C cannot stop it; Rust's slices are all
+    `&mut` for the same reason): only its stamps are lost.
+  - **ABI 1.2**: `easyecs_world_remove_system` (fixed: `easyecs_system_remove` would be a component named `system`'s
+    remove) and per query `_add_system`, whose system handle is a `uint64_t` `(version << 32) | (index + 1)` like a world's
+    (stale after removal, refused for a C# system's record).
+  - **Bindings**: Rust `add_{query}_system(name, group, after, before, writes, F)` with `F: FnMut(Runs) -> Result<()> +
+    Send + 'static` boxed until removed or the world dropped (after its destroy), the runs the same iterator as
+    `{query}_runs()`; Node `add{Query}System(name, fn, { group, after, before, writes: [column names] })` over
+    `koffi.register` (unregistered on remove / destroy), the runs decoded as `_runs` decodes them; Go
+    `Add{Query}System(name, group, after, before, writes, func([]Run) error)`, the callback an exported Go function in a
+    file of its own (`systems.go`: a file exporting to C may not define C in its preamble), the closure found through a
+    `cgo.Handle` held in C memory (no Go pointer in C), its runs' slice reused between updates.
+- [ ] **Roadmap**: N4 inside Lane 6's item.
+
 ## ReserveBuffers and a snapshot (research-water-steady-2000, 2026-12-16)
 
 - [ ] **`ReserveBuffers` / `DynamicBuffer<T>.FillPool`** (XML docs + their zh entries in `tools/docs/ApiDocs/zh/`,

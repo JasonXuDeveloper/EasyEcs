@@ -66,7 +66,7 @@ public sealed partial class World
     /// <returns>The system's handle.</returns>
     /// <exception cref="NotSupportedException">No assembly registers code for <typeparamref name="T"/>: it is no
     /// [EcsSystem], or a closed generic system no assembly names (made by reflection).</exception>
-    public unsafe SystemHandle AddSystem<T>(bool changesFromNow = false) where T : struct, allows ref struct
+    public SystemHandle AddSystem<T>(bool changesFromNow = false) where T : struct, allows ref struct
     {
         if (_disposed) throw new ObjectDisposedException(nameof(World));
         int typeSlot = TypeIndex<SystemCode.Entry, T>.Value;
@@ -75,6 +75,46 @@ public sealed partial class World
         var code = SystemCode.Of(typeof(T));
         code.Schedule();
         _ = code.Access; // declared before the schedule reads it
+        return Add(code, typeSlot, changesFromNow);
+    }
+
+    /// <summary>
+    /// Adds a system made at run time (<see cref="SystemCode.Entry.Runtime{TSet}"/>: no type, so neither
+    /// <see cref="HasSystem{T}"/> nor an ordering attribute names it) to its group and runs its OnCreate: EasyEcs.Native's
+    /// host systems. Cold, as <see cref="AddSystem{T}"/>.
+    /// </summary>
+    internal SystemHandle AddSystem(SystemCode.Entry code)
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(World));
+        return Add(code, -1, false);
+    }
+
+    /// <summary>Removes the system of <paramref name="handle"/> (its OnDestroy runs): false when it is not alive in this world.</summary>
+    internal bool RemoveSystem(SystemHandle handle)
+    {
+        if (!handle.IsAlive || handle.World != this) return false;
+        RemoveSystem(handle.Index);
+        return true;
+    }
+
+    /// <summary>The name of this world's group <paramref name="index"/> (<see cref="GroupIndex"/>), or null when it has none.</summary>
+    internal string GroupName(int index) => (uint)index < (uint)_groups.Length ? _groups[index]?.Name : null;
+
+    /// <summary>
+    /// The type of this world's system named <paramref name="name"/> (as <see cref="DescribeSchedule"/> names it), or
+    /// null: none, or one made at run time (no type to order by). Cold: O(systems).
+    /// </summary>
+    internal Type SystemTypeNamed(string name)
+    {
+        foreach (var row in SystemRows)
+            if (row.Code is { Type: { } type } code && code.Name == name)
+                return type;
+        return null;
+    }
+
+    /// <summary>The shared core of the AddSystem overloads: <paramref name="typeSlot"/> -1 for a system of no type.</summary>
+    private unsafe SystemHandle Add(SystemCode.Entry code, int typeSlot, bool changesFromNow)
+    {
         int index;
         using (Structural())
         {
@@ -102,8 +142,12 @@ public sealed partial class World
             if (changesFromNow) SystemRows[index].LastRunTick = _changeTick++; // writes from here on are newer than its "last run"
         }
 
-        if (typeSlot >= _systemOfType.Length) Array.Resize(ref _systemOfType, Math.Max(typeSlot + 1, _systemOfType.Length * 2));
-        _systemOfType[typeSlot] = index + 1;
+        if (typeSlot >= 0)
+        {
+            if (typeSlot >= _systemOfType.Length) Array.Resize(ref _systemOfType, Math.Max(typeSlot + 1, _systemOfType.Length * 2));
+            _systemOfType[typeSlot] = index + 1;
+        }
+
         var handle = new SystemHandle(this, index, SystemRows[index].Version);
         code.Set.Create(this, code.Id, handle);
         return handle;
@@ -148,7 +192,7 @@ public sealed partial class World
         var code = row.Code;
         var handle = new SystemHandle(this, index, row.Version);
         using (Structural()) _groups[row.Group].Remove(this, index);
-        _systemOfType[row.TypeSlot] = 0;
+        if (row.TypeSlot >= 0) _systemOfType[row.TypeSlot] = 0;
         try
         {
             code.Set.Destroy(this, code.Id, handle); // its handle still reads the record
@@ -715,7 +759,7 @@ public sealed partial class World
         {
             var names = new List<string>();
             for (int i = 0; i < codes.Length; i++)
-                if (!placed[i]) names.Add(ScheduleInfo.NameOf(codes[i].Type));
+                if (!placed[i]) names.Add(codes[i].Name);
             return new InvalidOperationException("[UpdateBefore] / [UpdateAfter] form a cycle among " + string.Join(", ", names));
         }
     }

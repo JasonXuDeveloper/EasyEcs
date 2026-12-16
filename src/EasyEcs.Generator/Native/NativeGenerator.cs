@@ -176,7 +176,7 @@ public sealed class NativeGenerator : IIncrementalGenerator
         "uint64_t" => "ulong",
         "int32_t" => "int",
         "uint32_t" => "uint",
-        _ when c.EndsWith("*") => "nint",
+        _ when c.EndsWith("*") || c.EndsWith("_fn") => "nint", // a pointer, or a callback's function pointer
         _ => throw new System.ArgumentException(c),
     };
 }

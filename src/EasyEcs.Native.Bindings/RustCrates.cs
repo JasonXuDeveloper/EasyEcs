@@ -125,6 +125,13 @@ internal static class RustCrates
         text.Append('\n');
         foreach (var s in model.Structs) Struct(text, s, false);
         foreach (var q in model.Queries) Struct(text, q.Run, true);
+        foreach (var c in model.Callbacks)
+            text.Append($"/// A host system's callback: every run of an update at once; 0 to go on, negative to fail the system.\n"
+                        + $"pub type {c.Name} = Option<unsafe extern \"C\" fn({string.Join(", ", c.Parameters.Select(p => $"{Name(p.Name)}: {Type(p.Type)}"))}) -> {Type(c.Returns)}>;\n\n");
+        foreach (var q in model.Queries)
+            for (int i = 0; i < q.Columns.Count; i++)
+                text.Append($"pub const {CHeader.WriteFlag(q, i)}: u32 = 1 << {i};\n");
+        text.Append('\n');
         text.Append("unsafe extern \"C\" {\n");
         foreach (var f in model.Functions)
         {
@@ -165,7 +172,7 @@ internal static class RustCrates
     /// the crate's own.</summary>
     private sealed class Names
     {
-        private readonly HashSet<string> _taken = ["World", "Entity", "Error", "Group", "Result", "Option", "Vec", "String", "Box", "Some", "None", "Ok", "Err", "Self", "sys"];
+        private readonly HashSet<string> _taken = ["World", "Entity", "Error", "Group", "SystemId", "HostCallback", "Result", "Option", "Vec", "String", "Box", "Some", "None", "Ok", "Err", "Self", "sys"];
         public readonly Dictionary<string, string> Aliases = []; // C struct -> alias
 
         public Names(Model model)
@@ -192,8 +199,10 @@ internal static class RustCrates
             //! written by entity, singletons, spawns from slices and the runs of the exported queries as slices of the
             //! world's own memory. A `World` moves between threads (`Send`) but is not shared (not `Sync`): calls into
             //! one world are serialized, as in C#. Every call returns a `Result` whose error carries the status and the
-            //! library's message.
+            //! library's message. A host system (`add_{query}_system`) is a closure the world's update calls with every run
+            //! of the query, at its place among the world's systems; the runs are lent for the call only.
 
+            use core::ffi::c_void;
             use core::marker::PhantomData;
             use std::ffi::{CStr, CString};
 
@@ -244,6 +253,43 @@ internal static class RustCrates
             #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
             pub struct Group(pub i32);
 
+            /// A host system of a world, by `add_{query}_system`: for `remove_system`.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+            pub struct SystemId(pub u64);
+
+            /// A host system's closure, boxed for as long as its world may call it.
+            struct HostCallback {
+                user: *mut c_void,
+                drop: unsafe fn(*mut c_void),
+            }
+
+            impl Drop for HostCallback {
+                fn drop(&mut self) {
+                    unsafe { (self.drop)(self.user) };
+                }
+            }
+
+            unsafe fn drop_box<F>(user: *mut c_void) {
+                drop(unsafe { Box::from_raw(user.cast::<F>()) });
+            }
+
+            fn text(value: Option<&str>) -> Result<Option<CString>> {
+                value.map(|v| CString::new(v).map_err(|_| invalid(String::from("a name holds no NUL")))).transpose()
+            }
+
+            fn pointer(value: &Option<CString>) -> *const core::ffi::c_char {
+                value.as_ref().map_or(core::ptr::null(), |v| v.as_ptr())
+            }
+
+            /// A host system's failure as its status: the error's, or `EASYECS_FAILED` for a panic or a status not negative.
+            fn status(result: std::thread::Result<Result<()>>) -> i32 {
+                match result {
+                    Ok(Ok(())) => 0,
+                    Ok(Err(error)) if error.status < 0 => error.status,
+                    _ => sys::EASYECS_FAILED,
+                }
+            }
+
             fn check(status: i32) -> Result<i32> {
                 if status >= 0 {
                     return Ok(status);
@@ -290,9 +336,10 @@ internal static class RustCrates
                 Ok(())
             }
 
-            /// A world of the library. Dropped, it is destroyed.
+            /// A world of the library. Dropped, it is destroyed (then its host systems' closures are dropped).
             pub struct World {
                 handle: u64,
+                systems: Vec<(u64, HostCallback)>,
 
             """);
         foreach (var q in model.Queries) text.Append($"    {q.Name}_runs: Vec<sys::{q.Run.Name}>,\n");
@@ -318,6 +365,7 @@ internal static class RustCrates
                     check(unsafe { sys::easyecs_world_create(&mut handle) })?;
                     Ok(World {
                         handle,
+                        systems: Vec::new(),
 
             """);
         foreach (var q in model.Queries) text.Append($"            {q.Name}_runs: Vec::new(),\n");
@@ -362,6 +410,15 @@ internal static class RustCrates
                 /// Destroys the entity: true, or false when it was not alive.
                 pub fn destroy_entity(&mut self, entity: Entity) -> Result<bool> {
                     check(unsafe { sys::easyecs_entity_destroy(self.handle, entity.0) }).map(|n| n == 1)
+                }
+
+                /// Takes a host system out of the schedule (its closure dropped): true, or false when it was not there.
+                pub fn remove_system(&mut self, system: SystemId) -> Result<bool> {
+                    let removed = check(unsafe { sys::easyecs_world_remove_system(self.handle, system.0) })? == 1;
+                    if removed {
+                        self.systems.retain(|(id, _)| *id != system.0);
+                    }
+                    Ok(removed)
                 }
 
             """);
@@ -442,6 +499,36 @@ internal static class RustCrates
             foreach (var c in columns) text.Append($"                {c.Name}.map_or(core::ptr::null(), |v| v.as_ptr()),\n");
             text.Append("                entities.as_mut_ptr().cast(),\n            )\n        })?;\n        Ok(entities)\n    }\n\n");
             text.Append($$"""
+                    /// Adds a host system over query `{{q.Name}}`: each update of `group` calls `system` with every run of the
+                    /// query, after the systems added before it unless `after` / `before` name a system (as the schedule names
+                    /// them). `writes` holds the columns it writes (`{{run}}::{{(q.Columns.Count > 0 ? q.Columns[0].Name.ToUpperInvariant() : "")}}` | ...), whose
+                    /// tracked components are stamped. The world's structure is frozen meanwhile; an `Err` (or a panic) fails the
+                    /// system, and the update returns the error.
+                    pub fn add_{{q.Name}}_system<F>(&mut self, name: &str, group: Group, after: Option<&str>, before: Option<&str>, writes: u32, system: F) -> Result<SystemId>
+                    where
+                        F: FnMut({{runs}}<'_>) -> Result<()> + Send + 'static,
+                    {
+                        let name = CString::new(name).map_err(|_| invalid(String::from("a name holds no NUL")))?;
+                        let (after, before) = (text(after)?, text(before)?);
+                        let callback = HostCallback { user: Box::into_raw(Box::new(system)).cast(), drop: drop_box::<F> };
+                        let mut id = 0u64;
+                        check(unsafe {
+                            sys::easyecs_{{q.Name}}_add_system(
+                                self.handle,
+                                name.as_ptr(),
+                                group.0,
+                                pointer(&after),
+                                pointer(&before),
+                                writes,
+                                Some({{q.Name}}_system::<F>),
+                                callback.user,
+                                &mut id,
+                            )
+                        })?;
+                        self.systems.push((id, callback));
+                        Ok(SystemId(id))
+                    }
+
                     /// The runs of query `{{q.Name}}`: the world's rows, lent while the world is borrowed (no call that may change
                     /// its structure can run meanwhile). Writes through them are the world's; tracked components are stamped.
                     pub fn {{q.Name}}_runs(&mut self) -> Result<{{runs}}<'_>> {
@@ -467,7 +554,16 @@ internal static class RustCrates
             text.Append($"\n/// A run of query `{q.Name}`: rows of one table, their entities and each column's values.\npub struct {run}<'w> {{\n    pub entities: &'w [Entity],\n");
             foreach (var c in columns) text.Append($"    pub {c.Name}: &'w mut [{c.Type}],\n");
             text.Append("}\n\n");
+            text.Append($"impl {run}<'_> {{\n");
+            for (int i = 0; i < q.Columns.Count; i++)
+                text.Append($"    /// Column `{q.Columns[i].Name}` in a host system's writes.\n    pub const {q.Columns[i].Name.ToUpperInvariant()}: u32 = sys::{CHeader.WriteFlag(q, i)};\n");
+            text.Append("}\n\n");
             text.Append($"/// The runs of query `{q.Name}`, each once.\npub struct {runs}<'w> {{\n    runs: core::slice::Iter<'w, sys::{q.Run.Name}>,\n    _world: PhantomData<&'w mut World>,\n}}\n\n");
+            text.Append($"/// The callback of a host system over query `{q.Name}`: its closure over the runs of one update, a panic caught.\n");
+            text.Append($"unsafe extern \"C\" fn {q.Name}_system<F>(user: *mut c_void, runs: *const sys::{q.Run.Name}, count: i32) -> i32\nwhere\n    F: FnMut({runs}<'_>) -> Result<()>,\n{{\n");
+            text.Append("    // The library hands a run array that is never null, valid for this call; the closure is the one boxed for it.\n");
+            text.Append("    let (system, runs) = unsafe { (&mut *user.cast::<F>(), core::slice::from_raw_parts(runs, count.max(0) as usize)) };\n");
+            text.Append($"    status(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| system({runs} {{ runs: runs.iter(), _world: PhantomData }}))))\n}}\n\n");
             text.Append($"impl<'w> Iterator for {runs}<'w> {{\n    type Item = {run}<'w>;\n\n    fn next(&mut self) -> Option<{run}<'w>> {{\n");
             text.Append("        let run = self.runs.next()?;\n        let n = run.count as usize;\n        if n == 0 {\n");
             text.Append($"            return Some({run} {{ entities: &[], {string.Join(", ", columns.Select(c => $"{c.Name}: &mut []"))} }});\n        }}\n");
