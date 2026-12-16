@@ -1749,10 +1749,43 @@ runs beside any lane once those two merged.
       exceptions, the last error per thread, 0 B steady); `NativeGeneratorTests` (caching of both stages, aliases,
       no unsafe); `AnalyzerTests.Native`, `CodeFixTests`; CI's native-aot job publishes `tests/EasyEcs.Native.Aot`
       as a shared library, checks its ten symbols and runs `smoke.c` compiled with cc. Docs to-dos: docs-todos.md "N1".
-- [ ] **N2. Per-component exports** (WP2): spawn from arrays, get/set by id, singletons, runs of rows for declared
-      queries, bulk copy in and out; analyzer rules for components that cannot be exported (managed fields,
-      `Explicit` layout). Proof: a generator caching test; `InteropBenchmark` (BenchmarkDotNet: per call, per run,
-      bulk, against the in-process update).
+- [x] **N2. Per-component exports** (`interop.md` WP2; branch `feat-n2-exports`): spawn from arrays, get/set by id,
+      singletons, runs of rows for declared queries, bulk copy in and out; analyzer rules for components that cannot be
+      exported. Done: `[assembly: ExportComponent<T>]` and `[assembly: ExportQuery<T1..T9>]` (ArityGenerator, now also
+      for EasyEcs.Native), NativeAbi 1.1: `easyecs_size_of`, per component `_get` / `_set` / `_remove` / `_get_many` /
+      `_set_many`, per singleton `_get` / `_set`, per query `_spawn` (from one array per component, `Reserve` then
+      `CreateEntity` per row) and `_runs` (zero copy: `{ count, entities, a pointer per column }`, split where rows lack a
+      component, tracked columns stamped, the total returned past the capacity); one body each in `NativeExports`, the
+      generated export one line; the generator's `Native/Exports.cs` (shared with EECS136-138: a type the functions cannot
+      carry, two exports of one C name, exports without an `[ExportWorld]`; managed types are the attributes' `unmanaged`
+      constraint, CS8377). Core: `Archetype.StampRange` internal. Proof: `NativeComponentExportTests` through function
+      pointers (sizes, spawn with and without arrays, stale and reused ids, null pointers, negative counts, runs past the
+      capacity, presence-split runs, a tracked column stamped, a spawn failing mid-pass with its ids zeroed, a unique key
+      taken, 0 B steady); `NativeGeneratorTests` (each function once, snake-case names, `ExportDeclarations` / `Exports`
+      cached) and `TrackedStages`; `AnalyzerTests.Native` (EECS136's reasons each skipped by the generator, CS8377,
+      EECS137, EECS138); `smoke.c` extended (1.1: sizes, spawn, get / set, arrays, a run written in place, the singleton,
+      a stale id; CI counts 25 symbols), run locally against the AOT library. `InteropBenchmark` (default job, under the
+      exclusive lock, 4-core Xeon 2.10 GHz AVX-512, .NET 10.0.16; through function pointers to the exports, a reverse
+      P/Invoke transition per call as from C):
+
+      | Case | 1,000 movers | 100,000 movers |
+      |---|---|---|
+      | `World.Update` (baseline, the vector loop) | 97.6 ns | 24.6 us |
+      | `easyecs_world_update` | 111.6 ns (1.15x) | 25.5 us (1.04x) |
+      | `_runs` alone (one table) | 21.5 ns | 21.0 ns |
+      | `_runs` + the host's scalar Move over the pointers | 854 ns | 89.9 us |
+      | `_get` per entity (`Count` calls) | 11.8 us (11.8 ns a call) | 1,066 us (10.7 ns) |
+      | `_set` per entity | 12.9 us (12.9 ns) | 1,221 us (12.2 ns) |
+      | `_get_many` (one call) | 3.13 us (3.1 ns an id) | 359 us (3.6 ns) |
+      | `_set_many` (one call) | 4.87 us (4.9 ns an id) | 510 us (5.1 ns) |
+      | `_spawn` from arrays (+ `DestroyEntities`) | 24.5 us | 2.62 ms |
+      | the same in C# (`Reserve` + `CreateEntity` per row) | 23.3 us | 2.80 ms |
+
+      All 0 B. A call costs ~14 ns over its work (the update's difference at 1,000); per-entity calls are the trap the
+      research named (a `_get` costs 3x an id of `_get_many`); the bulk copies are a lookup per id (meta, table,
+      column); the runs hand out a whole table for ~21 ns, and the host's Move over them is its own compiler's loop (here
+      RyuJIT's scalar loop, 3.7x the generated vector loop). Spawn through the export matches C#. Docs to-dos:
+      docs-todos.md "N2".
 - [ ] **N3. Header and bindings writer** (WP3): an MSBuild target writing `easyecs.g.h` (`_Static_assert` of sizes and
       offsets), the Rust `-sys` crate plus a safe wrapper (`Send`, not `Sync`), the Node module (koffi, `.d.ts`), the
       Go package (cgo). Proof: a smoke test per language in CI.
