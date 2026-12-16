@@ -592,6 +592,12 @@ internal sealed class PairState(NativeColumns native)
     /// </summary>
     private const int MovingShare = 32;
 
+    /// <summary>
+    /// A table keeps the boxes that left one by one (<see cref="Clusters.KeepOne"/>) while they are fewer than one in this
+    /// many of its clusters since it kept them all; past it, it keeps them all again.
+    /// </summary>
+    internal const int RekeyShare = 8;
+
     /// <summary>The margin a box is widened by at first, as a share of the reach (GROMACS's buffer: rlist = 1.1 rc).</summary>
     public const float MarginShare = 0.1f;
 
@@ -907,8 +913,9 @@ internal sealed class PairState(NativeColumns native)
 
     /// <summary>
     /// The clusters of <paramref name="table"/>, their boxes checked against the rows' points now (once per pass): kept
-    /// again (and the lists of the table drawn again with them) when the table was sorted, grew or shrank, or a
-    /// cluster's rows left its kept box.
+    /// again (and the lists of the table drawn again with them) when the table was sorted, grew or shrank, or a share of
+    /// the clusters' rows left their kept boxes; a few boxes that left alone are kept again one by one
+    /// (<see cref="Clusters.KeepOne"/>), and the lists draw again what they meet.
     /// </summary>
     private Clusters Refresh<T, TOrder>(Archetype table, int bit, int axes, int size)
         where T : struct, IComponent where TOrder : struct, IRowOrder<T>
@@ -938,10 +945,19 @@ internal sealed class PairState(NativeColumns native)
 
         if (changed || escaped)
         {
-            clusters.Count = count;
-            clusters.Version = version;
             clusters.Passes = 0;
             clusters.Escapes = escaped;
+            if (!changed && !moved && clusters.Rekeyed + clusters.Escaped <= clusters.ClusterCount / RekeyShare)
+            {
+                // Lone jumps: only the boxes that left are kept again, and the lists draw again only what they meet
+                // (Extend), not every box of both tables (VoxelServer's players: a box or two left at almost every pass).
+                float margin = float.IsFinite(_margin) ? _margin : 0;
+                for (int k = 0; k < clusters.Escaped; k++) clusters.KeepOne(clusters.Left[k], margin);
+                return clusters;
+            }
+
+            clusters.Count = count;
+            clusters.Version = version;
             Keep(clusters);
         }
 
@@ -1049,7 +1065,7 @@ internal sealed class PairState(NativeColumns native)
         var list = (uint)slot < (uint)lists.Length ? lists[slot] : null;
         list ??= AddList(table, other);
         if (list.Builds != table.Builds || list.OtherBuilds != other.Builds) Draw(list);
-        else if ((list.Synced != table.Rekeyed || list.Partial && !Covers(list)) && !Extend(list)) Draw(list);
+        else if ((list.Synced != table.Rekeyed || list.OtherSynced != other.Rekeyed || list.Partial && !Covers(list)) && !Extend(list)) Draw(list);
         return list;
     }
 
@@ -1103,6 +1119,7 @@ internal sealed class PairState(NativeColumns native)
         }
 
         list.Synced = a.Rekeyed;
+        list.OtherSynced = b.Rekeyed;
         list.Extended = false;
         if (few)
         {
@@ -1182,13 +1199,12 @@ internal sealed class PairState(NativeColumns native)
 
     /// <summary>
     /// The other table's grid kept for the lists drawn a few clusters at a time (<see cref="Clusters.Grid"/>): placed
-    /// again only when the table's boxes were kept again; null when its boxes spread along fewer than two axes or were
-    /// kept one by one (never for a neighbors' table: <see cref="Few{T, TOrder, TJob}"/>). O(1), or O(boxes + cells) to
+    /// again only when the table's boxes were all kept again (the boxes kept one by one since are tested apart,
+    /// <see cref="AddRanges"/>); null when its boxes spread along fewer than two axes. O(1), or O(boxes + cells) to
     /// place it.
     /// </summary>
     private NeighborGrid GridOf(Clusters b)
     {
-        if (b.Rekeyed != 0) return null;
         var grid = b.Grid ??= new NeighborGrid();
         if (grid.Builds != b.Builds)
         {
@@ -1257,7 +1273,7 @@ internal sealed class PairState(NativeColumns native)
     private bool Extend(PairList list)
     {
         Clusters a = list.Table, b = list.Other;
-        if (!list.Incremental || b.Grid == null || b.Grid.Builds != b.Builds || b.Rekeyed != 0 || list.Used * 2 > list.Ranges.Length)
+        if (!list.Incremental || b.Grid == null || b.Grid.Builds != b.Builds || list.Used * 2 > list.Ranges.Length)
             return false;
         Active();
         if (_activeCount < 0) return false;
@@ -1279,6 +1295,18 @@ internal sealed class PairState(NativeColumns native)
             if ((((covered[w >> 6] | _active[w >> 6]) >> w) & 1) != 0) added[w >> 6] |= 1UL << w; // shift is mod 64
         }
 
+        var moved = b.Rekeys;
+        for (int e = list.OtherSynced; e < b.Rekeyed; e++) // the other's boxes kept again: the clusters they meet now, again
+        {
+            int j = moved[e];
+            for (int k = 0; k < words; k++)
+                for (ulong bits = covered[k] & ~added[k]; bits != 0; bits &= bits - 1)
+                {
+                    int i = (k << 6) + BitOperations.TrailingZeroCount(bits);
+                    if (Meets(a, i, a.KeptCutoff[i], b, j, a.Axes)) added[k] |= 1UL << i; // shift is mod 64
+                }
+        }
+
         for (int k = 0; k < words; k++)
         {
             for (ulong bits = added[k]; bits != 0; bits &= bits - 1)
@@ -1287,6 +1315,7 @@ internal sealed class PairState(NativeColumns native)
         }
 
         list.Synced = a.Rekeyed;
+        list.OtherSynced = b.Rekeyed;
         list.Draws++;
         list.Extended = true;
         Extends++;
@@ -1331,9 +1360,17 @@ internal sealed class PairState(NativeColumns native)
                     if (Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
                 }
             }
+
+            // The other's boxes kept again one by one since the grid was placed: the grid holds them where they were.
+            for (int e = 0, moved = b.Rekeyed; e < moved; e++)
+            {
+                int j = b.Rekeys[e];
+                if (Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
+            }
         }
 
-        // The other's clusters in order, neighboring ones merged into one range.
+        // The other's clusters in order (one found twice, through the grid and as kept again, once), neighboring ones
+        // merged into one range.
         Array.Sort(_pairB, 0, found);
         int size = b.Size, rows = b.Count, at = list.Used, begin = at;
         if (list.Ranges.Length < at + 2 * found) list.Ranges = Grown(list.Ranges, Math.Max(at + 2 * found, list.Ranges.Length * 2), at); // warm-up only
@@ -1341,6 +1378,7 @@ internal sealed class PairState(NativeColumns native)
         long span = 0;
         for (int k = 0; k < found; k++)
         {
+            if (k > 0 && _pairB[k] == _pairB[k - 1]) continue;
             int first = _pairB[k] * size, end = Math.Min(first + size, rows);
             span += end - first;
             if (at > begin && ranges[at - 1] == first) ranges[at - 1] = end;
@@ -2165,16 +2203,18 @@ internal sealed class PairState(NativeColumns native)
         public PairList[] Lists = [];
         public bool Kept, Escapes;
 
-        /// <summary>The boxes that left their kept ones in the last <see cref="Draw{T, TOrder}"/>.</summary>
+        /// <summary>The boxes that left their kept ones in the last <see cref="Draw{T, TOrder}"/>, and which (the first <see cref="Escaped"/> of <see cref="Left"/>).</summary>
         public int Escaped;
+        public int[] Left = [];
         public int Count, Size, ClusterCount, Builds, Passes, Pass, Axes, Capacity;
         public long Version;
         public float[] Low = [], High = [], Cutoff = [], KeptCutoff = [];
 
         /// <summary>
         /// The clusters kept one by one since the table's last <see cref="Keep"/> (<see cref="KeepOne"/>), in order, and
-        /// their count: a list of the table that read the first k of them draws the rest again. At most one per cluster
-        /// before the next keep of every box (<see cref="PairState.Few{T, TOrder, TJob}"/> keeps them all instead).
+        /// their count: a list of the table, or against it, that read the first k of them draws again what the rest
+        /// changed. Bounded by the clusters: past one in eight (a refresh, <see cref="PairState.RekeyShare"/>) or one per
+        /// cluster (<see cref="PairState.Few{T, TOrder, TJob}"/>) every box is kept again, which empties it.
         /// </summary>
         public int[] Rekeys = [];
         public int Rekeyed;
@@ -2204,6 +2244,7 @@ internal sealed class PairState(NativeColumns native)
             Cutoff = new float[capacity];
             KeptCutoff = new float[capacity];
             Rekeys = new int[capacity];
+            Left = new int[capacity];
             Rekeyed = 0;
             Capacity = capacity;
             Kept = false;
@@ -2223,9 +2264,10 @@ internal sealed class PairState(NativeColumns native)
             ref T row0 = ref table.Data<T>(column);
             var present = table.Bits(column);
             int escaped = 0;
+            var left = Left;
             for (int w = 0, clusters = ClusterCount; w < clusters; w++)
                 if (Box<T, TOrder>(ref row0, present, count, w, check))
-                    escaped++;
+                    left[escaped++] = w;
 
             Escaped = escaped;
             return escaped != 0;
@@ -2304,8 +2346,9 @@ internal sealed class PairState(NativeColumns native)
 
         /// <summary>
         /// Keep cluster <paramref name="w"/>'s box of this pass alone, widened by <paramref name="margin"/>, and its reach
-        /// (a pass over the clusters holding a passing row, <see cref="PairState.Few{T, TOrder, TJob}"/>): logged in
-        /// <see cref="Rekeys"/>, which each list of the table reads to draw that cluster again. O(1).
+        /// (a pass over the clusters holding a passing row, <see cref="PairState.Few{T, TOrder, TJob}"/>, or a box that left
+        /// alone, a lone jump): logged in <see cref="Rekeys"/>, which each list of the table, or against it, reads to draw
+        /// again what that cluster meets. O(1).
         /// </summary>
         public void KeepOne(int w, float margin)
         {
@@ -2345,8 +2388,8 @@ internal sealed class PairState(NativeColumns native)
         public bool Incremental, Extended;
         public int Used;
 
-        /// <summary>The clusters of the table kept one by one that this list read (<see cref="Clusters.Rekeyed"/>).</summary>
-        public int Synced;
+        /// <summary>The clusters of the table, and of the other, kept one by one that this list read (<see cref="Clusters.Rekeyed"/>).</summary>
+        public int Synced, OtherSynced;
         public int Builds = -1, OtherBuilds = -1, Draws;
         public int[] Starts = [], Ranges = [], Order = [];
 
