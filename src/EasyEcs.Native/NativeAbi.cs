@@ -17,6 +17,7 @@ namespace EasyEcs.Native;
 /// int32_t     easyecs_entity_destroy(uint64_t world, uint64_t entity);  // 1 destroyed, 0 not alive
 /// int32_t     easyecs_entity_is_alive(uint64_t world, uint64_t entity); // 1 alive, 0 not
 /// int32_t     easyecs_size_of(const char* name);             // the bytes of an exported type: "position", "movers_run" (1.1)
+/// int32_t     easyecs_world_remove_system(uint64_t world, uint64_t system); // 1 removed, 0 not alive (1.2)
 /// </code>
 /// Since 1.1, the types the assembly declares with <see cref="ExportComponentAttribute{T}">[assembly: ExportComponent&lt;T&gt;]</see>
 /// and <c>[assembly: ExportQuery&lt;T1, ...&gt;]</c> add functions named after them (<c>position</c> is
@@ -33,7 +34,18 @@ namespace EasyEcs.Native;
 ///                              uint64_t* entities);              // count entities from the arrays (NULL: default values)
 /// int32_t easyecs_movers_runs(uint64_t world, easyecs_movers_run* runs, int32_t capacity); // how many runs (the first capacity written)
 /// typedef struct easyecs_movers_run { intptr_t count; const uint64_t* entities; easyecs_position* position; easyecs_velocity* velocity; } easyecs_movers_run;
+/// typedef int32_t (*easyecs_movers_system_fn)(void* user, const easyecs_movers_run* runs, int32_t count); // a host system (1.2)
+/// int32_t easyecs_movers_add_system(uint64_t world, const char* name, int32_t group, const char* after, const char* before,
+///                                   uint32_t writes, easyecs_movers_system_fn callback, void* user, uint64_t* system);
 /// </code>
+/// Since 1.2, a host adds systems of its own language over an exported query: <c>_add_system</c> puts a system into the
+/// world's schedule (its group, after the systems added before it unless <c>after</c> / <c>before</c> name a system), whose
+/// every update calls the callback once with every run of the query, on the updating thread, alone in its stage, with the
+/// world's structure frozen (a structural call from the callback fails with a status; <c>easyecs_world_update</c>,
+/// <c>_update_group</c> and <c>_destroy</c> of that world are refused there). <c>writes</c> sets bit i for each column i the
+/// callback writes (the tracked ones are stamped each update); a negative return fails the system as a C# system's exception
+/// does (the update returns <see cref="Failed"/>, its message naming the system and the failure of a call it made).
+/// <c>easyecs_world_remove_system</c> takes it out.
 /// Each type crosses as the C struct <c>easyecs_{name}</c>, laid out as .NET lays it out: the header
 /// <c>easyecs.g.h</c> the bindings writer generates after a build (with the Rust, Node and Go bindings: EasyEcs.Native's
 /// build target) declares every function and struct and checks each size and offset (<c>_Static_assert</c>).
@@ -53,7 +65,7 @@ public static class NativeAbi
     /// changes or removes a function, so a host built against another major must not call this library; a new minor
     /// only adds functions, so a host needs the same major and at least the minor it was built against.
     /// </summary>
-    public const uint Version = 1u << 16 | 1;
+    public const uint Version = 1u << 16 | 2;
 
     /// <summary>The call succeeded (a function returning a count or a flag returns that value, never negative).</summary>
     public const int Ok = 0;

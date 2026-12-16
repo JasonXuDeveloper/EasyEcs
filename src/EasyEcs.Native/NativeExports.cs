@@ -49,8 +49,9 @@ public static unsafe class NativeExports
         const string export = "easyecs_world_destroy";
         try
         {
-            if (NativeWorlds.Remove(world) is not { } removed) return LastError.InvalidWorld(export, world);
-            removed.Dispose();
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            if (!found.Gate.Free) return Busy(export);
+            NativeWorlds.Remove(world)!.Dispose();
             return NativeAbi.Ok;
         }
         catch (Exception e)
@@ -66,6 +67,7 @@ public static unsafe class NativeExports
         try
         {
             if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            if (!found.Gate.Free) return Busy(export);
             found.Update();
             return NativeAbi.Ok;
         }
@@ -110,6 +112,7 @@ public static unsafe class NativeExports
         {
             if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
             if (group < 0) return LastError.InvalidArgument(export, $"group {group} is negative");
+            if (!found.Gate.Free) return Busy(export);
             found.UpdateGroup(group);
             return NativeAbi.Ok;
         }
@@ -118,6 +121,13 @@ public static unsafe class NativeExports
             return LastError.Set(export, e);
         }
     }
+
+    /// <summary>
+    /// A call that would update or destroy a world whose structure is frozen: from a host system's callback (the world is
+    /// updating), or from another thread during a structural change (calls into one world are serialized).
+    /// </summary>
+    private static int Busy(string export) =>
+        LastError.InvalidArgument(export, "the world is running a host system's callback (or a call from another thread): it cannot update or be destroyed from inside");
 
     /// <summary><c>easyecs_entity_count</c>: <see cref="World.EntityCount"/>.</summary>
     public static int EntityCount(ulong world)
@@ -376,21 +386,7 @@ public static unsafe class NativeExports
             if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
             var match = found.KeptMatch(NativeQuery<TQuery>.Kept, NativeQuery<TQuery>.Bits, default);
             var cursor = new RunCursor((nint*)runs, capacity, NativeQuery<TQuery>.Bits, NativeQuery<TQuery>.Ticks, NativeQuery<TQuery>.Sizes, found.ChangeTick);
-            var tables = match.Archetypes;
-            for (int t = 0; t < tables.Length; t++)
-            {
-                var table = tables[t];
-                if (table.AliveCount == 0) continue;
-                var rows = new RowFilter(match.Filters[t], 0);
-                int mode = rows.Mode(table), count = table.Count;
-                if (mode == RowFilter.None) continue;
-                if (mode == RowFilter.Test)
-                    for (int at = 0; rows.NextRun(table, ref at, count, out int length); at += length) cursor.Add(table, at, length);
-                else if (count == table.AliveCount) cursor.Add(table, 0, count);
-                else
-                    for (int at = 0; table.NextRun(ref at, count, out int length); at += length) cursor.Add(table, at, length); // tombstones
-            }
-
+            World.VisitRuns(match, ref cursor);
             return cursor.Count;
         }
         catch (Exception e)
@@ -399,22 +395,121 @@ public static unsafe class NativeExports
         }
     }
 
-    /// <summary>The runs <see cref="QueryRuns{TQuery}"/> writes: each run's count, entities and columns, while there is room.</summary>
-    private ref struct RunCursor(nint* into, int capacity, ushort[] bits, int[] ticks, int[] sizes, ulong tick)
+    /// <summary>
+    /// The runs <see cref="QueryRuns{TQuery}"/> and a host system's update write: each run's count, entities and columns
+    /// while there is room (all pointer-sized: <c>{name}_run</c>), and the change-tick columns of <paramref name="ticks"/>
+    /// (-1: not stamped) of each run written stamped at <paramref name="tick"/>; <see cref="Count"/> counts them all.
+    /// </summary>
+    internal ref struct RunCursor(nint* into, int capacity, ushort[] bits, int[] ticks, int[] sizes, ulong tick) : IRunVisitor
     {
         public int Count;
 
-        public void Add(Archetype table, int first, int length)
+        public void Visit(Archetype table, int first, int length)
         {
             if (Count++ >= capacity) return;
+            World.StampRun(table, first, length, ticks, tick);
             nint* run = into + (nint)(Count - 1) * (2 + bits.Length);
             run[0] = length;
             run[1] = (nint)(table.Slots.Data + first);
+            for (int c = 0; c < bits.Length; c++) run[2 + c] = table.ByBit[bits[c]].Rows + (nint)first * sizes[c];
+        }
+    }
+
+    /// <summary>
+    /// <c>easyecs_{name}_add_system</c>: adds a host system over the query's runs to the world's schedule and writes its
+    /// handle to <paramref name="added"/> (a <c>uint64_t*</c>; 0 when it fails). Each update of its group
+    /// (<paramref name="group"/>: <c>easyecs_world_group</c>'s id, 0 the default group) calls <paramref name="callback"/>
+    /// (<c>int32_t (*)(void* user, const {name}_run* runs, int32_t count)</c>) once with every run of the query, on the
+    /// updating thread, alone in its stage, the world's structure frozen; a negative return fails the system. It runs
+    /// where the schedule puts it: after the systems added before it unless <paramref name="after"/> /
+    /// <paramref name="before"/> (NUL-terminated UTF-8 names of a system of the group, as <c>DescribeSchedule</c> names
+    /// them; NULL: none) move it. <paramref name="writes"/>: the query's columns it writes (bit i: column i), whose
+    /// tracked components each update stamps as written, and which the schedule shows; the others it only reads.
+    /// <paramref name="name"/> names it in the schedule and in its failures.
+    /// </summary>
+    public static int HostSystemAdd<TQuery>(ulong world, nint name, int group, nint after, nint before, uint writes, nint callback, nint user,
+        nint added, string export) where TQuery : INativeQuery
+    {
+        var handle = (ulong*)added;
+        try
+        {
+            if (handle == null || name == 0 || callback == 0) return LastError.InvalidArgument(export, "a pointer is null");
+            *handle = 0;
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            var bits = NativeQuery<TQuery>.Bits;
+            if (writes >> bits.Length != 0) return LastError.InvalidArgument(export, $"writes 0x{writes:x} names a column past the query's {bits.Length}");
+            string text = Marshal.PtrToStringUTF8(name);
+            if (text.Length == 0) return LastError.InvalidArgument(export, "the name is empty");
+            if (found.GroupName(group) is not { } groupName)
+                return LastError.InvalidArgument(export, $"the world has no group {group} (easyecs_world_group gives a group's id)");
+            if (Ordering(found, after, export, out var first) is { } noAfter) return noAfter;
+            if (Ordering(found, before, export, out var then) is { } noBefore) return noBefore;
+
+            var access = new SystemAccess();
+            var ticks = new int[bits.Length];
             for (int c = 0; c < bits.Length; c++)
             {
-                run[2 + c] = table.ByBit[bits[c]].Rows + (nint)first * sizes[c];
-                if (ticks[c] >= 0) table.StampRange(table.ColumnIndex(ticks[c]), first, length, tick);
+                access.ReadComponents.SetBit(bits[c]);
+                bool written = (writes >> c & 1) != 0;
+                if (written) access.WriteComponents.SetBit(bits[c]);
+                ticks[c] = written ? NativeQuery<TQuery>.Ticks[c] : -1;
             }
+
+            access.RunAlone(); // on the updating thread: a stage of its own
+            int id = HostSystems.Add(new HostSystems.Host
+            {
+                Name = text, Callback = callback, User = user, Bits = bits, Sizes = NativeQuery<TQuery>.Sizes, Ticks = ticks,
+                Kept = NativeQuery<TQuery>.Kept, Runs = GC.AllocateArray<nint>(4 * (2 + bits.Length), pinned: true),
+            });
+            SystemHandle system;
+            try
+            {
+                system = found.AddSystem(SystemCode.Entry.Runtime<HostSystems.Set>(id, text, group, groupName, then, first, in access));
+            }
+            catch
+            {
+                HostSystems.Remove(id);
+                throw;
+            }
+
+            *handle = (ulong)(uint)system.Version << 32 | (uint)(system.Index + 1);
+            return NativeAbi.Ok;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary>The system <paramref name="name"/> (a NUL-terminated UTF-8 name, or 0: none) names as <paramref name="types"/>,
+    /// or the status when the world has no system of that name.</summary>
+    private static int? Ordering(World world, nint name, string export, out Type[] types)
+    {
+        types = [];
+        if (name == 0) return null;
+        string other = Marshal.PtrToStringUTF8(name);
+        if (world.SystemTypeNamed(other) is not { } type)
+            return LastError.InvalidArgument(export, $"the world has no system named '{other}' to order by (host systems keep the order they were added in)");
+        types = [type];
+        return null;
+    }
+
+    /// <summary><c>easyecs_world_remove_system</c>: removes the host system <paramref name="system"/> (a handle
+    /// <c>_add_system</c> wrote): 1, or 0 when it is not alive (removed before, or of another world).</summary>
+    public static int WorldRemoveSystem(ulong world, ulong system)
+    {
+        const string export = "easyecs_world_remove_system";
+        try
+        {
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            int index = (int)((uint)system - 1);
+            var handle = new SystemHandle(found, index, (int)(system >> 32));
+            if (index < 0 || index >= found.SystemRows.Length || !handle.IsAlive || handle.Type != null) return 0;
+            return found.RemoveSystem(handle) ? 1 : 0;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
         }
     }
 
