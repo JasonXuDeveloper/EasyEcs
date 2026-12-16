@@ -42,5 +42,11 @@
             <_EasyEcsBindingFile Include="$(EasyEcsBindingsDir)**\*" Exclude="$(EasyEcsBindingsDir)**\node_modules\**;$(EasyEcsBindingsDir)**\target\**"/>
         </ItemGroup>
         <Copy SourceFiles="@(_EasyEcsBindingFile)" DestinationFiles="@(_EasyEcsBindingFile->'$(PublishDir)easyecs\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true"/>
+        <!-- an earlier version's files the writer no longer writes (not a host's node_modules or target) -->
+        <ItemGroup>
+            <_EasyEcsPublishedBinding Include="$(PublishDir)easyecs\**\*" Exclude="$(PublishDir)easyecs\**\node_modules\**;$(PublishDir)easyecs\**\target\**"/>
+            <_EasyEcsPublishedBinding Remove="@(_EasyEcsBindingFile->'$(PublishDir)easyecs\%(RecursiveDir)%(Filename)%(Extension)')"/>
+        </ItemGroup>
+        <Delete Files="@(_EasyEcsPublishedBinding)"/>
     </Target>
 </Project>
