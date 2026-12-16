@@ -1786,9 +1786,21 @@ runs beside any lane once those two merged.
       column); the runs hand out a whole table for ~21 ns, and the host's Move over them is its own compiler's loop (here
       RyuJIT's scalar loop, 3.7x the generated vector loop). Spawn through the export matches C#. Docs to-dos:
       docs-todos.md "N2".
-- [ ] **N3. Header and bindings writer** (WP3): an MSBuild target writing `easyecs.g.h` (`_Static_assert` of sizes and
-      offsets), the Rust `-sys` crate plus a safe wrapper (`Send`, not `Sync`), the Node module (koffi, `.d.ts`), the
-      Go package (cgo). Proof: a smoke test per language in CI.
+- [x] **N3. Header and bindings writer** (WP3; branch `feat-n3-bindings`): the generator writes the bindings' model
+      into the user's assembly (`EasyEcs.Generated.WorldBindings.Model`, `Native/Bindings.cs`: every C function from the
+      one list `WorldExports` is now written from, each exported type's fields by C type, in a stage of its own so a field's
+      edit leaves the exports cached); `src/EasyEcs.Native.Bindings`, a tool `build/EasyEcs.Native.targets` runs after a
+      build (copied beside the library on publish), reads it, measures each struct as the runtime lays it out and writes
+      `c/easyecs.g.h` (`_Static_assert` of sizes and offsets), `rust/easyecs-sys` + `rust/easyecs` (World `Send`, not
+      `Sync`; runs as slices borrowed with `&mut`), `node/` (koffi, `index.mjs` + `index.d.ts`), `go/` (cgo, a mutex per
+      world, errors copied in the same cgo call). Proof: `NativeGeneratorTests` (the model, its cache), `BindingsWriterTests`
+      (measures, padding, a packed layout refused, the model's functions the exports one for one, each language's files);
+      `tests/EasyEcs.Native.Aot/smoke.sh` publishes the library and builds and runs C (`-Wall -Wextra -Werror`, the header
+      as C++ too), Rust (clippy `-D warnings`), Node (`tsc --strict` over the `.d.ts`), Go (gofmt, vet, goroutines sharing a
+      world), all passing locally (cc 13.3, rustc 1.97, node 22.23 + koffi 3.5.0, go 1.24.7); unit tests 6,110 passed on
+      net10.0 and net11.0, Release build 0 warnings; CI's native-aot job runs it
+      (30 symbols). Docs to-dos and decision drafts: docs-todos.md "N3". Left for N5: packing the tool in the package's
+      `tools/` (the target's default path), publishing.
 - [ ] **N4. Host systems** (WP4): `World.ForEachRuns` over a run-time `ComponentSet` with an access mask, placed in the
       schedule, run serially; the structural gate's throw inside a callback caught. Proof: tests; a fragmented-archetype
       benchmark of the per-run cost.

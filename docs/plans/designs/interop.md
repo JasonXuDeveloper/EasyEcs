@@ -135,6 +135,10 @@ experimental in .NET 10).
   components' layouts for `_Static_assert(sizeof/offsetof)`.
 - WP3 header and bindings writer (MSBuild target: `easyecs.g.h`, `.d.ts` + `index.mjs`, `lib.rs`, `easyecs.go`;
   `_Static_assert(sizeof/offsetof)`; a smoke test per language in CI).
+  Done (backlog N3): the generator writes the model (`Native/Bindings.cs`, `WorldBindings.Model`), the tool
+  `src/EasyEcs.Native.Bindings` run by `build/EasyEcs.Native.targets` measures and writes the four languages; smoke tests
+  in `tests/EasyEcs.Native.Aot/smoke.sh`; choices in docs-todos.md "N3". WP4 adds its functions to `Bindings.Functions`
+  (the exports and every language follow) and a callback type to the writers.
 - WP4 host systems (`ForEachRuns`, schedule placement, a gate throw in a callback caught; fragmented-archetype bench).
 - WP5 (optional) WebAssembly npm package.
 - WP6 docs: `guide/interop.mdx` + zh, `samples/Interop`, migration, README, the public skill.

@@ -22,18 +22,21 @@ namespace EasyEcs.Native;
 /// and <c>[assembly: ExportQuery&lt;T1, ...&gt;]</c> add functions named after them (<c>position</c> is
 /// <c>Position</c>'s C name; <c>movers</c> a query's):
 /// <code>
-/// int32_t easyecs_position_get(uint64_t world, uint64_t entity, Position* value);        // 1 copied, 0 not alive or lacks it
-/// int32_t easyecs_position_set(uint64_t world, uint64_t entity, const Position* value);  // 1 added or replaced, 0 not alive
+/// int32_t easyecs_position_get(uint64_t world, uint64_t entity, easyecs_position* value);        // 1 copied, 0 not alive or lacks it
+/// int32_t easyecs_position_set(uint64_t world, uint64_t entity, const easyecs_position* value);  // 1 added or replaced, 0 not alive
 /// int32_t easyecs_position_remove(uint64_t world, uint64_t entity);                      // 1 removed, 0 not alive or lacks it
-/// int32_t easyecs_position_get_many(uint64_t world, const uint64_t* entities, int32_t count, Position* values); // how many had it (the rest zeroed)
-/// int32_t easyecs_position_set_many(uint64_t world, const uint64_t* entities, int32_t count, const Position* values); // how many were alive
-/// int32_t easyecs_clock_get(uint64_t world, Clock* value);        // a singleton: 1 copied, 0 the world has none
-/// int32_t easyecs_clock_set(uint64_t world, const Clock* value);  // added or replaced
-/// int32_t easyecs_movers_spawn(uint64_t world, int32_t count, const Position* position, const Velocity* velocity,
+/// int32_t easyecs_position_get_many(uint64_t world, const uint64_t* entities, int32_t count, easyecs_position* values); // how many had it (the rest zeroed)
+/// int32_t easyecs_position_set_many(uint64_t world, const uint64_t* entities, int32_t count, const easyecs_position* values); // how many were alive
+/// int32_t easyecs_clock_get(uint64_t world, easyecs_clock* value);        // a singleton: 1 copied, 0 the world has none
+/// int32_t easyecs_clock_set(uint64_t world, const easyecs_clock* value);  // added or replaced
+/// int32_t easyecs_movers_spawn(uint64_t world, int32_t count, const easyecs_position* position, const easyecs_velocity* velocity,
 ///                              uint64_t* entities);              // count entities from the arrays (NULL: default values)
 /// int32_t easyecs_movers_runs(uint64_t world, easyecs_movers_run* runs, int32_t capacity); // how many runs (the first capacity written)
-/// typedef struct { intptr_t count; const uint64_t* entities; Position* position; Velocity* velocity; } easyecs_movers_run;
+/// typedef struct easyecs_movers_run { intptr_t count; const uint64_t* entities; easyecs_position* position; easyecs_velocity* velocity; } easyecs_movers_run;
 /// </code>
+/// Each type crosses as the C struct <c>easyecs_{name}</c>, laid out as .NET lays it out: the header
+/// <c>easyecs.g.h</c> the bindings writer generates after a build (with the Rust, Node and Go bindings: EasyEcs.Native's
+/// build target) declares every function and struct and checks each size and offset (<c>_Static_assert</c>).
 /// A run's pointers are the world's own rows (no copy): valid until the next call into that world that may change its
 /// structure (any call but the getters, <c>_runs</c>, <c>easyecs_entity_count</c> and <c>easyecs_entity_is_alive</c>).
 /// Writes through them reach the world as they are; <c>_runs</c> stamps the tracked components of the rows it hands out

@@ -198,17 +198,25 @@ jobs:
           grep -q "calling init: .*/libmimalloc.so" artifacts/aot-libs.txt
           mv artifacts/aot/libmimalloc.so artifacts/libmimalloc.so
           artifacts/aot/EasyEcs.Aot
-      - name: Publish a world as a C shared library (EasyEcs.Native's ABI, Native AOT, warnings are errors)
+      - name: Publish a world as a C shared library and its bindings (EasyEcs.Native's ABI, Native AOT, warnings are errors)
         run: dotnet publish tests/EasyEcs.Native.Aot -c Release -r linux-x64 -o artifacts/native-abi
-      - name: The library exports the ABI's eleven fixed functions and its types' fourteen, nothing else of easyecs_
+      - name: The library exports the ABI's eleven fixed functions and its types' nineteen, nothing else of easyecs_
         run: |
           nm -D --defined-only artifacts/native-abi/EasyEcs.Native.Aot.so | grep -o ' easyecs_[a-z_]*' | sort > artifacts/native-abi-exports.txt
           cat artifacts/native-abi-exports.txt
-          test "$(wc -l < artifacts/native-abi-exports.txt)" -eq 25
-      - name: Compile the C smoke test against the library and run it (tests/EasyEcs.Native.Aot/smoke.c)
-        run: |
-          cc -std=c11 -Wall -Werror tests/EasyEcs.Native.Aot/smoke.c -Lartifacts/native-abi -l:EasyEcs.Native.Aot.so -Wl,-rpath,'$ORIGIN' -o artifacts/native-abi/smoke
-          artifacts/native-abi/smoke
+          test "$(wc -l < artifacts/native-abi-exports.txt)" -eq 30
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24'
+          cache: false
+      - name: Install Rust (stable, with clippy)
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: The bindings the build wrote, from C, Rust, Node and Go (tests/EasyEcs.Native.Aot/smoke.sh)
+        # easyecs.g.h, the easyecs crates, the koffi module and the cgo package, each driving the published library
+        run: tests/EasyEcs.Native.Aot/smoke.sh --no-publish
 
   godot:
     runs-on: ubuntu-26.04
