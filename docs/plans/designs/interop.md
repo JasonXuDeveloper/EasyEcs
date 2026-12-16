@@ -121,6 +121,10 @@ experimental in .NET 10).
 - Records: exports generated into the root assembly; no `[StructLayout]`; calls serialized, host callbacks serial; no
   exception crosses; pointer lifetime; one AOT library per process.
 - WP1 fixed world ABI (tests through `NativeLibrary`; CI publishes and runs a C smoke test beside `tests/EasyEcs.Aot`).
+  Done (backlog N1): `src/EasyEcs.Native`, `[ExportWorld]`, the generator's `NativeGenerator`, EECS134-135; its choices
+  (uint64 world handles, statuses and the per-thread last error, `major << 16 | minor`, groups by name, no unsafe in the
+  generated code) wait in docs-todos.md "N1" for their decision records. WP2 builds on `NativeExports` (one body per
+  function, the generated line calls it) and `NativeWorlds.Get` (the handle lookup).
 - WP2 per-component exports (spawn from arrays, get/set, singletons, runs for declared queries such as
   `[assembly: ExportQuery<Position, Velocity>]`, bulk copy); a caching test; analyzer rules for components that cannot
   be exported; `InteropBenchmark` (per call, per run, bulk copy, against the in-process update).
