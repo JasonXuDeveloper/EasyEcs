@@ -25,6 +25,8 @@
     <ItemGroup>
         <ProjectReference Include="..\..\src\EasyEcs.Core\EasyEcs.Core.csproj"/>
         <ProjectReference Include="..\EasyEcs.Benchmark.Plugin\EasyEcs.Benchmark.Plugin.csproj"/>
+        <!-- InteropBenchmark: the C exports of an [ExportWorld] method, called through function pointers -->
+        <ProjectReference Include="..\..\src\EasyEcs.Native\EasyEcs.Native.csproj"/>
         <!-- consumers of the NuGet package get the generator automatically; project references must add it (as a
              reference too: GeneratorBenchmark drives it directly) -->
         <ProjectReference Include="..\..\src\EasyEcs.Generator\EasyEcs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true"/>

@@ -166,6 +166,275 @@ public static unsafe class NativeExports
             return LastError.Set(export, e);
         }
     }
+
+    /// <summary><c>easyecs_size_of</c>: the bytes of the exported type whose C name is <paramref name="name"/>
+    /// (NUL-terminated UTF-8): a component's or singleton's (<c>position</c>), or a query's run (<c>movers_run</c>), as
+    /// <typeparamref name="TLayout"/> (generated) knows them. A binding checks its layouts against it once, at load.</summary>
+    public static int SizeOf<TLayout>(nint name) where TLayout : INativeLayout
+    {
+        const string export = "easyecs_size_of";
+        try
+        {
+            if (name == 0) return LastError.InvalidArgument(export, "the name's pointer is null");
+            string text = Marshal.PtrToStringUTF8(name);
+            return TLayout.SizeOf(text) is var size and > 0 ? size : LastError.InvalidArgument(export, $"the library exports no type named '{text}'");
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary><c>easyecs_{name}_get</c>: copies the entity's <typeparamref name="T"/> to <paramref name="value"/> (a
+    /// <c>T*</c>): 1, or 0 when the entity is not alive or lacks it (the value then zeroed). <paramref name="export"/> names
+    /// the function in a failure's message.</summary>
+    public static int ComponentGet<T>(ulong world, ulong entity, nint value, string export) where T : unmanaged, IComponent
+    {
+        try
+        {
+            if (value == 0) return LastError.InvalidArgument(export, "the value's pointer is null");
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            ref T into = ref *(T*)value;
+            if (found.TryGetEntity(Unsafe.BitCast<ulong, EntityId>(entity), out var alive)) return alive.TryGet(out into) ? 1 : 0;
+            into = default;
+            return 0;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary><c>easyecs_{name}_set</c>: adds or replaces the entity's <typeparamref name="T"/> with <paramref name="value"/>
+    /// (a <c>const T*</c>), as <c>Entity.Set</c> does (change ticks, indexes, groups): 1, or 0 when the entity is not alive.</summary>
+    public static int ComponentSet<T>(ulong world, ulong entity, nint value, string export) where T : unmanaged, IComponent
+    {
+        try
+        {
+            if (value == 0) return LastError.InvalidArgument(export, "the value's pointer is null");
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            if (!found.TryGetEntity(Unsafe.BitCast<ulong, EntityId>(entity), out var alive)) return 0;
+            alive.Set(in *(T*)value);
+            return 1;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary><c>easyecs_{name}_remove</c>: removes the entity's <typeparamref name="T"/>: 1, or 0 when the entity is not
+    /// alive or lacks it.</summary>
+    public static int ComponentRemove<T>(ulong world, ulong entity, string export) where T : unmanaged, IComponent
+    {
+        try
+        {
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            if (!found.TryGetEntity(Unsafe.BitCast<ulong, EntityId>(entity), out var alive) || !alive.Has<T>()) return 0;
+            alive.Remove<T>();
+            return 1;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary><c>easyecs_{name}_get_many</c>: <see cref="ComponentGet{T}"/> for <paramref name="count"/> entities
+    /// (<paramref name="entities"/>, a <c>const uint64_t*</c>) into <paramref name="values"/> (a <c>T*</c> of as many):
+    /// how many had it; the values of the others are zeroed. Null pointers only with a count of 0.</summary>
+    public static int ComponentGetMany<T>(ulong world, nint entities, int count, nint values, string export) where T : unmanaged, IComponent
+    {
+        try
+        {
+            if (Arrays(count, entities, values) is { } wrong) return LastError.InvalidArgument(export, wrong);
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            var ids = (EntityId*)entities;
+            var into = (T*)values;
+            int got = 0;
+            for (int i = 0; i < count; i++)
+                if (found.TryGetEntity(ids[i], out var alive) && alive.TryGet(out into[i])) got++;
+                else into[i] = default;
+            return got;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary><c>easyecs_{name}_set_many</c>: <see cref="ComponentSet{T}"/> for <paramref name="count"/> entities
+    /// (<paramref name="entities"/>) from <paramref name="values"/> (a <c>const T*</c> of as many): how many were alive.</summary>
+    public static int ComponentSetMany<T>(ulong world, nint entities, int count, nint values, string export) where T : unmanaged, IComponent
+    {
+        try
+        {
+            if (Arrays(count, entities, values) is { } wrong) return LastError.InvalidArgument(export, wrong);
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            var ids = (EntityId*)entities;
+            var from = (T*)values;
+            int set = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (!found.TryGetEntity(ids[i], out var alive)) continue;
+                alive.Set(in from[i]);
+                set++;
+            }
+
+            return set;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary>What is wrong with a count and its arrays, or null: a negative count, a null array with a count above 0.</summary>
+    private static string Arrays(int count, nint first, nint second) =>
+        count < 0 ? $"count {count} is negative" : count > 0 && (first == 0 || second == 0) ? "an array's pointer is null" : null;
+
+    /// <summary><c>easyecs_{name}_get</c> of a singleton: copies the world's <typeparamref name="T"/> to <paramref name="value"/>
+    /// (a <c>T*</c>): 1, or 0 when the world has none (the value then zeroed).</summary>
+    public static int SingletonGet<T>(ulong world, nint value, string export) where T : unmanaged, ISingletonComponent
+    {
+        try
+        {
+            if (value == 0) return LastError.InvalidArgument(export, "the value's pointer is null");
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            return found.TryGetSingleton(out *(T*)value) ? 1 : 0;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary><c>easyecs_{name}_set</c> of a singleton: adds or replaces the world's <typeparamref name="T"/> with
+    /// <paramref name="value"/> (a <c>const T*</c>).</summary>
+    public static int SingletonSet<T>(ulong world, nint value, string export) where T : unmanaged, ISingletonComponent
+    {
+        try
+        {
+            if (value == 0) return LastError.InvalidArgument(export, "the value's pointer is null");
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            found.GetOrAddSingleton<T>() = *(T*)value;
+            return NativeAbi.Ok;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary>
+    /// <c>easyecs_{name}_spawn</c>: creates <paramref name="count"/> entities with the query's components, entity i from
+    /// element i of each array of <paramref name="values"/> (a <c>const T*</c> per component, in order; 0: default values),
+    /// and writes their ids to <paramref name="entities"/> (a <c>uint64_t*</c> of <paramref name="count"/>; 0: not
+    /// written). The table grows once (<c>World.Reserve</c>), then each entity is made by <c>World.CreateEntity</c> (groups, unique
+    /// keys, indexes and change ticks as there). Returns <paramref name="count"/>. When a creation throws (a unique key taken), the entities made before
+    /// it stay, their ids written, and the rest of the ids are 0.
+    /// </summary>
+    public static int QuerySpawn<TQuery>(ulong world, int count, ReadOnlySpan<nint> values, nint entities, string export) where TQuery : INativeQuery
+    {
+        var ids = (EntityId*)entities;
+        int row = 0;
+        try
+        {
+            if (count < 0) return LastError.InvalidArgument(export, $"count {count} is negative");
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            if (count > 1) TQuery.Reserve(found, count);
+            for (; row < count; row++)
+            {
+                var id = TQuery.Create(found, values, row);
+                if (ids != null) ids[row] = id;
+            }
+
+            return count;
+        }
+        catch (Exception e)
+        {
+            if (ids != null) new Span<EntityId>(ids + row, count - row).Clear();
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary>
+    /// <c>easyecs_{name}_runs</c>: the runs of rows of the entities having the query's components, written to
+    /// <paramref name="runs"/> (a <c>{name}_run*</c> of <paramref name="capacity"/>: per run its count, then pointers to its
+    /// entity ids and to each component's rows, in order, all pointer-sized). Returns how many runs there are; past
+    /// <paramref name="capacity"/> only the first are written (call again with room for all). The pointers are the
+    /// world's rows: valid until the next call into the world that may change its structure. The tracked components of the
+    /// runs written are stamped as written at the world's current tick, as a <c>World.Query</c> pass stamps them.
+    /// O(tables + runs), plus O(rows / 64) for a table whose rows must be tested (some lack a component).
+    /// </summary>
+    public static int QueryRuns<TQuery>(ulong world, nint runs, int capacity, string export) where TQuery : INativeQuery
+    {
+        try
+        {
+            if (capacity < 0) return LastError.InvalidArgument(export, $"capacity {capacity} is negative");
+            if (capacity > 0 && runs == 0) return LastError.InvalidArgument(export, "the runs' pointer is null");
+            if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            var match = found.KeptMatch(NativeQuery<TQuery>.Kept, NativeQuery<TQuery>.Bits, default);
+            var cursor = new RunCursor((nint*)runs, capacity, NativeQuery<TQuery>.Bits, NativeQuery<TQuery>.Ticks, NativeQuery<TQuery>.Sizes, found.ChangeTick);
+            var tables = match.Archetypes;
+            for (int t = 0; t < tables.Length; t++)
+            {
+                var table = tables[t];
+                if (table.AliveCount == 0) continue;
+                var rows = new RowFilter(match.Filters[t], 0);
+                int mode = rows.Mode(table), count = table.Count;
+                if (mode == RowFilter.None) continue;
+                if (mode == RowFilter.Test)
+                    for (int at = 0; rows.NextRun(table, ref at, count, out int length); at += length) cursor.Add(table, at, length);
+                else if (count == table.AliveCount) cursor.Add(table, 0, count);
+                else
+                    for (int at = 0; table.NextRun(ref at, count, out int length); at += length) cursor.Add(table, at, length); // tombstones
+            }
+
+            return cursor.Count;
+        }
+        catch (Exception e)
+        {
+            return LastError.Set(export, e);
+        }
+    }
+
+    /// <summary>The runs <see cref="QueryRuns{TQuery}"/> writes: each run's count, entities and columns, while there is room.</summary>
+    private ref struct RunCursor(nint* into, int capacity, ushort[] bits, int[] ticks, int[] sizes, ulong tick)
+    {
+        public int Count;
+
+        public void Add(Archetype table, int first, int length)
+        {
+            if (Count++ >= capacity) return;
+            nint* run = into + (nint)(Count - 1) * (2 + bits.Length);
+            run[0] = length;
+            run[1] = (nint)(table.Slots.Data + first);
+            for (int c = 0; c < bits.Length; c++)
+            {
+                run[2 + c] = table.ByBit[bits[c]].Rows + (nint)first * sizes[c];
+                if (ticks[c] >= 0) table.StampRange(table.ColumnIndex(ticks[c]), first, length, tick);
+            }
+        }
+    }
+
+    /// <summary>Row <paramref name="row"/> of <paramref name="values"/> (a <c>const T*</c>), or the default value when it is
+    /// 0: an element of a spawn's array (generated code's <see cref="INativeQuery.Create"/>).</summary>
+    public static ref readonly T Row<T>(nint values, int row) where T : unmanaged =>
+        ref values == 0 ? ref Defaults<T>.Value : ref ((T*)values)[row];
+
+    private static class Defaults<T> where T : unmanaged
+    {
+        public static readonly T Value = default;
+    }
+}
+
+/// <summary>The exported types' sizes by C name, for <see cref="NativeExports.SizeOf{TLayout}"/> (generated code only).</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface INativeLayout
+{
+    /// <summary>The bytes of the type named <paramref name="name"/> (a component's or singleton's, or <c>{query}_run</c>), or 0.</summary>
+    static abstract int SizeOf(string name);
 }
 
 /// <summary>The [ExportWorld] method as a type argument of <see cref="NativeExports.WorldCreate{TFactory}"/> (generated code only).</summary>

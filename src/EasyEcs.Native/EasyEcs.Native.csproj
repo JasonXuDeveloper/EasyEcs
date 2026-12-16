@@ -18,6 +18,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\EasyEcs.Core\EasyEcs.Core.csproj"/>
+        <!-- ArityGenerator writes the ExportQuery<T1..T9> attributes into this assembly -->
+        <ProjectReference Include="..\EasyEcs.Generator\EasyEcs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
     </ItemGroup>
 
 </Project>

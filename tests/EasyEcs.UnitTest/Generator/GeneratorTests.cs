@@ -1942,7 +1942,7 @@ public class GeneratorTests
         "BufferElements", "QueryShapes", "SavedComponents", "SavedBuffers", "ModuleInitializers", "Parts",
         "GroupBy", "TargetPolicies", "NotSaved", "EntityMethods", "LambdaPasses", "LambdaFiles", "TileLoads", "TileLoadFiles", "Views", "Prefabs",
         "SystemPlaces", "SystemFusions", "SetFusions", "ForEachBodies", "DrainBodies", "EntityMethodBodies", "SystemCode", "ForEachCode", "DrainCode",
-        "EntityMethodCode", "RecordedTypes", "TileParts", "ReservedNames", "ExportWorlds", "ExportWorld",
+        "EntityMethodCode", "RecordedTypes", "TileParts", "ReservedNames", "ExportWorlds", "ExportWorld", "ExportDeclarations", "Exports",
         "IsEasyEcsCore", // ArityGenerator's one stage: the package ships it, idle outside EasyEcs.Core
     ];
 
@@ -1960,7 +1960,7 @@ public class GeneratorTests
     [TestCase("q.V switch { 0 => 1, > 4 => q.V, _ => 2 }", "q.V switch { 0 => 1,  > 4 => q.V, _ => 2 }")] // a vector loop's switch: trivia
     public void EditsThatChangeNoModelHitTheCache(string before, string after)
     {
-        string code = "using EasyEcs;\n" + Components +
+        string code = "using EasyEcs;\n[assembly: EasyEcs.Native.ExportComponent<Clock>]\n" + Components +
             "public struct L; [EcsSystem] public ref struct S { [ForEach] static void A(ref P p, in DynamicBuffer<L> b) { } [ForEach(Slices = 4)] static void D(ref Q q) { } [ForEach] static void W(ref Q q) => q.V = q.V switch { 0 => 1, > 4 => q.V, _ => 2 }; " +
             "[ForEach] static void E(ref Q q, Scratch<int> s) { for (int i = 0; i < 2; i++) q.V += ++s.Value; } }" +
             "[EcsSystem] public ref struct G<T> where T : struct, IComponent { [ForEach] static void B(ref T t) { } } public static class H { static void F(World w) => w.AddSystem<G<P>>(); }" +

@@ -21,7 +21,7 @@ Analyzer/PairRewrite.cs                  EECS107's fix, read once for the analyz
                                          writing both sides), only when mechanical (the search is the whole body, the pair reads
                                          nothing of it, the generator reads its test)
 Analyzer/EasyEcsAnalyzer.cs              EECS002-006, EECS009-024, EECS035-036, EECS054, EECS056, EECS070, EECS072-073 and EECS118 (the
-                                         declaration and [ForEach] rules of the range EECS002-EECS135 that are not performance rules;
+                                         declaration and [ForEach] rules of the range EECS002-EECS138 that are not performance rules;
                                          generators never report diagnostics): DeclarationAnalyzer. Every EasyEcsAnalyzer*.cs
                                          file ends with its area's analyzer (DeclarationAnalyzer, SystemAnalyzer, ...: a
                                          DiagnosticAnalyzer deriving from EasyEcsAnalyzer.Area with the rules it reports), since
@@ -52,7 +52,10 @@ Analyzer/EasyEcsAnalyzer.Performance.cs  EECS025-028, EECS030-032, EECS034, EECS
                                          diagnostic properties for EasyEcs.CodeFixes
 Analyzer/EasyEcsAnalyzer.Native.cs       EECS134-135: an [ExportWorld] method the C exports cannot call (Native/ExportWorlds.cs'
                                          Problem) and two in one assembly (at the compilation's end), only where EasyEcs.Native
-                                         is referenced (NativeAnalyzer)
+                                         is referenced (NativeAnalyzer); EECS136-138 at the compilation's end, over the assembly's
+                                         export attributes read and planned by Native/Exports.cs: a type the C functions cannot
+                                         carry (Exports.Read's problem), two exports of one C name (Plan's clashes), exports
+                                         without an [ExportWorld] method (Warning)
 Analyzer/EasyEcsAnalyzer.Members.cs      EECS033 (the generated member a call or a guarded Set says shorter) in an analyzer of its
                                          own (MemberAnalyzer): the rule a project most often turns off is the costliest to run, and
                                          Roslyn skips an analyzer only when every rule it reports is suppressed
@@ -145,7 +148,7 @@ Analyzer/BodyFacts.cs                    the analyzer's per-compilation cache of
 ## Arity/
 
 ```
-Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (Entity.Set/Remove, World.CreateEntity/CreateEntities/
+Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (and EasyEcs.Native's ExportQuery<T1..T9> attributes; Entity.Set/Remove, World.CreateEntity/CreateEntities/
                          DestroyAll, Instantiate with components, IForEach/IForEachEntity/IForEachBatch/
                          IForEachMasked, ForEach/ForEachEntity/ForEachBatch/ForEachMasked/ForEachParallel/
                          ForEachEntityParallel/ForEachBatchParallel with their row loops, CollectIds,
@@ -293,10 +296,21 @@ Kernel/Recorded.cs  those facts read back per referenced assembly (cached on its
 Native/ExportWorlds.cs     what an [ExportWorld] method (EasyEcs.Native) is, read once for the generator and the analyzer:
                            IsExportWorld, Problem (EECS134's reason), Reachable (a direct call, else an UnsafeAccessor
                            naming its class)
+Native/Exports.cs          what [assembly: ExportComponent<T>] / [assembly: ExportQuery<T1..Tn>] (EasyEcs.Native) declare,
+                           read once for the generator and the analyzer: Read (an attribute as an equatable Export: kind,
+                           C name, types, EECS136's problem; indexes and groups through Symbols.IndexedKey / IsGrouped,
+                           as a generated part adds them), Snake (a type's C name), Plan (the functions written: each
+                           query, each component once under its own or its type's name, clashing keys left out: EECS137),
+                           Key (a component's name, a query's {name}_run)
 Native/NativeGenerator.cs  [ExportWorld] -> EasyEcs.Generated.WorldExports: one [UnmanagedCallersOnly(EntryPoint =
                            "easyecs_...")] method per function of the ABI, each a line calling EasyEcs.Native.NativeExports,
                            the method as a type argument (a private struct implementing IWorldFactory); no unsafe code.
-                           Stages ExportWorlds (per method) and ExportWorld (the compilation's one valid method, else nothing)
+                           Beside them the exports' functions (a component's get / set / remove / get_many / set_many, a
+                           singleton's get / set, a query's spawn / runs), one line each with the C name last; a
+                           query's columns, CreateEntity per row and Reserve in a private struct implementing INativeQuery;
+                           easyecs_size_of's table in Layout (INativeLayout). Stages ExportWorlds (per method),
+                           ExportWorld (the compilation's one valid method, else nothing), ExportDeclarations (each
+                           [assembly: ...] list's exports, bound alone) and Exports (the plan)
 ```
 
 ## Shared/

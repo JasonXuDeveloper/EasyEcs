@@ -74,7 +74,11 @@ src/EasyEcs.Native/            net10.0 library, namespace EasyEcs.Native: a worl
                                user's assembly by the generator's Native/NativeGenerator.cs). ExportWorldAttribute.cs:
                                [ExportWorld], the method making the world; NativeAbi.cs: the version (major << 16 | minor),
                                the status codes and the list of C functions; NativeExports.cs: the bodies the generated
-                               exports call (each catches into a status) and IWorldFactory; NativeWorlds.cs: world
+                               exports call (each catches into a status), IWorldFactory and INativeLayout;
+                               ExportComponentAttribute.cs: [assembly: ExportComponent<T>] and ExportAttribute (Name; the
+                               ExportQuery<T1..T9> attributes are ArityGenerator's); NativeQueries.cs: INativeQuery (a
+                               query's generated struct), NativeQueryColumns, NativeQuery<T> (bits, ticks, sizes once
+                               per query); NativeWorlds.cs: world
                                handles ((version << 32) | (index + 1), lock-free lookups); LastError.cs: a thread's last
                                failure as UTF-8 (easyecs_last_error)
 tests/                         EasyEcs.UnitTest (NUnit, one file per feature, in folders named as Core's plus Generator/,
