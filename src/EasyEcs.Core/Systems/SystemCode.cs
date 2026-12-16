@@ -140,10 +140,14 @@ public static unsafe class SystemCode
         public int FusionOf(int first, int second) => Array.IndexOf(Fusions, (first, second));
     }
 
-    /// <summary>One system of a set: its type, its set and number, and its code's values, read once per AddSystem.</summary>
+    /// <summary>
+    /// One system of a set: its type, its set and number, and its code's values, read once per AddSystem. A system made
+    /// at run time (<see cref="Runtime{TSet}"/>: EasyEcs.Native's host systems) has no type, only a name.
+    /// </summary>
     internal sealed class Entry
     {
-        public Type Type;
+        public Type Type; // null: a system made at run time
+        private string _name;
         public Set Set;
         public int Id;
         public string[] Loops = [];
@@ -173,6 +177,30 @@ public static unsafe class SystemCode
         };
 
         private static void Declare<TCode>(ref SystemAccess access) where TCode : struct, ISystemCode => TCode.Access(ref access);
+
+        /// <summary>
+        /// A system made at run time, of no type: number <paramref name="id"/> of set <typeparamref name="TSet"/> (whose
+        /// switch finds its code by the number), named <paramref name="name"/> in the schedule, in group
+        /// <paramref name="group"/> (<paramref name="groupName"/>), after the systems of <paramref name="after"/> and before
+        /// those of <paramref name="before"/>, with <paramref name="access"/>. One entry per system: AddSystem(Entry).
+        /// </summary>
+        public static Entry Runtime<TSet>(int id, string name, int group, string groupName, Type[] before, Type[] after, in SystemAccess access)
+            where TSet : struct, ISystemSet => new()
+        {
+            Set = SetOf<TSet>(),
+            Id = id,
+            _name = name,
+            Group = group,
+            GroupName = groupName,
+            Before = before,
+            After = after,
+            _declared = access,
+            _hasAccess = true,
+            _scheduled = true,
+        };
+
+        /// <summary>The system's name in the schedule: its type's (<see cref="ScheduleInfo.NameOf"/>), or the name it was made with.</summary>
+        public string Name => _name ??= ScheduleInfo.NameOf(Type);
 
         /// <summary>What the system reads and writes (declared once per process).</summary>
         public ref readonly SystemAccess Access
@@ -238,6 +266,17 @@ public static unsafe class SystemCode
             foreach (var entry in set.Systems)
                 if (!Registered.TryGetValue(entry.Type, out var known) || !known.TryGetTarget(out _))
                     Registered.AddOrUpdate(entry.Type, new WeakReference<Entry>(entry));
+    }
+
+    /// <summary>
+    /// The set of <typeparamref name="TSet"/> without registering its systems: the set of systems made at run time
+    /// (<see cref="Entry.Runtime{TSet}"/>), which declares none. Cold: once per set.
+    /// </summary>
+    internal static Set SetOf<TSet>() where TSet : struct, ISystemSet
+    {
+        if (Volatile.Read(ref Sets<TSet>.Instance) is { } set) return set;
+        lock (RegisterLock)
+            return Sets<TSet>.Instance ??= new Set { Run = &World.RunSystems<TSet>, Create = &Create<TSet>, Destroy = &Destroy<TSet> };
     }
 
     private static void Create<TSet>(World world, int system, SystemHandle handle) where TSet : struct, ISystemSet => TSet.Create(world, system, handle);

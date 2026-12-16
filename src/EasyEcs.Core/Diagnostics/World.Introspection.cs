@@ -78,7 +78,7 @@ public partial class World
         for (int i = 0; i < order.Length; i++) order[i] = SystemRows[group.Systems[i].Index].Code;
         int n = order.Length;
         var names = new string[n];
-        for (int i = 0; i < n; i++) names[i] = ScheduleInfo.NameOf(order[i].Type); // a type is added once per world
+        for (int i = 0; i < n; i++) names[i] = order[i].Name;
 
         // Orderings, transitively: reach[i, j] when a chain of [UpdateBefore] / [UpdateAfter] puts i before j.
         var reach = new bool[n, n];
