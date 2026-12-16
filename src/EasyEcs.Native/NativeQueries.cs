@@ -21,6 +21,9 @@ public interface INativeQuery
     /// <c>World.CreateEntity</c>: groups, unique keys, indexes and change ticks as there.
     /// </summary>
     static abstract EntityId Create(World world, ReadOnlySpan<nint> values, int row);
+
+    /// <summary>Makes room for <paramref name="count"/> more entities with the query's components (<c>World.Reserve</c>): a spawn grows its table once.</summary>
+    static abstract void Reserve(World world, int count);
 }
 
 /// <summary>The components of an <see cref="INativeQuery"/>, in order, as its <c>Columns</c> adds them (generated code only).</summary>
@@ -29,32 +32,37 @@ public struct NativeQueryColumns
 {
     internal List<ushort> Bits;
     internal List<int> Ticks; // the component's change-tick bit when it is tracked, else -1
+    internal List<int> Sizes; // the component's bytes: a row's stride in its column
 
     /// <summary>Adds component <typeparamref name="T"/> as the query's next column.</summary>
     public void Add<T>() where T : unmanaged, IComponent
     {
         (Bits ??= []).Add(ComponentType<T>.Bit);
         (Ticks ??= []).Add(default(T) is ITracked ? ComponentType<T>.TicksBit : -1);
+        (Sizes ??= []).Add(System.Runtime.CompilerServices.Unsafe.SizeOf<T>());
     }
 }
 
 /// <summary>
 /// What a query's calls read, made once per query type from its <see cref="INativeQuery.Columns"/>: the components'
-/// bits in order and their change-tick bits; its match is kept per world as a job type's (<c>World.KeptMatch</c>).
+/// bits in order, their change-tick bits and sizes; its match is kept per world as a job type's (<c>World.KeptMatch</c>).
 /// </summary>
 internal static class NativeQuery<TQuery> where TQuery : INativeQuery
 {
-    public static readonly ushort[] Bits;
-    public static readonly int[] Ticks;
+    // Field initializers alone (no static constructor), in order: the type stays beforefieldinit, so a call reading
+    // these tests no class constructor.
+    private static readonly NativeQueryColumns Declared = Columns();
+    public static readonly ushort[] Bits = Declared.Bits.ToArray();
+    public static readonly int[] Ticks = Declared.Ticks.ToArray();
+    public static readonly int[] Sizes = Declared.Sizes.ToArray();
 
     /// <summary>The query's key among kept matches (a job type's index: <c>TypeIndex&lt;KeptQuery, TQuery&gt;</c>).</summary>
     public static readonly int Kept = TypeIndex<KeptQuery, TQuery>.Value;
 
-    static NativeQuery()
+    private static NativeQueryColumns Columns()
     {
         var columns = new NativeQueryColumns();
         TQuery.Columns(ref columns);
-        Bits = columns.Bits.ToArray();
-        Ticks = columns.Ticks.ToArray();
+        return columns;
     }
 }

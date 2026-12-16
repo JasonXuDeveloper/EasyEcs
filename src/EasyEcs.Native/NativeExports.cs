@@ -330,7 +330,8 @@ public static unsafe class NativeExports
     /// <c>easyecs_{name}_spawn</c>: creates <paramref name="count"/> entities with the query's components, entity i from
     /// element i of each array of <paramref name="values"/> (a <c>const T*</c> per component, in order; 0: default values),
     /// and writes their ids to <paramref name="entities"/> (a <c>uint64_t*</c> of <paramref name="count"/>; 0: not
-    /// written). Returns <paramref name="count"/>. When a creation throws (a unique key taken), the entities made before
+    /// written). The table grows once (<c>World.Reserve</c>), then each entity is made by <c>World.CreateEntity</c> (groups, unique
+    /// keys, indexes and change ticks as there). Returns <paramref name="count"/>. When a creation throws (a unique key taken), the entities made before
     /// it stay, their ids written, and the rest of the ids are 0.
     /// </summary>
     public static int QuerySpawn<TQuery>(ulong world, int count, ReadOnlySpan<nint> values, nint entities, string export) where TQuery : INativeQuery
@@ -341,6 +342,7 @@ public static unsafe class NativeExports
         {
             if (count < 0) return LastError.InvalidArgument(export, $"count {count} is negative");
             if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
+            if (count > 1) TQuery.Reserve(found, count);
             for (; row < count; row++)
             {
                 var id = TQuery.Create(found, values, row);
@@ -373,7 +375,7 @@ public static unsafe class NativeExports
             if (capacity > 0 && runs == 0) return LastError.InvalidArgument(export, "the runs' pointer is null");
             if (NativeWorlds.Get(world) is not { } found) return LastError.InvalidWorld(export, world);
             var match = found.KeptMatch(NativeQuery<TQuery>.Kept, NativeQuery<TQuery>.Bits, default);
-            var cursor = new RunCursor((nint*)runs, capacity, NativeQuery<TQuery>.Bits, NativeQuery<TQuery>.Ticks, found.ChangeTick);
+            var cursor = new RunCursor((nint*)runs, capacity, NativeQuery<TQuery>.Bits, NativeQuery<TQuery>.Ticks, NativeQuery<TQuery>.Sizes, found.ChangeTick);
             var tables = match.Archetypes;
             for (int t = 0; t < tables.Length; t++)
             {
@@ -398,7 +400,7 @@ public static unsafe class NativeExports
     }
 
     /// <summary>The runs <see cref="QueryRuns{TQuery}"/> writes: each run's count, entities and columns, while there is room.</summary>
-    private ref struct RunCursor(nint* into, int capacity, ushort[] bits, int[] ticks, ulong tick)
+    private ref struct RunCursor(nint* into, int capacity, ushort[] bits, int[] ticks, int[] sizes, ulong tick)
     {
         public int Count;
 
@@ -410,7 +412,7 @@ public static unsafe class NativeExports
             run[1] = (nint)(table.Slots.Data + first);
             for (int c = 0; c < bits.Length; c++)
             {
-                run[2 + c] = table.ByBit[bits[c]].Rows + (nint)first * ComponentInfo.Of(bits[c]).Size;
+                run[2 + c] = table.ByBit[bits[c]].Rows + (nint)first * sizes[c];
                 if (ticks[c] >= 0) table.StampRange(table.ColumnIndex(ticks[c]), first, length, tick);
             }
         }
