@@ -190,7 +190,9 @@ OrderedTables/NeighborTests.cs               pair methods: sums bit for bit agai
                                              per pair, a cutoff per row and from a singleton, two kinds of entity, the current target
                                              kept through a hint, writes of the neighbor ([Neighbor] ref: a pickup against the loop
                                              over both tables, its stamps), parallel passes bit for bit against the serial ones
-                                             (vector, per pair, cutoffs per row and from a singleton, stamps, 0 B), results of the
+                                             (vector, per pair, cutoffs per row and from a singleton, stamps, 0 B), a filter passing
+                                             few rows whose seekers change (clusters added to the list without a draw, sums in
+                                             row order bit for bit, lists on, off and picked), results of the
                                              pass (Reduce<T> against every pair, the chunks combined in order, an [Accumulate]
                                              total), a Mut<T> of the row stamping only the rows it writes, lists of each row's
                                              neighbors against the ranges, moving rows, tables, tombstones, NaN, 0 B
