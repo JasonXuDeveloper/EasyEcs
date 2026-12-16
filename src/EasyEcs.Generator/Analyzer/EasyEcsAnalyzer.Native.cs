@@ -10,7 +10,8 @@ namespace EasyEcs.Generator;
 
 /// <summary>
 /// EECS134-135: the <c>[ExportWorld]</c> method (EasyEcs.Native) the generator cannot write the C exports for, read
-/// through <see cref="ExportWorlds"/> as NativeGenerator reads it: one the exports cannot call, and two in a compilation.
+/// through <see cref="ExportWorlds"/> as NativeGenerator reads it: one the exports cannot call (the fix makes it static
+/// or internal where that settles it), and two in a compilation.
 /// </summary>
 public static partial class EasyEcsAnalyzer
 {
@@ -44,7 +45,8 @@ public static partial class EasyEcsAnalyzer
             if (method.PartialDefinitionPart != null || !ExportWorlds.IsExportWorld(method)) return; // a partial method: once
             if (method.MethodKind == MethodKind.Ordinary) methods.Enqueue(method);
             if (ExportWorlds.Problem(method, context.Compilation) is { } problem)
-                context.ReportDiagnostic(Diagnostic.Create(BadExportWorld, method.Locations.FirstOrDefault(), method.Name, problem));
+                context.ReportDiagnostic(Diagnostic.Create(BadExportWorld, method.Locations.FirstOrDefault(),
+                    problem.Fix != null ? ImmutableDictionary<string, string?>.Empty.Add(FixKind, problem.Fix) : null, method.Name, problem.Text));
         }, SymbolKind.Method);
 
         // A local function is no member: symbol actions never see it.
@@ -55,7 +57,7 @@ public static partial class EasyEcsAnalyzer
                 || context.SemanticModel.GetDeclaredSymbol(syntax, context.CancellationToken) is not IMethodSymbol function
                 || !ExportWorlds.IsExportWorld(function)) return;
             context.ReportDiagnostic(Diagnostic.Create(BadExportWorld, syntax.Identifier.GetLocation(), function.Name,
-                ExportWorlds.Problem(function, context.Compilation)));
+                ExportWorlds.Problem(function, context.Compilation)?.Text));
         }, SyntaxKind.LocalFunctionStatement);
 
         start.RegisterCompilationEndAction(context =>
