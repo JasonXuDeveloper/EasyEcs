@@ -587,9 +587,34 @@ public class CodeFixTests
         "public struct Scale : IForSpan<float> { public float By; public void Execute(int start, System.Span<float> items) { foreach (ref float x in items) x *= By; } }\n"
         + "public static class U { public static void F(World w, ref DynamicBuffer<float> b, float k)\n    {\n        var j = new Scale { By = k };\n        w.ParallelFor(ref b, ref j);\n    }\n}",
         "    {\n        w.ParallelFor(ref b, k, static (ref float x, float by) => { x *= by; });\n    }")]
-    public async Task FixesTheDiagnostic(string id, string title, string source, string expected)
+    public async Task FixesTheDiagnostic(string id, string title, string source, string expected) =>
+        await AssertFixes(id, title, Document(Data + source, generate: string.CompareOrdinal(id, "EECS025") >= 0), expected);
+
+    // EECS134 where 'static' or 'internal' settles it (a project referencing EasyEcs.Native).
+    [TestCase("Make it static", "public class G { [EasyEcs.Native.ExportWorld] World Make() => new World(); }", "[EasyEcs.Native.ExportWorld] static World Make()")]
+    [TestCase("Make it internal", "public struct G { [EasyEcs.Native.ExportWorld] static World Make() => new World(); }",
+        "[EasyEcs.Native.ExportWorld] internal static World Make()")]
+    [TestCase("Make it internal", "public struct G { [EasyEcs.Native.ExportWorld] private static World Make() => new World(); }",
+        "[EasyEcs.Native.ExportWorld] internal static World Make()")]
+    public async Task FixesAnExportWorld(string title, string source, string expected) =>
+        await AssertFixes("EECS134", title, Document(Data + source, generate: true, reference: NativeGeneratorTests.Native), expected);
+
+    [TestCase("public class G { int _n; [EasyEcs.Native.ExportWorld] World Make() => new World(); int N() => _n; void F() => Make(); }")] // a caller
+    [TestCase("public class G { int _n; [EasyEcs.Native.ExportWorld] World Make() { _n++; return new World(); } }")]                     // its instance
+    [TestCase("public class O { private struct G { [EasyEcs.Native.ExportWorld] static World Make() => new World(); } }")]               // the struct is private
+    [TestCase("public static class G { [EasyEcs.Native.ExportWorld] static World Make(int n) => new World(); }")]                       // parameters
+    public async Task OffersNoExportWorldFixThatDoesNotSettleIt(string source)
     {
-        var document = Document(Data + source, generate: string.CompareOrdinal(id, "EECS025") >= 0);
+        var document = Document(Data + source, reference: NativeGeneratorTests.Native);
+        var found = (await Analyze(document)).Where(d => d.Id == "EECS134").ToArray();
+        Assert.That(found, Has.Length.EqualTo(1), "the case reports EECS134");
+        var actions = new List<CodeAction>();
+        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, found[0], (a, _) => actions.Add(a), CancellationToken.None));
+        Assert.That(actions, Is.Empty);
+    }
+
+    private static async Task AssertFixes(string id, string title, Document document, string expected)
+    {
         var diagnostic = (await Analyze(document)).First(d => d.Id == id && d.Location.SourceSpan.Start >= Data.Length); // not one of Data's
 
         var actions = new List<CodeAction>();

@@ -21,6 +21,7 @@ internal static class GeneratorHost
     [
         new ArityGenerator().AsSourceGenerator(), new ComponentGenerator().AsSourceGenerator(), new SystemGenerator().AsSourceGenerator(),
         new PartGenerator().AsSourceGenerator(), new ViewGenerator().AsSourceGenerator(), new PrefabGenerator().AsSourceGenerator(),
+        new NativeGenerator().AsSourceGenerator(),
     ];
 
     /// <summary>The language version of user code, with the interceptors of lambda passes and tile loads taken from

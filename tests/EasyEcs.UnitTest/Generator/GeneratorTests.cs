@@ -1942,7 +1942,7 @@ public class GeneratorTests
         "BufferElements", "QueryShapes", "SavedComponents", "SavedBuffers", "ModuleInitializers", "Parts",
         "GroupBy", "TargetPolicies", "NotSaved", "EntityMethods", "LambdaPasses", "LambdaFiles", "TileLoads", "TileLoadFiles", "Views", "Prefabs",
         "SystemPlaces", "SystemFusions", "SetFusions", "ForEachBodies", "DrainBodies", "EntityMethodBodies", "SystemCode", "ForEachCode", "DrainCode",
-        "EntityMethodCode", "RecordedTypes", "TileParts", "ReservedNames",
+        "EntityMethodCode", "RecordedTypes", "TileParts", "ReservedNames", "ExportWorlds", "ExportWorld",
         "IsEasyEcsCore", // ArityGenerator's one stage: the package ships it, idle outside EasyEcs.Core
     ];
 
@@ -1979,7 +1979,8 @@ public class GeneratorTests
             "public static class Rn { [ForEach] static void R(ref P p) => p.V++; } public static class Rd { [Drain] static void H(in Hit h, ref Clock c) => c.Ticks -= h.V; }" +
             "public record struct Tp(int X, int Z); [Tile(Width = 4, Depth = 4)] public partial record struct Tl([UniqueKey(SlotsPerAxis = 8)] Tp Pos) : IComponent;" +
             "public partial record struct Td(Tp Pos) : IComponent, ITile<Tp> { readonly Tp IIndexed<Tp>.Key => Pos; static int ITileShape.Width => 2; static int ITileShape.Depth => 2; }" +
-            "public partial record struct Lo(EntityId Who, [MinBy] int Hp) : ISingletonComponent;";
+            "public partial record struct Lo(EntityId Who, [MinBy] int Hp) : ISingletonComponent;" +
+            "public static class Xw { [EasyEcs.Native.ExportWorld] static World Make() => new World(); }";
         var system = CSharpSyntaxTree.ParseText(code, Parse);
         var other = CSharpSyntaxTree.ParseText("public class Unrelated { }", Parse);
         // A lambda pass in a file of its own: its interceptor names the file's checksum, so an edit there is a new model.
@@ -1987,7 +1988,7 @@ public class GeneratorTests
         // A tile load in a file of its own, for the same reason.
         var tiles = CSharpSyntaxTree.ParseText(TileLoadsFile, Parse);
         var edited = code.Contains(before) ? system : other;
-        var compilation = Compile().AddSyntaxTrees(system, other, lambdas, tiles);
+        var compilation = Compile().AddReferences(NativeGeneratorTests.Native).AddSyntaxTrees(system, other, lambdas, tiles);
 
         var driver = Driver().RunGenerators(compilation);
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(edited,

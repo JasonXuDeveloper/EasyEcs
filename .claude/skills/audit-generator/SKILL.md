@@ -196,6 +196,11 @@ Write it like hand-written code:
   width is emitted from one template (`Kernel.V` token); the output copies stay while .NET has no public
   `ISimdVector` (a wrapper of our own turns `a + b * c` into calls); per-width methods are WP0b's answer to the
   inliner (`audit-vector-loops`), not to the text.
+- **Compiles in the user's project as it is**: no `unsafe` in a file the user's own code did not make unsafe, since a
+  project need not set `AllowUnsafeBlocks` (NativeGenerator's first draft failed with CS0227 in a plain library):
+  pointers cross as `nint`, a method to call goes as a type argument (a struct implementing an interface with a static
+  abstract member, `IWorldFactory`) rather than a function pointer; its test compiles the output with
+  `AllowUnsafe(false)` (NativeGeneratorTests).
 - **Layout**: indentation and line breaks as a formatter would leave them (ArityGenerator output had 270 lines off).
 
 Prove a text change by what it changes:

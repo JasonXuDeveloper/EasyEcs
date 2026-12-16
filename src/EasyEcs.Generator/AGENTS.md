@@ -1,14 +1,14 @@
 # EasyEcs.Generator: file map
 
-> Read when: reading or changing the generators (`Arity/`, `Declarations/`, `Systems/`), the vector loops (`Kernel/`) or the analyzer (`Analyzer/`).
+> Read when: reading or changing the generators (`Arity/`, `Declarations/`, `Systems/`, `Native/`), the vector loops (`Kernel/`) or the analyzer (`Analyzer/`).
 
 Roslyn generators + analyzer (netstandard2.0, loaded by every Roslyn host). `audit-generator`, `audit-vector-loops`
 and `audit-analyzer` audit this directory; code fixes live in `src/EasyEcs.CodeFixes` (root AGENTS.md).
 
 When you add, rename or delete a file here, update its line (`verify` checks every file is listed).
 
-The files sit in folders by concern: `Arity/`, `Declarations/` and `Systems/` (the generators and the models they share
-with the analyzer), `Kernel/` (the vector loops), `Analyzer/` (the rules and their shared detection), `Shared/` (symbols
+The files sit in folders by concern: `Arity/`, `Declarations/`, `Systems/` and `Native/` (the generators and the models
+they share with the analyzer), `Kernel/` (the vector loops), `Analyzer/` (the rules and their shared detection), `Shared/` (symbols
 read once for both). Every file keeps the namespace `EasyEcs.Generator` (`EasyEcs.Generator.csproj.DotSettings` turns
 Rider's folder-vs-namespace hint off).
 
@@ -21,7 +21,7 @@ Analyzer/PairRewrite.cs                  EECS107's fix, read once for the analyz
                                          writing both sides), only when mechanical (the search is the whole body, the pair reads
                                          nothing of it, the generator reads its test)
 Analyzer/EasyEcsAnalyzer.cs              EECS002-006, EECS009-024, EECS035-036, EECS054, EECS056, EECS070, EECS072-073 and EECS118 (the
-                                         declaration and [ForEach] rules of the range EECS002-EECS133 that are not performance rules;
+                                         declaration and [ForEach] rules of the range EECS002-EECS135 that are not performance rules;
                                          generators never report diagnostics): DeclarationAnalyzer. Every EasyEcsAnalyzer*.cs
                                          file ends with its area's analyzer (DeclarationAnalyzer, SystemAnalyzer, ...: a
                                          DiagnosticAnalyzer deriving from EasyEcsAnalyzer.Area with the rules it reports), since
@@ -50,6 +50,9 @@ Analyzer/EasyEcsAnalyzer.Performance.cs  EECS025-028, EECS030-032, EECS034, EECS
                                          method left without a vector loop; EECS025 and EECS053 for the parameters of lambda passes
                                          too); each computes its fix as
                                          diagnostic properties for EasyEcs.CodeFixes
+Analyzer/EasyEcsAnalyzer.Native.cs       EECS134-135: an [ExportWorld] method the C exports cannot call (Native/ExportWorlds.cs'
+                                         Problem) and two in one assembly (at the compilation's end), only where EasyEcs.Native
+                                         is referenced (NativeAnalyzer)
 Analyzer/EasyEcsAnalyzer.Members.cs      EECS033 (the generated member a call or a guarded Set says shorter) in an analyzer of its
                                          own (MemberAnalyzer): the rule a project most often turns off is the costliest to run, and
                                          Roslyn skips an analyzer only when every rule it reports is suppressed
@@ -282,6 +285,18 @@ Kernel/Recorded.cs  those facts read back per referenced assembly (cached on its
                     which Kernel reads as a lane or, uniform, through an [UnsafeAccessor] extern of the job);
                     Assignments: what a constructor of this compilation sets, read once for Kernel.Struct and
                     the recorder
+```
+
+## Native/
+
+```
+Native/ExportWorlds.cs     what an [ExportWorld] method (EasyEcs.Native) is, read once for the generator and the analyzer:
+                           IsExportWorld, Problem (EECS134's reason), Reachable (a direct call, else an UnsafeAccessor
+                           naming its class)
+Native/NativeGenerator.cs  [ExportWorld] -> EasyEcs.Generated.WorldExports: one [UnmanagedCallersOnly(EntryPoint =
+                           "easyecs_...")] method per function of the ABI, each a line calling EasyEcs.Native.NativeExports,
+                           the method as a type argument (a private struct implementing IWorldFactory); no unsafe code.
+                           Stages ExportWorlds (per method) and ExportWorld (the compilation's one valid method, else nothing)
 ```
 
 ## Shared/
