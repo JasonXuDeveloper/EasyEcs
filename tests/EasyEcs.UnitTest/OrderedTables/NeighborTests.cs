@@ -301,8 +301,10 @@ public static class Neighbors
     [ForEach]
     public static void ResetItems(ref DynamicBuffer<PairItem> items) => items.Clear();
 
+#pragma warning disable EECS055 // a component with a bool among its fields, written whole: the layout this test uses
     [ForEach]
     public static void ResetLoot(ref PairLoot loot) => loot = default;
+#pragma warning restore EECS055
 
     [ForEach]
     public static void ResetBag(ref PairBag bag) => bag = default;

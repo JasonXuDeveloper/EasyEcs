@@ -166,8 +166,10 @@ public struct DestroyDespitePromise : IForEachEntity<Health>, INoStructuralChang
 [EcsSystem]
 public ref struct CountHalted
 {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
     [ForEach, With<Position>, WithAny<Frozen, Dead>]
     static void Count(ref Score score) => score.Points++;
+#pragma warning restore EECS086
 }
 
 /// <summary>[ForEach(Slices = 4)]: one of four slices of every matching table's rows per run (a stable pass).</summary>
