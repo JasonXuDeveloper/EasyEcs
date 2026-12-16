@@ -10,8 +10,8 @@ its library are net10.0.
 When you add, rename or delete a file here, update its line
 (`tools/agents.sh --check`, run by CI and `verify`, fails on a file missing from it).
 
-The unit tests sit in folders named as Core's (`Grids/`, `OrderedTables/`, ...) plus `Generator/` (the generators' tests)
-and `Analyzer/` (the rules and code fixes); a scenario test (BattleServerTests, VoxelServerTests) and the shared harness
+The unit tests sit in folders named as Core's (`Grids/`, `OrderedTables/`, ...) plus `Generator/` (the generators' tests),
+`Analyzer/` (the rules and code fixes) and `Native/` (EasyEcs.Native); a scenario test (BattleServerTests, VoxelServerTests) and the shared harness
 (Fixtures.cs) stay at the root. Every file keeps the namespace `EasyEcs.UnitTest` (`EasyEcs.UnitTest.csproj.DotSettings`
 turns Rider's folder-vs-namespace hint off).
 
@@ -69,6 +69,7 @@ Analyzer/AnalyzerTests.cs               the rules' harness: Diagnose / Costs / A
                                         the code it leaves alone
 Analyzer/AnalyzerTests.Declarations.cs  declaration rules
 Analyzer/AnalyzerTests.Forms.cs         form rules, and EECS103's idioms and guards
+Analyzer/AnalyzerTests.Native.cs        EECS134's reasons and the clean forms (each against what NativeGenerator writes), EECS135
 Analyzer/AnalyzerTests.Pairs.cs         EECS105-107
 Analyzer/AnalyzerTests.Parallel.cs      parallel rules
 Analyzer/AnalyzerTests.Parts.cs         generated parts' rules
@@ -127,6 +128,8 @@ Generator/GeneratorTests.cs          generated code, the vector loops and EECS05
                                      GeneratorBenchmark's corpus clean (GeneratorCorpus.cs, linked); the samples, the
                                      template and the demo clean (SamplesAreClean, with its tracked exceptions); the harness: Compile,
                                      Driver, Analyze, Components (over tools/Shared/GeneratorHost.cs, linked)
+Generator/NativeGeneratorTests.cs    the C exports of an [ExportWorld] method: each function once, the direct and the
+                                     UnsafeAccessor call, none without the attribute, no unsafe code, both stages cached
 Generator/PartTests.cs               generated parts, EECS062-069
 Generator/PrefabDeclarationTests.cs  [Prefab], EECS102
 Generator/ViewTests.cs               [View] parameters, Mut fields, AsX, EECS053 through views, EECS098-101
@@ -179,6 +182,15 @@ Lookups/LookupTests.cs    Lookup<T>: reads of any entity's component, scheduled 
 Lookups/PrefetchTests.cs  chases prefetched past the last-level cache: entity chases, index probes of every
                           representation, buffer chases, parallel twins, fused walks and pairs, lambda passes, bit
                           for bit with the gate on and off, 0 B, the gates, the generated text, the OS readers
+```
+
+## Native/
+
+```
+Native/NativeExportTests.cs  EasyEcs.Native's C ABI, the generated exports of this assembly's [ExportWorld] method called
+                             through unmanaged function pointers: version, create / update / destroy, groups by name,
+                             entity count / is-alive / destroy, stale and reused world handles, an exception as a status
+                             and its message, the last error per thread and grown, 0 B in steady state
 ```
 
 ## OrderedTables/
@@ -383,6 +395,13 @@ tests/EasyEcs.Aot/               published with Native AOT, warnings as errors, 
                                  twins (probes, buffer chases, a parallel probe; the gate forced on against off) and the
                                  generated forms of an [Accumulate] total, a [Drain] pass, a [ForEach(MaxRows = N)]
                                  budget (consumed, and a write following its row) and enum / bool lanes
+tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native AOT, NativeLib=Shared, warnings as errors)
+                                 and the C program that drives it; CI publishes it, checks its ten easyecs_ symbols, compiles
+                                 smoke.c with cc and runs it
+  SmokeWorld.cs                  the world: Move ([ForEach]), Spawn, the Reap and Fail groups, [ExportWorld] private in a
+                                 static class (an UnsafeAccessor under Native AOT)
+  smoke.c                        every function of the ABI from C: create, update, groups by name, count, is-alive and
+                                 destroy by id, a system's exception as a status and its message, stale world handles
 tests/EasyEcs.Aot.Library/       a library whose [ForEach] callers live in other assemblies (ForeignBodyTests, EasyEcs.Aot)
   Foreign.cs                     components and helpers whose constructors and bodies its generator records
   Regen.cs                       a generic system of the library over an interface the using assembly implements
