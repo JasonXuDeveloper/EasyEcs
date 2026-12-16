@@ -1801,9 +1801,39 @@ runs beside any lane once those two merged.
       net10.0 and net11.0, Release build 0 warnings; CI's native-aot job runs it
       (30 symbols). Docs to-dos and decision drafts: docs-todos.md "N3". Left for N5: packing the tool in the package's
       `tools/` (the target's default path), publishing.
-- [ ] **N4. Host systems** (WP4): `World.ForEachRuns` over a run-time `ComponentSet` with an access mask, placed in the
-      schedule, run serially; the structural gate's throw inside a callback caught. Proof: tests; a fragmented-archetype
-      benchmark of the per-run cost.
+- [x] **N4. Host systems** (WP4; branch `feat-n4-host-systems`): core `World.ForEachRuns(ComponentSet components,
+      ComponentSet writes, ref TJob)` (`IForEachRun`, `ComponentRun`: entities, `Read<T>` / `Write<T>` spans; the written
+      tracked columns stamped per run; the structure frozen, a structural change from the job throwing out of it; the walk
+      `World.VisitRuns` shared with `_runs`), schedule entries of no type (`SystemCode.Entry.Runtime`, internal
+      `World.AddSystem(Entry)`; `SystemHandle.Type` null, `Name` the host's). EasyEcs.Native 1.2: `easyecs_{query}_add_system`
+      (name, group id, one system to run after and one before by name, the written columns as `EASYECS_{QUERY}_WRITES_*`
+      flags, the callback `easyecs_{query}_system_fn(user, runs, count)` called once per update with every run, on the
+      updating thread, alone in its stage, the gate frozen: a structural call returns `EASYECS_FAILED`, an update or destroy
+      of the world from inside is refused; a negative return fails the system, the update's message naming it and the call
+      that failed) and `easyecs_world_remove_system`; the bindings from the same table (format 2: `callback` records): Rust
+      `add_{query}_system` with a `Send` closure (`catch_unwind`), Node `add{Query}System` over `koffi.register` (a throw the
+      update's `cause`), Go `Add{Query}System` through an exported function in `systems.go` and a `cgo.Handle` (an error or
+      panic the update's `Cause`). Proof: `RunsTests` (tables, presence splits, stamps, the gate's throw, the sets, 0 B),
+      `NativeHostSystemTests` (before / after / groups, every run at once, stamps, a structural call inside the callback as
+      a status and the update failing with the gate's message, an update from inside refused, arguments, removal, a
+      destroyed world, 0 B), `NativeGeneratorTests` / `BindingsWriterTests` / EECS137's new clash; smoke.c / .rs / .mjs / .go
+      each adding, failing and removing a host system, all four passing locally (cc 13.3, rustc 1.97 + clippy, node 22 +
+      koffi 3.5 + tsc --strict, go 1.24 + gofmt + vet); unit tests 6,124 passed on net10.0 and net11.0; Release build 0
+      warnings; CI counts 32 symbols. No core hot path changed (the update loop untouched; `AddSystem<T>` shares a cold
+      core with `AddSystem(Entry)`), so no A/B. `HostSystemBenchmark` (default job, under the exclusive lock, 4-core Xeon
+      2.10 GHz AVX-512, .NET 10.0.16; 64 tables of movers, six tags apart):
+
+      | Case | 64 x 16 rows | 64 x 1,000 rows |
+      |---|---|---|
+      | in-process Move ([ForEach], vector loop; baseline) | 807 ns | 13.1 us |
+      | host system, empty callback (update, walk, run array, one call) | 983 ns (1.23x) | 977 ns |
+      | host system moving through the runs' pointers (scalar) | 1.97 us (2.46x) | 54.9 us (4.24x) |
+      | `World.ForEachRuns`, the same move as its job (spans) | 1.88 us (2.36x) | 66.0 us (5.10x) |
+
+      All 0 B. A host system costs about 15 ns per run with its update and one call (the empty callback over 64 runs,
+      flat in the rows); past that its cost is the host's loop (here RyuJIT's scalar loop, 4.2x the vector loop at 1,000
+      rows a table, as InteropBenchmark's runs found); ForEachRuns pays the same per run, its job's span loop slower than
+      the pointer loop at 1,000 rows. Docs to-dos and decision drafts: docs-todos.md "N4".
 - [ ] **N5. Packaging**: the `EasyEcs.Native` NuGet package; the crates.io, npm and Go module publishing workflow (CI
       commits separate; publishing itself is the owner's release step, like NuGet).
 - [ ] **N6. Docs to-dos** (WP6, for the docs pass): `guide/interop.mdx` + zh, `samples/Interop` (the cleaned-up
