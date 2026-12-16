@@ -114,7 +114,8 @@ public partial class AnalyzerTests
     public async Task AManagedTypeIsTheCompilersError()
     {
         var found = await ExportDiagnostics("[assembly: ExportComponent<Held>] [assembly: ExportQuery<Pos, Held>]", "public struct Held : IComponent { public string S; }");
-        Assert.That(found.Select(d => d.Id), Is.EqualTo(new[] { "CS8377", "CS8377" }), "the attributes take unmanaged types: no EECS136 beside it");
+        // EECS069 is the managed component's own (no Nino formatter), not the export's.
+        Assert.That(found.Select(d => d.Id).Where(id => id != "EECS069"), Is.EqualTo(new[] { "CS8377", "CS8377" }), "the attributes take unmanaged types: no EECS136 beside it");
     }
 
     [TestCase("[assembly: ExportComponent<Pos>(Name = \"same\")] [assembly: ExportComponent<Vel>(Name = \"same\")]", "'same' names 2 exports", 2)]
