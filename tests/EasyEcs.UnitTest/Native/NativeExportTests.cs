@@ -101,11 +101,11 @@ public unsafe class NativeExportTests
     public void Reset() => NativeWorldFactory.Fail = false;
 
     [Test]
-    public void TheVersionIsMajorOneMinorOne()
+    public void TheVersionIsMajorOneMinorTwo()
     {
         uint version = ((delegate* unmanaged<uint>)&WorldExports.AbiVersion)();
         Assert.That(version, Is.EqualTo(NativeAbi.Version));
-        Assert.That((version >> 16, version & 0xFFFF), Is.EqualTo((1u, 1u)), "1.1: the exports of components, singletons and queries");
+        Assert.That((version >> 16, version & 0xFFFF), Is.EqualTo((1u, 2u)), "1.2: host systems");
     }
 
     [Test]

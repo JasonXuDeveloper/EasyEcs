@@ -120,6 +120,7 @@ public partial class AnalyzerTests
 
     [TestCase("[assembly: ExportComponent<Pos>(Name = \"same\")] [assembly: ExportComponent<Vel>(Name = \"same\")]", "'same' names 2 exports", 2)]
     [TestCase("[assembly: ExportComponent<Clk>(Name = \"movers_run\")] [assembly: ExportQuery<Pos, Vel>(Name = \"movers\")]", "'movers_run'", 2)]
+    [TestCase("[assembly: ExportComponent<Clk>(Name = \"movers_system_fn\")] [assembly: ExportQuery<Pos, Vel>(Name = \"movers\")]", "'movers_system_fn'", 2)] // the callback's type
     [TestCase("[assembly: ExportComponent<Pos>] [assembly: ExportComponent<Pos>(Name = \"p\")]", "exported as 'pos' already", 1)]
     [TestCase("[assembly: ExportComponent<Clk>(Name = \"pos\")] [assembly: ExportQuery<Pos, Vel>]", "'pos' names 2 exports", 2)] // a query's component
     public async Task TwoExportsOfOneNameAreReported(string attributes, string text, int count)

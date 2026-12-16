@@ -29,7 +29,8 @@ public class NativeGeneratorTests
     {
         string code = Exports("using EasyEcs.Native; public static class G { [ExportWorld] internal static World Make() => new World(); }");
         string[] exports = ["easyecs_abi_version", "easyecs_last_error", "easyecs_world_create", "easyecs_world_destroy", "easyecs_world_update",
-            "easyecs_world_group", "easyecs_world_update_group", "easyecs_entity_count", "easyecs_entity_destroy", "easyecs_entity_is_alive", "easyecs_size_of"];
+            "easyecs_world_group", "easyecs_world_update_group", "easyecs_entity_count", "easyecs_entity_destroy", "easyecs_entity_is_alive", "easyecs_size_of",
+            "easyecs_world_remove_system"];
         foreach (var export in exports)
             Assert.That(code.Split($"(EntryPoint = \"{export}\")]").Length - 1, Is.EqualTo(1), export);
         Assert.That(code.Split("EntryPoint = ").Length - 1, Is.EqualTo(exports.Length), "nothing else");
@@ -88,11 +89,13 @@ public class NativeGeneratorTests
             "easyecs_pos_get", "easyecs_pos_set", "easyecs_pos_remove", "easyecs_pos_get_many", "easyecs_pos_set_many",
             "easyecs_vel_get", "easyecs_vel_set", "easyecs_vel_remove", "easyecs_vel_get_many", "easyecs_vel_set_many",
             "easyecs_health_get", "easyecs_health_set", "easyecs_health_remove", "easyecs_health_get_many", "easyecs_health_set_many",
-            "easyecs_clk_get", "easyecs_clk_set", "easyecs_movers_spawn", "easyecs_movers_runs",
+            "easyecs_clk_get", "easyecs_clk_set", "easyecs_movers_spawn", "easyecs_movers_runs", "easyecs_movers_add_system",
         ];
         foreach (var export in exports)
             Assert.That(code.Split($"(EntryPoint = \"{export}\")]").Length - 1, Is.EqualTo(1), export);
-        Assert.That(code.Split("EntryPoint = ").Length - 1, Is.EqualTo(exports.Length + 11), "and the fixed eleven, nothing else");
+        Assert.That(code.Split("EntryPoint = ").Length - 1, Is.EqualTo(exports.Length + 12), "and the fixed twelve, nothing else");
+        Assert.That(code, Does.Contain("public static int MoversAddSystem(ulong world, nint name, int group, nint after, nint before, uint writes, nint callback, nint user, nint system) => __NativeExports.HostSystemAdd<MoversQuery>(world, name, group, after, before, writes, callback, user, system, \"easyecs_movers_add_system\");"),
+            "a host system's callback a function pointer as an nint");
         Assert.That(code, Does.Contain("public static int PosGetMany(ulong world, nint entities, int count, nint values) => __NativeExports.ComponentGetMany<__Pos>(world, entities, count, values, \"easyecs_pos_get_many\");"));
         Assert.That(code, Does.Contain("public static int MoversSpawn(ulong world, int count, nint pos, nint vel, nint entities) => __NativeExports.QuerySpawn<MoversQuery>(world, count, [pos, vel], entities, \"easyecs_movers_spawn\");"));
         Assert.That(code, Does.Contain("world.CreateEntity(__NativeExports.Row<__Pos>(values[0], row), __NativeExports.Row<__Vel>(values[1], row)).Id;"));
@@ -187,12 +190,14 @@ public class NativeGeneratorTests
             public static class G { [ExportWorld] static World Make() => new World(); }
             """);
         var lines = model.Split('\n');
-        Assert.That(lines[0], Is.EqualTo("easyecs-bindings\t1"));
+        Assert.That(lines[0], Is.EqualTo("easyecs-bindings\t2"));
         Assert.That(lines, Does.Contain("function\tint32_t\teasyecs_world_group\tuint64_t world\tconst char* name\tint32_t* group"));
         Assert.That(lines, Does.Contain("function\tint32_t\teasyecs_units_spawn\tuint64_t world\tint32_t count\tconst easyecs_u* u\tconst easyecs_reach* reach\tuint64_t* entities"));
         Assert.That(lines, Does.Contain("function\tint32_t\teasyecs_u_get_many\tuint64_t world\tconst uint64_t* entities\tint32_t count\teasyecs_u* values"));
-        Assert.That(lines.Count(l => l.StartsWith("function\t")), Is.EqualTo(11 + 2 + 5 + 5), "the fixed eleven, the query's two, each component's five");
+        Assert.That(lines.Count(l => l.StartsWith("function\t")), Is.EqualTo(12 + 3 + 5 + 5), "the fixed twelve, the query's three, each component's five");
         Assert.That(lines, Does.Contain("query\tunits\teasyecs_units_run\tu:easyecs_u\treach:easyecs_reach").And.Contain("component\tu\teasyecs_u"));
+        Assert.That(lines, Does.Contain("callback\tint32_t\teasyecs_units_system_fn\tvoid* user\tconst easyecs_units_run* runs\tint32_t count"));
+        Assert.That(lines, Does.Contain("function\tint32_t\teasyecs_units_add_system\tuint64_t world\tconst char* name\tint32_t group\tconst char* after\tconst char* before\tuint32_t writes\teasyecs_units_system_fn callback\tvoid* user\tuint64_t* system"));
         string[] fields =
         [
             "field\tTeam\tteam\tuint8_t\t0", "field\tAlive\talive\tbool\t0", "field\tC\tc\tuint16_t\t0",

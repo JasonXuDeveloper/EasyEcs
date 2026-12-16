@@ -20,6 +20,29 @@ static void check(const char* what, long long got, long long expected, int line)
     failures++;
 }
 
+/* 1.2: host systems. Lift adds 1000 to every position the movers query holds, after Move; Breaker tries a structural
+ * change inside its callback (refused: the world's structure is frozen there), Reenter an update of its own world. */
+static int32_t lift(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    ++*(int*)user;
+    for (int32_t r = 0; r < count; r++)
+        for (intptr_t i = 0; i < runs[r].count; i++) runs[r].position[i].x += 1000;
+    return 0;
+}
+
+static int32_t breaker(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    uint64_t world = *(const uint64_t*)user;
+    return count > 0 ? easyecs_entity_destroy(world, runs[0].entities[0]) : 0; /* a status: no exception reaches C */
+}
+
+static int32_t reenter(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    (void)runs;
+    (void)count;
+    return easyecs_world_update(*(const uint64_t*)user);
+}
+
 int main(void)
 {
     uint32_t version = easyecs_abi_version();
@@ -136,6 +159,41 @@ int main(void)
     CHECK(easyecs_unit_get(second, ids[0], &back), 1);
     CHECK(back.team == 1 && back.alive && back.health == 75 && back.reach.min == 0.5f && back.reach.max == 8.0f, 1);
     CHECK(back.target == ids[1] && back.slots[0] == 7 && back.slots[1] == -8 && back.slots[2] == 9, 1);
+
+    /* 1.2. A host system at its place: after Move, writing positions; its group's updates call it with every run. */
+    int lifts = 0;
+    uint64_t lifter = 0, broken = 0, again = 0;
+    CHECK(easyecs_movers_add_system(second, "Lift", 0, "Move", NULL, EASYECS_MOVERS_WRITES_POSITION, lift, &lifts, &lifter), EASYECS_OK);
+    CHECK(lifter != 0, 1);
+    CHECK(easyecs_position_get(second, ids[1], &p), 1);
+    float before = p.x;
+    CHECK(easyecs_world_update(second), EASYECS_OK);
+    CHECK(lifts, 1);
+    CHECK(easyecs_position_get(second, ids[1], &p), 1);
+    CHECK(p.x == before + 1 + 1000, 1); /* Move's step, then Lift's */
+    CHECK(easyecs_movers_add_system(second, "Lost", 0, "Nowhere", NULL, 0, lift, &lifts, &broken), EASYECS_INVALID_ARGUMENT);
+    CHECK(strstr(easyecs_last_error(), "Nowhere") != NULL, 1);
+    CHECK(easyecs_movers_add_system(second, "Wide", 0, NULL, NULL, 1u << 2, lift, &lifts, &broken), EASYECS_INVALID_ARGUMENT);
+    CHECK(easyecs_movers_add_system(second, "Null", 0, NULL, NULL, 0, NULL, &lifts, &broken), EASYECS_INVALID_ARGUMENT);
+
+    /* A structural change inside a callback fails as a status; the system fails the update, which says why. */
+    CHECK(easyecs_movers_add_system(second, "Breaker", 0, NULL, NULL, 0, breaker, &second, &broken), EASYECS_OK);
+    int32_t entities = easyecs_entity_count(second);
+    CHECK(easyecs_world_update(second), EASYECS_FAILED);
+    CHECK(strstr(easyecs_last_error(), "Breaker") != NULL, 1);
+    CHECK(strstr(easyecs_last_error(), "frozen") != NULL, 1);
+    CHECK(easyecs_entity_count(second), entities + 1); /* Spawn ran; Breaker destroyed nothing */
+    CHECK(easyecs_world_remove_system(second, broken), 1);
+    CHECK(easyecs_world_remove_system(second, broken), 0);
+    CHECK(easyecs_movers_add_system(second, "Reenter", 0, NULL, NULL, 0, reenter, &second, &again), EASYECS_OK);
+    CHECK(easyecs_world_update(second), EASYECS_FAILED);
+    CHECK(strstr(easyecs_last_error(), "cannot update") != NULL, 1);
+    CHECK(easyecs_world_remove_system(second, again), 1);
+    CHECK(easyecs_world_update(second), EASYECS_OK);
+    CHECK(lifts, 4); /* every update but none: the failed ones ran Lift before failing */
+    CHECK(easyecs_world_remove_system(second, lifter), 1);
+    CHECK(easyecs_world_update(second), EASYECS_OK);
+    CHECK(lifts, 4);
 
     /* A destroyed entity's id reads nothing. */
     CHECK(easyecs_entity_destroy(second, ids[0]), 1);
