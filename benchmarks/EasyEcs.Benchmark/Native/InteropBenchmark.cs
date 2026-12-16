@@ -56,6 +56,9 @@ public unsafe class InteropBenchmark
 
     private static World _made;
 
+    /// <summary>The world the last <c>easyecs_world_create</c> made (the [ExportWorld] method: Move in its default group).</summary>
+    internal static World Made => _made;
+
     [ExportWorld]
     private static World Create()
     {
