@@ -31,9 +31,11 @@ public class NativeGeneratorTests
         string[] exports = ["easyecs_abi_version", "easyecs_last_error", "easyecs_world_create", "easyecs_world_destroy", "easyecs_world_update",
             "easyecs_world_group", "easyecs_world_update_group", "easyecs_entity_count", "easyecs_entity_destroy", "easyecs_entity_is_alive"];
         foreach (var export in exports)
-            Assert.That(code.Split($"EntryPoint = \"{export}\"").Length - 1, Is.EqualTo(1), export);
+            Assert.That(code.Split($"(EntryPoint = \"{export}\")]").Length - 1, Is.EqualTo(1), export);
         Assert.That(code.Split("EntryPoint = ").Length - 1, Is.EqualTo(exports.Length), "nothing else");
         Assert.That(code, Does.Contain("public static global::EasyEcs.World Create() => global::G.Make();"), "a direct call");
+        Assert.That(code, Does.Contain("using __UnmanagedCallersOnly = global::System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute;")
+            .And.Contain("using __NativeExports = global::EasyEcs.Native.NativeExports;"), "the names it repeats through aliases");
         Assert.That(code, Does.Not.Contain("UnsafeAccessor"));
     }
 
@@ -43,6 +45,8 @@ public class NativeGeneratorTests
         string code = Exports("using EasyEcs.Native; namespace N { public class O { private static class G { [ExportWorld] static World Make() => new World(); } } }");
         Assert.That(code, Does.Contain("UnsafeAccessorKind.StaticMethod, Name = \"Make\")]")
             .And.Contain("[global::System.Runtime.CompilerServices.UnsafeAccessorType(\"N.O+G\")] object owner"));
+        Assert.That(Exports("using EasyEcs.Native; public class __NativeExports { } public static class G { [ExportWorld] static World Make() => new World(); }"),
+            Does.Not.Contain("using __NativeExports ="), "an alias leaves a name the user's code declares");
     }
 
     [Test]
