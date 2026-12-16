@@ -58,7 +58,7 @@ if new != root:
 # A project's file map names each of its source files by its path in the project (Locality/Chase.cs), at any depth:
 # the tracked and untracked files, so obj/ and bin/ never count, and a file moved into a folder must be named there.
 maps = {"src/EasyEcs.Core": "src/EasyEcs.Core/AGENTS.md", "src/EasyEcs.Generator": "src/EasyEcs.Generator/AGENTS.md",
-        "src/EasyEcs.CodeFixes": "AGENTS.md", "src/EasyEcs.Native": "AGENTS.md"}
+        "src/EasyEcs.CodeFixes": "AGENTS.md", "src/EasyEcs.Native": "AGENTS.md", "src/EasyEcs.Native.Bindings": "AGENTS.md"}
 for parent in ("tests", "benchmarks"):
     for project in sorted({os.path.dirname(f) for f in files if f.startswith(parent + "/") and f.endswith(".csproj")}):
         maps[project] = f"{parent}/AGENTS.md"

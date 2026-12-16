@@ -133,7 +133,9 @@ Generator/GeneratorTests.cs          generated code, the vector loops and EECS05
 Generator/NativeGeneratorTests.cs    the C exports of an [ExportWorld] method: each function once, the direct and the
                                      UnsafeAccessor call, none without the attribute, no unsafe code, both stages cached;
                                      the exports of components, singletons and queries (each function once, their lines,
-                                     snake-case names), ExportDeclarations and Exports cached
+                                     snake-case names), ExportDeclarations and Exports cached; the bindings' model
+                                     (each function, each field by C type, held structs before their holders and numbered
+                                     names), a field's edit writing the model and not the exports
 Generator/PartTests.cs               generated parts, EECS062-069
 Generator/PrefabDeclarationTests.cs  [Prefab], EECS102
 Generator/ViewTests.cs               [View] parameters, Mut fields, AsX, EECS053 through views, EECS098-101
@@ -195,6 +197,11 @@ Native/NativeExportTests.cs  EasyEcs.Native's C ABI, the generated exports of th
                              through unmanaged function pointers: version, create / update / destroy, groups by name,
                              entity count / is-alive / destroy, stale and reused world handles, an exception as a status
                              and its message, the last error per thread and grown, 0 B in steady state
+Native/BindingsWriterTests.cs  the bindings writer (src/EasyEcs.Native.Bindings) over this assembly's exports: each type
+                             measured as the runtime lays it out (a record struct's backing field), a run's count and
+                             pointers, the model's functions the generated exports one for one, padding before bytes C
+                             aligns lower and up to .NET's size, a packed layout refused, each language's file stating every
+                             function and layout
 Native/NativeComponentExportTests.cs  the per-component exports (1.1) of this assembly's ExportComponent / ExportQuery
                              attributes, through function pointers: easyecs_size_of, spawn from arrays (defaults, no ids),
                              get / set / remove by id and stale ids, arrays of ids, a singleton, runs written in place,
@@ -405,12 +412,21 @@ tests/EasyEcs.Aot/               published with Native AOT, warnings as errors, 
                                  generated forms of an [Accumulate] total, a [Drain] pass, a [ForEach(MaxRows = N)]
                                  budget (consumed, and a write following its row) and enum / bool lanes
 tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native AOT, NativeLib=Shared, warnings as errors)
-                                 and the C program that drives it; CI publishes it, checks its 25 easyecs_ symbols, compiles
-                                 smoke.c with cc and runs it
+                                 and the host programs that drive it through the bindings its build wrote (the bindings
+                                 writer, imported from src/EasyEcs.Native/build/EasyEcs.Native.targets); CI publishes it,
+                                 checks its 30 easyecs_ symbols and runs smoke.sh
   SmokeWorld.cs                  the world: Move ([ForEach]), Spawn, Tick (the Clock singleton), the Reap and Fail groups,
                                  [ExportWorld] private in a static class (an UnsafeAccessor under Native AOT); the movers
-                                 query and the Clock exported
-  smoke.c                        every function of the ABI from C: create, update, groups by name, count, is-alive and
+                                 query, the Clock and Unit exported (Unit: a byte enum, a bool, a struct held, an entity, an
+                                 [InlineArray])
+  smoke.sh                       publishes (unless --no-publish) and builds and runs each host program below in
+                                 artifacts/native-abi/smoke-<language>: C (and the header as C++), Rust (clippy clean),
+                                 Node (its index.d.ts checked by tsc), Go (gofmt, vet)
+  smoke.rs                       the safe crate: groups, an error's status and message, spawn from slices, get / set as
+                                 arrays, runs written in place, the singleton, the mixed layout, a world moved to a thread
+  smoke.mjs                      the koffi module: the same, typed arrays for arrays and runs, a destroyed world refused
+  smoke.go                       the cgo package: the same, goroutines sharing one world
+  smoke.c                        every function of the ABI from C, over easyecs.g.h: create, update, groups by name, count, is-alive and
                                  destroy by id, a system's exception as a status and its message, stale world handles;
                                  1.1: sizes, spawn from arrays, get / set by id and as arrays, a run written in place
                                  and the update after it, the singleton, a stale id
