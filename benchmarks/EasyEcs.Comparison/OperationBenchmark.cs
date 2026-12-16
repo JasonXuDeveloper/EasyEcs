@@ -110,11 +110,13 @@ public ref struct PlayersHealth
 [EcsSystem, UpdateInGroup<IterateEntity>]
 public ref struct EntityIds
 {
+#pragma warning disable EECS086 // the sink of the comparison, not what is measured
     [ForEach, Without<Dead>]
     private static void Sum(Entity entity, in Health h, ref Sink sink)
     {
         if (h.Value <= 0) sink.Value += entity.Id.Index; // never true: the handle is built, its use is rare (as in CheckDeath)
     }
+#pragma warning restore EECS086
 }
 
 [EcsSystem, UpdateInGroup<IterateEntityBatch>]

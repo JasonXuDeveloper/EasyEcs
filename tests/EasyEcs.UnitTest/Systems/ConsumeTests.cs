@@ -20,12 +20,14 @@ public class ConsumeTests
     [EcsSystem]
     public ref struct ApplyHits
     {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
         [ForEach, Consume, Without<Held>]
         static void Apply(in Hit hit, ref Tally tally)
         {
             tally.Hits++;
             tally.Total += hit.Amount;
         }
+#pragma warning restore EECS086
     }
 
     // Creates entities that match its own query: they are not destroyed, the next run visits them.
@@ -44,8 +46,10 @@ public class ConsumeTests
     [EcsSystem]
     public ref struct ScoreChanges
     {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
         [ForEach, Consume, Changed<Score>]
         static void Count(in Score score, ref Tally tally) => tally.Total += score.Value;
+#pragma warning restore EECS086
     }
 
     // A batch method: no structural change can happen, its rows go in bulk.
@@ -70,12 +74,14 @@ public class ConsumeTests
     [EcsSystem]
     public ref struct Strict
     {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
         [ForEach, Consume]
         static void Apply(in Hit hit, ref Tally tally)
         {
             if (hit.Amount < 0) throw new InvalidOperationException("negative");
             tally.Total += hit.Amount;
         }
+#pragma warning restore EECS086
     }
 
     [ForEach, Consume]

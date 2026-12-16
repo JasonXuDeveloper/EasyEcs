@@ -18,6 +18,7 @@ public class LookupTests
     [EcsSystem]
     public ref struct Chase
     {
+#pragma warning disable EECS055 // a component with a bool among its fields, written whole: the layout this test uses
         [ForEach(Parallel = true, ChunkSize = 64)]
         static void Steer(in Place place, in Chaser chaser, ref Aim2 heading, Lookup<Place> places)
         {
@@ -26,6 +27,7 @@ public class LookupTests
                 ? new Aim2(target.Value.X - place.X, target.Value.Y - place.Y, false)
                 : new Aim2(0, 0, true);
         }
+#pragma warning restore EECS055
     }
 
     [EcsSystem]

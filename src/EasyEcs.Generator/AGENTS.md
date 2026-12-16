@@ -78,7 +78,8 @@ Analyzer/EasyEcsAnalyzer.Forms.cs        EECS080-085, EECS103, EECS108-109 and E
                                          [ForEach(MaxRows = N)], its fix computed as properties): what the generator declares for code written by hand (a one-entity
                                          job [EntityMethod] writes, a [ForEach] method that destroys every entity it visits: [Consume],
                                          a batch method's vector loop written by hand that the method for one row gets generated,
-                                         the walk and Clear of Emitted<T> a [Drain] method gets generated)
+                                         the walk and Clear of Emitted<T> a [Drain] method gets generated: a foreach or an indexed for, a Warning when the
+                                         body could be that method, else an Info with the reason)
                                          and those attributes (and [UpdateInterval]) where they cannot apply (EECS082 is retired)
 Analyzer/HandSimd.cs                     EECS103's detection, read once for the analyzer and its code fix: a batch [ForEach]
                                          method whose body is a hand-written vector loop (prelude of streams and broadcasts, one
@@ -97,7 +98,8 @@ Analyzer/EasyEcsAnalyzer.Parameters.cs   EECS086, EECS087, EECS089, EECS128: a [
                                          chunk (a singleton reset by system code and accumulated row by row: Reduce<T>, reported
                                          at the end of the compilation; other entities read through the World: Lookup<T>; records
                                          appended to a singleton's list: Emit<T>); a total kept across passes and added to row by row: Reduce<T> of an
-                                         [Accumulate] singleton (Info until the singleton reduces, then a Warning with its fix);
+                                         [Accumulate] singleton (a Warning; the fix for a singleton that reduces or a plain struct of numbers, none for
+                                         a positional record);
                                          no fix for a reset total (the reset, the readers move too); EECS128: a Reduce<T>'s Value
                                          read as the total (a chunk's partial result), read by PartialReads
 Analyzer/EasyEcsAnalyzer.Layout.cs       EECS091 (compilation end): a component of 32 bytes or more whose fields no frequent

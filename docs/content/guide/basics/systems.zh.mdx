@@ -35,16 +35,16 @@ icon: Cog
 ```csharp title="Combat.cs"
 public record struct Burning(int Ticks, int Damage) : IComponent;
 public struct Player : IComponent;                                         // 标签
-public record struct BurnTotals(int Damage) : ISingletonComponent;
+[Accumulate, Sum] public partial struct BurnTotals : ISingletonComponent { public int Damage; }
 
 [EcsSystem]
 public ref struct BurnSystem
 {
     [ForEach, Without<Dead>]                                               // 只处理活着的实体
-    static void Burn(ref Health hp, in Burning burning, ref BurnTotals totals)
+    static void Burn(ref Health hp, in Burning burning, ref Reduce<BurnTotals> totals)
     {
         hp.Value -= burning.Damage;
-        totals.Damage += burning.Damage;
+        totals.Value.Damage += burning.Damage;
     }
 }
 
@@ -428,12 +428,14 @@ public ref struct Rally
 public record struct Sale(int Price) : IComponent;                     // 一个事件实体
 public record struct Takings(long Gold) : ISingletonComponent;
 
+#pragma warning disable EECS086   // the hand-written total: the generated code below is for a plain ref singleton
 [EcsSystem]
 public ref struct BankSales
 {
     [ForEach, Consume]
     static void Bank(in Sale sale, ref Takings takings) => takings.Gold += sale.Price;
 }
+#pragma warning restore EECS086
 
 public record struct Heal(int Amount, EntityId Target) : IComponent;   // 一个事件实体
 
@@ -939,12 +941,12 @@ WebAssembly 跑的是同一份代码（[D20](/zh/docs/decisions#d20-generic-syst
 代码里从没点名的封闭类型（通过反射构造）没有代码：`AddSystem` 抛 `NotSupportedException`，并说明该在哪里点名它。
 
 ```csharp
-public record struct Tally(int Count) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Tally : ISingletonComponent { public int Count; }
 
 [EcsSystem]
 public ref struct CountOf<T> where T : struct, IComponent   // world.AddSystem<CountOf<Position>>()
 {
-    [ForEach] static void Count(in T component, ref Tally tally) => tally.Count++;
+    [ForEach] static void Count(in T component, ref Reduce<Tally> tally) => tally.Value.Count++;
 }
 ```
 

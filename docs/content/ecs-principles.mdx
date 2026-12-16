@@ -217,7 +217,7 @@ still cheaper than a structural change:
 ```csharp
 public record struct Facing(float Angle) : IComponent, ITracked;      // tracked: rows record their last write
 public record struct NetSync(Facing Sent) : IComponent;               // what clients last heard
-public record struct Outbox(int Updates) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Outbox : ISingletonComponent { public int Updates; }
 
 [EcsSystem]
 public ref struct FacingSystem
@@ -232,10 +232,10 @@ public ref struct FacingSystem
 public ref struct SyncSystem
 {
     [ForEach, Changed<Facing>]   // only entities whose Facing changed since this system last ran
-    static void Sync(in Facing facing, ref NetSync sync, ref Outbox outbox)
+    static void Sync(in Facing facing, ref NetSync sync, ref Reduce<Outbox> outbox)
     {
         sync = new NetSync(facing);
-        outbox.Updates++;          // a real server queues the update here
+        outbox.Value.Updates++;    // a real server queues the update here
     }
 }
 ```

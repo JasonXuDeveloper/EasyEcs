@@ -12,8 +12,10 @@ public record struct Tally(int Count) : ISingletonComponent;
 [EcsSystem]
 public ref struct CountOf<T> where T : struct, IComponent
 {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
     [ForEach]
     private static void Count(in T component, ref Tally tally) => tally.Count++;
+#pragma warning restore EECS086
 }
 
 /// <summary>A component of this assembly that a library's generic system (Regen&lt;T&gt;) heals.</summary>
@@ -154,11 +156,15 @@ public struct Thawed : ISystemGroup;
 [EcsSystem, UpdateInGroup<Thawed>]
 public ref struct CountThawed
 {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
     [ForEach, With<Position>]
     private static void Count(ref Tally tally) => tally.Count++;
+#pragma warning restore EECS086
 
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
     [ForEach, With<Position>, With<Health>]
     private static void Score(ref Score score) => score.Points++;
+#pragma warning restore EECS086
 }
 
 public class GroupFilterTests

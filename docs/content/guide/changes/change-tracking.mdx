@@ -305,7 +305,7 @@ public ref struct ReplicateUnitSystem
         replica = new UnitReplica(health.Value, armor.Value, position.X, position.Y);
 
     // A status ended: the burning or the poison (or both) went away since the last run.
-    [ForEach, RemovedAny<Burning, Poisoned>]
+    [ForEach(SimdMode = SimdMode.Off), RemovedAny<Burning, Poisoned>]
     static void Clear(ref StatusReplica status, ReadOnlyMaybe<Burning> burning, ReadOnlyMaybe<Poisoned> poisoned) =>
         status = new StatusReplica(burning.HasValue, poisoned.HasValue);
 }

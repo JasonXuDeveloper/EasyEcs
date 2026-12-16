@@ -204,7 +204,7 @@ flowchart LR
 ```csharp
 public record struct Facing(float Angle) : IComponent, ITracked;      // 被追踪：每行记录最后一次写入
 public record struct NetSync(Facing Sent) : IComponent;               // 客户端上次收到的值
-public record struct Outbox(int Updates) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Outbox : ISingletonComponent { public int Updates; }
 
 [EcsSystem]
 public ref struct FacingSystem
@@ -219,10 +219,10 @@ public ref struct FacingSystem
 public ref struct SyncSystem
 {
     [ForEach, Changed<Facing>]   // 只访问本系统上次执行后 Facing 变过的实体
-    static void Sync(in Facing facing, ref NetSync sync, ref Outbox outbox)
+    static void Sync(in Facing facing, ref NetSync sync, ref Reduce<Outbox> outbox)
     {
         sync = new NetSync(facing);
-        outbox.Updates++;          // 真实的服务器在这里把更新放进发送队列
+        outbox.Value.Updates++;    // 真实的服务器在这里把更新放进发送队列
     }
 }
 ```

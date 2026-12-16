@@ -109,11 +109,22 @@ public static partial class EasyEcsAnalyzer
 
     public static readonly DiagnosticDescriptor HandWrittenDrain = new("EECS109", "The records of Emitted<T> walked and cleared by hand",
         "'{0}' walks the records of Emitted<{1}> and clears them by hand: a [Drain] method taking 'in {1} {2}' gets the walk and the Clear generated",
-        Category, DiagnosticSeverity.Info, true,
+        Category, DiagnosticSeverity.Warning, true,
         "Code that gets Emitted<T>'s list, runs a loop over it and clears it handles each record once, in the order the " +
         "passes emitted them: what a [Drain] method does, written once per record type. The method holds only the " +
         "loop's body; its other parameters are what the body used (singletons, the World). The fix writes it when the " +
-        "loop is a system's OnUpdate whole: the singletons it took by ref, the list, the loop and the Clear.",
+        "loop is a system's OnUpdate whole: the singletons it took by ref, the list, the loop and the Clear. A Warning " +
+        "when the walk could be a static [Drain] method (its body uses only the record, singletons it took by ref and the " +
+        "World); the loop may be a foreach (over the list, a span of it, or the expression itself) or a for over its Count.",
+        helpLinkUri: Help("EECS109"));
+
+    /// <summary>EECS109 for a walk that cannot be a [Drain] method: the same rule as a suggestion, with the reason.</summary>
+    public static readonly DiagnosticDescriptor HandWrittenDrainApart = new("EECS109", "The records of Emitted<T> walked and cleared by hand",
+        "'{0}' walks the records of Emitted<{1}> and clears them by hand; it cannot be a [Drain] method because the walk {3}",
+        Category, DiagnosticSeverity.Info, true,
+        "A [Drain] method gets the walk and the Clear of Emitted<T> generated, but runs on each record alone: its body can " +
+        "use the record, singletons taken by ref, the World and what it declares itself. This walk needs more (a local or " +
+        "parameter of the method around it, the instance, or it leaves the loop early), so it stays as written.",
         helpLinkUri: Help("EECS109"));
 
     public static readonly DiagnosticDescriptor HandWrittenCollected = new("EECS119", "Rows collected and run by hand",
@@ -155,7 +166,7 @@ public static partial class EasyEcsAnalyzer
         start.RegisterSyntaxNodeAction(AnalyzeHandWrittenVectorLoop, SyntaxKind.MethodDeclaration);
         start.RegisterSymbolAction(AnalyzeConsume, SymbolKind.Method);
         start.RegisterSymbolAction(AnalyzeDrain, SymbolKind.Method);
-        start.RegisterSyntaxNodeAction(AnalyzeHandWrittenDrain, SyntaxKind.ForEachStatement);
+        start.RegisterSyntaxNodeAction(AnalyzeHandWrittenDrain, SyntaxKind.ForEachStatement, SyntaxKind.ForStatement);
         start.RegisterSyntaxNodeAction(AnalyzeHandWrittenCollected, SyntaxKind.InvocationExpression);
         AnalyzeEntityJobs(start);
     });
@@ -224,37 +235,133 @@ public static partial class EasyEcsAnalyzer
     }
 
     /// <summary>
-    /// EECS109: a foreach over a local that holds <c>ref world.GetSingleton&lt;Emitted&lt;T&gt;&gt;().Items</c> (or
-    /// GetOrAddSingleton, or its AsReadOnlySpan()), followed in the same block by that local's Clear(). The fix's
-    /// parameters when the block is a system's OnUpdate holding only 'ref' singleton locals, the list, the loop and the
-    /// Clear, and the loop's body uses only the record, those locals and the World.
+    /// EECS109: a loop over the records of Emitted&lt;T&gt;, followed in the same block by the Clear of the list it walks.
+    /// The list is a local holding <c>ref world.GetSingleton&lt;Emitted&lt;T&gt;&gt;().Items</c> (or GetOrAddSingleton), or the
+    /// expression itself; the loop is a foreach over it (or its AsReadOnlySpan() / AsSpan()) or a <c>for (int i = 0; i &lt;
+    /// list.Count; i++)</c> whose uses of <c>i</c> are all <c>list[i]</c>. A Warning when the walk could be a static [Drain]
+    /// method (<see cref="DrainProblem"/> finds nothing), else an Info with the reason. The fix's parameters (a foreach over a
+    /// local) when the block is a system's OnUpdate holding only 'ref' singleton locals, the list, the loop and the Clear,
+    /// and the loop's body uses only the record, those locals and the World.
     /// </summary>
     private static void AnalyzeHandWrittenDrain(SyntaxNodeAnalysisContext context)
     {
-        var loop = (ForEachStatementSyntax)context.Node;
         var model = context.SemanticModel;
         var ct = context.CancellationToken;
-        var walked = loop.Expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AsReadOnlySpan" or "AsSpan" } access, ArgumentList.Arguments.Count: 0 }
-            ? access.Expression
-            : loop.Expression;
-        if (walked is not IdentifierNameSyntax || model.GetSymbolInfo(walked, ct).Symbol is not ILocalSymbol { IsRef: true } list
-            || loop.Parent is not BlockSyntax block
-            || list.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is not VariableDeclaratorSyntax { Initializer.Value: RefExpressionSyntax { Expression: var initializer } } declarator
-            || Emitted(model.GetOperation(initializer, ct), out var world) is not { } record) return;
+        var loop = (StatementSyntax)context.Node;
+        ExpressionSyntax walked;
+        StatementSyntax body;
+        ForEachStatementSyntax? each = loop as ForEachStatementSyntax;
+        if (each != null)
+        {
+            walked = each.Expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AsReadOnlySpan" or "AsSpan" } access, ArgumentList.Arguments.Count: 0 }
+                ? access.Expression
+                : each.Expression;
+            body = each.Statement;
+        }
+        else
+        {
+            // for (int i = 0; i < list.Count; i++): the index is a plain counter over the list
+            if (loop is not ForStatementSyntax { Declaration.Variables: { Count: 1 } counters, Condition: BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LessThanExpression, Left: IdentifierNameSyntax bound,
+                    Right: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Count", Expression: var counted } }, Incrementors: { Count: 1 } steps } forLoop
+                || counters[0].Initializer?.Value is not LiteralExpressionSyntax { Token.ValueText: "0" } || bound.Identifier.ValueText != counters[0].Identifier.ValueText
+                || steps[0] is not PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.PostIncrementExpression } and not PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.PreIncrementExpression })
+                return;
+            (walked, body) = (counted, forLoop.Statement);
+        }
+
+        // The list: a 'ref' local of the singleton's list, or the expression itself.
+        ILocalSymbol? list = null;
+        VariableDeclaratorSyntax? declarator = null;
+        ITypeSymbol? record;
+        IOperation? world;
+        if (walked is IdentifierNameSyntax && model.GetSymbolInfo(walked, ct).Symbol is ILocalSymbol { IsRef: true } local)
+        {
+            if (local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is not VariableDeclaratorSyntax { Initializer.Value: RefExpressionSyntax { Expression: var initializer } } found) return;
+            (list, declarator) = (local, found);
+            record = Emitted(model.GetOperation(initializer, ct), out world);
+        }
+        else record = Emitted(model.GetOperation(walked, ct), out world);
+        if (record == null || loop.Parent is not BlockSyntax block) return;
+
         int at = block.Statements.IndexOf(loop);
-        bool Clears(StatementSyntax s) => s is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Clear", Expression: IdentifierNameSyntax cleared }, ArgumentList.Arguments.Count: 0 } }
-            && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(cleared, ct).Symbol, list);
+        bool Clears(StatementSyntax s) => s is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Clear" } clearing, ArgumentList.Arguments.Count: 0 } }
+            && (list != null
+                ? clearing.Expression is IdentifierNameSyntax cleared && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(cleared, ct).Symbol, list)
+                : SyntaxFactory.AreEquivalent(clearing.Expression, walked) && Emitted(model.GetOperation(clearing.Expression, ct), out _) != null);
         int clear = -1;
         for (int i = at + 1; i < block.Statements.Count && clear < 0; i++)
             if (Clears(block.Statements[i])) clear = i;
-        if (clear < 0 || model.GetDeclaredSymbol(loop, ct) is not ILocalSymbol item) return;
+        if (clear < 0) return;
+
+        ILocalSymbol? item;
+        if (each != null) item = model.GetDeclaredSymbol(each, ct) as ILocalSymbol;
+        else
+        {
+            item = model.GetDeclaredSymbol(((ForStatementSyntax)loop).Declaration!.Variables[0], ct) as ILocalSymbol;
+            // Every use of the counter is list[i]: the record. Any other use (the position, a second list) is the walk's own.
+            if (item == null || body.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(n => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(n, ct).Symbol, item)
+                    && !(n.Parent is ArgumentSyntax { Parent: BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax { Expression: var indexed } } } && SyntaxFactory.AreEquivalent(indexed, walked)))) return;
+        }
+        if (item == null) return;
 
         string name = record.ToMinimalDisplayString(model, loop.SpanStart);
-        var properties = ImmutableDictionary<string, string?>.Empty;
-        if (RecordFix(block, loop, clear, declarator, world, item, model, ct) is { } parameters)
-            properties = properties.Add(FixKind, "Drain").Add(RecordParameters, parameters).Add(RecordName, name);
         string where = model.GetEnclosingSymbol(loop.SpanStart, ct) is { } method ? method.ContainingType?.Name is { } type ? $"{type}.{method.Name}" : method.Name : "the code";
-        context.ReportDiagnostic(Diagnostic.Create(HandWrittenDrain, loop.ForEachKeyword.GetLocation(), properties, where, name, item.Name));
+        var worldParameter = Symbols.Unwrap(world) is IParameterReferenceOperation { Parameter: var parameter } ? parameter : null;
+        if (DrainProblem(block, loop, body, item, list, worldParameter, model, ct) is { } problem)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(HandWrittenDrainApart, loop.GetFirstToken().GetLocation(), where, name, item.Name, problem));
+            return;
+        }
+
+        var properties = ImmutableDictionary<string, string?>.Empty;
+        if (each != null && declarator != null && RecordFix(block, each, clear, declarator, world, item, model, ct) is { } parameters)
+            properties = properties.Add(FixKind, "Drain").Add(RecordParameters, parameters).Add(RecordName, name);
+        string shown = each != null ? item.Name : "record";
+        context.ReportDiagnostic(Diagnostic.Create(HandWrittenDrain, loop.GetFirstToken().GetLocation(), properties, where, name, shown));
+    }
+
+    /// <summary>
+    /// Why the walk <paramref name="body"/> could not be the body of a static [Drain] method, or null when it could: a
+    /// [Drain] method runs on one record alone, so the body may use the record (<paramref name="item"/>), the World
+    /// (<paramref name="world"/>), 'ref' singleton locals of the block before the loop and what it declares itself, and
+    /// may not leave the loop early (break) or the method (return).
+    /// </summary>
+    private static string? DrainProblem(BlockSyntax block, StatementSyntax loop, StatementSyntax body, ILocalSymbol item, ILocalSymbol? list,
+        IParameterSymbol? world, SemanticModel model, System.Threading.CancellationToken ct)
+    {
+        var inside = body.Span;
+        foreach (var node in body.DescendantNodesAndSelf())
+        {
+            switch (node)
+            {
+                case ReturnStatementSyntax when !node.Ancestors().TakeWhile(a => a != body.Parent).Any(a => a is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax):
+                    return "returns from the method";
+                case BreakStatementSyntax when !node.Ancestors().TakeWhile(a => a != loop).Any(a => a is WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or ForEachStatementSyntax or SwitchStatementSyntax):
+                    return "leaves the loop with 'break'";
+                case ThisExpressionSyntax or BaseExpressionSyntax:
+                    return "uses 'this'";
+                case IdentifierNameSyntax name:
+                    switch (model.GetSymbolInfo(name, ct).Symbol)
+                    {
+                        case ILocalSymbol local when !SymbolEqualityComparer.Default.Equals(local, item) && !SymbolEqualityComparer.Default.Equals(local, list)
+                                                     && !(local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is { } declared && inside.Contains(declared.Span))
+                                                     && !(local.IsRef && local.Type.IsValueType && Symbols.Implements(local.Type, Symbols.Singleton)
+                                                          && local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is { Parent.Parent.Parent: var owner } && owner == block):
+                            return $"uses the local '{local.Name}' of the method around it";
+                        case IParameterSymbol parameter when !SymbolEqualityComparer.Default.Equals(parameter, world)
+                                                             && !(parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is { } owned && inside.Contains(owned.Span)):
+                            return $"uses the parameter '{parameter.Name}' of the method around it";
+                        case IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false } or IMethodSymbol { IsStatic: false, MethodKind: MethodKind.Ordinary }
+                            when name.Parent is not MemberAccessExpressionSyntax { Name: var member } || member != name:
+                            if (model.GetSymbolInfo(name, ct).Symbol is { ContainingType: { } owner2 } instance && model.GetEnclosingSymbol(loop.SpanStart, ct)?.ContainingType is { } here
+                                && SymbolEqualityComparer.Default.Equals(owner2, here))
+                                return $"uses the instance member '{instance.Name}'";
+                            break;
+                    }
+                    break;
+            }
+        }
+        return null;
     }
 
     /// <summary>
@@ -874,7 +981,7 @@ public sealed class FormAnalyzer : EasyEcsAnalyzer.Area
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         EasyEcsAnalyzer.BadConsume, EasyEcsAnalyzer.BadUpdateInterval, EasyEcsAnalyzer.HandWrittenConsume,
         EasyEcsAnalyzer.HandWrittenEntityJob, EasyEcsAnalyzer.HandWrittenVectorLoop, EasyEcsAnalyzer.HandWrittenElementLoop, EasyEcsAnalyzer.HandWrittenStencil, EasyEcsAnalyzer.BadDrain,
-        EasyEcsAnalyzer.HandWrittenDrain, EasyEcsAnalyzer.HandWrittenCollected);
+        EasyEcsAnalyzer.HandWrittenDrain, EasyEcsAnalyzer.HandWrittenDrainApart, EasyEcsAnalyzer.HandWrittenCollected);
 
     protected override void Register(AnalysisContext context) => EasyEcsAnalyzer.InitializeForms(context);
 }

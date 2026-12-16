@@ -40,16 +40,16 @@ per matching entity, every update. `ref` parameters are written, `in` parameters
 ```csharp title="Combat.cs"
 public record struct Burning(int Ticks, int Damage) : IComponent;
 public struct Player : IComponent;                                         // a tag
-public record struct BurnTotals(int Damage) : ISingletonComponent;
+[Accumulate, Sum] public partial struct BurnTotals : ISingletonComponent { public int Damage; }
 
 [EcsSystem]
 public ref struct BurnSystem
 {
     [ForEach, Without<Dead>]                                               // living entities only
-    static void Burn(ref Health hp, in Burning burning, ref BurnTotals totals)
+    static void Burn(ref Health hp, in Burning burning, ref Reduce<BurnTotals> totals)
     {
         hp.Value -= burning.Damage;
-        totals.Damage += burning.Damage;
+        totals.Value.Damage += burning.Damage;
     }
 }
 
@@ -465,12 +465,14 @@ How the rows go depends on the method:
 public record struct Sale(int Price) : IComponent;                     // an event entity
 public record struct Takings(long Gold) : ISingletonComponent;
 
+#pragma warning disable EECS086   // the hand-written total: the generated code below is for a plain ref singleton
 [EcsSystem]
 public ref struct BankSales
 {
     [ForEach, Consume]
     static void Bank(in Sale sale, ref Takings takings) => takings.Gold += sale.Price;
 }
+#pragma warning restore EECS086
 
 public record struct Heal(int Amount, EntityId Target) : IComponent;   // an event entity
 
@@ -1022,12 +1024,12 @@ generic system comes from a library: nothing is made at run time, so JIT, Native
 built by reflection) has no code: `AddSystem` throws `NotSupportedException` and says where to name it.
 
 ```csharp
-public record struct Tally(int Count) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Tally : ISingletonComponent { public int Count; }
 
 [EcsSystem]
 public ref struct CountOf<T> where T : struct, IComponent   // world.AddSystem<CountOf<Position>>()
 {
-    [ForEach] static void Count(in T component, ref Tally tally) => tally.Count++;
+    [ForEach] static void Count(in T component, ref Reduce<Tally> tally) => tally.Value.Count++;
 }
 ```
 
