@@ -90,7 +90,7 @@ public sealed partial class World
     /// made at run time (<see cref="ComponentSet.With(Type)"/>): a host that learns its types at registration (a
     /// scripting layer, a system of another language through EasyEcs.Native) walks the world's own columns, a call per
     /// run of rows rather than per row (<see cref="ComponentRun.Read{T}"/>, <see cref="ComponentRun.Write{T}"/>). A run is
-    /// rows of one table that all hold the components (rows lacking one, as a <c>Remove</c> inside a pass leaves them,
+    /// rows of one table that all hold the components (rows lacking one, as a <c>Remove</c> may leave them in their table,
     /// split runs). The tracked components of <paramref name="writes"/> (the access mask: the components the job writes,
     /// a subset of <paramref name="components"/>) are stamped as written at <see cref="ChangeTick"/> when each run is
     /// handed out, so <c>[Changed&lt;T&gt;]</c> passes see them. The world's structure is frozen while the walk runs: a
@@ -140,7 +140,7 @@ public sealed partial class World
     /// else -1, into <paramref name="ticks"/>: what a run of them stamps. Null, or the first managed component's bit as
     /// the problem (its column has no address).
     /// </summary>
-    internal static int? RunTicks(ReadOnlySpan<ushort> bits, in BitMask writes, Span<int> ticks)
+    private static int? RunTicks(ReadOnlySpan<ushort> bits, in BitMask writes, Span<int> ticks)
     {
         for (int i = 0; i < bits.Length; i++)
         {
