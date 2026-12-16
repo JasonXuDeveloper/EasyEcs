@@ -212,11 +212,18 @@ jobs:
         with:
           go-version: '1.24'
           cache: false
-      - name: Install Rust (stable, with clippy)
-        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: Install Rust (stable, with clippy and rustfmt)
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - name: The bindings the build wrote, from C, Rust, Node and Go (tests/EasyEcs.Native.Aot/smoke.sh)
-        # easyecs.g.h, the easyecs crates, the koffi module and the cgo package, each driving the published library
+        # easyecs.g.h, the easyecs-world crate, koffi module and cgo package, each driving the published library over the
+        # published packages of bindings/ (staged, never from a registry)
         run: tests/EasyEcs.Native.Aot/smoke.sh --no-publish
+      - name: The published packages of the bindings, as each registry checks them (no publish)
+        # crates.io's easyecs-sys and easyecs (rustfmt, clippy, cargo publish --workspace --dry-run), npm's easyecs-native
+        # (npm pack --dry-run), the Go module (gofmt, vet, build, its major in the module path); the Release workflow publishes
+        run: tools/native/bindings.sh --check
+      - name: The EasyEcs.Native package as a user gets it (packed, consumed by a fresh project, published, smoke tests)
+        run: tests/EasyEcs.Native.Package/package.sh
 
   godot:
     runs-on: ubuntu-26.04
