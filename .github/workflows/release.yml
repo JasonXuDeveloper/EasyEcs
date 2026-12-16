@@ -1,15 +1,24 @@
 name: Release
 
 # Run manually: Actions -> Release -> Run workflow (on master), enter the version (e.g. 4.0.0 or 4.1.0-preview.1).
-#   tag:     bump <Version> in Directory.Build.props, build and test it, commit
-#            "Bump to vX.Y.Z", tag vX.Y.Z, merge what reached master meanwhile, push.
-#   publish: from the tag, pack EasyEcs and EasyEcs.Templates and push them to NuGet (Trusted Publishing: a short-lived
-#            key from this workflow's OIDC token, no stored secret), then create the GitHub release: install line, the
+#   tag:      bump <Version> in Directory.Build.props (and the major of the Go module's path, bindings/go/easyecs/go.mod),
+#             build and test it, commit "Bump to vX.Y.Z", tag vX.Y.Z and bindings/go/easyecs/vX.Y.Z (the Go module's
+#             version), merge what reached master meanwhile, push.
+#   bindings: from the tag, the published packages EasyEcs.Native's generated bindings depend on (bindings/, staged with the
+#             version by tools/native/bindings.sh, checked): the crates easyecs-sys then easyecs to crates.io and
+#             easyecs-native to npm (Trusted Publishing: tokens from this workflow's OIDC token; for a first release, before
+#             a package exists to trust the workflow, the secrets CARGO_REGISTRY_TOKEN / NPM_TOKEN instead), then the Go
+#             module fetched through proxy.golang.org (its tag is its release). A version a registry already has is skipped.
+#   publish:  from the tag, after bindings, pack EasyEcs, EasyEcs.Native and EasyEcs.Templates and push them to NuGet
+#             (Trusted Publishing: a short-lived key from this workflow's OIDC token, no stored secret), then create the
+#             GitHub release: install line, the
 #            version's changelog section, every commit since the previous tag (.github/scripts/release-notes.sh), then
 #            GitHub's generated notes (What's Changed from the merged pull requests, New Contributors, Full Changelog). If it
 #            fails, fix the cause and use "Re-run failed jobs": the tag stays, NuGet skips a version it already has,
 #            the release is created once.
-# Trusted Publishing policy on nuget.org: owner JasonXuDeveloper, repository EasyEcs, workflow release.yml.
+# Trusted Publishing policies: nuget.org (owner JasonXuDeveloper, repository EasyEcs, workflow release.yml), crates.io
+# (each of easyecs-sys and easyecs: repository JasonXuDeveloper/EasyEcs, workflow release.yml) and npm (easyecs-native:
+# the same), the last two set up once their packages exist.
 
 on:
   workflow_dispatch:
@@ -51,6 +60,11 @@ jobs:
         run: |
           sed -i "s|<Version>[^<]*</Version>|<Version>$VERSION</Version>|" Directory.Build.props
           grep -q "<Version>$VERSION</Version>" Directory.Build.props
+          # Go's import versioning: the module path ends in /vN from major 2 on
+          major=${VERSION%%.*}
+          suffix=""; [ "$major" -ge 2 ] && suffix="/v$major"
+          sed -i -E "s|^module (github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs)(/v[0-9]+)?$|module \1$suffix|" bindings/go/easyecs/go.mod
+          grep -q "^module github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs$suffix$" bindings/go/easyecs/go.mod
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -71,15 +85,16 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain -- Directory.Build.props)" ]; then
-            git commit -m "Bump to v$VERSION" -- Directory.Build.props
+          if [ -n "$(git status --porcelain -- Directory.Build.props bindings/go/easyecs/go.mod)" ]; then
+            git commit -m "Bump to v$VERSION" -- Directory.Build.props bindings/go/easyecs/go.mod
           fi
           git tag "v$VERSION"
+          git tag "bindings/go/easyecs/v$VERSION" # the Go module's version: a tag of its directory
           # The tag stays on the commit that was built and tested; commits pushed to master while this job ran are
           # merged in after it (a merge commit, or a fast-forward when none came), so the push is never rejected.
           git fetch origin master
           git merge --no-edit origin/master
-          git push origin HEAD:master "v$VERSION"
+          git push origin HEAD:master "v$VERSION" "bindings/go/easyecs/v$VERSION"
 
   # mimalloc, the allocator of the worlds' native memory, built from its pinned source for every runtime the package
   # carries (owner, ledger L20 / L24 / L23: one job per runtime in parallel, on GitHub's standard hosted runners), each
@@ -121,9 +136,72 @@ jobs:
       - name: The library loads and the native memory tests pass on this runtime
         run: dotnet test tests/EasyEcs.UnitTest --configuration Release --framework net10.0 --filter "FullyQualifiedName~NativeColumnsTests|FullyQualifiedName~ResizeTests"
 
+  # The packages EasyEcs.Native's generated bindings depend on (bindings/), before NuGet: a project built against the new
+  # EasyEcs.Native finds its version of them.
+  bindings:
+    runs-on: ubuntu-26.04
+    needs: tag
+    permissions:
+      contents: read
+      id-token: write # the OIDC tokens crates.io and npm exchange for publish tokens (Trusted Publishing)
+    env:
+      # set only for a first release, before Trusted Publishing can be set up on a package that exists
+      CARGO_TOKEN_SECRET: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      NPM_TOKEN_SECRET: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24 # npm 11.5+: Trusted Publishing
+          registry-url: https://registry.npmjs.org
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24'
+          cache: false
+      - name: Install Rust (stable, with clippy and rustfmt)
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+
+      - name: Stage and check the packages (tools/native/bindings.sh --check)
+        run: tools/native/bindings.sh --check
+
+      - name: crates.io login (Trusted Publishing)
+        id: crates
+        if: env.CARGO_TOKEN_SECRET == ''
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish easyecs-sys, then easyecs, to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        working-directory: artifacts/bindings/rust
+        run: |
+          for crate in easyecs-sys easyecs; do
+            if curl -sfA "EasyEcs release workflow" "https://crates.io/api/v1/crates/$crate/$VERSION" >/dev/null; then
+              echo "$crate $VERSION is on crates.io"
+            else
+              cargo publish -p "$crate" --allow-dirty # waits until the index has it: easyecs depends on easyecs-sys =$VERSION
+            fi
+          done
+
+      - name: Publish easyecs-native to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        working-directory: artifacts/bindings/node
+        run: |
+          if [ "$(npm view "easyecs-native@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then echo "easyecs-native $VERSION is on npm"; exit 0; fi
+          TAG=""
+          if [[ "$VERSION" == *-* ]]; then TAG="--tag next"; fi # a pre-release never becomes latest
+          npm publish --provenance --access public $TAG
+
+      - name: The Go module through proxy.golang.org (its tag is its release)
+        run: |
+          module=$(sed -n 's/^module //p' bindings/go/easyecs/go.mod)
+          GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "$module@v$VERSION"
+
   publish:
     runs-on: ubuntu-26.04
-    needs: [ tag, native ]
+    needs: [ tag, native, bindings ]
     permissions:
       contents: write # the GitHub release
       id-token: write # the OIDC token NuGet exchanges for a temporary API key
@@ -149,9 +227,11 @@ jobs:
           tools/native/mimalloc.sh --source # mimalloc's sources, packed for WebAssembly apps
           dotnet build src/EasyEcs.Core/EasyEcs.Core.csproj --configuration Release
           dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
+          dotnet pack src/EasyEcs.Native/EasyEcs.Native.csproj --configuration Release --output artifacts
           dotnet pack templates/EasyEcs.Templates/EasyEcs.Templates.csproj --configuration Release --output artifacts
-          ls artifacts/EasyEcs.$VERSION.nupkg artifacts/EasyEcs.Templates.$VERSION.nupkg
+          ls artifacts/EasyEcs.$VERSION.nupkg artifacts/EasyEcs.Native.$VERSION.nupkg artifacts/EasyEcs.Templates.$VERSION.nupkg
           tools/native/check-package.sh artifacts/EasyEcs.$VERSION.nupkg # mimalloc for every runtime, or no release
+          tools/native/check-package.sh artifacts/EasyEcs.Native.$VERSION.nupkg # the bindings writer and the targets
 
       - name: NuGet login (Trusted Publishing)
         id: nuget
