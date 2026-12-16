@@ -4423,6 +4423,94 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
   - **ABI 1.1**: only functions added; 1.0 hosts run unchanged.
 - [ ] **Roadmap**: N2 inside Lane 6's item.
 
+## N3: the header and the bindings (feat-n3-bindings; interop.md WP3, backlog Lane 6)
+
+New: `src/EasyEcs.Native.Bindings` (the bindings writer, a tool; packed into EasyEcs.Native's `tools/` by N5),
+`src/EasyEcs.Native/build/EasyEcs.Native.targets` (properties `EasyEcsBindings`, `EasyEcsBindingsDir`, `EasyEcsLibraryDir`,
+`EasyEcsBindingsTool`), the generated `EasyEcs.Generated.WorldBindings` (internal, the model). Generated per project:
+`c/easyecs.g.h`, `rust/easyecs-sys`, `rust/easyecs`, `node/` (index.mjs, index.d.ts, package.json), `go/` (go.mod,
+easyecs.go, easyecs.g.h). Behaviour change for N2 users: none at the ABI; the generated C# method of a query's spawn now
+names its parameters after the components (C# only, no caller). The C struct of an export is `easyecs_{name}`
+(NativeAbi's comment and smoke.c used `Position`): nothing shipped, no migration entry.
+
+- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Bindings" after "Components,
+      singletons and queries": what a build writes and where (`bin/.../easyecs/`, copied to `<publish>/easyecs/`), the
+      properties, then one short example per language over the same world (the `You write` tab: the C# exports; tabs C /
+      Rust / Node / Go with the host program, from `tests/EasyEcs.Native.Aot/smoke.*` once N6's `samples/Interop` exists):
+      - C: `#include "easyecs.g.h"`, link `-l:Name.so` (no `lib` prefix: `-l:` / `+verbatim`), `EASYECS_ABI_VERSION`;
+        the header refuses to compile where a C compiler lays a struct out otherwise (`_Static_assert`), C++ too.
+      - Rust: `easyecs = { path = ".../easyecs/rust/easyecs" }`, `EASYECS_LIB_DIR` at build, the loader's path at run time
+        (rpath, `LD_LIBRARY_PATH`); `World::create()` checks the library (`check_library`: major, minor, each size);
+        `get_x` / `set_x` / `remove_x` / `get_x_many` / `set_x_many`, `spawn_q`, `q_runs()` lending `&mut [T]` slices while
+        the world is borrowed (the borrow checker enforces N2's pointer lifetime, getters included: stricter than C);
+        `World` is `Send`, not `Sync`; dropped, it is destroyed; errors carry the status and the message.
+      - Node: `npm install .../easyecs/node` (koffi ^3.5), `EASYECS_LIB` or the published file; entities and handles are
+        BigInts; one entity's value an object (koffi's encode / decode; 64-bit fields decode as numbers while exact), arrays
+        and runs as typed arrays over raw bytes (a homogeneous struct's column a `Float32Array` etc., else a `DataView`
+        with `layouts`), runs zero-copy (`koffi.view`), valid until the next structural call; `open()` checks ABI, sizes and
+        koffi's offsets against .NET's; `index.d.ts` types it all (checked by `tsc --strict` in the smoke test).
+      - Go: `replace easyecs => .../easyecs/go`, cgo links the published library (`#cgo` lines; `CGO_LDFLAGS` adds a
+        directory); structs are Go structs checked at compile time (a constant index out of range), methods hold the
+        world's mutex (goroutines share it), each call's error is copied inside the same cgo call (the last error is per
+        OS thread; a goroutine may move between calls), `XRuns()` slices over the world's memory.
+      Pitfalls: a stale binding (`check_library` / `open()` / `CheckLibrary` refuse it), a packed struct (`Pack`: the
+      writer refuses it, no C struct says it), bytes fields (generic structs, BCL structs with private fields: spelled as
+      `uint8_t[n]`, padded to .NET's alignment), the bindings bake the publish directory (rebuild after moving it, or the
+      environment variables), names a language reserves (C: a trailing `_`; Rust: `r#`; Go: cgo's `_` prefix; clashing
+      Rust / Go type names: a `Value` suffix). The cost table: N2's InteropBenchmark plus the per-language call costs of
+      the research (Rust ~ C, Node ~45 ns, Go ~75 ns a call: interop.md), as BenchTable rows once measured in CI.
+- [ ] **api.mdx / .zh.mdx**: the build target's properties (a table), what each generated file holds; no complexity rows
+      (no runtime API); the model (`WorldBindings`) is internal.
+- [ ] **README "What's new" and the changelog (New)**: bindings for C, Rust, Node and Go written by the build, with N5.
+- [ ] **Glossary** (en + zh): binding, `-sys` crate, cgo, koffi, `_Static_assert`, rpath.
+- [ ] **Public skill**: after publishing, use the generated bindings rather than declaring functions by hand; batch first
+      (runs, arrays) from Node and Go; never keep a run's slice across a structural call.
+- [ ] **Decision records** (drafts):
+  - **The writer runs after the build, a tool reading a model the generator wrote into the assembly** (not an MSBuild
+    task, not the generator, not a tool reading attributes): a Roslyn generator cannot write files; an in-process
+    MSBuild task would load the user's assembly into MSBuild (file locks, node reuse, Visual Studio's .NET Framework
+    MSBuild); a tool reading the attributes itself would be a second reading of the exports (Exports.Read / Plan already
+    are the one). So the generator states everything it decides (the C functions from the same list as the exports,
+    the C names, each field's C type) as a constant (`WorldBindings.Model`, internal, trimmed out of the Native AOT
+    library), and the tool, in its own process (`dotnet <tool> <assembly> ...`), only measures and writes. Considered:
+    the generator writing each language's text as constants with placeholders (the generator's work on every keystroke
+    for files no IDE needs).
+  - **Sizes and offsets are the runtime's, not computed**: the tool loads the built assembly in an AssemblyLoadContext of
+    its own and measures each struct with IL `sizeof` and field addresses (a DynamicMethod skipping visibility: private
+    fields, auto-properties' backing fields, private nested types). The generator could compute C's layout, but then the
+    `_Static_assert`s would check the generator against the C compiler, not .NET against it: sequential layout has
+    exceptions (auto-layout fields, 16-byte `Int128`, `Pack`). Measured on the build machine's architecture: every target
+    the package ships is 64-bit, where x64 and arm64 lay these structs out alike.
+  - **Padding is written where C would differ**: a field no binding spells out is `uint8_t[n]` (alignment 1), so the
+    writer inserts `_padN` bytes up to the runtime's offset and size; a layout C places later than .NET (`Pack`) is
+    refused with the field named, since no portable C struct says it.
+  - **Field types**: numbers, bool, char (`uint16_t`), an enum's underlying type, pointers (`void*`), an `EntityId`
+    (`uint64_t`, as the ABI passes entities), fixed buffers and `[InlineArray]`s as arrays, structs of the assembly or with
+    only public fields as nested structs (named `easyecs_{snake}`, numbered when taken), anything else bytes (a reference
+    assembly keeps a struct's private fields as placeholders, or none: `decimal`).
+  - **C names**: every struct `easyecs_{name}` (no global `Position` a host's own may clash with), each run
+    `easyecs_{query}_run`; a run's column (and the spawn's parameter) takes its component's name, `{name}_values` where
+    `count`, `entities` or `world` would clash.
+  - **One crate pair, one module, one package per library, all named `easyecs`**: the bindings are generated per
+    project (the types differ), and a process loads one Native AOT library (interop.md), so a host has one; N5 decides
+    what is published (a crate of the fixed ABI could be, the per-type part cannot).
+  - **Rust**: `easyecs-sys` mirrors the header (bindgen's names, `#[repr(C)]`, compile-time asserts with `offset_of!`,
+    Rust 1.77), its build script links with `+verbatim` (a Native AOT library has no `lib` prefix; Windows links the
+    import library); the safe crate borrows the world mutably for every call that may change structure and for the runs,
+    so the borrow checker holds N2's pointer lifetime (stricter: getters wait too, since a run's `&mut` slices may not
+    alias a read); `Send` (calls from any thread, one at a time), not `Sync` (a `PhantomData<Cell<()>>`); method names
+    prefixed (`get_` / `set_` / `remove_` / `spawn_`), so no component's name meets `update` or `group`.
+  - **Node over koffi** (not N-API: no native build step for users; koffi 3's BigInt pointers make `koffi.view` runs
+    zero-copy): every pointer parameter is `void *`, values cross as raw bytes (typed arrays) and one entity's value
+    through koffi's encode / decode; `open()` checks koffi's layout against .NET's at load (koffi follows C's rules, so
+    the padding fields keep them equal).
+  - **Go**: a mutex per world (goroutines share pointers freely; interop.md), the error copied inside the same cgo call
+    (`easyecs_last_error` is per OS thread and a goroutine can move between two calls), Go structs instead of cgo's types
+    (cgo types are package-local), checked at compile time; runs as `unsafe.Slice` over the world's memory.
+  - **gofmt / clippy / tsc clean output**: the smoke test checks each language's own tooling over the generated files,
+    as the generated C# follows the formatter (audit-generator, "One list for every output it feeds").
+- [ ] **Roadmap**: N3 inside Lane 6's item.
+
 ## ReserveBuffers and a snapshot (research-water-steady-2000, 2026-12-16)
 
 - [ ] **`ReserveBuffers` / `DynamicBuffer<T>.FillPool`** (XML docs + their zh entries in `tools/docs/ApiDocs/zh/`,
