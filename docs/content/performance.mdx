@@ -327,7 +327,7 @@ Census.CountWounded(world, ref wounded);   // generated entry point: the job run
 A flag costs a load and a branch in every row of every system that checks it. A tag is a filter: rows without it are
 skipped 64 at a time, and adding or removing it flips a presence bit while the entity keeps its row.
 
-```csharp tab="Flag"
+```csharp tab="Flag" doccheck=alone,expect-EECS055
 public record struct Unit(int Hp, bool Stunned) : IComponent;   // regular: every system tests the flag
 
 [EcsSystem]

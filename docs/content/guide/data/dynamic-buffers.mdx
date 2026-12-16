@@ -354,7 +354,7 @@ public struct Collector : IComponent;
 public record struct Drops(int Next) : ISingletonComponent;
 
 // How many bags were sent since the start.
-public record struct Synced(int Bags) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Synced : ISingletonComponent { public int Bags; }
 ```
 
 </Accordion>
@@ -388,9 +388,9 @@ public ref struct PickupSystem
 public ref struct SyncBagsSystem
 {
     [ForEach, Changed<DynamicBuffer<Loot>>]
-    static void Sync(ref Synced synced)
+    static void Sync(ref Reduce<Synced> synced)
     {
-        synced.Bags++;
+        synced.Value.Bags++;
     }
 }
 ```

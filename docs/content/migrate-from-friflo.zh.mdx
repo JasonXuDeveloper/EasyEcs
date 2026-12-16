@@ -114,7 +114,8 @@ public struct Player : IComponent { public long AccountId; }
 public struct Npc : IComponent { public int TemplateId; }
 public struct Dead : IComponent;
 
-public struct WorldStats : ISingletonComponent
+[Accumulate, Sum]
+public partial struct WorldStats : ISingletonComponent
 {
     public int CellChanges, Deaths, NpcKills;
 }
@@ -132,12 +133,12 @@ EasyEcs：每行调一次方法；计数器是 `ref` 单例参数，每一遍只
 public ref struct AoiSystem
 {
     [ForEach, Without<Dead>]
-    static void UpdateCell(in Position p, ref AoiCell aoi, ref WorldStats stats)
+    static void UpdateCell(in Position p, ref AoiCell aoi, ref Reduce<WorldStats> stats)
     {
         int cell = (int)(p.Y * (1f / 64f)) * 64 + (int)(p.X * (1f / 64f));
         if (cell == aoi.Cell) return;
         aoi.Cell = cell;
-        stats.CellChanges++;
+        stats.Value.CellChanges++;
     }
 }
 ```
@@ -171,12 +172,12 @@ Friflo 先记下标签，循环结束后回放缓冲。EasyEcs 在决定的地�
 public ref struct DeathSystem
 {
     [ForEach, Without<Dead>]
-    static void CheckDeath(Entity entity, in Health health, ref WorldStats stats)
+    static void CheckDeath(Entity entity, in Health health, ref Reduce<WorldStats> stats)
     {
         if (health.Value > 0) return;
         entity.SetDead();
-        stats.Deaths++;
-        if (entity.HasNpc) stats.NpcKills++;
+        stats.Value.Deaths++;
+        if (entity.HasNpc) stats.Value.NpcKills++;
     }
 }
 

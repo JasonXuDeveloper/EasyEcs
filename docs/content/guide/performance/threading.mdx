@@ -111,7 +111,7 @@ schedule published by the last `AddSystem` / `RemoveSystem`, so a diagnostics en
 ```csharp
 public record struct Body(float X, float Y, float Vx, float Vy) : IComponent;
 public record struct Vitals(int Health, int Max) : IComponent;
-public record struct Alarms(int Count) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Alarms : ISingletonComponent { public int Count; }
 
 [EcsSystem]
 public ref struct MoveBodies // writes Body
@@ -128,7 +128,7 @@ public ref struct RegenerateHealth // writes Vitals
 [EcsSystem]
 public ref struct LowHealthAlarm // reads Vitals: conflicts with RegenerateHealth
 {
-    [ForEach] static void Count(in Vitals v, ref Alarms alarms) { if (v.Health < 10) alarms.Count++; }
+    [ForEach] static void Count(in Vitals v, ref Reduce<Alarms> alarms) { if (v.Health < 10) alarms.Value.Count++; }
 }
 ```
 
@@ -592,8 +592,9 @@ GPU's stream compaction.
 </Step>
 <Step>
 
-**Apply and clear** in a later system: it reads `Emitted<T>.Items` (a [dynamic buffer](/en/docs/guide/data/dynamic-buffers)),
-applies the records, and clears them, so nothing is applied twice.
+**Apply and clear** in a later system: a `[Drain]` method takes each record by `in`; the generator walks
+`Emitted<T>.Items` (a [dynamic buffer](/en/docs/guide/data/dynamic-buffers)) in order and clears it afterwards, so nothing
+is applied twice.
 
 </Step>
 </Steps>
@@ -614,12 +615,10 @@ public ref struct StrikeSystem
 [EcsSystem]
 public ref struct ApplyHitsSystem
 {
-    static void OnUpdate(World world)
+    [Drain]   // each record once, in order; the generator clears the list afterwards
+    static void Apply(in Hit hit, World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
-        foreach (ref readonly var hit in hits.AsReadOnlySpan())
-            if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
-        hits.Clear();   // applied once
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
 }
 ```

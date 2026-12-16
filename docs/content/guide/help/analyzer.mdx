@@ -131,7 +131,7 @@ EECS049, not also a cost of its parameters; an instance hook of a system is EECS
 | [EECS083](#eecs083) | Error | `[UpdateInterval]`: an interval of 1 or more, a phase 0 to n - 1, on a system | |
 | [EECS084](#eecs084) | Info | A `[ForEach]` method that destroys every entity it visits is `[Consume]` | `[Consume]` |
 | [EECS085](#eecs085) | Error | `[Consume]` goes with `[ForEach]`, without `Slices` | |
-| [EECS086](#eecs086) | Info | A singleton reset each update and accumulated row by row is a `Reduce<T>` | |
+| [EECS086](#eecs086) | Warning | A singleton reset each update and accumulated row by row is a `Reduce<T>` | |
 | [EECS087](#eecs087) | Warning | Other entities' components are read through a `Lookup<T>`, not the `World` | |
 | [EECS088](#eecs088) | Warning | Each `EntityRandom` draw of a row has a stream of its own | The next free stream |
 | [EECS089](#eecs089) | Info | Records appended row by row go through an `Emit<T>` | |
@@ -2355,12 +2355,10 @@ public ref struct Strike
 [EcsSystem, UpdateAfter<Strike>]
 public ref struct ApplyHits
 {
-    static void OnUpdate(World world)
+    [Drain]   // each record once, in order; the generator clears the list afterwards
+    static void Apply(in Hit hit, World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
-        foreach (ref readonly var hit in hits.AsReadOnlySpan())
-            if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
-        hits.Clear();   // the passes append: the reader clears
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
 }
 ```
@@ -2729,33 +2727,33 @@ public ref struct ApplyImpacts
 and a sliced one (`Slices > 1`) visits part of its rows per run: destroying them moves the rows of the other slices,
 so an event could wait many runs.
 
-```csharp tab="Reported" doccheck=expect-EECS085
+```csharp tab="Reported" doccheck=alone,expect-EECS085
 public record struct Damage(int Amount) : IComponent;              // an event entity
-public record struct DamageDealt(long Total) : ISingletonComponent;
+[Accumulate, Sum] public partial struct DamageDealt : ISingletonComponent { public long Total; }
 
 [EcsSystem]
 public ref struct CountDamage
 {
     [ForEach(Slices = 4), Consume]
-    static void Count(in Damage damage, ref DamageDealt dealt) => dealt.Total += damage.Amount;
+    static void Count(in Damage damage, ref Reduce<DamageDealt> dealt) => dealt.Value.Total += damage.Amount;
 }
 ```
 
 ```csharp tab="Fixed"
 public record struct Damage(int Amount) : IComponent;
-public record struct DamageDealt(long Total) : ISingletonComponent;
+[Accumulate, Sum] public partial struct DamageDealt : ISingletonComponent { public long Total; }
 
 [EcsSystem]
 public ref struct CountDamage
 {
     [ForEach, Consume]
-    static void Count(in Damage damage, ref DamageDealt dealt) => dealt.Total += damage.Amount;
+    static void Count(in Damage damage, ref Reduce<DamageDealt> dealt) => dealt.Value.Total += damage.Amount;
 }
 ```
 
 ## EECS086 [#eecs086]
 
-**A singleton that is reset each update and then accumulated row by row.** Suggestion (Info). No code fix.
+**A singleton accumulated row by row.** Warning. Code fix: for a total that grows across updates (declared `[Accumulate]`, or made so by the fix): the parameter as a `ref Reduce<T>`, and `T` declared `[Accumulate]`, a plain struct of numbers also `partial` with `[Sum]` and the other operations on their fields. A singleton that system code resets, and a positional record (its members are properties, which the lanes cannot fold into), have no fix.
 
 Every row of the pass writes a `ref` singleton parameter. Two things follow. The method cannot run in parallel, since
 each chunk would race on the singleton ([EECS010](#eecs010)). And its vector loop has no lane to keep the singleton in.
@@ -2812,8 +2810,9 @@ public ref struct CountCrowd
 }
 ```
 
-There is no code fix, because the reset in the other method has to go too. It is a suggestion, so it shows in the IDE
-only, at the end of a full analysis, since the reset can be in any file.
+A reset singleton has no code fix, because the reset in the other method has to go too; the rule reports it at the end
+of a full analysis, since the reset can be in any file. A total that nothing resets (a score, deaths so far) is
+reported as well, with the fix above: the pass's result is then combined into it (`[Accumulate]`).
 
 ## EECS087 [#eecs087]
 

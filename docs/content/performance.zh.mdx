@@ -306,7 +306,7 @@ Census.CountWounded(world, ref wounded);   // 生成的入口：job 跑一遍
 标志在每个检查它的系统的每一行上，都要花一次加载和一次分支。标签是过滤：没有标签的行一次跳过 64 行，加减标签只翻一个
 存在位，实体留在原行。
 
-```csharp tab="标志"
+```csharp tab="标志" doccheck=alone,expect-EECS055
 public record struct Unit(int Hp, bool Stunned) : IComponent;   // 常规：每个系统都要测这个标志
 
 [EcsSystem]
