@@ -200,11 +200,11 @@ jobs:
           artifacts/aot/EasyEcs.Aot
       - name: Publish a world as a C shared library and its bindings (EasyEcs.Native's ABI, Native AOT, warnings are errors)
         run: dotnet publish tests/EasyEcs.Native.Aot -c Release -r linux-x64 -o artifacts/native-abi
-      - name: The library exports the ABI's eleven fixed functions and its types' nineteen, nothing else of easyecs_
+      - name: The library exports the ABI's twelve fixed functions and its types' twenty, nothing else of easyecs_
         run: |
           nm -D --defined-only artifacts/native-abi/EasyEcs.Native.Aot.so | grep -o ' easyecs_[a-z_]*' | sort > artifacts/native-abi-exports.txt
           cat artifacts/native-abi-exports.txt
-          test "$(wc -l < artifacts/native-abi-exports.txt)" -eq 30
+          test "$(wc -l < artifacts/native-abi-exports.txt)" -eq 32
       - uses: actions/setup-node@v6
         with:
           node-version: 22

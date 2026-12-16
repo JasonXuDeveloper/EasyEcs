@@ -116,4 +116,25 @@ public class BindingsWriterTests
             .And.Contain("func (w *World) MoversRuns() ([]MoversRun, error) {"));
         Assert.That(go["easyecs.g.h"], Is.EqualTo(header), "the package includes the C header");
     }
+
+    [Test]
+    public void EachLanguageAddsHostSystemsOverAQuery()
+    {
+        string header = CHeader.Write(Exports);
+        Assert.That(header, Does.Contain("typedef int32_t (*easyecs_movers_system_fn)(void* user, const easyecs_movers_run* runs, int32_t count);")
+            .And.Contain("#define EASYECS_MOVERS_WRITES_NATIVE_VEL (1u << 1)"));
+        Assert.That(header.IndexOf("typedef int32_t (*easyecs_movers_system_fn)"), Is.LessThan(header.IndexOf("easyecs_movers_add_system(")), "declared before the functions");
+        var rust = RustCrates.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
+        Assert.That(rust["easyecs-sys/src/lib.rs"], Does.Contain("pub type easyecs_movers_system_fn = Option<unsafe extern \"C\" fn(user: *mut core::ffi::c_void, runs: *const easyecs_movers_run, count: i32) -> i32>;"));
+        Assert.That(rust["easyecs/src/lib.rs"], Does.Contain("F: FnMut(MoversRuns<'_>) -> Result<()> + Send + 'static,")
+            .And.Contain("std::panic::catch_unwind").And.Contain("pub const NATIVE_POS: u32 = sys::EASYECS_MOVERS_WRITES_NATIVE_POS;"));
+        var node = NodeModule.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
+        Assert.That(node["index.mjs"], Does.Contain("koffi.proto('int32_t easyecs_movers_system_fn(void * user, void * runs, int32_t count)')")
+            .And.Contain("easyecs_movers_system_fn * callback").And.Contain("addMoversSystem(name, system, { group = 0, after = null, before = null, writes = [] } = {})"));
+        Assert.That(node["index.d.ts"], Does.Contain("writes?: ('nativePos' | 'nativeVel')[]"));
+        var go = GoPackage.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
+        Assert.That(go["easyecs.go"], Does.Contain("func (w *World) AddMoversSystem(name string, group Group, after, before string, writes uint32, system func([]MoversRun) error) (System, error) {")
+            .And.Contain("static easyecs_movers_system_fn go_movers_system(void) { return (easyecs_movers_system_fn)easyecsGoMoversSystem; }"));
+        Assert.That(go["systems.go"], Does.Contain("//export easyecsGoMoversSystem").And.Contain("cgo.NewHandle"));
+    }
 }

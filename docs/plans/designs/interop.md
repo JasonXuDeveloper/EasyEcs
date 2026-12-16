@@ -140,6 +140,10 @@ experimental in .NET 10).
   in `tests/EasyEcs.Native.Aot/smoke.sh`; choices in docs-todos.md "N3". WP4 adds its functions to `Bindings.Functions`
   (the exports and every language follow) and a callback type to the writers.
 - WP4 host systems (`ForEachRuns`, schedule placement, a gate throw in a callback caught; fragmented-archetype bench).
+  Done (backlog N4): core `World.ForEachRuns` over a `ComponentSet` with its writes, schedule entries of no type;
+  NativeAbi 1.2 (`easyecs_{query}_add_system`: one callback per update with every run of an exported query, alone in
+  its stage, the gate frozen; `easyecs_world_remove_system`), in every binding from the same table;
+  `HostSystemBenchmark`; choices in docs-todos.md "N4". WP5 is optional; N5 packs the package and the tool.
 - WP5 (optional) WebAssembly npm package.
 - WP6 docs: `guide/interop.mdx` + zh, `samples/Interop`, migration, README, the public skill.
 - Order: after `native-columns.md` (pointer lifetime); WP1 -> WP2 -> WP3 minimum; CI commits separate.

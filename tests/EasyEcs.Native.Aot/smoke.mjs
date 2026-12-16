@@ -62,6 +62,29 @@ assert.deepEqual(unit.reach, { min: 0.5, max: 8 });
 assert.equal(BigInt(unit.target), ids[1]);
 assert.deepEqual(Array.from(unit.slots), [7, -8, 9]);
 
+// A host system: a function over every run of the movers, after Move, writing positions.
+let lifts = 0;
+const before = world.getPosition(ids[1])?.x ?? NaN;
+const lift = world.addMoversSystem('Lift', (runs) => {
+  lifts++;
+  for (const run of runs) for (let i = 0; i < run.count; i++) run.position[i] += 1000;
+}, { after: 'Move', writes: ['position'] });
+assert.equal(typeof lift, 'bigint');
+world.update();
+assert.equal(lifts, 1);
+assert.deepEqual(world.getPosition(ids[1]), { x: before + 1 + 1000 });
+assert.throws(() => world.addMoversSystem('Lost', () => {}, { after: 'Nowhere' }), { status: Status.InvalidArgument, message: /Nowhere/ });
+assert.throws(() => world.addMoversSystem('Wide', () => {}, { writes: /** @type {any} */ (['speed']) }), RangeError);
+
+// Its throw fails the update: an EasyEcsError naming the system, the throw as its cause; removed, it runs no more.
+const failing = world.addMoversSystem('Failing', () => { throw new TypeError('no'); });
+assert.throws(() => world.update(), (error) => error instanceof EasyEcsError && /Failing/.test(error.message) && error.cause instanceof TypeError);
+assert.equal(world.removeSystem(failing), true);
+assert.equal(world.removeSystem(failing), false);
+assert.equal(world.removeSystem(lift), true);
+world.update();
+assert.equal(lifts, 2);
+
 // A destroyed entity reads nothing; a destroyed world's handle is refused.
 assert.equal(world.destroyEntity(ids[0]), true);
 assert.equal(world.getPosition(ids[0]), null);

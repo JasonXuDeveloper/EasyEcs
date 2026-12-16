@@ -1,6 +1,8 @@
 // The Rust side of EasyEcs.Native's ABI (docs/plans/designs/interop.md WP3): drives the world of SmokeWorld.cs through the
 // generated easyecs crate (the safe wrapper over easyecs-sys). tests/EasyEcs.Native.Aot/smoke.sh rust builds and runs it.
-use easyecs::{Entity, Position, Reach, Unit, Velocity, World};
+use easyecs::{Entity, Group, MoversRun, Position, Reach, Unit, Velocity, World};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut world = World::create()?;
@@ -61,12 +63,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!((back.team, back.alive, back.health, back.reach.min, back.reach.max), (1, true, 75, 0.5, 8.0));
     assert_eq!((Entity(back.target), back.slots), (ids[1], [7, -8, 9]));
 
+    // A host system: a closure over every run of the movers, after Move, writing positions.
+    let lifts = Arc::new(AtomicUsize::new(0));
+    let counted = lifts.clone();
+    let before = world.get_position(ids[1])?.expect("alive").x;
+    let lift = world.add_movers_system("Lift", Group(0), Some("Move"), None, MoversRun::POSITION, move |runs| {
+        counted.fetch_add(1, Ordering::Relaxed);
+        for run in runs {
+            for p in run.position.iter_mut() {
+                p.x += 1000.0;
+            }
+        }
+        Ok(())
+    })?;
+    world.update()?;
+    assert_eq!(lifts.load(Ordering::Relaxed), 1);
+    assert_eq!(world.get_position(ids[1])?.map(|p| p.x), Some(before + 1.0 + 1000.0), "Move's step, then Lift's");
+    assert!(world.add_movers_system("Lost", Group(0), Some("Nowhere"), None, 0, |_| Ok(())).unwrap_err().message.contains("Nowhere"));
+
+    // Its error, or its panic, fails the update with the system's name; removed, it runs no more.
+    let failing = world.add_movers_system("Failing", Group(0), None, None, 0, |_| {
+        Err(easyecs::Error { status: easyecs::sys::EASYECS_FAILED, message: String::from("no") })
+    })?;
+    let error = world.update().unwrap_err();
+    assert!(error.message.contains("Failing"), "{error}");
+    assert!(world.remove_system(failing)?);
+    assert!(!world.remove_system(failing)?);
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let panicking = world.add_movers_system("Panicking", Group(0), None, None, 0, |_| panic!("boom"))?;
+    assert!(world.update().unwrap_err().message.contains("Panicking"));
+    std::panic::set_hook(hook);
+    assert!(world.remove_system(panicking)?);
+    assert!(world.remove_system(lift)?);
+    world.update()?;
+    assert_eq!(lifts.load(Ordering::Relaxed), 3, "the two failed updates ran Lift first");
+
     // A destroyed entity reads nothing; a world moves to another thread (Send) and is destroyed when dropped there.
     assert!(world.destroy_entity(ids[0])?);
     assert!(world.get_position(ids[0])?.is_none());
     assert!(!world.is_alive(ids[0])?);
     std::thread::spawn(move || {
-        assert_eq!(world.entity_count().unwrap(), 7);
+        assert_eq!(world.entity_count().unwrap(), 11);
     })
     .join()
     .unwrap();

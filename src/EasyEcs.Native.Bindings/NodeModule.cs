@@ -20,7 +20,8 @@ internal static class NodeModule
 
     /// <summary>A parameter's or return's type in a koffi prototype: <c>const char *</c> a string, any other pointer
     /// <c>void *</c> (a typed array, a Buffer or null), the rest as C names it.</summary>
-    private static string Prototype(string c) => c == "const char*" ? "const char *" : c.EndsWith('*') ? "void *" : c;
+    private static string Prototype(string c) =>
+        c == "const char*" ? "const char *" : c.EndsWith('*') ? "void *" : c.EndsWith("_fn") ? c + " *" : c; // a callback: koffi.pointer of its proto
 
     /// <summary>The typed array over a column of struct <paramref name="s"/>: when its fields are values of one number
     /// type with no padding, that type's array (a column of positions a Float32Array of x, y, ...); else a DataView.</summary>
@@ -96,8 +97,8 @@ internal static class NodeModule
 
             /** A failed call: its status and the library's message. */
             export class EasyEcsError extends Error {
-              constructor(status, message) {
-                super(message);
+              constructor(status, message, cause) {
+                super(message, cause === undefined ? undefined : { cause });
                 this.name = 'EasyEcsError';
                 this.status = status;
               }
@@ -126,6 +127,7 @@ internal static class NodeModule
             const fileNames = { win32: '{{Writer.FileName(model.Library, "windows")}}', darwin: '{{Writer.FileName(model.Library, "macos")}}' };
             const defaultPath = path.join({{Js(libraryDirectory)}}, fileNames[process.platform] ?? '{{Writer.FileName(model.Library, "linux")}}');
             let c = null;
+            const protos = {}; // koffi registers a named type once per process
 
             /**
              * Loads the library (EASYECS_LIB, else the file it was published as) and checks it against these bindings: the same
@@ -137,6 +139,9 @@ internal static class NodeModule
               const f = {};
 
             """);
+        // A callback's runs come as a plain pointer, viewed as the run array (koffi.view).
+        foreach (var cb in model.Callbacks)
+            text.Append($"  f.{cb.Name} = protos.{cb.Name} ??= koffi.proto('{cb.Returns} {cb.Name}({string.Join(", ", cb.Parameters.Select(p => $"{Prototype(p.Type)} {p.Name}"))})');\n");
         foreach (var f in model.Functions)
             text.Append($"  f.{f.Symbol} = lib.func('{Prototype(f.Returns)} {f.Symbol}({string.Join(", ", f.Parameters.Select(p => $"{Prototype(p.Type)} {p.Name}"))})');\n");
         text.Append($$"""
@@ -161,8 +166,22 @@ internal static class NodeModule
               return status;
             }
 
+            /** The mask of a host system's writes: each name a column of the query (`columns`). */
+            function writesOf(writes, columns, query) {
+              let mask = 0;
+              for (const name of writes) {
+                const bit = columns.indexOf(name);
+                if (bit < 0) throw new RangeError(`query ${query} has no column ${name} (${columns.join(', ')})`);
+                mask |= 1 << bit;
+              }
+              return mask;
+            }
+
             const one64 = () => new BigUint64Array(1);
 
+            """);
+        text.Append(Decoders(model));
+        text.Append("""
             /** A world of the library: calls into it come from one thread (Node's), its handle and entities are BigInts. */
             export class World {
               /** A new world, made by the library's [ExportWorld] method. */
@@ -176,6 +195,10 @@ internal static class NodeModule
               constructor(handle) {
                 /** The handle, as the C functions take it. */
                 this.handle = handle;
+                /** The host systems' registered callbacks, by system handle (unregistered when removed or destroyed). */
+                this._systems = new Map();
+                /** The first error a host system's function threw during the running update. */
+                this._failure = null;
 
             """);
         foreach (var q in model.Queries)
@@ -183,14 +206,46 @@ internal static class NodeModule
         text.Append("""
               }
 
-              /** Destroys the world: its handle turns stale. */
+              /** Destroys the world: its handle turns stale, its host systems' callbacks are released. */
               destroy() {
                 check(c.easyecs_world_destroy(this.handle));
+                for (const callback of this._systems.values()) koffi.unregister(callback);
+                this._systems.clear();
               }
 
-              /** Runs every system once. */
+              /** Runs every system once; a host system's error is thrown as the cause of the update's. */
               update() {
-                check(c.easyecs_world_update(this.handle));
+                this._ran(c.easyecs_world_update(this.handle));
+              }
+
+              /** The status of an update: a host system's own error (thrown from its function) rethrown as its cause. */
+              _ran(status) {
+                const failure = this._failure;
+                this._failure = null;
+                if (status < 0) throw new EasyEcsError(status, c.easyecs_last_error(), failure ?? undefined);
+              }
+
+              /** Takes a host system out of the schedule: true, or false when it was not there. */
+              removeSystem(system) {
+                const removed = check(c.easyecs_world_remove_system(this.handle, system)) === 1;
+                if (removed) {
+                  koffi.unregister(this._systems.get(system));
+                  this._systems.delete(system);
+                }
+                return removed;
+              }
+
+              /** A host system's callback over `decode`d runs: the function's throw kept for the update, the system failed. */
+              _register(proto, system, decode) {
+                return koffi.register((user, runs, count) => {
+                  try {
+                    system(decode(runs, count));
+                    return 0;
+                  } catch (error) {
+                    this._failure ??= error;
+                    return Status.Failed;
+                  }
+                }, koffi.pointer(proto));
               }
 
               /** The id of the group whose type is named `name` ("Default" is 0): look it up once, keep it. */
@@ -202,7 +257,7 @@ internal static class NodeModule
 
               /** Runs the systems of one group. */
               updateGroup(group) {
-                check(c.easyecs_world_update_group(this.handle, group));
+                this._ran(c.easyecs_world_update_group(this.handle, group));
               }
 
               /** How many entities are alive. */
@@ -294,23 +349,51 @@ internal static class NodeModule
             text.Append($"  /** The runs of query {q.Name}: typed arrays over the world's rows, valid until the next call that may change its structure. */\n");
             text.Append($"  {Writer.Camel(q.Name)}Runs() {{\n    for (;;) {{\n      const capacity = this.{field}.length / {stride};\n");
             text.Append($"      const count = check(c.easyecs_{q.Name}_runs(this.handle, this.{field}, capacity));\n");
-            text.Append($"      if (count <= capacity) {{\n        const runs = new Array(count);\n        for (let i = 0; i < count; i++) {{\n");
-            text.Append($"          const at = i * {stride}, n = Number(this.{field}[at]);\n");
-            text.Append($"          runs[i] = {{\n            count: n,\n            entities: n === 0 ? new BigUint64Array(0) : new BigUint64Array(koffi.view(this.{field}[at + 1], n * 8)),\n");
-            for (int k = 0; k < columns.Count; k++)
-            {
-                var (name, s) = columns[k];
-                string view = $"koffi.view(this.{field}[at + {2 + k}], n * {s.Size})";
-                text.Append(TypedArray(s) is { } typed
-                    ? $"            {name}: n === 0 ? new {typed}(0) : new {typed}({view}),\n"
-                    : $"            {name}: n === 0 ? new DataView(new ArrayBuffer(0)) : new DataView({view}),\n");
-            }
-
-            text.Append("          };\n        }\n        return runs;\n      }\n");
+            text.Append($"      if (count <= capacity) return {Writer.Camel(q.Name)}RunsOf(this.{field}, count);\n");
             text.Append($"      this.{field} = new BigUint64Array(count * {stride});\n    }}\n  }}\n\n");
+            text.Append($"  /**\n   * Adds a host system over query {q.Name}: each update of `group` (0 the default) calls `system` with every run of the query\n");
+            text.Append("   * (typed arrays over the world's rows, for that call only), after the systems added before it unless `after` / `before`\n");
+            text.Append($"   * name a system. `writes`: the columns it writes ({string.Join(", ", columns.Select(col => $"'{col.Name}'"))}), stamped when tracked. The world's structure\n");
+            text.Append("   * is frozen meanwhile; a throw fails the system, and the update throws an EasyEcsError with it as the cause. Its handle.\n   */\n");
+            text.Append($"  add{p}System(name, system, {{ group = 0, after = null, before = null, writes = [] }} = {{}}) {{\n");
+            text.Append($"    const mask = writesOf(writes, [{string.Join(", ", columns.Select(col => $"'{col.Name}'"))}], '{q.Name}');\n");
+            text.Append($"    const callback = this._register(c.{q.SystemFn}, system, (runs, count) => {Writer.Camel(q.Name)}RunsOf(count === 0 ? new BigUint64Array(0) : new BigUint64Array(koffi.view(runs, count * {stride * 8})), count));\n");
+            text.Append("    const id = one64();\n    try {\n");
+            text.Append($"      check(c.easyecs_{q.Name}_add_system(this.handle, name, group, after, before, mask, callback, null, id));\n");
+            text.Append("    } catch (error) {\n      koffi.unregister(callback);\n      throw error;\n    }\n");
+            text.Append("    this._systems.set(id[0], callback);\n    return id[0];\n  }\n\n");
         }
 
         text.Append("}\n");
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Per query, <c>{query}RunsOf(words, count)</c>: the runs of a run array (its words as a BigUint64Array: a count, then
+    /// pointers) as objects of typed arrays over the world's memory; <c>_runs</c> and a host system's callback share it.
+    /// </summary>
+    private static string Decoders(Model model)
+    {
+        var text = new StringBuilder();
+        foreach (var q in model.Queries)
+        {
+            int stride = 2 + q.Columns.Count;
+            text.Append($"/** The runs of query {q.Name} in `words` (a run array: {stride} words a run). */\n");
+            text.Append($"function {Writer.Camel(q.Name)}RunsOf(words, count) {{\n  const runs = new Array(count);\n  for (let i = 0; i < count; i++) {{\n");
+            text.Append($"    const at = i * {stride}, n = Number(words[at]);\n");
+            text.Append("    runs[i] = {\n      count: n,\n      entities: n === 0 ? new BigUint64Array(0) : new BigUint64Array(koffi.view(words[at + 1], n * 8)),\n");
+            for (int k = 0; k < q.Columns.Count; k++)
+            {
+                var (column, s) = q.Columns[k];
+                string name = Writer.Camel(column), view = $"koffi.view(words[at + {2 + k}], n * {s.Size})";
+                text.Append(TypedArray(s) is { } typed
+                    ? $"      {name}: n === 0 ? new {typed}(0) : new {typed}({view}),\n"
+                    : $"      {name}: n === 0 ? new DataView(new ArrayBuffer(0)) : new DataView({view}),\n");
+            }
+
+            text.Append("    };\n  }\n  return runs;\n}\n\n");
+        }
+
         return text.ToString();
     }
 
@@ -327,7 +410,9 @@ internal static class NodeModule
 
             export declare class EasyEcsError extends Error {
               readonly status: number;
-              constructor(status: number, message: string);
+              /** A host system's own error (what its function threw), when the update failed for it. */
+              readonly cause?: unknown;
+              constructor(status: number, message: string, cause?: unknown);
             }
 
             /** An entity: its EntityId's 8 bytes (the version in the low 32 bits, the index in the high 32). */
@@ -365,6 +450,7 @@ internal static class NodeModule
               entityCount(): number;
               isAlive(entity: Entity): boolean;
               destroyEntity(entity: Entity): boolean;
+              removeSystem(system: bigint): boolean;
 
             """);
         foreach (var x in model.Components)
@@ -385,6 +471,7 @@ internal static class NodeModule
             string p = Writer.Pascal(q.Name);
             text.Append($"  spawn{p}(count: number, values?: {{ {string.Join("; ", q.Columns.Select(col => $"{Writer.Camel(col.Name)}?: ArrayBufferView"))} }}): BigUint64Array;\n");
             text.Append($"  {Writer.Camel(q.Name)}Runs(): {p}Run[];\n");
+            text.Append($"  add{p}System(name: string, system: (runs: {p}Run[]) => void, options?: {{ group?: number; after?: string | null; before?: string | null; writes?: ({string.Join(" | ", q.Columns.Select(col => $"'{Writer.Camel(col.Name)}'"))})[] }}): bigint;\n");
         }
 
         text.Append("}\n");

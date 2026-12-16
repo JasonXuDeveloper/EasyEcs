@@ -262,6 +262,10 @@ Queries/Query.cs           QueryFilter (With/Without/WithAny/Changed/Removed, th
 Queries/QuerySlice.cs      QueryFilter.Slice: the rows of a table one slice visits (64-row words, rotated per table)
 Queries/FilterOverflow.cs  interned filter bits past 255, and FilterAnySets: the ChangedAny / RemovedAny sets
                            interned whole (a QueryFilter holds ids, no object reference)
+Queries/World.Runs.cs      World.ForEachRuns: an IForEachRun job per run of rows of a ComponentSet made at run time,
+                           with an access mask (the writes: tracked ones stamped per run; ComponentRun's Read<T> /
+                           Write<T> spans), the structure frozen while it walks; VisitRuns (IRunVisitor) and StampRun,
+                           the walk EasyEcs.Native's runs and host systems share
 ```
 
 ## Relations/
@@ -368,7 +372,9 @@ Systems/EcsSystem.cs          [EcsSystem] (a system: a ref struct of static memb
                               is removed; Systems/SystemCode.cs: ISystemCode (a system's generated Update / Create / Destroy,
                               access and cadence) and ISystemSet (one generated __EasyEcsSystems per assembly: the
                               switch over its systems' codes, registered by a module initializer, weakly held for
-                              collectible assemblies), the registry World.AddSystem<T> resolves a type through
+                              collectible assemblies), the registry World.AddSystem<T> resolves a type through;
+                              Entry.Runtime / SetOf: a system made at run time, of no type, only a name (EasyEcs.Native's
+                              host systems, added by the internal World.AddSystem(Entry))
 Systems/ForEachAttributes.cs  [ForEach] (Parallel, Slices, ChunkSize, SimdMode, MaxRows: a budget of rows per run, collected first and
                               run outside the walk: World.ForEachCollected, generated with CollectIds), [With<T>], [Without<T>], [Changed<T>],
                               [Removed<T>] ([WithAny<..>] / [ChangedAny<..>] / [RemovedAny<..>] are generated: Filters.g.cs),

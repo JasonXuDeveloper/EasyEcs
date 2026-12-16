@@ -18,7 +18,7 @@ namespace EasyEcs.Generator;
 internal static class Bindings
 {
     /// <summary>The model's format: its first line, which the writer checks.</summary>
-    public const string Format = "easyecs-bindings\t1";
+    public const string Format = "easyecs-bindings\t2";
 
     /// <summary>
     /// One C function: its return type, symbol and parameters (C types and names, as the header declares them), and the
@@ -41,7 +41,7 @@ internal static class Bindings
     /// measures), its simple name, and its fields in declaration order.</summary>
     public sealed record Shape(string Type, string Assembly, string Metadata, string Name, EquatableArray<Field> Fields);
 
-    /// <summary>The C functions: the fixed eleven of the ABI, then each planned export's.</summary>
+    /// <summary>The C functions: the fixed twelve of the ABI, then each planned export's.</summary>
     public static List<Function> Functions(IReadOnlyList<Exports.Planned> exports)
     {
         var names = Names(exports);
@@ -58,12 +58,13 @@ internal static class Bindings
             F("int32_t", "easyecs_entity_destroy", "EntityDestroy(world, entity)", ("uint64_t", "world"), ("uint64_t", "entity")),
             F("int32_t", "easyecs_entity_is_alive", "EntityIsAlive(world, entity)", ("uint64_t", "world"), ("uint64_t", "entity")),
             F("int32_t", "easyecs_size_of", "SizeOf<Layout>(name)", ("const char*", "name")),
+            F("int32_t", "easyecs_world_remove_system", "WorldRemoveSystem(world, system)", ("uint64_t", "world"), ("uint64_t", "system")),
         };
         foreach (var export in exports) functions.AddRange(Functions(export, names));
         return functions;
     }
 
-    /// <summary>The functions of one export (a component's five, a singleton's two, a query's two).</summary>
+    /// <summary>The functions of one export (a component's five, a singleton's two, a query's three).</summary>
     private static IEnumerable<Function> Functions(Exports.Planned export, Dictionary<string, string> names)
     {
         string name = export.Name, prefix = "easyecs_" + name + "_";
@@ -79,6 +80,10 @@ internal static class Bindings
                 $"QuerySpawn<{query}>(world, count, [{string.Join(", ", columns.Select(c => Code.Escape(c.Name)))}], entities, \"{prefix}spawn\")", spawn.ToArray());
             yield return F("int32_t", prefix + "runs", $"QueryRuns<{query}>(world, runs, capacity, \"{prefix}runs\")",
                 ("uint64_t", "world"), (Run(name) + "*", "runs"), ("int32_t", "capacity"));
+            yield return F("int32_t", prefix + "add_system",
+                $"HostSystemAdd<{query}>(world, name, group, after, before, writes, callback, user, system, \"{prefix}add_system\")",
+                ("uint64_t", "world"), ("const char*", "name"), ("int32_t", "group"), ("const char*", "after"), ("const char*", "before"),
+                ("uint32_t", "writes"), (SystemFn(name), "callback"), ("void*", "user"), ("uint64_t*", "system"));
             yield break;
         }
 
@@ -109,6 +114,10 @@ internal static class Bindings
 
     /// <summary>The C struct of a query's run (<c>easyecs_movers_run</c>): <see cref="Exports.Key"/> with the prefix.</summary>
     public static string Run(string query) => "easyecs_" + query + "_run";
+
+    /// <summary>The C type of a query's host system callback (<c>easyecs_movers_system_fn</c>):
+    /// <c>int32_t (*)(void* user, const easyecs_movers_run* runs, int32_t count)</c>.</summary>
+    public static string SystemFn(string query) => "easyecs_" + query + "_system_fn";
 
     /// <summary>Each exported component's and singleton's C name, by its fully qualified type.</summary>
     public static Dictionary<string, string> Names(IReadOnlyList<Exports.Planned> exports)
@@ -271,6 +280,7 @@ internal static class Bindings
     /// function	int32_t	easyecs_position_get	uint64_t world	uint64_t entity	easyecs_position* value
     /// component	position	easyecs_position          (singleton likewise)
     /// query	movers	easyecs_movers_run	position:easyecs_position	velocity:easyecs_velocity   (its columns: name and struct)
+    /// callback	int32_t	easyecs_movers_system_fn	void* user	const easyecs_movers_run* runs	int32_t count   (its host systems')
     /// struct	easyecs_position	Game	Game.Position
     /// field	&lt;X&gt;k__BackingField	x	float	0             (metadata name, C name, C type or struct or bytes, count)
     /// </code>
@@ -284,7 +294,7 @@ internal static class Bindings
         // C names: the exported types' first, then the others in order.
         var owners = Names(exports);
         var names = owners.ToDictionary(p => p.Key, p => Struct(p.Value));
-        var taken = new HashSet<string>(exports.Select(e => e.Kind == Exports.Kind.Query ? Run(e.Name) : Struct(e.Name)));
+        var taken = new HashSet<string>(exports.SelectMany(e => e.Kind == Exports.Kind.Query ? new[] { Run(e.Name), SystemFn(e.Name) } : [Struct(e.Name)]));
         var text = new StringBuilder(Format).Append('\n');
         foreach (var function in Functions(exports))
         {
@@ -296,7 +306,8 @@ internal static class Bindings
         foreach (var export in exports)
             text.Append(export.Kind switch
             {
-                Exports.Kind.Query => $"query\t{export.Name}\t{Run(export.Name)}\t{string.Join("\t", export.Types.Select((_, i) => Column(export, i, owners).Name + ":" + Column(export, i, owners).Struct))}\n",
+                Exports.Kind.Query => $"query\t{export.Name}\t{Run(export.Name)}\t{string.Join("\t", export.Types.Select((_, i) => Column(export, i, owners).Name + ":" + Column(export, i, owners).Struct))}\n"
+                                      + $"callback\tint32_t\t{SystemFn(export.Name)}\tvoid* user\tconst {Run(export.Name)}* runs\tint32_t count\n",
                 Exports.Kind.Singleton => $"singleton\t{export.Name}\t{Struct(export.Name)}\n",
                 _ => $"component\t{export.Name}\t{Struct(export.Name)}\n",
             });
