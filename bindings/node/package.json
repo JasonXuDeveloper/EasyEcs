@@ -1,0 +1,16 @@
+{
+  "name": "easyecs-native",
+  "version": "0.0.0",
+  "description": "The fixed part of EasyEcs.Native from Node (over koffi): a C# EasyEcs world published as a Native AOT library. A project's own module, easyecs-world, is written by its build and depends on this one.",
+  "license": "MIT",
+  "homepage": "https://ecs.xgamedev.net",
+  "repository": { "type": "git", "url": "git+https://github.com/JasonXuDeveloper/EasyEcs.git", "directory": "bindings/node" },
+  "keywords": ["ecs", "entity-component-system", "ffi", "koffi", "gamedev", "dotnet"],
+  "type": "module",
+  "main": "index.mjs",
+  "types": "index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.mjs" } },
+  "files": ["index.mjs", "index.d.ts"],
+  "engines": { "node": ">=18" },
+  "dependencies": { "koffi": "^3.5.0" }
+}
