@@ -214,6 +214,14 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the replayed ticks; the other systems and the main thread 0), on trees whose sample runs no pair method; base,
       core and head passed in six runs after on a quieter machine. Reproduce under load (the tile pass's buffers
       reaching a new peak only in the replay?), then fix or tie it to `research-tile-bdn-1b`.
+      Reproduction round (2026-12-16, Sonnet; scratch harness, `Steady.cs` probe with per-system and all-thread counters
+      kept outside the repo): `dotnet VoxelServer.dll --players 2000` (Release, 100-tick replay, ~34 s a run) 72 runs:
+      10 + 15 unloaded, 12 with 3 busy-loop processes beside it, 35 with 2; ONE failure (run 10 of the first unloaded
+      batch: 16,496 B in the replay, the same figure as research-voxel-pingpong's tile-state peak, no per-system line
+      then: that build had no probe), 71 runs 0 B (the probed build: 62 runs, all 0 B, so no attribution captured).
+      Load did not raise the rate (47 loaded runs, 0 failures). An earlier probe build reported a constant 2,184 B in
+      every run: that was the probe's own dictionary allocated inside the counted window, not a finding. Open: the
+      cause (a rate near 1 in 70 needs a longer run, ~1 h a 100 runs, with the probe in `Steady.Check`).
 - [x] **`research-voxel-pingpong`** closed 2026-11-18 (branch `research-voxel-pingpong`, not merged): steps 5 and 6
       kept (`voxel-rewrite.md` section 12). Causes: a Jacobi pass that does not sleep took every stepped tile as changed
       (swapped and stamped all: 101,949 block updates), fixed in core (only tiles that changed are stamped); a tile
@@ -232,6 +240,15 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       and none in the unit tests' 0 B checks of the same passes. Find whether it is a late tier-up or OSR in the run
       (the JIT's allocations) or a real allocation: run those classes with an allocation listener over the measured
       iterations.
+      Reproduction round (2026-12-16, Sonnet): NOT reproduced. A harness (scratch) built the benchmark classes in one
+      process as BDN does (`DOTNET_TC_CallCountingDelayMs=0`, 250 ms pilot, 6 warmups, 8 measured iterations of that
+      many calls) and compared `GC.GetTotalAllocatedBytes(true)` (all threads, what BDN reports) with
+      `GetAllocatedBytesForCurrentThread` around each measured iteration: TileColdStart ColdStart (4 threads, 256
+      springs, hop 1) 40 processes (0 B in all 320 iterations), the same with 3 busy-loop processes beside 25 processes
+      (0 B), TileStencil Laplacian_PingPong (4, side 32) 40 processes (0 B); plus real BDN default job, 3 rounds of both
+      rows (two finished: `-` allocated). So no sign of a JIT or other-thread allocation in the window on this machine;
+      the JIT-event listener of the harness (LISTEN=1) was not needed. The 1 B rows were seen on a busier machine; the
+      next try is BDN with `--profiler EP`-style gc events during a run on a loaded machine, an Opus decision.
 - [ ] **`research-parts-peak`** (from research-voxel-pingpong; Opus): a parallel pass of a merging job (a `Reduce<T>`,
       Emit) keeps a box per chunk (ArityGenerator's ForEachEntityChunks `_parts`), grown when the pass is cut into more
       chunks than ever: the voxel server at 2,000 players allocates 4,088 B after its warm-up in WaterFlowSystem, and in
