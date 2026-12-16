@@ -81,6 +81,37 @@ func main() {
 	back, found, _ := world.GetUnit(ids[0])
 	expect(found && back == unit, "the unit read back: %+v", back)
 
+	// A host system: a function over every run of the movers, after Move, writing positions.
+	lifts := 0
+	before, _, _ := world.GetPosition(ids[1])
+	lift := must(world.AddMoversSystem("Lift", 0, "Move", "", easyecs.MoversWritesPosition, func(runs []easyecs.MoversRun) error {
+		lifts++
+		for _, run := range runs {
+			for i := range run.Position {
+				run.Position[i].X += 1000
+			}
+		}
+		return nil
+	}))
+	must(0, world.Update())
+	after, _, _ := world.GetPosition(ids[1])
+	expect(lifts == 1 && after.X == before.X+1+1000, "Move's step, then Lift's: %v -> %v", before.X, after.X)
+	_, err = world.AddMoversSystem("Lost", 0, "Nowhere", "", 0, func([]easyecs.MoversRun) error { return nil })
+	expect(errors.As(err, &failure) && strings.Contains(failure.Message, "Nowhere"), "an unknown system to order by: %v", err)
+
+	// Its error, or its panic, fails the update with the system's name and the error as the cause.
+	refused := errors.New("no")
+	failing := must(world.AddMoversSystem("Failing", 0, "", "", 0, func([]easyecs.MoversRun) error { return refused }))
+	err = world.Update()
+	expect(errors.As(err, &failure) && strings.Contains(failure.Message, "Failing") && errors.Is(err, refused), "a failing system: %v", err)
+	expect(must(world.RemoveSystem(failing)) && !must(world.RemoveSystem(failing)), "removed once")
+	panicking := must(world.AddMoversSystem("Panicking", 0, "", "", 0, func([]easyecs.MoversRun) error { panic("boom") }))
+	err = world.Update()
+	expect(errors.As(err, &failure) && strings.Contains(failure.Message, "Panicking") && failure.Cause != nil, "a panicking system: %v", err)
+	expect(must(world.RemoveSystem(panicking)) && must(world.RemoveSystem(lift)), "removed")
+	must(0, world.Update())
+	expect(lifts == 3, "the two failed updates ran Lift first: %d", lifts)
+
 	// Goroutines share a world: its mutex serializes their calls.
 	var group sync.WaitGroup
 	for i := 0; i < 8; i++ {
