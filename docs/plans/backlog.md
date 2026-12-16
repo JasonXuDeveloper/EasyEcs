@@ -241,19 +241,28 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       What would change the verdict: a neighbors' table whose boxes hold across passes (a margin per table, or a
       refresh of only the boxes near the covered clusters), a pair method sliced as Pick was (a share of the seekers
       a tick), and Pickup / merge's churned item table (`research-pair-wide-clusters`).
-- [ ] **`research-water-steady-2000`** (from research-pair-filtered-rows; Sonnet to reproduce, Opus for the cause):
-      VoxelServer `--players 2000`: `Steady.Check` failed in two of nine runs (49,488 B allocated by WaterFlowSystem in
-      the replayed ticks; the other systems and the main thread 0), on trees whose sample runs no pair method; base,
-      core and head passed in six runs after on a quieter machine. Reproduce under load (the tile pass's buffers
-      reaching a new peak only in the replay?), then fix or tie it to `research-tile-bdn-1b`.
-      Reproduction round (2026-12-16, Sonnet; scratch harness, `Steady.cs` probe with per-system and all-thread counters
-      kept outside the repo): `dotnet VoxelServer.dll --players 2000` (Release, 100-tick replay, ~34 s a run) 72 runs:
-      10 + 15 unloaded, 12 with 3 busy-loop processes beside it, 35 with 2; ONE failure (run 10 of the first unloaded
-      batch: 16,496 B in the replay, the same figure as research-voxel-pingpong's tile-state peak, no per-system line
-      then: that build had no probe), 71 runs 0 B (the probed build: 62 runs, all 0 B, so no attribution captured).
-      Load did not raise the rate (47 loaded runs, 0 failures). An earlier probe build reported a constant 2,184 B in
-      every run: that was the probe's own dictionary allocated inside the counted window, not a finding. Open: the
-      cause (a rate near 1 in 70 needs a longer run, ~1 h a 100 runs, with the probe in `Steady.Check`).
+- [x] **`research-water-steady-2000`** closed 2026-12-16 (branch `research-alloc-cause`, not merged; commits: Samples
+      8b691201, Tests 171f0f00, Plans). Cause: the check's own snapshot. `Steady.Check` captures the world, and the
+      snapshot keeps the buffers' lists as they were while the rows written since take copies (a Jacobi chunk whose
+      water list the snapshot shares gives its buffer the list it stepped into and takes a new second buffer): up to
+      as many lists as the world held, past the server's `ReserveBuffers` (2 per chunk). Past its reserve a pool is not
+      exact: each thread keeps up to 64 lists of its own (`BufferStore<T>`: a refill or spill 32 at a time), so whether
+      the helper stepping a chunk finds a list depends on how the threads spread them, which no rehearsal settles. The
+      failing figures are lists of a chunk's water: 8,248 B a list (a `BufferStore<Fluid>` of 32 B and `Fluid[8192]`
+      of 8,216 B, taken new by `TileSteps.Enter`'s `Rent`), 16,496 = 2 and 49,488 = 6. Evidence (a probe of
+      `BufferStore<Fluid>`: lists created, free, taken new; scratch `alloccause/`): 1,972 lists made (858 x 2 reserved +
+      4 threads x 64), the least free in a round 78 to 85, none taken new in 5 runs; with the reserve cut by 50 chunks,
+      7 of 8 runs failed (24,744-65,984 B, each `fluidMisses` x 8,248 B, all in WaterFlowSystem on the helpers, the
+      main thread 0) and every round took new lists although the rehearsals had made more. Fix (sample): the check
+      reserves the buffers again after its capture, so the pools hold the server's reserve besides every list in use;
+      the least free in a round became about 1,800, 0 B and no list taken new in 20 runs and in 8 runs with the reserve
+      cut. Test: `ASnapshotsListsFitWhenTheBuffersAreReservedAgainAfterTheCapture` (4,096 Jacobi tiles, 1 thread: the
+      pool after the capture holds fewer free lists than tiles; 4,363,200 B without the second reserve, 0 B with it,
+      restored replays too). Not `_parts` (`research-parts-peak`: its 4,088 B grow before the check; WaterFlowSystem allocated 0 B in every round of the 5 probed runs, the failing ones aside). A server
+      holding a snapshot while it runs (a rollback) has the same limit: the docs to-do (docs-todos.md, "ReserveBuffers
+      and a snapshot") says so on `ReserveBuffers` / `FillPool`; making `Capture` reserve its lists was weighed and not
+      done (it would allocate a list per captured buffer at every capture of a reserved type, for rows that may never
+      be written).
 - [x] **`research-voxel-pingpong`** closed 2026-11-18 (branch `research-voxel-pingpong`, not merged): steps 5 and 6
       kept (`voxel-rewrite.md` section 12). Causes: a Jacobi pass that does not sleep took every stepped tile as changed
       (swapped and stamped all: 101,949 block updates), fixed in core (only tiles that changed are stamped); a tile
@@ -281,6 +290,20 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       rows (two finished: `-` allocated). So no sign of a JIT or other-thread allocation in the window on this machine;
       the JIT-event listener of the harness (LISTEN=1) was not needed. The 1 B rows were seen on a busier machine; the
       next try is BDN with `--profiler EP`-style gc events during a run on a loaded machine, an Opus decision.
+      Cause round (2026-12-16, Opus, branch `research-alloc-cause`): not the voxel cause (`research-water-steady-2000`:
+      lists past a reserve). Read path by path, neither row takes anything in its steady state: ColdStart is a
+      `[GaussSeidel]` pass (no second buffer, `ListsPerBuffer` 1, no tile joins or leaves after the setup, the queues
+      and the walk sized from the tables' room in `Check`, no `Reduce` / `Emit` so no `_parts`); Laplacian_PingPong is
+      a Jacobi pass whose `Swap` trades the arrays of lists it owns (no rent: no snapshot, no prefab, no clone); the
+      per-thread state (frames, blanks, query walks, the pools' own lists) is set up on every helper by `ThreadSetup`.
+      A runtime thread allocating was tested: a Tier1 compile does not run a `beforefieldinit` class's static
+      initializer on the JIT's thread (a method reading a static readonly field on a path Tier0 never took, 5 M calls
+      with `DOTNET_TC_CallCountingDelayMs=0`: 0 B on every thread, the class initialized later on the main thread).
+      BDN's EventPipeProfiler (gc-verbose) is not tried: its allocation events are sampled about every 100 KB, and 1 B
+      at 736 operations an iteration is 368-1,104 B, seen in at most about 1 % of such iterations. Open only if a row
+      shows it again: then the harness of the reproduction round (`LISTEN=1`, total against this thread per iteration
+      and the JIT's events in it) on that machine, as the next step.
+
 - [ ] **`research-parts-peak`** (from research-voxel-pingpong; Opus): a parallel pass of a merging job (a `Reduce<T>`,
       Emit) keeps a box per chunk (ArityGenerator's ForEachEntityChunks `_parts`), grown when the pass is cut into more
       chunks than ever: the voxel server at 2,000 players allocates 4,088 B after its warm-up in WaterFlowSystem, and in
