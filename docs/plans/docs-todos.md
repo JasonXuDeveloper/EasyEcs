@@ -16,7 +16,7 @@ against the code at f9faa23. What changed in the file itself:
   written only where a to-do says "new page" (`guide/pairs`, the fusion page, the views page, the lambda-pass page).
 - **Facts fixed in place:** `QueryOptions.ParallelChunkRows` is `World.ParallelChunkRows`; the analyzer range is
   EECS002-EECS123 (S1); `[IndexKey]`, `[ForEach(ChunkRows)]` and `[Archetype]` never shipped, so they get no migration
-  entry (S2, S3); EECS109 is still Info and moves with backlog Finish 2b.
+  entry (S2, S3); EECS109 became a Warning with backlog A2 (an Info with the reason when the walk cannot be a [Drain] method).
 - **Duplicates merged:** the clusters below (S1-S6) are one item each; the scattered lines point here. The two
   sections each of feat-prefetch-gate, WP5 and WP5b are now one section each (the later one moved under the earlier).
 - **Checked off:** the stale ApiDocs zh entries (c24847b), fix-zh-reference, D129's record, the `[Drain]` rename in
@@ -4243,3 +4243,24 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [ ] **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
       first): Core and Directory.Build.targets changed, so CI's demo-source hash fails until then.
 - [ ] **Roadmap:** none (C19 is a backlog item).
+
+## A2: EECS086, EECS109 and EECS055's bool reason as Warnings (feat-a2-warnings)
+
+- [ ] **Prose behind the fences A2 changed** (en + zh): `guide/basics/systems.mdx` (the intro system now takes
+      `ref Reduce<BurnTotals>`: the sentence "`ref` parameters are written" and the line that resolves the singleton once
+      per pass; the [Consume] page keeps its hand-written `Takings` under a pragma because the "generator writes" tab
+      shows a plain `ref` singleton job, to be rewritten with `Reduce<T>`'s generated job and the pragma dropped),
+      `migrate-from-friflo` ("the counters are a `ref` singleton parameter"), `ecs-principles` (`Outbox`), `saves`
+      (`Outbox`), `dynamic-buffers` (`Synced`), `threading` (`Alarms`; "Apply and clear" is now a `[Drain]` step, and
+      the table row "no Clear after the records" under Code review), `common-mistakes` (#emitted-not-cleared: the fixed
+      fence is a `[Drain]` method).
+- [ ] **A reduction needs fields, not a positional record's properties** (EECS055 "holds X in a property"): say so in
+      `guide/performance/threading.mdx#reductions` and the `[Sum]` reference (the docs' singleton records are
+      positional everywhere else); EECS086's fix offers no rewrite for a record for the same reason.
+- [ ] **analyzer.mdx / .zh.mdx**: EECS109 has no table row or section yet (part of the 29-id gap above); EECS086's
+      section got its severity and fix lines, the "Reported" tab still shows only the reset case; write the total case
+      (`[Accumulate, Sum]` struct, fix) as a tab. EECS055's table row still says Info.
+- [ ] **DocCheck's 28 baseline problems** (EECS055 / EECS103 in `guide/help/analyzer`, `guide/performance/grids`,
+      `migrate-from-*`, `vs-*`, `ecs-principles`; en + zh) were there before A2 and remain: the docs gate is not at 0
+      yet. A2 added none (its fences were converted; `performance.mdx`'s flag tab expects EECS055, `change-tracking`'s
+      status replica is `SimdMode.Off`).

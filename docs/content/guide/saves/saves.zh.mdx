@@ -116,7 +116,7 @@ long tick = restarted.Clock.Tick;                                      // 1234
 public record struct Balance(int Gold) : IComponent, ITracked;            // 要持久化；写过的余额要记下来
 public record struct Connection(Stream Socket) : IComponent;              // 只在运行时有意义，没有 Nino 格式化器
 public record struct Rates(int Interest) : ISingletonComponent;           // 每个版本自己的配置
-public record struct Outbox(int Records) : ISingletonComponent;           // 等着写进数据库的记录
+[Accumulate, Sum] public partial struct Outbox : ISingletonComponent { public int Records; }           // 等着写进数据库的记录
 
 public static class Restart
 {
@@ -131,7 +131,7 @@ public static class Restart
 public ref struct SaveBalances
 {
     [ForEach, Changed<Balance>]
-    private static void Save(ref Outbox outbox) => outbox.Records++;   // 每个变了的余额一条记录
+    private static void Save(ref Reduce<Outbox> outbox) => outbox.Value.Records++;   // 每个变了的余额一条记录
 }
 ```
 

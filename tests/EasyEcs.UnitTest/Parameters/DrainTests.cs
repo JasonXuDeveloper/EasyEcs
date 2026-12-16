@@ -68,12 +68,14 @@ public class DrainTests
         {
             ref var ledger = ref world.GetOrAddSingleton<HandLedger>();
             ref var blows = ref world.GetOrAddSingleton<Emitted<Blow>>().Items;
+#pragma warning disable EECS109 // the hand-written form is what this test applies and compares
             foreach (ref readonly var blow in blows.AsReadOnlySpan())
             {
                 ledger.Total += blow.Amount;
                 ledger.Order = ledger.Order * 31 + blow.Amount;
                 ledger.Count++;
             }
+#pragma warning restore EECS109
             blows.Clear();
         }
     }
@@ -255,17 +257,26 @@ public class DrainTests
     public async Task AValidDrainMethodIsNotReported(string source) =>
         Assert.That((await GeneratorTests.Analyze([Data + source])).Where(d => d.Id.StartsWith("EECS1") || d.Severity == DiagnosticSeverity.Error), Is.Empty);
 
-    [TestCase("[EcsSystem] public ref struct S { static void OnUpdate(World w) { ref var t = ref w.GetOrAddSingleton<Tally>(); ref var rs = ref w.GetSingleton<Emitted<Rec>>().Items; foreach (var r in rs) t.N += r.V; rs.Clear(); } }", true)]
-    [TestCase("public static class H { public static int F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; int n = 0; foreach (ref readonly var r in rs.AsReadOnlySpan()) n += r.V; rs.Clear(); return n; } }", false)]
-    public async Task AHandWrittenWalkAndClearIsReported(string source, bool fixable)
+    // A Warning when the walk could be a [Drain] method (the record, singletons taken by ref, the World, its own locals): the fix
+    // only for a foreach in a system's OnUpdate whole. An Info with the reason when the body needs more.
+    [TestCase("[EcsSystem] public ref struct S { static void OnUpdate(World w) { ref var t = ref w.GetOrAddSingleton<Tally>(); ref var rs = ref w.GetSingleton<Emitted<Rec>>().Items; foreach (var r in rs) t.N += r.V; rs.Clear(); } }", true, true)]
+    [TestCase("public static class H { public static void F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; foreach (ref readonly var r in rs.AsReadOnlySpan()) { var d = r.V * 2; w.GetSingleton<Tally>().N += d; } rs.Clear(); } }", true, false)] // a Warning, no hook to rewrite
+    [TestCase("public static class H { public static void F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; for (int i = 0; i < rs.Count; i++) w.GetSingleton<Tally>().N += rs[i].V; rs.Clear(); } }", true, false)] // an indexed for
+    [TestCase("public static class H { public static void F(World w) { foreach (var r in w.GetSingleton<Emitted<Rec>>().Items.AsReadOnlySpan()) w.GetSingleton<Tally>().N += r.V; w.GetSingleton<Emitted<Rec>>().Items.Clear(); } }", true, false)] // the expression itself
+    [TestCase("public static class H { public static int F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; int n = 0; foreach (ref readonly var r in rs.AsReadOnlySpan()) n += r.V; rs.Clear(); return n; } }", false, false)] // a local of the method
+    [TestCase("public static class H { public static void F(World w, int k) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; foreach (var r in rs) w.GetSingleton<Tally>().N += r.V * k; rs.Clear(); } }", false, false)] // a parameter
+    [TestCase("public static class H { public static void F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; foreach (var r in rs) { if (r.V < 0) break; w.GetSingleton<Tally>().N += r.V; } rs.Clear(); } }", false, false)] // leaves the loop
+    public async Task AHandWrittenWalkAndClearIsReported(string source, bool drainable, bool fixable)
     {
         var found = (await GeneratorTests.Analyze([Data + source])).Where(d => d.Id == "EECS109").ToArray();
         Assert.That(found.Select(d => d.GetMessage()), Has.Exactly(1).Items);
-        Assert.That(found[0].GetMessage(), Does.Contain("walks the records of Emitted<Rec> and clears them by hand: a [Drain] method taking 'in Rec r'"));
-        Assert.That(found[0].Severity, Is.EqualTo(DiagnosticSeverity.Info));
+        Assert.That(found[0].Severity, Is.EqualTo(drainable ? DiagnosticSeverity.Warning : DiagnosticSeverity.Info));
+        if (drainable) Assert.That(found[0].GetMessage(), Does.Contain("walks the records of Emitted<Rec> and clears them by hand: a [Drain] method taking 'in Rec "));
+        else Assert.That(found[0].GetMessage(), Does.Contain("cannot be a [Drain] method because the walk "));
         Assert.That(found[0].Properties.ContainsKey("RecordParameters"), Is.EqualTo(fixable));
     }
 
+    [TestCase("public static class H { public static void F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; for (int i = 0; i < rs.Count; i++) w.GetSingleton<Tally>().N += i; rs.Clear(); } }")] // the position is no record
     [TestCase("public static class H { public static void F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; foreach (var r in rs) { } } }")] // not cleared
     [TestCase("public static class H { public static void F(World w) { ref var rs = ref w.GetOrAddSingleton<Emitted<Rec>>().Items; rs.Clear(); foreach (var r in rs) { } } }")] // cleared before
     [TestCase("public static class H { public static void F(World w, DynamicBuffer<Rec> rs) { foreach (var r in rs) { } rs.Clear(); } }")]                                // not Emitted's

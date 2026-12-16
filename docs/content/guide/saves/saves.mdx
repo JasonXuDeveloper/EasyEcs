@@ -130,7 +130,7 @@ and loads the rows without a change tick.
 public record struct Balance(int Gold) : IComponent, ITracked;            // persists; written balances are recorded
 public record struct Connection(Stream Socket) : IComponent;              // runtime only, no Nino formatter
 public record struct Rates(int Interest) : ISingletonComponent;           // configuration of each version
-public record struct Outbox(int Records) : ISingletonComponent;           // records waiting for the database
+[Accumulate, Sum] public partial struct Outbox : ISingletonComponent { public int Records; }           // records waiting for the database
 
 public static class Restart
 {
@@ -145,7 +145,7 @@ public static class Restart
 public ref struct SaveBalances
 {
     [ForEach, Changed<Balance>]
-    private static void Save(ref Outbox outbox) => outbox.Records++;   // one record per changed balance
+    private static void Save(ref Reduce<Outbox> outbox) => outbox.Value.Records++;   // one record per changed balance
 }
 ```
 

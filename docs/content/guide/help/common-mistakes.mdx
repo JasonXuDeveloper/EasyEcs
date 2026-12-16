@@ -1065,18 +1065,17 @@ public ref struct ApplyHitsSystem
 
 Passes append to `Emitted<T>` and never clear it: that is the reader's job, since only the reader knows when the
 records are applied. Without a `Clear()` the next update applies every earlier hit again, and the list grows by one
-pass's records per update. Clear what was applied:
+pass's records per update. A `[Drain]` method applies each record in order and the generator clears the list
+afterwards ([EECS109](/en/docs/guide/help/analyzer#eecs109) suggests it for a walk and `Clear()` written by hand):
 
 ```csharp
 [EcsSystem]
 public ref struct ApplyHitsSystem
 {
-    static void OnUpdate(World world)
+    [Drain]   // each record once, in order; the generator clears the list afterwards
+    static void Apply(in Hit hit, World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
-        foreach (ref readonly var hit in hits.AsReadOnlySpan())
-            if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
-        hits.Clear();   // applied once
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
 }
 ```

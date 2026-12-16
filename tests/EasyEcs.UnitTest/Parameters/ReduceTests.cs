@@ -531,6 +531,7 @@ public partial class ReduceTests
     [EcsSystem]
     public ref struct HandWrittenTotals
     {
+#pragma warning disable EECS086 // the hand-written side of the comparison with Reduce<T>
         [ForEach]
         static void Add(in Points points, ref HandTotals totals)
         {
@@ -538,6 +539,7 @@ public partial class ReduceTests
             totals.Sum += points.Value;
             totals.Highest = Math.Max(totals.Highest, points.Value);
         }
+#pragma warning restore EECS086
     }
 
     [EcsSystem]

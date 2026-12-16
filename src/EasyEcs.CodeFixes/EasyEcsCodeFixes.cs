@@ -174,7 +174,7 @@ public sealed partial class EasyEcsCodeFixes : CodeFixProvider
                     break;
                 case "EECS086" when kind == "Accumulate" && node.FirstAncestorOrSelf<ParameterSyntax>() is { Parent.Parent: MethodDeclarationSyntax } total
                                     && diagnostic.Properties.TryGetValue("Singleton", out var singleton) && singleton != null:
-                    context.RegisterCodeFix(CodeAction.Create($"Take it as a Reduce<{singleton}>{(diagnostic.Properties.TryGetValue("Declare", out var declare) && declare == "Accumulate" ? $" and declare {singleton} [Accumulate]" : "")}",
+                    context.RegisterCodeFix(CodeAction.Create($"Take it as a Reduce<{singleton}>{(diagnostic.Properties.TryGetValue("Declare", out var declare) && declare is "Accumulate" or "AccumulateSum" ? $" and declare {singleton} [Accumulate{(declare == "AccumulateSum" ? ", Sum" : "")}]" : "")}",
                         token => Accumulated(context.Document, diagnostic, total, token), diagnostic.Id + "Accumulate"), diagnostic);
                     break;
                 case "EECS080" when kind == "EntityMethod":

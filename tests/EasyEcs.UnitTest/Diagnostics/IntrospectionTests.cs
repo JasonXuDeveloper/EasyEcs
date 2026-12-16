@@ -253,7 +253,9 @@ public class IntrospectionTests
     [EcsSystem]
     internal ref struct Tick
     {
+#pragma warning disable EECS086 // the test counts rows through a ref singleton on purpose
         [ForEach] private static void Run(ref C1 c, ref Clock clock) => clock.Tick += ++c.V;
+#pragma warning restore EECS086
     }
 
     [EcsSystem]

@@ -108,7 +108,8 @@ public static partial class EasyEcsAnalyzer
                     : $"declare {singleton.Name} [Accumulate], take it as 'ref Reduce<{singleton.Name}>' and accumulate into '{p.Name}.Value'"
                 : $"declare {singleton.Name} partial with [Accumulate, Sum]{(others.Count == 0 ? "" : " and " + string.Join(", ", others))} and take it as 'ref Reduce<{singleton.Name}>'";
             resets.Pending.Enqueue(new Pending(p, singleton, method, [p.Name, Symbols.Describe(method), singleton.Name, ops, advice], covers,
-                [p.Name, Symbols.Describe(method), singleton.Name, ops, total], reduces));
+                [p.Name, Symbols.Describe(method), singleton.Name, ops, total], reduces,
+                string.Join(",", fields.Where(f => f.Op != Parts.Op.Sum).Select(f => $"{f.Field.Name}:{f.Op}"))));
         }
 
         foreach (var (p, list, element) in Appends(method, body))
@@ -166,15 +167,19 @@ public static partial class EasyEcsAnalyzer
                     }
                     else
                     {
-                        // A total: the fix takes the parameter as a Reduce<T> and declares T [Accumulate] when T already reduces
-                        // (a Warning). A singleton that does not reduce needs its declaration rewritten by hand (partial, the
-                        // attributes, every reader of a field another pass replaced), so the advice is a suggestion (Info).
-                        var properties = pending.Reduces ? ImmutableDictionary<string, string?>.Empty.Add("Fix", "Accumulate")
-                            .Add("Singleton", singleton.Name).Add("Declare", Symbols.Accumulates(singleton) ? "" : "Accumulate")
+                        // A total (always a Warning: the hand-written form keeps the pass on one thread and out of a vector loop). The
+                        // fix takes the parameter as a Reduce<T> and declares T [Accumulate]: when T already reduces, that is the whole
+                        // fix; a plain numeric struct of one source declaration (not a record: its positional members are another
+                        // declaration's job) also becomes partial with [Accumulate, Sum] and the other operations on their fields.
+                        // Anything else needs its declaration rewritten by hand, so the message says how and no fix is offered.
+                        bool plain = !pending.Reduces && singleton is { TypeKind: TypeKind.Struct, IsRecord: false, DeclaringSyntaxReferences.Length: 1 }
+                            && singleton.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken) is StructDeclarationSyntax;
+                        var properties = pending.Reduces || plain ? ImmutableDictionary<string, string?>.Empty.Add("Fix", "Accumulate")
+                            .Add("Singleton", singleton.Name).Add("Declare", plain ? "AccumulateSum" : Symbols.Accumulates(singleton) ? "" : "Accumulate")
+                            .Add("Ops", pending.Ops)
                             : ImmutableDictionary<string, string?>.Empty;
                         context.ReportDiagnostic(Diagnostic.Create(HandWrittenTotal, p.Locations.FirstOrDefault(),
-                            pending.Reduces ? DiagnosticSeverity.Warning : DiagnosticSeverity.Info,
-                            pending.Reduces ? singleton.Locations.Where(l => l.IsInSource) : [], properties, pending.Total));
+                            pending.Reduces || plain ? singleton.Locations.Where(l => l.IsInSource) : [], properties, pending.Total));
                     }
                 }
             });
@@ -231,7 +236,7 @@ public static partial class EasyEcsAnalyzer
     /// arguments of a total's report, <paramref name="Reduces"/> when the singleton already combines with itself.
     /// </summary>
     private sealed record Pending(IParameterSymbol Parameter, INamedTypeSymbol Singleton, IMethodSymbol Method, object[] Arguments, bool Covers,
-        object[] Total, bool Reduces);
+        object[] Total, bool Reduces, string Ops);
 
     /// <summary>Whether <paramref name="type"/> combines with itself: a Reduce&lt;T&gt; of it compiles.</summary>
     private static bool Reduces(INamedTypeSymbol type) => Parts.Of(type)?.WritesReduction == true

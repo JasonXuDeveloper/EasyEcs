@@ -111,7 +111,7 @@ EECS076（[D60](/zh/docs/decisions#d60-one-diagnostic-per-mistake)）。
 | [EECS083](#eecs083) | 错误 | `[UpdateInterval]`：间隔至少为 1，相位在 0 到 n - 1 之间，用在系统上 | |
 | [EECS084](#eecs084) | 信息 | 销毁每个访问到的实体的 `[ForEach]` 方法用 `[Consume]` | `[Consume]` |
 | [EECS085](#eecs085) | 错误 | `[Consume]` 和 `[ForEach]` 一起用，不带 `Slices` | |
-| [EECS086](#eecs086) | 信息 | 每次更新重置、再逐行累加的单例用 `Reduce<T>` | |
+| [EECS086](#eecs086) | 警告 | 每次更新重置、再逐行累加的单例用 `Reduce<T>` | |
 | [EECS087](#eecs087) | 警告 | 其他实体的组件通过 `Lookup<T>` 读取，而不是 `World` | |
 | [EECS088](#eecs088) | 警告 | 一行的每次 `EntityRandom` 抽取各用一个流 | 下一个空闲的流 |
 | [EECS089](#eecs089) | 信息 | 逐行追加的记录走 `Emit<T>` | |
@@ -2194,12 +2194,10 @@ public ref struct Strike
 [EcsSystem, UpdateAfter<Strike>]
 public ref struct ApplyHits
 {
-    static void OnUpdate(World world)
+    [Drain]   // 每条记录依次处理一次；列表由生成器清空
+    static void Apply(in Hit hit, World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
-        foreach (ref readonly var hit in hits.AsReadOnlySpan())
-            if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
-        hits.Clear();   // 遍历是追加：由读的一方清空
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
 }
 ```
@@ -2544,33 +2542,33 @@ public ref struct ApplyImpacts
 `[Consume]` 在 `[ForEach]` 遍历结束时销毁它访问过的行。没有 `[ForEach]` 的方法没有遍历；分帧的方法（`Slices > 1`）每次运行只访问
 一部分行，销毁它们会挪动其他分帧的行，事件可能要等很多次运行。
 
-```csharp tab="报告" doccheck=expect-EECS085
+```csharp tab="报告" doccheck=alone,expect-EECS085
 public record struct Damage(int Amount) : IComponent;              // 一个事件实体
-public record struct DamageDealt(long Total) : ISingletonComponent;
+[Accumulate, Sum] public partial struct DamageDealt : ISingletonComponent { public long Total; }
 
 [EcsSystem]
 public ref struct CountDamage
 {
     [ForEach(Slices = 4), Consume]
-    static void Count(in Damage damage, ref DamageDealt dealt) => dealt.Total += damage.Amount;
+    static void Count(in Damage damage, ref Reduce<DamageDealt> dealt) => dealt.Value.Total += damage.Amount;
 }
 ```
 
 ```csharp tab="修正"
 public record struct Damage(int Amount) : IComponent;
-public record struct DamageDealt(long Total) : ISingletonComponent;
+[Accumulate, Sum] public partial struct DamageDealt : ISingletonComponent { public long Total; }
 
 [EcsSystem]
 public ref struct CountDamage
 {
     [ForEach, Consume]
-    static void Count(in Damage damage, ref DamageDealt dealt) => dealt.Total += damage.Amount;
+    static void Count(in Damage damage, ref Reduce<DamageDealt> dealt) => dealt.Value.Total += damage.Amount;
 }
 ```
 
 ## EECS086 [#eecs086]
 
-**每次更新都会重置、再逐行累加的单例。** 建议（信息级别）。没有代码修复。
+**逐行累加的单例。** 警告。代码修复：对一个跨更新增长的总数（声明了 `[Accumulate]`，或由修复加上）：把参数改成 `ref Reduce<T>`，并给 `T` 声明 `[Accumulate]`；纯数值的结构体还会加上 `partial`、`[Sum]` 和各字段对应的其他运算。被系统代码重置的单例，以及位置记录（它的成员是属性，向量通道无法折叠进去），没有修复。
 
 这一遍的每一行都写同一个 `ref` 单例参数，于是有两个后果。方法不能并行，因为每一块都会争用这个单例（[EECS010](#eecs010)）。
 它的向量循环也没有通道来放这个单例。[`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 参数给每一块一个自己的部分结果，
@@ -2623,7 +2621,7 @@ public ref struct CountCrowd
 }
 ```
 
-没有代码修复，因为另一个方法里的重置也得一起删掉。它是建议，只在 IDE 里显示，而且要等完整分析结束才出现，因为重置可能在任何一个文件里。
+被重置的单例没有代码修复，因为另一个方法里的重置也得一起删掉；这条规则要等完整分析结束才报告，因为重置可能在任何一个文件里。没有任何东西重置的总数（得分、累计死亡数）同样会报告，并带上面的修复：这一遍的结果会合并进它（`[Accumulate]`）。
 
 ## EECS087 [#eecs087]
 
