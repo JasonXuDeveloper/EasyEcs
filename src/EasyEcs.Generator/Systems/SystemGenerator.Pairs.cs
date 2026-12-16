@@ -114,7 +114,8 @@ public sealed partial class SystemGenerator
             for (int i = 0; i < method.Parameters.Length; i++)
                 if (pair.Cutoff.Contains($"__k{i},"))
                     sb.Append($"            ref {method.Parameters[i].Type} __k{i} = ref table.Rows<{method.Parameters[i].Type}>();\n");
-            sb.Append($"            for (int __r = 0; __r < into.Length; __r++) into[__r] = (double)({pair.Cutoff});\n");
+            // From the run's first cluster: a pass over a few clusters reads each one's rows alone.
+            sb.Append($"            for (int __r = table.First * table.ClusterSize; __r < into.Length; __r++) into[__r] = (double)({pair.Cutoff});\n");
             sb.Append("        }\n\n");
         }
 
