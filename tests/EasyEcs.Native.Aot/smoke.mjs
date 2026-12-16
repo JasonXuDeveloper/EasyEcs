@@ -2,7 +2,7 @@
 // The Node side of EasyEcs.Native's ABI (docs/plans/designs/interop.md WP3): drives the world of SmokeWorld.cs through the
 // generated module (koffi). tests/EasyEcs.Native.Aot/smoke.sh node installs and runs it.
 import assert from 'node:assert/strict';
-import { ABI_VERSION, EasyEcsError, Status, World, layouts } from 'easyecs';
+import { ABI_VERSION, EasyEcsError, Status, World, layouts } from 'easyecs-world';
 
 const world = World.create();
 assert.equal(world.entityCount(), 4);

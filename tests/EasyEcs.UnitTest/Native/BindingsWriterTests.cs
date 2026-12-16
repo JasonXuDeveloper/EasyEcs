@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using EasyEcs.Native;
 using EasyEcs.Native.Bindings;
 using NUnit.Framework;
 
@@ -11,7 +12,8 @@ namespace EasyEcs.UnitTest;
 
 // The bindings writer (src/EasyEcs.Native.Bindings, interop.md WP3) over this assembly's exports (NativeComponentExportTests'
 // attributes): the model the generator wrote into it, each type measured as the runtime lays it out, padding where C
-// would lay it out otherwise, and the files of each language. The files themselves compile and run in
+// would lay it out otherwise, and the files of each language, which declare only the exports' functions and depend on
+// the published packages of bindings/ for the fixed ones. The files themselves compile and run in
 // tests/EasyEcs.Native.Aot/smoke.sh (C, Rust, Node, Go).
 
 public struct BytesAfterAByte
@@ -103,10 +105,10 @@ public class BindingsWriterTests
             .And.Contain("EASYECS_STATIC_ASSERT(offsetof(easyecs_native_clock, dt) == 8, ")
             .And.Contain("#define EASYECS_INVALID_WORLD (-2)"));
         var rust = RustCrates.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
-        Assert.That(rust["easyecs-sys/src/lib.rs"], Does.Contain("pub fn easyecs_movers_runs(world: u64, runs: *mut easyecs_movers_run, capacity: i32) -> i32;")
-            .And.Contain("const _: () = assert!(core::mem::offset_of!(easyecs_native_clock, dt) == 8,"));
-        Assert.That(rust["easyecs/src/lib.rs"], Does.Contain("pub fn movers_runs(&mut self) -> Result<MoversRuns<'_>>")
-            .And.Contain("unsafe impl Send for World {}").And.Contain("_not_sync: PhantomData<core::cell::Cell<()>>"));
+        Assert.That(rust["easyecs-world/src/lib.rs"], Does.Contain("pub fn easyecs_movers_runs(world: u64, runs: *mut easyecs_movers_run, capacity: i32) -> i32;")
+            .And.Contain("const _: () = assert!(core::mem::offset_of!(easyecs_native_clock, dt) == 8,")
+            .And.Contain("pub fn movers_runs(&mut self) -> Result<MoversRuns<'_>>")
+            .And.Contain("unsafe impl Send for World {}").And.Contain("impl Deref for World {").And.Contain("pub use easyecs::sys::*;"));
         var node = NodeModule.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
         Assert.That(node["index.mjs"], Does.Contain("f.easyecs_native_clock_get = lib.func('int32_t easyecs_native_clock_get(uint64_t world, void * value)');")
             .And.Contain("NativeClock: { size: 16, offsets: { ticks: 0, dt: 8 } },"));
@@ -125,9 +127,9 @@ public class BindingsWriterTests
             .And.Contain("#define EASYECS_MOVERS_WRITES_NATIVE_VEL (1u << 1)"));
         Assert.That(header.IndexOf("typedef int32_t (*easyecs_movers_system_fn)"), Is.LessThan(header.IndexOf("easyecs_movers_add_system(")), "declared before the functions");
         var rust = RustCrates.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
-        Assert.That(rust["easyecs-sys/src/lib.rs"], Does.Contain("pub type easyecs_movers_system_fn = Option<unsafe extern \"C\" fn(user: *mut core::ffi::c_void, runs: *const easyecs_movers_run, count: i32) -> i32>;"));
-        Assert.That(rust["easyecs/src/lib.rs"], Does.Contain("F: FnMut(MoversRuns<'_>) -> Result<()> + Send + 'static,")
-            .And.Contain("std::panic::catch_unwind").And.Contain("pub const NATIVE_POS: u32 = sys::EASYECS_MOVERS_WRITES_NATIVE_POS;"));
+        Assert.That(rust["easyecs-world/src/lib.rs"], Does.Contain("pub type easyecs_movers_system_fn = Option<unsafe extern \"C\" fn(user: *mut core::ffi::c_void, runs: *const easyecs_movers_run, count: i32) -> i32>;"));
+        Assert.That(rust["easyecs-world/src/lib.rs"], Does.Contain("F: FnMut(MoversRuns<'_>) -> Result<()> + Send + 'static,")
+            .And.Contain("easyecs::host_status(|| system(").And.Contain("pub const NATIVE_POS: u32 = sys::EASYECS_MOVERS_WRITES_NATIVE_POS;"));
         var node = NodeModule.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
         Assert.That(node["index.mjs"], Does.Contain("koffi.proto('int32_t easyecs_movers_system_fn(void * user, void * runs, int32_t count)')")
             .And.Contain("easyecs_movers_system_fn * callback").And.Contain("addMoversSystem(name, system, { group = 0, after = null, before = null, writes = [] } = {})"));
@@ -135,6 +137,67 @@ public class BindingsWriterTests
         var go = GoPackage.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
         Assert.That(go["easyecs.go"], Does.Contain("func (w *World) AddMoversSystem(name string, group Group, after, before string, writes uint32, system func([]MoversRun) error) (System, error) {")
             .And.Contain("static easyecs_movers_system_fn go_movers_system(void) { return (easyecs_movers_system_fn)easyecsGoMoversSystem; }"));
-        Assert.That(go["systems.go"], Does.Contain("//export easyecsGoMoversSystem").And.Contain("cgo.NewHandle"));
+        Assert.That(go["systems.go"], Does.Contain("//export easyecsGoMoversSystem").And.Contain("core.HostSystemOf[MoversRun](user)"));
+    }
+
+    [Test]
+    public void EachLanguageDeclaresOnlyTheExportsAndDependsOnThePublishedPackages()
+    {
+        // The fixed functions are the model's functions of no export: every other one is easyecs_{export}_...
+        var exports = Exports.Components.Select(c => c.Name).Concat(Exports.Queries.Select(q => q.Name)).ToList();
+        Assert.That(Exports.Functions.Select(f => f.Symbol).Where(f => !exports.Any(e => f.StartsWith($"easyecs_{e}_"))), Is.EqualTo(Writer.Fixed));
+        string version = Writer.PackageVersion;
+        Assert.That(version, Does.Match(@"^\d+\.\d+\.\d+"));
+        var rust = RustCrates.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
+        var node = NodeModule.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
+        var go = GoPackage.Write(Exports, "/lib").ToDictionary(f => f.Path, f => f.Text);
+        foreach (string symbol in Writer.Fixed)
+        {
+            Assert.That(rust["easyecs-world/src/lib.rs"], Does.Not.Contain($"pub fn {symbol}("), symbol);
+            Assert.That(node["index.mjs"], Does.Not.Contain($"f.{symbol} = "), symbol);
+            Assert.That(go["easyecs.go"], Does.Not.Contain($"go_{symbol}("), symbol);
+        }
+
+        Assert.That(rust["easyecs-world/Cargo.toml"], Does.Contain($"easyecs = \"={version}\"").And.Contain("publish = false"));
+        Assert.That(node["package.json"], Does.Contain($"\"easyecs-native\": \"{version}\"").And.Contain("\"private\": true"));
+        Assert.That(go["go.mod"], Does.Contain($"require {Writer.GoModule} v{version}"));
+        Assert.That(go["easyecs.go"], Does.Contain($"static void* functions[] = {{ {string.Join(", ", Writer.Fixed.Select(f => "(void*)" + f))} }};")
+            .And.Contain($"core.Bind(unsafe.Pointer(C.easyecs_go_fixed()), {Writer.Fixed.Length})"));
+    }
+
+    [Test]
+    public void ThePublishedPackagesDeclareTheFixedFunctionsOfThisAbi()
+    {
+        // bindings/: what the generated files depend on, written by hand, held to NativeAbi here (the smoke tests run them).
+        string root = TestContext.CurrentContext.TestDirectory;
+        while (!File.Exists(Path.Combine(root, "Directory.Build.props"))) root = Path.GetDirectoryName(root)!;
+        string Read(string path) => File.ReadAllText(Path.Combine(root, "bindings", path));
+        string sys = Read("rust/easyecs-sys/src/lib.rs"), node = Read("node/index.mjs"), go = Read("go/easyecs/easyecs.go");
+        foreach (string symbol in Writer.Fixed)
+        {
+            Assert.That(sys, Does.Contain($"pub fn {symbol}("), symbol);
+            Assert.That(node, Does.Contain($"{symbol}: lib.func('"), symbol);
+        }
+
+        // Go's table: the generated package hands the addresses in Writer.Fixed's order, the module calls slot i as function i.
+        for (int i = 0; i < Writer.Fixed.Length; i++)
+        {
+            string line = go.Split('\n').Single(l => l.Contains($"easyecs_fixed[{i}]"));
+            string name = Writer.Fixed[i] == "easyecs_last_error" ? "const char* message" : "fixed_" + Writer.Fixed[i]["easyecs_".Length..] + "(";
+            Assert.That(line, Does.Contain(name), $"slot {i}: {Writer.Fixed[i]}");
+        }
+
+        Assert.That(go, Does.Contain($"easyecs_fixed_count = {Writer.Fixed.Length}"));
+        Assert.That(sys, Does.Contain($"pub const EASYECS_ABI_VERSION: u32 = 0x{NativeAbi.Version >> 16:X4}_{NativeAbi.Version & 0xFFFF:X4};"));
+        Assert.That(node, Does.Contain($"export const ABI_VERSION = 0x{NativeAbi.Version:X8};"));
+        Assert.That(go, Does.Contain($"const ABIVersion = 0x{NativeAbi.Version:X8}"));
+        foreach (var (name, value) in Writer.Statuses)
+        {
+            Assert.That(sys, Does.Contain($"pub const EASYECS_{Writer.Snake(name).ToUpperInvariant()}: i32 = {value};"));
+            Assert.That(node, Does.Contain($"{name}: {value}"));
+            Assert.That(go, Does.Contain($"Status{name}").And.Match($@"Status{name}\s+= {value}\n"));
+        }
+
+        Assert.That(File.ReadAllText(Path.Combine(root, "bindings/go/easyecs/go.mod")), Does.Contain($"module {Writer.GoModule}\n"));
     }
 }
