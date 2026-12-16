@@ -4352,3 +4352,13 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
     method of a class is reached through an UnsafeAccessor naming the class (Native AOT keeps it: `smoke.c` runs one);
     a private method of a struct cannot be (UnsafeAccessorType takes a class), EECS134 with the fix "make it internal".
 - [ ] **Roadmap**: N1 shipped inside Lane 6's item (the roadmap names the interop goal once).
+
+## ReserveBuffers and a snapshot (research-water-steady-2000, 2026-12-16)
+
+- [ ] **`ReserveBuffers` / `DynamicBuffer<T>.FillPool`** (XML docs + their zh entries in `tools/docs/ApiDocs/zh/`,
+      `guide/performance/memory` or wherever reserves are taught): "the count is exact" holds while the buffers hold
+      at most that many lists. A snapshot holds the lists it captured while the rows written since take copies, past
+      the count: past it, a thread may find no list while others keep some of their own (up to 64 each). A world that
+      keeps a snapshot while it runs reserves the buffers again after the capture (the pools then hold the count
+      besides every list in use), as VoxelServer's `Host/Steady.cs` does.
+

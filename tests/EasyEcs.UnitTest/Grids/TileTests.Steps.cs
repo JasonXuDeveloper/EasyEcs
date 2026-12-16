@@ -1122,6 +1122,72 @@ public partial class TileTests
         }
     }
 
+    /// <summary>A cell that every step raises by one: each tile changes in every pass.</summary>
+    public record struct Warmth(int V);
+
+    /// <summary>Raises every cell of a <see cref="PingPlate"/> by a Jacobi step (a second buffer per tile).</summary>
+    [EcsSystem]
+    public ref struct WarmthSystem
+    {
+        [ForEach]
+        static void Rise(ref Tile<Warmth, PingPlate> warmth)
+        {
+            warmth.ExchangeHalo();
+            foreach (var row in warmth.Rows(TileStencil.Layer))
+            {
+                var into = warmth.Write(row);
+                for (int x = 0; x < into.Length; x++) into[x] = new Warmth(warmth.At(row)[x, 0, 0].V + 1);
+            }
+        }
+    }
+
+    [Test]
+    public void ASnapshotsListsFitWhenTheBuffersAreReservedAgainAfterTheCapture()
+    {
+        // A snapshot keeps the lists of the buffers it captured while the rows written since take lists of their own: a
+        // Jacobi tile whose cells' list the snapshot shares gives its buffer the list it stepped into and takes a new
+        // second buffer, a list more per tile than the world reserved. Past its reserve a pool is not exact (each thread
+        // keeps up to 64 lists of its own, so a thread may find none while others keep some): VoxelServer's steady-state
+        // check failed about one run in 70, 2 or 6 lists of a chunk's water taken new in the replay of its parallel step.
+        // Reserving the buffers again after the capture gives the pools the reserve besides every list in use.
+        const int plates = 4_096; // well past the lists the threads may keep of their own (64 each)
+        var prefab = new Prefab().Set(new PingPlate(default)).SetBuffer<Warmth>();
+        using var warm = Make(4);       // the same types, so that the measured steps compile nothing
+        using var world = Make(plates);
+        var stepped = warm;
+        Step();
+        Step();
+        var early = warm.Capture();
+        Allocations.WarmUp(Step, 50);
+        stepped = world;
+        Step(); // every tile takes its second buffer
+        Step();
+        var snapshot = world.Capture();
+        Assert.That(BufferStore<Warmth>.Pooled, Is.LessThan(plates), "the steps after the capture need a list more per tile");
+        world.ReserveBuffers(prefab, plates);
+        Assert.That(Allocations.Of(Step), Is.Zero, "the tiles give the snapshot's lists up");
+        Assert.That(Allocations.Of(Step), Is.Zero, "the tiles take new second buffers");
+        for (int round = 0; round < 2; round++)
+        {
+            world.Restore(snapshot); // the rows written since take copies of their own
+            Assert.That(Allocations.Of(Step) + Allocations.Of(Step), Is.Zero);
+        }
+        GC.KeepAlive(early);
+
+        World Make(int count)
+        {
+            var w = new World(new WorldOptions { MaxDegreeOfParallelism = 1 });
+            w.AddSystem<WarmthSystem>();
+            w.Reserve(prefab, count);
+            w.ReserveBuffers(prefab, count);
+            for (int n = 0; n < count; n++)
+                w.Instantiate(prefab, new PingPlate(new TilePos(n % 64, 0, n / 64))).Get<DynamicBuffer<Warmth>>().SetCount(256).Fill(new Warmth(1));
+            return w;
+        }
+
+        void Step() => stepped.Update();
+    }
+
     [Test]
     public void ReserveBuffersKeepsTheSecondBufferOfASteppedTile()
     {
