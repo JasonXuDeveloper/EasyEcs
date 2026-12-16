@@ -140,7 +140,7 @@ public sealed class NativeGenerator : IIncrementalGenerator
         return sb.Append("}\n").ToString();
     }
 
-    /// <summary>The functions of one export (Exports.Suffixes), each a line calling its body in NativeExports with its C name.</summary>
+    /// <summary>The functions of one export (a component's five, a singleton's two, a query's two), each a line calling its body in NativeExports with its C name.</summary>
     private static void EmitExport(StringBuilder sb, Exports.Planned export)
     {
         string method = Pascal(export.Name);
@@ -156,6 +156,7 @@ public sealed class NativeGenerator : IIncrementalGenerator
             sb.Append("        }\n\n");
             sb.Append("        public static global::EasyEcs.EntityId Create(global::EasyEcs.World world, global::System.ReadOnlySpan<nint> values, int row) =>\n");
             sb.Append($"            world.CreateEntity({string.Join(", ", export.Types.Select((t, i) => $"global::EasyEcs.Native.NativeExports.Row<{t}>(values[{i}], row)"))}).Id;\n");
+            sb.Append($"\n        public static void Reserve(global::EasyEcs.World world, int count) => world.Reserve<{string.Join(", ", export.Types)}>(count);\n");
             sb.Append("    }\n\n");
             string values = string.Join(", ", Enumerable.Range(1, n).Select(i => $"values{i}"));
             Export(sb, export.Name, "spawn", $"int {method}Spawn(ulong world, int count, {string.Join(", ", Enumerable.Range(1, n).Select(i => $"nint values{i}"))}, nint entities)",
