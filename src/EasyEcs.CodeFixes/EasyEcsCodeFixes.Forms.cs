@@ -120,8 +120,10 @@ public sealed partial class EasyEcsCodeFixes
             ? reduce
             : SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, (IdentifierNameSyntax)original, SyntaxFactory.IdentifierName("Value")));
 
-        var declared = diagnostic.Properties.TryGetValue("Declare", out var declare) && declare == "Accumulate"
+        var declared = diagnostic.Properties.TryGetValue("Declare", out var declare) && declare is "Accumulate" or "AccumulateSum"
             ? diagnostic.AdditionalLocations.FirstOrDefault() : null;
+        bool sums = declare == "AccumulateSum";
+        diagnostic.Properties.TryGetValue("Ops", out var ops);
         var tree = declared?.SourceTree;
         if (declared == null || tree == null) return solution.WithDocumentSyntaxRoot(document.Id, root.ReplaceNode(method, updated));
         if (tree == root.SyntaxTree)
@@ -129,27 +131,57 @@ public sealed partial class EasyEcsCodeFixes
             var type = root.FindNode(declared.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<TypeDeclarationSyntax>();
             if (type == null) return solution;
             return solution.WithDocumentSyntaxRoot(document.Id, root.ReplaceNodes(new SyntaxNode[] { method, type },
-                (original, rewritten) => original == method ? updated : WithAccumulate((TypeDeclarationSyntax)rewritten)));
+                (original, rewritten) => original == method ? updated : WithAccumulate((TypeDeclarationSyntax)rewritten, sums, ops)));
         }
 
         solution = solution.WithDocumentSyntaxRoot(document.Id, root.ReplaceNode(method, updated));
         if (solution.GetDocument(tree) is not { } other || await other.GetSyntaxRootAsync(token).ConfigureAwait(false) is not { } otherRoot
             || otherRoot.FindNode(declared.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration)
             return solution;
-        return solution.WithDocumentSyntaxRoot(other.Id, otherRoot.ReplaceNode(declaration, WithAccumulate(declaration)));
+        return solution.WithDocumentSyntaxRoot(other.Id, otherRoot.ReplaceNode(declaration, WithAccumulate(declaration, sums, ops)));
     }
 
-    /// <summary><paramref name="type"/> with <c>[Accumulate]</c> first in its first attribute list (a list of its own when it has none).</summary>
-    private static TypeDeclarationSyntax WithAccumulate(TypeDeclarationSyntax type)
+    /// <summary>
+    /// <paramref name="type"/> with <c>[Accumulate]</c> first in its first attribute list (a list of its own when it has none).
+    /// For <paramref name="sums"/> (a plain numeric struct) it also gets <c>[Sum]</c> beside it, <c>partial</c>, and on each member
+    /// of <paramref name="ops"/> ("Name:Op,...") the attribute of its operation: the struct's [Sum] is every other field's.
+    /// </summary>
+    private static TypeDeclarationSyntax WithAccumulate(TypeDeclarationSyntax type, bool sums = false, string? ops = null)
     {
-        var attribute = SyntaxFactory.Attribute(SyntaxFactory.IdentifierName("Accumulate"));
+        if (sums)
+        {
+            if (!type.Modifiers.Any(SyntaxKind.PartialKeyword))
+                type = type.WithModifiers(type.Modifiers.Add(SyntaxFactory.Token(SyntaxKind.PartialKeyword).WithTrailingTrivia(SyntaxFactory.Space)));
+            foreach (var entry in (ops ?? "").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = entry.Split(':');
+                var member = type.Members.FirstOrDefault(m => m switch
+                {
+                    FieldDeclarationSyntax f => f.Declaration.Variables.Any(v => v.Identifier.ValueText == parts[0]),
+                    PropertyDeclarationSyntax pr => pr.Identifier.ValueText == parts[0],
+                    _ => false,
+                });
+                if (member == null) continue;
+                var attribute = SyntaxFactory.Attribute(SyntaxFactory.IdentifierName(parts[1]));
+                // The new list takes the member's indentation; the member (its own first list included) follows on the same line.
+                var lead = member.GetLeadingTrivia();
+                var list = SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attribute)).WithLeadingTrivia(lead).WithTrailingTrivia(SyntaxFactory.Space);
+                var lists = member.AttributeLists.Count == 0 ? member.AttributeLists
+                    : member.AttributeLists.Replace(member.AttributeLists[0], member.AttributeLists[0].WithLeadingTrivia(SyntaxFactory.TriviaList()));
+                type = type.ReplaceNode(member, member.WithLeadingTrivia(SyntaxFactory.TriviaList()).WithAttributeLists(lists.Insert(0, list)));
+            }
+        }
+
+        var attributes = sums
+            ? new[] { SyntaxFactory.Attribute(SyntaxFactory.IdentifierName("Accumulate")), SyntaxFactory.Attribute(SyntaxFactory.IdentifierName("Sum")) }
+            : new[] { SyntaxFactory.Attribute(SyntaxFactory.IdentifierName("Accumulate")) };
         if (type.AttributeLists.Count > 0)
-            return type.WithAttributeLists(type.AttributeLists.Replace(type.AttributeLists[0], type.AttributeLists[0].WithAttributes(type.AttributeLists[0].Attributes.Insert(0, attribute))));
+            return type.WithAttributeLists(type.AttributeLists.Replace(type.AttributeLists[0], type.AttributeLists[0].WithAttributes(type.AttributeLists[0].Attributes.InsertRange(0, attributes))));
         var leading = type.GetLeadingTrivia();
         var indent = leading.Where(t => t.IsKind(SyntaxKind.WhitespaceTrivia)).LastOrDefault();
-        var list = SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attribute)).WithLeadingTrivia(leading)
+        var attributeList = SyntaxFactory.AttributeList(SyntaxFactory.SeparatedList(attributes)).WithLeadingTrivia(leading)
             .WithTrailingTrivia(SyntaxFactory.EndOfLine("\n"));
-        return type.WithoutLeadingTrivia().WithLeadingTrivia(indent).WithAttributeLists(SyntaxFactory.SingletonList(list));
+        return type.WithoutLeadingTrivia().WithLeadingTrivia(indent).WithAttributeLists(SyntaxFactory.SingletonList(attributeList));
     }
 
     /// <summary>
