@@ -11,7 +11,7 @@ When you add, rename or delete a file here, update its line
 (`tools/agents.sh --check`, run by CI and `verify`, fails on a file missing from it).
 
 `EasyEcs.Benchmark` sits in folders named as Core's (`Grids/`, `OrderedTables/`, ...) plus `Generator/` (the generators' own
-cost); `Locality/` is the linked phase 0 prototypes. What other projects reach by path stays at the root (BattleServer.cs,
+cost) and `Native/` (EasyEcs.Native); `Locality/` is the linked phase 0 prototypes. What other projects reach by path stays at the root (BattleServer.cs,
 GeneratorCorpus.cs, WorldSimulation.cs, BenchmarkConfig.cs: the unit tests, the AOT check, `EasyEcs.Comparison` and the
 VoxelServer benchmark link them), with the harness (Program.cs, IsaColumn.cs, PageFaultDiagnoser.cs) and the benchmarks of
 the machine (RooflineBenchmark.cs). Every file keeps the namespace `EasyEcs.Benchmark` (`EasyEcs.Benchmark.csproj.DotSettings`
@@ -166,6 +166,15 @@ Lookups/PrefetchFormsBenchmark.cs  ProbePrefetch: index probes, unique and share
                                    ChaseFormsPrefetch: buffer chases and a fused walk; IdListPrefetch:
                                    DestroyEntities of random ids; each with the gate Auto / Off / On
                                    (EASYECS_BENCH_GATES=auto for a base / head run; PrefetchGate)
+```
+
+## Native/
+
+```
+Native/InteropBenchmark.cs  EasyEcs.Native's C ABI through function pointers to the generated exports: the update
+                            through easyecs_world_update against World.Update, a call per entity (get / set), the bulk
+                            copies by ids, the runs alone and with the host's own Move over their pointers, spawn from
+                            arrays against CreateEntity per row, 1,000 and 100,000 movers
 ```
 
 ## OrderedTables/
