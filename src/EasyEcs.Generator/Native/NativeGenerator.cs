@@ -59,9 +59,10 @@ public sealed class NativeGenerator : IIncrementalGenerator
             if (pair.Left.Left is { } m)
                 spc.AddSource("EasyEcs.WorldExports.g.cs", SourceText.From(Code.Aliased(Emit(m, pair.Left.Right), pair.Right), Encoding.UTF8));
         });
-        context.RegisterSourceOutput(exported.Combine(model), static (spc, pair) =>
+        context.RegisterSourceOutput(exported.Combine(model).Combine(Code.Reserved(context)), static (spc, pair) =>
         {
-            if (pair.Left is { } m) spc.AddSource("EasyEcs.WorldBindings.g.cs", SourceText.From(EmitModel(m, pair.Right), Encoding.UTF8));
+            if (pair.Left.Left is { } m)
+                spc.AddSource("EasyEcs.WorldBindings.g.cs", SourceText.From(Code.Aliased(EmitModel(m, pair.Left.Right), pair.Right), Encoding.UTF8));
         });
     }
 
@@ -152,7 +153,7 @@ public sealed class NativeGenerator : IIncrementalGenerator
     private static string EmitModel(ExportWorldModel m, string model) =>
         Code.Header + "namespace EasyEcs.Generated;\n\n"
                     + $"/// <summary>The exports of the world <c>{m.Display}</c> makes, as EasyEcs.Native's bindings writer reads them (easyecs.g.h, the Rust, Node and Go bindings).</summary>\n"
-                    + $"{Code.GeneratedCode(Symbols.GeneratorName)}\ninternal static class WorldBindings\n{{\n"
+                    + "internal static class WorldBindings\n{\n"
                     + $"    internal const string Model = {Code.Literal(model)};\n}}\n";
 
     /// <summary>A query's types: its columns in order, and the creation of one entity from row <c>row</c> of each array.</summary>
