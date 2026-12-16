@@ -1103,6 +1103,7 @@ internal sealed class PairState(NativeColumns native)
         }
 
         list.Synced = a.Rekeyed;
+        list.Extended = false;
         if (few)
         {
             DrawFew(list);
@@ -1287,6 +1288,7 @@ internal sealed class PairState(NativeColumns native)
 
         list.Synced = a.Rekeyed;
         list.Draws++;
+        list.Extended = true;
         Extends++;
         return true;
     }
@@ -1319,8 +1321,12 @@ internal sealed class PairState(NativeColumns native)
             else
             {
                 Walk(a, i, r, other.Cells, false, false, range, grid.Count0, ref found);
-                for (int w = 0; w < other.WideCount; w++)
+                // The wide boxes by their sides on the grid's axes, read in order (Meets' own test of those axes: a few
+                // compares each where Meets reads both tables' boxes at their clusters), then every axis for those met.
+                var sides = other.WideSides;
+                for (int w = 0, wides = other.WideCount; w < wides; w++)
                 {
+                    if (!(l0 <= sides[4 * w + 1]) | !(sides[4 * w] <= h0) | !(l1 <= sides[4 * w + 3]) | !(sides[4 * w + 2] <= h1)) continue;
                     int j = other.Wide[w];
                     if (Meets(a, i, r, b, j, axes)) Add(ref found, i, j);
                 }
@@ -1595,8 +1601,14 @@ internal sealed class PairState(NativeColumns native)
         int cells = grid.Count0 * grid.Count1;
         var boxes = into.Cells;
         boxes.Reserve(nb, cells);
-        if (into.Wide.Length < nb) into.Wide = new int[boxes.Cells.Length]; // warm-up only
+        if (into.Wide.Length < nb)
+        {
+            into.Wide = new int[boxes.Cells.Length]; // warm-up only
+            into.WideSides = new float[4 * boxes.Cells.Length];
+        }
+
         int[] cellsB = boxes.Cells, wides = into.Wide;
+        var sides = into.WideSides;
 
         // The boxes into their cells, the wide ones (and those with an infinite side) apart.
         int wide = 0;
@@ -1606,7 +1618,14 @@ internal sealed class PairState(NativeColumns native)
             float l0 = b.Low[g0 * cb + j], h0 = b.High[g0 * cb + j], l1 = b.Low[g1 * cb + j], h1 = b.High[g1 * cb + j];
             cellsB[j] = -1;
             if (!(l0 <= h0)) continue; // an inverted box holds no row
-            if (!(h0 - l0 <= wide0) || !(h1 - l1 <= wide1)) wides[wide++] = j; // NaN, infinite or wide
+            if (!(h0 - l0 <= wide0) || !(h1 - l1 <= wide1)) // NaN, infinite or wide
+            {
+                sides[4 * wide] = l0;
+                sides[4 * wide + 1] = h0;
+                sides[4 * wide + 2] = l1;
+                sides[4 * wide + 3] = h1;
+                wides[wide++] = j;
+            }
             else
             {
                 reach0 = Math.Max(reach0, h0 - l0);
@@ -1637,6 +1656,9 @@ internal sealed class PairState(NativeColumns native)
         public BoxGrid Box;
         public readonly CellBoxes Cells = new();
         public int[] Wide = new int[64];
+
+        /// <summary>The sides of each wide box on the grid's axes, side by side (low and high on the first, then the second).</summary>
+        public float[] WideSides = new float[4 * 64];
         public int WideCount, First, Second, Builds = -1;
         public float Wide0, Wide1, Reach0, Reach1;
         public bool Flat;
@@ -1897,6 +1919,10 @@ internal sealed class PairState(NativeColumns native)
 
         if (mode == ListMode.Auto)
         {
+            // A list extended since its draw keeps the ranges: its clusters follow the filter from pass to pass, so lists
+            // built now would be built again at its next extension, and their estimate (O(the clusters it covers)) cost a
+            // pass over a filter passing few rows more than its pairs (PairFilterBenchmark at 40,000 hunters: 41 us).
+            if (list.Extended) return false;
             if (list.EstimatedDraw != list.Draws) Estimate<T, TOrder>(list, bit, skin);
             // Per pass: the ranges' steps against the list's entries, its build (a test per candidate) spread over the
             // passes the last one held, and the check of both tables' rows.
@@ -2313,9 +2339,10 @@ internal sealed class PairState(NativeColumns native)
         /// <summary>
         /// Drawn a few clusters at a time (<see cref="PairState.DrawFew"/>): each covered cluster's ranges where
         /// <see cref="Starts"/> says, the others' empty, the first <see cref="Used"/> of <see cref="Ranges"/> taken; so
-        /// clusters are added without a draw (<see cref="PairState.Extend"/>).
+        /// clusters are added without a draw (<see cref="PairState.Extend"/>), which sets <see cref="Extended"/> until the next
+        /// draw.
         /// </summary>
-        public bool Incremental;
+        public bool Incremental, Extended;
         public int Used;
 
         /// <summary>The clusters of the table kept one by one that this list read (<see cref="Clusters.Rekeyed"/>).</summary>
