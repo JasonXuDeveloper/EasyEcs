@@ -28,8 +28,8 @@ public sealed partial class World
     /// <summary>
     /// Keep every table holding <typeparamref name="T"/> (those there now and those to come) in the order of
     /// <typeparamref name="TOrder"/>'s key, its boxes over <paramref name="axes"/> axes of its point: what the setup of
-    /// a generated pair method calls for the component it compares positions of (the key the Morton code of the
-    /// position, <paramref name="cell"/> the cutoff). The rows are sorted at the next update, then every
+    /// a generated pair method calls for the component it compares positions of (the key the Hilbert code of the
+    /// position over two axes, its Morton code over one or three, <paramref name="cell"/> half the cutoff). The rows are sorted at the next update, then every
     /// <paramref name="interval"/> updates, and at an update where the rows that joined or moved into removed ones'
     /// places since the sort cost the pair passes more than a sort would; between sorts a row may move <paramref name="margin"/> and stay inside its
     /// cluster's box. A cluster holds <paramref name="clusterSize"/> rows: 0 for the machine's vector of floats (8 where
