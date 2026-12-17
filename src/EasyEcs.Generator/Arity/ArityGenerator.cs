@@ -1762,7 +1762,10 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                                 if (chunks == _starts.Length)
                                 {
-                                    int grown = Math.Max(TJob.Merges ? 8 : world.ChunkCapacity, chunks * 2); // room for the most chunks a cost can ask for
+                                    // Room for the most chunks a cost can ask for, or the tables' room can hold: a world
+                                    // that reserved its peak never grows them in a pass (World.ChunkRoom).
+                                    int room = World.ChunkRoom(archetypes, TJob.Merges, stamps, TJob.RowBytes, chunkSize);
+                                    int grown = Math.Max(Math.Max(TJob.Merges ? 8 : world.ChunkCapacity, room), chunks * 2);
                                     Array.Resize(ref _tables, grown);
                                     Array.Resize(ref _filters, grown);
                                     Array.Resize(ref _starts, grown);
@@ -1818,7 +1821,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         Array.Clear(_tables, 0, _cut);
                         Array.Clear(_filters, 0, _cut);
                         if (TJob.Merges && RuntimeHelpers.IsReferenceOrContainsReferences<TJob>()) // the copies hold the job's references
-                            for (int i = 0; i < _parts.Length; i++) _parts[i].Job = default;
+                            for (int i = 0; i < _cut; i++) _parts[i].Job = default; // only the last cut's chunks wrote theirs
                         Job = default;
                         _world = null;
                     }
