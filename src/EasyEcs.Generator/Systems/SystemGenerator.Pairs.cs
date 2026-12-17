@@ -90,7 +90,9 @@ public sealed partial class SystemGenerator
 
         sb.Append($"    internal readonly struct {method.Name}Order{number} : global::EasyEcs.IRowOrder<{t}>\n    {{\n");
         sb.Append("        public static int KeyBytes => 8;\n\n");
-        sb.Append($"        public static ulong Key(in {t} row, float cell) => global::EasyEcs.RowKeys.Morton(Point(row), {System.Math.Max(1, axes.Length)}, cell);\n\n");
+        // Two axes: the Hilbert curve (no jump across the map between neighboring keys); one or three: Morton's order.
+        string key = axes.Length == 2 ? "Hilbert(Point(row), cell)" : $"Morton(Point(row), {System.Math.Max(1, axes.Length)}, cell)";
+        sb.Append($"        public static ulong Key(in {t} row, float cell) => global::EasyEcs.RowKeys.{key};\n\n");
         sb.Append($"        public static global::System.Numerics.Vector3 Point(in {t} row) => {point};\n    }}\n\n");
 
         // A parallel pass copies the job into each chunk's thread: no ref fields (JobField gives SingletonRefs).
