@@ -258,7 +258,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the least free in a round became about 1,800, 0 B and no list taken new in 20 runs and in 8 runs with the reserve
       cut. Test: `ASnapshotsListsFitWhenTheBuffersAreReservedAgainAfterTheCapture` (4,096 Jacobi tiles, 1 thread: the
       pool after the capture holds fewer free lists than tiles; 4,363,200 B without the second reserve, 0 B with it,
-      restored replays too). Not `_parts` (`research-parts-peak`: its 4,088 B grow before the check; WaterFlowSystem allocated 0 B in every round of the 5 probed runs, the failing ones aside). A server
+      restored replays too). Not `_parts` (`research-parts-peak`, fixed since: its 4,088 B grew before the check; WaterFlowSystem allocated 0 B in every round of the 5 probed runs, the failing ones aside). A server
       holding a snapshot while it runs (a rollback) has the same limit: the docs to-do (docs-todos.md, "ReserveBuffers
       and a snapshot") says so on `ReserveBuffers` / `FillPool`; making `Capture` reserve its lists was weighed and not
       done (it would allocate a list per captured buffer at every capture of a reserved type, for rows that may never
@@ -328,11 +328,31 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       pass) .NET 10 305.1 against 307.4 µs (medians of 6 rounds, about 2 µs a wake of parked helpers), .NET 11 306.2
       against 306.2 (4 rounds). Keeping the slim event on .NET 10 alone: owner-review.md. Docs pass: D128 gains this
       case (docs-todos).
-- [ ] **`research-parts-peak`** (from research-voxel-pingpong; Opus): a parallel pass of a merging job (a `Reduce<T>`,
-      Emit) keeps a box per chunk (ArityGenerator's ForEachEntityChunks `_parts`), grown when the pass is cut into more
-      chunks than ever: the voxel server at 2,000 players allocates 4,088 B after its warm-up in WaterFlowSystem, and in
-      FloatSystem and SendEntitiesSystem, as the loaded chunks reach a new peak. Size the boxes from the tables' room (as
-      the tile step's row sets, 73a56430) or the reserve, so a world that reserved its peak allocates nothing.
+- [x] **`research-parts-peak`** closed 2026-12-17 (branch `research-parts-peak`): cause: a parallel pass's chunk
+      slots (ArityGenerator's ForEach*Chunks: tables, filters, bounds and, for a job that merges, a box per chunk holding
+      its copy) grew to twice the chunks of the cut that outgrew them, so a pass cut into more chunks than ever (more
+      rows: the loaded chunks' new peak) allocated after its warm-up although the world had reserved that peak. Fix:
+      `World.ChunkRoom`, the most chunks a cut can give while the tables keep their room (ceil(capacity / the smallest
+      chunk size) per table; cut by count, also at most its 64 chunks, or rows over MaxChunkSize, plus four per table),
+      taken whenever the slots grow, in a NoInlining `Grow` out of the cut's loop; Release clears the last cut's copies
+      only. A pass cut by cost without ChunkSize keeps `ChunkCapacity`. Test:
+      `AllocationTests.AParallelReductionReachingAReservedPeakDoesNotAllocate` (fixed chunks 20 then 400: 54,240 B
+      before, 0 B after; cut by count 3 then 25: 2,928 B before, 0 B after; .NET 10 and 11). Voxel server at 2,000
+      players, after the warm-up: WaterFlowSystem 4,088 -> 0 B, FloatSystem 2,296 -> 0 B, SendEntitiesSystem 343,864 ->
+      342,720 B (its boxes; the rest is `research-voxel-late-allocs`), the output identical. A/B (BenchmarkDotNet, base
+      536fbdbd, interleaved): ParallelPassBenchmark, ReduceBenchmark's parallel rows and EmitBenchmark's parallel and
+      serial rows, 4 rounds with the growth in the loop, then ReduceBenchmark's Sum rows and EmitBenchmark's
+      EmitParallel / EmitSerial 3 rounds of base, that form and the final one rotated: no row slower in every round past
+      max(3%, the base's spread), 0 B. The 100,000-row light reductions (5 µs, 13 chunks) swung 0.83-1.58x either way
+      on both forms, as the unchanged serial rows did. Left: the pair passes' copies (`Pairs.cs`' PairChunks and
+      `PairHalves`, a `TJob[]` grown to the chunks of a run) grow the same way, bounded by about 64 chunks per run
+      of a pair of tables (cut by count), not sized from the room.
+- [ ] **`research-voxel-late-allocs`** (from research-parts-peak; Opus): the voxel server at 2,000 players still
+      allocates 818,208 B in the 900 ticks after its warm-up (SendEntitiesSystem 342,720 B, FireSystem 96,352,
+      AoiDespawnSystem 66,672, ZombieDeathSystem 66,328, DigSystem 43,976, ZombieChaseSystem 41,752, ChunkSaveSystem
+      41,608, ...), while its replay check (`Host/Steady.cs`) shows 0 B. Find each system's cause (an allocation trace of
+      the late ticks; SendEntitiesSystem's is likely the Emit<T> lists of `EmitPool` growing with the records per chunk,
+      not measured) and say which are new peaks a reserve could cover and which are not.
 - [ ] **`docs-grids-red-black`** (docs pass; from research-voxel-pingpong): `guide/performance/grids.mdx` (+ zh)
       still teaches red-black ordering by hand (`Red` / `Black` tags, two systems) and says plain Gauss-Seidel is not
       parallel; `[GaussSeidel]` does it (colors from the keys, sweeps in place, sleeping tiles): rewrite the bullet

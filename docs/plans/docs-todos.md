@@ -4687,3 +4687,10 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       keeps a snapshot while it runs reserves the buffers again after the capture (the pools then hold the count
       besides every list in use), as VoxelServer's `Host/Steady.cs` does.
 
+
+## Parallel passes and the reserve (research-parts-peak, 2026-12-17)
+
+- [ ] **`guide/basics/prefabs`** (+ zh), "How to use it fast", the row "Index keys, free ids and the retired table
+      growing while the world climbs to its peak": a parallel pass's chunk slots (a `Reduce<T>` or `Emit<T>` pass's
+      copy of its job per chunk) are sized from the tables' room too (`World.ChunkRoom`), so one reserve of the peak
+      covers them; and `guide/performance/threading#reductions` where it says the copies are kept per chunk.
