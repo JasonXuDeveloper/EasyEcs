@@ -104,6 +104,36 @@ public sealed partial class World
             ? (int)Math.Min((chunkSize + 63L) & ~63L, int.MaxValue & ~63)
             : MergedChunkRows(VisitedRows(tables, slices), stamps, rowBytes);
 
+    /// <summary>
+    /// The chunk slots a pass over <paramref name="tables"/> takes on its first call, or when a cut outgrows them: the
+    /// most chunks its cut can give while the tables keep their room (their capacity, reserved or reached), so a world
+    /// that reserved its peak takes rows up to it without a pass growing the slots (a pass that merges keeps a copy of
+    /// its job per slot). 0 for a pass cut by cost (<see cref="ChunkCapacity"/> bounds it). Chunks end on multiples of
+    /// their size, so a table of r rows of room holds at most ceil(r / size) of them, sliced or not; the smallest size
+    /// is the given <paramref name="chunkSize"/>, or for a pass that merges the floor of
+    /// <see cref="MergedChunkRows(long, bool, long)"/>. Cut by count, a pass also gives at most
+    /// <see cref="MergedChunks"/> (or its rows over <see cref="MaxChunkSize"/>) plus 4 per table: a slice's rows in a
+    /// table are rounded to whole words (one more chunk), and each table starts and ends a chunk of its own (two
+    /// more), which bounds the slots of tables of much room cut into large chunks.
+    /// </summary>
+    internal static int ChunkRoom(Archetype[] tables, bool merges, bool stamps, int rowBytes, int chunkSize)
+    {
+        if (!merges && chunkSize <= 0) return 0;
+        int least = chunkSize > 0
+            ? (int)Math.Min((chunkSize + 63L) & ~63L, int.MaxValue & ~63)
+            : MergedChunkRows(0, stamps, rowBytes);
+        long room = 0, rows = 0;
+        for (int i = 0; i < tables.Length; i++)
+        {
+            int slots = tables[i].Slots.Length;
+            rows += slots;
+            room += (slots + (long)least - 1) / least;
+        }
+
+        if (chunkSize <= 0) room = Math.Min(room, Math.Max(MergedChunks, rows / MaxChunkSize + 1) + 4L * tables.Length + 1);
+        return (int)Math.Min(room, Array.MaxLength);
+    }
+
     /// <summary>The rows of <paramref name="tables"/>, about 1 / <paramref name="slices"/> of them for a sliced pass.</summary>
     private static long VisitedRows(Archetype[] tables, int slices)
     {
