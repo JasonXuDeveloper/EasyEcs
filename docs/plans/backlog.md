@@ -304,12 +304,30 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       shows it again: then the harness of the reproduction round (`LISTEN=1`, total against this thread per iteration
       and the JIT's events in it) on that machine, as the next step.
 
-- [ ] **`research-scratch-flake`** (from mg66; Opus): `ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp`
+- [x] **`research-scratch-flake`** (from mg66; Opus; branch `research-scratch-flake`, ready to merge): `ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp`
       failed once on net11 in the merge gate of N4 (120 B in 200 updates after the warm-up, 7 helper threads, no method
-      compiled on the test thread), green on the rerun; docs-todos had it as a measurement race (task #166, with the
-      ParallelEmits* tests, more often beside the 400k-row Reduce test). Find whether a helper thread allocates (a
-      thread-static scratch list made late, a runner growing) or the measurement counts another test's thread, and fix
-      the cause, not the threshold.
+      compiled on the test thread). Cause: the helpers parked on a `ManualResetEventSlim`, and from .NET 11 its lock is
+      a `System.Threading.Lock` (net10: an `object` under the native Monitor). A post (`Workers.Release`) whose `Set`
+      found the helper still inside its `Wait` blocked on that lock, and the `Lock` made its wait event on the posting
+      thread, the test's: `new AutoResetEvent(false)` is exactly 120 B on net11 (280 B on net10), once per event,
+      whenever a helper is first preempted there, so on a loaded machine and late (a 400k-row Reduce at 8 threads
+      grows the helpers to 7: more events still ahead of their first contention). Not the scratch list (the measuring
+      thread makes it first), not another thread's bytes (the measurement is this thread's), no runner growth.
+      Evidence: a harness of 7 parked threads woken 50,000 times each beside six busy threads: the `Set` allocated
+      120 B twice in 1.05 M wakes on net11, never on net10; with an `AutoResetEvent` 0 B in 2.8 M wakes on both, its
+      waits 0 B too. Deterministic: holding every `Lock` inside the helpers' events on another thread while
+      `Workers.WakeAll` runs gave 120 B on every net11 run with the old event (new test
+      `WorkersTests.WakingParkedHelpersAllocatesNothingWhileTheirEventsAreBusy`), 0 B with the fix. Fixed in core
+      (`Workers`: an `AutoResetEvent` per helper, one `Set` per park, no `Reset`). The ParallelEmits* tests post the
+      same way (one cause on net11); their 56 B of 2026-10 was D128's `Lock` (the queue's lock then, fixed by the spin
+      gate). The isolated sequence (Reduce 400k, the scratch test, ParallelEmits, 30 times per runtime under load) and
+      a loaded full suite per runtime did not hit it before the fix: it is that rare. A/B (BenchmarkDotNet, base
+      cc567c29 against the fix, interleaved): ParallelPassBenchmark and ParallelSystemsBenchmark 6 rounds,
+      ParallelRunnerBenchmark and SystemDispatchBenchmark.ParallelStage 2, level within the machine's noise (the serial
+      rows of the same classes moved as much), 0 B; the wake itself (new ParkedWakeBenchmark: 300 µs idle, then a
+      pass) .NET 10 305.1 against 307.4 µs (medians of 6 rounds, about 2 µs a wake of parked helpers), .NET 11 306.2
+      against 306.2 (4 rounds). Keeping the slim event on .NET 10 alone: owner-review.md. Docs pass: D128 gains this
+      case (docs-todos).
 - [ ] **`research-parts-peak`** (from research-voxel-pingpong; Opus): a parallel pass of a merging job (a `Reduce<T>`,
       Emit) keeps a box per chunk (ArityGenerator's ForEachEntityChunks `_parts`), grown when the pass is cut into more
       chunks than ever: the voxel server at 2,000 players allocates 4,088 B after its warm-up in WaterFlowSystem, and in
