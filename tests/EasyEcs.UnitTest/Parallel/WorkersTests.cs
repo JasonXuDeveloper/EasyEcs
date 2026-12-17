@@ -249,4 +249,52 @@ public class WorkersTests
         Assert.That(_helperRows, Is.GreaterThan(0), "no helper ran a row");
         Assert.That(allocated, Is.Zero);
     }
+
+    private static int _waking;
+
+    /// <summary>
+    /// A post wakes parked helpers with no allocation on the posting thread, even when a wake finds the helper's event
+    /// busy (a helper preempted inside its wait: a loaded machine). From .NET 11 a ManualResetEventSlim's lock is a
+    /// <see cref="Lock"/>, and a Set that blocked on it made the lock's wait event on the posting thread: 120 B inside a
+    /// 0 B measurement of a parallel pass, once per helper, late in a loaded full suite
+    /// (ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp). Here every <see cref="Lock"/> an event holds is
+    /// held by another thread while the helpers are woken, which made that Set block on every run; the events the
+    /// helpers park on hold none.
+    /// </summary>
+    [Test]
+    public void WakingParkedHelpersAllocatesNothingWhileTheirEventsAreBusy()
+    {
+        Workers.Ensure(3);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (Workers.Parked < Workers.Count && DateTime.UtcNow < deadline) Thread.Sleep(1); // every helper parked
+        Assert.That(Workers.Parked, Is.EqualTo(Workers.Count), "a helper did not park");
+
+        var locks = new System.Collections.Generic.List<Lock>();
+        foreach (var wake in Workers.Events())
+            for (var type = wake.GetType(); type != null; type = type.BaseType)
+                foreach (var field in type.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+                             | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.DeclaredOnly))
+                    if (field.FieldType == typeof(Lock) && field.GetValue(wake) is Lock held)
+                        locks.Add(held);
+
+        _waking = 0;
+        using var holding = new ManualResetEventSlim();
+        var holder = new Thread(() =>
+        {
+            foreach (var held in locks) held.Enter();
+            holding.Set();
+            while (Volatile.Read(ref _waking) == 0) Thread.Sleep(1);
+            Thread.Sleep(50); // the wakes are waiting on the locks by now
+            foreach (var held in locks) held.Exit();
+        });
+        holder.Start();
+        holding.Wait();
+        long allocated = Allocations.Of(static () =>
+        {
+            Volatile.Write(ref _waking, 1);
+            Workers.WakeAll();
+        });
+        holder.Join();
+        Assert.That(allocated, Is.Zero);
+    }
 }
