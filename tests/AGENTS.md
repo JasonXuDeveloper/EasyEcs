@@ -249,7 +249,8 @@ Parallel/ParallelForTests.cs  ParallelFor (and its lambda form over a list's ele
 Parallel/ParallelTests.cs     parallel systems (WorldOptions.ParallelSystems)
 Parallel/RunnerTests.cs       [ForEach] methods outside systems: their entry points
 Parallel/WorkersTests.cs      the helper threads of parallel work: a fixed set per process, the core's per-thread
-                              state set up on all of them at once
+                              state set up on all of them at once, parked ones woken without allocating while their
+                              events are busy
 ```
 
 ## Parameters/
