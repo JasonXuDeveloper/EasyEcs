@@ -718,6 +718,70 @@ public class OrderTests
     }
 
     [Test]
+    public void HilbertKeysAreTheCurvesIndex()
+    {
+        // The prefix scan against the classic walk of the levels (xy2d), over every cell of a corner and random cells.
+        for (uint x = 0; x < 64; x++)
+            for (uint y = 0; y < 64; y++)
+                Assert.That(RowKeys.HilbertIndex(x, y), Is.EqualTo(Walk(x, y)), $"({x}, {y})");
+        var random = new Random(3);
+        for (int i = 0; i < 10_000; i++)
+        {
+            uint x = (uint)random.NextInt64(1L << 32), y = (uint)random.NextInt64(1L << 32);
+            Assert.That(RowKeys.HilbertIndex(x, y), Is.EqualTo(Walk(x, y)), $"({x}, {y})");
+        }
+
+        // The classic walk: each level's quadrant, then the cell rotated into that quadrant's orientation.
+        static ulong Walk(uint px, uint py)
+        {
+            ulong x = px, y = py, d = 0;
+            for (ulong s = 1UL << 31; s > 0; s >>= 1)
+            {
+                ulong rx = (x & s) != 0 ? 1UL : 0, ry = (y & s) != 0 ? 1UL : 0;
+                d += s * s * ((3 * rx) ^ ry);
+                if (ry == 0)
+                {
+                    if (rx == 1)
+                    {
+                        x = uint.MaxValue - x;
+                        y = uint.MaxValue - y;
+                    }
+
+                    (x, y) = (y, x);
+                }
+            }
+
+            return d;
+        }
+    }
+
+    [Test]
+    public void HilbertKeysStepToANeighboringCell()
+    {
+        // Every cell of an aligned block in key order: each one beside the last (Morton's order jumps across the
+        // block), at the origin and at the corner where the quantized axes' signs meet.
+        foreach (var origin in new[] { 0f, -32f })
+        {
+            var cells = new (int X, int Y)[64 * 64];
+            for (int i = 0; i < cells.Length; i++) cells[i] = ((int)origin + i % 64, (int)origin + i / 64);
+            Array.Sort(cells, (p, q) => RowKeys.Hilbert(new(p.X + 0.5f, p.Y + 0.5f, 0), 1)
+                .CompareTo(RowKeys.Hilbert(new(q.X + 0.5f, q.Y + 0.5f, 0), 1)));
+            int jumps = 0;
+            for (int i = 1; i < cells.Length; i++)
+                if (Math.Abs(cells[i].X - cells[i - 1].X) + Math.Abs(cells[i].Y - cells[i - 1].Y) != 1)
+                    jumps++;
+            // Around the origin the block lies in the four quadrants of the axes' signs, each one's part walked whole: a jump
+            // at most between parts.
+            Assert.That(jumps, origin == 0 ? Is.EqualTo(0) : Is.AtMost(3), $"origin {origin}");
+        }
+
+        // The cell quantizes, NaN is cell 0 as Morton's.
+        Assert.That(RowKeys.Hilbert(new(0.2f, 0.7f, 0), 1), Is.EqualTo(RowKeys.Hilbert(new(0.9f, 0.1f, 0), 1)));
+        Assert.That(RowKeys.Hilbert(new(float.NaN, 0.5f, 0), 1), Is.EqualTo(RowKeys.Hilbert(new(0.5f, 0.5f, 0), 1)));
+        Assert.That(RowKeys.Hilbert(new(1e30f, -1e30f, 0), 1), Is.EqualTo(RowKeys.HilbertIndex(uint.MaxValue, 0)));
+    }
+
+    [Test]
     public void AComponentWithoutAnOrderHasNoClusters()
     {
         using var world = new World();

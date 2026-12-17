@@ -175,14 +175,15 @@ public class GeneratorTests
     [TestCase("public record struct G(int Pos) : IComponent, ITile<int> { int IIndexed<int>.Key => Pos; static int ITileShape.Width => 16; static int ITileShape.Depth => 4; static int ITile<int>.Beside(int k, TileFaces f) => k + 1; }",
         "[ForEach, GaussSeidel] static void A(ref Tile<byte, G> t) { t.ExchangeHalo(); foreach (var row in t.Rows(TileStencil.Layer)) t.Write(row)[0] = 1; }",
         "        global::EasyEcs.TileCells.SizePool<byte, global::G>();\n")]
-    // A pair method: the pass orders and pairs the neighbors' tables (2 axes), the cutoff read from its test, a vector loop
-    // of a cluster of rows against each neighbor; with the neighbor's entity, one pair at a time. The system runs alone.
+    // A pair method: the pass orders and pairs the neighbors' tables (2 axes: by the Hilbert key; 1: by the coordinate),
+    // the cutoff read from its test, a vector loop of a cluster of rows against each neighbor; with the neighbor's
+    // entity, one pair at a time. The system runs alone.
     [TestCase("public struct Fp : IComponent { public float X, Y; }",
         "[ForEach] static void N(in Fp p, ref Q q, [Neighbor] in Fp o) { float dx = p.X - o.X, dy = p.Y - o.Y, d2 = dx * dx + dy * dy; if (d2 >= 4f) return; q.V++; }",
-        "world.ForPairs<__Fp, ", ", 2);", "public double CutoffSquared => (double)4f;", "public bool CutoffPerRow => false;", "Vectors(in run);", "access.RunAlone();")]
+        "world.ForPairs<__Fp, ", ", 2);", "RowKeys.Hilbert(Point(row), cell);", "public double CutoffSquared => (double)4f;", "public bool CutoffPerRow => false;", "Vectors(in run);", "access.RunAlone();")]
     [TestCase("public struct Fp : IComponent { public float X, Y; } public struct Rg : IComponent { public float R; }",
         "[ForEach] static void N(in Fp p, in Rg r, ref Q q, [Neighbor] in Fp o, [Neighbor] Entity e) { float dx = p.X - o.X; if (dx * dx >= r.R * r.R || e.Id.Index < 0) return; q.V++; }",
-        "world.ForPairs<__Fp, ", ", 1);", "public bool CutoffPerRow => true;", "Rows(in run);", "float d0 = at.X - near.X;", "if (d0 * d0 > reach2) continue;", "access.RunAlone();")]
+        "world.ForPairs<__Fp, ", ", 1);", "RowKeys.Morton(Point(row), 1, cell);", "public bool CutoffPerRow => true;", "Rows(in run);", "float d0 = at.X - near.X;", "if (d0 * d0 > reach2) continue;", "access.RunAlone();")]
     // Both sides written: each unordered pair once (the neighbors are the rows, a table against itself from the row after),
     // one pair at a time.
     [TestCase("public struct Fp : IComponent { public float X, Y; }",
