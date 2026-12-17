@@ -221,6 +221,8 @@ Parallel/ParallelPassBenchmark.cs     one heavy system as [ForEach] and [ForEach
 Parallel/ParallelRunnerBenchmark.cs   the runner of a parallel [ForEach] against Parallel.For as the generator could emit
                                       it
 Parallel/ParallelSystemsBenchmark.cs  ParallelSystems (Measure)
+Parallel/ParkedWakeBenchmark.cs       a parallel pass after its helpers parked (300 µs idle) against the idle alone and
+                                      back to back: the wake from the helpers' event
 ```
 
 ## Parameters/
