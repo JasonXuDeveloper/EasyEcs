@@ -69,6 +69,54 @@ public static class RowKeys
         }
     }
 
+    /// <summary>
+    /// The Hilbert code of <paramref name="point"/>'s first two axes, each quantized to cells of <paramref name="cell"/>
+    /// (32 bits per axis, clamped past them; NaN is cell 0): consecutive keys are neighboring cells, so a sorted table's
+    /// clusters are compact boxes without the jumps of <see cref="Morton"/>'s order (a cluster across a jump spans up to
+    /// the map), and fewer of them meet. O(1): a prefix scan over the bits, no loop per level.
+    /// </summary>
+    public static ulong Hilbert(Vector3 point, float cell)
+    {
+        float scale = 1 / cell;
+        return HilbertIndex((uint)Quantize(point.X * scale, 32), (uint)Quantize(point.Y * scale, 32));
+    }
+
+    /// <summary>
+    /// The index of cell (<paramref name="x"/>, <paramref name="y"/>) along the Hilbert curve over 2^32 x 2^32 cells:
+    /// the orientation of every level found by a parallel prefix scan over the bits (rawrunprotected's
+    /// hilbert_curves, widened to 32 bits a side: one more round), then the index bits interleaved. Equal to the
+    /// classic level-by-level walk (xy2d), checked in the tests.
+    /// </summary>
+    internal static ulong HilbertIndex(uint x, uint y)
+    {
+        const uint all = uint.MaxValue;
+        // The first round of the scan from the bits themselves: per level, the transform (a swap, a flip) it applies.
+        uint a = x ^ y, b = all ^ a, c = all ^ (x | y), d = x & (y ^ all);
+        uint pa = a | (b >> 1), pb = (a >> 1) ^ a;
+        uint pc = ((c >> 1) ^ (b & (d >> 1))) ^ c, pd = ((a & (c >> 1)) ^ (d >> 1)) ^ d;
+        Round(ref pa, ref pb, ref pc, ref pd, 2);
+        Round(ref pa, ref pb, ref pc, ref pd, 4);
+        Round(ref pa, ref pb, ref pc, ref pd, 8);
+        // The last round needs only the transforms of the levels, not their compositions.
+        uint lc = pc ^ (pa & (pc >> 16)) ^ (pb & (pd >> 16));
+        uint ld = pd ^ (pb & (pc >> 16)) ^ ((pa ^ pb) & (pd >> 16));
+        a = lc ^ (lc >> 1);
+        b = ld ^ (ld >> 1);
+        uint i0 = x ^ y, i1 = b | (all ^ (i0 | a));
+        return Spread2(i1) << 1 | Spread2(i0);
+    }
+
+    // One round of the prefix scan: each level's transform composed with the one `shift` levels above it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Round(ref uint pa, ref uint pb, ref uint pc, ref uint pd, int shift)
+    {
+        uint a = pa, b = pb, c = pc, d = pd;
+        pa = (a & (a >> shift)) ^ (b & (b >> shift));
+        pb = (a & (b >> shift)) ^ (b & ((a ^ b) >> shift));
+        pc = c ^ (a & (c >> shift)) ^ (b & (d >> shift));
+        pd = d ^ (b & (c >> shift)) ^ ((a ^ b) & (d >> shift));
+    }
+
     /// <summary>The bits of any supported key (<see cref="OrderByAttribute">[OrderBy]</see>) as an unsigned integer that orders like it.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong Of<TKey>(TKey key) where TKey : unmanaged => OrderBits<TKey>.Of(key);
