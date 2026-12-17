@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"easyecs"
+	easyecs "easyecs-world"
 )
 
 func must[T any](value T, err error) T {

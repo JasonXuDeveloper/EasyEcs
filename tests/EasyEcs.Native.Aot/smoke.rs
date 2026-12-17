@@ -1,6 +1,6 @@
 // The Rust side of EasyEcs.Native's ABI (docs/plans/designs/interop.md WP3): drives the world of SmokeWorld.cs through the
-// generated easyecs crate (the safe wrapper over easyecs-sys). tests/EasyEcs.Native.Aot/smoke.sh rust builds and runs it.
-use easyecs::{Entity, Group, MoversRun, Position, Reach, Unit, Velocity, World};
+// generated easyecs-world crate (over the published easyecs and easyecs-sys). tests/EasyEcs.Native.Aot/smoke.sh rust builds and runs it.
+use easyecs_world::{Entity, Group, MoversRun, Position, Reach, Unit, Velocity, World};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A system's exception comes back as an error with its message.
     let fail = world.group("Fail")?;
     let error = world.update_group(fail).unwrap_err();
-    assert_eq!(error.status, easyecs::sys::EASYECS_FAILED);
+    assert_eq!(error.status, easyecs_world::sys::EASYECS_FAILED);
     assert!(error.message.contains("the Fail group failed"), "{error}");
     assert!(world.group("Nowhere").unwrap_err().message.contains("Nowhere"));
 
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Its error, or its panic, fails the update with the system's name; removed, it runs no more.
     let failing = world.add_movers_system("Failing", Group(0), None, None, 0, |_| {
-        Err(easyecs::Error { status: easyecs::sys::EASYECS_FAILED, message: String::from("no") })
+        Err(easyecs_world::Error { status: easyecs_world::sys::EASYECS_FAILED, message: String::from("no") })
     })?;
     let error = world.update().unwrap_err();
     assert!(error.message.contains("Failing"), "{error}");
@@ -109,7 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .join()
     .unwrap();
 
-    let version = easyecs::abi_version();
+    let version = easyecs_world::abi_version();
     println!("easyecs rust smoke: ABI {}.{}, every check passed", version >> 16, version & 0xFFFF);
     Ok(())
 }

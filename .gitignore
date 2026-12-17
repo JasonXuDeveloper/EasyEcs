@@ -11,3 +11,8 @@ artifacts/
 
 # agent worktrees (audit rounds)
 .claude/worktrees/
+
+# the published packages of EasyEcs.Native's bindings: what their tools leave (tools/native/bindings.sh stages them)
+bindings/rust/target/
+bindings/rust/Cargo.lock
+bindings/node/node_modules/

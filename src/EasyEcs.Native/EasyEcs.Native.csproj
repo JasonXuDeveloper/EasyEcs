@@ -4,7 +4,9 @@
          (docs/plans/designs/interop.md). The exports are generated into the application's own assembly, since Native AOT
          exports only the root assembly's [UnmanagedCallersOnly] methods ([ExportWorld], EasyEcs.Generator's
          NativeGenerator); this assembly holds what they call: the world handles, the status codes, the per-thread last
-         error. Packed as the EasyEcs.Native package with the bindings (backlog N5). -->
+         error. Packed as the EasyEcs.Native package (backlog N5): this assembly, build/EasyEcs.Native.targets and the bindings
+         writer under tools/net10.0/ (the targets' default path); it depends on the EasyEcs package of the same version, whose
+         generator writes the exports. tools/native/check-package.sh fails a package missing a part. -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>disable</ImplicitUsings>
@@ -13,13 +15,54 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <IsAotCompatible>true</IsAotCompatible>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <IsPackable>false</IsPackable>
+        <PackageId>EasyEcs.Native</PackageId>
+        <Title>EasyEcs.Native</Title>
+        <Authors>JasonXuDeveloper</Authors>
+        <Description>Drive an EasyEcs world written in C# from C, Rust, Go or Node: mark the method that makes it [ExportWorld], export components and queries with [assembly: ExportComponent&lt;T&gt;] / ExportQuery&lt;...&gt;, publish with Native AOT (PublishAot, NativeLib=Shared), and the build writes a C header and Rust, Node and Go bindings beside the library (over the easyecs crates, the easyecs-native npm package and the Go module). Host systems add callbacks in the host's language to the world's schedule.</Description>
+        <Copyright>JasonXuDeveloper</Copyright>
+        <PackageProjectUrl>https://ecs.xgamedev.net</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/JasonXuDeveloper/EasyEcs</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageTags>ecs;entity-component-system;native-aot;ffi;interop;rust;go;nodejs;c;gamedev;game-server</PackageTags>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <EmbedUntrackedSources>true</EmbedUntrackedSources>
+        <IncludeSymbols>true</IncludeSymbols>
+        <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+        <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+        <!-- the bindings writer, built by _EasyEcsPackBindingsTool and packed under tools/net10.0/ -->
+        <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_EasyEcsPackBindingsTool</TargetsForTfmSpecificContentInPackage>
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\EasyEcs.Core\EasyEcs.Core.csproj"/>
+        <!-- the EasyEcs package with every asset (its generator writes the exports, its build files link mimalloc), so a
+             project referencing EasyEcs.Native alone has them -->
+        <ProjectReference Include="..\EasyEcs.Core\EasyEcs.Core.csproj" PrivateAssets="none"/>
         <!-- ArityGenerator writes the ExportQuery<T1..T9> attributes into this assembly -->
         <ProjectReference Include="..\EasyEcs.Generator\EasyEcs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
     </ItemGroup>
+
+    <ItemGroup>
+        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
+        <!-- after a build of a project with an [ExportWorld] method: the bindings (not buildTransitive: only the published
+             project's own assembly exports, so the package is referenced by that project) -->
+        <None Include="build\EasyEcs.Native.targets" Pack="true" PackagePath="build"/>
+    </ItemGroup>
+
+    <!-- The bindings writer (EasyEcs.Native.Bindings, which references this project, so it is built here at pack time, not
+         referenced): its assemblies, deps.json and runtimeconfig.json under tools/net10.0/, where the targets look. -->
+    <Target Name="_EasyEcsPackBindingsTool">
+        <MSBuild Projects="..\EasyEcs.Native.Bindings\EasyEcs.Native.Bindings.csproj" Targets="Build" Properties="Configuration=$(Configuration)">
+            <Output TaskParameter="TargetOutputs" ItemName="_EasyEcsBindingsToolAssembly"/>
+        </MSBuild>
+        <PropertyGroup>
+            <_EasyEcsBindingsToolDir>@(_EasyEcsBindingsToolAssembly->'%(RootDir)%(Directory)')</_EasyEcsBindingsToolDir>
+        </PropertyGroup>
+        <ItemGroup>
+            <_EasyEcsBindingsToolFile Include="$(_EasyEcsBindingsToolDir)*.dll;$(_EasyEcsBindingsToolDir)*.deps.json;$(_EasyEcsBindingsToolDir)*.runtimeconfig.json"/>
+            <TfmSpecificPackageFile Include="@(_EasyEcsBindingsToolFile)" PackagePath="tools/net10.0/%(Filename)%(Extension)"/>
+        </ItemGroup>
+    </Target>
 
 </Project>

@@ -3,8 +3,9 @@ using EasyEcs.Native.Bindings;
 // The bindings writer (EasyEcs.Native's build target, build/EasyEcs.Native.targets, runs it after a build):
 //   EasyEcs.Native.Bindings <assembly> <library name> <library directory> <output directory>
 // reads the model the generator wrote into the built assembly (EasyEcs.Generated.WorldBindings.Model), measures its types
-// and writes c/easyecs.g.h, rust/easyecs-sys + rust/easyecs, node/ and go/ under the output directory. A file whose
-// text is unchanged is not written again. An assembly without an [ExportWorld] method writes nothing.
+// and writes c/easyecs.g.h, rust/easyecs-world, node/ and go/ under the output directory. A file whose text is unchanged
+// is not written again; a file of those directories this run did not write (an earlier version's) is deleted, but not
+// what a host's tools put there (node_modules, target). An assembly without an [ExportWorld] method writes nothing.
 if (args.Length != 4)
 {
     Console.Error.WriteLine("usage: EasyEcs.Native.Bindings <assembly> <library name> <library directory> <output directory>");
@@ -35,7 +36,24 @@ try
         written++;
     }
 
-    Console.WriteLine($"EasyEcs.Native.Bindings: {files.Count} files for {model.Library} in {output} ({written} written)");
+    int deleted = 0;
+    foreach (string language in new[] { "c", "rust", "node", "go" })
+    {
+        string directory = Path.Combine(output, language);
+        if (!Directory.Exists(directory)) continue;
+        foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(output, file);
+            if (files.ContainsKey(relative) || relative.Split(Path.DirectorySeparatorChar).Any(d => d is "node_modules" or "target")) continue;
+            File.Delete(file);
+            deleted++;
+        }
+
+        foreach (string empty in Directory.EnumerateDirectories(directory, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+            if (!Directory.EnumerateFileSystemEntries(empty).Any()) Directory.Delete(empty);
+    }
+
+    Console.WriteLine($"EasyEcs.Native.Bindings: {files.Count} files for {model.Library} in {output} ({written} written, {deleted} stale deleted)");
     return 0;
 }
 catch (Exception e) when (e is InvalidDataException or IOException or TypeLoadException or FileNotFoundException)

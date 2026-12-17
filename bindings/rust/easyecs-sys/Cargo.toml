@@ -1,0 +1,14 @@
+[package]
+name = "easyecs-sys"
+version = "0.0.0" # stamped from Directory.Build.props by tools/native/bindings.sh
+edition = "2021"
+rust-version = "1.77"
+description = "The fixed C functions of EasyEcs.Native: a C# EasyEcs world published as a Native AOT library, driven from Rust"
+license = "MIT"
+repository = "https://github.com/JasonXuDeveloper/EasyEcs"
+homepage = "https://ecs.xgamedev.net"
+keywords = ["ecs", "entity-component-system", "ffi", "gamedev", "dotnet"]
+categories = ["external-ffi-bindings", "game-development"]
+
+[lib]
+path = "src/lib.rs"

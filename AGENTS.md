@@ -86,24 +86,36 @@ src/EasyEcs.Native/            net10.0 library, namespace EasyEcs.Native: a worl
                                (easyecs_{query}_add_system), schedule entries of no type whose update hands the host's
                                callback every run of the query at once, the structure frozen (HostSystems.Set, their
                                ISystemSet; a negative status a HostSystemException)
-src/EasyEcs.Native.Bindings/   net10.0 tool, the bindings writer EasyEcs.Native.targets runs (packed in tools/ with
-                               EasyEcs.Native, backlog N5): Program.cs (arguments, files written only when changed);
+src/EasyEcs.Native.Bindings/   net10.0 tool, the bindings writer EasyEcs.Native.targets runs (packed in tools/net10.0/ of
+                               the EasyEcs.Native package): Program.cs (arguments, files written only when changed, an
+                               earlier version's deleted);
                                Model.cs: the model the generator wrote into the built assembly (WorldBindings.Model, the
                                generator's Native/Bindings.cs) read, each struct measured as the runtime lays it out (IL
                                sizeof and field addresses), padding where C would lay it out otherwise, a packed layout
-                               refused; Writer.cs: the status codes, banner and casing the writers share; CHeader.cs:
+                               refused; Writer.cs: the status codes, banner and casing the writers share, the fixed
+                               functions bindings/ declares (Fixed), the version and names they depend on; CHeader.cs:
                                c/easyecs.g.h (typedefs, _Static_assert of sizes and offsets, the host systems' callback
-                               typedefs and write flags, prototypes); RustCrates.cs:
-                               rust/easyecs-sys (extern "C", #[repr(C)] with const asserts, build.rs linking the library)
-                               and rust/easyecs (World: Send, not Sync, Results, runs as slices borrowed with &mut; host
-                               systems as Send closures, a panic caught); NodeModule.cs: node/ (index.mjs over koffi,
-                               index.d.ts, package.json; host systems as koffi callbacks, a throw the update's cause);
-                               GoPackage.cs: go/ (cgo: Go structs checked at compile time, a World behind a mutex, each
-                               call's error copied in the same cgo call; host systems through systems.go's exported
-                               functions and a cgo.Handle)
+                               typedefs and write flags, prototypes); the other three write only the exports' part over
+                               bindings/'s packages: RustCrates.cs: rust/easyecs-world (build.rs linking the library; a
+                               sys module of extern "C" and #[repr(C)] with const asserts; World holding easyecs's
+                               WorldCore: Send, not Sync, Results, runs as slices borrowed with &mut; host systems as
+                               Send closures); NodeModule.cs: node/ (easyecs-world: index.mjs over easyecs-native's
+                               koffi, World extending WorldCore, index.d.ts, package.json; host systems as koffi
+                               callbacks); GoPackage.cs: go/ (module easyecs-world: cgo, Go structs checked at compile
+                               time, the fixed functions bound into the Go module at init, World embedding its World,
+                               each call's error copied in the same cgo call; host systems through systems.go's exported
+                               functions)
+bindings/                      the packages published beside EasyEcs.Native, which a project's generated bindings depend on
+                               (the fixed ABI: the twelve functions every library exports, statuses, errors, the world's
+                               core, host systems' plumbing): rust/ the crates easyecs-sys (declared, not linked) and
+                               easyecs (WorldCore); node/ the npm package easyecs-native (over koffi, WorldCore); go/easyecs/
+                               the Go module (functions through a table the generated package binds). Sources at 0.0.0:
+                               tools/native/bindings.sh stages them with Directory.Build.props' version (--check: each
+                               registry's checks); the Release workflow publishes them
 tests/                         EasyEcs.UnitTest (NUnit, one file per feature, in folders named as Core's plus Generator/,
-                               Analyzer/ and Native/), EasyEcs.Aot (Native AOT check) and EasyEcs.Native.Aot (a world as a
-                               C shared library, driven by a C program)
+                               Analyzer/ and Native/), EasyEcs.Aot (Native AOT check), EasyEcs.Native.Aot (a world as a
+                               C shared library, driven from C, Rust, Node and Go) and EasyEcs.Native.Package (the package
+                               packed, consumed by a fresh project, published and smoke-tested)
                                (file map: tests/AGENTS.md)
 benchmarks/                    EasyEcs.Benchmark (one class per feature, in folders named as Core's plus Generator/; the
                                headline worlds and the harness at the root), EasyEcs.Comparison
@@ -167,8 +179,9 @@ tools/native/                  mimalloc.sh builds mimalloc (a world's native mem
                                artifacts/native/<rid>/, which EasyEcs.Core.csproj packs as runtimes/<rid>/native/ (the host's
                                copied beside the assembly), and its static library as build/native/<rid>/ (Native AOT);
                                --source clones only the sources, packed as build/native/mimalloc/ for WebAssembly apps;
-                               check-package.sh fails a package missing one; CI and the release build all six by a matrix on
-                               hosted runners
+                               check-package.sh fails a package missing one (and an EasyEcs.Native package missing its
+                               assembly, target, bindings writer or EasyEcs dependency); CI and the release build all six by
+                               a matrix on hosted runners. bindings.sh stages bindings/ with the version (above)
 tools/build.sh, tools/Shared/  build.sh builds one project and prints its output assembly (the perf scripts use it); Shared/ holds the
                                sources the tools and the tests link (BenchmarkRunner.cs, GeneratorHost.cs)
 ```
