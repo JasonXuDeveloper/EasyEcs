@@ -309,3 +309,21 @@ fork the code.
 
 What would change the verdict: B1, a JIT lowering of Unzip on AVX2 shorter than shufps + vpermpd; B2, the owner's M4
 numbers for ARM64, where the masks are static readonly fields a folded constant could replace.
+
+## The slim event kept on .NET 10 for the helpers' wake: not done (research-scratch-flake, 2026-12-17)
+
+**Proposed by** the research-scratch-flake round: keep the helpers on a `ManualResetEventSlim` where the runtime is
+.NET 10 (its lock an `object` under the native Monitor: no allocation) and park them on an `AutoResetEvent` only from
+.NET 11 (its lock a `Lock`, whose wait event a blocked `Set` made on the posting thread: 120 B).
+
+**Why not.** The `AutoResetEvent` wakes a parked helper about 2 µs later on .NET 10 under Linux and level on .NET 11:
+ParkedWakeBenchmark (300 µs idle, then a pass of 16,384 light rows on 4 threads), medians of 6 interleaved rounds on
+.NET 10 305.1 µs (slim) against 307.4 µs (auto), the rounds' spread 304.5-308.2 on both; 4 rounds on .NET 11 306.2
+against 306.2. It is paid once per pass that finds the helpers parked (idle past their 100 µs spin): a 60 Hz tick wakes
+them once, 2 µs in 16.7 ms. Back-to-back passes do not park and measured level within the machine's noise
+(ParallelPassBenchmark, ParallelSystemsBenchmark, ParallelRunnerBenchmark, SystemDispatchBenchmark.ParallelStage, 2-6
+rounds). Two primitives picked by the runtime's version would be a branch and a second wait path for that.
+
+What would change the verdict: a workload that parks its helpers between most of its passes (passes more than 100 µs
+apart, many per tick) and measures the 2 µs per pass there, or a .NET 10 servicing release whose slim event allocates
+too (then one primitive again).
