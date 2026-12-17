@@ -34,7 +34,11 @@ internal static class Workers
 
     private sealed class Worker
     {
-        public readonly ManualResetEventSlim Wake = new(false, 1);
+        // The event a parked thread waits on. Not a ManualResetEventSlim: from .NET 11 its lock is a Lock, so a Set that
+        // finds the parked thread still inside Wait blocks on it and creates the Lock's wait event on the posting thread
+        // (120 B, once per event, whenever a helper is first preempted there: a loaded machine, late in a process; D128).
+        // An AutoResetEvent's Set and wait allocate nothing, on either runtime, and its one Set per park needs no Reset.
+        public readonly AutoResetEvent Wake = new(false);
         public Worker NextIdle; // the next parked thread (under Gate)
         public int SetUp;       // the ThreadSetup steps the thread ran (tests wait for it: Behind)
     }
@@ -69,6 +73,28 @@ internal static class Workers
                     behind++;
             return behind;
         }
+    }
+
+    /// <summary>The threads parked on their event now (tests wait for it).</summary>
+    internal static int Parked
+    {
+        get
+        {
+            int parked = 0;
+            using (new SpinScope(ref Gate))
+                for (var worker = _idle; worker != null; worker = worker.NextIdle)
+                    parked++;
+            return parked;
+        }
+    }
+
+    /// <summary>The event each started thread parks on (tests).</summary>
+    internal static object[] Events()
+    {
+        var all = Volatile.Read(ref _all);
+        var events = new object[all.Length];
+        for (int i = 0; i < all.Length; i++) events[i] = all[i].Wake;
+        return events;
     }
 
     /// <summary>Start threads until the process has <paramref name="count"/> (cold: a runner's creation).</summary>
@@ -159,11 +185,11 @@ internal static class Workers
 
     private static void Loop(Worker worker)
     {
-        // What a thread allocates once, here at its start rather than in an item long after warm-up: the event's lock
-        // (a blocking wait creates it the first time the thread parks, which may be when the passes stop coming back to
-        // back) and the runtime's Thread.CurrentThread of the thread (made on the first call, which
-        // Environment.CurrentManagedThreadId in a row would make).
-        worker.Wake.Wait(1);
+        // What a thread allocates once, here at its start rather than in an item long after warm-up: its state for
+        // blocking waits (made by its first wait, which may be when the passes stop coming back to back) and the
+        // runtime's Thread.CurrentThread of the thread (made on the first call, which Environment.CurrentManagedThreadId
+        // in a row would make).
+        worker.Wake.WaitOne(1);
         GC.KeepAlive(Thread.CurrentThread);
         while (true)
         {
@@ -186,8 +212,7 @@ internal static class Workers
                 _idle = worker;
             }
 
-            worker.Wake.Wait();
-            worker.Wake.Reset();
+            worker.Wake.WaitOne();
         }
     }
 
