@@ -32,6 +32,37 @@ public class AllocationTests
         Assert.That(leader.Found.Followers, Is.EqualTo(World.MaxChunkSize));
     }
 
+    /// <summary>
+    /// A world that reserved its peak takes rows up to it without a parallel pass that merges allocating: the pass keeps
+    /// a copy of its job per chunk, sized from the room its tables have, so more rows (more chunks than any pass cut
+    /// before) find their copies there. The voxel server's water, floats and replication grew them as the loaded chunks
+    /// reached a new peak (4,088 B in WaterFlowSystem after its warm-up). Fixed chunks (ChunkSize = 64: 20 chunks, then
+    /// 400) and chunks cut by count (3, then 25).
+    /// </summary>
+    [TestCase(64 * 20, 64 * 400, true)]
+    [TestCase(8192 * 3, 8192 * 25, false)]
+    public void AParallelReductionReachingAReservedPeakDoesNotAllocate(int first, int peak, bool fixedChunks)
+    {
+        using var world = new World(new WorldOptions { MaxDegreeOfParallelism = 4 });
+        world.Reserve<ReduceTests.Points>(peak);
+        world.CreateEntities(new Entity[first], new ReduceTests.Points(1));
+        if (fixedChunks) world.AddSystem<ReduceTests.ParallelEnds>();
+        else world.AddSystem<ReduceTests.ParallelScores>();
+        // A pass that chose to run alone cuts nothing (only its probes with helpers do, one in at most 1,028 updates):
+        // enough updates for a probe, run once before so the delegate and its loop are compiled outside the window.
+        var updates = () =>
+        {
+            for (int i = 0; i < 1100; i++) world.Update();
+        };
+        Assert.That(Allocations.Steady(world.Update, 30, 20), Is.Zero);
+        updates();
+
+        world.CreateEntities(new Entity[peak - first], new ReduceTests.Points(1)); // the peak: rows the tables reserved
+        Assert.That(Allocations.Of(updates), Is.Zero);
+        if (fixedChunks) Assert.That(world.Ends2.Any, Is.True);
+        else Assert.That(world.Scores.Count, Is.EqualTo(peak));
+    }
+
     [Test]
     public void CompactionAndFilteredCollectIdsDoNotAllocate()
     {
