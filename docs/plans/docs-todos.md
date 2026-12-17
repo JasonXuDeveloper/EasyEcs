@@ -1022,8 +1022,8 @@ about 10 % between A and B are noise. Every row allocates 0 B.
 - **A user-facing attribute as the main entry point**: users would name the key and the cell for every component a
   pair method reads; the generator sees the distance test and the cutoff already. `[OrderBy]` stays for orders no
   method implies.
-- **Hilbert keys**: better locality per cluster than Morton, more instructions per key; the boxes absorb Morton's jumps
-  and the sort's cost is the permutation, not the keys.
+- **Hilbert keys**: taken later for two axes (research-pair-wide-clusters): Morton's jumps left a crowd's clusters
+  spanning up to the map and many L-shaped, and the pairs they cost outweigh the key's few more instructions per sort.
 - **Sorting on every write, or a tree of rows**: GROMACS re-sorts on a cadence; the margin keeps the boxes valid
   between sorts, and a sort of rows already in order costs the keys and the boxes only.
 - **Clusters of 16 rows**: see the numbers.
@@ -1137,7 +1137,7 @@ lanes keep the scalar walk). All 0 B. ARM64 (NEON `TBL`) runs the 128-bit form; 
 **考虑过的方案。**
 - **以面向用户的特性为主入口**：用户要为邻居对方法读取的每个组件写出键和格子；而生成器已经看到距离判断和截断距离。
   `[OrderBy]` 留给没有方法暗示的顺序。
-- **Hilbert 键**：每簇的局部性比 Morton 好，但每个键的指令更多；包围盒吸收了 Morton 的跳跃，排序的开销在置换，不在键。
+- **Hilbert 键**：后来在两个轴上采用（research-pair-wide-clusters）：Morton 的跳跃让人群的簇横跨到整张地图、很多簇呈 L 形，它们多出的邻居对比每次排序时键多出的几条指令贵。
 - **每次写入都排序，或行的树**：GROMACS 按节奏重排；余量让包围盒在两次排序之间保持有效，已经有序的行排序只花键和包围盒的开销。
 - **16 行的簇**：见数据。
 - **只搬不在位置上的行**：随机 1 % 的变动已经搬动大多数行，所以排序把每行搬一次。
@@ -4694,3 +4694,28 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       growing while the world climbs to its peak": a parallel pass's chunk slots (a `Reduce<T>` or `Emit<T>` pass's
       copy of its job per chunk) are sized from the tables' room too (`World.ChunkRoom`), so one reserve of the peak
       covers them; and `guide/performance/threading#reductions` where it says the copies are kept per chunk.
+
+## research-pair-wide-clusters (backlog research-pair-wide-clusters: clusters across a jump of the key)
+
+- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D137 and the pair records): a pair method over two axes
+      orders its tables by the Hilbert key of the position (`RowKeys.Hilbert`), quantized by half the cutoff; one or
+      three axes keep Morton's. Why: Morton's order jumps at every quadrant boundary, so clusters span up to the map
+      and many more are L-shaped; Hilbert's neighboring keys are neighboring cells (0.73 of the row-pair candidates of a
+      100,000-row crowd, 0.59 of a sparse one), and a cell of half the cutoff orders the several rows of a crowd that
+      share a cutoff-sized cell (0.90 more). Considered: two boxes per wide cluster for the draw, clusters cut where
+      the key jumps (both dominated: owner-review.md), a quarter of the cutoff (0.98 of a half's, more key bits).
+      Numbers: backlog research-pair-wide-clusters. The ordered-tables record's draft above says so in its
+      "Considered" line (rewritten here; it said the boxes absorb Morton's jumps).
+- [ ] **Decision record** (or the threading record): the parallel pass writing both sides runs each color's phase as
+      a work of its own, so the runner's choice of helpers is timed per phase (one choice over phases of 106 and 6
+      chunks ran a sparse crowd on one thread). Numbers: backlog research-pair-wide-clusters.
+- [ ] **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row names the Morton code only (add `RowKeys.Hilbert`);
+      the pair method's row ("Morton keys over the axes the test names") and the ordered tables' paragraph ("a Morton
+      code of a position") say Hilbert over two axes, Morton over one or three.
+- [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item ("a Morton curve with a box per block of 8 rows") names the
+      Hilbert curve for two axes.
+- [ ] **Guide** (`guide/pairs`, how the order works): the curve the generated order uses, and why a crowd's
+      clusters are compact; nothing for users to set.
+- [ ] **Changelog (Performance):** pair methods over two axes (1.3-1.9x on the crowd benchmarks: fewer cluster
+      pairs), and the parallel pass writing both sides on a sparse table (it ran on one thread).
+- [ ] **Roadmap:** none (a fix of an existing feature); `research-pair-hilbert-3d` stays in the backlog.
