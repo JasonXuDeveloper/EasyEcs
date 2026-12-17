@@ -487,8 +487,8 @@ public sealed partial class World
     }
 
     /// <summary>
-    /// Ask for the order of the tables of <typeparamref name="T"/> a pair method needs (the Morton code of the point
-    /// quantized by the cutoff) and sort them now: false when another pass or a parallel stage is running, so the
+    /// Ask for the order of the tables of <typeparamref name="T"/> a pair method needs (the Hilbert code of the point over
+    /// two axes, its Morton code over one or three, quantized by half the cutoff) and sort them now: false when another pass or a parallel stage is running, so the
     /// request waits for the next pass (the pairs are right either way, only slower).
     /// </summary>
     private bool OrderPairs<T, TOrder>(int axes, float reach) where T : struct, IComponent where TOrder : struct, IRowOrder<T>
@@ -496,7 +496,9 @@ public sealed partial class World
         if (RequestedOrder(ComponentType<T>.Bit) != null || ComponentInfo.Of(ComponentType<T>.Bit).Defaults?.Order != null) return true;
         if (Volatile.Read(ref PassDepth) != 0 || !Gate.Free) return false;
         float cell = reach is > 0 and < float.PositiveInfinity ? reach : 1; // a cutoff per row: cells of 1
-        OrderRows<T, TOrder>(axes, cell, PairState.Interval, cell * PairState.MarginShare, Vector<float>.Count);
+        // Keys of half the cutoff: a crowd holds several rows per cutoff-sized cell, in no order inside it; a cluster of
+        // rows within half cells is tighter (PairState.KeyCell).
+        OrderRows<T, TOrder>(axes, cell * PairState.KeyCell, PairState.Interval, cell * PairState.MarginShare, Vector<float>.Count);
         SortRows<T>();
         return true;
     }
@@ -594,6 +596,13 @@ internal sealed class PairState(NativeColumns native)
 
     /// <summary>The margin a box is widened by at first, as a share of the reach (GROMACS's buffer: rlist = 1.1 rc).</summary>
     public const float MarginShare = 0.1f;
+
+    /// <summary>
+    /// The cell a pair method's key quantizes by, as a share of the cutoff: rows in one cell keep the order they had, so
+    /// a cell holding several rows leaves a cluster spread over it (24 neighbors within the cutoff: 0.9 of the row pairs
+    /// of cells of the cutoff; a quarter 0.98 of a half's).
+    /// </summary>
+    public const float KeyCell = 0.5f;
 
     /// <summary>The tables of the component are ordered for this job (or by another request or [OrderBy]).</summary>
     public bool Ordered;
@@ -1452,7 +1461,7 @@ internal sealed class PairState(NativeColumns native)
     /// about the size of a box (about one box a cell). Each box goes into the cell of its low corner, the table's widened
     /// by its reach; a box finds the boxes that could meet it in the cells from its low side less the largest box of the
     /// other grid to its high side. A box wider than four cells (a cluster spread across the map: rows that joined since
-    /// the sort, or moved into removed ones' places; a jump in the Morton order) stays out of the grids: one of the
+    /// the sort, or moved into removed ones' places; a jump in the order, where the curve leaves the map or crosses the axes' signs) stays out of the grids: one of the
     /// other table walks the table's grid, one of the table the other's grid and the other's wide boxes, and one
     /// covering more cells than there are boxes tests every box. The same pairs as <see cref="Sweep"/>, which a map of
     /// two axes made O(boxes^1.5): a box met every box of its strip across the map on the sweep's axis (100,000 rows:

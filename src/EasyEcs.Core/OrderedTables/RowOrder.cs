@@ -29,8 +29,9 @@ public interface IOrderKey<TKey> : IComponent where TKey : unmanaged
 
 /// <summary>
 /// How an order reads a row of <typeparamref name="T"/>: its key (rows ascending by it) and the point the boxes of
-/// clusters cover. Written by the generator: for a pair method's distance test (the Morton code of the position,
-/// <see cref="RowKeys.Morton"/>, quantized by the cutoff) and for <see cref="OrderByAttribute">[OrderBy]</see>; the
+/// clusters cover. Written by the generator: for a pair method's distance test (the Hilbert code of the position over
+/// two axes, <see cref="RowKeys.Hilbert"/>, its Morton code over one or three, <see cref="RowKeys.Morton"/>, quantized by
+/// half the cutoff) and for <see cref="OrderByAttribute">[OrderBy]</see>; the
 /// world asks for the order with <see cref="World.OrderRows{T, TOrder}"/>. Static members, so the sort calls them
 /// without a delegate.
 /// </summary>
@@ -382,7 +383,7 @@ internal sealed class RowOrder<T, TOrder>(int axes, float cell, int interval, fl
     /// <summary>
     /// The keys as <typeparamref name="TBits"/> (an unsigned integer as wide as the key or wider), their byte histograms
     /// in the same pass, then one stable scatter per key byte whose values differ (a byte every row shares is skipped:
-    /// a Morton key of a small map sorts in its low bytes only), ping-ponging between two buffers of the world's scratch
+    /// a spatial key of a small map sorts in its low bytes only), ping-ponging between two buffers of the world's scratch
     /// (<see cref="ColumnSpares.Scratch{T}"/>).
     /// </summary>
     private unsafe bool Order<TBits>(Archetype table, int column, NativeArray<EntityMeta> meta, ColumnSpares spares)
