@@ -304,6 +304,12 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       shows it again: then the harness of the reproduction round (`LISTEN=1`, total against this thread per iteration
       and the JIT's events in it) on that machine, as the next step.
 
+- [ ] **`research-scratch-flake`** (from mg66; Opus): `ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp`
+      failed once on net11 in the merge gate of N4 (120 B in 200 updates after the warm-up, 7 helper threads, no method
+      compiled on the test thread), green on the rerun; docs-todos had it as a measurement race (task #166, with the
+      ParallelEmits* tests, more often beside the 400k-row Reduce test). Find whether a helper thread allocates (a
+      thread-static scratch list made late, a runner growing) or the measurement counts another test's thread, and fix
+      the cause, not the threshold.
 - [ ] **`research-parts-peak`** (from research-voxel-pingpong; Opus): a parallel pass of a merging job (a `Reduce<T>`,
       Emit) keeps a box per chunk (ArityGenerator's ForEachEntityChunks `_parts`), grown when the pass is cut into more
       chunks than ever: the voxel server at 2,000 players allocates 4,088 B after its warm-up in WaterFlowSystem, and in
@@ -1840,7 +1846,7 @@ runs beside any lane once those two merged.
       checks each part). What the registries publish (I3) is the fixed ABI, since the bindings are per project:
       `bindings/` holds the crates `easyecs-sys` (the twelve fixed functions, declared, not linked) and `easyecs`
       (`WorldCore`, errors, checks, host systems' plumbing), the npm package `easyecs-native` (npm's `easyecs` is
-      another project's: the owner may rename it) and the Go module `.../bindings/go/easyecs/v4` (the fixed functions
+      another project's; the owner kept `easyecs-native`, L50) and the Go module `.../bindings/go/easyecs/v4` (the fixed functions
       through a table the generated package binds at init); the writer now writes only a project's exports, as
       `easyecs-world` in every language, depending on exactly the packages' version (`Writer.Fixed`,
       `Writer.PackageVersion`; 1,616 generated lines for the smoke world, was 2,175), and deletes an earlier version's
