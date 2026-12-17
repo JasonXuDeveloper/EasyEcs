@@ -1,0 +1,7 @@
+# The crates published to crates.io: easyecs-sys (the fixed C functions of EasyEcs.Native's ABI) and easyecs (their
+# safe API). A project's own crate, easyecs-world, is written by the bindings writer after each build of the C# project
+# and depends on both (docs/plans/designs/interop.md, backlog N5). Versions are stamped from Directory.Build.props by
+# tools/native/bindings.sh, which also runs `cargo publish --workspace --dry-run` (CI) and the real publish (release).
+[workspace]
+members = ["easyecs-sys", "easyecs"]
+resolver = "2"

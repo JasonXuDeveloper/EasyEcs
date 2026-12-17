@@ -13,6 +13,37 @@ internal static class Writer
         .Select(f => (f.Name, (int)f.GetRawConstantValue()!))
         .ToArray();
 
+    /// <summary>
+    /// The functions every library exports whatever its exports (NativeAbi's list, in its order): the published packages
+    /// declare them (bindings/: the crates easyecs-sys and easyecs, the npm package easyecs-native, the Go module), so
+    /// a project's generated files declare only its own exports' functions and depend on those packages for these.
+    /// </summary>
+    public static readonly string[] Fixed =
+    [
+        "easyecs_abi_version", "easyecs_last_error", "easyecs_world_create", "easyecs_world_destroy", "easyecs_world_update",
+        "easyecs_world_group", "easyecs_world_update_group", "easyecs_entity_count", "easyecs_entity_destroy",
+        "easyecs_entity_is_alive", "easyecs_size_of", "easyecs_world_remove_system",
+    ];
+
+    /// <summary>
+    /// The version of EasyEcs.Native this writer belongs to (Directory.Build.props', a pre-release suffix kept): the
+    /// published packages carry the same, and the generated files depend on exactly it.
+    /// </summary>
+    public static readonly string PackageVersion = (typeof(NativeAbi).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
+
+    /// <summary>The Go module of the fixed part: its path carries the major version from 2 on (Go's import versioning).</summary>
+    public static string GoModule
+    {
+        get
+        {
+            int major = int.Parse(PackageVersion.Split('.')[0]);
+            return "github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs" + (major >= 2 ? $"/v{major}" : "");
+        }
+    }
+
+    /// <summary>The name of a project's generated crate, npm package and Go module.</summary>
+    public const string Generated = "easyecs-world";
+
     /// <summary>The ABI's major and minor version (NativeAbi.Version: major &lt;&lt; 16 | minor).</summary>
     public static (uint Major, uint Minor) Version => (NativeAbi.Version >> 16, NativeAbi.Version & 0xFFFF);
 

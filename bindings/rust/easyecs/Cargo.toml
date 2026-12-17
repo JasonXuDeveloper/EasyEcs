@@ -1,0 +1,17 @@
+[package]
+name = "easyecs"
+version = "0.0.0" # stamped from Directory.Build.props by tools/native/bindings.sh
+edition = "2021"
+rust-version = "1.77"
+description = "A safe API over easyecs-sys: the world of a C# EasyEcs project published as a Native AOT library"
+license = "MIT"
+repository = "https://github.com/JasonXuDeveloper/EasyEcs"
+homepage = "https://ecs.xgamedev.net"
+keywords = ["ecs", "entity-component-system", "ffi", "gamedev", "dotnet"]
+categories = ["api-bindings", "game-development"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+easyecs-sys = { path = "../easyecs-sys", version = "=0.0.0" }

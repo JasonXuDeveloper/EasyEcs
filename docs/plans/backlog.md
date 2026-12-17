@@ -1834,8 +1834,28 @@ runs beside any lane once those two merged.
       flat in the rows); past that its cost is the host's loop (here RyuJIT's scalar loop, 4.2x the vector loop at 1,000
       rows a table, as InteropBenchmark's runs found); ForEachRuns pays the same per run, its job's span loop slower than
       the pointer loop at 1,000 rows. Docs to-dos and decision drafts: docs-todos.md "N4".
-- [ ] **N5. Packaging**: the `EasyEcs.Native` NuGet package; the crates.io, npm and Go module publishing workflow (CI
-      commits separate; publishing itself is the owner's release step, like NuGet).
+- [x] **N5. Packaging** (branch `feat-n5-packaging`): the NuGet package `EasyEcs.Native` (its assembly,
+      `build/EasyEcs.Native.targets`, the bindings writer under `tools/net10.0/` built at pack time, a dependency on
+      `EasyEcs` of its version with every asset, so it is the one package a user adds; `tools/native/check-package.sh`
+      checks each part). What the registries publish (I3) is the fixed ABI, since the bindings are per project:
+      `bindings/` holds the crates `easyecs-sys` (the twelve fixed functions, declared, not linked) and `easyecs`
+      (`WorldCore`, errors, checks, host systems' plumbing), the npm package `easyecs-native` (npm's `easyecs` is
+      another project's: the owner may rename it) and the Go module `.../bindings/go/easyecs/v4` (the fixed functions
+      through a table the generated package binds at init); the writer now writes only a project's exports, as
+      `easyecs-world` in every language, depending on exactly the packages' version (`Writer.Fixed`,
+      `Writer.PackageVersion`; 1,616 generated lines for the smoke world, was 2,175), and deletes an earlier version's
+      files. `tools/native/bindings.sh` stages them with Directory.Build.props' version (sources at 0.0.0; Go's major in
+      its module path, checked) and `--check` runs each registry's checks; the Release workflow (owner's dispatch only)
+      bumps Go's major, tags `bindings/go/easyecs/vX.Y.Z`, publishes the crates and npm before NuGet (Trusted Publishing,
+      tokens for the first release: the verify skill's release section) and NuGet packs EasyEcs.Native. Proof:
+      `BindingsWriterTests` (the generated files declare no fixed function and pin the version; the published packages
+      declare every fixed function, Go's table in order, the ABI version, statuses and module path); smoke.sh's four
+      languages over the staged packages (cc 13.3, rustc 1.97 + clippy, node 22 + koffi 3.5 + tsc, go 1.24 + vet);
+      `bindings.sh --check` (rustfmt, clippy, `cargo publish --workspace --dry-run`, `npm pack --dry-run`, gofmt, vet,
+      build); `tests/EasyEcs.Native.Package/package.sh` (packed into a folder feed, a fresh project referencing
+      EasyEcs.Native alone published with PublishAot + NativeLib=Shared, the four smoke programs over its library and
+      the packed writer's bindings), all passing locally; CI runs the last two in native-aot. Unit tests 6,126 passed (1 skipped) on net10.0 and net11.0; Release build
+      0 warnings. Docs to-dos and decision drafts: docs-todos.md "N5".
 - [ ] **N6. Docs to-dos** (WP6, for the docs pass): `guide/interop.mdx` + zh, `samples/Interop` (the cleaned-up
       prototype), README, the public skill, decision records I1-I5 and the `interop.md` records list.
 

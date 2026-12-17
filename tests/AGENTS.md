@@ -428,7 +428,9 @@ tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native
                                  [InlineArray])
   smoke.sh                       publishes (unless --no-publish) and builds and runs each host program below in
                                  artifacts/native-abi/smoke-<language>: C (and the header as C++), Rust (clippy clean),
-                                 Node (its index.d.ts checked by tsc), Go (gofmt, vet)
+                                 Node (its index.d.ts checked by tsc), Go (gofmt, vet); the published packages the
+                                 generated files depend on (bindings/) staged by tools/native/bindings.sh and patched in
+                                 for crates.io, npm and the Go proxy; --out / --library run it against another publish
   smoke.rs                       the safe crate: groups, an error's status and message, spawn from slices, get / set as
                                  arrays, runs written in place, the singleton, the mixed layout, a host system (a closure
                                  after Move; its Err and its panic failing the update; removed), a world moved to a thread
@@ -442,6 +444,11 @@ tests/EasyEcs.Native.Aot/        a world published as a C shared library (Native
                                  and the update after it, the singleton, a stale id; 1.2: a host system after Move, its
                                  arguments, a structural call inside its callback and an update from inside it as statuses,
                                  its removal
+tests/EasyEcs.Native.Package/    the EasyEcs.Native package as a user gets it (CI)
+  package.sh                     packs EasyEcs and EasyEcs.Native into a folder feed, checks the package
+                                 (tools/native/check-package.sh), publishes a fresh project referencing EasyEcs.Native
+                                 alone (SmokeWorld.cs, PublishAot, NativeLib=Shared) with its own package cache, and runs
+                                 smoke.sh's four languages against it and the bindings the packed writer wrote
 tests/EasyEcs.Aot.Library/       a library whose [ForEach] callers live in other assemblies (ForeignBodyTests, EasyEcs.Aot)
   Foreign.cs                     components and helpers whose constructors and bodies its generator records
   Regen.cs                       a generic system of the library over an interface the using assembly implements
