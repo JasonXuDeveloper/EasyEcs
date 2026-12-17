@@ -208,7 +208,9 @@ OrderedTables/PairHalves.cs   the parallel pass of a job writing both sides (Wor
                               cut into chunks of PairHalves.ChunkRows rows (never by the threads: one result on any
                               number of threads), colored greedily at distance two over the clusters they write, the
                               colors run one after another with a barrier, a color's chunks in parallel (PairHalves<TJob>);
-                              PairSchedule keeps the colors per draw of the list; fewer than Least chunks: the serial pass
+                              PairSchedule keeps the colors per draw of the list; each phase index runs as a work of
+                              its own (Runs, PhaseRuns: the runner's choice of helpers timed per phase, phases differing in
+                              size); fewer than Least chunks: the serial pass
 OrderedTables/World.Order.cs  OrderRows<T, TOrder> (the request generated setup makes), the cadence (SortDue from
                               World.Run), SortRows<T>, Clusters<T> (OrderedTables)
 ```
