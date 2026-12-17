@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -321,6 +322,24 @@ public class SymmetricPairParallelTests
             foreach (var (kind, total) in totals)
                 Assert.That(a.Values.Where(s => s.Kind == kind).Sum(s => s.Count), Is.EqualTo(total), $"pass {pass}, kind {kind}");
         }
+    }
+
+    [Test]
+    public void EachPhaseHasItsOwnRuns()
+    {
+        // The runner times a work's runs to choose between helpers and the caller alone; a pass's phases differ in size
+        // (colors of many chunks, a last one of a few), so each phase index is a work of its own: one choice over all
+        // of them weighed a run alone on a small phase against helpers on the large ones and kept the pass on one thread.
+        using var world = Bodies(6000, 40f, 5, tables: false, threads: 4);
+        SymmetricParallelPairs.Meet(world);
+        SymmetricParallelPairs.Meet(world);
+        var works = (Array)typeof(World).GetField("_parallelWork", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(world)!;
+        var halves = works.Cast<object>().Single(w => w != null && w.GetType().Name.StartsWith("PairHalves", StringComparison.Ordinal));
+        var runs = ((Array)halves.GetType().GetField("_runs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(halves)!)
+            .Cast<object>().Where(r => r != null).ToArray();
+        Assert.That(runs, Has.Length.GreaterThanOrEqualTo(2), "a pass of several colors");
+        Assert.That(runs.Distinct().Count(), Is.EqualTo(runs.Length));
+        Assert.That(runs, Has.None.SameAs(halves));
     }
 
     [Test]
