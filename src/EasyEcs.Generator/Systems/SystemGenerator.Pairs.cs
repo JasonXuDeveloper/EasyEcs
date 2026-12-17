@@ -9,7 +9,7 @@ namespace EasyEcs.Generator;
 /// <summary>
 /// Pair methods (<c>[Neighbor]</c> parameters, PairForm.cs): the pass runs the method for every pair of a row and a
 /// neighbor within the cutoff its body tests, through <c>World.ForPairs</c>. The generator writes the order of the
-/// compared component (the Morton code of its point by the cutoff, <c>{Name}Order{i}</c>), the job
+/// compared component (the Hilbert code of its point over two axes, its Morton code over one or three, <c>{Name}Order{i}</c>), the job
 /// (<c>IPairJob</c>: the cutoff, once per pass or per row, and the clusters of rows against their neighbors, as a vector
 /// loop where the body translates, else the method per pair) and the filters of both sides. The model is a body fact:
 /// a system's comes from its implementation stage (<see cref="LoopModel"/>), a runner's from its declaration.
