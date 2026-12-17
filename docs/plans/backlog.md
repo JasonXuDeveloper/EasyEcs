@@ -163,11 +163,40 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Open: the 354 of 12,500 boxes wider than four cells at 100,000 rows (Morton jumps: a cluster across a quadrant
       boundary) carry most of the grid's 9 ms and of their pairs (`research-pair-wide-clusters`); VoxelServer's sample
       has no pair method (step 4 not kept), so its Pickup / merge as pairs is for `research-pair-filtered-rows`'s re-try.
-- [ ] **`research-pair-wide-clusters`** (from research-pair-churn; Opus): after a sort, about 3 % of a crowd's clusters
-      of 8 rows span a Morton jump (a box over two quadrants, up to half the map): at 100,000 rows 354 boxes wider than
-      four grid cells, most of the draw's 9 ms in the grid and a share of the pass's pairs. Try splitting a cluster where
-      the key jumps (variable clusters break the lanes: measure first how many pairs they cost), a Hilbert key (no
-      jumps across the map), or boxes of two halves for the draw.
+- [x] **`research-pair-wide-clusters`** closed 2026-12-17 (branch `research-pair-wide-clusters`, not merged; commits:
+      Core RowKeys.Hilbert, Generator Hilbert key, Tests x2, Core KeyCell, Generator docs, Core phase runs, Tests, Plans).
+      Cause: the Morton key. Consecutive keys jump at every quadrant boundary, so after a sort 277 of 12,500 clusters
+      of a 100,000-row crowd span more than four grid cells (up to the map), and its many short jumps (under four
+      cells) leave the other clusters L-shaped: those cost more pairs than the wide ones. A model of the cluster pairs
+      (Python, the crowd's positions, 355 wide boxes as the backlog counted; 100,000 rows, crowd / sparse): Morton
+      343.6k / 148.3k; Morton with each wide cluster as two boxes for the draw 314.5k / 128.9k; Morton with clusters
+      cut where the key jumps (variable clusters) 310.9k / 128.7k; a Hilbert key 251.1k / 87.9k; Hilbert by half the
+      cutoff 226.0k / 87.6k; halves or cuts on top of Hilbert under 0.5 % (owner-review.md). Fix: a pair method over
+      two axes orders by the Hilbert key (`RowKeys.Hilbert`: the curve's index by a prefix scan over the bits, 32 bits
+      a side, checked against the walk of the levels), quantized by half the cutoff (`PairState.KeyCell`: several rows
+      of a crowd share a cutoff-sized cell, in no order inside it); one or three axes keep Morton
+      (`research-pair-hilbert-3d`). In the core (probe of the lists' row-pair candidates, 100,000 rows): crowd 21.96M
+      -> 14.49M, sparse 9.52M -> 5.58M, wide boxes 277 -> 13 (where the curve leaves the map). Found on the way: the
+      parallel pass writing both sides on 4 threads ran a sparse crowd of 100,000 rows at its serial time with the
+      Hilbert order (1.30-1.79x of base in five rounds): the runner's choice of helpers is timed per work, and one
+      work held every color's phase (Hilbert colors the chunks in 6 phases of 106 to 6 chunks where Morton took 24):
+      its probe alone on the small phase beat the helpers' average on the large ones (probe: alone 23k ticks
+      against 65k with helpers, alone chosen). Fix: each phase index its own work (`PairHalves.Runs`). A/B (default
+      job, base f1045528, head 95134f63, two interleaved rounds, head / base): PairsBenchmark Generated 0.54-0.77,
+      GeneratedParallel 0.66-0.79, GeneratedBoth / Rows / ParallelResult level (0.84-1.25, none above max(3 %, base
+      spread) in both rounds); PairChurn Generated 0.69-0.84, Both 0.74-0.93; PairLists Generated 0.59-0.81,
+      GeneratedRows 0.65-0.96; PairHalves Full 0.58-0.72, Parallel 0.75-1.11, Serial 0.84-1.10; PairGroups 0.61-0.72;
+      PairFilter 0.76-0.96 at 30 and 1,000 per mille, level at 3 (1.22 / 0.98 at 4,000 hunters, 1.01 / 0.89 at
+      40,000). Two rows above max(3 %, base spread) in both rounds: CoreClusters 100k Crowd 1.15 / 1.09 (the control,
+      code unchanged) and PairHalves Parallel 100k Crowd 1 thread 1.11 / 1.03 (no helpers there; 1.02 / 0.99 / 1.10 /
+      0.87 / 1.06 in the five earlier rounds of the same key): the rounds' drift, as the control shows. 0 B everywhere
+      (one launch of seven of PairLists GeneratedRows 100k Sparse Auto: 672 B over 20 ops, four on-stack replacements'
+      168 B; 0 B in every other run). Earlier rounds of the cell: Hilbert by the cutoff 0.62-0.77 where by half 0.64-0.72
+      on Generated, half ahead on crowd and churn, level on sparse.
+- [ ] **`research-pair-hilbert-3d`** (from research-pair-wide-clusters; Opus): a pair method over three axes keeps the
+      Morton key, with its jumps. A 3D Hilbert key (Skilling's transform, or a table of 12 states over the octants)
+      costs several times Morton's per row at every sort; measure the pairs it saves on a 3D crowd (no 3D pair
+      benchmark exists: add one) against that cost, and VoxelServer's zombie search if it becomes a pair method.
 - [x] **`research-pair-filtered-rows`** closed 2026-11-21 (branch `research-pair-filtered-rows`, not merged; commits:
       Benchmarks PairFilterBenchmark, Core partial lists, Tests, Core draw costs, Plans). Cause (a probe of the pass,
       outside BenchmarkDotNet, attribution only): every pass drew its lists for every cluster, because a cluster gaining
@@ -1920,7 +1949,7 @@ numbers are written once about the final code).
       state, tests three ways, A/B no slower.
       a. **VoxelServer** (steps 1-3 and finish-scan 3 merged 2026-11-17 from exemplar-voxel; step 4 tried
          again on research-pair-filtered-rows, not kept; research-pair-draw-few (closed) made the zombie search 0.77 of
-         its cost there, still 1.3-1.45x Pick: waits on research-pair-wide-clusters and a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
+         its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters closed (two axes; three: research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
          WP5b, not tried); step 8: Terrain as a cell method not tried) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,

@@ -35,7 +35,7 @@ public sealed partial class World
                 try
                 {
                     // A barrier between colors: the next color's chunks reach the rows of this one's.
-                    for (int phase = 0, phases = work.Color(); phase < phases; phase++) RunChunks(work, work.Phase(phase));
+                    for (int phase = 0, phases = work.Color(); phase < phases; phase++) RunChunks(work.Runs(phase), work.Phase(phase));
 
                     if (TJob.Merges) work.MergeInto(ref job, chunks); // in chunk order, after the pairs of tables before
                 }
@@ -122,6 +122,30 @@ internal sealed class PairHalves<TJob> : World.ParallelWork where TJob : struct,
     // Colors: each chunk's color, the colors each cluster's writers took (a bit per color), the chunks per color.
     private int[] _color = [], _counts = new int[65];
     private ulong[] _used = [];
+
+    // The runs of each phase index, made once per index (warm-up only): the runner's choice of helpers or the caller
+    // alone is timed per work, and the phases of one pass differ in size (colors of a hundred chunks, a last one of a few).
+    // One choice over every phase weighed a run alone on a small phase against helpers on the large ones and kept the
+    // whole pass on one thread (a sparse crowd of 100,000 rows on 4 threads: the serial pass's time, 1.3-1.8x the pass
+    // with helpers; research-pair-wide-clusters).
+    private PhaseRuns[] _runs = [];
+
+    /// <summary>
+    /// The work the runner runs phase <paramref name="phase"/>'s chunks as (<see cref="Phase"/> picks them): one per
+    /// phase index up to the 64 colors, the phases past them sharing the last. O(1).
+    /// </summary>
+    public World.ParallelWork Runs(int phase)
+    {
+        phase = Math.Min(phase, 64);
+        if (phase >= _runs.Length) Array.Resize(ref _runs, phase + 1); // warm-up only
+        return _runs[phase] ??= new PhaseRuns(this);
+    }
+
+    /// <summary>A phase's chunks as the runner's work: its own timing and choice, the chunks <see cref="Run"/>'s.</summary>
+    private sealed class PhaseRuns(PairHalves<TJob> owner) : World.ParallelWork
+    {
+        public override void Run(int index) => owner.Run(index);
+    }
 
     public void Set(TJob job, in PairRun run, int clusters, int chunks)
     {

@@ -327,3 +327,19 @@ rounds). Two primitives picked by the runtime's version would be a branch and a 
 What would change the verdict: a workload that parks its helpers between most of its passes (passes more than 100 µs
 apart, many per tick) and measures the 2 µs per pass there, or a .NET 10 servicing release whose slim event allocates
 too (then one primitive again).
+
+## Two boxes per wide cluster, and clusters cut where the key jumps: not built (research-pair-wide-clusters, 2026-12-17)
+
+**Proposed by** research-pair-churn's open line: after a sort about 3 % of a crowd's clusters of 8 rows span a jump
+of the Morton order (up to the map), so (a) draw each wide cluster as two boxes, the rows on each side of its widest
+step, or (b) cut a cluster where the key jumps (clusters of fewer rows than the lanes).
+
+**Why not.** Both answer the jumps, and the key that has none answers them better. A model of the cluster pairs over
+the benchmarks' crowd (100,000 rows, crowd / sparse): Morton 343.6k / 148.3k; (a) 314.5k / 128.9k; (b) 310.9k /
+128.7k, before what its partial lanes cost; a Hilbert key 251.1k / 87.9k, which shipped (by half the cutoff 226.0k /
+87.6k). On top of Hilbert, (a) and (b) change the pairs by under 0.5 %: only 13 of 12,500 clusters stay wide, where
+the curve leaves the map. Each would add work to every pass (a second box drawn and checked per cluster, or a
+cluster's rows kept apart from its lanes) for that.
+
+What would change the verdict: a key whose jumps stay (an `[OrderBy]` of the user's own, three axes until
+`research-pair-hilbert-3d`) and a measured share of the pass's pairs in its wide clusters.
