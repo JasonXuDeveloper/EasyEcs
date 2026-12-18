@@ -764,8 +764,8 @@ public class OrderTests
         {
             var cells = new (int X, int Y)[64 * 64];
             for (int i = 0; i < cells.Length; i++) cells[i] = ((int)origin + i % 64, (int)origin + i / 64);
-            Array.Sort(cells, (p, q) => RowKeys.Hilbert(new(p.X + 0.5f, p.Y + 0.5f, 0), 1)
-                .CompareTo(RowKeys.Hilbert(new(q.X + 0.5f, q.Y + 0.5f, 0), 1)));
+            Array.Sort(cells, (p, q) => RowKeys.Hilbert(new(p.X + 0.5f, p.Y + 0.5f, 0), 2, 1)
+                .CompareTo(RowKeys.Hilbert(new(q.X + 0.5f, q.Y + 0.5f, 0), 2, 1)));
             int jumps = 0;
             for (int i = 1; i < cells.Length; i++)
                 if (Math.Abs(cells[i].X - cells[i - 1].X) + Math.Abs(cells[i].Y - cells[i - 1].Y) != 1)
@@ -776,9 +776,80 @@ public class OrderTests
         }
 
         // The cell quantizes, NaN is cell 0 as Morton's.
-        Assert.That(RowKeys.Hilbert(new(0.2f, 0.7f, 0), 1), Is.EqualTo(RowKeys.Hilbert(new(0.9f, 0.1f, 0), 1)));
-        Assert.That(RowKeys.Hilbert(new(float.NaN, 0.5f, 0), 1), Is.EqualTo(RowKeys.Hilbert(new(0.5f, 0.5f, 0), 1)));
-        Assert.That(RowKeys.Hilbert(new(1e30f, -1e30f, 0), 1), Is.EqualTo(RowKeys.HilbertIndex(uint.MaxValue, 0)));
+        Assert.That(RowKeys.Hilbert(new(0.2f, 0.7f, 0), 2, 1), Is.EqualTo(RowKeys.Hilbert(new(0.9f, 0.1f, 0), 2, 1)));
+        Assert.That(RowKeys.Hilbert(new(float.NaN, 0.5f, 0), 2, 1), Is.EqualTo(RowKeys.Hilbert(new(0.5f, 0.5f, 0), 2, 1)));
+        Assert.That(RowKeys.Hilbert(new(1e30f, -1e30f, 0), 2, 1), Is.EqualTo(RowKeys.HilbertIndex(uint.MaxValue, 0)));
+    }
+
+    [Test]
+    public void HilbertKeysOfThreeAxesAreTheCurvesIndex()
+    {
+        // The table's walk against Skilling's transform, over every cell of a corner and random cells.
+        for (uint x = 0; x < 16; x++)
+            for (uint y = 0; y < 16; y++)
+                for (uint z = 0; z < 16; z++)
+                    Assert.That(RowKeys.HilbertIndex(x, y, z), Is.EqualTo(Skilling(x, y, z)), $"({x}, {y}, {z})");
+        var random = new Random(4);
+        for (int i = 0; i < 10_000; i++)
+        {
+            uint x = (uint)random.Next(1 << 21), y = (uint)random.Next(1 << 21), z = (uint)random.Next(1 << 21);
+            Assert.That(RowKeys.HilbertIndex(x, y, z), Is.EqualTo(Skilling(x, y, z)), $"({x}, {y}, {z})");
+        }
+
+        // Skilling's AxestoTranspose ("Programming the Hilbert curve", 2004) over 21 bits, then the transposed bits
+        // interleaved, the first axis highest.
+        static ulong Skilling(uint x, uint y, uint z)
+        {
+            uint[] a = [x, y, z];
+            for (uint q = 1u << 20; q > 1; q >>= 1)
+            {
+                uint p = q - 1;
+                for (int i = 0; i < 3; i++)
+                    if ((a[i] & q) != 0) a[0] ^= p;
+                    else
+                    {
+                        uint t = (a[0] ^ a[i]) & p;
+                        a[0] ^= t;
+                        a[i] ^= t;
+                    }
+            }
+
+            a[1] ^= a[0];
+            a[2] ^= a[1];
+            uint flip = 0;
+            for (uint q = 1u << 20; q > 1; q >>= 1)
+                if ((a[2] & q) != 0) flip ^= q - 1;
+            ulong d = 0;
+            for (int bit = 20; bit >= 0; bit--)
+                for (int i = 0; i < 3; i++) d = d << 1 | ((a[i] ^ flip) >> bit & 1);
+            return d;
+        }
+    }
+
+    [Test]
+    public void HilbertKeysOfThreeAxesStepToANeighboringCell()
+    {
+        // Every cell of an aligned block in key order: each one beside the last (Morton's order jumps across the
+        // block), at the origin and at the corner where the quantized axes' signs meet.
+        foreach (var origin in new[] { 0f, -8f })
+        {
+            var cells = new (int X, int Y, int Z)[16 * 16 * 16];
+            for (int i = 0; i < cells.Length; i++) cells[i] = ((int)origin + i % 16, (int)origin + i / 16 % 16, (int)origin + i / 256);
+            Array.Sort(cells, (p, q) => Key(p).CompareTo(Key(q)));
+            int jumps = 0;
+            for (int i = 1; i < cells.Length; i++)
+                if (Math.Abs(cells[i].X - cells[i - 1].X) + Math.Abs(cells[i].Y - cells[i - 1].Y) + Math.Abs(cells[i].Z - cells[i - 1].Z) != 1)
+                    jumps++;
+            // Around the origin the block lies in the eight octants of the axes' signs, each one's part walked whole.
+            Assert.That(jumps, origin == 0 ? Is.EqualTo(0) : Is.AtMost(7), $"origin {origin}");
+        }
+
+        // The cell quantizes, NaN is cell 0, values past 21 bits clamp.
+        Assert.That(RowKeys.Hilbert(new(0.2f, 0.7f, 0.4f), 3, 1), Is.EqualTo(RowKeys.Hilbert(new(0.9f, 0.1f, 0.6f), 3, 1)));
+        Assert.That(RowKeys.Hilbert(new(float.NaN, 0.5f, 0.5f), 3, 1), Is.EqualTo(RowKeys.Hilbert(new(0.5f, 0.5f, 0.5f), 3, 1)));
+        Assert.That(RowKeys.Hilbert(new(1e30f, -1e30f, 1e30f), 3, 1), Is.EqualTo(RowKeys.HilbertIndex((1u << 21) - 1, 0, (1u << 21) - 1)));
+
+        static ulong Key((int X, int Y, int Z) p) => RowKeys.Hilbert(new(p.X + 0.5f, p.Y + 0.5f, p.Z + 0.5f), 3, 1);
     }
 
     [Test]

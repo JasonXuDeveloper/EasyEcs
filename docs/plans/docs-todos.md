@@ -4752,3 +4752,24 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       server), and a list sized for every reserved row cost 4 bytes a row (+8 % of PageFaultBenchmark.Reserve's bytes,
       its rows 0.74-1.51x across three rounds; BattleServerBenchmark.Tick 1.07-1.18x). Considered: that reserve; a bit per row (the order FillHoles closes the holes in
       would change for every pass). Numbers: backlog research-voxel-late-allocs.
+
+## research-pair-hilbert-3d (backlog research-pair-hilbert-3d: the Hilbert key over three axes)
+
+- [ ] **Decision record** (the research-pair-wide-clusters record above, widened, `decisions.mdx` + `.zh.mdx`): a pair
+      method over two or three axes orders its tables by the Hilbert key (`RowKeys.Hilbert(point, axes, cell)`); one
+      axis by the coordinate. Three axes: Skilling's curve as a table of its 24 orientations x 512 triples of octants,
+      walked three levels a step (a 24 KB table built once, seven loads a key, no branch). Why: Morton's jumps
+      in 3D cost 0.60 (crowd) and 0.53 (sparse) more row-pair candidates (a model of the core's clusters: 100,000 rows
+      64.96M -> 38.99M, 32.50M -> 17.11M); the key costs 1.27-1.36x Morton's in a sort of a sorted table (Keys:
+      +7-9 ns a row), paid once per sort (every 10 updates). Considered: one level a step (21 loads, 6.5x Morton's
+      key alone) and two (a 3 KB table, 11 loads, 3.4x; Keys 1.15-1.22x three's); Skilling's transform with masks
+      (about 360 operations a key).
+      Numbers: backlog research-pair-hilbert-3d.
+- [ ] **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row: `RowKeys.Hilbert` takes the axes (2 or 3), O(1);
+      the pair method's row and the ordered tables' paragraph: Hilbert over two or three axes, the coordinate over one
+      (replaces research-pair-wide-clusters' line above, which says Morton over three).
+- [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item names the Hilbert curve for two and three axes.
+- [ ] **Guide** (`guide/pairs`, how the order works): the curve over two or three axes; nothing for users to set.
+- [ ] **Changelog (Performance):** pair methods over three axes (Pairs3DBenchmark 0.63-0.84 of the time: fewer
+      cluster pairs).
+- [ ] **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.

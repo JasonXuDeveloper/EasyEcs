@@ -488,7 +488,7 @@ public sealed partial class World
 
     /// <summary>
     /// Ask for the order of the tables of <typeparamref name="T"/> a pair method needs (the Hilbert code of the point over
-    /// two axes, its Morton code over one or three, quantized by half the cutoff) and sort them now: false when another pass or a parallel stage is running, so the
+    /// two or three axes, its coordinate over one, quantized by half the cutoff) and sort them now: false when another pass or a parallel stage is running, so the
     /// request waits for the next pass (the pairs are right either way, only slower).
     /// </summary>
     private bool OrderPairs<T, TOrder>(int axes, float reach) where T : struct, IComponent where TOrder : struct, IRowOrder<T>

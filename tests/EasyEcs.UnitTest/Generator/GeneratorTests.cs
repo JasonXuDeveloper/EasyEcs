@@ -180,7 +180,7 @@ public class GeneratorTests
     // entity, one pair at a time. The system runs alone.
     [TestCase("public struct Fp : IComponent { public float X, Y; }",
         "[ForEach] static void N(in Fp p, ref Q q, [Neighbor] in Fp o) { float dx = p.X - o.X, dy = p.Y - o.Y, d2 = dx * dx + dy * dy; if (d2 >= 4f) return; q.V++; }",
-        "world.ForPairs<__Fp, ", ", 2);", "RowKeys.Hilbert(Point(row), cell);", "public double CutoffSquared => (double)4f;", "public bool CutoffPerRow => false;", "Vectors(in run);", "access.RunAlone();")]
+        "world.ForPairs<__Fp, ", ", 2);", "RowKeys.Hilbert(Point(row), 2, cell);", "public double CutoffSquared => (double)4f;", "public bool CutoffPerRow => false;", "Vectors(in run);", "access.RunAlone();")]
     [TestCase("public struct Fp : IComponent { public float X, Y; } public struct Rg : IComponent { public float R; }",
         "[ForEach] static void N(in Fp p, in Rg r, ref Q q, [Neighbor] in Fp o, [Neighbor] Entity e) { float dx = p.X - o.X; if (dx * dx >= r.R * r.R || e.Id.Index < 0) return; q.V++; }",
         "world.ForPairs<__Fp, ", ", 1);", "RowKeys.Morton(Point(row), 1, cell);", "public bool CutoffPerRow => true;", "Rows(in run);", "float d0 = at.X - near.X;", "if (d0 * d0 > reach2) continue;", "access.RunAlone();")]

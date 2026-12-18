@@ -174,7 +174,7 @@ Lookups/CacheSizes.cs   the last-level cache and one core's L2, read once per pr
 
 ```
 OrderedTables/RowOrder.cs     ordered tables: IRowOrder<T> (a key and a box point, static members; written by the
-                              generator), RowKeys (Hilbert codes of two axes and Morton codes by a cell, key bits), IOrderKey<TKey> + DeclaredOrder
+                              generator), RowKeys (Hilbert codes of two or three axes and Morton codes by a cell, key bits), Hilbert3 (the tables of the 3D curve), IOrderKey<TKey> + DeclaredOrder
                               ([OrderBy]'s part), RowOrder (Archetype.Order: the LSD radix sort of (key, row), the boxes
                               per cluster (8 rows with 256-bit vectors, 4 on ARM64, or the size a request asks), widened
                               where a row moves in, reset by a restore; Disturbed: a sort sooner than the cadence once
