@@ -63,6 +63,83 @@ public class AllocationTests
         else Assert.That(world.Scores.Count, Is.EqualTo(peak));
     }
 
+    /// <summary>
+    /// A reserved table takes a pass that removes every row it reserved without growing its list of tombstones, and so
+    /// does the table its rows retire into (their cleanup components removed in a pass): the voxel server's zombies
+    /// burning at dawn grew both lists from 16 to 8,192 (65,712 and 65,624 B) after its warm-up; 131,248 B here before.
+    /// </summary>
+    [Test]
+    public void APassDestroyingEveryReservedRowDoesNotGrowItsTombstones()
+    {
+        const int peak = 5_000;
+        using var world = new World();
+        var mortal = new Prefab().Set(new Lease(0)).Set(new Health(0));
+        world.Reserve(mortal, peak);
+        world.AddSingleton<Released>();
+        world.AddSystem<Perish>();
+        world.AddSystem<ReleaseLeases>();
+        for (int i = 0; i < 10; i++) world.Instantiate(mortal); // warm-up: every method compiled, no table grown yet
+        world.Update();
+        world.Update();
+        for (int i = 0; i < peak; i++) world.Instantiate(mortal);
+        Assert.That(Allocations.Of(world.Update), Is.Zero); // each row retired in Perish's pass, then freed in ReleaseLeases'
+        Assert.That((world.EntityCount, world.GetSingleton<Released>().Count), Is.EqualTo((0, peak + 10)));
+    }
+
+    /// <summary>
+    /// An ordered index built after its keys were reserved sorts into room for them: the voxel server's item expiry
+    /// grew its sorted drop ticks from 16 to 512 keys (4,120 B in its last step) after its warm-up; 16,424 B here before.
+    /// </summary>
+    [Test]
+    public void AnOrderedIndexBuiltAfterAReserveHasRoomForTheReservedKeys()
+    {
+        const int peak = 2_000;
+        using var world = new World();
+        var rated = new Prefab().Set(new Rating(0));
+        world.Reserve(rated, peak);
+        var scores = world.Index<Rating, int>();
+        foreach (var _ in scores.Ascending()) { } // the first ordered walk sorts the keys
+        int next = 0;
+        var created = () =>
+        {
+            for (int i = 0; i < peak; i++) world.Instantiate(rated, new Rating(++next));
+        };
+        world.Instantiate(rated, new Rating(-1)).Destroy(); // compiled outside the window: a key inserted, one removed
+        Assert.That(Allocations.Of(created), Is.Zero);
+        Assert.That(scores.Ascending().GetEnumerator().MoveNext(), Is.True);
+    }
+
+    /// <summary>
+    /// A pass's first parallel run makes its chunks' state (World.WorkOf), into the world's slot for its job type: a slot
+    /// that is free is filled in place. A copy twice as long for every new type doubled the array at each first run
+    /// (the voxel server's first night: 16, 32 and 64 KB as its zombies' passes first ran in parallel).
+    /// </summary>
+    [Test]
+    public void ANewParallelPassTakesItsSlotWithoutCopyingTheOthers()
+    {
+        using var world = new World();
+        // Indexes are the process's: number the types first, then make room for the last (one growth), then the rest.
+        int last = Math.Max(Math.Max(TypeIndex<World.ParallelWork, Probe<byte>>.Value, TypeIndex<World.ParallelWork, Probe<short>>.Value),
+            Math.Max(TypeIndex<World.ParallelWork, Probe<int>>.Value, TypeIndex<World.ParallelWork, Probe<long>>.Value));
+        if (last == TypeIndex<World.ParallelWork, Probe<byte>>.Value) world.WorkOf<Probe<byte>>();
+        else if (last == TypeIndex<World.ParallelWork, Probe<short>>.Value) world.WorkOf<Probe<short>>();
+        else if (last == TypeIndex<World.ParallelWork, Probe<int>>.Value) world.WorkOf<Probe<int>>();
+        else world.WorkOf<Probe<long>>();
+        var slots = typeof(World).GetField("_parallelWork", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var room = (Array)slots.GetValue(world)!;
+        world.WorkOf<Probe<byte>>();
+        world.WorkOf<Probe<short>>();
+        world.WorkOf<Probe<int>>();
+        world.WorkOf<Probe<long>>();
+        Assert.That(slots.GetValue(world), Is.SameAs(room)); // the three filled their slots: no copy
+        Assert.That(room.Length, Is.EqualTo(last + 1));
+    }
+
+    private sealed class Probe<T> : World.ParallelWork
+    {
+        public override void Run(int index) { }
+    }
+
     [Test]
     public void CompactionAndFilteredCollectIdsDoNotAllocate()
     {
