@@ -57,13 +57,13 @@ public sealed partial class SystemGenerator
             EmitLanes(sb, members, step, simd, components, indent, masked, targets);
             return;
         }
-        var flat = masked ? null : simd.Flat;
+        var flat = masked && !MaskedFlat(simd) ? null : simd.Flat;
         string head = flat != null ? $"nint i = 0, lanes = rows * {flat.Fields}; // i counts lanes: {flat.Fields} per row\n" : "nint i = 0;\n";
         string after = flat != null ? $"i /= {flat.Fields}; // whole rows: the row the rows left start at\n" : "";
         var columns = new StringBuilder();
         for (int k = 1; k <= components.Length; k++)
             columns.Append($"ref {simd.Columns[k - 1]} e{k} = ref global::System.Runtime.CompilerServices.Unsafe.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k});\n");
-        var loops = flat != null ? FlatLoops(flat, simd) : VectorLoops(simd, components, call, masked, rows, split: false);
+        var loops = flat != null ? FlatLoops(flat, simd, masked) : VectorLoops(simd, components, call, masked, rows, split: false);
         bool passMasks = masked && flat == null;
         var names = new List<Scoped> { new("entities", "in global::EasyEcs.EntitySpan entities", "in entities") };
         if (masked) names.Add(new("pass", "ulong pass", "pass"));
@@ -621,24 +621,67 @@ public sealed partial class SystemGenerator
     /// The loops of a method that treats each field alike (<see cref="Kernel.FlatCode"/>): the columns as flat arrays of
     /// <c>rows * fields</c> lanes, no shuffles. The vector loops end at a multiple of <c>Count * fields</c> lanes, whole
     /// rows, so <c>i</c> becomes a row again for the rows left (<see cref="EmitLoops"/>), which run the method.
+    /// A masked word's loops (<paramref name="masked"/>, a whole value's: <see cref="MaskedFlat"/>) skip the vectors of no
+    /// passing row: where a vector holds one row or a part of one (<c>Count &lt;= fields</c>), by the row's bit of the
+    /// word, the vector then stored as computed; where it holds several (Vector512 of 4-byte lanes, 8 lanes a row), by
+    /// their lane mask (<c>Interleaved.RowLanes32In512</c>), each written column selected against its value in memory, so
+    /// the rows that do not pass keep theirs.
     /// </summary>
-    private static List<Loop> FlatLoops(Kernel.FlatCode flat, Kernel.Code simd)
+    private static List<Loop> FlatLoops(Kernel.FlatCode flat, Kernel.Code simd, bool masked = false)
     {
-        var loop = new StringBuilder();
-        string count = $"{Kernel.V}<{simd.Lane}>.Count";
-        string chunk = $"{count} * {flat.Fields}"; // whole vectors of whole rows
-        string guard = $"{Kernel.V}.IsHardwareAccelerated && lanes - i >= {chunk}";
-        foreach (var line in flat.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
-        loop.Append($"for (nint end = lanes - (lanes - i) % ({chunk}); i < end; i += {count})\n{{\n");
-        foreach (var line in (flat.Body + flat.Stores).Split('\n')) if (line.Length > 0) loop.Append("    ").Append(line).Append('\n');
-        loop.Append("}\n");
-        Constants(loop);
-        string text = loop.ToString();
+        string Text(string vector, int count)
+        {
+            var loop = new StringBuilder();
+            string lanes = $"{Kernel.V}<{simd.Lane}>.Count";
+            string chunk = $"{lanes} * {flat.Fields}"; // whole vectors of whole rows
+            foreach (var line in flat.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
+            if (masked && count > flat.Fields) loop.Append($"var __rb = global::EasyEcs.Interleaved.RowBits32In512({flat.Fields});\n");
+            loop.Append($"for (nint end = lanes - (lanes - i) % ({chunk}); i < end; i += {lanes})\n{{\n");
+            string stores = flat.Stores;
+            // the vector's rows tested on the word's bits: a mask local would leave its k register for a vector
+            // (vpmovm2d, then vptestmd for the test), the lesson of shape 4
+            if (masked) loop.Append($"    if (((pass >> (int)(i >> {Log2(flat.Fields)})) & {(count > flat.Fields ? (1 << (count / flat.Fields)) - 1 : 1)}) == 0) continue; // the vector's row{(count > flat.Fields ? "s" : "")}\n");
+            if (masked && count > flat.Fields)
+            {
+                // several rows a vector: each store kept against the column's value under their lane mask, built in the
+                // select so the compare stays a mask register (vpcmpeqd k1, then vpblendmd {k1})
+                string mask = $"global::EasyEcs.Interleaved.RowLanes32In512(pass, i, {flat.Fields}, __rb)";
+                if (simd.Lane != "int") mask = $"{Kernel.V}.As<int, {simd.Lane}>({mask})";
+                stores = FlatStore.Replace(stores, m => $"{Kernel.V}.StoreUnsafe({Kernel.V}.ConditionalSelect({mask}, {m.Groups[1].Value}, {Kernel.V}.LoadUnsafe(ref {m.Groups[2].Value}, (nuint)i)), ref {m.Groups[2].Value}, (nuint)i);");
+            }
+            foreach (var line in (flat.Body + stores).Split('\n')) if (line.Length > 0) loop.Append("    ").Append(line).Append('\n');
+            loop.Append("}\n");
+            // (a masked loop's body runs under a continue: its constants stay setup locals, which the JIT hoists)
+            if (!masked) Constants(loop);
+            return loop.ToString();
+        }
+        string guard = $"{Kernel.V}.IsHardwareAccelerated && lanes - i >= {Kernel.V}<{simd.Lane}>.Count * {flat.Fields}";
+        int size = simd.Size; // the lane's bytes: Vector512 holds 64 / size lanes, Vector<T> at most 32 / size
         return
         [
-            new("Flat512", guard.Replace(Kernel.V, Vector512), text.Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512")),
-            new("Flat", guard.Replace(Kernel.V, Vector), Kernel.Selects(text).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
+            new("Flat512", guard.Replace(Kernel.V, Vector512), Text(Vector512, 64 / size).Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512")),
+            // (a Vector<T> wider than 256 bits, DOTNET_MaxVectorTBitWidth=512, would hold several rows: its masked words run the method)
+            new("Flat", guard.Replace(Kernel.V, Vector) + (masked ? $" && {Vector}<{simd.Lane}>.Count <= {flat.Fields}" : ""),
+                Kernel.Selects(Text(Vector, 32 / size)).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
         ];
+    }
+
+    /// <summary>A flat loop's store of a column (<see cref="Kernel.FlatCode.Stores"/>): the value and the column's ref.</summary>
+    private static readonly Regex FlatStore = new(Regex.Escape(Kernel.V) + @"\.StoreUnsafe\((__c\d+_0), ref (e\d+), \(nuint\)i\);");
+
+    /// <summary>
+    /// Whether the masked words of <paramref name="simd"/> take its flat loop (shape 30): a whole value's job
+    /// (<see cref="Kernel.Code.FlatOnly"/>, a flat loop its only loop) of a power of two of 4- or 8-byte lanes a row, so
+    /// a vector holds whole rows or a part of one. Otherwise they run the method row by row.
+    /// </summary>
+    internal static bool MaskedFlat(Kernel.Code simd) =>
+        simd is { FlatOnly: true, MaskedScalar: false, Flat.Fields: var n, Size: 4 or 8 } && (n & (n - 1)) == 0;
+
+    private static int Log2(int n)
+    {
+        int log = 0;
+        while ((1 << log) < n) log++;
+        return log;
     }
 
     /// <summary>Appends each line of <paramref name="text"/> after <paramref name="indent"/>.</summary>
