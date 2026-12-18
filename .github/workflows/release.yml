@@ -6,8 +6,8 @@ name: Release
 #             version), merge what reached master meanwhile, push.
 #   bindings: from the tag, the published packages EasyEcs.Native's generated bindings depend on (bindings/, staged with the
 #             version by tools/native/bindings.sh, checked): the crates easyecs-sys then easyecs to crates.io and
-#             easyecs-native to npm (Trusted Publishing: tokens from this workflow's OIDC token; for a first release, before
-#             a package exists to trust the workflow, the secrets CARGO_REGISTRY_TOKEN / NPM_TOKEN instead), then the Go
+#             easyecs-native to npm (Trusted Publishing: tokens from this workflow's OIDC token, no stored secret; a
+#             package's first version is published by the owner by hand, the verify skill's "Releases"), then the Go
 #             module fetched through proxy.golang.org (its tag is its release). A version a registry already has is skipped.
 #   publish:  from the tag, after bindings, pack EasyEcs, EasyEcs.Native and EasyEcs.Templates and push them to NuGet
 #             (Trusted Publishing: a short-lived key from this workflow's OIDC token, no stored secret), then create the
@@ -18,7 +18,8 @@ name: Release
 #            the release is created once.
 # Trusted Publishing policies: nuget.org (owner JasonXuDeveloper, repository EasyEcs, workflow release.yml), crates.io
 # (each of easyecs-sys and easyecs: repository JasonXuDeveloper/EasyEcs, workflow release.yml) and npm (easyecs-native:
-# the same), the last two set up once their packages exist.
+# the same), the last two set up after the owner's first publish by hand (a registry trusts a workflow only for a package
+# that exists).
 
 on:
   workflow_dispatch:
@@ -144,10 +145,6 @@ jobs:
     permissions:
       contents: read
       id-token: write # the OIDC tokens crates.io and npm exchange for publish tokens (Trusted Publishing)
-    env:
-      # set only for a first release, before Trusted Publishing can be set up on a package that exists
-      CARGO_TOKEN_SECRET: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      NPM_TOKEN_SECRET: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -168,12 +165,11 @@ jobs:
 
       - name: crates.io login (Trusted Publishing)
         id: crates
-        if: env.CARGO_TOKEN_SECRET == ''
         uses: rust-lang/crates-io-auth-action@v1
 
       - name: Publish easyecs-sys, then easyecs, to crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
         working-directory: artifacts/bindings/rust
         run: |
           for crate in easyecs-sys easyecs; do
@@ -184,9 +180,7 @@ jobs:
             fi
           done
 
-      - name: Publish easyecs-native to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish easyecs-native to npm (Trusted Publishing)
         working-directory: artifacts/bindings/node
         run: |
           if [ "$(npm view "easyecs-native@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then echo "easyecs-native $VERSION is on npm"; exit 0; fi
