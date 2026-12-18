@@ -301,6 +301,59 @@ public ref struct LaneSelectRows
     [ForEach(SimdMode = SimdMode.Off)] static void Positive(in Tick k, ref Reduce<LanePositive> positive) { if (k.Value > 0) positive.Value.Sum += k.Value; }
 }
 
+/// <summary>A count into a long under a comparison: a counter of the passing lanes per vector (Kernel.Counted).</summary>
+public partial struct LaneHits : ISingletonComponent
+{
+    [Sum] public long Hits;
+}
+
+/// <summary>
+/// Reductions over masked words of several tables (shape 31: their lanes carried from word to word, folded once per
+/// table or chunk by the runner's FoldWords), serial and parallel: ints, a long of int lanes, a count, float Min / Max.
+/// </summary>
+[EcsSystem]
+public ref struct LaneWordsSystem
+{
+    [ForEach] static void Tally(in Tick k, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Count++;
+        if ((k.Value & 1) == 0) tally.Value.Even += k.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, k.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
+
+    [ForEach] static void Spread(in Rise r, ref Reduce<LaneSpread> spread)
+    {
+        spread.Value.Low = MathF.Min(spread.Value.Low, r.Value);
+        spread.Value.High = MathF.Max(spread.Value.High, r.Value);
+    }
+
+    [ForEach(Parallel = true)] static void Wealth(in Tock t, ref Reduce<LaneWealth> wealth) => wealth.Value.Total += t.Value;
+    [ForEach(Parallel = true)] static void Hits(in Tick k, ref Reduce<LaneHits> hits) { if (k.Value > 10) hits.Value.Hits++; }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneWordsRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Tally(in Tick k, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Count++;
+        if ((k.Value & 1) == 0) tally.Value.Even += k.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, k.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)] static void Spread(in Rise r, ref Reduce<LaneSpread> spread)
+    {
+        spread.Value.Low = MathF.Min(spread.Value.Low, r.Value);
+        spread.Value.High = MathF.Max(spread.Value.High, r.Value);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)] static void Wealth(in Tock t, ref Reduce<LaneWealth> wealth) => wealth.Value.Total += t.Value;
+    [ForEach(SimdMode = SimdMode.Off)] static void Hits(in Tick k, ref Reduce<LaneHits> hits) { if (k.Value > 10) hits.Value.Hits++; }
+}
+
 public record struct Spur(float Value) : IComponent;
 public record struct Notch(int Value) : IComponent;
 public struct LaneMark : IComponent;
@@ -650,6 +703,46 @@ public class LaneKernelTests
                 Assert.That(vector.GetOrAddSingleton<LaneWealth>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneWealth>()), where);
                 Assert.That(vector.GetOrAddSingleton<LaneBank>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneBank>()), where);
             }
+        }
+    }
+
+    // Reductions over masked words of two tables (every second row also holds a Spur), holes of each read component
+    // removed in place, serial and parallel on 1 and 4 threads: the lanes each width carried across a table's words
+    // fold once per table or chunk, into the same results as the method row by row (shape 31).
+    [TestCaseSource(nameof(Lengths))]
+    public void MaskedWordsReductionsFoldOncePerTable(int count)
+    {
+        foreach (int threads in new[] { 1, 4 })
+        {
+            using World vector = Words(count, threads), scalar = Words(count, threads);
+            vector.AddSystem<LaneWordsSystem>();
+            scalar.AddSystem<LaneWordsRows>();
+            string where = $"{count} rows, {threads} threads";
+            for (int round = 0; round < 3; round++)
+            {
+                vector.Update();
+                scalar.Update();
+                Assert.That(vector.GetOrAddSingleton<LaneTally>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneTally>()), where);
+                var (v, s) = (vector.GetOrAddSingleton<LaneSpread>(), scalar.GetOrAddSingleton<LaneSpread>());
+                Assert.That((Bits(v.Low), Bits(v.High)), Is.EqualTo((Bits(s.Low), Bits(s.High))), where);
+                Assert.That(vector.GetOrAddSingleton<LaneWealth>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneWealth>()), where);
+                Assert.That(vector.GetOrAddSingleton<LaneHits>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneHits>()), where);
+            }
+        }
+
+        static World Words(int count, int threads)
+        {
+            var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
+            var random = new Random(count);
+            for (int i = 0; i < count; i++)
+            {
+                var e = world.CreateEntity(new Tick(random.Next(-100, 100)), new Rise(KernelTests.NextFloat(random, i)), new Tock(random.Next()));
+                if (i % 2 == 0) e.Set(new Spur(1f));
+                if (i % 3 == 1) e.Remove<Tick>();
+                if (i % 5 == 2) e.Remove<Rise>();
+                if (i % 7 == 3) e.Remove<Tock>();
+            }
+            return world;
         }
     }
 
