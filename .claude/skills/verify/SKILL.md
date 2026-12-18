@@ -76,19 +76,24 @@ tests/EasyEcs.Native.Package/package.sh          # the EasyEcs.Native package pa
   Trusted Publishing (OIDC, no API key; nuget.org policy: repository EasyEcs, workflow `release.yml`) and creates the
   GitHub release with generated notes (merged pull requests), so changes land through pull requests with meaningful
   titles. A failed job is retried with "Re-run failed jobs" (a version a registry already has is skipped).
-- What the owner sets up for the bindings (nothing else needs a secret):
-  - **First release with EasyEcs.Native** (no package exists yet, so no registry can trust the workflow):
-    - crates.io: log in with GitHub at https://crates.io, Account Settings -> API Tokens -> New Token with the scopes
-      `publish-new` and `publish-update` (crates `easyecs-sys`, `easyecs`), then
-      `gh secret set CARGO_REGISTRY_TOKEN -R JasonXuDeveloper/EasyEcs`.
-    - npm: https://www.npmjs.com -> Access Tokens -> Generate New Token -> Granular, packages: read and write, "Bypass
-      two-factor authentication" on (a workflow cannot answer 2FA), then `gh secret set NPM_TOKEN -R JasonXuDeveloper/EasyEcs`.
+- What the owner sets up for the bindings (no secret is ever stored; owner, ledger L51):
+  - **First release with EasyEcs.Native**: a registry trusts a workflow only for a package that exists, so the owner
+    publishes the first version of the three packages by hand, from a machine already logged in (`cargo login`,
+    `npm login`), right before running the Release workflow with the same version:
+    ```bash
+    git checkout master && git pull
+    sed -i 's|<Version>[^<]*</Version>|<Version>X.Y.Z</Version>|' Directory.Build.props   # local only, not committed
+    tools/native/bindings.sh --check                     # stages artifacts/bindings with X.Y.Z and runs each registry's checks
+    (cd artifacts/bindings/rust && cargo publish -p easyecs-sys --allow-dirty && cargo publish -p easyecs --allow-dirty)
+    (cd artifacts/bindings/node && npm publish --access public)   # a pre-release: add --tag next
+    git checkout Directory.Build.props
+    ```
+    Then set up Trusted Publishing on each: crates.io -> `easyecs-sys` and `easyecs` -> Settings -> Trusted Publishing
+    -> Add GitHub: owner `JasonXuDeveloper`, repository `EasyEcs`, workflow `release.yml`; npm -> `easyecs-native` ->
+    Settings -> Trusted Publisher -> GitHub Actions: the same. Then `gh workflow run release.yml -f version=X.Y.Z`: its
+    `bindings` job finds X.Y.Z on both registries and skips them (its crates.io login already goes through OIDC), and
+    every later release publishes through OIDC alone.
     - Go: nothing (the module is the repository's tag; pkg.go.dev lists it after the workflow's fetch).
     - NuGet: the existing Trusted Publishing policy covers EasyEcs.Native (same owner, repository and workflow).
-  - **After that first release**, switch both to Trusted Publishing and delete the secrets: crates.io -> each crate
-    (`easyecs-sys`, `easyecs`) -> Settings -> Trusted Publishing -> Add GitHub: owner `JasonXuDeveloper`, repository
-    `EasyEcs`, workflow `release.yml`; npm -> `easyecs-native` -> Settings -> Trusted Publisher -> GitHub Actions:
-    the same, then `gh secret delete CARGO_REGISTRY_TOKEN -R JasonXuDeveloper/EasyEcs` and
-    `gh secret delete NPM_TOKEN -R JasonXuDeveloper/EasyEcs`. With no secret set, the workflow uses OIDC.
   - The npm name is `easyecs-native` because `easyecs` on npm belongs to another project (2026-12-16); the crate names
     `easyecs` and `easyecs-sys` were free.
