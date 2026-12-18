@@ -3630,6 +3630,113 @@ four; `agents.sh --check`.
 Lake, Zen); `kandw` / `korw` computed once per select (the JIT lowers each select's and / or of compares on its own,
 1b and item 3); CSE in a block dynamic PGO finds rare (1a); the JIT's listings written by two threads into one file.
 
+### Shape 30: a whole value's masked words (branch feat-lane-shapes-30)
+
+`$S/shapes30/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the census (`tools/census.py`,
+`census-base.tsv`: every job of the benchmark project at base 1a060e29 by how its whole runs and its masked words run,
+lane kernel, emitted loops or the method, with its traits), the generated files (`gen-base`, `gen-head`), the Tier1
+listings (`asm/`: WholeValueBenchmark at the four settings, `base`, `h1`-`h3`), the inlining reports (`inl/`), the
+A/B (`ab/`: `ab.sh`, `cmp.py`, `cmp.txt`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids).
+
+**The census of the "Next:" list** (523 jobs; `whole` / `masked`: how a whole run and a masked word run):
+
+| Item | Jobs | Benchmark rows that run it | Bound today |
+|---|---|---|---|
+| G4: masked words of flat wholes | 3: Wholes' Recompute and Grow, ArrayPasses' Spectrum (`whole=loops masked=scalar`) | RecomputeHolesGenerated (the method per passing row: 2,304-2,433 ns at 1,000 rows, the scalar twin's time) | the method's 8 scalar ops a row |
+| masked-word reductions | 18 (`whole=kernel masked=loops`, a fold): Reduce's Sum x3, Bounds x2, Lowest, MaskedKept, Kernel's Tally, Spread, Wealth, Energy, Cycle, the battle server's SumHealth, SumMana, FindWeakest, Send, SendGoal, Aoi's UpdateCell | CycleHoles, VectorForms' MaskedKept | the emitted loop's identity and fold per word (64 rows) |
+| masks combined over interleaved fields | 13 (`whole=loops`, interleaved and a select): MoveBodies, Fusion's Bounce x5, Strikes, Lifetime's Expire, Status' Burn x2 and Recover, Projectile's Expire | ParallelSystems, Fusion, Emit | port 5 (the permutes, shape 7) |
+| `StoreRows` (a one-field component written beside a whole) | 0 | none | - |
+| the spread for flat loops of 2-4 fields | 0 flat; the candidates are interleaved jobs whose fields run alike beside a one-field component (not classified by the census) | - | the deinterleave's permutes |
+| a masked store for whole-value selects (AVX-512) | 3: Respawn, Show, the tests' Reach (scalar, "writes a whole value under a condition") | Respawn, Show, ShowHoles | the method's learned branch and its row's vector moves |
+| stores skipped where no lane passes (Sync) | 2: Sync, the tests' Same (scalar, "user-defined operator") | Sync | the method's compare and learned branch |
+
+G4 is the only item whose jobs run the method on every passing row of a masked word today, so it is shape 30; the others
+are shape 31 (below, "Next found here").
+
+**The form** (Generator, Core). A whole value (`Code.FlatOnly`, a component of 5 to 16 lanes of one 4- or 8-byte type)
+ran its masked words through the method row by row: its flat loop had no masked form, and a component of that many
+lanes has no deinterleaving loop to fall back on (the 2-4 field flat loops keep theirs, D126). Where a row is a power of
+two of lanes (`SystemGenerator.MaskedFlat`), the masked words now take the flat loop (`FlatLoops(flat, simd, masked)`):
+
+- a vector of one row or a part of one (`Count <= fields`: the 512-bit loop of 16 lanes a row or of 8-byte lanes, every
+  `Vector<T>` loop) tests its row's bit of the word, `if (((pass >> (int)(i >> 3)) & 1) == 0) continue;`, and stores as
+  computed (AVX2 Recompute: `bt; jae` and the whole run's five instructions);
+- a vector of several rows (Vector512 of 4-byte lanes, 8 a row: two rows) tests their bits, `& 3`, and keeps each
+  written column under their lane mask, `ConditionalSelect(Interleaved.RowLanes32In512(pass, i, 8, __rb), value,
+  LoadUnsafe(ref e1, i))`, with `__rb = Interleaved.RowBits32In512(8)` (lane j: `1 << (j / n)`) read before the loop.
+- `Vector<T>` wider than 256 bits (`DOTNET_MaxVectorTBitWidth=512`) would hold several rows: its masked loop's guard
+  adds `Vector<T>.Count <= fields`, a JIT constant, and the method takes the rows there.
+
+Three listings found the 512-bit form (`asm/WholeValueBenchmark-def-h*.asm`, Recompute's masked loop at 1,000 rows):
+
+| Form | The loop per vector of two rows |
+|---|---|
+| `h1`: `var __pass = RowLanes32In512(pass, i, 8)`, `if (__pass == Zero) continue;`, the select under `__pass` | `vpcmpeqd k1`, then `vpmovm2d zmm2, k1` and `vptestmd` for the test, the select a `vpternlogd`: 20 instructions (a mask local is a vector, shape 4's lesson) |
+| `h2`: the test on the word's bits, the mask built in the select | `test cl, 3; je`, then `vpcmpeqd k1` and `vpblendmd {k1}`, but the bits' constant loaded every vector (`vmovups zmm3, [RWD64]` inside the block the skip jumps over: the JIT hoists nothing out of it) |
+| `h3` (shipped): the bits a local read before the loop | `test cl, 3; je`; `vpbroadcastd; vpandd; vpcmpeqd k1`; the load, add and `vpminsd zmm2 {k1}` (the select folded into the min under the mask), the store: 16 instructions |
+
+**What the tests showed first.** WholeValueTests' masked words disabled the rows' components, and a disabled component
+moves its row to the table of its `Disabled<T>` tag, where no row passes: a masked loop that threw passed every case. The
+holes are now removals in place (`Remove<T>`, presence bits) in two patterns, every third row (a vector of two rows with
+one passing) and every third pair (a vector with none), and the disabled rows stay as a third; a mutation throwing in
+the masked loop fails 57 cases, one storing without the select 57, one testing one row's bit of two 57.
+LaneKernelTests made its holes the same way; with removals its 746 cases pass at the four width settings (the masked
+walks of the earlier shapes, now reached). tests/AGENTS.md and audit-vector-loops record the rule.
+
+**Proof.** `WholeValueTests.WholeValuesMatchTheMethodBitForBit` (Recompute: 8 int lanes; Grow: 8 floats beside a
+spread float; Pull: 8 doubles; the new Fade: 16 floats; every length to 70, 255, 1,000 and 1,021 rows, the three hole
+patterns), `AMaskedWordsRowLanesAreItsRowsBits` (`RowLanes32In512` against the word's bits for n of 2, 4 and 8),
+`WholeValuesTakeAVectorLoop` ("masked words vector"); `InlineArrayTests` (Fade8 and Fade16 over removal holes,
+"masked words vector"); `GeneratorTests.AWholeValuesMaskedWordsTakeItsFlatLoop` (both forms' text). The generated
+text of the benchmark project changes in Wholes and ArrayPasses alone (`gen-base` against `gen-head`).
+
+**A/B** (`ab/cmp.txt`; base 1a060e29 against d0eeff6c, which the later commits change only in comments and docs; three
+rounds alternating order; the four settings; WholeValueBenchmark's Recompute* and Grow*, InlineArrayBenchmark's
+Spectrum*, WorldSimulation and BattleServer Tick; the bar max(3 %, base's spread)):
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|---|---|
+| RecomputeHolesGenerated, 1,000 (base 2.3-2.4 us) | faster, -55.5 / -56.6 / -56.0 | faster, -61.8 / -61.0 / -61.0 | faster, -43.7 / -35.1 / -43.4 | faster, -60.5 / -62.3 / -60.4 |
+| RecomputeHolesGenerated, 100,000 | level (memory-bound) | level | faster, -22.5 / -3.8 / -24.1 | level |
+| Recompute*, Grow*, Spectrum* (whole runs: text unchanged) | level | level | level | level |
+| WorldSimulation Tick, BattleServer Tick (text unchanged) | level | level (BattleServer +6.3 / +13.2 / +25.7 inside its spread of 7.6 %; rerun alone three rounds, `ab2/`: -4.1 / -13.3 / -15.2) | level | level |
+
+No row slower, every row 0 B. RecomputeHolesGenerated at 1,000 rows runs in 0.38-0.65 of the method's time (the
+`Scalar` twin's rows stay 2.3-3.3 us); at 100,000 rows the three 32-byte columns stream from memory and the form
+moves nothing but under SSE4.1.
+
+**Gate** (`gate/`, on the head): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,127 passed and 17
+skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
+`DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,830-2,865 passed each, none failed; `inlining.sh`
+of WholeValue (21), InlineArray (7) and Kernel (114) at the four settings: every generated job inlined but Kernel's four
+under SSE (BrakeForced, Dive, Share, Steer: "too many locals"), base's four; `agents.sh --check`.
+
+A listing run of `loopbound.sh` aborted once at def and once at w256 in one invocation (`free(): invalid pointer` in
+the process writing `DOTNET_JitStdOutFile`, h3); twelve runs of the same process on head and twelve on base, with and
+without the listing, ran clean (`crash.sh`), and every test setting passed: recorded, not reproduced.
+
+**Next found here (shape 31):**
+
+- *Masked-word reductions* (18 jobs; CycleHoles and MaskedKept the benchmark rows): the emitted masked loop starts its
+  accumulators at the identity and folds them per word of 64 rows (Tally: four folds a word against four vectors of
+  work at 512 bits). A walk per word on the lane kernel would fold per call the same way; the cost goes only when the
+  accumulators live across the runner's words, a form of Core's masked runners that holds them per width (in the walk's
+  struct, by width type) and folds once per run.
+- *Masks combined over interleaved fields* (13 jobs): shape 29's `SelectEqualEither` (`korw`, one blend) generalised
+  to any two comparisons is the emitted loop's own form (`korw` and one masked op): on port 5's bound it would be level,
+  not faster; what would gain is fewer permutes (flat lanes where the fields run alike, next item).
+- *The spread for flat loops of 2-4 fields*: an interleaved job whose fields run alike beside a one-field component
+  (Push's `velocity += force / mass`) would be flat lanes and one VPERMD a vector for the spread, where today it
+  deinterleaves two components (two permutes each and the stores' interleave); the census to write is Kernel's
+  refusal of a spread beside fewer than 5 lanes (`Flat`: `wholes` only).
+- *A masked store for whole-value selects* (Respawn, Show, Reach): at 512 bits a row of 16 floats is one vector, the
+  select a `vmovups {k}` of the source under the row's bit (no load of the destination, no store of the unchanged
+  rows); the method's learned branch costs a compare and a jump a row and the copy the same vector moves, so measure
+  ShowGenerated against ShowScalar at 1,000 rows with random and repeating flags before keeping it.
+- *Stores skipped where no lane passes* (Sync): a Vector4's `!=` as the or of its lanes' compares (shape 12's first
+  form) with the stores under `if (mask != 0)`; in steady state no row changes, so the loop is two loads, four compares
+  and a test per four rows at 512 bits against the method's compare and branch per row.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

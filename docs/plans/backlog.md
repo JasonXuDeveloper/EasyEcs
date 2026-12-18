@@ -871,14 +871,29 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Rapids, whose `vpblendvb` is 3 uops of latency 3); Rage's 256-bit round trip (not the loop's bound, today's form the
       fastest of three by llvm-mca; `min != a` folds back into a k compare). A/B (`$S/shapes29/ab*/cmp.txt`): the head
       shipped level at def, avx2 and sse, 0 B. Gate: lane-kernel.md "Shape 29".
-      **Next:** from shape 29: the variable blends on a decision machine where they are the cheaper form (Skylake / Ice
-      Lake, Zen), `kandw` / `korw` once per select (a JIT lowering), CSE in a block PGO finds rare; from shape 27: the
-      256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); from shape 17: ARM64's `tbl` form listed on
-      hardware (owner-m4); from shape 15:
-      masked-word reductions, masks combined over interleaved fields; from shape 12: G4's masked words of flat wholes,
-      `StoreRows` (a written one-field component beside a whole), the spread for flat loops of 2-4 fields, a masked
-      store (k-mask) for whole-value selects at AVX-512, and stores skipped for vectors whose mask passes no lane
-      (Sync).
+      **Shape 30, a whole value's masked words** (branch `feat-lane-shapes-30`; Core 09033dd1, Generator 3017e3af +
+      700991d3, tests 611bf09f + 73297bbc + d0eeff6c, docs 13627891, plans: this entry; not merged): the census of the
+      "Next:" list (523 jobs, `$S/shapes30/census-base.tsv`) put G4 first: the masked words of a whole value
+      (`Code.FlatOnly`) ran the method row by row. They take the flat loop now where a row is a power of two of lanes
+      (`SystemGenerator.MaskedFlat`): a vector of one row or part of one skips on its row's bit and stores as computed, a
+      vector of two rows (Vector512, 8 int lanes a row) skips on their bits and keeps its stores under
+      `Interleaved.RowLanes32In512` built in the select (`vpminsd {k1}`; as a mask local it was a vector, `vpmovm2d` and
+      `vptestmd`). Found on the way: masked-word tests that disable components never reach a word of passing and failing
+      rows (the row moves to its `Disabled<T>` table): WholeValueTests passed a throwing masked loop; its holes and
+      LaneKernelTests' are removals now (tests/AGENTS.md, audit-vector-loops). A/B (`$S/shapes30/ab/cmp.txt`, three
+      rounds, the four settings): RecomputeHolesGenerated 1,000 35-62 % faster at every setting, 100,000 under SSE4.1
+      4-24 %; no row slower, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 6,127 passed each;
+      the vector classes under the five settings on both runtimes; inlining.sh of three classes at four settings;
+      agents.sh) (lane-kernel.md "Shape 30").
+      **Next:** from shape 30 (shape 31, lane-kernel.md "Shape 30", census and form each): masked-word reductions
+      (accumulators across the masked runner's words, 18 jobs), the spread for flat loops of 2-4 fields (interleaved
+      jobs whose fields run alike beside a one-field component), a masked store (k-mask) for whole-value selects at
+      AVX-512 (Respawn, Show), stores skipped for vectors whose mask passes no lane (Sync); masks combined over
+      interleaved fields are the emitted loop's own form once generalised (`korw`, port 5 bound: level at best) and
+      `StoreRows` has no job; from shape 29: the variable blends on a decision machine where they are the cheaper form
+      (Skylake / Ice Lake, Zen), `kandw` / `korw` once per select (a JIT lowering), CSE in a block PGO finds rare; from
+      shape 27: the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); from shape 17: ARM64's `tbl` form
+      listed on hardware (owner-m4).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
