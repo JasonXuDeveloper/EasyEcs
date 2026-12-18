@@ -134,7 +134,8 @@ internal sealed partial class Kernel
 
         /// <summary>
         /// A component holds more lanes than a loop over rows splits (an inline array, Kernel.Unrolled.cs): only
-        /// <see cref="Flat"/> runs, masked words run the method; the row loop's texts are not a loop.
+        /// <see cref="Flat"/> runs, its masked words too where a power of two of 4- or 8-byte lanes makes a row
+        /// (SystemGenerator.MaskedFlat, shape 30), else the method; the row loop's texts are not a loop.
         /// </summary>
         public bool FlatOnly { get; init; }
 
