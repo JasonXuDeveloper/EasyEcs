@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <doc>
-  <member name="T:EasyEcs.OrderByAttribute" source="c1f0dcbc9b0e">
+  <member name="T:EasyEcs.OrderByAttribute" source="9cfdb5ef1145">
     <summary>
       每个 World 让这个组件的表按它排序的键，以及簇的包围盒要罩住的点。邻居对方法用到的表不需要声明就会排序：生成器从方法的距离判断推断出顺序
-      （位置按截断距离的一半量化后的码：两个轴是 Hilbert 码，一个或三个轴是 Morton 码，<see cref="M:EasyEcs.World.OrderRows``2(System.Int32,System.Single,System.Int32,System.Single,System.Int32)" />）。
+      （位置按截断距离的一半量化后的码：两个或三个轴是位置的 Hilbert 码，一个轴是坐标本身，<see cref="M:EasyEcs.World.OrderRows``2(System.Int32,System.Single,System.Int32,System.Single,System.Int32)" />）。
       <c>[OrderBy]</c> 为每个 World 覆盖这个顺序：换一个键，或者不按空间排序。写在 partial 组件的成员上（字段、属性或 record
       的位置参数），成员类型是整数、<c>char</c>、<c>bool</c>、<c>float</c>、<c>double</c> 或枚举。空间顺序是组件算出的量化位置的
       Morton 码，包围盒的轴写它的坐标：
@@ -19,10 +19,10 @@
       <see cref="T:System.Numerics.Vector3" />。不写：行照样排序，簇没有包围盒。
     </param>
   </member>
-  <member name="M:EasyEcs.OrderByAttribute.#ctor(System.String[])" source="c1f0dcbc9b0e">
+  <member name="M:EasyEcs.OrderByAttribute.#ctor(System.String[])" source="9cfdb5ef1145">
     <summary>
       每个 World 让这个组件的表按它排序的键，以及簇的包围盒要罩住的点。邻居对方法用到的表不需要声明就会排序：生成器从方法的距离判断推断出顺序
-      （位置按截断距离的一半量化后的码：两个轴是 Hilbert 码，一个或三个轴是 Morton 码，<see cref="M:EasyEcs.World.OrderRows``2(System.Int32,System.Single,System.Int32,System.Single,System.Int32)" />）。
+      （位置按截断距离的一半量化后的码：两个或三个轴是位置的 Hilbert 码，一个轴是坐标本身，<see cref="M:EasyEcs.World.OrderRows``2(System.Int32,System.Single,System.Int32,System.Single,System.Int32)" />）。
       <c>[OrderBy]</c> 为每个 World 覆盖这个顺序：换一个键，或者不按空间排序。写在 partial 组件的成员上（字段、属性或 record
       的位置参数），成员类型是整数、<c>char</c>、<c>bool</c>、<c>float</c>、<c>double</c> 或枚举。空间顺序是组件算出的量化位置的
       Morton 码，包围盒的轴写它的坐标：
