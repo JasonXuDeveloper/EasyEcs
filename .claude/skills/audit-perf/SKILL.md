@@ -85,7 +85,13 @@ its own worktree.
      read it with `DOTNET_JitDisasmSummary=1` + `DOTNET_JitStdOutFile` and `JitInfo.GetCompiledMethodCount()` at the
      window's ends). Not stuck code: warm a probe past it, or compare at `TieredCompilation=0` only to attribute
      (WP5b); AggressiveOptimization on a generated pass did not fix it (the core it calls still tiers) and cost the
-     steady state its PGO. ISA knobs on .NET 10: `DOTNET_EnableAVX512=0` turns AVX-512 off, `DOTNET_EnableAVX=0`
+     steady state its PGO, nor did it on a `[GaussSeidel]` step (research-tile-step-tiering: TileColdStart's 1-thread
+     rows +4-24 %). The cause is the runtime's call-counting delay: no method is promoted until 100 ms pass with no new
+     Tier0 code, and a sample that keeps meeting new code is first quiet at about 1 s (read the tiers with an
+     EventListener on the runtime's JIT keyword, `MethodLoadVerbose`'s MethodFlags >> 7 & 7: 3 Tier0, 6 Instrumented
+     Tier0, 4 Tier1, 2 full opts, 1 MinOpts); a method with `stackalloc` takes no OSR and is compiled with full opts at
+     once, which is why a hand-written form can look faster early. `System.Runtime.TieredCompilation.CallCountingDelayMs`
+     = 0 (runtimeconfig) does what the default job's env var does. ISA knobs on .NET 10: `DOTNET_EnableAVX512=0` turns AVX-512 off, `DOTNET_EnableAVX=0`
      leaves 128-bit vectors; `DOTNET_EnableAVX512F=0` and `DOTNET_EnableSSSE3=0` change nothing (check
      `Vector512.IsHardwareAccelerated` in the run);
    - the default job's warm-up is not slack: the parallel classes keep speeding up for 2-4 s of each process

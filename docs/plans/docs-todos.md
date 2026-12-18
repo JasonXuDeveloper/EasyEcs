@@ -4688,6 +4688,15 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       besides every list in use), as VoxelServer's `Host/Steady.cs` does.
 
 
+## Measuring systems in a short run (research-tile-step-tiering, 2026-12-18)
+
+- [ ] **`guide/basics/systems#measuring-systems`** (+ zh): times read in a process's first seconds are of Tier0 code.
+      The runtime promotes no method until it has compiled no new Tier0 code for 100 ms, so a program that keeps
+      meeting new code (a sample's run of a minute, a test) reads its systems mid tier-up: VoxelServer's scent step ran
+      Tier0 for its first 1,200 ticks (0.40 ms a tick against 0.03-0.04 once at Tier1). Read the stats after a warm-up,
+      or for a short-lived host set `System.Runtime.TieredCompilation.CallCountingDelayMs` to 0 (BenchmarkDotNet's job
+      does). Not `AggressiveOptimization` on a step: it gives up PGO (backlog `research-tile-step-tiering`).
+
 ## Parallel passes and the reserve (research-parts-peak, 2026-12-17)
 
 - [ ] **`guide/basics/prefabs`** (+ zh), "How to use it fast", the row "Index keys, free ids and the retired table
