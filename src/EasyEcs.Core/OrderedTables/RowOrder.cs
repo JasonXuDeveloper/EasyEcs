@@ -75,7 +75,7 @@ public static class RowKeys
     /// of <paramref name="cell"/> (32 bits per axis over two, 21 over three; clamped past them; NaN is cell 0):
     /// consecutive keys are neighboring cells, so a sorted table's clusters are compact boxes without the jumps of
     /// <see cref="Morton"/>'s order (a cluster across a jump spans up to the map), and fewer of them meet. O(1): over
-    /// two axes a prefix scan over the bits, over three a table of the curve's 24 orientations walked two levels a step.
+    /// two axes a prefix scan over the bits, over three a table of the curve's 24 orientations walked three levels a step.
     /// </summary>
     public static ulong Hilbert(Vector3 point, int axes, float cell)
     {
@@ -115,24 +115,23 @@ public static class RowKeys
     /// 2^21 cells a side (Skilling's curve, "Programming the Hilbert curve", 2004): each level's octant, the three axes'
     /// bits of that level (their Morton code), read in the orientation the levels above left, gives three bits of the
     /// index and the orientation below. The curve has 24 orientations (<see cref="Hilbert3.Octants"/>); the walk takes
-    /// two levels a step through a table of each orientation's 64 pairs of octants (<see cref="Hilbert3.Steps"/>, 3 KB),
-    /// ten steps after the top level's: no branch, a load per step. Equal to Skilling's transform, checked in the tests.
+    /// three levels a step through a table of each orientation's 512 triples of octants (<see cref="Hilbert3.Steps"/>,
+    /// 24 KB), seven steps: no branch, a load per step. Equal to Skilling's transform, checked in the tests.
     /// </summary>
     internal static ulong HilbertIndex(uint x, uint y, uint z)
     {
         ulong octants = Spread3(x) << 2 | Spread3(y) << 1 | Spread3(z);
-        // The top level from the first orientation; each entry after it is its two levels' index bits (low 6) and, above
-        // them, the orientation below them: the entry less its low 6 bits is that orientation's row of the table.
-        uint step = Hilbert3.Octants[(int)(octants >> 60)];
-        ulong index = step & 7;
-        uint row = (step >> 3) * 64;
+        // From the first orientation, three levels a step: each entry is its levels' nine index bits (low 9) and, above
+        // them, the orientation below them, so the entry less its low 9 bits is that orientation's row of the table.
+        ulong index = 0;
+        uint row = 0;
         ref ushort steps = ref MemoryMarshal.GetArrayDataReference(Hilbert3.Steps);
-        for (int shift = 54; shift >= 0; shift -= 6)
+        for (int shift = 54; shift >= 0; shift -= 9)
         {
-            // In range: row is at most 23 * 64 and the octants of two levels at most 63, of a table of 24 * 64.
-            step = Unsafe.Add(ref steps, (nint)(row + (uint)(octants >> shift & 63)));
-            index = index << 6 | (step & 63);
-            row = step & ~63u;
+            // In range: row is at most 23 * 512 and the octants of three levels at most 511, of a table of 24 * 512.
+            uint step = Unsafe.Add(ref steps, (nint)(row + (uint)(octants >> shift & 511)));
+            index = index << 9 | (step & 511);
+            row = step & ~511u;
         }
 
         return index;
@@ -223,22 +222,23 @@ internal static class Hilbert3
     ];
 
     /// <summary>
-    /// Per orientation and pair of levels' octants (the upper level's in the high 3 bits): the six index bits of the two
-    /// levels (the low 6) and the orientation below them (above them: the entry less its low 6 bits is its row here,
-    /// the orientation times 64). Built from
-    /// <see cref="Octants"/> once per process.
+    /// Per orientation and three levels' octants (the upper level's in the high 3 bits): the nine index bits of the three
+    /// levels (the low 9) and the orientation below them (above them: the entry less its low 9 bits is its row here, the
+    /// orientation times 512). Built from <see cref="Octants"/> once per process (24 KB: two levels a step, 3 KB, cost
+    /// 1.15-1.22x its keys in Pairs3DBenchmark.Keys).
     /// </summary>
     public static readonly ushort[] Steps = Build();
 
     private static ushort[] Build()
     {
         var octants = Octants;
-        var steps = new ushort[24 * 64];
+        var steps = new ushort[24 * 512];
         for (int orientation = 0; orientation < 24; orientation++)
-            for (int pair = 0; pair < 64; pair++)
+            for (int three = 0; three < 512; three++)
             {
-                int upper = octants[orientation * 8 + (pair >> 3)], lower = octants[(upper >> 3) * 8 + (pair & 7)];
-                steps[orientation * 64 + pair] = (ushort)((upper & 7) << 3 | (lower & 7) | (lower >> 3) << 6);
+                int first = octants[orientation * 8 + (three >> 6)], second = octants[(first >> 3) * 8 + (three >> 3 & 7)];
+                int third = octants[(second >> 3) * 8 + (three & 7)];
+                steps[orientation * 512 + three] = (ushort)((first & 7) << 6 | (second & 7) << 3 | (third & 7) | (third >> 3) << 9);
             }
 
         return steps;
