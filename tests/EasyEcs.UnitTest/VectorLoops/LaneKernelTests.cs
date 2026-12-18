@@ -734,6 +734,7 @@ public class LaneKernelTests
         {
             var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
             var random = new Random(count);
+            world.Reserve<Tick, Rise, Tock>(count);
             for (int i = 0; i < count; i++)
             {
                 var e = world.CreateEntity(new Tick(random.Next(-100, 100)), new Rise(KernelTests.NextFloat(random, i)), new Tock(random.Next()));
