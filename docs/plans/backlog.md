@@ -299,11 +299,31 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       after warm-up), fixed (the peak of the tiles; a row set for every row the tables have room for). The scent's
       `[GaussSeidel]` step is level with the red-black systems in TickBenchmark; its higher time in the sample's
       `MeasureSystems` is Tier0 code early in a short run (level with tiering off).
-- [ ] **`research-tile-step-tiering`** (from research-voxel-pingpong; Opus): a `[GaussSeidel]` method of Vector128 code
-      (the voxel scent) runs at Tier0 for a part of a short run (13 us a sweep against 4 us), where the hand-written form
-      with `stackalloc` was optimized at once (no OSR): the sample's `MeasureSystems` shows 0.40 against 0.17 ms. Find
-      whether the generated job can get the method optimized sooner (tiering of the method behind its UnsafeAccessor,
-      or a hint) without losing PGO, measured over the sample's first 300 ticks.
+- [x] **`research-tile-step-tiering`** closed 2026-12-18 (branch `research-tile-step-tiering`, nothing shipped; owner-review
+      "A tile step optimized at once"). Cause: not the method, and not the accessor. A short run promotes nothing until
+      the runtime's call-counting delay passes (`TC_CallCountingDelayMs`, 100 ms, restarted while Tier0 code is still
+      being compiled): the sample compiles about 3,560 methods at Tier0 after its world is built, its first quiet 100 ms
+      end at about 1.0 s, and the promoted methods then queue on one background compiler, Tier0 -> Instrumented Tier0
+      -> Tier1. Tiering events (an EventListener over the run, MethodFlags): the scent's `Step` Tier0 at tick 4,
+      Instrumented Tier0 at tick 972-1,193 (1.4-1.7 s), Tier1 past tick 1,200 (within a run of 4,000 ticks, "Tier1
+      with Synthesized PGO"); the water's `Flow` and Core's part of the pass (the job's Execute, TileSteps' Enter /
+      NextSweep / Leave, ForEachEntityRows) the same. The accessor (`NoInlining | NoOptimization`, MinOpts) does not
+      count: the target is counted at its own entry. The hand-written form's `stackalloc` kept it from OSR, so the JIT
+      compiled it with full opts at once, without PGO. Probe (the sample's first 1,200 ticks, scent ms a tick, 3 runs):
+      as is 0.235-0.273 over the first 300 / 0.39-0.46 over 1,200 (ticks 101-300: 0.16-0.18); `TieredCompilation=0`
+      0.25-0.30 / 0.11-0.13 (101-300: 0.018: its first 100 ticks pay the optimized JIT); the step with
+      `AggressiveOptimization` (the only per-method hint; the generator could only reach it by copying the user's body,
+      since an accessor's attributes do not reach its target) 0.207-0.212 / 0.19-0.22 (101-300: 0.10, the rest Core's
+      Tier0 code: `TC_QuickJitForLoops=0` takes those too, 0.19-0.24 / 0.11-0.14); `CallCountingDelayMs=0` (env or
+      runtimeconfig `System.Runtime.TieredCompilation.CallCountingDelayMs`) 0.33-0.37 / 0.20-0.22 (Step Instrumented at
+      tick ~123-145, Tier1 at ~500-600: the background compiler competes with the first ticks). Steady state, AO against
+      the Tier1 PGO code: TileColdStart's four `[GaussSeidel]` methods, BenchmarkDotNet default job, two interleaved
+      rounds, 32 rows: none over the rule in both rounds, but the 1-thread rows +4 to +24 % in both (ColdStart 1 / 256 /
+      1 +8.4 / +12.5 %, Turn 1 / 256 / 8 +20 / +14 %, Linger 1 / 256 / 8 +14 / +6 %), 0 B; the sample's step after
+      3,000 ticks 0.037-0.045 ms against 0.031-0.039. Verdict: no generator change gets the method optimized sooner and
+      keeps its PGO (Tier1 needs the instrumented runs first, and when they start is the process's setting); AO buys
+      the first seconds at the steady state's cost and leaves half of the early cost in Core. Docs to-do: measuring
+      systems in a short run.
 - [ ] **`research-tile-bdn-1b`** (from research-voxel-pingpong; Sonnet to reproduce, Opus for the cause): three
       BenchmarkDotNet runs of the tile classes on research-voxel-pingpong's head showed 1 B a run (TileColdStart
       ColdStart 4 threads 256 springs 1 hop and 1 / 4 / 1, TileStencil Laplacian_PingPong 4 threads 32), none on its base

@@ -455,4 +455,5 @@ old four systems at 50 players (0.50-0.64 against 0.37 at 2,000): the cause is t
 `stackalloc` kept it from on-stack replacement, so the JIT optimized it at once; the new method's Vector128 code runs at
 Tier0 for a part of the short run (its body measured 13 us a sweep at 50 players, 4.2 us at 2,000). With
 `DOTNET_TieredCompilation=0` the two are level: 0.1055 against 0.112 ms at 50 players, 0.2136 against 0.2215 ms at
-2,000.
+2,000. Why it stays at Tier0 (the runtime's call-counting delay in a run that keeps compiling new code, for
+Core's part of the pass too) and why no generated hint helps: backlog `research-tile-step-tiering`.
