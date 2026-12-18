@@ -621,6 +621,14 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// back unchanged). The spans may start before the first passing row (on a cache line); no bit is at or past their length.
                     /// </summary>
                     void Execute(EntitySpan entities, ulong rows, {{List(n, i => $"Span<T{i}> c{i}")}});
+
+                    /// <summary>
+                    /// Fold the partial results <paramref name="job"/> (of the job's own type) carried across the words of
+                    /// one table or chunk into its own, after its last word (default: nothing). A generated job's masked
+                    /// words keep a reduction's lanes in its fields from word to word, so the lanes fold once per table
+                    /// instead of once per word.
+                    /// </summary>
+                    static virtual void FoldWords<TSelf>(ref TSelf job) where TSelf : allows ref struct { }
                 }
 
                 /// <summary>
@@ -826,6 +834,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         }
 
                         if (end > start) MaskedRun<{{tps}}, TJob>(ref job, in archetype, start, end - start, {{bits}});
+                        TJob.FoldWords(ref job); // the partial results the words carried, once per table or chunk
                     }
 
                     /// <summary>
