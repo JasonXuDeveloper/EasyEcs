@@ -18,6 +18,7 @@ public partial record struct PairHunter : IComponent;
 public partial record struct PairQuarry : IComponent;
 public partial record struct PairSeeking : IComponent;
 public partial record struct PairSpot3(System.Numerics.Vector3 At) : IComponent;
+public partial record struct Clock3(float Step) : ISingletonComponent;
 public partial record struct PairCount(int Value) : IComponent;
 public partial record struct PairReach(float Value) : ISingletonComponent;
 public partial record struct PairTarget(EntityId Id, float Distance, bool Held) : IComponent;
@@ -151,6 +152,23 @@ public static class Neighbors
         if (System.Numerics.Vector3.DistanceSquared(p.At, q.At) >= 4f) return;
         near.Value++;
     }
+
+    /// <summary><see cref="Near3"/> writing both sides: each unordered pair once, a count on each row.</summary>
+    [ForEach]
+    public static void Near3Both(in PairSpot3 p, ref PairCount near, [Neighbor] in PairSpot3 q, [Neighbor] ref PairCount back)
+    {
+        if (System.Numerics.Vector3.DistanceSquared(p.At, q.At) >= 4f || p.At == q.At) return;
+        near.Value++;
+        back.Value++;
+    }
+
+    /// <summary>Three axes moving: every row a step of the clock along a direction of its own.</summary>
+    [ForEach]
+    public static void Drift3(ref PairSpot3 p, in PairDrift d, in Clock3 clock) =>
+        p = new PairSpot3(p.At + new System.Numerics.Vector3(d.X, d.Y, d.X - d.Y) * clock.Step);
+
+    [ForEach]
+    public static void Reset3(ref PairCount near) => near = default;
 
     /// <summary>
     /// Keep the current target while it lives within sight: a pass before the pair method reads it through a lookup and
@@ -1029,6 +1047,35 @@ public class NeighborTests
         {
             var at = e.Get<PairSpot3>().At;
             Assert.That(e.Get<PairCount>().Value, Is.EqualTo(all.Count(q => System.Numerics.Vector3.DistanceSquared(at, q) < 4f)));
+        }
+    }
+
+    [Test]
+    public void ThreeAxesMovingAcrossSortsMeetEveryPair([Values] bool both)
+    {
+        // A crowd of three axes on the Hilbert order, moving, sorted by the cadence: each row's count of neighbors
+        // within the cutoff (one direction, or each unordered pair once on both rows) equals every pair's.
+        using var world = new World();
+        world.AddSingleton<Clock3>() = new Clock3(0.05f);
+        var random = new Random(9);
+        for (int i = 0; i < 3000; i++)
+            world.CreateEntity(new PairSpot3(new System.Numerics.Vector3(random.NextSingle() * 16, random.NextSingle() * 16, random.NextSingle() * 16)),
+                new PairDrift(random.NextSingle() * 2 - 1, random.NextSingle() * 2 - 1), new PairCount());
+        for (int tick = 0; tick < 25; tick++)
+        {
+            Neighbors.Drift3(world);
+            world.Update();
+            Neighbors.Reset3(world);
+            if (both) Neighbors.Near3Both(world);
+            else Neighbors.Near3(world);
+            if (tick % 8 != 0) continue;
+            var all = Entities<PairSpot3>(world).Select(e => e.Get<PairSpot3>().At).ToList();
+            foreach (var e in Entities<PairSpot3>(world))
+            {
+                var at = e.Get<PairSpot3>().At;
+                int expected = all.Count(q => System.Numerics.Vector3.DistanceSquared(at, q) < 4f && (!both || q != at));
+                Assert.That(e.Get<PairCount>().Value, Is.EqualTo(expected), $"tick {tick}");
+            }
         }
     }
 
