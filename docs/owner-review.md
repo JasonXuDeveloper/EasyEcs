@@ -343,3 +343,27 @@ cluster's rows kept apart from its lanes) for that.
 
 What would change the verdict: a key whose jumps stay (an `[OrderBy]` of the user's own, three axes until
 `research-pair-hilbert-3d`) and a measured share of the pass's pairs in its wide clusters.
+
+## A tile step optimized at once: not done (research-tile-step-tiering, 2026-12-18)
+
+**Proposed by** research-voxel-pingpong: the voxel scent's `[GaussSeidel]` step (Vector128 code) runs at Tier0 for a
+part of the sample's short run (0.40 ms a tick in its `MeasureSystems` against 0.17 for the hand-written form, which
+`stackalloc` kept from OSR and so had compiled with full opts at once); get the generated job's method optimized sooner
+without losing PGO.
+
+**Why not.** The method is not stuck: no method of a short run is promoted until the runtime's call-counting delay
+passes (100 ms with no new Tier0 code; the sample compiles about 3,560 methods at Tier0 and is first quiet at about
+1.0 s), then one background compiler takes them through Instrumented Tier0 to Tier1. The step went Instrumented at tick
+972-1,193 of 1,200, and Core's part of the pass with it. Tier1 with PGO needs the instrumented runs first, and when
+they start is the process's setting, so no generated code can make it sooner. The only per-method hint,
+`AggressiveOptimization` (which the generator could set only on a copy of the user's body), compiles with full opts
+and no PGO: over the first 300 ticks 0.21 ms a tick against 0.24-0.27, but the rest of the early cost is Core's Tier0
+code, and the steady state pays: TileColdStart's `[GaussSeidel]` rows on one thread +4 to +24 % in both of two rounds
+(none over the rule), the sample's step after 3,000 ticks 0.037-0.045 ms against 0.031-0.039. Numbers: backlog
+`research-tile-step-tiering`.
+
+What would change the verdict: a runtime API to promote a method's tier, or a short-lived host (a test, a sample run of
+seconds) that wants its first seconds over its steady state: it sets `System.Runtime.TieredCompilation.CallCountingDelayMs`
+to 0 in its runtimeconfig (`<RuntimeHostConfigurationOption>`; BenchmarkDotNet's job sets the same as
+`DOTNET_TC_CallCountingDelayMs`), measured in the sample at 0.20-0.22 ms a tick over 1,200 ticks against 0.39-0.46,
+with the first 300 ticks slower (0.33-0.37: the background compiler competes with them).
