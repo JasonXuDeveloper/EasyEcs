@@ -150,4 +150,26 @@ public static partial class Interleaved
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector512<T> RowsIn512<T>(ref T at, nint lane, int n) where T : unmanaged =>
         Lane512<T>.LoadRows(ref at, lane, n, Lane512<T>.Spread(n)).V;
+
+    /// <summary>
+    /// The lane mask of a masked word's rows from lane <paramref name="lane"/> of a flat loop of <paramref name="n"/> lanes
+    /// per row (2, 4 or 8: a Vector512 of 4-byte lanes holding several rows): all bits set in lane j when row
+    /// <c>(lane + j) / n</c> passes, that is bit <c>(lane + j) / n</c> of <paramref name="rows"/>. The emitted loop over a
+    /// masked word of whole values (lane-kernel.md, "Shape 30"); where a vector holds one row or a part of one, the
+    /// loop tests the row's bit instead. <paramref name="bits"/> is <see cref="RowBits32In512"/> of <paramref name="n"/>,
+    /// which the loop reads before it (read here, it was a load a vector: the loop's body runs under a skip, and the JIT
+    /// hoists nothing out of such a block); <paramref name="lane"/> is a multiple of 16.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<int> RowLanes32In512(ulong rows, nint lane, int n, Vector512<int> bits) =>
+        Vector512.Equals(Vector512.Create((int)(rows >> (int)((nuint)lane / (uint)n))) & bits, bits);
+
+    /// <summary>The bits <see cref="RowLanes32In512"/> tests: lane j is <c>1 &lt;&lt; (j / n)</c>, for n of 2, 4 or 8.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<int> RowBits32In512(int n) => n switch
+    {
+        8 => Vector512.Create(1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2),
+        4 => Vector512.Create(1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 8, 8, 8, 8),
+        _ => Vector512.Create(1, 1, 2, 2, 4, 4, 8, 8, 16, 16, 32, 32, 64, 64, 128, 128),
+    };
 }
