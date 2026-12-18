@@ -1334,13 +1334,14 @@ public class LaneKernelTests
             float F(int k) => KernelTests.NextFloat(random, i + k);
             var e = world.CreateEntity(new Rise(F(0)), new Lift(F(1)), new Tock(random.Next()), new Tick(random.Next(-100, 100)),
                 new Glide2(F(2), F(3)), new Push2(F(4), F(5)), new Glide3(F(6), F(7), F(8)), new Push3(F(9), F(10), F(11)));
-            // a disabled component the methods read leaves its row out: the table's words of rows are masked
+            // a component the methods read removed in place leaves its row out: the table's words of rows are masked (its
+            // presence bits; a disabled one moves its row to the table of its Disabled<T> tag, where no row passes, shape 30)
             if (holes && i % 3 == 1)
             {
-                e.Disable<Lift>();
-                e.Disable<Tick>();
-                e.Disable<Push2>();
-                e.Disable<Push3>();
+                e.Remove<Lift>();
+                e.Remove<Tick>();
+                e.Remove<Push2>();
+                e.Remove<Push3>();
             }
         }
         return world;
