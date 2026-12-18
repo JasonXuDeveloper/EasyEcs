@@ -337,9 +337,18 @@ public sealed partial class World
         {
             var all = _parallelWork;
             if (index < all.Length && all[index] is TWork existing) return existing;
+            var work = new TWork();
+            if (index < all.Length)
+            {
+                // Its slot is free: published in place (a reader finds the work or null, then takes this lock). A copy
+                // twice as long for every new job type doubled the array at each pass's first parallel run, however
+                // late (VoxelServer at 2,000 players: 16, 32 and 64 KB at the first night).
+                Volatile.Write(ref all[index], work);
+                return work;
+            }
+
             var grown = new ParallelWork[Math.Max(index + 1, all.Length * 2)];
             Array.Copy(all, grown, all.Length);
-            var work = new TWork();
             grown[index] = work;
             Volatile.Write(ref _parallelWork, grown);
             return work;
