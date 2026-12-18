@@ -355,6 +355,21 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       at 736 operations an iteration is 368-1,104 B, seen in at most about 1 % of such iterations. Open only if a row
       shows it again: then the harness of the reproduction round (`LISTEN=1`, total against this thread per iteration
       and the JIT's events in it) on that machine, as the next step.
+      Reproduction round 2 (2026-12-18, Sonnet, a96d55dc; scratch `tile1b`): REPRODUCED, rarely, and it is not in the
+      timed iterations. BDN's `// GC:` line (bytes, operations of its one GC-stats run per launch; the Allocated column
+      rounds 672 B / 500-1,500 ops to `-`) read per launch: TileColdStart ColdStart (all 8 parameter sets) 3 launches
+      each: 0 B in 23 of 24, 672 B in 1 (Threads=4, Springs=4, Hop=1, launch 3, 1,488 ops); TileStencil
+      Laplacian_PingPong (4 sets) 3 launches each: 0 B in all 12. Then 12 launches of the 8 ColdStart sets, three
+      settings: default 1 hit in 96 (672 B, Threads=4, Springs=256, Hop=1, launch 5, 512 ops), `DOTNET_TieredPGO=0`
+      1 hit in 96 (672 B, 608 ops), `DOTNET_TieredCompilation=0` 0 in 96. Every hit is a 4-thread set and exactly
+      672 B (a one-time allocation, not per operation: 0.45 to 1.3 B an op depending on the run's op count, which is
+      how 1 B appears). The harness (40 processes in round 1, and 30 processes of cold 4 4 1 now, 240 iterations: total
+      all threads and this thread, 0 B in all) does not see it, so it is in BDN's GC-stats run (or its engine between
+      the two reads), not in the benchmark's steady passes. Not yet attributed: with TC off none in 96 (about 1 expected
+      by rate, so no evidence either way); a one-time 672 B on a helper thread in the stats run (thread-static
+      storage or a helper's first use of something after tier-up) and BDN's engine are both open. Next (Opus): a
+      scratch edit of `TileColdStartBenchmark` that reads `GetAllocatedBytesForCurrentThread` on every helper (a
+      4-row parallel pass) before and after `Update()` inside BDN, run at about 1 hit in 100 launches.
 
 - [x] **`research-scratch-flake`** (from mg66; Opus; branch `research-scratch-flake`, ready to merge): `ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp`
       failed once on net11 in the merge gate of N4 (120 B in 200 updates after the warm-up, 7 helper threads, no method
