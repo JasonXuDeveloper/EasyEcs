@@ -1776,16 +1776,19 @@ internal sealed class Archetype
         int end = rows.Length; // alive rows still to move live in [alive, end)
         if (_unlisted)
         {
-            // More tombstones than the list holds: each below AliveCount found by a vectorized range search for a
-            // negative row, in row order; at least one per 64 rows scanned past the list's room.
-            for (int hole = 0; hole < alive; hole++)
+            // More tombstones than the list holds: those below AliveCount found a word of 64 rows at a time (their sign
+            // bits), in row order; past the list's room there is at least one per 64 rows. A move fills a hole of the
+            // word from a row at or above AliveCount, so the word's other bits stay true.
+            for (int first = 0; first < alive; first += 64)
             {
-                int next = rows.Slice(hole, alive - hole).IndexOfAnyInRange(long.MinValue, -1);
-                if (next < 0) break;
-                hole += next;
-                end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
-                MoveRow(end, hole, meta);
-                Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+                ulong holes = Negatives(rows.Slice(first, Math.Min(64, alive - first)));
+                for (; holes != 0; holes &= holes - 1)
+                {
+                    int hole = first + BitOperations.TrailingZeroCount(holes);
+                    end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
+                    MoveRow(end, hole, meta);
+                    Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+                }
             }
         }
         else
@@ -1807,6 +1810,19 @@ internal sealed class Archetype
         _unlisted = false;
         Dirty = false;
         Order?.Shrink(alive);
+    }
+
+    /// <summary>Bit i set for each negative element i of <paramref name="rows"/> (at most 64): the tombstones of a word of rows.</summary>
+    private static ulong Negatives(ReadOnlySpan<long> rows)
+    {
+        ulong bits = 0;
+        int i = 0;
+        if (Vector256.IsHardwareAccelerated)
+            for (; i + Vector256<long>.Count <= rows.Length; i += Vector256<long>.Count)
+                bits |= (ulong)Vector256.ExtractMostSignificantBits(Vector256.Create(rows.Slice(i))) << i;
+        for (; i < rows.Length; i++)
+            if (rows[i] < 0) bits |= 1UL << i;
+        return bits;
     }
 
     /// <summary>
