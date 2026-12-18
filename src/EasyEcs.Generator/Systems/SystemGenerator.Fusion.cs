@@ -296,6 +296,16 @@ public sealed partial class SystemGenerator
             }
         }
 
+        // The partial results the members' masked words carried (shape 31), folded once per table as their own runner would.
+        var folds = Enumerable.Range(0, count).Where(k => masked && methods[k] is { Loop: "ForEachMasked", IsChaseTwin: false } && FoldsWords(methods[k].Simd)).ToArray();
+        if (folds.Length > 0)
+        {
+            sb.Append($"\n        static void global::EasyEcs.IForEachMasked<{types}>.FoldWords<TSelf>(ref TSelf job)\n        {{\n");
+            sb.Append($"            ref var walk = ref {unsafeType}.As<TSelf, {walk}>(ref job);\n");
+            foreach (int k in folds) sb.Append($"            walk.j{k}.__FoldWords();\n");
+            sb.Append("        }\n");
+        }
+
         // What the loop stamps: the components any method writes; the ones every writer stamps itself (Mut<T>) are left
         // to them, as each method's own job declares.
         int writes = 0, own = 0;
