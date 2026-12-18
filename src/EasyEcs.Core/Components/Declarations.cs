@@ -199,7 +199,7 @@ public sealed class GroupByAttribute : Attribute;
 /// <summary>
 /// The key every world keeps the component's tables ordered by, and the point the boxes of their clusters cover. A table
 /// needs no declaration to be ordered for a pair method: the generator infers the order from the method's distance
-/// test (the Hilbert code of the position over two axes, its Morton code over one or three, quantized by half the cutoff,
+/// test (the Hilbert code of the position over two or three axes, its coordinate over one, quantized by half the cutoff,
 /// <see cref="World.OrderRows{T, TOrder}"/>). <c>[OrderBy]</c>
 /// overrides that order for every world: another key, a non-spatial order. On a member of a partial component (a field, a property or a record's positional parameter) whose type is an integer,
 /// <c>char</c>, <c>bool</c>, <c>float</c>, <c>double</c> or an enum. A spatial order is a Morton code of a quantized
