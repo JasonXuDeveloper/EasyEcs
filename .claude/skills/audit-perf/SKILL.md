@@ -317,6 +317,16 @@ its own worktree.
 - **BenchmarkDotNet's 40-90 B on millisecond cases** (`MemoryDiagnoser`) appear even on code a change cannot reach
   (a hand-written sort that never calls `Permute`, feat-fewer-copies): confirm a 0 B claim with an `Allocations.Of`
   test, never from one stray reading.
+- **Exactly 672 B in BenchmarkDotNet's `// GC:` line, once in about 100 launches** (research-tile-bdn-1b; 1 B in the
+  Allocated column at 500-1,500 ops) is not the benchmark: every forced full collection runs the runtime's
+  `SharedArrayPool<byte>.Trim` and `SharedArrayPool<char>.Trim` on the finalizer thread (`Gen2GcCallback`; each a
+  `GCMemoryInfoData` of 288 B from `GC.GetGCMemoryInfo` and a `ConditionalWeakTable` enumerator of 48 B; .NET 10 has
+  no switch to turn it off). BenchmarkDotNet 0.15.2's GC-stats run calls `Collect`, `WaitForPendingFinalizers`,
+  `Collect`, so the second pair of trims runs beside the main thread, which first JIT-compiles `MaybeStart` and
+  `MeasureWithGc` (about 1.5 ms) before it reads the total: the trims (about 0.1 ms after the collection) land before
+  the read unless the finalizer thread is kept off a core that long. Check a reading's per-thread split before
+  chasing one (a probe of `GetAllocatedBytesForCurrentThread` on the measuring thread and the helpers, and
+  `GetTotalAllocatedBytes(true)` around each op); a value that is not 672 B (or 336 B, one pool) is something else.
 - **An allocation trace with stacks** (research-voxel-late-allocs): run the process with EventPipe at startup
   (`DOTNET_EnableEventPipe=1`, `DOTNET_EventPipeOutputPath`, `DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:0x200019:5`:
   GC, Loader, Jit and GCSampledObjectAllocationHigh) and read the `.nettrace` with TraceEvent (`TraceLog`, each

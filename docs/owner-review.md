@@ -431,3 +431,24 @@ every path (a night, a save and a load of each kind) covers all of them, as the 
 
 What would change the verdict: a server whose first run of a path costs a frame budget, not bytes; or a `Prewarm` API
 for systems the owner wants.
+
+## BenchmarkDotNet's 672 B one-offs: no workaround in the config (research-tile-bdn-1b, 2026-12-18)
+
+**Proposed by** research-tile-bdn-1b: keep the runtime's array-pool trims out of the GC-stats run. About one launch in
+100 shows exactly 672 B in BDN's `// GC:` line (1 B in the Allocated column at 500-1,500 ops): every forced full
+collection runs `SharedArrayPool<byte>.Trim` and `SharedArrayPool<char>.Trim` on the finalizer thread, and BDN 0.15.2
+measures right after a `Collect` it does not wait on (backlog item for the evidence). Two ways were found:
+(a) the job's environment `BENCHMARKDOTNET_UNITTEST_BLOCK_FINALIZER_FOR_MEMORYDIAGNOSER` set to BDN's `..._ACTIVE`
+value, which makes `FinalizerBlocker.MaybeStart` collect until a finalizer of its own runs and then hold the finalizer
+thread through the measured ops (the trims queued before it have run); (b) a runtime switch that stops the trims: .NET
+10 has none (`DOTNET_SYSTEM_BUFFERS_ARRAYPOOL_TRIMSHARED=false` changes nothing; the callback is registered
+unconditionally).
+
+**Why not.** (a) is a hook BDN keeps for its own unit tests, undocumented and free to change or vanish in any release;
+it would also change how every class of both benchmark projects (the peers' too) is measured, with extra collections
+and a blocked finalizer, to remove at most 672 B once per ~100 launches. The signature is recorded in `audit-perf`, so a
+reading of exactly 672 B (or 336 B) is recognized without another investigation.
+
+What would change the verdict: BDN waiting for finalizers after its second collection, or a supported option to block
+them, upstream; or the one-offs landing on the site's published rows (a class whose GC-stats run has fewer than 672
+operations would show 1 B or more an op).

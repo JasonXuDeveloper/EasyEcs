@@ -193,8 +193,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       40,000). Two rows above max(3 %, base spread) in both rounds: CoreClusters 100k Crowd 1.15 / 1.09 (the control,
       code unchanged) and PairHalves Parallel 100k Crowd 1 thread 1.11 / 1.03 (no helpers there; 1.02 / 0.99 / 1.10 /
       0.87 / 1.06 in the five earlier rounds of the same key): the rounds' drift, as the control shows. 0 B everywhere
-      (one launch of seven of PairLists GeneratedRows 100k Sparse Auto: 672 B over 20 ops, four on-stack replacements'
-      168 B; 0 B in every other run). Earlier rounds of the cell: Hilbert by the cutoff 0.62-0.77 where by half 0.64-0.72
+      (one launch of seven of PairLists GeneratedRows 100k Sparse Auto: 672 B over 20 ops, the runtime's pool trims after BDN's
+      forced collection, `research-tile-bdn-1b`; 0 B in every other run). Earlier rounds of the cell: Hilbert by the cutoff 0.62-0.77 where by half 0.64-0.72
       on Generated, half ahead on crowd and churn, level on sparse.
 - [x] **`research-pair-hilbert-3d`** closed 2026-12-18 (branch `research-pair-hilbert-3d`, not merged; commits:
       Benchmarks Pairs3DBenchmark a6368635, Core 3D Hilbert key 9c75e615, Generator db21b86e, Tests 4a2b32dd, Core three
@@ -358,49 +358,33 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       keeps its PGO (Tier1 needs the instrumented runs first, and when they start is the process's setting); AO buys
       the first seconds at the steady state's cost and leaves half of the early cost in Core. Docs to-do: measuring
       systems in a short run.
-- [ ] **`research-tile-bdn-1b`** (from research-voxel-pingpong; Sonnet to reproduce, Opus for the cause): three
-      BenchmarkDotNet runs of the tile classes on research-voxel-pingpong's head showed 1 B a run (TileColdStart
-      ColdStart 4 threads 256 springs 1 hop and 1 / 4 / 1, TileStencil Laplacian_PingPong 4 threads 32), none on its base
-      and none in the unit tests' 0 B checks of the same passes. Find whether it is a late tier-up or OSR in the run
-      (the JIT's allocations) or a real allocation: run those classes with an allocation listener over the measured
-      iterations.
-      Reproduction round (2026-12-16, Sonnet): NOT reproduced. A harness (scratch) built the benchmark classes in one
-      process as BDN does (`DOTNET_TC_CallCountingDelayMs=0`, 250 ms pilot, 6 warmups, 8 measured iterations of that
-      many calls) and compared `GC.GetTotalAllocatedBytes(true)` (all threads, what BDN reports) with
-      `GetAllocatedBytesForCurrentThread` around each measured iteration: TileColdStart ColdStart (4 threads, 256
-      springs, hop 1) 40 processes (0 B in all 320 iterations), the same with 3 busy-loop processes beside 25 processes
-      (0 B), TileStencil Laplacian_PingPong (4, side 32) 40 processes (0 B); plus real BDN default job, 3 rounds of both
-      rows (two finished: `-` allocated). So no sign of a JIT or other-thread allocation in the window on this machine;
-      the JIT-event listener of the harness (LISTEN=1) was not needed. The 1 B rows were seen on a busier machine; the
-      next try is BDN with `--profiler EP`-style gc events during a run on a loaded machine, an Opus decision.
-      Cause round (2026-12-16, Opus, branch `research-alloc-cause`): not the voxel cause (`research-water-steady-2000`:
-      lists past a reserve). Read path by path, neither row takes anything in its steady state: ColdStart is a
-      `[GaussSeidel]` pass (no second buffer, `ListsPerBuffer` 1, no tile joins or leaves after the setup, the queues
-      and the walk sized from the tables' room in `Check`, no `Reduce` / `Emit` so no `_parts`); Laplacian_PingPong is
-      a Jacobi pass whose `Swap` trades the arrays of lists it owns (no rent: no snapshot, no prefab, no clone); the
-      per-thread state (frames, blanks, query walks, the pools' own lists) is set up on every helper by `ThreadSetup`.
-      A runtime thread allocating was tested: a Tier1 compile does not run a `beforefieldinit` class's static
-      initializer on the JIT's thread (a method reading a static readonly field on a path Tier0 never took, 5 M calls
-      with `DOTNET_TC_CallCountingDelayMs=0`: 0 B on every thread, the class initialized later on the main thread).
-      BDN's EventPipeProfiler (gc-verbose) is not tried: its allocation events are sampled about every 100 KB, and 1 B
-      at 736 operations an iteration is 368-1,104 B, seen in at most about 1 % of such iterations. Open only if a row
-      shows it again: then the harness of the reproduction round (`LISTEN=1`, total against this thread per iteration
-      and the JIT's events in it) on that machine, as the next step.
-      Reproduction round 2 (2026-12-18, Sonnet, a96d55dc; scratch `tile1b`): REPRODUCED, rarely, and it is not in the
-      timed iterations. BDN's `// GC:` line (bytes, operations of its one GC-stats run per launch; the Allocated column
-      rounds 672 B / 500-1,500 ops to `-`) read per launch: TileColdStart ColdStart (all 8 parameter sets) 3 launches
-      each: 0 B in 23 of 24, 672 B in 1 (Threads=4, Springs=4, Hop=1, launch 3, 1,488 ops); TileStencil
-      Laplacian_PingPong (4 sets) 3 launches each: 0 B in all 12. Then 12 launches of the 8 ColdStart sets, three
-      settings: default 1 hit in 96 (672 B, Threads=4, Springs=256, Hop=1, launch 5, 512 ops), `DOTNET_TieredPGO=0`
-      1 hit in 96 (672 B, 608 ops), `DOTNET_TieredCompilation=0` 0 in 96. Every hit is a 4-thread set and exactly
-      672 B (a one-time allocation, not per operation: 0.45 to 1.3 B an op depending on the run's op count, which is
-      how 1 B appears). The harness (40 processes in round 1, and 30 processes of cold 4 4 1 now, 240 iterations: total
-      all threads and this thread, 0 B in all) does not see it, so it is in BDN's GC-stats run (or its engine between
-      the two reads), not in the benchmark's steady passes. Not yet attributed: with TC off none in 96 (about 1 expected
-      by rate, so no evidence either way); a one-time 672 B on a helper thread in the stats run (thread-static
-      storage or a helper's first use of something after tier-up) and BDN's engine are both open. Next (Opus): a
-      scratch edit of `TileColdStartBenchmark` that reads `GetAllocatedBytesForCurrentThread` on every helper (a
-      4-row parallel pass) before and after `Update()` inside BDN, run at about 1 hit in 100 launches.
+- [x] **`research-tile-bdn-1b`** closed 2026-12-18 (branch `research-tile-bdn-1b`, not merged; commit: Plans). Not
+      EasyEcs: the runtime's array pools trimmed on the finalizer thread after BenchmarkDotNet's forced collection.
+      The rows' 1 B was 672 B in the `// GC:` line of BDN's one GC-stats run (0.45-1.3 B an op), about 1 launch in 100
+      (reproduction round 2, 2026-12-18: 3 of 216 launches of the ColdStart sets; all three at 4 threads, against 0 of
+      108 at 1 thread: Fisher p = 0.12, no evidence of a link). Evidence (scratch `tile1b-o`, probe edits not kept):
+      (1) A probe inside BDN (TileColdStart ColdStart, 4 threads, 4 sets, two launches): `GetAllocatedBytesForCurrentThread`
+      around every op on the measuring thread and around every step of each helper's loop (`Workers.Loop`: setup, take,
+      item, spin, park), and `GetTotalAllocatedBytes(true)` around every op and between ops. In 142 of 160 workload
+      iterations the first op saw 672 B (384 B twice) in the total, and the measuring thread and the helpers 0 B in
+      every op after the setup: another thread.
+      (2) An EventPipe trace of the same run (GC, JIT and every allocation with its stack): after every forced gen2
+      collection the finalizer thread allocates exactly 2 x (288 + 48) B, 60-200 us after the collection ends:
+      `Gen2GcCallback.Finalize` -> `SharedArrayPool<byte>.Trim` and `SharedArrayPool<char>.Trim` (BDN's host pipe and
+      text use both pools), each a `GCMemoryInfoData` (288 B, `GC.GetGCMemoryInfo` in `Utilities.GetMemoryPressure`)
+      and a `ConditionalWeakTable` enumerator (48 B, the walk of the per-thread buckets). .NET 10.0.16 registers the
+      callback unconditionally (no trim switch; `DOTNET_SYSTEM_BUFFERS_ARRAYPOOL_TRIMSHARED=false` changes nothing).
+      (3) Why rarely in the stats run: BDN 0.15.2's `GetExtraStats` calls `ForceGcCollect` (`Collect`,
+      `WaitForPendingFinalizers`, `Collect`): the second collection's trims run beside the main thread, which then
+      JIT-compiles `FinalizerBlocker.MaybeStart` (0.46 ms) and `MeasureWithGc` (1.06 ms, AggressiveOptimization) before
+      `ReadInitial` suspends the runtime to read the total (trace: trims at +0.14 ms, the read at +1.77 ms). The bytes
+      are counted only when the finalizer thread is kept off a core for that long (a 4-core machine shared with other
+      agents' builds and tests). (4) A harness of that sequence alone (no EasyEcs, a spin loop as the workload): 672 B in
+      100 of 100 reads when the read follows the collection at once, 0 in 100 with `WaitForPendingFinalizers` after the
+      second collection, 0 in 100 when neither pool was used; 336 B (one pool) and 384 B (partial) seen under four busy
+      threads. The harness of the earlier rounds read nothing because it ran no forced collection. The earlier 672 B one-off
+      (PairLists GeneratedRows, `research-pair-wide-clusters`) has the same signature. A workaround through BDN's
+      internal finalizer blocker is not taken (owner-review.md); audit-perf records the signature.
 
 - [x] **`research-scratch-flake`** (from mg66; Opus; branch `research-scratch-flake`, ready to merge): `ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp`
       failed once on net11 in the merge gate of N4 (120 B in 200 updates after the warm-up, 7 helper threads, no method
