@@ -199,6 +199,9 @@ OrderedTables/PairHalvesBenchmark.cs     the method writing both sides on 1 and 
                                          pair
 OrderedTables/PairListsBenchmark.cs      the generated pair method over a moving crowd, lists of each row's neighbors picked
                                          by cost, never or always
+OrderedTables/Pairs3DBenchmark.cs        the generated pair method over three axes (Swarm: a crowd and a sparse cube):
+                                         a moving swarm updated (the cadence's sorts) then the vector loop, one pair at a
+                                         time and writing both sides; Keys: the re-sort of a sorted table, the keys alone
 OrderedTables/PairsBenchmark.cs          sums over neighbors within a cutoff: a grid read through lookups, a grid of copies,
                                          neighbor lists, the cluster-pair kernel over Morton-sorted clusters with its sort
                                          every 1 / 10 / 20 ticks (Locality/Crowd.cs); the same kernel on the core's order and
