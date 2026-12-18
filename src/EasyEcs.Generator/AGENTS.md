@@ -203,8 +203,9 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     constant by 1 to a constant, a foreach over an inline array) translated step after step,
                     the counter a constant per step, each step's names those of the first; an [InlineArray]
                     field as one lane per element (Paths), read at a constant or the counter; a component of
-                    more than 4 lanes holding one takes only the flat loop (Code.FlatOnly: its masked words run
-                    the method); the reasons a loop stays scalar and the 32 locals the JIT inlines (FitUnrolled);
+                    more than 4 lanes holding one takes only the flat loop (Code.FlatOnly: its masked words the
+                    flat loop's masked form where a row is a power of two of 4- or 8-byte lanes, else the method;
+                    SystemGenerator.MaskedFlat); the reasons a loop stays scalar and the 32 locals the JIT inlines (FitUnrolled);
                     Kernel/Kernel.Narrow.cs: byte / sbyte / short / ushort lanes (int values followed as low bits and an interval, saturating idioms, the wrapping or saturated chain nothing reads dropped: Body.Prune; a cell's X exact while the row fits the lanes: Code.IndexTop, which the pass checks); Kernel/Kernel.Struct.cs:
                     struct values (Vector2/3/4 fields, new T(...), with) as one vector per lane;
                     Kernel/Kernel.Wide.cs: components of up to 16 words, two forms each emitted where it pays (its
@@ -377,6 +378,10 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       only there), a masked word's passing lanes anded as bits after it (`pass >> i`), so
                                       the mask stays a k register with AVX-512; SkipByBits: a masked loop whose passing lanes
                                       only its skip reads tests the word's bits of the vector's rows (`(pass >> i) & lanes`);
+                                      MaskedFlat / FlatLoops' masked form: a whole value's masked words over its flat loop
+                                      (shape 30: a vector of several rows skipped on their bits of the word and its stores
+                                      kept under Interleaved.RowLanes32In512 built in the select, a vector of one row or part
+                                      of one skipped on its bit and stored as computed);
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
