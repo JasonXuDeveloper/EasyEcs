@@ -380,7 +380,9 @@ VectorLoops/LaneKernelTests.cs      flat jobs over the lane kernel (one field, i
                                     float ones, a float field of an int column and a count of changed cells against
                                     the methods (masked words too); ILane.ConvertToInt32 / ConvertToSingle / Quotient
                                     against the scalar operations at each width; an interleaved job fused with a chase
-                                    keeping its emitted loops
+                                    keeping its emitted loops; reductions over masked words of two tables, serial and
+                                    parallel on 1 and 4 threads (ints, a long, a count, float Min / Max: their lanes
+                                    carried across words, folded once per table or chunk)
 VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of long lanes beside int ones over the lane
                                     kernel (a saturating add, shifts, selects under one comparison and under masks
                                     combined, byte / sbyte / ushort / short / double / long columns, an int column widened

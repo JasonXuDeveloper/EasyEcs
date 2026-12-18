@@ -150,7 +150,8 @@ Analyzer/BodyFacts.cs                    the analyzer's per-compilation cache of
 ```
 Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (and EasyEcs.Native's ExportQuery<T1..T9> attributes; Entity.Set/Remove, World.CreateEntity/CreateEntities/
                          DestroyAll, Instantiate with components, IForEach/IForEachEntity/IForEachBatch/
-                         IForEachMasked, ForEach/ForEachEntity/ForEachBatch/ForEachMasked/ForEachParallel/
+                         IForEachMasked (FoldWords: what a job's masked words carried, folded by MaskedRuns once per
+                         table or chunk), ForEach/ForEachEntity/ForEachBatch/ForEachMasked/ForEachParallel/
                          ForEachEntityParallel/ForEachBatchParallel with their row loops, CollectIds,
                          ForEachCollected (MaxRows: ids collected, the job run on copies outside any pass, Entity.RunCollected),
                          Query/Count/Any, QueryItem/QueryEnumerator, Filters.g.cs: QueryFilter.WithAny /
@@ -382,6 +383,10 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       (shape 30: a vector of several rows skipped on their bits of the word and its stores
                                       kept under Interleaved.RowLanes32In512 built in the select, a vector of one row or part
                                       of one skipped on its bit and stored as computed);
+                                      Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row)
+                                      start from the job's fields per width (__w1_0In512, the identity on a table's first
+                                      word: __words) and store back, folded once per table or chunk by __FoldWords through
+                                      IForEachMasked.FoldWords, a fused walk calling its members' (FoldsWords; shape 31);
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
@@ -631,7 +636,8 @@ method's body produced, so no symbol is bound again. A job is flat when:
   declaring its own (Roslyn gives every local of disjoint scopes a slot of its own, so FindNearest's interleaved walk
   declared past `InlinedLocals` and kept one set before shape 23); a walk the second set still takes past
   `InlinedLocals` keeps one;
-  counters and a masked word's reduction keep the loops;
+  counters and a masked word's reduction keep the loops (their lanes carried across the masked runner's words in the
+  job's fields, folded once per table: SystemGenerator.Loops.cs, `FoldsWords`, shape 31);
 - nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
   wide component, statics, pair mode, narrow index or cold branch;
 - the walk reads its column refs once, into ref locals before its loop (`ref var e1 = ref this.e1;`, `ColumnLocals`,
