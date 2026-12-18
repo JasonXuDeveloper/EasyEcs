@@ -312,6 +312,7 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     private TKey[] _sorted;
     private TKey[] _sortedSpare;
     private int _sortedCount;
+    private int _keyRoom; // the keys reserved (ReserveKeys): the sorted keys an ordered walk builds later get their room
     private int _keysVersion;
 
     private struct Node
@@ -670,6 +671,7 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     void World.IValueIndex.ReserveKeys(int more)
     {
         _heads.EnsureCapacity(_heads.Count + more);
+        _keyRoom = Math.Max(_keyRoom, _heads.Count + more);
         if (!Unique) _spares.Reserve(more); // a unique key holds its entity inline: no array
         if (_sorted != null && _sortedCount + more > _sorted.Length) Array.Resize(ref _sorted, _sortedCount + more);
     }
@@ -827,7 +829,7 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void SortKeys()
     {
-        var sorted = _sortedSpare is { } spare && spare.Length >= _heads.Count ? spare : new TKey[Math.Max(16, _heads.Count)];
+        var sorted = _sortedSpare is { } spare && spare.Length >= _heads.Count ? spare : new TKey[Math.Max(16, Math.Max(_heads.Count, _keyRoom))];
         _sortedSpare = null;
         _heads.CopyKeys(sorted);
         _sortedCount = _heads.Count;
