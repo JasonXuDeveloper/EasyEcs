@@ -18,6 +18,9 @@ records in `docs-todos.md`.
 - [ ] Delete the remote branch `research-copy-asm` (the proxy refused it from a session), together with every other
       finished branch, at the very end of the Finish chain, after master (Finish 6).
 - [ ] The hardware runs of `owner-m4.md`, after all code changes (marked "owner, after code" below).
+- [ ] At the first release with EasyEcs.Native: publish `easyecs-sys`, `easyecs` and `easyecs-native` by hand from a
+      logged-in machine, set up their Trusted Publishing, then run the Release workflow (L51; the verify skill's
+      "Releases" has the commands). No repository secret.
 
 ## Order (set by the owner)
 
@@ -1939,8 +1942,8 @@ runs beside any lane once those two merged.
       `Writer.PackageVersion`; 1,616 generated lines for the smoke world, was 2,175), and deletes an earlier version's
       files. `tools/native/bindings.sh` stages them with Directory.Build.props' version (sources at 0.0.0; Go's major in
       its module path, checked) and `--check` runs each registry's checks; the Release workflow (owner's dispatch only)
-      bumps Go's major, tags `bindings/go/easyecs/vX.Y.Z`, publishes the crates and npm before NuGet (Trusted Publishing,
-      tokens for the first release: the verify skill's release section) and NuGet packs EasyEcs.Native. Proof:
+      bumps Go's major, tags `bindings/go/easyecs/vX.Y.Z`, publishes the crates and npm before NuGet (Trusted Publishing
+      only; the owner publishes a package's first version by hand, L51: the verify skill's release section) and NuGet packs EasyEcs.Native. Proof:
       `BindingsWriterTests` (the generated files declare no fixed function and pin the version; the published packages
       declare every fixed function, Go's table in order, the ABI version, statuses and module path); smoke.sh's four
       languages over the staged packages (cc 13.3, rustc 1.97 + clippy, node 22 + koffi 3.5 + tsc, go 1.24 + vet);
