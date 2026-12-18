@@ -700,10 +700,11 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("internal struct AJob0 : global::EasyEcs.IForEachMasked<__F>, global::EasyEcs.INoStructuralChanges")
+        Assert.That(generated, Does.Contain("internal struct AJob0 : __IForEachMasked_F, global::EasyEcs.INoStructuralChanges")
             .And.Contain("var __u0 = __Vec.Create<float>(s1.Value.Pull);")
             .And.Contain("var l2 = a2;")
-            .And.Contain("l2.Value.N = unchecked((int)(l2.Value.N + __Vec.Sum(__a2_0)));")
+            .And.Contain("l2.Value.N = unchecked((int)(l2.Value.N + __Vec.Sum(__w2_0)));") // once per chunk (FoldWords)
+            .And.Contain("static void __IForEachMasked_F.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Contain("static bool __IForEachBatch_F.Merges => true;")
             .And.Contain("world.ForEachMaskedParallel<__F, __ForEach.AJob0>(ref job0, in __ForEach.AFilter0);")
             .And.Contain("ulong pass"), generated); // each chunk's masked words
@@ -1402,12 +1403,34 @@ public class GeneratorTests
             .And.Contain("__a1_1 = LI.Min(__a1_1, __c1_0);")
             .And.Contain("l1.Value.N = unchecked((int)(l1.Value.N + LI.Sum(__a1_0)));")
             .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, LI.MinAcross(__a1_1));")
-            .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, __LaneKernel.MinAcross(__a1_1));")
+            .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, __LaneKernel.MinAcross(__w1_1In512));")
             .And.Not.Contain("__j").And.Not.Contain("Combine(__v)"), generated);
         // In a masked word each write of an accumulator leaves the lanes that do not pass as they were: no select after.
         Assert.That(generated, Does.Contain("__a1_0 = __Vec.ConditionalSelect(__m0 & __pass, __a1_0 + __c1_0, __a1_0);")
             .And.Contain("__a1_1 = __Vec.ConditionalSelect(__pass, __Vec.Min(__a1_1, __c1_0), __a1_1);")
             .And.Not.Contain("var __h1_0 = __a1_0;"), generated);
+    }
+
+    // A masked word's reduction (shape 31): its lanes start from the job's fields of the width, the identity on a table's
+    // first word only, and go back there after the loop; the runner folds them once per table or chunk (FoldWords), the
+    // fold the loop had after each word, then the width starts again.
+    [Test]
+    public void AMaskedWordsReductionCarriesItsLanesAcrossWords()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Reduce<Count> c) { if (p.V > 0) c.Value.N += p.V; c.Value.Low = System.Math.Min(c.Value.Low, p.V); } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        foreach (var (form, vector) in new[] { ("In512", "__V512"), ("", "__Vec") })
+            Assert.That(generated, Does.Contain($"if (!__words{form})\n                {{\n                    var __id1 = __Count.Identity;\n                    __w1_0{form} = {vector}.Create<int>(__id1.N);\n")
+                .And.Contain($"var __a1_0 = __w1_0{form};\n                var __a1_1 = __w1_1{form};")
+                .And.Contain($"__w1_0{form} = __a1_0;\n                __w1_1{form} = __a1_1;")
+                .And.Contain($"            if (__words{form})\n            {{\n                l1.Value.N = unchecked((int)(l1.Value.N + {vector}.Sum(__w1_0{form})));")
+                .And.Contain($"                __words{form} = false;"), generated);
+        Assert.That(generated, Does.Contain("ref var l1 = ref a1;")
+            .And.Contain("static void __IForEachMasked_P.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
+            .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
     }
 
     // A kept row ([MinBy] / [MaxBy]) is a lane walk: per lane a compare and the fused selects of the key and of the row
@@ -1439,7 +1462,8 @@ public class GeneratorTests
             .And.Contain("if (__best >= 0 && __key < l2.Value.Hp) { l2.Value.Hp = __key; w2 = __best; }")
             .And.Contain("public ref int w2;")
             .And.Contain("if (__w2 >= 0) l2.Value.Who = entities[__w2].Id;")
-            .And.Contain("__LaneKernel.Run(ref __lanes, rows)"), a);
+            .And.Contain("__LaneKernel.Run(ref __lanes, rows)")
+            .And.Not.Contain("FoldWords"), a); // a kept row's masked words fold per word: a whole run between two would win a tie (shape 31)
         // the key and the row are one chain of a comparison and its blend: two sets of them, the second over the run's
         // odd vector and first half, the first over its second half, each with its running row (no loop after the pairs:
         // its selects took XMM0 under SSE4.1, the running row's register), folded together by the
@@ -1518,11 +1542,11 @@ public class GeneratorTests
         var compilation = Compile().AddSyntaxTrees(reduction, systems);
         var driver = Driver().RunGenerators(compilation);
         string Generated() => driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\""));
-        Assert.That(Generated(), Does.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"));
+        Assert.That(Generated(), Does.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__w1_0)));")); // the masked words' fold
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(reduction, CSharpSyntaxTree.ParseText(
             reduction.ToString().Replace("N = a.N + b.N", "N = a.N"), Parse)));
         Assert.That(Steps(driver)["SystemCode"].SelectMany(s => s.Outputs).Select(o => o.Reason), Has.Some.EqualTo(IncrementalStepRunReason.Modified));
-        Assert.That(Generated(), Does.Not.Contain("__Vec.Sum(__a1_0)").And.Not.Contain("__Vec.IsHardwareAccelerated"));
+        Assert.That(Generated(), Does.Not.Contain("__Vec.Sum(__w1_0)").And.Not.Contain("__Vec.IsHardwareAccelerated").And.Not.Contain("FoldWords"));
     }
 
     [Test]
