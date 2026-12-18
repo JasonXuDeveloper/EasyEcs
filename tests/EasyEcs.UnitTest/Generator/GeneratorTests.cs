@@ -671,6 +671,25 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain(run).And.Contain(load), generated);
     }
 
+    // A whole value's masked words take its flat loop (shape 30): a vector of several rows (8 int lanes a row, two a
+    // Vector512) skips on the word's bits of its rows and keeps the stores of the others under their lane mask; a
+    // vector of one row or a part of one (16 lanes a row, or Vector<T>) skips on the row's bit and stores as computed.
+    [TestCase("[ForEach] static void A(ref Stats s, in Base b, in Hp h) { s.V.A = b.V.A + h.V; s.V.B = b.V.B + h.V; s.V.C = b.V.C + h.V; s.V.D = b.V.D + h.V; s.V.E = b.V.E + h.V; s.V.F = b.V.F + h.V; s.V.G = b.V.G + h.V; s.V.H = b.V.H + h.V; }",
+        "var __rb = __Interleaved.RowBits32In512(8);", "if (((pass >> (int)(i >> 3)) & 3) == 0) continue; // the vector's rows",
+        "__V512.StoreUnsafe(__V512.ConditionalSelect(__Interleaved.RowLanes32In512(pass, i, 8, __rb), __c1_0, __V512.LoadUnsafe(ref e1, (nuint)i)), ref e1, (nuint)i);")]
+    [TestCase("[ForEach] static void A(ref Sixteen r, in F f) { r.F0 *= f.V; r.F1 *= f.V; r.F2 *= f.V; r.F3 *= f.V; r.F4 *= f.V; r.F5 *= f.V; r.F6 *= f.V; r.F7 *= f.V; r.F8 *= f.V; r.F9 *= f.V; r.F10 *= f.V; r.F11 *= f.V; r.F12 *= f.V; r.F13 *= f.V; r.F14 *= f.V; r.F15 *= f.V; }",
+        "if (((pass >> (int)(i >> 4)) & 1) == 0) continue; // the vector's row", "__V512.StoreUnsafe(__c1_0, ref e1, (nuint)i);",
+        "__Vec.IsHardwareAccelerated && lanes - i >= __Vec_float.Count * 16 && __Vec_float.Count <= 16")]
+    public void AWholeValuesMaskedWordsTakeItsFlatLoop(string members, string first, string second, string third)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, Wholes, $"[EcsSystem] public ref struct S {{ {members} }}"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        string masked = generated[generated.IndexOf("ulong pass", System.StringComparison.Ordinal)..];
+        Assert.That(masked, Does.Contain(first).And.Contain(second).And.Contain(third), generated);
+    }
+
     // A parallel method's vector loop runs in each chunk's batch job: its singletons are the job's SingletonRefs, its
     // reductions the run's locals, combined per chunk.
     [Test]
