@@ -39,11 +39,12 @@ public struct Gate8 : IComponent { public double Value; }
 public struct Facing4 : IComponent { public Vector4 Value; }
 public struct Facing4Sent : IComponent { public Vector4 Value; }
 public struct Changed4 : IComponent { public int Value; }
+public struct Fade16 : IComponent { public float Value; }
 
 /// <summary>
 /// Whole values as one lane per field (lane-kernel.md, "Shape 12"): a component of 5 to 16 lanes of one type walked as
 /// a flat loop of n lanes per row, beside components of one field whose row's value each of the row's lanes reads
-/// (spread: LoadRows), 4- and 8-byte lanes; and a Vector4's == / != as the and of its fields' equalities.
+/// (spread: LoadRows), 4- and 8-byte lanes, their masked words too (shape 30); and a Vector4's == / != as the and of its fields' equalities.
 /// </summary>
 [EcsSystem]
 public ref struct WholeValueSystem
@@ -89,6 +90,13 @@ public ref struct WholeValueSystem
         }
     }
     [ForEach] static void Same(ref Changed4 changed, in Facing4 facing, in Facing4Sent sent) { if (facing.Value == sent.Value) changed.Value = 0; }
+    [ForEach] static void Fade(ref Pose16Last last, in Fade16 f)
+    {
+        last.Value.M11 *= f.Value; last.Value.M12 *= f.Value; last.Value.M13 *= f.Value; last.Value.M14 *= f.Value;
+        last.Value.M21 *= f.Value; last.Value.M22 *= f.Value; last.Value.M23 *= f.Value; last.Value.M24 *= f.Value;
+        last.Value.M31 *= f.Value; last.Value.M32 *= f.Value; last.Value.M33 *= f.Value; last.Value.M34 *= f.Value;
+        last.Value.M41 *= f.Value; last.Value.M42 *= f.Value; last.Value.M43 *= f.Value; last.Value.M44 *= f.Value;
+    }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -136,6 +144,13 @@ public ref struct WholeValueRows
         }
     }
     [ForEach(SimdMode = SimdMode.Off)] static void Same(ref Changed4 changed, in Facing4 facing, in Facing4Sent sent) { if (facing.Value == sent.Value) changed.Value = 0; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Fade(ref Pose16Last last, in Fade16 f)
+    {
+        last.Value.M11 *= f.Value; last.Value.M12 *= f.Value; last.Value.M13 *= f.Value; last.Value.M14 *= f.Value;
+        last.Value.M21 *= f.Value; last.Value.M22 *= f.Value; last.Value.M23 *= f.Value; last.Value.M24 *= f.Value;
+        last.Value.M31 *= f.Value; last.Value.M32 *= f.Value; last.Value.M33 *= f.Value; last.Value.M34 *= f.Value;
+        last.Value.M41 *= f.Value; last.Value.M42 *= f.Value; last.Value.M43 *= f.Value; last.Value.M44 *= f.Value;
+    }
 }
 
 /// <summary>
@@ -155,10 +170,11 @@ public class WholeValueTests
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
         string all = string.Join("\n", loops);
         string Of(string name) => loops.Single(l => l.StartsWith(name + ":"));
-        Assert.That(loops, Has.Length.EqualTo(10), all);
-        // arithmetic on each lane of a whole value, beside a row's value too: a flat loop
-        foreach (var name in new[] { "Recompute", "Grow", "Pull" })
-            Assert.That(Of(name), Does.Contain(": vector (").And.Contain("flat"), all);
+        Assert.That(loops, Has.Length.EqualTo(11), all);
+        // arithmetic on each lane of a whole value, beside a row's value too: a flat loop, its masked words too (shape
+        // 30: 8 lanes a row, two rows a Vector512 of 4-byte lanes; 16 lanes, one; 8 of 8 bytes, one)
+        foreach (var name in new[] { "Recompute", "Grow", "Pull", "Fade" })
+            Assert.That(Of(name), Does.Contain(": vector (").And.Contain("flat").And.Contain("masked words vector"), all);
         // a flat job of 4-byte lanes reading its components (no column it only writes) walks the lane kernel
         Assert.That(Of("Grow"), Does.Contain("lane kernel"), all);
         // a whole value only copied: the method's struct copy is already vector moves
@@ -176,7 +192,7 @@ public class WholeValueTests
     [TestCaseSource(nameof(Lengths))]
     public void WholeValuesMatchTheMethodBitForBit(int count)
     {
-        foreach (bool holes in new[] { false, true })
+        foreach (int holes in new[] { 0, 1, 2, 3 })
         {
             using World vector = Make(count, holes), scalar = Make(count, holes);
             vector.AddSystem<WholeValueSystem>();
@@ -189,7 +205,7 @@ public class WholeValueTests
                 var b = All(scalar);
                 Assert.That(a.Count, Is.EqualTo(b.Count));
                 for (int k = 0; k < a.Count; k++)
-                    Assert.That(Row(a[k]), Is.EqualTo(Row(b[k])), $"{count} rows{(holes ? ", masked words" : "")}, round {round}, row {k}");
+                    Assert.That(Row(a[k]), Is.EqualTo(Row(b[k])), $"{count} rows{(holes > 0 ? $", masked words {holes}" : "")}, round {round}, row {k}");
             }
         }
     }
@@ -232,6 +248,26 @@ public class WholeValueTests
     }
 
     [Test]
+    public void AMaskedWordsRowLanesAreItsRowsBits()
+    {
+        var random = new Random(30);
+        foreach (int n in new[] { 2, 4, 8 })
+        {
+            var bits = Interleaved.RowBits32In512(n);
+            for (int round = 0; round < 64; round++)
+            {
+                ulong word = round switch { 0 => 0, 1 => ulong.MaxValue, _ => (ulong)random.NextInt64() ^ ((ulong)random.Next() << 63) };
+                for (int lane = 0; lane < 64 * n; lane += Vector512<int>.Count)
+                {
+                    var mask = Interleaved.RowLanes32In512(word, lane, n, bits);
+                    for (int j = 0; j < Vector512<int>.Count; j++)
+                        Assert.That(mask[j], Is.EqualTo((word >> ((lane + j) / n) & 1) != 0 ? -1 : 0), $"{n} lanes a row, lane {lane + j}");
+                }
+            }
+        }
+    }
+
+    [Test]
     public void TheEmittedLoopsSpreadEachRowOverItsLanes()
     {
         var rows = Enumerable.Range(0, 64).Select(k => k * 3 - 7).ToArray();
@@ -246,7 +282,9 @@ public class WholeValueTests
             }
     }
 
-    private static World Make(int count, bool holes)
+    // holes: 0 none; 1 every third row out (a vector of two rows with one passing); 2 every third pair of rows out (a
+    // vector of two rows with none passing, which the masked loop skips); 3 every third row's components disabled
+    private static World Make(int count, int holes)
     {
         var world = new World();
         var random = new Random(count);
@@ -263,9 +301,21 @@ public class WholeValueTests
             // a facing equal to the one sent on some rows, unequal by one field, or by a NaN or the zeros' sign
             var facing = new Vector4(KernelTests.NextFloat(random, i), KernelTests.NextFloat(random, i + 1), KernelTests.NextFloat(random, i + 2), KernelTests.NextFloat(random, i + 3));
             var sent = (i % 4) switch { 0 => facing, 1 => facing with { Z = facing.Z + 1 }, 2 => facing with { X = facing.X == 0 ? -facing.X : facing.X }, _ => new Vector4(KernelTests.NextFloat(random, i + 4)) };
-            e.Set(new Facing4 { Value = facing }, new Facing4Sent { Value = sent }, new Changed4 { Value = random.Next(2) });
-            // a disabled component the methods read leaves its row out: the table's words of rows are masked
-            if (holes && i % 3 == 1)
+            e.Set(new Facing4 { Value = facing }, new Facing4Sent { Value = sent }, new Changed4 { Value = random.Next(2) }, new Fade16 { Value = KernelTests.NextFloat(random, i + 5) });
+            // a component the methods read removed in place leaves its row out: the table's words of rows are masked (its
+            // presence bits; a disabled component moves its row to the table of its Disabled<T> tag, where no row passes)
+            if (holes is 1 or 2 && (holes == 1 ? i % 3 == 1 : i / 2 % 3 == 1))
+            {
+                e.Remove<StatBonus>();
+                e.Remove<LifeLeft>();
+                e.Remove<Pose16>();
+                e.Remove<GainScale>();
+                e.Remove<Span6Step>();
+                e.Remove<Gate8>();
+                e.Remove<Facing4>();
+                e.Remove<Fade16>();
+            }
+            if (holes == 3 && i % 3 == 1)
             {
                 e.Disable<StatBonus>();
                 e.Disable<LifeLeft>();
@@ -274,6 +324,7 @@ public class WholeValueTests
                 e.Disable<Span6Step>();
                 e.Disable<Gate8>();
                 e.Disable<Facing4>();
+                e.Disable<Fade16>();
             }
         }
         return world;

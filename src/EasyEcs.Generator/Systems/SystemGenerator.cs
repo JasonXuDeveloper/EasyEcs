@@ -1125,7 +1125,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 sb.Append($"{indent}nint rows = {(components.Length > 0 ? "c1.Length" : "entities.Length")};\n");
                 // The masked words of a component only a flat loop takes run the method, and so do those whose loop
                 // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
-                if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && masked) sb.Append($"{indent}nint i = 0;\n");
+                if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && !MaskedFlat(method.Simd) && masked) sb.Append($"{indent}nint i = 0;\n");
                 else if (method.Simd is { } simd) EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method));
                 if (method.Simd is { VectorTail: true }) { } // the tail took the last rows
                 else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
@@ -1569,7 +1569,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             if (simd.Prefetched.Length > 0) parts.Add("lookups prefetched past the last-level cache");
             if (simd.Streams) parts.Add("write-only columns streamed past the last-level cache");
             if (Parallel) parts.Add("in parallel chunks");
-            parts.Add(simd.FlatOnly || simd.MaskedScalar ? "masked words scalar" : "masked words vector");
+            parts.Add((simd.FlatOnly || simd.MaskedScalar) && !MaskedFlat(simd) ? "masked words scalar" : "masked words vector");
             if (simd.Cold != null) parts.Add($"cold branch ({simd.Cold})");
             foreach (var write in simd.StructuralChanges) parts.Add($"{write.Replace("global::", "")} after the pass, on the rows it marks");
             if (simd.VectorTail) parts.Add("last rows through a copy");
