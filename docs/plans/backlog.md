@@ -196,10 +196,41 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (one launch of seven of PairLists GeneratedRows 100k Sparse Auto: 672 B over 20 ops, four on-stack replacements'
       168 B; 0 B in every other run). Earlier rounds of the cell: Hilbert by the cutoff 0.62-0.77 where by half 0.64-0.72
       on Generated, half ahead on crowd and churn, level on sparse.
-- [ ] **`research-pair-hilbert-3d`** (from research-pair-wide-clusters; Opus): a pair method over three axes keeps the
-      Morton key, with its jumps. A 3D Hilbert key (Skilling's transform, or a table of 12 states over the octants)
-      costs several times Morton's per row at every sort; measure the pairs it saves on a 3D crowd (no 3D pair
-      benchmark exists: add one) against that cost, and VoxelServer's zombie search if it becomes a pair method.
+- [x] **`research-pair-hilbert-3d`** closed 2026-12-18 (branch `research-pair-hilbert-3d`, not merged; commits:
+      Benchmarks Pairs3DBenchmark a6368635, Core 3D Hilbert key 9c75e615, Generator db21b86e, Tests 4a2b32dd, Core three
+      levels a step 3f266c15, Plans). Cause: a pair method over three axes kept the Morton key, whose jumps (at every
+      octant boundary) leave clusters spanning up to the map and many more L-shaped. A model of the core's clusters
+      (C#, scratch: rows in key order, clusters of 8, boxes widened by the margin 0.1, cluster pairs within the
+      cutoff; a uniform cube, 24 / 2 neighbors, cells of half the cutoff): row-pair candidates 100,000 crowd 64.96M ->
+      38.99M (0.60), sparse 32.50M -> 17.11M (0.53); 10,000 crowd 5.59M -> 3.44M, sparse 2.70M -> 1.55M; clusters
+      wider than four cutoffs 153 -> 29 (crowd), 2,368 -> 1,027 (sparse). Fix: `RowKeys.Hilbert(point, axes, cell)`
+      (2 or 3 axes; the generator writes it for two or three, one axis keeps the coordinate). Three axes: Skilling's
+      curve has 24 orientations; each level's octant (the axes' Morton bits) read in the orientation the levels above
+      left gives three index bits and the orientation below, a table of 24 x 8 found from Skilling's transform (an
+      orientation is the order it walks a cell's octants) and widened to three levels a step (`Hilbert3.Steps`, 24 x
+      512 ushorts, 24 KB built once: seven loads a key, no branch). Equal to Skilling's AxestoTranspose (every cell of a
+      16^3 corner and 10,000 random ones), an aligned block in key order steps cell to cell. Key cost (scratch
+      BenchmarkDotNet, 100,000 keys of a 120^3 box): Morton 4.7 ns, one level a step 30.3, two 15.8, three 11.3 ns.
+      A/B (default job, base a6368635 = a96d55dc + the benchmark, head 4a2b32dd (two levels a step), two interleaved
+      rounds, head / base): Pairs3DBenchmark (20 ticks an op: a step, an update whose cadence sorts every 10, the pass)
+      Generated 10k crowd 0.657 / 0.705, sparse 0.631 / 0.629, 100k crowd 0.764 / 0.718, sparse 0.698 / 0.660;
+      GeneratedRows 0.742 / 0.780, 0.661 / 0.646, 0.792 / 0.755, 0.649 / 0.652; GeneratedBoth 0.740 / 0.790, 0.761 /
+      0.703, 0.840 / 0.786, 0.743 / 0.691; Keys (a sort of a sorted table: the keys and the check alone) 1.687 / 1.607,
+      1.628 / 1.604, 1.557 / 1.643, 1.545 / 1.693 (the key's cost, paid once a sort: 100k 2.45-2.62 -> 4.02-4.08 ms).
+      Three levels a step against two (head3 / head, two rounds): Keys 0.821 / 0.872, 0.819 / 0.827, 0.874 / 0.876,
+      0.861 / 0.868 (100k 3.33 ms: 1.27-1.36x Morton's), every pass row level (none above max(3 %, base spread) in
+      both rounds; the widest Generated 10k crowd 1.003 / 1.083, GeneratedRows 100k crowd 1.067 / 0.975). Neighbor:
+      PairChurnBenchmark (two axes through the new `Hilbert(point, 2, cell)`, sorts every update or 10), level: no row
+      above max(3 %, base spread) in both rounds (Both 10k 0.1 % 0.959 / 1.109, Generated 10k 10 % 0.950 / 1.081,
+      Generated 100k 1 % 1.002 / 1.030). 0 B everywhere. Tests: unit tests on net10.0 and net11.0 (6,124 / 6,123
+      passed), Release build 0 warnings.
+      VoxelServer's zombie search: not a candidate here. It is no pair method (step 4 not kept three times,
+      `voxel-rewrite.md` section 11), and what held it back is not the key: the pass's own work per pass whatever the
+      seekers (the players' boxes left and kept again on 86 % of the passes, their grid placed and the list drawn
+      again), Pickup / merge under churn, and the search's slices. As a pair method its test would be three axes
+      (`Position` is a Vector3, Pick's `LengthSquared`), but the map is a strip 32 blocks high against a cutoff of 35
+      (cells of 17.5: two layers of Y), so its key orders two axes in effect; the Hilbert key now covers it either way.
+      Not rewritten. Open: none.
 - [x] **`research-pair-filtered-rows`** closed 2026-11-21 (branch `research-pair-filtered-rows`, not merged; commits:
       Benchmarks PairFilterBenchmark, Core partial lists, Tests, Core draw costs, Plans). Cause (a probe of the pass,
       outside BenchmarkDotNet, attribution only): every pass drew its lists for every cluster, because a cluster gaining
@@ -2007,7 +2038,7 @@ numbers are written once about the final code).
       state, tests three ways, A/B no slower.
       a. **VoxelServer** (steps 1-3 and finish-scan 3 merged 2026-11-17 from exemplar-voxel; step 4 tried
          again on research-pair-filtered-rows, not kept; research-pair-draw-few (closed) made the zombie search 0.77 of
-         its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters closed (two axes; three: research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
+         its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters and research-pair-hilbert-3d closed (the Hilbert key over two and three axes; the search is not held back by the key, research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
          WP5b, not tried); step 8: Terrain as a cell method not tried) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,

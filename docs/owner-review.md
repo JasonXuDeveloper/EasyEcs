@@ -341,8 +341,8 @@ the benchmarks' crowd (100,000 rows, crowd / sparse): Morton 343.6k / 148.3k; (a
 the curve leaves the map. Each would add work to every pass (a second box drawn and checked per cluster, or a
 cluster's rows kept apart from its lanes) for that.
 
-What would change the verdict: a key whose jumps stay (an `[OrderBy]` of the user's own, three axes until
-`research-pair-hilbert-3d`) and a measured share of the pass's pairs in its wide clusters.
+What would change the verdict: a key whose jumps stay (an `[OrderBy]` of the user's own; three axes take the
+Hilbert key since `research-pair-hilbert-3d`) and a measured share of the pass's pairs in its wide clusters.
 
 ## A tile step optimized at once: not done (research-tile-step-tiering, 2026-12-18)
 
