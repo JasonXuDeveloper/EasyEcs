@@ -64,9 +64,10 @@ public class AllocationTests
     }
 
     /// <summary>
-    /// A reserved table takes a pass that removes every row it reserved without growing its list of tombstones, and so
-    /// does the table its rows retire into (their cleanup components removed in a pass): the voxel server's zombies
-    /// burning at dawn grew both lists from 16 to 8,192 (65,712 and 65,624 B) after its warm-up; 131,248 B here before.
+    /// A reserved table takes a pass that removes every row it reserved without growing its list of tombstones (one per
+    /// word of its rows, sized with them; the rest found by a scan), and so does the table its rows retire into (their
+    /// cleanup components removed in a pass): the voxel server's zombies burning at dawn grew both lists from 16 to 8,192
+    /// (65,712 and 65,624 B) after its warm-up; 131,248 B here before.
     /// </summary>
     [Test]
     public void APassDestroyingEveryReservedRowDoesNotGrowItsTombstones()
@@ -84,6 +85,29 @@ public class AllocationTests
         for (int i = 0; i < peak; i++) world.Instantiate(mortal);
         Assert.That(Allocations.Of(world.Update), Is.Zero); // each row retired in Perish's pass, then freed in ReleaseLeases'
         Assert.That((world.EntityCount, world.GetSingleton<Released>().Count), Is.EqualTo((0, peak + 10)));
+    }
+
+    /// <summary>
+    /// A pass leaving more tombstones than the table lists (one per 64 rows) closes them all by a scan of the rows: the
+    /// survivors keep their values and their handles, the table dense again.
+    /// </summary>
+    [Test]
+    public void TombstonesPastTheListAreClosedByAScan()
+    {
+        using var world = new World();
+        var all = new Entity[4_000];
+        world.CreateEntities(all, new Health(0), new Lease(0));
+        for (int i = 0; i < all.Length; i += 4) all[i].Set(new Health(i + 1)); // a quarter survives, spread over the rows
+        world.AddSingleton<Released>();
+        world.AddSystem<Perish>();
+        world.Update();
+        Assert.That(world.Count<Health>(), Is.EqualTo(all.Length / 4));
+        for (int i = 0; i < all.Length; i++)
+            Assert.That(all[i].IsAlive && all[i].Has<Health>(), Is.EqualTo(i % 4 == 0));
+        for (int i = 0; i < all.Length; i += 4) Assert.That(all[i].Get<Health>().Value, Is.EqualTo(i + 1));
+        int seen = 0;
+        foreach (var item in world.Query<Health>()) seen += item.Component1.Value > 0 ? 1 : 0;
+        Assert.That(seen, Is.EqualTo(all.Length / 4));
     }
 
     /// <summary>
