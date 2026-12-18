@@ -367,3 +367,67 @@ seconds) that wants its first seconds over its steady state: it sets `System.Run
 to 0 in its runtimeconfig (`<RuntimeHostConfigurationOption>`; BenchmarkDotNet's job sets the same as
 `DOTNET_TC_CallCountingDelayMs`), measured in the sample at 0.20-0.22 ms a tick over 1,200 ticks against 0.39-0.46,
 with the first 300 ticks slower (0.33-0.37: the background compiler competes with them).
+
+## Emit lists reserved for a pass's peak of chunks: not built (research-voxel-late-allocs, 2026-12-18)
+
+**Proposed by** research-voxel-late-allocs: the voxel server at 2,000 players allocates 342,720 B in SendEntitiesSystem
+after its warm-up (of 567,904 left), and no reserve can stop it. Cause (an allocation trace of the late ticks and a probe
+of `EmitPool<EntityUpdate>`): the pass emits one record per moved row, each chunk of it into a list of the pool; the
+night's zombies raise the pass's rows, its chunks (cut by count, 1,024 rows) go from 3 to 9 at ticks 301, 357, 401 and
+501, and each new chunk takes a new list of 16 records that doubles to 1,024 (16 -> 1,024: 56,448 B of arrays and the
+list, 57,120 B a chunk; 6 chunks). A list keeps its size, so the 9 lists hold the next nights without allocating.
+
+**Why not.** What a chunk's list needs is its records, which only the method knows (one per row here; any number
+elsewhere). Sizing each chunk's list from its rows (the room `World.ChunkRoom` already gives the chunk slots) would hold
+the tables' room times the record's size for every emitting pass, however few records it emits (a pass emitting a few
+events over a million rows would hold a million records). Two forms would cover it, both larger than a fix: (a) a
+reserve the user states, `world.ReserveEmitted<T>(records)`, with the chunks' lists made of blocks taken from one pool,
+so that the records a pass emits in total bound it (a chunk past its block takes another, appended as a segment, as
+`EmitStore` joins chunks); (b) the generator proving "at most one record per row" (one `Add` outside any loop) and the
+cut sizing those passes' lists from their rows. A new list taking the pool's largest size at once would halve the bytes
+(one array of 1,024 instead of the doubling chain), but the singleton's own list returns to the same pool at the
+size of a whole pass's records, so its largest size is no chunk's.
+
+What would change the verdict: a server whose emitting passes grow after its warm-up every day rather than once (the
+voxel server's lists stay after its first night), or the owner choosing (a)'s API.
+
+## A value index's lists reserved by length: not built (research-voxel-late-allocs, 2026-12-18)
+
+**Proposed by** research-voxel-late-allocs: after its warm-up the voxel server's index lists allocate about 110 KB
+(DigSystem 39,856 B, GridSystem 29,432, NightSpawnSystem 24,752, AoiViewSystem 7,080, FootprintSystem 4,392,
+ItemExpirySystem 3,672, PickupSystem 1,504, PlayerRespawnSystem 328): new arrays of a key's entities
+(`SpareIds.Grow`: 8 to 256 ids, 88 B to 2,072 B) and the spare lists by length growing (`SpareIds.Return`). The keys
+are a chunk (`InChunk`, `Footprint`: a horde of zombies in one chunk at night, 65 to 128 entities) and a drop tick
+(`Dropped`: the items dug in one tick, which rises over the run); each new peak of the keys holding 5-8, 9-16, ... 129-256
+entities at once takes arrays of that length.
+
+**Why not.** `Reserve` gives an index room for a key per entity reserved, an array of 4 each (`SpareIds.Reserve`), which
+covers keys of up to four entities. Spares are kept by length (a list doubling to its power of two), so covering any
+spread of n entities over keys needs arrays at every length: about 2n ids per length class, log2(n) classes: 2 log2(n) times
+the ids themselves (22 times for 2,000 items, 27 for the chunk index's 10,000 entities). Taking a longer spare when none of
+the length is free was tried: 115,136 -> 102,000 B (11 %), and arrays then sit in shorter lists. A slab of ids shared by
+the lists (lists as runs of a pool, moved when they grow) would bound it by the entities, a redesign of the index.
+
+What would change the verdict: an API naming the largest key (`Reserve` of an index with a key size, the user's
+peak: a chunk's entities), or a measured index whose lists churn by length every tick (here they settle after the
+first night).
+
+## A parallel pass's state made when its system is added: not done (research-voxel-late-allocs, 2026-12-18)
+
+**Proposed by** research-voxel-late-allocs: what is left of the voxel server's late allocations once the reserved peaks
+are covered is the first run of code after the warm-up, the zombies' passes at the first night: a pass's first
+parallel run makes its chunk state (`WorkOf`: its work, 416-424 B, and its chunk slots sized from `World.ChunkRoom`,
+8,544 B; ZombieTarget, ZombieChase and Fire), a vector loop's masked tail for a component first walked there makes its
+per-thread buffer on every thread (`Interleaved.Tail<T>` through `ThreadSetup`, 200 B; in some runs the runtime grows a
+thread's thread-static storage with it, 16,344 B, landing in Fire or ZombieChase as tiering moves it, never with
+`TieredCompilation=0`), the first save of a zombie runs Nino's layout initializers of its components (about 23 KB in
+ChunkSaveSystem at tick 656), and loads and saves of groups larger than any before give the save's staging world new
+tables and blocks (ChunkReadSystem 22,120 B at tick 661; ChunkSaveSystem's other 18 KB over 8 ticks).
+
+**Why not.** None is a peak a reserve sizes: each is code or a kind of data the world meets for the first time. Making
+the pass's work and slots in the generated `Create` would move the 9 KB of each pass to `AddSystem`, but the tables a
+reserve made may not exist yet there, and the tails, the runtime's statics and Nino's layouts stay. A warm-up that runs
+every path (a night, a save and a load of each kind) covers all of them, as the sample's `Steady` check shows (0 B).
+
+What would change the verdict: a server whose first run of a path costs a frame budget, not bytes; or a `Prewarm` API
+for systems the owner wants.

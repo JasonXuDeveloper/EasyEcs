@@ -317,6 +317,16 @@ its own worktree.
 - **BenchmarkDotNet's 40-90 B on millisecond cases** (`MemoryDiagnoser`) appear even on code a change cannot reach
   (a hand-written sort that never calls `Permute`, feat-fewer-copies): confirm a 0 B claim with an `Allocations.Of`
   test, never from one stray reading.
+- **An allocation trace with stacks** (research-voxel-late-allocs): run the process with EventPipe at startup
+  (`DOTNET_EnableEventPipe=1`, `DOTNET_EventPipeOutputPath`, `DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:0x200019:5`:
+  GC, Loader, Jit and GCSampledObjectAllocationHigh) and read the `.nettrace` with TraceEvent (`TraceLog`, each
+  `GCSampledObjectAllocationTraceData`'s `CallStack()`, type names from `GCBulkTypeTraceData`); an `EventSource` of
+  the probe's own marks the ticks. The events are sampled per type (a common type such as `object[]` keeps few;
+  `TotalSizeForTypeSample` sums the skipped ones into the next), so they name the sites, not exact bytes: for those,
+  wrap each suspected growth site in `GC.GetAllocatedBytesForCurrentThread()` before and after (pass a site's number
+  as a `long`: a boxed or concatenated label allocates before the second read) and print the system from
+  `new StackTrace()`. A trace slows the process and can hide a timing-dependent allocation (a thread's static storage
+  growing as tiering moves code): compare the untraced numbers, and `DOTNET_TieredCompilation=0` / `TieredPGO=0` runs.
 - **A per-pass schedule** (colors of chunks, far clusters, a pair list's halves) is cached per draw of what it is
   computed from: recomputing the colors cost 100-190 us a pass (symmetric pairs).
 - **A thread-cached pool made exact**: count each thread's largest cache into the fill; shrinking the batch moves the

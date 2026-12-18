@@ -123,3 +123,17 @@ public class CleanupTests
         Assert.That((retired.IsAlive, live.IsAlive, world.EntityCount), Is.EqualTo((false, true, 1)));
     }
 }
+
+/// <summary>
+/// Destroys every entity whose health is gone, in its pass: each a tombstone of its table until the pass ends (one row
+/// at a time: a vector loop would mark the rows and destroy them after the pass).
+/// </summary>
+[EcsSystem]
+public ref struct Perish
+{
+    [ForEach(SimdMode = SimdMode.Off), With<Lease>]
+    static void Die(Entity entity, in Health health)
+    {
+        if (health.Value <= 0) entity.Destroy();
+    }
+}

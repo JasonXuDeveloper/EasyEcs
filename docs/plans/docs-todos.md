@@ -4728,3 +4728,27 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [ ] **Changelog (Performance):** pair methods over two axes (1.3-1.9x on the crowd benchmarks: fewer cluster
       pairs), and the parallel pass writing both sides on a sparse table (it ran on one thread).
 - [ ] **Roadmap:** none (a fix of an existing feature); `research-pair-hilbert-3d` stays in the backlog.
+
+## Reserve and the late peaks (research-voxel-late-allocs, 2026-12-18)
+
+- [ ] **`guide/basics/prefabs`** (+ zh), the table "What a reservation covers": the left column gains "a pass that
+      destroys or moves every reserved row (the table lists one tombstone per 64 rows of its room, sized with the rows,
+      and finds the rest by a scan)", and the index row says the sorted keys of an ordered index built after the reserve
+      are covered too. The right column gains what no reserve covers, each with its cause: an index key holding more
+      than four entities (its list grows by length: owner-review "A value index's lists reserved by length"), the chunk
+      lists of an `Emit<T>` pass cut into more chunks than before (owner-review "Emit lists reserved for a pass's peak of
+      chunks"), and the first run of a path (a pass's first parallel run, a save of a new kind): a warm-up that runs each
+      path covers them.
+- [ ] **`guide/performance`** (structural changes in passes, where tombstones are explained, if a page says the list
+      grows): a table lists a tombstone per word of its rows; a burst past that is closed by a vectorized scan of the
+      rows when the pass ends.
+- [ ] **Changelog (Fixes):** a parallel pass's first run copied the world's array of pass states at twice its length
+      for every new pass (one copy per pass type, the array doubling each time: 64 KB at the third); a pass destroying
+      many rows no longer grows its table's tombstone list; an ordered index built after a reserve sorts into its
+      reserved keys.
+- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the tombstones' record): a table lists one tombstone per
+      64 rows of its room, sized when its rows are, and past that FillHoles scans the rows (at most 64 read per tombstone
+      closed). Why: a list grown by doubling allocated in the first burst of a reserved table (65 KB twice in the voxel
+      server), and a list sized for every reserved row cost 4 bytes a row (+8 % of PageFaultBenchmark.Reserve's bytes,
+      its rows 0.74-1.51x across three rounds; BattleServerBenchmark.Tick 1.07-1.18x). Considered: that reserve; a bit per row (the order FillHoles closes the holes in
+      would change for every pass). Numbers: backlog research-voxel-late-allocs.
