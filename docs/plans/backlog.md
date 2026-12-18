@@ -399,12 +399,47 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       on both forms, as the unchanged serial rows did. Left: the pair passes' copies (`Pairs.cs`' PairChunks and
       `PairHalves`, a `TJob[]` grown to the chunks of a run) grow the same way, bounded by about 64 chunks per run
       of a pair of tables (cut by count), not sized from the room.
-- [ ] **`research-voxel-late-allocs`** (from research-parts-peak; Opus): the voxel server at 2,000 players still
-      allocates 818,208 B in the 900 ticks after its warm-up (SendEntitiesSystem 342,720 B, FireSystem 96,352,
-      AoiDespawnSystem 66,672, ZombieDeathSystem 66,328, DigSystem 43,976, ZombieChaseSystem 41,752, ChunkSaveSystem
-      41,608, ...), while its replay check (`Host/Steady.cs`) shows 0 B. Find each system's cause (an allocation trace of
-      the late ticks; SendEntitiesSystem's is likely the Emit<T> lists of `EmitPool` growing with the records per chunk,
-      not measured) and say which are new peaks a reserve could cover and which are not.
+- [x] **`research-voxel-late-allocs`** closed 2026-12-18 (branch `research-voxel-late-allocs`; commits: Core 8b4ff983,
+      a295eecd, 1fa303e1, b1f72f47, Tests 91f2ae28, 5e62f0b1, Plans). The voxel server at 2,000 players after its
+      warm-up: 801,960 B (818,208 in about one run in four: 16,344 more in FireSystem) -> 567,904 (551,560 in some runs
+      and with `TieredCompilation=0`), the output identical, `Steady` 0 B. Method: EventPipe traces of
+      `GCSampledObjectAllocationHigh` with stacks (TraceEvent over the late ticks, marked by an EventSource), a probe of
+      each growth site (this thread's bytes around it, the system from the stack) and each system's bytes per tick. Per
+      system, cause and verdict: SendEntitiesSystem 342,720 -> 342,720: its `Emit<EntityUpdate>` chunk lists; the
+      night's zombies raise the pass's chunks from 3 to 9 (ticks 301-501), each new chunk's list doubling 16 -> 1,024
+      records (57,120 B). A new peak no reserve covers (a list's records are the method's): owner-review "Emit lists
+      reserved for a pass's peak of chunks". FireSystem 80,008 -> 14,448 (30,792 in some runs): `WorkOf` copied the
+      works array twice as long for every new job type, also into a free slot (65,560 B: the third doubling), fixed
+      (Core 8b4ff983); left: the pass's first parallel run (work 424, chunk slots 8,544), its marks growing 16 -> 128
+      words (5,056: the pass's first marking, new `MarkedRows` of the pool; sizing every marks from the reserved tables'
+      words was tried and cost 11 KB more, the night renting new marks), a masked tail's per-thread setup (200) and, as
+      tiering decides, a thread's thread-static storage growing with it (16,344, in ZombieChase with `TieredPGO=0`,
+      never with `TieredCompilation=0`). ZombieChaseSystem 41,752 -> 8,960 and ZombieTargetSystem 25,368 -> 8,960: the
+      same doubling (32,792 and 16,408), fixed; left: their first parallel run. ZombieDeathSystem 66,328 -> 616 and
+      AoiDespawnSystem 66,672 -> 960: the zombie table's tombstones (the dawn's burning zombies retired in a pass) and
+      the retired table's (their release in a pass) grew 16 -> 8,192 (65,712 / 65,624 B): fixed in core (1fa303e1): a
+      table lists one tombstone per 64 rows of its room, sized with its rows, and past that FillHoles closes them by a
+      vectorized scan of the rows (the sign bits of 64 rows at a time, b1f72f47; at most 64 rows read per tombstone); a
+      list sized by `Reserve` for every reserved row was tried first (4 bytes a row: PageFaultBenchmark.Reserve +8 %
+      bytes, rows 0.74-1.51x across 3 rounds, BattleServer Tick 1.07-1.18x) and replaced; left: a masked tail's setup
+      (616) and the native blocks' list (904). DigSystem 43,976 -> 39,856: the `Dropped` ordered index, sorted after the
+      reserve, grew its sorted keys 16 -> 512 (4,120), now covered (Core a295eecd); left, with GridSystem 29,432,
+      NightSpawnSystem 24,752, AoiViewSystem 7,080, FootprintSystem 4,392, ItemExpirySystem 3,672, PickupSystem 1,504
+      and PlayerRespawnSystem 328 (about 110 KB): index keys holding more entities than ever (a chunk's horde, a tick's
+      drops: arrays of 8 to 256 ids and the spares' lists by length), which a reserve of a key per entity cannot cover:
+      owner-review "A value index's lists reserved by length" (a longer spare when none of the length is free: -11 %
+      only, reverted). ChunkSaveSystem 41,608 and ChunkReadSystem 22,120: the first save of a zombie (Nino's layout
+      initializers of its components, about 23 KB at tick 656) and groups larger than before in the save's staging world
+      (its tables' blocks); first paths: owner-review "A parallel pass's state made when its system is added".
+      SendPacketsSystem 152: the Emit pool's array of lists growing with the chunks. Tests:
+      `AllocationTests.APassDestroyingEveryReservedRowDoesNotGrowItsTombstones` (131,248 B before),
+      `TombstonesPastTheListAreClosedByAScan`, `AnOrderedIndexBuiltAfterAReserveHasRoomForTheReservedKeys` (16,424 B
+      before), `ANewParallelPassTakesItsSlotWithoutCopyingTheOthers` (the array copied 4 times before). A/B
+      (BenchmarkDotNet default job, base c0aab536, 3 rounds rotated, h/b): the final form, PageFaultBenchmark Reserve
+      and Create (1M and 16M rows, both page sizes and prefault modes) 0.74-1.42x and 0.81-1.23x, no row over in every
+      round (+1/16 byte a row: 49.60 -> 49.66 MB), BattleServer Tick 0.88-1.05, Census 0.97-1.04, Cleanup, Consume,
+      DestroyLog 0.86-1.08, OrderedIndex Ordered 0.66-1.44 (its base spread 40 %), ParallelPass 0.84-1.17, Hierarchy
+      Cascade 0.92-1.06, RemoveLinks 1.09 / 1.00 / 1.10 (its base spread 6.8 %), all 0 B.
 - [ ] **`docs-grids-red-black`** (docs pass; from research-voxel-pingpong): `guide/performance/grids.mdx` (+ zh)
       still teaches red-black ordering by hand (`Red` / `Black` tags, two systems) and says plain Gauss-Seidel is not
       parallel; `[GaussSeidel]` does it (colors from the keys, sweeps in place, sleeping tiles): rewrite the bullet
