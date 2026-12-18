@@ -41,6 +41,12 @@ settling ends with a cast of its own (`Allocations.RebuildCastCache`): ViewTests
 another test's unload in the Debug full suite (`dotnet test`'s default, the gate's) before it did
 (fix-view-alloc-under-load; `AllocationTests.AMeasurementDoesNotPayTheCastCacheAnUnloadedAssemblyDropped`).
 
+A vector loop's masked words (a word of passing and failing rows) come from a component removed in place
+(`Remove<T>()`, a presence bit), never from `Disable<T>()`: a disable moves the row to the table of its `Disabled<T>`
+tag, where no row passes, so the masked loop is never reached (shape 30: a throwing masked loop passed
+WholeValueTests with disabled holes; LaneKernelTests' holes are removals since). Check a new masked form is reached by a mutation that throws
+in it.
+
 `HugePagesTests` goes Inconclusive when the kernel has no free 2 MiB page, so the suite's total of passed tests can
 differ by one between runs: expected.
 

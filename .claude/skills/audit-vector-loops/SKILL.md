@@ -502,7 +502,15 @@ computing. Lessons so far (MultiWorld, .NET 10, AVX-512):
 - **A mask the rows already have is the start of the active mask** (D126, done): the masked form starts its condition
   chain from `pass`, one `ConditionalSelect` per write, no trailing selects per column and accumulator.
 - **Element-wise passes take flat lanes** (D126, done), whole vectors only: splitting a masked word's flat lanes
-  into per-field masks lost to the deinterleaving loop, so masked words leave the flat loop.
+  into per-field masks lost to the deinterleaving loop, so masked words leave the flat loop. A whole value (5 to 16
+  lanes a row, `Code.FlatOnly`) has no deinterleaving loop: its masked words take the flat loop's masked form where a
+  row is a power of two of lanes (shape 30, `SystemGenerator.MaskedFlat`): a vector of one row or a part of one skips
+  on the row's bit and stores as computed, a vector of several rows (Vector512, 8 int lanes a row) skips on their bits
+  and keeps each store under `Interleaved.RowLanes32In512` written in the select (a mask local is a vector:
+  `vpmovm2d` and `vptestmd`; in the select, Recompute's `vpminsd {k1}`). A test of masked words makes its holes by
+  `Remove<T>()` (presence bits in place): `Disable<T>()` moves the row to the table of its `Disabled<T>` tag, where no
+  row passes, so a disabled hole never reaches a word of passing and failing rows (shape 30: WholeValueTests passed
+  a throwing masked loop that way; its holes and LaneKernelTests' are removals since).
 - **The job must stay inlined into the runner**: `World.Masked` / the run loop inline the job's `Execute`; text that
   grows the body past the JIT's inlining budget turns it into a call per run (per 64-row word in a masked table) and
   costs far more than it saves. A masked AVX-512 tail for the last rows (D126) won 0.5-0.66x on a world of 1,000 tiny
