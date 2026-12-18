@@ -88,7 +88,7 @@ public ref struct SpectrumFadeByRow
 /// <summary>Methods reading inline arrays and loops of a constant trip count (Kernel.Unrolled.cs).</summary>
 public static class ArrayKernels
 {
-    // Each element alike: the flat loop over rows * 4, 8, 16 lanes (8 and 16: the only loop; masked words run the method).
+    // Each element alike: the flat loop over rows * 4, 8, 16 lanes (8 and 16: the only loop, their masked words too: shape 30).
     [ForEach(SimdMode = SimdMode.Require)]
     internal static void Fade4(ref Gains4 s, in Feed4 by, float fade) { for (int b = 0; b < 4; b++) s.G[b] = s.G[b] * fade + by.G[b]; }
 
@@ -359,8 +359,8 @@ public class InlineArrayTests
         Assert.That(world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops.Select(l => l.Split("; rows on this hardware")[0]), Is.EqualTo(new[]
         {
             "Fade4: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words vector",
-            "Fade8: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words scalar",
-            "Fade16: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words scalar",
+            "Fade8: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words vector",
+            "Fade16: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words vector",
             "Mix: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector",
             "Nearest: vector (Vector512 or Vector<float>), interleaved fields, write-only columns streamed past the last-level cache, masked words vector",
         }));
