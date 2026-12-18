@@ -9,7 +9,7 @@ namespace EasyEcs.Generator;
 /// <summary>
 /// Pair methods (<c>[Neighbor]</c> parameters, PairForm.cs): the pass runs the method for every pair of a row and a
 /// neighbor within the cutoff its body tests, through <c>World.ForPairs</c>. The generator writes the order of the
-/// compared component (the Hilbert code of its point over two axes, its Morton code over one or three, <c>{Name}Order{i}</c>), the job
+/// compared component (the Hilbert code of its point over two or three axes, its coordinate over one, <c>{Name}Order{i}</c>), the job
 /// (<c>IPairJob</c>: the cutoff, once per pass or per row, and the clusters of rows against their neighbors, as a vector
 /// loop where the body translates, else the method per pair) and the filters of both sides. The model is a body fact:
 /// a system's comes from its implementation stage (<see cref="LoopModel"/>), a runner's from its declaration.
@@ -90,8 +90,8 @@ public sealed partial class SystemGenerator
 
         sb.Append($"    internal readonly struct {method.Name}Order{number} : global::EasyEcs.IRowOrder<{t}>\n    {{\n");
         sb.Append("        public static int KeyBytes => 8;\n\n");
-        // Two axes: the Hilbert curve (no jump across the map between neighboring keys); one or three: Morton's order.
-        string key = axes.Length == 2 ? "Hilbert(Point(row), cell)" : $"Morton(Point(row), {System.Math.Max(1, axes.Length)}, cell)";
+        // Two or three axes: the Hilbert curve (no jump across the map between neighboring keys); one: the coordinate.
+        string key = axes.Length >= 2 ? $"Hilbert(Point(row), {axes.Length}, cell)" : "Morton(Point(row), 1, cell)";
         sb.Append($"        public static ulong Key(in {t} row, float cell) => global::EasyEcs.RowKeys.{key};\n\n");
         sb.Append($"        public static global::System.Numerics.Vector3 Point(in {t} row) => {point};\n    }}\n\n");
 

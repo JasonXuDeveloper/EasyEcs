@@ -425,7 +425,7 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       offset; a lambda pass's body the same way (WithElementLoops); a line per loop in the
                                       schedule
 Systems/SystemGenerator.Pairs.cs      a pair method ([Neighbor] parameters, PairModel): the pass (world.ForPairs), the order
-                                      struct (the Hilbert key of the compared component over two axes the test names, Morton's over one or three), the job
+                                      struct (the Hilbert key of the compared component over the two or three axes the test names, its coordinate over one), the job
                                       (the cutoff from the test, per row or one; Width; Rows: the method per pair, over the row's
                                       list of neighbors when the run carries one, a Mut<T> over the run's change-tick column;
                                       Vectors: a cluster's lanes against each neighbor through Kernel's pair mode, under its
