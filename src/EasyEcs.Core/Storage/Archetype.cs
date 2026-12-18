@@ -143,9 +143,16 @@ internal sealed class Archetype
     public RowOrder Order;
 
     // The rows made tombstones since the table was last dense, so FillHoles visits only them instead of scanning every
-    // row for holes. Reused (it grows to the most tombstones a table held at once, at most its rows).
+    // row for holes: up to one per word of the table's rows (HoleRoom), sized with the rows (Resize), so a burst grows
+    // nothing after a reserve. Past it _unlisted: FillHoles finds the tombstones by a scan of the rows instead, at most
+    // 64 rows read per tombstone it closes (the voxel server's dawn burned 4,000 zombies in one pass: the list grew
+    // from 16 to 8,192 entries, 65 KB, after its warm-up).
     private int[] _holes = [];
     private int _holeCount;
+    private bool _unlisted;
+
+    /// <summary>The tombstones a table of <paramref name="capacity"/> rows lists before FillHoles scans for them.</summary>
+    private static int HoleRoom(int capacity) => Math.Max(16, capacity >> 6);
 
     // Transition cache: component bit -> transition reached by adding that component (removing never moves rows).
     // Avoids hashing a 256-bit BitMask on every single-component structural change.
@@ -1117,7 +1124,7 @@ internal sealed class Archetype
     /// </summary>
     public bool Trim()
     {
-        if (_holeCount == 0) _holes = [];
+        if (_holeCount == 0 && !_unlisted) _holes = [];
         Order?.Trim();
         long capacity = Math.Max(InitialCapacity, (long)BitOperations.RoundUpToPowerOf2((ulong)Count));
         if (capacity >= Slots.Length) return false;
@@ -1139,6 +1146,7 @@ internal sealed class Archetype
     private void Resize(int capacity, bool sized, bool prefault)
     {
         Slots = Slots.Resized(_native, capacity, sized); // the old block retired, as the columns' below
+        if (_holes.Length < HoleRoom(capacity)) Array.Resize(ref _holes, HoleRoom(capacity)); // the list keeps its tombstones
         if (prefault) unsafe { HugePages.Populate((byte*)Slots.Data, (nint)Slots.Length * sizeof(EntityId)); } // the rows a reservation made room for, written without a fault per page
         for (int i = 0; i < Columns.Length; i++)
         {
@@ -1201,8 +1209,9 @@ internal sealed class Archetype
             // a pass compares it.
             ref var row = ref Unsafe.Add(ref rows, slot);
             row = new EntityId(~row.Index, row.Version);
-            if (_holeCount == _holes.Length) Array.Resize(ref _holes, Math.Max(16, _holes.Length * 2));
-            _holes[_holeCount++] = slot; // a tombstone stays one until FillHoles (new rows go to the end)
+            // A tombstone stays one until FillHoles (new rows go to the end).
+            if ((uint)_holeCount < (uint)_holes.Length) _holes[_holeCount++] = slot;
+            else ListHole(slot);
             if (Dirty) return false;
             Dirty = true;
             return true;
@@ -1214,6 +1223,19 @@ internal sealed class Archetype
         if (_hasManaged) ReleaseRows(last, 1);
         if (Order != null) Order.Shrink(last);
         return false;
+    }
+
+    /// <summary>A tombstone past the list: a table that has none yet takes its room; a full one leaves the rest to FillHoles' scan.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ListHole(int slot)
+    {
+        if (_unlisted) return;
+        if (_holes.Length < HoleRoom(Slots.Length)) // the first tombstone of a table never resized (or trimmed)
+        {
+            Array.Resize(ref _holes, HoleRoom(Slots.Length));
+            _holes[_holeCount++] = slot;
+        }
+        else _unlisted = true;
     }
 
     /// <summary>Move the entity of row <paramref name="from"/> (data, id, version, presence bits, meta slot) into row <paramref name="to"/>.</summary>
@@ -1734,6 +1756,7 @@ internal sealed class Archetype
 
         Count = AliveCount = count;
         _holeCount = 0;
+        _unlisted = false;
         Dirty = false;
         Order?.Reset(); // the rows come back in the order they were saved in; the clusters are drawn again by the next update
         return false;
@@ -1751,19 +1774,37 @@ internal sealed class Archetype
         var rows = Rows64(Count);
         int alive = AliveCount;
         int end = rows.Length; // alive rows still to move live in [alive, end)
-        var holes = _holes.AsSpan(0, _holeCount);
-        for (int i = 0; i < holes.Length; i++)
+        if (_unlisted)
         {
-            int hole = holes[i];
-            if (hole >= alive) continue;
-            end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
-            MoveRow(end, hole, meta);
-            Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+            // More tombstones than the list holds: each below AliveCount found by a vectorized range search for a
+            // negative row, in row order; at least one per 64 rows scanned past the list's room.
+            for (int hole = 0; hole < alive; hole++)
+            {
+                int next = rows.Slice(hole, alive - hole).IndexOfAnyInRange(long.MinValue, -1);
+                if (next < 0) break;
+                hole += next;
+                end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
+                MoveRow(end, hole, meta);
+                Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+            }
+        }
+        else
+        {
+            var holes = _holes.AsSpan(0, _holeCount);
+            for (int i = 0; i < holes.Length; i++)
+            {
+                int hole = holes[i];
+                if (hole >= alive) continue;
+                end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
+                MoveRow(end, hole, meta);
+                Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+            }
         }
 
         if (_hasManaged && rows.Length > alive) ReleaseRows(alive, rows.Length - alive);
         Count = alive;
         _holeCount = 0;
+        _unlisted = false;
         Dirty = false;
         Order?.Shrink(alive);
     }
