@@ -30,7 +30,7 @@ public interface IOrderKey<TKey> : IComponent where TKey : unmanaged
 /// <summary>
 /// How an order reads a row of <typeparamref name="T"/>: its key (rows ascending by it) and the point the boxes of
 /// clusters cover. Written by the generator: for a pair method's distance test (the Hilbert code of the position over
-/// two axes, <see cref="RowKeys.Hilbert"/>, its Morton code over one or three, <see cref="RowKeys.Morton"/>, quantized by
+/// two or three axes, <see cref="RowKeys.Hilbert"/>, its coordinate over one, <see cref="RowKeys.Morton"/>, quantized by
 /// half the cutoff) and for <see cref="OrderByAttribute">[OrderBy]</see>; the
 /// world asks for the order with <see cref="World.OrderRows{T, TOrder}"/>. Static members, so the sort calls them
 /// without a delegate.
@@ -71,15 +71,18 @@ public static class RowKeys
     }
 
     /// <summary>
-    /// The Hilbert code of <paramref name="point"/>'s first two axes, each quantized to cells of <paramref name="cell"/>
-    /// (32 bits per axis, clamped past them; NaN is cell 0): consecutive keys are neighboring cells, so a sorted table's
-    /// clusters are compact boxes without the jumps of <see cref="Morton"/>'s order (a cluster across a jump spans up to
-    /// the map), and fewer of them meet. O(1): a prefix scan over the bits, no loop per level.
+    /// The Hilbert code of <paramref name="point"/>'s first <paramref name="axes"/> axes (2 or 3), each quantized to cells
+    /// of <paramref name="cell"/> (32 bits per axis over two, 21 over three; clamped past them; NaN is cell 0):
+    /// consecutive keys are neighboring cells, so a sorted table's clusters are compact boxes without the jumps of
+    /// <see cref="Morton"/>'s order (a cluster across a jump spans up to the map), and fewer of them meet. O(1): over
+    /// two axes a prefix scan over the bits, over three a table of the curve's 24 orientations walked two levels a step.
     /// </summary>
-    public static ulong Hilbert(Vector3 point, float cell)
+    public static ulong Hilbert(Vector3 point, int axes, float cell)
     {
         float scale = 1 / cell;
-        return HilbertIndex((uint)Quantize(point.X * scale, 32), (uint)Quantize(point.Y * scale, 32));
+        return axes == 2
+            ? HilbertIndex((uint)Quantize(point.X * scale, 32), (uint)Quantize(point.Y * scale, 32))
+            : HilbertIndex((uint)Quantize(point.X * scale, 21), (uint)Quantize(point.Y * scale, 21), (uint)Quantize(point.Z * scale, 21));
     }
 
     /// <summary>
@@ -105,6 +108,34 @@ public static class RowKeys
         b = ld ^ (ld >> 1);
         uint i0 = x ^ y, i1 = b | (all ^ (i0 | a));
         return Spread2(i1) << 1 | Spread2(i0);
+    }
+
+    /// <summary>
+    /// The index of cell (<paramref name="x"/>, <paramref name="y"/>, <paramref name="z"/>) along the Hilbert curve over
+    /// 2^21 cells a side (Skilling's curve, "Programming the Hilbert curve", 2004): each level's octant, the three axes'
+    /// bits of that level (their Morton code), read in the orientation the levels above left, gives three bits of the
+    /// index and the orientation below. The curve has 24 orientations (<see cref="Hilbert3.Octants"/>); the walk takes
+    /// two levels a step through a table of each orientation's 64 pairs of octants (<see cref="Hilbert3.Steps"/>, 3 KB),
+    /// ten steps after the top level's: no branch, a load per step. Equal to Skilling's transform, checked in the tests.
+    /// </summary>
+    internal static ulong HilbertIndex(uint x, uint y, uint z)
+    {
+        ulong octants = Spread3(x) << 2 | Spread3(y) << 1 | Spread3(z);
+        // The top level from the first orientation; each entry after it is its two levels' index bits (low 6) and, above
+        // them, the orientation below them: the entry less its low 6 bits is that orientation's row of the table.
+        uint step = Hilbert3.Octants[(int)(octants >> 60)];
+        ulong index = step & 7;
+        uint row = (step >> 3) * 64;
+        ref ushort steps = ref MemoryMarshal.GetArrayDataReference(Hilbert3.Steps);
+        for (int shift = 54; shift >= 0; shift -= 6)
+        {
+            // In range: row is at most 23 * 64 and the octants of two levels at most 63, of a table of 24 * 64.
+            step = Unsafe.Add(ref steps, (nint)(row + (uint)(octants >> shift & 63)));
+            index = index << 6 | (step & 63);
+            row = step & ~63u;
+        }
+
+        return index;
     }
 
     // One round of the prefix scan: each level's transform composed with the one `shift` levels above it.
@@ -152,6 +183,65 @@ public static class RowKeys
         v = (v | v << 8) & 0x100F_00F0_0F00_F00F;
         v = (v | v << 4) & 0x10C3_0C30_C30C_30C3;
         return (v | v << 2) & 0x1249_2492_4924_9249;
+    }
+}
+
+/// <summary>The tables of the Hilbert curve over three axes (<see cref="RowKeys.HilbertIndex(uint, uint, uint)"/>).</summary>
+internal static class Hilbert3
+{
+    /// <summary>
+    /// Per orientation (24, the first at the top level) and octant (the axes' bits x, y, z, x highest): the octant's
+    /// place along the curve (the low 3 bits) and the orientation inside it (times 8). Found from Skilling's transform:
+    /// an orientation is the order in which it walks the octants of a cell, which no two share.
+    /// </summary>
+    public static ReadOnlySpan<byte> Octants =>
+    [
+        8, 17, 27, 2, 39, 46, 52, 5,
+        56, 71, 73, 86, 91, 20, 10, 13,
+        48, 1, 103, 110, 115, 18, 12, 21,
+        126, 129, 29, 26, 79, 80, 140, 3,
+        148, 43, 37, 34, 127, 128, 78, 81,
+        156, 45, 35, 42, 31, 6, 160, 105,
+        72, 87, 139, 4, 57, 70, 50, 53,
+        0, 171, 111, 76, 49, 58, 102, 61,
+        180, 143, 83, 184, 69, 54, 66, 97,
+        16, 123, 9, 74, 47, 60, 38, 77,
+        132, 95, 85, 14, 67, 144, 82, 33,
+        142, 55, 185, 96, 93, 116, 90, 11,
+        188, 107, 175, 176, 101, 98, 62, 65,
+        164, 109, 119, 22, 99, 106, 152, 41,
+        174, 177, 63, 64, 117, 114, 92, 19,
+        30, 125, 161, 122, 7, 172, 104, 75,
+        130, 25, 133, 166, 179, 136, 84, 191,
+        94, 15, 141, 28, 145, 32, 138, 51,
+        146, 155, 149, 36, 137, 24, 190, 167,
+        154, 157, 147, 44, 169, 182, 120, 135,
+        162, 165, 121, 134, 187, 108, 168, 183,
+        118, 173, 23, 124, 153, 170, 40, 59,
+        178, 113, 131, 88, 181, 158, 68, 151,
+        186, 163, 89, 112, 189, 100, 150, 159,
+    ];
+
+    /// <summary>
+    /// Per orientation and pair of levels' octants (the upper level's in the high 3 bits): the six index bits of the two
+    /// levels (the low 6) and the orientation below them (above them: the entry less its low 6 bits is its row here,
+    /// the orientation times 64). Built from
+    /// <see cref="Octants"/> once per process.
+    /// </summary>
+    public static readonly ushort[] Steps = Build();
+
+    private static ushort[] Build()
+    {
+        var octants = Octants;
+        var steps = new ushort[24 * 64];
+        for (int orientation = 0; orientation < 24; orientation++)
+            for (int pair = 0; pair < 64; pair++)
+            {
+                int upper = octants[orientation * 8 + (pair >> 3)], lower = octants[(upper >> 3) * 8 + (pair & 7)];
+                steps[orientation * 64 + pair] = (ushort)((upper & 7) << 3 | (lower & 7) | (lower >> 3) << 6);
+            }
+
+        return steps;
     }
 }
 
