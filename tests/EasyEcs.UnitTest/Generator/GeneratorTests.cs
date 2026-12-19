@@ -703,7 +703,7 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain("internal struct AJob0 : __IForEachMasked_F, global::EasyEcs.INoStructuralChanges")
             .And.Contain("var __u0 = __Vec.Create<float>(s1.Value.Pull);")
             .And.Contain("var l2 = a2;")
-            .And.Contain("l2.Value.N = unchecked((int)(l2.Value.N + __Vec.Sum(__w2_0)));") // once per chunk (FoldWords)
+            .And.Contain("l2.Value.N = unchecked((int)(l2.Value.N + __Vec.Sum(__carried.__w2_0)));") // once per chunk (FoldWords)
             .And.Contain("static void __IForEachMasked_F.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Contain("static bool __IForEachBatch_F.Merges => true;")
             .And.Contain("world.ForEachMaskedParallel<__F, __ForEach.AJob0>(ref job0, in __ForEach.AFilter0);")
@@ -1403,7 +1403,7 @@ public class GeneratorTests
             .And.Contain("__a1_1 = LI.Min(__a1_1, __c1_0);")
             .And.Contain("l1.Value.N = unchecked((int)(l1.Value.N + LI.Sum(__a1_0)));")
             .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, LI.MinAcross(__a1_1));")
-            .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, __LaneKernel.MinAcross(__w1_1In512));")
+            .And.Contain("l1.Value.Low = __Math.Min(l1.Value.Low, __LaneKernel.MinAcross(__carried.__w1_1In512));")
             .And.Not.Contain("__j").And.Not.Contain("Combine(__v)"), generated);
         // In a masked word each write of an accumulator leaves the lanes that do not pass as they were: no select after.
         Assert.That(generated, Does.Contain("__a1_0 = __Vec.ConditionalSelect(__m0 & __pass, __a1_0 + __c1_0, __a1_0);")
@@ -1411,7 +1411,7 @@ public class GeneratorTests
             .And.Not.Contain("var __h1_0 = __a1_0;"), generated);
     }
 
-    // A masked word's reduction (shape 31): its lanes start from the thread statics of the job's type and width, the
+    // A masked word's reduction (shape 31): its lanes start from the thread's object of the job's type (__Carried), the
     // identity on the job's first word only (its flag, a field: the lanes in the job would be zeroed by every pass's new),
     // and go back there after the loop; the runner folds them once per table or chunk (FoldWords), the
     // fold the loop had after each word, then the width starts again.
@@ -1424,14 +1424,17 @@ public class GeneratorTests
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         foreach (var (form, vector) in new[] { ("In512", "__V512"), ("", "__Vec") })
-            Assert.That(generated, Does.Contain($"if (!__words{form})\n                {{\n                    var __id1 = __Count.Identity;\n                    __w1_0{form} = {vector}.Create<int>(__id1.N);\n")
-                .And.Contain($"var __a1_0 = __w1_0{form};\n                var __a1_1 = __w1_1{form};")
-                .And.Contain($"__w1_0{form} = __a1_0;\n                __w1_1{form} = __a1_1;")
-                .And.Contain($"            if (__words{form})\n            {{\n                l1.Value.N = unchecked((int)(l1.Value.N + {vector}.Sum(__w1_0{form})));")
+            Assert.That(generated, Does.Contain($"if (!__words{form})\n                {{\n                    __carried ??= __Carried.OfThread();\n                    var __id1 = __Count.Identity;\n                    __carried.__w1_0{form} = {vector}.Create<int>(__id1.N);\n")
+                .And.Contain($"var __a1_0 = __carried.__w1_0{form};\n                var __a1_1 = __carried.__w1_1{form};")
+                .And.Contain($"__carried.__w1_0{form} = __a1_0;\n                __carried.__w1_1{form} = __a1_1;")
+                .And.Contain($"            if (__words{form})\n            {{\n                l1.Value.N = unchecked((int)(l1.Value.N + {vector}.Sum(__carried.__w1_0{form})));")
                 .And.Contain($"                __words{form} = false;"), generated);
         Assert.That(generated, Does.Contain("ref var l1 = ref a1;")
-            .And.Contain("[global::System.ThreadStatic] private static __V512_int __w1_0In512;\n")
             .And.Contain("private bool __wordsIn512;\n")
+            .And.Contain("private __Carried __carried;\n")
+            .And.Contain("            public __V512_int __w1_0In512;\n")
+            .And.Contain("[global::System.ThreadStatic] private static __Carried __thread;\n")
+            .And.Contain("            __carried = null;\n")
             .And.Contain("static void __IForEachMasked_P.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
     }
@@ -1545,11 +1548,11 @@ public class GeneratorTests
         var compilation = Compile().AddSyntaxTrees(reduction, systems);
         var driver = Driver().RunGenerators(compilation);
         string Generated() => driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\""));
-        Assert.That(Generated(), Does.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__w1_0)));")); // the masked words' fold
+        Assert.That(Generated(), Does.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__carried.__w1_0)));")); // the masked words' fold
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(reduction, CSharpSyntaxTree.ParseText(
             reduction.ToString().Replace("N = a.N + b.N", "N = a.N"), Parse)));
         Assert.That(Steps(driver)["SystemCode"].SelectMany(s => s.Outputs).Select(o => o.Reason), Has.Some.EqualTo(IncrementalStepRunReason.Modified));
-        Assert.That(Generated(), Does.Not.Contain("__Vec.Sum(__w1_0)").And.Not.Contain("__Vec.IsHardwareAccelerated").And.Not.Contain("FoldWords"));
+        Assert.That(Generated(), Does.Not.Contain("__Vec.Sum(__carried.__w1_0)").And.Not.Contain("__Vec.IsHardwareAccelerated").And.Not.Contain("FoldWords"));
     }
 
     [Test]
