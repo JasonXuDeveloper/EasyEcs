@@ -1411,7 +1411,8 @@ public class GeneratorTests
             .And.Not.Contain("var __h1_0 = __a1_0;"), generated);
     }
 
-    // A masked word's reduction (shape 31): its lanes start from the thread's object of the job's type (__Carried), the
+    // A masked word's reduction (shape 31): its lanes start from the thread's object of the job's type (__Carried, taken by
+    // the fold the runner calls before a table's first word), the
     // identity on the job's first word only (its flag, a field: the lanes in the job would be zeroed by every pass's new),
     // and go back there after the loop; the runner folds them once per table or chunk (FoldWords), the
     // fold the loop had after each word, then the width starts again.
@@ -1424,7 +1425,7 @@ public class GeneratorTests
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         foreach (var (form, vector) in new[] { ("In512", "__V512"), ("", "__Vec") })
-            Assert.That(generated, Does.Contain($"if (!__words{form})\n                {{\n                    __carried ??= __Carried.OfThread();\n                    var __id1 = __Count.Identity;\n                    __carried.__w1_0{form} = {vector}.Create<int>(__id1.N);\n")
+            Assert.That(generated, Does.Contain($"if (!__words{form})\n                {{\n                    var __id1 = __Count.Identity;\n                    __carried.__w1_0{form} = {vector}.Create<int>(__id1.N);\n")
                 .And.Contain($"var __a1_0 = __carried.__w1_0{form};\n                var __a1_1 = __carried.__w1_1{form};")
                 .And.Contain($"__carried.__w1_0{form} = __a1_0;\n                __carried.__w1_1{form} = __a1_1;")
                 .And.Contain($"            if (__words{form})\n            {{\n                l1.Value.N = unchecked((int)(l1.Value.N + {vector}.Sum(__carried.__w1_0{form})));")
@@ -1434,7 +1435,7 @@ public class GeneratorTests
             .And.Contain("private __Carried __carried;\n")
             .And.Contain("            public __V512_int __w1_0In512;\n")
             .And.Contain("[global::System.ThreadStatic] private static __Carried __thread;\n")
-            .And.Contain("            __carried = null;\n")
+            .And.Contain("            __carried = __Carried.OfThread();\n") // before a table's first word too
             .And.Contain("static void __IForEachMasked_P.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
     }
