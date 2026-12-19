@@ -332,6 +332,20 @@ public ref struct LaneWordsSystem
     [ForEach(Parallel = true)] static void Hits(in Tick k, ref Reduce<LaneHits> hits) { if (k.Value > 10) hits.Value.Hits++; }
 }
 
+/// <summary>A sum whose vector sends a lane that throws to the method (Math.Clamp with its bounds crossed): a pass that throws.</summary>
+[EcsSystem]
+public ref struct LaneClampedSystem
+{
+    [ForEach] static void Clamped(in Tick k, in Tock t, ref Reduce<LaneTally> tally) => tally.Value.Even += Math.Clamp(k.Value, 0, t.Value);
+}
+
+/// <summary>The same method row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneClampedRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Clamped(in Tick k, in Tock t, ref Reduce<LaneTally> tally) => tally.Value.Even += Math.Clamp(k.Value, 0, t.Value);
+}
+
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
 [EcsSystem]
 public ref struct LaneWordsRows
@@ -744,6 +758,61 @@ public class LaneKernelTests
                 if (i % 7 == 3) e.Remove<Tock>();
             }
             return world;
+        }
+    }
+
+    // A pass that throws in a masked word leaves the thread's carried lanes as they were: the next pass's job starts each
+    // width at the identity on its own first word, so its result is the method's (shape 31).
+    [Test]
+    public void AMaskedWordsReductionAfterAPassThatThrew()
+    {
+        using World vector = Clamped(), scalar = Clamped();
+        vector.AddSystem<LaneClampedSystem>();
+        scalar.AddSystem<LaneClampedRows>();
+        Assert.That(vector.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops[0], Does.Contain("vector"));
+        var bad = default(Entity);
+        foreach (var e in vector.Entities) if (e.Has<Tick>() && e.Read<Tock>().Value == 7) bad = e;
+        bad.Get<Tock>() = new Tock(-1); // Math.Clamp(x, 0, -1) throws, halfway through the table
+        Assert.Catch(() => vector.Update());
+        bad.Get<Tock>() = new Tock(7);
+        for (int round = 0; round < 3; round++)
+        {
+            vector.Update();
+            scalar.Update();
+            Assert.That(vector.GetOrAddSingleton<LaneTally>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneTally>()), $"round {round}");
+        }
+
+        static World Clamped()
+        {
+            var world = new World();
+            world.Reserve<Tick, Tock>(1000);
+            for (int i = 0; i < 1000; i++)
+            {
+                var e = world.CreateEntity(new Tick(i % 50 - 10), new Tock(i == 500 ? 7 : 20 + i % 13));
+                if (i % 3 == 1) e.Remove<Tick>();
+            }
+            return world;
+        }
+    }
+
+    // The carried lanes' object is the thread's, made on its first word: a pass in steady state allocates nothing, on one
+    // thread and on four (shape 31).
+    [Test]
+    public void MaskedWordsReductionsAllocateNothing()
+    {
+        foreach (int threads in new[] { 1, 4 })
+        {
+            using var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
+            world.Reserve<Tick, Rise, Tock>(4096);
+            for (int i = 0; i < 4096; i++)
+            {
+                var e = world.CreateEntity(new Tick(i % 200 - 100), new Rise(i * 0.25f), new Tock(i));
+                if (i % 3 == 1) e.Remove<Tick>();
+                if (i % 5 == 2) e.Remove<Rise>();
+                if (i % 7 == 3) e.Remove<Tock>();
+            }
+            world.AddSystem<LaneWordsSystem>();
+            Assert.That(Allocations.Steady(world.Update, 50, 10), Is.Zero, $"{threads} threads");
         }
     }
 
