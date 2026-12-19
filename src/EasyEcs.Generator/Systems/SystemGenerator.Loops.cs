@@ -753,7 +753,7 @@ public sealed partial class SystemGenerator
             if (found < 0) throw new System.InvalidOperationException($"a masked word's loop without its fold's line {line}");
             text = text.Remove(found + 1, line.Length + 1);
         }
-        var head = new StringBuilder($"if (!{ran})\n{{\n    __carried ??= __Carried.OfThread();\n");
+        var head = new StringBuilder($"if (!{ran})\n{{\n");
         head.Append(ids).Append(start).Append($"    {ran} = true;\n}}\n");
         foreach (var (name, _) in carried) head.Append($"var {name} = {WordField(name)};\n");
         var tail = new StringBuilder();
@@ -772,9 +772,11 @@ public sealed partial class SystemGenerator
         // The lanes in an object of the thread's (__Carried: one per job type and thread, made on its first word), the
         // job holding its reference and its flags: in the job's own fields the 512 bytes every pass's `new` zeroed, and
         // its partial result written into them and read whole, cost a pass over 37 rows 2-5 ns at every width; in
-        // [ThreadStatic] statics of struct type, boxed, each word called the runtime's helper. A thread runs one table's
-        // or chunk's words at a time, and each job starts at the identity on its own first word (its flag), so a pass
-        // that threw leaves nothing the next one reads; the fold lets go of the object, so a copy of the job starts clean.
+        // [ThreadStatic] statics of struct type, boxed, each word called the runtime's helper; taken on the first word, its
+        // call kept the word's loop index live across it, in the frame (CycleHoles 15 % slower). The runner calls the fold
+        // before a table's first word too, which takes the thread's object then. A thread runs one table's or chunk's
+        // words at a time, and each job starts at the identity on its own first word (its flag), so a pass that threw
+        // leaves nothing the next one reads, and a copy of the job made on another thread takes that thread's object.
         var sb = new StringBuilder("\n");
         var lanes = new StringBuilder();
         var foldText = new StringBuilder();
@@ -790,7 +792,7 @@ public sealed partial class SystemGenerator
             Indented(foldText, "                ", text.Replace(Kernel.LanesForm, form));
             foldText.Append($"                __words{form} = false;\n            }}\n");
         }
-        foldText.Append("            __carried = null;\n");
+        foldText.Append("            __carried = __Carried.OfThread();\n");
         sb.Append("        private __Carried __carried;\n\n");
         sb.Append("        private sealed class __Carried\n        {\n").Append(lanes);
         sb.Append("\n            [global::System.ThreadStatic] private static __Carried __thread;\n\n");
