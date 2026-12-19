@@ -253,11 +253,14 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   before any mask is built; the walk holds no value more across the job than it needs, as a scalar masked word's row
   loop inlined into it spills per row past the registers: a change to `MaskedRuns`' locals is checked on
   RigHolesGenerated's Tier1 row loop under `DOTNET_EnableAVX512=0`; lane-kernel.md, "Shape 18"; and nothing a word does
-  once per word that a table could do once: a reduction's masked words carry their lanes in the thread's object of the job's type
-  (in the job's fields, the 512 bytes every pass's `new` zeroed cost a small table 2-5 ns; in `[ThreadStatic]` statics of
-  vector type, boxed, every word called the runtime's helper) from word to word and fold once per table or chunk, `IForEachMasked.FoldWords` called by `MaskedRuns`, a fused walk
-  calling its members', since a fold per word of 64 rows cost as much as its vectors (Spread's float folds, shape 31);
-  a kept row keeps its fold per word: a whole run between two words folds first and would win a tie); the exact test is `SystemGenerator.LaneStepOf`
+  once per word that a table could do once: a reduction's masked words (several accumulators or a Min / Max; one
+  sum's fold costs what carrying it does) combine each word's lanes into the thread's object of the job's type with
+  one operation and fold once per table or chunk, `IForEachMasked.FoldWords` called by `MaskedRuns` before the first
+  word and after the last, a fused walk calling its members', since a fold per word of 64 rows cost as much as its
+  vectors (Spread's float folds, shape 31); in the job's fields the 512 bytes every pass's `new` zeroed cost a small
+  table 2-5 ns, in `[ThreadStatic]` statics of vector type (boxed) every word called the runtime's helper, and lanes
+  carried through the loop chained a float Min / Max across the table; a kept row keeps its fold per word: a whole run
+  between two words folds first and would win a tie); the exact test is `SystemGenerator.LaneStepOf`
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
   joins the kernel only once it measures level or better at 0 B against its emitted loops (shapes joined so far:
   `++` / `--`, a parameter's value, integer reductions, selects under one comparison and Min / Max, float reductions,
