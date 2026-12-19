@@ -383,10 +383,11 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       (shape 30: a vector of several rows skipped on their bits of the word and its stores
                                       kept under Interleaved.RowLanes32In512 built in the select, a vector of one row or part
                                       of one skipped on its bit and stored as computed);
-                                      Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row)
-                                      start from the thread's object of the job's type (__Carried, a [ThreadStatic] made
-                                      once: __carried.__w1_0In512, the identity on the job's first word: its flag
-                                      __words) and store back, folded once per table or chunk by __FoldWords through
+                                      Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row,
+                                      nor one sum, whose fold costs what carrying it does) go after each word's loop into
+                                      the thread's object of the job's type with one operation of the fold's (__Carried, a
+                                      [ThreadStatic] made once: __carried.__w1_0In512 += __a1_0; the job's first word
+                                      copied: its flag __words), folded once per table or chunk by __FoldWords through
                                       IForEachMasked.FoldWords, which MaskedRuns also calls before the first word (taking
                                       the thread's object), a fused walk calling its members' (FoldsWords; shape 31);
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
