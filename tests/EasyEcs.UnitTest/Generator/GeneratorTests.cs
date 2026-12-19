@@ -700,11 +700,10 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("internal struct AJob0 : __IForEachMasked_F, global::EasyEcs.INoStructuralChanges")
+        Assert.That(generated, Does.Contain("internal struct AJob0 : global::EasyEcs.IForEachMasked<__F>, global::EasyEcs.INoStructuralChanges")
             .And.Contain("var __u0 = __Vec.Create<float>(s1.Value.Pull);")
             .And.Contain("var l2 = a2;")
-            .And.Contain("l2.Value.N = unchecked((int)(l2.Value.N + __Vec.Sum(__carried.__w2_0)));") // once per chunk (FoldWords)
-            .And.Contain("static void __IForEachMasked_F.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
+            .And.Contain("l2.Value.N = unchecked((int)(l2.Value.N + __Vec.Sum(__a2_0)));")
             .And.Contain("static bool __IForEachBatch_F.Merges => true;")
             .And.Contain("world.ForEachMaskedParallel<__F, __ForEach.AJob0>(ref job0, in __ForEach.AFilter0);")
             .And.Contain("ulong pass"), generated); // each chunk's masked words
@@ -1549,11 +1548,12 @@ public class GeneratorTests
         var compilation = Compile().AddSyntaxTrees(reduction, systems);
         var driver = Driver().RunGenerators(compilation);
         string Generated() => driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()).Single(t => t.Contains("Name = \"A\""));
-        Assert.That(Generated(), Does.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__carried.__w1_0)));")); // the masked words' fold
+        Assert.That(Generated(), Does.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));")
+            .And.Not.Contain("FoldWords")); // one sum folds per word: as cheap as carrying it (shape 31)
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(reduction, CSharpSyntaxTree.ParseText(
             reduction.ToString().Replace("N = a.N + b.N", "N = a.N"), Parse)));
         Assert.That(Steps(driver)["SystemCode"].SelectMany(s => s.Outputs).Select(o => o.Reason), Has.Some.EqualTo(IncrementalStepRunReason.Modified));
-        Assert.That(Generated(), Does.Not.Contain("__Vec.Sum(__carried.__w1_0)").And.Not.Contain("__Vec.IsHardwareAccelerated").And.Not.Contain("FoldWords"));
+        Assert.That(Generated(), Does.Not.Contain("__Vec.Sum(__a1_0)").And.Not.Contain("__Vec.IsHardwareAccelerated"));
     }
 
     [Test]
