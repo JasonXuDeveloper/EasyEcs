@@ -624,9 +624,9 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                     /// <summary>
                     /// Fold the partial results <paramref name="job"/> (of the job's own type) carried across the words of
-                    /// one table or chunk into its own, after its last word (default: nothing). A generated job's masked
-                    /// words keep a reduction's lanes in its fields from word to word, so the lanes fold once per table
-                    /// instead of once per word.
+                    /// one table or chunk into its own and ready it for the next words (default: nothing): the masked runner
+                    /// calls it before a table's or chunk's first word and after its last. A generated job's masked words
+                    /// keep a reduction's lanes from word to word, so the lanes fold once per table instead of once per word.
                     /// </summary>
                     static virtual void FoldWords<TSelf>(ref TSelf job) where TSelf : allows ref struct { }
                 }
@@ -778,6 +778,9 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{cons}}
                         where TJob : struct, IForEachMasked<{{tps}}>, allows ref struct
                     {
+                        // The job readies what its words carry before the first (a call while nothing of the walk is live),
+                        // and folds it after the last.
+                        TJob.FoldWords(ref job);
                         ref EntityId slots = ref archetype.Slots.Ref0;
                 {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
                         // The rows of a cache line in every column (row 0 of each is on a line): 64 bytes over the largest
