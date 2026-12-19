@@ -1411,10 +1411,10 @@ public class GeneratorTests
             .And.Not.Contain("var __h1_0 = __a1_0;"), generated);
     }
 
-    // A masked word's reduction (shape 31): its lanes start from the thread's object of the job's type (__Carried, taken by
-    // the fold the runner calls before a table's first word), the
-    // identity on the job's first word only (its flag, a field: the lanes in the job would be zeroed by every pass's new),
-    // and go back there after the loop; the runner folds them once per table or chunk (FoldWords), the
+    // A masked word's reduction (shape 31): each word's lanes start at the identity and go after its loop into the thread's
+    // object of the job's type (__Carried, taken by the fold the runner calls before a table's first word) with one
+    // operation of the fold's, the job's first word copied (its flag, a field: the lanes in the job would be zeroed by
+    // every pass's new); the runner folds them once per table or chunk (FoldWords), the
     // fold the loop had after each word, then the width starts again.
     [Test]
     public void AMaskedWordsReductionCarriesItsLanesAcrossWords()
@@ -1425,9 +1425,9 @@ public class GeneratorTests
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         foreach (var (form, vector) in new[] { ("In512", "__V512"), ("", "__Vec") })
-            Assert.That(generated, Does.Contain($"if (!__words{form})\n                {{\n                    var __id1 = __Count.Identity;\n                    __carried.__w1_0{form} = {vector}.Create<int>(__id1.N);\n")
-                .And.Contain($"var __a1_0 = __carried.__w1_0{form};\n                var __a1_1 = __carried.__w1_1{form};")
-                .And.Contain($"__carried.__w1_0{form} = __a1_0;\n                __carried.__w1_1{form} = __a1_1;")
+            Assert.That(generated, Does.Contain($"if (__words{form})\n                {{\n                    __carried.__w1_0{form} += __a1_0;\n                    __carried.__w1_1{form} = {vector}.Min(__carried.__w1_1{form}, __a1_1);\n                }}\n")
+                .And.Contain($"else\n                {{\n                    __carried.__w1_0{form} = __a1_0;\n                    __carried.__w1_1{form} = __a1_1;\n                    __words{form} = true;\n                }}\n")
+                .And.Contain($"var __a1_0 = {vector}.Create<int>(__id1.N);")
                 .And.Contain($"            if (__words{form})\n            {{\n                l1.Value.N = unchecked((int)(l1.Value.N + {vector}.Sum(__carried.__w1_0{form})));")
                 .And.Contain($"                __words{form} = false;"), generated);
         Assert.That(generated, Does.Contain("ref var l1 = ref a1;")
