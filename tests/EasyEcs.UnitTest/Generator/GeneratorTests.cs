@@ -1411,8 +1411,9 @@ public class GeneratorTests
             .And.Not.Contain("var __h1_0 = __a1_0;"), generated);
     }
 
-    // A masked word's reduction (shape 31): its lanes start from the job's fields of the width, the identity on a table's
-    // first word only, and go back there after the loop; the runner folds them once per table or chunk (FoldWords), the
+    // A masked word's reduction (shape 31): its lanes start from the thread statics of the job's type and width, the
+    // identity on the job's first word only (its flag, a field: the lanes in the job would be zeroed by every pass's new),
+    // and go back there after the loop; the runner folds them once per table or chunk (FoldWords), the
     // fold the loop had after each word, then the width starts again.
     [Test]
     public void AMaskedWordsReductionCarriesItsLanesAcrossWords()
@@ -1429,6 +1430,8 @@ public class GeneratorTests
                 .And.Contain($"            if (__words{form})\n            {{\n                l1.Value.N = unchecked((int)(l1.Value.N + {vector}.Sum(__w1_0{form})));")
                 .And.Contain($"                __words{form} = false;"), generated);
         Assert.That(generated, Does.Contain("ref var l1 = ref a1;")
+            .And.Contain("[global::System.ThreadStatic] private static __V512_int __w1_0In512;\n")
+            .And.Contain("private bool __wordsIn512;\n")
             .And.Contain("static void __IForEachMasked_P.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
     }
