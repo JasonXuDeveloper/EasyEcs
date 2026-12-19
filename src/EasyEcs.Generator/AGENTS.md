@@ -151,7 +151,7 @@ Analyzer/BodyFacts.cs                    the analyzer's per-compilation cache of
 Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (and EasyEcs.Native's ExportQuery<T1..T9> attributes; Entity.Set/Remove, World.CreateEntity/CreateEntities/
                          DestroyAll, Instantiate with components, IForEach/IForEachEntity/IForEachBatch/
                          IForEachMasked (FoldWords: what a job's masked words carried, folded by MaskedRuns once per
-                         table or chunk), ForEach/ForEachEntity/ForEachBatch/ForEachMasked/ForEachParallel/
+                         table or chunk, which calls it before the first word too), ForEach/ForEachEntity/ForEachBatch/ForEachMasked/ForEachParallel/
                          ForEachEntityParallel/ForEachBatchParallel with their row loops, CollectIds,
                          ForEachCollected (MaxRows: ids collected, the job run on copies outside any pass, Entity.RunCollected),
                          Query/Count/Any, QueryItem/QueryEnumerator, Filters.g.cs: QueryFilter.WithAny /
@@ -387,7 +387,8 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       start from the thread's object of the job's type (__Carried, a [ThreadStatic] made
                                       once: __carried.__w1_0In512, the identity on the job's first word: its flag
                                       __words) and store back, folded once per table or chunk by __FoldWords through
-                                      IForEachMasked.FoldWords, a fused walk calling its members' (FoldsWords; shape 31);
+                                      IForEachMasked.FoldWords, which MaskedRuns also calls before the first word (taking
+                                      the thread's object), a fused walk calling its members' (FoldsWords; shape 31);
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
                                       Systems/SystemGenerator.Lanes.cs: a flat job's lane kernel (owner L33): LaneStepOf decides
