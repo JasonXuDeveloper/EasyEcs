@@ -253,8 +253,8 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   before any mask is built; the walk holds no value more across the job than it needs, as a scalar masked word's row
   loop inlined into it spills per row past the registers: a change to `MaskedRuns`' locals is checked on
   RigHolesGenerated's Tier1 row loop under `DOTNET_EnableAVX512=0`; lane-kernel.md, "Shape 18"; and nothing a word does
-  once per word that a table could do once: a reduction's masked words carry their lanes in the job's fields per width
-  from word to word and fold once per table or chunk, `IForEachMasked.FoldWords` called by `MaskedRuns`, a fused walk
+  once per word that a table could do once: a reduction's masked words carry their lanes in thread statics of the job's type
+  per width (in the job's fields, the 512 bytes every pass's `new` zeroed cost a small table 2-5 ns) from word to word and fold once per table or chunk, `IForEachMasked.FoldWords` called by `MaskedRuns`, a fused walk
   calling its members', since a fold per word of 64 rows cost as much as its vectors (Spread's float folds, shape 31);
   a kept row keeps its fold per word: a whole run between two words folds first and would win a tie); the exact test is `SystemGenerator.LaneStepOf`
   (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"). Every other shape keeps its loops per width. A shape
