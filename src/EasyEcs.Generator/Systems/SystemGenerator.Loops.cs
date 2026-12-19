@@ -711,15 +711,15 @@ public sealed partial class SystemGenerator
 
     private static readonly Regex FoldedLanes = new(@"\b__a\d+_\d+(?:_\d|c)?\b");
 
-    /// <summary>The job's field that carries <paramref name="accumulator"/> (<c>__a1_0</c>) across masked words, per width.</summary>
+    /// <summary>The thread static of the job's type that carries <paramref name="accumulator"/> (<c>__a1_0</c>) across masked words, per width.</summary>
     private static string WordField(string accumulator) => "__w" + accumulator.Substring(3) + Kernel.LanesForm;
 
     /// <summary>
     /// A masked word's loop (<paramref name="text"/>, both widths' text) whose reductions carry their lanes across the
     /// words of a table (shape 31): the masked runner hands the job one word of 64 rows at a time, and the loop started
     /// its accumulators at the identity and folded them into the partial result after each word: per word four folds
-    /// against four vectors of work (Tally at 512 bits). Now the lanes start from the job's fields (<see cref="WordField"/>,
-    /// the identity on the table's first word, <c>__words</c> set) and go back there after the loop; the runner folds
+    /// against four vectors of work (Tally at 512 bits). Now the lanes start from the thread's statics of the job's type
+    /// (<see cref="WordField"/>, the identity on the job's first word of the table, its flag <c>__words</c> set) and go back there after the loop; the runner folds
     /// them once per table or chunk (<c>FoldWords</c>, <see cref="FoldWordsText"/>). A sum wraps or is
     /// FloatMode.Fast's, a Min or Max takes any order: the result does not depend on where the lanes fold.
     /// </summary>
@@ -761,7 +761,7 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>
-    /// The job's fields that carry a masked word's lanes (<see cref="CarriedWords"/>) and <c>__FoldWords</c>, which the
+    /// The statics that carry a masked word's lanes (<see cref="CarriedWords"/>), the job's flags and <c>__FoldWords</c>, which the
     /// runner calls through <c>FoldWords</c> after a table's or chunk's last word: each width whose loop ran folds its
     /// lanes into the partial results (the fold its loop had after each word) and starts again at the identity.
     /// Out of line: once per table, and the walk over words keeps its registers.
@@ -773,7 +773,11 @@ public sealed partial class SystemGenerator
         foreach (bool wide in widths.Distinct())
         {
             string form = wide ? "In512" : "", vector = wide ? Vector512 : Vector;
-            foreach (var (name, type) in carried) sb.Append($"        private {type.Replace(Kernel.V, vector)} {WordField(name).Replace(Kernel.LanesForm, form)};\n");
+            // the lanes in the thread's statics, the job only its flags: a job of the lanes' 512 bytes was zeroed by every
+            // pass's `new`, its partial result written into the zeroed bytes and read whole (a forwarding stall: Tally over
+            // 37 rows 2-5 ns slower at every width). A thread runs one table's or chunk's words at a time, and each job
+            // starts at the identity on its first word (its flag), so a pass that threw leaves nothing the next one reads.
+            foreach (var (name, type) in carried) sb.Append($"        [global::System.ThreadStatic] private static {type.Replace(Kernel.V, vector)} {WordField(name).Replace(Kernel.LanesForm, form)};\n");
             sb.Append($"        private bool __words{form};\n");
             string text = simd.Fold;
             foreach (var (name, _) in carried) text = Regex.Replace(text, $@"\b{name}\b", WordField(name));
