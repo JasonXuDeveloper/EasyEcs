@@ -711,17 +711,18 @@ public sealed partial class SystemGenerator
 
     private static readonly Regex FoldedLanes = new(@"\b__a\d+_\d+(?:_\d|c)?\b");
 
-    /// <summary>The thread static of the job's type that carries <paramref name="accumulator"/> (<c>__a1_0</c>) across masked words, per width.</summary>
-    private static string WordField(string accumulator) => "__w" + accumulator.Substring(3) + Kernel.LanesForm;
+    /// <summary>The field of the thread's <c>__Carried</c> that carries <paramref name="accumulator"/> (<c>__a1_0</c>) across masked words, per width.</summary>
+    private static string WordField(string accumulator) => "__carried.__w" + accumulator.Substring(3) + Kernel.LanesForm;
 
     /// <summary>
     /// A masked word's loop (<paramref name="text"/>, both widths' text) whose reductions carry their lanes across the
     /// words of a table (shape 31): the masked runner hands the job one word of 64 rows at a time, and the loop started
     /// its accumulators at the identity and folded them into the partial result after each word: per word four folds
-    /// against four vectors of work (Tally at 512 bits). Now the lanes start from the thread's statics of the job's type
-    /// (<see cref="WordField"/>, the identity on the job's first word of the table, its flag <c>__words</c> set) and go back there after the loop; the runner folds
-    /// them once per table or chunk (<c>FoldWords</c>, <see cref="FoldWordsText"/>). A sum wraps or is
-    /// FloatMode.Fast's, a Min or Max takes any order: the result does not depend on where the lanes fold.
+    /// against four vectors of work (Tally at 512 bits). Now the lanes start from the thread's object of the job's type
+    /// (<see cref="WordField"/>, the identity on the job's first word of the table, its flag <c>__words</c> set) and go
+    /// back there after the loop; the runner folds them once per table or chunk (<c>FoldWords</c>,
+    /// <see cref="FoldWordsText"/>). A sum wraps or is FloatMode.Fast's, a Min or Max takes any order: the result does
+    /// not depend on where the lanes fold.
     /// </summary>
     private static string CarriedWords(string text, string fold, List<(string Name, string Type)> carried)
     {
@@ -752,7 +753,7 @@ public sealed partial class SystemGenerator
             if (found < 0) throw new System.InvalidOperationException($"a masked word's loop without its fold's line {line}");
             text = text.Remove(found + 1, line.Length + 1);
         }
-        var head = new StringBuilder($"if (!{ran})\n{{\n");
+        var head = new StringBuilder($"if (!{ran})\n{{\n    __carried ??= __Carried.OfThread();\n");
         head.Append(ids).Append(start).Append($"    {ran} = true;\n}}\n");
         foreach (var (name, _) in carried) head.Append($"var {name} = {WordField(name)};\n");
         var tail = new StringBuilder();
@@ -761,23 +762,26 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>
-    /// The statics that carry a masked word's lanes (<see cref="CarriedWords"/>), the job's flags and <c>__FoldWords</c>, which the
+    /// The object that carries a masked word's lanes (<see cref="CarriedWords"/>), the job's flags and <c>__FoldWords</c>, which the
     /// runner calls through <c>FoldWords</c> after a table's or chunk's last word: each width whose loop ran folds its
     /// lanes into the partial results (the fold its loop had after each word) and starts again at the identity.
     /// Out of line: once per table, and the walk over words keeps its registers.
     /// </summary>
     private static string FoldWordsText(Kernel.Code simd, List<(string Name, string Type)> carried, IEnumerable<bool> widths, System.Func<int, string> field)
     {
+        // The lanes in an object of the thread's (__Carried: one per job type and thread, made on its first word), the
+        // job holding its reference and its flags: in the job's own fields the 512 bytes every pass's `new` zeroed, and
+        // its partial result written into them and read whole, cost a pass over 37 rows 2-5 ns at every width; in
+        // [ThreadStatic] statics of struct type, boxed, each word called the runtime's helper. A thread runs one table's
+        // or chunk's words at a time, and each job starts at the identity on its own first word (its flag), so a pass
+        // that threw leaves nothing the next one reads; the fold lets go of the object, so a copy of the job starts clean.
         var sb = new StringBuilder("\n");
+        var lanes = new StringBuilder();
         var foldText = new StringBuilder();
         foreach (bool wide in widths.Distinct())
         {
             string form = wide ? "In512" : "", vector = wide ? Vector512 : Vector;
-            // the lanes in the thread's statics, the job only its flags: a job of the lanes' 512 bytes was zeroed by every
-            // pass's `new`, its partial result written into the zeroed bytes and read whole (a forwarding stall: Tally over
-            // 37 rows 2-5 ns slower at every width). A thread runs one table's or chunk's words at a time, and each job
-            // starts at the identity on its first word (its flag), so a pass that threw leaves nothing the next one reads.
-            foreach (var (name, type) in carried) sb.Append($"        [global::System.ThreadStatic] private static {type.Replace(Kernel.V, vector)} {WordField(name).Replace(Kernel.LanesForm, form)};\n");
+            foreach (var (name, type) in carried) lanes.Append($"            public {type.Replace(Kernel.V, vector)} {WordField(name).Substring("__carried.".Length).Replace(Kernel.LanesForm, form)};\n");
             sb.Append($"        private bool __words{form};\n");
             string text = simd.Fold;
             foreach (var (name, _) in carried) text = Regex.Replace(text, $@"\b{name}\b", WordField(name));
@@ -786,6 +790,11 @@ public sealed partial class SystemGenerator
             Indented(foldText, "                ", text.Replace(Kernel.LanesForm, form));
             foldText.Append($"                __words{form} = false;\n            }}\n");
         }
+        foldText.Append("            __carried = null;\n");
+        sb.Append("        private __Carried __carried;\n\n");
+        sb.Append("        private sealed class __Carried\n        {\n").Append(lanes);
+        sb.Append("\n            [global::System.ThreadStatic] private static __Carried __thread;\n\n");
+        sb.Append("            internal static __Carried OfThread() => __thread ??= new __Carried();\n        }\n");
         sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
         sb.Append("        internal void __FoldWords()\n        {\n");
         string all = foldText.ToString();
