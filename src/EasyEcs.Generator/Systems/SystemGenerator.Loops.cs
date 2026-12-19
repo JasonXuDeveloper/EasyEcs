@@ -718,34 +718,15 @@ public sealed partial class SystemGenerator
     /// A masked word's loop (<paramref name="text"/>, both widths' text) whose reductions carry their lanes across the
     /// words of a table (shape 31): the masked runner hands the job one word of 64 rows at a time, and the loop started
     /// its accumulators at the identity and folded them into the partial result after each word: per word four folds
-    /// against four vectors of work (Tally at 512 bits). Now the lanes start from the thread's object of the job's type
-    /// (<see cref="WordField"/>, the identity on the job's first word of the table, its flag <c>__words</c> set) and go
-    /// back there after the loop; the runner folds them once per table or chunk (<c>FoldWords</c>,
-    /// <see cref="FoldWordsText"/>). A sum wraps or is FloatMode.Fast's, a Min or Max takes any order: the result does
-    /// not depend on where the lanes fold.
+    /// against four vectors of work (Tally at 512 bits). Now each word's lanes go after its loop into the thread's object
+    /// of the job's type (<see cref="WordField"/>) with one operation of the fold's (a sum, a Min, a Max), the first word
+    /// of the job's in the table copied (its flag <c>__words</c> set); the runner folds them once per table or chunk
+    /// (<c>FoldWords</c>, <see cref="FoldWordsText"/>). A sum wraps or is FloatMode.Fast's, a Min or Max takes any
+    /// order: the result does not depend on where the lanes fold.
     /// </summary>
     private static string CarriedWords(string text, string fold, List<(string Name, string Type)> carried)
     {
         string ran = "__words" + Kernel.LanesForm;
-        var start = new StringBuilder();
-        int at = -1;
-        foreach (var (name, _) in carried)
-        {
-            var line = Regex.Match(text, $@"(?m)^var {name} = ([^\n]*);\n");
-            if (!line.Success) throw new System.InvalidOperationException($"a masked word's loop without {name}'s setup");
-            if (at < 0 || line.Index < at) at = line.Index;
-            start.Append($"    {WordField(name)} = {line.Groups[1].Value};\n");
-            text = text.Remove(line.Index, line.Length);
-        }
-        // the identity's local, read only by the broadcasts, goes with them
-        var ids = new StringBuilder();
-        foreach (Match id in Regex.Matches(text, @"(?m)^var (__id\d+) = [^\n]*\n").Cast<Match>().Reverse())
-            if (!Names(text.Remove(id.Index, id.Length), id.Groups[1].Value))
-            {
-                ids.Insert(0, "    " + id.Value);
-                text = text.Remove(id.Index, id.Length);
-                if (id.Index < at) at = id.Index;
-            }
         foreach (var line in fold.Split('\n'))
         {
             if (line.Length == 0) continue;
@@ -753,12 +734,20 @@ public sealed partial class SystemGenerator
             if (found < 0) throw new System.InvalidOperationException($"a masked word's loop without its fold's line {line}");
             text = text.Remove(found + 1, line.Length + 1);
         }
-        var head = new StringBuilder($"if (!{ran})\n{{\n");
-        head.Append(ids).Append(start).Append($"    {ran} = true;\n}}\n");
-        foreach (var (name, _) in carried) head.Append($"var {name} = {WordField(name)};\n");
-        var tail = new StringBuilder();
-        foreach (var (name, _) in carried) tail.Append($"{WordField(name)} = {name};\n");
-        return text.Insert(at, head.ToString()) + tail;
+        // Each word's lanes start at the identity as before, a chain of their own, and go into the carried lanes with one
+        // operation of the fold's: carried across the words, a float Min / Max (vrangeps and two vfixupimmps, 13 cycles)
+        // chained every vector of the table, and SpreadHoles at 256 bits ran 15 % slower than its fold per word.
+        var combine = new StringBuilder();
+        var first = new StringBuilder();
+        foreach (var (name, _) in carried)
+        {
+            string line = fold.Split('\n').First(l => Names(l, name));
+            string op = line.Contains("MinAcross") ? "Min" : line.Contains("MaxAcross") ? "Max" : "+";
+            string field = WordField(name);
+            combine.Append(op == "+" ? $"    {field} += {name};\n" : $"    {field} = {Kernel.V}.{op}({field}, {name});\n");
+            first.Append($"    {field} = {name};\n");
+        }
+        return text + $"if ({ran})\n{{\n{combine}}}\nelse\n{{\n{first}    {ran} = true;\n}}\n";
     }
 
     /// <summary>
