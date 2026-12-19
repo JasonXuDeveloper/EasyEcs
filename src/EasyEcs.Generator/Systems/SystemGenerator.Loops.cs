@@ -689,8 +689,8 @@ public sealed partial class SystemGenerator
     /// The accumulators a masked word's loops carry from word to word (shape 31): each one the fold reads, declared by
     /// its setup as a broadcast (<c>var __a1_0 = Vector.Create&lt;int&gt;(...)</c>) or a count (<c>var __a1_2c = 0;</c>),
     /// with its type. None for a kept row (its lanes hold rows of the word's own entities, and between two words a whole
-    /// run folds into the partial result first, so a tie would keep the later row) or a job whose every row takes the
-    /// vector form (its tail folds its own lanes).
+    /// run folds into the partial result first, so a tie would keep the later row), a job whose every row takes the
+    /// vector form (its tail folds its own lanes), or a fold of one sum (as cheap as carrying it).
     /// </summary>
     private static List<(string Name, string Type)> Carried(Kernel.Code simd)
     {
@@ -706,7 +706,12 @@ public sealed partial class SystemGenerator
             carried.Add((name, line.Groups[2].Success ? "int" : $"{Kernel.V}<{line.Groups[1].Value}>"));
         }
         // the fold reads nothing else of the loop's (a local of the word's would not reach the job's method)
-        return Regex.IsMatch(FoldedLanes.Replace(simd.Fold, ""), @"\b__[a-z]+\d") ? [] : carried;
+        if (Regex.IsMatch(FoldedLanes.Replace(simd.Fold, ""), @"\b__[a-z]+\d")) return [];
+        // One sum's fold per word (a few shuffles and adds) costs what its carried form does (a flag's test, the
+        // carried lanes loaded, added and stored): CycleHoles' one count at 256 bits ran 4-10 % slower carried, level
+        // at the other widths. A fold of several accumulators, or a Min / Max (a tree of halves; of floats the IEEE
+        // sequence, three instructions a step), pays: TallyHoles 4-18 % and SpreadHoles 8-58 % faster.
+        return carried.Count >= 2 || simd.Fold.Contains("Across(") ? carried : [];
     }
 
     private static readonly Regex FoldedLanes = new(@"\b__a\d+_\d+(?:_\d|c)?\b");
