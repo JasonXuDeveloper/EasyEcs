@@ -332,18 +332,54 @@ public ref struct LaneWordsSystem
     [ForEach(Parallel = true)] static void Hits(in Tick k, ref Reduce<LaneHits> hits) { if (k.Value > 10) hits.Value.Hits++; }
 }
 
-/// <summary>A sum whose vector sends a lane that throws to the method (Math.Clamp with its bounds crossed): a pass that throws.</summary>
+/// <summary>A reduction fused with a method before it over the same rows: the fused walk folds its member's carried lanes.</summary>
+[EcsSystem]
+public ref struct LaneFusedWordsSystem
+{
+    [ForEach] static void Grow(ref Tick k) => k.Value = k.Value > 90 ? -90 : k.Value + 3;
+    [ForEach] static void Tally(in Tick k, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Count++;
+        if ((k.Value & 1) == 0) tally.Value.Even += k.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, k.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
+}
+
+/// <summary>The same methods row by row (SimdMode.Off).</summary>
+[EcsSystem]
+public ref struct LaneFusedWordsRows
+{
+    [ForEach(SimdMode = SimdMode.Off)] static void Grow(ref Tick k) => k.Value = k.Value > 90 ? -90 : k.Value + 3;
+    [ForEach(SimdMode = SimdMode.Off)] static void Tally(in Tick k, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Count++;
+        if ((k.Value & 1) == 0) tally.Value.Even += k.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, k.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
+}
+
+/// <summary>A sum and a Max whose vector sends a lane that throws to the method (Math.Clamp with its bounds crossed): a pass that throws.</summary>
 [EcsSystem]
 public ref struct LaneClampedSystem
 {
-    [ForEach] static void Clamped(in Tick k, in Tock t, ref Reduce<LaneTally> tally) => tally.Value.Even += Math.Clamp(k.Value, 0, t.Value);
+    [ForEach] static void Clamped(in Tick k, in Tock t, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Even += Math.Clamp(k.Value, 0, t.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
 }
 
 /// <summary>The same method row by row (SimdMode.Off).</summary>
 [EcsSystem]
 public ref struct LaneClampedRows
 {
-    [ForEach(SimdMode = SimdMode.Off)] static void Clamped(in Tick k, in Tock t, ref Reduce<LaneTally> tally) => tally.Value.Even += Math.Clamp(k.Value, 0, t.Value);
+    [ForEach(SimdMode = SimdMode.Off)] static void Clamped(in Tick k, in Tock t, ref Reduce<LaneTally> tally)
+    {
+        tally.Value.Even += Math.Clamp(k.Value, 0, t.Value);
+        tally.Value.High = Math.Max(tally.Value.High, k.Value);
+    }
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -744,21 +780,39 @@ public class LaneKernelTests
             }
         }
 
-        static World Words(int count, int threads)
+    }
+
+    // Fused with a method before it (a walk past SystemCode.FusedRows: smaller ones run each pass on its own), the masked
+    // words' reduction folds through the fused walk's FoldWords, which calls its member's (shape 31).
+    [Test]
+    public void AFusedWalkFoldsItsMembersCarriedLanes()
+    {
+        int count = 2 * SystemCode.FusedRows + 1021; // two thirds of the rows hold a Tick
+        using World vector = Words(count, 1), scalar = Words(count, 1);
+        vector.AddSystem<LaneFusedWordsSystem>();
+        scalar.AddSystem<LaneFusedWordsRows>();
+        for (int round = 0; round < 3; round++)
         {
-            var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
-            var random = new Random(count);
-            world.Reserve<Tick, Rise, Tock>(count);
-            for (int i = 0; i < count; i++)
-            {
-                var e = world.CreateEntity(new Tick(random.Next(-100, 100)), new Rise(KernelTests.NextFloat(random, i)), new Tock(random.Next()));
-                if (i % 2 == 0) e.Set(new Spur(1f));
-                if (i % 3 == 1) e.Remove<Tick>();
-                if (i % 5 == 2) e.Remove<Rise>();
-                if (i % 7 == 3) e.Remove<Tock>();
-            }
-            return world;
+            vector.Update();
+            scalar.Update();
+            Assert.That(vector.GetOrAddSingleton<LaneTally>(), Is.EqualTo(scalar.GetOrAddSingleton<LaneTally>()), $"round {round}");
         }
+    }
+
+    private static World Words(int count, int threads)
+    {
+        var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
+        var random = new Random(count);
+        world.Reserve<Tick, Rise, Tock>(count);
+        for (int i = 0; i < count; i++)
+        {
+            var e = world.CreateEntity(new Tick(random.Next(-100, 100)), new Rise(KernelTests.NextFloat(random, i)), new Tock(random.Next()));
+            if (i % 2 == 0) e.Set(new Spur(1f));
+            if (i % 3 == 1) e.Remove<Tick>();
+            if (i % 5 == 2) e.Remove<Rise>();
+            if (i % 7 == 3) e.Remove<Tock>();
+        }
+        return world;
     }
 
     // A pass that throws in a masked word leaves the thread's carried lanes as they were: the next pass's job starts each
