@@ -384,8 +384,9 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       kept under Interleaved.RowLanes32In512 built in the select, a vector of one row or part
                                       of one skipped on its bit and stored as computed);
                                       Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row)
-                                      start from [ThreadStatic] statics of the job's type per width (__w1_0In512, the
-                                      identity on the job's first word: its flag __words) and store back, folded once per table or chunk by __FoldWords through
+                                      start from the thread's object of the job's type (__Carried, a [ThreadStatic] made
+                                      once: __carried.__w1_0In512, the identity on the job's first word: its flag
+                                      __words) and store back, folded once per table or chunk by __FoldWords through
                                       IForEachMasked.FoldWords, a fused walk calling its members' (FoldsWords; shape 31);
                                       StreamLoop: a NoInlining method of the job (__Stream) streaming the write-only columns,
                                       called once per run past the last-level cache (StreamingStores.Pays);
@@ -637,7 +638,7 @@ method's body produced, so no symbol is bound again. A job is flat when:
   declared past `InlinedLocals` and kept one set before shape 23); a walk the second set still takes past
   `InlinedLocals` keeps one;
   counters and a masked word's reduction keep the loops (their lanes carried across the masked runner's words in the
-  thread's statics of the job's type, folded once per table: SystemGenerator.Loops.cs, `FoldsWords`, shape 31);
+  thread's object of the job's type, folded once per table: SystemGenerator.Loops.cs, `FoldsWords`, shape 31);
 - nothing else of `Code`: no bail, structural change, record or vector tail, gather, draw, prefetch, streamed column,
   wide component, statics, pair mode, narrow index or cold branch;
 - the walk reads its column refs once, into ref locals before its loop (`ref var e1 = ref this.e1;`, `ColumnLocals`,
