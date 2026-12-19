@@ -1434,7 +1434,7 @@ public class GeneratorTests
             .And.Contain("private bool __wordsIn512;\n")
             .And.Contain("private __Carried __carried;\n")
             .And.Contain("            public __V512_int __w1_0In512;\n")
-            .And.Contain("[global::System.ThreadStatic] private static __Carried __thread;\n")
+            .And.Contain("[__ThreadStatic] private static __Carried __thread;\n")
             .And.Contain("            __carried = __Carried.OfThread();\n") // before a table's first word too
             .And.Contain("static void __IForEachMasked_P.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
