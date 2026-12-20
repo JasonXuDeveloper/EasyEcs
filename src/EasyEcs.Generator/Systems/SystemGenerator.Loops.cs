@@ -61,6 +61,16 @@ public sealed partial class SystemGenerator
             EmitLanes(sb, members, step, simd, components, indent, masked, targets);
             return false;
         }
+        // A flat loop of 2 or 4 fields beside a row's value spread over the row's lanes (shape 32: Wholes' Turn) walks the
+        // flat step in whole runs; its masked words deinterleave (the flat loop's masked form is a whole value's), and
+        // take the row loop's interleaved step, a walk of their own: through the emitted loops TurnHoles ran 8-18 %
+        // slower at 1,000 rows than on the kernel.
+        if (masked && simd is { Flat: { } spread, FlatOnly: false } && spread.Body.Contains(".Rows" + Kernel.LanesForm + "(") && LaneStepOf(simd) is { Masked: false }
+            && LaneStepOf(simd with { Flat = null }) is { Masked: true, Interleaves: true } rowStep && (rowStep.Targets ?? []).All(t => targets.Any(s => s.Name == t)))
+        {
+            EmitLanes(sb, members, rowStep, simd, components, indent, masked, targets, "__MaskedLanes");
+            return false;
+        }
         var flat = masked && !MaskedFlat(simd) ? null : simd.Flat;
         string head = flat != null ? $"nint i = 0, lanes = rows * {flat.Fields}; // i counts lanes: {flat.Fields} per row\n" : "nint i = 0;\n";
         string after = flat != null ? $"i /= {flat.Fields}; // whole rows: the row the rows left start at\n" : "";
@@ -285,7 +295,15 @@ public sealed partial class SystemGenerator
         string resolveRows = string.Concat(simd.Restore.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")) + (rows == null
             ? $"for (; i < __end; i++)\n    {(masked ? $"if (((pass >> (int)i) & 1) != 0) {call}" : call)}\ni -= {vector}.Count;\ncontinue;"
             : $"{string.Format(rows, masked ? "pass" : "ulong.MaxValue")}\ni = __end - {vector}.Count;\ncontinue;");
-        foreach (var line in (masked ? simd.MaskedBody : simd.Body).Replace(Kernel.RunRows, resolveRows.Replace("\n", "\n    ")).Split('\n')) if (line.Length > 0) loop.Append(body).Append(line).Append('\n');
+        foreach (var line in (masked ? simd.MaskedBody : simd.Body).Replace(Kernel.RunRows, resolveRows.Replace("\n", "\n    ")).Split('\n'))
+        {
+            if (line.Length == 0) continue;
+            loop.Append(body).Append(line).Append('\n');
+            // Every write is under this mask (Kernel.Code.Skip): a vector whose rows none passes stores nothing, as the
+            // method writes no row it skips.
+            if (simd.Skip is { } skip && line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal))
+                loop.Append(body).Append(masked ? $"if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n" : $"if ({skip} == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+        }
         if (simd.Bails)
             foreach (var line in ("if (__bail)\n" + runRows).Split('\n')) loop.Append(body).Append(line).Append('\n');
         foreach (var line in (masked ? simd.MaskedStores : simd.Stores).Split('\n')) if (line.Length > 0) loop.Append(body).Append(line).Append('\n');
@@ -300,7 +318,7 @@ public sealed partial class SystemGenerator
         if (masked && FoldsWords(simd)) text = CarriedWords(text, simd.Fold, Carried(simd));
         var loops = new List<Loop>();
         if (simd.Wide == null || simd.Wide512) loops.Add(new("Loop512", Wide(guard, simd.Wide), Wide(text, simd.Wide)));
-        if (simd.Wide == null || simd.Wide128) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
+        if ((simd.Wide == null || simd.Wide128) && !(simd.Whole512 && !masked)) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
         if (simd.Wide != null && simd.Wide256) loops.Add(new("Loop256", Narrow256(guard, simd.Wide, simd.Wide512), Narrow256(text, simd.Wide, simd.Wide512)));
         if (simd.VectorTail) loops.Add(TailLoop(simd, components, masked, split));
         return loops;
@@ -490,6 +508,7 @@ public sealed partial class SystemGenerator
         if (LaneStepOf(simd) is { Interleaves: false }) return "global::System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated";
         // a component of several fields runs where Interleaved has a width (LaneKernel.RunInterleaved's), as the emitted loops
         var widths = new List<string>();
+        if (simd.Flat is { Selected512: true }) return $"{Avx512} && {Vector512}.IsHardwareAccelerated"; // masked stores alone
         if (simd.Flat != null) widths.Add($"{Vector}.IsHardwareAccelerated");
         if (simd.FlatOnly) return widths[0];
         if (simd.Wide == null || simd.Wide512) widths.Add(Wide(Hardware(simd), simd.Wide == null ? null : ""));
@@ -652,7 +671,14 @@ public sealed partial class SystemGenerator
             // the vector's rows tested on the word's bits: a mask local would leave its k register for a vector
             // (vpmovm2d, then vptestmd for the test), the lesson of shape 4
             if (masked) loop.Append($"    if (((pass >> (int)(i >> {Log2(flat.Fields)})) & {(count > flat.Fields ? (1 << (count / flat.Fields)) - 1 : 1)}) == 0) continue; // the vector's row{(count > flat.Fields ? "s" : "")}\n");
-            if (masked && count > flat.Fields)
+            if (masked && flat.Selected512)
+            {
+                // the masked stores' masks anded with the word's rows' lanes: a row that does not pass is not written
+                string mask = $"global::EasyEcs.Interleaved.RowLanes32In512(pass, i, {flat.Fields}, __rb)";
+                if (simd.Lane != "int") mask = $"{Kernel.V}.As<int, {simd.Lane}>({mask})";
+                stores = stores.Replace("global::EasyEcs.Interleaved.StoreSelected(", $"global::EasyEcs.Interleaved.StoreSelected({mask} & ");
+            }
+            else if (masked && count > flat.Fields)
             {
                 // several rows a vector: each store kept against the column's value under their lane mask, built in the
                 // select so the compare stays a mask register (vpcmpeqd k1, then vpblendmd {k1})
@@ -668,6 +694,9 @@ public sealed partial class SystemGenerator
         }
         string guard = $"{Kernel.V}.IsHardwareAccelerated && lanes - i >= {Kernel.V}<{simd.Lane}>.Count * {flat.Fields}";
         int size = simd.Size; // the lane's bytes: Vector512 holds 64 / size lanes, Vector<T> at most 32 / size
+        // stores under a mask (shape 32): AVX-512's alone
+        if (flat.Selected512)
+            return [new("Flat512", Avx512 + " && " + guard.Replace(Kernel.V, Vector512), Text(Vector512, 64 / size).Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512"))];
         return
         [
             new("Flat512", guard.Replace(Kernel.V, Vector512), Text(Vector512, 64 / size).Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512")),

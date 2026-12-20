@@ -536,8 +536,8 @@ public class GeneratorTests
         "component Stats has 8 fields (a vector loop splits up to 4): a whole value of more is a flat loop, when the method does the same to each of its lanes, every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it")] // a row's value written (shape 12)
     [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b) { s.V = b.V; s.V.A += 1; }",
         "component Stats has 8 fields (a vector loop splits up to 4): a whole value of more is a flat loop, when the method does the same to each of its lanes, every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it")] // one lane apart
-    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }",
-        "component Stats has 8 fields (a vector loop splits up to 4); it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone")] // a select of a whole value (shape 12)
+    [TestCase("public struct Hex { public int A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, Q; } public struct Stats : IComponent { public Hex V; } public struct Base : IComponent { public Hex V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }",
+        "component Stats has 16 fields (a vector loop splits up to 4); it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone")] // a select of a whole value of a row a vector (shapes 12, 32)
     [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b) => s.V = b.V;",
         "component Stats has 8 fields (a vector loop splits up to 4); it only copies whole values: the method's copy of a row is already vector moves, which a vector loop would not shorten")] // a copy of a whole value (shape 12)
     public void ScalarLoopsNameTheirReason(string members, string reason, bool fixable = false)
@@ -550,6 +550,7 @@ public class GeneratorTests
 
     // Not meant for a vector loop (or vectorized, or opted out): no EECS055.
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V += h.V;")]                              // vectorized
+    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }")] // stored under a mask at AVX-512 (shape 32)
     [TestCase("[ForEach(SimdMode = SimdMode.Off)] static void A(ref Five t) => t.A = t.B;")]              // opted out
     [TestCase("[ForEach] static void A(ref Holder h) { }")]                                             // not numeric fields
     [TestCase("[ForEach] static void A(System.Span<F> f) { }")]                                          // a batch method
@@ -624,7 +625,8 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { t.A += u.B; t.B += u.A; }", false)]          // field A from B
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t.A += u.A;", false)]                      // B left alone
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { float d = u.A; t.A += d; t.B += u.B; }", false)] // a local
-    [TestCase("[ForEach] static void A(ref Two t, in F f) { t.A += f.V; t.B += f.V; }", false)]            // one field and two
+    [TestCase("[ForEach] static void A(ref Two t, in F f) { t.A += f.V; t.B += f.V; }", true)]             // one field spread over two (shape 32)
+    [TestCase("[ForEach] static void A(ref Two t, ref F f) { t.A += f.V; t.B += f.V; f.V = 0; }", false)]  // one field spread, written
     [TestCase("[ForEach] static void A(ref Mixed m) { m.A += 1; m.B += 1; }", false)]                       // float and int
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.A + u.A, B = t.B + u.B };", true)] // whole, field by field
     [TestCase("[ForEach] static void A(ref Duo t, in Duet u) => t = new Duo(t.A + u.A, t.B + u.B);", true)]               // a record's constructor
@@ -642,8 +644,10 @@ public class GeneratorTests
         bool kernel = generated.Contains("LaneKernel.RunFlat(ref __lanes, rows * 2, 2) / 2;") || generated.Contains("LaneKernel.RunFlatInlined(ref __lanes, rows * 2, 2) / 2;");
         Assert.That(kernel || generated.Contains("lanes = rows * 2;"), Is.EqualTo(flat), generated);
         // masked words, or the loop: a component of several fields used apart is the lane kernel's walk too (shape 7)
-        Assert.That(generated.Contains("for (nint last = rows - __Vec_") || !flat && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
-        if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain("Interleaved.Load2("), generated); // the masked Execute deinterleaves
+        // (a flat loop with a row's value spread walks the interleaved step in its masked words: shape 32)
+        bool spread = generated.Contains("LoadRows(");
+        Assert.That(generated.Contains("for (nint last = rows - __Vec_") || (!flat || spread) && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
+        if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain(spread ? "LF.Load2(" : "Interleaved.Load2("), generated); // the masked Execute deinterleaves
     }
 
     private const string Wholes = """
@@ -1437,6 +1441,67 @@ public class GeneratorTests
             .And.Contain("            __carried = __Carried.OfThread();\n") // before a table's first word too
             .And.Contain("static void __IForEachMasked_P.FoldWords<TSelf>(ref TSelf job) => __Unsafe.As<TSelf, AJob0>(ref job).__FoldWords();")
             .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
+    }
+
+    // A Vector4's != is the or of its fields' inequalities (shape 32), and a method whose every write is under its last
+    // if (nothing written before it) skips a vector whose rows none passes before its stores, in whole runs and masked
+    // words; a write before the if keeps every vector's stores.
+    [Test]
+    public void AVectorWhoseRowsNonePassStoresNothing()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
+            + " public struct Dirty : IComponent { public int V; }"
+            + "[EcsSystem] public ref struct S { [ForEach] static void A(ref Sent s, ref Dirty d, in Face f) { var g = f.V; if (g != s.V) { s.V = g; d.V = 1; } }"
+            + " [ForEach] static void B(ref Sent s, ref Dirty d, in Face f) { d.V = 0; if (f.V != s.V) { s.V = f.V; d.V = 1; } } }"),
+            out var output, out _);
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        int at = generated.IndexOf("struct BJob1", System.StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThan(0), generated);
+        string a = generated.Substring(0, at), b = generated.Substring(at);
+        foreach (var vector in new[] { "__V512", "__Vec" })
+            Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
+                .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
+        // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
+        Assert.That(a, Does.Contain("if (__m4 == __V512_int.Zero) continue;").And.Not.Contain("if (__m4 == __Vec_int.Zero) continue;")
+            .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
+        Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
+    }
+
+    // A vector type's equality in a pass of its own (shape 32): the masked job where Vector512 runs, else the method's own
+    // job (Job0Rows), per row.
+    [Test]
+    public void AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
+            + " public static class R { [ForEach] public static void A(ref Sent s, in Face f) { if (f.V != s.V) s.V = f.V; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("if (__ForEach.AJob0.Vectorizes)").And.Contain("world.ForEach<__Sent, __Face, __ForEach.AJob0Rows>(")
+            .And.Contain("internal static bool Vectorizes => __V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512;")
+            .And.Contain("internal ref struct AJob0Rows :"), generated);
+    }
+
+    // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight
+    // spread over its lanes, and its masked words the interleaved step, a walk struct of their own.
+    [Test]
+    public void ASpreadFlatLoopsMaskedWordsWalkTheInterleavedStep()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Spin : IComponent { public System.Numerics.Vector4 V; } public struct Goal : IComponent { public System.Numerics.Vector4 V; }"
+            + " public struct W : IComponent { public float V; }"
+            + "[EcsSystem] public ref struct S { [ForEach] static void A(ref Spin s, in Goal g, in W w) { if (w.V > 0.5f) s.V = g.V; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("var __lanes = new __Lanes {").And.Contain("RunFlatInlined(ref __lanes, rows * 4, 4) / 4;")
+            .And.Contain("LF.LoadRows(ref e3, i, 4, __k0);")
+            .And.Contain("var __lanes = new __MaskedLanes {").And.Contain("RunInterleavedMasked(ref __lanes, pass, rows);")
+            .And.Contain("private ref struct __MaskedLanes : __ILaneWalk4")
+            .And.Contain("LF.Load4(ref e1, i, __k0, __k1, __k2, __k3, out var __c1_0, out var __c1_1, out var __c1_2, out var __c1_3);"), generated);
     }
 
     // A kept row ([MinBy] / [MaxBy]) is a lane walk: per lane a compare and the fused selects of the key and of the row

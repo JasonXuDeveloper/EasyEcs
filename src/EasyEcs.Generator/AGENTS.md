@@ -208,7 +208,8 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     flat loop's masked form where a row is a power of two of 4- or 8-byte lanes, else the method;
                     SystemGenerator.MaskedFlat); the reasons a loop stays scalar and the 32 locals the JIT inlines (FitUnrolled);
                     Kernel/Kernel.Narrow.cs: byte / sbyte / short / ushort lanes (int values followed as low bits and an interval, saturating idioms, the wrapping or saturated chain nothing reads dropped: Body.Prune; a cell's X exact while the row fits the lanes: Code.IndexTop, which the pass checks); Kernel/Kernel.Struct.cs:
-                    struct values (Vector2/3/4 fields, new T(...), with) as one vector per lane;
+                    struct values (Vector2/3/4 fields, new T(...), with) as one vector per lane, a vector type's == / !=
+                    the and of its fields' equalities / the or of their inequalities (VectorEquality, shape 32);
                     Kernel/Kernel.Wide.cs: components of up to 16 words, two forms each emitted where it pays (its
                     own gate): AVX-512 (fields gathered by a pruned permute tree) and ARM64's 128 bits (4 rows
                     per vector, one NEON TBL per field over up to 4 registers, a TBX per written vector:
@@ -382,7 +383,15 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       MaskedFlat / FlatLoops' masked form: a whole value's masked words over its flat loop
                                       (shape 30: a vector of several rows skipped on their bits of the word and its stores
                                       kept under Interleaved.RowLanes32In512 built in the select, a vector of one row or part
-                                      of one skipped on its bit and stored as computed);
+                                      of one skipped on its bit and stored as computed); a flat loop's Selected512 form
+                                      (shape 32: a whole value written under a condition, several rows a Vector512, each
+                                      written column stored under its select by Interleaved.StoreSelected, AVX-512 alone);
+                                      Code.Skip: a vector whose rows none passes skips its stores (`if (__m0 == Zero)
+                                      continue;` after the mask every write is under, the emitted loops alone);
+                                      Code.Whole512 (a vector type's equality): whole runs take the Vector512 loop alone,
+                                      masked words every width, the method's rows stepped by ref (SystemGenerator.cs'
+                                      SteppedRows), and a pass of its own runs the method's own job (Job{i}Rows) where
+                                      its Vectorizes (Vector512, Interleaved's 512-bit form) is false (EmitPass);
                                       Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row,
                                       nor one sum, whose fold costs what carrying it does) go after each word's loop into
                                       the thread's object of the job's type with one operation of the fold's (__Carried, a
@@ -535,7 +544,9 @@ method's body produced, so no symbol is bound again. A job is flat when:
   type, up to 64 bytes, is such a flat loop (shape 12, `Kernel.Lanes` with `Wholes`: tried first, the method translated
   again without it on any failure, so the gathering forms stay; a whole value written under a condition, a select of
   every row's value where the method copies the passing rows, or only copied, which the method's struct copy already
-  does in vector moves, stays scalar with its reason), and beside a flat-only component a component of one
+  does in vector moves, stays scalar with its reason; written under a condition at 32 bytes or less a row it is the
+  emitted Vector512 loop's masked stores, `FlatCode.Selected512`, never the kernel's, shape 32), and beside a
+  component of several lanes (a flat-only one, or 2 or 4 fields since shape 32: Wholes' Turn) a component of one
   field of the lane size is each row's value read by its lanes, `LF.LoadRows(ref e, i, n, __kN)` with the constant
   `LF.Spread(n)`, for a power of two of lanes, never written), or the row loop of components of several fields
   used apart (`Interleaves`, shape 7: Interleaved's loads and stores as `LF.Load2`-`4` / `Store2`-`4` of the column's

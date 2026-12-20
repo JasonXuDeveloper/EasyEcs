@@ -167,6 +167,24 @@ internal sealed partial class Kernel
         /// first), <see cref="MaskedStores"/> the cluster's stores; the lanes are a cluster's (<c>__pass</c>).
         /// </summary>
         public bool Pairs { get; init; }
+
+        /// <summary>
+        /// The mask local that every write of the loop is under (the method's last statement an <c>if</c> without an
+        /// <c>else</c>, nothing before it writing), or null: the emitted loops skip a vector whose rows none passes
+        /// before its stores (<c>if (__m0 == Zero) continue;</c>, SystemGenerator.VectorLoops), as the method skips
+        /// the rows it does not change. Only for a loop with nothing after the body but its stores: no reduction,
+        /// bail, gather, wide component, marked rows, records or lanes of two sizes.
+        /// </summary>
+        public string? Skip { get; init; }
+
+        /// <summary>
+        /// Whole runs take the Vector512 loop alone, the rows past it the method; masked words every width. A vector
+        /// type's equality (<c>Kernel.VectorEquality</c>, shape 32): the method compares a row in one instruction, the
+        /// loop deinterleaves both values first (Load4 each), which pays at 16 rows a vector and not at 8 (Sync at 1,000
+        /// rows 40 % slower with AVX2 than the method); a masked word's rows the method tests bit by bit, which the
+        /// loop beats at both widths.
+        /// </summary>
+        public bool Whole512 { get; init; }
     }
 
     /// <summary>
@@ -182,6 +200,13 @@ internal sealed partial class Kernel
     {
         /// <summary>The columns the flat loop writes without reading (<see cref="Code.Streamed"/>).</summary>
         public EquatableArray<int> Streamed { get; init; } = new([]);
+
+        /// <summary>
+        /// A whole value written under a condition, several rows a Vector512 (shape 32): every written column is stored
+        /// under its select's mask (<c>Interleaved.StoreSelected</c>, AVX-512's masked store), never loaded, and only the
+        /// Vector512 loop runs (SystemGenerator.FlatLoops); without AVX-512 the rows run the method.
+        /// </summary>
+        public bool Selected512 { get; init; }
     }
 
     /// <summary>
@@ -282,6 +307,9 @@ internal sealed partial class Kernel
     private readonly HashSet<string> _guarded = new();
     private string? _active;  // the lanes the expression being translated is evaluated for (null: every lane)
     private string? _alive; // lanes that have not returned yet, once a return under a condition cleared some
+    private IOperation? _skipBranch; // the method's last statement, an if without an else after locals alone (Code.Skip)
+    private string? _skip; // its mask local, once translated
+    private bool _equality; // a vector type's == / != (Code.Whole512)
     private bool _bails;
     private string? _cold; // the reason of the first cold branch: what its rows run the method for
     private bool _fast; // FloatMode.Fast: float sums reordered and the vector approximations of Sin, Exp, Log and kin
@@ -1164,6 +1192,7 @@ internal sealed partial class Kernel
             columns.Add(([$"__q{index}_", $"__has{index}"], loads.ToString()));
         }
         var root = body;
+        kernel._skipBranch = SkipBranch(root);
         try { kernel.Statement(root, null); }
         catch (Unsupported) when (flatOnly != null)
         {
@@ -1302,15 +1331,17 @@ internal sealed partial class Kernel
         foreach (var (names, text) in columns)
             if (names.Any(n => n.Length == 0 || uses.Contains(n))) read.Append(text);
         if (kernel._wideOf.Count > 0) kernel.FitLocals(kernel._setup.ToString() + prologue + read + hold + kernel._body + stores);
-        var flat = Flat(kernel, root, () => Make(false), flatOnly != null);
+        var flat = Flat(kernel, root, () => Make(false));
         if (flatOnly != null && flat == null) throw FlatOnly();
         // A whole value written under a condition (shape 12: Respawn, Show) stays scalar: the select loads each row's
         // value and stores every row, where the method copies the passing rows only, and the copy is already a vector
         // move of the row (a 64-byte matrix is one or two of them). Where the row's condition is predicted (1,000 rows,
-        // the same each tick) the method ran 1.2-2.3x faster; a masked store would save the load and the unchanged rows
-        // at AVX-512 alone (vpmaskmovd, AVX2's, is microcoded on Zen 2 and 3).
+        // the same each tick) the method ran 1.2-2.3x faster. Where a Vector512 holds several rows (32 bytes or less a
+        // row) AVX-512's masked store writes the passing rows' lanes alone and loads nothing (shape 32: Respawn), the
+        // only width it runs (vpmaskmovd, AVX2's, is microcoded on Zen 2 and 3); a row a vector (Show's matrix) stores
+        // what the method copies, one row at a time, and the method's learned branch won at 1,000 rows.
         if (wholes is { Taken: true } && flat != null && flat.Body.Contains(".ConditionalSelect("))
-            throw new Unsupported(wholes.Why = "it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone");
+            flat = Selected512(flat, kernel._size) ?? throw new Unsupported(wholes.Why = "it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone");
         // A whole value copied and nothing computed (Snapshot) stays scalar too: the method's copy is the row's vector moves
         // already, so the flat loop only adds its own (SSE4.1 at 1,000 rows 1.26x slower, level elsewhere).
         if (wholes is { Taken: true } && flat != null && WholeCopy.IsMatch(flat.Body))
@@ -1351,12 +1382,67 @@ internal sealed partial class Kernel
             Streamed = new(kernel._bails || kernel._lookups.Count > 0 || kernel._wideOf.Count > 0 || kernel._change != null || kernel._emits.Count > 0 || kernel._reductions.Count > 0 || kernel._optionals.Count > 0
                 ? [] : WriteOnly(prologue + read + hold + kernel._body, kernel._written.Where(k => kernel._components.Values.First(c => c.Index == k).Fields.Length == 1))),
             // a kept row's key stays one chain: its row lanes go with it, select for select
+            Whole512 = kernel._equality,
+            Skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._change == null && kernel._emits.Count == 0
+                && kernel._reductions.Count == 0 && kernel._doubled.Count == 0 && fold.Length == 0 && kernel._cold == null ? kernel._skip : null,
             Chains = new EquatableArray<string>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)
                 .SelectMany(r => Enumerable.Range(0, r.Fields.Length).Where(f => IsFloat(r.Fields[f].Type))
                     .SelectMany(f => Suffixes(kernel.IsDoubled(r.Fields[f].Type)).Select(h => $"__a{r.Index}_{f}{h}|{r.Ops[f]}")))
                 .ToArray()),
         };
     }
+
+    /// <summary>
+    /// The branch whose mask every write of the method is under (<see cref="Code.Skip"/>): the body's last statement, an
+    /// <c>if</c> without an <c>else</c>, after declarations of locals alone; or null.
+    /// </summary>
+    private static IOperation? SkipBranch(IOperation root)
+    {
+        var last = root is IBlockOperation block ? block.Operations.LastOrDefault(o => o is not IEmptyOperation) : root;
+        if (last is not IConditionalOperation { Type: null, WhenFalse: null }) return null;
+        if (root is IBlockOperation b && b.Operations.Any(o => o != last && o is not (IEmptyOperation or IVariableDeclarationGroupOperation))) return null;
+        return last;
+    }
+
+    /// <summary>
+    /// <paramref name="flat"/> with each written column stored under its select (<see cref="FlatCode.Selected512"/>), or
+    /// null: rows of <paramref name="size"/>-byte lanes that fill less than a Vector512 (several rows a vector), and each
+    /// written column's lane loaded, assigned once as <c>c = Select(m, x, c)</c> (m and x not reading it) and stored,
+    /// nothing else reading it. The load and the select go; the store is <c>Interleaved.StoreSelected(m, x, ref e, i)</c>.
+    /// </summary>
+    private static FlatCode? Selected512(FlatCode flat, int size)
+    {
+        if (flat.Fields * size >= 64 || size is not (4 or 8)) return null;
+        string body = flat.Body, stores = flat.Stores;
+        foreach (System.Text.RegularExpressions.Match store in FlatStoreLine.Matches(flat.Stores))
+        {
+            string lane = store.Groups[1].Value, column = store.Groups[2].Value;
+            var load = System.Text.RegularExpressions.Regex.Match(body, $@"(?m)^var {lane} = {System.Text.RegularExpressions.Regex.Escape(V)}\.LoadUnsafe\(ref {column}, \(nuint\)i\);
+");
+            var select = System.Text.RegularExpressions.Regex.Match(body, $@"(?m)^{lane} = {System.Text.RegularExpressions.Regex.Escape(ConditionalSelect)}([^
+]*), {lane}\);
+");
+            if (!load.Success || !select.Success) return null;
+            // the select's mask and value: its arguments but the last, split at the top-level comma
+            string args = select.Groups[1].Value;
+            int depth = 0, comma = -1;
+            for (int k = 0; k < args.Length && comma < 0; k++)
+                if (args[k] is '(' or '<') depth++;
+                else if (args[k] is ')' or '>') depth--;
+                else if (args[k] == ',' && depth == 0) comma = k;
+            if (comma < 0) return null;
+            string mask = args.Substring(0, comma), value = args.Substring(comma + 2);
+            if (Generator.Code.Word(args, lane) >= 0) return null;
+            string rest = body.Remove(select.Index, select.Length).Remove(load.Index, load.Length);
+            if (Generator.Code.Word(rest, lane) >= 0 || select.Index < load.Index) return null; // read elsewhere
+            body = rest;
+            stores = stores.Replace(store.Value, $"global::EasyEcs.Interleaved.StoreSelected({mask}, {value}, ref {column}, (nuint)i);");
+        }
+        return stores == flat.Stores ? null : flat with { Body = body, Stores = stores, Streamed = new([]), Selected512 = true };
+    }
+
+    /// <summary>A flat loop's store of a column: the value and the column's ref.</summary>
+    private static readonly System.Text.RegularExpressions.Regex FlatStoreLine = new(System.Text.RegularExpressions.Regex.Escape(V) + @"\.StoreUnsafe\((__c\d+_0), ref (e\d+), \(nuint\)i\);");
 
     /// <summary>The line of <paramref name="setup"/> declaring <paramref name="name"/>, or an empty string.</summary>
     private static string SetupLine(string setup, string name) =>
@@ -1370,18 +1456,19 @@ internal sealed partial class Kernel
     /// on the same uniform values, in the same order). Then field i of every row runs those operations, as in the
     /// method: lane by lane, the results are the method's bit for bit.
     /// </summary>
-    private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make, bool wholes)
+    private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make)
     {
         if (main._change != null || main._emits.Count > 0 || main._bails || main._index != null || main._lookups.Count > 0 || main._alive != null || main._reductions.Count > 0 || main._locals.Count > 0 || main._wides.Count > 0 || main._structs.Count > 0 || main._optionals.Count > 0 || main._wideOf.Count > 0) return null;
         var components = main._components.Values.ToArray();
         if (components.Any(c => c.Fields.Length == 0)) return null; // a tag's column holds no lanes to flatten
         int fields = components.Max(c => c.Fields.Length);
         var type = components.First(c => c.Fields.Length == fields).Fields[0].Type;
-        // Beside a component of more lanes than a row loop splits (whole values, inline arrays: wholes), a component of
-        // one field of the same type is each row's value read by every lane of the row: spread over them (LoadRows), for
-        // a power of two of lanes per row. Read only: a write of it would be one lane of the row's n.
+        // Beside a component of several lanes (whole values, inline arrays, and 2 or 4 fields since shape 32: Wholes'
+        // Turn), a component of one field of the same type is each row's value read by every lane of the row: spread
+        // over them (LoadRows, one permute a vector where the row loop deinterleaves and interleaves every field), for a
+        // power of two of lanes per row. Read only: a write of it would be one lane of the row's n.
         var spread = new HashSet<int>(components.Where(c => c.Fields.Length == 1 && fields > 1).Select(c => c.Index));
-        if (spread.Count > 0 && (!wholes || (fields & (fields - 1)) != 0 || components.Any(c => spread.Contains(c.Index) && c.Ref && main._written.Contains(c.Index))))
+        if (spread.Count > 0 && ((fields & (fields - 1)) != 0 || components.Any(c => spread.Contains(c.Index) && c.Ref && main._written.Contains(c.Index))))
             return null;
         if (fields < 2 || components.Any(c => !spread.Contains(c.Index) && (c.Fields.Length != fields || c.Fields.Any(f => !SymbolEqualityComparer.Default.Equals(f.Type, type)))
                 || spread.Contains(c.Index) && SizeOf(c.Fields[0].Type) != SizeOf(type)))
@@ -1714,6 +1801,7 @@ internal sealed partial class Kernel
                     Alias(condition, tested);
                 }
                 Prove(condition, branch.Condition);
+                if (branch == _skipBranch && mask == null && _alive == null && condition == held && _written.Count == 0 && _writtenOptionals.Count == 0) _skip = held;
                 Branch(whenTrue, And(mask, condition)!);
                 if (whenFalse != null) Branch(whenFalse, And(mask, $"~{condition}")!);
                 return true;
@@ -2677,6 +2765,8 @@ internal sealed partial class Kernel
                 return Local(local, name, op);
             case IBinaryOperation { OperatorMethod: null, IsChecked: false } b:
                 return Binary(b.OperatorKind, b.LeftOperand, b.RightOperand, b.Type);
+            case IBinaryOperation { OperatorMethod: { } method, OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } b when KnownVector(method.ContainingType):
+                return VectorEquality(b);
             case IIncrementOrDecrementOperation { IsChecked: false, OperatorMethod: null } a when IsLane(a.Type) && _half < 0:
                 return Step(a);
             case IUnaryOperation { OperatorMethod: null, IsChecked: false } u:

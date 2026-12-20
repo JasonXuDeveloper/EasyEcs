@@ -487,7 +487,8 @@ VectorLoops/LaneKernel.Wholes.cs the lane kernel's whole values (lane-kernel.md,
                                 vector Spread(n), a walk's constant; n of a vector or more a broadcast) and Spread;
                                 Interleaved.Rows / RowsIn512 (the same for the emitted flat loops); RowLanes32In512 /
                                 RowBits32In512: a masked word's rows as the lane mask of a flat loop of 2, 4 or 8 lanes a
-                                row in a Vector512 of 4-byte lanes (shape 30)
+                                row in a Vector512 of 4-byte lanes (shape 30); StoreSelected: AVX-512's masked store over a
+                                ref (a whole value written under a condition, several rows a Vector512: shape 32)
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one
