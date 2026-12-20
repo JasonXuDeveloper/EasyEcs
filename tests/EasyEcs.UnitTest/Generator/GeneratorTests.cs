@@ -644,8 +644,10 @@ public class GeneratorTests
         bool kernel = generated.Contains("LaneKernel.RunFlat(ref __lanes, rows * 2, 2) / 2;") || generated.Contains("LaneKernel.RunFlatInlined(ref __lanes, rows * 2, 2) / 2;");
         Assert.That(kernel || generated.Contains("lanes = rows * 2;"), Is.EqualTo(flat), generated);
         // masked words, or the loop: a component of several fields used apart is the lane kernel's walk too (shape 7)
-        Assert.That(generated.Contains("for (nint last = rows - __Vec_") || !flat && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
-        if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain("Interleaved.Load2("), generated); // the masked Execute deinterleaves
+        // (a flat loop with a row's value spread walks the interleaved step in its masked words: shape 32)
+        bool spread = generated.Contains("LoadRows(");
+        Assert.That(generated.Contains("for (nint last = rows - __Vec_") || (!flat || spread) && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
+        if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain(spread ? "LF.Load2(" : "Interleaved.Load2("), generated); // the masked Execute deinterleaves
     }
 
     private const string Wholes = """
@@ -1463,6 +1465,25 @@ public class GeneratorTests
                 .And.Contain($"if (__m4 == {vector}_int.Zero) continue;")
                 .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
         Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
+    }
+
+    // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight
+    // spread over its lanes, and its masked words the interleaved step, a walk struct of their own.
+    [Test]
+    public void ASpreadFlatLoopsMaskedWordsWalkTheInterleavedStep()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Spin : IComponent { public System.Numerics.Vector4 V; } public struct Goal : IComponent { public System.Numerics.Vector4 V; }"
+            + " public struct W : IComponent { public float V; }"
+            + "[EcsSystem] public ref struct S { [ForEach] static void A(ref Spin s, in Goal g, in W w) { if (w.V > 0.5f) s.V = g.V; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("var __lanes = new __Lanes {").And.Contain("RunFlatInlined(ref __lanes, rows * 4, 4) / 4;")
+            .And.Contain("LF.LoadRows(ref e3, i, 4, __k0);")
+            .And.Contain("var __lanes = new __MaskedLanes {").And.Contain("RunInterleavedMasked(ref __lanes, pass, rows);")
+            .And.Contain("private ref struct __MaskedLanes : __ILaneWalk4")
+            .And.Contain("LF.Load4(ref e1, i, __k0, __k1, __k2, __k3, out var __c1_0, out var __c1_1, out var __c1_2, out var __c1_3);"), generated);
     }
 
     // A kept row ([MinBy] / [MaxBy]) is a lane walk: per lane a compare and the fused selects of the key and of the row
