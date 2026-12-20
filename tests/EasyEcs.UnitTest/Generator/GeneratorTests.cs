@@ -1469,6 +1469,22 @@ public class GeneratorTests
         Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
     }
 
+    // A vector type's equality in a pass of its own (shape 32): the masked job where Vector512 runs, else the method's own
+    // job (Job0Rows), per row.
+    [Test]
+    public void AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
+            + " public static class R { [ForEach] public static void A(ref Sent s, in Face f) { if (f.V != s.V) s.V = f.V; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("if (__ForEach.AJob0.Vectorizes)").And.Contain("world.ForEach<__Sent, __Face, __ForEach.AJob0Rows>(")
+            .And.Contain("internal static bool Vectorizes => __V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512;")
+            .And.Contain("internal ref struct AJob0Rows :"), generated);
+    }
+
     // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight
     // spread over its lanes, and its masked words the interleaved step, a walk struct of their own.
     [Test]

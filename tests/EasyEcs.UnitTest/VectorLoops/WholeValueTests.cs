@@ -162,6 +162,33 @@ public ref struct WholeValueRows
 }
 
 /// <summary>
+/// Sync as a pass of its own (an entry point, no fused walk): its whole runs take Vector512 alone, and below AVX-512 the
+/// pass runs the method's own job (shape 32), against the method row by row.
+/// </summary>
+public static class WholeSolo
+{
+    [ForEach]
+    public static void Sync(ref Facing4Sent sent, ref Changed4 changed, in Facing4 facing)
+    {
+        if (facing.Value != sent.Value)
+        {
+            sent.Value = facing.Value;
+            changed.Value = 1;
+        }
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void SyncRows(ref Facing4Sent sent, ref Changed4 changed, in Facing4 facing)
+    {
+        if (facing.Value != sent.Value)
+        {
+            sent.Value = facing.Value;
+            changed.Value = 1;
+        }
+    }
+}
+
+/// <summary>
 /// The whole-value jobs against the methods row by row, bit for bit (any NaN equal to any NaN: KernelTests.Same): every
 /// length to past a 512-bit vector of rows of every width, long runs, and masked words (rows whose read component is
 /// disabled); and LoadRows at each width and lane size.
@@ -277,6 +304,25 @@ public class WholeValueTests
                     for (int j = 0; j < Vector512<int>.Count; j++)
                         Assert.That(mask[j], Is.EqualTo((word >> ((lane + j) / n) & 1) != 0 ? -1 : 0), $"{n} lanes a row, lane {lane + j}");
                 }
+            }
+        }
+    }
+
+    [TestCaseSource(nameof(Lengths))]
+    public void ASyncPassOfItsOwnMatchesTheMethod(int count)
+    {
+        foreach (int holes in new[] { 0, 1, 2 })
+        {
+            using World vector = Make(count, holes), scalar = Make(count, holes);
+            for (int round = 0; round < 3; round++)
+            {
+                WholeSolo.Sync(vector);
+                WholeSolo.SyncRows(scalar);
+                var a = All(vector);
+                var b = All(scalar);
+                Assert.That(a.Count, Is.EqualTo(b.Count));
+                for (int k = 0; k < a.Count; k++)
+                    Assert.That(Row(a[k]), Is.EqualTo(Row(b[k])), $"{count} rows{(holes > 0 ? $", masked words {holes}" : "")}, round {round}, row {k}");
             }
         }
     }
