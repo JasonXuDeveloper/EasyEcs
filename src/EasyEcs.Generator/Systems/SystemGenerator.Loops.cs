@@ -61,6 +61,16 @@ public sealed partial class SystemGenerator
             EmitLanes(sb, members, step, simd, components, indent, masked, targets);
             return false;
         }
+        // A flat loop of 2 or 4 fields beside a row's value spread over the row's lanes (shape 32: Wholes' Turn) walks the
+        // flat step in whole runs; its masked words deinterleave (the flat loop's masked form is a whole value's), and
+        // take the row loop's interleaved step, a walk of their own: through the emitted loops TurnHoles ran 8-18 %
+        // slower at 1,000 rows than on the kernel.
+        if (masked && simd is { Flat: { } spread, FlatOnly: false } && spread.Body.Contains(".Rows" + Kernel.LanesForm + "(") && LaneStepOf(simd) is { Masked: false }
+            && LaneStepOf(simd with { Flat = null }) is { Masked: true, Interleaves: true } rowStep && (rowStep.Targets ?? []).All(t => targets.Any(s => s.Name == t)))
+        {
+            EmitLanes(sb, members, rowStep, simd, components, indent, masked, targets, "__MaskedLanes");
+            return false;
+        }
         var flat = masked && !MaskedFlat(simd) ? null : simd.Flat;
         string head = flat != null ? $"nint i = 0, lanes = rows * {flat.Fields}; // i counts lanes: {flat.Fields} per row\n" : "nint i = 0;\n";
         string after = flat != null ? $"i /= {flat.Fields}; // whole rows: the row the rows left start at\n" : "";
