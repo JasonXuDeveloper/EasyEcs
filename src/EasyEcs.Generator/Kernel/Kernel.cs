@@ -1314,7 +1314,7 @@ internal sealed partial class Kernel
         foreach (var (names, text) in columns)
             if (names.Any(n => n.Length == 0 || uses.Contains(n))) read.Append(text);
         if (kernel._wideOf.Count > 0) kernel.FitLocals(kernel._setup.ToString() + prologue + read + hold + kernel._body + stores);
-        var flat = Flat(kernel, root, () => Make(false), flatOnly != null);
+        var flat = Flat(kernel, root, () => Make(false));
         if (flatOnly != null && flat == null) throw FlatOnly();
         // A whole value written under a condition (shape 12: Respawn, Show) stays scalar: the select loads each row's
         // value and stores every row, where the method copies the passing rows only, and the copy is already a vector
@@ -1396,18 +1396,19 @@ internal sealed partial class Kernel
     /// on the same uniform values, in the same order). Then field i of every row runs those operations, as in the
     /// method: lane by lane, the results are the method's bit for bit.
     /// </summary>
-    private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make, bool wholes)
+    private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make)
     {
         if (main._change != null || main._emits.Count > 0 || main._bails || main._index != null || main._lookups.Count > 0 || main._alive != null || main._reductions.Count > 0 || main._locals.Count > 0 || main._wides.Count > 0 || main._structs.Count > 0 || main._optionals.Count > 0 || main._wideOf.Count > 0) return null;
         var components = main._components.Values.ToArray();
         if (components.Any(c => c.Fields.Length == 0)) return null; // a tag's column holds no lanes to flatten
         int fields = components.Max(c => c.Fields.Length);
         var type = components.First(c => c.Fields.Length == fields).Fields[0].Type;
-        // Beside a component of more lanes than a row loop splits (whole values, inline arrays: wholes), a component of
-        // one field of the same type is each row's value read by every lane of the row: spread over them (LoadRows), for
-        // a power of two of lanes per row. Read only: a write of it would be one lane of the row's n.
+        // Beside a component of several lanes (whole values, inline arrays, and 2 or 4 fields since shape 32: Wholes'
+        // Turn), a component of one field of the same type is each row's value read by every lane of the row: spread
+        // over them (LoadRows, one permute a vector where the row loop deinterleaves and interleaves every field), for a
+        // power of two of lanes per row. Read only: a write of it would be one lane of the row's n.
         var spread = new HashSet<int>(components.Where(c => c.Fields.Length == 1 && fields > 1).Select(c => c.Index));
-        if (spread.Count > 0 && (!wholes || (fields & (fields - 1)) != 0 || components.Any(c => spread.Contains(c.Index) && c.Ref && main._written.Contains(c.Index))))
+        if (spread.Count > 0 && ((fields & (fields - 1)) != 0 || components.Any(c => spread.Contains(c.Index) && c.Ref && main._written.Contains(c.Index))))
             return null;
         if (fields < 2 || components.Any(c => !spread.Contains(c.Index) && (c.Fields.Length != fields || c.Fields.Any(f => !SymbolEqualityComparer.Default.Equals(f.Type, type)))
                 || spread.Contains(c.Index) && SizeOf(c.Fields[0].Type) != SizeOf(type)))
