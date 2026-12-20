@@ -46,16 +46,20 @@ public sealed partial class SystemGenerator
     /// and no call is left in the code. Declared names that would push a loop's own method past the limit stay
     /// counted (<see cref="Locals"/>) but are not split further: no form of the generator's has one.
     /// </summary>
-    private static void EmitLoops(StringBuilder sb, StringBuilder members, Kernel.Code simd, string[] components, string indent, string call,
-        bool masked, string? rows, IReadOnlyList<Scoped> scope, int start, IReadOnlyList<Scoped>? singletons = null)
+    /// <returns>Whether the masked words carry a reduction's lanes from word to word: the job gets <c>__FoldWords</c>
+    /// (<see cref="FoldWordsText"/>), which its <c>FoldWords</c> calls; <paramref name="field"/> names the job's field
+    /// of a parameter's partial result.</returns>
+    private static bool EmitLoops(StringBuilder sb, StringBuilder members, Kernel.Code simd, string[] components, string indent, string call,
+        bool masked, string? rows, IReadOnlyList<Scoped> scope, int start, IReadOnlyList<Scoped>? singletons = null, System.Func<int, string>? field = null)
     {
         // A flat job: one step over Core's lane types, the widths and masked words Core's (SystemGenerator.Lanes.cs); a
         // reduction's walk holds the partial results it folds into by reference: the run's locals, the job's singletons.
         var targets = singletons == null ? scope : scope.Concat(singletons).ToList();
         if (LaneStepOf(simd) is { } step && (!masked || step.Masked) && (step.Targets ?? []).All(t => targets.Any(s => s.Name == t)))
         {
+            if (masked && FoldsWords(simd)) throw new System.InvalidOperationException("a masked word's reduction takes the emitted loops");
             EmitLanes(sb, members, step, simd, components, indent, masked, targets);
-            return;
+            return false;
         }
         var flat = masked && !MaskedFlat(simd) ? null : simd.Flat;
         string head = flat != null ? $"nint i = 0, lanes = rows * {flat.Fields}; // i counts lanes: {flat.Fields} per row\n" : "nint i = 0;\n";
@@ -65,6 +69,11 @@ public sealed partial class SystemGenerator
             columns.Append($"ref {simd.Columns[k - 1]} e{k} = ref global::System.Runtime.CompilerServices.Unsafe.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k});\n");
         var loops = flat != null ? FlatLoops(flat, simd, masked) : VectorLoops(simd, components, call, masked, rows, split: false);
         bool passMasks = masked && flat == null;
+        // a masked word's reductions carried from word to word: their fields and the fold the runner calls once per table
+        bool folds = masked && flat == null && FoldsWords(simd);
+        var carriedWidths = loops.Where(l => !l.Tail && Names(l.Body, l.Name == "Loop512" ? "__wordsIn512" : "__words")).Select(l => l.Name == "Loop512").ToList();
+        if (folds != carriedWidths.Count > 0 || folds && field == null) throw new System.InvalidOperationException("a masked word's carried lanes without their fold");
+        if (folds) members.Append(FoldWordsText(simd, Carried(simd), carriedWidths, field!));
         var names = new List<Scoped> { new("entities", "in global::EasyEcs.EntitySpan entities", "in entities") };
         if (masked) names.Add(new("pass", "ulong pass", "pass"));
         for (int k = 1; k <= components.Length; k++) names.Add(new($"r{k}", $"ref {components[k - 1]} r{k}", $"ref r{k}"));
@@ -87,7 +96,7 @@ public sealed partial class SystemGenerator
             // a masked loop's named pass masks (PassMasks) are one local each: written in place where they would split it
             if (passMasks && PassMasks(loops, out int added) is var named && added > 0 && locals + added <= InlinedLocals) inline = Inline(named);
             sb.Append(inline);
-            return;
+            return folds;
         }
 
         // Split: Execute keeps the run's setup and the rows left; each loop is a method of its own.
@@ -119,6 +128,7 @@ public sealed partial class SystemGenerator
             members.Append("        }\n");
         }
         Indented(sb, indent, after);
+        return folds;
 
         // The loops in Execute itself: the column refs, the run's head, each loop under its guard.
         string Inline(List<Loop> written)
@@ -287,6 +297,7 @@ public sealed partial class SystemGenerator
         string text = MarkBits(loop.Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString(),
             masked ? "(pass >> (int)i)" : null);
         if (masked) text = SkipByBits(text, $"{vector}.Count");
+        if (masked && FoldsWords(simd)) text = CarriedWords(text, simd.Fold, Carried(simd));
         var loops = new List<Loop>();
         if (simd.Wide == null || simd.Wide512) loops.Add(new("Loop512", Wide(guard, simd.Wide), Wide(text, simd.Wide)));
         if (simd.Wide == null || simd.Wide128) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
@@ -664,6 +675,130 @@ public sealed partial class SystemGenerator
             new("Flat", guard.Replace(Kernel.V, Vector) + (masked ? $" && {Vector}<{simd.Lane}>.Count <= {flat.Fields}" : ""),
                 Kernel.Selects(Text(Vector, 32 / size)).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
         ];
+    }
+
+    /// <summary>
+    /// Whether the masked words of <paramref name="simd"/>'s job carry its reductions' lanes from word to word (shape 31):
+    /// they take its emitted loops (never the lane kernel's, which a masked word's reduction does not take, nor the method
+    /// or a flat loop) and something folds (<see cref="Carried"/>). Its job then has <c>__FoldWords</c>, which a fused walk
+    /// holding the job calls too.
+    /// </summary>
+    internal static bool FoldsWords(Kernel.Code? simd) => simd is { FlatOnly: false, MaskedScalar: false } && Carried(simd).Count > 0;
+
+    /// <summary>
+    /// The accumulators a masked word's loops carry from word to word (shape 31): each one the fold reads, declared by
+    /// its setup as a broadcast (<c>var __a1_0 = Vector.Create&lt;int&gt;(...)</c>) or a count (<c>var __a1_2c = 0;</c>),
+    /// with its type. None for a kept row (its lanes hold rows of the word's own entities, and between two words a whole
+    /// run folds into the partial result first, so a tie would keep the later row), a job whose every row takes the
+    /// vector form (its tail folds its own lanes), or a fold of one sum (as cheap as carrying it).
+    /// </summary>
+    private static List<(string Name, string Type)> Carried(Kernel.Code simd)
+    {
+        var carried = new List<(string, string)>();
+        if (simd.VectorTail || simd.Fold.Length == 0 || simd.Fold.Contains("KeptRow")) return carried;
+        foreach (Match m in FoldedLanes.Matches(simd.Fold))
+        {
+            string name = m.Value;
+            if (carried.Any(c => c.Item1 == name)) continue;
+            // a vector's lanes, or a count of a long sum's lanes (Kernel.Counted: an int, CountWhereAllBitsSet per vector)
+            var line = Regex.Match(simd.Setup, $@"(?m)^var {name} = (?:{Regex.Escape(Kernel.V)}\.Create<([\w.:]+)>\(|(0);$)");
+            if (!line.Success) return [];
+            carried.Add((name, line.Groups[2].Success ? "int" : $"{Kernel.V}<{line.Groups[1].Value}>"));
+        }
+        // the fold reads nothing else of the loop's (a local of the word's would not reach the job's method)
+        if (Regex.IsMatch(FoldedLanes.Replace(simd.Fold, ""), @"\b__[a-z]+\d")) return [];
+        // One sum's fold per word (a few shuffles and adds) costs what its carried form does (a flag's test, the
+        // carried lanes loaded, added and stored): CycleHoles' one count at 256 bits ran 4-10 % slower carried, level
+        // at the other widths. A fold of several accumulators, or a Min / Max (a tree of halves; of floats the IEEE
+        // sequence, three instructions a step), pays: TallyHoles 4-18 % and SpreadHoles 8-58 % faster.
+        return carried.Count >= 2 || simd.Fold.Contains("Across(") ? carried : [];
+    }
+
+    private static readonly Regex FoldedLanes = new(@"\b__a\d+_\d+(?:_\d|c)?\b");
+
+    /// <summary>The field of the thread's <c>__Carried</c> that carries <paramref name="accumulator"/> (<c>__a1_0</c>) across masked words, per width.</summary>
+    private static string WordField(string accumulator) => "__carried.__w" + accumulator.Substring(3) + Kernel.LanesForm;
+
+    /// <summary>
+    /// A masked word's loop (<paramref name="text"/>, both widths' text) whose reductions carry their lanes across the
+    /// words of a table (shape 31): the masked runner hands the job one word of 64 rows at a time, and the loop started
+    /// its accumulators at the identity and folded them into the partial result after each word: per word four folds
+    /// against four vectors of work (Tally at 512 bits). Now each word's lanes go after its loop into the thread's object
+    /// of the job's type (<see cref="WordField"/>) with one operation of the fold's (a sum, a Min, a Max), the first word
+    /// of the job's in the table copied (its flag <c>__words</c> set); the runner folds them once per table or chunk
+    /// (<c>FoldWords</c>, <see cref="FoldWordsText"/>). A sum wraps or is FloatMode.Fast's, a Min or Max takes any
+    /// order: the result does not depend on where the lanes fold.
+    /// </summary>
+    private static string CarriedWords(string text, string fold, List<(string Name, string Type)> carried)
+    {
+        string ran = "__words" + Kernel.LanesForm;
+        foreach (var line in fold.Split('\n'))
+        {
+            if (line.Length == 0) continue;
+            int found = text.LastIndexOf("\n" + line + "\n", System.StringComparison.Ordinal);
+            if (found < 0) throw new System.InvalidOperationException($"a masked word's loop without its fold's line {line}");
+            text = text.Remove(found + 1, line.Length + 1);
+        }
+        // Each word's lanes start at the identity as before, a chain of their own, and go into the carried lanes with one
+        // operation of the fold's: carried across the words, a float Min / Max (vrangeps and two vfixupimmps, 13 cycles)
+        // chained every vector of the table, and SpreadHoles at 256 bits ran 15 % slower than its fold per word.
+        var combine = new StringBuilder();
+        var first = new StringBuilder();
+        foreach (var (name, _) in carried)
+        {
+            string line = fold.Split('\n').First(l => Names(l, name));
+            string op = line.Contains("MinAcross") ? "Min" : line.Contains("MaxAcross") ? "Max" : "+";
+            string field = WordField(name);
+            combine.Append(op == "+" ? $"    {field} += {name};\n" : $"    {field} = {Kernel.V}.{op}({field}, {name});\n");
+            first.Append($"    {field} = {name};\n");
+        }
+        return text + $"if ({ran})\n{{\n{combine}}}\nelse\n{{\n{first}    {ran} = true;\n}}\n";
+    }
+
+    /// <summary>
+    /// The object that carries a masked word's lanes (<see cref="CarriedWords"/>), the job's flags and <c>__FoldWords</c>, which the
+    /// runner calls through <c>FoldWords</c> after a table's or chunk's last word: each width whose loop ran folds its
+    /// lanes into the partial results (the fold its loop had after each word) and starts again at the identity.
+    /// Out of line: once per table, and the walk over words keeps its registers.
+    /// </summary>
+    private static string FoldWordsText(Kernel.Code simd, List<(string Name, string Type)> carried, IEnumerable<bool> widths, System.Func<int, string> field)
+    {
+        // The lanes in an object of the thread's (__Carried: one per job type and thread, made on its first word), the
+        // job holding its reference and its flags: in the job's own fields the 512 bytes every pass's `new` zeroed, and
+        // its partial result written into them and read whole, cost a pass over 37 rows 2-5 ns at every width; in
+        // [ThreadStatic] statics of struct type, boxed, each word called the runtime's helper; taken on the first word, its
+        // call kept the word's loop index live across it, in the frame (CycleHoles 15 % slower). The runner calls the fold
+        // before a table's first word too, which takes the thread's object then. A thread runs one table's or chunk's
+        // words at a time, and each job starts at the identity on its own first word (its flag), so a pass that threw
+        // leaves nothing the next one reads, and a copy of the job made on another thread takes that thread's object.
+        var sb = new StringBuilder("\n");
+        var lanes = new StringBuilder();
+        var foldText = new StringBuilder();
+        foreach (bool wide in widths.Distinct())
+        {
+            string form = wide ? "In512" : "", vector = wide ? Vector512 : Vector;
+            foreach (var (name, type) in carried) lanes.Append($"            public {type.Replace(Kernel.V, vector)} {WordField(name).Substring("__carried.".Length).Replace(Kernel.LanesForm, form)};\n");
+            sb.Append($"        private bool __words{form};\n");
+            string text = simd.Fold;
+            foreach (var (name, _) in carried) text = Regex.Replace(text, $@"\b{name}\b", WordField(name));
+            text = wide ? Wide(text, simd.Wide) : Narrow(text, simd.Wide);
+            foldText.Append($"            if (__words{form})\n            {{\n");
+            Indented(foldText, "                ", text.Replace(Kernel.LanesForm, form));
+            foldText.Append($"                __words{form} = false;\n            }}\n");
+        }
+        foldText.Append("            __carried = __Carried.OfThread();\n");
+        sb.Append("        private __Carried __carried;\n\n");
+        sb.Append("        private sealed class __Carried\n        {\n").Append(lanes);
+        sb.Append("\n            [global::System.ThreadStatic] private static __Carried __thread;\n\n");
+        sb.Append("            internal static __Carried OfThread() => __thread ??= new __Carried();\n        }\n");
+        sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+        sb.Append("        internal void __FoldWords()\n        {\n");
+        string all = foldText.ToString();
+        // a run's partial result (l2, a copy of the field a2 in Execute) is the field itself here
+        foreach (string l in Regex.Matches(all, @"\bl(\d+)\b").Cast<Match>().Select(m => m.Groups[1].Value).Distinct())
+            sb.Append($"            ref var l{l} = ref {field(int.Parse(l))};\n");
+        sb.Append(all).Append("        }\n");
+        return sb.ToString();
     }
 
     /// <summary>A flat loop's store of a column (<see cref="Kernel.FlatCode.Stores"/>): the value and the column's ref.</summary>

@@ -1073,6 +1073,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         // lane mask, the other lanes stored back as loaded; on one thread (ForEachMasked) or in each chunk of a parallel
         // pass (ForEachMaskedParallel).
         var loops = new StringBuilder(); // the loops Execute calls when it is split (EmitLoops)
+        bool foldsWords = false; // the masked words carry a reduction's lanes: the runner folds them (FoldWords)
         for (int pass = 0; pass < (method.Simd != null ? 2 : 1); pass++)
         {
         bool masked = pass == 1;
@@ -1126,7 +1127,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 // The masked words of a component only a flat loop takes run the method, and so do those whose loop
                 // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
                 if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && !MaskedFlat(method.Simd) && masked) sb.Append($"{indent}nint i = 0;\n");
-                else if (method.Simd is { } simd) EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method));
+                else if (method.Simd is { } simd && EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method), Field)) foldsWords = true;
                 if (method.Simd is { VectorTail: true }) { } // the tail took the last rows
                 else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
                 else sb.Append(method.Simd == null
@@ -1192,6 +1193,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             sb.Append($"        private static readonly global::EasyEcs.ComponentSet __optionalWrites = global::EasyEcs.ComponentSet.Create(){string.Concat(optional.Select(t => $".With<{t}>()"))};\n");
             sb.Append($"        static global::EasyEcs.ComponentSet global::EasyEcs.{declaring}<{method.ComponentTypes}>.OptionalWrites => __optionalWrites;\n");
         }
+        if (foldsWords)
+            sb.Append($"        static void global::EasyEcs.IForEachMasked<{method.ComponentTypes}>.FoldWords<TSelf>(ref TSelf job) => global::System.Runtime.CompilerServices.Unsafe.As<TSelf, {job}>(ref job).__FoldWords();\n");
         var reductions = Enumerable.Range(0, method.Parameters.Length).Where(i => method.Parameters[i].Kind == Symbols.ParamKind.Reduction).ToArray();
         var emits = Enumerable.Range(0, method.Parameters.Length).Where(i => method.Parameters[i].Kind == Symbols.ParamKind.Emit).ToArray();
         if (method.Parallel && reductions.Length + emits.Length > 0)
