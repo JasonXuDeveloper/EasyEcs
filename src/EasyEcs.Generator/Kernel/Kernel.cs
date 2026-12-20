@@ -185,6 +185,15 @@ internal sealed partial class Kernel
         /// loop beats at both widths.
         /// </summary>
         public bool Whole512 { get; init; }
+
+        /// <summary>
+        /// A <see cref="Whole512"/> loop whose <see cref="Skip"/> is a vector type's <c>!=</c> of two columns that are each
+        /// the whole vector (Sync's <c>facing.Value != sent.Value</c>), as "left right lanes": below AVX-512 a whole run
+        /// compares the rows as they lie, two or four a Vector256, skips a vector whose rows are all equal and runs the
+        /// method on the rows of any other and the rows after them, a block untested (SystemGenerator.RowTest; shape 33:
+        /// where the deinterleave cost more than the method's one compare a row, the flat compare costs less).
+        /// </summary>
+        public string? RowTest { get; init; }
     }
 
     /// <summary>
@@ -309,6 +318,8 @@ internal sealed partial class Kernel
     private string? _alive; // lanes that have not returned yet, once a return under a condition cleared some
     private IOperation? _skipBranch; // the method's last statement, an if without an else after locals alone (Code.Skip)
     private string? _skip; // its mask local, once translated
+    private (IOperation Op, int Left, int Right, int Lanes)? _rowTest; // a != of two whole vector columns (Code.RowTest)
+    private bool _skipsByRowTest; // the skip's condition is that != alone
     private bool _equality; // a vector type's == / != (Code.Whole512)
     private bool _bails;
     private string? _cold; // the reason of the first cold branch: what its rows run the method for
@@ -1361,6 +1372,9 @@ internal sealed partial class Kernel
         // Each lookup's backoff (Lookup.Resolve): after a miss, the vectors of the run to send to the method without trying.
         for (int g = 0; g < kernel._lookups.Count; g++) kernel._setup.Append($"int __b{g} = 0;\n");
         if (lane.Pairs) return kernel.ForPairs(read.ToString() + kept, masked.ToString(), Elem(first)); // Kernel.Neighbors.cs
+        // a vector whose rows none passes skips its stores: not with what a vector does whatever its rows (Code.Skip)
+        string? skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._change == null
+            && kernel._emits.Count == 0 && kernel._reductions.Count == 0 && kernel._doubled.Count == 0 && fold.Length == 0 && kernel._cold == null ? kernel._skip : null;
         return new Code(new EquatableArray<string>(kernel._components.Values.OrderBy(c => c.Index).Select(c => ColumnOf(c.Fields)).ToArray()),
             kernel._setup.ToString(), prologue + read + hold + kernel._body, stores.ToString(), prologue + read + kept + maskedHold + kernel._body.Masked, masked.ToString(),
             restore.ToString(), fold.ToString(), kernel._size, kernel._mask, Column(first), kernel._components.Any(c => c.Value.Fields.Length > 1 && !kernel._wideOf.ContainsKey(c.Key)),
@@ -1383,8 +1397,8 @@ internal sealed partial class Kernel
                 ? [] : WriteOnly(prologue + read + hold + kernel._body, kernel._written.Where(k => kernel._components.Values.First(c => c.Index == k).Fields.Length == 1))),
             // a kept row's key stays one chain: its row lanes go with it, select for select
             Whole512 = kernel._equality,
-            Skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._change == null && kernel._emits.Count == 0
-                && kernel._reductions.Count == 0 && kernel._doubled.Count == 0 && fold.Length == 0 && kernel._cold == null ? kernel._skip : null,
+            RowTest = kernel._equality && skip != null && kernel._skipsByRowTest && kernel._rowTest is { } test ? $"{test.Left} {test.Right} {test.Lanes}" : null,
+            Skip = skip,
             Chains = new EquatableArray<string>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)
                 .SelectMany(r => Enumerable.Range(0, r.Fields.Length).Where(f => IsFloat(r.Fields[f].Type))
                     .SelectMany(f => Suffixes(kernel.IsDoubled(r.Fields[f].Type)).Select(h => $"__a{r.Index}_{f}{h}|{r.Ops[f]}")))
@@ -1801,7 +1815,11 @@ internal sealed partial class Kernel
                     Alias(condition, tested);
                 }
                 Prove(condition, branch.Condition);
-                if (branch == _skipBranch && mask == null && _alive == null && condition == held && _written.Count == 0 && _writtenOptionals.Count == 0) _skip = held;
+                if (branch == _skipBranch && mask == null && _alive == null && condition == held && _written.Count == 0 && _writtenOptionals.Count == 0)
+                {
+                    _skip = held;
+                    _skipsByRowTest = _rowTest?.Op == branch.Condition;
+                }
                 Branch(whenTrue, And(mask, condition)!);
                 if (whenFalse != null) Branch(whenFalse, And(mask, $"~{condition}")!);
                 return true;
