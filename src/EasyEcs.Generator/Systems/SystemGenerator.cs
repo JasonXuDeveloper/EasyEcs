@@ -1139,6 +1139,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                           + $"{indent}else for (; i < rows; i++)\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
                     : masked
                         ? $"{indent}for (; i < rows; i++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
+                        : method.Simd is { Whole512: true } ? SteppedRows(call, components.Length, indent)
                         : $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}    {call}\n");
             }
             else sb.Append($"{indent}{call}\n");
@@ -1285,6 +1286,29 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     private const string Accelerated = "\u0001Accelerated";
 
     private const string Vector = "global::System.Numerics.Vector", Vector512 = "global::System.Runtime.Intrinsics.Vector512";
+
+    /// <summary>
+    /// The rows after the last whole vector of a job whose whole runs take Vector512 alone (Kernel.Code.Whole512), which
+    /// below AVX-512 are every row: the method with each column's ref stepped by one row (<c>t1 = ref Unsafe.Add(ref t1,
+    /// 1)</c>), as the per-row runner walks them. Indexed at <c>i</c> each row took a <c>lea</c> per column more, and
+    /// Sync's row is one compare: 18 % slower than the method's own job at 1,000 rows with AVX2.
+    /// </summary>
+    private static string SteppedRows(string call, int components, string indent)
+    {
+        const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
+        var text = new StringBuilder();
+        for (int k = 1; k <= components; k++)
+            if (call.Contains($"{add}(ref r{k}, i)")) text.Append($"{indent}ref var t{k} = ref {add}(ref r{k}, i);\n");
+        string stepped = call;
+        var steps = new StringBuilder();
+        for (int k = 1; k <= components; k++)
+            if (call.Contains($"{add}(ref r{k}, i)"))
+            {
+                stepped = stepped.Replace($"{add}(ref r{k}, i)", $"t{k}");
+                steps.Append($"{indent}    t{k} = ref {add}(ref t{k}, 1);\n");
+            }
+        return text + $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+    }
 
     /// <summary>The hardware of AVX-512's masked stores (Interleaved.StoreSelected: Kernel.FlatCode.Selected512).</summary>
     private const string Avx512 = "global::System.Runtime.Intrinsics.X86.Avx512F.IsSupported";
