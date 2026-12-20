@@ -163,7 +163,9 @@ public ref struct WholeValueRows
 
 /// <summary>
 /// Sync as a pass of its own (an entry point, no fused walk): its whole runs take Vector512 alone, and below AVX-512 the
-/// pass runs the method's own job (shape 32), against the method row by row.
+/// rows compared as they lie, two a Vector256, the method on the rows of a vector where any differs (shape 33; under
+/// SSE the method's own job, shape 32), against the method row by row; Settle the same over a Vector2, four rows a
+/// Vector256.
 /// </summary>
 public static class WholeSolo
 {
@@ -186,6 +188,12 @@ public static class WholeSolo
             changed.Value = 1;
         }
     }
+
+    [ForEach]
+    public static void Settle(ref Sway2 d, in Sway2Step step) { if (step.Value != d.Value) d.Value = step.Value; }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void SettleRows(ref Sway2 d, in Sway2Step step) { if (step.Value != d.Value) d.Value = step.Value; }
 }
 
 /// <summary>
@@ -222,8 +230,9 @@ public class WholeValueTests
         // a statement on a Vector3 of the whole value is three lanes at once: no flat loop, and the reason says why
         Assert.That(Of("Stride"), Does.Contain("scalar (component Span6 has 6 fields").And.Contain("every statement on one lane of each whole value"), all);
         // a Vector4's == / != is the and of its fields' equalities / the or of their inequalities (shape 32)
-        foreach (var name in new[] { "Sync", "Same" })
-            Assert.That(Of(name), Does.Contain(": vector (whole runs Vector512, masked words Vector512 or Vector<").And.Contain("masked words vector"), all);
+        // its != of two whole columns below AVX-512: the rows compared as they lie (shape 33); an == keeps the method there
+        Assert.That(Of("Sync"), Does.Contain(": vector (whole runs Vector512 or rows compared in Vector256, masked words Vector512 or Vector<").And.Contain("masked words vector"), all);
+        Assert.That(Of("Same"), Does.Contain(": vector (whole runs Vector512, masked words Vector512 or Vector<").And.Contain("masked words vector"), all);
         // a flat loop of 2 or 4 fields beside a row's value of one field spread over the row's lanes (shape 32): its
         // whole runs the flat lane kernel, its masked words the interleaved loops
         foreach (var name in new[] { "Turn", "Drift" })
@@ -318,6 +327,8 @@ public class WholeValueTests
             {
                 WholeSolo.Sync(vector);
                 WholeSolo.SyncRows(scalar);
+                WholeSolo.Settle(vector);
+                WholeSolo.SettleRows(scalar);
                 var a = All(vector);
                 var b = All(scalar);
                 Assert.That(a.Count, Is.EqualTo(b.Count));
