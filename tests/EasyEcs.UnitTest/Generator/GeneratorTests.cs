@@ -675,6 +675,35 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain(run).And.Contain(load), generated);
     }
 
+    // The emitted flat loop's row values spread over their lanes take their index vector from a local declared before
+    // the loop (shape 33): read inside Interleaved.Rows, the JIT loaded the constant every vector. Each width's loop, the
+    // masked words' and the streaming loop's alike.
+    [Test]
+    public void AnEmittedFlatLoopReadsItsSpreadBeforeTheLoop()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, Wholes,
+            "[EcsSystem] public ref struct S { [ForEach] static void A(ref Stats s, in Base b, in Hp h) { s.V.A = b.V.A + h.V; s.V.B = b.V.B + h.V; s.V.C = b.V.C + h.V; s.V.D = b.V.D + h.V; s.V.E = b.V.E + h.V; s.V.F = b.V.F + h.V; s.V.G = b.V.G + h.V; s.V.H = b.V.H + h.V; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Not.Match(@"Rows(In512)?\(ref e3, i, 8\)"), generated);
+        foreach (var (spread, rows) in new[] { ("var __sp3 = __Interleaved.SpreadIn512<int>(8);", "__Interleaved.RowsIn512(ref e3, i, 8, __sp3)"),
+                     ("var __sp3 = __Interleaved.Spread<int>(8);", "__Interleaved.Rows(ref e3, i, 8, __sp3)") })
+        {
+            int at = 0, loops = 0;
+            while ((at = generated.IndexOf(spread, at, System.StringComparison.Ordinal)) >= 0)
+            {
+                // the local, then the loop, then the load in its body
+                int loop = generated.IndexOf("for (nint end", at, System.StringComparison.Ordinal);
+                Assert.That(loop, Is.GreaterThan(at).And.LessThan(generated.IndexOf(rows, at, System.StringComparison.Ordinal)), generated);
+                at = loop;
+                loops++;
+            }
+            Assert.That(loops, Is.EqualTo(3), generated); // the whole run's loop, the masked words', the streaming loop's
+            Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, System.Text.RegularExpressions.Regex.Escape(rows)).Count, Is.EqualTo(3), generated);
+        }
+    }
+
     // A whole value's masked words take its flat loop (shape 30): a vector of several rows (8 int lanes a row, two a
     // Vector512) skips on the word's bits of its rows and keeps the stores of the others under their lane mask; a
     // vector of one row or a part of one (16 lanes a row, or Vector<T>) skips on the row's bit and stores as computed.
@@ -1470,19 +1499,39 @@ public class GeneratorTests
     }
 
     // A vector type's equality in a pass of its own (shape 32): the masked job where Vector512 runs, else the method's own
-    // job (Job0Rows), per row.
-    [Test]
-    public void AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob()
+    // job (Job0Rows), per row; a != of two whole columns also where Vector256 runs, its whole runs comparing the rows as
+    // they lie below the Vector512 loop (shape 33: two rows of a Vector4 a vector, four of a Vector2; a vector whose rows
+    // differ runs the method on a block of rows untested, 256 and doubling while the next vector differs too).
+    [TestCase("f.V != s.V", 4, true)]
+    [TestCase("f.V == s.V", 4, false)]
+    [TestCase("f.W != s.W", 2, true)]
+    [TestCase("f.V != s.V && f.V.X > 0", 4, false)]
+    public void AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob(string condition, int lanes, bool compared)
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
             "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
-            + " public static class R { [ForEach] public static void A(ref Sent s, in Face f) { if (f.V != s.V) s.V = f.V; } }"),
+            + " public struct FaceW : IComponent { public System.Numerics.Vector2 W; } public struct SentW : IComponent { public System.Numerics.Vector2 W; }"
+            + (lanes == 4
+                ? $" public static class R {{ [ForEach] public static void A(ref Sent s, in Face f) {{ if ({condition}) s.V = f.V; }} }}"
+                : $" public static class R {{ [ForEach] public static void A(ref SentW s, in FaceW f) {{ if ({condition}) s.W = f.W; }} }}")),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("if (__ForEach.AJob0.Vectorizes)").And.Contain("world.ForEach<__Sent, __Face, __ForEach.AJob0Rows>(")
-            .And.Contain("internal static bool Vectorizes => __V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512;")
-            .And.Contain("internal ref struct AJob0Rows :"), generated);
+        Assert.That(generated, Does.Contain("if (__ForEach.AJob0.Vectorizes)").And.Contain("__ForEach.AJob0Rows>(").And.Contain("internal ref struct AJob0Rows :"), generated);
+        if (!compared)
+        {
+            Assert.That(generated, Does.Contain("internal static bool Vectorizes => __V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512;")
+                .And.Not.Contain("EqualsAll"), generated);
+            return;
+        }
+        int rows = 8 / lanes;
+        Assert.That(generated, Does.Contain("internal static bool Vectorizes => (__V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512) || __V256.IsHardwareAccelerated;")
+            .And.Contain("if (__V256.IsHardwareAccelerated && !__V512.IsHardwareAccelerated)")
+            .And.Contain($"for (nint last = rows - {rows}; i <= last;)")
+            .And.Contain($"if (__V256.EqualsAll(__V256.LoadUnsafe(ref __l, (nuint)(i * {lanes})), __V256.LoadUnsafe(ref __r, (nuint)(i * {lanes}))))")
+            .And.Contain($"i += {rows};").And.Contain("nint __block = 256;").And.Contain("nint stop = i + __block < rows ? i + __block : rows;").And.Contain("__block += __block;")
+            .And.Contain("__Block(ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), stop - i);")
+            .And.Contain("private void __Block(ref ").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), generated);
     }
 
     // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight

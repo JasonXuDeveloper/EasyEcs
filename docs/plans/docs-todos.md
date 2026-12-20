@@ -3961,6 +3961,15 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       row's lanes. Changelog (Performance): Sync-style passes (a Vector4 compared and copied) and Respawn-style resets of
       a 32-byte value under a condition now vector loops (numbers: lane-kernel.md, "Shape 32"). A decision record: the
       masked store only where a vector holds several rows, and why the skip is the emitted loops' alone.
+- [ ] **Shape 33, the spread constant hoisted, a vector type's != compared as the rows lie** (branch
+      feat-lane-shapes-33): no public API (`Interleaved.Rows` / `RowsIn512` gained a spread argument and
+      `Interleaved.Spread` / `SpreadIn512` are new, all EditorBrowsable(Never), generated code only). The vector-loop
+      guide page: a Vector2 / Vector4 `!=` of two whole components (Sync's `facing.Value != sent.Value`) is also a vector
+      loop below AVX-512 (AVX2, 256 bits): the rows compared as they lie, a vector of equal rows skipped, the method on the
+      rows after one that differs; its schedule line "whole runs Vector512 or rows compared in Vector256". Changelog
+      (Performance): Sync-style passes over rows that rarely change faster without AVX-512 (numbers: lane-kernel.md,
+      "Shape 33"). A decision record: the row test's blocks (why untested blocks, why 256 doubling: Mirror's numbers),
+      and why the lane kernel's step has no skip (the pass rate is not in the code; owner-review.md).
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 

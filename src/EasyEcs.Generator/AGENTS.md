@@ -392,6 +392,12 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       masked words every width, the method's rows stepped by ref (SystemGenerator.cs'
                                       SteppedRows), and a pass of its own runs the method's own job (Job{i}Rows) where
                                       its Vectorizes (Vector512, Interleaved's 512-bit form) is false (EmitPass);
+                                      Code.RowTest (a != of two whole columns of floats, the skip's condition alone,
+                                      shape 33): Vectorizes holds with Vector256 too, and below the Vector512 loop a
+                                      whole run compares the columns as they lie (RowTest: two or four rows a Vector256,
+                                      EqualsAll), skips a vector of equal rows and runs the method on a block of rows
+                                      untested from any other (RowTestBlock, doubling while the next vector differs), in
+                                      the job's NoInlining __Block (RowBlock: the method's rows stepped by ref);
                                       Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row,
                                       nor one sum, whose fold costs what carrying it does) go after each word's loop into
                                       the thread's object of the job's type with one operation of the fold's (__Carried, a

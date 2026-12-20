@@ -16,7 +16,7 @@ namespace EasyEcs.Benchmark;
 /// component, one per row); <c>Show</c> copies the matrix where the row is visible (64 bytes under a condition);
 /// <c>Turn</c> takes a goal rotation of four floats where its weight passes a half (16 bytes under a condition);
 /// <c>Sync</c> copies a <c>Vector4</c> that changed and marks its row dirty (a whole value's equality and a write of
-/// another component). Each <c>Generated</c> method is the plain [ForEach] method, against its twin with SimdMode.Off
+/// another component; <c>Mirror</c> the same form whose rows always pass: it keeps the facing negated). Each <c>Generated</c> method is the plain [ForEach] method, against its twin with SimdMode.Off
 /// (<c>Scalar</c>); <c>Grow</c>, <c>Snapshot</c> and <c>Respawn</c> also by hand (<c>HandWritten</c>: a 256-bit vector per
 /// row times its level's broadcast, the span copy, a 256-bit vector per row selected whole). <c>RecomputeHoles</c> / <c>ShowHoles</c> /
 /// <c>TurnHoles</c> / <c>SyncHoles</c> run over a world where every third row lacks the bonus / the visibility / the
@@ -43,6 +43,7 @@ public class WholeValueBenchmark
             ShowScalar(); ShowGenerated(); ShowHolesScalar(); ShowHolesGenerated();
             TurnScalar(); TurnGenerated(); TurnHolesScalar(); TurnHolesGenerated();
             SyncScalar(); SyncGenerated(); SyncHolesScalar(); SyncHolesGenerated();
+            MirrorScalar(); MirrorGenerated();
         }
     }
 
@@ -59,6 +60,7 @@ public class WholeValueBenchmark
             entity.Set(new Spin { Value = Quat.Random(random) }, new SpinGoal { Value = Quat.Random(random) }, new Weight { Value = (float)random.NextDouble() },
                 new Facing { Value = new Vector4(random.Next(4), 1, 2, 3) }, new FacingSent { Value = new Vector4(random.Next(4), 1, 2, 3) }, new Dirty(),
                 new Level { Value = random.Next(1, 61) });
+            entity.Set(new Mirrored());
             if (holes && i % 3 == 0)
             {
                 entity.Remove<Bonus>();
@@ -103,6 +105,8 @@ public class WholeValueBenchmark
     [Benchmark] public void SyncGenerated() => Wholes.Sync(_world);
     [Benchmark] public void SyncHolesScalar() => Wholes.SyncRows(_holes);
     [Benchmark] public void SyncHolesGenerated() => Wholes.Sync(_holes);
+    [Benchmark] public void MirrorScalar() => Wholes.MirrorRows(_world);
+    [Benchmark] public void MirrorGenerated() => Wholes.Mirror(_world);
 
     /// <summary>Eight stats of a character: 32 bytes of int lanes.</summary>
     public struct Attributes
@@ -155,6 +159,7 @@ public class WholeValueBenchmark
     public struct Facing : IComponent { public Vector4 Value; }
     public struct FacingSent : IComponent { public Vector4 Value; }
     public struct Dirty : IComponent { public int Value; }
+    public struct Mirrored : IComponent { public Vector4 Value; }
 }
 
 public static class Wholes
@@ -303,6 +308,27 @@ public static class Wholes
         if (facing.Value != sent.Value)
         {
             sent.Value = facing.Value;
+            dirty.Value = 1;
+        }
+    }
+
+    // Sync's form whose rows always pass: the copy kept is the facing negated, which differs from the facing again
+    [ForEach]
+    public static void Mirror(ref WholeValueBenchmark.Mirrored mirrored, ref WholeValueBenchmark.Dirty dirty, in WholeValueBenchmark.Facing facing)
+    {
+        if (facing.Value != mirrored.Value)
+        {
+            mirrored.Value = -facing.Value;
+            dirty.Value = 1;
+        }
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void MirrorRows(ref WholeValueBenchmark.Mirrored mirrored, ref WholeValueBenchmark.Dirty dirty, in WholeValueBenchmark.Facing facing)
+    {
+        if (facing.Value != mirrored.Value)
+        {
+            mirrored.Value = -facing.Value;
             dirty.Value = 1;
         }
     }

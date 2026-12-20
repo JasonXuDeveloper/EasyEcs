@@ -3944,6 +3944,130 @@ under SSE (BrakeForced, Dive, Share, Steer: base's report), WholeValue's at ever
 - Carried from shape 31's list, unchanged: masks combined over interleaved fields (`korw`, port 5 bound), the variable
   blends on a decision machine, `kandw` / `korw` once per select, the 256-bit ballot of a k mask, ARM64's `tbl`.
 
+### Shape 33: the spread constant hoisted, the step's skip measured, a vector type's != compared as the rows lie (branch feat-lane-shapes-33)
+
+`$S/shapes33/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots of each head (`snap-h2` ..
+`snap-h11`, `item1`: 3d6e5741's tree), the A/B runs (`ab/`: item 2; `ab3/` .. `ab11/`: item 3's forms; `ab-item1/`:
+item 1; the scripts `ab/ab2.sh`, `ab/cmp.py`), the Tier1 listings (`probe3/asm/`: item 2; `probe5/asm/`: item 3), item
+2's reverted code (`item2-reverted/`: `LaneKernel.Skips.cs` and the diff), item 3's prototype (`proto/`) and the gate
+(`gate/`). The machine is shape 29's (Granite Rapids). Base: 463458dd (shape 32's merge and L52); item 3's A/B base is
+`base3`, 463458dd with the benchmark commit 4f7b27c1 (WholeValueBenchmark's Mirror: a Vector4 compared and written on
+every row, the rows Sync's form never skips).
+
+**What was built: shape 32's list, in its order.**
+
+1. *The emitted flat loop's spread constant, read before the loop* (Core f5eb06cd, Generator ba65340a, tests 3d6e5741).
+   `Interleaved.Rows` / `RowsIn512` take the spread as an argument (`Interleaved.Spread(n)` / `SpreadIn512(n)` build
+   it) and the emitted flat loop declares `var __spN = Interleaved.SpreadIn512<int>(n);` before each loop
+   (`SystemGenerator.Loops.cs`, HoistSpreads), as the lane kernel's `LoadRows` takes its `__kN`. Base's Respawn and
+   Grow loops reloaded `vmovups zmm3, [RWD00]` every vector (a hoisted copy unused in zmm0); the head's load it once,
+   before the loop. Level everywhere at 0 B (below); no row faster by the rule (RespawnGenerated at the default widths
+   -4.0 to -10.3 % at 1,000 rows and -2.4 to -7.8 % at 100,000, within base's spread).
+2. *The skip in the lane kernel's step: built, measured, reverted.* `ILane`'s `AnyGreaterThan` / `AnyEqual` / ... and
+   their All forms (`LaneKernel.Skips.cs`), and `SystemGenerator.Lanes.cs`' `Skipping`: a step whose every write is under
+   one comparison (`Code.Skip`) left the walk's iteration after the declarations holding the comparison's operands (`if
+   (LI.AllGreaterThan(x, y)) continue;`), a compare and `kortest` at 512 bits, a compare and `vptest` below; whole runs
+   and masked words (156 tests passed; the test inverted failed 138). A/B (`ab/cmp.txt`, two rounds, base 463458dd):
+   ChangeTracking's `Tick(Written=10, Changed=False)`, whose rows almost never pass, 15-30 % faster at the default
+   widths, with AVX2 and at 256 bits; but TurnGenerated, whose weights pass half the rows at random, slower everywhere:
+   1,000 rows +23 / +32 % at the default widths and +56 / +62 % under SSE4.1, 100,000 rows +63 / +64 % with AVX2 and
+   +378 / +397 % under SSE4.1; TurnHolesGenerated 1,000 +9 / +10 % with AVX2, FusionBenchmark's `Fused(10000, Vitals)`
+   +14 / +12 % with AVX2, ChangeTracking's `Written=1000` +9 / +13 % under SSE4.1. The cause, in the Tier1 listings
+   (`probe3/asm/`, base and head with AVX2 and SSE4.1): the skip is a branch on data, `vptest; je` (`ptest; je`) a
+   vector, which a random pass rate mispredicts half the time; under SSE4.1 a vector holds one row of Turn's Vector4, so
+   every row pays it; at 256 bits the compare the test shares with the selects turned their blend into `vandps` /
+   `vandnps` / `vorps` and split the loop's body around a `jmp`, and under SSE4.1 the comparison was computed twice. The
+   skip pays only where rows rarely pass, and the pass rate is not in the code: a step cannot choose it. Reverted.
+3. *A vector type's `!=` of two whole columns compared as the rows lie, below AVX-512* (benchmarks 4f7b27c1, Generator
+   5ba49fa0, tests 9b7bbf00). `Code.RowTest` ("left right lanes"): a `Whole512` method whose skip's condition is a `!=`
+   of two components that are each the whole Vector2 or Vector4 of floats (Sync's `facing.Value != sent.Value`). Its
+   `Vectorizes` holds with Vector256 too, and below the Vector512 loop (`Vector256.IsHardwareAccelerated &&
+   !Vector512.IsHardwareAccelerated`: where Vector512 runs, its loop leaves less than a vector and the text is base's)
+   a whole run compares the two columns 32 bytes at a time, two rows of a Vector4 or four of a Vector2 (`EqualsAll`,
+   NaN unequal and the zeros equal, as the method's compare), skips a vector of equal rows, and from a vector that
+   differs runs the method on a block of rows untested (`RowTestBlock`, 256, doubling while the next test differs too
+   and starting over at an equal vector) in the job's `NoInlining` `__Block` (`RowBlock`: the method's rows stepped by
+   ref). The forms on the way, each against base3 with AVX2:
+   - testing every vector (`ab3/`): SyncGenerated 1,000 -29 / -20 %, SyncHoles 1,000 -53 / -52 %, but MirrorGenerated
+     1,000 +52 / +59 % (+68 % at 256 bits): a branch on data every two rows of a row that always changes;
+   - no test, the masked job's rows stepped by ref (`ab4/`): Mirror -11 / -12 %, SyncHoles -51 / -54 %, Sync +5 / +6 %;
+   - blocks of 16 untested (`ab5/`): Mirror +14 %; doubling from 16 (`ab6/`, `ab7/`, the loop counted down): +23 / +24 %;
+     the block's loop in `__Block` (`ab8/`): +17 / +5 % with AVX2, +8 / +14 % at 256 bits. The listings (`probe5/asm/`):
+     inside Execute the block's loop is h4's instructions placed across a 64-byte line (0x167-0x1A0 against h4's
+     0x100-0x137); in `__Block` it is h4's loop exactly, at the method's start, so what was left is the blocks
+     themselves: 7 a run of 1,000 rows, each a test, a call and an exit the predictor misses (one block a run,
+     `RowTestBlock` 2^20, `ab9/`: +7 / -1 %, level);
+   - blocks from 256 (`ab10/`, `ab11/` for the default widths after the Vector512 guard): the head below.
+   No benchmark has rows that change now and then among equal ones: a changed row there costs at most 256 rows of the
+   method, the method's own job's cost.
+4. *TurnHoles under SSE4.1*: the masked runner's block order (shape 32's listings, `World.MaskedRuns`, 2,412 against
+   2,427 bytes, the same instructions in another order chosen by synthesized PGO, `$S/shapes32/probe*/mr-sse.asm`); a
+   JIT layout the generated text does not choose. Not built.
+
+**Proof.** WholeValueTests: Sync and Settle (a Vector2's `!=`, four rows a Vector256) against their `SimdMode.Off` twins
+bit for bit at every length to 70, 255, 1,000 and 1,021 rows, holes made by removals, three passes;
+`ASyncPassOfItsOwnMatchesTheMethod` runs both through the entry point (the dispatch, under every width setting in the
+gate); the schedule lines (Sync's "whole runs Vector512 or rows compared in Vector256", Same's unchanged).
+`TheEmittedLoopsSpreadEachRowOverItsLanes` (item 1). GeneratorTests: `AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob`
+(a Vector4's and a Vector2's `!=` take the row test: its `Vectorizes`, the Vector512 guard, the test, the block and
+`__Block`; `==` and a `!=` beside another condition keep shape 32's text), `AnEmittedFlatLoopReadsItsSpreadBeforeTheLoop`.
+Mutations the tests catch: `EqualsAll` as `EqualsAny` (142 failures with `DOTNET_EnableAVX512=0`); item 2's test
+inverted (138, before it was reverted).
+
+**A/B** of item 3 (`ab10/` with AVX2 and at 256 bits, `ab11/` at the default widths and under SSE4.1, after the
+Vector512 guard; three rounds alternating order; base3; the bar max(3 %, base's spread)):
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|---|---|
+| SyncGenerated, 1,000 | level (+3.0 / -2.1 / +1.7) | faster, -23.2 / -19.2 / -26.2 | level | faster, -28.9 / -27.5 / -26.6 |
+| SyncGenerated, 100,000 | level | faster, -11.0 / -14.0 / -4.7 | level | level (-7.3 / -13.9 / -13.3, spread 15.9) |
+| SyncHolesGenerated, 1,000 | level | faster, -52.2 / -52.6 / -52.5 | level | faster, -56.9 / -54.3 / -57.1 |
+| SyncHolesGenerated, 100,000 | level | faster, -24.3 / -28.6 / -28.2 | level | faster, -29.3 / -34.9 / -37.7 |
+| MirrorGenerated, 1,000 | level (-7.0 / -1.2 / +2.1) | level (+2.1 / -1.8 / +3.1) | level | level (+8.5 / +4.3 / +5.5, spread 7.6) |
+| MirrorGenerated, 100,000 | level | level | level | level |
+| the *Scalar twins | level | level | level | level |
+
+No row slower by the rule, every row 0 B. To watch: MirrorGenerated at 1,000 rows at 256 bits, +4.3 to +8.5 in each
+round, within base's spread of 7.6: its rows change every pass, so the run is two tests and two blocks (256, then 512).
+
+**A/B** of item 1 (`ab-item1/`: base-tree, 463458dd, against `item1`, 3d6e5741; WholeValueBenchmark's Recompute*,
+Grow*, Respawn*; three rounds at the default widths and with AVX2, two at 256 bits, three under SSE4.1): every row level
+and 0 B but two under SSE4.1, RecomputeGenerated and RecomputeHolesGenerated at 100,000 rows (+15.0 / +13.0 / +5.4 and
++9.2 / +6.5 / +5.5). Under SSE4.1 the change does nothing: `Lane128.LoadRows` takes no index vector, the spread local is
+`default`, and the Tier1 code of both runners is the same, byte for byte (`probe6/asm/`: `ForEachBatchRuns` 1,882 bytes,
+`MaskedRuns` 2,380, only the relocations differ). A rerun of Recompute* alone (`ab-item1b/`, three rounds) had them
+level both ways (+10.3 / +2.9 / -6.9, spread 18.9; -4.4 / +12.7 / +3.1): rows of 100,000 bound by memory, which moved
+with the machine's load while the gate ran beside the first rounds.
+
+**Gate** (`gate/`, on 9b7bbf00): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,287 passed and 17
+skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
+`DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,979-3,015 passed each, none failed; `inlining.sh` of
+WholeValue at the four settings: every generated job inlined, base's report (`__Block` is NoInlining by design, a call per block); `agents.sh --check`.
+
+**Not built here, with their causes (shape 34):**
+
+- *The skip in the lane kernel's step, and the emitted loops' `Code.Skip` on rows that often pass* (item 2): a test a
+  vector is a branch on data, which pays where rows rarely pass (ChangeTracking's sparse writes, Sync) and costs up to
+  4x where they pass at random (Turn under SSE4.1); the pass rate is not in the code. Shape 32's emitted-loop skip makes
+  the same trade and was measured only on rows that never pass (Sync) and on Turn's, where the lane kernel's step, not
+  the emitted loop, runs. What would build it: a statement of the pass rate in the code (an attribute or a hint on the
+  condition, a public API: the owner's, `docs/owner-review.md`), or item 3's blocks in the walk: a test, and from a
+  vector that passes a block of vectors untested, doubling while the next test passes (Mirror's rows, which always
+  pass, came level that way with two tests a run). That is in reach and the next shape's first item: the walk's loop
+  is Core's (`LaneKernel.Walk` and the runners' inlined walks), so the blocks are a second loop around the step in
+  Core, the step itself unchanged, measured on Turn (random), ChangeTracking (rare) and Respawn-like rows.
+- *Rows that change now and then among equal ones under the row test* (item 3): no benchmark has them; a changed row
+  there costs at most `RowTestBlock` (256) rows of the method. A row of that shape would tell whether a smaller first
+  block pays.
+- *A fused group's rows below AVX-512*: a fused group keeps the masked job, its rows stepped by ref inside Execute
+  (`SteppedRows`, shape 32: 5-9 % slower than the per-row runner at 1,000 rows with AVX2); item 3's listings show the
+  same loop placed across a 64-byte line inside Execute and at a method's start in `__Block`, so a fused group's rows
+  could take a `__Block` too. No benchmark fuses a vector type's equality with another pass, so nothing measures it.
+- Carried, unchanged: TurnHoles under SSE4.1 (the masked runner's block order, a JIT layout); Show and Reach (a row a
+  vector: the method's predicted branch won); masks combined over interleaved fields (`korw`, port 5 bound); the
+  variable blends on a decision machine (Skylake / Ice Lake, Zen); `kandw` / `korw` once per select (a JIT lowering);
+  the 256-bit ballot of a k mask (a JIT limit); ARM64's `tbl` form (owner-m4).
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
