@@ -498,6 +498,7 @@ public sealed partial class SystemGenerator
         if (LaneStepOf(simd) is { Interleaves: false }) return "global::System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated";
         // a component of several fields runs where Interleaved has a width (LaneKernel.RunInterleaved's), as the emitted loops
         var widths = new List<string>();
+        if (simd.Flat is { Selected512: true }) return $"{Avx512} && {Vector512}.IsHardwareAccelerated"; // masked stores alone
         if (simd.Flat != null) widths.Add($"{Vector}.IsHardwareAccelerated");
         if (simd.FlatOnly) return widths[0];
         if (simd.Wide == null || simd.Wide512) widths.Add(Wide(Hardware(simd), simd.Wide == null ? null : ""));
@@ -660,7 +661,14 @@ public sealed partial class SystemGenerator
             // the vector's rows tested on the word's bits: a mask local would leave its k register for a vector
             // (vpmovm2d, then vptestmd for the test), the lesson of shape 4
             if (masked) loop.Append($"    if (((pass >> (int)(i >> {Log2(flat.Fields)})) & {(count > flat.Fields ? (1 << (count / flat.Fields)) - 1 : 1)}) == 0) continue; // the vector's row{(count > flat.Fields ? "s" : "")}\n");
-            if (masked && count > flat.Fields)
+            if (masked && flat.Selected512)
+            {
+                // the masked stores' masks anded with the word's rows' lanes: a row that does not pass is not written
+                string mask = $"global::EasyEcs.Interleaved.RowLanes32In512(pass, i, {flat.Fields}, __rb)";
+                if (simd.Lane != "int") mask = $"{Kernel.V}.As<int, {simd.Lane}>({mask})";
+                stores = stores.Replace("global::EasyEcs.Interleaved.StoreSelected(", $"global::EasyEcs.Interleaved.StoreSelected({mask} & ");
+            }
+            else if (masked && count > flat.Fields)
             {
                 // several rows a vector: each store kept against the column's value under their lane mask, built in the
                 // select so the compare stays a mask register (vpcmpeqd k1, then vpblendmd {k1})
@@ -676,6 +684,9 @@ public sealed partial class SystemGenerator
         }
         string guard = $"{Kernel.V}.IsHardwareAccelerated && lanes - i >= {Kernel.V}<{simd.Lane}>.Count * {flat.Fields}";
         int size = simd.Size; // the lane's bytes: Vector512 holds 64 / size lanes, Vector<T> at most 32 / size
+        // stores under a mask (shape 32): AVX-512's alone
+        if (flat.Selected512)
+            return [new("Flat512", Avx512 + " && " + guard.Replace(Kernel.V, Vector512), Text(Vector512, 64 / size).Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512"))];
         return
         [
             new("Flat512", guard.Replace(Kernel.V, Vector512), Text(Vector512, 64 / size).Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512")),

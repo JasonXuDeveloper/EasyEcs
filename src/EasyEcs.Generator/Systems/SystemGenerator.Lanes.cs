@@ -132,6 +132,7 @@ public sealed partial class SystemGenerator
         int size = simd.Size;
         // lanes of 1, 2 or 8 bytes (shape 8): the row loop of components of one field, no reduction
         if (size != 4 && (reduces || simd.Flat != null)) return null;
+        if (simd.Flat is { Selected512: true }) return null; // AVX-512's masked stores: the emitted Vector512 loop alone
         if (simd.Flat is { } flat)
             return !reduces && StepText(flat.Setup, flat.Body + flat.Stores, simd.Columns, uniforms, constants, null, optionals, true, 4, out bool trees) is { } text
                 && optionals.Count == 0 && WithVectors(new(text, flat.Fields, false, uniforms, constants), trees, flat.Setup, flat.Body + flat.Stores, simd) is { } flatStep ? Fits(flatStep) : null;

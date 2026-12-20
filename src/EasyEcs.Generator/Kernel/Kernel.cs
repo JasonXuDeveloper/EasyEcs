@@ -191,6 +191,13 @@ internal sealed partial class Kernel
     {
         /// <summary>The columns the flat loop writes without reading (<see cref="Code.Streamed"/>).</summary>
         public EquatableArray<int> Streamed { get; init; } = new([]);
+
+        /// <summary>
+        /// A whole value written under a condition, several rows a Vector512 (shape 32): every written column is stored
+        /// under its select's mask (<c>Interleaved.StoreSelected</c>, AVX-512's masked store), never loaded, and only the
+        /// Vector512 loop runs (SystemGenerator.FlatLoops); without AVX-512 the rows run the method.
+        /// </summary>
+        public bool Selected512 { get; init; }
     }
 
     /// <summary>
@@ -1319,10 +1326,12 @@ internal sealed partial class Kernel
         // A whole value written under a condition (shape 12: Respawn, Show) stays scalar: the select loads each row's
         // value and stores every row, where the method copies the passing rows only, and the copy is already a vector
         // move of the row (a 64-byte matrix is one or two of them). Where the row's condition is predicted (1,000 rows,
-        // the same each tick) the method ran 1.2-2.3x faster; a masked store would save the load and the unchanged rows
-        // at AVX-512 alone (vpmaskmovd, AVX2's, is microcoded on Zen 2 and 3).
+        // the same each tick) the method ran 1.2-2.3x faster. Where a Vector512 holds several rows (32 bytes or less a
+        // row) AVX-512's masked store writes the passing rows' lanes alone and loads nothing (shape 32: Respawn), the
+        // only width it runs (vpmaskmovd, AVX2's, is microcoded on Zen 2 and 3); a row a vector (Show's matrix) stores
+        // what the method copies, one row at a time, and the method's learned branch won at 1,000 rows.
         if (wholes is { Taken: true } && flat != null && flat.Body.Contains(".ConditionalSelect("))
-            throw new Unsupported(wholes.Why = "it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone");
+            flat = Selected512(flat, kernel._size) ?? throw new Unsupported(wholes.Why = "it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone");
         // A whole value copied and nothing computed (Snapshot) stays scalar too: the method's copy is the row's vector moves
         // already, so the flat loop only adds its own (SSE4.1 at 1,000 rows 1.26x slower, level elsewhere).
         if (wholes is { Taken: true } && flat != null && WholeCopy.IsMatch(flat.Body))
@@ -1383,6 +1392,46 @@ internal sealed partial class Kernel
         if (root is IBlockOperation b && b.Operations.Any(o => o != last && o is not (IEmptyOperation or IVariableDeclarationGroupOperation))) return null;
         return last;
     }
+
+    /// <summary>
+    /// <paramref name="flat"/> with each written column stored under its select (<see cref="FlatCode.Selected512"/>), or
+    /// null: rows of <paramref name="size"/>-byte lanes that fill less than a Vector512 (several rows a vector), and each
+    /// written column's lane loaded, assigned once as <c>c = Select(m, x, c)</c> (m and x not reading it) and stored,
+    /// nothing else reading it. The load and the select go; the store is <c>Interleaved.StoreSelected(m, x, ref e, i)</c>.
+    /// </summary>
+    private static FlatCode? Selected512(FlatCode flat, int size)
+    {
+        if (flat.Fields * size >= 64 || size is not (4 or 8)) return null;
+        string body = flat.Body, stores = flat.Stores;
+        foreach (System.Text.RegularExpressions.Match store in FlatStoreLine.Matches(flat.Stores))
+        {
+            string lane = store.Groups[1].Value, column = store.Groups[2].Value;
+            var load = System.Text.RegularExpressions.Regex.Match(body, $@"(?m)^var {lane} = {System.Text.RegularExpressions.Regex.Escape(V)}\.LoadUnsafe\(ref {column}, \(nuint\)i\);
+");
+            var select = System.Text.RegularExpressions.Regex.Match(body, $@"(?m)^{lane} = {System.Text.RegularExpressions.Regex.Escape(ConditionalSelect)}([^
+]*), {lane}\);
+");
+            if (!load.Success || !select.Success) return null;
+            // the select's mask and value: its arguments but the last, split at the top-level comma
+            string args = select.Groups[1].Value;
+            int depth = 0, comma = -1;
+            for (int k = 0; k < args.Length && comma < 0; k++)
+                if (args[k] is '(' or '<') depth++;
+                else if (args[k] is ')' or '>') depth--;
+                else if (args[k] == ',' && depth == 0) comma = k;
+            if (comma < 0) return null;
+            string mask = args.Substring(0, comma), value = args.Substring(comma + 2);
+            if (Generator.Code.Word(args, lane) >= 0) return null;
+            string rest = body.Remove(select.Index, select.Length).Remove(load.Index, load.Length);
+            if (Generator.Code.Word(rest, lane) >= 0 || select.Index < load.Index) return null; // read elsewhere
+            body = rest;
+            stores = stores.Replace(store.Value, $"global::EasyEcs.Interleaved.StoreSelected({mask}, {value}, ref {column}, (nuint)i);");
+        }
+        return stores == flat.Stores ? null : flat with { Body = body, Stores = stores, Streamed = new([]), Selected512 = true };
+    }
+
+    /// <summary>A flat loop's store of a column: the value and the column's ref.</summary>
+    private static readonly System.Text.RegularExpressions.Regex FlatStoreLine = new(System.Text.RegularExpressions.Regex.Escape(V) + @"\.StoreUnsafe\((__c\d+_0), ref (e\d+), \(nuint\)i\);");
 
     /// <summary>The line of <paramref name="setup"/> declaring <paramref name="name"/>, or an empty string.</summary>
     private static string SetupLine(string setup, string name) =>
