@@ -188,8 +188,10 @@ public class WholeValueTests
         // a whole value only copied: the method's struct copy is already vector moves
         Assert.That(Of("Snapshot"), Does.Contain(": scalar (").And.Contain("only copies whole values"), all);
         // a whole value written under a condition: the method copies the passing rows alone
-        foreach (var name in new[] { "Respawn", "Show", "Reach" })
+        foreach (var name in new[] { "Show", "Reach" })
             Assert.That(Of(name), Does.Contain(": scalar (").And.Contain("writes a whole value under a condition"), all);
+        // the same of two rows a Vector512 (32 bytes a row): stored under the select's mask, AVX-512's alone (shape 32)
+        Assert.That(Of("Respawn"), Does.Contain(": vector (Vector512 only: AVX-512's masked stores)").And.Contain("flat").And.Contain("masked words vector"), all);
         // a statement on a Vector3 of the whole value is three lanes at once: no flat loop, and the reason says why
         Assert.That(Of("Stride"), Does.Contain("scalar (component Span6 has 6 fields").And.Contain("every statement on one lane of each whole value"), all);
         // a Vector4's == / != is the and of its fields' equalities / the or of their inequalities (shape 32)
@@ -276,6 +278,45 @@ public class WholeValueTests
                         Assert.That(mask[j], Is.EqualTo((word >> ((lane + j) / n) & 1) != 0 ? -1 : 0), $"{n} lanes a row, lane {lane + j}");
                 }
             }
+        }
+    }
+
+    [Test]
+    public void StoreSelectedWritesTheMasksLanesAlone()
+    {
+        if (!System.Runtime.Intrinsics.X86.Avx512F.IsSupported) Assert.Ignore("AVX-512 only");
+        Check<int>(k => k * 7 - 3);
+        Check<float>(k => k * 0.5f - 9);
+        Check<long>(k => (long)k << 40);
+        Check<double>(k => k / 3.0);
+
+        static void Check<T>(Func<int, T> of) where T : unmanaged
+        {
+            var random = new Random(typeof(T).Name.Length);
+            for (int round = 0; round < 64; round++)
+            {
+                int count = Vector512<T>.Count, at = random.Next(4);
+                var memory = Enumerable.Range(0, count + 8).Select(k => of(-k - 1)).ToArray();
+                var before = (T[])memory.Clone();
+                var value = Vector512.Create(Enumerable.Range(0, count).Select(of).ToArray());
+                var lanes = Enumerable.Range(0, count).Select(_ => random.Next(2) == 1).ToArray();
+                // all bits set where the lane is stored, a sign bit alone in some lanes too, as a comparison's or not
+                var mask = Vector512.Create(Enumerable.Range(0, count).Select(k => Bits<T>(lanes[k] ? (k % 3 == 0 ? -1L : long.MinValue) : k % 5)).ToArray());
+                Interleaved.StoreSelected(mask, value, ref memory[0], (nuint)at);
+                for (int k = 0; k < memory.Length; k++)
+                {
+                    int lane = k - at;
+                    T expected = lane >= 0 && lane < count && lanes[lane] ? value[lane] : before[k];
+                    Assert.That(memory[k], Is.EqualTo(expected), $"{typeof(T).Name}, round {round}, element {k}");
+                }
+            }
+        }
+
+        static T Bits<T>(long bits) where T : unmanaged
+        {
+            if (System.Runtime.CompilerServices.Unsafe.SizeOf<T>() == 8) return System.Runtime.CompilerServices.Unsafe.As<long, T>(ref bits);
+            int narrow = bits == long.MinValue ? int.MinValue : (int)bits;
+            return System.Runtime.CompilerServices.Unsafe.As<int, T>(ref narrow);
         }
     }
 
