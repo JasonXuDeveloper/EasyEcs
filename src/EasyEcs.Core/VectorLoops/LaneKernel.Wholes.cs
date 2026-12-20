@@ -139,17 +139,30 @@ public static partial class Interleaved
     /// <summary>
     /// The lanes from lane <paramref name="lane"/> of a flat loop of <paramref name="n"/> lanes per row, each its row's
     /// value in a column of one value per row (<see cref="ILane{TSelf,T}.LoadRows"/>): the emitted Vector&lt;T&gt; loop's.
+    /// <paramref name="spread"/> is <see cref="Spread{T}"/> of <paramref name="n"/>, which the loop reads before it: read
+    /// here, the JIT loaded the constant from memory every vector (lane-kernel.md, "Shape 33").
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector<T> Rows<T>(ref T at, nint lane, int n) where T : unmanaged =>
-        Vector<T>.Count == Vector512<T>.Count ? RowsIn512(ref at, lane, n).AsVector()
-        : Vector<T>.Count == Vector256<T>.Count ? Lane256<T>.LoadRows(ref at, lane, n, Lane256<T>.Spread(n)).V.AsVector()
+    public static Vector<T> Rows<T>(ref T at, nint lane, int n, Vector<T> spread) where T : unmanaged =>
+        Vector<T>.Count == Vector512<T>.Count ? RowsIn512(ref at, lane, n, spread.AsVector512()).AsVector()
+        : Vector<T>.Count == Vector256<T>.Count ? Lane256<T>.LoadRows(ref at, lane, n, Unsafe.BitCast<Vector256<T>, Lane256<T>>(spread.AsVector256())).V.AsVector()
         : Lane128<T>.LoadRows(ref at, lane, n, default).V.AsVector();
 
-    /// <summary><see cref="Rows{T}"/> of the emitted Vector512 loop.</summary>
+    /// <summary>The index vector <see cref="Rows{T}"/> takes for <paramref name="n"/> lanes per row (lane j: j / n), at Vector&lt;T&gt;'s width.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector512<T> RowsIn512<T>(ref T at, nint lane, int n) where T : unmanaged =>
-        Lane512<T>.LoadRows(ref at, lane, n, Lane512<T>.Spread(n)).V;
+    public static Vector<T> Spread<T>(int n) where T : unmanaged =>
+        Vector<T>.Count == Vector512<T>.Count ? Lane512<T>.Spread(n).V.AsVector()
+        : Vector<T>.Count == Vector256<T>.Count ? Lane256<T>.Spread(n).V.AsVector()
+        : default; // Lane128's forms take no index vector
+
+    /// <summary><see cref="Rows{T}"/> of the emitted Vector512 loop, <paramref name="spread"/> <see cref="SpreadIn512{T}"/> of <paramref name="n"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<T> RowsIn512<T>(ref T at, nint lane, int n, Vector512<T> spread) where T : unmanaged =>
+        Lane512<T>.LoadRows(ref at, lane, n, Unsafe.BitCast<Vector512<T>, Lane512<T>>(spread)).V;
+
+    /// <summary>The index vector <see cref="RowsIn512{T}"/> takes for <paramref name="n"/> lanes per row (lane j: j / n).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<T> SpreadIn512<T>(int n) where T : unmanaged => Lane512<T>.Spread(n).V;
 
     /// <summary>
     /// The lane mask of a masked word's rows from lane <paramref name="lane"/> of a flat loop of <paramref name="n"/> lanes

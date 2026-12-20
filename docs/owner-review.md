@@ -452,3 +452,19 @@ reading of exactly 672 B (or 336 B) is recognized without another investigation.
 What would change the verdict: BDN waiting for finalizers after its second collection, or a supported option to block
 them, upstream; or the one-offs landing on the site's published rows (a class whose GC-stats run has fewer than 672
 operations would show 1 B or more an op).
+
+## The lane kernel's skip, by a hint of the pass rate: not built (feat-lane-shapes-33, 2026-12-20)
+
+**Proposed by** shape 33 (lane-kernel.md, "Shape 33", item 2): a step whose every write is under one comparison leaves
+the vector when no lane passes (`if (LI.AllGreaterThan(x, y)) continue;`), as the emitted loops' `Code.Skip` does. It was
+built and measured: ChangeTracking's sparse writes 15-30 % faster, but Turn, whose rows pass at random, 23-397 % slower
+(a mispredicted branch a vector; under SSE4.1 a vector is one row).
+
+**Why not.** Whether the skip pays depends on how often rows pass, which the code does not say, and a slower common case
+is not worth a faster rare one. A hint would say it: an attribute on the method or the condition (for example
+`[ForEach(RarelyPasses = true)]`, or a call such as `Rarely(cond)` the generator reads), a public API, so the owner's
+call. Reverted; the code is kept in the shape's scratch (`item2-reverted/`) for a rebuild.
+
+What would change the verdict: the owner approving such a hint (then the skip ships under it, and the emitted loops'
+`Code.Skip` moves under it too, since it makes the same trade); or the self-tuning form shape 34 builds first (item 3's
+blocks in the walk: a test, then vectors untested while they keep passing) measured level on Turn.

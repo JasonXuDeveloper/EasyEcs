@@ -603,6 +603,7 @@ public sealed partial class SystemGenerator
         var (body, stores) = Kernel.Streaming(flat != null ? flat.Body : simd.Body, flat != null ? flat.Stores : simd.Stores, simd.Columns, streamed);
         var loop = new StringBuilder();
         foreach (var line in (flat != null ? flat.Setup : simd.Setup).Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
+        if (flat != null) body = HoistSpreads(body, simd, loop);
         string vectorBytes = $"{Kernel.V}<byte>.Count";
         if (flat != null)
         {
@@ -665,6 +666,7 @@ public sealed partial class SystemGenerator
             string lanes = $"{Kernel.V}<{simd.Lane}>.Count";
             string chunk = $"{lanes} * {flat.Fields}"; // whole vectors of whole rows
             foreach (var line in flat.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
+            string body = HoistSpreads(flat.Body, simd, loop);
             if (masked && count > flat.Fields) loop.Append($"var __rb = global::EasyEcs.Interleaved.RowBits32In512({flat.Fields});\n");
             loop.Append($"for (nint end = lanes - (lanes - i) % ({chunk}); i < end; i += {lanes})\n{{\n");
             string stores = flat.Stores;
@@ -686,7 +688,7 @@ public sealed partial class SystemGenerator
                 if (simd.Lane != "int") mask = $"{Kernel.V}.As<int, {simd.Lane}>({mask})";
                 stores = FlatStore.Replace(stores, m => $"{Kernel.V}.StoreUnsafe({Kernel.V}.ConditionalSelect({mask}, {m.Groups[1].Value}, {Kernel.V}.LoadUnsafe(ref {m.Groups[2].Value}, (nuint)i)), ref {m.Groups[2].Value}, (nuint)i);");
             }
-            foreach (var line in (flat.Body + stores).Split('\n')) if (line.Length > 0) loop.Append("    ").Append(line).Append('\n');
+            foreach (var line in (body + stores).Split('\n')) if (line.Length > 0) loop.Append("    ").Append(line).Append('\n');
             loop.Append("}\n");
             // (a masked loop's body runs under a continue: its constants stay setup locals, which the JIT hoists)
             if (!masked) Constants(loop);
@@ -705,6 +707,27 @@ public sealed partial class SystemGenerator
                 Kernel.Selects(Text(Vector, 32 / size)).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
         ];
     }
+
+    /// <summary>
+    /// A flat loop's row values spread over their lanes (<c>Interleaved.Rows</c>) with their index vector a local declared
+    /// into <paramref name="before"/>, the loop's setup: read inside the call, the JIT loaded the constant from memory every
+    /// vector (Respawn's Vector512 loop: <c>vmovups zmm3, [RWD00]</c> beside a hoisted copy it left unused;
+    /// lane-kernel.md, "Shape 33"). One local per column, of the column's lanes.
+    /// </summary>
+    private static string HoistSpreads(string body, Kernel.Code simd, StringBuilder before)
+    {
+        var declared = new HashSet<string>();
+        return RowsCall.Replace(body, m =>
+        {
+            string name = "__sp" + m.Groups[2].Value;
+            if (declared.Add(name))
+                before.Append($"var {name} = global::EasyEcs.Interleaved.Spread{Kernel.LanesForm}<{simd.Columns[int.Parse(m.Groups[2].Value) - 1]}>({m.Groups[3].Value});\n");
+            return $"{m.Groups[1].Value}, {name})";
+        });
+    }
+
+    /// <summary>A flat loop's load of a row's value spread over its lanes, its arguments before the index vector.</summary>
+    private static readonly Regex RowsCall = new(@"(global::EasyEcs\.Interleaved\.Rows" + Regex.Escape(Kernel.LanesForm) + @"\(ref e(\d+), i, (\d+))\)");
 
     /// <summary>
     /// Whether the masked words of <paramref name="simd"/>'s job carry its reductions' lanes from word to word (shape 31):

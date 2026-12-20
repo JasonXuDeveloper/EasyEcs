@@ -271,6 +271,10 @@ internal sealed partial class Kernel
             throw new Unsupported($"'{Text(b)}' compares every field, which a loop of one field at a time does not hold");
         _equality = true;
         bool equals = b.OperatorKind == BinaryOperatorKind.Equals;
+        // a != of two columns that are each the whole vector, its lanes floats: the rows compared as they lie (Code.RowTest)
+        if (!equals && WholeColumn(b.LeftOperand, paths.Length) is { } left && WholeColumn(b.RightOperand, paths.Length) is { } right
+            && paths.Length is 2 or 4 && paths.All(f => f[f.Length - 1].Type.SpecialType == SpecialType.System_Single))
+            _rowTest = (b, left, right, paths.Length);
         var lanes = Enumerable.Range(0, paths.Length).Select(f =>
         {
             string eq = Compare("Equals", l[f]!, r[f]!, paths[f][paths[f].Length - 1].Type);
@@ -278,6 +282,14 @@ internal sealed partial class Kernel
         });
         return $"({string.Join(equals ? " & " : " | ", lanes)})";
     }
+
+    /// <summary>
+    /// The column of a component read whole as a vector of <paramref name="lanes"/> lanes (<c>facing.Value</c>, the
+    /// component's one field), or null.
+    /// </summary>
+    private int? WholeColumn(IOperation op, int lanes) =>
+        op is IFieldReferenceOperation { Instance: IParameterReferenceOperation { Parameter: var p } } && _components.TryGetValue(p, out var c)
+            && c.Fields.Length == lanes ? c.Index : null;
 
     /// <summary>The static functions of System.Numerics' vectors that act on each lane alone; the others name their reason.</summary>
     private string?[] VectorCall(IInvocationOperation call, IFieldSymbol[][] paths)

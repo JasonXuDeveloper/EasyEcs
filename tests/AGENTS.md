@@ -414,7 +414,8 @@ VectorLoops/SwitchLoopTests.cs      switch expressions, switch statements and pa
 VectorLoops/WholeValueTests.cs      whole values of 16, 32 and 64 bytes as one lane per field (lane-kernel.md, "Shape 12"):
                                     flat loops of 8 and 16 lanes per row over int, float and double fields, a row's
                                     component of one field spread over its lanes (LoadRows), the copies and the writes
-                                    under a condition that stay scalar (and their reasons), against the methods row by row
+                                    under a condition that stay scalar (and their reasons), a Vector2's and a Vector4's !=
+                                    (the rows compared as they lie below AVX-512), against the methods row by row
                                     bit for bit at every length to 70, 255, 1,000 and 1,021 rows, masked words too;
                                     ILane.LoadRows against each row's value at every n, width and lane type
 ```
