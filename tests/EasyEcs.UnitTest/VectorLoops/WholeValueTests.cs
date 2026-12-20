@@ -40,6 +40,10 @@ public struct Facing4 : IComponent { public Vector4 Value; }
 public struct Facing4Sent : IComponent { public Vector4 Value; }
 public struct Changed4 : IComponent { public int Value; }
 public struct Fade16 : IComponent { public float Value; }
+public struct Spin4 : IComponent { public Vector4 Value; }
+public struct Spin4Goal : IComponent { public Vector4 Value; }
+public struct Sway2 : IComponent { public Vector2 Value; }
+public struct Sway2Step : IComponent { public Vector2 Value; }
 
 /// <summary>
 /// Whole values as one lane per field (lane-kernel.md, "Shape 12"): a component of 5 to 16 lanes of one type walked as
@@ -97,6 +101,8 @@ public ref struct WholeValueSystem
         last.Value.M31 *= f.Value; last.Value.M32 *= f.Value; last.Value.M33 *= f.Value; last.Value.M34 *= f.Value;
         last.Value.M41 *= f.Value; last.Value.M42 *= f.Value; last.Value.M43 *= f.Value; last.Value.M44 *= f.Value;
     }
+    [ForEach] static void Turn(ref Spin4 spin, in Spin4Goal goal, in Fade16 w) { if (w.Value > 0.5f) spin.Value = goal.Value; }
+    [ForEach] static void Drift(ref Sway2 d, in Sway2Step step, in Fade16 w) => d.Value += step.Value * w.Value;
 }
 
 /// <summary>The same methods row by row (SimdMode.Off).</summary>
@@ -151,6 +157,8 @@ public ref struct WholeValueRows
         last.Value.M31 *= f.Value; last.Value.M32 *= f.Value; last.Value.M33 *= f.Value; last.Value.M34 *= f.Value;
         last.Value.M41 *= f.Value; last.Value.M42 *= f.Value; last.Value.M43 *= f.Value; last.Value.M44 *= f.Value;
     }
+    [ForEach(SimdMode = SimdMode.Off)] static void Turn(ref Spin4 spin, in Spin4Goal goal, in Fade16 w) { if (w.Value > 0.5f) spin.Value = goal.Value; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Drift(ref Sway2 d, in Sway2Step step, in Fade16 w) => d.Value += step.Value * w.Value;
 }
 
 /// <summary>
@@ -170,7 +178,7 @@ public class WholeValueTests
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
         string all = string.Join("\n", loops);
         string Of(string name) => loops.Single(l => l.StartsWith(name + ":"));
-        Assert.That(loops, Has.Length.EqualTo(11), all);
+        Assert.That(loops, Has.Length.EqualTo(13), all);
         // arithmetic on each lane of a whole value, beside a row's value too: a flat loop, its masked words too (shape
         // 30: 8 lanes a row, two rows a Vector512 of 4-byte lanes; 16 lanes, one; 8 of 8 bytes, one)
         foreach (var name in new[] { "Recompute", "Grow", "Pull", "Fade" })
@@ -187,6 +195,10 @@ public class WholeValueTests
         // a Vector4's == / != is the and of its fields' equalities / the or of their inequalities (shape 32)
         foreach (var name in new[] { "Sync", "Same" })
             Assert.That(Of(name), Does.Contain(": vector (").And.Contain("masked words vector"), all);
+        // a flat loop of 2 or 4 fields beside a row's value of one field spread over the row's lanes (shape 32): its
+        // whole runs the flat lane kernel, its masked words the interleaved loops
+        foreach (var name in new[] { "Turn", "Drift" })
+            Assert.That(Of(name), Does.Contain(": vector (").And.Contain("flat").And.Contain("lane kernel").And.Contain("masked words vector"), all);
     }
 
     [TestCaseSource(nameof(Lengths))]
@@ -302,6 +314,10 @@ public class WholeValueTests
             var facing = new Vector4(KernelTests.NextFloat(random, i), KernelTests.NextFloat(random, i + 1), KernelTests.NextFloat(random, i + 2), KernelTests.NextFloat(random, i + 3));
             var sent = (i % 4) switch { 0 => facing, 1 => facing with { Z = facing.Z + 1 }, 2 => facing with { X = facing.X == 0 ? -facing.X : facing.X }, _ => new Vector4(KernelTests.NextFloat(random, i + 4)) };
             e.Set(new Facing4 { Value = facing }, new Facing4Sent { Value = sent }, new Changed4 { Value = random.Next(2) }, new Fade16 { Value = KernelTests.NextFloat(random, i + 5) });
+            e.Set(new Spin4 { Value = new Vector4(KernelTests.NextFloat(random, i + 6), KernelTests.NextFloat(random, i + 7), KernelTests.NextFloat(random, i + 8), KernelTests.NextFloat(random, i + 9)) },
+                new Spin4Goal { Value = new Vector4(KernelTests.NextFloat(random, i + 10), KernelTests.NextFloat(random, i + 11), KernelTests.NextFloat(random, i + 12), KernelTests.NextFloat(random, i + 13)) },
+                new Sway2 { Value = new Vector2(KernelTests.NextFloat(random, i + 14), KernelTests.NextFloat(random, i + 15)) },
+                new Sway2Step { Value = new Vector2(KernelTests.NextFloat(random, i + 16), KernelTests.NextFloat(random, i + 17)) });
             // a component the methods read removed in place leaves its row out: the table's words of rows are masked (its
             // presence bits; a disabled component moves its row to the table of its Disabled<T> tag, where no row passes)
             if (holes is 1 or 2 && (holes == 1 ? i % 3 == 1 : i / 2 % 3 == 1))
@@ -376,7 +392,7 @@ public class WholeValueTests
         void Add<T>(in T value) where T : unmanaged
         {
             var bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value));
-            if (typeof(T) == typeof(Mat16) || typeof(T) == typeof(Oct8) || typeof(T) == typeof(Hex6) || typeof(T) == typeof(Vector4))
+            if (typeof(T) == typeof(Mat16) || typeof(T) == typeof(Oct8) || typeof(T) == typeof(Hex6) || typeof(T) == typeof(Vector4) || typeof(T) == typeof(Vector2))
                 foreach (var f in MemoryMarshal.Cast<byte, float>(bytes)) text.Append(float.IsNaN(f) ? "NaN" : BitConverter.SingleToInt32Bits(f).ToString()).Append(',');
             else if (typeof(T) == typeof(Dbl8))
                 foreach (var d in MemoryMarshal.Cast<byte, double>(bytes)) text.Append(double.IsNaN(d) ? "NaN" : BitConverter.DoubleToInt64Bits(d).ToString()).Append(',');
@@ -390,6 +406,8 @@ public class WholeValueTests
         Add(e.Read<Wide8>().Value);
         Add(e.Read<Facing4Sent>().Value);
         Add(e.Read<Changed4>().Value);
+        Add(e.Read<Spin4>().Value);
+        Add(e.Read<Sway2>().Value);
         return text.ToString();
     }
 }

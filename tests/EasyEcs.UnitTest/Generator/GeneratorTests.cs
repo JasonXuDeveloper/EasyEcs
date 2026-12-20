@@ -624,7 +624,8 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { t.A += u.B; t.B += u.A; }", false)]          // field A from B
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t.A += u.A;", false)]                      // B left alone
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { float d = u.A; t.A += d; t.B += u.B; }", false)] // a local
-    [TestCase("[ForEach] static void A(ref Two t, in F f) { t.A += f.V; t.B += f.V; }", false)]            // one field and two
+    [TestCase("[ForEach] static void A(ref Two t, in F f) { t.A += f.V; t.B += f.V; }", true)]             // one field spread over two (shape 32)
+    [TestCase("[ForEach] static void A(ref Two t, ref F f) { t.A += f.V; t.B += f.V; f.V = 0; }", false)]  // one field spread, written
     [TestCase("[ForEach] static void A(ref Mixed m) { m.A += 1; m.B += 1; }", false)]                       // float and int
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.A + u.A, B = t.B + u.B };", true)] // whole, field by field
     [TestCase("[ForEach] static void A(ref Duo t, in Duet u) => t = new Duo(t.A + u.A, t.B + u.B);", true)]               // a record's constructor
