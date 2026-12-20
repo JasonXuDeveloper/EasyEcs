@@ -1464,7 +1464,8 @@ public class GeneratorTests
             Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
                 .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
         // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
-        Assert.That(a, Does.Contain("if (__m4 == __V512_int.Zero) continue;").And.Not.Contain("if (__m4 == __Vec_int.Zero) continue;"), a);
+        Assert.That(a, Does.Contain("if (__m4 == __V512_int.Zero) continue;").And.Not.Contain("if (__m4 == __Vec_int.Zero) continue;")
+            .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
         Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
     }
 
