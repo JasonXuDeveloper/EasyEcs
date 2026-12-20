@@ -318,7 +318,7 @@ public sealed partial class SystemGenerator
         if (masked && FoldsWords(simd)) text = CarriedWords(text, simd.Fold, Carried(simd));
         var loops = new List<Loop>();
         if (simd.Wide == null || simd.Wide512) loops.Add(new("Loop512", Wide(guard, simd.Wide), Wide(text, simd.Wide)));
-        if (simd.Wide == null || simd.Wide128) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
+        if ((simd.Wide == null || simd.Wide128) && !(simd.Whole512 && !masked)) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
         if (simd.Wide != null && simd.Wide256) loops.Add(new("Loop256", Narrow256(guard, simd.Wide, simd.Wide512), Narrow256(text, simd.Wide, simd.Wide512)));
         if (simd.VectorTail) loops.Add(TailLoop(simd, components, masked, split));
         return loops;

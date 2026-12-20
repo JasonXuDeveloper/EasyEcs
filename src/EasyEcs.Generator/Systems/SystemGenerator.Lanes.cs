@@ -99,6 +99,7 @@ public sealed partial class SystemGenerator
         // one blend a leaf where the emitted loop combines the masks on another port (korw) and selects once
         // (ParallelSystemsBenchmark's MoveBodies: 49 instructions against 55, llvm-mca 25.1 cycles a vector against 21.2)
         if (simd is { LoopsKept: true }) return null; // a fused group's walks past the runner's budget (WithSharedWalks)
+        if (simd is { Whole512: true }) return null; // whole runs at 512 bits alone: the emitted loops' widths (Kernel.Code.Whole512)
         if (simd is not { Interleaves: true, Flat: null }) return Unused(LaneStepOfRows(simd));
         if (simd.Size is not (4 or 8)) return null; // 8-byte fields (shape 9): Tables64's index vectors as the walk's constants
         return Unused(LaneStepOfRows(simd)) is { SumsFloats: false, Vectors: null } step ? step with { Interleaves = true } : null;
