@@ -3705,7 +3705,7 @@ No row slower, every row 0 B. RecomputeHolesGenerated at 1,000 rows runs in 0.38
 `Scalar` twin's rows stay 2.3-3.3 us); at 100,000 rows the three 32-byte columns stream from memory and the form
 moves nothing but under SSE4.1.
 
-**Gate** (`gate/`, on the head): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,127 passed and 17
+**Gate** (`gate/`, on 8ea927d5, the head's code): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,127 passed and 17
 skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
 `DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,830-2,865 passed each, none failed; `inlining.sh`
 of WholeValue (21), InlineArray (7) and Kernel (114) at the four settings: every generated job inlined but Kernel's four
@@ -3736,6 +3736,102 @@ without the listing, ran clean (`crash.sh`), and every test setting passed: reco
 - *Stores skipped where no lane passes* (Sync): a Vector4's `!=` as the or of its lanes' compares (shape 12's first
   form) with the stores under `if (mask != 0)`; in steady state no row changes, so the loop is two loads, four compares
   and a test per four rows at 512 bits against the method's compare and branch per row.
+
+### Shape 31: masked words' reductions folded once per table (branch feat-lane-shapes-31)
+
+`$S/shapes31/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the census (`census-base.tsv`, shape 30's
+`tools/census.py` over the benchmark project at 2b107722; `census-spread.tsv`, the same with the spread allowed beside 2 to 4
+lanes), the generated files (`gen-base`, `gen-h1` .. `gen-h5`, one per form tried), the Tier1 listings (`asm/`), the
+inlining reports (`inl/`), the A/B (`ab/`: `ab.sh`, `run.sh`, `cmp.py`, `cmp.txt`; the forms dropped on the way in
+`ab-v1/`, `ab-v2/`, `probe*/`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids).
+
+**What was built: item 1 of shape 30's list, masked-word reductions.** The emitted masked loop (18 jobs of the
+benchmark project, `whole=kernel masked=loops` with a fold; every masked reduction but a kept row's) started each word
+of 64 rows with its accumulators at the identity and folded them into the partial result after the word: Tally four
+horizontal folds per word against four vectors of work at 512 bits, Spread two float folds (`MinAcross` / `MaxAcross`
+over the IEEE sequence, `vrangeps` and two `vfixupimmps` per step of the tree).
+
+- Core (`ArityGenerator`, the `IForEachMasked` family): `static virtual void FoldWords<TSelf>(ref TSelf job)`, default
+  nothing; `MaskedRuns` calls it before a table's or chunk's first word and after its last.
+- Generator (`SystemGenerator.Loops.cs`: `FoldsWords`, `Carried`, `CarriedWords`, `FoldWordsText`): each word's lanes
+  still start at the identity (a chain of their own) and go after the word's loop into the carried lanes with one
+  operation of the fold's (`+=`, `V.Min`, `V.Max`; a long sum's halves and a count's `__a1_2c` alike), the job's first
+  word copied (`__words` / `__wordsIn512`, the job's flags per width); `__FoldWords` (NoInlining, through `FoldWords`)
+  folds each width that ran into the partial result with the fold the loop had per word, clears the flags and takes the
+  thread's carrier. The carried lanes live in `__Carried`, a class of the job's per thread (`[ThreadStatic]`, made on its
+  first use), the job holding its reference; a fused walk's `FoldWords` calls its members' `__FoldWords`.
+- Not carried: a kept row (`[MinBy]` / `[MaxBy]`: its lanes hold rows of the word's own entities, and a whole run between
+  two words folds into the partial result first, so a tie would keep the later row; MaskedKept, FindWeakest, LowestVector
+  keep their fold per word), a job whose every row takes the vector form (its tail folds its own lanes).
+
+**The forms tried on the way** (each A/B'd or listed; `ab-v1/`, `ab-v2/`, `probe2-4/`, `asm/`):
+
+| Form | Found | Verdict |
+|---|---|---|
+| the accumulators themselves carried, in the job's fields per width | Tally over 37 rows (a whole run) 2-5 ns slower at all four settings: the 512 bytes of fields every pass's `new` zeroed (8 zmm stores), the partial result then written into them as dwords and read whole | dropped |
+| the same in `[ThreadStatic]` statics of vector type | boxed statics: every word called the runtime's helper and loaded four boxes (TallyHoles 13-28 % slower) | dropped |
+| a class per thread, taken by `??=` on the job's first word | the call on the path into the word's loop kept its index live across it, in the frame: a load and a store per vector (CycleHoles 15 % slower; `asm/cycle-mr-head.txt`) | the runner's `FoldWords` before the first word takes it |
+| the lanes carried through the loop (each word starting from the carried lanes) | at `PreferredVectorBitWidth=256` SpreadHoles 15 % slower: a float Min / Max is a chain of 13 cycles a vector (`vrangeps`, two `vfixupimmps`, `vpternlogd`), which carried lanes chained across the table where each word's own lanes overlapped | each word's own lanes, combined with one operation (shipped) |
+
+**Proof.** `LaneKernelTests.MaskedWordsReductionsFoldOncePerTable` (Tally's int sums, Min and Max; Spread's float Min and
+Max, bits compared; a long sum of int lanes and a count into a long, both parallel; two tables, holes of each read
+component removed in place; every length to 70, 255, 1,000 and 1,021 rows; 1 and 4 threads; three passes), against the
+`SimdMode.Off` twins; `MaskedWordsReductionsAllocateNothing` (1 and 4 threads, 0 B); `AMaskedWordsReductionAfterAPassThatThrew`
+(Math.Clamp with its bounds crossed sends a masked word's vector to the method, which throws mid-table; the next passes
+match the twin); `GeneratorTests.AMaskedWordsReductionCarriesItsLanesAcrossWords` (the text at both widths, the fold,
+`FoldWords`), a kept row and one sum without it, the edited expectations of three text tests;
+`AFusedWalkFoldsItsMembersCarriedLanes` (Grow and Tally fused over 2 * `FusedRows` + 1,021 rows: a smaller walk runs each
+pass on its own, and the first version of the test, under that edge, passed with the fused fold removed). Mutations on
+the head: no `FoldWords` call after the last word fails 125 cases (the new tests, ReductionsMatchTheMethodBitForBit,
+ReduceTests' parallel reduction, the throwing pass), a fold that leaves its flags set 58, the fused walk without its
+members' fold the fused test.
+
+**A/B** (`ab/cmp.txt`; base 0ca52fb2, shape 30's head with the new rows TallyHoles and SpreadHoles, against
+5967577a (the form shipped before the one-sum rule: the head differs from it in seven jobs, Kernel's Cycle and Energy,
+Aoi's UpdateCell, the battle server's Send, SendGoal, SumHealth and SumMana, each of them base's text again, checked job
+by job over the generated files, `gen-h5` / `gen-h6`); three rounds alternating order; the four settings; KernelBenchmark's TallyHoles*, SpreadHoles*,
+CycleHoles*, Tally / Cycle / Spread / Energy / Wealth Generated, LaneKernelBenchmark's TallyGenerated (37 rows: the job's
+construction), ReduceBenchmark's SumSerialReduce, SumParallelGenerated and BoundsParallelGenerated, WorldSimulation and
+BattleServer Tick; the bar max(3 %, base's spread)):
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|---|---|
+| SpreadHolesGenerated, 1,000 / 100,000 | faster, -55.6 to -58.0 | faster, -21.7 to -30.4 | faster, -6.7 to -14.7 | faster, -22.4 to -28.6 |
+| TallyHolesGenerated, 1,000 | faster, -4.1 / -7.8 / -7.7 | faster, -12.3 / -18.2 / -11.8 | level (-2.6 / -3.6 / -5.2) | level (-7.3 / -4.5 / -1.4) |
+| TallyHolesGenerated, 100,000 | level (+4.4 / -12.2 / -9.2) | faster, -17.3 / -12.1 / -12.7 | level (-3.1 / -3.6 / -7.6) | level (-8.5 / -8.1 / +1.6) |
+| CycleHolesGenerated (one count) | level | level | level | 1,000 rows slower, +3.8 / +9.7 / +6.7 (spread 1.9): its one sum no longer carried, base's text |
+| Tally / Cycle / Spread / Energy / Wealth Generated, LaneKernel TallyGenerated (37 rows too), ReduceBenchmark's three, the *Scalar twins | level | level | level | level |
+| WorldSimulation Tick, BattleServer Tick | level | level | level | level |
+
+No row slower in the head's text, every row 0 B (`ab/cmp.txt`: 160 rows, 148 level, 11 faster).
+
+**Gate** (`gate/`, on the head): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,203 passed and 18
+skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
+`DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,906-2,941 passed each, none failed; `inlining.sh` of
+Kernel, Reduce, WorldSimulation, BattleServer and Fusion at the four settings: the same report as base's (every
+generated job inlined but Kernel's four under SSE: BrakeForced, Dive, Share, Steer, "too many locals"); `agents.sh
+--check`. Two listing runs of `loopbound.sh` ended in a segfault of the process writing `DOTNET_JitStdOutFile` (shape 30
+saw the same in that process); every test setting passed.
+
+**Not built here, with their causes (shape 32):**
+
+- *Stores skipped where no lane passes* (Sync, the tests' Same): Kernel refuses `facing.Value != sent.Value` of two
+  Vector4 fields as a user-defined operator (`Vector4.op_Inequality`), so the job has no vector loop to skip stores in.
+  The form needs Kernel.Struct to read a Vector4's `==` / `!=` as the and / or of its four lanes' compares, then a whole
+  value's write under it (shape 12's refusal: a select loads and stores every row) turned into stores under `if (mask
+  != 0)` per vector; neither part is in this shape's step, and Sync is the one benchmark job.
+- *A masked store for whole-value selects at AVX-512* (Respawn, Show, Reach): the store is `Avx512F.MaskStore` /
+  `vmovups {k}`, a pointer API: the generated code compiles in users' projects, which need not allow unsafe code, so the
+  form needs a Core member taking a ref (Core allows unsafe) and Kernel's whole-value select accepted only where that
+  member runs (Respawn and Show measured the method's learned branch 1.2-2.3x faster than the select, shape 12): a Core
+  API and a Kernel form, measured against ShowScalar with random and repeating flags.
+- *The spread for flat loops of 2-4 fields*: the census (`census-spread.tsv`: Kernel's `Flat` with the spread allowed
+  beside 2 to 4 lanes, the benchmark project's 523 jobs) changes one job, Wholes' Turn (a Vector4 spin set from a goal
+  where a weight passes a half): its whole runs would take the flat loop with one `LoadRows` (a `vpermd`) per vector
+  where today the interleaved lane kernel takes two `Load4` and a `Store4` (12 permutes per 16 rows at 512 bits), and its
+  masked words would leave the lane kernel for the emitted interleaved loops (the masked words of a flat loop of 2-4
+  fields deinterleave, D126). Push's `velocity += force / mass` of the plan is no job of the benchmark project. One job, a whole run's win
+  against a masked word's loss: shape 32 builds the flat masked form first.
 
 ## Runs left for the coordinator (Sonnet)
 

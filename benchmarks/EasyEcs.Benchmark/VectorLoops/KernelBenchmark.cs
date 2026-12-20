@@ -47,7 +47,8 @@ namespace EasyEcs.Benchmark;
 /// and Ledger run rows there, and Ledger on AVX-512 as well. <c>Brake</c> uses 2 of the 8 floats of a wide component under
 /// light math, a shape ARM64's gate refuses (table lookups against too few operations at 4 rows a vector):
 /// <c>BrakeForced</c> is the same method with SimdMode.Require, every form forced open (owner-m4.md 4). <c>Brighten</c> runs on byte lanes (a saturating sum and a wrapping one, 64 rows per Vector512);
-/// <c>BrightenHoles</c> / <c>GradeHoles</c> run Brighten / Grade over masked words (every third row's read component removed in place).
+/// <c>BrightenHoles</c> / <c>GradeHoles</c> run Brighten / Grade over masked words (every third row's read component removed in place);
+/// <c>TallyHoles</c> / <c>SpreadHoles</c> run the reductions Tally / Spread over them (<c>_tickHoles</c>).
 /// <c>Wave</c> calls Sin and Exp per row (FloatMode.Fast: .NET's vector forms). <c>StepParallel</c> / <c>SeekParallel</c> run
 /// <c>Step</c> / <c>Seek</c> on several threads, the per-row parallel job against the vector loop in each chunk. <c>Holes</c> / <c>Halves</c> run <c>Step</c> over
 /// a table where every third row / a random half of the rows lacks <c>Mass</c> (<c>RigHoles</c>: Brake's math over a wide
@@ -59,7 +60,7 @@ public partial class KernelBenchmark
 {
     [Params(1_000, 100_000)] public int Entities;
 
-    private World _world, _ratios, _fields, _fragments, _gaps, _holes, _halves, _pixels, _pixelHoles, _ratioHoles, _vectors, _calm, _hot, _craft, _ledger, _rigs, _steer;
+    private World _world, _ratios, _fields, _fragments, _gaps, _holes, _halves, _pixels, _pixelHoles, _ratioHoles, _vectors, _calm, _hot, _craft, _ledger, _rigs, _steer, _tickHoles;
 
     [GlobalSetup]
     public void Setup()
@@ -94,6 +95,17 @@ public partial class KernelBenchmark
             var row = _ratioHoles.CreateEntity(new Ticks { Value = random.Next(-1_000_000, 1_000_000) }, new Den { Value = random.Next(1, 100) * (random.Next(2) * 2 - 1) },
                 new Heat { Value = (float)random.NextDouble() * 200 - 50 });
             if (i % 3 == 0) row.Remove<Den>();
+        }
+
+        // Tally and Spread over masked words: every third row lacks Ticks, every third from the second lacks Heat
+        _tickHoles = new World(new WorldOptions { InitialEntityCapacity = Entities });
+        _tickHoles.Reserve<Ticks, Heat>(Entities);
+        var draws = new Random(3); // its own stream: the worlds after it keep their values
+        for (int i = 0; i < Entities; i++)
+        {
+            var row = _tickHoles.CreateEntity(new Ticks { Value = draws.Next(-1_000_000, 1_000_000) }, new Heat { Value = (float)draws.NextDouble() * 200 - 50 });
+            if (i % 3 == 0) row.Remove<Ticks>();
+            else if (i % 3 == 1) row.Remove<Heat>();
         }
 
         _holes = Holes(Entities, i => i % 3 == 0);
@@ -273,6 +285,7 @@ public partial class KernelBenchmark
         _hot.Dispose();
         _ledger.Dispose();
         _steer.Dispose();
+        _tickHoles.Dispose();
     }
 
     [Benchmark(Baseline = true)]
@@ -539,6 +552,17 @@ public partial class KernelBenchmark
     [Benchmark]
     public void TallyGenerated() => Kernels.Tally(_world);
 
+    [Benchmark]
+    public void TallyHolesScalar()
+    {
+        var job = new TallyRows { Tally = new Reduce<Tally> { Value = Tally.Identity } };
+        _tickHoles.ForEachBatch<Ticks, TallyRows>(ref job);
+        _tickHoles.GetOrAddSingleton<Tally>() = job.Tally.Value;
+    }
+
+    [Benchmark]
+    public void TallyHolesGenerated() => Kernels.Tally(_tickHoles);
+
     // Writes and a count under a condition, over whole vectors and over masked words (every third row lacks Mass).
     [Benchmark]
     public void CycleScalar()
@@ -583,6 +607,17 @@ public partial class KernelBenchmark
 
     [Benchmark]
     public void SpreadGenerated() => Kernels.Spread(_world);
+
+    [Benchmark]
+    public void SpreadHolesScalar()
+    {
+        var job = new SpreadRows { Spread = new Reduce<Spread> { Value = Spread.Identity } };
+        _tickHoles.ForEachBatch<Heat, SpreadRows>(ref job);
+        _tickHoles.GetOrAddSingleton<Spread>() = job.Spread.Value;
+    }
+
+    [Benchmark]
+    public void SpreadHolesGenerated() => Kernels.Spread(_tickHoles);
 
     [Benchmark]
     public void WealthScalar()

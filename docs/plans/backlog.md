@@ -885,15 +885,31 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       4-24 %; no row slower, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 6,127 passed each;
       the vector classes under the five settings on both runtimes; inlining.sh of three classes at four settings;
       agents.sh) (lane-kernel.md "Shape 30").
-      **Next:** from shape 30 (shape 31, lane-kernel.md "Shape 30", census and form each): masked-word reductions
-      (accumulators across the masked runner's words, 18 jobs), the spread for flat loops of 2-4 fields (interleaved
-      jobs whose fields run alike beside a one-field component), a masked store (k-mask) for whole-value selects at
-      AVX-512 (Respawn, Show), stores skipped for vectors whose mask passes no lane (Sync); masks combined over
-      interleaved fields are the emitted loop's own form once generalised (`korw`, port 5 bound: level at best) and
-      `StoreRows` has no job; from shape 29: the variable blends on a decision machine where they are the cheaper form
-      (Skylake / Ice Lake, Zen), `kandw` / `korw` once per select (a JIT lowering), CSE in a block PGO finds rare; from
-      shape 27: the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); from shape 17: ARM64's `tbl` form
-      listed on hardware (owner-m4).
+      **Shape 31, masked words' reductions folded once per table** (branch `feat-lane-shapes-31`; benchmarks 0ca52fb2,
+      Core da770c58 + b519a321, Generator d1aa4856, cc5f22d8, b796f398, 5373727d, 53248605, 37cf79b2, 530d99ac, tests
+      13d35f08, e6bed178, c24906f4, f764c795, 5bd03b74, 6dfd30b6, 5967577a, 005c3d18, docs 33106fe6, 2dc62bc0, a15c1c1c,
+      b9bfec87, 8ea927d5, plans: this entry; not merged): `IForEachMasked.FoldWords`, called by `MaskedRuns` before a
+      table's or chunk's first word and after its last; a masked word's reductions of several accumulators or a Min /
+      Max (not a kept row: a whole run between words would win a tie; not one sum: its fold costs what carrying does)
+      start each word at the identity and combine into the lanes of `__Carried`, the thread's object of the job's type,
+      with one operation of the fold's, folded once per table (a fused walk folds its members'). Tried and dropped on the
+      way, each with its cause: the lanes in the job's fields (the pass's `new` zeroed 512 bytes: a 37-row pass 2-5 ns
+      slower), in `[ThreadStatic]` statics (boxed, a helper call per word), taken on the first word (the call spilled
+      the word loop's index), carried through the loop (a float Min / Max chained the table: SpreadHoles 15 % slower
+      at 256 bits). A/B (`$S/shapes31/ab/cmp.txt`, three rounds, the four settings): SpreadHoles 7-58 % faster at every
+      setting, TallyHoles 4-18 % at the default widths and without AVX-512, no row slower in the head's text, 0 B.
+      Gate green (Release build 0 warnings; full suite net10.0 / net11.0; the vector classes under the five settings
+      on both runtimes; inlining.sh of five classes at four settings, base's report; agents.sh) (lane-kernel.md
+      "Shape 31").
+      **Next:** shape 32 (lane-kernel.md "Shape 31", "Not built here", a cause each): the flat masked form of a 2-4
+      field flat loop, then the spread beside it (the census: Wholes' Turn alone); stores skipped where no lane passes
+      (Sync: Kernel.Struct's Vector4 `==` / `!=` as its lanes' compares first); a masked store for whole-value selects
+      at AVX-512 (Respawn, Show: a Core member over `vmovups {k}` taking a ref, the generated code having no unsafe);
+      from shape 30: masks combined over interleaved fields are the emitted loop's own form once generalised (`korw`,
+      port 5 bound: level at best) and `StoreRows` has no job; from shape 29: the variable blends on a decision machine
+      where they are the cheaper form (Skylake / Ice Lake, Zen), `kandw` / `korw` once per select (a JIT lowering), CSE
+      in a block PGO finds rare; from shape 27: the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit);
+      from shape 17: ARM64's `tbl` form listed on hardware (owner-m4).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,

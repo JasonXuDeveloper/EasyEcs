@@ -621,6 +621,14 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// back unchanged). The spans may start before the first passing row (on a cache line); no bit is at or past their length.
                     /// </summary>
                     void Execute(EntitySpan entities, ulong rows, {{List(n, i => $"Span<T{i}> c{i}")}});
+
+                    /// <summary>
+                    /// Fold the partial results <paramref name="job"/> (of the job's own type) carried across the words of
+                    /// one table or chunk into its own and ready it for the next words (default: nothing): the masked runner
+                    /// calls it before a table's or chunk's first word and after its last. A generated job's masked words
+                    /// keep a reduction's lanes from word to word, so the lanes fold once per table instead of once per word.
+                    /// </summary>
+                    static virtual void FoldWords<TSelf>(ref TSelf job) where TSelf : allows ref struct { }
                 }
 
                 /// <summary>
@@ -770,6 +778,9 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{cons}}
                         where TJob : struct, IForEachMasked<{{tps}}>, allows ref struct
                     {
+                        // The job readies what its words carry before the first (a call while nothing of the walk is live),
+                        // and folds it after the last.
+                        TJob.FoldWords(ref job);
                         ref EntityId slots = ref archetype.Slots.Ref0;
                 {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
                         // The rows of a cache line in every column (row 0 of each is on a line): 64 bytes over the largest
@@ -826,6 +837,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         }
 
                         if (end > start) MaskedRun<{{tps}}, TJob>(ref job, in archetype, start, end - start, {{bits}});
+                        TJob.FoldWords(ref job); // the partial results the words carried, once per table or chunk
                     }
 
                     /// <summary>
