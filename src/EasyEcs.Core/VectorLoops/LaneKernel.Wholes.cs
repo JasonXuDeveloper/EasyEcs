@@ -164,6 +164,25 @@ public static partial class Interleaved
     public static Vector512<int> RowLanes32In512(ulong rows, nint lane, int n, Vector512<int> bits) =>
         Vector512.Equals(Vector512.Create((int)(rows >> (int)((nuint)lane / (uint)n))) & bits, bits);
 
+    /// <summary>
+    /// Stores the lanes of <paramref name="value"/> whose lane of <paramref name="mask"/> has its sign bit set (all bits
+    /// set, a comparison's) at <c>at[lane..]</c> and leaves the others in memory as they are: AVX-512's masked store
+    /// (<c>vmovdqu32 {k}</c>), which reads nothing and writes no lane outside the mask. The emitted Vector512 loop of a
+    /// whole value written under a condition where a vector holds several rows (lane-kernel.md, "Shape 32": Respawn's
+    /// 32-byte stats): the select it replaces loaded every row's value and stored every row. A ref, so generated code
+    /// needs no unsafe context; the memory is a column of the world's, which the collector does not move (native blocks
+    /// or the pinned heap), pinned here all the same. Call it only where <c>Avx512F.IsSupported</c>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void StoreSelected<T>(Vector512<T> mask, Vector512<T> value, ref T at, nuint lane) where T : unmanaged
+    {
+        fixed (T* p = &at)
+        {
+            if (sizeof(T) == 8) Avx512F.MaskStore((long*)(p + lane), mask.AsInt64(), value.AsInt64());
+            else Avx512F.MaskStore((int*)(p + lane), mask.AsInt32(), value.AsInt32());
+        }
+    }
+
     /// <summary>The bits <see cref="RowLanes32In512"/> tests: lane j is <c>1 &lt;&lt; (j / n)</c>, for n of 2, 4 or 8.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector512<int> RowBits32In512(int n) => n switch
