@@ -373,10 +373,10 @@ public class WholeValueTests
         foreach (int n in new[] { 2, 4, 8, 16 })
             for (int lane = 0; lane + Vector512<int>.Count <= rows.Length * n; lane += Vector512<int>.Count)
             {
-                var wide = Interleaved.RowsIn512(ref rows[0], lane, n);
+                var wide = Interleaved.RowsIn512(ref rows[0], lane, n, Interleaved.SpreadIn512<int>(n));
                 for (int j = 0; j < Vector512<int>.Count; j++) Assert.That(wide[j], Is.EqualTo(rows[(lane + j) / n]), $"512 bits, {n} a row, lane {lane + j}");
                 if (lane % Vector<int>.Count != 0) continue;
-                var narrow = Interleaved.Rows(ref rows[0], lane, n);
+                var narrow = Interleaved.Rows(ref rows[0], lane, n, Interleaved.Spread<int>(n));
                 for (int j = 0; j < Vector<int>.Count; j++) Assert.That(narrow[j], Is.EqualTo(rows[(lane + j) / n]), $"Vector<T>, {n} a row, lane {lane + j}");
             }
     }

@@ -675,6 +675,35 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain(run).And.Contain(load), generated);
     }
 
+    // The emitted flat loop's row values spread over their lanes take their index vector from a local declared before
+    // the loop (shape 33): read inside Interleaved.Rows, the JIT loaded the constant every vector. Each width's loop, the
+    // masked words' and the streaming loop's alike.
+    [Test]
+    public void AnEmittedFlatLoopReadsItsSpreadBeforeTheLoop()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, Wholes,
+            "[EcsSystem] public ref struct S { [ForEach] static void A(ref Stats s, in Base b, in Hp h) { s.V.A = b.V.A + h.V; s.V.B = b.V.B + h.V; s.V.C = b.V.C + h.V; s.V.D = b.V.D + h.V; s.V.E = b.V.E + h.V; s.V.F = b.V.F + h.V; s.V.G = b.V.G + h.V; s.V.H = b.V.H + h.V; } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Not.Match(@"Rows(In512)?\(ref e3, i, 8\)"), generated);
+        foreach (var (spread, rows) in new[] { ("var __sp3 = __Interleaved.SpreadIn512<int>(8);", "__Interleaved.RowsIn512(ref e3, i, 8, __sp3)"),
+                     ("var __sp3 = __Interleaved.Spread<int>(8);", "__Interleaved.Rows(ref e3, i, 8, __sp3)") })
+        {
+            int at = 0, loops = 0;
+            while ((at = generated.IndexOf(spread, at, System.StringComparison.Ordinal)) >= 0)
+            {
+                // the local, then the loop, then the load in its body
+                int loop = generated.IndexOf("for (nint end", at, System.StringComparison.Ordinal);
+                Assert.That(loop, Is.GreaterThan(at).And.LessThan(generated.IndexOf(rows, at, System.StringComparison.Ordinal)), generated);
+                at = loop;
+                loops++;
+            }
+            Assert.That(loops, Is.EqualTo(3), generated); // the whole run's loop, the masked words', the streaming loop's
+            Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, System.Text.RegularExpressions.Regex.Escape(rows)).Count, Is.EqualTo(3), generated);
+        }
+    }
+
     // A whole value's masked words take its flat loop (shape 30): a vector of several rows (8 int lanes a row, two a
     // Vector512) skips on the word's bits of its rows and keeps the stores of the others under their lane mask; a
     // vector of one row or a part of one (16 lanes a row, or Vector<T>) skips on the row's bit and stores as computed.
