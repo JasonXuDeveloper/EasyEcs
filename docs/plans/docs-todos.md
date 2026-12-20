@@ -3948,6 +3948,19 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (SpreadHoles 0.42-0.93 of the time, TallyHoles 0.82-0.96; lane-kernel.md, "Shape 31"). A decision record: the
       carrier per thread and job type, and the forms dropped (fields, thread statics of vector type, carried through
       the loop).
+- [ ] **Shape 32, a vector type's equality, skipped stores, masked stores, spread beside 2-4 fields** (branch
+      feat-lane-shapes-32): a public member, `Interleaved.StoreSelected<T>(Vector512<T> mask, Vector512<T> value, ref T
+      at, nuint lane)` (AVX-512's masked store over a ref; generated code only): its zh entry in `tools/docs/ApiDocs/zh/`
+      and the reference regenerated, a complexity row in `api.mdx` + `.zh.mdx` (O(1), one store). The vector-loop guide
+      page: a Vector2 / 3 / 4's `==` / `!=` is a vector loop (the and of its fields' equalities, NaN unequal, the zeros
+      equal) at AVX-512 (whole runs at 512 bits alone; below it a pass of its own runs the method row by row, a fused
+      walk the method's rows inside the masked job); a method whose every write is under its last `if` skips a vector of rows none passes before its stores
+      (the emitted loops; the lane kernel's step keeps its stores); a whole value written under a condition of 32 bytes
+      or less a row is stored under a mask at AVX-512 (no other width: the rows run the method there), a row of 64
+      bytes stays scalar; a component of one field beside 2 or 4 fields of its type is its row's value spread over the
+      row's lanes. Changelog (Performance): Sync-style passes (a Vector4 compared and copied) and Respawn-style resets of
+      a 32-byte value under a condition now vector loops (numbers: lane-kernel.md, "Shape 32"). A decision record: the
+      masked store only where a vector holds several rows, and why the skip is the emitted loops' alone.
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
