@@ -176,6 +176,15 @@ internal sealed partial class Kernel
         /// bail, gather, wide component, marked rows, records or lanes of two sizes.
         /// </summary>
         public string? Skip { get; init; }
+
+        /// <summary>
+        /// Whole runs take the Vector512 loop alone, the rows past it the method; masked words every width. A vector
+        /// type's equality (<c>Kernel.VectorEquality</c>, shape 32): the method compares a row in one instruction, the
+        /// loop deinterleaves both values first (Load4 each), which pays at 16 rows a vector and not at 8 (Sync at 1,000
+        /// rows 40 % slower with AVX2 than the method); a masked word's rows the method tests bit by bit, which the
+        /// loop beats at both widths.
+        /// </summary>
+        public bool Whole512 { get; init; }
     }
 
     /// <summary>
@@ -300,6 +309,7 @@ internal sealed partial class Kernel
     private string? _alive; // lanes that have not returned yet, once a return under a condition cleared some
     private IOperation? _skipBranch; // the method's last statement, an if without an else after locals alone (Code.Skip)
     private string? _skip; // its mask local, once translated
+    private bool _equality; // a vector type's == / != (Code.Whole512)
     private bool _bails;
     private string? _cold; // the reason of the first cold branch: what its rows run the method for
     private bool _fast; // FloatMode.Fast: float sums reordered and the vector approximations of Sin, Exp, Log and kin
@@ -1372,6 +1382,7 @@ internal sealed partial class Kernel
             Streamed = new(kernel._bails || kernel._lookups.Count > 0 || kernel._wideOf.Count > 0 || kernel._change != null || kernel._emits.Count > 0 || kernel._reductions.Count > 0 || kernel._optionals.Count > 0
                 ? [] : WriteOnly(prologue + read + hold + kernel._body, kernel._written.Where(k => kernel._components.Values.First(c => c.Index == k).Fields.Length == 1))),
             // a kept row's key stays one chain: its row lanes go with it, select for select
+            Whole512 = kernel._equality,
             Skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._change == null && kernel._emits.Count == 0
                 && kernel._reductions.Count == 0 && kernel._doubled.Count == 0 && fold.Length == 0 && kernel._cold == null ? kernel._skip : null,
             Chains = new EquatableArray<string>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)

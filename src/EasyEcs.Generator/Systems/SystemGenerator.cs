@@ -1558,6 +1558,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 : "vector (lane kernel: Vector512, Vector256, Vector128)",
             };
             if (simd.Flat is { Selected512: true }) parts[0] = "vector (Vector512 only: AVX-512's masked stores)";
+            if (simd.Whole512) parts[0] = $"vector (whole runs Vector512, masked words Vector512 or Vector<{simd.Lane}>)";
             if (simd.Flat != null) parts.Add("flat");
             else if (simd.Interleaves) parts.Add("interleaved fields");
             if (simd.Wide != null)

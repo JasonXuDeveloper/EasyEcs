@@ -269,6 +269,7 @@ internal sealed partial class Kernel
         var (l, r) = (StructOf(b.LeftOperand), StructOf(b.RightOperand));
         if (l.Length != paths.Length || r.Length != paths.Length || l.Any(x => x == null) || r.Any(x => x == null))
             throw new Unsupported($"'{Text(b)}' compares every field, which a loop of one field at a time does not hold");
+        _equality = true;
         bool equals = b.OperatorKind == BinaryOperatorKind.Equals;
         var lanes = Enumerable.Range(0, paths.Length).Select(f =>
         {
