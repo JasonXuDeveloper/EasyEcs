@@ -196,7 +196,7 @@ public class WholeValueTests
         Assert.That(Of("Stride"), Does.Contain("scalar (component Span6 has 6 fields").And.Contain("every statement on one lane of each whole value"), all);
         // a Vector4's == / != is the and of its fields' equalities / the or of their inequalities (shape 32)
         foreach (var name in new[] { "Sync", "Same" })
-            Assert.That(Of(name), Does.Contain(": vector (").And.Contain("masked words vector"), all);
+            Assert.That(Of(name), Does.Contain(": vector (whole runs Vector512, masked words Vector512 or Vector<").And.Contain("masked words vector"), all);
         // a flat loop of 2 or 4 fields beside a row's value of one field spread over the row's lanes (shape 32): its
         // whole runs the flat lane kernel, its masked words the interleaved loops
         foreach (var name in new[] { "Turn", "Drift" })

@@ -1462,8 +1462,9 @@ public class GeneratorTests
         string a = generated.Substring(0, at), b = generated.Substring(at);
         foreach (var vector in new[] { "__V512", "__Vec" })
             Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
-                .And.Contain($"if (__m4 == {vector}_int.Zero) continue;")
                 .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
+        // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
+        Assert.That(a, Does.Contain("if (__m4 == __V512_int.Zero) continue;").And.Not.Contain("if (__m4 == __Vec_int.Zero) continue;"), a);
         Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
     }
 
