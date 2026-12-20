@@ -917,16 +917,25 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Gate green (Release build 0 warnings; full suite net10.0 / net11.0 6,283 passed each; the vector classes under the
       five settings on both runtimes; inlining.sh of four classes at four settings, base's report; agents.sh)
       (lane-kernel.md "Shape 32").
-      **Next:** shape 33 (lane-kernel.md "Shape 32", "Not built here", a cause each): the skip in the lane kernel's
-      step (a member leaving the walk's iteration, and a benchmark row whose rows rarely pass); a flat form of a vector
-      type's equality below AVX-512 (a row reduction of a lane mask and its spread into a one-lane column); the emitted
-      flat loop's spread constant taken as an argument (`Interleaved.RowsIn512` reloads `Spread(n)` every vector); Show
-      and Reach stay scalar (a row a vector: the method's predicted branch won); from shape 30: masks combined over
-      interleaved fields are the emitted loop's own form once generalised (`korw`, port 5 bound: level at best) and
-      `StoreRows` has no job; from shape 29: the variable blends on a decision machine where they are the cheaper form
-      (Skylake / Ice Lake, Zen), `kandw` / `korw` once per select (a JIT lowering), CSE in a block PGO finds rare; from
-      shape 27: the 256-bit ballot of a k mask (`vpmovm2b; vpmovmskb`, a JIT limit); from shape 17: ARM64's `tbl` form
-      listed on hardware (owner-m4).
+      **Shape 33, the spread constant hoisted, the step's skip measured, a vector type's != compared as the rows lie**
+      (branch `feat-lane-shapes-33`; Core f5eb06cd, Generator ba65340a, 5ba49fa0, benchmarks 4f7b27c1, tests 3d6e5741,
+      9b7bbf00, plans: this entry; not merged): the emitted flat loop reads its spread constant before the loop
+      (`Interleaved.Rows` / `RowsIn512` take it; base reloaded it every vector), level; the lane kernel's skip built and
+      reverted (ChangeTracking's sparse writes 15-30 % faster, Turn's random rows 23-397 % slower: a mispredicted branch
+      a vector; owner-review.md, the pass-rate hint); a Vector2 / Vector4 `!=` of two whole columns (Sync) compared as
+      the rows lie below AVX-512 (`Code.RowTest`: EqualsAll over 32 bytes, a block of rows untested from a vector that
+      differs, 256 doubling, in the job's NoInlining `__Block`): SyncGenerated 1,000 19-29 % and SyncHoles 1,000 52-57 %
+      faster with AVX2 and at 256 bits, Mirror (rows that always change, a new benchmark) level; TurnHoles under SSE4.1
+      the masked runner's block order (a JIT layout). Gate green (Release build 0 warnings; full suite net10.0 / net11.0
+      6,287 passed each; the vector classes under the five settings on both runtimes; inlining.sh of WholeValue at four
+      settings, base's report; agents.sh) (lane-kernel.md "Shape 33").
+      **Next:** shape 34 (lane-kernel.md "Shape 33", "Not built here", a cause each): item 3's blocks in the lane
+      kernel's walk (a test, then vectors untested while they keep passing, doubling: the self-tuning skip, Core's walk
+      loop; measured on Turn, ChangeTracking, Respawn); a fused group's stepped rows below AVX-512 in a `__Block` (no
+      benchmark fuses a vector equality yet); rows that change now and then among equal ones under the row test (no
+      benchmark); carried: TurnHoles under SSE4.1 (JIT layout), Show and Reach (the method's branch won), `korw` over
+      interleaved fields, the variable blends on a decision machine (Skylake / Ice Lake, Zen), `kandw` / `korw` once
+      per select (a JIT lowering), the 256-bit ballot of a k mask (a JIT limit), ARM64's `tbl` (owner-m4).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
