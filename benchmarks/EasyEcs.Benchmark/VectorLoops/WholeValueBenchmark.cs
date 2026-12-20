@@ -18,8 +18,9 @@ namespace EasyEcs.Benchmark;
 /// <c>Sync</c> copies a <c>Vector4</c> that changed and marks its row dirty (a whole value's equality and a write of
 /// another component). Each <c>Generated</c> method is the plain [ForEach] method, against its twin with SimdMode.Off
 /// (<c>Scalar</c>); <c>Grow</c>, <c>Snapshot</c> and <c>Respawn</c> also by hand (<c>HandWritten</c>: a 256-bit vector per
-/// row times its level's broadcast, the span copy, a 256-bit vector per row selected whole). <c>RecomputeHoles</c> / <c>ShowHoles</c> run over a world where every third row lacks the
-/// bonus / the visibility (masked words). Steady state allocates 0 bytes.
+/// row times its level's broadcast, the span copy, a 256-bit vector per row selected whole). <c>RecomputeHoles</c> / <c>ShowHoles</c> /
+/// <c>TurnHoles</c> / <c>SyncHoles</c> run over a world where every third row lacks the bonus / the visibility / the
+/// weight / the facing (masked words). Sync's steady state is every row sent: no row changes after the first pass. Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser, IsaColumn]
 public class WholeValueBenchmark
@@ -40,8 +41,8 @@ public class WholeValueBenchmark
             SnapshotScalar(); SnapshotGenerated(); SnapshotHandWritten();
             RespawnScalar(); RespawnGenerated(); RespawnHandWritten();
             ShowScalar(); ShowGenerated(); ShowHolesScalar(); ShowHolesGenerated();
-            TurnScalar(); TurnGenerated();
-            SyncScalar(); SyncGenerated();
+            TurnScalar(); TurnGenerated(); TurnHolesScalar(); TurnHolesGenerated();
+            SyncScalar(); SyncGenerated(); SyncHolesScalar(); SyncHolesGenerated();
         }
     }
 
@@ -62,6 +63,8 @@ public class WholeValueBenchmark
             {
                 entity.Remove<Bonus>();
                 entity.Remove<Visible>();
+                entity.Remove<Weight>();
+                entity.Remove<Facing>();
             }
         }
 
@@ -94,8 +97,12 @@ public class WholeValueBenchmark
     [Benchmark] public void ShowHolesGenerated() => Wholes.Show(_holes);
     [Benchmark] public void TurnScalar() => Wholes.TurnRows(_world);
     [Benchmark] public void TurnGenerated() => Wholes.Turn(_world);
+    [Benchmark] public void TurnHolesScalar() => Wholes.TurnRows(_holes);
+    [Benchmark] public void TurnHolesGenerated() => Wholes.Turn(_holes);
     [Benchmark] public void SyncScalar() => Wholes.SyncRows(_world);
     [Benchmark] public void SyncGenerated() => Wholes.Sync(_world);
+    [Benchmark] public void SyncHolesScalar() => Wholes.SyncRows(_holes);
+    [Benchmark] public void SyncHolesGenerated() => Wholes.Sync(_holes);
 
     /// <summary>Eight stats of a character: 32 bytes of int lanes.</summary>
     public struct Attributes

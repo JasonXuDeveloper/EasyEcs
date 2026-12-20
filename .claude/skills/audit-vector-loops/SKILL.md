@@ -281,9 +281,17 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   copied is already the method's vector moves (Snapshot 1.26x under SSE4.1), and a whole value written under a
   condition becomes a select that loads and stores every row where the method copies the passing rows, a branch the
   predictor learns when the rows repeat each tick (Respawn, Show 1.2-2.3x at 1,000 rows), so both stay scalar with
-  their reason; a Vector4's `==` skips the unchanged rows the same way (Sync); a masked store would save the unchanged
-  rows at AVX-512 alone, `vpmaskmovd` being microcoded on Zen 2 and 3: measure the method's branch before a select of
-  wide rows); left: a
+  their reason, except where a Vector512 holds several rows (32 bytes a row or less, shape 32: Respawn): AVX-512's
+  masked store (`Interleaved.StoreSelected`) writes the passing rows' lanes and loads nothing, the only width that
+  runs (`vpmaskmovd`, AVX2's, is microcoded on Zen 2 and 3), while a row a vector (Show) still loses to the method's
+  learned branch at 1,000 rows: measure the method's branch before a select of wide rows; a Vector2 / 3 / 4's `==` /
+  `!=` is the and of its fields' equalities / the or of their inequalities (shape 32: Sync, Same; whole runs at 512
+  bits alone, where 16 rows a vector pay the deinterleave of both values: at 8 the method's one compare a row won,
+  Sync 1.4x with AVX2; below AVX-512 a pass of its own runs the method's own job, whose runner beat the same rows
+  through the masked one by 5-9 % at 1,000 rows), and a method whose
+  every write is under its last `if` skips a vector of rows none passes before its stores (`Code.Skip`, the emitted
+  loops); a component of one field beside 2 or 4 fields of its type is spread like beside a whole value (shape 32:
+  Turn's whole runs one permute a vector where the interleaved walk took two Load4 and a Store4)); left: a
   comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and and no
   select takes over them (a select under nots alone swaps its arms over the mask without them, shape 13: `~a & ~b ? x
   : y` is `(a | b) ? y : x`; read a rewrite of the text past the kernel's `\u0001` call marks and the commas of type

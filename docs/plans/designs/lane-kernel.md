@@ -3833,6 +3833,117 @@ saw the same in that process); every test setting passed.
   fields deinterleave, D126). Push's `velocity += force / mass` of the plan is no job of the benchmark project. One job, a whole run's win
   against a masked word's loss: shape 32 builds the flat masked form first.
 
+### Shape 32: a vector type's equality, skipped stores, masked stores, a spread beside 2-4 fields (branch feat-lane-shapes-32)
+
+`$S/shapes32/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the generated files (`gen-base`, `gen-h1` ..
+`gen-h3`), the masked store's prototype (`proto/`, `proto.log`), the Tier1 listings (`probe/`, `probe-base/`), the A/B
+(`ab/`: `ab.sh`, `run.sh`, `cmp.py`, `cmp.txt`; the heads replaced on the way in `ab-v1/` .. `ab-v5/`), the inlining
+reports (`inl/`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids). Base: 690be38f (shape 31's merge)
+with the benchmark commit 3127ed89 (WholeValueBenchmark's TurnHoles and SyncHoles: the holes world's rows lack their
+weight and facing too). Only WholeValueBenchmark's Wholes file changes in the benchmark project's generated text.
+
+**What was built: the three items of shape 31's list.**
+
+1. *A Vector2 / 3 / 4's `==` / `!=`, and stores skipped where no row passes* (Generator 325f989f, fd33e1d3, 71b12e24,
+   761635af; tests db0e4599, 1807f25f, dafc3694, ff8dea11). `Kernel.VectorEquality` reads a known vector type's
+   equality operator as the and of its fields' `Equals` compares and its inequality as the or of their negations
+   (System.Numerics' operators compare as `Vector128.EqualsAll`, NaN unequal and the zeros equal; Godot's field by
+   field; `!=` is `!(==)` in both), so Sync and Same get a vector loop: the emitted interleaved loops (a mask of nots and
+   ors is no form of the lane kernel's step). A method whose every write is under its last `if` without an `else`,
+   nothing written before it, skips a vector whose rows none passes before its stores (`Code.Skip`: `if (__m0 == Zero)
+   continue;` after the mask's line, `(__m0 & __pass)` in masked words), the emitted loops alone (the lane kernel's step
+   holds no branch); not with a reduction, bail, gather, wide component, marked rows, records, lanes of two sizes or a
+   cold branch. Sync's steady state sends nothing (every row sent after the first pass), so its vectors store nothing.
+   The first form ran every width and lost below AVX-512: the loop deinterleaves both Vector4s (two `Load4`) where the
+   method compares a row in one `vcmpeqps` and a predicted branch (SyncGenerated at 1,000 rows +40 % with AVX2, `ab-v3/`).
+   So `Code.Whole512`: whole runs take the Vector512 loop alone (16 rows a vector pay the deinterleave), and a pass of
+   its own runs the method's own job (`Job{i}Rows`, as a vector tail's does) where its `Vectorizes` (Vector512 and
+   `Interleaved.IsAccelerated512`) is false: the same method rows through the masked job's runner, stepped by ref
+   (`SteppedRows`: indexed, each row took a `lea` per column more, +19 %), still ran 5-9 % longer at 1,000 rows with AVX2
+   than through the per-row runner (`ab-v4/`, the loops' machine code alike, `probe/sync-t1b.asm`). A fused group keeps
+   the masked job, its rows stepped by ref below AVX-512.
+2. *AVX-512's masked store for a whole value written under a condition* (Core 65eaba9f, 666eebbc; Generator 1c0f7cf4;
+   tests 424931dc). `Interleaved.StoreSelected<T>(mask, value, ref at, lane)`: `Avx512F.MaskStore` of 4- or 8-byte
+   lanes at a ref, so generated code needs no unsafe context. Where a Vector512 holds several rows (32 bytes or less a
+   row: Respawn's eight int stats, two rows a vector), `Kernel.Selected512` turns each written column's `c = Select(m,
+   x, c)` into the store under `m`, its load and select dropped, and the flat loop keeps its Vector512 width alone
+   (`FlatCode.Selected512`: `Avx512F.IsSupported && Vector512.IsHardwareAccelerated`, no lane kernel step, the method on
+   every other width as before); masked words and the store's mask with `RowLanes32In512`. A row a vector (Show's
+   matrix, Reach's eight doubles) stays scalar: the prototype (`proto/`, by hand, `--dev`) had ShowMasked at 1,037 ns
+   against the method's 759 at 1,000 rows (the method's learned branch copies half the rows, the masked store loads
+   every row's matrix), 488 against 616 µs at 100,000; RespawnMasked 442 against 744 ns, 275 against 311 µs. A first
+   form pinned the column (`fixed`): the Tier1 loop set and cleared the pinned local every vector, two stores beside the
+   masked one (`probe/respawn.asm`), and RespawnGenerated ran 26 % slower than base at 1,000 rows (`ab-v1/`); the
+   address taken by `Unsafe.AsPointer` (a column of unmanaged components lives on native blocks or the pinned heap)
+   leaves 13 instructions a vector of two rows.
+3. *A row's value spread beside a flat loop of 2 or 4 fields* (Generator d79444b2, 290b7ea1; tests c699067e, 8981e73f).
+   `Kernel.Flat` spreads a component of one field beside components of 2 or 4 fields of its type (it did beside whole
+   values alone): Turn's whole runs walk the flat lane kernel, one `vpermd` a vector where the interleaved walk took two
+   `Load4` and a `Store4` (12 permutes per 16 rows at 512 bits). Its masked words would have left the lane kernel for
+   the emitted interleaved loops (a flat loop of 2-4 fields deinterleaves its masked words, D126): TurnHoles at 1,000
+   rows +8 % and +18 % (`ab-v1/`, `ab-v2/`). So the masked words of a flat loop with a spread take the row loop's
+   interleaved step in a walk of their own (`__MaskedLanes`, `RunInterleavedMasked`), base's walk exactly.
+
+**Proof.** WholeValueTests: Sync, Same, Turn (a Vector4 under a weight), Drift (a Vector2 plus a Vector2 times a float),
+Respawn against their `SimdMode.Off` twins bit for bit at every length to 70, 255, 1,000 and 1,021 rows, holes made by
+removals (one row of a vector, and whole vectors), three passes; `ASyncPassOfItsOwnMatchesTheMethod` (an entry point:
+the dispatch, under every width setting in the gate); `StoreSelectedWritesTheMasksLanesAlone` (int, float, long,
+double, masks of all bits and of the sign bit alone, any offset); the schedule lines. GeneratorTests:
+`AVectorWhoseRowsNonePassStoresNothing` (the equality's text, the skips, none with a write before the if, the stepped
+rows), `AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob`, `ASpreadFlatLoopsMaskedWordsWalkTheInterleavedStep`,
+ComponentsWhoseFieldsMatchAreFlatLanes' spread cases, ScalarLoopsNameTheirReason and MethodsNotMeantForAVectorLoopGetNoMessage (a row a vector
+keeps its reason, 32 bytes a row is a vector loop). Mutations the tests catch: the skip's test inverted in whole runs
+and in masked words (65 failures each), the spread's constant of the wrong n (65), the masked store without the word's
+rows (55), the interleaved masked walk as a whole run's (65).
+
+**A/B** (`ab/cmp.txt`; three rounds alternating order; the four settings; WholeValueBenchmark's Respawn*, Turn*, Sync*;
+the bar max(3 %, base's spread); round 3 ran on a loaded machine, base 15-25 % slower than in rounds 1-2, which widened
+the spread):
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|---|---|
+| TurnGenerated, 1,000 | faster, -46.5 / -46.7 / -47.7 | faster, -46.9 / -48.4 / -48.4 | level (-23.8 / -13.6 / -11.2) | faster, -49.0 / -53.4 / -47.7 |
+| TurnGenerated, 100,000 | level (+0.5 / -30.6 / -5.1) | level | faster, -65.3 / -51.9 / -72.6 | level |
+| TurnHolesGenerated, 1,000 | level (+5.9 / +3.7 / +0.5) | level (0) | level (+10.1 / +16.3 / +4.0, spread 17.1) | level |
+| SyncGenerated, 1,000 | level (-15.4 / -15.5 / -16.0, spread 23.9) | level (+0.1 / +1.3 / -2.7) | level | level |
+| SyncHolesGenerated, 1,000 | faster, -70.4 / -69.6 / -69.8 | level | level | level |
+| SyncHolesGenerated, 100,000 | level (-30.0 / -10.0 / -40.8) | level | level | level |
+| RespawnGenerated, 100,000 | faster, -20.2 / -17.0 / -29.9 | level | level | level |
+| RespawnGenerated, 1,000 | level (-7.4 / -17.6 / -27.8) | level | level | level |
+| the *Scalar and HandWritten twins | level | level | level | level |
+
+No row slower by the rule, every row 0 B. One row to watch: TurnHolesGenerated at 1,000 rows under SSE4.1 exceeded 3 %
+in all three rounds (+4.0 to +16.3) and stays within base's spread only through the loaded round: its masked words run
+the method in both (no interleaved width under SSE), the walk is base's, and the only difference in the Tier1 code is
+the block order of the masked runner (`World.MaskedRuns`, 2,412 against 2,427 bytes, the same instructions,
+`probe*/mr-sse.asm`), which inlines the whole run's Execute.
+
+**Gate** (`gate/`, on ff8dea11): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,283 passed and 17
+skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
+`DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,979-3,015 passed each, none failed; `inlining.sh` of
+WholeValue, Kernel, WorldSimulation and BattleServer at the four settings: every generated job inlined but Kernel's four
+under SSE (BrakeForced, Dive, Share, Steer: base's report), WholeValue's at every setting as base's; `agents.sh --check`.
+
+**Not built here, with their causes (shape 33):**
+
+- *The skip in the lane kernel's step*: the step is straight-line lane arithmetic (no branch is a form of `StepText`),
+  so a job whose writes are all under its last `if` and that takes the lane kernel (Turn's whole runs, Respawn-like
+  selects of one field) keeps every store; the skip pays where rows rarely pass (Sync: every vector skipped) and costs a
+  test a vector where they often do. It needs a member of the step that leaves the walk's iteration, and a benchmark
+  row whose rows rarely pass.
+- *A flat form of a vector type's equality below AVX-512*: at 256 bits the deinterleave of two Vector4s costs more
+  than the method's one compare a row (Sync +40 % with AVX2); comparing the rows' lanes flat (`vcmpneqps` over the
+  facing and the sent value as they lie, then the row's lanes or-ed into a row mask) needs a row reduction of a lane
+  mask and a spread of it into the dirty column's one lane a row, members the kernel has not.
+- *Show and Reach* (a whole value of 64 bytes, a row a vector): the masked store loads every row's value and stores
+  under the row's bit, which the method's predicted branch beat at 1,000 rows (prototype: 1,037 against 759 ns).
+- *The spread constant of the emitted flat loop*: `Interleaved.RowsIn512` reads `Spread(n)` inside, and the JIT loads
+  it again every vector (`vmovups zmm3, [RWD00]` in Respawn's loop, a hoisted copy unused in zmm0); a form taking the
+  constant as the lane kernel's `LoadRows` does would save a load a vector of every emitted flat loop with a spread.
+- *TurnHoles under SSE4.1* (above): the masked runner's block order; a cause in the JIT's layout, not the walk.
+- Carried from shape 31's list, unchanged: masks combined over interleaved fields (`korw`, port 5 bound), the variable
+  blends on a decision machine, `kandw` / `korw` once per select, the 256-bit ballot of a k mask, ARM64's `tbl`.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
