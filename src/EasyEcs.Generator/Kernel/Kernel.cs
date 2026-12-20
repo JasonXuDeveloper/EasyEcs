@@ -167,6 +167,15 @@ internal sealed partial class Kernel
         /// first), <see cref="MaskedStores"/> the cluster's stores; the lanes are a cluster's (<c>__pass</c>).
         /// </summary>
         public bool Pairs { get; init; }
+
+        /// <summary>
+        /// The mask local that every write of the loop is under (the method's last statement an <c>if</c> without an
+        /// <c>else</c>, nothing before it writing), or null: the emitted loops skip a vector whose rows none passes
+        /// before its stores (<c>if (__m0 == Zero) continue;</c>, SystemGenerator.VectorLoops), as the method skips
+        /// the rows it does not change. Only for a loop with nothing after the body but its stores: no reduction,
+        /// bail, gather, wide component, marked rows, records or lanes of two sizes.
+        /// </summary>
+        public string? Skip { get; init; }
     }
 
     /// <summary>
@@ -282,6 +291,8 @@ internal sealed partial class Kernel
     private readonly HashSet<string> _guarded = new();
     private string? _active;  // the lanes the expression being translated is evaluated for (null: every lane)
     private string? _alive; // lanes that have not returned yet, once a return under a condition cleared some
+    private IOperation? _skipBranch; // the method's last statement, an if without an else after locals alone (Code.Skip)
+    private string? _skip; // its mask local, once translated
     private bool _bails;
     private string? _cold; // the reason of the first cold branch: what its rows run the method for
     private bool _fast; // FloatMode.Fast: float sums reordered and the vector approximations of Sin, Exp, Log and kin
@@ -1164,6 +1175,7 @@ internal sealed partial class Kernel
             columns.Add(([$"__q{index}_", $"__has{index}"], loads.ToString()));
         }
         var root = body;
+        kernel._skipBranch = SkipBranch(root);
         try { kernel.Statement(root, null); }
         catch (Unsupported) when (flatOnly != null)
         {
@@ -1351,11 +1363,25 @@ internal sealed partial class Kernel
             Streamed = new(kernel._bails || kernel._lookups.Count > 0 || kernel._wideOf.Count > 0 || kernel._change != null || kernel._emits.Count > 0 || kernel._reductions.Count > 0 || kernel._optionals.Count > 0
                 ? [] : WriteOnly(prologue + read + hold + kernel._body, kernel._written.Where(k => kernel._components.Values.First(c => c.Index == k).Fields.Length == 1))),
             // a kept row's key stays one chain: its row lanes go with it, select for select
+            Skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._change == null && kernel._emits.Count == 0
+                && kernel._reductions.Count == 0 && kernel._doubled.Count == 0 && fold.Length == 0 && kernel._cold == null ? kernel._skip : null,
             Chains = new EquatableArray<string>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)
                 .SelectMany(r => Enumerable.Range(0, r.Fields.Length).Where(f => IsFloat(r.Fields[f].Type))
                     .SelectMany(f => Suffixes(kernel.IsDoubled(r.Fields[f].Type)).Select(h => $"__a{r.Index}_{f}{h}|{r.Ops[f]}")))
                 .ToArray()),
         };
+    }
+
+    /// <summary>
+    /// The branch whose mask every write of the method is under (<see cref="Code.Skip"/>): the body's last statement, an
+    /// <c>if</c> without an <c>else</c>, after declarations of locals alone; or null.
+    /// </summary>
+    private static IOperation? SkipBranch(IOperation root)
+    {
+        var last = root is IBlockOperation block ? block.Operations.LastOrDefault(o => o is not IEmptyOperation) : root;
+        if (last is not IConditionalOperation { Type: null, WhenFalse: null }) return null;
+        if (root is IBlockOperation b && b.Operations.Any(o => o != last && o is not (IEmptyOperation or IVariableDeclarationGroupOperation))) return null;
+        return last;
     }
 
     /// <summary>The line of <paramref name="setup"/> declaring <paramref name="name"/>, or an empty string.</summary>
@@ -1714,6 +1740,7 @@ internal sealed partial class Kernel
                     Alias(condition, tested);
                 }
                 Prove(condition, branch.Condition);
+                if (branch == _skipBranch && mask == null && _alive == null && condition == held && _written.Count == 0 && _writtenOptionals.Count == 0) _skip = held;
                 Branch(whenTrue, And(mask, condition)!);
                 if (whenFalse != null) Branch(whenFalse, And(mask, $"~{condition}")!);
                 return true;
@@ -2677,6 +2704,8 @@ internal sealed partial class Kernel
                 return Local(local, name, op);
             case IBinaryOperation { OperatorMethod: null, IsChecked: false } b:
                 return Binary(b.OperatorKind, b.LeftOperand, b.RightOperand, b.Type);
+            case IBinaryOperation { OperatorMethod: { } method, OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } b when KnownVector(method.ContainingType):
+                return VectorEquality(b);
             case IIncrementOrDecrementOperation { IsChecked: false, OperatorMethod: null } a when IsLane(a.Type) && _half < 0:
                 return Step(a);
             case IUnaryOperation { OperatorMethod: null, IsChecked: false } u:
