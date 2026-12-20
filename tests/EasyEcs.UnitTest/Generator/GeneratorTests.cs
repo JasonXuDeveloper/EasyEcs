@@ -1499,19 +1499,39 @@ public class GeneratorTests
     }
 
     // A vector type's equality in a pass of its own (shape 32): the masked job where Vector512 runs, else the method's own
-    // job (Job0Rows), per row.
-    [Test]
-    public void AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob()
+    // job (Job0Rows), per row; a != of two whole columns also where Vector256 runs, its whole runs comparing the rows as
+    // they lie below the Vector512 loop (shape 33: two rows of a Vector4 a vector, four of a Vector2; a vector whose rows
+    // differ runs the method on a block of rows untested, 256 and doubling while the next vector differs too).
+    [TestCase("f.V != s.V", 4, true)]
+    [TestCase("f.V == s.V", 4, false)]
+    [TestCase("f.W != s.W", 2, true)]
+    [TestCase("f.V != s.V && f.V.X > 0", 4, false)]
+    public void AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob(string condition, int lanes, bool compared)
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
             "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
-            + " public static class R { [ForEach] public static void A(ref Sent s, in Face f) { if (f.V != s.V) s.V = f.V; } }"),
+            + " public struct FaceW : IComponent { public System.Numerics.Vector2 W; } public struct SentW : IComponent { public System.Numerics.Vector2 W; }"
+            + (lanes == 4
+                ? $" public static class R {{ [ForEach] public static void A(ref Sent s, in Face f) {{ if ({condition}) s.V = f.V; }} }}"
+                : $" public static class R {{ [ForEach] public static void A(ref SentW s, in FaceW f) {{ if ({condition}) s.W = f.W; }} }}")),
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("if (__ForEach.AJob0.Vectorizes)").And.Contain("world.ForEach<__Sent, __Face, __ForEach.AJob0Rows>(")
-            .And.Contain("internal static bool Vectorizes => __V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512;")
-            .And.Contain("internal ref struct AJob0Rows :"), generated);
+        Assert.That(generated, Does.Contain("if (__ForEach.AJob0.Vectorizes)").And.Contain("__ForEach.AJob0Rows>(").And.Contain("internal ref struct AJob0Rows :"), generated);
+        if (!compared)
+        {
+            Assert.That(generated, Does.Contain("internal static bool Vectorizes => __V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512;")
+                .And.Not.Contain("EqualsAll"), generated);
+            return;
+        }
+        int rows = 8 / lanes;
+        Assert.That(generated, Does.Contain("internal static bool Vectorizes => (__V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512) || __V256.IsHardwareAccelerated;")
+            .And.Contain("if (__V256.IsHardwareAccelerated && !__V512.IsHardwareAccelerated)")
+            .And.Contain($"for (nint last = rows - {rows}; i <= last;)")
+            .And.Contain($"if (__V256.EqualsAll(__V256.LoadUnsafe(ref __l, (nuint)(i * {lanes})), __V256.LoadUnsafe(ref __r, (nuint)(i * {lanes}))))")
+            .And.Contain($"i += {rows};").And.Contain("nint __block = 256;").And.Contain("nint stop = i + __block < rows ? i + __block : rows;").And.Contain("__block += __block;")
+            .And.Contain("__Block(ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), stop - i);")
+            .And.Contain("private void __Block(ref ").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), generated);
     }
 
     // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight
