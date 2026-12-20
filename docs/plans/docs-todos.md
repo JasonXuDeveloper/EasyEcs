@@ -3939,6 +3939,15 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       +0 arm is an and / and-not of its mask at 256 and 128 bits, the 512-bit fused members keep their select (a mask
       register made a vector costs more), `-0` keeps its select, and why the generator does it (the JIT folds only a
       zero it sees). No changelog line: level (lane-kernel.md, "Shape 14").
+- [ ] **Shape 31, masked words' reductions folded once per table** (branch feat-lane-shapes-31): a public member,
+      `IForEachMasked<T...>.FoldWords<TSelf>(ref TSelf job)` (static virtual, default nothing; the masked runner calls it
+      before a table's first word and after its last): its zh entry in `tools/docs/ApiDocs/zh/` and the reference
+      regenerated, a complexity row in `api.mdx` + `.zh.mdx` (O(1) per table, the job's). The vector-loop guide page's
+      masked words: a reduction of several accumulators or a Min / Max folds once per table, a kept row and one sum
+      per word. Changelog (Performance): reductions over tables whose rows are tested (holes, change filters) faster
+      (SpreadHoles 0.42-0.93 of the time, TallyHoles 0.82-0.96; lane-kernel.md, "Shape 31"). A decision record: the
+      carrier per thread and job type, and the forms dropped (fields, thread statics of vector type, carried through
+      the loop).
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
