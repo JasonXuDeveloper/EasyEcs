@@ -536,8 +536,8 @@ public class GeneratorTests
         "component Stats has 8 fields (a vector loop splits up to 4): a whole value of more is a flat loop, when the method does the same to each of its lanes, every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it")] // a row's value written (shape 12)
     [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b) { s.V = b.V; s.V.A += 1; }",
         "component Stats has 8 fields (a vector loop splits up to 4): a whole value of more is a flat loop, when the method does the same to each of its lanes, every statement on one lane of each whole value, and reads a component of one field as its row's value without writing it")] // one lane apart
-    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }",
-        "component Stats has 8 fields (a vector loop splits up to 4); it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone")] // a select of a whole value (shape 12)
+    [TestCase("public struct Hex { public int A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, Q; } public struct Stats : IComponent { public Hex V; } public struct Base : IComponent { public Hex V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }",
+        "component Stats has 16 fields (a vector loop splits up to 4); it writes a whole value under a condition: a vector loop would load and store every row's value where the method copies the passing rows alone")] // a select of a whole value of a row a vector (shapes 12, 32)
     [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b) => s.V = b.V;",
         "component Stats has 8 fields (a vector loop splits up to 4); it only copies whole values: the method's copy of a row is already vector moves, which a vector loop would not shorten")] // a copy of a whole value (shape 12)
     public void ScalarLoopsNameTheirReason(string members, string reason, bool fixable = false)
@@ -550,6 +550,7 @@ public class GeneratorTests
 
     // Not meant for a vector loop (or vectorized, or opted out): no EECS055.
     [TestCase("[ForEach] static void A(ref F f, in H h) => f.V += h.V;")]                              // vectorized
+    [TestCase("public struct Oct { public int A, B, C, D, E, F, G, H; } public struct Stats : IComponent { public Oct V; } public struct Base : IComponent { public Oct V; } [ForEach] static void A(ref Stats s, in Base b, in P p) { if (p.V <= 0) s.V = b.V; }")] // stored under a mask at AVX-512 (shape 32)
     [TestCase("[ForEach(SimdMode = SimdMode.Off)] static void A(ref Five t) => t.A = t.B;")]              // opted out
     [TestCase("[ForEach] static void A(ref Holder h) { }")]                                             // not numeric fields
     [TestCase("[ForEach] static void A(System.Span<F> f) { }")]                                          // a batch method
