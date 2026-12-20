@@ -285,7 +285,15 @@ public sealed partial class SystemGenerator
         string resolveRows = string.Concat(simd.Restore.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")) + (rows == null
             ? $"for (; i < __end; i++)\n    {(masked ? $"if (((pass >> (int)i) & 1) != 0) {call}" : call)}\ni -= {vector}.Count;\ncontinue;"
             : $"{string.Format(rows, masked ? "pass" : "ulong.MaxValue")}\ni = __end - {vector}.Count;\ncontinue;");
-        foreach (var line in (masked ? simd.MaskedBody : simd.Body).Replace(Kernel.RunRows, resolveRows.Replace("\n", "\n    ")).Split('\n')) if (line.Length > 0) loop.Append(body).Append(line).Append('\n');
+        foreach (var line in (masked ? simd.MaskedBody : simd.Body).Replace(Kernel.RunRows, resolveRows.Replace("\n", "\n    ")).Split('\n'))
+        {
+            if (line.Length == 0) continue;
+            loop.Append(body).Append(line).Append('\n');
+            // Every write is under this mask (Kernel.Code.Skip): a vector whose rows none passes stores nothing, as the
+            // method writes no row it skips.
+            if (simd.Skip is { } skip && line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal))
+                loop.Append(body).Append(masked ? $"if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n" : $"if ({skip} == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+        }
         if (simd.Bails)
             foreach (var line in ("if (__bail)\n" + runRows).Split('\n')) loop.Append(body).Append(line).Append('\n');
         foreach (var line in (masked ? simd.MaskedStores : simd.Stores).Split('\n')) if (line.Length > 0) loop.Append(body).Append(line).Append('\n');

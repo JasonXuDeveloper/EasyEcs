@@ -257,6 +257,27 @@ internal sealed partial class Kernel
         return Each(lanes, f => $"({l[f]} {text} {r[f]})");
     }
 
+    /// <summary>
+    /// <c>a == b</c> / <c>a != b</c> of a vector type as a mask: the and of its lanes' equalities, or the or of their
+    /// inequalities (System.Numerics' compares each field as floats, NaN unequal and the zeros equal, as
+    /// <c>Vector128.EqualsAll</c>; Godot's compares each field with <c>==</c>; <c>!=</c> is the negation of <c>==</c>
+    /// in both), so a row passes exactly where the method's compare does.
+    /// </summary>
+    private string VectorEquality(IBinaryOperation b)
+    {
+        var paths = StructPaths(b.LeftOperand.Type) ?? throw Not(b);
+        var (l, r) = (StructOf(b.LeftOperand), StructOf(b.RightOperand));
+        if (l.Length != paths.Length || r.Length != paths.Length || l.Any(x => x == null) || r.Any(x => x == null))
+            throw new Unsupported($"'{Text(b)}' compares every field, which a loop of one field at a time does not hold");
+        bool equals = b.OperatorKind == BinaryOperatorKind.Equals;
+        var lanes = Enumerable.Range(0, paths.Length).Select(f =>
+        {
+            string eq = Compare("Equals", l[f]!, r[f]!, paths[f][paths[f].Length - 1].Type);
+            return equals ? eq : $"(~{eq})";
+        });
+        return $"({string.Join(equals ? " & " : " | ", lanes)})";
+    }
+
     /// <summary>The static functions of System.Numerics' vectors that act on each lane alone; the others name their reason.</summary>
     private string?[] VectorCall(IInvocationOperation call, IFieldSymbol[][] paths)
     {
