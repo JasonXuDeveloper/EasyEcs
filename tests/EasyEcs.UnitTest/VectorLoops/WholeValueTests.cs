@@ -184,9 +184,9 @@ public class WholeValueTests
             Assert.That(Of(name), Does.Contain(": scalar (").And.Contain("writes a whole value under a condition"), all);
         // a statement on a Vector3 of the whole value is three lanes at once: no flat loop, and the reason says why
         Assert.That(Of("Stride"), Does.Contain("scalar (component Span6 has 6 fields").And.Contain("every statement on one lane of each whole value"), all);
-        // a Vector4's == is its operator: the method compares and skips the unchanged rows
+        // a Vector4's == / != is the and of its fields' equalities / the or of their inequalities (shape 32)
         foreach (var name in new[] { "Sync", "Same" })
-            Assert.That(Of(name), Does.Contain(": scalar (").And.Contain("user-defined operator"), all);
+            Assert.That(Of(name), Does.Contain(": vector (").And.Contain("masked words vector"), all);
     }
 
     [TestCaseSource(nameof(Lengths))]

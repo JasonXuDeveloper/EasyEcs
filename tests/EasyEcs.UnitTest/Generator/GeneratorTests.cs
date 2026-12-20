@@ -1439,6 +1439,30 @@ public class GeneratorTests
             .And.Not.Contain("l1.Value.N = unchecked((int)(l1.Value.N + __Vec.Sum(__a1_0)));"), generated);
     }
 
+    // A Vector4's != is the or of its fields' inequalities (shape 32), and a method whose every write is under its last
+    // if (nothing written before it) skips a vector whose rows none passes before its stores, in whole runs and masked
+    // words; a write before the if keeps every vector's stores.
+    [Test]
+    public void AVectorWhoseRowsNonePassStoresNothing()
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
+            + " public struct Dirty : IComponent { public int V; }"
+            + "[EcsSystem] public ref struct S { [ForEach] static void A(ref Sent s, ref Dirty d, in Face f) { var g = f.V; if (g != s.V) { s.V = g; d.V = 1; } }"
+            + " [ForEach] static void B(ref Sent s, ref Dirty d, in Face f) { d.V = 0; if (f.V != s.V) { s.V = f.V; d.V = 1; } } }"),
+            out var output, out _);
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        int at = generated.IndexOf("struct BJob1", System.StringComparison.Ordinal);
+        Assert.That(at, Is.GreaterThan(0), generated);
+        string a = generated.Substring(0, at), b = generated.Substring(at);
+        foreach (var vector in new[] { "__V512", "__Vec" })
+            Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
+                .And.Contain($"if (__m4 == {vector}_int.Zero) continue;")
+                .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
+        Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
+    }
+
     // A kept row ([MinBy] / [MaxBy]) is a lane walk: per lane a compare and the fused selects of the key and of the row
     // (a running vector of each lane's row, started at the run's row plus the lanes' indices and stepped by the lanes'
     // count), the lanes folded by LaneKernel.KeptRow's tree of halves into the key of the partial result and the row
