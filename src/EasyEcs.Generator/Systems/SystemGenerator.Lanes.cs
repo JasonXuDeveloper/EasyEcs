@@ -1943,7 +1943,7 @@ public sealed partial class SystemGenerator
     /// (whole rows), from which Execute runs the method.
     /// </summary>
     private static void EmitLanes(StringBuilder sb, StringBuilder members, LaneStep step, Kernel.Code simd, string[] components, string indent, bool masked,
-        IReadOnlyList<Scoped> targets)
+        IReadOnlyList<Scoped> targets, string type = "__Lanes")
     {
         var named = Enumerable.Range(1, components.Length).Where(k => Names(step.Text, $"e{k}")).ToList();
         const string unsafeType = "global::System.Runtime.CompilerServices.Unsafe";
@@ -1956,7 +1956,7 @@ public sealed partial class SystemGenerator
             .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {t.Argument}"))
             .Concat(optionals.Select(o => $"__r{o.Index} = ref {unsafeType}.As<{o.Component}, {o.Lane}>(ref m{o.Index}.Lanes), __z{o.Index} = (nint)m{o.Index}.RowMask"))
             .Concat(columns.Select(c => $"{c.Name} = {c.Name}")).Concat((step.Kept ?? []).Select(k => $"{k.Name} = ref __{k.Name}"));
-        string lanes = $"var __lanes = new __Lanes {{ {string.Join(", ", fields)} }};\n";
+        string lanes = $"var __lanes = new {type} {{ {string.Join(", ", fields)} }};\n";
         // a kept row: the row the walk keeps (-1 for none), its holder read from the run's entities once the vectors are done
         foreach (var k in step.Kept ?? []) sb.Append($"{indent}int __{k.Name} = -1;\n");
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
@@ -1976,11 +1976,11 @@ public sealed partial class SystemGenerator
             sb.Append($"{indent}nint i = 0;\n{indent}if ({InterleavedWidths})\n{indent}{{\n{indent}    {lanes}{indent}    i = global::EasyEcs.LaneKernel.{run};\n{indent}}}\n");
         else sb.Append($"{indent}{lanes}{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
         foreach (var k in step.Kept ?? []) sb.Append($"{indent}if (__{k.Name} >= 0) {k.Write}\n");
-        if (masked) return;
+        if (masked && type == "__Lanes") return; // the whole run's walk, which Execute's first form declared
         // the walk's lane types: float, int and long lanes; or those of one other size (shape 8) and its mask's
         string walkSize = step.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string types = step.Size switch { 1 => "LB, LSB, M", 2 => "LUS, LS, M", 8 => "LD, LL, M", _ => "LF, LI, LL, M" };
-        members.Append($"\n        private ref struct __Lanes : global::EasyEcs.ILaneWalk{walkSize}{(step.Vectors == null ? "" : $", global::EasyEcs.ILaneForms{walkSize}")}\n        {{\n");
+        members.Append($"\n        private ref struct {type} : global::EasyEcs.ILaneWalk{walkSize}{(step.Vectors == null ? "" : $", global::EasyEcs.ILaneForms{walkSize}")}\n        {{\n");
         foreach (int k in named) members.Append($"            public ref {simd.Columns[k - 1]} e{k};\n");
         foreach (var u in step.Uniforms) members.Append($"            public {u.Type} {u.Name};\n");
         foreach (var t in held) members.Append($"            public {t.Parameter};\n"); // a partial result the fold writes, by reference
@@ -2002,7 +2002,7 @@ public sealed partial class SystemGenerator
         // compares a mask register at every width (UnsignedForms: no VEX form, so as vectors each was a vpmovm2b; shape 26)
         string treesText = WalkText(step);
         string forms = step.Size is 1 or 2 && MostlyUnsigned(treesText) ? "UnsignedForms" : "Forms";
-        members.Append($" =>\n                global::EasyEcs.LaneKernel.{forms}{sized}<__Lanes, {types}>(ref this, i, end, word);\n");
+        members.Append($" =>\n                global::EasyEcs.LaneKernel.{forms}{sized}<{type}, {types}>(ref this, i, end, word);\n");
         foreach (var (name, trees) in new[] { ("Trees", true), ("Vectors", false) })
         {
             members.Append(inline).Append($"            void global::EasyEcs.ILaneForms{walkSize}.{name}<{types}>(nint i, nint end, ulong word)\n            {{\n");
