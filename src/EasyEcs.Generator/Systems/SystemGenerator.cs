@@ -552,6 +552,18 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             return;
         }
 
+        // A vector loop whose whole runs take Vector512 alone (Kernel.Code.Whole512): below it the method's own job, whose
+        // runner walks rows with less around them than the masked runner's walk of runs (Sync at 1,000 rows 5-9 %
+        // faster with AVX2 than the same method rows through the masked job; a fused group keeps the masked job).
+        if (method.Simd is { Whole512: true })
+        {
+            sb.Append($"{indent}if ({job}.Vectorizes)\n{indent}{{\n");
+            Pass(method, job, indent + "    ");
+            sb.Append($"{indent}}}\n{indent}else\n{indent}{{\n");
+            Pass(method with { Simd = null }, $"{forEach}.{method.Name}Job{i}Rows{method.TypeParameters}", indent + "    ");
+            sb.Append($"{indent}}}\n");
+            return;
+        }
         if (method.Simd is not { VectorTail: true } simd)
         {
             Pass(method, job, indent);
@@ -939,7 +951,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         }
 
         // A vector loop that must take every row has the method's own job beside it, for hardware without its vectors.
-        if (suffix.Length == 0 && method.Simd is { VectorTail: true }) EmitJob(sb, owner, method with { Simd = null }, number, "Rows");
+        // So has a vector loop whose whole runs take Vector512 alone (Kernel.Code.Whole512), for hardware without it.
+        if (suffix.Length == 0 && method.Simd is { VectorTail: true } or { Whole512: true }) EmitJob(sb, owner, method with { Simd = null }, number, "Rows");
         // A method chasing other entities has a twin prefetching them, for the passes past the cache of its form.
         if (suffix.Length == 0 && method.HasChaseTwin) EmitJob(sb, owner, method with { IsChaseTwin = true }, number, "Chases");
         if (suffix.Length == 0)
@@ -1021,6 +1034,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         if (sb[sb.Length - 2] != '{') sb.Append('\n'); // a blank line after the fields, if any
         if (method.Simd is { VectorTail: true } every)
             sb.Append($"        internal static bool Vectorizes => global::System.Numerics.Vector.IsHardwareAccelerated{(every.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated" : "")};\n\n");
+        else if (method.Simd is { Whole512: true } wide)
+            sb.Append($"        internal static bool Vectorizes => {Vector512}.IsHardwareAccelerated{(wide.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated512" : "")};\n\n");
         // A wide component's permute tables and layout check (Kernel.Wide.cs): statics, built once per job type.
         if (method.Simd is { Statics.Length: > 0 } statics)
         {
