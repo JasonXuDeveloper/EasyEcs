@@ -1286,6 +1286,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
 
     private const string Vector = "global::System.Numerics.Vector", Vector512 = "global::System.Runtime.Intrinsics.Vector512";
 
+    /// <summary>The hardware of AVX-512's masked stores (Interleaved.StoreSelected: Kernel.FlatCode.Selected512).</summary>
+    private const string Avx512 = "global::System.Runtime.Intrinsics.X86.Avx512F.IsSupported";
+
     /// <summary>
     /// A WithAny / ChangedAny / RemovedAny set as calls of at most 9 components each (calls join one set): a set of one
     /// (several attributes naming the same type) names it twice.
@@ -1554,6 +1557,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 : lanes.Interleaves ? "vector (lane kernel: Vector512, Vector256, Vector128 on ARM64)" // Interleaved's widths
                 : "vector (lane kernel: Vector512, Vector256, Vector128)",
             };
+            if (simd.Flat is { Selected512: true }) parts[0] = "vector (Vector512 only: AVX-512's masked stores)";
             if (simd.Flat != null) parts.Add("flat");
             else if (simd.Interleaves) parts.Add("interleaved fields");
             if (simd.Wide != null)
