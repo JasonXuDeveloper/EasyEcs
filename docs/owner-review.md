@@ -465,6 +465,8 @@ is not worth a faster rare one. A hint would say it: an attribute on the method 
 `[ForEach(RarelyPasses = true)]`, or a call such as `Rarely(cond)` the generator reads), a public API, so the owner's
 call. Reverted; the code is kept in the shape's scratch (`item2-reverted/`) for a rebuild.
 
+The owner chose the self-tuning form first, no new API (ledger L53, 2026-12-21).
+
 What would change the verdict: the owner approving such a hint (then the skip ships under it, and the emitted loops'
 `Code.Skip` moves under it too, since it makes the same trade); or the self-tuning form shape 34 builds first (item 3's
 blocks in the walk: a test, then vectors untested while they keep passing) measured level on Turn.
