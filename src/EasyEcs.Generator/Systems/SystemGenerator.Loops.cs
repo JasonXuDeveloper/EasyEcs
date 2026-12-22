@@ -280,9 +280,11 @@ public sealed partial class SystemGenerator
         const string body = "    ";
         foreach (var line in simd.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
         if (!masked) Paired(loop, simd, vector, components.Length);
-        // a whole run's skip tunes itself (LaneKernel.NextBlock): no test before __free (lane-kernel.md, "Shape 34")
-        if (!masked && simd.Skip != null) loop.Append("nint __free = i, __block = global::EasyEcs.LaneKernel.SkipStart;\n");
-        loop.Append($"for (nint last = rows - {vector}.Count; i <= last; i += {vector}.Count)\n{{\n");
+        bool skips = !masked && simd.Skip != null; // the loop below is one block of a walk that tests between them
+        if (skips) loop.Append($"nint last = rows - {vector}.Count;\nnint __tested = i;\nnint __block = global::EasyEcs.LaneKernel.SkipStart;\nwhile (true)\n{{\n");
+        int walk = loop.Length;
+        if (skips) loop.Append(SkipTest(simd, vector));
+        loop.Append(skips ? $"for (; i <= __stop; i += {vector}.Count)\n{{\n" : $"for (nint last = rows - {vector}.Count; i <= last; i += {vector}.Count)\n{{\n");
         if (masked)
         {
             // The rows of this vector that pass, one lane each: a vector with none is skipped. (Testing the word's bits
@@ -308,24 +310,23 @@ public sealed partial class SystemGenerator
             if (line.Length == 0) continue;
             loop.Append(body).Append(line).Append('\n');
             // Every write is under this mask (Kernel.Code.Skip): a vector whose rows none passes stores nothing, as the
-            // method writes no row it skips. A whole run tests only from __free: a vector that passes leaves a block of
-            // the vectors after it untested, so rows that pass at random mispredict a handful of tests a run. Masked
-            // words count in words, in the job, which every word of the pass goes to (LaneSkips).
-            if (simd.Skip is not { } skip || !line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal)) continue;
-            if (masked)
-            {
-                loop.Append($"{body}if (__test)\n{body}{{\n{body}    if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
-                loop.Append($"{body}    __skips.Passed();\n{body}}}\n");
-                continue;
-            }
-            loop.Append($"{body}if (i >= __free)\n{body}{{\n{body}    if ({skip} == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
-            loop.Append($"{body}    __block = global::EasyEcs.LaneKernel.NextBlock(__block, (i - __free) / {vector}.Count);\n");
-            loop.Append($"{body}    __free = i + __block * {vector}.Count;\n{body}}}\n");
+            // method writes no row it skips. Masked words tune the test in words, in the job, which every word of the
+            // pass goes to (LaneSkips); a whole run in blocks (SkipTest).
+            if (!masked || simd.Skip is not { } skip || !line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal)) continue;
+            loop.Append($"{body}if (__test)\n{body}{{\n{body}    if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+            loop.Append($"{body}    __skips.Passed();\n{body}}}\n");
         }
         if (simd.Bails)
             foreach (var line in ("if (__bail)\n" + runRows).Split('\n')) loop.Append(body).Append(line).Append('\n');
         foreach (var line in (masked ? simd.MaskedStores : simd.Stores).Split('\n')) if (line.Length > 0) loop.Append(body).Append(line).Append('\n');
         loop.Append("}\n");
+        if (skips)
+        {
+            string block = loop.ToString(walk, loop.Length - walk) + "__tested = i;\n";
+            loop.Length = walk;
+            Indented(loop, body, block);
+            loop.Append("}\n");
+        }
         foreach (var line in simd.Fold.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
         if (!masked && !simd.Gathers) Constants(loop);
         // Only the tokens are replaced: setup lines name user types (in Vector3 wind, in Vector<float> bias) as written.
@@ -341,6 +342,33 @@ public sealed partial class SystemGenerator
         if (simd.VectorTail) loops.Add(TailLoop(simd, components, masked, split));
         return loops;
     }
+
+    /// <summary>
+    /// The start of a block of a whole run's walk whose every write is under one mask (<see cref="Kernel.Code.Skip"/>; lane-kernel.md,
+    /// "Shape 34"): vectors are tested until one has a row that passes, then a block of vectors (up to <c>__stop</c>) runs
+    /// the step untested, and again from there (<c>LaneKernel.NextBlock</c>). So rows that pass at random mispredict a
+    /// handful of tests a run, not one every few vectors, and both loops stay tight: with the test in the step's loop
+    /// behind a compare of <c>i</c>, the loop took a second jump per vector and ran 6-17 % slower than without a skip.
+    /// The test loads only what the mask reads.
+    /// </summary>
+    private static string SkipTest(Kernel.Code simd, string vector)
+    {
+        string masks = $"var {simd.Skip} = ";
+        var test = new List<string>();
+        var lines = simd.Body.Split('\n').Where(l => l.Length > 0).ToList();
+        int at = lines.FindIndex(l => l.StartsWith(masks, System.StringComparison.Ordinal));
+        for (int k = at; k >= 0; k--)
+            if (k == at || !Declared.Match(lines[k]).Success || test.Any(l => Names(l, Declared.Match(lines[k]).Groups[1].Value))) test.Insert(0, lines[k]);
+        return $"for (; i <= last; i += {vector}.Count) // the next vector with a row that passes\n{{\n"
+            + string.Concat(test.Select(l => $"    {l}\n"))
+            + $"    if ({simd.Skip} != {Kernel.V}<{simd.Mask}>.Zero) break;\n}}\n"
+            + "if (i > last) break;\n"
+            + $"__block = global::EasyEcs.LaneKernel.NextBlock(__block, (i - __tested) / {vector}.Count);\n"
+            + $"nint __stop = global::System.Math.Min(last, i + (__block - 1) * {vector}.Count);\n";
+    }
+
+    /// <summary>A local a loop's body declares on a line of its own (<see cref="SkipTest"/>).</summary>
+    private static readonly Regex Declared = new(@"^var (\w+) = ");
 
     /// <summary>
     /// The rows a change marks (<c>d0.Mark(in entities, row, Lanes.Ballot(m))</c>) with their mask in the ballot's own
