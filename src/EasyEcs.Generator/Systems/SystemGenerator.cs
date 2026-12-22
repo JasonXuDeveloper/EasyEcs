@@ -1140,10 +1140,14 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 for (int k = 1; k <= components.Length; k++)
                     sb.Append($"{indent}ref {components[k - 1]} r{k} = ref global::System.Runtime.InteropServices.MemoryMarshal.GetReference(c{k});\n");
                 sb.Append($"{indent}nint rows = {(components.Length > 0 ? "c1.Length" : "entities.Length")};\n");
+                // A whole run's rows below the Vector512 loop (Code.Whole512): their locals count in Execute's.
+                string? wholeRows = !masked && method.Simd is { Whole512: true } wholes
+                    ? RowTest(wholes.RowTest, call, components, indent) + SteppedRows(call, components.Length, indent)
+                    : null;
                 // The masked words of a component only a flat loop takes run the method, and so do those whose loop
                 // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
                 if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && !MaskedFlat(method.Simd) && masked) sb.Append($"{indent}nint i = 0;\n");
-                else if (method.Simd is { } simd && EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method), Field)) foldsWords = true;
+                else if (method.Simd is { } simd && EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method), Field, wholeRows)) foldsWords = true;
                 if (method.Simd is { VectorTail: true }) { } // the tail took the last rows
                 else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
                 else sb.Append(method.Simd == null
@@ -1155,8 +1159,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                           + $"{indent}else for (; i < rows; i++)\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
                     : masked
                         ? $"{indent}for (; i < rows; i++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
-                        : method.Simd is { Whole512: true } wholes ? RowTest(wholes.RowTest, call, components, indent) + SteppedRows(call, components.Length, indent)
-                        : $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}    {call}\n");
+                        : wholeRows ?? $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}    {call}\n");
             }
             else sb.Append($"{indent}{call}\n");
             // [Consume] of a method that may change structure: the entity goes after its row, a hole the pass closes.
