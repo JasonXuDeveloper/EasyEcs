@@ -290,7 +290,8 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   Sync 1.4x with AVX2; below AVX-512 a pass of its own runs the method's own job, whose runner beat the same rows
   through the masked one by 5-9 % at 1,000 rows), and a method whose
   every write is under its last `if` skips a vector of rows none passes before its stores (`Code.Skip`), tuned by
-  the pass itself since the pass rate is not in the code (shape 34: a test, then blocks untested; a test every vector
+  the pass itself since the pass rate is not in the code (shape 34: whole runs a test, then blocks untested; masked words a test
+  a vector where several lanes a row are written; a test every vector
   cost up to 3x where rows pass at random: measure such a branch at several pass rates, PassRateBenchmark); a component of one field beside 2 or 4 fields of its type is spread like beside a whole value (shape 32:
   Turn's whole runs one permute a vector where the interleaved walk took two Load4 and a Store4)); left: a
   comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and and no
