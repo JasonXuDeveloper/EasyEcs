@@ -489,6 +489,12 @@ VectorLoops/LaneKernel.Wholes.cs the lane kernel's whole values (lane-kernel.md,
                                 RowBits32In512: a masked word's rows as the lane mask of a flat loop of 2, 4 or 8 lanes a
                                 row in a Vector512 of 4-byte lanes (shape 30); StoreSelected: AVX-512's masked store over a
                                 ref (a whole value written under a condition, several rows a Vector512: shape 32)
+VectorLoops/LaneKernel.Skips.cs the skip of vectors no row of which passes, tuned by the run itself (lane-kernel.md,
+                                "Shape 34"): ILaneSkips4 (a walk whose every write is under one comparison: Passing finds
+                                the next vector that writes), RunSkipping (a long run, Skips: vectors tested until one
+                                passes, then the walk over a block of vectors untested), NextBlock (the blocks: small after
+                                a long skip, growing while the tests skip little; the emitted loops' too), LaneSkips (the
+                                same from word to word of a job's masked words), ILane's AnyGreaterThan / AllEqual / ...
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one
