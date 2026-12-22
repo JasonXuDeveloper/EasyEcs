@@ -113,17 +113,6 @@ public static partial class LaneKernel
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint NextBlock(nint block, nint skipped) => skipped >= SkipPays ? SkipBlock : block * SkipGrowth;
-
-    /// <summary>
-    /// <see cref="NextBlock"/> for a loop that writes several lanes a row, whose skipped vector saves selects and stores of
-    /// each, 6-7 cycles: a test phase that skipped 4 vectors has nearly paid, so the vector that passed runs alone and the
-    /// next is tested; blocks still grow where the tests skip less.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static nint NextWideBlock(nint block, nint skipped) => skipped >= 4 ? 1 : block * SkipGrowth;
-
-    /// <summary><see cref="SkipStart"/> of <see cref="NextWideBlock"/>: the first block of rows that pass at once is 64 vectors.</summary>
-    public const int WideSkipStart = 16;
 }
 
 public partial interface ILane<TSelf, T>
