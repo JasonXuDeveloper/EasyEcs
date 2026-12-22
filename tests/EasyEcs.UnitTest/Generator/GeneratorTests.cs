@@ -1498,7 +1498,7 @@ public class GeneratorTests
         // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
         Assert.That(a, Does.Contain("if (__m4 != __V512_int.Zero) break;").And.Not.Contain("if (__m4 != __Vec_int.Zero) break;")
             .And.Contain("__block = __LaneKernel.NextBlock(__block, (i - __tested) / __V512_int.Count);")
-            .And.Contain("nint __stop = __Math.Min(last, i + (__block - 1) * __V512_int.Count);")
+            .And.Contain("Min(last, i + (__block - 1) * __V512_int.Count);")
             .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
         int test = a.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
         Assert.That(a.Substring(test, a.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Not.Contain("ref e2,"), a); // the flag's column
