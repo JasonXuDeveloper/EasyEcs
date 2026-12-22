@@ -95,6 +95,12 @@ public sealed partial class SystemGenerator
         // own, called once per run, so the loops below and what the runner inlines stay as they are.
         string streams = masked ? "" : StreamLoop(simd, flat, components, call, columns.ToString(), names, members);
         head += streams;
+        if (masked && flat == null && simd.Skip != null)
+        {
+            head += "bool __test = __skips.Word(); // whether the vectors of this word are tested for rows that pass\n";
+            names.Add(new("__test", "bool __test", "__test"));
+            members.Append("\n        private global::EasyEcs.LaneSkips __skips;\n");
+        }
         loops = Tidied(loops, streams.Length == 0);
         if (!masked && flat == null) loops = PassMasks(loops, out _); // the vector tail's, which it always names
         // + the call of the rows left, which Execute appends after the loops (its default owner is a temporary)
@@ -274,6 +280,8 @@ public sealed partial class SystemGenerator
         const string body = "    ";
         foreach (var line in simd.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
         if (!masked) Paired(loop, simd, vector, components.Length);
+        // a whole run's skip tunes itself (LaneKernel.NextBlock): no test before __free (lane-kernel.md, "Shape 34")
+        if (!masked && simd.Skip != null) loop.Append("nint __free = i, __block = global::EasyEcs.LaneKernel.SkipStart;\n");
         loop.Append($"for (nint last = rows - {vector}.Count; i <= last; i += {vector}.Count)\n{{\n");
         if (masked)
         {
@@ -300,9 +308,19 @@ public sealed partial class SystemGenerator
             if (line.Length == 0) continue;
             loop.Append(body).Append(line).Append('\n');
             // Every write is under this mask (Kernel.Code.Skip): a vector whose rows none passes stores nothing, as the
-            // method writes no row it skips.
-            if (simd.Skip is { } skip && line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal))
-                loop.Append(body).Append(masked ? $"if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n" : $"if ({skip} == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+            // method writes no row it skips. A whole run tests only from __free: a vector that passes leaves a block of
+            // the vectors after it untested, so rows that pass at random mispredict a handful of tests a run. Masked
+            // words count in words, in the job, which every word of the pass goes to (LaneSkips).
+            if (simd.Skip is not { } skip || !line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal)) continue;
+            if (masked)
+            {
+                loop.Append($"{body}if (__test)\n{body}{{\n{body}    if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+                loop.Append($"{body}    __skips.Passed();\n{body}}}\n");
+                continue;
+            }
+            loop.Append($"{body}if (i >= __free)\n{body}{{\n{body}    if ({skip} == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+            loop.Append($"{body}    __block = global::EasyEcs.LaneKernel.NextBlock(__block, (i - __free) / {vector}.Count);\n");
+            loop.Append($"{body}    __free = i + __block * {vector}.Count;\n{body}}}\n");
         }
         if (simd.Bails)
             foreach (var line in ("if (__bail)\n" + runRows).Split('\n')) loop.Append(body).Append(line).Append('\n');
