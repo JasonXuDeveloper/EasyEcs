@@ -95,10 +95,9 @@ public sealed partial class SystemGenerator
         // own, called once per run, so the loops below and what the runner inlines stay as they are.
         string streams = masked ? "" : StreamLoop(simd, flat, components, call, columns.ToString(), names, members);
         head += streams;
-        if (masked && flat == null && simd.Skip != null)
+        if (masked && flat == null && SkipsWords(simd))
         {
-            head += "bool __test = __skips.Word(); // whether the vectors of this word are tested for rows that pass\n";
-            names.Add(new("__test", "bool __test", "__test"));
+            head += "__skips.Word();\n";
             members.Append("\n        private global::EasyEcs.LaneSkips __skips;\n");
         }
         loops = Tidied(loops, streams.Length == 0);
@@ -311,9 +310,9 @@ public sealed partial class SystemGenerator
             loop.Append(body).Append(line).Append('\n');
             // Every write is under this mask (Kernel.Code.Skip): a vector whose rows none passes stores nothing, as the
             // method writes no row it skips. Masked words tune the test in words, in the job, which every word of the
-            // pass goes to (LaneSkips); a whole run in blocks (SkipTest).
-            if (!masked || simd.Skip is not { } skip || !line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal)) continue;
-            loop.Append($"{body}if (__test)\n{body}{{\n{body}    if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
+            // pass goes to (LaneSkips), where the skip can pay (SkipsWords); a whole run in blocks (SkipTest).
+            if (!masked || !SkipsWords(simd) || simd.Skip is not { } skip || !line.StartsWith($"var {skip} = ", System.StringComparison.Ordinal)) continue;
+            loop.Append($"{body}if (__skips.Testing)\n{body}{{\n{body}    if (({skip} & __pass) == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
             loop.Append($"{body}    __skips.Passed();\n{body}}}\n");
         }
         if (simd.Bails)
@@ -366,6 +365,18 @@ public sealed partial class SystemGenerator
             + $"__block = global::EasyEcs.LaneKernel.NextBlock(__block, (i - __tested) / {vector}.Count);\n"
             + $"nint __stop = global::System.Math.Min(last, i + (__block - 1) * {vector}.Count);\n";
     }
+
+    /// <summary>
+    /// Whether the masked words of <paramref name="simd"/>'s loop test for vectors no row of which passes: a method whose
+    /// every write is under one mask and that writes more than one lane a row. One lane is one select and one store: the
+    /// skip saved nothing there at any pass rate, cost up to 3x where rows pass at random, and its state per word 4-19 %
+    /// (PassRateBenchmark's GuardHoles with AVX2, lane-kernel.md "Shape 34"); SyncHoles, five lanes, runs 20-40 % faster.
+    /// </summary>
+    private static bool SkipsWords(Kernel.Code simd) =>
+        simd.Skip != null && StoredLanes.Matches(simd.MaskedStores).Cast<Match>().Sum(m => m.Groups[1].Length > 0 ? int.Parse(m.Groups[1].Value) : 1) > 1;
+
+    /// <summary>A loop's store of a column: of <c>n</c> lanes a row (<c>Interleaved.Store4</c>), or of one.</summary>
+    private static readonly Regex StoredLanes = new(@"\.Store(\d*)(?:Unsafe|Selected)?\w*\(");
 
     /// <summary>A local a loop's body declares on a line of its own (<see cref="SkipTest"/>).</summary>
     private static readonly Regex Declared = new(@"^var (\w+) = ");

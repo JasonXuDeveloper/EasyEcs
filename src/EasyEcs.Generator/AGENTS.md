@@ -390,7 +390,7 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       (shape 34): a whole run finds the next vector that passes in a loop of its own
                                       (SkipTest, the mask's operands alone), then runs a block of vectors untested
                                       (LaneKernel.NextBlock); masked words are tested while the job's LaneSkips says so
-                                      (`__test`); the lane kernel's: PassingText, Core's RunSkipping;
+                                      (`__skips.Testing`); the lane kernel's: PassingText, Core's RunSkipping;
                                       Code.Whole512 (a vector type's equality): whole runs take the Vector512 loop alone,
                                       masked words every width, the method's rows stepped by ref (SystemGenerator.cs'
                                       SteppedRows), and a pass of its own runs the method's own job (Job{i}Rows) where
