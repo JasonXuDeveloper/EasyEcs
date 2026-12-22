@@ -4068,6 +4068,133 @@ WholeValue at the four settings: every generated job inlined, base's report (`__
   variable blends on a decision machine (Skylake / Ice Lake, Zen); `kandw` / `korw` once per select (a JIT lowering);
   the 256-bit ballot of a k mask (a JIT limit); ARM64's `tbl` form (owner-m4).
 
+### Shape 34: the skip that tunes itself, and what a skipped vector does not load (branch feat-lane-shapes-34)
+
+`$S/shapes34/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots (`snap-base`: de4d3c12 with this
+shape's PassRateBenchmark; `snap-noskip`: base with the emitted loops' `Code.Skip` off; `snap-h1` .. `snap-h10`: the
+forms, h11 the head; `snap-rb64`: item 3), the A/B runs (`full*/`, `re*/`, `rb/`; `ab.sh`, `cmp.py`), the Tier1 listings
+(`probe/asm/`) and the gate (`gate/`). The container restarted once: the lane kernel's runs (`full2/`) are from before,
+the emitted loops' from after, on a slower host, so only a table's own columns compare. The owner chose the self-tuning
+form before any hint (ledger L53).
+
+**What was built.**
+
+1. *The lane kernel's walk, a test and then blocks untested* (`LaneKernel.Skips.cs`, `SystemGenerator.Lanes.cs`). A step
+   whose every write is under one comparison (`Code.Skip`) also implements `ILaneSkips4.Passing`: the next vector with a
+   row that passes, loading the comparison's operands alone. `LaneKernel.RunSkipping` runs the walk over a block of
+   vectors from there, then tests again: a second loop around the walk, whose step is unchanged. `NextBlock`: blocks grow
+   four times while the tests between them skip fewer than 64 vectors, and start over at 64 vectors after 64 or more. A
+   run's first block is 1,024 vectors, and a shorter run tests nothing (`Skips`). The sizes follow from the listings: a
+   test phase costs about 60 cycles of mispredicted branches and a skipped vector saves about one. So rows that pass at
+   random test a handful of times a run, and at a middling rate the blocks start over only after a stretch of 64
+   vectors without a passing row, which has paid for its test phase (Cure at 1 in 1,000 and 1 in 100, below).
+2. *The emitted loops' skip, by what it saves* (`SystemGenerator.Loops.cs`, `SkipsWide`). Shape 32's test a vector did
+   make the losing trade on rows that pass at random: against no skip, `Guard` (one lane written under two fields'
+   condition) and `Take` (four) at 100,000 rows of which a tenth pass were up to 3 times slower (GuardHoles +202 / +169 /
+   +208 % and Take +70 / +67 / +43 % with AVX2). Two forms now:
+   - *a method writing one lane a row*: whole runs take item 1's blocks (a test loop that loads what the mask reads, then
+     the step's loop over the block), and masked words test nothing;
+   - *a method writing several lanes a row*: every vector is tested, but after the loads the mask reads alone
+     (`TestFirst`): the columns only written or copied from load after the test. Base loaded all of them first, so a
+     skipped vector of Take still read 8 lanes a row. This is the shape's largest win, and it needs no policy.
+
+   Forms measured and dropped: the test in the step's loop behind `i >= free` (a second jump a vector, 6-17 % slower than
+   no skip); tuning state carried from masked word to masked word, in the job, as a local or behind a call (4-30 %
+   slower at low rates: a call spilled the loop's constants, a local pushed a column's ref to the frame); blocks for
+   several written lanes, even from 1 vector (Take 10,000 / 100 with AVX2 +7.5 / +12.0 / +8.8 %: 10,000 rows' branches
+   the predictor learns).
+3. *A smaller first block for the row test* (`RowTest`, 64 rows after 64 equal vectors instead of 256): measured, level,
+   not kept (`rb/`, three rounds with AVX2 and at 256 bits against h10: Differ 10,000 / 10 -2.0 / -6.4 / -3.9 with AVX2,
+   -6.0 / -3.6 / -7.6 at 256 bits, spreads 9.5 and 4.2; the other rows both ways).
+
+`PassRateBenchmark` is new: Cure (lane kernel), Guard, Take and Differ, whole and with holes, rows passing at random at
+1, 10, 100 and 500 in 1,000.
+
+**A/B, the lane kernel** (`full2/`, h2, whose walk and step are the head's: only two members' visibility changed since;
+three rounds, the four settings; every row 0 B):
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|---|---|
+| ChangeTracking Tick, Written=10, Changed=False | faster, -33.7 / -35.2 / -27.0 | faster, -19.0 / -24.7 / -23.4 | level (+3.2 / +2.7 / +5.3, spread 3.8) | faster, -27.5 / -25.9 / -27.7 |
+| Cure 10,000, 1 in 1,000 | level | faster, -13.8 / -11.6 / -11.7 | level | faster, -16.3 / -13.9 / -12.2 |
+| Cure 100,000, 1 in 1,000 | level | faster, -4.2 / -4.9 / -4.0 | level | level |
+| Cure, 1 % to 50 % | level | level | level | level |
+| TurnGenerated, 1,000 | level | level | level | level |
+| TurnGenerated, 100,000 | level | level (+1.8 / +32.8 / +34.8; again: +6.0 / -9.0 / -4.3) | faster, -26.1 / -20.9 / -26.8 | level |
+
+TimerWheel's Scan (1 % of 100,000 rows, a changing set each tick) is level at the four settings (`full10b/`, `full10c/`,
+`re10/`; at 256 bits +25.8 / +12.9 / +5.3 in the first run, its row-by-row twin, whose code is base's, +20.7 / +24.2 /
+-2.3; five more rounds -9.0 / +9.1 / +5.6 / +3.3 / -0.1).
+
+**A/B, the emitted loops** (h10, whose text of these jobs is the head's, against base, three rounds; `full10/` with AVX2, `full10b/` the others; AVX2's Guard is
+`full9/`, the same text; every row 0 B; N / P: N rows, P in 1,000 pass):
+
+| Row | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|---|
+| Take 10,000 / 1 | -65.0 / -66.1 / -70.1 | -79.9 / -75.6 / -82.0 | -75.9 / -79.9 / -81.5 |
+| Take 100,000 / 1 | -87.3 / -87.5 / -85.3 | -81.5 / -80.7 / -81.6 | -81.7 / -79.2 / -81.5 |
+| Take 100,000 / 10 | -80.8 / -80.9 / -79.2 | -79.2 / -74.4 / -81.6 | -75.1 / -71.5 / -73.8 |
+| Take 100,000 / 100 | level | level (-34.9 / -6.7 / -28.3) | level |
+| Take 100,000 / 500 | level | faster, -16.5 / -20.5 / -22.6 | +5.1 / +8.4 / +4.5; five more rounds level |
+| TakeHoles 100,000 / 1 | -76.0 / -80.8 / -73.6 | -74.2 / -70.3 / -69.3 | -70.1 / -67.0 / -68.7 |
+| Guard 100,000 / 100 | level (-36.7 / -40.4 / +8.1) | -81.0 / -80.9 / -67.4 | -68.1 / -66.7 / -69.6 |
+| GuardHoles 100,000 / 100 | level | -67.1 / -57.1 / -70.8 | -60.8 / -58.9 / -57.4 |
+| **Guard 10,000 / 10** | **slower, +14.8 / +28.0 / +5.1** | level (+0.8 / +9.7 / +20.3) | **slower, +21.7 / +29.3 / +12.7** |
+| SyncGenerated 100,000 | faster, -16.5 / -18.4 / -21.9 | level | level |
+| Sync 1,000, SyncHoles, Mirror | level | level | level |
+| DifferHoles 100,000 / 100 (h11, `full11/`) | level | faster, -40.2 / -46.0 / -42.7 | faster, -24.8 / -30.5 / -42.5 |
+
+**The row that lost.** Guard at 10,000 rows of which 1 % pass is slower than base: five more rounds (`re10/`) +8.7 /
++7.2 / +5.6 / +3.8 / +5.8 at the default widths and +8.9 / -1.7 / +16.2 / +13.8 / +12.1 at 256 bits, level by the rule
+only through base's spread. The cause: the head equals `noskip` there (+1.9 / +3.4 / +0.0 / +0.5 in rounds 2-5), so what
+is lost is what base's test a vector gained, on the same 10,000 rows every pass, whose branches the predictor learns; one
+passing vector in 7 (13 at 256 bits) starts a block of 1,024, which is the run. GuardHoles 10,000 / 10 with AVX2 was the same in one run
+(`full9/`, +6.5 / +17.9 / +13.4) and not in the next (+0.4 / +32.3 / -6.4). It is the price of not losing up to 3 times
+on rows that pass at random; to take it back, a method writing one lane tests every vector again (`SkipsWide` true for
+every `Code.Skip`), and the 100,000 / 100 rows lose their gain.
+
+*Differ in whole runs below AVX-512* (h11, `full11/`): three of its rows read slower, 10,000 / 1 and / 100 with AVX2 (+3.6 /
++5.0 / +12.9, +6.0 / +18.7 / +4.4) and 10,000 / 500 at 256 bits (+14.6 / +11.4 / +7.0). The change does not reach them:
+the row test and its `__Block` are base's text (only the 512-bit loop changed, folded away there), and with AVX2 the
+runner's code is base's to the byte. `__Block`'s block order is the JIT's from its profile and differs between launches
+of the same build: in four launches of each side, base took three of the layouts and h11 two of the same (AVX2), both
+sides the same two at 256 bits (`probe/asm/db-*`).
+
+*Under SSE4.1* the emitted loops have no form (`Interleaved.IsAccelerated` is false), so Guard, Take and Differ run the
+method on both sides; the whole runs' runners have base's sizes (905 and 717 bytes), and the final form was not measured
+there. Mirror, Scan and the lane kernel's rows were (`full10c/`, `full2/`): level or faster.
+
+*The JIT's 32 IL locals.* With the block's loop, Differ's Execute no longer inlined into its runner ("too many locals"):
+the split of `EmitLoops` did not count the locals of the row test and the stepped rows appended after the loops. It does
+now (`left`), and Differ's 512-bit loop is a method of its own.
+
+**Proof.** SkippingWalkTests: whole runs, tables with holes and parallel passes against the `SimdMode.Off` twins bit for
+bit (none, all, random at several rates, bursts across the block boundaries, tails), change stamps included, the lane
+kernel's step, Guard's one lane, Differ's (the row test below AVX-512) and Take's four; allocation over a warm world. GeneratorTests:
+`AVectorWhoseRowsNonePassStoresNothing` (which loops test every vector, which in blocks, which none, and what loads after
+the test), `ALongRunOfWritesUnderOneComparisonTestsBetweenBlocks`. Mutations the tests catch (on h10, of 224): a vector lost after
+a block (22 failures), `GreaterThanAny` as All at 512 bits (27), the block's test inverted (101), the vector's test
+inverted (180).
+
+**Gate** (`gate2/`, on 5615915d, the last code commit; `inlining.sh` on the same code): Release build 0 warnings; the
+full suite, 6,368 passed on net10.0 and 6,369 on net11.0, 17 skipped each, none failed; the vector classes and
+SkippingWalkTests on both runtimes under `DOTNET_EnableAVX=0` (3,052 passed each), `DOTNET_EnableAVX512=0` (3,087),
+`DOTNET_PreferredVectorBitWidth=256` (3,088) and `=128` (3,060), none failed; `inlining.sh` of WholeValue, PassRate,
+ChangeTracking and TimerWheel at the four settings: one call, `LaneKernel.WalkSkipping`, NoInlining by design (a call a
+run of 1,024 vectors or more); `agents.sh --check`.
+
+**Not built here, with their causes:**
+
+- *Differ's block on rows that differ at random below AVX-512* (in reach, shape 35): the row test's block runs the
+  method, whose branch mispredicts: Differ 10,000 / 500 takes 36-41 us with AVX2 and at 256 bits where DifferHoles, on
+  the emitted 256-bit loop, takes 7-9 us. The block could run that loop once blocks have grown; Mirror and Sync, whose
+  rows are why the block runs the method, must stay level.
+- *A fused group's stepped rows in a `__Block`*: no benchmark fuses a vector type's equality with another pass, so
+  nothing would show a win.
+- *Guard 10,000 / 10* (above): a policy that knows the last pass's rate would need state kept between passes. In a
+  masked word that state cost more than it saved; per query it was not tried.
+- Carried, unchanged: shape 33's last item.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).
