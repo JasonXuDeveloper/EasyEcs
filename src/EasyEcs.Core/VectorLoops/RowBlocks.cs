@@ -1,0 +1,112 @@
+using System;
+using System.ComponentModel;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
+namespace EasyEcs;
+
+/// <summary>
+/// The walk over a run's rows of a job whose every write is under a vector type's <c>!=</c> of two whole columns of 2 or 4
+/// floats (a <c>Vector2</c>'s, a <c>Vector4</c>'s), below AVX-512: the rows compared as they lie, 32 bytes a vector, equal
+/// ones left out, the others handed out in blocks that run untested (<see cref="Next"/>). For generated code only
+/// (SystemGenerator.RowTest; lane-kernel.md, "Shape 33" and "Shape 35").
+/// </summary>
+/// <remarks>
+/// A block runs the method, a compare and a branch a row, which nothing beats while the branch is predicted (rows that all
+/// change), or, where rows that differ and rows that do not mix, the vector loop, which computes every row. The walk
+/// samples the rows of a block to tell them apart, but only once blocks have grown: rows that rarely differ, and short
+/// runs, take one block of the method and pay for no sample.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public ref struct RowBlocks
+{
+    /// <summary>
+    /// The rows of the first block from a row that differs. Each block is a test, a call and a mispredicted exit: rows that
+    /// change every pass, 1,000 of them, cost 12-24 % more in blocks of 16 and nothing measurable in blocks of 256. A row
+    /// that changes among equal ones costs at most this many rows of the method.
+    /// </summary>
+    internal const int First = 256;
+
+    /// <summary>The most rows of a block: what one sample decides.</summary>
+    internal const int Last = 4096;
+
+    /// <summary>The equal rows the tests before a block left out that make it a first one again.</summary>
+    internal const int Stretch = 32;
+
+    /// <summary>The rows a sample reads.</summary>
+    internal const int Sampled = 64;
+
+    /// <summary>
+    /// The sampled rows of the rarer kind (differing or equal) from which the vector loop runs: a misprediction costs about
+    /// what the vector loop costs over the method in 20 rows.
+    /// </summary>
+    internal const int Mixing = 4;
+
+    private readonly ref float _left, _right;
+    private readonly nint _rows;
+    private readonly int _shift; // a row's lanes, as a power of two
+    private nint _tested, _block; // rows
+
+    /// <summary>
+    /// The rows from <paramref name="i"/> to <paramref name="rows"/> of the columns <paramref name="left"/> and
+    /// <paramref name="right"/> (each at row 0), <paramref name="lanes"/> floats a row: 2 or 4.
+    /// </summary>
+    public RowBlocks(ref float left, ref float right, int lanes, nint i, nint rows)
+    {
+        _left = ref left;
+        _right = ref right;
+        _shift = lanes == 4 ? 2 : 1;
+        _rows = rows;
+        _tested = i;
+    }
+
+    /// <summary>
+    /// The next block: <paramref name="i"/> moves past rows that are equal, to the vector holding the next one that differs, and
+    /// the rows from there to <paramref name="stop"/> run untested, <paramref name="mixed"/> by the vector loop (then at
+    /// least <see cref="Sampled"/> of them), else by the method. The caller sets <paramref name="i"/> after the rows it ran.
+    /// </summary>
+    /// <returns>False when no vector of rows is left that differs: <paramref name="i"/> is after the last whole vector.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public bool Next(scoped ref nint i, out nint stop, out bool mixed)
+    {
+        ref float left = ref _left, right = ref _right;
+        nint lane = i << _shift, end = (_rows << _shift) - Vector256<float>.Count;
+        while (lane <= end && Vector256.EqualsAll(Vector256.LoadUnsafe(ref left, (nuint)lane), Vector256.LoadUnsafe(ref right, (nuint)lane))) lane += Vector256<float>.Count;
+        nint at = lane >> _shift;
+        i = at;
+        stop = at;
+        mixed = false;
+        if (lane > end) return false;
+
+        nint block = at - _tested >= Stretch || _block == 0 ? First : Math.Min(_block * 2, Last);
+        if (block > First && _rows - at >= Sampled)
+        {
+            int differing = Differing(ref Unsafe.Add(ref left, lane), ref Unsafe.Add(ref right, lane));
+            if (differing < Mixing) block = First; // they rarely differ: the tests leave more out than the blocks save
+            else mixed = differing <= Sampled - Mixing;
+        }
+
+        _block = block;
+        stop = _tested = Math.Min(at + block, _rows);
+        return true;
+    }
+
+    /// <summary>How many of the <see cref="Sampled"/> rows at <paramref name="left"/> and <paramref name="right"/> differ: no branch on them.</summary>
+    private readonly int Differing(ref float left, ref float right)
+    {
+        int equal = 0;
+        for (nuint at = 0; at < (nuint)(Sampled << _shift); at += 64)
+        {
+            ulong lanes = 0; // a bit a lane: 64 lanes, 8 vectors
+            for (int k = 0; k < 64; k += Vector256<float>.Count)
+                lanes |= (ulong)Vector256.Equals(Vector256.LoadUnsafe(ref left, at + (nuint)k), Vector256.LoadUnsafe(ref right, at + (nuint)k)).ExtractMostSignificantBits() << k;
+            // a row is equal where all its lanes are: their and, in the row's first bit
+            lanes &= lanes >> 1;
+            if (_shift == 2) lanes &= lanes >> 2;
+            equal += BitOperations.PopCount(lanes & (_shift == 2 ? 0x1111_1111_1111_1111ul : 0x5555_5555_5555_5555ul));
+        }
+
+        return Sampled - equal;
+    }
+}
