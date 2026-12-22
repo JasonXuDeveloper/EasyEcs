@@ -27,54 +27,6 @@ public interface ILaneSkips4 : ILaneWalk4
         where LF : struct, ILane<LF, float> where LI : struct, ILane<LI, int> where LL : struct, ILane<LL, long>;
 }
 
-/// <summary>
-/// The skip of a job's masked words, tuned as <see cref="LaneKernel.NextBlock"/> tunes a whole run's: a word holds 4 to 16
-/// vectors, too few to tune within, so the job carries the state from word to word and a block is words. A copy of the
-/// job (a parallel pass's chunk) goes on from its own.
-/// </summary>
-[EditorBrowsable(EditorBrowsableState.Never)]
-public struct LaneSkips
-{
-    private const int Pays = 8, First = 128, Most = 1 << 20; // words: a whole run's 64 and 1,024 vectors at 256 bits
-
-    private int _untested; // the words left to run untested, this one included
-    private int _block;    // the last block's words
-    private int _skipped;  // the words tested since it
-    private bool _passed;  // the last word tested had a row that passes
-
-    /// <summary>
-    /// Whether the vectors of this word are tested for rows that pass: read from the job at each vector, whose address the
-    /// walk holds anyway (a local took a register, and a column's address went to the frame: 5-15 % with AVX2).
-    /// </summary>
-    public readonly bool Testing
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _untested == 0;
-    }
-
-    /// <summary>
-    /// The next word: after one that had a row that passes, a block of words runs untested. No call anywhere: one in the
-    /// walk over words keeps its vectors and counters in the frame.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Word()
-    {
-        if (_passed)
-        {
-            _untested = _block = _skipped > Pays ? Pays : _block == 0 ? First : _block < Most ? _block * 4 : _block;
-            _skipped = 0;
-            _passed = false;
-            return;
-        }
-
-        if (_untested > 0 && --_untested > 0) return;
-        _skipped++;
-    }
-
-    /// <summary>A tested vector had a row that passes: one store, in the vector loop.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Passed() => _passed = true;
-}
-
 public static partial class LaneKernel
 {
     /// <summary>A block's vectors, run untested from one that passed, once the tests before it skipped enough (<see cref="SkipPays"/>).</summary>
@@ -161,6 +113,17 @@ public static partial class LaneKernel
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static nint NextBlock(nint block, nint skipped) => skipped >= SkipPays ? SkipBlock : block * SkipGrowth;
+
+    /// <summary>
+    /// <see cref="NextBlock"/> for a loop that writes several lanes a row, whose skipped vector saves selects and stores of
+    /// each, 6-7 cycles: a test phase that skipped 4 vectors has nearly paid, so the vector that passed runs alone and the
+    /// next is tested; blocks still grow where the tests skip less.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint NextWideBlock(nint block, nint skipped) => skipped >= 4 ? 1 : block * SkipGrowth;
+
+    /// <summary><see cref="SkipStart"/> of <see cref="NextWideBlock"/>: the first block of rows that pass at once is 64 vectors.</summary>
+    public const int WideSkipStart = 16;
 }
 
 public partial interface ILane<TSelf, T>
