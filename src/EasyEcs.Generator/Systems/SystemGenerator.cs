@@ -1312,7 +1312,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// 1)</c>), as the per-row runner walks them. Indexed at <c>i</c> each row took a <c>lea</c> per column more, and
     /// Sync's row is one compare: 18 % slower than the method's own job at 1,000 rows with AVX2.
     /// </summary>
-    private static string SteppedRows(string call, int components, string indent)
+    private static string SteppedRows(string call, int components, string indent, bool block = false)
     {
         const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
         var text = new StringBuilder();
@@ -1326,7 +1326,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 stepped = stepped.Replace($"{add}(ref r{k}, i)", $"t{k}");
                 steps.Append($"{indent}    t{k} = ref {add}(ref t{k}, 1);\n");
             }
-        return text + $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+        string loop = block && !Names(stepped, "i") ? "for (nint left = rows - i; left > 0; left--)" : "for (; i < rows; i++)";
+        return text + $"{indent}{loop}{(block ? "" : " // the rows after the last whole vector: the method itself")}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
     }
 
     /// <summary>
@@ -1351,7 +1352,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         Line(0, "{");
         Line(1, $"ref float __l = ref {@as}<{components[left - 1]}, float>(ref r{left});");
         Line(1, $"ref float __r = ref {@as}<{components[right - 1]}, float>(ref r{right});");
-        Line(1, $"var __blocks = new global::EasyEcs.RowBlocks(ref __l, ref __r, {lanes}, i, rows);");
+        Line(1, $"var __blocks = new global::EasyEcs.RowBlocks(ref __l, ref __r, {lanes}, wide: {(SkipsWide(simd) ? "true" : "false")}, i, rows);");
         Line(1, "while (__blocks.Next(ref i, out nint stop, out bool mixed))");
         Line(1, "{");
         Line(2, $"i = mixed && global::EasyEcs.Interleaved.IsAccelerated ? {MixedRows(simd, components, call, scope, members)} : {RowBlock(call, components, scope, members)};");
@@ -1368,7 +1369,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// RowBlocks.First rows at most.
     /// </summary>
     private static string RowBlock(string call, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members) =>
-        BlockMethod("__Block", "", SteppedRows(call, components.Length, "").Replace(" // the rows after the last whole vector: the method itself", ""), components, scope, members);
+        BlockMethod("__Block", "", SteppedRows(call, components.Length, "", block: true) + "return rows;\n", components, scope, members);
 
     /// <summary>
     /// A row test's block of rows that mix (RowTest; lane-kernel.md, "Shape 35") as the call that runs it: the masked
@@ -1380,12 +1381,12 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         var loop = Tidied(VectorLoops(simd with { Whole512 = false, Skip = null }, components, call, masked: false, rows: null, split: true), fromZero: false).Single(l => l.Name == "Loop");
         string columns = string.Concat(Enumerable.Range(1, components.Length).Where(k => Names(loop.Body, $"e{k}")).Select(k =>
             $"ref {simd.Columns[k - 1]} e{k} = ref global::System.Runtime.CompilerServices.Unsafe.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k});\n"));
-        return BlockMethod("__Mixed", columns, loop.Body, components, scope, members);
+        return BlockMethod("__Mixed", columns, loop.Body + "return i;\n", components, scope, members);
     }
 
     /// <summary>
     /// The NoInlining method <paramref name="name"/> of the job (<paramref name="members"/>) that runs <paramref name="body"/>
-    /// over the rows <c>[i, rows)</c> of the run and returns the row after them, as Execute's call of it for the rows
+    /// over the rows <c>[i, rows)</c> of the run and returns the row after those it ran, as Execute's call of it for the rows
     /// <c>[i, stop)</c>. It takes what the body names of Execute's scope.
     /// </summary>
     private static string BlockMethod(string name, string columns, string body, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members)
@@ -1399,7 +1400,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
         members.Append($"        private nint {name}({string.Join(", ", used.Select(u => u.Parameter))})\n        {{\n");
         Indented(members, "            ", columns + body);
-        members.Append("            return i;\n        }\n");
+        members.Append("        }\n");
         return $"{name}({string.Join(", ", used.Select(u => u.Argument))})";
     }
 
