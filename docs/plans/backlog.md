@@ -930,14 +930,14 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       6,287 passed each; the vector classes under the five settings on both runtimes; inlining.sh of WholeValue at four
       settings, base's report; agents.sh) (lane-kernel.md "Shape 33").
       **Shape 34, the skip that tunes itself, and what a skipped vector does not load** (branch `feat-lane-shapes-34`,
-      from de4d3c12; its commits, WIP ones included, are listed by `git log`; not merged; ledger L53, no hint): a lane
+      from de4d3c12; its commits, WIP ones included, are listed by `git log`; merged f88622ae, gate mg77 green; ledger L53, no hint): a lane
       kernel step whose every write is under one comparison tests vectors until one passes, then runs a block untested
       (`LaneKernel.RunSkipping`, `ILaneSkips4.Passing`, from 1,024 vectors): ChangeTracking's sparse writes 19-35 %
       faster at the default widths, with AVX2 and at 256 bits, level under SSE4.1, Turn level; an emitted loop writing
       several lanes a row tests every vector before it loads the columns the mask does not read: PassRateBenchmark's Take
       71-88 % faster where 0.1 or 1 % of 100,000 rows pass; one writing one lane takes the blocks in whole runs and no
       test in masked words: Guard and GuardHoles 57-81 % faster where a tenth of 100,000 rows pass, with AVX2 and at 256
-      bits. **One row slower**, for the coordinator to weigh before the merge: Guard, 10,000 rows of which 1 % pass, about
+      bits. **One row slower**, accepted by the owner (L54): Guard, 10,000 rows of which 1 % pass, about
       6 % at the default widths and 12 % at 256 bits (base's test a vector on branches the predictor learns). Gate
       green (Release build 0 warnings; full suite net10.0 / net11.0; the vector classes under the four settings on both
       runtimes; inlining.sh, one deliberate call; agents.sh)
