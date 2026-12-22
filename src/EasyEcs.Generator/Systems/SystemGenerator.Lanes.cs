@@ -34,9 +34,13 @@ public sealed partial class SystemGenerator
     /// <param name="Kept">A kept row's holders (<c>[MinBy]</c> / <c>[MaxBy]</c>): the fold writes the key into its partial
     /// result and the row into <c>wN</c>, a local of Execute the walk holds by reference, which Execute reads the
     /// holder's entity at once the vectors are done (the walk has no entities).</param>
+    /// <param name="Passing">The search for the next vector that writes (<see cref="PassingText"/>), for a step whose every
+    /// write is under one comparison: a long whole run tunes itself between it and the walk (Core's
+    /// <c>LaneKernel.RunSkipping</c>); else null.</param>
     internal sealed record LaneStep(string Text, int Fields, bool Masked, IReadOnlyList<Uniform> Uniforms, IReadOnlyList<string> Constants,
         string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false,
-        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null, bool Interleaves = false, int Size = 4, IReadOnlyList<KeptHolder>? Kept = null)
+        IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null, bool Interleaves = false, int Size = 4, IReadOnlyList<KeptHolder>? Kept = null,
+        string? Passing = null)
     {
         /// <summary>
         /// A float sum among the chains: its rows run on the widths of the emitted loops, 512 bits then
@@ -100,10 +104,69 @@ public sealed partial class SystemGenerator
         // (ParallelSystemsBenchmark's MoveBodies: 49 instructions against 55, llvm-mca 25.1 cycles a vector against 21.2)
         if (simd is { LoopsKept: true }) return null; // a fused group's walks past the runner's budget (WithSharedWalks)
         if (simd is { Whole512: true }) return null; // whole runs at 512 bits alone: the emitted loops' widths (Kernel.Code.Whole512)
-        if (simd is not { Interleaves: true, Flat: null }) return Unused(LaneStepOfRows(simd));
+        if (simd is not { Interleaves: true, Flat: null }) return Unused(LaneStepOfRows(simd)) is { } rows ? rows with { Passing = PassingText(simd!, rows) } : null;
         if (simd.Size is not (4 or 8)) return null; // 8-byte fields (shape 9): Tables64's index vectors as the walk's constants
         return Unused(LaneStepOfRows(simd)) is { SumsFloats: false, Vectors: null } step ? step with { Interleaves = true } : null;
     }
+
+    /// <summary>
+    /// The body of <c>ILaneSkips4.Passing</c> for a <paramref name="step"/> whose every write is under one comparison
+    /// (<see cref="Kernel.Code.Skip"/>; lane-kernel.md, "Shape 34"): the comparison's operands loaded as the step loads them,
+    /// and nothing else, vector by vector until a lane passes. The step itself tests nothing: Core's
+    /// <c>LaneKernel.RunSkipping</c> runs it on the blocks this search finds. Null for a step of other lanes than 4 bytes, a
+    /// reduction, and a condition other than one comparison of operands the step declares before its first write or reads as
+    /// uniforms and constants.
+    /// </summary>
+    private static string? PassingText(Kernel.Code simd, LaneStep step)
+    {
+        if (simd.Skip is not { } skip || step.Size != 4 || step.Interleaves || step.Fold.Length > 0 || step.Kept != null) return null;
+        var mask = Regex.Match(simd.Body, $@"(?m)^var {Regex.Escape(skip)} = (.+);$"); // a flat step names the same columns' lanes
+        if (!mask.Success || Comparison(mask.Groups[1].Value) is not { } comparison) return null;
+        var (op, type, x, y, negated, _) = comparison;
+        if (op is "LessThan" or "LessThanOrEqual") (op, x, y) = (op == "LessThan" ? "GreaterThan" : "GreaterThanOrEqual", y, x);
+        string member = op == "Equals" ? "Equal" : op, lane = LaneOf(type);
+        // what the walk broadcasts before its loop, and the step's leading declarations (nothing written yet)
+        var before = step.Uniforms.Select(u => (u.Name, Line: $"var {u.Name} = {LaneOf(u.Type)}.Create(this.{u.Name});"))
+            .Concat(step.Constants.Select((c, k) => (Name: $"__k{k}", Line: $"var __k{k} = {c};"))).ToList();
+        var lines = step.Text.Split('\n').TakeWhile(l => l.StartsWith("var ", System.StringComparison.Ordinal) || l.Contains("out var ")).ToList();
+        // an operand of the setup's constants (var __u2 = V.Create<int>(0)), or written in place, is the step's constant of its value
+        var setup = new Dictionary<string, string>();
+        foreach (Match constant in Constant.Matches(simd.Setup + simd.Flat?.Setup)) setup[constant.Groups[1].Value] = constant.Groups[2].Value;
+        string Operand(string operand)
+        {
+            string bare = Bare(operand.Trim());
+            if (setup.TryGetValue(bare, out var value)) bare = value;
+            if (!bare.StartsWith(V + ".Create<", System.StringComparison.Ordinal)) return bare;
+            string created = LaneCreate.Replace(bare, m => $"{LaneOf(m.Groups[1].Value)}.Create(");
+            return before.FirstOrDefault(b => b.Line.EndsWith($"= {created};", System.StringComparison.Ordinal)).Name ?? "";
+        }
+        string a = Operand(x), b = Operand(y);
+        // the declarations the two operands need, back from them
+        var needed = new HashSet<string> { a, b };
+        var loads = new List<string>();
+        for (int k = lines.Count - 1; k >= 0; k--)
+        {
+            var declared = DeclaredName.Matches(lines[k]).Cast<Match>().Select(m => m.Groups[1].Value).ToList();
+            if (!declared.Any(needed.Contains)) continue;
+            loads.Insert(0, lines[k]);
+            foreach (var name in declared) needed.Remove(name);
+            foreach (Match name in StepName.Matches(lines[k])) if (!declared.Contains(name.Value)) needed.Add(name.Value);
+        }
+        var hoisted = before.Where(h => needed.Contains(h.Name)).ToList();
+        if (needed.Except(hoisted.Select(h => h.Name)).Any() || loads.Count == 0) return null;
+        var text = new StringBuilder();
+        foreach (var (_, line) in hoisted) text.Append(line).Append('\n');
+        text.Append("for (; i < end; i += LF.Count)\n{\n");
+        foreach (var line in loads) text.Append("    ").Append(line).Append('\n');
+        text.Append(negated ? $"    if (!{lane}.All{member}({a}, {b})) break;\n" : $"    if ({lane}.Any{member}({a}, {b})) break;\n");
+        return ColumnLocals(text.Append("}\nreturn i;\n").ToString());
+    }
+
+    /// <summary>A local a step's line declares (<c>var __c1_0 = ...</c>, <c>out var __c1_1</c>).</summary>
+    private static readonly Regex DeclaredName = new(@"\bvar (\w+)\b");
+
+    /// <summary>A local, uniform or constant a step's line names.</summary>
+    private static readonly Regex StepName = new(@"\b__\w+\b");
 
     /// <summary>
     /// <paramref name="step"/> without the uniforms of a zero literal that no form of its walk names any more: a select's
@@ -1968,6 +2031,10 @@ public sealed partial class SystemGenerator
             : step.Fields > 1 ? $"RunFlat{inlined}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows
             : step.SumsFloats ? $"RunVectorT{inlined}(ref __lanes, rows)" // a float sum: the emitted loops' widths, their order
             : $"Run{inlined}(ref __lanes, rows)";
+        // a long run whose vectors may write nothing: LaneKernel.RunSkipping, a call, beside the walk of every vector
+        if (step.Passing != null && !masked)
+            run = step.Fields > 1 ? $"Skips(rows * {step.Fields}) ? global::EasyEcs.LaneKernel.RunSkipping(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields} : global::EasyEcs.LaneKernel.{run}"
+                : $"Skips(rows) ? global::EasyEcs.LaneKernel.RunSkipping(ref __lanes, rows, 1) : global::EasyEcs.LaneKernel.{run}";
         if (step.Interleaves)
             // only where a width runs: the walk's struct takes the run's partial results by reference, and where no width
             // runs (x64 without AVX2) every row is the method's, which then updated a result in memory every row
@@ -1981,7 +2048,7 @@ public sealed partial class SystemGenerator
         // the walk's lane types: float, int and long lanes; or those of one other size (shape 8) and its mask's
         string walkSize = step.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string types = step.Size switch { 1 => "LB, LSB, M", 2 => "LUS, LS, M", 8 => "LD, LL, M", _ => "LF, LI, LL, M" };
-        members.Append($"\n        private ref struct {type} : global::EasyEcs.ILaneWalk{walkSize}{(step.Vectors == null ? "" : $", global::EasyEcs.ILaneForms{walkSize}")}\n        {{\n");
+        members.Append($"\n        private ref struct {type} : global::EasyEcs.ILaneWalk{walkSize}{(step.Passing == null ? "" : ", global::EasyEcs.ILaneSkips4")}{(step.Vectors == null ? "" : $", global::EasyEcs.ILaneForms{walkSize}")}\n        {{\n");
         foreach (int k in named) members.Append($"            public ref {simd.Columns[k - 1]} e{k};\n");
         foreach (var u in step.Uniforms) members.Append($"            public {u.Type} {u.Name};\n");
         foreach (var t in held) members.Append($"            public {t.Parameter};\n"); // a partial result the fold writes, by reference
@@ -1989,6 +2056,12 @@ public sealed partial class SystemGenerator
         foreach (var c in columns) members.Append($"            public {c.Parameter.Substring(3)};\n"); // "in global::EasyEcs.MaybeColumn<T> m1"
         foreach (var k in step.Kept ?? []) members.Append($"            public ref int {k.Name};\n"); // a kept row's row, by reference
         const string inline = "\n            [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]\n";
+        if (step.Passing != null)
+        {
+            members.Append(inline).Append("            nint global::EasyEcs.ILaneSkips4.Passing<LF, LI, LL>(nint i, nint end)\n            {\n");
+            Indented(members, "                ", step.Passing);
+            members.Append("            }\n");
+        }
         members.Append(inline).Append($"            void global::EasyEcs.ILaneWalk{walkSize}.Walk<{types}>(nint i, nint end, ulong word)");
         if (step.Vectors == null)
         {
