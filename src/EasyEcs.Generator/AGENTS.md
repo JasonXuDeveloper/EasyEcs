@@ -386,11 +386,12 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       of one skipped on its bit and stored as computed); a flat loop's Selected512 form
                                       (shape 32: a whole value written under a condition, several rows a Vector512, each
                                       written column stored under its select by Interleaved.StoreSelected, AVX-512 alone);
-                                      Code.Skip: a vector whose rows none passes skips its stores, tuned by the pass itself
-                                      (shape 34): a whole run finds the next vector that passes in a loop of its own
-                                      (SkipTest, the mask's operands alone), then runs a block of vectors untested
-                                      (LaneKernel.NextBlock); a masked word tests every vector where the method writes
-                                      several lanes a row (SkipsWide), none where one; the lane kernel's: PassingText, Core's RunSkipping;
+                                      Code.Skip: a vector whose rows none passes skips its stores (shape 34): a method writing
+                                      several lanes a row (SkipsWide) tests every vector, whole runs and masked words,
+                                      before the loads the mask does not read (TestFirst); one writing one lane finds
+                                      the next vector that passes in a loop of its own in whole runs (SkipTest), then
+                                      runs a block of vectors untested (LaneKernel.NextBlock), and tests no masked word;
+                                      the lane kernel's: PassingText, Core's RunSkipping;
                                       Code.Whole512 (a vector type's equality): whole runs take the Vector512 loop alone,
                                       masked words every width, the method's rows stepped by ref (SystemGenerator.cs'
                                       SteppedRows), and a pass of its own runs the method's own job (Job{i}Rows) where
