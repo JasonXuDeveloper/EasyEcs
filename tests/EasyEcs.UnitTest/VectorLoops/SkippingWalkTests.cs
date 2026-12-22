@@ -239,10 +239,10 @@ public class SkippingWalkTests
         Assert.That(Allocations.Steady(() => SkipSolo.Vector(world), 50, 10), Is.Zero);
     }
 
-    private static List<(int From, int To, bool Mixed)> Blocks(float[] left, float[] right, int lanes)
+    private static List<(int From, int To, bool Mixed)> Blocks(float[] left, float[] right, int lanes, bool wide = false)
     {
         var blocks = new List<(int, int, bool)>();
-        var walk = new RowBlocks(ref left[0], ref right[0], lanes, 0, left.Length / lanes);
+        var walk = new RowBlocks(ref left[0], ref right[0], lanes, wide, 0, left.Length / lanes);
         nint i = 0;
         while (walk.Next(ref i, out nint stop, out bool mixed))
         {
@@ -272,22 +272,23 @@ public class SkippingWalkTests
         Assert.That(Blocks(left, right, lanes)[2], Is.EqualTo((792, 1816, false)));
     }
 
-    // A block after the first one whose first 64 rows hold at least 4 of the rarer kind runs the vector loop, whatever
-    // lane they differ in; one whose rows rarely differ is a first one again.
+    // A block after the first one whose first 64 rows hold at least 4 of the rarer kind (16 where the method writes several
+    // lanes a row) runs the vector loop, whatever lane they differ in; one whose rows rarely differ is a first one again.
     [Test]
-    public void ARowTestsBlockMixesWhereTheRarerKindIsOneInSixteen([Values(2, 4)] int lanes)
+    public void ARowTestsBlockMixesWhereTheRarerKindIsCommon([Values(2, 4)] int lanes, [Values] bool wide)
     {
         const int rows = 2_000;
-        for (int rare = 1; rare <= 5; rare++)
+        int mixing = wide ? 16 : 4;
+        foreach (int rare in new[] { 1, 2, 3, 4, 5, 15, 16, 17, 31 })
         for (int lane = 0; lane < lanes; lane++)
         {
             float[] left = new float[rows * lanes], right = new float[rows * lanes];
             right[0] = 1;
-            for (int k = 0; k < rare; k++) right[(256 + k * 15) * lanes + lane] = float.NaN;
-            Assert.That(Blocks(left, right, lanes)[1], Is.EqualTo((256, rare < 4 ? 512 : 768, rare >= 4)), $"{rare} rows differ");
+            for (int k = 0; k < rare; k++) right[(256 + k * 2) * lanes + lane] = float.NaN;
+            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, rare < 4 ? 512 : 768, rare >= mixing)), $"{rare} rows differ");
             Array.Fill(right, 1f);
-            for (int k = 1; k <= rare; k++) Array.Fill(right, -0f, (256 + k * 12) * lanes, lanes); // the zeros are equal
-            Assert.That(Blocks(left, right, lanes)[1], Is.EqualTo((256, 768, rare >= 4)), $"{rare} rows equal");
+            for (int k = 1; k <= rare; k++) Array.Fill(right, -0f, (256 + k * 2) * lanes, lanes); // the zeros are equal
+            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, 768, rare >= mixing)), $"{rare} rows equal");
         }
     }
 
