@@ -1493,12 +1493,12 @@ public class GeneratorTests
         foreach (var vector in new[] { "__V512", "__Vec" })
             Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
                 .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
-        Assert.That(System.Text.RegularExpressions.Regex.Matches(a, @"if \(__test\)\s*\{\s*if \(\(__m4 & __pass\) == \w+\.Zero\) continue;\s*__skips\.Passed\(\);\s*\}"), Has.Count.EqualTo(2), a);
-        Assert.That(a, Does.Contain("LaneSkips __skips;").And.Contain("bool __test = __skips.Word();"), a);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(a, @"if \(__skips\.Testing\)\s*\{\s*if \(\(__m4 & __pass\) == \w+\.Zero\) continue;\s*__skips\.Passed\(\);\s*\}"), Has.Count.EqualTo(2), a);
+        Assert.That(a, Does.Contain("LaneSkips __skips;").And.Contain("__skips.Word();"), a);
         // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
         Assert.That(a, Does.Contain("if (__m4 != __V512_int.Zero) break;").And.Not.Contain("if (__m4 != __Vec_int.Zero) break;")
-            .And.Contain("__block = __LaneKernel.NextBlock(__block, (i - __tested) / __V512_int.Count);")
-            .And.Contain("Min(last, i + (__block - 1) * __V512_int.Count);")
+            .And.Contain("__block = __LaneKernel.NextBlock(__block, (i - __tested) / __V512_float.Count);")
+            .And.Contain("Min(last, i + (__block - 1) * __V512_float.Count);")
             .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
         int test = a.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
         Assert.That(a.Substring(test, a.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Not.Contain("ref e2,"), a); // the flag's column
