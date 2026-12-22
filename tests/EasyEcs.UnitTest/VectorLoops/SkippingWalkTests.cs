@@ -29,7 +29,9 @@ public struct SkipHits : IComponent { public int Value; }
 public ref struct SkippingSystem
 {
     [ForEach] static void More(ref SkipCount count, in SkipKey key) { if (key.Value > 0) count.Value += key.Value; }
+#pragma warning disable EECS053 // the stamp of every row visited, whether or not it passes, is what the test compares
     [ForEach] static void Less(ref SkipSeen seen, in SkipLevel level) { if (level.Value < 0) seen.Value = level.Value; }
+#pragma warning restore EECS053
     [ForEach] static void Differs(ref SkipHeard heard, in SkipKey key) { if (heard.Value != key.Value) heard.Value = key.Value; }
     [ForEach] static void Same(ref SkipCount count, in SkipLevel level) { if (level.Value == -1) count.Value -= 7; }
     [ForEach] static void Turn(ref SkipSpin spin, in SkipGoal goal, in SkipWeight weight) { if (weight.Value > 0.5f) spin.Value = goal.Value; }
@@ -43,7 +45,9 @@ public ref struct SkippingSystem
 public ref struct SkippingRows
 {
     [ForEach(SimdMode = SimdMode.Off)] static void More(ref SkipCount count, in SkipKey key) { if (key.Value > 0) count.Value += key.Value; }
+#pragma warning disable EECS053
     [ForEach(SimdMode = SimdMode.Off)] static void Less(ref SkipSeen seen, in SkipLevel level) { if (level.Value < 0) seen.Value = level.Value; }
+#pragma warning restore EECS053
     [ForEach(SimdMode = SimdMode.Off)] static void Differs(ref SkipHeard heard, in SkipKey key) { if (heard.Value != key.Value) heard.Value = key.Value; }
     [ForEach(SimdMode = SimdMode.Off)] static void Same(ref SkipCount count, in SkipLevel level) { if (level.Value == -1) count.Value -= 7; }
     [ForEach(SimdMode = SimdMode.Off)] static void Turn(ref SkipSpin spin, in SkipGoal goal, in SkipWeight weight) { if (weight.Value > 0.5f) spin.Value = goal.Value; }
@@ -97,11 +101,10 @@ public class SkippingWalkTests
             var e = world.CreateEntity(new SkipKey { Value = key }, new SkipWeight { Value = pass ? 0.75f : random.Next(4) == 0 ? float.NaN : 0.5f },
                 new SkipLevel { Value = pass ? -random.Next(1, 3) : random.Next(9) }, new SkipCount(), new SkipSeen(),
                 new SkipSpin { Value = new Vector4(i, 1, 2, 3) }, new SkipGoal { Value = new Vector4(-i, 4, 5, 6) },
-                new SkipHeard { Value = pass ? key + 1 : key });
-            e.Add(new SkipSpot { X = pass || i % 2 == 0 ? 5 : 1, Y = pass || i % 2 != 0 ? 5 : float.NaN });
-            e.Add(new SkipHits());
+                new SkipHeard { Value = pass ? key + 1 : key }, new SkipHits());
+            // with holes, every word of the rows with a spot is masked
+            if (!holes || i % 3 != 0) e.Set(new SkipSpot { X = pass || i % 2 == 0 ? 5 : 1, Y = pass || i % 2 != 0 ? 5 : float.NaN });
             if (holes && i % 700 == 3) e.Remove<SkipKey>();
-            if (holes && i % 3 == 0) e.Remove<SkipSpot>(); // every word masked
         }
 
         return world;
