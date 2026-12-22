@@ -177,7 +177,8 @@ public class SkippingWalkTests
         int tests = 0;
         for (int word = 0; word < 10_000; word++)
         {
-            if (!skips.Word()) continue;
+            skips.Word();
+            if (!skips.Testing) continue;
             tests++;
             if (word % passesEvery != 0) continue;
             skips.Passed();
