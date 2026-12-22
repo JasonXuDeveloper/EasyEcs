@@ -172,8 +172,5 @@ public class SkippingWalkTests
         Assert.That((int)LaneKernel.NextBlock(block, 63), Is.EqualTo(4096));
         Assert.That((int)LaneKernel.NextBlock(4096, 64), Is.EqualTo(64));
         Assert.That((int)LaneKernel.NextBlock(64, 1), Is.EqualTo(256));
-        Assert.That((int)LaneKernel.NextWideBlock(LaneKernel.WideSkipStart, 0), Is.EqualTo(64));
-        Assert.That((int)LaneKernel.NextWideBlock(64, 3), Is.EqualTo(256));
-        Assert.That((int)LaneKernel.NextWideBlock(256, 4), Is.EqualTo(1));
     }
 }

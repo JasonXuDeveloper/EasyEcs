@@ -1474,9 +1474,9 @@ public class GeneratorTests
 
     // A Vector4's != is the or of its fields' inequalities (shape 32), and a method whose every write is under its last
     // if (nothing written before it) skips a vector whose rows none passes before its stores, in whole runs and masked
-    // words; a write before the if keeps every vector's stores. The skip tunes itself (shape 34): a whole run tests in a
-    // loop of its own that loads what the mask reads alone, then runs a block untested; masked words test every vector
-    // where the method writes several lanes a row (C, which writes one, tests none).
+    // words; a write before the if keeps every vector's stores. The skip tunes itself (shape 34): where the method
+    // writes several lanes a row every vector is tested, after the loads the mask reads alone; where it writes one (C) a
+    // whole run tests in a loop of its own, then runs a block untested, and masked words test none.
     [Test]
     public void AVectorWhoseRowsNonePassStoresNothing()
     {
@@ -1495,16 +1495,18 @@ public class GeneratorTests
         foreach (var vector in new[] { "__V512", "__Vec" })
             Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
                 .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
-        // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
-        Assert.That(a, Does.Contain("if (__m4 != __V512_int.Zero) break;").And.Not.Contain("if (__m4 != __Vec_int.Zero) break;")
-            .And.Contain("__block = __LaneKernel.NextWideBlock(__block, (i - __tested) / __V512_float.Count);")
-            .And.Contain("Min(last, i + (__block - 1) * __V512_float.Count);")
+        // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's; the flag's
+        // column, which the mask does not read, loads after the test
+        Assert.That(a, Does.Match(@"if \(__m4 == __V512_int\.Zero\) continue;\s*var __c2_0 = __V512\.LoadUnsafe\(").And.Not.Contain("if (__m4 == __Vec_int.Zero) continue;")
+            .And.Not.Contain("NextBlock(")
             .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
-        int test = a.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
-        Assert.That(a.Substring(test, a.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Not.Contain("ref e2,"), a); // the flag's column
         Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+").And.Not.Contain("__tested"), b);
         string c = generated.Substring(generated.IndexOf("struct CJob2", System.StringComparison.Ordinal));
-        Assert.That(c, Does.Contain("__LaneKernel.NextBlock(").And.Match(@"if \(__m\d+ != __V512_int\.Zero\) break;").And.Not.Match(@"& __pass\) == \w+\.Zero\) continue;"), c);
+        Assert.That(c, Does.Match(@"__block = __LaneKernel\.NextBlock\(__block, \(i - __tested\) / __V512_\w+\.Count\);\s*nint __stop = __Math\.Min\(last, i \+ \(__block - 1\) \* __V512_\w+\.Count\);")
+            .And.Match(@"if \(__m\d+ != __V512_int\.Zero\) break;").And.Contain("if (__m0 != __Vec_int.Zero) break;")
+            .And.Not.Match(@"& __pass\) == \w+\.Zero\) continue;"), c);
+        int test = c.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
+        Assert.That(c.Substring(test, c.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Contain("ref e2,").And.Not.Contain("ref e1,"), c); // not the written column
     }
 
     // A lane walk whose every write is under one comparison (shape 34) also finds the next vector that writes, loading the
