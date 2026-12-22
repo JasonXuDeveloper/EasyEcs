@@ -18,12 +18,13 @@ public struct SkipGoal : IComponent { public Vector4 Value; }
 public struct SkipHeard : IComponent { public int Value; }
 public struct SkipSpot : IComponent { public float X, Y; }
 public struct SkipHits : IComponent { public int Value; }
+public struct SkipHeld : IComponent { public Vector4 Value; }
 
 /// <summary>
 /// Writes under one comparison, whose long runs tune themselves (LaneKernel.RunSkipping, lane-kernel.md "Shape 34"): an
 /// int &gt; against a literal, an int &lt; into a tracked component, a float != of a row's value (a NaN passes), an int
 /// ==, a row's weight over the four lanes of its value, a parallel pass; two comparisons of a component of two fields, on
-/// the emitted loops, whose masked words tune from word to word (LaneSkips).
+/// the emitted loops, and the same writing four lanes, whose masked words test every vector.
 /// </summary>
 [EcsSystem]
 public ref struct SkippingSystem
@@ -37,6 +38,8 @@ public ref struct SkippingSystem
     [ForEach] static void Turn(ref SkipSpin spin, in SkipGoal goal, in SkipWeight weight) { if (weight.Value > 0.5f) spin.Value = goal.Value; }
     [ForEach(Parallel = true)] static void Rise(ref SkipCount count, in SkipKey key) { if (key.Value >= 1) count.Value++; }
     [ForEach] static void Guard(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value++; }
+    [ForEach] static void Take(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value + goal.Value; }
+    [ForEach(Parallel = true)] static void TakeParallel(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value - goal.Value * 3; }
     [ForEach(Parallel = true)] static void GuardParallel(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value += 3; }
 }
 
@@ -53,6 +56,8 @@ public ref struct SkippingRows
     [ForEach(SimdMode = SimdMode.Off)] static void Turn(ref SkipSpin spin, in SkipGoal goal, in SkipWeight weight) { if (weight.Value > 0.5f) spin.Value = goal.Value; }
     [ForEach(Parallel = true, SimdMode = SimdMode.Off)] static void Rise(ref SkipCount count, in SkipKey key) { if (key.Value >= 1) count.Value++; }
     [ForEach(SimdMode = SimdMode.Off)] static void Guard(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value++; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Take(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value + goal.Value; }
+    [ForEach(Parallel = true, SimdMode = SimdMode.Off)] static void TakeParallel(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value - goal.Value * 3; }
     [ForEach(Parallel = true, SimdMode = SimdMode.Off)] static void GuardParallel(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value += 3; }
 }
 
@@ -104,16 +109,17 @@ public class SkippingWalkTests
                 new SkipHeard { Value = pass ? key + 1 : key }, new SkipHits());
             // with holes, every word of the rows with a spot is masked
             if (!holes || i % 3 != 0) e.Set(new SkipSpot { X = pass || i % 2 == 0 ? 5 : 1, Y = pass || i % 2 != 0 ? 5 : float.NaN });
+            e.Set(new SkipHeld { Value = new Vector4(i, -i, 1, 0) });
             if (holes && i % 700 == 3) e.Remove<SkipKey>();
         }
 
         return world;
     }
 
-    private static List<(int, int, Vector4, int, int)> Rows(World world)
+    private static List<(int, int, Vector4, int, int, Vector4)> Rows(World world)
     {
-        var rows = new List<(int, int, Vector4, int, int)>();
-        foreach (var e in world.Entities) rows.Add((e.Read<SkipCount>().Value, e.Read<SkipSeen>().Value, e.Read<SkipSpin>().Value, e.Read<SkipHeard>().Value, e.Read<SkipHits>().Value));
+        var rows = new List<(int, int, Vector4, int, int, Vector4)>();
+        foreach (var e in world.Entities) rows.Add((e.Read<SkipCount>().Value, e.Read<SkipSeen>().Value, e.Read<SkipSpin>().Value, e.Read<SkipHeard>().Value, e.Read<SkipHits>().Value, e.Read<SkipHeld>().Value));
         return rows;
     }
 
@@ -123,7 +129,7 @@ public class SkippingWalkTests
         using var world = new World();
         world.AddSystem<SkippingSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(8));
+        Assert.That(loops, Has.Length.EqualTo(10));
         Assert.That(loops[..6], Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"));
         Assert.That(loops[6..], Has.All.Contain("vector").And.None.Contain("lane kernel"));
     }
@@ -166,25 +172,8 @@ public class SkippingWalkTests
         Assert.That((int)LaneKernel.NextBlock(block, 63), Is.EqualTo(4096));
         Assert.That((int)LaneKernel.NextBlock(4096, 64), Is.EqualTo(64));
         Assert.That((int)LaneKernel.NextBlock(64, 1), Is.EqualTo(256));
-    }
-
-    // The same over masked words: a pass that rarely passes tests nearly every word, one that often does a handful.
-    [TestCase(1, 4)]
-    [TestCase(1000, 9_900)]
-    public void MaskedWordsTestAsRarelyAsRowsPassOften(int passesEvery, int tested)
-    {
-        var skips = new LaneSkips();
-        int tests = 0;
-        for (int word = 0; word < 10_000; word++)
-        {
-            skips.Word();
-            if (!skips.Testing) continue;
-            tests++;
-            if (word % passesEvery != 0) continue;
-            skips.Passed();
-            skips.Passed(); // another vector of the word: the block is the word's
-        }
-
-        Assert.That(tests, passesEvery == 1 ? Is.EqualTo(tested) : Is.GreaterThan(tested - 150));
+        Assert.That((int)LaneKernel.NextWideBlock(LaneKernel.WideSkipStart, 0), Is.EqualTo(64));
+        Assert.That((int)LaneKernel.NextWideBlock(64, 3), Is.EqualTo(256));
+        Assert.That((int)LaneKernel.NextWideBlock(256, 4), Is.EqualTo(1));
     }
 }
