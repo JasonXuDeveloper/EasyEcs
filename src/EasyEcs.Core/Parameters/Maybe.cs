@@ -117,7 +117,7 @@ public readonly ref struct MaybeColumn<T> where T : struct, IComponent
 
     /// <summary>The column of <paramref name="entities"/>' table (found through the run's first entity, one lookup per run); <paramref name="write"/> stamps a tracked component per row reached.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public MaybeColumn(in EntitySpan entities, bool write)
+    public MaybeColumn(scoped in EntitySpan entities, bool write)
     {
         _first = ref Unsafe.NullRef<T>();
         _present = ref Unsafe.NullRef<ulong>();
