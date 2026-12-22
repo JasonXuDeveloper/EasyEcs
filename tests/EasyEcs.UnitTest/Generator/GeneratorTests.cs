@@ -1474,7 +1474,8 @@ public class GeneratorTests
 
     // A Vector4's != is the or of its fields' inequalities (shape 32), and a method whose every write is under its last
     // if (nothing written before it) skips a vector whose rows none passes before its stores, in whole runs and masked
-    // words; a write before the if keeps every vector's stores.
+    // words; a write before the if keeps every vector's stores. The skip tunes itself (shape 34): a whole run tests in a
+    // loop of its own that loads what the mask reads alone, then runs a block untested; masked words ask the job.
     [Test]
     public void AVectorWhoseRowsNonePassStoresNothing()
     {
@@ -1492,10 +1493,45 @@ public class GeneratorTests
         foreach (var vector in new[] { "__V512", "__Vec" })
             Assert.That(a, Does.Contain($"~{vector}.As<float, int>({vector}.Equals<float>(__l0, __c1_0)) | ~{vector}.As<float, int>({vector}.Equals<float>(__l1, __c1_1))")
                 .And.Contain($"if ((__m4 & __pass) == {vector}_int.Zero) continue;"), a);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(a, @"if \(__test\)\s*\{\s*if \(\(__m4 & __pass\) == \w+\.Zero\) continue;\s*__skips\.Passed\(\);\s*\}"), Has.Count.EqualTo(2), a);
+        Assert.That(a, Does.Contain("LaneSkips __skips;").And.Contain("bool __test = __skips.Word();"), a);
         // whole runs at 512 bits alone (Code.Whole512): a row's compare is one instruction of the method's
-        Assert.That(a, Does.Contain("if (__m4 == __V512_int.Zero) continue;").And.Not.Contain("if (__m4 == __Vec_int.Zero) continue;")
+        Assert.That(a, Does.Contain("if (__m4 != __V512_int.Zero) break;").And.Not.Contain("if (__m4 != __Vec_int.Zero) break;")
+            .And.Contain("__block = __LaneKernel.NextBlock(__block, (i - __tested) / __V512_int.Count);")
+            .And.Contain("nint __stop = __Math.Min(last, i + (__block - 1) * __V512_int.Count);")
             .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
-        Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+"), b);
+        int test = a.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
+        Assert.That(a.Substring(test, a.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Not.Contain("ref e2,"), a); // the flag's column
+        Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+").And.Not.Contain("__skips").And.Not.Contain("__tested"), b);
+    }
+
+    // A lane walk whose every write is under one comparison (shape 34) also finds the next vector that writes, loading the
+    // comparison's operands alone, and a long run takes Core's walk between the two; the walk's step is unchanged. A less
+    // than swaps its operands, a not equal asks whether every lane is equal; a write before the if, two comparisons, an else
+    // and a reduction have none.
+    [TestCase("ref Q q, in P p", "if (p.V > 0) q.V += 1;", "if (LI.AnyGreaterThan(")]
+    [TestCase("ref Q q, in P p", "if (p.V < 3) q.V += 1;", "if (LI.AnyGreaterThan(__k")]
+    [TestCase("ref Q q, in P p", "if (p.V >= 3) q.V = 1;", "if (LI.AnyGreaterThan")]
+    [TestCase("ref Q q, in P p", "if (p.V == 3) q.V = 1;", "if (LI.AnyEqual(")]
+    [TestCase("ref Q q, in P p", "if (p.V != q.V) q.V = p.V;", "if (!LI.AllEqual(")]
+    [TestCase("ref Q q, in P p", "q.V++; if (p.V > 0) q.V += 1;", null)]
+    [TestCase("ref Q q, in P p", "if (p.V > 0 && q.V < 9) q.V += 1;", null)]
+    [TestCase("ref Q q, in P p", "if (p.V > 0) q.V += 1; else q.V = 0;", null)]
+    [TestCase("ref Q q, in P p, ref Reduce<Count> c", "if (p.V > 0) { q.V += 1; c.Value.N += 1; }", null)]
+    public void ALongRunOfWritesUnderOneComparisonTestsBetweenBlocks(string parameters, string body, string test)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            $"[EcsSystem] public ref struct S {{ [ForEach] static void A({parameters}) {{ {body} }} }}"), out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        if (test == null)
+        {
+            Assert.That(generated, Does.Not.Contain("RunSkipping").And.Not.Contain("ILaneSkips4"), generated);
+            return;
+        }
+
+        Assert.That(generated, Does.Contain("LaneKernel.Skips(rows) ? __LaneKernel.RunSkipping(ref __lanes, rows, 1) : __LaneKernel.Run")
+            .And.Contain("nint __ILaneSkips4.Passing<LF, LI, LL>(nint i, nint end)").And.Contain(test), generated);
     }
 
     // A vector type's equality in a pass of its own (shape 32): the masked job where Vector512 runs, else the method's own
