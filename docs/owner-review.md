@@ -467,6 +467,12 @@ call. Reverted; the code is kept in the shape's scratch (`item2-reverted/`) for 
 
 The owner chose the self-tuning form first, no new API (ledger L53, 2026-12-21).
 
-What would change the verdict: the owner approving such a hint (then the skip ships under it, and the emitted loops'
-`Code.Skip` moves under it too, since it makes the same trade); or the self-tuning form shape 34 builds first (item 3's
-blocks in the walk: a test, then vectors untested while they keep passing) measured level on Turn.
+**Outcome (shape 34, 2026-12-22):** the self-tuning form recovers the gain with Turn level, so the hint is not needed for
+the lane kernel: ChangeTracking's sparse writes 19-35 % faster at the default widths, with AVX2 and at 256 bits, level
+under SSE4.1. The emitted loops' `Code.Skip` did make the same trade (up to 3 times slower on rows that pass at random)
+and was changed too. What a hint could still buy is one measured row: a method writing one lane under a condition 1 % of
+10,000 rows pass is about 6 % slower than before at the default widths and 12 % at 256 bits (Guard, lane-kernel.md "Shape
+34", "The row that lost").
+
+What would change the verdict: a real pass shaped like that row mattering more than rows that pass at random; then a hint,
+or a test every vector for one written lane again.
