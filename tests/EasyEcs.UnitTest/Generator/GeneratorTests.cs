@@ -1485,7 +1485,8 @@ public class GeneratorTests
             + " public struct Dirty : IComponent { public int V; }"
             + "[EcsSystem] public ref struct S { [ForEach] static void A(ref Sent s, ref Dirty d, in Face f) { var g = f.V; if (g != s.V) { s.V = g; d.V = 1; } }"
             + " [ForEach] static void B(ref Sent s, ref Dirty d, in Face f) { d.V = 0; if (f.V != s.V) { s.V = f.V; d.V = 1; } }"
-            + " [ForEach] static void C(ref Dirty d, in Face f) { if (f.V.X > 1 && f.V.Y > 2) d.V = 1; } }"),
+            + " [ForEach] static void C(ref Dirty d, in Face f) { if (f.V.X > 1 && f.V.Y > 2) d.V = 1; }"
+            + " [ForEach] static void D(in Sent s, ref Dirty d, in Face f) { if (f.V != s.V) d.V++; } }"),
             out var output, out _);
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
@@ -1501,12 +1502,15 @@ public class GeneratorTests
             .And.Not.Contain("NextBlock(")
             .And.Contain("ref var t1 = ref __Unsafe.Add(ref r1, i);").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), a); // the method's rows stepped by ref
         Assert.That(b, Does.Contain("__V512.Equals<float>(").And.Not.Match(@"if \(\(?__m\d+").And.Not.Contain("__tested"), b);
-        string c = generated.Substring(generated.IndexOf("struct CJob2", System.StringComparison.Ordinal));
+        int next = generated.IndexOf("struct DJob3", System.StringComparison.Ordinal);
+        string c = generated.Substring(generated.IndexOf("struct CJob2", System.StringComparison.Ordinal), next - generated.IndexOf("struct CJob2", System.StringComparison.Ordinal));
         Assert.That(c, Does.Match(@"__block = __LaneKernel\.NextBlock\(__block, \(i - __tested\) / __V512_\w+\.Count\);\s*nint __stop = __Math\.Min\(last, i \+ \(__block - 1\) \* __V512_\w+\.Count\);")
             .And.Match(@"if \(__m\d+ != __V512_int\.Zero\) break;").And.Contain("if (__m0 != __Vec_int.Zero) break;")
             .And.Not.Match(@"& __pass\) == \w+\.Zero\) continue;"), c);
         int test = c.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
         Assert.That(c.Substring(test, c.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Contain("ref e2,").And.Not.Contain("ref e1,"), c); // not the written column
+        // the row test's locals count with the loops' (Execute stays within the 32 the JIT inlines): the loop its own method
+        Assert.That(generated.Substring(next), Does.Contain("EqualsAll(").And.Contain("i = __Loop512("), generated);
     }
 
     // A lane walk whose every write is under one comparison (shape 34) also finds the next vector that writes, loading the
