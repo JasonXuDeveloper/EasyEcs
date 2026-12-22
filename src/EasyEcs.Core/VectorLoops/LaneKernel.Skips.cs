@@ -35,39 +35,42 @@ public interface ILaneSkips4 : ILaneWalk4
 [EditorBrowsable(EditorBrowsableState.Never)]
 public struct LaneSkips
 {
+    private const int Pays = 8, First = 128, Most = 1 << 20; // words: a whole run's 64 and 1,024 vectors at 256 bits
+
     private int _untested; // the words left to run untested
     private int _block;    // the last block's words
-    private int _skipped;  // the words tested since it, none of which passed
+    private int _skipped;  // the words tested since it
+    private bool _passed;  // the last word tested had a row that passes
 
-    /// <summary>The next word: whether its vectors are tested for rows that pass.</summary>
+    /// <summary>
+    /// The next word: whether its vectors are tested for rows that pass. After a word that had one, a block of words runs
+    /// untested. No call anywhere: one in the walk over words keeps its vectors and counters in the frame.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Word()
     {
-        if (_untested == 0)
+        if (_untested > 0)
         {
-            _skipped++;
-            return true;
+            _untested--;
+            return false;
         }
 
-        _untested--;
-        return false;
+        if (_passed)
+        {
+            _block = _skipped > Pays ? Pays : _block == 0 ? First : _block < Most ? _block * 4 : _block;
+            _untested = _block - 1; // this word is the block's first
+            _skipped = 0;
+            _passed = false;
+            return false;
+        }
+
+        _skipped++;
+        return true;
     }
 
-    /// <summary>A tested vector had a row that passes: a block of the words after this one runs untested, once per word.</summary>
+    /// <summary>A tested vector had a row that passes: one store, in the vector loop.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Passed()
-    {
-        if (_untested == 0) Block();
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Block()
-    {
-        const int pays = 8, first = 128, most = 1 << 20; // words of 4 to 16 vectors: a whole run's 64 and 1,024 vectors at 256 bits
-        _block = _skipped > pays ? pays : _block == 0 ? first : System.Math.Min(_block * 4, most);
-        _untested = _block;
-        _skipped = 0;
-    }
+    public void Passed() => _passed = true;
 }
 
 public static partial class LaneKernel
