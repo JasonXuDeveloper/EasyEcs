@@ -1,4 +1,3 @@
-using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -65,7 +64,7 @@ public struct LaneSkips
     private void Block()
     {
         const int pays = 8, first = 128, most = 1 << 20; // words of 4 to 16 vectors: a whole run's 64 and 1,024 vectors at 256 bits
-        _block = _skipped > pays ? pays : _block == 0 ? first : Math.Min(_block * 4, most);
+        _block = _skipped > pays ? pays : _block == 0 ? first : System.Math.Min(_block * 4, most);
         _untested = _block;
         _skipped = 0;
     }
