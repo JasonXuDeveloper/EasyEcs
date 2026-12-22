@@ -19,12 +19,15 @@ public struct SkipHeard : IComponent { public int Value; }
 public struct SkipSpot : IComponent { public float X, Y; }
 public struct SkipHits : IComponent { public int Value; }
 public struct SkipHeld : IComponent { public Vector4 Value; }
+public struct SkipSent : IComponent { public Vector4 Value; }
+public struct SkipStale : IComponent { public int Value; }
 
 /// <summary>
 /// Writes under one comparison, whose long runs tune themselves (LaneKernel.RunSkipping, lane-kernel.md "Shape 34"): an
 /// int &gt; against a literal, an int &lt; into a tracked component, a float != of a row's value (a NaN passes), an int
 /// ==, a row's weight over the four lanes of its value, a parallel pass; two comparisons of a component of two fields, on
-/// the emitted loops, and the same writing four lanes, whose masked words test every vector.
+/// the emitted loops, and the same writing four lanes, whose masked words test every vector;
+/// a Vector4 != another, whose long runs below AVX-512 compare the rows as they lie (Code.RowTest).
 /// </summary>
 [EcsSystem]
 public ref struct SkippingSystem
@@ -38,6 +41,7 @@ public ref struct SkippingSystem
     [ForEach] static void Turn(ref SkipSpin spin, in SkipGoal goal, in SkipWeight weight) { if (weight.Value > 0.5f) spin.Value = goal.Value; }
     [ForEach(Parallel = true)] static void Rise(ref SkipCount count, in SkipKey key) { if (key.Value >= 1) count.Value++; }
     [ForEach] static void Guard(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value++; }
+    [ForEach] static void Differ(ref SkipStale stale, in SkipGoal goal, in SkipSent sent) { if (goal.Value != sent.Value) stale.Value++; }
     [ForEach] static void Take(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value + goal.Value; }
     [ForEach(Parallel = true)] static void TakeParallel(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value - goal.Value * 3; }
     [ForEach(Parallel = true)] static void GuardParallel(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value += 3; }
@@ -56,6 +60,7 @@ public ref struct SkippingRows
     [ForEach(SimdMode = SimdMode.Off)] static void Turn(ref SkipSpin spin, in SkipGoal goal, in SkipWeight weight) { if (weight.Value > 0.5f) spin.Value = goal.Value; }
     [ForEach(Parallel = true, SimdMode = SimdMode.Off)] static void Rise(ref SkipCount count, in SkipKey key) { if (key.Value >= 1) count.Value++; }
     [ForEach(SimdMode = SimdMode.Off)] static void Guard(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value++; }
+    [ForEach(SimdMode = SimdMode.Off)] static void Differ(ref SkipStale stale, in SkipGoal goal, in SkipSent sent) { if (goal.Value != sent.Value) stale.Value++; }
     [ForEach(SimdMode = SimdMode.Off)] static void Take(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value + goal.Value; }
     [ForEach(Parallel = true, SimdMode = SimdMode.Off)] static void TakeParallel(ref SkipHeld held, in SkipGoal goal, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) held.Value = held.Value - goal.Value * 3; }
     [ForEach(Parallel = true, SimdMode = SimdMode.Off)] static void GuardParallel(ref SkipHits hits, in SkipSpot spot) { if (spot.X > 1 && spot.Y > 2) hits.Value += 3; }
@@ -110,16 +115,18 @@ public class SkippingWalkTests
             // with holes, every word of the rows with a spot is masked
             if (!holes || i % 3 != 0) e.Set(new SkipSpot { X = pass || i % 2 == 0 ? 5 : 1, Y = pass || i % 2 != 0 ? 5 : float.NaN });
             e.Set(new SkipHeld { Value = new Vector4(i, -i, 1, 0) });
+            e.Set(new SkipSent { Value = new Vector4(-i, 4, 5, pass ? 7 : 6) });
+            if (!holes || i % 3 != 1) e.Set(new SkipStale());
             if (holes && i % 700 == 3) e.Remove<SkipKey>();
         }
 
         return world;
     }
 
-    private static List<(int, int, Vector4, int, int, Vector4)> Rows(World world)
+    private static List<(int, int, Vector4, int, int, Vector4, int)> Rows(World world)
     {
-        var rows = new List<(int, int, Vector4, int, int, Vector4)>();
-        foreach (var e in world.Entities) rows.Add((e.Read<SkipCount>().Value, e.Read<SkipSeen>().Value, e.Read<SkipSpin>().Value, e.Read<SkipHeard>().Value, e.Read<SkipHits>().Value, e.Read<SkipHeld>().Value));
+        var rows = new List<(int, int, Vector4, int, int, Vector4, int)>();
+        foreach (var e in world.Entities) rows.Add((e.Read<SkipCount>().Value, e.Read<SkipSeen>().Value, e.Read<SkipSpin>().Value, e.Read<SkipHeard>().Value, e.Read<SkipHits>().Value, e.Read<SkipHeld>().Value, e.Has<SkipStale>() ? e.Read<SkipStale>().Value : -1));
         return rows;
     }
 
@@ -129,7 +136,7 @@ public class SkippingWalkTests
         using var world = new World();
         world.AddSystem<SkippingSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(10));
+        Assert.That(loops, Has.Length.EqualTo(11));
         Assert.That(loops[..6], Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"));
         Assert.That(loops[6..], Has.All.Contain("vector").And.None.Contain("lane kernel"));
     }
