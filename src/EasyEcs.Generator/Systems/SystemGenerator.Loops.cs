@@ -44,13 +44,15 @@ public sealed partial class SystemGenerator
     /// where it ran the loop. The width the hardware lacks is removed when the JIT imports Execute, before it imports
     /// that width's method: each width's locals then count apart, the runner inlines Execute and Execute its loops,
     /// and no call is left in the code. Declared names that would push a loop's own method past the limit stay
-    /// counted (<see cref="Locals"/>) but are not split further: no form of the generator's has one.
+    /// counted (<see cref="Locals"/>) but are not split further: no form of the generator's has one. The statements the
+    /// caller appends for the rows left count too: <paramref name="left"/> when they declare locals of their own (a row
+    /// test's and the stepped rows' 8 left PassRateBenchmark's Differ a call), else <paramref name="call"/> alone.
     /// </summary>
     /// <returns>Whether the masked words carry a reduction's lanes from word to word: the job gets <c>__FoldWords</c>
     /// (<see cref="FoldWordsText"/>), which its <c>FoldWords</c> calls; <paramref name="field"/> names the job's field
     /// of a parameter's partial result.</returns>
     private static bool EmitLoops(StringBuilder sb, StringBuilder members, Kernel.Code simd, string[] components, string indent, string call,
-        bool masked, string? rows, IReadOnlyList<Scoped> scope, int start, IReadOnlyList<Scoped>? singletons = null, System.Func<int, string>? field = null)
+        bool masked, string? rows, IReadOnlyList<Scoped> scope, int start, IReadOnlyList<Scoped>? singletons = null, System.Func<int, string>? field = null, string? left = null)
     {
         // A flat job: one step over Core's lane types, the widths and masked words Core's (SystemGenerator.Lanes.cs); a
         // reduction's walk holds the partial results it folds into by reference: the run's locals, the job's singletons.
@@ -97,10 +99,10 @@ public sealed partial class SystemGenerator
         head += streams;
         loops = Tidied(loops, streams.Length == 0);
         if (!masked && flat == null) loops = PassMasks(loops, out _); // the vector tail's, which it always names
-        // + the call of the rows left, which Execute appends after the loops (its default owner is a temporary)
+        // + the rows left (left, or the call alone), which Execute appends after the loops (a default owner is a temporary)
         string before = sb.ToString(start, sb.Length - start);
         string inline = Inline(loops);
-        int locals = Locals(before + inline + call);
+        int locals = Locals(before + inline + (left ?? call));
         if (locals <= InlinedLocals)
         {
             // a masked loop's named pass masks (PassMasks) are one local each: written in place where they would split it
