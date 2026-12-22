@@ -929,13 +929,25 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the masked runner's block order (a JIT layout). Gate green (Release build 0 warnings; full suite net10.0 / net11.0
       6,287 passed each; the vector classes under the five settings on both runtimes; inlining.sh of WholeValue at four
       settings, base's report; agents.sh) (lane-kernel.md "Shape 33").
-      **Next:** shape 34 (lane-kernel.md "Shape 33", "Not built here", a cause each): item 3's blocks in the lane
-      kernel's walk (a test, then vectors untested while they keep passing, doubling: the self-tuning skip, Core's walk
-      loop; measured on Turn, ChangeTracking, Respawn); a fused group's stepped rows below AVX-512 in a `__Block` (no
-      benchmark fuses a vector equality yet); rows that change now and then among equal ones under the row test (no
-      benchmark); carried: TurnHoles under SSE4.1 (JIT layout), Show and Reach (the method's branch won), `korw` over
-      interleaved fields, the variable blends on a decision machine (Skylake / Ice Lake, Zen), `kandw` / `korw` once
-      per select (a JIT lowering), the 256-bit ballot of a k mask (a JIT limit), ARM64's `tbl` (owner-m4).
+      **Shape 34, the skip that tunes itself, and what a skipped vector does not load** (branch `feat-lane-shapes-34`,
+      from de4d3c12; its commits, WIP ones included, are listed by `git log`; not merged; ledger L53, no hint): a lane
+      kernel step whose every write is under one comparison tests vectors until one passes, then runs a block untested
+      (`LaneKernel.RunSkipping`, `ILaneSkips4.Passing`, from 1,024 vectors): ChangeTracking's sparse writes 19-35 %
+      faster at the default widths, with AVX2 and at 256 bits, level under SSE4.1, Turn level; an emitted loop writing
+      several lanes a row tests every vector before it loads the columns the mask does not read: PassRateBenchmark's Take
+      71-88 % faster where 0.1 or 1 % of 100,000 rows pass; one writing one lane takes the blocks in whole runs and no
+      test in masked words: Guard and GuardHoles 57-81 % faster where a tenth of 100,000 rows pass, with AVX2 and at 256
+      bits. **One row slower**, for the coordinator to weigh before the merge: Guard, 10,000 rows of which 1 % pass, about
+      6 % at the default widths and 12 % at 256 bits (base's test a vector on branches the predictor learns). Gate
+      green (Release build 0 warnings; full suite net10.0 / net11.0; the vector classes under the four settings on both
+      runtimes; inlining.sh, one deliberate call; agents.sh)
+      (lane-kernel.md "Shape 34").
+      **Next:** shape 35 (lane-kernel.md "Shape 34", "Not built here", a cause each): the row test's block on the emitted
+      256-bit loop where rows differ at random (Differ 10,000 / 500 below AVX-512, about 4 times DifferHoles; Mirror and
+      Sync must stay level); a fused group's stepped rows in a `__Block` (no benchmark fuses a vector equality yet);
+      carried: TurnHoles under SSE4.1 (JIT layout), Show and Reach (the method's branch won), `korw` over interleaved
+      fields, the variable blends on a decision machine (Skylake / Ice Lake, Zen), `kandw` / `korw` once per select (a
+      JIT lowering), the 256-bit ballot of a k mask (a JIT limit), ARM64's `tbl` (owner-m4).
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,

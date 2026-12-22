@@ -3970,6 +3970,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (Performance): Sync-style passes over rows that rarely change faster without AVX-512 (numbers: lane-kernel.md,
       "Shape 33"). A decision record: the row test's blocks (why untested blocks, why 256 doubling: Mirror's numbers),
       and why the lane kernel's step has no skip (the pass rate is not in the code; owner-review.md).
+- [ ] **Shape 34, the skip that tunes itself, and what a skipped vector does not load** (branch feat-lane-shapes-34): no
+      user-facing API (`ILaneSkips4`, `LaneKernel.RunSkipping` / `Skips` / `NextBlock` / `SkipStart` and `ILane`'s Any /
+      All comparisons are public for generated code only). The vector-loop guide page: a method whose every write is under
+      its last `if` leaves out vectors none of whose rows pass, without a hint: long runs test, then run blocks untested
+      while rows keep passing; a method writing several fields a row tests every vector and loads only what the condition
+      reads first. Changelog (Performance): passes that write few of their rows (numbers: lane-kernel.md, "Shape 34"). A
+      decision record: why the skip tunes itself instead of taking a hint (L53), the block sizes, why one written lane and
+      several take different forms, and the row that lost; it replaces shape 33's "no skip in the step".
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
