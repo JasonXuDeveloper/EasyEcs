@@ -38,25 +38,33 @@ public ref struct RowBlocks
     internal const int Sampled = 64;
 
     /// <summary>
-    /// The sampled rows of the rarer kind (differing or equal) from which the vector loop runs: a misprediction costs about
-    /// what the vector loop costs over the method in 20 rows.
+    /// The sampled rows of the rarer kind (differing or equal) from which the vector loop runs, for a method writing one
+    /// lane a row: a misprediction costs about what that loop costs over the method in 20 rows. A method writing
+    /// several lanes takes <see cref="MixingWide"/>: its loop loads, blends and stores each of them, of every row, and at
+    /// one differing row in ten it ran 1.5-1.9x the method.
     /// </summary>
     internal const int Mixing = 4;
+
+    /// <summary><see cref="Mixing"/> of a method writing several lanes a row.</summary>
+    internal const int MixingWide = 16;
 
     private readonly ref float _left, _right;
     private readonly nint _rows;
     private readonly int _shift; // a row's lanes, as a power of two
+    private readonly int _mixing;
     private nint _tested, _block; // rows
 
     /// <summary>
     /// The rows from <paramref name="i"/> to <paramref name="rows"/> of the columns <paramref name="left"/> and
-    /// <paramref name="right"/> (each at row 0), <paramref name="lanes"/> floats a row: 2 or 4.
+    /// <paramref name="right"/> (each at row 0), <paramref name="lanes"/> floats a row: 2 or 4; <paramref name="wide"/>:
+    /// the method writes several lanes a row.
     /// </summary>
-    public RowBlocks(ref float left, ref float right, int lanes, nint i, nint rows)
+    public RowBlocks(ref float left, ref float right, int lanes, bool wide, nint i, nint rows)
     {
         _left = ref left;
         _right = ref right;
         _shift = lanes == 4 ? 2 : 1;
+        _mixing = wide ? MixingWide : Mixing;
         _rows = rows;
         _tested = i;
     }
@@ -84,7 +92,7 @@ public ref struct RowBlocks
         {
             int differing = Differing(ref Unsafe.Add(ref left, lane), ref Unsafe.Add(ref right, lane));
             if (differing < Mixing) block = First; // they rarely differ: the tests leave more out than the blocks save
-            else mixed = differing <= Sampled - Mixing;
+            else mixed = Math.Min(differing, Sampled - differing) >= _mixing;
         }
 
         _block = block;
