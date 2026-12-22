@@ -493,8 +493,8 @@ VectorLoops/LaneKernel.Skips.cs the skip of vectors no row of which passes, tune
                                 "Shape 34"): ILaneSkips4 (a walk whose every write is under one comparison: Passing finds
                                 the next vector that writes), RunSkipping (a long run, Skips: vectors tested until one
                                 passes, then the walk over a block of vectors untested), NextBlock (the blocks: small after
-                                a long skip, growing while the tests skip little; the emitted loops' too, NextWideBlock
-                                where they write several lanes a row), ILane's AnyGreaterThan / AllEqual / ...
+                                a long skip, growing while the tests skip little; the emitted loops' too,
+                                where they write one lane a row), ILane's AnyGreaterThan / AllEqual / ...
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one
