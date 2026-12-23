@@ -98,6 +98,10 @@ zones would miss the sightings across a border, and the last line would say so. 
 measurement: the speed of worlds side by side comes from the BenchmarkDotNet suite (`MultiWorldBenchmark`, see
 [performance](/en/docs/performance)).
 
+Here a ghost is one position, so every exchange makes the ghosts again. The
+[VoxelServer sample](/en/docs/samples/voxel-server#zones) cuts a block world the same way, where a ghost is a whole chunk:
+its ghosts stay, and each exchange copies only what changed.
+
 ## Related [#related]
 
 <Cards>
