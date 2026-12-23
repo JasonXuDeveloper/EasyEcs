@@ -13,7 +13,6 @@ namespace VoxelServer;
 [EcsSystem, UpdateInterval(Rules.SpawnEvery, Phase = 1)]
 public ref struct NightSpawnSystem
 {
-
     [ForEach, With<Player>]
     static void Spawn(Entity player, in Position position, in Clock clock, in EntityRandom random, in Prefabs prefabs,
         ref Reduce<Stats> stats, Lookup<Chunk> chunks, Lookup<DynamicBuffer<Fluid>> water, Lookup<DynamicBuffer<Surface>> surface,
@@ -143,7 +142,6 @@ public ref struct ZombieAttackSystem
         stats.Value.Hits++;
     }
 }
-
 // #endregion attack
 
 // #region fire

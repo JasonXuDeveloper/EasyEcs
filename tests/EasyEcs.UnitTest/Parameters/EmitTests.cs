@@ -50,7 +50,7 @@ public class EmitTests
         [Drain]
         static void Apply(in Hit hit, World world)
         {
-            if (world.TryGetEntity(hit.Target, out var target)) target.Get<Hp>().Value -= hit.Amount;
+            if (world.TryGetEntity(hit.Target, out var target)) target.Hp.Value -= hit.Amount;
         }
     }
 

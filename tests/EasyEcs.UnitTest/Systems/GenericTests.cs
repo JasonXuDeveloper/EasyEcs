@@ -80,7 +80,7 @@ public class GenericTests
         var stray = world.CreateEntity(new Health(0), new MapActor(8));   // a key without the actor tag
         world.Update<MapActor>();
         world.Update<ShopActor>();
-        Assert.That((map.Read<Health>().Value, shop.Read<Health>().Value, stray.Read<Health>().Value), Is.EqualTo((1, 0, 0)));
+        Assert.That((map.Health.Value, shop.Health.Value, stray.Health.Value), Is.EqualTo((1, 0, 0)));
 
         // The group type is also the actor's key component, with its generated members and index.
         int found = 0;
@@ -95,7 +95,7 @@ public class GenericTests
     {
         _world.AddSystem<CountOf<Position>>();
         _world.Update();
-        Assert.That(_world.GetSingleton<Tally>().Count, Is.EqualTo(3));
+        Assert.That(_world.Tally.Count, Is.EqualTo(3));
     }
 
     [Test]
@@ -126,7 +126,7 @@ public class GenericTests
         _world.AddSystem<CountOf<Position>>();
         _world.AddSystem<CountOf<Health>>();
         _world.Update();
-        Assert.That(_world.GetSingleton<Tally>().Count, Is.EqualTo(5));
+        Assert.That(_world.Tally.Count, Is.EqualTo(5));
     }
 
     [Test]
@@ -181,7 +181,7 @@ public class GroupFilterTests
         world.AddSystem<CountThawed>();
 
         world.Update<Thawed>();
-        Assert.That(world.GetSingleton<Tally>().Count, Is.EqualTo(2), "the frozen entity is out");
-        Assert.That(world.GetSingleton<Score>().Points, Is.EqualTo(1), "with the method's own filter too");
+        Assert.That(world.Tally.Count, Is.EqualTo(2), "the frozen entity is out");
+        Assert.That(world.Score.Points, Is.EqualTo(1), "with the method's own filter too");
     }
 }

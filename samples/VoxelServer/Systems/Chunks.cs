@@ -44,16 +44,31 @@ public ref struct ChunkGenerateSystem
         bool spring = Rules.HasSpring(pos);
         var chunk = world.Instantiate(prefabs.Chunk, new Chunk(pos), new Ground(pos),
             spring ? new FluidCount(1, (byte)y, (byte)y) : FluidCount.Dry);
-        Terrain.Generate(pos, chunk.WriteBlock().SetCount(Terrain.BlocksPerChunk));
+
+        // Bedrock at the bottom, stone, three blocks of dirt and grass on top: the tops of the columns first, then each
+        // layer picks the block of a column by comparing its height with the column's top. The loop over a layer is plain
+        // C#: the generator gives it a vector loop (16 to 64 columns per step). Bytes, so a lane holds the whole compare.
+        Span<byte> tops = stackalloc byte[Terrain.Columns];
+        Terrain.SurfaceHeights(pos, tops);
+        // Span<Block>, not var: WriteBlock is generated, and the generator does not see its own members' types.
+        Span<Block> blocks = chunk.WriteBlock().SetCount(Terrain.BlocksPerChunk);
+        blocks[..Terrain.Columns].Fill(Block.Bedrock);
+        for (int height = 1; height < Terrain.Height; height++)
+        {
+            var layer = blocks.Slice(height * Terrain.Columns, Terrain.Columns);
+            byte here = (byte)height, dirt = (byte)(height + 3);
+            for (int i = 0; i < Terrain.Columns; i++)
+                layer[i] = tops[i] > dirt ? Block.Stone : tops[i] > here ? Block.Dirt : tops[i] == here ? Block.Grass : Block.Air;
+        }
+
         var water = chunk.WriteFluid().SetCount(Terrain.BlocksPerChunk);        // zeroed: no water
         if (spring) water[Terrain.IndexOf(x, y, z)] = new Fluid(Fluid.Spring);
         // The field's buffers, zeroed (no seed; the footing is FootingSystem's, later this tick), taken here on the
         // owner thread: the pool keeps its lists per thread, and the field's first writes are on helper threads. (The
         // scent itself is the field's step's: the pass sizes the cells of a chunk joining it, on the system's thread.)
-        const int columns = Terrain.Size * Terrain.Size;
-        chunk.WriteFooting().SetCount(columns);
-        chunk.WriteSeed().SetCount(columns);
-        chunk.WriteTrail().SetCount(columns);
+        chunk.WriteFooting().SetCount(Terrain.Columns);
+        chunk.WriteSeed().SetCount(Terrain.Columns);
+        chunk.WriteTrail().SetCount(Terrain.Columns);
         stats.Value.ChunksGenerated++;
     }
 }

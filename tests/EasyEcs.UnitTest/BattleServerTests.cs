@@ -80,8 +80,8 @@ public class BattleServerTests
             foreach (var item in server.World.Read<Health, Replica, FireReplica>())  // every client copy is current
             {
                 Assert.That(item.Replica.Health, Is.EqualTo(item.Health.Value));
-                Assert.That(item.Component3.Burning, Is.EqualTo(item.Entity.Has<Burning>()));  // fires lit and gone out
-                if (item.Entity.TryGet<Goal>(out var goal)) Assert.That(item.Component2.Waypoint, Is.EqualTo(goal.Waypoint));
+                Assert.That(item.FireReplica.Burning, Is.EqualTo(item.Entity.HasBurning));  // fires lit and gone out
+                if (item.Entity.TryGetGoal(out var goal)) Assert.That(item.Replica.Waypoint, Is.EqualTo(goal.Waypoint));
             }
         }
     }
@@ -95,7 +95,7 @@ public class BattleServerTests
         {                                                                     // one tick at a time: rows move between
             var before = new Dictionary<Entity, int>();                       // ticks, so a row may be planned twice
             foreach (var item in server.World.Query<Position>(QueryFilter.Create().With<Goal>()))  // a query of Goal would
-                before[item.Entity] = item.Entity.Read<Goal>().Waypoint;                          // stamp it: refs
+                before[item.Entity] = item.Entity.Goal.Waypoint;                          // stamp it: refs
             ulong mark = server.World.ChangeTick;
             server.Tick();
             var written = new HashSet<Entity>();
@@ -104,7 +104,7 @@ public class BattleServerTests
             foreach (var (npc, goal) in before)
             {
                 if (!npc.IsAlive) continue;                                   // died meanwhile
-                bool changed = npc.Read<Goal>().Waypoint != goal;
+                bool changed = npc.Goal.Waypoint != goal;
                 if (changed) Assert.That(written, Does.Contain(npc));        // a changed goal is stamped
                 else if (!written.Contains(npc)) kept++;                      // planned or not: an equal goal is not
             }
@@ -124,7 +124,7 @@ public class BattleServerTests
         var hero = server.Join(42, new Position(100, 200));
         Assert.That(hero.Account.Id, Is.EqualTo(42));
         Assert.That(hero.Position, Is.EqualTo(new Position(100, 200)));      // the given value, in the same copy
-        Assert.That(hero.Read<Health>(), Is.EqualTo(new Health(500, 500)));  // the rest from the prefab
+        Assert.That(hero.Health, Is.EqualTo(new Health(500, 500)));  // the rest from the prefab
         Assert.That(server.Join(42, default), Is.EqualTo(hero));             // a reconnect: the same hero
         Assert.That(server.World.Count<Player>(), Is.EqualTo(players + 1));
         Assert.That(server.World.AccountIndex.Get(42), Is.EqualTo(hero));
@@ -204,7 +204,7 @@ public class BattleServerTests
         int zone = player.Zone.Id, inZone = server.PlayersIn(zone);
         var mirror = server.Mirror(player);
         Assert.That(mirror, Is.Not.EqualTo(player));
-        Assert.That(mirror.Read<Health>(), Is.EqualTo(player.Read<Health>()));
+        Assert.That(mirror.Health, Is.EqualTo(player.Health));
         Assert.That(server.LootValue(mirror), Is.EqualTo(server.LootValue(player)));
         Assert.That(server.PlayersIn(zone), Is.EqualTo(inZone + 1));         // the copy went to its zone's table
         mirror.WriteLoot().Add(new Loot(99));                                // a bag of its own
@@ -230,8 +230,8 @@ public class BattleServerTests
         Assert.That(server.World.Count<ChildOf>(), Is.EqualTo(server.World.Count<Lifetime>()));  // each shot made a child
         foreach (var item in server.World.Query<ChildOf>())
         {
-            Assert.That(server.World.TryGetEntity(item.Component1.Parent, out var owner), Is.True);
-            Assert.That(owner.Has<Player>() && !owner.Has<Dead>(), Is.True);
+            Assert.That(server.World.TryGetEntity(item.ChildOf.Parent, out var owner), Is.True);
+            Assert.That(owner.IsPlayer && !owner.IsDead, Is.True);
             owned[owner] = owned.GetValueOrDefault(owner) + 1;
         }
 
@@ -253,19 +253,19 @@ public class BattleServerTests
         long health = 0, mana = 0;
         foreach (var e in server.World.Entities)
         {
-            if (e.TryGet<Mana>(out var m)) mana += m.Value;
-            if (e.Has<Attack>() && !e.Has<Dead>() && !e.Has<Frozen>()) ready++;
-            if (!e.Has<Player>()) continue;
+            if (e.TryGetMana(out var m)) mana += m.Value;
+            if (e.HasAttack && !e.IsDead && !e.HasFrozen) ready++;
+            if (!e.IsPlayer) continue;
             players++;
-            if (e.Has<Dead>()) continue;
+            if (e.IsDead) continue;
             alive++;
-            e.TryGet<Health>(out var hp);
+            e.TryGetHealth(out var hp);
             health += hp.Value;
             lowest = Math.Min(lowest, hp.Value);
         }
 
         Assert.That(census with { Weakest = default }, Is.EqualTo(new Census(players, alive, health, mana, default, ready)));
-        census.Weakest.TryGet<Health>(out var weakest);
+        census.Weakest.TryGetHealth(out var weakest);
         Assert.That(weakest.Value, Is.EqualTo(lowest));
     }
 
@@ -315,10 +315,10 @@ public class BattleServerTests
         var nearest = server.NearestPlayer(at);
         float best = float.MaxValue;
         foreach (var e in server.World.Entities)
-            if (e.Has<Player>() && !e.Has<Dead>() && e.TryGet<Position>(out var p))
+            if (e.IsPlayer && !e.IsDead && e.TryGetPosition(out var p))
                 best = Math.Min(best, (p.X - at.X) * (p.X - at.X) + (p.Y - at.Y) * (p.Y - at.Y));
 
-        var found = nearest.Get<Position>();
+        var found = nearest.Position;
         Assert.That((found.X - at.X) * (found.X - at.X) + (found.Y - at.Y) * (found.Y - at.Y), Is.EqualTo(best));
     }
 
@@ -329,10 +329,10 @@ public class BattleServerTests
         long expected = 0;
         foreach (var e in server.World.Entities)
         {
-            if (!e.Has<Player>() || e.Has<Dead>() || !e.TryGet<Position>(out var p)) continue;
+            if (!e.IsPlayer || e.IsDead || !e.TryGetPosition(out var p)) continue;
             foreach (var o in server.World.Entities)
             {
-                if (!o.TryGet<Position>(out var q)) continue;
+                if (!o.TryGetPosition(out var q)) continue;
                 float dx = p.X - q.X, dy = p.Y - q.Y, d = dx * dx + dy * dy;
                 if (d < BattleServer.Sight * BattleServer.Sight && d != 0) expected++;
             }
@@ -366,7 +366,7 @@ public class BattleServerTests
         Assert.That(projectiles, Is.Positive);
         Assert.That(server.NewRound(), Is.EqualTo(projectiles));
         Assert.That(server.World.Any<Lifetime>(), Is.False);
-        foreach (var item in server.World.Read<Health>()) Assert.That(item.Component1.Value, Is.EqualTo(item.Component1.Max));
+        foreach (var item in server.World.Read<Health>()) Assert.That(item.Health.Value, Is.EqualTo(item.Health.Max));
         Assert.That(server.World.Children(server.NearestPlayer(default)).GetEnumerator().MoveNext(), Is.False);
         Assert.That(server.AnyoneAfflicted, Is.False);                       // statuses lifted in bulk
         Assert.That(server.Census().ReadyToAttack, Is.EqualTo(server.World.Count<Attack>(QueryFilter.Create().Without<Dead>())));
@@ -391,10 +391,10 @@ public class BattleServerTests
     {
         using var server = Run(30);
         var player = server.NearestPlayer(default);
-        int hp = player.Read<Health>().Value;
+        int hp = player.Health.Value;
         Assert.That(server.Hit(player.Id, 7), Is.True);
-        Assert.That(player.Read<Health>().Value, Is.EqualTo(hp - 7));
-        Assert.That(server.ShotsLeft(player), Is.EqualTo(player.Get<Mana>().Value / BattleServer.ShotCost));
+        Assert.That(player.Health.Value, Is.EqualTo(hp - 7));
+        Assert.That(server.ShotsLeft(player), Is.EqualTo(player.Mana.Value / BattleServer.ShotCost));
 
         player.Destroy();
         Assert.That(server.ShotsLeft(player), Is.Zero);                       // a stale handle has no mana
@@ -406,7 +406,7 @@ public class BattleServerTests
     {
         var positions = new List<(int, float, float)>();
         foreach (var item in server.World.Query<Position>(QueryFilter.Create().With<Npc>()))
-            positions.Add((item.Entity.Id.Index, item.Component1.X, item.Component1.Y));
+            positions.Add((item.Entity.Id.Index, item.Position.X, item.Position.Y));
         positions.Sort();
         return positions;
     }
@@ -420,7 +420,7 @@ public class BattleServerTests
         for (int i = 0; i < 10; i++) server.Tick();
         int written = 0;
         foreach (var e in server.World.Entities)
-            if (e.Has<Player>() && e.TryGet<Health>(out var hp) && e.TryGet<Replica>(out var replica) && hp.Value != replica.Health)
+            if (e.IsPlayer && e.TryGetHealth(out var hp) && e.TryGetReplica(out var replica) && hp.Value != replica.Health)
                 written++;
         Assert.That(server.WrittenSinceCheckpoint, Is.Positive.And.AtLeast(written));  // hits since the last send at least
         Assert.That(server.WrittenSinceCheckpoint, Is.LessThanOrEqualTo(server.Census().Players));
@@ -467,9 +467,9 @@ public class BattleServerTests
         Assert.That(server.World.TryGetSystem<PlanningSystem>(out var planning), Is.True);
         Assert.That(planning.RunCount, Is.EqualTo(21));
         Assert.That(planning.Stats.LastEntities, Is.EqualTo(npcs / 4));      // Slices = 4: a quarter per run
-        Assert.That(server.World.HasSingleton<Waypoints>(), Is.True);         // PlanningSystem.OnCreate
+        Assert.That(server.World.HasWaypoints, Is.True);         // PlanningSystem.OnCreate
         server.World.RemoveSystem<PlanningSystem>();
-        Assert.That(server.World.HasSingleton<Waypoints>(), Is.False);        // PlanningSystem.OnDestroy
+        Assert.That(server.World.HasWaypoints, Is.False);        // PlanningSystem.OnDestroy
     }
 
     [Test]
@@ -513,7 +513,7 @@ public class BattleServerTests
         }
 
         Assert.That(frozen, Is.Positive);
-        foreach (var item in server.World.Query<Attack>()) Assert.That(item.Entity.Has<Frozen>(), Is.False);
+        foreach (var item in server.World.Query<Attack>()) Assert.That(item.Entity.HasFrozen, Is.False);
     }
 
     [Test]
@@ -539,7 +539,7 @@ public class BattleServerTests
         }
 
         int best = 0;
-        foreach (var item in server.World.Query<Kills>()) best = Math.Max(best, item.Component1.Count);
+        foreach (var item in server.World.Query<Kills>()) best = Math.Max(best, item.Kills.Count);
         Assert.That(top[0].Kills.Count, Is.EqualTo(best).And.Positive);
     }
 
@@ -549,7 +549,7 @@ public class BattleServerTests
         using var server = Run(100);
         Entity player = default;
         foreach (var item in server.World.Query<ChildOf>())
-            if (server.World.TryGetEntity(item.Component1.Parent, out player)) break;
+            if (server.World.TryGetEntity(item.ChildOf.Parent, out player)) break;
         Assert.That(server.FriendsOf(player), Is.EqualTo(2));                 // two players list it
         int shots = server.World.Count<Lifetime>(), own = 0;
         foreach (var shot in server.World.Children(player)) own++;
@@ -570,7 +570,7 @@ public class BattleServerTests
         using var other = new BattleServer(30);
         Entity player = default;
         foreach (var item in server.World.Query<ChildOf>())
-            if (server.World.TryGetEntity(item.Component1.Parent, out player)) break;
+            if (server.World.TryGetEntity(item.ChildOf.Parent, out player)) break;
         int own = 0, players = server.World.Count<Player>();
         foreach (var shot in server.World.Children(player)) own++;
         int value = server.LootValue(player);

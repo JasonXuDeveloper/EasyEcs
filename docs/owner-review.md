@@ -476,3 +476,20 @@ and was changed too. What a hint could still buy is one measured row: a method w
 
 What would change the verdict: a real pass shaped like that row mattering more than rows that pass at random; then a hint,
 or a test every vector for one written lane again.
+
+## VoxelServer as two region worlds: not built, your answer G14 asks for it (exemplar-finish, 2026-12-23)
+
+**Proposed by** the owner's answer Q7 / G14 (2026-10-27): ghost rows get both examples, VoxelServer (two region worlds,
+`MoveEntities` at the border) and MultiWorld. MultiWorld has it (`Border.cs`, `CopyEntities<Ghost>`).
+
+**Why not.** In MultiWorld a ghost is an entity of a few components. In the voxel server almost every system reads across
+a chunk's border: the water's and the scent's tiles take a halo from the four chunks around them, bodies collide with the
+blocks next door, zombies see a player 35 blocks away, players see chunks and entities of both sides. So the border needs
+ghost chunks (8,192 blocks, 8,192 water cells and the field's buffers each) copied after every pass that others read, not
+once a tick, or the water and the scent settle differently at the border; `Visible` holds entity ids of one world, so a
+view needs a second list per world, and the regions' files, stats and clients need an owner. That is host code and special
+cases in most of the sample's systems, for a lesson MultiWorld teaches in 255 lines; the sample's own lesson is one world
+using every core.
+
+**Recommendation.** Drop it: MultiWorld stays the example, and the voxel server's page links it for a map larger than one
+world. **What would change the verdict:** a wish to show a map sharded across processes; then as a sample of its own.
