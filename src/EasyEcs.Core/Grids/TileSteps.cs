@@ -173,8 +173,8 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
     /// </summary>
     public static TileSteps<TCell, TTile, TGrid, TKey, TColors> Of(World world, bool sleeps, int maxSweeps)
     {
-        ref object slot = ref world.TileStepsOf(TileJobs<TColors>.Id);
-        var steps = slot as TileSteps<TCell, TTile, TGrid, TKey, TColors> ?? (TileSteps<TCell, TTile, TGrid, TKey, TColors>)(slot = new TileSteps<TCell, TTile, TGrid, TKey, TColors>(world));
+        var steps = world.PassState(PassStates<TColors>.Id) as TileSteps<TCell, TTile, TGrid, TKey, TColors>
+            ?? world.KeepPassState(PassStates<TColors>.Id, new TileSteps<TCell, TTile, TGrid, TKey, TColors>(world));
         steps.Begin(sleeps, maxSweeps);
         return steps;
     }
@@ -922,29 +922,8 @@ internal static class ChangedSince<T> where T : struct, IComponent, ITracked
     public static readonly QueryFilter Filter = QueryFilter.Create().Changed<T>(0);
 }
 
-/// <summary>A dense id per stepping method (its colors type): its slot in each world's tile steps.</summary>
-internal static class TileJobs<TColors>
-{
-    public static readonly int Id = Interlocked.Increment(ref TileJobs.Count) - 1;
-}
-
-/// <summary>The count of <see cref="TileJobs{TJob}"/>.</summary>
-internal static class TileJobs
-{
-    public static int Count;
-}
-
 public sealed partial class World
 {
-    private object[] _tileSteps = [];
-
-    /// <summary>The slot of the tile steps of job <paramref name="id"/> (<see cref="TileJobs{TJob}"/>).</summary>
-    internal ref object TileStepsOf(int id)
-    {
-        if (id >= _tileSteps.Length) Array.Resize(ref _tileSteps, Math.Max(id + 1, _tileSteps.Length * 2));
-        return ref _tileSteps[id];
-    }
-
     /// <summary>The change tick moves on (a stepping tile pass run outside an update, <see cref="TileSteps{TCell, TTile, TGrid, TKey, TColors}.Next"/>).</summary>
     internal void NextChangeTick() => _changeTick++;
 }

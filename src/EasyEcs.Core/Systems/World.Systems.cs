@@ -539,6 +539,8 @@ public sealed partial class World
         ClearArchetypes();
         ResetIndexes(false); // an index still held finds nothing
         ClearSingletons();
+        _passStates = [];
+        ReleaseBufferReserves();
         _arrivals?.Dispose();
         _arrivals = null;
         _saveBuffer = null;
