@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <doc>
-  <member name="T:EasyEcs.Emit`1" source="991795f936cc">
+  <member name="T:EasyEcs.Emit`1" source="1450ee5958ca">
     <summary>
       一次 <c>[ForEach]</c> 遍历追加记录的目标（Unity 的 <c>NativeStream</c>，GPU 的流压缩），按值传入：
       <c>static void Strike(in Attack attack, in Target target, Emit&lt;Hit&gt; hits) =&gt; hits.Add(new Hit(target.Id,

@@ -499,7 +499,7 @@
       缓冲区够大之后不分配内存。O(实体数 × 组件数)。遍历进行中不能调用。
     </summary>
   </member>
-  <member name="M:EasyEcs.World.TrimExcess" source="d31c57ef8240">
+  <member name="M:EasyEcs.World.TrimExcess" source="2a1cdfa8ded7">
     <summary>
       把峰值留下的内存还回去：丢掉每张空表（它离开登记表和每个缓存查询的匹配列表，之后需要它的变更会重新创建它），把其他表的行缩到
       实体数向上取整到 2 的幂（至少 64），列、存在位和变更 tick 摘要一起缩；释放存档、加载、迁移、预制体查找和发出记录的遍历复用的缓冲（需要时再建）。
@@ -712,7 +712,7 @@
     </summary>
   </member>
 
-  <member name="M:EasyEcs.World.ReserveBuffers(EasyEcs.Prefab,System.Int32)" source="16d7de32a0b5">
+  <member name="M:EasyEcs.World.ReserveBuffers(EasyEcs.Prefab,System.Int32)" source="56c5c3235f69">
     <summary>
       给 <paramref name="prefab" /> 的实例持有的 <see cref="T:EasyEcs.DynamicBuffer`1" /> 列表补池，接下来 <paramref name="count" />
       个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（<see cref="M:EasyEcs.DynamicBuffer`1.FillPool(System.Int32)" />）
