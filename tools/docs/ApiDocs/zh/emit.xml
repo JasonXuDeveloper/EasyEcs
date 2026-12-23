@@ -13,7 +13,7 @@
       产出记录的方法不能同时接收 <see cref="T:EasyEcs.Emitted`1" />（EECS070）：并行遍历的记录要到遍历结束才进入它。
       </para>
       系统写 <see cref="T:EasyEcs.Emitted`1" />（每次遍历一次，和 <see cref="T:EasyEcs.Reduce`1" /> 写它的单例一样）。
-      各块的列表来自它们自己的池，保持在一个块用过的最大长度，所以稳定的遍历零分配。只在传入它的这次调用里有效（ref struct）。
+      各块的列表来自这个 World 自己的池，每个都和块用过的最长列表一样长，所以稳定的遍历零分配。只在传入它的这次调用里有效（ref struct）。
     </summary>
     <typeparam name="T">记录：普通数据，比如一次命中的目标和伤害。</typeparam>
   </member>
