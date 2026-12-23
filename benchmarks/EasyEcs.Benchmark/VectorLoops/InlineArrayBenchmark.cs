@@ -82,7 +82,7 @@ public static class ArrayPasses
         for (int b = 0; b < 8; b++) s.G[b] = s.G[b] * fade + by.G[b];
     }
 
-#pragma warning disable EECS103 // the hand-written loop is what this measures against
+    // The hand-written loop is what this measures against (EECS103, off in this project).
     [ForEach]
     internal static void SpectrumHandWritten(Span<InlineArrayBenchmark.Gains> s, ReadOnlySpan<InlineArrayBenchmark.Feeds> by, float fade)
     {
@@ -94,7 +94,6 @@ public static class ArrayPasses
             (new Vector<float>(to[i..]) * scale + new Vector<float>(from[i..])).CopyTo(to[i..]);
         for (; i < to.Length; i++) to[i] = to[i] * fade + from[i];
     }
-#pragma warning restore EECS103
 
     [ForEach(SimdMode = SimdMode.Off)]
     internal static void MixScalar(ref InlineArrayBenchmark.Quad q, in InlineArrayBenchmark.Level l)

@@ -50,9 +50,7 @@ public class BufferSharingBenchmark
     {
         var original = _world.CreateEntity(new Crate(), new DynamicBuffer<int>());
         original.Get<DynamicBuffer<int>>().AddRange(_stock);
-#pragma warning disable EECS031 // the clones of one entity: Clone per copy is what this case measures
-        for (int i = 0; i < _copies.Length; i++) _copies[i] = original.Clone();
-#pragma warning restore EECS031
+        for (int i = 0; i < _copies.Length; i++) _copies[i] = original.Clone(); // Clone per copy is what this case measures
         return Finish();
     }
 
