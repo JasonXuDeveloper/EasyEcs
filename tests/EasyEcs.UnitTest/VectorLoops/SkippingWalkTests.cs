@@ -254,22 +254,22 @@ public class SkippingWalkTests
         return blocks;
     }
 
-    // Blocks of rows that all differ double from 256 to 4,096, never mixed; a stretch of equal rows is left out and starts
+    // Blocks of rows that all differ grow fourfold from 256 to 4,096, never mixed; a stretch of equal rows is left out and starts
     // them over, and rows left out one vector at a time do not.
     [Test]
-    public void ARowTestsBlocksDoubleWhileTheTestsSkipLittle([Values(2, 4)] int lanes)
+    public void ARowTestsBlocksGrowWhileTheTestsSkipLittle([Values(2, 4)] int lanes)
     {
         const int rows = 20_001;
         float[] left = new float[rows * lanes], right = new float[rows * lanes];
         Assert.That(Blocks(left, right, lanes), Is.Empty);
         Array.Fill(right, 1f);
         Assert.That(Blocks(left, right, lanes), Is.EqualTo(new[]
-            { (0, 256, false), (256, 768, false), (768, 1792, false), (1792, 3840, false), (3840, 7936, false), (7936, 12032, false), (12032, 16128, false), (16128, 20001, false) }));
-        Array.Clear(right, 768 * lanes, 32 * lanes);
-        Assert.That(Blocks(left, right, lanes)[2..4], Is.EqualTo(new[] { (800, 1056, false), (1056, 1568, false) }));
-        Array.Fill(right, 1f, 768 * lanes, 32 * lanes);
-        Array.Clear(right, 768 * lanes, 24 * lanes);
-        Assert.That(Blocks(left, right, lanes)[2], Is.EqualTo((792, 1816, false)));
+            { (0, 256, false), (256, 1280, false), (1280, 5376, false), (5376, 9472, false), (9472, 13568, false), (13568, 17664, false), (17664, 20001, false) }));
+        Array.Clear(right, 1280 * lanes, 32 * lanes);
+        Assert.That(Blocks(left, right, lanes)[2..4], Is.EqualTo(new[] { (1312, 1568, false), (1568, 2592, false) }));
+        Array.Fill(right, 1f, 1280 * lanes, 32 * lanes);
+        Array.Clear(right, 1280 * lanes, 24 * lanes);
+        Assert.That(Blocks(left, right, lanes)[2], Is.EqualTo((1304, 5400, false)));
     }
 
     // A block after the first one whose first 64 rows hold at least 4 of the rarer kind (16 where the method writes several
@@ -285,10 +285,10 @@ public class SkippingWalkTests
             float[] left = new float[rows * lanes], right = new float[rows * lanes];
             right[0] = 1;
             for (int k = 0; k < rare; k++) right[(256 + k * 2) * lanes + lane] = float.NaN;
-            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, rare < 4 ? 512 : 768, rare >= mixing)), $"{rare} rows differ");
+            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, rare < 4 ? 512 : 1280, rare >= mixing)), $"{rare} rows differ");
             Array.Fill(right, 1f);
             for (int k = 1; k <= rare; k++) Array.Fill(right, -0f, (256 + k * 2) * lanes, lanes); // the zeros are equal
-            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, 768, rare >= mixing)), $"{rare} rows equal");
+            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, 1280, rare >= mixing)), $"{rare} rows equal");
         }
     }
 

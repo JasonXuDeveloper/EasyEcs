@@ -1510,7 +1510,7 @@ public class GeneratorTests
         int test = c.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
         Assert.That(c.Substring(test, c.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Contain("ref e2,").And.Not.Contain("ref e1,"), c); // not the written column
         // the row test's locals count with the loops' (Execute stays within the 32 the JIT inlines): the loop its own method
-        Assert.That(generated.Substring(next), Does.Contain("EqualsAll(").And.Contain("i = __Loop512("), generated);
+        Assert.That(generated.Substring(next), Does.Contain("__blocks.Next(").And.Contain("i = __Loop512("), generated);
     }
 
     // A lane walk whose every write is under one comparison (shape 34) also finds the next vector that writes, loading the
