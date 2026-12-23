@@ -105,7 +105,11 @@ internal sealed partial class Kernel
                 return Constant(System.Convert.ToInt64(c, System.Globalization.CultureInfo.InvariantCulture));
             if (!IsInt(op.Type) && !(IsLane(op.Type) && !IsFloat(op.Type)))
                 throw new Unsupported($"'{Text(op)}' is a {op.Type?.ToDisplayString()}, not an int or a lane type of {LaneSizes} bytes");
-            var (lo, hi) = Range(op.Type);
+            // a byte promoted to int (a byte local compared with byte lanes) holds a byte's values
+            var held = op;
+            while (held is IConversionOperation { IsChecked: false, OperatorMethod: null } c0 && IsInt(c0.Type) && IsLane(c0.Operand.Type) && !IsFloat(c0.Operand.Type))
+                held = c0.Operand;
+            var (lo, hi) = Range(held.Type);
             return new Wide(Broadcast($"unchecked(({Unsigned})({Scalar(op)}))", Unsigned), lo, hi, null);
         }
         switch (op)
