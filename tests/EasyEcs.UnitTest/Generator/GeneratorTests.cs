@@ -1510,7 +1510,7 @@ public class GeneratorTests
         int test = c.IndexOf("// the next vector with a row that passes", System.StringComparison.Ordinal);
         Assert.That(c.Substring(test, c.IndexOf("break;", test, System.StringComparison.Ordinal) - test), Does.Contain("ref e2,").And.Not.Contain("ref e1,"), c); // not the written column
         // the row test's locals count with the loops' (Execute stays within the 32 the JIT inlines): the loop its own method
-        Assert.That(generated.Substring(next), Does.Contain("EqualsAll(").And.Contain("i = __Loop512("), generated);
+        Assert.That(generated.Substring(next), Does.Contain("__blocks.Next(").And.Contain("i = __Loop512("), generated);
     }
 
     // A lane walk whose every write is under one comparison (shape 34) also finds the next vector that writes, loading the
@@ -1544,8 +1544,9 @@ public class GeneratorTests
 
     // A vector type's equality in a pass of its own (shape 32): the masked job where Vector512 runs, else the method's own
     // job (Job0Rows), per row; a != of two whole columns also where Vector256 runs, its whole runs comparing the rows as
-    // they lie below the Vector512 loop (shape 33: two rows of a Vector4 a vector, four of a Vector2; a vector whose rows
-    // differ runs the method on a block of rows untested, 256 and doubling while the next vector differs too).
+    // they lie below the Vector512 loop (shape 33: two rows of a Vector4 a vector, four of a Vector2; from a vector whose
+    // rows differ a block of rows untested, RowBlocks): the method, or, once blocks have grown and their
+    // rows mix (shape 35), the Vector<T> loop, every row computed and none tested.
     [TestCase("f.V != s.V", 4, true)]
     [TestCase("f.V == s.V", 4, false)]
     [TestCase("f.W != s.W", 2, true)]
@@ -1568,14 +1569,32 @@ public class GeneratorTests
                 .And.Not.Contain("EqualsAll"), generated);
             return;
         }
-        int rows = 8 / lanes;
         Assert.That(generated, Does.Contain("internal static bool Vectorizes => (__V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512) || __V256.IsHardwareAccelerated;")
             .And.Contain("if (__V256.IsHardwareAccelerated && !__V512.IsHardwareAccelerated)")
-            .And.Contain($"for (nint last = rows - {rows}; i <= last;)")
-            .And.Contain($"if (__V256.EqualsAll(__V256.LoadUnsafe(ref __l, (nuint)(i * {lanes})), __V256.LoadUnsafe(ref __r, (nuint)(i * {lanes}))))")
-            .And.Contain($"i += {rows};").And.Contain("nint __block = 256;").And.Contain("nint stop = i + __block < rows ? i + __block : rows;").And.Contain("__block += __block;")
+            .And.Contain($"var __blocks = new global::EasyEcs.RowBlocks(ref __l, ref __r, {lanes}, wide: true, i, rows);").And.Contain("while (__blocks.Next(ref i, out nint stop, out bool mixed))")
+            .And.Contain("if (mixed && __Interleaved.IsAccelerated) i = __Mixed(ref r1, ref r2, stop, i);")
             .And.Contain("__Block(ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), stop - i);")
             .And.Contain("private void __Block(ref ").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), generated);
+        int mixed = generated.IndexOf("private nint __Mixed(", System.StringComparison.Ordinal);
+        Assert.That(generated.Substring(mixed, generated.IndexOf("return i;", mixed, System.StringComparison.Ordinal) - mixed),
+            Does.Contain("for (nint last = rows - __Vec_float.Count; i <= last; i += __Vec_float.Count)").And.Contain("ConditionalSelect(__Vec.As<int, float>(__m0), ")
+                .And.Not.Contain("continue;").And.Not.Contain("break;").And.Not.Contain("__pass"), generated);
+    }
+
+    // The row test's blocks (shapes 33 and 35) are methods of the job: what the method takes besides its columns reaches
+    // them, and the generated code compiles.
+    [TestCase("ref Hit h, in Face f, in Sent s, int by", "h.N += by;")]
+    [TestCase("ref Hit h, in Face f, in Sent s, in Step step", "h.N += step.N;")]
+    [TestCase("ref Hit h, in Face f, in Sent s, Maybe<More> more", "h.N += more.HasValue ? 2 : 1;")]
+    public void ARowTestsBlocksReachWhatTheMethodTakes(string parameters, string write)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Face : IComponent { public System.Numerics.Vector4 V; } public struct Sent : IComponent { public System.Numerics.Vector4 V; }"
+            + " public struct Hit : IComponent, ITracked { public int N; } public struct More : IComponent { public int N; } public struct Step : ISingletonComponent { public int N; }"
+            + $" public static class R {{ [ForEach] public static void A({parameters}) {{ if (f.V != s.V) {write} }} }}"), out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Match(@"private (nint|void) __Block\(").And.Contain("private nint __Mixed(").And.Contain("4, wide: false, i, rows);"), generated);
     }
 
     // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight

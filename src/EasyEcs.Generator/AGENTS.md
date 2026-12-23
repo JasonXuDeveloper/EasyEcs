@@ -400,8 +400,10 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       shape 33): Vectorizes holds with Vector256 too, and below the Vector512 loop a
                                       whole run compares the columns as they lie (RowTest: two or four rows a Vector256,
                                       EqualsAll), skips a vector of equal rows and runs the method on a block of rows
-                                      untested from any other (RowTestBlock, doubling while the next vector differs), in
-                                      the job's NoInlining __Block (RowBlock: the method's rows stepped by ref);
+                                      untested from any other (Core's RowBlocks walks the blocks), in the job's NoInlining
+                                      __Block (RowBlock: the method's rows stepped by ref) or, where a sample of the block's
+                                      rows says they mix, __Mixed (MixedRows: the Vector<T> loop, no vector tested; shape 35);
+                                      BlockMethod writes both, passing the names of Execute they use;
                                       Carried / CarriedWords / FoldWordsText: a masked word's reductions (not a kept row,
                                       nor one sum, whose fold costs what carrying it does) go after each word's loop into
                                       the thread's object of the job's type with one operation of the fold's (__Carried, a

@@ -10,7 +10,7 @@ namespace EasyEcs.Benchmark;
 /// (lane-kernel.md, "Shape 34"; 10 to 100 in a thousand are the middling rates, a vector as likely to pass as not).
 /// <c>Cure</c> is the lane kernel's step (one field per component, one comparison), <c>Guard</c> the emitted loops' (a
 /// component of two fields under two comparisons), <c>Take</c> the same writing a <c>Vector4</c> (four lanes a row, where
-/// the vector left out is more work), <c>Differ</c> a <c>Vector4</c>'s inequality; the <c>*Holes</c> over a world where every
+/// the vector left out is more work), <c>Differ</c> a <c>Vector4</c>'s inequality, <c>Follow</c> the same writing four lanes; the <c>*Holes</c> over a world where every
 /// third row lacks the spot and the sent value (masked words). The condition reads what no method writes, so every pass
 /// meets the same rows; 100,000 rows are past what a branch predictor learns. Steady state allocates 0 bytes.
 /// </summary>
@@ -37,6 +37,7 @@ public class PassRateBenchmark
             TakeHoles();
             Differ();
             DifferHoles();
+            Follow();
         }
     }
 
@@ -74,6 +75,7 @@ public class PassRateBenchmark
     [Benchmark] public void TakeHoles() => PassRates.Take(_holes);
     [Benchmark] public void Differ() => PassRates.Differ(_world);
     [Benchmark] public void DifferHoles() => PassRates.Differ(_holes);
+    [Benchmark] public void Follow() => PassRates.Follow(_world);
 
     public struct Vigor : IComponent { public int Value; }
     public struct Dose : IComponent { public int Value; }
@@ -109,5 +111,11 @@ public static class PassRates
     public static void Differ(ref PassRateBenchmark.Stale stale, in PassRateBenchmark.Aim aim, in PassRateBenchmark.AimSent sent)
     {
         if (aim.Value != sent.Value) stale.Value++;
+    }
+
+    [ForEach]
+    public static void Follow(ref PassRateBenchmark.Held held, in PassRateBenchmark.Aim aim, in PassRateBenchmark.AimSent sent)
+    {
+        if (aim.Value != sent.Value) held.Value = aim.Value;
     }
 }

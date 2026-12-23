@@ -1142,7 +1142,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 sb.Append($"{indent}nint rows = {(components.Length > 0 ? "c1.Length" : "entities.Length")};\n");
                 // A whole run's rows below the Vector512 loop (Code.Whole512): their locals count in Execute's.
                 string? wholeRows = !masked && method.Simd is { Whole512: true } wholes
-                    ? RowTest(wholes.RowTest, call, components, indent) + SteppedRows(call, components.Length, indent)
+                    ? RowTest(wholes, components, call, indent, scope, loops) + SteppedRows(call, components.Length, indent)
                     : null;
                 // The masked words of a component only a flat loop takes run the method, and so do those whose loop
                 // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
@@ -1170,7 +1170,6 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         }
         }
         sb.Append(loops);
-        if (method.Simd is { Whole512: true, RowTest: not null }) sb.Append(RowBlock(call, components));
         if (restApart)
         {
             // A masked word's rows after its last whole vector that pass, one by one, out of the walk over words.
@@ -1313,7 +1312,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// 1)</c>), as the per-row runner walks them. Indexed at <c>i</c> each row took a <c>lea</c> per column more, and
     /// Sync's row is one compare: 18 % slower than the method's own job at 1,000 rows with AVX2.
     /// </summary>
-    private static string SteppedRows(string call, int components, string indent)
+    private static string SteppedRows(string call, int components, string indent, bool block = false)
     {
         const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
         var text = new StringBuilder();
@@ -1327,60 +1326,99 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 stepped = stepped.Replace($"{add}(ref r{k}, i)", $"t{k}");
                 steps.Append($"{indent}    t{k} = ref {add}(ref t{k}, 1);\n");
             }
-        return text + $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+        return text + $"{indent}for (; i < rows; i++){(block ? "" : " // the rows after the last whole vector: the method itself")}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
     }
-
-    /// <summary>
-    /// The rows a row test first runs the method on, untested, once a vector of them differs, the block doubling while
-    /// the next test differs too and starting over at an equal vector: rows that change every pass are tested a few
-    /// times a run, rows that never change skip every vector, and a row that changes among equal ones costs at most
-    /// this many rows of the method. Each block is a test, a call and a mispredicted exit: Mirror's rows (always
-    /// changing) at 1,000 rows with AVX2 cost 52-59 % more tested every vector, 12-14 % with blocks of 16, 5-17 % with
-    /// blocks of 16 doubling (7 a run), level with one block (lane-kernel.md "Shape 33").
-    /// </summary>
-    private const int RowTestBlock = 256;
 
     /// <summary>
     /// The whole run's rows below the Vector512 loop of a vector type's <c>!=</c> (Kernel.Code.RowTest, shape 33): the
     /// two columns compared as they lie, 32 bytes of each a Vector256 (two rows of a Vector4, four of a Vector2), a vector
-    /// whose rows are all equal skipped (<c>EqualsAll</c>: NaN unequal and the zeros equal, as the method's compare), the
-    /// method on the rows of any other and on the next ones, untested, in blocks from <see cref="RowTestBlock"/> rows. Rows that never
-    /// change skip every vector, where deinterleaving both values cost 1.4x the method (lane-kernel.md "Shape 33").
+    /// whose rows are all equal skipped (<c>EqualsAll</c>: NaN unequal and the zeros equal, as the method's compare), and
+    /// from any other a block of rows untested (Core's <c>RowBlocks</c>). Rows that never change skip every vector,
+    /// where deinterleaving both values cost 1.4x the method (lane-kernel.md "Shape 33"). A block's rows run the method,
+    /// whose branch rows that all change predict; once blocks have grown, one whose rows mix
+    /// runs the vector loop instead (<see cref="MixedRows"/>, shape 35): the method mispredicted on every other row there.
     /// </summary>
-    private static string RowTest(string? test, string call, string[] components, string indent)
+    private static string RowTest(Kernel.Code simd, string[] components, string call, string indent, IReadOnlyList<Scoped> scope, StringBuilder members)
     {
-        if (test == null) return "";
+        if (simd.RowTest is not { } test) return "";
         var parts = test.Split(' ');
         int left = int.Parse(parts[0]), right = int.Parse(parts[1]), lanes = int.Parse(parts[2]), rows = 8 / lanes;
-        const string add = "global::System.Runtime.CompilerServices.Unsafe.Add", @as = "global::System.Runtime.CompilerServices.Unsafe.As";
+        const string @as = "global::System.Runtime.CompilerServices.Unsafe.As";
         var text = new StringBuilder();
+        void Line(int depth, string line) => text.Append(indent).Append(' ', 4 * depth).Append(line).Append('\n');
         // where the Vector512 loop ran, it left less than a vector: the method on them, as it was before the row test
-        text.Append($"{indent}if ({Vector256}.IsHardwareAccelerated && !{Vector512}.IsHardwareAccelerated) // the rows compared as they lie, {rows} a vector: none passes where all are equal\n{indent}{{\n");
-        text.Append($"{indent}    ref float __l = ref {@as}<{components[left - 1]}, float>(ref r{left});\n");
-        text.Append($"{indent}    ref float __r = ref {@as}<{components[right - 1]}, float>(ref r{right});\n");
-        text.Append($"{indent}    nint __block = {RowTestBlock};\n{indent}    for (nint last = rows - {rows}; i <= last;)\n{indent}    {{\n");
-        text.Append($"{indent}        if ({Vector256}.EqualsAll({Vector256}.LoadUnsafe(ref __l, (nuint)(i * {lanes})), {Vector256}.LoadUnsafe(ref __r, (nuint)(i * {lanes}))))\n{indent}        {{\n");
-        text.Append($"{indent}            __block = {RowTestBlock};\n{indent}            i += {rows};\n{indent}            continue;\n{indent}        }}\n");
-        // a vector of rows that differ: the method on its rows and the next ones untested, a block twice the last one
-        // while vectors keep differing, in a method of its own (RowBlock)
-        text.Append($"{indent}        nint stop = i + __block < rows ? i + __block : rows;\n{indent}        __block += __block;\n");
-        text.Append($"{indent}        __Block({List(components.Length, k => $"ref {add}(ref r{k}, i)")}, stop - i);\n{indent}        i = stop;\n");
-        text.Append($"{indent}    }}\n{indent}}}\n");
+        Line(0, $"if ({Vector256}.IsHardwareAccelerated && !{Vector512}.IsHardwareAccelerated) // the rows compared as they lie, {rows} a vector: none passes where all are equal");
+        Line(0, "{");
+        Line(1, $"ref float __l = ref {@as}<{components[left - 1]}, float>(ref r{left});");
+        Line(1, $"ref float __r = ref {@as}<{components[right - 1]}, float>(ref r{right});");
+        Line(1, $"var __blocks = new global::EasyEcs.RowBlocks(ref __l, ref __r, {lanes}, wide: {(SkipsWide(simd) ? "true" : "false")}, i, rows);");
+        Line(1, "while (__blocks.Next(ref i, out nint stop, out bool mixed))");
+        Line(1, "{");
+        Line(2, $"if (mixed && global::EasyEcs.Interleaved.IsAccelerated) i = {MixedRows(simd, components, call, scope, members)};");
+        Line(2, "else");
+        Line(2, "{");
+        foreach (string line in RowBlock(call, components, scope, members)) Line(3, line);
+        Line(2, "}");
+        Line(1, "}");
+        Line(0, "}");
         return text.ToString();
     }
 
     /// <summary>
-    /// A row test's block (RowTest): the method on rows untested, stepped by ref, in a NoInlining method of the job. Its
-    /// loop is then the method's whole body, as the per-row runner's is: inside Execute, between the test and the tail,
-    /// the same instructions ran 12-24 % longer than that runner on rows that always change (Mirror at 1,000 rows with
-    /// AVX2, the loop placed across a 64-byte line); a call per block is a call per RowTestBlock rows at most.
+    /// A row test's block (RowTest) as the call that runs it: the method on the rows <c>[i, stop)</c> untested, stepped by
+    /// ref, in a NoInlining method of the job. Its loop is then the method's whole body, as the per-row runner's is: inside
+    /// Execute, between the test and the tail, the same instructions ran 12-24 % longer than that runner on rows that
+    /// always change (Mirror at 1,000 rows with AVX2, the loop placed across a 64-byte line); a call per block is a call per
+    /// RowBlocks.First rows at most. A method that reads nothing but its columns takes the block's own refs and its row count,
+    /// so that the loop starts the method: whether the predictor learns the branches of 10,000 rows of which a tenth pass
+    /// depends on where the loop's branches lie (Follow, 7 us or 12-18 us for the same instructions 25 bytes further on:
+    /// lane-kernel.md, "Shape 35"). Any other takes the run's refs, its rows' indexes and what it reads of Execute.
     /// </summary>
-    private static string RowBlock(string call, string[] components)
+    private static string[] RowBlock(string call, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members)
     {
-        var text = new StringBuilder("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
-        text.Append($"        private void __Block({List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint rows)\n        {{\n            nint i = 0;\n");
-        return text.Append(SteppedRows(call, components.Length, "            ").Replace(" // the rows after the last whole vector: the method itself", ""))
-            .Append("        }\n").ToString();
+        const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
+        string rows = SteppedRows(call, components.Length, "", block: true), columns = call;
+        for (int k = 1; k <= components.Length; k++) columns = columns.Replace($"{add}(ref r{k}, i)", "");
+        if (Names(columns, "i") || Names(columns, "entities") || scope.Any(s => Names(columns, s.Name)))
+            return [$"i = {BlockMethod("__Block", "", rows + "return i;\n", components, scope, members)};"];
+        members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+        members.Append($"        private void __Block({List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint rows)\n        {{\n            nint i = 0;\n");
+        Indented(members, "            ", rows);
+        members.Append("        }\n");
+        return [$"__Block({List(components.Length, k => $"ref {add}(ref r{k}, i)")}, stop - i);", "i = stop;"];
+    }
+
+    /// <summary>
+    /// A row test's block of rows that mix (RowTest; lane-kernel.md, "Shape 35") as the call that runs it: the masked
+    /// words' <c>Vector&lt;T&gt;</c> loop over the rows <c>[i, stop)</c>, every row computed and selected and no vector
+    /// tested, in a NoInlining method as the method's block is; the rows it leaves, less than a vector, are the next test's.
+    /// </summary>
+    private static string MixedRows(Kernel.Code simd, string[] components, string call, IReadOnlyList<Scoped> scope, StringBuilder members)
+    {
+        var loop = Tidied(VectorLoops(simd with { Whole512 = false, Skip = null }, components, call, masked: false, rows: null, split: true), fromZero: false).Single(l => l.Name == "Loop");
+        string columns = string.Concat(Enumerable.Range(1, components.Length).Where(k => Names(loop.Body, $"e{k}")).Select(k =>
+            $"ref {simd.Columns[k - 1]} e{k} = ref global::System.Runtime.CompilerServices.Unsafe.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k});\n"));
+        return BlockMethod("__Mixed", columns, loop.Body + "return i;\n", components, scope, members);
+    }
+
+    /// <summary>
+    /// The NoInlining method <paramref name="name"/> of the job (<paramref name="members"/>) that runs <paramref name="body"/>
+    /// over the rows <c>[i, rows)</c> of the run and returns the row after those it ran, as Execute's call of it for the rows
+    /// <c>[i, stop)</c>. It takes what the body names of Execute's scope.
+    /// </summary>
+    private static string BlockMethod(string name, string columns, string body, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members)
+    {
+        var names = new List<Scoped> { new("entities", "in global::EasyEcs.EntitySpan entities", "in entities") };
+        for (int k = 1; k <= components.Length; k++) names.Add(new($"r{k}", $"ref {components[k - 1]} r{k}", $"ref r{k}"));
+        names.Add(new("rows", "nint rows", "stop"));
+        names.Add(new("i", "nint i", "i"));
+        names.AddRange(scope);
+        var used = Used(body, names);
+        members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+        members.Append($"        private nint {name}({string.Join(", ", used.Select(u => u.Parameter))})\n        {{\n");
+        Indented(members, "            ", columns + body);
+        members.Append("        }\n");
+        return $"{name}({string.Join(", ", used.Select(u => u.Argument))})";
     }
 
     /// <summary>The hardware of AVX-512's masked stores (Interleaved.StoreSelected: Kernel.FlatCode.Selected512).</summary>

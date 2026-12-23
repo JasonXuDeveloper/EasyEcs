@@ -293,7 +293,11 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   what the skip saves, since the pass rate is not in the code (shape 34: several lanes written a row, a test every
   vector, before the loads the mask does not read; one lane, and the lane kernel's step, a test and then blocks untested
   in whole runs, no test in masked words: a test every vector cost up to 3x there where rows pass at random; measure such
-  a branch at several pass rates, PassRateBenchmark); a component of one field beside 2 or 4 fields of its type is spread like beside a whole value (shape 32:
+  a branch at several pass rates, PassRateBenchmark; where the rows can be read ahead cheaply, a branch-free sample of a
+  block's first 64 rows picks the method, whose predicted branch wins on rows that all pass or rarely pass, or the
+  vector loop, on rows that mix: shape 35, the row test's blocks, at 4 of the rarer kind for one written lane and 16
+  for several; keep the method's block loop the twin's to the byte, at its method's start: one more instruction a row cost
+  10 %, and the same loop 25 bytes further on up to 2x where the predictor learns the rows' branches); a component of one field beside 2 or 4 fields of its type is spread like beside a whole value (shape 32:
   Turn's whole runs one permute a vector where the interleaved walk took two Load4 and a Store4)); left: a
   comparison at two leaves of a tree, reductions and flat loops of lanes other than 4 bytes, a not no and and no
   select takes over them (a select under nots alone swaps its arms over the mask without them, shape 13: `~a & ~b ? x

@@ -3978,6 +3978,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       reads first. Changelog (Performance): passes that write few of their rows (numbers: lane-kernel.md, "Shape 34"). A
       decision record: why the skip tunes itself instead of taking a hint (L53), the block sizes, why one written lane and
       several take different forms, and the row that lost; it replaces shape 33's "no skip in the step".
+- [ ] **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch feat-lane-shapes-35): no user-facing API
+      (`RowBlocks` is public, EditorBrowsable(Never), for generated code only). The vector-loop guide page: below AVX-512 a
+      `!=` of two whole Vector2 / Vector4 components skips equal rows, runs the method where rows all change or rarely
+      do, and the vector loop where they mix, decided by the run itself. Changelog (Performance): such passes over rows
+      that change at random faster without AVX-512 (numbers: lane-kernel.md, "Shape 35"). Fixes: a method with such
+      a `!=` that also takes a `Maybe<T>` did not compile. Extend shape 33's decision
+      record: the sample, its two thresholds, why the blocks stay at 256 rows where rows differ now and then.
 
 ## fix-allocation-tests-warmup (0 B tests failing under load; a decision draft, and one changelog line)
 
