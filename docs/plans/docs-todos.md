@@ -10,7 +10,7 @@ against the code at f9faa23. What changed in the file itself:
 - **Targets fixed in place** (pages that do not exist): `guide/analyzers` -> `guide/help/analyzer`; `guide/emit` ->
   `guide/performance/threading#emit`; `guide/reductions` -> `guide/performance/threading#reductions`; `guide/worlds` ->
   `guide/saves/migration-and-unload#move-entities` and `samples/multi-world`; `guide/vector-loops` and
-  `guide/vectorization` -> `guide/basics/systems#vector-loops`; `guide/parallel` -> `guide/performance/threading#parallel-foreach-methods`;
+  `guide/vectorization` -> `guide/performance/vector-loops`; `guide/parallel` -> `guide/performance/threading#parallel-foreach-methods`;
   `guide/neighbors` -> `guide/pairs` (a new page, see feat-locality-pairs); `guide/prefetch` -> `guide/performance/threading#lookups`;
   `guide/pairs.mdx` marked a new page; `tiles.mdx` -> `guide/performance/grids`. A page not in `docs/content/guide` today is
   written only where a to-do says "new page" (`guide/pairs`, the fusion page, the views page, the lambda-pass page).
@@ -1438,7 +1438,7 @@ Pages to write in the docs pass (en + zh each; zh terms: 块 = a parallel chunk 
   clears nothing; an `Emit<T>` of the same record type is refused (EECS108). Costs: DrainBenchmark (both tally into
   a singleton: 100k records 284.1 us by hand, 278.9 us generated; 1k 2.44 / 2.52 us; 0 B). EECS109 (Info) and its fix
   (a system's OnUpdate that is only the walk becomes the method).
-- **guide/basics/systems#vector-loops**: enums are lanes (their integer's: compare, convert, set to a constant), and a bool
+- **guide/performance/vector-loops**: enums are lanes (their integer's: compare, convert, set to a constant), and a bool
   component of one field (one byte per row, read as a mask, written as 0 or 1); a bool among several fields keeps the
   method scalar with the reason "is a bool among N fields: a vector loop takes a bool in a component of its own".
   Costs: FlagLanesBenchmark, 100k rows, SimdMode.Off twin against the loop: enum 120.6 -> 3.07 us, bool written
@@ -1998,7 +1998,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 
 ## feat-switch-masks (8j)
 
-- guide/basics/systems#vector-loops (what a [ForEach] method's vector loop takes) + zh: switches and patterns are lane
+- guide/performance/vector-loops (what a [ForEach] method's vector loop takes) + zh: switches and patterns are lane
   masks now. A switch expression whose arms are patterns over lanes (numbers, enums, bools, structs of them, tuples of
   them) is first match wins: each arm's mask (a `when` guard and-ed in) selects its value over the arms after it; `_`
   or any arm that matches every lane ends it; a row no arm matches goes to the method, which throws
@@ -2036,14 +2036,14 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 
 ## feat-foreign-bodies (8g)
 
-- guide/basics/systems#vector-loops + zh, "Calls": a helper of another assembly is inlined like one of the
+- guide/performance/vector-loops + zh, "Calls": a helper of another assembly is inlined like one of the
   project's when that assembly was built with EasyEcs's generator (a contracts project referencing EasyEcs is): its
   public static methods, extension methods, struct methods and property accessors with a body, small and without a
   loop, throw, switch or lambda (the same syntax limits as a helper of the project). Fields and static helpers the
   assembly hides are reached anyway (private fields of a component are lanes like any other; a static readonly field
   of an internal type is read once per run through an `[UnsafeAccessor]` extern of the job). An assembly built
   without the generator (or with an older EasyEcs) keeps "which is defined in another assembly".
-- guide/basics/systems#vector-loops + zh, "Struct values": `new Position(x, y)` of a component of another assembly vectorizes when
+- guide/performance/vector-loops + zh, "Struct values": `new Position(x, y)` of a component of another assembly vectorizes when
   that assembly recorded the constructor: a positional record struct, or a constructor whose body only assigns its
   parameters to fields (`=> _x = x;` too, now also in the project itself). Reasons that remain, now named after the
   record: "its constructor does more than set fields from its parameters ('...')", "the parameter 'X' of T's
@@ -2061,7 +2061,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   Recorded (reading side, cached per referenced assembly symbol); only members taking and returning values are
   recorded; the attributes are `EditorBrowsable(Never)` API of EasyEcs.Core (`ConstructorFieldsAttribute`,
   `InlineBodyAttribute`), written only by the generator. EasyEcs.Core records nothing of its own API.
-- guide/basics/systems#vector-loops + zh, "Calls": a helper of another assembly taking or returning a class (string, World, an
+- guide/performance/vector-loops + zh, "Calls": a helper of another assembly taking or returning a class (string, World, an
   array) is not recorded; in an IDE, a record follows the edits of its own file (another file's change to what it
   names shows once that file is edited again; a build always reads every file).
 - decisions.mdx + zh: the decision record of this branch (draft in the 8g report).
@@ -2180,7 +2180,7 @@ guide/basics/systems (en + zh), and the `[EntityMethod]` "The generator writes" 
   library component") pointing to it, if the docs pass judges users meet it.
 - changelog (Fixes) + zh: "EECS033 no longer suggests a generated member of another component of the same name (a
   library's component beside one of the program's), whose fix read the wrong component."
-- guide/basics/systems#vector-loops (the part on helpers of other assemblies, 8g's docs to-dos) + zh: helpers with switch expressions
+- guide/performance/vector-loops (the part on helpers of other assemblies, 8g's docs to-dos) + zh: helpers with switch expressions
   and switch statements whose sections return are recorded and inlined like any other body (patterns, enum members,
   an internal static readonly field in an arm); the full example may show one.
 - decisions.mdx + zh: the record below.
@@ -2933,7 +2933,7 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   cell's type, deleting the commit and TNext (offered when the cell type has a public constructor of the same
   parameter types, or the value is `default`).
 - **guide/help/analyzer (EECS059) + zh:** an `out` of the driving cell's own type is the step form, no longer EECS059.
-- **guide/help/analyzer (EECS055) + zh, guide/basics/systems#vector-loops:** lanes four times as wide (byte cells beside float cells, a
+- **guide/help/analyzer (EECS055) + zh, guide/performance/vector-loops:** lanes four times as wide (byte cells beside float cells, a
   byte beside an int) stay scalar; the reason says "widen the byte to 2-byte lanes, or split the method so each takes
   lanes of one size".
 - **decisions.mdx + zh:** the cell step (why `out TCell` of the driver's type, considered: an attribute, a ref cell);
@@ -3024,7 +3024,7 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
 - **decisions.mdx + zh (a Reduce<T>'s fold, 9feb02e):** after a vector loop each field of the result folds on its
   own (a sum as the lanes' horizontal sum, a Min / Max lane by lane), since T.Combine is proven field by field;
   Combine per lane cost a call per lane with the accumulators spilled (the cell pass of the voxel water 26.1 -> 7.9 ms
-  at full optimization). guide/performance/threading#reductions (and guide/basics/systems#vector-loops, where Reduce<T>'s vector loop is described) + zh: one sentence.
+  at full optimization). guide/performance/threading#reductions (and guide/performance/vector-loops, where Reduce<T>'s vector loop is described) + zh: one sentence.
 - **performance or faq + zh (warm start):** a server's first seconds run code still tiering: the VoxelServer probe's
   water 46 ms over the 500 ticks after tick 900 (about 1 s in) against 1.4 ms after tick 9,000, about 10,000 methods
   going Tier0 -> Instrumented Tier0 -> Tier1 on one background compiler; what a user can set (ReadyToRun, TieredPGO,
@@ -3071,7 +3071,7 @@ method as `in T` of a component of the tile's entity.
 
 - **Changelog (Fixes) + zh:** "A [ForEach] method over a component holding an `[InlineArray]` beside other fields no
   longer runs a vector loop that read its rows at the wrong size; it runs row by row, and EECS055 (Info) says why."
-  Link guide/basics/systems#vector-loops. analyzer.mdx + zh: the reason in EECS055's list of inherent reasons.
+  Link guide/performance/vector-loops. analyzer.mdx + zh: the reason in EECS055's list of inherent reasons.
 
 ## feat-aot-tables (backlog Later: Native AOT, no class-initialization check per iteration for a loop's tables)
 
