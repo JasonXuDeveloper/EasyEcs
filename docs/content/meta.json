@@ -1,20 +1,19 @@
 {
   "title": "EasyEcs",
   "pages": [
+    "---Start---",
     "index",
     "what-is-ecs",
-    "features",
-    "changelog",
-    "migration",
     "getting-started",
     "demo",
+    "features",
     "---Learn---",
     "ecs-principles",
     "cheat-sheet",
-    "---Samples---",
-    "...samples",
     "---Guide---",
     "...guide",
+    "---Samples---",
+    "...samples",
     "---Compare---",
     "comparison",
     "vs-friflo",
@@ -34,6 +33,8 @@
     "faq",
     "ai",
     "decisions",
+    "changelog",
+    "migration",
     "roadmap"
   ]
 }
