@@ -403,8 +403,7 @@ Stopped, with the numbers (the patches are not kept):
   waits on a neighbors' table whose boxes hold across passes, a pair method sliced as Pick (a share of the seekers a
   tick), and Pickup / merge under churn (`research-pair-wide-clusters`).
 - Step 5 and step 6: done on research-voxel-pingpong (section 12).
-- Step 8: HeightMap and Footing are already plain element loops; Terrain's hand `Vector128` as a cell method (Q5) not
-  attempted.
+- Step 8: HeightMap and Footing are already plain element loops; Terrain: section 13.
 
 ## 12. Steps 5 and 6, branch research-voxel-pingpong (2026-11-18)
 
@@ -457,3 +456,26 @@ Tier0 for a part of the short run (its body measured 13 us a sweep at 50 players
 `DOTNET_TieredCompilation=0` the two are level: 0.1055 against 0.112 ms at 50 players, 0.2136 against 0.2215 ms at
 2,000. Why it stays at Tier0 (the runtime's call-counting delay in a run that keeps compiling new code, for
 Core's part of the pass too) and why no generated hint helps: backlog `research-tile-step-tiering`.
+
+## 13. The leftovers, branch exemplar-finish (2026-12-23)
+
+- **Step 8, Terrain (Q5): the generator writes the SIMD, from a plain loop in `ChunkGenerateSystem.Generate`**, not from a
+  cell method; the hand `Vector128` is gone. The cell method (`out Block`) was built and gives the same blocks, but stays
+  scalar (it calls `Terrain.SurfaceHeight`, which hashes) and computes the height of a column once per block (8,192 per
+  chunk, not 256), and it needs a pass of its own after the chunk exists. The loop over a layer compares its height with
+  each column's top. It needed one generator fix: a `byte` local C# promotes to `int` counted as any int, so
+  `tops[i] > here` "compares ints that 8-bit lanes do not hold"; `Kernel.Narrow.cs` now keeps the local's own range.
+  A chunk (BenchmarkDotNet, three rounds, us; a build overlapped the first): hand 4.22 / 3.44 / 2.37, loop 2.65 / 2.18 /
+  1.99, cell method 86.0 / 66.7 / 62.3; the 256 heights alone are 1.5-1.9 of each.
+- **Step 1, F7**: `GridSystem.Track` keeps `SimdMode.Off`: without it EECS055 is still a Warning (`SetInChunkIfChanged` has
+  no vector form). A comment says so now.
+- **Water as a cell method (Q6, WP5b)**: was tried twice before (`inner-loops.md`, WP5b (5): 1.62 / 1.77 ms against 1.41 /
+  1.46, plus about 0.5 ms for the two systems the form needs around it), so "not tried" in section 11 and the backlog was
+  wrong. Its cause (seven counts a row summed in widened lanes, where the hand row pops a mask's bits once) stands; not
+  tried again.
+- **Scent as a cell method (Q6)**: cannot be written today. The step carries a value along a whole row in both directions
+  (the doubling scan), and a cell method reads neighbors at constant offsets only; a cell that reads its four neighbors
+  moves the scent one block a sweep. By Q6 that is a generator gap: a cell method whose row carries a running value (a
+  scan: `max(left - 1, here)` along x), vectorized by doubling. Until it exists the step keeps its `Vector128` rows.
+- **Region worlds (Q7)**: not built, the owner's to confirm (`docs/owner-review.md`, "VoxelServer as two region worlds").
+- `Terrain.Columns` replaces the repeated `Size * Size`; the project no longer allows unsafe code (nothing used it).

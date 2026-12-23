@@ -2111,8 +2111,10 @@ numbers are written once about the final code).
       state, tests three ways, A/B no slower.
       a. **VoxelServer** (steps 1-3 and finish-scan 3 merged 2026-11-17 from exemplar-voxel; step 4 tried
          again on research-pair-filtered-rows, not kept; research-pair-draw-few (closed) made the zombie search 0.77 of
-         its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters and research-pair-hilbert-3d closed (the Hilbert key over two and three axes; the search is not held back by the key, research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong (water and scent cell forms, Q6 /
-         WP5b, not tried); step 8: Terrain as a cell method not tried) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
+         its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters and research-pair-hilbert-3d closed (the Hilbert key over two and three axes; the search is not held back by the key, research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong; the leftovers
+         on exemplar-finish, 2026-12-23, `voxel-rewrite.md` section 13: Terrain a plain loop the generator vectorizes, the
+         water's cell form already tried and slower, the scent's not expressible (a generator gap, Q6). Open: the region
+         worlds (Q7), the owner's to confirm, `docs/owner-review.md`) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,
          ChunkRing deleted, Pickup with `[Neighbor] ref`, item merging through symmetric pairs); water in the ping-pong
@@ -2137,7 +2139,10 @@ numbers are written once about the final code).
          `SetIfChanged` (a `ref Goal` stamps every goal and replicates all of them; the page teaches Mut there, and the
          unrolled argmin needs a plain ref); WorldSimulation unchanged (no analyzer finding at any EECS id; its `Rng` and
          totals are the rules the Comparison ports share). A/B in the branch's report.
-      d. Unit tests that show usage (not the ones pinning an old form on purpose).
+      d. **Unit tests that show usage** (exemplar-finish, 2026-12-23): done. The tests of features written as systems
+         (Systems/, Parameters/, Relations/, Lookups/, BattleServerTests) read and write through the generated members;
+         the tests of the generic API (Components/, Entities/, Queries/, Indexes/, Storage/, Saves/, ...) keep it, as do
+         hand-written twins and `IReduction` structs, on purpose.
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
          DocCheck at 0; L4 of `locality.md` (ZombieTarget, NearestPlayer, AOI).
 - [x] **2b.** merged 2026-11-16 (exemplar-samples): the nine items of 2.b, MultiWorld's ghosts through
