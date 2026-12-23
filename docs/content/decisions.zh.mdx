@@ -1352,7 +1352,7 @@ C# 14 扩展成员和泛型特性。拦截器只替换一种调用：lambda 遍�
 
 ## D68. 向量循环无需开启 [#d68-vector-loops-without-opting-in]
 
-**决定。** 生成器为每个符合条件的 `[ForEach]` 方法写出 `Vector<T>` 循环（[向量循环](/zh/docs/guide/basics/systems#vector-loops)）：静态、逐实体、
+**决定。** 生成器为每个符合条件的 `[ForEach]` 方法写出 `Vector<T>` 循环（[向量循环](/zh/docs/guide/performance/vector-loops)）：静态、逐实体、
 非并行，没有 `Entity` / `World` / `Mut<T>` / `Maybe<T>`，组件有 1 到 4 个同一种基本类型的字段（多个字段由解交错加载和交错存储拆成每个字段一个向量，
 `EasyEcs.Interleaved`），方法体只有算术、比较、分支和有精确向量对应的 `Math` 函数。默认开启（`SimdMode.Auto`）：看起来是为向量循环写的方法
 保持标量时，EECS055 说明原因；`SimdMode = SimdMode.Require` 让这种情况成为错误（EECS056）；`SimdMode.Off` 让方法退出。最后一个完整向量之后的行，

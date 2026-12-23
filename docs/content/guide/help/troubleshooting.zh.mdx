@@ -331,7 +331,7 @@ InvalidOperationException: The tile's halo was exchanged without its mask (mask:
 `Lookup<T>`、`Emit<T>` 或 `Tile` 参数，没有它无法向量化的调用。否则方法逐行运行，结果正确，只是慢一些。**修法：**读出原因，改掉它点名的东西：
 看起来是为向量循环写的方法，[EECS055](/zh/docs/guide/help/analyzer#eecs055)（建议，在 IDE 里显示）会点名原因；`SimdMode = SimdMode.Require`
 把它变成构建错误（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）；`world.DescribeSchedule()` 打印每个方法拿到的循环
-（`SystemInfo.Loops`，[向量循环](/zh/docs/guide/basics/systems#vector-loops)）。
+（`SystemInfo.Loops`，[向量循环](/zh/docs/guide/performance/vector-loops)）。
 
 ## 为什么我的并行方法只在一个线程上跑？ [#parallel-one-thread]
 

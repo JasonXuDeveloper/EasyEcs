@@ -254,7 +254,7 @@ flowchart TB
 | 变更过滤 | 字摘要一次比 4 个；混合字的行 tick 一条指令比 4 个 |
 | 一段连续行的写入 | 一次向量化填充它们的 tick |
 | 关闭墓碑 | 把行当作 `long` 读，搜索负的 id |
-| 你的系统 | 组件有 1 到 4 个同类型数值的逐行 `[ForEach]` 方法，会以[生成器写出的 `Vector<T>` 循环](/zh/docs/guide/basics/systems#vector-loops)运行（多个字段靠解交错加载和交错存储），结果逐位相同，没有向量化的方法由 EECS055 说明原因；其余情况由批量方法拿到对齐列的 span |
+| 你的系统 | 组件有 1 到 4 个同类型数值的逐行 `[ForEach]` 方法，会以[生成器写出的 `Vector<T>` 循环](/zh/docs/guide/performance/vector-loops)运行（多个字段靠解交错加载和交错存储），结果逐位相同，没有向量化的方法由 EECS055 说明原因；其余情况由批量方法拿到对齐列的 span |
 
 <BenchTable bench="CountBenchmark" />
 

@@ -396,7 +396,7 @@ Console.WriteLine($"{crowd.Count} units between x = {crowd.MinX} and x = {crowd.
 - **In a vector loop** each lane keeps its own accumulator, folded in lane order into the run's partial result, when
   every field is declared `[Sum]`, `[Min]` or `[Max]` (or a hand-written `Combine` sets it to the sum, `Min` or `Max`
   of both sides' field) and the fields are lanes of the method's size
-  ([vector loops](/en/docs/guide/basics/systems#vector-loops)); `[Product]`, `[All]` and `[Any]` stay row by row. A float sum takes the loop only under
+  ([vector loops](/en/docs/guide/performance/vector-loops)); `[Product]`, `[All]` and `[Any]` stay row by row. A float sum takes the loop only under
   `FloatMode.Fast`, since lanes add in another order; integer sums, minimums and maximums stay exact.
 - **What it costs:** per row, an add into a local: a reducing method runs over each chunk's runs of rows, and the JIT
   keeps the run's partial result, passed by `ref` to the inlined method, in a register. Per chunk, its job copy, kept

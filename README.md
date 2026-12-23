@@ -328,7 +328,7 @@ Markdown copy of every page.
   (`byte`, `short`), `Vector2` / `Vector3` / `Vector4` fields, `Maybe<T>` parameters, parallel methods, totals into a
   `Reduce<T>` of `[Sum]` / `[Min]` / `[Max]` fields, and on AVX-512 components of up to 16 words. EECS055 names why a method stayed scalar, `SimdMode = SimdMode.Require` makes
   that a build error, and `FloatMode.Fast` takes the vector approximations of `Sin`, `Exp` and the rest
-  ([vector loops](https://ecs.xgamedev.net/en/docs/guide/basics/systems#vector-loops)).
+  ([vector loops](https://ecs.xgamedev.net/en/docs/guide/performance/vector-loops)).
 - **Parallel passes that need no locks.** `[ForEach]` parameters do per chunk what shared state would do with locks:
   `Reduce<T>` for totals (OpenMP's `reduction`), `Emit<T>` for records a later system applies, `Lookup<T>` to read
   other entities, `Scratch<T>` for a thread's working memory, `EntityRandom` for random numbers that are the same on
