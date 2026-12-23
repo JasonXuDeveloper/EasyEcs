@@ -2148,12 +2148,23 @@ numbers are written once about the final code).
          (Systems/, Parameters/, Relations/, Lookups/, BattleServerTests) read and write through the generated members;
          the tests of the generic API (Components/, Entities/, Queries/, Indexes/, Storage/, Saves/, ...) keep it, as do
          hand-written twins and `IReduction` structs, on purpose.
+      f. **Found missing from a-e on 2026-12-23** (owner, L56: nothing left out), before the docs pass:
+         - [ ] the small samples (HelloWorld, GameLoop, SaveLoad, MultiWorld, HotReload, Actors, Godot), the templates and
+           the demo read again against every form merged after 2026-11-16, their last pass; HelloWorld was in no item of b;
+         - [ ] the feature classes of `benchmarks/EasyEcs.Benchmark` (c covers its worlds only) and
+           `benchmarks/EasyEcs.Comparison`: generic calls where a generated member exists, `SimdMode.Off` and suppressed
+           EECS ids each with its reason; a class that measures the generic call or the scalar form keeps it and says so;
+         - [ ] the `<code>` examples in the XML docs of `src` (they are the API reference's, en + zh);
+         - [ ] code in the site itself: `docs/app/routes/home.tsx`, `docs/src/components/demo`, `docs/src/lib`;
+         - [ ] `samples/Interop`, planned in N6 and not written.
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
          DocCheck at 0; L4 of `locality.md` (ZombieTarget, NearestPlayer, AOI).
 - [x] **2b.** merged 2026-11-16 (exemplar-samples): the nine items of 2.b, MultiWorld's ghosts through
       `CopyEntities<Ghost>`, the template's wave in a pooled array (an Entity cannot be stackalloc'd), EECS092 counting
       a `[Drain]` as the clear; the demo bundle is stale until the docs pass rebuilds it. A2 still waits on 2a / 2c.
-- [ ] **3. Docs pass** (#141, `audit-docs`): everything in `docs-todos.md` ("Sweep 2026-11-07" first), with the
+- [ ] **3. Docs pass** (#141, `audit-docs`; owner, L56: a large restructure, by `docs/WRITING.md` and `docs/AGENTS.md`,
+      with the skills `audit-docs`, `audit-naming` and then `verify`; planned per page in
+      `docs/plans/designs/docs-pass.md` first): everything in `docs-todos.md` ("Sweep 2026-11-07" first), with the
       analyzer page's guard test (docs-todos: every id anchored, severities equal to the descriptors') committed with
       the page; DocCheck and ApiDocs at 0.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
