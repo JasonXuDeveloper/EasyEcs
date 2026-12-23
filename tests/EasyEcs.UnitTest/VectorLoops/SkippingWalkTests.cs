@@ -77,6 +77,7 @@ public struct SkipTimes : IComponent, ITracked { public int Value; }
 /// lane written, a Vector2's four rows a vector, four lanes written from what the comparison read (each row's answer
 /// moves between passes), rows of a parallel pass, and a tracked component stamped only where a row wrote it.
 /// </summary>
+#pragma warning disable EECS053 // Mirror stamps the rows it passes too: its 'ref' is what is tested
 public static class SkipSolo
 {
     [ForEach] public static void Differ(ref SkipStale stale, in SkipGoal goal, in SkipSent sent) { if (goal.Value != sent.Value) stale.Value++; }
@@ -94,6 +95,7 @@ public static class SkipSolo
     public static void Vector(World world) { SkipSolo.Differ(world); SkipSolo.Sway(world); SkipSolo.Mirror(world); SkipSolo.Spread(world); SkipSolo.Stamp(world); }
     public static void Rows(World world) { SkipSolo.DifferRows(world); SkipSolo.SwayRows(world); SkipSolo.MirrorRows(world); SkipSolo.SpreadRows(world); SkipSolo.StampRows(world); }
 }
+#pragma warning restore EECS053
 
 /// <summary>Rows whose tracked component changed since the last update, counted: the stamps either system left.</summary>
 [EcsSystem]
