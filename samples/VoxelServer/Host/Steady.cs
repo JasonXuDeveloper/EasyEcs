@@ -27,6 +27,11 @@ public static class Steady
 {
     public const int Ticks = 5 * Rules.TicksPerSecond;
 
+    // The rehearsals reach the peaks of one zone, not those of both at once: the lists that Emit<T> fills come from one pool
+    // per process, and how many two zones hold at the same moment, and how long, is up to the threads. That warm-up ends
+    // (each list grows to its longest, once); a tick that allocates by itself does so in every replay and fails them all.
+    const int Rehearsals = 2, Replays = 10;
+
     public static void Check(Map map, in Capacity capacity)
     {
         var snapshots = new List<WorldSnapshot>();
@@ -42,7 +47,8 @@ public static class Steady
             files.Add(copy);
         }
         long allocated = 0;
-        for (int round = 0; round < 3; round++)        // the rehearsals, then the replay
+        int replays = map.Zones.Length == 1 ? 1 : Replays;
+        for (int round = 0; round <= Rehearsals || allocated != 0 && round < Rehearsals + replays; round++)
         {
             for (int z = 0; z < files.Count; z++)
             {
