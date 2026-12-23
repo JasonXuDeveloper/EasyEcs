@@ -275,7 +275,7 @@ public class SkippingWalkTests
     }
 
     // A block after the first one whose first 64 rows hold at least 4 of the rarer kind (16 where the method writes several
-    // lanes a row) runs the vector loop, whatever lane they differ in; one whose rows rarely differ is a first one again.
+    // lanes a row) runs the vector loop, whatever lane they differ in; one whose rows differ more rarely is a first one again.
     [Test]
     public void ARowTestsBlockMixesWhereTheRarerKindIsCommon([Values(2, 4)] int lanes, [Values] bool wide)
     {
@@ -287,11 +287,23 @@ public class SkippingWalkTests
             float[] left = new float[rows * lanes], right = new float[rows * lanes];
             right[0] = 1;
             for (int k = 0; k < rare; k++) right[(256 + k * 2) * lanes + lane] = float.NaN;
-            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, rare < 4 ? 512 : 1280, rare >= mixing)), $"{rare} rows differ");
+            Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, rare < mixing ? 512 : 1280, rare >= mixing)), $"{rare} rows differ");
             Array.Fill(right, 1f);
             for (int k = 1; k <= rare; k++) Array.Fill(right, -0f, (256 + k * 2) * lanes, lanes); // the zeros are equal
             Assert.That(Blocks(left, right, lanes, wide)[1], Is.EqualTo((256, 1280, rare >= mixing)), $"{rare} rows equal");
         }
+    }
+
+    // After a sample of rows that rarely differ, seven more blocks of 256 run the method before the next sample.
+    [Test]
+    public void ARowTestsBlocksSampleAgainAfterEight([Values(2, 4)] int lanes)
+    {
+        const int rows = 6_000;
+        float[] left = new float[rows * lanes], right = new float[rows * lanes];
+        for (int i = 0; i < rows; i += i < 512 ? 32 : 2) right[i * lanes] = 1; // 2 rows in 64, then every other row
+        var blocks = Blocks(left, right, lanes);
+        Assert.That(blocks[..9], Is.EqualTo(Enumerable.Range(0, 9).Select(k => (k * 256, k * 256 + 256, false))));
+        Assert.That(blocks[9], Is.EqualTo((2304, 3328, true)));
     }
 
     // A block shorter than a sample runs the method: the vector loop always has a whole vector of rows to run.
