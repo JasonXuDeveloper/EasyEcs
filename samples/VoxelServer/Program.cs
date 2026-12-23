@@ -4,10 +4,11 @@ using VoxelServer;
 
 // A Minecraft-style server: 20 ticks a second, chunks loaded around the players, blocks dug into items, springs whose
 // water runs and carries whoever stands in it, zombies at night. Options: --players N (50), --ticks N (1200: one
-// minute, a day and a night twice), --zones 1 (the map as one world, not two), --realtime, --schedule (print the order the systems run in and stop).
+// minute, a day and a night twice), --zones 1 (the map as one world, not two), --realtime, --schedule (print the order
+// the systems run in and stop).
 int players = Support.Option(args, "--players", 50);
 int ticks = Support.Option(args, "--ticks", 1200);
-int zones = Support.Option(args, "--zones", 2);
+int zones = Support.Option(args, "--zones", 2) == 1 ? 1 : 2;
 
 var capacity = Rules.CapacityFor(players);
 using var map = new Map(zones, capacity, measure: true);
@@ -49,7 +50,8 @@ for (int z = 0; z < zones; z++)
 {
     var save = new NinoArrayBufferWriter();                                // Save writes into it in place, no copy
     map.Zones[z].SaveWithout(save, in startup);
-    restarted.Zones[z].LoadKeeping(save.WrittenSpan, in startup, markWritten: false);   // a client that reconnects gets it all anyway
+    // Everything counts as written: a block dug in the last tick still reaches the height map and the water beside it.
+    restarted.Zones[z].LoadKeeping(save.WrittenSpan, in startup);
     saved += save.WrittenCount;
 }
 Console.WriteLine($"restarted from the save: {restarted.Count<Player>()} players, {restarted.Count<Chunk>()} chunks, " +
