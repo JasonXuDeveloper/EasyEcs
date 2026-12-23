@@ -10,7 +10,7 @@ namespace VoxelServer;
 [EcsSystem, UpdateInterval(Rules.ScentEvery)]
 public ref struct SeedSystem
 {
-    const int Columns = Terrain.Size * Terrain.Size;
+    const int Columns = Terrain.Columns;
 
     [ForEach(Parallel = true, ChunkSize = 64)]
     static void Seed(in Ground ground, in Hunt hunt, Lookup<Footprint> footprints, Mut<DynamicBuffer<Seed>> seeds)

@@ -15,7 +15,7 @@ namespace VoxelServer;
 [EcsSystem]
 public ref struct HeightMapSystem
 {
-    const int Columns = Terrain.Size * Terrain.Size;
+    const int Columns = Terrain.Columns;
 
     [ForEach, Changed<DynamicBuffer<Block>>]
     static void Update(in DynamicBuffer<Block> blocks, Mut<DynamicBuffer<Surface>> surface)

@@ -64,7 +64,7 @@ public static class Startup
         // or player made reuse the lists of one that went. (The blocks and the water are a chunk's tiles, Tile<Block,
         // Chunk>: their pools are sized from the tile's shape when the program loads, the water's with the second list
         // its step writes.)
-        DynamicBuffer<Surface>.MaxPooledLength = Terrain.Size * Terrain.Size;
+        DynamicBuffer<Surface>.MaxPooledLength = Terrain.Columns;
         DynamicBuffer<ItemStack>.MaxPooledLength = Rules.InventorySlots;
 
         // ParallelSystems: consecutive systems whose data do not conflict share a stage and run at once (the order
