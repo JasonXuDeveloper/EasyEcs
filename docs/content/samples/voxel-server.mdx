@@ -12,7 +12,7 @@ A block world in the manner of a Minecraft server: 20 ticks a second, chunks loa
 region files behind them and read back when a player returns, water that spreads and recedes by Minecraft's rules and
 carries whatever stands in it, blocks dug into items anyone can pick up, zombies that rise at night, hunt the players
 near them and catch fire under the sky by day, only what changed sent to the clients, and the world saved when the
-server stops. Fifty bots play a minute of game time. Every code block on this page is included from
+server stops. The map is [two worlds](#zones), each on a thread of its own. Fifty bots play a minute of game time. Every code block on this page is included from
 [`samples/VoxelServer`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer), which CI builds
 and runs, comparing its output with the one shown below.
 
@@ -44,6 +44,9 @@ Each technique below has its own section, with the code that uses it.
   [batch method](/en/docs/guide/basics/systems#batch-methods) ([SIMD](#simd)).
 - **Time and state are data**: cooldowns, fires and an item's age are the tick they end; digging, death and respawn
   are components and entities ([items](#items), [zombies](#zombies)).
+- **One map, two worlds**: each half of the map is a world on a thread of its own; what crosses the border moves with
+  [`MoveEntities`](/en/docs/guide/saves/migration-and-unload#move-entities), what is seen over it is a ghost, and the
+  systems are written as for one world ([two zones](#zones)).
 - **A sorted scoreboard**: an [ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by
   blocks dug ([leaderboard](#leaderboard)).
 - **Send only what changed**: [`[Changed<T>]`, `[ChangedAny<..>]`](/en/docs/guide/changes/change-tracking#changed-any),
@@ -85,6 +88,7 @@ moves them, and every change of state is data another system reacts to, not a ca
 ```bash
 dotnet run -c Release --project samples/VoxelServer                      # 50 bots, one minute of game time
 dotnet run -c Release --project samples/VoxelServer -- --players 2000    # a crowd
+dotnet run -c Release --project samples/VoxelServer -- --zones 1         # the map as one world
 dotnet run -c Release --project samples/VoxelServer -- --realtime        # 20 ticks a second, like a vanilla server
 dotnet run -c Release --project samples/VoxelServer -- --schedule        # the order the systems run in
 ```
@@ -97,10 +101,10 @@ flowchart LR
     input[Bots fill Input]
   end
   subgraph Simulation
-    clock[Advance the clock] --> world[Read and generate chunks, water passes]
-    world --> sight[Walk, hunt, respawn]
+    clock[Advance the clock] --> world[Read and generate chunks, spawn, water passes]
+    world --> sight[Walk, hunt, dig, respawn]
     sight --> move[Float, physics, grid]
-    move --> rules[Dig, pick up, spawn, burn, zombies die]
+    move --> rules[Pick up, burn, zombies die]
     rules --> unload[Mark and save chunks]
   end
   subgraph Replication
@@ -404,7 +408,7 @@ positions are `Vector3`s, three floats next to each other, not three columns.
 `Score` is the blocks a player dug, with an `[LookupKey]`, so `world.ScoreIndex` is an
 [ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by score. Its key is comparable, so
 the index walks in order: `Descending()` starts at the best digger. The index is kept sorted as `DigSystem` writes
-the scores, so the top of the board is a walk of three entries, never a sort of every player.
+the scores, so the top of the board is a walk of three entries in each zone, never a sort of every player.
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#leaderboard</include>
 
@@ -429,6 +433,77 @@ is the first system of the simulation, not of the replication, so a server that 
 
 <include lang="csharp" meta='tab="Clock"'>../../../samples/VoxelServer/Systems/Replication.cs#clock</include>
 
+## Two zones, one map [#zones]
+
+The map is two worlds, cut between two columns of chunks. Each is a **zone** with its own entities, chunks and region
+files, ticked by a thread of its own, and between two ticks, while both wait, one thread carries over the border what the
+other side needs. [MultiWorld](/en/docs/samples/multi-world) shows the idea on units that only look at each other; here
+water, scent, views, hits and pickups cross the border too.
+
+```mermaid
+flowchart LR
+  west[West zone: a tick] --> exchange[Border.Exchange, on one thread]
+  east[East zone: the same tick] --> exchange
+  exchange -->|bodies that crossed, ghosts| next[Both zones: the next tick]
+```
+
+Three rules keep the systems as they would be for one world:
+
+1. **One owner.** A chunk belongs to the zone its column is in, a body to the zone its chunk belongs to. Only the owner
+   changes it.
+2. **A ghost has what the neighbor reads and lacks what would make it act.** A system names the components it writes, so it
+   does not visit a ghost without them, and needs no filter.
+3. **Each zone sends what happens in its own chunks**, to every client that sees them.
+
+<include lang="csharp" meta='title="Zones/Zone.cs"'>../../../samples/VoxelServer/Zones/Zone.cs</include>
+
+**What crosses.** A body that walked over the border moves with all its components and buffers: a zombie its wounds, a
+player its score and inventory. `Visible` and `ViewCenter` are cleanup components, so they stay behind, and the zone it
+left despawns it for the clients that saw it there. A player trades places with its ghost: it takes over the view the
+ghost had, and the ghost it leaves behind keeps the old one, so no client is sent a chunk it has.
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#cross</include>
+
+**The ghost of a player** stands beyond the border while the player is close enough to see over it. It has a `Player`, a
+`Position` and an `InChunk`, which is all the AOI systems and a zombie looking for prey ask for: the zone beyond loads
+the chunks in the client's view, sends them, and its zombies hunt the player. The client is a `[UniqueKey]`, so it is in a
+world once, as a player or as a ghost, and the exchange finds one from the other.
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#players</include>
+
+**The ghost of a chunk** is the column of chunks beside the border, with the blocks, the water and the scent the tiles
+next to it read as their halo. It has no `FluidAhead`, so the water's step reads it and never steps it; no `Seed`, so the
+scent does not either; no `Viewers`, so it is not sent or unloaded. A ghost stays from one exchange to the next and takes
+only what [changed](/en/docs/guide/changes/change-tracking) since: a write to it wakes the water beside it as a write to
+any chunk does, and where nothing happens, both sides sleep.
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#chunks</include>
+
+**What is exact, and what comes a tick late.** A step of the water reads the chunks around its own as they were before
+the step, which is what the last exchange left, so the water is the same block for block as in one world. The rest
+does not have to be:
+
+| Across the border | What a player notices |
+|---|---|
+| A chunk that has just loaded reaches the neighbor's water a tick later | nothing |
+| The scent takes one more step (4 ticks) to cross, and settles to the same field | a zombie turns a moment later |
+| A ghost is seen, not touched: a zombie hits once it has stepped over, an item slides to the player's feet and is picked up there | a hit or a pickup some ticks later |
+| A body that crosses is a despawn and a spawn | a client can match the two, or keep a network id of its own |
+
+Two systems took a new place in the tick for it: digging and spawning run before anything moves. A player digs under
+its feet while it still stands in its own zone, and both zones draw the same column for a zombie, from the player and
+from its ghost, and the one the column is in spawns it.
+
+The exchange is a list of these steps, and the tick of the map runs it between two ticks of the zones. The threads share
+nothing in between, so their timing changes nothing and every run prints the same.
+
+<include lang="csharp" meta='tab="The exchange"'>../../../samples/VoxelServer/Zones/Border.cs#exchange</include>
+
+<include lang="csharp" meta='tab="The tick of the map"'>../../../samples/VoxelServer/Zones/Map.cs#tick</include>
+
+Zones pay when a world is too large for one thread. The systems already split their large passes over the cores, and
+fifty players are not that: `--zones 1` runs the same map as one world, with no border and no ghosts.
+
 ## The program [#program]
 
 The world with its options: [`MeasureSystems`](/en/docs/guide/production/diagnostics) for the timings (`--schedule` prints
@@ -443,9 +518,10 @@ plumbing, not the lesson.
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#players</include>
 
-On stop the world is saved without its prefabs and region files, which every start sets up
-([`SaveWithout`](/en/docs/guide/saves/saves#restart)); a restarted world sets them up, then loads the save beside them
-(`LoadKeeping`). The save goes into a `NinoArrayBufferWriter`, which `Save` writes in place with no copy; a server
+On stop each zone is saved without its prefabs and region files, which every start sets up
+([`SaveWithout`](/en/docs/guide/saves/saves#restart)); a restarted zone sets them up, then loads the save beside them
+(`LoadKeeping`). The ghosts are in the saves, and both saves are of the same tick, so the zones go on as if they had not
+stopped. The save goes into a `NinoArrayBufferWriter`, which `Save` writes in place with no copy; a server
 that saves often keeps one and reuses it.
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#save</include>
@@ -453,20 +529,21 @@ that saves often keeps one and reuses it.
 ## Output [#output]
 
 ```text
-tick   200 (day  ): 50 players, 97 chunks, 4094 water, 0 zombies, 68 items
-tick   400 (night): 50 players, 121 chunks, 8506 water, 46 zombies, 107 items
-tick   600 (day  ): 50 players, 148 chunks, 9809 water, 127 zombies, 112 items
-tick   800 (day  ): 50 players, 157 chunks, 10880 water, 0 zombies, 117 items
-tick  1000 (night): 50 players, 168 chunks, 14045 water, 41 zombies, 89 items
-tick  1200 (day  ): 50 players, 172 chunks, 12679 water, 123 zombies, 80 items
-chunks: 196 generated, 60 unloaded, 36 loaded back
-blocks dug: 602; items: 348 picked up, 238 expired
-zombies: 250 spawned, 125 burned, 334 hits; player deaths: 35
-water: 16058 cells filled, 9911 ticks of bodies carried
-view: 4072 chunks sent, 2827 forgotten; 40475 entities came into view, 12601 left it, 21433 despawned
-sent: 33645 block updates, 2706767 entity updates (47165 KiB)
-top diggers: player 36 (26) player 42 (22) player 48 (21)
-restarted from the save: 50 players, 172 chunks, 12679 water, 123 zombies; 24 chunks in the region files
+tick   200 (day  ): 50 players, 90 chunks, 4022 water, 0 zombies, 78 items
+tick   400 (night): 50 players, 115 chunks, 7370 water, 44 zombies, 109 items
+tick   600 (day  ): 50 players, 148 chunks, 8762 water, 128 zombies, 119 items
+tick   800 (day  ): 50 players, 162 chunks, 10328 water, 0 zombies, 117 items
+tick  1000 (night): 50 players, 176 chunks, 13908 water, 44 zombies, 93 items
+tick  1200 (day  ): 50 players, 196 chunks, 13487 water, 128 zombies, 112 items
+zones: 22 and 28 players; 784 bodies crossed the border
+chunks: 227 generated, 83 unloaded, 52 loaded back
+blocks dug: 649; items: 385 picked up, 236 expired
+zombies: 257 spawned, 128 burned, 327 hits; player deaths: 37
+water: 17806 cells filled, 9778 ticks of bodies carried
+view: 3974 chunks sent, 2724 forgotten; 46778 entities came into view, 18478 left it, 21910 despawned
+sent: 34556 block updates, 2708023 entity updates (47154 KiB)
+top diggers: player 9 (27) player 48 (23) player 1 (23)
+restarted from the save: 50 players, 196 chunks, 13487 water, 128 zombies; 31 chunks in the region files
 ```
 
 The world, the springs, the bots and the spawns come from integer hashes, so every run prints the same. The chunks

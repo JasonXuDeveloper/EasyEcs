@@ -10,7 +10,7 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 
 一个仿 Minecraft 服务器的方块世界：每秒 20 tick；玩家周围加载地形，走远后存进区域文件，玩家回来时再读回；水按 Minecraft
 的规则扩散和退去，站在水里的东西会被冲走；挖下的方块变成掉落物，谁走过都能捡；僵尸夜里出现，追它看见的玩家，白天在露天会着火；
-只把变了的东西发给客户端；服务器停机时存档。50 个 bot 玩一分钟游戏时间。本页所有代码都直接引用自
+只把变了的东西发给客户端；服务器停机时存档。地图是[两个 World](#zones)，各占一个线程。50 个 bot 玩一分钟游戏时间。本页所有代码都直接引用自
 [`samples/VoxelServer`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer)。CI 会构建并运行它，
 拿输出和下面的结果逐行比对。
 
@@ -34,6 +34,8 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 - **水按 GPU 的方式分趟算**：一个在网格瓦片上自己加载光环的并行 SIMD 着色器，然后提交；模板跳过干的行，缓冲不清零（[水](#water)）。
 - **数据是网格或一列时用 SIMD**：水、高度图，以及[批量方法](/zh/docs/guide/basics/systems#batch-methods)里的火焰伤害（[SIMD](#simd)）。
 - **时间和状态都是数据**：冷却、着火、掉落物的存在时间都是它们结束的 tick；挖掘、死亡、重生都是组件和实体（[掉落物](#items)、[僵尸](#zombies)）。
+- **一张地图，两个 World**：地图的每一半是一个 World，各占一个线程；越过边界的用
+  [`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) 迁走，隔着边界看到的是幽灵，系统的写法和只有一个 World 时一样（[两个区](#zones)）。
 - **自动排好序的排行榜**：按挖掘数索引玩家的[有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index)（[排行榜](#leaderboard)）。
 - **只下发变了的东西**：[`[Changed<T>]`、`[ChangedAny<..>]`](/zh/docs/guide/changes/change-tracking#changed-any)、
   [`Maybe<T>` 和 `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe)，以及一次[批量移除](/zh/docs/guide/changes/bulk)（[下发](#replication)）。
@@ -66,6 +68,7 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 ```bash
 dotnet run -c Release --project samples/VoxelServer                      # 50 个 bot，一分钟游戏时间
 dotnet run -c Release --project samples/VoxelServer -- --players 2000    # 一大群人
+dotnet run -c Release --project samples/VoxelServer -- --zones 1         # 整张地图一个 World
 dotnet run -c Release --project samples/VoxelServer -- --realtime        # 像原版服务器一样每秒 20 tick
 dotnet run -c Release --project samples/VoxelServer -- --schedule        # 系统的运行顺序
 ```
@@ -78,10 +81,10 @@ flowchart LR
     input[Bot 填 Input]
   end
   subgraph Simulation
-    clock[推进时钟] --> world[读取和生成地形、水的各趟]
-    world --> sight[走、追、重生]
+    clock[推进时钟] --> world[读取和生成地形、刷怪、水的各趟]
+    world --> sight[走、追、挖、重生]
     sight --> move[浮起、物理、网格]
-    move --> rules[挖、捡、刷怪、燃烧、僵尸死亡]
+    move --> rules[捡、燃烧、僵尸死亡]
     rules --> unload[标记并保存地形]
   end
   subgraph Replication
@@ -351,6 +354,67 @@ flowchart LR
 
 <include lang="csharp" meta='tab="时钟"'>../../../samples/VoxelServer/Systems/Replication.cs#clock</include>
 
+## 两个区，一张地图 [#zones]
+
+地图是两个 World，从两列地形之间切开。每个是一个**区**，有自己的实体、地形和区域文件，各由一个线程运行；两个 tick 之间，
+两边都在等的时候，由一个线程把对面需要的东西带过边界。[MultiWorld](/zh/docs/samples/multi-world) 用只会互相看的单位讲了这个做法；
+这里跨过边界的还有水、气味、视野、攻击和拾取。
+
+```mermaid
+flowchart LR
+  west[西区：一个 tick] --> exchange[Border.Exchange，一个线程]
+  east[东区：同一个 tick] --> exchange
+  exchange -->|越界的物体、幽灵| next[两个区：下一个 tick]
+```
+
+三条规则让系统的写法和只有一个 World 时一样：
+
+1. **只有一个所有者。** 地形属于它那一列所在的区，物体属于它所在地形的区。只有所有者能改它。
+2. **幽灵带着邻居要读的数据，缺少会让它行动的组件。** 系统写明它要写的组件，所以缺了这些组件的幽灵它不会访问，也就不用加过滤条件。
+3. **每个区下发自己地形里发生的事**，发给看得见这些地形的每个客户端。
+
+<include lang="csharp" meta='title="Zones/Zone.cs"'>../../../samples/VoxelServer/Zones/Zone.cs</include>
+
+**越过边界的。** 走过边界的物体带着所有组件和缓冲迁过去：僵尸带着伤，玩家带着分数和背包。`Visible` 和 `ViewCenter` 是清理组件，
+会留在原处，于是它离开的那个区给在那里看见它的客户端发消失包。玩家和自己的幽灵互换位置：玩家接过幽灵原来的视野，
+留下的幽灵保留玩家原来的视野，所以客户端已有的地形不会再发一遍。
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#cross</include>
+
+**玩家的幽灵**在玩家近到能看过边界时站在边界另一侧。它有 `Player`、`Position` 和 `InChunk`，视野系统和找猎物的僵尸要的就是这些：
+对面的区加载客户端视野里的地形并下发，那边的僵尸也会追这个玩家。客户端编号是 `[UniqueKey]`，所以它在一个 World 里只出现一次，
+要么是玩家要么是幽灵，交换时也靠它从一个找到另一个。
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#players</include>
+
+**地形的幽灵**是紧挨边界的那一列地形，带着旁边的瓦片当作光环来读的方块、水和气味。它没有 `FluidAhead`，所以水的一步会读它但从不计算它；
+没有 `Seed`，气味也一样；没有 `Viewers`，所以不会被下发或卸载。幽灵在两次交换之间一直留着，只接收上次交换以来
+[变了](/zh/docs/guide/changes/change-tracking)的数据：写它会唤醒旁边的水，和写任何一片地形一样；什么都没发生的地方，两边都在休眠。
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#chunks</include>
+
+**哪些完全一致，哪些晚一个 tick。** 水的一步读的是周围地形在这一步之前的样子，正是上次交换留下的样子，所以水和只有一个 World 时
+逐个方块相同。其余的不必如此：
+
+| 跨过边界的 | 玩家会注意到什么 |
+|---|---|
+| 刚加载的地形晚一个 tick 才影响到邻居的水 | 没有 |
+| 气味越过边界要多走一步（4 个 tick），最后稳定成同样的场 | 僵尸晚一点转向 |
+| 幽灵只能看，不能碰：僵尸走过边界后才打得到人，掉落物滑到玩家脚下，在那边被捡起 | 攻击或拾取晚几个 tick |
+| 物体越过边界是一次消失加一次出现 | 客户端可以把两者对上，或者自己维护网络 id |
+
+有两个系统为此在 tick 里换了位置：挖掘和刷怪在任何东西移动之前运行。玩家挖脚下的方块时仍站在自己的区里；
+刷怪时两个区分别从玩家和它的幽灵抽到同一列，由那一列所在的区刷出僵尸。
+
+交换就是依次做这几步，地图的 tick 在两个区的两次 tick 之间运行它。线程之间在此期间不共享任何东西，所以快慢不影响结果，每次运行输出都一样。
+
+<include lang="csharp" meta='tab="交换"'>../../../samples/VoxelServer/Zones/Border.cs#exchange</include>
+
+<include lang="csharp" meta='tab="地图的一个 tick"'>../../../samples/VoxelServer/Zones/Map.cs#tick</include>
+
+一个 World 大到一个线程算不过来时，分区才划算。系统里的大遍历本来就会分给多个核，五十个玩家远没到那个规模：
+`--zones 1` 把同一张地图当作一个 World 运行，没有边界，也没有幽灵。
+
 ## 程序 [#program]
 
 World 和它的选项：[`MeasureSystems`](/zh/docs/guide/production/diagnostics) 用来计时（`--schedule` 打印 `DescribeSchedule`）；
@@ -363,28 +427,29 @@ World 和它的选项：[`MeasureSystems`](/zh/docs/guide/production/diagnostics
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#players</include>
 
-停机时存档，但不存预制体和区域文件，它们每次启动都会重新设置（[`SaveWithout`](/zh/docs/guide/saves/saves#restart)）；重启的 World 先设置好它们，
-再把存档读进来（`LoadKeeping`）。存档写进一个 `NinoArrayBufferWriter`，`Save` 直接在里面写，不再拷贝；经常存档的服务器留一个反复用。
+停机时给每个区存档，但不存预制体和区域文件，它们每次启动都会重新设置（[`SaveWithout`](/zh/docs/guide/saves/saves#restart)）；重启的区先设置好它们，
+再把存档读进来（`LoadKeeping`）。幽灵也在存档里，两份存档来自同一个 tick，所以两个区会像没停过一样继续。存档写进一个 `NinoArrayBufferWriter`，`Save` 直接在里面写，不再拷贝；经常存档的服务器留一个反复用。
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#save</include>
 
 ## 输出 [#output]
 
 ```text
-tick   200 (day  ): 50 players, 97 chunks, 4094 water, 0 zombies, 68 items
-tick   400 (night): 50 players, 121 chunks, 8506 water, 46 zombies, 107 items
-tick   600 (day  ): 50 players, 148 chunks, 9809 water, 127 zombies, 112 items
-tick   800 (day  ): 50 players, 157 chunks, 10880 water, 0 zombies, 117 items
-tick  1000 (night): 50 players, 168 chunks, 14045 water, 41 zombies, 89 items
-tick  1200 (day  ): 50 players, 172 chunks, 12679 water, 123 zombies, 80 items
-chunks: 196 generated, 60 unloaded, 36 loaded back
-blocks dug: 602; items: 348 picked up, 238 expired
-zombies: 250 spawned, 125 burned, 334 hits; player deaths: 35
-water: 16058 cells filled, 9911 ticks of bodies carried
-view: 4072 chunks sent, 2827 forgotten; 40475 entities came into view, 12601 left it, 21433 despawned
-sent: 33645 block updates, 2706767 entity updates (47165 KiB)
-top diggers: player 36 (26) player 42 (22) player 48 (21)
-restarted from the save: 50 players, 172 chunks, 12679 water, 123 zombies; 24 chunks in the region files
+tick   200 (day  ): 50 players, 90 chunks, 4022 water, 0 zombies, 78 items
+tick   400 (night): 50 players, 115 chunks, 7370 water, 44 zombies, 109 items
+tick   600 (day  ): 50 players, 148 chunks, 8762 water, 128 zombies, 119 items
+tick   800 (day  ): 50 players, 162 chunks, 10328 water, 0 zombies, 117 items
+tick  1000 (night): 50 players, 176 chunks, 13908 water, 44 zombies, 93 items
+tick  1200 (day  ): 50 players, 196 chunks, 13487 water, 128 zombies, 112 items
+zones: 22 and 28 players; 784 bodies crossed the border
+chunks: 227 generated, 83 unloaded, 52 loaded back
+blocks dug: 649; items: 385 picked up, 236 expired
+zombies: 257 spawned, 128 burned, 327 hits; player deaths: 37
+water: 17806 cells filled, 9778 ticks of bodies carried
+view: 3974 chunks sent, 2724 forgotten; 46778 entities came into view, 18478 left it, 21910 despawned
+sent: 34556 block updates, 2708023 entity updates (47154 KiB)
+top diggers: player 9 (27) player 48 (23) player 1 (23)
+restarted from the save: 50 players, 196 chunks, 13487 water, 128 zombies; 31 chunks in the region files
 ```
 
 世界、泉眼、bot 和刷怪都来自整数哈希，所以每次运行输出都一样。bot 往外走，地形越来越多；留在身后的地形存进区域文件，
