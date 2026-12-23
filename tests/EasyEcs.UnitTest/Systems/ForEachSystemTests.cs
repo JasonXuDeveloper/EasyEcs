@@ -14,25 +14,23 @@ public ref struct Movement
 }
 
 /// <summary>
-/// Instance method, Entity and singleton parameters, With filter, structural changes, declaration order. Stateless: the
+/// Entity and singleton parameters, With filter, structural changes, declaration order. Stateless: the
 /// outcome is data only: the entity's state (Dead) and the world's statistics (Score singleton).
 /// </summary>
 [EcsSystem]
 public ref struct Damage
 {
     [ForEach, With<Velocity>, Without<Dead>]
-#pragma warning disable EECS029 // the instance form is what this system covers
     private static void Hurt(Entity entity, ref Health health, ref Score score)
     {
         if (--health.Value > 0) return;
-        entity.Set(new Dead());
+        entity.SetDead();
         score.Deaths++; // singleton parameter: resolved once per pass (added if missing)
     }
-#pragma warning restore EECS029
 
 #pragma warning disable EECS030 // a method with no component parameter is what this system covers (RemoveAll would do it)
     [ForEach, With<Dead>]   // no component parameter: Dead is queried through the filter
-    private static void Corpses(Entity entity) => entity.Remove<Velocity>();
+    private static void Corpses(Entity entity) => entity.RemoveVelocity();
 #pragma warning restore EECS030
 }
 
@@ -99,9 +97,9 @@ public ref struct BurnThenHeal
     private static void Tick(Entity entity, ref Health health, in Position position)
     {
         health = health with { Value = health.Value - 1 };
-        entity.Set(new Dead());                                  // moves the row: health now points at the old row
+        entity.SetDead();                                  // moves the row: health now points at the old row
         health = health with { Value = health.Value + 10 };      // carried over to the new row after the method returns
-        entity.Set(new Position(position.X + 1, position.Y));    // in parameter: the Set value is not overwritten
+        entity.SetPosition(position.X + 1, position.Y);    // in parameter: the Set value is not overwritten
     }
 }
 
@@ -113,8 +111,8 @@ public ref struct Promote
     private static void Visit(Entity entity, ref Health health)
     {
         health = health with { Value = health.Value + 1 };
-        if (!entity.Has<Frozen>()) entity.Set(new Frozen());
-        else entity.Remove<Frozen>();
+        if (!entity.IsFrozen) entity.SetFrozen();
+        else entity.RemoveFrozen();
     }
 }
 
@@ -249,7 +247,7 @@ public class ForEachSystemTests
         world.AddSystem<CountHalted>();
         world.Update();
 
-        Assert.That(world.GetSingleton<Score>().Points, Is.EqualTo(3));
+        Assert.That(world.Score.Points, Is.EqualTo(3));
     }
 
     [Test]
@@ -259,16 +257,16 @@ public class ForEachSystemTests
         var bare = world.CreateEntity(new Health(10));
         var armored = world.CreateEntity(new Health(10), new Armor(5));
         var disabled = world.CreateEntity(new Health(10), new Armor(5));
-        disabled.Disable<Armor>();
+        disabled.DisableArmor();
         world.AddSystem<Regenerate>();
         ulong mark = world.ChangeTick;
         world.Update();
 
-        Assert.That(bare.Read<Health>().Value, Is.EqualTo(11));
-        Assert.That(armored.Read<Health>().Value, Is.EqualTo(15));
-        Assert.That(armored.Read<Armor>().Value, Is.EqualTo(4));                   // written through the Maybe
+        Assert.That(bare.Health.Value, Is.EqualTo(11));
+        Assert.That(armored.Health.Value, Is.EqualTo(15));
+        Assert.That(armored.Armor.Value, Is.EqualTo(4));                   // written through the Maybe
         Assert.That(world.Count<Armor>(QueryFilter.Create().Changed<Armor>(mark + 1)), Is.EqualTo(1)); // a tracked write stamps the row
-        Assert.That(disabled.Read<Health>().Value, Is.EqualTo(11));               // a disabled component is absent
+        Assert.That(disabled.Health.Value, Is.EqualTo(11));               // a disabled component is absent
         Assert.Throws<System.InvalidOperationException>(static () => new Maybe<Armor>(ref System.Runtime.CompilerServices.Unsafe.NullRef<Armor>()).Value.ToString());
     }
 
@@ -281,7 +279,7 @@ public class ForEachSystemTests
         ulong mark = world.ChangeTick;
         world.Update();
 
-        Assert.That(armored.Read<Health>().Value, Is.EqualTo(15));
+        Assert.That(armored.Health.Value, Is.EqualTo(15));
         Assert.That(world.Count<Armor>(QueryFilter.Create().Changed<Armor>(mark + 1)), Is.Zero);
     }
 
@@ -295,8 +293,8 @@ public class ForEachSystemTests
         world.AddSystem<LoginBonus>();
         world.Update();
 
-        Assert.That(bare.Read<Health>().Value, Is.EqualTo(10));
-        Assert.That(player.Read<Health>().Value, Is.EqualTo(117));
+        Assert.That(bare.Health.Value, Is.EqualTo(10));
+        Assert.That(player.Health.Value, Is.EqualTo(117));
         Assert.That(index.Get(7), Is.EqualTo(player));                            // the index never saw a write
         Assert.Throws<System.InvalidOperationException>(static () => new ReadOnlyMaybe<Login>(in System.Runtime.CompilerServices.Unsafe.NullRef<Login>()).Value.ToString());
     }
@@ -309,16 +307,16 @@ public class ForEachSystemTests
         for (int i = 0; i < entities.Length; i++)
             entities[i] = world.CreateEntity(new Position(i, 0), new Velocity(1, 2));
         for (int i = 0; i < entities.Length; i += 3) entities[i].Destroy();   // tombstones: several runs per table
-        entities[1].Set(new Frozen());
+        entities[1].SetFrozen();
 
         world.AddSingleton<Score>();
         world.AddSystem<BatchMovement>();
         world.Update();
 
-        Assert.That(world.GetSingleton<Score>().Deaths, Is.EqualTo(666 - 1));
-        Assert.That(entities[1].Get<Position>(), Is.EqualTo(new Position(1, 0)));
-        Assert.That(entities[2].Get<Position>(), Is.EqualTo(new Position(3, 2)));
-        Assert.That(entities[999 - 1].Get<Position>(), Is.EqualTo(new Position(999, 2)));
+        Assert.That(world.Score.Deaths, Is.EqualTo(666 - 1));
+        Assert.That(entities[1].Position, Is.EqualTo(new Position(1, 0)));
+        Assert.That(entities[2].Position, Is.EqualTo(new Position(3, 2)));
+        Assert.That(entities[999 - 1].Position, Is.EqualTo(new Position(999, 2)));
     }
 
     [Test]
@@ -335,7 +333,7 @@ public class ForEachSystemTests
 
         world.AddSystem<FindLowHealth>();
         world.Update();
-        Assert.That(world.GetSingleton<Score>().Points, Is.EqualTo(expected));
+        Assert.That(world.Score.Points, Is.EqualTo(expected));
     }
 
     [Test]
@@ -370,9 +368,9 @@ public class ForEachSystemTests
         world.AddSystem<BurnThenHeal>();
         world.Update();
 
-        Assert.That(e.Has<Dead>(), Is.True);
-        Assert.That(e.Get<Health>().Value, Is.EqualTo(14));
-        Assert.That(e.Get<Position>(), Is.EqualTo(new Position(2, 1)));
+        Assert.That(e.IsDead, Is.True);
+        Assert.That(e.Health.Value, Is.EqualTo(14));
+        Assert.That(e.Position, Is.EqualTo(new Position(2, 1)));
     }
 
     [Test]
@@ -393,10 +391,10 @@ public class ForEachSystemTests
 
         for (int i = 0; i < 100; i++)
         {
-            Assert.That(plain[i].Get<Health>().Value, Is.EqualTo(2));
-            Assert.That(frozen[i].Get<Health>().Value, Is.EqualTo(2));
-            Assert.That(plain[i].Has<Frozen>(), Is.False);
-            Assert.That(frozen[i].Has<Frozen>(), Is.True);
+            Assert.That(plain[i].Health.Value, Is.EqualTo(2));
+            Assert.That(frozen[i].Health.Value, Is.EqualTo(2));
+            Assert.That(plain[i].IsFrozen, Is.False);
+            Assert.That(frozen[i].IsFrozen, Is.True);
         }
     }
 
@@ -410,12 +408,12 @@ public class ForEachSystemTests
         world.Update();
         world.Update();
 
-        Assert.That(moving.Get<Position>(), Is.EqualTo(new Position(2, 4)));
-        Assert.That(frozen.Get<Position>(), Is.EqualTo(new Position(0, 0)));
+        Assert.That(moving.Position, Is.EqualTo(new Position(2, 4)));
+        Assert.That(frozen.Position, Is.EqualTo(new Position(0, 0)));
     }
 
     [Test]
-    public void InstanceForEachWithEntityAndStructuralChanges()
+    public void EntityAndSingletonParametersWithStructuralChanges()
     {
         using var world = new World();
         for (int hp = 1; hp <= 3; hp++) world.CreateEntity(new Health(hp), new Velocity());
@@ -424,14 +422,14 @@ public class ForEachSystemTests
         world.AddSystem<Damage>();
 
         world.Update();
-        Assert.That(world.GetSingleton<Score>().Deaths, Is.EqualTo(1));
+        Assert.That(world.Score.Deaths, Is.EqualTo(1));
         Assert.That(world.Count<Velocity>(), Is.EqualTo(2), "Corpses ran after Hurt in the same update");
 
         world.Update();
         world.Update();
-        Assert.That(world.GetSingleton<Score>().Deaths, Is.EqualTo(3), "Without<Dead>: each death counted once");
+        Assert.That(world.Score.Deaths, Is.EqualTo(3), "Without<Dead>: each death counted once");
         Assert.That(world.Count<Dead>(), Is.EqualTo(3));
-        Assert.That(bystander.Get<Health>().Value, Is.EqualTo(1));
+        Assert.That(bystander.Health.Value, Is.EqualTo(1));
     }
 
     [Test]
@@ -450,9 +448,9 @@ public class ForEachSystemTests
 
         world.Update(); // Hurt sets Dead through its Entity, Corpses removes Velocity through its Entity
 
-        Assert.That(world.GetSingleton<Score>().Deaths, Is.EqualTo(64));
+        Assert.That(world.Score.Deaths, Is.EqualTo(64));
         for (int i = 0; i < fresh.Length; i++)
-            Assert.That((fresh[i].Has<Dead>(), fresh[i].Has<Velocity>()), Is.EqualTo((true, false)));
+            Assert.That((fresh[i].IsDead, fresh[i].HasVelocity), Is.EqualTo((true, false)));
     }
 
     [Test]
@@ -463,8 +461,8 @@ public class ForEachSystemTests
         world.AddSystem<MovementWithGravity>();
         world.Update(); // Move (v = 0), then Fall (v = -1)
         world.Update(); // Move (y = -1), then Fall (v = -2)
-        Assert.That(e.Get<Position>().Y, Is.EqualTo(-1));
-        Assert.That(e.Get<Velocity>().Y, Is.EqualTo(-2));
+        Assert.That(e.Position.Y, Is.EqualTo(-1));
+        Assert.That(e.Velocity.Y, Is.EqualTo(-2));
     }
 
     /// <summary>Tables of 1,000, 37 and 130 rows (sizes that are no multiple of the slice count or of 64).</summary>
@@ -490,8 +488,8 @@ public class ForEachSystemTests
             int visited = 0;
             foreach (var e in entities)
             {
-                Assert.That(e.Read<Health>().Value, Is.InRange(0, 1), $"run {run}: a row visited twice");
-                visited += e.Read<Health>().Value;
+                Assert.That(e.Health.Value, Is.InRange(0, 1), $"run {run}: a row visited twice");
+                visited += e.Health.Value;
             }
 
             Assert.That(visited, Is.GreaterThan(previous), $"run {run} visited nothing");
@@ -499,7 +497,7 @@ public class ForEachSystemTests
             previous = visited;
         }
 
-        foreach (var e in entities) Assert.That(e.Read<Health>().Value, Is.EqualTo(1));
+        foreach (var e in entities) Assert.That(e.Health.Value, Is.EqualTo(1));
     }
 
     [Test]
@@ -522,8 +520,8 @@ public class ForEachSystemTests
         Assert.That(system.RunCount, Is.EqualTo(4));
 
         world.Update();                                              // the next cycle starts again at slice 0
-        Assert.That(entities[0].Read<Health>().Value, Is.EqualTo(2));
-        Assert.That(entities[999].Read<Health>().Value, Is.EqualTo(1));
+        Assert.That(entities[0].Health.Value, Is.EqualTo(2));
+        Assert.That(entities[999].Health.Value, Is.EqualTo(1));
     }
 
     [Test]
@@ -535,7 +533,7 @@ public class ForEachSystemTests
         world.AddSystem<SlicedVisit>();
         world.Update();                                              // 16 words: 4 per slice
 
-        for (int i = 0; i < entities.Length; i++) Assert.That(entities[i].Read<Health>().Value, Is.EqualTo(i < 256 ? 1 : 0));
+        for (int i = 0; i < entities.Length; i++) Assert.That(entities[i].Health.Value, Is.EqualTo(i < 256 ? 1 : 0));
     }
 
     [Test]
@@ -546,10 +544,10 @@ public class ForEachSystemTests
         world.AddSystem<SlicedStructural>();
         EachRowOncePer(3, entities, world.Update);
 
-        entities[5].Set(new Health(-1));                             // destroyed by its slice's run
+        entities[5].SetHealth(-1);                             // destroyed by its slice's run
         for (int i = 0; i < 3; i++) world.Update();
         Assert.That(entities[5].IsAlive, Is.False);
-        Assert.That(entities[6].Read<Health>().Value, Is.EqualTo(2));
+        Assert.That(entities[6].Health.Value, Is.EqualTo(2));
     }
 
     [Test]
@@ -580,13 +578,13 @@ public class ForEachSystemTests
         using var world = new World();
         var entities = new Entity[500];
         for (int i = 0; i < entities.Length; i++) entities[i] = world.CreateEntity(new Armor(0), new Health(0));
-        for (int i = 0; i < entities.Length; i += 5) entities[i].Remove<Armor>(); // rows that stay, without Armor
+        for (int i = 0; i < entities.Length; i += 5) entities[i].RemoveArmor(); // rows that stay, without Armor
         world.AddSystem<SlicedArmor>();
         for (int run = 0; run < 4; run++) world.Update();
 
         for (int i = 0; i < entities.Length; i++)
-            if (i % 5 != 0) Assert.That(entities[i].Read<Armor>().Value, Is.EqualTo(1));
-            else Assert.That(entities[i].Has<Armor>(), Is.False);
+            if (i % 5 != 0) Assert.That(entities[i].Armor.Value, Is.EqualTo(1));
+            else Assert.That(entities[i].HasArmor, Is.False);
     }
 
     [Test]
@@ -644,8 +642,8 @@ public class ForEachSystemTests
         for (int i = 0; i < 20_000; i++)
         {
             var e = world.CreateEntity(new Health(0), new Armor(0));
-            if (i % 3 == 0) e.Set(new Frozen());
-            if (i % 7 == 0) e.Remove<Armor>();
+            if (i % 3 == 0) e.SetFrozen();
+            if (i % 7 == 0) e.RemoveArmor();
         }
 
         world.AddSystem<SlicedVisit>();
@@ -670,13 +668,13 @@ public class ForEachSystemTests
         var other = b.CreateEntity(new Position(0, 0), new Velocity(0, 1), new Health(2));
         a.Update();
         b.Update();
-        Assert.That(first.Get<Position>().X, Is.EqualTo(2));
-        Assert.That(later.Get<Position>().X, Is.EqualTo(1));
-        Assert.That(other.Get<Position>().Y, Is.EqualTo(1));
+        Assert.That(first.Position.X, Is.EqualTo(2));
+        Assert.That(later.Position.X, Is.EqualTo(1));
+        Assert.That(other.Position.Y, Is.EqualTo(1));
         Assert.That(b.Count<Position>(), Is.EqualTo(1)); // b's pass never saw a's tables
-        later.Set(new Frozen()); // a table the filter excludes
+        later.SetFrozen(); // a table the filter excludes
         a.Update();
-        Assert.That(later.Get<Position>().X, Is.EqualTo(1));
-        Assert.That(first.Get<Position>().X, Is.EqualTo(3));
+        Assert.That(later.Position.X, Is.EqualTo(1));
+        Assert.That(first.Position.X, Is.EqualTo(3));
     }
 }

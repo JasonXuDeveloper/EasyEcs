@@ -354,7 +354,7 @@ public class SystemTests
         Assert.That(entity.IsAlive, Is.False);                                   // the storage was released
         Assert.DoesNotThrow(world.Dispose);                                      // once
         Assert.Throws<ObjectDisposedException>(() => world.CreateEntity(new Position()));
-        Assert.Throws<ObjectDisposedException>(() => world.GetOrAddSingleton<Clock>());
+        Assert.Throws<ObjectDisposedException>(() => world.GetOrAddClock());
     }
 
     [Test]
@@ -427,7 +427,7 @@ public class SystemTests
         var sees = world.AddSystem<SeesArmor>();
         world.Update();
         Assert.That(sees.Stats.LastEntities, Is.EqualTo(10));                               // all written since the start
-        for (int i = 0; i < 3; i++) entities[i].Set(new Armor(2));
+        for (int i = 0; i < 3; i++) entities[i].SetArmor(2);
         world.Update();
         Assert.That(sees.Stats.LastEntities, Is.EqualTo(3));
         world.Update();

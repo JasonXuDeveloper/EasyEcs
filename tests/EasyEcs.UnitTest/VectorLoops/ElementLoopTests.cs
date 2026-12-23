@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -8,6 +9,9 @@ namespace EasyEcs.UnitTest;
 
 /// <summary>An element of a buffer of struct elements: each field one lane.</summary>
 public record struct Ember2(float Heat, float Glow);
+
+/// <summary>What <see cref="NarrowRules"/> picks for an element.</summary>
+public record struct Stratum(byte Value);
 
 public struct Rate : IComponent { public float Value; }
 
@@ -263,8 +267,83 @@ public static class ElementPasses
     }
 }
 
+/// <summary>
+/// Narrow elements compared with byte and sbyte locals, which C# promotes to int: the locals keep their own type's range,
+/// so the lanes hold the compare (the terrain of samples/VoxelServer: a layer's height against each column's top).
+/// </summary>
+[EcsSystem]
+public ref struct NarrowRules
+{
+    [ForEach]
+    static void Layer(in DynamicBuffer<byte> tops, in DynamicBuffer<sbyte> depths, ref DynamicBuffer<Stratum> into, in Spread at)
+    {
+        byte here = (byte)at.Sum, above = (byte)(at.Sum + 3);
+        sbyte deep = (sbyte)at.Sum;
+        var top = tops.AsReadOnlySpan();
+        var depth = depths.AsReadOnlySpan();
+        var picked = into.AsSpan();
+        for (int i = 0; i < top.Length; i++) picked[i].Value = top[i] > above ? (byte)3 : top[i] > here ? (byte)2 : top[i] == here ? (byte)1 : (byte)0;
+        for (int i = 0; i < depth.Length; i++) if (depth[i] < deep) picked[i].Value = 9;
+    }
+}
+
+/// <summary>The body of <see cref="NarrowRules"/> as written: no vector form.</summary>
+[EcsSystem]
+public ref struct NarrowRulesByRow
+{
+    [ForEach(SimdMode = SimdMode.Off)]
+    static void Layer(in DynamicBuffer<byte> tops, in DynamicBuffer<sbyte> depths, ref DynamicBuffer<Stratum> into, in Spread at)
+    {
+        byte here = (byte)at.Sum, above = (byte)(at.Sum + 3);
+        sbyte deep = (sbyte)at.Sum;
+        var top = tops.AsReadOnlySpan();
+        var depth = depths.AsReadOnlySpan();
+        var picked = into.AsSpan();
+        for (int i = 0; i < top.Length; i++) picked[i].Value = top[i] > above ? (byte)3 : top[i] > here ? (byte)2 : top[i] == here ? (byte)1 : (byte)0;
+        for (int i = 0; i < depth.Length; i++) if (depth[i] < deep) picked[i].Value = 9;
+    }
+}
+
 public class ElementLoopTests
 {
+    [Test]
+    public void NarrowElementsCompareWithNarrowLocals()
+    {
+        int[] at = [0, 1, 100, 126, 127, 128, 200, 252, 253, 255]; // past the sbyte's top, and at + 3 past the byte's
+        var expected = Layers<NarrowRulesByRow>();
+        Assert.That(Layers<NarrowRules>(), Is.EqualTo(expected));
+        Assert.That(expected.Distinct(), Is.EquivalentTo(new byte[] { 0, 1, 2, 3, 9 }));
+
+        using var bare = new World();
+        bare.AddSystem<NarrowRules>();
+        string[] loops = bare.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
+        Assert.That(loops, Is.Not.Empty.And.All.Contain("': vector ("), string.Join('\n', loops));
+
+        byte[] Layers<TSystem>() where TSystem : struct, allows ref struct
+        {
+            using var world = new World();
+            var random = new Random(11);
+            foreach (int length in new[] { 0, 1, 15, 16, 70, 256 })
+            foreach (int layer in at)
+            {
+                var e = world.CreateEntity(new DynamicBuffer<byte>(), new DynamicBuffer<sbyte>(), new DynamicBuffer<Stratum>(), new Spread { Sum = layer });
+                for (int i = 0; i < length; i++)
+                {
+                    e.Get<DynamicBuffer<byte>>().Add((byte)(i % 3 == 0 ? layer + i % 5 : random.Next(256)));
+                    e.Get<DynamicBuffer<sbyte>>().Add((sbyte)random.Next(-128, 128));
+                    e.Get<DynamicBuffer<Stratum>>().Add(new Stratum(77));
+                }
+            }
+
+            world.AddSystem<TSystem>();
+            world.Update();
+            var picked = new List<byte>();
+            foreach (var item in world.Read<DynamicBuffer<Stratum>>())
+                foreach (var one in item.Component1) picked.Add(one.Value);
+            return picked.ToArray();
+        }
+    }
+
     private static World Make<TSystem>(int entities, int seed, Entity[] made, int threads = 1) where TSystem : struct, allows ref struct
     {
         var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
