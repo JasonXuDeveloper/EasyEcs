@@ -484,7 +484,7 @@ Core's part of the pass too) and why no generated hint helps: backlog `research-
   (the doubling scan), and a cell method reads neighbors at constant offsets only; a cell that reads its four neighbors
   moves the scent one block a sweep. By Q6 that is a generator gap: a cell method whose row carries a running value (a
   scan: `max(left - 1, here)` along x), vectorized by doubling. Until it exists the step keeps its `Vector128` rows.
-- **Region worlds (Q7)**: not built, the owner's to confirm (`docs/owner-review.md`, "VoxelServer as two region worlds").
+- **Region worlds (Q7)**: built after the owner confirmed it (L55): section 14.
 - `Terrain.Columns` replaces the repeated `Size * Size`; the project no longer allows unsafe code (nothing used it).
 
 ## 14. Two zones, branch voxel-regions (2026-12-23, owner L55)
@@ -537,7 +537,17 @@ step late, a hit or a pickup across it waits for the step over it, a body crossi
 lost or in two zones, and the water is cell for cell the same (tested).
 
 **The state of the exchange is in the worlds**: the tick each zone was last read at (`Exchanged`, not saved: change ticks
-do not outlive the process), so a snapshot restores it with the rest. `--zones 1` is the map as one world: no border,
+do not outlive the process), so a snapshot restores it with the rest.
+
+**Found on the way.** (1) `TileSteps` woke the tiles around one that left the grid only if it had stepped that tile: a
+ghost, which it only reads, left its neighbors asleep on stale halos. Fixed in the core with a test
+(`APlateTheStepPassesOverWakesThePlatesAroundItWhenItLeaves`). (2) The restart loaded with `markWritten: false`, so a
+block dug in the last tick before the save never woke its water, in one world too; with everything written,
+`WaterSettleSystem` put chunks woken since their last step back to sleep, so it now runs at the step's cadence only. A
+restarted map now runs on exactly as the one that did not stop (tested over 300 ticks, saved on a multiple of every
+`[UpdateInterval]`: a world counts its updates from its own start, so elsewhere the cadences shift).
+
+`--zones 1` is the map as one world: no border,
 nothing else changes.
 
 Considered and dropped: ghosts destroyed and copied again at every exchange (MultiWorld's form): 8 KB of blocks and 8 KB
