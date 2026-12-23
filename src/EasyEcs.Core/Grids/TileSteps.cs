@@ -241,28 +241,17 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
                 if (_queues[c].Length < tiles) Array.Resize(ref _queues[c], Math.Max(tiles, _queues[c].Length * 2));
         }
         var entries = _entries;
+        var world = _world;
         int known = 0;
         for (int i = 0; i < entries.Length; i++)
         {
             ref var entry = ref entries[i];
             if (!entry.Live && !entry.Read) continue;
-            var tile = new Entity(_world, i, entry.Version);
-            if (_world.IsAlive(tile.Id) && !Unsafe.IsNullRef(ref tile.Find<DynamicBuffer<TCell>>(false)))
-            {
-                ref var grid = ref tile.Find<TGrid>(false);
-                if (!Unsafe.IsNullRef(ref grid))
-                {
-                    if (grid.Key.Equals(entry.Key))
-                    {
-                        known++;
-                        continue;
-                    }
-                    if (entry.Read) WakeAround(grid.Key, uint.MaxValue); // moved: no step of its own wakes those there
-                }
-            }
-            WakeAround(entry.Key, uint.MaxValue);
-            Forget(ref entry);
-            Spare(ref entry);
+            // Where it was, with its cells: a handle that is not alive finds neither (one record read, no second test for it).
+            var tile = new Entity(world, i, entry.Version);
+            ref var grid = ref tile.Find<TGrid>(false);
+            if (!Unsafe.IsNullRef(ref grid) && grid.Key.Equals(entry.Key) && tile.Has<DynamicBuffer<TCell>>()) known++;
+            else Left(ref entry, tile);
         }
         _unknown = _world.Count<DynamicBuffer<TCell>, TGrid>() - known;
         // Row sets for every tile there is room for, held by a tile or spare: a tile joining at an index that never held
@@ -274,6 +263,24 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         if (_spares.Length < _spareCount + tiles - sets) Array.Resize(ref _spares, _spareCount + tiles - sets);
         for (; sets < tiles; sets++)
             _spares[_spareCount++] = new Rows { Front = new ulong[TTile.Height], Next = new ulong[TTile.Height], Around = new EntityId[AroundSlots] };
+    }
+
+    /// <summary>
+    /// The tile of <paramref name="entry"/> left the place it was at (destroyed, its cells or key component removed, its
+    /// key changed): the tiles around it wake, and its state goes. One the method passes over that moved also wakes the
+    /// tiles where it is now, which no step of its own does.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Left(ref Entry entry, Entity tile)
+    {
+        if (entry.Read && tile.Has<DynamicBuffer<TCell>>())
+        {
+            ref var grid = ref tile.Find<TGrid>(false);
+            if (!Unsafe.IsNullRef(ref grid)) WakeAround(grid.Key, uint.MaxValue);
+        }
+        WakeAround(entry.Key, uint.MaxValue);
+        Forget(ref entry);
+        Spare(ref entry);
     }
 
     /// <summary>
