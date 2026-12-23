@@ -28,7 +28,7 @@ public ref struct RowBlocks
     /// </summary>
     internal const int First = 256;
 
-    /// <summary>The most rows of a block: what one sample decides.</summary>
+    /// <summary>The most rows of a block, reached by blocks four times the one before: what one sample decides.</summary>
     internal const int Last = 4096;
 
     /// <summary>The equal rows the tests before a block left out that make it a first one again.</summary>
@@ -87,7 +87,7 @@ public ref struct RowBlocks
         mixed = false;
         if (lane > end) return false;
 
-        nint block = at - _tested >= Stretch || _block == 0 ? First : Math.Min(_block * 2, Last);
+        nint block = at - _tested >= Stretch || _block == 0 ? First : Math.Min(_block * 4, Last);
         if (block > First && _rows - at >= Sampled)
         {
             int differing = Differing(ref Unsafe.Add(ref left, lane), ref Unsafe.Add(ref right, lane));
@@ -100,7 +100,12 @@ public ref struct RowBlocks
         return true;
     }
 
-    /// <summary>How many of the <see cref="Sampled"/> rows at <paramref name="left"/> and <paramref name="right"/> differ: no branch on them.</summary>
+    /// <summary>
+    /// How many of the <see cref="Sampled"/> rows at <paramref name="left"/> and <paramref name="right"/> differ, read
+    /// without a branch a row; all of them when the first 16 (32 of 2 lanes) do, so that rows that change every pass pay
+    /// for a quarter of the sample: read whole, it was a tenth of a run of 1,000 such rows.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // its registers saved only by the blocks that sample
     private readonly int Differing(ref float left, ref float right)
     {
         int equal = 0;
@@ -113,6 +118,7 @@ public ref struct RowBlocks
             lanes &= lanes >> 1;
             if (_shift == 2) lanes &= lanes >> 2;
             equal += BitOperations.PopCount(lanes & (_shift == 2 ? 0x1111_1111_1111_1111ul : 0x5555_5555_5555_5555ul));
+            if (equal == 0) return Sampled;
         }
 
         return Sampled - equal;
