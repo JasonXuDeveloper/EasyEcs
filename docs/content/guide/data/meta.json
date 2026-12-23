@@ -1,4 +1,4 @@
 {
   "title": "Data",
-  "pages": ["dynamic-buffers", "indexes-and-relations", "hierarchy", "groups"]
+  "pages": ["dynamic-buffers", "hierarchy", "indexes-and-relations", "groups"]
 }

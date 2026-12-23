@@ -3,14 +3,14 @@
   "icon": "FolderCode",
   "pages": [
     "index",
-    "../example",
     "hello-world",
-    "game-loop",
     "save-load",
-    "multi-world",
+    "game-loop",
     "hot-reload",
+    "multi-world",
     "actors",
-    "voxel-server",
-    "godot"
+    "godot",
+    "../example",
+    "voxel-server"
   ]
 }
