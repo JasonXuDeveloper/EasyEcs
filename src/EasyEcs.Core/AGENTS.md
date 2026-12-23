@@ -495,6 +495,10 @@ VectorLoops/LaneKernel.Skips.cs the skip of vectors no row of which passes, tune
                                 passes, then the walk over a block of vectors untested), NextBlock (the blocks: small after
                                 a long skip, growing while the tests skip little; the emitted loops' too,
                                 where they write one lane a row), ILane's AnyGreaterThan / AllEqual / ...
+VectorLoops/RowBlocks.cs         RowBlocks: the row test's walk over a run below AVX-512 (a vector type's != of two whole
+                                columns; lane-kernel.md, "Shape 33" and "Shape 35"), for generated code: equal rows left
+                                out a Vector256 at a time, the others in blocks of 256 to 4,096 rows, each sampled to say
+                                whether its rows mix (the vector loop) or not (the method)
 VectorLoops/Lanes.cs            Lanes.Compact: stream compaction of the elements a lane mask selects (AVX-512 compress,
                                 AVX2 permutation table, 128-bit byte shuffle: NEON TBL / PSHUFB, picked at run time), for
                                 batch methods, Emit and CollectIds; Lanes.Selection: a mask to row numbers over it (the one
