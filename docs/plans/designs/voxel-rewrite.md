@@ -465,7 +465,10 @@ Core's part of the pass too) and why no generated hint helps: backlog `research-
   chunk, not 256), and it needs a pass of its own after the chunk exists. The loop over a layer compares its height with
   each column's top. It needed one generator fix: a `byte` local C# promotes to `int` counted as any int, so
   `tops[i] > here` "compares ints that 8-bit lanes do not hold"; `Kernel.Narrow.cs` now keeps the local's own range.
-  A chunk (BenchmarkDotNet, three rounds, us; a build overlapped the first): hand 4.22 / 3.44 / 2.37, loop 2.65 / 2.18 /
+  The span is declared `Span<Block>`, not `var`: `chunk.WriteBlock()` is a generated member, which the generator does not
+  see in its own compilation, so a `var` from it has no type there and the loop stayed scalar, with no EECS055 (the
+  analyzer does see the member, and finds the loop fine): backlog `generated-member-var-loops`.
+  A chunk, the forms alone in a scratch project (BenchmarkDotNet, three rounds, us; a build overlapped the first): hand 4.22 / 3.44 / 2.37, loop 2.65 / 2.18 /
   1.99, cell method 86.0 / 66.7 / 62.3; the 256 heights alone are 1.5-1.9 of each.
 - **Step 1, F7**: `GridSystem.Track` keeps `SimdMode.Off`: without it EECS055 is still a Warning (`SetInChunkIfChanged` has
   no vector form). A comment says so now.
