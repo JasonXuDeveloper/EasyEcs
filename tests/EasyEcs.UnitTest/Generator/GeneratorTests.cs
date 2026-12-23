@@ -1572,8 +1572,9 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain("internal static bool Vectorizes => (__V512.IsHardwareAccelerated && __Interleaved.IsAccelerated512) || __V256.IsHardwareAccelerated;")
             .And.Contain("if (__V256.IsHardwareAccelerated && !__V512.IsHardwareAccelerated)")
             .And.Contain($"var __blocks = new global::EasyEcs.RowBlocks(ref __l, ref __r, {lanes}, wide: true, i, rows);").And.Contain("while (__blocks.Next(ref i, out nint stop, out bool mixed))")
-            .And.Contain("i = mixed && __Interleaved.IsAccelerated ? __Mixed(ref r1, ref r2, stop, i) : __Block(ref r1, ref r2, stop, i);")
-            .And.Contain("private nint __Block(ref ").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), generated);
+            .And.Contain("if (mixed && __Interleaved.IsAccelerated) i = __Mixed(ref r1, ref r2, stop, i);")
+            .And.Contain("__Block(ref __Unsafe.Add(ref r1, i), ref __Unsafe.Add(ref r2, i), stop - i);")
+            .And.Contain("private void __Block(ref ").And.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), generated);
         int mixed = generated.IndexOf("private nint __Mixed(", System.StringComparison.Ordinal);
         Assert.That(generated.Substring(mixed, generated.IndexOf("return i;", mixed, System.StringComparison.Ordinal) - mixed),
             Does.Contain("for (nint last = rows - __Vec_float.Count; i <= last; i += __Vec_float.Count)").And.Contain("ConditionalSelect(__Vec.As<int, float>(__m0), ")
@@ -1593,7 +1594,7 @@ public class GeneratorTests
             + $" public static class R {{ [ForEach] public static void A({parameters}) {{ if (f.V != s.V) {write} }} }}"), out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("private nint __Block(").And.Contain("private nint __Mixed(").And.Contain("4, wide: false, i, rows);"), generated);
+        Assert.That(generated, Does.Match(@"private (nint|void) __Block\(").And.Contain("private nint __Mixed(").And.Contain("4, wide: false, i, rows);"), generated);
     }
 
     // A flat loop of 4 fields beside a row's value (shape 32: Turn) walks the flat step in whole runs, a row's weight
