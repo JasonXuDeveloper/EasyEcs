@@ -942,12 +942,17 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       green (Release build 0 warnings; full suite net10.0 / net11.0; the vector classes under the four settings on both
       runtimes; inlining.sh, one deliberate call; agents.sh)
       (lane-kernel.md "Shape 34").
-      **Next:** shape 35 (lane-kernel.md "Shape 34", "Not built here", a cause each): the row test's block on the emitted
-      256-bit loop where rows differ at random (Differ 10,000 / 500 below AVX-512, about 4 times DifferHoles; Mirror and
-      Sync must stay level); a fused group's stepped rows in a `__Block` (no benchmark fuses a vector equality yet);
-      carried: TurnHoles under SSE4.1 (JIT layout), Show and Reach (the method's branch won), `korw` over interleaved
-      fields, the variable blends on a decision machine (Skylake / Ice Lake, Zen), `kandw` / `korw` once per select (a
-      JIT lowering), the 256-bit ballot of a k mask (a JIT limit), ARM64's `tbl` (owner-m4).
+      **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch `feat-lane-shapes-35`, from aaf638a3;
+      pushed as claude/relaxed-ramanujan-j4j9k4-shapes35; to merge): below AVX-512 a vector type's `!=` of two whole columns
+      samples its blocks of rows (`RowBlocks`) and runs the emitted loop where they mix: PassRateBenchmark's Differ and
+      Follow (new: four lanes written) 59-85 % faster where half the rows differ, with AVX2 and at 256 bits; Sync 1,000
+      23-44 % faster, Mirror level, no row slower. Fixes generated code that did not compile (such a `!=` in a method that
+      also takes a `Maybe<T>`). Release build 0 warnings; full suite net10.0 / net11.0; the vector classes under the four
+      settings on both runtimes; inlining.sh; agents.sh (lane-kernel.md "Shape 35").
+      **Left** (lane-kernel.md "Shape 35", "Not built here", a cause each): nothing in reach that a benchmark here would
+      show, but Guard 10,000 / 10 through state kept per query, not tried and accepted by the owner as it is (L54); the rest
+      is JIT layout or lowering, other hardware (Skylake / Ice Lake, Zen, ARM64's `tbl`: owner-m4), or a fused group no
+      benchmark has.
 - [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
       C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
