@@ -1326,8 +1326,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 stepped = stepped.Replace($"{add}(ref r{k}, i)", $"t{k}");
                 steps.Append($"{indent}    t{k} = ref {add}(ref t{k}, 1);\n");
             }
-        string loop = block && !Names(stepped, "i") ? "for (nint k = 0, count = rows - i; k < count; k++)" : "for (; i < rows; i++)";
-        return text + $"{indent}{loop}{(block ? "" : " // the rows after the last whole vector: the method itself")}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+        return text + $"{indent}for (; i < rows; i++){(block ? "" : " // the rows after the last whole vector: the method itself")}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
     }
 
     /// <summary>
@@ -1355,7 +1354,11 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         Line(1, $"var __blocks = new global::EasyEcs.RowBlocks(ref __l, ref __r, {lanes}, wide: {(SkipsWide(simd) ? "true" : "false")}, i, rows);");
         Line(1, "while (__blocks.Next(ref i, out nint stop, out bool mixed))");
         Line(1, "{");
-        Line(2, $"i = mixed && global::EasyEcs.Interleaved.IsAccelerated ? {MixedRows(simd, components, call, scope, members)} : {RowBlock(call, components, scope, members)};");
+        Line(2, $"if (mixed && global::EasyEcs.Interleaved.IsAccelerated) i = {MixedRows(simd, components, call, scope, members)};");
+        Line(2, "else");
+        Line(2, "{");
+        foreach (string line in RowBlock(call, components, scope, members)) Line(3, line);
+        Line(2, "}");
         Line(1, "}");
         Line(0, "}");
         return text.ToString();
@@ -1366,10 +1369,24 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// ref, in a NoInlining method of the job. Its loop is then the method's whole body, as the per-row runner's is: inside
     /// Execute, between the test and the tail, the same instructions ran 12-24 % longer than that runner on rows that
     /// always change (Mirror at 1,000 rows with AVX2, the loop placed across a 64-byte line); a call per block is a call per
-    /// RowBlocks.First rows at most.
+    /// RowBlocks.First rows at most. A method that reads nothing but its columns takes the block's own refs and its row count,
+    /// so that the loop starts the method: whether the predictor learns the branches of 10,000 rows of which a tenth pass
+    /// depends on where the loop's branches lie (Follow, 7 us or 12-18 us for the same instructions 25 bytes further on:
+    /// lane-kernel.md, "Shape 35"). Any other takes the run's refs, its rows' indexes and what it reads of Execute.
     /// </summary>
-    private static string RowBlock(string call, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members) =>
-        BlockMethod("__Block", "", SteppedRows(call, components.Length, "", block: true) + "return rows;\n", components, scope, members);
+    private static string[] RowBlock(string call, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members)
+    {
+        const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
+        string rows = SteppedRows(call, components.Length, "", block: true), columns = call;
+        for (int k = 1; k <= components.Length; k++) columns = columns.Replace($"{add}(ref r{k}, i)", "");
+        if (Names(columns, "i") || Names(columns, "entities") || scope.Any(s => Names(columns, s.Name)))
+            return [$"i = {BlockMethod("__Block", "", rows + "return i;\n", components, scope, members)};"];
+        members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+        members.Append($"        private void __Block({List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint rows)\n        {{\n            nint i = 0;\n");
+        Indented(members, "            ", rows);
+        members.Append("        }\n");
+        return [$"__Block({List(components.Length, k => $"ref {add}(ref r{k}, i)")}, stop - i);", "i = stop;"];
+    }
 
     /// <summary>
     /// A row test's block of rows that mix (RowTest; lane-kernel.md, "Shape 35") as the call that runs it: the masked
