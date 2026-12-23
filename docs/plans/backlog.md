@@ -2114,7 +2114,11 @@ numbers are written once about the final code).
          its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters and research-pair-hilbert-3d closed (the Hilbert key over two and three axes; the search is not held back by the key, research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong; the leftovers
          on exemplar-finish, 2026-12-23, `voxel-rewrite.md` section 13: Terrain a plain loop the generator vectorizes, the
          water's cell form already tried and slower, the scent's not expressible (a generator gap, Q6). The region
-         worlds (Q7) built on voxel-regions, owner L55: `voxel-rewrite.md` section 14) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
+         worlds (Q7) built on voxel-regions, owner L55: `voxel-rewrite.md` section 14; a gap it found, open:
+         `EmitPool<T>` is one pool per process, last in first out, so worlds ticking on several threads keep
+         growing its lists for as long as their passes meet in new ways (`SendEntitiesSystem` under load: a few KB
+         at ticks up to 7,500, then none); a pool per world, or a list taken at the length the pool has seen, would
+         end it with the first ticks) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,
          ChunkRing deleted, Pickup with `[Neighbor] ref`, item merging through symmetric pairs); water in the ping-pong
