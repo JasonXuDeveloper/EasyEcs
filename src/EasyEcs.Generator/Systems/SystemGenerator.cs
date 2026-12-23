@@ -657,11 +657,11 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             case Symbols.ParamKind.Tile when method.FirstOfGrid(i):
                 return ($"public object k{i};\npublic global::EasyEcs.TileNeighbors n{i};\npublic {NeighborsType(method, i)} h{i};",
                     $"k{i} = global::EasyEcs.LookupExtensions.Prepared<{p.Grid}, {p.Key}>({world}), h{i} = {NeighborsType(method, i)}.Of({world})");
-            case Symbols.ParamKind.Emit: // on one thread the singleton's list itself; in parallel the target of the chunks' lists (from the pool)
+            case Symbols.ParamKind.Emit: // on one thread the singleton's list itself; in parallel the target of the chunks' lists, and the world's pool of them
                 return method.Parallel
                     ? ($"public global::EasyEcs.SingletonRef<global::EasyEcs.Emitted<{p.Type}>> o{i};\npublic global::EasyEcs.DynamicBuffer<{p.Type}> e{i};",
-                        $"o{i} = global::EasyEcs.Emitted<{p.Type}>.Joined({world})")
-                    : ($"public ref global::EasyEcs.DynamicBuffer<{p.Type}> e{i};", $"e{i} = ref global::EasyEcs.Emitted<{p.Type}>.Joined({world}).Value.Items");
+                        $"o{i} = global::EasyEcs.Emitted<{p.Type}>.Joined({world}), e{i} = global::EasyEcs.Emitted<{p.Type}>.Chunks({world})")
+                    : ($"public ref global::EasyEcs.DynamicBuffer<{p.Type}> e{i};", $"e{i} = ref global::EasyEcs.Emitted<{p.Type}>.List({world})");
             default:
                 return null;
         }
