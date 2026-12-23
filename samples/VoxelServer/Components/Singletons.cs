@@ -25,4 +25,5 @@ public partial record struct Stats : ISingletonComponent
     public long WaterCells, Drifts;
     public long BlockUpdates, EntityUpdates, BytesSent;
     public long CameIntoView, LeftView, Despawns;
+    public long Crossed;                         // bodies that came over the border from the other zone (Zones/Border.cs)
 }

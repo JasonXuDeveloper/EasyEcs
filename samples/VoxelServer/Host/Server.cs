@@ -8,19 +8,19 @@ namespace VoxelServer;
 // a tick in steady state allocates nothing go to stderr.
 public static class Server
 {
-    public static void Run(World world, int ticks, bool realtime)
+    public static void Run(Map map, int ticks, bool realtime)
     {
         var budget = TimeSpan.FromSeconds(1.0 / Rules.TicksPerSecond);
         long start = Stopwatch.GetTimestamp();
-        var warmUp = new long[world.Systems.Count];
+        var warmUp = new long[map.Zones[0].Systems.Count];
         long busy = 0;                                                     // the ticks' wall time, sleeps left out
         for (int i = 1; i <= ticks; i++)
         {
             long begin = Stopwatch.GetTimestamp();
-            Tick(world);
+            map.Tick();
             busy += Stopwatch.GetTimestamp() - begin;
-            if (i == WarmUp) Allocated(world, warmUp);
-            if (i % (10 * Rules.TicksPerSecond) == 0) Report(world);
+            if (i == WarmUp) Allocated(map, warmUp);
+            if (i % (10 * Rules.TicksPerSecond) == 0) Report(map);
             // A vanilla server sleeps until the next 50 ms boundary; without --realtime the run goes flat out.
             if (realtime)
             {
@@ -28,8 +28,8 @@ public static class Server
                 if (wait > 0) Thread.Sleep(TimeSpan.FromSeconds((double)wait / Stopwatch.Frequency));
             }
         }
-        Totals(world);
-        Timings(world, ticks, budget, warmUp, Stopwatch.GetElapsedTime(0, busy));
+        Totals(map);
+        Timings(map, ticks, budget, warmUp, Stopwatch.GetElapsedTime(0, busy));
     }
 
     public static void Tick(World world)
@@ -47,33 +47,40 @@ public static class Server
     // kind of chunk save not seen yet), a few bytes now and then; Steady.Check replays ticks to show the rest is 0.
     const int WarmUp = 15 * Rules.TicksPerSecond;
 
-    // What each system allocated so far.
-    static void Allocated(World world, long[] bytes)
+    // What each system allocated so far, in all zones: every zone has the same systems in the same order.
+    static void Allocated(Map map, long[] bytes)
     {
-        int i = 0;
-        foreach (var system in world.Systems) bytes[i++] = system.Stats.TotalAllocated;
+        Array.Clear(bytes);
+        foreach (var zone in map.Zones)
+        {
+            int i = 0;
+            foreach (var system in zone.Systems) bytes[i++] += system.Stats.TotalAllocated;
+        }
     }
 
-    static void Report(World world)
+    static void Report(Map map)
     {
-        ref readonly var clock = ref world.Clock;
+        ref readonly var clock = ref map.Zones[0].Clock;
         Console.WriteLine(
-            $"tick {clock.Tick,5} ({(Rules.IsNight(clock) ? "night" : "day  ")}): {world.Count<Player>()} players, " +
-            $"{world.Count<Chunk>()} chunks, {WaterIn(world)} water, {world.Count<Zombie>()} zombies, " +
-            $"{world.Count<Item>()} items");
+            $"tick {clock.Tick,5} ({(Rules.IsNight(clock) ? "night" : "day  ")}): {map.Count<Player>()} players, " +
+            $"{map.Count<Chunk>()} chunks, {WaterIn(map)} water, {map.Count<Zombie>()} zombies, " +
+            $"{map.Count<Item>()} items");
     }
 
-    // The blocks of water in the world.
-    public static int WaterIn(World world)
+    // The blocks of water in the map: a ghost's are its owner's.
+    public static int WaterIn(Map map)
     {
         int count = 0;
-        foreach (var chunk in world.Read<FluidCount>()) count += chunk.FluidCount.Blocks;
+        foreach (var zone in map.Zones)
+        foreach (var chunk in zone.Read<FluidCount>(QueryFilter.Create().Without<Ghost>())) count += chunk.FluidCount.Blocks;
         return count;
     }
 
-    static void Totals(World world)
+    static void Totals(Map map)
     {
-        ref readonly var s = ref world.Stats;
+        var s = map.Stats;
+        if (map.Zones.Length > 1)
+            Console.WriteLine($"zones: {string.Join(" and ", map.Zones.Select(z => z.Count<Player>(QueryFilter.Create().Without<Ghost>())))} players; {s.Crossed} bodies crossed the border");
         Console.WriteLine($"chunks: {s.ChunksGenerated} generated, {s.ChunksUnloaded} unloaded, {s.ChunksLoaded} loaded back");
         Console.WriteLine($"blocks dug: {s.BlocksDug}; items: {s.ItemsPickedUp} picked up, {s.ItemsExpired} expired");
         Console.WriteLine($"zombies: {s.ZombiesSpawned} spawned, {s.ZombiesBurned} burned, {s.Hits} hits; player deaths: {s.PlayerDeaths}");
@@ -83,28 +90,29 @@ public static class Server
     }
 
     // WorldOptions.MeasureSystems keeps the time and the allocations of every system. Each is shown per tick, so a system
-    // that runs every hundred ticks counts a hundredth of its runs. Systems of one stage run at once, so their times add
-    // up to more than the tick's wall time, shown first.
-    static void Timings(World world, int ticks, TimeSpan budget, long[] warmUp, TimeSpan busy)
+    // that runs every hundred ticks counts a hundredth of its runs. Systems of one stage run at once, and
+    // the zones too, whose times are added up, so the systems add up to more than the tick's wall time, shown first.
+    static void Timings(Map map, int ticks, TimeSpan budget, long[] warmUp, TimeSpan busy)
     {
-        double total = 0;
-        long first = 0, after = 0;
-        int i = 0;
-        foreach (var system in world.Systems)
+        var allocated = new long[warmUp.Length];
+        Allocated(map, allocated);
+        var times = new double[warmUp.Length];
+        foreach (var zone in map.Zones)
         {
-            total += system.Stats.TotalTime.TotalMilliseconds;
-            first += warmUp[i];
-            after += system.Stats.TotalAllocated - warmUp[i++];
+            int i = 0;
+            foreach (var system in zone.Systems) times[i++] += system.Stats.TotalTime.TotalMilliseconds;
         }
+        double total = times.Sum();
+        long first = warmUp.Sum(), after = allocated.Sum() - first;
         Console.Error.WriteLine($"average tick: {busy.TotalMilliseconds / ticks:F3} ms of the {budget.TotalMilliseconds:F0} ms budget " +
                                 $"(the systems {total / ticks:F3} ms); allocated " +
                                 $"{first / 1024} KiB in the first {WarmUp} ticks, {after} bytes in the {Math.Max(0, ticks - WarmUp)} after");
-        i = 0;
-        foreach (var system in world.Systems)
+        int row = 0;
+        foreach (var system in map.Zones[0].Systems)
         {
-            long late = system.Stats.TotalAllocated - warmUp[i];
-            Console.Error.WriteLine($"  {system.Name,-22} {system.Stats.TotalTime.TotalMilliseconds / ticks:F4} ms, " +
-                                    $"{warmUp[i++] / 1024} KiB warming up{(late != 0 ? $", {late} bytes after" : "")}");
+            long late = allocated[row] - warmUp[row];
+            Console.Error.WriteLine($"  {system.Name,-22} {times[row] / ticks:F4} ms, " +
+                                    $"{warmUp[row++] / 1024} KiB warming up{(late != 0 ? $", {late} bytes after" : "")}");
         }
     }
 }

@@ -15,10 +15,10 @@ public ref struct FakeClientsSystem
         [Vector2.Zero, new(1, 0), new(D, D), new(0, 1), new(-D, D), new(-1, 0), new(-D, -D), new(0, -1), new(D, -D)];
 
     [ForEach]
-    static void Play(Entity bot, in Player player, in OnGround ground, in Blocked blocked, in Clock clock, in EntityRandom random,
+    static void Play(in Player player, in OnGround ground, in Blocked blocked, in Clock clock, in EntityRandom random,
         ref Input input, ref Dig dig)
     {
-        var walk = Directions[EntityRandom.Range(random.Seed, bot.Id, (ulong)(clock.Tick / 100), 0, 0, Directions.Length)];
+        var walk = Directions[EntityRandom.Range(random.Seed, player.Draw, (ulong)(clock.Tick / 100), 0, 0, Directions.Length)];
         input = new Input(walk);
         dig = new Dig(walk != Vector2.Zero && ground.Value && !blocked.Value && (clock.Tick + player.Client) % 40 == 0);
     }
