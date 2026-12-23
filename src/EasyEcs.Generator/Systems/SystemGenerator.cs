@@ -1326,7 +1326,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 stepped = stepped.Replace($"{add}(ref r{k}, i)", $"t{k}");
                 steps.Append($"{indent}    t{k} = ref {add}(ref t{k}, 1);\n");
             }
-        string loop = block && !Names(stepped, "i") ? "for (nint left = rows - i; left > 0; left--)" : "for (; i < rows; i++)";
+        string loop = block && !Names(stepped, "i") ? "for (nint k = 0, count = rows - i; k < count; k++)" : "for (; i < rows; i++)";
         return text + $"{indent}{loop}{(block ? "" : " // the rows after the last whole vector: the method itself")}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
     }
 
