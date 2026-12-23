@@ -547,8 +547,18 @@ block dug in the last tick before the save never woke its water, in one world to
 restarted map now runs on exactly as the one that did not stop (tested over 300 ticks, saved on a multiple of every
 `[UpdateInterval]`: a world counts its updates from its own start, so elsewhere the cadences shift).
 
-`--zones 1` is the map as one world: no border,
-nothing else changes.
+(3) Not fixed, a library gap: `Emit<T>`'s lists come from one pool per process, so how many two worlds hold at once, and
+how long each has grown, depends on the threads. A tick of two zones on a busy machine now and then grows a list
+(`SendEntitiesSystem`, nothing else, nothing in the exchange) until every list has been long; `Host/Steady.cs` replays
+its ticks until one replay allocates nothing. In the backlog, item 2.a.
+
+**Where the time goes** (one world against two zones, `TickBenchmark` and a phase timer): level at 50 players, some
+slower at 500 and 2,000. One world already runs its large passes on every core. Two zones wait for the fuller one (at
+2,000 players the bots stand 713 to 1,287), exchange on one thread (about a tenth of the tick: nearly every player is
+within sight of the border and has a ghost), and share the same helper threads. Zones pay for a map too large for one
+world, not for a crowd on a border.
+
+`--zones 1` is the map as one world: no border, nothing else changes.
 
 Considered and dropped: ghosts destroyed and copied again at every exchange (MultiWorld's form): 8 KB of blocks and 8 KB
 of water per chunk and tick, and every copy counts as written, so nothing beside the border would sleep. Hits and
