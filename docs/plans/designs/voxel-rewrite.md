@@ -470,6 +470,10 @@ Core's part of the pass too) and why no generated hint helps: backlog `research-
   analyzer does see the member, and finds the loop fine): backlog `generated-member-var-loops`.
   A chunk, the forms alone in a scratch project (BenchmarkDotNet, three rounds, us; a build overlapped the first): hand 4.22 / 3.44 / 2.37, loop 2.65 / 2.18 /
   1.99, cell method 86.0 / 66.7 / 62.3; the 256 heights alone are 1.5-1.9 of each.
+  TickBenchmark, 100 ticks, five rounds, base / head, ms: 50 players 25.2 / 22.2, 22.3 / 24.1, 23.5 / 26.1, 24.8 / 26.0,
+  31.1 / 25.7; 500 players 60.9 / 57.6, 57.7 / 50.7, 51.9 / 68.8, 53.5 / 56.7, 64.7 / 59.2; 2,000 players 168.6 / 137.7,
+  130.1 / 148.3, 144.8 / 201.4, 143.1 / 176.3, 172.8 / 180.4; 0 B. No row slower in every round, but the machine moved by more
+  than a small change would (the slowest head round had the most CPU steal, 6.4 %).
 - **Step 1, F7**: `GridSystem.Track` keeps `SimdMode.Off`: without it EECS055 is still a Warning (`SetInChunkIfChanged` has
   no vector form). A comment says so now.
 - **Water as a cell method (Q6, WP5b)**: was tried twice before (`inner-loops.md`, WP5b (5): 1.62 / 1.77 ms against 1.41 /
