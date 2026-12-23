@@ -481,7 +481,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       entity method back (page en + zh); GeneratedTextTests: empty methods 1 (an interceptor of LambdaPassTests), both
       parentheses kinds 0. A/B (PairLists, PairHalves, BattleServer Tick, two rounds; PairLists' Generated three more): no row slower
       in every round, 0 B; ForPairs and Reaches of the PairLists jobs compile to the same machine code as base (FullOpts).
-- [ ] **`feat-lane-shapes`** (owner, L33: shape by shape until each is level): the lane kernel for the shapes package F
+- [x] **`feat-lane-shapes`** (closed with shape 35, 2026-12-23: nothing left in reach here, L52) (owner, L33: shape by shape until each is level): the lane kernel for the shapes package F
       left, one shape per hand-back, each kept only as a win or level at 0 B with nothing slower (lane-kernel.md,
       "feat-lane-shapes": the census of the jobs left and why).
       **Shape 1, `++` / `--`** (branch `feat-lane-shapes-step`, e51a4146 + tests c9bb692b, f22cd87a; not merged): the
@@ -943,7 +943,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       runtimes; inlining.sh, one deliberate call; agents.sh)
       (lane-kernel.md "Shape 34").
       **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch `feat-lane-shapes-35`, from aaf638a3;
-      pushed as claude/relaxed-ramanujan-j4j9k4-shapes35; to merge): below AVX-512 a vector type's `!=` of two whole columns
+      merged 034c2d1d, gate mg78 green): below AVX-512 a vector type's `!=` of two whole columns
       samples its blocks of rows (`RowBlocks`) and runs the emitted loop where they mix: PassRateBenchmark's Differ and
       Follow (new: four lanes written) 59-85 % faster where half the rows differ, with AVX2 and at 256 bits; Sync 1,000
       23-44 % faster, Mirror level, no row slower. Fixes generated code that did not compile (such a `!=` in a method that
