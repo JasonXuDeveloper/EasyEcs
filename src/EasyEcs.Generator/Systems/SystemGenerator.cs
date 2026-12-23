@@ -1344,7 +1344,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         if (simd.RowTest is not { } test) return "";
         var parts = test.Split(' ');
         int left = int.Parse(parts[0]), right = int.Parse(parts[1]), lanes = int.Parse(parts[2]), rows = 8 / lanes;
-        const string add = "global::System.Runtime.CompilerServices.Unsafe.Add", @as = "global::System.Runtime.CompilerServices.Unsafe.As";
+        const string @as = "global::System.Runtime.CompilerServices.Unsafe.As";
         var text = new StringBuilder();
         void Line(int depth, string line) => text.Append(indent).Append(' ', 4 * depth).Append(line).Append('\n');
         // where the Vector512 loop ran, it left less than a vector: the method on them, as it was before the row test
