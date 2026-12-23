@@ -8,20 +8,23 @@ built or run, so DocCheck, ApiDocs, the site build and sample outputs are unveri
 problem found beyond what its column says; it was not read line by line. Line numbers are the English file's unless
 said otherwise.
 
-## Judgment to settle before writing (not settled here)
+## Settled before writing (2026-12-23, by the project's rules; the owner may change any)
 
-1. Page anatomy: audit-docs asks for "Best practices", `docs/WRITING.md` does not list it, and no guide page has it
-   (sweep, line 116). `*` in the table means "missing if the part is adopted".
-2. New pages: which become pages and which become sections (below), and their folder.
-3. D numbers: the drafts use D115-D117, D121, D123, D124, D132, D133, D137-D140, all still absent from
-   `decisions.mdx` (highest there: D142), so none collides. Source already cites D137. Recommendation: keep them,
-   give every unnumbered draft D143 and up. One clash: the ARM64 TBL draft says "D136 or the next free", and D136 is
-   taken.
-4. D123 (huge pages dropped) against the later record that builds huge pages: one record or two.
-5. `llms-full.txt` is over `lint-seo.ts`'s 3,000,000 cap (sweep of 2026-11-08, size not re-measured here): raise the
-   cap or carry less. New pages make it larger.
-6. `samples/Interop` (backlog N6) is code; whether it is written before the interop page (the page's to-dos take their
-   host programs from it).
+1. **Page anatomy**: "Best practices" is part of it (the owner's list in `audit-docs`); `docs/WRITING.md` gains it in
+   the pass's first commit, and `*` in the table counts as missing.
+2. **New pages**: a topic with its own attribute or parameter family and its own costs gets a page: interop
+   (`guide/production`), pair methods, vector loops (out of `guide/basics/systems`), `[GaussSeidel]` and the other
+   settling steps (out of grids). The rest (fusion, views, prefab declarations, lambda passes, memory) are sections of
+   the page that owns the concept, and move out only if that page grows past what one sitting reads.
+3. **D numbers**: the reserved drafts keep theirs, since the source cites them; new records start at D143, the ARM64
+   table-lookup draft included (D136 is taken).
+4. **D123 and huge pages**: one record, saying what ships now and that the first attempt was dropped and why.
+5. **`llms-full.txt`**: carry less (the generated reference and the history pages are linked, not inlined); the cap stays.
+6. **`samples/Interop`** is written before its page (`newest-forms.md` order, step 2).
+
+Two limits of this inventory: a `check` row is still read line by line when its package is written, and the rows of
+pages that include samples or benchmark worlds are read again after `newest-forms.md` changed those files. Packages
+start after it.
 
 ## 1. Pages
 
