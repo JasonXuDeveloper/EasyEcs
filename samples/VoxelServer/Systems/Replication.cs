@@ -14,7 +14,6 @@ public ref struct SendChunksSystem
 {
     [ForEach, With<Chunk>, Without<Fresh>, ChangedAny<DynamicBuffer<Block>, DynamicBuffer<Fluid>>]
     static void Send(in Viewers viewers, ref Reduce<Stats> stats) => stats.Value.BlockUpdates += viewers.Count;
-
 }
 
 // From the next tick on, a chunk loaded this tick is like any other: its changes are block changes. One bulk removal

@@ -10,7 +10,7 @@ namespace VoxelServer;
 [EcsSystem]
 public ref struct FootingSystem
 {
-    const int Columns = Terrain.Size * Terrain.Size;
+    const int Columns = Terrain.Columns;
 
     [ForEach(Parallel = true, ChunkSize = 64), ChangedAny<DynamicBuffer<Surface>, DynamicBuffer<Fluid>>]
     static void Update(in DynamicBuffer<Surface> surface, in DynamicBuffer<Fluid> water, in FluidCount count,

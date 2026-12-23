@@ -1,6 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
 using EasyEcs;
 
 namespace VoxelServer;
@@ -10,7 +8,8 @@ public static class Terrain
 {
     public const int Size = 16;
     public const int Height = 32;
-    public const int BlocksPerChunk = Size * Size * Height;
+    public const int Columns = Size * Size;
+    public const int BlocksPerChunk = Columns * Height;
 
     // An arithmetic shift rounds down, so block -1 is in chunk -1.
     public static ChunkPos ChunkOf(int x, int z) => new(x >> 4, z >> 4);
@@ -28,30 +27,12 @@ public static class Terrain
         return 10 + noise * 8 / 256;
     }
 
-    // Bedrock at the bottom, stone, three blocks of dirt and grass on top: the tops of the 256 columns first, then
-    // each layer 16 columns at a time, the block of each lane chosen by comparing the layer with its column's top.
-    public static void Generate(ChunkPos chunk, Span<Block> blocks)
+    // The top solid block of each of a chunk's 256 columns (x + 16 z).
+    public static void SurfaceHeights(ChunkPos chunk, Span<byte> tops)
     {
-        Span<byte> top = stackalloc byte[Size * Size];
         for (int z = 0; z < Size; z++)
         for (int x = 0; x < Size; x++)
-            top[z * Size + x] = (byte)SurfaceHeight(chunk.X * Size + x, chunk.Z * Size + z);
-
-        var cells = MemoryMarshal.Cast<Block, byte>(blocks);
-        cells[..(Size * Size)].Fill((byte)VoxelServer.Block.Bedrock);
-        for (int y = 1; y < Height; y++)
-        {
-            var layer = Vector128.Create((byte)y);
-            var below = Vector128.Create((byte)(y + 3));                        // y < top - 3: stone
-            for (int i = 0; i < Size * Size; i += Size)
-            {
-                var tops = Vector128.Create((ReadOnlySpan<byte>)top.Slice(i, Size));
-                var block = Vector128.ConditionalSelect(Vector128.LessThan(below, tops), Vector128.Create((byte)VoxelServer.Block.Stone),
-                    Vector128.ConditionalSelect(Vector128.LessThan(layer, tops), Vector128.Create((byte)VoxelServer.Block.Dirt),
-                        Vector128.Equals(layer, tops) & Vector128.Create((byte)VoxelServer.Block.Grass)));   // above: air (0)
-                block.CopyTo(cells.Slice(y * Size * Size + i, Size));
-            }
-        }
+            tops[z * Size + x] = (byte)SurfaceHeight(chunk.X * Size + x, chunk.Z * Size + z);
     }
 
     // Only air lets a body through; water is not a block but the chunk's Fluid grid beside the blocks.

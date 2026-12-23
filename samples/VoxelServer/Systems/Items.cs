@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using EasyEcs;
 
 namespace VoxelServer;
@@ -48,8 +47,8 @@ public ref struct PickupSystem
     {
         if (clock.Tick - dropped.Tick < Rules.PickupDelay) return;
         var p = position.Value;
-        var low = Terrain.ChunkOf(new System.Numerics.Vector3(p.X - Rules.PickupRange, 0, p.Z - Rules.PickupRange));
-        var high = Terrain.ChunkOf(new System.Numerics.Vector3(p.X + Rules.PickupRange, 0, p.Z + Rules.PickupRange));
+        var low = Terrain.ChunkOf(new Vector3(p.X - Rules.PickupRange, 0, p.Z - Rules.PickupRange));
+        var high = Terrain.ChunkOf(new Vector3(p.X + Rules.PickupRange, 0, p.Z + Rules.PickupRange));
         for (int cz = low.Z; cz <= high.Z; cz++)
         for (int cx = low.X; cx <= high.X; cx++)
         foreach (var player in world.ViewCenterIndex.Find(new ChunkPos(cx, cz)))
