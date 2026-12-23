@@ -114,9 +114,10 @@ cases (`audit-analyzer`, "Tests: every rule, every edge").
 - **A split proven against the whole**: worlds split by area (zones, regions with ghost rows) run beside the same map
   as one world and compare integer totals, which do not depend on row order: a cheap exact proof that the exchange is
   right (MultiWorld; dropping the ghost copy missed 51,880 of 3.56M sightings).
-- **A 0 B test over a pool shared by passes of different chunk sizes** (EmitPool across two emitters of one record
-  type) sees a list grow now and then until each list has served the largest chunk, at a time the threads decide:
-  measure one emitter or uniform chunks rather than a longer warm-up.
+- **A pool whose lists differ in length** grows one now and then until each has served the longest use, at a time the
+  threads decide, and a pool per process also learns only by chance how many lists worlds on several threads hold at
+  once: keep every list at the longest length seen and the pool in the world (`EmitPool`), and prove it with an order the
+  test fixes (one world after the other in the warm-up, both at once in the measurement), not with a longer warm-up.
 
 ## 6. Benchmarks (`audit-perf` has the method)
 

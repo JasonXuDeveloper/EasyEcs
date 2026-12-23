@@ -547,10 +547,14 @@ block dug in the last tick before the save never woke its water, in one world to
 restarted map now runs on exactly as the one that did not stop (tested over 300 ticks, saved on a multiple of every
 `[UpdateInterval]`: a world counts its updates from its own start, so elsewhere the cadences shift).
 
-(3) Not fixed, a library gap: `Emit<T>`'s lists come from one pool per process, so how many two worlds hold at once, and
-how long each has grown, depends on the threads. A tick of two zones on a busy machine now and then grows a list
-(`SendEntitiesSystem`, nothing else, nothing in the exchange) until every list has been long; `Host/Steady.cs` replays
-its ticks until one replay allocates nothing. In the backlog, item 2.a.
+(3) Two pools of the library kept growing under worlds on several threads; both fixed in the core. `Emit<T>`'s lists came
+from one pool per process, so how many two worlds held at once depended on how their passes met, and a long chunk could
+draw a list that had only served short ones: a tick of two zones on a busy machine now and then grew a list
+(`SendEntitiesSystem`). The pool is the world's now and all its lists are as long as the longest chunk needed.
+`ReserveBuffers` filled the process's pool to a count, so the second zone's reserve found the first's lists there and
+added none; the lists the main thread gave back then stayed in its own cache while the zone's thread allocated (an
+allocation trace of `TickBenchmark` at 2,000 players: two chunks' lists, 19,616 B, made on the zone's thread). Each
+world's reserve now comes beside the others', until the world is disposed.
 
 **Where the time goes** (one world against two zones, `TickBenchmark` and a phase timer): level at 50 players, some
 slower at 500 and 2,000. One world already runs its large passes on every core. Two zones wait for the fuller one (at
