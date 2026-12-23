@@ -60,13 +60,13 @@ public class MaxRowsTests
         {
             Span<EntityId> ids = stackalloc EntityId[4];
             int count = world.CollectIds<Wanted>(ids, NotParked);
-            ref var shelf = ref world.GetSingleton<Shelf>();
+            ref var shelf = ref world.Shelf;
             foreach (var id in ids[..count])
             {
                 var request = world.GetEntity(id);
-                int key = request.Get<Wanted>().Key;
+                int key = request.Wanted.Key;
                 world.LoadEntities(shelf.Store.Saved[key]);
-                ref var served = ref world.GetOrAddSingleton<HandServed>();
+                ref var served = ref world.GetOrAddHandServed();
                 served.Count++;
                 served.Order = served.Order * 31 + key;
                 request.Destroy();
@@ -114,8 +114,8 @@ public class MaxRowsTests
             served.Count++;
             served.Order = served.Order * 31 + wanted.Key;
             foreach (var other in world.Query<Wanted>())
-                if (other.Component1.Key == wanted.Key + 1) other.Entity.Destroy();
-                else if (other.Component1.Key == wanted.Key + 2) other.Entity.SetParked();
+                if (other.Wanted.Key == wanted.Key + 1) other.Entity.Destroy();
+                else if (other.Wanted.Key == wanted.Key + 2) other.Entity.SetParked();
         }
     }
 
@@ -160,14 +160,14 @@ public class MaxRowsTests
     private static Stored[] Stores(World world)
     {
         var all = new System.Collections.Generic.List<Stored>();
-        foreach (var item in world.Read<Stored>()) all.Add(item.Component1);
+        foreach (var item in world.Read<Stored>()) all.Add(item.Stored);
         return all.ToArray();
     }
 
     private static int[] Wants(World world)
     {
         var all = new System.Collections.Generic.List<int>();
-        foreach (var item in world.Read<Wanted>()) all.Add(item.Component1.Key);
+        foreach (var item in world.Read<Wanted>()) all.Add(item.Wanted.Key);
         return all.ToArray();
     }
 
@@ -261,7 +261,7 @@ public class MaxRowsTests
         ulong before = world.ChangeTick;
         world.Update();
         Assert.That(entities.Select(e => e.Read<Level>().Value), Is.EqualTo(new[] { 10, 11, 12, 3, 4 }));
-        Assert.That(entities.Select(e => e.Has<Parked>()), Is.EqualTo(new[] { true, true, true, false, false }));
+        Assert.That(entities.Select(e => e.IsParked), Is.EqualTo(new[] { true, true, true, false, false }));
         // The write-back stamps the rows: a Changed<Level> query since the update sees the three.
         Assert.That(world.Count<Level>(QueryFilter.Create().Changed<Level>(before + 1)), Is.EqualTo(3));
         world.Update();
@@ -289,7 +289,7 @@ public class MaxRowsTests
         world.AddSystem<CountSome>();
         for (int key = 1; key <= 8; key++) world.CreateEntity(new Wanted(key));
         world.Update();
-        Assert.That(world.GetSingleton<Sum>().Value, Is.EqualTo(1 + 2 + 3 + 4 + 5));
+        Assert.That(world.Sum.Value, Is.EqualTo(1 + 2 + 3 + 4 + 5));
         ref var loaded = ref world.GetSingleton<Emitted<Loaded>>().Items;
         Assert.That(loaded.AsReadOnlySpan().ToArray().Select(l => l.Key), Is.EqualTo(new[] { 1, 2, 3, 4, 5 }));
         loaded.Clear();

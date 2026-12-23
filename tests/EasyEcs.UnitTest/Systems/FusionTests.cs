@@ -193,7 +193,7 @@ public partial class FusionTests
         static void Tire(ref Stamina stamina) => stamina = stamina with { Value = stamina.Value - 1 };
 
         [ForEach]
-        static void Sleep(Entity unit, in Stamina stamina) { if (stamina.Value < 0) unit.Set(new Dozing()); }
+        static void Sleep(Entity unit, in Stamina stamina) { if (stamina.Value < 0) unit.SetDozing(); }
     }
 
     // ---------------- two systems in one walk ----------------
@@ -254,8 +254,8 @@ public partial class FusionTests
         for (int i = 0; i < count; i++)
         {
             var e = world.CreateEntity(new Locus(i % 61, i % 53), new Drift((i % 7) - 3, (i % 5) - 2), new Stamina(i % 40, 30), new Blows(0));
-            if (i % 3 != 0) e.Set(new Venom(i % 11));
-            if (i % 17 == 0) e.Set(new Dozing());
+            if (i % 3 != 0) e.SetVenom(i % 11);
+            if (i % 17 == 0) e.SetDozing();
         }
 
         add(world);
@@ -274,11 +274,11 @@ public partial class FusionTests
         {
             Assert.That(b.MoveNext(), Is.True);
             Assert.That(a.Current.Entity.Id, Is.EqualTo(b.Current.Entity.Id));
-            Assert.That(a.Current.Component1, Is.EqualTo(b.Current.Component1));
-            Assert.That(a.Current.Component2, Is.EqualTo(b.Current.Component2));
-            Assert.That(a.Current.Component3, Is.EqualTo(b.Current.Component3));
-            Assert.That(a.Current.Component4, Is.EqualTo(b.Current.Component4));
-            Assert.That(a.Current.Entity.TryGet<Venom>(out var pa), Is.EqualTo(b.Current.Entity.TryGet<Venom>(out var pb)));
+            Assert.That(a.Current.Locus, Is.EqualTo(b.Current.Locus));
+            Assert.That(a.Current.Drift, Is.EqualTo(b.Current.Drift));
+            Assert.That(a.Current.Stamina, Is.EqualTo(b.Current.Stamina));
+            Assert.That(a.Current.Blows, Is.EqualTo(b.Current.Blows));
+            Assert.That(a.Current.Entity.TryGetVenom(out var pa), Is.EqualTo(b.Current.Entity.TryGetVenom(out var pb)));
             Assert.That(pa, Is.EqualTo(pb));
             rows++;
         }
@@ -343,7 +343,7 @@ public partial class FusionTests
         {
             int i = 0;
             foreach (var item in w.Read<Stamina>())
-                if (i++ % (3 + round) == 0) item.Entity.Set(new Stamina(item.Component1.Value + round, 30));
+                if (i++ % (3 + round) == 0) item.Entity.Set(new Stamina(item.Stamina.Value + round, 30));
         }
 
         using var fused = Populate(count, false, w => w.AddSystem<Watch>());
@@ -380,7 +380,7 @@ public partial class FusionTests
         {
             fused.Update();
             apart.Update();
-            Assert.That(fused.GetSingleton<StaminaSum>(), Is.EqualTo(apart.GetSingleton<StaminaSum>()));
+            Assert.That(fused.StaminaSum, Is.EqualTo(apart.StaminaSum));
             ref var a = ref fused.GetSingleton<Emitted<Faint>>().Items;
             ref var b = ref apart.GetSingleton<Emitted<Faint>>().Items;
             Assert.That(a.Count, Is.EqualTo(b.Count));
@@ -480,7 +480,7 @@ public partial class FusionTests
             if (at++ == 250)
             {
                 if (second) item.Entity.Set(new Stamina(1, -1));
-                else item.Entity.Set(new Drift(99, 0));
+                else item.Entity.SetDrift(99, 0);
             }
 
         world.Update();

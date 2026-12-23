@@ -259,8 +259,8 @@ public partial class ReduceTests
         for (int run = 0; run < 2; run++)
         {
             world.Update();
-            ref var all = ref world.GetSingleton<Buckets>();
-            ref var odd = ref world.GetSingleton<OddBuckets>();
+            ref var all = ref world.Buckets;
+            ref var odd = ref world.OddBuckets;
             for (int i = 0; i < Counts.Length; i++)
             {
                 Assert.That(all.Values[i], Is.EqualTo(i < 5_000 ? 3 : 2), $"bucket {i}");
@@ -284,15 +284,15 @@ public partial class ReduceTests
             int count = 0;
             for (int i = run % 7; i < entities.Length; i += 7 + run % 5) // scattered rows, runs of one row
             {
-                entities[i].Set(new Armor(i));
+                entities[i].SetArmor(i);
                 sum += i;
                 count++;
             }
 
-            for (int i = 0; i < entities.Length; i += 997) entities[i].Disable<Points>(); // presence bits: rows tested
+            for (int i = 0; i < entities.Length; i += 997) entities[i].DisablePoints(); // presence bits: rows tested
             world.Update();
             Assert.That((world.Scores.Count, world.Scores.Sum), Is.EqualTo((count, sum)), $"run {run}");
-            for (int i = 0; i < entities.Length; i += 997) entities[i].Enable<Points>();
+            for (int i = 0; i < entities.Length; i += 997) entities[i].EnablePoints();
         }
     }
 
@@ -574,7 +574,7 @@ public partial class ReduceTests
         var more = new Entity[300];
         world.CreateEntities(more, new Points(0), new Spot(0, 0)); // a second table
         for (int i = 0; i < more.Length; i++) more[i].Points = new Points(-i * 3);
-        world.GetOrAddSingleton<HandTotals>() = new HandTotals { Highest = int.MinValue };
+        world.GetOrAddHandTotals() = new HandTotals { Highest = int.MinValue };
         if (parallel) world.AddSystem<ParallelTotals>();
         else world.AddSystem<SerialTotals>();
         world.AddSystem<HandWrittenTotals>();
@@ -582,7 +582,7 @@ public partial class ReduceTests
         for (int run = 0; run < 20; run++)
         {
             world.Update();
-            var hand = world.GetSingleton<HandTotals>();
+            var hand = world.HandTotals;
             Assert.That(world.Grand, Is.EqualTo(new Grand { Count = hand.Count, Sum = hand.Sum, Highest = hand.Highest }), $"run {run}");
         }
     }
@@ -607,12 +607,12 @@ public partial class ReduceTests
     public void AnAccumulatedTotalCombinesTheWorldsValueFirst()
     {
         using var world = Pointed(10_000);
-        world.GetOrAddSingleton<EndsTotal>() = new EndsTotal { First = -5, Last = -5, Any = true };
+        world.GetOrAddEndsTotal() = new EndsTotal { First = -5, Last = -5, Any = true };
         world.AddSystem<ParallelEndsTotal>();
         for (int run = 0; run < 50; run++)
         {
             world.Update();
-            Assert.That(world.GetSingleton<EndsTotal>(), Is.EqualTo(new EndsTotal { First = -5, Last = 9_999, Any = true }), $"run {run}");
+            Assert.That(world.EndsTotal, Is.EqualTo(new EndsTotal { First = -5, Last = 9_999, Any = true }), $"run {run}");
         }
     }
 
@@ -872,13 +872,13 @@ public partial class ReduceTests
             ys[i] = b.CreateEntity(points, weight);
             if (i % 5 == 2) // a second table
             {
-                xs[i].Set(new Spot(1, 2));
-                ys[i].Set(new Spot(1, 2));
+                xs[i].SetSpot(1, 2);
+                ys[i].SetSpot(1, 2);
             }
             if (i % 7 == 3) // a row without the key's component: in neither pass
             {
-                xs[i].Remove<Points>();
-                ys[i].Remove<Points>();
+                xs[i].RemovePoints();
+                ys[i].RemovePoints();
             }
         }
         for (int round = 0; round < 2; round++)
@@ -894,7 +894,7 @@ public partial class ReduceTests
             Assert.That(BitConverter.SingleToInt32Bits(a.Heaviest.Weight), Is.EqualTo(BitConverter.SingleToInt32Bits(b.Heaviest.Weight)), $"round {round}");
             if (round == 0) // a later tie must not win; an earlier, lower one must
                 for (int i = rows - 1; i >= 0; i -= 3)
-                    if (xs[i].Has<Points>())
+                    if (xs[i].HasPoints)
                     {
                         xs[i].Points = new Points(-5);
                         ys[i].Points = new Points(-5);

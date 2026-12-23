@@ -19,7 +19,7 @@ public static class Orders
     static void Buy(Entity shop, ref Stock stock, ref Sales sales, int quantity)
     {
         stock = stock with { Items = stock.Items - quantity };
-        if (stock.Items == 0) shop.Set(new Closed());
+        if (stock.Items == 0) shop.SetClosed();
         sales = sales with { Count = sales.Count + quantity };
     }
 
@@ -68,7 +68,7 @@ public class EntityMethodTests
         using var world = new World();
         var shop = world.CreateEntity(new Orders.Stock(5), new Orders.Sales(0));
         Assert.That(Orders.Buy(shop, 2), Is.True);
-        Assert.That((shop.Read<Orders.Stock>().Items, shop.Read<Orders.Sales>().Count), Is.EqualTo((3, 2)));
+        Assert.That((shop.Read<Orders.Stock>().Items, shop.Sales.Count), Is.EqualTo((3, 2)));
         int items = 0;
         Assert.That(Orders.Count(shop, ref items), Is.True);
         Assert.That(items, Is.EqualTo(3));
@@ -80,9 +80,9 @@ public class EntityMethodTests
         using var world = new World();
         var shop = world.CreateEntity(new Orders.Stock(2), new Orders.Sales(1));
         Assert.That(Orders.Buy(shop, 2), Is.True);                            // sells out: closes, moves table
-        Assert.That((shop.Has<Orders.Closed>(), shop.Read<Orders.Stock>().Items, shop.Read<Orders.Sales>().Count), Is.EqualTo((true, 0, 3)));
+        Assert.That((shop.IsClosed, shop.Read<Orders.Stock>().Items, shop.Sales.Count), Is.EqualTo((true, 0, 3)));
         Assert.That(Orders.Buy(shop, 1), Is.False);                           // closed: the filter refuses it
-        Assert.That(shop.Read<Orders.Sales>().Count, Is.EqualTo(3));
+        Assert.That(shop.Sales.Count, Is.EqualTo(3));
     }
 
     [Test]

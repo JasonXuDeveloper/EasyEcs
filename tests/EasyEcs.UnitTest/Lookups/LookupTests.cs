@@ -181,7 +181,7 @@ public class LookupTests
         world.AddSystem<FindLogin>();
         for (int run = 0; run < 100; run++)
         {
-            accounts[run % accounts.Length].Set(new Login(-1 - run)); // re-keyed between passes
+            accounts[run % accounts.Length].SetLogin(-1 - run); // re-keyed between passes
             world.Update();
             for (int i = 0; i < seekers.Length; i++)
             {
@@ -201,12 +201,12 @@ public class LookupTests
         foreach (var leader in leaders) leader.Found = new Found(leader.Id, 0);
         var followers = new Entity[20_000];
         world.CreateEntities(followers, new Follows());
-        for (int i = 0; i < followers.Length; i++) followers[i].Set(new Follows(leaders[i % leaders.Length].Id));
+        for (int i = 0; i < followers.Length; i++) followers[i].SetFollows(leaders[i % leaders.Length].Id);
         // No index exists yet: the first lookup would build it, on whichever thread got there first.
         world.AddSystem<CountFollowers>();
         for (int run = 0; run < 100; run++)
         {
-            followers[run].Set(new Follows(leaders[0].Id)); // kept by the index between passes
+            followers[run].SetFollows(leaders[0].Id); // kept by the index between passes
             world.Update();
             int total = 0;
             foreach (var leader in leaders) total += leader.Found.Followers;
@@ -260,7 +260,7 @@ public class LookupTests
         world.CreateEntities(followers, new Follows(), new Place(1, 0));
         for (int i = 0; i < followers.Length; i++)
         {
-            followers[i].Set(new Follows(leaders[i % leaders.Length].Id));
+            followers[i].SetFollows(leaders[i % leaders.Length].Id);
             followers[i].Place = new Place(i % 3, 0);
         }
 
@@ -291,7 +291,7 @@ public class LookupTests
         using var world = new World(new WorldOptions { MaxDegreeOfParallelism = 4 });
         world.CreateEntities(new Entity[5000], new Found());
         world.CreateEntity(new Follows());
-        Stray.Index = world.Index<Follows, EntityId>(); // created, not built
+        Stray.Index = world.FollowsIndex; // created, not built
         world.AddSystem<CountThroughStatic>();
         var error = Assert.Throws<InvalidOperationException>(world.Update);
         Assert.That(error!.Message, Does.Contain("not built"));

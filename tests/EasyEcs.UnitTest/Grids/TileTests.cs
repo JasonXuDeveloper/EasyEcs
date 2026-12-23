@@ -723,9 +723,10 @@ public partial class TileTests
     public record struct NextHeat(float T);
 
     /// <summary>
-    /// Heat spreading over plates of 16 x 16 cells, a five-point stencil four cells at a time: what a user of the tile
-    /// writes. Plates missing from the grid are cold (the fill). Quiet rows (cold, beside cold) stay cold, so the
-    /// stencil skips them, and the step's buffer already holds their zeros (it equals the heat after every commit).
+    /// Heat spreading over plates of 16 x 16 cells, a five-point stencil four cells at a time,
+    /// written over the tile by hand (a user writes a cell method: TileTests.Cells.cs). Plates missing from the grid are
+    /// cold (the fill). Quiet rows (cold, beside cold) stay cold, so the stencil skips them, and the step's buffer already
+    /// holds their zeros (it equals the heat after every commit).
     /// </summary>
     [EcsSystem]
     public ref struct DiffuseSystem

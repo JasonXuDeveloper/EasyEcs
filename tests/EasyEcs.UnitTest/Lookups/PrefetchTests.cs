@@ -507,7 +507,7 @@ public class PrefetchTests
         var random = new Random(members);
         var beacons = new Entity[50];
         world.CreateEntities(beacons, new Beacon(0, 0));
-        for (int i = 0; i < beacons.Length; i++) beacons[i].Get<Beacon>() = new Beacon(i * 1.5f, -i);
+        for (int i = 0; i < beacons.Length; i++) beacons[i].Beacon = new Beacon(i * 1.5f, -i);
         var bare = world.CreateEntity();
         for (int i = 0; i < members; i++)
         {

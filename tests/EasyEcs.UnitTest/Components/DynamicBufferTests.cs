@@ -781,9 +781,7 @@ public class DynamicBufferTests
             var shared = StoreOf(original);
             for (int i = 0; i < rows.Length; i++)
             {
-#pragma warning disable EECS031 // each row its own health
-                rows[i] = (i % 2 == 0 ? original.Clone() : world.Instantiate(crate)).Set(new Health(i));
-#pragma warning restore EECS031
+                rows[i] = (i % 2 == 0 ? original.Clone() : world.Instantiate(crate)).Set(new Health(i)); // each row its own health
             }
 
             Assert.That(shared.Shares, Is.EqualTo(rows.Length / 2));
@@ -863,9 +861,7 @@ public class DynamicBufferTests
             for (int i = 0; i < spawned.Length; i += 2) spawned[i].Get<DynamicBuffer<Stock>>().Add(new Stock(i));
             for (int i = 0; i < spawned.Length; i++)
             {
-#pragma warning disable EECS031 // clones one by one, half of them written
-                var clone = original.Clone();
-#pragma warning restore EECS031
+                var clone = original.Clone(); // one by one, half of them written
                 if (i % 2 == 0) clone.Get<DynamicBuffer<Stock>>().AsSpan()[0] = new Stock(i);
             }
 

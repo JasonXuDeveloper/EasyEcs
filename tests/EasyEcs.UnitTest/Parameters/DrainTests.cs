@@ -66,7 +66,7 @@ public class DrainTests
     {
         static void OnUpdate(World world)
         {
-            ref var ledger = ref world.GetOrAddSingleton<HandLedger>();
+            ref var ledger = ref world.GetOrAddHandLedger();
             ref var blows = ref world.GetOrAddSingleton<Emitted<Blow>>().Items;
 #pragma warning disable EECS109 // the hand-written form is what this test applies and compares
             foreach (ref readonly var blow in blows.AsReadOnlySpan())
@@ -108,7 +108,7 @@ public class DrainTests
         [Drain]
         public static void Apply(in Blow blow, World world)
         {
-            if (world.TryGetEntity(blow.Target, out var target)) target.Get<Toughness>().Value -= blow.Amount;
+            if (world.TryGetEntity(blow.Target, out var target)) target.Toughness.Value -= blow.Amount;
             if (blow.Amount == 7) throw new InvalidOperationException("seven");
         }
     }
@@ -142,7 +142,7 @@ public class DrainTests
             if (run > 0) world.Update();
             hand.Update();
             var l = world.GetSingleton<Ledger>();
-            var h = hand.GetSingleton<HandLedger>();
+            var h = hand.HandLedger;
             Assert.That((l.Total, l.Order, l.Count), Is.EqualTo((h.Total, h.Order, h.Count)), $"run {run}");
             Assert.That(world.GetSingleton<Emitted<Blow>>().Items.Count, Is.Zero, "cleared");
         }
