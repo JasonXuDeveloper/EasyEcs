@@ -86,7 +86,8 @@ public ref struct PhysicsSystem
 // #region grid
 // Keeps the InChunk of everything that moves on the chunk it is in: players, zombies, items. [Changed<Position>] visits
 // only what moved this tick (physics writes a position only when it changes), and SetInChunkIfChanged writes only when
-// the entity crossed into another chunk, so the index is touched a few times a second, not every tick.
+// the entity crossed into another chunk, so the index is touched a few times a second, not every tick. SimdMode.Off: a
+// write that moves an entity in an index runs one row at a time, so no vector loop is asked for (EECS055).
 [EcsSystem]
 public ref struct GridSystem
 {
