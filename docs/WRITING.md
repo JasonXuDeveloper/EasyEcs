@@ -38,6 +38,21 @@ Quote any value containing `: `. `description` is the meta description, the soci
 and on a description outside 70-160 characters in English or 40-90 in Chinese. Use the words people search for where
 they are true: C# ECS, .NET ECS, entity component system, game server; 高性能、C# ECS 框架、游戏服务器.
 
+## Order and completeness
+
+- **From simple to hard** (owner, L58), at every level: the sidebar's sections, the pages of a section, the sections of
+  a page and the examples of a section. The first example of a page is the smallest use that is worth having; each next
+  one adds one idea. A page uses nothing a later page teaches; where it must, it links there in one sentence.
+- **An advanced page says so and says what to read first**: one line under the introduction, "Read first: ..." with
+  links, then "Before you start". Advanced is not an excuse to be brief: it is explained as fully as the basics.
+- **Everything a user can write is explained**: each public type, attribute, parameter form, generated member, option
+  and enum value has one owning guide page that says what it does, when to choose it and over what, how to use it (an
+  example that compiles), its cost and complexity, and its pitfalls. A name that appears only in `reference/`, `api.mdx`
+  or the changelog is not explained. `bun run lint:coverage` lists the names no guide page mentions; a type users only
+  receive (an enumerator) may be explained by the member that returns it.
+- **Which one do I use?** Where two forms do the same job, the owning page has a table "You want | Use | Why not the
+  other", and `choose.mdx` gathers those choices for the whole library, by task, each linking to its page.
+
 ## Page anatomy
 
 Each feature page has these parts, in this order, with these headings (Chinese in brackets):
@@ -71,10 +86,12 @@ Each feature page has these parts, in this order, with these headings (Chinese i
    file of its own.
 5. **How to use it fast** [怎么用得快]: the choices that change the cost, each with its benchmark number through a
    component (see below), e.g. a table "Instead of / Do / Cost".
-6. **What it costs** [开销]: memory per entity or row, time per operation, what is free when the feature is unused.
+6. **What it costs** [开销]: memory per entity or row, time per operation, what is free when the feature is unused, and
+   a complexity table "Operation | Complexity | Allocates" for the page's calls, the same O(...) as `api.mdx`.
 7. **Pitfalls** [常见陷阱]: a table "Mistake | What happens | Caught by", naming the analyzer rule (EECS0xx) when
    there is one.
-8. **Related** [相关页面]: `<Cards>` with two to four pages.
+8. **Best practices** [最佳实践]: what the battle server and the samples do, and why, each with a link to the code.
+9. **Related** [相关页面]: `<Cards>` with two to four pages.
 
 Overview pages (index, what-is-ecs) and reference pages do not follow the anatomy; they answer the questions their
 readers search for, one `##` per question.
