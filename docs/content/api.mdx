@@ -146,7 +146,7 @@ component it has; components the source lacks stay absent and are not removals.
 | `world.Instantiate(prefab, in T1 … in Tn)` | O(c + n) amortized | the prefab's values plus the given ones (replacing the prefab's, or added; a disabled one given is enabled), in one row copy into the final table, no intermediate table; a given `ChildOf` links the hierarchy, a unique key is checked first; O(members × c) plus one move for a group, whose entity of the prefab passed gets the components |
 | `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)` | O(count × (c + n)) | the same values for every instance; one gate pass, at most one table growth, each given column filled at once |
 | `world.Reserve(prefab, count)` | O(c), plus one growth | pre-sizes the tables the next `count` instances go to, so a spawn wave never grows them during a tick; also the instances' index keys, retired table and free ids (not their buffer lists: `ReserveBuffers`) |
-| `world.ReserveBuffers(prefab, count)` | O(c + rows), plus O(lists) allocations once | fills the pool of each `DynamicBuffer<T>` the prefab holds (`FillPool`) until it holds a list per instance and member holding it; process-wide, not cumulative across prefabs |
+| `world.ReserveBuffers(prefab, count)` | O(c + rows), plus O(lists) allocations once | fills the pool of each `DynamicBuffer<T>` the prefab holds (`FillPool`) until it holds a list per instance and member holding it, beside what other worlds reserved; not cumulative across a world's prefabs |
 | `entity.Clone()` | O(c) | a new entity of the same world and table with a copy of every component; throws if not alive or retired (kept for its cleanup components) |
 
 ## Dynamic buffers [#dynamic-buffers]
@@ -225,7 +225,7 @@ query shapes), as it joins every cached query it matches. Both are cold paths.
 
 | API | Complexity | Notes |
 | --- | --- | --- |
-| `emit.Add(in T record)` / `AddRange(records)` | O(1) amortized / O(records) | appends to this chunk's list (of the pass, on one thread), no lock and no atomic; lists come from a pool kept at the largest size a chunk needed |
+| `emit.Add(in T record)` / `AddRange(records)` | O(1) amortized / O(records) | appends to this chunk's list (of the pass, on one thread), no lock and no atomic; lists come from the world's pool, all as long as the longest a chunk needed (`TrimExcess` lets them go) |
 | end of the pass | O(records) | the chunks' lists appended to `Emitted<T>.Items` (added when missing) in chunk order (row order, the same for any thread count); one write of the singleton; the reader clears it |
 | `[Drain]` pass | O(records), one thread | each record by `in`, in the order emitted, then one `Clear`; nothing when `Emitted<T>` is missing; a pass that throws clears nothing; zero allocation |
 

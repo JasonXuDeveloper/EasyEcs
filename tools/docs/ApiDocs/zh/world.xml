@@ -502,7 +502,7 @@
   <member name="M:EasyEcs.World.TrimExcess" source="d31c57ef8240">
     <summary>
       把峰值留下的内存还回去：丢掉每张空表（它离开登记表和每个缓存查询的匹配列表，之后需要它的变更会重新创建它），把其他表的行缩到
-      实体数向上取整到 2 的幂（至少 64），列、存在位和变更 tick 摘要一起缩；释放存档、加载、迁移和预制体查找复用的缓冲（需要时再建）。
+      实体数向上取整到 2 的幂（至少 64），列、存在位和变更 tick 摘要一起缩；释放存档、加载、迁移、预制体查找和发出记录的遍历复用的缓冲（需要时再建）。
       空原型的表和这个 World 的 <see cref="T:EasyEcs.WorldSnapshot" /> 持有行的表保留，快照照样能恢复。实体记录保持原长度（句柄直接按下标访问，
       不做检查），索引、关系和单例也一样。
       <br />
@@ -716,9 +716,10 @@
     <summary>
       给 <paramref name="prefab" /> 的实例持有的 <see cref="T:EasyEcs.DynamicBuffer`1" /> 列表补池，接下来 <paramref name="count" />
       个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（<see cref="M:EasyEcs.DynamicBuffer`1.FillPool(System.Int32)" />）
-      每个实例、每个带这个缓冲的成员都有一个列表。列表有 <see cref="P:EasyEcs.DynamicBuffer`1.MaxPooledLength" /> 个元素（先把它设成缓冲会达到的长度），
-      所以一个一直很短的缓冲配上很大的数量，只是白占内存。和池一样对整个进程生效，而且不累加：带同一种缓冲的预制体共用它的池，
-      这里只补到它们数量中较大的那个。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。
+      每个实例、每个带这个缓冲的成员都有一个列表；Jacobi 步进的瓦片，它的格子要两个（<c>ref Tile</c> 参数，或步进自己瓦片的格子方法，
+      没有 <c>[GaussSeidel]</c>：步进的第二个缓冲也是一个格子列表）。列表有 <see cref="P:EasyEcs.DynamicBuffer`1.MaxPooledLength" /> 个元素（先把它设成缓冲会达到的长度），
+      所以一个一直很短的缓冲配上很大的数量，只是白占内存。同一个 World 里不累加：带同一种缓冲的预制体共用它的池，
+      这里只补到它们数量中较大的那个。池属于整个进程，但每个 World 的预留是它自己的：加在其他 World 的预留之外，直到这个 World 释放。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。
     </summary>
   </member>
 
