@@ -2252,8 +2252,9 @@ Decision records for the docs pass (en + zh). Number them at the docs pass (D-id
   - NUMA placement and hybrid cores: dropped ("Not added", en + zh): the same section.
   - Vertical batch probes of an index (Polychroniou, with and without refill): not added after the 16M re-measure:
     "feat-amac" above (second bullet; numbers in locality.md 6.3).
-  - Ghost rows between worlds: MultiWorld done (feat-ghost-rows section above); VoxelServer's region worlds are
-    not built (`docs/owner-review.md`, "VoxelServer as two region worlds").
+  - Ghost rows between worlds: MultiWorld done (feat-ghost-rows section above); VoxelServer's map as
+    two zones too (owner L55; `docs/plans/designs/voxel-rewrite.md` section 14: ghosts that stay and take what changed,
+    against MultiWorld's made again each exchange).
 
 - **Decision draft: snapshots stream their large copies past the last-level cache** (en):
 
