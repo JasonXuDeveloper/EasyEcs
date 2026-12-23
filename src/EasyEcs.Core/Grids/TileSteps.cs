@@ -123,7 +123,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         public TKey Key;                 // where the tile was when it first stepped (its neighbors, when it leaves)
         public int Version;
         public bool Live;                // the entity at this index with Version stepped here
-        public bool Read;                // ...did not (the method passes over it, or it just joined): only read by the tiles around
+        public bool Read;                // ...did not (the method passes over it): only read by the tiles around
         public bool Dirty;               // it may change: it steps in the next pass of its color
         public bool Queued;              // in the queue of its color (Dirty since it was last walked)
         public bool Changed;             // its step changed it in the color running (Leave), for Next
@@ -143,6 +143,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
     private bool _wokenOnly;             // this pass walks the queues (sleeping, the queues complete, no tile joined)
     private ValueIndex<TGrid, TKey> _index;
     private int _membership = -1;        // the index's membership count when the tiles were last checked
+    private int _unknown;                // tiles of the grid with no entry yet: those left when the pass that found them ends are passed over
     private ulong _lastTick;             // the tick the pass stamped its writes with: later writes are others'
     private bool _sleeps;                // this pass keeps tiles asleep (the method may sleep, and the field is not moving everywhere)
     private bool _maySleep;              // the method may sleep: its passes keep the queues and the walk
@@ -240,6 +241,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
                 if (_queues[c].Length < tiles) Array.Resize(ref _queues[c], Math.Max(tiles, _queues[c].Length * 2));
         }
         var entries = _entries;
+        int known = 0;
         for (int i = 0; i < entries.Length; i++)
         {
             ref var entry = ref entries[i];
@@ -250,7 +252,11 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
                 ref var grid = ref tile.Find<TGrid>(false);
                 if (!Unsafe.IsNullRef(ref grid))
                 {
-                    if (grid.Key.Equals(entry.Key)) continue;
+                    if (grid.Key.Equals(entry.Key))
+                    {
+                        known++;
+                        continue;
+                    }
                     if (entry.Read) WakeAround(grid.Key, uint.MaxValue); // moved: no step of its own wakes those there
                 }
             }
@@ -258,12 +264,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
             Forget(ref entry);
             Spare(ref entry);
         }
-        foreach (var item in _world.Read<DynamicBuffer<TCell>, TGrid>())
-        {
-            ref var entry = ref entries[item.Entity.Index];
-            if (entry.Live || entry.Read) continue; // the tile's own: another's went above
-            (entry.Key, entry.Version, entry.Read) = (item.Component2.Key, item.Entity.Id.Version, true);
-        }
+        _unknown = _world.Count<DynamicBuffer<TCell>, TGrid>() - known;
         // Row sets for every tile there is room for, held by a tile or spare: a tile joining at an index that never held
         // one takes a spare instead of allocating in the pass.
         int sets = Math.Max(_spareCount, 0);
@@ -273,6 +274,24 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         if (_spares.Length < _spareCount + tiles - sets) Array.Resize(ref _spares, _spareCount + tiles - sets);
         for (; sets < tiles; sets++)
             _spares[_spareCount++] = new Rows { Front = new ulong[TTile.Height], Next = new ulong[TTile.Height], Around = new EntityId[AroundSlots] };
+    }
+
+    /// <summary>
+    /// The tiles the pass left without an entry are those its method passes over: where they are, for the tiles around
+    /// them when they leave. A walk of every tile, so only after a pass that found new tiles and did not step them all.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void NotePassedOver()
+    {
+        _unknown = 0;
+        if (_entries.Length < _world.Meta.Length) Grow(_world.Meta.Length); // the method itself created entities
+        var entries = _entries;
+        foreach (var item in _world.Read<DynamicBuffer<TCell>, TGrid>())
+        {
+            ref var entry = ref entries[item.Entity.Index];
+            if (entry.Live || entry.Read) continue; // the tile's own: another's went in Check
+            (entry.Key, entry.Version, entry.Read) = (item.Component2.Key, item.Entity.Id.Version, true);
+        }
     }
 
     /// <summary>The rows the tables holding the grid's tiles have room for (their capacity, reserved or reached).</summary>
@@ -548,6 +567,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         entry.Key = key;
         entry.Version = tile.Version;
         entry.Live = true;
+        if (!entry.Read) Interlocked.Decrement(ref _unknown);
         entry.Read = false;
         entry.Dirty = true;
         // Its row sets and the ids across its edges a step keeps for Next, set up here: a tile may change for the first
@@ -801,6 +821,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         _walked = -1;
 
         if (++_color < TColors.Count) return true;
+        if (_unknown > 0) NotePassedOver();
         _listed = _sleeps; // a pass that slept queued every tile it woke
         // Nearly every tile changed: the next passes step them all without looking (AwakePasses).
         if (Jacobi && _sleeps && count * 8 >= world.Count<DynamicBuffer<TCell>, TGrid>() * 7) _awake = AwakePasses;
