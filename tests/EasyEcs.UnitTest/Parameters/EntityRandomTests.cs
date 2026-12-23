@@ -259,12 +259,12 @@ public class EntityRandomTests
         // Versions above 1 (destroyed and made again), holes of a filter (masked words), rows of other tables.
         for (int i = 0; i < count; i += 3) entities[i].Destroy();
         for (int i = 0; i < count; i += 3) entities[i] = world.CreateEntity(new Fraction(), new Spread(i % 7), new Die(), new Hit(), new Noise());
-        for (int i = 1; i < count; i += 5) entities[i].Set(new Lacks());
+        for (int i = 1; i < count; i += 5) entities[i].SetLacks();
         world.SetEntityRandom(Seed: 0xC0FFEE);
         world.AddSystem<TSystem>();
         world.Update();
         world.Update();
-        return entities.Select(e => (e.Get<Fraction>().Value, e.Get<Spread>().Value, e.Get<Die>().Value, e.Get<Hit>().Value, e.Get<Noise>().Value)).ToArray();
+        return entities.Select(e => (e.Fraction.Value, e.Get<Spread>().Value, e.Die.Value, e.Get<Hit>().Value, e.Noise.Value)).ToArray();
     }
 
     [TestCase(1)]

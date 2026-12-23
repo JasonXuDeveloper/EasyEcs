@@ -23,7 +23,7 @@ public class HierarchyTests
         Assert.That(All(world.Children(root)), Is.EquivalentTo(new[] { a, b }));
         Assert.That(All(world.Children(a)), Is.EqualTo(new[] { grandchild }));
 
-        grandchild.Set(new ChildOf(b));                                   // re-parent
+        grandchild.SetChildOf(b);                                   // re-parent
         Assert.That((All(world.Children(a)).Count, All(world.Children(b))[0]), Is.EqualTo((0, grandchild)));
     }
 
@@ -98,7 +98,7 @@ public class HierarchyTests
 
         var x = world.CreateEntity();
         var y = world.CreateEntity(new ChildOf(x));
-        x.Set(new ChildOf(y));
+        x.SetChildOf(y);
         Assert.Throws<System.InvalidOperationException>(() => { foreach (var _ in world.Descendants(x.Id)) { } });
     }
 
@@ -110,7 +110,7 @@ public class HierarchyTests
         var child = world.CreateEntity(new ChildOf(root));
         var grandchild = world.CreateEntity(new ChildOf(child));
         var detached = world.CreateEntity(new ChildOf(child));
-        detached.Remove<ChildOf>();
+        detached.RemoveChildOf();
         var other = world.CreateEntity(new Health(2));
         root.Destroy();
         Assert.That((child.IsAlive, grandchild.IsAlive, detached.IsAlive, other.IsAlive), Is.EqualTo((false, false, true, true)));
@@ -143,7 +143,7 @@ public class HierarchyTests
         using var world = new World();
         var a = world.CreateEntity();
         var b = world.CreateEntity(new ChildOf(a));
-        a.Set(new ChildOf(b));
+        a.SetChildOf(b);
         a.Destroy();
         Assert.That((a.IsAlive, b.IsAlive, world.EntityCount), Is.EqualTo((false, false, 0)));
     }

@@ -168,7 +168,7 @@ public class ConsumeTests
         var plain = world.CreateEntity(new Hit(2, default));
         world.Update();
         // The leased one is retired: alive, its Hit gone, so no pass visits it again; the plain one is freed and logged.
-        Assert.That((leased.IsAlive, leased.Has<Hit>(), leased.Has<Retired>(), plain.IsAlive), Is.EqualTo((true, false, true, false)));
+        Assert.That((leased.IsAlive, leased.Has<Hit>(), leased.IsRetired, plain.IsAlive), Is.EqualTo((true, false, true, false)));
         Span<EntityId> gone = stackalloc EntityId[16];
         Assert.That(world.DestroyedSince(tick, gone, out int count), Is.True);
         Assert.That(gone[..count].ToArray(), Is.EqualTo(new[] { plain.Id }));

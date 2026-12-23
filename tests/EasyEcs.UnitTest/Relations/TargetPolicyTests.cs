@@ -29,7 +29,7 @@ public class TargetPolicyTests
     public void AWorldsOwnPolicyReplacesTheDeclaredOne()
     {
         using var world = new World();
-        world.Index<SummonedBy, EntityId>().WhenTargetDestroyed(TargetPolicy.Keep); // before the first table
+        world.SummonedByIndex.WhenTargetDestroyed(TargetPolicy.Keep); // before the first table
         world.Relations<PactWith>().WhenTargetDestroyed(TargetPolicy.Keep);
         var summoner = world.CreateEntity(new Health(1));
         var summon = world.CreateEntity(new SummonedBy(summoner));
@@ -40,16 +40,16 @@ public class TargetPolicyTests
         using var later = new World();
         var first = later.CreateEntity(new Health(1));
         var bound = later.CreateEntity(new SummonedBy(first));
-        later.Index<SummonedBy, EntityId>().WhenTargetDestroyed(TargetPolicy.Remove); // after the first table, before a destroy
+        later.SummonedByIndex.WhenTargetDestroyed(TargetPolicy.Remove); // after the first table, before a destroy
         first.Destroy();
-        Assert.That((bound.IsAlive, bound.Has<SummonedBy>()), Is.EqualTo((true, false)));
+        Assert.That((bound.IsAlive, bound.HasSummonedBy), Is.EqualTo((true, false)));
     }
 
     [Test]
     public void ADeclaredPolicyAppliesToAnIndexCreatedFirst()
     {
         using var world = new World();
-        var index = world.Index<SummonedBy, EntityId>();                      // no table yet: the index brings the rule
+        var index = world.SummonedByIndex;                      // no table yet: the index brings the rule
         var summoner = world.CreateEntity(new Health(1));
         var summon = world.CreateEntity(new SummonedBy(summoner));
         Assert.That(index.Count(summoner), Is.EqualTo(1));
@@ -61,21 +61,21 @@ public class TargetPolicyTests
     public void ARemovedPolicyTakesTheComponentFromEveryFollower()
     {
         using var world = new World();
-        world.Index<Follows, EntityId>().WhenTargetDestroyed(TargetPolicy.Remove);
+        world.FollowsIndex.WhenTargetDestroyed(TargetPolicy.Remove);
         var leader = world.CreateEntity(new Health(1));
         var a = world.CreateEntity(new Follows(leader), new Health(2));
         var b = world.CreateEntity(new Follows(leader));
         var other = world.CreateEntity(new Follows(a));
         leader.Destroy();
-        Assert.That((a.IsAlive, a.Has<Follows>(), b.Has<Follows>(), other.Has<Follows>()), Is.EqualTo((true, false, false, true)));
-        Assert.That(world.Index<Follows, EntityId>().Count(leader), Is.Zero);
+        Assert.That((a.IsAlive, a.HasFollows, b.HasFollows, other.HasFollows), Is.EqualTo((true, false, false, true)));
+        Assert.That(world.FollowsIndex.Count(leader), Is.Zero);
     }
 
     [Test]
     public void ADestroyPolicyCascadesThroughChainsAndOtherRules()
     {
         using var world = new World();
-        world.Index<Follows, EntityId>().WhenTargetDestroyed(TargetPolicy.Destroy);
+        world.FollowsIndex.WhenTargetDestroyed(TargetPolicy.Destroy);
         var summoner = world.CreateEntity(new Health(1));
         var summon = world.CreateEntity(new Follows(summoner));
         var minion = world.CreateEntity(new Follows(summon));
@@ -95,11 +95,11 @@ public class TargetPolicyTests
         var follower = world.CreateEntity(new Follows(leader));
         var parent = world.CreateEntity(new Health(2));
         var child = world.CreateEntity(new ChildOf(parent));
-        world.Index<ChildOf, EntityId>().WhenTargetDestroyed(TargetPolicy.Remove); // children become roots
+        world.ChildOfIndex.WhenTargetDestroyed(TargetPolicy.Remove); // children become roots
         leader.Destroy();
         parent.Destroy();
-        Assert.That(follower.Read<Follows>().Target, Is.EqualTo(leader.Id));    // kept, findable by the dead id
-        Assert.That((child.IsAlive, child.Has<ChildOf>()), Is.EqualTo((true, false)));
+        Assert.That(follower.Follows.Target, Is.EqualTo(leader.Id));    // kept, findable by the dead id
+        Assert.That((child.IsAlive, child.HasChildOf), Is.EqualTo((true, false)));
     }
 
     [Test]
@@ -123,11 +123,11 @@ public class TargetPolicyTests
     public void DestroyingAWholeTableAppliesThePolicy()
     {
         using var world = new World();
-        world.Index<Follows, EntityId>().WhenTargetDestroyed(TargetPolicy.Remove);
+        world.FollowsIndex.WhenTargetDestroyed(TargetPolicy.Remove);
         var leaders = new Entity[3];
         world.CreateEntities(leaders, new Health(1));
         var follower = world.CreateEntity(new Follows(leaders[1]), new Position(0, 0));
         Assert.That(world.DestroyAll<Health>(), Is.EqualTo(3));          // the bulk path frees the table at once
-        Assert.That(follower.Has<Follows>(), Is.False);
+        Assert.That(follower.HasFollows, Is.False);
     }
 }

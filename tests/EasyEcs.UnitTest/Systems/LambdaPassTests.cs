@@ -74,7 +74,7 @@ public class LambdaPassTests
         world.CreateEntity(new Tally(-1), new Dead());
         world.ForEach([Without<Dead>] static (ref Tally t) => t.Value = 7);
         foreach (var item in world.Read<Tally>())
-            Assert.That(item.Tally.Value, Is.EqualTo(item.Entity.Has<Dead>() ? -1 : 7));
+            Assert.That(item.Tally.Value, Is.EqualTo(item.Entity.IsDead ? -1 : 7));
     }
 
     // A lambda finding a component of a non-unique index by key gets the index built before the pass, as a method does
@@ -95,8 +95,8 @@ public class LambdaPassTests
     {
         using var world = Filled(1000);
         world.ForEach(static (in Tally t, ref Reduce<Totals> totals) => totals.Value = Totals.Combine(totals.Value, new Totals { Sum = t.Value, Count = 1 }));
-        Assert.That(world.GetSingleton<Totals>().Sum, Is.EqualTo(999 * 1000 / 2));
-        Assert.That(world.GetSingleton<Totals>().Count, Is.EqualTo(1000));
+        Assert.That(world.Totals.Sum, Is.EqualTo(999 * 1000 / 2));
+        Assert.That(world.Totals.Count, Is.EqualTo(1000));
     }
 
     [Test]
@@ -107,8 +107,8 @@ public class LambdaPassTests
         for (int i = 0; i < paid.Length; i++) paid[i] = world.CreateEntity(new Gold(i), new Tally(0));
         ulong mark = world.ChangeTick;
         world.Update(); // the next tick
-        paid[3].Set(new Gold(30));
-        paid[7].Set(new Gold(70));
+        paid[3].SetGold(30);
+        paid[7].SetGold(70);
         int bonus = 1;
         world.ForEach(mark + 1, bonus, [Changed<Gold>] static (ref Tally t, in Gold g, int bonus) => t.Value = g.Value + bonus);
         for (int i = 0; i < paid.Length; i++)
@@ -417,7 +417,7 @@ public class LambdaPassTests
     {
         world.ForEachParallel(dt, static (ref Flow f, in Heat h, float dt) => f.Value = f.Value * 0.5f + h.Value * dt);
         world.ForEachParallel(static (in Tally t, ref Reduce<Totals> sum) => { sum.Value.Sum += t.Value; sum.Value.Count++; });
-        return world.GetSingleton<Totals>();
+        return world.Totals;
     }
 
     private static Totals ApartParallel(World world, float dt)
@@ -425,7 +425,7 @@ public class LambdaPassTests
         world.ForEachParallel(dt, static (ref Flow f, in Heat h, float dt) => f.Value = f.Value * 0.5f + h.Value * dt);
         Between();
         world.ForEachParallel(static (in Tally t, ref Reduce<Totals> sum) => { sum.Value.Sum += t.Value; sum.Value.Count++; });
-        return world.GetSingleton<Totals>();
+        return world.Totals;
     }
 
     private static void AssertSameHeatAndFlow(World a, World b)
