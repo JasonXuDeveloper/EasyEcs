@@ -23,7 +23,6 @@ public record struct Emitter(float Phase, float Cooldown) : IComponent;
 public record struct Arena(float Width, float Height) : ISingletonComponent;
 
 // The step the page asked for, written by the host before each update.
-// update.
 public record struct Clock(float Dt) : ISingletonComponent;
 
 // How many sparks the world keeps alive: the emitters replace the ones LifetimeSystem destroys.
