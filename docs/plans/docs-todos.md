@@ -2253,7 +2253,7 @@ Decision records for the docs pass (en + zh). Number them at the docs pass (D-id
   - Vertical batch probes of an index (Polychroniou, with and without refill): not added after the 16M re-measure:
     "feat-amac" above (second bullet; numbers in locality.md 6.3).
   - Ghost rows between worlds: MultiWorld done (feat-ghost-rows section above); VoxelServer's region worlds are
-    Finish step 2a, not this branch.
+    not built (`docs/owner-review.md`, "VoxelServer as two region worlds").
 
 - **Decision draft: snapshots stream their large copies past the last-level cache** (en):
 
@@ -4819,3 +4819,15 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [ ] **Changelog (Performance):** pair methods over three axes (Pairs3DBenchmark 0.63-0.84 of the time: fewer
       cluster pairs).
 - [ ] **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.
+
+## exemplar-finish (backlog Finish 2.a, 2.d)
+
+- [ ] **samples/voxel-server.mdx + zh** (`#simd`, and the features list above): the terrain is a fourth shape: a layer of a
+      new chunk is a byte loop comparing its height with each column's top (`ChunkGenerateSystem`, region `load`), plain C#
+      the generator vectorizes. The section still says the height map's and the fire's SIMD is written by hand ("one
+      `ConditionalSelect` per layer", "the method does it"): both are plain methods now.
+- [ ] **Guide, the vector loops' page + zh:** a loop over bytes or shorts may compare with a `byte` / `short` local, not
+      only with a constant.
+- [ ] **Changelog (Performance):** a vector loop over `byte`, `sbyte`, `short` or `ushort` elements compares them with a
+      local or parameter of such a type; it stayed scalar before (EECS055 "compares ints that 8-bit lanes do not hold").
+- [ ] **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
