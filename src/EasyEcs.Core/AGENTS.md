@@ -120,7 +120,7 @@ Grids/TileSteps.cs          a stepping tile's pass (ref Tile, TileSteps<TCell, T
                             world and method): the second buffer of a Jacobi step swapped in after the pass, the rows
                             it skipped zeroed; [GaussSeidel]'s sweeps in place, color by color (ITileColors,
                             TileColoring); sleeping tiles, woken by the edges that changed, by others' writes of the
-                            cells (and of what else the method reads), by tiles that left the grid, queued by color so
+                            cells (and of what else the method reads), by tiles that left the grid (stepped here or only read), queued by color so
                             a sleeping pass walks only them (StepWoken over the generated job's ITileStep.Step)
 Grids/TileNeighborCache.cs  the neighbors a pass taking a tile by value found for each tile (TileNeighborCache<TTile,
                             TGrid, TKey, TJob>, one per world and method), kept until a tile joins, leaves or moves

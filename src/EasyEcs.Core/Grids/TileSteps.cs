@@ -123,6 +123,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         public TKey Key;                 // where the tile was when it first stepped (its neighbors, when it leaves)
         public int Version;
         public bool Live;                // the entity at this index with Version stepped here
+        public bool Read;                // ...did not (the method passes over it, or it just joined): only read by the tiles around
         public bool Dirty;               // it may change: it steps in the next pass of its color
         public bool Queued;              // in the queue of its color (Dirty since it was last walked)
         public bool Changed;             // its step changed it in the color running (Leave), for Next
@@ -215,7 +216,8 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
 
     /// <summary>
     /// Tiles joined, left or moved in the grid: the tiles around each one that left (destroyed, its tile component or
-    /// buffer removed, its key changed) wake, and its state goes. A tile that joined wakes with its first step.
+    /// buffer removed, its key changed) wake, and its state goes. A tile that joined wakes with its first step. So do
+    /// those around a tile the method passes over (its filter, a component it lacks), which they read all the same.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Check()
@@ -241,16 +243,26 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         for (int i = 0; i < entries.Length; i++)
         {
             ref var entry = ref entries[i];
-            if (!entry.Live) continue;
+            if (!entry.Live && !entry.Read) continue;
             var tile = new Entity(_world, i, entry.Version);
             if (_world.IsAlive(tile.Id) && !Unsafe.IsNullRef(ref tile.Find<DynamicBuffer<TCell>>(false)))
             {
                 ref var grid = ref tile.Find<TGrid>(false);
-                if (!Unsafe.IsNullRef(ref grid) && grid.Key.Equals(entry.Key)) continue;
+                if (!Unsafe.IsNullRef(ref grid))
+                {
+                    if (grid.Key.Equals(entry.Key)) continue;
+                    if (entry.Read) WakeAround(grid.Key, uint.MaxValue); // moved: no step of its own wakes those there
+                }
             }
             WakeAround(entry.Key, uint.MaxValue);
             Forget(ref entry);
             Spare(ref entry);
+        }
+        foreach (var item in _world.Read<DynamicBuffer<TCell>, TGrid>())
+        {
+            ref var entry = ref entries[item.Entity.Index];
+            if (entry.Live || entry.Read) continue; // the tile's own: another's went above
+            (entry.Key, entry.Version, entry.Read) = (item.Component2.Key, item.Entity.Id.Version, true);
         }
         // Row sets for every tile there is room for, held by a tile or spare: a tile joining at an index that never held
         // one takes a spare instead of allocating in the pass.
@@ -292,6 +304,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         entry.Next?.Recycle();
         entry.Next = null;
         entry.Live = false;
+        entry.Read = false;
         entry.Dirty = false;
         entry.Queued = false; // its index may stay in a queue: a walk skips it (not live), a later tile at it queues anew
         entry.Key = default!;
@@ -535,6 +548,7 @@ public sealed class TileSteps<TCell, TTile, TGrid, TKey, TColors>
         entry.Key = key;
         entry.Version = tile.Version;
         entry.Live = true;
+        entry.Read = false;
         entry.Dirty = true;
         // Its row sets and the ids across its edges a step keeps for Next, set up here: a tile may change for the first
         // time long after it joined (a source wandering into it), which must not allocate in the pass.
