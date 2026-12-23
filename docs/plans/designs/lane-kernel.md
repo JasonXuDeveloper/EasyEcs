@@ -4195,6 +4195,97 @@ run of 1,024 vectors or more); `agents.sh --check`.
   masked word that state cost more than it saved; per query it was not tried.
 - Carried, unchanged: shape 33's last item.
 
+### Shape 35: the row test's blocks of mixed rows on the vector loop (branch feat-lane-shapes-35)
+
+`$S/shapes35/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots (`snap-base`: aaf638a3 with this
+shape's benchmark; `snap-h1` .. `snap-h10`: the forms, h10 the head), the A/B runs (`g*/`: h10; `h8-ab/`, `h9-ab/`: the
+forms before it), the listings (`probe/asm/`, `lay/`) and the gate (`gate/`). Same machine as shape 34's.
+
+**The cause** (Tier1 listing, AVX2): the row test's `__Block` runs the method, `vcmpeqps / vmovmskps / cmp 15 / je`, one
+branch on data a row, and at random it mispredicts every other row. The emitted loop has no such branch.
+
+**What was built.** `RowBlocks` (Core, `VectorLoops/RowBlocks.cs`; public for generated code only) is the row test's walk:
+equal rows left out a Vector256 at a time, the others handed out in blocks. The first block is 256 rows of the method. Each
+later one, up to 4,096 rows and four times the one before, is sampled: its first 64 rows compared without a branch a row.
+- At least 4 rows of the rarer kind (16 where the method writes several lanes a row): the rows mix, and the block runs
+  `__Mixed`, the masked words' `Vector<T>` loop with no vector tested.
+- Fewer that differ: a block of 256 rows of the method, and seven more before the next sample.
+- Nearly all differ: the method over the grown block. A sample stops after its first 64 lanes if every row there differs.
+- 32 or more equal rows left out before a block start the blocks over.
+
+**What the forms before it showed.**
+- *One threshold* (h3): `PassRateBenchmark.Follow` (new: Differ writing four lanes) at 10,000 rows of which a tenth differ
+  ran 1.5-1.9x base: its vector loop loads, blends and stores four lanes of every row. Hence 16 for several lanes.
+- *The method's block loop* (h4-h7): stepping an absolute index cost Mirror at 1,000 rows about 10 % (one more instruction a
+  row); counting down with a separate `test`, the same.
+- *Its place* (h8): with base's loop, instruction for instruction, 25 bytes further into the method (the block's refs
+  computed inside), Follow 10,000 / 100 was +104.5 / +94.9 / +35.8 % with AVX2. Single launches with their listings
+  (`lay.sh`) had the same block layout at 6.9 us (base) and 17.7 us (h8). About 10 ns more for each of the 1,000 rows that
+  differ is a misprediction each, so the likely cause is the predictor learning these fixed rows or not by where the
+  branches lie; no hardware counter was read. `__Block` is shape 33's text again, its machine code base's.
+- *Its size* (h9): the row was still +5.7 / +10.2 / +20.1 % in blocks of up to 4,096 rows. In blocks of 256 (h10) it is
+  level; base's blocks start over at nearly every test there. Why small blocks help the predictor was not shown.
+
+**A/B** (h10 against base, full job, three rounds interleaved, the bar max(3 %, base's spread); every row 0 B but one report
+of 1 B, Mirror 100,000 at the default widths in a round whose deviation was a third of its mean, 0 B in the rerun; N / P: N
+rows, P in 1,000 differ):
+
+| Row | `DOTNET_EnableAVX512=0` | `DOTNET_PreferredVectorBitWidth=256` |
+|---|---|---|
+| Differ 10,000 / 1 | faster, -17.7 / -18.3 / -22.6 | faster, -21.0 / -24.4 / -16.9 |
+| Differ 10,000 / 10 | level (-4.3 / -6.4 / -8.2) | level (-6.6 / -30.6 / -7.7) |
+| Differ 10,000 / 100 | level (-2.3 / -11.2 / -20.4) | level (-19.9 / -21.7 / -5.9) |
+| Differ 10,000 / 500 | faster, -80.4 / -78.8 / -84.6 | faster, -81.8 / -83.6 / -77.9 |
+| Differ 100,000 / 1 | level (-5.1 / -14.2 / -26.3) | level (-0.6 / -10.8 / +3.0) |
+| Differ 100,000 / 10 | level (+8.1 / +0.5 / -5.9) | level (+1.2 / +8.0 / +12.3; again: -0.5 / +0.6 / -5.0) |
+| Differ 100,000 / 100 | faster, -32.9 / -40.5 / -42.3 | faster, -24.8 / -33.4 / -38.7 |
+| Differ 100,000 / 500 | faster, -79.0 / -78.1 / -78.6 | faster, -75.7 / -80.1 / -78.3 |
+| Follow 10,000 / 1 | faster, -18.1 / -19.2 / -17.7 | level (-32.1 / -12.5 / -26.9, spread 37.4) |
+| Follow 10,000 / 10 | level (-12.1 / -7.6 / -7.6) | level (-4.2 / -3.0 / -15.8) |
+| Follow 10,000 / 100 | level (-7.1 / +1.8 / -15.0) | level (-17.9 / +20.2 / -32.3, spread 61.7) |
+| Follow 10,000 / 500 | faster, -63.2 / -66.9 / -63.4 | faster, -59.3 / -59.5 / -68.3 |
+| Follow 100,000 / 1 | faster, -10.0 / -9.4 / -16.2 | level (-5.2 / -3.3 / -3.9) |
+| Follow 100,000 / 10 | level (-9.4 / +0.6 / -8.0) | level (-10.6 / -0.6 / -6.4) |
+| Follow 100,000 / 100 | level (-9.6 / +8.5 / +6.4, spread 15.5) | level (-6.8 / +2.1 / -1.2) |
+| Follow 100,000 / 500 | faster, -71.0 / -68.9 / -68.3 | faster, -72.8 / -69.3 / -70.4 |
+| SyncGenerated 1,000 | faster, -35.4 / -37.5 / -43.8 | faster, -27.0 / -23.1 / -29.6 |
+| SyncGenerated 100,000 | level (-19.2 / -7.8 / -16.7) | faster, -7.4 / -9.6 / -9.7 |
+| MirrorGenerated 1,000 | level (+1.3 / -5.8 / -8.2) | level (+0.6 / +0.7 / -4.1) |
+| MirrorGenerated 100,000 | level (-12.3 / +0.5 / -14.5) | level (+14.3 / -4.5 / -1.1) |
+
+No row slower by the rule. Default widths: every row level; the row test is folded away there (Mirror 100,000 +36.8 / +39.7 /
+-10.0 against a spread of 37.8; three more rounds, planned with Sync's: -0.9 / +6.0 / +4.4, spread 5.2). DifferHoles, SyncHoles
+and Turn, whose text did not change, are level: with AVX2 (and DifferHoles at 256 bits) measured on h8, the rest on h10.
+Under SSE4.1 the row test does not run (the method's own job, unchanged): not measured.
+
+**Proof.** SkippingWalkTests: `ARowTestsBlocksWriteWhatTheMethodWrites` (one lane and four, a Vector2, a parallel pass, change
+stamps, against the `SimdMode.Off` twins bit for bit, patterns across the block boundaries), the walk's own tests (growth, the
+two thresholds, the next sample, a block shorter than a sample) and `ARowTestsBlocksAllocateNothing`. GeneratorTests:
+`AVectorEqualityPassBelowAvx512RunsTheMethodsOwnJob`, `ARowTestsBlocksReachWhatTheMethodTakes` (on
+base's sources a method with such a `!=` and a `Maybe<T>` did not compile: CS0103, `__Block` was not handed the column, and
+CS8350 / CS8352 at the split loops, which `MaybeColumn`'s constructor taking the run as `scoped in` ends). Mutations (AVX2, of 338 tests): `EqualsAll` as `EqualsAny` 282 failures, a row lost after `__Mixed` 45, the
+method's block a row short 255, the sample's early exit inverted 8, a sample's lanes misread 2, the unsampled blocks one
+fewer 2, one threshold 2; `mixed` inverted and a sample past the run's end hang the run (a block of less than a vector never
+advances; stopped at 300 s); a block past the run's end crashes the test host, and fails both of the walk's growth tests alone.
+
+**Gate** (`gate/`, on the last code commit): Release build 0 warnings; the full suite, 6,479 passed on net10.0 and 6,478 on net11.0, 17 skipped each, none failed; the vector classes on both runtimes
+under `DOTNET_EnableAVX=0` (2,768 passed each), `DOTNET_EnableAVX512=0` (2,803), `DOTNET_PreferredVectorBitWidth=256` (2,804)
+and `=128` (2,776), none failed; `inlining.sh` of PassRate and WholeValue at the four settings: `LaneKernel.WalkSkipping`
+alone, shape 34's deliberate call; `agents.sh --check`.
+
+**Not built here, with their causes** (shapes 33's and 34's lists gone through once more; the
+only item left that this machine could build and show is Guard's, which the owner has accepted):
+
+- *A smaller first block for rows that change now and then*: measured level by shape 34 (`rb/`); this shape's 256-row blocks
+  are what those rows take now.
+- *A fused group's stepped rows in a `__Block`*: no benchmark fuses a vector type's equality with another pass.
+- *Guard 10,000 / 10* (accepted, L54): what base gains is the predictor learning 10,000 fixed rows, and the only
+  form left is state kept per query between passes. It could be built here and was not tried: the owner took the row as it is.
+- *TurnHoles under SSE4.1*: the JIT's block order. *Show and Reach*: the method's predicted branch won.
+- *Masks combined over interleaved fields*: `korw` is bound to port 5. *`kandw` / `korw` once per select*: a JIT lowering.
+  *The 256-bit ballot of a k mask*: a JIT limit.
+- *Variable blends on Skylake / Ice Lake / Zen*, *ARM64's `tbl` form* (owner-m4): other hardware.
+
 ## Runs left for the coordinator (Sonnet)
 
 - **Script:** `$S/lkbdn.sh <tag>` (`$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`).

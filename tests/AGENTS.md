@@ -403,7 +403,7 @@ VectorLoops/LaneMathTests.cs        the math a vector loop lowers: integer divis
                                     Exhaustive
 VectorLoops/LanesTests.cs           Lanes.Compact and Lanes.Selection against a plain walk, every mask shape and length
 VectorLoops/SkippingWalkTests.cs    writes under one condition whose long runs skip vectors no row of which passes, tuned by the
-                                    run (lane-kernel.md, "Shape 34"): the lane kernel's and the emitted loops', whole runs and
+                                    run (lane-kernel.md, "Shape 34" and "Shape 35", RowBlocks' blocks): the lane kernel's and the emitted loops', whole runs and
                                     masked words, sequential and parallel, against their scalar twins for rows that pass never,
                                     always, at random and in bursts, stamps included; the block policy, 0 B
 VectorLoops/StreamingStoreTests.cs  write-only columns streamed past the last-level cache: the generated text, the schedule

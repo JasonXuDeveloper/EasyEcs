@@ -190,8 +190,9 @@ internal sealed partial class Kernel
         /// A <see cref="Whole512"/> loop whose <see cref="Skip"/> is a vector type's <c>!=</c> of two columns that are each
         /// the whole vector (Sync's <c>facing.Value != sent.Value</c>), as "left right lanes": below AVX-512 a whole run
         /// compares the rows as they lie, two or four a Vector256, skips a vector whose rows are all equal and runs the
-        /// method on the rows of any other and the rows after them, a block untested (SystemGenerator.RowTest; shape 33:
-        /// where the deinterleave cost more than the method's one compare a row, the flat compare costs less).
+        /// method on the rows of any other and the rows after them, a block untested, or, where a block's rows mix, this
+        /// loop's <c>Vector&lt;T&gt;</c> form (SystemGenerator.RowTest; shapes 33 and 35: where the deinterleave cost more
+        /// than the method's one compare a row, the flat compare costs less).
         /// </summary>
         public string? RowTest { get; init; }
     }
