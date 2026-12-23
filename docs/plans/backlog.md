@@ -2148,7 +2148,8 @@ numbers are written once about the final code).
          (Systems/, Parameters/, Relations/, Lookups/, BattleServerTests) read and write through the generated members;
          the tests of the generic API (Components/, Entities/, Queries/, Indexes/, Storage/, Saves/, ...) keep it, as do
          hand-written twins and `IReduction` structs, on purpose.
-      f. **Found missing from a-e on 2026-12-23** (owner, L56: nothing left out), before the docs pass:
+      f. **Found missing from a-e on 2026-12-23** (owner, L56: nothing left out; L57: all of it in the newest forms, the
+         benchmarks at full speed; findings and order in `docs/plans/designs/newest-forms.md`), before the docs pass:
          - [ ] the small samples (HelloWorld, GameLoop, SaveLoad, MultiWorld, HotReload, Actors, Godot), the templates and
            the demo read again against every form merged after 2026-11-16, their last pass; HelloWorld was in no item of b;
          - [ ] the feature classes of `benchmarks/EasyEcs.Benchmark` (c covers its worlds only) and
