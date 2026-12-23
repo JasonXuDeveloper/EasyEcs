@@ -517,7 +517,7 @@ public sealed class BattleServer : IDisposable
     private static readonly QueryFilter FiresOut = QueryFilter.Create().Removed<Burning>(0);
 
     // Unit kinds: recipes that belong to no world (no query sees them), copied by Instantiate. Grunt is declared as a
-    // type below; Hero holds buffers, which a declaration cannot, so it is built here
+    // type above; Hero holds buffers, which a declaration cannot, so it is built here
     private static readonly Prefab Hero = new Prefab().Set(new Position(), new Velocity(1, 0))   // several at once
         .SetHealth(500, 500).SetReplica(500, 0).SetFireReplica(false).SetMana(100, 100).SetAttack(8, 6, 0)     // or one by name
         .SetZone(0).SetKills(0).SetPlayer().Set(new DynamicBuffer<Friend>())
