@@ -41,31 +41,34 @@ One page per concept, under [guide/](guide):
 
 | Page | Source |
 |---|---|
-| [Structuring a real project](https://ecs.xgamedev.net/en/docs/guide/basics/project-structure) | [guide/basics/project-structure.mdx](guide/basics/project-structure.mdx) |
 | [Entities and components](https://ecs.xgamedev.net/en/docs/guide/basics/entities-and-components) | [guide/basics/entities-and-components.mdx](guide/basics/entities-and-components.mdx) |
-| [Prefabs and cloning](https://ecs.xgamedev.net/en/docs/guide/basics/prefabs) | [guide/basics/prefabs.mdx](guide/basics/prefabs.mdx) |
 | [Queries and filters](https://ecs.xgamedev.net/en/docs/guide/basics/queries) | [guide/basics/queries.mdx](guide/basics/queries.mdx) |
 | [Systems](https://ecs.xgamedev.net/en/docs/guide/basics/systems) | [guide/basics/systems.mdx](guide/basics/systems.mdx) |
 | [Singletons](https://ecs.xgamedev.net/en/docs/guide/basics/singletons) | [guide/basics/singletons.mdx](guide/basics/singletons.mdx) |
+| [Prefabs and cloning](https://ecs.xgamedev.net/en/docs/guide/basics/prefabs) | [guide/basics/prefabs.mdx](guide/basics/prefabs.mdx) |
+| [Structuring a real project](https://ecs.xgamedev.net/en/docs/guide/basics/project-structure) | [guide/basics/project-structure.mdx](guide/basics/project-structure.mdx) |
 | [Structural changes](https://ecs.xgamedev.net/en/docs/guide/changes/structural-changes) | [guide/changes/structural-changes.mdx](guide/changes/structural-changes.mdx) |
-| [ref and await](https://ecs.xgamedev.net/en/docs/guide/changes/refs-and-await) | [guide/changes/refs-and-await.mdx](guide/changes/refs-and-await.mdx) |
 | [Change tracking](https://ecs.xgamedev.net/en/docs/guide/changes/change-tracking) | [guide/changes/change-tracking.mdx](guide/changes/change-tracking.mdx) |
-| [Dynamic buffers](https://ecs.xgamedev.net/en/docs/guide/data/dynamic-buffers) | [guide/data/dynamic-buffers.mdx](guide/data/dynamic-buffers.mdx) |
-| [Indexes and relations](https://ecs.xgamedev.net/en/docs/guide/data/indexes-and-relations) | [guide/data/indexes-and-relations.mdx](guide/data/indexes-and-relations.mdx) |
-| [Hierarchy](https://ecs.xgamedev.net/en/docs/guide/data/hierarchy) | [guide/data/hierarchy.mdx](guide/data/hierarchy.mdx) |
-| [Groups](https://ecs.xgamedev.net/en/docs/guide/data/groups) | [guide/data/groups.mdx](guide/data/groups.mdx) |
-| [Cleanup and disable](https://ecs.xgamedev.net/en/docs/guide/changes/cleanup-and-disable) | [guide/changes/cleanup-and-disable.mdx](guide/changes/cleanup-and-disable.mdx) |
 | [Bulk changes](https://ecs.xgamedev.net/en/docs/guide/changes/bulk) | [guide/changes/bulk.mdx](guide/changes/bulk.mdx) |
-| [Snapshots](https://ecs.xgamedev.net/en/docs/guide/saves/snapshots) | [guide/saves/snapshots.mdx](guide/saves/snapshots.mdx) |
+| [Cleanup and disable](https://ecs.xgamedev.net/en/docs/guide/changes/cleanup-and-disable) | [guide/changes/cleanup-and-disable.mdx](guide/changes/cleanup-and-disable.mdx) |
+| [ref and await](https://ecs.xgamedev.net/en/docs/guide/changes/refs-and-await) | [guide/changes/refs-and-await.mdx](guide/changes/refs-and-await.mdx) |
+| [Dynamic buffers](https://ecs.xgamedev.net/en/docs/guide/data/dynamic-buffers) | [guide/data/dynamic-buffers.mdx](guide/data/dynamic-buffers.mdx) |
+| [Hierarchy](https://ecs.xgamedev.net/en/docs/guide/data/hierarchy) | [guide/data/hierarchy.mdx](guide/data/hierarchy.mdx) |
+| [Indexes and relations](https://ecs.xgamedev.net/en/docs/guide/data/indexes-and-relations) | [guide/data/indexes-and-relations.mdx](guide/data/indexes-and-relations.mdx) |
+| [Groups](https://ecs.xgamedev.net/en/docs/guide/data/groups) | [guide/data/groups.mdx](guide/data/groups.mdx) |
 | [Save and load](https://ecs.xgamedev.net/en/docs/guide/saves/saves) | [guide/saves/saves.mdx](guide/saves/saves.mdx) |
+| [Snapshots](https://ecs.xgamedev.net/en/docs/guide/saves/snapshots) | [guide/saves/snapshots.mdx](guide/saves/snapshots.mdx) |
 | [Migration and unload](https://ecs.xgamedev.net/en/docs/guide/saves/migration-and-unload) | [guide/saves/migration-and-unload.mdx](guide/saves/migration-and-unload.mdx) |
-| [Threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading) | [guide/performance/threading.mdx](guide/performance/threading.mdx) |
-| [Hosting in a .NET server](https://ecs.xgamedev.net/en/docs/guide/production/hosting) | [guide/production/hosting.mdx](guide/production/hosting.mdx) |
 | [Testing systems](https://ecs.xgamedev.net/en/docs/guide/production/testing) | [guide/production/testing.mdx](guide/production/testing.mdx) |
 | [Debugging and diagnostics](https://ecs.xgamedev.net/en/docs/guide/production/diagnostics) | [guide/production/diagnostics.mdx](guide/production/diagnostics.mdx) |
-| [Analyzer rules](https://ecs.xgamedev.net/en/docs/guide/help/analyzer) | [guide/help/analyzer.mdx](guide/help/analyzer.mdx) |
+| [Hosting in a .NET server](https://ecs.xgamedev.net/en/docs/guide/production/hosting) | [guide/production/hosting.mdx](guide/production/hosting.mdx) |
+| [High-performance patterns](https://ecs.xgamedev.net/en/docs/guide/performance/high-performance) | [guide/performance/high-performance.mdx](guide/performance/high-performance.mdx) |
+| [Vector loops (SIMD)](https://ecs.xgamedev.net/en/docs/guide/performance/vector-loops) | [guide/performance/vector-loops.mdx](guide/performance/vector-loops.mdx) |
+| [Threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading) | [guide/performance/threading.mdx](guide/performance/threading.mdx) |
+| [Grid tiles](https://ecs.xgamedev.net/en/docs/guide/performance/grids) | [guide/performance/grids.mdx](guide/performance/grids.mdx) |
 | [Common mistakes](https://ecs.xgamedev.net/en/docs/guide/help/common-mistakes) | [guide/help/common-mistakes.mdx](guide/help/common-mistakes.mdx) |
 | [Troubleshooting](https://ecs.xgamedev.net/en/docs/guide/help/troubleshooting) | [guide/help/troubleshooting.mdx](guide/help/troubleshooting.mdx) |
+| [Analyzer rules](https://ecs.xgamedev.net/en/docs/guide/help/analyzer) | [guide/help/analyzer.mdx](guide/help/analyzer.mdx) |
 
 ## Compare
 
