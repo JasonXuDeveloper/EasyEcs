@@ -37,7 +37,7 @@ A static per-entity `[ForEach]` method, on one thread or `Parallel`, over compon
 a generated vector loop (`Vector512` where the CPU has it, `Vector<T>` otherwise), with its `if`s turned into masks
 and a scalar tail: what Burst does for a Unity job, done at compile time. The code you write stays scalar, and outside
 `FloatMode.Fast` the results are the scalar code's, bit for bit. Which methods qualify, the generated code side by
-side and how to rewrite a method that stays scalar: [vector loops](/en/docs/guide/basics/systems#vector-loops).
+side and how to rewrite a method that stays scalar: [vector loops](/en/docs/guide/performance/vector-loops).
 Under Native AOT, publish with `<IlcInstructionSet>native</IlcInstructionSet>` (or a level such as `x86-64-v4`): the
 default baseline has no `Vector512` ([FAQ](/en/docs/faq#native-aot)).
 
@@ -148,14 +148,14 @@ and `Boundary` (fill, clamp or mirror where there is no neighbor) decide what th
 | cuRAND Philox, a counter-based generator | `EntityRandom`: a pure function of (seed, entity, tick, stream) | [Random numbers](/en/docs/guide/performance/threading#entity-random) |
 | Kokkos `RangePolicy`, Unity `IJobParallelForBatch` | `world.ParallelFor(count, ref job)` with an `IForRange` / `IForSpan<T>` job | [ParallelFor](/en/docs/guide/performance/threading#parallel-for) |
 | MPI halo exchange (ghost cells) | `Tile<TCell, TTile>.ExchangeHalo`: the tile with a halo of its neighbors' facing edges | [Grid tiles](/en/docs/guide/performance/grids) |
-| Burst auto-vectorization | vector loops of `[ForEach]` methods | [Vector loops](/en/docs/guide/basics/systems#vector-loops) |
+| Burst auto-vectorization | vector loops of `[ForEach]` methods | [Vector loops](/en/docs/guide/performance/vector-loops) |
 | Burst `float4` / Unity.Mathematics by hand | a batch method with `Vector<T>` / `Vector128<T>` | [Batch methods](/en/docs/guide/basics/systems#batch-methods) |
 | Burst `IJobParallelFor` batch count | `ChunkSize` | [Chunk size](/en/docs/guide/performance/threading#chunk-rows) |
 | Burst Inspector | EECS055, and `SimdMode = SimdMode.Require` (EECS056) | [Analyzer](/en/docs/guide/help/analyzer#eecs055) |
 | GPU fragment shader, texture sampling | a `[ForEach]` method over a `Tile<TCell, TTile>`, `Load128` of the cells around | [Grid tiles](/en/docs/guide/performance/grids) |
 | GPU stencil | `tile.Rows(reads)`: a bit per row, visited with `TrailingZeroCount` | [Grid tiles](/en/docs/guide/performance/grids) |
 | GPU ping-pong targets | two buffers, read one, write the other, commit | [Grid tiles](/en/docs/guide/performance/grids#commit) |
-| Burst `FloatMode.Fast` | `[ForEach(FloatMode = FloatMode.Fast)]`: vector approximations and float sums in lane order | [Vector loops](/en/docs/guide/basics/systems#float-mode) |
+| Burst `FloatMode.Fast` | `[ForEach(FloatMode = FloatMode.Fast)]`: vector approximations and float sums in lane order | [Vector loops](/en/docs/guide/performance/vector-loops#float-mode) |
 
 {/* TODO(mapping): a row for the MPI interior/ring overlap, once it lands. */}
 

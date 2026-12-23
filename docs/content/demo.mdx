@@ -56,7 +56,7 @@ page writes it into the `Pointer` singleton, and `AttractSystem` reads it on the
 
 Below the canvas, the page shows what the same motion costs run two ways, measured live. `MovementSystem` and
 `DragSystem` are plain `[ForEach]` methods written for one spark; the generator compiles them to
-[vector loops](/en/docs/guide/basics/systems#vector-loops) that work on several sparks per instruction (`Move` over the
+[vector loops](/en/docs/guide/performance/vector-loops) that work on several sparks per instruction (`Move` over the
 flat floats of `Position` and `Velocity`, `Slow` over their interleaved fields). `MovementPerEntitySystem` and
 `DragPerEntitySystem` run the same methods with `SimdMode.Off`, one call per spark.
 
