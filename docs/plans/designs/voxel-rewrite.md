@@ -474,6 +474,8 @@ Core's part of the pass too) and why no generated hint helps: backlog `research-
   31.1 / 25.7; 500 players 60.9 / 57.6, 57.7 / 50.7, 51.9 / 68.8, 53.5 / 56.7, 64.7 / 59.2; 2,000 players 168.6 / 137.7,
   130.1 / 148.3, 144.8 / 201.4, 143.1 / 176.3, 172.8 / 180.4; 0 B. No row slower in every round, but the machine moved by more
   than a small change would (the slowest head round had the most CPU steal, 6.4 %).
+  Eight more rounds at 2,000 players, planned before the first ran, base / head, ms: 149.7 / 137.5, 185.6 / 161.0, 150.6 / 150.2,
+  131.5 / 139.9, 143.7 / 130.3, 147.6 / 128.5, 143.9 / 145.4, 150.8 / 143.7: level (head faster in six).
 - **Step 1, F7**: `GridSystem.Track` keeps `SimdMode.Off`: without it EECS055 is still a Warning (`SetInChunkIfChanged` has
   no vector form). A comment says so now.
 - **Water as a cell method (Q6, WP5b)**: was tried twice before (`inner-loops.md`, WP5b (5): 1.62 / 1.77 ms against 1.41 /
