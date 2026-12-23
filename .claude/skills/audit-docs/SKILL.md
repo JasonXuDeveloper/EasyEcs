@@ -71,6 +71,10 @@ Read `docs/WRITING.md` (page anatomy, tone, numbers) and `docs/AGENTS.md` first.
 
 ## Across pages
 
+- **Order and completeness** (owner, L58; stated in `docs/WRITING.md`, "Order and completeness"): check that sections,
+  pages and examples go from simple to hard, that an advanced page names what to read first, that every public name has
+  one owning guide page with when, how, cost, complexity and pitfalls (`bun run lint:coverage` at 0), and that every
+  pair of forms doing one job is in its page's "You want | Use" table and in `choose.mdx`.
 - One owner per explanation; other pages summarize in a sentence and link.
 - Copies that must exist (analyzer.mdx, common-mistakes, troubleshooting, cheat-sheet, the public skill, api.mdx
   complexity) agree with each other and with the code.
