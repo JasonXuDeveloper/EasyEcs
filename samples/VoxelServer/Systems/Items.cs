@@ -6,7 +6,8 @@ namespace VoxelServer;
 // #region dig
 // Digs the block under a player who asked to: the chunk's buffer loses the block (a tracked write: the chunk is sent
 // again, and WaterWakeSystem wakes the water around it) and the block drops as an item, grass as dirt, as in
-// Minecraft. The digger's score goes up by one.
+// Minecraft. The digger's score goes up by one. It runs before the bodies move, so the block is in a chunk of the
+// player's own zone, and after the water's step, so the water on both sides of a border sees it at the same tick.
 [EcsSystem]
 public ref struct DigSystem
 {
@@ -38,15 +39,16 @@ public ref struct DigSystem
 // Minecraft: the players near are the ones whose view centers on the chunks its pickup range touches, one to four
 // (world.ViewCenterIndex: players only, not the zombies and items of those chunks). The stacks of its kind grow up to
 // Rules.StackSize, then free slots take the rest; what does not fit stays on the ground. Each tick looks at half the
-// items (Slices = 2): a pickup comes a tick later at most, and costs half.
+// items (Slices = 2): a pickup comes a tick later at most, and costs half. A player beyond the border is a ghost here: the
+// item goes over the border to its feet, and the player's zone picks it up.
 [EcsSystem]
 public ref struct PickupSystem
 {
     [ForEach(Slices = 2)]
-    static void Pickup(Entity entity, ref Item item, in Dropped dropped, in Position position, in Clock clock, ref Reduce<Stats> stats, World world)
+    static void Pickup(Entity entity, ref Item item, in Dropped dropped, Mut<Position> position, in Clock clock, ref Reduce<Stats> stats, World world)
     {
         if (clock.Tick - dropped.Tick < Rules.PickupDelay) return;
-        var p = position.Value;
+        var p = position.Value.Value;
         var low = Terrain.ChunkOf(new Vector3(p.X - Rules.PickupRange, 0, p.Z - Rules.PickupRange));
         var high = Terrain.ChunkOf(new Vector3(p.X + Rules.PickupRange, 0, p.Z + Rules.PickupRange));
         for (int cz = low.Z; cz <= high.Z; cz++)
@@ -54,6 +56,11 @@ public ref struct PickupSystem
         foreach (var player in world.ViewCenterIndex.Find(new ChunkPos(cx, cz)))
         {
             if ((player.Position.Value - p).LengthSquared() > Rules.PickupRange * Rules.PickupRange) continue;
+            if (player.IsGhost)
+            {
+                position.Write() = player.Position;
+                return;
+            }
             if (!Inventory.HasRoom(player.ItemStack, item.Kind)) continue;   // a read: a full inventory is not stamped
             int taken = Inventory.Add(ref player.WriteItemStack(), item.Kind, item.Count);
             stats.Value.ItemsPickedUp += taken;

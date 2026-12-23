@@ -5,30 +5,33 @@ namespace VoxelServer;
 
 // #region spawn
 // At night, every five seconds, a zombie rises near each player: 24 to 32 blocks away on the larger axis, in a
-// direction drawn for the player (EntityRandom: a pure function of the seed, the player, the tick and a stream per
+// direction drawn for the player (EntityRandom: a pure function of the seed, the client, the tick and a stream per
 // draw, so the same on every run and on any thread), on top of the highest block of that column (a dug pit included)
 // and out of the water, as in Minecraft, which spawns no hostile mob closer than 24 blocks. A column whose chunk is not loaded gets none. What
 // a zombie hunts is up to its eyes (ZombieTargetSystem). Phase = 1: the first spawn of a night is at its first
-// tick.
+// tick. Near a border the player's ghost draws the same column in the other zone, and the zone the column is in spawns
+// the zombie: once, as it runs before the bodies move, while a ghost stands where its player does.
 [EcsSystem, UpdateInterval(Rules.SpawnEvery, Phase = 1)]
 public ref struct NightSpawnSystem
 {
-    [ForEach, With<Player>]
-    static void Spawn(Entity player, in Position position, in Clock clock, in EntityRandom random, in Prefabs prefabs,
+    [ForEach]
+    static void Spawn(in Player player, in Position position, in Zone zone, in Clock clock, in EntityRandom random, in Prefabs prefabs,
         ref Reduce<Stats> stats, Lookup<Chunk> chunks, Lookup<DynamicBuffer<Fluid>> water, Lookup<DynamicBuffer<Surface>> surface,
         World world)
     {
         if (!Rules.IsNight(clock)) return;
-        int dx = random.Range(player.Id, 0, -Rules.SpawnMax, Rules.SpawnMax + 1);
-        int dz = random.Range(player.Id, 1, -Rules.SpawnMax, Rules.SpawnMax + 1);
+        int dx = random.Range(player.Draw, 0, -Rules.SpawnMax, Rules.SpawnMax + 1);
+        int dz = random.Range(player.Draw, 1, -Rules.SpawnMax, Rules.SpawnMax + 1);
         if (Math.Max(Math.Abs(dx), Math.Abs(dz)) < Rules.SpawnMin)              // too close: out to the ring
         {
             if (Math.Abs(dx) >= Math.Abs(dz)) dx = dx < 0 ? -Rules.SpawnMin : Rules.SpawnMin;
             else dz = dz < 0 ? -Rules.SpawnMin : Rules.SpawnMin;
         }
         var feet = Terrain.Cell(position.Value);
+        int x = feet.X + dx, z = feet.Z + dz;
+        if (!zone.Owns(Terrain.ChunkOf(x, z))) return;
         var near = new Nearby(chunks, water: water, surface: surface);
-        int x = feet.X + dx, z = feet.Z + dz, top = near.Top(x, z);
+        int top = near.Top(x, z);
         if (top < 0 || near.Water(new BlockPos(x, top + 1, z)) > 0) return;
         world.Instantiate(prefabs.Zombie, new Position(new Vector3(x + 0.5f, top + 1, z + 0.5f)),
             new InChunk(Terrain.ChunkOf(x, z)));
@@ -125,7 +128,8 @@ public ref struct ZombieChaseSystem
 
 // #region attack
 // A zombie close to the player it hunts hits it, then waits a second: its Cooldown is the tick it may hit again, so a
-// zombie that waits costs one comparison and no system counts the cooldowns down.
+// zombie that waits costs one comparison and no system counts the cooldowns down. A player beyond the border is a ghost,
+// seen and not touched: the zombie walks on, over the border, and hits it there.
 [EcsSystem]
 public ref struct ZombieAttackSystem
 {
@@ -133,6 +137,7 @@ public ref struct ZombieAttackSystem
     static void Attack(in Position position, in Target target, ref Cooldown cooldown, in Clock clock, ref Reduce<Stats> stats, World world)
     {
         if (clock.Tick < cooldown.Until || !world.TryGetEntity(target.Player, out var player)) return;
+        if (!player.HasHealth) return;                                      // a ghost, or a player that just left the zone
         int health = player.Health.Value;                                   // one lookup for the read and the write
         if (health <= 0) return;
         var to = player.Position.Value - position.Value;

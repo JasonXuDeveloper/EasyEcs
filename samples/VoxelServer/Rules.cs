@@ -33,6 +33,7 @@ public static class Rules
     public const float CurrentSpeed = 0.15f;   // the push of the water next to a spring, in blocks per tick
     public const int PositionBytes = 16;       // an entity update: the entity's id and its position
     public const int HealthBytes = 2;          // the health bar an update carries for a player or a zombie
+    public const int BorderX = 1;              // the first column of chunks of the east zone: the map as two worlds is cut there
     public const int MaxRequests = 256;        // chunks read or saved in one tick at most; the others wait a tick
     public const int MaxSaved = 512;           // entities a chunk takes to the region files at most, itself included
 

@@ -4,60 +4,67 @@ using VoxelServer;
 
 // A Minecraft-style server: 20 ticks a second, chunks loaded around the players, blocks dug into items, springs whose
 // water runs and carries whoever stands in it, zombies at night. Options: --players N (50), --ticks N (1200: one
-// minute, a day and a night twice), --realtime, --schedule (print the order the systems run in and stop).
+// minute, a day and a night twice), --zones 1 (the map as one world, not two), --realtime, --schedule (print the order the systems run in and stop).
 int players = Support.Option(args, "--players", 50);
 int ticks = Support.Option(args, "--ticks", 1200);
+int zones = Support.Option(args, "--zones", 2);
 
 var capacity = Rules.CapacityFor(players);
-using var regions = new RegionFiles(capacity.Chunks * 4);
-using var world = Startup.Create(regions, capacity, measure: true);
+using var map = new Map(zones, capacity, measure: true);
 
 if (args.Contains("--schedule"))
 {
-    Console.WriteLine(world.DescribeSchedule());
+    Console.WriteLine(map.Zones[0].DescribeSchedule());
     return;
 }
 
-Startup.AddPlayers(world, players);
-Server.Run(world, ticks, args.Contains("--realtime"));
+map.AddPlayers(players);
+Server.Run(map, ticks, args.Contains("--realtime"));
 
 // #region leaderboard
-// The best three diggers: the ordered index walks the scores from the top, no sort and no list of all the players.
-Console.Write("top diggers:");
-int shown = 0;
-foreach (var digger in world.ScoreIndex.Descending())
+// The best three diggers: the ordered index walks the scores from the top, no sort and no list of all the players. Each
+// zone gives its best three, and the best of those are the map's.
+var best = new List<(int Dug, int Client)>();
+foreach (var zone in map.Zones)
 {
-    Console.Write($" player {digger.Player.Client} ({digger.Score.BlocksDug})");
-    if (++shown == 3) break;
+    int taken = 0;
+    foreach (var digger in zone.ScoreIndex.Descending())
+    {
+        best.Add((digger.Score.BlocksDug, digger.Player.Client));
+        if (++taken == 3) break;
+    }
 }
-Console.WriteLine();
+Console.WriteLine($"top diggers: {string.Join(' ', best.OrderDescending().Take(3).Select(p => $"player {p.Client} ({p.Dug})"))}");
 // #endregion leaderboard
 
 // #region save
 // Stop the way a vanilla server does: save the world; the unloaded chunks are in the region files already. The prefabs
 // and the region files are not in the save: every start builds the prefabs (a Prefab has no serialized form) and
-// opens the files. A restart does both, then loads the save beside them.
+// opens the files. A restart does both, then loads the save beside them. Each zone is saved, its ghosts with it, between
+// two ticks: the saves are of one moment, and the restarted zones see over the border at once.
 var startup = ComponentSet.Create().WithSingleton<Prefabs>().WithSingleton<Regions>();
-var save = new NinoArrayBufferWriter();                                    // Save writes into it in place, no copy
-world.SaveWithout(save, in startup);
-
-using var restarted = new World();
-restarted.SetRegions(regions);
-Startup.SetPrefabs(restarted);
-restarted.LoadKeeping(save.WrittenSpan, in startup, markWritten: false);   // a client that reconnects gets it all anyway
+using var restarted = new Map(zones, capacity, files: map.Files);
+long saved = 0;
+for (int z = 0; z < zones; z++)
+{
+    var save = new NinoArrayBufferWriter();                                // Save writes into it in place, no copy
+    map.Zones[z].SaveWithout(save, in startup);
+    restarted.Zones[z].LoadKeeping(save.WrittenSpan, in startup, markWritten: false);   // a client that reconnects gets it all anyway
+    saved += save.WrittenCount;
+}
 Console.WriteLine($"restarted from the save: {restarted.Count<Player>()} players, {restarted.Count<Chunk>()} chunks, " +
-                  $"{Server.WaterIn(restarted)} water, {restarted.Count<Zombie>()} zombies; {regions.Count} chunks in the region files");
-Console.Error.WriteLine($"save: {save.WrittenCount / 1024} KiB");
+                  $"{Server.WaterIn(restarted)} water, {restarted.Count<Zombie>()} zombies; {map.Files.Sum(f => f.Count)} chunks in the region files");
+Console.Error.WriteLine($"save: {saved / 1024} KiB");
 // #endregion save
 
 // Not part of the lesson: the check that a tick in steady state allocates nothing (Host/Steady.cs).
-Steady.Check(world, regions, capacity);
+Steady.Check(map, capacity);
 
-// The server's world, the same on every start (and in Benchmark/): its options, its singletons, its prefabs and what
-// it reserves, its systems, its players.
+// A zone's world, the same on every start (and in Benchmark/): its options, its singletons, its prefabs and what it
+// reserves, its systems, its players.
 public static class Startup
 {
-    public static World Create(RegionFiles regions, in Capacity capacity, bool measure)
+    public static World Create(RegionFiles regions, in Capacity capacity, bool measure, Zone zone)
     {
         // #region options
         // A chunk's height map and a player's inventory are longer than a buffer's pool keeps by default: let each chunk
@@ -76,6 +83,9 @@ public static class Startup
         world.AddSingleton<EntityRandom>() = new EntityRandom(Rules.Seed);  // each Update() draws new numbers
         world.AddSingleton<Stats>();
         world.AddSingleton<Hunt>();
+        world.SetZone(zone.From, zone.To);
+        world.AddSingleton<Beyond>();
+        world.AddSingleton<Exchanged>();
         world.SetRegions(regions);
         SetPrefabs(world);
         Reserve(world, capacity);
@@ -94,7 +104,8 @@ public static class Startup
         world.AddSystem<ClockSystem>();
         world.AddSystem<ChunkReadSystem>();
         world.AddSystem<ChunkGenerateSystem>();
-        world.AddSystem<HeightMapSystem>();                  // a stage of three
+        world.AddSystem<HeightMapSystem>();
+        world.AddSystem<NightSpawnSystem>();                 // before anything moves: Zones/
         world.AddSystem<PlayerMoveSystem>();
         world.AddSystem<ZombieTargetSystem>();
         world.AddSystem<WaterWakeSystem>();
@@ -102,6 +113,7 @@ public static class Startup
         world.AddSystem<ZombieChaseSystem>();
         world.AddSystem<WaterSettleSystem>();
         world.AddSystem<ZombieAttackSystem>();
+        world.AddSystem<DigSystem>();                        // before anything moves, too
         world.AddSystem<PlayerRespawnSystem>();
         world.AddSystem<FloatSystem>();
         world.AddSystem<PhysicsSystem>();
@@ -111,10 +123,8 @@ public static class Startup
         world.AddSystem<HuntSystem>();
         world.AddSystem<SeedSystem>();
         world.AddSystem<ScentStepSystem>();
-        world.AddSystem<DigSystem>();
         world.AddSystem<PickupSystem>();
         world.AddSystem<ItemExpirySystem>();
-        world.AddSystem<NightSpawnSystem>();
         world.AddSystem<FireSystem>();
         world.AddSystem<ZombieDeathSystem>();
         world.AddSystem<ChunkUnloadSystem>();
@@ -130,17 +140,13 @@ public static class Startup
         // #endregion systems
     }
 
-    public static void AddPlayers(World world, int count)
+    // #region players
+    public static void AddPlayer(World zone, int client)
     {
-        // #region players
-        var player = world.Prefabs.Player;
-        for (int i = 0; i < count; i++)
-        {
-            var at = Rules.SpawnPoint(i);
-            world.Instantiate(player, new Player(i), new Position(at), new InChunk(Terrain.ChunkOf(at)), Footprint.At(at));
-        }
-        // #endregion players
+        var at = Rules.SpawnPoint(client);
+        zone.Instantiate(zone.Prefabs.Player, new Player(client), new Position(at), new InChunk(Terrain.ChunkOf(at)), Footprint.At(at));
     }
+    // #endregion players
 
     // #region capacity
     // Pooling reuses what the world gave back; the first time the world reaches a size still allocates it. A server

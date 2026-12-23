@@ -16,7 +16,8 @@ BenchmarkSwitcher.FromAssembly(typeof(TickBenchmark).Assembly).Run(args, config)
 /// the same ticks; the world is built as Program.cs builds it (Startup), without MeasureSystems. A hundred ticks hold
 /// every cadence of the simulation: twenty water steps, one spawn, the slices of the systems that look at a share of
 /// their rows per tick. Run: <c>dotnet run -c Release --project samples/VoxelServer/Benchmark -- --filter '*'</c>
-/// One call per iteration: each starts from the rewound state.
+/// One call per iteration: each starts from the rewound state. Zones: the map as one world, or as the two of the sample
+/// (Zones/), ticking at the same time with the exchange between two ticks.
 /// </summary>
 [MemoryDiagnoser]
 [InvocationCount(1)]
@@ -27,43 +28,51 @@ public class TickBenchmark
     [Params(50, 500, 2000)]
     public int Players;
 
-    World _world = null!;
-    RegionFiles _regions = null!, _start = null!;
-    readonly NinoArrayBufferWriter _save = new();
+    [Params(1, 2)]
+    public int Zones;
+
+    Map _map = null!;
+    RegionFiles[] _start = null!;
+    NinoArrayBufferWriter[] _saves = null!;
     ComponentSet _startup;
 
     [GlobalSetup]
     public void Setup()
     {
         var capacity = Rules.CapacityFor(Players);
-        _regions = new RegionFiles(capacity.Chunks * 4);
-        _start = new RegionFiles(capacity.Chunks * 4);
-        _world = Startup.Create(_regions, capacity, measure: false);
-        Startup.AddPlayers(_world, Players);
-        for (int i = 0; i < From; i++) Server.Tick(_world);
+        _map = new Map(Zones, capacity);
+        _map.AddPlayers(Players);
+        for (int i = 0; i < From; i++) _map.Tick();
         _startup = ComponentSet.Create().WithSingleton<Prefabs>().WithSingleton<Regions>();
-        _world.SaveWithout(_save, in _startup);
-        _regions.CopyTo(_start);
+        _start = new RegionFiles[Zones];
+        _saves = new NinoArrayBufferWriter[Zones];
+        for (int z = 0; z < Zones; z++)
+        {
+            _map.Zones[z].SaveWithout(_saves[z] = new NinoArrayBufferWriter(), in _startup);
+            _map.Files[z].CopyTo(_start[z] = new RegionFiles(capacity.Chunks * 4));
+        }
     }
 
     [IterationSetup]
     public void Rewind()
     {
-        _start.CopyTo(_regions);
-        _world.LoadKeeping(_save.WrittenSpan, in _startup, markWritten: false);
+        for (int z = 0; z < Zones; z++)
+        {
+            _start[z].CopyTo(_map.Files[z]);
+            _map.Zones[z].LoadKeeping(_saves[z].WrittenSpan, in _startup, markWritten: false);
+        }
     }
 
     [Benchmark]
     public void HundredTicks()
     {
-        for (int i = 0; i < Ticks; i++) Server.Tick(_world);
+        for (int i = 0; i < Ticks; i++) _map.Tick();
     }
 
     [GlobalCleanup]
     public void Cleanup()
     {
-        _world.Dispose();
-        _regions.Dispose();
-        _start.Dispose();
+        _map.Dispose();
+        foreach (var files in _start) files.Dispose();
     }
 }
