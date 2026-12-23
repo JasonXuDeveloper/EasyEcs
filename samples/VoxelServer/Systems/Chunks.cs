@@ -50,7 +50,8 @@ public ref struct ChunkGenerateSystem
         // C#: the generator gives it a vector loop (16 to 64 columns per step). Bytes, so a lane holds the whole compare.
         Span<byte> tops = stackalloc byte[Terrain.Columns];
         Terrain.SurfaceHeights(pos, tops);
-        var blocks = chunk.WriteBlock().SetCount(Terrain.BlocksPerChunk);
+        // Span<Block>, not var: WriteBlock is generated, and the generator does not see its own members' types.
+        Span<Block> blocks = chunk.WriteBlock().SetCount(Terrain.BlocksPerChunk);
         blocks[..Terrain.Columns].Fill(Block.Bedrock);
         for (int height = 1; height < Terrain.Height; height++)
         {
