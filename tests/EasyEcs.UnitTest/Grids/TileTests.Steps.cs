@@ -426,6 +426,43 @@ public partial class TileTests
         Assert.That(block.Read<DynamicBuffer<Life>>().AsReadOnlySpan().ToArray().Count(c => c.Alive != 0), Is.EqualTo(4), "the block stays");
     }
 
+    /// <summary>A plate the step passes over: its cells are read by the plates around it and written by others.</summary>
+    public struct Fixed : IComponent;
+
+    [EcsSystem]
+    public ref struct FadeWestSystem
+    {
+        // Each cell one less than the cell east of it.
+        [ForEach, Without<Fixed>]
+        static void Step(ref Tile<Life, QuietPlate> life)
+        {
+            life.ExchangeHalo();
+            foreach (var row in life.Rows(TileStencil.Layer))
+                Vector128.SubtractSaturate(life.At(row).Load128<byte>(1), Vector128<byte>.One)
+                    .CopyTo(MemoryMarshal.Cast<Life, byte>(life.Write(row)));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)] // its key changes instead: it is elsewhere
+    public void APlateTheStepPassesOverWakesThePlatesAroundItWhenItLeaves(bool moves)
+    {
+        using var world = new World();
+        var stepped = world.CreateEntity(new QuietPlate(new TilePos(1, 0, 1)));
+        stepped.GetOrAdd<DynamicBuffer<Life>>().SetCount(256);
+        var still = world.CreateEntity(new QuietPlate(new TilePos(2, 0, 1)), new Fixed());
+        still.GetOrAdd<DynamicBuffer<Life>>().SetCount(256).Fill(new Life(9));
+        world.AddSystem<FadeWestSystem>();
+        for (int i = 0; i < 12; i++) world.Update();
+        Assert.That(stepped.Read<DynamicBuffer<Life>>()[15].Alive, Is.EqualTo(8));
+        Assert.That(stepped.Read<DynamicBuffer<Life>>()[8].Alive, Is.EqualTo(1));
+
+        if (moves) still.Set(new QuietPlate(new TilePos(3, 0, 3)));
+        else still.Destroy();
+        for (int i = 0; i < 12; i++) world.Update();
+        Assert.That(stepped.Read<DynamicBuffer<Life>>().AsReadOnlySpan().ToArray().Sum(c => c.Alive), Is.Zero, "nothing east of it anymore");
+    }
+
     // A field that moves everywhere, then settles: the pass steps every tile awake while nearly all change, and the
     // tiles sleep again once it looks and finds them settled. Every pass stamps only the tiles whose cells changed.
 
