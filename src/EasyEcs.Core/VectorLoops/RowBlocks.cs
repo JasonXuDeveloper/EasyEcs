@@ -34,6 +34,14 @@ public ref struct RowBlocks
     /// <summary>The equal rows the tests before a block left out that make it a first one again.</summary>
     internal const int Stretch = 32;
 
+    /// <summary>
+    /// The blocks of <see cref="First"/> rows after a sample of rows that differ too rarely for the vector loop, which run
+    /// without one: a sample costs about a twentieth of such a block. The blocks stay small there. In blocks of 4,096 the
+    /// predictor, which can learn the branches of 10,000 rows of which a tenth differ, learned fewer of them (Follow, 6-20 %
+    /// slower; lane-kernel.md, "Shape 35").
+    /// </summary>
+    internal const int Unsampled = 7;
+
     /// <summary>The rows a sample reads.</summary>
     internal const int Sampled = 64;
 
@@ -52,6 +60,7 @@ public ref struct RowBlocks
     private readonly nint _rows;
     private readonly int _shift; // a row's lanes, as a power of two
     private readonly int _mixing;
+    private int _unsampled; // blocks left without a sample
     private nint _tested, _block; // rows
 
     /// <summary>
@@ -87,12 +96,16 @@ public ref struct RowBlocks
         mixed = false;
         if (lane > end) return false;
 
-        nint block = at - _tested >= Stretch || _block == 0 ? First : Math.Min(_block * 4, Last);
-        if (block > First && _rows - at >= Sampled)
+        nint block = First;
+        if (at - _tested < Stretch && _block != 0 && --_unsampled < 0)
         {
-            int differing = Differing(ref Unsafe.Add(ref left, lane), ref Unsafe.Add(ref right, lane));
-            if (differing < Mixing) block = First; // they rarely differ: the tests leave more out than the blocks save
-            else mixed = Math.Min(differing, Sampled - differing) >= _mixing;
+            block = Math.Min(_block * 4, Last);
+            if (_rows - at >= Sampled)
+            {
+                int differing = Differing(ref Unsafe.Add(ref left, lane), ref Unsafe.Add(ref right, lane));
+                if (differing < _mixing) (block, _unsampled) = (First, Unsampled);
+                else mixed = Sampled - differing >= _mixing;
+            }
         }
 
         _block = block;
