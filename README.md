@@ -18,10 +18,9 @@ DefaultEcs, EasyEcs leads in 24, is within measurement error in 11 and trails in
 [![License: MIT](https://img.shields.io/github/license/JasonXuDeveloper/EasyEcs)](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/LICENSE)
 
 **Try it in your browser:** set the [live particle demo](https://ecs.xgamedev.net/en/docs/demo) to **100k**, then
-move your pointer across the particles. The demo's C# runs through Mono AOT to WebAssembly; its batched drag and
-movement systems took about 0.1 ms on an M4 during this capture. The rest of the systems and rendering are separate
-from that reading. The [batch system source](demo/EasyEcs.Demo/Systems/MovementBatchSystem.cs) shows the
-`[ForEach]` + Span + SIMD path.
+move your pointer across the particles. The demo's C# runs through Mono AOT to WebAssembly. Its
+[movement](demo/EasyEcs.Demo/Systems/MovementSystem.cs) and [drag](demo/EasyEcs.Demo/Systems/DragSystem.cs) systems
+are plain `[ForEach]` methods written for one particle, which the generator turns into vector loops.
 
 <a href="https://ecs.xgamedev.net/en/docs/demo"><img src="docs/public/demo-vortex-100k.png" alt="EasyEcs browser demo with 100k particles forming a vortex and live ECS timings" width="560"></a>
 
@@ -70,7 +69,7 @@ dotnet add package EasyEcs        # net10.0 (.NET 10 and later) · source genera
 - **Prefabs that stay out of your queries.** A `Prefab` is a recipe of component values that belongs to no world:
   `world.Instantiate(prefab)` spawns from it (a whole wave in one pass), and no system ever has to filter templates
   out. `entity.Clone()` copies a living entity.
-- **Mistakes fail the build, slow code gets a hint.** The bundled analyzer (EECS002-EECS089, with code fixes) reports
+- **Mistakes fail the build, slow code gets a hint.** The bundled analyzer (EECS002-EECS138, with code fixes) reports
   invalid `[ForEach]` methods and systems, class components, stateful systems, systems that reference each other,
   parallel code that would race, writes through read-only parameters, copied dynamic buffers, structural changes off
   the owner thread, indexed components written behind their index's back and ordering cycles. It also names the code
@@ -108,7 +107,7 @@ with what each costs and when to use it, and [API and complexity](https://ecs.xg
 - **[Threads](https://ecs.xgamedev.net/docs/guide/performance/threading)**: one owner thread per world, parallel systems and parallel
   `[ForEach]` methods, Native AOT.
 - **Tools**: [per-system timing, schedule, introspection, trimming](https://ecs.xgamedev.net/docs/guide/production/diagnostics),
-  [the analyzer](https://ecs.xgamedev.net/docs/guide/help/analyzer) (EECS002-EECS089, with code fixes).
+  [the analyzer](https://ecs.xgamedev.net/docs/guide/help/analyzer) (EECS002-EECS138, with code fixes).
 
 ## Example
 

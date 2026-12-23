@@ -52,7 +52,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `ChildOf(EntityId Parent)` | The built-in hierarchy link | [Hierarchy](/en/docs/guide/data/hierarchy) |
 | `struct G : ISystemGroup` | A group of systems with its own cadence | [Systems](/en/docs/guide/basics/systems) |
 | `: ISystemGroupWith<T>` / `ISystemGroupWithout<T>` on a group (or an interface it implements) | The group's systems visit only entities with / without `T`; a generic interface gives each actor type its own filtered group | [Systems](/en/docs/guide/basics/systems#group-filters) |
-| `class S<T> : EcsSystem` | A generic system: each closed type (`S<Position>`) is a system of its own | [Systems](/en/docs/guide/basics/systems#generic-systems) |
+| `[EcsSystem] ref struct S<T>` | A generic system: each closed type (`S<Position>`) is a system of its own | [Systems](/en/docs/guide/basics/systems#generic-systems) |
 
 Components are structs ([EECS006](/en/docs/guide/help/analyzer#eecs006)). Keep an entity link as an `EntityId`, not an
 `Entity` ([EECS017](/en/docs/guide/help/analyzer#eecs017)).

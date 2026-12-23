@@ -52,7 +52,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `ChildOf(EntityId Parent)` | 内置的层级链接 | [层级](/zh/docs/guide/data/hierarchy) |
 | `struct G : ISystemGroup` | 有自己节奏的一组系统 | [系统](/zh/docs/guide/basics/systems) |
 | 分组（或它实现的接口）上的 `: ISystemGroupWith<T>` / `ISystemGroupWithout<T>` | 分组里的系统只访问有 / 没有 `T` 的实体；一个泛型接口就能给每种 actor 类型各配一个带过滤的分组 | [系统](/zh/docs/guide/basics/systems#group-filters) |
-| `class S<T> : EcsSystem` | 泛型系统：每个闭合类型（`S<Position>`）都是一个独立的系统 | [系统](/zh/docs/guide/basics/systems#generic-systems) |
+| `[EcsSystem] ref struct S<T>` | 泛型系统：每个闭合类型（`S<Position>`）都是一个独立的系统 | [系统](/zh/docs/guide/basics/systems#generic-systems) |
 
 组件必须是结构体（[EECS006](/zh/docs/guide/help/analyzer#eecs006)）。指向实体的链接存 `EntityId`，不要存 `Entity`
 （[EECS017](/zh/docs/guide/help/analyzer#eecs017)）。
