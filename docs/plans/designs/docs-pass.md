@@ -26,6 +26,44 @@ Two limits of this inventory: a `check` row is still read line by line when its 
 pages that include samples or benchmark worlds are read again after `newest-forms.md` changed those files. Packages
 start after it.
 
+## The order of the site (owner, L58: from simple to hard)
+
+Files keep their URL unless the table says new; only the order of `meta.json` / `meta.zh.json` changes.
+
+| Section | Pages, in order |
+|---|---|
+| Start | index, what-is-ecs, getting-started, demo, features |
+| Learn | ecs-principles, **choose** (new: what to use when, by task), cheat-sheet |
+| Guide 1, Basics | entities-and-components, queries, systems, singletons, prefabs, project-structure |
+| Guide 2, Changes | structural-changes, change-tracking, bulk, cleanup-and-disable, refs-and-await |
+| Guide 3, Data | dynamic-buffers, hierarchy, indexes-and-relations, groups |
+| Guide 4, Saves | saves, snapshots, migration-and-unload |
+| Guide 5, Production | testing, diagnostics, hosting, **interop** (new) |
+| Guide 6, Performance (advanced) | high-performance (measure first, then which page to read), **vector-loops** (new, out of systems), threading, **pairs** (new, with ordered tables), grids, **settling-steps** (new, out of grids: ping-pong, `[GaussSeidel]`) |
+| Guide 7, Help | common-mistakes, troubleshooting, analyzer |
+| Samples | index, hello-world, save-load, game-loop, hot-reload, multi-world, actors, godot, **interop** (new), ../example, voxel-server |
+| Compare | as today |
+| Reference | api, reference, glossary, performance, why-fast, architecture, faq, ai, decisions, changelog, migration, roadmap |
+
+Inside a page the same order holds: `systems` starts with one `[ForEach]` method and leaves vector loops, fusion and
+parallel passes to their pages; `queries` starts with a filter and ends with runs over raw columns.
+
+**Coverage on 2026-12-24** (a script over the public, not hidden types, English prose only): 135 types, 27 named in no
+page, 23 in no guide page, 5 in no complexity table. Owners of the ones users write or receive:
+
+| Page | Names it has to explain |
+|---|---|
+| systems, singletons | `[MinBy]`, `[MaxBy]`, `[View]`, `FusionMode`, `IDrain` / `[Drain]` |
+| queries | `ComponentRun`, `IForEachRun`, `World.ForEachRuns`, `RowClusters` |
+| hierarchy, indexes-and-relations | `DescendantWalk`, `Subtree`, `Sources`, `Matches`, `RelationIndex`, `ValueIndex`, the index extensions |
+| pairs | `[Neighbor]`, `[OrderBy]`, `IOrderKey`, `OrderedTables`, `ClusterPair` |
+| vector-loops | `LaneMath`, `Lanes`; `ILane`, `Lane128` / `256` / `512`, `LaneKernel` are for generated code: say so, once |
+| grids, settling-steps | `Ground`, `ILayer`, `ITileLayers`, `Column`, `TileColumns`, `TileCursor`, `TileRow(s)`, `TileIds`, `[GaussSeidel]` |
+| interop | `[ExportWorld]`, `[ExportComponent]`, `[Export]`, `NativeAbi` |
+
+`VisitStamp` and any other name no user should write: hide it (`EditorBrowsable`) instead of documenting it, if the
+generated code still compiles.
+
 ## 1. Pages
 
 79 rows (an en/zh pair is one; `reference/` is generated and left out): 17 rewrite, 36 edit, 26 check.
