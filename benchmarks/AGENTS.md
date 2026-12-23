@@ -95,6 +95,8 @@ Grids/TileHaloBenchmark.cs      item 12a's prototype: the halo copied into a tex
 Grids/TileInPlaceBenchmark.cs   the hand-written Laplacian with its halo copied into a texture against its rows read
                                 in place from the neighbors' buffers, put beside it in a window (InPlace) or shifted
                                 in registers (InPlaceShift), and the four neighbor lookups alone
+Grids/TileJoinBenchmark.cs      a sleeping field whose tiles come and go (chunks around walking players): the pass that
+                                finds the tiles that joined or left, against the field still
 Grids/TileGroundBenchmark.cs    the ground of tall tiles (Ground<TTile>) stepped in place: a cross and a box as the
                                 cell method, as written (SimdMode.Off) and walked by hand (Columns(4) with Load128, Columns(16)
                                 with Load512 where Vector512 is accelerated); + TileGroundLayerBenchmark: the cross reading
