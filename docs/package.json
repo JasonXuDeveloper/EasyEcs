@@ -20,7 +20,7 @@
     "lint:search": "bun scripts/lint-search.ts",
     "lint:coverage": "bun scripts/lint-coverage.ts",
     "lint:terms": "bun scripts/lint-terms.ts",
-    "check": "bun run types:check && bun run lint && bun run lint:links && bun run lint:terms",
+    "check": "bun run types:check && bun run lint && bun run lint:links && bun run lint:terms && bun run lint:coverage",
     "format": "biome format --write",
     "generate:static": "vite-node --mode scripts ./scripts/generate-static.ts",
     "favicons": "bun run ./scripts/generate-favicons.ts",

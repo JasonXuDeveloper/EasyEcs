@@ -36,6 +36,8 @@ const allowed: Record<string, string> = {
   GetEnumerator: 'called by foreach',
   QueryItem: 'the item of foreach over world.Query, never written',
   ReadItem: 'the item of foreach over world.Read, never written',
+  LookupExtensions:
+    'holds the key lookups a user calls on a Lookup<T>, never written',
 };
 
 interface Item {
