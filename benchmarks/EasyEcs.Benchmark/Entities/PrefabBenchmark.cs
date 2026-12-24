@@ -4,7 +4,8 @@ namespace EasyEcs.Benchmark;
 
 /// <summary>
 /// Spawning from a prefab (4 components, one tracked) and clearing the spawned entities, in a warm world: one
-/// Instantiate per entity against the bulk Instantiate, which copies the prefab's row into consecutive rows at once.
+/// Instantiate per entity against the bulk Instantiate, which copies the prefab's row into consecutive rows at once
+/// (the count form writes no handles).
 /// The *Child cases spawn children of one parent with their own position: Instantiate then Set (a row copy, then a
 /// move to the table with ChildOf) against Instantiate with the components given (one row copy into that table), in a
 /// world of their own: a world with a hierarchy pays its bookkeeping on every spawn and destroy, which the plain cases
@@ -32,6 +33,7 @@ public class PrefabBenchmark
         _parent = _family.CreateEntity();
         InstantiateEach();
         InstantiateBatch();
+        InstantiateCount();
         InstantiateThenSetChild();
         InstantiateWithChild();
         InstantiateBatchWithChild();
@@ -57,6 +59,13 @@ public class PrefabBenchmark
     public int InstantiateBatch()
     {
         _world.Instantiate(_prefab, _spawned);
+        return _world.DestroyAll<Health>();
+    }
+
+    [Benchmark]
+    public int InstantiateCount()
+    {
+        _world.Instantiate(_prefab, N);
         return _world.DestroyAll<Health>();
     }
 
