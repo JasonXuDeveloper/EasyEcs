@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+
+namespace EasyEcs.UnitTest;
+
+public record struct ChillTimer(int Ticks) : IComponent;
+public record struct ChillPace(int Value) : IComponent;
+public struct ChillNumb : IComponent;
+public partial record struct ChillZone([GroupBy] int Id) : IComponent;
+public record struct ChillSeen(EntityId Id);
+public record struct ChillRound(int Value) : ISingletonComponent;
+
+/// <summary>Several structural changes in vector loops: the rows marked, and after the pass each given its changes, or the method run on them.</summary>
+public static class ChillRules
+{
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Move(Entity e, in Stamina v, in ChillZone zone, in ChillRound round)
+    {
+        int id = Math.Clamp((v.Value + round.Value) >> 5, 0, 3);
+        if (zone.Id != id) e.SetChillZone(id); // a value per row, which moves the row to its group's table
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Roll(Entity e, in Stamina v, in ChillRound round)
+    {
+        int roll = (v.Value * 7 + round.Value) & 31;
+        if (roll < 3) e.SetAegis(roll);
+        else if (roll < 6)
+        {
+            e.Remove<Aegis>();
+            e.SetChillNumb();
+        }
+    }
+
+    [ForEach(SimdMode = SimdMode.Require), Without<ChillTimer>]
+    public static void Freeze(Entity e, in Stamina v, in ChillRound round)
+    {
+        if (((v.Value + round.Value) & 7) != 3) return;
+        e.SetChillTimer((round.Value & 1) + 1);
+        e.DisableChillPace();
+        e.SetChillNumb();
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Thaw(Entity e, ref ChillTimer timer, Emit<ChillSeen> thawed)
+    {
+        if (--timer.Ticks > 0) return;
+        e.RemoveChillTimer();
+        e.EnableChillPace();
+        thawed.Add(new ChillSeen(e.Id));
+        e.Remove<ChillNumb>();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), With<Stamina>]
+    public static void Visit(Entity e, Emit<ChillSeen> seen) => seen.Add(new ChillSeen(e.Id));
+}
+
+/// <summary>The methods of <see cref="ChillRules"/>, one row at a time.</summary>
+public static class ChillRows
+{
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void Move(Entity e, in Stamina v, in ChillZone zone, in ChillRound round)
+    {
+        int id = Math.Clamp((v.Value + round.Value) >> 5, 0, 3);
+        if (zone.Id != id) e.SetChillZone(id); // a value per row, which moves the row to its group's table
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void Roll(Entity e, in Stamina v, in ChillRound round)
+    {
+        int roll = (v.Value * 7 + round.Value) & 31;
+        if (roll < 3) e.SetAegis(roll);
+        else if (roll < 6)
+        {
+            e.Remove<Aegis>();
+            e.SetChillNumb();
+        }
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), Without<ChillTimer>]
+    public static void Freeze(Entity e, in Stamina v, in ChillRound round)
+    {
+        if (((v.Value + round.Value) & 7) != 3) return;
+        e.SetChillTimer((round.Value & 1) + 1);
+        e.DisableChillPace();
+        e.SetChillNumb();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void Thaw(Entity e, ref ChillTimer timer, Emit<ChillSeen> thawed)
+    {
+        if (--timer.Ticks > 0) return;
+        e.RemoveChillTimer();
+        e.EnableChillPace();
+        thawed.Add(new ChillSeen(e.Id));
+        e.Remove<ChillNumb>();
+    }
+}
+
+[TestFixture]
+public class SeveralChangesTests
+{
+    private static (World World, Entity[] Entities) Rows(int count)
+    {
+        var world = new World();
+        world.AddSingleton<ChillRound>();
+        var random = new Random(count);
+        var entities = new Entity[count];
+        for (int i = 0; i < count; i++)
+        {
+            entities[i] = random.Next(3) == 0 ? world.CreateEntity(new Stamina(random.Next(100))) : world.CreateEntity(new Stamina(random.Next(100)), new ChillPace(i));
+            entities[i].Set(new ChillZone(random.Next(4)));
+            if (random.Next(5) == 0) entities[i].Set(new Aegis(i));
+        }
+        return (world, entities);
+    }
+
+    private static List<EntityId> Drain(World world)
+    {
+        ref var items = ref world.GetOrAddSingleton<Emitted<ChillSeen>>().Items;
+        var ids = new List<EntityId>();
+        foreach (ref readonly var seen in items.AsReadOnlySpan()) ids.Add(seen.Id);
+        items.Clear();
+        return ids;
+    }
+
+    /// <summary>The same components, values, records and row order as the method row by row, over many rounds of moves.</summary>
+    [Test]
+    public void EndsAsTheRowsDo([Values(0, 1, 15, 16, 17, 64, 65, 200, 3_000)] int count)
+    {
+        var (vector, a) = Rows(count);
+        var (scalar, b) = Rows(count);
+        using var _ = vector;
+        using var __ = scalar;
+        for (int round = 0; round < 12; round++)
+        {
+            vector.GetSingleton<ChillRound>().Value = scalar.GetSingleton<ChillRound>().Value = round;
+            ChillRules.Freeze(vector);
+            ChillRows.Freeze(scalar);
+            ChillRules.Thaw(vector);
+            ChillRows.Thaw(scalar);
+            ChillRules.Move(vector);
+            ChillRows.Move(scalar);
+            ChillRules.Roll(vector);
+            ChillRows.Roll(scalar);
+            Assert.That(Drain(vector), Is.EqualTo(Drain(scalar)), $"records, round {round}");
+            ChillRules.Visit(vector);
+            ChillRules.Visit(scalar);
+            Assert.That(Drain(vector), Is.EqualTo(Drain(scalar)), $"row order, round {round}");
+            for (int i = 0; i < count; i++)
+            {
+                Assert.That((a[i].Has<ChillPace>(), a[i].Has<ChillNumb>(), a[i].Has<Aegis>()), Is.EqualTo((b[i].Has<ChillPace>(), b[i].Has<ChillNumb>(), b[i].Has<Aegis>())));
+                Assert.That(a[i].Read<ChillZone>(), Is.EqualTo(b[i].Read<ChillZone>()));
+                if (a[i].Has<Aegis>()) Assert.That(a[i].Get<Aegis>(), Is.EqualTo(b[i].Get<Aegis>()));
+                bool frozen = a[i].TryGet<ChillTimer>(out var x);
+                Assert.That(frozen, Is.EqualTo(b[i].TryGet<ChillTimer>(out var y)));
+                if (frozen) Assert.That(x, Is.EqualTo(y));
+            }
+        }
+    }
+
+    [Test]
+    public void AllocatesNothingOnceWarm()
+    {
+        var (world, _) = Rows(2_000);
+        using var __ = world;
+        void Round(int round)
+        {
+            world.GetSingleton<ChillRound>().Value = round;
+            ChillRules.Freeze(world);
+            ChillRules.Thaw(world);
+            ChillRules.Move(world);
+            ChillRules.Roll(world);
+            world.GetSingleton<Emitted<ChillSeen>>().Items.Clear();
+        }
+        for (int i = 0; i < 96; i++) Round(i % 24);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 48; i++) Round(i % 24);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+}

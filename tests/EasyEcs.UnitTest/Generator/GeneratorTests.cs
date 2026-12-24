@@ -350,8 +350,13 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(e.Id, f.V, (byte)1)); } public record struct Hit(EntityId Who, float By, byte Kind);", false)] // mixed sizes
     [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(e.Id, f.V, f.V, f.V)); } public record struct Hit(EntityId Who, float A, float B, float C);", false)] // five lanes
     [TestCase("[ForEach] static void A(in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(null, f.V)); } public record struct Hit(string Who, float A);", false)] // a reference
-    [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V <= 0) e.SetH(f.V); }", false)]      // a value per row
-    [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.Set(new H()); else e.Remove<D>(); }", false)] // two changes
+    [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V <= 0) e.SetH(f.V); }", false)]      // a value per row: only on request
+    [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.Set(new H()); else e.Remove<D>(); }", false)] // two changes under two conditions, as above
+    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, in F f) { if (f.V <= 0) e.SetH(f.V); }", true)] // the method runs again on the rows it marked
+    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, in F f) { if (f.V < 0) e.Set(new H()); else e.Remove<D>(); }", true)]
+    [TestCase("[ForEach] static void A(Entity e, ref F f) { f.V--; if (f.V <= 0) e.SetH(f.V); }", false)] // it writes: running it again would write twice
+    [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) { e.Set(new H()); e.Remove<D>(); } }", true)] // two changes of the same rows
+    [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) { e.Remove<D>(); e.Destroy(); } }", false)] // the destroy alone does it
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.RemoveF(); }", true)]         // the component it takes, last
     [TestCase("[ForEach] static void A(Entity e, ref F f) { if (--f.V <= 0) e.RemoveF(); }", true)]     // a timer: -- as a value
     [TestCase("[ForEach] static void A(Entity e, ref F f) { if (f.V < 0) e.RemoveF(); f.V++; }", false)] // ... used after the change
@@ -574,8 +579,8 @@ public class GeneratorTests
     }
 
     [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref F f) => f.V = e.Id.Index;", "it uses the Entity in 'e.Id.Index': a vector loop takes the entity's id in a record and its own Set, Remove, Disable, Enable or Destroy; read components as parameters (a tag as [With<T>] / [Without<T>], or a Maybe<T>)")]
-    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, in F f) { if (f.V <= 0) e.SetH(f.V); }", "'e.SetH(f.V)' sets H to a value that differs per row: a vector loop gives the rows it marks one value; set the tag here and the value in a [ForEach] method over the tag")]
-    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, in F f) { if (f.V < 0) e.Set(new H()); else e.Remove<D>(); }", "it makes two structural changes ('e.Set(new H())' and 'e.Remove<D>()'): a vector loop applies one; split the method into one [ForEach] method per change")]
+    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref F f) { f.V--; if (f.V <= 0) e.SetH(f.V); }", "'e.SetH(f.V)' sets H to a value that differs per row: a vector loop gives the rows it marks one value; set the tag here and the value in a [ForEach] method over the tag")]
+    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref F f) { f.V--; if (f.V < 0) e.Set(new H()); else e.Remove<D>(); }", "it makes two structural changes under different conditions ('e.Set(new H())' and 'e.Remove<D>()'): a vector loop gives the rows it marks the same changes; split the method into one [ForEach] method per condition")]
     [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref F f) => f.V += e.Read<H>().V;", "it uses the Entity in 'e.Read<H>()': a vector loop takes the entity's id in a record and its own Set, Remove, Disable, Enable or Destroy; read components as parameters (a tag as [With<T>] / [Without<T>], or a Maybe<T>)")]
     [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref F f) { if (e.Has<H>()) f.V++; }", "it uses the Entity in 'e.Has<H>()': a vector loop takes the entity's id in a record and its own Set, Remove, Disable, Enable or Destroy; read components as parameters (a tag as [With<T>] / [Without<T>], or a Maybe<T>)")]
     [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref F f) { if (f.V < 0) e.RemoveF(); f.V++; }", "it changes F, which it also takes as 'f', and uses 'f' after the change ('f.V'): the change would be seen at once by the method and after the pass by a vector loop; change it last, or in a [ForEach] method of its own")]
