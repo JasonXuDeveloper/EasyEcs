@@ -27,6 +27,16 @@ that greets new players needs to tell them apart: a **`Spawned` tag** marks them
 
 ## How to use it [#how-to-use-it]
 
+### Which to use [#which-form]
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Run code exactly once before a destroyed entity goes | a [cleanup component](#cleanup-components) | The destroy log gives ids only, after the values are gone |
+| Tell many readers which entities went | the [destroy log](#cleanup-or-destroy-log) | A cleanup component has one release path |
+| Pause one component and keep its value | [`Disable<T>()`](#disable-a-component) | `Remove` loses the value |
+| Switch a whole entity off | a [tag and `Without<T>`](#disable-an-entity) | Disabling every component one by one touches each |
+| Tell a new entity from a written one | a [`Spawned` tag](#spawned-tag) | `[Changed<T>]` sees both |
+
 ### Cleanup components [#cleanup-components]
 
 `Destroy` on an entity that holds an `ICleanupComponent` does not free it: it retires it. It loses every other
@@ -369,6 +379,12 @@ and enabled in bulk and one by one (`BulkBenchmark`):
 | Expecting `[Changed<T>]` to tell new from written | Both are writes | Use a `Spawned` tag |
 | A cleanup component only to tell clients an entity went | Every entity `Destroy` reaches is retired and waits for a system, and only one reader sees it | The [destroy log](/en/docs/guide/changes/change-tracking#destroy-log): many readers, ids only |
 | Expecting the destroy log to hold a retired entity's values | It holds ids only, and logs the entity when it is freed | A cleanup component reads the values first |
+
+## Best practices [#best-practices]
+
+- Give each outside resource one cleanup component and one release system, and filter the acquiring system with `Without<Retired>`.
+- Prefer a tag that systems name over hidden state: the reader of a system sees what it skips.
+- Use `Disable<T>()` for values you want back, `Remove` for values you do not.
 
 ## Related [#related]
 
