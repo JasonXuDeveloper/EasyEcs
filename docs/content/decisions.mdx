@@ -150,6 +150,12 @@ after the change on the machine of the time; they are history, not the current r
 | [D140](#d140-pair-ties) | Pairs run in row order; a nearest search breaks ties by entity index |
 | [D141](#d141-drain-entity-method-parallel-for) | `[Drain]`, `[EntityMethod]` and `world.ParallelFor` |
 | [D142](#d142-folders-by-concern) | Source folders by concern, in the name the guide uses |
+| [D143](#d143-declarations-not-added) | Declarations not added: what the code shows stays written |
+| [D144](#d144-reference-names) | Names come from the design the feature follows |
+| [D145](#d145-not-added-scheduling) | Not added: a timer wheel, NUMA and hybrid-core placement, batch probes |
+| [D146](#d146-wide-arm64) | Wide components have an ARM64 form, table lookups |
+| [D147](#d147-prefetching) | Prefetching, behind a cache-size gate per form |
+| [D148](#d148-inlined-kernels) | A vector loop takes the method as written: its calls, switches and draws |
 | [D154](#d154-pair-pass-costs) | Symmetric pairs run once; the pair pass pays for the rows it visits |
 | [D156](#d156-tile-steps) | The generator owns a tile's second buffer, and lets settled tiles sleep |
 | [D157](#d157-gauss-seidel) | `[GaussSeidel]` relaxes a field in place, tiles color by color |
@@ -3975,6 +3981,129 @@ docs to-dos and the owner's ledger.
     What is planned, and what was dropped.
   </Card>
 </Cards>
+
+## D143. Declarations not added: what the code shows stays written [#d143-declarations-not-added]
+
+**Decision.** None of these is inferred or added.
+
+| Not added | Why |
+| --- | --- |
+| `ITracked` inferred from code that reads changes | Tracking costs a tick column and a stamp per write. It must show on the type, not follow from distant code. |
+| `Mut<T>` inferred from a `ref` written on some rows | EECS053 reports it with a fix; inferring would change when rows are stamped. |
+| `[Consume]` inferred from a method that destroys every row | EECS084 reports it with a fix; the bulk destroy moves the moment the entities disappear. |
+| `[With<A, B>]`, `[Without<A, B>]` | 17 of 358 methods combined two or more, and stacked attributes read clearly. `[WithAny]` means "any of", so it takes the set ([D116](#d116-with-any-group-by-member)). |
+| `[IndexKey(Unique = true)]` for `[UniqueKey]` | A unique key changes the write path and the lookup API: a different declaration, not a flag. |
+| A `Phase` assigned to systems sharing an `[UpdateInterval]` | It would silently move the tick each system runs on, which orderings rely on. |
+| `ISystemGroupWithAny` | Nothing needed it. |
+| A `Scan<T>` parameter (prefix sums) | Nothing computes a running total over rows; `Emit<T>` already compacts rows in order. |
+| An `Element<T>` parameter for buffers | A loop over the buffer says the same and becomes the same vector loop ([D132](#d132-element-loops)). |
+
+**Why.** Inference is added where it changes nothing but the speed. Where it would change cost, timing or meaning, the
+declaration stays, and a rule points to it.
+
+## D144. Names come from the design the feature follows [#d144-reference-names]
+
+**Decision.** Where a feature borrows an idea, it takes the term of the field it borrows from:
+
+| Name | Was | Source |
+| --- | --- | --- |
+| `ChunkSize`, `MaxChunkSize` | `ChunkRows`, `ParallelChunkRows` | OpenMP's `schedule(static, chunk_size)` |
+| `IDirectMapped<TKey>` | `IDirectIndexed<TKey>` | a direct-mapped cache |
+| `Lanes.Selection` | `RowNumbers` | a selection vector (DuckDB, Vectorwise) |
+| `Lanes.Ballot` | `Bits` | CUDA's `__ballot_sync` |
+| `TileStencil`, `TileBoundary.Border` | `TileReads`, `Fill` | stencil codes; a Dirichlet boundary |
+| `ColdStart`, `Ground<TTile>`, `TileColumns` | `Restart`, `Columns<TTile>`, `TileColumnWalk` | a cold start; the ground of a chunk |
+| `Emitted<T>.Drain` | `Consume` | draining a queue |
+
+Kept against the same review: `World.ForEachCollected` (the collected form of a `[ForEach]` method, the one `ForEach*`
+that runs outside a pass), the generated `{Owner}ForEach` (it is a pass over rows) and `CopyEntities<TTag>` (the tag
+names the rows copied, not a filter). Of all the old names, only `World.ParallelChunkRows` was ever released: it is the
+one with a migration entry and a code fix.
+
+**Why.** A reader who knows the source finds the feature under its usual name, and one who does not can look it up.
+
+## D145. Not added: a timer wheel, NUMA and hybrid-core placement, batch probes [#d145-not-added-scheduling]
+
+**Decision.** None of the three.
+
+- **A timer wheel** for waiting entities (`TimerWheelBenchmark`, 100,000 waiting, 1 % waking a tick): 1.18-1.26 times
+  the generated vector scan (21 µs a tick), 3.6-3.9 times with a tag. It only beats a scan row by row (3 times). It
+  would pay for waits a vector loop cannot take, or with far fewer wakes per waiting entity. Where a timer is one
+  comparison, store the deadline and read it (`clock.Tick < cooldown.Until`): no row is written per tick.
+- **NUMA placement and hybrid cores** (first-touch columns, a world per node, pinned helpers, checks of P and E cores):
+  node placement needs dedicated threads, which [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)
+  declined, and measured chunks already give slower threads fewer chunks ([D130](#d130-measured-chunks)). A two-socket
+  or hybrid machine showing a loss that placement removes would change it.
+- **Batch probes of an index** (vectorized probing with refill): 1.25-1.63 times slower than one key at a time at 16M
+  keys (a gather waits for its slowest lane). Prefetching keys ahead is the form that pays
+  ([D147](#d147-prefetching)), and it lives in generated code.
+
+## D146. Wide components have an ARM64 form, table lookups [#d146-wide-arm64]
+
+**Decision.** A wide component (up to 16 words a row, read field by field) has two vector forms: AVX-512's permutes, and
+NEON's 128-bit table lookups on ARM64 (one `TBL` per field over the registers holding four rows' words, one `TBX` per
+written vector). Each is emitted only where its own cost gate says it pays; EECS055 reports a reason only when neither
+does, and the schedule line says which widths were emitted.
+
+**Why.** Without it every wide component ran row by row on ARM64 servers.
+
+**Numbers** (`KernelBenchmark.Steer*` and `Glide*`, an Apple M4, 0 B): Steer 2.07 and 1.55 times faster than rows at
+1,000 and 100,000 entities, Glide 1.87 and 1.63 times.
+
+## D147. Prefetching, behind a cache-size gate per form [#d147-prefetching]
+
+**Decision.** A pass that reads other entities at keys or ids it already holds (an `in` component's field, an `in`
+buffer's elements) prefetches the targets of later rows in two stages: the record of row i + 2k, then the component row
+of row i + k, whose address is known once its record is in cache. It covers `lookup[id]` and `Has`, index probes by
+key, parallel passes, walks two methods share, lambda passes, and `World.DestroyEntities`' id list. Each form has its
+own gate, read once per process:
+
+| Form | Prefetches once its memory is past |
+| --- | --- |
+| Row-by-row chases (parallel, fused, buffer, lambda too), `DestroyEntities` | one core's L2 |
+| Index probes, chases inside a vector loop | the last-level cache |
+
+On x86 it is `PREFETCHT0`; on ARM64 it is SVE's prefetch where the machine has SVE, and nothing otherwise. An unknown L2
+uses the last-level gate, an unknown cache means off. There is nothing to write.
+
+**Why.** Past the cache every random read misses, and the next ids are already known. Inside the cache a prefetch only
+costs (1.4-1.9 times at 1,000 entities), so the gate keeps the plain loop there.
+
+**Numbers** (2.10 GHz VM, AVX-512, two rounds, 0 B; its last-level cache is 260 MiB, so only the 16M-entity worlds pass
+it, and a run on a machine with a common 32 MiB cache is what would move these gates): at 16M entities chases
+1.27-1.43 times faster, index probes 1.36-1.48, buffer chases 1.43, fused walks 1.75, parallel chases 1.5-1.6,
+destroying 1.3; between the L2 and the last level, row chases 1.20-1.36, fused walks 1.44-2.0.
+
+**Considered.**
+- **One gate for every form:** probes and vector loops are slower forced on between the L2 and the last level.
+- **A fixed record count** (machine-dependent) and **the GC's configured cache budget** (not a contract).
+- **A third stage for a key many entities share** (2.4 times slower); distances from 2 to 64 rows (8 and 16 best).
+- **ARM64 without SVE:** loads issued ahead were 1.7-7 times slower, measured on x86 and on an Apple M4.
+
+## D148. A vector loop takes the method as written: its calls, switches and draws [#d148-inlined-kernels]
+
+**Decision.**
+- **Your own helpers are inlined** before translation: static, extension and C# 14 extension members, struct instance
+  members (writing `this` included), local functions, `ref` / `out` arguments and early returns, up to 8 deep, when the
+  source is in the compilation. A virtual, interface, delegate, recursive or other-assembly call, or a callee holding a
+  loop, a lambda, `try` or `stackalloc`, stays a call, and EECS055 names it. Lambda passes do not inline.
+- **Switches and patterns are lane masks.** A switch expression is first match wins; a row no arm matches goes to the
+  method, which throws as written. A switch statement runs each section under the lanes its labels take.
+- **`EntityRandom` draws stay vectorized** for the row's own entity and a constant stream, bit for bit with the scalar
+  draw.
+- **A stage that throws becomes a reason.** Each stage that reads a method body turns its own exception into "the
+  generator failed to ..." and the plain form, and the analyzer calls the same function.
+
+**Why.** Users should not avoid helpers, switches or random draws to get a vector loop. One throwing generator stage
+drops every file it generates, so the project fails with hundreds of errors in user code.
+
+**Numbers.** A method calling helpers runs as the same code written inline (`KernelBenchmark.StepHelpers` equals
+`StepGenerated`; a `Slices` thinking pass 4.5-4.8 times faster). The IDE's cost of editing a method body about halved
+(417 → 214 ms, 57 → 28 MB) with the callees read once per compilation.
+
+**Considered.** A rewritten copy of the compilation per method (80 ms and 19 MB more per keystroke for 40 view
+methods); inlining in the declaration model (reruns on every keystroke); a code fix that moves a call into its own
+statement (it can change what the method does).
 
 ## D154. Symmetric pairs run once; the pair pass pays for the rows it visits [#d154-pair-pass-costs]
 
