@@ -177,8 +177,7 @@ public ref struct CensusSystem
 ```
 
 更新之后，`world.Census.Alive` 就是总数。方法里不要读 `census.Value`：它只是这一块的部分
-（[EECS128](/zh/docs/guide/help/analyzer#eecs128)）；在它之后运行的系统里读单例组件。要用字段，不要用位置记录的属性：位置记录的求和能工作，
-但方法不会向量化。
+（[EECS128](/zh/docs/guide/help/analyzer#eecs128)）；在它之后运行的系统里读单例组件。
 
 做归约的遍历，结果与线程数和运行次数无关：块的边界只由行数和行大小决定。浮点求和与同一方法作为一整块运行的结果不是逐位相同。
 线程和块大小见[并行](/zh/docs/guide/performance/threading#reductions)。

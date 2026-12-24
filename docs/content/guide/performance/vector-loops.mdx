@@ -140,7 +140,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums | Yes |
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
-| A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. It needs fields, not the properties of a positional `record struct`; a float sum needs `FloatMode.Fast` |
+| A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. A float sum needs `FloatMode.Fast` |
 | [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast` |
 | `Entity` | Yes, for the changes and records below |
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order |
@@ -442,7 +442,6 @@ ship on; the [performance page](/en/docs/performance) shows how the numbers on t
 | Mistake | What happens | Caught by |
 | --- | --- | --- |
 | A `bool` flag beside the number the loop computes | One row at a time | [EECS055](/en/docs/guide/help/analyzer#eecs055) |
-| `ref` to a positional `record struct` singleton used as a running total | One row at a time (`totals.Count` is a property, not a field) | EECS055 |
 | `Vector3.Dot` and other horizontal sums | One row at a time: write the sum out | EECS055 |
 | A `float` sum without `FloatMode.Fast` | One row at a time | EECS055 |
 | A `Lookup<T>` read in a hot method | One row at a time, unless `SimdMode.Require` | EECS055 |

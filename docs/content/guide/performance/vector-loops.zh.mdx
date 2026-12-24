@@ -129,7 +129,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举 | 可以 |
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
-| 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。它要用字段，不能是位置参数 `record struct` 的属性；浮点求和需要 `FloatMode.Fast` |
+| 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。浮点求和需要 `FloatMode.Fast` |
 | [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | `[Sum]`、`[Min]`、`[Max]` 字段可以。`[Product]`、`[All]`、`[Any]` 逐行运行；浮点求和需要 `FloatMode.Fast` |
 | `Entity` | 可以，用于下面的结构变更和记录 |
 | `Emit<T>` | 可以：通过条件的行按行顺序收集记录 |
@@ -412,7 +412,6 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | 错误 | 结果 | 由谁发现 |
 | --- | --- | --- |
 | 参与计算的数值旁边放 `bool` 标志 | 逐行运行 | [EECS055](/zh/docs/guide/help/analyzer#eecs055) |
-| 用位置参数 `record struct` 单例的 `ref` 做累计 | 逐行运行（`totals.Count` 是属性，不是字段） | EECS055 |
 | `Vector3.Dot` 等水平求和 | 逐行运行：把求和写出来 | EECS055 |
 | 浮点求和没有 `FloatMode.Fast` | 逐行运行 | EECS055 |
 | 热点方法里读 `Lookup<T>` | 逐行运行，除非 `SimdMode.Require` | EECS055 |
