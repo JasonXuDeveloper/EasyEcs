@@ -23,7 +23,7 @@ public class EntityRandomBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
-        _world.CreateEntities(new Entity[Entities], new Roll(0));
+        _world.CreateEntities(Entities, new Roll(0));
         _world.AddSingleton<EntityRandom>() = new EntityRandom(42);
     }
 

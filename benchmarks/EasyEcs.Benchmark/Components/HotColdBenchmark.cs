@@ -23,17 +23,16 @@ public class HotColdBenchmark
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
         var hot = new Mover(0, 1);
-        var ids = new Entity[Entities];
         switch (Size, Split)
         {
-            case (16, false): _world.CreateEntities(ids, new Body16 { VX = 1 }); _world.AddSystem<Move16>(); break;
-            case (32, false): _world.CreateEntities(ids, new Body32 { VX = 1 }); _world.AddSystem<Move32>(); break;
-            case (64, false): _world.CreateEntities(ids, new Body64 { VX = 1 }); _world.AddSystem<Move64>(); break;
-            case (128, false): _world.CreateEntities(ids, new Body128 { VX = 1 }); _world.AddSystem<Move128>(); break;
-            case (16, true): _world.CreateEntities(ids, hot, new Cold8()); break;
-            case (32, true): _world.CreateEntities(ids, hot, new Cold24()); break;
-            case (64, true): _world.CreateEntities(ids, hot, new Cold56()); break;
-            case (128, true): _world.CreateEntities(ids, hot, new Cold120()); break;
+            case (16, false): _world.CreateEntities(Entities, new Body16 { VX = 1 }); _world.AddSystem<Move16>(); break;
+            case (32, false): _world.CreateEntities(Entities, new Body32 { VX = 1 }); _world.AddSystem<Move32>(); break;
+            case (64, false): _world.CreateEntities(Entities, new Body64 { VX = 1 }); _world.AddSystem<Move64>(); break;
+            case (128, false): _world.CreateEntities(Entities, new Body128 { VX = 1 }); _world.AddSystem<Move128>(); break;
+            case (16, true): _world.CreateEntities(Entities, hot, new Cold8()); break;
+            case (32, true): _world.CreateEntities(Entities, hot, new Cold24()); break;
+            case (64, true): _world.CreateEntities(Entities, hot, new Cold56()); break;
+            case (128, true): _world.CreateEntities(Entities, hot, new Cold120()); break;
         }
 
         if (Split) _world.AddSystem<MoveSplit>();

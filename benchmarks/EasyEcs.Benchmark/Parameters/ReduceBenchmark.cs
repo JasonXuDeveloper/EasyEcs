@@ -68,8 +68,7 @@ public partial class ReduceBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
-        var entities = new Entity[Entities];
-        _world.CreateEntities(entities, new Score(0), new Spot(0, 0));
+        _world.CreateEntities(Entities, new Score(0), new Spot(0, 0));
         var random = new Random(3);
         s_scores = new int[Entities];
         s_weights = new float[Entities];

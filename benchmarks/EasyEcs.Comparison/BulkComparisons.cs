@@ -62,7 +62,7 @@ public class BulkChangeComparison
     public void SetupEasyEcs()
     {
         _world = new EasyEcs.World(new WorldOptions { InitialEntityCapacity = Fighters });
-        _world.CreateEntities(new EasyEcs.Entity[Fighters], new Vitals(100));
+        _world.CreateEntities(Fighters, new Vitals(100));
         Check(() => EasyEcs_SetAllRemoveAll(), () => _world.Count<Stunned>(), () => _world.Count<Vitals>());
     }
 
@@ -182,7 +182,7 @@ public class BulkSpawnComparison
     public void SetupEasyEcs()
     {
         _world = new EasyEcs.World(new WorldOptions { InitialEntityCapacity = Fighters + Shots });
-        _world.CreateEntities(new EasyEcs.Entity[Fighters], new Vitals(100));
+        _world.CreateEntities(Fighters, new Vitals(100));
         Check(() => EasyEcs_CreateAndDestroyAll(), () => _world.EntityCount);
     }
 
@@ -295,7 +295,7 @@ public record struct DCold3(int Value);
 /// (<c>Bulk</c>).
 /// <list type="bullet">
 /// <item>EasyEcs: <c>CreateEntity(values)</c> per entity, after <c>EnsureCapacity&lt;T1..Tn&gt;(count)</c> when reserved;
-/// bulk: <c>CreateEntities(new Entity[count], values)</c> (the handle array is part of the cost).</item>
+/// bulk: <c>CreateEntities(count, values)</c> (the handle array is part of the cost).</item>
 /// <item>Friflo: <c>archetype.CreateEntity()</c> per entity (default values, as the external suite writes it), after
 /// <c>store.Reserve</c> and <c>archetype.Reserve</c> when reserved; no bulk create.</item>
 /// <item>Arch: <c>Create(values)</c> per entity, after <c>EnsureCapacity(signature, count)</c> when reserved (its bulk
