@@ -190,9 +190,7 @@ public ref struct CensusSystem
 ```
 
 After the update, `world.Census.Alive` holds the total. Never read `census.Value` inside the method: it is only this
-chunk's part ([EECS128](/en/docs/guide/help/analyzer#eecs128)). Read the singleton in a system that runs after it. Use
-fields, not the properties of a positional record: the sums of a positional record work, but the method is not
-vectorized.
+chunk's part ([EECS128](/en/docs/guide/help/analyzer#eecs128)). Read the singleton in a system that runs after it.
 
 The result of a pass that reduces does not depend on the number of threads or the run: the chunks begin where the row
 count and row size say. For floating-point sums it is not bit for bit the result of the same method run as one chunk.
