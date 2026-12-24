@@ -88,12 +88,13 @@ goblin.Destroy();
 ```csharp
 var wave = new Entity[500];
 world.CreateEntities(wave, new Position(0, 0), new Health(100));   // 每个实体同样的值，句柄写进 wave
+world.CreateEntities(500, new Position(0, 0));                     // 传数量：同样的一波，不写句柄
 int cleared = world.DestroyAll<Health, Dead>();                    // 所有带 Health 的死亡实体
 ```
 
 反复生成的同类实体（某种 NPC、某种子弹）最好定义成[预制体](/zh/docs/guide/basics/prefabs)：`world.Instantiate(prefab)` 生成一个，
 `entity.Clone()` 复制一个活着的实体。`world.Instantiate(prefab, new Position(x, y))` 在生成时再带上 1 到 9 个组件，替换
-预制体里的同类组件或者新加进去，只拷贝一次行；批量版本 `Instantiate(prefab, span, …)` 给一整波实体相同的值
+预制体里的同类组件或者新加进去，只拷贝一次行；批量版本 `Instantiate(prefab, span, …)` 和 `Instantiate(prefab, count, …)` 给一整波实体相同的值
 （[预制体](/zh/docs/guide/basics/prefabs#instantiate-with-values)）。
 
 World 能统计和列出它的实体：
@@ -381,7 +382,7 @@ id 不再指向任何实体：World 说它已经不存活。
 | 先 `CreateEntity()`，再逐个 `Set` | `CreateEntity(a, b, c)`、`Instantiate(prefab)`，或 `Instantiate(prefab, a, b)` | 一次放置，而不是每个组件搬一次行 |
 | 对很少变化的被追踪值调 `SetX(…)` | `SetXIfChanged(…)` | 值相同就不打 tick：`[Changed<T>]` 读取方会跳过它 |
 | `Set(a)` 后再 `Set(b)` | `Set(a, b)`、`Remove<A, B>()` | 写法更简洁，性能相同 |
-| 循环调用 `CreateEntity` / `Destroy` | `CreateEntities(span, …)`、`DestroyAll<T>(filter)`（[EECS031](/zh/docs/guide/help/analyzer#eecs031)） | 每波只过一次结构闸门 |
+| 循环调用 `CreateEntity` / `Destroy` | `CreateEntities(数量或 span, …)`、`DestroyAll<T>(filter)`（[EECS031](/zh/docs/guide/help/analyzer#eecs031)） | 每波只过一次结构闸门 |
 | 用 `Get<T>()` 读被追踪的组件 | `Read<T>()`、生成的属性、`TryGet<T>()` | `ref` 访问会把这一行记成已写入 |
 | 先 `Has<T>()` 再 `Get<T>()` | `TryGetRef<T>(out found)` | 只查一次 |
 | 每个请求几次 `Get` / `TryGetRef` 再加一次 `Has<Dead>()` | 用 `static readonly` 过滤条件调 [`entity.Run`](/zh/docs/guide/basics/queries#run-on-one-entity) | 所有组件只查一次；ref 跨结构变更依然有效 |

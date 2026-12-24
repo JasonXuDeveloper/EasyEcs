@@ -408,10 +408,10 @@ Entity holder = world.AccountIndex.Get(42);        // 就是它；再来一个 A
 | `new Prefab().SetX(…)…` / `new Prefab(basePrefab)` | 不属于任何 World 的配方，或者某个配方的变体 |
 | `prefab.AddMember()` / `prefab.Id` | 一起实例化的一组实体；`Id` 在链接里代表某个成员 |
 | `prefab.SetBuffer(items)` | 每个实例各拿一份拷贝的 `DynamicBuffer<T>` |
-| `world.Instantiate(prefab)` / `Instantiate(prefab, span)` | 一个实体，或者一次遍历刷出一整波 |
-| `world.Instantiate(prefab, a, b, …)` / `Instantiate(prefab, span, a, b, …)` | 同上，外加最多 9 个自己的组件，覆盖或补充预制体里的值：只拷贝一次行 |
+| `world.Instantiate(prefab)` / `Instantiate(prefab, span)` / `Instantiate(prefab, count)` | 一个实体，或者一次遍历刷出一整波 |
+| `world.Instantiate(prefab, a, b, …)` / `Instantiate(prefab, span 或 count, a, b, …)` | 同上，外加最多 9 个自己的组件，覆盖或补充预制体里的值：只拷贝一次行 |
 | `prefab.SetAbsent<T>()` | 给 `T` 留一列但不带这个组件：之后给实例加上 `T` 只翻一个存在位，行不搬（[SetAbsent](/zh/docs/guide/basics/prefabs#set-absent)） |
-| `world.CreateEntities(span, a, b, …)` | 一波取值相同的实体 |
+| `world.CreateEntities(span, a, b, …)` / `CreateEntities(count, a, b, …)` | 一波取值相同的实体；传数量时不写句柄 |
 | `world.DestroyAll<T…>(filter)` | 销毁所有匹配的实体，返回数量 |
 | `world.CollectIds<T1..Tn>(span, filter)` | 按查询顺序把前几个匹配实体的 id 写进 `span`，写满为止；返回数量（[有上限的一批](/zh/docs/guide/basics/queries#collect-ids)） |
 | `world.DestroyEntities(ids)` | 一次销毁一组 id，返回数量 |
@@ -420,8 +420,7 @@ Entity holder = world.AccountIndex.Get(42);        // 就是它；再来一个 A
 
 ```csharp
 var goblin = new Prefab().SetPosition(0, 0).SetHealth(30);
-var wave = new Entity[100];
-world.Instantiate(goblin, wave);
+world.Instantiate(goblin, 100);
 var scout = world.Instantiate(goblin, new Velocity(2, 0));   // 预制体的值，再加上自己的
 world.SetAll(new Velocity(0, 0), QueryFilter.Create().With<Health>());
 world.DestroyAll<Dead>();

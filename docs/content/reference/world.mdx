@@ -272,7 +272,37 @@ One overload per number of components, 1 to 9 (generated from one template); thi
 
 Create `entities.Length` entities with 2 components (the same values for each), placed directly in their final archetype, and write their handles to `entities`. One pass through the structural gate and at most one table growth: O(count × 2). Owner thread only (see docs/content/guide/performance/threading.md).
 
-**Complexity** ([API table](/en/docs/api)): O(count × n) amortized
+**Complexity** ([API table](/en/docs/api)):
+
+- `world.CreateEntities(Span<Entity> entities, in T1 … in Tn)`: O(count × n) amortized
+- `world.CreateEntities(int count, in T1 … in Tn)`: O(count × n) amortized
+
+### `CreateEntities` [#createentities-2]
+
+```csharp
+public void CreateEntities<T1>(int count, in T1 c1) where T1 : struct, IComponent;
+public void CreateEntities<T1, T2>(int count, in T1 c1, in T2 c2) where T1 : struct, IComponent where T2 : struct, IComponent;
+public void CreateEntities<T1, T2, T3>(int count, in T1 c1, in T2 c2, in T3 c3) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6, T7>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6, T7, T8>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6, T7, T8, T9>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8, in T9 c9) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent where T9 : struct, IComponent;
+```
+
+One overload per number of components, 1 to 9 (generated from one template); this is the text of the two-component one.
+
+[`World.CreateEntities`](/en/docs/reference/world#createentities) for `count` entities whose handles nobody reads: no span to fill. O(count × 2). Owner thread only (see docs/content/guide/performance/threading.md).
+
+**Exceptions**
+
+- `ArgumentOutOfRangeException`: `count` is negative; nothing is changed.
+
+**Complexity** ([API table](/en/docs/api)):
+
+- `world.CreateEntities(Span<Entity> entities, in T1 … in Tn)`: O(count × n) amortized
+- `world.CreateEntities(int count, in T1 … in Tn)`: O(count × n) amortized
 
 ### `CreateEntity` [#createentity]
 
@@ -824,8 +854,10 @@ Create an entity with a copy of every component of `prefab`. Values are copied a
 
 - `world.Instantiate(prefab)`: O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`: O(count × c)
+- `world.Instantiate(prefab, int count)`: O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`: O(c + n) amortized
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`: O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`: O(count × (c + n))
 
 ### `Instantiate` [#instantiate-2]
 
@@ -839,10 +871,33 @@ public void Instantiate(Prefab prefab, Span<Entity> entities);
 
 - `world.Instantiate(prefab)`: O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`: O(count × c)
+- `world.Instantiate(prefab, int count)`: O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`: O(c + n) amortized
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`: O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`: O(count × (c + n))
 
 ### `Instantiate` [#instantiate-3]
+
+```csharp
+public void Instantiate(Prefab prefab, int count);
+```
+
+[`World.Instantiate`](/en/docs/reference/world#instantiate-2) for `count` copies of `prefab` whose handles nobody reads: no span to fill. One pass through the structural gate and at most one table growth. O(count × components), allocation-free once the table and the entity storage have room. Owner thread only.
+
+**Exceptions**
+
+- `ArgumentOutOfRangeException`: `count` is negative; nothing is changed.
+
+**Complexity** ([API table](/en/docs/api)):
+
+- `world.Instantiate(prefab)`: O(c)
+- `world.Instantiate(prefab, Span<Entity> entities)`: O(count × c)
+- `world.Instantiate(prefab, int count)`: O(count × c)
+- `world.Instantiate(prefab, in T1 … in Tn)`: O(c + n) amortized
+- `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`: O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`: O(count × (c + n))
+
+### `Instantiate` [#instantiate-4]
 
 ```csharp
 public Entity Instantiate<T1>(Prefab prefab, in T1 c1) where T1 : struct, IComponent;
@@ -864,10 +919,12 @@ One overload per number of components, 1 to 9 (generated from one template); thi
 
 - `world.Instantiate(prefab)`: O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`: O(count × c)
+- `world.Instantiate(prefab, int count)`: O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`: O(c + n) amortized
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`: O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`: O(count × (c + n))
 
-### `Instantiate` [#instantiate-4]
+### `Instantiate` [#instantiate-5]
 
 ```csharp
 public void Instantiate<T1>(Prefab prefab, Span<Entity> entities, in T1 c1) where T1 : struct, IComponent;
@@ -889,8 +946,41 @@ One overload per number of components, 1 to 9 (generated from one template); thi
 
 - `world.Instantiate(prefab)`: O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`: O(count × c)
+- `world.Instantiate(prefab, int count)`: O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`: O(c + n) amortized
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`: O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`: O(count × (c + n))
+
+### `Instantiate` [#instantiate-6]
+
+```csharp
+public void Instantiate<T1>(Prefab prefab, int count, in T1 c1) where T1 : struct, IComponent;
+public void Instantiate<T1, T2>(Prefab prefab, int count, in T1 c1, in T2 c2) where T1 : struct, IComponent where T2 : struct, IComponent;
+public void Instantiate<T1, T2, T3>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6, T7>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6, T7, T8>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6, T7, T8, T9>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8, in T9 c9) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent where T9 : struct, IComponent;
+```
+
+One overload per number of components, 1 to 9 (generated from one template); this is the text of the two-component one.
+
+[`World.Instantiate`](/en/docs/reference/world#instantiate-3) with 2 components given as well (the same values for each entity): `count` entities whose handles nobody reads, placed directly in their final table. One pass through the structural gate and at most one table growth: O(count × components). Owner thread only.
+
+**Exceptions**
+
+- `ArgumentOutOfRangeException`: `count` is negative; nothing is changed.
+
+**Complexity** ([API table](/en/docs/api)):
+
+- `world.Instantiate(prefab)`: O(c)
+- `world.Instantiate(prefab, Span<Entity> entities)`: O(count × c)
+- `world.Instantiate(prefab, int count)`: O(count × c)
+- `world.Instantiate(prefab, in T1 … in Tn)`: O(c + n) amortized
+- `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`: O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`: O(count × (c + n))
 
 ### `IsAlive` [#isalive]
 

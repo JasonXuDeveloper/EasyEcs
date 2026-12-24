@@ -130,11 +130,10 @@ for (int i = 0; i < 100_000; i++)
     world.CreateEntity(new Position(i, 0), new Velocity(1, 0), new Health(100));
 ```
 
-初始值都一样的实体，也可以一次调用全部创建：表的大小直接按 span 定，句柄也写进这个 span：
+初始值都一样的实体，也可以一次调用全部创建：表一次扩到位（把数量换成 span，就能拿到句柄）：
 
 ```csharp
-var garrison = new Entity[100_000];
-world.CreateEntities(garrison, new Position(0, 0), new Velocity(0, 0), new Health(100));
+world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health(100));
 ```
 
 只有 World 第一次装满时才要付扩容的钱。空间已经够的 World，创建和销毁都是全速：见[单项操作](/zh/docs/comparison#operations)里的
@@ -403,9 +402,8 @@ private static readonly Prefab Goblin = new Prefab().SetPosition(0, 0).SetHealth
 ```
 
 ```csharp
-var wave = new Entity[1_000];
-world.CreateEntities(wave, new Position(0, 0), new Velocity(1, 0));   // 只过一次结构闸门
-world.Instantiate(Goblin, wave);                                      // 一波预制体，同样如此
+world.CreateEntities(1_000, new Position(0, 0), new Velocity(1, 0));   // 只过一次结构闸门
+world.Instantiate(Goblin, 1_000);                                      // 一波预制体，同样如此
 int removed = world.DestroyAll<Dead>();                               // 所有死亡实体，一遍搞定
 int lifted = world.RemoveAll<Stunned>();                              // 解除所有眩晕，按整字处理行
 ```
