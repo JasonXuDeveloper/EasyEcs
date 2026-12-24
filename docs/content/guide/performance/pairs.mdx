@@ -1,0 +1,563 @@
+---
+title: Neighbor pairs and ordered tables
+seoTitle: "Neighbor search in a C# ECS: pair methods"
+description: "Run a rule for every two entities that are near each other: [Neighbor] pair methods, the cutoff test, writing both sides, rows sorted by position and [OrderBy]."
+icon: Radar
+---
+
+Units keep their distance, a turret picks the closest enemy, a player is told who is in sight: each of these is a rule
+about **two entities that are near each other**. A *pair method* is a `[ForEach]` method with a `[Neighbor]` parameter.
+You write what happens between one entity and one neighbor, starting with a distance test, and the generator writes the
+search: it keeps the rows sorted by position and compares each row only with rows close to it.
+
+Read first: [queries](/en/docs/guide/basics/queries) and [systems](/en/docs/guide/basics/systems).
+
+## When to use it [#when-to-use-it]
+
+<Callout type="idea" title="Use it for">
+  Rules between entities within a distance, run over many entities every update: separation and crowding, collisions,
+  sight and interest lists, nearest target, auras, pickups.
+</Callout>
+
+<Callout type="warn" title="Skip it for">
+  A question asked now and then from code that is not a pass over rows (a player's command, an admin tool): an index
+  answers it without keeping a table sorted. A value that lives in space rather than in entities (heat, terrain,
+  light): that is a grid. A rule that relates every entity to every other one, however far: there is no search to save.
+</Callout>
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Every entity to react to the entities within a distance | A pair method | A grid you keep by hand is more code, and each neighbor is a jump to another place in memory |
+| The entities of one named room, cell or zone, or an answer on demand | A [value index](/en/docs/guide/data/indexes-and-relations) keyed by it | A pair method runs as a pass over rows, and each pass looks at every neighbor row |
+| A field over space, each cell reading the cells around it | A [grid](/en/docs/guide/performance/grids) | Cells are not entities with positions: their neighbors are known without a search |
+| One other entity you already hold the id of (a target) | A [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) | Nothing to search for |
+| Rows in an order of your own (a rank, a deadline) | [`[OrderBy]`](#order-by) | A pair method only asks for an order by position |
+
+## Before you start: why the order of the rows matters [#before-you-start]
+
+The plain way to find neighbors is two nested loops: each row against every row. With 100 entities that is 10,000
+distance tests; with 10,000 entities it is 100,000,000, almost all of them between entities that are nowhere near each
+other. The cost grows with the square of the count.
+
+An ECS keeps rows in the order the entities arrived, so two neighbors on the map may be thousands of rows apart in
+memory. A pair method **sorts the rows by position** first. Then rows that are close in space are close in memory, and
+the table can be cut into small **clusters** of consecutive rows (8 rows, 4 on ARM64), each with a **box** around its
+positions. A cluster only has to look at the clusters whose boxes are within reach:
+
+```mermaid
+flowchart LR
+    subgraph T[One table, sorted by position]
+        direction TB
+        C0["cluster 0<br/>box: north-west"]
+        C1["cluster 1<br/>box: next to cluster 0"]
+        C2["cluster 2<br/>box: far south"]
+        C3["cluster 3<br/>box: next to cluster 2"]
+    end
+    C0 -->|near: compare| C1
+    C2 -->|near: compare| C3
+    C0 -.->|far: skip all 64 pairs| C2
+```
+
+The boxes cost one look per row; skipping a far box saves a whole block of tests. The rows of a cluster also sit next
+to each other in their columns, so one instruction can test eight of them against a neighbor.
+
+## How to use it [#how-to-use-it]
+
+### The first pair method [#first-pair-method]
+
+Count the neighbors of every entity:
+
+```csharp
+public record struct Crowding(int Count) : IComponent;
+
+[EcsSystem]
+public ref struct CrowdingSystem
+{
+    const float Radius = 2f;
+
+    [ForEach]
+    static void Reset(ref Crowding crowding) => crowding = default;
+
+    [ForEach]
+    static void Count(in Position me, ref Crowding crowding, [Neighbor] in Position other)
+    {
+        float dx = me.X - other.X, dy = me.Y - other.Y;
+        float distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Radius * Radius || distanceSquared == 0) return;
+        crowding.Count++;
+    }
+}
+```
+
+- `me` and `crowding` are the **row**: the entity the method runs for, as in any `[ForEach]` method.
+- `other` is the **neighbor**. `Count` runs once for every pair of a row and an entity with a `Position` within
+  `Radius`.
+- An entity is its own neighbor when it matches, so `distanceSquared == 0` skips it. That also skips another entity at
+  exactly the same spot; where that matters, compare entities instead ([below](#which-neighbors)).
+- The method runs once per pair, so `Crowding` adds up over them. Zero it first, in a method declared before the pair
+  method: methods of a system run in the order you declare them.
+
+Run it like any system (`world.AddSystem<CrowdingSystem>()`, then `world.Update()`).
+
+### The cutoff test [#cutoff]
+
+The first statement of the method (after the locals it needs) is the **cutoff**: a test that returns for pairs that are
+too far apart. The generator reads it to know how far to search. These forms work:
+
+- `if (distanceSquared >= r * r) return;` (or `>`), alone or `||` with other conditions;
+- `if (distanceSquared < r * r) { ... }` around the whole rest of the body;
+- the squared distance written as squared differences of one to three `float` fields (1, 2 or 3 axes), or as
+  `Vector2.DistanceSquared`, `Vector3.DistanceSquared` or `(a - b).LengthSquared()`;
+- the radius from a constant, a `static readonly` field, a singleton, a value you pass to the method, or an `in`
+  component of the row, so that each entity can see its own distance.
+
+The compared component is the same type on both sides, and the row takes it by `in`.
+
+Without a test it can read, the method still gives the right result, but **every pair runs**: every row against every
+neighbor. The analyzer says so ([EECS106](/en/docs/guide/help/analyzer#eecs106)):
+
+```csharp doccheck=expect-EECS106
+public record struct Crowding(int Count) : IComponent;
+
+public static class Slow
+{
+    [ForEach]
+    public static void Count(in Position me, ref Crowding crowding, [Neighbor] in Position other)
+    {
+        float dx = me.X - other.X, dy = me.Y - other.Y;
+        if (MathF.Sqrt(dx * dx + dy * dy) < 2f) crowding.Count++; // compare squares instead: dx * dx + dy * dy < 4f
+    }
+}
+```
+
+### Which neighbors, and who they are [#which-neighbors]
+
+The `[Neighbor]` components say which entities can be neighbors: they need all of them. Filters such as `[With<T>]`
+apply to the rows only, so "wolves look for sheep" is `[With<Wolf>]` for the rows and `[Neighbor] in Sheep _` for the
+neighbors. `[Neighbor] Entity` gives the neighbor's entity.
+
+The nearest sheep of every wolf:
+
+```csharp
+public struct Wolf : IComponent;
+public struct Sheep : IComponent;
+public record struct Prey(EntityId Id, float DistanceSquared) : IComponent;
+
+public static class Hunting
+{
+    const float Sight = 6f;
+
+    [ForEach]
+    public static void Forget(ref Prey prey) => prey = new Prey(default, float.PositiveInfinity);
+
+    [ForEach, With<Wolf>]
+    public static void Nearest(in Position position, ref Prey prey, [Neighbor] in Position other, [Neighbor] in Sheep _,
+        [Neighbor] Entity sheep)
+    {
+        float dx = position.X - other.X, dy = position.Y - other.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Sight * Sight || distanceSquared > prey.DistanceSquared
+            || distanceSquared == prey.DistanceSquared && sheep.Id.Index >= prey.Id.Index) return;
+        prey = new Prey(sheep.Id, distanceSquared);
+    }
+}
+```
+
+The neighbors of a row arrive in the order of the rows in memory, which follows their positions, not the order in which
+they were created. A rule that keeps "the first" or "the best" one therefore needs a tie-break of its own, such as the
+lower entity index above.
+
+The method takes the components of the row (`in`, `ref` or `Mut<T>`), the row's `Entity`, singletons, values you pass,
+`Reduce<T>` for a total over the pairs, and the `[Neighbor]` parameters. It cannot take anything else, such as a
+`Lookup<T>` or the `World` ([EECS105](/en/docs/guide/help/analyzer#eecs105)).
+
+Do not write the component a pair method compares. Moving entities while their neighbors are being read would make the
+result depend on the order, so the one-sided form refuses it, and a method writing both sides loses its cutoff. Add up a push, a force or a damage in the pair method, and apply it in an ordinary
+`[ForEach]` method declared after it, as the [full example](#full-example) does.
+
+### Writing the neighbor [#writing-neighbors]
+
+`[Neighbor] ref` writes the neighbor. Then the pairs run one at a time, in the order of a loop over both tables, so each
+write is seen by the pairs after it. Here every collector takes the loot in reach that nobody took before:
+
+```csharp
+public struct Collector : IComponent;
+public record struct Bag(int Count) : IComponent;
+public record struct Loot(bool Taken, EntityId By) : IComponent;
+
+public static class Pickup
+{
+    const float Reach = 1f;
+
+    [ForEach, With<Collector>]
+    public static void Take(Entity self, in Position position, ref Bag bag, [Neighbor] in Position at,
+        [Neighbor] ref Loot loot)
+    {
+        float dx = position.X - at.X, dy = position.Y - at.Y;
+        if (dx * dx + dy * dy >= Reach * Reach || loot.Taken) return;
+        loot = new Loot(true, self.Id);
+        bag.Count++;
+    }
+}
+```
+
+When two collectors reach the same loot, the one whose row comes first gets it.
+
+### Both sides of a pair at once [#both-sides]
+
+When the rule is symmetric (two units push each other apart, two stacks merge), each pair can be handled **once**,
+writing both entities. Take the same component by `ref` for the row and by `[Neighbor] ref` for the neighbor:
+
+```csharp
+public record struct Push(float X, float Y) : IComponent;
+
+public static class Repulsion
+{
+    const float Radius = 1f;
+
+    [ForEach]
+    public static void Repel(in Position p, ref Push push, [Neighbor] in Position q, [Neighbor] ref Push back)
+    {
+        float dx = p.X - q.X, dy = p.Y - q.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Radius * Radius) return;
+        float weight = Radius * Radius - distanceSquared;
+        push.X += weight * dx;
+        push.Y += weight * dy;
+        back.X -= weight * dx; // the other one gets the opposite push
+        back.Y -= weight * dy;
+    }
+}
+```
+
+In this form:
+
+- each unordered pair runs once, the row being the one that comes first in memory, and no entity is paired with itself;
+- the neighbors are the rows themselves, so each `[Neighbor]` component is one the row takes too;
+- every component the method writes, it writes on both sides.
+
+It runs half as many pairs as the one-sided form, but it runs them one at a time, while the one-sided form tests a whole
+cluster per instruction. So it is not automatically faster: use it when the rule needs one decision per pair, or when
+the body is expensive and you have measured that it wins.
+
+### On several threads [#parallel]
+
+`[ForEach(Parallel = true)]` splits a pair method over threads.
+
+- A method that writes **only its rows** gives the same rows as the serial pass, bit for bit. A `float` total in a
+  `Reduce<T>` is added up in another order, so it can differ from the serial one in the last bits; it is the same on any
+  number of threads.
+- A method writing **both sides** gives the same result on any number of threads, but it is **not bit for bit the serial
+  result**: it takes the pairs in another order. Integer sums match; `float` sums can differ in the last bits, and a
+  rule that depends on the order of pairs (the first to merge wins) can decide differently. Small tables run on one
+  thread, as the serial pass.
+- A method that writes the neighbor on one side only cannot be parallel
+  ([EECS105](/en/docs/guide/help/analyzer#eecs105)):
+
+```csharp doccheck=expect-EECS105
+public record struct Loot(bool Taken) : IComponent;
+
+public static class Refused
+{
+    [ForEach(Parallel = true)] // two rows on two threads could write one neighbor
+    public static void Take(in Position p, [Neighbor] in Position q, [Neighbor] ref Loot loot)
+    {
+        float dx = p.X - q.X, dy = p.Y - q.Y;
+        if (dx * dx + dy * dy < 1f) loot.Taken = true;
+    }
+}
+```
+
+A system with a pair method runs alone: [`ParallelSystems`](/en/docs/guide/performance/threading#parallel-systems) does
+not run other systems next to it. Use `Parallel = true` to give it more threads.
+
+### What it does to your rows [#row-order]
+
+To compare positions, the world keeps **every table holding the compared component** sorted by position. This has
+effects you can see:
+
+- The first run of a pair method sorts those tables right away (unless [`[OrderBy]`](#order-by) already orders them).
+  Sorting moves rows, so it is a [structural change](/en/docs/guide/changes/structural-changes): a `ref` into storage taken before it is no longer
+  valid.
+- After that they are sorted again at the start of `world.Update()` (the default group), every 10 updates, and sooner
+  for new tables or when many entities arrived or left. Results are right between sorts too: each pass checks the boxes
+  against the positions.
+- The order of rows, and so the order in which any query or `[ForEach]` method visits these entities, follows the map
+  and changes over time. A `float` total depends on that order in its last bits.
+
+### Choosing the order yourself: `[OrderBy]` [#order-by]
+
+`[OrderBy]` on a member of a `partial` component sorts its tables by that member's value, with or without a pair method.
+Use it to keep rows in an order your own code wants, or to set how often a spatial order is renewed. The key is an
+integer, `char`, `bool`, `float`, `double` or enum, ascending; rows with equal keys keep their order.
+
+For a space order, name up to three `float` members (or one `Vector2` or `Vector3`) that each cluster's box covers, and
+compute a key that puts near positions near each other. A common one is the Morton code, which interleaves the bits of
+the cell's `x` and `y`:
+
+```csharp
+public partial record struct Spot(float X, float Y) : IComponent
+{
+    [OrderBy(nameof(X), nameof(Y), Interval = 5, Margin = 1)]
+    public readonly uint Cell => Spread((uint)(X / 4)) | Spread((uint)(Y / 4)) << 1; // cells of 4 units, map from 0
+
+    static uint Spread(uint v)
+    {
+        v &= 0xFFFF;
+        v = (v | v << 8) & 0x00FF00FF;
+        v = (v | v << 4) & 0x0F0F0F0F;
+        v = (v | v << 2) & 0x33333333;
+        return (v | v << 1) & 0x55555555;
+    }
+}
+```
+
+- `Interval` is the number of updates between sorts (10 by default, at least 1).
+- `Margin` widens every box by a distance (0 by default). It matters to searches you write yourself
+  ([below](#search-clusters)).
+- `[OrderBy]` on a component replaces the order a pair method would ask for. Pair methods stay right with any key, but
+  with a key that does not follow space, their boxes spread over the map and they compare many more pairs.
+- A table holding two ordered components is sorted by one of them.
+
+The generator implements `IOrderKey<TKey>` for the component, with `OrderKey` (your member) and `BoxPoint` (the box
+members), and registers the order with every world. The interface by itself orders nothing: the attribute does. A
+declaration the generator cannot keep, such as a `string` key, is [EECS104](/en/docs/guide/help/analyzer#eecs104).
+
+### Searching the clusters yourself [#search-clusters]
+
+`world.Clusters<T>()` gives one `RowClusters` for each table sorted by `T`, in an `OrderedTables` value you walk with
+`foreach`. With it you can ask "what is near this point?" from any code, and `clusters.Pairs` lists the clusters that
+are near each other as `ClusterPair` values. The [members are listed with queries](/en/docs/guide/basics/queries#clusters).
+
+```csharp
+var pairs = new ClusterPair[256];
+
+static int ClosePairs(World world, float cutoff, ref ClusterPair[] pairs)
+{
+    world.SortRows<Spot>(); // the boxes are exact, and no row is waiting to be sorted
+    int close = 0;
+    foreach (var clusters in world.Clusters<Spot>()) // one per table; this finds the pairs within each table
+    {
+        int found = clusters.Pairs(cutoff, pairs);
+        if (found > pairs.Length)
+        {
+            pairs = new ClusterPair[found];
+            clusters.Pairs(cutoff, pairs);
+        }
+
+        var spots = clusters.Read<Spot>();
+        foreach (var (first, second) in pairs.AsSpan(0, found))
+            for (int i = clusters.Start(first); i < clusters.End(first); i++)
+            for (int j = first == second ? i + 1 : clusters.Start(second); j < clusters.End(second); j++)
+            {
+                float dx = spots[i].X - spots[j].X, dy = spots[i].Y - spots[j].Y;
+                if (clusters.Has(i) && clusters.Has(j) && dx * dx + dy * dy < cutoff * cutoff) close++;
+            }
+    }
+
+    return close;
+}
+```
+
+The boxes are drawn when the table is sorted. An entity that moved farther than the margin since then may be outside
+its cluster's box, and entities added since are in no cluster (rows from `SortedRows` on). Call `SortRows<T>()` first,
+as above, or widen your search by the distance an entity can travel between two sorts and read the unsorted rows too.
+Between two tables, use `clusters.Pairs(otherClusters, cutoff, pairs)`.
+
+## Full example [#full-example]
+
+A flock of sheep that stand too close pushes apart, and three wolves each pick the nearest sheep they can see.
+
+<Accordions>
+<Accordion title="Components.cs">
+
+```csharp title="Components.cs" doccheck=example
+public record struct Position(float X, float Y) : IComponent;
+public record struct Push(float X, float Y) : IComponent;
+public record struct Crowding(int Count) : IComponent;
+public struct Sheep : IComponent;
+public struct Wolf : IComponent;
+public record struct Prey(EntityId Id, float DistanceSquared) : IComponent;
+```
+
+</Accordion>
+<Accordion title="Systems.cs">
+
+```csharp title="Systems.cs" doccheck=example
+// Sheep and wolves push apart when they stand too close.
+[EcsSystem]
+public ref struct SeparationSystem
+{
+    public const float Personal = 1f;
+
+    [ForEach]
+    static void Reset(ref Push push, ref Crowding crowding)
+    {
+        push = default;
+        crowding = default;
+    }
+
+    // The pair method: every entity against every entity closer than Personal.
+    [ForEach(Parallel = true)]
+    static void Separate(in Position position, ref Push push, ref Crowding crowding, [Neighbor] in Position other)
+    {
+        float dx = position.X - other.X, dy = position.Y - other.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Personal * Personal || distanceSquared == 0) return; // 0: itself
+        float weight = Personal * Personal - distanceSquared;
+        push.X += weight * dx;
+        push.Y += weight * dy;
+        crowding.Count++;
+    }
+
+    [ForEach]
+    static void Move(ref Position position, in Push push) =>
+        position = new Position(position.X + 0.5f * push.X, position.Y + 0.5f * push.Y);
+}
+
+// Every wolf picks the nearest sheep it can see.
+[EcsSystem]
+public ref struct HuntSystem
+{
+    public const float Sight = 6f;
+
+    [ForEach]
+    static void Forget(ref Prey prey) => prey = new Prey(default, float.PositiveInfinity);
+
+    [ForEach, With<Wolf>]
+    static void Nearest(in Position position, ref Prey prey, [Neighbor] in Position other, [Neighbor] in Sheep _,
+        [Neighbor] Entity sheep)
+    {
+        float dx = position.X - other.X, dy = position.Y - other.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Sight * Sight || distanceSquared > prey.DistanceSquared
+            || distanceSquared == prey.DistanceSquared && sheep.Id.Index >= prey.Id.Index) return;
+        prey = new Prey(sheep.Id, distanceSquared);
+    }
+}
+```
+
+</Accordion>
+<Accordion title="Program.cs">
+
+```csharp title="Program.cs" doccheck=example
+using var world = new World();
+
+// 400 sheep on a 20 by 20 lattice, packed closer than they like, and 3 wolves.
+for (int y = 0; y < 20; y++)
+    for (int x = 0; x < 20; x++)
+        world.CreateEntity(new Position(x * 0.75f, y * 0.75f), new Sheep(), new Push(), new Crowding());
+
+var wolves = new[] { new Position(-2, -1), new Position(7, 18), new Position(40, 40) };
+var pack = new Entity[wolves.Length];
+for (int i = 0; i < wolves.Length; i++)
+    pack[i] = world.CreateEntity(wolves[i], new Wolf(), new Prey(), new Push(), new Crowding());
+
+world.AddSystem<SeparationSystem>();
+world.AddSystem<HuntSystem>();
+
+for (int tick = 1; tick <= 61; tick++)
+{
+    world.Update();
+    if (tick is 1 or 11 or 61)
+    {
+        int tooClose = 0;
+        foreach (var item in world.Read<Crowding>()) tooClose += item.Crowding.Count;
+        Console.WriteLine($"update {tick}: {tooClose / 2} pairs stand too close");
+    }
+}
+
+foreach (var wolf in pack)
+{
+    var prey = wolf.Prey;
+    Console.WriteLine(world.TryGetEntity(prey.Id, out _)
+        ? $"wolf sees a sheep at {MathF.Sqrt(prey.DistanceSquared):0.0}"
+        : "wolf sees no sheep");
+}
+
+// How the two pair methods run.
+foreach (var line in world.DescribeSchedule().ToString().Split('\n'))
+    if (line.Contains("loop Separate") || line.Contains("loop Nearest")) Console.WriteLine(line.Trim());
+```
+
+</Accordion>
+</Accordions>
+
+It prints:
+
+```text
+update 1: 760 pairs stand too close
+update 11: 680 pairs stand too close
+update 61: 500 pairs stand too close
+wolf sees a sheep at 1.0
+wolf sees a sheep at 1.7
+wolf sees no sheep
+loop Separate: pairs within the cutoff, a cluster of rows against each neighbor (vector)
+loop Nearest: pairs within the cutoff, one pair at a time (it takes the neighbor's Entity 'sheep': its pairs run one at a time)
+```
+
+What to notice:
+
+- The flock spreads out over the updates because `Separate` only adds up pushes and `Move` applies them.
+- `Separate` tests a cluster of rows per instruction; `Nearest` needs each neighbor's entity, so it runs one pair at a
+  time. [`world.DescribeSchedule()`](/en/docs/guide/performance/vector-loops) says which one you got and why.
+- The third wolf is more than `Sight` from every sheep, so no pair ran for it and its `Prey` stayed empty.
+
+## How to use it fast [#how-to-use-it-fast]
+
+- **Write a cutoff the generator can read**, and keep the radius as small as the rule allows. In a flat world, twice the
+  radius means about four times as many neighbors.
+- **Keep the pair method a vector loop** where the pairs are many: it needs components of 4-byte fields (`float`, `int`),
+  and no `[Neighbor] Entity`, no `[Neighbor] ref`, no `Reduce<T>` and no `Mut<T>`, and a body with nothing that may
+  throw. `SimdMode = SimdMode.Require` makes the build fail if it is not one
+  ([EECS056](/en/docs/guide/help/analyzer#eecs056)).
+- **Use `Parallel = true`** for large tables.
+- **A radius per entity** (`in` component) costs what the large values cost: a cluster searches as far as its largest
+  one.
+- **`Mut<T>` instead of `ref`** for a [tracked](/en/docs/guide/changes/change-tracking) component only a few rows
+  change: a `ref` parameter marks every row the pass runs for.
+- You do not choose how candidates are stored or listed; the world picks by what it measures.
+
+## What it costs [#what-it-costs]
+
+`n` is the number of rows, `m` the number of neighbors, `k` the number of neighbors in the clusters near a row (at
+least those within the cutoff).
+
+| Operation | Complexity | Allocates |
+| --- | --- | --- |
+| A pair pass, entities spread over space | O(n × k), plus one look at every neighbor row for the boxes | Nothing after warm-up |
+| A pair pass, everything within the cutoff, or no readable cutoff | O(n × m) | Nothing after warm-up |
+| A sort of a table (`SortRows<T>()`, or the periodic one) | O(rows × (key bytes + columns)); O(rows) when already in order | Nothing after warm-up |
+| `world.Clusters<T>()` | O(1) to start, O(tables) to walk | Nothing |
+| `clusters.Pairs(...)` | O(B log B + candidate pairs) for `B` clusters | Nothing after warm-up |
+
+The world holds, for the sorts and the passes: one spare column per component type of the sorted tables, the boxes of
+the clusters, and the lists of near clusters or neighbors of each pair method. They are reused and grow when the
+entities get more or closer together.
+
+## Pitfalls [#pitfalls]
+
+| Mistake | What happens | Caught by |
+| --- | --- | --- |
+| No distance test in a form the generator reads | Every pair runs | [EECS106](/en/docs/guide/help/analyzer#eecs106) |
+| Not zeroing what the pairs add up | Sums grow every update | Nothing |
+| Forgetting that a row can be its own neighbor | An entity pushes, counts or targets itself | Nothing |
+| "The first neighbor wins" without a tie-break | The winner changes when rows are re-sorted | Nothing |
+| A parameter or write a pair method cannot have | No search is written | [EECS105](/en/docs/guide/help/analyzer#eecs105) |
+| Writing the neighbor search by hand with a `Lookup<T>` | Slower and longer than a pair method | [EECS107](/en/docs/guide/help/analyzer#eecs107) |
+| Keeping a `ref` across the first run or a `SortRows` | It points at another entity's data | Nothing |
+| Relying on creation order in a table with a pair method | The order follows the map | Nothing |
+| Searching clusters after entities moved or joined | Some are missed | Nothing |
+
+## Best practices [#best-practices]
+
+- Start the method with the cutoff, and compare squared distances.
+- Zero the results in a `[ForEach]` method just before the pair method; apply them in one just after it.
+- Start with the one-sided form. Move to both sides when the rule needs it, or when you measure that it is faster.
+- Break ties by something that does not depend on row order.
+- Keep the order the pair method asks for unless you have a reason of your own.
+
+## Related [#related]
+
+<Cards>
+  <Card title="Grids" href="/en/docs/guide/performance/grids">Fields over space, where neighbors are known without a search.</Card>
+  <Card title="Threading" href="/en/docs/guide/performance/threading">Parallel passes, reductions and what runs together.</Card>
+  <Card title="Vector loops" href="/en/docs/guide/performance/vector-loops">What the generator can turn into SIMD, and why not.</Card>
+  <Card title="Indexes and relations" href="/en/docs/guide/data/indexes-and-relations">Find entities by a cell, a zone or a name.</Card>
+</Cards>
