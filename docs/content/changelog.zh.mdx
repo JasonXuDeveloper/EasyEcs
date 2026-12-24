@@ -58,7 +58,8 @@ icon: RotateCcwClock
   `(byte)Math.Max(a - b, 0)` 是一条指令）；`Vector2` / `Vector3` / `Vector4` 字段（System.Numerics 和 Godot）、用 `new T(...)` 或 `with` 整体赋值的组件，
   以及这些向量的运算符；条件下的调用（有通道走进它的向量由方法本身运行）；在 AVX-512 上，最多 16 个字的组件里的 4 字节字段，只要收集它们的置换划算。
   在 `FloatMode.Fast` 下，`Sin`、`Cos`、`Exp`、`Log`、`Log2` 和 `Hypot` 采用 .NET 的向量近似；`FloatMode.Exact`（默认）让每个结果都与方法本身相同，
-  每台机器上都一样。
+  每台机器上都一样。会改变结构的方法可以用上下界对每一行都相同（常量、单例）的 `Math.Clamp`，循环前检查一次。位置记录和带主构造函数的类型里的总数
+  也能向量化，无论方法是累加属性，还是用 `new Census(...)` 整体赋值。
 - `SystemInfo.Loops`（在 `world.DescribeSchedule()` 里）列出系统每个 `[ForEach]` 方法得到的循环，或者它为什么一次一行；`tools/perf/jitdisasm.sh` 打印循环的机器码。
   关于组件太宽或太杂的 EECS055 原因，会在末尾列出方法用到的字段，建议拆成自己的组件。
 - `Reduce<T>`：对所有行求总数的 `[ForEach]` 参数，按 `ref` 传入（OpenMP 的 `reduction`），例如
@@ -230,6 +231,8 @@ icon: RotateCcwClock
 - `Restore` 以及往已有快照里 `Capture` 时，每行的 `DynamicBuffer`（以及关系链接）复制进这一行已有的列表，不再每行新建一个列表、把旧的丢给 GC。
 - 并行 `[ForEach]` 方法通过 `Maybe<T>` 写追踪组件时，像对它查询的组件一样，在各块运行前先打开该组件的变更 tick 区段：同一区段里的两个块
   可能争写区段摘要，`[Changed<T>]` 系统随后会漏掉这次遍历写过的行（[决策](/zh/docs/decisions#d94-optional-writes)）。
+- 组件来自没有用生成器构建的程序集、它的属性在访问器里计算（`get => field * 2`）时，向量循环不再直接读属性背后的字段：
+  此前循环用的是原始字段，而方法用的是属性的值。
 - 私有或 `file` 结构体不再夺走另一个类型里同名嵌套结构体的生成成员（`Tests.Census` 与 `Server.Census`）：此前 `world.Census`
   不存在（CS1061）。只有自身也获得成员的类型才会彼此让出。
 

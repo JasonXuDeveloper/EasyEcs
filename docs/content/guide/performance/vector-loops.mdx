@@ -172,6 +172,11 @@ the loop when the rest of the body does enough vector work to pay for it; otherw
 A call the loop cannot express, under a condition, is a **cold branch**: a vector with a lane that takes it runs your
 method instead. A method that changes structure cannot have one.
 
+**`Math.Clamp`** throws when its bounds are inverted, so the loop has to know that they are not. In a method that changes
+structure (`SetDefault`, `Remove`, `Destroy`), take the bounds from constants or singletons: they are the same for every
+row, and one test before the loop covers them. Bounds read from the row's own components keep such a method one row at a
+time; write `Math.Min(Math.Max(x, low), high)` there, which never throws.
+
 **Lane sizes.** Lanes of one size and of twice that size go together (`short` with `int`, `int` with `long`). A
 `byte` with a `float` is four times apart, so widen the `byte` to `short` or split the method. Small lanes are fast: 64
 `byte` values or 32 `short` values fit in one AVX-512 vector.
