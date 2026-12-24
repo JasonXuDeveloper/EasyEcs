@@ -149,7 +149,8 @@ another plate reads exactly as one in this plate. The generator:
 
 ### Neighbors and the halo [#halo]
 
-Three settings decide what a cell can reach:
+`Faces` takes the `TileFaces` values `North`, `South`, `West`, `East`, `Below` and `Above`, `None`, and the sets `Sides`
+(the four of a flat grid, the default) and `All`. Three more settings decide what a cell can reach:
 
 - **`Halo`** (default 1): a rule that reaches r cells needs `Halo = r`, such as a fourth-order Laplacian (r = 2). It is at
   most the tile's size along every axis with neighbors: a halo never reaches past the tile beside
@@ -255,8 +256,9 @@ A `TileRow` says where a row is (`row.Y`, `row.Z`), and `row.Index` is its first
 `cursor[dx, dy, dz]` reads one cell, and `At` also takes a row of another tile exchanged with the same layers.
 
 Other things a `Tile` offers: `tile[x, y, z]` reads any cell including the halo, `tile.Cells` the tile's own cells
-without copying, `tile.Beside(face)` or `tile.Beside(dx, dy, dz)` the neighbor entity. `cursor.Columns(step)` walks the
-columns of a row, with loads and `col.Store(vector, into)` at offsets from each column (`TileColumns`). A load outside the
+without copying, `tile.Beside(face)` or `tile.Beside(dx, dy, dz)` the neighbor entity. `tile.Rows` returns a `TileRows`, the walk `foreach` enumerates.
+`cursor.Columns(step)` walks the columns of a row (`TileColumns`): each step is a `Cursor` whose `X` is the column, with
+loads and `col.Store(vector, into)` at offsets from it. A load outside the
 loop the generator can follow is checked at each call
 ([EECS120](/en/docs/guide/help/analyzer#eecs120)).
 
