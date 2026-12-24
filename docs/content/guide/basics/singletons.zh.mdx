@@ -123,9 +123,156 @@ clock.Value.Tick++;                          // 之后：直接是 ref，不用�
 - 开启 `WorldOptions.ParallelSystems` 时，用 `ref` 接收单例组件的系统算作写它：不会和读写同一个单例组件的其他系统排进同一个阶段。
   只读时用 `in`。
 - `[ForEach(Parallel = true)]` 方法只能用 `in` 接收单例组件：用 `ref` 的话每个块都会抢着写（[EECS010](/zh/docs/guide/help/analyzer#eecs010)）。
-  对所有行求总数改用 `ref Reduce<T>` 参数：每个块往自己的部分结果里加，单例字段上的 `[Sum]`、`[Min]`、`[Max]`（以及 `[Product]`、
-  `[All]`、`[Any]`）声明部分结果怎么合并（[归约](/zh/docs/guide/performance/threading#reductions)）。
+  对所有行求总数改用 [`ref Reduce<T>`](#totals) 参数。
 - 单例组件里有集合（格子网格、队列），又通过 `in` 参数修改它，会被当成读来调度：[EECS011](/zh/docs/guide/help/analyzer#eecs011) 要求改成 `ref`。
+
+## 遍历的结果 [#results]
+
+有两种参数能让 `[ForEach]` 方法把结果交回 World，同时不让所有行共享一个单例组件。所有行合成一个值用 `Reduce<T>`；
+每发生一件事记一条、列成列表用 `Emit<T>`。
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 所有行合成一个值（计数、总和、最小值） | [`ref Reduce<T>`](#totals) | 列表还得再读一遍才能加起来 |
+| 同样的值，每次更新累计上去 | 单例组件上的 [`[Accumulate]`](#accumulate) | 自己写清零系统再加法，是手工做同一件事 |
+| 哪一行的键最小或最大 | [`[MinBy]` / `[MaxBy]`](#kept-row) | `[Min]` 字段只给值，不知道是谁的 |
+| 每个事件一条记录，之后按顺序处理 | [`Emit<T>` 加 `[Drain]`](#records) | 总数记不住发生过什么 |
+| 只有一个线程时的总数 | `ref` 单例组件 | 只有行跑在多个线程上、或要每次遍历的结果时才需要 `Reduce<T>` |
+
+### 对所有行求总数：`Reduce<T>` [#totals]
+
+`ref Reduce<T>` 参数是一份**部分结果**。每个行块（单线程时是整个遍历）拿到自己的一份 `T`，从中性值开始，往 `Value` 里写；
+遍历结束时各份合并，结果替换 World 里的 `T` 单例组件（没有就添加）。没有任何一行要加锁，方法可以并行。
+
+两份部分结果怎么合并由单例组件声明。给 `partial` 结构体的每个字段标上操作：
+
+| 特性 | 合并方式 | 初值 |
+| --- | --- | --- |
+| `[Sum]` | `+` | 0 |
+| `[Product]` | `*` | 1 |
+| `[Min]` / `[Max]` | `Math.Min` / `Math.Max` | 该类型的最大值 / 最小值 |
+| `[All]` / `[Any]`（`bool`） | `&` / `|` | `true` / `false` |
+| `[MinBy]` / `[MaxBy]` | 保留键最小 / 最大的那份完整值 | 键的最大值 / 最小值 |
+
+特性标在结构体上，则对没有自己特性的所有字段生效。生成器据此写出结构体的 `IReduction<T>`（`Identity` 和 `Combine`）；
+只有没有特性能表达的运算才需要自己写。
+
+```csharp
+public partial struct Census : ISingletonComponent
+{
+    [Sum] public int Alive;
+    [Min] public int Weakest;
+}
+
+[EcsSystem]
+public ref struct CensusSystem
+{
+    [ForEach(Parallel = true), Without<Dead>]
+    static void Count(in Health hp, ref Reduce<Census> census)
+    {
+        census.Value.Alive++;
+        census.Value.Weakest = Math.Min(census.Value.Weakest, hp.Value);
+    }
+}
+```
+
+更新之后，`world.Census.Alive` 就是总数。方法里不要读 `census.Value`：它只是这一块的部分
+（[EECS128](/zh/docs/guide/help/analyzer#eecs128)）；在它之后运行的系统里读单例组件。要用字段，不要用位置记录的属性：位置记录的求和能工作，
+但方法不会向量化。
+
+做归约的遍历，结果与线程数和运行次数无关：块的边界只由行数和行大小决定。浮点求和与同一方法作为一整块运行的结果不是逐位相同。
+线程和块大小见[并行](/zh/docs/guide/performance/threading#reductions)。
+
+### 跨更新累计：`[Accumulate]` [#accumulate]
+
+没有 `[Accumulate]` 时，每次遍历用自己的结果**替换**单例组件。要让总数不断增长（本局击杀数、发送字节数），就给单例组件标上它：
+遍历把结果合并到 World 里的值上，World 里的值排在前面。
+
+```csharp
+[Accumulate, Sum]
+public partial struct Stats : ISingletonComponent
+{
+    public long Hits;
+    public long Damage;
+    [Max] public int Biggest;
+}
+
+public record struct Strike(int Power) : IComponent;
+
+[EcsSystem]
+public ref struct StatsSystem
+{
+    [ForEach(Parallel = true)]
+    static void Record(in Strike strike, ref Reduce<Stats> stats)
+    {
+        stats.Value.Hits++;
+        stats.Value.Damage += strike.Power;
+        stats.Value.Biggest = Math.Max(stats.Value.Biggest, strike.Power);
+    }
+}
+```
+
+World 里还没有这个单例组件时，从中性值开始。不需要清零系统，也不需要单独放本次遍历部分的单例组件。
+
+只往普通 `ref` 单例组件里加（`+=`、`-=`、`++`、`--`、计数、对自身取 `Math.Min` / `Math.Max`）、单线程运行的方法也可以，
+而且循环能向量化：每段行的和只合并一次。`float` 求和要 `FloatMode.Fast` 才这样合并。并行方法里这样写是数据竞争，要用 `Reduce<T>`。
+只做累加的 `ref` 单例组件，分析器会建议改成 `Reduce<T>`（[EECS086](/zh/docs/guide/help/analyzer#eecs086)）。
+
+### 键最小的那一行：`[MinBy]` 和 `[MaxBy]` [#kept-row]
+
+`[Min]` 字段保存最小值，但不知道是谁的。把 `[MinBy]` 或 `[MaxBy]` 标在键字段上，其他字段跟着它走：保留胜出那一行的整个结构体。
+平局时保留靠前的行，所以任意线程数下答案一样；`NaN` 键永远不会替换别人。
+
+```csharp
+public partial record struct Frailest(EntityId Unit, [MinBy] int Health) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct FindFrailest
+{
+    [ForEach(Parallel = true)]
+    static void Find(Entity unit, in Health hp, ref Reduce<Frailest> frailest)
+    {
+        if (hp.Value < frailest.Value.Health) frailest.Value = new(unit.Id, hp.Value);
+    }
+}
+```
+
+没有匹配的行时，单例组件里是中性值（`Health` 为 `int.MaxValue`），要检查。
+
+### 遍历产出记录：`Emit<T>` 和 `[Drain]` [#records]
+
+遍历常常产出事件：要应用的伤害、要发的消息。`Emit<T>` 参数追加一条记录。遍历结束时，记录按行的顺序追加到 `Emitted<T>` 单例组件
+（没有就添加），任意线程数下顺序都一样。`[Drain]` 方法按这个顺序一条条处理它们，处理完清空：
+
+```csharp
+public record struct Attack(EntityId Target, int Power) : IComponent;
+
+public record struct Hit(EntityId Target, int Damage);
+
+[EcsSystem]
+public ref struct CombatSystem
+{
+    [ForEach(Parallel = true)]
+    static void Swing(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Target, attack.Power));
+
+    // 在 Swing 之后运行（按声明顺序），单线程，每条记录一次。
+    [Drain]
+    static void Apply(in Hit hit, World world)
+    {
+        if (world.TryGetEntity(hit.Target, out var target) && target.HasHealth)
+            target.Health = new Health(target.Health.Value - hit.Damage);
+    }
+}
+```
+
+记录是第一个参数，用 `in` 接收。其他参数是单例组件、`Lookup<T>`、`World` 等，只解析一次；系统之外，生成器会加一个入口
+`Owner.Method(world, ...)`。方法抛异常时，一条记录都不清。`[Drain]` 方法不能发出自己处理的记录类型
+（[EECS108](/zh/docs/guide/help/analyzer#eecs108)）。记录会一直留着直到有人清掉，所以只发出、从不排空或清空的类型会不断增长
+（[EECS092](/zh/docs/guide/help/analyzer#eecs092)）；手写的循环加 `Clear()` 就是 `[Drain]` 替代的东西
+（[EECS109](/zh/docs/guide/help/analyzer#eecs109)）。
+
+想用别的方式读记录，取单例组件：`world.GetOrAddSingleton<Emitted<Hit>>().Items`。要用 `GetOrAddSingleton`：
+第一次发出之前 `GetSingleton<Emitted<Hit>>()` 会抛异常。
 
 ## 完整例子 [#full-example]
 
@@ -269,15 +416,36 @@ after tick 3: 3 dead
 ## 开销 [#what-it-costs]
 
 - **存储：** 每个拥有该单例的 World 里，每种单例类型一个小盒子；和实体数量无关。
+- **`Reduce<T>`：** 每块一份部分结果，遍历结束时合并：O(块数)，首次调用之后不分配。
+- **`Emit<T>` 和 `[Drain]`：** O(记录数)。各块的列表会复用，稳定运行的遍历不分配。
 - **`GetSingleton`、`HasSingleton`：** 一次边界检查、一次数组读取和一次判空，不做类型检查，O(1)。
 - **`SingletonRef<T>.Value`：** 读一个字段。
 - **`[ForEach]` 参数：** 每次遍历解析一次。
 - **添加或移除**单例组件和其他结构变更一样，要经过 World 的结构闸门。
 
+| 调用 | 复杂度 | 是否分配 |
+| --- | --- | --- |
+| `GetSingleton`、`HasSingleton`、`TryGetSingleton`、`SingletonRef<T>.Value` | O(1) | 否 |
+| 遍历结束时的 `Reduce<T>` | O(块数) | 首次调用之后否 |
+| `Emit<T>.Add` | 均摊 O(1) | 只在列表超过历史最大时 |
+| `[Drain]` | O(记录数) | 否 |
+
+逐行往单例组件里加，与 `Reduce<T>` 对比（`ReduceBenchmark`）：
+
+<BenchTable bench="ReduceBenchmark" />
+
+遍历发出记录（`EmitBenchmark`）：
+
+<BenchTable bench="EmitBenchmark" />
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
 | --- | --- | --- |
+| 在方法里把 `reduce.Value` 当总数读 | 那只是一块的部分 | [EECS128](/zh/docs/guide/help/analyzer#eecs128) |
+| 本应增长的归约单例组件没标 `[Accumulate]` | 每次遍历替换掉值 | 代码审查 |
+| 还没发出过记录就 `GetSingleton<Emitted<T>>()` | `InvalidOperationException` | 用 `GetOrAddSingleton` |
+| 记录没人排空或清空 | 列表每次更新都增长 | [EECS092](/zh/docs/guide/help/analyzer#eecs092) |
 | 把状态放在系统字段里 | 其他系统看不到，移除系统就丢了，静态字段还会被所有 World 共享 | [EECS007](/zh/docs/guide/help/analyzer#eecs007) |
 | 用 class 实现 `ISingletonComponent` | 编译不过 | [EECS006](/zh/docs/guide/help/analyzer#eecs006) |
 | 用 `AddSingleton<T>()` 重置 World 里已有的单例 | 抛 `InvalidOperationException`，值不变 | 用 `world.SetX(…)` 替换 |
@@ -287,6 +455,12 @@ after tick 3: 3 dead
 | 通过 `in` 修改单例组件里的集合 | 被当成读来调度 | [EECS011](/zh/docs/guide/help/analyzer#eecs011) |
 | `RemoveSingleton` 之后还通过旧的 `SingletonRef<T>` 写入 | 写入不会到达任何地方 | 重新添加后取新句柄 |
 | 在单例组件里放一个玩家列表 | 和实体、查询能做的事重复 | 把玩家做成带标签的实体 |
+
+## 最佳实践 [#best-practices]
+
+- World 级状态都放进单例组件，在构建 World 时添加，方法不写就用 `in` 接收。[战斗服示例](/zh/docs/example)的时钟和配置就是这样。
+- 计数和求和用 `Reduce<T>` 而不是 `ref` 单例组件，方法才能多线程。
+- 把事件做成记录（`Emit<T>`），在一个 `[Drain]` 步骤里应用，不要在并行遍历里直接改别的实体。
 
 ## 相关页面 [#related]
 
