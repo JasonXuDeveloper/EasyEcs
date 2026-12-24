@@ -748,7 +748,7 @@ public ref struct CriticalSystem
 - **No structural change.** The world's structure is frozen while the job runs: a structural change throws. The list
   must not change while the call runs, and a chunk writes only its own elements or indexes.
 - **Chunks.** As a parallel `[ForEach]`: about four per thread at first, then sized by the measured cost; the last
-  argument, `chunkSize`, sets them for few heavy items, as [`ChunkSize`](#chunk-rows) does. Fewer than two chunks, or
+  argument, `chunkSize`, sets them for few heavy items (at most `World.MaxChunkSize` without it), as [`ChunkSize`](#chunk-rows) does. Fewer than two chunks, or
   a runner already busy, run on the calling thread.
 - **Owner thread, allocation-free** after the first call per job type.
 

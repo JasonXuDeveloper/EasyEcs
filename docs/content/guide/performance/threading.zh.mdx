@@ -659,7 +659,7 @@ public ref struct CriticalSystem
 - **每块一个 job 副本。** `Execute` 写进 job 字段的东西不会合并回来：总数用 `[ForEach]` 方法的 [`Reduce<T>`](#reductions)，调用之后读字段报
   [EECS061](/zh/docs/guide/help/analyzer#eecs061)。写所有块共享的内存报 [EECS060](/zh/docs/guide/help/analyzer#eecs060)。
 - **不做结构变更。** job 运行时 World 的结构是冻结的：结构变更会抛出异常。调用期间列表不能变，每块只写自己的元素或下标。
-- **块。** 和并行 `[ForEach]` 一样：起初大约每个线程四块，之后按实测开销定大小；最后一个参数 `chunkSize` 给少量重活设块大小，作用和
+- **块。** 和并行 `[ForEach]` 一样：起初大约每个线程四块，之后按实测开销定大小（不设 `chunkSize` 时至多 `World.MaxChunkSize`）；最后一个参数 `chunkSize` 给少量重活设块大小，作用和
   [`ChunkSize`](#chunk-rows) 一样。少于两块，或者运行器正忙时，在调用线程上运行。
 - **所有者线程，零分配**（每种 job 类型第一次调用之后）。
 
