@@ -33,6 +33,38 @@ dotnet run --project samples/HelloWorld
 
 <include lang="csharp" meta='title="Systems.cs"'>../../../samples/HelloWorld/Systems.cs</include>
 
+生成器把 `Move` 这样的 `[ForEach]` 方法变成一个一条指令处理多个实体的 job，即[向量循环](/zh/docs/guide/performance/vector-loops)，你不用多写任何东西：
+
+<Tabs items={['你写的', '生成器写的']}>
+<Tab value="你写的">
+
+```csharp doccheck=skip
+[ForEach]
+static void Move(ref Position position, in Velocity velocity)
+{
+    position = new Position(position.X + velocity.X, position.Y + velocity.Y);
+}
+```
+
+</Tab>
+<Tab value="生成器写的">
+
+```csharp doccheck=skip
+// MoveSystem 生成的 job 里的循环（节选）。LF 是硬件支持的向量类型。
+for (; i < end; i += LF.Count)
+{
+    var __c1_0 = LF.Load(ref e1, i);    // positions
+    var __c2_0 = LF.Load(ref e2, i);    // velocities
+    __c1_0 = __c1_0 + __c2_0;
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</Tab>
+</Tabs>
+
+循环装不下的行（比如最后几行）直接运行 `Move` 本身，所以结果一样。
+
 ## 程序 [#program]
 
 创建 World，加入单例和系统，创建两个实体，跑三次更新。`world.Update()` 按添加顺序把每个系统跑一遍。
@@ -53,8 +85,8 @@ tick 2: player at (3, 6)
 ## 相关页面 [#related]
 
 <Cards>
-  <Card icon={<Gamepad2 />} title="GameLoop" href="/zh/docs/samples/game-loop">
-    下一个示例：输入来自另一个线程的小型服务器。
+  <Card icon={<Gamepad2 />} title="SaveLoad" href="/zh/docs/samples/save-load">
+    下一个示例：存下 World，在 World 之间搬实体。
   </Card>
   <Card icon={<Rocket />} title="快速开始" href="/zh/docs/getting-started">
     安装包，一步步写出第一个模拟。

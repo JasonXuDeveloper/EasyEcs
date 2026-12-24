@@ -13,18 +13,18 @@ In your own project one line does the same, since the package carries the genera
 
 ## Learning path
 
-Read them in this order:
+Read them in this order, from the simplest to the largest; "Builds on" names what each one assumes you have read.
 
-| # | Sample | What it teaches | Run |
-|---|---|---|---|
-| 1 | [HelloWorld](HelloWorld) | components, a tag, a singleton, two `[ForEach]` systems and an `OnUpdate` one, `world.Update()` | `dotnet run --project samples/HelloWorld` |
-| 2 | [GameLoop](GameLoop) | a fixed-tick server: input from another thread as data, system groups, an index of clients, prefabs, change-tracked replication | `dotnet run --project samples/GameLoop -- --ticks 30` |
-| 3 | [SaveLoad](SaveLoad) | `Save` / `Load` of a world, `SaveEntities` / `LoadEntities` of a group, `MoveEntities` between worlds | `dotnet run --project samples/SaveLoad` |
-| 4 | [MultiWorld](MultiWorld) | one world per thread (one zone each), no locks | `dotnet run -c Release --project samples/MultiWorld` |
-| 5 | [HotReload](HotReload) | systems and components in a collectible plugin: unload, reload, keep the world's data | `dotnet run --project samples/HotReload/HotReload.Host` |
-| 6 | [Actors](Actors) | actors: one type per kind as key component, index and system group (`ISystemGroupWith`), messages as `[EntityMethod]` methods, records loaded with `markWritten: false`, saving only what changed | `dotnet run --project samples/Actors` |
-| 7 | [VoxelServer](VoxelServer) | a Minecraft-style server: chunks as entities saved and loaded around the players, an area of interest by chunk, water as a SIMD stencil, zombies by night, the map as two worlds with ghosts at the border | `dotnet run -c Release --project samples/VoxelServer` |
-| 8 | [Godot](Godot) | a Godot 4 .NET project: the scene's root node owns the world, steps it per physics tick and draws the entities with one multimesh | open it in the Godot editor, or `godot --headless --path samples/Godot -- --ticks 120` |
+| # | Sample | What it teaches | Builds on | Run |
+|---|---|---|---|---|
+| 1 | [HelloWorld](HelloWorld) | components, a tag, a singleton, two `[ForEach]` systems and an `OnUpdate` one, `world.Update()` | nothing | `dotnet run --project samples/HelloWorld` |
+| 2 | [SaveLoad](SaveLoad) | `Save` / `Load` of a world, `SaveEntities` / `LoadEntities` of a group, `MoveEntities` between worlds | 1 | `dotnet run --project samples/SaveLoad` |
+| 3 | [GameLoop](GameLoop) | a fixed-tick server: input from another thread as data, system groups, an index of clients, prefabs, change-tracked replication | 1 | `dotnet run --project samples/GameLoop -- --ticks 30` |
+| 4 | [HotReload](HotReload) | systems and components in a collectible plugin: unload, reload, keep the world's data | 2 | `dotnet run --project samples/HotReload/HotReload.Host` |
+| 5 | [MultiWorld](MultiWorld) | one world per thread, ghost rows at the borders, `MoveEntities` for the units that cross, no locks | 2 | `dotnet run -c Release --project samples/MultiWorld` |
+| 6 | [Actors](Actors) | actors: one type per kind as key component, index and system group (`ISystemGroupWith`), messages as `[EntityMethod]` methods, records loaded with `markWritten: false`, saving only what changed | 2, 3 | `dotnet run --project samples/Actors` |
+| 7 | [Godot](Godot) | a Godot 4 .NET project: the scene's root node owns the world, steps it per physics tick and draws the entities with one multimesh | 1 | open it in the Godot editor, or `godot --headless --path samples/Godot -- --ticks 120` |
+| 8 | [VoxelServer](VoxelServer) | a Minecraft-style server: chunks as entities saved and loaded around the players, areas of interest, water and the players' scent as SIMD grid steps, zombies by night, the map as two worlds with ghosts at the border | 2, 3, 4, 5 | `dotnet run -c Release --project samples/VoxelServer` |
 
 Each sample's README lists its files in reading order and the output to expect; the
 [Samples](https://ecs.xgamedev.net/en/docs/samples) section of the docs site walks through each one with its code

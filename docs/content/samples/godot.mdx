@@ -49,7 +49,9 @@ The node is the host and the systems are the game. `Main` moves data between God
 world and the entities in `_Ready`, calls `world.Update()` in `_PhysicsProcess` (Godot's fixed tick), and disposes
 what it made in `_ExitTree` ([hosting a world](/en/docs/guide/production/hosting#owner)). After each update it copies every
 position into one float buffer and hands it to `RenderingServer.MultimeshSetBuffer`: one draw for every entity, no
-node per entity. The `--ticks` option and
+node per entity. `Instances.Write` is a
+[`[ForEach]` method outside a system](/en/docs/guide/basics/systems#foreach-outside-systems): the generator writes the
+pass, and the node runs it each tick. The `--ticks` option and
 the report CI checks are in
 [`Support.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/samples/Godot/Support.cs): plumbing, not the
 lesson.
@@ -66,6 +68,8 @@ updates after the first allocated 0 B
 The first update builds the queries' caches; from then on the world allocates nothing per tick, inside Godot as in a
 server. CI runs this sample on Linux; Godot's .NET exports to other platforms (Android, iOS) use the runtime Godot
 ships for them and are not tested here.
+
+Next: [VoxelServer](/en/docs/samples/voxel-server), the largest sample.
 
 ## Related [#related]
 

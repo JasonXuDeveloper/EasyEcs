@@ -28,6 +28,38 @@ dotnet run --project samples/GameLoop -- --ticks 30     # 1 秒
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/GameLoop/Components.cs</include>
 
+`[Prefab]` 结构体只列出组件和初始值，预制体本身由生成器写出：
+
+<Tabs items={['你写的', '生成器写的']}>
+<Tab value="你写的">
+
+```csharp doccheck=skip
+[Prefab]
+public partial struct Bullet
+{
+    public Position Position;
+    public Velocity Velocity;
+    public Lifetime Lifetime = new(Simulation.TicksPerSecond); // one second
+}
+```
+
+</Tab>
+<Tab value="生成器写的">
+
+```csharp doccheck=skip
+// 为 Bullet 生成的代码（节选）：默认值从一个新的 Bullet 读一次。
+public static readonly Prefab Prefab = __BuildPrefab();
+
+private static Prefab __BuildPrefab()
+{
+    var d = new Bullet();
+    return new Prefab().Set(in d.Position, in d.Velocity, in d.Lifetime);
+}
+```
+
+</Tab>
+</Tabs>
+
 ## 输入 [#input]
 
 输入就是数据：网络线程把消息投进邮箱，`ReceiveInputSystem` 把每条消息变成一个请求实体
@@ -99,8 +131,8 @@ stopped
 ## 相关页面 [#related]
 
 <Cards>
-  <Card icon={<Save />} title="SaveLoad" href="/zh/docs/samples/save-load">
-    下一个示例：保存 World，在 World 之间迁移实体。
+  <Card icon={<Save />} title="HotReload" href="/zh/docs/samples/hot-reload">
+    下一个示例：World 运行时替换游戏逻辑。
   </Card>
   <Card icon={<Server />} title="托管" href="/zh/docs/guide/production/hosting">
     在 .NET 服务里运行 World：所有者线程、固定步长、请求。
