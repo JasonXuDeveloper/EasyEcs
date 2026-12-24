@@ -175,6 +175,8 @@ icon: RotateCcwClock
 - 产出最多四个数的记录（`new Hit(aim.Target, attack.Power)`）的 `[ForEach]` 方法以向量循环运行。见[决策](/zh/docs/decisions#d182-record-lanes)。
 - 在同一个条件下做多处结构变更的 `[ForEach]` 方法以向量循环运行。只读数据、在多个条件下变更或按行取值的方法，写 `SimdMode.Require` 也可以。
   见[决策](/zh/docs/decisions#d183-several-changes)。
+- 循环遍历的 span 用 `var` 声明、类型又来自生成的成员时，EECS055 会报告：写出类型之前，生成器不会为它写向量循环。见
+  [EECS055](/zh/docs/guide/help/analyzer#eecs055)。
 
 - 生成的 `[ForEach]` job 的遍历按 job 类型找到它的查询，不再比较过滤条件：生成方法的过滤条件是常量，所以 World 按 job 类型保存匹配结果。
   手写的 job 写 `static bool OneQuery => true` 也能用上（[决策](/zh/docs/decisions#d104-one-query-per-job-type)）。

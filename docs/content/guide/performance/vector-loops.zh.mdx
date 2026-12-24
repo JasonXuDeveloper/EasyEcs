@@ -428,6 +428,7 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | 一个方法里有不同条件下的结构变更 | 逐行运行：一个条件一个方法；变的行很少时用 `SimdMode.Require` | EECS055 |
 | 记录里的数大小不一，或超过四个 | 逐行运行：产出 `EntityId`，其余的在 `[Drain]` 方法里查 | EECS055 |
 | `byte` 字段和 `float` 字段混用 | 逐行运行：加宽 `byte` | EECS055 |
+| 遍历元素的循环里，用 `var` 接收生成成员返回的 span（`var b = chunk.WriteBlock().AsSpan()`） | 逐个元素运行：写出类型（`Span<Block> b = ...`） | EECS055 |
 | 对不符合条件的方法写 `SimdMode.Require` | 构建失败 | [EECS056](/zh/docs/guide/help/analyzer#eecs056) |
 | 手写一个普通方法就能得到的 SIMD 循环 | 代码更长、只有一种宽度、没有检查 | [EECS103](/zh/docs/guide/help/analyzer#eecs103)（有代码修复） |
 

@@ -1846,7 +1846,9 @@ public ref struct Burn
 
 同一个编号还有第二种消息：方法一行一行执行，里面有遍历 `Span`、`ReadOnlySpan` 或 `DynamicBuffer` 的 `for` / `foreach` 循环时，报在循环关键字上：
 “This loop of [ForEach] method 'A' runs one element at a time”。常见原因：有 `break`、没有 `FloatMode.Fast` 的 float 求和、对方法里某个变量的写入
-不是求和 / `Min` / `Max`、或者同一个 span 写入的位置和读取的位置不同。
+不是求和 / `Min` / `Max`、或者同一个 span 写入的位置和读取的位置不同。`var` 的类型来自生成器写进你项目的成员时
+（`var blocks = chunk.WriteBlock().SetCount(n)`），循环也保持标量：生成器写循环时看不到自己生成的成员。写出类型即可：
+`Span<Block> blocks = ...`。
 
 其他常见原因：
 
