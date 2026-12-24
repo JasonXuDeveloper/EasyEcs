@@ -92,7 +92,8 @@ icon: Signpost
 
 | 我要 | 首选 | 何时换别的 |
 | --- | --- | --- |
-| 由相邻格子更新格子（热、流体、光） | [网格](/zh/docs/guide/performance/grids) | 对象是单位或物品而不是格子：看下面几行 |
+| 由相邻格子算出每格的值（威胁图、坡度） | 网格的[格子方法](/zh/docs/guide/performance/grids#cell-method) | 对象是单位或物品而不是格子：看最后两行 |
+| 让网格随时间推进（热、水、生命游戏） | [步进](/zh/docs/guide/performance/settling-steps#cell-step) | 只关心收敛后的结果（距离、气味）：[`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel) |
 | 让每个实体响应一定距离内的实体 | [邻居对方法](/zh/docs/guide/performance/pairs) | 只是偶尔问一次而不是每次更新：用值索引 |
 | 按需取某个格子或房间里的实体 | 以它为键的[值索引](/zh/docs/guide/data/indexes-and-relations#value-indexes) | 每个实体每次更新都要问：用邻居对方法 |
 

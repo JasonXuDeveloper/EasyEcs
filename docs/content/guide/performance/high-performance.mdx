@@ -39,7 +39,7 @@ flowchart TB
     Q -- arithmetic on plain numbers --> V["Vector loops"]
     Q -- many rows or heavy rows --> P["Parallel methods"]
     Q -- cells and their neighbors --> G["Grid tiles"]
-    Q -- entities searched or compared --> I["Indexes and lookups"]
+    Q -- entities searched or compared --> I["Indexes, lookups, pair methods"]
     Q -- allocations and spikes --> R["Reserve and trim"]
 ```
 
@@ -79,8 +79,9 @@ Read times only after a warm-up, because .NET optimizes a method only after it h
 | Heavy rows on several cores | [`Parallel = true`](/en/docs/guide/basics/systems#parallel-methods) | On light rows the hand-off costs more than it saves |
 | Independent systems at the same time | [`ParallelSystems`](/en/docs/guide/performance/threading#parallel-systems) | Rows of one system need `Parallel` |
 | Cells updated from their neighbors | [grid tiles](/en/docs/guide/performance/grids) | A lookup per neighbor, row by row, and edge cases by hand |
-| To read other entities' components | a [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) parameter | A `World` parameter keeps the method on one thread |
+| To read other entities' components | a [`Lookup<T>`](/en/docs/guide/basics/queries#lookups) parameter | A `World` parameter keeps the method on one thread |
 | To find entities by a value | an [index](/en/docs/guide/data/indexes-and-relations) | A scan of every row |
+| To compare entities that are near each other | a [pair method](/en/docs/guide/performance/pairs) | Two nested loops: the cost grows with the square of the count |
 | A total, or records for later | [`Reduce<T>` and `Emit<T>`](/en/docs/guide/basics/singletons#results) | Shared counters and lists race between threads |
 | No allocation in a spawn wave | [`Reserve`](#memory) | Tables grow by doubling inside the tick |
 
@@ -275,7 +276,7 @@ If you know one of these tools, this is what it is called here:
 | OpenMP `sections` / tasks | systems of one stage, run at once when their access does not conflict | [Parallel systems](/en/docs/guide/performance/threading#parallel-systems) |
 | MPI rank owning a subdomain | one world per thread (a world per zone or map) | [One world per thread](/en/docs/guide/performance/threading#recommended-one-world-per-thread) |
 | MPI send of entities to another rank | `SaveEntities` / `MoveEntities` | [Migration](/en/docs/guide/saves/migration-and-unload#save-entities) |
-| MPI one-sided `MPI_Get`, Unity `ComponentLookup` (read only) | a `Lookup<T>` parameter: `T` of any entity, as it was before the pass | [Lookups](/en/docs/guide/performance/threading#lookups) |
+| MPI one-sided `MPI_Get`, Unity `ComponentLookup` (read only) | a `Lookup<T>` parameter: `T` of any entity, as it was before the pass | [Lookups](/en/docs/guide/basics/queries#lookups) |
 | Unity `NativeStream`, GPU stream compaction | an `Emit<T>` parameter: records per chunk, joined in row order into `Emitted<T>` | [Emit](/en/docs/guide/performance/threading#emit) |
 | cuRAND Philox, a counter-based generator | `EntityRandom`: a pure function of (seed, entity, tick, stream) | [Random numbers](/en/docs/guide/performance/threading#entity-random) |
 | Kokkos `RangePolicy`, Unity `IJobParallelForBatch` | `world.ParallelFor(count, ref job)` | [ParallelFor](/en/docs/guide/performance/threading#parallel-for) |

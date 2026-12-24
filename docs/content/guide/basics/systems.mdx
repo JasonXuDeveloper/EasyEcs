@@ -95,7 +95,7 @@ over. Start with components; add the others when the method needs them:
 | [`ReadOnlyMaybe<T>`](#read-only-maybe) | a component the entity may lack, read only (indexed components too) |
 | [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions), `T : ISingletonComponent, IReduction<T>` | a total over the rows: each chunk (or the pass on one thread) adds into its own partial result, and the combined result replaces singleton `T` |
 | [`Scratch<T>`](/en/docs/guide/performance/threading#scratch) | the method's working memory on the running thread (a list, a buffer), kept between rows; adds no access |
-| [`Lookup<T>`](/en/docs/guide/performance/threading#lookups), `T : IComponent` | read-only `T` of any entity (`lookup[id]`, `Read`, `Has`; `TryFind`, `Find`, `Count` by key), as it was before the pass; the system reads `T`, in parallel too |
+| [`Lookup<T>`](/en/docs/guide/basics/queries#lookups), `T : IComponent` | read-only `T` of any entity (`lookup[id]`, `Read`, `Has`; `TryFind`, `Find`, `Count` by key), as it was before the pass; the system reads `T`, in parallel too |
 | [`Emit<T>`](/en/docs/guide/basics/singletons#records) | adds records to a list that is handled after the pass |
 | a [`[View]`](#views) struct | several components of the row as one value, with methods |
 | `Span<T>` / `ReadOnlySpan<T>`, `EntitySpan` | a [batch method](#batch-methods): runs of rows at once |

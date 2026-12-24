@@ -34,7 +34,7 @@ flowchart TB
     Q -- 纯数值运算 --> V["向量循环"]
     Q -- 行多或每行很重 --> P["并行方法"]
     Q -- 格子和邻居 --> G["网格瓦片"]
-    Q -- 查找或比较实体 --> I["索引和 Lookup"]
+    Q -- 查找或比较实体 --> I["索引、Lookup、邻居对方法"]
     Q -- 分配和尖峰 --> R["预留和裁剪"]
 ```
 
@@ -72,8 +72,9 @@ Console.WriteLine($"{spin.Name}: {spin.Stats.LastTime.TotalMicroseconds} μs, {s
 | 多个核心处理很重的行 | [`Parallel = true`](/zh/docs/guide/basics/systems#parallel-methods) | 轻量的行，分发的开销比省下的多 |
 | 互不相关的系统同时运行 | [`ParallelSystems`](/zh/docs/guide/performance/threading#parallel-systems) | 一个系统内的行要用 `Parallel` |
 | 按邻居更新格子 | [网格瓦片](/zh/docs/guide/performance/grids) | 逐行每个邻居查一次，边界情况还要自己处理 |
-| 读其他实体的组件 | [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 参数 | `World` 参数让方法只能单线程 |
+| 读其他实体的组件 | [`Lookup<T>`](/zh/docs/guide/basics/queries#lookups) 参数 | `World` 参数让方法只能单线程 |
 | 按值查找实体 | [索引](/zh/docs/guide/data/indexes-and-relations) | 否则要扫描每一行 |
+| 比较彼此靠近的实体 | [邻居对方法](/zh/docs/guide/performance/pairs) | 两层循环的开销随数量的平方增长 |
 | 总计，或留给后面处理的记录 | [`Reduce<T>` 和 `Emit<T>`](/zh/docs/guide/basics/singletons#results) | 共享的计数器和列表在线程间会竞争 |
 | 生成一波实体时不分配 | [`Reserve`](#memory) | 否则表在 tick 里倍增扩容 |
 
@@ -253,7 +254,7 @@ after trim: 100 entities in room for 128
 | OpenMP `sections` / task | 同一阶段的系统，读写互不冲突时同时运行 | [并行系统](/zh/docs/guide/performance/threading#parallel-systems) |
 | 拥有一块子区域的 MPI rank | 每线程一个 World（每个区域或地图一个 World） | [每线程一个 World](/zh/docs/guide/performance/threading#recommended-one-world-per-thread) |
 | MPI 把实体发给另一个 rank | `SaveEntities` / `MoveEntities` | [迁移](/zh/docs/guide/saves/migration-and-unload#save-entities) |
-| MPI 单边的 `MPI_Get`、Unity 只读的 `ComponentLookup` | `Lookup<T>` 参数：任意实体在这一遍之前的 `T` | [查找](/zh/docs/guide/performance/threading#lookups) |
+| MPI 单边的 `MPI_Get`、Unity 只读的 `ComponentLookup` | `Lookup<T>` 参数：任意实体在这一遍之前的 `T` | [查找](/zh/docs/guide/basics/queries#lookups) |
 | Unity 的 `NativeStream`、GPU 的流压缩 | `Emit<T>` 参数：每块一份记录，按行的顺序合并进 `Emitted<T>` | [发出记录](/zh/docs/guide/performance/threading#emit) |
 | cuRAND 的 Philox，基于计数器的生成器 | `EntityRandom`：（种子、实体、tick、流）的纯函数 | [随机数](/zh/docs/guide/performance/threading#entity-random) |
 | OpenMP `schedule(dynamic, n)`、Unity 的 batch count | `ChunkSize = n` | [`ChunkSize`](/zh/docs/guide/performance/threading#chunk-rows) |
