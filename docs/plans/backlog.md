@@ -2226,7 +2226,10 @@ numbers are written once about the final code).
       - [x] **W12** (the decision records; `designs/docs-records.md`): D115-D181 and the amendments, the roadmap. The
             records the notes above name are in: D125 (64 chunks of 32 KB), D22's title, D137 (ordering), D174-D176
             (interop), D167 (no interior / ring overlap). Later pages still link them.
-      - [ ] W6, W7 and the rest after step 2.
+      - [x] **W6** (the sample pages and READMEs, branch docs-samples): the learning order of the sidebar in the index and
+            the READMEs, the voxel server page rewritten to the code. Left for W13: `docs/content/README.md`'s
+            MultiWorld row and the `lint:seo` cap on `llms-full.txt` (over it already at db0afbb7).
+      - [ ] W7 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
