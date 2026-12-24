@@ -109,7 +109,9 @@ public sealed class PageCompiler
         // A project referencing the package: its generators, parse options and references (tools/Shared/GeneratorHost.cs).
         var compilation = CSharpCompilation.Create("DocCheck." + Path.GetFileNameWithoutExtension(page), trees, GeneratorHost.References, Options);
         CSharpGeneratorDriver.Create(GeneratorHost.Generators(), parseOptions: GeneratorHost.Parse)
-            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var failures);
+        // The generators report nothing themselves: a diagnostic here is one that threw, and a page checked without its code.
+        if (!failures.IsEmpty) throw new InvalidOperationException($"{page}: {failures[0]}");
         var diagnostics = await output.WithAnalyzers(EasyEcsAnalyzer.All).GetAllDiagnosticsAsync();
         return (output, diagnostics);
     }
