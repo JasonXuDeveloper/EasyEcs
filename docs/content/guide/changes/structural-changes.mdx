@@ -27,6 +27,16 @@ sees the corpse.
 
 ## How to use it [#how-to-use-it]
 
+### Which way to change [#which-form]
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Change the row's entity where the decision is made | an `Entity` parameter in a [`[ForEach]` method](#take-the-entity) | Recording the change for later is more code and one tick late |
+| Change or create other things from a method | a `World` parameter | It keeps the method from running in parallel |
+| Apply a change to every match | a [bulk call](#bulk) | A loop changes one row at a time |
+| Change entities, a few per tick | [`[ForEach(MaxRows = N)]`](#budget) | A pass over all requests may take too long for one tick |
+| Change the entity a request is about | an [`[EntityMethod]`](/en/docs/guide/basics/queries#run-on-one-entity) method | Looking it up repeatedly costs more |
+
 <Steps>
 <Step>
 
@@ -143,6 +153,52 @@ they run, and a change throws `InvalidOperationException` instead of tearing row
 
 The analyzer reports a structural change in a method that promised none ([EECS013](/en/docs/guide/help/analyzer#eecs013))
 and one made from another thread ([EECS014](/en/docs/guide/help/analyzer#eecs014)).
+
+### A budget per tick: `MaxRows` [#budget]
+
+`[ForEach(MaxRows = N)]` runs a method on at most `N` matching rows per run. The ids are collected first and the method
+runs outside the walk, on copies of its components, so it may make any structural change, and also call what a pass
+refuses (`SaveEntities`, `LoadEntities`, `MoveEntities`,
+[EECS041](/en/docs/guide/help/analyzer#eecs041)). `ref` components are written back to the row afterwards, unless the
+entity lost them. An entity an earlier row destroyed or changed so it no longer matches is skipped. Use it for
+requests a server serves a few at a time. It does not run in parallel and has no vector loop.
+
+```csharp
+public record struct SpawnRequest(int Count) : IComponent;
+
+[EcsSystem]
+public ref struct SpawnSystem
+{
+    [ForEach(MaxRows = 4), Consume]          // at most four requests a tick; the rest wait
+    static void Spawn(in SpawnRequest request, World world)
+    {
+        for (int i = 0; i < request.Count; i++) world.CreateEntity(new Position(i, 0));
+    }
+}
+```
+
+### A vector loop may change structure [#vector-changes]
+
+A method that changes **its own** entity under a condition can still get a
+[vector loop](/en/docs/guide/performance/vector-loops). The loop marks the rows the condition holds for, and applies the
+change to all of them when the pass ends, in the order the method would have used, so later passes see the same rows.
+The method must not use the changed component after the change (make the change last), changes one thing, and uses the
+same value for every row. Otherwise it runs row by row, and the analyzer says why
+([EECS055](/en/docs/guide/help/analyzer#eecs055), [EECS056](/en/docs/guide/help/analyzer#eecs056)).
+
+```csharp
+public record struct Burning(int Ticks) : IComponent;
+
+[EcsSystem]
+public ref struct BurnSystem
+{
+    [ForEach]
+    static void Burn(Entity unit, ref Burning burning)
+    {
+        if (--burning.Ticks == 0) unit.RemoveBurning();   // burning is not used after the change
+    }
+}
+```
 
 ### Keeping tables dense [#keeping-tables-dense]
 
@@ -355,6 +411,7 @@ On tick 4 the turret is tagged `Dead` in `WearSystem`, and `FireSystem`, which r
 | Creating a known number of entities one by one | `CreateEntities`, or `Reserve<T1, …, Tn>(count)` before the loop | One growth instead of a doubling per full table ([EECS031](/en/docs/guide/help/analyzer#eecs031)) |
 | A loop of single changes over a filter | [Bulk changes](/en/docs/guide/changes/bulk), `DestroyAll<T>(filter)` | One gate pass, whole 64-row words at once ([EECS030](/en/docs/guide/help/analyzer#eecs030)) |
 | An `Entity` parameter the method only reads | Keep it read-only (`Id`, `Has`, `Get`) | The pass skips structural bookkeeping |
+| A countdown written on every row every tick, when nothing shows the number | A deadline written once (`clock.Tick < cooldown.Until`) | Rows that only read are not written |
 
 10,000 entities whose `Health` is removed and added back inside a query loop (`ToggleComponent`), against moving three
 components out and back in one call each (`RemoveMany`, 1,000 entities):
@@ -395,6 +452,13 @@ The comparison with 10 changes per pass: [Comparison](/en/docs/comparison).
 | Expecting a new entity in the pass that created it | It is visited by the next pass | By design |
 | `World.Update()` inside a system | The system runs again inside its own run, until the stack overflows | [EECS034](/en/docs/guide/help/analyzer#eecs034) |
 | `Update()` while a query of the same world iterates | The update moves rows the query has not reached behind it, so the loop misses them | [EECS051](/en/docs/guide/help/analyzer#eecs051) |
+
+## Best practices [#best-practices]
+
+- Make the change where you decide it; do not build a command buffer of your own.
+- Model short-lived states as tags or components added and removed, and long-lived numbers as fields.
+- Put the change last in the method, so the method can still be vectorized.
+- Serve spawns, loads and saves with a budget (`[ForEach(MaxRows = N)]`), so one burst does not stall a tick.
 
 ## Related [#related]
 
