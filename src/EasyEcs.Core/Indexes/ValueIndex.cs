@@ -14,8 +14,8 @@ namespace EasyEcs;
 public interface IIndexed;
 
 /// <summary>
-/// A component whose <see cref="Key"/> the world indexes: <c>world.Index&lt;T, TKey&gt;().Find(key)</c> enumerates the
-/// entities whose <typeparamref name="TKey"/> equals a value (an item's owner, a player's name, a cell of a grid). An
+/// A component whose <see cref="Key"/> the world indexes: <c>world.Index&lt;T, TKey&gt;().Find(key)</c> (the generated <c>world.XIndex</c>)
+/// enumerates the entities whose <typeparamref name="TKey"/> equals a value (an item's owner, a player's name, a cell of a grid). An
 /// <see cref="EntityId"/> key makes the component a relation: <c>ChildOf(EntityId Parent)</c> indexed by its parent
 /// finds the children of an entity. The index follows the values written with <c>Set</c> and <c>CreateEntity</c> as they are
 /// written, so an indexed component is never written through a <c>ref</c> (<c>Get</c>, <c>ref</c> parameters, query
