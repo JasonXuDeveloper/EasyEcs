@@ -2,14 +2,19 @@ using EasyEcs;
 
 namespace EasyEcs.Demo;
 
-// The recipes and tuning of the demo, shared by the systems.
+// The kind of a spark: the components it starts with. The generator writes Spark.Prefab, which
+// Instantiate copies; a burst passes each spark's own values, written in the same row copy.
+[Prefab]
+public partial struct Spark
+{
+    public Position Position;
+    public Velocity Velocity;
+    public Lifetime Lifetime = new(1, 1);
+}
+
+// The tuning of the demo, shared by the systems.
 public static class Units
 {
-    // The recipe of a spark: a row outside the world that Instantiate copies. A burst passes each
-    // spark's own values to Instantiate, which writes them in the same row copy.
-    public static readonly Prefab Spark =
-        new Prefab().Set(new Position(), new Velocity(), new Lifetime(1, 1));
-
     // Seconds a spark glows after a wall hit.
     public const float FlashTime = 0.35f;
 

@@ -13,7 +13,9 @@ public ref struct BounceSystem
         bool hit = false;
         if (p.X < 0 || p.X > arena.Width)
         {
-            p.X = Math.Min(Math.Max(p.X, 0), arena.Width);   // Clamp throws when a bound is inverted: no vector loop
+            // Min and Max, not Clamp: Clamp throws on inverted bounds, and a method that may throw cannot also
+            // leave SetFlash to the end of the pass, so it would run one spark at a time
+            p.X = Math.Min(Math.Max(p.X, 0), arena.Width);
             v.X = -v.X;
             hit = true;
         }
