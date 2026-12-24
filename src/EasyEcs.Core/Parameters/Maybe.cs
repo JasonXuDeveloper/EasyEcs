@@ -8,7 +8,7 @@ namespace EasyEcs;
 
 /// <summary>
 /// An optional component of the entity a <c>[ForEach]</c> method visits: <c>static void Regen(ref Health h,
-/// Maybe&lt;Buff&gt; buff)</c> visits every entity with Health, and <see cref="HasValue"/> tells whether this one also
+/// Maybe&lt;Buff&gt; buff)</c> (one that also counts the buff down) visits every entity with Health, and <see cref="HasValue"/> tells whether this one also
 /// has a Buff. One method instead of a With and a Without variant when the optional part is small. A method that
 /// changes no structure finds the column once per run of rows and tests a presence bit per row; one that changes
 /// structure looks the component up through each entity. Split the method in two with <c>[With&lt;T&gt;]</c> /

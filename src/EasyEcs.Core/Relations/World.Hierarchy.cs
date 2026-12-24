@@ -73,7 +73,7 @@ public sealed partial class World
     /// <summary>
     /// The descendants of <paramref name="root"/>, depth first, each before its own children: its children, their
     /// children, and so on (<paramref name="root"/> itself is not one). What a save of a subtree collects:
-    /// <c>ids.Add(root.Id); foreach (var e in world.Descendants(root.Id)) ids.Add(e.Id);</c>. O(1) per entity; the first
+    /// <c>world.Descendants(root.Id).AddTo(ids, includeRoot: true);</c>. O(1) per entity; the first
     /// walk indexes every <see cref="ChildOf"/> once. Allocates nothing once warm (the walk's stack is kept by the
     /// world). An entity destroyed during the walk is skipped. Owner thread only.
     /// </summary>

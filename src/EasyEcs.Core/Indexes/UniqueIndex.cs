@@ -37,13 +37,11 @@ public interface IUniqueIndexed<TKey> : IIndexed<TKey>, IUniqueIndexed where TKe
 /// any unique index. A slot function folds the keys a world holds at once onto distinct slots (a chunk coordinate
 /// modulo the side of the loaded area); its array costs <see cref="Slots"/> times the key and 12 bytes, allocated with
 /// the index.
+/// <para>A key of coordinates declares it with <see cref="UniqueKeyAttribute.SlotsPerAxis"/>, and the generator writes
+/// <c>Key</c>, <see cref="Slots"/> (4096 here) and <see cref="SlotOf"/> (the coordinates masked); another slot function
+/// is written by hand.</para>
 /// <code>
-/// public record struct Cell(int X, int Y) : IComponent, IDirectMapped&lt;(int, int)&gt;
-/// {
-///     public (int, int) Key => (X, Y);
-///     static int IDirectMapped&lt;(int, int)&gt;.Slots => 64 * 64;
-///     static int IDirectMapped&lt;(int, int)&gt;.SlotOf((int, int) key) => (key.Item2 &amp; 63) * 64 + (key.Item1 &amp; 63);
-/// }
+/// public partial record struct Cell([UniqueKey(SlotsPerAxis = 64)] (int, int) At) : IComponent;
 /// </code>
 /// </summary>
 public interface IDirectMapped<TKey> : IUniqueIndexed<TKey> where TKey : IEquatable<TKey>
