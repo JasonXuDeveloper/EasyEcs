@@ -483,6 +483,8 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref F f, ref int n) => n++;", "it takes 'n' by ref: a vector loop reduces only into a Reduce<T>")]
     [TestCase("[ForEach] static void A(in F f, ref Reduce<Total> t) => t.Value.V += f.V;", "the float sum Total.V would add its rows in another order (one sum per lane): set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's")]
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Ends> e) => e.Value.Last = p.V;", "Ends.Combine sets First to 'a.First', not the sum, Min or Max of both sides' First")]
+    [TestCase("public struct Low : ISingletonComponent, IReduction<Low> { public int N { get; set => field = Math.Min(value, 9); } public static Low Identity => default; public static Low Combine(Low a, Low b) => new() { N = a.N + b.N }; } [ForEach] static void A(in P p, ref Reduce<Low> r) => r.Value.N += p.V;", "property Low.N of the reduction has an accessor with code of its own: the lanes fold into plain fields and auto-properties")]
+    [TestCase("public readonly record struct Kills(int N) : ISingletonComponent, IReduction<Kills> { public static Kills Identity => default; public static Kills Combine(Kills a, Kills b) => new(a.N + b.N); } [ForEach] static void A(in P p, ref Reduce<Kills> k) => k.Combine(new Kills(p.V));", "property Kills.N of the reduction cannot be set: remove readonly from Kills", true)]
     [TestCase("[ForEach] static void A(in B8 b, ref Reduce<Wide> w) => w.Value.N += b.V;", "field Wide.N of the reduction is a int, not a lane type of 1 or 2 bytes")]
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Count> c) { long x = p.V; c.Value.N += x; }", "it writes 'c.Value.N += x', where Count.Combine takes the sum of N")]
     [TestCase("[ForEach] static void A(ref P p, ref Reduce<Count> c) { c.Value.N += p.V; p.V = c.Value.N; }", "it reads 'c.Value.N', a partial result the lanes of a vector loop hold in parts")]
@@ -2709,6 +2711,31 @@ public class GeneratorTests
         }));
         Assert.That(reasons[0].Severity, Is.EqualTo(DiagnosticSeverity.Warning));
         Assert.That(await Diagnose(ForeignComponents, built), Has.None.EqualTo("EECS055"));   // in source: both vectorized
+    }
+
+    [Test]
+    public async Task AnAccessorThatComputesInAnAssemblyBuiltWithoutRecordsIsNotItsField()
+    {
+        // The metadata of Doubled.V has a backing field like Plain.V's: only [CompilerGenerated] on an accessor says
+        // that it returns the field as it is. A vector loop over Doubled's field would write half of what the method does.
+        const string library = """
+            namespace Lib;
+            public struct Plain : IComponent { public int V { get; set; } }
+            public struct Doubled : IComponent { public int V { get => field * 2; set; } }
+            """;
+        const string built = """
+            using Lib;
+            public record struct Out(int V) : IComponent;
+            [EcsSystem] public ref struct Copy
+            {
+                [ForEach] static void Field(ref Out o, in Plain p) => o.V = p.V;
+                [ForEach] static void Computed(ref Out o, in Doubled d) => o.V = d.V;
+            }
+            """;
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(built).AddReferences(ForeignLibrary(recorded: false, source: library)), out var output, out _);
+        var reasons = (await output.WithAnalyzers(EasyEcsAnalyzer.All).GetAllDiagnosticsAsync()).Where(d => d.Id is "EECS055" or "EECS056").Select(d => d.GetMessage()).ToArray();
+        Assert.That(reasons, Has.Length.EqualTo(1));
+        Assert.That(reasons[0], Does.Contain("'Computed'"));
     }
 
     // Helpers and constructors of a library its generator records: hidden fields (an instance field of a component, a
