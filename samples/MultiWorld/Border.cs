@@ -34,7 +34,7 @@ public sealed class Border(World[] zones)
     {
         _toLeft.Clear();
         _toRight.Clear();
-        foreach (var unit in zones[z].Query<Position>())
+        foreach (var unit in zones[z].Read<Position>()) // Read, not Query: the loop only reads
         {
             int now = Map.ZoneOf(unit.Position.X);
             if (now < z) _toLeft.Add(unit.Entity.Id);
@@ -51,7 +51,7 @@ public sealed class Border(World[] zones)
         _toLeft.Clear();
         _toRight.Clear();
         float left = z * Map.ZoneWidth, right = left + Map.ZoneWidth;
-        foreach (var unit in zones[z].Query<Position>(Owned))
+        foreach (var unit in zones[z].Read<Position>(Owned))
         {
             float x = unit.Position.X;
             if (z > 0 && x < left + Map.Sight) _toLeft.Add(unit.Entity.Id);
