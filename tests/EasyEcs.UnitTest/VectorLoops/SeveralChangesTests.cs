@@ -54,6 +54,21 @@ public static class ChillRules
 
     [ForEach(SimdMode = SimdMode.Off), With<Stamina>]
     public static void Visit(Entity e, Emit<ChillSeen> seen) => seen.Add(new ChillSeen(e.Id));
+
+    [ForEach(SimdMode = SimdMode.Require), Without<Shoved>]
+    public static void Hold(Entity e, ref Stamina v, in Limits limits, int margin)
+    {
+        if (v.Value >= limits.Low && v.Value <= limits.High) return;
+        v.Value = Math.Clamp(v.Value, limits.Low + margin, limits.High - margin); // bounds of the pass: tested once, before it
+        e.SetShoved();
+        e.DisableChillPace();
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Shield(Entity e, in Stamina v, in Limits limits, int margin)
+    {
+        if (v.Value > limits.High) e.SetAegis(Math.Clamp(v.Value, limits.Low + margin, limits.High - margin)); // tested by the row that sets it
+    }
 }
 
 /// <summary>The methods of <see cref="ChillRules"/>, one row at a time.</summary>
@@ -95,6 +110,21 @@ public static class ChillRows
         e.EnableChillPace();
         thawed.Add(new ChillSeen(e.Id));
         e.Remove<ChillNumb>();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), Without<Shoved>]
+    public static void Hold(Entity e, ref Stamina v, in Limits limits, int margin)
+    {
+        if (v.Value >= limits.Low && v.Value <= limits.High) return;
+        v.Value = Math.Clamp(v.Value, limits.Low + margin, limits.High - margin); // bounds of the pass: tested once, before it
+        e.SetShoved();
+        e.DisableChillPace();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void Shield(Entity e, in Stamina v, in Limits limits, int margin)
+    {
+        if (v.Value > limits.High) e.SetAegis(Math.Clamp(v.Value, limits.Low + margin, limits.High - margin)); // tested by the row that sets it
     }
 }
 
@@ -157,6 +187,42 @@ public class SeveralChangesTests
                 Assert.That(frozen, Is.EqualTo(b[i].TryGet<ChillTimer>(out var y)));
                 if (frozen) Assert.That(x, Is.EqualTo(y));
             }
+        }
+    }
+
+    /// <summary>Bounds out of order throw at the first row that reaches the clamp: the rows before it changed, those after not.</summary>
+    [TestCase(20, 80, false)]
+    [TestCase(80, 20, true)]
+    [TestCase(-1000, 1000, false)]
+    [TestCase(40, 44, true)] // in order without the margin
+    public void AClampToBoundsOfThePassEndsAsTheRowsDo(int low, int high, bool throws)
+    {
+        var (vector, a) = Rows(1_013);
+        var (scalar, b) = Rows(1_013);
+        using var _ = vector;
+        using var __ = scalar;
+        vector.SetLimits(low, high);
+        scalar.SetLimits(low, high);
+        void Both(Action vectorPass, Action scalarPass)
+        {
+            if (throws)
+            {
+                Assert.Throws<ArgumentException>(() => vectorPass());
+                Assert.Throws<ArgumentException>(() => scalarPass());
+            }
+            else
+            {
+                vectorPass();
+                scalarPass();
+            }
+        }
+        Both(() => ChillRules.Shield(vector, 3), () => ChillRows.Shield(scalar, 3));
+        Both(() => ChillRules.Hold(vector, 3), () => ChillRows.Hold(scalar, 3));
+        for (int i = 0; i < a.Length; i++)
+        {
+            Assert.That((a[i].Read<Stamina>(), a[i].Has<Shoved>(), a[i].Has<ChillPace>(), a[i].Has<Aegis>()),
+                Is.EqualTo((b[i].Read<Stamina>(), b[i].Has<Shoved>(), b[i].Has<ChillPace>(), b[i].Has<Aegis>())), $"entity {i}");
+            if (a[i].Has<Aegis>()) Assert.That(a[i].Read<Aegis>(), Is.EqualTo(b[i].Read<Aegis>()), $"entity {i}");
         }
     }
 
