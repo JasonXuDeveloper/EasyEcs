@@ -139,7 +139,9 @@ public ref struct ManaSystem                                              // Reg
 [EcsSystem]
 public ref struct ZoneSystem                                              // a new zone moves the row to its table
 {
-    [ForEach(SimdMode = SimdMode.Off)]
+    // A new Zone differs per row: on request (Require), a vector loop finds the few units that moved to another zone, and
+    // the method runs again on those alone
+    [ForEach(SimdMode = SimdMode.Require)]
     static void Enter(Entity player, in Position p, in Zone zone)              // `in`: reading is not a change
     {
         int id = Math.Clamp((int)(p.X / 1024), 0, 3);
@@ -185,14 +187,14 @@ public ref struct CombatSystem                                            // dam
 [EcsSystem]
 public ref struct StatusSystem
 {
-    // Row by row: a roll applies one of three structural changes (a fire, a frost and two disables), and a vector loop
-    // applies one change after the pass; Off keeps the method scalar without the message (EECS055)
+    // Row by row (Off): only the units that just attacked, one in 6 to 12, need a roll, and a vector loop would draw one
+    // for every unit, which costs as much as the loop saves
     [ForEach(SimdMode = SimdMode.Off), Without<Dead>]                         // the units that attacked this tick
     static void Afflict(Entity unit, in Attack attack, in EntityRandom random)
     {
         if (attack.Cooldown != attack.Interval) return;                      // CombatSystem just reset it
         float roll = random.Float(unit.Id, Draws.Status);                    // one draw: a fire or a frost, never both
-        if (roll < 1 / 50f) unit.GetOrAddBurning() = new Burning(10);         // applied at once; a new fire restarts it
+        if (roll < 1 / 50f) unit.SetBurning(10);                              // applied at once; a new fire restarts it
         else if (roll < 1 / 50f + 1 / 70f)
         {
             unit.SetFrozen(4);
@@ -208,8 +210,8 @@ public ref struct StatusSystem
         if (--burning.Ticks == 0) unit.RemoveBurning();                       // flips a bit: the row stays
     }
 
-    [ForEach(SimdMode = SimdMode.Off)]                                        // three changes of a row: row by row (a
-    static void Thaw(Entity unit, ref Frozen frozen)                          // vector loop applies one change per method)
+    [ForEach]
+    static void Thaw(Entity unit, ref Frozen frozen)                          // three changes of the rows that thaw
     {
         if (--frozen.Ticks > 0) return;
         unit.RemoveFrozen();

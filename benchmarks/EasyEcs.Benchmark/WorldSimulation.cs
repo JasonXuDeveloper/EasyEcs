@@ -19,18 +19,13 @@ public struct Projectile : IComponent { public int OwnerId; }
 public struct Stunned : IComponent { public int Ticks; }
 public struct Dead : IComponent;
 
-public struct WorldStats : ISingletonComponent              // totals since the start
+// Totals since the start. [Accumulate, Sum]: a pass that counts into it (a ref Reduce<WorldStats>) adds its result to the
+// total when it ends, so its count stays in registers and the pass can be a vector loop.
+[Accumulate, Sum]
+public partial struct WorldStats : ISingletonComponent
 {
     public long Tick;
     public int CellChanges, Hits, Deaths, NpcKills, Spawns;
-    public int Width;
-    public float CellSize;
-}
-
-/// <summary>The AOI cell changes of one tick: a reduction (AoiSystem), added to <see cref="WorldStats"/> by the clock.</summary>
-public partial struct AoiChanges : ISingletonComponent
-{
-    [Sum] public int Count;
 }
 
 /// <summary>Deterministic per-entity pseudo random (no shared Random, no allocation).</summary>
@@ -72,33 +67,42 @@ public ref struct MovementSystem
 public ref struct AoiSystem
 {
     [ForEach, Without<Dead>]
-    private static void UpdateCell(in Position p, ref AoiCell aoi, ref Reduce<AoiChanges> changes)
+    private static void UpdateCell(in Position p, ref AoiCell aoi, ref Reduce<WorldStats> stats)
     {
         int cell = (int)(p.Y * (1f / 64f)) * 64 + (int)(p.X * (1f / 64f));
         if (cell == aoi.Cell) return;
         aoi.Cell = cell;
-        changes.Value.Count++;
+        stats.Value.CellChanges++;
     }
 }
 
-/// <summary>NPC/player attacks on cooldown; some hits set the target on fire or stun it (structural changes).</summary>
+/// <summary>A unit that traded a hit this tick: a record of <see cref="CombatSystem.Fight"/>, not a component.</summary>
+public readonly record struct Hit(EntityId Unit);
+
+/// <summary>
+/// NPC/player attacks on cooldown; some hits set the unit on fire or stun it (structural changes). Every row's cooldown
+/// and damage run as a vector loop that emits the units hit; the rolls, which few rows need, run once per hit.
+/// </summary>
 [EcsSystem]
 public ref struct CombatSystem
 {
-    // Two changes of a row (Burning or Stunned) drawn from a seed of the entity's id: row by row (a vector loop applies
-    // one change per method).
-    [ForEach(SimdMode = SimdMode.Off), Without<Dead>, Without<Stunned>]
-    private static void Fight(Entity entity, ref Attack attack, ref Health health, ref WorldStats stats)
+    [ForEach, Without<Dead>, Without<Stunned>]
+    private static void Fight(Entity entity, ref Attack attack, ref Health health, ref Reduce<WorldStats> stats, Emit<Hit> hits)
     {
         if (--attack.Cooldown > 0) return;
         attack.Cooldown = attack.Interval;
-        stats.Hits++;
         health.Value -= attack.Damage;
+        stats.Value.Hits++;
+        hits.Add(new Hit(entity.Id));
+    }
 
-        if (Rng.Chance(stats.Tick, entity.Id.Index, 1, 50) && !entity.HasBurning)
-            entity.Set(new Burning { Ticks = 10, DamagePerTick = 3 });
-        else if (Rng.Chance(stats.Tick, entity.Id.Index, 2, 20) && !entity.HasStunned)
-            entity.Set(new Stunned { Ticks = 5 });
+    [Drain]
+    private static void Afflict(in Hit hit, in WorldStats stats, World world)
+    {
+        bool burns = Rng.Chance(stats.Tick, hit.Unit.Index, 1, 50), stuns = Rng.Chance(stats.Tick, hit.Unit.Index, 2, 20);
+        if (!burns && !stuns || !world.TryGetEntity(hit.Unit, out var unit)) return;
+        if (burns && !unit.HasBurning) unit.Set(new Burning { Ticks = 10, DamagePerTick = 3 });
+        else if (stuns) unit.Set(new Stunned { Ticks = 5 });
     }
 }
 
@@ -122,19 +126,28 @@ public ref struct StatusSystem
     }
 }
 
-/// <summary>Turns depleted health into death: marks the entity (respawn reacts later) and counts it.</summary>
+/// <summary>
+/// Turns depleted health into death: marks the entity (respawn reacts later) and counts it. A method per kind, over
+/// tables of its own, so the NPC kills need no test of the row.
+/// </summary>
 [EcsSystem]
 public ref struct DeathSystem
 {
-    // Row by row: the Npc check runs only on the rare dead row, where a ReadOnlyMaybe<Npc> parameter would read its
-    // column on every row (1.2-1.3x slower world ticks) and still leave the method scalar beside SetDead.
-    [ForEach(SimdMode = SimdMode.Off), Without<Dead>]
-    private static void CheckDeath(Entity entity, in Health health, ref WorldStats stats)
+    [ForEach, With<Npc>, Without<Dead>]
+    private static void KillNpc(Entity npc, in Health health, ref Reduce<WorldStats> stats)
     {
         if (health.Value > 0) return;
-        entity.SetDead();
-        stats.Deaths++;
-        if (entity.HasNpc) stats.NpcKills++;
+        npc.SetDead();
+        stats.Value.Deaths++;
+        stats.Value.NpcKills++;
+    }
+
+    [ForEach, Without<Npc>, Without<Dead>]
+    private static void KillPlayer(Entity player, in Health health, ref Reduce<WorldStats> stats)
+    {
+        if (health.Value > 0) return;
+        player.SetDead();
+        stats.Value.Deaths++;
     }
 }
 
@@ -187,16 +200,11 @@ public ref struct ShootingSystem
     }
 }
 
-/// <summary>Ticks the world clock (last), and adds the tick's AOI changes to the totals.</summary>
+/// <summary>Ticks the world clock (last).</summary>
 [EcsSystem]
 public ref struct ClockSystem
 {
-    static void OnUpdate(World world)
-    {
-        ref var stats = ref world.WorldStats;
-        stats.CellChanges += world.AoiChanges.Count;
-        stats.Tick++;
-    }
+    static void OnUpdate(World world) => world.WorldStats.Tick++;
 }
 
 public static class Simulation
