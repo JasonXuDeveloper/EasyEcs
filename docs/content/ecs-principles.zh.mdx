@@ -56,9 +56,9 @@ public struct Dead : IComponent;                                           // �
 
 系统按它做的那一件事命名。描述里需要用“并且”，就拆开。
 
-```csharp tab="之前"
+```csharp tab="之前" doccheck=expect-EECS055
 // 之前：燃烧“并且”死亡写在一个系统里。只有着火的单位才会被判定死亡：
-// 被别的原因打死的单位永远不会被标记为 Dead。
+// 被别的原因打死的单位永远不会被标记为 Dead。两个条件还让它失去向量循环（EECS055）。
 [EcsSystem]
 public ref struct StatusSystem
 {

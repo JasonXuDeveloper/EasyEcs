@@ -175,13 +175,21 @@ EasyEcs adds it where it is decided, and the respawn system after it already see
 [EcsSystem]
 public ref struct DeathSystem
 {
-    [ForEach, Without<Dead>]
-    static void CheckDeath(Entity entity, in Health health, ref Reduce<WorldStats> stats)
+    [ForEach, With<Npc>, Without<Dead>]   // a method per kind: no test of the row
+    static void KillNpc(Entity npc, in Health health, ref Reduce<WorldStats> stats)
     {
         if (health.Value > 0) return;
-        entity.SetDead();
+        npc.SetDead();
         stats.Value.Deaths++;
-        if (entity.HasNpc) stats.Value.NpcKills++;
+        stats.Value.NpcKills++;
+    }
+
+    [ForEach, Without<Npc>, Without<Dead>]
+    static void KillPlayer(Entity player, in Health health, ref Reduce<WorldStats> stats)
+    {
+        if (health.Value > 0) return;
+        player.SetDead();
+        stats.Value.Deaths++;
     }
 }
 

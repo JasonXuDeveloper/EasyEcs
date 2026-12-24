@@ -60,7 +60,8 @@ icon: GitCompare
 ## 同一个任务的两种写法 [#same-task]
 
 取主 tick 里的战斗系统：战斗单位按冷却攻击，部分命中会点燃目标。Arch 的查询迭代时不能加 `Burning`，所以移植版先记下
-变更，系统跑完再回放（`ArchSimulation.cs`）。EasyEcs 当场加上（`WorldSimulation.cs`）。
+变更，系统跑完再回放（`ArchSimulation.cs`）。EasyEcs 可以在遍历里直接加；这里让遍历产出少数被打中的单位，
+这样它仍是向量循环，再由 `[Drain]` 方法在遍历结束时加上 `Burning`（`WorldSimulation.cs`）。
 
 <Tabs items={['EasyEcs', 'Arch']}>
 <Tab value="EasyEcs">
@@ -69,18 +70,25 @@ icon: GitCompare
 public struct Attack : IComponent { public int Damage, Cooldown, Interval; }
 public struct Hp : IComponent { public int Value, Max; }
 public struct Fire : IComponent { public int Ticks; }
+public readonly record struct Hit(EntityId Unit);
 
 [EcsSystem]
 public ref struct CombatSystem
 {
     [ForEach, Without<Dead>, Without<Stunned>]
-    static void Fight(Entity entity, ref Attack attack, ref Hp hp)
+    static void Fight(Entity entity, ref Attack attack, ref Hp hp, Emit<Hit> hits)
     {
         if (--attack.Cooldown > 0) return;
         attack.Cooldown = attack.Interval;
         hp.Value -= attack.Damage;
-        if (entity.Id.Index % 20 == 0 && !entity.HasFire)
-            entity.SetFire(10);   // 当场生效，遍历途中也一样
+        hits.Add(new Hit(entity.Id));
+    }
+
+    [Drain]   // 遍历结束时，每个被打中的单位运行一次
+    static void Ignite(in Hit hit, World world)
+    {
+        if (hit.Unit.Index % 20 == 0 && world.TryGetEntity(hit.Unit, out var unit) && !unit.HasFire)
+            unit.SetFire(10);
     }
 }
 ```
