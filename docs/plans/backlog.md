@@ -2172,6 +2172,12 @@ numbers are written once about the final code).
            against 97.5 per 100 ticks), and the sample with one zone is slower than before the zones at 50 (22.5-29.3
            against 18.9-19.7): find what a tick waits for (the exchange, the fuller zone, both worlds' passes on the same
            four cores) and what the zones' systems add with one zone.
+         - [ ] **the rows merged as slower exceptions** (L45, L47, L54; D149 and D170 say so in public): against the commit
+           before mimalloc, access 1.02-1.28x, a single entity with a filter 1.05-1.17x, change-tracking ticks 1.08-1.13x and
+           the voxel server at 50 players 1.20-1.27x (level with TieredPGO off); TimerWheel's Countdown 1.06-1.15x; one lane
+           written over 10,000 rows of which 1 % pass 1.06x (1.12x at 256 bits). Measure each again on today's code first,
+           then its cause as far as this VM shows it (Tier1 listings, tiering events, launches with addresses); what then
+           needs hardware counters stays in `owner-m4.md` 5 with the evidence;
          - [ ] **`Math.Clamp` beside a deferred change** (found by newest-samples in the demo's `Bounce`): with bounds that
            are not constants it is "a bound that may throw", so a method that also changes structure or emits runs row by
            row, while the same `Clamp` alone becomes a vector loop. Bounds from a singleton are the same for every row:
