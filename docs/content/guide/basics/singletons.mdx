@@ -273,7 +273,7 @@ public record struct Hit(EntityId Target, int Damage);
 [EcsSystem]
 public ref struct CombatSystem
 {
-    [ForEach(Parallel = true)]
+    [ForEach(Parallel = true, SimdMode = SimdMode.Off)]   // two values per record: one row at a time
     static void Swing(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Target, attack.Power));
 
     // Runs after Swing (declaration order), on one thread, once per record.
