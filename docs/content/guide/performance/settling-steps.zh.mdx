@@ -124,7 +124,7 @@ public ref struct DiffuseByRowSystem
 ### `[GaussSeidel]`：原地直到稳定 [#gauss-seidel]
 
 普通步骤每次更新只把信息推进一格：气味要走到 40 格外需要 40 次更新。在 `ref Tile` 方法上加 `[GaussSeidel]` 就**原地**写格子，每一行读到已写过
-的行，并反复扫描瓦片直到没有变化。相邻瓦片不能同时运行，所以按位置给它们着色（只读正面的规则两色，读角的四色，27 点八色），同色瓦片并行。任意线程数下结果相同。
+的行，并反复扫描瓦片直到没有变化。相邻瓦片不能同时运行，所以按位置给它们着色（只读正面的规则两色，读角的四色，27 点八色），同色瓦片并行。任意线程数下结果相同。首尾相连且某一轴上瓦片数为奇数的网格会让两个邻居同色，遍历抛异常。
 
 ```csharp doccheck=alone
 using System.Runtime.InteropServices;
@@ -323,6 +323,7 @@ tick 3  plate 0: 4 alive  plate 1: 2 alive  plate 2: 1 alive
 | `Write(row)` 只写行里一部分格子 | 其余是第二份缓冲原有的内容 | 把整行写全 |
 | 只取 `Min` / `Max` 的松弛写成普通步骤 | 每次更新推进一格 | [EECS117](/zh/docs/guide/help/analyzer#eecs117) |
 | 大部分安静的网格上有单例参数 | 所有瓦片每次更新都运行 | 不报告 |
+| 在首尾相连、瓦片数为奇数的网格上用 `[GaussSeidel]` | 抛异常 | 遍历运行时 |
 | 对水或热用 `[GaussSeidel]` | 值不代表任何一个时刻 | 不报告 |
 
 ## 最佳实践 [#best-practices]

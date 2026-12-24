@@ -84,14 +84,16 @@ public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
 />
 
 这个特性替你写好 `ITile<TKey>` 和形状（`ITileShape`），包括 `Beside`，即某个面另一侧瓦片的键：北是 −z，南 +z，西 −x，东 +x，下 −y，
-上 +y。网格首尾相连（环面）或键是别的形式时，自己写 `Beside`。(x, y, z) 处的格子是缓冲里的第 `(y * Depth + z) * Width + x` 个元素。
+上 +y。网格首尾相连（环面）或键是别的形式时，自己写 `Beside`。生成器读不出轴的键（包括 `(X, Y)`，因为 `Z` 才是深度）报告
+[EECS124](/zh/docs/guide/help/analyzer#eecs124)；手写的形状成员会得到改用 `[Tile]` 的建议（[EECS125](/zh/docs/guide/help/analyzer#eecs125)，有代码修复）。(x, y, z) 处的格子是缓冲里的第 `(y * Depth + z) * Width + x` 个元素。
 
 </Step>
 <Step>
 
 ### 给每块瓦片放格子 [#cells]
 
-格子是瓦片实体上的 `DynamicBuffer<TCell>`。由它算出的值放在同样大小的另一个缓冲里。没有缓冲或缓冲为空的瓦片按边界处理。
+格子是瓦片实体上的 `DynamicBuffer<TCell>`。由它算出的值放在同样大小的另一个缓冲里。没有缓冲或缓冲为空的瓦片按边界处理；[步进](/zh/docs/guide/performance/settling-steps)会把它所步进瓦片的空缓冲补到应有大小。
+瓦片缓冲不需要写 `MaxPooledLength`：它会提高到瓦片的格子数。
 
 ```csharp
 public record struct Threat(float Value);   // 格子上有什么
