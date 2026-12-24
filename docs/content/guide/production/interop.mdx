@@ -1,0 +1,719 @@
+---
+title: Native interop
+seoTitle: "Call a C# ECS from C, Rust, Go and Node"
+description: "Publish an EasyEcs world as a Native AOT shared library and drive it from C, Rust, Go or Node: exports, generated bindings, host systems, errors and layout rules."
+icon: Plug
+---
+
+Your world is written in C#, but the program that owns the main loop may not be: a C++ engine, a Rust service, a Go
+backend, a Node tool. `EasyEcs.Native` turns a C# project into a **native shared library** (`.so`, `.dll`, `.dylib`)
+with C functions to create a world, update it and read and write its components. After a build you also get a C header
+and bindings for Rust, Go and Node. The program that calls them, the *host*, needs no .NET installed.
+
+Read first: [entities and components](/en/docs/guide/basics/entities-and-components),
+[systems](/en/docs/guide/basics/systems) and [queries](/en/docs/guide/basics/queries).
+
+## When to use it [#when-to-use-it]
+
+<Callout type="idea" title="Use it for">
+  A program in another language that should run a simulation written with EasyEcs: you keep the components and the fast
+  systems in C#, and the host drives the ticks, sends input, reads results, and may add a few systems of its own.
+</Callout>
+
+<Callout type="warn" title="Skip it for">
+  A C# program: reference the library and call it, with no boundary to cross. A world whose components you want to
+  declare in Rust or Go: the components are C# structs. Data with strings, arrays or other objects in it: only plain
+  values (`unmanaged` structs) cross.
+</Callout>
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| To run the C# systems from your program | [`[ExportWorld]`](#smallest-world) and `easyecs_world_update` | |
+| One entity's value now and then | `easyecs_{name}_get` / `_set` | Runs hand out whole tables |
+| The values of many entities | [Arrays and runs](#bulk) | A call per entity costs more than the work it does |
+| Logic in the host's language at its place inside an update | A [host system](#host-systems) | A loop over runs only runs between updates |
+| Logic that must be fast | A C# system | A host system gets no vector loop, change filters or parallel chunks |
+
+## Before you start: what the library is [#before-you-start]
+
+[Native AOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) compiles a .NET project to machine code
+ahead of time. Publishing it as a *shared library* gives one file holding the .NET runtime, EasyEcs and your code, with
+functions any language can call.
+
+```mermaid
+flowchart LR
+    H[Your program<br/>C, Rust, Go or Node] --> B[Generated header<br/>and bindings]
+    B --> F[C functions<br/>easyecs_...]
+    subgraph L[Your shared library]
+        F --> W[World<br/>your components and systems]
+    end
+```
+
+The C# side declares what the outside can see. Everything else in the world stays private to it.
+
+## How to use it [#how-to-use-it]
+
+### The smallest world, called from C [#smallest-world]
+
+<Steps>
+<Step>
+
+**Make a library project.** `PublishAot` and `NativeLib=Shared` are what make it a native library. Then run
+`dotnet add package EasyEcs.Native`, which brings EasyEcs with it.
+
+```xml title="Game.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+  </PropertyGroup>
+</Project>
+```
+
+</Step>
+<Step>
+
+**Write the world.** `[ExportWorld]` marks the method that makes a world for the host. The assembly attribute exports a
+*query*: functions that work on the entities having `Position` and `Velocity`.
+
+```csharp title="World.cs" doccheck=skip
+using EasyEcs;
+using EasyEcs.Native;
+
+[assembly: ExportQuery<Game.Position, Game.Velocity>(Name = "movers")]
+
+namespace Game;
+
+public struct Position : IComponent
+{
+    public float X, Y;
+}
+
+public struct Velocity : IComponent
+{
+    public float X, Y;
+}
+
+[EcsSystem]
+public ref struct MoveSystem
+{
+    [ForEach]
+    static void Move(ref Position position, in Velocity velocity)
+    {
+        position.X += velocity.X;
+        position.Y += velocity.Y;
+    }
+}
+
+public static class Exports
+{
+    [ExportWorld]
+    static World Create()
+    {
+        var world = new World();
+        world.AddSystem<MoveSystem>();
+        return world;
+    }
+}
+```
+
+</Step>
+<Step>
+
+**Publish** for the platform you run on. Native AOT needs that platform's C toolchain, and builds one platform per
+publish.
+
+```bash
+dotnet publish -c Release -r linux-x64 -o publish
+```
+
+`publish/` now holds `Game.so` (`Game.dll` on Windows, `Game.dylib` on macOS) and a folder `easyecs/` with the header
+and the bindings.
+
+</Step>
+<Step>
+
+**Call it from C.**
+
+```c title="hello.c"
+#include <stdio.h>
+#include "easyecs.g.h"
+
+int main(void)
+{
+    uint64_t world = 0;
+    if (easyecs_world_create(&world) != EASYECS_OK)
+    {
+        fprintf(stderr, "%s\n", easyecs_last_error());
+        return 1;
+    }
+
+    easyecs_position positions[3] = {{0, 0}, {10, 0}, {20, 0}};
+    easyecs_velocity velocities[3] = {{1, 0}, {2, 0}, {3, 0}};
+    uint64_t ids[3];
+    easyecs_movers_spawn(world, 3, positions, velocities, ids);
+    easyecs_world_update(world);
+
+    easyecs_position position;
+    if (easyecs_position_get(world, ids[1], &position) == 1)
+        printf("entity 1 is at (%g, %g)\n", position.x, position.y);
+
+    easyecs_world_destroy(world);
+    return 0;
+}
+```
+
+```bash
+cc -Ipublish/easyecs/c hello.c -Lpublish -l:Game.so -Wl,-rpath,'$ORIGIN/publish' -o hello && ./hello
+```
+
+It prints `entity 1 is at (12, 0)`: it started at `x = 10` with a velocity of 2, and one update ran. The library's file
+has no `lib` prefix, so name it whole with `-l:`.
+
+</Step>
+</Steps>
+
+### What a build writes, and what is published where [#what-a-build-writes]
+
+After every build of a project with an `[ExportWorld]` method, the files below are written to `easyecs/` in the output
+folder, and a publish copies them beside the library:
+
+| Folder | What it holds |
+| --- | --- |
+| `c/easyecs.g.h` | Every function and struct, with each size and offset checked when your C or C++ compiles |
+| `rust/easyecs-world/` | A Rust crate; its build script links the library |
+| `go/` | A Go module `easyecs-world` (package `easyecs`), over cgo |
+| `node/` | An npm package `easyecs-world`, over [koffi](https://koffi.dev/), with TypeScript types |
+
+Do not edit them; build again. There is no prebuilt library to download: the world is your code, so you publish it for
+each platform you ship.
+
+The parts that are the same for every world (the handles, errors and fixed functions) are separate packages: the crates
+`easyecs` and `easyecs-sys`, the npm package `easyecs-native`, and the Go module
+`github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs/v4`. The generated code asks for exactly the version of your
+`EasyEcs.Native` package, so bindings and library cannot drift apart. If a registry you use does not have that version,
+stage the packages from the EasyEcs repository with `tools/native/bindings.sh <folder>` and point your host at them (a
+`[patch.crates-io]` entry, an npm `overrides` entry, or a Go `replace`).
+
+The bindings remember the folder you published to. When the library lives somewhere else, tell them:
+
+| Host | Where it looks first |
+| --- | --- |
+| Rust | `EASYECS_LIB_DIR` at build time; at run time the system's loader path (`LD_LIBRARY_PATH`, rpath) |
+| Go | The publish folder; `CGO_LDFLAGS` adds another |
+| Node | `EASYECS_LIB`, the library file |
+
+| MSBuild property | Default | Effect |
+| --- | --- | --- |
+| `EasyEcsBindings` | `true` | `false` writes no header or bindings |
+| `EasyEcsBindingsDir` | `easyecs/` in the output folder | Where they are written |
+| `EasyEcsLibraryDir` | The publish folder | The folder the bindings link and load the library from |
+
+### What the host can see: components, singletons, queries [#exports]
+
+Nothing is exported unless you say so, in the project you publish:
+
+- `[assembly: ExportComponent<T>]` exports a component or a singleton `T`.
+- `[assembly: ExportQuery<T1, T2, ...>]` exports a query of one to nine components, and the functions of each of them.
+
+```csharp doccheck=skip
+[assembly: ExportQuery<Position, Velocity>(Name = "movers")]
+[assembly: ExportComponent<Wind>]
+
+public struct Wind : ISingletonComponent
+{
+    public float X;
+}
+```
+
+The C name is the type's name in snake case (`UnitStats` is `unit_stats`); a query's is its components' names joined
+(`position_velocity`). `Name`, which both attributes take from their base class `ExportAttribute`, sets another one:
+lower case words of letters and digits joined by single underscores. The C struct is `easyecs_{name}`, and a query's run
+is `easyecs_{name}_run`.
+
+| Export | Functions | Returns |
+| --- | --- | --- |
+| Component | `easyecs_{name}_get` | 1, or 0 when the entity is not alive or lacks it (the value is zeroed) |
+| | `_set` (adds or replaces) | 1, or 0 when the entity is not alive |
+| | `_remove` | 1, or 0 when not alive or lacking it |
+| | `_get_many` | How many of the entities had it; the others' values are zeroed |
+| | `_set_many` | How many of the entities were alive |
+| Singleton | `easyecs_{name}_get` | 1, or 0 when the world has none |
+| | `_set` | 0 |
+| Query | `easyecs_{name}_spawn` | The count it created |
+| | `_runs` | How many runs there are |
+| | `_add_system` | 0, and the new [host system](#host-systems)'s handle |
+
+The generator writes these functions into your assembly. Each one is a line that calls the library:
+
+```csharp doccheck=skip
+[UnmanagedCallersOnly(EntryPoint = "easyecs_world_update")]
+public static int WorldUpdate(ulong world) => NativeExports.WorldUpdate(world);
+```
+
+### Many entities at once [#bulk]
+
+A call into the library has a fixed cost, higher from Node and Go than from C and Rust. So move data in batches:
+
+- **Spawn from arrays.** `easyecs_movers_spawn` takes a count and one array per component; a `NULL` array gives default
+  values, and `NULL` for the ids skips them. If a creation fails, the entities made before it stay and the other ids are
+  0.
+- **Copy by ids.** `_get_many` and `_set_many` take the array of ids a spawn returned.
+- **Read the runs.** `easyecs_movers_runs` hands out the world's own rows: for each run of adjacent rows, a count, the
+  entity ids and one pointer per component. Nothing is copied. It writes as many runs as your array holds and returns how
+  many there are; call again with a larger array when that is more.
+
+```c
+easyecs_movers_run runs[8];
+int32_t found = easyecs_movers_runs(world, runs, 8);
+for (int32_t r = 0; r < found && r < 8; r++)
+    for (intptr_t i = 0; i < runs[r].count; i++)
+        runs[r].position[i].x += 1;
+```
+
+**A run's pointers are valid only until the next call that may change the world's structure.** That is every call except
+the getters, `_runs`, `easyecs_entity_count` and `easyecs_entity_is_alive`. Fetch the runs again after anything else.
+Writes through the pointers are the world's own values. [Tracked](/en/docs/guide/changes/change-tracking) components of
+the rows handed out count as written, whether you write them or not.
+
+A query cannot hold an indexed or grouped component, because a raw write would leave its index or table stale. Export
+such a component with `ExportComponent`: its `_set` keeps them right.
+
+### Host systems [#host-systems]
+
+A *host system* is a system written in the host's language that runs inside `Update()`, at a place in the schedule. It
+works on an exported query:
+
+```c
+static int32_t gravity(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    float pull = *(const float*)user;
+    for (int32_t r = 0; r < count; r++)
+        for (intptr_t i = 0; i < runs[r].count; i++)
+            runs[r].velocity[i].y -= pull;
+    return 0;
+}
+
+float pull = 1;
+uint64_t system = 0;
+easyecs_movers_add_system(world, "Gravity", 0, NULL, "MoveSystem", EASYECS_MOVERS_WRITES_VELOCITY, gravity, &pull, &system);
+```
+
+The arguments are a name, the group's id (0 is the default group), one system to run after and one to run before (`NULL`
+for none; C# systems by the names [`DescribeSchedule`](/en/docs/guide/basics/systems) shows), the columns it **writes**,
+the function and a pointer passed back to it.
+
+- The function is called **once per update** with every run of the query, on the updating thread. No other system runs
+  meanwhile.
+- The runs are valid for that call only.
+- The world's structure is frozen: a call that would create, destroy, add or remove fails with a status, and the world
+  cannot be updated or destroyed from inside.
+- Return 0 to go on. A negative value fails the system as an exception fails a C# system: with the default error policy,
+  the update returns `EASYECS_FAILED` and its message names the system.
+- Declare in `writes` every column you write. An undeclared write is not stamped, so
+  [change filters](/en/docs/guide/changes/change-tracking) miss it.
+- Host systems keep the order they were added in among themselves. A C# system cannot name one.
+- `easyecs_world_remove_system` takes one out; destroying the world takes them all.
+
+In Rust the system is a closure returning a `Result` (`Send + 'static`, and a panic is caught), in Node a function (what
+it throws becomes the error's `cause`), in Go a function returning an `error` (an error or panic becomes its `Cause`).
+
+### Errors and statuses [#errors]
+
+No exception crosses into the host. Every function but `easyecs_abi_version` and `easyecs_last_error` returns an
+`int32_t`: 0 or a count when it worked, a negative status when it did not.
+
+| Status | In C | In C# (`NativeAbi`) | Means |
+| --- | --- | --- | --- |
+| 0 | `EASYECS_OK` | `Ok` | It worked |
+| -1 | `EASYECS_FAILED` | `Failed` | The call threw, for example a system during an update |
+| -2 | `EASYECS_INVALID_WORLD` | `InvalidWorld` | The handle is 0, destroyed or never created |
+| -3 | `EASYECS_INVALID_ARGUMENT` | `InvalidArgument` | A null pointer, a negative count, an unknown name |
+
+`easyecs_last_error()` returns the message of the last failure **on the calling thread**, as UTF-8 text starting with the
+function's name. A call that succeeds leaves it as it was, and the pointer is valid until that thread's next failure.
+The Rust, Node and Go bindings turn a negative status into an error holding the status and the message.
+
+A function returning 0 where 1 is possible (`_get`, `_set`, `easyecs_entity_destroy`) is not a failure: the entity is
+gone, or lacks the component.
+
+### Threads [#threads]
+
+- Call into **one world from one thread at a time**, as in C#. Nothing checks it for you in C.
+- Different worlds can run on different threads.
+- Parallel passes and parallel systems inside an update work as usual.
+- The Rust `World` is `Send` but not `Sync`. The Go `World` holds a mutex, so goroutines may share it; for that reason a
+  Go host system must not call the world, which would wait on itself.
+
+### Layout rules [#layout]
+
+A value crosses as its bytes, so C must lay it out as .NET does.
+
+- An exported type is an `unmanaged` struct: a type holding a reference is a compiler error at the attribute.
+- Its fields lie in declaration order. That is the C# default: add no `[StructLayout]`. `Explicit` and `Auto` are
+  refused ([EECS136](/en/docs/guide/help/analyzer#eecs136)), `Pack` fails the bindings writer, and an explicit layout,
+  `Pack` or `Size` also keeps [`[ForEach]`](/en/docs/guide/performance/vector-loops) methods over the type from
+  vector loops.
+- Numbers, `bool`, `char`, enums, nested structs, fixed buffers and inline arrays come out as their C types, an
+  `EntityId` as `uint64_t`. A field with no C form (a `decimal`, a generic struct) comes out as bytes.
+- A generic type cannot be exported: declare a struct of your own.
+- An entity is its `EntityId`'s 8 bytes: the version in the low 32 bits, the index in the high 32. A world handle is an
+  opaque non-zero `uint64_t`; a destroyed one is refused, never mistaken for a newer world.
+
+### The fixed functions and the ABI version [#native-abi]
+
+Every library has these, whatever it exports:
+
+| Function | Does |
+| --- | --- |
+| `easyecs_abi_version` | The version of the interface: `major << 16 \| minor` |
+| `easyecs_last_error` | This thread's last failure |
+| `easyecs_world_create` / `_destroy` | Calls your `[ExportWorld]` method; disposes the world |
+| `easyecs_world_update` | `World.Update()` |
+| `easyecs_world_group` / `_update_group` | A group's id by its type's name; updates that group |
+| `easyecs_entity_count` / `_destroy` / `_is_alive` | Count, destroy, test entities |
+| `easyecs_size_of` | The bytes of an exported type (`"position"`, `"movers_run"`) |
+| `easyecs_world_remove_system` | Removes a host system |
+
+Look a group up once (`easyecs_world_group(world, "Physics", &group)`) and keep the id; `"Default"` is 0. A group
+exists in a world when a system was added to it.
+
+`NativeAbi.Version` (`EASYECS_ABI_VERSION` in the header) is the version the bindings were written for. A library with
+another major, or a lower minor, is not the one they declare. The Rust, Node and Go bindings check that and every struct's
+size when they create a world; in C, check `easyecs_abi_version()` yourself.
+
+## Full example [#full-example]
+
+The same program in four languages, over the `World.cs` of [the smallest world](#smallest-world): spawn three movers,
+update twice, read one, walk the runs, then add gravity as a host system. The folders are `Game/` (the C# project),
+`publish/` (its output) and one folder per host.
+
+<Tabs items={['C', 'Rust', 'Go', 'Node']}>
+<Tab value="C">
+
+```c title="game.c"
+#include <stdio.h>
+#include <stdlib.h>
+#include "easyecs.g.h"
+
+/* A failed call returns a negative status; the message is the calling thread's. */
+static int32_t ok(int32_t status)
+{
+    if (status < 0)
+    {
+        fprintf(stderr, "easyecs: %s\n", easyecs_last_error());
+        exit(1);
+    }
+    return status;
+}
+
+/* A host system: every run of the movers at once, on the thread that updates. */
+static int32_t gravity(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    float pull = *(const float*)user;
+    for (int32_t r = 0; r < count; r++)
+        for (intptr_t i = 0; i < runs[r].count; i++)
+            runs[r].velocity[i].y -= pull;
+    return 0; /* negative: fail the system */
+}
+
+int main(void)
+{
+    uint64_t world = 0;
+    ok(easyecs_world_create(&world));
+
+    easyecs_position positions[3] = {{0, 0}, {10, 0}, {20, 0}};
+    easyecs_velocity velocities[3] = {{1, 0}, {2, 0}, {3, 0}};
+    uint64_t ids[3];
+    ok(easyecs_movers_spawn(world, 3, positions, velocities, ids));
+    printf("%d entities\n", ok(easyecs_entity_count(world)));
+
+    ok(easyecs_world_update(world));
+    ok(easyecs_world_update(world));
+    easyecs_position p;
+    if (ok(easyecs_position_get(world, ids[1], &p)) == 1)
+        printf("after 2 updates, entity 1 is at (%g, %g)\n", p.x, p.y);
+
+    /* The runs are the world's own rows: no copy. */
+    easyecs_movers_run runs[8];
+    int32_t found = ok(easyecs_movers_runs(world, runs, 8));
+    for (int32_t r = 0; r < found && r < 8; r++)
+        printf("a run of %d rows\n", (int)runs[r].count);
+
+    float pull = 1;
+    uint64_t system = 0;
+    ok(easyecs_movers_add_system(world, "Gravity", 0, NULL, "MoveSystem", EASYECS_MOVERS_WRITES_VELOCITY,
+        gravity, &pull, &system));
+    ok(easyecs_world_update(world));
+    ok(easyecs_position_get(world, ids[1], &p));
+    printf("with gravity, entity 1 is at (%g, %g)\n", p.x, p.y);
+
+    ok(easyecs_world_remove_system(world, system));
+    ok(easyecs_world_destroy(world));
+    return 0;
+}
+```
+
+```bash
+cc -I../publish/easyecs/c game.c -L../publish -l:Game.so -Wl,-rpath,'$ORIGIN/../publish' -o game && ./game
+```
+
+</Tab>
+<Tab value="Rust">
+
+```toml title="Cargo.toml"
+[package]
+name = "game-host"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+easyecs-world = { path = "../publish/easyecs/rust/easyecs-world" }
+```
+
+```rust title="src/main.rs"
+use easyecs_world::{Group, MoversRun, Position, Velocity, World};
+
+fn main() -> Result<(), easyecs_world::Error> {
+    let mut world = World::create()?; // checks the library against these bindings
+
+    let positions = [Position { x: 0.0, y: 0.0 }, Position { x: 10.0, y: 0.0 }, Position { x: 20.0, y: 0.0 }];
+    let velocities = [Velocity { x: 1.0, y: 0.0 }, Velocity { x: 2.0, y: 0.0 }, Velocity { x: 3.0, y: 0.0 }];
+    let ids = world.spawn_movers(3, Some(&positions), Some(&velocities))?;
+    println!("{} entities", world.entity_count()?);
+
+    world.update()?;
+    world.update()?;
+    if let Some(p) = world.get_position(ids[1])? {
+        println!("after 2 updates, entity 1 is at ({}, {})", p.x, p.y);
+    }
+
+    // The runs are slices over the world's rows; the world stays borrowed while you hold one.
+    for run in world.movers_runs()? {
+        println!("a run of {} rows", run.entities.len());
+    }
+
+    let pull = 1.0;
+    let gravity = world.add_movers_system("Gravity", Group(0), None, Some("MoveSystem"), MoversRun::VELOCITY, move |runs| {
+        for run in runs {
+            for v in run.velocity.iter_mut() {
+                v.y -= pull;
+            }
+        }
+        Ok(())
+    })?;
+    world.update()?;
+    if let Some(p) = world.get_position(ids[1])? {
+        println!("with gravity, entity 1 is at ({}, {})", p.x, p.y);
+    }
+
+    world.remove_system(gravity)?;
+    Ok(()) // dropping the world destroys it
+}
+```
+
+```bash
+LD_LIBRARY_PATH=../publish cargo run
+```
+
+</Tab>
+<Tab value="Go">
+
+```text title="go.mod"
+module game-host
+
+go 1.21
+
+require easyecs-world v0.0.0
+
+replace easyecs-world => ../publish/easyecs/go
+```
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "log"
+
+    easyecs "easyecs-world"
+)
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func main() {
+    world, err := easyecs.Create() // checks the library against these bindings
+    check(err)
+    defer world.Destroy()
+
+    ids, err := world.SpawnMovers(3,
+        []easyecs.Position{{X: 0}, {X: 10}, {X: 20}},
+        []easyecs.Velocity{{X: 1}, {X: 2}, {X: 3}})
+    check(err)
+    count, err := world.EntityCount()
+    check(err)
+    fmt.Printf("%d entities\n", count)
+
+    check(world.Update())
+    check(world.Update())
+    p, _, err := world.GetPosition(ids[1])
+    check(err)
+    fmt.Printf("after 2 updates, entity 1 is at (%v, %v)\n", p.X, p.Y)
+
+    // The runs are slices over the world's rows: no copy.
+    runs, err := world.MoversRuns()
+    check(err)
+    for _, run := range runs {
+        fmt.Printf("a run of %d rows\n", len(run.Entities))
+    }
+
+    const pull = 1
+    gravity, err := world.AddMoversSystem("Gravity", 0, "", "MoveSystem", easyecs.MoversWritesVelocity,
+        func(runs []easyecs.MoversRun) error { // must not call the world
+            for _, run := range runs {
+                for i := range run.Velocity {
+                    run.Velocity[i].Y -= pull
+                }
+            }
+            return nil
+        })
+    check(err)
+    check(world.Update())
+    p, _, err = world.GetPosition(ids[1])
+    check(err)
+    fmt.Printf("with gravity, entity 1 is at (%v, %v)\n", p.X, p.Y)
+
+    _, err = world.RemoveSystem(gravity)
+    check(err)
+}
+```
+
+```bash
+go mod tidy && go run .
+```
+
+</Tab>
+<Tab value="Node">
+
+```bash
+npm init -y && npm pkg set type=module
+npm install --install-links ../publish/easyecs/node
+```
+
+`--install-links` copies the generated package into `node_modules`; without it npm links the folder, and Node does not
+find the package's own dependency from there. Install again after publishing again.
+
+```js title="game.mjs"
+import { World } from 'easyecs-world';
+
+const world = World.create(); // loads the library and checks it against these bindings
+
+// Positions and velocities are two floats each: x, y, x, y, ...
+const ids = world.spawnMovers(3, {
+  position: new Float32Array([0, 0, 10, 0, 20, 0]),
+  velocity: new Float32Array([1, 0, 2, 0, 3, 0]),
+});
+console.log(`${world.entityCount()} entities`);
+
+world.update();
+world.update();
+let p = world.getPosition(ids[1]);
+console.log(`after 2 updates, entity 1 is at (${p.x}, ${p.y})`);
+
+// The runs are typed arrays over the world's rows: no copy.
+for (const run of world.moversRuns()) console.log(`a run of ${run.count} rows`);
+
+const pull = 1;
+const gravity = world.addMoversSystem('Gravity', (runs) => {
+  for (const run of runs)
+    for (let i = 0; i < run.count; i++) run.velocity[2 * i + 1] -= pull;
+}, { before: 'MoveSystem', writes: ['velocity'] });
+world.update();
+p = world.getPosition(ids[1]);
+console.log(`with gravity, entity 1 is at (${p.x}, ${p.y})`);
+
+world.removeSystem(gravity);
+world.destroy();
+```
+
+```bash
+node game.mjs
+```
+
+</Tab>
+</Tabs>
+
+Each of them prints:
+
+```text
+3 entities
+after 2 updates, entity 1 is at (14, 0)
+a run of 3 rows
+with gravity, entity 1 is at (16, -1)
+```
+
+What to notice: `Gravity` runs before `MoveSystem`, so the pull changes the velocity that the same update moves by. In
+Rust, the runs borrow the world, so the compiler stops you from keeping a slice across a structural call.
+
+## How to use it fast [#how-to-use-it-fast]
+
+- **One call per tick, batches for data.** Spawn from arrays, copy with `_get_many` / `_set_many`, or walk the runs.
+  Never call once per entity per tick, least of all from Node or Go.
+- **Keep the heavy work in C#.** A host system has no vector loop, no change filters and no parallel chunks.
+- **Look groups up once.**
+- **Leave struct layout alone**, so the C# systems keep their vector loops.
+
+## What it costs [#what-it-costs]
+
+| Operation | Complexity | Allocates |
+| --- | --- | --- |
+| Finding the world of a handle (every call) | O(1) | Nothing |
+| `easyecs_world_create` / `_destroy` | Your method / `Dispose` | The world |
+| `easyecs_world_update` | As `World.Update()` | As your systems |
+| `easyecs_world_group` | O(groups) | A string: look it up once |
+| `_get`, `_remove`, `_set` of a component it has | O(1) | Nothing after warm-up |
+| `_set` that adds a component | As `Entity.Set`: moves the entity | Nothing after warm-up |
+| `_get_many` / `_set_many` | O(count) | Nothing after warm-up |
+| `_spawn` | O(count), after one growth of the table | As creating the entities |
+| `_runs` | O(tables + runs), plus O(rows / 64) for a table where some rows lack a component | Nothing after warm-up |
+| A host system's update | As `_runs`, plus your function | Nothing after warm-up |
+
+The bindings allocate in their own language what they return: the ids of a spawn, the list of runs.
+
+## Pitfalls [#pitfalls]
+
+| Mistake | What happens | Caught by |
+| --- | --- | --- |
+| `[ExportWorld]` in a library that the published project only references | The library has no `easyecs_` functions | The host's build or load |
+| Export attributes with no `[ExportWorld]` in the project | Nothing is exported | [EECS138](/en/docs/guide/help/analyzer#eecs138) |
+| An `[ExportWorld]` method that is not static, takes parameters or does not return a `World` | No functions | [EECS134](/en/docs/guide/help/analyzer#eecs134) |
+| Two `[ExportWorld]` methods | No functions | [EECS135](/en/docs/guide/help/analyzer#eecs135) |
+| An export with a layout or a name C cannot have | That export is left out | [EECS136](/en/docs/guide/help/analyzer#eecs136) |
+| Two exports with one C name | They are left out | [EECS137](/en/docs/guide/help/analyzer#eecs137) |
+| Keeping a run's pointer across a structural call | It reads and writes memory that is no longer the rows | Rust's borrow checker; nothing elsewhere |
+| Calling one world from two threads at once | The world's data is corrupted | Nothing in C |
+| Loading two world libraries into one program | Both export the same function names, and each brings its own .NET runtime | Nothing |
+| Bindings from another build | The sizes or the version do not match | Creating a world (Rust, Node, Go), `_Static_assert` (C) |
+| Moving the published library | The bindings look in the old folder | The host's link or load |
+
+## Best practices [#best-practices]
+
+- Put the exports in one small project that references your game's components and systems.
+- Export what the host needs, not every component: each export is an interface to keep.
+- Check every status. In C, wrap calls in a helper that prints `easyecs_last_error()`.
+- Ask for runs right before you use them, and drop them right after.
+- Keep bindings and library from the same publish.
+
+## Related [#related]
+
+<Cards>
+  <Card title="Systems" href="/en/docs/guide/basics/systems">The systems an update runs, and their order.</Card>
+  <Card title="Queries" href="/en/docs/guide/basics/queries">Runs of rows from C#, and `ForEachRuns` for types chosen at run time.</Card>
+  <Card title="Threading" href="/en/docs/guide/performance/threading">One world per thread, parallel systems and passes.</Card>
+  <Card title="Hosting" href="/en/docs/guide/production/hosting">Running a world inside a .NET server.</Card>
+</Cards>
