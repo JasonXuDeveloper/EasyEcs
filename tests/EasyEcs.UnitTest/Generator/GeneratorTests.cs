@@ -346,6 +346,10 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.Destroy(); }", true)]
     [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) { e.SetH(1); h.Add(new Hit(e.Id)); } } public record struct Hit(EntityId Who);", true)]
     [TestCase("[ForEach] static void A(in F f, Emit<Score> s) { if (f.V > 1) s.Add(new Score(f.V * 2)); } public record struct Score(float V);", true)]
+    [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(e.Id, f.V)); } public record struct Hit(EntityId Who, float By);", true)] // several fields, a nested struct
+    [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(e.Id, f.V, (byte)1)); } public record struct Hit(EntityId Who, float By, byte Kind);", false)] // mixed sizes
+    [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(e.Id, f.V, f.V, f.V)); } public record struct Hit(EntityId Who, float A, float B, float C);", false)] // five lanes
+    [TestCase("[ForEach] static void A(in F f, Emit<Hit> h) { if (f.V < 0) h.Add(new Hit(null, f.V)); } public record struct Hit(string Who, float A);", false)] // a reference
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V <= 0) e.SetH(f.V); }", false)]      // a value per row
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.Set(new H()); else e.Remove<D>(); }", false)] // two changes
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.RemoveF(); }", true)]         // the component it takes, last

@@ -416,6 +416,9 @@ VectorLoops/StreamingStoreTests.cs  write-only columns streamed past the last-le
                                     parallel chunks after a head of rows, Head and Store at any address, 0 B; large copies:
                                     Copy against memmove at every length and offset, Capture / Restore with the gate forced
                                     on
+VectorLoops/RecordLoopTests.cs      Emit<T> records of 1 to 4 lanes of 4 or 8 bytes in vector loops against their scalar twins: every
+                                    layout, run lengths around each width, pass rates 0 to 100 %, holes, growing lists,
+                                    parallel, 0 B
 VectorLoops/StructuralLoopTests.cs  structural changes in vector loops against their scalar twins
 VectorLoops/SwitchLoopTests.cs      switch expressions, switch statements and patterns as lane masks against their twins row
                                     by row: NaN, first match, guards, a default section first, narrow lanes, structs,
