@@ -61,6 +61,7 @@ internal sealed partial class Kernel
             try
             {
                 var vector = ElementLoopOf(method, model, loop, ct, out var reason);
+                if (vector != null && UntypedForTheGenerator(loop, model, ct) is { } untyped) (vector, reason) = (null, new ScalarReason(untyped, true, null));
                 loops.Add((loop, vector, reason));
             }
             catch (System.Exception e) when (e is not System.OperationCanceledException)
@@ -70,6 +71,46 @@ internal sealed partial class Kernel
         }
 
         return loops;
+    }
+
+    /// <summary>
+    /// Why the generator got no vector form for a loop the analyzer finds one for, or null: the type of something the loop
+    /// uses comes from a member ComponentGenerator writes into this project (<c>var blocks = chunk.WriteBlock().SetCount(n)</c>).
+    /// The analyzer binds that member; the generator sees no other generator's output, so there the <c>var</c> has no
+    /// type. A declared type is all it needs.
+    /// </summary>
+    private static string? UntypedForTheGenerator(StatementSyntax loop, SemanticModel model, System.Threading.CancellationToken ct)
+    {
+        if (loop is ForEachStatementSyntax each && Written(each.Expression) is { } walked)
+            return $"it walks '{each.Expression}', whose type comes from '{walked}', a member the generator writes into this project and cannot see here: "
+                + $"take the span into a local that declares its type first ({TypeName(model.GetTypeInfo(each.Expression, ct).Type)} items = {each.Expression})";
+        foreach (var name in loop.DescendantNodes().OfType<IdentifierNameSyntax>())
+            if (model.GetSymbolInfo(name, ct).Symbol is ILocalSymbol local && FromVar(local) is { } member)
+                return $"the type of '{local.Name}' comes from '{member}', a member the generator writes into this project and cannot see here: declare it ({TypeName(local.Type)} {local.Name} = ...)";
+        return null;
+
+        static string TypeName(ITypeSymbol? type) => type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "its type";
+
+        // The generated member a local declared with var takes its type from, through other such locals.
+        string? FromVar(ILocalSymbol local) =>
+            local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is VariableDeclaratorSyntax { Initializer.Value: var value, Parent: VariableDeclarationSyntax { Type: var type } }
+            && (type is RefTypeSyntax by ? by.Type : type).IsVar ? Written(value) : null; // (an initializer names only earlier locals, so this ends)
+
+        string? Written(ExpressionSyntax expression)
+        {
+            foreach (var node in expression.DescendantNodesAndSelf())
+            {
+                if (node is not SimpleNameSyntax) continue;
+                switch (model.GetSymbolInfo(node, ct).Symbol)
+                {
+                    case ILocalSymbol local when FromVar(local) is { } member: return member;
+                    case IMethodSymbol or IPropertySymbol when model.GetSymbolInfo(node, ct).Symbol is { } symbol
+                        && SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, model.Compilation.Assembly) && Symbols.IsGenerated(symbol):
+                        return node.Parent is MemberAccessExpressionSyntax access && access.Name == node ? access.Parent is InvocationExpressionSyntax call ? call.ToString() : access.ToString() : node.ToString();
+                }
+            }
+            return null;
+        }
     }
 
     /// <summary>
