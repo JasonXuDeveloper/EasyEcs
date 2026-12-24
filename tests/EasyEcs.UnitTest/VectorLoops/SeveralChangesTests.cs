@@ -10,6 +10,7 @@ public struct ChillNumb : IComponent;
 public partial record struct ChillZone([GroupBy] int Id) : IComponent;
 public record struct ChillSeen(EntityId Id);
 public record struct ChillRound(int Value) : ISingletonComponent;
+public record struct ChillWatched(int Value) : IComponent, ITracked;
 
 /// <summary>Several structural changes in vector loops: the rows marked, and after the pass each given its changes, or the method run on them.</summary>
 public static class ChillRules
@@ -68,6 +69,12 @@ public static class ChillRules
     public static void Shield(Entity e, in Stamina v, in Limits limits, int margin)
     {
         if (v.Value > limits.High) e.SetAegis(Math.Clamp(v.Value, limits.Low + margin, limits.High - margin)); // tested by the row that sets it
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Watch(Entity e, in ChillWatched watched)
+    {
+        if (watched.Value > 40) e.SetAegis(watched.Value); // runs again on the marked rows, which it only reads
     }
 }
 
@@ -224,6 +231,19 @@ public class SeveralChangesTests
                 Is.EqualTo((b[i].Read<Stamina>(), b[i].Has<Shoved>(), b[i].Has<ChillPace>(), b[i].Has<Aegis>())), $"entity {i}");
             if (a[i].Has<Aegis>()) Assert.That(a[i].Read<Aegis>(), Is.EqualTo(b[i].Read<Aegis>()), $"entity {i}");
         }
+    }
+
+    /// <summary>The method runs again on the rows it marked: a tracked component it takes by <c>in</c> stays unwritten.</summary>
+    [Test]
+    public void RunningAgainOnAMarkedRowWritesNothingItReads()
+    {
+        using var world = new World();
+        for (int i = 0; i < 200; i++) world.CreateEntity(new ChillWatched(i % 50));
+        world.Update(); // the next tick: the rows as created are older
+        ulong since = world.ChangeTick;
+        ChillRules.Watch(world);
+        Assert.That(world.Count<Aegis>(), Is.EqualTo(4 * 9));
+        Assert.That(world.Count<ChillWatched>(QueryFilter.Create().Changed<ChillWatched>(since)), Is.Zero);
     }
 
     [Test]
