@@ -4842,10 +4842,14 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       made it wherever its records went. Costs: free lists as long as the longest chunk (bounded by the lists held at once),
       and a world made per match warms its lists again. Considered: only the length kept per process (the count still depends
       on how the passes meet); a pool per thread (records are joined on the owner thread, so the lists wander).
-- [ ] **`guide/basics/prefabs`** (+ zh), where `ReserveBuffers` is taught, and `guide/data/dynamic-buffers#pool`: a world's
+- [x] **`guide/basics/prefabs`** (+ zh), where `ReserveBuffers` is taught, and `guide/data/dynamic-buffers#pool`: a world's
       reserve is its own, beside what other worlds reserved, until it is disposed; `FillPool` stays the process's.
-- [ ] **`guide/performance/memory`** (`TrimExcess`): it also lets the lists of emitting passes go.
+- [x] **`guide/production/diagnostics#trim`** (`TrimExcess`): it also lets the lists of emitting passes go.
 - [ ] **Changelog (Fixes):** worlds emitting the same record on several threads no longer grow each other's lists; a second
       world's `ReserveBuffers` no longer counts the first's lists as its own.
+- [ ] In the same record, the numbers: against 918ababc the parallel emit rows are 6-12 % faster or level at 0 B.
+      `EmitSerial` at 100,000 rows read 8-10 % slower in three A/B rounds, although the row loop's Tier1 code is the
+      base's line for line; with the parallel passes taken out of the benchmark's setup it is level (128.5 against
+      128.3 us, 20 launches a side), so it is taken for where the setup leaves the record array (addresses not compared).
 - [ ] **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
       world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.
