@@ -29,6 +29,13 @@ memory, at the speed of a plain query over a smaller world.
   needs no filter at all.
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| To walk all entities of one zone, map or match | A group | An index reaches the matches one at a time, scattered in memory |
+| A handful of entities by key | A [value index](/en/docs/guide/data/indexes-and-relations#value-indexes) | A table per key for a few rows wastes memory |
+| To filter on a value that changes every tick | A plain component and an `if` | Every change would move the row |
+| Partitions that never touch each other | One [world each](/en/docs/guide/performance/threading#recommended-one-world-per-thread) | A world needs no filter and runs on its own thread |
+
 ## How to use it [#how-to-use-it]
 
 <Steps>
@@ -331,6 +338,13 @@ group, as a value index and as a plain component a scan compares (`GroupBenchmar
   more; components that are not `IGroup` skip even that (the test is a constant the JIT folds away). The component is
   still written only with `Set`, grouped or not.
 
+| Operation | Time |
+| --- | --- |
+| `world.GroupBy<T>()` | O(entities with `T`) once; nothing on an empty world |
+| `Set` that changes the group | One row copy: O(components of the entity) |
+| `Set` that keeps the group | O(1) |
+| Walking a group | O(rows of the group) |
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |
@@ -347,6 +361,12 @@ Friflo, Arch and DefaultEcs have no grouping by value. The closest is a value in
 indexed component, counting a rating range and summing the gold of four zones:
 
 <BenchChart bench="ValueQueryComparison" title="Count a rating range and sum the gold of four zones of 100,000 players" />
+
+## Best practices [#best-practices]
+
+- **Put `[GroupBy]` on the type** unless only some worlds should group, so no setup can be forgotten.
+- **Group by one thing you walk whole**, with a bounded number of values.
+- **Move an entity with `SetX`** when it changes partition, and keep one filter per hot group.
 
 ## Related [#related]
 
