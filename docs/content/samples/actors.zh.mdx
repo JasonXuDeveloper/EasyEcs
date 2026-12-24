@@ -91,6 +91,8 @@ restarted: shop 1 has 3 (sold 0), bank 7 has 1060
 激活后只保存了新商店：用 `markWritten: false` 加载的两条记录不算变更。第三笔订单在任务运行前就被拒绝（商店在第二笔后卖完并关门），
 银行 8 从未激活。发完消息后保存了商店 1 和银行 7；商店 2 激活后已经保存过，之后没人写它，所以不再保存。重启后商店保留了存下的库存，但销量归零：`Sales` 只在内存里。
 
+下一个示例：[Godot](/zh/docs/samples/godot)，把 World 放进游戏引擎。
+
 ## 相关页面 [#related]
 
 <Cards>

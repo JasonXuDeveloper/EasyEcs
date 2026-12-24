@@ -30,6 +30,38 @@ are [`[Prefab]` structs](/en/docs/guide/basics/prefabs#declare), the components 
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/GameLoop/Components.cs</include>
 
+A `[Prefab]` struct is only the list of components and their starting values. The generator writes the prefab itself:
+
+<Tabs items={['You write', 'The generator writes']}>
+<Tab value="You write">
+
+```csharp doccheck=skip
+[Prefab]
+public partial struct Bullet
+{
+    public Position Position;
+    public Velocity Velocity;
+    public Lifetime Lifetime = new(Simulation.TicksPerSecond); // one second
+}
+```
+
+</Tab>
+<Tab value="The generator writes">
+
+```csharp doccheck=skip
+// Generated for Bullet (trimmed): the defaults are read once from a new Bullet.
+public static readonly Prefab Prefab = __BuildPrefab();
+
+private static Prefab __BuildPrefab()
+{
+    var d = new Bullet();
+    return new Prefab().Set(in d.Position, in d.Velocity, in d.Lifetime);
+}
+```
+
+</Tab>
+</Tabs>
+
 ## Input [#input]
 
 Input is data: the network thread posts messages to a mailbox, and `ReceiveInputSystem` turns each one into a
@@ -107,8 +139,8 @@ waits for the next tick, and `ReplicationSystem` runs once every three ticks.
 ## Related [#related]
 
 <Cards>
-  <Card icon={<Save />} title="SaveLoad" href="/en/docs/samples/save-load">
-    The next sample: saving a world and moving entities between worlds.
+  <Card icon={<Save />} title="HotReload" href="/en/docs/samples/hot-reload">
+    The next sample: replace game logic while the world runs.
   </Card>
   <Card icon={<Server />} title="Hosting" href="/en/docs/guide/production/hosting">
     The world in a .NET service: owner thread, fixed step, requests.
