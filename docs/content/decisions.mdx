@@ -123,10 +123,16 @@ after the change on the machine of the time; they are history, not the current r
 | [D112](#d112-lambda-passes) | A lambda pass is compiled at its call into the job of a `[ForEach]` method |
 | [D113](#d113-lambda-values-not-captures) | A lambda pass is static; the values it reads are passed before it |
 | [D114](#d114-lambda-body-copied) | The lambda's body is copied into the generated file; a body that cannot be runs through its delegate |
+| [D115](#d115-hooks-by-name) | A hook is found by its name |
+| [D116](#d116-with-any-group-by-member) | `[WithAny]` names its whole set, and `[GroupBy]` goes on the member |
+| [D117](#d117-random-tick) | `World.Update` advances `EntityRandom`'s tick |
 | [D118](#d118-fixable-reasons-and-cold-fields) | EECS055 warns when the method can be rewritten; EECS091 names the fields a frequent pass never touches |
 | [D119](#d119-no-oop-code-fix) | No code fix from object-oriented classes to components and systems: a migration guide |
 | [D120](#d120-feature-modules-and-data-events) | Not added: `[Feature]` modules and a generated reader of records; EECS092 reports records nothing clears |
+| [D121](#d121-pass-fusion) | Consecutive passes over the same rows run as one walk |
 | [D122](#d122-marked-rows) | A structural change under a condition marks rows; the change is applied in bulk after the pass |
+| [D123](#d123-huge-pages) | Large tables go on 2 MiB pages |
+| [D124](#d124-shared-buffers) | A buffer's list is shared until it is written |
 | [D125](#d125-scheduler-tuning) | Passes that merge per chunk cut 16 chunks; the helpers' spin, the partitioner and the chunk size stay as they were |
 | [D126](#d126-loop-shape) | Vector loops: flat lanes for element-wise passes, the masked form starts from the rows that pass |
 | [D127](#d127-math-lowerings) | Vector loops lower integer division and the math .NET has vectors for, exactly unless `FloatMode.Fast` |
@@ -587,7 +593,7 @@ default, and the code that calls it says so.
   `world.X` threw. A world built without its `SetClock(...)` then ran on a clock with no step: entities stood still,
   a test passed for the wrong reason, and nothing pointed at the missing line. Now the first `Update()` names the
   singleton and the call to add.
-- **One rule for every read.** The same singleton read in an `[OnUpdate]` method and taken as a parameter behaved differently;
+- **One rule for every read.** The same singleton read in an `OnUpdate` method and taken as a parameter behaved differently;
   now a read is a read, and only a call named `GetOrAdd` adds.
 - **Nothing on the hot path.** A job resolves its singletons once per pass, when it is built; the check is the null
   test the old add made, and the throw is a cold method.
@@ -676,7 +682,7 @@ allocates nothing.
   every use before they report: EECS025 counts an assignment, `++`, a `ref` or `out` argument, a method that is not
   `readonly`, a `ref` local and a `this ref` extension as a write; EECS027 reports only lookups made on every row,
   of components the method does not change itself; EECS028 leaves out `throw`, `[Conditional]` calls, console
-  output, and the `[OnUpdate]` method of a system with its own `UpdateInterval`; EECS030 leaves out a `Set` that overwrites
+  output, and the `OnUpdate` method of a system with its own `UpdateInterval`; EECS030 leaves out a `Set` that overwrites
   a component the query requires and one of a grouped component (its rows move one by one in `SetAll` too); EECS031
   leaves out constant counts under 4,096 and arrays created with one (no array reaches the large object heap), loops
   after a reservation, creations under a branch or in an inner loop, and loops in systems (a running world reuses its
@@ -703,7 +709,7 @@ allocates nothing.
   host adds systems in, at run time; a redundant `[UpdateAfter<T>]` costs nothing.
 - **`World.Update` from another thread**: a world may run on any one thread that owns it (one world per thread), and
   EECS014 reports the structural calls that race with its owner.
-- **Hand-written `Query` loops in `[OnUpdate]` methods, `Capture` or `Describe` on the hot path, value index lookups in loops**:
+- **Hand-written `Query` loops in `OnUpdate` methods, `Capture` or `Describe` on the hot path, value index lookups in loops**:
   `Query` is a supported API whose costs EECS030 and EECS032 already name; a snapshot per tick is how rollback works;
   an index lookup is O(1) and a `[ForEach]` method cannot hoist it. No rule.
 - **A `QueryFilter` built per call instead of kept in a `static readonly` field**: a filter is a small struct with no
@@ -1209,7 +1215,7 @@ a component.
 
 **Why.**
 - **Run conditions** (`[RunIf]`, a predicate per system). System groups give each cadence its `Update<TGroup>()`, and
-  the host decides when a group runs; inside a system, `Enabled` and an early return in an `[OnUpdate]` method cover the rest. A
+  the host decides when a group runs; inside a system, `Enabled` and an early return in an `OnUpdate` method cover the rest. A
   predicate per system would be code the scheduler cannot see.
 - **`UpdatePeriod` / a system time** (intervals in seconds). The host's fixed-step loop owns time; `UpdateInterval`
   counts updates, which keeps runs deterministic, and a clock singleton gives systems the time.
@@ -1935,7 +1941,7 @@ not as soon as the systems it conflicts with have (TBB's flow graph, Unity's `Jo
 | ParallelSystems | 1 (1) | 126 µs | 126 µs | 227 µs |
 | WorldSimulation, `ParallelSystems` on, 10,000 / 100,000 | 9 (0) | 1,261 / 2,395 µs | same | 0 |
 
-- **Systems that run alone are barriers in any schedule.** An `Entity` or `World` parameter, an `[OnUpdate]` method
+- **Systems that run alone are barriers in any schedule.** An `Entity` or `World` parameter, an `OnUpdate` method
   or a structural change makes a system run alone: 7 of BattleServer's 13 default systems, 7 of WorldSimulation's 9.
   A graph waits for them exactly as stages do, and real servers are written this way.
 - **The best case is small.** `BarrierBenchmark` (outside the repository; 100,000 rows): a heavy system beside a
@@ -2121,7 +2127,7 @@ and `new Random()` in a `[ForEach]` method; its fix draws from `EntityRandom` wi
 **Decision.** `world.ParallelFor(count, ref job)` runs an `IForRange` job (`Execute(start, end)`) over indexes, and
 `world.ParallelFor(ref buffer, ref job)` an `IForSpan<T>` job (`Execute(start, span)`) over the elements of a
 `DynamicBuffer<T>` (an `Emitted<T>`'s records), on the world's runner: the chunks of parallel `[ForEach]` (about four
-per thread, multiples of 64 between 1,024 and `MaxChunkRows`, or `chunkSize`), the same claiming and helper
+per thread, multiples of 64 between 1,024 and `MaxChunkSize`, or `chunkSize`), the same claiming and helper
 waking, the structure frozen during the call. One job copy per chunk; nothing is merged back. EECS060 and EECS061
 cover the jobs.
 
@@ -2210,7 +2216,7 @@ reads once into the system's record. EECS083 reports an interval below 1 or a ph
 - **One virtual call less per update, below what measures.** `RunSystem` used to make one virtual call per system per update to read the interval;
   it now reads a field of the system's record, set when the system is added. In `OrderingBenchmark` (four systems over 10,000 entities per
   update): before and after, 6.96 and 7.21 µs in one round, 7.55 and 7.16 µs in a second (registered order; ordered: 6.99 and 7.09, then 7.96 and 7.02 µs), each inside its error (±0.22 to 0.69 µs): one virtual call per system is below what the benchmark can see, so the reason for the change is the constant, not the speed. 0 B either way.
-- **The cadence is visible without running code.** Tools, the analyzer (EECS028 exempts the `[OnUpdate]` method of a
+- **The cadence is visible without running code.** Tools, the analyzer (EECS028 exempts the `OnUpdate` method of a
   system with a cadence) and readers all see it on the declaration.
 
 **Considered.**
@@ -2407,8 +2413,8 @@ them has a code fix.
 - **EECS086 waits for a reset.** A first version reported every accumulation. In the docs it fired on 16 examples, and
   each was a running total: a score, deaths so far, rows sent. A reduction replaces its singleton with one pass's
   result, so for a running total it is not the same code. A singleton that a system resets each update (a whole
-  assignment, a constant given to a field, `AddSingleton`, `RemoveSingleton`, `SetX`, `RemoveX`, outside `[OnCreate]`
-  and `[OnDestroy]` methods) does hold one pass's result. The reset can be in any file, so the rule reports at the end of the
+  assignment, a constant given to a field, `AddSingleton`, `RemoveSingleton`, `SetX`, `RemoveX`, outside `OnCreate`
+  and `OnDestroy` methods) does hold one pass's result. The reset can be in any file, so the rule reports at the end of the
   compilation, and the message names the reset that the reduction makes redundant.
 - **EECS087 is a warning.** The cost is the whole system's, a stage of its own, and the fix is one parameter per
   component. EECS086 and EECS089 change two places (the reset, the readers of the list), so they stay suggestions.
@@ -2553,7 +2559,7 @@ can write).
 ## D102. Systems are ref structs of static methods; the world holds their bookkeeping [#d102-systems-are-ref-structs]
 
 **Decision.** A system is a `ref struct` marked `[EcsSystem]` whose members are all static: `[ForEach]` methods and
-the `[OnCreate]`, `[OnUpdate]` and `[OnDestroy]` hooks, each hook taking the `World`, the `SystemHandle`, both or
+the `OnCreate`, `OnUpdate` and `OnDestroy` hooks, each hook taking the `World`, the `SystemHandle`, both or
 neither. The world never creates a system. It adds one by type (`AddSystem<T>()`, `T : struct, allows ref struct`)
 and keeps a record of it: enabled, error, interval and phase, last run tick, run count, stats. A `SystemHandle` is a
 (world, slot, version) over that record, and a handle to a removed system throws, as a stale `Entity` does. There is
@@ -2679,7 +2685,7 @@ cache entries first, then swaps in an empty array with `Interlocked.Exchange`. N
 ## D107. `[ForEach]` and hook methods are not reported as unused [#d107-never-used-warnings]
 
 **Decision.** A `DiagnosticSuppressor` in the package hides IDE0051 (EECSS01) and IDE0052 (EECSS02) on `[ForEach]`,
-`[EntityMethod]`, `[OnCreate]`, `[OnUpdate]` and `[OnDestroy]` methods. The attributes carry JetBrains'
+`[EntityMethod]`, `OnCreate`, `OnUpdate` and `OnDestroy` methods. The attributes carry JetBrains'
 `[MeansImplicitUse]` (an internal copy, which Rider and ReSharper read by name), `[EcsSystem]` with `WithMembers`.
 
 **Why.**
@@ -2865,7 +2871,7 @@ parameter and up to four values before it, and throws when it is reached. The ge
 compile (a C# interceptor, `[InterceptsLocation]`, written per file into the namespace `EasyEcs.Generated`, which the
 package's build file adds to `InterceptorsNamespaces`). The interceptor runs the struct job a `[ForEach]` method with
 the lambda's parameters and body gets, with the same filter, access, reductions and vector loop. The lambda's
-attributes are its filters (`[With<T>]`, `[Without<T>]`, `[WithAny<T>]`, `[Changed<T>]`, `[Removed<T>]`). A change
+attributes are its filters (`[With<T>]`, `[Without<T>]`, `[WithAny<T1, T2>]`, `[Changed<T>]`, `[Removed<T>]`). A change
 filter looks back from a tick passed first, which the lambda does not take: `world.ForEach(since, [Changed<Health>]
 static (in Health h) => …)`, as a runner method takes `since`. A call the generator cannot compile is an error
 (EECS095), so the throw is never reached in code that builds clean.
@@ -2943,6 +2949,47 @@ entities, the [ForEach] method, the lambda pass and the hand-written job, 0 B ev
   207.5, 211.3 -> 226.3, 224.3 ms and 195.7, 201.5 -> 241.9, 190.8 ms (one namespace), all within the error of
   25 to 52 ms, 0.1 to 0.3 MB more per edit; `CompileAndAnalyze` within the error, 2 % more allocated with one
   namespace (993 -> 1,012 MB).
+
+## D115. A hook is found by its name [#d115-hooks-by-name]
+
+**Decision.** A static method of an `[EcsSystem]` named `OnCreate`, `OnUpdate` or `OnDestroy` is that hook. The
+`[OnCreate]`, `[OnUpdate]` and `[OnDestroy]` attributes are gone. EECS076 checks the signature of a method with a hook
+name, and one method per name; EECS090 reports a method named almost like a hook (`OnUpate`, `Update`, `OnStart`) that
+nothing calls, with a rename fix.
+
+**Why.** The attribute repeated the name: every system wrote `[OnUpdate] static void OnUpdate(...)`. The risk of a
+convention is a misspelled name that silently never runs, and that is what EECS090 reports.
+
+**Considered.** Keeping the attributes and allowing any method name: two ways to say the same thing, and no system used
+another name for long.
+
+## D116. `[WithAny]` names its whole set, and `[GroupBy]` goes on the member [#d116-with-any-group-by-member]
+
+**Decision.** `[WithAny<T1, T2, ...>]` (2 to 9 types, like `ChangedAny` and `RemovedAny`) says "any of these", and so
+does `QueryFilter.WithAny<...>()`; the single-type form is gone, with a code fix that merges stacked ones (or writes
+`With<T>` when one type is left). `[GroupBy]` marks the member every world groups by
+(`record struct Zone([GroupBy] int Id)`, or the `Group` property of a hand-written `IGroup`), not the struct.
+
+**Why.**
+- **A single-type `WithAny` read as `With`.** Stacked `[WithAny<A>]` `[WithAny<B>]` meant "A or B", while every other
+  stacked filter means "and". One attribute holding the set reads as what it does.
+- **The member is what the grouping reads.** An attribute on the struct had to guess which field is the key.
+
+**Considered.** Several `WithAny` sets, and-ed together: nothing needed two, and a second set can be a `With` of a tag.
+
+## D117. `World.Update` advances `EntityRandom`'s tick [#d117-random-tick]
+
+**Decision.** `EntityRandom.Tick` has no public setter: `World.Update()` adds one before any system runs.
+`Update<TGroup>()` leaves it, so a group run between two updates draws the same numbers the update drew. The tick is
+saved and restored with the singleton.
+
+**Why.** Every program that used `EntityRandom` needed a clock system whose only job was the increment, and forgetting it
+gave every tick the same numbers, with no error. The tick follows the world's update, which is what "once per tick"
+means.
+
+**Considered.** Advancing it on every `Update<TGroup>()`: a group at another rate would shift the numbers of the next
+update. A tick the caller sets: kept possible through the static functions, which take the tick as an argument
+([D79](#d79-entity-random)).
 
 ## D118. EECS055 warns when the method can be rewritten; EECS091 names the fields a frequent pass never touches [#d118-fixable-reasons-and-cold-fields]
 
@@ -3061,6 +3108,25 @@ or `RemoveAtSwapBack` of a `DynamicBuffer<T>`, no `RemoveSingleton<Emitted<T>>()
 - **A reader system generated per record type:** one more system the schedule places by itself, where the user
   writes the order.
 
+## D121. Consecutive passes over the same rows run as one walk [#d121-pass-fusion]
+
+**Decision.** Consecutive `[ForEach]` methods (or lambda passes) with the same filter and the same `Parallel`,
+`ChunkSize` and `Slices` run as one generated job, when that gives the results of the passes one after the other: no
+structural change, no `Lookup<T>` of what another writes, no per-pass result (singleton, `Reduce<T>`, `Emit<T>`) read by
+a later one, no change filter on what an earlier one writes, no shared `Scratch<T>`, at most 9 components together. Two
+systems ordered one after the other share a walk the same way when both are due in one run. Vector and batch methods
+work on blocks of 256 rows, masked walks a word at a time. `FusionMode` (`Auto`, `Require`, `Off`) mirrors `SimdMode`:
+EECS093 (Info) names a near miss, EECS094 (Error) a `Require` left apart.
+
+**Why.** Above the second-level cache the shared walk loads each row once instead of twice. Below it the rows stay in L2
+between passes, so blocks only cost: a block-fused walk runs from 131,072 rows (`SystemCode.FusedRows`), below that each
+pass runs its own loop. Per-row walks, parallel walks and two passes writing the same component fuse at any size (the
+second write of a row hits L1: `FusionBenchmark` Vitals 0.60-0.68 at 10,000 rows).
+
+**Considered.** Fusing at every size (slower in cache); fusing across a structural change or a change filter (the second
+pass would see rows the first moved, or a tick it set). A walk without fusions takes no fusion state (the cost of the
+feature on `SystemDispatch`'s plain case went from 9 % to 4 %, within the error).
+
 ## D122. A structural change under a condition marks rows; the change is applied in bulk after the pass [#d122-marked-rows]
 
 **Decision.** A `[ForEach]` method that changes its own entity under a condition gets a vector loop:
@@ -3151,6 +3217,48 @@ public ref struct DyingSystem
   move land in their new tables in reverse, so later passes would emit in an order other than the scalar method's.
 - **Several changes per method:** each would move rows the other's marks name. One method per change is clearer and
   costs one more walk over the marked rows.
+
+## D123. Large tables go on 2 MiB pages [#d123-huge-pages]
+
+**Decision.** On Linux with transparent huge pages not set to `never`, a large column or record array whose size was
+decided up front (a reservation, the initial capacity, a copy of a table such as a snapshot's) is put on 2 MiB pages:
+allocated uninitialized, its 2 MiB-aligned interior advised `MADV_HUGEPAGE` before anything touches it, the parts never
+touched dropped so their first touch faults one zeroed huge page, the parts handed out again zeroed in place. The steps
+of a doubling stay on 4 KiB pages. Elsewhere nothing changes, and there is no option.
+
+**Why.** A random lookup across a large world misses the TLB on nearly every read once the arrays outgrow its reach:
+1,536 to 2,048 second-level entries cover 6-8 MiB of 4 KiB pages, 3-4 GiB of 2 MiB ones.
+
+**Numbers** (`LookupChaseHugePagesBenchmark`, two rounds, 4 KiB and 2 MiB pages in one binary, 0 B): at 16M entities
+chases 1.3-1.7 times faster (a gathered chase 929 → 575 ms), at 1M 1.1-1.4 times; a walk in row order 1.07-1.16 times;
+creating and growing a world level.
+
+**Considered.**
+- **Advising the array after the GC zeroed it:** pages the zeroing touched stay small (a 16M world was created 1.18-1.28
+  times slower).
+- **Collapsing with `MADV_COLLAPSE`:** 13-19 ms of kernel time per huge page, a world grown to 1M 1.1-1.4 times slower.
+- **Dropping every 2 MiB, resident ones too:** reused memory faults from the kernel again (1.2-1.5 times slower growth).
+- **Huge pages for each doubling step** (discarded one after another by a table grown row by row) and **hugetlbfs**
+  (needs pages reserved by the administrator).
+- **A first attempt was dropped:** explicit huge pages for entity records gained 0-12 % at 1M entities, under the 20 %
+  bar set for it, with noise of ±10 %. The measured gain at 16M is what brought the form above back.
+
+## D124. A buffer's list is shared until it is written [#d124-shared-buffers]
+
+**Decision.** An instantiated or cloned entity shares its prefab's or source's `DynamicBuffer` lists; the first write
+takes one copy, and `Clear` drops the share without copying. The share count lives on the list: a plain count on the
+owner thread, atomic in parallel passes that may write. A prefab's lists are not counted (they are shared across worlds
+and threads and never pooled), counted lists are copied when moved to another world, and a singleton's lists (an
+`Emitted<T>`) own their copies.
+
+**Why.** Most copies of a prefab never change their inventory or waypoint list, and copying it at instantiation was the
+cost. The sharing is invisible: every way of writing unshares first.
+
+**Numbers** (10,000 entities with 16 elements each, 0 B): instantiating left unwritten 0.47-0.54 times the time, cloning
+0.56-0.66; written right after, 0.97-1.02 and 1.00-1.08; a reused capture 0.17, a restore 0.41-0.44, a rollback 0.50.
+
+**Considered.** Paged blocks (`AsSpan` must stay contiguous); an atomic count everywhere (written clones 2.23 times
+slower); copying at instantiation across threads; sharing component values ([D14](#d14-no-shared-components)).
 
 ## D125. Passes that merge per chunk cut 16 chunks; the helpers' spin, the partitioner and the chunk size stay as they were [#d125-scheduler-tuning]
 
