@@ -1626,7 +1626,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 /// <summary>
                 /// <see cref="{{name}}{{{tps}}, TJob}(ref TJob, in QueryFilter)"/> on several threads: the matching rows are cut into chunks (a multiple of
                 /// 64 rows: about four per thread, at most <see cref="MaxChunkSize"/>, until a call has measured the rows' cost,
-                /// then chunks of about 25 µs for heavy rows and fewer for a short pass; 16 for a job that merges, whatever
+                /// then chunks of about 25 µs for heavy rows and fewer for a short pass; cut by row count for a job that merges, whatever
                 /// the threads and the cost, so its result does not depend on them; or <paramref name="chunkSize"/> rounded
                 /// up to 64: <c>[ForEach(Parallel = true, ChunkSize = n)]</c>) that the calling thread and up to
                 /// <see cref="WorldOptions.MaxDegreeOfParallelism"/> - 1 helper threads run at the same time, each with its own copy of <paramref name="job"/> (state
