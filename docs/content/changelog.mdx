@@ -229,6 +229,10 @@ major or minor version that needs code changes? The
   rows. It is what a vector loop compiles to. `Lanes.Compact(source, mask, destination)` writes the elements a lane
   mask selects side by side (AVX-512 compress where there is one), for a batch method that picks rows, as
   `CollectIds` does. See the [API reference](/en/docs/api#queries).
+- Bulk creation without handles, for code that reads none: `world.Instantiate(prefab, count)`,
+  `world.Instantiate(prefab, count, a, b)` and `world.CreateEntities(count, a, b)` make the wave their span forms make,
+  with no array to rent ([prefabs](/en/docs/guide/basics/prefabs#instantiate-a-wave)).
+  [EECS031](/en/docs/guide/help/analyzer#eecs031)'s fix writes them.
 
 ### Performance [#v4-8-0-performance]
 

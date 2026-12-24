@@ -211,7 +211,9 @@ available as Markdown: add `.md` to its URL.
   `EnableAll`, `CreateEntities`, `DestroyAll`, `DestroyEntities(ids)`; `CollectIds<T>(span, filter)` for a bounded
   batch of ids, the first N requests of a tick) for many entities at once, not a loop over a query or a `[ForEach]` method whose whole body is that one change
   (EECS030), and
-  `CreateEntities` or `Reserve` before creating many entities in a loop (EECS031); `world.Reserve(prefab, n)` also
+  `CreateEntities` or `Reserve` before creating many entities in a loop (EECS031). Bulk creation takes a count when
+  nothing reads the handles (`world.Instantiate(prefab, n)`, `world.CreateEntities(n, a, b)`) and a span when something
+  does; `world.Reserve(prefab, n)` also
   reserves the prefab's index keys, its retired table (cleanup components) and free ids, so a wave of a kind spawns at 0 B. Ask `world.Any<T>()` and
   `world.Count<T>()`, and filter with `QueryFilter`, instead of counting or testing in a loop (EECS032).
 - Removing a component keeps the row (one bit flips), so status components that come and go are cheap; adding a new

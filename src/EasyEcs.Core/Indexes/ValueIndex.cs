@@ -609,14 +609,14 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     }
 
     /// <summary>New entities all given <paramref name="value"/> (CreateEntities): one key lookup, the list sized once.</summary>
-    void World.IIndexOf<T>.PutAll(ReadOnlySpan<Entity> entities, in T value)
+    void World.IIndexOf<T>.PutAll(ReadOnlySpan<EntityId> rows, in T value)
     {
         if (!_built) return;
         var key = value.Key;
         if (IsNull(key)) return;
         ref var head = ref AddHead(key);
-        if (!Unique) head.Reserve(entities.Length, _spares); // a unique key holds its one entity inline
-        foreach (var entity in entities)
+        if (!Unique) head.Reserve(rows.Length, _spares); // a unique key holds its one entity inline
+        foreach (var entity in rows)
         {
             int id = entity.Index;
             if (id >= _nodes.Length) Array.Resize(ref _nodes, Math.Max(id + 1, _nodes.Length * 2));

@@ -94,8 +94,7 @@ public static class Swarm
         float neighbors = density == Density.Crowd ? 24 : 2;
         float extent = MathF.Cbrt(entities * 4 / 3f * MathF.PI * Crowd.Range2 * Crowd.Range / neighbors);
         var world = new World(new WorldOptions { InitialEntityCapacity = entities + 16 });
-        var all = new Entity[entities];
-        world.CreateEntities(all, new Position(), new Velocity(), new Push());
+        world.CreateEntities(entities, new Position(), new Velocity(), new Push());
         var random = new Random(seed);
         foreach (var item in world.Query<Position, Velocity>())
         {

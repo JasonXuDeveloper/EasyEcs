@@ -89,12 +89,12 @@ public record struct Shot(int Damage) : IComponent;
 ```
 
 ```csharp
-var volley = new Entity[10_000];
-world.CreateEntities(volley, new Shot(5), new Position(0, 0));   // 一张表，所有行一次放好
+world.CreateEntities(10_000, new Shot(5), new Position(0, 0));   // 一张表，所有行一次放好
 int cleared = world.DestroyAll<Shot>();                          // 所有子弹，一次遍历
 ```
 
-`world.Instantiate(prefab, span)` 用[预制体](/zh/docs/guide/basics/prefabs)刷出一波实体。
+`world.Instantiate(prefab, count)` 用[预制体](/zh/docs/guide/basics/prefabs)刷出一波实体。两者都有传 span 的形式
+`CreateEntities(span, …)` 和 `Instantiate(prefab, span)`，给需要新句柄的代码用；传数量的形式不写出句柄。
 
 ### 批量操作保证什么 [#semantics]
 
@@ -207,8 +207,7 @@ int stillPaused = world.Count<Disabled<Regen>>();
 Console.WriteLine($"set while paused: health {first.Health.Value}, still paused {stillPaused}");
 
 // 一次调用生成一轮齐射，一趟遍历全部清掉。
-var volley = new Entity[10_000];
-world.CreateEntities(volley, new Shot(5));
+world.CreateEntities(10_000, new Shot(5));
 int cleared = world.DestroyAll<Shot>();
 Console.WriteLine($"shots cleared: {cleared}, entities left: {world.EntityCount}");
 ```
@@ -254,7 +253,7 @@ shots cleared: 10000, entities left: 1000
 | `DisableAll`、`EnableAll` | O(匹配表数 + 行数)，行只搬一次 | 目标表建好后不分配 |
 | `DestroyAll` | O(匹配表数 + 行数) | 否 |
 | `DestroyEntities(ids)` | O(id 数) | 否 |
-| `CreateEntities(span, ...)` | O(个数)，最多扩表一次 | 只在扩表时 |
+| `CreateEntities(span, ...)`、`CreateEntities(count, ...)` | O(个数)，最多扩表一次 | 只在扩表时 |
 
 ## 常见陷阱 [#pitfalls]
 
@@ -265,13 +264,13 @@ shots cleared: 10000, entities left: 1000
 | 对清理组件或 `ChildOf` 调用 `DisableAll` | 抛 `InvalidOperationException` | [EECS048](/zh/docs/guide/help/analyzer#eecs048) |
 | 值本该因实体而异却用了 `SetAll` | 所有实体拿到同一个值 | 改用 `[ForEach]` 系统 |
 | 遍历查询逐个实体 `Set` / `Remove` | 结果相同，但每个实体一次结构变更 | [EECS030](/zh/docs/guide/help/analyzer#eecs030) |
-| 在计数循环里 `CreateEntity` 或 `Instantiate(prefab)` | 每个实体创建一次，而不是一整波一次 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：`CreateEntities`、`Instantiate(prefab, span)` |
+| 在计数循环里 `CreateEntity` 或 `Instantiate(prefab)` | 每个实体创建一次，而不是一整波一次 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：`CreateEntities`、`Instantiate(prefab, span 或 count)` |
 
 ## 最佳实践 [#best-practices]
 
 - 回合重置、区域状态用一次批量调用加 `static readonly` 过滤条件。
 - 让组件留在实体上，用 `SetAll` / `RemoveAll` 开关，或者用标签，这样第一次之后没有行需要搬。
-- 一波怪物用 `CreateEntities` 或 `Instantiate(prefab, span)` 生成；必须逐个创建时先预留容量。
+- 一波怪物用 `CreateEntities` 或 `Instantiate` 生成，不读句柄时传数量；必须逐个创建时先预留容量。
 
 ## 和其他库的对比 [#compared]
 

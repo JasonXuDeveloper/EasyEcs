@@ -177,10 +177,10 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         if (_built) Put(id, version, in value);
     }
 
-    void World.IIndexOf<DynamicBuffer<T>>.PutAll(ReadOnlySpan<Entity> entities, in DynamicBuffer<T> value)
+    void World.IIndexOf<DynamicBuffer<T>>.PutAll(ReadOnlySpan<EntityId> rows, in DynamicBuffer<T> value)
     {
         if (!_built) return;
-        foreach (var entity in entities) Put(entity.Index, entity.Version, in value);
+        foreach (var entity in rows) Put(entity.Index, entity.Version, in value);
     }
 
     void World.IValueIndex.AddedRows(Archetype archetype, int column, int first, int count)

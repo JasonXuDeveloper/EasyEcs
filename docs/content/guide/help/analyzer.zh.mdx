@@ -1122,10 +1122,11 @@ public ref struct CorpseSystem
 
 逐个创建时，表和实体存储按倍增扩容；如果 World 从没装过这么多实体，被丢弃的数组可能触发一次完整的垃圾回收
 （[D28](/zh/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)）。`CreateEntities` 和
-`Instantiate(prefab, span)` 一遍就能创建完；每个实体的值各不相同时，先用 `Reserve` 预留空间。规则不报告这些循环：
+`Instantiate(prefab, …)` 一遍就能创建完；每个实体的值各不相同时，先用 `Reserve` 预留空间。规则不报告这些循环：
 次数是小于 4,096 的常量，或者遍历的是用这样的常量创建的数组（没有数组会进入大对象堆）；前面已经预留过容量；只在分支里或内层循环里创建；
 在系统里（运行中的 World会复用已有的行）。这样的循环里用相同的值调用 `Instantiate(prefab)` 或 `Instantiate(prefab, in c1..cn)`
-也会报告，修复是改成批量形式 `Instantiate(prefab, entities, in c1..cn)`。
+也会报告，修复是改成批量形式 `Instantiate(prefab, entities, in c1..cn)`。当循环从零开始、循环体只做这一次创建且没有代码读返回的句柄时，
+修复是传数量的形式，不需要数组：`world.Instantiate(prefab, count)` 或 `world.CreateEntities(count, values)`。
 
 嵌套的计数循环只报告一次，报在最外层那个总会执行内层循环（上下界固定）且什么都不销毁的循环上；预留数量是两者之积
 `Reserve(outer * inner)`。小于 4,096 的常量乘积不报告。

@@ -469,8 +469,7 @@ archer.Set(new DynamicBuffer<Loot>());
 archer.WriteLoot().Add(new Loot(7));                                // a tracked write
 
 var goblin = new Prefab().SetPosition(0, 0).SetHealth(30);
-var wave = new Entity[100];
-world.Instantiate(goblin, wave);
+world.Instantiate(goblin, 100);
 var guard = world.Instantiate(goblin, new ChildOf(archer));          // its own parent, one row copy
 ```
 

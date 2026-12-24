@@ -90,8 +90,8 @@ public static partial class EasyEcsAnalyzer
         Category, DiagnosticSeverity.Warning, true,
         "Creating entities one by one grows the table and the entity storage by doubling as they fill, and in a world " +
         "that has never held them the discarded arrays can set off a full garbage collection. CreateEntities and " +
-        "Instantiate(prefab, span) create them in one pass; Reserve reserves room first when each entity gets " +
-        "its own values.",
+        "Instantiate(prefab, handles or count) create them in one pass; Reserve reserves room first when each entity " +
+        "gets its own values.",
         helpLinkUri: Help("EECS031"));
 
     public static readonly DiagnosticDescriptor QueryByHand = new("EECS032", "Query work the world does in one call",
@@ -1856,6 +1856,20 @@ public static partial class EasyEcsAnalyzer
             string text = instantiate
                 ? $"{world}.Instantiate({string.Join(", ", create.Arguments.Select((a, k) => k == 0 ? $"{a.Value.Syntax}, {handles}" : a.Value.Syntax.ToString()))})"
                 : $"{world}.CreateEntities({handles}, {string.Join(", ", create.Arguments.Select(a => a.Value.Syntax.ToString()))})";
+            context.ReportDiagnostic(Diagnostic.Create(CreateInLoop, loop.Syntax.GetLocation(),
+                Binds(model, loop.Syntax, text, out _) ? Fix(text + ";", "Create them in one call") : null,
+                count, $"'{text}' creates them in one pass"));
+            return;
+        }
+
+        // The same when nobody reads the handles: the count form of the same call.
+        if (!nested && zero && Single(loop.Body) is IExpressionStatementOperation { Operation: var statement }
+            && (statement is ISimpleAssignmentOperation { Target: IDiscardOperation, Value: var dropped } ? Symbols.Unwrap(dropped) : statement) == create
+            && Invariant(create.Arguments.Select(a => a.Value), loop.Body, index))
+        {
+            var values = create.Arguments.Select(a => a.Value.Syntax.ToString()).ToList();
+            values.Insert(instantiate ? 1 : 0, count); // Instantiate(prefab, count, values), CreateEntities(count, values)
+            string text = $"{world}.{(instantiate ? "Instantiate" : "CreateEntities")}({string.Join(", ", values)})";
             context.ReportDiagnostic(Diagnostic.Create(CreateInLoop, loop.Syntax.GetLocation(),
                 Binds(model, loop.Syntax, text, out _) ? Fix(text + ";", "Create them in one call") : null,
                 count, $"'{text}' creates them in one pass"));

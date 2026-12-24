@@ -142,12 +142,11 @@ for (int i = 0; i < 100_000; i++)
     world.CreateEntity(new Position(i, 0), new Velocity(1, 0), new Health(100));
 ```
 
-Entities that start with the same values can also come in one call, which sizes the table from the span and hands
-you the handles:
+Entities that start with the same values can also come in one call, which sizes the table once (a span in place of the
+count receives the handles):
 
 ```csharp
-var garrison = new Entity[100_000];
-world.CreateEntities(garrison, new Position(0, 0), new Velocity(0, 0), new Health(100));
+world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health(100));
 ```
 
 Only the first fill of a world pays the growth. A world that already has the room creates and destroys at full speed:
@@ -428,9 +427,8 @@ private static readonly Prefab Goblin = new Prefab().SetPosition(0, 0).SetHealth
 ```
 
 ```csharp
-var wave = new Entity[1_000];
-world.CreateEntities(wave, new Position(0, 0), new Velocity(1, 0));   // one pass through the structural gate
-world.Instantiate(Goblin, wave);                                      // a wave of a prefab, the same way
+world.CreateEntities(1_000, new Position(0, 0), new Velocity(1, 0));   // one pass through the structural gate
+world.Instantiate(Goblin, 1_000);                                      // a wave of a prefab, the same way
 int removed = world.DestroyAll<Dead>();                               // every dead entity, one pass
 int lifted = world.RemoveAll<Stunned>();                              // every stun lifted, whole words of rows
 ```

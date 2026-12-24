@@ -440,10 +440,29 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// </summary>
                     public void Instantiate<{{tps}}>(Prefab prefab, Span<Entity> entities, {{values}})
                 {{cons}}
+                        => InstantiateMany(prefab, new Handles(entities), {{List(n, i => $"in c{i}")}});
+
+                    /// <summary>
+                    /// <see cref="Instantiate(Prefab, int)"/> with {{what}} given as well (the same value{{(n == 1 ? "" : "s")}} for each
+                    /// entity): <paramref name="count"/> entities whose handles nobody reads, placed directly in their final
+                    /// table. One pass through the structural gate and at most one table growth: O(count × components).
+                    /// Owner thread only.
+                    /// </summary>
+                    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative; nothing is changed.</exception>
+                    public void Instantiate<{{tps}}>(Prefab prefab, int count, {{values}})
+                {{cons}}
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegative(count);
+                        InstantiateMany(prefab, new NoHandles(count), {{List(n, i => $"in c{i}")}});
+                    }
+
+                    private void InstantiateMany<TNew, {{tps}}>(Prefab prefab, TNew created, {{values}})
+                        where TNew : struct, INewEntities, allows ref struct
+                {{cons}}
                     {
                         if (prefab.IsGroup)
                         {
-                            for (int i = 0; i < entities.Length; i++) entities[i] = InstantiateGroup(prefab).Set({{List(n, i => $"in c{i}")}});
+                            for (int i = 0; i < created.Count; i++) created.Set(i, InstantiateGroup(prefab).Set({{List(n, i => $"in c{i}")}}));
                             return;
                         }
 
@@ -451,15 +470,15 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         {
                 {{Lines(n, i => $"            ushort b{i} = ComponentType<T{i}>.Bit;")}}
                             var target = PrefabTable(prefab, {{(n == 1 ? "TypeIndex<ComponentSignature, T1>.Value" : signature)}}, [{{List(n, i => $"b{i}")}}], out var source, out int from);
-                            if (entities.IsEmpty) return;
-                            ClaimPrefab(source, from, entities.Length, [{{List(n, i => $"b{i}")}}]); // before anything changes
-                {{Lines(n, i => $"            ClaimAll(entities.Length, in c{i});")}}
+                            if (created.Count == 0) return;
+                            ClaimPrefab(source, from, created.Count, [{{List(n, i => $"b{i}")}}]); // before anything changes
+                {{Lines(n, i => $"            ClaimAll(created.Count, in c{i});")}}
                 {{Lines(n, i => $"            target = GroupTarget(target, b{i}, in c{i});")}}
-                            int first = PlaceRows(target, entities); // consecutive rows: each column is filled at once
-                            target.CloneRows(source, from, first, entities.Length, _changeTick);
-                {{Lines(n, i => $"            MemoryMarshal.CreateSpan(ref Unsafe.Add(ref target.Base<T{i}>(b{i}), first), entities.Length).Fill(c{i});")}}
-                {{Lines(n, i => $"            target.StampRows<T{i}>(first, entities.Length, _changeTick);")}}
-                            Instantiated(target, first, entities.Length, [{{List(n, i => $"b{i}")}}]);
+                            int first = PlaceRows(target, created); // consecutive rows: each column is filled at once
+                            target.CloneRows(source, from, first, created.Count, _changeTick);
+                {{Lines(n, i => $"            MemoryMarshal.CreateSpan(ref Unsafe.Add(ref target.Base<T{i}>(b{i}), first), created.Count).Fill(c{i});")}}
+                {{Lines(n, i => $"            target.StampRows<T{i}>(first, created.Count, _changeTick);")}}
+                            Instantiated(target, first, created.Count, [{{List(n, i => $"b{i}")}}]);
                         }
                     }
 
@@ -470,19 +489,37 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// </summary>
                     public void CreateEntities<{{tps}}>(Span<Entity> entities, {{values}})
                 {{cons}}
+                        => CreateMany(new Handles(entities), {{List(n, i => $"in c{i}")}});
+
+                    /// <summary>
+                    /// <see cref="CreateEntities{{{tps}}}(Span{Entity}, {{List(n, i => $"in T{i}")}})"/> for
+                    /// <paramref name="count"/> entities whose handles nobody reads: no span to fill. O(count × {{n}}). Owner thread
+                    /// only (see docs/content/guide/performance/threading.md).
+                    /// </summary>
+                    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative; nothing is changed.</exception>
+                    public void CreateEntities<{{tps}}>(int count, {{values}})
+                {{cons}}
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegative(count);
+                        CreateMany(new NoHandles(count), {{List(n, i => $"in c{i}")}});
+                    }
+
+                    private void CreateMany<TNew, {{tps}}>(TNew created, {{values}})
+                        where TNew : struct, INewEntities, allows ref struct
+                {{cons}}
                     {
                         using (Structural())
                         {
                 {{Lines(n, i => $"            ushort b{i} = ComponentType<T{i}>.Bit;")}}
                             var target = ({{(n == 1 ? "_emptyArchetype.GetAddEdge(b1) ?? CreateEdge(_emptyArchetype, b1)"
                                 : $"_emptyArchetype.GetAddSetEdge({signature}) ?? CreateSetEdge(_emptyArchetype, [{List(n, i => $"b{i}")}], {signature})")}}).Target;
-                            if (entities.IsEmpty) return;
-                {{Lines(n, i => $"            ClaimAll(entities.Length, in c{i});")}}
+                            if (created.Count == 0) return;
+                {{Lines(n, i => $"            ClaimAll(created.Count, in c{i});")}}
                 {{Lines(n, i => $"            target = GroupTarget(target, b{i}, in c{i});")}}
-                            int first = PlaceRows(target, entities); // consecutive rows: each column is filled at once
-                {{Lines(n, i => $"            MemoryMarshal.CreateSpan(ref Unsafe.Add(ref target.Base<T{i}>(b{i}), first), entities.Length).Fill(c{i});")}}
-                {{Lines(n, i => $"            target.StampRows<T{i}>(first, entities.Length, _changeTick);")}}
-                {{Lines(n, i => $"            if (ComponentType<T{i}>.Indexed) WrittenAll(entities, in c{i});")}}
+                            int first = PlaceRows(target, created); // consecutive rows: each column is filled at once
+                {{Lines(n, i => $"            MemoryMarshal.CreateSpan(ref Unsafe.Add(ref target.Base<T{i}>(b{i}), first), created.Count).Fill(c{i});")}}
+                {{Lines(n, i => $"            target.StampRows<T{i}>(first, created.Count, _changeTick);")}}
+                {{Lines(n, i => $"            if (ComponentType<T{i}>.Indexed) WrittenAll(target, first, created.Count, in c{i});")}}
                         }
                     }
 
