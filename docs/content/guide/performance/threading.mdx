@@ -756,12 +756,14 @@ When the work is one loop over the elements, write it as a lambda over one eleme
 turns it into a [vector loop](/en/docs/guide/performance/vector-loops), where the job's loop runs one element at a time
 ([EECS133](/en/docs/guide/help/analyzer#eecs133)). Values the lambda needs are passed before it.
 
-```csharp
+```csharp doccheck=alone
+public record struct Payment(int Amount);
+
 public static class Bonuses
 {
     public static void Add(World world, int bonus) =>
-        world.ParallelFor(ref world.GetOrAddSingleton<Emitted<Hit>>().Items, bonus,
-            static (ref Hit hit, int bonus) => hit = new Hit(hit.Target, hit.Amount + bonus));
+        world.ParallelFor(ref world.GetOrAddSingleton<Emitted<Payment>>().Items, bonus,
+            static (ref Payment payment, int bonus) => payment = new Payment(payment.Amount + bonus));
 }
 ```
 

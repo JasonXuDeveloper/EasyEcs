@@ -666,12 +666,14 @@ public ref struct CriticalSystem
 当这个活就是对元素的一个循环时，把它写成对单个元素的 lambda，而不是 job：生成器会把它变成[向量循环](/zh/docs/guide/performance/vector-loops)，
 而 job 里的循环一次只处理一个元素（[EECS133](/zh/docs/guide/help/analyzer#eecs133)）。lambda 需要的值放在它前面传入。
 
-```csharp
+```csharp doccheck=alone
+public record struct Payment(int Amount);
+
 public static class Bonuses
 {
     public static void Add(World world, int bonus) =>
-        world.ParallelFor(ref world.GetOrAddSingleton<Emitted<Hit>>().Items, bonus,
-            static (ref Hit hit, int bonus) => hit = new Hit(hit.Target, hit.Amount + bonus));
+        world.ParallelFor(ref world.GetOrAddSingleton<Emitted<Payment>>().Items, bonus,
+            static (ref Payment payment, int bonus) => payment = new Payment(payment.Amount + bonus));
 }
 ```
 
