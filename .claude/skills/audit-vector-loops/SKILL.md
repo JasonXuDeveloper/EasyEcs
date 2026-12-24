@@ -94,7 +94,7 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   measured with `LookupGatherBenchmark` (all three spreads, 1k to 1M) and the tests in `KernelLookupTests` (every form
   against its `SimdMode.Off` twin, bit for bit, 1 and 4 threads, 0 B). Sorting the reads by target table was measured
   and dropped (1.37-9.0 times the row-by-row time); an index lookup stays scalar.
-- **Value writes**: assignments, compound assignments, several fields, `Mut<T>.Write`; under a condition a masked
+- **Value writes**: assignments, compound assignments, several fields (a `Mut<T>` parameter keeps the method scalar); under a condition a masked
   blend (`Vector.ConditionalSelect`) then a store; a tracked component stamped only where the mask is set.
 - **State and structural writes**: a tag or component added or removed, a destroy (`[Consume]`), recognized by
   meaning, not by name: the generated members (`SetDead()`, `RemoveX()`, `SetX(v)`) and the generic forms
