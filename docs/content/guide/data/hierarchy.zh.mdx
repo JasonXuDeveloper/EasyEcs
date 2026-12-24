@@ -22,6 +22,13 @@ icon: GitFork
   [下面的示例](#transform-propagation)是你自己写的系统。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 实体随另一个实体一起销毁（炮塔、携带的物品） | `ChildOf` | 自己的链接要自己设策略、自己维护列表 |
+| 链接的目标没了，实体还要活着（当前目标、记功的主人） | 自己的 [`EntityId` 键](/zh/docs/guide/data/indexes-and-relations#entityid-keys) | `ChildOf` 会让它跟着目标销毁 |
+| 用自己的名字表达同样的级联（召唤物和召唤者） | 带 [`TargetPolicy.Destroy`](/zh/docs/guide/data/indexes-and-relations#target-policies) 的 `EntityId` 键 | 一个实体只有一个 `ChildOf`，已经给层级用了 |
+| 一个实体有多条链接（多个队伍的成员） | [关系](/zh/docs/guide/data/indexes-and-relations#relations) | 一个实体只有一个 `ChildOf` |
+
 ## 怎么用 [#how-to-use-it]
 
 <Steps>
@@ -67,6 +74,10 @@ int parts = 0;
 foreach (var part in world.Descendants(ship)) parts++;   // 先是炮塔，再是它的炮管
 ```
 
+`world.Children(parent)` 返回 `ValueIndex<ChildOf, EntityId>.Matches`：可以 `foreach`，也可以读 `Count`。
+`world.Descendants(root)` 返回 `World.Subtree`，由 `World.DescendantWalk` 遍历（`foreach` 创建并释放它，遍历用的栈这时还给 World）。
+它们都是 `ref struct`：只在栈上，不能存起来。
+
 - **遍历途中可以销毁实体**：遍历还没走到就被销毁的实体会跳过。
 - **遍历里可以再套一层遍历**：内层自己分配一个栈（外层占着 World 保留的那个）。
 - **`ChildOf` 成环**（实体是自己的祖先）时，遍历走到环上就抛 `InvalidOperationException`。
@@ -85,6 +96,24 @@ foreach (var part in world.Descendants(ship)) parts++;   // 先是炮塔，再�
 ```csharp
 gun.SetChildOf(ship);      // 炮管改挂到船上
 turret.RemoveChildOf();    // 炮塔成了根
+```
+
+```csharp tab="你写的"
+gun.SetChildOf(ship);                      // a child of the ship
+```
+
+```csharp tab="生成器写的" doccheck=skip
+// ChildOfEcsExtensions, shipped in EasyEcs: the members every indexed component gets
+public static class ChildOfEcsExtensions
+{
+    extension(Entity @this)
+    {
+        public ref readonly ChildOf ChildOf => ref @this.Read<ChildOf>();
+        public bool HasChildOf => @this.Has<ChildOf>();
+        public void SetChildOf(EntityId Parent) => @this.Set(new ChildOf(Parent));
+        // TryGetChildOf, SetChildOfIfChanged, RemoveChildOf, ...
+    }
+}
 ```
 
 </Step>
@@ -168,6 +197,8 @@ Entity top = Ancestors.Root(cannon);                  // 也是护卫舰：它�
 
 `ChildOf` 的初始策略是 `TargetPolicy.Destroy`。和其他[目标策略](/zh/docs/guide/data/indexes-and-relations#target-policies)一样，
 可以按 World 修改：`Remove` 让被销毁父实体的子实体变成根，`Keep` 让它们的 `ChildOf` 继续指向那个死去的 id。
+
+`WhenTargetDestroyed` 是索引上的扩展方法（`TargetPolicyExtensions`），`TargetPolicy` 有 `Keep`、`Remove`、`Destroy` 三个值。
 
 ```csharp
 world.ChildOfIndex.WhenTargetDestroyed(TargetPolicy.Remove);   // 孤儿变成根
@@ -386,6 +417,15 @@ turret alive: True, gun alive: False
 - **`Descendants`：** 子树里每个实体 O(1)，用的栈由 World 保留（热身后 0 B）。
 - **一次级联：** 每个被销毁的实体 O(1)，再加上它的每个子实体 O(1)。
 
+| 操作 | 时间 |
+| --- | --- |
+| `world.Children(parent)`、`.Count` | O(1)，之后每个子实体 O(1) |
+| `world.Descendants(root)` | 子树中每个实体 O(1) |
+| `Descendants(root).AddTo(ids, includeRoot)` | 子树中每个实体 O(1) |
+| `SetChildOf`、`RemoveChildOf` | O(1) |
+| 销毁父实体 | 每个被销毁的实体 O(1)，外加它的每个子实体 O(1) |
+| 向上找祖先 | O(深度) |
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
@@ -406,6 +446,14 @@ Friflo 有内置层级（`AddChild`），但删除父实体会先把子实体摘
 小队，创建后连同队员一起销毁：
 
 <BenchChart bench="HierarchyComparison" title="1,000 支 11 人小队：创建，然后连同队员销毁队长" />
+
+## 最佳实践 [#best-practices]
+
+- **用 `ChildOf` 表示归属。** 父实体销毁时子实体不该跟着走，那它就不是子实体：用自己的键。
+- **创建子实体时就指定父实体**（在 `CreateEntity` 或 `Instantiate` 里传 `new ChildOf(parent)`）。
+- **整组一起销毁、存盘、迁移。** 销毁根实体即可；`SaveEntities` 或 `MoveEntities` 之前用 `Descendants(...).AddTo` 收集。
+- **遍历子树时先收集，再修改。**
+- **传播放在一个从根开始的系统里**，像[完整例子](#full-example)那样。
 
 ## 相关页面 [#related]
 
