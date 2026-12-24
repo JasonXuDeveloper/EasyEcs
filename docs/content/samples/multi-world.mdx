@@ -34,7 +34,8 @@ dotnet run -c Release --project samples/MultiWorld -- --updates 50
 
 A unit is a `Position` and a `Velocity`. A ghost is a `Position` and the `Ghost` tag, nothing more: it carries what the
 neighbors read and no `Velocity`, so the systems that move units never write it. The zone's `Tally`
-[singleton](/en/docs/guide/basics/singletons) counts the sightings of its own world only.
+[singleton](/en/docs/guide/basics/singletons) counts the sightings of its own world only, an
+[`[Accumulate]`](/en/docs/guide/basics/singletons#accumulate) total over every update.
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/MultiWorld/Components.cs</include>
 

@@ -29,7 +29,8 @@ dotnet run -c Release --project samples/MultiWorld -- --updates 50
 ## 数据 [#data]
 
 单位是一个 `Position` 加一个 `Velocity`。幽灵只有一个 `Position` 和 `Ghost` 标签：它带着邻居要读的数据，没有 `Velocity`，
-所以移动单位的系统永远不会写它。区的 `Tally` [单例](/zh/docs/guide/basics/singletons)只统计自己 World 里的目击次数。
+所以移动单位的系统永远不会写它。区的 `Tally` [单例](/zh/docs/guide/basics/singletons)只统计自己 World 里的目击次数，是一个跨所有更新累计的
+[`[Accumulate]`](/zh/docs/guide/basics/singletons#accumulate) 总数。
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/MultiWorld/Components.cs</include>
 
