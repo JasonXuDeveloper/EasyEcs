@@ -209,7 +209,7 @@ EECS082 or EECS110 to EECS114.
 | [EECS072](#eecs072) | Error | An invalid tile shape | — |
 | [EECS073](#eecs073) | Error | Two tiles of the same cells and grid | — |
 | [EECS115](#eecs115) | Error | A tile step the generator cannot write | — |
-| [EECS116](#eecs116) | Warning | A tile's step and its commit written by hand | — |
+| [EECS116](#eecs116) | Warning | A tile's step and its commit written by hand | yes |
 | [EECS117](#eecs117) | Info | A relaxation that moves one cell per pass | yes |
 | [EECS120](#eecs120) | Info | A tile load checked on every call | — |
 | [EECS121](#eecs121) | Warning | A tile's cells overwritten by a buffer no method writes | — |
@@ -3929,7 +3929,8 @@ public ref struct Diffuse
 
 ## EECS116 [#eecs116]
 
-**A tile's step and its commit written by hand.** Warning. No code fix in the IDE: rewrite the step to take the tile by `ref` and delete the commit.
+**A tile's step and its commit written by hand.** Warning. Code fix: steps the tile by `ref` (a cell
+method: writes its `out` cell as the cell's own type), and deletes the commit and the buffer type nothing else names.
 
 A stencil reads the cells as they were before the pass, so it writes into a second buffer, and another pass copies that
 buffer back after every tile stepped: two buffer types, a copy of every cell, and a change stamp on every tile. A method that
