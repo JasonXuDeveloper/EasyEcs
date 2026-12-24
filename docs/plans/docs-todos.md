@@ -1588,10 +1588,10 @@ Red / Black, Footprint) and Systems/Scent/ (FootingSystem, ScentWakeSystem + Foo
 ScentStepSystem<TColor>, ScentSettleSystem<TColor>); ZombieChaseSystem reads one Trail byte;
 tests/EasyEcs.UnitTest/VoxelServerTests.cs. No src/ change.
 
-- **CI: docs/content/samples/voxel-server.mdx and .zh.mdx `## Output [#output]` blocks** must take the README's new
+- [x] (W6) **CI: docs/content/samples/voxel-server.mdx and .zh.mdx `## Output [#output]` blocks** must take the README's new
   expected output (check-sample.sh compares them; it fails on this branch until the docs pass, since docs pages were
   out of this branch's scope).
-- voxel-server.mdx + zh, "Zombies and death" (or a new section "The scent [#scent]" after Water): the distance field
+- [x] (W6) voxel-server.mdx + zh, "Zombies and death" (or a new section "The scent [#scent]" after Water): the distance field
   as a tile shader beside the water's, what it teaches that the water does not:
   - a 2D tile on the entity of a 3D one: `Ground` (16 x 16 x 1, the same key as `Chunk`, `IDirectIndexed`) because a
     tile's buffer holds Width * Depth * Height cells, so a height map cannot be a tile of the 3D chunk;
@@ -1648,7 +1648,7 @@ chunk lookup per zombie).
   VoxelServer's `Nearby`, a fifth parameter form to learn) and "Not added: box (Chebyshev) cutoffs for pair methods"
   (GA6: the only user, an AOI of chunk squares, counts viewers per chunk in O(1) through an index; a pair method would
   visit every pair within the view). Both declined by the owner.
-- The VoxelServer page says why its AOI counts instead of searching, and why an inventory is a buffer, not relations.
+- [x] (W6) The VoxelServer page says why its AOI counts instead of searching, and why an inventory is a buffer, not relations.
 
 ## fix-kernel-foreign (8b, 8d)
 
@@ -1674,7 +1674,7 @@ chunk lookup per zombie).
 - zh ApiDocs entries to refresh: Capture, Restore, `DynamicBuffer<T>.FillPool` (their English XML docs changed).
 - Snapshots page and the rollback example: Capture(into) every tick is cheap when little is written; RollbackBenchmark
   and BufferSnapshotBenchmark.RollbackSpawning on the site (new classes, bench sync).
-- VoxelServer page: the capacity region no longer fills the field buffers twice; check the walkthrough's prose.
+- [x] (W6) VoxelServer page: the capacity region no longer fills the field buffers twice; check the walkthrough's prose.
 - Decision records (agent's text, en + zh, in the scratchpad report `tasks/a0d6c60ebd81b8ba4.output`, also copied here):
   - **Incremental snapshots.** Capture(into) and Restore copy only what was written since the copy was last in sync:
     columns by LastWrite, 4,096-row blocks and 64-row words by their ticks, single rows when a word has at most 8
@@ -2054,7 +2054,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   loop"; "it calls T.M, which other assemblies cannot reach" for an internal type it names; "whose recorded body does
   not bind in this assembly"), and that the fixable "declared in another assembly ... set them by name instead" is
   now only for assemblies built without the generator.
-- samples/HotReload README + page: Move writes `position = new Position(...)` again (restored after 5fa54c1), with a
+- [x] (W6) samples/HotReload README + page: Move writes `position = new Position(...)` again (restored after 5fa54c1), with a
   line saying the contracts assembly's generator records the constructor.
 - architecture.mdx + zh (generator section): Recorder (declaring side, source output, one file per source file, read
   once per syntax tree: a syntax provider's transform reruns for every file on every keystroke otherwise) and
@@ -2104,7 +2104,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 - migration.mdx + zh, "#v4-8-new-types": drop `PaddedTile<TCell, TTile>` from the list of new types (it no longer
   exists); add nothing for `TileCells` (EditorBrowsable(Never), generated code only).
 - api.mdx + zh: `TileCells.Pool` is generated-code API (hidden): no complexity row, like `TileNeighbors.Of`.
-- samples/voxel-server page + README: the options region lost the Block and Fluid `MaxPooledLength` lines (the page
+- [x] (W6) samples/voxel-server page + README: the options region lost the Block and Fluid `MaxPooledLength` lines (the page
   includes the file; check the walkthrough's sentence about the pools).
 
 ## feat-deferred-consume (backlog item 9, G10 / GA9): `[ForEach(MaxRows = N)]`
@@ -2134,7 +2134,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   src/EasyEcs.Generator/AGENTS.md and the public skill.
 - api.mdx + zh: `World.ForEachCollected<T1..T9, TJob>(ref job, maxRows, in filter)` complexity row (O(matching
   archetypes + the rows read until maxRows are collected) + one lookup per row); `ForEachAttribute.MaxRows`.
-- samples/voxel-server.mdx + zh: the load / unload walkthrough (regions `load`, `unload` of Systems/Chunks.cs) now
+- [x] (W6) samples/voxel-server.mdx + zh: the load / unload walkthrough (regions `load`, `unload` of Systems/Chunks.cs) now
   shows the plain methods: say the budget is `MaxRows = Rules.MaxRequests`, that the requests are consumed per row,
   and that Save returns to keep a chunk; the "(a pass may not load or create entities, EECS041)" wording in the page
   if it repeats the old comment. The README's file map line for Systems/Chunks.cs if it names OnUpdate.
@@ -2231,7 +2231,7 @@ Names provisional (`docs/owner-review.md`, "Restart and Sweep"): rename everywhe
   O(1) after; `Tile<TCell, TTile>.Sweep` O(1). Then regenerate the reference (the zh entries are in tools/docs/ApiDocs/zh/tile.xml).
 - guide/help/analyzer.mdx + zh: EECS115's list gains "Restart on a tile no [GaussSeidel] sweep steps (taken by value, or a
   Jacobi step)" and "Sweep of a tile taken by value"; the message examples.
-- samples/voxel-server page (with the rewrite, voxel-rewrite.md step 6): the scent as one `[GaussSeidel]` step over
+- [x] (W6) samples/voxel-server page (with the rewrite, voxel-rewrite.md step 6): the scent as one `[GaussSeidel]` step over
   `Tile<Scent, Columns<Chunk>>` with `Restart()` and turning sweeps; what it deletes (the list in the 8c item of the backlog).
 - performance page: TileRestartBenchmark (Hand / Restart / Turn / Linger, Springs 4 / 256, Hop 1 / 8) once the bench sync
   ran it on the reference machine.
@@ -2817,7 +2817,7 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
 - **Changelog (New):** "Loops over spans and buffers inside [ForEach] methods run as vector loops"; link systems.mdx.
 - **Roadmap:** element loops (inner-loops.md WP2, WP3) shipped: sums, the index, offsets, batch methods, lambda
   passes, private helpers; the Cell form (WP5) next.
-- **VoxelServer page (samples/voxel-server.mdx + zh):** the height map is now a plain loop the generator vectorizes
+- [x] (W6) **VoxelServer page (samples/voxel-server.mdx + zh):** the height map is now a plain loop the generator vectorizes
   (HeightMap.cs); its walkthrough names the form instead of the Vector128 code.
 - **Decision D132 (draft, en):** *Element loops share the vector-loop core; the method is copied.* A loop over a
   span inside a method that runs row by row is desugared into a static local function whose ref parameters are the
@@ -3207,7 +3207,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 - example.mdx + .zh: the battle server's `Battle` is now `[Accumulate, Sum]` and its sends take `ref Reduce<Battle>`
   (regions Shoot, Send, SendFire, SendFireOut, SendGoal, SendBag); `Weakest` is `[MinBy]` (region kept); the walkthrough
   text about "written by hand because its fields combine together" goes.
-- samples/voxel-server.mdx + .zh and samples/VoxelServer/README.md: `Chunk` and `Ground` declared with `[Tile]` and
+- [x] (W6) samples/voxel-server.mdx + .zh and samples/VoxelServer/README.md: `Chunk` and `Ground` declared with `[Tile]` and
   `[UniqueKey(SlotsPerAxis = 64)]` (the hand-written `Slots` / `SlotOf` / `Beside` / shape gone); the included files change.
 - changelog.mdx + .zh (coming version, `### New`): `[Tile]` and the inferred `Beside`, `SlotsPerAxis`, `[MinBy]` / `[MaxBy]`,
   EECS124-127. No migration entry (nothing breaks).
@@ -3288,7 +3288,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   (why not CountWhereAllBitsSet / popcount on same-width lanes: Tier1 materializes the all-ones vector and a
   sign extension each iteration, 15 vs 16 instructions and slower at 1k; doubled fields keep the popcount into an
   int counter).
-- **samples/voxel-server.mdx + zh (WP7 and WP8 (e) of the inner-loops plan):** `FireDamageSystem.Hurt` is now the
+- [x] (W6) **samples/voxel-server.mdx + zh (WP7 and WP8 (e) of the inner-loops plan):** `FireDamageSystem.Hurt` is now the
   method for one row (`static void Hurt(ref Health health) => health.Value--;`), which the generator runs as a vector
   loop; the page's burn paragraph (en :370, "a batch method stamps the whole run it writes") and the SIMD list's third
   shape (en :392-395, "A [batch method] gets a run of rows as spans, and `Vector<int>` changes 8 of them...", the
@@ -3347,12 +3347,12 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 
 ## fix-tooling-lane3 (backlog Lane 3: T1-T14, T19)
 
-- `samples/VoxelServer/README.md` lists `Benchmark/` (TickBenchmark, now on BenchmarkConfig's job, built by the
+- [x] (W6) `samples/VoxelServer/README.md` lists `Benchmark/` (TickBenchmark, now on BenchmarkConfig's job, built by the
   solution): the voxel-server page's file list (en + zh) gains the line.
 - The README heading of each sample's output ("## Expected output") and the page's ("## ... [#output]") are two
   conventions for one block; `check-sample.sh` reads both through one `block` function. Unify the README heading on
   the page's form if the docs pass touches the sample READMEs.
-- The GameLoop page's output block (en + zh) is now compared by CI with its numbers masked (`SAMPLE_MASK`): its system
+- [x] (W6) The GameLoop page's output block (en + zh) is now compared by CI with its numbers masked (`SAMPLE_MASK`): its system
   lines must keep LeaveSystem ... ReplicationSystem in that order. Say on the page that the times and message counts
   vary.
 - The docs site's checks run in CI (`.github/workflows/docs.yml`: `bun run check` on `docs/**`); verify's list can say
@@ -4823,7 +4823,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## exemplar-finish (backlog Finish 2.a, 2.d)
 
-- [ ] **samples/voxel-server.mdx + zh** (`#simd`, and the features list above): the terrain is a fourth shape: a layer of a
+- [x] (W6) **samples/voxel-server.mdx + zh** (`#simd`, and the features list above): the terrain is a fourth shape: a layer of a
       new chunk is a byte loop comparing its height with each column's top (`ChunkGenerateSystem`, region `load`), plain C#
       the generator vectorizes. The section still says the height map's and the fire's SIMD is written by hand ("one
       `ConditionalSelect` per layer", "the method does it"): both are plain methods now.

@@ -42,4 +42,4 @@ the zones saw what one world sees
 This is a demonstration, not a measurement: for the speed of worlds side by side use the BenchmarkDotNet suite
 (`MultiWorldBenchmark` in `benchmarks/EasyEcs.Benchmark`).
 
-Next: [HotReload](../HotReload), replacing game logic while the world runs.
+Next: [Actors](../Actors), entities that answer messages.

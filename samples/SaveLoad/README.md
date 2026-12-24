@@ -1,7 +1,7 @@
 # SaveLoad
 
 Taking entities out of a world and putting them into another: a restart, a player changing servers, a player
-walking into the next zone. Read [GameLoop](../GameLoop) first.
+walking into the next zone. Read [HelloWorld](../HelloWorld) first.
 
 What each file teaches, with its code, is on the docs site: [SaveLoad](https://ecs.xgamedev.net/en/docs/samples/save-load)
 ([中文](https://ecs.xgamedev.net/zh/docs/samples/save-load)).
@@ -43,4 +43,4 @@ all checks passed
 
 The other world's clock is 0: `SaveEntities` carries entities, not singletons.
 
-Next: [MultiWorld](../MultiWorld), one world per thread.
+Next: [GameLoop](../GameLoop), a small server with input from another thread.

@@ -10,8 +10,8 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 
 A block world in the manner of a Minecraft server: 20 ticks a second, chunks loaded around the players, saved to
 region files behind them and read back when a player returns, water that spreads and recedes by Minecraft's rules and
-carries whatever stands in it, blocks dug into items anyone can pick up, zombies that rise at night, hunt the players
-near them and catch fire under the sky by day, only what changed sent to the clients, and the world saved when the
+carries whatever stands in it, blocks dug into items anyone can pick up, zombies that rise at night, follow the players'
+scent around walls and catch fire under the sky by day, only what changed sent to the clients, and the world saved when the
 server stops. The map is [two worlds](#zones), each on a thread of its own. Fifty bots play a minute of game time. Every code block on this page is included from
 [`samples/VoxelServer`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer), which CI builds
 and runs, comparing its output with the one shown below.
@@ -22,39 +22,40 @@ after each tick. See [the client and the server](#client-and-server).
 
 ## What you learn [#what-you-learn]
 
-Each technique below has its own section, with the code that uses it.
+The sections go from the plain parts of a server to the fast ones, and each technique is shown with the code that uses
+it. Read [HelloWorld](/en/docs/samples/hello-world), [GameLoop](/en/docs/samples/game-loop) and
+[SaveLoad](/en/docs/samples/save-load) first: this page uses their ideas without explaining them again.
+[HotReload](/en/docs/samples/hot-reload) and [MultiWorld](/en/docs/samples/multi-world) help with the zones.
 
 - **A tick in three parts**: the simulation is the default group, run by `world.Update()`, with
-  [system groups](/en/docs/guide/basics/systems#system-groups) for input and replication around it, each run by its own
-  `world.Update<TGroup>()` ([one tick](#one-tick)).
-- **One system, one job**: 41 small systems, each reacting to one piece of data (a tag, a changed component, a
-  request entity) and handing data to the next; none calls another.
-- **A chunk is an entity, its state presence bits**: a [unique index](/en/docs/guide/data/indexes-and-relations#unique-keys)
-  finds the chunk at a position, [dynamic buffers](/en/docs/guide/data/dynamic-buffers) hold its blocks and water, and every
-  chunk comes from one [prefab](/en/docs/guide/basics/prefabs) with all its tags, so a change of state never moves it to
-  another table ([a chunk's life](#chunks)).
-- **Chunks that follow the players and are kept**: a group of entities saved and loaded back with
-  [`SaveEntities` and `LoadEntities`](/en/docs/guide/saves/migration-and-unload), after the pass ([a chunk's life](#chunks)).
-- **Areas of interest without polling**: four systems react to four changes; who sees a chunk is counted through an
-  index, and a [cleanup component](/en/docs/guide/changes/cleanup-and-disable) keeps where a destroyed entity was seen until
-  its despawn is sent ([areas of interest](#aoi)).
-- **Water as GPU passes**: a parallel SIMD shader over a tile of the grid that loads its own halo, then a commit, with a
-  stencil that skips dry rows and buffers that are not cleared ([water](#water)).
-- **SIMD where the data is a grid or a column**: the water, the height map, fire damage in a
-  [batch method](/en/docs/guide/basics/systems#batch-methods) ([SIMD](#simd)).
+  [system groups](/en/docs/guide/basics/systems#system-groups) for input and replication around it ([one tick](#one-tick)).
+- **One system, one job**: 37 small systems, each reacting to one piece of data (a tag, a changed component, a request
+  entity) and handing data to the next; none calls another.
+- **Moving bodies**: [parallel methods](/en/docs/guide/basics/systems#parallel-methods) that read other entities through
+  [`Lookup<T>`](/en/docs/guide/performance/threading#lookups), and `Mut<T>` to stamp only what moved ([movement](#movement)).
 - **Time and state are data**: cooldowns, fires and an item's age are the tick they end; digging, death and respawn
   are components and entities ([items](#items), [zombies](#zombies)).
+- **A sorted scoreboard**: an [ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by
+  blocks dug ([leaderboard](#leaderboard)).
+- **A chunk is an entity, its state presence bits**: a [unique index](/en/docs/guide/data/indexes-and-relations#unique-keys)
+  finds the chunk at a position, [dynamic buffers](/en/docs/guide/data/dynamic-buffers) hold its blocks and water, and
+  [`[ForEach(MaxRows = N)]`](/en/docs/guide/basics/systems#max-rows) with `[Consume]` serves a budget of requests a tick
+  ([a chunk's life](#chunks)).
+- **Areas of interest without polling**, and a [cleanup component](/en/docs/guide/changes/cleanup-and-disable) that keeps
+  where a destroyed entity was seen until its despawn is sent ([areas of interest](#aoi)).
+- **Send only what changed**: [`[Changed<T>]` and `[ChangedAny<..>]`](/en/docs/guide/changes/change-tracking#changed-any),
+  [`ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#read-only-maybe), [`Emit<T>` and `[Drain]`](/en/docs/guide/performance/threading#emit)
+  and a [bulk removal](/en/docs/guide/changes/bulk) ([what is sent](#replication)).
+- **Water and scent as grid steps**: [tiles](/en/docs/guide/performance/grids) that load their own halo, 16 blocks in one
+  vector, a second buffer the pass swaps in, and [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel)
+  for a field that must settle at once ([water](#water), [scent](#scent)).
+- **SIMD where the data is a grid or a column**: hand-written shaders and loops the generator vectorizes ([SIMD](#simd)).
 - **One map, two worlds**: each half of the map is a world on a thread of its own; what crosses the border moves with
   [`MoveEntities`](/en/docs/guide/saves/migration-and-unload#move-entities), what is seen over it is a ghost, and the
   systems are written as for one world ([two zones](#zones)).
-- **A sorted scoreboard**: an [ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by
-  blocks dug ([leaderboard](#leaderboard)).
-- **Send only what changed**: [`[Changed<T>]`, `[ChangedAny<..>]`](/en/docs/guide/changes/change-tracking#changed-any),
-  [`Maybe<T>` and `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) and a [bulk removal](/en/docs/guide/changes/bulk)
-  ([replication](#replication)).
-- **Save on stop, allocation-free buffers**: [`SaveWithout` and `LoadKeeping`](/en/docs/guide/saves/saves#restart) into a
-  reused writer, and a buffer pool sized for chunks ([the program](#program)).
-- **Measured**: [`MeasureSystems` and `DescribeSchedule`](/en/docs/guide/production/diagnostics).
+- **Save on stop, no allocation in a steady tick**: [`SaveWithout` and `LoadKeeping`](/en/docs/guide/saves/saves#restart),
+  reserved capacity and pooled buffers, and [`MeasureSystems` with `DescribeSchedule`](/en/docs/guide/production/diagnostics)
+  ([the program](#program)).
 
 ## Where the ideas come from [#ideas]
 
@@ -75,10 +76,8 @@ The differences are listed [below](#vanilla).
 - A *stencil* is a mask that decides which pixels the shader runs on at all. Here a dry row of 16 blocks with no
   water above or beside it is skipped: nothing can flow into it.
 - *Ping-pong buffers*: a pass reads one buffer and writes another, then the two swap, so no pixel reads a neighbor
-  already updated in the same pass. The step takes the chunk's water by `ref`: it reads `Fluid` and writes each row
-  into the tile's second buffer, and the pass swaps the two once every chunk has stepped. Like a GPU's targets,
-  neither is cleared between passes: the shader writes every texel it later reads, and the pass zeroes only the rows
-  of the second buffer that held water and that no write reached.
+  already updated in the same pass. [The water](#water) writes each row into a
+  second buffer that is swapped in when every chunk has stepped.
 
 **Data-oriented ECS.** "Who is near whom" is an index from a cell to the entities in it, kept by the system that
 moves them, and every change of state is data another system reacts to, not a call.
@@ -92,6 +91,9 @@ dotnet run -c Release --project samples/VoxelServer -- --zones 1         # the m
 dotnet run -c Release --project samples/VoxelServer -- --realtime        # 20 ticks a second, like a vanilla server
 dotnet run -c Release --project samples/VoxelServer -- --schedule        # the order the systems run in
 ```
+
+[`Benchmark/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Benchmark) measures a
+hundred ticks of the server with BenchmarkDotNet, each iteration from the same saved state.
 
 ## One tick: three parts [#one-tick]
 
@@ -135,9 +137,12 @@ two systems.
 
 The components, one file per part of the world. Comments say what each value means and who writes it. A chunk is an
 entity: its `Chunk` key is a [direct-indexed](/en/docs/guide/data/indexes-and-relations#direct-index) unique key
-(`world.ChunkIndex`, a chunk's slot its position modulo 64, so a lookup reads one array entry),
+([`SlotsPerAxis = 64`](/en/docs/decisions#d165-generated-members): `world.ChunkIndex` finds a chunk in the slot of its
+position modulo 64, so a lookup reads one array entry),
 its 8,192 blocks and their water two byte buffers, and the water passes keep their own data on it (`FluidStep`,
-`Stepped`, `FluidAhead`); `Chunk` is also the grid's tile shape (`ITile<ChunkPos>`).
+`Stepped`, `FluidAhead`). [`[Tile(Width, Depth, Height)]`](/en/docs/guide/performance/grids#declare) on the same
+component makes it a tile of the grid, and `Ground` ([the scent](#scent)) is a second tile on the same entity: the
+same 16 x 16 columns, one layer high.
 
 <include lang="csharp" meta='tab="Chunks"'>../../../samples/VoxelServer/Components/Chunks.cs</include>
 
@@ -148,6 +153,8 @@ its 8,192 blocks and their water two byte buffers, and the water passes keep the
 <include lang="csharp" meta='tab="Players"'>../../../samples/VoxelServer/Components/Players.cs</include>
 
 <include lang="csharp" meta='tab="Mobs"'>../../../samples/VoxelServer/Components/Mobs.cs</include>
+
+<include lang="csharp" meta='tab="Scent"'>../../../samples/VoxelServer/Components/Scent.cs</include>
 
 <include lang="csharp" meta='tab="Singletons"'>../../../samples/VoxelServer/Components/Singletons.cs</include>
 
@@ -164,6 +171,92 @@ physics pays one lookup a body, not one per block. An unloaded chunk reads as st
 
 <include lang="csharp" meta='tab="Terrain.cs"'>../../../samples/VoxelServer/Terrain.cs</include>
 
+## Movement [#movement]
+
+The walk turns input into a velocity. Each row depends only on itself and the method holds no `World`, so it is a
+[parallel method](/en/docs/guide/basics/systems#parallel-methods); the runner times the split and keeps it only while
+it makes the pass faster.
+
+<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#walk</include>
+
+Physics moves every body through the blocks and writes the position through `Mut<Position>`: `SetIfChanged` stamps
+the row only when the position changed, so a body standing still is not sent. A body at rest, on the ground with no
+velocity and the ground still under it, is left as it is after one block lookup. It reads the blocks through
+[lookups](/en/docs/guide/performance/threading#lookups) (`Lookup<Chunk>` by key, `Lookup<DynamicBuffer<Block>>` by id),
+never through `World`, so it is split across threads too: a method that holds the `World` cannot be
+([EECS010](/en/docs/guide/help/analyzer#eecs010)).
+
+<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#physics</include>
+
+## Digging and items [#items]
+
+A dig turns a block into air and an item, grass into dirt as in Minecraft, and adds one to the digger's `Score` (the
+[leaderboard](#leaderboard)). The buffer is read through `chunk.Block[slot]` and written through `chunk.WriteBlock()`,
+so only a dig stamps the chunk, and the water and the height map around it follow from that stamp.
+
+<include lang="csharp" meta='title="Systems/Items.cs"'>../../../samples/VoxelServer/Systems/Items.cs#dig</include>
+
+After the pickup delay an item goes to any player standing on it, found through the index of view centers of the
+chunks its pickup range touches. The stacks of its kind grow, free slots take the rest, and what does not fit stays on
+the ground. The inventory is a [dynamic buffer](/en/docs/guide/data/dynamic-buffers), not entities linked by
+[relations](/en/docs/guide/data/indexes-and-relations#relations): a stack has no identity, nothing points at it, and it
+goes where its player goes. The inventory is read before it is written, so a full inventory is not stamped. An item knows the tick it
+was dropped (`Dropped`), indexed in order, so `ItemExpirySystem` walks the items from the oldest with
+`DroppedIndex.Range(...)` and stops at the first with time left: a tick visits the items that expire, not every item.
+
+<include lang="csharp" meta='tab="Pickup"'>../../../samples/VoxelServer/Systems/Items.cs#pickup</include>
+
+<include lang="csharp" meta='tab="Expiry"'>../../../samples/VoxelServer/Systems/Items.cs#expiry</include>
+
+## A scoreboard that stays sorted [#leaderboard]
+
+`Score` is the blocks a player dug, with an `[LookupKey]`, so `world.ScoreIndex` is an
+[ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by score. Its key is comparable, so
+the index walks in order: `Descending()` starts at the best digger. The index is kept sorted as `DigSystem` writes
+the scores, so the top of the board is a walk of three entries in each zone, never a sort of every player.
+
+<include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#leaderboard</include>
+
+`Range(from, to)` on the same index lists the players between two scores, for a page of the board.
+
+## Zombies and death [#zombies]
+
+At night a zombie rises near each player every five seconds, 24 to 32 blocks away as in Minecraft, on top of the
+column and out of the water: an instance of the zombie prefab with its own `Position`. The direction comes from
+[`EntityRandom`](/en/docs/guide/performance/threading#entity-random), a pure function of the seed, the client and the
+tick, so every run spawns the same zombies.
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#spawn</include>
+
+A zombie hunts the nearest player within its `Vision` (each prefab sets its own) and keeps it while it stays in reach,
+as a vanilla mob does. The search walks the index of view centers, which holds players only, ring by ring from the
+zombie's chunk, and stops at the first ring that cannot hold anyone nearer. It reads through lookups and writes only
+its own `Target`, so it is parallel, and [`Slices`](/en/docs/guide/basics/systems#slices) looks at a tenth of the
+zombies each tick: a horde costs the same every tick. Walking to the player is [the scent](#scent).
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#target</include>
+
+A zombie close to its player hits it. A player who left is noticed because `TryGetEntity` returns false for the stale
+id. Its `Cooldown` is the tick it may hit again, so a zombie that waits costs one comparison.
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#attack</include>
+
+Fire is one system of four methods, in the order they run, all at the fire's cadence (`[UpdateInterval(Rules.BurnEvery)]`):
+`Look` reads the sky and the water above each zombie on several threads and writes `Sunlit` and `InWater` (two components, each its own byte column), `Expose`
+sets `Burning` on a zombie under the open sky by day, `Hurt` hurts the burning, and `Out` puts out the fires that
+burned down or walked into water. `Burning` is in the zombie prefab, absent (`SetAbsent<Burning>()`), so catching fire
+flips a presence bit and no zombie changes table. `Hurt` is a method for one row, which the generator runs as a
+[vector loop](#simd). `Health` is tracked and a pass that writes it stamps the rows it writes, so it is written only on
+the ticks that hurt and the death systems find nothing to do on the others.
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#fire</include>
+
+Dying is a `Health` of zero, handled by one system per kind: zombies go, players drop their inventory where they
+died and respawn. `Health` is `ITracked`, so both systems take `[Changed<Health>]` and visit only the healths written
+since they last ran. `Mut<T>` writes the health, the position and the inventory only for the players who respawn.
+
+<include lang="csharp" meta='title="Systems/Health.cs"'>../../../samples/VoxelServer/Systems/Health.cs</include>
+
 ## A chunk's life [#chunks]
 
 ```mermaid
@@ -177,21 +270,28 @@ stateDiagram-v2
 
 Each step is one system and each state is data. The chunks a player needs are asked for by
 [`AoiViewSystem`](#aoi) as `LoadRequest` entities, one per chunk: the request has a `[UniqueKey]`, so a second player
-asking finds it and asks nothing more. A request is created with the `Saved` tag, which it loses when the region
-files lack its chunk: a presence bit, so all requests share one table and keep the order they came in. A pass may
-not load or create entities (EECS041), so `ChunkReadSystem` (`With<Saved>`) and `ChunkGenerateSystem`
-(`Without<Saved>`) serve the requests in their `OnUpdate`, after the pass: each takes up to `Rules.MaxRequests` a
-tick with [`CollectIds`](/en/docs/guide/basics/queries#collect-ids) and destroys only those; the others wait a tick. A chunk that was unloaded comes back from the region files
-with `LoadEntities`, and with it the zombies and items that were in it. A chunk never seen is an instance of the chunk
-prefab, its blocks written in place through the span `SetCount` returns.
+asking finds it and asks nothing more. A request is created with the `Saved` tag, which it loses when the region files
+lack its chunk: a presence bit, so all requests share one table and keep the order they came in.
+
+Loading and generating are structural changes, which a method that walks a table may not make
+([EECS041](/en/docs/guide/help/analyzer#eecs041)). So `ChunkReadSystem` (`With<Saved>`) and `ChunkGenerateSystem`
+(`Without<Saved>`) take [`[ForEach(MaxRows = Rules.MaxRequests)]`](/en/docs/guide/basics/systems#max-rows): the pass
+collects the first `N` requests, then runs the method on each outside the walk, where it may load and create entities,
+and [`[Consume]`](/en/docs/guide/basics/systems#consume) destroys each request served. The others wait a tick
+([D158](/en/docs/decisions#d158-max-rows)). Use it when each row's work is large or changes the world's structure and a
+tick has a budget for it; for cheap work on every row, a plain method is faster.
+
+A chunk that was unloaded comes back from the region files with `LoadEntities`, and with it the zombies and items that
+were in it. A chunk never seen is an instance of the chunk prefab, its blocks written in place through the span
+`SetCount` returns. The loop over a layer of blocks is plain C#, which the generator turns into a vector loop.
 
 <include lang="csharp" meta='title="Systems/Chunks.cs"'>../../../samples/VoxelServer/Systems/Chunks.cs#load</include>
 
-Every chunk is an instance of one prefab with every component and tag a chunk ever has, the tags absent. So all
-chunks share one table, a chunk read back included (its save keeps the columns), and `Fresh`, `Flowing` or
-`Unloading` come and go as [presence bits](/en/docs/guide/changes/structural-changes#during-a-pass): the chunk never moves to
-another table. That matters beyond the cost of a move: a pass does not visit an entity that joined a matching table
-after it started, so a system that wakes the chunks beside the one it visits would make the pass skip some of them.
+Every chunk is an instance of one prefab with every component and tag a chunk ever has, the tags absent. So all chunks
+share one table, a chunk read back included (its save keeps the columns), and `Fresh`, `Flowing` or `Unloading` come
+and go as [presence bits](/en/docs/guide/changes/structural-changes#during-a-pass): the chunk never moves to another
+table. That matters beyond the cost of a move: a pass does not visit an entity that joined a matching table after it
+started, so a system that wakes the chunks beside the one it visits would make the pass skip some of them.
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#prefabs</include>
 
@@ -199,7 +299,8 @@ Unloading is the same in reverse. A chunk's `Viewers` counts the players that ha
 systems, with the tick it last went to zero. With `Slices = 20` each tick checks a twentieth of the chunks and tags
 the ones nobody has had in view for five seconds `Unloading`; `ChunkSaveSystem` then writes each with the entities in
 it into one record and destroys them, so nothing ticks where no player is. A chunk a player stands in (one who just
-respawned there) stays loaded. The region files are a singleton that holds a class;
+respawned there), or one with more than `Rules.MaxSaved` entities, stays loaded and is marked again later. The region
+files are a singleton that holds a class;
 [`Host/RegionFiles.cs`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Host/RegionFiles.cs)
 stands in for the disk, in arrays rented from the shared `ArrayPool`.
 
@@ -224,7 +325,7 @@ Who sees a chunk is counted, never searched: every player sees `Rules.PlayerVisi
 are the view centers in the square around it, and `ViewCenter` is indexed, so `world.ViewCenterIndex.Count(chunk)`
 counts the players centered on a chunk in O(1). An entity that stays in its chunk and a player who does cost nothing
 here, however many ticks go by. A player that just appeared has no `ViewCenter` yet:
-[`ReadOnlyMaybe<ViewCenter>`](/en/docs/guide/basics/systems#read-only-maybe) reads it where it is, and, unlike `Maybe<T>`, can only read,
+[`ReadOnlyMaybe<ViewCenter>`](/en/docs/guide/basics/systems#read-only-maybe) reads it where it is and can only read,
 so the indexed component is never stamped.
 
 <include lang="csharp" meta='title="Systems/Aoi.cs"'>../../../samples/VoxelServer/Systems/Aoi.cs#aoi</include>
@@ -241,11 +342,27 @@ components are gone. `Visible` holds it, and it is a [cleanup component](/en/doc
 destroying an entity that has one retires it instead, keeping only its cleanup components, until a system removes the
 last of them. `ViewCenter` is one as well, so a player who leaves is retired until its view is released.
 
-`ZombieTargetSystem` uses the same index to hunt: the nearest player within the zombie's `Vision` (each prefab sets
-its own), walking the chunks ring by ring from its own and stopping at the first ring that cannot hold anyone nearer.
-It looks twice a second, a tenth of the zombies each tick (`Slices`), so a horde costs the same every tick.
+## What is sent [#replication]
 
-<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#target</include>
+Changed chunks come from
+[`[ChangedAny<DynamicBuffer<Block>, DynamicBuffer<Fluid>>]`](/en/docs/guide/changes/change-tracking#changed-any): a chunk
+whose blocks or water changed since the system last ran, and no other, goes to the players that have it in view (its
+`Viewers`). A `Fresh` chunk went whole already; `ChunkSentSystem` then clears the tag of every chunk in one
+[bulk call](/en/docs/guide/changes/bulk), `World.RemoveAll<Fresh>()`, whole words of presence bits at once.
+
+<include lang="csharp" meta='title="Systems/Replication.cs"'>../../../samples/VoxelServer/Systems/Replication.cs#chunks</include>
+
+Moved entities come from `[Changed<Position>]`, stamped by `Mut<Position>` above. An update carries the health bar
+of the entities that have one: [`ReadOnlyMaybe<Health>`](/en/docs/guide/basics/systems#read-only-maybe) reads it where
+the entity has a `Health`, so players, zombies and items are sent by one method, and the query does not require
+`Health`. The method is parallel, and each chunk of rows adds its packets to an [`Emit<EntityUpdate>`](/en/docs/guide/performance/threading#emit);
+the pass joins them in row order, and `SendPacketsSystem` sends each once, in that order, with `[Drain]`
+([D141](/en/docs/decisions#d141-drain-entity-method-parallel-for)). The clock is the first system of the simulation,
+not of the replication, so a server that replicates less often keeps game time.
+
+<include lang="csharp" meta='tab="Entities"'>../../../samples/VoxelServer/Systems/Replication.cs#entities</include>
+
+<include lang="csharp" meta='tab="Clock"'>../../../samples/VoxelServer/Systems/Replication.cs#clock</include>
 
 ## Water [#water]
 
@@ -269,17 +386,21 @@ flowchart LR
 
 **Waking.** A block change, whatever made it, is seen through the change of the block buffer
 (`[Changed<DynamicBuffer<Block>>]`), so the dig knows nothing of water or of the sky. Two systems react to it:
-`HeightMapSystem` computes the chunk's height map, 16 vectors of 16 columns, each layer from the bottom up overwriting
-the lanes whose block is solid with its height, so after the 32 layers each lane holds the top of its column with no
-branch; `WaterWakeSystem` tags the chunk and its four neighbors `Flowing`.
+`HeightMapSystem` computes the chunk's height map: each layer from the bottom up writes its height into the columns
+whose block is solid, so after the 32 layers each column holds its top. The loop over a layer's columns is plain C#,
+which the generator turns into a vector loop. `WaterWakeSystem` tags the chunk and its four neighbors `Flowing`, and,
+from the edges the last step changed (`FluidStep`), the chunks across them. It names the neighbors with
+`Tile<T, Chunk>.Facing`, so it needs no index search of its own.
 
 <include lang="csharp" meta='tab="Water/HeightMap.cs"'>../../../samples/VoxelServer/Systems/Water/HeightMap.cs</include>
 
 <include lang="csharp" meta='tab="Water/Wake.cs"'>../../../samples/VoxelServer/Systems/Water/Wake.cs</include>
 
 **The passes.** `WaterFlowSystem` is the shader. `Chunk` is a [tile](/en/docs/guide/performance/grids) of the
-grid (`ITile<ChunkPos>`: 16 x 16 x 32 cells, its neighbors the chunks beside it), so the method takes the chunk's water
-and blocks as `Tile<Fluid, Chunk>` and `Tile<Block, Chunk>`, and the generator finds the four neighbors once per chunk.
+grid (16 x 16 x 32 cells, its neighbors the chunks beside it), so the method takes the chunk's water and blocks as
+`Tile<Fluid, Chunk>` and `Tile<Block, Chunk>`, and the generator finds the four neighbors once per chunk. A
+*tile's halo* is the ring of cells it copies from its neighbors before it computes, so that the loop has no edge cases.
+It runs every `Rules.FlowDelay` ticks.
 The layers to shade come from the `FluidCount` of the chunk and of its neighbors (through `Beside` and a
 `Lookup<FluidCount>`, no search); `ExchangeHalo(from, to)` copies them into a texture of the thread, a ring of one block around
 each layer from the facing row or column of each neighbor, and a layer under and over, as a CUDA block loads its tile
@@ -287,8 +408,9 @@ and halo into shared memory. The loop samples neighbors with no edge case and co
 `Vector128<byte>`. Its neighbors are read as they were before the pass and only the tile's second buffer is written
 (`Write(row)`), so it is a
 [parallel method](/en/docs/guide/basics/systems#parallel-methods). A few hundred chunks flow at a time, each one costing
-microseconds, far under the 4,096 rows of a default chunk of a pass that writes a tracked component, so it sets
-`ChunkSize = 64` and the threads take 64 chunks at a time ([chunk size](/en/docs/guide/performance/threading#chunk-rows)). Byte
+microseconds, far fewer rows than a default chunk of a pass with a [`Reduce<T>`](/en/docs/guide/performance/threading#reductions)
+(cut by row count alone), so it sets `ChunkSize = 64` and the threads take 64 chunks at a time
+([chunk size](/en/docs/guide/performance/threading#chunk-rows)). Byte
 lanes are integer arithmetic: the same water on every machine.
 
 Nothing is cleared that does not have to be. The stencil (`Rows(TileStencil.Layer | TileStencil.Above)`) visits only a row
@@ -310,128 +432,104 @@ and wakes the chunks beside the edges that changed.
 
 <include lang="csharp" meta='tab="Water/Settle.cs"'>../../../samples/VoxelServer/Systems/Water/Settle.cs</include>
 
-{/* TODO(water overlap): the planned push-halo design (a chunk hands its edges to its neighbors when they change,
-instead of each flowing chunk gathering them every step) and the MPI-style interior/ring overlap go here, with the
-Flow changes; then guide/performance/grids. Copying only the changed edges was measured and dropped
-(decisions#d73-survey-items-not-added). */}
+The halo is copied from the neighbors' buffers at the start of each chunk's step; the loop does not shade the middle
+of the chunk while the edges arrive, as an MPI code would, because the edges are a copy in memory and not a network
+message ([D167](/en/docs/decisions#d167-halo-pull)).
 
 `FloatSystem` lifts whatever stands in water, players, zombies and items, and pushes it along the slope of the water
 toward the lower water around it, weaker the lower the water: full next to the spring or under falling water, an
-eighth at the edge of a run. It visits the chunks, skips the dry ones by their `FluidCount`, and finds the bodies of
-the others through the index of entities by chunk, so the water of a body's block is the loop's own row.
+eighth at the edge of a run. It visits the bodies: the chunk a body is in (`InChunk`) is found by its key through a
+`Lookup<Chunk>`, a dry chunk (`FluidCount`) is skipped after that one read, and the four blocks around are read only
+for the few bodies in water, so the bodies are split across threads.
 
 <include lang="csharp" meta='title="Systems/Water/Float.cs"'>../../../samples/VoxelServer/Systems/Water/Float.cs</include>
 
-## Movement [#movement]
+## Scent: how zombies find the way [#scent]
 
-The walk turns input into a velocity. Each row depends only on itself and the method holds no `World`, so it is a
-parallel method; the runner times the split and keeps it only while it makes the pass faster.
+A zombie that walks straight at a player stands against the first wall. A *distance field* solves it for every zombie at
+once: each column of the map holds the players' *scent*, `Rules.ScentReach` where a player stands and one less for each
+step a zombie can walk away from there (a mob's path steps up one block, drops at most `Rules.MaxDrop` and never
+enters water, as in Minecraft), 0 past the reach (the zombies' `Vision`). A zombie walks to the column beside it
+where the scent is stronger. It goes around walls and pits it could not climb out of, toward the nearest player along the
+ground.
 
-<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#walk</include>
+**When to use a field, and when not.** A field costs by the area of the map it covers, not by the number of walkers,
+and gives all of them the nearest target together, so it pays for a horde that hunts the same kind of target. A search
+per walker (A*) suits a few agents with goals of their own. This field also has one reach: a zombie that sees further
+would need a field of its own.
 
-Physics moves every body through the blocks and writes the position through `Mut<Position>`: `SetIfChanged` stamps
-the row only when the position changed, so a body standing still is not sent. A body at rest, on the ground with no
-velocity and the ground still under it, is left as it is after one block lookup. It stays on one thread because it
-reads the blocks through `World` (the chunk index), and a parallel method may not hold the world (EECS010).
+```mermaid
+flowchart LR
+  footing[FootingSystem: ground per column] --> step
+  foot[FootprintSystem: where each player stands] --> seed[SeedSystem: the sources]
+  hunt[HuntSystem: any zombie hunting?] --> seed
+  seed --> step[ScentStepSystem: the field and the Trail]
+  step -.->|read by the next update| chase[ZombieChaseSystem]
+```
 
-<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#physics</include>
+Each stage writes data only when it changed, so where nothing happens nothing runs:
 
-## Digging and items [#items]
+- **The ground** (`FootingSystem`): the height a body stands at and whether water stands there, one byte per column. It
+  takes `[ChangedAny<Surface, Fluid>]`, so only chunks whose blocks or water changed.
+- **The sources** (`FootprintSystem`, `HuntSystem`, `SeedSystem`): an index of the players by the chunk they stand in,
+  and a flag that is off by day, once the night's zombies have burned. Then the seeds go, the field fades to nothing and
+  sleeps.
+- **The step** (`ScentStepSystem`): every `Rules.ScentEvery` ticks, on the chunks that changed.
 
-A dig turns a block into air and an item, grass into dirt as in Minecraft, and adds one to the digger's `Score` (the
-[leaderboard](#leaderboard)). The buffer is read through `chunk.Block[slot]` and written through `chunk.WriteBlock()`,
-so only a dig stamps the chunk, and the water and the height map around it follow from that stamp.
+The step is the water's shader turned around. Water moves one block per tick on purpose: you watch it flow. A field
+of distances is only read once it has settled, so each update should do as much as it can.
+[`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel) does that
+([D157](/en/docs/decisions#d157-gauss-seidel)):
 
-<include lang="csharp" meta='title="Systems/Items.cs"'>../../../samples/VoxelServer/Systems/Items.cs#dig</include>
+- A *Gauss-Seidel* step works in one buffer, so a row reads the rows this sweep has already written, and a value crosses
+  the whole tile in one sweep. The sweeps turn direction, north to south and back (`tile.Sweep`), and repeat until a
+  sweep changes nothing.
+- The chunks step in the two colors of a checkerboard, so the second color reads the first one's new edges: the scent
+  crosses two chunks per update.
+- Along a row, 16 columns are one `Vector128<byte>`: each takes the scent of the column 1, 2, 4 and 8 away, faded by as
+  many steps, where the ground between allows.
+- `tile.ColdStart()` settles the chunk from nothing rather than from its last field. Scent only rises as a field
+  settles, so a value left by a player who walked away would fade by a step per sweep, as distance-vector routing
+  counts to infinity.
+- A chunk whose field came out the same sleeps, and is woken when its ground, its seeds or a neighbor's edge changes
+  ([D156](/en/docs/decisions#d156-tile-steps)).
+- Once settled, each column also gets the side to walk toward (`Trail`), so a zombie reads one byte, not five columns.
 
-After the pickup delay an item goes to any player standing on it, found through the index of view centers of the
-chunks its pickup range touches. The stacks of its kind grow, free slots take the rest, and what does not fit stays on
-the ground. The inventory is read before it is written, so a full inventory is not stamped. An item knows the tick it
-was dropped (`Dropped`), indexed in order, so `ItemExpirySystem` walks the items from the oldest with
-`DroppedIndex.Range(...)` and stops at the first with time left: a tick visits the items that expire, not every item.
+The masks of where each column may step are computed once, in the first sweep, and kept in a
+[`Scratch<T>`](/en/docs/guide/performance/threading#scratch) of the thread for the sweeps that follow.
 
-<include lang="csharp" meta='tab="Pickup"'>../../../samples/VoxelServer/Systems/Items.cs#pickup</include>
+<include lang="csharp" meta='tab="Footing"'>../../../samples/VoxelServer/Systems/Scent/Footing.cs</include>
 
-<include lang="csharp" meta='tab="Expiry"'>../../../samples/VoxelServer/Systems/Items.cs#expiry</include>
+<include lang="csharp" meta='tab="Footprint"'>../../../samples/VoxelServer/Systems/Scent/Footprint.cs</include>
 
-## Zombies and death [#zombies]
+<include lang="csharp" meta='tab="Hunt"'>../../../samples/VoxelServer/Systems/Scent/Hunt.cs</include>
 
-At night a zombie rises near each player every five seconds, 24 to 32 blocks away as in Minecraft, on top of the
-column and out of the water: an instance of the zombie prefab with its own `Position`.
+<include lang="csharp" meta='tab="Seed"'>../../../samples/VoxelServer/Systems/Scent/Seed.cs</include>
 
-<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#spawn</include>
+<include lang="csharp" meta='tab="Step"'>../../../samples/VoxelServer/Systems/Scent/Step.cs</include>
 
-A zombie walks toward the player it hunts and hits it when close; a player who left is noticed because
-`TryGetEntity` fails on the stale id. Its `Cooldown` is the tick it may hit again, so a zombie that waits costs one
-comparison.
+`ZombieChaseSystem` reads the `Trail` of its column and aims at the middle of the column beside it, so a walk never clips
+the corner of a third block. On the column of a player it walks straight at the player it hunts. It runs before the scent
+step in the tick, so it follows the field of the last update, a few ticks old at most.
 
-<include lang="csharp" meta='tab="Chase"'>../../../samples/VoxelServer/Systems/Zombies.cs#chase</include>
-
-<include lang="csharp" meta='tab="Attack"'>../../../samples/VoxelServer/Systems/Zombies.cs#attack</include>
-
-Fire is one system of four methods, in the order they run, all at the fire's cadence (`[UpdateInterval(Rules.BurnEvery)]`):
-`Look` reads the sky and the water above each zombie on several threads, `Expose` sets `Burning` on a zombie under the
-open sky by day, `Hurt` hurts the burning, and `Out` puts out the fires that burned down or walked into water.
-`Burning` is in the zombie prefab, absent (`SetAbsent<Burning>()`), so catching fire flips a presence bit. The hurt is
-a method for one row, which the generator runs as a vector loop; `Health` is tracked and a batch method stamps the
-whole run it writes, so it is written only on the ticks that hurt and the death systems below find nothing to do on
-the others.
-
-<include lang="csharp">../../../samples/VoxelServer/Systems/Zombies.cs#fire</include>
-
-Dying is a `Health` of zero, handled by one system per kind: zombies go, players drop their inventory where they
-died and respawn. `Health` is `ITracked`, so both systems take `[Changed<Health>]` and visit only the healths written
-since they last ran. `Mut<T>` writes the health, the position and the inventory only for the players who respawn.
-
-<include lang="csharp" meta='title="Systems/Health.cs"'>../../../samples/VoxelServer/Systems/Health.cs</include>
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#chase</include>
 
 ## SIMD where the data is a grid or a column [#simd]
 
-Three shapes of data in this server suit SIMD:
+A *vector loop* computes several rows or cells with one instruction. This server has two ways to get one:
 
-- **A grid with a shader**: the water, above. Each block's next level is the same function of its neighbors, and
-  the grid is a byte buffer, so 16 blocks go through each instruction.
-- **A grid reduced along an axis**: the height map, the top of each of 256 columns, 16 columns per instruction and one
-  `ConditionalSelect` per layer, no branch. Its 256 bytes are rewritten 32 times, so they stay on the stack and are
-  copied into the buffer once: a buffer's array read and written 32 times is an order of magnitude slower.
-- **A column of the same change**: fire damage takes one point from every burning zombie. A
-  [batch method](/en/docs/guide/basics/systems#batch-methods) gets a run of rows as spans, and `Vector<int>` changes 8 of
-  them per instruction on AVX2 (4 on Arm). The JIT does not vectorize these loops by itself, so the method does it;
-  integer lanes give the same result on every machine.
+- **Written by hand**, for the two shaders: [water](#water) and [scent](#scent) work on a row of 16 blocks as one
+  `Vector128<byte>`. They skip dry rows, record which edges changed and scan along a row, which the plain cell form does
+  not express. For a plain stencil, write a [cell method](/en/docs/guide/performance/grids#cell-method) and the generator
+  writes the loop.
+- **Written by the generator**, from plain C#: the height map's loop over 256 columns, the generation of terrain (a loop
+  over the blocks of each layer), and methods for one row such as the fire's `Hurt` (`health.Value--`), which run as a
+  [vector loop over the column](/en/docs/guide/performance/vector-loops). `dotnet run -c Release --project samples/VoxelServer -- --schedule`
+  prints each pass's loop, and why one stayed scalar ([check the loop](/en/docs/guide/performance/vector-loops#check-the-loop)).
 
-The other systems do something different per entity: physics looks up the blocks around each body, the hunt walks
-an index, the chase reads another entity's position. A vector does not help a loop of lookups and branches, and the
-positions are `Vector3`s, three floats next to each other, not three columns.
-
-## A scoreboard that stays sorted [#leaderboard]
-
-`Score` is the blocks a player dug, with an `[LookupKey]`, so `world.ScoreIndex` is an
-[ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by score. Its key is comparable, so
-the index walks in order: `Descending()` starts at the best digger. The index is kept sorted as `DigSystem` writes
-the scores, so the top of the board is a walk of three entries in each zone, never a sort of every player.
-
-<include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#leaderboard</include>
-
-`Range(from, to)` on the same index lists the players between two scores, for a page of the board.
-
-## What is sent [#replication]
-
-Changed chunks come from
-[`[ChangedAny<DynamicBuffer<Block>, DynamicBuffer<Fluid>>]`](/en/docs/guide/changes/change-tracking#changed-any): a chunk
-whose blocks or water changed since the system last ran, and no other, goes to the players that have it in view (its
-`Viewers`). A `Fresh` chunk went whole already; `ChunkSentSystem` then clears the tag of every chunk in one
-[bulk call](/en/docs/guide/changes/bulk), `World.RemoveAll<Fresh>()`, whole words of presence bits at once.
-
-<include lang="csharp" meta='title="Systems/Replication.cs"'>../../../samples/VoxelServer/Systems/Replication.cs#chunks</include>
-
-Moved entities come from `[Changed<Position>]`, stamped by `Mut<Position>` above. An update carries the health bar
-of the entities that have one: [`Maybe<Health>`](/en/docs/guide/basics/systems#maybe) reads it where the entity has a
-`Health`, so players, zombies and items are sent by one method, and the query does not require `Health`. The clock
-is the first system of the simulation, not of the replication, so a server that replicates less often keeps game time.
-
-<include lang="csharp" meta='tab="Entities"'>../../../samples/VoxelServer/Systems/Replication.cs#entities</include>
-
-<include lang="csharp" meta='tab="Clock"'>../../../samples/VoxelServer/Systems/Replication.cs#clock</include>
+A vector does not help the other systems: physics looks up the blocks around each body, the hunt walks an index and the
+chase reads another entity's position, so their time goes to lookups and branches. Their gain comes from
+[parallel methods](/en/docs/guide/basics/systems#parallel-methods) instead.
 
 ## Two zones, one map [#zones]
 
@@ -507,8 +605,10 @@ fifty players are not that: `--zones 1` runs the same map as one world, with no 
 ## The program [#program]
 
 The world with its options: [`MeasureSystems`](/en/docs/guide/production/diagnostics) for the timings (`--schedule` prints
-`DescribeSchedule`), and a [buffer pool](/en/docs/guide/data/dynamic-buffers#what-it-costs) big enough for a chunk's
-buffers, so a chunk loaded reuses the lists of one that was unloaded, and a chunk woken those of one that settled.
+`DescribeSchedule`), [`ParallelSystems`](/en/docs/guide/performance/threading#parallel-systems) so systems that
+share no data run in one stage (`--schedule` shows the stages), and a longer
+[buffer pool](/en/docs/guide/data/dynamic-buffers#pool) for a chunk's height map and a player's inventory. The blocks,
+the water and the field are tiles, whose buffers are pooled from the tile's shape.
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#options</include>
 
@@ -517,6 +617,13 @@ and the region files are in [`Host/`](https://github.com/JasonXuDeveloper/EasyEc
 plumbing, not the lesson.
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#players</include>
+
+Pooling reuses what the world gave back, but the first time it reaches a size still allocates. So a server sized for
+its players reserves that peak before the first tick: [`Reserve`](/en/docs/guide/basics/prefabs#reserve) for the tables,
+the entity storage and the indexes, and [`ReserveBuffers`](/en/docs/guide/basics/prefabs#reserve-buffers) for the buffer
+lists. A tick the world has been through then allocates nothing, which `Host/Steady.cs` checks after the run.
+
+<include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#capacity</include>
 
 On stop each zone is saved without its prefabs and region files, which every start sets up
 ([`SaveWithout`](/en/docs/guide/saves/saves#restart)); a restarted zone sets them up, then loads the save beside them
@@ -573,9 +680,8 @@ go to stderr: the average tick against the 50 ms budget and each system's time a
   it: in a crowd of a thousand, a thousand sets per crossing. The view center and the index count the same in O(1).
 - **A counter per timer.** A cooldown, a fire or an item's age counted down each tick is a write per entity per tick;
   the tick it ends is one write, and the ordered index finds the items that expire without visiting the others.
-- **Parallel physics and the hunt.** They read the world through its indexes, and a parallel method may not hold the
-  world (EECS010). Physics was measured on threads with its own chunk lookups and was no faster: its time goes to
-  lookups and branches, which more cores do not shorten. The water is parallel because its shader reads only its row.
+- **A search per zombie.** An A* per zombie costs by the number of zombies and gives each its own path; the field
+  costs by the area and serves them all ([scent](#scent)).
 - **A stencil of solid blocks for collisions.** One bit per block would let physics test a box in a few reads, but
   keeping the mask current cost more each tick than the block reads it saved: a body reads a handful of blocks.
 

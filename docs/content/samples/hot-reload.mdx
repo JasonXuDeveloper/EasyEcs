@@ -12,7 +12,7 @@ A server whose game logic lives in a plugin: the host loads it into a collectibl
 takes its types out of the world, unloads it and loads it again; the host's own entities and systems keep
 running and the plugin's component values survive the reload. Every code block on this page is included from
 [`samples/HotReload`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/HotReload), which CI builds
-and runs, comparing its output with the one shown below.
+and runs, comparing its output with the one shown below. Read [SaveLoad](/en/docs/samples/save-load) first.
 
 ## Run it [#run-it]
 
@@ -38,7 +38,9 @@ The plugin's data rides on the host's entities: a `Score` per unit and a `Bonus`
 <include lang="csharp" meta='title="HotReload.Plugin/Components.cs"'>../../../samples/HotReload/HotReload.Plugin/Components.cs</include>
 
 `JoinScoringSystem` gives the units without a score one, a whole table at a time with `World.SetAll`
-([bulk changes](/en/docs/guide/changes/bulk)); `ScoringSystem` adds the bonus to every moving unit.
+([bulk changes](/en/docs/guide/changes/bulk)); `ScoringSystem` adds the bonus to every moving unit. `Reports.SumPoints`
+is a [`[ForEach]` method outside a system](/en/docs/guide/basics/systems#foreach-outside-systems): a pass the plugin
+runs itself when the host asks for the total.
 
 <include lang="csharp" meta='title="HotReload.Plugin/Systems.cs"'>../../../samples/HotReload/HotReload.Plugin/Systems.cs</include>
 
@@ -49,7 +51,9 @@ install, since after a reload the save brings it back.
 
 ## The host [#host]
 
-The host's own system, which runs through every reload because it is not in the plugin.
+The host's own system, which runs through every reload because it is not in the plugin. Its `new Position(..)` of a
+contracts type still runs as a [vector loop](/en/docs/guide/performance/vector-loops): the contracts project builds
+with EasyEcs's generator, which records the constructor so that other assemblies can read it.
 
 <include lang="csharp" meta='title="HotReload.Host/Systems.cs"'>../../../samples/HotReload/HotReload.Host/Systems.cs</include>
 
@@ -97,6 +101,6 @@ and the first context was collected, and the host's 100 units and its `MoveSyste
     SetAll and the other whole-table changes.
   </Card>
   <Card icon={<Layers />} title="MultiWorld sample" href="/en/docs/samples/multi-world">
-    The previous sample: one world per thread.
+    The next sample: one world per thread.
   </Card>
 </Cards>
