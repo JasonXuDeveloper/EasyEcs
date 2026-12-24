@@ -170,7 +170,15 @@ public ref struct ExpireSystem
 
 ### Give each cadence a group [#cadence]
 
-Not everything runs every tick. A system group is a cadence the host calls: systems marked `[UpdateInGroup<G>]` run
+Not everything runs every tick. Pick the tool by who decides when:
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| The host to decide when (input as it arrives, replication, autosave) | A [system group](/en/docs/guide/basics/systems#system-groups) and `world.Update<G>()` | A counter in the system repeats what the host already knows |
+| A system every N-th update of its group | `[UpdateInterval(N)]` | An `if` on a tick in the method still walks the entities |
+| A rule that depends on data (a wave is due, it is night) | An `if` in the method or `OnUpdate` | An interval cannot read the world |
+
+A system group is a cadence the host calls: systems marked `[UpdateInGroup<G>]` run
 on `world.Update<G>()`, the others on `world.Update()`. Use one group for input read whenever it arrives, one for
 replication every few ticks, one for autosaves. Inside a group, [`[UpdateInterval(N, Phase = P)]`](/en/docs/guide/basics/systems#update-interval)
 runs a slow system every N-th update, and its phase spreads systems with the same interval:
@@ -329,6 +337,8 @@ namespace MyServer;
 
 // What SpawnSystem creates, and how often. Bullet is a prefab: a recipe of component values
 // that every spawned entity starts from. A wave of Wave bullets appears every Interval ticks.
+// Set up at startup (Program.cs), so a save leaves it out.
+[NotSaved]
 public record struct Spawner(Prefab Bullet, int Wave, int Interval) : ISingletonComponent;
 ```
 
@@ -416,6 +426,7 @@ public ref struct FireSystem
 <Accordion title="Systems/SpawnSystem.cs">
 
 ```csharp title="Systems/SpawnSystem.cs" doccheck=example
+using System.Buffers;
 using EasyEcs;
 
 namespace MyServer;
@@ -434,10 +445,11 @@ public ref struct SpawnSystem
             return;
         }
 
-        for (int i = 0; i < spawner.Wave; i++)
-        {
-            world.Instantiate(spawner.Bullet);
-        }
+        // The whole wave in one call. The handles land in a pooled array: an Entity holds its
+        // world, so it cannot live on the stack.
+        var handles = ArrayPool<Entity>.Shared.Rent(spawner.Wave);
+        world.Instantiate(spawner.Bullet, handles.AsSpan(0, spawner.Wave));
+        ArrayPool<Entity>.Shared.Return(handles);
     }
 }
 ```
@@ -460,8 +472,7 @@ public ref struct MovementSystem
     static void Move(ref Position position, in Velocity velocity, in Clock clock)
     {
         float dt = clock.DeltaTime;
-        position.X += velocity.X * dt;
-        position.Y += velocity.Y * dt;
+        position = new Position(position.X + velocity.X * dt, position.Y + velocity.Y * dt);
     }
 }
 ```
@@ -617,7 +628,7 @@ var clock = Stopwatch.StartNew();
 var nextTick = TimeSpan.Zero;
 while (world.Clock.Tick < ticksToRun && !stop.IsCancellationRequested)
 {
-    // Read the input that arrived, then run one tick of the simulation.
+    // Take the input that arrived, then run one tick of the simulation.
     world.Update<InputGroup>();
     world.Update();
 
@@ -691,6 +702,13 @@ The five commands arrive during the first half second and become five bullets ne
 tick 60 the first wave has run out of time while the third one appears; the fired bullets, a few ticks younger,
 are still alive. No line of `Program.cs` knows about bullets: the host only sets data, adds systems and keeps time.
 
+### A timer is a number to read, not a countdown [#timers]
+
+The template's `LifetimeSystem` subtracts one from every `Lifetime` every tick: simple, and it writes every row
+every tick. When an entity only waits, store the tick it is due (`Until = clock.Tick + 60`) and compare it in the
+method (`clock.Tick < lifetime.Until`): the tick reads the number and writes nothing until the entity is due. A
+countdown is the right form when the time is something the game changes (a stun pauses it) or shows.
+
 ## How to use it fast [#how-to-use-it-fast]
 
 The layout itself has no cost to tune: folders and files are gone once the project compiles. What decides the speed
@@ -713,6 +731,16 @@ feature.
 | A system keeping a counter or a timer in a static field | State no save, snapshot or test sees | [EECS007](/en/docs/guide/help/analyzer#eecs007) |
 | The network thread creating entities itself | An exception from the structural gate, or torn tables when it misses the race | [EECS014](/en/docs/guide/help/analyzer#eecs014) when it can see it; post to the mailbox |
 | The test folder inside the server project | NUnit types compiled into the server | `<Compile Remove="MyServer.Tests\**"/>` (the template has it) |
+
+## Best practices [#best-practices]
+
+- **Components in `Components/`, rules in `Systems/`, nothing about the game in `Program.cs`.** The
+  [samples](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples) read this way, top to bottom.
+- **One method that adds every system**, called by the host and by the tests.
+- **Set every singleton before the first update**, and mark what only the start-up code sets `[NotSaved]`, so a
+  save does not write it and a load keeps the value you set.
+- **Spawn a wave in one call** (`Instantiate(prefab, span)`), as the template's `SpawnSystem` does.
+- **Keep the other threads out of the world.** They post to a queue; one system reads it.
 
 ## Related [#related]
 
