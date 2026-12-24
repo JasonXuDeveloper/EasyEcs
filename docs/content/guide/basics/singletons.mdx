@@ -293,6 +293,9 @@ cleared. A `[Drain]` method cannot emit the record type it handles
 emitted and never drained or cleared grows ([EECS092](/en/docs/guide/help/analyzer#eecs092)); a hand-written loop and
 `Clear()` is what `[Drain]` replaces ([EECS109](/en/docs/guide/help/analyzer#eecs109)).
 
+The generator writes a `[Drain]` method as a struct job implementing `IDrain<T>`, whose `Execute(in T record)` it
+calls for each record. You write the method, not the job.
+
 To read the records some other way, take the singleton: `world.GetOrAddSingleton<Emitted<Hit>>().Items`. Use
 `GetOrAddSingleton`: `GetSingleton<Emitted<Hit>>()` throws until the first pass emits.
 

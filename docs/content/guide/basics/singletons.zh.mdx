@@ -271,6 +271,8 @@ public ref struct CombatSystem
 （[EECS092](/zh/docs/guide/help/analyzer#eecs092)）；手写的循环加 `Clear()` 就是 `[Drain]` 替代的东西
 （[EECS109](/zh/docs/guide/help/analyzer#eecs109)）。
 
+生成器把 `[Drain]` 方法写成一个实现 `IDrain<T>` 的结构体 job，对每条记录调用它的 `Execute(in T record)`。你写方法就够了，不用写 job。
+
 想用别的方式读记录，取单例组件：`world.GetOrAddSingleton<Emitted<Hit>>().Items`。要用 `GetOrAddSingleton`：
 第一次发出之前 `GetSingleton<Emitted<Hit>>()` 会抛异常。
 
