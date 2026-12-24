@@ -109,7 +109,8 @@ public struct Projectile : IComponent { public EntityId Owner; }
 public struct Stunned : IComponent { public int Ticks; }
 public struct Dead : IComponent;
 
-public struct WorldStats : ISingletonComponent
+[Accumulate, Sum] // 遍历累加进 Reduce<WorldStats>，结束时加到这里
+public partial struct WorldStats : ISingletonComponent
 {
     public long Tick;
     public int Hits, Deaths, NpcKills, Spawns;
@@ -156,21 +157,31 @@ world.InlineQuery<Move, Position, Velocity>(in Moving, ref move);
 
 ### 去掉命令缓冲 [#command-buffer]
 
-Arch 先记下状态变更，查询结束后再回放。EasyEcs 当场生效。计数器是一个 `ref` 单例参数。
+Arch 先记下状态变更和死亡，查询结束后再回放。EasyEcs 没有要填充和回放的缓冲。改变这一行自己的变更直接写在做出决定的地方（`Burn`、
+`KillNpc`）。`Fight` 只对少数被打中的单位判定着火，所以把它们产出为记录，由旁边的 `[Drain]` 方法在遍历结束时处理。这四个遍历都是向量循环。
+计数器是一个 `Reduce<T>` 参数。
 
 ```csharp tab="EasyEcs" title="CombatSystem.cs"
+public readonly record struct Hit(EntityId Unit); // 是记录，不是组件
+
 [EcsSystem]
 public ref struct CombatSystem
 {
     [ForEach, Without<Dead>, Without<Stunned>]
-    static void Fight(Entity entity, ref Attack attack, ref Health health, ref WorldStats stats)
+    static void Fight(Entity entity, ref Attack attack, ref Health health, ref Reduce<WorldStats> stats, Emit<Hit> hits)
     {
         if (--attack.Cooldown > 0) return;
         attack.Cooldown = attack.Interval;
-        stats.Hits++;
         health.Value -= attack.Damage;
-        if (entity.Id.Index % 20 == 0 && !entity.HasBurning)
-            entity.SetBurning(ticks: 10, damagePerTick: 3);
+        stats.Value.Hits++;
+        hits.Add(new Hit(entity.Id));
+    }
+
+    [Drain] // 遍历结束后，每个被打中的单位运行一次
+    static void Ignite(in Hit hit, World world)
+    {
+        if (hit.Unit.Index % 20 == 0 && world.TryGetEntity(hit.Unit, out var unit) && !unit.HasBurning)
+            unit.SetBurning(ticks: 10, damagePerTick: 3);
     }
 }
 
@@ -188,13 +199,21 @@ public ref struct StatusSystem
 [EcsSystem]
 public ref struct DeathSystem
 {
-    [ForEach, Without<Dead>]
-    static void CheckDeath(Entity entity, in Health health, ref WorldStats stats)
+    [ForEach, With<Npc>, Without<Dead>]
+    static void KillNpc(Entity npc, in Health health, ref Reduce<WorldStats> stats)
     {
         if (health.Value > 0) return;
-        entity.SetDead();
-        stats.Deaths++;
-        if (entity.HasNpc) stats.NpcKills++;
+        npc.SetDead(); // 改变的是这一行自己：不需要缓冲
+        stats.Value.Deaths++;
+        stats.Value.NpcKills++;
+    }
+
+    [ForEach, Without<Npc>, Without<Dead>]
+    static void KillPlayer(Entity player, in Health health, ref Reduce<WorldStats> stats)
+    {
+        if (health.Value > 0) return;
+        player.SetDead();
+        stats.Value.Deaths++;
     }
 }
 ```
