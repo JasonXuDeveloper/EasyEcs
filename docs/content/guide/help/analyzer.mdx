@@ -988,8 +988,8 @@ The rule looks at every use: an assignment, `++`, a `ref` or `out` argument, a m
 local or a `this ref` extension (`DynamicBuffer<T>.Add`) is a write, and keeps the access. A `Mut<T>` parameter used
 only through `.Value` reads, and is reported the same way.
 
-The rule covers the parameters of a [lambda pass](/en/docs/guide/basics/systems) as it covers a method's. A `ref` field
-of a view that no code of the project writes through is reported once, on the field (the fix
+The rule covers the parameters of a [lambda pass](/en/docs/guide/basics/queries#lambda-passes) as it covers a method's. A `ref` field
+of a [view](/en/docs/guide/basics/systems#views) that no code of the project writes through is reported once, on the field (the fix
 makes it `ref readonly`); this one appears after a full build.
 
 ```csharp

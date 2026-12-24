@@ -11,6 +11,10 @@ components and singletons) and never references another system. Its loops are `[
 whose parameters name the components it reads and writes, which the source generator compiles into a struct job as
 fast as a hand-written loop.
 
+This page starts with the smallest system and adds one idea at a time: parameters, several systems, cadence, the other
+method forms, and last the merging of passes. Threads and SIMD have pages of their own
+([threading](/en/docs/guide/performance/threading), [vector loops](/en/docs/guide/performance/vector-loops)).
+
 ## When to use it [#when-to-use-it]
 
 <Callout type="idea" title="Use it for">
@@ -27,6 +31,13 @@ fast as a hand-written loop.
   [singleton](/en/docs/guide/basics/singletons), never in a static field of the system ([EECS007](/en/docs/guide/help/analyzer#eecs007)).
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Logic that runs every tick | a system with a [`[ForEach]` method](#foreach-methods) | A loop in the host has no order with other systems, no error policy and no measurement |
+| A pass the host runs when it wants to | a [runner](#foreach-outside-systems) or a [lambda pass](/en/docs/guide/basics/queries#lambda-passes) | A system runs on every update of its group |
+| Work on one entity (a request, a message) | [`[EntityMethod]`](#entity-method) | A `[ForEach]` method visits every match |
+| Code that is no pass over rows (set-up, a bulk call) | an [`OnUpdate` method](#lifecycle) | It runs alone, so no other system runs beside it |
+
 ## How to use it [#how-to-use-it]
 
 <Steps>
@@ -34,26 +45,164 @@ fast as a hand-written loop.
 
 ### Write the system [#write-the-system]
 
-A system is a `ref struct` marked `[EcsSystem]` that declares static members only. Each `[ForEach]` method runs once
-per matching entity, every update. `ref` parameters are written, `in` parameters read; attributes filter the entities.
+A system is a `ref struct` marked `[EcsSystem]` that declares static members only. A `[ForEach]` method runs once per
+matching entity, every update: here, every entity that has both `Health` and `Burning`. `ref` parameters are written,
+`in` parameters read.
 
 ```csharp title="Combat.cs"
 public record struct Burning(int Ticks, int Damage) : IComponent;
-public struct Player : IComponent;                                         // a tag
-[Accumulate, Sum] public partial struct BurnTotals : ISingletonComponent { public int Damage; }
 
 [EcsSystem]
 public ref struct BurnSystem
 {
-    [ForEach, Without<Dead>]                                               // living entities only
-    static void Burn(ref Health hp, in Burning burning, ref Reduce<BurnTotals> totals)
-    {
-        hp.Value -= burning.Damage;
-        totals.Value.Damage += burning.Damage;
-    }
+    [ForEach]
+    static void Burn(ref Health hp, in Burning burning) => hp.Value -= burning.Damage;
 }
+```
 
-[EcsSystem, UpdateAfter<BurnSystem>]                                       // damage first, then death
+</Step>
+<Step>
+
+### Add it and update [#add-and-update]
+
+A system does nothing until the world has it. `AddSystem` adds it, `Update()` runs every system once.
+
+```csharp
+var world = new World();
+world.AddSystem<BurnSystem>();
+var orc = world.CreateEntity(new Health(10), new Burning(3, 4));
+
+world.Update();                                    // one tick
+int left = orc.Health.Value;                       // 6
+```
+
+</Step>
+</Steps>
+
+### `[ForEach]` methods [#foreach-methods]
+
+A `[ForEach]` method is a static method of an `[EcsSystem]` (no `partial` needed). Its parameters say what it runs
+over. Start with components; add the others when the method needs them:
+
+| Parameter | Meaning |
+| --- | --- |
+| `ref T` / `in T` / `ref readonly T`, `T : IComponent` | 1 to 9 components: `ref` to write, `in` to read |
+| [`Mut<T>`](/en/docs/guide/changes/change-tracking#set-if-changed), `T : IComponent` | a component the method writes on some rows: `Value` reads, `Write()` and `SetIfChanged(value)` write, and only the rows written are stamped |
+| [`ref T` / `in T`](#singletons), `T : ISingletonComponent` | the world's singleton, resolved once per pass; throws if it was not added |
+| [`Entity`](#entity) | the current entity, for structural changes and lookups |
+| [`World`](#entity) | the world (for creating entities, other singletons) |
+| [`Maybe<T>`](#maybe) | a component the entity may lack |
+| [`ReadOnlyMaybe<T>`](#read-only-maybe) | a component the entity may lack, read only (indexed components too) |
+| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions), `T : ISingletonComponent, IReduction<T>` | a total over the rows: each chunk (or the pass on one thread) adds into its own partial result, and the combined result replaces singleton `T` |
+| [`Scratch<T>`](/en/docs/guide/performance/threading#scratch) | the method's working memory on the running thread (a list, a buffer), kept between rows; adds no access |
+| [`Lookup<T>`](/en/docs/guide/performance/threading#lookups), `T : IComponent` | read-only `T` of any entity (`lookup[id]`, `Read`, `Has`; `TryFind`, `Find`, `Count` by key), as it was before the pass; the system reads `T`, in parallel too |
+| [`Emit<T>`](/en/docs/guide/basics/singletons#records) | adds records to a list that is handled after the pass |
+| a [`[View]`](#views) struct | several components of the row as one value, with methods |
+| `Span<T>` / `ReadOnlySpan<T>`, `EntitySpan` | a [batch method](#batch-methods): runs of rows at once |
+
+The properties of `[ForEach]` change how the rows are walked:
+
+<TypeTable
+  type={{
+    Parallel: {
+      type: 'bool',
+      description: 'Cut the rows into chunks that several threads claim at once (parallel methods, below).',
+      default: 'false',
+    },
+    ChunkSize: {
+      type: 'int',
+      description: 'With Parallel: the rows a thread claims at a time, rounded up to 64 (OpenMP schedule(dynamic, n)); 0 chooses from the row count. EECS054.',
+      default: '0',
+    },
+    Slices: {
+      type: 'int',
+      description: 'Visit about 1 / N of the rows on each run, every row once per N runs (slices, above). Not with change filters: EECS035.',
+      default: '1',
+    },
+    SimdMode: {
+      type: 'SimdMode',
+      description: 'Auto: a vector loop when the method qualifies (EECS055 names why not). Require: an error when it does not (EECS056). Off: one row at a time, no message.',
+      default: 'SimdMode.Auto',
+    },
+    FloatMode: {
+      type: 'FloatMode',
+      description: 'Exact: a vector loop computes the same bits as the scalar code. Fast: Sin, Cos, Exp and similar may differ in the last bits (vector loops).',
+      default: 'FloatMode.Exact',
+    },
+    FusionMode: {
+      type: 'FusionMode',
+      description: 'Whether the method may share one walk with its neighbors (pass fusion, below): Auto, Require or Off.',
+      default: 'FusionMode.Auto',
+    },
+    MaxRows: {
+      type: 'int',
+      description: 'Run at most N rows per run, outside the walk (below). 0: every row. EECS118.',
+      default: '0',
+    },
+  }}
+/>
+
+`SimdMode` and `FloatMode` are explained on [vector loops](/en/docs/guide/performance/vector-loops). Methods of one
+system run in declaration order. Keep them in one file: across the files of a partial struct the order is per file.
+
+### Filters: which entities [#filters]
+
+A method visits the entities that have all the components in its parameters. Attributes narrow that further, and
+[group filters](#group-filters) narrow a whole group:
+
+| Attribute | Meaning |
+| --- | --- |
+| `[ForEach]` | run the method for every matching entity; `Parallel = true` for [several threads](#parallel-methods) (with `ChunkSize = n`, [the rows a thread takes at a time](/en/docs/guide/performance/threading#chunk-rows)), `Slices = N` for [part of the rows per run](#slices) |
+| `[With<T>]` | the entity must have `T`, not passed in; repeatable |
+| `[Without<T>]` | the entity must not have `T`; repeatable |
+| `[WithAny<T1, T2>]` | the entity must have at least one of the method's `[WithAny<T1, T2>]` components |
+| `[Changed<T>]` | `T` (`ITracked`) was written since the system last ran ([change tracking](/en/docs/guide/changes/change-tracking)) |
+| `[Removed<T>]` | the entity lost `T` (`ITracked`) since the system last ran ([removal detection](/en/docs/guide/changes/change-tracking#removal-detection)) |
+| `[ChangedAny<T1, …, Tn>]` | at least one of the components (2 to 9, `ITracked`) was written since the system last ran ([any of several](/en/docs/guide/changes/change-tracking#changed-any)) |
+| `[RemovedAny<T1, …, Tn>]` | the entity lost at least one of the components since the system last ran |
+
+```csharp
+public struct Player : IComponent;                                         // a tag
+public struct Immune : IComponent;
+
+[EcsSystem]
+public ref struct PoisonSystem
+{
+    [ForEach, With<Player>, Without<Immune>]                               // players that are not immune
+    static void Poison(ref Health hp) => hp.Value -= 1;
+}
+```
+
+With no component parameter, the first `[With<T>]` (else the first `[Changed<T>]`) names the queried component:
+
+```csharp doccheck=expect-EECS030
+[EcsSystem]
+public ref struct CorpseCleanup
+{
+    [ForEach, With<Dead>]
+    static void Remove(Entity corpse) => corpse.Destroy();
+}
+```
+
+A method whose whole body is one structural change, the same for every row, is a loop the world runs faster itself: one
+[bulk call](/en/docs/guide/changes/bulk) in the `OnUpdate` method changes each table at once
+([EECS030](/en/docs/guide/help/analyzer#eecs030) says so):
+
+```csharp
+[EcsSystem]
+public ref struct CorpseCleanup
+{
+    static void OnUpdate(World world) => world.DestroyAll<Dead>();
+}
+```
+
+### `Entity` and `World`: structural changes [#entity]
+
+Take the `Entity` to change the structure of the entity the method runs on (add or remove a component, destroy it), and
+the `World` to create entities or read another singleton. A structural change applies at once:
+
+```csharp
+[EcsSystem]
 public ref struct DeathSystem
 {
     [ForEach, Without<Dead>]
@@ -64,28 +213,156 @@ public ref struct DeathSystem
 }
 ```
 
-</Step>
-<Step>
+A method that takes no `World` and uses its `Entity` (if any) only to read (`Id`, `IsAlive`, `Has`,
+`Get`, `Read`, `TryGet`, `TryGetRef`) cannot change structure: its job implements `INoStructuralChanges` and walks
+each table with no per-entity check. A method that may change structure runs alone, and each entity is still visited
+at most once per pass ([Structural changes](/en/docs/guide/changes/structural-changes)).
 
-### Add it and update [#add-and-update]
+An `Entity` used only as an identity (`Id`, `Version`, `IsAlive`, `==` / `!=`, converted to an `EntityId`) reaches no
+component, so it adds nothing to the system's access: the system is scheduled by its other parameters and may share a
+parallel stage. Any other use of the handle (`Has`, `Get`, another call, passing the `Entity` on) can reach any
+component, and the system runs alone ([parallel systems](/en/docs/guide/performance/threading#parallel-systems)).
+
+### Singletons and totals [#singletons]
+
+A [singleton](/en/docs/guide/basics/singletons) is taken as `ref` (written) or `in` (read). It is found once per pass,
+not once per entity. It must exist when the method first runs, or the run throws `InvalidOperationException`, so add it
+where the world is built. Do not add up rows into a `ref` singleton
+([EECS086](/en/docs/guide/help/analyzer#eecs086)): take a `ref Reduce<T>`, which gives every chunk its own partial
+total and combines them ([totals](/en/docs/guide/basics/singletons#totals)).
 
 ```csharp
-var world = new World();
-world.AddSingleton<BurnTotals>();                  // BurnSystem reads it: add it before the first update
-world.AddSystem<DeathSystem>();                    // added first, runs second: [UpdateAfter] orders it
-world.AddSystem<BurnSystem>();
-world.CreateEntity(new Health(5), new Burning(3, 10), new Player());
+[Accumulate, Sum] public partial struct BurnTotals : ISingletonComponent { public int Damage; }
 
-world.Update();                                    // one tick
-int dealt = world.BurnTotals.Damage;               // 10
+[EcsSystem]
+public ref struct BurnReport
+{
+    [ForEach, Without<Dead>]
+    static void Count(in Burning burning, ref Reduce<BurnTotals> totals) => totals.Value.Damage += burning.Damage;
+}
 ```
 
-</Step>
-</Steps>
+```csharp
+world.AddSingleton<BurnTotals>();                  // BurnReport reads it: add it before the first update
+world.AddSystem<BurnReport>();
+world.Update();
+int dealt = world.BurnTotals.Damage;
+```
+
+#### Optional components: `Maybe<T>` [#maybe]
+
+`Maybe<T>` takes a component the entity may lack: the method visits every entity with its other components, and
+`HasValue` says whether this one also has `T`. Writing through `Value` writes `T` (a tracked one is stamped);
+reading only is a read.
+
+```csharp
+public record struct Shield(int Bonus) : IComponent;
+public record struct Stamina(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Regeneration
+{
+    [ForEach]
+    static void Regenerate(ref Stamina stamina, Maybe<Shield> shield)
+    {
+        stamina.Value += shield.HasValue ? 1 + shield.Value.Bonus : 1;
+        if (shield.HasValue && shield.Value.Bonus > 0) shield.Value.Bonus--;   // a shield wears down as stamina returns
+    }
+}
+```
+
+It saves writing two methods when the optional part is small. In the hottest loops, two methods split by
+`[With<Shield>]` and `[Without<Shield>]` are faster: no test per row (see the numbers below). A method that changes
+no structure finds the optional column once per run of rows; one that changes structure looks it up per entity.
+
+#### Read only: `ReadOnlyMaybe<T>` [#read-only-maybe]
+
+`ReadOnlyMaybe<T>` is the same optional parameter with a `ref readonly` `Value`: the method reads `T` and the compiler
+holds it to that, so a tracked `T` is never stamped. It is the one optional parameter an
+[indexed component](/en/docs/guide/data/indexes-and-relations#value-indexes) accepts: the `ref` of a `Maybe<T>` could change
+the key behind the index's back ([EECS015](/en/docs/guide/help/analyzer#eecs015)), and reading it through the `Entity`
+instead is a lookup per row ([EECS027](/en/docs/guide/help/analyzer#eecs027)).
+
+| The method, for a component some entities lack | Take |
+| --- | --- |
+| writes it on the entities that have it | `Maybe<T>` |
+| only reads it | `ReadOnlyMaybe<T>` |
+| only reads it, and it is indexed (`IIndexed<TKey>`, `IGroup`) | `ReadOnlyMaybe<T>` (a `Maybe<T>` is EECS015) |
+| runs in the hottest loop, over many rows | two methods, `[With<T>]` and `[Without<T>]`: no test per row |
+
+```csharp
+public partial record struct Guild([LookupKey] int Id, int Level) : IComponent;
+public record struct Morale(int Value) : IComponent;
+```
+
+```csharp tab="Lookup per row" doccheck=expect-EECS027,expect-EECS055
+[EcsSystem]
+public ref struct Rally
+{
+    [ForEach]
+    static void Raise(Entity member, ref Morale morale) =>
+        morale.Value += member.HasGuild ? 1 + member.Guild.Level : 1;   // the entity searched on every row
+}
+```
+
+```csharp tab="ReadOnlyMaybe<T>"
+[EcsSystem]
+public ref struct Rally
+{
+    [ForEach]
+    static void Raise(ref Morale morale, ReadOnlyMaybe<Guild> guild) =>
+        morale.Value += guild.HasValue ? 1 + guild.Value.Level : 1;
+}
+```
+
+The lookups are those of `Maybe<T>`, and so is the cost: the `MaybeBenchmark` table [below](#how-to-use-it-fast). A `Maybe<T>` converts to a `ReadOnlyMaybe<T>`, so a helper that only reads can
+take the read-only one from either.
+
+## Several systems [#several-systems]
+
+### One update [#one-update]
+
+```mermaid
+flowchart TB
+    U["world.Update()"] --> S{"enabled and due?"}
+    S -- no --> N["next system"]
+    S -- yes --> O["OnUpdate method"]
+    O --> F["[ForEach] methods, in source order"]
+    F --> N
+```
+
+Systems run in registration order unless ordered. Structural changes apply at once, so later methods and systems of
+the same update see them. Everything runs on the thread that calls `Update()`, unless
+`WorldOptions.ParallelSystems` runs systems with no order and no conflict between them at the same time
+([Threading](/en/docs/guide/performance/threading#parallel-systems)); the result is the same as running them in order. To see
+the stages the world built, what each system reads and writes and why a system waits for another, print
+`world.DescribeSchedule()` (text, or `ToMermaid()` for a diagram:
+[Debugging and diagnostics](/en/docs/guide/production/diagnostics#schedule)).
+
+### Ordering [#ordering]
+
+`[UpdateBefore<T>]` and `[UpdateAfter<T>]` move a system just before or after system `T` of the same group, whatever the order they were added in; the others keep their relative order. The order is resolved when
+a system is added: a cycle throws there and the system stays out. The analyzer reports the cycles
+([EECS019](/en/docs/guide/help/analyzer#eecs019)) and cross-group orderings ([EECS020](/en/docs/guide/help/analyzer#eecs020))
+it can see.
+
+```csharp
+[EcsSystem, UpdateAfter<PoisonSystem>]                                     // damage first, then the report
+public ref struct LowHealthSystem
+{
+    [ForEach]
+    static void Warn(in Health hp, Entity unit)
+    {
+        if (hp.Value < 3) Console.WriteLine($"low: {unit.Id}");
+    }
+}
+```
+
 
 ### Lifecycle [#lifecycle]
 
-A system's hooks are static methods marked with an attribute. Each takes the `World`, the `SystemHandle`, both (in
+A system's hooks are the static methods named `OnCreate`, `OnUpdate` and `OnDestroy`: the name alone makes a method a
+hook (a close name is [EECS090](/en/docs/guide/help/analyzer#eecs090)). Each takes the `World`, the `SystemHandle`, both (in
 either order) or neither, returns void, and a system has at most one of each
 ([EECS076](/en/docs/guide/help/analyzer#eecs076)):
 
@@ -138,31 +415,106 @@ world.RemoveSystem<BurnSystem>();                  // its OnDestroy runs, its ha
 long updates = world.DefaultUpdateCount;
 ```
 
-### One update [#one-update]
+## Cadence and budgets [#cadence]
 
-```mermaid
-flowchart TB
-    U["world.Update()"] --> S{"enabled and due?"}
-    S -- no --> N["next system"]
-    S -- yes --> O["OnUpdate method"]
-    O --> F["[ForEach] methods, in source order"]
-    F --> N
+### System groups [#system-groups]
+
+`world.Update()` runs the default group. A system marked `[UpdateInGroup<TGroup>]` (`TGroup` a
+`struct : ISystemGroup`) runs only when `world.Update<TGroup>()` is called. Use groups for different cadences: a
+server can apply input whenever it arrives and simulate at a fixed tick.
+
+```csharp
+public struct InputGroup : ISystemGroup;
+
+[EcsSystem, UpdateInGroup<InputGroup>]
+public ref struct ApplyInputSystem
+{
+    [ForEach, With<Player>]
+    static void Apply(ref Velocity velocity)
+    {
+        velocity.X *= 0.9f;
+        velocity.Y *= 0.9f;
+    }
+}
 ```
 
-Systems run in registration order unless ordered. Structural changes apply at once, so later methods and systems of
-the same update see them. Everything runs on the thread that calls `Update()`, unless
-`WorldOptions.ParallelSystems` runs systems with no order and no conflict between them at the same time
-([Threading](/en/docs/guide/performance/threading#parallel-systems)); the result is the same as running them in order. To see
-the stages the world built, what each system reads and writes and why a system waits for another, print
-`world.DescribeSchedule()` (text, or `ToMermaid()` for a diagram:
-[Debugging and diagnostics](/en/docs/guide/production/diagnostics#schedule)).
+```csharp
+world.AddSystem<ApplyInputSystem>();
+world.Update<InputGroup>();   // whenever input arrives
+world.Update();               // fixed tick: the default group
+long inputs = world.UpdateCount<InputGroup>();   // Update<InputGroup>() calls so far
+```
 
-### Ordering [#ordering]
+Ordering, `[UpdateInterval]` and `Enabled` apply within each group. Updating a group with no systems does nothing. `world.UpdateCount<TGroup>()` counts a group's updates, the running
+one included, as `DefaultUpdateCount` does for the default group: it is the count the group's `UpdateInterval`s are
+taken from, so a tool or a test can tell which systems run on the next update. O(1); 0 for a group no system was
+added to.
 
-`[UpdateBefore<T>]` and `[UpdateAfter<T>]` move a system just before or after system `T` of the same group, whatever the order they were added in; the others keep their relative order. The order is resolved when
-a system is added: a cycle throws there and the system stays out. The analyzer reports the cycles
-([EECS019](/en/docs/guide/help/analyzer#eecs019)) and cross-group orderings ([EECS020](/en/docs/guide/help/analyzer#eecs020))
-it can see.
+#### Group filters [#group-filters]
+
+`[With<T>]`, `[Without<T>]` and `[WithAny<T1, T2>]` on the group struct join every `[ForEach]` method of its systems: a
+whole group can leave frozen or inactive entities out without repeating the filter on each method. A group's
+`[WithAny<T1, T2>]` joins the method's own `WithAny` set, so it widens the "at least one of" test: a group with
+`[WithAny<A, B>]` and a method with `[WithAny<C, D>]` select entities with any of `A`, `B`, `C` and `D`. Queries a system makes in its
+`OnUpdate` method are its own, and [`[ForEach]`](#foreach-outside-systems) runners belong to no group, so no group filter applies to
+them. A filter attribute on a struct that is not a group is a compile error
+([EECS023](/en/docs/guide/help/analyzer#eecs023)).
+
+```csharp
+[Without<Frozen>]
+public struct Gameplay : ISystemGroup;              // no method of the group sees a frozen entity
+
+[EcsSystem, UpdateInGroup<Gameplay>]
+public ref struct MoveSystem
+{
+    [ForEach]
+    static void Move(ref Position p, in Velocity v)
+    {
+        p.X += v.X;
+        p.Y += v.Y;
+    }
+}
+```
+
+A group that a generic interface describes cannot name its filter in an attribute: C# refuses a type parameter as the
+type argument of an attribute (`[With<In<TActor>>]` on `IActor<TActor>` is CS8968). The group implements
+`ISystemGroupWith<T>` or `ISystemGroupWithout<T>` instead, here or through an interface, and gets the same filter: one interface
+then gives every actor type its group.
+
+The actor pattern goes one step further: one type per kind of actor is at once its key component (indexed, so a
+message finds its actor), its system group and, through the interface, the group's filter:
+
+```csharp
+public struct In<TActor> : IComponent;             // the tag of one kind of actor
+
+public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
+    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IIndexed requires IEquatable
+
+// Key component, index key and system group in one type: [LookupKey] on the type makes the whole value
+// the key, and the generator writes Key explicitly, so the record's ToString() never prints it.
+[LookupKey]
+public readonly partial record struct Shop(long Id) : IActor<Shop>;
+
+public record struct Stock(int Items) : IComponent;
+
+[EcsSystem, UpdateInGroup<Shop>]
+public ref struct RestockSystem
+{
+    [ForEach]                                       // only entities tagged In<Shop>
+    static void Restock(ref Stock stock) => stock.Items = Math.Max(stock.Items, 10);
+}
+```
+
+```csharp
+world.AddSystem<RestockSystem>();
+world.CreateEntity(new Shop(7), new In<Shop>(), new Stock(0));
+world.Update<Shop>();                               // the shop systems, over the shop actors only
+bool open = world.ShopIndex.TryFind(new Shop(7), out var shop);   // a message finds its actor
+```
+
+The [Actors sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors) is the whole program:
+two kinds of actors, messages handled with [`entity.Run`](/en/docs/guide/basics/queries#run-on-one-entity), activation and
+saving.
 
 ### `[UpdateInterval(N, Phase = P)]` [#update-interval]
 
@@ -268,167 +620,44 @@ public ref struct HungerSystem
 Outside systems, [`QueryFilter.Slice(index, of)`](/en/docs/guide/basics/queries#filters) does the same for a `ForEach`
 call; a [runner](#foreach-outside-systems) with `Slices = N` takes the slice to visit after the world.
 
-### `[ForEach]` methods [#foreach-methods]
+### `MaxRows`: a budget of rows per run [#max-rows]
 
-A `[ForEach]` method is a static method of an `[EcsSystem]` (no `partial` needed). Its parameters say what it runs
-over:
-
-| Parameter | Meaning |
-| --- | --- |
-| `ref T` / `in T` / `ref readonly T`, `T : IComponent` | 1 to 9 components: `ref` to write, `in` to read |
-| [`Mut<T>`](/en/docs/guide/changes/change-tracking#set-if-changed), `T : IComponent` | a component the method writes on some rows: `Value` reads, `Write()` and `SetIfChanged(value)` write, and only the rows written are stamped |
-| `ref T` / `in T`, `T : ISingletonComponent` | the world's singleton, resolved once per pass; throws if it was not added |
-| `Entity` | the current entity, for structural changes and lookups |
-| `World` | the world (for creating entities, other singletons) |
-| [`Maybe<T>`](#maybe) | a component the entity may lack |
-| [`ReadOnlyMaybe<T>`](#read-only-maybe) | a component the entity may lack, read only (indexed components too) |
-| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions), `T : ISingletonComponent, IReduction<T>` | a total over the rows: each chunk (or the pass on one thread) adds into its own partial result, and the combined result replaces singleton `T` |
-| [`Scratch<T>`](/en/docs/guide/performance/threading#scratch) | the method's working memory on the running thread (a list, a buffer), kept between rows; adds no access |
-| [`Lookup<T>`](/en/docs/guide/performance/threading#lookups), `T : IComponent` | read-only `T` of any entity (`lookup[id]`, `Read`, `Has`; `TryFind`, `Find`, `Count` by key), as it was before the pass; the system reads `T`, in parallel too |
-| `Span<T>` / `ReadOnlySpan<T>`, `EntitySpan` | a [batch method](#batch-methods): runs of rows at once |
-
-| Attribute | Meaning |
-| --- | --- |
-| `[ForEach]` | run the method for every matching entity; `Parallel = true` for [several threads](#parallel-methods) (with `ChunkSize = n`, [the rows a thread takes at a time](/en/docs/guide/performance/threading#chunk-rows)), `Slices = N` for [part of the rows per run](#slices) |
-| `[With<T>]` | the entity must have `T`, not passed in; repeatable |
-| `[Without<T>]` | the entity must not have `T`; repeatable |
-| `[WithAny<T1, T2>]` | the entity must have at least one of the method's `[WithAny<T1, T2>]` components |
-| `[Changed<T>]` | `T` (`ITracked`) was written since the system last ran ([change tracking](/en/docs/guide/changes/change-tracking)) |
-| `[Removed<T>]` | the entity lost `T` (`ITracked`) since the system last ran ([removal detection](/en/docs/guide/changes/change-tracking#removal-detection)) |
-| `[ChangedAny<T1, …, Tn>]` | at least one of the components (2 to 9, `ITracked`) was written since the system last ran ([any of several](/en/docs/guide/changes/change-tracking#changed-any)) |
-| `[RemovedAny<T1, …, Tn>]` | the entity lost at least one of the components since the system last ran |
-
-The properties of `[ForEach]`:
-
-<TypeTable
-  type={{
-    Parallel: {
-      type: 'bool',
-      description: 'Cut the rows into chunks that several threads claim at once (parallel methods, below).',
-      default: 'false',
-    },
-    ChunkSize: {
-      type: 'int',
-      description: 'With Parallel: the rows a thread claims at a time, rounded up to 64 (OpenMP schedule(dynamic, n)); 0 chooses from the row count. EECS054.',
-      default: '0',
-    },
-    Slices: {
-      type: 'int',
-      description: 'Visit about 1 / N of the rows on each run, every row once per N runs (slices, above). Not with change filters: EECS035.',
-      default: '1',
-    },
-    Simd: {
-      type: 'SimdMode',
-      description: 'Auto: a vector loop when the method qualifies (EECS055 names why not). Require: an error when it does not (EECS056). Off: one row at a time, no message.',
-      default: 'SimdMode.Auto',
-    },
-  }}
-/>
-
-With no component parameter, the first `[With<T>]` (else the first `[Changed<T>]`) names the queried component:
-
-```csharp doccheck=expect-EECS030
-[EcsSystem]
-public ref struct CorpseCleanup
-{
-    [ForEach, With<Dead>]
-    static void Remove(Entity corpse) => corpse.Destroy();
-}
-```
-
-A method whose whole body is one structural change, the same for every row, is a loop the world runs faster itself: one
-[bulk call](/en/docs/guide/changes/bulk) in the `OnUpdate` method changes each table at once
-([EECS030](/en/docs/guide/help/analyzer#eecs030) says so):
+Some work is too heavy, or too irregular, to do for every waiting request in one tick: loading saved entities, saving
+them, building something large. `[ForEach(MaxRows = N)]` runs the method on at most `N` rows per run of the system.
+When the run starts, the first `N` matching rows are collected, in the order a query visits them. The method then runs
+on each of them outside the walk, so it may do anything, including what a pass refuses: `LoadEntities`, `SaveEntities`
+and any structural change. The rows past the budget wait for the next run.
 
 ```csharp
+public record struct SpawnRequest(int Health) : IComponent;
+
 [EcsSystem]
-public ref struct CorpseCleanup
+public ref struct SpawnSystem
 {
-    static void OnUpdate(World world) => world.DestroyAll<Dead>();
+    // At most 8 spawns per update; [Consume] destroys each request after it was served.
+    [ForEach(MaxRows = 8), Consume]
+    static void Spawn(in SpawnRequest request, World world) => world.CreateEntity(new Health(request.Health));
 }
 ```
-
-A method that takes no `World` and uses its `Entity` (if any) only to read (`Id`, `IsAlive`, `Has`,
-`Get`, `Read`, `TryGet`, `TryGetRef`) cannot change structure: its job implements `INoStructuralChanges` and walks
-each table with no per-entity check. A method that may change structure runs alone, and each entity is still visited
-at most once per pass ([Structural changes](/en/docs/guide/changes/structural-changes)).
-
-An `Entity` used only as an identity (`Id`, `Version`, `IsAlive`, `==` / `!=`, converted to an `EntityId`) reaches no
-component, so it adds nothing to the system's access: the system is scheduled by its other parameters and may share a
-parallel stage. Any other use of the handle (`Has`, `Get`, another call, passing the `Entity` on) can reach any
-component, and the system runs alone ([parallel systems](/en/docs/guide/performance/threading#parallel-systems)).
-
-Methods run in declaration order. Keep a system's methods in one file: across the files of a partial struct the
-order is per file.
-
-#### Optional components: `Maybe<T>` [#maybe]
-
-`Maybe<T>` takes a component the entity may lack: the method visits every entity with its other components, and
-`HasValue` says whether this one also has `T`. Writing through `Value` writes `T` (a tracked one is stamped);
-reading only is a read.
 
 ```csharp
-public record struct Shield(int Bonus) : IComponent;
-public record struct Stamina(int Value) : IComponent;
-
-[EcsSystem]
-public ref struct Regeneration
-{
-    [ForEach]
-    static void Regenerate(ref Stamina stamina, Maybe<Shield> shield)
-    {
-        stamina.Value += shield.HasValue ? 1 + shield.Value.Bonus : 1;
-        if (shield.HasValue && shield.Value.Bonus > 0) shield.Value.Bonus--;   // a shield wears down as stamina returns
-    }
-}
+world.AddSystem<SpawnSystem>();
+for (int i = 0; i < 20; i++) world.CreateEntity(new SpawnRequest(10));
+world.Update();
+int waiting = world.Count<SpawnRequest>();         // 12: they are served by the next updates
 ```
 
-It saves writing two methods when the optional part is small. In the hottest loops, two methods split by
-`[With<Shield>]` and `[Without<Shield>]` are faster: no test per row (see the numbers below). A method that changes
-no structure finds the optional column once per run of rows; one that changes structure looks it up per entity.
+- **The method does not remember where it stopped.** A run starts from the first match, so what was served must stop
+  matching: destroy it (`[Consume]`), remove its request component or tag it.
+- A collected row that an earlier row's method destroyed, or changed so that it no longer matches, is skipped.
+- The method gets copies of the row's components; its `ref` ones are written back afterwards, also when the method moved
+  the entity to another table (unless the entity lost the component).
+- It runs per entity, on one thread: not with `Parallel`, `Slices`, spans, `[Changed<T>]` or `[Removed<T>]`, `Mut<T>`,
+  `Maybe<T>`, a view, a tile, `Scratch<T>` or `[Neighbor]` ([EECS118](/en/docs/guide/help/analyzer#eecs118)).
+- The same loop written by hand in `OnUpdate` with [`CollectIds`](/en/docs/guide/basics/queries#collect-ids) is
+  [EECS119](/en/docs/guide/help/analyzer#eecs119), with a code fix.
 
-#### Read only: `ReadOnlyMaybe<T>` [#read-only-maybe]
-
-`ReadOnlyMaybe<T>` is the same optional parameter with a `ref readonly` `Value`: the method reads `T` and the compiler
-holds it to that, so a tracked `T` is never stamped. It is the one optional parameter an
-[indexed component](/en/docs/guide/data/indexes-and-relations#value-indexes) accepts: the `ref` of a `Maybe<T>` could change
-the key behind the index's back ([EECS015](/en/docs/guide/help/analyzer#eecs015)), and reading it through the `Entity`
-instead is a lookup per row ([EECS027](/en/docs/guide/help/analyzer#eecs027)).
-
-| The method, for a component some entities lack | Take |
-| --- | --- |
-| writes it on the entities that have it | `Maybe<T>` |
-| only reads it | `ReadOnlyMaybe<T>` |
-| only reads it, and it is indexed (`IIndexed<TKey>`, `IGroup`) | `ReadOnlyMaybe<T>` (a `Maybe<T>` is EECS015) |
-| runs in the hottest loop, over many rows | two methods, `[With<T>]` and `[Without<T>]`: no test per row |
-
-```csharp
-public partial record struct Guild([LookupKey] int Id, int Level) : IComponent;
-public record struct Morale(int Value) : IComponent;
-```
-
-```csharp tab="Lookup per row" doccheck=expect-EECS027,expect-EECS055
-[EcsSystem]
-public ref struct Rally
-{
-    [ForEach]
-    static void Raise(Entity member, ref Morale morale) =>
-        morale.Value += member.HasGuild ? 1 + member.Guild.Level : 1;   // the entity searched on every row
-}
-```
-
-```csharp tab="ReadOnlyMaybe<T>"
-[EcsSystem]
-public ref struct Rally
-{
-    [ForEach]
-    static void Raise(ref Morale morale, ReadOnlyMaybe<Guild> guild) =>
-        morale.Value += guild.HasValue ? 1 + guild.Value.Level : 1;
-}
-```
-
-The lookups are those of `Maybe<T>`, and so is the cost: the `MaybeBenchmark` table [below](#how-to-use-it-fast). A `Maybe<T>` converts to a `ReadOnlyMaybe<T>`, so a helper that only reads can
-take the read-only one from either.
+## Other kinds of method [#other-methods]
 
 ### `[Consume]`: events destroyed after the pass [#consume]
 
@@ -463,16 +692,14 @@ How the rows go depends on the method:
 
 ```csharp
 public record struct Sale(int Price) : IComponent;                     // an event entity
-public record struct Takings(long Gold) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Takings : ISingletonComponent { public long Gold; }
 
-#pragma warning disable EECS086   // the hand-written total: the generated code below is for a plain ref singleton
 [EcsSystem]
 public ref struct BankSales
 {
     [ForEach, Consume]
-    static void Bank(in Sale sale, ref Takings takings) => takings.Gold += sale.Price;
+    static void Bank(in Sale sale, ref Reduce<Takings> takings) => takings.Value.Gold += sale.Price;
 }
-#pragma warning restore EECS086
 
 public record struct Heal(int Amount, EntityId Target) : IComponent;   // an event entity
 
@@ -496,10 +723,12 @@ internal readonly struct __BankSales_SystemCode : ISystemCode
 {
     public static void Update(World world, SystemHandle system)
     {
-        var job0 = new __ForEach.BankJob0 { s1 = ref world.SingletonRef<Takings>().Value };
-        if (SystemCode.Measuring(world)) SystemCode.Visit(system, world.Count<Sale>());
-        world.ForEach<Sale, __ForEach.BankJob0>(ref job0);
-        world.DestroyAll<Sale>(); // [Consume]: the rows the pass visited
+        if (SystemCode.Measuring(world)) SystemCode.Visit(system, world.Count<Sale>(in __ForEach.BankFilter0));
+        var job0 = new __ForEach.BankJob0 { a1 = new Reduce<Takings> { Value = Takings.Identity } };
+        world.ForEachMasked<Sale, __ForEach.BankJob0>(ref job0, in __ForEach.BankFilter0);
+        ref var total = ref world.GetOrAddSingleton(Takings.Identity);   // [Accumulate]: the total, then this pass
+        total = Takings.Combine(total, job0.a1.Value);
+        world.DestroyAll<Sale>(in __ForEach.BankFilter0);                // [Consume]: the rows the pass visited
     }
 }
 
@@ -535,6 +764,79 @@ Cleanup components retire a consumed entity as they do any destroyed one, and th
 system that destroys entities must ([parallel systems](/en/docs/guide/performance/threading#parallel-systems)). A method that
 ends with `entity.Destroy()` on every path is [EECS084](/en/docs/guide/help/analyzer#eecs084), whose code fix writes
 `[Consume]`.
+
+### `[EntityMethod]`: one entity, not every one [#entity-method]
+
+A request, a message to an actor or a command from a client is about one entity. Write its work as a static method
+marked `[EntityMethod]`. It takes components, singletons, `Lookup<T>`, the `Entity`, the `World` and values of your own,
+and the generator adds an entry point of the same name that takes the entity, then those values, and returns whether the
+method ran. It returns `false` when the entity is not alive, lacks a
+component or fails a filter.
+
+```csharp
+public static class Combat
+{
+    [EntityMethod, Without<Dead>]
+    static void Strike(ref Health health, int damage) => health.Value -= damage;
+}
+```
+
+```csharp
+bool hit = Combat.Strike(unit, 30);                // false: dead, no Health, or not alive
+```
+
+The method does not have to be in a system. Refs that stay valid across a structural change, `entity.Run` with your own
+job, filters and what it costs: [one entity](/en/docs/guide/basics/queries#run-on-one-entity). Actors built this way:
+the [Actors sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors).
+
+### `[View]`: components with behavior [#views]
+
+Several methods often need the same few components together, with the same rules on them ("a hit is reduced by
+armor"). A `[View]` is a `ref struct` whose fields are refs to one entity's components, with the methods that use them.
+A `[ForEach]` or `[EntityMethod]` method takes it by value and visits the entities that have every component of the
+view. There is nothing to add to the world, and no cost: the generated code builds the view over the row.
+
+```csharp
+public record struct Armor(int Value) : IComponent;
+public record struct Blow(int Damage) : IComponent;
+
+[View]
+public ref struct Fighter
+{
+    public ref Health Health;                      // written
+    public ref readonly Armor Armor;               // read
+
+    public readonly bool Down => Health.Value <= 0;
+
+    public void Take(int damage) => Health = new Health(Health.Value - Math.Max(0, damage - Armor.Value));
+}
+
+[EcsSystem]
+public ref struct DamageSystem
+{
+    [ForEach]
+    static void Apply(Fighter fighter, in Blow blow) => fighter.Take(blow.Damage);
+}
+```
+
+Outside a pass, the generator writes `entity.AsFighter()`, which throws when the entity lacks a component, and
+`entity.TryGetFighter(out var fighter)`:
+
+```csharp
+var knight = world.CreateEntity(new Health(20), new Armor(3));
+knight.AsFighter().Take(10);                       // 13 health left
+if (knight.TryGetFighter(out var found)) Console.WriteLine(found.Down);
+```
+
+- A field is `ref` (written), `ref readonly` (read) or `Mut<T>` (stamped only where written), public or internal, one
+  component each and at most nine ([EECS098](/en/docs/guide/help/analyzer#eecs098)). The scheduler and
+  [change tracking](/en/docs/guide/changes/change-tracking) treat them like the method's own parameters.
+- A method takes each component once, through the view or as a parameter
+  ([EECS099](/en/docs/guide/help/analyzer#eecs099)).
+- A view's methods stay on their own entity: one that takes a `World`, an `Entity` or a `Lookup<T>` reaches data the
+  scheduler does not see ([EECS100](/en/docs/guide/help/analyzer#eecs100)). Do that work in the system.
+- Let the generator build it; a view filled in by hand is [EECS101](/en/docs/guide/help/analyzer#eecs101).
+- The refs end at the next structural change that moves the row, like any component ref.
 
 ### Batch methods [#batch-methods]
 
@@ -632,105 +934,6 @@ When a `[ForEach]` method's components are plain numbers, the generator also wri
 results bit for bit and nothing to opt into. Which methods qualify, `SimdMode`, `FloatMode` and what the generator
 writes: [vector loops](/en/docs/guide/performance/vector-loops).
 
-### System groups [#system-groups]
-
-`world.Update()` runs the default group. A system marked `[UpdateInGroup<TGroup>]` (`TGroup` a
-`struct : ISystemGroup`) runs only when `world.Update<TGroup>()` is called. Use groups for different cadences: a
-server can apply input whenever it arrives and simulate at a fixed tick.
-
-```csharp
-public struct InputGroup : ISystemGroup;
-
-[EcsSystem, UpdateInGroup<InputGroup>]
-public ref struct ApplyInputSystem
-{
-    [ForEach, With<Player>]
-    static void Apply(ref Velocity velocity)
-    {
-        velocity.X *= 0.9f;
-        velocity.Y *= 0.9f;
-    }
-}
-```
-
-```csharp
-world.AddSystem<ApplyInputSystem>();
-world.Update<InputGroup>();   // whenever input arrives
-world.Update();               // fixed tick: the default group
-long inputs = world.UpdateCount<InputGroup>();   // Update<InputGroup>() calls so far
-```
-
-Ordering, `[UpdateInterval]` and `Enabled` apply within each group. Updating a group with no systems does nothing. `world.UpdateCount<TGroup>()` counts a group's updates, the running
-one included, as `DefaultUpdateCount` does for the default group: it is the count the group's `UpdateInterval`s are
-taken from, so a tool or a test can tell which systems run on the next update. O(1); 0 for a group no system was
-added to.
-
-#### Group filters [#group-filters]
-
-`[With<T>]`, `[Without<T>]` and `[WithAny<T1, T2>]` on the group struct join every `[ForEach]` method of its systems: a
-whole group can leave frozen or inactive entities out without repeating the filter on each method. A group's
-`[WithAny<T1, T2>]` joins the method's own `WithAny` set, so it widens the "at least one of" test: a group with
-`[WithAny<A, B>]` and a method with `[WithAny<C, D>]` select entities with any of `A`, `B`, `C` and `D`. Queries a system makes in its
-`OnUpdate` method are its own, and [`[ForEach]`](#foreach-outside-systems) runners belong to no group, so no group filter applies to
-them. A filter attribute on a struct that is not a group is a compile error
-([EECS023](/en/docs/guide/help/analyzer#eecs023)).
-
-```csharp
-[Without<Frozen>]
-public struct Gameplay : ISystemGroup;              // no method of the group sees a frozen entity
-
-[EcsSystem, UpdateInGroup<Gameplay>]
-public ref struct MoveSystem
-{
-    [ForEach]
-    static void Move(ref Position p, in Velocity v)
-    {
-        p.X += v.X;
-        p.Y += v.Y;
-    }
-}
-```
-
-A group that a generic interface describes cannot name its filter in an attribute: C# refuses a type parameter as the
-type argument of an attribute (`[With<In<TActor>>]` on `IActor<TActor>` is CS8968). The group implements
-`ISystemGroupWith<T>` or `ISystemGroupWithout<T>` instead, here or through an interface, and gets the same filter: one interface
-then gives every actor type its group.
-
-The actor pattern goes one step further: one type per kind of actor is at once its key component (indexed, so a
-message finds its actor), its system group and, through the interface, the group's filter:
-
-```csharp
-public struct In<TActor> : IComponent;             // the tag of one kind of actor
-
-public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
-    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IIndexed requires IEquatable
-
-// Key component, index key and system group in one type: [LookupKey] on the type makes the whole value
-// the key, and the generator writes Key explicitly, so the record's ToString() never prints it.
-[LookupKey]
-public readonly partial record struct Shop(long Id) : IActor<Shop>;
-
-public record struct Stock(int Items) : IComponent;
-
-[EcsSystem, UpdateInGroup<Shop>]
-public ref struct RestockSystem
-{
-    [ForEach]                                       // only entities tagged In<Shop>
-    static void Restock(ref Stock stock) => stock.Items = Math.Max(stock.Items, 10);
-}
-```
-
-```csharp
-world.AddSystem<RestockSystem>();
-world.CreateEntity(new Shop(7), new In<Shop>(), new Stock(0));
-world.Update<Shop>();                               // the shop systems, over the shop actors only
-bool open = world.ShopIndex.TryFind(new Shop(7), out var shop);   // a message finds its actor
-```
-
-The [Actors sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors) is the whole program:
-two kinds of actors, messages handled with [`entity.Run`](/en/docs/guide/basics/queries#run-on-one-entity), activation and
-saving.
-
 ### Generic systems [#generic-systems]
 
 A system can be generic. Each closed type is a system of its own, with its own generated job and access set, so
@@ -810,6 +1013,8 @@ Census.CountAlive<Health>(world, ref alive);      // a generic runner: the type 
   a local function cannot be a runner ([EECS024](/en/docs/guide/help/analyzer#eecs024)).
 - Call it on the world's owner thread, like any structural code.
 
+## Watching systems [#watching]
+
 ### Measuring systems [#measuring-systems]
 
 With `WorldOptions.MeasureSystems`, every run of a system (its `OnUpdate` method plus its `[ForEach]` methods) is measured:
@@ -827,12 +1032,18 @@ var stats = burn.Stats;
 Console.WriteLine($"burn: {stats.LastTime.TotalMicroseconds} μs, average {stats.AverageTime.TotalMicroseconds} μs over {stats.Runs} runs");
 ```
 
+Times read in the first seconds of a process describe unoptimized code: .NET compiles each method quickly first and
+again, fully optimized, after it has run a number of times and no new method has been compiled for a moment (tiered
+compilation). Read `Stats` after a warm-up. A short-lived process (a tool, a test) can set the runtime option
+`System.Runtime.TieredCompilation.CallCountingDelayMs` to `0`.
+
 ### Errors [#errors]
 
 By default an exception thrown by a system propagates out of `Update()` (and out of `Dispose()` for `OnDestroy`).
 With `SystemErrors = SystemErrorPolicy.Disable`, the failing system is switched off, its exception is kept in
 its handle's `Error`, and the update goes on with the next system. A failure is data: read it between updates.
-Setting `Enabled = true` clears `Error` and retries the system. A system that failed still counts as run: its
+When two systems [share one walk](#fusion), only the one whose method threw is switched off; the other keeps what
+it did on the rows walked so far. Setting `Enabled = true` clears `Error` and retries the system. A system that failed still counts as run: its
 `LastRunTick` moves on, so its `[Changed<T>]` methods do not visit again the rows written before the failed
 run.
 
@@ -849,6 +1060,64 @@ foreach (var system in guarded.Systems)                   // a health check, bet
 
 What else a running world can tell you (its tables, an entity's components, memory):
 [Debugging and diagnostics](/en/docs/guide/production/diagnostics).
+
+## Pass fusion: one walk for several passes [#fusion]
+
+Two methods that visit the same rows would read those rows from memory twice. So the generator merges consecutive
+`[ForEach]` methods into one walk: each row is loaded once and each method runs on it in turn, with the same results as
+separate passes. There is nothing to call. Here `[With<Position>]` makes both methods visit the same rows:
+
+```csharp
+[EcsSystem]
+public ref struct FallSystem
+{
+    [ForEach, With<Position>]
+    static void Pull(ref Velocity velocity) => velocity.Y -= 0.5f;
+
+    [ForEach]
+    static void Advance(ref Position position, in Velocity velocity)
+    {
+        position.X += velocity.X;
+        position.Y += velocity.Y;
+    }
+}
+```
+
+The generator keeps two methods apart when one walk could give another result, or cannot be built:
+
+- different filters (components needed, `[Without<T>]`, `[WithAny]`, change filters), or a different `Parallel`,
+  `ChunkSize` or `Slices`;
+- one of them may change structure, takes the `World`, an `EntitySpan` or a neighbor's tiles, uses its `Entity` for more
+  than its identity, or has `[Consume]` or `MaxRows`;
+- one filters on changes to a component the other writes;
+- one reads through a `Lookup<T>` what the other writes, uses a singleton, `Reduce<T>` or `Emit<T>` result of the other,
+  or both use the same `Scratch<T>`;
+- together they take more than nine components.
+
+When two methods differ by little, the analyzer says what keeps them apart
+([EECS093](/en/docs/guide/help/analyzer#eecs093), a suggestion). `FusionMode` states what you want:
+
+| `[ForEach(FusionMode = …)]` | Meaning |
+| --- | --- |
+| `Auto` (default) | share a walk when it gives the same results |
+| `Require` | the method must share the walk of the method before it, else a build error ([EECS094](/en/docs/guide/help/analyzer#eecs094)) |
+| `Off` | never share a walk, when you want a pass to finish before the next starts |
+
+Sharing pays once the rows no longer fit in the processor's cache. So methods that compile to vector loops, or that take
+spans, share the walk at run time only from 131,072 matching rows, unless two of them write the same component; below
+that, each pass runs on its own. Methods that run row by row, and parallel methods, share it at any size.
+
+**Two systems** can share one walk too. The second must run right after the first: `[UpdateAfter<T>]` /
+`[UpdateBefore<T>]` names the pair, or it is the next system declared in the same file. Both must be in the same group
+with the same `[UpdateInterval]`, not generic, without an `OnUpdate` method, each one walk on one thread without
+`Slices` or change filters, the second writing no `Mut<T>` or `ref` `Maybe<T>`, and their methods must pass the rules
+above. It happens only when both run on that update, on one thread (not with `WorldOptions.ParallelSystems`) and
+without `MeasureSystems`, which times each system on its own. The walk of two systems also
+starts at 131,072 rows unless they write the same component, row-by-row methods included. Each system keeps its handle,
+its run count and its error.
+
+To see what was merged, print `world.DescribeSchedule()`: a method's loop line ends in `one walk with …`, and
+`SystemInfo.FusedWith` names the next system a system shares a walk with.
 
 ## Full example [#full-example]
 
@@ -967,6 +1236,7 @@ move although it was added second, so the grounded unit loses half its speed bef
 | `Parallel = true` over a few hundred heavy rows, one chunk by default | [`ChunkSize = 64`](/en/docs/guide/performance/threading#chunk-rows) | Every thread claims chunks instead of one doing them all |
 | `Maybe<T>` (or a lookup through the `Entity`) that only reads | [`ReadOnlyMaybe<T>`](#read-only-maybe) | A read for the scheduler, never stamped, no lookup per row ([EECS027](/en/docs/guide/help/analyzer#eecs027)) |
 | A filter repeated on every method of a cadence | A [group filter](#group-filters) | Written once |
+| Two methods over the same rows that differ by a filter | Give them the same filter | They [share one walk](#fusion): each row loaded once |
 | Work every tick that could wait | `[UpdateInterval(N, Phase = P)]` | Spread over ticks |
 | `entity.Destroy()` at the end of a method over event entities | [`[Consume]`](#consume) | One `DestroyAll` per table after the pass |
 | `Sin` / `Cos` / `Exp` in a hot method whose last bits nobody compares | [`FloatMode = FloatMode.Fast`](/en/docs/guide/performance/vector-loops#float-mode) | The method gets its vector loop |
@@ -999,6 +1269,16 @@ needed, and a method that writes a singleton:
 
 ## What it costs [#what-it-costs]
 
+| Operation | Complexity | Allocates |
+| --- | --- | --- |
+| `world.Update()` | O(systems + rows the methods visit) | No, after warm-up |
+| `AddSystem<T>()`, `RemoveSystem<T>()` | cold: orders the group's systems | Yes |
+| `System<T>()`, `HasSystem<T>()`, `TryGetSystem<T>()` | O(1) | No |
+| `[ForEach(Slices = N)]`, per run | O(rows / N) | No |
+| `[ForEach(MaxRows = N)]`, per run | O(matching tables + N) and the method's own work | No, after warm-up |
+| `[Consume]`, after the pass | O(matching tables + rows visited): one bulk destroy, or one destroy per row for a method with structural changes | No, after warm-up |
+| `[EntityMethod]` call | O(1) | No |
+
 - **A `[ForEach]` method** is a struct job the JIT inlines into the row loop: no delegate, no allocation.
 - **Per system and update:** a direct call from its assembly's system set (a `switch` case, no virtual call), the
   `OnUpdate` call, and one call per generated job, whose pass reads the query kept for its job type (no filter
@@ -1013,6 +1293,7 @@ needed, and a method that writes a singleton:
 - **`MeasureSystems`** costs, per system run, two clock reads, two allocation counter reads and one `Count` per
   `[ForEach]` pass ([diagnostics](/en/docs/guide/production/diagnostics#what-it-costs)); one field test per run when off.
 - **Parallel methods** allocate nothing after their first update; the runner's work items are reused.
+- **Views** and **fused walks** are written at compile time: no object, no call per row.
 - **Vector loops** cost nothing to qualify for: they are written at compile time, run per run of rows, and allocate
   nothing.
 - **`[UpdateInterval]`** is read once, when the system is added; each update tests one count per system.
@@ -1025,6 +1306,12 @@ needed, and a method that writes a singleton:
 
 | Mistake | What happens | Caught by |
 | --- | --- | --- |
+| A `ref` singleton summed row by row | It cannot run in parallel and gets no vector loop | [EECS086](/en/docs/guide/help/analyzer#eecs086): `ref Reduce<T>` |
+| A method named like a hook (`Update`, `Init`) | Nothing calls it | [EECS090](/en/docs/guide/help/analyzer#eecs090) (with a code fix) |
+| A view that is not a valid `[View]` | No method can take it | [EECS098](/en/docs/guide/help/analyzer#eecs098) to [EECS101](/en/docs/guide/help/analyzer#eecs101) |
+| `MaxRows` without destroying or changing the served rows | The same rows are served on every run | Code review |
+| `MaxRows` with `Parallel`, `Slices`, spans, views or change filters | Compile error | [EECS118](/en/docs/guide/help/analyzer#eecs118) |
+| `FusionMode.Require` on a method that cannot share the walk | Compile error | [EECS094](/en/docs/guide/help/analyzer#eecs094) |
 | `[EcsSystem]` on a class or a plain struct | No code is generated for it | [EECS074](/en/docs/guide/help/analyzer#eecs074) (with a code fix): `ref struct` |
 | An instance member in a system | The world never creates a system: it could never be reached | [EECS075](/en/docs/guide/help/analyzer#eecs075) (with a code fix): `static` |
 | A hook with parameters other than `World` / `SystemHandle`, or two methods for one hook | Nothing calls it | [EECS076](/en/docs/guide/help/analyzer#eecs076) |
@@ -1060,6 +1347,16 @@ needed, and a method that writes a singleton:
 | `FloatMode.Fast` on state that replays or that peers compare | Results differ in the last bits between machines | Code review: keep `FloatMode.Exact` ([float results](/en/docs/guide/performance/vector-loops#float-mode)) |
 | A `[ForEach]` method that ends with `entity.Destroy()` on every path | A destroy per row instead of one per table | [EECS084](/en/docs/guide/help/analyzer#eecs084) (with a code fix): `[Consume]` |
 | `[Consume]` without `[ForEach]`, or with `Slices` | Compile error: destroying a slice moves the rows of the other slices, so an event could wait many runs | [EECS085](/en/docs/guide/help/analyzer#eecs085) |
+
+## Best practices [#best-practices]
+
+- One responsibility per system, one `[ForEach]` method per step; name a system for its job (`DeathSystem`).
+- Keep state in components and singletons. A system's static fields hold nothing but constants and filters.
+- Say what you read with `in`, and take `Entity` or `World` only in methods that use them.
+- Turn events into entities with `[Consume]`, and results of a pass into `Reduce<T>` or `Emit<T>` records, instead of
+  having one system call another.
+- The [battle server](/en/docs/example) puts these rules into one program, and the
+  [samples](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples) are smaller ones.
 
 ## Related [#related]
 

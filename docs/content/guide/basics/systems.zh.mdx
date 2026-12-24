@@ -9,6 +9,9 @@ icon: Cog
 `[EcsSystem] ref struct`，从来不是对象：自己不保存状态（状态都在组件和单例组件里），也从不引用别的系统。它的循环写成 `[ForEach]` 方法：一个静态方法，参数列出它要读写的组件，
 源生成器把它编译成结构体 job，速度和手写循环一样。
 
+本页从最小的系统讲起，每次加一个概念：参数、多个系统、节奏、其他方法形式，最后是遍历的合并。线程和 SIMD 各有专页
+（[多线程与并行](/zh/docs/guide/performance/threading)、[向量循环](/zh/docs/guide/performance/vector-loops)）。
+
 ## 什么时候用 [#when-to-use-it]
 
 <Callout type="idea" title="适合">
@@ -23,6 +26,13 @@ icon: Cog
   需要跨 tick 保留的状态：放进组件或[单例组件](/zh/docs/guide/basics/singletons)，绝不放在系统的静态字段里（[EECS007](/zh/docs/guide/help/analyzer#eecs007)）。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 每个 tick 都要跑的逻辑 | 带 [`[ForEach]` 方法](#foreach-methods)的系统 | 宿主里手写的循环和其他系统没有顺序关系，没有错误策略，也没有统计 |
+| 由宿主决定什么时候跑的一遍遍历 | [runner](#foreach-outside-systems) 或 [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes) | 系统在分组的每次更新里都会跑 |
+| 处理一个实体（一个请求、一条消息） | [`[EntityMethod]`](#entity-method) | `[ForEach]` 方法会访问所有匹配的实体 |
+| 不遍历行的代码（初始化、一次批量调用） | [`OnUpdate` 方法](#lifecycle) | 它单独运行，没有别的系统能和它同时跑 |
+
 ## 怎么用 [#how-to-use-it]
 
 <Steps>
@@ -30,25 +40,159 @@ icon: Cog
 
 ### 写系统 [#write-the-system]
 
-系统是一个标了 `[EcsSystem]`、只声明静态成员的 `ref struct`。每个 `[ForEach]` 方法在每次更新时，对每个匹配的实体执行一次。`ref` 参数是写，`in` 参数是读，特性负责过滤实体。
+系统是一个标了 `[EcsSystem]`、只声明静态成员的 `ref struct`。`[ForEach]` 方法在每次更新时对每个匹配的实体执行一次：这里就是
+同时有 `Health` 和 `Burning` 的每个实体。`ref` 参数是写，`in` 参数是读。
 
 ```csharp title="Combat.cs"
 public record struct Burning(int Ticks, int Damage) : IComponent;
-public struct Player : IComponent;                                         // 标签
-[Accumulate, Sum] public partial struct BurnTotals : ISingletonComponent { public int Damage; }
 
 [EcsSystem]
 public ref struct BurnSystem
 {
-    [ForEach, Without<Dead>]                                               // 只处理活着的实体
-    static void Burn(ref Health hp, in Burning burning, ref Reduce<BurnTotals> totals)
-    {
-        hp.Value -= burning.Damage;
-        totals.Value.Damage += burning.Damage;
-    }
+    [ForEach]
+    static void Burn(ref Health hp, in Burning burning) => hp.Value -= burning.Damage;
 }
+```
 
-[EcsSystem, UpdateAfter<BurnSystem>]                                       // 先扣血，再判死亡
+</Step>
+<Step>
+
+### 添加并更新 [#add-and-update]
+
+World 里添加了系统，它才会跑。`AddSystem` 添加系统，`Update()` 把所有系统各跑一次。
+
+```csharp
+var world = new World();
+world.AddSystem<BurnSystem>();
+var orc = world.CreateEntity(new Health(10), new Burning(3, 4));
+
+world.Update();                                    // 一个 tick
+int left = orc.Health.Value;                       // 6
+```
+
+</Step>
+</Steps>
+
+### `[ForEach]` 方法 [#foreach-methods]
+
+`[ForEach]` 方法是 `[EcsSystem]` 的静态方法（不需要 `partial`）。参数决定它遍历什么。先从组件开始，需要别的再加：
+
+| 参数 | 含义 |
+| --- | --- |
+| `ref T` / `in T` / `ref readonly T`，`T : IComponent` | 1 到 9 个组件：`ref` 写，`in` 读 |
+| [`Mut<T>`](/zh/docs/guide/changes/change-tracking#set-if-changed)，`T : IComponent` | 方法只在部分行上写的组件：`Value` 读，`Write()` 和 `SetIfChanged(value)` 写，只有写过的行才打 tick |
+| [`ref T` / `in T`](#singletons)，`T : ISingletonComponent` | World 的单例组件，每次遍历只解析一次；没添加时抛异常 |
+| [`Entity`](#entity) | 当前实体，用来做结构变更和查找 |
+| [`World`](#entity) | World 本身（创建实体、访问其他单例） |
+| [`Maybe<T>`](#maybe) | 实体可能没有的组件 |
+| [`ReadOnlyMaybe<T>`](#read-only-maybe) | 实体可能没有、只读的组件（带索引的组件也行） |
+| [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions)，`T : ISingletonComponent, IReduction<T>` | 对所有行求的一个总结果：每一块（单线程时是整遍）累加进自己的部分结果，合并后的结果替换单例 `T` |
+| [`Scratch<T>`](/zh/docs/guide/performance/threading#scratch) | 方法在当前线程上的工作内存（列表、缓冲），在行之间保留；不增加读写 |
+| [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups)，`T : IComponent` | 只读地读取任意实体在这一遍之前的 `T`（`lookup[id]`、`Read`、`Has`；按键 `TryFind`、`Find`、`Count`）；系统算作读 `T`，并行也能用 |
+| [`Emit<T>`](/zh/docs/guide/basics/singletons#records) | 往一个列表里追加记录，遍历结束后再处理 |
+| [`[View]`](#views) 结构体 | 把这一行的几个组件当成一个值，带方法 |
+| `Span<T>` / `ReadOnlySpan<T>`、`EntitySpan` | [批处理方法](#batch-methods)：一次处理成段的行 |
+
+`[ForEach]` 的属性决定怎么遍历这些行：
+
+<TypeTable
+  type={{
+    Parallel: {
+      type: 'bool',
+      description: '把行切成块，多个线程同时领取（见下文的并行方法）。',
+      default: 'false',
+    },
+    ChunkSize: {
+      type: 'int',
+      description: '配合 Parallel：一个线程每次领多少行，向上取整到 64（OpenMP 的 schedule(dynamic, n)）；0 表示按行数决定。EECS054。',
+      default: '0',
+    },
+    Slices: {
+      type: 'int',
+      description: '每次运行访问约 1 / N 的行，每行每 N 次运行访问一次（见上文的分帧）。不能和变更过滤一起用：EECS035。',
+      default: '1',
+    },
+    SimdMode: {
+      type: 'SimdMode',
+      description: 'Auto：方法符合条件时生成向量循环（不符合时 EECS055 说明原因）。Require：不符合条件就报错（EECS056）。Off：一行一行地跑，不提示。',
+      default: 'SimdMode.Auto',
+    },
+    FloatMode: {
+      type: 'FloatMode',
+      description: 'Exact：向量循环算出和标量代码逐位相同的结果。Fast：Sin、Cos、Exp 之类的末位可能不同（见向量循环）。',
+      default: 'FloatMode.Exact',
+    },
+    FusionMode: {
+      type: 'FusionMode',
+      description: '方法能不能和相邻方法共用一遍遍历（下文的遍历融合）：Auto、Require 或 Off。',
+      default: 'FusionMode.Auto',
+    },
+    MaxRows: {
+      type: 'int',
+      description: '每次运行最多处理 N 行，在遍历之外逐行执行（见下文）。0：所有行。EECS118。',
+      default: '0',
+    },
+  }}
+/>
+
+`SimdMode` 和 `FloatMode` 在[向量循环](/zh/docs/guide/performance/vector-loops)里讲。一个系统的方法按声明顺序执行。它们放在同一个
+文件里：partial 结构体分散在多个文件时，顺序只在每个文件内有效。
+
+### 过滤：处理哪些实体 [#filters]
+
+方法访问拥有参数里全部组件的实体。特性进一步缩小范围，[分组过滤](#group-filters)缩小整个分组的范围：
+
+| 特性 | 含义 |
+| --- | --- |
+| `[ForEach]` | 对每个匹配的实体执行方法；`Parallel = true` 表示[多线程](#parallel-methods)（加上 `ChunkSize = n` 指定[一个线程每次领多少行](/zh/docs/guide/performance/threading#chunk-rows)），`Slices = N` 表示[每次运行只处理一部分行](#slices) |
+| `[With<T>]` | 实体必须有 `T`，`T` 不作为参数传入；可重复 |
+| `[Without<T>]` | 实体不能有 `T`；可重复 |
+| `[WithAny<T1, T2>]` | 实体至少要有方法上某个 `[WithAny<T1, T2>]` 的组件 |
+| `[Changed<T>]` | `T`（`ITracked`）在系统上次运行之后被写过（[变更追踪](/zh/docs/guide/changes/change-tracking)） |
+| `[Removed<T>]` | 实体在系统上次运行之后失去了 `T`（`ITracked`）（[移除检测](/zh/docs/guide/changes/change-tracking#removal-detection)） |
+| `[ChangedAny<T1, …, Tn>]` | 这些组件（2 到 9 个，`ITracked`）中至少一个在系统上次运行之后被写过（[任意一个](/zh/docs/guide/changes/change-tracking#changed-any)） |
+| `[RemovedAny<T1, …, Tn>]` | 实体在系统上次运行之后至少失去了其中一个组件 |
+
+```csharp
+public struct Player : IComponent;                                         // 标签
+public struct Immune : IComponent;
+
+[EcsSystem]
+public ref struct PoisonSystem
+{
+    [ForEach, With<Player>, Without<Immune>]                               // 不免疫的玩家
+    static void Poison(ref Health hp) => hp.Value -= 1;
+}
+```
+
+没有组件参数时，由第一个 `[With<T>]`（没有的话就是第一个 `[Changed<T>]`）指定要查询的组件：
+
+```csharp doccheck=expect-EECS030
+[EcsSystem]
+public ref struct CorpseCleanup
+{
+    [ForEach, With<Dead>]
+    static void Remove(Entity corpse) => corpse.Destroy();
+}
+```
+
+整个方法体只是一次结构变化、每一行都一样的方法，是一个 world 自己能跑得更快的循环：在 `OnUpdate` 方法里一次
+[批量调用](/zh/docs/guide/changes/bulk)，一次改完整张表（[EECS030](/zh/docs/guide/help/analyzer#eecs030) 会指出这一点）：
+
+```csharp
+[EcsSystem]
+public ref struct CorpseCleanup
+{
+    static void OnUpdate(World world) => world.DestroyAll<Dead>();
+}
+```
+
+### `Entity` 和 `World`：结构变更 [#entity]
+
+接收 `Entity`，可以改变当前实体的结构（添加或移除组件、销毁它）；接收 `World`，可以创建实体、读取其他单例。结构变更立即生效：
+
+```csharp
+[EcsSystem]
 public ref struct DeathSystem
 {
     [ForEach, Without<Dead>]
@@ -59,28 +203,145 @@ public ref struct DeathSystem
 }
 ```
 
-</Step>
-<Step>
+不带 `World`、`Entity` 参数（如果有）只用来读（`Id`、`IsAlive`、`Has`、`Get`、`Read`、`TryGet`、`TryGetRef`）的方法，
+不可能改变结构：它的 job 实现 `INoStructuralChanges`，遍历每张表时不做逐实体检查。
+可能改变结构的方法单独运行，每个实体在一次遍历里仍然最多被访问一次（见[结构变更](/zh/docs/guide/changes/structural-changes)）。
 
-### 添加并更新 [#add-and-update]
+只把 `Entity` 当身份用（`Id`、`Version`、`IsAlive`、`==` / `!=`、转换成 `EntityId`）的方法碰不到任何组件，`Entity` 不给系统增加读写：
+系统按其他参数调度，可以和别的系统排进同一个并行阶段。句柄的其他用法（`Has`、`Get`、别的调用、把 `Entity` 传出去）可能碰到任何组件，
+系统就单独运行（见[并行系统](/zh/docs/guide/performance/threading#parallel-systems)）。
+
+### 单例组件和总计 [#singletons]
+
+[单例组件](/zh/docs/guide/basics/singletons)用 `ref`（写）或 `in`（读）接收。每遍只查找一次，不是每个实体查一次。方法第一次运行时它
+必须已经存在，否则这次运行抛 `InvalidOperationException`，所以在搭建 World 时就添加好。不要把每一行累加进 `ref` 单例
+（[EECS086](/zh/docs/guide/help/analyzer#eecs086)）：接收 `ref Reduce<T>`，每一块各有自己的部分结果，最后合并起来
+（见[总计](/zh/docs/guide/basics/singletons#totals)）。
 
 ```csharp
-var world = new World();
-world.AddSingleton<BurnTotals>();                  // BurnSystem 要读它：第一次更新之前加上
-world.AddSystem<DeathSystem>();                    // 先加，后跑：[UpdateAfter] 决定了顺序
-world.AddSystem<BurnSystem>();
-world.CreateEntity(new Health(5), new Burning(3, 10), new Player());
+[Accumulate, Sum] public partial struct BurnTotals : ISingletonComponent { public int Damage; }
 
-world.Update();                                    // 一个 tick
-int dealt = world.BurnTotals.Damage;               // 10
+[EcsSystem]
+public ref struct BurnReport
+{
+    [ForEach, Without<Dead>]
+    static void Count(in Burning burning, ref Reduce<BurnTotals> totals) => totals.Value.Damage += burning.Damage;
+}
 ```
 
-</Step>
-</Steps>
+```csharp
+world.AddSingleton<BurnTotals>();                  // BurnReport 要读它：第一次更新之前加上
+world.AddSystem<BurnReport>();
+world.Update();
+int dealt = world.BurnTotals.Damage;
+```
+
+#### 可选组件：`Maybe<T>` [#maybe]
+
+`Maybe<T>` 接收实体可能没有的组件：方法会访问所有拥有其他组件的实体，`HasValue` 告诉你这个实体有没有 `T`。通过 `Value`
+写入就算写 `T`（被追踪的组件会打 tick），只读则算读。
+
+```csharp
+public record struct Shield(int Bonus) : IComponent;
+public record struct Stamina(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Regeneration
+{
+    [ForEach]
+    static void Regenerate(ref Stamina stamina, Maybe<Shield> shield)
+    {
+        stamina.Value += shield.HasValue ? 1 + shield.Value.Bonus : 1;
+        if (shield.HasValue && shield.Value.Bonus > 0) shield.Value.Bonus--;   // 体力恢复时护盾逐渐消耗
+    }
+}
+```
+
+可选部分很小时，它能省掉一个方法。最热的循环里，用 `[With<Shield>]` 和 `[Without<Shield>]` 拆成两个方法更快：每行不用再判断
+（数字见下文）。不改变结构的方法每段行只找一次可选列；可能改变结构的方法则按实体逐个查找。
+
+#### 只读：`ReadOnlyMaybe<T>` [#read-only-maybe]
+
+`ReadOnlyMaybe<T>` 也是可选参数，只是 `Value` 返回 `ref readonly`：方法只读 `T`，编译器会把住这一点，被追踪的 `T` 永远不会被打 tick。
+[带索引的组件](/zh/docs/guide/data/indexes-and-relations#value-indexes)只能用它当可选参数：`Maybe<T>` 给出的 `ref` 可能背着索引改掉键
+（[EECS015](/zh/docs/guide/help/analyzer#eecs015)），改从 `Entity` 上读又是每行查一次（[EECS027](/zh/docs/guide/help/analyzer#eecs027)）。
+
+| 方法对一个有些实体没有的组件 | 用 |
+| --- | --- |
+| 在有它的实体上写它 | `Maybe<T>` |
+| 只读它 | `ReadOnlyMaybe<T>` |
+| 只读它，而且它带索引（`IIndexed<TKey>`、`IGroup`） | `ReadOnlyMaybe<T>`（`Maybe<T>` 会报 EECS015） |
+| 在最热的循环里、跑很多行 | 拆成 `[With<T>]` 和 `[Without<T>]` 两个方法：每行不用判断 |
+
+```csharp
+public partial record struct Guild([LookupKey] int Id, int Level) : IComponent;
+public record struct Morale(int Value) : IComponent;
+```
+
+```csharp tab="每行查找" doccheck=expect-EECS027,expect-EECS055
+[EcsSystem]
+public ref struct Rally
+{
+    [ForEach]
+    static void Raise(Entity member, ref Morale morale) =>
+        morale.Value += member.HasGuild ? 1 + member.Guild.Level : 1;   // 每一行都要查一遍实体
+}
+```
+
+```csharp tab="ReadOnlyMaybe<T>"
+[EcsSystem]
+public ref struct Rally
+{
+    [ForEach]
+    static void Raise(ref Morale morale, ReadOnlyMaybe<Guild> guild) =>
+        morale.Value += guild.HasValue ? 1 + guild.Value.Level : 1;
+}
+```
+
+查找方式和 `Maybe<T>` 一样，开销也一样：见[下文](#how-to-use-it-fast)的 `MaybeBenchmark` 表。`Maybe<T>` 可以隐式转换成 `ReadOnlyMaybe<T>`，所以只读的辅助方法接收只读版本，两种参数都能传进去。
+
+## 多个系统 [#several-systems]
+
+### 一次更新 [#one-update]
+
+```mermaid
+flowchart TB
+    U["world.Update()"] --> S{"已启用且轮到它？"}
+    S -- 否 --> N["下一个系统"]
+    S -- 是 --> O["OnUpdate 方法"]
+    O --> F["[ForEach] 方法，按源码顺序"]
+    F --> N
+```
+
+没有排序约束时，系统按注册顺序运行。结构变更立即生效，同一次更新里后面的方法和系统都能看到。所有工作都在调用 `Update()`
+的线程上执行；开启 `WorldOptions.ParallelSystems` 后，彼此没有顺序约束、也没有访问冲突的系统会同时运行
+（见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)），结果和按顺序运行完全一样。想看 World 排出了哪些阶段、每个系统
+读写了什么、某个系统为什么要等另一个，打印 `world.DescribeSchedule()` 即可（文本，或者用 `ToMermaid()` 画成图：
+[调试与诊断](/zh/docs/guide/production/diagnostics#schedule)）。
+
+### 执行顺序 [#ordering]
+
+`[UpdateBefore<T>]` 和 `[UpdateAfter<T>]` 把系统挪到同一分组里系统 `T` 的紧前或紧后，不管它们是按什么顺序添加的；
+其他系统的相对顺序不变。顺序在添加系统时就确定了：出现环会当场抛异常，这个系统不会被加进去。分析器能发现它看得到的环
+（[EECS019](/zh/docs/guide/help/analyzer#eecs019)）和跨分组的排序（[EECS020](/zh/docs/guide/help/analyzer#eecs020)）。
+
+```csharp
+[EcsSystem, UpdateAfter<PoisonSystem>]                                     // 先扣血，再报告
+public ref struct LowHealthSystem
+{
+    [ForEach]
+    static void Warn(in Health hp, Entity unit)
+    {
+        if (hp.Value < 3) Console.WriteLine($"low: {unit.Id}");
+    }
+}
+```
+
 
 ### 生命周期 [#lifecycle]
 
-系统的钩子是标了特性的静态方法。参数取 `World`、`SystemHandle`、两者（顺序随意）或都不取，返回 void，每种钩子一个系统最多一个
+系统的钩子是名为 `OnCreate`、`OnUpdate`、`OnDestroy` 的静态方法：只凭名字就算钩子（名字很像但不是的报
+[EECS090](/zh/docs/guide/help/analyzer#eecs090)）。参数取 `World`、`SystemHandle`、两者（顺序随意）或都不取，返回 void，每种钩子一个系统最多一个
 （[EECS076](/zh/docs/guide/help/analyzer#eecs076)）：
 
 | 钩子 | 时机 |
@@ -129,28 +390,100 @@ world.RemoveSystem<BurnSystem>();                  // 调用它的 OnDestroy，�
 long updates = world.DefaultUpdateCount;
 ```
 
-### 一次更新 [#one-update]
+## 节奏和预算 [#cadence]
 
-```mermaid
-flowchart TB
-    U["world.Update()"] --> S{"已启用且轮到它？"}
-    S -- 否 --> N["下一个系统"]
-    S -- 是 --> O["OnUpdate 方法"]
-    O --> F["[ForEach] 方法，按源码顺序"]
-    F --> N
+### 系统分组 [#system-groups]
+
+`world.Update()` 运行默认分组。标了 `[UpdateInGroup<TGroup>]`（`TGroup` 是 `struct : ISystemGroup`）的系统，只有调用
+`world.Update<TGroup>()` 时才运行。分组用来区分节奏：服务器可以输入一到就处理，模拟则按固定 tick 跑。
+
+```csharp
+public struct InputGroup : ISystemGroup;
+
+[EcsSystem, UpdateInGroup<InputGroup>]
+public ref struct ApplyInputSystem
+{
+    [ForEach, With<Player>]
+    static void Apply(ref Velocity velocity)
+    {
+        velocity.X *= 0.9f;
+        velocity.Y *= 0.9f;
+    }
+}
 ```
 
-没有排序约束时，系统按注册顺序运行。结构变更立即生效，同一次更新里后面的方法和系统都能看到。所有工作都在调用 `Update()`
-的线程上执行；开启 `WorldOptions.ParallelSystems` 后，彼此没有顺序约束、也没有访问冲突的系统会同时运行
-（见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)），结果和按顺序运行完全一样。想看 World 排出了哪些阶段、每个系统
-读写了什么、某个系统为什么要等另一个，打印 `world.DescribeSchedule()` 即可（文本，或者用 `ToMermaid()` 画成图：
-[调试与诊断](/zh/docs/guide/production/diagnostics#schedule)）。
+```csharp
+world.AddSystem<ApplyInputSystem>();
+world.Update<InputGroup>();   // 输入到达时
+world.Update();               // 固定 tick：默认分组
+long inputs = world.UpdateCount<InputGroup>();   // 到目前为止 Update<InputGroup>() 的次数
+```
 
-### 执行顺序 [#ordering]
+顺序、`[UpdateInterval]` 和 `Enabled` 都在各自分组内生效。更新一个没有系统的分组什么也不做。
+`world.UpdateCount<TGroup>()` 统计一个分组的更新次数（包括正在进行的这一次），就像 `DefaultUpdateCount` 统计默认分组：分组里各系统的
+`UpdateInterval` 就按这个次数算，所以工具或测试能知道下一次更新哪些系统会跑。O(1)；从没加过系统的分组是 0。
 
-`[UpdateBefore<T>]` 和 `[UpdateAfter<T>]` 把系统挪到同一分组里系统 `T` 的紧前或紧后，不管它们是按什么顺序添加的；
-其他系统的相对顺序不变。顺序在添加系统时就确定了：出现环会当场抛异常，这个系统不会被加进去。分析器能发现它看得到的环
-（[EECS019](/zh/docs/guide/help/analyzer#eecs019)）和跨分组的排序（[EECS020](/zh/docs/guide/help/analyzer#eecs020)）。
+#### 分组过滤 [#group-filters]
+
+写在分组结构体上的 `[With<T>]`、`[Without<T>]`、`[WithAny<T1, T2>]` 会加到分组里所有系统的每个 `[ForEach]` 方法上：整组系统都能排除
+被冻结或未激活的实体，不用在每个方法上重复写。分组的 `[WithAny<T1, T2>]` 并入方法自己的 `WithAny` 集合，放宽的是“至少有一个”
+这个条件：分组写 `[WithAny<A, B>]`、方法写 `[WithAny<C, D>]`，选出的是 `A`、`B`、`C`、`D` 至少有一个的实体。系统在 `OnUpdate` 方法里自己做的查询不受影响；
+[`[ForEach]`](#foreach-outside-systems) runner 不属于任何分组，分组过滤也管不到它。过滤特性写在不是分组的结构体上会编译报错
+（[EECS023](/zh/docs/guide/help/analyzer#eecs023)）。
+
+```csharp
+[Without<Frozen>]
+public struct Gameplay : ISystemGroup;              // 分组里的方法都看不到被冻结的实体
+
+[EcsSystem, UpdateInGroup<Gameplay>]
+public ref struct MoveSystem
+{
+    [ForEach]
+    static void Move(ref Position p, in Velocity v)
+    {
+        p.X += v.X;
+        p.Y += v.Y;
+    }
+}
+```
+
+用泛型接口描述的分组没法用特性写出过滤条件：C# 不允许类型参数做特性的类型实参（在 `IActor<TActor>` 上写
+`[With<In<TActor>>]` 会报 CS8968）。这时让分组实现 `ISystemGroupWith<T>` 或 `ISystemGroupWithout<T>`，直接实现或通过接口继承都行，
+效果和特性一样：一个接口就能给每种 actor 类型各配一个分组。
+
+actor 模式再往前走一步：每种 actor 用一个类型，它同时是 actor 的键组件（建了索引，消息能找到自己的 actor）、actor 的系统分组，
+并通过接口带上分组的过滤：
+
+```csharp
+public struct In<TActor> : IComponent;             // 某一种 actor 的标签
+
+public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
+    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IIndexed 要求 IEquatable
+
+// 键组件、索引键、系统分组都是这一个类型：类型上的 [LookupKey] 让整个值作为键，
+// 生成器显式实现 Key，所以 record 的 ToString() 不会打印它。
+[LookupKey]
+public readonly partial record struct Shop(long Id) : IActor<Shop>;
+
+public record struct Stock(int Items) : IComponent;
+
+[EcsSystem, UpdateInGroup<Shop>]
+public ref struct RestockSystem
+{
+    [ForEach]                                       // 只有带 In<Shop> 标签的实体
+    static void Restock(ref Stock stock) => stock.Items = Math.Max(stock.Items, 10);
+}
+```
+
+```csharp
+world.AddSystem<RestockSystem>();
+world.CreateEntity(new Shop(7), new In<Shop>(), new Stock(0));
+world.Update<Shop>();                               // 商店的系统，只遍历商店 actor
+bool open = world.ShopIndex.TryFind(new Shop(7), out var shop);   // 消息找到它的 actor
+```
+
+完整程序见 [Actors 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)：两种 actor、
+用 [`entity.Run`](/zh/docs/guide/basics/queries#run-on-one-entity) 处理消息、激活和保存。
 
 ### `[UpdateInterval(N, Phase = P)]` [#update-interval]
 
@@ -247,157 +580,41 @@ public ref struct HungerSystem
 在系统之外，[`QueryFilter.Slice(index, of)`](/zh/docs/guide/basics/queries#filters) 给 `ForEach` 调用做同样的事；带
 `Slices = N` 的 [runner](#foreach-outside-systems)，入口在 World 之后接收要访问的分帧。
 
-### `[ForEach]` 方法 [#foreach-methods]
+### `MaxRows`：每次运行的行数预算 [#max-rows]
 
-`[ForEach]` 方法是 `[EcsSystem]` 的静态方法（不需要 `partial`）。参数决定它遍历什么：
-
-| 参数 | 含义 |
-| --- | --- |
-| `ref T` / `in T` / `ref readonly T`，`T : IComponent` | 1 到 9 个组件：`ref` 写，`in` 读 |
-| [`Mut<T>`](/zh/docs/guide/changes/change-tracking#set-if-changed)，`T : IComponent` | 方法只在部分行上写的组件：`Value` 读，`Write()` 和 `SetIfChanged(value)` 写，只有写过的行才打 tick |
-| `ref T` / `in T`，`T : ISingletonComponent` | World 的单例组件，每次遍历只解析一次；没添加时抛异常 |
-| `Entity` | 当前实体，用来做结构变更和查找 |
-| `World` | World 本身（创建实体、访问其他单例） |
-| [`Maybe<T>`](#maybe) | 实体可能没有的组件 |
-| [`ReadOnlyMaybe<T>`](#read-only-maybe) | 实体可能没有、只读的组件（带索引的组件也行） |
-| [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions)，`T : ISingletonComponent, IReduction<T>` | 对所有行求的一个总结果：每一块（单线程时是整遍）累加进自己的部分结果，合并后的结果替换单例 `T` |
-| [`Scratch<T>`](/zh/docs/guide/performance/threading#scratch) | 方法在当前线程上的工作内存（列表、缓冲），在行之间保留；不增加读写 |
-| [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups)，`T : IComponent` | 只读地读取任意实体在这一遍之前的 `T`（`lookup[id]`、`Read`、`Has`；按键 `TryFind`、`Find`、`Count`）；系统算作读 `T`，并行也能用 |
-| `Span<T>` / `ReadOnlySpan<T>`、`EntitySpan` | [批处理方法](#batch-methods)：一次处理成段的行 |
-
-| 特性 | 含义 |
-| --- | --- |
-| `[ForEach]` | 对每个匹配的实体执行方法；`Parallel = true` 表示[多线程](#parallel-methods)（加上 `ChunkSize = n` 指定[一个线程每次领多少行](/zh/docs/guide/performance/threading#chunk-rows)），`Slices = N` 表示[每次运行只处理一部分行](#slices) |
-| `[With<T>]` | 实体必须有 `T`，`T` 不作为参数传入；可重复 |
-| `[Without<T>]` | 实体不能有 `T`；可重复 |
-| `[WithAny<T1, T2>]` | 实体至少要有方法上某个 `[WithAny<T1, T2>]` 的组件 |
-| `[Changed<T>]` | `T`（`ITracked`）在系统上次运行之后被写过（[变更追踪](/zh/docs/guide/changes/change-tracking)） |
-| `[Removed<T>]` | 实体在系统上次运行之后失去了 `T`（`ITracked`）（[移除检测](/zh/docs/guide/changes/change-tracking#removal-detection)） |
-| `[ChangedAny<T1, …, Tn>]` | 这些组件（2 到 9 个，`ITracked`）中至少一个在系统上次运行之后被写过（[任意一个](/zh/docs/guide/changes/change-tracking#changed-any)） |
-| `[RemovedAny<T1, …, Tn>]` | 实体在系统上次运行之后至少失去了其中一个组件 |
-
-`[ForEach]` 的属性：
-
-<TypeTable
-  type={{
-    Parallel: {
-      type: 'bool',
-      description: '把行切成块，多个线程同时领取（见下文的并行方法）。',
-      default: 'false',
-    },
-    ChunkSize: {
-      type: 'int',
-      description: '配合 Parallel：一个线程每次领多少行，向上取整到 64（OpenMP 的 schedule(dynamic, n)）；0 表示按行数决定。EECS054。',
-      default: '0',
-    },
-    Slices: {
-      type: 'int',
-      description: '每次运行访问约 1 / N 的行，每行每 N 次运行访问一次（见上文的分帧）。不能和变更过滤一起用：EECS035。',
-      default: '1',
-    },
-    Simd: {
-      type: 'SimdMode',
-      description: 'Auto：方法符合条件时生成向量循环（不符合时 EECS055 说明原因）。Require：不符合条件就报错（EECS056）。Off：一行一行地跑，不提示。',
-      default: 'SimdMode.Auto',
-    },
-  }}
-/>
-
-没有组件参数时，由第一个 `[With<T>]`（没有的话就是第一个 `[Changed<T>]`）指定要查询的组件：
-
-```csharp doccheck=expect-EECS030
-[EcsSystem]
-public ref struct CorpseCleanup
-{
-    [ForEach, With<Dead>]
-    static void Remove(Entity corpse) => corpse.Destroy();
-}
-```
-
-整个方法体只是一次结构变化、每一行都一样的方法，是一个 world 自己能跑得更快的循环：在 `OnUpdate` 方法里一次
-[批量调用](/zh/docs/guide/changes/bulk)，一次改完整张表（[EECS030](/zh/docs/guide/help/analyzer#eecs030) 会指出这一点）：
+有些工作太重，或者耗时忽长忽短，不能一个 tick 里把排队的请求全做完：加载已存档的实体、给实体存档、建造大型结构。
+`[ForEach(MaxRows = N)]` 让方法在系统每次运行时最多处理 `N` 行。运行开始时，按查询的访问顺序收集前 `N` 个匹配行，
+然后在遍历之外对它们逐个执行方法，所以方法里做什么都行，包括遍历里会被拒绝的 `LoadEntities`、`SaveEntities` 和任何结构变更。
+超出预算的行等下一次运行。
 
 ```csharp
+public record struct SpawnRequest(int Health) : IComponent;
+
 [EcsSystem]
-public ref struct CorpseCleanup
+public ref struct SpawnSystem
 {
-    static void OnUpdate(World world) => world.DestroyAll<Dead>();
+    // 每次更新最多生成 8 个；[Consume] 在处理完后销毁请求。
+    [ForEach(MaxRows = 8), Consume]
+    static void Spawn(in SpawnRequest request, World world) => world.CreateEntity(new Health(request.Health));
 }
 ```
-
-不带 `World`、`Entity` 参数（如果有）只用来读（`Id`、`IsAlive`、`Has`、`Get`、`Read`、`TryGet`、`TryGetRef`）的方法，
-不可能改变结构：它的 job 实现 `INoStructuralChanges`，遍历每张表时不做逐实体检查。
-可能改变结构的方法单独运行，每个实体在一次遍历里仍然最多被访问一次（见[结构变更](/zh/docs/guide/changes/structural-changes)）。
-
-只把 `Entity` 当身份用（`Id`、`Version`、`IsAlive`、`==` / `!=`、转换成 `EntityId`）的方法碰不到任何组件，`Entity` 不给系统增加读写：
-系统按其他参数调度，可以和别的系统排进同一个并行阶段。句柄的其他用法（`Has`、`Get`、别的调用、把 `Entity` 传出去）可能碰到任何组件，
-系统就单独运行（见[并行系统](/zh/docs/guide/performance/threading#parallel-systems)）。
-
-方法按声明顺序执行。一个系统的方法放在同一个文件里：partial 结构体分散在多个文件时，顺序只在每个文件内有效。
-
-#### 可选组件：`Maybe<T>` [#maybe]
-
-`Maybe<T>` 接收实体可能没有的组件：方法会访问所有拥有其他组件的实体，`HasValue` 告诉你这个实体有没有 `T`。通过 `Value`
-写入就算写 `T`（被追踪的组件会打 tick），只读则算读。
 
 ```csharp
-public record struct Shield(int Bonus) : IComponent;
-public record struct Stamina(int Value) : IComponent;
-
-[EcsSystem]
-public ref struct Regeneration
-{
-    [ForEach]
-    static void Regenerate(ref Stamina stamina, Maybe<Shield> shield)
-    {
-        stamina.Value += shield.HasValue ? 1 + shield.Value.Bonus : 1;
-        if (shield.HasValue && shield.Value.Bonus > 0) shield.Value.Bonus--;   // 体力恢复时护盾逐渐消耗
-    }
-}
+world.AddSystem<SpawnSystem>();
+for (int i = 0; i < 20; i++) world.CreateEntity(new SpawnRequest(10));
+world.Update();
+int waiting = world.Count<SpawnRequest>();         // 12：留给后面的更新
 ```
 
-可选部分很小时，它能省掉一个方法。最热的循环里，用 `[With<Shield>]` 和 `[Without<Shield>]` 拆成两个方法更快：每行不用再判断
-（数字见下文）。不改变结构的方法每段行只找一次可选列；可能改变结构的方法则按实体逐个查找。
+- **方法不记得上次处理到哪。** 每次运行都从第一个匹配行开始，所以处理过的实体必须不再匹配：销毁它（`[Consume]`）、移除请求组件或打上标签。
+- 收集到的行，如果被前面某一行的方法销毁了，或者改得不再匹配，就跳过。
+- 方法拿到的是这一行组件的副本；`ref` 组件之后写回，即使方法把实体挪到了别的表（实体失去该组件除外）。
+- 它按实体、单线程执行：不能和 `Parallel`、`Slices`、span、`[Changed<T>]` 或 `[Removed<T>]`、`Mut<T>`、`Maybe<T>`、视图、瓦片、
+  `Scratch<T>`、`[Neighbor]` 一起用（[EECS118](/zh/docs/guide/help/analyzer#eecs118)）。
+- 在 `OnUpdate` 里用 [`CollectIds`](/zh/docs/guide/basics/queries#collect-ids) 手写同样的循环会报
+  [EECS119](/zh/docs/guide/help/analyzer#eecs119)，带代码修复。
 
-#### 只读：`ReadOnlyMaybe<T>` [#read-only-maybe]
-
-`ReadOnlyMaybe<T>` 也是可选参数，只是 `Value` 返回 `ref readonly`：方法只读 `T`，编译器会把住这一点，被追踪的 `T` 永远不会被打 tick。
-[带索引的组件](/zh/docs/guide/data/indexes-and-relations#value-indexes)只能用它当可选参数：`Maybe<T>` 给出的 `ref` 可能背着索引改掉键
-（[EECS015](/zh/docs/guide/help/analyzer#eecs015)），改从 `Entity` 上读又是每行查一次（[EECS027](/zh/docs/guide/help/analyzer#eecs027)）。
-
-| 方法对一个有些实体没有的组件 | 用 |
-| --- | --- |
-| 在有它的实体上写它 | `Maybe<T>` |
-| 只读它 | `ReadOnlyMaybe<T>` |
-| 只读它，而且它带索引（`IIndexed<TKey>`、`IGroup`） | `ReadOnlyMaybe<T>`（`Maybe<T>` 会报 EECS015） |
-| 在最热的循环里、跑很多行 | 拆成 `[With<T>]` 和 `[Without<T>]` 两个方法：每行不用判断 |
-
-```csharp
-public partial record struct Guild([LookupKey] int Id, int Level) : IComponent;
-public record struct Morale(int Value) : IComponent;
-```
-
-```csharp tab="每行查找" doccheck=expect-EECS027,expect-EECS055
-[EcsSystem]
-public ref struct Rally
-{
-    [ForEach]
-    static void Raise(Entity member, ref Morale morale) =>
-        morale.Value += member.HasGuild ? 1 + member.Guild.Level : 1;   // 每一行都要查一遍实体
-}
-```
-
-```csharp tab="ReadOnlyMaybe<T>"
-[EcsSystem]
-public ref struct Rally
-{
-    [ForEach]
-    static void Raise(ref Morale morale, ReadOnlyMaybe<Guild> guild) =>
-        morale.Value += guild.HasValue ? 1 + guild.Value.Level : 1;
-}
-```
-
-查找方式和 `Maybe<T>` 一样，开销也一样：见[下文](#how-to-use-it-fast)的 `MaybeBenchmark` 表。`Maybe<T>` 可以隐式转换成 `ReadOnlyMaybe<T>`，所以只读的辅助方法接收只读版本，两种参数都能传进去。
+## 其他形式的方法 [#other-methods]
 
 ### `[Consume]`：遍历之后销毁事件 [#consume]
 
@@ -426,16 +643,14 @@ public ref struct Rally
 
 ```csharp
 public record struct Sale(int Price) : IComponent;                     // 一个事件实体
-public record struct Takings(long Gold) : ISingletonComponent;
+[Accumulate, Sum] public partial struct Takings : ISingletonComponent { public long Gold; }
 
-#pragma warning disable EECS086   // the hand-written total: the generated code below is for a plain ref singleton
 [EcsSystem]
 public ref struct BankSales
 {
     [ForEach, Consume]
-    static void Bank(in Sale sale, ref Takings takings) => takings.Gold += sale.Price;
+    static void Bank(in Sale sale, ref Reduce<Takings> takings) => takings.Value.Gold += sale.Price;
 }
-#pragma warning restore EECS086
 
 public record struct Heal(int Amount, EntityId Target) : IComponent;   // 一个事件实体
 
@@ -459,10 +674,12 @@ internal readonly struct __BankSales_SystemCode : ISystemCode
 {
     public static void Update(World world, SystemHandle system)
     {
-        var job0 = new __ForEach.BankJob0 { s1 = ref world.SingletonRef<Takings>().Value };
-        if (SystemCode.Measuring(world)) SystemCode.Visit(system, world.Count<Sale>());
-        world.ForEach<Sale, __ForEach.BankJob0>(ref job0);
-        world.DestroyAll<Sale>(); // [Consume]: the rows the pass visited
+        if (SystemCode.Measuring(world)) SystemCode.Visit(system, world.Count<Sale>(in __ForEach.BankFilter0));
+        var job0 = new __ForEach.BankJob0 { a1 = new Reduce<Takings> { Value = Takings.Identity } };
+        world.ForEachMasked<Sale, __ForEach.BankJob0>(ref job0, in __ForEach.BankFilter0);
+        ref var total = ref world.GetOrAddSingleton(Takings.Identity);   // [Accumulate]: the total, then this pass
+        total = Takings.Combine(total, job0.a1.Value);
+        world.DestroyAll<Sale>(in __ForEach.BankFilter0);                // [Consume]: the rows the pass visited
     }
 }
 
@@ -496,6 +713,72 @@ int pending = world.Count<Sale>();             // 0：两笔交易都被消费�
 `[Consume]` 的 [runner](#foreach-outside-systems) 通过入口方法以同样的方式消费。有 `[Consume]` 方法的系统独自运行，销毁实体的系统都得这样
 （[并行系统](/zh/docs/guide/performance/threading#parallel-systems)）。每条路径都以 `entity.Destroy()` 结尾的方法报
 [EECS084](/zh/docs/guide/help/analyzer#eecs084)，它的代码修复会改写成 `[Consume]`。
+
+### `[EntityMethod]`：只处理一个实体 [#entity-method]
+
+一个请求、发给 actor 的一条消息、客户端的一个命令，针对的都是一个实体。把这项工作写成标了 `[EntityMethod]` 的静态方法。它的参数可以是
+组件、单例组件、`Lookup<T>`、`Entity`、`World` 和你自己的值，生成器再加一个同名的入口方法：先传实体，再传那些值，返回方法有没有执行。
+
+```csharp
+public static class Combat
+{
+    [EntityMethod, Without<Dead>]
+    static void Strike(ref Health health, int damage) => health.Value -= damage;
+}
+```
+
+```csharp
+bool hit = Combat.Strike(unit, 30);                // false：已死亡、没有 Health，或实体已失效
+```
+
+这个方法不必写在系统里。结构变更后引用为什么仍然有效、用自己的 job 调用 `entity.Run`、过滤和开销：见
+[处理一个实体](/zh/docs/guide/basics/queries#run-on-one-entity)。按这种方式写的 actor：
+[Actors 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)。
+
+### `[View]`：带行为的一组组件 [#views]
+
+好几个方法常常一起用同样几个组件，并且遵守同样的规则（“伤害要减去护甲”）。`[View]` 是一个 `ref struct`，字段是一个实体各组件的引用，
+再带上使用它们的方法。`[ForEach]` 或 `[EntityMethod]` 方法按值接收它，访问拥有视图里全部组件的实体。不用往 World 里添加任何东西，
+也没有开销：生成的代码直接在这一行上构造视图。
+
+```csharp
+public record struct Armor(int Value) : IComponent;
+public record struct Blow(int Damage) : IComponent;
+
+[View]
+public ref struct Fighter
+{
+    public ref Health Health;                      // 写
+    public ref readonly Armor Armor;               // 读
+
+    public readonly bool Down => Health.Value <= 0;
+
+    public void Take(int damage) => Health = new Health(Health.Value - Math.Max(0, damage - Armor.Value));
+}
+
+[EcsSystem]
+public ref struct DamageSystem
+{
+    [ForEach]
+    static void Apply(Fighter fighter, in Blow blow) => fighter.Take(blow.Damage);
+}
+```
+
+在遍历之外，生成器写了 `entity.AsFighter()`（实体缺组件时抛异常）和 `entity.TryGetFighter(out var fighter)`：
+
+```csharp
+var knight = world.CreateEntity(new Health(20), new Armor(3));
+knight.AsFighter().Take(10);                       // 剩 13 点生命
+if (knight.TryGetFighter(out var found)) Console.WriteLine(found.Down);
+```
+
+- 字段是 `ref`（写）、`ref readonly`（读）或 `Mut<T>`（只给写过的行打 tick），public 或 internal，每个组件一个字段，最多九个
+  （[EECS098](/zh/docs/guide/help/analyzer#eecs098)）。调度和[变更追踪](/zh/docs/guide/changes/change-tracking)把它们当作方法自己的参数。
+- 一个方法里每个组件只取一次，要么通过视图，要么作为参数（[EECS099](/zh/docs/guide/help/analyzer#eecs099)）。
+- 视图的方法只碰自己的实体：接收 `World`、`Entity` 或 `Lookup<T>` 的方法会访问调度器看不到的数据
+  （[EECS100](/zh/docs/guide/help/analyzer#eecs100)）。这种工作放在系统里做。
+- 让生成器来构造视图；自己逐个字段填会报 [EECS101](/zh/docs/guide/help/analyzer#eecs101)。
+- 和任何组件引用一样，下一次挪动这一行的结构变更之后，视图里的引用就失效了。
 
 ### 批处理方法 [#batch-methods]
 
@@ -584,99 +867,6 @@ public ref struct RouteSystem
 `[ForEach]` 方法的组件都是普通数值时，生成器还会写出它的 SIMD 循环，结果逐位相同，不用开启什么。哪些方法符合条件、`SimdMode`、
 `FloatMode` 和生成器写出的代码，见[向量循环](/zh/docs/guide/performance/vector-loops)。
 
-### 系统分组 [#system-groups]
-
-`world.Update()` 运行默认分组。标了 `[UpdateInGroup<TGroup>]`（`TGroup` 是 `struct : ISystemGroup`）的系统，只有调用
-`world.Update<TGroup>()` 时才运行。分组用来区分节奏：服务器可以输入一到就处理，模拟则按固定 tick 跑。
-
-```csharp
-public struct InputGroup : ISystemGroup;
-
-[EcsSystem, UpdateInGroup<InputGroup>]
-public ref struct ApplyInputSystem
-{
-    [ForEach, With<Player>]
-    static void Apply(ref Velocity velocity)
-    {
-        velocity.X *= 0.9f;
-        velocity.Y *= 0.9f;
-    }
-}
-```
-
-```csharp
-world.AddSystem<ApplyInputSystem>();
-world.Update<InputGroup>();   // 输入到达时
-world.Update();               // 固定 tick：默认分组
-long inputs = world.UpdateCount<InputGroup>();   // 到目前为止 Update<InputGroup>() 的次数
-```
-
-顺序、`[UpdateInterval]` 和 `Enabled` 都在各自分组内生效。更新一个没有系统的分组什么也不做。
-`world.UpdateCount<TGroup>()` 统计一个分组的更新次数（包括正在进行的这一次），就像 `DefaultUpdateCount` 统计默认分组：分组里各系统的
-`UpdateInterval` 就按这个次数算，所以工具或测试能知道下一次更新哪些系统会跑。O(1)；从没加过系统的分组是 0。
-
-#### 分组过滤 [#group-filters]
-
-写在分组结构体上的 `[With<T>]`、`[Without<T>]`、`[WithAny<T1, T2>]` 会加到分组里所有系统的每个 `[ForEach]` 方法上：整组系统都能排除
-被冻结或未激活的实体，不用在每个方法上重复写。分组的 `[WithAny<T1, T2>]` 并入方法自己的 `WithAny` 集合，放宽的是“至少有一个”
-这个条件：分组写 `[WithAny<A, B>]`、方法写 `[WithAny<C, D>]`，选出的是 `A`、`B`、`C`、`D` 至少有一个的实体。系统在 `OnUpdate` 方法里自己做的查询不受影响；
-[`[ForEach]`](#foreach-outside-systems) runner 不属于任何分组，分组过滤也管不到它。过滤特性写在不是分组的结构体上会编译报错
-（[EECS023](/zh/docs/guide/help/analyzer#eecs023)）。
-
-```csharp
-[Without<Frozen>]
-public struct Gameplay : ISystemGroup;              // 分组里的方法都看不到被冻结的实体
-
-[EcsSystem, UpdateInGroup<Gameplay>]
-public ref struct MoveSystem
-{
-    [ForEach]
-    static void Move(ref Position p, in Velocity v)
-    {
-        p.X += v.X;
-        p.Y += v.Y;
-    }
-}
-```
-
-用泛型接口描述的分组没法用特性写出过滤条件：C# 不允许类型参数做特性的类型实参（在 `IActor<TActor>` 上写
-`[With<In<TActor>>]` 会报 CS8968）。这时让分组实现 `ISystemGroupWith<T>` 或 `ISystemGroupWithout<T>`，直接实现或通过接口继承都行，
-效果和特性一样：一个接口就能给每种 actor 类型各配一个分组。
-
-actor 模式再往前走一步：每种 actor 用一个类型，它同时是 actor 的键组件（建了索引，消息能找到自己的 actor）、actor 的系统分组，
-并通过接口带上分组的过滤：
-
-```csharp
-public struct In<TActor> : IComponent;             // 某一种 actor 的标签
-
-public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
-    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IIndexed 要求 IEquatable
-
-// 键组件、索引键、系统分组都是这一个类型：类型上的 [LookupKey] 让整个值作为键，
-// 生成器显式实现 Key，所以 record 的 ToString() 不会打印它。
-[LookupKey]
-public readonly partial record struct Shop(long Id) : IActor<Shop>;
-
-public record struct Stock(int Items) : IComponent;
-
-[EcsSystem, UpdateInGroup<Shop>]
-public ref struct RestockSystem
-{
-    [ForEach]                                       // 只有带 In<Shop> 标签的实体
-    static void Restock(ref Stock stock) => stock.Items = Math.Max(stock.Items, 10);
-}
-```
-
-```csharp
-world.AddSystem<RestockSystem>();
-world.CreateEntity(new Shop(7), new In<Shop>(), new Stock(0));
-world.Update<Shop>();                               // 商店的系统，只遍历商店 actor
-bool open = world.ShopIndex.TryFind(new Shop(7), out var shop);   // 消息找到它的 actor
-```
-
-完整程序见 [Actors 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)：两种 actor、
-用 [`entity.Run`](/zh/docs/guide/basics/queries#run-on-one-entity) 处理消息、激活和保存。
-
 ### 泛型系统 [#generic-systems]
 
 系统可以是泛型的。每个封闭类型都是一个独立的系统，有自己生成的 job 和访问集合，所以 `CountOf<Position>` 和 `CountOf<Health>`
@@ -750,6 +940,8 @@ Census.CountAlive<Health>(world, ref alive);      // 泛型 runner：先写类�
 - 入口不能和类型里已有的方法冲突（[EECS021](/zh/docs/guide/help/analyzer#eecs021)），局部函数也不能当 runner（[EECS024](/zh/docs/guide/help/analyzer#eecs024)）。
 - 和其他结构变更代码一样，要在 World 的所有者线程上调用。
 
+## 观察系统 [#watching]
+
 ### 统计系统耗时 [#measuring-systems]
 
 开启 `WorldOptions.MeasureSystems` 后，系统的每次运行（`OnUpdate` 方法加它的 `[ForEach]` 方法）都会被统计：`system.Stats` 里有 `Runs`、
@@ -766,11 +958,15 @@ var stats = burn.Stats;
 Console.WriteLine($"burn: {stats.LastTime.TotalMicroseconds} μs, average {stats.AverageTime.TotalMicroseconds} μs over {stats.Runs} runs");
 ```
 
+进程启动后头几秒里测到的时间，描述的是未优化的代码：.NET 先快速编译每个方法，等它运行过一定次数、并且一小段时间内没有新方法被编译时，
+再做一次完整优化（分层编译）。预热之后再读 `Stats`。寿命很短的进程（工具、测试）可以把运行时选项
+`System.Runtime.TieredCompilation.CallCountingDelayMs` 设成 `0`。
+
 ### 错误处理 [#errors]
 
 默认情况下，系统抛出的异常会从 `Update()` 传出去（`OnDestroy` 的异常从 `Dispose()` 传出）。设置
 `SystemErrors = SystemErrorPolicy.Disable` 后，出错的系统会被停用，异常保存在它的句柄的 `Error` 里，这次更新接着跑下一个系统。
-失败也是数据：在两次更新之间读取。把 `Enabled` 设回 `true` 会清掉 `Error` 并重试。失败的系统仍算运行过：它的 `LastRunTick`
+失败也是数据：在两次更新之间读取。两个系统[共用一遍遍历](#fusion)时，只停用方法抛异常的那个系统；另一个在已经走过的行上做过的事保留。把 `Enabled` 设回 `true` 会清掉 `Error` 并重试。失败的系统仍算运行过：它的 `LastRunTick`
 照常前进，它的 `[Changed<T>]` 方法不会再访问失败那次之前写入的行。
 
 ```csharp
@@ -785,6 +981,56 @@ foreach (var system in guarded.Systems)                   // 健康检查，在�
 `Dispose()` 之后再调用 `Update()` 会抛 `ObjectDisposedException`。
 
 运行中的 World 还能告诉你什么（表、实体的组件、内存）：见[调试与诊断](/zh/docs/guide/production/diagnostics)。
+
+## 遍历融合：几个方法共用一遍遍历 [#fusion]
+
+访问同一批行的两个方法，会把这些行从内存里读两次。所以生成器把连续的 `[ForEach]` 方法合并成一遍遍历：每行只加载一次，各方法依次
+处理它，结果和分开跑一样。不需要调用任何东西。下面的 `[With<Position>]` 让两个方法访问同样的行：
+
+```csharp
+[EcsSystem]
+public ref struct FallSystem
+{
+    [ForEach, With<Position>]
+    static void Pull(ref Velocity velocity) => velocity.Y -= 0.5f;
+
+    [ForEach]
+    static void Advance(ref Position position, in Velocity velocity)
+    {
+        position.X += velocity.X;
+        position.Y += velocity.Y;
+    }
+}
+```
+
+如果合并后结果可能不同，或者根本没法生成，生成器就让两个方法分开跑：
+
+- 过滤不同（需要的组件、`[Without<T>]`、`[WithAny]`、变更过滤），或者 `Parallel`、`ChunkSize`、`Slices` 不同；
+- 其中一个可能做结构变更、接收 `World`、`EntitySpan` 或邻居瓦片、把 `Entity` 用于身份之外的事，或带 `[Consume]`、`MaxRows`；
+- 一个按另一个写的组件做变更过滤；
+- 一个通过 `Lookup<T>` 读另一个写的组件，用到另一个写的单例、`Reduce<T>` 或 `Emit<T>` 结果，或者两个用同一种 `Scratch<T>`；
+- 两个加起来超过九个组件。
+
+两个方法只差一点时，分析器会说明是什么让它们没合并（[EECS093](/zh/docs/guide/help/analyzer#eecs093)，一条建议）。
+`FusionMode` 用来表达你的要求：
+
+| `[ForEach(FusionMode = …)]` | 含义 |
+| --- | --- |
+| `Auto`（默认） | 合并后结果相同时就合并 |
+| `Require` | 必须和前一个方法共用遍历，否则编译错误（[EECS094](/zh/docs/guide/help/analyzer#eecs094)） |
+| `Off` | 从不合并：需要前一遍完全结束再开始下一遍时用 |
+
+行数多到装不进处理器缓存时，合并才划算。所以生成了向量循环或接收 span 的方法，运行时只在匹配行数达到 131,072 时才合并，除非其中两个写
+同一个组件；行数更少时各跑各的。逐行执行的方法和并行方法，任何行数都合并。
+
+**两个系统**也能共用一遍遍历。第二个系统必须紧接着第一个运行：用 `[UpdateAfter<T>]` / `[UpdateBefore<T>]` 指明这一对，或者它是同一个
+文件里紧接着声明的下一个系统。两者要在同一分组、`[UpdateInterval]` 相同、不是泛型、没有 `OnUpdate` 方法、各自是单线程的一遍、没有
+`Slices` 和变更过滤，第二个系统不写 `Mut<T>` 或 `ref` `Maybe<T>`，它们的方法还要满足上面的规则。只有两个系统在这次更新里都运行、在单线程上
+（没开 `WorldOptions.ParallelSystems`）、并且没开 `MeasureSystems`（它给每个系统单独计时）时才合并。两个系统的合并也要达到 131,072 行，
+除非它们写同一个组件，逐行执行的方法也一样。每个系统仍然有自己的句柄、运行次数和错误。
+
+想知道哪些被合并了，打印 `world.DescribeSchedule()`：方法的循环说明末尾是 `one walk with …`；`SystemInfo.FusedWith` 给出和这个系统
+共用遍历的下一个系统。
 
 ## 完整例子 [#full-example]
 
@@ -893,10 +1139,11 @@ run order: MoveSystem
 
 | 别这样 | 这样做 | 原因 |
 | --- | --- | --- |
+| 访问同样的行、只差一个过滤条件的两个方法 | 给它们相同的过滤 | 它们[共用一遍遍历](#fusion)，每行只加载一次 |
 | 只读的组件写成 `ref` | 改成 `in`（[EECS025](/zh/docs/guide/help/analyzer#eecs025)） | 系统能共享并行阶段；被追踪的组件不会被打 tick |
 | 方法用不到却带了 `Entity` 或 `World` 参数 | 去掉（[EECS026](/zh/docs/guide/help/analyzer#eecs026)） | job 跳过结构变更簿记，还能并行 |
 | 热点方法里一个组件装了 4 个以上的数，或两种数值类型 | 拆成每个 1 到 4 个同类型字段的组件 | 方法得到[向量循环](/zh/docs/guide/performance/vector-loops) |
-| 向量循环覆盖不到的数据（混合的 lane 类型、查找表） | 用 `Vector<T>` 的批处理方法 | 对整段行做 SIMD |
+| 向量循环覆盖不到的数据（混合的通道类型、查找表） | 用 `Vector<T>` 的批处理方法 | 对整段行做 SIMD |
 | 最热的循环里用 `Maybe<T>` | 用 `[With<T>]` / `[Without<T>]` 拆成两个方法 | 每行不用判断存在位 |
 | 很轻的计算也 `Parallel = true` | 普通 `[ForEach]` | 分发的开销比省下的多 |
 | 只有几百行重活的 `Parallel = true`，默认只成一块 | [`ChunkSize = 64`](/zh/docs/guide/performance/threading#chunk-rows) | 每个线程都领块，而不是一个线程包圆 |
@@ -930,6 +1177,16 @@ run order: MoveSystem
 
 ## 开销 [#what-it-costs]
 
+| 操作 | 复杂度 | 是否分配 |
+| --- | --- | --- |
+| `world.Update()` | O(系统数 + 方法访问的行数) | 预热后不分配 |
+| `AddSystem<T>()`、`RemoveSystem<T>()` | 冷路径：给分组里的系统排序 | 是 |
+| `System<T>()`、`HasSystem<T>()`、`TryGetSystem<T>()` | O(1) | 否 |
+| `[ForEach(Slices = N)]`，每次运行 | O(行数 / N) | 否 |
+| `[ForEach(MaxRows = N)]`，每次运行 | O(匹配的表 + N)，加上方法自己的工作 | 预热后不分配 |
+| `[Consume]`，遍历之后 | O(匹配的表 + 访问的行)：一次批量销毁；方法做结构变更时逐行销毁 | 预热后不分配 |
+| 调用 `[EntityMethod]` | O(1) | 否 |
+
 - **`[ForEach]` 方法**是一个结构体 job，JIT 把它内联进行循环：没有委托，不分配内存。
 - **每个系统每次更新：** 所在程序集的系统集合直接调用一次（一个 `switch` 分支，没有虚调用），一次 `OnUpdate` 调用，每个生成的 job
   一次调用；job 的遍历直接读按 job 类型保存的查询，不比较过滤条件。
@@ -946,11 +1203,18 @@ run order: MoveSystem
 - **`[UpdateInterval]`** 只在添加系统时读一次；每次更新对每个系统判断一次计数。
 - **`[Consume]`** 的开销就是销毁本身：不做结构变更的方法每次遍历一次 `DestroyAll`，否则每行一次 `Destroy`。它所在的系统独自运行。
 - **生成的代码**由模块初始化器注册，每个程序集一个系统集合：系统不需要 `partial`、不需要注册调用，也不用反射或运行时生成代码。
+- **视图**和**合并的遍历**在编译期就写好了：没有对象，也没有逐行的调用。
 
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
 | --- | --- | --- |
+| 逐行累加进 `ref` 单例 | 不能并行，也没有向量循环 | [EECS086](/zh/docs/guide/help/analyzer#eecs086)：改用 `ref Reduce<T>` |
+| 方法名很像钩子（`Update`、`Init`） | 没有任何东西调用它 | [EECS090](/zh/docs/guide/help/analyzer#eecs090)（带代码修复） |
+| 不合法的 `[View]` | 没有方法能接收它 | [EECS098](/zh/docs/guide/help/analyzer#eecs098) 到 [EECS101](/zh/docs/guide/help/analyzer#eecs101) |
+| `MaxRows` 却不销毁也不改掉处理过的行 | 每次运行都处理同样那几行 | 代码评审 |
+| `MaxRows` 配 `Parallel`、`Slices`、span、视图或变更过滤 | 编译错误 | [EECS118](/zh/docs/guide/help/analyzer#eecs118) |
+| 不能合并的方法上写 `FusionMode.Require` | 编译错误 | [EECS094](/zh/docs/guide/help/analyzer#eecs094) |
 | `[EcsSystem]` 标在 class 或普通 struct 上 | 不会为它生成代码 | [EECS074](/zh/docs/guide/help/analyzer#eecs074)（带代码修复）：改成 `ref struct` |
 | 系统里有实例成员 | World 从不创建系统：这个成员永远访问不到 | [EECS075](/zh/docs/guide/help/analyzer#eecs075)（带代码修复）：改成 `static` |
 | 钩子的参数不是 `World` / `SystemHandle`，或同一种钩子写了两个 | 没人会调用它 | [EECS076](/zh/docs/guide/help/analyzer#eecs076) |
@@ -986,6 +1250,15 @@ run order: MoveSystem
 | 要回放或对端要比较的状态用了 `FloatMode.Fast` | 不同机器之间末几位不同 | 代码审查：保持 `FloatMode.Exact`（[浮点结果](/zh/docs/guide/performance/vector-loops#float-mode)） |
 | `[ForEach]` 方法每条路径最后都 `entity.Destroy()` | 每行销毁一次，而不是每张表一次 | [EECS084](/zh/docs/guide/help/analyzer#eecs084)（带代码修复）：`[Consume]` |
 | `[Consume]` 没有配 `[ForEach]`，或配了 `Slices` | 编译错误：销毁一个分帧会挪动其他分帧的行，事件可能要等很多次运行 | [EECS085](/zh/docs/guide/help/analyzer#eecs085) |
+
+## 最佳实践 [#best-practices]
+
+- 一个系统一件事，一个 `[ForEach]` 方法一个步骤；系统按它的工作命名（`DeathSystem`）。
+- 状态放在组件和单例组件里。系统的静态字段只放常量和过滤条件。
+- 只读的用 `in`；只有用到 `Entity`、`World` 的方法才接收它们。
+- 事件做成实体、用 `[Consume]` 处理，一遍遍历的结果写成 `Reduce<T>` 或 `Emit<T>` 记录，不要让一个系统去调用另一个。
+- [对战服务器](/zh/docs/example)把这些规则放进了一个程序，
+  [samples](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples) 里还有更小的。
 
 ## 相关页面 [#related]
 
