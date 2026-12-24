@@ -24,7 +24,7 @@ Read them in this order, from the simplest to the largest. "Builds on" names wha
 | 2 | [SaveLoad](/en/docs/samples/save-load) | `Save` / `Load` of a world, `SaveEntities` / `LoadEntities` of a group, `MoveEntities` between worlds | 1 |
 | 3 | [GameLoop](/en/docs/samples/game-loop) | a fixed-tick server: input from another thread as data, system groups, an index of clients, prefabs, change-tracked replication | 1 |
 | 4 | [HotReload](/en/docs/samples/hot-reload) | systems and components in a collectible plugin: unload, reload, keep the world's data | 2 |
-| 5 | [MultiWorld](/en/docs/samples/multi-world) | one world per thread, ghost rows at the borders, entities moved between worlds, no locks | 2 |
+| 5 | [MultiWorld](/en/docs/samples/multi-world) | one world per thread, ghost rows at the borders, `MoveEntities` for the units that cross, no locks | 2 |
 | 6 | [Actors](/en/docs/samples/actors) | actors as entities: a key component, an index and a system group per kind, messages as `[EntityMethod]` methods | 2, 3 |
 | 7 | [Godot](/en/docs/samples/godot) | a Godot 4 .NET project: the scene's root node owns the world, steps it and draws the entities | 1 |
 | 8 | [VoxelServer](/en/docs/samples/voxel-server) | a Minecraft-style server at 20 ticks a second: chunks saved and loaded back, water and the players' scent as SIMD grid steps, areas of interest, zombies, replication, saves, the map as two worlds with ghosts at the border | 2, 3, 4, 5 |
