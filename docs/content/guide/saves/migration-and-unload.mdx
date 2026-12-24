@@ -263,6 +263,7 @@ using Nino.Core;
 
 public record struct SaveRequest(EntityId Player) : IComponent;
 
+[NotSaved]                       // runtime only: no save holds a writer
 public struct Outbox : ISingletonComponent
 {
     public NinoArrayBufferWriter Bytes;

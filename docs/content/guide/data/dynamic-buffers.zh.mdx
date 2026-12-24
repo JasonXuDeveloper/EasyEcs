@@ -343,8 +343,8 @@ server.CreateEntities(loaded, new DynamicBuffer<Block>(), new Chunk());
 foreach (var chunk in loaded) chunk.WriteBlock().SetCount(ChunkBlocks);   // 每个都拿一个预留的列表
 ```
 
-- **网格分片的格子** 不需要写 `MaxPooledLength`：方法接收的每个 `Tile<TCell, TTile>`（见[网格](/zh/docs/guide/performance/grids)），
-  生成器会把 `DynamicBuffer<TCell>.MaxPooledLength` 提到一个分片的格子数。
+- **网格分帧的格子** 不需要写 `MaxPooledLength`：方法接收的每个 `Tile<TCell, TTile>`（见[网格](/zh/docs/guide/performance/grids)），
+  生成器会把 `DynamicBuffer<TCell>.MaxPooledLength` 提到一个分帧的格子数。
 - **预留数量是准确的**（`FillPool` 和 `ReserveBuffers`）：池里额外放了每个线程可能自己留着的 64 个列表，并行遍历不会把它用空。
   你留着的[快照](/zh/docs/guide/saves/snapshots)会持有捕获时的列表，之后被写的行要从池里拿新的：捕获之后再调用一次
   `FillPool` 或 `ReserveBuffers`。
