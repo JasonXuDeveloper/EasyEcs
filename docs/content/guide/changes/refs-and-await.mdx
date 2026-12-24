@@ -25,6 +25,17 @@ re-acquire the data through the `Entity` handle, which tells you whether the ent
 
 ## How to use it [#how-to-use-it]
 
+### Which to use [#which-form]
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Change a component of an entity you hold | a `ref` from the generated property or `Get<T>()` | A copy changes nothing |
+| Read a tracked component | `Read<T>()` or the property | A `ref` counts as a write |
+| Read one that may be missing | `TryGetRef<T>(out found)` | `Has` then `Get` looks up twice |
+| Keep an entity for later | an `Entity` or `EntityId` | A `ref` expires at the next structural change |
+| Change the world after an `await` | hand data to the owner thread | Only the owner thread may touch the world |
+| Keep a singleton at hand | [`SingletonRef<T>`](#singletons) | Looking it up each time costs a lookup |
+
 ### Copies and refs [#copies-and-refs]
 
 ```csharp tab="Copy" doccheck=expect-EECS038
@@ -44,7 +55,9 @@ A `ref` into a table is valid only until the next structural change, of any enti
 
 - an entity's row is copied to another table when it gains a component its table has no column for;
 - the last row of a table fills the row of an entity that left it;
-- a full table is reallocated when it grows.
+- a full table is reallocated when it grows;
+- a sort of an [ordered table](/en/docs/guide/basics/queries#clusters) moves rows. A sort declared with `[OrderBy]` runs
+  at the start of an update, so refs and row positions taken before that update are not valid in it.
 
 An old `ref` then silently points at a stale copy or at another entity's data. Which change moves which row is an
 implementation detail, and the change may come from your code or from another system, so treat every structural
@@ -350,6 +363,12 @@ singleton accesses (`MicroBenchmarks`):
 | An `Entity` stored in a component | A managed column | [EECS017](/en/docs/guide/help/analyzer#eecs017) (warning) |
 | A `DynamicBuffer<T>` taken by value | Writes go to a shared list, unstamped | [EECS012](/en/docs/guide/help/analyzer#eecs012) |
 | Touching the world after an `await` that resumed on the thread pool | Races with the owner thread | Code review: hand the result over as data. [EECS014](/en/docs/guide/help/analyzer#eecs014) catches only structural changes in a delegate handed to another thread (`Task.Run`, `Parallel.*`), not value writes or code after an `await` |
+
+## Best practices [#best-practices]
+
+- Take a `ref`, use it, let it go: write first, change structure afterwards.
+- Across time, keep the `EntityId` and look the data up again with `TryGetEntity`.
+- Keep async work outside the world: it hands back data, and a system applies it.
 
 ## Related [#related]
 
