@@ -2190,8 +2190,10 @@ numbers are written once about the final code).
             wait for the first release: check them before the page goes live. Later: `api`, `glossary` (pair method, ordered
             table, cluster, cutoff, host system), `cheat-sheet`, `features`, README, changelog, roadmap and the public skill
             name pair methods, `[OrderBy]` and interop; `getting-started` links `choose`; records for ordering and interop.
-      - [ ] Running since 2026-12-24: **W3** (`docs-systems`: systems, high-performance, vector-loops, grids,
-            settling-steps); then `choose` links settling-steps, vector-loops links pairs.
+      - [x] **W3** (systems, high-performance, vector-loops, grids, settling-steps) merged 2026-12-24, `choose` split
+            into a cell method and a step; `lint:coverage` names none and is part of `bun run check`. Later:
+            `SimdMode`'s XML doc is wrong about conditional structural changes; `samples/voxel-server#simd` is stale; a
+            record for the halo exchange having no interior / ring overlap.
       - [ ] After `voxel-regions`: the API reference regenerated (`ApiDocs`: 13 Chinese entries missing or older than
             the English on 2026-12-24; new pages `componentrun`, `iforeachrun`, `ilayer`, `layer`).
       - [ ] W6, W7 and the rest after step 2.
@@ -2201,7 +2203,8 @@ numbers are written once about the final code).
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
       recorded where the file says.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
-      bench.json), README numbers, `verify`, master; then the owner deletes `research-copy-asm` and every finished
+      bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
+      once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
       branch. The owner cuts the release.
 
 ## Done this round (for the record)
