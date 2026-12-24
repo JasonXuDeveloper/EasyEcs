@@ -323,8 +323,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         using (world.Structural())
                         {
                             ref var meta = ref world.Live(new Entity(world, id, version));
-                            {{(n == 1 ? "world.RemoveBit<T1>(ref meta);"
-                                : $"world.RemoveBits(ref meta, [{List(n, i => $"ComponentType<T{i}>.Bit")}]);")}}
+                {{(n == 1 ? "            world.RemoveBit<T1>(ref meta);" : TakeRows(n))}}
                         }
                     }
 
@@ -1176,13 +1175,31 @@ public sealed class ArityGenerator : IIncrementalGenerator
             """;
     }
 
-    /// <summary>The body of SetCore for several components: one move adds every bit, then each value is written.</summary>
+    /// <summary>
+    /// The body of RemoveCore for several components: the row is found once, and passes are told once. The table is not
+    /// remembered (<c>OwnTableOf</c>): entities of many tables in turn would pay a GC write barrier each.
+    /// </summary>
+    private static string TakeRows(int n) =>
+        "            var map = world.ByBitOf(meta);\n" +
+        "            var table = world.NearTableOf(meta);\n" +
+        "            int slot = meta.Slot;\n" +
+        "            bool removed = world.Take<T1>(map, table, slot);\n" +
+        string.Join("\n", Enumerable.Range(2, n - 1).Select(i => $"            removed |= world.Take<T{i}>(map, table, slot);")) + "\n" +
+        "            world.Taken(ref meta, table, removed);";
+
+    /// <summary>
+    /// The body of SetCore for several components: a table with every column (the common Set) gets each value through its
+    /// column entry; else one move adds every bit, then each value is written.
+    /// </summary>
     private static string SetRows(int n, string signature) =>
         Lines(n, i => $"            world.Claim(id, in c{i});") + "\n" +
         Lines(n, i => $"            ushort b{i} = ComponentType<T{i}>.Bit;") + "\n" +
-        $"            var table = world.AddBits(ref meta, id, [{List(n, i => $"b{i}")}], {signature});\n" +
-        Lines(n, i => $"            Unsafe.Add(ref table.Base<T{i}>(b{i}), meta.Slot) = c{i};") + "\n" +
-        Lines(n, i => $"            world.StampRow<T{i}>(in meta);") + "\n" +
+        "            var map = world.ByBitOf(meta);\n" +
+        $"            if ({string.Join(" && ", Enumerable.Range(1, n).Select(i => $"World.HasColumn(map, b{i})"))})\n            {{\n" +
+        Lines(n, i => $"                world.Give(map, in meta, in c{i});") + "\n            }\n            else\n            {\n" +
+        $"                var table = world.AddBits(ref meta, id, [{List(n, i => $"b{i}")}], {signature});\n" +
+        Lines(n, i => $"                Unsafe.Add(ref table.Base<T{i}>(b{i}), meta.Slot) = c{i};") + "\n" +
+        Lines(n, i => $"                world.StampRow<T{i}>(in meta);") + "\n            }\n" +
         Lines(n, i => $"            world.Written(id, version, in c{i});");
 
     /// <summary>Stamp row <paramref name="row"/> of every component the job writes (only tracked ones emit code).</summary>
