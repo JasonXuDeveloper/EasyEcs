@@ -189,6 +189,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D178](#d178-entry-point-namespace) | A generated entry point is found through its owner's namespace |
 | [D179](#d179-kept-scratch) | Sorts and cluster searches keep their scratch |
 | [D180](#d180-benchmark-job) | The benchmark job keeps its warm-up and two processes |
+| [D181](#d181-numbers-from-ci) | The site's benchmark numbers come from CI, for one runtime |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -2399,40 +2400,37 @@ binding the body or throwing.
 
 ## D97. Rules for code that does by hand what a parameter does per chunk [#d97-hand-written-parameters]
 
-**Decision.** Three rules point a `[ForEach]` method to the parameter that does its work per chunk of rows. None of
-them has a code fix.
-- **EECS086** (a suggestion) reports a `ref` singleton accumulated row by row, when system code also resets it each
-  update. The parameter is `ref Reduce<T>`.
-- **EECS087** (a warning) reports a `World` parameter used only to find other entities and read components the method
-  does not write. The parameter is `Lookup<T>`.
-- **EECS089** (a suggestion) reports records added one by one to a list that a `ref` singleton holds. The parameter
-  is `Emit<T>`.
+**Decision.** Three rules point a `[ForEach]` method to the parameter that does its work per chunk of rows. All three
+are warnings.
+- **EECS086** reports a `ref` singleton accumulated row by row. For a singleton that system code resets each update the
+  parameter is `ref Reduce<T>`; for a total nothing resets it is `Reduce<T>` with the singleton declared
+  `[Accumulate]`, and a code fix writes that where the singleton already reduces.
+- **EECS087** reports a `World` parameter used only to find other entities and read components the method does not
+  write. The parameter is `Lookup<T>`.
+- **EECS089** reports records added one by one to a list that a `ref` singleton holds. The parameter is `Emit<T>`.
 
 **Why.**
 - **The hand-written forms keep a method on one thread.** A `ref` singleton races in a parallel pass
   ([EECS010](/en/docs/guide/help/analyzer#eecs010)). A `World` parameter makes the system run alone in its stage. And
   [D69](#d69-reductions), [D75](#d75-lookup) and [D78](#d78-emit) measured the parameters against those forms. The
-  rules make the faster form the one users meet.
-- **EECS086 waits for a reset.** A first version reported every accumulation. In the docs it fired on 16 examples, and
-  each was a running total: a score, deaths so far, rows sent. A reduction replaces its singleton with one pass's
-  result, so for a running total it is not the same code. A singleton that a system resets each update (a whole
-  assignment, a constant given to a field, `AddSingleton`, `RemoveSingleton`, `SetX`, `RemoveX`, outside `OnCreate`
-  and `OnDestroy` methods) does hold one pass's result. The reset can be in any file, so the rule reports at the end of the
-  compilation, and the message names the reset that the reduction makes redundant.
-- **EECS087 is a warning.** The cost is the whole system's, a stage of its own, and the fix is one parameter per
-  component. EECS086 and EECS089 change two places (the reset, the readers of the list), so they stay suggestions.
-- **No code fix.** For EECS086 the reset has to go too. For EECS087 the reads (`Read<T>()`, `entity.X`, `Has<T>()`)
-  do not map one for one onto `lookup[id]`, `Read(id)` and `Has(id)`. For EECS089 the readers of the list read
-  `Emitted<T>` instead.
+  rules make the faster form the one users meet, and they are warnings for it, as are EECS109 (records walked and
+  cleared by hand) and EECS055's reason for a `bool`.
+- **EECS086 says which form.** A reduction replaces its singleton with one pass's result, so for a running total it is
+  not the same code. A singleton that a system resets each update (a whole assignment, a constant given to a field,
+  `AddSingleton`, `RemoveSingleton`, `SetX`, `RemoveX`, outside `OnCreate` and `OnDestroy` methods) holds one pass's
+  result; one that nothing resets is a total. The reset can be in any file, so the rule reports at the end of the
+  compilation.
+- **Few code fixes.** For a reset singleton the reset has to go too. For EECS087 the reads (`Read<T>()`, `entity.X`,
+  `Has<T>()`) do not map one for one onto `lookup[id]`, `Read(id)` and `Has(id)`. For EECS089 the readers of the list
+  read `Emitted<T>` instead.
 - **One mistake, one diagnostic** ([D60](#d60-one-diagnostic-per-mistake)). EECS055 leaves a method that accumulates
   into a singleton to EECS086, and EECS033 leaves a read that EECS087 reports.
 
 **Considered.**
-- **Reporting running totals too, with the advice to reduce into a second singleton.** That gives two singletons and
-  a system that adds one to the other for every counter, against one `ref` that a sequential method writes in a
-  register. It was dropped.
+- **Advising a second singleton to reduce into, for running totals.** That gives two singletons and a system that adds
+  one to the other for every counter; `[Accumulate]` does the addition itself.
 - **A rule for a hand-written `Scratch<T>`** (a `new List<T>` per row). EECS028 already reports the allocation, and
-  its message now names the `Scratch<T>` parameter, so no separate rule was added.
+  its message names the `Scratch<T>` parameter, so no separate rule was added. 
 
 ## D98. EECS088: one stream per draw, checked in pass code only [#d98-random-streams]
 
@@ -4064,6 +4062,7 @@ The guide pages follow the same idea, as real folders with 301 redirects from th
 | `ISystemGroupWithAny` | Nothing needed it. |
 | A `Scan<T>` parameter (prefix sums) | Nothing computes a running total over rows; `Emit<T>` already compacts rows in order. |
 | An `Element<T>` parameter for buffers | A loop over the buffer says the same and becomes the same vector loop ([D132](#d132-element-loops)). |
+| A countdown timer as a generated form | A deadline stored once and read every tick (`clock.Tick < cooldown.Until`) writes no row per tick. |
 
 **Why.** Inference is added where it changes nothing but the speed. Where it would change cost, timing or meaning, the
 declaration stays, and a rule points to it.
@@ -4699,3 +4698,16 @@ compiling, which one process hides.
 
 **Considered.** 3 warm-ups with 150 ms iterations as the default (244 s against 375 s, for the drift above); one process
 for the generator benchmark (642 s against about 1,190 s, not adopted).
+
+## D181. The site's benchmark numbers come from CI, for one runtime [#d181-numbers-from-ci]
+
+**Decision.** `bench.json`, which every table, chart and headline on the site reads, is filled from a run of the
+`Benchmarks` workflow on a hosted runner (`tools/perf/sync-ci.sh`), and each table names the machine of its run. A
+machine of our own decides whether a change is kept; its numbers are not published. The site shows .NET 10 only.
+
+**Why.** A published number should come from a run anyone can repeat from the repository. With one target
+([D15](#d15-net-10-only)) and .NET 11 measured level with .NET 10, a second column would repeat the first.
+
+**Considered.** The machine that makes the decisions (nobody else can rerun it); both runtimes side by side (chosen
+while the package had both targets, dropped with the second target). Hosted runners are shared machines, so a moved
+number is checked before it is committed.
