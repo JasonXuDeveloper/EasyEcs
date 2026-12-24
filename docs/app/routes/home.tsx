@@ -168,8 +168,8 @@ function speedup(
 const speed = {
   simd: speedup(
     'OperationBenchmark',
-    'EasyEcs_Iterate2Simd',
     'EasyEcs_Iterate2',
+    'Friflo_Iterate2Simd',
     N100k,
   ),
   jobs: speedup('MicroBenchmarks', 'ForEachIterate', 'QueryIterate'),
@@ -465,9 +465,9 @@ const copy: Record<Locale, Copy> = {
     speed: [
       {
         title: 'SIMD over whole columns',
-        text: 'A batch [ForEach] hands you spans of a column, so Vector<T> math runs over contiguous rows.',
+        text: 'Write a [ForEach] method for one row; the generator writes it as a vector loop over contiguous rows.',
         metric: speed.simd,
-        note: 'two-component update, SIMD batch vs per entity',
+        note: "two-component update, your method vs Friflo's hand-written SIMD",
       },
       {
         title: 'Generated struct jobs',
@@ -725,9 +725,9 @@ const copy: Record<Locale, Copy> = {
     speed: [
       {
         title: '整列 SIMD',
-        text: '批量 [ForEach] 直接拿到一列组件的 Span，Vector<T> 运算在连续的行上跑。',
+        text: '按一行写一个 [ForEach] 方法，生成器把它写成在连续行上跑的向量循环。',
         metric: speed.simd,
-        note: '双组件更新，SIMD 批量对比逐实体',
+        note: '双组件更新，你写的方法对比 Friflo 手写的 SIMD',
       },
       {
         title: '生成的 struct job',

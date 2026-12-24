@@ -294,7 +294,7 @@ const llmsCopy: Record<Locale, { facts: string[]; optional: string[] }> = {
           ]
         : []),
       `Install: \`${installCommand}\` in a net10.0 project ([NuGet](${nugetUrl})); the package includes the source generator, the analyzer and its code fixes.`,
-      'Usage: components are structs implementing `IComponent` (empty structs are tags, `ISingletonComponent` for per-world state); a system is a class deriving from `EcsSystem` with `[ForEach]` methods; `world.AddSystem<T>()`, `world.CreateEntity(...)`, `world.Update()`.',
+      'Usage: components are structs implementing `IComponent` (empty structs are tags, `ISingletonComponent` for per-world state); a system is an `[EcsSystem]` `ref struct` of static `[ForEach]` methods, each written for one entity and compiled into a job, a vector loop where the method qualifies; `world.AddSystem<T>()`, `world.CreateEntity(...)`, `world.Update()`.',
       `Project layout: \`dotnet new install EasyEcs.Templates\` and \`dotnet new easyecs\` create a server with \`Components/\`, one system per file in \`Systems/\` and \`Program.cs\` as the host ([Structuring a real project](${siteUrl}/en/docs/guide/basics/project-structure.md)). Debugging: \`world.DescribeTables()\`, \`entity.Describe()\`, \`system.Stats\` and \`system.Error\` ([Debugging and diagnostics](${siteUrl}/en/docs/guide/production/diagnostics.md)).`,
       `EasyEcs targets net10.0 only. It runs in Godot 4 .NET projects that target net10.0 ([Unity and Godot](${siteUrl}/en/docs/faq.md)); it does not run on Unity (support is being evaluated: [Roadmap](${siteUrl}/en/docs/roadmap.md)) or older .NET runtimes.`,
       `These docs describe EasyEcs ${docsVersion}. Source code and issues: ${githubUrl} (MIT license).`,
@@ -322,7 +322,7 @@ const llmsCopy: Record<Locale, { facts: string[]; optional: string[] }> = {
           ]
         : []),
       `安装：在 net10.0 项目中运行 \`${installCommand}\`（[NuGet](${nugetUrl})），包内已包含源生成器、分析器和代码修复。`,
-      '用法：组件是实现 `IComponent` 的结构体（空结构体即标签，World 级状态用 `ISingletonComponent`）；系统是继承 `EcsSystem` 的类，逻辑写在 `[ForEach]` 方法里；然后调用 `world.AddSystem<T>()`、`world.CreateEntity(...)`、`world.Update()`。',
+      '用法：组件是实现 `IComponent` 的结构体（空结构体即标签，World 级状态用 `ISingletonComponent`）；系统是标了 `[EcsSystem]` 的 `ref struct`，逻辑写在静态 `[ForEach]` 方法里：按一个实体写，编译成 job，符合条件时生成向量循环；然后调用 `world.AddSystem<T>()`、`world.CreateEntity(...)`、`world.Update()`。',
       `项目结构：\`dotnet new install EasyEcs.Templates\` 后运行 \`dotnet new easyecs\`，生成带 \`Components/\`、\`Systems/\`（一个文件一个系统）和宿主 \`Program.cs\` 的服务器（[项目结构](${siteUrl}/zh/docs/guide/basics/project-structure.md)）。调试：\`world.DescribeTables()\`、\`entity.Describe()\`、\`system.Stats\` 与 \`system.Error\`（[调试与诊断](${siteUrl}/zh/docs/guide/production/diagnostics.md)）。`,
       `EasyEcs 只面向 net10.0。面向 net10.0 的 Godot 4 .NET 项目可以运行它（[Unity 与 Godot](${siteUrl}/zh/docs/faq.md)）；不支持 Unity（正在评估：[路线图](${siteUrl}/zh/docs/roadmap.md)）和更老的 .NET 运行时。`,
       `本文档对应 EasyEcs ${docsVersion}。源码与问题反馈：[GitHub](${githubUrl})（MIT 协议）。`,
