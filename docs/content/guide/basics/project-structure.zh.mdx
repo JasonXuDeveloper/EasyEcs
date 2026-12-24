@@ -161,7 +161,15 @@ public ref struct ExpireSystem
 
 ### 每种节奏一个分组 [#cadence]
 
-不是所有逻辑都每个 tick 跑。系统分组就是一种由宿主调用的节奏：标了 `[UpdateInGroup<G>]` 的系统在 `world.Update<G>()` 时执行，
+不是所有逻辑都每个 tick 跑。按“由谁决定什么时候跑”来选：
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 由宿主决定什么时候跑（输入一到就读、复制、自动存档） | [系统分组](/zh/docs/guide/basics/systems#system-groups)加 `world.Update<G>()` | 系统里自己数次数，重复了宿主已经知道的事 |
+| 一个系统每隔 N 次分组更新跑一次 | `[UpdateInterval(N)]` | 在方法里按 tick 写 `if`，实体照样要遍历一遍 |
+| 由数据决定的规则（该刷一波了、天黑了） | 在方法或 `OnUpdate` 里写 `if` | 间隔读不到 World |
+
+系统分组就是一种由宿主调用的节奏：标了 `[UpdateInGroup<G>]` 的系统在 `world.Update<G>()` 时执行，
 其余的在 `world.Update()` 时执行。输入一到就读，用一个分组；每隔几个 tick 同步一次状态，用一个分组；定时存盘，再用一个分组。
 分组内部，[`[UpdateInterval(N, Phase = P)]`](/zh/docs/guide/basics/systems#update-interval) 让慢系统每 N 次更新跑一次，
 相位把间隔相同的系统错开：
@@ -312,6 +320,8 @@ namespace MyServer;
 
 // SpawnSystem 刷什么、多久刷一次。Bullet 是预制体：每个刷出来的实体
 // 都从这份组件值配方开始。每 Interval 个 tick 刷一波，每波 Wave 发子弹。
+// 在启动时设好（Program.cs），所以存档不写它。
+[NotSaved]
 public record struct Spawner(Prefab Bullet, int Wave, int Interval) : ISingletonComponent;
 ```
 
@@ -399,6 +409,7 @@ public ref struct FireSystem
 <Accordion title="Systems/SpawnSystem.cs">
 
 ```csharp title="Systems/SpawnSystem.cs" doccheck=example
+using System.Buffers;
 using EasyEcs;
 
 namespace MyServer;
@@ -417,10 +428,11 @@ public ref struct SpawnSystem
             return;
         }
 
-        for (int i = 0; i < spawner.Wave; i++)
-        {
-            world.Instantiate(spawner.Bullet);
-        }
+        // 整波一次生成。句柄放进从池里借的数组：Entity 持有它的 World，
+        // 不能放在栈上。
+        var handles = ArrayPool<Entity>.Shared.Rent(spawner.Wave);
+        world.Instantiate(spawner.Bullet, handles.AsSpan(0, spawner.Wave));
+        ArrayPool<Entity>.Shared.Return(handles);
     }
 }
 ```
@@ -443,8 +455,7 @@ public ref struct MovementSystem
     static void Move(ref Position position, in Velocity velocity, in Clock clock)
     {
         float dt = clock.DeltaTime;
-        position.X += velocity.X * dt;
-        position.Y += velocity.Y * dt;
+        position = new Position(position.X + velocity.X * dt, position.Y + velocity.Y * dt);
     }
 }
 ```
@@ -673,6 +684,12 @@ stopped after 60 ticks
 五条指令在前半秒内到达，变成五颗子弹，和第一波的 100 发一起飞。到第 60 个 tick，第一波寿命用完，第三波刚刷出来；打出去的子弹晚了几个
 tick 才出生，所以还活着。`Program.cs` 没有一行知道子弹的存在：宿主只设置数据、添加系统、掌握时间。
 
+### 计时器是拿来读的数，不是倒计时 [#timers]
+
+模板的 `LifetimeSystem` 每个 tick 给每个 `Lifetime` 减一：简单，但每个 tick 要写每一行。实体只是在等时间时，
+记下到期的 tick（`Until = clock.Tick + 60`），在方法里比较（`clock.Tick < lifetime.Until`）：每个 tick 只读这个数，
+到期之前什么也不写。如果时间本身会被游戏改动（眩晕时暂停），或者要显示出来，倒计时才合适。
+
 ## 怎么用得快 [#how-to-use-it-fast]
 
 目录结构本身没有什么可调的：项目编译完，文件和文件夹就不存在了。tick 的快慢取决于系统：只读的参数用 `in`，不必每个 tick 都跑的
@@ -693,6 +710,15 @@ tick 才出生，所以还活着。`Program.cs` 没有一行知道子弹的存�
 | 系统用静态字段保存计数器或计时器 | 存档、快照和测试都看不到这份状态 | [EECS007](/zh/docs/guide/help/analyzer#eecs007) |
 | 网络线程自己创建实体 | 结构闸门抛异常；闸门没赶上竞争时，表被写坏 | [EECS014](/zh/docs/guide/help/analyzer#eecs014)（能看到时）；改成投递到邮箱 |
 | 测试目录放在服务器项目里 | NUnit 的类型被编译进服务器 | `<Compile Remove="MyServer.Tests\**"/>`（模板已经写好） |
+
+## 最佳实践 [#best-practices]
+
+- **组件放 `Components/`，规则放 `Systems/`，`Program.cs` 里没有任何游戏规则。**
+  [示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples)都是这样从上读到下。
+- **用一个方法添加所有系统**，宿主和测试都调它。
+- **第一次更新之前设好所有单例**，只由启动代码设置的标 `[NotSaved]`：存档不写它，加载也保留你设的值。
+- **一波一次调用生成**（`Instantiate(prefab, span)`），模板的 `SpawnSystem` 就是这样。
+- **别的线程不碰 World。** 它们往队列里投递，由一个系统读取。
 
 ## 相关页面 [#related]
 
