@@ -3777,9 +3777,9 @@ with 512-bit vectors. Any other record keeps the method one row at a time, and E
 - **The mispredicted branch is what a row at a time costs.** With random data and half the rows passing, a loop that
   tests the condition and stores nothing took 373-394 us per 100,000 rows, against 410-438 us with the record stored. A
   mask has no branch.
-- **Numbers.** `EmitBenchmark`, half the attackers hitting, .NET 10, AVX-512, 0 B, two of the rounds: 10,000 rows on one
-  thread 3.5 / 3.7 us against 9.5 / 10.9 for the method row by row, 100,000 rows 49.9 / 54.5 against 106.6 / 105.1; in
-  parallel 100,000 rows 31.5 / 31.7 against 54.3 / 54.0.
+- **Numbers.** `EmitBenchmark`, half the attackers hitting, .NET 10, AVX-512, 0 B, three rounds:
+  10,000 rows on one thread 3.5-3.7 us against 9.5-10.9 for the method row by row, 100,000 rows 47.6-54.5 against
+  105-118; in parallel 100,000 rows 30.5-31.7 against 54.0-54.3.
 - **Several 8-byte numbers lose at 256 bits when few rows pass**: 1.1-1.4x the time at 10 % and below, since four lanes
   per vector rarely hold a passing row. At 512 bits they win at every rate measured.
 
