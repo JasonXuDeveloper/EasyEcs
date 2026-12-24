@@ -239,6 +239,28 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain(expected), generated);
     }
 
+    // A span whose type comes from a member the generator writes into the same project (e.WriteTile()) has no type where the
+    // generator writes the loop, so a var leaves the loop scalar: EECS055 says so exactly then, and a declared type fixes it.
+    [TestCase("var tiles = e.WriteTile().SetCount(64); for (int i = 0; i < tiles.Length; i++) tiles[i].Heat = f.V * i;",
+        "the type of 'tiles' comes from 'e.WriteTile()', a member the generator writes into this project and cannot see here: declare it (Span<Tile> tiles = ...)")]
+    [TestCase("ref var buffer = ref e.WriteTile(); var tiles = buffer.AsSpan(); foreach (ref var t in tiles) t.Heat += f.V;",
+        "it walks 'tiles', whose type comes from 'e.WriteTile()', a member the generator writes into this project and cannot see here: take the span into a local that declares its type first (Span<Tile> items = tiles)")]
+    [TestCase("System.Span<Tile> tiles = e.WriteTile().SetCount(64); for (int i = 0; i < tiles.Length; i++) tiles[i].Heat = f.V * i;", null)]
+    [TestCase("System.Span<Tile> tiles = e.WriteTile().AsSpan(); foreach (ref var t in tiles) t.Heat += f.V;", null)]
+    [TestCase("var tiles = e.Get<DynamicBuffer<Tile>>().AsSpan(); foreach (ref var t in tiles) t.Heat += f.V;", null)]
+    public async Task ASpanTypedByAGeneratedMemberIsReported(string body, string reason)
+    {
+        const string tile = "public struct Tile { public float Heat; }";
+        string source = $"[EcsSystem] public ref struct S {{ [ForEach] static void Warm(Entity e, in F f, in DynamicBuffer<Tile> had) {{ {body} }} }}";
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, tile, source), out var output, out _);
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        bool vector = output.SyntaxTrees.Any(t => IsCode(t) && t.ToString().Contains("void Warm") && t.ToString().Contains("IsHardwareAccelerated"));
+        Assert.That(vector, Is.EqualTo(reason == null));
+        var found = (await Analyze([Components, Lanes, tile, source])).Where(d => d.Id == "EECS055").Select(d => d.GetMessage()).ToArray();
+        if (reason == null) Assert.That(found.Where(m => m.StartsWith("This loop")), Is.Empty);
+        else Assert.That(found, Has.Some.EndsWith(reason), string.Join("\n", found));
+    }
+
     private void AccessOf(string declarations, string members, string[] expected)
     {
         Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, $"{declarations} [EcsSystem] public ref struct S {{ {members} }}"),
