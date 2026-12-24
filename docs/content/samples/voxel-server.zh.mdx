@@ -74,6 +74,9 @@ dotnet run -c Release --project samples/VoxelServer -- --realtime        # 像�
 dotnet run -c Release --project samples/VoxelServer -- --schedule        # 系统的运行顺序
 ```
 
+[`Benchmark/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Benchmark) 用 BenchmarkDotNet
+测量服务器的一百个 tick，每次迭代从同一个存档状态开始。
+
 ## 一个 tick：三部分 [#one-tick]
 
 ```mermaid
@@ -163,7 +166,8 @@ flowchart LR
 <include lang="csharp" meta='title="Systems/Items.cs"'>../../../samples/VoxelServer/Systems/Items.cs#dig</include>
 
 过了拾取延迟，掉落物归站在它上面的任何玩家，通过它的拾取范围碰到的地形的视野中心索引找到。同类的堆先长满，空格子装剩下的，装不下的留在地上。
-先读背包再写，所以背包满了不会被打 tick。掉落物记着它掉下的 tick（`Dropped`），这个组件带有序索引，所以 `ItemExpirySystem`
+背包是一个[动态缓冲](/zh/docs/guide/data/dynamic-buffers)，不是用[关系](/zh/docs/guide/data/indexes-and-relations#relations)连起来的实体：
+一叠物品没有自己的身份，没有东西指向它，它跟着玩家走。先读背包再写，所以背包满了不会被打 tick。掉落物记着它掉下的 tick（`Dropped`），这个组件带有序索引，所以 `ItemExpirySystem`
 用 `DroppedIndex.Range(...)` 从最早的掉落物开始走，遇到第一个还没到期的就停：一个 tick 只访问到期的掉落物，而不是所有掉落物。
 
 <include lang="csharp" meta='tab="拾取"'>../../../samples/VoxelServer/Systems/Items.cs#pickup</include>
@@ -199,7 +203,7 @@ flowchart LR
 <include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#attack</include>
 
 着火是一个系统、四个方法，按运行顺序排列，都按火的节奏运行（`[UpdateInterval(Rules.BurnEvery)]`）：`Look` 在多个线程上读每只僵尸头上的天空和脚下的水，
-写下 `Sunlit` 和 `InWater`；`Expose` 白天给露天的僵尸加上 `Burning`；`Hurt` 给着火的扣血；`Out` 熄灭烧完的或走进水里的火。
+写下 `Sunlit` 和 `InWater`（两个组件，各占一列字节）；`Expose` 白天给露天的僵尸加上 `Burning`；`Hurt` 给着火的扣血；`Out` 熄灭烧完的或走进水里的火。
 `Burning` 在僵尸预制体里，缺席（`SetAbsent<Burning>()`），所以着火只是翻一个存在位，僵尸不换表。`Hurt` 是处理单行的方法，
 生成器把它跑成[向量循环](#simd)。`Health` 被追踪，写它的遍历会给写到的行打 tick，所以只在扣血的 tick 写，死亡系统在其他 tick 无事可做。
 
@@ -364,7 +368,7 @@ flowchart LR
 ## 气味：僵尸怎么找路 [#scent]
 
 径直走向玩家的僵尸碰到第一堵墙就停住了。*距离场*能一次替所有僵尸解决：地图的每一列记着玩家的*气味*，玩家站着的地方是
-`Rules.ScentReach`，僵尸能走到的每远一步就少一，超出范围（僵尸的 `Vision`）是 0。僵尸走向旁边气味更强的那一列，于是绕过墙和爬不出来的坑，
+`Rules.ScentReach`，僵尸能走到的每远一步就少一（和 Minecraft 一样，怪物的路径最多上一格、最多下落 `Rules.MaxDrop` 格、从不进水），超出范围（僵尸的 `Vision`）是 0。僵尸走向旁边气味更强的那一列，于是绕过墙和爬不出来的坑，
 顺着地面走向最近的玩家。
 
 **什么时候用场，什么时候不用。** 场的开销取决于覆盖的地图面积，而不是走路的实体数，而且一次把最近的目标告诉所有实体，

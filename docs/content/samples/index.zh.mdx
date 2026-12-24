@@ -22,7 +22,7 @@ CI 会构建并运行每个示例，输出固定的示例还会和页面上的�
 | 2 | [SaveLoad](/zh/docs/samples/save-load) | 整个 World 的 `Save` / `Load`，一组实体的 `SaveEntities` / `LoadEntities`，World 之间的 `MoveEntities` | 1 |
 | 3 | [GameLoop](/zh/docs/samples/game-loop) | 固定 tick 的服务器：另一个线程的输入变成数据、系统组、客户端索引、预制体、按变更同步 | 1 |
 | 4 | [HotReload](/zh/docs/samples/hot-reload) | 可回收插件里的系统和组件：卸载、重新加载、保住 World 里的数据 | 2 |
-| 5 | [MultiWorld](/zh/docs/samples/multi-world) | 每个线程一个 World，边界上的幽灵行，在 World 之间搬实体，不用锁 | 2 |
+| 5 | [MultiWorld](/zh/docs/samples/multi-world) | 每个线程一个 World，边界上的幽灵行，越界的单位用 `MoveEntities` 搬走，不用锁 | 2 |
 | 6 | [Actors](/zh/docs/samples/actors) | 用实体做 actor：每一类有键组件、索引和系统组，消息是 `[EntityMethod]` 方法 | 2、3 |
 | 7 | [Godot](/zh/docs/samples/godot) | Godot 4 .NET 项目：场景根节点持有 World，推进它并绘制实体 | 1 |
 | 8 | [VoxelServer](/zh/docs/samples/voxel-server) | 仿 Minecraft 的服务器，每秒 20 tick：地形存盘再读回、水和玩家气味做成 SIMD 网格步进、视野、僵尸、下发、存档，地图分成两个 World、边界上用幽灵 | 2、3、4、5 |

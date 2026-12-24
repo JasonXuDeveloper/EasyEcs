@@ -92,6 +92,9 @@ dotnet run -c Release --project samples/VoxelServer -- --realtime        # 20 ti
 dotnet run -c Release --project samples/VoxelServer -- --schedule        # the order the systems run in
 ```
 
+[`Benchmark/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Benchmark) measures a
+hundred ticks of the server with BenchmarkDotNet, each iteration from the same saved state.
+
 ## One tick: three parts [#one-tick]
 
 ```mermaid
@@ -195,7 +198,9 @@ so only a dig stamps the chunk, and the water and the height map around it follo
 
 After the pickup delay an item goes to any player standing on it, found through the index of view centers of the
 chunks its pickup range touches. The stacks of its kind grow, free slots take the rest, and what does not fit stays on
-the ground. The inventory is read before it is written, so a full inventory is not stamped. An item knows the tick it
+the ground. The inventory is a [dynamic buffer](/en/docs/guide/data/dynamic-buffers), not entities linked by
+[relations](/en/docs/guide/data/indexes-and-relations#relations): a stack has no identity, nothing points at it, and it
+goes where its player goes. The inventory is read before it is written, so a full inventory is not stamped. An item knows the tick it
 was dropped (`Dropped`), indexed in order, so `ItemExpirySystem` walks the items from the oldest with
 `DroppedIndex.Range(...)` and stops at the first with time left: a tick visits the items that expire, not every item.
 
@@ -237,7 +242,7 @@ id. Its `Cooldown` is the tick it may hit again, so a zombie that waits costs on
 <include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#attack</include>
 
 Fire is one system of four methods, in the order they run, all at the fire's cadence (`[UpdateInterval(Rules.BurnEvery)]`):
-`Look` reads the sky and the water above each zombie on several threads and writes `Sunlit` and `InWater`, `Expose`
+`Look` reads the sky and the water above each zombie on several threads and writes `Sunlit` and `InWater` (two components, each its own byte column), `Expose`
 sets `Burning` on a zombie under the open sky by day, `Hurt` hurts the burning, and `Out` puts out the fires that
 burned down or walked into water. `Burning` is in the zombie prefab, absent (`SetAbsent<Burning>()`), so catching fire
 flips a presence bit and no zombie changes table. `Hurt` is a method for one row, which the generator runs as a
@@ -443,7 +448,8 @@ for the few bodies in water, so the bodies are split across threads.
 
 A zombie that walks straight at a player stands against the first wall. A *distance field* solves it for every zombie at
 once: each column of the map holds the players' *scent*, `Rules.ScentReach` where a player stands and one less for each
-step a zombie can walk away from there, 0 past the reach (the zombies' `Vision`). A zombie walks to the column beside it
+step a zombie can walk away from there (a mob's path steps up one block, drops at most `Rules.MaxDrop` and never
+enters water, as in Minecraft), 0 past the reach (the zombies' `Vision`). A zombie walks to the column beside it
 where the scent is stronger. It goes around walls and pits it could not climb out of, toward the nearest player along the
 ground.
 
