@@ -57,12 +57,12 @@ public class MicroBenchmarks
     public void Setup()
     {
         _queryCtx = new World();
-        _queryCtx.CreateEntities(new Entity[N / 2], new Position(), new Velocity());
-        _queryCtx.CreateEntities(new Entity[N - N / 2], new Position(), new Velocity(), new Health()); // every other entity
+        _queryCtx.CreateEntities(N / 2, new Position(), new Velocity());
+        _queryCtx.CreateEntities(N - N / 2, new Position(), new Velocity(), new Health()); // every other entity
 
         _queryCtx.AddSingleton<Clock>();
         _systemWorld = new World();
-        _systemWorld.CreateEntities(new Entity[N], new Position(), new Velocity());
+        _systemWorld.CreateEntities(N, new Position(), new Velocity());
         _systemWorld.AddSystem<IntegrateSystem>();
         _tracked = new World();
         _trackedHandles = new Entity[1000];
