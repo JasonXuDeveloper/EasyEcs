@@ -29,7 +29,7 @@ public static class WorldText
     public static string Describe(World world)
     {
         var players = new List<string>();
-        foreach (var item in world.Query<Name, Position, Health>())
+        foreach (var item in world.Read<Name, Position, Health>()) // Read, not Query: only reads
         {
             players.Add(DescribePlayer(world, item.Entity));
         }
@@ -47,9 +47,9 @@ public static class WorldText
         int health = player.Health.Value;
         text.Append($"{name}@({position.X},{position.Y}) hp {health}");
 
-        if (player.TryGet<DynamicBuffer<Item>>(out var bag))
+        if (player.HasItem)
         {
-            foreach (var stack in bag)
+            foreach (var stack in player.Item) // the bag, read-only
             {
                 text.Append($" item{stack.Kind}x{stack.Count}");
             }

@@ -4,7 +4,7 @@ using GameLoop;
 using GameLoop.Host;
 
 // The simulation runs 30 ticks a second. Positions are replicated every third tick.
-const int TicksPerSecond = 30;
+const int TicksPerSecond = Simulation.TicksPerSecond;
 const int ReplicateEvery = 3;
 
 // Run 3 seconds by default; `--ticks N` runs N ticks instead.
@@ -23,9 +23,6 @@ var world = new World(new WorldOptions { InitialEntityCapacity = 4096, MeasureSy
 
 // Singletons first: the systems read them.
 world.SetSimulation(DeltaTime: 1f / TicksPerSecond, Tick: 0);
-world.SetPrefabs(
-    Player: new Prefab().SetPosition(0, 0).SetVelocity(0, 0),
-    Bullet: new Prefab().SetPosition(0, 0).SetVelocity(0, 0).SetLifetime(TicksPerSecond));
 world.SetOutbox(Bytes: new ArrayBufferWriter<byte>(64 * 1024), Updates: 0);
 world.AddSingleton<Stats>();
 world.SetInbox(mailbox);
@@ -90,9 +87,9 @@ checks.That("players have the prefab's components and their client id",
 checks.That("bullets have the prefab's components and their lifetime",
     world.Count<Lifetime, Position, Velocity>() == world.Count<Lifetime>());
 bool onePlayerPerClient = true;
-foreach (var item in world.Query<Client>())
+foreach (var item in world.Read<Client>()) // Read, not Query: the loop only reads
 {
-    onePlayerPerClient &= world.ClientIndex.Count(item.Client.Id) == 1;
+    onePlayerPerClient &= world.ClientIndex.TryGet(item.Client.Id, out var player) && player.Id == item.Entity.Id;
 }
 
 checks.That("no client has two players", onePlayerPerClient);

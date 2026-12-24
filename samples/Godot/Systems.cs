@@ -16,8 +16,9 @@ public ref struct MoveSystem
     }
 }
 
-// Turns an entity back when it leaves the arena, so every entity stays inside it. Each field is clamped on its own
-// (Math.Clamp, not Vector2.Clamp, a call the vector loop cannot see into), so this one is a vector loop too.
+// Turns an entity back when it leaves the arena, so every entity stays inside it. Each field is clamped on its own with
+// Math.Min and Math.Max, so this one is a vector loop too: Vector2.Clamp is a call the loop cannot see into, and
+// Math.Clamp throws on inverted bounds, which the loop would have to check on every row.
 [EcsSystem]
 public ref struct BounceSystem
 {
@@ -27,7 +28,8 @@ public ref struct BounceSystem
         Vector2 p = position.Value, v = velocity.Value;
         if (p.X < 0 || p.X > arena.Size.X) v.X = -v.X;
         if (p.Y < 0 || p.Y > arena.Size.Y) v.Y = -v.Y;
-        position = new Position(new Vector2(Math.Clamp(p.X, 0, arena.Size.X), Math.Clamp(p.Y, 0, arena.Size.Y)));
+        position = new Position(new Vector2(Math.Min(Math.Max(p.X, 0), arena.Size.X),
+            Math.Min(Math.Max(p.Y, 0), arena.Size.Y)));
         velocity = new Velocity(v);
     }
 }

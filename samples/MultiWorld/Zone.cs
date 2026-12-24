@@ -34,6 +34,7 @@ public static class Zone
     public static World Create()
     {
         var world = new World();
+        world.AddSingleton<Tally>(); // the total SightSystem counts into
         world.AddSystem<SightSystem>(); // first: what the units see where the last exchange left them and their ghosts
         world.AddSystem<MoveSystem>();
         world.AddSystem<BounceSystem>();
@@ -44,14 +45,12 @@ public static class Zone
     // are copied again. Returns how many times its units saw another unit.
     public static long Run(World world, int updates, Barrier? exchange = null)
     {
-        long sightings = 0;
         for (int i = 0; i < updates; i++)
         {
             world.Update();
-            sightings += world.Tally.Sightings; // each update's count replaces the last one
             exchange?.SignalAndWait();
         }
 
-        return sightings;
+        return world.Tally.Sightings;
     }
 }
