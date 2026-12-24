@@ -165,6 +165,15 @@ after the change on the machine of the time; they are history, not the current r
 | [D155](#d155-streaming-stores) | Past the last-level cache, write-only columns and snapshot copies stream |
 | [D156](#d156-tile-steps) | The generator owns a tile's second buffer, and lets settled tiles sleep |
 | [D157](#d157-gauss-seidel) | `[GaussSeidel]` relaxes a field in place, tiles color by color |
+| [D158](#d158-max-rows) | `[ForEach(MaxRows = N)]` is a budget per run |
+| [D159](#d159-ide-cost) | Typing costs the generators declarations only, and a costly rule has its own analyzer |
+| [D160](#d160-analyzer-facts) | Analyzer rules report facts, not guesses |
+| [D161](#d161-declined-gaps) | Generator gaps of the voxel server that stay |
+| [D162](#d162-owner-calls) | Owner calls on the newest tile and copy forms |
+| [D163](#d163-populate-reservations) | A reservation faults its pages in |
+| [D164](#d164-parallel-not-built) | Small parallel passes run uncut; parallel forms weighed and not built |
+| [D165](#d165-generated-members) | `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand |
+| [D166](#d166-inline-arrays-parallelfor) | Inline arrays are lanes, and `ParallelFor` takes a lambda |
 | [D167](#d167-halo-pull) | The halo is pulled every pass; only the neighbors' ids are kept |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
@@ -4287,6 +4296,134 @@ one way climbs back one row per sweep, hence `Sweep`.
 **Considered.** Colors from the offsets the method reads (the key's parity is known per tile without reading the body);
 a user-written system per color (does not compile for generic grids); a lane-shift helper on tiles (dropped: no case
 needed it beyond `Sweep`).
+
+## D158. `[ForEach(MaxRows = N)]` is a budget per run [#d158-max-rows]
+
+**Decision.** The first N rows in query order are collected when the pass starts (`World.ForEachCollected`), then the
+method runs on each outside the walk, on copies of its components with the `ref` ones written back. So it may make any
+change, loads and saves included; with `[Consume]` each row is destroyed after its method. Forms that need the walk
+(parallel, slices, change filters, spans, tiles, pairs, a required vector loop or fusion) are refused (EECS118), and
+EECS119 offers the form to a hand-written `CollectIds` and loop.
+
+**Why.** Work a pass refuses, or a cap of requests per tick, was written by hand in an `OnUpdate`.
+
+**Considered.** A separate attribute or a queue type (the rows that wait are already the queue); running the method
+inside the walk (it could not load or save).
+
+## D159. Typing costs the generators declarations only, and a costly rule has its own analyzer [#d159-ide-cost]
+
+**Decision.** Type models (runners, record passes, entity methods, systems) are built from declarations; facts read
+from a method body are a model per method that only implementation output reads; stages only that output needs bind
+after their syntax provider. EECS033 runs in an analyzer of its own, so a project that turns it off pays nothing.
+
+**Why.** Roslyn builds every syntax provider's table on each keystroke, and skips an analyzer only when every rule it
+supports is off.
+
+**Numbers** (the unit test project): a keystroke 400-800 → 285-291 ms; EasyEcs's analyzers with EECS033 off
+20.3 → 10.1 s.
+
+**Considered.** Fewer generated forms in the IDE (the members must stay while typing).
+
+## D160. Analyzer rules report facts, not guesses [#d160-analyzer-facts]
+
+**Decision.**
+- **EECS033 matches the generated member by its component**: the member it suggests must sit in that type's own
+  generated class, namespace and assembly. A component of the same name elsewhere gets no suggestion.
+- **Not added:** a rule for removing a component to pause it, and one for a flag where a tag would do.
+
+**Why.** A fix that reads another component is worse than no report. A pause and an end look the same in code, and how
+often a flag flips, which decides between a tag and a byte column, is not in the code; EECS055 already offers the split
+that is right either way.
+
+**Considered.** Comparing the member's return type (`Has`, `Remove` and `Is` name no type).
+
+## D161. Generator gaps of the voxel server that stay [#d161-declined-gaps]
+
+**Decision.** Not added: a `[Prefab]` with buffer and absent fields; a keyed read of a found entity; a helper for the
+steady-state allocation check; a bundle of lookups as one parameter; box (Chebyshev) cutoffs for pair methods.
+
+**Why.** A gap is built when it saves users lines or thought. The prefab form adds lines to the sample; a keyed read
+still costs two lookups, its index and value being two components; the helper is one sample's test plumbing; the bundle
+saves about five lines and is a fifth parameter form to learn; the only user of a box cutoff counts viewers per chunk
+through an index, where a pair method would visit every pair in view.
+
+## D162. Owner calls on the newest tile and copy forms [#d162-owner-calls]
+
+**Decision.**
+- **A row stencil walks its columns with `c.Columns(step)` and stores with `col.Store(v, into)`**: the column's address
+  is computed once and every offset folds into the load.
+- **EECS116's fix deletes the commit it replaces**; every other copy of an unfilled buffer over a tile's cells is
+  EECS121, without a fix (deleting a copy changes what a pass does).
+- **`World.CopyEntities<TTag>` is kept**: rows copied into another world with a component set named once.
+- **Not built:** `Enter` handing out the stepped tile; `Rows()` walking odd sweeps from the last row on its own; a
+  `FromEast` / `FromWest` lane shift.
+
+**Why and numbers.** Columns with `Store` against hand code: 0.75-0.90x past the last-level cache, 1.01-1.07x in it.
+`CopyEntities` against a create loop: 0.70-0.93x for three components, level for one scattered. The tile from `Enter`
+saved one call and built an out tile on the stack (a wash). Turning sweeps saved rows only where few are active and
+lost up to 14 % where all are. The lane shift is a general SIMD helper (`Vector128.Shuffle`), not tile code.
+
+## D163. A reservation faults its pages in [#d163-populate-reservations]
+
+**Decision.** On Linux 5.14 and later, the columns, entity rows, records and free ids a reservation sizes (`Reserve`,
+`EnsureEntityCapacity`, the initial capacity) are faulted in at the reservation with `MADV_POPULATE_WRITE`, one call per
+run of 2 MiB windows not yet resident. Arrays a call writes whole as it allocates them (a load, a restore, a snapshot,
+`CreateEntities`) are left to the first touch.
+
+**Why.** A reservation is there to pay before the tick that fills it, and with first-touch faults that tick paid.
+
+**Numbers** (two rounds, 0 B; 4 KiB pages / 2 MiB pages): the tick filling a reservation of 1M spawns 38 → 17 ms /
+67-86 → 16 ms; of 16M, 857-965 → 219 ms / 2.5 s → 224 ms.
+
+**Considered.** Populating copied arrays too (a load 1.04-1.06x slower: the whole array zeroed ahead of the copy);
+populating to make huge-page faults cheaper (the same cost, paid by the host); keeping a disposed world's columns for
+the next one (the same faults); tuning the GC (the application's choice).
+
+## D164. Small parallel passes run uncut; parallel forms weighed and not built [#d164-parallel-not-built]
+
+**Decision.** A parallel pass over at most 64 rows of one table is one chunk. Not built:
+- `[Accumulate]` users sharing a stage: no stage of the voxel server or the battle server is lost to a total.
+- A row-mask parameter for a batch `[ForEach]` method: the method for one row is the form that gets masks, and EECS103
+  rewrites a hand-written vector loop into it.
+- Entering a stage that runs alone with plain stores (a wash), timing each participant of a wide run (stage
+  0.72 → 1.33-1.39 µs: claim contention counted as work), padding the chunks' `Emit<T>` lists apart (0.96-1.11x).
+- Pinning helper threads to cores: not measured, it needs 8 cores or more that nothing else uses.
+
+**Why.** Each was measured, or found to have no case in the two large examples. A fallback below one default chunk was
+refused too: the cost is learned per chunk, so heavy rows would never be split.
+
+**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x.
+
+## D165. `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand [#d165-generated-members]
+
+**Decision.**
+- `[Tile(...)]` writes `ITile<TKey>` from the key attribute's arguments, and `Beside` is inferred from the key's members
+  (an int key, or `X` / `Z` / `Y`); a 2D `(X, Y)` key is refused rather than guessed.
+- `[UniqueKey(SlotsPerAxis = N)]` writes the direct-mapped window's `Slots` and `SlotOf`.
+- `[MinBy]` / `[MaxBy]` on a reduction's key keeps the row with the lowest or highest one; a tie keeps the earlier row
+  on any thread count, and it runs as a vector loop.
+
+**Why.** The same members were written by hand in the samples and pages, with the same mistakes to make. The other
+generators read the tile's key through the attribute, since generators do not see each other's output.
+
+**Considered.** Taking `(X, Y)` as a 2D grid (the tile faces call their second axis depth, `Z`).
+
+## D166. Inline arrays are lanes, and `ParallelFor` takes a lambda [#d166-inline-arrays-parallelfor]
+
+**Decision.**
+- A component holding an `[InlineArray]` of at most 16 elements is read as that many lanes, and a loop over it with a
+  constant count is unrolled into the row loop.
+- `world.ParallelFor(ref items, values..., static (ref T item, V v) => ...)` is intercepted like the other lambda
+  passes: an `IForSpan<T>` job whose chunk is a vector loop where the body qualifies. Captures (EECS095) and structural
+  changes are refused.
+
+**Why.** Both were scalar however plain the code: a hand-written `IForSpan<T>` job was the only parallel form of a list.
+
+**Numbers** (0 B): 10,000 light items 7.8-8.3 µs by hand, 2.0 µs with the lambda; 100,000 heavy ones 322-375 against
+76-91 µs.
+
+**Considered.** A wide form per array element (the wide form names members); intercepting hand-written jobs
+(interceptors serve lambda passes only, D18, D63); `ParallelFor(count, ...)` over arrays (no use beyond buffers).
 
 ## D167. The halo is pulled every pass; only the neighbors' ids are kept [#d167-halo-pull]
 
