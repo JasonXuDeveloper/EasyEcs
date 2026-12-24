@@ -32,7 +32,7 @@ public sealed partial class SystemGenerator
                 .Select(g => new LambdaFile(g.Key, new EquatableArray<LambdaModel>(g.OrderBy(c => c!.Position).ToArray()!))))
             .WithTrackingName("LambdaFiles");
         context.RegisterImplementationSourceOutput(files.Combine(reserved), static (spc, input) =>
-            spc.AddSource($"{System.IO.Path.GetFileNameWithoutExtension(input.Left.File)}.{Fnv(input.Left.File):x8}.Lambdas.g.cs", SourceText.From(Code.Aliased(EmitLambdas(input.Left), input.Right), Encoding.UTF8)));
+            spc.AddSource($"{FileHint(input.Left.File)}.Lambdas.g.cs", SourceText.From(Code.Aliased(EmitLambdas(input.Left), input.Right), Encoding.UTF8)));
     }
 
     /// <summary>The lambda passes of one source file, in the order they appear.</summary>

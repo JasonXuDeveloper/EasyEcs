@@ -249,6 +249,18 @@ internal static class Code
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 
+    /// <summary>
+    /// The hint name of what is generated for one source file: the file's name, the characters a hint name may not hold
+    /// (a <c>#</c>, which would end the whole generator with an exception) as <c>_</c>, and the hash of its path.
+    /// </summary>
+    public static string FileHint(string file)
+    {
+        var name = new StringBuilder(System.IO.Path.GetFileNameWithoutExtension(file));
+        for (int i = 0; i < name.Length; i++)
+            if (!char.IsLetterOrDigit(name[i]) && ".-_ ".IndexOf(name[i]) < 0) name[i] = '_';
+        return $"{name}.{Fnv(file):x8}";
+    }
+
     /// <summary>The FNV-1a hash of <paramref name="text"/>'s characters: stable across processes, unlike <c>GetHashCode</c>.</summary>
     public static uint Fnv(string text)
     {
