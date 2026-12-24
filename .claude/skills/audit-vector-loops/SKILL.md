@@ -112,8 +112,11 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   (another generator's output: `Symbols.IsStable` for methods, `LambdaPass.IsStable` through
   `Symbols.UnboundEntityWriter` for lambda passes); a lambda pass that missed it passed every test with vectors and
   threw under `DOTNET_EnableHWIntrinsic=0` (fix-no-simd-structural), so a structural form is proven there too, and by a
-  twin that stays scalar on any hardware (`ALambdaPassChangingStructureRowByRowRunsUnfrozen`). One change of one
-  uniform value per method; a method may change a component it takes only when nothing uses that parameter after the
+  twin that stays scalar on any hardware (`ALambdaPassChangingStructureRowByRowRunsUnfrozen`). Several
+  changes under one condition, each of a uniform value, are given to each marked row in the method's order
+  (`MarkedRows.ForEach`, never change by change: the row order would differ, and with it what later passes emit); changes
+  under several conditions or of a row's value replay the method on the marked rows, only on `SimdMode.Require` and
+  only when it only reads (it loses where most rows change: D183); a method may change a component it takes only when nothing uses that parameter after the
   change (`Kernel.UsedAfter`: a later reference in the body, or any reference in a loop holding the change; a Maybe of
   it is refused), since the method sees the change at once and a vector loop after the pass; a method that changes structure has
   no cold branch (its rows cannot run the method during the pass). The generic form keeps its EECS033 Warning (a
