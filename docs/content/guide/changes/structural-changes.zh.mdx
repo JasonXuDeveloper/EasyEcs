@@ -23,6 +23,16 @@ icon: Shuffle
 
 ## 怎么用 [#how-to-use-it]
 
+### 用哪种方式做变更 [#which-form]
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 在做出决定的地方修改当前行的实体 | [`[ForEach]` 方法](#take-the-entity)的 `Entity` 参数 | 记下来以后再做，代码更多，还晚一个 tick |
+| 从方法里修改或创建别的东西 | `World` 参数 | 方法就不能并行了 |
+| 对所有匹配行做同一个修改 | [批量调用](#bulk) | 循环一次只改一行 |
+| 每个 tick 只处理几个实体 | [`[ForEach(MaxRows = N)]`](#budget) | 一次处理所有请求可能超过一个 tick 的时间 |
+| 修改某个请求指向的实体 | [`[EntityMethod]`](/zh/docs/guide/basics/queries#run-on-one-entity) 方法 | 反复查找更贵 |
+
 <Steps>
 <Step>
 
@@ -125,6 +135,47 @@ public ref struct HitSystem
 - **并行方法**、`ForEachParallel` / `ForEachEntityParallel`，以及[并行阶段](/zh/docs/guide/performance/threading#parallel-systems)。
 
 分析器会报告承诺不改结构却改了的方法（[EECS013](/zh/docs/guide/help/analyzer#eecs013)），以及从其他线程做的结构变更（[EECS014](/zh/docs/guide/help/analyzer#eecs014)）。
+
+### 每个 tick 的预算：`MaxRows` [#budget]
+
+`[ForEach(MaxRows = N)]` 让方法每次运行最多处理 `N` 个匹配的行。id 先收集好，方法在遍历之外、用组件的副本运行，所以它可以做任意结构变更，
+也可以调用遍历会拒绝的东西（`SaveEntities`、`LoadEntities`、`MoveEntities`，[EECS041](/zh/docs/guide/help/analyzer#eecs041)）。
+`ref` 组件之后写回实体的行，除非实体已经没有它。被前面的行销毁、或改得不再匹配的实体会跳过。服务器每次处理几个请求时用它。
+它不能并行，也没有向量循环。
+
+```csharp
+public record struct SpawnRequest(int Count) : IComponent;
+
+[EcsSystem]
+public ref struct SpawnSystem
+{
+    [ForEach(MaxRows = 4), Consume]          // 每个 tick 最多四个请求，其余等下一次
+    static void Spawn(in SpawnRequest request, World world)
+    {
+        for (int i = 0; i < request.Count; i++) world.CreateEntity(new Position(i, 0));
+    }
+}
+```
+
+### 向量循环也能做结构变更 [#vector-changes]
+
+按条件修改**自己这一行**实体的方法仍然可以有[向量循环](/zh/docs/guide/performance/vector-loops)。循环标记出满足条件的行，遍历结束时对它们一起应用变更，
+顺序和方法本身用的一样，所以之后的遍历看到同样的行。方法在变更之后不能再使用被改的组件（把变更放在最后），只做一种变更，且每一行用同一个值。
+否则逐行执行，分析器会说明原因（[EECS055](/zh/docs/guide/help/analyzer#eecs055)、[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。
+
+```csharp
+public record struct Burning(int Ticks) : IComponent;
+
+[EcsSystem]
+public ref struct BurnSystem
+{
+    [ForEach]
+    static void Burn(Entity unit, ref Burning burning)
+    {
+        if (--burning.Ticks == 0) unit.RemoveBurning();   // 变更之后不再使用 burning
+    }
+}
+```
 
 ### 表保持紧凑 [#keeping-tables-dense]
 
@@ -329,6 +380,7 @@ tick，`WearSystem` 给炮塔打上 `Dead`，紧接着运行的 `FireSystem` 就
 | 逐个创建已知数量的实体 | `CreateEntities`，或循环前调用 `Reserve<T1, …, Tn>(count)` | 只扩容一次，不用表满一次翻一倍（[EECS031](/zh/docs/guide/help/analyzer#eecs031)） |
 | 按过滤条件逐个修改 | [批量操作](/zh/docs/guide/changes/bulk)、`DestroyAll<T>(filter)` | 只过一次闸门，按整字（64 行）处理（[EECS030](/zh/docs/guide/help/analyzer#eecs030)） |
 | 方法只读 `Entity` 参数 | 保持只读（`Id`、`Has`、`Get`） | 遍历跳过结构变更簿记 |
+| 没有人看这个数字，却每个 tick 每一行都写倒计时 | 只写一次的截止时间（`clock.Tick < cooldown.Until`） | 只读的行不写入 |
 
 在查询循环里对 1 万个实体移除再加回 `Health`（`ToggleComponent`），对比一次调用移出三个组件、再一次调用加回（`RemoveMany`，1,000 个实体）：
 
@@ -363,6 +415,13 @@ tick，`WearSystem` 给炮塔打上 `Dead`，紧接着运行的 `FireSystem` 就
 | 指望创建实体的那次遍历访问到它 | 下一次遍历才会访问 | 设计如此 |
 | 在系统里调用 `World.Update()` | 系统在自己的运行里再跑一遍，直到栈溢出 | [EECS034](/zh/docs/guide/help/analyzer#eecs034) |
 | 同一个 World 的查询还在遍历时调用 `Update()` | 更新把查询还没走到的行挪到它身后，循环会漏掉这些行 | [EECS051](/zh/docs/guide/help/analyzer#eecs051) |
+
+## 最佳实践 [#best-practices]
+
+- 在做决定的地方直接做变更，不要自己造命令缓冲。
+- 短暂的状态用加减标签或组件表示，长期存在的数值用字段。
+- 把变更放在方法最后，方法仍能向量化。
+- 生成、读档、存档按预算处理（`[ForEach(MaxRows = N)]`），一次突发不会卡住一个 tick。
 
 ## 相关页面 [#related]
 

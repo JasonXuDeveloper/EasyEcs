@@ -23,6 +23,20 @@ icon: Layers
 
 ## 怎么用 [#how-to-use-it]
 
+### 用哪个调用 [#which-call]
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 给所有匹配的实体同一个组件 | [`SetAll`](#set-all) | 在循环里 `Set`，每个实体一次结构变更 |
+| 从所有匹配的实体上去掉一个组件 | [`RemoveAll`](#set-all) | 同上 |
+| 组件暂时藏起来，值保留 | [`DisableAll` / `EnableAll`](#disable-all) | `RemoveAll` 会丢掉值 |
+| 销毁所有匹配的实体 | [`DestroyAll`](#spawn-and-clear) | 在循环里 `Destroy` 要逐个查实体 |
+| 销毁手里已有的一批 id | `DestroyEntities(ids)` | 逐个 `Destroy` 每次都过一次闸门和级联 |
+| 许多值相同的实体 | [`CreateEntities`](#spawn-and-clear) | 循环 `CreateEntity` 边做边扩表 |
+| 每个实体值不同 | [`[ForEach]`](/zh/docs/guide/basics/systems#foreach-methods) 方法 | 批量调用给每个实体同一个值 |
+
+`DestroyEntities` 接收一段 `EntityId`，例如 [`CollectIds`](/zh/docs/guide/basics/queries#collect-ids) 填好的那一段；失效和重复的 id 会跳过。
+
 ### 对所有匹配实体设置和移除 [#set-all]
 
 `SetAll(value, filter)` 给每个匹配的实体加上或替换这个组件；`RemoveAll<T>(filter)` 从拥有它的每个匹配实体上移除。两者都返回
@@ -234,6 +248,14 @@ shots cleared: 10000, entities left: 1000
 - **`SetAll` 按整个位字填充：** 所有行都匹配的 64 行位字一次填好值；不满的位字，以及带索引的组件（索引要看到每次写入），逐行写。
 - **`SetAll` 先计数：** 挪过的行可能在新表里再次被访问到，所以在修改之前就把数量算好。
 
+| 调用 | 复杂度 | 是否分配 |
+| --- | --- | --- |
+| `SetAll`、`RemoveAll` | O(匹配表数 + 行数) | 目标表建好后不分配 |
+| `DisableAll`、`EnableAll` | O(匹配表数 + 行数)，行只搬一次 | 目标表建好后不分配 |
+| `DestroyAll` | O(匹配表数 + 行数) | 否 |
+| `DestroyEntities(ids)` | O(id 数) | 否 |
+| `CreateEntities(span, ...)` | O(个数)，最多扩表一次 | 只在扩表时 |
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
@@ -244,6 +266,12 @@ shots cleared: 10000, entities left: 1000
 | 值本该因实体而异却用了 `SetAll` | 所有实体拿到同一个值 | 改用 `[ForEach]` 系统 |
 | 遍历查询逐个实体 `Set` / `Remove` | 结果相同，但每个实体一次结构变更 | [EECS030](/zh/docs/guide/help/analyzer#eecs030) |
 | 在计数循环里 `CreateEntity` 或 `Instantiate(prefab)` | 每个实体创建一次，而不是一整波一次 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：`CreateEntities`、`Instantiate(prefab, span)` |
+
+## 最佳实践 [#best-practices]
+
+- 回合重置、区域状态用一次批量调用加 `static readonly` 过滤条件。
+- 让组件留在实体上，用 `SetAll` / `RemoveAll` 开关，或者用标签，这样第一次之后没有行需要搬。
+- 一波怪物用 `CreateEntities` 或 `Instantiate(prefab, span)` 生成；必须逐个创建时先预留容量。
 
 ## 和其他库的对比 [#compared]
 

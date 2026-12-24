@@ -133,12 +133,171 @@ clock.Value.Tick++;                          // later: a ref, no lookup
 - With `WorldOptions.ParallelSystems`, a system that takes a singleton by `ref` writes it: it never shares a stage
   with another system that reads or writes the same singleton. Take it by `in` when the system only reads it.
 - A `[ForEach(Parallel = true)]` method takes singletons only by `in`: every chunk would race on a `ref`
-  ([EECS010](/en/docs/guide/help/analyzer#eecs010)). A total over the rows is a `ref Reduce<T>` parameter instead: each
-  chunk adds into its own partial result, and `[Sum]`, `[Min]`, `[Max]` (and `[Product]`, `[All]`, `[Any]`) on the
-  singleton's fields declare how the partial results combine
-  ([reductions](/en/docs/guide/performance/threading#reductions)).
+  ([EECS010](/en/docs/guide/help/analyzer#eecs010)). A total over the rows is a [`ref Reduce<T>`](#totals) parameter instead.
 - A singleton that holds a collection (a grid of cells, a queue) and is changed through an `in` parameter is scheduled
   as a read: [EECS011](/en/docs/guide/help/analyzer#eecs011) asks for `ref`.
+
+## Results from a pass [#results]
+
+Two parameters let a `[ForEach]` method hand something back to the world without the singleton being shared by the
+rows. Use `Reduce<T>` for one value made from all rows, and `Emit<T>` for a list with one entry per thing that happened.
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| One value from all rows (a count, a total, the lowest) | [`ref Reduce<T>`](#totals) | A list would be read again just to add it up |
+| The same value, added to over every update | [`[Accumulate]`](#accumulate) on the singleton | A reset in a system of your own, plus the addition, is the same thing by hand |
+| Which row had the lowest or highest key | [`[MinBy]` / `[MaxBy]`](#kept-row) | A `[Min]` field gives the value but not who had it |
+| One record per event, handled later in order | [`Emit<T>` and `[Drain]`](#records) | A total forgets what happened |
+| A total where only one thread runs | a `ref` singleton | `Reduce<T>` is needed only when rows run on several threads, or for a result per pass |
+
+### Totals over the rows: `Reduce<T>` [#totals]
+
+A `ref Reduce<T>` parameter is a **partial result**. Each chunk of rows (the whole pass on one thread) gets its own copy
+of `T`, started from a neutral value, and writes into `Value`; when the pass ends the copies are combined and the
+result replaces the world's `T` singleton (which is added if missing). No row takes a lock, and the method may run in
+parallel.
+
+The singleton says how two partial results combine. Mark each field of a `partial` struct with the operation:
+
+| Attribute | Combines by | Starts at |
+| --- | --- | --- |
+| `[Sum]` | `+` | 0 |
+| `[Product]` | `*` | 1 |
+| `[Min]` / `[Max]` | `Math.Min` / `Math.Max` | the type's largest / smallest value |
+| `[All]` / `[Any]` (`bool`) | `&` / `|` | `true` / `false` |
+| `[MinBy]` / `[MaxBy]` | keeps the whole value with the lowest / highest key | the key's largest / smallest value |
+
+An attribute on the struct itself applies to every field without its own. The generator writes the struct's
+`IReduction<T>` (`Identity` and `Combine`); write those yourself only for an operation no attribute names.
+
+```csharp
+public partial struct Census : ISingletonComponent
+{
+    [Sum] public int Alive;
+    [Min] public int Weakest;
+}
+
+[EcsSystem]
+public ref struct CensusSystem
+{
+    [ForEach(Parallel = true), Without<Dead>]
+    static void Count(in Health hp, ref Reduce<Census> census)
+    {
+        census.Value.Alive++;
+        census.Value.Weakest = Math.Min(census.Value.Weakest, hp.Value);
+    }
+}
+```
+
+After the update, `world.Census.Alive` holds the total. Never read `census.Value` inside the method: it is only this
+chunk's part ([EECS128](/en/docs/guide/help/analyzer#eecs128)). Read the singleton in a system that runs after it. Use
+fields, not the properties of a positional record: the sums of a positional record work, but the method is not
+vectorized.
+
+The result of a pass that reduces does not depend on the number of threads or the run: the chunks begin where the row
+count and row size say. For floating-point sums it is not bit for bit the result of the same method run as one chunk.
+Threads and chunk sizes are explained in [Threading](/en/docs/guide/performance/threading#reductions).
+
+### A total across updates: `[Accumulate]` [#accumulate]
+
+Without `[Accumulate]`, each pass **replaces** the singleton with its own result. For a total that grows (kills this
+match, bytes sent), mark the singleton: the pass then combines its result into the world's value, the world's value
+first.
+
+```csharp
+[Accumulate, Sum]
+public partial struct Stats : ISingletonComponent
+{
+    public long Hits;
+    public long Damage;
+    [Max] public int Biggest;
+}
+
+public record struct Strike(int Power) : IComponent;
+
+[EcsSystem]
+public ref struct StatsSystem
+{
+    [ForEach(Parallel = true)]
+    static void Record(in Strike strike, ref Reduce<Stats> stats)
+    {
+        stats.Value.Hits++;
+        stats.Value.Damage += strike.Power;
+        stats.Value.Biggest = Math.Max(stats.Value.Biggest, strike.Power);
+    }
+}
+```
+
+A world without the singleton starts it at the neutral value. No reset system and no singleton for the pass's part are
+needed.
+
+A method that only adds to a plain `ref` singleton (`+=`, `-=`, `++`, `--`, counting, `Math.Min` / `Math.Max` of itself)
+on one thread also works, and its loop can be vectorized: the sums are folded once per run of rows. A `float` sum is
+folded that way only with `FloatMode.Fast`. In a parallel method that is a race, so use `Reduce<T>` there. The analyzer
+suggests `Reduce<T>` for a `ref` singleton that only accumulates
+([EECS086](/en/docs/guide/help/analyzer#eecs086)).
+
+### The row with the lowest key: `[MinBy]` and `[MaxBy]` [#kept-row]
+
+A `[Min]` field holds the smallest value but not who had it. Put `[MinBy]` or `[MaxBy]` on the key field and the other
+fields travel with it: the whole struct of the winning row is kept. A tie keeps the earlier row, so the answer is the
+same on any number of threads, and a `NaN` key never replaces another.
+
+```csharp
+public partial record struct Frailest(EntityId Unit, [MinBy] int Health) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct FindFrailest
+{
+    [ForEach(Parallel = true)]
+    static void Find(Entity unit, in Health hp, ref Reduce<Frailest> frailest)
+    {
+        if (hp.Value < frailest.Value.Health) frailest.Value = new(unit.Id, hp.Value);
+    }
+}
+```
+
+With no matching rows the singleton holds the neutral value (`Health` is `int.MaxValue`), so check for it.
+
+### Records out of a pass: `Emit<T>` and `[Drain]` [#records]
+
+A pass often produces events: hits to apply, messages to send. An `Emit<T>` parameter appends a record. When the pass
+ends the records are appended, in row order, to the `Emitted<T>` singleton (added when missing), the same order on any
+number of threads. A `[Drain]` method handles them one by one, in that order, and then they are cleared:
+
+```csharp
+public record struct Attack(EntityId Target, int Power) : IComponent;
+
+public record struct Hit(EntityId Target, int Damage);
+
+[EcsSystem]
+public ref struct CombatSystem
+{
+    [ForEach(Parallel = true, SimdMode = SimdMode.Off)]   // two values per record: one row at a time
+    static void Swing(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Target, attack.Power));
+
+    // Runs after Swing (declaration order), on one thread, once per record.
+    [Drain]
+    static void Apply(in Hit hit, World world)
+    {
+        if (world.TryGetEntity(hit.Target, out var target) && target.HasHealth)
+            target.Health = new Health(target.Health.Value - hit.Damage);
+    }
+}
+```
+
+The record comes first, by `in`. The other parameters are singletons, `Lookup<T>`, `World` and the like, resolved once;
+outside a system the generator adds an entry point, `Owner.Method(world, ...)`. If the method throws, no record is
+cleared. A `[Drain]` method cannot emit the record type it handles
+([EECS108](/en/docs/guide/help/analyzer#eecs108)). The records stay until something clears them, so a type that is
+emitted and never drained or cleared grows ([EECS092](/en/docs/guide/help/analyzer#eecs092)); a hand-written loop and
+`Clear()` is what `[Drain]` replaces ([EECS109](/en/docs/guide/help/analyzer#eecs109)).
+
+The generator writes a `[Drain]` method as a struct job implementing `IDrain<T>`, whose `Execute(in T record)` it
+calls for each record. You write the method, not the job.
+
+To read the records some other way, take the singleton: `world.GetOrAddSingleton<Emitted<Hit>>().Items`. Use
+`GetOrAddSingleton`: `GetSingleton<Emitted<Hit>>()` throws until the first pass emits.
 
 ## Full example [#full-example]
 
@@ -284,10 +443,28 @@ A pass that writes a singleton for each of 100,000 entities, against Friflo.Engi
 ## What it costs [#what-it-costs]
 
 - **Storage:** one small box per singleton type in each world that has it; nothing per entity.
+- **`Reduce<T>`:** one partial result per chunk, combined when the pass ends: O(chunks), no allocation after the first call.
+  Numbers for a total of 100,000 rows are below.
+- **`Emit<T>` and `[Drain]`:** O(records). The lists of the chunks are reused, so steady passes allocate nothing.
 - **`GetSingleton`, `HasSingleton`:** a bounds check, one array load and a null check, with no type check; O(1).
 - **`SingletonRef<T>.Value`:** one field load.
 - **A `[ForEach]` parameter:** resolved once per pass.
 - **Adding or removing** a singleton goes through the world's structural gate, like any structural change.
+
+| Call | Complexity | Allocates |
+| --- | --- | --- |
+| `GetSingleton`, `HasSingleton`, `TryGetSingleton`, `SingletonRef<T>.Value` | O(1) | No |
+| `Reduce<T>` at the end of a pass | O(chunks) | No, after the first call |
+| `Emit<T>.Add` | O(1) amortized | Only while a list grows past its largest size |
+| `[Drain]` | O(records) | No |
+
+A pass that sums into a singleton row by row against `Reduce<T>` (`ReduceBenchmark`):
+
+<BenchTable bench="ReduceBenchmark" />
+
+Records emitted by a pass (`EmitBenchmark`):
+
+<BenchTable bench="EmitBenchmark" />
 
 ## Pitfalls [#pitfalls]
 
@@ -301,7 +478,19 @@ A pass that writes a singleton for each of 100,000 entities, against Friflo.Engi
 | `AddSingleton` or `RemoveSingleton` in a batch method, a parallel method or a parallel stage | `InvalidOperationException`: both go through the structural gate, and the structure is frozen there | [EECS010](/en/docs/guide/help/analyzer#eecs010), [EECS013](/en/docs/guide/help/analyzer#eecs013), and at run time |
 | Changing a collection in a singleton through `in` | Scheduled as a read | [EECS011](/en/docs/guide/help/analyzer#eecs011) |
 | Writing through a `SingletonRef<T>` after `RemoveSingleton` | The write reaches nothing | Take a new handle after re-adding |
+| Reading `reduce.Value` inside the method as the total | It is one chunk's part | [EECS128](/en/docs/guide/help/analyzer#eecs128) |
+| A reducing singleton without `[Accumulate]` that should grow | Each pass replaces the value | Code review |
+| `GetSingleton<Emitted<T>>()` before anything was emitted | `InvalidOperationException` | Use `GetOrAddSingleton` |
+| Records nothing drains or clears | The list grows every update | [EECS092](/en/docs/guide/help/analyzer#eecs092) |
 | A list of players in a singleton | Duplicates what entities and queries give | Make them entities with a tag |
+
+## Best practices [#best-practices]
+
+- Keep every piece of world state in a singleton, add them where the world is built, and take them by `in` unless the
+  method writes them. The [battle server](/en/docs/example) keeps its clock and configuration this way.
+- Count and sum with `Reduce<T>`, not with a `ref` singleton, so the method can run on several threads.
+- Turn events into records (`Emit<T>`) and apply them in one `[Drain]` step, rather than changing other entities from
+  inside a parallel pass.
 
 ## Related [#related]
 
