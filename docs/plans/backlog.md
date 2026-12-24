@@ -2156,6 +2156,8 @@ numbers are written once about the final code).
          benchmarks at full speed; findings and order in `docs/plans/designs/newest-forms.md`), before the docs pass:
          - [ ] the small samples (HelloWorld, GameLoop, SaveLoad, MultiWorld, HotReload, Actors, Godot), the templates and
            the demo read again against every form merged after 2026-11-16, their last pass; HelloWorld was in no item of b;
+         - [x] the two headline worlds (`newest-headline`), with several structural changes per vector loop (D183):
+           newest-forms.md has each method and the rounds. WorldSimulation 9-24 % faster, BattleServer 6-8 %, the same results;
          - [ ] the feature classes of `benchmarks/EasyEcs.Benchmark` (c covers its worlds only) and
            `benchmarks/EasyEcs.Comparison`: generic calls where a generated member exists, `SimdMode.Off` and suppressed
            EECS ids each with its reason; a class that measures the generic call or the scalar form keeps it and says so;
