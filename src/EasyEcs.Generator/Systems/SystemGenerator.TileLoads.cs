@@ -27,7 +27,7 @@ public sealed partial class SystemGenerator
                 .Select(g => new TileLoadFile(g.Key, new EquatableArray<TileLoadCall>(g.OrderBy(c => c!.Position).ToArray()!))))
             .WithTrackingName("TileLoadFiles");
         context.RegisterImplementationSourceOutput(files, static (spc, file) =>
-            spc.AddSource($"{System.IO.Path.GetFileNameWithoutExtension(file.File)}.{Fnv(file.File):x8}.TileLoads.g.cs", SourceText.From(EmitTileLoads(file), Encoding.UTF8)));
+            spc.AddSource($"{FileHint(file.File)}.TileLoads.g.cs", SourceText.From(EmitTileLoads(file), Encoding.UTF8)));
     }
 
     /// <summary><paramref name="name"/> plus <paramref name="k"/> as C# (<c>x</c>, <c>x + 2</c>, <c>x - 1</c>).</summary>
