@@ -156,6 +156,8 @@ public partial class PartTests
         "public partial struct M : global::EasyEcs.IIndexed<int>", "int global::EasyEcs.IIndexed<int>.Key => N;")]
     [TestCase("public partial struct M : IComponent { int n; [LookupKey] public int Doubled => n * 2; }",
         "public partial struct M : global::EasyEcs.IIndexed<int>", "int global::EasyEcs.IIndexed<int>.Key => Doubled;")]  // a computed member, named
+    [TestCase("public partial record struct N([LookupKey] (int X, string Y) At) : IComponent;",
+        "public partial record struct N : global::EasyEcs.IIndexed<(int X, string Y)>", "IIndexed<(int X, string Y)>.Key => At;")]     // a named tuple
     [TestCase("public partial record struct K([LookupKey] EntityId Key) : IComponent;",
         "public partial record struct K : global::EasyEcs.IIndexed<global::EasyEcs.EntityId>", "IIndexed<global::EasyEcs.EntityId>.Key => Key;")] // the key named Key
     [TestCase("public partial struct K : IComponent { [UniqueKey] public int Key { get; set; } }",
@@ -395,6 +397,8 @@ public partial class PartTests
         "Slots => 256;", "SlotOf(global::P key) => (key.Z & 15) * 16 + (int)(key.X & 15);")]
     [TestCase("public partial struct C : IComponent { [UniqueKey(SlotsPerAxis = 2)] public (int, int) Pos; }",
         "Slots => 4;", "(key.Item2 & 1) * 2 + (key.Item1 & 1);")]
+    [TestCase("public partial record struct C([UniqueKey(SlotsPerAxis = 2)] (int X, int Y) Pos) : IComponent;",
+        "Slots => 4;", "(key.Y & 1) * 2 + (key.X & 1);")]                                                                                // a named tuple is IEquatable of the unnamed one
     public void AWindowIsMaskedRowMajor(string source, string slots, string slotOf)
     {
         var (parts, output) = Generate(source);
