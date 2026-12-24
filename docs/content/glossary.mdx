@@ -326,7 +326,7 @@ turns each into data, such as a request entity. See
 ## Actor [#actor]
 
 A pattern, not an EasyEcs type: an entity that handles messages addressed to it by key (a shop, a bank account, a
-player). One type per kind of actor is at once its key component (`IIndexed<TSelf>`, found through its index), its
+player). One type per kind of actor is at once its key component (`IUniqueIndexed<TSelf>`, found through its unique index), its
 system group and the group's filter (`ISystemGroupWith<In<TSelf>>`), declared once through a generic interface; a request
 runs on its entity with `entity.Run`. See
 [samples/Actors](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors).

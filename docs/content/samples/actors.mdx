@@ -24,13 +24,14 @@ dotnet run --project samples/Actors
 ## The data [#data]
 
 An actor kind is one type that does three jobs through one interface: `Shop` and `Bank` implement `IActor<TSelf>`, and
-so are at once the actor's key component ([value index](/en/docs/guide/data/indexes-and-relations#value-indexes)), the
+so are at once the actor's key component ([unique key](/en/docs/guide/data/indexes-and-relations#unique-keys)), the
 [system group](/en/docs/guide/basics/systems#system-groups) of the kind and that group's
 [filter](/en/docs/guide/basics/systems#group-filters) (`ISystemGroupWith<In<Shop>>`): an attribute cannot name a type
-parameter, so the interface declares the filter once for every kind. The key is the actor itself: `[LookupKey]` on the
+parameter, so the interface declares the filter once for every kind. The key is the actor itself: `[UniqueKey]` on the
 type, and the generator writes an explicit `Key`, which the record's `ToString()` does not print (a public
 `Key => this` property would print `Key` forever, EECS043). `Stock` and `Balance` persist and are `ITracked` ([change tracking](/en/docs/guide/changes/change-tracking)); `Sales` and
-`Closed` live only in memory.
+`Closed` live only in memory. `ShopKind` and `BankKind` are
+[`[Prefab]` structs](/en/docs/guide/basics/prefabs#declare): what an actor of each kind starts with.
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/Actors/Components.cs</include>
 
@@ -67,7 +68,7 @@ rewrites tables, which a pass refuses ([EECS041](/en/docs/guide/help/analyzer#ee
 
 ## Activation [#activation]
 
-`Activate` returns the active actor, or makes one from the kind's prefab and loads its
+`Activate` returns the active actor, or makes one from the kind's prefab (`ShopKind.Prefab`) and loads its
 [record](/en/docs/guide/saves/migration-and-unload#records) (a `ComponentSet` of the persistent components) onto it with
 `LoadEntitiesInto(..., markWritten: false)`, so loading is not a change. A new actor has no
 record: its defaults are its first state, and the next save writes them.

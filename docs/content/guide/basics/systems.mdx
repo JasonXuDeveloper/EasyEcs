@@ -481,18 +481,18 @@ type argument of an attribute (`[With<In<TActor>>]` on `IActor<TActor>` is CS896
 `ISystemGroupWith<T>` or `ISystemGroupWithout<T>` instead, here or through an interface, and gets the same filter: one interface
 then gives every actor type its group.
 
-The actor pattern goes one step further: one type per kind of actor is at once its key component (indexed, so a
-message finds its actor), its system group and, through the interface, the group's filter:
+The actor pattern goes one step further: one type per kind of actor is at once its key component (a unique key,
+so a message finds its one actor), its system group and, through the interface, the group's filter:
 
 ```csharp
 public struct In<TActor> : IComponent;             // the tag of one kind of actor
 
-public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
-    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IIndexed requires IEquatable
+public interface IActor<TSelf> : IComponent, IUniqueIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
+    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IUniqueIndexed requires IEquatable
 
-// Key component, index key and system group in one type: [LookupKey] on the type makes the whole value
+// Key component, unique key and system group in one type: [UniqueKey] on the type makes the whole value
 // the key, and the generator writes Key explicitly, so the record's ToString() never prints it.
-[LookupKey]
+[UniqueKey]
 public readonly partial record struct Shop(long Id) : IActor<Shop>;
 
 public record struct Stock(int Items) : IComponent;
@@ -509,7 +509,7 @@ public ref struct RestockSystem
 world.AddSystem<RestockSystem>();
 world.CreateEntity(new Shop(7), new In<Shop>(), new Stock(0));
 world.Update<Shop>();                               // the shop systems, over the shop actors only
-bool open = world.ShopIndex.TryFind(new Shop(7), out var shop);   // a message finds its actor
+bool open = world.ShopIndex.TryGet(new Shop(7), out var shop);   // a message finds its actor
 ```
 
 The [Actors sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors) is the whole program:
