@@ -84,7 +84,10 @@ major or minor version that needs code changes? The
   and the vectors' operators; a call under a condition (the vectors where a lane takes it run the method); and on
   AVX-512, 4-byte fields of components of up to 16 words where the permutes that gather them pay. Under
   `FloatMode.Fast`, `Sin`, `Cos`, `Exp`, `Log`, `Log2` and `Hypot` take .NET's vector approximations; `FloatMode.Exact`
-  (the default) keeps every result the method's, the same on every machine.
+  (the default) keeps every result the method's, the same on every machine. A method that changes structure may use
+  `Math.Clamp` with bounds that are the same for every row (constants, singletons), tested once before the loop. Totals
+  vectorize in positional records and types with primary constructors too, whether the method adds to a property or
+  assigns `new Census(...)`.
 - `SystemInfo.Loops` (in `world.DescribeSchedule()`) names the loop each `[ForEach]` method of a system got, or why it
   runs one row at a time; `tools/perf/jitdisasm.sh` prints a loop's machine code. EECS055 ends a reason about a component too
   wide or too mixed with the fields the method uses, to split into a component of their own.
@@ -327,6 +330,9 @@ major or minor version that needs code changes? The
   change-tick blocks before its chunks run, as it does for the components it queries: two chunks of one block could
   race on the block's summary, and a `[Changed<T>]` system then missed rows the pass had written
   ([decision](/en/docs/decisions#d94-optional-writes)).
+- A vector loop no longer reads the field behind a property whose accessor computes (`get => field * 2`), when the
+  component comes from an assembly built without the generator: the loop used the raw field where the method uses the
+  property's value.
 - A private or `file` struct no longer takes the generated members of a struct of the same name nested in another type
   (`Tests.Census` and `Server.Census`): `world.Census` was missing (CS1061). Only types that get members of their own
   give way to each other.
