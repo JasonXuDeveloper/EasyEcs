@@ -358,6 +358,8 @@ VectorLoops/LaneKernelStudy.cs              the study's forms Core does not ship
                                             one call per run holding the three widths, as Core's whole runs)
 VectorLoops/LateHolesBenchmark.cs           vector loops whose runner reached Tier1 before their table had holes: the masked
                                             words' tables and lane masks
+VectorLoops/SeveralChangesBenchmark.cs      several structural changes in one method, by the rate of rows that change (1 to 100 %):
+                                            the vector loop against the method row by row
 VectorLoops/StreamingStoreBenchmark.cs      borrowed-ideas.md item 5: a write-only column with plain against non-temporal
                                             stores, in and past the last-level cache (Locality/Streams.cs)
 VectorLoops/StreamingStoreGateBenchmark.cs  the generated loops' streaming stores in two worlds, a write-only pass with and

@@ -191,6 +191,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D180](#d180-benchmark-job) | The benchmark job keeps its warm-up and two processes |
 | [D181](#d181-numbers-from-ci) | The site's benchmark numbers come from CI, for one runtime |
 | [D182](#d182-record-lanes) | Vector loops emit records of up to four numbers |
+| [D183](#d183-several-changes) | Several structural changes in a vector loop |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -3172,8 +3173,9 @@ public ref struct DyingSystem
   that holds the change, or through a `Maybe<T>`). The method would see the change at once; the loop applies it after
   the pass. A countdown that removes its own component last has its vector loop. *Fixable:* change it last, or in a
   method of its own.
-- **Two different changes, or a value that differs per row** (`SetH(hp.Value)`). The loop marks one change of one
-  value. *Fixable:* write one method per change, or set a tag here and the value in a method over the tag.
+- **Changes under different conditions, or a value that differs per row** (`SetH(hp.Value)`). The rows a loop marks all
+  get the same changes. *Fixable:* write one method per condition, set a tag here and the value in a method over the
+  tag, or ask with `SimdMode.Require` ([D183](#d183-several-changes)).
 - **Another use of the entity** (`entity.Has<T>()`, `entity.Id.Index`, `Clone()`). *Fixable:* read it as a
   parameter or a filter.
 - **A branch the loop cannot express** (a call, `Console.WriteLine`) in a method that changes structure. Such a
@@ -4745,3 +4747,35 @@ with 512-bit vectors. Any other record keeps the method one row at a time, and E
   7 times the branch's when no row passes. `Add` stays as it is.
 - **Growing the list inside the loop.** A call with the lanes' vectors live makes the JIT store them on every iteration,
   also when the call never runs. The full list is the one cold call, and the last thing done with the lanes.
+
+## D183. Several structural changes in a vector loop [#d183-several-changes]
+
+**Decision.** A `[ForEach]` method may make several structural changes of its entity and keep its vector loop, in two
+forms.
+- **Under one condition, each the same for every row** (`unit.SetFrozen(); unit.DisableAttack();`): the rows are
+  marked once, and after the pass each marked row gets all the changes, in the method's order. Always on.
+- **Under different conditions, or with a value of the row's** (`unit.SetZone(z)`): the loop marks every row that
+  changes, and after the pass the method itself runs again on those rows. Only with `SimdMode.Require`, and only for a
+  method whose parameters are all read, so that running it twice does nothing twice.
+
+**Why.**
+- **Row by row across the changes, not change by change.** Applying one change to all marked rows and then the next would
+  leave the tables' rows in another order than the method does, and later passes would visit and emit in that order.
+- **The second form depends on the data.** The method's second run costs a call per changed row. `SeveralChangesBenchmark`,
+  100,000 rows, .NET 10, AVX-512, 0 B, one run, us for the vector loop / one row at a time:
+
+| Rows that change | One condition, two changes | Two conditions | A value per row, no row moves |
+| --- | --- | --- | --- |
+| 1 % | 25 / 86 | 36 / 115 | 14 / 63 |
+| 10 % | 224 / 313 | 236 / 314 | 97 / 136 |
+| 50 % | 1,030 / 1,086 | 950 / 915 | 413 / 233 |
+| 100 % | 1,985 / 2,066 | 1,927 / 1,714 | 785 / 385 |
+
+  The first form wins at every rate. The second loses when most rows change, and the generator cannot know the rate,
+  so the method asks, as for a `Lookup<T>` ([D131](#d131-lookup-gathers)).
+
+**Considered.**
+- **The changed rows as records drained after the pass.** The changes then happen outside a pass, rows move in another
+  order, and a tick that depends on row order gives other results: the battle server counted other hits.
+- **A mark per condition.** The rows of one condition would all change before those of the next: the same row order
+  problem.
