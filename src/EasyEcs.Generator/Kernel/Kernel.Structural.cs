@@ -45,8 +45,29 @@ internal sealed partial class Kernel
     /// <summary>The Emit&lt;T&gt; parameters: the job field holding each one's list (<c>e{i}</c>), and whether its one Add was translated.</summary>
     private readonly Dictionary<IParameterSymbol, (int Index, bool Added)> _emits = new(SymbolEqualityComparer.Default);
 
-    /// <summary>The structural change of the method (at most one): what <see cref="Code.StructuralChanges"/> lists.</summary>
-    private Change? _change;
+    /// <summary>
+    /// The structural changes of the method, in its order (what <see cref="Code.StructuralChanges"/> lists): one, under
+    /// any number of conditions, or several under one condition (<see cref="_changedIn"/>, the lanes that take them).
+    /// </summary>
+    private readonly List<Change> _changes = [];
+    private string? _changedIn;
+
+    /// <summary>
+    /// The marked rows run the method itself after the pass (<c>"Replay"</c> in <see cref="Code.StructuralChanges"/>):
+    /// its changes differ by condition or its value by row, and it only reads (<see cref="OnlyReads"/>), so running it
+    /// again on a row it marked makes that row's changes and nothing else. Only for a method that asks
+    /// (<c>SimdMode.Require</c>, <see cref="_required"/>): it wins where few rows change and costs up to twice the rows'
+    /// own loop where most do, and how many do is the data's.
+    /// </summary>
+    private bool _replays;
+    private bool _required;
+
+    /// <summary>What a reason adds for a method that would replay if it asked.</summary>
+    private string OnRequest => OnlyReads ? "; or, when about one row in ten or fewer changes, SimdMode.Require runs the method again on the rows its vector loop marks" : "";
+
+    /// <summary>Whether every parameter is read: nothing the method does besides its changes would be done twice.</summary>
+    private bool OnlyReads => _entity!.ContainingSymbol is IMethodSymbol method && _emits.Count == 0 && _reductions.Count == 0 && _optionals.Count == 0
+        && _lookups.Count == 0 && method.Parameters.All(p => p.RefKind is RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter);
 
     /// <param name="Kind">Set, Remove, Disable, Enable or Destroy.</param>
     /// <param name="Type">The component, fully qualified ("" for Destroy).</param>
@@ -108,11 +129,31 @@ internal sealed partial class Kernel
                 throw new Unsupported($"it gives {component.Name}, a unique key, to the rows it marks: one value would be claimed by every row") { IsWholeMethod = true };
         }
 
-        string value = change.Kind == "Set" ? Value(change, op) : "";
+        if (!_replays && _required && OnlyReads && change.Kind == "Set" && !change.Arguments.All(IsUniform)) _replays = true;
+        string value = change.Kind == "Set" && !_replays ? Value(change, op) : "";
         var marked = new Change(change.Kind, type, value, Text(op));
-        if (_change == null) _change = marked;
-        else if (_change with { Text = "" } != marked with { Text = "" })
-            throw FixableReason($"it makes two structural changes ('{_change.Text}' and '{Text(op)}'): a vector loop applies one; split the method into one [ForEach] method per change");
+        // Several changes: the rows marked once, and each marked row given all of them in the method's order after the
+        // pass (MarkedRows.ForEach), so every row the marks name must take every change.
+        int same = _changes.FindIndex(c => c with { Text = "" } == marked with { Text = "" });
+        if (_changes.Count > 0 && (_changes.Count > 1 || same < 0))
+        {
+            if (!_replays && (same >= 0 || _active != _changedIn))
+            {
+                if (_required && OnlyReads) _replays = true;
+                else throw FixableReason($"it makes two structural changes under different conditions ('{_changes[0].Text}' and '{Text(op)}'): a vector loop gives the rows it marks the same changes; split the method into one [ForEach] method per condition{OnRequest}");
+            }
+            if (marked.Kind == "Destroy" || _changes[0].Kind == "Destroy")
+                throw FixableReason($"it destroys its entity beside another structural change ('{_changes[0].Text}' and '{Text(op)}'): the destroy alone does it");
+            _changes.Add(marked);
+            if (_active == _changedIn) return; // marked by the change before it
+            _changedIn = _active;
+            Live(_active, $"__d0 |= {LiveLanes};\n");
+            return;
+        }
+
+        if (same < 0) _changes.Add(marked);
+        // the same change under a second condition: no other change may follow
+        _changedIn = same < 0 || _replays ? _active : "";
         Live(_active, $"__d0 |= {LiveLanes};\n");
     }
 
@@ -144,7 +185,7 @@ internal sealed partial class Kernel
         string t = type.ToDisplayString(Symbols.Fqn);
         foreach (var argument in change.Arguments)
             if (!IsUniform(argument))
-                throw FixableReason($"'{Text(op)}' sets {type.Name} to a value that differs per row: a vector loop gives the rows it marks one value; set the tag here and the value in a [ForEach] method over the tag");
+                throw FixableReason($"'{Text(op)}' sets {type.Name} to a value that differs per row: a vector loop gives the rows it marks one value; set the tag here and the value in a [ForEach] method over the tag{OnRequest}");
         // The type's default needs no line: the job's field v0 holds it from the job's creation.
         if (!change.Generated) return IsDefault(change.Arguments[0]) ? "" : ValueText(change.Arguments[0]);
         if (change.Arguments.Length == 0) return "";
@@ -290,8 +331,8 @@ internal sealed partial class Kernel
     /// </summary>
     private void FinishChanges(IMethodSymbol method)
     {
-        if (_change == null && !_emits.Values.Any(e => e.Added)) return;
-        string what = _change != null ? $"'{_change.Text}'" : "its records";
+        if (_changes.Count == 0 && !_emits.Values.Any(e => e.Added)) return;
+        string what = _changes.Count > 0 ? $"'{_changes[0].Text}'" : "its records";
         if (_lookups.Count > 0)
             throw FixableReason($"it reads other entities through a Lookup<T> and applies {what} after the pass: a vector whose entities live in several tables runs the method, and every row must take the vector loop; emit in a [ForEach] method of its own");
         if (_bails) throw FixableReason($"it has a branch the loop cannot express ({_cold ?? "a bound that may throw"}) and applies {what} after the pass: every row must take the vector loop; move that branch into a [ForEach] method of its own");
@@ -301,22 +342,23 @@ internal sealed partial class Kernel
         if (_wideOf.Count > 0 || _size < 4 && _emits.Values.Any(e => e.Added))
             throw new Unsupported($"it applies {what} after the pass with {(_wideOf.Count == 0 ? $"lanes of {_size} byte{(_size == 1 ? "" : "s")}, whose records a vector loop does not compact" : "a wide component, whose words of passing rows run the method itself")}");
         if (Symbols.IsConsume(method)) throw new Unsupported("it is [Consume] and changes structure itself: the pass destroys each row after it");
-        if (_change?.Kind == "Destroy" && (_reductions.Count > 0 || _emits.Count > 0))
+        if (_changes.Any(c => c.Kind == "Destroy") && (_reductions.Count > 0 || _emits.Count > 0))
             throw FixableReason($"it destroys its entity and reduces or emits: a destroy that takes a child with it (a hierarchy) skips the child's row, which a vector loop applies after the pass; emit or reduce in a [ForEach] method of its own");
-        if (_change != null)
+        if (_changes.Count > 0)
         {
             // The rows the change marks: one mark declares them (a mark zeroed then OR-ed once is one more operation and
             // local; a mark of a plain local is that local), several start from none.
             _body.Append($"d0.Mark(in entities, {Row}, global::EasyEcs.Lanes.Ballot(__d0));\n");
             if (!_body.DeclareOnce("__d0")) _body.Insert(0, $"var __d0 = {Vec(_mask)}.Zero; // the rows the change marks\n");
-            if (_change.Value.Length > 0) _setup.Append($"v0 = {_change.Value};\n");
+            for (int c = 0; c < _changes.Count && !_replays; c++)
+                if (_changes[c].Value.Length > 0) _setup.Append($"v{c} = {_changes[c].Value};\n");
         }
     }
 
     /// <summary>
-    /// The change and its type for the job (<see cref="Code.StructuralChanges"/>): "Set global::Dead" (its value in the
-    /// job's field v0), "SetDefault global::Dead" (the type's default, no field), or none.
+    /// The changes and their types for the job (<see cref="Code.StructuralChanges"/>): "Set global::Dead" (its value in
+    /// the job's field v and the change's position), "SetDefault global::Dead" (the type's default, no field), "Replay" alone, or none.
     /// </summary>
     private EquatableArray<string> StructuralChanges() =>
-        new(_change == null ? [] : [$"{(_change is { Kind: "Set", Value.Length: 0 } ? "SetDefault" : _change.Kind)} {_change.Type}".TrimEnd()]);
+        new(_replays ? ["Replay"] : _changes.Select(c => $"{(c is { Kind: "Set", Value.Length: 0 } ? "SetDefault" : c.Kind)} {c.Type}".TrimEnd()).ToArray());
 }

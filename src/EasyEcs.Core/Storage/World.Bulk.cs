@@ -349,6 +349,35 @@ public sealed partial class World
         return false; // each row's change bumped StorageVersion where it had to
     }
 
+    /// <summary>
+    /// <paramref name="job"/>'s changes to each marked row's entity, through the entity's own calls (each takes the gate),
+    /// inside a pass: no row moves under the walk.
+    /// </summary>
+    internal void EachMarked<TJob>(MarkedRows marks, ref TJob job) where TJob : struct, IMarkedRow, allows ref struct
+    {
+        marks.CheckUnmoved();
+        BeginPass();
+        try
+        {
+            for (int r = 0; r < marks.Count; r++)
+            {
+                var table = marks.Table(r);
+                for (ulong bits = marks.Bits(r); bits != 0; bits &= bits - 1)
+                {
+                    int slot = (marks.Word(r) << 6) + BitOperations.TrailingZeroCount(bits);
+                    if (slot >= table.Count) break; // past the rows of the table (bits ascend)
+                    var entity = Unsafe.Add(ref table.Slots.Ref0, slot); // slot < Count <= the rows' length (a change may move the slots: read again)
+                    if (entity.Index >= 0) job.Execute(new Entity(this, entity));
+                }
+            }
+        }
+        finally
+        {
+            EndPass();
+            marks.Return();
+        }
+    }
+
     /// <summary>After a walk: the pass it opened ended (its tombstones closed, outside the gate), the marks returned.</summary>
     private void EndMarks(MarkedRows marks, bool pass)
     {
