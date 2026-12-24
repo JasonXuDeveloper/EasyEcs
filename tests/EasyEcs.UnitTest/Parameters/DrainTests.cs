@@ -229,7 +229,7 @@ public class DrainTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         string text = string.Join("\n", output.SyntaxTrees.Select(t => t.ToString()));
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("internal ref struct HJob0 : global::EasyEcs.IDrain<__Rec>"));
-        Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("public void Execute(in global::Rec record) => __ForEach.H_0(default, in record, ref s1, new global::EasyEcs.Lookup<global::P>(World, null), new global::EasyEcs.Emit<global::Other>(ref e3));"));
+        Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("public void Execute(in global::Rec record) => __ForEach.H_0(default, in record, ref s1, new global::EasyEcs.Lookup<global::P>(World, null), new global::EasyEcs.Emit<global::Other>(ref e3, ref q3));"));
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("__Emitted_Rec.Drain(world, ref job0);"));
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("access.WriteSingleton<__Emitted_Rec>();"));
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("public static void G(global::EasyEcs.World world, ref int n)"));
