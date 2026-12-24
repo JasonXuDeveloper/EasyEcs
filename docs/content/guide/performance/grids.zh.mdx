@@ -138,7 +138,8 @@ public ref struct DangerSystem
 
 ### 邻居与光环 [#halo]
 
-三个设置决定一个格子能看到什么：
+`Faces` 取 `TileFaces` 的值 `North`、`South`、`West`、`East`、`Below`、`Above`、`None`，以及组合 `Sides`
+（平面网格的四个面，默认值）和 `All`。另外三个设置决定一个格子能看到什么：
 
 - **`Halo`**（默认 1）：伸出 r 格的规则需要 `Halo = r`，例如四阶拉普拉斯（r = 2）。它在任一有邻居的轴上都不超过瓦片尺寸：光环
   不会越过旁边的瓦片（[EECS072](/zh/docs/guide/help/analyzer#eecs072)，第一次遍历时还会抛异常）。
@@ -237,8 +238,9 @@ public ref struct ShoreSystem
 `At` 也接受另一块按同样层交换过的瓦片的行。
 
 `Tile` 还提供：`tile[x, y, z]` 读包括光环在内的任意格子，`tile.Cells` 不复制地给出自己的格子，`tile.Beside(face)` 或
-`tile.Beside(dx, dy, dz)` 给出邻居实体。`cursor.Columns(step)` 遍历一行的列，加载和 `col.Store(vector, into)` 都按相对列的偏移
-（`TileColumns`）。在生成器无法追踪的循环里做加载，每次都会检查边界（[EECS120](/zh/docs/guide/help/analyzer#eecs120)）。
+`tile.Beside(dx, dy, dz)` 给出邻居实体。`tile.Rows` 返回 `TileRows`，即 `foreach` 枚举的遍历。
+`cursor.Columns(step)` 遍历一行的列（`TileColumns`）：每一步是一个 `Cursor`，`X` 是列号，加载和 `col.Store(vector, into)` 都按
+相对它的偏移。在生成器无法追踪的循环里做加载，每次都会检查边界（[EECS120](/zh/docs/guide/help/analyzer#eecs120)）。
 
 自己写只读固定邻居的模板循环，正是格子方法替你做的事；分析器会建议改用它（[EECS103](/zh/docs/guide/help/analyzer#eecs103)）。
 同一种格子类型和网格，一个方法只能接收一个 `Tile`（[EECS073](/zh/docs/guide/help/analyzer#eecs073)）。
