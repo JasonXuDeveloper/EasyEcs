@@ -74,6 +74,8 @@ Analyzer/AnalyzerTests.cs               the rules' harness: Diagnose / Costs / A
                                         one file per analyzer file below: what each rule reports, the edges it branches on and
                                         the code it leaves alone
 Analyzer/AnalyzerTests.Declarations.cs  declaration rules
+Analyzer/AnalyzerTests.Docs.cs          the docs' analyzer page (en, zh): a section and an index row per declared id, none
+                                        for another, and the severity it states is the descriptor's
 Analyzer/AnalyzerTests.Forms.cs         form rules, and EECS103's idioms and guards
 Analyzer/AnalyzerTests.Native.cs        EECS134's reasons and the clean forms (each against what NativeGenerator writes), EECS135;
                                         EECS136's reasons (each skipped by the generator), a managed type as the compiler's
