@@ -567,7 +567,12 @@ ghost had, and the ghost it leaves behind keeps the old one, so no client is sen
 the chunks in the client's view, sends them, and its zombies hunt the player. The client is a `[UniqueKey]`, so it is in a
 world once, as a player or as a ghost, and the exchange finds one from the other.
 
+Every player moves on most ticks, so their positions cross as a halo does: one pass packs them into an array by client,
+another lets each ghost take its own. A lookup per ghost would do the same in more than twice the time.
+
 <include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#players</include>
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#halo</include>
 
 **The ghost of a chunk** is the column of chunks beside the border, with the blocks, the water and the scent the tiles
 next to it read as their halo. It has no `FluidAhead`, so the water's step reads it and never steps it; no `Seed`, so the

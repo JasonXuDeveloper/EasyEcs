@@ -463,7 +463,12 @@ flowchart LR
 对面的区加载客户端视野里的地形并下发，那边的僵尸也会追这个玩家。客户端编号是 `[UniqueKey]`，所以它在一个 World 里只出现一次，
 要么是玩家要么是幽灵，交换时也靠它从一个找到另一个。
 
+大多数 tick 里每个玩家都在动，所以位置按光环的方式交换：一次遍历把它们按客户端编号打包进数组，另一次遍历让每个幽灵取走自己的那一份。
+如果每个幽灵都去查一次玩家，结果相同，耗时是两倍以上。
+
 <include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#players</include>
+
+<include lang="csharp" meta='title="Zones/Border.cs"'>../../../samples/VoxelServer/Zones/Border.cs#halo</include>
 
 **地形的幽灵**是紧挨边界的那一列地形，带着旁边的瓦片当作光环来读的方块、水和气味。它没有 `FluidAhead`，所以水的一步会读它但从不计算它；
 没有 `Seed`，气味也一样；没有 `Viewers`，所以不会被下发或卸载。幽灵在两次交换之间一直留着，只接收上次交换以来
