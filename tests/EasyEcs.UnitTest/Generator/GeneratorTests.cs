@@ -3126,6 +3126,25 @@ public class GeneratorTests
         Assert.That(reasons.Count(r => r is IncrementalStepRunReason.Modified or IncrementalStepRunReason.New), Is.EqualTo(1));
     }
 
+    // A file per source file is named after it, and a hint name takes fewer characters than a file name.
+    [TestCase("C#Helpers.cs")]
+    [TestCase("page.mdx#12.cs")]
+    [TestCase("a b (2) [x]+{y},é~!@$%^&=;'.cs")]
+    public void ASourceFileOfAnyNameGetsItsCode(string path)
+    {
+        var tree = CSharpSyntaxTree.ParseText("using EasyEcs;\n" + TileShape + """
+            public static class A
+            {
+                static void F(World w) => w.ForEach(static (ref P p) => p.V++);
+                static float G(TileCursor<float, Sh> c) { float s = 0; for (int x = 0; x < 16; x += 4) s += System.Runtime.Intrinsics.Vector128.GetElement(c.Load128<float>(x), 0); return s; }
+            }
+            """, Parse, path: path);
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components).AddSyntaxTrees(tree), out var output, out var failures);
+        Assert.That(failures, Is.Empty);
+        Assert.That(output.SyntaxTrees.Count(t => t.FilePath.EndsWith(".Lambdas.g.cs") || t.FilePath.EndsWith(".TileLoads.g.cs")), Is.EqualTo(2));
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+    }
+
     // Tile loads checked once per loop (SystemGenerator.TileLoads.cs): a load at the loop's variable plus a constant is
     // intercepted when the loop is proven (declares an int from a constant, a bound of a constant or the cursor's shape,
     // a positive step, nothing else writes the variable, the call in its body); every other load keeps the cursor's check.
