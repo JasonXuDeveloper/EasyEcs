@@ -302,7 +302,7 @@ public static class Raging
 [EcsSystem]
 public ref struct RageSystem
 {
-    // 每个方法一种变更：各自跑向量循环
+    // 每个方法一个条件：各自跑向量循环
     [ForEach, Without<Enraged>]
     static void Rage(Entity goblin, in Health health)
     {
