@@ -4762,16 +4762,16 @@ forms.
 - **Row by row across the changes, not change by change.** Applying one change to all marked rows and then the next would
   leave the tables' rows in another order than the method does, and later passes would visit and emit in that order.
 - **The second form depends on the data.** The method's second run costs a call per changed row. `SeveralChangesBenchmark`,
-  100,000 rows, .NET 10, AVX-512, 0 B, one run, us for the vector loop / one row at a time:
+  100,000 rows, .NET 10, AVX-512, 0 B, three runs, us for the vector loop / one row at a time:
 
 | Rows that change | One condition, two changes | Two conditions | A value per row, no row moves |
 | --- | --- | --- | --- |
-| 1 % | 25 / 86 | 36 / 115 | 14 / 63 |
-| 10 % | 224 / 313 | 236 / 314 | 97 / 136 |
-| 50 % | 1,030 / 1,086 | 950 / 915 | 413 / 233 |
-| 100 % | 1,985 / 2,066 | 1,927 / 1,714 | 785 / 385 |
+| 1 % | 24-25 / 81-86 | 36-37 / 109-115 | 14 / 60-63 |
+| 10 % | 206-224 / 304-313 | 218-236 / 298-314 | 89-97 / 126-136 |
+| 50 % | 996-1,030 / 1,032-1,086 | 907-950 / 854-915 | 400-413 / 230-234 |
+| 100 % | 1,920-1,985 / 1,931-2,066 | 1,705-1,927 / 1,591-1,714 | 744-785 / 376-385 |
 
-  The first form wins at every rate. The second loses when most rows change, and the generator cannot know the rate,
+  The first form is never slower and wins most where few rows change. The second loses when most rows change, and the generator cannot know the rate,
   so the method asks, as for a `Lookup<T>` ([D131](#d131-lookup-gathers)).
 
 **Considered.**
