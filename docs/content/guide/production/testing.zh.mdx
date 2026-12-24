@@ -20,6 +20,13 @@ icon: FlaskConical
   结构变更）：库自己的测试已经覆盖，你的测试应该写你游戏的规则。
 </Callout>
 
+| 你想验证 | 写法 | 为什么不用别的 |
+| --- | --- | --- |
+| 某个系统的规则 | 只加这个系统的 World，一次 `Update()` | 跑整个 tick 看不出是哪个系统干的 |
+| 整个 tick 的结果和系统顺序 | 用服务器自己的初始化方法搭出的 World | 手工添加的系统，顺序可能是服务器永远不会用的 |
+| 一个 tick 不分配 | [字节预算](#allocations) | 性能分析器不会每次改动都跑 |
+| 旧数据还能加载 | [存档测试](#saves) | 靠手工加载，问题要到线上才发现 |
+
 ## 怎么用 [#how-to-use-it]
 
 例子用 NUnit，和 `dotnet new easyecs --tests` 模板一致；xUnit、MSTest 写法相同。组件和系统来自[完整例子](#full-example)：
@@ -141,6 +148,7 @@ public void ATickAllocatesNothing()
 
     // 第一次更新会建立查询缓存：只统计之后的更新。
     world.Update();
+    GC.Collect();   // 先做一次阻塞式完整回收，计数时就不会有回收插进来
     long before = GC.GetAllocatedBytesForCurrentThread();
     for (int i = 0; i < 100; i++)
     {
@@ -319,6 +327,7 @@ public class BattleTests
 
         // 第一次更新会建立查询缓存：只统计之后的更新。
         world.Update();
+        GC.Collect();   // 先做一次阻塞式完整回收，计数时就不会有回收插进来
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++)
         {
@@ -412,6 +421,12 @@ Total tests: 5
 | 存档测试里 `Load` 之后才 `AddSingleton` | 抛 `InvalidOperationException`：存档里已经有这个单例 | 在 `Load` 之前添加单例，或者先查 `HasX` |
 | 预热之前就统计分配 | 查询缓存和新表都算进了分配 | 先预热 |
 | 跨 `world.Update()` 持有 `ref` | 更新可能搬动行：`ref` 读到过期内存 | 更新后通过句柄重新读（[ref](/zh/docs/guide/changes/refs-and-await)） |
+
+## 最佳实践 [#best-practices]
+
+- **每个测试一个 World**，放在 `using` 里；测整个 tick 时用服务器的初始化方法搭建。
+- **时间、随机数和输入放进单例和实体**，测试就能直接设定。
+- **给 tick 留一个零字节测试**，再留一个用上个版本存档文件的加载测试。
 
 ## 相关页面 [#related]
 
