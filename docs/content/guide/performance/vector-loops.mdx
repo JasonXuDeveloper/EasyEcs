@@ -463,6 +463,7 @@ ship on; the [performance page](/en/docs/performance) shows how the numbers on t
 | Structural changes under different conditions in one method | One row at a time: one method per condition, or `SimdMode.Require` when few rows change | EECS055 |
 | A record of numbers of different sizes, or of more than four | One row at a time: emit the `EntityId` and look the rest up in the `[Drain]` method | EECS055 |
 | `byte` fields with `float` fields | One row at a time: widen the `byte` | EECS055 |
+| `var` for a span from a generated member (`var b = chunk.WriteBlock().AsSpan()`) in a loop over its elements | One element at a time: declare the type (`Span<Block> b = ...`) | EECS055 |
 | `SimdMode.Require` on a method that does not qualify | The build fails | [EECS056](/en/docs/guide/help/analyzer#eecs056) |
 | A SIMD loop written by hand that a plain method would give | Longer code, one width, no checks | [EECS103](/en/docs/guide/help/analyzer#eecs103) (code fix) |
 
