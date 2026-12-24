@@ -468,6 +468,8 @@ internal sealed partial class Kernel
 
         public IMethodSymbol Root => root;
 
+        public Compilation Compilation => compilation;
+
         public System.Threading.CancellationToken Token => ct;
 
         /// <summary>The members being inlined, outermost first: a call of one of them is recursive.</summary>
@@ -877,7 +879,7 @@ internal sealed partial class Kernel
             catch (NotInlined why)
             {
                 _prefix.RemoveRange(mark, _prefix.Count - mark);
-                if (owner.Folding > 0 || RecordedHelper(site)) throw;
+                if (owner.Folding > 0 || !Nameable(site)) throw;
                 if (site.View)
                 {
                     owner.Fail($"{Callee(site)}, {why.Reason}");
@@ -916,17 +918,19 @@ internal sealed partial class Kernel
                     return node;
                 }
 
-                if (owner.Folding > 0 || RecordedHelper(site)) throw;
+                if (owner.Folding > 0 || !Nameable(site)) throw;
                 return Left(asWritten(), Why(site, why));
             }
         }
 
         /// <summary>
-        /// A hidden helper of a recorded body (a local function of its text): it exists only there, so a call of it the
-        /// inliner cannot take leaves the whole recorded call in place instead.
+        /// Whether the method's own body could name the member called, so a call the inliner cannot take may stay in place.
+        /// Not a hidden helper of a recorded body (a local function of its text), nor a helper's private helper: such a
+        /// call leaves the call of the helper around it in place instead, for the same reason.
         /// </summary>
-        private static bool RecordedHelper(CallSite site) =>
-            site.Method.MethodKind == MethodKind.LocalFunction && site.Method.Name.StartsWith(Recorded.Helper, System.StringComparison.Ordinal);
+        private bool Nameable(CallSite site) =>
+            !(site.Method.MethodKind == MethodKind.LocalFunction && site.Method.Name.StartsWith(Recorded.Helper, System.StringComparison.Ordinal))
+            && owner.Compilation.IsSymbolAccessibleWithin(site.Method, owner.Root.ContainingType);
 
         private NotInlined Why(CallSite site, NotInlined why) => new($"{Callee(site)}, {why.Reason}", why.Fixable);
 
@@ -1162,7 +1166,8 @@ internal sealed partial class Kernel
                     throw new NotInlined($"which writes its struct, on a receiver it may not write ('{site.Receiver}'): a copy would be written; take it by ref");
                 else if (!Reads(self!))
                 {
-                    if (facts.WritesThis || locals == null && !Pure(site.Receiver!)) throw new NotInlined("on a receiver that is not a variable: assign it to a local first", true);
+                    // Without a receiver of its own (Rate(x) in a member of the struct) it is this scope's, found pure when bound.
+                    if (facts.WritesThis || locals == null && site.Receiver is { } written && !Pure(written)) throw new NotInlined("on a receiver that is not a variable: assign it to a local first", true);
                     if (locals != null)
                     {
                         string copy = owner.Fresh("__this");
