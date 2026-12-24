@@ -454,6 +454,8 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref F f) => f.V = B.K(f.V); static readonly Base B = new Base(); } public class Base { public virtual float K(float x) => x;", "it calls Base.K, which is virtual: the vector loop cannot see which override runs")]
     [TestCase("[ForEach] static void A(ref F f) => f.V = Take(ref f) + 1; static float Take(ref F f) { f.V++; return f.V; }", "it calls S.Take, which changes its arguments or its entity, inside an expression: call it in a statement of its own (var r = ...;)", true)] // and none for Take: EECS055 is for [ForEach] methods only
     [TestCase("[ForEach] static void A(ref F f) => f.V = R.Scaled(f.V); } public static class R { static readonly float Scale = 2; public static float Scaled(float x) => x * Scale;", "it calls R.Scaled, whose body names private field 'float R.Scale' of R, which code outside its type (or file) cannot reach: make it internal", true)]
+    // The private field is named by a private helper of the helper: a call of that one could not stay in the method.
+    [TestCase("[ForEach] static void A(ref F f) => f.V += f.V > 0 ? new Plate(f.V).Soaked(1) : 0; } public readonly struct Plate(float guard) { private readonly float _guard = guard; public float Soaked(float x) => Share(x) > 1 ? Share(x) : 0; private float Share(float x) => x * _guard;", "it calls Plate.Soaked, whose body names private field 'float Plate._guard' of Plate, which code outside its type (or file) cannot reach: make it internal", true)]
     [TestCase("[ForEach] static void A(ref F f) => f.V = Log(f.V) * 2; static float Log(float x) { System.Console.WriteLine(x); return x; }", "it calls S.Log, which calls Console.WriteLine")]
     [TestCase("[ForEach] static void A(ref F f) { for (int i = 0; i < 20; i++) f.V++; }", "loop 'for (int i = 0; i < 20; i++)' runs 20 steps: a vector loop runs a loop of the method for one row as its steps one after another, for loops of constant bounds and at most 16 steps")]
     // A switch over a call on a struct the loop cannot inline (VoxelServer's 'new Nearby(...).Trail(x, z) switch'): the call goes into a pass of its own.
@@ -514,6 +516,9 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref Px p) => p.R = (byte)(p.R + p.G);", "component Px has 2 fields of byte: a vector loop splits fields of 4 or 8 bytes, and takes narrower ones only when the method does the same to each field")]
     [TestCase("[ForEach] static void A(ref F f, in Pos p) => f.V = System.Numerics.Vector2.Dot(p.Value, p.Value);", "Vector2.Dot adds the fields of a vector together, in an order not proven to be the scalar code's")]
     [TestCase("[ForEach] static void A(ref F f, in Pos p) => f.V = p.Value.Length();", "Vector2.Length adds the fields of a vector together, in an order not proven to be the scalar code's")]
+    [TestCase("public struct Dial(float v) : IComponent { public float V = v * 2; } [ForEach] static void A(ref Dial d) => d = new Dial(d.V);", "Dial's constructor also gives 'V' its initial value ('v * 2')")]
+    [TestCase("public struct Dial(float v, float w) : IComponent { public float V = v; } [ForEach] static void A(ref Dial d) => d = new Dial(d.V, 1);", "the parameter 'w' of Dial's constructor sets no field: give a field its value ('_w = w')")]
+    [TestCase("public struct Dial(float v) : IComponent { public float V = v; public readonly float Twice() => v * 2; } [ForEach] static void A(ref Dial d) => d = new Dial(d.V);", "a member of Dial reads its constructor's parameter 'v': read the field 'V' instead")]
     [TestCase("[ForEach] static void A(ref Odd o) => o = new Odd(o.Y, o.X);", "Odd's constructor does more than set fields from its parameters ('Y = x + y;')")]
     [TestCase("[ForEach] static void A(ref F f, in H h) { ref var v = ref f.V; v += h.V; }", "ref local 'v' is not supported: name the parameter's fields instead", true)]
     [TestCase("[ForEach] static void A(ref F f, in H h) { float v; v = h.V; f.V = v; }", "local 'v' has no initializer: give it its value where it is declared", true)]
@@ -2734,6 +2739,7 @@ public class GeneratorTests
         public record struct Kiln(Phase Phase, float Heat) : IComponent;
         internal static class Tables { public static readonly float Gain = 2f; }
         internal struct Hidden { public float Bias; }
+        public struct Gauge(float level) : IComponent { private float _level = level; public readonly float Level => _level; }
         public struct Warmth : IComponent { public float Value; public Warmth(float value) => Value = value * 2; }
         public record struct Shifted(float X) : IComponent { public float X { get; set; } = X + 1; }
         public record struct Biased(float X) : IComponent { public float Bias = 1; }
@@ -2754,6 +2760,7 @@ public class GeneratorTests
                 [ForEach] static void E(ref Warmth w) => w = new Warmth(w.Value);
                 [ForEach] static void F(ref Shifted w) => w = new Shifted(w.X);
                 [ForEach] static void G(ref Biased w) => w = new Biased(w.X);
+                [ForEach] static void H(ref Gauge g) => g = new Gauge(g.Level * 2);
             }
             """;
         Driver().RunGeneratorsAndUpdateCompilation(Compile(built).AddReferences(ForeignLibrary(reference: reference, source: ForeignHelpers)), out var output, out _);
@@ -2782,6 +2789,7 @@ public class GeneratorTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, records);
         Assert.That(records, Does.Contain("[assembly: global::EasyEcs.ConstructorFields(\"M:Lib.Spot.#ctor(System.Single,System.Single)\", \"X\", \"Y\")]"), records);
         Assert.That(records, Does.Contain("[assembly: global::EasyEcs.ConstructorFields(\"M:Lib.Heat.#ctor(System.Single)\", \"_degrees\")]"), records);
+        Assert.That(records, Does.Contain("[assembly: global::EasyEcs.ConstructorFields(\"M:Lib.Gauge.#ctor(System.Single)\", \"_level\")]"), records);
         Assert.That(records, Does.Contain("\"M:Lib.Shifted.#ctor(System.Single)\", Reason = \"the parameter 'X' of Shifted's constructor sets no positional property\""), records);
         Assert.That(records, Does.Contain("\"M:Lib.Physics.Scaled(System.Single)\"").And.Contain("__EasyEcsHelper0").And.Contain("static readonly field|Lib.Physics|s_scale"), records);
         Assert.That(records, Does.Contain("\"M:Lib.Heat.Warm(System.Single)\"").And.Contain("ref global::Lib.Heat @this").And.Contain("field|Lib.Heat|_degrees"), records);
