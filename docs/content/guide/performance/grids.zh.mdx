@@ -1,487 +1,379 @@
 ---
 title: 网格瓦片
 seoTitle: "C# ECS 网格模板计算：瓦片、光环与幽灵格子"
-description: "把网格切成瓦片来更新水、热量、光照或元胞自动机：Tile<TCell, TTile> 给每块瓦片填上邻居的边缘，瓦片之间并行。"
+description: "用相邻格子计算网格里的值：把网格切成瓦片，只写一个格子怎么算，EasyEcs 跨瓦片读邻居并并行执行。"
 icon: Grid3x3
 ---
 
-服务器里有些状态是网格：在方块之间流动的水、在地图上扩散的热量、光照、寻路场、元胞自动机。每个格子的下一个值取决于周围的格子，
-写成逐格的普通 `[ForEach]` 方法就要每个格子查一次邻居。EasyEcs 把网格切成瓦片，每块一个实体，格子放在
-[动态缓冲](/zh/docs/guide/data/dynamic-buffers)里；`Tile<TCell, TTile>` 参数交给方法的是四周填好邻居边缘的瓦片。方法就是一个着色器：
-用向量采样格子，没有边界情况，瓦片之间并行，安静的瓦片还能休眠。
+服务器里有些状态是网格：世界方块上的水、地图上的热量、光、影响力、元胞自动机。格子的新值取决于周围的格子。
+在普通的 `[ForEach]` 方法里遍历格子，就得自己逐个找邻居。EasyEcs 把网格切成**瓦片**，每块是一个实体，格子放在它的
+[动态缓冲](/zh/docs/guide/data/dynamic-buffers)里；你只写**一个格子**怎样从邻居算出结果。源生成器负责找邻居瓦片、读它们的边缘、
+并行处理瓦片，并把每一行格子写成向量循环。
+
+先读：[动态缓冲](/zh/docs/guide/data/dynamic-buffers)、[`[ForEach]` 方法](/zh/docs/guide/basics/systems#foreach-methods)
+和[索引](/zh/docs/guide/data/indexes-and-relations)（瓦片按位置查找）。
 
 ## 什么时候用 [#when-to-use-it]
 
 <Callout type="idea" title="适合">
-  按邻居更新、一次处理整块瓦片的格子：水和岩浆的流动、热量或气体的扩散、光照和声音的传播、距离场和流场、生命游戏、影响力图的模糊。
-  几千到几百万个格子的 2D 或 3D 网格，大部分活是对一行行格子做运算。
+  用相邻格子计算的值：模糊后的威胁图或影响力图、地形坡度、水流和热流、光照、生命游戏、距离场。几千到几百万个格子的二维或三维网格。
 </Callout>
 
 <Callout type="warn" title="不适合">
-  不读邻居的规则：缓冲上的普通 `[ForEach]` 方法，或组件上的向量循环。只有一个实体的网格：它的 span 上的
-  [批处理方法](/zh/docs/guide/basics/systems#batch-methods)。地图上稀疏的对象（单位、物品）：按格子建[索引](/zh/docs/guide/data/indexes-and-relations)，
-  而不是一张格子网格。读得比旁边瓦片还远的模板：用更大的瓦片（[EECS072](/zh/docs/guide/help/analyzer#eecs072)）。
+  不读邻居的规则：对组件写普通的 `[ForEach]` 方法即可。地图上稀疏的对象（单位、物品）：按格子建[索引](/zh/docs/guide/data/indexes-and-relations)，
+  而不是铺一个格子网格。整个网格只在一个实体上时，对它的 span 写[批量方法](/zh/docs/guide/basics/systems#batch-methods)。作用范围超过旁边一块瓦片的规则：用更大的瓦片（[EECS072](/zh/docs/guide/help/analyzer#eecs072)）。
 </Callout>
+
+| 想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 每个格子由邻居算出一个值 | [格子方法](#cell-method) | 手动遍历 `Tile` 更长，而且要自己写向量循环 |
+| 网格按步推进（热扩散、水流） | 步进，见[收敛的步骤](/zh/docs/guide/performance/settling-steps) | 手写第二份缓冲和复制更慢，还会被报告（[EECS116](/zh/docs/guide/help/analyzer#eecs116)） |
+| 每行一个结果，或格子表达不了的向量操作 | 带行和游标的 [`Tile` 参数](#shader) | 格子方法只写逐格和逐瓦片的值 |
+| 彼此靠近的对象对 | [索引](/zh/docs/guide/data/indexes-and-relations) | 网格会存下每个格子，空的也一样 |
+
+## 开始之前 [#before-you-start]
+
+```mermaid
+flowchart LR
+  subgraph W["西边的板块"]
+    E["东边缘的一列"]
+  end
+  subgraph M["正在计算的板块"]
+    H["光环：邻居边缘的副本"] --- C["自己的格子"]
+  end
+  subgraph N["东边的板块"]
+    F["西边缘的一列"]
+  end
+  E --> H
+  F --> H
+```
+
+- **格子**是一个值：`float`、`byte`，或它们组成的结构体。
+- **瓦片**是一个实体持有的一块格子：`Width` x `Depth` 格（二维瓦片），或 `Width` x `Depth` x `Height`。
+- **模板**（stencil）是用自身和固定偏移处的邻居计算一个格子的规则，比如四个正邻居。
+- **光环**是瓦片周围一圈邻居瓦片边缘格子的副本，于是边缘处的格子读邻居和读别处一样。这些术语来自 CUDA 和 MPI（[对照表](#names)）。
 
 ## 怎么用 [#how-to-use-it]
 
 <Steps>
 <Step>
 
-### 声明瓦片：形状和键 [#declare]
+### 声明瓦片 [#declare]
 
-瓦片是一个实现 `ITile<TKey>` 的组件：静态成员是它的形状（`ITileShape`），键是瓦片的位置（建了索引才能找到邻居），`Beside`
-给出某个面对面那块瓦片的键。位置上的 `[LookupKey]` 生成键；形状都是常量，JIT 会折叠所有尺寸和步长。
+瓦片是带 `[Tile]` 和键的组件：标了 `[LookupKey]` 或 `[UniqueKey]` 的成员，就是瓦片在网格里的位置。位置类型需要整数成员 `X` 和 `Z`
+（分层网格还要 `Y`），或者直接是 `int`。
 
 ```csharp
 public record struct PlatePos(int X, int Z);
 
-// 16 x 16 个温度的一块板，按位置查找；它的邻居是旁边的板。
-public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
-{
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
-}
+// 16 x 16 格的板块；邻居是它旁边的板块。
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
 ```
 
 <TypeTable
   type={{
-    Width: {
-      type: 'static int',
-      description: '一行的格子数（x），至少 1。',
-      default: '必须声明',
-    },
-    Depth: {
-      type: 'static int',
-      description: '一层的行数（z），1 到 64：一层的活跃行是一个 64 位字。',
-      default: '必须声明',
-    },
-    Height: {
-      type: 'static int',
-      description: '层数（y）：1 是 2D 瓦片，上下都没有东西。',
-      default: '1',
-    },
-    Faces: {
-      type: 'static TileFaces',
-      description: '有邻居的面；一维瓦片（一行）声明 West | East，立方体组成的 3D 网格声明 All。',
-      default: 'TileFaces.Sides',
-    },
-    Halo: {
-      type: 'static int',
-      description: '邻居格子这一圈的宽度，以格子、行和层计：模板读到 r 个格子之外就需要 r。',
-      default: '1',
-    },
-    Neighborhood: {
-      type: 'static TileNeighborhood',
-      description: '读进光环的瓦片：Faces（von Neumann）、FacesAndEdges，或 All（Moore：连角也要）。',
-      default: 'TileNeighborhood.Faces',
-    },
-    Boundary: {
-      type: 'static TileBoundary',
-      description: '没有邻居处光环里放什么：Border（一个值）、Clamp（重复边缘格子）或 Mirror（镜像）。',
-      default: 'TileBoundary.Border',
-    },
+    Width: { type: 'int', description: '一行的格子数（x），至少 1。', default: '必填' },
+    Depth: { type: 'int', description: '一层的行数（z），1 到 64。', default: '必填' },
+    Height: { type: 'int', description: '层数（y）。1 表示二维瓦片。', default: '1' },
+    Faces: { type: 'TileFaces', description: '哪些面有邻居。单行瓦片声明 West | East，三维立方体网格声明 All。', default: 'TileFaces.Sides' },
+    Halo: { type: 'int', description: '规则伸出瓦片多少格。', default: '1' },
+    Neighborhood: { type: 'TileNeighborhood', description: '读哪些瓦片：Faces、FacesAndEdges 或 All（含角）。', default: 'Faces' },
+    Boundary: { type: 'TileBoundary', description: '没有瓦片处光环里放什么：Border、Clamp 或 Mirror。', default: 'Border' },
   }}
 />
 
-瓦片在 (x, y, z) 的格子是它的缓冲的第 `(y * Depth + z) * Width + x` 个元素：每行 `Width` 个格子（x），每层 `Depth` 行（z），共
-`Height` 层（y）。
+这个特性替你写好 `ITile<TKey>` 和形状（`ITileShape`），包括 `Beside`，即某个面另一侧瓦片的键：北是 −z，南 +z，西 −x，东 +x，下 −y，
+上 +y。网格首尾相连（环面）或键是别的形式时，自己写 `Beside`。生成器读不出轴的键（包括 `(X, Y)`，因为 `Z` 才是深度）报告
+[EECS124](/zh/docs/guide/help/analyzer#eecs124)；手写的形状成员会得到改用 `[Tile]` 的建议（[EECS125](/zh/docs/guide/help/analyzer#eecs125)，有代码修复）。(x, y, z) 处的格子是缓冲里的第 `(y * Depth + z) * Width + x` 个元素。
 
 </Step>
 <Step>
 
 ### 给每块瓦片放格子 [#cells]
 
-格子是瓦片实体上的 `DynamicBuffer<TCell>`，元素可以是任意 unmanaged struct（一个 `float`、一个 `byte`，或两者组成的 struct）。
-第二个缓冲放着色器写出的下一步，这样没有瓦片会读到已经更新过的邻居。`SetCount` 一次定好两个缓冲的大小：
+格子是瓦片实体上的 `DynamicBuffer<TCell>`。由它算出的值放在同样大小的另一个缓冲里。没有缓冲或缓冲为空的瓦片按边界处理；[步进](/zh/docs/guide/performance/settling-steps)会把它所步进瓦片的空缓冲补到应有大小。
+瓦片缓冲不需要写 `MaxPooledLength`：它会提高到瓦片的格子数。
 
 ```csharp
-public record struct Temperature(float Value);     // 格子，每块板 256 个
-public record struct NextTemperature(float Value); // 下一步，所有板都走完后再提交
+public record struct Threat(float Value);   // 格子上有什么
+public record struct Danger(float Value);   // 那里感受到的威胁，由邻居算出
 ```
 
-```csharp
-var plate = world.CreateEntity(new HeatPlate(new PlatePos(0, 0)));
-plate.GetOrAddTemperature().SetCount(16 * 16);
-plate.GetOrAddNextTemperature().SetCount(16 * 16);
+```csharp doccheck=skip
+plate.GetOrAddThreat().SetCount(16 * 16);
+plate.GetOrAddDanger().SetCount(16 * 16);
 ```
 
-经常生成瓦片的网格可以从带两个缓冲的[预制体](/zh/docs/guide/basics/prefabs#prefab-buffers)实例化。
+经常创建瓦片的网格，常用[预制体](/zh/docs/guide/basics/prefabs#prefab-buffers)来创建。
 
 </Step>
 <Step>
 
-### 写模板方法 [#shader]
+### 写一个格子 [#cell-method]
 
-接收 `Tile<TCell, TTile>` 的 `[ForEach]` 方法就是模板方法（CUDA 里叫 kernel；写起来像着色器，一次一个格子）。生成器每个实体在键的索引里找一次瓦片的邻居，声明读取（索引、每块瓦片的格子缓冲），
-把形状和缓冲加进方法的过滤条件，并让方法保持并行。
-
-- **`tile.ExchangeHalo()`** 把瓦片的格子拷进这个线程的一张纹理，每层外面一圈 `Halo` 个格子，取自邻居朝向它的边（MPI 光环交换里的幽灵格子；
-  没有邻居时按形状的 `Boundary`）。之后循环采样邻居没有边界情况，每个邻居读到的都是这一遍之前的样子。
-- **`tile.Rows(reads)`** 只访问有不为零的格子、或者会读到这样一行的行：交换时每行记一位，遍历时每一行用一次 `TrailingZeroCount` 找到。
-  冷的或干的一行没有开销。
-- **`tile.At(row)`** 是一行上的游标：`Load128<T>(dx, dy, dz)` 读相隔一个格子、一层或一行的 16 个字节（四个 float、十六个字节格子），
-  按光环检查范围。`Load256` 和 `LoadVector` 读更宽的向量。
+带 `Cell<TCell, TTile>` 参数和 `out` 参数的方法计算一个格子。`out` 值是瓦片实体上该类型缓冲中同一位置的元素。
 
 ```csharp
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
-
 [EcsSystem]
-public ref struct DiffuseSystem
+public ref struct DangerSystem
 {
-    const float Rate = 0.2f;
-
     [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Diffuse(Tile<Temperature, HeatPlate> heat, Mut<DynamicBuffer<NextTemperature>> next)
-    {
-        heat.ExchangeHalo();
-        var into = MemoryMarshal.Cast<NextTemperature, float>(next.Write().AsSpan());
-        foreach (var row in heat.Rows(TileStencil.Layer))
-        {
-            var cells = heat.At(row);
-            for (int x = 0; x < 16; x += Vector128<float>.Count)
-            {
-                var here = cells.Load128<float>(x);
-                var around = cells.Load128<float>(x - 1) + cells.Load128<float>(x + 1)
-                    + cells.Load128<float>(x, 0, -1) + cells.Load128<float>(x, 0, 1);
-                (here + (around - here * 4f) * Rate).CopyTo(into.Slice(row.Index + x));
-            }
-        }
-    }
+    static void Spread(Cell<Threat, Plate> t, out Danger danger) =>
+        danger = new((t.Value.Value * 4
+            + (t[-1, 0, 0].Value + t[1, 0, 0].Value + t[0, 0, -1].Value + t[0, 0, 1].Value) * 2) * 0.125f);
 }
 ```
 
-`TileStencil` 说明模板在一行周围读什么（`Self`、`NorthSouth`、`Above`、`Below`、`Diagonals`，以及组合：2D 用 `Layer`，3D 七点模板用
-`Cross`，还有 `All`）：读到的这些行里有不为零的格子，这一行才被访问。这适合“读到的全是零、结果也是零”的模板（冷处不会升温，水不会凭空流出）；
-带源项的模板用 `Rows(TileStencil.All)` 或者遍历每一行。
+`t.Value` 是格子本身，`t[dx, dy, dz]` 是邻居；偏移必须是常量，且在光环范围内。另一块瓦片里的邻居和本瓦片里的读起来一模一样。生成器会：
 
-</Step>
-<Step>
-
-### 提交这一步 [#commit]
-
-这一遍读一个缓冲、写另一个；所有瓦片都走完后，后面的系统把下一步拷回格子（乒乓缓冲）。两个缓冲都不清空：这一遍会写它之后要读的每一行，
-模板掩码跳过的行在两个缓冲里都是零，因为提交拷过上一步。
-
-```csharp
-[EcsSystem]
-public ref struct CommitHeatSystem
-{
-    [ForEach]
-    static void Commit(in DynamicBuffer<NextTemperature> next, Mut<DynamicBuffer<Temperature>> cells)
-    {
-        var into = MemoryMarshal.Cast<Temperature, NextTemperature>(cells.Write().AsSpan());
-        next.AsReadOnlySpan().CopyTo(into);
-    }
-}
-```
-
-提交系统加在着色器之后（先 `world.AddSystem<DiffuseSystem>()`，再 `AddSystem<CommitHeatSystem>()`）：它写着色器要读的
-`DynamicBuffer<Temperature>`，所以两者不会在同一个并行阶段。
+- 按键找到邻居瓦片，
+- 把它们的边缘读成光环，
+- 对每一行格子跑向量循环，
+- 能从你的方法证明全零格子算出什么时，直接填好这样的行而不运行，
+- `Parallel = true` 时在世界的线程上并行处理瓦片。
 
 </Step>
 </Steps>
 
-### 生成器写了什么 [#generated]
+### 邻居与光环 [#halo]
 
-在生成器眼里，着色器就是一个普通的 `[ForEach]` 方法：按实体运行的并行 job，只是为瓦片多做了两件事。它的过滤条件要求有瓦片组件和格子缓冲，
-所以只有瓦片会进到方法里；方法运行之前，job 在键的索引里找到瓦片的邻居，交给它构造的 `Tile`。
+`Faces` 取 `TileFaces` 的值 `North`、`South`、`West`、`East`、`Below`、`Above`、`None`，以及组合 `Sides`
+（平面网格的四个面，默认值）和 `All`。另外三个设置决定一个格子能看到什么：
 
-```csharp tab="你写的" doccheck=skip
-[ForEach(Parallel = true, ChunkSize = 64)]
-static void Diffuse(Tile<Temperature, HeatPlate> heat, Mut<DynamicBuffer<NextTemperature>> next)
-```
-
-```csharp tab="生成器写的" doccheck=skip
-// 生成的代码（DiffuseSystem.….System.g.cs，有删节，去掉了 global::）。不要照抄：Diffuse_0 是指向你的私有方法的
-// [UnsafeAccessor]，TileNeighbors 是生成器的辅助类型。
-internal struct DiffuseJob0 : IForEachEntity<DynamicBuffer<NextTemperature>>, INoStructuralChanges
-{
-    public object k0;          // HeatPlate 按键建的索引，遍历之前建好
-    public TileNeighbors n0;   // 实体的邻居：放在字段里，每遍清零一次，而不是每行一个局部变量
-
-    public void Execute(Entity entity, ref DynamicBuffer<NextTemperature> c1)
-    {
-        // 邻居每个实体找一次，方法里这个网格的每个 Tile 共用。
-        TileNeighbors.Of<HeatPlate, PlatePos>(k0, entity, out n0);
-        __ForEach.Diffuse_0(default, new Tile<Temperature, HeatPlate>(entity, in n0),
-            new Mut<DynamicBuffer<NextTemperature>>(ref c1, entity));
-    }
-
-    static int IForEachEntity<DynamicBuffer<NextTemperature>>.WriteMask => 1;
-    static int IForEachEntity<DynamicBuffer<NextTemperature>>.SelfStamped => 1;   // Mut：只给写过的行打 tick
-}
-
-// 只要瓦片：网格组件和格子，外加查询的下一步缓冲。
-internal static readonly QueryFilter DiffuseFilter0 =
-    QueryFilter.Create().With<HeatPlate>().With<DynamicBuffer<Temperature>>();
-
-// 系统的 Update 和 Access：
-var job0 = new DiffuseJob0 { k0 = LookupExtensions.Prepared<HeatPlate, PlatePos>(world) };
-world.ForEachEntityParallel<DynamicBuffer<NextTemperature>, DiffuseJob0>(ref job0, in DiffuseFilter0, chunkSize: 64);
-
-access.Index<HeatPlate, PlatePos>();          // 读网格，它的索引在阶段之前建好
-access.Read<DynamicBuffer<Temperature>>();    // 读每块瓦片的格子
-access.Write<DynamicBuffer<NextTemperature>>();
-```
-
-- **网格的读者。** 系统读瓦片组件和格子缓冲，所以写它们的系统不会和它同一阶段，每个邻居读到的都是这一遍之前的值。写其中任何一个的方法是
-  [EECS059](/zh/docs/guide/help/analyzer#eecs059)。
-- **索引先建好。** `Prepared` 在所有者线程上、并行阶段之前创建并建好键的索引，线程只读它。
-- **每块瓦片一次调用。** 方法单独编译，每个实体调用一次，JIT 的内联预算花在模板的循环和采样上，而不是外面的 job 上。
-
-### 高瓦片：多层、`Height` 和 `ExchangeHalo(from, to)` [#layers]
-
-多于一层（`Height` 大于 1）的瓦片是一箱格子：体素世界的一片地形，3D 场的一个立方体。`Faces` 说明哪些面有邻居：立方体网格用
-`TileFaces.All`，从世界底部一直到顶部的柱子用默认的 `Sides`。`ExchangeHalo()` 拷贝每一层，上下各加 `Halo` 层；游标用 `dy` 采样上一层或下一层：
+- **`Halo`**（默认 1）：伸出 r 格的规则需要 `Halo = r`，例如四阶拉普拉斯（r = 2）。它在任一有邻居的轴上都不超过瓦片尺寸：光环
+  不会越过旁边的瓦片（[EECS072](/zh/docs/guide/help/analyzer#eecs072)，第一次遍历时还会抛异常）。
+- **`Neighborhood`**（默认 `Faces`）：`Faces` 读正对面的瓦片（二维 4 块，三维 6 块），`FacesAndEdges` 还读棱对面的（8 或 18），
+  `All` 还读角对面的（8 或 26）。九点规则需要 `All`，五点规则不需要。
+- **`Boundary`**（默认 `Border`）：没有瓦片处放什么。`Border` 放零（或你传给 `ExchangeHalo` 的值），`Clamp` 重复边缘格子，`Mirror`
+  镜像本瓦片的格子。首尾相连的网格不需要模式：写一个会绕回的 `Beside` 即可。
+- `Tile` 方法里的 `Rows(reads)` 会把访问的行按 `Halo` 扩展。
 
 ```csharp
-public record struct CubePos(int X, int Y, int Z);
+[Tile(Width = 16, Depth = 16, Neighborhood = TileNeighborhood.All)]
+public partial record struct LifePlate([LookupKey] PlatePos Pos) : IComponent;
+```
 
-// 16 x 16 x 16 个气体格子的立方体，六个面各有一个邻居。
-// Mirror：气体不会穿过世界的边缘流走。
-public partial record struct GasCube([LookupKey] CubePos Pos) : IComponent, ITile<CubePos>
+### 多个输入、多个输出、每块瓦片一个结果 [#cell-inputs]
+
+格子方法可以接收同一种瓦片的多个 `Cell<,>` 参数（比如水和地面高度），也可以有多个 `out` 参数。第一个格子参数决定遍历。
+
+```csharp doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct FlowPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Water(float Level);
+public record struct Ground_(float Height);   // 同一网格的两个字段：各有自己的格子类型和缓冲
+public record struct Slope(float Value);
+public record struct Steepest(float Value);
+
+[EcsSystem]
+public ref struct SlopeSystem
 {
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-    static int ITileShape.Height => 16;
-    static TileFaces ITileShape.Faces => TileFaces.All;
-    static TileBoundary ITileShape.Boundary => TileBoundary.Mirror;
-
-    static CubePos ITile<CubePos>.Beside(CubePos p, TileFaces face) => face switch
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Measure(Cell<Water, FlowPlate> water, Cell<Ground_, FlowPlate> ground, out Slope slope, out Steepest steepest)
     {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        TileFaces.East => p with { X = p.X + 1 },
-        TileFaces.Below => p with { Y = p.Y - 1 },
-        _ => p with { Y = p.Y + 1 },
-    };
+        float here = ground.Value.Height + water.Value.Level;
+        float east = ground[1, 0, 0].Height + water[1, 0, 0].Level;
+        slope = new(here - east);
+        steepest = new(MathF.Max(here - east, 0));
+    }
 }
+```
+
+每块瓦片一个值（最大值、计数）时，接收 `ref Reduce<T>`，其中 `T` 是瓦片实体上带 `[Sum]`、`[Min]` 或 `[Max]` 字段的组件，如
+[完整示例](#full-example)里的 `Peak`。它对每块瓦片从头开始，在该瓦片的行处理完后写一次。
+
+`c.X`、`c.Y`、`c.Z` 是格子在瓦片内的位置（读它们会让每一行都运行）。同时接收实体的键组件，就能换算成世界坐标。
+
+### 自己遍历瓦片：`Tile`、行和游标 [#shader]
+
+`Tile<TCell, TTile>` 参数把瓦片和它的光环交给你，用于单个格子表达不了的代码：每行一个值、位掩码、shuffle。分三步：
+
+1. **`tile.ExchangeHalo()`** 把瓦片和邻居边缘复制到当前线程的一块纹理里。
+2. **`tile.Rows(reads)`** 只访问含有非零格子、或会读到这种行的行。`TileStencil` 说明规则读什么：`Layer`（二维，本行和四周）、
+   `Cross`（三维）、`All`，或 `Self`、`NorthSouth`、`Above`、`Below`、`Diagonals` 的组合。这只适用于“读到的全为零则结果为零”的规则；
+   有源项的规则要走 `Rows(TileStencil.All)`。
+3. **`tile.At(row)`** 是行上的游标（行是 `TileRow`）：`Load128<T>(dx, dy, dz)` 读相隔一格、一行或一层处的 16 字节（四个 float、十六个
+   byte 格子）。`Load256`、`Load512`、`LoadVector` 读更宽的向量。
+
+下面这段为每一行标出紧邻水的干格，每格一位：
+
+```csharp doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct FlowPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Depth(byte Level);      // 每格的水
+public record struct ShoreRow(ushort Cells); // 每行一个掩码：紧邻水的干格各占一位
+
+[EcsSystem]
+public ref struct ShoreSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Mark(Tile<Depth, FlowPlate> water, Mut<DynamicBuffer<ShoreRow>> shore)
+    {
+        water.ExchangeHalo();
+        var rows = shore.Write().AsSpan();   // 16 个元素，每行一个
+        rows.Clear();
+        foreach (var row in water.Rows(TileStencil.Layer))
+        {
+            var cells = water.At(row);
+            var wet = cells.Load128<byte>(-1) | cells.Load128<byte>(1)
+                | cells.Load128<byte>(0, 0, -1) | cells.Load128<byte>(0, 0, 1);
+            var dry = Vector128.Equals(cells.Load128<byte>(), Vector128<byte>.Zero);
+            var beside = dry & ~Vector128.Equals(wet, Vector128<byte>.Zero);
+            rows[row.Z] = new((ushort)beside.ExtractMostSignificantBits()); // 每格一位
+        }
+    }
+}
+```
+
+`TileRow` 说明行在哪里（`row.Y`、`row.Z`），`row.Index` 是它在同样布局的任意缓冲里的首格。`cursor[dx, dy, dz]` 读单个格子，
+`At` 也接受另一块按同样层交换过的瓦片的行。
+
+`Tile` 还提供：`tile[x, y, z]` 读包括光环在内的任意格子，`tile.Cells` 不复制地给出自己的格子，`tile.Beside(face)` 或
+`tile.Beside(dx, dy, dz)` 给出邻居实体。`tile.Rows` 返回 `TileRows`，即 `foreach` 枚举的遍历。
+`cursor.Columns(step)` 遍历一行的列（`TileColumns`）：每一步是一个 `Cursor`，`X` 是列号，加载和 `col.Store(vector, into)` 都按
+相对它的偏移。在生成器无法追踪的循环里做加载，每次都会检查边界（[EECS120](/zh/docs/guide/help/analyzer#eecs120)）。
+
+自己写只读固定邻居的模板循环，正是格子方法替你做的事；分析器会建议改用它（[EECS103](/zh/docs/guide/help/analyzer#eecs103)）。
+同一种格子类型和网格，一个方法只能接收一个 `Tile`（[EECS073](/zh/docs/guide/help/analyzer#eecs073)）。
+
+### 高瓦片：层 [#layers]
+
+`Height` 大于 1 的瓦片是一个格子盒子：体素世界的一根柱子，或三维场的一个立方体。`Faces` 决定哪些面有邻居：`Sides`（默认）用于从底到顶的
+柱子，`All` 用于立方体网格。格子用 `dy` 读别的层，游标同理。
+
+工作只集中在几层时，可以说明是哪几层。瓦片实体上实现 `ITileLayers`（`From`、`To`）的组件以 `in` 接收，遍历就限定在这些层及其光环：
+
+```csharp doccheck=alone
+public record struct ChunkPos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16, Height = 16)]   // 16 层的柱体，邻居在四周
+public partial record struct Chunk([LookupKey] ChunkPos Pos) : IComponent;
 
 public record struct Gas(float Value);
-public record struct NextGas(float Value);
+public record struct FlowLayers(int From, int To) : IComponent, ITileLayers;   // 气体所在的层
 
 [EcsSystem]
-public ref struct SpreadGasSystem
+public ref struct GasSystem
 {
-    const float Rate = 0.1f;
-
-    [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Spread(Tile<Gas, GasCube> gas, Mut<DynamicBuffer<NextGas>> next)
-    {
-        gas.ExchangeHalo();
-        var into = MemoryMarshal.Cast<NextGas, float>(next.Write().AsSpan());
-        // 七点模板读这一行、它的四边，以及上下层的行。
-        foreach (var row in gas.Rows(TileStencil.Cross))
-        {
-            var cells = gas.At(row);
-            for (int x = 0; x < 16; x += Vector128<float>.Count)
-            {
-                var here = cells.Load128<float>(x);
-                var around = cells.Load128<float>(x - 1) + cells.Load128<float>(x + 1)
-                    + cells.Load128<float>(x, 0, -1) + cells.Load128<float>(x, 0, 1)
-                    + cells.Load128<float>(x, -1, 0) + cells.Load128<float>(x, 1, 0);
-                (here + (around - here * 6f) * Rate).CopyTo(into.Slice(row.Index + x));
-            }
-        }
-    }
+    [ForEach(Parallel = true)]
+    static void Spread(Cell<Gas, Chunk> gas, in FlowLayers layers, out Gas next) =>
+        next = new((gas.Value.Value + gas[0, -1, 0].Value + gas[0, 1, 0].Value) * (1f / 3));
 }
 ```
 
-- **只交换一部分层。** `tile.ExchangeHalo(from, to)` 只拷贝第 `from` 到 `to` 层（连同它们的光环层），适合知道活在哪里的模板：地形里水到得了的层、
-  波前经过的那一段。`Rows` 只遍历这些层，`row.Y` / `row.Z` 是行的位置；`row.Index` 是它在任何同布局缓冲里的第一个格子。
-- **自定义边界值。** `TileBoundary.Border` 下，`ExchangeHalo(from, to, border)` 设置没有邻居时光环里的值：地图外的温度、洞穴四周的岩石。
-- **只采样的字段。** `ExchangeHalo(from, to, border, mask: false)` 不再逐格检查活跃行。方法遍历第一个字段的行、同时采样第二个字段时用它：
-  `At(row)` 接受用同样的层交换的另一块瓦片的行。没带掩码交换的瓦片调用 `Rows` 会抛出异常。
-- **单个格子。** `cursor[dx, dy, dz]` 读一行周围的一个格子，`tile[x, y, z]` 读纹理里的任意格子（含光环），`tile.Cells` 不交换光环就能读瓦片自己的格子。
-  行足够宽时，`Load256` 和 `LoadVector` 读 32 字节或一个 `Vector<T>`。
+范围外的行得到方法在空白格子上算出的值，所以范围必须包含所有结果可能不同的行。只有生成器能证明空白行的结果时才会限定遍历，否则每层都运行
+（[EECS123](/zh/docs/guide/help/analyzer#eecs123)）。
 
-### 更宽的光环、棱和角 [#halo]
+在 `Tile` 方法里，`ExchangeHalo(from, to)` 只复制这些层。`ExchangeHalo(from, to, border)` 设置边界值；`mask: false` 跳过为激活行检查
+格子的步骤，用于只采样的第二个场（此时 `Rows` 抛异常）。
 
-形状上另有三个静态成员决定光环里放什么。它们都有默认值，JIT 像折叠尺寸一样折叠它们：
+### 瓦片下面的地面 [#ground]
 
-- **`Halo`**（默认 1）是这一圈的宽度：模板读到 r 个格子之外就需要 r，比如四阶拉普拉斯算子（每条轴五个点，r = 2）。游标的采样最远到 r，
-  `Rows(reads)` 把行掩码向外扩 r。光环在每条有邻居的轴上最多和瓦片一样宽，再宽就越过了旁边的瓦片
-  （[EECS072](/zh/docs/guide/help/analyzer#eecs072)，第一次交换时也会抛出异常）。
-- **`Neighborhood`**（默认 `Faces`）选择读进这一圈棱和角的瓦片：`Faces`（von Neumann：2D 4 块，3D 6 块）、`FacesAndEdges`（8 或 18 块）
-  或 `All`（Moore：8 或 26 块）。九点模板（生命游戏、盒式模糊）需要 `All`；七点模板不读角，也就省下多出来的查找。
-  `tile.Beside(dx, dy, dz)` 返回其中任意一块，`tile.Beside(face)` 返回某个面对面的那块。
-- **`Boundary`**（默认 `Border`）是没有邻居处光环里放什么：`ExchangeHalo(from, to, border)` 的边界值（Dirichlet 边界）、重复瓦片的边缘格子（`Clamp`），
-  或在边缘镜像瓦片的格子（`Mirror`，零通量的 Neumann 边界）。周期网格不需要模式：它的 `Beside` 回绕，每块瓦片都有邻居。
+高瓦片的网格往往还有一个平面场：体素柱子的地面。`Ground<TTile>` 是同样实体和键上的单层形状，缓冲有 `Width` x `Depth` 个格子。
+格子方法可以用 `Layer<TCell, TTile, TLayer>` 读地面格子下方高瓦片的某一层，`TLayer` 是给层命名的类型（`ILayer`）：
 
-```csharp
-// 16 x 16 字节格子的板上的生命游戏：九点模板，所以角也要。
-public partial record struct LifePlate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
-{
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-    static TileNeighborhood ITileShape.Neighborhood => TileNeighborhood.All;
+```csharp doccheck=alone
+public record struct ChunkPos(int X, int Z);
 
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
-}
+[Tile(Width = 16, Depth = 16, Height = 16)]
+public partial record struct Chunk([LookupKey] ChunkPos Pos) : IComponent;
 
-public record struct Alive(byte Value);
-public record struct NextAlive(byte Value);
+public struct Top : ILayer { public static int Index => 15; }   // 用类型给一层命名
 
-// 规则，步进一块板的系统共用：三个邻居时出生，两个或三个时存活。
-public static class LifeRule
-{
-    public static void Step(Tile<Alive, LifePlate> life, Span<byte> into)
-    {
-        life.ExchangeHalo();
-        foreach (var row in life.Rows(TileStencil.Layer))
-        {
-            var c = life.At(row); // 一行 16 个格子就是一个 Vector128<byte>
-            var count = c.Load128<byte>(-1, 0, -1) + c.Load128<byte>(0, 0, -1) + c.Load128<byte>(1, 0, -1)
-                + c.Load128<byte>(-1) + c.Load128<byte>(1)
-                + c.Load128<byte>(-1, 0, 1) + c.Load128<byte>(0, 0, 1) + c.Load128<byte>(1, 0, 1);
-            var born = Vector128.Equals(count, Vector128.Create((byte)3));
-            var stays = Vector128.Equals(count, Vector128.Create((byte)2)) & c.Load128<byte>();
-            ((born | stays) & Vector128<byte>.One).CopyTo(into.Slice(row.Index));
-        }
-    }
-}
+public record struct Rock(int Solid);   // 每块地形 16 x 16 x 16
+public record struct Scent(float T);    // 每块地形 16 x 16：地面
 
 [EcsSystem]
-public ref struct LifeSystem
+public ref struct ScentSystem
 {
-    [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Step(Tile<Alive, LifePlate> life, Mut<DynamicBuffer<NextAlive>> next) =>
-        LifeRule.Step(life, MemoryMarshal.Cast<NextAlive, byte>(next.Write().AsSpan()));
+    [ForEach(Parallel = true)]
+    static void Spread(Cell<Scent, Ground<Chunk>> scent, Layer<Rock, Chunk, Top> rock, out Scent next) =>
+        next = new(rock.Value.Solid != 0 ? 0
+            : MathF.Max(scent.Value.T, MathF.Max(scent[-1, 0, 0].T, scent[1, 0, 0].T) - 1));
 }
 ```
 
-瓦片每遍走一步。一次交换走多步的深光环（时间分块）做出来测量过后放弃了：每一步还要算下一步读的光环格子，格子装得进缓存的网格上，
-k 遍普通的遍历更快（[D77](/zh/docs/decisions#d77-tiles)）。每帧只走一步的游戏本来也没有可合并的步；只有远大于缓存的网格才可能从中获益，
-而这样的网格没有测过。
+`Layer` 只在本层读邻居（`dy` 为 0），并且需要同一瓦片的地面格子（[EECS115](/zh/docs/guide/help/analyzer#eecs115)）。只复制该层的光环。
 
-### 让安静的瓦片休眠 [#sleep]
+### 休眠与唤醒瓦片 [#sleep]
 
-`tile.ChangedEdges(next, out bool changed)` 把一步的结果和瓦片的格子比较，返回边缘变了的面（离这个面 `Halo` 以内的格子，对面的邻居会读它们）。
-瓦片没变、旁边瓦片朝向它的边缘也没变时，下一步会算出同样的结果，可以休眠；`tile.Facing(edges)` 给出要唤醒的邻居。
-用一个标签标出醒着的瓦片，网格的开销就只是活跃瓦片的开销：
+大部分瓦片从不变化的网格，代价应当只取决于在变化的那些。网格的[步进](/zh/docs/guide/performance/settling-steps#sleep)会自动做到：
+格子或邻居边缘变化时唤醒瓦片，其余休眠。
 
-```csharp
-public struct Awake : IComponent;                                            // 瓦片还可能变
-public record struct LifeChange(TileFaces Edges, bool Changed) : IComponent; // 它上一步改了什么
+自己推动的步骤，用 `tile.ChangedEdges(next, out changed)` 比较新值和瓦片的格子，返回边缘（距该面 `Halo` 以内的格子）变化了的面；
+`tile.Facing(edges)` 列出会读到这些边缘的邻居实体（`TileIds`）：
 
-[EcsSystem]
-public ref struct SparseLifeSystem
-{
-    [ForEach(Parallel = true, ChunkSize = 64), With<Awake>]
-    static void Step(Tile<Alive, LifePlate> life, Mut<DynamicBuffer<NextAlive>> next, ref LifeChange change)
-    {
-        var step = next.Write().AsSpan();
-        LifeRule.Step(life, MemoryMarshal.Cast<NextAlive, byte>(step));
-        var edges = life.ChangedEdges(MemoryMarshal.Cast<NextAlive, Alive>(step), out bool changed);
-        change = new LifeChange(edges, changed);
-    }
-}
+```csharp doccheck=alone
+using System.Runtime.InteropServices;
 
-[EcsSystem]
-public ref struct SleepSystem
-{
-    [ForEach, With<Awake>]
-    static void Sleep(Entity plate, in LifeChange change)
-    {
-        if (!change.Changed) plate.RemoveAwake();
-    }
-}
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Field([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+public record struct NextHeat(float Value);
+public struct Awake : IComponent;
 
 [EcsSystem]
 public ref struct WakeSystem
 {
+    // 在你的步骤写完 NextHeat 之后、复制回 Heat 之前运行。
     [ForEach, With<Awake>]
-    static void Wake(World world, in LifeChange change, Tile<Alive, LifePlate> life)
+    static void Wake(World world, Entity plate, Tile<Heat, Field> heat, in DynamicBuffer<NextHeat> next)
     {
-        foreach (var id in life.Facing(change.Edges)) world.GetEntity(id).SetAwake();
+        var step = MemoryMarshal.Cast<NextHeat, Heat>(next.AsReadOnlySpan());
+        var edges = heat.ChangedEdges(step, out bool changed);      // 边缘变化了的面
+        foreach (var id in heat.Facing(edges)) world.GetEntity(id).SetAwake();   // TileIds：谁会读这些边缘
+        if (!changed) plate.RemoveAwake();
     }
 }
 ```
 
-提交也加上 `With<Awake>`，新瓦片创建时是醒着的：第一步决定它要不要休眠。穿过网格的波会唤醒前方的瓦片，让身后的瓦片休眠。
-`TileActiveBenchmark` 对比了大部分安静的网格和每块都步进。
+### 一次数组读取找到邻居 [#direct-index]
 
-### 一次数组读取找到邻居：直接映射的键 [#direct-index]
+遍历从键的索引里找到瓦片的邻居，只要没有瓦片加入、离开或移动就一直保留。瓦片不断进出时（围绕玩家加载的地形），每次查找是一次哈希探测。
+位置上写 `[UniqueKey(SlotsPerAxis = 64)]`，索引就是直接映射的数组，对相距不超过 64 的键每次查找只读一次数组
+（[直接映射的键](/zh/docs/guide/data/indexes-and-relations#direct-index)）。超出范围或槽位已被占用的键仍通过哈希找到。
+[VoxelServer 示例](/zh/docs/samples/voxel-server)的 `Chunk` 就是这样的瓦片。
 
-生成器在键的索引里找瓦片的邻居，每个一次哈希探测（每块瓦片每遍 4 到 26 个）。键能映射到有界的槽位范围时（固定地图上的板、玩家周围加载的地形，
-彼此不会相隔 64），瓦片再实现 [`IDirectMapped<TKey>`](/zh/docs/guide/data/indexes-and-relations#direct-index) 并用 `[UniqueKey]`，
-每次查找就是一次数组读取：
+### 生成器写了什么 [#generated]
 
-```csharp
-public partial record struct MapPlate([UniqueKey] PlatePos Pos)
-    : IComponent, ITile<PlatePos>, IDirectMapped<PlatePos>
-{
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-    static int IDirectMapped<PlatePos>.Slots => 64 * 64;
-    static int IDirectMapped<PlatePos>.SlotOf(PlatePos p) => (p.Z & 63) * 64 + (p.X & 63);
+对瓦片或格子方法，生成器把瓦片组件和格子缓冲加进方法的过滤条件，声明读取（所以写这些缓冲的系统不会和它同处一个阶段，
+[EECS059](/zh/docs/guide/help/analyzer#eecs059)），在并行阶段之前建好键索引，然后每块瓦片调用一次你的方法。邻居读到的是遍历前的值。
+格子方法的行是向量循环，`world.DescribeSchedule()` 能看到。
 
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
-}
-```
+### 模式：可分离卷积、多个字段 [#patterns]
 
-超出范围或槽位已被占用的键仍然能找到，走哈希。VoxelServer 的 `Chunk` 就是这样的瓦片。
-
-### 常见做法：波前、红黑、可分离核、多个字段 [#patterns]
-
-- **跨瓦片的波前（波前传播、洪水填充、距离场）。** 一步只把信息传到模板读到的距离，一个格子，所以每块瓦片读邻居上一步结果的松弛迭代
-  （Jacobi）要 O(直径) 遍才能穿过网格；配合休眠，只有波前在计算。
-- **红黑排序（Gauss-Seidel）。** 按位置的奇偶给瓦片打标签（`Red`、`Black`），每个 tick 走两步：红瓦片先步进并提交（两个系统都加
-  `[With<Red>]`），黑瓦片再从提交后的红瓦片步进（`[With<Black>]`）。每一半读到的另一种颜色都是本 tick 更新过的，所以松弛需要的 tick
-  比 Jacobi 少，每一半仍是一遍并行。普通的 Gauss-Seidel 在一遍里原地更新格子，会读到别的线程正在写的格子：用红黑排序，或者放在串行系统里跑。
-  多重网格（在更粗的网格副本上松弛，用更少的 tick 穿过网格）不提供。
-- **每个 tick 都走，还是少走几个 tick。** 玩家看得见的过程（热量扩散、水一格一格地流）每个 tick 走一步，它的速度就是一步的开销：瓦片、行、休眠的瓦片。
-  只用最终结果的字段（距离场或流场、寻路代价场、光照传播、不可压缩水的压力）要的是尽量少的 tick 收敛：红黑排序正是在这里划算。
-- **可分离核拆成两个系统。** 先沿 x 再沿 z 的高斯模糊是两个系统：第一个沿 x 读瓦片（`TileStencil.Self`），写进中间缓冲；第二个接收那个缓冲的
-  `Tile`，沿 z 读。每遍 2r + 1 次采样，而不是 (2r + 1)²，中间缓冲是它自己的格子类型。
-- **每个字段一种格子类型。** 瓦片填充一个 `DynamicBuffer<TCell>`。有多个字段的网格（水和方块、温度和压力）每个字段一种格子类型，每个字段接收一个
-  `Tile`（`Tile<Fluid, Chunk> water, Tile<Block, Chunk> blocks`）：每个字段各自交换光环，用同样的偏移采样。同一格子类型和网格的两个瓦片会共用线程的纹理
-  （[EECS073](/zh/docs/guide/help/analyzer#eecs073)）。
-
-{/* TODO(water overlap): MPI 式的内部/外圈重叠（地形内部先着色，外圈等光环）以及只交换变化过的边的光环交换。各在这里写一条，
-链接 samples/voxel-server 的小节。 */}
+- **可分离卷积。** 先沿 x 再沿 z 的高斯模糊是两个系统：第一个沿 x 读、写进缓冲，第二个从中沿 z 读。各读 2r + 1 格，而不是 (2r + 1)²。
+- **每个字段一个格子类型。** 瓦片每种格子类型读一个缓冲：有水和温度的网格保留两种格子类型，每种接收一个 `Cell`（或 `Tile`）。
+- **前沿与松弛。** 距离场或洪泛填充用 [`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel) 收敛。
 
 ### 来自 CUDA 和 MPI 的名字 [#names]
 
-这些名字来自 CUDA 和 MPI，它们在 GPU 上和跨机器时解决的是同一个问题：
-
 | EasyEcs | CUDA | MPI |
 | --- | --- | --- |
-| 一块瓦片（一个实体和它的 `DynamicBuffer<TCell>`） | 线程块的分块（tile） | 一个 rank 的子区域 |
-| `Halo` | apron | 幽灵格子的宽度（halo 深度） |
-| `tile.ExchangeHalo()` | 把分块和 apron 载入共享内存 | 光环交换 |
-| `TileNeighborhood.Faces` / `All` | von Neumann / Moore 模板 | 只交换面 / 交换面、棱和角 |
-| `TileBoundary.Border` / `Clamp` / `Mirror` | `cudaAddressModeBorder` / `Clamp` / `Mirror` | Dirichlet / 零梯度（复制边缘） / Neumann 边界 |
-| 回绕的 `Beside` | `cudaAddressModeWrap` | 带周期维度的 `MPI_Cart_create` |
-| 步进之后的提交系统 | 乒乓缓冲 | Jacobi 迭代的新旧两个数组 |
+| 瓦片（实体和它的缓冲） | 线程块处理的瓦片 | 某个进程的子域 |
+| `Halo` | apron | 幽灵层宽度 |
+| `tile.ExchangeHalo()` | 把瓦片和 apron 载入共享内存 | 光环交换 |
+| `TileNeighborhood.Faces` / `All` | 冯·诺依曼 / 摩尔模板 | 面 / 面、棱和角交换 |
+| `TileBoundary.Border` / `Clamp` / `Mirror` | `cudaAddressModeBorder` / `Clamp` / `Mirror` | Dirichlet / 零梯度 / Neumann |
+| 绕回的 `Beside` | `cudaAddressModeWrap` | 周期性笛卡尔拓扑 |
+| 网格的[步进](/zh/docs/guide/performance/settling-steps) | 乒乓缓冲 | Jacobi 扫描的新旧两个数组 |
 
-## 完整例子 [#full-example]
+## 完整示例 [#full-example]
 
-三块排成一行的板上的生命游戏。板 0 上是一个方块，永远不变，所以第一步之后就休眠；板 1 东边缘上是一个闪烁子，它通过光环伸进板 2，
-把板 2 唤醒。把这些文件放进一个引用 EasyEcs 的控制台项目（`dotnet add package EasyEcs`），用 `dotnet run` 运行。
+两个板块上的威胁图：一个板块东边缘上的威胁，下一个板块的西边缘能感受到。把这些文件放进引用了 EasyEcs（`dotnet add package EasyEcs`）的控制台项目，
+用 `dotnet run` 运行。
 
 <Accordions>
 <Accordion title="Components.cs">
@@ -489,136 +381,51 @@ public partial record struct MapPlate([UniqueKey] PlatePos Pos)
 ```csharp title="Components.cs" doccheck=example
 using EasyEcs;
 
-// 板在网格里的位置：它的键。
+// 板块在网格里的位置。
 public record struct PlatePos(int X, int Z);
 
-// 16 x 16 个格子的一块板：瓦片的形状、它的键，以及每个面对面那块板的键。
-// 生命游戏数周围八个格子，所以也要读对角上的板。
-public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
+// 16 x 16 格的板块，按位置查找；邻居是它旁边的板块。
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Threat(float Value);   // 格子上有什么
+public record struct Danger(float Value);   // 那里感受到的威胁，由本格和邻居算出
+
+// 每个板块上最强的危险值。
+public partial record struct Peak : IComponent
 {
-    public const int Size = 16;
-
-    static int ITileShape.Width => Size;
-    static int ITileShape.Depth => Size;
-    static TileNeighborhood ITileShape.Neighborhood => TileNeighborhood.All;
-
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
+    [Max] public float Value;
 }
-
-// 一个格子：1 活，0 死。一块板的 DynamicBuffer<Cell> 里有 256 个。
-public record struct Cell(byte Alive);
-
-// 格子的下一步，着色器写出，所有板都走完后再提交。
-public record struct NextCell(byte Alive);
-
-// 板上一步改了什么：有没有改，以及邻居会读的哪些边。
-public record struct Change(TileFaces Edges, bool Changed) : IComponent;
-
-// 还可能变的板。其余的休眠，没有开销。
-public struct Awake : IComponent;
 ```
 
 </Accordion>
 <Accordion title="Systems.cs">
 
 ```csharp title="Systems.cs" doccheck=example
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
 using EasyEcs;
 
-// 着色器：每块醒着的板走一步生命游戏，板之间并行。
 [EcsSystem]
-public ref struct StepSystem
+public ref struct DangerSystem
 {
-    [ForEach(Parallel = true, ChunkSize = 64), With<Awake>]
-    static void Step(Tile<Cell, Plate> life, Mut<DynamicBuffer<NextCell>> next, ref Change change)
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Spread(Cell<Threat, Plate> t, out Danger danger, ref Reduce<Peak> peak)
     {
-        var step = next.Write().AsSpan();
-        var into = MemoryMarshal.Cast<NextCell, byte>(step);
-
-        // 四周围着一圈邻居格子的板：下面没有边界情况。
-        life.ExchangeHalo();
-
-        // 只访问有活格子或挨着这样一行的行。
-        foreach (var row in life.Rows(TileStencil.Layer))
-        {
-            // 一行 16 个字节格子就是一个 Vector128<byte>。
-            var c = life.At(row);
-            var above = c.Load128<byte>(-1, 0, -1) + c.Load128<byte>(0, 0, -1) + c.Load128<byte>(1, 0, -1);
-            var below = c.Load128<byte>(-1, 0, 1) + c.Load128<byte>(0, 0, 1) + c.Load128<byte>(1, 0, 1);
-            var around = above + c.Load128<byte>(-1) + c.Load128<byte>(1) + below;
-            var born = Vector128.Equals(around, Vector128.Create((byte)3));
-            var stays = Vector128.Equals(around, Vector128.Create((byte)2)) & c.Load128<byte>();
-            ((born | stays) & Vector128<byte>.One).CopyTo(into.Slice(row.Index));
-        }
-
-        var edges = life.ChangedEdges(MemoryMarshal.Cast<NextCell, Cell>(step), out bool changed);
-        change = new Change(edges, changed);
+        float sum = t.Value.Value * 4
+            + (t[-1, 0, 0].Value + t[1, 0, 0].Value + t[0, 0, -1].Value + t[0, 0, 1].Value) * 2;
+        danger = new(sum * 0.125f);
+        peak.Value.Value = MathF.Max(peak.Value.Value, sum * 0.125f);
     }
 }
 
-// 乒乓：所有板都走完后，下一步才变成格子，
-// 所以没有板会读到邻居的新格子。
 [EcsSystem]
-public ref struct CommitSystem
+public ref struct ReportSystem
 {
-    [ForEach, With<Awake>]
-    static void Commit(in Change change, in DynamicBuffer<NextCell> next, Mut<DynamicBuffer<Cell>> cells)
+    [ForEach]
+    static void Report(in Plate plate, in Peak peak, in DynamicBuffer<Threat> threat, in DynamicBuffer<Danger> danger)
     {
-        if (!change.Changed) return;
-        var into = MemoryMarshal.Cast<Cell, NextCell>(cells.Write().AsSpan());
-        next.AsReadOnlySpan().CopyTo(into);
-    }
-}
-
-// 一步什么也没改的板休眠，直到邻居唤醒它。
-[EcsSystem]
-public ref struct SleepSystem
-{
-    [ForEach, With<Awake>]
-    static void Sleep(Entity plate, in Change change)
-    {
-        if (!change.Changed) plate.RemoveAwake();
-    }
-}
-
-// 读到变了的边的邻居，下个 tick 再走一步。
-[EcsSystem]
-public ref struct WakeSystem
-{
-    [ForEach, With<Awake>]
-    static void Wake(World world, in Change change, Tile<Cell, Plate> life)
-    {
-        foreach (var id in life.Facing(change.Edges)) world.GetEntity(id).SetAwake();
-    }
-}
-```
-
-</Accordion>
-<Accordion title="Report.cs">
-
-```csharp title="Report.cs" doccheck=example
-using EasyEcs;
-
-public static class Report
-{
-    // 每块板的活格子数，以及它是否醒着。
-    public static string Describe(Entity[] plates)
-    {
-        var line = new System.Text.StringBuilder();
-        foreach (var plate in plates)
-        {
-            int alive = 0;
-            foreach (var cell in plate.Cell.AsReadOnlySpan()) alive += cell.Alive;
-            line.Append($"  [{alive} alive, {(plate.IsAwake ? "awake" : "asleep")}]");
-        }
-        return line.ToString();
+        float total = 0;
+        foreach (var cell in threat.AsReadOnlySpan()) total += cell.Value;
+        Console.WriteLine($"plate {plate.Pos.X}: threat on it {total}, peak danger {peak.Value}, at its west edge {danger[8 * 16].Value}");
     }
 }
 ```
@@ -630,36 +437,22 @@ public static class Report
 using EasyEcs;
 
 using var world = new World();
-world.AddSystem<StepSystem>();
-world.AddSystem<CommitSystem>();
-world.AddSystem<SleepSystem>();
-world.AddSystem<WakeSystem>();
+world.AddSystem<DangerSystem>();
+world.AddSystem<ReportSystem>();
 
-// 三块排成一行的板，都醒着：第一步决定谁休眠。
-var plates = new Entity[3];
-for (int x = 0; x < 3; x++)
+// 并排的两个板块。
+var west = world.CreateEntity(new Plate(new PlatePos(0, 0)), new Peak());
+var east = world.CreateEntity(new Plate(new PlatePos(1, 0)), new Peak());
+foreach (var plate in new[] { west, east })
 {
-    plates[x] = world.CreateEntity(new Plate(new PlatePos(x, 0)), new Change(), new Awake());
-    plates[x].GetOrAddCell().SetCount(Plate.Size * Plate.Size);
-    plates[x].GetOrAddNextCell().SetCount(Plate.Size * Plate.Size);
+    plate.GetOrAddThreat().SetCount(16 * 16);
+    plate.GetOrAddDanger().SetCount(16 * 16);
 }
 
-// 板 0：一个方块，永远不变。板 1：东边缘上的一个闪烁子，会伸进板 2。
-Seed(plates[0], (7, 7), (8, 7), (7, 8), (8, 8));
-Seed(plates[1], (15, 6), (15, 7), (15, 8));
+// 西侧板块东边缘第 8 行放一个强度 16 的威胁。
+west.WriteThreat().AsSpan()[8 * 16 + 15] = new Threat(16);
 
-Console.WriteLine($"tick 0{Report.Describe(plates)}");
-for (int tick = 1; tick <= 3; tick++)
-{
-    world.Update();
-    Console.WriteLine($"tick {tick}{Report.Describe(plates)}");
-}
-
-static void Seed(Entity plate, params (int X, int Z)[] cells)
-{
-    var span = plate.WriteCell().AsSpan();
-    foreach (var (x, z) in cells) span[z * Plate.Size + x] = new Cell(1);
-}
+world.Update();
 ```
 
 </Accordion>
@@ -668,77 +461,72 @@ static void Seed(Entity plate, params (int X, int Z)[] cells)
 输出：
 
 ```text
-tick 0  [4 alive, awake]  [3 alive, awake]  [0 alive, awake]
-tick 1  [4 alive, asleep]  [2 alive, awake]  [1 alive, awake]
-tick 2  [4 alive, asleep]  [3 alive, awake]  [0 alive, awake]
-tick 3  [4 alive, asleep]  [2 alive, awake]  [1 alive, awake]
+plate 0: threat on it 16, peak danger 8, at its west edge 0
+plate 1: threat on it 0, peak danger 4, at its west edge 4
 ```
 
-板 0 上的方块第一步什么也没改，所以这块板休眠，之后再也不步进。闪烁子在板 1 和板 2 之间翻转：板 2 通过光环读板 1 的东边缘，
-所以每隔一个 tick 在自己的西边缘上出生一个格子，两块板通过 `Facing` 互相保持醒着。
+威胁位于西侧板块的东边缘（强度 16，感受到 8）。东侧板块的西边缘通过光环读到它，感受到 4。
 
-## 怎么用得快 [#how-to-use-it-fast]
+## 怎么写得快 [#how-to-use-it-fast]
 
-| 不要 | 要 | 为什么 |
+| 别这样 | 改成 | 原因 |
 | --- | --- | --- |
-| 每个格子用一次 `Lookup<T>` 读另一块瓦片的格子 | `Tile<TCell, TTile>` 参数和 `ExchangeHalo()` | 每遍每条朝向的边只拷一次，之后采样没有边界情况 |
-| 每次 `Load` 一个格子 | 对一行格子用 `Load128` / `Load256` | 一行 16 个字节格子就是一条指令 |
-| 2D 五点模板用 `Rows(TileStencil.All)` | `Rows(TileStencil.Layer)`（3D 用 `Cross`） | 访问的行更少，结果相同 |
-| 每块瓦片都步进 | `ChangedEdges`、`Facing` 和一个 `Awake` 标签 | 网格的开销只是活跃瓦片的开销 |
-| 通过哈希找邻居 | `IDirectMapped<TKey>` 加 `[UniqueKey]` | 每个邻居一次数组读取 |
-| 一个 `byte` 就放得下的值用 `float` 格子 | 放得下的最窄的格子 | 每个向量多四倍的格子 |
-| 每遍都清空下一步的缓冲 | 写这一遍之后要读的每一行 | 不必把这一遍本来就要重写的内存整个写一遍 |
-| 高瓦片的活只在几层，却 `ExchangeHalo()` 所有层 | 对有活的层 `ExchangeHalo(from, to)` | 拷贝和遍历只覆盖这些层 |
-| 方法只采样的第二个字段也用 `ExchangeHalo()` | `ExchangeHalo(from, to, border, mask: false)` | 不再为活跃行逐格检查 |
+| 每个格子用 `Lookup<T>` 读邻居瓦片 | 格子方法或 `Tile` | 每次遍历每条边只复制一次，没有边界情况 |
+| 一次 `Load` 算一个格子 | 格子方法，或按行加载 | 一行 16 个 byte 格子就是一个向量 |
+| 用 `float` 格子装 `byte` 就够的值 | 最窄的格子类型 | 一个向量能装四倍的数量 |
+| “保险起见”把光环开大 | 规则实际需要的范围 | 光环里的每个格子每次都要复制 |
+| 五点规则用 `Rows(TileStencil.All)` | `Rows(TileStencil.Layer)` | 访问的行更少 |
+| 交换高瓦片的每一层 | `ITileLayers` 或 `ExchangeHalo(from, to)` | 只复制和遍历有工作的层 |
+| 经哈希找邻居 | `[UniqueKey(SlotsPerAxis = ...)]` | 每个邻居读一次数组 |
 
-`TileStencilBenchmark` 在 32 x 32 块、每块 16 x 16 个格子的板上跑九点模糊和四阶拉普拉斯算子，对比瓦片、直接映射的瓦片和手写版本
-（每个邻居一次 `Lookup`、栈上一张带填充的纹理）；`TileActiveBenchmark` 对比大部分安静的网格休眠与不休眠；`TileNeighborBenchmark`
-测找邻居。水着色器手写版本和瓦片版本的实测数字见 [D77](/zh/docs/decisions#d77-tiles)。
+## 代价 [#what-it-costs]
+
+| 项目 | 代价 |
+| --- | --- |
+| 一块瓦片的光环 | 每层 O((Width + 2r) x (Depth + 2r))；线程第一次遍历之后不分配。二维格子方法可以原地读边缘，不复制 |
+| 邻居查找 | 每块瓦片每个邻居一次索引查找，方法里同一网格的参数共用，没有瓦片进出或移动时保留 |
+| 键索引 | 并行阶段之前在所有者线程上建好，第一次为 O(瓦片数) |
+| 格子方法 | O(遍历到的行的格子数)，行允许时一条指令处理一个向量 |
+| `Rows` | 每访问一行 O(1) |
+| `ChangedEdges` | O(瓦片的格子数) |
+| 内存 | 你声明的缓冲，加上每个线程每种瓦片类型一块带填充的纹理 |
+
+没有瓦片或格子参数的世界不付任何代价。
 
 <BenchTable bench="TileStencilBenchmark" />
 
-<BenchTable bench="TileActiveBenchmark" />
+表中把瓦片方法与同一网格上手写的循环作对比。这个网格能放进缓存，手写循环在上面更快：瓦片省掉的是你要自己写的邻居查找和边界处理。数字来自[性能页](/zh/docs/performance)所用的机器。
 
-## 开销 [#what-it-costs]
+## 常见错误 [#pitfalls]
 
-- **每块瓦片每遍：** 形状的邻居范围里每个邻居查找一次（4 到 26 个，每个一次哈希探测，`IDirectMapped` 下是一次数组读取），每个实体只做一次，
-  方法里同一网格的瓦片参数共用；外加一次方法调用（它不内联进 job，见[生成器写了什么](#generated)）。
-- **遍历之前：** 在所有者线程上创建并建好键的索引，第一次 O(瓦片数)；之后的遍历直接用建好的索引。
-- **每次 `ExchangeHalo`：** 拷贝瓦片的格子和邻居朝向它的边，O(层数 × (Width + 2r) × (Depth + 2r))，外加每行一位。线程有了纹理之后不再分配。
-- **内存：** 每个线程、每种（格子类型，瓦片类型）一张纹理，在线程第一次交换时分配，大小是瓦片的格子加上光环；格子本身是动态缓冲
-  （带下一步缓冲时每块瓦片两个）。
-- **休眠的瓦片：** `ChangedEdges` 按字节逐行比较下一步和格子，O(格子数)；休眠的瓦片每遍没有开销。
-- **不用时：** 没有开销。没有瓦片参数的 World 不查找邻居，没有纹理，也没有掩码。
-
-## 常见陷阱 [#pitfalls]
-
-| 错误 | 后果 | 谁能发现 |
+| 错误 | 结果 | 由谁发现 |
 | --- | --- | --- |
-| 同一个方法里有 `Tile` 参数又写它的格子缓冲 | 读邻居的同时别的线程在写它们 | [EECS059](/zh/docs/guide/help/analyzer#eecs059)：写第二个缓冲 |
-| 光环比瓦片还宽 | 会越过旁边的瓦片 | [EECS072](/zh/docs/guide/help/analyzer#eecs072)，第一次交换时也会抛出异常 |
-| 一个方法里有同一格子类型和网格的两个瓦片 | 第二次 `ExchangeHalo` 覆盖线程纹理里的第一次 | [EECS073](/zh/docs/guide/help/analyzer#eecs073)：每个字段一种格子类型 |
-| 一遍读到了同一遍里已更新的格子 | 结果取决于访问顺序和线程数 | 代码审查：写进下一步的缓冲，之后再提交 |
-| 读到的全是零时结果不为零的模板用 `Rows(reads)` | 跳过的行留着上一步的值 | 代码审查：`Rows(TileStencil.All)` 或遍历每一行 |
-| 九点模板用默认的 `Neighborhood` | 光环的角放的是边界值，不是对角的瓦片 | 测试：`TileNeighborhood.All` |
-| 格子缓冲比形状的格子少 | `ExchangeHalo` 抛出异常 | 创建时用 `SetCount` 定好两个缓冲的大小 |
-| `ExchangeHalo(from, to)` 的层超出 `0` 到 `Height - 1`，或 `from` 大于 `to` | `ExchangeHalo` 抛出 `ArgumentOutOfRangeException` | 代码审查：形状的层数 |
-| 用 `mask: false` 交换光环的瓦片调用 `Rows` | `InvalidOperationException`：它没有活跃行 | 要遍历哪块瓦片的行，就带掩码交换哪块 |
-| 采样距离超过 `Halo` | `ArgumentOutOfRangeException`（超出带填充的瓦片） | 代码审查：模板伸出 r 格就写 `Halo => r` |
-| 新瓦片第一步之前就休眠 | 它永远不会读到创建时旁边的邻居 | 创建时让瓦片醒着 |
+| 形状不合法（光环比瓦片宽、超过 64 行） | 第一次遍历抛异常 | [EECS072](/zh/docs/guide/help/analyzer#eecs072) |
+| 同一种格子类型和网格的两个 `Tile` 或 `Cell` 参数 | 第二个会覆盖第一个 | [EECS073](/zh/docs/guide/help/analyzer#eecs073) |
+| 在同一遍历里写模板读取的格子 | 邻居读到改了一半的值：写到别的缓冲，或推进网格 | [EECS059](/zh/docs/guide/help/analyzer#eecs059) |
+| 手写的步骤加复制 | 每次遍历复制每个格子 | [EECS116](/zh/docs/guide/help/analyzer#eecs116)（有代码修复） |
+| 带源项的规则用 `Rows(TileStencil.Layer)` | 冷行被跳过，永远拿不到源 | 走 `Rows(TileStencil.All)` |
+| 偏移或加载超出光环 | `ArgumentOutOfRangeException` | 遍历时的检查 |
+| 九点规则用默认的 `Neighborhood` | 光环的角上是边界值，不是斜角瓦片 | 不报告：声明 `All` |
+| 格子缓冲的格子数少于形状 | `InvalidOperationException` | 创建瓦片时用 `SetCount` 定好每个缓冲 |
+| `ExchangeHalo(from, to)` 超出 `0` 到 `Height - 1`，或 `from` 大于 `to` | `ArgumentOutOfRangeException` | 不报告 |
+| 对以 `mask: false` 交换的瓦片调用 `Rows` | `InvalidOperationException` | 遍历带掩码交换的瓦片的行 |
+| 手动让新瓦片在第一步之前休眠 | 它永远读不到创建时旁边的邻居 | 瓦片创建时就是醒着的 |
+| 只读固定邻居的 `Tile` 循环 | 比格子方法长，且只有一种宽度 | [EECS103](/zh/docs/guide/help/analyzer#eecs103) |
 
-## 相关页面 [#related]
+## 最佳实践 [#best-practices]
+
+- 从格子方法开始。只在格子表达不了时用 `Tile`。
+- 格子保持小、每种字段一个类型：一个向量装下的 `byte` 格子是 `float` 格子的四倍。
+- 瓦片大小选成让一行是向量的整数倍（16 字节或更多）。
+- 大量瓦片闲着的网格用[步进](/zh/docs/guide/performance/settling-steps)，让它们休眠。
+- 用 `world.DescribeSchedule()` 查看得到的格子循环。
+
+## 相关 [#related]
 
 <Cards>
-  <Card title="高性能写法" href="/zh/docs/guide/performance/high-performance">
-    向量循环、并行块和批处理方法，以及瓦片在其中的位置。
-  </Card>
-  <Card title="动态缓冲" href="/zh/docs/guide/data/dynamic-buffers">
-    瓦片的格子：`SetCount`、缓冲池和变更追踪。
-  </Card>
-  <Card title="索引与关系" href="/zh/docs/guide/data/indexes-and-relations#direct-index">
-    找到瓦片用的键，以及直接映射的键。
-  </Card>
-  <Card title="VoxelServer" href="/zh/docs/samples/voxel-server">
-    水：16 x 16 x 32 方块的地形作为瓦片，一个着色器、一张模板掩码和休眠的地形。
-  </Card>
+  <Card title="收敛的步骤" href="/zh/docs/guide/performance/settling-steps" description="把网格推进到稳定：热量、水、距离场。" />
+  <Card title="向量循环" href="/zh/docs/guide/performance/vector-loops" description="按行的循环如何向量化。" />
+  <Card title="动态缓冲" href="/zh/docs/guide/data/dynamic-buffers" description="瓦片的格子放在哪里。" />
+  <Card title="索引与关系" href="/zh/docs/guide/data/indexes-and-relations" description="瓦片如何找到邻居。" />
 </Cards>

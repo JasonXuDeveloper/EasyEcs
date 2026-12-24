@@ -1,0 +1,343 @@
+---
+title: 收敛的步骤
+seoTitle: "C# ECS 网格步进：热量、水流与距离场"
+description: "把瓦片网格推进到稳定：第二份缓冲替你管理，安静的瓦片休眠，需要一次跨过网格的场用 [GaussSeidel]。"
+icon: RefreshCw
+---
+
+在网格里扩散的模拟（热量、水、光、气味），每个新值都由邻居的当前值算出，一遍又一遍，直到什么都不再变化：这就是**收敛**。EasyEcs 把其中一个
+**步骤**作为一个方法跑在网格的[瓦片](/zh/docs/guide/performance/grids)上。你写一个格子或一块瓦片会变成什么，遍历替你保留旧值、换上新值，
+并让不会再变的瓦片休眠。
+
+先读：[网格瓦片](/zh/docs/guide/performance/grids)。
+
+## 什么时候用 [#when-to-use-it]
+
+<Callout type="idea" title="适合">
+  随时间用自身的值变化的网格：热或气体扩散、水和岩浆流动、波、生命游戏、距离场和流场、气味和光的传播。
+</Callout>
+
+<Callout type="warn" title="不适合">
+  每次遍历由别的字段算一次的值，例如由单位位置得出的威胁图：用 `out` 为另一种类型的[格子方法](/zh/docs/guide/performance/grids#cell-method)。
+  不读邻居的网格：普通的 `[ForEach]` 方法。
+</Callout>
+
+| 想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 随时间变化的场，每次更新一步 | [写回格子自身类型的格子方法](#cell-step) | 最简单、有向量循环、瓦片会休眠 |
+| 同上，但需要每行一个值或向量技巧 | [`ref Tile`](#ref-tile) 方法 | 格子方法只写一个格子 |
+| 尽快到达最终值的场 | [`[GaussSeidel]`](#gauss-seidel) | 普通步进每次更新只把信息推进一格 |
+| 自己把新值复制回来 | 不需要：遍历已经做了 | [EECS116](/zh/docs/guide/help/analyzer#eecs116) |
+
+## 步骤为什么需要旧值 [#before-you-start]
+
+```text
+热量沿一行扩散，每格取自己和邻居的平均值
+
+旧值：0  0  9  0  0              从左到右原地更新：
+新值：0  3  3  3  0              第 1 格读到旧的 9，变成 3
+                                 第 2 格读到已经改过的第 1 格：是 3 不是 0，于是算错
+```
+
+一个步骤读到的每个值都必须是步骤开始前的值。所以它把新值写进**第二份缓冲**，所有瓦片做完后两份缓冲互换。这就是 Jacobi 方法（MPI 和 CUDA 代码里叫
+乒乓缓冲）。热量和水原地写是错的；而只朝最终结果改进的场原地写更快，[`[GaussSeidel]`](#gauss-seidel) 就是这样做的。
+
+## 怎么用 [#how-to-use-it]
+
+### 格子变成自己 [#cell-step]
+
+接收 `Cell<TCell, TTile>` 并写 `out TCell`，即格子自身的类型：这个方法就成了网格的一个步骤。
+
+```csharp doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct DiffuseSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Diffuse(Cell<Heat, HeatPlate> c, out Heat next) =>
+        next = new(c.Value.Value + 0.2f
+            * (c[-1, 0, 0].Value + c[1, 0, 0].Value + c[0, 0, -1].Value + c[0, 0, 1].Value - 4 * c.Value.Value));
+}
+```
+
+每次更新在每块可能变化的瓦片上跑一步。遍历为每块瓦片保留第二份缓冲，以 O(1) 交换两者，只给变化了的瓦片打变更戳，并标记需要唤醒哪些邻居。能证明不必运行
+的行，填上你的方法对空白格子给出的值。
+
+### 写整行的瓦片 [#ref-tile]
+
+接收 `ref Tile<TCell, TTile>` 手动推进瓦片，和 [`Tile` 参数](/zh/docs/guide/performance/grids#shader)一样遍历，用 `tile.Write(row)` 写每一行：
+
+```csharp doccheck=alone
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct DiffuseByRowSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Diffuse(ref Tile<Heat, HeatPlate> heat)
+    {
+        heat.ExchangeHalo();                                      // 上一步的值
+        foreach (var row in heat.Rows(TileStencil.Layer))
+        {
+            var cells = heat.At(row);
+            var into = MemoryMarshal.Cast<Heat, float>(heat.Write(row));   // 下一步里的这一行
+            for (int x = 0; x < 16; x += Vector128<float>.Count)
+            {
+                var here = cells.Load128<float>(x);
+                var around = cells.Load128<float>(x - 1) + cells.Load128<float>(x + 1)
+                    + cells.Load128<float>(x, 0, -1) + cells.Load128<float>(x, 0, 1);
+                (here + (around - here * 4f) * 0.2f).CopyTo(into.Slice(x));
+            }
+        }
+    }
+}
+```
+
+取出的行要把每个格子都写上：步骤没写的行之后是零。`Write` 只用于被推进的瓦片（[EECS115](/zh/docs/guide/help/analyzer#eecs115)）。步骤不能是
+`[EntityMethod]`，也不能用 `Slices` 或 `[Consume]`。
+
+### 休眠与唤醒 [#sleep]
+
+值不再变化的瓦片会休眠，不花任何代价，直到有东西可能改变它。扫过网格的波会唤醒前方瓦片，让后方瓦片休眠。以下情况唤醒瓦片：
+
+- 它读到的邻居边缘变化了，
+- 别的系统写了它的格子（瓦片被创建、加载或编辑），
+- 方法在瓦片实体上读取的[变更追踪](/zh/docs/guide/changes/change-tracking)组件变了，或它读取的同一网格的另一种瓦片变了。
+
+只有当遍历能看到方法读的一切时瓦片才会休眠：自己的格子、网格里的其他瓦片、瓦片实体上被追踪的组件、`Entity` 和 `Scratch`。其他任何参数（比如单例）
+都会让所有瓦片每次更新都运行。所以自己会变化的源应放进被追踪的组件或网格里的瓦片：它的变化就能唤醒瓦片。
+
+### `[GaussSeidel]`：原地直到稳定 [#gauss-seidel]
+
+普通步骤每次更新只把信息推进一格：气味要走到 40 格外需要 40 次更新。在 `ref Tile` 方法上加 `[GaussSeidel]` 就**原地**写格子，每一行读到已写过
+的行，并反复扫描瓦片直到没有变化。相邻瓦片不能同时运行，所以按位置给它们着色（只读正面的规则两色，读角的四色，27 点八色），同色瓦片并行。任意线程数下结果相同。首尾相连且某一轴上瓦片数为奇数的网格会让两个邻居同色，遍历抛异常。
+
+```csharp doccheck=alone
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Floor([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Scent(int Strength);   // 0 表示没有。离源头每远一格减 1
+
+[EcsSystem]
+public ref struct ScentSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64), GaussSeidel]
+    static void Spread(ref Tile<Scent, Floor> scent)
+    {
+        scent.ExchangeHalo();
+        foreach (var row in scent.Rows(TileStencil.Layer))
+        {
+            var c = scent.At(row);
+            var into = MemoryMarshal.Cast<Scent, int>(scent.Write(row));   // 格子本身
+            for (int x = 0; x < 16; x += Vector128<int>.Count)
+            {
+                var around = Vector128.Max(c.Load128<int>(x - 1), c.Load128<int>(x + 1));
+                around = Vector128.Max(around, Vector128.Max(c.Load128<int>(x, 0, -1), c.Load128<int>(x, 0, 1)));
+                Vector128.Max(c.Load128<int>(x), around - Vector128<int>.One).CopyTo(into.Slice(x));
+            }
+        }
+    }
+}
+```
+
+在三个板块中第一个的西边缘（第 8 行）放强度 60 的源，每次更新后读各板块东边缘：
+
+```text
+update 1:  plate 0: 45  plate 1: 29  plate 2: 0
+update 2:  plate 0: 45  plate 1: 29  plate 2: 13
+update 3:  plate 0: 45  plate 1: 29  plate 2: 13
+```
+
+两次更新后整个场就到了最终值，而普通步进此时还没走完第一个板块。第一次更新没到第三个板块，是因为它的颜色比第二个板块变化得早。
+
+- **`MaxSweeps`** 限制一块瓦片在一次更新里的扫描次数（0 为默认值，即格子数）。没收敛的瓦片在下一次更新继续。
+- **`tile.Sweep`** 是当前扫描的序号（从 0 起）：用来只读一次某些数据，或交替行的方向，使场双向穿过瓦片。
+- **`tile.ColdStart(value)`** 在 `ExchangeHalo()` 之后调用，让瓦片从 `value` 而不是当前格子开始收敛。用于源会出现和消失的场（到移动目标的距离）：
+  从旧值松弛时，已移除的源只会一步步消退。
+
+**代价是什么。** 一次更新后的值不是普通步进的值，所以水、热、波这类每一步代表一个时刻的场保持普通步骤。它需要整数键，且用 `ref Tile`，不是格子方法。不提供多重网格（先在更粗的网格上收敛）。
+对取邻居 `Min` 或 `Max` 的步骤，分析器会建议使用（[EECS117](/zh/docs/guide/help/analyzer#eecs117)，有代码修复）。
+
+### 自己写复制 [#commit]
+
+模板也可以写进你自己的第二个缓冲，再由后面的系统复制回来。别这么做：遍历已经保留了第二份缓冲，手写复制要复制每个格子、给每块瓦片打变更戳。分析器会
+报告它（[EECS116](/zh/docs/guide/help/analyzer#eecs116)，代码修复改为步进瓦片），也会报告没人写却仍被复制的缓冲
+（[EECS121](/zh/docs/guide/help/analyzer#eecs121)）。
+
+一块瓦片每次更新走一步。一次交换走多步的更深光环做过、测过、放弃了（[D77](/zh/docs/decisions#d77-tiles)）。
+
+## 完整示例 [#full-example]
+
+三个板块上的生命游戏。板块 0 是永不变化的方块；板块 1 东边缘上有振荡器，经光环伸进板块 2。把这些文件放进引用了 EasyEcs 的控制台项目，用
+`dotnet run` 运行。
+
+<Accordions>
+<Accordion title="Components.cs">
+
+```csharp title="Components.cs" doccheck=example
+using EasyEcs;
+
+// 板块在网格里的位置。
+public record struct PlatePos(int X, int Z);
+
+// 16 x 16 格的板块。生命游戏数周围八格，所以斜角的板块也要读。
+[Tile(Width = 16, Depth = 16, Neighborhood = TileNeighborhood.All)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+// 一个格子：1 活，0 死。每个板块的 DynamicBuffer<Life> 里有 256 个。
+public record struct Life(byte Alive);
+```
+
+</Accordion>
+<Accordion title="Systems.cs">
+
+```csharp title="Systems.cs" doccheck=example
+using EasyEcs;
+
+// 每次更新一代。out 格子与输入同类型，所以这个遍历在推进网格：
+// 写入第二份缓冲，交换两者，安静的板块休眠。
+[EcsSystem]
+public ref struct LifeSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Step(Cell<Life, Plate> c, out Life next)
+    {
+        int around = c[-1, 0, -1].Alive + c[0, 0, -1].Alive + c[1, 0, -1].Alive
+            + c[-1, 0, 0].Alive + c[1, 0, 0].Alive
+            + c[-1, 0, 1].Alive + c[0, 0, 1].Alive + c[1, 0, 1].Alive;
+        next = new((byte)(around == 3 || (around == 2 && c.Value.Alive == 1) ? 1 : 0));
+    }
+}
+
+[EcsSystem]
+public ref struct ReportSystem
+{
+    [ForEach]
+    static void Report(in Plate plate, in DynamicBuffer<Life> cells)
+    {
+        int alive = 0;
+        foreach (var cell in cells.AsReadOnlySpan()) alive += cell.Alive;
+        Console.Write($"  plate {plate.Pos.X}: {alive} alive");
+    }
+}
+```
+
+</Accordion>
+<Accordion title="Program.cs">
+
+```csharp title="Program.cs" doccheck=example
+using EasyEcs;
+
+using var world = new World();
+world.AddSystem<LifeSystem>();
+world.AddSystem<ReportSystem>();
+
+// 一排三个板块。
+var plates = new Entity[3];
+for (int x = 0; x < 3; x++)
+{
+    plates[x] = world.CreateEntity(new Plate(new PlatePos(x, 0)));
+    plates[x].GetOrAddLife().SetCount(16 * 16);
+}
+
+// 板块 0：永远不变的方块。板块 1：东边缘上的振荡器，会伸进板块 2。
+Seed(plates[0], (7, 7), (8, 7), (7, 8), (8, 8));
+Seed(plates[1], (15, 6), (15, 7), (15, 8));
+
+for (int tick = 1; tick <= 3; tick++)
+{
+    Console.Write($"tick {tick}");
+    world.Update();
+    Console.WriteLine();
+}
+
+static void Seed(Entity plate, params (int X, int Z)[] cells)
+{
+    var span = plate.WriteLife().AsSpan();
+    foreach (var (x, z) in cells) span[z * 16 + x] = new Life(1);
+}
+```
+
+</Accordion>
+</Accordions>
+
+输出：
+
+```text
+tick 1  plate 0: 4 alive  plate 1: 2 alive  plate 2: 1 alive
+tick 2  plate 0: 4 alive  plate 1: 3 alive  plate 2: 0 alive
+tick 3  plate 0: 4 alive  plate 1: 2 alive  plate 2: 1 alive
+```
+
+板块 0 第一步没有任何变化，于是休眠。振荡器翻转时，板块 1 和 2 经共享的边缘互相唤醒。
+
+## 怎么写得快 [#how-to-use-it-fast]
+
+| 别这样 | 改成 | 原因 |
+| --- | --- | --- |
+| 第二份缓冲加复制系统 | 写格子自身类型，或 `ref Tile` | 不复制，瓦片能休眠 |
+| 步骤里读单例 | 被追踪的组件或瓦片 | 其他参数会让所有瓦片一直醒着 |
+| 只要最终值的场逐步推进 | `[GaussSeidel]` | 一两次更新就收敛 |
+| 源离开后从旧值松弛距离场 | `tile.ColdStart` | 旧值每扫一次只退一格 |
+
+## 代价 [#what-it-costs]
+
+| 项目 | 代价 |
+| --- | --- |
+| 内存 | 每块会步进的瓦片多一份格子缓冲（`[GaussSeidel]` 没有） |
+| 交换缓冲 | 每块变化的瓦片 O(1) |
+| 休眠的瓦片 | 被唤醒前没有代价 |
+| 一个步骤 | O(醒着的瓦片的格子数) |
+| `[GaussSeidel]` | 每块瓦片每次更新最多 `MaxSweeps` 次扫描直到收敛 |
+| 分配 | 运行起来后为零 |
+
+<BenchTable bench="TileActiveBenchmark" />
+
+`AlwaysOn` 步进一个大部分安静的生命游戏的每个板块。`Sparse` 用标签和自己的系统手动让安静的板块休眠：表格显示的是休眠省下多少，不是遍历自带休眠的代价。
+
+## 常见错误 [#pitfalls]
+
+| 错误 | 结果 | 由谁发现 |
+| --- | --- | --- |
+| 手写第二份缓冲和复制 | 每次更新复制每个格子 | [EECS116](/zh/docs/guide/help/analyzer#eecs116) |
+| 复制回一个没人写的缓冲 | 每次更新都是同样的旧值 | [EECS121](/zh/docs/guide/help/analyzer#eecs121) |
+| `Write(row)` 只写行里一部分格子 | 其余是第二份缓冲原有的内容 | 把整行写全 |
+| 只取 `Min` / `Max` 的松弛写成普通步骤 | 每次更新推进一格 | [EECS117](/zh/docs/guide/help/analyzer#eecs117) |
+| 大部分安静的网格上有单例参数 | 所有瓦片每次更新都运行 | 不报告 |
+| 在首尾相连、瓦片数为奇数的网格上用 `[GaussSeidel]` | 抛异常 | 遍历运行时 |
+| 对水或热用 `[GaussSeidel]` | 值不代表任何一个时刻 | 不报告 |
+
+## 最佳实践 [#best-practices]
+
+- 从写回自身类型的格子方法开始。
+- 步骤读的东西放在网格里，瓦片才能休眠。
+- 只有结果重要、过程不重要的场用 `[GaussSeidel]`。
+- 瓦片收敛可能很久、而一次更新必须短时，设置 `MaxSweeps`。
+
+## 相关 [#related]
+
+<Cards>
+  <Card title="网格瓦片" href="/zh/docs/guide/performance/grids" description="瓦片、格子、光环、层。" />
+  <Card title="变更追踪" href="/zh/docs/guide/changes/change-tracking" description="唤醒瓦片的变更戳。" />
+  <Card title="线程" href="/zh/docs/guide/performance/threading" description="并行遍历怎么切分。" />
+  <Card title="体素服务器示例" href="/zh/docs/samples/voxel-server" description="体素世界上的水和气味。" />
+</Cards>

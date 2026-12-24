@@ -932,7 +932,7 @@ public static class Report
 规则会逐个检查用法：赋值、`++`、`ref` 或 `out` 实参、非 `readonly` 方法、`ref` 局部变量、`this ref` 扩展方法
 （`DynamicBuffer<T>.Add`）都算写入，遇到这些就保留写访问。只通过 `.Value` 使用的 `Mut<T>` 参数是在读，同样会报。
 
-[lambda 遍历](/zh/docs/guide/basics/systems)的参数和方法参数一样检查。项目里没有任何代码通过它写入的视图
+[lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)的参数和方法参数一样检查。项目里没有任何代码通过它写入的[视图](/zh/docs/guide/basics/systems#views)
 `ref` 字段只在字段上报告一次（代码修复改成 `ref readonly`）；这一条要完整构建后才出现。
 
 ```csharp
