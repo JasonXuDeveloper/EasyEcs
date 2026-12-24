@@ -212,7 +212,7 @@ internal sealed partial class Kernel
         else throw FixableReason($"it emits '{Text(record)}': {Shape()}, written new {type.Name}(value)");
         string t = type.ToDisplayString(Symbols.Fqn);
         string lanes = $"global::EasyEcs.Lanes.Ballot({LiveLanes})";
-        string emit = $"new global::EasyEcs.Emit<{t}>(ref {(index <= _components.Count ? "this." : "")}e{index})"; // this: when a column ref of the loop shares the name
+        string emit = $"new global::EasyEcs.Emit<{t}>(ref {(index <= _components.Count ? "this." : "")}e{index}, ref q{index})"; // this: when a column ref of the loop shares the name
         if (EntityId(value))
         {
             Live(_active, $"{emit}.AddIds(in entities, {Row}, {lanes});\n");
