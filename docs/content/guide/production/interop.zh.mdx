@@ -1,0 +1,690 @@
+---
+title: 原生互操作与宿主系统
+seoTitle: "从 C、Rust、Go、Node 调用 C# ECS"
+description: "把 EasyEcs World 发布为 Native AOT 动态库，用 C、Rust、Go 或 Node 驱动：导出、生成的绑定、宿主系统、错误状态和内存布局规则。"
+icon: Plug
+---
+
+World 用 C# 写，但拥有主循环的程序可能不是：C++ 引擎、Rust 服务、Go 后端、Node 工具。`EasyEcs.Native` 把一个 C# 项目变成
+**原生动态库**（`.so`、`.dll`、`.dylib`），提供创建 World、更新它、读写组件的 C 函数。构建之后还能拿到 C 头文件以及 Rust、Go、Node
+的绑定。调用它们的程序（**宿主**）不需要安装 .NET。
+
+前置知识：[实体与组件](/zh/docs/guide/basics/entities-and-components)、[系统](/zh/docs/guide/basics/systems)和
+[查询](/zh/docs/guide/basics/queries)。
+
+## 什么时候用 [#when-to-use-it]
+
+<Callout type="idea" title="适合">
+  别的语言写的程序要运行一套用 EasyEcs 写的模拟：组件和快的系统留在 C#，宿主驱动 tick、送入输入、读取结果，也可以加几个自己的系统。
+</Callout>
+
+<Callout type="warn" title="不适合">
+  C# 程序：直接引用库调用，没有边界要跨。想在 Rust 或 Go 里声明组件的 World：组件是 C# 结构体。含字符串、数组或其他对象的数据：
+  只有纯值（`unmanaged` 结构体）能跨过去。
+</Callout>
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 从你的程序里运行 C# 系统 | [`[ExportWorld]`](#smallest-world) 和 `easyecs_world_update` | |
+| 偶尔读写一个实体的值 | `easyecs_{name}_get` / `_set` | 一段段连续的行给的是整张表 |
+| 大量实体的值 | [数组与连续行](#bulk) | 每个实体调一次，开销比它做的事还大 |
+| 用宿主语言写、放在一次更新中某个位置的逻辑 | [宿主系统](#host-systems) | 遍历连续行的循环只能在两次更新之间运行 |
+| 必须快的逻辑 | C# 系统 | 宿主系统没有向量循环、变更过滤和并行分块 |
+
+## 开始之前：这个库是什么 [#before-you-start]
+
+[Native AOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) 把 .NET 项目提前编译成机器码。把它发布为**动态库**
+后得到一个文件，里面是 .NET 运行时、EasyEcs 和你的代码，带有任何语言都能调用的函数。
+
+```mermaid
+flowchart LR
+    H[你的程序<br/>C、Rust、Go 或 Node] --> B[生成的头文件<br/>和绑定]
+    B --> F[C 函数<br/>easyecs_...]
+    subgraph L[你的动态库]
+        F --> W[World<br/>你的组件和系统]
+    end
+```
+
+外部能看到什么由 C# 一侧声明，World 里的其余东西对外部不可见。
+
+## 怎么用 [#how-to-use-it]
+
+### 最小的 World，从 C 调用 [#smallest-world]
+
+<Steps>
+<Step>
+
+**建一个库项目。** `PublishAot` 和 `NativeLib=Shared` 让它成为原生库。然后执行 `dotnet add package EasyEcs.Native`，它会带上 EasyEcs。
+
+```xml title="Game.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+  </PropertyGroup>
+</Project>
+```
+
+</Step>
+<Step>
+
+**写 World。** `[ExportWorld]` 标记为宿主创建 World 的方法。程序集特性导出一个**查询**：作用于带 `Position` 和 `Velocity`
+的实体的一组函数。
+
+```csharp title="World.cs" doccheck=skip
+using EasyEcs;
+using EasyEcs.Native;
+
+[assembly: ExportQuery<Game.Position, Game.Velocity>(Name = "movers")]
+
+namespace Game;
+
+public struct Position : IComponent
+{
+    public float X, Y;
+}
+
+public struct Velocity : IComponent
+{
+    public float X, Y;
+}
+
+[EcsSystem]
+public ref struct MoveSystem
+{
+    [ForEach]
+    static void Move(ref Position position, in Velocity velocity)
+    {
+        position.X += velocity.X;
+        position.Y += velocity.Y;
+    }
+}
+
+public static class Exports
+{
+    [ExportWorld]
+    static World Create()
+    {
+        var world = new World();
+        world.AddSystem<MoveSystem>();
+        return world;
+    }
+}
+```
+
+</Step>
+<Step>
+
+为运行平台**发布**。Native AOT 需要该平台的 C 工具链，每次发布构建一个平台。
+
+```bash
+dotnet publish -c Release -r linux-x64 -o publish
+```
+
+现在 `publish/` 里有 `Game.so`（Windows 上是 `Game.dll`，macOS 上是 `Game.dylib`）和装着头文件与绑定的 `easyecs/` 文件夹。
+
+</Step>
+<Step>
+
+**从 C 调用。**
+
+```c title="hello.c"
+#include <stdio.h>
+#include "easyecs.g.h"
+
+int main(void)
+{
+    uint64_t world = 0;
+    if (easyecs_world_create(&world) != EASYECS_OK)
+    {
+        fprintf(stderr, "%s\n", easyecs_last_error());
+        return 1;
+    }
+
+    easyecs_position positions[3] = {{0, 0}, {10, 0}, {20, 0}};
+    easyecs_velocity velocities[3] = {{1, 0}, {2, 0}, {3, 0}};
+    uint64_t ids[3];
+    easyecs_movers_spawn(world, 3, positions, velocities, ids);
+    easyecs_world_update(world);
+
+    easyecs_position position;
+    if (easyecs_position_get(world, ids[1], &position) == 1)
+        printf("entity 1 is at (%g, %g)\n", position.x, position.y);
+
+    easyecs_world_destroy(world);
+    return 0;
+}
+```
+
+```bash
+cc -Ipublish/easyecs/c hello.c -Lpublish -l:Game.so -Wl,-rpath,'$ORIGIN/publish' -o hello && ./hello
+```
+
+它打印 `entity 1 is at (12, 0)`：从 `x = 10` 出发、速度为 2，运行了一次更新。库文件没有 `lib` 前缀，所以要用 `-l:` 写全名。
+
+</Step>
+</Steps>
+
+### 构建写出什么，什么在哪里发布 [#what-a-build-writes]
+
+带 `[ExportWorld]` 方法的项目每次构建后，下面这些文件写到输出目录的 `easyecs/`，发布时复制到库旁边：
+
+| 文件夹 | 内容 |
+| --- | --- |
+| `c/easyecs.g.h` | 所有函数和结构体，C 或 C++ 编译时检查每个大小和偏移 |
+| `rust/easyecs-world/` | 一个 Rust crate；它的构建脚本链接这个库 |
+| `go/` | Go 模块 `easyecs-world`（包名 `easyecs`），基于 cgo |
+| `node/` | npm 包 `easyecs-world`，基于 [koffi](https://koffi.dev/)，带 TypeScript 类型 |
+
+不要编辑它们，重新构建即可。没有可下载的预编译库：World 就是你的代码，所以要为交付的每个平台各发布一次。
+
+每个 World 都相同的部分（句柄、错误和固定函数）是单独的包：crate `easyecs` 和 `easyecs-sys`、npm 包 `easyecs-native`，以及
+Go 模块 `github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs/v4`。生成的代码要求的版本与你的 `EasyEcs.Native` 包完全一致，
+绑定和库不会错位。如果你用的仓库里没有该版本，用 EasyEcs 仓库的 `tools/native/bindings.sh <文件夹>` 暂存这些包，再让宿主指向它们
+（`[patch.crates-io]` 条目、npm 的 `overrides` 条目，或 Go 的 `replace`）。
+
+绑定会记住你发布到的文件夹。库放到别处时要告诉它们：
+
+| 宿主 | 从哪里找 |
+| --- | --- |
+| Rust | 构建时用 `EASYECS_LIB_DIR`；运行时走系统的装载路径（`LD_LIBRARY_PATH`、rpath） |
+| Go | 发布目录；`CGO_LDFLAGS` 可追加目录 |
+| Node | `EASYECS_LIB`，指向库文件 |
+
+| MSBuild 属性 | 默认值 | 作用 |
+| --- | --- | --- |
+| `EasyEcsBindings` | `true` | `false` 时不写头文件和绑定 |
+| `EasyEcsBindingsDir` | 输出目录下的 `easyecs/` | 写到哪里 |
+| `EasyEcsLibraryDir` | 发布目录 | 绑定从哪个目录链接和装载库 |
+
+### 宿主能看到什么：组件、单例、查询 [#exports]
+
+在你发布的项目里声明了才会导出：
+
+- `[assembly: ExportComponent<T>]` 导出组件或单例 `T`。
+- `[assembly: ExportQuery<T1, T2, ...>]` 导出一到九个组件的查询，以及其中每个组件的函数。
+
+```csharp doccheck=skip
+[assembly: ExportQuery<Position, Velocity>(Name = "movers")]
+[assembly: ExportComponent<Wind>]
+
+public struct Wind : ISingletonComponent
+{
+    public float X;
+}
+```
+
+C 名字是类型名的蛇形写法（`UnitStats` 是 `unit_stats`）；查询的名字是各组件名相连（`position_velocity`）。两个特性从基类
+`ExportAttribute` 继承的 `Name` 可以另起名字：小写字母和数字组成的单词，用单个下划线连接。C 结构体叫 `easyecs_{name}`，查询的一段
+连续行叫 `easyecs_{name}_run`。
+
+| 导出 | 函数 | 返回值 |
+| --- | --- | --- |
+| 组件 | `easyecs_{name}_get` | 1；实体不存活或没有该组件时为 0（值清零） |
+| | `_set`（添加或替换） | 1；实体不存活时为 0 |
+| | `_remove` | 1；不存活或没有时为 0 |
+| | `_get_many` | 这些实体里有多少个带它；其余的值清零 |
+| | `_set_many` | 这些实体里有多少个存活 |
+| 单例 | `easyecs_{name}_get` | 1；World 没有时为 0 |
+| | `_set` | 0 |
+| 查询 | `easyecs_{name}_spawn` | 创建的个数 |
+| | `_runs` | 有多少段连续行 |
+| | `_add_system` | 0，并给出新[宿主系统](#host-systems)的句柄 |
+
+生成器把这些函数写进你的程序集，每个函数就是一行对库的调用：
+
+```csharp doccheck=skip
+[UnmanagedCallersOnly(EntryPoint = "easyecs_world_update")]
+public static int WorldUpdate(ulong world) => NativeExports.WorldUpdate(world);
+```
+
+### 一次处理很多实体 [#bulk]
+
+跨进库的调用有固定开销，Node 和 Go 比 C 和 Rust 高。所以数据要成批搬：
+
+- **从数组创建。** `easyecs_movers_spawn` 接收个数和每个组件一个数组；数组传 `NULL` 表示默认值，id 传 `NULL` 表示不要 id。某次创建
+  失败时，之前创建的实体保留，其余 id 为 0。
+- **按 id 复制。** `_get_many` 和 `_set_many` 接收 spawn 返回的 id 数组。
+- **读连续行。** `easyecs_movers_runs` 直接给出 World 自己的行：对每一段相邻的行，给出个数、实体 id 和每个组件一个指针，没有复制。
+  它写满你的数组能放的段数，并返回总段数；总数更大时用更大的数组再调一次。
+
+```c
+easyecs_movers_run runs[8];
+int32_t found = easyecs_movers_runs(world, runs, 8);
+for (int32_t r = 0; r < found && r < 8; r++)
+    for (intptr_t i = 0; i < runs[r].count; i++)
+        runs[r].position[i].x += 1;
+```
+
+**连续行的指针只在下一次可能改变 World 结构的调用之前有效。** 除 getter、`_runs`、`easyecs_entity_count` 和
+`easyecs_entity_is_alive` 之外的所有调用都算。调过别的之后要重新取。通过指针写入的就是 World 里的值。交出去的行里
+[被追踪](/zh/docs/guide/changes/change-tracking)的组件算作写过，不论你写没写。
+
+查询里不能放带索引或分组的组件，因为裸写会让索引或表失效。这样的组件用 `ExportComponent` 导出：它的 `_set` 会保持正确。
+
+### 宿主系统 [#host-systems]
+
+**宿主系统**是用宿主语言写、在 `Update()` 里运行、位于调度中某个位置的系统。它作用于一个导出的查询：
+
+```c
+static int32_t gravity(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    float pull = *(const float*)user;
+    for (int32_t r = 0; r < count; r++)
+        for (intptr_t i = 0; i < runs[r].count; i++)
+            runs[r].velocity[i].y -= pull;
+    return 0;
+}
+
+float pull = 1;
+uint64_t system = 0;
+easyecs_movers_add_system(world, "Gravity", 0, NULL, "MoveSystem", EASYECS_MOVERS_WRITES_VELOCITY, gravity, &pull, &system);
+```
+
+参数依次是名字、分组 id（0 是默认分组）、要排在其后和其前的各一个系统（没有就传 `NULL`；C# 系统用
+[`DescribeSchedule`](/zh/docs/guide/basics/systems) 显示的名字）、它**写**哪些列、函数，以及原样传回给函数的指针。
+
+- 函数**每次更新只调用一次**，带上查询的全部连续行，在执行更新的线程上。此时没有其他系统在运行。
+- 连续行只在这次调用内有效。
+- World 的结构被冻结：会创建、销毁、添加或移除的调用以状态码失败，也不能在里面更新或销毁 World。
+- 返回 0 表示继续。返回负数会像 C# 系统抛异常一样让系统失败：默认的错误策略下，更新返回 `EASYECS_FAILED`，消息里指出系统名。
+- 写的每一列都要在 `writes` 里声明。没声明的写入不打 tick，[变更过滤](/zh/docs/guide/changes/change-tracking)会漏掉。
+- 宿主系统之间保持添加顺序。C# 系统无法指名某个宿主系统。
+- `easyecs_world_remove_system` 移除一个；销毁 World 时全部移除。
+
+Rust 里系统是返回 `Result` 的闭包（`Send + 'static`，panic 会被捕获），Node 里是函数（它抛出的东西成为错误的 `cause`），Go 里是返回
+`error` 的函数（error 或 panic 成为其 `Cause`）。
+
+### 错误与状态码 [#errors]
+
+任何异常都不会穿到宿主。除 `easyecs_abi_version` 和 `easyecs_last_error` 外的每个函数返回 `int32_t`：成功时是 0 或一个计数，失败时
+是负的状态码。
+
+| 状态 | C | C#（`NativeAbi`） | 含义 |
+| --- | --- | --- | --- |
+| 0 | `EASYECS_OK` | `Ok` | 成功 |
+| -1 | `EASYECS_FAILED` | `Failed` | 调用抛出了异常，例如更新时某个系统抛出 |
+| -2 | `EASYECS_INVALID_WORLD` | `InvalidWorld` | 句柄为 0、已销毁或从未创建 |
+| -3 | `EASYECS_INVALID_ARGUMENT` | `InvalidArgument` | 空指针、负的个数、未知的名字 |
+
+`easyecs_last_error()` 返回**当前线程**最近一次失败的消息，UTF-8 文本，以函数名开头。成功的调用不会改它，指针在该线程下一次失败之前有效。
+Rust、Node 和 Go 绑定把负状态码变成带状态和消息的错误。
+
+函数在本可返回 1 的地方返回 0（`_get`、`_set`、`easyecs_entity_destroy`）不算失败：实体已经没了，或没有该组件。
+
+### 线程 [#threads]
+
+- **一个 World 同一时间只由一个线程调用**，和 C# 里一样。C 里没有任何东西替你检查。
+- 不同的 World 可以在不同线程上运行。
+- 一次更新内部的并行遍历和并行系统照常工作。
+- Rust 的 `World` 是 `Send` 但不是 `Sync`。Go 的 `World` 带一把互斥锁，goroutine 可以共享它；因此 Go 的宿主系统不能调用 World，
+  否则会自己等自己。
+
+### 内存布局规则 [#layout]
+
+值以字节的形式跨过去，所以 C 必须按 .NET 的方式排布它。
+
+- 导出类型是 `unmanaged` 结构体：持有引用的类型在特性处就是编译错误。
+- 字段按声明顺序排列。这是 C# 的默认：不要加 `[StructLayout]`。`Explicit` 和 `Auto` 会被拒绝
+  （[EECS136](/zh/docs/guide/help/analyzer#eecs136)），`Pack` 会让绑定生成工具失败，而且显式布局、`Pack` 或 `Size` 还会让作用于该类型
+  的 [`[ForEach]`](/zh/docs/guide/performance/vector-loops) 方法不能成为向量循环。
+- 数值、`bool`、`char`、枚举、嵌套结构体、固定缓冲区和内联数组变成对应的 C 类型，`EntityId` 变成 `uint64_t`。没有 C 写法的字段
+  （`decimal`、泛型结构体）变成字节数组。
+- 泛型类型不能导出：声明一个你自己的结构体。
+- 实体就是它的 `EntityId` 的 8 个字节：低 32 位是版本号，高 32 位是下标。World 句柄是不透明的非零 `uint64_t`；已销毁的句柄会被拒绝，
+  不会被误认成更新的 World。
+
+### 固定函数与 ABI 版本 [#native-abi]
+
+不论导出什么，每个库都有这些：
+
+| 函数 | 作用 |
+| --- | --- |
+| `easyecs_abi_version` | 接口版本：`major << 16 \| minor` |
+| `easyecs_last_error` | 本线程最近一次失败 |
+| `easyecs_world_create` / `_destroy` | 调用你的 `[ExportWorld]` 方法；释放 World |
+| `easyecs_world_update` | `World.Update()` |
+| `easyecs_world_group` / `_update_group` | 按分组类型名取得 id；更新该分组 |
+| `easyecs_entity_count` / `_destroy` / `_is_alive` | 计数、销毁、判断实体 |
+| `easyecs_size_of` | 导出类型的字节数（`"position"`、`"movers_run"`） |
+| `easyecs_world_remove_system` | 移除宿主系统 |
+
+分组查一次（`easyecs_world_group(world, "Physics", &group)`）并保存 id；`"Default"` 是 0。往分组里加过系统，这个分组才存在于该
+World。
+
+`NativeAbi.Version`（头文件里的 `EASYECS_ABI_VERSION`）是绑定编写时对应的版本。major 不同或 minor 更低的库不是它们声明的那个。
+Rust、Node 和 Go 绑定在创建 World 时检查版本和每个结构体的大小；在 C 里请自己检查 `easyecs_abi_version()`。
+
+## 完整例子 [#full-example]
+
+同一个程序写成四种语言，基于[最小 World](#smallest-world) 里的 `World.cs`：创建三个移动者，更新两次，读一个，遍历连续行，然后以宿主系统
+加上重力。文件夹为 `Game/`（C# 项目）、`publish/`（它的输出）和每个宿主一个。
+
+<Tabs items={['C', 'Rust', 'Go', 'Node']}>
+<Tab value="C">
+
+```c title="game.c"
+#include <stdio.h>
+#include <stdlib.h>
+#include "easyecs.g.h"
+
+/* 失败的调用返回负状态码；消息属于当前线程。 */
+static int32_t ok(int32_t status)
+{
+    if (status < 0)
+    {
+        fprintf(stderr, "easyecs: %s\n", easyecs_last_error());
+        exit(1);
+    }
+    return status;
+}
+
+/* 宿主系统：在执行更新的线程上，一次拿到移动者的全部连续行。 */
+static int32_t gravity(void* user, const easyecs_movers_run* runs, int32_t count)
+{
+    float pull = *(const float*)user;
+    for (int32_t r = 0; r < count; r++)
+        for (intptr_t i = 0; i < runs[r].count; i++)
+            runs[r].velocity[i].y -= pull;
+    return 0; /* 负数：让系统失败 */
+}
+
+int main(void)
+{
+    uint64_t world = 0;
+    ok(easyecs_world_create(&world));
+
+    easyecs_position positions[3] = {{0, 0}, {10, 0}, {20, 0}};
+    easyecs_velocity velocities[3] = {{1, 0}, {2, 0}, {3, 0}};
+    uint64_t ids[3];
+    ok(easyecs_movers_spawn(world, 3, positions, velocities, ids));
+    printf("%d entities\n", ok(easyecs_entity_count(world)));
+
+    ok(easyecs_world_update(world));
+    ok(easyecs_world_update(world));
+    easyecs_position p;
+    if (ok(easyecs_position_get(world, ids[1], &p)) == 1)
+        printf("after 2 updates, entity 1 is at (%g, %g)\n", p.x, p.y);
+
+    /* 连续行就是 World 自己的行：没有复制。 */
+    easyecs_movers_run runs[8];
+    int32_t found = ok(easyecs_movers_runs(world, runs, 8));
+    for (int32_t r = 0; r < found && r < 8; r++)
+        printf("a run of %d rows\n", (int)runs[r].count);
+
+    float pull = 1;
+    uint64_t system = 0;
+    ok(easyecs_movers_add_system(world, "Gravity", 0, NULL, "MoveSystem", EASYECS_MOVERS_WRITES_VELOCITY,
+        gravity, &pull, &system));
+    ok(easyecs_world_update(world));
+    ok(easyecs_position_get(world, ids[1], &p));
+    printf("with gravity, entity 1 is at (%g, %g)\n", p.x, p.y);
+
+    ok(easyecs_world_remove_system(world, system));
+    ok(easyecs_world_destroy(world));
+    return 0;
+}
+```
+
+```bash
+cc -I../publish/easyecs/c game.c -L../publish -l:Game.so -Wl,-rpath,'$ORIGIN/../publish' -o game && ./game
+```
+
+</Tab>
+<Tab value="Rust">
+
+```toml title="Cargo.toml"
+[package]
+name = "game-host"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+easyecs-world = { path = "../publish/easyecs/rust/easyecs-world" }
+```
+
+```rust title="src/main.rs"
+use easyecs_world::{Group, MoversRun, Position, Velocity, World};
+
+fn main() -> Result<(), easyecs_world::Error> {
+    let mut world = World::create()?; // 检查库与这些绑定是否匹配
+
+    let positions = [Position { x: 0.0, y: 0.0 }, Position { x: 10.0, y: 0.0 }, Position { x: 20.0, y: 0.0 }];
+    let velocities = [Velocity { x: 1.0, y: 0.0 }, Velocity { x: 2.0, y: 0.0 }, Velocity { x: 3.0, y: 0.0 }];
+    let ids = world.spawn_movers(3, Some(&positions), Some(&velocities))?;
+    println!("{} entities", world.entity_count()?);
+
+    world.update()?;
+    world.update()?;
+    if let Some(p) = world.get_position(ids[1])? {
+        println!("after 2 updates, entity 1 is at ({}, {})", p.x, p.y);
+    }
+
+    // 连续行是 World 行上的切片；持有时 World 一直处于借用状态。
+    for run in world.movers_runs()? {
+        println!("a run of {} rows", run.entities.len());
+    }
+
+    let pull = 1.0;
+    let gravity = world.add_movers_system("Gravity", Group(0), None, Some("MoveSystem"), MoversRun::VELOCITY, move |runs| {
+        for run in runs {
+            for v in run.velocity.iter_mut() {
+                v.y -= pull;
+            }
+        }
+        Ok(())
+    })?;
+    world.update()?;
+    if let Some(p) = world.get_position(ids[1])? {
+        println!("with gravity, entity 1 is at ({}, {})", p.x, p.y);
+    }
+
+    world.remove_system(gravity)?;
+    Ok(()) // 丢弃 world 即销毁它
+}
+```
+
+```bash
+LD_LIBRARY_PATH=../publish cargo run
+```
+
+</Tab>
+<Tab value="Go">
+
+```text title="go.mod"
+module game-host
+
+go 1.21
+
+require easyecs-world v0.0.0
+
+replace easyecs-world => ../publish/easyecs/go
+```
+
+```go title="main.go"
+package main
+
+import (
+    "fmt"
+    "log"
+
+    easyecs "easyecs-world"
+)
+
+func check(err error) {
+    if err != nil {
+        log.Fatal(err)
+    }
+}
+
+func main() {
+    world, err := easyecs.Create() // 检查库与这些绑定是否匹配
+    check(err)
+    defer world.Destroy()
+
+    ids, err := world.SpawnMovers(3,
+        []easyecs.Position{{X: 0}, {X: 10}, {X: 20}},
+        []easyecs.Velocity{{X: 1}, {X: 2}, {X: 3}})
+    check(err)
+    count, err := world.EntityCount()
+    check(err)
+    fmt.Printf("%d entities\n", count)
+
+    check(world.Update())
+    check(world.Update())
+    p, _, err := world.GetPosition(ids[1])
+    check(err)
+    fmt.Printf("after 2 updates, entity 1 is at (%v, %v)\n", p.X, p.Y)
+
+    // 连续行是 World 行上的切片：没有复制。
+    runs, err := world.MoversRuns()
+    check(err)
+    for _, run := range runs {
+        fmt.Printf("a run of %d rows\n", len(run.Entities))
+    }
+
+    const pull = 1
+    gravity, err := world.AddMoversSystem("Gravity", 0, "", "MoveSystem", easyecs.MoversWritesVelocity,
+        func(runs []easyecs.MoversRun) error { // 不能调用 world
+            for _, run := range runs {
+                for i := range run.Velocity {
+                    run.Velocity[i].Y -= pull
+                }
+            }
+            return nil
+        })
+    check(err)
+    check(world.Update())
+    p, _, err = world.GetPosition(ids[1])
+    check(err)
+    fmt.Printf("with gravity, entity 1 is at (%v, %v)\n", p.X, p.Y)
+
+    _, err = world.RemoveSystem(gravity)
+    check(err)
+}
+```
+
+```bash
+go mod tidy && go run .
+```
+
+</Tab>
+<Tab value="Node">
+
+```bash
+npm init -y && npm pkg set type=module
+npm install --install-links ../publish/easyecs/node
+```
+
+`--install-links` 把生成的包复制进 `node_modules`；不加时 npm 只做链接，Node 从那里找不到这个包自己的依赖。重新发布之后要重新安装。
+
+```js title="game.mjs"
+import { World } from 'easyecs-world';
+
+const world = World.create(); // 装载库并检查与这些绑定是否匹配
+
+// 位置和速度各是两个 float：x, y, x, y, ...
+const ids = world.spawnMovers(3, {
+  position: new Float32Array([0, 0, 10, 0, 20, 0]),
+  velocity: new Float32Array([1, 0, 2, 0, 3, 0]),
+});
+console.log(`${world.entityCount()} entities`);
+
+world.update();
+world.update();
+let p = world.getPosition(ids[1]);
+console.log(`after 2 updates, entity 1 is at (${p.x}, ${p.y})`);
+
+// 连续行是 World 行上的类型化数组：没有复制。
+for (const run of world.moversRuns()) console.log(`a run of ${run.count} rows`);
+
+const pull = 1;
+const gravity = world.addMoversSystem('Gravity', (runs) => {
+  for (const run of runs)
+    for (let i = 0; i < run.count; i++) run.velocity[2 * i + 1] -= pull;
+}, { before: 'MoveSystem', writes: ['velocity'] });
+world.update();
+p = world.getPosition(ids[1]);
+console.log(`with gravity, entity 1 is at (${p.x}, ${p.y})`);
+
+world.removeSystem(gravity);
+world.destroy();
+```
+
+```bash
+node game.mjs
+```
+
+</Tab>
+</Tabs>
+
+每个程序都打印：
+
+```text
+3 entities
+after 2 updates, entity 1 is at (14, 0)
+a run of 3 rows
+with gravity, entity 1 is at (16, -1)
+```
+
+值得注意：`Gravity` 排在 `MoveSystem` 之前，所以重力改变的速度在同一次更新里就被用来移动。在 Rust 里，连续行借用着 World，编译器会阻止你
+在结构调用之后继续持有切片。
+
+## 怎么用得快 [#how-to-use-it-fast]
+
+- **每个 tick 调一次，数据成批。** 从数组创建，用 `_get_many` / `_set_many` 复制，或遍历连续行。绝不要每个实体每 tick 调一次，从 Node 或
+  Go 尤其如此。
+- **重活留在 C#。** 宿主系统没有向量循环、变更过滤和并行分块。
+- **分组只查一次。**
+- **不要动结构体布局**，让 C# 系统保持向量循环。
+
+## 开销 [#what-it-costs]
+
+| 操作 | 复杂度 | 分配 |
+| --- | --- | --- |
+| 由句柄找到 World（每次调用） | O(1) | 无 |
+| `easyecs_world_create` / `_destroy` | 你的方法 / `Dispose` | World |
+| `easyecs_world_update` | 同 `World.Update()` | 取决于你的系统 |
+| `easyecs_world_group` | O(分组数) | 一个字符串：查一次即可 |
+| `_get`、`_remove`、对已有组件的 `_set` | O(1) | 预热后无 |
+| 需要添加组件的 `_set` | 同 `Entity.Set`：移动实体 | 预热后无 |
+| `_get_many` / `_set_many` | O(个数) | 预热后无 |
+| `_spawn` | O(个数)，表先扩容一次 | 同创建实体 |
+| `_runs` | O(表数 + 段数)，有行缺少组件的表另加 O(行数 / 64) | 预热后无 |
+| 一次宿主系统更新 | 同 `_runs`，加上你的函数 | 预热后无 |
+
+绑定返回的东西在各自语言里分配：spawn 返回的 id、连续行的列表。
+
+## 常见陷阱 [#pitfalls]
+
+| 错误 | 后果 | 谁能发现 |
+| --- | --- | --- |
+| `[ExportWorld]` 放在被发布项目仅仅引用的类库里 | 库里没有 `easyecs_` 函数 | 宿主的构建或装载 |
+| 有导出特性但项目里没有 `[ExportWorld]` | 什么都不导出 | [EECS138](/zh/docs/guide/help/analyzer#eecs138) |
+| `[ExportWorld]` 方法不是静态的、带参数或不返回 `World` | 没有任何函数 | [EECS134](/zh/docs/guide/help/analyzer#eecs134) |
+| 两个 `[ExportWorld]` 方法 | 没有任何函数 | [EECS135](/zh/docs/guide/help/analyzer#eecs135) |
+| 导出项的布局或名字 C 无法表达 | 该项被略去 | [EECS136](/zh/docs/guide/help/analyzer#eecs136) |
+| 两个导出项同一个 C 名字 | 它们被略去 | [EECS137](/zh/docs/guide/help/analyzer#eecs137) |
+| 跨过结构调用继续持有连续行指针 | 读写到已经不是那些行的内存 | Rust 借用检查器；其他地方没有 |
+| 两个线程同时调用一个 World | World 数据损坏 | C 里没有 |
+| 一个程序里装载两个 World 库 | 两者导出同名函数，且各带一个 .NET 运行时 | 没有 |
+| 另一次构建的绑定 | 大小或版本对不上 | 创建 World 时（Rust、Node、Go），`_Static_assert`（C） |
+| 挪动了发布的库 | 绑定还在旧目录找 | 宿主的链接或装载 |
+
+## 最佳实践 [#best-practices]
+
+- 把导出放进一个小项目，由它引用游戏的组件和系统。
+- 只导出宿主需要的，不要导出所有组件：每个导出都是要维护的接口。
+- 检查每个状态码。在 C 里用一个打印 `easyecs_last_error()` 的辅助函数包住调用。
+- 用之前才取连续行，用完就丢。
+- 绑定和库来自同一次发布。
+
+## 相关页面 [#related]
+
+<Cards>
+  <Card title="系统" href="/zh/docs/guide/basics/systems">更新运行哪些系统，顺序如何。</Card>
+  <Card title="查询" href="/zh/docs/guide/basics/queries">在 C# 里按连续行访问，运行时才知道类型时用 `ForEachRuns`。</Card>
+  <Card title="多线程与并行" href="/zh/docs/guide/performance/threading">每线程一个 World、并行系统和并行遍历。</Card>
+  <Card title="托管" href="/zh/docs/guide/production/hosting">在 .NET 服务器里运行 World。</Card>
+</Cards>

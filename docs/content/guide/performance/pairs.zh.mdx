@@ -1,0 +1,529 @@
+---
+title: 邻居对方法与有序表
+seoTitle: "C# ECS 的邻居搜索：邻居对方法"
+description: "让规则作用于每一对相互靠近的实体：[Neighbor] 邻居对方法、截断半径测试、同时写两侧、按位置排序的行，以及 [OrderBy]。"
+icon: Radar
+---
+
+单位之间要保持距离，炮塔要挑最近的敌人，玩家要知道视野里有谁：这些都是关于**两个相互靠近的实体**的规则。**邻居对方法**是带
+`[Neighbor]` 参数的 `[ForEach]` 方法。你只写一个实体和一个邻居之间发生什么，并以距离测试开头；搜索由生成器写：它让行按位置排好序，
+每一行只和附近的行比较。
+
+前置知识：[查询](/zh/docs/guide/basics/queries)和[系统](/zh/docs/guide/basics/systems)。
+
+## 什么时候用 [#when-to-use-it]
+
+<Callout type="idea" title="适合">
+  距离之内的实体之间的规则，且每次更新都要对很多实体执行：分离与拥挤、碰撞、视野和兴趣列表、最近目标、光环、拾取。
+</Callout>
+
+<Callout type="warn" title="不适合">
+  偶尔由并非遍历行的代码提出的问题（玩家指令、管理工具）：用索引回答，不必让表保持有序。属于空间而不属于实体的值（热量、地形、光照）：
+  那是网格。把每个实体和其他所有实体关联起来、不论多远的规则：没有可省的搜索。
+</Callout>
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 每个实体对距离之内的实体作出反应 | 邻居对方法 | 手写网格代码更多，每个邻居还要跳到内存里的另一处 |
+| 某个房间、格子或区域里的实体，或按需查询 | 以它为键的[值索引](/zh/docs/guide/data/indexes-and-relations) | 邻居对方法是对行的一次遍历，每次遍历都要看一遍所有邻居行 |
+| 空间上的场，每个格子读周围的格子 | [网格](/zh/docs/guide/performance/grids) | 格子不是带位置的实体：邻居不用搜索就知道 |
+| 已经拿到 id 的另一个实体（目标） | [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) | 没有什么可搜索的 |
+| 按自己的顺序排行（名次、截止时间） | [`[OrderBy]`](#order-by) | 邻居对方法只会要求按位置的顺序 |
+
+## 开始之前：行的顺序为什么重要 [#before-you-start]
+
+找邻居最直接的办法是两重循环：每一行对每一行。100 个实体是 10,000 次距离测试，10,000 个实体就是 100,000,000 次，而且几乎都发生在
+毫不相邻的实体之间。开销随实体数的平方增长。
+
+ECS 按实体到来的顺序存放行，所以地图上相邻的两个实体，在内存里可能相隔几千行。邻居对方法先**把行按位置排序**。排好之后，空间上靠近的行
+在内存里也靠近，表就能切成一段段连续的小**簇**（每簇 8 行，ARM64 上是 4 行），每个簇有一个围住其位置的**包围盒**。一个簇只需要看包围盒
+在范围内的簇：
+
+```mermaid
+flowchart LR
+    subgraph T[一张按位置排好序的表]
+        direction TB
+        C0["簇 0<br/>包围盒：西北"]
+        C1["簇 1<br/>包围盒：紧挨簇 0"]
+        C2["簇 2<br/>包围盒：远在南边"]
+        C3["簇 3<br/>包围盒：紧挨簇 2"]
+    end
+    C0 -->|靠近：比较| C1
+    C2 -->|靠近：比较| C3
+    C0 -.->|很远：64 对全部跳过| C2
+```
+
+画包围盒只要每行看一次，跳过一个远处的盒子就省掉一整块测试。一个簇的行在各列里也是挨着的，所以一条指令可以同时拿其中八行和一个邻居比较。
+
+## 怎么用 [#how-to-use-it]
+
+### 第一个邻居对方法 [#first-pair-method]
+
+数出每个实体的邻居：
+
+```csharp
+public record struct Crowding(int Count) : IComponent;
+
+[EcsSystem]
+public ref struct CrowdingSystem
+{
+    const float Radius = 2f;
+
+    [ForEach]
+    static void Reset(ref Crowding crowding) => crowding = default;
+
+    [ForEach]
+    static void Count(in Position me, ref Crowding crowding, [Neighbor] in Position other)
+    {
+        float dx = me.X - other.X, dy = me.Y - other.Y;
+        float distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Radius * Radius || distanceSquared == 0) return;
+        crowding.Count++;
+    }
+}
+```
+
+- `me` 和 `crowding` 是**行**：方法为之运行的实体，和任何 `[ForEach]` 方法一样。
+- `other` 是**邻居**。对每一对“行和 `Radius` 以内带 `Position` 的实体”，`Count` 运行一次。
+- 实体自己匹配时也是自己的邻居，所以用 `distanceSquared == 0` 跳过。它同时会跳过恰好在同一位置的另一个实体；在意这一点时改为比较实体
+  （见[下文](#which-neighbors)）。
+- 方法每一对运行一次，所以 `Crowding` 是跨对累加的。要在邻居对方法之前声明一个方法把它清零：系统里的方法按声明顺序运行。
+
+像任何系统一样运行它（`world.AddSystem<CrowdingSystem>()`，然后 `world.Update()`）。
+
+### 截断半径测试 [#cutoff]
+
+方法的第一条语句（在它需要的局部变量之后）是**截断测试**：对太远的对直接返回。生成器靠读它来知道要搜多远。下面这些写法可以：
+
+- `if (distanceSquared >= r * r) return;`（或 `>`），单独写或与其他条件用 `||` 连接；
+- 用 `if (distanceSquared < r * r) { ... }` 包住其余全部方法体；
+- 距离平方写成一到三个 `float` 字段之差的平方和（对应 1、2、3 个轴），或 `Vector2.DistanceSquared`、`Vector3.DistanceSquared`、
+  `(a - b).LengthSquared()`；
+- 半径来自常量、`static readonly` 字段、单例、调用时传入的值，或行上的 `in` 组件（于是每个实体可以有自己的视距）。
+
+被比较的组件在两侧是同一个类型，行以 `in` 接收它。
+
+如果没有它读得懂的测试，结果仍然正确，但**每一对都会运行**：每一行对每一个邻居。分析器会指出这一点
+（[EECS106](/zh/docs/guide/help/analyzer#eecs106)）：
+
+```csharp doccheck=expect-EECS106
+public record struct Crowding(int Count) : IComponent;
+
+public static class Slow
+{
+    [ForEach]
+    public static void Count(in Position me, ref Crowding crowding, [Neighbor] in Position other)
+    {
+        float dx = me.X - other.X, dy = me.Y - other.Y;
+        if (MathF.Sqrt(dx * dx + dy * dy) < 2f) crowding.Count++; // 改为比较平方：dx * dx + dy * dy < 4f
+    }
+}
+```
+
+### 哪些是邻居，它们是谁 [#which-neighbors]
+
+`[Neighbor]` 组件决定哪些实体可以当邻居：它们必须全部具备。`[With<T>]` 之类的过滤只作用于行，所以“狼找羊”是行上写 `[With<Wolf>]`，
+邻居写 `[Neighbor] in Sheep _`。`[Neighbor] Entity` 给出邻居的实体。
+
+给每只狼找最近的羊：
+
+```csharp
+public struct Wolf : IComponent;
+public struct Sheep : IComponent;
+public record struct Prey(EntityId Id, float DistanceSquared) : IComponent;
+
+public static class Hunting
+{
+    const float Sight = 6f;
+
+    [ForEach]
+    public static void Forget(ref Prey prey) => prey = new Prey(default, float.PositiveInfinity);
+
+    [ForEach, With<Wolf>]
+    public static void Nearest(in Position position, ref Prey prey, [Neighbor] in Position other, [Neighbor] in Sheep _,
+        [Neighbor] Entity sheep)
+    {
+        float dx = position.X - other.X, dy = position.Y - other.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Sight * Sight || distanceSquared > prey.DistanceSquared
+            || distanceSquared == prey.DistanceSquared && sheep.Id.Index >= prey.Id.Index) return;
+        prey = new Prey(sheep.Id, distanceSquared);
+    }
+}
+```
+
+一行的邻居按它们在内存里的行顺序到来，这个顺序跟随位置，与创建顺序无关。所以凡是保留“第一个”或“最好的”那一个的规则，都要自带决胜条件，
+比如上面的实体下标较小者。
+
+方法可以接收行的组件（`in`、`ref` 或 `Mut<T>`）、行的 `Entity`、单例、调用时传入的值、用来对所有对求总和的 `Reduce<T>`，以及
+`[Neighbor]` 参数。别的都不行，例如 `Lookup<T>` 或 `World`（[EECS105](/zh/docs/guide/help/analyzer#eecs105)）。
+
+不要写邻居对方法用来比较的那个组件。一边移动实体一边读邻居，会让结果取决于顺序，所以单侧写法直接拒绝它，写两侧的写法则会失去截断半径。
+在邻居对方法里累加推力、力或伤害，再在紧随其后声明的普通 `[ForEach]` 方法里应用，[完整例子](#full-example)就是这样做的。
+
+### 写邻居 [#writing-neighbors]
+
+`[Neighbor] ref` 写邻居。这样各对就一次一对地运行，顺序等同于对两张表做嵌套循环，所以每次写入都能被之后的对看到。下面每个拾取者拿走
+范围内还没人拿过的战利品：
+
+```csharp
+public struct Collector : IComponent;
+public record struct Bag(int Count) : IComponent;
+public record struct Loot(bool Taken, EntityId By) : IComponent;
+
+public static class Pickup
+{
+    const float Reach = 1f;
+
+    [ForEach, With<Collector>]
+    public static void Take(Entity self, in Position position, ref Bag bag, [Neighbor] in Position at,
+        [Neighbor] ref Loot loot)
+    {
+        float dx = position.X - at.X, dy = position.Y - at.Y;
+        if (dx * dx + dy * dy >= Reach * Reach || loot.Taken) return;
+        loot = new Loot(true, self.Id);
+        bag.Count++;
+    }
+}
+```
+
+两个拾取者够到同一件战利品时，行靠前的那个拿到。
+
+### 一次处理一对的两侧 [#both-sides]
+
+规则对称时（两个单位互相推开，两堆物品合并），每一对可以只处理**一次**，同时写两个实体。行用 `ref` 接收某个组件，邻居用
+`[Neighbor] ref` 接收同一个组件：
+
+```csharp
+public record struct Push(float X, float Y) : IComponent;
+
+public static class Repulsion
+{
+    const float Radius = 1f;
+
+    [ForEach]
+    public static void Repel(in Position p, ref Push push, [Neighbor] in Position q, [Neighbor] ref Push back)
+    {
+        float dx = p.X - q.X, dy = p.Y - q.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Radius * Radius) return;
+        float weight = Radius * Radius - distanceSquared;
+        push.X += weight * dx;
+        push.Y += weight * dy;
+        back.X -= weight * dx; // 另一方得到相反的推力
+        back.Y -= weight * dy;
+    }
+}
+```
+
+这种写法里：
+
+- 每个无序对只运行一次，行是内存中靠前的那个，实体不会和自己配对；
+- 邻居就是行本身，所以每个 `[Neighbor]` 组件也必须是行接收的组件；
+- 方法写的每个组件，两侧都要写。
+
+它运行的对数只有单侧写法的一半，但是一次一对，而单侧写法一条指令测试一整簇。所以它并不自动更快：当规则需要每一对只做一次决定，或方法体
+很贵且你实测它更快时再用。
+
+### 多线程 [#parallel]
+
+`[ForEach(Parallel = true)]` 把邻居对方法分到多个线程。
+
+- **只写自己行**的方法，行结果与串行遍历逐位相同。`Reduce<T>` 里的 `float` 总和是按另一种顺序相加的，可能与串行结果在最后几位不同；
+  无论几个线程，它都相同。
+- **写两侧**的方法，无论几个线程结果都相同，但**与串行结果并不逐位相同**：各对的处理顺序不同。整数和一致；`float` 和可能在最后几位
+  不同；依赖对的顺序的规则（先合并者胜）可能作出不同决定。小表在单线程上按串行方式运行。
+- 只单侧写邻居的方法不能并行（[EECS105](/zh/docs/guide/help/analyzer#eecs105)）：
+
+```csharp doccheck=expect-EECS105
+public record struct Loot(bool Taken) : IComponent;
+
+public static class Refused
+{
+    [ForEach(Parallel = true)] // 两个线程上的两行可能写同一个邻居
+    public static void Take(in Position p, [Neighbor] in Position q, [Neighbor] ref Loot loot)
+    {
+        float dx = p.X - q.X, dy = p.Y - q.Y;
+        if (dx * dx + dy * dy < 1f) loot.Taken = true;
+    }
+}
+```
+
+带邻居对方法的系统独占运行：[`ParallelSystems`](/zh/docs/guide/performance/threading#parallel-systems) 不会让别的系统与它同时运行。
+要给它更多线程，用 `Parallel = true`。
+
+### 它对你的行做了什么 [#row-order]
+
+为了比较位置，World 让**每张带被比较组件的表**按位置保持有序。你能观察到这些影响：
+
+- 邻居对方法第一次运行时会立即给这些表排序（除非 [`[OrderBy]`](#order-by) 已经在排）。排序会移动行，所以它是
+  [结构变更](/zh/docs/guide/changes/structural-changes)：此前取得的指向存储的 `ref` 不再有效。
+- 之后在 `world.Update()`（默认分组）开始时重新排序，每 10 次更新一次；出现新表，或很多实体加入、离开时更早。两次排序之间结果同样正确：
+  每次遍历都会按当前位置检查包围盒。
+- 行的顺序（也就是任何查询或 `[ForEach]` 方法访问这些实体的顺序）跟随地图，并随时间变化。`float` 总和的最后几位依赖这个顺序。
+
+### 自己选顺序：`[OrderBy]` [#order-by]
+
+在 `partial` 组件的成员上写 `[OrderBy]`，它所在的表就按该成员的值排序，不需要有邻居对方法。用它让行保持你自己代码想要的顺序，或设定空间
+顺序多久刷新一次。键是整数、`char`、`bool`、`float`、`double` 或枚举，升序；键相等的行保持原有顺序。
+
+要得到空间顺序，指出最多三个 `float` 成员（或一个 `Vector2` / `Vector3`）让每个簇的包围盒覆盖（特性的 `Box` 属性保存你给的这些名字），并算出一个让相近位置彼此靠近的键。常用的
+是 Morton 码（Z 序），把格子的 `x` 和 `y` 的二进制位交错：
+
+```csharp
+public partial record struct Spot(float X, float Y) : IComponent
+{
+    [OrderBy(nameof(X), nameof(Y), Interval = 5, Margin = 1)]
+    public readonly uint Cell => Spread((uint)(X / 4)) | Spread((uint)(Y / 4)) << 1; // 每格 4 个单位，地图从 0 开始
+
+    static uint Spread(uint v)
+    {
+        v &= 0xFFFF;
+        v = (v | v << 8) & 0x00FF00FF;
+        v = (v | v << 4) & 0x0F0F0F0F;
+        v = (v | v << 2) & 0x33333333;
+        return (v | v << 1) & 0x55555555;
+    }
+}
+```
+
+- `Interval` 是两次排序之间的更新次数（默认 10，至少 1）。
+- `Margin` 把每个包围盒向外扩一段距离（默认 0）。它对你自己写的搜索有意义（见[下文](#search-clusters)）。
+- 组件上的 `[OrderBy]` 会取代邻居对方法要求的顺序。邻居对方法用任何键都保持正确，但键不跟随空间时，包围盒会散布整张地图，要比较的对
+  多得多。
+- 带两个有序组件的表只按其中一个排序。
+
+生成器为组件实现 `IOrderKey<TKey>`：`OrderKey`（你的成员）和 `BoxPoint`（包围盒成员），并把顺序登记到每个 World。仅实现接口不会排序，
+起作用的是特性。生成器无法遵守的声明（比如 `string` 键）报 [EECS104](/zh/docs/guide/help/analyzer#eecs104)。
+
+### 自己搜索簇 [#search-clusters]
+
+`world.Clusters<T>()` 为每张按 `T` 排序的表给出一个 `RowClusters`，包在可以 `foreach` 的 `OrderedTables` 值里。有了它，任何代码都能问
+“这个点附近有什么”，`clusters.Pairs` 以 `ClusterPair` 值列出彼此靠近的簇对。各[成员列在查询页](/zh/docs/guide/basics/queries#clusters)。
+
+```csharp
+var pairs = new ClusterPair[256];
+
+static int ClosePairs(World world, float cutoff, ref ClusterPair[] pairs)
+{
+    world.SortRows<Spot>(); // 包围盒精确，也没有等待排序的行
+    int close = 0;
+    foreach (var clusters in world.Clusters<Spot>()) // 每张表一个；这里只找每张表内部的对
+    {
+        int found = clusters.Pairs(cutoff, pairs);
+        if (found > pairs.Length)
+        {
+            pairs = new ClusterPair[found];
+            clusters.Pairs(cutoff, pairs);
+        }
+
+        var spots = clusters.Read<Spot>();
+        foreach (var (first, second) in pairs.AsSpan(0, found))
+            for (int i = clusters.Start(first); i < clusters.End(first); i++)
+            for (int j = first == second ? i + 1 : clusters.Start(second); j < clusters.End(second); j++)
+            {
+                float dx = spots[i].X - spots[j].X, dy = spots[i].Y - spots[j].Y;
+                if (clusters.Has(i) && clusters.Has(j) && dx * dx + dy * dy < cutoff * cutoff) close++;
+            }
+    }
+
+    return close;
+}
+```
+
+包围盒在表排序时画出。此后移动超过余量的实体可能落在自己簇的包围盒之外，新增的实体不属于任何簇（从 `SortedRows` 起的行）。像上面那样先
+调用 `SortRows<T>()`，或者把搜索范围扩大到实体在两次排序之间能走的距离，并且读那些未排序的行。两张表之间用
+`clusters.Pairs(otherClusters, cutoff, pairs)`。
+
+## 完整例子 [#full-example]
+
+一群挨得太近的羊互相推开，三只狼各自挑出看得见的最近的羊。
+
+<Accordions>
+<Accordion title="Components.cs">
+
+```csharp title="Components.cs" doccheck=example
+public record struct Position(float X, float Y) : IComponent;
+public record struct Push(float X, float Y) : IComponent;
+public record struct Crowding(int Count) : IComponent;
+public struct Sheep : IComponent;
+public struct Wolf : IComponent;
+public record struct Prey(EntityId Id, float DistanceSquared) : IComponent;
+```
+
+</Accordion>
+<Accordion title="Systems.cs">
+
+```csharp title="Systems.cs" doccheck=example
+// 羊和狼挨得太近时互相推开。
+[EcsSystem]
+public ref struct SeparationSystem
+{
+    public const float Personal = 1f;
+
+    [ForEach]
+    static void Reset(ref Push push, ref Crowding crowding)
+    {
+        push = default;
+        crowding = default;
+    }
+
+    // 邻居对方法：每个实体对每个比 Personal 更近的实体。
+    [ForEach(Parallel = true)]
+    static void Separate(in Position position, ref Push push, ref Crowding crowding, [Neighbor] in Position other)
+    {
+        float dx = position.X - other.X, dy = position.Y - other.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Personal * Personal || distanceSquared == 0) return; // 0：自己
+        float weight = Personal * Personal - distanceSquared;
+        push.X += weight * dx;
+        push.Y += weight * dy;
+        crowding.Count++;
+    }
+
+    [ForEach]
+    static void Move(ref Position position, in Push push) =>
+        position = new Position(position.X + 0.5f * push.X, position.Y + 0.5f * push.Y);
+}
+
+// 每只狼挑出看得见的最近的羊。
+[EcsSystem]
+public ref struct HuntSystem
+{
+    public const float Sight = 6f;
+
+    [ForEach]
+    static void Forget(ref Prey prey) => prey = new Prey(default, float.PositiveInfinity);
+
+    [ForEach, With<Wolf>]
+    static void Nearest(in Position position, ref Prey prey, [Neighbor] in Position other, [Neighbor] in Sheep _,
+        [Neighbor] Entity sheep)
+    {
+        float dx = position.X - other.X, dy = position.Y - other.Y, distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared >= Sight * Sight || distanceSquared > prey.DistanceSquared
+            || distanceSquared == prey.DistanceSquared && sheep.Id.Index >= prey.Id.Index) return;
+        prey = new Prey(sheep.Id, distanceSquared);
+    }
+}
+```
+
+</Accordion>
+<Accordion title="Program.cs">
+
+```csharp title="Program.cs" doccheck=example
+using var world = new World();
+
+// 20 × 20 格点上的 400 只羊，挤得超过它们愿意的程度，外加 3 只狼。
+for (int y = 0; y < 20; y++)
+    for (int x = 0; x < 20; x++)
+        world.CreateEntity(new Position(x * 0.75f, y * 0.75f), new Sheep(), new Push(), new Crowding());
+
+var wolves = new[] { new Position(-2, -1), new Position(7, 18), new Position(40, 40) };
+var pack = new Entity[wolves.Length];
+for (int i = 0; i < wolves.Length; i++)
+    pack[i] = world.CreateEntity(wolves[i], new Wolf(), new Prey(), new Push(), new Crowding());
+
+world.AddSystem<SeparationSystem>();
+world.AddSystem<HuntSystem>();
+
+for (int tick = 1; tick <= 61; tick++)
+{
+    world.Update();
+    if (tick is 1 or 11 or 61)
+    {
+        int tooClose = 0;
+        foreach (var item in world.Read<Crowding>()) tooClose += item.Crowding.Count;
+        Console.WriteLine($"update {tick}: {tooClose / 2} pairs stand too close");
+    }
+}
+
+foreach (var wolf in pack)
+{
+    var prey = wolf.Prey;
+    Console.WriteLine(world.TryGetEntity(prey.Id, out _)
+        ? $"wolf sees a sheep at {MathF.Sqrt(prey.DistanceSquared):0.0}"
+        : "wolf sees no sheep");
+}
+
+// 两个邻居对方法是怎么运行的。
+foreach (var line in world.DescribeSchedule().ToString().Split('\n'))
+    if (line.Contains("loop Separate") || line.Contains("loop Nearest")) Console.WriteLine(line.Trim());
+```
+
+</Accordion>
+</Accordions>
+
+输出：
+
+```text
+update 1: 760 pairs stand too close
+update 11: 680 pairs stand too close
+update 61: 500 pairs stand too close
+wolf sees a sheep at 1.0
+wolf sees a sheep at 1.7
+wolf sees no sheep
+loop Separate: pairs within the cutoff, a cluster of rows against each neighbor (vector)
+loop Nearest: pairs within the cutoff, one pair at a time (it takes the neighbor's Entity 'sheep': its pairs run one at a time)
+```
+
+值得注意的地方：
+
+- 羊群随更新逐渐散开，因为 `Separate` 只累加推力，由 `Move` 应用。
+- `Separate` 每条指令测试一簇行；`Nearest` 需要每个邻居的实体，所以一次一对。
+  [`world.DescribeSchedule()`](/zh/docs/guide/performance/vector-loops) 会告诉你是哪种以及原因。
+- 第三只狼离所有羊都超过 `Sight`，没有任何一对为它运行，它的 `Prey` 保持为空。
+
+## 怎么用得快 [#how-to-use-it-fast]
+
+- **写一个生成器读得懂的截断测试**，半径在规则允许的范围内尽量小。平面世界里半径翻倍，邻居数大约变成四倍。
+- 对数很多时**让邻居对方法保持向量循环**：组件的字段是 4 字节的（`float`、`int`），没有 `[Neighbor] Entity`、`[Neighbor] ref`、
+  `Reduce<T>` 和 `Mut<T>`，方法体里没有可能抛异常的操作。`SimdMode = SimdMode.Require` 会让它不是向量循环时构建失败
+  （[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。
+- 大表用 **`Parallel = true`**。
+- **逐实体半径**（`in` 组件）的开销取决于大的那些值：一个簇按它最大的半径搜索。
+- [被追踪](/zh/docs/guide/changes/change-tracking)的组件只有少数行被改时，用 **`Mut<T>` 而不是 `ref`**：`ref` 参数会给遍历运行到的
+  每一行打 tick。
+- 候选邻居如何存放、列出不需要你选择；World 根据自己测得的数据决定。
+
+## 开销 [#what-it-costs]
+
+`n` 是行数，`m` 是邻居数，`k` 是一行附近各簇里的邻居数（至少包括截断半径内的那些）。
+
+| 操作 | 复杂度 | 分配 |
+| --- | --- | --- |
+| 邻居对遍历，实体分散在空间中 | O(n × k)，外加画包围盒时看一遍所有邻居行 | 预热后无 |
+| 邻居对遍历，全部在截断半径内，或没有可读的截断测试 | O(n × m) | 预热后无 |
+| 表的一次排序（`SortRows<T>()` 或周期排序） | O(行数 ×（键字节数 + 列数）)；本来有序时 O(行数) | 预热后无 |
+| `world.Clusters<T>()` | 开始 O(1)，遍历 O(表数) | 无 |
+| `clusters.Pairs(...)` | `B` 个簇时 O(B log B + 候选簇对数) | 预热后无 |
+
+为了排序和遍历，World 会保留：有序表每种组件类型各一个备用列、各簇的包围盒，以及每个邻居对方法的近簇列表或邻居列表。它们会复用，实体
+变多或更密时增长。
+
+## 常见陷阱 [#pitfalls]
+
+| 错误 | 后果 | 谁能发现 |
+| --- | --- | --- |
+| 没有生成器读得懂的距离测试 | 每一对都运行 | [EECS106](/zh/docs/guide/help/analyzer#eecs106) |
+| 没有把各对累加的值清零 | 总和每次更新都在增长 | 没有 |
+| 忘了行可以是自己的邻居 | 实体推自己、数自己、锁定自己 | 没有 |
+| “先到的邻居胜出”却没有决胜条件 | 重新排序后胜者改变 | 没有 |
+| 邻居对方法不允许的参数或写入 | 不会生成搜索 | [EECS105](/zh/docs/guide/help/analyzer#eecs105) |
+| 用 `Lookup<T>` 手写邻居搜索 | 比邻居对方法更慢更长 | [EECS107](/zh/docs/guide/help/analyzer#eecs107) |
+| 跨过第一次运行或 `SortRows` 持有 `ref` | 它指向了别的实体的数据 | 没有 |
+| 在有邻居对方法的表上依赖创建顺序 | 顺序跟着地图走 | 没有 |
+| 实体移动或加入后直接搜索簇 | 漏掉一些 | 没有 |
+
+## 最佳实践 [#best-practices]
+
+- 方法以截断测试开头，比较距离的平方。
+- 在邻居对方法之前紧挨着的 `[ForEach]` 方法里清零结果，在之后紧挨着的一个里应用。
+- 先用单侧写法。规则需要时，或实测更快时，再改成写两侧。
+- 用不依赖行顺序的东西决胜。
+- 没有自己的理由，就保留邻居对方法要求的顺序。
+
+## 相关页面 [#related]
+
+<Cards>
+  <Card title="网格" href="/zh/docs/guide/performance/grids">空间上的场，邻居不用搜索就知道。</Card>
+  <Card title="多线程与并行" href="/zh/docs/guide/performance/threading">并行遍历、归约，以及哪些东西一起运行。</Card>
+  <Card title="向量循环" href="/zh/docs/guide/performance/vector-loops">生成器能把什么变成 SIMD，不能的原因。</Card>
+  <Card title="索引与关系" href="/zh/docs/guide/data/indexes-and-relations">按格子、区域或名字查找实体。</Card>
+</Cards>
