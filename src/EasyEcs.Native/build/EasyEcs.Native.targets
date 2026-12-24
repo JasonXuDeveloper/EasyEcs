@@ -3,7 +3,7 @@
          method, the bindings writer (EasyEcs.Native.Bindings, packed in tools/) reads the model the generator wrote into
          the built assembly and writes, under $(EasyEcsBindingsDir):
            c/easyecs.g.h                       the C header (sizes and offsets checked by _Static_assert)
-           rust/easyecs-sys, rust/easyecs      the -sys crate and its safe wrapper
+           rust/easyecs-world                  the crate over the published easyecs-sys and easyecs
            node/                               the Node module over koffi (index.mjs, index.d.ts, package.json)
            go/                                 the Go package (cgo)
          A publish copies them beside the library ($(PublishDir)easyecs/). The Rust, Go and Node files link or load the
