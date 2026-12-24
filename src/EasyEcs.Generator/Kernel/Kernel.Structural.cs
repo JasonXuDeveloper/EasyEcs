@@ -234,10 +234,10 @@ internal sealed partial class Kernel
         if (type is INamedTypeSymbol named && !SequentialLayout(named)) throw FixableReason(Refused($"{type.Name} sets its layout ([StructLayout] with Explicit, Pack or Size)"));
         var paths = TryPaths(type);
         if (paths == null || paths.Any(path => path.Any(f => IsInlineArray(f.Type))))
-            throw FixableReason(Refused($"{type.Name} holds {(type.IsReferenceType ? "a reference" : "a field that is none")}; emit the numbers, and look the rest up where the records are read"));
+            throw FixableReason(Refused($"{type.Name} holds something else; emit the numbers, and look the rest up where the records are read"));
         if (paths.FirstOrDefault(path => !IsLane(path[path.Length - 1].Type)) is { } other)
-            throw FixableReason(Refused($"{type.Name}.{Names(other)} is a {other[other.Length - 1].Type.ToDisplayString()}"));
-        if (paths.Length > RecordFields) throw FixableReason(Refused($"{type.Name} has {paths.Length}; emit fewer, or in a [ForEach] method over a tag this one sets"));
+            throw FixableReason(Refused($"{type.Name}.{Names(other)} is a {other[other.Length - 1].Type.ToDisplayString()}; give it that size, or look it up where the records are read"));
+        if (paths.Length > RecordFields) throw FixableReason(Refused($"{type.Name} has {paths.Length}; emit fewer, and look the rest up where the records are read"));
         return paths;
     }
 
