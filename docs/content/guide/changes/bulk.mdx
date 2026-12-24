@@ -25,6 +25,21 @@ written, indexes and groups follow.
 
 ## How to use it [#how-to-use-it]
 
+### Which call [#which-call]
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| The same component on every match | [`SetAll`](#set-all) | `Set` in a loop is one structural change per entity |
+| A component gone from every match | [`RemoveAll`](#set-all) | As above |
+| A component hidden for a while, value kept | [`DisableAll` / `EnableAll`](#disable-all) | `RemoveAll` loses the values |
+| Every match destroyed | [`DestroyAll`](#spawn-and-clear) | `Destroy` in a loop looks up each entity |
+| A list of ids you already hold destroyed | `DestroyEntities(ids)` | `Destroy` one by one cascades and gates once each |
+| Many entities with the same values | [`CreateEntities`](#spawn-and-clear) | A loop of `CreateEntity` grows the table as it goes |
+| A value that differs per entity | a [`[ForEach]`](/en/docs/guide/basics/systems#foreach-methods) method | A bulk call gives every entity the same value |
+
+`DestroyEntities` takes a span of `EntityId`s, such as the one [`CollectIds`](/en/docs/guide/basics/queries#collect-ids)
+filled; stale ids and repeats are skipped.
+
 ### Set and remove on every match [#set-all]
 
 `SetAll(value, filter)` gives every matching entity the component, added or replaced; `RemoveAll<T>(filter)` removes
@@ -243,6 +258,14 @@ and entity by entity (`BulkBenchmark`):
 - **`SetAll` counts first:** a moved row can be visited again in its new table, so the count is taken before the
   change.
 
+| Call | Complexity | Allocates |
+| --- | --- | --- |
+| `SetAll`, `RemoveAll` | O(matching tables + rows) | No, once the target tables exist |
+| `DisableAll`, `EnableAll` | O(matching tables + rows); rows move once | No, once the target tables exist |
+| `DestroyAll` | O(matching tables + rows) | No |
+| `DestroyEntities(ids)` | O(ids) | No |
+| `CreateEntities(span, ...)` | O(count), at most one table growth | Only the growth |
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |
@@ -253,6 +276,12 @@ and entity by entity (`BulkBenchmark`):
 | `SetAll` with a value that should differ per entity | Every entity gets the same value | Use a `[ForEach]` system |
 | `Set` / `Remove` entity by entity over a query | The same result, one structural change per entity | [EECS030](/en/docs/guide/help/analyzer#eecs030) |
 | `CreateEntity` or `Instantiate(prefab)` in a counted loop | One creation per entity instead of one per wave | [EECS031](/en/docs/guide/help/analyzer#eecs031): `CreateEntities`, `Instantiate(prefab, span)` |
+
+## Best practices [#best-practices]
+
+- Reset a round or apply a zone status with one bulk call and a `static readonly` filter.
+- Keep the component on the entity and flip it with `SetAll` / `RemoveAll`, or use a tag, so no row moves after the first time.
+- Spawn waves with `CreateEntities` or `Instantiate(prefab, span)`, and reserve before loops that must create one by one.
 
 ## Compared with other libraries [#compared]
 
