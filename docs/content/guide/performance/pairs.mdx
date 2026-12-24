@@ -290,7 +290,8 @@ Use it to keep rows in an order your own code wants, or to set how often a spati
 integer, `char`, `bool`, `float`, `double` or enum, ascending; rows with equal keys keep their order.
 
 For a space order, name up to three `float` members (or one `Vector2` or `Vector3`) that each cluster's box covers, and
-compute a key that puts near positions near each other. A common one is the Morton code, which interleaves the bits of
+compute a key that puts near positions near each other. The attribute's `Box`
+property holds the names you gave. A common one is the Morton code, which interleaves the bits of
 the cell's `x` and `y`:
 
 ```csharp

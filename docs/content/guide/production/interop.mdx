@@ -1,7 +1,7 @@
 ---
-title: Native interop
+title: Native interop and host systems
 seoTitle: "Call a C# ECS from C, Rust, Go and Node"
-description: "Publish an EasyEcs world as a Native AOT shared library and drive it from C, Rust, Go or Node: exports, generated bindings, host systems, errors and layout rules."
+description: "Publish an EasyEcs world as a Native AOT library and drive it from C, Rust, Go or Node: exports, generated bindings, host systems, errors and layout rules."
 icon: Plug
 ---
 
@@ -280,7 +280,7 @@ the rows handed out count as written, whether you write them or not.
 A query cannot hold an indexed or grouped component, because a raw write would leave its index or table stale. Export
 such a component with `ExportComponent`: its `_set` keeps them right.
 
-### Host systems [#host-systems]
+### Host systems: systems written in the host language [#host-systems]
 
 A *host system* is a system written in the host's language that runs inside `Update()`, at a place in the schedule. It
 works on an exported query:
@@ -664,7 +664,7 @@ Rust, the runs borrow the world, so the compiler stops you from keeping a slice 
 
 - **One call per tick, batches for data.** Spawn from arrays, copy with `_get_many` / `_set_many`, or walk the runs.
   Never call once per entity per tick, least of all from Node or Go.
-- **Keep the heavy work in C#.** A host system has no vector loop, no change filters and no parallel chunks.
+- **Keep the heavy work in C#.** Host systems have no vector loop, no change filters and no parallel chunks.
 - **Look groups up once.**
 - **Leave struct layout alone**, so the C# systems keep their vector loops.
 
