@@ -2143,11 +2143,11 @@ numbers are written once about the final code).
          `SetIfChanged` (a `ref Goal` stamps every goal and replicates all of them; the page teaches Mut there, and the
          unrolled argmin needs a plain ref); WorldSimulation unchanged (no analyzer finding at any EECS id; its `Rng` and
          totals are the rules the Comparison ports share). A/B in the branch's report.
-         - [ ] **`generated-member-var-loops`** (found on exemplar-finish): an element loop over a span that comes from a
-           generated member through `var` (`var blocks = chunk.WriteBlock().SetCount(n)`) gets no vector form where the
-           component is declared in the same project, and nothing says so: the generator does not see its own members, the
-           analyzer does. Either the generator resolves the members it is about to write, or EECS055 reports the loop with
-           "declare the span's type". Proof: a GeneratorHost test on a component and a system in one compilation.
+         - [x] **`generated-member-var-loops`**: EECS055 reports the loop with the type to declare
+           (`Kernel.UntypedForTheGenerator`, decided in `ElementLoops`, so the analyzer and the generator agree). Teaching the
+           generator the members instead means binding each such method a second time with the generated calls rewritten to
+           their generic forms; a declared type costs the user one word. Proof:
+           `GeneratorTests.ASpanTypedByAGeneratedMemberIsReported`.
       d. **Unit tests that show usage** (exemplar-finish, 2026-12-23): done. The tests of features written as systems
          (Systems/, Parameters/, Relations/, Lookups/, BattleServerTests) read and write through the generated members;
          the tests of the generic API (Components/, Entities/, Queries/, Indexes/, Storage/, Saves/, ...) keep it, as do
