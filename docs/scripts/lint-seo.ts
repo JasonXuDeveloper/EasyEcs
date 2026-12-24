@@ -12,7 +12,7 @@
  *   the home pages;
  * - sitemap.xml lists every indexable page (with lastmod and alternates) and
  *   nothing else; robots.txt allows the AI crawlers and names the sitemap;
- * - llms.txt links every page; llms-full.txt contains every written page and
+ * - llms.txt links every page; llms-full.txt contains every written page (the history pages as links) and
  *   llms-reference.txt every API reference page (Chinese versions alike), each
  *   within its cap; every indexable docs page has its Markdown copy.
  *
@@ -21,7 +21,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { docExtras, isFallback, source } from '../src/lib/source';
+import { docExtras, isFallback, isHistory, source } from '../src/lib/source';
 
 const outDir = path.resolve('build/client');
 const siteUrl = 'https://ecs.xgamedev.net';
@@ -377,7 +377,11 @@ export function lintSeo() {
         ? 'llms-full.txt'
         : 'llms-full.zh.txt';
     const text = isRef ? llmsReference[lang] : llmsFull[lang];
-    if (!text.includes(`URL: ${siteUrl}${shown.url}\n`))
+    if (
+      !text.includes(
+        isHistory(shown) ? `](${md})` : `URL: ${siteUrl}${shown.url}\n`,
+      )
+    )
       fail(full, `does not contain ${shown.url}`);
     if (own && !existsSync(path.join(outDir, `${page.url.slice(1)}.md`)))
       fail(page.url, 'no Markdown copy');
