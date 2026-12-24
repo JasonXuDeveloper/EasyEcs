@@ -1058,7 +1058,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 // The method only reads: run on the row it marked, it makes the row's changes, whichever they are.
                 string again = string.Join(", ", method.Parameters.Select((p, i) => p.Kind switch
                 {
-                    Symbols.ParamKind.Component => $"{p.RefKind} entity.Get<{p.Type}>()",
+                    Symbols.ParamKind.Component => $"{p.RefKind} entity.Read<{p.Type}>()",
                     Symbols.ParamKind.Entity => "entity",
                     Symbols.ParamKind.Singleton => $"{p.RefKind} s{i}",
                     Symbols.ParamKind.Context => $"{(p.RefKind.Length == 0 ? "" : p.RefKind + " ")}x{i}",
