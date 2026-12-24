@@ -185,6 +185,10 @@ after the change on the machine of the time; they are history, not the current r
 | [D174](#d174-native-world) | `EasyEcs.Native`: a C# world driven from other languages through a C library |
 | [D175](#d175-native-bindings) | Bindings are written after the build; the fixed part is published |
 | [D176](#d176-host-systems) | A host system is a callback over an exported query |
+| [D177](#d177-runner-one-call) | The runner calls a job in one place, and a small merging pass runs uncut |
+| [D178](#d178-entry-point-namespace) | A generated entry point is found through its owner's namespace |
+| [D179](#d179-kept-scratch) | Sorts and cluster searches keep their scratch |
+| [D180](#d180-benchmark-job) | The benchmark job keeps its warm-up and two processes |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -4313,7 +4317,8 @@ changed. Around it:
   8 tiles changed) steps every tile for the next 15 passes without comparing.
 - **No setup lines.** An empty cell buffer is sized from the shape, and the pool limit of its cell type is raised to a
   tile's cells when the module loads.
-- **A column loop is checked once** when its bounds are constants or the shape's extent; other loads stay checked.
+- **A column loop is checked once** when its bounds are constants or the shape's extent; other loads stay checked. In a
+  checked loop from 0 or later every load of a column is one index plus a constant offset.
 - **Cells are stored without padding**; the halo is exchanged per step.
 
 **Why.** The hand-written form kept a second buffer and a commit system that copied every stepped tile each tick. A
@@ -4635,3 +4640,62 @@ from C or Rust, 45 from Node and 110 from Go, so one per table would make Node a
 **Considered.** Components named at run time (untyped pointers and a second, unchecked way to name columns; C# has
 `World.ForEachRuns` for that); slots declared in C# (a C# change per host system); running it beside other systems (Node
 takes no call from another thread).
+
+## D177. The runner calls a job in one place, and a small merging pass runs uncut [#d177-runner-one-call]
+
+**Decision.**
+- **One call per item.** The parallel runner calls every item of a pass through one method that is never inlined and has
+  no handler around it (`RunItem`).
+- **A merging pass of one chunk is not cut.** A pass that merges a result (`Reduce<T>`, `Emit<T>`) whose rows fit one
+  chunk of its count cut runs that chunk on the calling thread: no chunk arrays, no runner, the same partial result
+  from the identity.
+
+**Why.** Dynamic PGO devirtualized the job's call inside the runner's `try` / `finally` and inlined the job there, where
+its loop reloaded its constants from memory at every element (1.35 times its own serial loop for a light job). Cutting a
+pass into one chunk cost about 60 ns of a 540 ns float sum and 20 ns of a 64 ns vector sum.
+
+**Numbers** (shared VM, two interleaved rounds, 0 B): a light `ParallelFor` of 10,000 elements 4.84 → 4.03 and
+5.79 → 3.82 µs, of 100,000 31.9 → 25.3 µs; a parallel reduction of 1,000 rows 589 → 521 and 540 → 513 ns, a vector sum
+85 → 69 ns.
+
+**Considered.** A cost threshold for the merging pass (the cut by count must not follow the machine: it decides the
+result's bits).
+
+## D178. A generated entry point is found through its owner's namespace [#d178-entry-point-namespace]
+
+**Decision.** The entry point of a `[ForEach]`, `[Drain]` or `[EntityMethod]` method (`Owner.Method(world, ...)`) is a
+C# 14 static extension member declared in the owner's namespace. A call in a file that does not import that namespace,
+for example one that only aliases the owner (`using Alias = Game.Hunters;`), binds to the method itself and fails to
+compile. EECS122 reports that call and its fix adds the `using`.
+
+**Why.** Extension members are found only where their namespace is in scope. The alias is not the cause: once the
+namespace is imported, `Alias.Method(world)` binds. The compiler's own error (a missing argument, or a wrong overload)
+does not say what is missing.
+
+## D179. Sorts and cluster searches keep their scratch [#d179-kept-scratch]
+
+**Decision.** The scratch of a table's sort belongs to the world (one array per role, grown to a power of two, let go by
+`TrimExcess`); a cluster search's is per thread, since a batch method searches on its pass's threads. Neither rents from
+`ArrayPool<T>.Shared`.
+
+**Why.** Under high memory load the shared pool drops its arrays at every gen2 collection, so the next sort allocated in
+steady state (8 KB to 590 KB in allocation tests of loaded runs).
+
+**Numbers** (`RowOrderBenchmark`, 24 cases, two rounds): 0.89-1.08 of the rented form on the means.
+
+**Considered.** A private `ArrayPool<T>` per world: it does not trim, but it takes a lock per rent and return where the
+owner thread needs a field read.
+
+## D180. The benchmark job keeps its warm-up and two processes [#d180-benchmark-job]
+
+**Decision.** Keep / revert decisions and the site's numbers use one job: 2 processes, 6 warm-ups and 8 iterations of
+250 ms. `--dev` (one process, 3 warm-ups, 5 iterations of 150 ms) is for screening, and what it shows is confirmed with
+the default job. The generator benchmark uses the same job; the checks that its test code compiles and analyzes clean
+moved from its setup to a unit test.
+
+**Why.** The shorter warm-up takes two thirds of the time and reads parallel classes wrong: they keep speeding up for
+2-4 s in each process (one pass benchmark moved 9-19 %). Two processes of the generator benchmark differed up to 9 % on
+compiling, which one process hides.
+
+**Considered.** 3 warm-ups with 150 ms iterations as the default (244 s against 375 s, for the drift above); one process
+for the generator benchmark (642 s against about 1,190 s, not adopted).
