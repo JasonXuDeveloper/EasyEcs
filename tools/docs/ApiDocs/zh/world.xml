@@ -102,6 +102,13 @@
       （见<see href="/zh/docs/guide/performance/threading">多线程与并行</see>）。
     </summary>
   </member>
+  <member name="M:EasyEcs.World.CreateEntities``2(System.Int32,``0@,``1@)" source="8b5ae5fb916d">
+    <summary>
+      给不读句柄的代码用的 <see cref="M:EasyEcs.World.CreateEntities``2(System.Span{EasyEcs.Entity},``0@,``1@)" />：创建 <paramref name="count" /> 个实体，
+      不需要 span。O(数量 × 2)。只能在所有者线程调用（见<see href="/zh/docs/guide/performance/threading">多线程与并行</see>）。
+    </summary>
+    <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="count" /> 为负数；什么也没改。</exception>
+  </member>
   <member name="M:EasyEcs.World.CreateEntity" source="badff6b90f06">
     <summary>
       创建一个没有组件的实体。均摊 O(1)。只能在所有者线程调用（见<see href="/zh/docs/guide/performance/threading">多线程与并行</see>）。
@@ -234,6 +241,14 @@
       <paramref name="prefab" /> 的副本，把句柄写进 <paramref name="entities" />。只过一次结构闸门，表最多扩容一次。
       O(数量 × 组件数)。只能在所有者线程调用。
     </summary>
+  </member>
+  <member name="M:EasyEcs.World.Instantiate(EasyEcs.Prefab,System.Int32)" source="dff02a27827d">
+    <summary>
+      给不读句柄的代码用的 <see cref="M:EasyEcs.World.Instantiate(EasyEcs.Prefab,System.Span{EasyEcs.Entity})" />：创建 <paramref name="count" /> 个
+      <paramref name="prefab" /> 的副本，不需要 span。只过一次结构闸门，表最多扩容一次。O(数量 × 组件数)，表和实体存储有空位时零分配。
+      只能在所有者线程调用。
+    </summary>
+    <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="count" /> 为负数；什么也没改。</exception>
   </member>
   <member name="M:EasyEcs.World.IsAlive(EasyEcs.EntityId)" source="b3a94f7c4bd5">
     <summary>实体 <paramref name="id" />（这个版本）是否存活。O(1)。</summary>
@@ -416,11 +431,11 @@
     </summary>
     <exception cref="T:System.ArgumentException"><paramref name="components" /> 里有单例类型：实体存档不写单例。</exception>
   </member>
-  <member name="M:EasyEcs.World.Descendants(EasyEcs.EntityId)" source="ddb14fe91655">
+  <member name="M:EasyEcs.World.Descendants(EasyEcs.EntityId)" source="529211c3fd08">
     <summary>
       <paramref name="root" /> 的后代，深度优先，每个实体排在它自己的子实体之前：它的子实体、子实体的子实体，依此类推
       （<paramref name="root" /> 本身不算）。保存一棵子树时这样收集：
-      <c>ids.Add(root.Id); foreach (var e in world.Descendants(root.Id)) ids.Add(e.Id);</c>。每个实体 O(1)；第一次遍历会把每个
+      <c>world.Descendants(root.Id).AddTo(ids, includeRoot: true);</c>。每个实体 O(1)；第一次遍历会把每个
       <see cref="T:EasyEcs.ChildOf" /> 索引一次。预热后不分配内存（遍历用的栈由 World 保留）。遍历中被销毁的实体会跳过。只能在所有者线程调用。
     </summary>
   </member>
@@ -473,6 +488,13 @@
       对一个实体的做法一样：实体直接放进最终的表，句柄写进 <paramref name="entities" />。只过一次结构闸门，表最多扩容一次：
       O(数量 × 组件数)。只能在所有者线程调用。
     </summary>
+  </member>
+  <member name="M:EasyEcs.World.Instantiate``2(EasyEcs.Prefab,System.Int32,``0@,``1@)" source="640afd05fd76">
+    <summary>
+      同时给出 2 个组件的 <see cref="M:EasyEcs.World.Instantiate(EasyEcs.Prefab,System.Int32)" />（每个实体用同样的值）：创建 <paramref name="count" /> 个
+      没人读句柄的实体，直接放进最终的表。只过一次结构闸门，表最多扩容一次：O(数量 × 组件数)。只能在所有者线程调用。
+    </summary>
+    <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="count" /> 为负数；什么也没改。</exception>
   </member>
   <member name="M:EasyEcs.World.LoadKeeping(System.ReadOnlySpan{System.Byte},EasyEcs.ComponentSet@,System.Boolean)" source="957209b3e896">
     <summary>

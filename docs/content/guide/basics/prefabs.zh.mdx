@@ -80,6 +80,13 @@ world.Instantiate(Goblin.Prefab, wave);
 for (int i = 0; i < wave.Length; i++) wave[i].SetPosition(i * 8, 0);
 ```
 
+span 把句柄交给你，好给每个实例写它自己的值。没有代码要读句柄时，改传数量：同样的一波，复杂度相同，不用新建或借数组，
+也不写出任何句柄。
+
+```csharp
+world.Instantiate(Goblin.Prefab, 500);   // 数量为 0 时什么也不创建；负数抛异常
+```
+
 </Step>
 </Steps>
 
@@ -186,12 +193,12 @@ world.AddSystem<SpawnSystem>();
 var den = world.CreateEntity(new Position(30, 12), new Spawner(Every: 5, Next: 1));
 world.Update();                                      // 一只哥布林出现在 (30, 12)，是巢穴的子实体
 
-var pack = new Entity[6];
-world.Instantiate(Goblin.Prefab, pack, new Position(30, 12), new ChildOf(den));   // 每个实体拿到同样的值
+world.Instantiate(Goblin.Prefab, 6, new Position(30, 12), new ChildOf(den));      // 每个实体拿到同样的值
 den.Destroy();                                       // ChildOf：巢穴的哥布林跟着一起销毁
 ```
 
-批量形式 `Instantiate(prefab, span, in c1, …, in cn)` 给 span 里每个实体同样的值：只过一次结构闸门，每个给定的列一次填满。
+批量形式 `Instantiate(prefab, span, in c1, …, in cn)` 和 `Instantiate(prefab, count, in c1, …, in cn)` 给每个新实体同样的值：
+只过一次结构闸门，每个给定的列一次填满。
 每个实体都不一样的值（各自的位置），在批量生成之后再写，或者逐个 `Instantiate`。
 
 - **没给的保持预制体的样子。** 预制体里处于[禁用](/zh/docs/guide/changes/cleanup-and-disable#disable-a-component)状态的组件，
@@ -350,8 +357,7 @@ warlord.Destroy();                                   // ChildOf：销毁父实�
 
 ```csharp
 world.Reserve(Monsters.Troll, 5_000);
-var army = new Entity[5_000];
-world.Instantiate(Monsters.Troll, army);             // 不扩容，不分配
+world.Instantiate(Monsters.Troll, 5_000);             // 不扩容，不分配
 ```
 
 `count` 为负数，或者加上它会超过一个 World 能容纳的实体数时，抛 `ArgumentOutOfRangeException`。
@@ -362,7 +368,7 @@ world.Instantiate(Monsters.Troll, army);             // 不扩容，不分配
 
 <Callout type="warn" title="不适合">
   实体零零散散地来，也没有已知峰值：表本来就按倍数增长，预留得远超实际到来的数量只会白占内存。`CreateEntities` 和
-  `Instantiate(prefab, span)` 会自己为这一波预留。
+  `Instantiate(prefab, span)`（或传数量）会自己为这一波预留。
 </Callout>
 
 预留在行之外还覆盖了什么：
@@ -504,8 +510,7 @@ using var world = new World();
 Entity first = world.Instantiate(Goblin.Prefab, new Position(10, 20));
 
 // 一波：一次生成一百个。
-var wave = new Entity[100];
-world.Instantiate(Goblin.Prefab, wave);
+world.Instantiate(Goblin.Prefab, 100);
 
 Entity boss = world.Instantiate(Variants.Chief);
 
@@ -540,9 +545,9 @@ boss 50 hp, twin 50 hp
 
 | 别这样 | 这样做 | 原因 |
 | --- | --- | --- |
-| 循环调用 `Instantiate` 生成一波 | `Instantiate(prefab, span)` | 只过一次闸门，连续的行一次复制 |
+| 循环调用 `Instantiate` 生成一波 | `Instantiate(prefab, span)`，不读句柄时用 `Instantiate(prefab, count)` | 只过一次闸门，连续的行一次复制 |
 | 先 `Instantiate`，再 `Set` 预制体没有的组件 | `Instantiate(prefab, in c1, …, in cn)` | 一次行复制直接进最终的表，不移动 |
-| 循环调用 `Instantiate(prefab, 相同的值)` | `Instantiate(prefab, span, in c1, …, in cn)` | 只过一次闸门，每个给定的列一次填满 |
+| 循环调用 `Instantiate(prefab, 相同的值)` | `Instantiate(prefab, span 或 count, in c1, …, in cn)` | 只过一次闸门，每个给定的列一次填满 |
 | 在生成的那个 tick 里扩容 | 提前 `Reserve(prefab, count)` | 这波生成不分配内存 |
 | World 涨到峰值的途中，索引键、空闲 id 和退休表不断扩容 | 启动时每种实体按峰值 [`Reserve`](#reserve) 一次 | 它们都和行一起预留好 |
 | 先 `CreateEntity`，再逐个 `Set` 同一类实体的组件 | 用预制体 | 一次行复制，目标表按预制体缓存 |
@@ -552,7 +557,7 @@ boss 50 hp, twin 50 hp
 | 用 `.SetX(default).RemoveX()` 给配方留一列 | `SetAbsent<X>()` | 同样的列，一次调用说清楚 |
 
 生成并销毁 1,000 个有四个组件（其中一个被追踪）的实体，逐个 `Instantiate` 对比一次 `Instantiate(prefab, span)`；再加上每个实体带一个
-`ChildOf` 的三种写法：`Instantiate` 之后再设、直接交给 `Instantiate`、交给批量形式（`PrefabBenchmark`）：
+`ChildOf` 的三种写法：`Instantiate` 之后再设、直接交给 `Instantiate`、交给批量形式（`PrefabBenchmark`，其中 `InstantiateCount` 是传数量的形式）：
 
 <BenchTable bench="PrefabBenchmark" />
 
@@ -564,7 +569,8 @@ boss 50 hp, twin 50 hp
 
 - **一个预制体**是一个很小的私有 World，每个成员一行，构建时分配一次（`[Prefab]` 结构体的在第一次用它的 `Prefab` 时构建）。
 - **`Instantiate`：** 一次行复制，O(组件数)。第一个实例负责找到目标表，World 按预制体的表缓存结果，之后的实例直接进表。
-- **`Instantiate(prefab, span)`：** O(数量 × 组件数)，只过一次闸门，表最多扩容一次。
+- **`Instantiate(prefab, span)` 和 `Instantiate(prefab, count)`：** O(数量 × 组件数)，只过一次闸门，表最多扩容一次；传数量的
+  形式不写句柄，也不需要数组。
 - **给定的值：** 除了写入它们，没有额外开销。World 按“预制体的表 + 给定的组件”缓存目标表，之后的实例直接进表。预制体编组要为传入的成员多付一次行移动。
 - **唯一键：** 副本的每个唯一组件一次哈希探测；表里没有唯一组件就没有这笔开销。
 - **编组：** 每个实例 O(成员数 × 组件数)，外加改写成员 id。
@@ -575,7 +581,7 @@ boss 50 hp, twin 50 hp
 | 调用 | 复杂度 | 是否分配 |
 | --- | --- | --- |
 | `Instantiate(prefab)`，带不带值 | O(组件数) | 表里有空位时不分配 |
-| `Instantiate(prefab, span, …)` | O(数量 × 组件数) | 最多一次表扩容 |
+| `Instantiate(prefab, span, …)`、`Instantiate(prefab, count, …)` | O(数量 × 组件数) | 最多一次表扩容 |
 | 预制体编组 | O(成员数 × 组件数) | 最多是这些扩容 |
 | `entity.Clone()` | O(组件数) | 表里有空位时不分配 |
 | `Reserve(prefab, n)` | O(组件数)加一次扩容 | 预留的内存 |
@@ -591,7 +597,7 @@ boss 50 hp, twin 50 hp
 | 先填好 `DynamicBuffer<T>` 值再 `Set` | 所有实例共用这个列表 | [EECS012](/zh/docs/guide/help/analyzer#eecs012)；改用 `SetLoot(...)` |
 | `[Prefab]` 结构体不是 `partial`、同一组件声明两次、用了属性或缓冲字段 | 不生成 `Prefab` | [EECS102](/zh/docs/guide/help/analyzer#eecs102) |
 | 对 `Goblin.Prefab` 调用 `Set` | 之后所有 World 里的实例都带上这个改动 | 改一个[变种](#derived-prefabs) |
-| 在计数循环里 `Instantiate(prefab)` | 每次调用复制一个，而不是一次复制一整波 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：`Instantiate(prefab, span)` |
+| 在计数循环里 `Instantiate(prefab)` | 每次调用复制一个，而不是一次复制一整波 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：传 span 或数量的形式 |
 | 在计数循环里用相同的值 `Instantiate(prefab, values)` | 每次调用复制一个 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：带值的批量形式 |
 | 先 `Instantiate`，再 `Set` 一个缺少的组件 | 一次行复制，再加一次行移动 | [EECS052](/zh/docs/guide/help/analyzer#eecs052)（警告，有代码修复）：把值直接交给 `Instantiate` |
 | 带唯一键的预制体实例化两次，或批量生成多于一个 | 抛 `InvalidOperationException`，什么也没创建 | 每个实例给自己的键 |
@@ -606,7 +612,7 @@ boss 50 hp, twin 50 hp
 
 - **编译时就知道的种类用声明**，配置里的种类启动时构建一次，一行一个预制体，按怪物 id 放进数组或字典。
 - **每种实体都带一个标签**，系统和计数才能挑出它；声明本身查不到。
-- **成批生成用带 span 的形式**，一波里相同、和配方不同的值在同一次调用里给。
+- **整波一次调用生成**：没有代码读句柄时传数量，要读时传 span。每波不同的值也交给同一次调用。
 - **启动时按峰值预留一次**（每种 `Reserve`，再 `ReserveBuffers`），知道自己接纳多少玩家和怪物的服务器都应该这么做。
 - **预制体和状态分开。** 预制体是配置，活着的状态在实例里。
 

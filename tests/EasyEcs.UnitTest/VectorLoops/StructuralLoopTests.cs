@@ -118,6 +118,46 @@ public ref struct VectorRules
     }
 }
 
+/// <summary>Bounds that are the same for every row: a singleton's.</summary>
+public record struct Limits(int Low, int High) : ISingletonComponent;
+
+/// <summary>
+/// A Math.Clamp to bounds of the pass beside a change after it: the bounds are tested once, before the pass. Its twin runs
+/// row by row.
+/// </summary>
+public static class ClampedPasses
+{
+    [ForEach(SimdMode = SimdMode.Require), Without<Shoved>]
+    public static void Hold(Entity e, ref Stamina v, in Limits limits, int margin)
+    {
+        if (v.Value >= limits.Low && v.Value <= limits.High) return;
+        v.Value = Math.Clamp(v.Value, limits.Low + margin, limits.High - margin);
+        e.SetShoved();
+    }
+
+    [ForEach(SimdMode = SimdMode.Require), Without<Felled>]
+    public static void Cap(Entity e, ref Stamina v, in Limits limits)
+    {
+        if (v.Value > limits.High) e.SetFelled();
+        v.Value = Math.Clamp(v.Value, -50, limits.High);
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), Without<Shoved>]
+    public static void HoldRows(Entity e, ref Stamina v, in Limits limits, int margin)
+    {
+        if (v.Value >= limits.Low && v.Value <= limits.High) return;
+        v.Value = Math.Clamp(v.Value, limits.Low + margin, limits.High - margin);
+        e.SetShoved();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), Without<Felled>]
+    public static void CapRows(Entity e, ref Stamina v, in Limits limits)
+    {
+        if (v.Value > limits.High) e.SetFelled();
+        v.Value = Math.Clamp(v.Value, -50, limits.High);
+    }
+}
+
 /// <summary><see cref="VectorRules"/> one row at a time.</summary>
 [EcsSystem]
 public ref struct ScalarRules
@@ -697,5 +737,46 @@ public class StructuralLoopTests
         var ids = new EntityId[1 << 16];
         world.DestroyedSince(0, ids, out int count);
         return ids.AsSpan(0, count).ToArray();
+    }
+
+    // Bounds out of order throw at the first row that reaches the clamp, as the method written does: the rows before it are
+    // as it left them, those after untouched. With no such row nothing throws.
+    [TestCase(-20, 20, false)]
+    [TestCase(20, -20, true)]
+    [TestCase(-1000, 1000, false)]
+    [TestCase(4, 9, true)]   // in order without the margin
+    public void AClampToBoundsOfThePassMatchesTheScalarLoop(int low, int high, bool throws)
+    {
+        const int count = 1000 + 13;
+        var (a, b) = (new Entity[count], new Entity[count]);
+        using var vector = new World();
+        using var scalar = new World();
+        foreach (var (world, entities) in new[] { (vector, a), (scalar, b) })
+        {
+            world.SetLimits(low, high);
+            var random = new Random(3);
+            for (int i = 0; i < count; i++) entities[i] = world.CreateEntity(new Stamina(random.Next(-100, 100)));
+        }
+
+        if (throws)
+        {
+            Assert.Throws<ArgumentException>(() => ClampedPasses.Hold(vector, 3));
+            Assert.Throws<ArgumentException>(() => ClampedPasses.HoldRows(scalar, 3));
+        }
+        else
+        {
+            ClampedPasses.Hold(vector, 3);
+            ClampedPasses.HoldRows(scalar, 3);
+        }
+
+        ClampedPasses.Cap(vector);
+        ClampedPasses.CapRows(scalar);
+
+        for (int i = 0; i < count; i++)
+        {
+            Assert.That(a[i].Stamina, Is.EqualTo(b[i].Stamina), $"entity {i}");
+            Assert.That(a[i].Has<Shoved>(), Is.EqualTo(b[i].Has<Shoved>()), $"entity {i}");
+            Assert.That(a[i].Has<Felled>(), Is.EqualTo(b[i].Has<Felled>()), $"entity {i}");
+        }
     }
 }

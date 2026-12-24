@@ -23,26 +23,58 @@ dotnet run --project samples/GameLoop -- --ticks 30     # 1 second
 ## The data [#data]
 
 Requests are the input, one component per kind; then the simulation state, the singletons and the two
-[system groups](/en/docs/guide/basics/systems#system-groups). `Client` is a
-[value index](/en/docs/guide/data/indexes-and-relations#value-indexes) (`[LookupKey]` on its id), so `world.ClientIndex` finds a
-player by client id; `Position` is `ITracked`, so replication can visit only what moved; the `Prefabs` singleton
-holds the [prefabs](/en/docs/guide/basics/prefabs) of a player and a bullet.
+[system groups](/en/docs/guide/basics/systems#system-groups). `Client` has a
+[unique key](/en/docs/guide/data/indexes-and-relations#unique-keys) (`[UniqueKey]` on its id): one player per client, which
+`world.ClientIndex` finds; `Position` is `ITracked`, so replication can visit only what moved; `Player` and `Bullet`
+are [`[Prefab]` structs](/en/docs/guide/basics/prefabs#declare), the components a kind starts with.
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/GameLoop/Components.cs</include>
+
+A `[Prefab]` struct is only the list of components and their starting values. The generator writes the prefab itself:
+
+<Tabs items={['You write', 'The generator writes']}>
+<Tab value="You write">
+
+```csharp doccheck=skip
+[Prefab]
+public partial struct Bullet
+{
+    public Position Position;
+    public Velocity Velocity;
+    public Lifetime Lifetime = new(Simulation.TicksPerSecond); // one second
+}
+```
+
+</Tab>
+<Tab value="The generator writes">
+
+```csharp doccheck=skip
+// Generated for Bullet (trimmed): the defaults are read once from a new Bullet.
+public static readonly Prefab Prefab = __BuildPrefab();
+
+private static Prefab __BuildPrefab()
+{
+    var d = new Bullet();
+    return new Prefab().Set(in d.Position, in d.Velocity, in d.Lifetime);
+}
+```
+
+</Tab>
+</Tabs>
 
 ## Input [#input]
 
 Input is data: the network thread posts messages to a mailbox, and `ReceiveInputSystem` turns each one into a
 request entity ([input from other threads](/en/docs/guide/performance/threading#input-from-other-threads)). The system is in
-`InputGroup`, so the host runs it on every wake-up, not only on ticks. The mailbox is a `readonly` field the host
-gives it: the system's connection to the network, not world state.
+`InputGroup`, so the host runs it on every wake-up, not only on ticks. The mailbox is in the `[NotSaved]` singleton
+`Inbox`, which the host sets: the world's connection to the network, not world state.
 
 <include lang="csharp" meta='title="Systems/Input.cs"'>../../../samples/GameLoop/Systems/Input.cs</include>
 
 ## Requests [#requests]
 
-One system per kind of request. Each finds the player with `world.ClientIndex.TryFind` and acts; `[Consume]` destroys
-the requests the pass visited when it ends, so a request lives for one tick. Joins and shots instantiate `prefabs.Player` and `prefabs.Bullet` with the
+One system per kind of request. Each finds the player with `world.ClientIndex.TryGet` and acts; `[Consume]` destroys
+the requests the pass visited when it ends, so a request lives for one tick. Joins and shots instantiate `Player.Prefab` and `Bullet.Prefab` with the
 values that differ per instance, one row copy each.
 
 <include lang="csharp" meta='title="Systems/Requests.cs"'>../../../samples/GameLoop/Systems/Requests.cs</include>
@@ -107,8 +139,8 @@ waits for the next tick, and `ReplicationSystem` runs once every three ticks.
 ## Related [#related]
 
 <Cards>
-  <Card icon={<Save />} title="SaveLoad" href="/en/docs/samples/save-load">
-    The next sample: saving a world and moving entities between worlds.
+  <Card icon={<Save />} title="HotReload" href="/en/docs/samples/hot-reload">
+    The next sample: replace game logic while the world runs.
   </Card>
   <Card icon={<Server />} title="Hosting" href="/en/docs/guide/production/hosting">
     The world in a .NET service: owner thread, fixed step, requests.

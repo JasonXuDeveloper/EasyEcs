@@ -18,8 +18,9 @@ public record struct LeaveRequest(int Client) : IComponent;
 
 // ---- Simulation state ----
 
-// A connected player. [LookupKey] makes world.ClientIndex find a player by its client id.
-public partial record struct Client([LookupKey] int Id) : IComponent;
+// A connected player. [UniqueKey]: a client id names one player, which world.ClientIndex finds (a second player with
+// the same id would throw).
+public partial record struct Client([UniqueKey] int Id) : IComponent;
 
 // ITracked records every write, so replication can visit only the entities that moved.
 public record struct Position(float X, float Y) : IComponent, ITracked;
@@ -29,14 +30,32 @@ public record struct Velocity(float X, float Y) : IComponent;
 // How many ticks a bullet has left before it disappears.
 public record struct Lifetime(int Ticks) : IComponent;
 
+// ---- Kinds: what players and bullets start with ----
+// A [Prefab] struct names a kind's components and their starting values; the generator writes Player.Prefab and
+// Bullet.Prefab, which world.Instantiate copies.
+
+[Prefab]
+public partial struct Player
+{
+    public Position Position;
+    public Velocity Velocity;
+}
+
+[Prefab]
+public partial struct Bullet
+{
+    public Position Position;
+    public Velocity Velocity;
+    public Lifetime Lifetime = new(Simulation.TicksPerSecond); // one second
+}
+
 // ---- Singletons: one value per world ----
 
 // The fixed time step and the number of ticks simulated so far.
-public record struct Simulation(float DeltaTime, long Tick) : ISingletonComponent;
-
-// The recipes that players and bullets are created from (built at startup, so a save leaves them out).
-[NotSaved]
-public record struct Prefabs(Prefab Player, Prefab Bullet) : ISingletonComponent;
+public record struct Simulation(float DeltaTime, long Tick) : ISingletonComponent
+{
+    public const int TicksPerSecond = 30;
+}
 
 // The messages the network thread hands over (the host's mailbox: a connection, never saved).
 [NotSaved]

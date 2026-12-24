@@ -784,8 +784,9 @@ public class EmitTests
             [EcsSystem] public ref struct Fire2 { [ForEach] static void Again(in Gun gun, in Target target, Emit<Shot> shots) => shots.Add(new Shot(target.Id, 1)); }
             """);
         Assert.That(found, Is.EqualTo(new[] { "[ForEach] method 'Pull' emits Shot records, but no code clears Emitted<Shot>: each update adds its "
-            + "records to all the earlier ones, so a reader applies them again and the list grows; clear "
-            + "world.GetSingleton<Emitted<Shot>>().Items in the system that applies them, once applied" })); // once per record type
+            + "records to all the earlier ones, so a reader applies them again and the list grows; handle "
+            + "them in a [Drain] method (in Shot first), which clears them, or, in a system that reads them as one span, "
+            + "clear world.GetSingleton<Emitted<Shot>>().Items once applied" })); // once per record type
     }
 
     [TestCase("ref var shots = ref world.GetSingleton<Emitted<Shot>>().Items; shots.Clear();")]          // through a ref local

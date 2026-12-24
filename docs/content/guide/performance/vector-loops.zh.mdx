@@ -129,16 +129,20 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举 | 可以 |
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
-| 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。它要用字段，不能是位置参数 `record struct` 的属性；浮点求和需要 `FloatMode.Fast` |
+| 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。浮点求和需要 `FloatMode.Fast` |
 | [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | `[Sum]`、`[Min]`、`[Max]` 字段可以。`[Product]`、`[All]`、`[Any]` 逐行运行；浮点求和需要 `FloatMode.Fast` |
 | `Entity` | 可以，用于下面的结构变更和记录 |
-| `Emit<T>` | 可以：通过条件的行按行顺序收集记录 |
+| `Emit<T>` | 可以：通过条件的行按行顺序收集记录，记录能放什么见下文 |
 | `in EntityRandom`，为本行实体抽随机数 | 可以，向量宽度 256 位及以上 |
 | [`Lookup<T>`](/zh/docs/guide/basics/queries) | 只有 `SimdMode.Require` 时可以，这时收集别的实体的字段。默认逐行运行：目标分散在很多表里时反而可能更快 |
 | `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部遍历缓冲元素的循环仍可能向量化 |
 
 **结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
 遍历结束时批量应用。条件是：方法没有接收它要改的组件，每行设的值相同，并且一个方法里只有一处这样的变更。两处变更就写两个方法。
+
+**记录。** 产出记录的方法（`hits.Add(new Hit(aim.Target, attack.Power))`）保持向量化的条件是：记录由一到四个数组成，大小与循环处理的数相同。
+`EntityId` 算两个 4 字节的数，嵌套结构体按它包含的数计算，`float`、`int`、`uint` 可以混用。含两到四个 8 字节数（`long`、`double`）的记录只在有
+512 位向量的 CPU 上走向量循环，其他 CPU 上逐行运行。记录里有引用、`bool`、更小的数或第五个数时逐行运行，EECS055 会指出是哪个字段。
 
 **方法体**可以使用：
 
@@ -155,6 +159,10 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 保持逐行运行（见 [`FloatMode`](#float-mode)）。
 
 循环表达不了的调用，如果在某个条件之下，就是**冷分支**：有通道走进它的那个向量由方法本身运行。改变结构的方法不能有冷分支。
+
+**`Math.Clamp`** 在上下界颠倒时抛异常，所以循环必须确认上下界没有颠倒。方法会改变结构（`SetDefault`、`Remove`、`Destroy`）时，上下界应取自
+常量或单例：它们对每一行都相同，循环前检查一次就够了。上下界取自这一行自己的组件时，这样的方法保持逐行运行；此时改写成
+`Math.Min(Math.Max(x, low), high)`，它从不抛异常。
 
 **通道大小。** 同一大小和两倍大小的通道可以混用（`short` 配 `int`，`int` 配 `long`）。`byte` 配 `float` 相差四倍，把 `byte` 加宽到
 `short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。
@@ -412,11 +420,11 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | 错误 | 结果 | 由谁发现 |
 | --- | --- | --- |
 | 参与计算的数值旁边放 `bool` 标志 | 逐行运行 | [EECS055](/zh/docs/guide/help/analyzer#eecs055) |
-| 用位置参数 `record struct` 单例的 `ref` 做累计 | 逐行运行（`totals.Count` 是属性，不是字段） | EECS055 |
 | `Vector3.Dot` 等水平求和 | 逐行运行：把求和写出来 | EECS055 |
 | 浮点求和没有 `FloatMode.Fast` | 逐行运行 | EECS055 |
 | 热点方法里读 `Lookup<T>` | 逐行运行，除非 `SimdMode.Require` | EECS055 |
 | 一个方法里两处结构变更 | 逐行运行：一处变更一个方法 | EECS055 |
+| 记录里的数大小不一，或超过四个 | 逐行运行：产出 `EntityId`，其余的在 `[Drain]` 方法里查 | EECS055 |
 | `byte` 字段和 `float` 字段混用 | 逐行运行：加宽 `byte` | EECS055 |
 | 对不符合条件的方法写 `SimdMode.Require` | 构建失败 | [EECS056](/zh/docs/guide/help/analyzer#eecs056) |
 | 手写一个普通方法就能得到的 SIMD 循环 | 代码更长、只有一种宽度、没有检查 | [EECS103](/zh/docs/guide/help/analyzer#eecs103)（有代码修复） |

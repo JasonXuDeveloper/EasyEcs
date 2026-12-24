@@ -211,7 +211,9 @@ available as Markdown: add `.md` to its URL.
   `EnableAll`, `CreateEntities`, `DestroyAll`, `DestroyEntities(ids)`; `CollectIds<T>(span, filter)` for a bounded
   batch of ids, the first N requests of a tick) for many entities at once, not a loop over a query or a `[ForEach]` method whose whole body is that one change
   (EECS030), and
-  `CreateEntities` or `Reserve` before creating many entities in a loop (EECS031); `world.Reserve(prefab, n)` also
+  `CreateEntities` or `Reserve` before creating many entities in a loop (EECS031). Bulk creation takes a count when
+  nothing reads the handles (`world.Instantiate(prefab, n)`, `world.CreateEntities(n, a, b)`) and a span when something
+  does; `world.Reserve(prefab, n)` also
   reserves the prefab's index keys, its retired table (cleanup components) and free ids, so a wave of a kind spawns at 0 B. Ask `world.Any<T>()` and
   `world.Count<T>()`, and filter with `QueryFilter`, instead of counting or testing in a loop (EECS032).
 - Removing a component keeps the row (one bit flips), so status components that come and go are cheap; adding a new
@@ -231,9 +233,9 @@ available as Markdown: add `.md` to its URL.
 - It has no whole-entity disable flag: add a tag and filter with `Without<T>`; `entity.Disable<T>()` hides one
   component and keeps its value.
 - It has no actor type. An actor is a pattern: one type per kind of actor that is its key component
-  (`IIndexed<TSelf>`), its system group and the group's filter (`ISystemGroupWith<In<TSelf>>`), declared once through a
-  generic interface (`interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>`).
-  Declare the key with `[LookupKey]` on the type (`[LookupKey] public readonly partial record struct Shop(long Id) :
+  (`IUniqueIndexed<TSelf>`), its system group and the group's filter (`ISystemGroupWith<In<TSelf>>`), declared once through a
+  generic interface (`interface IActor<TSelf> : IComponent, IUniqueIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>`).
+  Declare the key with `[UniqueKey]` on the type (`[UniqueKey] public readonly partial record struct Shop(long Id) :
   IActor<Shop>;`): the generated `Key` is explicit, while a public `Key => this` makes the record's `ToString()` recurse
   until the stack overflows (EECS043).
   https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors

@@ -28,7 +28,7 @@ public sealed class Map : IDisposable
             Zones[z] = Startup.Create(Files[z], capacity, measure, owned[z]);
         }
         if (zones == 1) return;
-        _border = new Border(Zones[0], Zones[1]);
+        _border = new Border(Zones[0], Zones[1], capacity.Players);
         _east = new ZoneThread(Zones[1]);
     }
 

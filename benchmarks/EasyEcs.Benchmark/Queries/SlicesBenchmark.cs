@@ -23,7 +23,7 @@ public class SlicesBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
-        _world.CreateEntities(new Entity[Entities], new Npc(0, 0, 1, 0));
+        _world.CreateEntities(Entities, new Npc(0, 0, 1, 0));
         int entity = 0;
         foreach (var item in _world.Query<Npc>()) item.Component1 = new Npc(entity % 1_000, entity++ / 1_000, 1, 0);
         switch (Slices, Form)

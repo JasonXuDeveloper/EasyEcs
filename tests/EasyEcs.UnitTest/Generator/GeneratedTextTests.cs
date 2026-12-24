@@ -23,7 +23,7 @@ public class GeneratedTextTests
     /// <summary>The most of each kind the output may hold (the counts at the last cleanup).</summary>
     private static readonly Dictionary<string, int> Budget = new()
     {
-        ["global:: outside using directives"] = 18_071, // type names said once in a file (+54: NativeExportTests joined the corpus, its components and systems a file each, its exports' names said once; +110: NativeComponentExportTests, its six components' files and its exports' types said once), and those in doc comments (StructuralLoopTests' Crack and Settle and their Cracked component; the battle server now declares a [Prefab], a [View], a [Drain] and a [MinBy]: each writes a file of its own; its Sightings pair pass and LootValue entity method; Fixtures' Allocations.Baseline, a public helper the recorder copies, settles with a cast through the cast cache)
+        ["global:: outside using directives"] = 18_223, // type names said once in a file (+54: NativeExportTests joined the corpus, its components and systems a file each, its exports' names said once; +110: NativeComponentExportTests, its six components' files and its exports' types said once), and those in doc comments (StructuralLoopTests' Crack and Settle and their Cracked component; the battle server now declares a [Prefab], a [View], a [Drain] and a [MinBy]: each writes a file of its own; its Sightings pair pass and LootValue entity method; Fixtures' Allocations.Baseline, a public helper the recorder copies, settles with a cast through the cast cache; +152: KernelTests' Tally4, Pairing, Census4P, Doubling and Capped and StructuralLoopTests' Limits and ClampedPasses, a file each)
         ["parentheses around a literal, a name or parentheses"] = 0,
         ["identity copies"] = 40, // a lane held under a name of its own where the generator cannot see that neither is written again
         ["locals never read"] = 4_562,
@@ -32,7 +32,7 @@ public class GeneratedTextTests
         ["temporaries copied into a name"] = 0,
         ["a lane declared default, then written"] = 0,
         ["setup locals read once"] = 0,
-        ["all lanes and-ed with a mask"] = 6, // a bail's test keeps AllBitsSet: written without it, the test moved in KernelBenchmark's Share, ~10 % slower
+        ["all lanes and-ed with a mask"] = 8, // (+2: KernelTests' SurveyPositional, Survey's Math.Abs over a record) a bail's test keeps AllBitsSet: written without it, the test moved in KernelBenchmark's Share, ~10 % slower
         ["a pass mask spelled again"] = 0,
         ["a lane written twice under complementary masks"] = 0,
         ["the first loop's rows counted from i = 0"] = 0,
@@ -103,8 +103,12 @@ public class GeneratedTextTests
                 needless++;
                 Note("parentheses precedence does not need", p);
             }
-            allLanes += root.DescendantNodes().OfType<BinaryExpressionSyntax>().Count(b => b.IsKind(SyntaxKind.BitwiseAndExpression)
-                && (AllBits(b.Left) || AllBits(b.Right)));
+            foreach (var b in root.DescendantNodes().OfType<BinaryExpressionSyntax>())
+            {
+                if (!b.IsKind(SyntaxKind.BitwiseAndExpression) || !(AllBits(b.Left) || AllBits(b.Right))) continue;
+                allLanes++;
+                Note("all lanes and-ed with a mask", b);
+            }
             // the first vector loop of a run tests rows - i where i was just set to 0
             fromZero += Regex.Matches(whole, @"nint i = 0[^;\n]*;\n\s*if \([^\n]*\b(?:rows|lanes) - i >=").Count;
             foreach (var field in root.DescendantNodes().OfType<VariableDeclaratorSyntax>().Where(v => v.Identifier.Text == "__loops"))

@@ -36,10 +36,9 @@ public class StreamingStoreGateBenchmark
     {
         _gate = PrefetchGate.Set(Stream);
         _moving = new World(new WorldOptions { InitialEntityCapacity = Rows });
-        var entities = new Entity[Rows];
-        _moving.CreateEntities(entities, new Pos3(1, 2, 3), new Vel3(0.5f, -0.25f, 1), new Next3());
+        _moving.CreateEntities(Rows, new Pos3(1, 2, 3), new Vel3(0.5f, -0.25f, 1), new Next3());
         _mixing = new World(new WorldOptions { InitialEntityCapacity = Rows });
-        _mixing.CreateEntities(entities, new Gain(2), new Bias(1), new Rate(0.5f), new Load(3), new Out());
+        _mixing.CreateEntities(Rows, new Gain(2), new Bias(1), new Rate(0.5f), new Load(3), new Out());
         Predict();
         Mix();
     }

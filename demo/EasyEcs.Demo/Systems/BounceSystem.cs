@@ -13,14 +13,14 @@ public ref struct BounceSystem
         bool hit = false;
         if (p.X < 0 || p.X > arena.Width)
         {
-            p.X = Math.Min(Math.Max(p.X, 0), arena.Width);   // Clamp throws when a bound is inverted: no vector loop
+            p.X = Math.Clamp(p.X, 0, arena.Width);
             v.X = -v.X;
             hit = true;
         }
 
         if (p.Y < 0 || p.Y > arena.Height)
         {
-            p.Y = Math.Min(Math.Max(p.Y, 0), arena.Height);
+            p.Y = Math.Clamp(p.Y, 0, arena.Height);
             v.Y = -v.Y;
             hit = true;
         }

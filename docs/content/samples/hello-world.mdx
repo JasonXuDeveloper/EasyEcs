@@ -37,6 +37,39 @@ once per entity.
 
 <include lang="csharp" meta='title="Systems.cs"'>../../../samples/HelloWorld/Systems.cs</include>
 
+The generator turns a `[ForEach]` method like `Move` into a job that handles several entities with one
+instruction, a [vector loop](/en/docs/guide/performance/vector-loops), with nothing more to write:
+
+<Tabs items={['You write', 'The generator writes']}>
+<Tab value="You write">
+
+```csharp doccheck=skip
+[ForEach]
+static void Move(ref Position position, in Velocity velocity)
+{
+    position = new Position(position.X + velocity.X, position.Y + velocity.Y);
+}
+```
+
+</Tab>
+<Tab value="The generator writes">
+
+```csharp doccheck=skip
+// The loop of MoveSystem's generated job, trimmed. LF is the vector type the hardware has.
+for (; i < end; i += LF.Count)
+{
+    var __c1_0 = LF.Load(ref e1, i);    // positions
+    var __c2_0 = LF.Load(ref e2, i);    // velocities
+    __c1_0 = __c1_0 + __c2_0;
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</Tab>
+</Tabs>
+
+A row the loop cannot take, such as the last few, runs `Move` itself, so the results are the same.
+
 ## The program [#program]
 
 Create the world, add the singleton and the systems, create two entities, run three updates. `world.Update()` runs
@@ -59,8 +92,8 @@ no `Player` tag, so it is never printed.
 ## Related [#related]
 
 <Cards>
-  <Card icon={<Gamepad2 />} title="GameLoop" href="/en/docs/samples/game-loop">
-    The next sample: a small server with input from another thread.
+  <Card icon={<Gamepad2 />} title="SaveLoad" href="/en/docs/samples/save-load">
+    The next sample: saving a world and moving entities between worlds.
   </Card>
   <Card icon={<Rocket />} title="Getting started" href="/en/docs/getting-started">
     Install the package and build a first simulation step by step.

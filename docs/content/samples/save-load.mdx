@@ -11,7 +11,7 @@ import { ArrowRightLeft, Globe, Network, Save } from 'lucide-react';
 Taking entities out of a world and putting them into another: a restart, a player changing servers, a player walking
 into the next zone. Three players with bags and swords go through all three. Every code block on this page is
 included from [`samples/SaveLoad`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/SaveLoad), which CI
-builds and runs, comparing its output with the one shown below. Read [GameLoop](/en/docs/samples/game-loop) first.
+builds and runs, comparing its output with the one shown below. Read [HelloWorld](/en/docs/samples/hello-world) first.
 
 ## Run it [#run-it]
 
@@ -80,8 +80,8 @@ the children of its new id; in the zone, destroying bob destroys his swords too.
 ## Related [#related]
 
 <Cards>
-  <Card icon={<Globe />} title="MultiWorld" href="/en/docs/samples/multi-world">
-    The next sample: one world per thread.
+  <Card icon={<Globe />} title="GameLoop" href="/en/docs/samples/game-loop">
+    The next sample: a small server with input from another thread.
   </Card>
   <Card icon={<Save />} title="Saves" href="/en/docs/guide/saves/saves">
     What a save holds, restarts, and components whose shape changes.

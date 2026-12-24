@@ -186,6 +186,16 @@ public partial record struct Tallies : ISingletonComponent
     [Max] public int High;
 }
 
+/// <summary>Tallies as a positional record: the lanes fold into its properties.</summary>
+public partial record struct Tally4([Sum] int Count, [Sum] int Sum, [Min] int Low, [Max] int High) : ISingletonComponent;
+
+/// <summary>A positional record whose Combine is written by hand, through its constructor.</summary>
+public record struct Pairing(int Sum, int High) : ISingletonComponent, IReduction<Pairing>
+{
+    public static Pairing Identity => new(0, int.MinValue);
+    public static Pairing Combine(Pairing left, Pairing right) => new(left.Sum + right.Sum, Math.Max(left.High, right.High));
+}
+
 /// <summary>Counts of rows under conditions (a scalar of popcounts per field), and one field also summed (both kept).</summary>
 public partial record struct Counts : ISingletonComponent
 {
@@ -221,6 +231,19 @@ public static class ReduceKernels
         tallies.Value.Low = Math.Min(tallies.Value.Low, rank.Value);
         tallies.Value.High = Math.Max(rank.Value, tallies.Value.High);
     }
+
+    // The same over positional records, each field written by itself and all of them through the constructor.
+    [ForEach(SimdMode = SimdMode.Require)]
+    internal static void Positional(in Rank rank, ref Reduce<Tally4> tally)
+    {
+        tally.Value.Count++;
+        if (rank.Value > 0) tally.Value.Sum += rank.Value;
+        tally.Value.Low = Math.Min(tally.Value.Low, rank.Value);
+        tally.Value.High = Math.Max(rank.Value, tally.Value.High);
+    }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    internal static void Paired(in Rank rank, ref Reduce<Pairing> pairing) => pairing.Combine(new Pairing(rank.Value, rank.Value));
 
     // 1 added on the lanes of a condition, in each form a method writes it: the popcount of the condition's mask.
     [ForEach(SimdMode = SimdMode.Require)]
@@ -963,6 +986,10 @@ public ref struct LoopsSystem
 /// ++ / -- used as values (timers, counters), a tag taken as a parameter (a filter, and a Maybe of one: its presence),
 /// running totals of a singleton taken by ref: each method has its twin with SimdMode.Off.
 /// </summary>
+// Properties whose accessors compute with their field: the method sees what they return and store, never the field alone.
+public struct Doubling : IComponent { public int Value { get => field * 2; set; } }
+public struct Capped : IComponent { public int Value { get; set => field = Math.Min(value, 100); } }
+public record struct Census4P(int Count, long Sum, int Low, int High) : ISingletonComponent;
 public record struct Census4 : ISingletonComponent { public int Count; public long Sum; public int Low; public int High; }
 
 public static class StepKernels
@@ -999,12 +1026,30 @@ public static class StepKernels
     [ForEach(SimdMode = SimdMode.Off)]
     internal static void ThawScalar(ref Heat heat, in Speed speed, ReadOnlyMaybe<Frozen> frozen) => heat.Value = frozen.HasValue ? heat.Value - 1 : heat.Value + speed.Value;
 
+    [ForEach]
+    internal static void Through(in Doubling from, ref Capped to) => ThroughRow(in from, ref to);
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    internal static void ThroughScalar(in Doubling from, ref Capped to) => ThroughRow(in from, ref to);
+
+    internal static void ThroughRow(in Doubling from, ref Capped to) => to.Value = from.Value + to.Value;
+
     // Running totals of a singleton taken by ref: a masked count, a long sum, a Min and a Max.
     [ForEach(SimdMode = SimdMode.Require)]
     internal static void Survey(in Bits bits, ref Census4 census) => SurveyRow(in bits, ref census);
 
     [ForEach(SimdMode = SimdMode.Off)]
     internal static void SurveyScalar(in Bits bits, ref Census4 census) => SurveyRow(in bits, ref census);
+
+    // The same totals held in a positional record's properties.
+    [ForEach(SimdMode = SimdMode.Require)]
+    internal static void SurveyPositional(in Bits bits, ref Census4P census)
+    {
+        if (bits.Value > 0) census.Count++;
+        census.Sum += Math.Abs(bits.Value);
+        census.Low = Math.Min(census.Low, bits.Value);
+        census.High = Math.Max(bits.Value, census.High);
+    }
 
     internal static void SurveyRow(in Bits bits, ref Census4 census)
     {
@@ -1540,6 +1585,29 @@ public class KernelTests
     }
 
     /// <summary>
+    /// A property that computes in its accessor (C#'s <c>field</c>) is not the field behind it: a getter that doubles and
+    /// a setter that caps give in the pass what they give in the method.
+    /// </summary>
+    [Test]
+    public void AnAccessorThatComputesWithItsFieldRuns()
+    {
+        using var a = new World();
+        using var b = new World();
+        for (int i = 0; i < 100; i++)
+        {
+            a.CreateEntity(new Doubling { Value = i }, new Capped { Value = 3 });
+            b.CreateEntity(new Doubling { Value = i }, new Capped { Value = 3 });
+        }
+        StepKernels.Through(a);
+        StepKernels.ThroughScalar(b);
+        var expected = new System.Collections.Generic.List<int>();
+        foreach (var item in b.Query<Capped>()) expected.Add(item.Capped.Value);
+        int at = 0;
+        foreach (var item in a.Query<Capped>()) Assert.That(item.Capped.Value, Is.EqualTo(expected[at++]), $"row {at - 1}");
+        Assert.That(expected[^1], Is.EqualTo(100));
+    }
+
+    /// <summary>
     /// Running totals of a singleton taken by ref (a masked count, a long sum of absolute values, a Min, a Max) from a
     /// total that is not the identity, rows at int.MaxValue among them: the singleton ends where the method leaves it.
     /// </summary>
@@ -1563,11 +1631,15 @@ public class KernelTests
         var start = new Census4 { Count = 5, Sum = -7, Low = 3, High = -3 };
         a.GetOrAddSingleton(start);
         b.GetOrAddSingleton(start);
+        a.GetOrAddSingleton(new Census4P(5, -7, 3, -3));
         for (int round = 0; round < 2; round++)
         {
             StepKernels.Survey(a);
             StepKernels.SurveyScalar(b);
-            Assert.That(a.GetSingleton<Census4>(), Is.EqualTo(b.GetSingleton<Census4>()), $"round {round}");
+            var census = b.GetSingleton<Census4>();
+            Assert.That(a.GetSingleton<Census4>(), Is.EqualTo(census), $"round {round}");
+            StepKernels.SurveyPositional(a);
+            Assert.That(a.GetSingleton<Census4P>(), Is.EqualTo(new Census4P(census.Count, census.Sum, census.Low, census.High)), $"positional, round {round}");
         }
     }
 
@@ -2142,6 +2214,19 @@ public class KernelTests
             ReduceKernels.Tallies(world);
             Assert.That(world.GetSingleton<Tallies>(), Is.EqualTo(tallies.Value), "Tallies");
             Assert.That((tallies.Value.Count, tallies.Value.Sum, tallies.Value.Low, tallies.Value.High), Is.EqualTo((headcount.Value.Count, headcount.Value.Sum, headcount.Value.Low, headcount.Value.High)), "Tallies is Count");
+
+            var positional = new Reduce<Tally4> { Value = Tally4.Identity };
+            var pairing = new Reduce<Pairing> { Value = Pairing.Identity };
+            foreach (int i in order)
+            {
+                if (hole(i)) continue;
+                ReduceKernels.Positional(in ranks[i], ref positional);
+                ReduceKernels.Paired(in ranks[i], ref pairing);
+            }
+            ReduceKernels.Positional(world);
+            ReduceKernels.Paired(world);
+            Assert.That(world.GetSingleton<Tally4>(), Is.EqualTo(positional.Value), "Positional");
+            Assert.That(world.GetSingleton<Pairing>(), Is.EqualTo(pairing.Value), "Paired");
 
             var counts = new Reduce<Counts> { Value = Counts.Identity };
             foreach (int i in order) if (!hole(i)) ReduceKernels.Counted(in ranks[i], ref counts);

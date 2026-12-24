@@ -16,7 +16,7 @@ namespace EasyEcs;
 /// field by field), so every instance field takes one of <see cref="SumAttribute"/>, <see cref="ProductAttribute"/>,
 /// <see cref="MinAttribute"/>, <see cref="MaxAttribute"/>, <see cref="AllAttribute"/> or <see cref="AnyAttribute"/>.
 /// On the struct itself, the attribute is every field's that carries none of its own:
-/// <c>[Sum] public partial record struct Stats(long Kills, long Deaths, [Max] long Longest) : ISingletonComponent;</c>.
+/// <c>[Sum] public partial struct Stats : ISingletonComponent { public long Kills, Deaths; [Max] public long Longest; }</c>.
 /// The same holds for each of the six attributes.
 /// </summary>
 [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Parameter | AttributeTargets.Struct)]
@@ -86,7 +86,7 @@ public sealed class MaxByAttribute : Attribute;
 /// A reduction singleton (<see cref="IReduction{T}"/>) that holds a total across passes: a pass with a
 /// <see cref="Reduce{T}"/> parameter combines its result into the world's value (<c>Combine(world's value, pass's
 /// result)</c>: the earlier rows first) instead of replacing it. Without it, each pass's result replaces the value.
-/// <c>[Accumulate, Sum] public partial record struct Stats(long Kills, long Hits) : ISingletonComponent;</c>, then
+/// <c>[Accumulate, Sum] public partial struct Stats : ISingletonComponent { public long Kills, Hits; }</c>, then
 /// <c>static void Die(in Health h, ref Reduce&lt;Stats&gt; stats) { if (h.Value &lt;= 0) stats.Value.Kills++; }</c>
 /// adds the pass's kills to the run's total, on one thread or several, with no singleton of the pass's own and no
 /// system that adds it to the total. A world without the singleton starts it at <c>Identity</c>.

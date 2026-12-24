@@ -84,7 +84,10 @@ major or minor version that needs code changes? The
   and the vectors' operators; a call under a condition (the vectors where a lane takes it run the method); and on
   AVX-512, 4-byte fields of components of up to 16 words where the permutes that gather them pay. Under
   `FloatMode.Fast`, `Sin`, `Cos`, `Exp`, `Log`, `Log2` and `Hypot` take .NET's vector approximations; `FloatMode.Exact`
-  (the default) keeps every result the method's, the same on every machine.
+  (the default) keeps every result the method's, the same on every machine. A method that changes structure may use
+  `Math.Clamp` with bounds that are the same for every row (constants, singletons), tested once before the loop. Totals
+  vectorize in positional records and types with primary constructors too, whether the method adds to a property or
+  assigns `new Census(...)`.
 - `SystemInfo.Loops` (in `world.DescribeSchedule()`) names the loop each `[ForEach]` method of a system got, or why it
   runs one row at a time; `tools/perf/jitdisasm.sh` prints a loop's machine code. EECS055 ends a reason about a component too
   wide or too mixed with the fields the method uses, to split into a component of their own.
@@ -226,6 +229,10 @@ major or minor version that needs code changes? The
   rows. It is what a vector loop compiles to. `Lanes.Compact(source, mask, destination)` writes the elements a lane
   mask selects side by side (AVX-512 compress where there is one), for a batch method that picks rows, as
   `CollectIds` does. See the [API reference](/en/docs/api#queries).
+- Bulk creation without handles, for code that reads none: `world.Instantiate(prefab, count)`,
+  `world.Instantiate(prefab, count, a, b)` and `world.CreateEntities(count, a, b)` make the wave their span forms make,
+  with no array to rent ([prefabs](/en/docs/guide/basics/prefabs#instantiate-a-wave)).
+  [EECS031](/en/docs/guide/help/analyzer#eecs031)'s fix writes them.
 
 ### Performance [#v4-8-0-performance]
 
@@ -240,6 +247,8 @@ major or minor version that needs code changes? The
   `TileNeighbors.Of` clears it again. See [grids](/en/docs/guide/performance/grids#generated).
 - A vector loop loads only the columns it reads or stores: a component taken only to select rows costs no load. See
   [vector loops](/en/docs/guide/performance/vector-loops).
+- A `[ForEach]` method that emits records of up to four numbers (`new Hit(aim.Target, attack.Power)`) runs as a vector
+  loop. See the [decision](/en/docs/decisions#d182-record-lanes).
 
 - A pass of a generated `[ForEach]` job finds its query by the job's type instead of comparing filters: the filter of
   a generated method is a constant, so the world keeps the match per job type. A hand-written job opts in with
@@ -327,6 +336,9 @@ major or minor version that needs code changes? The
   change-tick blocks before its chunks run, as it does for the components it queries: two chunks of one block could
   race on the block's summary, and a `[Changed<T>]` system then missed rows the pass had written
   ([decision](/en/docs/decisions#d94-optional-writes)).
+- A vector loop no longer reads the field behind a property whose accessor computes (`get => field * 2`), when the
+  component comes from an assembly built without the generator: the loop used the raw field where the method uses the
+  property's value.
 - A private or `file` struct no longer takes the generated members of a struct of the same name nested in another type
   (`Tests.Census` and `Server.Census`): `world.Census` was missing (CS1061). Only types that get members of their own
   give way to each other.

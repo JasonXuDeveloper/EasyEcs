@@ -513,11 +513,11 @@ filter:
 
 ```csharp doccheck=alone
 public struct In<TActor> : IComponent;
-public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
+public interface IActor<TSelf> : IComponent, IUniqueIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
     where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;
 
-[LookupKey] public readonly partial record struct Shop(long Id) : IActor<Shop>;
-[LookupKey] public readonly partial record struct Guild(long Id) : IActor<Guild>;
+[UniqueKey] public readonly partial record struct Shop(long Id) : IActor<Shop>;
+[UniqueKey] public readonly partial record struct Guild(long Id) : IActor<Guild>;
 ```
 
 No rule catches it. More in [group filters](/en/docs/guide/basics/systems#group-filters).
@@ -618,8 +618,7 @@ in [unique keys](/en/docs/guide/data/indexes-and-relations#unique-keys).
 
 ```csharp
 var usher = new Prefab().Set(new Seat(0), new Health(100));
-var ushers = new Entity[10];
-world.Instantiate(usher, ushers);   // InvalidOperationException: ten entities, one key
+world.Instantiate(usher, 10);       // InvalidOperationException: ten entities, one key
 ```
 
 Every copy of a unique key is a second holder. `Clone()` of an entity with a key throws, and so do

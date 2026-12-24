@@ -325,6 +325,9 @@ internal sealed partial class Kernel
     /// <summary>Whether <paramref name="op"/> is the Entity parameter itself.</summary>
     private bool IsEntity(IOperation op) => _entity != null && op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _entity);
 
+    /// <summary>What <see cref="Code.InOrder"/> lists.</summary>
+    private readonly List<string> _testedOnce = [];
+
     /// <summary>
     /// After the method's statements: the checks that need all of them, and the bits of the change's mask marked.
     /// Throws the reason a method with a change or a record stays scalar.
@@ -335,6 +338,10 @@ internal sealed partial class Kernel
         string what = _changes.Count > 0 ? $"'{_changes[0].Text}'" : "its records";
         if (_lookups.Count > 0)
             throw FixableReason($"it reads other entities through a Lookup<T> and applies {what} after the pass: a vector whose entities live in several tables runs the method, and every row must take the vector loop; emit in a [ForEach] method of its own");
+        // Bounds that are the same for every row are tested once, before the pass (Code.InOrder), not in each vector.
+        foreach (var e in _inOrder.OrderBy(e => e.Value, System.StringComparer.Ordinal))
+            if (_body.Remove(e.Key) && !_testedOnce.Contains(e.Value)) _testedOnce.Add(e.Value);
+        if (_testedOnce.Count > 0) _bails = _body.Contains("__bail ");
         if (_bails) throw FixableReason($"it has a branch the loop cannot express ({_cold ?? "a bound that may throw"}) and applies {what} after the pass: every row must take the vector loop; move that branch into a [ForEach] method of its own");
         if (_optionals.Count > 0) throw new Unsupported($"it takes a Maybe<T> and applies {what} after the pass: the last rows of a run take the vector loop through a copy, which an optional column has not");
         // Narrow lanes mark rows in every word (Interleaved.Lanes8 / Lanes16, Lanes.Ballot); their records have no

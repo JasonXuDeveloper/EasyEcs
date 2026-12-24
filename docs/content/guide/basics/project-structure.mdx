@@ -49,6 +49,7 @@ dotnet run -- --ticks 100
       <File name="Movement.cs" />
       <File name="Lifetime.cs" />
       <File name="Clock.cs" />
+      <File name="Bullet.cs" />
       <File name="Spawner.cs" />
     </Folder>
     <Folder name="Systems" defaultOpen>
@@ -426,7 +427,6 @@ public ref struct FireSystem
 <Accordion title="Systems/SpawnSystem.cs">
 
 ```csharp title="Systems/SpawnSystem.cs" doccheck=example
-using System.Buffers;
 using EasyEcs;
 
 namespace MyServer;
@@ -445,11 +445,8 @@ public ref struct SpawnSystem
             return;
         }
 
-        // The whole wave in one call. The handles land in a pooled array: an Entity holds its
-        // world, so it cannot live on the stack.
-        var handles = ArrayPool<Entity>.Shared.Rent(spawner.Wave);
-        world.Instantiate(spawner.Bullet, handles.AsSpan(0, spawner.Wave));
-        ArrayPool<Entity>.Shared.Return(handles);
+        // The whole wave in one call. Nothing here needs the bullets' handles, so none are written.
+        world.Instantiate(spawner.Bullet, spawner.Wave);
     }
 }
 ```
