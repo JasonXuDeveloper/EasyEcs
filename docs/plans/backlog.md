@@ -2182,6 +2182,10 @@ numbers are written once about the final code).
            are not constants it is "a bound that may throw", so a method that also changes structure or emits runs row by
            row, while the same `Clamp` alone becomes a vector loop. Bounds from a singleton are the same for every row:
            check them once before the loop. Until then the vector-loops page must say it;
+         - [ ] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`, found by
+           newest-xmldocs) stays scalar, "holds Kills in a property", where a component written so is read through its
+           backing field and vectorizes; a `[MinBy]` record did not even warn. Fold it the same way, or, if the loop cannot
+           reach the property's storage by ref, say so in every case;
          - [ ] **a bulk `Instantiate` without handles** (found in the template's `SpawnSystem`): the only bulk form fills a
            span of `Entity`, so a caller that wants none rents an array nobody reads. New public API: `feature` skill.
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
