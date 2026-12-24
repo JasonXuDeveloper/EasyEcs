@@ -2174,8 +2174,10 @@ numbers are written once about the final code).
            players is most likely a process not yet at its last tier (not tested on its own). Two zones against one at 2,000 players 71-86 against
            65-68 ms: about 15 ms wait for the fuller zone (713 / 1,287 players), about 10 the exchange, of which 6 are
            `ShowPlayers` walking the ghosts one by one (an index lookup and a `SetPositionIfChanged` each). Three threads a
-           zone are level, two no better, one slower at 2,000; one zone after the other is slower. Next: the crowd spread evenly over the border, the
-           ghosts' walk as a parallel pass, and enough warm-up in TickBenchmark that its rows are steady state;
+           zone are level, two no better, one slower at 2,000; one zone after the other is slower. The crowd spread evenly takes the
+           wait away and not the gap (five pairs: 57-60 against 61-66). Done: the ghosts' positions packed by client and
+           unpacked in two passes, 5.3 to 2.0 ms, the exchange 9.0 to 5.7, two zones 65-68 to 61-63 ms over four pairs, the
+           same crossings, packets and ghosts. The 5 ms left are about the exchange itself. Left: enough warm-up in TickBenchmark that its rows are steady state;
          - [ ] **the rows merged as slower exceptions** (L45, L47, L54; D149 and D170 say so in public): against the commit
            before mimalloc, access 1.02-1.28x, a single entity with a filter 1.05-1.17x, change-tracking ticks 1.08-1.13x and
            the voxel server at 50 players 1.20-1.27x (level with TieredPGO off); TimerWheel's Countdown 1.06-1.15x; one lane
