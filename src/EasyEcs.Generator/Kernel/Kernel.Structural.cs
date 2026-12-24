@@ -16,9 +16,10 @@ namespace EasyEcs.Generator;
 /// method's result exactly when the method cannot observe its own change: it takes no parameter of the component it
 /// changes, the value it sets is the same for every row, it makes one change (several would move rows the other's marks
 /// name), and nothing else it does depends on the rows a destroy would have removed before the pass reached them. An
-/// <c>Emit&lt;T&gt;.Add(new T(x))</c> appends the passing lanes' <c>x</c> (a lane, or the entity's id) compacted, in row
-/// order. Every row then takes the vector form (<see cref="Code.VectorTail"/>): the rows past the last whole vector are copied
-/// into a vector's worth of rows, and hardware without the loop's vectors runs the method's own job instead.
+/// <c>Emit&lt;T&gt;.Add(new T(x, y))</c> appends the passing rows' records, up to four lanes each (the entity's id is two),
+/// side by side in row order. Every row then takes the vector form (<see cref="Code.VectorTail"/>): the rows past the last
+/// whole vector are copied into a vector's worth of rows, and hardware without the loop's vectors runs the method's own
+/// job instead.
 /// </summary>
 internal sealed partial class Kernel
 {
@@ -194,35 +195,71 @@ internal sealed partial class Kernel
         }
     }
 
-    /// <summary><c>emit.Add(new T(x))</c> for the lanes of <see cref="_active"/>: the record holds x alone, a lane or the entity's id.</summary>
+    /// <summary>The most lanes a record of a vector loop has (Core's <c>RecordLanes.MaxFields</c>).</summary>
+    private const int RecordFields = 4;
+
+    /// <summary>
+    /// <c>emit.Add(record)</c> for the lanes of <see cref="_active"/>: a vector per lane of the record (its fields, those of
+    /// nested structs included), written as whole records side by side (<c>Emit.AddLanes</c>). A lane is the loop's size;
+    /// beside lanes of 8 bytes the entity's id, alone in its record, is one.
+    /// </summary>
     private void Record(IParameterSymbol p, int index, IOperation record)
     {
         var type = Symbols.EmitElement(p.Type)!;
-        var value = record;
-        while (value is IConversionOperation { Conversion.IsIdentity: true } c) value = c.Operand;
-        var fields = type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic).ToArray();
-        string Shape() => $"a vector loop emits records of one field set from a lane or the entity's id ({type.Name} {(fields.Length == 1 ? "is one" : $"has {fields.Length} fields")})";
-        if (fields.Length != 1) throw FixableReason($"it emits '{Text(record)}': {Shape()}; emit a record of one field, or emit in a [ForEach] method over a tag this one sets");
-        if (value is IObjectCreationOperation { Constructor: { } ctor, Arguments.Length: 1, Initializer: null } creation)
+        while (record is IConversionOperation { Conversion.IsIdentity: true } c) record = c.Operand;
+        string?[] lanes;
+        string[] types;
+        string ids = ""; // the statements loading the rows' ids, needed only where a row passes
+        if (_size == 8 && IdAlone(type, record))
+            (lanes, types) = ([$"global::EasyEcs.RecordLanes.Ids<{Vec("long")}>(in entities, {Row})"], ["long"]);
+        else if (IsLane(type)) (lanes, types) = ([Expr(record)], [Elem(type)]);
+        else
         {
-            if (Assigns(ctor) is not { Length: 1 } member || member[0] is not { } assigned || !Is(assigned, fields[0])) throw FixableReason($"it emits '{Text(record)}', whose constructor does not set {Symbols.MemberName(fields[0])} alone: {Shape()}");
-            value = creation.Arguments[0].Value;
-            while (value is IConversionOperation { Conversion.IsIdentity: true } c) value = c.Operand;
+            var paths = RecordPaths(type, record);
+            _recordIds = "";
+            lanes = StructOf(record);
+            (ids, _recordIds) = (_recordIds, null);
+            types = paths.Select(path => Elem(path[path.Length - 1].Type)).ToArray();
         }
-        else throw FixableReason($"it emits '{Text(record)}': {Shape()}, written new {type.Name}(value)");
-        string t = type.ToDisplayString(Symbols.Fqn);
-        string lanes = $"global::EasyEcs.Lanes.Ballot({LiveLanes})";
-        string emit = $"new global::EasyEcs.Emit<{t}>(ref {(index <= _components.Count ? "this." : "")}e{index}, q{index})"; // this: when a column ref of the loop shares the name
-        if (EntityId(value))
-        {
-            Live(_active, $"{emit}.AddIds(in entities, {Row}, {lanes});\n");
-            return;
-        }
+        _records512 |= _size == 8 && lanes.Length > 1;
+        var fields = Enumerable.Range(0, RecordFields).Select(f => f < lanes.Length ? As(types[f], _mask, lanes[f]!) : "default");
+        string list = $"{(index <= _components.Count ? "this." : "")}e{index}"; // this: when a column ref of the loop shares the name
+        Live(_active, $"if ({LiveLanes} != {Vec(_mask)}.Zero)\n{{\n{ids}global::EasyEcs.Emit<{type.ToDisplayString(Symbols.Fqn)}>.AddLanes(ref {list}, {lanes.Length}, {string.Join(", ", fields)}, {LiveLanes});\n}}\n");
+    }
 
-        if (!IsLane(fields[0].Type) || !SymbolEqualityComparer.Default.Equals(fields[0].Type, value.Type))
-            throw FixableReason($"it emits '{Text(record)}': {Shape()}, and {Symbols.MemberName(fields[0])} is a {fields[0].Type.ToDisplayString()}, not a lane of {LaneSizes} bytes");
-        string added = Expr(value);
-        Live(_active, $"{emit}.AddLanes({added}, {lanes});\n");
+    /// <summary>The lanes of a record's type, or the reason a vector loop does not write it.</summary>
+    private IFieldSymbol[][] RecordPaths(ITypeSymbol type, IOperation record)
+    {
+        string Refused(string why) => $"it emits '{Text(record)}': a vector loop emits records of one to {RecordFields} numbers of {_size} bytes{(_size == 4 ? " (an EntityId is two)" : "")}, and {why}";
+        if (type is INamedTypeSymbol named && !SequentialLayout(named)) throw FixableReason(Refused($"{type.Name} sets its layout ([StructLayout] with Explicit, Pack or Size)"));
+        var paths = TryPaths(type);
+        if (paths == null || paths.Any(path => path.Any(f => IsInlineArray(f.Type))))
+            throw FixableReason(Refused($"{type.Name} holds something else; emit the numbers, and look the rest up where the records are read"));
+        if (paths.FirstOrDefault(path => !IsLane(path[path.Length - 1].Type)) is { } other)
+            throw FixableReason(Refused($"{type.Name}.{Names(other)} is a {other[other.Length - 1].Type.ToDisplayString()}; give it that size, or look it up where the records are read"));
+        if (paths.Length > RecordFields) throw FixableReason(Refused($"{type.Name} has {paths.Length}; emit fewer, and look the rest up where the records are read"));
+        return paths;
+    }
+
+    private bool _records512; // Code.Records512
+
+    private string? _recordIds; // not null while StructOf reads a record: there the entity's id is lanes, loaded by these statements
+
+    /// <summary>The entity's id as two 4-byte lanes, in EntityId's memory order (Version, then Index).</summary>
+    private string?[] EntityIdLanes()
+    {
+        string version = Temp("i"), of = Temp("i");
+        _recordIds += $"global::EasyEcs.RecordLanes.Ids(in entities, {Row}, out {Vec("int")} {version}, out {Vec("int")} {of});\n";
+        return [version, of];
+    }
+
+    /// <summary>Whether <paramref name="record"/> is the entity's id, or a <paramref name="type"/> of it alone (8 bytes, one lane beside lanes of 8).</summary>
+    private bool IdAlone(ITypeSymbol type, IOperation record)
+    {
+        if (EntityId(record)) return true;
+        return record is IObjectCreationOperation { Constructor: { } ctor, Arguments: [{ Value: var value }], Initializer: null } && EntityId(value)
+            && type is INamedTypeSymbol named && SequentialLayout(named)
+            && type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic).ToArray() is [var field] && Assigns(ctor) is [{ } assigned] && Is(assigned, field);
     }
 
     /// <summary>The entity's id: <c>unit.Id</c>, or the handle converted to an EntityId.</summary>

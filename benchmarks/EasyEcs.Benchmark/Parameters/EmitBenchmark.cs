@@ -15,7 +15,8 @@ namespace EasyEcs.Benchmark;
 /// array (the same, without the queue's segments). Every variant ends with the records collected (Emit: the chunks'
 /// lists handed to Emitted, in order) and clears them, as the applying system would. Half the attackers hit (the others are out of range). <c>EmitParallelThenRead</c> and
 /// <c>EmitParallelThenDrain</c> also walk the records: as one span (the chunks' lists joined), and through a
-/// <c>[Drain]</c> pass (walked where the chunks left them).
+/// <c>[Drain]</c> pass (walked where the chunks left them). The rows named Vector run the same method as a vector loop;
+/// the others say SimdMode.Off, so they stay the scalar twins the vector rows are read against.
 /// </summary>
 [MemoryDiagnoser]
 public class EmitBenchmark
@@ -62,6 +63,28 @@ public class EmitBenchmark
     public int EmitSerial()
     {
         Strikes.EmittingSerial(_world);
+        ref var hits = ref _world.GetSingleton<Emitted<Hit>>().Items;
+        int count = hits.Count;
+        hits.Clear();
+        return count;
+    }
+
+    /// <summary><see cref="EmitSerial"/> as a user writes it: the vector loop writes the passing rows' records side by side.</summary>
+    [Benchmark]
+    public int EmitSerialVector()
+    {
+        Strikes.EmittingSerialVector(_world);
+        ref var hits = ref _world.GetSingleton<Emitted<Hit>>().Items;
+        int count = hits.Count;
+        hits.Clear();
+        return count;
+    }
+
+    /// <summary><see cref="EmitParallel"/> as a user writes it: a vector loop per chunk.</summary>
+    [Benchmark]
+    public int EmitParallelVector()
+    {
+        Strikes.EmittingVector(_world);
         ref var hits = ref _world.GetSingleton<Emitted<Hit>>().Items;
         int count = hits.Count;
         hits.Clear();
@@ -160,6 +183,18 @@ public class EmitBenchmark
 
         [ForEach(SimdMode = SimdMode.Off)]
         public static void EmittingSerial(in Attack attack, in Aim aim, Emit<Hit> hits)
+        {
+            if (attack.Range < 25) hits.Add(new Hit(aim.Target, attack.Power));
+        }
+
+        [ForEach(Parallel = true)]
+        public static void EmittingVector(in Attack attack, in Aim aim, Emit<Hit> hits)
+        {
+            if (attack.Range < 25) hits.Add(new Hit(aim.Target, attack.Power));
+        }
+
+        [ForEach]
+        public static void EmittingSerialVector(in Attack attack, in Aim aim, Emit<Hit> hits)
         {
             if (attack.Range < 25) hits.Add(new Hit(aim.Target, attack.Power));
         }

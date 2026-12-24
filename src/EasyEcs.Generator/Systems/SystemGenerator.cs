@@ -1042,7 +1042,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         }
         if (sb[sb.Length - 2] != '{') sb.Append('\n'); // a blank line after the fields, if any
         if (method.Simd is { VectorTail: true } every)
-            sb.Append($"        internal static bool Vectorizes => global::System.Numerics.Vector.IsHardwareAccelerated{(every.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated" : "")};\n\n");
+            sb.Append($"        internal static bool Vectorizes => global::System.Numerics.Vector.IsHardwareAccelerated{(every.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated" : "")}"
+                + $"{(every.Records512 ? $" && {Vector512}.IsHardwareAccelerated" : "")};\n\n");
         else if (method.Simd is { Whole512: true } wide)
             sb.Append($"        internal static bool Vectorizes => {(wide.RowTest != null ? "(" : "")}{Vector512}.IsHardwareAccelerated{(wide.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated512" : "")}"
                 + $"{(wide.RowTest != null ? $") || {Vector256}.IsHardwareAccelerated" : "")};\n\n");
@@ -1702,6 +1703,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 : "vector (lane kernel: Vector512, Vector256, Vector128)",
             };
             if (simd.Flat is { Selected512: true }) parts[0] = "vector (Vector512 only: AVX-512's masked stores)";
+            if (simd.Records512) parts[0] = "vector (Vector512 only: records of several 8-byte fields)";
             if (simd.Whole512) parts[0] = $"vector (whole runs Vector512{(simd.RowTest != null ? " or rows compared in Vector256" : "")}, masked words Vector512 or Vector<{simd.Lane}>)";
             if (simd.Flat != null) parts.Add("flat");
             else if (simd.Interleaves) parts.Add("interleaved fields");
