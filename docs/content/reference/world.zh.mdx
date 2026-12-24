@@ -541,7 +541,7 @@ public void ForEachBatchParallel<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref T
 
 组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
 
-多线程版的 [`World.ForEachBatch`](/zh/docs/reference/world#foreachbatch)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务固定切 16 块，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
+多线程版的 [`World.ForEachBatch`](/zh/docs/reference/world#foreachbatch)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务按行数切，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
 
 **复杂度**（[API 表](/zh/docs/api)）：O(M + S)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
@@ -599,7 +599,7 @@ public void ForEachEntityParallel<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref 
 
 组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
 
-多线程版的 [`World.ForEachEntity`](/zh/docs/reference/world#foreachentity)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务固定切 16 块，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
+多线程版的 [`World.ForEachEntity`](/zh/docs/reference/world#foreachentity)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务按行数切，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
 
 **复杂度**（[API 表](/zh/docs/api)）：O(M + S)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
@@ -639,7 +639,7 @@ public void ForEachMaskedParallel<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref 
 
 组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
 
-多线程版的 [`World.ForEachMasked`](/zh/docs/reference/world#foreachmasked)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务固定切 16 块，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
+多线程版的 [`World.ForEachMasked`](/zh/docs/reference/world#foreachmasked)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务按行数切，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
 
 ### `ForEachParallel` [#foreachparallel]
 
@@ -707,12 +707,24 @@ public void ForEachParallel<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref TJob j
 
 组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
 
-多线程版的 [`World.ForEach`](/zh/docs/reference/world#foreach-3)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务固定切 16 块，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
+多线程版的 [`World.ForEach`](/zh/docs/reference/world#foreach-3)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务按行数切，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
 
 **复杂度**（[API 表](/zh/docs/api)）：
 
 - `ForEachParallel(…)`：O(M + S)
 - `world.ForEachParallel<T1..Tn, TJob>(ref job, filter, chunkSize)`：O(M + S)，分摊到最多 `MaxDegreeOfParallelism` 个线程
+
+### `ForEachRuns` [#foreachruns]
+
+```csharp
+public void ForEachRuns<TJob>(ComponentSet components, ComponentSet writes, ref TJob job) where TJob : struct, IForEachRun;
+```
+
+对拥有 `components` 全部组件的每一段行执行 `job`。这个组件集合在运行时构造（[`ComponentSet.With`](/zh/docs/reference/componentset#with)），所以注册时才知道类型的宿主（脚本层，或通过 EasyEcs.Native 接入的其他语言的系统）也能直接遍历 World 自己的列，而且每段行只调用一次，不是每行一次（[`ComponentRun.Read`](/zh/docs/reference/componentrun#read)、[`ComponentRun.Write`](/zh/docs/reference/componentrun#write)）。一段是同一张表里连续的、都有这些组件的行；缺组件的行（`Remove` 可能把它们留在原表里）会把一段切成几段。`writes` 是访问掩码，即 job 要写的组件，必须是 `components` 的子集；其中被追踪的组件在每一段交给 job 时按 [`World.ChangeTick`](/zh/docs/reference/world#changetick) 标记为已写入，`[Changed<T>]` 遍历因此能看到。遍历期间 World 的结构是冻结的：job 里做结构变更会抛出 `InvalidOperationException` 并中断遍历，World 的结构不变，已经交出去的那些段保留 job 写入的内容。在调用线程上串行执行。O(表数 + 段数)；需要逐行判断的表另加 O(行数 / 64)，每次调用另有一次集合匹配的查找。集合不超过 64 个组件时零分配。
+
+**异常**
+
+- `ArgumentException`：`components` 不含任何组件，或者含有单例或托管组件；或者 `writes` 含有 `components` 里没有的组件。
 
 ### `GetEntity` [#getentity]
 
@@ -1210,7 +1222,7 @@ public void Reserve<T1, T2, T3, T4, T5, T6, T7, T8, T9>(int count) where T1 : st
 public void ReserveBuffers(Prefab prefab, int count);
 ```
 
-给 `prefab` 的实例持有的 [`DynamicBuffer`](/zh/docs/reference/dynamicbuffer) 列表补池，接下来 `count` 个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（[`DynamicBuffer.FillPool`](/zh/docs/reference/dynamicbuffer#fillpool)）每个实例、每个带这个缓冲的成员都有一个列表。列表有 [`DynamicBuffer.MaxPooledLength`](/zh/docs/reference/dynamicbuffer#maxpooledlength) 个元素（先把它设成缓冲会达到的长度），所以一个一直很短的缓冲配上很大的数量，只是白占内存。和池一样对整个进程生效，而且不累加：带同一种缓冲的预制体共用它的池，这里只补到它们数量中较大的那个。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。
+给 `prefab` 的实例持有的 [`DynamicBuffer`](/zh/docs/reference/dynamicbuffer) 列表补池，接下来 `count` 个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（[`DynamicBuffer.FillPool`](/zh/docs/reference/dynamicbuffer#fillpool)）每个实例、每个带这个缓冲的成员都有一个列表；Jacobi 步进的瓦片，它的格子要两个（`ref Tile` 参数，或步进自己瓦片的格子方法，没有 `[GaussSeidel]`：步进的第二个缓冲也是一个格子列表）。列表有 [`DynamicBuffer.MaxPooledLength`](/zh/docs/reference/dynamicbuffer#maxpooledlength) 个元素（先把它设成缓冲会达到的长度），所以一个一直很短的缓冲配上很大的数量，只是白占内存。同一个 World 里不累加：带同一种缓冲的预制体共用它的池，这里只补到它们数量中较大的那个。池属于整个进程，但每个 World 的预留是它自己的：加在其他 World 的预留之外，直到这个 World 释放。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。
 
 **复杂度**（[API 表](/zh/docs/api)）：O(c + 行数)，外加一次性 O(lists) 次分配
 
@@ -1328,7 +1340,7 @@ public SystemHandle System<T>() where T : struct, allows ref struct;
 public void TrimExcess();
 ```
 
-把峰值留下的内存还回去：丢掉每张空表（它离开登记表和每个缓存查询的匹配列表，之后需要它的变更会重新创建它），把其他表的行缩到实体数向上取整到 2 的幂（至少 64），列、存在位和变更 tick 摘要一起缩；释放存档、加载、迁移和预制体查找复用的缓冲（需要时再建）。空原型的表和这个 World 的 [`WorldSnapshot`](/zh/docs/reference/worldsnapshot) 持有行的表保留，快照照样能恢复。实体记录保持原长度（句柄直接按下标访问，不做检查），索引、关系和单例也一样。
+把峰值留下的内存还回去：丢掉每张空表（它离开登记表和每个缓存查询的匹配列表，之后需要它的变更会重新创建它），把其他表的行缩到实体数向上取整到 2 的幂（至少 64），列、存在位和变更 tick 摘要一起缩；释放存档、加载、迁移、预制体查找和发出记录的遍历复用的缓冲（需要时再建）。空原型的表和这个 World 的 [`WorldSnapshot`](/zh/docs/reference/worldsnapshot) 持有行的表保留，快照照样能恢复。实体记录保持原长度（句柄直接按下标访问，不做检查），索引、关系和单例也一样。
 
 只在需要时、在空闲的时候调用（一波怪物消失之后、两局之间、维护任务里）：它丢掉的东西，接下来的结构变更会重新分配（冷路径），所以每个 tick 都调用，就是拿稳定状态的零分配去换反复分配。句柄、查询、系统、索引、分组和变更追踪都不受影响。只能在所有者线程调用，不能在遍历中，也不能在并行阶段里。O(表数 × (缓存的查询数 + 快照数) + 缩小的表的行数 × 列数)；会分配内存（冷路径）。
 

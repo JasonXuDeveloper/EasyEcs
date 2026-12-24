@@ -568,8 +568,9 @@ internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
 {
     public SingletonRef<Emitted<Hit>> o2;   // the singleton the lists join
     public DynamicBuffer<Hit> e2;           // the list of this chunk: each chunk runs its own copy of the job
+    public const bool q2 = true;            // a chunk's list, not the singleton's own
 
-    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2));
+    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2, q2));
 
     static int IForEach<Attack, Aim>.WriteMask => 0;
     static bool IForEach<Attack, Aim>.OneQuery => true;   // the method's filter is a constant
@@ -580,7 +581,7 @@ internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
     {
         ref var into = ref Unsafe.As<TSelf, StrikeJob0>(ref job);
         ref var part = ref Unsafe.As<TSelf, StrikeJob0>(ref Unsafe.AsRef(in chunk));
-        Emit<Hit>.Join(into.o2, ref part.e2);   // appends the chunk's records, gives its list back to the pool
+        Emit<Hit>.Join(into.o2, ref part.e2);   // hands the chunk's list to the singleton, uncopied; clearing the records returns it to the world's pool
     }
 }
 
@@ -588,7 +589,11 @@ internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
 internal static readonly QueryFilter StrikeFilter0 = default;
 
 // The system's Update and Access:
-var job0 = new StrikeJob0 { o2 = Emitted<Hit>.Joined(world) };   // Emitted<Hit> added when missing
+var job0 = new StrikeJob0
+{
+    o2 = Emitted<Hit>.Joined(world),   // Emitted<Hit> added when missing
+    e2 = Emitted<Hit>.Chunks(world),   // the world's pool: a chunk takes a list from it at its first record
+};
 world.ForEachParallel<Attack, Aim, StrikeJob0>(ref job0, in StrikeFilter0);
 
 access.Read<Attack>();

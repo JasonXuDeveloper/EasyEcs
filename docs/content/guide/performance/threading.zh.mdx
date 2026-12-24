@@ -499,8 +499,9 @@ internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
 {
     public SingletonRef<Emitted<Hit>> o2;   // 列表要接进的单例
     public DynamicBuffer<Hit> e2;           // 这一块的列表：每块跑自己的一份 job
+    public const bool q2 = true;            // 这是块的列表，不是单例自己的
 
-    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2));
+    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2, q2));
 
     static int IForEach<Attack, Aim>.WriteMask => 0;
     static bool IForEach<Attack, Aim>.OneQuery => true;   // 方法的过滤条件是常量
@@ -511,7 +512,7 @@ internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
     {
         ref var into = ref Unsafe.As<TSelf, StrikeJob0>(ref job);
         ref var part = ref Unsafe.As<TSelf, StrikeJob0>(ref Unsafe.AsRef(in chunk));
-        Emit<Hit>.Join(into.o2, ref part.e2);   // 追加这一块的记录，把列表还给池
+        Emit<Hit>.Join(into.o2, ref part.e2);   // 把这一块的列表直接交给单例，不复制；清空记录时列表回到 World 的池
     }
 }
 
@@ -519,7 +520,11 @@ internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
 internal static readonly QueryFilter StrikeFilter0 = default;
 
 // 系统的 Update 和 Access：
-var job0 = new StrikeJob0 { o2 = Emitted<Hit>.Joined(world) };   // 没有 Emitted<Hit> 时添加
+var job0 = new StrikeJob0
+{
+    o2 = Emitted<Hit>.Joined(world),   // 没有 Emitted<Hit> 时添加
+    e2 = Emitted<Hit>.Chunks(world),   // World 的池：每个块写第一条记录时从里面取一个列表
+};
 world.ForEachParallel<Attack, Aim, StrikeJob0>(ref job0, in StrikeFilter0);
 
 access.Read<Attack>();

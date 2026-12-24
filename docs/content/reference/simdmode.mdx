@@ -10,7 +10,7 @@ description: "Whether a ForEachAttribute method runs as a vector loop (ForEachAt
 public enum SimdMode
 ```
 
-Whether a [`ForEachAttribute`](/en/docs/reference/foreachattribute) method runs as a vector loop ([`ForEachAttribute.SimdMode`](/en/docs/reference/foreachattribute#simdmode)). A method qualifies when it is static, makes no structural change (on one thread or in parallel), takes components (by `ref` or `in`) and [`Maybe`](/en/docs/reference/maybe) of them, singletons and values, and computes with operations that have an exact vector counterpart. [`World.DescribeSchedule`](/en/docs/reference/world#describeschedule) names the loop each method of a system got ([`SystemInfo.Loops`](/en/docs/reference/systeminfo#loops)).
+Whether a [`ForEachAttribute`](/en/docs/reference/foreachattribute) method runs as a vector loop ([`ForEachAttribute.SimdMode`](/en/docs/reference/foreachattribute#simdmode)). A method qualifies when it is static, takes components (by `ref` or `in`) and [`Maybe`](/en/docs/reference/maybe) of them, singletons and values, computes with operations that have an exact vector counterpart, and makes at most one structural change of the row's entity (the loop marks the rows, the change is applied in bulk when the pass ends). [`World.DescribeSchedule`](/en/docs/reference/world#describeschedule) names the loop each method of a system got ([`SystemInfo.Loops`](/en/docs/reference/systeminfo#loops)).
 
 ## Fields
 
@@ -36,4 +36,4 @@ One row at a time, as written.
 Require = 1;
 ```
 
-A vector loop, or the build fails with the reason (EECS056).
+A vector loop, or the build fails with the reason (EECS056). A method that reads other entities through a [`Lookup`](/en/docs/reference/lookup) gets its loop only so: [`SimdMode.Auto`](/en/docs/reference/simdmode#auto) leaves it at one row at a time.

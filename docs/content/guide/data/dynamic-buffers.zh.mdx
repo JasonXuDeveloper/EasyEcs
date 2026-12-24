@@ -327,8 +327,9 @@ opened.WriteLoot().Add(new Loot(3));                          // 先复制：预
 预制体里的缓冲可以用 `world.ReserveBuffers(prefab, count)` 来填池：预制体持有的每种 `DynamicBuffer` 类型，
 按每个实例、每个成员一个列表预留 `count` 个实例的量（见[预留](/zh/docs/guide/basics/prefabs#reserve-buffers)）。
 
-两者都对整个进程生效，所有 World、所有线程共用：启动时、在 World 用到这个类型之前设一次。先设容量，因为 `FillPool`
-按调用时的容量分配列表。一个体素服务器，每片地形 8,192 个方块，玩家周围最多同时加载 512 片地形：
+`MaxPooledLength` 和 `FillPool` 都对整个进程生效，所有 World、所有线程共用：启动时、在 World 用到这个类型之前设一次。先设容量，
+因为 `FillPool` 按调用时的容量分配列表。一个进程里有多个 World 时用 `ReserveBuffers`：每个 World 的预留都加在别的 World 之外，
+而第二次调用 `FillPool` 只会补到它自己的数量。一个体素服务器，每片地形 8,192 个方块，玩家周围最多同时加载 512 片地形：
 
 ```csharp
 const int ChunkBlocks = 16 * 16 * 32;

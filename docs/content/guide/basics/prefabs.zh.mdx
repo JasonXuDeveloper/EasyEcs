@@ -385,8 +385,8 @@ world.Instantiate(Monsters.Troll, army);             // 不扩容，不分配
 
 `world.ReserveBuffers(prefab, peak)` 把预制体带的每种缓冲类型的列表池填满，每个实例、每个成员一个列表，这些实例
 第一次写缓冲时直接拿一个列表，不用分配。每个列表有 `DynamicBuffer<T>.MaxPooledLength` 个元素的容量，先把它设成缓冲
-实际会到的长度：给一直很短的缓冲预留长列表只会白占内存。列表池整个进程共用，两个带同一种缓冲类型的预制体共用
-一个池，按较大的数量填。没有预制体带的缓冲，用 [`DynamicBuffer<T>.FillPool`](/zh/docs/guide/data/dynamic-buffers#pool)。
+实际会到的长度：给一直很短的缓冲预留长列表只会白占内存。同一个 World 里，两个带同一种缓冲类型的预制体共用一份预留，
+按较大的数量填。每个 World 的预留各算各的：第二个 World 预留时，它的列表加在第一个之外，直到这个 World 被释放。没有预制体带的缓冲，用 [`DynamicBuffer<T>.FillPool`](/zh/docs/guide/data/dynamic-buffers#pool)。
 
 ```csharp
 DynamicBuffer<Loot>.MaxPooledLength = 16;            // 一个宝箱的战利品能到的长度

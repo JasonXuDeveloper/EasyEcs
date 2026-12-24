@@ -349,8 +349,10 @@ For the buffers of a prefab, `world.ReserveBuffers(prefab, count)` does the fill
 prefab holds gets a list per instance and member, `count` instances ahead
 ([reserving](/en/docs/guide/basics/prefabs#reserve-buffers)).
 
-Both are process-wide, for every world and thread: set them once at start-up, before a world uses the type, and set
-the capacity first, because `FillPool` makes its lists as long as the capacity is when it runs. A voxel server
+`MaxPooledLength` and `FillPool` are process-wide, for every world and thread: set them once at start-up, before a world
+uses the type, and set the capacity first, because `FillPool` makes its lists as long as the capacity is when it runs.
+With several worlds in a process prefer `ReserveBuffers`: each world's reserve comes beside the others', while a second
+`FillPool` only fills up to its own count. A voxel server
 whose chunks hold 8,192 blocks, with at most 512 chunks loaded around its players:
 
 ```csharp

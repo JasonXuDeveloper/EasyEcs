@@ -79,6 +79,7 @@ description: EasyEcs.Core 的全部公开类型及其成员、参数与复杂度
 | [`ChildOf`](/zh/docs/reference/childof) | 层级关系：实体是 ChildOf.Parent 的子实体。 |
 | [`ClusterPair`](/zh/docs/reference/clusterpair) | 包围盒挨得近的两簇（RowClusters.Pairs）：ClusterPair.First 的行对 ClusterPair.Second 的行，两者可以是同一簇。 |
 | [`ColumnInfo`](/zh/docs/reference/columninfo) | 表的一列（TableInfo）。 |
+| [`ComponentRun`](/zh/docs/reference/componentrun) | World.ForEachRuns 交给 job 的一段行，都在同一张表里：ComponentRun.Count 行、这些行的实体，以及遍历的各个组件列。 |
 | [`ComponentSet`](/zh/docs/reference/componentset) | 一组组件和单例类型，建一次就一直留着（放在 static readonly 字段里）：存档要写的组件（World.SaveEntitiesWith）或复制要带上的组件（World.CopyEntities），也就是只记录需要持久化的数据、不带周围运行时状态的那份记录；或者在重启时，整个 World 的存档要排除的类型（World.SaveWithout）和加载时要保留的单例（World.LoadKeeping）。 |
 | [`ComponentValue`](/zh/docs/reference/componentvalue) | 实体的一个组件，即 Entity.Describe 读到的结果：它的值的装箱副本。 |
 | [`Disabled<T>`](/zh/docs/reference/disabled) | T 处于禁用状态（Entity.Disable）的实体带的标签：实体保留 T 的值，但在 Entity.Enable 还回来之前，查询、Has 和 Get 都当它不存在。 |
@@ -90,6 +91,7 @@ description: EasyEcs.Core 的全部公开类型及其成员、参数与复杂度
 | [`EntityRandom`](/zh/docs/reference/entityrandom) | [ForEach] 方法（包括并行方法）用的确定性随机数（cuRAND 的 Philox，一种基于计数器的生成器）：每个数都是种子、实体、tick 和流的纯函数，没有要推进的状态，所以每次运行、任何线程数、行以任何顺序运行，结果都一样。 |
 | [`EntitySpan`](/zh/docs/reference/entityspan) | 批处理 job 里一段行对应的实体：第 i 个元素，就是这段行各个 span 第 i 个元素所属的实体。 |
 | [`Ground<TTile>`](/zh/docs/reference/ground) | 瓦片的地面：TTile 的网格（多层的瓦片）上一层的瓦片，Width × Depth，以它的侧面为面，光环、邻域和边界与它相同。 |
+| [`Layer<TCell, TTile, TLayer>`](/zh/docs/reference/layer) | 高瓦片第 TLayer 层上、位于它地面某个格子正下方的格子。 |
 | [`Lookup<T>`](/zh/docs/reference/lookup) | 从 [ForEach] 方法只读访问任意实体的组件 T（MPI 的单边 Get，Unity 的 ComponentLookup）：static void Chase(ref Velocity v, in Target target, Lookup&lt;Position&gt; positions) 用 positions[target.Id] 读目标的位置。 |
 | [`Maybe<T>`](/zh/docs/reference/maybe) | [ForEach] 方法所访问实体的一个可选组件：static void Regen(ref Health h, Maybe&lt;Buff&gt; buff) 访问所有带 Health 的实体，Maybe.HasValue 告诉你当前这个实体有没有 Buff。 |
 | [`Mut<T>`](/zh/docs/reference/mut) | [ForEach] 方法所访问实体的一个组件，只有方法真的写了它才算写入：static void Aim(Mut&lt;Target&gt; target, in Position p) =&gt; target.SetIfChanged(new Target(Nearest(p)))。 |
@@ -138,10 +140,12 @@ description: EasyEcs.Core 的全部公开类型及其成员、参数与复杂度
 | [`IForEachBatch<T1..T9>`](/zh/docs/reference/iforeachbatch) | World.ForEachBatch 的结构体回调：一次接收一整段行，每个组件一个 span，job 可以用 SIMD 处理（System.Numerics.Vector、MemoryMarshal.Cast），还能拿到这些行的实体（按下标访问时才构造）。 |
 | [`IForEachEntity<T1..T9>`](/zh/docs/reference/iforeachentity) | 和 IForEach 一样，但还接收 Entity 句柄。 |
 | [`IForEachMasked<T1..T9>`](/zh/docs/reference/iforeachmasked) | 还接收"只有部分行通过"的 64 行一字的批量 job（过滤条件要检查存在位或变更 tick）：World.ForEachMasked 把整个字交给它，通过的行以位的形式给出；IForEachBatch 则会把每段连续通过的行分开交给它。 |
+| [`IForEachRun`](/zh/docs/reference/iforeachrun) | World.ForEachRuns 对每一段行执行的代码：一个 struct，每段调用一次，拿到这些行的实体和各列（ComponentRun），逐行的循环由它自己写。 |
 | [`IForRange`](/zh/docs/reference/iforrange) | 一段下标上的 job，由 World.ParallelFor 分块运行（Kokkos 的 RangePolicy，Unity 的 IJobParallelForBatch）：每次调用拿到一个块。 |
 | [`IForSpan<T>`](/zh/docs/reference/iforspan) | 一个列表的元素上的 job，由 World.ParallelFor 分块运行：每次调用拿到一个块的元素，可写。 |
 | [`IGroup`](/zh/docs/reference/igroup) | 标记一个按值拆分表的组件：在调用过 World.GroupBy 的 World 里，IGroup.Group 不同的实体放在不同的表，所以只查询一组（QueryFilter.InGroup）时只遍历这一组的行，这些行在内存里是连续的（一个区域、一张地图、一场对局、一支队伍）。 |
 | [`IIndexed<TKey>`](/zh/docs/reference/iindexed) | World 按 IIndexed.Key 建索引的组件：world.Index&lt;T, TKey&gt;().Find(key) 枚举 TKey 等于某个值的实体（物品的主人、玩家的名字、网格的一个格子）。 |
+| [`ILayer`](/zh/docs/reference/ilayer) | 高瓦片的一层，用一个类型来命名：Layer 的类型参数，这样地面格子读的那一层是生成器和 JIT 都看得到的常量。 |
 | [`INoStructuralChanges`](/zh/docs/reference/inostructuralchanges) | 标记一个不做结构变更的 ForEach job：不在它遍历的 World 里创建或销毁实体，也不增删、设置任何组件。 |
 | [`IOrderKey<TKey>`](/zh/docs/reference/iorderkey) | 一个组件，含它的表让行按 IOrderKey.OrderKey 排序，每簇（8 行，ARM64 上 4 行）一个包围盒，罩住 IOrderKey.BoxPoint（RowClusters）。 |
 | [`IReduction<T>`](/zh/docs/reference/ireduction) | T 的值怎样合并：满足结合律的 IReduction.Combine，以及它的 IReduction.Identity，和任何值合并都不改变那个值（求和是 0，求最小值是 float.MaxValue）。 |
