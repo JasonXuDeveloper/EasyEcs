@@ -316,7 +316,7 @@ Create an entity with 2 components placed directly in its final archetype (no in
 public World.Subtree Descendants(EntityId root);
 ```
 
-The descendants of `root`, depth first, each before its own children: its children, their children, and so on (`root` itself is not one). What a save of a subtree collects: `ids.Add(root.Id); foreach (var e in world.Descendants(root.Id)) ids.Add(e.Id);`. O(1) per entity; the first walk indexes every [`ChildOf`](/en/docs/reference/childof) once. Allocates nothing once warm (the walk's stack is kept by the world). An entity destroyed during the walk is skipped. Owner thread only.
+The descendants of `root`, depth first, each before its own children: its children, their children, and so on (`root` itself is not one). What a save of a subtree collects: `world.Descendants(root.Id).AddTo(ids, includeRoot: true);`. O(1) per entity; the first walk indexes every [`ChildOf`](/en/docs/reference/childof) once. Allocates nothing once warm (the walk's stack is kept by the world). An entity destroyed during the walk is skipped. Owner thread only.
 
 **Complexity** ([API table](/en/docs/api)):
 

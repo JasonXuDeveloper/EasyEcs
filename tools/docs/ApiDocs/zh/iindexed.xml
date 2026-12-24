@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <doc>
-  <member name="T:EasyEcs.IIndexed`1" source="024a84c378d6">
+  <member name="T:EasyEcs.IIndexed`1" source="72b98bfc7b17">
     <summary>
-      World 按 <see cref="P:EasyEcs.IIndexed`1.Key" /> 建索引的组件：<c>world.Index&lt;T, TKey&gt;().Find(key)</c> 枚举
+      World 按 <see cref="P:EasyEcs.IIndexed`1.Key" /> 建索引的组件：<c>world.Index&lt;T, TKey&gt;().Find(key)</c>（生成的 <c>world.XIndex</c>）枚举
       <typeparamref name="TKey" /> 等于某个值的实体（物品的主人、玩家的名字、网格的一个格子）。键是 <see cref="T:EasyEcs.EntityId" />
       时，这个组件就是关系：按父实体建索引的 <c>ChildOf(EntityId Parent)</c> 能找到一个实体的子实体。索引在用 <c>Set</c> 和
       <c>CreateEntity</c> 写入值的同时跟着更新，所以带索引的组件从不通过 <c>ref</c> 写入（<c>Get</c>、<c>ref</c> 参数、查询的元素）：
