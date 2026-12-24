@@ -495,7 +495,7 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 
 <BenchTable bench="TileStencilBenchmark" />
 
-表中把瓦片方法与同一网格上手写的循环作对比；数字来自[性能页](/zh/docs/performance)所用的机器。
+表中把瓦片方法与同一网格上手写的循环作对比。这个网格能放进缓存，手写循环在上面更快：瓦片省掉的是你要自己写的邻居查找和边界处理。数字来自[性能页](/zh/docs/performance)所用的机器。
 
 ## 常见错误 [#pitfalls]
 
@@ -517,7 +517,7 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 ## 最佳实践 [#best-practices]
 
 - 从格子方法开始。只在格子表达不了时用 `Tile`。
-- 格子保持小、每种字段一个类型：`byte` 状态读起来比 `float` 快四倍。
+- 格子保持小、每种字段一个类型：一个向量装下的 `byte` 格子是 `float` 格子的四倍。
 - 瓦片大小选成让一行是向量的整数倍（16 字节或更多）。
 - 大量瓦片闲着的网格用[步进](/zh/docs/guide/performance/settling-steps)，让它们休眠。
 - 用 `world.DescribeSchedule()` 查看得到的格子循环。

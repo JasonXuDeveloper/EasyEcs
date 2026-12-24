@@ -527,7 +527,8 @@ A world with no tile or cell parameter pays none of this.
 
 <BenchTable bench="TileStencilBenchmark" />
 
-The table compares tile methods with loops written by hand over the same grid; numbers come from the
+The table compares tile methods with loops written by hand over the same grid. That grid fits in the cache, and the
+hand-written loops are faster on it: the tile saves you their neighbor lookups and edge cases. Numbers come from the
 [performance page](/en/docs/performance)'s machine.
 
 ## Pitfalls [#pitfalls]
@@ -550,7 +551,7 @@ The table compares tile methods with loops written by hand over the same grid; n
 ## Best practices [#best-practices]
 
 - Start with a cell method. Use `Tile` only for what a cell cannot say.
-- Keep cells small and in one field per type: a `byte` of state is read four times as fast as a `float`.
+- Keep cells small and in one field per type: a vector holds four times as many `byte` cells as `float` cells.
 - Choose tile sizes that make rows a multiple of a vector (16 bytes or more).
 - Give a grid with many idle tiles a [step](/en/docs/guide/performance/settling-steps) so they sleep.
 - Check `world.DescribeSchedule()` to see the cell loop you got.
