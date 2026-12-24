@@ -168,9 +168,9 @@ public sealed class DrainAttribute : Attribute;
 
 /// <summary>
 /// Whether a <see cref="ForEachAttribute"/> method runs as a vector loop (<see cref="ForEachAttribute.SimdMode"/>). A method
-/// qualifies when it is static, makes no structural change (on one thread or in parallel), takes components (by <c>ref</c> or
-/// <c>in</c>) and <see cref="Maybe{T}"/> of them, singletons and values, and computes with operations that have an exact
-/// vector counterpart. <see cref="World.DescribeSchedule"/> names the loop each method of a system got
+/// qualifies when it is static, takes components (by <c>ref</c> or <c>in</c>) and <see cref="Maybe{T}"/> of them, singletons
+/// and values, computes with operations that have an exact vector counterpart, and makes at most one structural change of the
+/// row's entity (the loop marks the rows, the change is applied in bulk when the pass ends). <see cref="World.DescribeSchedule"/> names the loop each method of a system got
 /// (<see cref="SystemInfo.Loops"/>).
 /// </summary>
 public enum SimdMode
@@ -178,7 +178,10 @@ public enum SimdMode
     /// <summary>A vector loop when the method qualifies; EECS055 names the reason when one that looks eligible does not.</summary>
     Auto,
 
-    /// <summary>A vector loop, or the build fails with the reason (EECS056).</summary>
+    /// <summary>
+    /// A vector loop, or the build fails with the reason (EECS056). A method that reads other entities through a
+    /// <see cref="Lookup{T}"/> gets its loop only so: <see cref="Auto"/> leaves it at one row at a time.
+    /// </summary>
     Require,
 
     /// <summary>One row at a time, as written.</summary>
