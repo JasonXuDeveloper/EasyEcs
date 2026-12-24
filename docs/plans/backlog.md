@@ -2172,6 +2172,12 @@ numbers are written once about the final code).
            against 97.5 per 100 ticks), and the sample with one zone is slower than before the zones at 50 (22.5-29.3
            against 18.9-19.7): find what a tick waits for (the exchange, the fuller zone, both worlds' passes on the same
            four cores) and what the zones' systems add with one zone.
+         - [ ] **`Math.Clamp` beside a deferred change** (found by newest-samples in the demo's `Bounce`): with bounds that
+           are not constants it is "a bound that may throw", so a method that also changes structure or emits runs row by
+           row, while the same `Clamp` alone becomes a vector loop. Bounds from a singleton are the same for every row:
+           check them once before the loop. Until then the vector-loops page must say it;
+         - [ ] **a bulk `Instantiate` without handles** (found in the template's `SpawnSystem`): the only bulk form fills a
+           span of `Entity`, so a caller that wants none rents an array nobody reads. New public API: `feature` skill.
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
          DocCheck at 0; L4 of `locality.md` (ZombieTarget, NearestPlayer, AOI).
 - [x] **2b.** merged 2026-11-16 (exemplar-samples): the nine items of 2.b, MultiWorld's ghosts through
