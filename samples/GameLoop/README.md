@@ -10,7 +10,7 @@ What each file teaches, with its code, is on the docs site: [GameLoop](https://e
 
 | File | What it holds |
 |---|---|
-| [Components.cs](Components.cs) | requests, simulation state, singletons (`Stats`: an `[Accumulate]` total the request systems count into), the two system groups |
+| [Components.cs](Components.cs) | requests, simulation state, the `[Prefab]` kinds `Player` and `Bullet`, singletons (`Stats`: an `[Accumulate]` total the request systems count into), the two system groups |
 | [Systems/Input.cs](Systems/Input.cs) | `ReceiveInputSystem`: messages from the mailbox in singleton `Inbox` to request entities |
 | [Systems/Requests.cs](Systems/Requests.cs) | `LeaveSystem`, `JoinSystem`, `MoveSystem`, `FireSystem`: one kind of request each |
 | [Systems/Simulation.cs](Systems/Simulation.cs) | `MovementSystem`, `LifetimeSystem` (bullets expire), `ClockSystem` |

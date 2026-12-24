@@ -13,7 +13,7 @@ public ref struct LeaveSystem
     [ForEach, Consume]
     static void Leave(in LeaveRequest leave, ref Reduce<Stats> stats, World world)
     {
-        if (world.ClientIndex.TryFind(leave.Client, out var player))
+        if (world.ClientIndex.TryGet(leave.Client, out var player))
         {
             player.Destroy();
             stats.Value.Left++;
@@ -26,19 +26,15 @@ public ref struct LeaveSystem
 public ref struct JoinSystem
 {
     [ForEach, Consume]
-    static void Join(
-        in JoinRequest join,
-        in Prefabs prefabs,
-        ref Reduce<Stats> stats,
-        World world)
+    static void Join(in JoinRequest join, ref Reduce<Stats> stats, World world)
     {
-        bool alreadyJoined = world.ClientIndex.TryFind(join.Client, out _);
+        bool alreadyJoined = world.ClientIndex.TryGet(join.Client, out _);
         if (!alreadyJoined)
         {
             // The prefab's components plus the client id, with the players spread out along
             // the X axis: given values land in the final table in one row copy.
             world.Instantiate(
-                prefabs.Player,
+                Player.Prefab,
                 new Client(join.Client),
                 new Position(join.Client * 10, 0));
             stats.Value.Joined++;
@@ -53,7 +49,7 @@ public ref struct MoveSystem
     [ForEach, Consume]
     static void Steer(in MoveRequest move, World world)
     {
-        if (world.ClientIndex.TryFind(move.Client, out var player))
+        if (world.ClientIndex.TryGet(move.Client, out var player))
         {
             player.Velocity = new Velocity(move.X, move.Y);
         }
@@ -67,18 +63,14 @@ public ref struct FireSystem
     const float BulletSpeed = 4;
 
     [ForEach, Consume]
-    static void Fire(
-        in FireRequest fire,
-        in Prefabs prefabs,
-        ref Reduce<Stats> stats,
-        World world)
+    static void Fire(in FireRequest fire, ref Reduce<Stats> stats, World world)
     {
-        if (world.ClientIndex.TryFind(fire.Client, out var player))
+        if (world.ClientIndex.TryGet(fire.Client, out var player))
         {
             Position from = player.Position;
             Velocity aim = player.Velocity;
             world.Instantiate(
-                prefabs.Bullet,
+                Bullet.Prefab,
                 from,
                 new Velocity(aim.X * BulletSpeed, aim.Y * BulletSpeed));
             stats.Value.Fired++;
