@@ -19,6 +19,9 @@ What each file teaches, with its code, is on the docs site: [HotReload](https://
 | [HotReload.Host/Host/Plugins.cs](HotReload.Host/Host/Plugins.cs) | plumbing that is not the ECS lesson: the collectible `PluginContext`, finding the `IGamePlugin`, waiting for collection |
 | [HotReload.Host/Support.cs](HotReload.Host/Support.cs) | `Checks`: a line per check |
 
+The host's `MoveSystem` writes `new Position(..)` of a contracts type and still runs as a vector loop: the contracts
+project builds with EasyEcs's generator, which records the constructor for other assemblies.
+
 The contracts assembly loads once into the default context; the plugin resolves it from there, so its `Position`
 is the host's. The plugin project is built with the host and copied into the host's `plugins/` folder.
 
