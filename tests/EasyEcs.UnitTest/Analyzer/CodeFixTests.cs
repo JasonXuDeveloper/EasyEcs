@@ -609,8 +609,16 @@ public class CodeFixTests
         var found = (await Analyze(document)).Where(d => d.Id == "EECS134").ToArray();
         Assert.That(found, Has.Length.EqualTo(1), "the case reports EECS134");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, found[0], (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, found[0], (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions, Is.Empty);
+    }
+
+    // As an IDE does: a diagnostic whose id the provider does not list is never handed to it.
+    private static Task Register(CodeFixContext context)
+    {
+        var provider = new EasyEcsCodeFixes();
+        Assert.That(provider.FixableDiagnosticIds, Is.SupersetOf(context.Diagnostics.Select(d => d.Id)), "the ids the provider lists");
+        return provider.RegisterCodeFixesAsync(context);
     }
 
     private static async Task AssertFixes(string id, string title, Document document, string expected)
@@ -619,7 +627,7 @@ public class CodeFixTests
 
         var actions = new List<CodeAction>();
         var context = new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action), CancellationToken.None);
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(context);
+        await Register(context);
         var action = actions.SingleOrDefault(a => a.Title == title);
         Assert.That(action, Is.Not.Null, string.Join(", ", actions.Select(a => a.Title)));
 
@@ -643,7 +651,7 @@ public class CodeFixTests
             + "public static class Setup { public static void Add(World w) { w.AddSystem<Step>(); w.AddSystem<Commit>(); } }").Project.GetDocument(document.Id)!;
         var diagnostic = (await Analyze(document)).Single(d => d.Id == "EECS116");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document.Project.Solution.GetDocument(diagnostic.Location.SourceTree)!, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document.Project.Solution.GetDocument(diagnostic.Location.SourceTree)!, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions.Select(a => a.Title), Is.EqualTo(new[] { "Step the tile by ref and write its rows with Write(row), deleting this commit and NB" }));
         var solution = (await actions[0].GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single().ChangedSolution;
         var texts = new List<string>();
@@ -689,7 +697,7 @@ public class CodeFixTests
     {
         var actions = new List<CodeAction>();
         foreach (var diagnostic in (await Analyze(document)).Where(d => d.Id == id && d.Location.SourceSpan.Start >= Data.Length))
-            await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+            await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         return actions.Select(a => a.Title).ToArray();
     }
 
@@ -751,7 +759,7 @@ public class CodeFixTests
         var document = Document(Data + source);
         var actions = new List<CodeAction>();
         foreach (var diagnostic in (await Analyze(document)).Where(d => d.Id == id))
-            await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+            await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions.Select(a => a.Title), only == null ? Is.Empty : Is.EquivalentTo(new[] { only }));
         Assert.That(await Analyze(document), Has.Some.Matches<Diagnostic>(d => d.Id == id), "the case reports " + id);
     }
@@ -799,7 +807,7 @@ public class CodeFixTests
         var document = Document(Data + source, generate: true);
         var diagnostic = (await Analyze(document)).First(d => d.Id == id && d.Properties.TryGetValue("Fix", out var fix) && fix == "Split");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions.Select(a => a.Title), Is.EqualTo(new[] { title }));
 
         var operation = (await actions[0].GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
@@ -835,7 +843,7 @@ public class CodeFixTests
         var document = Document(Data + text, generate: true);
         var diagnostic = (await Analyze(document)).First(d => d.Id == "EECS091");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions, Is.Empty, string.Join(", ", actions.Select(a => a.Title)));
     }
 
@@ -884,7 +892,7 @@ public class CodeFixTests
     {
         var actions = new List<CodeAction>();
         foreach (var diagnostic in (await document.Project.GetCompilationAsync())!.GetDiagnostics().Where(d => d.Id == "CS0246"))
-            await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+            await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         return actions;
     }
 
@@ -912,7 +920,7 @@ public class CodeFixTests
         var actions = new List<CodeAction>();
         var compiled = (await document.Project.GetCompilationAsync())!.GetDiagnostics();
         foreach (var diagnostic in compiled.Where(d => d.Id == id).Take(1))
-            await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+            await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions.Select(a => a.Title), Is.EqualTo(new[] { title }), string.Join("\n", compiled));
         var operation = (await actions[0].GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
@@ -933,7 +941,7 @@ public class CodeFixTests
         var compiled = (await document.Project.GetCompilationAsync())!.GetDiagnostics();
         var actions = new List<CodeAction>();
         foreach (var diagnostic in compiled.Where(d => d.Id == id).Take(1))
-            await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+            await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions.Select(a => a.Title), Is.EqualTo(new[] { "Call its entry point: Crowd.Separate" }), string.Join("\n", compiled));
         var operation = (await actions[0].GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var text = (await operation.ChangedSolution.GetDocument(document.Id)!.GetTextAsync()).ToString();
@@ -953,7 +961,7 @@ public class CodeFixTests
         {
             var diagnostic = (await Analyze(document)).First(d => d.Id == "EECS069" && d.Location.SourceSpan.Start >= Data.Length);
             var actions = new List<CodeAction>();
-            await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+            await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
             var operation = (await actions.Single(a => a.Title == "Mark it [NinoType]").GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
             document = operation.ChangedSolution.GetDocument(document.Id)!;
         }
@@ -969,7 +977,7 @@ public class CodeFixTests
         var document = Document(Data + "public static class Other { } public static class C { public static int Cap() => Other.ParallelChunkRows; }");
         var diagnostic = (await document.Project.GetCompilationAsync())!.GetDiagnostics().First(d => d.Id == "CS0117");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions, Is.Empty, "only the members RenamedMembers lists, of the types it names, are migrated");
     }
 
@@ -979,7 +987,7 @@ public class CodeFixTests
         var document = Document(Data + "[EcsSystem] public ref struct S { [ForEach] static void A(ref P p, Box b) { } }");
         var diagnostic = (await Analyze(document)).First(d => d.Id == "EECS002");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         Assert.That(actions, Is.Empty, "a class is no component: nothing mechanical to do");
     }
 
@@ -996,7 +1004,7 @@ public class CodeFixTests
             generate: true, reference: GeneratorTests.ForeignLibrary(source: AnalyzerTests.LibrarySpot));
         var diagnostic = (await Analyze(document)).Single(d => d.Id == "EECS033");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         var operation = (await actions.Single(a => a.Title == "Use .Spot").GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
         var text = (await fixedDocument.GetTextAsync()).ToString();
@@ -1055,7 +1063,7 @@ public class CodeFixTests
         var before = await Analyze(document);
         var diagnostic = before.Single(d => d.Id == "EECS103");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         var action = actions.Single(a => a.Title == "Write the method for one row");
         var operation = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
@@ -1082,7 +1090,7 @@ public class CodeFixTests
         var before = await Analyze(document);
         var diagnostic = before.Single(d => d.Id == "EECS103");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         var action = actions.Single(a => a.Title == "Write the plain loop");
         var operation = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
@@ -1111,7 +1119,7 @@ public class CodeFixTests
         var before = await Analyze(document);
         var diagnostic = before.Single(d => d.Id == "EECS103");
         var actions = new List<CodeAction>();
-        await new EasyEcsCodeFixes().RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
         var action = actions.Single(a => a.Title == "Write the method for one cell");
         var operation = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
