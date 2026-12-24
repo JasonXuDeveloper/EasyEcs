@@ -29,6 +29,14 @@ unload and a new version can load the saved data.
   `SaveEntities` without a set and `LoadEntities` create it.
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Entities moved to another world of this thread (they leave) | [`MoveEntities`](#move-entities) | Bytes would be encoded for nothing |
+| A copy of some components in another world (the originals stay) | [`CopyEntities<TTag>`](#copy-entities) | `MoveEntities` destroys the originals |
+| Entities for another process or a database | [`SaveEntities` / `LoadEntities`](#save-entities) | A move needs both worlds in memory |
+| Part of an entity that already exists | A [record](#records) | A load would create a second entity |
+| New game logic without a restart | [`RemoveTypes`](#remove-types) | A collectible context cannot unload while a world uses its types |
+
 ## How to use it [#how-to-use-it]
 
 ### Entities through bytes [#save-entities]
@@ -96,6 +104,46 @@ int count = world.MoveEntities(nextZone, CollectionsMarshal.AsSpan(party), Colle
 - An entity retired already, kept for its cleanup components (tagged `Retired`), is skipped like a stale id: it
   is not copied, not counted, and its `moved` entry is `default`.
 - Both worlds must be owned by the calling thread; moving a world into itself is refused (`ArgumentException`).
+
+### Copies in another world: ghost rows [#copy-entities]
+
+A world split into zones must see what stands just past its borders, and a server may keep a copy of the players near a
+client in a world of their own. `CopyEntities<TTag>(target, ids, set, copied)` puts copies of the listed entities into
+`target`, a world of the same thread. The originals stay as they are. Each copy holds only the components of the set
+that the original has, plus the tag `TTag`, so the target's systems can tell the copies from their own entities.
+
+```csharp
+public record struct UnitPosition(float X, float Y) : IComponent;
+public record struct UnitHeading(float Angle) : IComponent;
+public struct Ghost : IComponent;
+
+public static class Ghosts
+{
+    public static readonly ComponentSet Seen = ComponentSet.Create().With<UnitPosition>().With<UnitHeading>();   // built once
+}
+```
+
+```csharp
+using var neighbor = new World();
+var unit = neighbor.CreateEntity(new UnitPosition(1, 2), new UnitHeading(0.5f), new Health(10));
+
+var border = new List<EntityId> { unit.Id };                       // the units near the edge
+var ghosts = new Entity[border.Count];
+neighbor.CopyEntities<Ghost>(world, CollectionsMarshal.AsSpan(border), Ghosts.Seen, ghosts);   // [!code highlight]
+// ghosts[0] has UnitPosition, UnitHeading and Ghost, and no Health
+```
+
+- Stale ids, repeats and retired entities are skipped; their entry in `copied` is `default`. It returns how many were
+  copied.
+- `EntityId`s are rewritten as in a move: a link to an entity that was copied points at its copy, every other one is
+  `EntityId.Null`, and a `ChildOf` whose parent stayed behind is removed.
+- Cleanup components are never copied. Indexes and groups learn the copies, and their components count as written.
+- Each call makes new entities with new ids. To refresh a border each tick, destroy the old ghosts first
+  (`DestroyAll` over `With<Ghost>`) and copy again.
+- A unique key that the target already holds refuses the whole copy (`InvalidOperationException`); the tag cannot be a
+  unique component (`ArgumentException`).
+- A copy costs a column copy per run of neighboring rows, so it pays when the copies have several components and the
+  ids follow table order. For one narrow component on scattered rows, a `CreateEntity` loop is as fast.
 
 ### A record of what persists [#records]
 
@@ -204,6 +252,37 @@ computes it again.
 Name the smaller set: a component added later then lands on the right side by default, persisted with `Without`,
 left out with `With`.
 
+### Migrate a few per tick [#budget]
+
+A server that writes players to a database, or receives many arrivals at once, should not do them all in one tick.
+A [`[ForEach(MaxRows = N)]`](/en/docs/guide/basics/systems) method runs on at most `N` rows a run, outside the walk, so
+it may save, load and move entities:
+
+```csharp
+using Nino.Core;
+
+public record struct SaveRequest(EntityId Player) : IComponent;
+
+public struct Outbox : ISingletonComponent
+{
+    public NinoArrayBufferWriter Bytes;
+}
+
+[EcsSystem]
+public ref struct SavePlayers
+{
+    [ForEach(MaxRows = 8), Consume]      // eight requests a tick; each one is destroyed after its method
+    static void Save(in SaveRequest request, ref Outbox outbox, World world)
+    {
+        outbox.Bytes.ResetWrittenCount();
+        world.SaveEntities(outbox.Bytes, [request.Player]);
+        // hand outbox.Bytes.WrittenSpan to the database
+    }
+}
+```
+
+The other requests wait for the next runs.
+
 ### How ids are rewritten [#entityid-rewriting]
 
 The generator records where every `EntityId` field of a component or buffer element is, private fields and nested
@@ -241,7 +320,7 @@ source world, so readers there see the entities leave.
 `world.RemoveTypes(assembly)` (or `RemoveTypes(context)` for every assembly of an `AssemblyLoadContext`) removes
 everything of the plugin from the world: its systems (their `OnDestroy` runs), singletons, indexes and groupings, and
 its components from every entity. The entities stay, without those components. Tables that had such a column are
-dropped with every cache naming them, so the world holds no reference to the assembly. Once every world removed it,
+dropped with every cache naming them, so the world holds no reference to the assembly. A table that a plugin's row order reached loses that order. Plugins with pair methods or ordered components unload like any other. Once every world removed it,
 the collectible context can unload; when it does, EasyEcs forgets the types' save ids and reuses their component
 bits once no live world mentions them.
 
@@ -481,6 +560,13 @@ singleton, a system and an index, removed with `RemoveTypes` (`UnloadBenchmark`)
   between updates, not in a tick.
 - **Steady state:** nothing. The unload support costs no time in worlds that never call `RemoveTypes`.
 
+| Operation | Time | Allocates |
+| --- | --- | --- |
+| `SaveEntities`, `LoadEntities`, `LoadEntitiesInto` | O(entities × components) | Nothing once buffers are large enough |
+| `MoveEntities` | O(entities × components) | The same |
+| `CopyEntities<TTag>` | O(entities × components of the set), a column copy per run of rows | The same |
+| `RemoveTypes` | O(entities with the components + tables + cached queries) | Yes; call it between updates |
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |
@@ -502,6 +588,13 @@ singleton, a system and an index, removed with `RemoveTypes` (`UnloadBenchmark`)
 | `LoadEntitiesInto` with another number of entities than the save holds, or a stale one | `ArgumentException`; nothing changes | One live entity per saved entity, in save order |
 | A restored record seen as changed | A `Changed<T>` saver or replicator sends it straight back | `markWritten: false` |
 | Replicating only `[Changed<T>]` rows after a `markWritten: false` load | A client that has not seen the entity never gets the restored values | Send the full state to a new client |
+
+## Best practices [#best-practices]
+
+- **Move a whole family at once**: collect it with `Descendants` and your indexes, parents first.
+- **Build a `ComponentSet` once** in a `static readonly` field, and name the smaller side of what persists.
+- **Cap the work per tick** with `[ForEach(MaxRows = N)]` when many entities arrive or leave at once.
+- **Keep host types out of the plugin**, so a reload never drops them.
 
 ## Related [#related]
 
