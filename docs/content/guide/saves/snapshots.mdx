@@ -53,6 +53,12 @@ world.Restore(before);                      // back to the same state a second t
 `Capture(into)` overwrites a snapshot of this world and reuses its arrays. A ring of the last ticks then costs no
 allocation once its snapshots are large enough.
 
+It can also copy far less than the world. When no entity was created or destroyed and no component added or removed
+since the snapshot was last captured or restored, only the rows of tracked components (`ITracked`, buffers) written
+since are copied, and untracked components whole. A structural change anywhere, a sort included, makes the next
+`Capture(into)` or `Restore` copy every table again. Writing values, `SetAll` over rows that already have the component
+too, does not.
+
 ```csharp
 public static class Rollback
 {
@@ -78,8 +84,10 @@ world.Restore(history[(100 - 3) % Rollback.Ticks]);                             
 
 - **Entities and components, copied by value.** A managed reference inside a component (a `string`, an array, a
   `List<T>`) is shared with the world, not cloned: a collection in a component comes back as it is now, not as it
-  was. A [`DynamicBuffer<T>`](/en/docs/guide/data/dynamic-buffers) is the exception: its elements are copied on capture and
-  on restore. Disabled components keep their kept values.
+  was. A [`DynamicBuffer<T>`](/en/docs/guide/data/dynamic-buffers) is the exception: the snapshot and the world share each
+  list until one of them writes it, and the write copies it first, so neither sees the other's changes. Disabled
+  components keep their kept values.
+- **Row order.** Each table's rows come back in the order they had, so sorted tables stay sorted.
 - **Singletons, copied by value.** After `Restore` every singleton has the snapshot's value in its existing storage,
   so a `SingletonRef<T>` taken before keeps working; singletons added after the capture are removed.
 - **Handles.** Handles to entities alive in the snapshot are valid again. Every other handle is stale, including
@@ -92,8 +100,10 @@ world.Restore(history[(100 - 3) % Rollback.Ticks]);                             
 
 ### What a restore tells the rest of the world [#after-restore]
 
-- **Change tracking:** every restored row of a tracked component counts as written, and every restored row lacking one
-  counts as removed, so [replication](/en/docs/guide/changes/change-tracking#removal-detection) re-sends the restored state.
+- **Change tracking:** every row the restore copies back counts as written, and every row lacking a tracked component
+  counts as removed, so [replication](/en/docs/guide/changes/change-tracking#removal-detection) re-sends the restored
+  state. A restore that copies only what was written since (no structural change) marks only those rows. `Capture` and
+  `Restore` both advance the world's change tick.
 - **Indexes** re-index from scratch on their next lookup.
 - **Relations** re-index too.
 - **The [destroy log](/en/docs/guide/changes/change-tracking#destroy-log)**, when it is on, records the entities the restore
@@ -290,7 +300,7 @@ entity reuses its id.
 | `Capture()` every tick | `Capture(snapshot)` into a kept snapshot | Reuses its arrays: nothing allocated once large enough |
 | A snapshot every tick of a huge world | Every few ticks, or a smaller world per zone | Capture is O(entities × components) |
 | A snapshot for disk | `Save` / `Load` | Bytes, field hashes, other processes |
-| Collections in components you roll back | `DynamicBuffer<T>` | Buffers are copied; other collections are shared |
+| Collections in components you roll back | `DynamicBuffer<T>` | Buffer elements are kept apart (copied on write); other collections are shared |
 
 100,000 entities in two tables with a singleton: a capture into a new snapshot, a restore, and for comparison a save
 into a reused buffer and a load (`SnapshotBenchmark`):
@@ -301,10 +311,16 @@ The capture's allocation is the new snapshot itself; `Capture(into)` reuses one.
 
 ## What it costs [#what-it-costs]
 
-- **Memory:** a copy of every row, every singleton and the entity records.
-- **Time:** O(entities × components + tables + singletons) both ways; rows are copied column by column.
+- **Memory:** a copy of every row, every singleton and the entity records; buffer elements only once written.
+- **A [filled buffer pool](/en/docs/guide/data/dynamic-buffers#pool)** holds no lists for a snapshot's copies: call `FillPool` or `ReserveBuffers` again after a capture.
+- **Time:** O(entities × components + tables + singletons) both ways; rows are copied column by column (copies larger than the last-level cache bypass it).
 - **After a restore:** one re-indexing walk per index on its next lookup, and every tracked row counts as changed.
 - **Worlds that never capture** pay nothing.
+
+| Operation | Time | Allocates |
+| --- | --- | --- |
+| `Capture()` | O(entities × components + tables + singletons) | A new snapshot |
+| `Capture(into)`, `Restore` | The same; O(rows written + rows × untracked components) with no structural change since | Nothing once the snapshot is large enough |
 
 ## Pitfalls [#pitfalls]
 
@@ -319,6 +335,13 @@ The capture's allocation is the new snapshot itself; `Capture(into)` reuses one.
 | Writing snapshots to disk | They are object graphs, not bytes | Use [saves](/en/docs/guide/saves/saves) |
 | Capturing or restoring from another thread | Structural changes belong to the owner thread | [EECS014](/en/docs/guide/help/analyzer#eecs014) |
 
+## Best practices [#best-practices]
+
+- **Keep the snapshot and capture into it**; for rollback, a ring of a fixed size.
+- **Make big components that are written rarely tracked** (`ITracked`), so an incremental capture skips them.
+- **Hold collections you roll back in a `DynamicBuffer<T>`**, not a `List<T>`.
+- **To read a few past values (hit checks), keep a history ring**, not a world snapshot per tick.
+
 ## Related [#related]
 
 <Cards>
@@ -329,6 +352,6 @@ The capture's allocation is the new snapshot itself; `Capture(into)` reuses one.
     A restore counts every row as written or removed.
   </Card>
   <Card title="Dynamic buffers" href="/en/docs/guide/data/dynamic-buffers">
-    Lists whose elements a snapshot copies.
+    Lists a snapshot shares until written.
   </Card>
 </Cards>
