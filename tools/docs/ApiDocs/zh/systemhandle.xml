@@ -28,8 +28,8 @@
       <c>[Changed&lt;T&gt;]</c> 方法选出这个 tick 之后写入的行，所以不包括它们自己在那一轮的写入。
     </summary>
   </member>
-  <member name="P:EasyEcs.SystemHandle.Name" source="24bc0442c157">
-    <summary>报告里显示的系统类型名（<c>Regen&lt;Health&gt;</c>）。</summary>
+  <member name="P:EasyEcs.SystemHandle.Name" source="e379f4c227d4">
+    <summary>报告里显示的系统类型名（<c>Regen&lt;Health&gt;</c>），或者宿主系统的名字。</summary>
   </member>
   <member name="P:EasyEcs.SystemHandle.RunCount" source="9e38d42810ed">
     <summary>
@@ -43,8 +43,11 @@
       这个系统的运行次数、耗时、分配的字节数和访问的实体数；只在打开 <see cref="P:EasyEcs.WorldOptions.MeasureSystems" /> 时记录。
     </summary>
   </member>
-  <member name="P:EasyEcs.SystemHandle.Type" source="377166606abf">
-    <summary>系统的类型（它的 <see cref="T:EasyEcs.EcsSystemAttribute">[EcsSystem]</see> ref struct），给工具和日志用。</summary>
+  <member name="P:EasyEcs.SystemHandle.Type" source="89023a369b27">
+    <summary>
+      系统的类型（它的 <see cref="T:EasyEcs.EcsSystemAttribute">[EcsSystem]</see> ref struct），给工具和日志用。
+      通过 EasyEcs.Native 添加的其他语言的系统（宿主系统）返回 null，只有 <see cref="P:EasyEcs.SystemHandle.Name" />。
+    </summary>
   </member>
   <member name="P:EasyEcs.SystemHandle.World" source="1760002b6691">
     <summary>系统所属的 World。</summary>
