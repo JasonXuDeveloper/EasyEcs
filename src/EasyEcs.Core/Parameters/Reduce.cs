@@ -21,8 +21,9 @@ public interface IReduction<T> where T : struct
 
 /// <summary>
 /// A reduction of a <c>[ForEach]</c> pass into singleton <typeparamref name="T"/> (OpenMP's <c>reduction</c>, MPI's
-/// <c>Allreduce</c>), taken by <c>ref</c>: <c>static void Count(in Health h, ref Reduce&lt;Census&gt; census) =&gt;
-/// census.Value.Alive++;</c>. Each chunk of a parallel pass (or the whole pass on one thread) accumulates into its own
+/// <c>Allreduce</c>), taken by <c>ref</c>:
+/// <c>static void Count(in Health h, ref Reduce&lt;Census&gt; census) { if (h.Value &gt; 0) census.Value.Alive++; }</c>.
+/// Each chunk of a parallel pass (or the whole pass on one thread) accumulates into its own
 /// copy, which starts at <see cref="IReduction{T}.Identity"/>: no lock and no atomic per row. When the pass ends, the
 /// copies are combined in chunk order, which is row order, and the result replaces the world's <typeparamref name="T"/>
 /// (added when missing), or, for a <typeparamref name="T"/> declared <see cref="AccumulateAttribute">[Accumulate]</see>,
