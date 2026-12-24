@@ -94,7 +94,7 @@ Breaking changes since v4.7.0 (highest priority):
       two or takes the next free number. `decisions.mdx:141` (the list of numbers never used) changes with them.
 
 `guide/help/analyzer.mdx` + zh:
-- [ ] Sections, table rows and fix lines for **EECS090-EECS109 and EECS115-EECS123** (29 ids; F1 in the IDE lands on a
+- [x] Sections, table rows and fix lines for **EECS090-EECS109 and EECS115-EECS123** (29 ids; F1 in the IDE lands on a
       missing `#eecsNNN` anchor for each). No entry anywhere in this file yet: **EECS099, EECS100, EECS101, EECS102**;
       one line only: EECS094, EECS098, EECS119, EECS123. The "Fix" column of EECS055 (the split,
       `EasyEcsCodeFixes.Split.cs`) and EECS086 (to `Reduce<T>` / `[Accumulate]`) is empty though both have fixes.
@@ -3536,7 +3536,7 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
 
 ## feat-analyzer-lane2 (backlog Lane 2: A1, A3-A15)
 
-- [ ] **analyzer.mdx + zh: five new rules** (section, table row, fix line each; ids provisional until merge):
+- [x] **analyzer.mdx + zh: five new rules** (section, table row, fix line each; ids provisional until merge):
   - EECS128 (Warning) "A Reduce<T>'s partial result read as the total": a read of `r.Value` that flows anywhere but
     back into the same field or the value holding it (a condition guarding other writes, a call, another field, a
     component). Not reported: `+=`, `-=`, `++`, `--`, `*=`, `|=`, `&=`, `r.Value.F = Math.Max(r.Value.F, x)`,
@@ -3555,7 +3555,7 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
   - EECS132 (Error) "A Lookup<T> found by key in a method of another type": the pass prepares a value index for key
     probes in its own body and in helpers of its own type (followed three calls deep); a probe in another type's
     method throws "index not prepared". No fix.
-- [ ] **analyzer.mdx + zh, changed rules**: EECS024 gains a fix (move a local function that captures nothing into the
+- [x] **analyzer.mdx + zh, changed rules**: EECS024 gains a fix (move a local function that captures nothing into the
   type as a static method); EECS035 and EECS118 gain fixes (remove `Slices` / `MaxRows`), and their messages end with
   "drop X or Y"; EECS021 no longer reports a private runner method against its own entry point; EECS036 no longer
   reports a `[LookupKey]` / `[UniqueKey]` member that is itself named `Key` (a positional record's `Key`); EECS086 no
@@ -4321,7 +4321,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [ ] **A reduction needs fields, not a positional record's properties** (EECS055 "holds X in a property"): say so in
       `guide/performance/threading.mdx#reductions` and the `[Sum]` reference (the docs' singleton records are
       positional everywhere else); EECS086's fix offers no rewrite for a record for the same reason.
-- [ ] **analyzer.mdx / .zh.mdx**: EECS109 has no table row or section yet (part of the 29-id gap above); EECS086's
+- [x] **analyzer.mdx / .zh.mdx**: EECS109 has no table row or section yet (part of the 29-id gap above); EECS086's
       section got its severity and fix lines, the "Reported" tab still shows only the reset case; write the total case
       (`[Accumulate, Sum]` struct, fix) as a tab. EECS055's table row still says Info.
 - [ ] **DocCheck's 28 baseline problems** (EECS055 / EECS103 in `guide/help/analyzer`, `guide/performance/grids`,
@@ -4349,7 +4349,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
       process (interop.md), `EasyEcsStaticMimalloc` links mimalloc into the `.so`; EECS134 / EECS135; what it costs (a
       call: a lookup of the handle, no allocation; numbers from N2's `InteropBenchmark`). Related cards: Native AOT,
       threading. A query in `docs/scripts/search-expectations.json` (en + zh).
-- [ ] **analyzer.mdx / .zh.mdx**: EECS134 (Error; reasons; the fix makes the method static when it reads no instance
+- [x] **analyzer.mdx / .zh.mdx**: EECS134 (Error; reasons; the fix makes the method static when it reads no instance
       state and nothing calls it, internal for a private method of a struct) and EECS135 (Error, at the compilation's
       end, each method reported); the range is now EECS002-EECS135 (with S1's pages, the instruction files' "EECS002-EECS133",
       `skills/easyecs/SKILL.md`).
@@ -4422,7 +4422,7 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
       its work: numbers below). Pitfalls with their rules: EECS136 (managed types are the compiler's CS8377; Explicit /
       Auto layout, generic, indexed or grouped components in a query, names), EECS137 (two of one name), EECS138 (no
       `[ExportWorld]`). Numbers through BenchTable from `InteropBenchmark` once it is in the site's set.
-- [ ] **analyzer.mdx / .zh.mdx**: EECS136 (Error, compilation end: the reasons above, the fix is the attribute's `Name`
+- [x] **analyzer.mdx / .zh.mdx**: EECS136 (Error, compilation end: the reasons above, the fix is the attribute's `Name`
       or another struct), EECS137 (Error, compilation end: each clashing export reported), EECS138 (Warning, compilation
       end); the range EECS002-EECS138 (instruction files, the public skill, audit-analyzer's "(EECS002-EECS133)").
 - [ ] **api.mdx / .zh.mdx**: `ExportComponentAttribute<T>`, `ExportQueryAttribute<T1..T9>`, `ExportAttribute.Name`, and each
@@ -4600,7 +4600,7 @@ EECS137 (a C type both would declare).
 - [ ] **ApiDocs zh entries** (`tools/docs/ApiDocs/zh/`: `componentrun.xml`, `iforeachrun.xml` new; `world.xml`'s
       ForEachRuns; `systemhandle.xml`'s Type and Name changed), then regenerate the reference (0 problems; the base
       already had EntityId's and ReserveBuffers' entries stale).
-- [ ] **analyzer.mdx / .zh.mdx**: EECS137's new clash (a component named like a query's `{query}_system_fn`).
+- [x] **analyzer.mdx / .zh.mdx**: EECS137's new clash (a component named like a query's `{query}_system_fn`).
 - [ ] **Glossary** (en + zh): host system (宿主系统), callback (回调), access mask (写入掩码: the columns a host system writes).
 - [ ] **Public skill**: a host system over an exported query rather than `_runs` in the host's loop when it must run at its
       place among the world's systems; declare its writes; never call the world from its callback.
