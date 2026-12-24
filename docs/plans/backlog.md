@@ -2196,10 +2196,11 @@ numbers are written once about the final code).
             name pair methods, `[OrderBy]` and interop; `getting-started` links `choose`; records for ordering and interop.
       - [x] **W3** (systems, high-performance, vector-loops, grids, settling-steps) merged 2026-12-24, `choose` split
             into a cell method and a step; `lint:coverage` names none and is part of `bun run check`. Later:
-            `SimdMode`'s XML doc is wrong about conditional structural changes; `samples/voxel-server#simd` is stale; a
+            `samples/voxel-server#simd` is stale; a
             record for the halo exchange having no interior / ring overlap.
-      - [ ] After `voxel-regions`: the API reference regenerated (`ApiDocs`: 13 Chinese entries missing or older than
-            the English on 2026-12-24; new pages `componentrun`, `iforeachrun`, `ilayer`, `layer`).
+      - [x] After `voxel-regions` (merged 2026-12-24): the API reference regenerated, `ApiDocs` at 0 problems;
+            `prefabs#reserve-buffers`, `dynamic-buffers#pool`, `diagnostics#trim` and the generated `Emit<T>` job in
+            `threading` say that emit lists and a buffer reserve belong to the world.
       - [ ] W6, W7 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
