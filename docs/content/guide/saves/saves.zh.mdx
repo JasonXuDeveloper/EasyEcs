@@ -22,6 +22,13 @@ icon: Save
   用[记录](/zh/docs/guide/saves/migration-and-unload#records)，即带 `ComponentSet` 的 `SaveEntities`，由 `LoadEntitiesInto` 读回。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 整个 World 写到磁盘，或带到另一个进程 | `Save` / `Load` | 快照只在本进程的内存里 |
+| 在本进程里回滚或重放 | [快照](/zh/docs/guide/saves/snapshots) | 编码和解码比复制行贵 |
+| 把一部分实体变成字节（某个玩家的记录） | [`SaveEntities`](/zh/docs/guide/saves/migration-and-unload#save-entities) | 整体存档会带上所有东西 |
+| 把实体搬到本进程的另一个 World | [`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) | 中间不需要字节 |
+
 ## 怎么用 [#how-to-use-it]
 
 <Steps>
@@ -100,6 +107,26 @@ long tick = restarted.Clock.Tick;                                      // 1234
 
 类型按 Nino 类型 id 记录（带命名空间的完整名字的哈希），每列是一个带长度前缀的片段，所以加载时会跳过当前进程没有的组件类型。当前进程
 用过的类型、或者生成器注册过的类型都能找到：使用 EasyEcs 的程序集，其中每个组件和单例都会在模块加载时注册。
+
+每张表里行的顺序也会保留，所以[有序表](/zh/docs/guide/performance/high-performance)加载后仍是排好序的，包围盒在下一次更新时重新画出。
+
+### 生成器登记了什么 [#registration]
+
+加载是按类型 id 找类型的，所以类型必须事先登记。程序集加载时，生成器登记其中所有的组件和单例，以及每个类型里存 `EntityId` 的字段：
+
+```csharp tab="你写的"
+public record struct Target(EntityId Enemy) : IComponent;
+```
+
+```csharp tab="生成器写的" doccheck=skip
+// 在你的程序集的 [ModuleInitializer] 里
+TypeRegistry.Component<Target>();                          // 加载时按类型 id 找到它
+TypeRegistry.Raw<Target>(unchecked((int)0x5D8AB420));      // 按原始行存，带一个字段布局的哈希
+TypeRegistry.EntityIds<Target>(static (ref value) => ref Field0(ref value));   // 迁移时改写 Enemy
+```
+
+`TypeRegistry` 是给生成代码用的（IDE 里不显示）。它接收的访问器是 `EntityIdField<T>` 委托，每个 `EntityId` 字段一个（私有字段也算），
+所以[迁移实体](/zh/docs/guide/saves/migration-and-unload)时链接能指到新的 id。
 
 ### 重启：不带运行时状态，保留新配置 [#restart]
 
@@ -368,6 +395,11 @@ bob follows alice
 - **分配：** 反复 `Save` 到 `NinoArrayBufferWriter` 不分配，反复 `Load` 进同一个 World 也不分配；读出的托管值是新对象。
 - **遍历期间不能调用：** 两者都要进入结构闸门。
 
+| 操作 | 时间 | 是否分配 |
+| --- | --- | --- |
+| `Save`、`SaveWithout` | O(实体数 × 组件数) | 重复写进同一个 `NinoArrayBufferWriter` 时不分配 |
+| `Load`、`LoadKeeping` | O(实体数 × 组件数) | 重复读进同一个 World 时只有托管值分配 |
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
@@ -390,6 +422,13 @@ Friflo 写 JSON（`EntitySerializer`），DefaultEcs 的二进制序列化器每
 存档再读回：
 
 <BenchChart bench="SaveComparison" title="存档并读回 1 万个单位" />
+
+## 最佳实践 [#best-practices]
+
+- **将来会改结构的组件，从第一次存档起就标 `[NinoType]`**；原始行的组件不能改形状。
+- **运行时状态在声明处标 `[NotSaved]`**；配置用 `SaveWithout` 排除、用 `LoadKeeping` 保留。
+- **复用同一个 `NinoArrayBufferWriter`**，在两次更新之间存档，绝不在遍历里存。
+- **依赖存档之前，先在测试里加载一次**：类型的改动最先在这里暴露。
 
 ## 相关页面 [#related]
 

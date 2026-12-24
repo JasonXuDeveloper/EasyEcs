@@ -26,6 +26,13 @@ loading again into the same buffers allocates nothing.
   is `SaveEntities` with a `ComponentSet`, loaded by `LoadEntitiesInto`.
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| The whole world on disk, or in another process | `Save` / `Load` | A snapshot lives only in this process's memory |
+| To roll back or replay in this process | A [snapshot](/en/docs/guide/saves/snapshots) | Encoding and decoding cost more than copying rows |
+| Some entities as bytes (a player's record) | [`SaveEntities`](/en/docs/guide/saves/migration-and-unload#save-entities) | A full save takes everything |
+| Entities moved to another world in this process | [`MoveEntities`](/en/docs/guide/saves/migration-and-unload#move-entities) | No bytes in between |
+
 ## How to use it [#how-to-use-it]
 
 <Steps>
@@ -110,6 +117,29 @@ Types are recorded by their Nino type id (a hash of the namespace-qualified name
 length-prefixed slice, so a load skips the components this process has no type for. A type is found when the process
 used it, or when the generator registered it: every component and singleton of a compilation that uses EasyEcs is
 registered when its module loads.
+
+The order of the rows in each table is kept too, so [ordered tables](/en/docs/guide/performance/high-performance) come
+back sorted; their boxes are redrawn at the next update.
+
+### What the generator registers [#registration]
+
+A load finds a type by its id, so the types have to be known before it. The generator registers every component and
+singleton of your assembly when the assembly loads, with the fields of each that hold an `EntityId`:
+
+```csharp tab="You write"
+public record struct Target(EntityId Enemy) : IComponent;
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// in a [ModuleInitializer] of your assembly
+TypeRegistry.Component<Target>();                          // a load finds the type by its id
+TypeRegistry.Raw<Target>(unchecked((int)0x5D8AB420));      // raw rows, with a hash of its fields
+TypeRegistry.EntityIds<Target>(static (ref value) => ref Field0(ref value));   // a migration rewrites Enemy
+```
+
+`TypeRegistry` is for generated code (your IDE hides it). The accessors it takes are `EntityIdField<T>` delegates, one
+per `EntityId` field, private fields included, so [moving entities](/en/docs/guide/saves/migration-and-unload) points the
+links at the new ids.
 
 ### Restart: leave the runtime out, keep the new configuration [#restart]
 
@@ -341,7 +371,7 @@ world.SetClock(Tick: 1234);
 var alice = world.CreateEntity(new PlayerName("alice"), new Position(3, 4));
 world.CreateEntity(new PlayerName("bob"), new Position(5, 6), new Follows(alice.Id));
 
-// Entities, components and singletons, into a buffer that can be reused for the next save.
+// Ids, components and singletons, into a buffer that can be reused for the next save.
 var output = new NinoArrayBufferWriter();
 world.Save(output);
 
@@ -405,6 +435,11 @@ loaded keeping a singleton (`SnapshotBenchmark`):
   world; managed values a load reads are new objects.
 - **Not while a pass iterates:** both take the structural gate.
 
+| Operation | Time | Allocates |
+| --- | --- | --- |
+| `Save`, `SaveWithout` | O(entities × components) | Nothing on a repeated save into a `NinoArrayBufferWriter` |
+| `Load`, `LoadKeeping` | O(entities × components) | Nothing on a repeated load into the same world, except managed values |
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |
@@ -427,6 +462,14 @@ Friflo writes JSON (`EntitySerializer`), DefaultEcs has a binary serializer that
 Arch saves through a separate package. 10,000 units with a position and a stock, saved and loaded back:
 
 <BenchChart bench="SaveComparison" title="Save and load 10,000 units" />
+
+## Best practices [#best-practices]
+
+- **Make a component that will change a `[NinoType]` from its first save**; a raw one cannot change shape.
+- **Mark runtime state `[NotSaved]`** where it is declared, and leave configuration out with `SaveWithout` and keep it
+  with `LoadKeeping`.
+- **Reuse one `NinoArrayBufferWriter`** and save between two updates, never from a pass.
+- **Load the result of a save in a test** before you rely on it: a change to a type shows up there first.
 
 ## Related [#related]
 

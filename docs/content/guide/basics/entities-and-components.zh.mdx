@@ -425,6 +425,19 @@ id 不再指向任何实体：World 说它已经不存活。
 | 把 `DynamicBuffer<T>` 从实体里复制出来 | 两个实体共用一个列表 | [EECS012](/zh/docs/guide/help/analyzer#eecs012) |
 | 对可能没有的组件调用 `Get<T>()` | 抛 `InvalidOperationException` | 用 `HasX`、`TryGetX` 或 `TryGetRef` |
 
+## 最佳实践 [#best-practices]
+
+[战斗服](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/BattleServer.cs)和
+[示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples)的做法：
+
+- **按使用者拆组件。** `Health` 要发给客户端，所以是被追踪的组件；上次发过什么单独放在 `Replica` 里，同步时的写入就不会把血量标成改过。
+- **创建实体时把组件一次给全。** 用 `CreateEntity(a, b, c)` 或[预制体](/zh/docs/guide/basics/prefabs)，一次放到位；
+  一个一个地加，每多一个新列就要搬一次行。
+- **引用别的实体用 `EntityId`**，组件、记录和消息里都一样（战斗服的 `Friend`、`Kill`），用到时再用 `TryGetEntity` 解析。
+- **外面传来的 id 只当作一种声称。** 客户端可能发来失效的或根本不存在的 id，两种情况 `TryGetEntity` 都返回 false，
+  在入口处查一次就够了。
+- **状态用标签，数值用字段。** `Dead` 供过滤条件挑选实体；每个 tick 都变的倒计时则是组件里的字段。
+
 ## 相关页面 [#related]
 
 <Cards>

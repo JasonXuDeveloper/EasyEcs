@@ -50,6 +50,10 @@ world.Restore(before);                      // 第二次回到同一个状态
 
 `Capture(into)` 覆盖本 World 的一个旧快照，复用它的数组。保留最近几个 tick 的环形缓冲，在快照足够大之后就不再分配。
 
+它复制的内容还可以远小于整个 World。如果自快照上次捕获或恢复以来，没有创建或销毁实体、没有添加或移除组件，那么只复制之后写过的、
+被追踪组件（`ITracked`、缓冲）的行，未追踪的组件整列复制。任何地方的结构性变化（排序也算）都会让下一次 `Capture(into)` 或 `Restore`
+把每张表重新整个复制。只写值不算，对已经有该组件的行调用 `SetAll` 也不算。
+
 ```csharp
 public static class Rollback
 {
@@ -74,8 +78,9 @@ world.Restore(history[(100 - 3) % Rollback.Ticks]);                             
 ### 快照里有什么 [#what-it-holds]
 
 - **实体和组件，按值复制。** 组件里的托管引用（`string`、数组、`List<T>`）和 World 共享，不会被克隆：组件里的集合恢复后是它
-  现在的样子，而不是当时的样子。[`DynamicBuffer<T>`](/zh/docs/guide/data/dynamic-buffers) 是例外：capture 和 restore 都会复制元素。
-  被禁用的组件保留的值也会一起恢复。
+  现在的样子，而不是当时的样子。[`DynamicBuffer<T>`](/zh/docs/guide/data/dynamic-buffers) 是例外：快照和 World 共用每个列表，直到任一方写入，写入时先复制，
+  所以双方看不到对方的改动。被禁用的组件保留的值也会一起恢复。
+- **行的顺序。** 每张表的行按原来的顺序回来，排好序的表仍是排好序的。
 - **单例，按值复制。** `Restore` 之后，每个单例在原来的存储里换成快照里的值，所以之前拿到的 `SingletonRef<T>` 继续有效；
   capture 之后新加的单例会被移除。
 - **句柄。** 快照里存活实体的句柄重新有效。其他句柄全部失效，包括 capture 之后创建的实体的句柄，哪怕之后有新实体复用了它们的 id。
@@ -85,8 +90,9 @@ world.Restore(history[(100 - 3) % Rollback.Ticks]);                             
 
 ### 恢复之后，其他部分会看到什么 [#after-restore]
 
-- **变更追踪：** 被追踪组件恢复出来的每一行都算作被写入，没有这个组件的每一行都算作被移除，所以
-  [同步](/zh/docs/guide/changes/change-tracking#removal-detection)会把恢复后的状态重新发一遍。
+- **变更追踪：** 恢复时复制回来的每一行都算作被写入，缺少某个被追踪组件的行算作被移除，所以
+  [同步](/zh/docs/guide/changes/change-tracking#removal-detection)会把恢复后的状态重新发一遍。只复制之后写过内容的恢复（没有结构性变化）
+  只标记这些行。`Capture` 和 `Restore` 都会推进 World 的变更 tick。
 - **索引** 在下一次查找时从头重建。
 - **关系** 也一样重建。
 - **[销毁日志](/zh/docs/guide/changes/change-tracking#destroy-log)** 开启时，会记下这次恢复去掉的实体（恢复前活着、快照里没有的）。日志本身不在快照里。
@@ -273,7 +279,7 @@ minion alive: False
 | 每个 tick 调用 `Capture()` | `Capture(snapshot)` 写进保留的快照 | 复用数组：足够大之后不再分配 |
 | 巨大的 World 每个 tick 拍一次 | 隔几个 tick 拍一次，或每个区域一个更小的 World | capture 是 O(实体数 × 组件数) |
 | 用快照写盘 | `Save` / `Load` | 字节流、字段哈希、跨进程 |
-| 需要回滚的集合放在组件里 | 用 `DynamicBuffer<T>` | 缓冲会被复制；其他集合是共享的 |
+| 需要回滚的集合放在组件里 | 用 `DynamicBuffer<T>` | 缓冲的元素分开保存（写入时复制）；其他集合是共享的 |
 
 10 万个实体分布在两张表、外加一个单例：capture 到新快照、restore，以及作为对比的存档到复用缓冲区和加载（`SnapshotBenchmark`）：
 
@@ -283,10 +289,16 @@ capture 的分配就是新建的那个快照本身；`Capture(into)` 会复用�
 
 ## 开销 [#what-it-costs]
 
-- **内存：** 每一行、每个单例以及实体记录各一份拷贝。
-- **时间：** 两个方向都是 O(实体数 × 组件数 + 表数 + 单例数)；行按列逐列复制。
+- **内存：** 每一行、每个单例以及实体记录各一份拷贝；缓冲的元素只有被写入后才复制。
+- **[填好的缓冲池](/zh/docs/guide/data/dynamic-buffers#pool)** 不包含快照副本占用的列表：捕获之后再调用一次 `FillPool` 或 `ReserveBuffers`。
+- **时间：** 两个方向都是 O(实体数 × 组件数 + 表数 + 单例数)；行按列逐列复制（大于末级缓存的复制绕过缓存）。
 - **恢复之后：** 每个索引在下一次查找时重建一遍，每个被追踪的行都算作已变化。
 - **从不拍快照的 World** 零开销。
+
+| 操作 | 时间 | 是否分配 |
+| --- | --- | --- |
+| `Capture()` | O(实体数 × 组件数 + 表数 + 单例数) | 新快照 |
+| `Capture(into)`、`Restore` | 同上；没有结构性变化时 O(写过的行 + 行数 × 未追踪组件数) | 快照够大后不分配 |
 
 ## 常见陷阱 [#pitfalls]
 
@@ -301,6 +313,13 @@ capture 的分配就是新建的那个快照本身；`Capture(into)` 会复用�
 | 把快照写到磁盘 | 快照是对象图，不是字节 | 用[存档](/zh/docs/guide/saves/saves) |
 | 在其他线程 capture 或 restore | 结构变更只属于所有者线程 | [EECS014](/zh/docs/guide/help/analyzer#eecs014) |
 
+## 最佳实践 [#best-practices]
+
+- **保留快照、用 `Capture(into)`** 覆盖它；回滚用固定大小的环。
+- **很少写、又很大的组件设成被追踪的**（`ITracked`），增量捕获才能跳过它们。
+- **要回滚的集合用 `DynamicBuffer<T>`**，别用 `List<T>`。
+- **只需要过去的几个值时（命中判定）用历史环**，不要每个 tick 拍整个 World。
+
 ## 相关页面 [#related]
 
 <Cards>
@@ -311,6 +330,6 @@ capture 的分配就是新建的那个快照本身；`Capture(into)` 会复用�
     恢复会把每一行都算作写入或移除。
   </Card>
   <Card title="动态缓冲" href="/zh/docs/guide/data/dynamic-buffers">
-    快照会复制元素的列表。
+    快照与之共享、写入时才复制的列表。
   </Card>
 </Cards>

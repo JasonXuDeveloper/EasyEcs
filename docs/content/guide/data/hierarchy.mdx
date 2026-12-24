@@ -24,6 +24,13 @@ switched on.
   Transform propagation is not built in: the [sample below](#transform-propagation) is a system you write.
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| An entity that dies with another one (a turret, a carried item) | `ChildOf` | Your own link needs a policy and a list of its own |
+| A link that must outlive or survive its target (a current target, an owner to credit) | An [`EntityId` key](/en/docs/guide/data/indexes-and-relations#entityid-keys) of your own | `ChildOf` destroys it with the target |
+| Your own name for a parent with the same cascade (a summon and its summoner) | An `EntityId` key with [`TargetPolicy.Destroy`](/en/docs/guide/data/indexes-and-relations#target-policies) | `ChildOf` is one parent per entity, already taken by the hierarchy |
+| Several links per entity (memberships) | A [relation](/en/docs/guide/data/indexes-and-relations#relations) | An entity has one `ChildOf` |
+
 ## How to use it [#how-to-use-it]
 
 <Steps>
@@ -70,6 +77,10 @@ int parts = 0;
 foreach (var part in world.Descendants(ship)) parts++;   // the turret, then its gun
 ```
 
+`world.Children(parent)` returns a `ValueIndex<ChildOf, EntityId>.Matches`: `foreach` it, or read `Count`.
+`world.Descendants(root)` returns a `World.Subtree`, walked by a `World.DescendantWalk` (a `foreach` creates and
+disposes it; the walk's stack goes back to the world then). All are `ref struct`s: they live on the stack and cannot be stored.
+
 - **Destroying during the walk** is allowed: an entity destroyed before the walk reaches it is skipped.
 - **A walk inside a walk** works: the inner one allocates a stack of its own (the outer one holds the world's).
 - **A `ChildOf` cycle** (an entity that is its own ancestor) throws `InvalidOperationException` when the walk reaches
@@ -91,6 +102,24 @@ indexed), `HasChildOf`, `TryGetChildOf(out link)`, `SetChildOf(parent)`, `SetChi
 ```csharp
 gun.SetChildOf(ship);      // the gun now hangs on the ship
 turret.RemoveChildOf();    // the turret is a root
+```
+
+```csharp tab="You write"
+gun.SetChildOf(ship);                      // a child of the ship
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// ChildOfEcsExtensions, shipped in EasyEcs: the members every indexed component gets
+public static class ChildOfEcsExtensions
+{
+    extension(Entity @this)
+    {
+        public ref readonly ChildOf ChildOf => ref @this.Read<ChildOf>();
+        public bool HasChildOf => @this.Has<ChildOf>();
+        public void SetChildOf(EntityId Parent) => @this.Set(new ChildOf(Parent));
+        // TryGetChildOf, SetChildOfIfChanged, RemoveChildOf, ...
+    }
+}
 ```
 
 </Step>
@@ -180,6 +209,9 @@ Entity top = Ancestors.Root(cannon);                  // the frigate too: it has
 `ChildOf` starts with `TargetPolicy.Destroy`. Like any [target policy](/en/docs/guide/data/indexes-and-relations#target-policies)
 it can be changed per world: `Remove` makes the children of a destroyed parent roots, `Keep` leaves their `ChildOf`
 pointing at the dead id.
+
+`WhenTargetDestroyed` is an extension method on the index (`TargetPolicyExtensions`); `TargetPolicy` is `Keep`,
+`Remove` or `Destroy`.
 
 ```csharp
 world.ChildOfIndex.WhenTargetDestroyed(TargetPolicy.Remove);   // orphans become roots
@@ -405,6 +437,15 @@ ship, does not.
 - **`Descendants`:** O(1) per entity of the subtree, on a stack the world keeps (0 B once warm).
 - **A cascade:** O(1) per destroyed entity, plus O(1) per child it had.
 
+| Operation | Time |
+| --- | --- |
+| `world.Children(parent)`, `.Count` | O(1), then O(1) per child |
+| `world.Descendants(root)` | O(1) per entity of the subtree |
+| `Descendants(root).AddTo(ids, includeRoot)` | O(1) per entity of the subtree |
+| `SetChildOf`, `RemoveChildOf` | O(1) |
+| `Destroy` of a parent | O(1) per destroyed entity, plus O(1) per child it had |
+| Walking up to an ancestor | O(depth) |
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |
@@ -425,6 +466,16 @@ Friflo has a built-in hierarchy (`AddChild`), but deleting a parent detaches its
 Arch and DefaultEcs have none. The same squads, created and destroyed with their members:
 
 <BenchChart bench="HierarchyComparison" title="1,000 squads of 11: create, then destroy the leaders with their members" />
+
+## Best practices [#best-practices]
+
+- **Use `ChildOf` for ownership.** If the child should not die with the parent, it is not a child: use your own key.
+- **Give children their parent when they are made** (`new ChildOf(parent)` in `CreateEntity` or `Instantiate`).
+- **Destroy, save and move the whole group.** Destroy the root; collect with `Descendants(...).AddTo` before
+  `SaveEntities` or `MoveEntities`.
+- **Collect first, change after** while walking a subtree.
+- **Put propagation in one system** that starts at the roots, as the
+  [full example](#full-example) does.
 
 ## Related [#related]
 

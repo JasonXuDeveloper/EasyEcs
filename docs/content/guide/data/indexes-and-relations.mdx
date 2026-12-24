@@ -24,6 +24,16 @@ an `IRelation` buffer links one entity to many.
   and walk them at full speed. A dictionary you would keep in sync by hand: the index is that dictionary.
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Entities by a value, several per value | `[LookupKey]` | |
+| Exactly one entity per value (an account, a session, a cell) | `[UniqueKey]` | A `[LookupKey]` lets two entities share the key |
+| A unique key that is a small grid or slot number, looked up very often | `[UniqueKey(SlotsPerAxis = N)]` or [`IDirectMapped<TKey>`](#direct-index) | The hash probe is work you can skip |
+| Who points at an entity, one link per entity | An [`EntityId` key](#entityid-keys) | A relation is a buffer and a list per link |
+| Several links per entity | A [relation](#relations) | A component is one per entity |
+| A parent that takes its children with it | [`ChildOf`](/en/docs/guide/data/hierarchy) | Your own key needs a policy and a walk |
+| To walk every entity of a few big keys | [`GroupBy`](/en/docs/guide/data/groups) | An index reaches each entity one by one |
+
 ## How to use it [#how-to-use-it]
 
 ### Value indexes [#value-indexes]
@@ -153,6 +163,19 @@ foreach (var rival in world.ScoreIndex.Range(400, 500)) { /* a matchmaking brack
 
 The first ordered walk sorts the keys once; from then on the index keeps them sorted as keys appear and disappear.
 
+### The types you meet [#types]
+
+| Type | What it is | You get it from |
+| --- | --- | --- |
+| `ValueIndex<T, TKey>` | The index of component `T` by `TKey`: `Find`, `TryFind`, `Count`, `KeyCount` | `world.Index<T, TKey>()`, `world.XIndex` |
+| `ValueIndex<T, TKey>.Matches` | The entities of one key; `foreach` it or read `Count` | `Find`, `world.Children(parent)` |
+| `ValueIndex<T, TKey>.Ordered` | A walk in key order | `Range`, `RangeDescending`, `Ascending`, `Descending` (`OrderedIndexExtensions`) |
+| `UniqueIndexExtensions` | `Get` and `TryGet` on an index of a unique component | |
+| `RelationIndex<T>` | The index of a relation: `Find`, `Count`, `TargetCount` | `world.Relations<T>()` |
+| `RelationIndex<T>.Sources` | The entities linking to a target, once per link | `RelationIndex<T>.Find` |
+
+`Matches`, `Ordered` and `Sources` are `ref struct`s: walk them where you get them. Nothing is allocated.
+
 ### `EntityId` keys: one link per entity [#entityid-keys]
 
 A component holding an `EntityId` and indexed by it is a link: each arrow has one owner, and the index answers which
@@ -268,6 +291,18 @@ work as on any unique index.
   }}
 />
 
+For a key made of grid coordinates, the attribute writes all of it: `SlotsPerAxis`, a power of two, is the side of a
+window of keys. `Slots` is that side to the power of the key's axes, and each coordinate is masked by side − 1, so the
+keys of any window of that size get distinct slots, negative coordinates included. The key is an `int` (one axis), a
+struct with integer members `X` and `Z` (and `Y`), or a tuple.
+
+```csharp
+public record struct ChunkPos(int X, int Z);
+public partial record struct LoadedChunk([UniqueKey(SlotsPerAxis = 64)] ChunkPos Pos) : IComponent;
+```
+
+Write `Slots` and `SlotOf` yourself only for another mapping (an index into a table of your own):
+
 ```csharp
 public record struct Tile(int X, int Y) : IComponent, IDirectMapped<(int, int)>
 {
@@ -382,7 +417,7 @@ int arrowsLeft = world.Count<Arrow>();                              // 0
 ```
 
 `WhenTargetDestroyed` is set per world and per index. A rule that holds in every world is declared on the type:
-`[WhenTargetDestroyed(policy)]` on a relation or a component indexed by an `EntityId` gives each world that policy from
+`[WhenTargetDestroyed(policy)]` on a relation or a component indexed by an `EntityId` (the attribute's `Policy` property) gives each world that policy from
 its first table holding the component, so the first destroy already follows it and no setup call can be forgotten. A
 world's own `WhenTargetDestroyed` call replaces it.
 
@@ -468,6 +503,33 @@ public ref struct BurnZones
 The walk visits only the units of that zone, however many units the world holds. Destroying entities during a `Find`
 loop is allowed. Changing the indexed component of that index during the loop is not: a key that empties hands its id
 array to the next key that grows, so the walk could read another key's entities. Collect first, then change.
+
+### Find by key inside a pass: `Lookup<T>` [#lookup-in-passes]
+
+An index belongs to the world's owner thread, so a `[ForEach]` method that takes the `World` runs alone. A
+[`Lookup<T>`](/en/docs/guide/basics/queries) parameter of an indexed `T` finds by key as well (`TryFind`, `Find`,
+`Count`), as a read the scheduler knows about, so the pass can run in parallel with other readers. The index is built
+before the pass starts.
+
+```csharp
+public partial record struct Session([UniqueKey] long Token) : IComponent;
+public record struct Packet(long Token) : IComponent;
+public record struct Sender(EntityId Id) : IComponent;
+
+[EcsSystem]
+public ref struct ResolveSenders
+{
+    [ForEach]
+    static void Resolve(in Packet packet, ref Sender sender, Lookup<Session> sessions)
+    {
+        if (sessions.TryFind(packet.Token, out var session)) sender = new Sender(session); // [!code highlight]
+    }
+}
+```
+
+The index is prepared when the `[ForEach]` method (or a lambda pass) finds by key itself, or through a method of its
+own type that it hands the lookup to. A method of another type that finds by key is
+[EECS132](/en/docs/guide/help/analyzer#eecs132).
 
 ## Full example [#full-example]
 
@@ -609,6 +671,7 @@ entity.
 | A hand-written grid of entity ids beside a unique index | [`IDirectMapped<TKey>`](#direct-index) | One array entry per lookup, kept by every write, with the hash behind it |
 | Sorting a query's results each tick | `Range` / `Descending` | The keys stay sorted as they change |
 | Walking many big keys whole | [`GroupBy`](/en/docs/guide/data/groups) | A group's rows are contiguous in their own tables |
+| Reading other entities by ids or keys a method takes by `ref` | Take the component or buffer that holds them by `in` | Once the world outgrows the last-level cache, the generated code prefetches what those reads will touch |
 
 100 items changing hands among 100,000, then 100 inventories counted, and 8,192 chunk lookups by position through a
 unique index, a direct index and a hand-written grid (`IndexBenchmark`: `LookupUnique`, `LookupDirect`,
@@ -639,10 +702,22 @@ follow, then the followers of 100 players counted and walked (`RelationBenchmark
   recycled, and 8 bytes in its target's list.
 - **`Count`** is a hash probe, or an array access for an `EntityId` key; **`Find`** adds one step per entity, and its
   `.Count` none.
+- **Integer tuple keys**, such as an `(int, int)` cell, are hashed and compared element by element in place, without a
+  comparer call.
 - **A `Set` that changes the key** unlinks and links the entity (a few array writes; a hash probe for non-entity keys).
 - **Ordered walks:** the first one sorts the keys; then each new or vanished key costs O(log keys) plus a block move.
 - **Allocation:** only when the index sees a new key or a larger entity id, never per lookup.
 - **Target policies:** O(1) per destroyed entity and O(1) per link it had.
+
+| Operation | Time |
+| --- | --- |
+| `TryFind`, `Count`, unique `Get` / `TryGet` | O(1) |
+| `Find` | O(1), then O(1) per entity |
+| `Set` with a new key, `Link`, `Unlink` | O(1) amortized |
+| The first lookup of a non-unique index | O(n) once |
+| `Range`, `Ascending` | O(n log n) for the first ordered walk, then O(log keys) to start and O(1) per entity |
+| A new or vanished key once ordered | O(log keys) plus a block move |
+| Destroy with a target policy | O(1) per destroyed entity plus O(1) per link it had |
 
 ## Pitfalls [#pitfalls]
 
@@ -664,6 +739,7 @@ follow, then the followers of 100 players counted and walked (`RelationBenchmark
 | `IDirectMapped<TKey>` over sparse keys or a huge range (account ids) | A slot array as long as the range, mostly empty, or most keys colliding | Plain `IUniqueIndexed<TKey>` |
 | A slot function whose keys held at once collide (a modulo smaller than the loaded area) | Lookups go to the hash: no gain | Make `Slots` cover the keys a world holds at once |
 | `IUniqueIndexed<EntityId>`, or a unique component with a second key type | Compile error | [EECS036](/en/docs/guide/help/analyzer#eecs036): `IIndexed<EntityId>` for links |
+| A method of another type finds by key through a `Lookup<T>` | The index is not built before the pass | [EECS132](/en/docs/guide/help/analyzer#eecs132) |
 | A symmetric link written on one side only | One player is the other's friend, not the reverse | One helper writes both sides ([symmetric relations](#symmetric-relations)) |
 
 ## Compared with other libraries [#compared]
@@ -678,6 +754,15 @@ Friflo indexes components (`IIndexedComponent`) and links (`ILinkComponent`, `IL
 Ranges and a zone lookup, with the zone as a value index and as a [group](/en/docs/guide/data/groups):
 
 <BenchChart bench="ValueQueryComparison" title="Count a rating range and sum the gold of four zones of 100,000 players" />
+
+## Best practices [#best-practices]
+
+- **Let the attribute write the key** (`[LookupKey]`, `[UniqueKey]`); write `Key` by hand only for a key computed from
+  several members.
+- **Store `EntityId`, never `Entity`**, and declare what a destroy does (`[WhenTargetDestroyed]`) on the type.
+- **Write indexed components with `SetX`** (or `SetXIfChanged`), and read them with `in`.
+- **Keep the index in a local** when you use it more than once.
+- **Collect, then change** inside a walk of the same index.
 
 ## Related [#related]
 
