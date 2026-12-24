@@ -416,11 +416,11 @@
     </summary>
     <exception cref="T:System.ArgumentException"><paramref name="components" /> 里有单例类型：实体存档不写单例。</exception>
   </member>
-  <member name="M:EasyEcs.World.Descendants(EasyEcs.EntityId)" source="ddb14fe91655">
+  <member name="M:EasyEcs.World.Descendants(EasyEcs.EntityId)" source="529211c3fd08">
     <summary>
       <paramref name="root" /> 的后代，深度优先，每个实体排在它自己的子实体之前：它的子实体、子实体的子实体，依此类推
       （<paramref name="root" /> 本身不算）。保存一棵子树时这样收集：
-      <c>ids.Add(root.Id); foreach (var e in world.Descendants(root.Id)) ids.Add(e.Id);</c>。每个实体 O(1)；第一次遍历会把每个
+      <c>world.Descendants(root.Id).AddTo(ids, includeRoot: true);</c>。每个实体 O(1)；第一次遍历会把每个
       <see cref="T:EasyEcs.ChildOf" /> 索引一次。预热后不分配内存（遍历用的栈由 World 保留）。遍历中被销毁的实体会跳过。只能在所有者线程调用。
     </summary>
   </member>

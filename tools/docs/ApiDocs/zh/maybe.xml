@@ -1,9 +1,9 @@
 
 <doc>
-  <member name="T:EasyEcs.Maybe`1" source="9fdbb006796e">
+  <member name="T:EasyEcs.Maybe`1" source="b9ddaf69fa64">
     <summary>
       <c>[ForEach]</c> 方法所访问实体的一个可选组件：<c>static void Regen(ref Health h, Maybe&lt;Buff&gt; buff)</c>
-      访问所有带 Health 的实体，<see cref="P:EasyEcs.Maybe`1.HasValue" /> 告诉你当前这个实体有没有 Buff。可选的部分不大时，
+      （这个方法同时给 buff 倒计时）访问所有带 Health 的实体，<see cref="P:EasyEcs.Maybe`1.HasValue" /> 告诉你当前这个实体有没有 Buff。可选的部分不大时，
       一个方法就够了，不用写 With 和 Without 两个版本。不做结构变更的方法，每段行查一次列，每行测一个存在位；做结构变更的方法，
       则要通过每个实体查找这个组件。在最热的循环里，用 <c>[With&lt;T&gt;]</c> / <c>[Without&lt;T&gt;]</c> 把方法拆成两个
       （每行不用测试）。类型就声明了读写，和 <c>ref</c> 一样：方法算写 <typeparamref name="T" />，系统按它的写者调度，
