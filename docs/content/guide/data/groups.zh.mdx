@@ -27,6 +27,13 @@ icon: Boxes
   连过滤条件都不需要。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 整个遍历一个区域、地图或对局里的实体 | 分组 | 索引一个一个地访问匹配项，它们在内存里是分散的 |
+| 按键找少数几个实体 | [值索引](/zh/docs/guide/data/indexes-and-relations#value-indexes) | 为几行数据每个键建一张表，浪费内存 |
+| 按每个 tick 都变的值筛选 | 普通组件加一个 `if` | 每次变化都要移动这一行 |
+| 互不相干的分区 | 每个分区[一个 World](/zh/docs/guide/performance/threading#recommended-one-world-per-thread) | 独立的 World 不需要过滤，还能各跑一个线程 |
+
 ## 怎么用 [#how-to-use-it]
 
 <Steps>
@@ -318,6 +325,13 @@ zone 2: 0 units, 0 hp
 - **没有分组时：** World 没按某个 `IGroup` 组件分组，对它 `Set` 只多一次判空；不是 `IGroup` 的组件连这一步都省了
   （这个判断是常量，JIT 直接消掉）。不管分没分组，这个组件都只能用 `Set` 写。
 
+| 操作 | 时间 |
+| --- | --- |
+| `world.GroupBy<T>()` | 一次 O(带 `T` 的实体数)；World 还是空的时没有开销 |
+| 改变分组的 `Set` | 复制一行：O(实体的组件数) |
+| 分组不变的 `Set` | O(1) |
+| 遍历一个分组 | O(该组的行数) |
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
@@ -334,6 +348,12 @@ Friflo、Arch 和 DefaultEcs 都没有按值分组，最接近的是值索引。
 分数区间，并汇总四个区域的金币：
 
 <BenchChart bench="ValueQueryComparison" title="10 万玩家中统计一个分数区间，并汇总四个区域的金币" />
+
+## 最佳实践 [#best-practices]
+
+- **把 `[GroupBy]` 写在类型上**，除非只有部分 World 需要分组，这样不会漏掉设置。
+- **按一个要整组遍历的东西分组**，取值个数要有限。
+- **实体换分区时用 `SetX` 移动**，热点分组各留一个过滤条件。
 
 ## 相关页面 [#related]
 

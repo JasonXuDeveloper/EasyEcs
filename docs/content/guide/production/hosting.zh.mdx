@@ -24,6 +24,14 @@ icon: Server
   tick 竞争。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 稳定频率的 tick | 基于 `PeriodicTimer` 的循环 | 忙等会占满一个核 |
+| 让游戏时间跟上真实时间 | [可追赶的固定步长](#fixed-step) | `PeriodicTimer` 落后时会丢 tick |
+| 处理器要修改 World | tick 来取走的[有界通道](#requests) | 加锁会让请求串行，读还是有竞争 |
+| 处理器要读数据 | [发布出去的副本](#reads) | 每次读都发请求就要等一个 tick |
+| 每个 tick 都做会太重的工作 | [`Slices`](#slices) | 只用 `UpdateInterval` 会把全部工作压在一个 tick 里 |
+
 ## 怎么用 [#how-to-use-it]
 
 World 的所有者之外，一切都只走两扇门：tick 消费的请求通道，以及 tick 发布的不可变状态。
@@ -370,7 +378,7 @@ public static class Restart
 ### 部署 [#deploy]
 
 - **Native AOT：**`<PublishAot>true</PublishAot>` 把 World 和系统发布成原生可执行文件：`EasyEcs.Core` 标记了
-  `IsAotCompatible`，生成的代码直接调用你的方法，发布没有警告。再加上 `<IlcInstructionSet>native</IlcInstructionSet>`（或 `x86-64-v4` 这样的级别）：默认的基线会把生成的向量循环里 `Vector512` 那一档编译掉（[FAQ](/zh/docs/faq#native-aot)）。ASP.NET
+  `IsAotCompatible`，生成的代码直接调用你的方法，发布没有警告。再加上 `<IlcInstructionSet>native</IlcInstructionSet>`（或 `x86-64-v4` 这样的级别）：默认的基线会把生成的向量循环里 `Vector512` 那一档编译掉，这时它们按 128 位运行（[FAQ](/zh/docs/faq#native-aot)）。ASP.NET
   Core 有自己的 AOT 规则（`WebApplication.CreateSlimBuilder`、JSON 源生成）：见微软的
   [ASP.NET Core Native AOT 指南](https://learn.microsoft.com/aspnet/core/fundamentals/native-aot)。
 - **容器：**`docker stop` 和 Kubernetes 发送 `SIGTERM`，主机把它变成上面的停机流程。容器的宽限期要比最后一次存档长。
@@ -664,6 +672,13 @@ $ curl localhost:5000/status
 - **固定步长：**每次唤醒读两次时间戳；追帧跑的就是普通的更新。
 - **维护：**`TrimExcess` 是冷路径，会分配；在安静的时候跑，间隔不要比它要回收的那些波次还短。
 
+| 操作 | 时间 | 是否分配 |
+| --- | --- | --- |
+| 每个请求的通道写入和读取 | O(1) | 回复用的 `TaskCompletionSource` |
+| 发布一份状态 | O(复制的内容) | 每次发布一个对象 |
+| 关闭时 `Save` | O(实体数 × 组件数) | 写进复用的缓冲区时不分配 |
+| `TrimExcess` | O(表数 + 被缩小的表的行数) | 会分配；不要频繁调用 |
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
@@ -679,6 +694,13 @@ $ curl localhost:5000/status
 | 错过的 tick 全部补跑 | 慢的 World 每一帧都落后得更多 | 给追帧设上限，记下丢掉的 tick |
 | 每个 tick 都调 `TrimExcess()` | 表被丢掉又重建，tick 上出现分配 | 高峰过后放在维护任务里调 |
 | 进程的配置和游戏一起存档 | 新进程用的还是旧配置 | 先 `SaveWithout(output, in exclude)`，再 `LoadKeeping(input, in keep)` |
+
+## 最佳实践 [#best-practices]
+
+- **一个 World 一个所有者**；其余部分通过通道对话，或读发布的副本。
+- **用 id 和复制出的值回复**，绝不返回句柄。
+- **第一个 tick 之前加载，最后一个之后保存**，写进临时文件。
+- **通道都要有界**，并限制循环最多追赶多少。
 
 ## 相关页面 [#related]
 

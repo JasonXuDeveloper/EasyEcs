@@ -135,7 +135,7 @@ world.Update();
 | --- | --- |
 | `Count`、`Capacity`、`bag[i]`（只读）、`AsReadOnlySpan()`、`foreach` | `Add`、`AddRange`、`Insert`、`RemoveAt`、`RemoveAtSwapBack`、`Clear`、`SetCount`、`EnsureCapacity`、`TrimExcess`、`AsSpan()`（可写） |
 
-写入方法是 `ref DynamicBuffer<T>` 上的扩展方法，在 `in` 参数或 `Read<T>()` 上调用会直接编译失败：列表不可能绕过追踪被修改。
+写入方法是 `ref DynamicBuffer<T>` 上的扩展方法（`DynamicBufferExtensions`），在 `in` 参数或 `Read<T>()` 上调用会直接编译失败：列表不可能绕过追踪被修改。
 
 在系统之外，通过实体拿到缓冲：
 
@@ -223,6 +223,36 @@ public ref struct ShadeSystem
 }
 ```
 
+### 遍历缓冲的循环 [#loops]
+
+`[ForEach]` 方法里遍历缓冲 span 的循环，生成器会给它生成向量循环（SIMD：一条指令处理多个元素），结果和你写的循环一样。
+方法本身仍然一次处理一个实体。
+
+```csharp
+public record struct Scent(float Level);
+
+[EcsSystem]
+public ref struct ScentSystem
+{
+    [ForEach]
+    static void Fade(ref DynamicBuffer<Scent> scent)
+    {
+        foreach (ref var cell in scent.AsSpan()) cell.Level *= 0.5f;   // 一条指令处理多个元素
+    }
+}
+```
+
+满足下面条件的循环才能向量化：
+
+- 是遍历 `Span<T>`、`ReadOnlySpan<T>` 或缓冲本身的 `foreach`，或者是
+  `for (int i = start; i < end; i++)`，循环里只在 `[i]` 处、或离它固定距离处（`src[i - 1]`）读写 span 变量；
+- 元素是数值，或者只由数值字段组成的结构体；
+- 循环体处理每一个元素（没有 `break`、`return`），里面不再套循环，写入的只有元素和累加、取最小、取最大的变量
+  （`total += x`；`float` 求和需要 `[ForEach(FloatMode = FloatMode.Fast)]`）；
+- 被写入的 span 不能同时在别的下标处被读取。模板计算（stencil：每个元素由邻居算出）读一个缓冲、写另一个缓冲。
+
+不满足条件的循环按元素逐个执行，分析器会说明原因（[EECS055](/zh/docs/guide/help/analyzer#eecs055)，Info 级别）。
+
 ### 不要复制 [#copies]
 
 列表放在组件引用的一个对象里。复制一个 `DynamicBuffer<T>` 值，副本指向的还是同一个列表：通过副本写入不会打 tick，
@@ -243,20 +273,26 @@ public static class Bags
 
 ### 移动、移除、快照和预制体 [#lifecycle]
 
-- 行移到另一张表（加了组件）时，列表跟着走。
-- 移除这个组件或销毁实体，列表随之丢弃；再加回组件，从空列表开始。
-- `world.Capture()` 让每个列表与[快照](/zh/docs/guide/saves/snapshots)共用，直到任一方写入（写时复制），所以双方都看不到对方的写入。
-  `Restore` 对之后没写过的行重新共用快照的列表，对写过的行在拥有者线程上把元素复制进去：这一行下一次写入（常在并行遍历中）
-  直接用自己的列表，不必在辅助线程上复制一份。
-- `world.Instantiate(prefab)` 和 `entity.Clone()` 给新实体一份自己的列表，元素相同。[预制体](/zh/docs/guide/basics/prefabs)用
-  `SetBuffer(...)` 设置元素：
+复制缓冲的新实体或快照，并不马上复制元素。它们共用一个列表，任一方第一次写入时才复制（写时复制），所以双方都看不到对方的写入。
+
+| 发生了什么 | 列表怎样 |
+| --- | --- |
+| 行移到另一张表（加了组件） | 跟着实体走 |
+| 移除组件或销毁实体 | 丢弃；再加回组件，从空列表开始 |
+| `world.Instantiate(prefab)`，预制体用 `SetBuffer(...)` 设置了元素 | 和预制体共用，直到实例写入 |
+| `entity.Clone()` | 共用，直到原实体或副本写入 |
+| `world.Capture()` | 和[快照](/zh/docs/guide/saves/snapshots)共用，直到这一行被写入 |
+| `Restore` | 捕获之后没写过的行重新共用快照的列表；写过的行在拥有者线程上把元素复制进自己的列表 |
+| [`Save`](/zh/docs/guide/saves/saves) | 写出元素：非托管元素按原始行写，托管元素走 Nino |
+
+“写入”指上表里所有需要 `ref` 的方法，`AsSpan()` 也算，所以只读时用 `AsReadOnlySpan()`。对共享的列表调用 `Clear()` 不会复制：
+缓冲直接放开它，自己不再持有列表。
 
 ```csharp
 var chest = new Prefab().SetBuffer(new Loot(1), new Loot(2));
-var opened = world.Instantiate(chest);                        // 自己的列表：Loot 1、Loot 2
+var opened = world.Instantiate(chest);                        // 和预制体共用列表
+opened.WriteLoot().Add(new Loot(3));                          // 先复制：预制体仍是 Loot 1、Loot 2
 ```
-
-- [`Save`](/zh/docs/guide/saves/saves) 会写出元素：非托管元素按原始行写，托管元素走 Nino。
 
 ### 反复出现又消失的缓冲：缓冲池、`MaxPooledLength` 和 `FillPool` [#pool]
 
@@ -288,6 +324,9 @@ var opened = world.Instantiate(chest);                        // 自己的列表
   缓冲和实体同生共死（一直在线的玩家的背包），或者不超过 4 KB：默认的池已经在回收它们。也别远超峰值去预留：这些列表进程活多久就占多久。
 </Callout>
 
+预制体里的缓冲可以用 `world.ReserveBuffers(prefab, count)` 来填池：预制体持有的每种 `DynamicBuffer` 类型，
+按每个实例、每个成员一个列表预留 `count` 个实例的量（见[预留](/zh/docs/guide/basics/prefabs#reserve-buffers)）。
+
 两者都对整个进程生效，所有 World、所有线程共用：启动时、在 World 用到这个类型之前设一次。先设容量，因为 `FillPool`
 按调用时的容量分配列表。一个体素服务器，每片地形 8,192 个方块，玩家周围最多同时加载 512 片地形：
 
@@ -304,6 +343,11 @@ server.CreateEntities(loaded, new DynamicBuffer<Block>(), new Chunk());
 foreach (var chunk in loaded) chunk.WriteBlock().SetCount(ChunkBlocks);   // 每个都拿一个预留的列表
 ```
 
+- **网格分帧的格子** 不需要写 `MaxPooledLength`：方法接收的每个 `Tile<TCell, TTile>`（见[网格](/zh/docs/guide/performance/grids)），
+  生成器会把 `DynamicBuffer<TCell>.MaxPooledLength` 提到一个分帧的格子数。
+- **预留数量是准确的**（`FillPool` 和 `ReserveBuffers`）：池里额外放了每个线程可能自己留着的 64 个列表，并行遍历不会把它用空。
+  你留着的[快照](/zh/docs/guide/saves/snapshots)会持有捕获时的列表，之后被写的行要从池里拿新的：捕获之后再调用一次
+  `FillPool` 或 `ReserveBuffers`。
 - **池里存多少：** 最多是没人取用期间销毁的那些缓冲的列表，也就是峰值个数、每个 `MaxPooledLength` 个元素。512 个 8,192 字节的方块列表是
   4 MB，进程活多久就占多久。
 - **跨线程：** 每个线程自己留几个列表，其余的按批和所有线程共享的池交换，每批加一次锁。所有者线程从销毁的缓冲收回的列表，也能给
@@ -461,6 +505,19 @@ bags synced: 7
 - **`TrimExcess`** 把曾经变大的列表多余的空间还回去。缓冲为空时，它把列表还给池：缓冲不再持有列表，任何 `T` 缓冲的下一次
   首次写入会重用它。只在实体活跃时才用的临时缓冲（模拟一阵一阵跑、中间会休眠的那一步），空闲期间就不占内存。
 - **并行方法** 可以接收 `ref DynamicBuffer<T>`：每个块只写自己那些实体的列表。
+- **共享的列表** 在被写入之前没有开销；每个持有者的第一次写入复制一份。
+
+| 操作 | 时间 | 是否分配 |
+| --- | --- | --- |
+| `bag[i]`、`Count`、`AsReadOnlySpan()`、`RemoveAtSwapBack` | O(1) | 从不 |
+| `Add` | 均摊 O(1) | 只在扩容时 |
+| `AddRange(n)` | O(n) | 只在扩容时 |
+| `SetCount(n)` | O(增减的元素数) | 只在扩容时 |
+| `Insert`、`RemoveAt` | O(count) | `Insert` 只在扩容时 |
+| `Clear` | O(1)；元素含引用时 O(count) | 从不 |
+| 需要扩容的 `EnsureCapacity`、`TrimExcess` | O(count) | 新数组 |
+| 对共享列表的第一次写入 | O(count) | 一个列表，池里有就不分配 |
+| `FillPool(n)`、`ReserveBuffers` | O(n) | 只在启动时一次 |
 
 ## 常见陷阱 [#pitfalls]
 
@@ -475,6 +532,14 @@ bags synced: 7
 | 先 `FillPool`，后调高 `MaxPooledLength` | 预留的列表还是旧长度，第一次填满时扩容 | 代码审查：先设容量 |
 | `FillPool` 远超峰值 | 内存一直被占着：列表数 × 容量 | 按实测的峰值预留 |
 | 纯值列表的每个元素都建一个实体 | 每件物品一个实体、一行、一条索引 | 纯值用缓冲 |
+
+## 最佳实践 [#best-practices]
+
+- **只放纯值。** 自带状态的物品做成实体，指向它的主人。
+- **用 `in`、`Read<T>()` 或 `AsReadOnlySpan()` 读取**：读取不打 tick，也不会复制共享的列表。
+- **知道大小时一次定好**（`EnsureCapacity`、`SetCount`），重填时用 `Clear()`。
+- **反复出现又消失的长列表，启动时把池设好**：先 `MaxPooledLength`，再 `FillPool` 或 `ReserveBuffers`。
+- **遍历缓冲的循环写得简单些**（处理每个元素、只累加、模板计算用第二个缓冲），让它能跑成[向量循环](#loops)。
 
 ## 相关页面 [#related]
 

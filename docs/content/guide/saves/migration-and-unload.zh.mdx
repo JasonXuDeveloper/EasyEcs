@@ -26,6 +26,14 @@ icon: ArrowRightLeft
   `SaveEntities` 加 `LoadEntities` 会把它创建出来。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 把实体搬到本线程的另一个 World（原来的离开） | [`MoveEntities`](#move-entities) | 走字节就白白编码了一遍 |
+| 在另一个 World 里放一份部分组件的副本（原实体保留） | [`CopyEntities<TTag>`](#copy-entities) | `MoveEntities` 会销毁原实体 |
+| 把实体交给另一个进程或数据库 | [`SaveEntities` / `LoadEntities`](#save-entities) | 搬移要两个 World 都在内存里 |
+| 实体已经存在，只补上它的一部分 | [记录](#records) | 加载会再建一个实体 |
+| 不重启就换游戏逻辑 | [`RemoveTypes`](#remove-types) | World 还在用可回收上下文里的类型时，它卸载不掉 |
+
 ## 怎么用 [#how-to-use-it]
 
 ### 通过字节传送实体 [#save-entities]
@@ -86,6 +94,41 @@ int count = world.MoveEntities(nextZone, CollectionsMarshal.AsSpan(party), Colle
 - 清理组件不会移动：它们留在原实体上（原实体已退休），由本 World 的系统释放；新实体没有这些组件，所以资源只释放一次。
 - 已经退休、因清理组件而保留的实体（带 `Retired` 标签）和失效的 id 一样被跳过：不复制，不计数，它在 `moved` 中的位置为 `default`。
 - 两个 World 都必须属于调用线程；把 World 迁到自己身上会被拒绝（`ArgumentException`）。
+
+### 另一个 World 里的副本：幽灵行 [#copy-entities]
+
+分区的 World 要看得到边界外紧挨着的东西；服务器也可能把某个客户端附近的玩家复制到单独的 World 里。
+`CopyEntities<TTag>(target, ids, set, copied)` 把列出的实体复制进同一线程的 `target`，原实体保持不变。每个副本只带原实体拥有的、且在
+集合里的组件，外加标签 `TTag`，目标 World 的系统靠它区分副本和自己的实体。
+
+```csharp
+public record struct UnitPosition(float X, float Y) : IComponent;
+public record struct UnitHeading(float Angle) : IComponent;
+public struct Ghost : IComponent;
+
+public static class Ghosts
+{
+    public static readonly ComponentSet Seen = ComponentSet.Create().With<UnitPosition>().With<UnitHeading>();   // 只建一次
+}
+```
+
+```csharp
+using var neighbor = new World();
+var unit = neighbor.CreateEntity(new UnitPosition(1, 2), new UnitHeading(0.5f), new Health(10));
+
+var border = new List<EntityId> { unit.Id };                       // 靠近边界的单位
+var ghosts = new Entity[border.Count];
+neighbor.CopyEntities<Ghost>(world, CollectionsMarshal.AsSpan(border), Ghosts.Seen, ghosts);   // [!code highlight]
+// ghosts[0] 有 UnitPosition、UnitHeading 和 Ghost，没有 Health
+```
+
+- 过期的 id、重复的 id 和已退役的实体会跳过，它们在 `copied` 里的位置是 `default`。返回值是复制了多少个。
+- `EntityId` 按搬移的规则改写：指向被复制实体的链接指向它的副本，其他一律是 `EntityId.Null`，父实体没有一起复制的 `ChildOf` 会被移除。
+- 清理组件从不复制。索引和分组会记录副本，副本的组件算作已写入。
+- 每次调用都创建新 id 的新实体。要每个 tick 刷新边界，先删掉旧的幽灵行（对 `With<Ghost>` 调 `DestroyAll`），再复制一次。
+- 目标里已经有的唯一键会让整次复制被拒绝（`InvalidOperationException`）；标签不能是唯一组件（`ArgumentException`）。
+- 复制按「一段相邻的行拷一次列」计费，所以副本带多个组件、id 顺着表的行序时划算。只有一个很窄的组件、行又分散时，
+  用 `CreateEntity` 循环一样快。
 
 ### 只存需要持久化的部分 [#records]
 
@@ -182,6 +225,37 @@ world.SaveEntitiesWithout(chunkSave, [chunk.Id], ChunkSaves.Derived);   // 只�
 
 列出较小的那个集合：以后新加的组件默认落在对的一边，用 `Without` 时会被保存，用 `With` 时不写。
 
+### 每个 tick 只迁移一部分 [#budget]
+
+要把玩家写进数据库、或者一下子到达很多实体的服务器，不应该在一个 tick 里全部做完。
+[`[ForEach(MaxRows = N)]`](/zh/docs/guide/basics/systems) 的方法每次运行最多处理 `N` 行，而且在遍历之外执行，所以里面可以存、读、搬实体：
+
+```csharp
+using Nino.Core;
+
+public record struct SaveRequest(EntityId Player) : IComponent;
+
+[NotSaved]                       // 只在运行时用：存档不写它
+public struct Outbox : ISingletonComponent
+{
+    public NinoArrayBufferWriter Bytes;
+}
+
+[EcsSystem]
+public ref struct SavePlayers
+{
+    [ForEach(MaxRows = 8), Consume]      // 每个 tick 八个请求；每个请求在方法之后销毁
+    static void Save(in SaveRequest request, ref Outbox outbox, World world)
+    {
+        outbox.Bytes.ResetWrittenCount();
+        world.SaveEntities(outbox.Bytes, [request.Player]);
+        // 把 outbox.Bytes.WrittenSpan 交给数据库
+    }
+}
+```
+
+其余请求留给之后的运行。
+
 ### id 怎么改写 [#entityid-rewriting]
 
 生成器会记下组件和缓冲元素里每个 `EntityId` 字段的位置，私有字段和嵌套结构体也算在内。一组实体到达时：
@@ -212,7 +286,7 @@ World 已经分出去的键。`LoadEntities`、`LoadEntitiesInto` 和 `MoveEntit
 
 `world.RemoveTypes(assembly)`（或 `RemoveTypes(context)`，针对一个 `AssemblyLoadContext` 里的所有程序集）把插件的一切从 World 中移除：
 它的系统（会执行 `OnDestroy`）、单例、索引和分组设置，以及所有实体上它的组件。实体本身保留，只是没了这些组件。含有这类列的表会连同
-引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
+引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。插件的行排序影响到的表会失去这个顺序。带邻居对方法或有序组件的插件，和其他插件一样能卸载。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
 会忘掉这些类型的存档 id，并在没有存活 World 用到它们时复用其组件位。
 
 ### 热重载 [#hot-reload]
@@ -440,6 +514,13 @@ saving 0v1: 650 gold
 - **`RemoveTypes`：** O(带这类组件的实体 + 表 + 缓存的查询)；它会分配，属于冷路径：在两次更新之间调用，不要放在 tick 里。
 - **稳态：** 零开销。从不调用 `RemoveTypes` 的 World，不为卸载支持付出任何时间。
 
+| 操作 | 时间 | 是否分配 |
+| --- | --- | --- |
+| `SaveEntities`、`LoadEntities`、`LoadEntitiesInto` | O(实体数 × 组件数) | 缓冲区足够大后不分配 |
+| `MoveEntities` | O(实体数 × 组件数) | 同上 |
+| `CopyEntities<TTag>` | O(实体数 × 集合里的组件数)，一段相邻的行拷一次列 | 同上 |
+| `RemoveTypes` | O(带这些组件的实体 + 表 + 缓存的查询) | 会分配；在两次更新之间调用 |
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
@@ -461,6 +542,13 @@ saving 0v1: 650 gold
 | `LoadEntitiesInto` 传入的实体数和存档不一致，或者有失效的实体 | `ArgumentException`；什么都不改 | 按存档顺序，每个存档实体对应一个存活实体 |
 | 恢复的记录被当成变更 | 按 `Changed<T>` 保存或同步的系统又把它发回去 | `markWritten: false` |
 | `markWritten: false` 加载后只同步 `[Changed<T>]` 的行 | 没见过这个实体的客户端永远收不到恢复的值 | 给新客户端发送完整状态 |
+
+## 最佳实践 [#best-practices]
+
+- **整个家族一次搬走**：用 `Descendants` 和索引收集，父在子前。
+- **`ComponentSet` 只建一次**，放在 `static readonly` 字段里；持久化与不持久化两边，列较少的那一边。
+- **大量实体同时到达或离开时，用 `[ForEach(MaxRows = N)]` 限制每个 tick 的量。**
+- **宿主的类型不放进插件里**，热重载就永远不会丢掉它们。
 
 ## 相关页面 [#related]
 
