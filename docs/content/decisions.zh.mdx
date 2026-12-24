@@ -29,14 +29,14 @@ EasyEcs 为什么是现在这个样子：每条记录写明决定了什么、为
 | [D12](#d12-target-policies-are-opt-in-per-index) | 目标策略按索引选择开启 |
 | [D13](#d13-one-owner-thread-per-world) | 每个 World 一个所有者线程 |
 | [D14](#d14-no-shared-components) | 没有共享组件 |
-| [D15](#d15-net-10-only) | 只支持 .NET 10 |
+| [D15](#d15-net-10-only) | .NET 10 及以上，单一目标 |
 | [D16](#d16-no-partial-generated-code-lives-outside-the-users-type) | 不需要 `partial`：生成的代码不放进用户的类型 |
 | [D17](#d17-unloading-removes-types-from-worlds-bits-are-reused) | 卸载时把类型移出 World，组件位复用 |
 | [D18](#d18-no-interceptors-for-query-calls-filters-carry-no-references) | 查询调用不用拦截器；过滤条件不持有引用 |
 | [D19](#d19-no-settable-tag-properties) | 标签属性不可赋值 |
 | [D20](#d20-generic-systems-register-the-closed-types-their-assembly-names) | 泛型系统注册所在程序集用到的封闭类型 |
 | [D21](#d21-net-10-features-only-where-they-measure) | .NET 10 新特性，测得出收益才用 |
-| [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) | 并行运行用线程池，划算时才唤醒助手线程 |
+| [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) | 并行运行用库自己的助手线程，划算时才唤醒 |
 | [D23](#d23-change-summaries-per-block-removals-summarized-apart) | 按块维护变更摘要；移除单独汇总 |
 | [D24](#d24-an-indexs-key-holds-its-entities-in-one-array) | 索引的每个键用一个数组存它的实体 |
 | [D25](#d25-structural-row-loops-are-compiled-for-tables-without-tombstones) | 为没有墓碑的表单独编译结构性行循环 |
@@ -130,7 +130,7 @@ EasyEcs 为什么是现在这个样子：每条记录写明决定了什么、为
 | [D122](#d122-marked-rows) | 条件下的结构变更标记行，遍历结束后批量应用 |
 | [D123](#d123-huge-pages) | 大表放在 2 MiB 页上 |
 | [D124](#d124-shared-buffers) | 缓冲的列表写之前共享 |
-| [D125](#d125-scheduler-tuning) | 按块合并的遍历固定切 16 块；助手线程的自旋、分块方式和块大小保持不变 |
+| [D125](#d125-scheduler-tuning) | 按块合并的遍历按行数和字节数切块；助手线程的自旋、分块方式和块大小保持不变 |
 | [D126](#d126-loop-shape) | 向量循环：逐字段的遍历走扁平通道，掩码形式从通过的行开始 |
 | [D127](#d127-math-lowerings) | 向量循环精确地改写整数除法和 .NET 有向量版本的数学函数，`FloatMode.Fast` 下才允许近似 |
 | [D128](#d128-spin-gates-and-settled-measurements) | 并行工作的队列和池用自旋门；分配测试在没有后台回收运行时测量 |
@@ -379,13 +379,16 @@ int pooled = world.Count<Bullet>(QueryFilter.Create().With<Inactive>()); // 存�
 
 **原因。** 共享值本质上是一个引用，一次写入会同时改掉很多实体，变更追踪和调度器都看不到。
 
-## D15. 只支持 .NET 10 [#d15-net-10-only]
+## D15. .NET 10 及以上，单一目标 [#d15-net-10-only]
 
-**决定。** EasyEcs 只面向 `net10.0`。凡是 .NET 10 能跑的地方它都能跑，包括面向 `net10.0` 的 Godot 4 .NET 项目
-（[Godot 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Godot)）；不支持 Unity 的 Mono 和 IL2CPP，也不支持更老的运行时。
+**决定。** EasyEcs 只面向 `net10.0`，在 .NET 10 及以上运行，包括目标框架满足要求的 Godot 4 .NET 项目
+（[Godot 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Godot)）；不支持 Unity 的 Mono 和 IL2CPP，也不支持更老的运行时。只有单元测试同时面向 `net10.0` 和
+`net11.0`，CI 在两个运行时上都跑。
 
-**原因。** 它依赖 C# 14 扩展成员、`Vector256`、放在 POH 上的列以及当前 JIT 的行为，这些老运行时都没有。
-Unity 支持要等到 Unity 能运行 .NET 10（[路线图](/zh/docs/roadmap#unity)）。
+**原因。** 它依赖 C# 14 扩展成员、`Vector256`、放在 POH 上的列以及当前 JIT 的行为，这些老运行时都没有。.NET 11 测过了：
+考察的每个 .NET 11 API 都和 EasyEcs 现有写法持平或更慢，几个代表性世界在误差范围内持平且 0 B，多一个目标只会让 CI 和网站
+翻倍。生成器与 .NET 11 的两处不兼容就是靠把测试编译到 .NET 11 发现的。Unity 支持要等到 Unity 能运行 .NET 10
+（[路线图](/zh/docs/roadmap#unity)）。
 
 ## D16. 不需要 `partial`：生成的代码不放进用户的类型 [#d16-no-partial-generated-code-lives-outside-the-users-type]
 
@@ -471,22 +474,31 @@ Unity 支持要等到 Unity 能运行 .NET 10（[路线图](/zh/docs/roadmap#uni
 
 **比较过。** 把内联组件掩码扩到 512 位（每个过滤条件、键和表掩码都要为 256-511 号组件多 32 字节，而溢出区已经覆盖了它们）。
 
-## D22. 并行运行用线程池，划算时才唤醒助手线程 [#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay]
+为 `net11.0` 目标也用同样的方式考察过 .NET 11（[D15](#d15-net-10-only)）：没有一个新 API 让 EasyEcs 更快或更短，代表性世界
+和 .NET 10 在误差范围内持平，0 B。
 
-**决定。** 并行 `[ForEach]` 和一个阶段的并行系统在调用线程加上可复用的 `IThreadPoolWorkItem` 助手上运行，按匹配行数切块。
-每个 job 和阶段都测量自己的运行：有助手的运行会给出耗时和各任务线程时间之和，只要助手能让一次运行比工作量快五分之一就保留。
-一旦改为单独运行，就在一个从 16 翻倍到 1,024 次运行的周期之后试探四次带助手的运行；单独运行变慢到 1.5 倍时立即试探。
-没有自旋，没有专用线程，没有分配。
+## D22. 并行运行用库自己的助手线程，划算时才唤醒 [#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay]
 
-**原因。** 唤醒一个停泊的线程池线程要几微秒到几百微秒，烧掉的 CPU 也差不多，所以服务器 tick 之间的小遍历带助手并不更快，CPU 却翻倍。
-4 核虚拟机上 60 Hz 的 tick、单次 10 万行遍历：遍历中位数 123 -> 111 μs，每 tick CPU 436 -> 290 μs（串行：108 μs、229 μs）。BDN：
-ParallelSystems 804-808 -> 746-768 μs，ParallelForEach 294-308 -> 267-271 μs，BattleServer 和 Runner 不变。
+**决定。** 并行 `[ForEach]` 和一个阶段的并行系统在调用线程加上一组固定的助手线程上运行（每个进程一组），按测得的每行开销
+切块（[D130](#d130-measured-chunks)）。无事可做的助手自旋 100 µs，然后在 `AutoResetEvent` 上停泊。每个 job 和阶段都测量自己的
+运行：只有带助手的运行比各任务线程时间之和快五分之一、且不比单独运行慢四分之一时才保留助手；单独运行在宽运行期间不时测一次
+（第一次在四次运行之后，此后间隔 16 到 1,024 次）。单独运行时按同样的周期带助手试探，单独运行变慢到 1.5 倍时立即试探。单独
+运行的遍历就地走完各块，结果逐位不变。没有分配。
+
+**原因。**
+- **线程池新起一个线程就要分配。** 线程池在自己的线程一直忙时增加线程、空闲时回收，每个新线程第一次运行时还要建立线程级状态
+  （瓦片缓冲、`Scratch<T>`），宿主无法保持稳态零分配。固定的一组线程只启动一次、一次建好状态。
+- **唤醒要几微秒到几百微秒**，烧掉的 CPU 也差不多，所以服务器 tick 之间的小遍历带助手并不更快，CPU 反而更多。
+- **各任务线程时间之和代替不了单独运行。** 争用同一缓存行的任务（原子累加、锁、并发队列）在 4 线程上每个要慢 25 倍，于是带
+  助手的运行胜过这个和，却比单线程慢 6 倍。这类遍历从比单线程慢 4-13 倍降到串行水平。
 
 **比较过。**
-- 一组专用助手线程，每次运行后自旋约 50 μs：只有遍历首尾相接时才赢（BenchmarkDotNet 的循环）。放到服务器 tick 里就输了：
-  中位数 130 对 135 μs，但 p90 170 对 190 μs，每 tick CPU 990 对 760 μs。
+- **自旋 50 µs** 时，四个各 35 µs 系统的阶段慢了四分之一（每隔一个 tick 就有助手停泊）；200 µs 没有收益，战斗服务器还慢
+  几个百分点。
 - `ThreadPool.UnfairSemaphoreSpinLimit`：能消除首尾相接的差距，但它是进程级的，会让线程池线程在 tick 之间一直自旋（每 16 ms tick 49 ms CPU），
   所以留给应用自己决定。
+- **宽运行与单独运行之间两个方向都留余量，或都不留：** 都会让某个轻或重的遍历卡在单独运行上，因为试探要为把行从另一种运行的
+  缓存里搬过来付费。
 - 用带静态委托的 `Parallel.For` 当运行器（`ParallelRunnerBenchmark`，`ParallelForEachBenchmark` 的转向遍历，4 核、机器负载 10 到 30）：
   1,000 行时运行器 18 µs、0 B，`Parallel.For` 24 到 42 µs、1.5 到 1.9 KB；10,000 行时两者在噪声范围内持平；100,000 行时 `Parallel.For`
   快 15% 到 40%，但在这种负载的噪声范围内（运行之间相差 2 倍）。在没有别的负载的机器上重跑：1,000 行时运行器 17.4 µs、0 B（串行 17.3 µs），
@@ -596,6 +608,8 @@ ParallelSystems 804-808 -> 746-768 μs，ParallelForEach 294-308 -> 267-271 μs�
   archetype 都调 `EnsureCapacity`：11 到 12 ms；Arch 调 `EnsureCapacity`：3.4 到 4.2 ms）。
 - **固定住的数组本来也不会移动。** 两个堆默认都不压缩；句柄不做边界检查直接按下标访问实体记录，这个数组从来不搬；GC 扫描固定数组里的
   引用和普通数组一样。翻倍时丢掉的数组留在 LOH，需要时还能压缩（`GCSettings.LargeObjectHeapCompactionMode`），不会永久留下空洞。
+- **扩缩容只清零复制之后的部分。** 倍增或修剪时非托管数组不清零分配，只清尾部，从没碰过的页保持原样：GC 会把复用的内存
+  整个清零，包括马上要覆盖的行（直接清尾部时从空世界创建慢 1.08-1.23 倍）。
 - **热路径不受影响。** 不扩容的 World 走的还是原来的代码；预留只多一次比较。一张表经过很多次小的预留，仍然按翻倍增长
   （先 100 行再 30 行：128，然后 256）。
 
@@ -1535,8 +1549,7 @@ C# 14 扩展成员和泛型特性。拦截器只替换一种调用：lambda 遍�
 - **唯一索引旁边的地形网格：** 被 `IDirectMapped<TKey>`（[D71](#d71-direct-index)）取代，它读起来一样快，而且每次写入都会维护。
 - **体素服务器只在实体所在地形变了时才写 `InChunk`：** 差别在噪声范围内。
 - **按位字而不是逐位拷贝存在位：** A/B 测试结果互相矛盾（这次快、下次慢），没有证明有净收益。
-- **只拷贝变化过的边的水光环：** 拷贝少了一半，但一步的时间仍在噪声范围内，而且每个休眠的地形要多花 4 KB 记住这些边。被计划中的推送光环设计取代：
-  地形的边变了时推给邻居（[路线图](/zh/docs/roadmap#push-halo)）。
+- **只拷贝变化过的边的水光环：** 拷贝少了一半，但一步的时间仍在噪声范围内，而且每个休眠的地形要多花 4 KB 记住这些边。瓦片的推送光环后来做出来测过，没有保留（[D167](#d167-halo-pull)）。
 
 ## D74. 每个线程的临时空间是一个参数 [#d74-scratch]
 
@@ -1695,7 +1708,7 @@ EECS070 拒绝同时接收 `Emitted<T>` 或同一个 `T` 有两个 `Emit<T>` 的
 **决定。** `world.ParallelFor(count, ref job)` 对下标运行 `IForRange` job（`Execute(start, end)`），`world.ParallelFor(ref buffer, ref job)` 对一个
 `DynamicBuffer<T>`（`Emitted<T>` 的记录）的元素运行 `IForSpan<T>` job（`Execute(start, span)`），都在 World 的运行器上：并行 `[ForEach]` 的块
 （每个线程约四块，1,024 到 `MaxChunkSize` 之间 64 的整数倍，或 `chunkSize`）、同样的认领和唤醒帮手线程的方式，调用期间结构被冻结。
-每块一个 job 副本，什么都不合并回来。EECS060 和 EECS061 检查这些 job。
+每块一个 job 副本，什么都不合并回来。EECS060 和 EECS061 检查这些 job。对列表元素的简单循环用 lambda 写更短（[D166](#d166-inline-arrays-parallelfor)）。
 
 **原因。**
 - **记录需要在产出它们的遍历之后处理。** `ParallelForBenchmark`，4 核：每条记录一个重的步骤（几次平方根），在 10,000 / 100,000 条记录时比单线程快
@@ -1801,12 +1814,12 @@ EECS070 拒绝同时接收 `Emitted<T>` 或同一个 `T` 有两个 `Emit<T>` 的
   对没有 `T` 的行读 `Value`，会把这个向量的行交给方法本身，按写法抛出异常。
 - **窄通道。** `byte`、`sbyte`、`short` 和 `ushort` 组件每个 `Vector512` 处理 64 或 32 行。C# 按 `int` 计算它们，所以生成器把每个值追踪为低位加上它所在的区间，
   只在区间证明窄通道就是 `int` 结果时才接受一个运算：回绕的 `+ - * & | ^ ~ <<`（`int` 结果的低位）、包住和或差的 `Math.Min` / `Max` 链对应
-  `AddSaturate` / `SubtractSaturate`、与范围内常量的比较（饱和和与 255 比较不行）、精确值的右移和 `Abs`。窄通道的掩码字由方法本身运行。
+  `AddSaturate` / `SubtractSaturate`、与范围内常量的比较（饱和和与 255 比较不行）、精确值的右移和 `Abs`。
 - **结构体值。** `System.Numerics` 或 Godot 的 `Vector2` / `Vector3` / `Vector4` 字段（或其他由通道组成的结构体）给出自己的通道；`new T(...)`
   （record 的位置构造函数，或只给字段赋值的构造函数）、`with`、向量类型逐分量的运算符、`Min` / `Max` / `Abs` / `SquareRoot` 和结构体局部变量
   都变成每个通道一条语句，所以 Godot 示例的 `position = new Position(position.Value + velocity.Value * dt)` 是一个扁平循环。
 - **冷分支。** 在循环能计算的条件下出现的调用（或其他循环表达不了的东西），会让有通道走进它的向量把行按顺序交给方法本身，发生在任何存储之前；其余向量仍是向量。
-- **宽组件。** 在 AVX-512 上，循环不拆分的组件（超过 4 个通道、有其他类型的字段），当方法只用它在字边界上的 4 字节通道、一行最多 16 个字、并且置换划算时，
+- **宽组件。** 在 AVX-512 上（重运算时也包括 AVX2；ARM64 用查表，[D146](#d146-wide-arm64)），循环不拆分的组件（超过 4 个通道、有其他类型的字段），当方法只用它在字边界上的 4 字节通道、一行最多 16 个字、并且置换划算时，
   得到 `Vector512` 循环：一个向量的 16 行按 K 个整向量载入，一棵剪枝过的双源置换树（`vpermt2ps`）收集每个用到的字段，只有含被写字的向量才置换并整块存回。
   作业的索引表是 `static readonly` 字段，一个 `static readonly bool` 检查运行时的布局（大小，以及每个用到的通道经 `with` 设置后出现在它的字里），
   所以生成器没有预料到的布局由方法本身运行。
@@ -1845,8 +1858,10 @@ EECS070 拒绝同时接收 `Emitted<T>` 或同一个 `T` 有两个 `Emit<T>` 的
   （12 个字段用 3 个：1,000 行 97 对 765 ns，100,000 行 19.9 对 185 µs），但会改变每个交出一行 `ref` 的 API；拆分组件得到大部分收益（263 ns、30.7 µs），
   存储不变，所以 EECS055 改为这样建议。
 - **把循环展开** 2 或 4 倍：1,000 行 37.4 → 33.1 / 34.1 ns，10,000 行 1,018 → 1,037 / 1,076 ns，100,000 行在噪声以内：没有稳定的收益，代码却翻倍。
-- **留待以后：** 并行方法的掩码字（块交出的是整段行）、并行方法里的 `Maybe<T>` 和窄通道的 `Maybe<T>`、窄通道和宽行的掩码字（由方法本身运行）、
-  `Atan2`、`Asin`、`Pow` 等（.NET 10 没有向量形式）、`Vector2.Clamp`（示例对每个字段用 `Math.Clamp`）。
+- **后来补上的。** 并行方法、窄通道和宽行的掩码字，以及并行方法和窄通道里的 `Maybe<T>`，都有向量循环。宽组件用到的通道也
+  可以是 8 字节字，AVX2 也有一种形式，两者都只用于重运算（开方、除法、超越函数）：轻运算在那里是逐行耗时的 1.01-1.14 倍，
+  重运算是 0.48-0.85 倍。没有向量版本的数学函数，在方法体够重时按通道逐个调用（[D127](#d127-math-lowerings)）。
+  `Vector2.Clamp` 不改写（示例对每个字段用 `Math.Clamp`）。
 
 ## D94. 并行遍历会打开 `Maybe<T>` 所写组件的区段 [#d94-optional-writes]
 
@@ -2472,7 +2487,8 @@ public ref struct DyingSystem
   `unit.Set<Dead>()` 仍然得到 EECS033 警告。
 
 **仍是标量的情况。** 下面是 EECS055 和 EECS056 报告的原因，可修复的原因会写出修法。
-- **方法接收它要改变的组件**（参数、`Maybe<T>` 或 `Mut<T>`）。方法会立刻看到变更，循环却在遍历之后才应用。*可修复：* 在单独的方法里改变它。
+- **方法接收它要改变的组件，并在变更之后还用它**（方法体后面、包住变更的循环里，或经 `Maybe<T>`）。方法会立刻看到变更，循环
+  却在遍历之后才应用。最后才移除自身组件的倒计时有向量循环。*可修复：* 把变更放到最后，或放到单独的方法里。
 - **两种不同的变更，或每行不同的值**（`SetH(hp.Value)`）。循环只标记一种变更、一个值。*可修复：* 每种变更一个方法，或者这里设标签，
   在遍历这个标签的方法里设值。
 - **实体的其他用法**（`entity.Has<T>()`、`entity.Id.Index`、`Clone()`）。*可修复：* 改成参数或筛选。
@@ -2480,7 +2496,8 @@ public ref struct DyingSystem
   *可修复：* 把这个分支移到单独的方法里。
 - **销毁同时带 `Emit<T>` 或 `Reduce<T>`。** 销毁会级联到遍历还没到达的子实体。*可修复：* 在遍历标签的方法里产出或归约。
 - **唯一键**（`Set` 或 `Enable`）。同一个值会被每一行占用。固有原因。
-- **`[Consume]`、`Maybe<T>`、1 或 2 字节的通道、宽组件。** 它们有通过行的字由方法自己运行。固有原因。
+- **`[Consume]`、`Maybe<T>`、1 或 2 字节通道的记录、宽组件、`Lookup<T>`。** 要在遍历之后改行，每一行都必须走向量形式。
+  固有原因。
 
 **原因。**
 - **每行的开销在结构调用，不在条件。** 标量的结构遍历对每个通过的行都要付出实体句柄、一次查找和一次移行或翻位，而条件没有向量形式。
@@ -2545,20 +2562,21 @@ public ref struct DyingSystem
 **考虑过。** 分页的块（`AsSpan` 必须连续）；处处用原子计数（写入的克隆慢 2.23 倍）；跨线程实例化时复制；共享组件值
 （[D14](#d14-no-shared-components)）。
 
-## D125. 按块合并的遍历固定切 16 块；助手线程的自旋、分块方式和块大小保持不变 [#d125-scheduler-tuning]
+## D125. 按块合并的遍历按行数和字节数切块；助手线程的自旋、分块方式和块大小保持不变 [#d125-scheduler-tuning]
 
-**决定。** 按块合并结果的并行遍历（`Reduce<T>`、`Emit<T>`）没有设置 `ChunkSize` 时，只按行数把行切成 16 块，每块 1,024 到 16,384 行；
-线程只负责分着跑这些块。其他遍历仍是每个线程约四块。测过并放弃了四个调度改动：助手线程只在附近有活时自旋、同一时间只有一个助手线程自旋、
+**决定。** 按块合并结果的并行遍历（`Reduce<T>`、`Emit<T>`、合并的邻居对遍历）没有设置 `ChunkSize` 时，按行数和每行读取的字节数
+切块，从不按线程数或测得的时间：约 64 块，每块至少 32 KB 且至少 64 行，至多 `MaxChunkSize`，要打戳时取整的 4,096 行区段。其他
+遍历按测得的开销切块（[D130](#d130-measured-chunks)）。邻居对遍历按每行遇到的邻居数计字节，所以没有邻居列表时，AVX-512 和
+ARM64 机器上的切法可能不同，但绝不随线程数或运行次数变化。
+测过并放弃了四个调度改动：助手线程只在附近有活时自旋、同一时间只有一个助手线程自旋、
 亲和分块，以及块大小的自动调优。
 
 **原因。**
 - **浮点归约在不同线程数下结果不同。** 每块的部分结果各自舍入，再按块的顺序合并（[D69](#d69-reductions)），所以结果取决于块从哪里开始，
   而块的起点原来随 `MaxDegreeOfParallelism` 变化。tick 里对浮点求和（质量、中心）的服务器，在 2 核和 8 核机器上得到不同的总数。
-  16 块就是四个线程时每线程四块，和旧规则在四线程时切的一样；从 262,144 行起每块到 16,384 行，块数随行数增长，任何线程数都够用。
-  `AFloatReductionDoesNotDependOnTheThreads` 在 5,000、100,000 和 400,000 行下，用 1、2、3、4、8 个线程各跑 50 次，检查结果逐位相同。
-  BDN 两轮（基线 / 16 块，4 核，负载 1.6 到 3.1）：`ReduceBenchmark.MassParallelReduce` 100,000 行 25.2、27.1 / 27.0、26.6 µs，
-  1,000,000 行 227、232 / 237、232 µs；`SumParallelGenerated` 100,000 行 5.9、7.2 / 6.5、6.3 µs；`EmitBenchmark.EmitParallel`
-  100,000 个攻击者 95.3、113.1 / 102.6、106.0 µs。持平，0 B。
+  固定 16 块、下限 1,024 行时，行开销小的小遍历比它取代的 64 行下限慢 4-11 倍；按字节的下限让一个块值得去认领。
+  `AFloatReductionDoesNotDependOnTheThreads` 在 1、2、3、4、8 个线程下检查结果逐位相同。32 KB 与原切法相比持平或更好（1 万行的
+  并行 emit 11.2-11.9 对 13.7-14.9 µs），0 B；64 KB，以及 32 KB 配 16 块，测得持平。
 - **只在附近有活时自旋，没有收益。** 助手线程没活可干时最多自旋 100 µs，然后挂起。试过的做法是：只有某个 World 在更新或并行遍历里，
   或者更新一个接一个地来（进程级的忙碌 World 计数和上一次空闲的间隔）时才自旋，否则立刻挂起。服务器两次 tick 之间，助手线程本来就在最后一次遍历后
   100 µs 挂起，所以最多只能每 tick 省 3 x 100 µs。60 Hz 的测试程序测得每 tick CPU 2,986、2,858 / 3,088、2,767 µs（转向遍历）和
@@ -2659,8 +2677,11 @@ public ref struct DyingSystem
 - **只在 `FloatMode.Fast` 下**（误差 2 ulp 以内，`Tan` 在 4 ulp 或 1e-7 以内）：`Pow` 的指数为 2、3、4、-1、-2、0.5 时改成乘积、倒数和平方根；
   除以其他常量改成乘以倒数；float 的 `Log10`、`Tan`、`Sinh`、`Cosh`、`Tanh` 用 .NET 向量版的 `Log`、`Sin`、`Cos`、`Exp` 在双精度下计算
   （`LaneMath`）。不开 Fast 时，这些都会报告原因并给出修复：“set FloatMode = FloatMode.Fast”。
-- **不改写**：`Asin`、`Acos`、`Atan`、`Atan2`、`Cbrt`、其他指数的 `Pow`、double 的双曲函数。.NET 10 没有它们的向量版本，生成器也不自己写多项式：
-  原因里会这样说明。
+- **其他指数的 float `Pow`** 在 `FloatMode.Fast` 下按双精度的 `Exp(y * Log(x))` 计算，误差 2 ulp 以内；`x <= 0`、参数为无穷或 NaN
+  的通道交给方法。
+- **没有向量版本的数学函数**（`Asin`、`Acos`、`Atan`、`Atan2`、`Cbrt`、double 的双曲函数、指数为变量的 `Pow`，以及不开
+  `FloatMode.Fast` 时的超越函数），当方法体其余部分相当于每次调用至少 8 个向量运算时，在循环里逐通道调用标量函数，结果逐位相同；
+  更轻的方法体保持原写法并给出原因。`SimdMode.Require` 可以强制打开。
 
 **原因。**
 - **先证明精确，再用测试确认。** 每个精确改写都和标量运算在全部 32 位输入上比对（`LaneMathTests`，`Exhaustive` 类别，显式运行：Release 下
@@ -2677,7 +2698,9 @@ public ref struct DyingSystem
 **考虑过的方案。**
 - **用魔数做乘法取高位**（编译器对标量除法的做法）处理非 2 的幂常量：AVX-512 没有向量的 32 x 32 -> 高 32 位乘法，每个向量要两条
   `vpmuludq` 加上重排，而经 double 只要一对转换和一条 `vdivpd`，结果同样精确。没有试；除法已经是标量时间的 0.43。
-- **为 `Atan2`、`Cbrt` 或一般的 `Pow` 写多项式**：自己的近似要在每个平台上再证明一遍；循环等 .NET 提供它们。
+- **为 `Atan2`、`Cbrt` 或一般的 `Pow` 自己写多项式：** 又多一个要在每个平台上证明的近似。逐通道调用保持标量结果；单独一个函数
+  时反而更慢（只有 `Atan2`、10 万行：3,701 对 3,235 µs），所以设了门槛（带 `Atan2` 的重方法体 4,163 对 5,305 µs；不开 `Fast`
+  的 `Sin`：1,340 对 1,639 µs）。
 
 ## D128. 并行工作的队列和池用自旋门；分配测试在没有后台回收运行时测量 [#d128-spin-gates-and-settled-measurements]
 
@@ -2699,6 +2722,10 @@ public ref struct DyingSystem
   （进程里第一次等待是 280 B）。助手线程的队列和这些池会被一次遍历的多个线程同时进入；只要持有者第一次被抢占（机器负载高时），
   下一个等待的线程就会在稳态里分配。这些临界区只有几条指令，碰到门被占的线程自旋加让出比阻塞更合适。
 
+- **从 .NET 11 起 `ManualResetEventSlim` 也在 `Lock` 上等待**：唤醒正好撞上助手还在等待时，投递线程要创建那把锁的事件
+  （120 B）。助手改为在 `AutoResetEvent` 上停泊（.NET 11 上此前 105 万次唤醒有 2 次分配，之后 280 万次为 0）。
+- **测试先预热。** 稳态检查先运行步骤直到不再分配，再测量。
+
 **数据。** BenchmarkDotNet，基线（`Lock`）和自旋门在同一台机器上交替运行，都是 0 B：
 - `ParallelForEachBenchmark.Tick`（10 万，并行），8 轮：基线 537 µs，自旋门 531 µs（基线有一轮报告每次操作 1 B，是 `Lock` 的等待事件摊到了各次迭代上）。
 - `ParallelSystemsBenchmark.Tick`（10 万，并行），3 轮：基线 55.1 µs，自旋门 52.8 µs。
@@ -2714,8 +2741,7 @@ public ref struct DyingSystem
 
 ## D129. `[IndexKey]` 改名为 `[LookupKey]` [#d129-lookup-key]
 
-**决定。** 声明 World 按哪个键给组件建索引的特性叫 `[LookupKey]`（原来叫 `[IndexKey]`）；`[UniqueKey]` 不改名。不保留别名：
-`[IndexKey]` 不再能编译（CS0246，写全名时是 CS0234），代码修复把它改成 `[LookupKey]`，保留 `Attribute` 后缀和命名空间限定。
+**决定。** 声明 World 按哪个键给组件建索引的特性叫 `[LookupKey]`（原来叫 `[IndexKey]`）；`[UniqueKey]` 不改名。`[IndexKey]` 从未发布过，所以没有别名、代码修复和迁移条目。
 生成的成员（`world.XIndex`、`IIndexed<TKey>.Key`）和索引类型都不变。
 
 **原因。**
@@ -2727,7 +2753,7 @@ public ref struct DyingSystem
 **考虑过的方案。**
 - **改回 `[Key]`**（D100 把它改成了 `[IndexKey]`）：读起来像任何一种键，包括 record 的主键。
 - **`[MultiKey]` / `[GroupKey]`：** “multi” 说的是多少个实体共用一个键，不是键做什么；“group” 已经被 `[Group]` 和 `GroupBy`（按值拆分表）占用。
-- **`[Obsolete]` 别名：** 1.0 之前不保留，和 D54、D64、D100 一样：编译器会找出每一处用法，代码修复负责改写。
+- **保留 `[Obsolete]` 别名：** 没有任何已发布的用法需要继续编译。
 
 ## D130. 并行遍历按测得的每行开销切块；`ChunkSize` 只用来覆盖它 [#d130-measured-chunks]
 
@@ -2735,8 +2761,7 @@ public ref struct DyingSystem
 每个遍历保存每行线程时间的滑动平均：来源是执行器为了在“叫醒辅助线程”和“调用线程单独跑”之间做选择本来就会计时的那些运行，
 以及只切成一块的遍历每 16 次运行中的一次；第一次计时的运行（冷启动）丢弃。据此：每个线程四块，除非这样每块会超过 25 µs
 （行很重：每块 25 µs，每个线程最多 64 块）或短于 5 µs（遍历很短：每块 5 µs，整个遍历都更短时只切一块，在调用线程上跑），
-块的行数是 64 的倍数。第一次测量之前仍按行数决定（每个线程四块，1,024 到 16,384 行）。按块合并结果的遍历仍按行数切 16 块
-（[D125](#d125-scheduler-tuning)）：它的块边界不能随耗时变化。`ChunkSize` 保留为覆盖手段；写被追踪组件、测得的块小于 4,096 行的遍历
+块的行数是 64 的倍数。第一次测量之前仍按行数决定（每个线程四块，1,024 到 16,384 行）。按块合并的遍历按行数和字节数切块（[D125](#d125-scheduler-tuning)）：它的块边界不能随耗时变化。`ChunkSize` 保留为覆盖手段；写被追踪组件、测得的块小于 4,096 行的遍历
 会先打开它的区段，和 `ChunkSize` 一样（[D67](#d67-chunk-rows)）。
 
 **原因。**
@@ -2781,6 +2806,9 @@ public ref struct DyingSystem
 交给方法（每个 lookup、每个 run 一个退避计数，一个向量解析成功就清零），每段只调用一次向量循环之外的逐行循环
 （`__Rows`）。字段是 4 字节的通道（float、int、uint）；只在 4 字节通道的循环里 gather，并且需要 AVX2
 （`LookupLanes.IsAccelerated`），否则每行都运行方法。
+
+**`Require` 同样打开宽组件形式**（512、256、128 位），越过它们的开销门槛，但仍受内联局部变量上限限制
+（[D135](#d135-inlined-locals)）。
 
 **ARM64。** .NET 10 的 AdvSimd（NEON）没有 gather；`Sve` 有 gather，在 .NET 10 里还是实验性的，只在支持 SVE 的硬件上可用，这里没有测量。所以
 `LookupLanes.IsAccelerated` 在 ARM64 上为 false：读取其他实体的方法在任何 `SimdMode` 下（包括 `Require`）都逐行运行，
@@ -2997,6 +3025,9 @@ Share、Step、Cycle、UpdateCell 的掩码循环，Steer 的循环），最多�
 - **大运行器里共用置换表**：JIT 每次使用都重新加载向量常量，破坏性的置换本来就要一次复制；没有可赢的。
 - **掩码的 AVX-512 尾部**（每个作业都放得下之后重试了一次）：更慢，见 [D126](#d126-loop-shape)。
 
+**宽组件也要数循环里的局部变量。** 收集字段时复用名字、共用临时变量以保持在 32 个以内；超出的循环去掉 512 位形式（保留 128 位），
+一种都没有时报告原因。
+
 **ARM64。** 拆分按宽度进行，所以 ARM64 运行的 `Vector128` / `Vector<T>` 循环也同样被拆分和检查（测试也在
 `DOTNET_EnableAVX=0` 下跑过）。需要 x86 置换的形式在 ARM64 上仍是标量：多字段交错存储的组件（`Interleaved.IsAccelerated`
 需要 AVX2 或 AVX-512）、`Lookup<T>` gather（AVX2），以及宽循环的 AVX-512 置换。
@@ -3125,6 +3156,9 @@ Native AOT 的循环里也不检查类初始化。`Lanes.Selection(mask, first, 
 `EasyEcs.Grids.Tile`；每个项目的 `.DotSettings` 关掉 Rider 的“文件夹与命名空间不一致”提示。工具分为 `tools/perf/`
 （基准脚本及其项目）和 `tools/docs/`（ApiDocs、DocCheck）；`docs/plans/` 分为 `designs/`（设计计划）、`owner/`
 （负责人自己要做的步骤），根目录只留待办清单、文档待办和负责人决定的台账。
+
+指南页面按同样的思路分成真正的文件夹，旧网址 301 跳转：`basics/`、`changes/`、`data/`、`saves/`、`performance/`、
+`production/` 和 `help/`，页面在侧边栏的位置就是它的网址。
 
 **原因。**
 - **一个特性的文件放在指南页用的名字下**：`Tile.cs`、`TileSteps.cs`、`Cell.cs`、tile 测试和九个 tile 基准各在同一个

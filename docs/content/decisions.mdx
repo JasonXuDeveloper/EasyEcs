@@ -32,14 +32,14 @@ after the change on the machine of the time; they are history, not the current r
 | [D12](#d12-target-policies-are-opt-in-per-index) | Target policies are opt-in, per index |
 | [D13](#d13-one-owner-thread-per-world) | One owner thread per world |
 | [D14](#d14-no-shared-components) | No shared components |
-| [D15](#d15-net-10-only) | .NET 10 only |
+| [D15](#d15-net-10-only) | .NET 10 and later, one target |
 | [D16](#d16-no-partial-generated-code-lives-outside-the-users-type) | No `partial`: generated code lives outside the user's type |
 | [D17](#d17-unloading-removes-types-from-worlds-bits-are-reused) | Unloading removes types from worlds; bits are reused |
 | [D18](#d18-no-interceptors-for-query-calls-filters-carry-no-references) | No interceptors for query calls; filters carry no references |
 | [D19](#d19-no-settable-tag-properties) | No settable tag properties |
 | [D20](#d20-generic-systems-register-the-closed-types-their-assembly-names) | Generic systems register the closed types their assembly names |
 | [D21](#d21-net-10-features-only-where-they-measure) | .NET 10 features only where they measure |
-| [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) | Parallel runs use the thread pool and wake helpers only when they pay |
+| [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) | Parallel runs use the library's own helper threads and wake them only when they pay |
 | [D23](#d23-change-summaries-per-block-removals-summarized-apart) | Change summaries per block; removals summarized apart |
 | [D24](#d24-an-indexs-key-holds-its-entities-in-one-array) | An index's key holds its entities in one array |
 | [D25](#d25-structural-row-loops-are-compiled-for-tables-without-tombstones) | Structural row loops are compiled for tables without tombstones |
@@ -133,7 +133,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D122](#d122-marked-rows) | A structural change under a condition marks rows; the change is applied in bulk after the pass |
 | [D123](#d123-huge-pages) | Large tables go on 2 MiB pages |
 | [D124](#d124-shared-buffers) | A buffer's list is shared until it is written |
-| [D125](#d125-scheduler-tuning) | Passes that merge per chunk cut 16 chunks; the helpers' spin, the partitioner and the chunk size stay as they were |
+| [D125](#d125-scheduler-tuning) | Passes that merge per chunk are cut by their rows and bytes; the helpers' spin, the partitioner and the chunk size stay as they were |
 | [D126](#d126-loop-shape) | Vector loops: flat lanes for element-wise passes, the masked form starts from the rows that pass |
 | [D127](#d127-math-lowerings) | Vector loops lower integer division and the math .NET has vectors for, exactly unless `FloatMode.Fast` |
 | [D128](#d128-spin-gates-and-settled-measurements) | Parallel work's queue and pools take a spin gate; allocation tests measure once no background collection runs |
@@ -403,13 +403,17 @@ reflection; a call on the index is AOT-safe and per world, like `GroupBy<T>()`).
 **Why.** A shared value is a reference that one write changes for many entities, which change tracking and the
 scheduler could not see.
 
-## D15. .NET 10 only [#d15-net-10-only]
+## D15. .NET 10 and later, one target [#d15-net-10-only]
 
-**Decision.** EasyEcs targets `net10.0` only. It runs wherever .NET 10 runs, Godot 4 .NET projects that target
-`net10.0` included ([the Godot sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Godot)); not on Unity's Mono and IL2CPP or older runtimes.
+**Decision.** EasyEcs targets `net10.0` only and runs on .NET 10 and later, Godot 4 .NET projects on such a target
+included ([the Godot sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Godot)); not on Unity's Mono and IL2CPP or older runtimes. The unit tests alone target `net10.0` and `net11.0` and CI runs
+them on both runtimes.
 
 **Why.** It relies on C# 14 extension members, `Vector256`, pinned object heap columns and current JIT behavior that
-older runtimes lack. Unity support waits for a Unity that runs .NET 10 ([roadmap](/en/docs/roadmap#unity)).
+older runtimes lack. .NET 11 was measured: every .NET 11 API weighed was equal to or slower than what EasyEcs writes,
+and the headline worlds ran level within error at 0 B, so a second target would double CI and the site for nothing.
+Building the tests for .NET 11 is how the generator's two incompatibilities with it were found. Unity support waits
+for a Unity that runs .NET 10 ([roadmap](/en/docs/roadmap#unity)).
 
 ## D16. No `partial`: generated code lives outside the user's type [#d16-no-partial-generated-code-lives-outside-the-users-type]
 
@@ -516,25 +520,36 @@ net win:
 **Considered.** Widening the inline component mask to 512 bits (every filter, key and table mask grows by 32 bytes
 for components 256-511, which the overflow already covers).
 
-## D22. Parallel runs use the thread pool and wake helpers only when they pay [#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay]
+.NET 11 was weighed the same way for a `net11.0` target ([D15](#d15-net-10-only)): none of its new APIs made EasyEcs
+faster or shorter, and the headline worlds measured level with .NET 10, within error at 0 B.
 
-**Decision.** A parallel `[ForEach]` and a stage of parallel systems run on the calling thread plus reusable
-`IThreadPoolWorkItem` helpers, in chunks sized by the matching rows. Each job and each stage measures its runs: a run
-with helpers yields its time and its items' summed thread time, and helpers stay while they make a run a fifth faster
-than its work. Once it runs alone, a probe of four runs with helpers comes after a period that doubles from 16 to
-1,024 runs, or at once when runs alone turn 1.5x slower. No spinning, no dedicated threads, no allocation.
+## D22. Parallel runs use the library's own helper threads and wake them only when they pay [#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay]
 
-**Why.** Waking a parked pool thread takes from a few to a few hundred microseconds and burns about as much CPU, so a
-small pass between server ticks ran no faster with helpers and cost twice the CPU. A 60 Hz tick of one 100,000-row
-pass on a 4-core VM: median pass 123 -> 111 μs, CPU per tick 436 -> 290 μs (serial: 108 μs, 229 μs). BDN:
-ParallelSystems 804-808 -> 746-768 μs, ParallelForEach 294-308 -> 267-271 μs, BattleServer and Runner unchanged.
+**Decision.** A parallel `[ForEach]` and a stage of parallel systems run on the calling thread plus a fixed set of
+helper threads, one set per process, in chunks cut from the rows' measured cost ([D130](#d130-measured-chunks)). A
+helper with nothing to run spins for 100 µs, then parks on an `AutoResetEvent`. Each job and each stage measures its
+runs: helpers stay while a run with them is a fifth faster than its items' summed thread time and not a quarter slower
+than a run alone, which is measured now and then while wide (the first after four runs, then 16 to 1,024 runs apart).
+Running alone, it probes with helpers on the same periods, and at once when runs alone turn 1.5x slower. A pass alone
+walks its chunks in place, so its results keep their bits. No allocation.
+
+**Why.**
+- **A pool thread that starts allocates.** The thread pool adds threads while its own stay busy and retires idle ones,
+  and each new one sets up per-thread state (a tile's buffers, a `Scratch<T>`) on its first run, so a host could not
+  keep zero allocation in steady state. A fixed set is started once and set up at once.
+- **Waking costs a few to a few hundred microseconds** and burns about as much CPU, so a small pass between server
+  ticks runs no faster with helpers and costs more CPU.
+- **Summed thread time is no stand-in for a run alone.** Items contending for a shared line (an interlocked total, a
+  lock, a concurrent queue) took 25 times longer each on 4 threads, so helpers beat that sum while losing to one thread
+  by six times. Those passes went from 4-13x slower than one thread to their serial cost.
 
 **Considered.**
-- A crew of dedicated helper threads that spin about 50 μs after a run: it won only when passes ran back to back
-  (BenchmarkDotNet's loop). In a server tick it lost: median 130 against 135 μs, but p90 170 against 190 μs and CPU
-  per tick 990 against 760 μs.
+- **Spinning 50 µs** left a stage of four 35 µs systems a quarter slower (a helper parked every other tick); 200 µs
+  gained nothing and cost the battle server a few percent.
 - `ThreadPool.UnfairSemaphoreSpinLimit`: closes the back-to-back gap, but it is process-wide and keeps pool threads
   spinning between ticks (49 ms CPU per 16 ms tick), so it stays the application's choice.
+- **A margin in both directions, or none, between wide and alone:** each left a light or a heavy pass stuck running
+  alone, since a probe pays for moving the rows out of the other kind's caches.
 - `Parallel.For` with static delegates as the runner (`ParallelRunnerBenchmark`, the steering pass of
   `ParallelForEachBenchmark`, at a machine load of 10 to 30 on 4 cores): at 1,000 rows the runner took 18 µs at 0 B,
   `Parallel.For` 24 to 42 µs at 1.5 to 1.9 KB; at 10,000 rows they were level within noise; at 100,000 rows
@@ -680,6 +695,9 @@ steps of a doubling stay on the large object heap.
   without bounds checks and it is never moved; the collector scans a pinned array's references like any other. The
   arrays a doubling discards stay on the large object heap, which can still be compacted when asked to
   (`GCSettings.LargeObjectHeapCompactionMode`), so they leave no hole for good.
+- **A resize zeroes only past the copy.** A doubling step or a trim allocates its unmanaged arrays uninitialized and
+  clears only the tail, leaving pages never touched alone: the GC would zero reused memory whole, the copied rows
+  included (a plain clear of the tail made creation from empty 1.08-1.23x slower).
 - **Warm paths are untouched.** A world that is not growing runs the same code; reservations add one comparison.
   Doubling still bounds a table that grows by many small reservations (two batches of 100 and 30 rows: 128, then 256).
 
@@ -1893,8 +1911,7 @@ changes to the voxel server and the core too, and left them out.
 - **Copying presence bits a word at a time** instead of bit by bit: contradictory A/B runs (faster in one, slower in
   the next), so no net win was shown.
 - **A water halo that copies only the edges that changed:** half the copies, but the step's time stayed within noise,
-  and it cost 4 KB more per sleeping chunk to remember the edges. Superseded by the planned push-halo design, where a
-  chunk hands its edges to its neighbors when they change ([roadmap](/en/docs/roadmap#push-halo)).
+  and it cost 4 KB more per sleeping chunk to remember the edges. Push halos for tiles were later built, measured and not kept ([D167](#d167-halo-pull)).
 
 ## D74. Per-thread scratch is a parameter [#d74-scratch]
 
@@ -2109,7 +2126,7 @@ and `new Random()` in a `[ForEach]` method; its fix draws from `EntityRandom` wi
 `DynamicBuffer<T>` (an `Emitted<T>`'s records), on the world's runner: the chunks of parallel `[ForEach]` (about four
 per thread, multiples of 64 between 1,024 and `MaxChunkSize`, or `chunkSize`), the same claiming and helper
 waking, the structure frozen during the call. One job copy per chunk; nothing is merged back. EECS060 and EECS061
-cover the jobs.
+cover the jobs. A plain loop over a list's elements is shorter as a lambda ([D166](#d166-inline-arrays-parallelfor)).
 
 **Why.**
 - **Records need processing after the pass that emitted them.** `ParallelForBenchmark`, 4 cores: a heavy step per
@@ -2259,15 +2276,14 @@ write, and each method's loop is listed:
   them as `int`, so the generator follows each value as low bits plus the interval it lies in, and takes an operation
   only where that proves the narrow lane is the `int` result's: wrapping `+ - * & | ^ ~ <<` (the low bits of the `int`
   result), `Math.Min` / `Max` chains around a sum or difference as `AddSaturate` / `SubtractSaturate`, compares against
-  a constant inside the range (a saturated sum against 255 is not), right shifts and `Abs` of exact values. Masked words
-  of narrow lanes run the method.
+  a constant inside the range (a saturated sum against 255 is not), right shifts and `Abs` of exact values.
 - **Struct values.** A field of `System.Numerics` or Godot `Vector2` / `Vector3` / `Vector4` (or another struct of
   lanes) gives its lanes; `new T(...)` (a record's positional constructor, or one that only sets fields), `with`, the
   vector types' component-wise operators, `Min` / `Max` / `Abs` / `SquareRoot` and struct locals become one statement
   per lane, so the Godot sample's `position = new Position(position.Value + velocity.Value * dt)` is a flat loop.
 - **Cold branches.** A call (or anything else the loop cannot express) under a condition the loop computes sends the
   rows of a vector whose lanes take it to the method, in row order, before any store; the other vectors stay vectors.
-- **Wide components.** On AVX-512, a component the loop does not split (more than 4 lanes, fields of other types) gets
+- **Wide components.** On AVX-512 (and, for heavy math, AVX2; table lookups on ARM64, [D146](#d146-wide-arm64)), a component the loop does not split (more than 4 lanes, fields of other types) gets
   a `Vector512` loop when the method uses only 4-byte lanes of it on word boundaries, the row is at most 16 words, and
   the permutes pay: the 16 rows of a vector are loaded as K whole vectors, a pruned tree of two-source permutes
   (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back.
@@ -2323,9 +2339,11 @@ write, and each method's loop is listed:
   splitting the component gets most of it (263 ns, 30.7 µs) with storage unchanged, so EECS055 says that instead.
 - **Unrolling the loop** by 2 or 4: 37.4 → 33.1 / 34.1 ns at 1,000 rows, 1,018 → 1,037 / 1,076 ns at 10,000, within
   noise at 100,000: no consistent gain, and twice the code.
-- **Left for later:** masked words of parallel methods (a chunk passes whole runs), `Maybe<T>` in parallel methods
-  and of narrow lanes, masked words of narrow lanes and of wide rows (they run the method), `Atan2`, `Asin`, `Pow`
-  and kin (no vector form in .NET 10), `Vector2.Clamp` (the sample clamps each field with `Math.Clamp`).
+- **What came after.** Masked words of parallel methods, narrow lanes and wide rows, and `Maybe<T>` in parallel
+  methods and of narrow lanes, have vector loops. Used lanes of a wide component may also be 8-byte words, and AVX2 has
+  a form, both only for heavy math (a square root, a division, a transcendental): light math there measured 1.01-1.14
+  times its rows, heavy math 0.48-0.85. Math with no vector form runs once per lane in a heavy enough body
+  ([D127](#d127-math-lowerings)). `Vector2.Clamp` is not lowered (the sample clamps each field with `Math.Clamp`).
 
 ## D94. A parallel pass opens the blocks its `Maybe<T>` writes [#d94-optional-writes]
 
@@ -3146,8 +3164,10 @@ public ref struct DyingSystem
   `Destroy()`, for the generator and the analyzer alike. `unit.Set<Dead>()` keeps its EECS033 warning.
 
 **What stays scalar.** These are the reasons EECS055 and EECS056 report. A fixable reason names the fix.
-- **The method takes the component it changes** (as a parameter, a `Maybe<T>` or a `Mut<T>`). The method would see
-  the change at once; the loop applies it after the pass. *Fixable:* change it in a method of its own.
+- **The method takes the component it changes and uses it after the change** (later in the body, or inside the loop
+  that holds the change, or through a `Maybe<T>`). The method would see the change at once; the loop applies it after
+  the pass. A countdown that removes its own component last has its vector loop. *Fixable:* change it last, or in a
+  method of its own.
 - **Two different changes, or a value that differs per row** (`SetH(hp.Value)`). The loop marks one change of one
   value. *Fixable:* write one method per change, or set a tag here and the value in a method over the tag.
 - **Another use of the entity** (`entity.Has<T>()`, `entity.Id.Index`, `Clone()`). *Fixable:* read it as a
@@ -3157,8 +3177,8 @@ public ref struct DyingSystem
 - **A destroy together with an `Emit<T>` or a `Reduce<T>`.** A destroy cascades to children the pass has not reached
   yet. *Fixable:* emit or reduce in a method over a tag.
 - **A unique key** (`Set` or `Enable`). One value would be claimed by every row. Inherent.
-- **`[Consume]`, a `Maybe<T>`, lanes of 1 or 2 bytes, a wide component.** Their words of passing rows run the method
-  itself. Inherent.
+- **`[Consume]`, a `Maybe<T>`, records of 1- or 2-byte lanes, a wide component, a `Lookup<T>`.** Every row must take
+  the vector form to change the rows after the pass. Inherent.
 
 **Why.**
 - **The cost per row was the structural call, not the condition.** A scalar structural pass pays an entity handle, a
@@ -3240,24 +3260,25 @@ cost. The sharing is invisible: every way of writing unshares first.
 **Considered.** Paged blocks (`AsSpan` must stay contiguous); an atomic count everywhere (written clones 2.23 times
 slower); copying at instantiation across threads; sharing component values ([D14](#d14-no-shared-components)).
 
-## D125. Passes that merge per chunk cut 16 chunks; the helpers' spin, the partitioner and the chunk size stay as they were [#d125-scheduler-tuning]
+## D125. Passes that merge per chunk are cut by their rows and bytes; the helpers' spin, the partitioner and the chunk size stay as they were [#d125-scheduler-tuning]
 
-**Decision.** A parallel pass that merges per chunk (a `Reduce<T>`, an `Emit<T>`) and sets no `ChunkSize` cuts its
-rows into 16 chunks of 1,024 to 16,384 rows, from the row count alone; the threads only share them out. Other passes
-keep about four chunks per thread. Four scheduler changes were measured and left out: helpers that spin only while
+**Decision.** A parallel pass that merges per chunk (a `Reduce<T>`, an `Emit<T>`, a merging pair pass) and sets no
+`ChunkSize` cuts its chunks from its rows and the bytes a row reads, never from the threads or a measured time: about 64
+chunks, each at least 32 KB and at least 64 rows, at most `MaxChunkSize`, whole 4,096-row blocks when it stamps. Other
+passes are cut by measured cost ([D130](#d130-measured-chunks)). A pair pass counts the neighbors a row meets, so
+without neighbor lists its cut can differ between AVX-512 and ARM64 machines, never between thread counts or runs.
+Four scheduler changes were measured and left out: helpers that spin only while
 work is near, one spinning helper at a time, an affinity partitioner, and a tuner of the chunk size.
 
 **Why.**
 - **A float reduction gave different bits at different thread counts.** Each chunk's partial result is rounded on
   its own and the chunks are combined in order ([D69](#d69-reductions)), so the result depends on where chunks begin,
   and those followed `MaxDegreeOfParallelism`. A server whose tick sums a float (a mass, a center) got another total
-  on a 2-core and an 8-core machine. 16 is four per thread at four threads, what the old rule cut there; from 262,144
-  rows the chunks reach 16,384 rows and their count grows with the rows, enough for any thread count.
-  `AFloatReductionDoesNotDependOnTheThreads` checks the same bits at 1, 2, 3, 4 and 8 threads, 50 runs each, at
-  5,000, 100,000 and 400,000 rows. BDN, two rounds (base / 16 chunks, load 1.6 to 3.1 on 4 cores):
-  `ReduceBenchmark.MassParallelReduce` 100,000 rows 25.2, 27.1 / 27.0, 26.6 µs, 1,000,000 rows 227, 232 / 237,
-  232 µs; `SumParallelGenerated` 100,000 rows 5.9, 7.2 / 6.5, 6.3 µs; `EmitBenchmark.EmitParallel` 100,000 attackers
-  95.3, 113.1 / 102.6, 106.0 µs. Level, 0 B.
+  on a 2-core and an 8-core machine. A fixed count of 16 chunks with a
+  floor of 1,024 rows made small passes with cheap rows 4-11x slower than the 64-row floor it replaced; the floor in
+  bytes keeps a chunk worth its claim. `AFloatReductionDoesNotDependOnTheThreads` checks the same bits at 1, 2, 3, 4 and
+  8 threads. Screens at 32 KB against the earlier cut were level or better (a parallel emit of 10,000 rows 11.2-11.9
+  against 13.7-14.9 µs), 0 B; 64 KB, and 16 chunks at 32 KB, measured level.
 - **Spinning only while work is near did not pay.** A helper that runs out of work spins up to 100 µs, then parks.
   The variant spun only while a world was inside an update or a parallel pass, or between updates that came back to
   back (a process-wide count of busy worlds and the last idle gap), and otherwise parked at once. Between the ticks
@@ -3391,9 +3412,12 @@ whose results are the scalar method's, bit for bit:
   products, a reciprocal and a square root; a division by any other constant as a multiply by its reciprocal;
   `Log10`, `Tan`, `Sinh`, `Cosh` and `Tanh` of floats through .NET's vector `Log`, `Sin`, `Cos` and `Exp` in double
   precision (`LaneMath`). Without it each is reported with its fix: "set FloatMode = FloatMode.Fast".
-- **Not lowered**: `Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, `Pow` by other exponents, the hyperbolic functions of
-  doubles. .NET 10 has no vector form for them, and the generator writes no polynomial of its own: the reason says
-  so.
+- **`Pow` of floats by any other exponent**, under `FloatMode.Fast`, is `Exp(y * Log(x))` in doubles, within 2 ulps;
+  lanes with `x <= 0`, an infinite argument or NaN run the method.
+- **Math with no vector form** (`Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, hyperbolic functions of doubles, `Pow` by a
+  value, and without `FloatMode.Fast` the transcendentals) calls the scalar function once per lane inside the loop, the
+  same bits, when the rest of the body is at least 8 vector operations per call; a lighter body stays as written, with
+  the reason. `SimdMode.Require` opens it.
 
 **Why.**
 - **Exact by proof, then by test.** Each exact rewrite is checked against the scalar operation over every 32-bit input
@@ -3415,8 +3439,9 @@ whose results are the scalar method's, bit for bit:
   AVX-512 has no 32 x 32 -> high 32 multiply of vectors, so it costs two `vpmuludq` and shuffles per vector against
   one conversion pair and a `vdivpd`, for the same exact result. Not tried; the division already runs at 0.43 of
   the scalar time.
-- **Polynomials for `Atan2`, `Cbrt` or general `Pow`**: our own approximations would be one more thing to prove on
-  every platform; the loop waits for .NET to ship them.
+- **Polynomials of our own for `Atan2`, `Cbrt` or general `Pow`:** one more approximation to prove on every platform.
+  Calling per lane keeps the scalar bits; alone it lost (`Atan2` only, at 100,000 rows: 3,701 against 3,235 µs), hence
+  the gate (a heavy body with `Atan2`: 4,163 against 5,305 µs; `Sin` without `Fast`: 1,340 against 1,639 µs).
 
 ## D128. Parallel work's queue and pools take a spin gate; allocation tests measure once no background collection runs [#d128-spin-gates-and-settled-measurements]
 
@@ -3447,6 +3472,11 @@ collection, which waits for a background one that is still running.
   for the first time, the next thread to wait allocates in steady state. The sections are a few instructions, so a
   thread that finds the gate held is better off spinning and yielding than blocking.
 
+- **From .NET 11 a `ManualResetEventSlim` waits on a `Lock` too**: a wake that found a helper inside its wait created
+  that lock's event on the posting thread (120 B). The helpers park on an `AutoResetEvent` instead (on .NET 11, 2 of
+  1.05M wakes allocated before, 0 of 2.8M after).
+- **The tests warm up first.** A steady-state check runs the step until it stops allocating, then measures.
+
 **Numbers.** BenchmarkDotNet, the base (`Lock`) and the spin gate interleaved on the same machine, all 0 B:
 - `ParallelForEachBenchmark.Tick` (100k, parallel), 8 rounds: 537 µs on the base, 531 µs with the gate (one base
   round reported 1 B per operation, a `Lock`'s wait event spread over its iterations).
@@ -3468,8 +3498,8 @@ collection, which waits for a background one that is still running.
 ## D129. `[IndexKey]` is `[LookupKey]` [#d129-lookup-key]
 
 **Decision.** The attribute that declares the key a world indexes a component by is `[LookupKey]` (it was
-`[IndexKey]`); `[UniqueKey]` keeps its name. No alias is kept: `[IndexKey]` no longer compiles (CS0246, CS0234 when
-qualified), and a code fix renames it to `[LookupKey]`, the `Attribute` suffix and the qualification kept. The
+`[IndexKey]`); `[UniqueKey]` keeps its name. `[IndexKey]` was never in a release, so there is no alias,
+code fix or migration entry. The
 generated members (`world.XIndex`, `IIndexed<TKey>.Key`) and the index types do not change.
 
 **Why.**
@@ -3484,8 +3514,7 @@ generated members (`world.XIndex`, `IIndexed<TKey>.Key`) and the index types do 
 - **`[Key]` back** (D100 renamed it to `[IndexKey]`): read like any key, a record's primary key included.
 - **`[MultiKey]` / `[GroupKey]`:** "multi" names how many entities share a key, not what the key does; "group" is
   taken by `[Group]` and `GroupBy` (tables split by a value).
-- **An `[Obsolete]` alias:** pre-1.0, as in D54, D64 and D100: the compiler finds every use and the code fix
-  rewrites it.
+- **An `[Obsolete]` alias:** there is no released use to keep compiling.
 
 ## D130. Parallel passes cut chunks by the rows' measured cost; `ChunkSize` only overrides it [#d130-measured-chunks]
 
@@ -3495,7 +3524,7 @@ from the runs it already times to choose between helpers and the caller alone, a
 runs as one chunk; the first timed run is dropped (cold). From it: four chunks per thread, unless that makes chunks
 longer than 25 µs (heavy rows: chunks of 25 µs, at most 64 per thread) or shorter than 5 µs (a short pass: chunks of
 5 µs, one on the caller when the whole pass is shorter), a multiple of 64 rows. Before the first measurement the
-count rule decides (four per thread, 1,024 to 16,384 rows). A pass that merges per chunk keeps 16 chunks by count
+count rule decides (four per thread, 1,024 to 16,384 rows). A pass that merges per chunk is cut from its rows and bytes
 ([D125](#d125-scheduler-tuning)): its chunk boundaries must not follow timing. `ChunkSize` stays as an override; a
 stamping pass whose measured chunks are under 4,096 rows opens its blocks, as `ChunkSize` does
 ([D67](#d67-chunk-rows)).
@@ -3552,6 +3581,9 @@ its rows run the method, before any gather, and so do the next 3, then 15, then 
 per lookup and run, reset by a vector that resolves), in one call of a row loop out of the vector loop (`__Rows`) per
 span. Fields are lanes of 4 bytes (float, int, uint); the loop gathers only in loops of 4-byte lanes, and needs AVX2
 (`LookupLanes.IsAccelerated`), without which every row runs the method.
+
+**`Require` also opens the wide forms** (512, 256 and 128 bits) past their cost gates, within the inliner's locals
+([D135](#d135-inlined-locals)).
 
 **ARM64.** .NET 10 has no gather in AdvSimd (NEON); `Sve` has gathers, experimental in .NET 10, on SVE hardware
 only, and not measured here. So `LookupLanes.IsAccelerated` is false there and a method reading other entities runs row by
@@ -3810,6 +3842,9 @@ moved about 13% between sessions). Base is the commit before the copy fix ([D126
   destructive permutes need a copy anyway; nothing to win.
 - **The masked AVX-512 tail** (retried here once every job fits): slower, see [D126](#d126-loop-shape).
 
+**Wide components count their loop's locals too.** The gathers reuse names and share temporaries to stay at 32; a
+loop that would pass it drops its 512-bit form (the 128-bit one stays) or, with none, reports why.
+
 **ARM64.** The split is per width, so the `Vector128` / `Vector<T>` loop ARM64 runs is split and checked the same way
 (the tests run with `DOTNET_EnableAVX=0` too). The forms that need x86 permutes still run scalar there: components of
 several fields stored interleaved (`Interleaved.IsAccelerated` needs AVX2 or AVX-512), `Lookup<T>` gathers (AVX2), and
@@ -3973,6 +4008,9 @@ the same names (`Components/`, `Entities/`, `Grids/`, `Indexes/`, `Lookups/`, `O
 `tools/perf/` (the benchmark scripts and their projects) and `tools/docs/` (ApiDocs, DocCheck), and the plans in
 `docs/plans/` as `designs/` (the design plans), `owner/` (the owner's own steps) and, at the root, the backlog, the
 docs to-dos and the owner's ledger.
+
+The guide pages follow the same idea, as real folders with 301 redirects from the old URLs: `basics/`, `changes/`,
+`data/`, `saves/`, `performance/`, `production/` and `help/`, so a page's place in the sidebar is its URL.
 
 **Why.**
 - **A feature's files sit together under the name its guide page uses**: `Tile.cs`, `TileSteps.cs`, `Cell.cs`, the
