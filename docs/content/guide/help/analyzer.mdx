@@ -5,136 +5,234 @@ description: Every EasyEcs analyzer rule, EECS002 to EECS138, with its severity,
 icon: ShieldCheck
 ---
 
-The EasyEcs analyzer ships in the package next to the source generator, so code that breaks the
-[ECS principles](/en/docs/ecs-principles) does not build. The correctness rules (EECS002 to EECS024, EECS035 and
-EECS036) are errors except two warnings for code that works but costs (EECS017, EECS020). The generator skips invalid input and the
-analyzer reports it, so "not generated" always means "reported". The performance rules (EECS025 to EECS034, EECS039, EECS046, EECS052, EECS053) find code
-that works and does more than it needs, and the severity says what kind
-([D29](/en/docs/decisions#d29-performance-rules-only-where-the-cost-is-measured-and-the-fix-does-the-same)): a warning
-means the code costs (EECS025 to EECS032, EECS046, EECS052, EECS053), a suggestion (Info) means the same cost written shorter (EECS033, EECS039), and an
-error means code that cannot work (EECS034, a world update inside a system). The usage rules (EECS037, EECS038 and
-EECS040 to EECS045, EECS047 to EECS051) find calls and declarations that compile but do not do what they say: an error where the runtime
-throws or the code cannot work, a warning where a write is lost or a ref can point at the wrong row. The vector-loop
-rules say why a method runs one row at a time (EECS055, a suggestion) and fail the build when a method that must
-vectorize does not (EECS056); EECS057 keeps a [reduction](/en/docs/guide/performance/threading#reductions) the only write of its
-singleton, EECS058 keeps a `Scratch<T>`'s memory out of the world, and EECS059 keeps a `Lookup<T>` (or a tile) off
-what its pass writes; the thread rules (EECS060, EECS061) find writes that code on several threads races on or loses; the part
-rules (EECS062 to EECS069) check the types whose members the generator writes from attributes (`[Sum]`, `[LookupKey]`,
-`[Group]`) and the setup attributes, and suggest the attributes for a reduction or a key written by hand; EECS070 keeps the records of an `Emit<T>` in row order, and EECS071 finds random numbers a run cannot repeat; the tile rules (EECS072, EECS073) reject a grid tile whose halo does not fit and two tiles that would share a texture. The system rules (EECS074 to EECS077) keep a system a `ref struct` of static members with valid hooks, and reject a type that is no system where a system is named. The declaration rules (EECS080 to EECS085) suggest the attribute
-that writes what code does by hand (a one-entity job, a pass that destroys what it visits) and reject one that cannot
-apply. The parameter rules (EECS086 to EECS089) point code that keeps a method on one thread to the parameter that does
-the same work per chunk: a singleton accumulated row by row to `Reduce<T>`, other entities read through the `World` to
-`Lookup<T>`, records appended to a singleton's list to `Emit<T>`, and a random stream drawn twice to a stream of its
-own. Where a rule has one mechanical answer, the IDE offers it as a code fix (EasyEcs.CodeFixes, in the
-same package), and only when the result compiles.
+The EasyEcs analyzer comes in the NuGet package next to the source generator. It reads your code while you type and while
+you build, and reports code that breaks the [ECS principles](/en/docs/ecs-principles), code that compiles but does not do
+what it says, and code that costs more than it needs. Every id starts with `EECS`.
 
 ## When to read it [#when-to-use-it]
 
 <Callout type="idea" title="Read it for">
-  A build error or warning whose id starts with `EECS`: jump to its section from the table below. Each section says
-  what the rule protects, the code it rejects, the fix and whether the IDE can apply it.
+  A build error or warning whose id starts with `EECS`: jump to its section from the [index](#rules). Each section says
+  what the rule reports, why it matters, the code it rejects, the code to write instead and whether the IDE can change it
+  for you.
 </Callout>
+
+## Reading a diagnostic [#reading]
+
+A diagnostic has four parts: the severity, the id, a message that names your type or method, and the place in your code.
+
+```text
+Movement.cs(12,21): error EECS007: System 'MoveSystem' must not hold mutable state ...
+```
+
+- **Severity.** An **error** stops the build: the code cannot work, or the generator skipped the method or type the
+  message names. A **warning** builds, but loses a write, can fail at run time or costs time and memory. **Info** is a
+  suggestion that shows in the IDE and not in the build output.
+- **Help link.** The id in the IDE's error list links to its section on this page. You can also jump there from the
+  [index](#rules).
+- **Code fix.** Where a rule has one mechanical answer, put the cursor on the underlined code and open the IDE's quick-fix
+  menu (the light bulb). The fix is offered only when the result compiles.
+- **Full build.** A few rules look at the whole project (for example, whether any code writes a field), so they appear
+  after a build and not while you type.
+
+To change a severity, add a line to `.editorconfig` at the root of your project. The values are `none`, `silent`,
+`suggestion`, `warning` and `error`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.EECS055.severity = warning   # list every method without a vector loop
+dotnet_diagnostic.EECS033.severity = none      # turn a rule off
+```
 
 <Callout type="warn" title="Do not">
-  Suppress an `EECS` error with `#pragma`: the generator skipped the method or type the rule names, so the code it
-  needs does not exist. The warnings can be suppressed, at the cost they describe; a suggestion (Info) shows in the
-  IDE only, and `dotnet_diagnostic.EECS033.severity = warning` in `.editorconfig` raises one for a whole project. A
-  usage error (EECS040 to EECS045, EECS048 to EECS051) names a call the runtime refuses: a `#pragma` only belongs around a test of that
-  refusal.
+  Suppress an `EECS` error with `#pragma`: the generator skipped the method or type the rule names, so the code it needs
+  does not exist. A warning can be suppressed, at the cost it describes.
 </Callout>
 
-One mistake gets one diagnostic: where two rules see the same code, the one whose fix removes the other's case reports
-it. A copy changed and dropped is EECS038, not also EECS025 or EECS015; a method its filters never run is EECS016 or
-EECS049, not also a cost of its parameters; an instance hook of a system is EECS075, not also EECS076
-([D60](/en/docs/decisions#d60-one-diagnostic-per-mistake)).
+One mistake gets one diagnostic: where two rules see the same code, the one whose fix resolves the other's case reports
+it ([D60](/en/docs/decisions#d60-one-diagnostic-per-mistake)).
 
 ## All rules [#rules]
 
+Find the group that matches what you were writing. No rule has the ids EECS001, EECS018, EECS029, EECS078, EECS079,
+EECS082 or EECS110 to EECS114.
+
+### Declaring components and world setup [#rules-components]
+
 | Id | Severity | Rule | Code fix |
 | --- | --- | --- | --- |
-| [EECS002](#eecs002) | Error | Invalid `[ForEach]` parameter | `in` / `ref` for a component taken by value |
-| [EECS003](#eecs003) | Error | A `[ForEach]` method takes 1 to 9 components, or none with a `[With<T>]` or `[Changed<T>]` | |
-| [EECS004](#eecs004) | Error | A system's `[ForEach]` method is not generic | |
-| [EECS005](#eecs005) | Error | A `[ForEach]` method outside a system is static | Make it static |
-| [EECS006](#eecs006) | Error | Components and singletons are structs | Make it a struct |
-| [EECS007](#eecs007) | Warning | A system keeps no state in a static field | `readonly` for a field set only by its initializer |
-| [EECS008](#eecs008) | Error | Systems do not reference systems | |
-| [EECS009](#eecs009) | Error | A batch `[ForEach]` method takes only spans, singletons and an `EntitySpan` | |
-| [EECS010](#eecs010) | Error | A `[ForEach(Parallel = true)]` method can run on several threads | Run it on one thread; make it static |
-| [EECS011](#eecs011) | Error | A `[ForEach]` method does not change what a read-only parameter holds | Take it by `ref` |
-| [EECS012](#eecs012) | Error | A `DynamicBuffer<T>` is never copied | `in`, or `ref` with the callers |
-| [EECS013](#eecs013) | Error | A `[ForEach]` method that takes no `Entity` or `World` changes no structure | |
-| [EECS014](#eecs014) | Error | Structural changes stay on the world's owner thread | |
-| [EECS015](#eecs015) | Error | An indexed component is written with `Set` | `Read<T>()`, `ref readonly`, `in`, `ReadOnlySpan<T>` |
-| [EECS016](#eecs016) | Error | A `[Removed<T>]` method does not require `T` | |
-| [EECS017](#eecs017) | Warning | Components store an `EntityId`, not an `Entity` | `EntityId` for a field |
-| [EECS019](#eecs019) | Error | Systems are not ordered in a cycle | |
-| [EECS020](#eecs020) | Warning | Systems are ordered within their group | |
-| [EECS021](#eecs021) | Error | A generated entry point does not collide with a method | |
-| [EECS022](#eecs022) | Error | The generated code can name a `[ForEach]` method's types | Make it internal |
-| [EECS023](#eecs023) | Error | Filters go on `[ForEach]` methods and system groups | Remove the filter |
-| [EECS024](#eecs024) | Error | `[ForEach]` is not on a local function | |
-| [EECS025](#eecs025) | Warning | A write access only reads | `in`, `ReadOnlySpan<T>`, `Read<T>()`, `in T` for a `Mut<T>` |
-| [EECS026](#eecs026) | Warning | A `[ForEach]` or `[EntityMethod]` method uses its parameters | `[With<T>]`, or remove the parameter |
-| [EECS027](#eecs027) | Warning | A `[ForEach]` method takes what it looks up on every row | Take the lookup as a parameter |
-| [EECS028](#eecs028) | Warning | Code that runs every update does not allocate | |
-| [EECS030](#eecs030) | Warning | A structural change over a query is one bulk call | The bulk call |
-| [EECS031](#eecs031) | Warning | Entities created in a counted loop are created together, or reserved | `CreateEntities`, `Reserve` |
-| [EECS032](#eecs032) | Warning | The world counts and filters | `Any`, `Count` |
-| [EECS033](#eecs033) | Info | A generated member says it shorter | The generated member |
-| [EECS034](#eecs034) | Error | A system does not run a world update | |
-| [EECS035](#eecs035) | Error | `[ForEach(Slices = N)]` is 1 or more, and not on a change filter | |
-| [EECS036](#eecs036) | Error | A component is indexed by its one key | |
-| [EECS037](#eecs037) | Warning | A job's `WriteMask` names what `Execute` writes | The `WriteMask` it needs |
-| [EECS038](#eecs038) | Warning | A changed copy of a component is not dropped | `ref var` |
-| [EECS039](#eecs039) | Info | A `Mut<T>` is of a tracked component | `ref T` |
-| [EECS040](#eecs040) | Error | `SetIfChanged` can compare its type | |
-| [EECS041](#eecs041) | Error | A pass does not run the calls it refuses | |
-| [EECS042](#eecs042) | Error | An indexed component is not changed while its index is walked | |
-| [EECS043](#eecs043) | Error | A record struct key does not print itself | `[LookupKey]` on the type, or `Key` implemented explicitly |
-| [EECS044](#eecs044) | Error | A sliced filter goes to passes only | |
-| [EECS045](#eecs045) | Error | `Retired` and `Disabled<T>` are the world's to write | |
-| [EECS046](#eecs046) | Warning | A loop that only reads tracked components uses `Read` | `Read<T1..Tn>` |
-| [EECS047](#eecs047) | Warning | A ref is not used after a structural change | |
-| [EECS048](#eecs048) | Error | Cleanup components and `ChildOf` are not disabled | |
-| [EECS049](#eecs049) | Error | A `[ForEach]` method's filters can match | |
-| [EECS050](#eecs050) | Error | A filter names one `InGroup` group | |
-| [EECS051](#eecs051) | Error | A world does not update during a pass | |
-| [EECS052](#eecs052) | Warning | A component of a new entity is given to its creation | Create it with the component |
-| [EECS053](#eecs053) | Warning | A tracked component written on some rows only is a `Mut<T>` | `Mut<T>` |
-| [EECS054](#eecs054) | Error | `ChunkSize` is 0 or more, on a parallel method | Remove `ChunkSize` |
-| [EECS055](#eecs055) | Info | A `[ForEach]` method over numbers gets a vector loop | |
-| [EECS056](#eecs056) | Error | `SimdMode = SimdMode.Require` on a method that qualifies | |
-| [EECS057](#eecs057) | Error | One write of a reduced singleton per pass | |
-| [EECS058](#eecs058) | Error | What a `Scratch<T>` holds is not stored into the world | |
-| [EECS059](#eecs059) | Error | A `Lookup<T>` reads a component the pass does not write | |
-| [EECS060](#eecs060) | Warning | Code on several threads writes no shared memory | |
-| [EECS061](#eecs061) | Warning | A parallel job's fields are not read after the pass | `ForEach` / `ForEachEntity` / `ForEachBatch` |
-| [EECS062](#eecs062) | Error | A type with generated members is partial | Make it partial |
-| [EECS063](#eecs063) | Error | A reduction declared by attributes writes no `Identity` or `Combine` | |
-| [EECS064](#eecs064) | Error | The reduction attributes combine every field | |
-| [EECS065](#eecs065) | Info | A field-wise reduction is declared by attributes | Declare it with attributes |
-| [EECS066](#eecs066) | Warning | A reduction's `Identity` is the identity of its `Combine` | The right `Identity`, or the attributes |
-| [EECS067](#eecs067) | Info | A key or group that returns a member is declared by `[LookupKey]` / `[Group]` | `[LookupKey]` / `[UniqueKey]` / `[Group]` |
-| [EECS068](#eecs068) | Error | A setup attribute goes on a type it fits | |
-| [EECS069](#eecs069) | Warning / Info | A saved managed type has a Nino formatter | `[NinoType]` / `[NotSaved]` |
-| [EECS070](#eecs070) | Error | A pass neither reads its own records nor emits one kind twice | |
-| [EECS071](#eecs071) | Warning | `[ForEach]` methods draw repeatable random numbers, from no `System.Random` | `EntityRandom` |
-| [EECS072](#eecs072) | Error | A tile's shape fits its halo | |
-| [EECS073](#eecs073) | Error | A method takes one tile per cell type and grid | |
-| [EECS074](#eecs074) | Error | `[EcsSystem]` goes on a `ref struct` | Make it a ref struct |
-| [EECS075](#eecs075) | Error | A system has static members only | Make it static |
-| [EECS076](#eecs076) | Error | A hook is a static void method taking the `World`, the `SystemHandle`, both or neither | |
-| [EECS077](#eecs077) | Error | A system API is given a system type | |
-| [EECS080](#eecs080) | Info | A one-entity job is an `[EntityMethod]` method | Write it as an `[EntityMethod]` method |
-| [EECS081](#eecs081) | Error | An `[EntityMethod]` method is static and takes what one entity has | Make it static |
-| [EECS083](#eecs083) | Error | `[UpdateInterval]`: an interval of 1 or more, a phase 0 to n - 1, on a system | |
-| [EECS084](#eecs084) | Info | A `[ForEach]` method that destroys every entity it visits is `[Consume]` | `[Consume]` |
-| [EECS085](#eecs085) | Error | `[Consume]` goes with `[ForEach]`, without `Slices` | |
-| [EECS086](#eecs086) | Warning | A singleton reset each update and accumulated row by row is a `Reduce<T>` | |
-| [EECS087](#eecs087) | Warning | Other entities' components are read through a `Lookup<T>`, not the `World` | |
-| [EECS088](#eecs088) | Warning | Each `EntityRandom` draw of a row has a stream of its own | The next free stream |
-| [EECS089](#eecs089) | Info | Records appended row by row go through an `Emit<T>` | |
+| [EECS006](#eecs006) | Error | ECS data must be a struct | yes |
+| [EECS012](#eecs012) | Error | `DynamicBuffer<T>` held by value | yes |
+| [EECS017](#eecs017) | Warning | A component stores an `Entity` handle | yes |
+| [EECS036](#eecs036) | Error | A component that cannot be indexed by its key | — |
+| [EECS043](#eecs043) | Error | A record struct key that prints itself | yes |
+| [EECS048](#eecs048) | Error | A component that cannot be disabled | — |
+| [EECS062](#eecs062) | Error | A type with generated members that is not partial | yes |
+| [EECS063](#eecs063) | Error | A reduction declared by attributes that writes its own members | — |
+| [EECS064](#eecs064) | Error | A field that the reduction attributes cannot combine | — |
+| [EECS065](#eecs065) | Warning | A hand-written reduction that the attributes can declare | yes |
+| [EECS066](#eecs066) | Warning | A reduction whose `Identity` is not the identity of its `Combine` | yes |
+| [EECS067](#eecs067) | Warning | An index key or a group that an attribute can declare | yes |
+| [EECS068](#eecs068) | Error | A world setup attribute on a type it does not fit | — |
+| [EECS069](#eecs069) | Warning / Info | A managed component or singleton without a Nino formatter | yes |
+| [EECS091](#eecs091) | Warning | A wide component whose frequent passes read only a few of its fields | yes |
+| [EECS102](#eecs102) | Error | An invalid `[Prefab]` | — |
+| [EECS104](#eecs104) | Error | An order `[OrderBy]` cannot keep | — |
+| [EECS124](#eecs124) | Error | A tile the generator cannot complete | — |
+| [EECS125](#eecs125) | Info | A tile member the generator writes | yes |
+| [EECS126](#eecs126) | Error | A direct-mapped window the generator cannot write | — |
+| [EECS127](#eecs127) | Info | A direct-mapped window written by hand | yes |
+| [EECS130](#eecs130) | Warning | A component that stores an entity's index | — |
+
+### Writing `[ForEach]` and `[EntityMethod]` methods [#rules-foreach]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS002](#eecs002) | Error | Invalid `[ForEach]` parameter | yes |
+| [EECS003](#eecs003) | Error | Invalid component count | — |
+| [EECS004](#eecs004) | Error | Generic `[ForEach]` method in a system | — |
+| [EECS005](#eecs005) | Error | Instance `[ForEach]` method outside a system | yes |
+| [EECS009](#eecs009) | Error | Batch `[ForEach]` mixes spans and per-entity parameters | — |
+| [EECS011](#eecs011) | Error | Write through a read-only parameter | yes |
+| [EECS016](#eecs016) | Error | `[Removed<T>]` method that requires `T` | — |
+| [EECS021](#eecs021) | Error | A `[ForEach]` entry point has the signature of another method | — |
+| [EECS022](#eecs022) | Error | A type out of reach of the generated code | yes |
+| [EECS023](#eecs023) | Error | A filter on a struct that is no system group | yes |
+| [EECS024](#eecs024) | Error | `[ForEach]` on a local function | yes |
+| [EECS025](#eecs025) | Warning | A write access that only reads | yes |
+| [EECS026](#eecs026) | Warning | A `[ForEach]` parameter the method does not use | yes |
+| [EECS027](#eecs027) | Warning | A lookup per row that a parameter makes once | yes |
+| [EECS028](#eecs028) | Warning | An allocation in code that runs every update | — |
+| [EECS035](#eecs035) | Error | Invalid `[ForEach(Slices = N)]` | yes |
+| [EECS049](#eecs049) | Error | Filters no entity passes | — |
+| [EECS050](#eecs050) | Error | A second group in one filter | — |
+| [EECS054](#eecs054) | Error | Invalid `[ForEach(ChunkSize = N)]` | yes |
+| [EECS071](#eecs071) | Warning | Random numbers a `[ForEach]` method cannot repeat | yes |
+| [EECS081](#eecs081) | Error | An `[EntityMethod]` method that cannot run on one entity | yes |
+| [EECS084](#eecs084) | Warning | A `[ForEach]` method that destroys every entity it visits | yes |
+| [EECS085](#eecs085) | Error | A `[Consume]` that cannot apply | — |
+| [EECS088](#eecs088) | Warning | Two `EntityRandom` draws of one stream | yes |
+| [EECS118](#eecs118) | Error | An invalid `[ForEach(MaxRows = N)]` | yes |
+| [EECS119](#eecs119) | Warning | Rows collected and run by hand | yes |
+| [EECS122](#eecs122) | Warning | A generated entry point whose namespace is not imported | yes |
+
+### Writing systems [#rules-systems]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS007](#eecs007) | Warning | A system keeps state in a static field | yes |
+| [EECS008](#eecs008) | Error | Systems must not reference systems | — |
+| [EECS019](#eecs019) | Error | Systems ordered in a cycle | — |
+| [EECS020](#eecs020) | Warning | A system ordered against another group | — |
+| [EECS034](#eecs034) | Error | A system runs a world update | — |
+| [EECS051](#eecs051) | Error | A world update during a pass | — |
+| [EECS074](#eecs074) | Error | `[EcsSystem]` on a type that is no ref struct | yes |
+| [EECS075](#eecs075) | Error | A system with an instance member | yes |
+| [EECS076](#eecs076) | Error | An invalid system hook | — |
+| [EECS077](#eecs077) | Error | A type that is no system where a system is named | — |
+| [EECS083](#eecs083) | Error | An `[UpdateInterval]` that cannot apply | — |
+| [EECS090](#eecs090) | Warning | A method named almost like a system hook | yes |
+
+### Changing entities and components [#rules-changes]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS013](#eecs013) | Error | Structural change in a `[ForEach]` method that promises none | — |
+| [EECS014](#eecs014) | Error | Structural change on another thread | — |
+| [EECS015](#eecs015) | Error | Indexed component written through a ref | yes |
+| [EECS030](#eecs030) | Warning | A structural change entity by entity over a query | yes |
+| [EECS031](#eecs031) | Warning | Entities created one by one in a counted loop | yes |
+| [EECS032](#eecs032) | Warning | Query work the world does in one call | yes |
+| [EECS033](#eecs033) | Warning | A generic call with a generated member of the same meaning | yes |
+| [EECS037](#eecs037) | Warning | A job's `WriteMask` does not match what `Execute` writes | yes |
+| [EECS038](#eecs038) | Warning | A changed copy of a component is dropped | yes |
+| [EECS039](#eecs039) | Warning | A `Mut<T>` of a component that is not tracked | yes |
+| [EECS040](#eecs040) | Error | `SetIfChanged` on a type it cannot compare | — |
+| [EECS041](#eecs041) | Error | A call a pass refuses | — |
+| [EECS042](#eecs042) | Error | An indexed component changed while its index is walked | — |
+| [EECS044](#eecs044) | Error | A sliced filter where every row is needed | — |
+| [EECS045](#eecs045) | Error | A tag the world keeps, written by hand | — |
+| [EECS046](#eecs046) | Warning | A query loop that only reads tracked components | yes |
+| [EECS047](#eecs047) | Warning | A ref used after a structural change | — |
+| [EECS052](#eecs052) | Warning | A component added right after the entity is created | yes |
+| [EECS053](#eecs053) | Warning | A tracked component written by `ref` on only some rows | yes |
+| [EECS080](#eecs080) | Warning | A one-entity job written by hand | yes |
+| [EECS129](#eecs129) | Error / Warning | `AddSingleton` of a singleton the world already has | yes |
+
+### Parallel work, reductions and records [#rules-parallel]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS010](#eecs010) | Error | `[ForEach(Parallel = true)]` cannot run on several threads | yes |
+| [EECS057](#eecs057) | Error | A reduction whose result another write replaces | — |
+| [EECS058](#eecs058) | Error | Scratch memory stored into the world | — |
+| [EECS059](#eecs059) | Error | A lookup of a component the pass writes | — |
+| [EECS060](#eecs060) | Warning | Code running on several threads writes shared memory | — |
+| [EECS061](#eecs061) | Warning | A parallel job's field read after the pass | yes |
+| [EECS070](#eecs070) | Error | Records read or reordered by the pass that emits them | — |
+| [EECS086](#eecs086) | Warning | A singleton accumulated row by row | yes |
+| [EECS087](#eecs087) | Warning | Other entities' components read through the `World` | — |
+| [EECS089](#eecs089) | Warning | Records appended to a singleton's list row by row | — |
+| [EECS092](#eecs092) | Warning | Records emitted and never cleared | — |
+| [EECS108](#eecs108) | Error | An invalid `[Drain]` method | — |
+| [EECS109](#eecs109) | Warning / Info | The records of `Emitted<T>` walked and cleared by hand | yes |
+| [EECS128](#eecs128) | Warning | A `Reduce<T>`'s partial result read as the total | — |
+| [EECS131](#eecs131) | Warning | `Scratch<T>` memory added to and never cleared | yes |
+| [EECS132](#eecs132) | Error | A `Lookup<T>` searched by key in a method of another type | — |
+
+### Neighbor pairs [#rules-pairs]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS105](#eecs105) | Error | A pair method that cannot run per pair | — |
+| [EECS106](#eecs106) | Warning | A pair method without a cutoff test the generator can read | — |
+| [EECS107](#eecs107) | Warning / Info | A neighbor search written by hand | yes |
+
+### Vector loops and lambdas [#rules-vectors]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS055](#eecs055) | Warning / Info | A `[ForEach]` method that runs one row at a time | yes |
+| [EECS056](#eecs056) | Error | A required vector loop that the method does not qualify for | — |
+| [EECS093](#eecs093) | Info | Two passes over the same rows that do not share one walk | — |
+| [EECS094](#eecs094) | Error | A method with `FusionMode.Require` that does not share a walk | — |
+| [EECS095](#eecs095) | Error | A lambda pass the generator cannot compile | yes |
+| [EECS096](#eecs096) | Warning | A lambda pass that runs through its delegate | yes |
+| [EECS097](#eecs097) | Info | A lambda pass that runs one row at a time | — |
+| [EECS103](#eecs103) | Warning | A vector loop written by hand that the generator writes for you | yes |
+| [EECS133](#eecs133) | Warning | An `IForSpan` job that is one loop over its elements | yes |
+
+### Grid tiles [#rules-tiles]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS072](#eecs072) | Error | An invalid tile shape | — |
+| [EECS073](#eecs073) | Error | Two tiles of the same cells and grid | — |
+| [EECS115](#eecs115) | Error | A tile step the generator cannot write | — |
+| [EECS116](#eecs116) | Warning | A tile's step and its commit written by hand | — |
+| [EECS117](#eecs117) | Info | A relaxation that moves one cell per pass | yes |
+| [EECS120](#eecs120) | Info | A tile load checked on every call | — |
+| [EECS121](#eecs121) | Warning | A tile's cells overwritten by a buffer no method writes | — |
+| [EECS123](#eecs123) | Warning | A cell method's layers that cannot bound its pass | — |
+
+### Views [#rules-views]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS098](#eecs098) | Error | An invalid `[View]` | — |
+| [EECS099](#eecs099) | Error | A component a method reaches twice | — |
+| [EECS100](#eecs100) | Warning | A view member that reaches beyond its entity | — |
+| [EECS101](#eecs101) | Warning | A view built by hand | yes |
+
+### Native exports (C, Rust, Go, Node) [#rules-native]
+
+| Id | Severity | Rule | Code fix |
+| --- | --- | --- | --- |
+| [EECS134](#eecs134) | Error | An `[ExportWorld]` method the exports cannot call | yes |
+| [EECS135](#eecs135) | Error | Two `[ExportWorld]` methods in one assembly | — |
+| [EECS136](#eecs136) | Error | An export the C functions cannot carry | — |
+| [EECS137](#eecs137) | Error | Two exports with one C name | — |
+| [EECS138](#eecs138) | Warning | Exports without an `[ExportWorld]` method | — |
 
 ## EECS002 [#eecs002]
 
@@ -146,6 +244,8 @@ component), a `Mut<T>`, a `ref Reduce<T>` ([reductions](/en/docs/guide/performan
 partial result would be a copy), a [`Scratch<T>`](/en/docs/guide/performance/threading#scratch), a
 [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) of a component, an `Entity`, or the `World`. A `[ForEach]` method [outside a system](/en/docs/guide/basics/systems#foreach-outside-systems) may also take
 values of any other type: its generated entry point takes them from the caller.
+
+A `ref Reduce<T>` takes a singleton `T`; only a [cell method](/en/docs/guide/performance/grids) may also reduce a component of its tile.
 
 ```csharp doccheck=expect-EECS002
 [EcsSystem]
@@ -837,7 +937,7 @@ public struct Armor : IComponent, IClamped { public int Value { get; set; } }
 
 ## EECS024 [#eecs024]
 
-**`[ForEach]` on a local function.** Error. No code fix.
+**`[ForEach]` on a local function.** Error. Code fix: moves a local function that captures nothing into the type, as a `static` method.
 
 The generator writes a job for each `[ForEach]` method and calls it from outside its type; a local function has no
 name outside its method.
@@ -882,6 +982,10 @@ systems visit rows nobody changed. `entity.Get<T>()` and the generated `entity.W
 The rule looks at every use: an assignment, `++`, a `ref` or `out` argument, a method that is not `readonly`, a `ref`
 local or a `this ref` extension (`DynamicBuffer<T>.Add`) is a write, and keeps the access. A `Mut<T>` parameter used
 only through `.Value` reads, and is reported the same way.
+
+The rule covers the parameters of a [lambda pass](/en/docs/guide/basics/systems) as it covers a method's. A `ref` field
+of a [view](/en/docs/guide/data/views) that no code of the project writes through is reported once, on the field (the fix
+makes it `ref readonly`); this one appears after a full build.
 
 ```csharp
 public record struct Armor(int Value) : IComponent, ITracked;
@@ -1090,6 +1194,10 @@ in an inner loop, and loops in a system (a running world reuses its rows). `Inst
 `Instantiate(prefab, in c1..cn)` with the same values in such a loop are reported too; the fix is the batch form,
 `Instantiate(prefab, entities, in c1..cn)`.
 
+Nested counted loops are reported once, on the outermost loop that always runs the inner one with fixed bounds and
+destroys nothing; the reservation is then the product, `Reserve(outer * inner)`. A constant product under 4,096 is not
+reported.
+
 ```csharp doccheck=expect-EECS031
 var wave = new Entity[50_000];
 for (int i = 0; i < wave.Length; i++)
@@ -1105,6 +1213,37 @@ world.CreateEntities(spawned, new Position(0, 0), new Health(100));
 world.Reserve<Position, Health>(spawned.Length);
 for (int i = 0; i < spawned.Length; i++)
     world.CreateEntity(new Position(i, 0), new Health(100));
+```
+
+Nested loops, before and after:
+
+```csharp doccheck=alone,expect-EECS031
+public record struct Tile(int X, int Y) : IComponent;
+
+public static class Map
+{
+    public static void Fill(World world, int width, int height)
+    {
+        for (int x = 0; x < width; x++)
+            for (int y = 0; y < height; y++)
+                world.CreateEntity(new Tile(x, y));
+    }
+}
+```
+
+```csharp doccheck=alone
+public record struct Tile(int X, int Y) : IComponent;
+
+public static class Map
+{
+    public static void Fill(World world, int width, int height)
+    {
+        world.Reserve<Tile>(width * height);
+        for (int x = 0; x < width; x++)
+            for (int y = 0; y < height; y++)
+                world.CreateEntity(new Tile(x, y));
+    }
+}
 ```
 
 ## EECS032 [#eecs032]
@@ -1127,11 +1266,10 @@ foreach (var item in world.Query<Health>(QueryFilter.Create().With<Burning>())) 
 
 ## EECS033 [#eecs033]
 
-**A generic call with a generated member of the same meaning.** Info. Code fix: the generated member.
+**A generic call with a generated member of the same meaning.** Warning. Code fix: the generated member.
 
 The generator writes [named members](/en/docs/guide/basics/entities-and-components#generated-members) for every component, singleton,
-buffer element and query shape, each calling the generic API: the same call at the same cost, which is why this rule
-is a suggestion and not a warning. The rule offers the member only where it is generated in
+buffer element and query shape, each calling the generic API: the same call at the same cost, written shorter. The rule offers the member only where it is generated in
 that compilation and does the same thing, including the kind of reference it returns: `Get<T>()` of a tracked
 component becomes `WriteX()` (its `entity.X` is read-only), and a buffer's member is offered only while other code
 still names `DynamicBuffer<T>` (the generator writes buffer members for the elements code names that way).
@@ -1147,6 +1285,10 @@ still names `DynamicBuffer<T>` (the generator writes buffer members for the elem
 | `world.GetSingleton<Clock>()`, `HasSingleton`, `GetOrAddSingleton`, `RemoveSingleton` | `world.Clock`, `HasClock`, `GetOrAddClock()`, `RemoveClock()` |
 | `world.Index<Zone, int>()`, `world.Relations<Friend>()` | `world.ZoneIndex`, `world.FriendIndex` |
 | `item.Component1` | `item.Health` |
+
+The member it suggests is always the component's own. Where another component of the same name has members in scope,
+so that `entity.Health` could mean either, the rule says nothing. The rule runs in an analyzer of its own: with
+`dotnet_diagnostic.EECS033.severity = none` (or `<NoWarn>EECS033</NoWarn>`) it also costs no build time.
 
 ```csharp tab="Reported" doccheck=expect-EECS033
 int hpGeneric = player.Get<Health>().Value;
@@ -1180,7 +1322,7 @@ while (running) world.Update();
 
 ## EECS035 [#eecs035]
 
-**Invalid `[ForEach(Slices = N)]`.** Error. No code fix.
+**Invalid `[ForEach(Slices = N)]`.** Error. Code fix: removes `Slices`.
 
 A sliced method visits one slice of each matching table per run of its system, so every row once per N runs. `Slices`
 is 1 or more. A `[Changed<T>]`, `[Removed<T>]`, `[ChangedAny<…>]` or `[RemovedAny<…>]` method selects the rows changed
@@ -1224,6 +1366,8 @@ unique one against that index. The rule reports declarations that cannot work:
 - **A key or a group the attributes cannot declare.** An `[LookupKey]` / `[UniqueKey]` member whose type is not
   `IEquatable` of itself, of another type than an index interface the struct declares, beside a second one or beside a
   `Key` written by hand; a `[Group]` member that is not an `int` or an enum of `int`, or a second one.
+
+A `[LookupKey]` / `[UniqueKey]` member that is itself named `Key` (a positional record's `Key`) is fine.
 
 ```csharp doccheck=alone,expect-EECS036
 public partial record struct Mount([UniqueKey] EntityId Rider) : IComponent;
@@ -1302,7 +1446,7 @@ mana.Value -= 10;
 
 ## EECS039 [#eecs039]
 
-**A `Mut<T>` of a component that is not tracked.** Suggestion (Info). Code fix: `ref T`.
+**A `Mut<T>` of a component that is not tracked.** Warning. Code fix: `ref T`.
 
 [`Mut<T>`](/en/docs/guide/changes/change-tracking#set-if-changed) stamps only the rows a `[ForEach]` method writes, which only means
 something for a component with `ITracked`. For any other component it is the same write as a `ref` parameter,
@@ -1369,7 +1513,7 @@ hero.SetCallsignIfChanged("Ada");
 
 While a query or `[ForEach]` pass walks a world's tables, the calls that rebuild or replace them throw
 `InvalidOperationException`: `TrimExcess`, `Capture`, `Restore`, `Save`, `SaveWithout`, `Load`, `LoadKeeping`, `SaveEntities`, `SaveEntitiesWith`, `SaveEntitiesWithout`, `LoadEntities`, `LoadEntitiesInto`,
-`MoveEntities` (of the world walked, as source or target), `GroupBy` and `RemoveTypes`. The rule reports one of them
+`MoveEntities` (of the world walked, as source or target), `GroupBy`, `SortRows`, `OrderRows` and `RemoveTypes`. The rule reports one of them
 on the world a `foreach` over its `Query` walks, and on the world of a `[ForEach]` method or a job's `Execute`.
 
 ```csharp doccheck=expect-EECS041
@@ -1575,6 +1719,10 @@ A `[ForEach]` method visits the entities that pass all of its filters and those 
 both required and excluded leaves no entity to visit, so the method never runs and nothing says so. The rule
 reports the excluding filter.
 
+Also reported: a `[WithAny<…>]` whose every component is excluded; the same on a lambda pass (its parameters and filters);
+and a view built over the visited entity (`entity.AsX()`, `entity.TryGetX`) that needs a component the filters exclude, so
+`AsX` would throw and `TryGetX` would find nothing.
+
 ```csharp doccheck=expect-EECS049
 public struct Living : ISystemGroupWithout<Dead>;
 
@@ -1686,6 +1834,8 @@ not count, and a method that writes the parameter in a `finally` is left out. A 
 [EECS025](#eecs025)'s. Batch methods are left out: their spans stamp whole runs of rows, and `Mut<T>` is a
 per-entity parameter.
 
+A lambda pass's parameters are checked like a method's, and so is a view's `ref` field that a method, lambda or view member writes on some paths only; a `Mut<T>` field stamps only what it writes.
+
 ```csharp
 public record struct Location(int X, int Y) : IComponent, ITracked;
 ```
@@ -1770,7 +1920,7 @@ default chunks ([when to set it](/en/docs/guide/performance/threading#chunk-rows
 
 ## EECS055 [#eecs055]
 
-**A `[ForEach]` method that runs one row at a time.** Suggestion (Info). No code fix.
+**A `[ForEach]` method that runs one row at a time.** Warning or suggestion (Info), depending on the code. Code fix: splits the fields the method uses out of a wide component.
 
 The generator turns a [`[ForEach]` method into a vector loop](/en/docs/guide/performance/vector-loops) when it qualifies.
 A method that looks meant for one (static, taking only components of plain values, singletons and values) but misses
@@ -1807,8 +1957,29 @@ public ref struct Burn
 }
 ```
 
+It is a warning when the message says how to rewrite the method (split fields out of a wide component, name fields
+instead of using a `ref` local, give a local its value where it is declared, make the method `static`), and a suggestion
+when what stops the loop is what the method computes (a call, integer division, a conversion, a float sum without
+`FloatMode.Fast`, a `bool` field).
+
+The same id has a second message for a method that runs row by row and has a `for` or `foreach` loop over a `Span`,
+`ReadOnlySpan` or `DynamicBuffer`: "This loop of [ForEach] method 'A' runs one element at a time", on the loop keyword.
+Typical causes: a `break`, a float sum without `FloatMode.Fast`, a variable of the method written other than as a sum,
+`Min` or `Max`, or a span written and read at another index.
+
+Other common reasons:
+
+| The message says | What to do |
+| --- | --- |
+| a component is wide | split the fields the method uses into a component of their own (the code fix does it when it can rewrite every use) |
+| a `bool` field among other fields | move the flag into a component of its own, or use a tag |
+| lanes of two sizes that are too far apart (a byte beside a `float`) | widen the byte to a 2-byte number, or split the method |
+| it reads a tile's cells at the loop's index | write a [cell method](/en/docs/guide/performance/grids), or load whole vectors in the loop |
+| it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name |
+| the generator failed to ... | the method runs correctly; report it as an EasyEcs bug |
+
 Change what the message names, or set `[ForEach(SimdMode = SimdMode.Off)]` on a method that should stay scalar (a few
-rows, or a body the loop cannot take) to silence it. As a suggestion it shows in the IDE only;
+rows, or a body the loop cannot take) to silence it. A suggestion shows in the IDE only;
 `dotnet_diagnostic.EECS055.severity = warning` in `.editorconfig` lists every scalar method in the build.
 
 ## EECS056 [#eecs056]
@@ -1818,6 +1989,8 @@ rows, or a body the loop cannot take) to silence it. As a suggestion it shows in
 `[ForEach(SimdMode = SimdMode.Require)]` says the method must get its vector loop: a hot path whose speed depends on it.
 When the method does not qualify, the build fails with the reason EECS055 would give, so a later edit (a call the
 loop has no vector form of, a field of another type) cannot slow it down without anyone noticing.
+
+The rule covers [cell methods](/en/docs/guide/performance/grids) and [pair methods](/en/docs/guide/pairs) too: a pair method writing both sides of each pair runs the pairs one at a time, so `Require` rejects it.
 
 ```csharp tab="Reported" doccheck=expect-EECS056
 public struct Charge : IComponent { public float Value; public bool Full; }
@@ -1951,6 +2124,8 @@ Copy what the row produced into the component's own storage (values, or a
 A [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) reads `T` of any entity as it was before the pass, so nothing may
 write `T` while the pass runs. A method that writes `T` itself (a `ref`, `Mut`, writable `Maybe` or span parameter)
 would read some rows before their write and some after, and in parallel, rows another thread is writing.
+
+A [cell method](/en/docs/guide/performance/grids)'s cell parameters count as tiles here. An `out` of the driving cell's own type is its step form and is not reported.
 
 ```csharp tab="Reported" doccheck=expect-EECS059
 [EcsSystem]
@@ -2161,6 +2336,9 @@ new value, so each one is a field or an auto-property with a setter. A field wit
 `Combine`, and so would one with two attributes, a `readonly` field or a computed property. The message names the
 field and what it lacks.
 
+With `[MinBy]` / `[MaxBy]`: one key per type, a numeric field or auto-property an initializer can set, and no other
+reduction attribute on the type or its fields (the other fields travel with the row the key keeps).
+
 ```csharp tab="Reported" doccheck=alone,expect-EECS064
 public partial struct Spread : ISingletonComponent
 {
@@ -2181,7 +2359,7 @@ public partial struct Spread : ISingletonComponent
 
 ## EECS065 [#eecs065]
 
-**A hand-written reduction that the attributes can declare.** Suggestion (Info). Code fix: declares it with the
+**A hand-written reduction that the attributes can declare.** Warning. Code fix: declares it with the
 attributes, partial along its chain, and removes `Identity` and `Combine`.
 
 When a hand-written `IReduction<T>` applies a sum, a product, a minimum, a maximum, an and or an or to each field, the
@@ -2235,7 +2413,7 @@ public partial struct Weakest : ISingletonComponent
 
 ## EECS067 [#eecs067]
 
-**An index key or a group that an attribute can declare.** Suggestion (Info). Code fix: declares it with `[LookupKey]`
+**An index key or a group that an attribute can declare.** Warning. Code fix: declares it with `[LookupKey]`
 (or `[UniqueKey]` for a unique index) or `[Group]` on the member, partial along its chain.
 
 A `Key` that returns a field, a property or the value itself is what `[LookupKey]` declares on that member (or on the type,
@@ -2446,6 +2624,8 @@ A `Tile<TCell, TTile>` loads into the running thread's texture for `TCell` and `
 same `DynamicBuffer<TCell>` of the same entity: the second load replaces the first while the method still samples it.
 A stencil over several fields keeps one cell type per field (one struct, one buffer) and takes one tile of each.
 
+A [cell method](/en/docs/guide/performance/grids)'s cell parameters count as tiles, and so do two `Layer<,,>` parameters of the same cells, whichever layers they read.
+
 ```csharp tab="Reported" doccheck=expect-EECS073
 public record struct Field(float Value);
 public record struct NextField(float Value);
@@ -2584,7 +2764,7 @@ Mark the type `[EcsSystem]` and make it a `ref struct` of static members, or nam
 
 ## EECS080 [#eecs080]
 
-**A one-entity job written by hand.** Suggestion (Info). Code fix: writes it as an `[EntityMethod]` method and changes
+**A one-entity job written by hand.** Warning. Code fix: writes it as an `[EntityMethod]` method and changes
 each call.
 
 A struct implementing `IForEachEntity<T1..Tn>`, created and handed to `entity.Run` right away, is what
@@ -2630,8 +2810,7 @@ public static class Combat
 }
 ```
 
-The fix changes every call in the solution and removes the filter field when nothing else reads it. As a suggestion
-it shows in the IDE only.
+The fix changes every call in the solution and removes the filter field when nothing else reads it.
 
 ## EECS081 [#eecs081]
 
@@ -2682,7 +2861,7 @@ public ref struct Regeneration
 
 ## EECS084 [#eecs084]
 
-**A `[ForEach]` method that destroys every entity it visits.** Suggestion (Info). Code fix: `[Consume]`, the final
+**A `[ForEach]` method that destroys every entity it visits.** Warning. Code fix: `[Consume]`, the final
 `Destroy()` removed (and the `Entity` parameter, when nothing else used it).
 
 A method that handles event or command entities and ends with `entity.Destroy()` on every path is a consuming pass.
@@ -2769,6 +2948,8 @@ a singleton holds one pass's result, and the reduction makes its reset redundant
 The rule reports when every use of the parameter accumulates into a field: `+=`, `-=`, `++`, `--`, `*=`, `|=` and `&=`
 of a bool, `Math.Max` or `Math.Min` of the field, or `if (x > s.F) s.F = x;`. Each field must be accumulated one way,
 and the message names the attributes that declare them.
+
+A method that can change structure runs on one thread anyway and is not reported.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS086
 public struct Crowd : ISingletonComponent
@@ -2906,13 +3087,13 @@ Draws in the two branches of an `if` or in different `switch` arms never run tog
 
 ## EECS089 [#eecs089]
 
-**Records appended to a singleton's list row by row.** Suggestion (Info). No code fix.
+**Records appended to a singleton's list row by row.** Warning. No code fix.
 
 A list that a singleton holds, filled through a `ref` parameter, is one list that every row writes. The method cannot
 run in parallel, and the list grows by doubling as the records come. An [`Emit<T>`](/en/docs/reference/emit)
 parameter gives each chunk of rows a pooled list and appends the lists to `Emitted<T>` in chunk order when the pass
 ends. That keeps the same records in the same row order, on one thread or on several. Systems after the pass read
-`world.GetSingleton<Emitted<T>>().Items` and clear it ([EECS070](#eecs070)).
+`world.GetOrAddSingleton<Emitted<T>>().Items` and clear it ([EECS070](#eecs070)).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS089
 public record struct Shot(EntityId From, float Power);
@@ -4567,8 +4748,8 @@ public static class Game
 
 ## From class systems [#migration-fix]
 
-Code written for EasyEcs 4.7 and earlier derives its systems from the `EcsSystem` base class, which no longer exists,
-so the compiler reports CS0246 on the base. The IDE offers a fix on that error that rewrites the class as an
+Code written for EasyEcs 4.7 and earlier derives its systems from an `EcsSystem` base class. This version has no such
+type, so the compiler reports CS0246 on the base. The IDE offers a fix on that error that rewrites the class as an
 `[EcsSystem]` ref struct ([migration guide](/en/docs/migration#v4-8-systems)):
 
 - every member becomes static, and `private` / `protected` become `internal`;
@@ -4603,14 +4784,18 @@ The fix is offered only when nothing outside the class has to change with it: no
 a [`[NotSaved]`](/en/docs/guide/saves/saves#not-saved) singleton the host sets), no abstract base class (shared code goes
 into a static class or a generic system), and no `[ForEach]` method that reads the system's bookkeeping.
 
+`[WithAny<T>]` with one type (or `.WithAny<T>()`) is a second form from 4.7: the compiler reports CS0305, and the fix
+merges every single-type `WithAny` of the same declaration or filter chain into one `WithAny<T1, T2, ...>` (a lone one
+becomes `With<T>`).
+
 ## Unused-member warnings [#never-used]
 
 The generated code calls `[ForEach]`, `[EntityMethod]` and hook methods through `UnsafeAccessor`, by name, which the
 IDE's "private member is unused" analyzers do not count as a use. A suppressor in the package hides those warnings on
 exactly these methods: EECSS01 for IDE0051 (never used) and EECSS02 for IDE0052 (never read). Rider and ReSharper
 read the JetBrains `[MeansImplicitUse]` the attributes carry instead
-([D107](/en/docs/decisions#d107-never-used-warnings)). Nothing is suppressed on other members, so a private helper
-that no method calls is still reported.
+([D107](/en/docs/decisions#d107-never-used-warnings)). A third suppression, EECSS03, hides IDE0060 (unused parameter) on the `[ForEach]` and `[EntityMethod]` parameters that
+EECS026 checks. Nothing is suppressed on other members, so a private helper that no method calls is still reported.
 
 ## Related [#related]
 
