@@ -2185,8 +2185,13 @@ numbers are written once about the final code).
             helpers); `cheat-sheet`, `glossary`, `features` lack lookups, lambda passes, run and masked forms,
             `[Accumulate]`, `[Drain]`, stage / pass / chunk. DocCheck on all pages: 20 EECS055 warnings left
             (ecs-principles, grids, migrate-from-arch / -friflo, vs-arch / -friflo).
-      - [ ] Running since 2026-12-24: **W2** (`docs-newpages`: pairs, interop, choose) and **W3** (`docs-systems`:
-            systems, high-performance, vector-loops, grids, settling-steps).
+      - [x] **W2** (pairs, interop, choose) merged 2026-12-24; `lint:coverage` names 10, all of W3's pages. Interop's
+            program ran as printed from project references; `dotnet add package EasyEcs.Native` and the registries' packages
+            wait for the first release: check them before the page goes live. Later: `api`, `glossary` (pair method, ordered
+            table, cluster, cutoff, host system), `cheat-sheet`, `features`, README, changelog, roadmap and the public skill
+            name pair methods, `[OrderBy]` and interop; `getting-started` links `choose`; records for ordering and interop.
+      - [ ] Running since 2026-12-24: **W3** (`docs-systems`: systems, high-performance, vector-loops, grids,
+            settling-steps); then `choose` links settling-steps, vector-loops links pairs.
       - [ ] After `voxel-regions`: the API reference regenerated (`ApiDocs`: 13 Chinese entries missing or older than
             the English on 2026-12-24; new pages `componentrun`, `iforeachrun`, `ilayer`, `layer`).
       - [ ] W6, W7 and the rest after step 2.
