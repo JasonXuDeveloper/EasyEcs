@@ -4,8 +4,8 @@ Every example and every benchmark's EasyEcs side is read again against today's f
 form is replaced wherever the newer one can express the same thing; one that stays says why in a comment. Skills:
 `audit-code` (exemplar), `audit-perf` (A/B), `audit-naming` for a new name, `feature` for an API it turns out to need.
 
-Status: the samples, templates and demo are done (2026-12-24, table below). The benchmarks were read on 2026-12-23,
-nothing built or measured yet. "Candidate" means the newer form exists in the source; that it fits and is no slower is
+Status: the samples, templates and demo are done, and so are the examples in the XML docs, the analyzer's messages and
+the site's own code (2026-12-24, tables below). The benchmarks were read on 2026-12-23, nothing built or measured yet. "Candidate" means the newer form exists in the source; that it fits and is no slower is
 proven when it is applied.
 
 ## Samples, templates, demo
@@ -24,6 +24,31 @@ Done: every C# file read; the analyzer at its default severities reports nothing
 | `World` parameters (GameLoop requests, demo `BurstSystem`, Actors `Mailman`) | stay: each spawns, destroys or writes another entity, or is host code |
 | GameLoop `ReplicationSystem` | stays: it writes bytes into the send buffer on one thread; `Emit` and `[Drain]` would copy each record for nothing |
 | HelloWorld, HotReload, VoxelServer | unchanged. VoxelServer's EECS055 and EECS107 suggestions (`ZombieTargetSystem`: sliced, stops at the first far ring) are left as reviewed |
+
+## XML docs, analyzer messages, the site's code
+
+Every `<code>` block and code-like `<c>` of `src/` (except `VectorLoops`' internals in `Kernel/` and `Emit*.cs`), the
+descriptors' messages, the code-fix titles and the snippets under `docs/app`, `docs/src`, `docs/scripts`. Changed
+examples were compiled against the sources with every EECS rule a warning.
+
+| Where | Outcome |
+|---|---|
+| `IDirectMapped<TKey>` | was a hand-written `Key` / `Slots` / `SlotOf`; now `[UniqueKey(SlotsPerAxis = 64)]`, which generates the same slot function. The tuple is unnamed: a named one is refused (EECS036) |
+| `[Sum]`, `[Accumulate]` on the struct | were positional records, whose reductions run one row at a time (EECS055, a property); now fields |
+| `Reduce<T>` | the method required `Health` without using it (EECS026); it now reads it |
+| `Maybe<T>` | the `Regen` signature now says it writes the buff (a reader takes `ReadOnlyMaybe<T>`, EECS025) |
+| `World.Descendants` | was a hand loop collecting ids; `AddTo(ids, includeRoot: true)` |
+| `IIndexed<TKey>` | names the generated `world.XIndex` |
+| EECS092's message and description | told users to write the `Clear` that `[Drain]` replaces (EECS109); `[Drain]` first, `Clear` for a span reader |
+| Home page's SIMD card | showed a batch `[ForEach]` over spans, and a batch / per-entity ratio now 1.0x; a method for one row, against Friflo's hand-written SIMD |
+| `llms.txt` facts (en, zh) | said a system derives from `EcsSystem`; `[EcsSystem] ref struct` |
+| Home page's hero and three steps, the demo's labels | stay: newest; vector loops generated |
+| `[ForEach]`, `MaxRows`, `[Consume]`, `[EntityMethod]`, `[Drain]`, pair, system, group, grid, declaration and parameter examples | stay: newest. The pair example's `Separate` and the cell examples compile without an EECS warning |
+| `[GaussSeidel]`, `ISystemGroup` (`Receive { ... }`), `ITileLayers` (`=> ...`) | stay: elided bodies; a relaxation is a tile step, no newer form |
+| `NativeAbi`'s C listing, the bindings' model listing | stay: C and a file format, no EasyEcs forms |
+| Analyzer and code-fix doc comments that show the old form | stay: they say what the rule detects and rewrites |
+| EECS129's `GetOrAddSingleton<T>()` | stays: it exists for tags and generic singletons, which have no generated member |
+| `feature-comparison.ts`: a batch `[ForEach]` | stays while the comparison benchmark uses one (benchmarks, item 3 below) |
 
 ## Benchmarks: what stands between them and full speed
 
