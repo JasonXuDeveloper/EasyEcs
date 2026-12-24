@@ -365,6 +365,35 @@ internal sealed class Archetype
     }
 
     /// <summary>
+    /// <see cref="MarkAbsent"/> through the column's entry <paramref name="entry"/>, inline when the column has presence
+    /// bits; the first row to lack the component allocates them. Inside the structural gate.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal unsafe bool Lose(ref Lookup entry, int column, int slot)
+    {
+        nint bits = entry.Bits;
+        if (bits == 0) return MarkAbsent(column, slot);
+        ref ulong word = ref Unsafe.Add(ref Unsafe.AsRef<ulong>((void*)bits), (uint)slot >> 6);
+        ulong had = 1UL << slot;
+        if ((word & had) == 0) return false;
+        word &= ~had;
+        Lost(column, slot);
+        return true;
+    }
+
+    /// <summary>Whether the table has component <paramref name="bit"/> and row <paramref name="slot"/> has it: one entry read.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public unsafe bool HasBit(int bit, int slot)
+    {
+        var map = ByBit;
+        if ((uint)bit >= (uint)map.Length) return false;
+        ref var entry = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
+        if (entry.Column == null) return false;
+        nint bits = entry.Bits;
+        return bits == 0 || (((ulong*)bits)[(uint)slot >> 6] & (1UL << slot)) != 0;
+    }
+
+    /// <summary>
     /// Row <paramref name="slot"/>'s presence bit of column <paramref name="column"/> was cleared by the caller (through
     /// its column entry, <see cref="Lookup.Bits"/>): count the row as lacking it and discard a managed value (as
     /// <see cref="MarkAbsent"/>). Inside the structural gate.
@@ -520,9 +549,18 @@ internal sealed class Archetype
         Count = AliveCount = 0;
     }
 
-    /// <summary>Row 0 of the column of <paramref name="bit"/>, which the archetype must have (iteration base).</summary>
+    /// <summary>
+    /// Row 0 of the column of <paramref name="bit"/>, which the archetype must have (iteration base): from its entry, one
+    /// load past the entries' array, where the column's index, its block and the block's address are three more.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ref T Base<T>(int bit) where T : struct, IComponent => ref Data<T>(ColumnIndex(bit));
+    public unsafe ref T Base<T>(int bit) where T : struct, IComponent
+    {
+        // The table has the column, so bit < ByBit.Length: no bounds check.
+        ref var entry = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBit), bit);
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>()) return ref Row0<T>(entry.Column); // a JIT-time constant
+        return ref Unsafe.AsRef<T>((void*)entry.Rows);
+    }
 
     /// <summary>
     /// Ref to component <paramref name="bit"/> (which the archetype must have) in <paramref name="slot"/>; slots are
@@ -650,14 +688,14 @@ internal sealed class Archetype
     /// Valid until the next structural change.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ref RowTick TickBase<T>() where T : struct, IComponent => ref Data<RowTick>(TicksColumn<T>());
+    internal ref RowTick TickBase<T>() where T : struct, IComponent => ref Base<RowTick>(ComponentType<T>.TicksBit);
 
     /// <summary>The row's change tick alone; its word must have been noted at <paramref name="tick"/> (<see cref="NoteVisited{T}"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void StampRowTick<T>(int slot, ulong tick) where T : struct, IComponent
     {
         if (default(T) is ITracked)
-            Unsafe.Add(ref Data<RowTick>(TicksColumn<T>()), slot).Value = tick;
+            Unsafe.Add(ref TickBase<T>(), slot).Value = tick;
     }
 
     /// <summary>
@@ -665,15 +703,16 @@ internal sealed class Archetype
     /// <paramref name="tick"/> of rows <paramref name="rows"/> of the row's word.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ref RowTick Ticks<T>(ulong tick, int slot, ulong rows) where T : struct, IComponent
+    private unsafe ref RowTick Ticks<T>(ulong tick, int slot, ulong rows) where T : struct, IComponent
     {
-        int column = TicksColumn<T>();
+        // The ticks and their word summaries from one entry (one line); the table has the column, so no bounds check.
+        ref var entry = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBit), ComponentType<T>.TicksBit);
         // Summaries only grow (LastWrite >= the block's Latest >= Write) and no row holds a later tick than the world's: a
         // word already at this tick has its block and column at it too, so only its rows change.
-        ref var word = ref Summary(Words, column, slot >> 6);
+        ref var word = ref ((WordTicks*)entry.Words)[slot >> 6];
         if (word.Write == tick) word.Rows |= rows;
-        else NoteWord(column, slot, rows, tick);
-        return ref Unsafe.Add(ref Data<RowTick>(column), slot);
+        else NoteWord(TicksColumn<T>(), slot, rows, tick);
+        return ref ((RowTick*)entry.Rows)[slot];
     }
 
     /// <summary>

@@ -167,7 +167,7 @@ public readonly partial struct QueryFilter
         if (_any == Vector256<long>.Zero) return true;
         for (int w = 0; w < 4; w++)
             for (ulong bits = (ulong)_any.GetElement(w); bits != 0; bits &= bits - 1)
-                if (Present(archetype, (w << 6) + BitOperations.TrailingZeroCount(bits), slot)) return true;
+                if (archetype.HasBit((w << 6) + BitOperations.TrailingZeroCount(bits), slot)) return true;
         return false;
     }
 
@@ -176,7 +176,7 @@ public readonly partial struct QueryFilter
     {
         for (int w = 0; w < 4; w++)
             for (ulong bits = (ulong)set.GetElement(w); bits != 0; bits &= bits - 1)
-                if (Present(archetype, (w << 6) + BitOperations.TrailingZeroCount(bits), slot) != present) return false;
+                if (archetype.HasBit((w << 6) + BitOperations.TrailingZeroCount(bits), slot) != present) return false;
         return true;
     }
 
@@ -193,7 +193,7 @@ public readonly partial struct QueryFilter
             {
                 int bit = at + BitOperations.TrailingZeroCount(bits);
                 // A removal keeps the column (a table without it never had the component) and stamps the row.
-                if (archetype.ColumnIndex(bit) < 0 || Present(archetype, bit, slot) || TickOf(archetype, bit, slot) < since) return false;
+                if (archetype.ColumnIndex(bit) < 0 || archetype.HasBit(bit, slot) || TickOf(archetype, bit, slot) < since) return false;
             }
         }
 
@@ -210,12 +210,9 @@ public readonly partial struct QueryFilter
     private static bool AnyTicked(ushort[] set, Archetype archetype, int slot, ulong since, bool written)
     {
         foreach (ushort bit in set)
-            if (archetype.ColumnIndex(bit) >= 0 && Present(archetype, bit, slot) == written && TickOf(archetype, bit, slot) >= since) return true;
+            if (archetype.ColumnIndex(bit) >= 0 && archetype.HasBit(bit, slot) == written && TickOf(archetype, bit, slot) >= since) return true;
         return false;
     }
-
-    private static bool Present(Archetype archetype, int bit, int slot) =>
-        archetype.ColumnIndex(bit) is var column and >= 0 && archetype.Has(column, slot);
 
     /// <summary>The change tick of row <paramref name="slot"/> of tracked component <paramref name="bit"/> (0 when the table lacks it).</summary>
     private static ulong TickOf(Archetype archetype, int bit, int slot) =>
