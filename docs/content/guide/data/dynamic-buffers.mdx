@@ -143,7 +143,7 @@ owner. The full table, with read-mostly and immutable data, is in
 | --- | --- |
 | `Count`, `Capacity`, `bag[i]` (read-only), `AsReadOnlySpan()`, `foreach` | `Add`, `AddRange`, `Insert`, `RemoveAt`, `RemoveAtSwapBack`, `Clear`, `SetCount`, `EnsureCapacity`, `TrimExcess`, `AsSpan()` (writable) |
 
-The writes are extension methods on `ref DynamicBuffer<T>`, so the compiler rejects them on an `in` parameter or on
+The writes are extension methods on `ref DynamicBuffer<T>` (`DynamicBufferExtensions`), so the compiler rejects them on an `in` parameter or on
 `Read<T>()`: a list cannot change without a tracked write.
 
 Outside systems, reach the buffer through its entity. For an element (a struct or an enum) that some code names as
@@ -234,6 +234,39 @@ public ref struct ShadeSystem
 }
 ```
 
+### Loops over a buffer [#loops]
+
+A `[ForEach]` method that loops over a buffer's span gets a vector loop (SIMD: several elements per instruction) for
+that loop, with the results of the loop as you wrote it. The method still runs one entity at a time.
+
+```csharp
+public record struct Scent(float Level);
+
+[EcsSystem]
+public ref struct ScentSystem
+{
+    [ForEach]
+    static void Fade(ref DynamicBuffer<Scent> scent)
+    {
+        foreach (ref var cell in scent.AsSpan()) cell.Level *= 0.5f;   // several elements per instruction
+    }
+}
+```
+
+A loop qualifies when:
+
+- it is a `foreach` over a `Span<T>`, a `ReadOnlySpan<T>` or the buffer itself, or a
+  `for (int i = start; i < end; i++)` that reads span variables at `[i]`, or at a constant distance from it
+  (`src[i - 1]`);
+- the elements are numbers, or structs of plain number fields;
+- the body runs every element (no `break` or `return`), holds no loop of its own, and writes only the elements and
+  running sums, Mins or Maxes (`total += x`; a `float` sum needs `[ForEach(FloatMode = FloatMode.Fast)]`);
+- a span that is written is not also read at another index. A stencil (each element computed from its neighbors)
+  reads one buffer and writes a second one.
+
+A loop that does not qualify runs element by element and is reported with its reason
+([EECS055](/en/docs/guide/help/analyzer#eecs055), Info).
+
 ### Copies [#copies]
 
 The list lives in an object the component refers to. A copy of a `DynamicBuffer<T>` value would refer to the same
@@ -256,21 +289,27 @@ Use `ref` and `in` parameters, `ref` locals and `Get` / `Read`. A new value is `
 
 ### Moves, removal, snapshots and prefabs [#lifecycle]
 
-- A row that moves to another table (a component added) keeps its list.
-- Removing the component or destroying the entity drops the list; adding the component back starts with none.
-- `world.Capture()` shares each list with the [snapshot](/en/docs/guide/saves/snapshots) until either side writes it
-  (copy-on-write), so neither ever sees the other's writes. `Restore` shares the list back to a row that has not
-  written it since, and copies the elements into a row that has, on the owner thread: the next write of that row,
-  often in a parallel pass, finds its own list instead of copying one on a helper thread.
-- `world.Instantiate(prefab)` and `entity.Clone()` give the new entity a list of its own with the same elements. A
-  [prefab](/en/docs/guide/basics/prefabs) gets its elements with `SetBuffer(...)`:
+A new entity or a snapshot that copies a buffer does not copy its elements yet. They share one list, and the first
+write by either side makes the copy (copy-on-write), so neither ever sees the other's writes.
+
+| What happens | The list |
+| --- | --- |
+| A row moves to another table (a component added) | Stays with the entity |
+| The component is removed or the entity destroyed | Dropped; adding the component back starts with none |
+| `world.Instantiate(prefab)`, the prefab's elements set by `SetBuffer(...)` | Shared with the prefab until the instance writes it |
+| `entity.Clone()` | Shared until the source or the clone writes it |
+| `world.Capture()` | Shared with the [snapshot](/en/docs/guide/saves/snapshots) until the row is written |
+| `Restore` | A row not written since the capture shares the snapshot's list again; a written row gets the elements copied into its own, on the owner thread |
+| [`Save`](/en/docs/guide/saves/saves) | The elements are written: unmanaged ones as raw rows, managed ones through Nino |
+
+Writing means any method of the table above that needs a `ref`, `AsSpan()` included, so read with
+`AsReadOnlySpan()`. `Clear()` on a shared list does not copy it: the buffer lets go of it and holds none.
 
 ```csharp
 var chest = new Prefab().SetBuffer(new Loot(1), new Loot(2));
-var opened = world.Instantiate(chest);                        // its own list: Loot 1, Loot 2
+var opened = world.Instantiate(chest);                        // shares the prefab's list
+opened.WriteLoot().Add(new Loot(3));                          // copies it first: the prefab keeps Loot 1, Loot 2
 ```
-
-- [`Save`](/en/docs/guide/saves/saves) writes the elements: unmanaged ones as raw rows, managed ones through Nino.
 
 ### Buffers that come and go: the buffer pool, `MaxPooledLength` and `FillPool` [#pool]
 
@@ -306,6 +345,10 @@ shape the pool:
   recycles them. Do not reserve far above the peak: the lists are held for the process's life.
 </Callout>
 
+For the buffers of a prefab, `world.ReserveBuffers(prefab, count)` does the filling: every `DynamicBuffer` type the
+prefab holds gets a list per instance and member, `count` instances ahead
+([reserving](/en/docs/guide/basics/prefabs#reserve-buffers)).
+
 Both are process-wide, for every world and thread: set them once at start-up, before a world uses the type, and set
 the capacity first, because `FillPool` makes its lists as long as the capacity is when it runs. A voxel server
 whose chunks hold 8,192 blocks, with at most 512 chunks loaded around its players:
@@ -323,6 +366,13 @@ server.CreateEntities(loaded, new DynamicBuffer<Block>(), new Chunk());
 foreach (var chunk in loaded) chunk.WriteBlock().SetCount(ChunkBlocks);   // each takes a reserved list
 ```
 
+- **The cells of a tile** need no `MaxPooledLength` line: for each `Tile<TCell, TTile>` a method takes
+  ([grids](/en/docs/guide/performance/grids)), the generator raises `DynamicBuffer<TCell>.MaxPooledLength` to the
+  cells of a tile.
+- **The count is exact** for `FillPool` and `ReserveBuffers`: the pool also gets the 64 lists each thread may keep
+  to itself, so parallel passes do not run it dry. A [snapshot](/en/docs/guide/saves/snapshots) you keep holds the
+  lists it captured while rows written since take new ones: call `FillPool` or `ReserveBuffers` again after the
+  capture.
 - **What the pool holds:** at most the lists of the buffers that died while none were taken, so its peak: that many
   lists of `MaxPooledLength` elements. 512 lists of 8,192 one-byte blocks are 4 MB, held for the process's life.
 - **Across threads:** each thread keeps a few lists of its own and trades the rest in batches with a pool all threads
@@ -490,6 +540,19 @@ new buffers take the lists of the dead ones.
   buffers used only while an entity is active (the step of a simulation that sleeps between bursts) then hold no memory
   in between.
 - **Parallel methods** may take a `ref DynamicBuffer<T>`: each chunk writes only its own entities' lists.
+- **A shared list** costs nothing until written; the first write of each holder copies it.
+
+| Operation | Time | Allocates |
+| --- | --- | --- |
+| `bag[i]`, `Count`, `AsReadOnlySpan()`, `RemoveAtSwapBack` | O(1) | Never |
+| `Add` | O(1) amortized | Only when the list grows |
+| `AddRange(n)` | O(n) | Only when the list grows |
+| `SetCount(n)` | O(elements added or removed) | Only when the list grows |
+| `Insert`, `RemoveAt` | O(count) | `Insert` only when the list grows |
+| `Clear` | O(1); O(count) for elements that hold references | Never |
+| `EnsureCapacity` that grows, `TrimExcess` | O(count) | The new array |
+| The first write to a shared list | O(count) | A list, unless the pool has one |
+| `FillPool(n)`, `ReserveBuffers` | O(n) | Once, at start-up |
 
 ## Pitfalls [#pitfalls]
 
@@ -504,6 +567,16 @@ new buffers take the lists of the dead ones.
 | `FillPool` before `MaxPooledLength` is raised | The reserved lists are the old length and grow on their first fill | Code review: the capacity first |
 | `FillPool` far above the peak | Memory held for the process's life: lists × capacity | Reserve the measured peak |
 | One entity per element of a plain list | An entity, a row and an index entry per item | Use a buffer for plain values |
+
+## Best practices [#best-practices]
+
+- **Plain values only.** An item with state of its own is an entity that points at its owner.
+- **Read with `in`, `Read<T>()` or `AsReadOnlySpan()`**, so reading stamps nothing and copies no shared list.
+- **Size once** (`EnsureCapacity`, `SetCount`) where the size is known, and `Clear()` to refill.
+- **Set the pool up at start-up** for long lists that come and go: `MaxPooledLength`, then `FillPool` or
+  `ReserveBuffers`.
+- **Keep loops over a buffer simple** (every element, sums, a second buffer for stencils), so they run as
+  [vector loops](#loops).
 
 ## Related [#related]
 
