@@ -18,9 +18,14 @@ BenchmarkSwitcher.FromAssembly(typeof(TickBenchmark).Assembly).Run(args, config)
 /// their rows per tick. Run: <c>dotnet run -c Release --project samples/VoxelServer/Benchmark -- --filter '*'</c>
 /// One call per iteration: each starts from the rewound state. Zones: the map as one world, or as the two of the sample
 /// (Zones/), ticking at the same time with the exchange between two ticks.
+/// <para>
+/// A hundred warm-ups: a system that runs once in many ticks reaches optimized code late. At 50 players the ticks fell from
+/// about 24 ms to 10 over the first 80 to 100 iterations, at 500 from 43 to 22 over the first 30; the job's six measured
+/// the way down.
+/// </para>
 /// </summary>
 [MemoryDiagnoser]
-[InvocationCount(1)]
+[InvocationCount(1), WarmupCount(100), IterationCount(30)]
 public class TickBenchmark
 {
     const int From = 900, Ticks = 100;
