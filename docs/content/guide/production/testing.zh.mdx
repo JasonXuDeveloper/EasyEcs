@@ -143,8 +143,7 @@ public void ATickAllocatesNothing()
 {
     using var world = new World();
     Battle.Setup(world);
-    var units = new Entity[1_000];
-    world.CreateEntities(units, new Health(1_000_000), new Poison(1, int.MaxValue));
+    world.CreateEntities(1_000, new Health(1_000_000), new Poison(1, int.MaxValue));
 
     // 第一次更新会建立查询缓存：只统计之后的更新。
     world.Update();
@@ -322,8 +321,7 @@ public class BattleTests
     {
         using var world = new World();
         Battle.Setup(world);
-        var units = new Entity[1_000];
-        world.CreateEntities(units, new Health(1_000_000), new Poison(1, int.MaxValue));
+        world.CreateEntities(1_000, new Health(1_000_000), new Poison(1, int.MaxValue));
 
         // 第一次更新会建立查询缓存：只统计之后的更新。
         world.Update();

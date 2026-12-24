@@ -157,6 +157,9 @@ icon: RotateCcwClock
 - `world.ForEachMasked<T1..Tn, TJob>(ref job, filter)` 运行 `IForEachMasked` job：批处理 job，还会整个接收只有部分行通过的 64 行字，
   通过的行记成位，而不是每一段通过的行各调一次。向量循环就编译成它。`Lanes.Compact(source, mask, destination)` 把通道掩码选中的元素
   紧挨着写出（有 AVX-512 时用 compress 指令），供挑选行的批处理方法使用，`CollectIds` 就是这样做的。见 [API 参考](/zh/docs/api#queries)。
+- 不带句柄的批量创建，给不读句柄的代码用：`world.Instantiate(prefab, count)`、`world.Instantiate(prefab, count, a, b)` 和
+  `world.CreateEntities(count, a, b)` 创建出和传 span 的形式一样的一波实体，不需要借数组（[预制体](/zh/docs/guide/basics/prefabs#instantiate-a-wave)）。
+  [EECS031](/zh/docs/guide/help/analyzer#eecs031) 的代码修复会写出这些形式。
 
 ### 性能 [#v4-8-0-performance]
 

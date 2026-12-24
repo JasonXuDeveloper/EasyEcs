@@ -153,8 +153,7 @@ public void ATickAllocatesNothing()
 {
     using var world = new World();
     Battle.Setup(world);
-    var units = new Entity[1_000];
-    world.CreateEntities(units, new Health(1_000_000), new Poison(1, int.MaxValue));
+    world.CreateEntities(1_000, new Health(1_000_000), new Poison(1, int.MaxValue));
 
     // The first update builds the query caches: measure the ones after it.
     world.Update();
@@ -336,8 +335,7 @@ public class BattleTests
     {
         using var world = new World();
         Battle.Setup(world);
-        var units = new Entity[1_000];
-        world.CreateEntities(units, new Health(1_000_000), new Poison(1, int.MaxValue));
+        world.CreateEntities(1_000, new Health(1_000_000), new Poison(1, int.MaxValue));
 
         // The first update builds the query caches: measure the ones after it.
         world.Update();

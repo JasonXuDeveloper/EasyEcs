@@ -272,7 +272,37 @@ public void CreateEntities<T1, T2, T3, T4, T5, T6, T7, T8, T9>(Span<Entity> enti
 
 创建 `entities.Length` 个带 2 个组件的实体（每个实体的值都一样），直接放进最终的原型，并把句柄写进 `entities`。整批只过一次结构闸门，表最多扩容一次：O(数量 × 2)。只能在所有者线程调用（见[多线程与并行](/zh/docs/guide/performance/threading)）。
 
-**复杂度**（[API 表](/zh/docs/api)）：均摊 O(count × n)
+**复杂度**（[API 表](/zh/docs/api)）：
+
+- `world.CreateEntities(Span<Entity> entities, in T1 … in Tn)`：均摊 O(count × n)
+- `world.CreateEntities(int count, in T1 … in Tn)`：均摊 O(count × n)
+
+### `CreateEntities` [#createentities-2]
+
+```csharp
+public void CreateEntities<T1>(int count, in T1 c1) where T1 : struct, IComponent;
+public void CreateEntities<T1, T2>(int count, in T1 c1, in T2 c2) where T1 : struct, IComponent where T2 : struct, IComponent;
+public void CreateEntities<T1, T2, T3>(int count, in T1 c1, in T2 c2, in T3 c3) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6, T7>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6, T7, T8>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent;
+public void CreateEntities<T1, T2, T3, T4, T5, T6, T7, T8, T9>(int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8, in T9 c9) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent where T9 : struct, IComponent;
+```
+
+组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
+
+给不读句柄的代码用的 [`World.CreateEntities`](/zh/docs/reference/world#createentities)：创建 `count` 个实体，不需要 span。O(数量 × 2)。只能在所有者线程调用（见[多线程与并行](/zh/docs/guide/performance/threading)）。
+
+**异常**
+
+- `ArgumentOutOfRangeException`：`count` 为负数；什么也没改。
+
+**复杂度**（[API 表](/zh/docs/api)）：
+
+- `world.CreateEntities(Span<Entity> entities, in T1 … in Tn)`：均摊 O(count × n)
+- `world.CreateEntities(int count, in T1 … in Tn)`：均摊 O(count × n)
 
 ### `CreateEntity` [#createentity]
 
@@ -824,8 +854,10 @@ public Entity Instantiate(Prefab prefab);
 
 - `world.Instantiate(prefab)`：O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`：O(count × c)
+- `world.Instantiate(prefab, int count)`：O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`：均摊 O(c + n)
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`：O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`：O(count × (c + n))
 
 ### `Instantiate` [#instantiate-2]
 
@@ -839,10 +871,33 @@ public void Instantiate(Prefab prefab, Span<Entity> entities);
 
 - `world.Instantiate(prefab)`：O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`：O(count × c)
+- `world.Instantiate(prefab, int count)`：O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`：均摊 O(c + n)
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`：O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`：O(count × (c + n))
 
 ### `Instantiate` [#instantiate-3]
+
+```csharp
+public void Instantiate(Prefab prefab, int count);
+```
+
+给不读句柄的代码用的 [`World.Instantiate`](/zh/docs/reference/world#instantiate-2)：创建 `count` 个 `prefab` 的副本，不需要 span。只过一次结构闸门，表最多扩容一次。O(数量 × 组件数)，表和实体存储有空位时零分配。只能在所有者线程调用。
+
+**异常**
+
+- `ArgumentOutOfRangeException`：`count` 为负数；什么也没改。
+
+**复杂度**（[API 表](/zh/docs/api)）：
+
+- `world.Instantiate(prefab)`：O(c)
+- `world.Instantiate(prefab, Span<Entity> entities)`：O(count × c)
+- `world.Instantiate(prefab, int count)`：O(count × c)
+- `world.Instantiate(prefab, in T1 … in Tn)`：均摊 O(c + n)
+- `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`：O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`：O(count × (c + n))
+
+### `Instantiate` [#instantiate-4]
 
 ```csharp
 public Entity Instantiate<T1>(Prefab prefab, in T1 c1) where T1 : struct, IComponent;
@@ -864,10 +919,12 @@ public Entity Instantiate<T1, T2, T3, T4, T5, T6, T7, T8, T9>(Prefab prefab, in 
 
 - `world.Instantiate(prefab)`：O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`：O(count × c)
+- `world.Instantiate(prefab, int count)`：O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`：均摊 O(c + n)
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`：O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`：O(count × (c + n))
 
-### `Instantiate` [#instantiate-4]
+### `Instantiate` [#instantiate-5]
 
 ```csharp
 public void Instantiate<T1>(Prefab prefab, Span<Entity> entities, in T1 c1) where T1 : struct, IComponent;
@@ -889,8 +946,41 @@ public void Instantiate<T1, T2, T3, T4, T5, T6, T7, T8, T9>(Prefab prefab, Span<
 
 - `world.Instantiate(prefab)`：O(c)
 - `world.Instantiate(prefab, Span<Entity> entities)`：O(count × c)
+- `world.Instantiate(prefab, int count)`：O(count × c)
 - `world.Instantiate(prefab, in T1 … in Tn)`：均摊 O(c + n)
 - `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`：O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`：O(count × (c + n))
+
+### `Instantiate` [#instantiate-6]
+
+```csharp
+public void Instantiate<T1>(Prefab prefab, int count, in T1 c1) where T1 : struct, IComponent;
+public void Instantiate<T1, T2>(Prefab prefab, int count, in T1 c1, in T2 c2) where T1 : struct, IComponent where T2 : struct, IComponent;
+public void Instantiate<T1, T2, T3>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6, T7>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6, T7, T8>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent;
+public void Instantiate<T1, T2, T3, T4, T5, T6, T7, T8, T9>(Prefab prefab, int count, in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8, in T9 c9) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent where T9 : struct, IComponent;
+```
+
+组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
+
+同时给出 2 个组件的 [`World.Instantiate`](/zh/docs/reference/world#instantiate-3)（每个实体用同样的值）：创建 `count` 个没人读句柄的实体，直接放进最终的表。只过一次结构闸门，表最多扩容一次：O(数量 × 组件数)。只能在所有者线程调用。
+
+**异常**
+
+- `ArgumentOutOfRangeException`：`count` 为负数；什么也没改。
+
+**复杂度**（[API 表](/zh/docs/api)）：
+
+- `world.Instantiate(prefab)`：O(c)
+- `world.Instantiate(prefab, Span<Entity> entities)`：O(count × c)
+- `world.Instantiate(prefab, int count)`：O(count × c)
+- `world.Instantiate(prefab, in T1 … in Tn)`：均摊 O(c + n)
+- `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)`：O(count × (c + n))
+- `world.Instantiate(prefab, int count, in T1 … in Tn)`：O(count × (c + n))
 
 ### `IsAlive` [#isalive]
 

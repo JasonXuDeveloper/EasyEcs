@@ -94,12 +94,12 @@ public record struct Shot(int Damage) : IComponent;
 ```
 
 ```csharp
-var volley = new Entity[10_000];
-world.CreateEntities(volley, new Shot(5), new Position(0, 0));   // one table, rows placed at once
+world.CreateEntities(10_000, new Shot(5), new Position(0, 0));   // one table, rows placed at once
 int cleared = world.DestroyAll<Shot>();                          // every shot, in one pass
 ```
 
-`world.Instantiate(prefab, span)` spawns a wave from a [prefab](/en/docs/guide/basics/prefabs).
+`world.Instantiate(prefab, count)` spawns a wave from a [prefab](/en/docs/guide/basics/prefabs). Both have a span form,
+`CreateEntities(span, …)` and `Instantiate(prefab, span)`, for code that needs the new handles; the count forms write none.
 
 ### What the bulk calls keep [#semantics]
 
@@ -213,8 +213,7 @@ int stillPaused = world.Count<Disabled<Regen>>();
 Console.WriteLine($"set while paused: health {first.Health.Value}, still paused {stillPaused}");
 
 // A volley is spawned in one call and cleared in one pass.
-var volley = new Entity[10_000];
-world.CreateEntities(volley, new Shot(5));
+world.CreateEntities(10_000, new Shot(5));
 int cleared = world.DestroyAll<Shot>();
 Console.WriteLine($"shots cleared: {cleared}, entities left: {world.EntityCount}");
 ```
@@ -264,7 +263,7 @@ and entity by entity (`BulkBenchmark`):
 | `DisableAll`, `EnableAll` | O(matching tables + rows); rows move once | No, once the target tables exist |
 | `DestroyAll` | O(matching tables + rows) | No |
 | `DestroyEntities(ids)` | O(ids) | No |
-| `CreateEntities(span, ...)` | O(count), at most one table growth | Only the growth |
+| `CreateEntities(span, ...)`, `CreateEntities(count, ...)` | O(count), at most one table growth | Only the growth |
 
 ## Pitfalls [#pitfalls]
 
@@ -275,13 +274,13 @@ and entity by entity (`BulkBenchmark`):
 | `DisableAll` of a cleanup component or `ChildOf` | `InvalidOperationException` | [EECS048](/en/docs/guide/help/analyzer#eecs048) |
 | `SetAll` with a value that should differ per entity | Every entity gets the same value | Use a `[ForEach]` system |
 | `Set` / `Remove` entity by entity over a query | The same result, one structural change per entity | [EECS030](/en/docs/guide/help/analyzer#eecs030) |
-| `CreateEntity` or `Instantiate(prefab)` in a counted loop | One creation per entity instead of one per wave | [EECS031](/en/docs/guide/help/analyzer#eecs031): `CreateEntities`, `Instantiate(prefab, span)` |
+| `CreateEntity` or `Instantiate(prefab)` in a counted loop | One creation per entity instead of one per wave | [EECS031](/en/docs/guide/help/analyzer#eecs031): `CreateEntities`, `Instantiate(prefab, span or count)` |
 
 ## Best practices [#best-practices]
 
 - Reset a round or apply a zone status with one bulk call and a `static readonly` filter.
 - Keep the component on the entity and flip it with `SetAll` / `RemoveAll`, or use a tag, so no row moves after the first time.
-- Spawn waves with `CreateEntities` or `Instantiate(prefab, span)`, and reserve before loops that must create one by one.
+- Spawn waves with `CreateEntities` or `Instantiate`, passing a count unless the handles are read, and reserve before loops that must create one by one.
 
 ## Compared with other libraries [#compared]
 
