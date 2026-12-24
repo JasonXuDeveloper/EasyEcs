@@ -822,6 +822,9 @@ public struct Late : ISystemGroup;
 在系统之外，生成器会为每个 `[ForEach]` 方法写一个重载：先接收 `World`（对 `[Changed<T>]` / `[Removed<T>]` 还要接收变更 tick），
 再接收方法的其他值。如果类型里已经有同签名的方法，或者另一个 `[ForEach]` 重载的入口也是这个签名，两者就会冲突。
 
+方法自身的参数和入口相同时，只有别的代码能看到它才会报告：`private` 方法不冲突，因为类型外面的调用方绑定到的是入口。在类型内部不带类型名地调用入口，
+绑定到的是方法本身，编译不过（CS7036、CS1501、CS1503 或 CS1620）；IDE 提供一个修复，给调用加上类型名（`Crowd.Separate(world)`）。
+
 ```csharp doccheck=expect-EECS021
 public static class Healing
 {
@@ -929,7 +932,7 @@ public static class Report
 规则会逐个检查用法：赋值、`++`、`ref` 或 `out` 实参、非 `readonly` 方法、`ref` 局部变量、`this ref` 扩展方法
 （`DynamicBuffer<T>.Add`）都算写入，遇到这些就保留写访问。只通过 `.Value` 使用的 `Mut<T>` 参数是在读，同样会报。
 
-[lambda 遍历](/zh/docs/guide/basics/systems)的参数和方法参数一样检查。项目里没有任何代码通过它写入的[视图](/zh/docs/guide/data/views)
+[lambda 遍历](/zh/docs/guide/basics/systems)的参数和方法参数一样检查。项目里没有任何代码通过它写入的视图
 `ref` 字段只在字段上报告一次（代码修复改成 `ref readonly`）；这一条要完整构建后才出现。
 
 ```csharp
@@ -1865,7 +1868,7 @@ public ref struct Burn
 `[ForEach(SimdMode = SimdMode.Require)]` 表示这个方法必须有向量循环：它是速度取决于向量循环的热路径。方法不符合条件时构建失败，原因和
 EECS055 给出的一样，所以之后的改动（循环没有向量版本的调用、换了类型的字段）不会悄悄把它变慢。
 
-[格子方法](/zh/docs/guide/performance/grids)和[邻居对方法](/zh/docs/guide/pairs)也一样：写入每对两侧的邻居对方法一次处理一对，所以 `Require` 会拒绝它。
+[格子方法](/zh/docs/guide/performance/grids)和邻居对方法也一样：写入每对两侧的邻居对方法一次处理一对，所以 `Require` 会拒绝它。
 
 ```csharp tab="报告" doccheck=expect-EECS056
 public struct Charge : IComponent { public float Value; public bool Full; }
@@ -2810,6 +2813,37 @@ public ref struct CountCrowd
 ```
 
 被重置的单例没有代码修复，因为另一个方法里的重置也得一起删掉；这条规则要等完整分析结束才报告，因为重置可能在任何一个文件里。没有任何东西重置的总数（得分、累计死亡数）同样会报告，并带上面的修复：这一遍的结果会合并进它（`[Accumulate]`）。
+
+跨更新增长的总数，修复前后：
+
+```csharp tab="报告" doccheck=alone,expect-EECS086
+public struct Score : ISingletonComponent
+{
+    public long Total;
+}
+
+[EcsSystem]
+public ref struct CountScore
+{
+    [ForEach]
+    static void Count(in Health health, ref Score score) => score.Total += health.Value;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[Accumulate]
+public partial struct Score : ISingletonComponent
+{
+    [Sum] public long Total;
+}
+
+[EcsSystem]
+public ref struct CountScore
+{
+    [ForEach]
+    static void Count(in Health health, ref Reduce<Score> score) => score.Value.Total += health.Value;
+}
+```
 
 ## EECS087 [#eecs087]
 
@@ -3844,7 +3878,7 @@ public ref struct Serve
 
 **每次调用都做检查的瓦片载入。** 建议（信息级别）。没有代码修复。
 
-`TileCursor` 的载入（`Load128`、`Load256`、`Load512`、`LoadVector`）会检查它读的单元格在带光环的行范围内。在生成器能跟踪的列循环里
+`TileCursor` 的载入（`Load128`、`Load256`、`Load512`、`LoadVector`）会检查它读的单元格在带光环的行范围内。在生成器能追踪的列循环里
 （`for (int x = 常量; x < TTile.Width; x += 常量)`，且没有别处写 `x`），它只检查一次首列和末列。其他地方载入依然正确，但每次调用都要检查。
 写成这样的循环，或用 `Columns(step)` 遍历行。
 
@@ -4438,8 +4472,8 @@ public static class Game
 
 **两个导出用了同一个 C 名字。** 错误。没有代码修复：给其中一个设置 `Name`。
 
-每个导出的 C 函数都以它的名字开头（`easyecs_position_get`），两个同名的组件或单例会把每个符号导出两次。查询的遍历结果是 C 类型 `{name}_run`，
-叫这个名字的组件会和它冲突。一个类型用两个名字导出是同样的问题。给其中一个设置 `Name`。在编译结束时报出。
+每个导出的 C 函数都以它的名字开头（`easyecs_position_get`），两个同名的组件或单例会把每个符号导出两次。查询的遍历结果是 C 类型 `{name}_run`，它的宿主系统回调是 `{name}_system_fn`，
+叫这两个名字中任何一个的组件都会和它冲突。一个类型用两个名字导出是同样的问题。给其中一个设置 `Name`。在编译结束时报出。
 
 ```csharp tab="报告" doccheck=skip
 using EasyEcs.Native;

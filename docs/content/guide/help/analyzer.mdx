@@ -871,6 +871,11 @@ Outside a system, the generator writes an overload of each `[ForEach]` method th
 tick, for `[Changed<T>]` / `[Removed<T>]`) followed by the method's other values. If the type already has a method
 with that signature, or another `[ForEach]` overload's entry point has it, the two collide.
 
+A method whose own parameters match its entry point's is reported only when other code can see it: a `private` method
+does not collide, because callers outside the type bind the entry point. A bare call of an entry point inside its own
+type binds the method itself and does not compile (CS7036, CS1501, CS1503 or CS1620); the IDE offers a fix that
+qualifies the call with the type's name (`Crowd.Separate(world)`).
+
 ```csharp doccheck=expect-EECS021
 public static class Healing
 {
@@ -984,7 +989,7 @@ local or a `this ref` extension (`DynamicBuffer<T>.Add`) is a write, and keeps t
 only through `.Value` reads, and is reported the same way.
 
 The rule covers the parameters of a [lambda pass](/en/docs/guide/basics/systems) as it covers a method's. A `ref` field
-of a [view](/en/docs/guide/data/views) that no code of the project writes through is reported once, on the field (the fix
+of a view that no code of the project writes through is reported once, on the field (the fix
 makes it `ref readonly`); this one appears after a full build.
 
 ```csharp
@@ -1990,7 +1995,7 @@ rows, or a body the loop cannot take) to silence it. A suggestion shows in the I
 When the method does not qualify, the build fails with the reason EECS055 would give, so a later edit (a call the
 loop has no vector form of, a field of another type) cannot slow it down without anyone noticing.
 
-The rule covers [cell methods](/en/docs/guide/performance/grids) and [pair methods](/en/docs/guide/pairs) too: a pair method writing both sides of each pair runs the pairs one at a time, so `Require` rejects it.
+The rule covers [cell methods](/en/docs/guide/performance/grids) and pair methods too: a pair method writing both sides of each pair runs the pairs one at a time, so `Require` rejects it.
 
 ```csharp tab="Reported" doccheck=expect-EECS056
 public struct Charge : IComponent { public float Value; public bool Full; }
@@ -2994,6 +2999,37 @@ public ref struct CountCrowd
 A reset singleton has no code fix, because the reset in the other method has to go too; the rule reports it at the end
 of a full analysis, since the reset can be in any file. A total that nothing resets (a score, deaths so far) is
 reported as well, with the fix above: the pass's result is then combined into it (`[Accumulate]`).
+
+A total that grows across updates, before and after the fix:
+
+```csharp tab="Reported" doccheck=alone,expect-EECS086
+public struct Score : ISingletonComponent
+{
+    public long Total;
+}
+
+[EcsSystem]
+public ref struct CountScore
+{
+    [ForEach]
+    static void Count(in Health health, ref Score score) => score.Total += health.Value;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[Accumulate]
+public partial struct Score : ISingletonComponent
+{
+    [Sum] public long Total;
+}
+
+[EcsSystem]
+public ref struct CountScore
+{
+    [ForEach]
+    static void Count(in Health health, ref Reduce<Score> score) => score.Value.Total += health.Value;
+}
+```
 
 ## EECS087 [#eecs087]
 
@@ -4694,7 +4730,8 @@ public static class Game
 **Two exports with one C name.** Error. No code fix: set `Name` on one of them.
 
 Every export's C functions start with its name (`easyecs_position_get`), so two components or singletons with one name would
-export each symbol twice. A query's run is the C type `{name}_run`, so a component of that name clashes with it. One type
+export each symbol twice. A query's run is the C type `{name}_run` and its host system's callback `{name}_system_fn`, so a component of either
+name clashes with it. One type
 exported under two names is the same problem. Set `Name` on one. Reported at the end of the compilation.
 
 ```csharp tab="Reported" doccheck=skip
