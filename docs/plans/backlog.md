@@ -2184,10 +2184,9 @@ numbers are written once about the final code).
            written over 10,000 rows of which 1 % pass 1.06x (1.12x at 256 bits). Measure each again on today's code first,
            then its cause as far as this VM shows it (Tier1 listings, tiering events, launches with addresses); what then
            needs hardware counters stays in `owner-m4.md` 5 with the evidence;
-         - [ ] **`Math.Clamp` beside a deferred change** (found by newest-samples in the demo's `Bounce`): with bounds that
-           are not constants it is "a bound that may throw", so a method that also changes structure or emits runs row by
-           row, while the same `Clamp` alone becomes a vector loop. Bounds from a singleton are the same for every row:
-           check them once before the loop. Until then the vector-loops page must say it;
+         - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
+           caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
+           and throws at the row that would. Bounds that differ per row still keep such a method scalar;
          - [ ] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`, found by
            newest-xmldocs) stays scalar, "holds Kills in a property", where a component written so is read through its
            backing field and vectorizes; a `[MinBy]` record did not even warn. Fold it the same way, or, if the loop cannot
