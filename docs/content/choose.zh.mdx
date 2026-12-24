@@ -1,0 +1,116 @@
+---
+title: 什么时候用什么
+seoTitle: "EasyEcs 选型：系统、组件、索引、线程与存档"
+description: "按任务查该用 EasyEcs 的哪个功能：系统、查询与作业，组件、标签与单例，变化与事件，多线程、存档、网格和邻居对，每项链到讲解它的页面。"
+icon: Signpost
+---
+
+很多任务有不止一种写法。本页按“我要做什么”给出首选，并说明什么时候该换别的；怎么用在链接的页面里讲。刚接触 ECS？先读
+[什么是 ECS](/zh/docs/what-is-ecs)和[快速开始](/zh/docs/getting-started)；组织代码的规则见 [ECS 原则](/zh/docs/ecs-principles)。
+
+## 运行逻辑 [#logic]
+
+从系统和 `[ForEach]` 方法开始，不合适时才看别的行。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 每次更新对所有匹配的实体做一件事 | [系统](/zh/docs/guide/basics/systems)里的 [`[ForEach]` 方法](/zh/docs/guide/basics/systems#foreach-methods) | 不是逐行的逻辑（看下面几行），或要在更新之外运行 |
+| 在系统之外做同样的循环 | [`[ForEach]` 运行器](/zh/docs/guide/basics/systems#foreach-outside-systems) | 循环很短且只用一次：查询或 lambda 遍历 |
+| 在测试、工具或请求处理里循环 | [遍历查询的 `foreach`](/zh/docs/guide/basics/queries#query-loop) | 只读时：[`Read`](/zh/docs/guide/basics/queries#read) 不会把行记为写过 |
+| 在方法里写一小段遍历 | [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes) | 变长了，或需要名字和单独的测试：换 `[ForEach]` 方法 |
+| 跨行保留状态，或把作业对象传来传去 | [结构体作业](/zh/docs/guide/basics/queries#foreach-a-struct-job) | 状态只是汇总值时：[`Reduce<T>`](/zh/docs/guide/basics/singletons#totals) 在任意线程数下都可用 |
+| 处理一个实体（一个请求、一条消息） | [`[EntityMethod]`](/zh/docs/guide/basics/queries#run-on-one-entity) | 只读写一个组件一次：直接用[实体的成员](/zh/docs/guide/basics/entities-and-components#read-write-add-remove) |
+| 知道匹配了多少，或有没有 | [`Count` / `Any`](/zh/docs/guide/basics/queries#count) | 反正接下来要逐个访问 |
+| 每 N 次更新运行一次 | [`[UpdateInterval(N)]`](/zh/docs/guide/basics/systems#update-interval) | 尖峰太高时：[`Slices`](/zh/docs/guide/basics/systems#slices) 每次更新处理一部分行 |
+| 每个 tick 最多处理 N 个 | [`[ForEach(MaxRows = N)]`](/zh/docs/guide/changes/structural-changes#budget) | 调用方不是系统时：[`CollectIds`](/zh/docs/guide/basics/queries#collect-ids) |
+| 给系统排序，或让一些系统用别的节奏 | [排序](/zh/docs/guide/basics/systems#ordering)与[系统分组](/zh/docs/guide/basics/systems#system-groups) | 只是频率不同时：`[UpdateInterval]` 不需要分组 |
+| 运行时才决定组件类型 | [`ForEachRuns`](/zh/docs/guide/basics/queries#runs) | 写代码时就知道类型：用上面任意一种 |
+
+## 保存状态 [#state]
+
+值放在哪里，决定了改它的代价和找它的方式。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 给每个实体一些数据 | [组件](/zh/docs/guide/basics/entities-and-components#declare-components) | 整个 World 只有一个值：用单例 |
+| 标记是或否的状态（眩晕、死亡） | [标签](/zh/docs/guide/basics/entities-and-components#tags) | 每个 tick 都变或带数值：用字段（[规则 5](/zh/docs/ecs-principles#5-choose-the-cheapest-representation-for-frequent-changes)） |
+| 每个 World 一个值（时钟、配置、输入队列） | [单例](/zh/docs/guide/basics/singletons) | 几样东西各有一份：用实体 |
+| 给实体一个列表（物品 id、路径点） | [`DynamicBuffer<T>`](/zh/docs/guide/data/dynamic-buffers) | 元素有自己的状态且系统要查询：每个一个实体（[规则 8](/zh/docs/ecs-principles#8-choose-how-to-hold-a-collection)） |
+| 指向另一个实体（目标、所有者） | [`EntityId` 字段](/zh/docs/guide/data/indexes-and-relations#entityid-keys) | 每个实体要多条链接：用关系 |
+| 多对多（队伍、关注者） | [关系](/zh/docs/guide/data/indexes-and-relations#relations) | 每边一条链接就够：用 `EntityId` 字段 |
+| 让子实体随父实体销毁 | [`ChildOf`](/zh/docs/guide/data/hierarchy) | 链接要比目标活得久：用自己的 `EntityId` 键 |
+| 按值查实体（名字、区域、账号） | [值索引](/zh/docs/guide/data/indexes-and-relations#value-indexes)；一个值只对应一个实体时用 [`[UniqueKey]`](/zh/docs/guide/data/indexes-and-relations#unique-keys) | 反正要整遍读这个值：在方法里过滤 |
+| 按键的顺序遍历（排名、到期时间） | [有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index) | 想让行在内存里就按这个顺序排：[`[OrderBy]`](/zh/docs/guide/performance/pairs#order-by) |
+| 整块遍历一个分区（地图、对局、阵营） | [分组](/zh/docs/guide/data/groups) | 每个键只有几个实体：用索引 |
+| 暂停一个组件并保留值 | [`Disable<T>()`](/zh/docs/guide/changes/cleanup-and-disable#disable-a-component) | 要整个实体失效：[标签加 `Without<T>`](/zh/docs/guide/changes/cleanup-and-disable#disable-an-entity) |
+| 定义一类实体并批量生成 | [预制体](/zh/docs/guide/basics/prefabs) | 实体的每个值都不同：用 `CreateEntity` |
+| 一次改所有匹配项，或生成一波 | [批量操作](/zh/docs/guide/changes/bulk) | 每个实体的值不同：用 `[ForEach]` 方法 |
+
+## 响应变化与事件 [#changes]
+
+事件是某个系统读取的数据；变化靠行的写入 tick 找到。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 只处理上次之后写过的行 | [`[Changed<T>]`](/zh/docs/guide/changes/change-tracking#filter-the-method) | 写入方常写同样的值：[`SetIfChanged`](/zh/docs/guide/changes/change-tracking#set-if-changed) |
+| 响应组件被移除 | [`[Removed<T>]`](/zh/docs/guide/changes/change-tracking#removal-detection) | 实体本身被销毁：看下两行 |
+| 实体销毁前运行一次代码 | [清理组件](/zh/docs/guide/changes/cleanup-and-disable#cleanup-components) | 多个读者都要知道：用销毁日志 |
+| 告诉多个读者哪些实体没了 | [销毁日志](/zh/docs/guide/changes/change-tracking#destroy-log) | 需要它原来的值：用清理组件 |
+| 把客户端上次确认之后的变化发给它 | [`Since(tick)`](/zh/docs/guide/changes/change-tracking#per-client) | 单个读者、每次更新：用 `[Changed<T>]` |
+| 一条命令或一次命中恰好处理一次 | 事件实体加 [`[Consume]`](/zh/docs/guide/basics/systems#consume) | 事件来自对许多行的遍历：看下一行 |
+| 从一次遍历里收集事件并按顺序处理 | [`Emit<T>` 与 `[Drain]`](/zh/docs/guide/basics/singletons#records) | 只关心总数：[`Reduce<T>`](/zh/docs/guide/basics/singletons#totals) |
+| 跨 `await` 持有数据 | [保存 `Entity`，不要保存 `ref`](/zh/docs/guide/changes/refs-and-await#across-await) | 是单例时：它的句柄一直有效 |
+
+## 使用多线程 [#threads]
+
+先做每线程一个 World；测量表明一个核心不够时，才拆分单个 World。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 多张地图或多场对局用多个核心 | [每线程一个 World](/zh/docs/guide/performance/threading#recommended-one-world-per-thread) | 各部分时刻交互：放一个 World |
+| 让互不相关的重系统同时跑 | [`ParallelSystems`](/zh/docs/guide/performance/threading#parallel-systems) | 时间主要花在一个方法上：拆这个方法 |
+| 把一个方法分到多个线程 | [`[ForEach(Parallel = true)]`](/zh/docs/guide/performance/threading#parallel-foreach-methods) | 行少又轻：交接比干活还贵 |
+| 把其他工作（列表、区间）分给多个线程 | [`world.ParallelFor`](/zh/docs/guide/performance/threading#parallel-for) | 数据在行里：用并行方法 |
+| 接收网络或定时器线程的输入 | [自己的队列，由一个系统取出](/zh/docs/guide/performance/threading#input-from-other-threads) | 本来就在所有者线程上：直接改 World |
+| 让逐行方法在单核上更快 | [向量循环](/zh/docs/guide/performance/vector-loops)，由普通 `[ForEach]` 生成 | 方法无法向量化又很关键：写[批量方法](/zh/docs/guide/basics/systems#batch-methods) |
+
+## 保存、复制与迁移 [#saves]
+
+先看数据要到哪里去。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 把整个 World 写盘或发到别处 | [`Save` / `Load`](/zh/docs/guide/saves/saves#save) | 数据留在本进程：用快照 |
+| 在本进程内回滚或预测 | [快照](/zh/docs/guide/saves/snapshots) | 要比进程活得久：用 `Save` |
+| 把部分实体交给别的进程或数据库 | [`SaveEntities` / `LoadEntities`](/zh/docs/guide/saves/migration-and-unload#save-entities) | 只是已存在实体的一部分：用[记录](/zh/docs/guide/saves/migration-and-unload#records) |
+| 把实体移到本线程的另一个 World | [`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) | 原件要保留：用 [`CopyEntities`](/zh/docs/guide/saves/migration-and-unload#copy-entities) |
+| 不重启就替换游戏逻辑 | [热重载](/zh/docs/guide/saves/migration-and-unload#hot-reload) | 可以重启：存档再读档 |
+
+## 处理空间问题 [#space]
+
+先看读的是什么：场里的格子，还是某实体附近的实体。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 由相邻格子更新格子（热、流体、光） | [网格](/zh/docs/guide/performance/grids) | 对象是单位或物品而不是格子：看下面几行 |
+| 让每个实体响应一定距离内的实体 | [邻居对方法](/zh/docs/guide/performance/pairs) | 只是偶尔问一次而不是每次更新：用值索引 |
+| 按需取某个格子或房间里的实体 | 以它为键的[值索引](/zh/docs/guide/data/indexes-and-relations#value-indexes) | 每个实体每次更新都要问：用邻居对方法 |
+
+## 上线 [#ship]
+
+World 之外的事情。
+
+| 我要 | 首选 | 何时换别的 |
+| --- | --- | --- |
+| 测试游戏逻辑 | [布置、更新、断言](/zh/docs/guide/production/testing) |  |
+| 找出哪里慢、World 里有什么 | [诊断](/zh/docs/guide/production/diagnostics) |  |
+| 在 .NET 服务器里运行 World | [托管](/zh/docs/guide/production/hosting) | 拥有主循环的程序不是 .NET：用互操作 |
+| 从 C、Rust、Go 或 Node 驱动 World | [原生互操作](/zh/docs/guide/production/interop) | 你的程序是 .NET：直接引用库 |
+
+## 相关页面 [#related]
+
+<Cards>
+  <Card title="ECS 原则" href="/zh/docs/ecs-principles">让代码保持清晰和快速的规则。</Card>
+  <Card title="速查表" href="/zh/docs/cheat-sheet">日常 API 一页看完。</Card>
+  <Card title="常见错误" href="/zh/docs/guide/help/common-mistakes">新手常踩的坑。</Card>
+</Cards>

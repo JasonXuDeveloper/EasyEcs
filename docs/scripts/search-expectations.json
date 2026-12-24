@@ -81,7 +81,9 @@
     { "query": "native library", "page": "guide/production/interop", "top": 3 },
     { "query": "ExportWorld", "page": "guide/production/interop", "top": 3 },
     { "query": "Rust bindings", "page": "guide/production/interop", "top": 3 },
-    { "query": "host systems", "page": "guide/production/interop", "top": 3 }
+    { "query": "host systems", "page": "guide/production/interop", "top": 3 },
+    { "query": "what to use when", "page": "choose", "top": 3 },
+    { "query": "which feature to use", "page": "choose", "top": 3 }
   ],
   "zh": [
     { "query": "向量循环", "page": "guide/performance/vector-loops" },
@@ -133,6 +135,8 @@
     { "query": "动态库", "page": "guide/production/interop", "top": 3 },
     { "query": "原生互操作", "page": "guide/production/interop", "top": 3 },
     { "query": "宿主系统", "page": "guide/production/interop", "top": 3 },
-    { "query": "Rust 绑定", "page": "guide/production/interop", "top": 3 }
+    { "query": "Rust 绑定", "page": "guide/production/interop", "top": 3 },
+    { "query": "什么时候用什么", "page": "choose", "top": 3 },
+    { "query": "选型", "page": "choose", "top": 3 }
   ]
 }
