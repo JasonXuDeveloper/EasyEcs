@@ -268,7 +268,7 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 ## Actor [#actor]
 
 一种写法，不是 EasyEcs 的类型：按键接收消息的实体（一家商店、一个银行账户、一个玩家）。每种 actor 一个类型，它同时是键组件
-（`IIndexed<TSelf>`，通过索引找到）、系统分组和分组的过滤条件（`ISystemGroupWith<In<TSelf>>`），用一个泛型接口统一声明；
+（`IUniqueIndexed<TSelf>`，通过唯一索引找到）、系统分组和分组的过滤条件（`ISystemGroupWith<In<TSelf>>`），用一个泛型接口统一声明；
 请求用 `entity.Run` 在对应的实体上处理。见 [samples/Actors](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)。
 
 ## 预制体（Prefab） [#prefab]

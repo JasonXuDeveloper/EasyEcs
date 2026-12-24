@@ -486,11 +486,11 @@ public readonly record struct Guild(long Id) : IComponent;
 
 ```csharp doccheck=alone
 public struct In<TActor> : IComponent;
-public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
+public interface IActor<TSelf> : IComponent, IUniqueIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
     where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;
 
-[LookupKey] public readonly partial record struct Shop(long Id) : IActor<Shop>;
-[LookupKey] public readonly partial record struct Guild(long Id) : IActor<Guild>;
+[UniqueKey] public readonly partial record struct Shop(long Id) : IActor<Shop>;
+[UniqueKey] public readonly partial record struct Guild(long Id) : IActor<Guild>;
 ```
 
 没有规则能发现。详见[分组过滤](/zh/docs/guide/basics/systems#group-filters)。
