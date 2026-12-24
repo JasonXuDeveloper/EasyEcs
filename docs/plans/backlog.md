@@ -2168,10 +2168,14 @@ numbers are written once about the final code).
            record: the serial loop reads and writes the list's `Count` in memory per record and spills the fields to the
            stack. A vector loop that compacts each field and interleaves them; then the row loop itself (methods that stay
            scalar); then `EmitSerial` against 918ababc, every round, the 8-10 % of voxel-regions gone or its cause proven;
-         - [ ] **VoxelServer's two zones** are slower than one at 500 and 2,000 players (53.7 against 43.6 ms, 108.9
-           against 97.5 per 100 ticks), and the sample with one zone is slower than before the zones at 50 (22.5-29.3
-           against 18.9-19.7): find what a tick waits for (the exchange, the fuller zone, both worlds' passes on the same
-           four cores) and what the zones' systems add with one zone.
+         - [ ] **VoxelServer's two zones** (measured 2026-12-24 by phase, 100 ticks from tick 900, 60-90 iterations a
+           process, scratchpad `vz/`): one zone is not slower than the sample before the zones (50 players 10.6-13.7 against
+           10.0-12.0 ms over six pairs, one reversed; 500 players 21.6-24.3 against 23.9-25.6): TickBenchmark's 22-29 ms at 50
+           players is most likely a process not yet at its last tier (not tested on its own). Two zones against one at 2,000 players 71-86 against
+           65-68 ms: about 15 ms wait for the fuller zone (713 / 1,287 players), about 10 the exchange, of which 6 are
+           `ShowPlayers` walking the ghosts one by one (an index lookup and a `SetPositionIfChanged` each). Three threads a
+           zone are level, two no better, one slower at 2,000; one zone after the other is slower. Next: the crowd spread evenly over the border, the
+           ghosts' walk as a parallel pass, and enough warm-up in TickBenchmark that its rows are steady state;
          - [ ] **the rows merged as slower exceptions** (L45, L47, L54; D149 and D170 say so in public): against the commit
            before mimalloc, access 1.02-1.28x, a single entity with a filter 1.05-1.17x, change-tracking ticks 1.08-1.13x and
            the voxel server at 50 players 1.20-1.27x (level with TieredPGO off); TimerWheel's Countdown 1.06-1.15x; one lane
