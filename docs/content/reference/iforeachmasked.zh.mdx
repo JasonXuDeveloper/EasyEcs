@@ -31,3 +31,11 @@ void Execute(EntitySpan entities, ulong rows, Span<T1> c1);
 ```
 
 一个字里的行：`rows` 的第 i 位为 1 时，第 i 行（`entities` 和每个 span 的第 i 个元素）通过；job 保持其余各行不变（可以把它们的值原样写回）。span 可能从第一个通过的行之前（它所在缓存行的第一行）开始；span 长度及之后的位一定为 0。
+
+### `FoldWords` [#foldwords]
+
+```csharp
+static virtual void FoldWords<TSelf>(ref TSelf job) where TSelf : allows ref struct;
+```
+
+把 `job`（与 job 同类型）在一张表或一个块的各个字之间累积的部分结果合并进自己，并让它可以接着处理后面的字（默认什么都不做）。带掩码的执行器在一张表或一个块的第一个字之前、最后一个字之后各调用一次。生成的 job 处理带掩码的字时，归约的各个通道从一个字带到下一个字，所以每张表只合并一次，而不是每个字合并一次。

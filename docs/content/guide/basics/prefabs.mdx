@@ -417,8 +417,9 @@ Reserving a whole server's peak at start-up, in order:
 `world.ReserveBuffers(prefab, peak)` fills the list pool of every buffer type the prefab holds, one list per instance
 and member, so the first writes of those instances take a list instead of allocating one. A list has
 `DynamicBuffer<T>.MaxPooledLength` elements, so set that first to the length the buffers reach: reserving long lists
-for a buffer that stays short costs memory for nothing. The pools are shared by the whole process, and two prefabs
-with the same buffer type share one pool, filled to the larger count. For a buffer no prefab holds, use
+for a buffer that stays short costs memory for nothing. Two prefabs of one world with the same buffer type share a
+reserve, filled to the larger count. Each world's reserve is its own: a second world that reserves gets its lists beside
+the first's, until it is disposed. For a buffer no prefab holds, use
 [`DynamicBuffer<T>.FillPool`](/en/docs/guide/data/dynamic-buffers#pool).
 
 ```csharp

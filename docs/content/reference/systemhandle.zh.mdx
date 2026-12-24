@@ -60,7 +60,7 @@ public ulong LastRunTick { get; }
 public string Name { get; }
 ```
 
-报告里显示的系统类型名（`Regen<Health>`）。
+报告里显示的系统类型名（`Regen<Health>`），或者宿主系统的名字。
 
 **复杂度**（[API 表](/zh/docs/api)）：O(1)
 
@@ -90,7 +90,7 @@ public SystemStats Stats { get; }
 public Type Type { get; }
 ```
 
-系统的类型（它的 [[EcsSystem]](/zh/docs/reference/ecssystemattribute) ref struct），给工具和日志用。
+系统的类型（它的 [[EcsSystem]](/zh/docs/reference/ecssystemattribute) ref struct），给工具和日志用。通过 EasyEcs.Native 添加的其他语言的系统（宿主系统）返回 null，只有 [`SystemHandle.Name`](/zh/docs/reference/systemhandle#name)。
 
 **复杂度**（[API 表](/zh/docs/api)）：O(1)
 

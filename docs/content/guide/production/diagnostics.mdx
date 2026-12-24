@@ -338,7 +338,8 @@ allocated. `world.TrimExcess()` gives them back:
   it creates it again.
 - **Shrinks the other tables** to their entities rounded up to a power of two, 64 rows at least: columns, presence
   bits and change-tick summaries.
-- **Releases reusable buffers**: those of saves, loads, migrations and prefab lookups, rebuilt on demand.
+- **Releases reusable buffers**: those of saves, loads, migrations, prefab lookups and
+  [`Emit<T>`](/en/docs/guide/basics/singletons#records) passes, rebuilt on demand.
 
 What stays: the world's empty table, every table a `WorldSnapshot` of the world holds rows of (snapshots keep
 restoring as before), the entity records (handles index them unchecked), indexes, relations, singletons and pooled

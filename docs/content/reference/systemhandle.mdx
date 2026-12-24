@@ -60,7 +60,7 @@ The world's [`World.ChangeTick`](/en/docs/reference/world#changetick) when this 
 public string Name { get; }
 ```
 
-The system type's name as reports show it (`Regen<Health>`).
+The system type's name as reports show it (`Regen<Health>`), or a host system's name.
 
 **Complexity** ([API table](/en/docs/api)): O(1)
 
@@ -90,7 +90,7 @@ Run count, time, allocated bytes and visited entities of this system; recorded o
 public Type Type { get; }
 ```
 
-The system's type (its [[EcsSystem]](/en/docs/reference/ecssystemattribute) ref struct), for tools and logs.
+The system's type (its [[EcsSystem]](/en/docs/reference/ecssystemattribute) ref struct), for tools and logs; null for a system of another language added through EasyEcs.Native (a host system), which has a [`SystemHandle.Name`](/en/docs/reference/systemhandle#name) only.
 
 **Complexity** ([API table](/en/docs/api)): O(1)
 

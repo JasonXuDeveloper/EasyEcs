@@ -445,7 +445,8 @@ A pass that writes a singleton for each of 100,000 entities, against Friflo.Engi
 - **Storage:** one small box per singleton type in each world that has it; nothing per entity.
 - **`Reduce<T>`:** one partial result per chunk, combined when the pass ends: O(chunks), no allocation after the first call.
   Numbers for a total of 100,000 rows are below.
-- **`Emit<T>` and `[Drain]`:** O(records). The lists of the chunks are reused, so steady passes allocate nothing.
+- **`Emit<T>` and `[Drain]`:** O(records). The lists of the chunks belong to the world and are reused, each as long
+  as the longest chunk so far needed, so steady passes allocate nothing.
 - **`GetSingleton`, `HasSingleton`:** a bounds check, one array load and a null check, with no type check; O(1).
 - **`SingletonRef<T>.Value`:** one field load.
 - **A `[ForEach]` parameter:** resolved once per pass.
