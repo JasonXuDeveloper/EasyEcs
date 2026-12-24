@@ -233,8 +233,9 @@ public sealed partial class World
     {
         var from = OwnTableOf(meta);
         var transition = from.GetAddSetEdge(signature) ?? CreateSetEdge(from, bits, signature);
-        MoveTo(ref meta, id, transition);
-        var table = transition.Target; // the entity's table now: returned, so callers write without looking again
+        var table = transition.Target;
+        if (!ReferenceEquals(table, from)) MoveTo(ref meta, id, transition); // else (a Set after a Remove) no call
+        // The entity's table now is returned, so callers write without looking again.
         if (table.HasAbsent) GiveBack(table, meta.Slot, 1, bits);
         return table;
     }
@@ -276,7 +277,7 @@ public sealed partial class World
     /// Remove one component bit: the row keeps its column and only loses the component (no move). A missing component
     /// is ignored. Inside the structural gate.
     /// </summary>
-    internal unsafe void RemoveBit<T>(ref EntityMeta meta) where T : struct, IComponent
+    internal void RemoveBit<T>(ref EntityMeta meta) where T : struct, IComponent
     {
         ushort bit = ComponentType<T>.Bit;
         // A table without the column (the common Remove of a missing component): told by the column entries the record's
@@ -288,22 +289,7 @@ public sealed partial class World
         var archetype = OwnTableOf(meta);
         int slot = meta.Slot;
         int column = archetype.ColumnIndex(bit);
-        // The row's presence word through the entry too; the first row to lack the component allocates the bits.
-        bool removed;
-        if (lookup.Bits != 0)
-        {
-            ref ulong word = ref Unsafe.Add(ref Unsafe.AsRef<ulong>((void*)lookup.Bits), (uint)slot >> 6);
-            ulong had = 1UL << slot;
-            removed = (word & had) != 0;
-            if (removed)
-            {
-                word &= ~had;
-                archetype.Lost(column, slot);
-            }
-        }
-        else removed = archetype.MarkAbsent(column, slot);
-
-        if (removed)
+        if (archetype.Lose(ref lookup, column, slot)) // the presence word through the entry too
         {
             // Gone with T known: a tracked component's tick column is in every table that has it (WithCompanions),
             // and the removal's tick is the world's, so it is stamped like a write (and noted as a removal).
@@ -353,7 +339,9 @@ public sealed partial class World
     {
         int column = archetype.ColumnIndex(bit);
         if (column < 0) return false;
-        if (!archetype.MarkAbsent(column, slot)) return archetype.HasDisabled && DropDisabled(archetype, column, slot);
+        // The table has the column, so bit < ByBit.Length: no bounds check.
+        ref var entry = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(archetype.ByBit), bit);
+        if (!archetype.Lose(ref entry, column, slot)) return archetype.HasDisabled && DropDisabled(archetype, column, slot);
         Gone(archetype, column, slot, bit);
         return true;
     }
