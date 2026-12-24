@@ -172,6 +172,7 @@ icon: RotateCcwClock
 - 瓦片 job 把找到的邻居放在 job 的字段里：不再每行先清零一个 216 字节的局部变量、再由 `TileNeighbors.Of` 清零一次。
   见[网格](/zh/docs/guide/performance/grids#generated)。
 - 向量循环只加载它读或存的列：只用来筛选行的组件不产生加载。见[向量循环](/zh/docs/guide/performance/vector-loops)。
+- 产出最多四个数的记录（`new Hit(aim.Target, attack.Power)`）的 `[ForEach]` 方法以向量循环运行。见[决策](/zh/docs/decisions#d182-record-lanes)。
 
 - 生成的 `[ForEach]` job 的遍历按 job 类型找到它的查询，不再比较过滤条件：生成方法的过滤条件是常量，所以 World 按 job 类型保存匹配结果。
   手写的 job 写 `static bool OneQuery => true` 也能用上（[决策](/zh/docs/decisions#d104-one-query-per-job-type)）。

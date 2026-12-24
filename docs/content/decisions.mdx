@@ -190,6 +190,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D179](#d179-kept-scratch) | Sorts and cluster searches keep their scratch |
 | [D180](#d180-benchmark-job) | The benchmark job keeps its warm-up and two processes |
 | [D181](#d181-numbers-from-ci) | The site's benchmark numbers come from CI, for one runtime |
+| [D182](#d182-record-lanes) | Vector loops emit records of up to four numbers |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -3157,8 +3158,8 @@ public ref struct DyingSystem
   close the same way. Every table ends with the rows the method would have left, in its order, so later passes visit
   and emit in the scalar method's order, and ids are freed (and the destroy log written) in its order. A table whose
   every row is destroyed is freed at once, its ids in row order.
-- **Records.** `Emit<T>.Add(new T(x))` appends the passing lanes' `x` (a lane of the method, or the entity's id),
-  compacted with `Lanes.Compact`, in row order.
+- **Records.** `Emit<T>.Add(new T(...))` appends the passing lanes' records, compacted, in row order: one to four
+  numbers of one size, an entity's id among them ([D182](#d182-record-lanes)).
 - **Every row takes the vector form.** The rows after the last whole vector are copied into a vector's worth of rows
   (`Interleaved.LoadTail` / `StoreTail`) and run masked. Hardware without the loop's vectors runs the method's own
   job one row at a time; the choice is a JIT-time constant (`Vectorizes`).
@@ -4717,3 +4718,30 @@ machine of our own decides whether a change is kept; its numbers are not publish
 **Considered.** The machine that makes the decisions (nobody else can rerun it); both runtimes side by side (chosen
 while the package had both targets, dropped with the second target). Hosted runners are shared machines, so a moved
 number is checked before it is committed.
+
+## D182. Vector loops emit records of up to four numbers [#d182-record-lanes]
+
+**Decision.** A vector loop whose method emits (`hits.Add(new Hit(aim.Target, attack.Power))`) takes records of one to
+four numbers of the lanes' size, nested structs included; an `EntityId` is two numbers of 4 bytes. Each field's lanes are
+compressed by the mask of the passing rows, the fields interleaved, and the records stored as whole vectors behind the
+list's end (`Emit<T>.AddLanes`, `RecordLanes`), in row order. Records of two to four 8-byte numbers take the loop only
+with 512-bit vectors. Any other record keeps the method one row at a time, and EECS055 names the field.
+
+**Why.**
+- **The usual record has a target and an amount.** Records of one number were the only ones a loop took, so a method
+  that says who was hit and how hard ran row by row.
+- **The mispredicted branch is what a row at a time costs.** With random data and half the rows passing, a loop that
+  tests the condition and stores nothing took 373-394 us per 100,000 rows, against 410-438 us with the record stored. A
+  mask has no branch.
+- **Numbers.** `EmitBenchmark`, half the attackers hitting, .NET 10, AVX-512, 0 B, three rounds:
+  10,000 rows on one thread 3.5-3.7 us against 9.5-10.9 for the method row by row, 100,000 rows 47.6-54.5 against
+  105-118; in parallel 100,000 rows 30.5-31.7 against 54.0-54.3.
+- **Several 8-byte numbers lose at 256 bits when few rows pass**: 1.1-1.4x the time at 10 % and below, since four lanes
+  per vector rarely hold a passing row. At 512 bits they win at every rate measured.
+
+**Considered.**
+- **A faster `Add` for the methods that stay scalar.** Keeping the list's end in a register instead of its `Count` in
+  memory was no faster, and storing every record and moving the end by the condition cost the same at every pass rate:
+  7 times the branch's when no row passes. `Add` stays as it is.
+- **Growing the list inside the loop.** A call with the lanes' vectors live makes the JIT store them on every iteration,
+  also when the call never runs. The full list is the one cold call, and the last thing done with the lanes.

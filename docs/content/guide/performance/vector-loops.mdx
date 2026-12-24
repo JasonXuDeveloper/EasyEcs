@@ -143,7 +143,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. A float sum needs `FloatMode.Fast` |
 | [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast` |
 | `Entity` | Yes, for the changes and records below |
-| `Emit<T>` | Yes: the records of the rows that pass are collected in row order |
+| `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
 | [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. By default the method runs one row at a time, which can be faster when the targets are spread over many tables |
 | `Mut<T>`, `World`, `EntitySpan`, spans, `Scratch<T>`, `DynamicBuffer<T>`, `Tile` | No. Loops over the buffer's elements inside the method can still be vectorized |
@@ -152,6 +152,12 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 (`if (hp.Value <= 0) entity.SetDead();`, `Remove…`, `Set…`, `[Consume]`) stays vectorized: the loop marks the rows and
 the change is applied in bulk when the pass ends. It works when the method does not take the component it changes, the
 value is the same for every row, and there is one such change in the method. Two changes are two methods.
+
+**Records.** A method that emits (`hits.Add(new Hit(aim.Target, attack.Power))`) stays vectorized when its
+record is one to four numbers of the size the loop works in. An `EntityId` is two 4-byte numbers, a nested struct counts
+as the numbers it holds, and `float`, `int` and `uint` mix freely. Records of two to four 8-byte numbers (`long`,
+`double`) take the loop on CPUs with 512-bit vectors and run one row at a time elsewhere. A record with a reference, a
+`bool`, a smaller number or a fifth value runs one row at a time, and EECS055 names the field.
 
 **The body** can use:
 
@@ -451,6 +457,7 @@ ship on; the [performance page](/en/docs/performance) shows how the numbers on t
 | A `float` sum without `FloatMode.Fast` | One row at a time | EECS055 |
 | A `Lookup<T>` read in a hot method | One row at a time, unless `SimdMode.Require` | EECS055 |
 | Two structural changes in one method | One row at a time: one method per change | EECS055 |
+| A record of numbers of different sizes, or of more than four | One row at a time: emit the `EntityId` and look the rest up in the `[Drain]` method | EECS055 |
 | `byte` fields with `float` fields | One row at a time: widen the `byte` | EECS055 |
 | `SimdMode.Require` on a method that does not qualify | The build fails | [EECS056](/en/docs/guide/help/analyzer#eecs056) |
 | A SIMD loop written by hand that a plain method would give | Longer code, one width, no checks | [EECS103](/en/docs/guide/help/analyzer#eecs103) (code fix) |

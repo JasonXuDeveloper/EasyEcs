@@ -75,48 +75,77 @@ public readonly ref struct Emit<T> where T : struct
     }
 
     /// <summary>
-    /// Append a record per set bit of <paramref name="lanes"/> (bit j: row <paramref name="row"/> + j of the run), the id
-    /// of its entity, in row order: the vector loop of a method that emits <c>new T(entity.Id)</c>, where
-    /// <typeparamref name="T"/> holds the id alone. O(selected rows). Generated code calls this.
+    /// Append to <paramref name="list"/> the records of the lanes set in <paramref name="rows"/>, in lane order: the vector loop of a method that emits
+    /// a record of <paramref name="fields"/> lanes (its fields, those of nested structs included, in memory order), a
+    /// vector per lane, all of ints or all of longs (a field's bits). The caller tests that a lane is set. O(1) while the
+    /// list has room for a vector of records, else O(selected lanes). Generated code calls this.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void AddIds(in EntitySpan rows, int row, ulong lanes)
+    public static void AddLanes<TLane>(ref DynamicBuffer<T> list, int fields, Vector512<TLane> f0, Vector512<TLane> f1, Vector512<TLane> f2, Vector512<TLane> f3,
+        Vector512<TLane> rows) where TLane : unmanaged
     {
-        if (lanes != 0) AddSelected(rows.Slots.Slice(row), lanes);
+        // One cold call, the last thing done: a call the vectors live across has the JIT store each where it is computed.
+        if (Fits<TLane>(fields) && list.Store is { } store && store.Count + Vector512<TLane>.Count + RecordLanes.Slack <= store.Items.Length)
+        {
+            int count = store.Count;
+            store.Count = count + RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref MemoryMarshal.GetArrayDataReference(store.Items), count));
+        }
+        else AddLast(ref list, fields, f0, f1, f2, f3, rows);
     }
 
-    /// <summary>
-    /// Append a record per set bit of <paramref name="lanes"/>, lane j of <paramref name="values"/>, in lane order: the
-    /// vector loop of a method that emits <c>new T(value)</c>, where <typeparamref name="T"/> holds that value alone.
-    /// O(selected lanes). Generated code calls this.
-    /// </summary>
+    /// <inheritdoc cref="AddLanes{TLane}(ref DynamicBuffer{T}, int, Vector512{TLane}, Vector512{TLane}, Vector512{TLane}, Vector512{TLane}, Vector512{TLane})"/>
     [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void AddLanes<TLane>(Vector512<TLane> values, ulong lanes) where TLane : unmanaged
+    public static void AddLanes<TLane>(ref DynamicBuffer<T> list, int fields, Vector<TLane> f0, Vector<TLane> f1, Vector<TLane> f2, Vector<TLane> f3,
+        Vector<TLane> rows) where TLane : unmanaged
     {
-        if (lanes != 0) AddSelected(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<Vector512<TLane>, TLane>(ref values), Vector512<TLane>.Count), lanes);
+        // One cold call, the last thing done: a call the vectors live across has the JIT store each where it is computed.
+        if (Fits<TLane>(fields) && list.Store is { } store && store.Count + Vector<TLane>.Count + RecordLanes.Slack <= store.Items.Length)
+        {
+            int count = store.Count;
+            store.Count = count + RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref MemoryMarshal.GetArrayDataReference(store.Items), count));
+        }
+        else AddLast(ref list, fields, f0, f1, f2, f3, rows);
     }
 
-    /// <inheritdoc cref="AddLanes{TLane}(Vector512{TLane}, ulong)"/>
-    [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void AddLanes<TLane>(Vector<TLane> values, ulong lanes) where TLane : unmanaged
-    {
-        if (lanes != 0) AddSelected(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<Vector<TLane>, TLane>(ref values), Vector<TLane>.Count), lanes);
-    }
-
-    // The selected elements of source, side by side at the end of the list (Lanes.Compact): T is laid out as TLane.
+    // A list without room for a whole vector of records: they are written beside it and the selected ones appended, so it
+    // grows only when those do not fit.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddSelected<TLane>(ReadOnlySpan<TLane> source, ulong lanes) where TLane : unmanaged
+    private static void AddLast<TLane>(ref DynamicBuffer<T> list, int fields, Vector512<TLane> f0, Vector512<TLane> f1, Vector512<TLane> f2, Vector512<TLane> f3, Vector512<TLane> rows)
+        where TLane : unmanaged
     {
-        if (Unsafe.SizeOf<T>() != Unsafe.SizeOf<TLane>()) ThrowLayout();
-        var store = _items.Store ?? Start(ref _items);
-        int count = BitOperations.PopCount(lanes);
-        if (store.Count + count > store.Items.Length) store = Room(ref _items, count);
-        var into = MemoryMarshal.CreateSpan(ref Unsafe.As<T, TLane>(ref store.Items[store.Count]), store.Items.Length - store.Count);
-        store.Count += Lanes.Compact(source, lanes, into);
+        if (!Fits<TLane>(fields)) ThrowLayout();
+        var records = default(Records);
+        int count = RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref records[0], 0));
+        new Emit<T>(ref list, false).AddRange(records[..count]);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowLayout() => throw new ArgumentException($"{typeof(T).Name} is not laid out as one value of the lanes it is emitted from");
+    private static void AddLast<TLane>(ref DynamicBuffer<T> list, int fields, Vector<TLane> f0, Vector<TLane> f1, Vector<TLane> f2, Vector<TLane> f3, Vector<TLane> rows)
+        where TLane : unmanaged
+    {
+        if (!Fits<TLane>(fields)) ThrowLayout();
+        var records = default(Records);
+        int count = RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref records[0], 0));
+        new Emit<T>(ref list, false).AddRange(records[..count]);
+    }
+
+    /// <summary>Record <paramref name="index"/> as its first lane.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ref TLane Lane<TLane>(ref T records, int index) => ref Unsafe.As<T, TLane>(ref Unsafe.Add(ref records, index));
+
+    /// <summary>Whether T is <paramref name="fields"/> lanes side by side: a constant once compiled.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool Fits<TLane>(int fields) where TLane : unmanaged => Unsafe.SizeOf<T>() == fields * Unsafe.SizeOf<TLane>();
+
+    // A vector's records: 16 lanes of 4 bytes, and RecordLanes.Slack.
+    [InlineArray(16 + RecordLanes.Slack)]
+    private struct Records
+    {
+        private T _record;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowLayout() => throw new ArgumentException($"{typeof(T).Name} is not laid out as the lanes it is emitted from");
 
     // On one thread the list is there from the start (Emitted<T>.List), unless the method itself took it away.
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -251,7 +251,7 @@ public record struct Hit(EntityId Target, int Damage);
 [EcsSystem]
 public ref struct CombatSystem
 {
-    [ForEach(Parallel = true, SimdMode = SimdMode.Off)]   // 每条记录两个值：逐行运行
+    [ForEach(Parallel = true)]
     static void Swing(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Target, attack.Power));
 
     // 在 Swing 之后运行（按声明顺序），单线程，每条记录一次。

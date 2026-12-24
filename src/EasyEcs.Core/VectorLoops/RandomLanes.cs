@@ -122,7 +122,7 @@ public static class RandomLanes
     /// copy runs as a vector): no read passes the run's rows.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ref ulong Ids(in EntitySpan entities, nint row, int count, [UnscopedRef] out Sixteen copy)
+    internal static ref ulong Ids(in EntitySpan entities, nint row, int count, [UnscopedRef] out Sixteen copy)
     {
         var slots = entities.Slots;
         Unsafe.SkipInit(out copy);
@@ -143,7 +143,7 @@ public static class RandomLanes
 
     /// <summary>The rows' copy when fewer than 16 of them are left in the run.</summary>
     [InlineArray(16)]
-    private struct Sixteen
+    internal struct Sixteen
     {
         private ulong _element;
     }

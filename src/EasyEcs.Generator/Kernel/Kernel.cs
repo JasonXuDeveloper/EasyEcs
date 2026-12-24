@@ -89,6 +89,12 @@ internal sealed partial class Kernel
         /// </summary>
         public EquatableArray<string> InOrder { get; init; } = new([]);
 
+        /// <summary>
+        /// It emits records of several 8-byte lanes: only 512-bit vectors take it. With four rows a vector, telling which
+        /// pass and moving them costs more than the rows one by one where a tenth or fewer pass (1.1 - 1.4 times).
+        /// </summary>
+        public bool Records512 { get; init; }
+
         /// <summary>The job columns (1-based) the loop writes: a tail copies them back.</summary>
         public EquatableArray<int> Written { get; init; } = new([]);
 
@@ -1409,6 +1415,7 @@ internal sealed partial class Kernel
             StructuralChanges = kernel.StructuralChanges(),
             VectorTail = kernel._change != null || kernel._emits.Values.Any(e => e.Added),
             InOrder = new EquatableArray<string>(kernel._testedOnce.ToArray()),
+            Records512 = kernel._records512,
             Written = new EquatableArray<int>(kernel._written.OrderBy(k => k).ToArray()),
             Gathers = kernel._lookups.Count > 0,
             Draws = kernel._draws,

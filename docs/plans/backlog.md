@@ -2163,11 +2163,10 @@ numbers are written once about the final code).
          - [ ] code in the site itself: `docs/app/routes/home.tsx`, `docs/src/components/demo`, `docs/src/lib`;
          - [ ] `samples/Interop`, planned in N6 and not written.
       g. **What is still slow** (owner, L60, 2026-12-24), before the bench sync:
-         - [ ] **records of several fields in vector loops** (`emit-records`): `Kernel.Structural.Record` takes a record of
-           one field, so the usual one (a target and an amount, `EmitBenchmark`'s `Hit`) runs row by row, about 7 cycles a
-           record: the serial loop reads and writes the list's `Count` in memory per record and spills the fields to the
-           stack. A vector loop that compacts each field and interleaves them; then the row loop itself (methods that stay
-           scalar); then `EmitSerial` against 918ababc, every round, the 8-10 % of voxel-regions gone or its cause proven;
+         - [x] **records of several fields in vector loops** (`emit-records`, D182): one to four numbers of the lanes'
+           size, several 8-byte ones at 512 bits only. The row loop's `Add` stays: its cost is the mispredicted branch,
+           not `Count` in memory. A row emitted from a vector loop takes about half the time. `EmitSerial` against 918ababc: docs-todos.md has the launches; it differs only under
+           dynamic PGO, by less than launches of one binary differ.
          - [ ] **VoxelServer's two zones** (measured 2026-12-24 by phase, 100 ticks from tick 900, 60-90 iterations a
            process, scratchpad `vz/`): one zone is not slower than the sample before the zones (50 players 10.6-13.7 against
            10.0-12.0 ms over six pairs, one reversed; 500 players 21.6-24.3 against 23.9-25.6): TickBenchmark's 22-29 ms at 50
