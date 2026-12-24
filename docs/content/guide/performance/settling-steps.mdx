@@ -37,9 +37,12 @@ Read first: [grid tiles](/en/docs/guide/performance/grids).
 ```text
 heat spreads along a row, each cell takes the average of itself and its neighbors
 
-old:   0  0  9  0  0            update in place, left to right:
-new:   0  3  3  3  0            cell 1 reads old 9 and becomes 3
-                                 cell 2 reads cell 1 already changed: 3, not 0, so it is wrong
+before the step:             0  0  9  0  0
+after it, from old values:   0  3  3  3  0
+
+updated in place, from the left:
+  cell 1 = (0 + 0 + 9) / 3 = 3    right
+  cell 2 = (3 + 9 + 0) / 3 = 4    wrong: cell 1 is already the new 3, not the old 0
 ```
 
 A step reads every value as it was before the step. So it writes the new values into a **second buffer**, and when every

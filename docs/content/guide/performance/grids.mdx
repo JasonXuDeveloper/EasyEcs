@@ -34,7 +34,7 @@ and [indexes](/en/docs/guide/data/indexes-and-relations) (a tile is found by its
 | A value per cell computed from neighbors | A [cell method](#cell-method) | A `Tile` walked by hand is longer and runs no vector loop unless you write one |
 | A grid that changes step by step (heat spreading, water flowing) | A step, see [settling steps](/en/docs/guide/performance/settling-steps) | A second buffer and a copy written by hand are slower and reported ([EECS116](/en/docs/guide/help/analyzer#eecs116)) |
 | A result per row, or vector operations a cell cannot say | A [`Tile` parameter](#shader) with rows and cursors | A cell method writes values per cell and per tile only |
-| Pairs of objects near each other | An [index](/en/docs/guide/data/indexes-and-relations) | A grid stores every cell, empty ones too |
+| Pairs of objects near each other | A [pair method](/en/docs/guide/performance/pairs) | A grid stores every cell, empty ones too |
 
 ## Before you start [#before-you-start]
 

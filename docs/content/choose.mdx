@@ -94,7 +94,8 @@ Ask what is read: the cells of a field, or the entities near an entity.
 
 | I need to | Use | Look elsewhere when |
 | --- | --- | --- |
-| Update cells from their neighbor cells (heat, fluid, light) | A [grid](/en/docs/guide/performance/grids) | The things are units or items, not cells: the next rows |
+| Compute a value per cell from its neighbor cells (a threat map, slopes) | A [cell method](/en/docs/guide/performance/grids#cell-method) of a grid | The things are units or items, not cells: the last two rows |
+| Step a grid over time (heat, water, the Game of Life) | A [step](/en/docs/guide/performance/settling-steps#cell-step) | Only the settled result matters (distances, scent): [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel) |
 | Let every entity react to the entities within a distance | A [pair method](/en/docs/guide/performance/pairs) | The question is asked now and then, not every update: a value index |
 | Get the entities of a cell or room on demand | A [value index](/en/docs/guide/data/indexes-and-relations#value-indexes) keyed by it | Every entity asks it every update: a pair method |
 

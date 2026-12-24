@@ -29,7 +29,7 @@ icon: Grid3x3
 | 每个格子由邻居算出一个值 | [格子方法](#cell-method) | 手动遍历 `Tile` 更长，而且要自己写向量循环 |
 | 网格按步推进（热扩散、水流） | 步进，见[收敛的步骤](/zh/docs/guide/performance/settling-steps) | 手写第二份缓冲和复制更慢，还会被报告（[EECS116](/zh/docs/guide/help/analyzer#eecs116)） |
 | 每行一个结果，或格子表达不了的向量操作 | 带行和游标的 [`Tile` 参数](#shader) | 格子方法只写逐格和逐瓦片的值 |
-| 彼此靠近的对象对 | [索引](/zh/docs/guide/data/indexes-and-relations) | 网格会存下每个格子，空的也一样 |
+| 彼此靠近的对象对 | [邻居对方法](/zh/docs/guide/performance/pairs) | 网格会存下每个格子，空的也一样 |
 
 ## 开始之前 [#before-you-start]
 

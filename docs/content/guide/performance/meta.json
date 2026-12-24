@@ -1,4 +1,11 @@
 {
   "title": "Performance",
-  "pages": ["high-performance", "vector-loops", "threading", "pairs", "grids", "settling-steps"]
+  "pages": [
+    "high-performance",
+    "vector-loops",
+    "threading",
+    "pairs",
+    "grids",
+    "settling-steps"
+  ]
 }
