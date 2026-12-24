@@ -91,7 +91,9 @@ public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
 
 The attribute writes `ITile<TKey>` and the shape (`ITileShape`) for you, including `Beside`, the key of the tile across a
 face: north is −z, south +z, west −x, east +x, below −y, above +y. Write `Beside` yourself when the grid wraps around (a
-torus) or the key has another form. A cell at (x, y, z) is element `(y * Depth + z) * Width + x` of its buffer.
+torus) or the key has another form. A key the generator cannot read axes from, `(X, Y)` included since `Z` is the depth, is
+[EECS124](/en/docs/guide/help/analyzer#eecs124); shape members written by hand get a suggestion to use `[Tile]`
+([EECS125](/en/docs/guide/help/analyzer#eecs125), code fix). A cell at (x, y, z) is element `(y * Depth + z) * Width + x` of its buffer.
 
 </Step>
 <Step>
@@ -99,7 +101,8 @@ torus) or the key has another form. A cell at (x, y, z) is element `(y * Depth +
 ### Give each tile its cells [#cells]
 
 The cells are a `DynamicBuffer<TCell>` on the tile's entity. A value computed from them is a second buffer of the same
-size. A tile with no buffer, or an empty one, is read as the boundary.
+size. A tile with no buffer, or an empty one, is read as the boundary; a [step](/en/docs/guide/performance/settling-steps)
+sizes an empty buffer of the tile it steps. A tile's buffers need no `MaxPooledLength` line: it is raised to the tile's cells.
 
 ```csharp
 public record struct Threat(float Value);   // what stands on a cell

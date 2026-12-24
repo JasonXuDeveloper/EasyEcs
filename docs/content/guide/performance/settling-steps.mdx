@@ -139,7 +139,8 @@ A plain step moves information one cell per update: a scent needs 40 updates to 
 `ref Tile` method writes the cells **in place**, so each row reads the rows already written, and sweeps the tile again
 until nothing changes. Tiles that are neighbors cannot run at the same time, so they are colored by their position
 (two colors for a rule that reads across sides, four for one that reads corners, eight for 27 points) and the tiles of one
-color run in parallel. The result is the same on any number of threads.
+color run in parallel. The result is the same on any number of threads. A grid that wraps around an odd number of tiles along an axis puts two
+neighbors in one color, and the pass throws.
 
 ```csharp doccheck=alone
 using System.Runtime.InteropServices;
@@ -348,6 +349,7 @@ the blinker turns.
 | Writing only some cells of a row from `Write(row)` | The others are whatever the second buffer held | Write the whole row |
 | A relaxation that only takes `Min` / `Max`, as a plain step | One cell per update | [EECS117](/en/docs/guide/help/analyzer#eecs117) |
 | A singleton parameter on a mostly quiet grid | Every tile steps every update | Not reported |
+| `[GaussSeidel]` on a grid that wraps around an odd number of tiles | An exception | When the pass runs |
 | `[GaussSeidel]` on water or heat | Values that are not one moment in time | Not reported |
 
 ## Best practices [#best-practices]
