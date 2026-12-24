@@ -45,7 +45,7 @@ public ref struct BurstSystem
             float life = random.Range(self.Id, stream + 2, MinLife, MaxLife);
 
             world.Instantiate(
-                Units.Spark,
+                Spark.Prefab,
                 at,
                 new Velocity(MathF.Cos(angle) * v, MathF.Sin(angle) * v),
                 new Lifetime(life, life));

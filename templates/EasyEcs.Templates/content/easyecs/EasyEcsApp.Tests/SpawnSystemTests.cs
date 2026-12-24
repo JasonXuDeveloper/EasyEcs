@@ -8,11 +8,10 @@ namespace EasyEcsApp.Tests;
 public class SpawnSystemTests
 {
     [Test]
-    public void SpawnsAWaveWhenOneIsDue()
+    public void SpawnsAWaveOnTheFirstUpdate()
     {
         using var world = new World();
-        world.SetClock(Tick: 0, DeltaTime: 0.05f);
-        world.SetSpawner(Bullet: new Prefab().SetLifetime(5), Wave: 3, Interval: 2);
+        world.SetSpawner(Wave: 3);
         world.AddSystem<SpawnSystem>();
 
         world.Update();
@@ -21,15 +20,20 @@ public class SpawnSystemTests
     }
 
     [Test]
-    public void SpawnsNothingBetweenWaves()
+    public void SpawnsTheNextWaveASecondLater()
     {
         using var world = new World();
-        world.SetClock(Tick: 1, DeltaTime: 0.05f);
-        world.SetSpawner(Bullet: new Prefab().SetLifetime(5), Wave: 3, Interval: 2);
+        world.SetSpawner(Wave: 3);
         world.AddSystem<SpawnSystem>();
 
+        for (int i = 0; i < Clock.TicksPerSecond; i++)
+        {
+            world.Update();
+        }
+
+        Assert.That(world.Count<Lifetime>(), Is.EqualTo(3), "nothing between waves");
         world.Update();
 
-        Assert.That(world.EntityCount, Is.Zero);
+        Assert.That(world.Count<Lifetime>(), Is.EqualTo(6));
     }
 }
