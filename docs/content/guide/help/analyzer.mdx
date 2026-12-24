@@ -1,7 +1,7 @@
 ---
 title: Analyzer rules
-seoTitle: "EasyEcs analyzer rules EECS002-EECS089 for C# ECS code"
-description: Every EasyEcs analyzer rule, EECS002 to EECS089, with its severity, its code fix, the code it rejects and the code to write instead.
+seoTitle: "EasyEcs analyzer rules EECS002-EECS138 for C# ECS code"
+description: Every EasyEcs analyzer rule, EECS002 to EECS138, with its severity, its code fix, the code it rejects and the code to write instead.
 icon: ShieldCheck
 ---
 
@@ -1772,13 +1772,13 @@ default chunks ([when to set it](/en/docs/guide/performance/threading#chunk-rows
 
 **A `[ForEach]` method that runs one row at a time.** Suggestion (Info). No code fix.
 
-The generator turns a [`[ForEach]` method into a vector loop](/en/docs/guide/basics/systems#vector-loops) when it qualifies.
+The generator turns a [`[ForEach]` method into a vector loop](/en/docs/guide/performance/vector-loops) when it qualifies.
 A method that looks meant for one (static, taking only components of plain values, singletons and values) but misses
 a condition gets this message, which names the first reason: a component too wide for the work the method does on
 it, a `bool` field, a call the loop has no vector form of, a write to something that is not a lane. When the method
 uses few fields of a wide component, the message ends with them: split them into a component of their own. It is the
 counterpart of Burst's inspector: the build says which method stayed scalar and why, and
-[`DescribeSchedule()`](/en/docs/guide/basics/systems#vector-loops) lists the loop of every method. The method still runs
+[`DescribeSchedule()`](/en/docs/guide/performance/vector-loops) lists the loop of every method. The method still runs
 correctly, row by row.
 
 ```csharp tab="Reported" doccheck=expect-EECS055

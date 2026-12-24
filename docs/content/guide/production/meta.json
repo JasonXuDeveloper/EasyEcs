@@ -1,4 +1,4 @@
 {
   "title": "Production",
-  "pages": ["hosting", "testing", "diagnostics"]
+  "pages": ["testing", "diagnostics", "hosting"]
 }

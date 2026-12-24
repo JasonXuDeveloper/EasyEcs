@@ -37,7 +37,7 @@ JavaScript 和 .NET 之间没有逐实体的调用，两边每帧都不分配内
 
 ## SIMD 的实测对比 [#batch-simd]
 
-画布下方实时显示同一份移动工作的两种运行方式各花多少时间。`MovementSystem` 和 `DragSystem` 是为单个粒子写的普通 `[ForEach]` 方法，生成器把它们编译成[向量循环](/zh/docs/guide/basics/systems#vector-loops)，一条指令处理多个粒子（`Move` 处理 `Position` 和 `Velocity` 平铺的 float，`Slow` 处理它们交错的字段）。`MovementPerEntitySystem` 和 `DragPerEntitySystem` 用 `SimdMode.Off` 运行同样的方法，每个粒子调用一次。
+画布下方实时显示同一份移动工作的两种运行方式各花多少时间。`MovementSystem` 和 `DragSystem` 是为单个粒子写的普通 `[ForEach]` 方法，生成器把它们编译成[向量循环](/zh/docs/guide/performance/vector-loops)，一条指令处理多个粒子（`Move` 处理 `Position` 和 `Velocity` 平铺的 float，`Slow` 处理它们交错的字段）。`MovementPerEntitySystem` 和 `DragPerEntitySystem` 用 `SimdMode.Off` 运行同样的方法，每个粒子调用一次。
 
 两组系统做的事和结果完全一样，分别放在 `Vectorized` 和 `PerEntity` 两个系统组里。宿主每帧轮流更新其中一个，并分别计时，所以画面不受影响，两边的耗时也测在同一批粒子上；系统里没有任何模式开关。WebAssembly 的 SIMD 是 128 位，所以这里的循环用 `Vector128`；在服务器上，同样的方法会用上机器最宽的向量。数量越大，生成的循环省下的时间越明显。
 

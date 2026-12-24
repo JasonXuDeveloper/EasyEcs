@@ -153,7 +153,7 @@ public partial struct Census : ISingletonComponent { [Sum] public int Alive; [Ma
   `SimdMode.Off` 不再提示。并行方法、`Maybe<T>` 参数、`byte` 和 `short` 通道、`Vector2` / `Vector3` 字段、整体赋值（`new T(...)`、`with`）
   和条件分支里的调用也能得到循环；`FloatMode.Fast` 让 `Sin`、`Exp`、`Log` 等改用向量近似。`SystemInfo.Loops` 列出每个方法得到的循环。
 - **开销：** 运行时只有循环本身，循环在编译时写好；`Reduce<T>` 每条通道一个累加器。
-- **指南：** [系统](/zh/docs/guide/basics/systems#vector-loops)、[FloatMode](/zh/docs/guide/basics/systems#float-mode)、
+- **指南：** [系统](/zh/docs/guide/performance/vector-loops)、[FloatMode](/zh/docs/guide/performance/vector-loops#float-mode)、
   [高性能写法](/zh/docs/guide/performance/high-performance)
 
 ### 批量方法 [#batch-methods]
@@ -629,7 +629,7 @@ restarted.Load(bytes.WrittenSpan);
 
 ### 分析器与代码修复 [#analyzer]
 
-包里在生成器旁边附带了分析器（EECS002 到 EECS089）和代码修复。不合法的 `[ForEach]` 方法、类组件、有状态的系统、引用系统的系统、
+包里在生成器旁边附带了分析器（EECS002 到 EECS138）和代码修复。不合法的 `[ForEach]` 方法、类组件、有状态的系统、引用系统的系统、
 经 `in` 的写入、可能竞争的并行方法、跨线程的结构变更、经 `ref` 写入的被索引组件、成环的排序，都会编译失败；还有几条警告标出能跑但有代价的写法。
 
 - **适合：** 一直开着；默认就是开的，它让系统保持解耦。

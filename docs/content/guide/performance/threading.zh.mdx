@@ -350,7 +350,7 @@ Console.WriteLine($"{crowd.Count} 个单位，x 从 {crowd.MinX} 到 {crowd.MaxX
   默认块大小随线程数变化：浮点总数要在不同机器上复现时，设定 `ChunkSize`。最小值、最大值和包围盒不涉及舍入，怎样都精确。
 - **单线程时**，部分结果是 job 的局部变量，每段连续的行一个；方法、结果和调度都一样。系统之外的 `[ForEach]` 方法归约进调用它时传入的 World。
 - **在向量循环里**，每条通道有自己的累加器，按通道顺序合进这段行的部分结果。条件是每个字段都标了 `[Sum]`、`[Min]` 或 `[Max]`
-  （或者手写的 `Combine` 把它设成两边该字段的和、`Min` 或 `Max`），并且字段是方法那么大的通道（[向量循环](/zh/docs/guide/basics/systems#vector-loops)）；
+  （或者手写的 `Combine` 把它设成两边该字段的和、`Min` 或 `Max`），并且字段是方法那么大的通道（[向量循环](/zh/docs/guide/performance/vector-loops)）；
   `[Product]`、`[All]` 和 `[Any]` 仍然逐行。浮点求和只有在 `FloatMode.Fast` 下才进向量循环，
   因为各通道的相加顺序不同；整数求和、最小值和最大值都保持精确。
 - **开销：** 每行一次累加到局部变量：归约方法按每块里连续的行运行，这段行的部分结果按 `ref` 传给内联的方法，JIT 把它留在寄存器里。

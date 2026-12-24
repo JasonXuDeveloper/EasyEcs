@@ -27,7 +27,7 @@ interface Stats {
   entities: number;
   updateMs: number;
   fps: number;
-  /** Motion group times: batch methods with SIMD, and per-entity methods */
+  /** Motion group times: vector loops, and the same methods with SimdMode.Off */
   batchMs: number;
   entityMs: number;
 }
@@ -42,9 +42,9 @@ const text = {
     reset: 'Reset',
     count: 'Entity count',
     motion: 'The same motion written two ways, measured live:',
-    batched: '[ForEach] over Span + SIMD',
-    perEntity: '[ForEach] with ref / in, one entity at a time',
-    faster: (x: string) => `the Span version is ${x} faster`,
+    batched: '[ForEach], the generated vector loop',
+    perEntity: '[ForEach] with SimdMode.Off, one entity at a time',
+    faster: (x: string) => `the vector loop is ${x} faster`,
     loading: 'Loading the .NET runtime…',
     error: 'The demo could not start in this browser.',
     noscript: 'The demo needs JavaScript and WebAssembly.',
@@ -61,9 +61,9 @@ const text = {
     reset: '重置',
     count: '实体数量',
     motion: '同一段运动逻辑的两种写法，实时测量：',
-    batched: 'Span 版 [ForEach] + SIMD',
-    perEntity: 'ref / in 版 [ForEach]（逐个实体）',
-    faster: (x: string) => `Span 版快 ${x}`,
+    batched: '[ForEach]：生成的向量循环',
+    perEntity: '[ForEach] + SimdMode.Off（逐个实体）',
+    faster: (x: string) => `向量循环快 ${x}`,
     loading: '正在加载 .NET 运行时…',
     error: '这个浏览器无法运行演示。',
     noscript: '演示需要 JavaScript 和 WebAssembly。',

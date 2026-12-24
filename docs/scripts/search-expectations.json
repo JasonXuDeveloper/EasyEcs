@@ -8,7 +8,7 @@
     { "query": "parallel", "page": "guide/performance/threading" },
     { "query": "Reserve", "page": "guide/basics/prefabs", "top": 3 },
     { "query": "ForEach", "page": "guide/basics/systems" },
-    { "query": "vector loop", "page": "guide/basics/systems", "top": 3 },
+    { "query": "vector loop", "page": "guide/performance/vector-loops" },
     { "query": "chunk size", "page": "guide/performance/threading", "top": 3 },
     {
       "query": "MaxChunkSize",
@@ -35,7 +35,7 @@
       "page": "guide/performance/threading",
       "top": 3
     },
-    { "query": "SimdMode", "page": "guide/basics/systems", "top": 3 },
+    { "query": "SimdMode", "page": "guide/performance/vector-loops", "top": 3 },
     { "query": "grid stencil", "page": "guide/performance/grids" },
     { "query": "EECS060", "page": "guide/help/analyzer", "top": 3 },
     {
@@ -76,7 +76,7 @@
     { "query": "migrate from Arch", "page": "migrate-from-arch" }
   ],
   "zh": [
-    { "query": "向量循环", "page": "guide/basics/systems", "top": 3 },
+    { "query": "向量循环", "page": "guide/performance/vector-loops" },
     { "query": "块大小", "page": "guide/performance/threading", "top": 3 },
     { "query": "缓冲池", "page": "guide/data/dynamic-buffers", "top": 3 },
     { "query": "ReadOnlyMaybe", "page": "guide/basics/systems", "top": 3 },
@@ -97,7 +97,7 @@
       "page": "guide/data/indexes-and-relations",
       "top": 3
     },
-    { "query": "SimdMode", "page": "guide/basics/systems", "top": 4 },
+    { "query": "SimdMode", "page": "guide/performance/vector-loops", "top": 4 },
     { "query": "网格瓦片", "page": "guide/performance/grids" },
     { "query": "单例", "page": "guide/basics/singletons" },
     { "query": "遍历时删除", "page": "guide/changes/structural-changes" },
