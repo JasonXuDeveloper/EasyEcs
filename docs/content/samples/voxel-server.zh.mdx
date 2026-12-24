@@ -9,7 +9,7 @@ icon: Box
 import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 
 一个仿 Minecraft 服务器的方块世界：每秒 20 tick；玩家周围加载地形，走远后存进区域文件，玩家回来时再读回；水按 Minecraft
-的规则扩散和退去，站在水里的东西会被冲走；挖下的方块变成掉落物，谁走过都能捡；僵尸夜里出现，追它看见的玩家，白天在露天会着火；
+的规则扩散和退去，站在水里的东西会被冲走；挖下的方块变成掉落物，谁走过都能捡；僵尸夜里出现，顺着玩家的气味绕过墙追来，白天在露天会着火；
 只把变了的东西发给客户端；服务器停机时存档。地图是[两个 World](#zones)，各占一个线程。50 个 bot 玩一分钟游戏时间。本页所有代码都直接引用自
 [`samples/VoxelServer`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer)。CI 会构建并运行它，
 拿输出和下面的结果逐行比对。
@@ -19,29 +19,31 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 
 ## 你会学到 [#what-you-learn]
 
-下面每一项都有单独的一节，附上用到它的代码。
+各节从服务器里最朴素的部分讲到追求速度的部分，每个手法都附上用到它的代码。先读
+[HelloWorld](/zh/docs/samples/hello-world)、[GameLoop](/zh/docs/samples/game-loop) 和
+[SaveLoad](/zh/docs/samples/save-load)：本页直接使用它们的概念，不再解释。分区部分可以先看
+[HotReload](/zh/docs/samples/hot-reload) 和 [MultiWorld](/zh/docs/samples/multi-world)。
 
-- **一个 tick 分三部分**：模拟是默认组，由 `world.Update()` 运行；输入和同步各是一个[系统组](/zh/docs/guide/basics/systems#system-groups)，
-  排在它前后，各由自己的 `world.Update<TGroup>()` 运行（[一个 tick](#one-tick)）。
-- **一个系统只做一件事**：41 个小系统，每个只响应一份数据（一个标签、一个变了的组件、一个请求实体），再把数据交给下一个；没有系统调用别的系统。
-- **地形是实体，它的状态是存在位**：[唯一索引](/zh/docs/guide/data/indexes-and-relations#unique-keys)找到某个位置的地形，
-  [动态缓冲](/zh/docs/guide/data/dynamic-buffers)装它的方块和水，所有地形都来自同一个带全部标签的[预制体](/zh/docs/guide/basics/prefabs)，
-  所以状态变化从不把它搬到另一张表（[地形的一生](#chunks)）。
-- **地形跟着玩家走，并且会存下来**：用 [`SaveEntities` 和 `LoadEntities`](/zh/docs/guide/saves/migration-and-unload)
-  在遍历之后存下一组实体再读回（[地形的一生](#chunks)）。
-- **不轮询的视野管理**：四个系统响应四种变化；谁看得见一片地形通过索引数出来，被销毁的实体在哪里被看见，由一个
-  [清理组件](/zh/docs/guide/changes/cleanup-and-disable)留到它的消失包发出为止（[视野](#aoi)）。
-- **水按 GPU 的方式分趟算**：一个在网格瓦片上自己加载光环的并行 SIMD 着色器，然后提交；模板跳过干的行，缓冲不清零（[水](#water)）。
-- **数据是网格或一列时用 SIMD**：水、高度图，以及[批量方法](/zh/docs/guide/basics/systems#batch-methods)里的火焰伤害（[SIMD](#simd)）。
+- **一个 tick 分三部分**：模拟是默认组，由 `world.Update()` 运行；输入和同步各是一个[系统组](/zh/docs/guide/basics/systems#system-groups)（[一个 tick](#one-tick)）。
+- **一个系统只做一件事**：37 个小系统，每个只响应一份数据（一个标签、一个变了的组件、一个请求实体），再把数据交给下一个；没有系统调用别的系统。
+- **移动物体**：通过 [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 读别的实体的[并行方法](/zh/docs/guide/basics/systems#parallel-methods)，
+  用 `Mut<T>` 只给动了的行打 tick（[移动](#movement)）。
 - **时间和状态都是数据**：冷却、着火、掉落物的存在时间都是它们结束的 tick；挖掘、死亡、重生都是组件和实体（[掉落物](#items)、[僵尸](#zombies)）。
+- **自动排好序的排行榜**：按挖掘数索引玩家的[有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index)（[排行榜](#leaderboard)）。
+- **地形是实体，它的状态是存在位**：[唯一索引](/zh/docs/guide/data/indexes-and-relations#unique-keys)找到某个位置的地形，
+  [动态缓冲](/zh/docs/guide/data/dynamic-buffers)装它的方块和水，带 `[Consume]` 的
+  [`[ForEach(MaxRows = N)]`](/zh/docs/guide/basics/systems#max-rows) 按每个 tick 的预算处理请求（[地形的一生](#chunks)）。
+- **不轮询的视野管理**，以及一个[清理组件](/zh/docs/guide/changes/cleanup-and-disable)：被销毁的实体在哪里被看见，它一直记到消失包发出为止（[视野](#aoi)）。
+- **只下发变了的东西**：[`[Changed<T>]` 和 `[ChangedAny<..>]`](/zh/docs/guide/changes/change-tracking#changed-any)、
+  [`ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#read-only-maybe)、[`Emit<T>` 和 `[Drain]`](/zh/docs/guide/performance/threading#emit)，
+  以及一次[批量移除](/zh/docs/guide/changes/bulk)（[下发](#replication)）。
+- **水和气味是网格上的步进**：自己载入光环的[瓦片](/zh/docs/guide/performance/grids)，一个向量算 16 个方块，第二个缓冲由这一趟交换进来，
+  要立刻稳定的场用 [`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)（[水](#water)、[气味](#scent)）。
+- **数据是网格或一列时用 SIMD**：手写的着色器，和生成器自动向量化的循环（[SIMD](#simd)）。
 - **一张地图，两个 World**：地图的每一半是一个 World，各占一个线程；越过边界的用
   [`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) 迁走，隔着边界看到的是幽灵，系统的写法和只有一个 World 时一样（[两个区](#zones)）。
-- **自动排好序的排行榜**：按挖掘数索引玩家的[有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index)（[排行榜](#leaderboard)）。
-- **只下发变了的东西**：[`[Changed<T>]`、`[ChangedAny<..>]`](/zh/docs/guide/changes/change-tracking#changed-any)、
-  [`Maybe<T>` 和 `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe)，以及一次[批量移除](/zh/docs/guide/changes/bulk)（[下发](#replication)）。
-- **停机存档、不分配的缓冲**：[`SaveWithout` 和 `LoadKeeping`](/zh/docs/guide/saves/saves#restart) 写进一个复用的 writer，
-  缓冲池按地形的大小设置（[程序](#program)）。
-- **可测量**：[`MeasureSystems` 和 `DescribeSchedule`](/zh/docs/guide/production/diagnostics)。
+- **停机存档、稳定运行的 tick 不分配**：[`SaveWithout` 和 `LoadKeeping`](/zh/docs/guide/saves/saves#restart)、预留容量和池化缓冲，
+  再用 [`MeasureSystems` 和 `DescribeSchedule`](/zh/docs/guide/production/diagnostics) 观察（[程序](#program)）。
 
 ## 思路来自哪里 [#ideas]
 
@@ -57,9 +59,8 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
   按方块的函数：一个方块的下一个水位，只由它自己和六个邻居的水位决定，别的都不看，所以 16 个方块走一个 `Vector128<byte>`，
   各个地形也能在多个线程上跑。
 - *模板（stencil）*是一张遮罩，决定着色器到底在哪些像素上运行。这里一行 16 个方块如果自己、上面和旁边都没有水，就直接跳过：水不可能流进来。
-- *乒乓缓冲*：一趟读一个缓冲、写另一个，然后两者交换，所以没有像素会读到同一趟里已经更新过的邻居。这一步以 `ref` 接收地形的水：
-  读 `Fluid`，把每一行写进瓦片的第二个缓冲，等所有地形都走完，这一趟把两个缓冲交换。和 GPU 的渲染目标一样，两趟之间都不清零：
-  着色器会写满它之后要读的每个纹素，这一趟只把第二个缓冲里原来有水、这次又没写到的行清零。
+- *乒乓缓冲*：一趟读一个缓冲、写另一个，然后两者交换，所以没有像素会读到同一趟里已经更新过的邻居。[水](#water)把每一行写进第二个缓冲，
+  等所有地形都走完再换进来。
 
 **面向数据的 ECS。** “谁在谁附近”是一个从格子到其中实体的索引，由移动它们的系统维护；每次状态变化都是另一个系统响应的数据，而不是一次调用。
 
@@ -110,8 +111,10 @@ flowchart LR
 ## 数据 [#data]
 
 组件按世界的各个部分分文件。注释说明每个值的含义和谁来写。地形是实体：它的键 `Chunk` 是
-[直接映射](/zh/docs/guide/data/indexes-and-relations#direct-index)的唯一键（`world.ChunkIndex`，地形的槽位是它的坐标对 64 取模，查找只读一个数组元素），8,192 个方块和对应的水是两个字节缓冲，
-水的各趟把自己的数据也放在它上面（`FluidStep`、`Stepped`、`FluidAhead`）；`Chunk` 也是网格的瓦片形状（`ITile<ChunkPos>`）。
+[直接映射](/zh/docs/guide/data/indexes-and-relations#direct-index)的唯一键（[`SlotsPerAxis = 64`](/zh/docs/decisions#d165-generated-members)：`world.ChunkIndex` 按坐标对 64 取模定位槽位，查找只读一个数组元素），8,192 个方块和对应的水是两个字节缓冲，
+水的各趟把自己的数据也放在它上面（`FluidStep`、`Stepped`、`FluidAhead`）；同一个组件上的
+[`[Tile(Width, Depth, Height)]`](/zh/docs/guide/performance/grids#declare) 让它成为网格的瓦片，`Ground`（[气味](#scent)）是同一实体上的第二种瓦片：
+同样的 16 x 16 列，只有一层。
 
 <include lang="csharp" meta='tab="地形"'>../../../samples/VoxelServer/Components/Chunks.cs</include>
 
@@ -122,6 +125,8 @@ flowchart LR
 <include lang="csharp" meta='tab="玩家"'>../../../samples/VoxelServer/Components/Players.cs</include>
 
 <include lang="csharp" meta='tab="怪物"'>../../../samples/VoxelServer/Components/Mobs.cs</include>
+
+<include lang="csharp" meta='tab="气味"'>../../../samples/VoxelServer/Components/Scent.cs</include>
 
 <include lang="csharp" meta='tab="单例"'>../../../samples/VoxelServer/Components/Singletons.cs</include>
 
@@ -136,6 +141,75 @@ flowchart LR
 
 <include lang="csharp" meta='tab="Terrain.cs"'>../../../samples/VoxelServer/Terrain.cs</include>
 
+## 移动 [#movement]
+
+行走把输入变成速度。每一行只依赖它自己，方法也不持有 `World`，所以是[并行方法](/zh/docs/guide/basics/systems#parallel-methods)；
+运行器会给拆分计时，只在它让遍历更快时才保留。
+
+<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#walk</include>
+
+物理让每个物体在方块间移动，通过 `Mut<Position>` 写位置：`SetIfChanged` 只在位置变了时才给这一行打 tick，所以站着不动的物体不会被下发。
+静止的物体（站在地上、没有速度、脚下仍有地面）查一次方块就跳过。它通过[查找](/zh/docs/guide/performance/threading#lookups)读方块
+（按键用 `Lookup<Chunk>`，按 id 用 `Lookup<DynamicBuffer<Block>>`），从不经过 `World`，所以同样分给多个线程：持有 `World` 的方法没法并行
+（[EECS010](/zh/docs/guide/help/analyzer#eecs010)）。
+
+<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#physics</include>
+
+## 挖掘与掉落物 [#items]
+
+挖一下，方块变成空气和一个掉落物（像 Minecraft 一样，草变成泥土），挖的人 `Score` 加一（见[排行榜](#leaderboard)）。
+缓冲通过 `chunk.Block[slot]` 读、`chunk.WriteBlock()` 写，所以只有挖掘会给地形打 tick，周围的水和高度图都随这次打 tick 更新。
+
+<include lang="csharp" meta='title="Systems/Items.cs"'>../../../samples/VoxelServer/Systems/Items.cs#dig</include>
+
+过了拾取延迟，掉落物归站在它上面的任何玩家，通过它的拾取范围碰到的地形的视野中心索引找到。同类的堆先长满，空格子装剩下的，装不下的留在地上。
+先读背包再写，所以背包满了不会被打 tick。掉落物记着它掉下的 tick（`Dropped`），这个组件带有序索引，所以 `ItemExpirySystem`
+用 `DroppedIndex.Range(...)` 从最早的掉落物开始走，遇到第一个还没到期的就停：一个 tick 只访问到期的掉落物，而不是所有掉落物。
+
+<include lang="csharp" meta='tab="拾取"'>../../../samples/VoxelServer/Systems/Items.cs#pickup</include>
+
+<include lang="csharp" meta='tab="过期"'>../../../samples/VoxelServer/Systems/Items.cs#expiry</include>
+
+## 自动排好序的排行榜 [#leaderboard]
+
+`Score` 是玩家挖的方块数，标了 `[LookupKey]`，所以 `world.ScoreIndex` 是按分数索引玩家的[有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index)。键可比较，
+所以索引能按顺序遍历：`Descending()` 从挖得最多的人开始。`DigSystem` 写分数时索引就保持有序，所以榜首只是走三项，从不对所有玩家排序。
+
+<include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#leaderboard</include>
+
+同一个索引上的 `Range(from, to)` 列出两个分数之间的玩家，可以做排行榜的分页。
+
+## 僵尸与死亡 [#zombies]
+
+夜里每五秒，每个玩家附近出现一只僵尸，像 Minecraft 一样离玩家 24 到 32 格，站在那一列的顶上、不在水里：僵尸预制体的一个实例，
+带着自己的 `Position`。方向来自 [`EntityRandom`](/zh/docs/guide/performance/threading#entity-random)，它是种子、客户端编号和 tick 的纯函数，
+所以每次运行刷出的僵尸都一样。
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#spawn</include>
+
+僵尸追 `Vision` 范围内最近的玩家（每个预制体设置自己的范围），只要还够得着就一直追它，和原版的怪物一样。搜索走只装玩家的视野中心索引，
+从僵尸所在的地形一圈一圈往外，走到不可能有更近玩家的那一圈就停。它通过查找读数据、只写自己的 `Target`，所以可以并行；
+[`Slices`](/zh/docs/guide/basics/systems#slices) 让每个 tick 只看十分之一的僵尸：尸潮再大，每个 tick 的开销也一样。走到玩家身边靠[气味](#scent)。
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#target</include>
+
+靠近目标玩家的僵尸就打。玩家离开了也能发现，因为 `TryGetEntity` 对失效的 id 返回 false。它的 `Cooldown` 是下次能打的 tick，
+所以等着的僵尸只花一次比较。
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#attack</include>
+
+着火是一个系统、四个方法，按运行顺序排列，都按火的节奏运行（`[UpdateInterval(Rules.BurnEvery)]`）：`Look` 在多个线程上读每只僵尸头上的天空和脚下的水，
+写下 `Sunlit` 和 `InWater`；`Expose` 白天给露天的僵尸加上 `Burning`；`Hurt` 给着火的扣血；`Out` 熄灭烧完的或走进水里的火。
+`Burning` 在僵尸预制体里，缺席（`SetAbsent<Burning>()`），所以着火只是翻一个存在位，僵尸不换表。`Hurt` 是处理单行的方法，
+生成器把它跑成[向量循环](#simd)。`Health` 被追踪，写它的遍历会给写到的行打 tick，所以只在扣血的 tick 写，死亡系统在其他 tick 无事可做。
+
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#fire</include>
+
+死亡就是 `Health` 归零，每种实体一个系统处理：僵尸消失，玩家把背包掉在原地然后重生。`Health` 是 `ITracked`，所以两个系统都用
+`[Changed<Health>]`，只访问上次运行以来被写过的血量。`Mut<T>` 只为重生的玩家写血量、位置和背包。
+
+<include lang="csharp" meta='title="Systems/Health.cs"'>../../../samples/VoxelServer/Systems/Health.cs</include>
+
 ## 地形的一生 [#chunks]
 
 ```mermaid
@@ -149,10 +223,16 @@ stateDiagram-v2
 
 每一步是一个系统，每个状态是数据。玩家需要的地形由 [`AoiViewSystem`](#aoi) 请求，记成 `LoadRequest` 实体，每片地形一个：
 请求带 `[UniqueKey]`，第二个要它的玩家能找到它，就不再重复请求。请求创建时带着 `Saved` 标签，区域文件里没有这片地形时去掉它：
-这是存在位，所以所有请求都在同一张表里，保持到来的顺序。遍历期间不能加载或创建实体（EECS041），所以 `ChunkReadSystem`（`With<Saved>`）
-和 `ChunkGenerateSystem`（`Without<Saved>`）在遍历之后的 `OnUpdate` 里处理这些请求：每个 tick 各用
-[`CollectIds`](/zh/docs/guide/basics/queries#collect-ids) 最多取 `Rules.MaxRequests` 个，只销毁这些，其余的等下一个 tick。卸载过的地形用 `LoadEntities` 从区域文件读回，里面的僵尸和掉落物也一起回来；
-从没见过的地形是地形预制体的一个实例，方块通过 `SetCount` 返回的 span 原地写入。
+这是存在位，所以所有请求都在同一张表里，保持到来的顺序。
+
+加载和生成是结构变更，遍历表的方法不能做（[EECS041](/zh/docs/guide/help/analyzer#eecs041)）。所以 `ChunkReadSystem`（`With<Saved>`）和
+`ChunkGenerateSystem`（`Without<Saved>`）用 [`[ForEach(MaxRows = Rules.MaxRequests)]`](/zh/docs/guide/basics/systems#max-rows)：
+遍历先收下前 `N` 个请求，再在遍历之外对每个运行方法，那里可以加载和创建实体；[`[Consume]`](/zh/docs/guide/basics/systems#consume)
+销毁处理过的请求，其余的等下一个 tick（[D158](/zh/docs/decisions#d158-max-rows)）。每行的工作量大或要改变 World 的结构、
+而且每个 tick 有预算时用它；对每一行做很少的事，普通方法更快。
+
+卸载过的地形用 `LoadEntities` 从区域文件读回，里面的僵尸和掉落物也一起回来；从没见过的地形是地形预制体的一个实例，
+方块通过 `SetCount` 返回的 span 原地写入。每层方块的循环是普通的 C#，生成器把它变成向量循环。
 
 <include lang="csharp" meta='title="Systems/Chunks.cs"'>../../../samples/VoxelServer/Systems/Chunks.cs#load</include>
 
@@ -165,7 +245,8 @@ stateDiagram-v2
 
 卸载是反过来的同一套做法。地形的 `Viewers` 记着视野里有它的玩家数，由视野系统维护，并记下它最近一次归零的 tick。
 `Slices = 20` 让每个 tick 检查二十分之一的地形，五秒都没人看着的打上 `Unloading` 标签；`ChunkSaveSystem` 再把每片地形连同其中的实体
-写成一条记录并销毁，所以没有玩家的地方什么都不跑。有玩家站着的地形（比如刚在那里重生的玩家）不会卸载。区域文件是一个装着类的单例；
+写成一条记录并销毁，所以没有玩家的地方什么都不跑。有玩家站着的地形（比如刚在那里重生的玩家），或者实体多于 `Rules.MaxSaved` 的地形，
+保持加载，之后再打标记。区域文件是一个装着类的单例；
 [`Host/RegionFiles.cs`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Host/RegionFiles.cs)
 代替磁盘，用的是从共享 `ArrayPool` 租来的数组。
 
@@ -188,7 +269,7 @@ stateDiagram-v2
 谁看得见一片地形是数出来的，从不搜索：每个玩家的视野都是 `Rules.PlayerVision`，所以看得见一片地形的玩家，就是以它为中心的正方形里的
 视野中心；`ViewCenter` 带索引，`world.ViewCenterIndex.Count(chunk)` 以 O(1) 数出中心落在某片地形的玩家。待在原地形的实体和玩家
 在这里没有任何开销，不管过多少个 tick。刚出现的玩家还没有 `ViewCenter`：[`ReadOnlyMaybe<ViewCenter>`](/zh/docs/guide/basics/systems#read-only-maybe)
-在有的时候读它，而且和 `Maybe<T>` 不同，它只能读，所以这个带索引的组件从不被打 tick。
+在有的时候读它，而且只能读，所以这个带索引的组件从不被打 tick。
 
 <include lang="csharp" meta='title="Systems/Aoi.cs"'>../../../samples/VoxelServer/Systems/Aoi.cs#aoi</include>
 
@@ -202,10 +283,25 @@ stateDiagram-v2
 [清理组件](/zh/docs/guide/changes/cleanup-and-disable)：销毁带清理组件的实体时，实体会退休而不是消失，只留下清理组件，直到某个系统去掉最后一个。
 `ViewCenter` 也是清理组件，所以离开的玩家会一直处于退休状态，直到它的视野被释放。
 
-`ZombieTargetSystem` 用同一个索引找目标：僵尸 `Vision` 范围内最近的玩家（每个预制体设置自己的范围），从它自己的地形一圈一圈往外走，
-走到不可能有更近玩家的那一圈就停。它每秒看两次，每个 tick 只看十分之一的僵尸（`Slices`），所以尸潮再大，每个 tick 的开销也一样。
+## 下发什么 [#replication]
 
-<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#target</include>
+变了的地形来自
+[`[ChangedAny<DynamicBuffer<Block>, DynamicBuffer<Fluid>>]`](/zh/docs/guide/changes/change-tracking#changed-any)：只有自系统上次运行以来方块或水变了的地形，
+才会发给视野里有它的玩家（它的 `Viewers`）。`Fresh` 地形已经整块发过；之后 `ChunkSentSystem` 用一次[批量调用](/zh/docs/guide/changes/bulk)
+`World.RemoveAll<Fresh>()` 清掉所有地形的这个标签，一次处理一整个字的存在位。
+
+<include lang="csharp" meta='title="Systems/Replication.cs"'>../../../samples/VoxelServer/Systems/Replication.cs#chunks</include>
+
+移动过的实体来自 `[Changed<Position>]`，由上面的 `Mut<Position>` 打 tick。更新里带着有血条的实体的血量：
+[`ReadOnlyMaybe<Health>`](/zh/docs/guide/basics/systems#read-only-maybe) 在实体有 `Health` 时读它，所以玩家、僵尸和掉落物由一个方法下发，
+查询也不要求 `Health`。这个方法是并行的，每块行把自己的包加进 [`Emit<EntityUpdate>`](/zh/docs/guide/performance/threading#emit)，
+遍历结束时按行顺序拼在一起，`SendPacketsSystem` 用 `[Drain]` 按这个顺序每个包发一次
+（[D141](/zh/docs/decisions#d141-drain-entity-method-parallel-for)）。时钟是模拟组的第一个系统，而不在同步组里，
+所以同步频率较低的服务器，游戏时间照样正常走。
+
+<include lang="csharp" meta='tab="实体"'>../../../samples/VoxelServer/Systems/Replication.cs#entities</include>
+
+<include lang="csharp" meta='tab="时钟"'>../../../samples/VoxelServer/Systems/Replication.cs#clock</include>
 
 ## 水 [#water]
 
@@ -225,21 +321,22 @@ flowchart LR
 ```
 
 **唤醒。** 方块一变，不管是谁改的，都会从方块缓冲的变化看到（`[Changed<DynamicBuffer<Block>>]`），所以挖掘本身不用知道水，也不用知道天空。
-有两个系统响应它：`HeightMapSystem` 算出地形的高度图，16 个向量，每个 16 列：从下往上，每一层把方块实心的通道改写成这一层的高度，
-32 层走完，每个通道就是它那一列的顶，没有分支；`WaterWakeSystem` 给这片地形和四个邻居打上 `Flowing`。
+有两个系统响应它：`HeightMapSystem` 算出地形的高度图：从下往上，每一层把自己的高度写进方块实心的那些列，32 层走完，每一列就是它的顶。
+遍历一层各列的循环是普通的 C#，生成器把它变成向量循环。`WaterWakeSystem` 给这片地形和四个邻居打上 `Flowing`，
+并按上一步变化过的边（`FluidStep`）唤醒对面的地形。它用 `Tile<T, Chunk>.Facing` 取得邻居，不用自己搜索索引。
 
 <include lang="csharp" meta='tab="Water/HeightMap.cs"'>../../../samples/VoxelServer/Systems/Water/HeightMap.cs</include>
 
 <include lang="csharp" meta='tab="Water/Wake.cs"'>../../../samples/VoxelServer/Systems/Water/Wake.cs</include>
 
 **各趟。** `WaterFlowSystem` 就是着色器。`Chunk` 是网格的一块[瓦片](/zh/docs/guide/performance/grids)
-（`ITile<ChunkPos>`：16 x 16 x 32 个格子，邻居是旁边的地形），所以方法以 `Tile<Fluid, Chunk>` 和 `Tile<Block, Chunk>` 接收地形的水和方块，
-生成器每片地形找一次四个邻居。要算的层来自这片地形和邻居的 `FluidCount`（通过 `Beside` 和 `Lookup<FluidCount>`，不用搜索）；
+（16 x 16 x 32 个格子，邻居是旁边的地形），所以方法以 `Tile<Fluid, Chunk>` 和 `Tile<Block, Chunk>` 接收地形的水和方块，
+生成器每片地形找一次四个邻居。瓦片的*光环*是计算前从邻居抄来的一圈格子，这样循环里就没有边界情况。它每 `Rules.FlowDelay` 个 tick 运行一次。要算的层来自这片地形和邻居的 `FluidCount`（通过 `Beside` 和 `Lookup<FluidCount>`，不用搜索）；
 `ExchangeHalo(from, to)` 把这些层填进这个线程的一张纹理，每层外面一圈一格宽的方块取自每个邻居朝向这边的那一行或一列，下面和上面各多一层，
 就像 CUDA 的线程块把它的瓦片和光环载入共享内存。循环采样邻居没有边界情况；每行 16 个方块用一个 `Vector128<byte>` 算。
 它读到的邻居都是这一遍之前的样子，只写瓦片的第二个缓冲（`Write(row)`），所以是[并行方法](/zh/docs/guide/basics/systems#parallel-methods)。同时流动的地形只有几百个，
-每个要花几微秒，远少于写被追踪组件的遍历默认每块的 4,096 行，所以它设了 `ChunkSize = 64`，线程每次领 64 片地形
-（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。字节通道是整数运算：每台机器上的水都一样。
+每个要花几微秒，远少于带 [`Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 的遍历默认的每块行数（只按行数切分），
+所以它设了 `ChunkSize = 64`，线程每次领 64 片地形（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。字节通道是整数运算：每台机器上的水都一样。
 
 不必清零的都不清零。模板（`Rows(TileStencil.Layer | TileStencil.Above)`）只访问自己、旁边或上面有水的行，其余的行不写：这一趟把第二个缓冲里
 原来有水、又没有 `Write` 写到的行清零，干的行本来就该是零。纹理每个线程只分配一次，加载会写满循环要采样的每个纹素。
@@ -255,104 +352,81 @@ flowchart LR
 
 <include lang="csharp" meta='tab="Water/Settle.cs"'>../../../samples/VoxelServer/Systems/Water/Settle.cs</include>
 
-{/* TODO(water overlap): 计划中的推送光环（地形的边变了时推给邻居，而不是每个流动的地形每一步都去收集）和 MPI 式的内部/外圈重叠写在这里，
-连同 Flow 的改动；再更新 guide/performance/grids。只拷贝变化过的边测过、已放弃（decisions#d73-survey-items-not-added）。 */}
+光环在每片地形这一步开始时从邻居的缓冲抄来；循环不会像 MPI 程序那样一边等边界一边算中间部分，
+因为这些边界只是内存里的一次拷贝，不是网络消息（[D167](/zh/docs/decisions#d167-halo-pull)）。
 
 `FloatSystem` 把站在水里的东西（玩家、僵尸和掉落物）托起来，顺着水面的坡度推向周围更低的水，水位越低推得越弱：泉眼旁边或下落的水里是全力，
-水流末端只有八分之一。它遍历地形，按 `FluidCount` 跳过干的地形，其余的通过按地形索引的实体找到其中的物体，所以物体所在方块的水
-就是循环自己这一行。
+水流末端只有八分之一。它遍历物体：按键用 `Lookup<Chunk>` 找到物体所在的地形（`InChunk`），干的地形（`FluidCount`）读这一次就跳过，
+只有少数在水里的物体才读周围四个方块，所以这些物体分给多个线程处理。
 
 <include lang="csharp" meta='title="Systems/Water/Float.cs"'>../../../samples/VoxelServer/Systems/Water/Float.cs</include>
 
-## 移动 [#movement]
+## 气味：僵尸怎么找路 [#scent]
 
-行走把输入变成速度。每一行只依赖它自己，方法也不持有 `World`，所以是并行方法；运行器会给拆分计时，只在它让遍历更快时才保留。
+径直走向玩家的僵尸碰到第一堵墙就停住了。*距离场*能一次替所有僵尸解决：地图的每一列记着玩家的*气味*，玩家站着的地方是
+`Rules.ScentReach`，僵尸能走到的每远一步就少一，超出范围（僵尸的 `Vision`）是 0。僵尸走向旁边气味更强的那一列，于是绕过墙和爬不出来的坑，
+顺着地面走向最近的玩家。
 
-<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#walk</include>
+**什么时候用场，什么时候不用。** 场的开销取决于覆盖的地图面积，而不是走路的实体数，而且一次把最近的目标告诉所有实体，
+所以适合一群追同一类目标的怪。给每个实体单独寻路（A*）适合少数各有目标的智能体。这个场也只有一个作用范围：看得更远的僵尸需要自己的场。
 
-物理让每个物体在方块间移动，通过 `Mut<Position>` 写位置：`SetIfChanged` 只在位置变了时才给这一行打 tick，所以站着不动的物体不会被下发。
-静止的物体（站在地上、没有速度、脚下仍有地面）查一次方块就跳过。它留在单线程，因为它通过 `World`（地形索引）读方块，
-而并行方法不能持有 World（EECS010）。
+```mermaid
+flowchart LR
+  footing[FootingSystem：每列的地面] --> step
+  foot[FootprintSystem：每个玩家站在哪] --> seed[SeedSystem：气味源]
+  hunt[HuntSystem：有僵尸在找人吗] --> seed
+  seed --> step[ScentStepSystem：场和 Trail]
+  step -.->|下一次更新时读| chase[ZombieChaseSystem]
+```
 
-<include lang="csharp" meta='title="Systems/Movement.cs"'>../../../samples/VoxelServer/Systems/Movement.cs#physics</include>
+每一步只在数据变了时才写，所以什么都没发生的地方什么都不跑：
 
-## 挖掘与掉落物 [#items]
+- **地面**（`FootingSystem`）：身体能站在哪个高度、那里有没有水，每列一个字节。它带 `[ChangedAny<Surface, Fluid>]`，只看方块或水变了的地形。
+- **气味源**（`FootprintSystem`、`HuntSystem`、`SeedSystem`）：按所在地形索引玩家，加一个白天关闭的开关（当夜的僵尸都烧光之后）。
+  关掉后气味源撤走，场衰减为零，然后休眠。
+- **一步**（`ScentStepSystem`）：每 `Rules.ScentEvery` 个 tick，在有变化的地形上运行。
 
-挖一下，方块变成空气和一个掉落物（像 Minecraft 一样，草变成泥土），挖的人 `Score` 加一（见[排行榜](#leaderboard)）。
-缓冲通过 `chunk.Block[slot]` 读、`chunk.WriteBlock()` 写，所以只有挖掘会给地形打 tick，周围的水和高度图都随这次打 tick 更新。
+这一步是把水的着色器反过来用。水故意每个 tick 只流一格：你要看着它流。距离场只有稳定之后才会被读取，所以每次更新应当尽量多做。
+[`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel) 就做这件事（[D157](/zh/docs/decisions#d157-gauss-seidel)）：
 
-<include lang="csharp" meta='title="Systems/Items.cs"'>../../../samples/VoxelServer/Systems/Items.cs#dig</include>
+- *高斯-赛德尔*步在同一个缓冲里计算，一行能读到这一遍已经写过的行，一个值一遍就能穿过整块瓦片。每一遍换一个方向，从北到南、
+  再从南到北（`tile.Sweep`），直到某一遍什么都没变。
+- 地形按棋盘格分成两种颜色轮流步进，后一种颜色能读到前一种的新边界：气味每次更新能跨两片地形。
+- 沿着一行，16 列是一个 `Vector128<byte>`：每列在地面允许时，拿相隔 1、2、4、8 列的气味，按相应步数衰减。
+- `tile.ColdStart()` 让地形从零开始稳定，而不是从上一次的场开始。场稳定的过程中气味只会变强，走掉的玩家留下的值每一遍只能衰减一步，
+  就像距离向量路由的“计数到无穷”。
+- 场没变化的地形休眠，地面、气味源或邻居的边界一变就被唤醒（[D156](/zh/docs/decisions#d156-tile-steps)）。
+- 稳定之后，每列还记下该往哪边走（`Trail`），僵尸只读一个字节，而不是五列。
 
-过了拾取延迟，掉落物归站在它上面的任何玩家，通过它的拾取范围碰到的地形的视野中心索引找到。同类的堆先长满，空格子装剩下的，装不下的留在地上。
-先读背包再写，所以背包满了不会被打 tick。掉落物记着它掉下的 tick（`Dropped`），这个组件带有序索引，所以 `ItemExpirySystem`
-用 `DroppedIndex.Range(...)` 从最早的掉落物开始走，遇到第一个还没到期的就停：一个 tick 只访问到期的掉落物，而不是所有掉落物。
+每列能往哪些方向走的掩码只在第一遍算一次，存在本线程的 [`Scratch<T>`](/zh/docs/guide/performance/threading#scratch) 里供后面几遍使用。
 
-<include lang="csharp" meta='tab="拾取"'>../../../samples/VoxelServer/Systems/Items.cs#pickup</include>
+<include lang="csharp" meta='tab="Footing"'>../../../samples/VoxelServer/Systems/Scent/Footing.cs</include>
 
-<include lang="csharp" meta='tab="过期"'>../../../samples/VoxelServer/Systems/Items.cs#expiry</include>
+<include lang="csharp" meta='tab="Footprint"'>../../../samples/VoxelServer/Systems/Scent/Footprint.cs</include>
 
-## 僵尸与死亡 [#zombies]
+<include lang="csharp" meta='tab="Hunt"'>../../../samples/VoxelServer/Systems/Scent/Hunt.cs</include>
 
-夜里每五秒，每个玩家附近出现一只僵尸，像 Minecraft 一样离玩家 24 到 32 格，站在那一列的顶上、不在水里：僵尸预制体的一个实例，
-带着自己的 `Position`。
+<include lang="csharp" meta='tab="Seed"'>../../../samples/VoxelServer/Systems/Scent/Seed.cs</include>
 
-<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#spawn</include>
+<include lang="csharp" meta='tab="Step"'>../../../samples/VoxelServer/Systems/Scent/Step.cs</include>
 
-僵尸走向它追的玩家，靠近了就打；玩家离开了也能发现，因为 `TryGetEntity` 对失效的 id 返回 false。它的 `Cooldown` 是下次能打的 tick，所以等着的僵尸只花一次比较。
+`ZombieChaseSystem` 读自己这一列的 `Trail`，朝旁边那一列的中心走，所以不会蹭过第三个方块的角。站在玩家那一列时，它直接走向自己追的玩家。
+在一个 tick 里它排在气味步进之前，所以跟的是上一次更新的场，最多晚几个 tick。
 
-<include lang="csharp" meta='tab="追击"'>../../../samples/VoxelServer/Systems/Zombies.cs#chase</include>
-
-<include lang="csharp" meta='tab="攻击"'>../../../samples/VoxelServer/Systems/Zombies.cs#attack</include>
-
-着火是一个系统、四个方法，按运行顺序排列，都按火的节奏运行（`[UpdateInterval(Rules.BurnEvery)]`）：`Look` 在多个线程上读每只僵尸头上的天空和脚下的水，
-`Expose` 白天给露天的僵尸加上 `Burning`，`Hurt` 给着火的扣血，`Out` 熄灭烧完的或走进水里的火。`Burning` 在僵尸预制体里，缺席
-（`SetAbsent<Burning>()`），所以着火只是翻一个存在位。扣血是一个处理单行的方法，生成器把它跑成向量循环；`Health` 被追踪，
-而批量方法会给它写的整段行打 tick：只在扣血的 tick 写，下面的死亡系统在其他 tick 就无事可做。
-
-<include lang="csharp">../../../samples/VoxelServer/Systems/Zombies.cs#fire</include>
-
-死亡就是 `Health` 归零，每种实体一个系统处理：僵尸消失，玩家把背包掉在原地然后重生。`Health` 是 `ITracked`，所以两个系统都用
-`[Changed<Health>]`，只访问上次运行以来被写过的血量。`Mut<T>` 只为重生的玩家写血量、位置和背包。
-
-<include lang="csharp" meta='title="Systems/Health.cs"'>../../../samples/VoxelServer/Systems/Health.cs</include>
+<include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#chase</include>
 
 ## 数据是网格或一列时用 SIMD [#simd]
 
-这个服务器里有三种数据适合 SIMD：
+*向量循环*用一条指令计算多行或多个格子。这个服务器有两种得到它的方式：
 
-- **带着色器的网格**：就是上面的水。每个方块的下一个水位都是它邻居的同一个函数，网格又是字节缓冲，所以一条指令算 16 个方块。
-- **沿一个轴归约的网格**：高度图，256 列各自的顶，一条指令算 16 列，每层一次 `ConditionalSelect`，没有分支。它的 256 个字节要改写 32 次，
-  所以放在栈上，最后一次拷进缓冲：直接在缓冲的数组上读写 32 次要慢一个数量级。
-- **一列相同的变化**：火焰伤害给每只着火的僵尸扣一点血。[批量方法](/zh/docs/guide/basics/systems#batch-methods)把一段连续的行当成 span 拿到，
-  `Vector<int>` 在 AVX2 上一条指令改 8 个（Arm 上 4 个）。JIT 不会自己把这些循环向量化，所以方法里手写；整数通道在每台机器上结果都一样。
+- **手写**，用于两个着色器：[水](#water)和[气味](#scent)把一行 16 个方块当成一个 `Vector128<byte>`。它们要跳过干的行、记录哪些边变了、
+  沿行扫描，这些普通的格子写法表达不了。普通的模板计算写成[单格方法](/zh/docs/guide/performance/grids#cell-method)就行，循环由生成器写。
+- **由生成器从普通 C# 写出来**：高度图 256 列的循环、生成地形时每层方块的循环，以及处理单行的方法，比如火焰的 `Hurt`（`health.Value--`），
+  它在整列上跑[向量循环](/zh/docs/guide/performance/vector-loops)。`dotnet run -c Release --project samples/VoxelServer -- --schedule`
+  会打印每一趟的循环，以及某个循环停留在标量的原因（[检查循环](/zh/docs/guide/performance/vector-loops#check-the-loop)）。
 
-其他系统对每个实体做的事都不一样：物理查每个物体周围的方块，找目标遍历索引，追击读另一个实体的位置。查找加分支的循环用向量帮不上忙，
-而位置是 `Vector3`，三个挨着的 float，不是三列。
-
-## 自动排好序的排行榜 [#leaderboard]
-
-`Score` 是玩家挖的方块数，标了 `[LookupKey]`，所以 `world.ScoreIndex` 是按分数索引玩家的[有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index)。键可比较，
-所以索引能按顺序遍历：`Descending()` 从挖得最多的人开始。`DigSystem` 写分数时索引就保持有序，所以榜首只是走三项，从不对所有玩家排序。
-
-<include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#leaderboard</include>
-
-同一个索引上的 `Range(from, to)` 列出两个分数之间的玩家，可以做排行榜的分页。
-
-## 下发什么 [#replication]
-
-变了的地形来自
-[`[ChangedAny<DynamicBuffer<Block>, DynamicBuffer<Fluid>>]`](/zh/docs/guide/changes/change-tracking#changed-any)：只有自系统上次运行以来方块或水变了的地形，
-才会发给视野里有它的玩家（它的 `Viewers`）。`Fresh` 地形已经整块发过；之后 `ChunkSentSystem` 用一次[批量调用](/zh/docs/guide/changes/bulk)
-`World.RemoveAll<Fresh>()` 清掉所有地形的这个标签，一次处理一整个字的存在位。
-
-<include lang="csharp" meta='title="Systems/Replication.cs"'>../../../samples/VoxelServer/Systems/Replication.cs#chunks</include>
-
-移动过的实体来自 `[Changed<Position>]`，由上面的 `Mut<Position>` 打 tick。更新里带着有血条的实体的血量：[`Maybe<Health>`](/zh/docs/guide/basics/systems#maybe)
-在实体有 `Health` 时读它，所以玩家、僵尸和掉落物由一个方法下发，查询也不要求 `Health`。时钟是模拟组的第一个系统，而不在同步组里，所以同步频率较低的服务器，游戏时间照样正常走。
-
-<include lang="csharp" meta='tab="实体"'>../../../samples/VoxelServer/Systems/Replication.cs#entities</include>
-
-<include lang="csharp" meta='tab="时钟"'>../../../samples/VoxelServer/Systems/Replication.cs#clock</include>
+向量帮不上其他系统：物理查每个物体周围的方块，找目标遍历索引，追击读另一个实体的位置，时间花在查找和分支上。它们靠
+[并行方法](/zh/docs/guide/basics/systems#parallel-methods)提速。
 
 ## 两个区，一张地图 [#zones]
 
@@ -418,7 +492,9 @@ flowchart LR
 ## 程序 [#program]
 
 World 和它的选项：[`MeasureSystems`](/zh/docs/guide/production/diagnostics) 用来计时（`--schedule` 打印 `DescribeSchedule`）；
-[缓冲池](/zh/docs/guide/data/dynamic-buffers#what-it-costs)大到能放下一片地形的缓冲，所以新加载的地形复用卸载地形的列表，刚唤醒的地形复用刚静下来的地形的列表。
+[`ParallelSystems`](/zh/docs/guide/performance/threading#parallel-systems) 让不共享数据的系统在同一个阶段里运行（`--schedule` 会显示各阶段）；
+高度图和玩家背包的列表比默认的[缓冲池](/zh/docs/guide/data/dynamic-buffers#pool)保留的长，所以调大了上限。方块、水和气味场是瓦片，
+它们的缓冲按瓦片形状自动池化。
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#options</include>
 
@@ -426,6 +502,12 @@ World 和它的选项：[`MeasureSystems`](/zh/docs/guide/production/diagnostics
 [`Host/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Host) 里：是管道，不是本课内容。
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#players</include>
+
+池化复用 World 归还的内存，但第一次达到某个规模时仍要分配。所以按玩家数确定规模的服务器，在第一个 tick 之前就把峰值预留好：
+[`Reserve`](/zh/docs/guide/basics/prefabs#reserve) 预留表、实体存储和索引，[`ReserveBuffers`](/zh/docs/guide/basics/prefabs#reserve-buffers) 预留缓冲列表。
+之后 World 经历过的 tick 不再分配内存，`Host/Steady.cs` 在运行结束后检查这一点。
+
+<include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#capacity</include>
 
 停机时给每个区存档，但不存预制体和区域文件，它们每次启动都会重新设置（[`SaveWithout`](/zh/docs/guide/saves/saves#restart)）；重启的区先设置好它们，
 再把存档读进来（`LoadKeeping`）。幽灵也在存档里，两份存档来自同一个 tick，所以两个区会像没停过一样继续。存档写进一个 `NinoArrayBufferWriter`，`Save` 直接在里面写，不再拷贝；经常存档的服务器留一个反复用。
@@ -473,8 +555,7 @@ bot 回来时再读回。耗时打印到 stderr：平均 tick 与 50 ms 预算�
   还要在附近每次跨地形时都改写：一千人的人群里，每次跨地形就要改一千份。视野中心和索引以 O(1) 数出同样的东西。
 - **每个计时器一个计数器**。冷却、着火或掉落物的存在时间每个 tick 倒数一次，就是每个实体每个 tick 写一次；结束的 tick 只写一次，
   有序索引还能找出到期的掉落物，不用访问其他的。
-- **并行的物理和找目标**。它们通过 World 的索引读数据，而并行方法不能持有 World（EECS010）。物理试过带着自己的地形查找放到多个线程上，
-  测下来并不更快：它的时间花在查找和分支上，多几个核也缩短不了。水能并行，是因为它的着色器只读自己这一行。
+- **给每只僵尸单独寻路**。每只僵尸一次 A* 的开销随僵尸数增长，各自得到自己的路；场的开销取决于面积，却服务所有僵尸（[气味](#scent)）。
 - **给碰撞用的实心方块模板**。每个方块一位能让物理几次读取就测完一个包围盒，但每个 tick 维护这张遮罩的开销比它省下的方块读取还多：一个物体只读几个方块。
 
 ## 客户端与服务器 [#client-and-server]

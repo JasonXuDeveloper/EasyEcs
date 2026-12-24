@@ -12,20 +12,22 @@ import { BookOpen, Rocket, Swords } from 'lucide-react';
 [`samples/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples) 下的一个项目，这里每一页按文件讲解它，代码直接从源文件引入。
 CI 会构建并运行每个示例，输出固定的示例还会和页面上的输出逐字比对，所以你读到的代码和输出就是实际跑出来的。
 
-## 学习顺序 [#learning-path]
+## 学习路线 [#learning-path]
 
-按这个顺序读，每个示例都假设你读过前面的。
+按从简单到庞大的顺序阅读。“前置”一栏写出这一项假定你已经读过的示例编号。
 
-| # | 示例 | 讲什么 |
-| --- | --- | --- |
-| 1 | [HelloWorld](/zh/docs/samples/hello-world) | 组件、标签、单例、两个 `[ForEach]` 系统和一个 `OnUpdate` 系统、`world.Update()` |
-| 2 | [GameLoop](/zh/docs/samples/game-loop) | 固定 tick 的服务器：其他线程来的输入作为数据、系统组、客户端索引、预制体、带变更追踪的同步 |
-| 3 | [SaveLoad](/zh/docs/samples/save-load) | 整个 World 的 `Save` / `Load`，一组实体的 `SaveEntities` / `LoadEntities`，World 之间的 `MoveEntities` |
-| 4 | [MultiWorld](/zh/docs/samples/multi-world) | 每个线程一个 World，每个 World 一个区域，不加锁 |
-| 5 | [HotReload](/zh/docs/samples/hot-reload) | 系统和组件放在可回收的插件里：卸载、重新加载，World 的数据保留 |
-| 6 | [Actors](/zh/docs/samples/actors) | Actor 就是实体：每类 Actor 一个键组件、一个索引、一个系统组，消息是 `[EntityMethod]` 方法 |
-| 7 | [VoxelServer](/zh/docs/samples/voxel-server) | 20 TPS 的仿 Minecraft 服务器：地形存盘与读回、SIMD 模板运算的水、统一视野、挖方块、僵尸、同步、存档、一张地图两个 World（边界上有幽灵） |
-| 8 | [Godot](/zh/docs/samples/godot) | Godot 4 .NET 项目：场景根节点持有 World，推进它并绘制实体 |
+| # | 示例 | 讲什么 | 前置 |
+| --- | --- | --- | --- |
+| 1 | [HelloWorld](/zh/docs/samples/hello-world) | 组件、标签、单例，两个 `[ForEach]` 系统和一个 `OnUpdate` 系统，`world.Update()` | 无 |
+| 2 | [SaveLoad](/zh/docs/samples/save-load) | 整个 World 的 `Save` / `Load`，一组实体的 `SaveEntities` / `LoadEntities`，World 之间的 `MoveEntities` | 1 |
+| 3 | [GameLoop](/zh/docs/samples/game-loop) | 固定 tick 的服务器：另一个线程的输入变成数据、系统组、客户端索引、预制体、按变更同步 | 1 |
+| 4 | [HotReload](/zh/docs/samples/hot-reload) | 可回收插件里的系统和组件：卸载、重新加载、保住 World 里的数据 | 2 |
+| 5 | [MultiWorld](/zh/docs/samples/multi-world) | 每个线程一个 World，边界上的幽灵行，在 World 之间搬实体，不用锁 | 2 |
+| 6 | [Actors](/zh/docs/samples/actors) | 用实体做 actor：每一类有键组件、索引和系统组，消息是 `[EntityMethod]` 方法 | 2、3 |
+| 7 | [Godot](/zh/docs/samples/godot) | Godot 4 .NET 项目：场景根节点持有 World，推进它并绘制实体 | 1 |
+| 8 | [VoxelServer](/zh/docs/samples/voxel-server) | 仿 Minecraft 的服务器，每秒 20 tick：地形存盘再读回、水和玩家气味做成 SIMD 网格步进、视野、僵尸、下发、存档，地图分成两个 World、边界上用幽灵 | 2、3、4、5 |
+
+读 VoxelServer 之前，[对战服务器示例](/zh/docs/example)在一个文件里逐个讲解各功能。读完示例后，[指南](/zh/docs/guide/basics/project-structure)里每个功能有一页。
 
 ## 示例的结构 [#how-a-sample-reads]
 

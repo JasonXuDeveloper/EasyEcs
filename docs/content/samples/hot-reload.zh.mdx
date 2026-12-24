@@ -10,7 +10,7 @@ import { Boxes, Layers, Save, Workflow } from 'lucide-react';
 
 游戏逻辑放在插件里的服务器：宿主把插件加载进可回收的 `AssemblyLoadContext`，运行它，把它的类型移出 World，卸载，
 再重新加载；这期间宿主自己的实体和系统一直在跑，插件的组件值在重载后也还在。本页每段代码都直接引用自
-[`samples/HotReload`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/HotReload)，CI 会构建并运行它，
+[`samples/HotReload`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/HotReload)，CI 会构建并运行它，建议先读 [SaveLoad](/zh/docs/samples/save-load)。
 并把输出和下面的结果比对。
 
 ## 运行 [#run-it]
@@ -40,13 +40,16 @@ dotnet run --project samples/HotReload/HotReload.Host
 
 <include lang="csharp" meta='title="HotReload.Plugin/Systems.cs"'>../../../samples/HotReload/HotReload.Plugin/Systems.cs</include>
 
+`Reports.SumPoints` 是[系统之外的 `[ForEach]` 方法](/zh/docs/guide/basics/systems#foreach-outside-systems)：宿主要总分时，插件自己跑这一遍。
+
 宿主通过 `IGamePlugin` 找到的入口：安装系统；奖励分只在第一次安装时设置，因为重载后存档会把它带回来。
 
 <include lang="csharp" meta='title="HotReload.Plugin/ScoringPlugin.cs"'>../../../samples/HotReload/HotReload.Plugin/ScoringPlugin.cs</include>
 
 ## 宿主 [#host]
 
-宿主自己的系统。它不在插件里，所以每次重载都照常运行。
+宿主自己的系统。它不在插件里，所以每次重载都照常运行。它对 Contracts 类型的 `new Position(..)` 仍然跑成[向量循环](/zh/docs/guide/performance/vector-loops)：
+Contracts 项目用 EasyEcs 的生成器构建，生成器把构造函数记录下来，别的程序集能读到。
 
 <include lang="csharp" meta='title="HotReload.Host/Systems.cs"'>../../../samples/HotReload/HotReload.Host/Systems.cs</include>
 
@@ -92,6 +95,6 @@ all checks passed
     SetAll 以及其他整表变更。
   </Card>
   <Card icon={<Layers />} title="MultiWorld 示例" href="/zh/docs/samples/multi-world">
-    上一个示例：每个线程一个 World。
+    下一个示例：每个线程一个 World。
   </Card>
 </Cards>
