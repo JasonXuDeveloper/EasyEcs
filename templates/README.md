@@ -26,7 +26,8 @@ MyServer/
 │   ├── Movement.cs              Position, Velocity
 │   ├── Lifetime.cs              Lifetime: ticks left before an entity goes
 │   ├── Clock.cs                 Clock: a singleton, the tick and its length
-│   └── Spawner.cs               Spawner: a singleton holding the bullet prefab, the wave size and interval
+│   ├── Bullet.cs                Bullet: a [Prefab], what every bullet starts with
+│   └── Spawner.cs               Spawner: a singleton, the wave size
 ├── Systems/
 │   ├── SpawnSystem.cs           a wave of bullets from the prefab every second
 │   ├── MovementSystem.cs        moves by velocity over one tick
@@ -44,9 +45,9 @@ MyServer/
 What each part teaches:
 
 - **Components/**: components are plain data, grouped by what they describe; singletons (`Clock`, `Spawner`) hold
-  one value per world. A prefab, the recipe every bullet starts from, lives in the `Spawner` singleton.
+  one value per world. A `[Prefab]` struct, `Bullet`, declares what every bullet starts with.
 - **Systems/**: one system per file and per responsibility, no state of their own. The game's rules live here:
-  even "spawn a wave every second" is `SpawnSystem`, reading the `Spawner` and the `Clock`.
+  even "spawn a wave every second" is `SpawnSystem`, an `[UpdateInterval]` system reading the `Spawner`.
 - **Program.cs**: only the host. It sets the singletons (with named arguments), adds the systems in order, and
   calls `world.Update()` on a fixed tick, printing the entity count once a second and
   `stopped after N ticks` at the end.
