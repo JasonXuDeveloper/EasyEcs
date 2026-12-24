@@ -380,7 +380,7 @@ internal static class Symbols
     /// </summary>
     public static bool IsComparable(ITypeSymbol type) =>
         type is ITypeParameterSymbol or IErrorTypeSymbol || type.IsUnmanagedType
-        || type.AllInterfaces.Any(i => Named(i.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], type));
+        || type.AllInterfaces.Any(i => Named(i.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], Unnamed(type)));
 
     /// <summary>Whether Disable accepts <paramref name="component"/> (Entity.ThrowIfNotDisableable): not ChildOf, not a cleanup component.</summary>
     public static bool IsDisableable(ITypeSymbol component) =>
@@ -596,6 +596,12 @@ internal static class Symbols
             : "is neither a relation (IRelation) nor a component indexed by an EntityId: [WhenTargetDestroyed] decides what happens to links to a destroyed entity";
     }
 
+    /// <summary>
+    /// A tuple without its element names, another type as it is: <c>(int X, int Y)</c> implements
+    /// <c>IEquatable&lt;(int, int)&gt;</c>, and symbol equality tells the two apart by their names.
+    /// </summary>
+    private static ITypeSymbol Unnamed(ITypeSymbol type) => type is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } tuple } ? tuple : type;
+
     /// <summary>Whether <paramref name="type"/> is <c>IEquatable</c> of itself: what an index key must be.</summary>
     public static bool IsEquatable(ITypeSymbol type)
     {
@@ -603,7 +609,7 @@ internal static class Symbols
             return parameter.ConstraintTypes.Any(c => c is INamedTypeSymbol { IsGenericType: true } e && Named(e.OriginalDefinition, "System.IEquatable<T>")
                                                       && SymbolEqualityComparer.Default.Equals(e.TypeArguments[0], type));
         foreach (var face in type.AllInterfaces)
-            if (Named(face.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(face.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.None), type.WithNullableAnnotation(NullableAnnotation.None)))
+            if (Named(face.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(face.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.None), Unnamed(type).WithNullableAnnotation(NullableAnnotation.None)))
                 return true;
         return false;
     }
