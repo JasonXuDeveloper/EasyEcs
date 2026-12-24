@@ -1,6 +1,6 @@
 # HotReload
 
-Game logic in a plugin that is replaced while the world keeps running. Read [MultiWorld](../MultiWorld) first.
+Game logic in a plugin that is replaced while the world keeps running. Read [SaveLoad](../SaveLoad) first.
 
 What each file teaches, with its code, is on the docs site: [HotReload](https://ecs.xgamedev.net/en/docs/samples/hot-reload)
 ([中文](https://ecs.xgamedev.net/zh/docs/samples/hot-reload)).
