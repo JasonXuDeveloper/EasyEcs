@@ -1,38 +1,56 @@
 ---
 title: Vector loops (SIMD)
-seoTitle: "SIMD in a C# ECS: vector loops from [ForEach]"
-description: "Write a [ForEach] method for one row and the generator writes its SIMD loop: which methods qualify, SimdMode, FloatMode and the generated code."
+seoTitle: "SIMD in a C# ECS: generated vector loops"
+description: "Write a [ForEach] method for one row and the generator writes its SIMD loop: which methods get one, how to check, SimdMode, FloatMode, and what it costs."
 icon: Zap
 ---
 
-You write a `[ForEach]` method for one row; when its components are plain numbers, the generator also writes its
-SIMD loop: the method's body becomes a vector loop over each run of matching rows, as many rows per instruction as a
-vector holds: a `Vector512<T>` loop first where the CPU runs AVX-512 (16 floats), then a `System.Numerics.Vector<T>`
-loop for the rows left (8 floats on x64 with AVX2, 4 on Arm). Unity's Burst and ISPC work this way: the
-method is the kernel of one lane. The .NET JIT does not vectorize loops on its own, so without this a per-row method
-runs one row at a time ([D68](/en/docs/decisions#d68-vector-loops-without-opting-in)). There is nothing to opt into:
-`[ForEach(SimdMode = SimdMode.Require)]` makes a method that loses its loop a build error, `SimdMode.Off` keeps one
-scalar.
+A CPU can do one arithmetic instruction on several numbers at once: 8 floats with AVX2, 16 with AVX-512, 4 on ARM64. This
+is SIMD (single instruction, multiple data), and a loop that works that way is a **vector loop**. Writing one by hand
+means vector types, loads, masks and a second loop for the leftover rows. In EasyEcs you write an ordinary
+[`[ForEach]` method](/en/docs/guide/basics/systems#foreach-methods) for **one row**, and the source generator writes the
+vector loop for it. You do not turn anything on.
 
-Read first: [Systems and `[ForEach]`](/en/docs/guide/basics/systems#foreach-methods).
+```text
+one row at a time                    a vector loop, 8 floats per instruction
+
+heat[0] -= 1                         heat[0..7]   -= 1     one instruction
+heat[1] -= 1                         heat[8..15]  -= 1     one instruction
+  ...                                  ...
+heat[7] -= 1                         rows left over (fewer than 8): your method, one at a time
+```
+
+Each of the 8 positions in a vector register is called a **lane**. The generated loop runs your method on every lane, the
+way Unity's Burst and ISPC do. The .NET JIT does not do this to your loops itself
+([D68](/en/docs/decisions#d68-vector-loops-without-opting-in)).
+
+Read first: [systems and `[ForEach]`](/en/docs/guide/basics/systems#foreach-methods).
 
 ## When to use it [#when-to-use-it]
 
 <Callout type="idea" title="Use it for">
-  Hot per-row arithmetic over many rows: movement, heat, decay, timers, clamps, counters. Write the method for one row
-  in the shape below and the loop comes with it.
+  Arithmetic on many rows: movement, heat, damage over time, timers, clamps, counters. Write the method for one row and
+  keep its components to plain numbers; the loop comes with it.
 </Callout>
 
-<Callout type="warn" title="Skip it when">
-  The work is not arithmetic on numbers: lookups, calls, buffers, structural changes. Those methods stay row by row,
-  which is right for them. For data the rule does not cover (mixed lane types, a lookup table, a component of more
-  fields than the method can use) write a [batch method](/en/docs/guide/basics/systems#batch-methods) with `Vector128<T>` or `Vector<T>` by hand.
+<Callout type="warn" title="Skip it for">
+  Work that is not arithmetic on numbers: most calls into objects, strings, working memory per row. Those methods run one
+  row at a time, which is correct and often the right answer. A table with a few dozen rows has nothing to gain.
 </Callout>
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Per-row arithmetic on many rows | A plain `[ForEach]` method | A hand-written SIMD loop is longer, runs at one width and nothing checks it ([EECS103](/en/docs/guide/help/analyzer#eecs103)) |
+| To be told when an edit loses the loop | `[ForEach(SimdMode = SimdMode.Require)]` | The default falls back to one row at a time without failing the build |
+| A method that must stay one row at a time | `[ForEach(SimdMode = SimdMode.Off)]` | The default takes a vector loop wherever it can |
+| Results that may differ in the last digits, for speed | `[ForEach(FloatMode = FloatMode.Fast)]` | The default is bit for bit the method's result |
+| A shuffle or selection no method for one row can say | A [batch method](/en/docs/guide/basics/systems#batch-methods) with `Vector256<T>` and [`Lanes`](#names-in-generated-code) | The generator only translates the body of a method for one row |
+| Values computed from neighbor cells of a grid | A [cell method](/en/docs/guide/performance/grids) | A `[ForEach]` method over entities cannot read a neighbor |
+| The same work on several cores | `[ForEach(Parallel = true)]` | [Threads](/en/docs/guide/performance/threading) and vector loops add up; neither replaces the other |
 
 ## How to use it [#how-to-use-it]
 
-The method below qualifies. The second tab is the job the generator wrote for it (from the system's
-`CoolingSystem.….System.g.cs`, trimmed to the loop and with the `global::` prefixes dropped):
+### Write the method for one row [#write-the-method]
 
 ```csharp tab="You write"
 public struct Heat : IComponent { public float Value; }
@@ -46,71 +64,47 @@ public ref struct CoolingSystem
     static void Cool(ref Heat heat, ref Speed speed, in Pull pull)
     {
         speed.Value = MathF.Max(MathF.Min(speed.Value - heat.Value * pull.Value, 10f), -10f);
-        if (heat.Value > 100f) heat.Value = 100f;   // a mask over the lanes, not a branch
+        if (heat.Value > 100f) heat.Value = 100f;   // becomes a mask on lanes, not a branch
         else heat.Value += speed.Value * 0.125f;
     }
 }
 ```
 
-```csharp tab="The generator writes" doccheck=skip
-// Generated: an IForEachBatch job over each run of matching rows. Do not copy it: it calls your private
-// method through an [UnsafeAccessor] (Cool_0) and reinterprets the columns with Unsafe.As. Trimmed to the
-// Vector<T> loop: the same loop with Vector512 runs before it where the CPU has AVX-512.
-public void Execute(EntitySpan entities, Span<Heat> c1, Span<Speed> c2)
+```csharp tab="What the loop does" doccheck=skip
+// An outline with Vector<float>, not the literal generated code. The real loop runs 512-bit, then narrower vectors.
+var pull = new Vector<float>(pullValue);                  // singletons and constants: read once per run of rows
+for (; i + Vector<float>.Count <= rows; i += Vector<float>.Count)
 {
-    ref Heat r1 = ref MemoryMarshal.GetReference(c1);
-    ref Speed r2 = ref MemoryMarshal.GetReference(c2);
-    nint rows = c1.Length;
-    ref float e1 = ref Unsafe.As<Heat, float>(ref r1);            // the columns as floats
-    ref float e2 = ref Unsafe.As<Speed, float>(ref r2);
-    nint i = 0;
-    if (Vector.IsHardwareAccelerated && rows - i >= Vector<float>.Count)
-    {
-        // 1. Uniform values, broadcast once per run: the singleton and the constants
-        var __u0 = new Vector<float>(s2.Value);                   // pull.Value
-        var __u1 = new Vector<float>(10f);
-        var __u2 = new Vector<float>(-10f);
-        var __u4 = new Vector<float>(100f);
-        var __u5 = new Vector<float>(0.125f);
-        for (nint last = rows - Vector<float>.Count; i <= last; i += Vector<float>.Count)
-        {
-            // 2. Loads: one vector of rows from each column the loop reads or stores
-            var __c1 = Vector.LoadUnsafe(ref e1, (nuint)i);           // heat
-            var __c2 = Vector.LoadUnsafe(ref e2, (nuint)i);           // speed
-            // 3. The body, lane by lane, in the order you wrote it
-            __c2 = Vector.Max(Vector.Min((__c2 - (__c1 * __u0)), __u1), __u2);
-            // 4. if / else: a mask, and a select for each branch
-            var __m3 = Vector.GreaterThan<float>(__c1, __u4);
-            __c1 = Vector.ConditionalSelect<float>(__m3, __u4, __c1);
-            __c1 = Vector.ConditionalSelect<float>(~__m3, (__c1 + (__c2 * __u5)), __c1);
-            // 5. Stores: back into the columns
-            Vector.StoreUnsafe(__c1, ref e1, (nuint)i);
-            Vector.StoreUnsafe(__c2, ref e2, (nuint)i);
-        }
-    }
-    // 6. The tail: the rows after the last whole vector run your method itself
-    for (; i < rows; i++)
-        __ForEach.Cool_0(default, ref Unsafe.Add(ref r1, i), ref Unsafe.Add(ref r2, i), in s2);
+    var heat = Vector.LoadUnsafe(ref heats, i);           // load: one vector of rows from each column
+    var speed = Vector.LoadUnsafe(ref speeds, i);
+    speed = Vector.Max(Vector.Min(speed - heat * pull, ten), minusTen);
+    var hot = Vector.GreaterThan(heat, hundred);          // if / else: a mask, then a select
+    heat = Vector.ConditionalSelect(hot, hundred, heat + speed * eighth);
+    Vector.StoreUnsafe(heat, ref heats, i);               // store the columns back
+    Vector.StoreUnsafe(speed, ref speeds, i);
 }
+for (; i < rows; i++)
+    Cool(ref heats[i], ref speeds[i], in pullSingleton);  // the rows left over: your method itself
 ```
 
-- **Uniform values** (singletons, constants, `static readonly` fields) are read once per run of rows and copied to
-  every lane.
-- **Loads and stores** move one `Vector<float>` of rows at a time between the column and a register.
-- **`if` / `else` and `?:`** become a comparison mask and a `ConditionalSelect` per branch: every lane computes both
-  sides, and the mask keeps the one its condition picked. A `return` under a condition turns its lanes off for the rest
-  of the method.
-- **The tail** runs the method itself on the rows after the last whole vector, and on every row when the hardware has
-  no vector unit, so the results never depend on the lane count.
+Four things happen to the method:
 
-**Components of several fields.** A component of 2 to 4 fields of one lane type (`Position { X, Y, Z }`) is split into
-one vector per field: a deinterleaving load reads `Vector<float>.Count` rows of the column and gives the X lanes, the Y
-lanes and the Z lanes, and an interleaving store puts them back. The generator calls `EasyEcs.Interleaved` for both:
-AVX2 shuffles and blends at 256 bits, two-source permutes at 512, for lanes of 4 and 8 bytes. Where the CPU has
-neither (Arm, older x64), `Interleaved.IsAccelerated` is false and every row runs the method one at a time, with the
-same results.
+- **Uniform values** (singletons, constants, `static readonly` fields) are read once per run of rows and copied into every
+  lane.
+- **Loads and stores** move one vector of rows between a column and a register. A column the loop only writes is not
+  loaded.
+- **`if` / `else` and `?:`** become comparison masks: every lane computes both sides and the mask picks one. A `return`
+  under a condition switches its lanes off for the rest of the method.
+- **The rows left over** after the last whole vector, and every row on hardware without vector units, run your method
+  itself, so the results never depend on the lane count.
 
-```csharp tab="You write"
+### Components with several fields [#several-fields]
+
+A component holds its fields side by side (`X, Y, Z, X, Y, Z, ...`). A vector register wants all the `X` together, so the
+loop **deinterleaves** them on load (one vector for the `X`, one for the `Y`, one for the `Z`) and interleaves them again
+on store. You write the method as usual:
+
+```csharp
 public struct Position3 : IComponent { public float X, Y, Z; }
 public struct Velocity3 : IComponent { public float X, Y, Z; }
 public record struct Gravity(float Pull) : ISingletonComponent;
@@ -122,7 +116,7 @@ public ref struct FallSystem
     static void Fall(ref Position3 position, ref Velocity3 velocity, in Gravity gravity)
     {
         velocity.Y -= gravity.Pull;
-        if (position.Y < 0f) velocity.Y = 0f;   // on the ground: a mask over the Y lanes
+        if (position.Y < 0f) velocity.Y = 0f;   // landed: a mask on the Y lanes
         position.X += velocity.X;
         position.Y += velocity.Y;
         position.Z += velocity.Z;
@@ -130,75 +124,105 @@ public ref struct FallSystem
 }
 ```
 
-```csharp tab="The generator writes" doccheck=skip
-// Generated (FallSystem.….System.g.cs, trimmed, global:: dropped). Do not copy it: Interleaved is the generator's
-// helper, and Fall_0 is an [UnsafeAccessor] to your private method.
-ref float e1 = ref Unsafe.As<Position3, float>(ref r1);   // the columns as runs of floats: X, Y, Z, X, Y, Z, ...
-ref float e2 = ref Unsafe.As<Velocity3, float>(ref r2);
-nint i = 0;
-if (Vector.IsHardwareAccelerated && Interleaved.IsAccelerated && rows - i >= Vector<float>.Count)
-{
-    var __u0 = new Vector<float>(s2.Pull);   // the singleton, broadcast once per run
-    var __u2 = new Vector<float>(0f);
-    for (nint last = rows - Vector<float>.Count; i <= last; i += Vector<float>.Count)
-    {
-        // 1. Deinterleaving loads: Count rows of X, Y, Z become three vectors per component
-        Interleaved.Load3(ref e1, (nuint)i, out Vector<float> __c1_0, out Vector<float> __c1_1, out Vector<float> __c1_2);
-        Interleaved.Load3(ref e2, (nuint)i, out Vector<float> __c2_0, out Vector<float> __c2_1, out Vector<float> __c2_2);
-        // 2. The body, one vector per field
-        __c2_1 = (__c2_1 - __u0);
-        var __m1 = Vector.LessThan<float>(__c1_1, __u2);
-        __c2_1 = Vector.ConditionalSelect<float>(__m1, __u2, __c2_1);
-        __c1_0 = (__c1_0 + __c2_0);
-        __c1_1 = (__c1_1 + __c2_1);
-        __c1_2 = (__c1_2 + __c2_2);
-        // 3. Interleaving stores: the fields back into rows
-        Interleaved.Store3(__c1_0, __c1_1, __c1_2, ref e1, (nuint)i);
-        Interleaved.Store3(__c2_0, __c2_1, __c2_2, ref e2, (nuint)i);
-    }
-}
-for (; i < rows; i++)   // 4. the tail, and every row without the shuffles: the method itself
-    __ForEach.Fall_0(default, ref Unsafe.Add(ref r1, i), ref Unsafe.Add(ref r2, i), in s2);
+This works for 2 to 4 fields of one size (and `Vector2`, `Vector3`, `Vector4`), with NEON on ARM64 and with AVX2 or
+AVX-512 on x64. On an x64 CPU without AVX2 a method that treats its fields differently runs one row at a time, with the same results.
+
+A component with more fields, or with fields that are not all numbers, is a *wide* component. It can still get a loop when
+the method uses a few of its 4-byte or 8-byte fields and does enough work to pay for collecting them. Otherwise EECS055
+names the fields to move into a component of their own.
+
+### What a method may use [#what-a-method-may-use]
+
+A method qualifies when it is `static`, returns nothing, and its parameters and body stay within these lists.
+
+| Parameter | In a vector loop |
+| --- | --- |
+| Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums | Yes |
+| Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
+| Singletons by `in`, and values the caller passes | Yes |
+| A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. It needs fields, not the properties of a positional `record struct`; a float sum needs `FloatMode.Fast` |
+| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast` |
+| `Entity` | Yes, for the changes and records below |
+| `Emit<T>` | Yes: the records of the rows that pass are collected in row order |
+| `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
+| [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. By default the method runs one row at a time, which can be faster when the targets are spread over many tables |
+| `Mut<T>`, `World`, `EntitySpan`, spans, `Scratch<T>`, `DynamicBuffer<T>`, `Tile` | No. Loops over the buffer's elements inside the method can still be vectorized |
+
+**Structural changes.** A change of the row's entity under a condition
+(`if (hp.Value <= 0) entity.SetDead();`, `Remove…`, `Set…`, `[Consume]`) stays vectorized: the loop marks the rows and
+the change is applied in bulk when the pass ends. It works when the method does not take the component it changes, the
+value is the same for every row, and there is one such change in the method. Two changes are two methods.
+
+**The body** can use:
+
+- local variables, `=`, compound assignment, `++` / `--`;
+- `+ - * /`, `%` of integers, `& | ^ ~`, shifts, comparisons, `&&`, `||`, `!`;
+- `?:`, `if` / `else`, `switch`, `return`;
+- conversions between the number types;
+- operators of the vector types (`Vector2`, `Vector3`, `Vector4`);
+- `Math` / `MathF` functions such as `Min`, `Max`, `Abs`, `Clamp`, `Sqrt`, `Floor`, `Ceiling`, `Round`, `Truncate`,
+  `CopySign`, `FusedMultiplyAdd` and `Lerp`;
+- your own static helpers and properties, as long as their source is in the solution and they are not virtual or
+  recursive. The generator inlines them, so a helper costs what the same code written inline costs.
+
+A function with no exact vector form (`Sin`, `Exp`, `Atan2`, `Pow` by a variable, ...) is called once per lane inside
+the loop when the rest of the body does enough vector work to pay for it; otherwise the method stays one row at a time
+(see [`FloatMode`](#float-mode)).
+
+A call the loop cannot express, under a condition, is a **cold branch**: a vector with a lane that takes it runs your
+method instead. A method that changes structure cannot have one.
+
+**Lane sizes.** Lanes of one size and of twice that size go together (`short` with `int`, `int` with `long`). A
+`byte` with a `float` is four times apart, so widen the `byte` to `short` or split the method. Small lanes are fast: 64
+`byte` values or 32 `short` values fit in one AVX-512 vector.
+
+**A `bool`** among other fields that the method uses keeps it scalar: put the flag in a component of its own, or use a
+tag.
+
+### The results do not change [#same-results]
+
+Each lane runs the same IEEE operations as the scalar method, in the same order: no reassociation and no fused
+multiply-add that you did not write (`Vector.Min` / `Max` treat NaN and −0 as `Math.Min` / `Max` do). A narrow lane takes
+an operation only where the result is the same as the `int` result C# computes. Change ticks, and the reads and writes
+the system declares, are the method's. Only `FloatMode.Fast` changes results
+([D90](/en/docs/decisions#d90-vector-loops-reach)).
+
+### Check that a method got one [#check-the-loop]
+
+Three ways, from the quickest:
+
+1. **The IDE.** [EECS055](/en/docs/guide/help/analyzer#eecs055) marks a method that stayed one row at a time and names
+   the first reason, as Burst's Inspector does.
+2. **`world.DescribeSchedule()`** lists the loop of each method of each system (`SystemInfo.Loops`):
+
+```text
+      loop Fall: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector
+      loop Die: vector (Vector512 or Vector<int>), masked words vector, SetDefault Dead after the pass, on the rows it marks, last rows through a copy
+      loop TakesMut: scalar (it takes a Mut<Heat>)
 ```
 
-A method gets a vector loop when all of this holds; otherwise it runs row by row, exactly as before:
+   `scalar (...)` means one row at a time, with the reason. `vector (...)` names the vector types. `masked words vector`
+   means runs where only some rows take part (a filter on presence, for example) are vectorized too.
+3. **The generated code.** The loop is in the system's `….System.g.cs` under the project's generated sources
+   (`<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>` writes them under `obj/`). To see what the JIT makes of
+   it, `tools/perf/jitdisasm.sh <project> 'EasyEcs.World:Masked'` in the EasyEcs repository builds your project for
+   Release, runs it with `DOTNET_JitDisasm` and prints the optimized code of each vector method. Add `FULLOPTS=1` when the
+   program runs a method only a few times. A good loop body has vector instructions and no `call`.
 
-- **The method:** `static`, per entity (on one thread or `Parallel`), returning nothing; no `Entity`, `World`,
-  `Mut<T>`, span, `Scratch<T>`, `Lookup<T>`, `Emit<T>` or `Tile` parameter, and no value taken by `ref`. A
-  `Maybe<T>` / `ReadOnlyMaybe<T>` of a component is a lane mask of the rows that have it (on one thread).
-- **Totals:** a [`Reduce<T>`](/en/docs/guide/performance/threading#reductions) keeps one accumulator per lane, folded into the
-  run's partial result in lane order after the loop, when each field of `T` is a lane of the method's size and
-  combines by a sum, a `Min` or a `Max`: declared with `[Sum]` / `[Min]` / `[Max]`, or a hand-written `T.Combine` that
-  sets it to the sum, `Min` or `Max` of both sides' field. A float sum needs `FloatMode.Fast` ([below](#float-mode)).
-  A field declared `[Product]`, `[All]` or `[Any]` keeps the method row by row, and EECS055 names it.
-- **The components:** 1 to 4 lanes of one size: fields (or auto-properties) of `float`, `double`, `int`, `uint`,
-  `long`, `ulong`, `byte`, `sbyte`, `short` or `ushort`, or of structs of them (`Vector2`, `Vector3`, `Vector4`,
-  System.Numerics and Godot), declared in one part. `ref` and `in` both work; a whole component may be assigned
-  (`p = new Position(p.Value + v.Value * dt)`, `p = p with { ... }`). On AVX-512 a wider component (up to 16 words,
-  other fields of any plain type) also qualifies when the method uses only its 4-byte fields and the permutes that
-  gather them cost less than the work.
-- **Uniform values:** singletons, constants and `static readonly` fields.
-- **The body:** locals, `=`, compound assignments, `++` / `--`, `+ - *`, `/` on floats, `& | ^ ~`, shifts,
-  comparisons, `&& || !`, `?:`, `if` / `else`, `return`, conversions between lane types, the operators of the vector
-  types, and the `Math` / `MathF` functions with an exact vector counterpart (`Min`, `Max`, `Abs`, `Clamp`, `Sqrt`,
-  `Floor`, `Ceiling`, `Round`, `Truncate`, `CopySign`, `FusedMultiplyAdd`, `Lerp`); `Sin`, `Cos`, `Exp`, `Log`,
-  `Log2` and `Hypot` under `FloatMode.Fast`. A call the loop cannot express under a condition the loop computes is a
-  cold branch: the vectors where a lane takes it run the method.
-
-**The same results, bit for bit.** Each lane runs the same IEEE operation as the scalar code, in the same order: no
-reassociation, and no fused multiply-add the method did not write (`Vector.Min` / `Max` treat NaN and −0 as
-`Math.Min` / `Max` do). Narrow lanes take an operation only where the result is proven to be the `int` result C#
-computes. Change ticks and the system's read and write sets are those of the per-row method. Only `FloatMode.Fast`
-changes results ([D90](/en/docs/decisions#d90-vector-loops-reach)).
+Native AOT compiles for a fixed instruction set. The default has no AVX-512, so publish with
+`<IlcInstructionSet>native</IlcInstructionSet>` or a level such as `x86-64-v4`
+([Native AOT](/en/docs/faq#native-aot)).
 
 ### `SimdMode` [#simd-mode]
 
-A method that does not qualify stays a scalar loop: it is correct, only slower, and
-[EECS055](/en/docs/guide/help/analyzer#eecs055) (a suggestion in the IDE) names the first reason, as Burst's inspector
-would: a `bool` field, a component too wide for the work done on it (with the fields to split out), a vector sum such
-as `Vector3.Dot` whose order the scalar code does not fix, a call outside a condition. A method whose speed depends
-on its loop says so with `SimdMode = SimdMode.Require`, and the build fails
-([EECS056](/en/docs/guide/help/analyzer#eecs056)) when an edit takes the loop away.
+| Value | Meaning |
+| --- | --- |
+| `Auto` (default) | A vector loop where the method qualifies, else one row at a time |
+| `Require` | A vector loop or the build fails ([EECS056](/en/docs/guide/help/analyzer#eecs056)). Also turns on the gathers of `Lookup<T>` |
+| `Off` | Always one row at a time |
+
+A method that does not qualify still gives correct results, only slower. Where speed depends on the loop, say
+`SimdMode = SimdMode.Require`.
 
 ```csharp tab="Stays scalar" doccheck=expect-EECS055
 public record struct Motion(System.Numerics.Vector3 Value) : IComponent;
@@ -220,7 +244,7 @@ public struct Speed : IComponent { public float Value; }
 [EcsSystem]
 public ref struct MeasureSpeed
 {
-    [ForEach]   // the sum written out: its order is the method's, so each lane computes it the same way
+    [ForEach]   // the sum written out: its order is the method's, on every lane
     static void Measure(ref Speed speed, in Motion motion)
     {
         var v = motion.Value;
@@ -231,12 +255,13 @@ public ref struct MeasureSpeed
 
 ### Float results: `FloatMode` [#float-mode]
 
-By default (`FloatMode.Exact`) a vector loop gives the method's results bit for bit, on every machine. Two things it
-then leaves scalar: `Sin`, `Cos`, `Exp`, `Log`, `Log2` and `Hypot`, whose vector forms are approximations, and a float
-sum into a [`Reduce<T>`](/en/docs/guide/performance/threading#reductions), which a vector loop would add lane by lane, in another
-order. `[ForEach(FloatMode = FloatMode.Fast)]` accepts both: .NET's vector approximations (within 1 or 2 ulp of the
-scalar functions) and float sums rounded per lane, so results may differ from the scalar method's and between
-machines (as Burst's `FloatMode.Fast`). Integer sums and the `Min` / `Max` of any lane type are exact either way.
+| Value | `Sin`, `Cos`, `Exp`, `Log`, `Log2`, `Hypot` | A float sum (`Reduce<T>`, a singleton total, a loop over a buffer) |
+| --- | --- | --- |
+| `Exact` (default) | Bit for bit: called once per lane if the body does enough besides them, else the method stays scalar | The method stays scalar |
+| `Fast` | .NET's vector approximations, 1 to 2 ulp from the scalar functions | Each lane adds its own share, so the rounding differs |
+
+`Fast` results can differ from the method's and from another machine's, as Burst's `FloatMode.Fast`. Integer sums, and
+`Min` / `Max` of any lane type, are exact either way.
 
 ```csharp tab="Exact" doccheck=expect-EECS055
 public record struct Clock(float Time) : ISingletonComponent;
@@ -244,7 +269,7 @@ public record struct Clock(float Time) : ISingletonComponent;
 [EcsSystem]
 public ref struct SteeringSystem
 {
-    [ForEach]   // EECS055: MathF.Cos is not bit-exact in vector form
+    [ForEach]   // EECS055: MathF.Cos has no vector form bit for bit, and the body is too light to call it once per lane
     static void Steer(ref Velocity velocity, in Position position, in Clock clock)
     {
         velocity.X = MathF.Cos(clock.Time + position.X);
@@ -259,7 +284,7 @@ public record struct Clock(float Time) : ISingletonComponent;
 [EcsSystem]
 public ref struct SteeringSystem
 {
-    [ForEach(FloatMode = FloatMode.Fast)]   // the vector approximations: a few ulp, faster
+    [ForEach(FloatMode = FloatMode.Fast)]   // vector approximations: a few ulps, faster
     static void Steer(ref Velocity velocity, in Position position, in Clock clock)
     {
         velocity.X = MathF.Cos(clock.Time + position.X);
@@ -268,29 +293,177 @@ public ref struct SteeringSystem
 }
 ```
 
-Keep `Exact` for state that replays, lockstep peers compare or tests check bit for bit; take `Fast` for effects whose
-last bits nobody compares (steering noise, particles, visual decay).
+Keep `Exact` for state that replays, lockstep peers or tests compare bit for bit; use `Fast` for effects whose last digits
+nobody compares (steering noise, particles, visual falloff).
 
-`world.DescribeSchedule()` names the loop each method of a system got, one line per method (`SystemInfo.Loops`):
+### Names in generated code [#names-in-generated-code]
 
-```text
-      loop Move: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words vector
-      loop Steer: vector (Vector512 only), wide component (permutes), masked words scalar
-      loop Spawn: scalar (it takes the Entity)
+You may meet these names in a generated file or a profile. `ILane`, `Lane128`, `Lane256`, `Lane512` and `LaneKernel`
+(the vector loop written once over the three widths) and `LaneMath` (integer division and a few math functions on lanes)
+are for generated code: a method of yours never calls them.
+
+`Lanes` is one you can call yourself, from a batch method: **stream compaction**, what a GPU program does after a vector
+compare. `Lanes.Compact(source, mask, destination)` writes the elements whose bit is set in `mask` side by side and
+returns how many; `Lanes.Selection(mask, first, destination)` writes the row numbers of the set bits. Both are
+allocation-free, take at most 64 elements at a time, and use the machine's compress instructions where it has them.
+
+```csharp
+public struct Health : IComponent { public int Value; }
+public struct Picked : ISingletonComponent { public EntityId[] Ids; public int Count; }
+
+[EcsSystem]
+public ref struct PickWounded
+{
+    [ForEach]
+    static void Pick(EntitySpan entities, ReadOnlySpan<Health> health, ref Picked picked)
+    {
+        var values = System.Runtime.InteropServices.MemoryMarshal.Cast<Health, int>(health);
+        var limit = System.Runtime.Intrinsics.Vector256.Create(50);
+        int i = 0;
+        for (; i + 8 <= values.Length; i += 8)
+        {
+            // one bit per lane whose health is below the limit
+            var below = System.Runtime.Intrinsics.Vector256.LessThan(System.Runtime.Intrinsics.Vector256.Create(values.Slice(i, 8)), limit);
+            ulong mask = System.Runtime.Intrinsics.Vector256.ExtractMostSignificantBits(below);
+            picked.Count += Lanes.Compact(entities.Ids.Slice(i, 8), mask, picked.Ids.AsSpan(picked.Count));
+        }
+        for (; i < values.Length; i++)
+            if (values[i] < 50) picked.Ids[picked.Count++] = entities.Ids[i];
+    }
+}
 ```
 
-The system's generated file (`<System>.….System.g.cs`, under the project's generated sources, or with
-`<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>` under `obj/`) holds the loop itself. To see what the
-JIT makes of it, `tools/perf/jitdisasm.sh <project> 'EasyEcs.World:Masked'` builds the project in Release, runs it with
-`DOTNET_JitDisasm` and prints the optimized code of every vector method on one thread (the job's `Execute` is inlined
-into the world's loop that runs it; a parallel one is inside a `ForEachBatch*` runner). `FULLOPTS=1` compiles optimized
-code at once, for a program that runs the method only a few times. In a good loop the body holds vector instructions
-and no `call`.
+## Full example [#full-example]
 
-`KernelBenchmark` runs the per-row job against the generated loop over 100,000 and 1,000 rows (a clamp with a branch,
-`h += v * dt`, an int increment, and positions of 2 to 4 fields moved, sought and travelled); its numbers are in [D68](/en/docs/decisions#d68-vector-loops-without-opting-in):
+Three systems and the loop line of each method: one that gets a vector loop, one that stays scalar because of a parameter,
+and one that needs the gathers it was not asked for.
 
-<BenchTable bench="KernelBenchmark" />
+<Accordions type="multiple">
+<Accordion title="Components.cs">
 
-Vector loops, parallel chunks, batch methods and grid kernels side by side, with what each borrows from Burst,
-OpenMP and the GPU: [high-performance patterns](/en/docs/guide/performance/high-performance).
+```csharp doccheck=example
+public struct Position3 : IComponent { public float X, Y, Z; }
+public struct Velocity3 : IComponent { public float X, Y, Z; }
+public struct Health : IComponent { public int Value; }
+public struct Dead : IComponent;
+public struct Follows : IComponent { public EntityId Leader; }
+public record struct Gravity(float Pull) : ISingletonComponent;
+```
+
+</Accordion>
+<Accordion title="Systems.cs and Program.cs">
+
+```csharp doccheck=example
+using EasyEcs;
+
+[EcsSystem]
+public ref struct PhysicsSystem
+{
+    // Vector loop: the fields are split into one vector per field.
+    [ForEach(SimdMode = SimdMode.Require)]
+    static void Fall(ref Position3 position, ref Velocity3 velocity, in Gravity gravity)
+    {
+        velocity.Y -= gravity.Pull;
+        if (position.Y < 0f) velocity.Y = 0f;
+        position.X += velocity.X;
+        position.Y += velocity.Y;
+        position.Z += velocity.Z;
+    }
+
+    // Vector loop that marks rows; the tag is added after the pass.
+    [ForEach, Without<Dead>]
+    static void Die(Entity entity, in Health health)
+    {
+        if (health.Value <= 0) entity.SetDead();
+    }
+
+    // One row at a time: it reads another entity, and does not ask for the gathers.
+    [ForEach]
+    static void Follow(ref Velocity3 velocity, in Follows follows, Lookup<Health> health)
+    {
+        var leader = health[follows.Leader];
+        if (leader.HasValue && leader.Value.Value <= 0) velocity.X = 0f;
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        using var world = new World();
+        world.AddSingleton<Gravity>() = new Gravity(0.1f);
+        world.AddSystem<PhysicsSystem>();
+
+        foreach (var group in world.DescribeSchedule().Groups)
+        foreach (var stage in group.Stages)
+        foreach (var system in stage.Systems)
+        foreach (var loop in system.Loops)
+            Console.WriteLine(loop);
+    }
+}
+```
+
+</Accordion>
+</Accordions>
+
+```text
+loop Fall: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector
+loop Die: vector (Vector512 or Vector<int>), masked words vector, SetDefault Dead after the pass, on the rows it marks, last rows through a copy
+loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop gathers them, faster where a vector's targets share a table and up to 1.1 times as slow where they spread over many; SimdMode = SimdMode.Require asks for it), lookups prefetched past the cache
+```
+
+## How to use it fast [#how-to-use-it-fast]
+
+| Do | Why |
+| --- | --- |
+| Keep hot components small and made of numbers | A column of one field is the cheapest load there is |
+| Split off fields a loop does not use | A wide component must be collected field by field, or gets no loop |
+| Use the narrowest number type that holds the value | A vector holds 4 times as many `byte` values as `float` values |
+| Put `SimdMode = SimdMode.Require` on the hot methods | A later edit that loses the loop fails the build |
+| Use `FloatMode.Fast` where the last digits do not matter | Float sums and `Sin` / `Exp` stop holding the method back |
+| Prefer a tag or `ReadOnlyMaybe<T>` to a flag field | A `bool` among other fields keeps the method scalar |
+| Let the rows pass in long runs | A vector of rows that all take part is cheaper than one with holes |
+
+## What it costs [#what-it-costs]
+
+| | Cost |
+| --- | --- |
+| Time | O(n) like the method, with several rows per instruction: up to 16 `float` lanes with AVX-512, 8 with AVX2, 4 with NEON |
+| Rows that do not fill a vector | Run your method, one at a time |
+| Memory | None at run time: the loop allocates nothing and holds no buffer |
+| Code size | Each method with a loop adds code for each vector width to your assembly |
+
+A vector loop is not faster for every method: a body that only copies values, or a wide row where most of the time goes to
+collecting fields, gains nothing, and the generator leaves those scalar. Measure your own method on the hardware you
+ship on; the [performance page](/en/docs/performance) shows how the numbers on this site are taken.
+
+## Pitfalls [#pitfalls]
+
+| Mistake | What happens | Caught by |
+| --- | --- | --- |
+| A `bool` flag beside the number the loop computes | One row at a time | [EECS055](/en/docs/guide/help/analyzer#eecs055) |
+| `ref` to a positional `record struct` singleton used as a running total | One row at a time (`totals.Count` is a property, not a field) | EECS055 |
+| `Vector3.Dot` and other horizontal sums | One row at a time: write the sum out | EECS055 |
+| A `float` sum without `FloatMode.Fast` | One row at a time | EECS055 |
+| A `Lookup<T>` read in a hot method | One row at a time, unless `SimdMode.Require` | EECS055 |
+| Two structural changes in one method | One row at a time: one method per change | EECS055 |
+| `byte` fields with `float` fields | One row at a time: widen the `byte` | EECS055 |
+| `SimdMode.Require` on a method that does not qualify | The build fails | [EECS056](/en/docs/guide/help/analyzer#eecs056) |
+| A SIMD loop written by hand that a plain method would give | Longer code, one width, no checks | [EECS103](/en/docs/guide/help/analyzer#eecs103) (code fix) |
+
+## Best practices [#best-practices]
+
+- Write the plain method first; read the EECS055 reason before you reach for vector types.
+- One change per method: a structural change, a total or a wide component is easier to vectorize on its own.
+- Require the loop where a frame budget depends on it.
+- Keep `FloatMode.Exact` for anything that must match bit for bit.
+- Measure before and after: [how to measure](/en/docs/guide/performance/high-performance#measure).
+
+## Related [#related]
+
+<Cards>
+  <Card title="High-performance patterns" href="/en/docs/guide/performance/high-performance" description="Measure first, then pick the tool." />
+  <Card title="Systems and [ForEach]" href="/en/docs/guide/basics/systems" description="The parameters a method may take." />
+  <Card title="Threads" href="/en/docs/guide/performance/threading" description="The same loops on several cores, and Reduce&lt;T&gt;." />
+  <Card title="Grids" href="/en/docs/guide/performance/grids" description="Vector loops over neighbor cells." />
+</Cards>

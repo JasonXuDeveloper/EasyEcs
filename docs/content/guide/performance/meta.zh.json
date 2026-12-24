@@ -1,4 +1,4 @@
 {
   "title": "性能",
-  "pages": ["high-performance", "vector-loops", "threading", "pairs", "grids"]
+  "pages": ["high-performance", "vector-loops", "threading", "pairs", "grids", "settling-steps"]
 }

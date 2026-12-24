@@ -1,0 +1,370 @@
+---
+title: Settling steps
+seoTitle: "Stepping a grid in a C# ECS: heat, water, distance fields"
+description: "Step a grid of tiles until it settles: the second buffer handled for you, quiet tiles asleep, and [GaussSeidel] for fields that cross the grid at once."
+icon: RefreshCw
+---
+
+A simulation that spreads through a grid (heat, water, light, a scent) computes each new value from the current values
+of the neighbors, over and over, until nothing changes any more: it **settles**. EasyEcs runs one such **step** as a
+method over the [tiles](/en/docs/guide/performance/grids) of a grid. You write what one cell, or one tile, becomes, and
+the pass keeps the old values, swaps the new ones in and puts tiles that cannot change to sleep.
+
+Read first: [grid tiles](/en/docs/guide/performance/grids).
+
+## When to use it [#when-to-use-it]
+
+<Callout type="idea" title="Use it for">
+  A grid that changes over time from its own values: heat or gas diffusion, water and lava flow, waves, the Game of Life,
+  distance and flow fields, scent and light propagation.
+</Callout>
+
+<Callout type="warn" title="Skip it for">
+  A value computed from another field once per pass, such as a threat map from unit positions: a
+  [cell method](/en/docs/guide/performance/grids#cell-method) with an `out` of another type. A grid with no neighbor reads:
+  a plain `[ForEach]` method.
+</Callout>
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| A field that moves through time, one step per update | A [cell method that writes the cell's own type](#cell-step) | Simplest, vectorized, tiles sleep |
+| The same with a value per row or vector tricks | A [`ref Tile`](#ref-tile) method | A cell method writes one cell |
+| A field that must be at its final value as soon as possible | [`[GaussSeidel]`](#gauss-seidel) | A plain step moves information one cell per update |
+| To copy the new values back yourself | Nothing: the pass does it | [EECS116](/en/docs/guide/help/analyzer#eecs116) |
+
+## Why a step needs the old values [#before-you-start]
+
+```text
+heat spreads along a row, each cell takes the average of itself and its neighbors
+
+old:   0  0  9  0  0            update in place, left to right:
+new:   0  3  3  3  0            cell 1 reads old 9 and becomes 3
+                                 cell 2 reads cell 1 already changed: 3, not 0, so it is wrong
+```
+
+A step reads every value as it was before the step. So it writes the new values into a **second buffer**, and when every
+tile is done the two buffers trade places. This is the Jacobi method (MPI and CUDA codes call it ping-pong). Writing in
+place is wrong for heat and water, and faster for fields that only improve toward a result, which is what
+[`[GaussSeidel]`](#gauss-seidel) does.
+
+## How to use it [#how-to-use-it]
+
+### A cell that becomes itself [#cell-step]
+
+Take a `Cell<TCell, TTile>` and write an `out TCell`, the cell's own type: the method is now a step of the grid.
+
+```csharp doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct DiffuseSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Diffuse(Cell<Heat, HeatPlate> c, out Heat next) =>
+        next = new(c.Value.Value + 0.2f
+            * (c[-1, 0, 0].Value + c[1, 0, 0].Value + c[0, 0, -1].Value + c[0, 0, 1].Value - 4 * c.Value.Value));
+}
+```
+
+Each update runs one step on every tile that may change. The pass keeps the second buffer per tile, swaps the two in
+O(1) per tile, stamps only the tiles that changed and marks which neighbors to wake. Rows it can prove need no run are
+filled with what your method gives for blank cells.
+
+### A tile that writes rows [#ref-tile]
+
+Take a `ref Tile<TCell, TTile>` to step a tile by hand, as for the [`Tile` parameter](/en/docs/guide/performance/grids#shader),
+and write each row through `tile.Write(row)`:
+
+```csharp doccheck=alone
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct DiffuseByRowSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Diffuse(ref Tile<Heat, HeatPlate> heat)
+    {
+        heat.ExchangeHalo();                                      // the values of the last step
+        foreach (var row in heat.Rows(TileStencil.Layer))
+        {
+            var cells = heat.At(row);
+            var into = MemoryMarshal.Cast<Heat, float>(heat.Write(row));   // the row in the next step
+            for (int x = 0; x < 16; x += Vector128<float>.Count)
+            {
+                var here = cells.Load128<float>(x);
+                var around = cells.Load128<float>(x - 1) + cells.Load128<float>(x + 1)
+                    + cells.Load128<float>(x, 0, -1) + cells.Load128<float>(x, 0, 1);
+                (here + (around - here * 4f) * 0.2f).CopyTo(into.Slice(x));
+            }
+        }
+    }
+}
+```
+
+Write every cell of a row you take: a row the step does not write is zero after it. `Write` is only for the tile being
+stepped ([EECS115](/en/docs/guide/help/analyzer#eecs115)). A step cannot be an `[EntityMethod]`, or use `Slices` or
+`[Consume]`.
+
+### Sleeping and waking [#sleep]
+
+A stepped tile whose values stop changing sleeps and costs nothing until something can change it. A wave that crosses a
+grid wakes the tiles ahead and lets the ones behind sleep. A tile wakes when:
+
+- a neighbor's edge that this tile reads changed,
+- another system wrote its cells (a tile created, loaded or edited),
+- a [tracked](/en/docs/guide/changes/change-tracking) component the method reads on the tile entity changed, or another
+  tile of the same grid that it reads changed.
+
+Tiles only sleep when the pass can see everything the method reads: its cells, other tiles of the grid, tracked
+components of the tile entity, the `Entity` and `Scratch`. Any other parameter, a singleton for example, makes every tile
+step on every update. So a source that changes by itself belongs in a tracked component or a tile of the grid: its
+changes then wake the tiles.
+
+### `[GaussSeidel]`: in place until it settles [#gauss-seidel]
+
+A plain step moves information one cell per update: a scent needs 40 updates to reach 40 cells away. `[GaussSeidel]` on a
+`ref Tile` method writes the cells **in place**, so each row reads the rows already written, and sweeps the tile again
+until nothing changes. Tiles that are neighbors cannot run at the same time, so they are colored by their position
+(two colors for a rule that reads across sides, four for one that reads corners, eight for 27 points) and the tiles of one
+color run in parallel. The result is the same on any number of threads. A grid that wraps around an odd number of tiles along an axis puts two
+neighbors in one color, and the pass throws.
+
+```csharp doccheck=alone
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Floor([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Scent(int Strength);   // 0: none. It fades by one per cell from its source
+
+[EcsSystem]
+public ref struct ScentSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64), GaussSeidel]
+    static void Spread(ref Tile<Scent, Floor> scent)
+    {
+        scent.ExchangeHalo();
+        foreach (var row in scent.Rows(TileStencil.Layer))
+        {
+            var c = scent.At(row);
+            var into = MemoryMarshal.Cast<Scent, int>(scent.Write(row));   // the cells themselves
+            for (int x = 0; x < 16; x += Vector128<int>.Count)
+            {
+                var around = Vector128.Max(c.Load128<int>(x - 1), c.Load128<int>(x + 1));
+                around = Vector128.Max(around, Vector128.Max(c.Load128<int>(x, 0, -1), c.Load128<int>(x, 0, 1)));
+                Vector128.Max(c.Load128<int>(x), around - Vector128<int>.One).CopyTo(into.Slice(x));
+            }
+        }
+    }
+}
+```
+
+A source of strength 60 on the west edge of the first of three plates (row 8), read at the east edge of each plate after every update:
+
+```text
+update 1:  plate 0: 45  plate 1: 29  plate 2: 0
+update 2:  plate 0: 45  plate 1: 29  plate 2: 13
+update 3:  plate 0: 45  plate 1: 29  plate 2: 13
+```
+
+The whole field is at its final value after two updates, where a plain step would still be crossing the first plate. The
+third plate is not reached in the first because its color runs before the second plate has changed.
+
+- **`MaxSweeps`** bounds the sweeps a tile makes in one update (0, the default, is its number of cells). A tile that has
+  not settled carries on in the next update.
+- **`tile.Sweep`** is the number of the sweep in progress (0 first): use it to read something once, or to alternate the
+  direction of the rows so a field crosses a tile both ways.
+- **`tile.ColdStart(value)`**, after `ExchangeHalo()`, settles the tile from `value` instead of from its current cells.
+  Use it for a field whose sources come and go (a distance to a moving target): relaxed from the old values, a removed
+  source only fades away one step at a time.
+
+**What it gives up.** The values after one update are not those of a plain step, so keep a plain step for water, heat or
+waves where each step is a moment in time. It needs a key of integers, and it takes a `ref Tile`, not a cell method. Multigrid (settling coarser copies of the grid first) is not provided. The
+analyzer suggests it on a step that takes the `Min` or `Max` of neighbors
+([EECS117](/en/docs/guide/help/analyzer#eecs117), code fix).
+
+### Writing the copy yourself [#commit]
+
+A stencil could write a second buffer of your own and a later system could copy it back. Do not: the pass already keeps
+the second buffer, and a hand-written copy costs a copy of every cell and a change stamp on every tile. The analyzer
+reports it ([EECS116](/en/docs/guide/help/analyzer#eecs116), with a code fix that steps the tile instead), and a buffer
+that is left copied but never written ([EECS121](/en/docs/guide/help/analyzer#eecs121)).
+
+A tile takes one step per update. A deeper halo that runs several steps per exchange was built, measured and dropped
+([D77](/en/docs/decisions#d77-tiles)).
+
+## Full example [#full-example]
+
+The Game of Life on three plates. Plate 0 holds a block, which never changes; plate 1 holds a blinker on its east edge,
+which reaches into plate 2 through the halo. Put the files in a console project that references EasyEcs and run it with
+`dotnet run`.
+
+<Accordions>
+<Accordion title="Components.cs">
+
+```csharp title="Components.cs" doccheck=example
+using EasyEcs;
+
+// Where a plate is in the grid.
+public record struct PlatePos(int X, int Z);
+
+// A plate of 16 x 16 cells. The Game of Life counts the eight cells around, so the plates across the corners are read too.
+[Tile(Width = 16, Depth = 16, Neighborhood = TileNeighborhood.All)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+// A cell: 1 alive, 0 dead. A plate holds 256 of them in its DynamicBuffer<Life>.
+public record struct Life(byte Alive);
+```
+
+</Accordion>
+<Accordion title="Systems.cs">
+
+```csharp title="Systems.cs" doccheck=example
+using EasyEcs;
+
+// One generation per update. The out cell has the cell's own type, so the pass steps the grid:
+// it writes into a second buffer, swaps the two, and lets quiet plates sleep.
+[EcsSystem]
+public ref struct LifeSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Step(Cell<Life, Plate> c, out Life next)
+    {
+        int around = c[-1, 0, -1].Alive + c[0, 0, -1].Alive + c[1, 0, -1].Alive
+            + c[-1, 0, 0].Alive + c[1, 0, 0].Alive
+            + c[-1, 0, 1].Alive + c[0, 0, 1].Alive + c[1, 0, 1].Alive;
+        next = new((byte)(around == 3 || (around == 2 && c.Value.Alive == 1) ? 1 : 0));
+    }
+}
+
+[EcsSystem]
+public ref struct ReportSystem
+{
+    [ForEach]
+    static void Report(in Plate plate, in DynamicBuffer<Life> cells)
+    {
+        int alive = 0;
+        foreach (var cell in cells.AsReadOnlySpan()) alive += cell.Alive;
+        Console.Write($"  plate {plate.Pos.X}: {alive} alive");
+    }
+}
+```
+
+</Accordion>
+<Accordion title="Program.cs">
+
+```csharp title="Program.cs" doccheck=example
+using EasyEcs;
+
+using var world = new World();
+world.AddSystem<LifeSystem>();
+world.AddSystem<ReportSystem>();
+
+// Three plates in a row.
+var plates = new Entity[3];
+for (int x = 0; x < 3; x++)
+{
+    plates[x] = world.CreateEntity(new Plate(new PlatePos(x, 0)));
+    plates[x].GetOrAddLife().SetCount(16 * 16);
+}
+
+// Plate 0: a block, which never changes. Plate 1: a blinker on its east edge, which reaches into plate 2.
+Seed(plates[0], (7, 7), (8, 7), (7, 8), (8, 8));
+Seed(plates[1], (15, 6), (15, 7), (15, 8));
+
+for (int tick = 1; tick <= 3; tick++)
+{
+    Console.Write($"tick {tick}");
+    world.Update();
+    Console.WriteLine();
+}
+
+static void Seed(Entity plate, params (int X, int Z)[] cells)
+{
+    var span = plate.WriteLife().AsSpan();
+    foreach (var (x, z) in cells) span[z * 16 + x] = new Life(1);
+}
+```
+
+</Accordion>
+</Accordions>
+
+It prints:
+
+```text
+tick 1  plate 0: 4 alive  plate 1: 2 alive  plate 2: 1 alive
+tick 2  plate 0: 4 alive  plate 1: 3 alive  plate 2: 0 alive
+tick 3  plate 0: 4 alive  plate 1: 2 alive  plate 2: 1 alive
+```
+
+Plate 0 changes nothing in its first step, so it sleeps. Plates 1 and 2 wake each other through the edge they share while
+the blinker turns.
+
+## How to use it fast [#how-to-use-it-fast]
+
+| Instead of | Do | Why |
+| --- | --- | --- |
+| A second buffer and a copy system | Write the cell's own type, or `ref Tile` | No copy, and tiles sleep |
+| A singleton read in the step | A tracked component or a tile | Other parameters keep every tile awake |
+| Stepping a field that only needs its final value | `[GaussSeidel]` | It settles in one or two updates |
+| Relaxing a distance field from its old values after a source left | `tile.ColdStart` | Stale values fade one cell per sweep |
+
+## What it costs [#what-it-costs]
+
+| What | Cost |
+| --- | --- |
+| Memory | A second cell buffer per tile that steps (none for `[GaussSeidel]`) |
+| Swapping the buffers | O(1) per tile that changed |
+| A tile that sleeps | Nothing until it wakes |
+| A step | O(cells of the awake tiles) |
+| `[GaussSeidel]` | Up to `MaxSweeps` sweeps per tile and update until it settles |
+| Allocations | None once running |
+
+<BenchTable bench="TileActiveBenchmark" />
+
+`AlwaysOn` steps every plate of a mostly quiet Game of Life. `Sparse` puts the quiet plates to sleep by hand, with a tag
+and systems of its own: the table shows what sleeping saves, not the cost of the pass's own sleeping.
+
+## Pitfalls [#pitfalls]
+
+| Mistake | What happens | Caught by |
+| --- | --- | --- |
+| A second buffer and a copy written by hand | A copy of every cell per update | [EECS116](/en/docs/guide/help/analyzer#eecs116) |
+| A buffer copied back that no method writes | The same old values each update | [EECS121](/en/docs/guide/help/analyzer#eecs121) |
+| Writing only some cells of a row from `Write(row)` | The others are whatever the second buffer held | Write the whole row |
+| A relaxation that only takes `Min` / `Max`, as a plain step | One cell per update | [EECS117](/en/docs/guide/help/analyzer#eecs117) |
+| A singleton parameter on a mostly quiet grid | Every tile steps every update | Not reported |
+| `[GaussSeidel]` on a grid that wraps around an odd number of tiles | An exception | When the pass runs |
+| `[GaussSeidel]` on water or heat | Values that are not one moment in time | Not reported |
+
+## Best practices [#best-practices]
+
+- Start with a cell method writing its own cell type.
+- Keep what a step reads inside the grid so that tiles can sleep.
+- Use `[GaussSeidel]` only for fields whose result, not their history, matters.
+- Set `MaxSweeps` when a tile's settling could be long and an update must stay short.
+
+## Related [#related]
+
+<Cards>
+  <Card title="Grid tiles" href="/en/docs/guide/performance/grids" description="Tiles, cells, the halo, layers." />
+  <Card title="Change tracking" href="/en/docs/guide/changes/change-tracking" description="The change stamps that wake a tile." />
+  <Card title="Threads" href="/en/docs/guide/performance/threading" description="How parallel passes are cut." />
+  <Card title="Voxel server sample" href="/en/docs/samples/voxel-server" description="Water and scent on a voxel world." />
+</Cards>

@@ -1,529 +1,410 @@
 ---
 title: Grid tiles
 seoTitle: "Grid stencils in a C# ECS: tiles, halos and ghost cells"
-description: "Update water, heat, light or a cellular automaton over a grid cut into tiles: Tile<TCell, TTile> pads each tile with its neighbors' edges, in parallel."
+description: "Compute values from neighbor cells of a grid: cut it into tiles, write one cell, and EasyEcs reads the neighbors across tile edges, in parallel."
 icon: Grid3x3
 ---
 
-A server simulates some state as a grid: water that flows between blocks, heat that spreads over a map, light, a nav
-field, a cellular automaton. Each cell's next value depends on the cells around it, so a plain `[ForEach]` method
-over cells would look up neighbors per cell. EasyEcs cuts the grid into tiles, one entity each with its cells in a
-[dynamic buffer](/en/docs/guide/data/dynamic-buffers), and a `Tile<TCell, TTile>` parameter hands the method the tile
-with a halo of its neighbors' edges: the method is a shader that samples cells with vectors and no edge cases, tiles run
-in parallel, and quiet tiles can sleep.
+Some server state is a grid: water on the blocks of a world, heat over a map, light, influence, a cellular automaton.
+The new value of a cell depends on the cells around it. A plain `[ForEach]` method over cells would have to look up each
+neighbor. EasyEcs cuts the grid into **tiles**, one entity each with its cells in a
+[dynamic buffer](/en/docs/guide/data/dynamic-buffers), and you write what **one cell** computes from its neighbors.
+The source generator finds the neighbor tiles, reads their edges, runs tiles in parallel and writes a vector loop over
+each row of cells.
+
+Read first: [dynamic buffers](/en/docs/guide/data/dynamic-buffers), [`[ForEach]` methods](/en/docs/guide/basics/systems#foreach-methods)
+and [indexes](/en/docs/guide/data/indexes-and-relations) (a tile is found by its position).
 
 ## When to use it [#when-to-use-it]
 
 <Callout type="idea" title="Use it for">
-  Cells updated from their neighbors, all of a tile at once: water and lava flow, heat or gas diffusion, light and
-  sound propagation, distance and flow fields, the Game of Life, blurs of an influence map. Grids of thousands to
-  millions of cells, 2D or 3D, where most of the work is arithmetic over rows of cells.
+  Values computed from neighbor cells: a blurred threat or influence map, slopes of a terrain, water or heat flow, light,
+  the Game of Life, distance fields. Grids of thousands to millions of cells, 2D or 3D.
 </Callout>
 
 <Callout type="warn" title="Skip it for">
-  A rule that reads no neighbor: a plain `[ForEach]` method over the buffer, or a vector loop over a component.
-  A grid that is one entity: a [batch method](/en/docs/guide/basics/systems#batch-methods) over its span. Sparse objects on
-  a map (units, items): an [index](/en/docs/guide/data/indexes-and-relations) by cell, not a grid of cells. A stencil that
-  reaches farther than the tile beside: larger tiles ([EECS072](/en/docs/guide/help/analyzer#eecs072)).
+  A rule that reads no neighbor: a plain `[ForEach]` method over a component. Sparse objects on a map (units, items):
+  an [index](/en/docs/guide/data/indexes-and-relations) by cell, not a grid of cells. A grid held by one entity:
+  a [batch method](/en/docs/guide/basics/systems#batch-methods) over its span. A rule that reaches farther than
+  the tile beside: use larger tiles ([EECS072](/en/docs/guide/help/analyzer#eecs072)).
 </Callout>
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| A value per cell computed from neighbors | A [cell method](#cell-method) | A `Tile` walked by hand is longer and runs no vector loop unless you write one |
+| A grid that changes step by step (heat spreading, water flowing) | A step, see [settling steps](/en/docs/guide/performance/settling-steps) | A second buffer and a copy written by hand are slower and reported ([EECS116](/en/docs/guide/help/analyzer#eecs116)) |
+| A result per row, or vector operations a cell cannot say | A [`Tile` parameter](#shader) with rows and cursors | A cell method writes values per cell and per tile only |
+| Pairs of objects near each other | An [index](/en/docs/guide/data/indexes-and-relations) | A grid stores every cell, empty ones too |
+
+## Before you start [#before-you-start]
+
+```mermaid
+flowchart LR
+  subgraph W["plate west"]
+    E["east edge column"]
+  end
+  subgraph M["the plate being computed"]
+    H["halo: copy of the neighbors' edges"] --- C["its own cells"]
+  end
+  subgraph N["plate east"]
+    F["west edge column"]
+  end
+  E --> H
+  F --> H
+```
+
+- A **cell** is one value: a `float`, a `byte`, or a struct of them.
+- A **tile** is a block of cells held by one entity: `Width` x `Depth` cells (a 2D tile), or `Width` x `Depth` x `Height`.
+- A **stencil** is the rule that computes a cell from itself and neighbors at fixed offsets, such as the four around it.
+- The **halo** is a ring of the neighbor tiles' edge cells around a tile, so a cell at the edge reads its neighbor like
+  any other. The terms come from CUDA and MPI ([table](#names)).
 
 ## How to use it [#how-to-use-it]
 
 <Steps>
 <Step>
 
-### Declare the tile: its shape and its key [#declare]
+### Declare the tile [#declare]
 
-A tile is a component that implements `ITile<TKey>`: its shape as static members (`ITileShape`), its key (the tile's
-position, indexed so neighbors are found), and `Beside`, the key of the tile across a face. `[LookupKey]` on the
-position writes the key; the shape is constants, so the JIT folds every size and stride.
+A tile is a component with `[Tile]` and a key: the member marked `[LookupKey]` or `[UniqueKey]`, the tile's position in
+the grid. The position needs integer members `X` and `Z` (and `Y` for layered grids), or is an `int`.
 
 ```csharp
 public record struct PlatePos(int X, int Z);
 
-// A plate of 16 x 16 temperatures, found by its position; its neighbors are the plates beside it.
-public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
-{
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
-}
+// A plate of 16 x 16 cells; its neighbors are the plates beside it.
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
 ```
 
 <TypeTable
   type={{
-    Width: {
-      type: 'static int',
-      description: 'The cells of a row (x), 1 or more.',
-      default: 'required',
-    },
-    Depth: {
-      type: 'static int',
-      description: 'The rows of a layer (z), 1 to 64: the active rows of a layer are one 64-bit word.',
-      default: 'required',
-    },
-    Height: {
-      type: 'static int',
-      description: 'The layers (y): 1 is a 2D tile, with nothing below or above.',
-      default: '1',
-    },
-    Faces: {
-      type: 'static TileFaces',
-      description: 'The faces that have neighbors; a 1D tile (one row) declares West | East, a 3D grid of cubes All.',
-      default: 'TileFaces.Sides',
-    },
-    Halo: {
-      type: 'static int',
-      description: 'The width of the ring of neighbor cells, in cells, rows and layers: what a stencil reaching r cells away needs.',
-      default: '1',
-    },
-    Neighborhood: {
-      type: 'static TileNeighborhood',
-      description: 'The tiles read into the halo: Faces (von Neumann), FacesAndEdges, or All (Moore: corners too).',
-      default: 'TileNeighborhood.Faces',
-    },
-    Boundary: {
-      type: 'static TileBoundary',
-      description: 'What the halo holds where there is no neighbor: Border (a value), Clamp (the edge cell repeated) or Mirror.',
-      default: 'TileBoundary.Border',
-    },
+    Width: { type: 'int', description: 'The cells of a row (x), 1 or more.', default: 'required' },
+    Depth: { type: 'int', description: 'The rows of a layer (z), 1 to 64.', default: 'required' },
+    Height: { type: 'int', description: 'The layers (y). 1 is a 2D tile.', default: '1' },
+    Faces: { type: 'TileFaces', description: 'The faces that have neighbors. A one-row tile declares West | East, a 3D grid of cubes All.', default: 'TileFaces.Sides' },
+    Halo: { type: 'int', description: 'How many cells a rule reaches past the tile.', default: '1' },
+    Neighborhood: { type: 'TileNeighborhood', description: 'Which tiles are read: Faces, FacesAndEdges or All (corners too).', default: 'Faces' },
+    Boundary: { type: 'TileBoundary', description: 'What the halo holds where no tile is: Border, Clamp or Mirror.', default: 'Border' },
   }}
 />
 
-A cell of the tile at (x, y, z) is element `(y * Depth + z) * Width + x` of its buffer: rows of `Width` cells (x),
-`Depth` rows per layer (z), `Height` layers (y).
+The attribute writes `ITile<TKey>` and the shape (`ITileShape`) for you, including `Beside`, the key of the tile across a
+face: north is −z, south +z, west −x, east +x, below −y, above +y. Write `Beside` yourself when the grid wraps around (a
+torus) or the key has another form. A key the generator cannot read axes from, `(X, Y)` included since `Z` is the depth, is
+[EECS124](/en/docs/guide/help/analyzer#eecs124); shape members written by hand get a suggestion to use `[Tile]`
+([EECS125](/en/docs/guide/help/analyzer#eecs125), code fix). A cell at (x, y, z) is element `(y * Depth + z) * Width + x` of its buffer.
 
 </Step>
 <Step>
 
 ### Give each tile its cells [#cells]
 
-The cells are a `DynamicBuffer<TCell>` on the tile's entity, of any unmanaged struct (a `float`, a `byte`, a struct of
-both). A second buffer holds the step the shader writes, so no tile reads a neighbor already updated. `SetCount` sizes
-both at once:
+The cells are a `DynamicBuffer<TCell>` on the tile's entity. A value computed from them is a second buffer of the same
+size. A tile with no buffer, or an empty one, is read as the boundary; a [step](/en/docs/guide/performance/settling-steps)
+sizes an empty buffer of the tile it steps. A tile's buffers need no `MaxPooledLength` line: it is raised to the tile's cells.
 
 ```csharp
-public record struct Temperature(float Value);     // the cells, 256 per plate
-public record struct NextTemperature(float Value); // the step, committed once every plate has stepped
+public record struct Threat(float Value);   // what stands on a cell
+public record struct Danger(float Value);   // the threat felt there, computed from the neighbors
 ```
 
-```csharp
-var plate = world.CreateEntity(new HeatPlate(new PlatePos(0, 0)));
-plate.GetOrAddTemperature().SetCount(16 * 16);
-plate.GetOrAddNextTemperature().SetCount(16 * 16);
+```csharp doccheck=skip
+plate.GetOrAddThreat().SetCount(16 * 16);
+plate.GetOrAddDanger().SetCount(16 * 16);
 ```
 
-A grid that spawns tiles often builds them from a [prefab](/en/docs/guide/basics/prefabs#prefab-buffers) with both buffers.
+A grid that creates tiles often builds them from a [prefab](/en/docs/guide/basics/prefabs#prefab-buffers).
 
 </Step>
 <Step>
 
-### Write the stencil [#shader]
+### Write one cell [#cell-method]
 
-A `[ForEach]` method that takes a `Tile<TCell, TTile>` is the stencil (a kernel in CUDA terms; it reads like a
-shader, one cell at a time). The generator finds the tile's neighbors in the
-key's index once per entity, declares the reads (the index, the cell buffer of every tile), adds the shape and the
-buffer to the method's filter, and keeps the method parallel.
-
-- **`tile.ExchangeHalo()`** copies the tile's cells into a texture of this thread with a ring of `Halo` cells around each layer,
-  taken from the facing edges of its neighbors (the ghost cells of an MPI halo exchange; where there is no neighbor,
-  the shape's `Boundary`). The loop then samples neighbors with no edge case, and every neighbor reads as it was
-  before the pass.
-- **`tile.Rows(reads)`** visits only the rows that hold a cell that is not zero, or that read such a row: the exchange
-  records a bit per row and the walk finds each with one `TrailingZeroCount`. A cold or dry row costs nothing.
-- **`tile.At(row)`** is a cursor on a row: `Load128<T>(dx, dy, dz)` reads 16 bytes (four floats, sixteen byte
-  cells) one cell, layer or row away, checked against the halo. `Load256` and `LoadVector` read wider vectors.
+A method with a `Cell<TCell, TTile>` parameter and an `out` parameter computes one cell. The `out` value is the element of
+the tile entity's buffer of that type at the same place.
 
 ```csharp
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
-
 [EcsSystem]
-public ref struct DiffuseSystem
+public ref struct DangerSystem
 {
-    const float Rate = 0.2f;
-
     [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Diffuse(Tile<Temperature, HeatPlate> heat, Mut<DynamicBuffer<NextTemperature>> next)
-    {
-        heat.ExchangeHalo();
-        var into = MemoryMarshal.Cast<NextTemperature, float>(next.Write().AsSpan());
-        foreach (var row in heat.Rows(TileStencil.Layer))
-        {
-            var cells = heat.At(row);
-            for (int x = 0; x < 16; x += Vector128<float>.Count)
-            {
-                var here = cells.Load128<float>(x);
-                var around = cells.Load128<float>(x - 1) + cells.Load128<float>(x + 1)
-                    + cells.Load128<float>(x, 0, -1) + cells.Load128<float>(x, 0, 1);
-                (here + (around - here * 4f) * Rate).CopyTo(into.Slice(row.Index + x));
-            }
-        }
-    }
+    static void Spread(Cell<Threat, Plate> t, out Danger danger) =>
+        danger = new((t.Value.Value * 4
+            + (t[-1, 0, 0].Value + t[1, 0, 0].Value + t[0, 0, -1].Value + t[0, 0, 1].Value) * 2) * 0.125f);
 }
 ```
 
-`TileStencil` says what the stencil reads around a row (`Self`, `NorthSouth`, `Above`, `Below`, `Diagonals`, and the
-sets `Layer` for 2D, `Cross` for a 3D seven-point stencil, `All`): a row is visited when one of those rows holds a
-cell that is not zero. That is right for a stencil whose result is zero wherever everything it reads is zero (heat
-that does not rise from cold, water that does not flow out of nothing); a stencil with a source term walks
-`Rows(TileStencil.All)` or every row.
+`t.Value` is the cell itself and `t[dx, dy, dz]` a neighbor. The offsets must be constants within the halo. A neighbor in
+another plate reads exactly as one in this plate. The generator:
 
-</Step>
-<Step>
-
-### Commit the step [#commit]
-
-The pass reads one buffer and writes the other; a system after it copies the step into the cells once every tile has
-stepped (ping-pong buffers). Neither buffer is cleared: the pass writes every row it later reads, and a row the
-stencil skips is zero in both, since the commit copied the last step.
-
-```csharp
-[EcsSystem]
-public ref struct CommitHeatSystem
-{
-    [ForEach]
-    static void Commit(in DynamicBuffer<NextTemperature> next, Mut<DynamicBuffer<Temperature>> cells)
-    {
-        var into = MemoryMarshal.Cast<Temperature, NextTemperature>(cells.Write().AsSpan());
-        next.AsReadOnlySpan().CopyTo(into);
-    }
-}
-```
-
-Add the commit after the shader (`world.AddSystem<DiffuseSystem>()`, then `AddSystem<CommitHeatSystem>()`): it
-writes `DynamicBuffer<Temperature>`, which the shader reads, so the two never share a parallel stage.
+- finds the neighbor plates by their key,
+- reads their edges as the halo,
+- runs a vector loop over each row of cells,
+- where it can prove from your method what a row of all-zero cells gives, fills such rows without running them,
+- runs tiles on the world's threads when `Parallel = true`.
 
 </Step>
 </Steps>
 
-### What the generator writes [#generated]
+### Neighbors and the halo [#halo]
 
-The shader is an ordinary `[ForEach]` method to the generator: a parallel job per entity, with two additions for the
-tile. Its filter asks for the tile component and the cell buffer, so only tiles reach the method; and before the
-method runs, the job finds the tile's neighbors in the key's index and hands them to the `Tile` it builds.
+`Faces` takes the `TileFaces` values `North`, `South`, `West`, `East`, `Below` and `Above`, `None`, and the sets `Sides`
+(the four of a flat grid, the default) and `All`. Three more settings decide what a cell can reach:
 
-```csharp tab="You write" doccheck=skip
-[ForEach(Parallel = true, ChunkSize = 64)]
-static void Diffuse(Tile<Temperature, HeatPlate> heat, Mut<DynamicBuffer<NextTemperature>> next)
-```
-
-```csharp tab="The generator writes" doccheck=skip
-// Generated (DiffuseSystem.….System.g.cs, trimmed, global:: dropped). Do not copy it: Diffuse_0 is an
-// [UnsafeAccessor] to your private method, and TileNeighbors is the generator's helper.
-internal struct DiffuseJob0 : IForEachEntity<DynamicBuffer<NextTemperature>>, INoStructuralChanges
-{
-    public object k0;          // the index of HeatPlate by its key, built before the pass
-    public TileNeighbors n0;   // the entity's neighbors: a field, cleared once per pass, not a local per row
-
-    public void Execute(Entity entity, ref DynamicBuffer<NextTemperature> c1)
-    {
-        // The neighbors, found once per entity for every Tile of this grid the method takes.
-        TileNeighbors.Of<HeatPlate, PlatePos>(k0, entity, out n0);
-        __ForEach.Diffuse_0(default, new Tile<Temperature, HeatPlate>(entity, in n0),
-            new Mut<DynamicBuffer<NextTemperature>>(ref c1, entity));
-    }
-
-    static int IForEachEntity<DynamicBuffer<NextTemperature>>.WriteMask => 1;
-    static int IForEachEntity<DynamicBuffer<NextTemperature>>.SelfStamped => 1;   // Mut: only the rows written
-}
-
-// Only tiles: the grid component and the cells, beside the queried step buffer.
-internal static readonly QueryFilter DiffuseFilter0 =
-    QueryFilter.Create().With<HeatPlate>().With<DynamicBuffer<Temperature>>();
-
-// The system's Update and Access:
-var job0 = new DiffuseJob0 { k0 = LookupExtensions.Prepared<HeatPlate, PlatePos>(world) };
-world.ForEachEntityParallel<DynamicBuffer<NextTemperature>, DiffuseJob0>(ref job0, in DiffuseFilter0, chunkSize: 64);
-
-access.Index<HeatPlate, PlatePos>();          // a reader of the grid, its index built before the stage
-access.Read<DynamicBuffer<Temperature>>();    // a reader of every tile's cells
-access.Write<DynamicBuffer<NextTemperature>>();
-```
-
-- **A reader of the grid.** The system reads the tile component and the cell buffer, so no system that writes them
-  shares its stage, and every neighbor is read as it was before the pass. A method that writes either is
-  [EECS059](/en/docs/guide/help/analyzer#eecs059).
-- **The index is built first.** `Prepared` creates and builds the key's index on the owner thread, before the
-  parallel stage, so the threads only read it.
-- **One call per tile.** The method is compiled as a root of its own and called once per entity, so the JIT spends its
-  inlining budget on the stencil's loop and samples rather than on the job around it.
-
-### Tall tiles: layers, `Height` and `ExchangeHalo(from, to)` [#layers]
-
-A tile of more than one layer (`Height` above 1) is a box of cells: a chunk of a voxel world, a cube of a 3D field.
-`Faces` says which faces have neighbors: `TileFaces.All` for a grid of cubes, the default `Sides` for columns that
-reach from the bottom of the world to its top. `ExchangeHalo()` copies every layer with `Halo` layers under and over them, and a
-cursor samples one layer away with `dy`:
+- **`Halo`** (default 1): a rule that reaches r cells needs `Halo = r`, such as a fourth-order Laplacian (r = 2). It is at
+  most the tile's size along every axis with neighbors: a halo never reaches past the tile beside
+  ([EECS072](/en/docs/guide/help/analyzer#eecs072), and an exception at the first pass).
+- **`Neighborhood`** (default `Faces`): `Faces` reads the tiles across a side (4 in 2D, 6 in 3D), `FacesAndEdges` also
+  across an edge (8 or 18), `All` also across a corner (8 or 26). A nine-point rule needs `All`; a five-point one does not.
+- **`Boundary`** (default `Border`): where there is no tile. `Border` holds zero (or the value you pass to
+  `ExchangeHalo`), `Clamp` repeats the edge cell, `Mirror` mirrors the tile's cells. A grid that wraps needs no mode:
+  write a `Beside` that wraps.
+- A `Tile` method's `Rows(reads)` widens the rows it visits by `Halo`.
 
 ```csharp
-public record struct CubePos(int X, int Y, int Z);
+[Tile(Width = 16, Depth = 16, Neighborhood = TileNeighborhood.All)]
+public partial record struct LifePlate([LookupKey] PlatePos Pos) : IComponent;
+```
 
-// A cube of 16 x 16 x 16 gas cells, with a neighbor on each of its six faces.
-// Mirror: no gas flows through the edge of the world.
-public partial record struct GasCube([LookupKey] CubePos Pos) : IComponent, ITile<CubePos>
+### Several inputs, several outputs, a result per tile [#cell-inputs]
+
+A cell method takes several `Cell<,>` parameters of one tile type, such as water and ground height, and several `out`
+parameters. The first cell drives the walk.
+
+```csharp doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct FlowPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Water(float Level);
+public record struct Ground_(float Height);   // two fields of one grid: a cell type and a buffer each
+public record struct Slope(float Value);
+public record struct Steepest(float Value);
+
+[EcsSystem]
+public ref struct SlopeSystem
 {
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-    static int ITileShape.Height => 16;
-    static TileFaces ITileShape.Faces => TileFaces.All;
-    static TileBoundary ITileShape.Boundary => TileBoundary.Mirror;
-
-    static CubePos ITile<CubePos>.Beside(CubePos p, TileFaces face) => face switch
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Measure(Cell<Water, FlowPlate> water, Cell<Ground_, FlowPlate> ground, out Slope slope, out Steepest steepest)
     {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        TileFaces.East => p with { X = p.X + 1 },
-        TileFaces.Below => p with { Y = p.Y - 1 },
-        _ => p with { Y = p.Y + 1 },
-    };
+        float here = ground.Value.Height + water.Value.Level;
+        float east = ground[1, 0, 0].Height + water[1, 0, 0].Level;
+        slope = new(here - east);
+        steepest = new(MathF.Max(here - east, 0));
+    }
 }
+```
+
+For one value per tile (a maximum, a count) take `ref Reduce<T>` where `T` is a component of the tile's entity with
+`[Sum]`, `[Min]` or `[Max]` fields, as `Peak` in the [full example](#full-example). It starts fresh for every tile and is
+written once, after the tile's rows.
+
+`c.X`, `c.Y` and `c.Z` are the cell's place in the tile (they make every row run). A method that takes the entity's key
+component can turn them into world coordinates.
+
+### Walk a tile yourself: `Tile`, rows and cursors [#shader]
+
+A `Tile<TCell, TTile>` parameter gives you the tile and its halo, for code a single cell cannot say: a value per row, a
+mask of bits, a shuffle. Cut the work in three steps:
+
+1. **`tile.ExchangeHalo()`** copies the tile and its neighbors' edges into a texture of the running thread.
+2. **`tile.Rows(reads)`** visits only the rows that hold a cell that is not zero, or that read such a row. `TileStencil`
+   says what your rule reads: `Layer` (2D, the row and its sides), `Cross` (3D), `All`, or a mix of `Self`, `NorthSouth`,
+   `Above`, `Below`, `Diagonals`. This is right for a rule whose result is zero where everything it reads is zero. A rule
+   with a source walks `Rows(TileStencil.All)`.
+3. **`tile.At(row)`** is a cursor on a row (a `TileRow`): `Load128<T>(dx, dy, dz)` reads 16 bytes (four floats, sixteen
+   byte cells) one cell, row or layer away. `Load256`, `Load512` and `LoadVector` read wider vectors.
+
+This marks, for each row, the dry cells beside water, one bit each:
+
+```csharp doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct FlowPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Depth(byte Level);      // water on each cell
+public record struct ShoreRow(ushort Cells); // per row, a bit per dry cell beside water
+
+[EcsSystem]
+public ref struct ShoreSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Mark(Tile<Depth, FlowPlate> water, Mut<DynamicBuffer<ShoreRow>> shore)
+    {
+        water.ExchangeHalo();
+        var rows = shore.Write().AsSpan();   // 16 elements, one per row
+        rows.Clear();
+        foreach (var row in water.Rows(TileStencil.Layer))
+        {
+            var cells = water.At(row);
+            var wet = cells.Load128<byte>(-1) | cells.Load128<byte>(1)
+                | cells.Load128<byte>(0, 0, -1) | cells.Load128<byte>(0, 0, 1);
+            var dry = Vector128.Equals(cells.Load128<byte>(), Vector128<byte>.Zero);
+            var beside = dry & ~Vector128.Equals(wet, Vector128<byte>.Zero);
+            rows[row.Z] = new((ushort)beside.ExtractMostSignificantBits()); // one bit per cell
+        }
+    }
+}
+```
+
+A `TileRow` says where a row is (`row.Y`, `row.Z`), and `row.Index` is its first cell in any buffer of the tile's layout.
+`cursor[dx, dy, dz]` reads one cell, and `At` also takes a row of another tile exchanged with the same layers.
+
+Other things a `Tile` offers: `tile[x, y, z]` reads any cell including the halo, `tile.Cells` the tile's own cells
+without copying, `tile.Beside(face)` or `tile.Beside(dx, dy, dz)` the neighbor entity. `tile.Rows` returns a `TileRows`, the walk `foreach` enumerates.
+`cursor.Columns(step)` walks the columns of a row (`TileColumns`): each step is a `Cursor` whose `X` is the column, with
+loads and `col.Store(vector, into)` at offsets from it. A load outside the
+loop the generator can follow is checked at each call
+([EECS120](/en/docs/guide/help/analyzer#eecs120)).
+
+A method that writes its own stencil loop over plain neighbor reads is what the cell method does for you; the analyzer
+suggests that form ([EECS103](/en/docs/guide/help/analyzer#eecs103)). One method takes one `Tile` per cell type and grid
+([EECS073](/en/docs/guide/help/analyzer#eecs073)).
+
+### Tall tiles: layers [#layers]
+
+A tile with `Height` above 1 is a box of cells: a column of a voxel world, or a cube of a 3D field. `Faces` says which
+faces have neighbors: `Sides` (the default) for columns that reach from bottom to top, `All` for a grid of cubes. A cell
+reads layers with `dy`, a cursor likewise.
+
+When the work sits in a few layers, say which. A component of the tile's entity implementing `ITileLayers` (`From`, `To`),
+taken by `in`, bounds the pass to those layers and their halo:
+
+```csharp doccheck=alone
+public record struct ChunkPos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16, Height = 16)]   // columns of 16 layers, neighbors on their sides
+public partial record struct Chunk([LookupKey] ChunkPos Pos) : IComponent;
 
 public record struct Gas(float Value);
-public record struct NextGas(float Value);
+public record struct FlowLayers(int From, int To) : IComponent, ITileLayers;   // where the gas is
 
 [EcsSystem]
-public ref struct SpreadGasSystem
+public ref struct GasSystem
 {
-    const float Rate = 0.1f;
-
-    [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Spread(Tile<Gas, GasCube> gas, Mut<DynamicBuffer<NextGas>> next)
-    {
-        gas.ExchangeHalo();
-        var into = MemoryMarshal.Cast<NextGas, float>(next.Write().AsSpan());
-        // The seven-point stencil reads the row, its sides and the rows above and below it.
-        foreach (var row in gas.Rows(TileStencil.Cross))
-        {
-            var cells = gas.At(row);
-            for (int x = 0; x < 16; x += Vector128<float>.Count)
-            {
-                var here = cells.Load128<float>(x);
-                var around = cells.Load128<float>(x - 1) + cells.Load128<float>(x + 1)
-                    + cells.Load128<float>(x, 0, -1) + cells.Load128<float>(x, 0, 1)
-                    + cells.Load128<float>(x, -1, 0) + cells.Load128<float>(x, 1, 0);
-                (here + (around - here * 6f) * Rate).CopyTo(into.Slice(row.Index + x));
-            }
-        }
-    }
+    [ForEach(Parallel = true)]
+    static void Spread(Cell<Gas, Chunk> gas, in FlowLayers layers, out Gas next) =>
+        next = new((gas.Value.Value + gas[0, -1, 0].Value + gas[0, 1, 0].Value) * (1f / 3));
 }
 ```
 
-- **Part of the layers.** `tile.ExchangeHalo(from, to)` copies layers `from` to `to` only (with their halo layers), for a stencil
-  that knows where the work is: the layers a chunk's water reaches, the band a front crosses. `Rows` then walks those
-  layers, and `row.Y` / `row.Z` say where a row is; `row.Index` is its first cell in any buffer of the tile's layout.
-- **A border of your own.** `ExchangeHalo(from, to, border)` sets the value the halo holds where there is no neighbor under
-  `TileBoundary.Border`: the temperature outside the map, solid rock around a cave.
-- **A field only sampled.** `ExchangeHalo(from, to, border, mask: false)` skips the test of every cell for the active rows. Use
-  it for a second field the method samples while it walks the rows of the first: `At(row)` takes a row of another
-  tile exchanged with the same layers. `Rows` of a tile exchanged without its mask throws.
-- **Single cells.** `cursor[dx, dy, dz]` reads one cell around a row, `tile[x, y, z]` any cell of the texture
-  (halo included), and `tile.Cells` the tile's own cells without a load. `Load256` and `LoadVector` read 32 bytes or a
-  `Vector<T>` where the row is wide enough.
+The rows outside get what the method computes on blank cells, so the layers must hold every row whose result can differ.
+The generator bounds the pass only when it can prove what a blank row gives; otherwise every layer runs
+([EECS123](/en/docs/guide/help/analyzer#eecs123)).
 
-### Wider halos, edges and corners [#halo]
+In a `Tile` method, `ExchangeHalo(from, to)` copies only those layers. `ExchangeHalo(from, to, border)` sets the border
+value, and `mask: false` skips testing cells for active rows, for a second field you only sample (`Rows` then throws).
 
-Three static members of the shape decide what the halo holds; each has a default, and the JIT folds them like the
-sizes:
+### The ground under a tile [#ground]
 
-- **`Halo`** (default 1) is the width of the ring: a stencil reaching r cells away needs r, such as the fourth-order
-  Laplacian (five points along each axis, r = 2). A cursor's samples reach up to r away, and `Rows(reads)` widens its
-  row mask by r. A halo is at most the tile's extent along every axis with neighbors: wider would reach past the tile
-  beside ([EECS072](/en/docs/guide/help/analyzer#eecs072), and an exception at the first exchange).
-- **`Neighborhood`** (default `Faces`) picks the tiles read into the ring's edges and corners: `Faces` (von Neumann:
-  4 tiles in 2D, 6 in 3D), `FacesAndEdges` (8 or 18) or `All` (Moore: 8 or 26). A nine-point stencil (the Game of
-  Life, a box blur) needs `All`; a seven-point one reads no corner, so it skips the extra searches.
-  `tile.Beside(dx, dy, dz)` returns any of them, `tile.Beside(face)` the one across a face.
-- **`Boundary`** (default `Border`) is what the halo holds where there is no neighbor: the border value of
-  `ExchangeHalo(from, to, border)` (a Dirichlet boundary), the tile's edge cell repeated (`Clamp`) or its cells mirrored at the
-  edge (`Mirror`, a zero-flux Neumann boundary). A periodic grid needs no mode: its `Beside` wraps around, so every
-  tile has neighbors.
+A grid of tall tiles often has a flat field too: the ground of a voxel column. `Ground<TTile>` is a one-layer shape on the
+same entities and keys, so its buffer holds `Width` x `Depth` cells. A cell method can read one layer of the tall tile
+under its ground cell with a `Layer<TCell, TTile, TLayer>`, where `TLayer` is a type that names the layer (`ILayer`):
 
-```csharp
-// The Game of Life on plates of 16 x 16 byte cells: nine points, so the corners too.
-public partial record struct LifePlate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
-{
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-    static TileNeighborhood ITileShape.Neighborhood => TileNeighborhood.All;
+```csharp doccheck=alone
+public record struct ChunkPos(int X, int Z);
 
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
-}
+[Tile(Width = 16, Depth = 16, Height = 16)]
+public partial record struct Chunk([LookupKey] ChunkPos Pos) : IComponent;
 
-public record struct Alive(byte Value);
-public record struct NextAlive(byte Value);
+public struct Top : ILayer { public static int Index => 15; }   // a layer, named by a type
 
-// The rule, shared by the systems that step a plate: born with three neighbors, alive on with two or three.
-public static class LifeRule
-{
-    public static void Step(Tile<Alive, LifePlate> life, Span<byte> into)
-    {
-        life.ExchangeHalo();
-        foreach (var row in life.Rows(TileStencil.Layer))
-        {
-            var c = life.At(row); // a row of 16 cells is one Vector128<byte>
-            var count = c.Load128<byte>(-1, 0, -1) + c.Load128<byte>(0, 0, -1) + c.Load128<byte>(1, 0, -1)
-                + c.Load128<byte>(-1) + c.Load128<byte>(1)
-                + c.Load128<byte>(-1, 0, 1) + c.Load128<byte>(0, 0, 1) + c.Load128<byte>(1, 0, 1);
-            var born = Vector128.Equals(count, Vector128.Create((byte)3));
-            var stays = Vector128.Equals(count, Vector128.Create((byte)2)) & c.Load128<byte>();
-            ((born | stays) & Vector128<byte>.One).CopyTo(into.Slice(row.Index));
-        }
-    }
-}
+public record struct Rock(int Solid);   // 16 x 16 x 16 per chunk
+public record struct Scent(float T);    // 16 x 16 per chunk: the ground
 
 [EcsSystem]
-public ref struct LifeSystem
+public ref struct ScentSystem
 {
-    [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Step(Tile<Alive, LifePlate> life, Mut<DynamicBuffer<NextAlive>> next) =>
-        LifeRule.Step(life, MemoryMarshal.Cast<NextAlive, byte>(next.Write().AsSpan()));
+    [ForEach(Parallel = true)]
+    static void Spread(Cell<Scent, Ground<Chunk>> scent, Layer<Rock, Chunk, Top> rock, out Scent next) =>
+        next = new(rock.Value.Solid != 0 ? 0
+            : MathF.Max(scent.Value.T, MathF.Max(scent[-1, 0, 0].T, scent[1, 0, 0].T) - 1));
 }
 ```
 
-A tile takes one step per pass. A deeper halo that runs several steps per exchange (temporal blocking) was built, measured
-and dropped: each step also computes the halo cells the next one reads, and on grids whose cells fit the cache k plain
-passes were faster ([D77](/en/docs/decisions#d77-tiles)). A game that runs one step per frame has nothing to fuse
-anyway; only grids far larger than the cache could gain from it, and none was measured.
+A `Layer` reads neighbors only in its own layer (`dy` is 0) and needs a ground cell of the same tile
+([EECS115](/en/docs/guide/help/analyzer#eecs115)). Only that layer's halo is copied.
 
-### Sleep the quiet tiles [#sleep]
+### Sleeping and waking tiles [#sleep]
 
-`tile.ChangedEdges(next, out bool changed)` compares a step with the tile's cells and returns the faces whose edge
-(the cells within `Halo` of the face, which the neighbor across it reads) changed. A tile that did not change, beside
-tiles whose facing edges did not change, would compute the same step again, so it can sleep; `tile.Facing(edges)`
-names the neighbors to wake. With a tag that marks the awake tiles, a grid costs what its active tiles cost:
+A grid where most tiles never change should cost what the changing tiles cost. A [step](/en/docs/guide/performance/settling-steps#sleep)
+of a grid does this by itself: it wakes a tile when its cells or a neighbor's edge changed and lets the others sleep.
 
-```csharp
-public struct Awake : IComponent;                                            // the tile may still change
-public record struct LifeChange(TileFaces Edges, bool Changed) : IComponent; // what its last step changed
+For a step you drive yourself, `tile.ChangedEdges(next, out changed)` compares the new values with the tile's cells and
+returns the faces whose edge (the cells within `Halo` of the face) changed. `tile.Facing(edges)` lists the neighbor
+entities (`TileIds`) that read those edges:
 
-[EcsSystem]
-public ref struct SparseLifeSystem
-{
-    [ForEach(Parallel = true, ChunkSize = 64), With<Awake>]
-    static void Step(Tile<Alive, LifePlate> life, Mut<DynamicBuffer<NextAlive>> next, ref LifeChange change)
-    {
-        var step = next.Write().AsSpan();
-        LifeRule.Step(life, MemoryMarshal.Cast<NextAlive, byte>(step));
-        var edges = life.ChangedEdges(MemoryMarshal.Cast<NextAlive, Alive>(step), out bool changed);
-        change = new LifeChange(edges, changed);
-    }
-}
+```csharp doccheck=alone
+using System.Runtime.InteropServices;
 
-[EcsSystem]
-public ref struct SleepSystem
-{
-    [ForEach, With<Awake>]
-    static void Sleep(Entity plate, in LifeChange change)
-    {
-        if (!change.Changed) plate.RemoveAwake();
-    }
-}
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Field([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+public record struct NextHeat(float Value);
+public struct Awake : IComponent;
 
 [EcsSystem]
 public ref struct WakeSystem
 {
+    // Runs after your step wrote NextHeat and before you copy it into Heat.
     [ForEach, With<Awake>]
-    static void Wake(World world, in LifeChange change, Tile<Alive, LifePlate> life)
+    static void Wake(World world, Entity plate, Tile<Heat, Field> heat, in DynamicBuffer<NextHeat> next)
     {
-        foreach (var id in life.Facing(change.Edges)) world.GetEntity(id).SetAwake();
+        var step = MemoryMarshal.Cast<NextHeat, Heat>(next.AsReadOnlySpan());
+        var edges = heat.ChangedEdges(step, out bool changed);      // the faces whose edge changed
+        foreach (var id in heat.Facing(edges)) world.GetEntity(id).SetAwake();   // TileIds: who reads them
+        if (!changed) plate.RemoveAwake();
     }
 }
 ```
 
-The commit runs `With<Awake>` too, and new tiles start awake: their first step decides whether they sleep. A wave
-that crosses the grid wakes the tiles ahead of it and lets the ones behind it sleep. `TileActiveBenchmark` measures
-a mostly quiet grid against stepping every tile.
+### Find neighbors in one array read [#direct-index]
 
-### Find neighbors in one array read: direct-mapped keys [#direct-index]
+The pass finds a tile's neighbors in the key's index and keeps them while no tile joins, leaves or moves. When tiles come
+and go (chunks loaded around players), each search is a hash probe. With `[UniqueKey(SlotsPerAxis = 64)]` on the position,
+the index is a direct-mapped array and each search is one array read, for keys no 64 apart
+([direct-mapped keys](/en/docs/guide/data/indexes-and-relations#direct-index)). A key outside that range, or in a taken slot, is still found through
+the hash. The `Chunk` of the [VoxelServer sample](/en/docs/samples/voxel-server) is such a tile.
 
-The generator finds a tile's neighbors in the key's index, a hash probe each (4 to 26 per tile and pass). When the
-keys map onto a bounded range of slots (the plates of a fixed map, the chunks loaded around the players, never 64
-apart), the tile also implements [`IDirectMapped<TKey>`](/en/docs/guide/data/indexes-and-relations#direct-index) with a
-`[UniqueKey]`, and each search is one array read:
+### What the generator writes [#generated]
 
-```csharp
-public partial record struct MapPlate([UniqueKey] PlatePos Pos)
-    : IComponent, ITile<PlatePos>, IDirectMapped<PlatePos>
-{
-    static int ITileShape.Width => 16;
-    static int ITileShape.Depth => 16;
-    static int IDirectMapped<PlatePos>.Slots => 64 * 64;
-    static int IDirectMapped<PlatePos>.SlotOf(PlatePos p) => (p.Z & 63) * 64 + (p.X & 63);
+For a tile or cell method, the generator adds to the method's filter the tile component and the cell buffers, declares
+the reads (so no system writing those buffers shares its stage, [EECS059](/en/docs/guide/help/analyzer#eecs059)), builds
+the key's index before the parallel stage, and calls your method once per tile. Neighbors are read as they were before
+the pass. A cell method's rows are vector loops; `world.DescribeSchedule()` shows them.
 
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
-}
-```
+### Patterns: separable kernels, several fields [#patterns]
 
-A key out of range or in a taken slot is still found, through the hash. The VoxelServer `Chunk` is such a tile.
-
-### Patterns: fronts, red-black, separable kernels, several fields [#patterns]
-
-- **A front across tiles (wavefront, flood fill, distance fields).** A step moves information as far as the stencil
-  reads, one cell, so a relaxation in which every tile reads its neighbors' last step (Jacobi) crosses the grid in
-  O(diameter) passes; with sleeping tiles only the front is computed.
-- **Red-black ordering (Gauss-Seidel).** Tag the tiles by the parity of their position (`Red`, `Black`) and run two
-  steps per tick: the red tiles step and commit (`[With<Red>]` on both systems), then the black tiles step from the
-  committed red ones (`[With<Black>]`). Each half reads the other color as updated this tick, so a relaxation
-  converges in fewer ticks than Jacobi, and each half is still one parallel pass. Plain Gauss-Seidel, which updates
-  the cells in place in one sweep, reads cells another thread is writing: use red-black, or run it in a serial
-  system. Multigrid (relaxing coarser copies of the grid to cross it in fewer ticks) is not provided.
-- **Every tick, or fewer ticks.** A process players watch (heat spreading, water flowing cell by cell) steps once per
-  tick, and its speed is the cost of one step: tiles, rows, sleeping tiles. A field whose only output is its settled
-  result (a distance or flow field, a path-cost field, light propagation, the pressure of incompressible water)
-  needs as few ticks as possible to settle: that is where red-black ordering pays.
-- **Separable kernels as two systems.** A Gaussian blur along x then z is two systems: the first reads the tile
-  along x (`TileStencil.Self`) into an intermediate buffer, the second takes a `Tile` of that buffer and reads along z.
-  Each pass is 2r + 1 samples instead of (2r + 1)², and the intermediate buffer is a cell type of its own.
-- **One cell type per field.** A tile pads one `DynamicBuffer<TCell>`. A grid with several fields (water and blocks,
-  temperature and pressure) keeps one cell type per field and takes one `Tile` per field
-  (`Tile<Fluid, Chunk> water, Tile<Block, Chunk> blocks`): each field exchanges its halo on its own and is
-  sampled with the same offsets. Two tiles of the same cell type and grid would share the thread's texture
-  ([EECS073](/en/docs/guide/help/analyzer#eecs073)).
-
-{/* TODO(water overlap): the MPI-style interior/ring overlap (the interior of a chunk shaded while its ring waits for
-the halo) and a halo exchange of the changed edges only. Describe them here in one bullet each, linking the
-samples/voxel-server sections. */}
+- **Separable kernels.** A Gaussian blur along x then z is two systems: the first reads along x into a buffer, the second
+  reads along z from it. Each reads 2r + 1 cells instead of (2r + 1)².
+- **One cell type per field.** A tile reads one buffer per cell type: a grid with water and temperature keeps two cell
+  types and takes one `Cell` (or `Tile`) per type.
+- **Fronts and relaxations.** A distance field or flood fill settles with [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel).
 
 ### The names from CUDA and MPI [#names]
 
-The terms come from CUDA and MPI, which solve the same problem on a GPU and across machines:
-
 | EasyEcs | CUDA | MPI |
 | --- | --- | --- |
-| a tile (an entity and its `DynamicBuffer<TCell>`) | a thread block's tile | a rank's subdomain |
-| `Halo` | the apron | the ghost width (halo depth) |
-| `tile.ExchangeHalo()` | the tile and its apron loaded into shared memory | a halo exchange |
-| `TileNeighborhood.Faces` / `All` | a von Neumann / Moore stencil | the face / face, edge and corner exchanges |
-| `TileBoundary.Border` / `Clamp` / `Mirror` | `cudaAddressModeBorder` / `Clamp` / `Mirror` | Dirichlet / zero-gradient (replicate) / Neumann boundary |
-| a `Beside` that wraps | `cudaAddressModeWrap` | `MPI_Cart_create` with periodic dimensions |
-| a commit system after the step | ping-pong buffers | the old and new arrays of a Jacobi sweep |
+| a tile (an entity and its buffer) | a thread block's tile | a rank's subdomain |
+| `Halo` | the apron | the ghost width |
+| `tile.ExchangeHalo()` | loading the tile and apron into shared memory | a halo exchange |
+| `TileNeighborhood.Faces` / `All` | von Neumann / Moore stencil | face / face, edge and corner exchange |
+| `TileBoundary.Border` / `Clamp` / `Mirror` | `cudaAddressModeBorder` / `Clamp` / `Mirror` | Dirichlet / zero-gradient / Neumann |
+| a `Beside` that wraps | `cudaAddressModeWrap` | a periodic Cartesian topology |
+| a [step](/en/docs/guide/performance/settling-steps) of a grid | ping-pong buffers | the old and new arrays of a Jacobi sweep |
 
 ## Full example [#full-example]
 
-The Game of Life on three plates in a row. Plate 0 holds a block, which never changes, so it sleeps after its first
-step; plate 1 holds a blinker on its east edge, which reaches into plate 2 through the halo and wakes it. Put the
-files in a console project that references EasyEcs (`dotnet add package EasyEcs`) and run it with `dotnet run`.
+A threat map on two plates: a threat on the east edge of one plate is felt on the west edge of the next. Put the files in
+a console project that references EasyEcs (`dotnet add package EasyEcs`) and run it with `dotnet run`.
 
 <Accordions>
 <Accordion title="Components.cs">
@@ -531,136 +412,51 @@ files in a console project that references EasyEcs (`dotnet add package EasyEcs`
 ```csharp title="Components.cs" doccheck=example
 using EasyEcs;
 
-// Where a plate is in the grid: its key.
+// Where a plate is in the grid.
 public record struct PlatePos(int X, int Z);
 
-// A plate of 16 x 16 cells: the tile's shape, its key, and the key beside it across each face.
-// The Game of Life counts the eight cells around, so the plates across the corners are read too.
-public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
+// A plate of 16 x 16 cells, found by its position; its neighbors are the plates beside it.
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Threat(float Value);   // what stands on a cell
+public record struct Danger(float Value);   // the threat felt there, computed from the cell and its neighbors
+
+// The strongest danger on a plate, one per plate.
+public partial record struct Peak : IComponent
 {
-    public const int Size = 16;
-
-    static int ITileShape.Width => Size;
-    static int ITileShape.Depth => Size;
-    static TileNeighborhood ITileShape.Neighborhood => TileNeighborhood.All;
-
-    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
-    {
-        TileFaces.North => p with { Z = p.Z - 1 },
-        TileFaces.South => p with { Z = p.Z + 1 },
-        TileFaces.West => p with { X = p.X - 1 },
-        _ => p with { X = p.X + 1 },
-    };
+    [Max] public float Value;
 }
-
-// A cell: 1 alive, 0 dead. A plate holds 256 of them in its DynamicBuffer<Cell>.
-public record struct Cell(byte Alive);
-
-// The next step of a cell, written by the shader and committed once every plate has stepped.
-public record struct NextCell(byte Alive);
-
-// What the plate's last step changed: anything, and the edges its neighbors read.
-public record struct Change(TileFaces Edges, bool Changed) : IComponent;
-
-// A plate that may still change. The others sleep and cost nothing.
-public struct Awake : IComponent;
 ```
 
 </Accordion>
 <Accordion title="Systems.cs">
 
 ```csharp title="Systems.cs" doccheck=example
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
 using EasyEcs;
 
-// The shader: one step of the Game of Life for each awake plate, plates in parallel.
 [EcsSystem]
-public ref struct StepSystem
+public ref struct DangerSystem
 {
-    [ForEach(Parallel = true, ChunkSize = 64), With<Awake>]
-    static void Step(Tile<Cell, Plate> life, Mut<DynamicBuffer<NextCell>> next, ref Change change)
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Spread(Cell<Threat, Plate> t, out Danger danger, ref Reduce<Peak> peak)
     {
-        var step = next.Write().AsSpan();
-        var into = MemoryMarshal.Cast<NextCell, byte>(step);
-
-        // The plate inside a ring of its neighbors' cells: no edge case below.
-        life.ExchangeHalo();
-
-        // Only the rows that hold a live cell or lie beside one.
-        foreach (var row in life.Rows(TileStencil.Layer))
-        {
-            // A row of 16 byte cells is one Vector128<byte>.
-            var c = life.At(row);
-            var above = c.Load128<byte>(-1, 0, -1) + c.Load128<byte>(0, 0, -1) + c.Load128<byte>(1, 0, -1);
-            var below = c.Load128<byte>(-1, 0, 1) + c.Load128<byte>(0, 0, 1) + c.Load128<byte>(1, 0, 1);
-            var around = above + c.Load128<byte>(-1) + c.Load128<byte>(1) + below;
-            var born = Vector128.Equals(around, Vector128.Create((byte)3));
-            var stays = Vector128.Equals(around, Vector128.Create((byte)2)) & c.Load128<byte>();
-            ((born | stays) & Vector128<byte>.One).CopyTo(into.Slice(row.Index));
-        }
-
-        var edges = life.ChangedEdges(MemoryMarshal.Cast<NextCell, Cell>(step), out bool changed);
-        change = new Change(edges, changed);
+        float sum = t.Value.Value * 4
+            + (t[-1, 0, 0].Value + t[1, 0, 0].Value + t[0, 0, -1].Value + t[0, 0, 1].Value) * 2;
+        danger = new(sum * 0.125f);
+        peak.Value.Value = MathF.Max(peak.Value.Value, sum * 0.125f);
     }
 }
 
-// Ping-pong: the steps become the cells once every plate has stepped,
-// so no plate reads a neighbor's new cells.
 [EcsSystem]
-public ref struct CommitSystem
+public ref struct ReportSystem
 {
-    [ForEach, With<Awake>]
-    static void Commit(in Change change, in DynamicBuffer<NextCell> next, Mut<DynamicBuffer<Cell>> cells)
+    [ForEach]
+    static void Report(in Plate plate, in Peak peak, in DynamicBuffer<Threat> threat, in DynamicBuffer<Danger> danger)
     {
-        if (!change.Changed) return;
-        var into = MemoryMarshal.Cast<Cell, NextCell>(cells.Write().AsSpan());
-        next.AsReadOnlySpan().CopyTo(into);
-    }
-}
-
-// A plate whose step changed nothing sleeps until a neighbor wakes it.
-[EcsSystem]
-public ref struct SleepSystem
-{
-    [ForEach, With<Awake>]
-    static void Sleep(Entity plate, in Change change)
-    {
-        if (!change.Changed) plate.RemoveAwake();
-    }
-}
-
-// The neighbors that read an edge that changed step again next tick.
-[EcsSystem]
-public ref struct WakeSystem
-{
-    [ForEach, With<Awake>]
-    static void Wake(World world, in Change change, Tile<Cell, Plate> life)
-    {
-        foreach (var id in life.Facing(change.Edges)) world.GetEntity(id).SetAwake();
-    }
-}
-```
-
-</Accordion>
-<Accordion title="Report.cs">
-
-```csharp title="Report.cs" doccheck=example
-using EasyEcs;
-
-public static class Report
-{
-    // The live cells of each plate, and whether it is awake.
-    public static string Describe(Entity[] plates)
-    {
-        var line = new System.Text.StringBuilder();
-        foreach (var plate in plates)
-        {
-            int alive = 0;
-            foreach (var cell in plate.Cell.AsReadOnlySpan()) alive += cell.Alive;
-            line.Append($"  [{alive} alive, {(plate.IsAwake ? "awake" : "asleep")}]");
-        }
-        return line.ToString();
+        float total = 0;
+        foreach (var cell in threat.AsReadOnlySpan()) total += cell.Value;
+        Console.WriteLine($"plate {plate.Pos.X}: threat on it {total}, peak danger {peak.Value}, at its west edge {danger[8 * 16].Value}");
     }
 }
 ```
@@ -672,36 +468,22 @@ public static class Report
 using EasyEcs;
 
 using var world = new World();
-world.AddSystem<StepSystem>();
-world.AddSystem<CommitSystem>();
-world.AddSystem<SleepSystem>();
-world.AddSystem<WakeSystem>();
+world.AddSystem<DangerSystem>();
+world.AddSystem<ReportSystem>();
 
-// Three plates in a row, awake: their first step decides who sleeps.
-var plates = new Entity[3];
-for (int x = 0; x < 3; x++)
+// Two plates side by side.
+var west = world.CreateEntity(new Plate(new PlatePos(0, 0)), new Peak());
+var east = world.CreateEntity(new Plate(new PlatePos(1, 0)), new Peak());
+foreach (var plate in new[] { west, east })
 {
-    plates[x] = world.CreateEntity(new Plate(new PlatePos(x, 0)), new Change(), new Awake());
-    plates[x].GetOrAddCell().SetCount(Plate.Size * Plate.Size);
-    plates[x].GetOrAddNextCell().SetCount(Plate.Size * Plate.Size);
+    plate.GetOrAddThreat().SetCount(16 * 16);
+    plate.GetOrAddDanger().SetCount(16 * 16);
 }
 
-// Plate 0: a block, which never changes. Plate 1: a blinker on its east edge, which reaches into plate 2.
-Seed(plates[0], (7, 7), (8, 7), (7, 8), (8, 8));
-Seed(plates[1], (15, 6), (15, 7), (15, 8));
+// A threat of 16 on the east edge of the west plate, in row 8.
+west.WriteThreat().AsSpan()[8 * 16 + 15] = new Threat(16);
 
-Console.WriteLine($"tick 0{Report.Describe(plates)}");
-for (int tick = 1; tick <= 3; tick++)
-{
-    world.Update();
-    Console.WriteLine($"tick {tick}{Report.Describe(plates)}");
-}
-
-static void Seed(Entity plate, params (int X, int Z)[] cells)
-{
-    var span = plate.WriteCell().AsSpan();
-    foreach (var (x, z) in cells) span[z * Plate.Size + x] = new Cell(1);
-}
+world.Update();
 ```
 
 </Accordion>
@@ -710,84 +492,75 @@ static void Seed(Entity plate, params (int X, int Z)[] cells)
 It prints:
 
 ```text
-tick 0  [4 alive, awake]  [3 alive, awake]  [0 alive, awake]
-tick 1  [4 alive, asleep]  [2 alive, awake]  [1 alive, awake]
-tick 2  [4 alive, asleep]  [3 alive, awake]  [0 alive, awake]
-tick 3  [4 alive, asleep]  [2 alive, awake]  [1 alive, awake]
+plate 0: threat on it 16, peak danger 8, at its west edge 0
+plate 1: threat on it 0, peak danger 4, at its west edge 4
 ```
 
-The block on plate 0 changed nothing in its first step, so the plate sleeps and is never stepped again. The blinker
-turns between plates 1 and 2: plate 2 reads plate 1's east edge through its halo, so a cell is born on its own west
-edge every other tick, and each plate keeps the other awake through `Facing`.
+The threat stands on the east edge of the west plate (16, felt as 8). The west edge of the east plate reads it through
+its halo and feels 4.
 
 ## How to use it fast [#how-to-use-it-fast]
 
 | Instead of | Do | Why |
 | --- | --- | --- |
-| Reading another tile's cells through a `Lookup<T>` per cell | A `Tile<TCell, TTile>` parameter and `ExchangeHalo()` | One copy of each facing edge per pass, then samples with no edge case |
-| One cell per `Load` | `Load128` / `Load256` over a row of cells | A row of 16 byte cells is one instruction |
-| `Rows(TileStencil.All)` for a 2D five-point stencil | `Rows(TileStencil.Layer)` (`Cross` in 3D) | Fewer rows visited, the same result |
-| Stepping every tile | `ChangedEdges`, `Facing` and an `Awake` tag | A grid costs what its active tiles cost |
-| Neighbors found through the hash | `IDirectMapped<TKey>` with a `[UniqueKey]` | One array read per neighbor |
-| `float` cells where a `byte` holds the value | The narrowest cell that holds it | Four times the cells per vector |
-| Clearing the step buffer every pass | Writing every row the pass later reads | No full write of memory the pass rewrites anyway |
-| `ExchangeHalo()` of every layer of a tall tile whose work is in a few | `ExchangeHalo(from, to)` of the layers that hold it | The copy and the walk cover only those layers |
-| `ExchangeHalo()` of a second field the method only samples | `ExchangeHalo(from, to, border, mask: false)` | No cell is tested for the active rows |
-
-`TileStencilBenchmark` runs a nine-point blur and a fourth-order Laplacian over 32 x 32 plates of 16 x 16 cells, as
-tiles, as direct-indexed tiles and written by hand (a `Lookup` per neighbor, a padded texture on the stack);
-`TileActiveBenchmark` a mostly quiet grid with and without sleeping tiles; `TileNeighborBenchmark` the neighbor
-search. The measured numbers of the water shader, by hand against the tile, are in
-[D77](/en/docs/decisions#d77-tiles).
-
-<BenchTable bench="TileStencilBenchmark" />
-
-<BenchTable bench="TileActiveBenchmark" />
+| Reading neighbor tiles with a `Lookup<T>` per cell | A cell method or a `Tile` | One copy of each edge per pass, no edge cases |
+| Computing one cell per `Load` | A cell method, or a load per row | A row of 16 byte cells is one vector |
+| `float` cells where a `byte` holds the value | The narrowest cell type | A vector holds four times as many |
+| A wide halo "to be safe" | The reach your rule needs | Every cell of halo is copied each pass |
+| `Rows(TileStencil.All)` for a five-point rule | `Rows(TileStencil.Layer)` | Fewer rows visited |
+| Exchanging every layer of a tall tile | `ITileLayers` or `ExchangeHalo(from, to)` | Only the layers with work are copied and walked |
+| Neighbors found through a hash | `[UniqueKey(SlotsPerAxis = ...)]` | One array read per neighbor |
 
 ## What it costs [#what-it-costs]
 
-- **Per tile and pass:** one search per neighbor in the shape's neighborhood (4 to 26, a hash probe each, one array
-  read with `IDirectMapped`), done once per entity and shared by the method's tile parameters of one grid, and one
-  call of the method (it is not inlined into the job, [what the generator writes](#generated)).
-- **Before the pass:** the key's index is created and built on the owner thread, O(tiles) the first time; later
-  passes find it built.
-- **Per `ExchangeHalo`:** a copy of the tile's cells and the facing edges of its neighbors, O(layers × (Width + 2r) ×
-  (Depth + 2r)), and a bit per row. No allocation once the thread has its texture.
-- **Memory:** one texture per thread and per (cell type, tile type), allocated on the thread's first exchange, of the
-  tile's cells with their halo; the cells themselves are dynamic buffers (two per tile with a step buffer).
-- **Sleeping tiles:** `ChangedEdges` compares the step with the cells row by row as bytes, O(cells); a sleeping tile
-  costs nothing per pass.
-- **Unused:** nothing. A world without tile parameters pays no search, no texture and no mask.
+| What | Cost |
+| --- | --- |
+| Halo of one tile | O((Width + 2r) x (Depth + 2r)) per layer; allocation-free after the thread's first pass. A 2D cell method can read the edges in place without copying |
+| Neighbor search | One index lookup per neighbor and tile, shared by the method's parameters of one grid and kept while no tile joins, leaves or moves |
+| Key index | Built on the owner thread before the parallel stage, O(tiles) the first time |
+| Cell method | O(cells of the rows it walks), with a vector per instruction where the row allows |
+| `Rows` | O(1) per row visited |
+| `ChangedEdges` | O(cells of the tile) |
+| Memory | The buffers you declare, plus one padded texture per thread and tile type |
+
+A world with no tile or cell parameter pays none of this.
+
+<BenchTable bench="TileStencilBenchmark" />
+
+The table compares tile methods with loops written by hand over the same grid. That grid fits in the cache, and the
+hand-written loops are faster on it: the tile saves you their neighbor lookups and edge cases. Numbers come from the
+[performance page](/en/docs/performance)'s machine.
 
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |
 | --- | --- | --- |
-| A `Tile` parameter and a write of its cell buffer in one method | Neighbors read while other threads write them | [EECS059](/en/docs/guide/help/analyzer#eecs059): write a second buffer |
-| A halo wider than the tile | It would reach past the tile beside | [EECS072](/en/docs/guide/help/analyzer#eecs072), and an exception at the first exchange |
-| Two tiles of the same cell type and grid in one method | The second `ExchangeHalo` replaces the first in the thread's texture | [EECS073](/en/docs/guide/help/analyzer#eecs073): one cell type per field |
-| A pass that reads cells it updated in the same pass | Results depend on the visit order and the thread count | Review: write into a step buffer, commit after |
-| `Rows(reads)` for a stencil whose result is not zero where everything it reads is zero | The rows it skips keep the last step's values | Review: `Rows(TileStencil.All)` or every row |
-| A nine-point stencil with the default `Neighborhood` | The corners of the halo hold the boundary, not the diagonal tiles | Tests: `TileNeighborhood.All` |
-| A cell buffer with fewer cells than the shape | `ExchangeHalo` throws | Size both buffers with `SetCount` at creation |
-| `ExchangeHalo(from, to)` with layers outside `0` to `Height - 1`, or `from` above `to` | `ExchangeHalo` throws `ArgumentOutOfRangeException` | Review: the layers of the shape |
-| `Rows` of a tile exchanged with `mask: false` | `InvalidOperationException`: it has no active rows | Exchange the halo of the tile whose rows you walk with its mask |
-| A sample further away than `Halo` | `ArgumentOutOfRangeException` (outside the tile and its halo) | Review: `Halo => r` for a stencil reaching r cells |
-| Sleeping a new tile before its first step | It never reads the neighbors it was created beside | Create tiles awake |
+| A tile shape that does not fit (a halo wider than the tile, more than 64 rows) | An exception at the first pass | [EECS072](/en/docs/guide/help/analyzer#eecs072) |
+| Two `Tile` or `Cell` parameters of one cell type and grid | The second would replace the first | [EECS073](/en/docs/guide/help/analyzer#eecs073) |
+| Writing the cells a stencil reads, in the same pass | Neighbors read half-updated values: write another buffer, or step the grid | [EECS059](/en/docs/guide/help/analyzer#eecs059) |
+| A step and a copy written by hand | A copy of every cell each pass | [EECS116](/en/docs/guide/help/analyzer#eecs116) (code fix) |
+| `Rows(TileStencil.Layer)` for a rule with a source term | Cold rows are skipped and never get the source | Walk `Rows(TileStencil.All)` |
+| An offset or a load beyond the halo | `ArgumentOutOfRangeException` | A check when the pass runs |
+| A nine-point rule with the default `Neighborhood` | The halo's corners hold the boundary, not the diagonal tiles | Not reported: declare `All` |
+| A cell buffer with fewer cells than the shape | `InvalidOperationException` | Size every buffer with `SetCount` when the tile is created |
+| `ExchangeHalo(from, to)` outside `0` to `Height - 1`, or `from` above `to` | `ArgumentOutOfRangeException` | Not reported |
+| `Rows` of a tile exchanged with `mask: false` | `InvalidOperationException` | Walk the rows of a tile exchanged with its mask |
+| A tile put to sleep by hand before its first step | It never reads the neighbors it was created beside | Create tiles awake |
+| A `Tile` loop that only reads fixed neighbors | Longer than the cell method and one width | [EECS103](/en/docs/guide/help/analyzer#eecs103) |
+
+## Best practices [#best-practices]
+
+- Start with a cell method. Use `Tile` only for what a cell cannot say.
+- Keep cells small and in one field per type: a vector holds four times as many `byte` cells as `float` cells.
+- Choose tile sizes that make rows a multiple of a vector (16 bytes or more).
+- Give a grid with many idle tiles a [step](/en/docs/guide/performance/settling-steps) so they sleep.
+- Check `world.DescribeSchedule()` to see the cell loop you got.
 
 ## Related [#related]
 
 <Cards>
-  <Card title="High-performance patterns" href="/en/docs/guide/performance/high-performance">
-    Vector loops, parallel chunks and batch methods, and where tiles fit among them.
-  </Card>
-  <Card title="Dynamic buffers" href="/en/docs/guide/data/dynamic-buffers">
-    The cells of a tile: `SetCount`, the buffer pool and change tracking.
-  </Card>
-  <Card title="Indexes and relations" href="/en/docs/guide/data/indexes-and-relations#direct-index">
-    The key a tile is found by, and direct-mapped keys.
-  </Card>
-  <Card title="VoxelServer" href="/en/docs/samples/voxel-server">
-    The water: chunks as tiles of 16 x 16 x 32 blocks, a shader, a stencil and sleeping chunks.
-  </Card>
+  <Card title="Settling steps" href="/en/docs/guide/performance/settling-steps" description="Step a grid until it settles: heat, water, distance fields." />
+  <Card title="Vector loops" href="/en/docs/guide/performance/vector-loops" description="How a loop over rows is vectorized." />
+  <Card title="Dynamic buffers" href="/en/docs/guide/data/dynamic-buffers" description="Where a tile keeps its cells." />
+  <Card title="Indexes and relations" href="/en/docs/guide/data/indexes-and-relations" description="How a tile finds its neighbors." />
 </Cards>
