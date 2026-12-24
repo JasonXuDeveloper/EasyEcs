@@ -606,7 +606,7 @@ public ref struct TakePortals
 
 ```csharp
 public record struct Burning(int Ticks) : IComponent, ITracked;
-public record struct Replica(int Health, bool Burning) : IComponent;
+public record struct Replica(bool Burning) : IComponent;
 ```
 
 ```csharp doccheck=expect-EECS016
@@ -2739,6 +2739,1567 @@ public ref struct Fire
 ```
 
 没有代码修复，因为列表的读者得改为读取 `Emitted<T>`。
+
+## EECS090 [#eecs090]
+
+**名字很像系统钩子的方法。** 警告。代码修复：把方法改成对应钩子的名字。
+
+系统的钩子是名叫 `OnCreate`、`OnUpdate`、`OnDestroy` 的静态方法，只凭名字认定。一个形状像钩子、名字很接近
+（`Update`、`OnUpate`、`OnStart`、`Init`、`Dispose`）又没有任何地方调用的方法永远不会运行，而且没有任何提示：系统做的事比你写的少。
+
+```csharp tab="报告" doccheck=alone,expect-EECS090
+public record struct Clock(int Ticks) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Timekeeper
+{
+    static void Update(World world) => world.GetOrAddClock().Ticks++;   // never called
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Clock(int Ticks) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Timekeeper
+{
+    static void OnUpdate(World world) => world.GetOrAddClock().Ticks++;
+}
+```
+
+## EECS091 [#eecs091]
+
+**很宽的组件，但高频遍历只读其中几个字段。** 警告。代码修复：当字段的每处用法都能在不改变行为的前提下跟着改时，把没用到的字段移进一个新组件。
+
+遍历会走它接收的每个组件的列，所以整行都要读进来。方法从没提到的字段和用到的字段一起进缓存，每一行都要为它们付出内存流量。
+当组件不小于 32 字节、每次更新都运行的遍历只碰其中固定几个字段、没碰到的字段至少占一半时，规则报出。在 `[UpdateInterval]` 大于 1 的系统里的遍历、
+只访问变化行的遍历、只遍历一部分行（slice）的遍历，都不算高频。它在编译结束时报出，所以完整构建之后才能看到。
+
+```csharp tab="报告" doccheck=alone,expect-EECS091
+public record struct Unit(float X, float Vx, string Name, long Born, long Kills) : IComponent;
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(ref Unit unit) => unit.X += unit.Vx;       // 8 of the 32 bytes
+}
+
+[UpdateInterval(60)]
+[EcsSystem]
+public ref struct Census
+{
+    [ForEach]
+    static void Count(in Unit unit, World world) => world.GetOrAddTally().Kills += (int)(unit.Kills + unit.Born + unit.Name.Length);
+}
+
+public record struct Tally(int Kills) : ISingletonComponent;
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Motion(float X, float Vx) : IComponent;
+public record struct Record(string Name, long Born, long Kills) : IComponent;
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(ref Motion motion) => motion.X += motion.Vx;
+}
+
+[UpdateInterval(60)]
+[EcsSystem]
+public ref struct Census
+{
+    [ForEach]
+    static void Count(in Record record, World world) => world.GetOrAddTally().Kills += (int)(record.Kills + record.Born + record.Name.Length);
+}
+
+public record struct Tally(int Kills) : ISingletonComponent;
+```
+
+## EECS092 [#eecs092]
+
+**发出了记录，但没有任何地方清空。** 警告。没有代码修复。
+
+[`Emit<T>`](/zh/docs/reference/emit) 参数把每次遍历的记录追加到单例 `Emitted<T>` 里，遍历本身从不清空它：清空是处理记录的系统的事。
+如果没有任何地方清空，之后每次更新都会把旧记录再处理一遍，列表也无限变长。处理完后调用 `Items.Clear()`，或只删掉你用掉的那些，
+或改用 [`[Drain]` 方法](/zh/docs/guide/performance/threading#reductions)，它会替你清空。规则在编译结束时报出，针对本次编译声明的记录类型。
+
+```csharp tab="报告" doccheck=alone,expect-EECS092
+record struct Hit(int Damage);
+public record struct Attack(int Damage) : IComponent;
+public record struct Total(int Value) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Strike
+{
+    [ForEach]
+    static void Run(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Damage));
+}
+
+[EcsSystem]
+public ref struct Apply
+{
+    static void OnUpdate(World world)
+    {
+        ref var total = ref world.GetOrAddTotal();
+        foreach (var hit in world.GetOrAddSingleton<Emitted<Hit>>().Items.AsReadOnlySpan()) total.Value += hit.Damage;
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+record struct Hit(int Damage);
+public record struct Attack(int Damage) : IComponent;
+public record struct Total(int Value) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Strike
+{
+    [ForEach]
+    static void Run(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Damage));
+}
+
+[EcsSystem]
+public ref struct Apply
+{
+    [Drain]
+    static void Add(in Hit hit, ref Total total) => total.Value += hit.Damage;
+}
+```
+
+## EECS093 [#eecs093]
+
+**访问相同行、却没有合并成一次遍历的两个遍历。** 建议（信息级别）。没有代码修复。
+
+同一个系统里相邻、访问相同行的 `[ForEach]` 方法会合并成一次遍历：每一行只载入一次，方法依次在上面运行。当两个方法只差一点就能合并时，
+这条规则指出是什么把它们分开了：过滤条件相差一个组件；`Parallel`、`ChunkSize` 或 `Slices` 不同；一个用 `Lookup<T>` 读另一个要写的组件；
+一个读、另一个写同一个单例或变更过滤条件。如果这个差异并不需要，就改掉它。如果后一个遍历必须看到前一个的完整结果，就保持分开，
+`FusionMode.Off` 可以关掉这条提示。
+
+```csharp tab="报告" doccheck=alone,expect-EECS093
+public record struct Warm(int Value) : IComponent;
+public struct Frozen2 : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach, With<Frozen2>]
+    static void Thaw(ref Warm warm) => warm.Value += 2;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Warm(int Value) : IComponent;
+public struct Frozen2 : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach]
+    static void Cool(ref Warm warm) => warm.Value = Math.Min(warm.Value, 100);
+}
+```
+
+## EECS094 [#eecs094]
+
+**写了 `FusionMode.Require` 的方法没有共用遍历。** 错误。没有代码修复。
+
+`[ForEach(FusionMode = FusionMode.Require)]` 要求方法和同一系统里声明在它前面的 `[ForEach]` 方法共用一次遍历。只有当一次遍历和两次遍历结果相同时
+生成器才合并它们，报错信息会说明是什么挡住了合并。去掉 `Require`，或者消除它指出的差异。
+
+```csharp tab="报告" doccheck=alone,expect-EECS094
+public record struct Warm(int Value) : IComponent;
+public struct Frozen2 : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach(FusionMode = FusionMode.Require), With<Frozen2>]
+    static void Thaw(ref Warm warm) => warm.Value += 2;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Warm(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach(FusionMode = FusionMode.Require)]
+    static void Cool(ref Warm warm) => warm.Value = Math.Min(warm.Value, 100);
+}
+```
+
+## EECS095 [#eecs095]
+
+**生成器编译不了的 lambda 遍历。** 错误。代码修复：把捕获的值放到 `static` lambda 前面传入。
+
+`world.ForEach(static (ref Position p) => ...)` 运行的是生成器在调用处写出的 job。它要求 lambda 是就地写出的 `static` lambda，
+参数是 `[ForEach]` 方法的参数加上写在它前面的值，顺序一致。捕获了局部变量的 lambda 每次调用都要分配一个闭包，所以没有 job，运行到这里会抛异常。
+
+```csharp tab="报告" doccheck=alone,expect-EECS095
+public static class Healing
+{
+    public static void Heal(World world, int amount) =>
+        world.ForEach((ref Health health) => health.Value += amount);     // captures 'amount'
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public static class Healing
+{
+    public static void Heal(World world, int amount) =>
+        world.ForEach(amount, static (ref Health health, int amount) => health.Value += amount);
+}
+```
+
+## EECS096 [#eecs096]
+
+**通过委托调用的 lambda 遍历。** 警告。代码修复：把这个 private 成员改成 `internal`。
+
+生成器把 lambda 的函数体复制到生成的文件里，在那里它可以内联进逐行循环，还可能变成向量循环。函数体里用到了所在类型的
+`private` 或 `protected` 成员，或者文件局部类型，就没法复制（常量可以，会直接写成它的值），job 只能在每一行调用一次 lambda。
+把成员改成 `internal`，或者在这个类型里写一个 `[ForEach]` 方法，它的 job 能访问私有成员。
+
+```csharp tab="报告" doccheck=alone,expect-EECS096
+public static class Healing
+{
+    private static int Bonus = 2;
+
+    public static void Heal(World world) => world.ForEach(static (ref Health health) => health.Value += Bonus);
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public static class Healing
+{
+    internal static int Bonus = 2;
+
+    public static void Heal(World world) => world.ForEach(static (ref Health health) => health.Value += Bonus);
+}
+```
+
+## EECS097 [#eecs097]
+
+**一行一行执行的 lambda 遍历。** 建议（信息级别）。没有代码修复。
+
+lambda 遍历能得到的向量循环，和参数、函数体相同的 `[ForEach]` 方法一样（[EECS055](#eecs055) 列出了条件）。这一个只接收普通值组成的组件，
+但缺了一个条件，消息里会指出来。它只是提示：如果每一行本来就要做一次调用或无法向量化的分支，保持原样即可。
+
+```csharp tab="报告" doccheck=alone,expect-EECS097
+public static class Log
+{
+    public static void Print(World world) =>
+        world.ForEach(static (ref Health health) => { Console.WriteLine(health.Value); health.Value = Math.Max(health.Value, 0); });
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public static class Clamp
+{
+    public static void Floor(World world) =>
+        world.ForEach(static (ref Health health) => health.Value = Math.Max(health.Value, 0));
+}
+```
+
+## EECS098 [#eecs098]
+
+**无效的 `[View]`。** 错误。没有代码修复。
+
+视图（view）是一个 `ref struct`，它的实例字段是组件的 `ref`（会写）、`ref readonly`（只读）或 `Mut<T>`（会写，只给写过的行打 tick）字段：
+public 或 internal，不是 `readonly`，每个组件一次，最多九个。建索引的组件必须是 `ref readonly`。违反这些的视图会被生成器跳过，于是没有方法能接收它，也没有 `AsX()`。
+
+```csharp tab="报告" doccheck=alone,expect-EECS098
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public int Bonus;               // not a component
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+}
+```
+
+## EECS099 [#eecs099]
+
+**一个方法两次取到同一个组件。** 错误。没有代码修复。
+
+遍历对每个组件只查询一次，视图和组件参数都是指向那一列的引用。既通过视图又通过参数（或通过两个视图）取到同一个组件，就是对同一个值有两个引用，
+可能一个只读、另一个在写。只取一次：要么通过视图，要么在没有视图覆盖时用参数。
+
+```csharp tab="报告" doccheck=alone,expect-EECS099
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(Body body, in Position before) => body.Position.X = before.X + body.Velocity.X;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(Body body) => body.Position.X += body.Velocity.X;
+}
+```
+
+## EECS100 [#eecs100]
+
+**访问到自身实体之外的视图成员。** 警告。没有代码修复。
+
+视图只覆盖一个实体的组件，所以调度器知道接收它的方法读什么、写什么。接收 `World`、`Entity`、`EntityId`、`Lookup<T>` 或别的视图的成员
+会访问调度器看不到的其他实体；静态字段则是 World 之外的状态。这些事放到系统里做：`Lookup<T>` 参数读其他实体，组件或单例保存状态。
+
+```csharp tab="报告" doccheck=alone,expect-EECS100
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+
+    public void Follow(Entity target) => Position = target.Position;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+
+    public void Follow(in Position target) => Position = target;
+}
+```
+
+## EECS101 [#eecs101]
+
+**手动拼装视图。** 警告。代码修复：把视图改成参数，或用实体的 `AsX()`。
+
+`[ForEach]` 或 `[EntityMethod]` 方法可以把视图当参数接收，生成的 job 会在当前行上构造它：还是那些引用，没有复制。实体则用生成的 `AsX()` 构造。
+自己逐个字段拼装是在重复生成器写的代码，视图一加字段你就得跟着改。
+
+```csharp tab="报告" doccheck=alone,expect-EECS101
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+
+    public void Step() => Position.X += Velocity.X;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Run(ref Position position, in Velocity velocity)
+    {
+        var body = new Body { Position = ref position, Velocity = ref velocity };
+        body.Step();
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+
+    public void Step() => Position.X += Velocity.X;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Run(Body body) => body.Step();
+}
+```
+
+## EECS102 [#eecs102]
+
+**无效的 `[Prefab]`。** 错误。没有代码修复。
+
+[预制体声明](/zh/docs/guide/basics/prefabs)是一个 `partial struct`：每个组件一个字段、同一组件只出现一次、字段初始化器就是默认值，
+并且没有叫 `Prefab` 的成员。生成器根据这些默认值写出静态的 `Prefab`，任何一条不满足它就跳过这个声明，实例化它的代码也就编译不过。
+
+```csharp tab="报告" doccheck=alone,expect-EECS102
+[Prefab]
+public partial struct Goblin
+{
+    public Health Health = new(30);
+    public int Level;               // not a component
+
+    public Goblin() { }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Level(int Value) : IComponent;
+
+[Prefab]
+public partial struct Goblin
+{
+    public Health Health = new(30);
+    public Level Level = new(1);
+
+    public Goblin() { }
+}
+```
+
+## EECS103 [#eecs103]
+
+**手写的向量循环，生成器本来会替你写。** 警告。代码修复：改写成处理一行的方法、普通的元素循环或单元格方法。只有当改写结果能得到向量循环时才提供。
+
+批量方法把 span 载入 `Vector<T>`（或 `Vector128`/`256`/`512`）、按通道运算、再写回，剩下的行用标量循环处理，做的就是把单行方法在每条通道上算一遍。
+生成器自己就会写出这个循环，使用硬件支持的最宽向量，结果逐位一致。你的版本更长、只跑一种宽度，而且分析器检查不了它。对缓冲区元素手写的循环、
+对瓦片行手写的光环计算同样适用。shuffle、水平运算、其他偏移量的载入、调用你自己代码的情况不动。写了 `SimdMode = SimdMode.Off` 的方法不报。
+
+```csharp tab="报告" doccheck=alone,expect-EECS103
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+[EcsSystem]
+public ref struct Poison
+{
+    [ForEach]
+    static void Hurt(Span<Health> health)
+    {
+        var lanes = MemoryMarshal.Cast<Health, Vector<int>>(health);
+        for (int i = 0; i < lanes.Length; i++) lanes[i] -= Vector<int>.One;
+        for (int i = lanes.Length * Vector<int>.Count; i < health.Length; i++) health[i].Value -= 1;
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[EcsSystem]
+public ref struct Poison
+{
+    [ForEach]
+    static void Hurt(ref Health health) => health.Value -= 1;
+}
+```
+
+## EECS104 [#eecs104]
+
+**`[OrderBy]` 无法维护的顺序。** 错误。没有代码修复。
+
+[`[OrderBy]`](/zh/docs/guide/performance/high-performance) 让 World 按某个成员保持组件的表有序，做法是对这个成员的二进制位排序。所以键必须是整数、
+`char`、`bool`、`float`、`double` 或枚举；包围盒成员最多三个 `float` 或一个 `Vector2`/`Vector3`；间隔不小于 1；边距是不小于 0 的有限值；只能有一个键；
+类型必须是组件，不能是单例。违反任何一条，生成器什么都不写，表就永远不会排序。
+
+```csharp tab="报告" doccheck=alone,expect-EECS104
+public partial record struct Rank([OrderBy] string Name) : IComponent;
+```
+
+```csharp tab="修正" doccheck=alone
+public partial record struct Rank([OrderBy] int Score) : IComponent;
+```
+
+## EECS105 [#eecs105]
+
+**无法逐对运行的邻居对方法。** 错误。没有代码修复。
+
+[邻居对方法](/zh/docs/guide/performance/high-performance)（带 `[Neighbor]` 参数的 `[ForEach]` 方法）对每一对“当前行、截止距离内的邻居”运行一次。
+要让结果和配对顺序无关，它必须守几条规则：不能用 `Slices`、变更过滤条件或 `[Consume]`；对邻居写的组件不能是它在自己这一行读的组件；
+两边都写时两边都要用 `ref` 接收。消息会指出违反了哪一条。
+
+```csharp tab="报告" doccheck=alone,expect-EECS105
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Push(ref Spot spot, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X;
+        if (dx * dx >= 1) return;
+        spot.X += dx;                  // writes what the pair reads of the neighbor
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X;
+        if (dx * dx >= 1) return;
+        near.Value++;
+    }
+}
+```
+
+## EECS106 [#eecs106]
+
+**生成器读不出截止距离判断的邻居对方法。** 警告。没有代码修复。
+
+遍历只访问方法最先判断的截止距离以内的邻居：在局部变量声明之后写 `if (d2 >= r2) return;`（或把其余函数体放在 `if (d2 < r2)` 里）。
+`d2` 是当前行和邻居相同 float 字段之差的平方和（或 `Vector2/3.DistanceSquared`），`r2` 由常量、readonly 静态字段、单例、值或当前行的 `in` 组件组成。
+没有这样的判断，每一行都要和每一个邻居配对，代价随“行数乘邻居数”增长。
+
+```csharp tab="报告" doccheck=alone,expect-EECS106
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other) => near.Value += (int)(spot.X - other.X);
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X, dy = spot.Y - other.Y;
+        if (dx * dx + dy * dy >= 1) return;
+        near.Value++;
+    }
+}
+```
+
+## EECS107 [#eecs107]
+
+**手写的邻居搜索。** 警告或建议（信息级别），取决于代码。代码修复：当搜索就是整个方法体时，改写成邻居对方法。
+
+方法遍历带同一个组件的其他实体（按网格分格、用 `Lookup<T>` 读一串 id，或遍历一个查询）并比较距离，就是邻居搜索。
+[邻居对方法](/zh/docs/guide/performance/high-performance)把邻居的组件写成 `[Neighbor]` 参数：遍历让表按空间顺序排列，把相邻的行放在一起处理，不需要建网格也不用维护。
+当整个方法体就是这个搜索、且每个候选只读它自己时，是带代码修复的警告；其他情况（循环后写一个汇总值、后面还有别的语句）是建议，需要自己改写。
+
+```csharp tab="报告" doccheck=alone,expect-EECS107
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+public struct Crowd2 : ISingletonComponent { public EntityId[] Ids; }
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(Entity self, in Spot spot, ref Near near, in Crowd2 crowd, Lookup<Spot> spots)
+    {
+        foreach (var id in crowd.Ids)
+        {
+            if (id == self.Id) continue;
+            ref readonly var other = ref spots.Read(id);
+            float dx = spot.X - other.X;
+            if (dx * dx >= 1) continue;
+            near.Value++;
+        }
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X;
+        if (dx * dx >= 1) return;
+        near.Value++;
+    }
+}
+```
+
+## EECS108 [#eecs108]
+
+**无效的 `[Drain]` 方法。** 错误。没有代码修复。
+
+`[Drain]` 方法是静态的，第一个参数用 `in` 接收它处理的记录。它对 `Emitted<T>` 里的每条记录按顺序运行一次，之后清空列表。
+属于行的东西（组件、`Maybe`、`Mut`、`Reduce`、`Scratch`、`Entity`、过滤条件、`[Consume]`）对一条记录没有意义。发出和自己同类型的记录也不行：
+它还没被处理就会被清掉。无效的方法生成器什么都不写。
+
+```csharp tab="报告" doccheck=alone,expect-EECS108
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    [Drain]
+    static void Add(in Blow blow, in Health health, ref Ledger ledger) => ledger.Total += blow.Damage + health.Value;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    [Drain]
+    static void Add(in Blow blow, ref Ledger ledger) => ledger.Total += blow.Damage;
+}
+```
+
+## EECS109 [#eecs109]
+
+**手写遍历并清空 `Emitted<T>` 的记录。** 警告或建议（信息级别），取决于代码。代码修复：当整个 `OnUpdate` 就是这个遍历时，写出 `[Drain]` 方法。
+
+取出 `Emitted<T>` 的列表、循环、再清空，就是按顺序把每条记录处理一次。[`[Drain]` 方法](/zh/docs/guide/performance/threading#reductions)做同样的事，
+你只写循环体。当循环体只用到记录、`ref` 取到的单例和 `World` 时是警告，并且对构成系统整个 `OnUpdate` 的 `foreach` 提供修复。
+当循环体还需要别的东西（外层方法的局部变量或参数、实例，或提前退出循环）时是建议，代码保持原样。
+
+```csharp tab="报告" doccheck=alone,expect-EECS109
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    static void OnUpdate(World world)
+    {
+        ref var ledger = ref world.GetOrAddLedger();
+        ref var blows = ref world.GetOrAddSingleton<Emitted<Blow>>().Items;
+        foreach (ref readonly var blow in blows.AsReadOnlySpan()) ledger.Total += blow.Damage;
+        blows.Clear();
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    [Drain]
+    static void Add(in Blow blow, ref Ledger ledger) => ledger.Total += blow.Damage;
+}
+```
+
+## EECS115 [#eecs115]
+
+**生成器写不出的瓦片步进。** 错误。没有代码修复。
+
+以 `ref` 接收[瓦片](/zh/docs/guide/performance/grids)的 `[ForEach]` 方法负责步进它，遍历对整个网格按每个实体一个瓦片步进。
+所以它不能是 `[EntityMethod]`，不能用 `Slices` 或 `[Consume]`；`[GaussSeidel]` 方法需要这样的瓦片，且瓦片键由整数组成；`Write` 只用于正在步进的瓦片；
+`ColdStart` 只用于 `[GaussSeidel]` 方法扫描的瓦片。单元格方法的输入必须是同一个瓦片的单元格，图层要在同一瓦片的地面单元格下读取。消息会指出违反了哪一条。
+
+```csharp tab="报告" doccheck=alone,expect-EECS115
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach(Slices = 2)]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+```
+
+## EECS116 [#eecs116]
+
+**手写的瓦片步进和提交。** 警告。IDE 里没有代码修复：把步进改成用 `ref` 接收瓦片，并删掉提交。
+
+光环计算读的是遍历之前的单元格，所以要写进第二个缓冲区，再由另一个遍历在所有瓦片步进完后拷回去：两种缓冲区类型、每个单元格都拷一次、每个瓦片都打 tick。
+用 `ref` 接收瓦片的方法用 `Write(row)` 写行：遍历为每个瓦片保存第二个缓冲区，交换两者（每个瓦片 O(1)），只给变了的瓦片打 tick，
+不会变化的瓦片可以休眠。单元格方法的 `out` 单元格和当前单元格同类型时，也用同样的方式步进瓦片。当方法体只做这次拷贝时，在编译结束时报出。
+
+```csharp tab="报告" doccheck=alone,expect-EECS116
+using System.Runtime.InteropServices;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct NextHeat(byte Value);
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(Tile<byte, Plate> heat, Mut<DynamicBuffer<NextHeat>> next)
+    {
+        heat.ExchangeHalo();
+        var into = next.Write().AsSpan();
+        foreach (var row in heat.Rows()) into[row.Index] = new NextHeat(heat[0, 0, row.Z]);
+    }
+}
+
+[EcsSystem]
+public ref struct Commit
+{
+    [ForEach]
+    static void Copy(in DynamicBuffer<NextHeat> next, Mut<DynamicBuffer<byte>> cells) =>
+        next.AsReadOnlySpan().CopyTo(MemoryMarshal.Cast<byte, NextHeat>(cells.Write().AsSpan()));
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row)[0] = heat[0, 0, row.Z];
+    }
+}
+```
+
+## EECS117 [#eecs117]
+
+**每次遍历只传一个单元格的松弛迭代。** 建议（信息级别）。代码修复：加上 `[GaussSeidel]`。
+
+对邻居取 `Min` 或 `Max` 的步进（距离场、洪水填充、气味）读的是上一次遍历留下的单元格，所以一个值每次只能传一个单元格。
+[`[GaussSeidel]`](/zh/docs/guide/performance/grids) 原地写入：每次扫描读到刚写过的行，瓦片扫描到稳定为止，稳定的瓦片休眠。
+一次遍历后的结果和普通步进不同，所以当别的系统要在两次遍历之间读这个场（水、热、波）时，保持普通步进。只有当没有其他方法提到这些单元格时才报。
+
+```csharp tab="报告" doccheck=alone,expect-EECS117
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Spread
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> field)
+    {
+        field.ExchangeHalo();
+        foreach (var row in field.Rows())
+        {
+            var cells = field.At(row);
+            var into = field.Write(row);
+            for (int x = 0; x < 16; x++) into[x] = (byte)Math.Min(cells[x, 0, 0], cells[x - 1, 0, 0] + 1);
+        }
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Spread
+{
+    [ForEach, GaussSeidel]
+    static void Step(ref Tile<byte, Plate> field)
+    {
+        field.ExchangeHalo();
+        foreach (var row in field.Rows())
+        {
+            var cells = field.At(row);
+            var into = field.Write(row);
+            for (int x = 0; x < 16; x++) into[x] = (byte)Math.Min(cells[x, 0, 0], cells[x - 1, 0, 0] + 1);
+        }
+    }
+}
+```
+
+## EECS118 [#eecs118]
+
+**无效的 `[ForEach(MaxRows = N)]`。** 错误。代码修复：去掉 `MaxRows`。
+
+`MaxRows` 把方法限制为系统每次运行最多处理 N 行：遍历开始时收集前 N 个匹配的行，在遍历之外对每一行的副本运行方法，所以方法可以做任何改动
+（包括加载和保存）。这要求单线程，组件用 `in` 或 `ref` 接收，以及 `Entity`、`World`、单例、lookup、值、`Reduce<T>` 和 `Emit<T>`：
+不能有 span、`Maybe`、`Mut`、视图、瓦片、`Scratch`、`[Neighbor]`、`Parallel`、`Slices` 和变更过滤条件。默认值 `0` 表示处理所有行。
+
+```csharp tab="报告" doccheck=alone,expect-EECS118
+[EcsSystem]
+public ref struct Load
+{
+    [ForEach(MaxRows = 4, Parallel = true)]
+    static void Step(ref Health health) => health.Value++;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[EcsSystem]
+public ref struct Load
+{
+    [ForEach(MaxRows = 4)]
+    static void Step(ref Health health) => health.Value++;
+}
+```
+
+## EECS119 [#eecs119]
+
+**手动收集行、手动逐行处理。** 警告。代码修复：写出 `[ForEach(MaxRows = N)]` 方法。
+
+`OnUpdate` 用 `CollectIds` 收集前 N 个匹配行的 id 再循环处理，就是在遍历之外按 N 行的配额处理。`[ForEach(MaxRows = N)]` 替你做这件事：
+把组件的副本交给方法，`ref` 的写回去。加 `[Consume]` 可以在处理后销毁每一行。当钩子里只有这个循环时提供修复。
+
+```csharp tab="报告" doccheck=alone,expect-EECS119
+public record struct Wanted(int Key) : IComponent;
+
+[EcsSystem]
+public ref struct Serve
+{
+    static void OnUpdate(World world)
+    {
+        Span<EntityId> ids = stackalloc EntityId[4];
+        int count = world.CollectIds<Wanted>(ids);
+        foreach (var id in ids[..count])
+        {
+            var row = world.GetEntity(id);
+            var wanted = row.Wanted;
+            Console.WriteLine(wanted.Key);
+            row.Destroy();
+        }
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Wanted(int Key) : IComponent;
+
+[EcsSystem]
+public ref struct Serve
+{
+    [ForEach(MaxRows = 4), Consume]
+    static void Run(in Wanted wanted) => Console.WriteLine(wanted.Key);
+}
+```
+
+## EECS120 [#eecs120]
+
+**每次调用都做检查的瓦片载入。** 建议（信息级别）。没有代码修复。
+
+`TileCursor` 的载入（`Load128`、`Load256`、`Load512`、`LoadVector`）会检查它读的单元格在带光环的行范围内。在生成器能跟踪的列循环里
+（`for (int x = 常量; x < TTile.Width; x += 常量)`，且没有别处写 `x`），它只检查一次首列和末列。其他地方载入依然正确，但每次调用都要检查。
+写成这样的循环，或用 `Columns(step)` 遍历行。
+
+```csharp tab="报告" doccheck=alone,expect-EECS120
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Sum2(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Read
+{
+    [ForEach]
+    static void Step(Tile<byte, Plate> tile, ref Sum2 sum)
+    {
+        tile.ExchangeHalo();
+        foreach (var row in tile.Rows())
+        {
+            var cells = tile.At(row);
+            int x = 0;
+            while (x < 16) { sum.Value += cells.Load128<byte>(x).ToScalar(); x += 16; }
+        }
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Sum2(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Read
+{
+    [ForEach]
+    static void Step(Tile<byte, Plate> tile, ref Sum2 sum)
+    {
+        tile.ExchangeHalo();
+        foreach (var row in tile.Rows())
+        {
+            var cells = tile.At(row);
+            for (int x = 0; x < 16; x += 16) sum.Value += cells.Load128<byte>(x).ToScalar();
+        }
+    }
+}
+```
+
+## EECS121 [#eecs121]
+
+**瓦片单元格被一个没人写的缓冲区覆盖。** 警告。没有代码修复。
+
+提交是在步进写完第二个缓冲区后，把它拷到瓦片单元格上。如果没有任何方法写这个缓冲区，拷贝就是每次遍历都把同样的旧值放回去。
+这通常是步进改成用 `ref` 接收瓦片之后留下的东西。删掉拷贝、它所在的方法和缓冲区，或者在步进运行的地方写这个缓冲区。
+只是调整缓冲区大小（`SetCount`、`Clear`、`EnsureCapacity`）不算写入。没有修复，因为删掉拷贝会改变遍历的行为。
+
+```csharp tab="报告" doccheck=alone,expect-EECS121
+using System.Runtime.InteropServices;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct NextHeat(byte Value);
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+
+[EcsSystem]
+public ref struct Commit
+{
+    [ForEach]
+    static void Copy(in DynamicBuffer<NextHeat> next, Mut<DynamicBuffer<byte>> cells) =>
+        next.AsReadOnlySpan().CopyTo(MemoryMarshal.Cast<byte, NextHeat>(cells.Write().AsSpan()));
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+```
+
+## EECS122 [#eecs122]
+
+**命名空间没有导入的生成入口。** 警告。代码修复：加上 `using`。
+
+不是系统的类型里的 `[ForEach]`、`[Drain]` 或 `[EntityMethod]` 方法会生成一个入口 `Owner.Method(world)`，它是声明在该类型命名空间里的扩展成员。
+和所有扩展成员一样，只有在导入了该命名空间或调用处于其中时才能找到。用类型全名或 `using` 别名调用时，绑定到的是方法本身，编译不过。加上 `using` 即可。
+
+```csharp tab="报告" doccheck=skip
+namespace Game
+{
+    public static class Aging
+    {
+        [ForEach]
+        public static void Grow(ref Health health) => health.Value++;
+    }
+}
+
+namespace Server
+{
+    public static class Tick
+    {
+        public static void Run(World world) => Game.Aging.Grow(world);
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+namespace Game
+{
+    public static class Aging
+    {
+        [ForEach]
+        public static void Grow(ref Health health) => health.Value++;
+    }
+}
+
+namespace Server
+{
+    using Game;
+
+    public static class Tick
+    {
+        public static void Run(World world) => Aging.Grow(world);
+    }
+}
+```
+
+## EECS123 [#eecs123]
+
+**单元格方法的图层范围限制不了遍历。** 警告。没有代码修复。
+
+接收实现了 `ITileLayers` 的组件的单元格方法，遍历只走 `From` 到 `To` 的层。只有当生成器能证明方法在空白行上算出什么时，才能跳过其他层：
+方法接收一个单元格、不读自己的位置（`X`、`Y`、`Z`）、没有按瓦片的结果时可以；或者能证明输出是常量时。否则遍历走所有层，图层范围没有任何作用。
+让空白行上的结果可证明（消息会说明为什么不能），或去掉这个参数。
+
+```csharp tab="报告" doccheck=alone,expect-EECS123
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Band(int From, int To) : IComponent, ITileLayers;
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct Burn
+{
+    [ForEach]
+    static void Step(Cell<float, Plate> cell, in Band band, out Heat next) => next = new Heat(cell.Z > 1 ? 1 : cell.Value);
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Band(int From, int To) : IComponent, ITileLayers;
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct Burn
+{
+    [ForEach]
+    static void Step(Cell<float, Plate> cell, in Band band, out Heat next) => next = new Heat(cell[1, 0, 0] + cell.Value);
+}
+```
+
+## EECS124 [#eecs124]
+
+**生成器补不全的瓦片。** 错误。没有代码修复。
+
+瓦片需要 `Beside`：每个面另一侧瓦片的键。类型没写时生成器根据键来写：`int` 键两侧分别加减 1；带整数成员 `X` 和 `Z`（分层时加 `Y`）的键，
+沿该面对应的轴变化。叫 `(X, Y)` 的键不会猜，因为 `Z` 才是纵深。其他键以及首尾相接的网格需要自己写 `Beside`。`[Tile]` 需要 `Width` 和 `Depth`，
+它设置的形状成员由它写出。
+
+```csharp tab="报告" doccheck=alone,expect-EECS124
+public record struct PlatePos(int X, int Y);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+```
+
+## EECS125 [#eecs125]
+
+**生成器本来会写的瓦片成员。** 建议（信息级别）。代码修复：用 `[Tile]` 声明形状。
+
+返回常量的形状成员，就是 `[Tile(Width = ..., Depth = ...)]` 声明的内容；每个面沿对应轴走一步的 `Beside`，生成器能从键推断出来。
+手写它们只是多一份要保持一致的代码。首尾相接（周期网格）的 `Beside` 保留。
+
+```csharp tab="报告" doccheck=alone,expect-EECS125
+public record struct PlatePos(int X, int Z);
+
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
+{
+    static int ITileShape.Width => 16;
+    static int ITileShape.Depth => 16;
+
+    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
+    {
+        TileFaces.North => p with { Z = p.Z - 1 },
+        TileFaces.South => p with { Z = p.Z + 1 },
+        TileFaces.West => p with { X = p.X - 1 },
+        TileFaces.East => p with { X = p.X + 1 },
+        _ => p,
+    };
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+```
+
+## EECS126 [#eecs126]
+
+**生成器写不出的直接映射窗口。** 错误。没有代码修复。
+
+`[UniqueKey(SlotsPerAxis = N)]` 把每个轴上 N 个键的窗口映射到固定大小的表上：`SlotOf` 对每个坐标按 N - 1 做掩码。
+所以 N 必须是 2 的幂，槽位总数放得进数组，键是 `int`、带整数成员 `X`、`Z` 或 `Y` 的结构体，或整数元组，并且类型自己不写 `Slots` 或 `SlotOf`。
+
+```csharp tab="报告" doccheck=alone,expect-EECS126
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey(SlotsPerAxis = 3)] ChunkPos Pos) : IComponent;
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey(SlotsPerAxis = 4)] ChunkPos Pos) : IComponent;
+```
+
+## EECS127 [#eecs127]
+
+**手写的直接映射窗口。** 建议（信息级别）。代码修复：改用 `[UniqueKey]` 上的 `SlotsPerAxis`。
+
+如果 `IDirectMapped<TKey>` 的 `Slots` 是 N 的“键的轴数”次方，`SlotOf` 对每个坐标按 N - 1 做掩码，顺序是 x 最快、然后 z、然后 y，
+那它就是 `SlotsPerAxis = N` 声明的东西。修复会删掉这两个成员和接口。
+
+```csharp tab="报告" doccheck=alone,expect-EECS127
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey] ChunkPos Pos) : IComponent, IDirectMapped<ChunkPos>
+{
+    public static int Slots => 16;
+    public static int SlotOf(ChunkPos key) => (key.Z & 3) * 4 + (key.X & 3);
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey(SlotsPerAxis = 4)] ChunkPos Pos) : IComponent;
+```
+
+## EECS128 [#eecs128]
+
+**把 `Reduce<T>` 的部分结果当总量读。** 警告。没有代码修复。
+
+遍历内部，[`Reduce<T>`](/zh/docs/reference/reduce) 参数里是部分结果：每一块行从 `Identity` 开始，每条向量通道各自累计，遍历结束时才合并。
+在方法里用条件、调用或赋值读 `Value`，读到的数随线程数和向量宽度变化。方法里只往里累加，在之后运行的系统里读单例。
+
+```csharp tab="报告" doccheck=alone,expect-EECS128
+[Sum]
+public partial struct Damage : ISingletonComponent { public int Total; }
+
+[EcsSystem]
+public ref struct Burning2
+{
+    [ForEach]
+    static void Step(ref Health health, ref Reduce<Damage> damage)
+    {
+        damage.Value.Total += 1;
+        if (damage.Value.Total > 1000) health.Value = 0;     // a partial result
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[Sum]
+public partial struct Damage : ISingletonComponent { public int Total; }
+
+[EcsSystem]
+public ref struct Burning2
+{
+    [ForEach]
+    static void Step(in Health health, ref Reduce<Damage> damage) => damage.Value.Total += health.Value;
+}
+```
+
+## EECS129 [#eecs129]
+
+**对世界里已经有的单例调用 `AddSingleton`。** 错误或警告，取决于代码。代码修复：改用 `GetOrAddSingleton` 取用，或用 `Set{Name}` 换值。
+
+`AddSingleton<T>()` 添加世界里没有的单例，已经有了就抛 `InvalidOperationException`。如果它跟在一条一定会执行、并让世界拥有 `T` 的语句
+（`SetX`、`AddSingleton`、`GetOrAddSingleton`、`GetOrAddX`、`GetSingleton`）之后，是错误，因为一定抛异常。如果它在会重复运行的 `OnUpdate` 或
+`[ForEach]` 方法里，且之前没有 `Remove` 或 `Has` 检查，是警告，因为第二次运行起就抛。`GetOrAddSingleton<T>()` 从不抛。
+
+```csharp tab="报告" doccheck=alone,expect-EECS129
+public record struct Round(int Number) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Rounds
+{
+    static void OnUpdate(World world) => world.AddSingleton<Round>().Number++;
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Round(int Number) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Rounds
+{
+    static void OnUpdate(World world) => world.GetOrAddRound().Number++;
+}
+```
+
+## EECS130 [#eecs130]
+
+**组件里保存了实体的索引。** 警告。没有代码修复。
+
+`EntityId.Index` 是一个槽位。实体销毁后，下一个创建的实体就占用这个槽位，只保存索引的组件于是指向了另一个实体，而且没有任何办法分辨。
+保存 `EntityId`（8 字节）：它带版本号，对已销毁的实体，`world.TryGetEntity`、`Lookup<T>` 和索引都找不到。当索引被赋给组件或单例的字段、
+传给它的构造函数或生成的 `SetX` / `GetOrAddX` 时，规则报出。
+
+```csharp tab="报告" doccheck=alone,expect-EECS130
+public record struct Owner(int Index) : IComponent;
+
+public static class Spawn
+{
+    public static Entity Pet(World world, Entity hero) => world.CreateEntity(new Owner(hero.Id.Index));
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Owner(EntityId Id) : IComponent;
+
+public static class Spawn
+{
+    public static Entity Pet(World world, Entity hero) => world.CreateEntity(new Owner(hero.Id));
+}
+```
+
+## EECS131 [#eecs131]
+
+**往 `Scratch<T>` 里加了东西却从不清空。** 警告。代码修复：在第一次添加之前插入 `Clear()`。
+
+`Scratch<T>` 的值从不重置：一行看到的是同一线程上一行留下的内容，来自任何遍历、任何 World。行往里添加、没人清空的集合会保留每一行的每一项，
+于是一行读到不属于自己的项，内存每次更新都在增长。在行开始使用的地方清空，或赋一个新值。
+
+```csharp tab="报告" doccheck=alone,expect-EECS131
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Add(health.Value);
+        health.Value = list.Count;
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Clear();
+        list.Add(health.Value);
+        health.Value = list.Count;
+    }
+}
+```
+
+## EECS132 [#eecs132]
+
+**在别的类型的方法里按键查找 `Lookup<T>`。** 错误。没有代码修复。
+
+带非唯一索引（`[LookupKey]`）的 `T`，它的 `Lookup<T>` 通过这个索引按键查找实体（`TryFind`、`Find`、`Count`），而遍历运行时不能建索引。当方法自己按键查找，
+或通过把 lookup 传给本类型里的方法查找（最多三层调用）时，生成器会在遍历前建好索引。别的类型的方法不会被读取，它里面的查找会抛
+`InvalidOperationException`。在 `[ForEach]` 方法里查找，或把辅助方法移到这个类型里。
+
+```csharp tab="报告" doccheck=alone,expect-EECS132
+public partial record struct Owned([LookupKey] int Id) : IComponent;
+public record struct Link2(int Key) : IComponent;
+
+public static class Finder
+{
+    public static bool Has(Lookup<Owned> owned, int key) => owned.Count(key) > 0;
+}
+
+[EcsSystem]
+public ref struct Check
+{
+    [ForEach]
+    static void Step(ref Health health, in Link2 link, Lookup<Owned> owned)
+    {
+        if (Finder.Has(owned, link.Key)) health.Value++;
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public partial record struct Owned([LookupKey] int Id) : IComponent;
+public record struct Link2(int Key) : IComponent;
+
+[EcsSystem]
+public ref struct Check
+{
+    [ForEach]
+    static void Step(ref Health health, in Link2 link, Lookup<Owned> owned)
+    {
+        if (owned.Count(link.Key) > 0) health.Value++;
+    }
+}
+```
+
+## EECS133 [#eecs133]
+
+**只是对元素做一个循环的 `IForSpan` job。** 警告。代码修复：改写成 lambda 遍历。
+
+`world.ParallelFor(ref items, ref job)` 对每一块调用一次 `IForSpan<T>` job 的 `Execute`，job 一次处理一个元素。当 `Execute` 只是对本块做一个普通循环时，
+lambda 遍历 `world.ParallelFor(ref items, values..., static (ref T item, ...) => ...)` 就是处理单个元素的同一方法，生成器会给它写出带向量循环的 job。
+只有当改写后能得到向量循环时才报出。
+
+```csharp tab="报告" doccheck=alone,expect-EECS133
+public struct Scale : IForSpan<float>
+{
+    public float By;
+    public void Execute(int start, Span<float> items)
+    {
+        foreach (ref float item in items) item *= By;
+    }
+}
+
+public static class Run
+{
+    public static void Halve(World world, ref DynamicBuffer<float> items)
+    {
+        var job = new Scale { By = 0.5f };
+        world.ParallelFor(ref items, ref job);
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public static class Run
+{
+    public static void Halve(World world, ref DynamicBuffer<float> items) =>
+        world.ParallelFor(ref items, 0.5f, static (ref float item, float by) => item *= by);
+}
+```
+
+## EECS134 [#eecs134]
+
+**导出函数调用不了的 `[ExportWorld]` 方法。** 错误。代码修复：把方法改成 `static` 或 `internal`。
+
+原生宿主通过 `[ExportWorld]` 方法创建每个 World（`easyecs_world_create`）。所以它必须是返回 `World` 的无参 `static` 方法，
+所在的类或结构体不是泛型、也不是 `file` 局部的（结构体里的 private 方法访问不到）。没有可调用的方法，生成器就不写任何 C 导出函数。
+
+```csharp tab="报告" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld]
+    static World Create(int size) => new World();
+}
+```
+
+```csharp tab="修正" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld]
+    static World Create() => new World();
+}
+```
+
+## EECS135 [#eecs135]
+
+**一个程序集里有两个 `[ExportWorld]` 方法。** 错误。没有代码修复。
+
+一个原生库只导出一个世界：`easyecs_world_create` 只有一个符号。有两个 `[ExportWorld]` 方法时生成器无法选择，一个导出都不写。
+在一个方法里按配置决定创建哪种世界，或每种世界各建一个库。在编译结束时报出。
+
+```csharp tab="报告" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld] static World Server() => new World();
+    [ExportWorld] static World Client() => new World();
+}
+```
+
+```csharp tab="修正" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS136 [#eecs136]
+
+**C 函数承载不了的导出。** 错误。没有代码修复。
+
+导出的组件、单例或查询以字节形式交给 C，所以它必须是字段按声明顺序排列的组件或单例（不能是 `LayoutKind.Explicit` 或 `Auto`）、不是泛型、
+生成代码能看到。查询里的组件各不相同，且没有索引或分组（直接写内存会让它们过期：这样的组件用 `ExportComponent` 导出）。
+C 名字由小写字母和数字组成的单词、用单个下划线连接。托管类型是编译器错误。在编译结束时报出。
+
+```csharp tab="报告" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Holder>]
+
+public struct Holder : IComponent, ISingletonComponent { public int Value; }
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+```csharp tab="修正" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Holder>]
+
+public struct Holder : IComponent { public int Value; }
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS137 [#eecs137]
+
+**两个导出用了同一个 C 名字。** 错误。没有代码修复：给其中一个设置 `Name`。
+
+每个导出的 C 函数都以它的名字开头（`easyecs_position_get`），两个同名的组件或单例会把每个符号导出两次。查询的遍历结果是 C 类型 `{name}_run`，
+叫这个名字的组件会和它冲突。一个类型用两个名字导出是同样的问题。给其中一个设置 `Name`。在编译结束时报出。
+
+```csharp tab="报告" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>(Name = "point")]
+[assembly: ExportComponent<Velocity>(Name = "point")]
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+```csharp tab="修正" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>(Name = "point")]
+[assembly: ExportComponent<Velocity>(Name = "speed")]
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS138 [#eecs138]
+
+**有导出却没有 `[ExportWorld]` 方法。** 警告。没有代码修复。
+
+导出的组件、单例和查询的函数都要接收 `[ExportWorld]` 方法创建的世界句柄。没有这个方法（或有两个，见 [EECS135](#eecs135)），生成器一个都不写。
+把这些特性放进作为共享库发布的那个项目里，和它的 `[ExportWorld]` 方法放在一起。在编译结束时报出。
+
+```csharp tab="报告" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>]
+```
+
+```csharp tab="修正" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>]
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
 
 ## 从类系统迁移 [#migration-fix]
 
