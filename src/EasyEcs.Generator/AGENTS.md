@@ -240,8 +240,8 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     neighbor, a method writing both sides included, keeps the pairs one at a time) and the
                     cutoff's text (ScalarOf);
                     Kernel/Kernel.Structural.cs: a structural change of the row's entity under a condition (marked
-                    rows, applied in bulk after the pass: Code.StructuralChanges) and Emit<T> records of a
-                    lane or the entity's id (Code.VectorTail: every row takes the vector form);
+                    rows, applied in bulk after the pass: Code.StructuralChanges) and Emit<T> records of one
+                    to four lanes, the entity's id among them (Record, RecordPaths; Code.VectorTail: every row takes the vector form);
                     Kernel/Kernel.Streams.cs: the columns a loop writes without reading (WriteOnly, read off the
                     loop's text: Code.Streamed, FlatCode.Streamed) and the streaming loop's text (Streaming:
                     their loads dropped (Unloaded, which element loops and cells use in the cache too), their
