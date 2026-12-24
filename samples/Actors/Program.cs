@@ -10,13 +10,9 @@ world.AddSystem<InterestSystem>();
 world.AddSystem<SaveChangedSystem>();
 world.SetDatabase(storage);
 
-// Each kind: what an actor starts with. A record from storage replaces the persistent part.
-var shopKind = new Prefab().SetSales(0).SetStock(5);
-var bankKind = new Prefab().SetBalance(0);
-
-var shop = Activation.Activate(world, new Shop(1), shopKind, storage);
-var bank = Activation.Activate(world, new Bank(7), bankKind, storage);
-var shop2 = Activation.Activate(world, new Shop(2), shopKind, storage);
+var shop = Activation.Activate(world, new Shop(1), ShopKind.Prefab, storage);
+var bank = Activation.Activate(world, new Bank(7), BankKind.Prefab, storage);
+var shop2 = Activation.Activate(world, new Shop(2), ShopKind.Prefab, storage);
 Console.WriteLine($"activated: shop 1 has {shop.Stock.Items}, shop 2 (new) has {shop2.Stock.Items}, bank 7 has {bank.Balance.Coins}");
 
 // Only shop 2, which is new: the records loaded with markWritten: false are not changes.
@@ -44,8 +40,8 @@ Console.WriteLine($"saved after the messages: {storage.Writes - written}");
 
 // A second world, as after a restart: the actors come back with what was saved.
 using var restarted = new World();
-var shopAgain = Activation.Activate(restarted, new Shop(1), shopKind, storage);
-var bankAgain = Activation.Activate(restarted, new Bank(7), bankKind, storage);
+var shopAgain = Activation.Activate(restarted, new Shop(1), ShopKind.Prefab, storage);
+var bankAgain = Activation.Activate(restarted, new Bank(7), BankKind.Prefab, storage);
 Console.WriteLine($"restarted: shop 1 has {shopAgain.Stock.Items} (sold {shopAgain.Sales.Count}), bank 7 has {bankAgain.Balance.Coins}");
 
 // CI runs the samples: fail when the restart did not bring back what was saved.

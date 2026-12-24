@@ -16,7 +16,7 @@ public static class Activation
     public static Entity Activate<TActor>(World world, TActor key, Prefab kind, Storage storage)
         where TActor : struct, IActor<TActor>, IEquatable<TActor>
     {
-        if (world.Index<TActor, TActor>().TryFind(key, out var active))
+        if (world.Index<TActor, TActor>().TryGet(key, out var active))
         {
             return active;
         }
