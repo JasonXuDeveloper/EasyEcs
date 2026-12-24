@@ -32,14 +32,14 @@ after the change on the machine of the time; they are history, not the current r
 | [D12](#d12-target-policies-are-opt-in-per-index) | Target policies are opt-in, per index |
 | [D13](#d13-one-owner-thread-per-world) | One owner thread per world |
 | [D14](#d14-no-shared-components) | No shared components |
-| [D15](#d15-net-10-only) | .NET 10 only |
+| [D15](#d15-net-10-only) | .NET 10 and later, one target |
 | [D16](#d16-no-partial-generated-code-lives-outside-the-users-type) | No `partial`: generated code lives outside the user's type |
 | [D17](#d17-unloading-removes-types-from-worlds-bits-are-reused) | Unloading removes types from worlds; bits are reused |
 | [D18](#d18-no-interceptors-for-query-calls-filters-carry-no-references) | No interceptors for query calls; filters carry no references |
 | [D19](#d19-no-settable-tag-properties) | No settable tag properties |
 | [D20](#d20-generic-systems-register-the-closed-types-their-assembly-names) | Generic systems register the closed types their assembly names |
 | [D21](#d21-net-10-features-only-where-they-measure) | .NET 10 features only where they measure |
-| [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) | Parallel runs use the thread pool and wake helpers only when they pay |
+| [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) | Parallel runs use the library's own helper threads and wake them only when they pay |
 | [D23](#d23-change-summaries-per-block-removals-summarized-apart) | Change summaries per block; removals summarized apart |
 | [D24](#d24-an-indexs-key-holds-its-entities-in-one-array) | An index's key holds its entities in one array |
 | [D25](#d25-structural-row-loops-are-compiled-for-tables-without-tombstones) | Structural row loops are compiled for tables without tombstones |
@@ -123,21 +123,73 @@ after the change on the machine of the time; they are history, not the current r
 | [D112](#d112-lambda-passes) | A lambda pass is compiled at its call into the job of a `[ForEach]` method |
 | [D113](#d113-lambda-values-not-captures) | A lambda pass is static; the values it reads are passed before it |
 | [D114](#d114-lambda-body-copied) | The lambda's body is copied into the generated file; a body that cannot be runs through its delegate |
+| [D115](#d115-hooks-by-name) | A hook is found by its name |
+| [D116](#d116-with-any-group-by-member) | `[WithAny]` names its whole set, and `[GroupBy]` goes on the member |
+| [D117](#d117-random-tick) | `World.Update` advances `EntityRandom`'s tick |
 | [D118](#d118-fixable-reasons-and-cold-fields) | EECS055 warns when the method can be rewritten; EECS091 names the fields a frequent pass never touches |
 | [D119](#d119-no-oop-code-fix) | No code fix from object-oriented classes to components and systems: a migration guide |
 | [D120](#d120-feature-modules-and-data-events) | Not added: `[Feature]` modules and a generated reader of records; EECS092 reports records nothing clears |
+| [D121](#d121-pass-fusion) | Consecutive passes over the same rows run as one walk |
 | [D122](#d122-marked-rows) | A structural change under a condition marks rows; the change is applied in bulk after the pass |
-| [D125](#d125-scheduler-tuning) | Passes that merge per chunk cut 16 chunks; the helpers' spin, the partitioner and the chunk size stay as they were |
+| [D123](#d123-huge-pages) | Large tables go on 2 MiB pages |
+| [D124](#d124-shared-buffers) | A buffer's list is shared until it is written |
+| [D125](#d125-scheduler-tuning) | Passes that merge per chunk are cut by their rows and bytes; the helpers' spin, the partitioner and the chunk size stay as they were |
 | [D126](#d126-loop-shape) | Vector loops: flat lanes for element-wise passes, the masked form starts from the rows that pass |
 | [D127](#d127-math-lowerings) | Vector loops lower integer division and the math .NET has vectors for, exactly unless `FloatMode.Fast` |
 | [D128](#d128-spin-gates-and-settled-measurements) | Parallel work's queue and pools take a spin gate; allocation tests measure once no background collection runs |
 | [D129](#d129-lookup-key) | `[IndexKey]` is `[LookupKey]` |
 | [D130](#d130-measured-chunks) | Parallel passes cut chunks by the rows' measured cost; `ChunkSize` only overrides it |
 | [D131](#d131-lookup-gathers) | Vector loops gather other entities' fields when the method asks for it (`SimdMode.Require`) |
+| [D132](#d132-element-loops) | Loops over spans and buffers share the vector-loop core; the method is copied |
+| [D133](#d133-cell-steps) | A stencil is a method for one cell, `Cell<TCell, TTile>`; the generator writes the row loop |
 | [D134](#d134-eecs103) | EECS103: a batch method's hand-written vector loop is reported with the method for one row |
 | [D135](#d135-inlined-locals) | Generated jobs stay within the inliner's 32 IL locals; loops past it run as methods per width |
+| [D136](#d136-arrive-rows-not-inlined) | `ArriveRows` is never inlined |
+| [D137](#d137-ordered-rows) | A table can keep its rows in the order of a key, with a box around each cluster |
+| [D138](#d138-compaction-everywhere) | Compaction picks its instructions at run time; `Lanes.Selection` is the one row-list helper |
+| [D139](#d139-pair-methods) | A pair method is what one entity does with one neighbor |
+| [D140](#d140-pair-ties) | Pairs run in row order; a nearest search breaks ties by entity index |
 | [D141](#d141-drain-entity-method-parallel-for) | `[Drain]`, `[EntityMethod]` and `world.ParallelFor` |
 | [D142](#d142-folders-by-concern) | Source folders by concern, in the name the guide uses |
+| [D143](#d143-declarations-not-added) | Declarations not added: what the code shows stays written |
+| [D144](#d144-reference-names) | Names come from the design the feature follows |
+| [D145](#d145-not-added-scheduling) | Not added: a timer wheel, NUMA and hybrid-core placement, batch probes |
+| [D146](#d146-wide-arm64) | Wide components have an ARM64 form, table lookups |
+| [D147](#d147-prefetching) | Prefetching, behind a cache-size gate per form |
+| [D148](#d148-inlined-kernels) | A vector loop takes the method as written: its calls, switches and draws |
+| [D149](#d149-lane-kernel) | The lane kernel: a flat job writes one step per width, Core walks the widths |
+| [D150](#d150-vector-loop-chains) | Float reductions keep two chains in flight; dead lanes are not skipped on the word's bits |
+| [D151](#d151-foreign-components) | Components and helpers of another assembly are read as in source |
+| [D152](#d152-fewer-copies) | Snapshots copy what was written; sorts and buffers reuse their memory |
+| [D153](#d153-emit-segments) | `Emitted<T>` keeps the chunks' lists as segments |
+| [D154](#d154-pair-pass-costs) | Symmetric pairs run once; the pair pass pays for the rows it visits |
+| [D155](#d155-streaming-stores) | Past the last-level cache, write-only columns and snapshot copies stream |
+| [D156](#d156-tile-steps) | The generator owns a tile's second buffer, and lets settled tiles sleep |
+| [D157](#d157-gauss-seidel) | `[GaussSeidel]` relaxes a field in place, tiles color by color |
+| [D158](#d158-max-rows) | `[ForEach(MaxRows = N)]` is a budget per run |
+| [D159](#d159-ide-cost) | Typing costs the generators declarations only, and a costly rule has its own analyzer |
+| [D160](#d160-analyzer-facts) | Analyzer rules report facts, not guesses |
+| [D161](#d161-declined-gaps) | Generator gaps of the voxel server that stay |
+| [D162](#d162-owner-calls) | Owner calls on the newest tile and copy forms |
+| [D163](#d163-populate-reservations) | A reservation faults its pages in |
+| [D164](#d164-parallel-not-built) | Small parallel passes run uncut; parallel forms weighed and not built |
+| [D165](#d165-generated-members) | `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand |
+| [D166](#d166-inline-arrays-parallelfor) | Inline arrays are lanes, and `ParallelFor` takes a lambda |
+| [D167](#d167-halo-pull) | The halo is pulled every pass; only the neighbors' ids are kept |
+| [D168](#d168-query-stamps) | A query stamps the rows it visits; integer tuple keys are read element by element |
+| [D169](#d169-generated-text) | Generated text reads as a person would write it, with the same IL |
+| [D170](#d170-mimalloc) | A world's unmanaged memory comes from mimalloc |
+| [D171](#d171-mimalloc-aot-wasm) | Native AOT links mimalloc, WebAssembly compiles it |
+| [D172](#d172-tombstone-list) | A table lists one tombstone per 64 rows of its room |
+| [D173](#d173-world-emit-lists) | Emit lists and buffer reserves belong to the world |
+| [D174](#d174-native-world) | `EasyEcs.Native`: a C# world driven from other languages through a C library |
+| [D175](#d175-native-bindings) | Bindings are written after the build; the fixed part is published |
+| [D176](#d176-host-systems) | A host system is a callback over an exported query |
+| [D177](#d177-runner-one-call) | The runner calls a job in one place, and a small merging pass runs uncut |
+| [D178](#d178-entry-point-namespace) | A generated entry point is found through its owner's namespace |
+| [D179](#d179-kept-scratch) | Sorts and cluster searches keep their scratch |
+| [D180](#d180-benchmark-job) | The benchmark job keeps its warm-up and two processes |
+| [D181](#d181-numbers-from-ci) | The site's benchmark numbers come from CI, for one runtime |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -357,13 +409,17 @@ reflection; a call on the index is AOT-safe and per world, like `GroupBy<T>()`).
 **Why.** A shared value is a reference that one write changes for many entities, which change tracking and the
 scheduler could not see.
 
-## D15. .NET 10 only [#d15-net-10-only]
+## D15. .NET 10 and later, one target [#d15-net-10-only]
 
-**Decision.** EasyEcs targets `net10.0` only. It runs wherever .NET 10 runs, Godot 4 .NET projects that target
-`net10.0` included ([the Godot sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Godot)); not on Unity's Mono and IL2CPP or older runtimes.
+**Decision.** EasyEcs targets `net10.0` only and runs on .NET 10 and later, Godot 4 .NET projects on such a target
+included ([the Godot sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Godot)); not on Unity's Mono and IL2CPP or older runtimes. The unit tests alone target `net10.0` and `net11.0` and CI runs
+them on both runtimes.
 
 **Why.** It relies on C# 14 extension members, `Vector256`, pinned object heap columns and current JIT behavior that
-older runtimes lack. Unity support waits for a Unity that runs .NET 10 ([roadmap](/en/docs/roadmap#unity)).
+older runtimes lack. .NET 11 was measured: every .NET 11 API weighed was equal to or slower than what EasyEcs writes,
+and the headline worlds ran level within error at 0 B, so a second target would double CI and the site for nothing.
+Building the tests for .NET 11 is how the generator's two incompatibilities with it were found. Unity support waits
+for a Unity that runs .NET 10 ([roadmap](/en/docs/roadmap#unity)).
 
 ## D16. No `partial`: generated code lives outside the user's type [#d16-no-partial-generated-code-lives-outside-the-users-type]
 
@@ -470,25 +526,36 @@ net win:
 **Considered.** Widening the inline component mask to 512 bits (every filter, key and table mask grows by 32 bytes
 for components 256-511, which the overflow already covers).
 
-## D22. Parallel runs use the thread pool and wake helpers only when they pay [#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay]
+.NET 11 was weighed the same way for a `net11.0` target ([D15](#d15-net-10-only)): none of its new APIs made EasyEcs
+faster or shorter, and the headline worlds measured level with .NET 10, within error at 0 B.
 
-**Decision.** A parallel `[ForEach]` and a stage of parallel systems run on the calling thread plus reusable
-`IThreadPoolWorkItem` helpers, in chunks sized by the matching rows. Each job and each stage measures its runs: a run
-with helpers yields its time and its items' summed thread time, and helpers stay while they make a run a fifth faster
-than its work. Once it runs alone, a probe of four runs with helpers comes after a period that doubles from 16 to
-1,024 runs, or at once when runs alone turn 1.5x slower. No spinning, no dedicated threads, no allocation.
+## D22. Parallel runs use the library's own helper threads and wake them only when they pay [#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay]
 
-**Why.** Waking a parked pool thread takes from a few to a few hundred microseconds and burns about as much CPU, so a
-small pass between server ticks ran no faster with helpers and cost twice the CPU. A 60 Hz tick of one 100,000-row
-pass on a 4-core VM: median pass 123 -> 111 μs, CPU per tick 436 -> 290 μs (serial: 108 μs, 229 μs). BDN:
-ParallelSystems 804-808 -> 746-768 μs, ParallelForEach 294-308 -> 267-271 μs, BattleServer and Runner unchanged.
+**Decision.** A parallel `[ForEach]` and a stage of parallel systems run on the calling thread plus a fixed set of
+helper threads, one set per process, in chunks cut from the rows' measured cost ([D130](#d130-measured-chunks)). A
+helper with nothing to run spins for 100 µs, then parks on an `AutoResetEvent`. Each job and each stage measures its
+runs: helpers stay while a run with them is a fifth faster than its items' summed thread time and not a quarter slower
+than a run alone, which is measured now and then while wide (the first after four runs, then 16 to 1,024 runs apart).
+Running alone, it probes with helpers on the same periods, and at once when runs alone turn 1.5x slower. A pass alone
+walks its chunks in place, so its results keep their bits. No allocation.
+
+**Why.**
+- **A pool thread that starts allocates.** The thread pool adds threads while its own stay busy and retires idle ones,
+  and each new one sets up per-thread state (a tile's buffers, a `Scratch<T>`) on its first run, so a host could not
+  keep zero allocation in steady state. A fixed set is started once and set up at once.
+- **Waking costs a few to a few hundred microseconds** and burns about as much CPU, so a small pass between server
+  ticks runs no faster with helpers and costs more CPU.
+- **Summed thread time is no stand-in for a run alone.** Items contending for a shared line (an interlocked total, a
+  lock, a concurrent queue) took 25 times longer each on 4 threads, so helpers beat that sum while losing to one thread
+  by six times. Those passes went from 4-13x slower than one thread to their serial cost.
 
 **Considered.**
-- A crew of dedicated helper threads that spin about 50 μs after a run: it won only when passes ran back to back
-  (BenchmarkDotNet's loop). In a server tick it lost: median 130 against 135 μs, but p90 170 against 190 μs and CPU
-  per tick 990 against 760 μs.
+- **Spinning 50 µs** left a stage of four 35 µs systems a quarter slower (a helper parked every other tick); 200 µs
+  gained nothing and cost the battle server a few percent.
 - `ThreadPool.UnfairSemaphoreSpinLimit`: closes the back-to-back gap, but it is process-wide and keeps pool threads
   spinning between ticks (49 ms CPU per 16 ms tick), so it stays the application's choice.
+- **A margin in both directions, or none, between wide and alone:** each left a light or a heavy pass stuck running
+  alone, since a probe pays for moving the rows out of the other kind's caches.
 - `Parallel.For` with static delegates as the runner (`ParallelRunnerBenchmark`, the steering pass of
   `ParallelForEachBenchmark`, at a machine load of 10 to 30 on 4 cores): at 1,000 rows the runner took 18 µs at 0 B,
   `Parallel.For` 24 to 42 µs at 1.5 to 1.9 KB; at 10,000 rows they were level within noise; at 100,000 rows
@@ -587,7 +654,7 @@ default, and the code that calls it says so.
   `world.X` threw. A world built without its `SetClock(...)` then ran on a clock with no step: entities stood still,
   a test passed for the wrong reason, and nothing pointed at the missing line. Now the first `Update()` names the
   singleton and the call to add.
-- **One rule for every read.** The same singleton read in an `[OnUpdate]` method and taken as a parameter behaved differently;
+- **One rule for every read.** The same singleton read in an `OnUpdate` method and taken as a parameter behaved differently;
   now a read is a read, and only a call named `GetOrAdd` adds.
 - **Nothing on the hot path.** A job resolves its singletons once per pass, when it is built; the check is the null
   test the old add made, and the throw is a cold method.
@@ -634,6 +701,9 @@ steps of a doubling stay on the large object heap.
   without bounds checks and it is never moved; the collector scans a pinned array's references like any other. The
   arrays a doubling discards stay on the large object heap, which can still be compacted when asked to
   (`GCSettings.LargeObjectHeapCompactionMode`), so they leave no hole for good.
+- **A resize zeroes only past the copy.** A doubling step or a trim allocates its unmanaged arrays uninitialized and
+  clears only the tail, leaving pages never touched alone: the GC would zero reused memory whole, the copied rows
+  included (a plain clear of the tail made creation from empty 1.08-1.23x slower).
 - **Warm paths are untouched.** A world that is not growing runs the same code; reservations add one comparison.
   Doubling still bounds a table that grows by many small reservations (two batches of 100 and 30 rows: 128, then 256).
 
@@ -676,7 +746,7 @@ allocates nothing.
   every use before they report: EECS025 counts an assignment, `++`, a `ref` or `out` argument, a method that is not
   `readonly`, a `ref` local and a `this ref` extension as a write; EECS027 reports only lookups made on every row,
   of components the method does not change itself; EECS028 leaves out `throw`, `[Conditional]` calls, console
-  output, and the `[OnUpdate]` method of a system with its own `UpdateInterval`; EECS030 leaves out a `Set` that overwrites
+  output, and the `OnUpdate` method of a system with its own `UpdateInterval`; EECS030 leaves out a `Set` that overwrites
   a component the query requires and one of a grouped component (its rows move one by one in `SetAll` too); EECS031
   leaves out constant counts under 4,096 and arrays created with one (no array reaches the large object heap), loops
   after a reservation, creations under a branch or in an inner loop, and loops in systems (a running world reuses its
@@ -703,7 +773,7 @@ allocates nothing.
   host adds systems in, at run time; a redundant `[UpdateAfter<T>]` costs nothing.
 - **`World.Update` from another thread**: a world may run on any one thread that owns it (one world per thread), and
   EECS014 reports the structural calls that race with its owner.
-- **Hand-written `Query` loops in `[OnUpdate]` methods, `Capture` or `Describe` on the hot path, value index lookups in loops**:
+- **Hand-written `Query` loops in `OnUpdate` methods, `Capture` or `Describe` on the hot path, value index lookups in loops**:
   `Query` is a supported API whose costs EECS030 and EECS032 already name; a snapshot per tick is how rollback works;
   an index lookup is O(1) and a `[ForEach]` method cannot hoist it. No rule.
 - **A `QueryFilter` built per call instead of kept in a `static readonly` field**: a filter is a small struct with no
@@ -1209,7 +1279,7 @@ a component.
 
 **Why.**
 - **Run conditions** (`[RunIf]`, a predicate per system). System groups give each cadence its `Update<TGroup>()`, and
-  the host decides when a group runs; inside a system, `Enabled` and an early return in an `[OnUpdate]` method cover the rest. A
+  the host decides when a group runs; inside a system, `Enabled` and an early return in an `OnUpdate` method cover the rest. A
   predicate per system would be code the scheduler cannot see.
 - **`UpdatePeriod` / a system time** (intervals in seconds). The host's fixed-step loop owns time; `UpdateInterval`
   counts updates, which keeps runs deterministic, and a clock singleton gives systems the time.
@@ -1847,8 +1917,7 @@ changes to the voxel server and the core too, and left them out.
 - **Copying presence bits a word at a time** instead of bit by bit: contradictory A/B runs (faster in one, slower in
   the next), so no net win was shown.
 - **A water halo that copies only the edges that changed:** half the copies, but the step's time stayed within noise,
-  and it cost 4 KB more per sleeping chunk to remember the edges. Superseded by the planned push-halo design, where a
-  chunk hands its edges to its neighbors when they change ([roadmap](/en/docs/roadmap#push-halo)).
+  and it cost 4 KB more per sleeping chunk to remember the edges. Push halos for tiles were later built, measured and not kept ([D167](#d167-halo-pull)).
 
 ## D74. Per-thread scratch is a parameter [#d74-scratch]
 
@@ -1935,7 +2004,7 @@ not as soon as the systems it conflicts with have (TBB's flow graph, Unity's `Jo
 | ParallelSystems | 1 (1) | 126 µs | 126 µs | 227 µs |
 | WorldSimulation, `ParallelSystems` on, 10,000 / 100,000 | 9 (0) | 1,261 / 2,395 µs | same | 0 |
 
-- **Systems that run alone are barriers in any schedule.** An `Entity` or `World` parameter, an `[OnUpdate]` method
+- **Systems that run alone are barriers in any schedule.** An `Entity` or `World` parameter, an `OnUpdate` method
   or a structural change makes a system run alone: 7 of BattleServer's 13 default systems, 7 of WorldSimulation's 9.
   A graph waits for them exactly as stages do, and real servers are written this way.
 - **The best case is small.** `BarrierBenchmark` (outside the repository; 100,000 rows): a heavy system beside a
@@ -1956,97 +2025,37 @@ shows a graph path well below its stage path.
 
 ## D77. Grid tiles: a parameter that loads its halo [#d77-tiles]
 
-**Decision.** A grid of cells updated from its neighbors (water, light, heat) is cut into tiles, one entity each: a
-component that implements `ITile<TKey>` (its shape as static members, `Width`, `Depth`, `Height`, `Faces`; its key in
-a value index; `Beside(key, face)`, the key of a neighbor) and a `DynamicBuffer<TCell>` of its cells. A `[ForEach]`
-method takes a `Tile<TCell, TTile>` parameter, and the generator writes the plumbing: it finds the tile's neighbors in
-the index once per entity, declares the reads (the index, `DynamicBuffer<TCell>`), adds the shape and the buffer to the
-method's filter, and keeps the method parallel. `Pad(from, to)` copies the layers into a texture of the thread with a
-ring of `Halo` cells from the facing edges of the neighbors (and layers under and over), records a bit per row that
-holds a cell that is not zero, and returns a `PaddedTile`: `Rows(reads)` walks the rows a stencil can change with
-`TrailingZeroCount`, `At(row)` is a cursor whose `Load128` / `Load256` / `LoadVector` read a vector one cell, row or
-layer away. A tile parameter beside a write of its cell buffer is EECS059, the rule of `Lookup<T>`.
-
-The shape also says how far and how wide a stencil reads: `Halo` (cells of halo, up to the tile's extent),
-`Neighborhood` (the faces, the faces and edges, or all 26 neighbors) and `Boundary` (fill, clamp or mirror where a
-tile has no neighbor; a periodic grid is a `Beside` that wraps). `Tile.ChangedEdges` / `Tile.Facing` let a grid put its
-quiet tiles to sleep and wake only the tiles facing an edge that changed. A tile takes one step per pass. EECS072
-reports a shape a tile cannot hold, EECS073 two tiles of one cell type in one method.
+**Decision.** A grid updated from its neighbors (water, light, heat) is cut into tiles, one entity each: a component
+implementing `ITile<TKey>` (its shape as static members, its key in a value index, `Beside(key, face)`) and a
+`DynamicBuffer<TCell>` of its cells. A `[ForEach]` method takes a `Tile<TCell, TTile>` and the generator writes the
+plumbing: it finds the neighbors in the index, declares the reads, adds the shape and the buffer to the filter and
+keeps the method parallel. The shape says how far a stencil reads (`Halo`, `Neighborhood`, `Boundary`; a periodic grid
+is a `Beside` that wraps). `ExchangeHalo()` fills a per-thread texture with the tile and a ring from the facing edges,
+and the method reads it through `Rows()`, `At(row)` or the indexer. Most stencils are written one cell at a time
+([D133](#d133-cell-steps)); a tile method with its own row loop stays for what a cell cannot say. Stepping, sleeping
+and the neighbor ids are [D156](#d156-tile-steps), [D157](#d157-gauss-seidel) and [D167](#d167-halo-pull). EECS072
+reports a shape a tile cannot hold, EECS073 two tiles of one cell type and grid, EECS059 a lookup of the cells beside
+a tile parameter.
 
 **Why.**
-- **Every grid wrote the same 80 lines.** The VoxelServer water found its four neighbors, read their counts and
-  buffers through four `Lookup`s, padded a `stackalloc` texture with an edge case per face and kept its own row mask.
-  With a tile, `Flow.cs` keeps the rule and its row loop; the shape is four members of `Chunk`.
-- **As fast as the hand-written loop.** `WaterTileBenchmark` (400 chunks, one step, the hand-written system against
-  the tile one, outputs compared chunk by chunk, two rounds): the tile 482–513 µs, by hand 516–524 µs at 1 thread
-  (263 µs against 263–269 µs at 4), 0 B both.
-- **The load of the common shape is its own loop.** With halos, neighborhoods and boundaries added, the general load
-  (every neighbor slot, a fill or a clamp per cell) made the water up to 40 % slower than its first version. Three
-  changes brought it back: a missing neighbor reads a blank array of the fill (no branch per cell), the rows are
-  copied through refs computed once per row, and a halo of 1 with faces only and a border boundary (the water, the
-  Laplacian) takes a loop of its own, chosen by a condition of constants; the neighbor search is unrolled per face
-  for the faces neighborhood. That loop is compiled twice, with and without the row masks (`Masked` / `Unmasked`, a
-  `typeof` constant), so a tile only sampled (the water's blocks) tests no cell, and a halo cell is tested in the
-  register it was moved through. The water's tile went from 566–585 µs to 482–513 µs at 1 thread; the first version
-  took 528–547 µs. The row loop of the general load keeps its vectors in registers (no spill).
-- **The constants fold.** The shape is static abstract members of a struct type argument, so the JIT compiles every
-  stride, every `Offset` check and every copy size as a constant: a sample is one `vmovdqu` from a fixed displacement.
-- **The method is its own compilation root.** The generated accessor that calls a method with a tile is
-  `NoInlining | NoOptimization`: inlined into the small `Execute` of the job, the method spent the inliner's budget
-  (about ten times the root's size) and its eleven `Load128` calls stayed calls. As its own root it inlines all of
-  them (192 inlinees, no call in the row loop). The hand-written version had the same effect by accident: a method
-  with `stackalloc` is never inlined.
-- **A throw helper that never returns, and one x check per column.** The cursor's throw helpers are
-  `[DoesNotReturn]`, not `NoInlining`: the JIT compiles a call to a method that may return as one that clobbers every
-  vector register, so each check spilled the stencil's vectors (the 9-point blur's Tier1 body: 1,399 bytes before,
-  884 after). The x check stands on its own: dy and dz are constants and fold, and the loads of one column (x − 1 in
-  three rows) repeat one compare, which the JIT then removes, so a 9-point blur checks three times per vector, not nine.
-  The 9-point blur at 1 thread went from 969 µs to 756–765 µs, the Laplacian from 966 µs to 661–678 µs.
-- **Tiles against hand-written stencils.** `TileStencilBenchmark` (1,024 plates of 16 × 16 floats on a torus, outputs
-  compared, two rounds): the 9-point blur 756–765 µs with a tile, 679–690 µs with a direct-mapped key, 389–432 µs by
-  hand at 1 thread (406–428, 389–403 and 253–269 µs at 4); the Laplacian 661–678 µs against 385–397 µs (381–393 against
-  249–273 µs at 4); 0 B all. The gap is the general load (about 200 ns per plate: every neighbor slot through one copy
-  loop with its row mask) and the index search (about 150 ns): a stencil this cheap per cell is dominated by them, and
-  one that does real work per cell (the water) is not.
-- **Quiet tiles cost nothing.** `TileActiveBenchmark` (1,024 Life plates, 16 blinkers, two rounds): always on 369–378 µs,
-  with sleep and wake 10.7–11.6 µs at 1 thread (222–226 µs and 12.7–13.1 µs at 4), 0 B both.
-- **A texture per thread, not on the stack.** A `stackalloc` sized by a type argument is not a constant; the texture
-  is a `[ThreadStatic]` array per cell type and shape, allocated on the thread's first load for every layer, then
-  reused (the same rule as `Scratch<T>`, D74).
+- **Every grid wrote the same 80 lines:** four lookups, a padded `stackalloc` texture with an edge case per face, its
+  own row mask.
+- **The constants fold.** The shape is static members of a type argument, so every stride and copy size is a constant.
+- **The common load has its own loop.** A halo of 1 with faces and a border boundary is chosen by a condition of
+  constants: the general load made the water up to 40 % slower.
+- **The method is its own compilation root** and the throw helpers are `[DoesNotReturn]`: inlined into the job, the
+  method's loads stayed calls, and a call that may return spills every vector register.
+- **A texture per thread, not on the stack:** its size depends on a type argument.
+
+**Numbers.** `WaterTileBenchmark` (400 chunks, one step): the tile 482-513 µs, by hand 516-524 µs at 1 thread.
+`TileActiveBenchmark` (1,024 Life plates, 16 blinkers): always on 369-378 µs, with sleep and wake 10.7-11.6 µs.
 
 **Considered.**
-- **Several steps per load (temporal blocking, a deep halo):** built and dropped. With a halo of k, one load holds what
-  k steps of a stencil reaching one cell need; the prototype ran them on two textures of the thread, the region
-  shrinking each step. `TileStepsBenchmark` (four blur steps on 1,024 plates; ratios against four plain passes, two
-  rounds): two passes of two steps 1.55–1.58 at 16 × 16 cells and 1.70–1.86 at 32 × 32 at 1 thread (1.14–1.22 and
-  1.55–1.57 at 4), one pass of four steps 1.55–1.70 and 1.75–1.80 (1.08–1.10 and 1.60–1.61 at 4). Each step also
-  computes the halo cells the next one reads, and on a grid whose cells fit the cache the passes it saves cost less
-  than that. Steps could pay on a grid far larger than the cache; nothing measured here is.
-- **A sliding window along y (2.5D streaming):** a prototype kept three padded layers and padded layer y + 1 just before
-  stepping layer y. A 7-point stencil over 8 × 8 chunks of 16 × 16 × Height floats, two rounds: Height 32, 416–443 µs
-  whole against 434–454 µs sliding (1.03–1.04); Height 256, 3,821–4,091 µs against 3,847–3,894 µs (0.95–1.01, within the
-  error). Not built: a texture of the whole tile fits the cache at these sizes.
-- **A cache of the neighbors' ids:** `TileNeighborBenchmark` (1,024 plates, 8 neighbors, a pass that only finds
-  them, two rounds): searching the index 147–159 µs, a direct-mapped key 107 µs, ids read from a component 1.4–1.5 µs
-  at 1 thread (60–66, 46–48 and 2.8–2.9 µs at 4). Not built: in a stencil pass the search is about a fifth of the
-  cost, and a cache needs per-entity state outside the tables and an invalidation on every create, destroy and key
-  change; a key that implements `IDirectMapped<TKey>` makes each search an array read without one.
-- **The neighbor search unrolled for every neighborhood (each of the 26 slots a constant):** tried and dropped.
-  `TileNeighborBenchmark` at 1 thread, two rounds against three of the loop over the slots: searching the index
-  148–154 µs against 166–173 µs, but a direct-mapped key 127 µs against 117–123 µs (the unrolled body outgrows what an
-  array read per neighbor pays for); the 9-point blur and the Laplacian with a tile within noise (708–753 against
-  726–749 µs, 713–737 against 739–766 µs). The faces neighborhood keeps its unrolled search.
-- **A generated per-cell kernel (the user writes `Next(center, north, south, ...)`, the generator the loop):** not
-  built. C# arithmetic on `byte` promotes to `int`, so a scalar body does not map onto byte lanes; the vector loops
-  of the generator target `Vector<T>` (32 bytes on AVX2), not a 16-cell row; and the water reduces per row (wet
-  rows, the first and last layer that changed, edges that changed), which a per-cell function cannot say. What is
-  left in the user's method is the rule itself.
-- **A new analyzer id for a tile that writes its own cells:** it is the misuse EECS059 already reports for
-  `Lookup<T>` (a read of what the pass writes), so EECS059 covers both.
-- **Several fields in one tile, deinterleaved:** not built. One struct per field, each its own buffer and tile type, is
-  what the texture and the masks already handle; EECS073 rejects two tiles of one cell type in one method, since they
-  would share the thread's texture.
-- **A periodic boundary mode:** a `Beside` that wraps is the periodic grid, with no mode to add.
+- **Several steps per load** (temporal blocking): built and dropped; 1.55-1.86 times four plain passes on grids that
+  fit the cache.
+- **A sliding window along y:** 0.95-1.04 of the whole texture; not built.
+- **The neighbor search unrolled for all 26 slots:** slower with a direct-mapped key; only the faces stay unrolled.
+- **Several fields in one tile:** not built; one buffer and tile type per field is what the texture already handles.
 
 ## D78. Records out of a pass are an `Emit<T>` parameter, appended in row order [#d78-emit]
 
@@ -2121,9 +2130,9 @@ and `new Random()` in a `[ForEach]` method; its fix draws from `EntityRandom` wi
 **Decision.** `world.ParallelFor(count, ref job)` runs an `IForRange` job (`Execute(start, end)`) over indexes, and
 `world.ParallelFor(ref buffer, ref job)` an `IForSpan<T>` job (`Execute(start, span)`) over the elements of a
 `DynamicBuffer<T>` (an `Emitted<T>`'s records), on the world's runner: the chunks of parallel `[ForEach]` (about four
-per thread, multiples of 64 between 1,024 and `MaxChunkRows`, or `chunkSize`), the same claiming and helper
+per thread, multiples of 64 between 1,024 and `MaxChunkSize`, or `chunkSize`), the same claiming and helper
 waking, the structure frozen during the call. One job copy per chunk; nothing is merged back. EECS060 and EECS061
-cover the jobs.
+cover the jobs. A plain loop over a list's elements is shorter as a lambda ([D166](#d166-inline-arrays-parallelfor)).
 
 **Why.**
 - **Records need processing after the pass that emitted them.** `ParallelForBenchmark`, 4 cores: a heavy step per
@@ -2210,7 +2219,7 @@ reads once into the system's record. EECS083 reports an interval below 1 or a ph
 - **One virtual call less per update, below what measures.** `RunSystem` used to make one virtual call per system per update to read the interval;
   it now reads a field of the system's record, set when the system is added. In `OrderingBenchmark` (four systems over 10,000 entities per
   update): before and after, 6.96 and 7.21 µs in one round, 7.55 and 7.16 µs in a second (registered order; ordered: 6.99 and 7.09, then 7.96 and 7.02 µs), each inside its error (±0.22 to 0.69 µs): one virtual call per system is below what the benchmark can see, so the reason for the change is the constant, not the speed. 0 B either way.
-- **The cadence is visible without running code.** Tools, the analyzer (EECS028 exempts the `[OnUpdate]` method of a
+- **The cadence is visible without running code.** Tools, the analyzer (EECS028 exempts the `OnUpdate` method of a
   system with a cadence) and readers all see it on the declaration.
 
 **Considered.**
@@ -2273,15 +2282,14 @@ write, and each method's loop is listed:
   them as `int`, so the generator follows each value as low bits plus the interval it lies in, and takes an operation
   only where that proves the narrow lane is the `int` result's: wrapping `+ - * & | ^ ~ <<` (the low bits of the `int`
   result), `Math.Min` / `Max` chains around a sum or difference as `AddSaturate` / `SubtractSaturate`, compares against
-  a constant inside the range (a saturated sum against 255 is not), right shifts and `Abs` of exact values. Masked words
-  of narrow lanes run the method.
+  a constant inside the range (a saturated sum against 255 is not), right shifts and `Abs` of exact values.
 - **Struct values.** A field of `System.Numerics` or Godot `Vector2` / `Vector3` / `Vector4` (or another struct of
   lanes) gives its lanes; `new T(...)` (a record's positional constructor, or one that only sets fields), `with`, the
   vector types' component-wise operators, `Min` / `Max` / `Abs` / `SquareRoot` and struct locals become one statement
   per lane, so the Godot sample's `position = new Position(position.Value + velocity.Value * dt)` is a flat loop.
 - **Cold branches.** A call (or anything else the loop cannot express) under a condition the loop computes sends the
   rows of a vector whose lanes take it to the method, in row order, before any store; the other vectors stay vectors.
-- **Wide components.** On AVX-512, a component the loop does not split (more than 4 lanes, fields of other types) gets
+- **Wide components.** On AVX-512 (and, for heavy math, AVX2; table lookups on ARM64, [D146](#d146-wide-arm64)), a component the loop does not split (more than 4 lanes, fields of other types) gets
   a `Vector512` loop when the method uses only 4-byte lanes of it on word boundaries, the row is at most 16 words, and
   the permutes pay: the 16 rows of a vector are loaded as K whole vectors, a pruned tree of two-source permutes
   (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back.
@@ -2337,9 +2345,11 @@ write, and each method's loop is listed:
   splitting the component gets most of it (263 ns, 30.7 µs) with storage unchanged, so EECS055 says that instead.
 - **Unrolling the loop** by 2 or 4: 37.4 → 33.1 / 34.1 ns at 1,000 rows, 1,018 → 1,037 / 1,076 ns at 10,000, within
   noise at 100,000: no consistent gain, and twice the code.
-- **Left for later:** masked words of parallel methods (a chunk passes whole runs), `Maybe<T>` in parallel methods
-  and of narrow lanes, masked words of narrow lanes and of wide rows (they run the method), `Atan2`, `Asin`, `Pow`
-  and kin (no vector form in .NET 10), `Vector2.Clamp` (the sample clamps each field with `Math.Clamp`).
+- **What came after.** Masked words of parallel methods, narrow lanes and wide rows, and `Maybe<T>` in parallel
+  methods and of narrow lanes, have vector loops. Used lanes of a wide component may also be 8-byte words, and AVX2 has
+  a form, both only for heavy math (a square root, a division, a transcendental): light math there measured 1.01-1.14
+  times its rows, heavy math 0.48-0.85. Math with no vector form runs once per lane in a heavy enough body
+  ([D127](#d127-math-lowerings)). `Vector2.Clamp` is not lowered (the sample clamps each field with `Math.Clamp`).
 
 ## D94. A parallel pass opens the blocks its `Maybe<T>` writes [#d94-optional-writes]
 
@@ -2390,40 +2400,37 @@ binding the body or throwing.
 
 ## D97. Rules for code that does by hand what a parameter does per chunk [#d97-hand-written-parameters]
 
-**Decision.** Three rules point a `[ForEach]` method to the parameter that does its work per chunk of rows. None of
-them has a code fix.
-- **EECS086** (a suggestion) reports a `ref` singleton accumulated row by row, when system code also resets it each
-  update. The parameter is `ref Reduce<T>`.
-- **EECS087** (a warning) reports a `World` parameter used only to find other entities and read components the method
-  does not write. The parameter is `Lookup<T>`.
-- **EECS089** (a suggestion) reports records added one by one to a list that a `ref` singleton holds. The parameter
-  is `Emit<T>`.
+**Decision.** Three rules point a `[ForEach]` method to the parameter that does its work per chunk of rows. All three
+are warnings.
+- **EECS086** reports a `ref` singleton accumulated row by row. For a singleton that system code resets each update the
+  parameter is `ref Reduce<T>`; for a total nothing resets it is `Reduce<T>` with the singleton declared
+  `[Accumulate]`, and a code fix writes that where the singleton already reduces.
+- **EECS087** reports a `World` parameter used only to find other entities and read components the method does not
+  write. The parameter is `Lookup<T>`.
+- **EECS089** reports records added one by one to a list that a `ref` singleton holds. The parameter is `Emit<T>`.
 
 **Why.**
 - **The hand-written forms keep a method on one thread.** A `ref` singleton races in a parallel pass
   ([EECS010](/en/docs/guide/help/analyzer#eecs010)). A `World` parameter makes the system run alone in its stage. And
   [D69](#d69-reductions), [D75](#d75-lookup) and [D78](#d78-emit) measured the parameters against those forms. The
-  rules make the faster form the one users meet.
-- **EECS086 waits for a reset.** A first version reported every accumulation. In the docs it fired on 16 examples, and
-  each was a running total: a score, deaths so far, rows sent. A reduction replaces its singleton with one pass's
-  result, so for a running total it is not the same code. A singleton that a system resets each update (a whole
-  assignment, a constant given to a field, `AddSingleton`, `RemoveSingleton`, `SetX`, `RemoveX`, outside `[OnCreate]`
-  and `[OnDestroy]` methods) does hold one pass's result. The reset can be in any file, so the rule reports at the end of the
-  compilation, and the message names the reset that the reduction makes redundant.
-- **EECS087 is a warning.** The cost is the whole system's, a stage of its own, and the fix is one parameter per
-  component. EECS086 and EECS089 change two places (the reset, the readers of the list), so they stay suggestions.
-- **No code fix.** For EECS086 the reset has to go too. For EECS087 the reads (`Read<T>()`, `entity.X`, `Has<T>()`)
-  do not map one for one onto `lookup[id]`, `Read(id)` and `Has(id)`. For EECS089 the readers of the list read
-  `Emitted<T>` instead.
+  rules make the faster form the one users meet, and they are warnings for it, as are EECS109 (records walked and
+  cleared by hand) and EECS055's reason for a `bool`.
+- **EECS086 says which form.** A reduction replaces its singleton with one pass's result, so for a running total it is
+  not the same code. A singleton that a system resets each update (a whole assignment, a constant given to a field,
+  `AddSingleton`, `RemoveSingleton`, `SetX`, `RemoveX`, outside `OnCreate` and `OnDestroy` methods) holds one pass's
+  result; one that nothing resets is a total. The reset can be in any file, so the rule reports at the end of the
+  compilation.
+- **Few code fixes.** For a reset singleton the reset has to go too. For EECS087 the reads (`Read<T>()`, `entity.X`,
+  `Has<T>()`) do not map one for one onto `lookup[id]`, `Read(id)` and `Has(id)`. For EECS089 the readers of the list
+  read `Emitted<T>` instead.
 - **One mistake, one diagnostic** ([D60](#d60-one-diagnostic-per-mistake)). EECS055 leaves a method that accumulates
   into a singleton to EECS086, and EECS033 leaves a read that EECS087 reports.
 
 **Considered.**
-- **Reporting running totals too, with the advice to reduce into a second singleton.** That gives two singletons and
-  a system that adds one to the other for every counter, against one `ref` that a sequential method writes in a
-  register. It was dropped.
+- **Advising a second singleton to reduce into, for running totals.** That gives two singletons and a system that adds
+  one to the other for every counter; `[Accumulate]` does the addition itself.
 - **A rule for a hand-written `Scratch<T>`** (a `new List<T>` per row). EECS028 already reports the allocation, and
-  its message now names the `Scratch<T>` parameter, so no separate rule was added.
+  its message names the `Scratch<T>` parameter, so no separate rule was added. 
 
 ## D98. EECS088: one stream per draw, checked in pass code only [#d98-random-streams]
 
@@ -2468,7 +2475,7 @@ the code calls `Save`, `SaveWithout` or `SaveEntities`. It is a warning for a si
 
 **Decision.** A naming review before 4.8 renames, beyond [D64](#d64-names-of-4-7), names that are new in 4.8:
 `TileNeighbourhood` / `ITileShape.Neighbourhood` / `TileNeighbours` → `TileNeighborhood` / `Neighborhood` /
-`TileNeighbors`, `tile.Load()` → `tile.Pad()`, `tile.Changes(next, out changed)` → `ChangedEdges`,
+`TileNeighbors`, `tile.Load()` → `tile.ExchangeHalo()`, `tile.Changes(next, out changed)` → `ChangedEdges`,
 `TileStencil.Sides` → `NorthSouth`, `[ForEach(Simd = …)]` → `[ForEach(SimdMode = …)]`, `DynamicBuffer<T>.ReservePool` /
 `PoolCapacity` → `FillPool` / `MaxPooledLength`, `[Key]` → `[IndexKey]`, `prefab.Absent<T>()` → `SetAbsent<T>()`, and
 the EECS083 descriptor (`BadUpdateInterval`). `Lookup<T>.TryFind`, new
@@ -2553,7 +2560,7 @@ can write).
 ## D102. Systems are ref structs of static methods; the world holds their bookkeeping [#d102-systems-are-ref-structs]
 
 **Decision.** A system is a `ref struct` marked `[EcsSystem]` whose members are all static: `[ForEach]` methods and
-the `[OnCreate]`, `[OnUpdate]` and `[OnDestroy]` hooks, each hook taking the `World`, the `SystemHandle`, both or
+the `OnCreate`, `OnUpdate` and `OnDestroy` hooks, each hook taking the `World`, the `SystemHandle`, both or
 neither. The world never creates a system. It adds one by type (`AddSystem<T>()`, `T : struct, allows ref struct`)
 and keeps a record of it: enabled, error, interval and phase, last run tick, run count, stats. A `SystemHandle` is a
 (world, slot, version) over that record, and a handle to a removed system throws, as a stale `Entity` does. There is
@@ -2679,7 +2686,7 @@ cache entries first, then swaps in an empty array with `Interlocked.Exchange`. N
 ## D107. `[ForEach]` and hook methods are not reported as unused [#d107-never-used-warnings]
 
 **Decision.** A `DiagnosticSuppressor` in the package hides IDE0051 (EECSS01) and IDE0052 (EECSS02) on `[ForEach]`,
-`[EntityMethod]`, `[OnCreate]`, `[OnUpdate]` and `[OnDestroy]` methods. The attributes carry JetBrains'
+`[EntityMethod]`, `OnCreate`, `OnUpdate` and `OnDestroy` methods. The attributes carry JetBrains'
 `[MeansImplicitUse]` (an internal copy, which Rider and ReSharper read by name), `[EcsSystem]` with `WithMembers`.
 
 **Why.**
@@ -2865,7 +2872,7 @@ parameter and up to four values before it, and throws when it is reached. The ge
 compile (a C# interceptor, `[InterceptsLocation]`, written per file into the namespace `EasyEcs.Generated`, which the
 package's build file adds to `InterceptorsNamespaces`). The interceptor runs the struct job a `[ForEach]` method with
 the lambda's parameters and body gets, with the same filter, access, reductions and vector loop. The lambda's
-attributes are its filters (`[With<T>]`, `[Without<T>]`, `[WithAny<T>]`, `[Changed<T>]`, `[Removed<T>]`). A change
+attributes are its filters (`[With<T>]`, `[Without<T>]`, `[WithAny<T1, T2>]`, `[Changed<T>]`, `[Removed<T>]`). A change
 filter looks back from a tick passed first, which the lambda does not take: `world.ForEach(since, [Changed<Health>]
 static (in Health h) => …)`, as a runner method takes `since`. A call the generator cannot compile is an error
 (EECS095), so the throw is never reached in code that builds clean.
@@ -2943,6 +2950,47 @@ entities, the [ForEach] method, the lambda pass and the hand-written job, 0 B ev
   207.5, 211.3 -> 226.3, 224.3 ms and 195.7, 201.5 -> 241.9, 190.8 ms (one namespace), all within the error of
   25 to 52 ms, 0.1 to 0.3 MB more per edit; `CompileAndAnalyze` within the error, 2 % more allocated with one
   namespace (993 -> 1,012 MB).
+
+## D115. A hook is found by its name [#d115-hooks-by-name]
+
+**Decision.** A static method of an `[EcsSystem]` named `OnCreate`, `OnUpdate` or `OnDestroy` is that hook. The
+`[OnCreate]`, `[OnUpdate]` and `[OnDestroy]` attributes are gone. EECS076 checks the signature of a method with a hook
+name, and one method per name; EECS090 reports a method named almost like a hook (`OnUpate`, `Update`, `OnStart`) that
+nothing calls, with a rename fix.
+
+**Why.** The attribute repeated the name: every system wrote `[OnUpdate] static void OnUpdate(...)`. The risk of a
+convention is a misspelled name that silently never runs, and that is what EECS090 reports.
+
+**Considered.** Keeping the attributes and allowing any method name: two ways to say the same thing, and no system used
+another name for long.
+
+## D116. `[WithAny]` names its whole set, and `[GroupBy]` goes on the member [#d116-with-any-group-by-member]
+
+**Decision.** `[WithAny<T1, T2, ...>]` (2 to 9 types, like `ChangedAny` and `RemovedAny`) says "any of these", and so
+does `QueryFilter.WithAny<...>()`; the single-type form is gone, with a code fix that merges stacked ones (or writes
+`With<T>` when one type is left). `[GroupBy]` marks the member every world groups by
+(`record struct Zone([GroupBy] int Id)`, or the `Group` property of a hand-written `IGroup`), not the struct.
+
+**Why.**
+- **A single-type `WithAny` read as `With`.** Stacked `[WithAny<A>]` `[WithAny<B>]` meant "A or B", while every other
+  stacked filter means "and". One attribute holding the set reads as what it does.
+- **The member is what the grouping reads.** An attribute on the struct had to guess which field is the key.
+
+**Considered.** Several `WithAny` sets, and-ed together: nothing needed two, and a second set can be a `With` of a tag.
+
+## D117. `World.Update` advances `EntityRandom`'s tick [#d117-random-tick]
+
+**Decision.** `EntityRandom.Tick` has no public setter: `World.Update()` adds one before any system runs.
+`Update<TGroup>()` leaves it, so a group run between two updates draws the same numbers the update drew. The tick is
+saved and restored with the singleton.
+
+**Why.** Every program that used `EntityRandom` needed a clock system whose only job was the increment, and forgetting it
+gave every tick the same numbers, with no error. The tick follows the world's update, which is what "once per tick"
+means.
+
+**Considered.** Advancing it on every `Update<TGroup>()`: a group at another rate would shift the numbers of the next
+update. A tick the caller sets: kept possible through the static functions, which take the tick as an argument
+([D79](#d79-entity-random)).
 
 ## D118. EECS055 warns when the method can be rewritten; EECS091 names the fields a frequent pass never touches [#d118-fixable-reasons-and-cold-fields]
 
@@ -3061,6 +3109,25 @@ or `RemoveAtSwapBack` of a `DynamicBuffer<T>`, no `RemoveSingleton<Emitted<T>>()
 - **A reader system generated per record type:** one more system the schedule places by itself, where the user
   writes the order.
 
+## D121. Consecutive passes over the same rows run as one walk [#d121-pass-fusion]
+
+**Decision.** Consecutive `[ForEach]` methods (or lambda passes) with the same filter and the same `Parallel`,
+`ChunkSize` and `Slices` run as one generated job, when that gives the results of the passes one after the other: no
+structural change, no `Lookup<T>` of what another writes, no per-pass result (singleton, `Reduce<T>`, `Emit<T>`) read by
+a later one, no change filter on what an earlier one writes, no shared `Scratch<T>`, at most 9 components together. Two
+systems ordered one after the other share a walk the same way when both are due in one run. Vector and batch methods
+work on blocks of 256 rows, masked walks a word at a time. `FusionMode` (`Auto`, `Require`, `Off`) mirrors `SimdMode`:
+EECS093 (Info) names a near miss, EECS094 (Error) a `Require` left apart.
+
+**Why.** Above the second-level cache the shared walk loads each row once instead of twice. Below it the rows stay in L2
+between passes, so blocks only cost: a block-fused walk runs from 131,072 rows (`SystemCode.FusedRows`), below that each
+pass runs its own loop. Per-row walks, parallel walks and two passes writing the same component fuse at any size (the
+second write of a row hits L1: `FusionBenchmark` Vitals 0.60-0.68 at 10,000 rows).
+
+**Considered.** Fusing at every size (slower in cache); fusing across a structural change or a change filter (the second
+pass would see rows the first moved, or a tick it set). A walk without fusions takes no fusion state (the cost of the
+feature on `SystemDispatch`'s plain case went from 9 % to 4 %, within the error).
+
 ## D122. A structural change under a condition marks rows; the change is applied in bulk after the pass [#d122-marked-rows]
 
 **Decision.** A `[ForEach]` method that changes its own entity under a condition gets a vector loop:
@@ -3100,8 +3167,10 @@ public ref struct DyingSystem
   `Destroy()`, for the generator and the analyzer alike. `unit.Set<Dead>()` keeps its EECS033 warning.
 
 **What stays scalar.** These are the reasons EECS055 and EECS056 report. A fixable reason names the fix.
-- **The method takes the component it changes** (as a parameter, a `Maybe<T>` or a `Mut<T>`). The method would see
-  the change at once; the loop applies it after the pass. *Fixable:* change it in a method of its own.
+- **The method takes the component it changes and uses it after the change** (later in the body, or inside the loop
+  that holds the change, or through a `Maybe<T>`). The method would see the change at once; the loop applies it after
+  the pass. A countdown that removes its own component last has its vector loop. *Fixable:* change it last, or in a
+  method of its own.
 - **Two different changes, or a value that differs per row** (`SetH(hp.Value)`). The loop marks one change of one
   value. *Fixable:* write one method per change, or set a tag here and the value in a method over the tag.
 - **Another use of the entity** (`entity.Has<T>()`, `entity.Id.Index`, `Clone()`). *Fixable:* read it as a
@@ -3111,8 +3180,8 @@ public ref struct DyingSystem
 - **A destroy together with an `Emit<T>` or a `Reduce<T>`.** A destroy cascades to children the pass has not reached
   yet. *Fixable:* emit or reduce in a method over a tag.
 - **A unique key** (`Set` or `Enable`). One value would be claimed by every row. Inherent.
-- **`[Consume]`, a `Maybe<T>`, lanes of 1 or 2 bytes, a wide component.** Their words of passing rows run the method
-  itself. Inherent.
+- **`[Consume]`, a `Maybe<T>`, records of 1- or 2-byte lanes, a wide component, a `Lookup<T>`.** Every row must take
+  the vector form to change the rows after the pass. Inherent.
 
 **Why.**
 - **The cost per row was the structural call, not the condition.** A scalar structural pass pays an entity handle, a
@@ -3152,24 +3221,67 @@ public ref struct DyingSystem
 - **Several changes per method:** each would move rows the other's marks name. One method per change is clearer and
   costs one more walk over the marked rows.
 
-## D125. Passes that merge per chunk cut 16 chunks; the helpers' spin, the partitioner and the chunk size stay as they were [#d125-scheduler-tuning]
+## D123. Large tables go on 2 MiB pages [#d123-huge-pages]
 
-**Decision.** A parallel pass that merges per chunk (a `Reduce<T>`, an `Emit<T>`) and sets no `ChunkSize` cuts its
-rows into 16 chunks of 1,024 to 16,384 rows, from the row count alone; the threads only share them out. Other passes
-keep about four chunks per thread. Four scheduler changes were measured and left out: helpers that spin only while
+**Decision.** On Linux with transparent huge pages not set to `never`, a large column or record array whose size was
+decided up front (a reservation, the initial capacity, a copy of a table such as a snapshot's) is put on 2 MiB pages:
+allocated uninitialized, its 2 MiB-aligned interior advised `MADV_HUGEPAGE` before anything touches it, the parts never
+touched dropped so their first touch faults one zeroed huge page, the parts handed out again zeroed in place. The steps
+of a doubling stay on 4 KiB pages. Elsewhere nothing changes, and there is no option.
+
+**Why.** A random lookup across a large world misses the TLB on nearly every read once the arrays outgrow its reach:
+1,536 to 2,048 second-level entries cover 6-8 MiB of 4 KiB pages, 3-4 GiB of 2 MiB ones.
+
+**Numbers** (`LookupChaseHugePagesBenchmark`, two rounds, 4 KiB and 2 MiB pages in one binary, 0 B): at 16M entities
+chases 1.3-1.7 times faster (a gathered chase 929 → 575 ms), at 1M 1.1-1.4 times; a walk in row order 1.07-1.16 times;
+creating and growing a world level.
+
+**Considered.**
+- **Advising the array after the GC zeroed it:** pages the zeroing touched stay small (a 16M world was created 1.18-1.28
+  times slower).
+- **Collapsing with `MADV_COLLAPSE`:** 13-19 ms of kernel time per huge page, a world grown to 1M 1.1-1.4 times slower.
+- **Dropping every 2 MiB, resident ones too:** reused memory faults from the kernel again (1.2-1.5 times slower growth).
+- **Huge pages for each doubling step** (discarded one after another by a table grown row by row) and **hugetlbfs**
+  (needs pages reserved by the administrator).
+- **A first attempt was dropped:** explicit huge pages for entity records gained 0-12 % at 1M entities, under the 20 %
+  bar set for it, with noise of ±10 %. The measured gain at 16M is what brought the form above back.
+
+## D124. A buffer's list is shared until it is written [#d124-shared-buffers]
+
+**Decision.** An instantiated or cloned entity shares its prefab's or source's `DynamicBuffer` lists; the first write
+takes one copy, and `Clear` drops the share without copying. The share count lives on the list: a plain count on the
+owner thread, atomic in parallel passes that may write. A prefab's lists are not counted (they are shared across worlds
+and threads and never pooled), counted lists are copied when moved to another world, and a singleton's lists (an
+`Emitted<T>`) own their copies.
+
+**Why.** Most copies of a prefab never change their inventory or waypoint list, and copying it at instantiation was the
+cost. The sharing is invisible: every way of writing unshares first.
+
+**Numbers** (10,000 entities with 16 elements each, 0 B): instantiating left unwritten 0.47-0.54 times the time, cloning
+0.56-0.66; written right after, 0.97-1.02 and 1.00-1.08; a reused capture 0.17, a restore 0.41-0.44, a rollback 0.50.
+
+**Considered.** Paged blocks (`AsSpan` must stay contiguous); an atomic count everywhere (written clones 2.23 times
+slower); copying at instantiation across threads; sharing component values ([D14](#d14-no-shared-components)).
+
+## D125. Passes that merge per chunk are cut by their rows and bytes; the helpers' spin, the partitioner and the chunk size stay as they were [#d125-scheduler-tuning]
+
+**Decision.** A parallel pass that merges per chunk (a `Reduce<T>`, an `Emit<T>`, a merging pair pass) and sets no
+`ChunkSize` cuts its chunks from its rows and the bytes a row reads, never from the threads or a measured time: about 64
+chunks, each at least 32 KB and at least 64 rows, at most `MaxChunkSize`, whole 4,096-row blocks when it stamps. Other
+passes are cut by measured cost ([D130](#d130-measured-chunks)). A pair pass counts the neighbors a row meets, so
+without neighbor lists its cut can differ between AVX-512 and ARM64 machines, never between thread counts or runs.
+Four scheduler changes were measured and left out: helpers that spin only while
 work is near, one spinning helper at a time, an affinity partitioner, and a tuner of the chunk size.
 
 **Why.**
 - **A float reduction gave different bits at different thread counts.** Each chunk's partial result is rounded on
   its own and the chunks are combined in order ([D69](#d69-reductions)), so the result depends on where chunks begin,
   and those followed `MaxDegreeOfParallelism`. A server whose tick sums a float (a mass, a center) got another total
-  on a 2-core and an 8-core machine. 16 is four per thread at four threads, what the old rule cut there; from 262,144
-  rows the chunks reach 16,384 rows and their count grows with the rows, enough for any thread count.
-  `AFloatReductionDoesNotDependOnTheThreads` checks the same bits at 1, 2, 3, 4 and 8 threads, 50 runs each, at
-  5,000, 100,000 and 400,000 rows. BDN, two rounds (base / 16 chunks, load 1.6 to 3.1 on 4 cores):
-  `ReduceBenchmark.MassParallelReduce` 100,000 rows 25.2, 27.1 / 27.0, 26.6 µs, 1,000,000 rows 227, 232 / 237,
-  232 µs; `SumParallelGenerated` 100,000 rows 5.9, 7.2 / 6.5, 6.3 µs; `EmitBenchmark.EmitParallel` 100,000 attackers
-  95.3, 113.1 / 102.6, 106.0 µs. Level, 0 B.
+  on a 2-core and an 8-core machine. A fixed count of 16 chunks with a
+  floor of 1,024 rows made small passes with cheap rows 4-11x slower than the 64-row floor it replaced; the floor in
+  bytes keeps a chunk worth its claim. `AFloatReductionDoesNotDependOnTheThreads` checks the same bits at 1, 2, 3, 4 and
+  8 threads. Screens at 32 KB against the earlier cut were level or better (a parallel emit of 10,000 rows 11.2-11.9
+  against 13.7-14.9 µs), 0 B; 64 KB, and 16 chunks at 32 KB, measured level.
 - **Spinning only while work is near did not pay.** A helper that runs out of work spins up to 100 µs, then parks.
   The variant spun only while a world was inside an update or a parallel pass, or between updates that came back to
   back (a process-wide count of busy worlds and the last idle gap), and otherwise parked at once. Between the ticks
@@ -3200,7 +3312,7 @@ work is near, one spinning helper at a time, an affinity partitioner, and a tune
 
 ## D126. Vector loops: flat lanes for element-wise passes, the masked form starts from the rows that pass [#d126-loop-shape]
 
-**Decision.** Two changes to the loops the generator writes from a `[ForEach]` method ([D90](#d90-vector-loops-reach)), and
+**Decision.** Three changes to the loops the generator writes from a `[ForEach]` method ([D90](#d90-vector-loops-reach)), and
 three measured and left out:
 
 - **Element-wise passes run over flat lanes.** A method whose every written field k depends only on field k of
@@ -3210,6 +3322,10 @@ three measured and left out:
 - **The masked form starts its active mask from `pass`.** The rows of a masked word that pass are the first mask of
   every condition chain, so each write is one `ConditionalSelect` against them instead of a select per condition and
   one more per written column and accumulator at the end.
+- **A masked word's span starts on the cache line of its first passing row**, so the job's vectors load and store
+  whole lines. Starting at the word's first row scanned up to 63 rows that do not pass (1.15-1.28 times where 1 % of
+  rows pass); the line-aligned start runs the gap benchmarks at about 0.83-0.93 (two interleaved rounds). Prefetching
+  the next small table, or the next page's line per column, was level or slower.
 - **Not changed: the permutation tables.** They stay `static readonly` vectors the JIT turns into constants.
 - **Not changed: the last rows of a run.** The rows after the last whole vector still call the method one by one.
 - **The loads name each field once.** A deinterleaving load writes each field straight into its name
@@ -3303,9 +3419,12 @@ whose results are the scalar method's, bit for bit:
   products, a reciprocal and a square root; a division by any other constant as a multiply by its reciprocal;
   `Log10`, `Tan`, `Sinh`, `Cosh` and `Tanh` of floats through .NET's vector `Log`, `Sin`, `Cos` and `Exp` in double
   precision (`LaneMath`). Without it each is reported with its fix: "set FloatMode = FloatMode.Fast".
-- **Not lowered**: `Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, `Pow` by other exponents, the hyperbolic functions of
-  doubles. .NET 10 has no vector form for them, and the generator writes no polynomial of its own: the reason says
-  so.
+- **`Pow` of floats by any other exponent**, under `FloatMode.Fast`, is `Exp(y * Log(x))` in doubles, within 2 ulps;
+  lanes with `x <= 0`, an infinite argument or NaN run the method.
+- **Math with no vector form** (`Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, hyperbolic functions of doubles, `Pow` by a
+  value, and without `FloatMode.Fast` the transcendentals) calls the scalar function once per lane inside the loop, the
+  same bits, when the rest of the body is at least 8 vector operations per call; a lighter body stays as written, with
+  the reason. `SimdMode.Require` opens it.
 
 **Why.**
 - **Exact by proof, then by test.** Each exact rewrite is checked against the scalar operation over every 32-bit input
@@ -3327,8 +3446,9 @@ whose results are the scalar method's, bit for bit:
   AVX-512 has no 32 x 32 -> high 32 multiply of vectors, so it costs two `vpmuludq` and shuffles per vector against
   one conversion pair and a `vdivpd`, for the same exact result. Not tried; the division already runs at 0.43 of
   the scalar time.
-- **Polynomials for `Atan2`, `Cbrt` or general `Pow`**: our own approximations would be one more thing to prove on
-  every platform; the loop waits for .NET to ship them.
+- **Polynomials of our own for `Atan2`, `Cbrt` or general `Pow`:** one more approximation to prove on every platform.
+  Calling per lane keeps the scalar bits; alone it lost (`Atan2` only, at 100,000 rows: 3,701 against 3,235 µs), hence
+  the gate (a heavy body with `Atan2`: 4,163 against 5,305 µs; `Sin` without `Fast`: 1,340 against 1,639 µs).
 
 ## D128. Parallel work's queue and pools take a spin gate; allocation tests measure once no background collection runs [#d128-spin-gates-and-settled-measurements]
 
@@ -3359,6 +3479,11 @@ collection, which waits for a background one that is still running.
   for the first time, the next thread to wait allocates in steady state. The sections are a few instructions, so a
   thread that finds the gate held is better off spinning and yielding than blocking.
 
+- **From .NET 11 a `ManualResetEventSlim` waits on a `Lock` too**: a wake that found a helper inside its wait created
+  that lock's event on the posting thread (120 B). The helpers park on an `AutoResetEvent` instead (on .NET 11, 2 of
+  1.05M wakes allocated before, 0 of 2.8M after).
+- **The tests warm up first.** A steady-state check runs the step until it stops allocating, then measures.
+
 **Numbers.** BenchmarkDotNet, the base (`Lock`) and the spin gate interleaved on the same machine, all 0 B:
 - `ParallelForEachBenchmark.Tick` (100k, parallel), 8 rounds: 537 µs on the base, 531 µs with the gate (one base
   round reported 1 B per operation, a `Lock`'s wait event spread over its iterations).
@@ -3380,8 +3505,8 @@ collection, which waits for a background one that is still running.
 ## D129. `[IndexKey]` is `[LookupKey]` [#d129-lookup-key]
 
 **Decision.** The attribute that declares the key a world indexes a component by is `[LookupKey]` (it was
-`[IndexKey]`); `[UniqueKey]` keeps its name. No alias is kept: `[IndexKey]` no longer compiles (CS0246, CS0234 when
-qualified), and a code fix renames it to `[LookupKey]`, the `Attribute` suffix and the qualification kept. The
+`[IndexKey]`); `[UniqueKey]` keeps its name. `[IndexKey]` was never in a release, so there is no alias,
+code fix or migration entry. The
 generated members (`world.XIndex`, `IIndexed<TKey>.Key`) and the index types do not change.
 
 **Why.**
@@ -3396,8 +3521,7 @@ generated members (`world.XIndex`, `IIndexed<TKey>.Key`) and the index types do 
 - **`[Key]` back** (D100 renamed it to `[IndexKey]`): read like any key, a record's primary key included.
 - **`[MultiKey]` / `[GroupKey]`:** "multi" names how many entities share a key, not what the key does; "group" is
   taken by `[Group]` and `GroupBy` (tables split by a value).
-- **An `[Obsolete]` alias:** pre-1.0, as in D54, D64 and D100: the compiler finds every use and the code fix
-  rewrites it.
+- **An `[Obsolete]` alias:** there is no released use to keep compiling.
 
 ## D130. Parallel passes cut chunks by the rows' measured cost; `ChunkSize` only overrides it [#d130-measured-chunks]
 
@@ -3407,7 +3531,7 @@ from the runs it already times to choose between helpers and the caller alone, a
 runs as one chunk; the first timed run is dropped (cold). From it: four chunks per thread, unless that makes chunks
 longer than 25 µs (heavy rows: chunks of 25 µs, at most 64 per thread) or shorter than 5 µs (a short pass: chunks of
 5 µs, one on the caller when the whole pass is shorter), a multiple of 64 rows. Before the first measurement the
-count rule decides (four per thread, 1,024 to 16,384 rows). A pass that merges per chunk keeps 16 chunks by count
+count rule decides (four per thread, 1,024 to 16,384 rows). A pass that merges per chunk is cut from its rows and bytes
 ([D125](#d125-scheduler-tuning)): its chunk boundaries must not follow timing. `ChunkSize` stays as an override; a
 stamping pass whose measured chunks are under 4,096 rows opens its blocks, as `ChunkSize` does
 ([D67](#d67-chunk-rows)).
@@ -3464,6 +3588,9 @@ its rows run the method, before any gather, and so do the next 3, then 15, then 
 per lookup and run, reset by a vector that resolves), in one call of a row loop out of the vector loop (`__Rows`) per
 span. Fields are lanes of 4 bytes (float, int, uint); the loop gathers only in loops of 4-byte lanes, and needs AVX2
 (`LookupLanes.IsAccelerated`), without which every row runs the method.
+
+**`Require` also opens the wide forms** (512, 256 and 128 bits) past their cost gates, within the inliner's locals
+([D135](#d135-inlined-locals)).
 
 **ARM64.** .NET 10 has no gather in AdvSimd (NEON); `Sve` has gathers, experimental in .NET 10, on SVE hardware
 only, and not measured here. So `LookupLanes.IsAccelerated` is false there and a method reading other entities runs row by
@@ -3571,6 +3698,51 @@ missing target, 1 and 4 threads, and 0 B per frame.
 - the skipped vectors as one span per call, waits doubling: 1.11 / 1.08, 1.11 / 1.02, 1.01 / 1.01;
 - waits of 3, 15, 63 (shipped): 1.13 / 1.05, 0.97 / 1.00, 1.05 / 1.04.
 
+## D132. Loops over spans and buffers share the vector-loop core; the method is copied [#d132-element-loops]
+
+**Decision.** A loop over a span or a buffer inside a method that runs row by row (`foreach (ref var x in span)`,
+`for (i ...)` reading at `[i]` and at constant offsets) is translated by the same core as a row loop, each element a
+lane. The generator copies the method into its generated file, with `#line` pointing back to yours, and runs a
+`NoInlining` local function over whole vectors before each loop; the loop as written runs the rest. A variable summed
+in the loop is a reduction, the index is a lane of indexes, and aliasing of two spans is checked at run time.
+
+**Why.** A terrain chunk, a height map or a decay over a buffer is a loop inside one entity: rows vectorize, their
+elements did not, and users wrote `Vector128` code by hand.
+
+**Numbers** (`ElementLoopBenchmark`, 10,000 entities, ratio to the scalar loop): decay over 4 / 64 / 1,024 elements
+1.07 / 0.42 / 0.27 (by hand 1.05 / 0.37 / 0.29); widening `int` into `long` 1.00 / 0.69 / 0.62 (by hand 1.41 / 0.75 /
+0.67).
+
+**Considered.** A rewritten copy of the whole compilation (costly on every keystroke); intercepting the method
+(interceptors are for lambda passes only, [D63](#d63-roslyn-features)); an `Element<T>` parameter (declined by
+the owner).
+
+## D133. A stencil is a method for one cell, `Cell<TCell, TTile>`; the generator writes the row loop [#d133-cell-steps]
+
+**Decision.** A `[ForEach]` method taking a cell of a tile and an `out` cell (of another buffer, or of its own type for
+a step in place) says what one cell becomes. The generator reads the body as an element loop over each row of the
+padded tile: every constant offset is a stream, X / Y / Z are lanes of the index, and every width is emitted behind
+constant guards. The same form also takes:
+- several input cells of one tile type (the first drives the walk) and several out cells;
+- a result per tile, `ref Reduce<T>` with `T` a component of the tile's entity, folded field by field after the rows;
+- a range of layers, `in TLayers` of a component implementing `ITileLayers` (the rows outside get what the method
+  computes on blank cells; EECS123 says when that cannot be proved);
+- a ground cell beside one layer of the tall tile under it, `Layer<TCell, TTile, TLayer>`, with the layer a type with
+  a static `Index`.
+
+A row the walk can skip is filled with what the method computes on `Cell.Blank`, and is skipped only when every out
+cell and result is proved constant there. EECS103 reports a tile stencil written by hand.
+
+**Why.** One form covers blur, waves, Life and flows, gives the same bits as the method run cell by cell, and reaches
+the hand-written `Load128` loop (`TileStencilBenchmark` `Blur9_Cell` and `Laplacian_Cell`). The row loop is inline in
+one `NoInlining` pass per method: as a local function it passed the 32 locals the JIT inlines and cost a call per row.
+
+**Considered.** A `Cell` per row (no gain over an element loop); assuming f(0) = 0 for skipped rows (wrong with a
+constant term); a routine per width (still over 32 locals for Life); `[Layer(3)]` or `.Layer(n)` for the ground form
+(a type is read like a cell). Porting the VoxelServer water to a cell method did not ship: with a per-field fold it
+matched the layered hand-written form at best and ran 2.6 to 3.6 times its steady state, because the sampled cells are
+exchanged over every layer. The water stays a hand-written tile method.
+
 ## D134. EECS103: a batch method's hand-written vector loop is reported with the method for one row [#d134-eecs103]
 
 **Decision.** A batch `[ForEach]` method whose body is a vector loop written by hand, which the generator would write
@@ -3677,6 +3849,9 @@ moved about 13% between sessions). Base is the commit before the copy fix ([D126
   destructive permutes need a copy anyway; nothing to win.
 - **The masked AVX-512 tail** (retried here once every job fits): slower, see [D126](#d126-loop-shape).
 
+**Wide components count their loop's locals too.** The gathers reuse names and share temporaries to stay at 32; a
+loop that would pass it drops its 512-bit form (the 128-bit one stays) or, with none, reports why.
+
 **ARM64.** The split is per width, so the `Vector128` / `Vector<T>` loop ARM64 runs is split and checked the same way
 (the tests run with `DOTNET_EnableAVX=0` too). The forms that need x86 permutes still run scalar there: components of
 several fields stored interleaved (`Interleaved.IsAccelerated` needs AVX2 or AVX-512), `Lookup<T>` gathers (AVX2), and
@@ -3698,6 +3873,104 @@ code included).
 `StorageVersion` bump per run): 0.98-1.00x alone and nothing on top of the attribute, so dropped. That branch's
 0.82x Move came from the same change of inlining, not from its loop; its gathers and column-by-bit map serve only
 copies.
+
+## D137. A table can keep its rows in the order of a key, with a box around each cluster [#d137-ordered-rows]
+
+**Decision.** A table can keep its rows sorted by a key and draw a box around each cluster of rows: the layout a pair
+method reads, and a gain for any pass whose readers are sorted by their targets.
+- **Who asks.** A pair method does: the generated code calls `World.OrderRows` with the component it reads positions
+  from and the cutoff. The key is the Hilbert curve over two or three axes and the coordinate over one, quantized by half
+  the cutoff. `[OrderBy]` on a member overrides it (another key, or another cell). A table nobody asked pays one null
+  check where a row moves.
+- **The sort.** A radix sort of (key, row) pairs, then one permutation of every column, presence bit and change tick,
+  at the start of the default group's update every `Interval` updates (10), or at once with `SortRows<T>()`; both
+  throw during a pass. Rows lacking the component sort last.
+- **Sooner when it pays.** When rows join or leave, a pair pass counts what the disorder costs it, and the table is
+  sorted once that total reaches what a sort costs (100 row pairs a row). Rows that only move never ask.
+- **Clusters.** 8 rows where 256-bit vectors are hardware, 4 otherwise, so a cluster is one register per axis. Boxes are
+  widened by a margin, and a row that moves into a cluster between sorts widens its box. `world.Clusters<T>()` hands out
+  the boxes, the rows and the pairs of clusters within a cutoff. A save keeps the physical order and drops the boxes.
+  EECS104 reports an `[OrderBy]` the generated part cannot keep.
+
+**Why.** A cluster against a cluster is the pair kernel of molecular dynamics codes (GROMACS), and it needs rows that
+are close in space to be close in memory.
+
+**Numbers** (2.10 GHz VM, 4 cores, AVX-512, .NET 10, two rounds; 0 B): sorting 100,000 reversed rows 2.3 ms, 33 ms at
+1M; rows already in order cost about 6.5 ns each. A crowd pair pass with the sort and lists rebuilt every 10 ticks
+takes 0.82 ms at 10,000 rows against 9.95 ms through a grid of lookups (12-15 times), 5-7 times when sparse. `Lookup`
+chases across 1M entities after sorting the readers by target: 15.7 → 7.6 ms. A table without an order: level.
+Over three axes Hilbert's order gives 0.60 (crowded) and 0.53 (sparse) of Morton's candidate pairs, for a key 1.3 times
+dearer, paid once per sort.
+
+**Considered.**
+- **An attribute as the main way in:** users would name key and cell for what the method's distance test already says.
+- **Morton order:** its jumps at quadrant boundaries leave clusters that span the map (the first version; replaced).
+- **Sorting on every write, or a tree of rows:** the margin keeps boxes valid between sorts.
+- **Clusters of 16:** within 5 % in crowds at small sizes, 22-25 % slower when sparse and at 100,000 rows.
+- **Moving only the rows out of order:** a 1 % churn already moves most rows.
+- **Two boxes per wide cluster, clusters cut where the key jumps:** both dominated by the Hilbert key.
+
+## D138. Compaction picks its instructions at run time; `Lanes.Selection` is the one row-list helper [#d138-compaction-everywhere]
+
+**Decision.** `Lanes.Compact`, behind `Emit.AddIds` / `AddLanes`, `CollectIds` and batch methods, walks a word of 64
+selected bits in the first form that fits: one write per bit for 4 or fewer; AVX-512's compress store; a write per bit
+for 12 or fewer; an AVX2 permutation table; a 128-bit byte shuffle for 4-byte lanes (NEON `TBL`, x86 `PSHUFB`);
+otherwise the scalar walk. The vector steps store whole vectors while the destination has room and write the last
+elements one per bit. The tables are literal data, so nothing is initialized and Native AOT checks no class in the
+loop. `Lanes.Selection(mask, first, destination)` writes the row numbers a mask selects, so generated code never names
+an instruction set.
+
+**Why.** Only AVX-512 had a compress instruction path; AVX2 and ARM64 servers took a branch per selected row.
+
+**Numbers** (`CompressBenchmark`, 2.10 GHz VM, .NET 10, two rounds, instruction sets switched off by environment): 4,096
+rows at 50 % selected, AVX2 4.0 → 1.5 µs, 128-bit 4.7 → 3.0 µs; 262,144 rows 268 → 162 µs on AVX2; AVX-512 unchanged;
+10 % selected level everywhere; 0 B.
+
+**Considered.** A public API per instruction set; a partial store per step at the destination's end (every step paid for
+it); a branch-free scalar walk for 5 to 12 bits (3 times slower); a 128-bit form for 8-byte lanes (1.19 ms against the
+scalar walk's 1.00 ms); skipping empty parts of the mask (mispredicted branches, 3 times slower); 16-bit tables (2 MB
+against 2 KiB that stay in L1).
+
+## D139. A pair method is what one entity does with one neighbor [#d139-pair-methods]
+
+**Decision.** A `[ForEach]` method with `[Neighbor]` parameters runs per pair within the cutoff its first test names
+(`if (d2 >= r2) return;`). The generator reads the test, asks for the order ([D137](#d137-ordered-rows)), finds pairs of
+clusters from their boxes and writes the vector loop: a cluster's rows in lanes, each neighbor broadcast, the body
+masked. The pair order per lane is the scalar order, so the loop and the method per pair give the same bits.
+- **`[Neighbor] ref T`** writes the neighbor: the pairs run one at a time in the order of the tables' rows, and EECS105
+  refuses what would make a row's view depend on that order.
+- **Parallel** passes split the rows into chunks of whole cluster words; each row is written by its own chunk, and
+  `Reduce<T>` results are combined in chunk order, so the result is the serial one (a float sum depends on the chunking,
+  never on the thread count).
+- **Lists** of each row's neighbors replace the cluster ranges where one pair runs at a time and they cost less,
+  estimated on a sample of clusters. There is no setting. On ARM64 (an Apple M4, `PairListsBenchmark`) the choice was
+  within the error of the best form in all 24 cases, and lists never won clearly.
+- **EECS105** to **EECS107** report a pair method the pass cannot run, a test it cannot read, and a neighbor search
+  written by hand (with a fix when it is mechanical).
+
+**Why.** Users write what one pair does; the grid, its upkeep and the lists are the same in every game.
+
+**Numbers** (`PairsBenchmark`): the parallel pass is 1.7-2.6 times the serial one; see [D137](#d137-ordered-rows) for the
+pass against a grid. Prefetching the neighbors' clusters was slower at every size, past the last-level cache included
+(1M rows crowded 105 → 125 ms): they are the next clusters in the sorted table, which the hardware already streams.
+
+**Considered.** Verlet lists for every entity (4 bytes per neighbor, no vector form); the 8 x 8 cluster kernel (needs
+the clusters sorted every pass); a grid of cells; a record emitted and resolved by a second pass instead of
+`[Neighbor] ref`; conflict detection across lanes (no ordering, no identical bits); gathers through `Lookup<T>` under
+`SimdMode.Auto` (still slower in several cases, [D131](#d131-lookup-gathers) stands).
+
+## D140. Pairs run in row order; a nearest search breaks ties by entity index [#d140-pair-ties]
+
+**Decision.** A pair method sees its neighbors in the order of the tables' rows. A method that keeps the nearest one
+breaks a tie in distance by the lower `EntityId.Index`, written in the method. "Keep the current target while in sight"
+is a pass before the pair method that leaves a hint in the target component, never state in the system.
+
+**Why.** Row order changes with every sort, so a result that depends on it changes with the cadence. A tie broken by the
+entity does not.
+
+**Considered.** A separate nearest form (a tree over boxes, or rings of a flat grid, which ran 1.1-1.5 times the tree):
+the pair method with a cutoff and a `Nearest` component says the same. A search without a cutoff is not a pair method
+(EECS106).
 
 ## D141. `[Drain]`, `[EntityMethod]` and `world.ParallelFor` [#d141-drain-entity-method-parallel-for]
 
@@ -3744,6 +4017,9 @@ the same names (`Components/`, `Entities/`, `Grids/`, `Indexes/`, `Lookups/`, `O
 `docs/plans/` as `designs/` (the design plans), `owner/` (the owner's own steps) and, at the root, the backlog, the
 docs to-dos and the owner's ledger.
 
+The guide pages follow the same idea, as real folders with 301 redirects from the old URLs: `basics/`, `changes/`,
+`data/`, `saves/`, `performance/`, `production/` and `help/`, so a page's place in the sidebar is its URL.
+
 **Why.**
 - **A feature's files sit together under the name its guide page uses**: `Tile.cs`, `TileSteps.cs`, `Cell.cs`, the
   tile tests and the nine tile benchmarks are one folder each, so a reader finds the code, its tests and its
@@ -3775,3 +4051,669 @@ docs to-dos and the owner's ledger.
     What is planned, and what was dropped.
   </Card>
 </Cards>
+
+## D143. Declarations not added: what the code shows stays written [#d143-declarations-not-added]
+
+**Decision.** None of these is inferred or added.
+
+| Not added | Why |
+| --- | --- |
+| `ITracked` inferred from code that reads changes | Tracking costs a tick column and a stamp per write. It must show on the type, not follow from distant code. |
+| `Mut<T>` inferred from a `ref` written on some rows | EECS053 reports it with a fix; inferring would change when rows are stamped. |
+| `[Consume]` inferred from a method that destroys every row | EECS084 reports it with a fix; the bulk destroy moves the moment the entities disappear. |
+| `[With<A, B>]`, `[Without<A, B>]` | 17 of 358 methods combined two or more, and stacked attributes read clearly. `[WithAny]` means "any of", so it takes the set ([D116](#d116-with-any-group-by-member)). |
+| `[IndexKey(Unique = true)]` for `[UniqueKey]` | A unique key changes the write path and the lookup API: a different declaration, not a flag. |
+| A `Phase` assigned to systems sharing an `[UpdateInterval]` | It would silently move the tick each system runs on, which orderings rely on. |
+| `ISystemGroupWithAny` | Nothing needed it. |
+| A `Scan<T>` parameter (prefix sums) | Nothing computes a running total over rows; `Emit<T>` already compacts rows in order. |
+| An `Element<T>` parameter for buffers | A loop over the buffer says the same and becomes the same vector loop ([D132](#d132-element-loops)). |
+| A countdown timer as a generated form | A deadline stored once and read every tick (`clock.Tick < cooldown.Until`) writes no row per tick. |
+
+**Why.** Inference is added where it changes nothing but the speed. Where it would change cost, timing or meaning, the
+declaration stays, and a rule points to it.
+
+## D144. Names come from the design the feature follows [#d144-reference-names]
+
+**Decision.** Where a feature borrows an idea, it takes the term of the field it borrows from:
+
+| Name | Was | Source |
+| --- | --- | --- |
+| `ChunkSize`, `MaxChunkSize` | `ChunkRows`, `ParallelChunkRows` | OpenMP's `schedule(static, chunk_size)` |
+| `IDirectMapped<TKey>` | `IDirectIndexed<TKey>` | a direct-mapped cache |
+| `Lanes.Selection` | `RowNumbers` | a selection vector (DuckDB, Vectorwise) |
+| `Lanes.Ballot` | `Bits` | CUDA's `__ballot_sync` |
+| `TileStencil`, `TileBoundary.Border` | `TileReads`, `Fill` | stencil codes; a Dirichlet boundary |
+| `ColdStart`, `Ground<TTile>`, `TileColumns` | `Restart`, `Columns<TTile>`, `TileColumnWalk` | a cold start; the ground of a chunk |
+| `Emitted<T>.Drain` | `Consume` | draining a queue |
+
+Kept against the same review: `World.ForEachCollected` (the collected form of a `[ForEach]` method, the one `ForEach*`
+that runs outside a pass), the generated `{Owner}ForEach` (it is a pass over rows) and `CopyEntities<TTag>` (the tag
+names the rows copied, not a filter). Of all the old names, only `World.ParallelChunkRows` was ever released: it is the
+one with a migration entry and a code fix.
+
+**Why.** A reader who knows the source finds the feature under its usual name, and one who does not can look it up.
+
+## D145. Not added: a timer wheel, NUMA and hybrid-core placement, batch probes [#d145-not-added-scheduling]
+
+**Decision.** None of the three.
+
+- **A timer wheel** for waiting entities (`TimerWheelBenchmark`, 100,000 waiting, 1 % waking a tick): 1.18-1.26 times
+  the generated vector scan (21 µs a tick), 3.6-3.9 times with a tag. It only beats a scan row by row (3 times). It
+  would pay for waits a vector loop cannot take, or with far fewer wakes per waiting entity. Where a timer is one
+  comparison, store the deadline and read it (`clock.Tick < cooldown.Until`): no row is written per tick.
+- **NUMA placement and hybrid cores** (first-touch columns, a world per node, pinned helpers, checks of P and E cores):
+  node placement needs dedicated threads, which [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)
+  declined, and measured chunks already give slower threads fewer chunks ([D130](#d130-measured-chunks)). A two-socket
+  or hybrid machine showing a loss that placement removes would change it.
+- **Batch probes of an index** (vectorized probing with refill): 1.25-1.63 times slower than one key at a time at 16M
+  keys (a gather waits for its slowest lane). Prefetching keys ahead is the form that pays
+  ([D147](#d147-prefetching)), and it lives in generated code.
+
+## D146. Wide components have an ARM64 form, table lookups [#d146-wide-arm64]
+
+**Decision.** A wide component (up to 16 words a row, read field by field) has two vector forms: AVX-512's permutes, and
+NEON's 128-bit table lookups on ARM64 (one `TBL` per field over the registers holding four rows' words, one `TBX` per
+written vector). Each is emitted only where its own cost gate says it pays; EECS055 reports a reason only when neither
+does, and the schedule line says which widths were emitted.
+
+**Why.** Without it every wide component ran row by row on ARM64 servers.
+
+**Numbers** (`KernelBenchmark.Steer*` and `Glide*`, an Apple M4, 0 B): Steer 2.07 and 1.55 times faster than rows at
+1,000 and 100,000 entities, Glide 1.87 and 1.63 times.
+
+## D147. Prefetching, behind a cache-size gate per form [#d147-prefetching]
+
+**Decision.** A pass that reads other entities at keys or ids it already holds (an `in` component's field, an `in`
+buffer's elements) prefetches the targets of later rows in two stages: the record of row i + 2k, then the component row
+of row i + k, whose address is known once its record is in cache. It covers `lookup[id]` and `Has`, index probes by
+key, parallel passes, walks two methods share, lambda passes, and `World.DestroyEntities`' id list. Each form has its
+own gate, read once per process:
+
+| Form | Prefetches once its memory is past |
+| --- | --- |
+| Row-by-row chases (parallel, fused, buffer, lambda too), `DestroyEntities` | one core's L2 |
+| Index probes, chases inside a vector loop | the last-level cache |
+
+On x86 it is `PREFETCHT0`; on ARM64 it is SVE's prefetch where the machine has SVE, and nothing otherwise. An unknown L2
+uses the last-level gate, an unknown cache means off. There is nothing to write.
+
+**Why.** Past the cache every random read misses, and the next ids are already known. Inside the cache a prefetch only
+costs (1.4-1.9 times at 1,000 entities), so the gate keeps the plain loop there.
+
+**Numbers** (2.10 GHz VM, AVX-512, two rounds, 0 B; its last-level cache is 260 MiB, so only the 16M-entity worlds pass
+it, and a run on a machine with a common 32 MiB cache is what would move these gates): at 16M entities chases
+1.27-1.43 times faster, index probes 1.36-1.48, buffer chases 1.43, fused walks 1.75, parallel chases 1.5-1.6,
+destroying 1.3; between the L2 and the last level, row chases 1.20-1.36, fused walks 1.44-2.0.
+
+**Considered.**
+- **One gate for every form:** probes and vector loops are slower forced on between the L2 and the last level.
+- **A fixed record count** (machine-dependent) and **the GC's configured cache budget** (not a contract).
+- **A third stage for a key many entities share** (2.4 times slower); distances from 2 to 64 rows (8 and 16 best).
+- **ARM64 without SVE:** loads issued ahead were 1.7-7 times slower, measured on x86 and on an Apple M4.
+
+## D148. A vector loop takes the method as written: its calls, switches and draws [#d148-inlined-kernels]
+
+**Decision.**
+- **Your own helpers are inlined** before translation: static, extension and C# 14 extension members, struct instance
+  members (writing `this` included), local functions, `ref` / `out` arguments and early returns, up to 8 deep, when the
+  source is in the compilation or the helper's assembly was built with EasyEcs's generator ([D151](#d151-foreign-components)).
+  A virtual, interface, delegate or recursive call, a call into an assembly built without it, or a callee holding a
+  loop, a lambda, `try` or `stackalloc`, stays a call, and EECS055 names it. Lambda passes do not inline.
+- **Switches and patterns are lane masks.** A switch expression is first match wins; a row no arm matches goes to the
+  method, which throws as written. A switch statement runs each section under the lanes its labels take.
+- **`EntityRandom` draws stay vectorized** for the row's own entity and a constant stream, bit for bit with the scalar
+  draw.
+- **A stage that throws becomes a reason.** Each stage that reads a method body turns its own exception into "the
+  generator failed to ..." and the plain form, and the analyzer calls the same function.
+
+**Why.** Users should not avoid helpers, switches or random draws to get a vector loop. One throwing generator stage
+drops every file it generates, so the project fails with hundreds of errors in user code.
+
+**Numbers.** A method calling helpers runs as the same code written inline (`KernelBenchmark.StepHelpers` equals
+`StepGenerated`; a `Slices` thinking pass 4.5-4.8 times faster). The IDE's cost of editing a method body about halved
+(417 → 214 ms, 57 → 28 MB) with the callees read once per compilation.
+
+**Considered.** A rewritten copy of the compilation per method (80 ms and 19 MB more per keystroke for 40 view
+methods); inlining in the declaration model (reruns on every keystroke); a code fix that moves a call into its own
+statement (it can change what the method does).
+
+## D149. The lane kernel: a flat job writes one step per width, Core walks the widths [#d149-lane-kernel]
+
+**Decision.** A flat `[ForEach]` job (straight-line arithmetic over its components' fields and constants, selects,
+`Min` / `Max`, integer and float reductions, conversions, `Maybe<T>`, every lane size from 1 to 8 bytes, whole values of
+up to 64 bytes) is generated as a `__Lanes` struct holding its loop, written over Core's lane types
+(`ILane<TSelf, T>`, `Lane512/256/128<T>`); `LaneKernel` runs it at 512 bits where the machine accelerates them, then
+256, then 128, and the method takes the rows left. A job that is not flat keeps the emitted loops.
+- **The loop lives in the job, one `Walk` per width**, so a singleton's value or a parameter is broadcast before it.
+- **Writes are selects only where the shape needs them**, and a method that writes under its last `if` skips vectors
+  none of whose rows pass, choosing by itself whether testing pays (`LaneKernel.Skips`), with no hint from the user.
+- A float sum keeps the emitted loops' result bit for bit.
+
+**Why.** One body per job replaces one per width (the generated file of such a method is about half as long), the rows a
+256-bit loop left now run at 128 bits, and the tails and masked words are written once in Core. The JIT inlines the
+struct type arguments, so the loop is the one written by hand.
+
+**Numbers.** Level on the study and the branches' A/B (`lane-kernel.md` holds each shape's), with wins where the old loops
+left rows to the method: `Cycle` and `Expire` 1.8-2 times at AVX-512, `Ratio` 5.5-6.3 times without AVX2, a stats
+recompute 3 times at 1,000 rows. One row is slower and accepted: one lane written over 10,000 rows of which 1 % pass,
+about 6 % at the default widths and 12 % at 256 bits.
+
+**Considered.** One type parameter per width for all element types (the same code; more type parameters move every
+runner's prologue); a step per vector with the broadcast inside (the JIT does not hoist it once the lane structs' locals
+fill its register budget); every shape at once (conditions and reductions measured slower at first); a public
+`[ForEach(RarelyPasses = true)]` hint (the walk recovers the gain without it).
+
+## D150. Float reductions keep two chains in flight; dead lanes are not skipped on the word's bits [#d150-vector-loop-chains]
+
+**Decision.** The loop over whole vectors of a floating-point `+`, `Min` or `Max` reduction runs two vectors per
+iteration into two sets of accumulators. The vector loops' tables are initialized when EasyEcs loads. A masked loop
+does not test a word's bits to skip a vector, and loops without a dependency chain are not unrolled.
+
+**Why.** Such a reduction is a 3 to 4 cycle chain per vector, the only chain found in the generated loops; two sets
+halve it. `Min` and `Max` are exact in any order; a float sum uses the chains only under `FloatMode.Fast`, whose order
+is fixed by the code and the table's layout, never the thread count. A table initialized late made a loop compiled
+before it call the class-initialization helper on every vector.
+
+**Considered.** Four sets (no better than two: the loop then waits on the execution ports); integer reductions (a 1-cycle
+chain under a port bound of 1.5: nothing to win); the skip on the word's bits (fewer instructions by the model, the
+battle server 1.09-1.10 times slower); unrolling every loop (under 10 % by the model).
+
+## D151. Components and helpers of another assembly are read as in source [#d151-foreign-components]
+
+**Decision.** A component from a contracts project vectorizes like one of your own: a backing field is mapped back to
+its property, and a helper or constructor of an assembly built with EasyEcs's generator is inlined, because the
+generator records what it needs there (private fields are read as lanes; a hidden static field is read once per run).
+An assembly built without the generator keeps the method scalar, and EECS055 says so.
+
+**Why.** Shared components usually live in their own project. Roslyn does not link a metadata field to its
+auto-property, and a metadata constructor has no body and no positional mark.
+
+**Considered.** Treating parameters named after properties as positional (a guess: a body may compute the field);
+reading the other assembly's IL (Roslyn exposes none).
+
+## D152. Snapshots copy what was written; sorts and buffers reuse their memory [#d152-fewer-copies]
+
+**Decision.**
+- **Incremental snapshots.** `Capture(into)` and `Restore` copy only what was written since the copy was last in sync:
+  columns, 4,096-row blocks and 64-row words by their change ticks, single rows when a word has at most eight written.
+  In sync means the same storage version, no load between and the same rows; otherwise the table is copied whole.
+  Buffers have their own list on each side, so writes after a restore stay in place.
+- **Sort spares.** A re-sort gathers each column into a spare of its shape and swaps it in; `TrimExcess` releases them.
+- **An exact buffer pool.** `FillPool(n)` fills `n` lists plus 64 for each thread that holds lists of its own.
+
+**Why.** Rollback netcode restores often and writes little. A sort should move each row once, not twice.
+
+**Numbers** (two rounds, 0 B): a rollback with 16 writes a tick 3.2 ms → 36 µs; restoring buffers 78 → 1.2 µs;
+reversing 1M wide rows 77-88 → 71-81 ms.
+
+**Considered.** A dirty list per row (memory per entity); lists kept shared after a restore (every first write copies);
+taking one or eight lists per lock (a parallel churn 5 or 1.5 times slower).
+
+## D153. `Emitted<T>` keeps the chunks' lists as segments [#d153-emit-segments]
+
+**Decision.** After a parallel pass, the singleton's list takes each chunk's list, in chunk order, as a segment, without
+copying. `Count`, `Clear`, `[Drain]` and `World.ParallelFor` use them in place; a span read, a write,
+`World.SingletonRef`, a capture, a save or a load joins them once. Records stay in chunk order, bit for bit on any
+number of threads, and no user code changes.
+
+**Why.** Copying the records into one list was the largest part of an emitting pass that only drains them.
+
+**Numbers** (two rounds, 0 B): `EmitParallel` 10,000 rows 16.3 → 11-12 µs, 100,000 rows 98 → 50-53 µs; followed by a
+`[Drain]` pass, 100,000 rows 240 → 192-204 µs; the world benchmarks level.
+
+**Considered.** `Count` and `Clear` beside `Items` (users change code); an `Items` property that joins (joins for
+`Count` too); a segment field on every buffer (8 bytes per entity buffer). A subclass flagged by a negative share count
+was chosen: writes already branch on that count, and a span read gains one compare. At most 64 segments, then an append
+joins.
+
+## D154. Symmetric pairs run once; the pair pass pays for the rows it visits [#d154-pair-pass-costs]
+
+**Decision.**
+- **Writing both sides** (`ref` of the row and `[Neighbor] ref` of the same component, no attribute) runs each
+  unordered pair once, one at a time. In parallel, chunks of 256 rows are colored so that no two of a color write one
+  cluster, and the colors run one after another: the same result on any number of threads (float sums differ from the
+  serial pass in the last bits). Each color is timed on its own when the pass decides how many threads help.
+- **Cluster pairs are found through a grid** over the two axes the boxes spread along most, not a sweep along one.
+- **A filter that passes few rows** draws lists only for the clusters holding one (under one cluster in four), and a
+  cluster that gains a passing row is added without a redraw.
+
+**Why.** Newton's third law halves the pairs. The sweep met every box of its strip across the map (330 per box at
+100,000 rows). A pass with 12 seekers in 4,000 rows redrew every cluster's list each time.
+
+**Numbers** (`PairHalvesBenchmark`, AVX-512, 4 threads): the colored pass 0.48-0.58 of the same pass on one thread; on
+one thread it costs up to 15 % over the serial one. Against the full parallel vector pass that writes only its row, the
+symmetric form wins on sparse worlds and contacts and loses on dense crowds (about 1.2-1.3 times). The grid: a draw of
+100,000 churned rows 27.8 → 12 ms. A filter passing 3 rows in 1,000: 0.28-0.30 of the time, then 0.65-0.73 of that with
+the incremental lists; level when every row passes. 0 B.
+
+**Considered.** Atomics on the written neighbor (no defined order); a chunk per pair of tables (too few chunks);
+choosing chunks by the thread count (results would depend on it).
+
+## D155. Past the last-level cache, write-only columns and snapshot copies stream [#d155-streaming-stores]
+
+**Decision.**
+- **A vector loop streams a column it writes without reading**, with non-temporal stores, when the columns the pass
+  moves are past the last-level cache and the run has at least 1,024 rows: the schedule says "write-only columns
+  streamed past the last-level cache". A `+=` or a conditional write keeps plain stores.
+- **A capture or restore of a table past that cache** copies its unmanaged columns with non-temporal stores, four pages
+  at a time, gated on the whole table (AVX; ARM64 uses `memmove`).
+- **The roofline is a measuring method, not a feature** (Williams, Waterman and Patterson): a pass is placed on the
+  machine's bandwidth and peak before it is changed.
+
+**Why.** A line that is only written is still read into the cache first, and none of it survives. `memmove` streams per
+call, so a snapshot of a large table streamed its large column and not the smaller ones of the same copy.
+
+**Numbers** (2.10 GHz VM, 260 MiB last-level cache, 0 B): a capture of 4M rows 43 → 34-35 ms and a restore 42 → 36-37
+ms; 100,000 rows level.
+
+**Considered.** A plain loop of non-temporal stores for copies (slower than glibc's); streaming column resizes (a wash:
+allocating and first touching outweigh the copy); a gate over the whole world (untested).
+
+## D156. The generator owns a tile's second buffer, and lets settled tiles sleep [#d156-tile-steps]
+
+**Decision.** A `[ForEach]` method that takes its tile by `ref` (`ref Tile<Heat, Plate>`, or a cell method with an `out`
+of the cell's own type) steps the tile. Each pass is one time step (Jacobi): the pass keeps a second buffer per tile,
+swaps it with the cells once every tile has stepped, zeroes the rows the step skipped and stamps only the tiles that
+changed. Around it:
+- **A tile that wrote nothing sleeps.** It wakes when a neighbor's facing edge changes, another system writes its
+  cells, something the step reads changes, or a neighbor leaves. This holds only when every other parameter is an
+  `Entity`, a `Scratch<T>`, a tile of the same grid or a tracked component. A field that moves nearly everywhere (7 of
+  8 tiles changed) steps every tile for the next 15 passes without comparing.
+- **No setup lines.** An empty cell buffer is sized from the shape, and the pool limit of its cell type is raised to a
+  tile's cells when the module loads.
+- **A column loop is checked once** when its bounds are constants or the shape's extent; other loads stay checked. In a
+  checked loop from 0 or later every load of a column is one index plus a constant offset.
+- **Cells are stored without padding**; the halo is exchanged per step.
+
+**Why.** The hand-written form kept a second buffer and a commit system that copied every stepped tile each tick. A
+swap is O(1) per tile. The bookkeeping of sleeping costs more than it saves when the whole field moves (737 µs without
+against 1,003 µs with, at 1 thread), hence the awake passes.
+
+**Numbers** (BDN on a shared VM, so differences under about 15 % are not resolved): the generated step ties step plus
+commit written by hand (the value is the commit system and its copy going away, not speed); a sparse field costs about
+1.7 times the hand-written sleeping at 1 thread. Storing tiles with their halo padding was 1.36 times slower at 4
+threads (`TileHaloBenchmark`: a 27 % larger buffer, the ring copy scattered over neighbors' lines).
+
+**Considered.** A swap of two user buffers (two buffer types left to the user); copy-on-write lists; a filter built
+per pass for the changed test (it allocates past 255 component types, so it is built once per type).
+
+## D157. `[GaussSeidel]` relaxes a field in place, tiles color by color [#d157-gauss-seidel]
+
+**Decision.** `[ForEach, GaussSeidel]` steps a `ref` tile in its one buffer. Tiles are colored from the parities of the
+grid key's integer fields (two colors for a faces stencil, one bit per field when the step reads edges or corners), and
+the tiles of one color step at once, each sweeping until it settles (`MaxSweeps`, by default its cell count), with the
+same result on any number of threads. `tile.ColdStart()` settles a tile from nothing, and `tile.Sweep` numbers the
+sweep, so a step can walk the rows one way and then back. EECS117 suggests the form for a `Min` / `Max` relaxation; a
+torus with an odd number of tiles on an axis throws.
+
+**Why.** Jacobi moves a value one cell per pass: right for a field that steps in time (heat, waves, Life), slow for one
+read only once settled (distance, flood fill, scent). A field relaxed from its last values keeps what a source that
+left had written, fading a step per sweep (distance-vector routing's "count to infinity"), hence `ColdStart`; a walk
+one way climbs back one row per sweep, hence `Sweep`.
+
+**Considered.** Colors from the offsets the method reads (the key's parity is known per tile without reading the body);
+a user-written system per color (does not compile for generic grids); a lane-shift helper on tiles (dropped: no case
+needed it beyond `Sweep`).
+
+## D158. `[ForEach(MaxRows = N)]` is a budget per run [#d158-max-rows]
+
+**Decision.** The first N rows in query order are collected when the pass starts (`World.ForEachCollected`), then the
+method runs on each outside the walk, on copies of its components with the `ref` ones written back. So it may make any
+change, loads and saves included; with `[Consume]` each row is destroyed after its method. Forms that need the walk
+(parallel, slices, change filters, spans, tiles, pairs, a required vector loop or fusion) are refused (EECS118), and
+EECS119 offers the form to a hand-written `CollectIds` and loop.
+
+**Why.** Work a pass refuses, or a cap of requests per tick, was written by hand in an `OnUpdate`.
+
+**Considered.** A separate attribute or a queue type (the rows that wait are already the queue); running the method
+inside the walk (it could not load or save).
+
+## D159. Typing costs the generators declarations only, and a costly rule has its own analyzer [#d159-ide-cost]
+
+**Decision.** Type models (runners, record passes, entity methods, systems) are built from declarations; facts read
+from a method body are a model per method that only implementation output reads; stages only that output needs bind
+after their syntax provider. EECS033 runs in an analyzer of its own, so a project that turns it off pays nothing.
+
+**Why.** Roslyn builds every syntax provider's table on each keystroke, and skips an analyzer only when every rule it
+supports is off.
+
+**Numbers** (the unit test project): a keystroke 400-800 → 285-291 ms; EasyEcs's analyzers with EECS033 off
+20.3 → 10.1 s.
+
+**Considered.** Fewer generated forms in the IDE (the members must stay while typing).
+
+## D160. Analyzer rules report facts, not guesses [#d160-analyzer-facts]
+
+**Decision.**
+- **EECS033 matches the generated member by its component**: the member it suggests must sit in that type's own
+  generated class, namespace and assembly. A component of the same name elsewhere gets no suggestion.
+- **Not added:** a rule for removing a component to pause it, and one for a flag where a tag would do.
+
+**Why.** A fix that reads another component is worse than no report. A pause and an end look the same in code, and how
+often a flag flips, which decides between a tag and a byte column, is not in the code; EECS055 already offers the split
+that is right either way.
+
+**Considered.** Comparing the member's return type (`Has`, `Remove` and `Is` name no type).
+
+## D161. Generator gaps of the voxel server that stay [#d161-declined-gaps]
+
+**Decision.** Not added: a `[Prefab]` with buffer and absent fields; a keyed read of a found entity; a helper for the
+steady-state allocation check; a bundle of lookups as one parameter; box (Chebyshev) cutoffs for pair methods.
+
+**Why.** A gap is built when it saves users lines or thought. The prefab form adds lines to the sample; a keyed read
+still costs two lookups, its index and value being two components; the helper is one sample's test plumbing; the bundle
+saves about five lines and is a fifth parameter form to learn; the only user of a box cutoff counts viewers per chunk
+through an index, where a pair method would visit every pair in view.
+
+## D162. Owner calls on the newest tile and copy forms [#d162-owner-calls]
+
+**Decision.**
+- **A row stencil walks its columns with `c.Columns(step)` and stores with `col.Store(v, into)`**: the column's address
+  is computed once and every offset folds into the load.
+- **EECS116's fix deletes the commit it replaces**; every other copy of an unfilled buffer over a tile's cells is
+  EECS121, without a fix (deleting a copy changes what a pass does).
+- **EECS120** (Info) reports a tile load at a column the generator cannot follow, which is then checked on every call.
+- **`World.CopyEntities<TTag>` is kept**: rows copied into another world with a component set named once.
+- **Not built:** `Enter` handing out the stepped tile; `Rows()` walking odd sweeps from the last row on its own; a
+  `FromEast` / `FromWest` lane shift.
+
+**Why and numbers.** Columns with `Store` against hand code: 0.75-0.90x past the last-level cache, 1.01-1.07x in it.
+`CopyEntities` against a create loop: 0.70-0.93x for three components, level for one scattered. The tile from `Enter`
+saved one call and built an out tile on the stack (a wash). Turning sweeps saved rows only where few are active and
+lost up to 14 % where all are. The lane shift is a general SIMD helper (`Vector128.Shuffle`), not tile code.
+
+## D163. A reservation faults its pages in [#d163-populate-reservations]
+
+**Decision.** On Linux 5.14 and later, the columns, entity rows, records and free ids a reservation sizes (`Reserve`,
+`EnsureEntityCapacity`, the initial capacity) are faulted in at the reservation with `MADV_POPULATE_WRITE`, one call per
+run of 2 MiB windows not yet resident. Arrays a call writes whole as it allocates them (a load, a restore, a snapshot,
+`CreateEntities`) are left to the first touch.
+
+**Why.** A reservation is there to pay before the tick that fills it, and with first-touch faults that tick paid.
+
+**Numbers** (two rounds, 0 B; 4 KiB pages / 2 MiB pages): the tick filling a reservation of 1M spawns 38 → 17 ms /
+67-86 → 16 ms; of 16M, 857-965 → 219 ms / 2.5 s → 224 ms.
+
+**Considered.** Populating copied arrays too (a load 1.04-1.06x slower: the whole array zeroed ahead of the copy);
+populating to make huge-page faults cheaper (the same cost, paid by the host); keeping a disposed world's columns for
+the next one (the same faults); tuning the GC (the application's choice).
+
+## D164. Small parallel passes run uncut; parallel forms weighed and not built [#d164-parallel-not-built]
+
+**Decision.** A parallel pass over at most 64 rows of one table is one chunk. Not built:
+- `[Accumulate]` users sharing a stage: no stage of the voxel server or the battle server is lost to a total.
+- A row-mask parameter for a batch `[ForEach]` method: the method for one row is the form that gets masks, and EECS103
+  rewrites a hand-written vector loop into it.
+- Entering a stage that runs alone with plain stores (a wash), timing each participant of a wide run (stage
+  0.72 → 1.33-1.39 µs: claim contention counted as work), padding the chunks' `Emit<T>` lists apart (0.96-1.11x).
+- Pinning helper threads to cores: not measured, it needs 8 cores or more that nothing else uses.
+
+**Why.** Each was measured, or found to have no case in the two large examples. A fallback below one default chunk was
+refused too: the cost is learned per chunk, so heavy rows would never be split.
+
+**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x.
+
+## D165. `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand [#d165-generated-members]
+
+**Decision.**
+- `[Tile(...)]` writes `ITile<TKey>` from the key attribute's arguments, and `Beside` is inferred from the key's members
+  (an int key, or `X` / `Z` / `Y`); a 2D `(X, Y)` key is refused rather than guessed.
+- `[UniqueKey(SlotsPerAxis = N)]` writes the direct-mapped window's `Slots` and `SlotOf`.
+- `[MinBy]` / `[MaxBy]` on a reduction's key keeps the row with the lowest or highest one; a tie keeps the earlier row
+  on any thread count, and it runs as a vector loop.
+
+**Why.** The same members were written by hand in the samples and pages, with the same mistakes to make. The other
+generators read the tile's key through the attribute, since generators do not see each other's output.
+
+**Considered.** Taking `(X, Y)` as a 2D grid (the tile faces call their second axis depth, `Z`).
+
+## D166. Inline arrays are lanes, and `ParallelFor` takes a lambda [#d166-inline-arrays-parallelfor]
+
+**Decision.**
+- A component holding an `[InlineArray]` of at most 16 elements is read as that many lanes, and a loop over it with a
+  constant count is unrolled into the row loop.
+- `world.ParallelFor(ref items, values..., static (ref T item, V v) => ...)` is intercepted like the other lambda
+  passes: an `IForSpan<T>` job whose chunk is a vector loop where the body qualifies. Captures (EECS095) and structural
+  changes are refused.
+
+**Why.** Both were scalar however plain the code: a hand-written `IForSpan<T>` job was the only parallel form of a list.
+
+**Numbers** (0 B): 10,000 light items 7.8-8.3 µs by hand, 2.0 µs with the lambda; 100,000 heavy ones 322-375 against
+76-91 µs.
+
+**Considered.** A wide form per array element (the wide form names members); intercepting hand-written jobs
+(interceptors serve lambda passes only, D18, D63); `ParallelFor(count, ...)` over arrays (no use beyond buffers).
+
+## D167. The halo is pulled every pass; only the neighbors' ids are kept [#d167-halo-pull]
+
+**Decision.** A by-value pass and a cell method find each tile's neighbors once, keep their ids until a tile joins,
+leaves or moves, and copy the halo from the neighbors' buffers every pass. Push halos (each tile's ring kept after its
+exchange and updated by the tiles that changed) were built and not shipped. The exchange also has no interior and ring
+overlap: a pass does not step the interior while the halo arrives.
+
+**Why.** A kept ring holds the same bytes the exchange copies from the neighbors' buffers, so loading it saves no copy
+and adds memory of its own, and finding what changed costs a scan of changed tiles before every pass (5 µs at 1,024
+tiles, 1 ms at 262,144). Push ran dense stencils 1.09-1.31 times slower than pull. With the rings off and only the ids
+kept, the same passes ran 0.63-1.02 of pull: the cost was the search of the grid's index, not the copy. Overlap pays
+when the halo travels over a network; here it is a copy in memory that is a few percent of a step.
+
+**Numbers** (two interleaved rounds, head / base): `TileNeighborBenchmark` search 0.23 and 0.36 at 1 and 4 threads;
+halo exchange 0.62-0.78, sparse passes 0.61-0.78, 9-point blur and Laplacian 0.85-0.93; 0 B.
+
+## D168. A query stamps the rows it visits; integer tuple keys are read element by element [#d168-query-stamps]
+
+**Decision.**
+- A query over change-tracked components stamps each row it visits, before the loop's body sees it, without a call per
+  row. It does not stamp a whole word of rows ahead.
+- A value index keyed by a tuple of integers hands its dictionary a wrapper key read element by element, not a comparer.
+
+**Why.** A loop that breaks would report rows it never visited to `Changed<T>` passes. A comparer is an interface call
+per hash and compare, and one wide load over the narrow stores that wrote the key cannot be forwarded by the CPU.
+
+**Numbers.** The query's tick pass about 0.5-0.6x; tuple-key lookups about half the time.
+
+**Dropped, measured in the same round.** A short path for tables without holes in the enumerator (`QueryWrite` 1.21x
+slower), flipping retired entities' bits in place (cleanup 106 → 134 µs), `Removed<T>` read from a log (the cost is per
+visited row), and reading a batch of chases together (level).
+
+## D169. Generated text reads as a person would write it, with the same IL [#d169-generated-text]
+
+**Decision.** A generated file names a type it uses twice through a file-level alias (`__Health`), keeps parentheses
+only where precedence or a reader needs them, stores without a temporary unless a later write of the statement changes
+what it reads, and names a pass mask once per vector.
+
+**Why.** Users read generated files, and every repeated `global::` name is text the compiler and the IDE parse again.
+
+**Numbers** (the benchmark project): 5,048,414 → 4,509,703 bytes and 39,358 → 18,687 `global::`; 16,999 method bodies
+IL-identical for the aliases and parentheses.
+
+**Considered.** A local wherever it shortens the text (a job past 32 IL locals loses its inlining, D135).
+
+## D170. A world's unmanaged memory comes from mimalloc [#d170-mimalloc]
+
+**Decision.** Every unmanaged buffer a world owns (entity records and rows, unmanaged columns, presence bits, tick
+summaries, free ids, relation links, snapshot copies, sort and pair scratch) lives on 64-byte-aligned blocks of mimalloc
+v2.1.7, carried by the package for six runtimes. Managed columns and arrays of references stay on the GC heap. Where the
+library does not load, the pinned heap is used.
+- **A replaced block is freed late**, once no pass runs, since a pass may hold an address into it; what `TrimExcess`
+  lets go waits for the next update or trim. `Dispose` frees all but the records (stale handles still read them).
+- **Freed memory stays mapped for 1 s** unless `MIMALLOC_PURGE_DELAY` says otherwise: at the default 10 ms the next
+  world faulted every page in again.
+- **An entity record names its table by id**, so it can live outside the GC heap.
+- **A throw helper on a hot path is `[DoesNotReturn]`, never `NoInlining` alone**: a call the JIT believes returns
+  spilled a pair loop's registers (1.14-1.21x).
+
+**Why.** Large pinned arrays are gen2 objects, and allocating them starts gen2 collections.
+
+**Numbers** (shared VM): creating a world 0.32-0.72x, growth of 4M rows 0.46x, capture 0.51-0.67x, load 0.85-0.87x, gen2
+collections halved. **Four families are slower and accepted until a machine with hardware counters:** the voxel
+server's 100 ticks at 50 players 1.20-1.27x (level without tiered PGO), access 1.02-1.28x, a single entity with a
+filter 1.05-1.17x, change-tracking ticks 1.08-1.13x.
+
+**Considered.** `NativeMemory`, the C runtime's allocator (about the pinned heap's time; glibc's was 1.4-2.4x slower at
+1-4M rows); `GC.AddMemoryPressure` (starts the collections being removed); freeing at once (unsafe for passes in
+flight); never purging (a trimmed world's memory never goes back). A value index's id lists stay managed: native they
+made lookups and re-keys 1.16-1.63x slower.
+
+## D171. Native AOT links mimalloc, WebAssembly compiles it [#d171-mimalloc-aot-wasm]
+
+**Decision.** A Native AOT publish links the runtime's static mimalloc (`EasyEcsStaticMimalloc=false` keeps the shared
+library beside the executable). An app that builds its native module for browser-wasm compiles mimalloc's sources, which
+the package carries; without a native build, or with `EasyEcsWasmMimalloc=false`, it uses the pinned heap.
+
+**Why.** Static linking ships one file fewer. A prebuilt wasm library would have to match the app's emscripten, which
+differs between .NET versions.
+
+**Numbers.** AOT check 72.7 against 71.0 ms (level); the live demo at 20,000 entities 0.57-0.60 against 0.59-0.63 ms a
+step, level at 100,000, the bundle 56 KB larger.
+
+## D172. A table lists one tombstone per 64 rows of its room [#d172-tombstone-list]
+
+**Decision.** The list of rows destroyed during a pass is sized with the table's rows, one entry per 64 rows of room.
+Past it, the table finds its tombstones by a scan of the rows when the last pass ends, at most 64 rows read per
+tombstone closed.
+
+**Why.** A list grown by doubling allocated in the first burst of a reserved table (65 KB, twice, in the voxel server).
+
+**Considered.** A list for every reserved row (4 bytes a row, 8 % more bytes to reserve, the battle server's tick
+1.07-1.18x); a bit per row (the holes are closed in the order of the list).
+
+## D173. Emit lists and buffer reserves belong to the world [#d173-world-emit-lists]
+
+**Decision.** The lists of an emitting pass's chunks belong to the world, all as long as the longest chunk needed; a list
+goes back to the pool that made it, wherever its records went, and `TrimExcess` lets them go. A world's `ReserveBuffers`
+is its own until it is disposed; `FillPool` stays the process's.
+
+**Why.** Which list a chunk gets, and how many worlds on several threads hold at once, are up to the threads, so a pool
+per process with lists of their own lengths kept growing at times no warm-up could cover.
+
+**Costs.** Free lists as long as the longest chunk; a world made per match warms its lists again.
+
+**Numbers.** Parallel emit passes 6-12 % faster or level at 0 B.
+
+**Considered.** Keeping only the length per process (the count still depends on how passes meet); a pool per thread
+(records are joined on the owner thread, so the lists wander).
+
+## D174. `EasyEcs.Native`: a C# world driven from other languages through a C library [#d174-native-world]
+
+**Decision.** A separate package, `EasyEcs.Native`, turns a project into a Native AOT shared library: one
+`[ExportWorld]` method per assembly makes the world, `[assembly: ExportComponent<T>]` and `ExportQuery<T1..T9>` choose
+what else is exported, and the generator writes the exports into the user's assembly. Components and systems stay C#.
+- **ABI.** Prefix `easyecs_`; `easyecs_abi_version()` is `major << 16 | minor` (a minor only adds). A status is a negative
+  `int32_t`, with `easyecs_last_error()` kept per thread. A world handle is a `uint64_t` of version and index, so a
+  destroyed world's handle is refused; an entity is its `EntityId`'s 8 bytes. No schema file: the C# struct is the schema.
+- **One body per function** in the package, generic over the component or a generated query struct; an export is one line.
+- **Batch first:** spawn from arrays, get or set many, and query runs that point into the world's own columns, valid
+  until the next call that may change its structure.
+
+**Why.** Game servers and tools in Rust, Go or Node need the world without a second ECS. A call per entity costs more
+than its work.
+
+**Considered.** Users who never write C#, with components declared at run time (the flecs model): not built. An npm
+WebAssembly package: the native library is faster and multi-threaded for Node servers. Exporting every unmanaged
+component (a surface nobody chose). Pointers or `GCHandle`s as handles.
+
+## D175. Bindings are written after the build; the fixed part is published [#d175-native-bindings]
+
+**Decision.**
+- **Rust, Node and Go bindings and a C header** are written after the build by a tool that reads a model the generator put
+  into the assembly, and measures each struct's size and offsets on the runtime.
+- **Registries get what every project shares**: crates `easyecs-sys` and `easyecs`, npm `easyecs-native`, a Go module under
+  `bindings/go/easyecs`. A project's own exports are its `easyecs-world` crate, module or package, which pins exactly the
+  same version.
+- **Declared, not linked**: the library is the user's, so the published packages cannot link it.
+- **Each language holds the safety it can**: Rust borrows the world mutably across structural calls and runs; Go takes a
+  mutex per world; Node checks koffi's layouts when it opens the library.
+
+**Why.** A Roslyn generator cannot write files, and an MSBuild task would load the user's assembly into MSBuild. Types
+differ per project, so no registry can hold whole bindings.
+
+**Considered.** Computing layouts in the generator (the C compiler would then check the generator, not .NET); publishing
+nothing (no name to install, the core copied into every project); N-API for Node (a native build for users); the npm name
+`easyecs` (another project's).
+
+## D176. A host system is a callback over an exported query [#d176-host-systems]
+
+**Decision.** `easyecs_{query}_add_system` places a system written in the host's language in the world's schedule (a group,
+one system to run after and one before, by name). It gets every run of the query in one call per update, alone, on the
+updating thread, with the world's structure frozen. It declares the columns it writes, whose tracked components are
+stamped. A negative return fails it as an exception does, under the world's `SystemErrorPolicy`.
+
+**Why.** An exported query's run layout is already typed and checked in every language. A call from the host costs 7 ns
+from C or Rust, 45 from Node and 110 from Go, so one per table would make Node and Go pay per table.
+
+**Considered.** Components named at run time (untyped pointers and a second, unchecked way to name columns; C# has
+`World.ForEachRuns` for that); slots declared in C# (a C# change per host system); running it beside other systems (Node
+takes no call from another thread).
+
+## D177. The runner calls a job in one place, and a small merging pass runs uncut [#d177-runner-one-call]
+
+**Decision.**
+- **One call per item.** The parallel runner calls every item of a pass through one method that is never inlined and has
+  no handler around it (`RunItem`).
+- **A merging pass of one chunk is not cut.** A pass that merges a result (`Reduce<T>`, `Emit<T>`) whose rows fit one
+  chunk of its count cut runs that chunk on the calling thread: no chunk arrays, no runner, the same partial result
+  from the identity.
+
+**Why.** Dynamic PGO devirtualized the job's call inside the runner's `try` / `finally` and inlined the job there, where
+its loop reloaded its constants from memory at every element (1.35 times its own serial loop for a light job). Cutting a
+pass into one chunk cost about 60 ns of a 540 ns float sum and 20 ns of a 64 ns vector sum.
+
+**Numbers** (shared VM, two interleaved rounds, 0 B): a light `ParallelFor` of 10,000 elements 4.84 → 4.03 and
+5.79 → 3.82 µs, of 100,000 31.9 → 25.3 µs; a parallel reduction of 1,000 rows 589 → 521 and 540 → 513 ns, a vector sum
+85 → 69 ns.
+
+**Considered.** A cost threshold for the merging pass (the cut by count must not follow the machine: it decides the
+result's bits).
+
+## D178. A generated entry point is found through its owner's namespace [#d178-entry-point-namespace]
+
+**Decision.** The entry point of a `[ForEach]`, `[Drain]` or `[EntityMethod]` method (`Owner.Method(world, ...)`) is a
+C# 14 static extension member declared in the owner's namespace. A call in a file that does not import that namespace,
+for example one that only aliases the owner (`using Alias = Game.Hunters;`), binds to the method itself and fails to
+compile. EECS122 reports that call and its fix adds the `using`.
+
+**Why.** Extension members are found only where their namespace is in scope. The alias is not the cause: once the
+namespace is imported, `Alias.Method(world)` binds. The compiler's own error (a missing argument, or a wrong overload)
+does not say what is missing.
+
+## D179. Sorts and cluster searches keep their scratch [#d179-kept-scratch]
+
+**Decision.** The scratch of a table's sort belongs to the world (one array per role, grown to a power of two, let go by
+`TrimExcess`); a cluster search's is per thread, since a batch method searches on its pass's threads. Neither rents from
+`ArrayPool<T>.Shared`.
+
+**Why.** Under high memory load the shared pool drops its arrays at every gen2 collection, so the next sort allocated in
+steady state (8 KB to 590 KB in allocation tests of loaded runs).
+
+**Numbers** (`RowOrderBenchmark`, 24 cases, two rounds): 0.89-1.08 of the rented form on the means.
+
+**Considered.** A private `ArrayPool<T>` per world: it does not trim, but it takes a lock per rent and return where the
+owner thread needs a field read.
+
+## D180. The benchmark job keeps its warm-up and two processes [#d180-benchmark-job]
+
+**Decision.** Keep / revert decisions and the site's numbers use one job: 2 processes, 6 warm-ups and 8 iterations of
+250 ms. `--dev` (one process, 3 warm-ups, 5 iterations of 150 ms) is for screening, and what it shows is confirmed with
+the default job. The generator benchmark uses the same job; the checks that its test code compiles and analyzes clean
+moved from its setup to a unit test.
+
+**Why.** The shorter warm-up takes two thirds of the time and reads parallel classes wrong: they keep speeding up for
+2-4 s in each process (one pass benchmark moved 9-19 %). Two processes of the generator benchmark differed up to 9 % on
+compiling, which one process hides.
+
+**Considered.** 3 warm-ups with 150 ms iterations as the default (244 s against 375 s, for the drift above); one process
+for the generator benchmark (642 s against about 1,190 s, not adopted).
+
+## D181. The site's benchmark numbers come from CI, for one runtime [#d181-numbers-from-ci]
+
+**Decision.** `bench.json`, which every table, chart and headline on the site reads, is filled from a run of the
+`Benchmarks` workflow on a hosted runner (`tools/perf/sync-ci.sh`), and each table names the machine of its run. A
+machine of our own decides whether a change is kept; its numbers are not published. The site shows .NET 10 only.
+
+**Why.** A published number should come from a run anyone can repeat from the repository. With one target
+([D15](#d15-net-10-only)) and .NET 11 measured level with .NET 10, a second column would repeat the first.
+
+**Considered.** The machine that makes the decisions (nobody else can rerun it); both runtimes side by side (chosen
+while the package had both targets, dropped with the second target). Hosted runners are shared machines, so a moved
+number is checked before it is committed.
