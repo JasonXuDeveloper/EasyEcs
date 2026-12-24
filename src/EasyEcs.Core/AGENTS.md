@@ -242,7 +242,7 @@ Parameters/Emit.cs          Emit<T>: records a [ForEach] pass appends to a poole
                             chunk order to singleton Emitted<T> (a DynamicBuffer<T>; passes append, readers clear) as
                             segments, not copied: EmitStore (BufferStore.Segmented) joins them only when read as one
                             span or written; Count, Clear, [Drain] and ParallelFor take them in place (Run);
-                            AddIds / AddLanes: a vector loop's passing lanes appended compacted, in row order;
+                            AddLanes: a vector loop's records of the passing rows, whole vectors at the list's end (RecordLanes);
                             Emitted<T>.Drain + IDrain<T>: a [Drain] pass (the records walked, then cleared)
 Parameters/EntityRandom.cs  EntityRandom: deterministic random numbers, a pure function of (seed, entity, tick, stream)
                             (four SplitMix64 finalizer rounds); a singleton (Seed, and a Tick the world adds one to
@@ -428,6 +428,9 @@ VectorLoops/LaneMath.PerLane.cs LaneMath.PerLane: math with no vector form (or n
 VectorLoops/RandomLanes.cs      EntityRandom's draws in generated vector loops: the run's ids read as 8-byte lanes in
                                 place (Ids; a partial vector's copied), EntityRandom's hash in 64-bit lanes, Bits / Float /
                                 Range at Vector512, Vector256 and Vector128 (TVector picks), bit for bit with the scalar draw
+VectorLoops/RecordLanes.cs      the records a vector's passing rows emit (Emit.AddLanes): a vector per lane of the record compacted
+                                by the mask, interleaved, stored whole (Write: 1 to 4 lanes; VPCOMPRESS / AVX2 permute / byte
+                                shuffle tables of Lanes), and the rows' ids as lanes (Ids)
 VectorLoops/TableLanes.cs       a uniform table of up to 16 values read at a lane index: Load (a column of the elements' field
                                 into the vectors it fills, once per run), Pick (VPERMD over 16 or 8, a shuffle per vector of 4)
 VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/plans/designs/lane-kernel.md, hidden): ILane<TSelf, T>

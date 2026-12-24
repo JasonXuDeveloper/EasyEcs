@@ -196,10 +196,10 @@ public static class Lanes
     }
 
     // Whether a byte shuffle with indices from memory is one instruction: TBL (ARM64) or PSHUFB (SSSE3).
-    private static bool Shuffles => AdvSimd.Arm64.IsSupported || Ssse3.IsSupported;
+    internal static bool Shuffles => AdvSimd.Arm64.IsSupported || Ssse3.IsSupported;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> Shuffle(Vector128<byte> values, Vector128<byte> indices) =>
+    internal static Vector128<byte> Shuffle(Vector128<byte> values, Vector128<byte> indices) =>
         AdvSimd.Arm64.IsSupported ? AdvSimd.Arm64.VectorTableLookup(values, indices)
         : Ssse3.IsSupported ? Ssse3.Shuffle(values, indices)
         : Vector128.Shuffle(values, indices);
@@ -225,6 +225,18 @@ public static class Lanes
 
         if (mask != 0) Visit(ref Unsafe.Add(ref from, at), mask, ref Unsafe.Add(ref into, to));
     }
+
+    /// <summary>
+    /// The permutation of 32-bit lanes moving the lanes of <paramref name="mask"/> to the front in order (AVX2's
+    /// <c>PermuteVar8x32</c>): 8 lanes of 4 bytes, or 4 of 8 bytes (<paramref name="wide"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static unsafe Vector256<int> FrontOrder(bool wide, uint mask) =>
+        Avx2.ConvertToVector256Int32((byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(wide ? Pairs8 : Lanes8)) + mask * 8); // assembly data: never moves
+
+    /// <summary>The byte shuffle moving the 4-byte lanes of <paramref name="mask"/> (4 bits) to the front in order (<see cref="Shuffle"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector128<byte> FrontOrder(uint mask) => Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(Bytes4), mask * 16);
 
     // The first bytes of a vector at the source's end (the rest 0): nothing past the source is read.
     private static Vector128<byte> Tail(ref byte from, int bytes)

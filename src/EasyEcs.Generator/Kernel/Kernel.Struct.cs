@@ -57,6 +57,8 @@ internal sealed partial class Kernel
         var paths = StructPaths(op.Type) ?? throw new Unsupported($"'{Text(op)}' is a {op.Type?.ToDisplayString()}, not a struct of lanes of {_size} bytes");
         switch (op)
         {
+            case IMemberReferenceOperation or IConversionOperation when _recordIds != null && EntityId(op):
+                return EntityIdLanes();
             case IConversionOperation c when Keeps(c):
                 return StructOf(c.Operand);
             case IConversionOperation { Operand: IDefaultValueOperation } c when SymbolEqualityComparer.Default.Equals(c.Type, c.Operand.Type) || c.Operand.Type == null:
