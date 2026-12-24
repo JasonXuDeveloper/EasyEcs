@@ -2201,6 +2201,9 @@ numbers are written once about the final code).
       - [x] After `voxel-regions` (merged 2026-12-24): the API reference regenerated, `ApiDocs` at 0 problems;
             `prefabs#reserve-buffers`, `dynamic-buffers#pool`, `diagnostics#trim` and the generated `Emit<T>` job in
             `threading` say that emit lists and a buffer reserve belong to the world.
+      - [x] **W12** (the decision records; `designs/docs-records.md`): D115-D181 and the amendments, the roadmap. The
+            records the notes above name are in: D125 (64 chunks of 32 KB), D22's title, D137 (ordering), D174-D176
+            (interop), D167 (no interior / ring overlap). Later pages still link them.
       - [ ] W6, W7 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
