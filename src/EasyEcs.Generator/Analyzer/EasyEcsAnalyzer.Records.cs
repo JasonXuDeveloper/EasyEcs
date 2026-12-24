@@ -15,11 +15,12 @@ namespace EasyEcs.Generator;
 public static partial class EasyEcsAnalyzer
 {
     public static readonly DiagnosticDescriptor UnclearedRecords = new("EECS092", "Emitted records that no code clears",
-        "{0} emits {1} records, but no code clears Emitted<{1}>: each update adds its records to all the earlier ones, so a reader applies them again and the list grows; clear world.GetSingleton<Emitted<{1}>>().Items in the system that applies them, once applied",
+        "{0} emits {1} records, but no code clears Emitted<{1}>: each update adds its records to all the earlier ones, so a reader applies them again and the list grows; handle them in a [Drain] method (in {1} first), which clears them, or, in a system that reads them as one span, clear world.GetSingleton<Emitted<{1}>>().Items once applied",
         Category, DiagnosticSeverity.Warning, true,
         "An Emit<T> parameter appends the records of each pass to singleton Emitted<T>, and passes never clear it: the " +
-        "system that applies the records does, once it has applied them (Items.Clear(), or RemoveAt / RemoveAtSwapBack of " +
-        "the ones it consumed, or RemoveSingleton<Emitted<T>>()). When no code of the compilation does, the records of " +
+        "system that applies the records does: a [Drain] method clears them after handling each, and one that reads " +
+        "them as a span clears them once applied (Items.Clear(), or RemoveAt / RemoveAtSwapBack of the ones it " +
+        "consumed, or RemoveSingleton<Emitted<T>>()). When no code of the compilation does, the records of " +
         "every update stay: a reader applies each of them again on every later update, and the list grows without " +
         "bound. Reported at the end of the compilation for a record type it declares, unless another assembly could " +
         "clear the records (a public record type of a library).",
