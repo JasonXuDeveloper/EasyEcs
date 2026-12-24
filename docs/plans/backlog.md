@@ -2187,6 +2187,14 @@ numbers are written once about the final code).
          - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
            caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
            and throws at the row that would. Bounds that differ per row still keep such a method scalar;
+         - [ ] **whether mimalloc earns its place** (owner, L61): one build of today's code with its blocks from mimalloc, the
+           pinned heap and the C runtime, against 117897c4, on the slow rows above and on world creation, growth, page
+           faults, snapshots and gen2 collections; four rounds. A row slower on the pinned heap too is the code's
+           (first suspect: an entity record names its table by id since 15beaee5, one more load per handle), not the
+           allocator's, and is fixed there. mimalloc stays only if its gains are real and nothing is slower for it;
+           otherwise it goes, with its six builds, the package's native files, D170 and D171. **A container restart
+           deletes `artifacts/native`: run `tools/native/mimalloc.sh` before measuring**, or worlds silently use the
+           pinned heap;
          - [ ] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`, found by
            newest-xmldocs) stays scalar, "holds Kills in a property", where a component written so is read through its
            backing field and vectorizes; a `[MinBy]` record did not even warn. Fold it the same way, or, if the loop cannot
