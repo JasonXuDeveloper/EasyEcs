@@ -123,7 +123,7 @@ neighbor.CopyEntities<Ghost>(world, CollectionsMarshal.AsSpan(border), Ghosts.Se
 ```
 
 - 过期的 id、重复的 id 和已退役的实体会跳过，它们在 `copied` 里的位置是 `default`。返回值是复制了多少个。
-- `EntityId` 按搬移的规则改写：指向被复制实体的链接指向它的副本，其他一律是 `EntityId.Null`，父节点没有一起复制的 `ChildOf` 会被移除。
+- `EntityId` 按搬移的规则改写：指向被复制实体的链接指向它的副本，其他一律是 `EntityId.Null`，父实体没有一起复制的 `ChildOf` 会被移除。
 - 清理组件从不复制。索引和分组会记录副本，副本的组件算作已写入。
 - 每次调用都创建新 id 的新实体。要每个 tick 刷新边界，先删掉旧的幽灵行（对 `With<Ghost>` 调 `DestroyAll`），再复制一次。
 - 目标里已经有的唯一键会让整次复制被拒绝（`InvalidOperationException`）；标签不能是唯一组件（`ArgumentException`）。
@@ -235,6 +235,7 @@ using Nino.Core;
 
 public record struct SaveRequest(EntityId Player) : IComponent;
 
+[NotSaved]                       // 只在运行时用：存档不写它
 public struct Outbox : ISingletonComponent
 {
     public NinoArrayBufferWriter Bytes;
@@ -285,7 +286,7 @@ World 已经分出去的键。`LoadEntities`、`LoadEntitiesInto` 和 `MoveEntit
 
 `world.RemoveTypes(assembly)`（或 `RemoveTypes(context)`，针对一个 `AssemblyLoadContext` 里的所有程序集）把插件的一切从 World 中移除：
 它的系统（会执行 `OnDestroy`）、单例、索引和分组设置，以及所有实体上它的组件。实体本身保留，只是没了这些组件。含有这类列的表会连同
-引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。插件的行排序影响到的表会失去这个顺序。带成对方法或有序组件的插件，和其他插件一样能卸载。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
+引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。插件的行排序影响到的表会失去这个顺序。带邻居对方法或有序组件的插件，和其他插件一样能卸载。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
 会忘掉这些类型的存档 id，并在没有存活 World 用到它们时复用其组件位。
 
 ### 热重载 [#hot-reload]
