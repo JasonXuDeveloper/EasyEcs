@@ -292,16 +292,24 @@ public static class Requests
 <Tab value="The generator writes">
 
 ```csharp doccheck=skip
-public static class RequestsEntityMethods
+// Generated, trimmed (global:: dropped).
+public static partial class RequestsEntityMethods
 {
     extension(Requests)
     {
         // Runs TakeHit on unit when it is alive, has the method's components and passes its filters.
         public static bool TakeHit(Entity unit, int damage)
         {
-            var job = new __ForEach.TakeHitJob0 { x2 = damage };
-            return unit.Run<Health, __ForEach.TakeHitJob0>(ref job, in __ForEach.TakeHitFilter0);
+            bool ran = false;
+            RequestsEntityMethods.__TakeHit_0(unit, damage, ref ran);
+            return ran;
         }
+    }
+
+    static partial void __TakeHit_0(Entity unit, int damage, ref bool ran)
+    {
+        var job = new __ForEach.TakeHitJob0 { x2 = damage };
+        ran = unit.Run<Health, __ForEach.TakeHitJob0>(ref job, in __ForEach.TakeHitFilter0);
     }
 }
 
@@ -312,7 +320,7 @@ file static class __ForEach
     internal ref struct TakeHitJob0 : IForEachEntity<Health>
     {
         public int x2;
-        public static int WriteMask => 1;          // the ref parameters
+        static int IForEachEntity<Health>.WriteMask => 1;   // the ref parameters
 
         public void Execute(Entity entity, ref Health c1) => TakeHit_0(null, entity, ref c1, x2);   // the method, inlined
     }
@@ -572,7 +580,7 @@ A pass that belongs to one handler can be written where it runs, as a `static` l
 own. It is the same pass as a `[ForEach]` method: the generator turns the call into the job such a method would get,
 vector loop included, so it is neither slower nor allocating.
 
-```csharp
+```csharp doccheck=alone
 world.ForEach(static (ref Position p, in Velocity v) => { p.X += v.X; p.Y += v.Y; });
 world.ForEachParallel(static (ref Position p, in Velocity v) => { p.X += v.X; p.Y += v.Y; });   // several threads
 ```
@@ -581,7 +589,7 @@ The lambda reads nothing from the method around it. Values it needs are passed b
 extra parameters, in order. Attributes on the lambda are its filters, and a change filter takes the tick to look back
 from as the first argument:
 
-```csharp
+```csharp doccheck=alone
 float dt = 0.02f;
 world.ForEach(dt, static (ref Position p, in Velocity v, float dt) =>
 {
@@ -592,10 +600,12 @@ world.ForEach(dt, static (ref Position p, in Velocity v, float dt) =>
 world.ForEach([Without<Frozen>] static (ref Position p) => p.X = 0);
 ```
 
-```csharp
+```csharp doccheck=alone
+public record struct Shield(int Value) : IComponent, ITracked;
+
 var mark = world.ChangeTick;
 world.Update();
-world.ForEach(mark + 1, [Changed<Armor>] static (in Armor armor) => Console.WriteLine(armor.Value));
+world.ForEach(mark + 1, [Changed<Shield>] static (in Shield shield) => Console.WriteLine(shield.Value));
 ```
 
 The parameters may be components (`ref` or `in`), singletons, `Reduce<T>`, `Mut<T>`, `Emit<T>`, `Scratch<T>`,
