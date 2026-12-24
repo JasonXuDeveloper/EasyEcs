@@ -68,7 +68,7 @@ internal sealed partial class Kernel
         string? why = _reductions.Count > 0 ? "it takes a Reduce<T>: a pair method's vector loop holds no partial result"
             : _optionals.Count > 0 ? "it takes a Maybe<T>: a pair method's vector loop reads no optional column"
             : _lookups.Count > 0 ? "it reads other entities through a Lookup<T>"
-            : _change != null || _emits.Count > 0 ? "it changes structure or emits records"
+            : _changes.Count > 0 || _emits.Count > 0 ? "it changes structure or emits records"
             : _bails || _cold != null ? "an operation of its body may throw for some lane, or a branch is cold"
             : _wideOf.Count > 0 ? "a component is wide"
             : _pairs || _size != 4 ? "its lanes are not of 4 bytes (a cluster is a vector of floats)"
