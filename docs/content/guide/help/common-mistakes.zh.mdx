@@ -1010,7 +1010,7 @@ public ref struct ApplyHitsSystem
 ```
 
 遍历只往 `Emitted<T>` 里追加，从不清空：这是读取方的事，因为只有它知道记录什么时候应用完了。没有 `Clear()`，下一次更新会把之前的命中
-全部再应用一遍，列表每次更新还会多出一遍的记录。用 `[Drain]` 方法：每条记录依次应用一次，列表由生成器随后清空（手写遍历加 `Clear()` 时，[EECS109](/zh/docs/guide/help/analyzer) 会建议它）：
+全部再应用一遍，列表每次更新还会多出一遍的记录。用 `[Drain]` 方法：每条记录依次应用一次，列表由生成器随后清空（手写遍历加 `Clear()` 时，[EECS109](/zh/docs/guide/help/analyzer#eecs109) 会建议它）：
 
 ```csharp
 [EcsSystem]

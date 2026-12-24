@@ -5,116 +5,225 @@ description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS138：严
 icon: ShieldCheck
 ---
 
-EasyEcs 分析器和源生成器一起打包发布，违反 [ECS 原则](/zh/docs/ecs-principles)的代码编译不过。正确性规则（EECS002 到 EECS024，以及
-EECS035、EECS036）除了两条警告都是错误；这两条针对的是能跑、但有代价的写法（EECS017、EECS020）。生成器会跳过无效输入，由分析器报出来，
-所以“没生成”一定意味着“报了错”。性能规则（EECS025 到 EECS034，以及 EECS039、EECS046、EECS052、EECS053）找的是能跑、但做了多余工作的代码，级别说明是哪一种
-（[D29](/zh/docs/decisions#d29-performance-rules-only-where-the-cost-is-measured-and-the-fix-does-the-same)）：警告表示这样写有代价
-（EECS025 到 EECS032，以及 EECS046、EECS052、EECS053）；建议（信息级别）表示代价相同、只是写法更简洁（EECS033、EECS039）；错误表示代码根本不能这样写（EECS034，在系统里执行World 更新）。用法规则（EECS037、EECS038，以及 EECS040 到 EECS045、EECS047 到 EECS051）找的是能编译、但做的不是它看起来在做的事的调用和声明：运行时会抛异常或根本行不通的报错误，写入会丢失、或 ref 可能指向错误的行的报警告。向量循环规则说明方法为什么一行一行地跑（EECS055，建议），并在必须向量化的方法没有向量化时让构建失败（EECS056）；EECS057 保证[归约](/zh/docs/guide/performance/threading#reductions)是它的单例唯一的写入，EECS058 不让 `Scratch<T>` 的内存存进 World，EECS059 不让 `Lookup<T>`（或瓦片）读本次遍历要写的组件；线程规则（EECS060、EECS061）找出多线程代码会竞争或丢失的写入；部件规则（EECS062 到 EECS069）检查生成器按特性（`[Sum]`、`[LookupKey]`、`[Group]`）写入成员的类型和设置特性，并为手写的归约或键建议对应的特性；EECS070 让 `Emit<T>` 的记录保持行的顺序，EECS071 找出一次运行无法重现的随机数；瓦片规则（EECS072、EECS073）拒绝光环装不下的网格瓦片，以及会共用一张纹理的两个瓦片。系统规则（EECS074 到 EECS077）让系统保持为只有静态成员、钩子有效的 `ref struct`，并拒绝在需要系统的地方给出的非系统类型。声明规则（EECS080 到 EECS085）为手写的代码（单实体 job、销毁所访问实体的遍历）建议能生成它的特性，并拒绝无法生效的特性。参数规则（EECS086 到 EECS089）把让方法只能单线程运行的代码指向按块做同样工作的参数：逐行累加的单例改用 `Reduce<T>`，通过 `World` 读取其他实体改用 `Lookup<T>`，追加到单例列表的记录改用 `Emit<T>`，抽了两次的随机流各用一个自己的流。一条规则如果只有一种机械的改法，IDE 会把它作为代码修复提供出来（EasyEcs.CodeFixes，同一个包），而且只在改完能编译时才提供。
+EasyEcs 分析器和源生成器一起放在 NuGet 包里。你敲代码和构建时它都会检查代码，报告三类问题：违反 [ECS 原则](/zh/docs/ecs-principles)的写法、
+能编译但做的不是看起来那回事的写法，以及开销超过必要的写法。所有编号都以 `EECS` 开头。
 
 ## 什么时候看 [#when-to-use-it]
 
 <Callout type="idea" title="适合">
-  编译报出以 `EECS` 开头的错误或警告时：从下表跳到对应小节。每一节都说明这条规则保护的是什么、会拒绝怎样的代码、怎么改，以及 IDE
-  能不能自动改。
+  编译报出以 `EECS` 开头的错误或警告时：从[索引](#rules)跳到对应小节。每一节都说明这条规则报告什么、为什么要紧、会拒绝怎样的代码、应该怎么写，以及
+  IDE 能不能替你改。
 </Callout>
+
+## 怎么读一条诊断 [#reading]
+
+一条诊断有四部分：级别、编号、点出你的类型或方法的消息，以及代码中的位置。
+
+```text
+Movement.cs(12,21): error EECS007: System 'MoveSystem' must not hold mutable state ...
+```
+
+- **级别。** **错误**让构建失败：代码根本不能工作，或者生成器跳过了消息里点名的方法或类型。**警告**能编译，但会丢写入、可能在运行时出错，或者白费时间和内存。
+  **信息**是建议，只在 IDE 里显示，构建输出里看不到。
+- **帮助链接。** IDE 错误列表里的编号链接到本页对应的小节，也可以从[索引](#rules)跳过去。
+- **代码修复。** 只有一种机械改法的规则，把光标放在画了波浪线的代码上，打开 IDE 的快速修复菜单（灯泡图标）。只有改完能编译时才提供。
+- **完整构建。** 少数规则要看整个项目（例如有没有任何代码写某个字段），所以要构建之后才出现，敲代码时看不到。
+
+要修改级别，在项目根目录的 `.editorconfig` 里加一行。可用的值是 `none`、`silent`、`suggestion`、`warning` 和 `error`：
+
+```ini
+[*.cs]
+dotnet_diagnostic.EECS055.severity = warning   # 列出所有没有向量循环的方法
+dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
+```
 
 <Callout type="warn" title="不要">
-  用 `#pragma` 压掉 `EECS` 错误：生成器已经跳过了规则所指的方法或类型，它需要的代码根本不存在。警告可以压掉，代价就是它们描述的那些；建议（信息级别）只在 IDE 里显示，
-  在 `.editorconfig` 里写 `dotnet_diagnostic.EECS033.severity = warning` 可以让整个项目把它当警告报出来。用法错误（EECS040 到
-  EECS045、EECS048 到 EECS051）指出的是运行时会拒绝的调用：`#pragma` 只应该出现在测试这种拒绝的测试代码里。
+  用 `#pragma` 压掉 `EECS` 错误：生成器已经跳过了规则所指的方法或类型，它需要的代码根本不存在。警告可以压掉，代价就是它描述的那些。
 </Callout>
 
-一个错误只报一条诊断：两条规则看到同一段代码时，由修法能消掉另一条情形的那条来报。改了又丢掉的副本报 EECS038，不再同时报
-EECS025 或 EECS015；过滤条件让它永远不跑的方法报 EECS016 或 EECS049，不再同时报参数的代价；系统的实例钩子报 EECS075，不再同时报
-EECS076（[D60](/zh/docs/decisions#d60-one-diagnostic-per-mistake)）。
+一个错误只报一条诊断：两条规则看到同一段代码时，由修法能消掉另一条情形的那条来报
+（[D60](/zh/docs/decisions#d60-one-diagnostic-per-mistake)）。
 
 ## 全部规则 [#rules]
 
+按你当时在写的东西找到对应分组。没有任何规则使用 EECS001、EECS018、EECS029、EECS078、EECS079、EECS082 和 EECS110 到 EECS114 这些编号。
+
+### 声明组件和 World 设置 [#rules-components]
+
 | 编号 | 级别 | 规则 | 代码修复 |
 | --- | --- | --- | --- |
-| [EECS002](#eecs002) | 错误 | `[ForEach]` 参数无效 | 给按值传的组件加 `in` / `ref` |
-| [EECS003](#eecs003) | 错误 | `[ForEach]` 方法接收 1 到 9 个组件，或者在有 `[With<T>]`、`[Changed<T>]` 时不接收 | |
-| [EECS004](#eecs004) | 错误 | 系统里的 `[ForEach]` 方法不能是泛型 | |
-| [EECS005](#eecs005) | 错误 | 系统之外的 `[ForEach]` 方法是静态的 | 改成 static |
-| [EECS006](#eecs006) | 错误 | 组件和单例必须是结构体 | 改成结构体 |
-| [EECS007](#eecs007) | 警告 | 系统不在静态字段里保存状态 | 只由初始化器赋值的字段加 `readonly` |
-| [EECS008](#eecs008) | 错误 | 系统不引用其他系统 | |
-| [EECS009](#eecs009) | 错误 | 批量 `[ForEach]` 方法只接收 span、单例和 `EntitySpan` | |
-| [EECS010](#eecs010) | 错误 | `[ForEach(Parallel = true)]` 方法必须能在多个线程上跑 | 改为单线程运行；改成 static |
-| [EECS011](#eecs011) | 错误 | `[ForEach]` 方法不修改只读参数持有的数据 | 改用 `ref` |
-| [EECS012](#eecs012) | 错误 | `DynamicBuffer<T>` 从不被复制 | `in`，或连同调用方一起改 `ref` |
-| [EECS013](#eecs013) | 错误 | 不接收 `Entity` 或 `World` 的 `[ForEach]` 方法不做结构变更 | |
-| [EECS014](#eecs014) | 错误 | 结构变更只在 World 的所有者线程上做 | |
-| [EECS015](#eecs015) | 错误 | 被索引的组件用 `Set` 写 | `Read<T>()`、`ref readonly`、`in`、`ReadOnlySpan<T>` |
-| [EECS016](#eecs016) | 错误 | `[Removed<T>]` 方法不要求 `T` | |
-| [EECS017](#eecs017) | 警告 | 组件存 `EntityId`，不存 `Entity` | 字段改成 `EntityId` |
-| [EECS019](#eecs019) | 错误 | 系统顺序不能成环 | |
-| [EECS020](#eecs020) | 警告 | 系统只在自己的分组内排序 | |
-| [EECS021](#eecs021) | 错误 | 生成的入口不与已有方法冲突 | |
-| [EECS022](#eecs022) | 错误 | 生成的代码能访问 `[ForEach]` 方法用到的类型 | 改成 internal |
-| [EECS023](#eecs023) | 错误 | 过滤条件只放在 `[ForEach]` 方法和系统分组上 | 删掉过滤条件 |
-| [EECS024](#eecs024) | 错误 | `[ForEach]` 不能放在局部函数上 | |
-| [EECS025](#eecs025) | 警告 | 写访问没有只读 | `in`、`ReadOnlySpan<T>`、`Read<T>()`，`Mut<T>` 改成 `in T` |
-| [EECS026](#eecs026) | 警告 | `[ForEach]` 或 `[EntityMethod]` 方法用到自己的参数 | `[With<T>]`，或删掉参数 |
-| [EECS027](#eecs027) | 警告 | 每行都要查的数据，作为 `[ForEach]` 参数传入 | 把查找改成参数 |
-| [EECS028](#eecs028) | 警告 | 每次更新都执行的代码不分配内存 | |
-| [EECS030](#eecs030) | 警告 | 对查询结果的结构变化用一次批量调用 | 批量调用 |
-| [EECS031](#eecs031) | 警告 | 计数循环里的实体一起创建，或先预留容量 | `CreateEntities`、`Reserve` |
-| [EECS032](#eecs032) | 警告 | 计数和过滤交给 World | `Any`、`Count` |
-| [EECS033](#eecs033) | 信息 | 生成的成员写起来更短 | 生成的成员 |
-| [EECS034](#eecs034) | 错误 | 系统里不执行World 更新 | |
-| [EECS035](#eecs035) | 错误 | `[ForEach(Slices = N)]` 至少为 1，且不能和变更过滤条件一起用 | |
-| [EECS036](#eecs036) | 错误 | 组件按它唯一的键建索引 | |
-| [EECS037](#eecs037) | 警告 | job 的 `WriteMask` 写明 `Execute` 写了什么 | `Execute` 需要的 `WriteMask` |
-| [EECS038](#eecs038) | 警告 | 改过的组件副本不被丢掉 | `ref var` |
-| [EECS039](#eecs039) | 信息 | `Mut<T>` 用于追踪变化的组件 | `ref T` |
-| [EECS040](#eecs040) | 错误 | `SetIfChanged` 能比较它的类型 | |
-| [EECS041](#eecs041) | 错误 | 遍历期间不调用它会拒绝的方法 | |
-| [EECS042](#eecs042) | 错误 | 遍历索引时不修改被索引的组件 | |
-| [EECS043](#eecs043) | 错误 | record struct 键不打印自身 | 类型上标 `[LookupKey]`，或显式实现 `Key` |
-| [EECS044](#eecs044) | 错误 | 切片过滤条件只交给遍历 | |
-| [EECS045](#eecs045) | 错误 | `Retired` 和 `Disabled<T>` 由 World 来写 | |
-| [EECS046](#eecs046) | 警告 | 只读追踪变化组件的循环用 `Read` | `Read<T1..Tn>` |
-| [EECS047](#eecs047) | 警告 | 结构变更之后不再使用之前取的 ref | |
-| [EECS048](#eecs048) | 错误 | 清理组件和 `ChildOf` 不能禁用 | |
-| [EECS049](#eecs049) | 错误 | `[ForEach]` 方法的过滤条件要能匹配 | |
-| [EECS050](#eecs050) | 错误 | 一个过滤条件只指定一个 `InGroup` 分组 | |
-| [EECS051](#eecs051) | 错误 | 遍历进行中不更新 World | |
-| [EECS052](#eecs052) | 警告 | 新实体的组件在创建时就给出 | 创建时带上组件 |
-| [EECS053](#eecs053) | 警告 | 只在部分行上写入的追踪变化组件用 `Mut<T>` | `Mut<T>` |
-| [EECS054](#eecs054) | 错误 | `ChunkSize` 不小于 0，且只用于并行方法 | 去掉 `ChunkSize` |
-| [EECS055](#eecs055) | 信息 | 数值组件的 `[ForEach]` 方法得到向量循环 | |
-| [EECS056](#eecs056) | 错误 | `SimdMode = SimdMode.Require` 只用于符合条件的方法 | |
-| [EECS057](#eecs057) | 错误 | 归约的单例每遍只写一次 | |
-| [EECS058](#eecs058) | 错误 | `Scratch<T>` 持有的东西不存进 World | |
-| [EECS059](#eecs059) | 错误 | `Lookup<T>` 读的组件这一遍不写 | |
-| [EECS060](#eecs060) | 警告 | 多线程上运行的代码不写共享内存 | |
-| [EECS061](#eecs061) | 警告 | 遍历之后不读并行 job 的字段 | `ForEach` / `ForEachEntity` / `ForEachBatch` |
-| [EECS062](#eecs062) | 错误 | 有生成成员的类型是 partial | 改成 partial |
-| [EECS063](#eecs063) | 错误 | 用特性声明的归约不手写 `Identity` 或 `Combine` | |
-| [EECS064](#eecs064) | 错误 | 归约特性合并每一个字段 | |
-| [EECS065](#eecs065) | 信息 | 逐字段的归约用特性声明 | 用特性声明 |
-| [EECS066](#eecs066) | 警告 | 归约的 `Identity` 是其 `Combine` 的单位元 | 正确的 `Identity`，或改用特性 |
-| [EECS067](#eecs067) | 信息 | 返回某个成员的键或分组用 `[LookupKey]` / `[Group]` 声明 | `[LookupKey]` / `[UniqueKey]` / `[Group]` |
-| [EECS068](#eecs068) | 错误 | 设置特性放在适用的类型上 | |
-| [EECS069](#eecs069) | 警告 / 信息 | 会被保存的托管类型有 Nino 格式化器 | `[NinoType]` / `[NotSaved]` |
-| [EECS070](#eecs070) | 错误 | 遍历不读自己产出的记录，同一种记录不产出两次 | |
-| [EECS071](#eecs071) | 警告 | `[ForEach]` 方法抽取可重现的随机数，不用 `System.Random` | `EntityRandom` |
-| [EECS072](#eecs072) | 错误 | 瓦片的形状装得下它的光环 | |
-| [EECS073](#eecs073) | 错误 | 一个方法每种格子类型和网格只接收一个瓦片 | |
-| [EECS074](#eecs074) | 错误 | `[EcsSystem]` 标在 `ref struct` 上 | 改成 ref struct |
-| [EECS075](#eecs075) | 错误 | 系统只有静态成员 | 改成 static |
-| [EECS076](#eecs076) | 错误 | 钩子是返回 void 的静态方法，接收 `World`、`SystemHandle`、两者或都不接收 | |
-| [EECS077](#eecs077) | 错误 | 系统 API 接收的是系统类型 | |
-| [EECS080](#eecs080) | 信息 | 单实体 job 写成 `[EntityMethod]` 方法 | 改写成 `[EntityMethod]` 方法 |
-| [EECS081](#eecs081) | 错误 | `[EntityMethod]` 方法是静态的，只接收单个实体有的东西 | 改成静态方法 |
-| [EECS083](#eecs083) | 错误 | `[UpdateInterval]`：间隔至少为 1，相位在 0 到 n - 1 之间，用在系统上 | |
-| [EECS084](#eecs084) | 信息 | 销毁每个访问到的实体的 `[ForEach]` 方法用 `[Consume]` | `[Consume]` |
-| [EECS085](#eecs085) | 错误 | `[Consume]` 和 `[ForEach]` 一起用，不带 `Slices` | |
-| [EECS086](#eecs086) | 警告 | 每次更新重置、再逐行累加的单例用 `Reduce<T>` | |
-| [EECS087](#eecs087) | 警告 | 其他实体的组件通过 `Lookup<T>` 读取，而不是 `World` | |
-| [EECS088](#eecs088) | 警告 | 一行的每次 `EntityRandom` 抽取各用一个流 | 下一个空闲的流 |
-| [EECS089](#eecs089) | 信息 | 逐行追加的记录走 `Emit<T>` | |
+| [EECS006](#eecs006) | 错误 | ECS 数据必须是结构体 | 有 |
+| [EECS012](#eecs012) | 错误 | 按值持有 `DynamicBuffer<T>` | 有 |
+| [EECS017](#eecs017) | 警告 | 组件里存了 `Entity` 句柄 | 有 |
+| [EECS036](#eecs036) | 错误 | 无法按键建索引的组件 | — |
+| [EECS043](#eecs043) | 错误 | 打印自身的 record struct 键 | 有 |
+| [EECS048](#eecs048) | 错误 | 不能禁用的组件 | — |
+| [EECS062](#eecs062) | 错误 | 有生成成员、却不是 partial 的类型 | 有 |
+| [EECS063](#eecs063) | 错误 | 用特性声明的归约又自己写了成员 | — |
+| [EECS064](#eecs064) | 错误 | 归约特性合并不了的字段 | — |
+| [EECS065](#eecs065) | 警告 | 可以用特性声明的手写归约 | 有 |
+| [EECS066](#eecs066) | 警告 | `Identity` 不是 `Combine` 的单位元的归约 | 有 |
+| [EECS067](#eecs067) | 警告 | 可以用特性声明的索引键或分组 | 有 |
+| [EECS068](#eecs068) | 错误 | World 设置特性放在了不适用的类型上 | — |
+| [EECS069](#eecs069) | 警告 / 信息 | 没有 Nino 格式化器的托管组件或单例 | 有 |
+| [EECS091](#eecs091) | 警告 | 很宽的组件，但高频遍历只读其中几个字段 | 有 |
+| [EECS102](#eecs102) | 错误 | 无效的 `[Prefab]` | — |
+| [EECS104](#eecs104) | 错误 | `[OrderBy]` 无法维护的顺序 | — |
+| [EECS124](#eecs124) | 错误 | 生成器补不全的瓦片 | — |
+| [EECS125](#eecs125) | 信息 | 生成器本来会写的瓦片成员 | 有 |
+| [EECS126](#eecs126) | 错误 | 生成器写不出的直接映射窗口 | — |
+| [EECS127](#eecs127) | 信息 | 手写的直接映射窗口 | 有 |
+| [EECS130](#eecs130) | 警告 | 组件里保存了实体的索引 | — |
+
+### 编写 `[ForEach]` 和 `[EntityMethod]` 方法 [#rules-foreach]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS002](#eecs002) | 错误 | `[ForEach]` 参数无效 | 有 |
+| [EECS003](#eecs003) | 错误 | 组件数量无效 | — |
+| [EECS004](#eecs004) | 错误 | 系统里的泛型 `[ForEach]` 方法 | — |
+| [EECS005](#eecs005) | 错误 | 系统之外的实例 `[ForEach]` 方法 | 有 |
+| [EECS009](#eecs009) | 错误 | 批量 `[ForEach]` 混用了 span 和逐实体参数 | — |
+| [EECS011](#eecs011) | 错误 | 通过只读参数写数据 | 有 |
+| [EECS016](#eecs016) | 错误 | `[Removed<T>]` 方法要求了 `T` | — |
+| [EECS021](#eecs021) | 错误 | `[ForEach]` 入口与另一个方法签名相同 | — |
+| [EECS022](#eecs022) | 错误 | 生成的代码访问不到某个类型 | 有 |
+| [EECS023](#eecs023) | 错误 | 过滤条件放在了不是系统分组的结构体上 | 有 |
+| [EECS024](#eecs024) | 错误 | 局部函数上的 `[ForEach]` | 有 |
+| [EECS025](#eecs025) | 警告 | 只读的写访问 | 有 |
+| [EECS026](#eecs026) | 警告 | 方法没有用到的 `[ForEach]` 参数 | 有 |
+| [EECS027](#eecs027) | 警告 | 参数一次就能拿到的数据，却每行查一次 | 有 |
+| [EECS028](#eecs028) | 警告 | 每次更新都会执行的代码里有分配 | — |
+| [EECS035](#eecs035) | 错误 | 无效的 `[ForEach(Slices = N)]` | 有 |
+| [EECS049](#eecs049) | 错误 | 没有实体能通过的过滤条件 | — |
+| [EECS050](#eecs050) | 错误 | 一个过滤条件里的第二个分组 | — |
+| [EECS054](#eecs054) | 错误 | 不合法的 `[ForEach(ChunkSize = N)]` | 有 |
+| [EECS071](#eecs071) | 警告 | `[ForEach]` 方法无法重现的随机数 | 有 |
+| [EECS081](#eecs081) | 错误 | 无法在单个实体上运行的 `[EntityMethod]` 方法 | 有 |
+| [EECS084](#eecs084) | 警告 | 销毁每个访问到的实体的 `[ForEach]` 方法 | 有 |
+| [EECS085](#eecs085) | 错误 | 无法生效的 `[Consume]` | — |
+| [EECS088](#eecs088) | 警告 | 同一个流的两次 `EntityRandom` 抽取 | 有 |
+| [EECS118](#eecs118) | 错误 | 无效的 `[ForEach(MaxRows = N)]` | 有 |
+| [EECS119](#eecs119) | 警告 | 手动收集行、手动逐行处理 | 有 |
+| [EECS122](#eecs122) | 警告 | 命名空间没有导入的生成入口 | 有 |
+
+### 编写系统 [#rules-systems]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS007](#eecs007) | 警告 | 系统把状态存在静态字段里 | 有 |
+| [EECS008](#eecs008) | 错误 | 系统不能引用系统 | — |
+| [EECS019](#eecs019) | 错误 | 系统顺序成环 | — |
+| [EECS020](#eecs020) | 警告 | 系统对另一个分组的系统排序 | — |
+| [EECS034](#eecs034) | 错误 | 系统里执行 World 更新 | — |
+| [EECS051](#eecs051) | 错误 | 遍历进行中更新 World | — |
+| [EECS074](#eecs074) | 错误 | `[EcsSystem]` 标在了不是 ref struct 的类型上 | 有 |
+| [EECS075](#eecs075) | 错误 | 系统有实例成员 | 有 |
+| [EECS076](#eecs076) | 错误 | 无效的系统钩子 | — |
+| [EECS077](#eecs077) | 错误 | 需要系统的地方给了一个不是系统的类型 | — |
+| [EECS083](#eecs083) | 错误 | 无法生效的 `[UpdateInterval]` | — |
+| [EECS090](#eecs090) | 警告 | 名字很像系统钩子的方法 | 有 |
+
+### 修改实体和组件 [#rules-changes]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS013](#eecs013) | 错误 | 承诺不做结构变更的 `[ForEach]` 方法做了结构变更 | — |
+| [EECS014](#eecs014) | 错误 | 在其他线程上做结构变更 | — |
+| [EECS015](#eecs015) | 错误 | 通过 ref 写被索引的组件 | 有 |
+| [EECS030](#eecs030) | 警告 | 对查询结果逐个实体做结构变化 | 有 |
+| [EECS031](#eecs031) | 警告 | 在计数循环里逐个创建实体 | 有 |
+| [EECS032](#eecs032) | 警告 | World 一次调用就能完成的查询工作 | 有 |
+| [EECS033](#eecs033) | 警告 | 有同等含义的生成成员可用的泛型调用 | 有 |
+| [EECS037](#eecs037) | 警告 | job 的 `WriteMask` 与 `Execute` 实际写入的不一致 | 有 |
+| [EECS038](#eecs038) | 警告 | 改过的组件副本被丢掉了 | 有 |
+| [EECS039](#eecs039) | 警告 | 不追踪变化的组件用了 `Mut<T>` | 有 |
+| [EECS040](#eecs040) | 错误 | `SetIfChanged` 用在它无法比较的类型上 | — |
+| [EECS041](#eecs041) | 错误 | 遍历期间调用了它会拒绝的方法 | — |
+| [EECS042](#eecs042) | 错误 | 遍历索引时修改了被索引的组件 | — |
+| [EECS044](#eecs044) | 错误 | 需要全部行的地方用了切片过滤条件 | — |
+| [EECS045](#eecs045) | 错误 | 手动写入由 World 维护的标签 | — |
+| [EECS046](#eecs046) | 警告 | 只读取追踪变化组件的查询循环 | 有 |
+| [EECS047](#eecs047) | 警告 | 结构变更之后还在用之前取的 ref | — |
+| [EECS052](#eecs052) | 警告 | 实体刚创建就添加组件 | 有 |
+| [EECS053](#eecs053) | 警告 | 追踪变化的组件以 `ref` 传入，却只在部分行上写入 | 有 |
+| [EECS080](#eecs080) | 警告 | 手写的单实体 job | 有 |
+| [EECS129](#eecs129) | 错误 / 警告 | 对世界里已经有的单例调用 `AddSingleton` | 有 |
+
+### 并行、归约和记录 [#rules-parallel]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS010](#eecs010) | 错误 | `[ForEach(Parallel = true)]` 不能在多个线程上跑 | 有 |
+| [EECS057](#eecs057) | 错误 | 归约的结果会被另一处写入覆盖 | — |
+| [EECS058](#eecs058) | 错误 | 把临时内存存进了 World | — |
+| [EECS059](#eecs059) | 错误 | 查找了这一遍会写的组件 | — |
+| [EECS060](#eecs060) | 警告 | 在多个线程上运行的代码写共享内存 | — |
+| [EECS061](#eecs061) | 警告 | 并行 job 的字段在遍历之后被读取 | 有 |
+| [EECS070](#eecs070) | 错误 | 产出记录的遍历读取或打乱了这些记录 | — |
+| [EECS086](#eecs086) | 警告 | 逐行累加的单例 | 有 |
+| [EECS087](#eecs087) | 警告 | 通过 `World` 读取其他实体的组件 | — |
+| [EECS089](#eecs089) | 警告 | 逐行追加到单例列表里的记录 | — |
+| [EECS092](#eecs092) | 警告 | 发出了记录，但没有任何地方清空 | — |
+| [EECS108](#eecs108) | 错误 | 无效的 `[Drain]` 方法 | — |
+| [EECS109](#eecs109) | 警告 / 信息 | 手写遍历并清空 `Emitted<T>` 的记录 | 有 |
+| [EECS128](#eecs128) | 警告 | 把 `Reduce<T>` 的部分结果当总量读 | — |
+| [EECS131](#eecs131) | 警告 | 往 `Scratch<T>` 里加了东西却从不清空 | 有 |
+| [EECS132](#eecs132) | 错误 | 在别的类型的方法里按键查找 `Lookup<T>` | — |
+
+### 邻居对 [#rules-pairs]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS105](#eecs105) | 错误 | 无法逐对运行的邻居对方法 | — |
+| [EECS106](#eecs106) | 警告 | 生成器读不出截止距离判断的邻居对方法 | — |
+| [EECS107](#eecs107) | 警告 / 信息 | 手写的邻居搜索 | 有 |
+
+### 向量循环和 lambda [#rules-vectors]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS055](#eecs055) | 警告 / 信息 | 一行一行执行的 `[ForEach]` 方法 | 有 |
+| [EECS056](#eecs056) | 错误 | 要求向量循环，方法却不符合条件 | — |
+| [EECS093](#eecs093) | 信息 | 访问相同行、却没有合并成一次遍历的两个遍历 | — |
+| [EECS094](#eecs094) | 错误 | 写了 `FusionMode.Require` 的方法没有共用遍历 | — |
+| [EECS095](#eecs095) | 错误 | 生成器编译不了的 lambda 遍历 | 有 |
+| [EECS096](#eecs096) | 警告 | 通过委托调用的 lambda 遍历 | 有 |
+| [EECS097](#eecs097) | 信息 | 一行一行执行的 lambda 遍历 | — |
+| [EECS103](#eecs103) | 警告 | 手写的向量循环，生成器本来会替你写 | 有 |
+| [EECS133](#eecs133) | 警告 | 只是对元素做一个循环的 `IForSpan` job | 有 |
+
+### 网格瓦片 [#rules-tiles]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS072](#eecs072) | 错误 | 无效的瓦片形状 | — |
+| [EECS073](#eecs073) | 错误 | 同一格子类型和网格的两个瓦片 | — |
+| [EECS115](#eecs115) | 错误 | 生成器写不出的瓦片步进 | — |
+| [EECS116](#eecs116) | 警告 | 手写的瓦片步进和提交 | — |
+| [EECS117](#eecs117) | 信息 | 每次遍历只传一个单元格的松弛迭代 | 有 |
+| [EECS120](#eecs120) | 信息 | 每次调用都做检查的瓦片载入 | — |
+| [EECS121](#eecs121) | 警告 | 瓦片单元格被一个没人写的缓冲区覆盖 | — |
+| [EECS123](#eecs123) | 警告 | 单元格方法的图层范围限制不了遍历 | — |
+
+### 视图（view） [#rules-views]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS098](#eecs098) | 错误 | 无效的 `[View]` | — |
+| [EECS099](#eecs099) | 错误 | 一个方法两次取到同一个组件 | — |
+| [EECS100](#eecs100) | 警告 | 访问到自身实体之外的视图成员 | — |
+| [EECS101](#eecs101) | 警告 | 手动拼装视图 | 有 |
+
+### 原生导出（C、Rust、Go、Node） [#rules-native]
+
+| 编号 | 级别 | 规则 | 代码修复 |
+| --- | --- | --- | --- |
+| [EECS134](#eecs134) | 错误 | 导出函数调用不了的 `[ExportWorld]` 方法 | 有 |
+| [EECS135](#eecs135) | 错误 | 一个程序集里有两个 `[ExportWorld]` 方法 | — |
+| [EECS136](#eecs136) | 错误 | C 函数承载不了的导出 | — |
+| [EECS137](#eecs137) | 错误 | 两个导出用了同一个 C 名字 | — |
+| [EECS138](#eecs138) | 警告 | 有导出却没有 `[ExportWorld]` 方法 | — |
 
 ## EECS002 [#eecs002]
 
@@ -125,6 +234,8 @@ EECS076（[D60](/zh/docs/decisions#d60-one-diagnostic-per-mistake)）。
 （[归约](/zh/docs/guide/performance/threading#reductions)；不带 `ref` 时部分结果只是一份副本），[`Scratch<T>`](/zh/docs/guide/performance/threading#scratch)，
 组件的 [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups)，`Entity`，或者 `World`。
 [系统之外](/zh/docs/guide/basics/systems#foreach-outside-systems)的 `[ForEach]` 方法还可以接收任意其他类型的值，由生成的入口从调用方传进来。
+
+`ref Reduce<T>` 的 `T` 是单例；只有[格子方法](/zh/docs/guide/performance/grids)还可以归约它的瓦片上的组件。
 
 ```csharp doccheck=expect-EECS002
 [EcsSystem]
@@ -775,7 +886,7 @@ public struct Armor : IComponent, IClamped { public int Value { get; set; } }
 
 ## EECS024 [#eecs024]
 
-**局部函数上的 `[ForEach]`。** 错误。没有代码修复。
+**局部函数上的 `[ForEach]`。** 错误。代码修复：把不捕获任何变量的局部函数移到类型里，改成 `static` 方法。
 
 生成器为每个 `[ForEach]` 方法写一个 job，并从类型外面调用它；局部函数在所在方法之外没有名字。
 
@@ -817,6 +928,9 @@ public static class Report
 被打 tick，`[Changed<T>]` 系统就会去处理没人改过的行。`entity.Get<T>()` 和生成的 `entity.WriteX()` 同样会给行打 tick。
 规则会逐个检查用法：赋值、`++`、`ref` 或 `out` 实参、非 `readonly` 方法、`ref` 局部变量、`this ref` 扩展方法
 （`DynamicBuffer<T>.Add`）都算写入，遇到这些就保留写访问。只通过 `.Value` 使用的 `Mut<T>` 参数是在读，同样会报。
+
+[lambda 遍历](/zh/docs/guide/basics/systems)的参数和方法参数一样检查。项目里没有任何代码通过它写入的[视图](/zh/docs/guide/data/views)
+`ref` 字段只在字段上报告一次（代码修复改成 `ref readonly`）；这一条要完整构建后才出现。
 
 ```csharp
 public record struct Armor(int Value) : IComponent, ITracked;
@@ -1010,6 +1124,9 @@ public ref struct CorpseSystem
 在系统里（运行中的 World会复用已有的行）。这样的循环里用相同的值调用 `Instantiate(prefab)` 或 `Instantiate(prefab, in c1..cn)`
 也会报告，修复是改成批量形式 `Instantiate(prefab, entities, in c1..cn)`。
 
+嵌套的计数循环只报告一次，报在最外层那个总会执行内层循环（上下界固定）且什么都不销毁的循环上；预留数量是两者之积
+`Reserve(outer * inner)`。小于 4,096 的常量乘积不报告。
+
 ```csharp doccheck=expect-EECS031
 var wave = new Entity[50_000];
 for (int i = 0; i < wave.Length; i++)
@@ -1025,6 +1142,37 @@ world.CreateEntities(spawned, new Position(0, 0), new Health(100));
 world.Reserve<Position, Health>(spawned.Length);
 for (int i = 0; i < spawned.Length; i++)
     world.CreateEntity(new Position(i, 0), new Health(100));
+```
+
+嵌套循环，修改前后：
+
+```csharp doccheck=alone,expect-EECS031
+public record struct Tile(int X, int Y) : IComponent;
+
+public static class Map
+{
+    public static void Fill(World world, int width, int height)
+    {
+        for (int x = 0; x < width; x++)
+            for (int y = 0; y < height; y++)
+                world.CreateEntity(new Tile(x, y));
+    }
+}
+```
+
+```csharp doccheck=alone
+public record struct Tile(int X, int Y) : IComponent;
+
+public static class Map
+{
+    public static void Fill(World world, int width, int height)
+    {
+        world.Reserve<Tile>(width * height);
+        for (int x = 0; x < width; x++)
+            for (int y = 0; y < height; y++)
+                world.CreateEntity(new Tile(x, y));
+    }
+}
 ```
 
 ## EECS032 [#eecs032]
@@ -1046,10 +1194,10 @@ foreach (var item in world.Query<Health>(QueryFilter.Create().With<Burning>())) 
 
 ## EECS033 [#eecs033]
 
-**有同等含义的生成成员可用的泛型调用。** 信息。代码修复：改用生成的成员。
+**有同等含义的生成成员可用的泛型调用。** 警告。代码修复：改用生成的成员。
 
 生成器会为每个组件、单例、缓冲区元素和查询形状写出[具名成员](/zh/docs/guide/basics/entities-and-components#generated-members)，
-每个成员都调用对应的泛型 API：调用相同，代价也相同，所以这条规则是建议而不是警告。只有当该成员在当前编译里确实生成了、而且行为完全相同（包括返回的引用种类）时，规则才会建议：
+每个成员都调用对应的泛型 API：调用相同，代价也相同，只是写法更短。只有当该成员在当前编译里确实生成了、而且行为完全相同（包括返回的引用种类）时，规则才会建议：
 追踪组件的 `Get<T>()` 改成 `WriteX()`（它的 `entity.X` 是只读的）；缓冲区的成员只在别处代码仍写着 `DynamicBuffer<T>`
 时才建议（生成器只为代码以这种方式写到的元素类型生成缓冲区成员）。
 
@@ -1064,6 +1212,9 @@ foreach (var item in world.Query<Health>(QueryFilter.Create().With<Burning>())) 
 | `world.GetSingleton<Clock>()`、`HasSingleton`、`GetOrAddSingleton`、`RemoveSingleton` | `world.Clock`、`HasClock`、`GetOrAddClock()`、`RemoveClock()` |
 | `world.Index<Zone, int>()`、`world.Relations<Friend>()` | `world.ZoneIndex`、`world.FriendIndex` |
 | `item.Component1` | `item.Health` |
+
+建议的成员一定是这个组件自己的。如果另一个同名组件的成员也在作用域里（`entity.Health` 可能指任何一个），规则不报告。
+这条规则有自己的分析器：设置 `dotnet_diagnostic.EECS033.severity = none`（或 `<NoWarn>EECS033</NoWarn>`）后，它也不再占用构建时间。
 
 ```csharp tab="报告" doccheck=expect-EECS033
 int hpGeneric = player.Get<Health>().Value;
@@ -1097,7 +1248,7 @@ while (running) world.Update();
 
 ## EECS035 [#eecs035]
 
-**无效的 `[ForEach(Slices = N)]`。** 错误。没有代码修复。
+**无效的 `[ForEach(Slices = N)]`。** 错误。代码修复：删掉 `Slices`。
 
 分帧的方法每次系统运行只访问每张匹配表的一片，所以每一行每 N 次运行被访问一次。`Slices` 至少为 1。`[Changed<T>]`、
 `[Removed<T>]`、`[ChangedAny<…>]` 或 `[RemovedAny<…>]` 方法选的是系统上次运行以来变过的行，而每次运行都会把这个 tick 往前推：
@@ -1136,6 +1287,8 @@ World 按键给 `IIndexed<TKey>` 或 `IUniqueIndexed<TKey>` 组件建索引，�
   `world.Index` 会为它抛异常。
 - **特性声明不了的键或分组。** `[LookupKey]` / `[UniqueKey]` 成员的类型不是自身的 `IEquatable`、和结构体声明的索引接口类型不同、旁边还有第二个键，
   或旁边又手写了 `Key`；`[Group]` 成员不是 `int` 或基于 `int` 的枚举，或者有第二个。
+
+`[LookupKey]` / `[UniqueKey]` 成员本身名叫 `Key`（位置记录的 `Key`）是允许的。
 
 ```csharp doccheck=alone,expect-EECS036
 public partial record struct Mount([UniqueKey] EntityId Rider) : IComponent;
@@ -1210,7 +1363,7 @@ mana.Value -= 10;
 
 ## EECS039 [#eecs039]
 
-**不追踪变化的组件用了 `Mut<T>`。** 建议（信息级别）。代码修复：`ref T`。
+**不追踪变化的组件用了 `Mut<T>`。** 警告。代码修复：`ref T`。
 
 [`Mut<T>`](/zh/docs/guide/changes/change-tracking#set-if-changed) 只给 `[ForEach]` 方法写过的行打 tick，这只对带 `ITracked` 的组件有意义。
 对其他组件，它和 `ref` 参数是同一种写入，只是写法更长（`.Value`、`.Write()`）。规则报出只通过 `.Value` 和 `.Write()` 使用的、
@@ -1275,7 +1428,7 @@ hero.SetCallsignIfChanged("Ada");
 
 查询或 `[ForEach]` 遍历正在走一个 World 的表时，重建或替换这些表的调用会抛 `InvalidOperationException`：`TrimExcess`、`Capture`、
 `Restore`、`Save`、`SaveWithout`、`Load`、`LoadKeeping`、`SaveEntities`、`SaveEntitiesWith`、`SaveEntitiesWithout`、`LoadEntities`、`LoadEntitiesInto`、
-`MoveEntities`（被遍历的 World 作为来源或目标）、`GroupBy` 和 `RemoveTypes`。
+`MoveEntities`（被遍历的 World 作为来源或目标）、`GroupBy`、`SortRows`、`OrderRows` 和 `RemoveTypes`。
 规则报出在 `foreach` 遍历其 `Query` 的那个 World 上的这些调用，以及在 `[ForEach]` 方法或 job 的 `Execute` 所在 World 上的这些调用。
 
 ```csharp doccheck=expect-EECS041
@@ -1463,6 +1616,9 @@ unit.RemoveChildOf();
 `[Changed<T>]`、分组上的 `[With<T>]` 和 `ISystemGroupWith<T>` 要求有某个组件；`[Without<T>]` 和 `ISystemGroupWithout<T>` 要求没有。一个组件既被要求有、
 又被要求没有，就没有实体可访问，方法永远不会运行，也没有任何提示。规则报在排除它的那个过滤条件上。
 
+同样会报告：`[WithAny<…>]` 里的组件全部被排除；lambda 遍历上（它的参数和过滤条件）的同类情况；以及在访问到的实体上建的视图
+（`entity.AsX()`、`entity.TryGetX`）需要一个被过滤条件排除的组件，这时 `AsX` 会抛异常，`TryGetX` 什么也找不到。
+
 ```csharp doccheck=expect-EECS049
 public struct Living : ISystemGroupWithout<Dead>;
 
@@ -1565,6 +1721,8 @@ var bullet = world.CreateEntity(new Position(0, 0), new Velocity(1, 0));
 `return`，就报出来。抛异常的路径不算；在 `finally` 里写这个参数的方法不报。方法从来不写的参数归 [EECS025](#eecs025)。批量方法不报：
 它的 span 按整段行打 tick，而 `Mut<T>` 是逐实体的参数。
 
+lambda 遍历的参数和方法参数一样检查；视图的 `ref` 字段如果被方法、lambda 或视图成员只在部分路径上写入，也会报告。`Mut<T>` 字段只给写过的行打 tick。
+
 ```csharp
 public record struct Location(int X, int Y) : IComponent, ITracked;
 ```
@@ -1644,7 +1802,7 @@ public ref struct PlanRoutes
 
 ## EECS055 [#eecs055]
 
-**一行一行执行的 `[ForEach]` 方法。** 建议（信息级别）。没有代码修复。
+**一行一行执行的 `[ForEach]` 方法。** 警告或建议（信息级别），取决于代码。代码修复：把方法用到的字段从宽组件里拆出去。
 
 符合条件的 `[ForEach]` 方法会被生成器写成[向量循环](/zh/docs/guide/performance/vector-loops)。一个看起来就是为向量循环写的方法（静态、
 只接收由普通值组成的组件、单例和值），只要缺了一个条件，就会收到这条消息，消息里写出第一个原因：组件对方法在它身上做的工作来说太宽、有 `bool`
@@ -1678,8 +1836,27 @@ public ref struct Burn
 }
 ```
 
+当消息说明了怎么改写方法（把字段从宽组件里拆出去、直接用字段名而不是 `ref` 局部变量、声明局部变量时就赋值、把方法改成
+`static`）时，它是警告；当挡住向量循环的是方法要算的东西本身（某个调用、整数除法、类型转换、没有 `FloatMode.Fast` 的 float 求和、
+`bool` 字段）时，它是建议。
+
+同一个编号还有第二种消息：方法一行一行执行，里面有遍历 `Span`、`ReadOnlySpan` 或 `DynamicBuffer` 的 `for` / `foreach` 循环时，报在循环关键字上：
+“This loop of [ForEach] method 'A' runs one element at a time”。常见原因：有 `break`、没有 `FloatMode.Fast` 的 float 求和、对方法里某个变量的写入
+不是求和 / `Min` / `Max`、或者同一个 span 写入的位置和读取的位置不同。
+
+其他常见原因：
+
+| 消息说 | 怎么做 |
+| --- | --- |
+| 组件太宽 | 把方法用到的字段拆成单独的组件（能改写所有用法时，代码修复会替你做） |
+| 多个字段里有一个 `bool` | 把标志挪到单独的组件里，或改用标签组件 |
+| 两种通道宽度差得太多（byte 和 `float` 并存） | 把 byte 改成 2 字节的数，或拆分方法 |
+| 在循环下标处读瓦片格子 | 写[格子方法](/zh/docs/guide/performance/grids)，或在循环里整批加载向量 |
+| 调用了向量循环看不到的方法或构造函数 | 在单独的 `[ForEach]` 方法里调用，或按字段名赋值 |
+| 生成器失败（the generator failed to ...） | 方法仍然正确运行；请当作 EasyEcs 的 bug 反馈 |
+
 按消息改，或者给本来就该保持标量的方法（行很少，或者方法体循环接不了）加 `[ForEach(SimdMode = SimdMode.Off)]` 让它不再提示。
-它是建议级别，只在 IDE 里显示；`.editorconfig` 里写 `dotnet_diagnostic.EECS055.severity = warning`，构建时就会列出所有保持标量的方法。
+建议级别只在 IDE 里显示；`.editorconfig` 里写 `dotnet_diagnostic.EECS055.severity = warning`，构建时就会列出所有保持标量的方法。
 
 ## EECS056 [#eecs056]
 
@@ -1687,6 +1864,8 @@ public ref struct Burn
 
 `[ForEach(SimdMode = SimdMode.Require)]` 表示这个方法必须有向量循环：它是速度取决于向量循环的热路径。方法不符合条件时构建失败，原因和
 EECS055 给出的一样，所以之后的改动（循环没有向量版本的调用、换了类型的字段）不会悄悄把它变慢。
+
+[格子方法](/zh/docs/guide/performance/grids)和[邻居对方法](/zh/docs/guide/pairs)也一样：写入每对两侧的邻居对方法一次处理一对，所以 `Require` 会拒绝它。
 
 ```csharp tab="报告" doccheck=expect-EECS056
 public struct Charge : IComponent { public float Value; public bool Full; }
@@ -1816,6 +1995,8 @@ public ref struct ChartRoutes
 
 [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 读取的是任意实体在这一遍之前的 `T`，所以这一遍运行时谁都不能写 `T`。方法自己写 `T`
 （`ref`、`Mut`、可写的 `Maybe` 或 span 参数）时，会读到一些写入之前的行、一些写入之后的行，并行时还会读到别的线程正在写的行。
+
+[格子方法](/zh/docs/guide/performance/grids)的格子参数在这里当瓦片看。驱动格子自身类型的 `out` 是它的步进写法，不报告。
 
 ```csharp tab="报告" doccheck=expect-EECS059
 [EcsSystem]
@@ -2012,6 +2193,9 @@ public partial struct Wealth : ISingletonComponent
 `[All]`、`[Any]` 合并 bool。`Combine` 会给新值的每个字段赋值，所以每个字段都得是字段或带 setter 的自动属性。没有特性的字段会被每一次
 `Combine` 丢掉，带两个特性的字段、`readonly` 字段和计算属性也一样。消息会指出是哪个字段、缺了什么。
 
+使用 `[MinBy]` / `[MaxBy]` 时：一个类型只能有一个键，键是可以在初始化器里赋值的数值字段或自动属性，类型和字段上不能再有别的归约特性
+（其他字段随键选中的那一行一起带走）。
+
 ```csharp tab="报告" doccheck=alone,expect-EECS064
 public partial struct Spread : ISingletonComponent
 {
@@ -2032,7 +2216,7 @@ public partial struct Spread : ISingletonComponent
 
 ## EECS065 [#eecs065]
 
-**可以用特性声明的手写归约。** 建议（信息级别）。代码修复：改用特性声明（外层一并改成 partial），删掉 `Identity` 和 `Combine`。
+**可以用特性声明的手写归约。** 警告。代码修复：改用特性声明（外层一并改成 partial），删掉 `Identity` 和 `Combine`。
 
 手写的 `IReduction<T>` 如果对每个字段做的都是求和、求积、最小值、最大值、与或者或，就可以用特性声明。这样生成器会写出这两个成员，
 每个字段的单位元都是对的，求最小值的 `Identity` 不会留成 0（[EECS066](#eecs066)）。
@@ -2081,7 +2265,7 @@ public partial struct Weakest : ISingletonComponent
 
 ## EECS067 [#eecs067]
 
-**可以用特性声明的索引键或分组。** 建议（信息级别）。代码修复：在那个成员上声明 `[LookupKey]`（唯一索引用 `[UniqueKey]`）或 `[Group]`，外层一并改成 partial。
+**可以用特性声明的索引键或分组。** 警告。代码修复：在那个成员上声明 `[LookupKey]`（唯一索引用 `[UniqueKey]`）或 `[Group]`，外层一并改成 partial。
 
 返回某个字段、属性或值本身的 `Key`，就是在那个成员上（值本身则在类型上）声明 `[LookupKey]` 的效果。返回一个 `int` 成员、或把 `int`
 枚举转成 `int` 的 `Group`，就是在那个成员上声明 `[Group]` 的效果。生成器会写出接口和显式实现的 `Key` 或 `Group`，
@@ -2276,6 +2460,8 @@ public partial record struct Strip([LookupKey] int Index) : IComponent, ITile<in
 `Tile<TCell, TTile>` 加载进当前线程为 `TCell` 和 `TTile` 准备的纹理，两个参数读的又是同一个实体的同一个 `DynamicBuffer<TCell>`：
 第二次加载会覆盖第一次，而方法还在采样第一次的结果。读多个字段的模板每个字段一种格子类型（一个 struct、一个缓冲），每种接收一个瓦片。
 
+[格子方法](/zh/docs/guide/performance/grids)的格子参数也按瓦片算；同一格子类型的两个 `Layer<,,>` 参数也一样，不管读哪一层。
+
 ```csharp tab="报告" doccheck=expect-EECS073
 public record struct Field(float Value);
 public record struct NextField(float Value);
@@ -2407,7 +2593,7 @@ world.AddSystem<Regeneration>();                           // 能编译，但没
 
 ## EECS080 [#eecs080]
 
-**手写的单实体 job。** 建议（信息级别）。代码修复：改写成 `[EntityMethod]` 方法，并改掉每一处调用。
+**手写的单实体 job。** 警告。代码修复：改写成 `[EntityMethod]` 方法，并改掉每一处调用。
 
 实现 `IForEachEntity<T1..Tn>`、创建后马上交给 `entity.Run` 的结构体，正是 [`[EntityMethod]`](/zh/docs/guide/basics/queries#run-on-one-entity)
 从静态方法生成的东西：方法的 `ref` 参数构成 `WriteMask`，过滤特性构成 `QueryFilter`，其余参数就是入口接收的值，
@@ -2450,7 +2636,7 @@ public static class Combat
 }
 ```
 
-修复会改掉整个解决方案里的每一处调用；过滤条件字段没有别的地方读时，也一并删掉。它是建议，只在 IDE 里显示。
+修复会改掉整个解决方案里的每一处调用；过滤条件字段没有别的地方读时，也一并删掉。
 
 ## EECS081 [#eecs081]
 
@@ -2499,7 +2685,7 @@ public ref struct Regeneration
 
 ## EECS084 [#eecs084]
 
-**销毁每个访问到的实体的 `[ForEach]` 方法。** 建议（信息级别）。代码修复：加上 `[Consume]`，删掉最后的 `Destroy()`
+**销毁每个访问到的实体的 `[ForEach]` 方法。** 警告。代码修复：加上 `[Consume]`，删掉最后的 `Destroy()`
 （`Entity` 参数没有别的用处时也一并删掉）。
 
 处理事件或命令实体、每条路径都以 `entity.Destroy()` 结尾的方法，就是一次消费式遍历。
@@ -2580,6 +2766,8 @@ public ref struct CountDamage
 
 参数的每一次使用都在累加某个字段时才报告：`+=`、`-=`、`++`、`--`、`*=`、bool 的 `|=` 和 `&=`、对这个字段取 `Math.Max` 或
 `Math.Min`，或者 `if (x > s.F) s.F = x;`。每个字段只能用一种方式累加，消息会给出声明它们的特性。
+
+本来就会做结构变更的方法无论如何都单线程运行，不报告。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS086
 public struct Crowd : ISingletonComponent
@@ -2707,11 +2895,11 @@ public ref struct Flutter
 
 ## EECS089 [#eecs089]
 
-**逐行追加到单例列表里的记录。** 建议（信息级别）。没有代码修复。
+**逐行追加到单例列表里的记录。** 警告。没有代码修复。
 
 单例持有的列表、通过 `ref` 参数填充，就是每一行都在写的同一个列表。方法不能并行，列表也随着记录进来不断翻倍扩容。
 [`Emit<T>`](/zh/docs/reference/emit) 参数给每一块行一个池化的列表，遍历结束时按块的顺序把这些列表追加到 `Emitted<T>`。
-记录还是那些记录、顺序还是行的顺序，单线程和多线程都一样。遍历之后的系统读取 `world.GetSingleton<Emitted<T>>().Items` 并清空它（[EECS070](#eecs070)）。
+记录还是那些记录、顺序还是行的顺序，单线程和多线程都一样。遍历之后的系统读取 `world.GetOrAddSingleton<Emitted<T>>().Items` 并清空它（[EECS070](#eecs070)）。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS089
 public record struct Shot(EntityId From, float Power);
@@ -4303,7 +4491,7 @@ public static class Game
 
 ## 从类系统迁移 [#migration-fix]
 
-为 EasyEcs 4.7 及更早版本写的代码让系统继承 `EcsSystem` 基类，这个基类已经不存在了，所以编译器在基类上报 CS0246。IDE 在这个错误上
+为 EasyEcs 4.7 及更早版本写的代码让系统继承 `EcsSystem` 基类。当前版本没有这个类型，所以编译器在基类上报 CS0246。IDE 在这个错误上
 提供一个修复，把类改写成 `[EcsSystem]` ref struct（[迁移指南](/zh/docs/migration#v4-8-systems)）：
 
 - 每个成员改成 static，`private` / `protected` 改成 `internal`；
@@ -4338,12 +4526,15 @@ internal ref struct WaveSystem
 [`[NotSaved]`](/zh/docs/guide/saves/saves#not-saved) 单例），没有抽象基类（共用的代码放进静态类或泛型系统），也没有读系统簿记的
 `[ForEach]` 方法。
 
+只有一个类型参数的 `[WithAny<T>]`（或 `.WithAny<T>()`）是 4.7 的另一种旧写法：编译器报 CS0305，代码修复把同一声明或过滤链上的
+所有单类型 `WithAny` 合并成一个 `WithAny<T1, T2, ...>`（只有一个时改成 `With<T>`）。
+
 ## 未使用成员警告 [#never-used]
 
 生成的代码通过 `UnsafeAccessor` 按名字调用 `[ForEach]`、`[EntityMethod]` 和钩子方法，IDE 的“私有成员未使用”分析器不把这算作使用。
 包里的一个抑制器只在这些方法上隐藏这类警告：EECSS01 对应 IDE0051（从未使用），EECSS02 对应 IDE0052（从未读取）。Rider 和 ReSharper
 改为读取这些特性带的 JetBrains `[MeansImplicitUse]`（[D107](/zh/docs/decisions#d107-never-used-warnings)）。其他成员上什么都不抑制，
-所以没有方法调用的私有辅助函数照样会报。
+所以没有方法调用的私有辅助函数照样会报。第三个抑制 EECSS03 在 EECS026 会检查的 `[ForEach]` 和 `[EntityMethod]` 参数上隐藏 IDE0060（未使用的参数）。
 
 ## 相关页面 [#related]
 

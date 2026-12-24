@@ -1066,7 +1066,7 @@ public ref struct ApplyHitsSystem
 Passes append to `Emitted<T>` and never clear it: that is the reader's job, since only the reader knows when the
 records are applied. Without a `Clear()` the next update applies every earlier hit again, and the list grows by one
 pass's records per update. A `[Drain]` method applies each record in order and the generator clears the list
-afterwards ([EECS109](/en/docs/guide/help/analyzer) suggests it for a walk and `Clear()` written by hand):
+afterwards ([EECS109](/en/docs/guide/help/analyzer#eecs109) suggests it for a walk and `Clear()` written by hand):
 
 ```csharp
 [EcsSystem]
