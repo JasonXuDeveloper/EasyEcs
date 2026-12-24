@@ -156,7 +156,13 @@ after the change on the machine of the time; they are history, not the current r
 | [D146](#d146-wide-arm64) | Wide components have an ARM64 form, table lookups |
 | [D147](#d147-prefetching) | Prefetching, behind a cache-size gate per form |
 | [D148](#d148-inlined-kernels) | A vector loop takes the method as written: its calls, switches and draws |
+| [D149](#d149-lane-kernel) | The lane kernel: a flat job writes one step per width, Core walks the widths |
+| [D150](#d150-vector-loop-chains) | Float reductions keep two chains in flight; dead lanes are not skipped on the word's bits |
+| [D151](#d151-foreign-components) | Components and helpers of another assembly are read as in source |
+| [D152](#d152-fewer-copies) | Snapshots copy what was written; sorts and buffers reuse their memory |
+| [D153](#d153-emit-segments) | `Emitted<T>` keeps the chunks' lists as segments |
 | [D154](#d154-pair-pass-costs) | Symmetric pairs run once; the pair pass pays for the rows it visits |
+| [D155](#d155-streaming-stores) | Past the last-level cache, write-only columns and snapshot copies stream |
 | [D156](#d156-tile-steps) | The generator owns a tile's second buffer, and lets settled tiles sleep |
 | [D157](#d157-gauss-seidel) | `[GaussSeidel]` relaxes a field in place, tiles color by color |
 | [D167](#d167-halo-pull) | The halo is pulled every pass; only the neighbors' ids are kept |
@@ -4105,6 +4111,95 @@ drops every file it generates, so the project fails with hundreds of errors in u
 methods); inlining in the declaration model (reruns on every keystroke); a code fix that moves a call into its own
 statement (it can change what the method does).
 
+## D149. The lane kernel: a flat job writes one step per width, Core walks the widths [#d149-lane-kernel]
+
+**Decision.** A flat `[ForEach]` job (straight-line arithmetic over its components' fields and constants, selects,
+`Min` / `Max`, integer and float reductions, conversions, `Maybe<T>`, every lane size from 1 to 8 bytes, whole values of
+up to 64 bytes) is generated as a `__Lanes` struct holding its loop, written over Core's lane types
+(`ILane<TSelf, T>`, `Lane512/256/128<T>`); `LaneKernel` runs it at 512 bits where the machine accelerates them, then
+256, then 128, and the method takes the rows left. A job that is not flat keeps the emitted loops.
+- **The loop lives in the job, one `Walk` per width**, so a singleton's value or a parameter is broadcast before it.
+- **Writes are selects only where the shape needs them**, and a method that writes under its last `if` skips vectors
+  none of whose rows pass, choosing by itself whether testing pays (`LaneKernel.Skips`), with no hint from the user.
+- A float sum keeps the emitted loops' result bit for bit.
+
+**Why.** One body per job replaces one per width (the generated file of such a method is about half as long), the rows a
+256-bit loop left now run at 128 bits, and the tails and masked words are written once in Core. The JIT inlines the
+struct type arguments, so the loop is the one written by hand.
+
+**Numbers.** Level on the study and the branches' A/B (`lane-kernel.md` holds each shape's), with wins where the old loops
+left rows to the method: `Cycle` and `Expire` 1.8-2 times at AVX-512, `Ratio` 5.5-6.3 times without AVX2, a stats
+recompute 3 times at 1,000 rows. One row is slower and accepted: one lane written over 10,000 rows of which 1 % pass,
+about 6 % at the default widths and 12 % at 256 bits.
+
+**Considered.** One type parameter per width for all element types (the same code; more type parameters move every
+runner's prologue); a step per vector with the broadcast inside (the JIT does not hoist it once the lane structs' locals
+fill its register budget); every shape at once (conditions and reductions measured slower at first); a public
+`[ForEach(RarelyPasses = true)]` hint (the walk recovers the gain without it).
+
+## D150. Float reductions keep two chains in flight; dead lanes are not skipped on the word's bits [#d150-vector-loop-chains]
+
+**Decision.** The loop over whole vectors of a floating-point `+`, `Min` or `Max` reduction runs two vectors per
+iteration into two sets of accumulators. The vector loops' tables are initialized when EasyEcs loads. A masked loop
+does not test a word's bits to skip a vector, and loops without a dependency chain are not unrolled.
+
+**Why.** Such a reduction is a 3 to 4 cycle chain per vector, the only chain found in the generated loops; two sets
+halve it. `Min` and `Max` are exact in any order; a float sum uses the chains only under `FloatMode.Fast`, whose order
+is fixed by the code and the table's layout, never the thread count. A table initialized late made a loop compiled
+before it call the class-initialization helper on every vector.
+
+**Considered.** Four sets (no better than two: the loop then waits on the execution ports); integer reductions (a 1-cycle
+chain under a port bound of 1.5: nothing to win); the skip on the word's bits (fewer instructions by the model, the
+battle server 1.09-1.10 times slower); unrolling every loop (under 10 % by the model).
+
+## D151. Components and helpers of another assembly are read as in source [#d151-foreign-components]
+
+**Decision.** A component from a contracts project vectorizes like one of your own: a backing field is mapped back to
+its property, and a helper or constructor of an assembly built with EasyEcs's generator is inlined, because the
+generator records what it needs there (private fields are read as lanes; a hidden static field is read once per run).
+An assembly built without the generator keeps the method scalar, and EECS055 says so.
+
+**Why.** Shared components usually live in their own project. Roslyn does not link a metadata field to its
+auto-property, and a metadata constructor has no body and no positional mark.
+
+**Considered.** Treating parameters named after properties as positional (a guess: a body may compute the field);
+reading the other assembly's IL (Roslyn exposes none).
+
+## D152. Snapshots copy what was written; sorts and buffers reuse their memory [#d152-fewer-copies]
+
+**Decision.**
+- **Incremental snapshots.** `Capture(into)` and `Restore` copy only what was written since the copy was last in sync:
+  columns, 4,096-row blocks and 64-row words by their change ticks, single rows when a word has at most eight written.
+  In sync means the same storage version, no load between and the same rows; otherwise the table is copied whole.
+  Buffers have their own list on each side, so writes after a restore stay in place.
+- **Sort spares.** A re-sort gathers each column into a spare of its shape and swaps it in; `TrimExcess` releases them.
+- **An exact buffer pool.** `FillPool(n)` fills `n` lists plus 64 for each thread that holds lists of its own.
+
+**Why.** Rollback netcode restores often and writes little. A sort should move each row once, not twice.
+
+**Numbers** (two rounds, 0 B): a rollback with 16 writes a tick 3.2 ms → 36 µs; restoring buffers 78 → 1.2 µs;
+reversing 1M wide rows 77-88 → 71-81 ms.
+
+**Considered.** A dirty list per row (memory per entity); lists kept shared after a restore (every first write copies);
+taking one or eight lists per lock (a parallel churn 5 or 1.5 times slower).
+
+## D153. `Emitted<T>` keeps the chunks' lists as segments [#d153-emit-segments]
+
+**Decision.** After a parallel pass, the singleton's list takes each chunk's list, in chunk order, as a segment, without
+copying. `Count`, `Clear`, `[Drain]` and `World.ParallelFor` use them in place; a span read, a write,
+`World.SingletonRef`, a capture, a save or a load joins them once. Records stay in chunk order, bit for bit on any
+number of threads, and no user code changes.
+
+**Why.** Copying the records into one list was the largest part of an emitting pass that only drains them.
+
+**Numbers** (two rounds, 0 B): `EmitParallel` 10,000 rows 16.3 → 11-12 µs, 100,000 rows 98 → 50-53 µs; followed by a
+`[Drain]` pass, 100,000 rows 240 → 192-204 µs; the world benchmarks level.
+
+**Considered.** `Count` and `Clear` beside `Items` (users change code); an `Items` property that joins (joins for
+`Count` too); a segment field on every buffer (8 bytes per entity buffer). A subclass flagged by a negative share count
+was chosen: writes already branch on that count, and a span read gains one compare. At most 64 segments, then an append
+joins.
+
 ## D154. Symmetric pairs run once; the pair pass pays for the rows it visits [#d154-pair-pass-costs]
 
 **Decision.**
@@ -4127,6 +4222,26 @@ the incremental lists; level when every row passes. 0 B.
 
 **Considered.** Atomics on the written neighbor (no defined order); a chunk per pair of tables (too few chunks);
 choosing chunks by the thread count (results would depend on it).
+
+## D155. Past the last-level cache, write-only columns and snapshot copies stream [#d155-streaming-stores]
+
+**Decision.**
+- **A vector loop streams a column it writes without reading**, with non-temporal stores, when the columns the pass
+  moves are past the last-level cache and the run has at least 1,024 rows: the schedule says "write-only columns
+  streamed past the last-level cache". A `+=` or a conditional write keeps plain stores.
+- **A capture or restore of a table past that cache** copies its unmanaged columns with non-temporal stores, four pages
+  at a time, gated on the whole table (AVX; ARM64 uses `memmove`).
+- **The roofline is a measuring method, not a feature** (Williams, Waterman and Patterson): a pass is placed on the
+  machine's bandwidth and peak before it is changed.
+
+**Why.** A line that is only written is still read into the cache first, and none of it survives. `memmove` streams per
+call, so a snapshot of a large table streamed its large column and not the smaller ones of the same copy.
+
+**Numbers** (2.10 GHz VM, 260 MiB last-level cache, 0 B): a capture of 4M rows 43 → 34-35 ms and a restore 42 → 36-37
+ms; 100,000 rows level.
+
+**Considered.** A plain loop of non-temporal stores for copies (slower than glibc's); streaming column resizes (a wash:
+allocating and first touching outweigh the copy); a gate over the whole world (untested).
 
 ## D156. The generator owns a tile's second buffer, and lets settled tiles sleep [#d156-tile-steps]
 
