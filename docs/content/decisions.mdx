@@ -3939,7 +3939,8 @@ masked. The pair order per lane is the scalar order, so the loop and the method 
   `Reduce<T>` results are combined in chunk order, so the result is the serial one (a float sum depends on the chunking,
   never on the thread count).
 - **Lists** of each row's neighbors replace the cluster ranges where one pair runs at a time and they cost less,
-  estimated on a sample of clusters. There is no setting.
+  estimated on a sample of clusters. There is no setting. On ARM64 (an Apple M4, `PairListsBenchmark`) the choice was
+  within the error of the best form in all 24 cases, and lists never won clearly.
 - **EECS105** to **EECS107** report a pair method the pass cannot run, a test it cannot read, and a neighbor search
   written by hand (with a fix when it is mechanical).
 
@@ -4407,6 +4408,7 @@ through an index, where a pair method would visit every pair in view.
   is computed once and every offset folds into the load.
 - **EECS116's fix deletes the commit it replaces**; every other copy of an unfilled buffer over a tile's cells is
   EECS121, without a fix (deleting a copy changes what a pass does).
+- **EECS120** (Info) reports a tile load at a column the generator cannot follow, which is then checked on every call.
 - **`World.CopyEntities<TTag>` is kept**: rows copied into another world with a component set named once.
 - **Not built:** `Enter` handing out the stepped tile; `Rows()` walking odd sweeps from the last row on its own; a
   `FromEast` / `FromWest` lane shift.
