@@ -171,7 +171,7 @@ and thread, kept between rows, passes and worlds and never reset, so a list is a
 A read of another entity's component from a `[ForEach]` method: a `Lookup<T>` parameter reads `T` of any entity
 (by id, or by key for an indexed `T`) as it was before the pass, and schedules the system as a reader of `T`, so the
 method may run in parallel. MPI's one-sided `Get`, Unity's `ComponentLookup`. See
-[lookups](/en/docs/guide/performance/threading#lookups).
+[lookups](/en/docs/guide/basics/queries#lookups).
 
 ## Emitted records [#emit]
 

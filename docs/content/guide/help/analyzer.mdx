@@ -242,7 +242,7 @@ Every parameter must be a `ref` / `in` / `ref readonly` struct implementing `ICo
 `Span<T>` / `ReadOnlySpan<T>` of an `IComponent` struct, a `Maybe<T>` or `ReadOnlyMaybe<T>` of one (an optional
 component), a `Mut<T>`, a `ref Reduce<T>` ([reductions](/en/docs/guide/performance/threading#reductions); without `ref` its
 partial result would be a copy), a [`Scratch<T>`](/en/docs/guide/performance/threading#scratch), a
-[`Lookup<T>`](/en/docs/guide/performance/threading#lookups) of a component, an `Entity`, or the `World`. A `[ForEach]` method [outside a system](/en/docs/guide/basics/systems#foreach-outside-systems) may also take
+[`Lookup<T>`](/en/docs/guide/basics/queries#lookups) of a component, an `Entity`, or the `World`. A `[ForEach]` method [outside a system](/en/docs/guide/basics/systems#foreach-outside-systems) may also take
 values of any other type: its generated entry point takes them from the caller.
 
 A `ref Reduce<T>` takes a singleton `T`; only a [cell method](/en/docs/guide/performance/grids) may also reduce a component of its tile.
@@ -495,7 +495,7 @@ A parallel method runs chunks of rows on several threads at once, so it must mak
 `World`, its `Entity` used only to read: `Id`, `Has`, `Get`, ...; not `entity.Run`, which does the owner's pass
 bookkeeping and whose job may change structure), run per entity (not a batch method) and write no singleton (a `ref`
 singleton would race between chunks). To read other entities, take a
-[`Lookup<T>`](/en/docs/guide/performance/threading#lookups) instead of the `World`; it is allowed in parallel.
+[`Lookup<T>`](/en/docs/guide/basics/queries#lookups) instead of the `World`; it is allowed in parallel.
 
 ```csharp doccheck=expect-EECS010
 [EcsSystem]
@@ -2126,7 +2126,7 @@ Copy what the row produced into the component's own storage (values, or a
 
 **A lookup of a component the pass writes.** Error. No code fix.
 
-A [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) reads `T` of any entity as it was before the pass, so nothing may
+A [`Lookup<T>`](/en/docs/guide/basics/queries#lookups) reads `T` of any entity as it was before the pass, so nothing may
 write `T` while the pass runs. A method that writes `T` itself (a `ref`, `Mut`, writable `Maybe` or span parameter)
 would read some rows before their write and some after, and in parallel, rows another thread is writing.
 
@@ -3038,7 +3038,7 @@ public ref struct CountScore
 A `[ForEach]` method that takes the `World` could change structure. So its system runs alone in its stage, and its
 rows are walked with the checks that a structural change needs. Suppose the method uses the `World` only to find other
 entities (`TryGetEntity`, `GetEntity`) and reads components from them that it does not write. Then a
-[`Lookup<T>`](/en/docs/guide/performance/threading#lookups) parameter per component does the same without the `World`:
+[`Lookup<T>`](/en/docs/guide/basics/queries#lookups) parameter per component does the same without the `World`:
 `lookup[id]` is a `ReadOnlyMaybe<T>`, `Read(id)` a `ref readonly` and `Has(id)` a presence test. The system is
 scheduled as a reader of those components, it shares a stage with systems that do not write them, and the method may
 run in parallel.
@@ -3661,7 +3661,7 @@ public ref struct Poison
 
 **An order `[OrderBy]` cannot keep.** Error. No code fix.
 
-[`[OrderBy]`](/en/docs/guide/performance/high-performance) makes a world keep the component's tables sorted by one
+[`[OrderBy]`](/en/docs/guide/performance/pairs#order-by) makes a world keep the component's tables sorted by one
 member, using a sort over the member's bits. So the key must be an integer, `char`, `bool`, `float`, `double` or an enum;
 the box members are up to three `float`s or one `Vector2`/`Vector3`; the interval is 1 or more; the margin is a finite value
 of 0 or more; there is one key; and the type is a component, not a singleton. The generator writes nothing for a declaration
@@ -3679,7 +3679,7 @@ public partial record struct Rank([OrderBy] int Score) : IComponent;
 
 **A pair method that cannot run per pair.** Error. No code fix.
 
-A [pair method](/en/docs/guide/performance/high-performance) (a `[ForEach]` method with `[Neighbor]` parameters) runs once for
+A [pair method](/en/docs/guide/performance/pairs) (a `[ForEach]` method with `[Neighbor]` parameters) runs once for
 every pair of a row and a neighbor inside the cutoff. For the result not to depend on the order of the pairs, the method
 follows rules: no `Slices`, change filters or `[Consume]`; a component it writes on the neighbor is not one it reads on its
 own row; and a method that writes both sides takes them by `ref` on both. The message says which rule the method breaks.
@@ -3763,7 +3763,7 @@ public ref struct Crowding
 
 A method that loops over other entities of its own component (a grid of cells, a list of ids read through a
 `Lookup<T>`, or a walk of a query) and compares their distance is a neighbor search. A
-[pair method](/en/docs/guide/performance/high-performance) takes the neighbor's components as `[Neighbor]` parameters: the
+[pair method](/en/docs/guide/performance/pairs) takes the neighbor's components as `[Neighbor]` parameters: the
 pass keeps the tables in space order and visits nearby rows together, with no grid to build or keep. It is a warning with a
 code fix when the whole body is the search and each candidate reads nothing but itself; otherwise (a total written after the
 loop, more statements) it is a suggestion, and you rewrite it by hand.

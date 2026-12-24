@@ -232,7 +232,7 @@ dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
 每个参数都必须是以下之一：实现 `IComponent` 或 `ISingletonComponent` 的 `ref` / `in` / `ref readonly` 结构体，`IComponent`
 结构体的 `Span<T>` / `ReadOnlySpan<T>`，它的 `Maybe<T>` 或 `ReadOnlyMaybe<T>`（可选组件），`Mut<T>`，`ref Reduce<T>`
 （[归约](/zh/docs/guide/performance/threading#reductions)；不带 `ref` 时部分结果只是一份副本），[`Scratch<T>`](/zh/docs/guide/performance/threading#scratch)，
-组件的 [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups)，`Entity`，或者 `World`。
+组件的 [`Lookup<T>`](/zh/docs/guide/basics/queries#lookups)，`Entity`，或者 `World`。
 [系统之外](/zh/docs/guide/basics/systems#foreach-outside-systems)的 `[ForEach]` 方法还可以接收任意其他类型的值，由生成的入口从调用方传进来。
 
 `ref Reduce<T>` 的 `T` 是单例；只有[格子方法](/zh/docs/guide/performance/grids)还可以归约它的瓦片上的组件。
@@ -469,7 +469,7 @@ public ref struct DriftAllSystem
 
 并行方法会同时在多个线程上跑一块块的行，所以它不能做结构变更（static、不接收 `World`、`Entity` 只用来读：`Id`、`Has`、`Get` 等；不能调 `entity.Run`，它要做所有者线程上遍历的簿记，它的 job 也可能改结构），
 必须逐实体运行（不能是批量方法），也不能写单例（`ref` 单例会在块之间产生竞争）。要读其他实体，用
-[`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 代替 `World`；它在并行方法里是允许的。
+[`Lookup<T>`](/zh/docs/guide/basics/queries#lookups) 代替 `World`；它在并行方法里是允许的。
 
 ```csharp doccheck=expect-EECS010
 [EcsSystem]
@@ -1996,7 +1996,7 @@ public ref struct ChartRoutes
 
 **查找了这一遍会写的组件。** 错误。没有代码修复。
 
-[`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 读取的是任意实体在这一遍之前的 `T`，所以这一遍运行时谁都不能写 `T`。方法自己写 `T`
+[`Lookup<T>`](/zh/docs/guide/basics/queries#lookups) 读取的是任意实体在这一遍之前的 `T`，所以这一遍运行时谁都不能写 `T`。方法自己写 `T`
 （`ref`、`Mut`、可写的 `Maybe` 或 span 参数）时，会读到一些写入之前的行、一些写入之后的行，并行时还会读到别的线程正在写的行。
 
 [格子方法](/zh/docs/guide/performance/grids)的格子参数在这里当瓦片看。驱动格子自身类型的 `out` 是它的步进写法，不报告。
@@ -2851,7 +2851,7 @@ public ref struct CountScore
 
 接收 `World` 的 `[ForEach]` 方法可能做结构变更。所以它的系统在自己的阶段里单独运行，遍历它的行时也要做结构变更需要的检查。
 假设这个方法用 `World` 只是为了找到其他实体（`TryGetEntity`、`GetEntity`），并从它们身上读取自己不写的组件。那么每个组件一个
-[`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 参数就能做同样的事，不需要 `World`：`lookup[id]` 是 `ReadOnlyMaybe<T>`，`Read(id)`
+[`Lookup<T>`](/zh/docs/guide/basics/queries#lookups) 参数就能做同样的事，不需要 `World`：`lookup[id]` 是 `ReadOnlyMaybe<T>`，`Read(id)`
 是 `ref readonly`，`Has(id)` 判断有没有。系统按这些组件的读者调度，和不写它们的系统共用一个阶段，方法也可以并行。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS087
@@ -3445,7 +3445,7 @@ public ref struct Poison
 
 **`[OrderBy]` 无法维护的顺序。** 错误。没有代码修复。
 
-[`[OrderBy]`](/zh/docs/guide/performance/high-performance) 让 World 按某个成员保持组件的表有序，做法是对这个成员的二进制位排序。所以键必须是整数、
+[`[OrderBy]`](/zh/docs/guide/performance/pairs#order-by) 让 World 按某个成员保持组件的表有序，做法是对这个成员的二进制位排序。所以键必须是整数、
 `char`、`bool`、`float`、`double` 或枚举；包围盒成员最多三个 `float` 或一个 `Vector2`/`Vector3`；间隔不小于 1；边距是不小于 0 的有限值；只能有一个键；
 类型必须是组件，不能是单例。违反任何一条，生成器什么都不写，表就永远不会排序。
 
@@ -3461,7 +3461,7 @@ public partial record struct Rank([OrderBy] int Score) : IComponent;
 
 **无法逐对运行的邻居对方法。** 错误。没有代码修复。
 
-[邻居对方法](/zh/docs/guide/performance/high-performance)（带 `[Neighbor]` 参数的 `[ForEach]` 方法）对每一对“当前行、截止距离内的邻居”运行一次。
+[邻居对方法](/zh/docs/guide/performance/pairs)（带 `[Neighbor]` 参数的 `[ForEach]` 方法）对每一对“当前行、截止距离内的邻居”运行一次。
 要让结果和配对顺序无关，它必须守几条规则：不能用 `Slices`、变更过滤条件或 `[Consume]`；对邻居写的组件不能是它在自己这一行读的组件；
 两边都写时两边都要用 `ref` 接收。消息会指出违反了哪一条。
 
@@ -3541,7 +3541,7 @@ public ref struct Crowding
 **手写的邻居搜索。** 警告或建议（信息级别），取决于代码。代码修复：当搜索就是整个方法体时，改写成邻居对方法。
 
 方法遍历带同一个组件的其他实体（按网格分格、用 `Lookup<T>` 读一串 id，或遍历一个查询）并比较距离，就是邻居搜索。
-[邻居对方法](/zh/docs/guide/performance/high-performance)把邻居的组件写成 `[Neighbor]` 参数：遍历让表按空间顺序排列，把相邻的行放在一起处理，不需要建网格也不用维护。
+[邻居对方法](/zh/docs/guide/performance/pairs)把邻居的组件写成 `[Neighbor]` 参数：遍历让表按空间顺序排列，把相邻的行放在一起处理，不需要建网格也不用维护。
 当整个方法体就是这个搜索、且每个候选只读它自己时，是带代码修复的警告；其他情况（循环后写一个汇总值、后面还有别的语句）是建议，需要自己改写。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS107

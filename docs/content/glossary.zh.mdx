@@ -142,7 +142,7 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 ## 查找（Lookup） [#lookup]
 
 在 `[ForEach]` 方法里读另一个实体的组件：`Lookup<T>` 参数读取任意实体在这一遍之前的 `T`（按 id，带索引的 `T` 还能按键），系统按 `T` 的读者调度，
-所以方法可以并行。就是 MPI 的单边 `Get`、Unity 的 `ComponentLookup`。见[查找](/zh/docs/guide/performance/threading#lookups)。
+所以方法可以并行。就是 MPI 的单边 `Get`、Unity 的 `ComponentLookup`。见[查找](/zh/docs/guide/basics/queries#lookups)。
 
 ## 发出的记录（Emit） [#emit]
 

@@ -30,7 +30,7 @@ Read first: [queries](/en/docs/guide/basics/queries) and [systems](/en/docs/guid
 | Every entity to react to the entities within a distance | A pair method | A grid you keep by hand is more code, and each neighbor is a jump to another place in memory |
 | The entities of one named room, cell or zone, or an answer on demand | A [value index](/en/docs/guide/data/indexes-and-relations) keyed by it | A pair method runs as a pass over rows, and each pass looks at every neighbor row |
 | A field over space, each cell reading the cells around it | A [grid](/en/docs/guide/performance/grids) | Cells are not entities with positions: their neighbors are known without a search |
-| One other entity you already hold the id of (a target) | A [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) | Nothing to search for |
+| One other entity you already hold the id of (a target) | A [`Lookup<T>`](/en/docs/guide/basics/queries#lookups) | Nothing to search for |
 | Rows in an order of your own (a rank, a deadline) | [`[OrderBy]`](#order-by) | A pair method only asks for an order by position |
 
 ## Before you start: why the order of the rows matters [#before-you-start]

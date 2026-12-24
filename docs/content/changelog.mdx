@@ -103,7 +103,7 @@ major or minor version that needs code changes? The
 - `Lookup<T>`, a `[ForEach]` parameter that reads component `T` of any entity as it was before the pass
   (`lookup[id]`, `Read`, `Has`; `TryFind`, `Find`, `Count` by key for an indexed `T`), in parallel methods too. The
   system is a reader of `T`; rule [EECS059](/en/docs/guide/help/analyzer#eecs059) rejects a method that also writes `T`.
-  See [lookups](/en/docs/guide/performance/threading#lookups) and the [decision](/en/docs/decisions#d75-lookup).
+  See [lookups](/en/docs/guide/basics/queries#lookups) and the [decision](/en/docs/decisions#d75-lookup).
 - `Tile<TCell, TTile>`, a `[ForEach]` parameter over a grid cut into tiles: `TTile` implements `ITile<TKey>` (its
   shape, its key, the key beside it across a face) and the entity holds a `DynamicBuffer<TCell>`. The generator finds
   the neighbors, declares the reads and keeps the method parallel; `Pad` copies the tile with its neighbors' edges

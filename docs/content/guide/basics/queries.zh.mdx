@@ -664,7 +664,7 @@ world.ForEachRuns(components, writes, ref drifting);
 
 ### 有序表：`RowClusters` 和 `SortRows` [#clusters]
 
-组件声明了顺序（`[OrderBy]`，或[邻居对方法](/zh/docs/guide/basics/systems)要求的顺序）的表会按那个键保持行有序，键相近的行在内存里也相近。
+组件声明了顺序（`[OrderBy]`，或[邻居对方法](/zh/docs/guide/performance/pairs)要求的顺序）的表会按那个键保持行有序，键相近的行在内存里也相近。
 这一节是它的底层视图：排好序的行切成大小为 `Size`（8，ARM64 上是 4）的簇，每个簇有一个包围盒。
 
 ```csharp
@@ -690,7 +690,7 @@ foreach (var clusters in world.Clusters<Spot>())          // 每张有序表一�
 | `Read<T>()`、`Ids`、`clusters[row]`、`Has(row)`、`AllHave` | 表里的值、id 和实体 |
 | `Pairs(cutoff, into)`、`Pairs(other, cutoff, into)` | 包围盒在每个轴上都相距 `cutoff` 以内的 `ClusterPair` |
 | `SortedRows`、`RowCount` | 簇覆盖的行数和总行数 |
-| `Margin`、`Version` | 行移动多远才扩大包围盒；每次排序都会变的版本号 |
+| `Margin`、`Version` | 建立包围盒时每边多留的距离；簇有任何变化就会变的版本号 |
 
 上次排序之后新增的行排在末尾、超过 `SortedRows`、不属于任何簇；遍历期间移除的行是 id 下标为负的墓碑，所以要查 `Has(row)`，也要搜索未排序的尾部。
 这个视图到下一次结构变更为止有效。批处理方法用 `entities.Clusters` 读自己这张表的簇，`entities.FirstRow` 是它第一个元素所在的行。

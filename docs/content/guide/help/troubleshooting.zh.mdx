@@ -295,7 +295,7 @@ InvalidOperationException: The index of Unit by Team is not built yet, and build
 ```
 
 值索引由第一次查找建立。在多个线程上跑的代码（并行 `[ForEach]` 方法、并行阶段里的系统、`world.ParallelFor`）通过 `World` 去查，
-就会在别的线程读它的同时建它，所以查找会拒绝。**修法：**用 [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 参数，在它上面调
+就会在别的线程读它的同时建它，所以查找会拒绝。**修法：**用 [`Lookup<T>`](/zh/docs/guide/basics/queries#lookups) 参数，在它上面调
 `TryFind`、`Find` 或 `Count`：生成的 job 会在遍历前建好索引。或者在更新前，在所有者线程上查一次这个键，之后的遍历就有索引了。
 
 ## 为什么 `Lookup<T>` 说它 “holds no index”？ [#lookup-no-index]
@@ -306,7 +306,7 @@ InvalidOperationException: This Lookup<Unit> holds no index by Team: a [ForEach]
 
 生成器按方法体里对这个参数的调用来准备 `Lookup<T>` 的索引。在别处发起的调用（参数被传进的辅助方法里）指向的索引，job 并不知道。
 **修法：**在 `[ForEach]` 方法本身里，用这个键类型对参数调 `TryFind`、`Find` 或 `Count`，再把结果传给辅助方法
-（[查找](/zh/docs/guide/performance/threading#lookups)）。
+（[查找](/zh/docs/guide/basics/queries#lookups)）。
 
 ## 为什么瓦片在交换光环或读取时抛异常？ [#tile-throws]
 

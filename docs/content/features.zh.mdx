@@ -568,7 +568,7 @@ restarted.Load(bytes.WrittenSpan);
 - **开销：** `Scratch<T>` 每块查一次这个线程的值，每个线程第一行之后零分配；`Lookup<T>` 每次读取一次实体查找，单线程时也比 `World` 参数快。
   系统算作读 `T`；[EECS058](/zh/docs/guide/help/analyzer#eecs058) 不让临时内存进入 World，[EECS059](/zh/docs/guide/help/analyzer#eecs059)
   不让方法查找自己会写的组件。
-- **指南：** [临时空间](/zh/docs/guide/performance/threading#scratch)、[查找](/zh/docs/guide/performance/threading#lookups)
+- **指南：** [临时空间](/zh/docs/guide/performance/threading#scratch)、[查找](/zh/docs/guide/basics/queries#lookups)
 
 ### 遍历产出的记录 [#emit]
 
