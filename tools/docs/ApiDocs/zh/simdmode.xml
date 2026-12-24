@@ -1,9 +1,9 @@
 <doc>
-  <member name="T:EasyEcs.SimdMode" source="d9ff6b82f8e3">
+  <member name="T:EasyEcs.SimdMode" source="8d2d5e672da8">
     <summary>
       <see cref="T:EasyEcs.ForEachAttribute" /> 方法是否以向量循环运行（<see cref="P:EasyEcs.ForEachAttribute.SimdMode" />）。符合条件的方法：
-      是静态方法，不做结构变更（在一个线程上或并行都一样），只接收组件（<c>ref</c> 或 <c>in</c>）及其 <see cref="T:EasyEcs.Maybe`1" />、单例和值，
-      并且只用有精确向量对应的运算。<see cref="M:EasyEcs.World.DescribeSchedule" /> 列出系统每个方法得到的循环（<see cref="P:EasyEcs.SystemInfo.Loops" />）。
+      是静态方法，只接收组件（<c>ref</c> 或 <c>in</c>）及其 <see cref="T:EasyEcs.Maybe`1" />、单例和值，只用有精确向量对应的运算，
+      对本行实体最多做一种结构变更（循环标记这些行，遍历结束时批量执行）。<see cref="M:EasyEcs.World.DescribeSchedule" /> 列出系统每个方法得到的循环（<see cref="P:EasyEcs.SystemInfo.Loops" />）。
     </summary>
   </member>
 
@@ -15,7 +15,10 @@
     <summary>按写法一次一行。</summary>
   </member>
 
-  <member name="F:EasyEcs.SimdMode.Require" source="b3fb71053ae3">
-    <summary>生成向量循环，否则编译失败并说明原因（EECS056）。</summary>
+  <member name="F:EasyEcs.SimdMode.Require" source="c5ea185cf385">
+    <summary>
+      生成向量循环，否则编译失败并说明原因（EECS056）。通过 <see cref="T:EasyEcs.Lookup`1" /> 读其他实体的方法只有这样才有向量循环：
+      <see cref="F:EasyEcs.SimdMode.Auto" /> 让它一次处理一行。
+    </summary>
   </member>
 </doc>

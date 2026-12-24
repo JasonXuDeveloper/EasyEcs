@@ -1,0 +1,11 @@
+<doc>
+  <member name="T:EasyEcs.IForEachRun" source="85fe34bb8b35">
+    <summary>
+      <see cref="M:EasyEcs.World.ForEachRuns``1(EasyEcs.ComponentSet,EasyEcs.ComponentSet,``0@)" /> 对每一段行执行的代码：一个 struct，每段调用一次，
+      拿到这些行的实体和各列（<see cref="T:EasyEcs.ComponentRun" />），逐行的循环由它自己写。
+    </summary>
+  </member>
+  <member name="M:EasyEcs.IForEachRun.Execute(EasyEcs.ComponentRun@)" source="2298d66d992e">
+    <summary>处理一段行：每一行都有遍历要求的全部组件。</summary>
+  </member>
+</doc>

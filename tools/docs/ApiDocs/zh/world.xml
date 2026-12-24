@@ -786,4 +786,21 @@
     <param name="body">写在调用处的静态 lambda。</param>
     <exception cref="T:System.InvalidOperationException">生成器没有编译这处调用（EECS095 说明原因）。</exception>
   </member>
+
+  <member name="M:EasyEcs.World.ForEachRuns``1(EasyEcs.ComponentSet,EasyEcs.ComponentSet,``0@)" source="3d3a8c191037">
+    <summary>
+      对拥有 <paramref name="components" /> 全部组件的每一段行执行 <paramref name="job" />。这个组件集合在运行时构造
+      （<see cref="M:EasyEcs.ComponentSet.With(System.Type)" />），所以注册时才知道类型的宿主（脚本层，或通过 EasyEcs.Native
+      接入的其他语言的系统）也能直接遍历 World 自己的列，而且每段行只调用一次，不是每行一次
+      （<see cref="M:EasyEcs.ComponentRun.Read``1" />、<see cref="M:EasyEcs.ComponentRun.Write``1" />）。一段是同一张表里连续的、
+      都有这些组件的行；缺组件的行（<c>Remove</c> 可能把它们留在原表里）会把一段切成几段。<paramref name="writes" /> 是访问掩码，
+      即 job 要写的组件，必须是 <paramref name="components" /> 的子集；其中被追踪的组件在每一段交给 job 时按
+      <see cref="P:EasyEcs.World.ChangeTick" /> 标记为已写入，<c>[Changed&lt;T&gt;]</c> 遍历因此能看到。遍历期间 World 的结构是冻结的：
+      job 里做结构变更会抛出 <see cref="T:System.InvalidOperationException" /> 并中断遍历，World 的结构不变，已经交出去的那些段保留
+      job 写入的内容。在调用线程上串行执行。O(表数 + 段数)；需要逐行判断的表另加 O(行数 / 64)，每次调用另有一次集合匹配的查找。
+      集合不超过 64 个组件时零分配。
+    </summary>
+    <exception cref="T:System.ArgumentException"><paramref name="components" /> 不含任何组件，或者含有单例或托管组件；或者
+      <paramref name="writes" /> 含有 <paramref name="components" /> 里没有的组件。</exception>
+  </member>
 </doc>

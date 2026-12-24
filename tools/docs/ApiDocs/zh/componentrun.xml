@@ -1,0 +1,26 @@
+<doc>
+  <member name="T:EasyEcs.ComponentRun" source="37d86c0071f7">
+    <summary>
+      <see cref="M:EasyEcs.World.ForEachRuns``1(EasyEcs.ComponentSet,EasyEcs.ComponentSet,``0@)" /> 交给 job 的一段行，都在同一张表里：<see cref="P:EasyEcs.ComponentRun.Count" /> 行、这些行的实体，
+      以及遍历的各个组件列。它们就是 World 自己的内存，没有复制。只在 <see cref="M:EasyEcs.IForEachRun.Execute(EasyEcs.ComponentRun@)" /> 执行期间有效：
+      遍历会冻结 World 的结构，所以这期间没有行会移动。
+    </summary>
+  </member>
+  <member name="P:EasyEcs.ComponentRun.Count" source="26b3f726f9f9">
+    <summary>这一段有多少行（至少一行）。</summary>
+  </member>
+  <member name="P:EasyEcs.ComponentRun.Entities" source="dee25bd7ea39">
+    <summary>每一行的实体。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.ComponentRun.Read``1" source="180ba0633a42">
+    <summary>各行的组件 <typeparamref name="T" /> 的值，只读。O(1)。</summary>
+    <exception cref="T:System.ArgumentException"><typeparamref name="T" /> 不在遍历的组件里。</exception>
+  </member>
+  <member name="M:EasyEcs.ComponentRun.Write``1" source="ec091d7a9739">
+    <summary>
+      各行的组件 <typeparamref name="T" /> 的值，原地写入。被追踪的 <typeparamref name="T" /> 在这一段交给 job 时，
+      就已经按 World 当前的 tick 标记为已写入。O(1)。
+    </summary>
+    <exception cref="T:System.ArgumentException"><typeparamref name="T" /> 不在遍历要写的组件里。</exception>
+  </member>
+</doc>
