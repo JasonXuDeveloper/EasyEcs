@@ -175,6 +175,15 @@ after the change on the machine of the time; they are history, not the current r
 | [D165](#d165-generated-members) | `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand |
 | [D166](#d166-inline-arrays-parallelfor) | Inline arrays are lanes, and `ParallelFor` takes a lambda |
 | [D167](#d167-halo-pull) | The halo is pulled every pass; only the neighbors' ids are kept |
+| [D168](#d168-query-stamps) | A query stamps the rows it visits; integer tuple keys are read element by element |
+| [D169](#d169-generated-text) | Generated text reads as a person would write it, with the same IL |
+| [D170](#d170-mimalloc) | A world's unmanaged memory comes from mimalloc |
+| [D171](#d171-mimalloc-aot-wasm) | Native AOT links mimalloc, WebAssembly compiles it |
+| [D172](#d172-tombstone-list) | A table lists one tombstone per 64 rows of its room |
+| [D173](#d173-world-emit-lists) | Emit lists and buffer reserves belong to the world |
+| [D174](#d174-native-world) | `EasyEcs.Native`: a C# world driven from other languages through a C library |
+| [D175](#d175-native-bindings) | Bindings are written after the build; the fixed part is published |
+| [D176](#d176-host-systems) | A host system is a callback over an exported query |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -4100,7 +4109,8 @@ destroying 1.3; between the L2 and the last level, row chases 1.20-1.36, fused w
 **Decision.**
 - **Your own helpers are inlined** before translation: static, extension and C# 14 extension members, struct instance
   members (writing `this` included), local functions, `ref` / `out` arguments and early returns, up to 8 deep, when the
-  source is in the compilation. A virtual, interface, delegate, recursive or other-assembly call, or a callee holding a
+  source is in the compilation or the helper's assembly was built with EasyEcs's generator ([D151](#d151-foreign-components)).
+  A virtual, interface, delegate or recursive call, a call into an assembly built without it, or a callee holding a
   loop, a lambda, `try` or `stackalloc`, stays a call, and EECS055 names it. Lambda passes do not inline.
 - **Switches and patterns are lane masks.** A switch expression is first match wins; a row no arm matches goes to the
   method, which throws as written. A switch statement runs each section under the lanes its labels take.
@@ -4440,3 +4450,149 @@ when the halo travels over a network; here it is a copy in memory that is a few 
 
 **Numbers** (two interleaved rounds, head / base): `TileNeighborBenchmark` search 0.23 and 0.36 at 1 and 4 threads;
 halo exchange 0.62-0.78, sparse passes 0.61-0.78, 9-point blur and Laplacian 0.85-0.93; 0 B.
+
+## D168. A query stamps the rows it visits; integer tuple keys are read element by element [#d168-query-stamps]
+
+**Decision.**
+- A query over change-tracked components stamps each row it visits, before the loop's body sees it, without a call per
+  row. It does not stamp a whole word of rows ahead.
+- A value index keyed by a tuple of integers hands its dictionary a wrapper key read element by element, not a comparer.
+
+**Why.** A loop that breaks would report rows it never visited to `Changed<T>` passes. A comparer is an interface call
+per hash and compare, and one wide load over the narrow stores that wrote the key cannot be forwarded by the CPU.
+
+**Numbers.** The query's tick pass about 0.5-0.6x; tuple-key lookups about half the time.
+
+**Dropped, measured in the same round.** A short path for tables without holes in the enumerator (`QueryWrite` 1.21x
+slower), flipping retired entities' bits in place (cleanup 106 → 134 µs), `Removed<T>` read from a log (the cost is per
+visited row), and reading a batch of chases together (level).
+
+## D169. Generated text reads as a person would write it, with the same IL [#d169-generated-text]
+
+**Decision.** A generated file names a type it uses twice through a file-level alias (`__Health`), keeps parentheses
+only where precedence or a reader needs them, stores without a temporary unless a later write of the statement changes
+what it reads, and names a pass mask once per vector.
+
+**Why.** Users read generated files, and every repeated `global::` name is text the compiler and the IDE parse again.
+
+**Numbers** (the benchmark project): 5,048,414 → 4,509,703 bytes and 39,358 → 18,687 `global::`; 16,999 method bodies
+IL-identical for the aliases and parentheses.
+
+**Considered.** A local wherever it shortens the text (a job past 32 IL locals loses its inlining, D135).
+
+## D170. A world's unmanaged memory comes from mimalloc [#d170-mimalloc]
+
+**Decision.** Every unmanaged buffer a world owns (entity records and rows, unmanaged columns, presence bits, tick
+summaries, free ids, relation links, snapshot copies, sort and pair scratch) lives on 64-byte-aligned blocks of mimalloc
+v2.1.7, carried by the package for six runtimes. Managed columns and arrays of references stay on the GC heap. Where the
+library does not load, the pinned heap is used.
+- **A replaced block is freed late**, once no pass runs, since a pass may hold an address into it; what `TrimExcess`
+  lets go waits for the next update or trim. `Dispose` frees all but the records (stale handles still read them).
+- **Freed memory stays mapped for 1 s** unless `MIMALLOC_PURGE_DELAY` says otherwise: at the default 10 ms the next
+  world faulted every page in again.
+- **An entity record names its table by id**, so it can live outside the GC heap.
+- **A throw helper on a hot path is `[DoesNotReturn]`, never `NoInlining` alone**: a call the JIT believes returns
+  spilled a pair loop's registers (1.14-1.21x).
+
+**Why.** Large pinned arrays are gen2 objects, and allocating them starts gen2 collections.
+
+**Numbers** (shared VM): creating a world 0.32-0.72x, growth of 4M rows 0.46x, capture 0.51-0.67x, load 0.85-0.87x, gen2
+collections halved. **Four families are slower and accepted until a machine with hardware counters:** the voxel
+server's 100 ticks at 50 players 1.20-1.27x (level without tiered PGO), access 1.02-1.28x, a single entity with a
+filter 1.05-1.17x, change-tracking ticks 1.08-1.13x.
+
+**Considered.** `NativeMemory`, the C runtime's allocator (about the pinned heap's time; glibc's was 1.4-2.4x slower at
+1-4M rows); `GC.AddMemoryPressure` (starts the collections being removed); freeing at once (unsafe for passes in
+flight); never purging (a trimmed world's memory never goes back). A value index's id lists stay managed: native they
+made lookups and re-keys 1.16-1.63x slower.
+
+## D171. Native AOT links mimalloc, WebAssembly compiles it [#d171-mimalloc-aot-wasm]
+
+**Decision.** A Native AOT publish links the runtime's static mimalloc (`EasyEcsStaticMimalloc=false` keeps the shared
+library beside the executable). An app that builds its native module for browser-wasm compiles mimalloc's sources, which
+the package carries; without a native build, or with `EasyEcsWasmMimalloc=false`, it uses the pinned heap.
+
+**Why.** Static linking ships one file fewer. A prebuilt wasm library would have to match the app's emscripten, which
+differs between .NET versions.
+
+**Numbers.** AOT check 72.7 against 71.0 ms (level); the live demo at 20,000 entities 0.57-0.60 against 0.59-0.63 ms a
+step, level at 100,000, the bundle 56 KB larger.
+
+## D172. A table lists one tombstone per 64 rows of its room [#d172-tombstone-list]
+
+**Decision.** The list of rows destroyed during a pass is sized with the table's rows, one entry per 64 rows of room.
+Past it, the table finds its tombstones by a scan of the rows when the last pass ends, at most 64 rows read per
+tombstone closed.
+
+**Why.** A list grown by doubling allocated in the first burst of a reserved table (65 KB, twice, in the voxel server).
+
+**Considered.** A list for every reserved row (4 bytes a row, 8 % more bytes to reserve, the battle server's tick
+1.07-1.18x); a bit per row (the holes are closed in the order of the list).
+
+## D173. Emit lists and buffer reserves belong to the world [#d173-world-emit-lists]
+
+**Decision.** The lists of an emitting pass's chunks belong to the world, all as long as the longest chunk needed; a list
+goes back to the pool that made it, wherever its records went, and `TrimExcess` lets them go. A world's `ReserveBuffers`
+is its own until it is disposed; `FillPool` stays the process's.
+
+**Why.** Which list a chunk gets, and how many worlds on several threads hold at once, are up to the threads, so a pool
+per process with lists of their own lengths kept growing at times no warm-up could cover.
+
+**Costs.** Free lists as long as the longest chunk; a world made per match warms its lists again.
+
+**Numbers.** Parallel emit passes 6-12 % faster or level at 0 B.
+
+**Considered.** Keeping only the length per process (the count still depends on how passes meet); a pool per thread
+(records are joined on the owner thread, so the lists wander).
+
+## D174. `EasyEcs.Native`: a C# world driven from other languages through a C library [#d174-native-world]
+
+**Decision.** A separate package, `EasyEcs.Native`, turns a project into a Native AOT shared library: one
+`[ExportWorld]` method per assembly makes the world, `[assembly: ExportComponent<T>]` and `ExportQuery<T1..T9>` choose
+what else is exported, and the generator writes the exports into the user's assembly. Components and systems stay C#.
+- **ABI.** Prefix `easyecs_`; `easyecs_abi_version()` is `major << 16 | minor` (a minor only adds). A status is a negative
+  `int32_t`, with `easyecs_last_error()` kept per thread. A world handle is a `uint64_t` of version and index, so a
+  destroyed world's handle is refused; an entity is its `EntityId`'s 8 bytes. No schema file: the C# struct is the schema.
+- **One body per function** in the package, generic over the component or a generated query struct; an export is one line.
+- **Batch first:** spawn from arrays, get or set many, and query runs that point into the world's own columns, valid
+  until the next call that may change its structure.
+
+**Why.** Game servers and tools in Rust, Go or Node need the world without a second ECS. A call per entity costs more
+than its work.
+
+**Considered.** Users who never write C#, with components declared at run time (the flecs model): not built. An npm
+WebAssembly package: the native library is faster and multi-threaded for Node servers. Exporting every unmanaged
+component (a surface nobody chose). Pointers or `GCHandle`s as handles.
+
+## D175. Bindings are written after the build; the fixed part is published [#d175-native-bindings]
+
+**Decision.**
+- **Rust, Node and Go bindings and a C header** are written after the build by a tool that reads a model the generator put
+  into the assembly, and measures each struct's size and offsets on the runtime.
+- **Registries get what every project shares**: crates `easyecs-sys` and `easyecs`, npm `easyecs-native`, a Go module under
+  `bindings/go/easyecs`. A project's own exports are its `easyecs-world` crate, module or package, which pins exactly the
+  same version.
+- **Declared, not linked**: the library is the user's, so the published packages cannot link it.
+- **Each language holds the safety it can**: Rust borrows the world mutably across structural calls and runs; Go takes a
+  mutex per world; Node checks koffi's layouts when it opens the library.
+
+**Why.** A Roslyn generator cannot write files, and an MSBuild task would load the user's assembly into MSBuild. Types
+differ per project, so no registry can hold whole bindings.
+
+**Considered.** Computing layouts in the generator (the C compiler would then check the generator, not .NET); publishing
+nothing (no name to install, the core copied into every project); N-API for Node (a native build for users); the npm name
+`easyecs` (another project's).
+
+## D176. A host system is a callback over an exported query [#d176-host-systems]
+
+**Decision.** `easyecs_{query}_add_system` places a system written in the host's language in the world's schedule (a group,
+one system to run after and one before, by name). It gets every run of the query in one call per update, alone, on the
+updating thread, with the world's structure frozen. It declares the columns it writes, whose tracked components are
+stamped. A negative return fails it as an exception does, under the world's `SystemErrorPolicy`.
+
+**Why.** An exported query's run layout is already typed and checked in every language. A call from the host costs 7 ns
+from C or Rust, 45 from Node and 110 from Go, so one per table would make Node and Go pay per table.
+
+**Considered.** Components named at run time (untyped pointers and a second, unchecked way to name columns; C# has
+`World.ForEachRuns` for that); slots declared in C# (a C# change per host system); running it beside other systems (Node
+takes no call from another thread).
