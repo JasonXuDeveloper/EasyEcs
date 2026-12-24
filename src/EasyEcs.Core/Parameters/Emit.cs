@@ -31,26 +31,28 @@ namespace EasyEcs;
 public readonly ref struct Emit<T> where T : struct
 {
     private readonly ref DynamicBuffer<T> _items;
-    private readonly ref object _lists; // a ref: read only when the first record takes a list, not on every row
+    private readonly bool _chunk; // a constant of the job, which the JIT folds once the method is inlined
 
     /// <summary>
-    /// Appends to <paramref name="items"/>: the pass's list (a chunk's, or the singleton's on one thread), one of
-    /// <paramref name="lists"/> (<see cref="Emitted{T}.Lists"/>) once it has a record. Generated code calls this.
+    /// Appends to <paramref name="items"/>: a chunk's list (<paramref name="chunk"/>), which starts as the world's pool
+    /// (<see cref="Emitted{T}.Chunks"/>), or the singleton's on one thread (<see cref="Emitted{T}.List"/>). Neither job
+    /// holds a field for the difference: a third ref puts a job of one thread on the stack, its refs reloaded on every
+    /// row. Generated code calls this.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Emit(ref DynamicBuffer<T> items, ref object lists)
+    public Emit(ref DynamicBuffer<T> items, bool chunk)
     {
         _items = ref items;
-        _lists = ref lists;
+        _chunk = chunk;
     }
 
     /// <summary>Append <paramref name="record"/>. O(1) amortized; allocates only when this chunk's list grows past its largest size so far.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Add(in T record)
     {
-        // The cold calls take what they need by value (the list, the record): neither this nor the record has its
+        // The cold calls take what they need by value (the list or its ref, the record): neither this nor the record has its
         // address taken, so the row loop builds no copy of either on the stack.
-        var store = _items.Store ?? Start(ref _items, _lists);
+        var store = _chunk ? _items.Store : _items.Store ?? Start(ref _items);
         int count = store.Count;
         var items = store.Items;
         if ((uint)count < (uint)items.Length)
@@ -58,6 +60,7 @@ public readonly ref struct Emit<T> where T : struct
             items[count] = record;
             store.Count = count + 1;
         }
+        else if (_chunk) Grow(ref _items, record);
         else Grow(store, record);
     }
 
@@ -65,8 +68,8 @@ public readonly ref struct Emit<T> where T : struct
     public void AddRange(params ReadOnlySpan<T> records)
     {
         if (records.IsEmpty) return;
-        var store = _items.Store ?? Start(ref _items, _lists);
-        if (store.Count + records.Length > store.Items.Length) store.Grow(store.Count + records.Length);
+        var store = _items.Store ?? Start(ref _items);
+        if (store.Count + records.Length > store.Items.Length) store = Room(ref _items, records.Length);
         records.CopyTo(store.Items.AsSpan(store.Count));
         store.Count += records.Length;
     }
@@ -105,9 +108,9 @@ public readonly ref struct Emit<T> where T : struct
     private void AddSelected<TLane>(ReadOnlySpan<TLane> source, ulong lanes) where TLane : unmanaged
     {
         if (Unsafe.SizeOf<T>() != Unsafe.SizeOf<TLane>()) ThrowLayout();
-        var store = _items.Store ?? Start(ref _items, _lists);
+        var store = _items.Store ?? Start(ref _items);
         int count = BitOperations.PopCount(lanes);
-        if (store.Count + count > store.Items.Length) store.Grow(store.Count + count);
+        if (store.Count + count > store.Items.Length) store = Room(ref _items, count);
         var into = MemoryMarshal.CreateSpan(ref Unsafe.As<T, TLane>(ref store.Items[store.Count]), store.Items.Length - store.Count);
         store.Count += Lanes.Compact(source, lanes, into);
     }
@@ -115,11 +118,29 @@ public readonly ref struct Emit<T> where T : struct
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowLayout() => throw new ArgumentException($"{typeof(T).Name} is not laid out as one value of the lanes it is emitted from");
 
-    // The pass's first record: a list from the world's pool (a chunk's, or the singleton's first one).
+    // On one thread the list is there from the start (Emitted<T>.List), unless the method itself took it away.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static BufferStore<T> Start(ref DynamicBuffer<T> items, object lists) => items.Store = Unsafe.As<EmitPool<T>>(lists).Take();
+    private static BufferStore<T> Start(ref DynamicBuffer<T> items) => items.Store = BufferStore<T>.Rent();
 
-    // The list by value, not the emitter's ref to it: with the ref the JIT orders the row loop's blocks another way, and
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Grow(ref DynamicBuffer<T> items, T record)
+    {
+        var store = Room(ref items, 1);
+        store.Items[store.Count++] = record;
+    }
+
+    // The list of items with room for `more` records: a chunk's first record takes its list from the world's pool, which
+    // stood in for it until then (no room: every first record comes here).
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static BufferStore<T> Room(ref DynamicBuffer<T> items, int more)
+    {
+        var store = items.Store;
+        if (store is EmitPool<T> pool) items.Store = store = pool.Take();
+        if (store.Count + more > store.Items.Length) store.Grow(store.Count + more);
+        return store;
+    }
+
+    // On one thread: the list by value, not the emitter's ref to it: with the ref the JIT orders the row loop's blocks another way, and
     // about a third of the processes ran it 1.5x slower (EmitBenchmark.EmitSerial at 100,000 rows, 20 processes twice: 1.06-1.08x on average).
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Grow(BufferStore<T> store, T record)
@@ -137,10 +158,9 @@ public readonly ref struct Emit<T> where T : struct
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void Join(SingletonRef<Emitted<T>> into, ref DynamicBuffer<T> chunk)
     {
-        if (chunk.Store is not { } store) return; // the chunk emitted nothing
-        chunk.Store = null;
-        var part = (EmitStore<T>)store; // chunks' lists come from the pool
+        if (chunk.Store is not EmitStore<T> part) return; // the pool still: the chunk emitted nothing
         var pool = part.Pool;
+        chunk.Store = pool; // the pass runs its next chunk on this copy of the job when it runs alone
         pool.Seen(part.Count);
         ref var items = ref into.Value.Items;
         if (items.Store == null) items.Store = part; // the singleton's first records: the chunk's list becomes its list
@@ -179,11 +199,25 @@ public struct Emitted<T> : ISingletonComponent, IBuffer where T : struct
     }
 
     /// <summary>
-    /// <paramref name="world"/>'s pool of lists, which a chunk's first record takes one from (a chunk that emits nothing
-    /// takes none). Owner thread (or before the parallel stage). Generated code calls this.
+    /// What a parallel pass's chunks start from: <paramref name="world"/>'s pool of lists standing in for the chunk's own,
+    /// which its first record takes from it (a chunk that emits nothing takes none). Generated code calls this.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static object Lists(World world) => EmitPool<T>.Of(world);
+#pragma warning disable EECS012 // not a buffer's list: what a chunk's own buffer starts from
+    public static DynamicBuffer<T> Chunks(World world) => new() { Store = EmitPool<T>.Of(world) };
+#pragma warning restore EECS012
+
+    /// <summary>
+    /// The list a pass on one thread appends to: the singleton's own, one of the world's pool when it holds none. Owner
+    /// thread (or before the parallel stage). Generated code calls this.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static ref DynamicBuffer<T> List(World world)
+    {
+        ref var items = ref Joined(world).Value.Items;
+        items.Store ??= EmitPool<T>.Of(world).Take();
+        return ref items;
+    }
 
     /// <summary>
     /// Runs <paramref name="job"/> on each record of <paramref name="world"/>'s <see cref="Emitted{T}"/> (none when it has
@@ -434,7 +468,8 @@ internal sealed class EmitStore<T>(int capacity, EmitPool<T> pool) : BufferStore
 /// <summary>
 /// One world's lists for the chunks of passes emitting <typeparamref name="T"/>: taken by a chunk's first record (on any
 /// thread), given back when the records it holds as a segment of an <see cref="Emitted{T}"/> are joined or cleared (on
-/// the owner thread).
+/// the owner thread). Until that first record the pool itself is the store of the chunk's buffer: a list with no room, so
+/// the emitter's row loop has one test for both.
 /// <para>
 /// Which list a chunk gets is up to the threads, so every list is kept as long as the longest chunk so far needed
 /// (<see cref="Seen"/>): otherwise a long chunk now and then meets a list that never served one, and grows it. And the
@@ -444,7 +479,7 @@ internal sealed class EmitStore<T>(int capacity, EmitPool<T> pool) : BufferStore
 /// back, once per chunk of at least 1,024 rows.
 /// </para>
 /// </summary>
-internal sealed class EmitPool<T> : IPassPool
+internal sealed class EmitPool<T>() : BufferStore<T>(0), IPassPool
 {
     /// <summary>The room of a list before any chunk filled one.</summary>
     public const int Least = 16;
