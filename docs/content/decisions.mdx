@@ -3332,7 +3332,7 @@ whose results are the scalar method's, bit for bit:
 
 ## D128. Parallel work's queue and pools take a spin gate; allocation tests measure once no background collection runs [#d128-spin-gates-and-settled-measurements]
 
-**Decision.** The helper threads' queue (`Workers`), `EmitPool<T>` and the buffer pool's shared list
+**Decision.** The helper threads' queue (`Workers`), a world's `EmitPool<T>` and the buffer pool's shared list
 (`BufferStore<T>`) are entered through `SpinGate`: one compare-and-swap to enter, a plain write to leave, and a
 contended thread spins on a plain read, then yields, and never blocks (the structural gate's shared flag is the same
 gate). The tests' allocation measurements (`Allocations.Of`, `Allocations.Baseline`) start after a blocking full

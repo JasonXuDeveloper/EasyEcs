@@ -34,7 +34,7 @@ public sealed partial class World
     /// Give back the memory a peak left: drop every empty table (it leaves the registry and the match list of every
     /// cached query, and a later change that needs it creates it again), shrink the rows of the others to their
     /// entities rounded up to a power of two (64 at least) with their columns, presence bits and change-tick summaries,
-    /// and release the reusable buffers of saves, loads, migrations and prefab lookups (they are rebuilt on demand).
+    /// and release the reusable buffers of saves, loads, migrations, prefab lookups and emitting passes (they are rebuilt on demand).
     /// The empty table and the tables a <see cref="WorldSnapshot"/> of this world holds rows of stay, and snapshots keep
     /// restoring. The entity records keep their length (handles index them unchecked), as do indexes, relations and
     /// singletons.
@@ -187,6 +187,7 @@ public sealed partial class World
         _arrivedRows.TrimExcess();
         _roots.TrimExcess();
         _prefabTables = null; // prefab table -> table of this world: found again by the next instance
+        foreach (var state in _passStates) (state as IPassPool)?.Trim(); // the lists of emitting passes
         _columnSpares.Clear(); // the next sort of each shape makes its spare again
         Array.Clear(_reservedKeys); // reservations for indexes not made yet: the next Reserve asks again
         if (_collectedDepth == 0) Array.Clear(_collected); // ForEachCollected's id arrays: the next run past 64 ids takes one again

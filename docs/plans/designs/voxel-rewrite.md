@@ -486,5 +486,88 @@ Core's part of the pass too) and why no generated hint helps: backlog `research-
   (the doubling scan), and a cell method reads neighbors at constant offsets only; a cell that reads its four neighbors
   moves the scent one block a sweep. By Q6 that is a generator gap: a cell method whose row carries a running value (a
   scan: `max(left - 1, here)` along x), vectorized by doubling. Until it exists the step keeps its `Vector128` rows.
-- **Region worlds (Q7)**: not built, the owner's to confirm (`docs/owner-review.md`, "VoxelServer as two region worlds").
+- **Region worlds (Q7)**: built after the owner confirmed it (L55): section 14.
 - `Terrain.Columns` replaces the repeated `Size * Size`; the project no longer allows unsafe code (nothing used it).
+
+## 14. Two zones, branch voxel-regions (2026-12-23, owner L55)
+
+The map is two worlds side by side, cut between two columns of chunks (`Rules.BorderX`). "Region" already names the region
+files here, so a region world is a **zone**, as in MultiWorld. The zones tick at the same time, one on a thread of its
+own; between two ticks, while both wait, `Border.Exchange` (host code: a system belongs to one world) runs on one thread.
+
+**Three rules**, instead of a case per system:
+
+1. **One owner.** A chunk belongs to the zone whose columns it is in, a body to the zone its chunk belongs to. Only the
+   owner changes it. A body that walked over the border moves at the exchange (`MoveEntities`).
+2. **A ghost has what the neighbor reads and lacks what would make it act.** The systems ask for the components they
+   write, so a ghost without them is not theirs: no filter in the water, the scent, the physics, the fire, the loads,
+   the unloads or the sends. Ghosts stay between exchanges, and an exchange writes only what changed since the last one,
+   so `[Changed<T>]` systems and sleeping tiles see across the border exactly what they see of a neighbor here.
+3. **Each zone sends what happens in its own chunks**, to every client that sees them: a player near the border has a
+   ghost beyond it, whose `ViewCenter` is the client's view of that side.
+
+Two ghosts: the **chunks** of the column beside the border (`Chunk`, `Ground`, `Block`, `Fluid`, `FluidCount`,
+`FluidStep`, `Stepped`, `Flowing`, `Surface`, `Footing`, `Scent`; not `FluidAhead`, `Seed`, `Trail`, `Viewers`, `Fresh`,
+`Unloading`), and the **players** within three chunks of it (`Player`, `Position`, `InChunk`; each zone gives them their
+own `ViewCenter`). `Player.Client` is a unique key: a client is in a world once, as itself or as its ghost.
+
+| System | Reads across the border | How fresh | From |
+|---|---|---|---|
+| WaterFlow, Wake, Settle | the neighbor's water, blocks, `FluidCount`, the edges its last step changed | exact | ghost chunk: a step reads the water from before the pass (Jacobi), which the last exchange copied; a dig comes after the step in the tick, so its neighbor sees it at the next tick in one world too. A chunk just loaded: a tick later |
+| HeightMap, Footing | nothing: they run on the ghost, from its blocks and water | - | - |
+| ScentStep | the neighbor's scent and footing | the same settled field; one more step (4 ticks) per border on the way, since the second color reads the first one's edge from the last exchange | ghost chunk; `[GaussSeidel]` wakes the tiles beside a ghost that was written |
+| Hunt | whether any zombie hunts beyond | a tick | `Beyond`, a singleton the exchange writes |
+| Physics, Float, Fire | blocks, water and sky within a step of the body | a tick | ghost chunk |
+| ZombieTarget | players within 35 blocks | a tick | ghost player |
+| ZombieAttack, Pickup | a player in reach, standing beyond | a ghost is seen, not touched | the attack waits until the zombie has stepped over; an item slides to the player's feet, over the border, and its new zone picks it up |
+| NightSpawn | the ground of a column 32 blocks away, maybe beyond | exact | no ghost: both zones draw the same column for the player (the draw is by client; the ghost stands where the player does), and the column's owner spawns. It runs before anything moves |
+| Dig | nothing | - | runs before anything moves, so the block underfoot is in the zone |
+| PlayerRespawn | the spawn point, maybe beyond | a tick | the player is set down there and moves at the exchange |
+| Aoi*, Send* | who sees a chunk; a view that spans both sides | a tick | ghost player: each zone counts the views of its own chunks, loads them and sends them |
+| ChunkRead / Generate / Unload / Save | nothing: a zone loads its own chunks, into its own region files | - | the ghost of a chunk goes when the chunk does |
+
+The order of the systems changes for two of these: `NightSpawnSystem` and `DigSystem` run before the bodies move.
+
+**A player crossing.** Its cleanup components stay behind (`MoveEntities`), so the zone it left would forget its view and
+the new ghost ask for all of it again. The exchange hands the views over instead: the player takes the `ViewCenter` its
+ghost had on the new side, and the new ghost on the old side the one the player had. `Visible` needs nothing: the old
+zone despawns the body, the new one spawns it. A zombie's `Target` that did not come along is null: it looks again
+within half a second.
+
+**What differs from one world**, and is right for a game: the views and loads across the border a tick late, scent one
+step late, a hit or a pickup across it waits for the step over it, a body crossing is a despawn and a spawn. Nothing is
+lost or in two zones, and the water is cell for cell the same (tested).
+
+**The state of the exchange is in the worlds**: the tick each zone was last read at (`Exchanged`, not saved: change ticks
+do not outlive the process), so a snapshot restores it with the rest.
+
+**Found on the way.** (1) `TileSteps` woke the tiles around one that left the grid only if it had stepped that tile: a
+ghost, which it only reads, left its neighbors asleep on stale halos. Fixed in the core with a test
+(`APlateTheStepPassesOverWakesThePlatesAroundItWhenItLeaves`). (2) The restart loaded with `markWritten: false`, so a
+block dug in the last tick before the save never woke its water, in one world too; with everything written,
+`WaterSettleSystem` put chunks woken since their last step back to sleep, so it now runs at the step's cadence only. A
+restarted map now runs on exactly as the one that did not stop (tested over 300 ticks, saved on a multiple of every
+`[UpdateInterval]`: a world counts its updates from its own start, so elsewhere the cadences shift).
+
+(3) Two pools of the library kept growing under worlds on several threads; both fixed in the core. `Emit<T>`'s lists came
+from one pool per process, so how many two worlds held at once depended on how their passes met, and a long chunk could
+draw a list that had only served short ones: a tick of two zones on a busy machine now and then grew a list
+(`SendEntitiesSystem`). The pool is the world's now and all its lists are as long as the longest chunk needed.
+`ReserveBuffers` filled the process's pool to a count, so the second zone's reserve found the first's lists there and
+added none; the lists the main thread gave back then stayed in its own cache while the zone's thread allocated (an
+allocation trace of `TickBenchmark` at 2,000 players: two chunks' lists, 19,616 B, made on the zone's thread). Each
+world's reserve now comes beside the others', until the world is disposed.
+
+**Where the time goes** (one world against two zones, `TickBenchmark` and a phase timer): level at 50 players, some
+slower at 500 and 2,000. One world already runs its large passes on every core. Two zones wait for the fuller one (at
+2,000 players the bots stand 713 to 1,287), exchange on one thread (about a tenth of the tick: nearly every player is
+within sight of the border and has a ghost), and share the same helper threads. Zones pay for a map too large for one
+world, not for a crowd on a border.
+
+`--zones 1` is the map as one world: no border, nothing else changes.
+
+Considered and dropped: ghosts destroyed and copied again at every exchange (MultiWorld's form): 8 KB of blocks and 8 KB
+of water per chunk and tick, and every copy counts as written, so nothing beside the border would sleep. Hits and
+pickups written on the ghost and carried home: a player's health and inventory then have two writers in one tick, and
+the inventories must be merged. A view entity per client apart from the player: a second entity for every player, to
+save the two lines that hand the view over.

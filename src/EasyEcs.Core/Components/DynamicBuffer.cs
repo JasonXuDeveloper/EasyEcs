@@ -76,7 +76,10 @@ public struct DynamicBuffer<T> : IComponent, ITracked, IBuffer
 
     readonly BufferStore IBuffer.Read(ref Reader reader, BufferStore reuse) => BufferStore<T>.Read(ref reader, reuse as BufferStore<T>);
 
-    readonly void IBuffer.ReservePool(int buffers) => BufferStore<T>.Fill((int)Math.Min((long)buffers * BufferStore<T>.ListsPerBuffer, Array.MaxLength));
+    readonly int IBuffer.ReservePool(int buffers, int reserved) =>
+        BufferStore<T>.Reserve((int)Math.Min((long)buffers * BufferStore<T>.ListsPerBuffer, Array.MaxLength), reserved);
+
+    readonly void IBuffer.ReleaseReserve(int lists) => BufferStore<T>.ReleaseReserve(lists);
 
     readonly void IBuffer.Remap(ref BufferStore store, IdMap map)
     {
@@ -306,9 +309,13 @@ internal interface IBuffer
 
     /// <summary>
     /// Fill the pool of this type's lists until it holds the lists of <paramref name="buffers"/> buffers
-    /// (<see cref="DynamicBuffer{T}.FillPool"/>): one each, two for the cells of a tile a Jacobi step steps (its second buffer).
+    /// (<see cref="DynamicBuffer{T}.FillPool"/>): one each, two for the cells of a tile a Jacobi step steps (its second buffer),
+    /// beside what other worlds reserved. <paramref name="reserved"/>: the lists the world reserved before; returns those it has reserved now.
     /// </summary>
-    void ReservePool(int buffers);
+    int ReservePool(int buffers, int reserved);
+
+    /// <summary>A world that reserved <paramref name="lists"/> lists (<see cref="ReservePool"/>) is disposed: the next world's reserve takes them.</summary>
+    void ReleaseReserve(int lists);
 
     /// <summary>
     /// Point the <see cref="EntityId"/> fields of the elements of <paramref name="store"/> at a migration's entities,
@@ -467,6 +474,8 @@ internal class BufferStore<T>(int capacity) : BufferStore
 
     private static bool s_filled;  // Fill ran: a thread set up from then on adds its share (under s_gate)
     private static int s_threads;  // the threads with stores of their own (under s_gate)
+    private static int s_reserved; // the lists the worlds alive reserved, together (under s_gate)
+    private static int s_filledTo; // the lists fills left the process with, in the pools or in use since (under s_gate)
 
     private const int Batch = 32;
 
@@ -495,21 +504,40 @@ internal class BufferStore<T>(int capacity) : BufferStore
     }
 
     /// <summary>Add stores of MaxPooledLength elements to the shared pool until the pools hold <paramref name="count"/> (cold).</summary>
-    public static void Fill(int count)
+    public static void Fill(int count) => Reserve(count, count);
+
+    /// <summary>
+    /// <see cref="Fill"/> for a world that reserved <paramref name="before"/> lists so far; returns what it has reserved now.
+    /// Each world's reserve is its own: the lists another world reserved and has not taken yet are in the pool, and do
+    /// not count for this one, so worlds that reserve one after another before they fill up each find their lists. O(lists) allocations (cold).
+    /// </summary>
+    public static int Reserve(int count, int before)
     {
-        if (MaxPooledLength == 0) return;
+        int reserved = Math.Max(count, before);
+        if (MaxPooledLength == 0) return before;
         var free = t_free ?? Own(); // this thread's own list (and every helper thread's): a first refill allocates nothing
         using (new SpinScope(ref s_gate))
         {
             s_filled = true;
-            int target = count + s_threads * 2 * Batch;
-            int missing = target - s_freeCount - free.Count;
-            if (missing <= 0) return;
-            // Room for every store that may come back: the target and the stores each thread kept from before.
-            int room = target + s_threads * 2 * Batch;
+            s_reserved += reserved - before;
+            int share = s_threads * 2 * Batch;
+            int pooled = s_freeCount + free.Count;
+            int missing = Math.Max(count + share - pooled, s_reserved + share - s_filledTo);
+            if (missing <= 0) return reserved;
+            // Room for every store that may come back: those the pools hold then and the stores each thread kept from before.
+            int room = pooled + missing + share;
             if (room > s_free.Length) Array.Resize(ref s_free, Math.Max(room, s_free.Length * 2));
             for (int i = 0; i < missing; i++) s_free[s_freeCount++] = new BufferStore<T>(MaxPooledLength);
+            s_filledTo = Math.Max(s_filledTo, pooled) + missing;
         }
+
+        return reserved;
+    }
+
+    /// <summary>A world that reserved <paramref name="lists"/> (<see cref="Reserve"/>) is gone: its lists serve the next one's reserve.</summary>
+    public static void ReleaseReserve(int lists)
+    {
+        using (new SpinScope(ref s_gate)) s_reserved -= lists;
     }
 
     private static int _ownSetUp; // the ThreadSetup step that gives every helper thread its own list
@@ -534,6 +562,7 @@ internal class BufferStore<T>(int capacity) : BufferStore
                 int room = s_freeCount + 4 * Batch; // its share and what may come back with it
                 if (room > s_free.Length) Array.Resize(ref s_free, Math.Max(room, s_free.Length * 2));
                 for (int i = 0; i < 2 * Batch; i++) s_free[s_freeCount++] = new BufferStore<T>(MaxPooledLength);
+                s_filledTo += 2 * Batch;
             }
         }
 

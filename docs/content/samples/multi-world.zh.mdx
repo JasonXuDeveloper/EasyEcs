@@ -84,6 +84,9 @@ the zones saw what one world sees
 中间两个区有两条边界，幽灵大约是两端的两倍。没有幽灵，各区会漏掉跨边界的目击，最后一行就会说出来。这只是演示，不是测量：
 并排的多个 World 有多快，以 BenchmarkDotNet 套件为准（`MultiWorldBenchmark`，见[性能指南](/zh/docs/performance)）。
 
+这里的幽灵只是一个位置，所以每次交换都重新创建。[VoxelServer 示例](/zh/docs/samples/voxel-server#zones)用同样的办法切开一个方块世界，
+那里的幽灵是一整片地形：幽灵一直留着，每次交换只复制变了的数据。
+
 ## 相关页面 [#related]
 
 <Cards>

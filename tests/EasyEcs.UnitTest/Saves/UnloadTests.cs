@@ -81,9 +81,15 @@ public class UnloadTests
             };
         }
 
+        public record struct Sighting(EntityId Near);
+
         [EcsSystem]
         public ref struct Crowd
         {
+            // The plugin's records: the world keeps the lists its chunks emit into.
+            [ForEach(Parallel = true)]
+            static void Sight(EntityId id, in Spot spot, Emit<Sighting> sightings) => sightings.Add(new Sighting(id));
+
             [ForEach]
             static void Spread(ref Tile<Warmth, Plate> warmth)
             {
@@ -243,7 +249,7 @@ public class UnloadTests
     {
         // The world kept a plugin's order requests (closures over its types), the order of host tables its pair method
         // over a host component asked for, its pair state's clusters of the dropped tables and the sorts' spare columns
-        // of its managed component, and the tile steps of its tile method: the context never unloaded (fix-core-lane1). A
+        // of its managed component, the tile steps of its tile method and the lists of its emitting one: the context never unloaded (fix-core-lane1). A
         // type taking a reclaimed bit gets its own order, not the request of the type that had the bit.
         using var world = new World();
         var players = new Entity[3];

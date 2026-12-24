@@ -120,7 +120,7 @@ Grids/TileSteps.cs          a stepping tile's pass (ref Tile, TileSteps<TCell, T
                             world and method): the second buffer of a Jacobi step swapped in after the pass, the rows
                             it skipped zeroed; [GaussSeidel]'s sweeps in place, color by color (ITileColors,
                             TileColoring); sleeping tiles, woken by the edges that changed, by others' writes of the
-                            cells (and of what else the method reads), by tiles that left the grid, queued by color so
+                            cells (and of what else the method reads), by tiles that left the grid (stepped here or only read), queued by color so
                             a sleeping pass walks only them (StepWoken over the generated job's ITileStep.Step)
 Grids/TileNeighborCache.cs  the neighbors a pass taking a tile by value found for each tile (TileNeighborCache<TTile,
                             TGrid, TKey, TJob>, one per world and method), kept until a tile joins, leaves or moves
@@ -237,7 +237,8 @@ Parameters/Mut.cs           Mut<T>: a [ForEach] parameter stamped only on the ro
 Parameters/Reduce.cs        IReduction<T> + Reduce<T> (taken by ref): a [ForEach] method's partial result per chunk,
                             combined in chunk order into a singleton when the pass ends (OpenMP reduction)
 Parameters/Scratch.cs       Scratch<T>: per-thread working memory of a [ForEach] method, never shared, never reset
-Parameters/Emit.cs          Emit<T>: records a [ForEach] pass appends to a pooled list per chunk (EmitPool), handed in
+Parameters/Emit.cs          Emit<T>: records a [ForEach] pass appends to a pooled list per chunk (EmitPool: one per world, a
+                            pass state, every list as long as the longest chunk needed), handed in
                             chunk order to singleton Emitted<T> (a DynamicBuffer<T>; passes append, readers clear) as
                             segments, not copied: EmitStore (BufferStore.Segmented) joins them only when read as one
                             span or written; Count, Clear, [Drain] and ParallelFor take them in place (Run);
@@ -388,6 +389,8 @@ Systems/SystemOrder.cs        [UpdateBefore<T>] / [UpdateAfter<T>]
 Systems/SystemAccess.cs       a system's read/write sets (generated from [ForEach] parameters) and the conflict rule
 Systems/World.Systems.cs      system groups, ordering, parallel stages (consecutive non-conflicting systems),
                               synchronous Update / Update<TGroup>, Dispose
+Systems/World.PassStates.cs   what passes keep in a world between runs, a slot per kind (tile steps, kept neighbors,
+                              EmitPool); IPassPool: what TrimExcess lets go
 Systems/Annotations.cs        MeansImplicitUse (internal): Rider / ReSharper see systems and [ForEach] methods as used
 ```
 

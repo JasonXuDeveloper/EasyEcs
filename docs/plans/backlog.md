@@ -2113,8 +2113,12 @@ numbers are written once about the final code).
          again on research-pair-filtered-rows, not kept; research-pair-draw-few (closed) made the zombie search 0.77 of
          its cost there, still 1.3-1.45x Pick: research-pair-wide-clusters and research-pair-hilbert-3d closed (the Hilbert key over two and three axes; the search is not held back by the key, research-pair-hilbert-3d), waits on a slice of the seekers; steps 5 and 6 done on research-voxel-pingpong; the leftovers
          on exemplar-finish, 2026-12-23, `voxel-rewrite.md` section 13: Terrain a plain loop the generator vectorizes, the
-         water's cell form already tried and slower, the scent's not expressible (a generator gap, Q6). Open: the region
-         worlds (Q7), the owner's to confirm, `docs/owner-review.md`) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
+         water's cell form already tried and slower, the scent's not expressible (a generator gap, Q6). The region
+         worlds (Q7) built on voxel-regions, owner L55: `voxel-rewrite.md` section 14; the pools
+         that kept growing under worlds on several threads are fixed with it: `EmitPool<T>` is the world's, its lists
+         all as long as the longest chunk needed, and `ReserveBuffers` reserves for its world beside the others'. Found
+         on the way, open: a plugin that makes a `Prefab` over a buffer type of its own never unloads, before this
+         change too) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,
          ChunkRing deleted, Pickup with `[Neighbor] ref`, item merging through symmetric pairs); water in the ping-pong

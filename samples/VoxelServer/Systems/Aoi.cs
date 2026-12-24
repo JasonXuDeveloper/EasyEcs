@@ -20,6 +20,9 @@ namespace VoxelServer;
 // view centers of the square around it, and the index of view centers counts the players of a chunk in O(1). Each
 // chunk's Viewers follows the views. A chunk that is Fresh is not known to any client yet: it goes whole, with what is
 // in it, from AoiChunkSystem. An entity that stays in its chunk, and a player who does, cost nothing here.
+//
+// A zone does this for its own chunks (Zones/). A client whose view reaches over the border has a ghost of its player
+// beyond, with a ViewCenter of its own, so each zone counts, loads and sends the part of the view that is its.
 
 // A player's view: the chunks it gains go whole, with their entities (or a LoadRequest when not loaded), the chunks it
 // loses are forgotten, each chunk's Viewers follow, and ViewCenter moves. ViewCenter is a cleanup component, so a player
@@ -28,7 +31,8 @@ namespace VoxelServer;
 public ref struct AoiViewSystem
 {
     [ForEach, With<Player>, Changed<InChunk>]
-    static void Look(Entity player, in InChunk at, ReadOnlyMaybe<ViewCenter> view, in Clock clock, in Regions regions, ref Reduce<Stats> stats, World world)
+    static void Look(Entity player, in InChunk at, ReadOnlyMaybe<ViewCenter> view, in Clock clock, in Zone zone, in Regions regions,
+        ref Reduce<Stats> stats, World world)
     {
         bool placed = view.HasValue;                                      // none yet: the player just appeared
         var from = placed ? view.Value.Chunk : default;
@@ -41,7 +45,7 @@ public ref struct AoiViewSystem
                 stats.Value.ChunksSent++;
                 stats.Value.CameIntoView += world.InChunkIndex.Count(chunk);
             }
-            else if (loaded == default && !world.LoadRequestIndex.TryGet(chunk, out _))
+            else if (zone.Owns(chunk) && loaded == default && !world.LoadRequestIndex.TryGet(chunk, out _))
             {
                 var request = world.CreateEntity(new LoadRequest(chunk), new Saved());
                 if (!regions.Files.Has(chunk)) request.RemoveSaved();     // never saved: generated
@@ -146,8 +150,10 @@ public static class Aoi
 {
     public const float Range = Rules.PlayerVision;
 
-    // A chunk the clients may have: loaded, and not loaded this tick (AoiChunkSystem sends that one whole).
-    public static bool Known(World world, ChunkPos pos, out Entity chunk) => world.ChunkIndex.TryGet(pos, out chunk) && !chunk.IsFresh;
+    // A chunk the clients may have from this zone: loaded, its own (a ghost has no Viewers), and not loaded this tick
+    // (AoiChunkSystem sends that one whole).
+    public static bool Known(World world, ChunkPos pos, out Entity chunk) =>
+        world.ChunkIndex.TryGet(pos, out chunk) && chunk.HasViewers && !chunk.IsFresh;
 }
 
 // The same through lookups, for the systems that do not write the chunks.
@@ -164,18 +170,13 @@ public readonly ref struct Views
         this.viewers = viewers;
     }
 
-    // Whether the clients may have the chunk: loaded, and not loaded this tick.
-    public bool Known(ChunkPos pos) => Known(pos, out _);
+    // Whether the clients may have the chunk from this zone.
+    public bool Known(ChunkPos pos) => Of(pos).HasValue;
 
     // The players that have `chunk` in view.
-    public long ViewersOf(ChunkPos chunk) => Known(chunk, out var id) ? viewers.Read(id).Count : 0;
+    public long ViewersOf(ChunkPos chunk) => Of(chunk) is { HasValue: true } known ? known.Value.Count : 0;
 
-    bool Known(ChunkPos pos, out EntityId id)
-    {
-        id = default;
-        if (!chunks.TryFind(pos, out var chunk) || fresh.Has(chunk.Id)) return false;
-        id = chunk.Id;
-        return true;
-    }
+    ReadOnlyMaybe<Viewers> Of(ChunkPos pos) =>
+        chunks.TryFind(pos, out var chunk) && !fresh.Has(chunk.Id) ? viewers[chunk.Id] : default;
 }
 // #endregion aoi

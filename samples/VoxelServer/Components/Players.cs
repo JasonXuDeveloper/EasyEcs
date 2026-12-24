@@ -3,7 +3,14 @@ using EasyEcs;
 
 namespace VoxelServer;
 
-public record struct Player(int Client) : IComponent;
+// A player, by its client. The client is a unique key: a client is in a world once, as its player or, in the zone beyond
+// the border, as its player's ghost (Zones/), and the exchange finds the one from the other.
+public partial record struct Player([UniqueKey] int Client) : IComponent
+{
+    // What random numbers are drawn for (EntityRandom takes an id): the client, not the entity, which is another one in
+    // each zone, so a player draws the same on both sides of the border.
+    public readonly EntityId Draw => new(Client, 1);
+}
 
 // What the client asked for this tick: a direction to walk in (x, z), and a dig of the block underfoot (a component of its
 // own, a column of one byte per player).

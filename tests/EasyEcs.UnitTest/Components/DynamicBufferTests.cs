@@ -15,6 +15,7 @@ public class DynamicBufferTests
     public record struct Spare(int Value);    // the pool of this one serves only the last-holder test
     public record struct Replayed(int Value); // and this one's only the replay test
     public record struct Sown(int Value);     // and this one's only the reserved-pool test
+    public record struct Reaped(int Value);
     public record struct Copied(int Value);   // and this one's only the copied-list test
 
     /// <summary>Counts, per entity, the runs in which its bag had changed since the system's previous run.</summary>
@@ -292,6 +293,46 @@ public class DynamicBufferTests
         DynamicBuffer<Sown>.FillPool(Rows);
         Assert.That(Allocations.Of(() => { for (int i = 0; i < 50; i++) Cycle(); },
             () => GC.GetAllocatedBytesForCurrentThread() + sow.Stats.TotalAllocated), Is.Zero);
+    }
+
+    [Test]
+    public void EachWorldsReserveOfBuffersIsItsOwn()
+    {
+        // Two worlds reserve before either fills up (the regions of a map at start-up): the second found the first one's
+        // lists in the pool and added none, so its first writes past them allocated.
+        const int Rows = 1_000;
+        DynamicBuffer<Reaped>.MaxPooledLength = 4;
+        var prefab = new Prefab().Set(new Health()).SetBuffer<Reaped>();
+        using var kept = Reserved();
+        int pooled = 0;
+        for (int match = 0; match < 3; match++)
+        {
+            using var world = Reserved();
+            Assert.That(Allocations.Of(() =>
+            {
+                if (match == 0) Fill(kept);
+                Fill(world);
+            }), Is.Zero, $"match {match}");
+            if (match == 0) pooled = BufferStore<Reaped>.Pooled;
+            Assert.That(BufferStore<Reaped>.Pooled, Is.LessThan(pooled + Rows), // a helper thread that starts adds 64
+                "a world gone leaves its reserve to the next: nothing piles up");
+        }
+
+        World Reserved()
+        {
+            var world = new World(new WorldOptions { MaxDegreeOfParallelism = 1 });
+            world.Reserve(prefab, Rows);
+            world.ReserveBuffers(prefab, Rows);
+            Entity warm = world.Instantiate(prefab); // the instance's path compiled and its table found
+            warm.Get<DynamicBuffer<Reaped>>().Add(default);
+            warm.Destroy();
+            return world;
+        }
+
+        void Fill(World world)
+        {
+            for (int i = 0; i < Rows; i++) world.Instantiate(prefab).Get<DynamicBuffer<Reaped>>().Add(new Reaped(i));
+        }
     }
 
     [Test]

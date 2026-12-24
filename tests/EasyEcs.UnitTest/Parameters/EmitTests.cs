@@ -456,9 +456,6 @@ public class EmitTests
     [Test]
     public void ADrainOverSegmentsDoesNotAllocate()
     {
-        // One emitter: every chunk's list ends at the size its chunk needs. (Emitters of one record type whose chunks
-        // differ in size share the pool, so a list keeps growing now and then until every list has served the larger
-        // chunks, for good: steady state comes, after a number of updates the threads decide.)
         var (world, _) = Fight(20_000, 37, 4);
         using (world)
         {
@@ -565,6 +562,198 @@ public class EmitTests
             hits.SetCount(1);
             hits.TrimExcess();
             Assert.That(hits.AsReadOnlySpan().ToArray(), Is.EqualTo(new[] { new Hit(default, 6) }));
+        }
+    }
+
+    /// <summary>A row that emits <see cref="Sparks"/> records, into the pools of two worlds (each test has a record of its own).</summary>
+    public record struct Forge(int Sparks) : IComponent;
+
+    public record struct Spark(int Forge, int Heat);
+
+    [EcsSystem]
+    public ref struct ParallelForges
+    {
+        [ForEach(Parallel = true, ChunkSize = 64, SimdMode = SimdMode.Off)]
+        static void Strike(in Forge forge, Emit<Spark> sparks)
+        {
+            for (int i = 0; i < forge.Sparks; i++) sparks.Add(new Spark(forge.Sparks, i));
+        }
+    }
+
+    public record struct Lamp(int Glints) : IComponent;
+
+    public record struct Glint(long Lamp);
+
+    [EcsSystem]
+    public ref struct ParallelLamps
+    {
+        [ForEach(Parallel = true, ChunkSize = 64, SimdMode = SimdMode.Off)]
+        static void Shine(in Lamp lamp, Emit<Glint> glints)
+        {
+            for (int i = 0; i < lamp.Glints; i++) glints.Add(new Glint(i));
+        }
+    }
+
+    [Test]
+    public void WorldsEmittingOnTwoThreadsDoNotAllocateHoweverTheirPassesOverlap()
+    {
+        // Two worlds, each on a thread of its own: the small one's chunks emit little, the large one's much. The warm-up
+        // runs them one after the other, so no two passes ever hold lists at the same time; the measured ticks hold
+        // both worlds' records at once, and either world takes its lists first. One pool for the process met more lists held than
+        // ever before, and short ones for the long chunks; which tick that is, is the threads' choice in a server and this test's here.
+        using var small = Smithy(64 * 12, 1);
+        using var large = Smithy(64 * 7, 9);
+        using var turn = new System.Threading.SemaphoreSlim(0);
+        using var done = new System.Threading.SemaphoreSlim(0);
+        World ticked = null;
+        bool clear = false;
+        long bytes = 0;
+        var thread = new System.Threading.Thread(() =>
+        {
+            while (true)
+            {
+                turn.Wait();
+                if (ticked == null) return;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Tick(ticked, clear);
+                bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+                done.Release();
+            }
+        });
+        thread.Start();
+
+        void Large(bool clears)
+        {
+            (ticked, clear) = (large, clears);
+            turn.Release();
+            done.Wait();
+        }
+
+        void Apart()
+        {
+            Tick(small, false);
+            Tick(small, true);
+            Large(false);
+            Large(true);
+        }
+
+        void Together()
+        {
+            Tick(small, false);
+            Large(false);
+            Tick(small, true);
+            Large(true);
+            Large(false);
+            Tick(small, false);
+            Large(true);
+            Tick(small, true);
+        }
+
+        long All() => GC.GetAllocatedBytesForCurrentThread() + bytes + Helpers(small) + Helpers(large);
+        try
+        {
+            Allocations.WarmUp(Apart, 30);
+            Assert.That(Allocations.Of(Together, All), Is.Zero);
+        }
+        finally
+        {
+            ticked = null;
+            turn.Release();
+            thread.Join();
+        }
+
+        // `clears`: the records of the tick before, else the tick's own pass, whose records stay.
+        static void Tick(World world, bool clears)
+        {
+            if (clears) world.GetSingleton<Emitted<Spark>>().Items.Clear();
+            else world.Update();
+        }
+
+        static long Helpers(World world)
+        {
+            long total = 0;
+            foreach (var system in world.Systems) total += system.Stats.TotalAllocated;
+            return total;
+        }
+
+        static World Smithy(int forges, int sparks)
+        {
+            var world = new World(new WorldOptions { MaxDegreeOfParallelism = 2, MeasureSystems = true });
+            world.CreateEntities(new Entity[forges], new Forge(sparks));
+            world.AddSystem<ParallelForges>();
+            return world;
+        }
+    }
+
+    [Test]
+    public void ALongChunkFindsALongListWhicheverItGets()
+    {
+        // Eight chunks, one of them long. The warm-up has the first one long, each measured tick the next one: a pool whose
+        // lists keep the length of the chunks they served grows the list the long chunk gets. On one thread, so that the
+        // lists go round in a fixed order.
+        using var world = new World(new WorldOptions { MaxDegreeOfParallelism = 1 });
+        var lamps = new Entity[64 * 8];
+        world.CreateEntities(lamps, new Lamp(1));
+        world.AddSystem<ParallelLamps>();
+        int lit = 0;
+        void Tick()
+        {
+            world.Update();
+            world.GetSingleton<Emitted<Glint>>().Items.Clear();
+        }
+
+        void Next()
+        {
+            lamps[lit * 64].Lamp.Glints = 1;
+            lit = (lit + 1) % 8;
+            lamps[lit * 64].Lamp.Glints = 5_000;
+            Tick();
+        }
+
+        lamps[0].Lamp.Glints = 5_000;
+        Tick();
+        Tick();
+        Assert.That(Allocations.Of(() => { for (int i = 0; i < 16; i++) Next(); }), Is.Zero);
+    }
+
+    [Test]
+    public void AWorldsListsGoWithItAndWithTrimExcess()
+    {
+        var (world, _) = Fight(64 * 16, 4, 1);
+        WeakReference list;
+        using (world)
+        {
+            world.AddSystem<ParallelStrikes>();
+            list = Pooled(world);
+            Assert.That(Collected(list), Is.False, "kept for the next pass");
+            world.TrimExcess();
+            Assert.That(Collected(list), Is.True, "a trim lets the free lists go");
+            list = Pooled(world);
+        }
+
+        Assert.That(Collected(list), Is.True, "a disposed world holds none, nor does the process");
+        GC.KeepAlive(world);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference Pooled(World world)
+        {
+            world.Update();
+            world.GetSingleton<Emitted<Hit>>().Items.Clear();
+            var pool = EmitPool<Hit>.Of(world);
+            var taken = pool.Take();
+            pool.Return(taken);
+            return new WeakReference(taken);
+        }
+
+        static bool Collected(WeakReference reference)
+        {
+            for (int i = 0; i < 10 && reference.IsAlive; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            return !reference.IsAlive;
         }
     }
 

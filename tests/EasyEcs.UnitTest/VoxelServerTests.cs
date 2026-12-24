@@ -80,7 +80,7 @@ public class VoxelServerTests
     // water would fill the pit), so the scene, wall and way around included, lies in that chunk; its chunks loaded.
     private static World Setup(RegionFiles regions, out BlockPos feet)
     {
-        var world = Startup.Create(regions, Rules.CapacityFor(1), measure: false);
+        var world = Startup.Create(regions, Rules.CapacityFor(1), measure: false, Zone.All);
         world.System<FakeClientsSystem>().Enabled = false;    // the player stands still
         world.System<NightSpawnSystem>().Enabled = false;     // the test's zombie is the only one
         world.System<FireSystem>().Enabled = false;          // and it does not burn
