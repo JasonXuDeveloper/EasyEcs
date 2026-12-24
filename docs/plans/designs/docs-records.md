@@ -1,7 +1,8 @@
 # W12: the decision records due (checklist)
 
 Sources: `docs-pass.md` section 3, the sections of `docs-todos.md` named there, the ledger (`owner-decisions.md`), the
-notes of backlog step 3. Ticked = written in both languages and checked against the source. Reserved numbers are kept;
+notes of backlog step 3. Ticked = written in both languages. Claims were checked against the source in full or by spot check (mostly spot
+checks from D149 on); numbers are the drafts'. Reserved numbers are kept;
 new records take D143 on.
 
 ## Reserved numbers
