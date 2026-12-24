@@ -25,6 +25,16 @@ icon: Recycle
 
 ## 怎么用 [#how-to-use-it]
 
+### 用哪一个 [#which-form]
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 被销毁的实体离开前正好执行一次代码 | [清理组件](#cleanup-components) | 销毁日志只给 id，而且值已经没了 |
+| 告诉多个读者哪些实体没了 | [销毁日志](#cleanup-or-destroy-log) | 清理组件只有一条释放路径 |
+| 暂停一个组件并保留值 | [`Disable<T>()`](#disable-a-component) | `Remove` 会丢掉值 |
+| 关掉整个实体 | [标签加 `Without<T>`](#disable-an-entity) | 逐个禁用每个组件要动每一个 |
+| 区分新实体和被写过的实体 | [`Spawned` 标签](#spawned-tag) | `[Changed<T>]` 两者都看得到 |
+
 ### 清理组件 [#cleanup-components]
 
 对持有 `ICleanupComponent` 的实体调用 `Destroy` 不会释放它，而是让它退休。它失去其他所有组件，得到 `Retired` 标签（`entity.IsRetired`），一直活到最后一个清理组件被移除：
@@ -353,6 +363,12 @@ after the update: alive False, seats released 1
 | 指望 `[Changed<T>]` 区分新建和写入 | 两者都算写入 | 用 `Spawned` 标签 |
 | 只为了通知客户端实体没了而加清理组件 | 每个调用了 `Destroy` 的实体都会退休、等系统处理，而且只有一个读者看得到 | 用[销毁日志](/zh/docs/guide/changes/change-tracking#destroy-log)：多个读者，只给 id |
 | 指望销毁日志里有退休实体的值 | 日志只记 id，而且在实体释放时才记 | 先用清理组件读出这些值 |
+
+## 最佳实践 [#best-practices]
+
+- 每种外部资源用一个清理组件和一个释放系统，获取资源的系统加 `Without<Retired>`。
+- 优先用系统明确写出来的标签，而不是隐藏状态：读系统的人能看到它跳过了什么。
+- 值以后还要用时用 `Disable<T>()`，不要了才用 `Remove`。
 
 ## 相关页面 [#related]
 

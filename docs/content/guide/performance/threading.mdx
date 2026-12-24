@@ -11,6 +11,30 @@ update, systems whose access does not conflict run at once) and **parallel `[For
 chunks of rows). The generator writes each system's read and write sets from its parameters, so the scheduler, not
 discipline, decides what may run together, and the analyzer rejects what could race.
 
+## Before you start: stage, pass, chunk [#before-you-start]
+
+Three words name the three levels of work in an update:
+
+- A **stage** is a set of systems that may run at the same time. An update runs its stages one after another.
+- A **pass** is one run of one `[ForEach]` method over all the rows it matches.
+- A **chunk** is a slice of those rows. A parallel pass cuts its rows into chunks, and each free thread takes the next one.
+
+```mermaid
+flowchart LR
+    subgraph S1[stage 1]
+        A[system A: one pass]
+        B[system B: one pass]
+    end
+    subgraph S2[stage 2: a parallel pass of system C]
+        C1[chunk 1]
+        C2[chunk 2]
+        C3[chunk 3]
+    end
+    S1 --> S2
+```
+
+A world used by one thread has none of this to think about: everything below is optional.
+
 ## When to use it [#when-to-use-it]
 
 <Callout type="idea" title="Use it for">
@@ -20,9 +44,16 @@ discipline, decides what may run together, and the analyzer rejects what could r
 
 <Callout type="warn" title="Skip it for">
   Several threads of your own changing one world: structural changes belong to its owner thread (EECS014 reports the
-  ones it sees). Parallel systems or methods over a few hundred light rows: the hand-off to the thread pool costs more
-  than the work. A few hundred heavy rows (microseconds each) are the exception: see [chunk size](#chunk-rows).
+  ones it sees). Parallel systems or methods over a few hundred light rows: handing work to other threads costs more
+  than the work.
 </Callout>
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Several zones, maps or matches on several cores | [one world per thread](#recommended-one-world-per-thread) | Parallel stages share one world's update and pay a hand-off |
+| Several unrelated heavy systems to run together | [`ParallelSystems`](#parallel-systems) | `Parallel = true` splits one method, not different ones |
+| One method over very many rows | [`[ForEach(Parallel = true)]`](#parallel-foreach-methods) | `ParallelSystems` cannot split one system |
+| Work over a list or a range of indexes | [`world.ParallelFor`](#parallel-for) | A `[ForEach]` method walks rows of tables only |
 
 ## How to use it [#how-to-use-it]
 
@@ -33,7 +64,7 @@ discipline, decides what may run together, and the analyzer rejects what could r
 | **Process** | Your server. It holds any number of worlds; they share nothing but type indices. |
 | **World** | One isolated set of entities, components, singletons and systems (`new World()`). |
 | **Owner thread** | The thread that calls `world.Update()` and touches the world's data. One at a time per world. |
-| **Parallel stage** | Inside one `Update()`, systems with no order and no conflict between them, run on thread-pool threads with the owner taking part. Ownership does not change. |
+| **Parallel stage** | Inside one `Update()`, systems with no order and no conflict between them, run on the library's helper threads with the owner taking part. Ownership does not change. |
 
 ### Recommended: one world per thread [#recommended-one-world-per-thread]
 
@@ -70,7 +101,8 @@ The [MultiWorld sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/
 and prints entity-updates per second. To move a player to a zone of another thread, hand it across as bytes: the
 source's owner writes the group with [`SaveEntities`](/en/docs/guide/saves/migration-and-unload#save-entities) and posts the
 bytes to a queue the target's owner drains, which calls `LoadEntities`. `MoveEntities` is only for two worlds owned by
-the same thread.
+the same thread, and runs on it. A world may also pass from one thread to another between updates, for example
+through a `Barrier`'s post-phase action, as the sample does, as long as only one thread uses it at a time.
 
 ### Order of systems [#order-of-systems]
 
@@ -154,7 +186,7 @@ parallel.Update();                          // stage 1 on two threads, then stag
 ```
 
 The runner allocates nothing: the calling thread works through a stage with up to `MaxDegreeOfParallelism - 1`
-reusable thread-pool work items. Lower `MaxDegreeOfParallelism` when several worlds or IO threads share the cores:
+helper threads. These are a fixed set the library starts once for the process, not the thread pool. Lower `MaxDegreeOfParallelism` when several worlds or IO threads share the cores:
 
 ```csharp
 using var zone = new World(new WorldOptions { ParallelSystems = true, MaxDegreeOfParallelism = 4 });
@@ -193,66 +225,35 @@ default the chunks of such a method are cut at multiples of 4,096 rows (at least
 summary their rows share, so no two threads update one summary. `Mut<T>.Write()` and `SetIfChanged` are as safe in a
 chunk as a `ref`. A table of 4,096 rows or fewer is then a single chunk.
 
-#### Chunk size: few heavy rows, `ChunkSize` [#chunk-rows]
+#### Chunk size: `ChunkSize` [#chunk-rows]
 
-A parallel pass cuts its rows into chunks, and the threads claim them one at a time through a shared counter as they
-finish their last one, like OpenMP's `schedule(dynamic, n)`: a thread that drew cheap rows takes the next chunk while
-another is still busy, so uneven rows even out. By default a chunk is about a quarter of each thread's share of the
-matching rows, at least 1,024 (4,096 when the method writes a tracked component) and at most
-`World.MaxChunkSize` (16,384). That suits many light rows. A few hundred rows that cost microseconds each (a
-chunk of terrain, a path search, a crowd cell) are then one chunk, run by one thread while the others wait.
+A parallel pass cuts its rows into chunks, and the threads claim them one at a time as they finish their last one, so
+uneven rows even out. You do not normally set the size. Before the first run a chunk is about a quarter of each
+thread's share of the rows (between 1,024 rows, 4,096 when the method writes a tracked component, and
+`World.MaxChunkSize`, 16,384). After that the runner sizes chunks by the measured cost of the rows: heavy rows get
+small chunks, light rows long ones. A pass with a [`Reduce<T>`](#reductions) or an [`Emit<T>`](#emit) is cut by row
+count alone, so that its result does not depend on the threads or the machine.
 
-`ChunkSize = n` is the `n` of `schedule(dynamic, n)`: the rows a thread takes at a time.
+`ChunkSize = n` overrides the choice with `n` rows per claim.
 
 <Callout type="idea" title="Use it for">
-  A parallel method over a few hundred to a few thousand rows that cost microseconds each: terrain chunks, path
-  searches, crowd cells, simulation islands.
+  A method you have measured and found the chosen size wrong for.
 </Callout>
 
 <Callout type="warn" title="Skip it when">
-  The rows are light (a few arithmetic operations each), however many there are: the default chunks already fill
-  every thread, and smaller ones only add claims. Also when the method is not parallel: `ChunkSize` needs
-  `Parallel = true`.
+  You have not measured. Heavy rows are found by the measurement, without any setting.
 </Callout>
 
 ```csharp
 public record struct Cell(int Agents) : IComponent;
 public record struct Crowd(float Pressure) : IComponent;
-```
 
-```csharp tab="Default chunks"
 [EcsSystem]
 public ref struct CrowdPressure
 {
-    const int Iterations = 2_000;   // a few microseconds of work per cell
-
-    // 500 cells: one chunk of at least 1,024 rows, so one thread runs them all
-    [ForEach(Parallel = true)]
-    static void Relax(in Cell cell, ref Crowd crowd)
-    {
-        float pressure = crowd.Pressure;
-        for (int i = 0; i < Iterations; i++)
-            pressure += (cell.Agents - pressure) * 0.001f;
-        crowd = new Crowd(pressure);
-    }
-}
-```
-
-```csharp tab="ChunkSize = 64"
-[EcsSystem]
-public ref struct CrowdPressure
-{
-    const int Iterations = 2_000;   // a few microseconds of work per cell
-
-    // 500 cells: eight chunks of up to 64 rows, claimed by the threads as they finish
-    [ForEach(Parallel = true, ChunkSize = 64)]
-    static void Relax(in Cell cell, ref Crowd crowd)
-    {
-        float pressure = crowd.Pressure;
-        for (int i = 0; i < Iterations; i++)
-            pressure += (cell.Agents - pressure) * 0.001f;
-        crowd = new Crowd(pressure);
-    }
+    [ForEach(Parallel = true, ChunkSize = 64)]   // at most 64 rows per claim
+    static void Relax(in Cell cell, ref Crowd crowd) =>
+        crowd = new Crowd(crowd.Pressure + (cell.Agents - crowd.Pressure) * 0.001f);
 }
 ```
 
@@ -260,23 +261,12 @@ public ref struct CrowdPressure
 - **Per table.** Each matching table is cut on its own, at multiples of `n` from its first row; a chunk never spans two
   tables, and a table's last chunk holds what is left. A sliced method ([`Slices`](/en/docs/guide/basics/systems#slices)) cuts
   the slice it visits.
-- **Tracked writes.** Chunks of a method that writes a tracked component may split a 4,096-row block of change ticks:
-  before the pass, the blocks it covers are opened at the pass's tick, and the threads that share one set their words
-  of its summary with an atomic OR, once per 64 written rows (the same OR every pass pays). Without `ChunkSize` such a
-  method keeps whole blocks per chunk, so no two threads share one
-  ([D67](/en/docs/decisions#d67-chunk-rows)).
-- **Choosing `n`.** Each chunk is one claim, a compare-and-swap on the counter. Aim for several chunks per thread
-  (rows ÷ threads ÷ 4 is a good start, never below 64), and keep `ChunkSize` for rows whose work dwarfs a claim:
-  light rows keep the default. Fewer than two chunks run on the calling thread, and a pass whose helpers do not make
-  it faster runs there too ([what it costs](#what-it-costs)).
-- **Where it goes.** `ChunkSize` needs `Parallel = true` and is 0 (the default: chosen from the row count) or more
+- **Tracked writes.** Chunks of a method that writes a tracked component may split a 4,096-row block of change ticks;
+  the runner keeps the ticks exact ([D67](/en/docs/decisions#d67-chunk-rows)).
+- **Where it goes.** `ChunkSize` needs `Parallel = true` and is 0 (the default) or more
   ([EECS054](/en/docs/guide/help/analyzer#eecs054)). Ad hoc, the parallel calls take it as their last argument:
   `world.ForEachParallel(ref job, filter, chunkSize: 64)` and `ForEachEntityParallel`
   ([queries](/en/docs/guide/basics/queries#on-several-threads-foreachparallel-and-foreachentityparallel)).
-
-Why the default stays chosen from the row count, how a split block keeps its change ticks exact and what else was
-weighed (guided scheduling, per-thread summaries): [D67](/en/docs/decisions#d67-chunk-rows). The
-[VoxelServer](/en/docs/samples/voxel-server) water flow runs its few hundred flowing chunks with `ChunkSize = 64`.
 
 With `WorldOptions.MeasureSystems`, `system.Stats` covers the threads that helped: `LastAllocated` and
 `TotalAllocated` sum the bytes allocated on the thread that ran the system and on every thread that ran a chunk of its
@@ -287,6 +277,8 @@ How chunk size fits with vector loops, batch methods and grid kernels, and the O
 [high-performance patterns](/en/docs/guide/performance/high-performance).
 
 #### Totals over the rows: `Reduce<T>` [#reductions]
+
+This section is about what a `Reduce<T>` does in a parallel pass. What it is, its attributes and `[Accumulate]` (a total across passes) are on the [singletons page](/en/docs/guide/basics/singletons#totals).
 
 A parallel method writes its own rows only: it may not write a singleton ([EECS010](/en/docs/guide/help/analyzer#eecs010)),
 and a shared counter would race ([EECS060](/en/docs/guide/help/analyzer#eecs060)). A total over every row (a count, a sum, a
@@ -387,10 +379,9 @@ Console.WriteLine($"{crowd.Count} units between x = {crowd.MinX} and x = {crowd.
   [EECS065](/en/docs/guide/help/analyzer#eecs065), and an `Identity` that changes what it is combined with (0 for a
   minimum) is [EECS066](/en/docs/guide/help/analyzer#eecs066).
 - **Exact or reproducible.** Integer results are exact on every run and thread count. A floating-point sum is rounded
-  per chunk, so it depends on where chunks begin: with a fixed [`ChunkSize`](#chunk-rows) it is the same on every run
-  and for any thread count (the tests check 1, 2, 3, 4 and 8 threads), but not bit for bit the result of the same
-  method with `Parallel = false`. The default chunk size follows the thread count: set `ChunkSize` when a float total
-  must reproduce across machines. Minimum, maximum and bounding boxes do not round, so they are exact either way.
+  per chunk, so it depends on where chunks begin. A pass with a `Reduce<T>` is cut by row count alone, so the same
+  rows give the same bits on every run, machine and thread count, but not the bits of the same method with
+  `Parallel = false`. A `ChunkSize` of your own moves the chunk boundaries. Minimum and maximum do not round.
 - **On one thread** the partial result is a local of the job, one per run of rows; the method, the result and its
   scheduling are the same. A `[ForEach]` method outside a system reduces into the world it is called with.
 - **In a vector loop** each lane keeps its own accumulator, folded in lane order into the run's partial result, when
@@ -470,12 +461,13 @@ public ref struct CountNeighbors
 ```
 
 - **Never reset.** A row finds what the last row on its thread left, of this pass or an earlier one, of this world or
-  another: clear what you use at the start of the row.
+  another: clear what you use at the start of the row
+  ([EECS131](/en/docs/guide/help/analyzer#eecs131) reports a collection added to and never cleared).
 - **Not data of the world.** It adds nothing to the system's reads or writes, so it changes no schedule; and storing
   what it holds by reference into a component, a singleton, a `Maybe`, a `Mut` or a `Reduce` hands one thread's
   memory to the next row that reuses it ([EECS058](/en/docs/guide/help/analyzer#eecs058)).
-- **Its memory is the thread's**, released when the thread ends, not when the world is disposed; thread-pool threads
-  live long, so a buffer that grew large stays large.
+- **Its memory is the thread's**, released when the thread ends, not when the world is disposed; the helper threads
+  live as long as the process, so a buffer that grew large stays large.
 - **What it costs:** one lookup of the thread's value per chunk (per pass on one thread), then a field read per row;
   0 bytes after each thread's first use. [EECS028](/en/docs/guide/help/analyzer#eecs028) does not report the one-time
   `??= new()`. A method whose body loops or calls is called once per row instead of inlined into the row loop: inlined,
@@ -489,73 +481,12 @@ field, or a `stackalloc` span ([D74](/en/docs/decisions#d74-scratch)).
 
 #### Reading other entities: `Lookup<T>` [#lookups]
 
-A method that needs another entity's component (a chaser's target, a unit's leader, the account a request names)
-would take the `World` and call `TryGetEntity`, which keeps it on one thread. A `Lookup<T>` parameter reads component `T` of any entity instead: Unity's `ComponentLookup` with
-`[ReadOnly]`, MPI's one-sided `Get`. The method stays free of the world, so it may run in parallel.
-
-<Callout type="idea" title="Use it for">
-  Reads of entities other than the row's own: targets, leaders, parents, the holder of a key. Serial methods too: a
-  lookup is faster than the `World` parameter with `TryGetEntity` and `TryGet`.
-</Callout>
-
-<Callout type="warn" title="Skip it for">
-  The row's own components: take them as parameters. A component the same method writes: a lookup would read rows
-  before or after their write ([EECS059](/en/docs/guide/help/analyzer#eecs059)).
-</Callout>
-
-| Member | Returns |
-| --- | --- |
-| `lookup[id]` | `ReadOnlyMaybe<T>`: the entity's `T`, or no value when it lacks it or is not alive |
-| `lookup.Read(id)` | `ref readonly T`; throws when the entity lacks it or is not alive |
-| `lookup.Has(id)` | whether the entity is alive and has `T` |
-| `lookup.TryFind(key, out entity)`, `Find(key)`, `Count(key)` | for an indexed `T` (`IIndexed<TKey>`, `IUniqueIndexed<TKey>`): an entity of a key, all of them, how many |
-
-```csharp
-public record struct Quarry(EntityId Id) : IComponent;
-public record struct Heading(float X, float Y) : IComponent;
-
-[EcsSystem]
-public ref struct ChaseSystem
-{
-    [ForEach(Parallel = true)]
-    static void Chase(in Position position, in Quarry quarry, ref Heading heading, Lookup<Position> positions)
-    {
-        var at = positions[quarry.Id];                 // the quarry's position from before the pass // [!code highlight]
-        heading = at.HasValue ? new Heading(at.Value.X - position.X, at.Value.Y - position.Y) : default;
-    }
-}
-```
-
-```csharp
-public partial record struct Login([UniqueKey] int Number) : IComponent;
-
-public record struct Asks(int Number) : IComponent;
-public record struct Answer(EntityId Login) : IComponent;
-
-[EcsSystem]
-public ref struct MatchLogins
-{
-    [ForEach(Parallel = true)]
-    static void Match(in Asks asks, ref Answer answer, Lookup<Login> logins) =>
-        answer = new Answer(logins.TryFind(asks.Number, out var found) ? found : default);   // the index is built before the pass
-}
-```
-
-- **Every read sees the value from before the pass.** The system is scheduled as a reader of `T`, so no system that
-  writes `T` shares its stage, and the method itself may not write `T` (EECS059). The pass makes no structural change,
-  so ids keep their rows.
-- **Key lookups on the parameter build the index first.** A method that calls `TryFind`, `Find` or `Count` on its
-  `Lookup<T>` gets `T`'s value index created and built before the pass (on the owner thread, before the parallel stage
-  of its system). An index reached any other way inside a parallel region that is not built yet throws instead of
-  building; serial passes still build it on the first lookup.
-- **[EECS010](/en/docs/guide/help/analyzer#eecs010) accepts it** in a parallel method, where a `World` parameter is
-  rejected.
-- **What it costs:** one entity lookup per read (`TryGetEntity`, then the row's column), a hash probe per key lookup.
-  On one thread it is faster than the `World` parameter with `TryGetEntity` and `TryGet`
-  ([D75](/en/docs/decisions#d75-lookup)); in parallel, lookups spread like any rows.
-
-`LookupBenchmark` chases 1,000 targets from 10,000 and 100,000 rows and finds accounts by a unique key, through a
-`Lookup<T>` in parallel and on one thread and through a `World` parameter.
+A parallel method may read another entity's components through a `Lookup<T>` parameter: a `World` parameter is
+rejected there ([EECS010](/en/docs/guide/help/analyzer#eecs010)). The system is scheduled as a reader of `T`, so every
+read sees the value from before the pass, and the method may not write `T`
+([EECS059](/en/docs/guide/help/analyzer#eecs059)). The indexer, `Has`, key lookups and their cost are on the
+[queries page](/en/docs/guide/basics/queries#lookups). Reads the method itself makes from its `in` components are
+prefetched for it; reads made through a local function's own parameters are not.
 
 <BenchTable bench="LookupBenchmark" />
 
@@ -592,7 +523,7 @@ GPU's stream compaction.
 </Step>
 <Step>
 
-**Apply and clear** in a later system: a `[Drain]` method takes each record by `in`; the generator walks
+**Apply and clear** in a later system ([records from a pass](/en/docs/guide/basics/singletons#records)): a `[Drain]` method takes each record by `in`; the generator walks
 `Emitted<T>.Items` (a [dynamic buffer](/en/docs/guide/data/dynamic-buffers)) in order and clears it afterwards, so nothing
 is applied twice.
 
@@ -678,8 +609,7 @@ missing).
 - **Applying in parallel.** The records are a list: [`world.ParallelFor`](#parallel-for) runs a job over its
   elements in chunks, for work per record that writes only the record (a roll, an encoding).
 - **Saved like a buffer.** Snapshots and saves copy the records left in `Emitted<T>`.
-- **What it costs:** an append per record into the chunk's list. The lists come from a pool of their own, kept at the
-  largest size a chunk needed, so steady passes allocate nothing; per pass, one copy of each chunk's list into
+- **What it costs:** an append per record into the chunk's list. The chunk lists are reused at the largest size a chunk needed, so steady passes allocate nothing; per pass, one copy of each chunk's list into
   `Emitted<T>`.
 
 Records appended to a singleton's list by hand, row by row, keep the method on one thread:
@@ -762,7 +692,7 @@ What a parallel pass costs in synchronization, and what orders a chunk's writes 
 | --- | --- |
 | Per row | None. The one exception is a method with [`ChunkSize`](#chunk-rows) that writes a tracked component: chunks that split a 4,096-row block set its change-tick summary with an atomic OR, once per 64 written rows ([D67](/en/docs/decisions#d67-chunk-rows)). |
 | Per chunk | One compare-and-swap on the run's cursor (tagged with the run's epoch, so a helper that starts late never claims a chunk of the next run) claims it; when it is done, one `Interlocked.Decrement` of the chunks remaining and one `Interlocked.Add` of the time it took. |
-| Per run | Two `Interlocked.Exchange` on the cursor (open and close), and per helper woken a compare-and-swap and one queued thread-pool work item. |
+| Per run | Two `Interlocked.Exchange` on the cursor (open and close), and per helper woken a compare-and-swap and one queued item. |
 | End of the run | The caller spins on `Volatile.Read` of the chunks remaining until it reads 0. The full fence of each chunk's `Decrement` orders its writes (its rows, its job copy and partial result) before the caller's merge and before the code after the pass. |
 
 `ParallelRunnerBenchmark` runs the steering pass of `ParallelPassBenchmark` through the runner and through
@@ -806,7 +736,7 @@ public ref struct CriticalSystem
     static void OnUpdate(World world)
     {
         var job = new RollCriticals { Random = world.EntityRandom };
-        world.ParallelFor(ref world.GetSingleton<Emitted<Hit>>().Items, ref job);
+        world.ParallelFor(ref world.GetOrAddSingleton<Emitted<Hit>>().Items, ref job);
     }
 }
 ```
@@ -817,10 +747,25 @@ public ref struct CriticalSystem
   [EECS060](/en/docs/guide/help/analyzer#eecs060).
 - **No structural change.** The world's structure is frozen while the job runs: a structural change throws. The list
   must not change while the call runs, and a chunk writes only its own elements or indexes.
-- **Chunks.** About four per thread, a multiple of 64 indexes between 1,024 and `World.MaxChunkSize`; the last
-  argument, `chunkSize`, sets them for few heavy items, as [`ChunkSize`](#chunk-rows) does. Fewer than two chunks, or
+- **Chunks.** As a parallel `[ForEach]`: about four per thread at first, then sized by the measured cost; the last
+  argument, `chunkSize`, sets them for few heavy items (at most `World.MaxChunkSize` without it), as [`ChunkSize`](#chunk-rows) does. Fewer than two chunks, or
   a runner already busy, run on the calling thread.
 - **Owner thread, allocation-free** after the first call per job type.
+
+When the work is one loop over the elements, write it as a lambda over one element instead of a job: the generator
+turns it into a [vector loop](/en/docs/guide/performance/vector-loops), where the job's loop runs one element at a time
+([EECS133](/en/docs/guide/help/analyzer#eecs133)). Values the lambda needs are passed before it.
+
+```csharp doccheck=alone
+public record struct Payment(int Amount);
+
+public static class Bonuses
+{
+    public static void Add(World world, int bonus) =>
+        world.ParallelFor(ref world.GetOrAddSingleton<Emitted<Payment>>().Items, bonus,
+            static (ref Payment payment, int bonus) => payment = new Payment(payment.Amount + bonus));
+}
+```
 
 `ParallelForBenchmark` runs light and heavy work over 100,000 records serially, through `ParallelFor` and through
 `Parallel.For` ([D80](/en/docs/decisions#d80-parallel-for)).
@@ -995,13 +940,15 @@ changes what an update computes, only how many threads compute it.
 ## How to use it fast [#how-to-use-it-fast]
 
 - **Prefer worlds to parallel stages.** Worlds on their own threads scale with no hand-off at all; a stage pays a
+  hand-off to the helper threads per update.
   thread-pool hand-off per update.
 - **Turn `ParallelSystems` on for heavy systems only**, ones that iterate thousands of entities.
 - **Split by data, not by method.** Two systems that write different components run together; one that writes
   everything runs alone.
 - **Read with `in`.** A `ref` that only reads declares a write, and a write conflicts
   ([EECS025](/en/docs/guide/help/analyzer#eecs025) reports it).
-- **Size the chunks of few heavy rows.** A parallel method over a few hundred rows of microseconds each sets
+- **Leave chunk sizes alone.** The runner sizes them by measured cost. Set [`ChunkSize`](#chunk-rows) only after
+  measuring.
   [`ChunkSize`](#chunk-rows), so every thread gets some; one over many light rows keeps the default.
 - **Reduce, do not share.** A count or a sum over a parallel pass is a [`Reduce<T>`](#reductions) parameter: a
   partial result per chunk, no atomic per row.
@@ -1030,7 +977,7 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
 ## What it costs [#what-it-costs]
 
 - **One world, one thread:** no locks, no atomics on hot paths; a structural change checks and sets a plain flag.
-- **A parallel stage:** a hand-off to reusable thread-pool work items, nothing allocated; the
+- **A parallel stage:** a hand-off to the helper threads, nothing allocated; the
   `ParallelSystemsBenchmark` table above shows what it saves on heavy systems.
 - **A parallel method:** the same runner, over chunks of rows; the calling thread always takes part, and helpers
   are woken only while measured runs show they make the pass at least a fifth faster than its work alone (so a small
@@ -1041,6 +988,12 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
   [`Lookup<T>`](#lookups) one entity lookup per read; an [`Emit<T>`](#emit) an append per record and one copy of
   each chunk's list when the pass ends. `world.ParallelFor` costs what a parallel pass does, without the rows. The
   atomics of a pass: [how the runner synchronizes](#runner-contract).
+- **Small work stays serial.** A table with fewer than 64 rows is never cut, and a pass with a `Reduce<T>` or an
+  `Emit<T>` over fewer rows than one chunk (32 KB of the columns it reads, at least 64 rows) costs what the serial method does.
+- **Helpers only while they pay.** The runner measures, and keeps helpers only while they beat one thread. A pass whose
+  rows fight over shared state (a lock, an `Interlocked` total) then runs on one thread at its serial cost.
+- **Memory:** a `Reduce<T>` or `Emit<T>` pass keeps one copy of its job per chunk, sized from the tables' room, so one
+  `world.Reserve` of the peak covers them. A table that grows during a parallel pass keeps its old memory until no pass runs.
 - **Off:** `ParallelSystems` is off by default, and a world that never uses it pays nothing for it.
 
 ## Pitfalls [#pitfalls]
@@ -1053,18 +1006,18 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
 | A structural change through a held handle in a method that takes no `Entity` | The system shares a stage it should not | [EECS013](/en/docs/guide/help/analyzer#eecs013) |
 | `Task.Run(() => world.CreateEntity(...))` beside the owner | Two threads change one world | [EECS014](/en/docs/guide/help/analyzer#eecs014) |
 | A `ref` parameter that only reads | Declares a write: fewer systems run together | [EECS025](/en/docs/guide/help/analyzer#eecs025) |
-| A few hundred heavy rows in a parallel method without `ChunkSize` | One chunk: one thread works, the others wait | Code review: [`ChunkSize`](#chunk-rows) |
-| `ChunkSize` on many light rows | A claim per small chunk: more overhead, no gain | Code review: keep the default |
+| `Reduce<T>.Value` read in the method as the total | It is this chunk's partial result | [EECS128](/en/docs/guide/help/analyzer#eecs128): read `T` after the pass |
+| `ChunkSize` set without measuring | Often slower than the chosen size | Code review: keep the default |
 | `ChunkSize` without `Parallel = true`, or below 0 | Compile error: a method on one thread has no chunks | [EECS054](/en/docs/guide/help/analyzer#eecs054) |
 | Code that expects chunks in row order, or one per thread | Chunks are claimed as threads finish, in any order and on any thread | Code review: write each row's result to its own row |
 | A static counter or a shared list written by a parallel method | Lost updates, a corrupted list | [EECS060](/en/docs/guide/help/analyzer#eecs060); use [`Reduce<T>`](#reductions) |
 | A sum kept in a job field, read after `ForEachParallel` | Still the old value: each chunk ran a copy | [EECS061](/en/docs/guide/help/analyzer#eecs061) |
 | A `Reduce<T>` parameter without `ref` | Compile error: a copy would lose the result | [EECS002](/en/docs/guide/help/analyzer#eecs002) |
-| Reading `Reduce<T>.Value` as the total inside the method | It is this chunk's partial result | Code review: read `T` after the pass |
+| A value index probed by key through a method of another type | The pass does not build the index first | [EECS132](/en/docs/guide/help/analyzer#eecs132) |
 | Two `Reduce<T>` of one `T`, or a `ref T` beside it | One result replaces the other | [EECS057](/en/docs/guide/help/analyzer#eecs057) |
 | A `Combine` that is not associative (an average of averages) | The result depends on where chunks begin | Code review: reduce the sum and the count, divide after |
-| A float total compared across machines with the default chunks | It differs in the last bits | Set [`ChunkSize`](#chunk-rows) |
-| A `Scratch<T>` list used without clearing it | The row sees the last row's items | Code review: `Clear()` at the start of the row |
+| A float total compared with the same method without `Parallel = true` | It differs in the last bits | By design: compare parallel with parallel |
+| A `Scratch<T>` list used without clearing it | The row sees the last row's items | [EECS131](/en/docs/guide/help/analyzer#eecs131): `Clear()` at the start of the row |
 | A reference a `Scratch<T>` holds stored into a component | The next row on that thread changes this entity's data | [EECS058](/en/docs/guide/help/analyzer#eecs058) |
 | A `Lookup<T>` of a component the same method writes | Rows read before or after their write, torn on another thread | [EECS059](/en/docs/guide/help/analyzer#eecs059): write another component (double buffering) |
 | A `World` parameter in a parallel method to read other entities | Compile error | [EECS010](/en/docs/guide/help/analyzer#eecs010): a `Lookup<T>` |

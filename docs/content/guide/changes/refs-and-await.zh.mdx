@@ -23,6 +23,17 @@ icon: Link
 
 ## 怎么用 [#how-to-use-it]
 
+### 用哪一个 [#which-form]
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 修改手里实体的组件 | 生成的属性或 `Get<T>()` 返回的 `ref` | 改副本没有任何效果 |
+| 读取被追踪的组件 | `Read<T>()` 或属性 | `ref` 会算作写入 |
+| 读取可能不存在的组件 | `TryGetRef<T>(out found)` | `Has` 再 `Get` 要查两次 |
+| 以后还要用某个实体 | 保存 `Entity` 或 `EntityId` | `ref` 到下一次结构变更就失效 |
+| `await` 之后修改世界 | 把数据交给所有者线程 | 只有所有者线程能碰世界 |
+| 随时用到某个单例 | [`SingletonRef<T>`](#singletons) | 每次查找都有开销 |
+
 ### 副本与 ref [#copies-and-refs]
 
 ```csharp tab="副本" doccheck=expect-EECS038
@@ -42,7 +53,9 @@ entity.Health.Value -= 10;             // 同上，写在一行
 
 - 实体获得一个所在表里没有列的组件时，它的行会被复制到另一张表；
 - 实体离开一张表时，表的最后一行会补到它的位置；
-- 表满了扩容时会重新分配。
+- 表满了扩容时会重新分配；
+- [有序表](/zh/docs/guide/basics/queries#clusters)排序会移动行。用 `[OrderBy]` 声明的排序在一次更新开始时进行，
+  所以更新之前拿到的 `ref` 和行位置在这次更新里无效。
 
 这时旧的 `ref` 会悄悄指向一份过期的副本，或者别的实体的数据。哪次变更会挪哪一行属于实现细节，变更也可能来自你的代码或别的系统，
 所以要假定每一次结构变更都可能让你的 ref 失效。
@@ -337,6 +350,12 @@ Bob 的结果指向 `1v1`，而索引 1 上现在是 `1v2`，所以 `TryGetEntit
 | 组件里存 `Entity` | 变成托管列 | [EECS017](/zh/docs/guide/help/analyzer#eecs017)（警告） |
 | 按值拿 `DynamicBuffer<T>` | 写进共享的列表，也不打 tick | [EECS012](/zh/docs/guide/help/analyzer#eecs012) |
 | `await` 在线程池上恢复后还去访问 World | 和所有者线程发生竞争 | 代码审查：把结果当数据交回去。[EECS014](/zh/docs/guide/help/analyzer#eecs014) 只检查交给其他线程的委托（`Task.Run`、`Parallel.*`）里的结构变更，不管值的写入，也不管 `await` 之后的代码 |
+
+## 最佳实践 [#best-practices]
+
+- 拿到 `ref`，马上用，用完就丢：先写，再做结构变更。
+- 要跨时间保存就存 `EntityId`，之后用 `TryGetEntity` 重新查。
+- 异步工作放在世界之外：它只交回数据，由系统应用。
 
 ## 相关页面 [#related]
 
