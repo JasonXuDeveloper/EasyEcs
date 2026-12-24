@@ -1650,7 +1650,7 @@ EECS010 接受它出现在并行方法里。方法通过参数查询的值索引
   向量寄存器落栈。
 - **纹理每线程一份、不放栈上：** 大小取决于类型实参。
 
-**数字。** `WaterTileBenchmark`（400 个区块推进一步）：瓦片 482-513 µs，手写 1 线程 516-524 µs。`TileActiveBenchmark`
+**数字。** `WaterTileBenchmark`（400 个地形推进一步）：瓦片 482-513 µs，手写 1 线程 516-524 µs。`TileActiveBenchmark`
 （1,024 块生命游戏板，16 个闪烁体）：一直运行 369-378 µs，带睡眠和唤醒 10.7-11.6 µs。
 
 **考虑过。**
@@ -2919,7 +2919,7 @@ cluster pair。
 0.27（手写 1.05 / 0.37 / 0.29）；`int` 扩展写进 `long` 1.00 / 0.69 / 0.62（手写 1.41 / 0.75 / 0.67）。
 
 **考虑过。** 复制整个编译再改写循环（每次按键都很贵）；拦截方法（拦截器只用于 lambda 遍历，
-[D63](#d63-newer-roslyn-features)）；加 `Element<T>` 参数（所有者否决）。
+[D63](#d63-roslyn-features)）；加 `Element<T>` 参数（所有者否决）。
 
 ## D133. 模板写成一个格子的方法 `Cell<TCell, TTile>`，行循环由生成器写 [#d133-cell-steps]
 
@@ -3222,7 +3222,7 @@ Native AOT 的循环里也不检查类初始化。`Lanes.Selection(mask, first, 
 | `Lanes.Selection` | `RowNumbers` | 选择向量（DuckDB、Vectorwise） |
 | `Lanes.Ballot` | `Bits` | CUDA 的 `__ballot_sync` |
 | `TileStencil`、`TileBoundary.Border` | `TileReads`、`Fill` | 模板计算；Dirichlet 边界 |
-| `ColdStart`、`Ground<TTile>`、`TileColumns` | `Restart`、`Columns<TTile>`、`TileColumnWalk` | 冷启动；区块的地面 |
+| `ColdStart`、`Ground<TTile>`、`TileColumns` | `Restart`、`Columns<TTile>`、`TileColumnWalk` | 冷启动；地形的地面 |
 | `Emitted<T>.Drain` | `Consume` | 排空队列 |
 
 同一轮审查中保留的名字：`World.ForEachCollected`（`[ForEach]` 方法的收集形式，唯一在遍历之外运行的 `ForEach*`）、生成的
@@ -3491,7 +3491,7 @@ x86 用 `PREFETCHT0`；ARM64 上机器支持 SVE 时用 SVE 预取，否则什�
 
 **原因。** 能让用户少写代码或少想问题的空缺才补。那种 prefab 写法反而让示例多出几行；按键读取仍是两次查找，因为索引和值在
 两个组件上；分配检查辅助只是一个示例的测试代码；打包 lookup 只省大约五行，却要多学第五种参数形式；方形截断唯一的使用者按
-区块用索引计数观察者，邻居对方法反而要遍历视野内每一对。
+地形用索引计数观察者，邻居对方法反而要遍历视野内每一对。
 
 ## D162. 所有者对最新瓦片和复制写法的裁定 [#d162-owner-calls]
 
