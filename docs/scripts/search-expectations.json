@@ -37,6 +37,7 @@
     },
     { "query": "SimdMode", "page": "guide/performance/vector-loops", "top": 3 },
     { "query": "grid stencil", "page": "guide/performance/grids" },
+    { "query": "GaussSeidel", "page": "guide/performance/settling-steps" },
     { "query": "EECS060", "page": "guide/help/analyzer", "top": 3 },
     {
       "query": "working memory per thread",
@@ -99,6 +100,7 @@
     },
     { "query": "SimdMode", "page": "guide/performance/vector-loops", "top": 4 },
     { "query": "网格瓦片", "page": "guide/performance/grids" },
+    { "query": "收敛", "page": "guide/performance/settling-steps", "top": 3 },
     { "query": "单例", "page": "guide/basics/singletons" },
     { "query": "遍历时删除", "page": "guide/changes/structural-changes" },
     { "query": "并行", "page": "guide/performance/threading" },
