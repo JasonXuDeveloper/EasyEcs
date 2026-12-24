@@ -2134,23 +2134,34 @@ internal sealed partial class Kernel
         if (fields.Length == 0) throw new Unsupported($"reduction {name} has no fields");
         foreach (var field in fields)
         {
-            if (Symbols.Associated(field) is { } property) throw new Unsupported($"reduction {name} holds {property.Name} in a property: the lanes fold into fields, so make it a field", true);
-            if (field.IsReadOnly) throw new Unsupported($"field {name}.{field.Name} of the reduction is readonly: remove readonly", true);
-            if (!IsLane(field.Type) && !IsDoubled(field.Type)) throw new Unsupported($"field {name}.{field.Name} of the reduction is a {field.Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
+            // the lanes fold into the member as code names it: a field, or a property it may set (a positional record's)
+            string member = Symbols.MemberName(field);
+            if (Symbols.Associated(field) is IPropertySymbol { SetMethod: null or { IsInitOnly: true } } property)
+                throw new Unsupported($"property {name}.{property.Name} of the reduction cannot be set: {(type.IsReadOnly ? $"remove readonly from {name}" : "give it a set accessor")}", true);
+            NotComputed(field, name);
+            if (field.IsReadOnly) throw new Unsupported($"field {name}.{member} of the reduction is readonly: remove readonly", true);
+            if (!IsLane(field.Type) && !IsDoubled(field.Type)) throw new Unsupported($"field {name}.{member} of the reduction is a {field.Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
             if (IsDoubled(field.Type)) _pairs = true;
         }
 
         var ops = AttributeOps(type, fields) ?? CombineOps(type, fields, compilation, ct);
         for (int f = 0; f < fields.Length; f++)
             if (ops[f] == "+" && IsFloat(fields[f].Type) && !fast)
-                throw new Unsupported($"the float sum {name}.{fields[f].Name} would add its rows in another order (one sum per lane): set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's");
+                throw new Unsupported($"the float sum {name}.{Symbols.MemberName(fields[f])} would add its rows in another order (one sum per lane): set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's");
 
         string t = type.ToDisplayString(Symbols.Fqn);
         _setup.Append($"var __id{index} = {t}.Identity;\n");
         for (int f = 0; f < fields.Length; f++)
             foreach (var h in Suffixes(IsDoubled(fields[f].Type)))
-                _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{Elem(fields[f].Type)}>(__id{index}.{fields[f].Name});\n");
+                _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{Elem(fields[f].Type)}>(__id{index}.{Symbols.MemberName(fields[f])});\n");
         return new Reduction(index, name, fields.Select(LaneField.Of).ToArray(), ops, partial, type);
+    }
+
+    /// <summary>A reduction's property whose accessor computes is not the value its lanes would fold into.</summary>
+    private static void NotComputed(IFieldSymbol field, string reduction)
+    {
+        if (Symbols.Associated(field) is IPropertySymbol property && Symbols.Computes(property))
+            throw new Unsupported($"property {reduction}.{property.Name} of the reduction has an accessor with code of its own: the lanes fold into plain fields and auto-properties");
     }
 
     /// <summary>
@@ -2161,6 +2172,7 @@ internal sealed partial class Kernel
     private Reduction KeptReduction(int index, string partial, INamedTypeSymbol type, Parts.KeptPart kept)
     {
         string name = type.Name, which = kept.Lowest ? "lowest" : "highest";
+        foreach (var field in type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic)) NotComputed(field, name);
         // fields as the code names them: a positional record's properties through their backing fields
         var fields = type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic)
             .Select(f => (Field: f, Name: Generator.Code.Escape(Symbols.Associated(f)?.Name ?? f.Name))).ToArray();
@@ -2301,7 +2313,7 @@ internal sealed partial class Kernel
         foreach (var use in body.Descendants().OfType<IParameterReferenceOperation>())
         {
             if (!SymbolEqualityComparer.Default.Equals(use.Parameter, p)) continue;
-            if (use.Parent is not IFieldReferenceOperation { Field: var field } reference) return null; // the whole value: not field by field
+            if (use.Parent is not IMemberReferenceOperation { Member: var member } reference || Stored(member) is not { } field) return null; // the whole value: not field by field
             string? op = TotalOp(reference);
             ops[field] = ops.TryGetValue(field, out var before) && before != op ? null : op;
         }
@@ -2332,7 +2344,7 @@ internal sealed partial class Kernel
         return new Reduction(index, type.Name, totals.Select(LaneField.Of).ToArray(), totals.Select(f => ops[f]!).ToArray(), source, type, Running: true);
 
         // How a use of a field writes it as a running total: "+", "Min" or "Max", or null (a read, another write).
-        string? TotalOp(IFieldReferenceOperation reference)
+        string? TotalOp(IMemberReferenceOperation reference)
         {
             switch (reference.Parent)
             {
@@ -2355,8 +2367,8 @@ internal sealed partial class Kernel
         static bool Same(IOperation x, IOperation field)
         {
             while (x is IConversionOperation { IsImplicit: true } c) x = c.Operand;
-            return x is IFieldReferenceOperation { Field: var f, Instance: IParameterReferenceOperation { Parameter: var q } }
-                && field is IFieldReferenceOperation { Field: var g, Instance: IParameterReferenceOperation { Parameter: var r } }
+            return x is IMemberReferenceOperation { Member: var f, Instance: IParameterReferenceOperation { Parameter: var q } }
+                && field is IMemberReferenceOperation { Member: var g, Instance: IParameterReferenceOperation { Parameter: var r } }
                 && SymbolEqualityComparer.Default.Equals(f, g) && SymbolEqualityComparer.Default.Equals(q, r);
         }
     }
@@ -2377,15 +2389,15 @@ internal sealed partial class Kernel
         var ops = new string[fields.Length];
         for (int f = 0; f < fields.Length; f++)
         {
-            string field = global::EasyEcs.Generator.Code.Escape(fields[f].Name);
+            string member = Symbols.MemberName(fields[f]), field = global::EasyEcs.Generator.Code.Escape(member);
             int at = parts.Fields.FindIndex(x => x.Name == field);
-            if (at < 0) throw new Unsupported($"field {name}.{fields[f].Name} carries no reduction attribute");
+            if (at < 0) throw new Unsupported($"field {name}.{member} carries no reduction attribute");
             ops[f] = parts.Fields[at].Op switch
             {
                 Parts.Op.Sum => "+",
                 Parts.Op.Min => "Min",
                 Parts.Op.Max => "Max",
-                var op => throw new Unsupported($"{name}.{fields[f].Name} combines by [{op}]: a vector loop reduces sums, Min and Max"),
+                var op => throw new Unsupported($"{name}.{member} combines by [{op}]: a vector loop reduces sums, Min and Max"),
             };
         }
 
@@ -2409,51 +2421,75 @@ internal sealed partial class Kernel
         IOperation? returned = block is { Operations.Length: 1 } && block.Operations[0] is IReturnOperation { ReturnedValue: var e } ? e : null;
         // new() { ... } is a target-typed creation: an implicit conversion of kind ObjectCreation around it.
         while (returned is IConversionOperation { IsImplicit: true } c && (c.Conversion.IsIdentity || c.Operand is IObjectCreationOperation)) returned = c.Operand;
-        if (returned is not IObjectCreationOperation { Arguments.Length: 0, Initializer: { } initializer } created
-            || !SymbolEqualityComparer.Default.Equals(created.Type, type))
+        if (returned is not IObjectCreationOperation created || !SymbolEqualityComparer.Default.Equals(created.Type, type)
+            || Given(created, constructor =>
+            {
+                var assigned = Recorded.Assignments(constructor, compilation, ct);
+                return assigned.Members ?? throw new Unsupported(assigned.Reason!);
+            }) is not { } set)
             throw new Unsupported($"{name}.Combine does not return new {name} {{ ... }} with each field set from both sides");
 
         var ops = new string?[fields.Length];
-        foreach (var init in initializer.Initializers)
+        foreach (var (member, value, init) in set)
         {
-            if (init is not ISimpleAssignmentOperation { Target: IMemberReferenceOperation { Member: var member } } a
-                || System.Array.FindIndex(fields, f => SymbolEqualityComparer.Default.Equals(f, member)) is not (>= 0 and var f) || ops[f] != null)
+            if (member == null || System.Array.FindIndex(fields, f => SymbolEqualityComparer.Default.Equals(f, Stored(member))) is not (>= 0 and var f) || ops[f] != null)
                 throw new Unsupported($"{name}.Combine sets '{Text(init)}', which is not one of {name}'s fields set once");
             bool Sides(IOperation x, IOperation y) => Side(x, f, out int i) && Side(y, f, out int j) && i != j;
             bool Side(IOperation x, int field, out int parameter)
             {
                 parameter = -1;
                 while (x is IConversionOperation { Conversion.IsIdentity: true } c) x = c.Operand;
-                if (x is not IFieldReferenceOperation { Instance: IParameterReferenceOperation { Parameter: var q } } r
-                    || !SymbolEqualityComparer.Default.Equals(r.Field, fields[field])) return false;
+                if (x is not IMemberReferenceOperation { Instance: IParameterReferenceOperation { Parameter: var q } } r
+                    || !SymbolEqualityComparer.Default.Equals(Stored(r.Member), fields[field])) return false;
                 parameter = q.Ordinal;
                 return true;
             }
-            ops[f] = a.Value switch
+            ops[f] = value switch
             {
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsChecked: false } b when Sides(b.LeftOperand, b.RightOperand) => "+",
                 IInvocationOperation { Instance: null, TargetMethod.Name: "Min" or "Max", Arguments.Length: 2 } m when IsMath(m.TargetMethod)
                     && Sides(m.Arguments[0].Value, m.Arguments[1].Value) => m.TargetMethod.Name,
-                _ => throw new Unsupported($"{name}.Combine sets {fields[f].Name} to '{Text(a.Value)}', not the sum, Min or Max of both sides' {fields[f].Name}"),
+                _ => throw new Unsupported($"{name}.Combine sets {member.Name} to '{Text(value)}', not the sum, Min or Max of both sides' {member.Name}"),
             };
         }
         for (int f = 0; f < fields.Length; f++)
-            if (ops[f] == null) throw new Unsupported($"{name}.Combine does not set {fields[f].Name}");
+            if (ops[f] == null) throw new Unsupported($"{name}.Combine does not set {Symbols.MemberName(fields[f])}");
         return ops!;
     }
+
+    /// <summary>
+    /// What <c>new T(x) { F = y }</c> sets: each member with its value, a constructor's by what its parameters set
+    /// (<paramref name="assigns"/>); null for one that sets none, or whose initializer is no list of members.
+    /// </summary>
+    private static List<(ISymbol? Member, IOperation Value, IOperation Written)>? Given(IObjectCreationOperation creation, System.Func<IMethodSymbol, ISymbol?[]> assigns)
+    {
+        if (creation.Arguments.Length == 0 && creation.Initializer == null) return null;
+        var given = new List<(ISymbol?, IOperation, IOperation)>();
+        if (creation.Arguments.Length > 0)
+        {
+            var members = assigns(creation.Constructor!);
+            foreach (var argument in creation.Arguments) given.Add((members[argument.Parameter!.Ordinal], argument.Value, argument));
+        }
+        foreach (var init in creation.Initializer?.Initializers ?? [])
+            given.Add(init is ISimpleAssignmentOperation { Target: IMemberReferenceOperation { Member: var member }, Value: var value } ? (member, value, init) : (null, init, init));
+        return given;
+    }
+
+    /// <summary>The field that holds <paramref name="member"/>: itself, or an auto-property's backing field; null when it has none.</summary>
+    private static IFieldSymbol? Stored(ISymbol member) => member as IFieldSymbol ?? (member is IPropertySymbol property ? Symbols.BackingField(property) : null);
 
     /// <summary>The reduction and field <paramref name="op"/> names: <c>r.Value.F</c> of a Reduce&lt;T&gt; parameter r.</summary>
     private (Reduction Reduction, int Field)? Accumulator(IOperation op)
     {
         if (op is IParameterReferenceOperation { Parameter: var variable } && _reductions.TryGetValue(variable, out var summed) && summed.Type == null)
             return (summed, 0); // a variable an element loop sums into
-        if (op is IFieldReferenceOperation { Field: var total, Instance: IParameterReferenceOperation { Parameter: var singleton } }
+        if (op is IMemberReferenceOperation { Member: var total and (IFieldSymbol or IPropertySymbol), Instance: IParameterReferenceOperation { Parameter: var singleton } }
             && _reductions.TryGetValue(singleton, out var running) && running.Running)
         {
             int at = System.Array.FindIndex(running.Fields, x => x.Name == total.Name && SymbolEqualityComparer.Default.Equals(x.Owner, total.ContainingType));
             return at < 0 ? null : (running, at); // a running total of a singleton taken by ref
         }
-        if (op is not IFieldReferenceOperation { Field: var field, Instance: IFieldReferenceOperation { Field.Name: "Value", Instance: IParameterReferenceOperation { Parameter: var p } } }
+        if (op is not IMemberReferenceOperation { Member: var field and (IFieldSymbol or IPropertySymbol), Instance: IFieldReferenceOperation { Field.Name: "Value", Instance: IParameterReferenceOperation { Parameter: var p } } }
             || !_reductions.TryGetValue(p, out var r) || r.Type == null) return null;
         int f = System.Array.FindIndex(r.Fields, x => x.Name == field.Name && SymbolEqualityComparer.Default.Equals(x.Owner, field.ContainingType));
         return f < 0 ? null : (r, f);
@@ -2478,14 +2514,13 @@ internal sealed partial class Kernel
         {
             var value = call.Arguments[0].Value;
             while (value is IConversionOperation { Conversion.IsIdentity: true } c) value = c.Operand;
-            if (value is not IObjectCreationOperation { Arguments.Length: 0, Initializer: { } initializer })
+            if (value is not IObjectCreationOperation creation || Given(creation, Assigns) is not { } set)
                 throw new Unsupported($"it combines '{Text(value)}', not new {reduction.Name} {{ ... }} with every field set");
             var values = new IOperation?[reduction.Fields.Length];
-            foreach (var init in initializer.Initializers)
-                if (init is ISimpleAssignmentOperation { Target: IMemberReferenceOperation { Member: var member } } a
-                    && System.Array.FindIndex(reduction.Fields, f => f.Name == member.Name && SymbolEqualityComparer.Default.Equals(f.Owner, member.ContainingType)) is >= 0 and var f)
-                    values[f] = a.Value;
-                else throw new Unsupported($"it combines '{Text(init)}', which sets no field of {reduction.Name}");
+            foreach (var (member, to, written) in set)
+                if (member != null && System.Array.FindIndex(reduction.Fields, f => f.Name == member.Name && SymbolEqualityComparer.Default.Equals(f.Owner, member.ContainingType)) is >= 0 and var f)
+                    values[f] = to;
+                else throw new Unsupported($"it combines '{Text(written)}', which sets no field of {reduction.Name}");
             for (int f = 0; f < values.Length; f++)
             {
                 if (values[f] == null) throw new Unsupported($"it combines a {reduction.Name} without {reduction.Fields[f].Name}, which then is not its identity");
@@ -2644,7 +2679,8 @@ internal sealed partial class Kernel
 
     /// <summary>Whether a member read is <paramref name="field"/>: the field, or the auto-property backed by it.</summary>
     private static bool Is(ISymbol member, IFieldSymbol field) =>
-        SymbolEqualityComparer.Default.Equals(member, field) || SymbolEqualityComparer.Default.Equals(member, Symbols.Associated(field));
+        SymbolEqualityComparer.Default.Equals(member, field)
+        || member is IPropertySymbol property && SymbolEqualityComparer.Default.Equals(property, Symbols.Associated(field)) && !Symbols.Computes(property);
 
     /// <summary>
     /// The lane whose path <paramref name="members"/> is, or -1: of an inline array's elements, which share one path per
@@ -2795,7 +2831,7 @@ internal sealed partial class Kernel
             case IFieldReferenceOperation or IPropertyReferenceOperation when IsLane(op.Type) && ((IMemberReferenceOperation)op).Instance is { } instance
                 && StructPaths(instance.Type) != null && Accumulator(op) == null:
                 return Member((IMemberReferenceOperation)op) is { Length: 1 } one && one[0] is { } lane ? lane : throw new Unsupported("a statement mixes fields"); // p.X of a struct value
-            case IFieldReferenceOperation when Accumulator(op) != null:
+            case IFieldReferenceOperation or IPropertyReferenceOperation when Accumulator(op) != null:
                 throw new Unsupported($"it reads '{Text(op)}', a partial result the lanes of a vector loop hold in parts");
             case IInlineArrayAccessOperation or ILocalReferenceOperation when LaneOf(op) is { } element: // s.Gain[3], a foreach's element (Kernel.Unrolled.cs)
                 return ComponentLane(element.Index, element.Field, op);
@@ -3255,7 +3291,10 @@ internal sealed partial class Kernel
         {
             _bails = true;
             string bail = $"__bail |= {V}.GreaterThanAny({lo}, {hi});\n";
-            if (IsUniform(min) && IsUniform(max)) _inOrder[bail] = $"{Scalar(min)} <= {Scalar(max)}";
+            // a side of the comparison: arithmetic binds tighter, so it goes without Scalar's parentheses
+            string Side(IOperation bound) => Scalar(bound) is var text && bound is IBinaryOperation
+                { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } ? text.Substring(1, text.Length - 2) : text;
+            if (IsUniform(min) && IsUniform(max)) _inOrder[bail] = $"{Side(min)} <= {Side(max)}";
             _body.Append(bail);
         }
         string below = MaskAs(Compare("LessThan", value, lo, type), type), above = MaskAs(Compare("GreaterThan", value, hi, type), type);
