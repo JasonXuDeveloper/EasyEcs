@@ -216,31 +216,47 @@ public sealed partial class World : IDisposable
     /// are written to <paramref name="entities"/>: one pass through the structural gate and at most one table growth.
     /// O(count × components). Owner thread only.
     /// </summary>
-    public void Instantiate(Prefab prefab, Span<Entity> entities)
+    public void Instantiate(Prefab prefab, Span<Entity> entities) => InstantiateMany(prefab, new Handles(entities));
+
+    /// <summary>
+    /// <see cref="Instantiate(Prefab, Span{Entity})"/> for <paramref name="count"/> copies of
+    /// <paramref name="prefab"/> whose handles nobody reads: no span to fill. One pass through the structural gate and at
+    /// most one table growth. O(count × components), allocation-free once the table and the entity storage have room.
+    /// Owner thread only.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative; nothing is changed.</exception>
+    public void Instantiate(Prefab prefab, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        InstantiateMany(prefab, new NoHandles(count));
+    }
+
+    private void InstantiateMany<TNew>(Prefab prefab, TNew created) where TNew : struct, INewEntities, allows ref struct
     {
         if (prefab.IsGroup)
         {
-            if (entities.Length > 1) // before the first copy: a member's key, given twice
+            if (created.Count > 1) // before the first copy: a member's key, given twice
                 using (Structural())
-                    ClaimGroup(prefab.Store, entities.Length);
-            for (int i = 0; i < entities.Length; i++) entities[i] = InstantiateGroup(prefab);
+                    ClaimGroup(prefab.Store, created.Count);
+            for (int i = 0; i < created.Count; i++) created.Set(i, InstantiateGroup(prefab));
             return;
         }
 
         using (Structural())
         {
-            if (entities.IsEmpty) return;
+            if (created.Count == 0) return;
             var (source, from) = Source(prefab.Row);
-            ClaimRows(source, from, 1, entities.Length);
+            ClaimRows(source, from, 1, created.Count);
             var target = TableFor(source);
-            int first = PlaceRows(target, entities);
-            target.CloneRows(source, from, first, entities.Length, _changeTick);
-            IndexRows(target, first, entities.Length);
-            RegroupRows(target, first, entities.Length); // the prefab's values, this world's groups
+            int first = PlaceRows(target, created);
+            target.CloneRows(source, from, first, created.Count, _changeTick);
+            IndexRows(target, first, created.Count);
+            RegroupRows(target, first, created.Count); // the prefab's values, this world's groups
         }
     }
 
-    // Instantiate(prefab, in T1..Tn) and Instantiate(prefab, entities, in T1..Tn) are generated (World.Structural.g.cs):
+    // Instantiate(prefab, in T1..Tn), Instantiate(prefab, entities, in T1..Tn) and Instantiate(prefab, count, in T1..Tn)
+    // are generated (World.Structural.g.cs):
     // the table of the prefab's and the given components, found once per (prefab table, signature), one row copy, no moves.
 
     /// <summary>
@@ -314,20 +330,52 @@ public sealed partial class World : IDisposable
             "The entity is retired: it is only kept alive (tagged Retired) until its cleanup components are removed, and cannot be cloned");
 
     /// <summary>
-    /// Place <c>entities.Length</c> new entities in consecutive rows at the end of <paramref name="target"/> (one
-    /// growth of ids and rows) and write their handles; returns the first row. Their values are the caller's to write.
-    /// Inside the structural gate.
+    /// The new entities of a bulk creation: how many, and where their handles go. A type argument, so the JIT compiles
+    /// the loop of each form, without a branch per row.
     /// </summary>
-    private int PlaceRows(Archetype target, Span<Entity> entities)
+    private interface INewEntities
     {
-        ReserveIds(entities.Length, false); // written next
-        target.Reserve(target.Count + entities.Length, false);
+        int Count { get; }
+
+        /// <summary>Entity <paramref name="index"/> of the <see cref="Count"/> is <paramref name="entity"/>.</summary>
+        void Set(int index, Entity entity);
+    }
+
+    /// <summary>The handles are written to the caller's span, as many entities as it is long.</summary>
+    private readonly ref struct Handles(Span<Entity> entities) : INewEntities
+    {
+        private readonly Span<Entity> _entities = entities;
+
+        public int Count => _entities.Length;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Set(int index, Entity entity) => _entities[index] = entity;
+    }
+
+    /// <summary>Nobody wants the handles: only the count.</summary>
+    private readonly struct NoHandles(int count) : INewEntities
+    {
+        public int Count => count;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Set(int index, Entity entity) { }
+    }
+
+    /// <summary>
+    /// Place <c>created.Count</c> new entities in consecutive rows at the end of <paramref name="target"/> (one
+    /// growth of ids and rows) and hand <paramref name="created"/> their handles; returns the first row. Their values
+    /// are the caller's to write. Inside the structural gate.
+    /// </summary>
+    private int PlaceRows<TNew>(Archetype target, TNew created) where TNew : struct, INewEntities, allows ref struct
+    {
+        ReserveIds(created.Count, false); // written next
+        target.Reserve(target.Count + created.Count, false);
         int first = target.Count; // new rows go to the end, one after another
-        for (int e = 0; e < entities.Length; e++)
+        for (int e = 0; e < created.Count; e++)
         {
             int id = AllocateId();
             Place(id, target);
-            entities[e] = new Entity(this, id, MetaRef(id).Version);
+            created.Set(e, new Entity(this, id, MetaRef(id).Version));
         }
 
         return first;
