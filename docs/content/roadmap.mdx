@@ -125,7 +125,7 @@ and the headline benchmark measured inside a player. Godot needs none of this: a
 - A `[Prefab]` with buffer and absent fields, a keyed read of a found entity, a helper for allocation checks, a bundle of
   lookups as one parameter and box cutoffs for pair methods ([D161](/en/docs/decisions#d161-declined-gaps)).
 - A tile handed out by `Enter`, `Rows()` turning odd sweeps by itself, and a lane-shift helper
-  ([D162](/en/docs/decisions#d162-owner-calls)).
+  ([D162](/en/docs/decisions#d162-tile-copy-forms)).
 - `[Accumulate]` systems sharing a stage, a row-mask parameter for batch methods, and pinned helper threads
   ([D164](/en/docs/decisions#d164-parallel-not-built)).
 - Value zone maps (a `ref` write would leave a block's bounds stale) and dictionary encoding of keys
