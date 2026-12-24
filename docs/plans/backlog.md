@@ -2195,10 +2195,11 @@ numbers are written once about the final code).
            otherwise it goes, with its six builds, the package's native files, D170 and D171. **A container restart
            deletes `artifacts/native`: run `tools/native/mimalloc.sh` before measuring**, or worlds silently use the
            pinned heap;
-         - [ ] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`, found by
-           newest-xmldocs) stays scalar, "holds Kills in a property", where a component written so is read through its
-           backing field and vectorizes; a `[MinBy]` record did not even warn. Fold it the same way, or, if the loop cannot
-           reach the property's storage by ref, say so in every case;
+         - [x] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`): folds into the
+           record's properties like fields, its `Combine` and `Combine(new Stats(...))` read through the constructor; so
+           does a singleton taken by `ref` as a running total. A property whose accessor computes (`get => field * 2`) is
+           no longer taken for the field behind it: a component of an assembly built without the generator's records was
+           read wrong;
          - [ ] **a bulk `Instantiate` without handles** (found in the template's `SpawnSystem`): the only bulk form fills a
            span of `Entity`, so a caller that wants none rents an array nobody reads. New public API: `feature` skill.
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
