@@ -4850,6 +4850,10 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [ ] In the same record, the numbers: against 918ababc the parallel emit rows are 6-12 % faster or level at 0 B.
       `EmitSerial` at 100,000 rows read 8-10 % slower in three A/B rounds, although the row loop's Tier1 code is the
       base's line for line; with the parallel passes taken out of the benchmark's setup it is level (128.5 against
-      128.3 us, 20 launches a side), so it is taken for where the setup leaves the record array (addresses not compared).
+      128.3 us, 20 launches a side). Measured since (emit-records): the records and the columns lie at the same virtual
+      addresses in both, so no 4K aliasing differs (physical pages were not compared). Launches of one binary spread from 91 to 140 us, and the
+      difference is there only with dynamic PGO: 24 launches a side 111.8 against 105.2 us (p = 0.04), without PGO 16 a
+      side 271.8 against 271.4. Which choice of the JIT's differs is not known. After emit-records it is 109.6 (p = 0.19)
+      and not slower in every round; the method as a user writes it is a vector loop, at half the time.
 - [ ] **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
       world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.
