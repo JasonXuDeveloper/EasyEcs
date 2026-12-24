@@ -23,6 +23,14 @@ icon: Stethoscope
   （[性能指南](/zh/docs/performance#measuring)）。
 </Callout>
 
+| 你想知道 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 某个实体里有什么 | [`entity.Describe()`](#entity) | 表只能看到类型和数量 |
+| 内存花在哪 | [`world.DescribeTables()`](#tables) | 堆快照不会按组件归类 |
+| 哪个系统慢、哪个在分配 | [`system.Stats`](#timing) | 线上服务器上没开着性能分析器 |
+| 系统为什么要等、为什么没并行或没向量化 | [`world.DescribeSchedule()`](#schedule) | 耗时只说明它慢，不说明原因 |
+| 哪个系统抛了异常 | [`system.Error`](#errors) | 异常一抛出，这次更新的后续就停了 |
+
 ## 怎么用 [#how-to-use-it]
 
 ### 看一个实体 [#entity]
@@ -53,6 +61,8 @@ foreach (var table in world.DescribeTables())
     Console.WriteLine($"[{string.Join(", ", names)}] {table.Entities} entities, {table.Bytes:N0} bytes");
 }
 ```
+
+对 [`IGroup`](/zh/docs/guide/data/groups) 组件，`ColumnInfo` 还会在 `Group` 里给出表中所有行所在的组（其他组件为 0）。
 
 从里面看什么：
 
@@ -93,7 +103,7 @@ foreach (var system in measured.Systems)
 
 | 字段 | 内容 |
 | --- | --- |
-| `LastAllocated`、`TotalAllocated` | 最近一次运行和所有运行在托管堆上分配的字节数：运行这个系统的线程上的分配，加上替它的并行 [`[ForEach]`](/zh/docs/guide/basics/systems#parallel-methods) 方法跑分块的辅助线程上的分配。同一个并行阶段里的其他系统不会算进来。 |
+| `LastAllocated`、`TotalAllocated` | 最近一次运行和所有运行在托管堆上分配的字节数：运行这个系统的线程上的分配，加上替它的并行 [`[ForEach]`](/zh/docs/guide/basics/systems#parallel-methods) 方法跑分块的辅助线程上的分配。同一个并行阶段里的其他系统不会算进来。如果期间发生后台 GC，线程分配缓冲里没用到的部分也可能被计入。 |
 | `LastEntities`、`TotalEntities` | 最近一次运行和所有运行里，`[ForEach]` 方法匹配到的实体数：每个方法的查询在遍历开始时数一次（带上它的过滤条件；`[Changed<T>]` / `[Removed<T>]` 只算系统上次运行以来写过或移除过的行），各方法相加。 |
 
 实体数怎么理解：
@@ -204,6 +214,34 @@ flowchart TD
 启动时、最后一次 `AddSystem` 之后把调度写一次日志：每次部署的日志里都记着系统是怎么跑的，新冒出来的“只靠注册顺序”的系统对在
 代码审查时就能看到，不用等它变成 bug。`DescribeSchedule` 是冷路径（分配返回值，每个组 O(系统数³)），任何线程都可以调：它读的是
 最近一次 `AddSystem` 或 `RemoveSystem` 发布的调度。
+
+`world.DescribeSchedule()` 返回的是一棵可以遍历的树：
+
+| 类型 | 里面有什么 |
+| --- | --- |
+| `ScheduleInfo` | `Groups`，每个系统组一个 `GroupInfo` |
+| `GroupInfo` | `Name`、它的 `Stages`，以及 `RegistrationOrdered`：只靠注册顺序排先后的系统对 |
+| `StageInfo` | `Systems`：彼此没有顺序要求也不冲突的 `SystemInfo` |
+| `SystemInfo` | `Name`、`Reads`、`Writes`、单例、`RunsAlone`、`After`、`Loops`、`FusedWith` |
+| `StageWait` | `After` 里的一项：前面的 `System`、是否由特性 `Ordered`、`Conflicts` |
+| `SystemPair` | `First`、`Second` 和 `Conflicts`，`RegistrationOrdered` 里的一项 |
+
+`world.Systems` 是一个 `SystemList`：按执行顺序排列的已注册系统视图，`foreach` 遍历不分配。
+
+### 看每个方法是怎么执行的 [#loops]
+
+`SystemInfo.Loops` 里每个 `[ForEach]` 方法一行，说明生成器把它做成了什么：向量循环及其形式，或者 `scalar` 加原因——和
+[EECS055](/zh/docs/guide/help/analyzer#eecs055) 报的是同一个原因。方法里遍历[缓冲](/zh/docs/guide/data/dynamic-buffers#loops)的循环会追加
+`loop '...': vector (...)` 或 `loop '...': scalar (原因)`。一行里还可能说明查找会在超出末级缓存时预取，或者这个方法每次运行最多处理
+`N` 行（`MaxRows`）。`FusedWith` 给出和它合并成一次遍历的下一个系统。
+
+```csharp
+foreach (var group in server.DescribeSchedule().Groups)
+    foreach (var stage in group.Stages)
+        foreach (var system in stage.Systems)
+            foreach (var line in system.Loops)
+                Console.WriteLine(line);   // "MoveSystem" 以及它的方法怎么执行
+```
 
 ### 把统计发布成指标 [#metrics]
 
@@ -516,6 +554,13 @@ CooldownSystem: 3 runs, off: a cooldown went below zero
 | 调度里留着只靠注册顺序的系统对 | 调换 `AddSystem` 的顺序，系统看到的数据就变了 | 加上 `[UpdateBefore<T>]` / `[UpdateAfter<T>]` |
 | 测试里也开着 `SystemErrorPolicy.Disable` | 出错的系统悄悄停掉，测试却在检查别的东西 | 测试里保持默认的 `Throw`（[测试](/zh/docs/guide/production/testing#errors)） |
 | 日志里只记 `entity.Id.Index` | 下标会被之后的实体复用 | 记实体本身或它的 `EntityId`（`1000v1`） |
+
+## 最佳实践 [#best-practices]
+
+- **线上服务器负担得起就打开 `MeasureSystems`**，每次更新后发布一份统计副本。
+- **启动时记录 `DescribeSchedule()`**，给每个只靠注册顺序的系统对补上明确顺序。
+- **在所有者线程上、两次更新之间读诊断数据。**
+- **`TrimExcess()` 只在高峰过后调用，绝不每个 tick 调。**
 
 ## 相关页面 [#related]
 

@@ -27,6 +27,14 @@ system that failed. When a peak has passed, `world.TrimExcess()` gives its memor
   ([performance](/en/docs/performance#measuring)).
 </Callout>
 
+| You want to know | Use | Why not the other |
+| --- | --- | --- |
+| What one entity holds | [`entity.Describe()`](#entity) | The tables show only types and counts |
+| Where the memory is | [`world.DescribeTables()`](#tables) | A heap snapshot does not group by components |
+| Which system is slow, or allocates | [`system.Stats`](#timing) | A profiler is not running on your live server |
+| Why a system waits, or does not run in parallel or in a vector loop | [`world.DescribeSchedule()`](#schedule) | Timings show that it is slow, not why |
+| Which system threw | [`system.Error`](#errors) | A thrown exception stops the rest of the update |
+
 ## How to use it [#how-to-use-it]
 
 ### Look at an entity [#entity]
@@ -59,6 +67,9 @@ foreach (var table in world.DescribeTables())
     Console.WriteLine($"[{string.Join(", ", names)}] {table.Entities} entities, {table.Bytes:N0} bytes");
 }
 ```
+
+Each `ColumnInfo` also says, for an [`IGroup`](/en/docs/guide/data/groups) component, the `Group` every row of the
+table is in (0 otherwise).
 
 What to read in it:
 
@@ -103,7 +114,7 @@ creates garbage or the one whose population grew, not only the slow one:
 
 | Field | What it holds |
 | --- | --- |
-| `LastAllocated`, `TotalAllocated` | Bytes allocated on the managed heap by the latest run, and by all runs: on the thread that ran the system, plus on the helper threads that ran chunks of its parallel [`[ForEach]`](/en/docs/guide/basics/systems#parallel-methods) methods. Another system of the same parallel stage never adds to it. |
+| `LastAllocated`, `TotalAllocated` | Bytes allocated on the managed heap by the latest run, and by all runs: on the thread that ran the system, plus on the helper threads that ran chunks of its parallel [`[ForEach]`](/en/docs/guide/basics/systems#parallel-methods) methods. Another system of the same parallel stage never adds to it. A background GC that runs meanwhile can add the unused rest of a thread's allocation buffer to the number. |
 | `LastEntities`, `TotalEntities` | Entities the latest run's `[ForEach]` methods matched, and all runs: each method's query counted when its pass starts (with its filters, and for `[Changed<T>]` / `[Removed<T>]` only the rows written or removed since the system last ran), summed over the methods. |
 
 What the entity count means:
@@ -221,6 +232,36 @@ Log the schedule once at startup, after the last `AddSystem`: the log of every d
 ran, and a new registration-only pair shows up in review before it shows up as a bug. `DescribeSchedule` is cold
 (it allocates its answer and is O(systems³) per group) and may be called from any thread: it reads the schedule the
 latest `AddSystem` or `RemoveSystem` published.
+
+`world.DescribeSchedule()` returns a tree you can also walk:
+
+| Type | What it holds |
+| --- | --- |
+| `ScheduleInfo` | `Groups`, one `GroupInfo` per system group |
+| `GroupInfo` | `Name`, its `Stages` and `RegistrationOrdered`, the pairs only the registration order orders |
+| `StageInfo` | `Systems`: `SystemInfo`s with no ordering and no conflict between them |
+| `SystemInfo` | `Name`, `Reads`, `Writes`, the singletons, `RunsAlone`, `After`, `Loops`, `FusedWith` |
+| `StageWait` | One entry of `After`: the earlier `System`, whether an attribute `Ordered` them, the `Conflicts` |
+| `SystemPair` | `First`, `Second` and the `Conflicts`, one entry of `RegistrationOrdered` |
+
+`world.Systems` is a `SystemList`: a view over the registered systems in execution order, which you can `foreach`
+without allocating.
+
+### See how each method runs [#loops]
+
+`SystemInfo.Loops` has one line per `[ForEach]` method with what the generator made of it: a vector loop and its forms,
+or `scalar` and the reason, the same reason [EECS055](/en/docs/guide/help/analyzer#eecs055) reports. For a loop over a
+[buffer](/en/docs/guide/data/dynamic-buffers#loops) inside a method it adds `loop '...': vector (...)` or
+`loop '...': scalar (reason)`. A line can also say that lookups are prefetched past the last-level cache, or that the
+method runs at most `N` rows per run (`MaxRows`). `FusedWith` names the next system that runs as one walk with this one.
+
+```csharp
+foreach (var group in server.DescribeSchedule().Groups)
+    foreach (var stage in group.Stages)
+        foreach (var system in stage.Systems)
+            foreach (var line in system.Loops)
+                Console.WriteLine(line);   // "MoveSystem" and how its method runs
+```
 
 ### Publish the stats as metrics [#metrics]
 
@@ -544,6 +585,13 @@ Describing the battle server's world for a dashboard, one entity for a debugger 
 | Leaving a registration-only pair in the schedule | Reordering `AddSystem` calls changes what a system sees | Add `[UpdateBefore<T>]` / `[UpdateAfter<T>]` |
 | Leaving `SystemErrorPolicy.Disable` on in tests | A failing system is silently off and the test checks other things | Keep the default `Throw` in tests ([testing](/en/docs/guide/production/testing#errors)) |
 | Logging `entity.Id.Index` alone | The index is reused by later entities | Log the entity or its `EntityId` (`1000v1`) |
+
+## Best practices [#best-practices]
+
+- **Turn `MeasureSystems` on in a live server** if its cost fits, and publish copies of the stats after each update.
+- **Log `DescribeSchedule()` at startup**, and give every registration-only pair an explicit order.
+- **Read diagnostics on the owner thread**, between updates.
+- **`TrimExcess()` after a peak, never every tick.**
 
 ## Related [#related]
 
