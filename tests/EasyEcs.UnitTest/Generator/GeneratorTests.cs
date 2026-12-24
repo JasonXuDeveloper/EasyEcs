@@ -435,7 +435,8 @@ public class GeneratorTests
         // Skipped means reported: the same method with SimdMode.Require is an error exactly when it got no loop, except
         // where the wide gate alone kept its rows (the Five cases): Require opens the forms the gate refuses.
         // Nor where the per-lane gate kept them (Kernel.PerLane.cs: math with no vector form in a light body).
-        if (!vectorized && (members.Contains("ref Five ") || members.Contains("MathF.Cos(") || members.Contains("MathF.Atan2("))) return;
+        // Nor where a read-only method's changes differ by condition or by row (Kernel.Structural.cs: the Require cases).
+        if (!vectorized && (members.Contains("ref Five ") || members.Contains("in F f)") && (members.Contains("SetH(f.V)") || members.Contains("else e.Remove<D>()")) || members.Contains("MathF.Cos(") || members.Contains("MathF.Atan2("))) return;
         string required = members.Replace("[ForEach]", "[ForEach(SimdMode = SimdMode.Require)]").Replace("[ForEach(Parallel", "[ForEach(SimdMode = SimdMode.Require, Parallel").Replace("[ForEach(FloatMode", "[ForEach(SimdMode = SimdMode.Require, FloatMode");
         var errors = Diagnose(Components, Lanes, $"[EcsSystem] public ref struct S {{ {required} }}").Result;
         Assert.That(errors.Contains("EECS056"), Is.EqualTo(!vectorized), string.Join(", ", errors));
