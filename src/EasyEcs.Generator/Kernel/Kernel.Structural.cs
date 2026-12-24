@@ -14,8 +14,9 @@ namespace EasyEcs.Generator;
 /// statements and marked (<c>EasyEcs.MarkedRows</c>); the system applies the change to the marked rows in bulk when the
 /// pass ends (<c>SetAll</c>, <c>RemoveAll</c>, <c>DisableAll</c>, <c>EnableAll</c>, <c>DestroyAll</c>). That is the
 /// method's result exactly when the method cannot observe its own change: it takes no parameter of the component it
-/// changes, the value it sets is the same for every row, it makes one change (several would move rows the other's marks
-/// name), and nothing else it does depends on the rows a destroy would have removed before the pass reached them. An
+/// changes, the value it sets is the same for every row, and nothing else it does depends on the rows a destroy would have removed before the pass reached them.
+/// Several changes are given row by row (<c>MarkedRows.ForEach</c>), so the rows move as the method moves them: under one
+/// condition the marked rows all take them (<see cref="_changes"/>), else the method runs again on them (<see cref="_replays"/>). An
 /// <c>Emit&lt;T&gt;.Add(new T(x, y))</c> appends the passing rows' records, up to four lanes each (the entity's id is two),
 /// side by side in row order. Every row then takes the vector form (<see cref="Code.VectorTail"/>): the rows past the last
 /// whole vector are copied into a vector's worth of rows, and hardware without the loop's vectors runs the method's own
