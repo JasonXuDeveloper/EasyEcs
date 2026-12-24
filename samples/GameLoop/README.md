@@ -56,4 +56,4 @@ stopped
 `ReceiveInputSystem` runs far more often than the tick: the loop drains the mailbox every time it wakes up while
 it waits for the next tick.
 
-Next: [SaveLoad](../SaveLoad), saving a world and moving entities between worlds.
+Next: [HotReload](../HotReload), replacing game logic while the world runs.

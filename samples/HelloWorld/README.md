@@ -31,4 +31,4 @@ tick 2: player at (3, 6)
 `ReportSystem` runs before `ClockSystem`, so the first update prints tick 0. The second entity moves too, but it has
 no `Player` tag, so it is never printed.
 
-Next: [GameLoop](../GameLoop), a small server with input from another thread.
+Next: [SaveLoad](../SaveLoad), saving a world and moving entities between worlds.
