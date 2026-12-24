@@ -21,6 +21,16 @@ icon: Network
   用[分组](/zh/docs/guide/data/groups)，每个键独占自己的表，遍历是满速的。不必手写字典再手动同步：索引就是这张字典。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 按值找实体，一个值可以有多个 | `[LookupKey]` | |
+| 一个值只对应一个实体（账号、会话、格子） | `[UniqueKey]` | `[LookupKey]` 允许两个实体用同一个键 |
+| 键是小范围的网格或槽位号、查得非常频繁的唯一键 | `[UniqueKey(SlotsPerAxis = N)]` 或 [`IDirectMapped<TKey>`](#direct-index) | 哈希探测这一步可以省掉 |
+| 谁指向某个实体，每个实体一条链接 | [`EntityId` 键](#entityid-keys) | 关系要一个缓冲，每条链接还占一个列表项 |
+| 每个实体多条链接 | [关系](#relations) | 一种组件一个实体只有一个 |
+| 父实体带着子实体一起销毁 | [`ChildOf`](/zh/docs/guide/data/hierarchy) | 自己的键要自己设策略、自己遍历 |
+| 整个遍历少数几个很大的键 | [`GroupBy`](/zh/docs/guide/data/groups) | 索引要一个一个地访问实体 |
+
 ## 怎么用 [#how-to-use-it]
 
 ### 值索引 [#value-indexes]
@@ -144,6 +154,19 @@ foreach (var rival in world.ScoreIndex.Range(400, 500)) { /* 一个匹配分段 
 
 第一次有序遍历时排一次序，之后键的增减都会保持有序。
 
+### 会用到的类型 [#types]
+
+| 类型 | 是什么 | 从哪里拿 |
+| --- | --- | --- |
+| `ValueIndex<T, TKey>` | 组件 `T` 按 `TKey` 建的索引：`Find`、`TryFind`、`Count`、`KeyCount` | `world.Index<T, TKey>()`、`world.XIndex` |
+| `ValueIndex<T, TKey>.Matches` | 一个键下的实体；`foreach` 或读 `Count` | `Find`、`world.Children(parent)` |
+| `ValueIndex<T, TKey>.Ordered` | 按键顺序遍历 | `Range`、`RangeDescending`、`Ascending`、`Descending`（`OrderedIndexExtensions`） |
+| `UniqueIndexExtensions` | 唯一组件的索引上的 `Get` 和 `TryGet` | |
+| `RelationIndex<T>` | 关系的索引：`Find`、`Count`、`TargetCount` | `world.Relations<T>()` |
+| `RelationIndex<T>.Sources` | 链接到某个目标的实体，每条链接一次 | `RelationIndex<T>.Find` |
+
+`Matches`、`Ordered`、`Sources` 都是 `ref struct`：拿到就在原地遍历，不分配内存。
+
 ### `EntityId` 键：每个实体一条链接 [#entityid-keys]
 
 持有 `EntityId` 并以它为键的组件就是一条链接：每支箭有一个主人，索引回答“这个主人有哪些箭”。存 `EntityId`，不要存 `Entity`
@@ -246,6 +269,17 @@ catch (InvalidOperationException)
     },
   }}
 />
+
+如果键由网格坐标组成，用特性就够了：`SlotsPerAxis`（2 的幂）是一个键窗口的边长。`Slots` 是边长的“键的轴数”次方，
+每个坐标按边长 − 1 掩码，所以同样大小的任意窗口里的键都落在不同槽位上，负坐标也一样。键可以是 `int`（一个轴）、带整数成员
+`X` 和 `Z`（以及 `Y`）的结构体，或者元组。
+
+```csharp
+public record struct ChunkPos(int X, int Z);
+public partial record struct LoadedChunk([UniqueKey(SlotsPerAxis = 64)] ChunkPos Pos) : IComponent;
+```
+
+只有需要别的映射方式（比如你自己的一张表的下标）时，才手写 `Slots` 和 `SlotOf`：
 
 ```csharp
 public record struct Tile(int X, int Y) : IComponent, IDirectMapped<(int, int)>
@@ -354,7 +388,7 @@ int arrowsLeft = world.Count<Arrow>();                              // 0
 ```
 
 `WhenTargetDestroyed` 按 World、按索引分别设置。对每个 World 都成立的规则声明在类型上：关系或以 `EntityId` 为键的组件标上
-`[WhenTargetDestroyed(policy)]`，每个 World 从第一张包含该组件的表起就采用这条策略，第一次销毁就会遵守，也不会忘了调用设置。
+`[WhenTargetDestroyed(policy)]`（特性的 `Policy` 属性），每个 World 从第一张包含该组件的表起就采用这条策略，第一次销毁就会遵守，也不会忘了调用设置。
 World 自己调用 `WhenTargetDestroyed` 会覆盖它。
 
 ```csharp
@@ -435,6 +469,31 @@ public ref struct BurnZones
 
 无论 World 里有多少单位，遍历只碰这个区域里的那些。`Find` 循环里可以销毁实体，但不能修改这个索引对应的组件：某个键清空后，
 它的 id 数组会交给下一个变大的键，遍历可能读到别的键的实体。先收集，再修改。
+
+### 在遍历里按键查找：`Lookup<T>` [#lookup-in-passes]
+
+索引属于 World 的拥有者线程，所以接收 `World` 的 `[ForEach]` 方法独占运行。带索引的 `T` 的
+[`Lookup<T>`](/zh/docs/guide/basics/queries) 参数同样能按键查找（`TryFind`、`Find`、`Count`），调度器知道它只是读取，
+所以这个遍历可以和其他读取方并行。索引在遍历开始之前建好。
+
+```csharp
+public partial record struct Session([UniqueKey] long Token) : IComponent;
+public record struct Packet(long Token) : IComponent;
+public record struct Sender(EntityId Id) : IComponent;
+
+[EcsSystem]
+public ref struct ResolveSenders
+{
+    [ForEach]
+    static void Resolve(in Packet packet, ref Sender sender, Lookup<Session> sessions)
+    {
+        if (sessions.TryFind(packet.Token, out var session)) sender = new Sender(session); // [!code highlight]
+    }
+}
+```
+
+只有 `[ForEach]` 方法（或 lambda pass）自己按键查找，或者把 lookup 交给它所在类型的方法去查找时，索引才会提前建好。
+别的类型的方法里按键查找会报 [EECS132](/zh/docs/guide/help/analyzer#eecs132)。
 
 ## 完整例子 [#full-example]
 
@@ -573,6 +632,7 @@ arrows left after the archer died: 0
 | 在唯一索引旁边手写一个实体 id 网格 | [`IDirectMapped<TKey>`](#direct-index) | 每次查找读一个数组元素，每次写入都会维护，背后还有哈希 |
 | 每个 tick 给查询结果排序 | `Range` / `Descending` | 键在变化时一直保持有序 |
 | 整组遍历很多大键 | [`GroupBy`](/zh/docs/guide/data/groups) | 同组的行连续存放在自己的表里 |
+| 按 `ref` 传入的数据里的 id 或键去读别的实体 | 把存这些 id 或键的组件或缓冲改用 `in` 接收 | World 超出末级缓存后，生成的代码会提前预取这些读取要碰的数据 |
 
 10 万件物品里有 100 件换了主人，然后统计 100 个背包（`IndexBenchmark`）；100 个玩家改变关注对象，然后统计并遍历 100 个
 玩家的关注者（`RelationBenchmark`）；1,000 个分数变化，然后读出前 10 名和一个分段，对比手写扫描维护前 10 名
@@ -594,10 +654,21 @@ arrows left after the archer died: 0
   乘以（键的大小加 12 字节），随索引一起分配。
 - **内存：** 每个被索引的实体一个节点，每个键一个 id 数组；唯一键把它唯一的实体直接存在键自己的记录里，没有数组，所以 `Get` 只读这一条记录。关系的每个元素一个 20 字节的链接（可回收），外加目标列表里的 8 字节。
 - **`Count`** 是一次哈希探测，`EntityId` 键则是一次数组访问；**`Find`** 每个实体多一步，它的 `.Count` 不多花一步。
+- **整数元组键**（比如 `(int, int)` 格子）逐个元素原地哈希和比较，不调用比较器。
 - **改了键的 `Set`** 会把实体从旧键摘下、挂到新键上（几次数组写入；非实体键多一次哈希探测）。
 - **有序遍历：** 第一次排序；之后每出现或消失一个键，开销是 O(log 键数) 加一次块移动。
 - **分配：** 只在索引遇到新键或更大的实体 id 时发生，查找本身从不分配。
 - **目标策略：** 每个被销毁的实体 O(1)，它的每条链接 O(1)。
+
+| 操作 | 时间 |
+| --- | --- |
+| `TryFind`、`Count`、唯一索引的 `Get` / `TryGet` | O(1) |
+| `Find` | O(1)，之后每个实体 O(1) |
+| 换新键的 `Set`、`Link`、`Unlink` | 均摊 O(1) |
+| 非唯一索引的第一次查找 | 一次 O(n) |
+| `Range`、`Ascending` | 第一次有序遍历 O(n log n)，之后 O(log 键数) 开始、每个实体 O(1) |
+| 建立顺序后新出现或消失一个键 | O(log 键数) 加一次块移动 |
+| 带目标策略的销毁 | 每个被销毁的实体 O(1)，它的每条链接 O(1) |
 
 ## 常见陷阱 [#pitfalls]
 
@@ -619,6 +690,7 @@ arrows left after the archer died: 0
 | 稀疏的键或很大的范围（账号 id）用 `IDirectMapped<TKey>` | 槽位数组和范围一样长、大部分是空的，或者大部分键冲突 | 用普通的 `IUniqueIndexed<TKey>` |
 | 同时持有的键会冲突的槽位函数（取模比已加载区域还小） | 查找都走哈希：没有收益 | 让 `Slots` 覆盖 World 同时持有的键 |
 | `IUniqueIndexed<EntityId>`，或唯一组件另带第二种键类型 | 编译错误 | [EECS036](/zh/docs/guide/help/analyzer#eecs036)：链接用 `IIndexed<EntityId>` |
+| 别的类型的方法通过 `Lookup<T>` 按键查找 | 遍历开始前索引没有建好 | [EECS132](/zh/docs/guide/help/analyzer#eecs132) |
 | 对称链接只写了一边 | 一个玩家是对方的好友，反过来却不是 | 用一个辅助方法同时写两边（[对称关系](#symmetric-relations)） |
 
 ## 和其他库的对比 [#compared]
@@ -633,6 +705,14 @@ Arch 的关系在单独的包里。下面每个库用的都是自己的内置索
 范围查询和区域查找，区域分别用值索引和[分组](/zh/docs/guide/data/groups)实现：
 
 <BenchChart bench="ValueQueryComparison" title="10 万玩家中统计一个分数区间，并汇总四个区域的金币" />
+
+## 最佳实践 [#best-practices]
+
+- **让特性来写键**（`[LookupKey]`、`[UniqueKey]`）；只有由多个成员算出来的键才手写 `Key`。
+- **存 `EntityId`，不要存 `Entity`**，并在类型上声明目标销毁时怎么办（`[WhenTargetDestroyed]`）。
+- **带索引的组件用 `SetX`（或 `SetXIfChanged`）写**，用 `in` 读。
+- **多次用到时把索引放进局部变量。**
+- **遍历同一个索引时，先收集，再修改。**
 
 ## 相关页面 [#related]
 
