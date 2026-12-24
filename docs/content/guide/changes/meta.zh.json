@@ -2,9 +2,9 @@
   "title": "变更",
   "pages": [
     "structural-changes",
+    "change-tracking",
     "bulk",
     "cleanup-and-disable",
-    "refs-and-await",
-    "change-tracking"
+    "refs-and-await"
   ]
 }

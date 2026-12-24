@@ -273,7 +273,8 @@ public record struct Health(int Value) : IComponent, ITracked;
 public struct Dead : IComponent;                         // a tag
 public record struct Clock(float Dt) : ISingletonComponent;
 
-public class MovementSystem : EcsSystem
+[EcsSystem]
+public ref struct MovementSystem
 {
     [ForEach, Without<Dead>]                             // in reads, ref writes
     static void Move(ref Position p, in Velocity v, in Clock clock)
@@ -283,8 +284,8 @@ public class MovementSystem : EcsSystem
     }
 }
 
-[UpdateAfter<MovementSystem>]
-public class DeathSystem : EcsSystem
+[EcsSystem, UpdateAfter<MovementSystem>]
+public ref struct DeathSystem
 {
     [ForEach, Without<Dead>, Changed<Health>]            // only rows written since its last run
     static void Die(Entity unit, in Health hp)
@@ -297,7 +298,8 @@ const stepCode = [
   `public record struct Position(float X, float Y) : IComponent;
 public record struct Velocity(float X, float Y) : IComponent;
 public struct Stunned : IComponent;            // a tag`,
-  `public class MovementSystem : EcsSystem
+  `[EcsSystem]
+public ref struct MovementSystem
 {
     [ForEach, Without<Stunned>]
     static void Move(ref Position p, in Velocity v)

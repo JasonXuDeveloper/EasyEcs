@@ -48,11 +48,11 @@ icon: RotateCcwClock
 - 按一行写的 `[ForEach]` 方法，只要它的组件都只有 1 到 4 个同一类型的数值（`float`、`double`、`int`、`uint`、`long`、`ulong`），就以 SIMD
   循环运行：生成器根据方法体写出 `Vector<T>` 循环，和 Burst 编译 job 一样，`if`、`?:` 和 `return` 变成掩码。多字段的组件（`Position { X, Y, Z }`）
   由解交错加载和交错存储拆成每个字段一个向量（256 位用 AVX2，512 位用 permute；没有这些指令时逐行运行）。结果逐位相同；不符合条件的方法
-  照旧逐行运行，代码不用改。见[向量循环](/zh/docs/guide/basics/systems#vector-loops)和[决策](/zh/docs/decisions#d68-vector-loops-without-opting-in)。
+  照旧逐行运行，代码不用改。见[向量循环](/zh/docs/guide/performance/vector-loops)和[决策](/zh/docs/decisions#d68-vector-loops-without-opting-in)。
 - 分析器规则 [EECS055](/zh/docs/guide/help/analyzer#eecs055)（建议）说明数值组件的 `[ForEach]` 方法为什么没有得到向量循环（“component Body has 5
   fields”、“lane types float and double differ in size”），就像 Burst 的 Inspector。`[ForEach(SimdMode = SimdMode.Require)]` 让这种情况成为错误
   （[EECS056](/zh/docs/guide/help/analyzer#eecs056)），热点循环不会悄悄失去向量；`SimdMode.Off` 让方法保持标量且不再提示。见
-  [向量循环](/zh/docs/guide/basics/systems#vector-loops)。
+  [向量循环](/zh/docs/guide/performance/vector-loops)。
 - 向量循环能接下更多方法（[决策](/zh/docs/decisions#d90-vector-loops-reach)）：并行 `[ForEach]` 方法（每个块的行段）；`Maybe<T>` 参数（有 `T` 的行组成的通道掩码）；
   `byte`、`sbyte`、`short` 和 `ushort` 组件（每个向量 64 或 32 行，每个运算都证明给出方法本身的位，饱和写法 `(byte)Math.Min(a + b, 255)` 和
   `(byte)Math.Max(a - b, 0)` 是一条指令）；`Vector2` / `Vector3` / `Vector4` 字段（System.Numerics 和 Godot）、用 `new T(...)` 或 `with` 整体赋值的组件，
@@ -136,7 +136,7 @@ icon: RotateCcwClock
   partial 结构体的字段标 `[Sum]`、`[Product]`、`[Min]`、`[Max]`、`[All]` 和 `[Any]` 就声明了一个归约：生成器写出它的 `Identity` 和
   `Combine`（见[归约](/zh/docs/guide/performance/threading#reductions)）。字段都是 `[Sum]`、`[Min]`、`[Max]` 的归约，按和手写 `Combine` 相同的规则得到向量循环
   （浮点求和要 `FloatMode.Fast`）；`[Product]`、`[All]` 或 `[Any]` 字段让方法逐行运行，[EECS055](/zh/docs/guide/help/analyzer#eecs055) 会指出是哪个字段
-  （见[向量循环](/zh/docs/guide/basics/systems#vector-loops)）。成员上标 `[IndexKey]` 或 `[UniqueKey]`（值本身就是键时，`[IndexKey]`
+  （见[向量循环](/zh/docs/guide/performance/vector-loops)）。成员上标 `[IndexKey]` 或 `[UniqueKey]`（值本身就是键时，`[IndexKey]`
   标在类型上），`int` 或枚举成员上标 `[Group]`，就声明了索引键或分组，生成的是 `ToString()` 不会打印的显式 `Key` 或 `Group`：
   `public partial record struct Account([UniqueKey] int Id) : IComponent;`（见[索引](/zh/docs/guide/data/indexes-and-relations)和
   [分组](/zh/docs/guide/data/groups)）。`[GroupBy]`、`[WhenTargetDestroyed(policy)]` 和 `[NotSaved]` 在类型上声明 World 的设置，
@@ -167,7 +167,7 @@ icon: RotateCcwClock
 - `[EntityMethod, Changed<T>]` 方法的入口把 tick 和它的静态过滤条件一起传下去，不再每次调用拷贝一份过滤条件。
 - 瓦片 job 把找到的邻居放在 job 的字段里：不再每行先清零一个 216 字节的局部变量、再由 `TileNeighbors.Of` 清零一次。
   见[网格](/zh/docs/guide/performance/grids#generated)。
-- 向量循环只加载它读或存的列：只用来筛选行的组件不产生加载。见[向量循环](/zh/docs/guide/basics/systems#vector-loops)。
+- 向量循环只加载它读或存的列：只用来筛选行的组件不产生加载。见[向量循环](/zh/docs/guide/performance/vector-loops)。
 
 - 生成的 `[ForEach]` job 的遍历按 job 类型找到它的查询，不再比较过滤条件：生成方法的过滤条件是常量，所以 World 按 job 类型保存匹配结果。
   手写的 job 写 `static bool OneQuery => true` 也能用上（[决策](/zh/docs/decisions#d104-one-query-per-job-type)）。

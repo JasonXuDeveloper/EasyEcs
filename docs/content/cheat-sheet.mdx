@@ -52,7 +52,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `ChildOf(EntityId Parent)` | The built-in hierarchy link | [Hierarchy](/en/docs/guide/data/hierarchy) |
 | `struct G : ISystemGroup` | A group of systems with its own cadence | [Systems](/en/docs/guide/basics/systems) |
 | `: ISystemGroupWith<T>` / `ISystemGroupWithout<T>` on a group (or an interface it implements) | The group's systems visit only entities with / without `T`; a generic interface gives each actor type its own filtered group | [Systems](/en/docs/guide/basics/systems#group-filters) |
-| `class S<T> : EcsSystem` | A generic system: each closed type (`S<Position>`) is a system of its own | [Systems](/en/docs/guide/basics/systems#generic-systems) |
+| `[EcsSystem] ref struct S<T>` | A generic system: each closed type (`S<Position>`) is a system of its own | [Systems](/en/docs/guide/basics/systems#generic-systems) |
 
 Components are structs ([EECS006](/en/docs/guide/help/analyzer#eecs006)). Keep an entity link as an `EntityId`, not an
 `Entity` ([EECS017](/en/docs/guide/help/analyzer#eecs017)).
@@ -184,7 +184,7 @@ public ref struct MovementSystem
 A static per-entity method whose components hold 1 to 4 numbers of one size (`float`, `int`, …) also gets a vector
 loop written by the generator (`Vector512` where the CPU has AVX-512, then `Vector<T>`), with the same results bit for
 bit
-([vector loops](/en/docs/guide/basics/systems#vector-loops)). This one gets it: two `float`s per component.
+([vector loops](/en/docs/guide/performance/vector-loops)). This one gets it: two `float`s per component.
 [EECS055](/en/docs/guide/help/analyzer#eecs055) says why a method did not, and `SystemInfo.Loops` in
 `world.DescribeSchedule()` names the loop each method got.
 
@@ -217,7 +217,7 @@ bit
 | `[ForEach]` / `[ForEach(Parallel = true)]` | Method | The method is the loop; `Parallel` splits rows across threads ([EECS010](/en/docs/guide/help/analyzer#eecs010)) |
 | `[ForEach(Parallel = true, ChunkSize = n)]` | Method | Threads claim `n` rows at a time (OpenMP's `schedule(dynamic, n)`): for a few hundred heavy rows ([chunk size](/en/docs/guide/performance/threading#chunk-rows), [EECS054](/en/docs/guide/help/analyzer#eecs054)) |
 | `[ForEach(SimdMode = SimdMode.Require)]` | Method | The method must get its vector loop, else a build error ([EECS056](/en/docs/guide/help/analyzer#eecs056)); `SimdMode.Off` keeps it scalar without [EECS055](/en/docs/guide/help/analyzer#eecs055) |
-| `[ForEach(FloatMode = FloatMode.Fast)]` | Method | `Sin`, `Cos`, `Exp`, `Log`, `Log2`, `Hypot` in the vector loop take .NET's vector approximations, and a float `Reduce<T>` sum adds lane by lane; `Exact` (the default) keeps the method's results bit for bit ([FloatMode](/en/docs/guide/basics/systems#float-mode)) |
+| `[ForEach(FloatMode = FloatMode.Fast)]` | Method | `Sin`, `Cos`, `Exp`, `Log`, `Log2`, `Hypot` in the vector loop take .NET's vector approximations, and a float `Reduce<T>` sum adds lane by lane; `Exact` (the default) keeps the method's results bit for bit ([FloatMode](/en/docs/guide/performance/vector-loops#float-mode)) |
 | `[ForEach, Consume]` | Method | The rows the pass visited are destroyed when it ends: events, commands ([Consume](/en/docs/guide/basics/systems#consume), [EECS084](/en/docs/guide/help/analyzer#eecs084)) |
 | `[EntityMethod]` | Static method | Runs on one entity through a generated entry point, `Owner.Method(entity, values)` ([one entity](/en/docs/guide/basics/queries#run-on-one-entity), [EECS080](/en/docs/guide/help/analyzer#eecs080)) |
 | `[ForEach(Slices = N)]` | Method | Each run visits one slice, about 1 / N of the rows: every row once per N runs (not with `Changed` / `Removed`: [EECS035](/en/docs/guide/help/analyzer#eecs035)) |

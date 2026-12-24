@@ -16,6 +16,9 @@ bun run build            # Chromium check, git history, benchmark sync, prerende
                          # prerender, then the static files -> build/client and lint:seo), lint:search
 bun run lint:seo         # titles, descriptions, canonical, hreflang, cards, JSON-LD, sitemap, robots, llms files
 bun run lint:terms       # the Chinese pages use the glossary's terms (tools/docs/ApiDocs/zh/README.md)
+bun run lint:coverage    # public names no guide page writes in code, and names an en page writes that its zh page does
+                         # not (scripts/lint-coverage.ts, WRITING.md "Order and completeness"; `bun run lint:coverage
+                         # Name` lists the pages that count for it). Not part of check until the pages are written
 bun run lint:search      # each query of scripts/search-expectations.json finds its page in the built search index
 bun run sync:benchmarks  # src/data/bench.json from BenchmarkDotNet reports (see Benchmarks)
 bun run og:default       # redraw the default social card (public/og.png, the card of /en)
@@ -54,7 +57,7 @@ public/                  _redirects, _headers, _routes.json, icons, manifest, de
 scripts/                 chromium.ts (a headless Chromium for mermaid), git-history.ts, sync-benchmarks.ts,
                          after-build.ts (the build's afterBuild entry: cards, then generate-static.ts and lint-seo.ts),
                          generate-static.ts, og.ts, first-commit-dates.mjs (each page's first commit, for
-                         src/lib/git-dates.server.ts), lint-links.ts, lint-terms.ts, lint-seo.ts, lint-search.ts
+                         src/lib/git-dates.server.ts), lint-links.ts, lint-terms.ts, lint-coverage.ts, lint-seo.ts, lint-search.ts
                          (+ search-expectations.json), generate-favicons.ts, build-demo.sh (+ demo-source.sh: the hash
                          of the demo's sources, public/demo/source.sha256, which CI compares)
 ```

@@ -69,13 +69,13 @@ major or minor version that needs code changes? The
   }`) is split into one vector per field by deinterleaving loads and interleaving stores (AVX2 at 256 bits, permutes
   at 512; without them the rows run one at a time). The results are the same bit for bit, and a method that does not
   qualify runs row by row as before; nothing to change in code. See
-  [vector loops](/en/docs/guide/basics/systems#vector-loops) and the
+  [vector loops](/en/docs/guide/performance/vector-loops) and the
   [decision](/en/docs/decisions#d68-vector-loops-without-opting-in).
 - Analyzer rule [EECS055](/en/docs/guide/help/analyzer#eecs055) (suggestion) names why a `[ForEach]` method over numbers
   got no vector loop ("component Body has 5 fields", "lane types float and double differ in size"), as Burst's inspector does.
   `[ForEach(SimdMode = SimdMode.Require)]` makes that an error ([EECS056](/en/docs/guide/help/analyzer#eecs056)), so a hot
   loop cannot lose its vectors unnoticed; `SimdMode.Off` keeps a method scalar without the message. See
-  [vector loops](/en/docs/guide/basics/systems#vector-loops).
+  [vector loops](/en/docs/guide/performance/vector-loops).
 - Vector loops take more methods ([decision](/en/docs/decisions#d90-vector-loops-reach)): parallel `[ForEach]`
   methods (each chunk's runs); `Maybe<T>` parameters (a lane mask of the rows that have `T`); components of `byte`,
   `sbyte`, `short` and `ushort` (64 or 32 rows per vector, each operation proven to give the method's bits, the
@@ -194,7 +194,7 @@ major or minor version that needs code changes? The
   (see [reductions](/en/docs/guide/performance/threading#reductions)). A reduction of `[Sum]`, `[Min]` and `[Max]` fields gets a
   vector loop under the same rules as a hand-written `Combine` (a float sum needs `FloatMode.Fast`); a `[Product]`,
   `[All]` or `[Any]` field keeps the method row by row, and [EECS055](/en/docs/guide/help/analyzer#eecs055) names it (see
-  [vector loops](/en/docs/guide/basics/systems#vector-loops)). `[IndexKey]` or `[UniqueKey]` on a member (or `[IndexKey]` on
+  [vector loops](/en/docs/guide/performance/vector-loops)). `[IndexKey]` or `[UniqueKey]` on a member (or `[IndexKey]` on
   the type, for the value itself) and `[Group]` on an `int` or enum member declare an index key or a group, as an
   explicit `Key` or `Group` that `ToString()` does not print:
   `public partial record struct Account([UniqueKey] int Id) : IComponent;` (see
@@ -239,7 +239,7 @@ major or minor version that needs code changes? The
 - A tile job keeps the neighbors it finds in a field of the job: no 216-byte local cleared on every row before
   `TileNeighbors.Of` clears it again. See [grids](/en/docs/guide/performance/grids#generated).
 - A vector loop loads only the columns it reads or stores: a component taken only to select rows costs no load. See
-  [vector loops](/en/docs/guide/basics/systems#vector-loops).
+  [vector loops](/en/docs/guide/performance/vector-loops).
 
 - A pass of a generated `[ForEach]` job finds its query by the job's type instead of comparing filters: the filter of
   a generated method is a constant, so the world keeps the match per job type. A hand-written job opts in with

@@ -1,7 +1,7 @@
 ---
 title: 分析器规则
-seoTitle: "EasyEcs 分析器规则 EECS002-EECS089：每条 C# 诊断的含义与修法"
-description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS089：严重级别、代码修复、会被拒绝的写法，以及应该怎么写。
+seoTitle: "EasyEcs 分析器规则 EECS002-EECS138：每条 C# 诊断的含义与修法"
+description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS138：严重级别、代码修复、会被拒绝的写法，以及应该怎么写。
 icon: ShieldCheck
 ---
 
@@ -1646,10 +1646,10 @@ public ref struct PlanRoutes
 
 **一行一行执行的 `[ForEach]` 方法。** 建议（信息级别）。没有代码修复。
 
-符合条件的 `[ForEach]` 方法会被生成器写成[向量循环](/zh/docs/guide/basics/systems#vector-loops)。一个看起来就是为向量循环写的方法（静态、
+符合条件的 `[ForEach]` 方法会被生成器写成[向量循环](/zh/docs/guide/performance/vector-loops)。一个看起来就是为向量循环写的方法（静态、
 只接收由普通值组成的组件、单例和值），只要缺了一个条件，就会收到这条消息，消息里写出第一个原因：组件对方法在它身上做的工作来说太宽、有 `bool`
 字段、循环没有向量版本的调用、写入的目标不是 lane。方法只用到宽组件的少数字段时，消息末尾会列出它们：把它们拆成自己的组件。它相当于 Burst 的
-Inspector：构建时就知道哪个方法保持标量、为什么，[`DescribeSchedule()`](/zh/docs/guide/basics/systems#vector-loops) 还会列出每个方法的循环。
+Inspector：构建时就知道哪个方法保持标量、为什么，[`DescribeSchedule()`](/zh/docs/guide/performance/vector-loops) 还会列出每个方法的循环。
 方法照样正确运行，只是一行一行地跑。
 
 ```csharp tab="报告" doccheck=expect-EECS055

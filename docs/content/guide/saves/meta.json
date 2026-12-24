@@ -1,4 +1,4 @@
 {
   "title": "Saves",
-  "pages": ["snapshots", "saves", "migration-and-unload"]
+  "pages": ["saves", "snapshots", "migration-and-unload"]
 }

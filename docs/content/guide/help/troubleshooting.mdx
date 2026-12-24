@@ -380,7 +380,7 @@ no calls it cannot vectorize. Otherwise the method runs row by row, which is cor
 the reason and change what it names: [EECS055](/en/docs/guide/help/analyzer#eecs055) (a suggestion, shown in the IDE)
 names it for a method that looks meant for a vector loop, `SimdMode = SimdMode.Require` turns it into a build error
 ([EECS056](/en/docs/guide/help/analyzer#eecs056)), and `world.DescribeSchedule()` prints the loop of every method
-(`SystemInfo.Loops`, [vector loops](/en/docs/guide/basics/systems#vector-loops)).
+(`SystemInfo.Loops`, [vector loops](/en/docs/guide/performance/vector-loops)).
 
 ## Why does my parallel method run on one thread? [#parallel-one-thread]
 
@@ -475,7 +475,7 @@ trigger it.
     The mistakes, the code that makes them and the fix.
   </Card>
   <Card title="Analyzer rules" href="/en/docs/guide/help/analyzer">
-    EECS002 to EECS089, what triggers each and how to fix it.
+    EECS002 to EECS138, what triggers each and how to fix it.
   </Card>
   <Card title="Threading" href="/en/docs/guide/performance/threading">
     The owner thread and what the world synchronizes.
