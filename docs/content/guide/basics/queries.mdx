@@ -10,6 +10,10 @@ components, one of a group, or only those written or removed since a tick. Syste
 methods; code outside systems (an admin request, a test, a tool between ticks) calls them directly. Every query API
 is allocation-free.
 
+If you are new to EasyEcs, write game logic as [`[ForEach]` methods in systems](/en/docs/guide/basics/systems) and
+come here for the filters they take, and for the code that runs outside a system. The page goes from a filter and a
+loop to the forms for special cases; each section says what it adds over the one before.
+
 ## When to use it [#when-to-use-it]
 
 <Callout type="idea" title="Use it for">
@@ -80,27 +84,30 @@ int cleared = world.DestroyAll<Position>(QueryFilter.Create().With<Dead>());
 
 ### Which API [#which-api]
 
-| Need | Use |
-| --- | --- |
-| Per-entity logic of a system | a [`[ForEach]`](/en/docs/guide/basics/systems#foreach-methods) method |
-| Arithmetic over many rows in a system | a batch [`[ForEach]`](/en/docs/guide/basics/systems#batch-methods) method (spans, SIMD) |
-| Heavy per-entity work in a system | [`[ForEach(Parallel = true)]`](/en/docs/guide/basics/systems#parallel-methods) |
-| A component the entity may or may not have | a [`Maybe<T>`](/en/docs/guide/basics/systems#maybe) parameter, or two methods split by `With` / `Without` |
-| A pass outside systems, as a method | a [`[ForEach]`](/en/docs/guide/basics/systems#foreach-outside-systems) runner: a static method with a generated entry point |
-| The fastest ad-hoc loop | `world.ForEach<T1..Tn, TJob>(ref job, filter)` with a [struct job](#foreach-a-struct-job) |
-| Ad-hoc loop that needs the `Entity` | `world.ForEachEntity<T1..Tn, TJob>(ref job, filter)` |
-| Ad-hoc arithmetic over runs of rows | `world.ForEachBatch<T1..Tn, TJob>(ref job, filter)` |
-| Work on one entity (a request, a message) | a [`[EntityMethod]`](#run-on-one-entity) method, or `entity.Run<T1..Tn, TJob>(ref job, filter)` |
-| Ad-hoc heavy work on several threads | [`ForEachParallel`](#on-several-threads-foreachparallel-and-foreachentityparallel) / [`ForEachEntityParallel`](#on-several-threads-foreachparallel-and-foreachentityparallel) |
-| A convenient loop (tools, tests, handlers) | `foreach (var item in world.Query<T1..Tn>(filter))` |
-| A loop that only reads (a save, a send, a report) | [`foreach (var item in world.Read<T1..Tn>(filter))`](#read): nothing stamped |
-| "How many …?" / "Is there any …?" | `world.Count<T1..Tn>(filter)` / `world.Any<T1..Tn>(filter)` |
-| Destroy every match | `world.DestroyAll<T1..Tn>(filter)` |
-| Up to N matches to serve, destroy or save this tick | [`world.CollectIds<T1..Tn>(span, filter)`](#collect-ids) |
-| Only rows written or removed since a tick | `Changed<T>(tick)` / `Removed<T>(tick)`, `ChangedAny<T1..Tn>(tick)` / `RemovedAny<T1..Tn>(tick)` for any of several ([change tracking](/en/docs/guide/changes/change-tracking)) |
-| A pass that writes only the rows whose value changed | a [`Mut<T>`](/en/docs/guide/changes/change-tracking#set-if-changed) parameter of a `[ForEach]` method |
-| A share of the rows per pass, every row once per N passes | `Slice(index, of)` with a `ForEach` call, or [`[ForEach(Slices = N)]`](/en/docs/guide/basics/systems#slices) |
-| Entities by a value, or pointing at an entity | `world.Index<T, TKey>().Find(key)` ([indexes](/en/docs/guide/data/indexes-and-relations)) |
+Start at the top: a later row is worth its extra code only when the one before it does not do what you need.
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Per-entity logic of a system | a [`[ForEach]`](/en/docs/guide/basics/systems#foreach-methods) method | A query loop in `OnUpdate` is ordered and scheduled only as one block, and is not vectorized |
+| The same outside systems, as a method | a [`[ForEach]` runner](/en/docs/guide/basics/systems#foreach-outside-systems) | A loop by hand is slower and longer |
+| A loop in a tool, a test, a handler | [`foreach` over `Query<T1..Tn>`](#query) | A struct job is more code |
+| A loop that only reads | [`foreach` over `Read<T1..Tn>`](#read) | `Query` counts what it hands out as written |
+| A short pass written inside a method | a [lambda pass](#lambda-passes) | A job or a method needs a name and a place of its own |
+| "How many?" / "Is there any?" | [`Count` / `Any`](#count) | A loop visits every row |
+| Destroy every match | `world.DestroyAll<T1..Tn>(filter)` | One destroy per row is slower |
+| Up to N matches to serve, save or destroy this tick | [`CollectIds`](#collect-ids) | Breaking out of a loop copies ids one by one |
+| One entity (a request, a message) | an [`[EntityMethod]`](#run-on-one-entity) method | Several `Get` calls look the entity up several times |
+| Another entity's component inside a pass | a [`Lookup<T>`](#lookups) parameter | A `World` parameter keeps the method on one thread |
+| Only rows written or removed since a tick | `Changed<T>` / `Removed<T>` [filters](#filters) | Comparing values yourself needs a copy of the old ones |
+| Several threads | [`ForEachParallel`](#on-several-threads-foreachparallel-and-foreachentityparallel) or `[ForEach(Parallel = true)]` | Splitting rows by hand has races to find |
+| A job object handed around, with results in its fields | a [struct job](#foreach-a-struct-job) | A method cannot keep state between rows |
+| Spans of consecutive rows, to vectorize by hand | [`ForEachBatch`](#entity-and-batch-jobs) | Most `[ForEach]` methods are vectorized without it |
+| Your own vector code over a filter that passes some rows of a table | [`ForEachMasked`](#masked) | `ForEachBatch` hands each short stretch of passing rows apart |
+| A budget of rows per call, each free to change structure | [`ForEachCollected`](#collected) | A walk over tables must not collect and change at once |
+| Components chosen at run time | [`ForEachRuns`](#runs) | Every other form names its types in code |
+| The neighbor structure of an ordered table | [`world.Clusters<T>()`](#clusters) | A pair method does it for you |
+| Entities by a value, or pointing at an entity | `world.Index<T, TKey>().Find(key)` ([indexes](/en/docs/guide/data/indexes-and-relations)) | A scan reads every row |
+| A share of the rows per pass | `Slice(index, of)`, or [`[ForEach(Slices = N)]`](/en/docs/guide/basics/systems#slices) | Skipping rows with an `if` still visits them |
 
 ### Filters [#filters]
 
@@ -388,10 +395,12 @@ and a structural change in the middle, against the same work written through the
 
 A job that implements `INoStructuralChanges` and writes only its own row can run on several threads.
 `ForEachParallel` (an `IForEach` job) and `ForEachEntityParallel` (an `IForEachEntity` job) cut the matching rows into
-chunks (by default about four per thread, a multiple of 64 rows, between 1,024 and `World.MaxChunkSize` = 16,384;
-a multiple of 4,096 rows, at least 4,096, when the job's `WriteMask` includes a tracked component, so that no two
-chunks share a block's change-tick summary). The calling thread and up to `WorldOptions.MaxDegreeOfParallelism - 1`
-thread-pool threads claim the chunks one at a time as they finish, like OpenMP's `schedule(dynamic, n)`. Each chunk
+chunks of rows. Before a run has measured what a row costs, there are about four chunks per thread, a multiple of 64
+rows, between 1,024 and `World.MaxChunkSize` = 16,384 rows (a multiple of 4,096 rows when the job's `WriteMask`
+includes a tracked component, so that no two chunks share a change-tick summary). Later passes size the chunks by the
+measured cost: heavy rows get smaller chunks, and a short pass gets fewer, down to one on the calling thread. The
+calling thread and up to `WorldOptions.MaxDegreeOfParallelism - 1` helper threads (the library's own, not the thread
+pool's) claim the chunks one at a time as they finish. Each chunk
 runs on its own copy of the job, so state accumulated in its fields is not merged back. Fewer than two chunks run on
 the calling thread. `ForEachBatchParallel` (an `IForEachBatch` job) cuts the same chunks and hands each the runs of
 consecutive rows it holds as spans, as `ForEachBatch` does on one thread: the form a parallel
@@ -411,9 +420,9 @@ var heal = new Heal();
 world.ForEachParallel<Health, Heal>(ref heal, Filters.Active);   // each row runs once, on one of the threads
 ```
 
-The last argument, `chunkSize`, sets the rows a thread takes at a time (the `n` of `schedule(dynamic, n)`, rounded up
-to 64; 0, the default, chooses from the row count): for a few hundred rows that cost microseconds each, which the
-default would leave in one chunk. It is what `[ForEach(Parallel = true, ChunkSize = n)]` passes
+The last argument, `chunkSize`, sets the rows a thread takes at a time (rounded up to 64; 0, the default, lets the
+world choose as above, from the measured cost). Set it only when you know better than the measurement, for example a
+pass that runs once. It is what `[ForEach(Parallel = true, ChunkSize = n)]` passes
 ([chunk size](/en/docs/guide/performance/threading#chunk-rows)).
 
 ```csharp
@@ -476,6 +485,277 @@ public ref struct BuryTheFallen
 - **Filter, do not branch.** Two systems that share a request type split it with a tag (`With<Saved>` /
   `Without<Saved>`), not with a test that skips rows in the batch: `VoxelServer` serves its load requests this way
   ([a chunk's life](/en/docs/samples/voxel-server#chunks)).
+
+### Reading other entities: `Lookup<T>` [#lookups]
+
+A method often needs a component of an entity other than the row's own: the target a unit chases, its leader, the
+account a request names. Taking the `World` and calling `TryGetEntity` works, but a method with a `World` parameter
+stays on one thread. A `Lookup<T>` parameter reads component `T` of any entity and nothing else, so the method may run
+in parallel.
+
+<Callout type="idea" title="Use it for">
+  Reads of entities other than the row's own: targets, leaders, parents, the holder of a key. Serial methods too: a
+  lookup is faster than `World.TryGetEntity` followed by `TryGet`.
+</Callout>
+
+<Callout type="warn" title="Skip it for">
+  The row's own components: take them as parameters. A component the same method writes: a lookup would read rows
+  before or after their write ([EECS059](/en/docs/guide/help/analyzer#eecs059)). Changing the other entity: record
+  what to change with [`Emit<T>`](/en/docs/guide/performance/threading#emit) and apply it after the pass.
+</Callout>
+
+| Member | Returns |
+| --- | --- |
+| `lookup[id]` | `ReadOnlyMaybe<T>`: the entity's `T`, or no value when it lacks it or is not alive |
+| `lookup.Read(id)` | `ref readonly T`; throws when the entity lacks it or is not alive |
+| `lookup.Has(id)` | whether the entity is alive and has `T` |
+| `lookup.TryFind(key, out entity)`, `Find(key)`, `Count(key)` | for an indexed `T` (`IIndexed<TKey>`, `IUniqueIndexed<TKey>`): an entity of a key, all of them, how many |
+
+A chaser reads its target's position:
+
+```csharp
+public record struct Quarry(EntityId Id) : IComponent;
+public record struct Heading(float X, float Y) : IComponent;
+
+[EcsSystem]
+public ref struct ChaseSystem
+{
+    [ForEach(Parallel = true)]
+    static void Chase(in Position position, in Quarry quarry, ref Heading heading, Lookup<Position> positions)
+    {
+        var at = positions[quarry.Id];                 // the quarry's position from before the pass // [!code highlight]
+        heading = at.HasValue ? new Heading(at.Value.X - position.X, at.Value.Y - position.Y) : default;
+    }
+}
+```
+
+A request finds an account by its unique key:
+
+```csharp
+public partial record struct Login([UniqueKey] int Number) : IComponent;
+
+public record struct Asks(int Number) : IComponent;
+public record struct Answer(EntityId Login) : IComponent;
+
+[EcsSystem]
+public ref struct MatchLogins
+{
+    [ForEach(Parallel = true)]
+    static void Match(in Asks asks, ref Answer answer, Lookup<Login> logins) =>
+        answer = new Answer(logins.TryFind(asks.Number, out var found) ? found : default);   // the index is built before the pass
+}
+```
+
+- **Every read sees the value from before the pass.** The system is scheduled as a reader of `T`, so no system that
+  writes `T` shares its stage, and the method itself may not write `T`. The pass makes no structural change, so ids
+  keep their rows.
+- **Key lookups build the index first.** A method that calls `TryFind`, `Find` or `Count` on its `Lookup<T>`
+  parameter gets `T`'s [value index](/en/docs/guide/data/indexes-and-relations) created and built before the pass.
+  Call them on the parameter itself: a helper of another type that makes the key lookup cannot prepare the index
+  ([EECS132](/en/docs/guide/help/analyzer#eecs132)).
+- **It is allowed in a parallel method**, where a `World` parameter is rejected
+  ([EECS010](/en/docs/guide/help/analyzer#eecs010)).
+- **What it costs:** one entity lookup per read (finding the row, then reading its column), a hash probe per key
+  lookup, no allocation. Lookups at random entities miss the cache once the tables outgrow it; for a read at an id
+  taken from an `in` component, the generated code prefetches the rows ahead. A method that reads through a `Lookup<T>`
+  runs row by row, unless it asks for `SimdMode.Require`
+  ([vector loops](/en/docs/guide/performance/vector-loops); decision [D75](/en/docs/decisions#d75-lookup)).
+
+`LookupBenchmark` chases 1,000 targets from 10,000 and 100,000 rows and finds accounts by a unique key, through a
+`Lookup<T>` in parallel and on one thread and through a `World` parameter:
+
+<BenchTable bench="LookupBenchmark" />
+
+### Lambda passes [#lambda-passes]
+
+A pass that belongs to one handler can be written where it runs, as a `static` lambda, without a name or a type of its
+own. It is the same pass as a `[ForEach]` method: the generator turns the call into the job such a method would get,
+vector loop included, so it is neither slower nor allocating.
+
+```csharp
+world.ForEach(static (ref Position p, in Velocity v) => { p.X += v.X; p.Y += v.Y; });
+world.ForEachParallel(static (ref Position p, in Velocity v) => { p.X += v.X; p.Y += v.Y; });   // several threads
+```
+
+The lambda reads nothing from the method around it. Values it needs are passed before it (up to four) and arrive as
+extra parameters, in order. Attributes on the lambda are its filters, and a change filter takes the tick to look back
+from as the first argument:
+
+```csharp
+float dt = 0.02f;
+world.ForEach(dt, static (ref Position p, in Velocity v, float dt) =>
+{
+    p.X += v.X * dt;
+    p.Y += v.Y * dt;
+});
+
+world.ForEach([Without<Frozen>] static (ref Position p) => p.X = 0);
+```
+
+```csharp
+var mark = world.ChangeTick;
+world.Update();
+world.ForEach(mark + 1, [Changed<Armor>] static (in Armor armor) => Console.WriteLine(armor.Value));
+```
+
+The parameters may be components (`ref` or `in`), singletons, `Reduce<T>`, `Mut<T>`, `Emit<T>`, `Scratch<T>`,
+`Lookup<T>`, `Entity` and a [`[View]`](/en/docs/guide/basics/systems#foreach-methods) struct; 1 to 9 components, or
+none with `[With<T>]`. `Maybe<T>`, spans and grid tiles need a `[ForEach]` method. A parallel lambda cannot take a
+`ref` singleton or change structure. Two lambda passes written as neighboring statements over the same rows may run as
+one walk on large tables; write them in order and let it.
+
+The same call over one list of a [dynamic buffer](/en/docs/guide/data/dynamic-buffers) is
+[`world.ParallelFor`](/en/docs/guide/performance/threading#parallel-for). The analyzer checks every lambda pass: a
+lambda that captures, is `async` or returns a value is an error ([EECS095](/en/docs/guide/help/analyzer#eecs095), with a
+code fix that passes captured values), a body that uses a `private` member the generated file cannot reach runs
+through a delegate, a call per row and no vector loop ([EECS096](/en/docs/guide/help/analyzer#eecs096); make it
+`internal`), and a body that stays scalar says why ([EECS097](/en/docs/guide/help/analyzer#eecs097)).
+
+## Advanced forms [#advanced]
+
+These forms exist for the cases the ones above do not cover. A normal game needs none of them.
+
+### `ForEachMasked`: your vector code over filtered rows [#masked]
+
+A `ForEachBatch` job gets runs of consecutive passing rows. When a filter tests the rows one by one (some entities of
+a table have `Burning`, some do not), the runs are short and a vector loop over them gains little. A job that
+implements `IForEachMasked<T1..Tn>` also takes a whole word of 64 rows with the passing ones as bits: bit `i` of
+`rows` is row `i` of every span. It computes what it likes and leaves the other rows as they were. This is what a
+`[ForEach]` method with a vector loop compiles to; write one only when you write the vector code yourself.
+
+```csharp
+public record struct Fuse(int Ticks) : IComponent;
+
+public struct BurnDown : IForEachMasked<Fuse>
+{
+    public static int WriteMask => 1;
+
+    // Every row of these spans passes.
+    public void Execute(EntitySpan entities, Span<Fuse> fuses)
+    {
+        for (int i = 0; i < fuses.Length; i++) fuses[i] = new Fuse(fuses[i].Ticks - 1);
+    }
+
+    // Only the rows whose bit is set pass.
+    public void Execute(EntitySpan entities, ulong rows, Span<Fuse> fuses)
+    {
+        for (; rows != 0; rows &= rows - 1)
+        {
+            int i = System.Numerics.BitOperations.TrailingZeroCount(rows);
+            fuses[i] = new Fuse(fuses[i].Ticks - 1);
+        }
+    }
+}
+```
+
+```csharp
+var burn = new BurnDown();
+world.ForEachMasked<Fuse, BurnDown>(ref burn);
+```
+
+The structure is frozen while the job runs, as for `ForEachBatch`, and `ForEachMaskedParallel` is the parallel form.
+
+### `ForEachCollected`: a budget of rows, each free to change anything [#collected]
+
+`world.ForEachCollected<T1..Tn, TJob>(ref job, maxRows, filter)` runs an `IForEachEntity` job on at most `maxRows`
+matches. It collects the ids first (the order `CollectIds` gives) and runs the job outside any walk, with copies of the
+components, so the job may make any structural change, saves and loads included. The components in `WriteMask` are
+written back to the entity's row afterwards. An entity destroyed, or changed so it no longer matches, by an earlier
+call is skipped, and the call returns how many ran. It is what `[ForEach(MaxRows = N)]` compiles to, so prefer that
+in a system.
+
+```csharp
+public struct Serve : IForEachEntity<Fuse>
+{
+    public static int WriteMask => 0;
+
+    public void Execute(Entity unit, ref Fuse fuse)
+    {
+        if (fuse.Ticks <= 0) unit.Destroy();
+    }
+}
+```
+
+```csharp
+var serve = new Serve();
+int served = world.ForEachCollected<Fuse, Serve>(ref serve, maxRows: 8);
+```
+
+It runs on the world's owner thread, does nothing for `maxRows <= 0`, refuses a sliced filter, and allocates nothing
+once warm.
+
+### `ForEachRuns`: components chosen at run time [#runs]
+
+Every form above names its component types in code. Code that learns them at run time (an editor, a script bridge, a
+network layer driven by data) uses `world.ForEachRuns(components, writes, ref job)`. `components` is a
+`ComponentSet`, `writes` the part of it the job changes, and the job implements `IForEachRun`: one call per run of
+consecutive rows of a table that all hold the components, described by a `ComponentRun`.
+
+```csharp
+public struct DriftRuns : IForEachRun
+{
+    public void Execute(in ComponentRun run)
+    {
+        var positions = run.Write<Position>();             // in writes: counted as written
+        var velocities = run.Read<Velocity>();             // ref readonly: not stamped
+        for (int i = 0; i < run.Count; i++)
+            positions[i] = new Position(positions[i].X + velocities[i].X, positions[i].Y + velocities[i].Y);
+    }
+}
+```
+
+```csharp
+var components = ComponentSet.Create().With<Position>().With<Velocity>();   // With(Type) too
+var writes = ComponentSet.Create().With<Position>();
+var drifting = new DriftRuns();
+world.ForEachRuns(components, writes, ref drifting);
+```
+
+`run.Count` is the rows of the run and `run.Entities` their ids; `Read<T>` and `Write<T>` give spans and throw
+`ArgumentException` for a component outside the sets. Tracked components in `writes` are stamped for the whole run
+when it is handed out. The structure is frozen while it walks, it runs on the calling thread only, and it allocates
+nothing for up to 64 components. It throws `ArgumentException` for an empty set, a singleton or a managed component,
+or a `writes` outside `components`.
+
+### Ordered tables: `RowClusters` and `SortRows` [#clusters]
+
+A table whose component declares an order (`[OrderBy]`, or one a [pair method](/en/docs/guide/basics/systems) asks
+for) keeps its rows sorted by that key, so rows close in the key are close in memory. This section is the low level
+view of it: the sorted rows are cut into clusters of `Size` rows (8, or 4 on ARM64), each with a bounding box.
+
+```csharp
+public partial record struct Spot([OrderBy(nameof(Spot.X), nameof(Spot.Y))] float X, float Y) : IComponent;
+```
+
+```csharp
+world.SortRows<Spot>();                                   // sort now instead of at the next update
+var pairs = new ClusterPair[256];
+foreach (var clusters in world.Clusters<Spot>())          // one per ordered table
+{
+    int found = clusters.Pairs(cutoff: 5f, pairs);        // may be more than the span holds
+    var spots = clusters.Read<Spot>();
+    Console.WriteLine($"{clusters.Count} clusters of {clusters.Size} rows, {found} near pairs, {spots.Length} rows");
+}
+```
+
+| Member | Meaning |
+| --- | --- |
+| `Size`, `Count` | rows per cluster, number of clusters |
+| `Start(c)`, `End(c)` | the rows of cluster `c` |
+| `Min(axis)`, `Max(axis)` | the boxes of the clusters on axis 0 to `Axes - 1` |
+| `Read<T>()`, `Ids`, `clusters[row]`, `Has(row)`, `AllHave` | the table's values, ids and entities |
+| `Pairs(cutoff, into)`, `Pairs(other, cutoff, into)` | the `ClusterPair`s whose boxes come within `cutoff` on every axis |
+| `SortedRows`, `RowCount` | rows the clusters cover, and all rows |
+| `Margin`, `Version` | how far a row may move before its box widens, and a number that changes at each sort |
+
+Rows added since the last sort sit at the end, past `SortedRows`, in no cluster, and a row removed during a pass is a
+tombstone with a negative id index, so check `Has(row)` and search the unsorted tail too. The view is valid until the
+next structural change. A batch method reads its own table's clusters with `entities.Clusters`, and
+`entities.FirstRow` is the row of its first element. `world.Clusters<T>()` is empty when nothing is ordered by `T`.
+
+`world.SortRows<T>()` moves rows, so refs, row numbers and marked rows you held end (it is a structural change); it
+throws during a pass, and does nothing when no table is ordered by `T`. Most code never calls it: an ordered table is
+sorted at the start of updates on its own.
 
 ## Full example [#full-example]
 
@@ -643,6 +923,25 @@ Against Friflo.Engine.ECS on the same world: one component, two components scala
 
 ## What it costs [#what-it-costs]
 
+M is the number of matching tables, S the rows visited.
+
+| Operation | Complexity | Allocates |
+| --- | --- | --- |
+| `Query`, `Read`, `ForEach`, `[ForEach]`, lambda pass | O(M + S) | No |
+| `ForEachMasked` | O(M + S / 64 + runs + partly passing words) | No |
+| `ForEachParallel` and the other parallel forms | O(M + S), shared by the threads | No |
+| `entity.Run`, `[EntityMethod]` | O(1), plus O(1) per component the filter names | No |
+| `Count` | O(M), plus S / 64 for tables whose rows differ | No |
+| `Any` | O(M + S / 64) at worst, stops at the first match | No |
+| `DestroyAll` | O(M + S) | No |
+| `CollectIds` | O(M), plus the rows read until the span is full | No |
+| `ForEachCollected` | as `CollectIds`, plus one job call per row | No, once warm |
+| `ForEachRuns` | O(M + runs), plus S / 64 for tables whose rows differ | No, up to 64 components |
+| `world.Clusters<T>()` | O(1), O(tables) to walk | No |
+| `clusters.Pairs(cutoff, into)` | O(B log B + pairs), B clusters | No, after warm-up |
+| `SortRows` | O(N × (key bytes + columns)) when rows move, else O(N) | No, after warm-up |
+| `Lookup<T>` read | O(1); a hash probe per key lookup | No |
+
 - **The first use of a query shape** (components plus filter) visits every table once to build its cache entry.
   Tables created later join the entries they match.
 - **Every later call** finds the entry through a small per-signature memo, or one hash probe past it, then walks
@@ -671,8 +970,22 @@ Against Friflo.Engine.ECS on the same world: one component, two components scala
 | Treating `false` from `Run` as "dead" | It also means a missing component or a filter that failed | Code review: test `IsAlive` |
 | `QueryFilter.Create()…` built at every `Run` or query call | The filter is rebuilt and looked up at every call | Code review: a `static readonly` field |
 | `entity.Run` inside a parallel `[ForEach]` method | Its job may change structure from several threads | [EECS010](/en/docs/guide/help/analyzer#eecs010) |
+| A lambda pass that captures a local or a field | Compile error: a lambda pass is `static`; pass the value before the lambda | [EECS095](/en/docs/guide/help/analyzer#eecs095) |
+| A lambda pass using a `private` member | It runs through a delegate, a call per row | [EECS096](/en/docs/guide/help/analyzer#eecs096) |
+| Keeping a `RowClusters`, a row number or a ref across a structural change or `SortRows` | It points at other rows | Code review |
 | A struct job written by hand only to be handed to `entity.Run` | Code the generator writes, kept in sync by hand | [EECS080](/en/docs/guide/help/analyzer#eecs080) (with a code fix): an `[EntityMethod]` method |
 | An `[EntityMethod]` method that is an instance method, also has `[ForEach]`, or takes a span, an `EntitySpan`, a `Reduce<T>` or a `Scratch<T>` | Compile error: one entity has no pass | [EECS081](/en/docs/guide/help/analyzer#eecs081) |
+
+## Best practices [#best-practices]
+
+- Write per-tick logic as `[ForEach]` methods, as the [battle server example](/en/docs/example) does; keep query loops
+  for code outside systems.
+- Keep every filter in a `static readonly` field.
+- Read with `Read`, `in` or `WriteMask => 0`, so change tracking sees only real writes.
+- Test a rare state with a tag and a filter, not with an `if` inside the loop.
+- Serve requests in batches with a budget (`[ForEach(MaxRows = N)]`, or `CollectIds`), as the
+  [voxel server](/en/docs/samples/voxel-server#chunks) does.
+- Reach another entity through `Lookup<T>`, so the method stays free to run in parallel.
 
 ## Related [#related]
 
