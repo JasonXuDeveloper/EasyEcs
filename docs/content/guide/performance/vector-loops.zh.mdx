@@ -1,33 +1,51 @@
 ---
 title: 向量循环（SIMD）
 seoTitle: "C# ECS 的 SIMD：[ForEach] 生成的向量循环"
-description: "按一行写 [ForEach] 方法，生成器写出它的 SIMD 循环：哪些方法符合条件、SimdMode、FloatMode，以及生成的代码长什么样。"
+description: "按一行写 [ForEach] 方法，生成器写出它的 SIMD 循环：哪些方法符合条件、怎么确认、SimdMode、FloatMode，以及代价。"
 icon: Zap
 ---
 
-`[ForEach]` 方法照常按一行来写；组件都是普通数值时，生成器还会顺手写出它的 SIMD 循环：方法体变成在每段匹配行上跑的向量循环，
-一条指令处理一个向量装得下的行数：CPU 支持 AVX-512 时先跑 `Vector512<T>` 循环（16 个 float），剩下的行再跑
-`System.Numerics.Vector<T>` 循环（x64 上用 AVX2 是 8 个 float，Arm 上 4 个）。Unity 的
-Burst 和 ISPC 也是这样做的：方法就是一条通道（lane）的内核。.NET 的 JIT 自己不会把循环向量化，没有这一步的话，逐行方法就一次只算一行
-（[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)）。不用开启什么：`[ForEach(SimdMode = SimdMode.Require)]`
-让失去向量循环的方法构建失败，`SimdMode.Off` 让方法保持标量。
+CPU 可以用一条算术指令同时处理几个数：AVX2 一次 8 个 float，AVX-512 一次 16 个，ARM64 一次 4 个。这叫 SIMD（单指令多数据），
+按这种方式工作的循环就是**向量循环**。手写它要用到向量类型、加载、掩码，还要为剩下的行再写一个循环。在 EasyEcs 里，你照常写一个处理
+**一行**的 [`[ForEach]` 方法](/zh/docs/guide/basics/systems#foreach-methods)，源生成器替你写出向量循环，不用开启任何东西。
+
+```text
+一次一行                              向量循环，一条指令 8 个 float
+
+heat[0] -= 1                         heat[0..7]   -= 1     一条指令
+heat[1] -= 1                         heat[8..15]  -= 1     一条指令
+  ...                                  ...
+heat[7] -= 1                         剩下的行（不足 8 行）：逐行运行你的方法
+```
+
+向量寄存器里的 8 个位置，每一个叫一条**通道**（lane）。生成的循环在每条通道上运行你的方法，Unity 的 Burst 和 ISPC 也是这样做的。
+.NET 的 JIT 不会替你把循环这样改写（[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)）。
 
 先读：[系统与 `[ForEach]`](/zh/docs/guide/basics/systems#foreach-methods)。
 
 ## 什么时候用 [#when-to-use-it]
 
 <Callout type="idea" title="适合">
-  大量行上的热点逐行算术：移动、热量、衰减、计时器、钳制、计数器。按下面的形状写好一行的方法，循环自然就有了。
+  大量行上的算术：移动、热量、持续伤害、计时器、钳制、计数器。按一行写方法，组件只放普通数值，循环自然就有了。
 </Callout>
 
 <Callout type="warn" title="不适合">
-  不是数值算术的活：查找、函数调用、缓冲、结构变更。这些方法照旧逐行跑，本来就该这样。规则覆盖不到的数据（混合的 lane 类型、查找表、
-  字段多到方法用不完的组件），手写一个用 `Vector128<T>` 或 `Vector<T>` 的[批处理方法](/zh/docs/guide/basics/systems#batch-methods)。
+  不是数值算术的活：大部分对象调用、字符串、每行一份的工作内存。这些方法逐行运行，结果正确，而且往往就该这样。只有几十行的表也没有多少可省。
 </Callout>
+
+| 想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 大量行上的逐行算术 | 普通的 `[ForEach]` 方法 | 手写 SIMD 循环更长，只有一种宽度，也没有任何检查（[EECS103](/zh/docs/guide/help/analyzer#eecs103)） |
+| 哪次改动让循环消失时得到通知 | `[ForEach(SimdMode = SimdMode.Require)]` | 默认值会退回逐行运行，构建照样通过 |
+| 方法必须逐行运行 | `[ForEach(SimdMode = SimdMode.Off)]` | 默认值能用向量循环就用 |
+| 最后几位可以不同，换速度 | `[ForEach(FloatMode = FloatMode.Fast)]` | 默认值和方法逐位一致 |
+| 按一行写的方法表达不了的 shuffle 或筛选 | 用 `Vector256<T>` 和 [`Lanes`](#names-in-generated-code) 写[批处理方法](/zh/docs/guide/basics/systems#batch-methods) | 生成器只翻译按一行写的方法体 |
+| 用网格里相邻格子计算 | [格子方法](/zh/docs/guide/performance/grids) | 遍历实体的 `[ForEach]` 读不到邻居 |
+| 同样的工作分到多个核心 | `[ForEach(Parallel = true)]` | [线程](/zh/docs/guide/performance/threading)和向量循环可以叠加，谁也替代不了谁 |
 
 ## 怎么用 [#how-to-use-it]
 
-下面的方法符合条件。第二个标签页是生成器为它写的 job（取自系统的 `CoolingSystem.….System.g.cs`，只保留循环，去掉了 `global::` 前缀）：
+### 按一行写方法 [#write-the-method]
 
 ```csharp tab="你写的"
 public struct Heat : IComponent { public float Value; }
@@ -47,59 +65,36 @@ public ref struct CoolingSystem
 }
 ```
 
-```csharp tab="生成器写的" doccheck=skip
-// 生成的代码：在每段匹配行上跑的 IForEachBatch job。别照抄：它通过 [UnsafeAccessor]（Cool_0）调用你的私有方法，
-// 还用 Unsafe.As 重新解释列。这里只保留 Vector<T> 循环：CPU 支持 AVX-512 时，同样的 Vector512 循环先跑。
-public void Execute(EntitySpan entities, Span<Heat> c1, Span<Speed> c2)
+```csharp tab="循环做的事" doccheck=skip
+// 用 Vector<float> 写的示意，不是生成代码的原文。真正的循环先跑 512 位，再跑更窄的向量。
+var pull = new Vector<float>(pullValue);                  // 单例和常量：每段行只读一次
+for (; i + Vector<float>.Count <= rows; i += Vector<float>.Count)
 {
-    ref Heat r1 = ref MemoryMarshal.GetReference(c1);
-    ref Speed r2 = ref MemoryMarshal.GetReference(c2);
-    nint rows = c1.Length;
-    ref float e1 = ref Unsafe.As<Heat, float>(ref r1);            // 把列当 float 看
-    ref float e2 = ref Unsafe.As<Speed, float>(ref r2);
-    nint i = 0;
-    if (Vector.IsHardwareAccelerated && rows - i >= Vector<float>.Count)
-    {
-        // 1. 统一值，每段行广播一次：单例和常量
-        var __u0 = new Vector<float>(s2.Value);                   // pull.Value
-        var __u1 = new Vector<float>(10f);
-        var __u2 = new Vector<float>(-10f);
-        var __u4 = new Vector<float>(100f);
-        var __u5 = new Vector<float>(0.125f);
-        for (nint last = rows - Vector<float>.Count; i <= last; i += Vector<float>.Count)
-        {
-            // 2. 加载：从循环读或存的每一列读一个向量的行
-            var __c1 = Vector.LoadUnsafe(ref e1, (nuint)i);           // heat
-            var __c2 = Vector.LoadUnsafe(ref e2, (nuint)i);           // speed
-            // 3. 方法体，逐通道执行，顺序和你写的一样
-            __c2 = Vector.Max(Vector.Min((__c2 - (__c1 * __u0)), __u1), __u2);
-            // 4. if / else：一个掩码，每个分支一次选择
-            var __m3 = Vector.GreaterThan<float>(__c1, __u4);
-            __c1 = Vector.ConditionalSelect<float>(__m3, __u4, __c1);
-            __c1 = Vector.ConditionalSelect<float>(~__m3, (__c1 + (__c2 * __u5)), __c1);
-            // 5. 存储：写回列
-            Vector.StoreUnsafe(__c1, ref e1, (nuint)i);
-            Vector.StoreUnsafe(__c2, ref e2, (nuint)i);
-        }
-    }
-    // 6. 尾部：最后一个完整向量之后剩下的行，直接调用你的方法
-    for (; i < rows; i++)
-        __ForEach.Cool_0(default, ref Unsafe.Add(ref r1, i), ref Unsafe.Add(ref r2, i), in s2);
+    var heat = Vector.LoadUnsafe(ref heats, i);           // 加载：从每一列读一个向量的行
+    var speed = Vector.LoadUnsafe(ref speeds, i);
+    speed = Vector.Max(Vector.Min(speed - heat * pull, ten), minusTen);
+    var hot = Vector.GreaterThan(heat, hundred);          // if / else：先得掩码，再做选择
+    heat = Vector.ConditionalSelect(hot, hundred, heat + speed * eighth);
+    Vector.StoreUnsafe(heat, ref heats, i);               // 写回各列
+    Vector.StoreUnsafe(speed, ref speeds, i);
 }
+for (; i < rows; i++)
+    Cool(ref heats[i], ref speeds[i], in pullSingleton);  // 剩下的行：直接调用你的方法
 ```
 
+方法会发生四件事：
+
 - **统一值**（单例、常量、`static readonly` 字段）每段行只读一次，复制到每条通道。
-- **加载和存储** 每次在列和寄存器之间搬一个 `Vector<float>` 的行。
-- **`if` / `else` 和 `?:`** 变成比较掩码，每个分支一次 `ConditionalSelect`：每条通道两边都算，掩码留下条件选中的那一边。条件下的
-  `return` 让对应的通道在方法剩下的部分不再生效。
-- **尾部** 对最后一个完整向量之后的行、以及硬件没有向量单元时的所有行，直接调用方法本身，所以结果从不取决于通道数。
+- **加载和存储**每次在列和寄存器之间搬一个向量的行。循环只写不读的列不加载。
+- **`if` / `else` 和 `?:`** 变成比较掩码：每条通道两边都算，由掩码挑一边。条件下的 `return` 让对应通道在方法剩下的部分不再生效。
+- **剩下的行**（最后一个完整向量之后的行，以及没有向量单元的硬件上的所有行）运行方法本身，所以结果从不取决于通道数。
 
-**多字段的组件。** 有 2 到 4 个同一种 lane 类型字段的组件（`Position { X, Y, Z }`）会被拆成每个字段一个向量：解交错加载一次读出这一列的
-`Vector<float>.Count` 行，得到 X 的各条通道、Y 的各条通道和 Z 的各条通道，交错存储再把它们放回去。两者都由生成器调用 `EasyEcs.Interleaved`
-完成：256 位用 AVX2 的 shuffle 和 blend，512 位用双源 permute，适用于 4 字节和 8 字节的通道。CPU 两者都没有时（Arm、较老的 x64），
-`Interleaved.IsAccelerated` 为 false，每一行都直接调用方法本身，结果相同。
+### 多字段的组件 [#several-fields]
 
-```csharp tab="你写的"
+组件把自己的字段挨着放（`X, Y, Z, X, Y, Z, ...`），而向量寄存器需要所有的 `X` 在一起，所以循环在加载时**解交错**（`X` 一个向量，
+`Y` 一个，`Z` 一个），存储时再交错回去。方法照常写：
+
+```csharp
 public struct Position3 : IComponent { public float X, Y, Z; }
 public struct Velocity3 : IComponent { public float X, Y, Z; }
 public record struct Gravity(float Pull) : ISingletonComponent;
@@ -111,7 +106,7 @@ public ref struct FallSystem
     static void Fall(ref Position3 position, ref Velocity3 velocity, in Gravity gravity)
     {
         velocity.Y -= gravity.Pull;
-        if (position.Y < 0f) velocity.Y = 0f;   // 落地：作用在 Y 各条通道上的掩码
+        if (position.Y < 0f) velocity.Y = 0f;   // 落地：作用在 Y 各通道上的掩码
         position.X += velocity.X;
         position.Y += velocity.Y;
         position.Z += velocity.Z;
@@ -119,64 +114,91 @@ public ref struct FallSystem
 }
 ```
 
-```csharp tab="生成器写的" doccheck=skip
-// 生成的代码（FallSystem.….System.g.cs，有删减，去掉了 global::）。不要照抄：Interleaved 是生成器的辅助类，
-// Fall_0 是指向你的私有方法的 [UnsafeAccessor]。
-ref float e1 = ref Unsafe.As<Position3, float>(ref r1);   // 把列看成一串 float：X, Y, Z, X, Y, Z, ...
-ref float e2 = ref Unsafe.As<Velocity3, float>(ref r2);
-nint i = 0;
-if (Vector.IsHardwareAccelerated && Interleaved.IsAccelerated && rows - i >= Vector<float>.Count)
-{
-    var __u0 = new Vector<float>(s2.Pull);   // 单例，每段行广播一次
-    var __u2 = new Vector<float>(0f);
-    for (nint last = rows - Vector<float>.Count; i <= last; i += Vector<float>.Count)
-    {
-        // 1. 解交错加载：Count 行的 X、Y、Z 变成每个组件三个向量
-        Interleaved.Load3(ref e1, (nuint)i, out Vector<float> __c1_0, out Vector<float> __c1_1, out Vector<float> __c1_2);
-        Interleaved.Load3(ref e2, (nuint)i, out Vector<float> __c2_0, out Vector<float> __c2_1, out Vector<float> __c2_2);
-        // 2. 方法体，每个字段一个向量
-        __c2_1 = (__c2_1 - __u0);
-        var __m1 = Vector.LessThan<float>(__c1_1, __u2);
-        __c2_1 = Vector.ConditionalSelect<float>(__m1, __u2, __c2_1);
-        __c1_0 = (__c1_0 + __c2_0);
-        __c1_1 = (__c1_1 + __c2_1);
-        __c1_2 = (__c1_2 + __c2_2);
-        // 3. 交错存储：各字段放回到行里
-        Interleaved.Store3(__c1_0, __c1_1, __c1_2, ref e1, (nuint)i);
-        Interleaved.Store3(__c2_0, __c2_1, __c2_2, ref e2, (nuint)i);
-    }
-}
-for (; i < rows; i++)   // 4. 尾部，以及没有 shuffle 指令时的每一行：方法本身
-    __ForEach.Fall_0(default, ref Unsafe.Add(ref r1, i), ref Unsafe.Add(ref r2, i), in s2);
+字段大小相同、数量为 2 到 4 个（以及 `Vector2`、`Vector3`、`Vector4`）时都可以：ARM64 用 NEON，x64 用 AVX2 或 AVX-512。在不支持
+AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果相同。
+
+字段更多、或者不全是数值的组件是*宽*组件。方法只用到它少数几个 4 字节或 8 字节字段、并且工作量足以抵掉收集字段的开销时，仍然有向量循环。
+否则 EECS055 会指出该把哪些字段拆成单独的组件。
+
+### 方法能用什么 [#what-a-method-may-use]
+
+方法是 `static` 的、没有返回值，参数和方法体都在下面的范围内，就符合条件。
+
+| 参数 | 在向量循环里 |
+| --- | --- |
+| `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举 | 可以 |
+| 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
+| `in` 的单例，以及调用方传入的值 | 可以 |
+| 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。它要用字段，不能是位置参数 `record struct` 的属性；浮点求和需要 `FloatMode.Fast` |
+| [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | `[Sum]`、`[Min]`、`[Max]` 字段可以。`[Product]`、`[All]`、`[Any]` 逐行运行；浮点求和需要 `FloatMode.Fast` |
+| `Entity` | 可以，用于下面的结构变更和记录 |
+| `Emit<T>` | 可以：通过条件的行按行顺序收集记录 |
+| `in EntityRandom`，为本行实体抽随机数 | 可以，向量宽度 256 位及以上 |
+| [`Lookup<T>`](/zh/docs/guide/basics/queries) | 只有 `SimdMode.Require` 时可以，这时收集别的实体的字段。默认逐行运行：目标分散在很多表里时反而可能更快 |
+| `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部遍历缓冲元素的循环仍可能向量化 |
+
+**结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
+遍历结束时批量应用。条件是：方法没有接收它要改的组件，每行设的值相同，并且一个方法里只有一处这样的变更。两处变更就写两个方法。
+
+**方法体**可以使用：
+
+- 局部变量、`=`、复合赋值、`++` / `--`；
+- `+ - * /`、整数的 `%`、`& | ^ ~`、移位、比较、`&&`、`||`、`!`；
+- `?:`、`if` / `else`、`switch`、`return`；
+- 数值类型之间的转换；
+- 向量类型（`Vector2`、`Vector3`、`Vector4`）的运算符；
+- `Math` / `MathF` 函数，例如 `Min`、`Max`、`Abs`、`Clamp`、`Sqrt`、`Floor`、`Ceiling`、`Round`、`Truncate`、`CopySign`、
+  `FusedMultiplyAdd`、`Lerp`；
+- 你自己的静态辅助方法和属性，只要源码在本解决方案里，并且不是虚的或递归的。生成器会内联它们，所以辅助方法的代价和直接写在原处一样。
+
+没有精确向量形式的函数（`Sin`、`Exp`、`Atan2`、指数是变量的 `Pow` 等），在方法体其余部分的向量运算足够多时，于循环里逐通道调用；否则方法
+保持逐行运行（见 [`FloatMode`](#float-mode)）。
+
+循环表达不了的调用，如果在某个条件之下，就是**冷分支**：有通道走进它的那个向量由方法本身运行。改变结构的方法不能有冷分支。
+
+**通道大小。** 同一大小和两倍大小的通道可以混用（`short` 配 `int`，`int` 配 `long`）。`byte` 配 `float` 相差四倍，把 `byte` 加宽到
+`short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。
+
+方法用到的字段里**混着一个 `bool`** 会让它保持标量：把标志放进单独的组件，或者用标签。
+
+### 结果不会变 [#same-results]
+
+每条通道按同样的顺序执行和标量方法相同的 IEEE 运算：不重排结合顺序，也不加入你没写的融合乘加（`Vector.Min` / `Max` 对 NaN 和 −0
+的处理与 `Math.Min` / `Max` 一致）。窄通道只在结果与 C# 算出的 `int` 结果相同时才接受一个运算。变更 tick 以及系统声明的读写都和方法一致。
+只有 `FloatMode.Fast` 会改变结果（[D90](/zh/docs/decisions#d90-vector-loops-reach)）。
+
+### 确认方法得到了循环 [#check-the-loop]
+
+三种办法，从最快的说起：
+
+1. **IDE。** [EECS055](/zh/docs/guide/help/analyzer#eecs055) 标出保持逐行的方法，并说出第一个原因，和 Burst 的 Inspector 一样。
+2. **`world.DescribeSchedule()`** 列出每个系统每个方法的循环（`SystemInfo.Loops`）：
+
+```text
+      loop Fall: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector
+      loop Die: vector (Vector512 or Vector<int>), masked words vector, SetDefault Dead after the pass, on the rows it marks, last rows through a copy
+      loop TakesMut: scalar (it takes a Mut<Heat>)
 ```
 
-下面这些条件都满足时，方法才会得到向量循环；否则它照旧逐行运行，和以前完全一样：
+   `scalar (...)` 表示逐行运行，括号里是原因；`vector (...)` 给出用到的向量类型；`masked words vector` 表示只有部分行参与的段（例如按
+   组件是否存在过滤）也走向量。
+3. **生成的代码。** 循环在项目生成源码里的系统文件 `….System.g.cs` 中（开启 `<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>`
+   后写到 `obj/` 下）。想看 JIT 把它编成了什么，在 EasyEcs 仓库里运行 `tools/perf/jitdisasm.sh <project> 'EasyEcs.World:Masked'`：它用
+   Release 构建项目，带上 `DOTNET_JitDisasm` 运行，打印每个向量方法优化后的代码。程序只跑某方法几次时加 `FULLOPTS=1`。好的循环体里是
+   向量指令，没有 `call`。
 
-- **方法：** `static`、逐实体（单线程或 `Parallel` 都行）、没有返回值；没有 `Entity`、`World`、`Mut<T>`、span、`Scratch<T>`、
-  `Lookup<T>`、`Emit<T>` 或 `Tile` 参数，也没有按 `ref` 传的值。组件的 `Maybe<T>` / `ReadOnlyMaybe<T>` 是有这个组件的行组成的通道掩码（单线程时）。
-- **汇总：** [`Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 每条通道一个累加器，循环结束后按通道顺序合进这段行的部分结果。条件是 `T`
-  的每个字段都是方法那么大的通道，并且按求和、`Min` 或 `Max` 合并：用 `[Sum]` / `[Min]` / `[Max]` 声明，或者手写的 `T.Combine`
-  把它设成两边该字段的和、`Min` 或 `Max`。浮点求和要 `FloatMode.Fast`（[见下](#float-mode)）。
-  标了 `[Product]`、`[All]` 或 `[Any]` 的字段让方法逐行运行，EECS055 会指出是哪个字段。
-- **组件：** 1 到 4 个同样大小的通道：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short` 或 `ushort` 的字段
-  （或自动属性），或由它们组成的结构体（`Vector2`、`Vector3`、`Vector4`，System.Numerics 和 Godot 的都行），只在一处声明。`ref` 和 `in`
-  都可以；可以给整个组件赋值（`p = new Position(p.Value + v.Value * dt)`、`p = p with { ... }`）。在 AVX-512 上，更宽的组件（最多 16 个字，
-  其他字段可以是任何普通类型）在方法只用它的 4 字节字段、并且收集这些字段的置换比工作量便宜时，也符合条件。
-- **统一值：** 单例、常量和 `static readonly` 字段。
-- **方法体：** 局部变量、`=`、复合赋值、`++` / `--`、`+ - *`、浮点的 `/`、`& | ^ ~`、移位、比较、`&& || !`、`?:`、`if` / `else`、`return`、
-  通道类型之间的转换、向量类型的运算符，以及有精确向量对应的 `Math` / `MathF` 函数（`Min`、`Max`、`Abs`、`Clamp`、`Sqrt`、`Floor`、`Ceiling`、
-  `Round`、`Truncate`、`CopySign`、`FusedMultiplyAdd`、`Lerp`）；`FloatMode.Fast` 下还有 `Sin`、`Cos`、`Exp`、`Log`、`Log2` 和 `Hypot`。
-  在循环能计算的条件下、循环表达不了的调用是冷分支：有通道走进它的向量由方法本身运行。
-
-**结果逐位相同。** 每条通道按同样的顺序执行和标量代码相同的 IEEE 运算：不重排结合顺序，方法没写的融合乘加也不会加（`Vector.Min` /
-`Max` 对 NaN 和 −0 的处理与 `Math.Min` / `Max` 一致）。窄通道只在证明结果就是 C# 算出的 `int` 结果时才接受一个运算。变更 tick 和系统的读写集合都和逐行方法相同。
-只有 `FloatMode.Fast` 会改变结果（[D90](/zh/docs/decisions#d90-vector-loops-reach)）。
+Native AOT 按固定的指令集编译，默认不含 AVX-512，因此发布时加上 `<IlcInstructionSet>native</IlcInstructionSet>` 或 `x86-64-v4`
+这样的级别（[Native AOT](/zh/docs/faq#native-aot)）。
 
 ### `SimdMode` [#simd-mode]
 
-不符合条件的方法保持标量循环：结果是对的，只是慢，[EECS055](/zh/docs/guide/help/analyzer#eecs055)（IDE 里的建议）会像 Burst 的
-Inspector 一样说出第一个原因：`bool` 字段、组件对它上面的工作来说太宽（并列出该拆出的字段）、`Vector3.Dot` 这种标量代码没有固定顺序的向量求和、
-条件之外的调用。速度取决于向量循环的方法用 `SimdMode = SimdMode.Require` 写明，之后哪次改动让它失去循环，构建就会失败（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。
+| 值 | 含义 |
+| --- | --- |
+| `Auto`（默认） | 符合条件就用向量循环，否则逐行 |
+| `Require` | 必须有向量循环，否则构建失败（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。同时开启 `Lookup<T>` 的收集 |
+| `Off` | 总是逐行 |
+
+不符合条件的方法结果照样正确，只是慢。速度依赖向量循环的地方，写上 `SimdMode = SimdMode.Require`。
 
 ```csharp tab="保持标量" doccheck=expect-EECS055
 public record struct Motion(System.Numerics.Vector3 Value) : IComponent;
@@ -198,7 +220,7 @@ public struct Speed : IComponent { public float Value; }
 [EcsSystem]
 public ref struct MeasureSpeed
 {
-    [ForEach]   // 把求和写出来：顺序就是方法的顺序，每条通道都按它计算
+    [ForEach]   // 把求和写出来：顺序就是方法的顺序，每条通道都一样
     static void Measure(ref Speed speed, in Motion motion)
     {
         var v = motion.Value;
@@ -209,10 +231,12 @@ public ref struct MeasureSpeed
 
 ### 浮点结果：`FloatMode` [#float-mode]
 
-默认（`FloatMode.Exact`）下，向量循环在每台机器上都给出和方法逐位相同的结果。这时有两样它保持标量：`Sin`、`Cos`、`Exp`、`Log`、`Log2`
-和 `Hypot`，它们的向量形式是近似；以及累加进 [`Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 的浮点总和，向量循环会按 lane 各自相加，
-顺序不同。`[ForEach(FloatMode = FloatMode.Fast)]` 两样都接受：.NET 的向量近似（和标量函数相差 1 到 2 ulp），以及按 lane 舍入的浮点总和，
-所以结果可能和标量方法不同，不同机器之间也可能不同（同 Burst 的 `FloatMode.Fast`）。整数总和以及任何 lane 类型的 `Min` / `Max` 怎样都精确。
+| 值 | `Sin`、`Cos`、`Exp`、`Log`、`Log2`、`Hypot` | 浮点求和（`Reduce<T>`、单例总和、遍历缓冲的循环） |
+| --- | --- | --- |
+| `Exact`（默认） | 逐位一致：方法体其余部分足够重时逐通道调用，否则方法保持标量 | 方法保持标量 |
+| `Fast` | 用 .NET 的向量近似，与标量函数相差 1 到 2 ulp | 每条通道各加各的，舍入不同 |
+
+`Fast` 的结果可能和方法不同，也可能和另一台机器不同，和 Burst 的 `FloatMode.Fast` 一样。整数求和，以及任何通道类型的 `Min` / `Max`，两种模式下都精确。
 
 ```csharp tab="Exact" doccheck=expect-EECS055
 public record struct Clock(float Time) : ISingletonComponent;
@@ -220,7 +244,7 @@ public record struct Clock(float Time) : ISingletonComponent;
 [EcsSystem]
 public ref struct SteeringSystem
 {
-    [ForEach]   // EECS055：MathF.Cos 的向量形式不是逐位精确的
+    [ForEach]   // EECS055：MathF.Cos 没有逐位一致的向量形式，方法体又太轻，逐通道调用不划算
     static void Steer(ref Velocity velocity, in Position position, in Clock clock)
     {
         velocity.X = MathF.Cos(clock.Time + position.X);
@@ -244,25 +268,172 @@ public ref struct SteeringSystem
 }
 ```
 
-要回放、帧同步对端要比较、测试要逐位检查的状态保持 `Exact`；最后几位没人比较的效果（转向噪声、粒子、视觉上的衰减）用 `Fast`。
+回放、帧同步对端要比较、测试要逐位检查的状态保持 `Exact`；没人比较最后几位的效果（转向噪声、粒子、视觉衰减）用 `Fast`。
 
-`world.DescribeSchedule()` 列出系统每个方法得到的循环，每个方法一行（`SystemInfo.Loops`）：
+### 生成代码里的名字 [#names-in-generated-code]
 
-```text
-      loop Move: vector (lane kernel: Vector512, Vector256, Vector128), flat, masked words vector
-      loop Steer: vector (Vector512 only), wide component (permutes), masked words scalar
-      loop Spawn: scalar (it takes the Entity)
+在生成文件或性能分析里可能看到这些名字。`ILane`、`Lane128`、`Lane256`、`Lane512`、`LaneKernel`（在三种宽度上只写一次的向量循环）和
+`LaneMath`（通道上的整数除法和少数数学函数）供生成代码使用，你的方法永远不需要调用。
+
+`Lanes` 是你自己可以在批处理方法里调用的：**流压缩**，也就是 GPU 程序在向量比较之后做的那一步。`Lanes.Compact(source, mask, destination)`
+把 `mask` 里置位的元素紧挨着写出来并返回个数；`Lanes.Selection(mask, first, destination)` 写出置位对应的行号。两者都不分配，一次最多处理
+64 个元素，机器有压缩指令时就用它。
+
+```csharp
+public struct Health : IComponent { public int Value; }
+public struct Picked : ISingletonComponent { public EntityId[] Ids; public int Count; }
+
+[EcsSystem]
+public ref struct PickWounded
+{
+    [ForEach]
+    static void Pick(EntitySpan entities, ReadOnlySpan<Health> health, ref Picked picked)
+    {
+        var values = System.Runtime.InteropServices.MemoryMarshal.Cast<Health, int>(health);
+        var limit = System.Runtime.Intrinsics.Vector256.Create(50);
+        int i = 0;
+        for (; i + 8 <= values.Length; i += 8)
+        {
+            // 生命值低于上限的通道各占一位
+            var below = System.Runtime.Intrinsics.Vector256.LessThan(System.Runtime.Intrinsics.Vector256.Create(values.Slice(i, 8)), limit);
+            ulong mask = System.Runtime.Intrinsics.Vector256.ExtractMostSignificantBits(below);
+            picked.Count += Lanes.Compact(entities.Ids.Slice(i, 8), mask, picked.Ids.AsSpan(picked.Count));
+        }
+        for (; i < values.Length; i++)
+            if (values[i] < 50) picked.Ids[picked.Count++] = entities.Ids[i];
+    }
+}
 ```
 
-系统的生成文件（`<System>.….System.g.cs`，在项目的生成源码下；开启 `<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>`
-后在 `obj/` 下）里就是循环本身。想看 JIT 把它编成了什么，`tools/perf/jitdisasm.sh <project> 'EasyEcs.World:Masked'` 会用 Release 构建项目、
-带上 `DOTNET_JitDisasm` 运行，打印每个单线程向量方法优化后的代码（job 的 `Execute` 内联进了运行它的 World 循环；并行方法在
-`ForEachBatch*` 运行器里）。程序只跑这个方法几次时加 `FULLOPTS=1`，直接编译优化代码。好的循环体里是向量指令，没有 `call`。
+## 完整示例 [#full-example]
 
-`KernelBenchmark` 在 10 万行和 1,000 行上对比逐行 job 和生成的循环（带分支的钳制、`h += v * dt`、整数自增，以及 2 到 4 个字段的位置的移动、寻向和行进）；数字见
-[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)：
+三个方法和各自的 loop 行：一个得到向量循环，一个只做标记、遍历后应用变更，一个需要收集却没有要求。
 
-<BenchTable bench="KernelBenchmark" />
+<Accordions type="multiple">
+<Accordion title="Components.cs">
 
-向量循环、并行块、批处理方法和网格内核放在一起对照，以及每种借自 Burst、OpenMP 和 GPU 的什么：
-[高性能写法](/zh/docs/guide/performance/high-performance)。
+```csharp doccheck=example
+public struct Position3 : IComponent { public float X, Y, Z; }
+public struct Velocity3 : IComponent { public float X, Y, Z; }
+public struct Health : IComponent { public int Value; }
+public struct Dead : IComponent;
+public struct Follows : IComponent { public EntityId Leader; }
+public record struct Gravity(float Pull) : ISingletonComponent;
+```
+
+</Accordion>
+<Accordion title="Systems.cs 和 Program.cs">
+
+```csharp doccheck=example
+using EasyEcs;
+
+[EcsSystem]
+public ref struct PhysicsSystem
+{
+    // 向量循环：每个字段拆成一个向量。
+    [ForEach(SimdMode = SimdMode.Require)]
+    static void Fall(ref Position3 position, ref Velocity3 velocity, in Gravity gravity)
+    {
+        velocity.Y -= gravity.Pull;
+        if (position.Y < 0f) velocity.Y = 0f;
+        position.X += velocity.X;
+        position.Y += velocity.Y;
+        position.Z += velocity.Z;
+    }
+
+    // 向量循环只做标记；遍历结束后才加标签。
+    [ForEach, Without<Dead>]
+    static void Die(Entity entity, in Health health)
+    {
+        if (health.Value <= 0) entity.SetDead();
+    }
+
+    // 逐行运行：读了别的实体，又没有要求收集。
+    [ForEach]
+    static void Follow(ref Velocity3 velocity, in Follows follows, Lookup<Health> health)
+    {
+        var leader = health[follows.Leader];
+        if (leader.HasValue && leader.Value.Value <= 0) velocity.X = 0f;
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        using var world = new World();
+        world.AddSingleton<Gravity>() = new Gravity(0.1f);
+        world.AddSystem<PhysicsSystem>();
+
+        foreach (var group in world.DescribeSchedule().Groups)
+        foreach (var stage in group.Stages)
+        foreach (var system in stage.Systems)
+        foreach (var loop in system.Loops)
+            Console.WriteLine(loop);
+    }
+}
+```
+
+</Accordion>
+</Accordions>
+
+```text
+loop Fall: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector
+loop Die: vector (Vector512 or Vector<int>), masked words vector, SetDefault Dead after the pass, on the rows it marks, last rows through a copy
+loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop gathers them, faster where a vector's targets share a table and up to 1.1 times as slow where they spread over many; SimdMode = SimdMode.Require asks for it), lookups prefetched past the cache
+```
+
+## 怎么写得快 [#how-to-use-it-fast]
+
+| 做法 | 原因 |
+| --- | --- |
+| 热点组件要小，只放数值 | 单字段的列是最便宜的加载 |
+| 循环用不到的字段拆出去 | 宽组件要逐字段收集，或者干脆没有循环 |
+| 用装得下值的最窄数值类型 | 一个向量装的 `byte` 是 `float` 的 4 倍 |
+| 热点方法加 `SimdMode = SimdMode.Require` | 之后让它失去循环的改动会让构建失败 |
+| 最后几位无所谓时用 `FloatMode.Fast` | 浮点求和和 `Sin` / `Exp` 不再拖住方法 |
+| 用标签或 `ReadOnlyMaybe<T>`，不用标志字段 | 其他字段里混着 `bool` 会让方法保持标量 |
+| 让参与的行成长段出现 | 整个向量都参与比中间有空洞的便宜 |
+
+## 代价 [#what-it-costs]
+
+| | 代价 |
+| --- | --- |
+| 时间 | 和方法一样 O(n)，但一条指令处理几行：`float` 通道 AVX-512 最多 16 条、AVX2 8 条、NEON 4 条 |
+| 填不满一个向量的行 | 运行你的方法，一次一行 |
+| 内存 | 运行时为零：循环不分配，也不持有缓冲 |
+| 代码大小 | 每个有循环的方法会为每种向量宽度往程序集里加代码 |
+
+向量循环并非对每个方法都更快：只复制值的方法体、或者大部分时间花在收集字段上的宽行，都占不到便宜，生成器会让它们保持标量。
+在发布目标硬件上测你自己的方法；本站数字的测法见[性能页](/zh/docs/performance)。
+
+## 常见错误 [#pitfalls]
+
+| 错误 | 结果 | 由谁发现 |
+| --- | --- | --- |
+| 参与计算的数值旁边放 `bool` 标志 | 逐行运行 | [EECS055](/zh/docs/guide/help/analyzer#eecs055) |
+| 用位置参数 `record struct` 单例的 `ref` 做累计 | 逐行运行（`totals.Count` 是属性，不是字段） | EECS055 |
+| `Vector3.Dot` 等水平求和 | 逐行运行：把求和写出来 | EECS055 |
+| 浮点求和没有 `FloatMode.Fast` | 逐行运行 | EECS055 |
+| 热点方法里读 `Lookup<T>` | 逐行运行，除非 `SimdMode.Require` | EECS055 |
+| 一个方法里两处结构变更 | 逐行运行：一处变更一个方法 | EECS055 |
+| `byte` 字段和 `float` 字段混用 | 逐行运行：加宽 `byte` | EECS055 |
+| 对不符合条件的方法写 `SimdMode.Require` | 构建失败 | [EECS056](/zh/docs/guide/help/analyzer#eecs056) |
+| 手写一个普通方法就能得到的 SIMD 循环 | 代码更长、只有一种宽度、没有检查 | [EECS103](/zh/docs/guide/help/analyzer#eecs103)（有代码修复） |
+
+## 最佳实践 [#best-practices]
+
+- 先写普通方法；动用向量类型之前先看 EECS055 给的原因。
+- 一个方法做一件变更：结构变更、累计或宽组件单独成方法，更容易向量化。
+- 帧预算依赖向量循环的方法要求 `Require`。
+- 必须逐位一致的东西保持 `FloatMode.Exact`。
+- 改动前后都测量：[怎么测](/zh/docs/guide/performance/high-performance#measure)。
+
+## 相关 [#related]
+
+<Cards>
+  <Card title="高性能写法" href="/zh/docs/guide/performance/high-performance" description="先测量，再挑工具。" />
+  <Card title="系统与 [ForEach]" href="/zh/docs/guide/basics/systems" description="方法可以接收哪些参数。" />
+  <Card title="线程" href="/zh/docs/guide/performance/threading" description="同样的循环分到多个核心，以及 Reduce&lt;T&gt;。" />
+  <Card title="网格" href="/zh/docs/guide/performance/grids" description="在相邻格子上跑向量循环。" />
+</Cards>
