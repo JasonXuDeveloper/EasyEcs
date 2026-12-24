@@ -4,23 +4,26 @@ Every example and every benchmark's EasyEcs side is read again against today's f
 form is replaced wherever the newer one can express the same thing; one that stays says why in a comment. Skills:
 `audit-code` (exemplar), `audit-perf` (A/B), `audit-naming` for a new name, `feature` for an API it turns out to need.
 
-Status: read on 2026-12-23, nothing built or measured yet. "Candidate" means the newer form exists in the source; that it
-fits and is no slower is proven when it is applied.
+Status: the samples, templates and demo are done (2026-12-24, table below). The benchmarks were read on 2026-12-23,
+nothing built or measured yet. "Candidate" means the newer form exists in the source; that it fits and is no slower is
+proven when it is applied.
 
 ## Samples, templates, demo
 
-| Where | Today | Candidate |
-|---|---|---|
-| GameLoop `Prefabs`, `Program.cs`; template `Spawner`; demo `Units.Spark`; Actors' two kinds | `new Prefab().SetPosition(0, 0)...` kept in a singleton or a static | `[Prefab]` types, as BattleServer's `Grunt`; one whose values are options of the run stays a builder |
-| template `SpawnSystem` | `Clock.Tick % spawner.Interval == 0` in `OnUpdate`; a pooled array rented for handles nobody reads | `[UpdateInterval]` where the interval is a constant; a bulk `Instantiate` without handles does not exist (`World.cs:201` wants a span): decide whether it is worth adding, `feature` |
-| MultiWorld `Border` | two `foreach` over `Query<Position>` that fill id lists | the forms VoxelServer's region worlds settle on (`Zones/Border.cs`), so both samples teach one border; `[ForEach]` runners or `CollectIds` |
-| Godot `Render` | `foreach` over `Query<Position>` writing a float array | a `[ForEach]` runner, as the demo's `Frame.Write`; then whether the scatter by a counter can be a vector loop |
-| Godot `BounceSystem` | `Math.Clamp` on both axes | the demo writes `Min(Max())` and says `Clamp` keeps the loop scalar: check which holds now, and make the samples and the demo agree |
-| SaveLoad `WorldText` | `player.TryGet<DynamicBuffer<Item>>(out var bag)`, the last generic call in the small samples | the generated `TryGet` member of the buffer |
-| GameLoop request systems, Actors `Mailman`, demo `BurstSystem` | a `World` parameter | a narrower parameter (`Lookup<T>`, `Emit<T>`) where it covers the use; `World` stays where the method spawns |
-| demo `Frame.Write` | row by row through `count++` | check for a form with the row's index; the reason in a comment if none |
-| HelloWorld, HotReload, Actors' systems | in today's forms as read | none found; confirm with the analyzer at every severity |
-| VoxelServer | on `voxel-regions` | read again after it merges, `GridSystem`'s `SimdMode.Off` included |
+Done: every C# file read; the analyzer at its default severities reports nothing; outputs unchanged.
+
+| Where | Outcome |
+|---|---|
+| GameLoop, template, demo, Actors: `new Prefab().Set…` recipes | `[Prefab]` structs (`Player`, `Bullet`, `Spark`, `ShopKind`, `BankKind`). VoxelServer keeps builders: its recipes have buffers and absent columns |
+| GameLoop clients, Actors' keys: `[LookupKey]` on a key that names one entity | `[UniqueKey]`, with the guide's actor pattern and the public skill |
+| Template `SpawnSystem`: `Tick % Interval` in `OnUpdate` | `[UpdateInterval(Clock.TicksPerSecond, Phase = 1)]`. The pooled array of handles stays: no bulk `Instantiate` without a span (`World.cs`, `ArityGenerator`), and no API was added |
+| MultiWorld | `Border` walks with `Read`, as VoxelServer's; its `Tally` is `[Accumulate]`. Its ghosts are still made again each exchange (every unit moves) |
+| Godot `Render` | a `[ForEach]` runner; scalar, the buffer is packed by a running count, as the demo's `Frame.Write` |
+| `Clamp` against `Min(Max())` | both write `Min(Max())`. `Math.Clamp` with bounds not known to be in order vectorizes with a check, except in a method that also defers a structural change (demo `Bounce`): there it is scalar |
+| SaveLoad `WorldText` | `Read`, `HasItem` and `Item` (there is no generated `TryGet` for a buffer) |
+| `World` parameters (GameLoop requests, demo `BurstSystem`, Actors `Mailman`) | stay: each spawns, destroys or writes another entity, or is host code |
+| GameLoop `ReplicationSystem` | stays: it writes bytes into the send buffer on one thread; `Emit` and `[Drain]` would copy each record for nothing |
+| HelloWorld, HotReload, VoxelServer | unchanged. VoxelServer's EECS055 and EECS107 suggestions (`ZombieTargetSystem`: sliced, stops at the first far ring) are left as reviewed |
 
 ## Benchmarks: what stands between them and full speed
 
@@ -52,7 +55,7 @@ Rules that keep the numbers honest:
 ## Order
 
 1. After `voxel-regions` merges (its measurements need the machine to themselves).
-2. The samples, templates and demo.
+2. The samples, templates and demo (done).
 3. WorldSimulation and BattleServer, with the generator work they ask for (`generated-member-var-loops` goes with it).
 4. The comparisons, then the feature classes.
 5. Then the docs pass (`docs-pass.md`), whose pages include these files.
