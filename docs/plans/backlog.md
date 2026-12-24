@@ -2163,15 +2163,48 @@ numbers are written once about the final code).
          - [ ] code in the site itself: `docs/app/routes/home.tsx`, `docs/src/components/demo`, `docs/src/lib`;
          - [ ] `samples/Interop`, planned in N6 and not written.
       g. **What is still slow** (owner, L60, 2026-12-24), before the bench sync:
-         - [ ] **records of several fields in vector loops** (`emit-records`): `Kernel.Structural.Record` takes a record of
-           one field, so the usual one (a target and an amount, `EmitBenchmark`'s `Hit`) runs row by row, about 7 cycles a
-           record: the serial loop reads and writes the list's `Count` in memory per record and spills the fields to the
-           stack. A vector loop that compacts each field and interleaves them; then the row loop itself (methods that stay
-           scalar); then `EmitSerial` against 918ababc, every round, the 8-10 % of voxel-regions gone or its cause proven;
-         - [ ] **VoxelServer's two zones** are slower than one at 500 and 2,000 players (53.7 against 43.6 ms, 108.9
-           against 97.5 per 100 ticks), and the sample with one zone is slower than before the zones at 50 (22.5-29.3
-           against 18.9-19.7): find what a tick waits for (the exchange, the fuller zone, both worlds' passes on the same
-           four cores) and what the zones' systems add with one zone.
+         - [x] **records of several fields in vector loops** (`emit-records`, D182): one to four numbers of the lanes'
+           size, several 8-byte ones at 512 bits only. The row loop's `Add` stays: its cost is the mispredicted branch,
+           not `Count` in memory. A row emitted from a vector loop takes about half the time. `EmitSerial` against 918ababc: docs-todos.md has the launches; it differs only under
+           dynamic PGO, by less than launches of one binary differ.
+         - [ ] **VoxelServer's two zones** (measured 2026-12-24 by phase, 100 ticks from tick 900, 60-90 iterations a
+           process, scratchpad `vz/`): one zone is not slower than the sample before the zones (50 players 10.6-13.7 against
+           10.0-12.0 ms over six pairs, one reversed; 500 players 21.6-24.3 against 23.9-25.6): TickBenchmark's 22-29 ms at 50
+           players is most likely a process not yet at its last tier (not tested on its own). Two zones against one at 2,000 players 71-86 against
+           65-68 ms: about 15 ms wait for the fuller zone (713 / 1,287 players), about 10 the exchange, of which 6 are
+           `ShowPlayers` walking the ghosts one by one (an index lookup and a `SetPositionIfChanged` each). Three threads a
+           zone are level, two no better, one slower at 2,000; one zone after the other is slower. The crowd spread evenly takes the
+           wait away and not the gap (five pairs: 57-60 against 61-66). Done: the ghosts' positions packed by client and
+           unpacked in two passes, 5.3 to 2.0 ms, the exchange 9.0 to 5.7, two zones 65-68 to 61-63 ms over four pairs, the
+           same crossings, packets and ghosts. The 5 ms left are about the exchange itself. TickBenchmark now warms up 100 iterations (120 recorded in two processes a
+           case: 50 players 24 to 9-11 ms, settled after 80-100; 500 players 43 to 22, after 30), so L45's voxel row at 50
+           players was measured before it settled and is measured again. Left: that A/B against 117897c4;
+         - [ ] **the rows merged as slower exceptions** (L45, L47, L54; D149 and D170 say so in public): against the commit
+           before mimalloc, access 1.02-1.28x, a single entity with a filter 1.05-1.17x, change-tracking ticks 1.08-1.13x and
+           the voxel server at 50 players 1.20-1.27x (level with TieredPGO off); TimerWheel's Countdown 1.06-1.15x; one lane
+           written over 10,000 rows of which 1 % pass 1.06x (1.12x at 256 bits). Measure each again on today's code first,
+           then its cause as far as this VM shows it (Tier1 listings, tiering events, launches with addresses); what then
+           needs hardware counters stays in `owner-m4.md` 5 with the evidence;
+         - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
+           caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
+           and throws at the row that would. Bounds that differ per row still keep such a method scalar;
+         - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
+           pinned heap / the C runtime, against 117897c4 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
+           1.15 / 0.70, Grow 4M 0.45 / 0.64 / 1.28, SetTogether 1.17 / 1.18 / 1.19. The rows of L45 were slow on all three:
+           they are the code's, and are fixed there. The voxel server, warmed up, one zone, ms per 100 ticks before /
+           mimalloc / pinned: 50 players 8.4-11.6 / 9.1-9.7 / 9.6; 500 23.9-26.0 / 23.4-24.5 / 23.4-24.8; 2,000 96.5-101.1 /
+           88.4-96.8 / 83.0-89.1, so its 1.20-1.27x was a process not yet settled. **A container restart deletes
+           `artifacts/native`: run `tools/native/mimalloc.sh` before measuring**, or worlds silently use the pinned heap;
+         - [x] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`): folds into the
+           record's properties like fields, its `Combine` and `Combine(new Stats(...))` read through the constructor; so
+           does a singleton taken by `ref` as a running total. A property whose accessor computes (`get => field * 2`) is
+           no longer taken for the field behind it: a component of an assembly built without the generator's records was
+           read wrong;
+         - [x] **bulk creation without handles** (merged 27ffdc36): `Instantiate(prefab, count)`, `Instantiate<T..>(prefab,
+           count, values)` and `CreateEntities<T..>(count, values)` share one core with the span forms; 1,000 entities
+           6.4-6.7 us against 8.0-8.5 with a span (10.5-11.2 before); EECS031 rewrites a creation-only loop whose handles
+           nobody reads into them. Left for 2f: the measured benchmarks that still fill an array of handles nobody reads
+           (`BulkComparisons`, the volley, `StructureComparisons`, `HierarchyBenchmark`, `ConsumeBenchmark`)
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
          DocCheck at 0; L4 of `locality.md` (ZombieTarget, NearestPlayer, AOI).
 - [x] **2b.** merged 2026-11-16 (exemplar-samples): the nine items of 2.b, MultiWorld's ghosts through
@@ -2211,7 +2244,13 @@ numbers are written once about the final code).
       - [x] After `voxel-regions` (merged 2026-12-24): the API reference regenerated, `ApiDocs` at 0 problems;
             `prefabs#reserve-buffers`, `dynamic-buffers#pool`, `diagnostics#trim` and the generated `Emit<T>` job in
             `threading` say that emit lists and a buffer reserve belong to the world.
-      - [ ] W6, W7 and the rest after step 2.
+      - [x] **W12** (the decision records; `designs/docs-records.md`): D115-D181 and the amendments, the roadmap. The
+            records the notes above name are in: D125 (64 chunks of 32 KB), D22's title, D137 (ordering), D174-D176
+            (interop), D167 (no interior / ring overlap). Later pages still link them.
+      - [x] **W6** (the sample pages and READMEs, branch docs-samples): the learning order of the sidebar in the index and
+            the READMEs, the voxel server page rewritten to the code. Left for W13: `docs/content/README.md`'s
+            MultiWorld row and the `lint:seo` cap on `llms-full.txt` (over it already at db0afbb7).
+      - [ ] W7 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision

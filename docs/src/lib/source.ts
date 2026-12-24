@@ -61,3 +61,14 @@ export function getOwnPage(slugs: string[], lang: string) {
   const page = source.getPage(slugs, lang);
   return page && !isFallback(page, lang) ? page : undefined;
 }
+
+/**
+ * A page about earlier versions and how the library came to be: `llms-full.txt` links it instead of carrying it, so
+ * its growth never crowds out the pages that say how to use the library.
+ */
+export function isHistory(page: { slugs: string[] }) {
+  return (
+    page.slugs.length === 1 &&
+    ['decisions', 'changelog', 'migration'].includes(page.slugs[0])
+  );
+}

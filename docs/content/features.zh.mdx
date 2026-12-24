@@ -395,8 +395,7 @@ archer.Set(new DynamicBuffer<Loot>());
 archer.WriteLoot().Add(new Loot(7));                                // 一次被追踪的写入
 
 var goblin = new Prefab().SetPosition(0, 0).SetHealth(30);
-var wave = new Entity[100];
-world.Instantiate(goblin, wave);
+world.Instantiate(goblin, 100);
 var guard = world.Instantiate(goblin, new ChildOf(archer));          // 自带父实体，只拷贝一次行
 ```
 

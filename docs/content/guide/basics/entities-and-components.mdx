@@ -96,13 +96,14 @@ Waves of spawns and clean-ups have bulk forms, each one pass through the structu
 ```csharp
 var wave = new Entity[500];
 world.CreateEntities(wave, new Position(0, 0), new Health(100));   // the same values for each; handles written to wave
+world.CreateEntities(500, new Position(0, 0));                     // a count: the same wave, no handles
 int cleared = world.DestroyAll<Health, Dead>();                    // every dead entity with Health
 ```
 
 Kinds of entities spawned again and again (an NPC type, a projectile) are best defined once as a
 [prefab](/en/docs/guide/basics/prefabs): `world.Instantiate(prefab)` creates one, `entity.Clone()` copies a living one.
 `world.Instantiate(prefab, new Position(x, y))` creates one with 1 to 9 components given as well, which replace the
-prefab's or join them, in one row copy; the batch form `Instantiate(prefab, span, …)` gives a whole wave the same
+prefab's or join them, in one row copy; the batch forms `Instantiate(prefab, span, …)` and `Instantiate(prefab, count, …)` give a whole wave the same
 values ([prefabs](/en/docs/guide/basics/prefabs#instantiate-with-values)).
 
 The world counts and lists its entities:
@@ -416,7 +417,7 @@ with `false` instead of throwing. After `Destroy` the stored id names nothing: t
 | `CreateEntity()` then `Set` per component | `CreateEntity(a, b, c)`, `Instantiate(prefab)`, or `Instantiate(prefab, a, b)` | One placement instead of one row move per component |
 | `SetX(…)` on a tracked value that rarely changes | `SetXIfChanged(…)` | An equal value is not stamped: `[Changed<T>]` readers skip it |
 | `Set(a)` then `Set(b)` | `Set(a, b)`, `Remove<A, B>()` | Shorter, the same cost |
-| A loop of `CreateEntity` / `Destroy` | `CreateEntities(span, …)`, `DestroyAll<T>(filter)` ([EECS031](/en/docs/guide/help/analyzer#eecs031)) | One pass through the structural gate per wave |
+| A loop of `CreateEntity` / `Destroy` | `CreateEntities(count or span, …)`, `DestroyAll<T>(filter)` ([EECS031](/en/docs/guide/help/analyzer#eecs031)) | One pass through the structural gate per wave |
 | `Get<T>()` to read a tracked component | `Read<T>()`, the generated property, `TryGet<T>()` | A `ref` access stamps the row as written |
 | `Has<T>()` then `Get<T>()` | `TryGetRef<T>(out found)` | One lookup |
 | Several `Get` / `TryGetRef` and a `Has<Dead>()` per request | [`entity.Run`](/en/docs/guide/basics/queries#run-on-one-entity) with a `static readonly` filter | One lookup for every component; the refs survive structural changes |

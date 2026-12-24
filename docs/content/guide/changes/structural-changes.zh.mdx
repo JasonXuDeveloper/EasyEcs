@@ -188,8 +188,7 @@ public ref struct BurnSystem
 要整批修改实体，用批量操作，只过一次结构闸门：
 
 ```csharp
-var wave = new Entity[1_000];
-world.CreateEntities(wave, new Position(0, 0), new Lifetime(60));
+world.CreateEntities(1_000, new Position(0, 0), new Lifetime(60));
 int expired = world.DestroyAll<Lifetime>(QueryFilter.Create().With<Dead>());
 ```
 
@@ -211,7 +210,7 @@ world.Reserve<Position, Lifetime>(100_000);
 for (int i = 0; i < 100_000; i++) world.CreateEntity(new Position(i, 0), new Lifetime(60));
 ```
 
-`CreateEntities` 自己会预留。预制体的实例用 `Reserve(prefab, count)`（见[预制体](/zh/docs/guide/basics/prefabs)）；实体分散在很多张表里时，
+`CreateEntities` 自己会预留，传数量（不写句柄）和传 span 都一样。预制体的实例用 `Reserve(prefab, count)`（见[预制体](/zh/docs/guide/basics/prefabs)）；实体分散在很多张表里时，
 用 `EnsureEntityCapacity(n)` 只扩实体存储。被[分组](/zh/docs/guide/data/groups)放进别的表的实体，扩的是那张表。
 
 ### 什么会搬动行 [#row-moves]

@@ -92,6 +92,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `world.CreateEntity()` | 均摊 O(1) | 复用回收的 id |
 | `world.CreateEntity(in T1 … in Tn)` | 均摊 O(n) | 直接放进最终的表 |
 | `world.CreateEntities(Span<Entity> entities, in T1 … in Tn)` | 均摊 O(count × n) | 整波只过一次闸门，表最多扩容一次；写回句柄 |
+| `world.CreateEntities(int count, in T1 … in Tn)` | 均摊 O(count × n) | 同样的一波，不写句柄，也不需要数组；数量为负时抛 `ArgumentOutOfRangeException` |
 | `entity.Destroy()` | O(c) | 表的最后一行补上空位（遍历期间变成墓碑）；回收 id；失效句柄直接忽略；从索引里摘掉；级联销毁 `ChildOf` 子实体并执行目标策略；开了 `WorldOptions.DestroyLogCapacity` 时多写一条 16 字节的记录 |
 | `world.DestroyAll<T1..Tn>(filter)` | O(M + S) | 一次过闸门销毁所有匹配并返回数量；遍历期间也安全 |
 | `world.CollectIds<T1..Tn>(into, filter)` | O(M)，再加 `into` 写满前读过的行 | 按查询顺序把匹配实体的 id 写进 span，写满为止，返回写了几个：一批有上限的工作，交给 `DestroyEntities`、`SaveEntities` 或结构变更；所有行都匹配的表一次拷贝，`into` 放得下一整个 64 行的字时一次 `Lanes.Compact`；不分配 |
@@ -139,8 +140,10 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `[Prefab]` 结构体生成的 `X.Prefab` | 类型首次使用时 O(c)，只一次 | 由字段初始化器的值（没有初始化器的字段取 `default`）构成的预制体，所有 World 共用：实例化它，或者修改它的变体（`new Prefab(X.Prefab)`） |
 | `world.Instantiate(prefab)` | O(c) | 一次行复制；目标表每个预制体表只找一次并缓存；遍历期间也安全（新实体不会被这次遍历访问）；预制体组为 O(成员数 × c) |
 | `world.Instantiate(prefab, Span<Entity> entities)` | O(count × c) | 整波只过一次闸门，表最多扩容一次 |
+| `world.Instantiate(prefab, int count)` | O(count × c) | 同样的一波，不写句柄，也不需要数组；数量为负时抛 `ArgumentOutOfRangeException` |
 | `world.Instantiate(prefab, in T1 … in Tn)` | 均摊 O(c + n) | 预制体的值加上给定的值（覆盖预制体里的，或者新加；给定的组件若在预制体里被禁用则启用），一次行复制直接进最终的表，不经过中间表；给定的 `ChildOf` 会挂上层级，唯一键先检查；预制体组为 O(成员数 × c) 再加一次搬行，组件给传入的那个预制体对应的实体 |
 | `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)` | O(count × (c + n)) | 每个实例都是同样的值；只过一次闸门，表最多扩容一次，每个给定的列一次填满 |
+| `world.Instantiate(prefab, int count, in T1 … in Tn)` | O(count × (c + n)) | 同上，但不写句柄 |
 | `world.Reserve(prefab, count)` | O(c)，外加一次扩容 | 为接下来 `count` 个实例要进的表预留空间，生成波次在 tick 中不再扩容；也预留实例的索引键、退休表和空闲 id（不含缓冲列表：用 `ReserveBuffers`） |
 | `world.ReserveBuffers(prefab, count)` | O(c + 行数)，外加一次性 O(lists) 次分配 | 给预制体带的每个 `DynamicBuffer<T>` 补池（`FillPool`），直到每个实例、每个带它的成员都有一个列表，和其他 World 预留的分开计算；同一个 World 的多个预制体之间不累加 |
 | `entity.Clone()` | O(c) | 同一 World、同一张表里的新实体，复制全部组件；实体不存活或已退休（因清理组件而保留）时抛异常 |

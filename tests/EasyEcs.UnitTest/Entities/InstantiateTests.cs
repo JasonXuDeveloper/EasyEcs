@@ -432,4 +432,119 @@ public class InstantiateTests
         Assert.That(allocated, Is.Zero);
         Assert.That((world.Index<ChildOf, EntityId>().Count(parent), batch[9].Read<Position>().X), Is.EqualTo((100, 1f)));
     }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(200)] // past a word of presence bits and a table growth
+    public void TheCountFormsMakeTheWorldTheSpanFormsMake(int count)
+    {
+        var orc = new Prefab().Set(new Position(1, 2)).Set(new Health(30)).Set(new Armor(5)).Set(new Callsign("orc")).Set(new Zone(1));
+        var boss = new Prefab().Set(new Health(500)).Set(new Zone(3));
+        boss.AddMember().Set(new ChildOf(boss.Id), new Health(20), new Callsign("mount"));
+        var span = new Entity[count];
+
+        Same(w => w.Instantiate(orc, span), w => w.Instantiate(orc, count));
+        Same(w => w.Instantiate(orc, span, new Health(9)), w => w.Instantiate(orc, count, new Health(9)));
+        Same(w => w.Instantiate(orc, span, new Callsign("b"), new Zone(2), new Shield(4)),
+            w => w.Instantiate(orc, count, new Callsign("b"), new Zone(2), new Shield(4)));
+        Same(w => w.CreateEntities(span, new Position(3, 4)), w => w.CreateEntities(count, new Position(3, 4)));
+        Same(w => w.CreateEntities(span, new Callsign("c"), new Zone(2), new Armor(1)),
+            w => w.CreateEntities(count, new Callsign("c"), new Zone(2), new Armor(1)));
+        Same(w => w.Instantiate(boss, span), w => w.Instantiate(boss, count));
+        Same(w => w.Instantiate(boss, span, new Armor(7)), w => w.Instantiate(boss, count, new Armor(7)));
+    }
+
+    [Test]
+    public void ANegativeCountThrowsAndChangesNothing()
+    {
+        var orc = new Prefab().Set(new Health(30));
+        using var world = new World();
+        var before = State(world);
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.Instantiate(orc, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.Instantiate(orc, -1, new Armor(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntities(-1, new Armor(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.CreateEntities(int.MinValue, new Armor(1), new Health(1)));
+        Assert.That(State(world), Is.EqualTo(before));
+    }
+
+    [Test]
+    public void AUniqueKeyTakenOrGivenTwiceThrowsBeforeTheCountFormsChangeAnything()
+    {
+        var player = new Prefab().Set(new Login(1)).Set(new Health(30));
+        var squad = new Prefab().Set(new Health(1));
+        squad.AddMember().Set(new ChildOf(squad.Id), new Login(2));
+        using var world = new World();
+        world.Instantiate(player, 1);
+        var before = State(world);
+        Assert.Throws<InvalidOperationException>(() => world.Instantiate(player, 1));                  // taken
+        Assert.Throws<InvalidOperationException>(() => world.Instantiate(player, 2, new Login(3)));    // given twice
+        Assert.Throws<InvalidOperationException>(() => world.CreateEntities(2, new Login(4)));
+        Assert.Throws<InvalidOperationException>(() => world.Instantiate(squad, 2));                   // a member's key
+        Assert.That((world.EntityCount, State(world).Entities), Is.EqualTo((1, before.Entities)));
+        world.Instantiate(player, 1, new Login(5));
+        world.CreateEntities(1, new Login(6));
+        Assert.That(world.EntityCount, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void TheCountFormsAllocateNothingOnceWarm()
+    {
+        var orc = new Prefab().Set(new Health(30)).Set(new Callsign("orc"));
+        using var world = new World();
+        var callsigns = world.Index<Callsign, string>();
+        Assert.That(callsigns.Count("orc"), Is.Zero); // builds the index
+        Assert.That(Allocations.Steady(() =>
+        {
+            world.Instantiate(orc, 500);
+            world.Instantiate(orc, 500, new Armor(1));
+            world.CreateEntities(500, new Health(1), new Armor(2));
+            world.DestroyAll<Health>();
+        }, 20, 100), Is.Zero);
+    }
+
+    // Two worlds set up alike (recycled ids, an index and a grouping), one changed by each form: the same entities, the
+    // same tables and the same changes afterwards.
+    private static void Same(Action<World> spans, Action<World> counts)
+    {
+        using var a = Prepared();
+        using var b = Prepared();
+        spans(a);
+        counts(b);
+        var expected = State(a);
+        var actual = State(b);
+        Assert.That(actual.Entities, Is.EqualTo(expected.Entities));
+        Assert.That((actual.Tables, actual.Changed, actual.Keys), Is.EqualTo((expected.Tables, expected.Changed, expected.Keys)));
+    }
+
+    private static World Prepared()
+    {
+        var world = new World(new WorldOptions { InitialEntityCapacity = 4 });
+        world.GroupBy<Zone>();
+        Assert.That(world.Index<Callsign, string>().Count("orc"), Is.Zero); // builds the index
+        var parts = new Entity[10];
+        world.CreateEntities(parts, new Health(0));
+        for (int i = 0; i < parts.Length; i += 2) parts[i].Destroy();      // ids to recycle
+        world.Update();                                                    // later writes are newer
+        return world;
+    }
+
+    private static (string Entities, string Tables, int Changed, string Keys) State(World world)
+    {
+        var entities = new System.Text.StringBuilder();
+        foreach (var e in world.Entities)
+        {
+            entities.Append(e.Id.Index).Append('.').Append(e.Id.Version).Append(':');
+            foreach (var component in e.Describe())
+                entities.Append(component.Value is DynamicBuffer<Loot> buffer ? buffer.Count : component.Value).Append(component.Enabled ? ' ' : '!');
+            entities.Append('\n');
+        }
+
+        var tables = string.Join(";", Array.ConvertAll(world.DescribeTables(), t => $"{t.Entities}/{t.Rows}/{t.Capacity}"));
+        int changed = world.Count<Armor>(QueryFilter.Create().Changed<Armor>(world.ChangeTick))
+            + world.Count<Shield>(QueryFilter.Create().Changed<Shield>(world.ChangeTick));
+        var callsigns = world.Index<Callsign, string>();
+        var keys = $"{callsigns.Count("orc")} {callsigns.Count("b")} {callsigns.Count("c")} {callsigns.Count("mount")} "
+            + $"{world.Count<Health>(QueryFilter.Create().InGroup<Zone>(1))} {world.Count<Health>(QueryFilter.Create().InGroup<Zone>(2))}";
+        return (entities.ToString(), tables, changed, keys);
+    }
 }

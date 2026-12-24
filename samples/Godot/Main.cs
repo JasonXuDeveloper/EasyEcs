@@ -82,13 +82,21 @@ public partial class Main : Node2D
     // Reads the positions the systems wrote and hands them to the renderer.
     void Render()
     {
-        int i = 0;
-        foreach (var item in _world.Query<Position>())
-        {
-            _transforms[i * 8 + 3] = item.Position.Value.X;
-            _transforms[i * 8 + 7] = item.Position.Value.Y;
-            i++;
-        }
+        int instance = 0;
+        Instances.Write(_world, _transforms, ref instance);
         RenderingServer.MultimeshSetBuffer(_multimesh, _transforms);
+    }
+}
+
+// What the renderer draws: a [ForEach] method outside a system is a pass the host runs itself. The generator writes
+// Instances.Write(world, transforms, ref instance). One row at a time: the buffer is packed by a running count.
+static class Instances
+{
+    [ForEach]
+    static void Write(in Position position, float[] transforms, ref int instance)
+    {
+        transforms[instance * 8 + 3] = position.Value.X;
+        transforms[instance * 8 + 7] = position.Value.Y;
+        instance++;
     }
 }

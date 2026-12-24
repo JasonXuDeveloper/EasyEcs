@@ -46,9 +46,8 @@ public partial class RowOrderBenchmark
         Flip = 0;
         _random = new Random(42);
         _world = new World(new WorldOptions { InitialEntityCapacity = Rows + 16 });
-        var all = new Entity[Rows];
-        if (Columns == Width.Narrow) _world.CreateEntities(all, new Ranked());
-        else _world.CreateEntities(all, new Ranked(), new Extra1(), new Extra2(), new Extra3(), new Extra4(), new Tracked(), new Label("x"));
+        if (Columns == Width.Narrow) _world.CreateEntities(Rows, new Ranked());
+        else _world.CreateEntities(Rows, new Ranked(), new Extra1(), new Extra2(), new Extra3(), new Extra4(), new Tracked(), new Label("x"));
         foreach (var item in _world.Query<Ranked>())
             item.Component1 = new Ranked(_random.Next(), _random.NextSingle() * 1000, _random.NextSingle() * 1000);
         _world.SortRows<Ranked>();

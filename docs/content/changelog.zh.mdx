@@ -58,7 +58,8 @@ icon: RotateCcwClock
   `(byte)Math.Max(a - b, 0)` 是一条指令）；`Vector2` / `Vector3` / `Vector4` 字段（System.Numerics 和 Godot）、用 `new T(...)` 或 `with` 整体赋值的组件，
   以及这些向量的运算符；条件下的调用（有通道走进它的向量由方法本身运行）；在 AVX-512 上，最多 16 个字的组件里的 4 字节字段，只要收集它们的置换划算。
   在 `FloatMode.Fast` 下，`Sin`、`Cos`、`Exp`、`Log`、`Log2` 和 `Hypot` 采用 .NET 的向量近似；`FloatMode.Exact`（默认）让每个结果都与方法本身相同，
-  每台机器上都一样。
+  每台机器上都一样。会改变结构的方法可以用上下界对每一行都相同（常量、单例）的 `Math.Clamp`，循环前检查一次。位置记录和带主构造函数的类型里的总数
+  也能向量化，无论方法是累加属性，还是用 `new Census(...)` 整体赋值。
 - `SystemInfo.Loops`（在 `world.DescribeSchedule()` 里）列出系统每个 `[ForEach]` 方法得到的循环，或者它为什么一次一行；`tools/perf/jitdisasm.sh` 打印循环的机器码。
   关于组件太宽或太杂的 EECS055 原因，会在末尾列出方法用到的字段，建议拆成自己的组件。
 - `Reduce<T>`：对所有行求总数的 `[ForEach]` 参数，按 `ref` 传入（OpenMP 的 `reduction`），例如
@@ -157,6 +158,9 @@ icon: RotateCcwClock
 - `world.ForEachMasked<T1..Tn, TJob>(ref job, filter)` 运行 `IForEachMasked` job：批处理 job，还会整个接收只有部分行通过的 64 行字，
   通过的行记成位，而不是每一段通过的行各调一次。向量循环就编译成它。`Lanes.Compact(source, mask, destination)` 把通道掩码选中的元素
   紧挨着写出（有 AVX-512 时用 compress 指令），供挑选行的批处理方法使用，`CollectIds` 就是这样做的。见 [API 参考](/zh/docs/api#queries)。
+- 不带句柄的批量创建，给不读句柄的代码用：`world.Instantiate(prefab, count)`、`world.Instantiate(prefab, count, a, b)` 和
+  `world.CreateEntities(count, a, b)` 创建出和传 span 的形式一样的一波实体，不需要借数组（[预制体](/zh/docs/guide/basics/prefabs#instantiate-a-wave)）。
+  [EECS031](/zh/docs/guide/help/analyzer#eecs031) 的代码修复会写出这些形式。
 
 ### 性能 [#v4-8-0-performance]
 
@@ -168,6 +172,7 @@ icon: RotateCcwClock
 - 瓦片 job 把找到的邻居放在 job 的字段里：不再每行先清零一个 216 字节的局部变量、再由 `TileNeighbors.Of` 清零一次。
   见[网格](/zh/docs/guide/performance/grids#generated)。
 - 向量循环只加载它读或存的列：只用来筛选行的组件不产生加载。见[向量循环](/zh/docs/guide/performance/vector-loops)。
+- 产出最多四个数的记录（`new Hit(aim.Target, attack.Power)`）的 `[ForEach]` 方法以向量循环运行。见[决策](/zh/docs/decisions#d182-record-lanes)。
 
 - 生成的 `[ForEach]` job 的遍历按 job 类型找到它的查询，不再比较过滤条件：生成方法的过滤条件是常量，所以 World 按 job 类型保存匹配结果。
   手写的 job 写 `static bool OneQuery => true` 也能用上（[决策](/zh/docs/decisions#d104-one-query-per-job-type)）。
@@ -230,6 +235,8 @@ icon: RotateCcwClock
 - `Restore` 以及往已有快照里 `Capture` 时，每行的 `DynamicBuffer`（以及关系链接）复制进这一行已有的列表，不再每行新建一个列表、把旧的丢给 GC。
 - 并行 `[ForEach]` 方法通过 `Maybe<T>` 写追踪组件时，像对它查询的组件一样，在各块运行前先打开该组件的变更 tick 区段：同一区段里的两个块
   可能争写区段摘要，`[Changed<T>]` 系统随后会漏掉这次遍历写过的行（[决策](/zh/docs/decisions#d94-optional-writes)）。
+- 组件来自没有用生成器构建的程序集、它的属性在访问器里计算（`get => field * 2`）时，向量循环不再直接读属性背后的字段：
+  此前循环用的是原始字段，而方法用的是属性的值。
 - 私有或 `file` 结构体不再夺走另一个类型里同名嵌套结构体的生成成员（`Tests.Census` 与 `Server.Census`）：此前 `world.Census`
   不存在（CS1061）。只有自身也获得成员的类型才会彼此让出。
 

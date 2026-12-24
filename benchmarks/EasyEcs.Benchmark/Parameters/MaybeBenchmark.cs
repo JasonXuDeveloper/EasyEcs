@@ -18,8 +18,8 @@ public class MaybeBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Units });
-        _world.CreateEntities(new Entity[Units / 2], new Stamina(0));
-        _world.CreateEntities(new Entity[Units - Units / 2], new Stamina(0), new Shield(2)); // every other unit shielded
+        _world.CreateEntities(Units / 2, new Stamina(0));
+        _world.CreateEntities(Units - Units / 2, new Stamina(0), new Shield(2)); // every other unit shielded
 
         OneMethod();
         TwoMethods();

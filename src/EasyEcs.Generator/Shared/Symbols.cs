@@ -133,12 +133,36 @@ internal static class Symbols
     /// <summary>The name code uses for <paramref name="field"/>: its property's for a backing field, its own otherwise.</summary>
     public static string MemberName(IFieldSymbol field) => Associated(field)?.Name ?? field.Name;
 
-    /// <summary>The field that backs <paramref name="property"/> (an auto-property), or null (a computed property).</summary>
+    /// <summary>
+    /// The field that backs <paramref name="property"/> (an auto-property), or null: a computed property, or one with an
+    /// accessor that has code of its own around its <c>field</c>, which neither returns nor stores what the field holds.
+    /// </summary>
     public static IFieldSymbol? BackingField(IPropertySymbol property)
     {
+        if (Computes(property)) return null;
         foreach (var member in property.ContainingType.GetMembers())
             if (member is IFieldSymbol field && SymbolEqualityComparer.Default.Equals(Associated(field), property)) return field;
         return null;
+    }
+
+    /// <summary>
+    /// Whether an accessor of <paramref name="property"/> has code of its own (<c>get => field * 2</c>). In source its
+    /// syntax has a body; in metadata it lacks the <c>[CompilerGenerated]</c> the compiler puts on an auto-property's.
+    /// </summary>
+    public static bool Computes(IPropertySymbol property)
+    {
+        property = property.PartialImplementationPart ?? property;
+        return Computed(property.GetMethod) || Computed(property.SetMethod);
+
+        static bool Computed(IMethodSymbol? accessor)
+        {
+            if (accessor == null) return false;
+            accessor = accessor.OriginalDefinition;
+            if (accessor.DeclaringSyntaxReferences.IsEmpty)
+                return !accessor.IsImplicitlyDeclared && !accessor.GetAttributes().Any(a => a.AttributeClass is { Name: "CompilerGeneratedAttribute" });
+            return accessor.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ArrowExpressionClauseSyntax
+                or AccessorDeclarationSyntax { Body: not null } or AccessorDeclarationSyntax { ExpressionBody: not null });
+        }
     }
 
     /// <summary>
@@ -380,7 +404,7 @@ internal static class Symbols
     /// </summary>
     public static bool IsComparable(ITypeSymbol type) =>
         type is ITypeParameterSymbol or IErrorTypeSymbol || type.IsUnmanagedType
-        || type.AllInterfaces.Any(i => Named(i.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], type));
+        || type.AllInterfaces.Any(i => Named(i.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], Unnamed(type)));
 
     /// <summary>Whether Disable accepts <paramref name="component"/> (Entity.ThrowIfNotDisableable): not ChildOf, not a cleanup component.</summary>
     public static bool IsDisableable(ITypeSymbol component) =>
@@ -596,6 +620,12 @@ internal static class Symbols
             : "is neither a relation (IRelation) nor a component indexed by an EntityId: [WhenTargetDestroyed] decides what happens to links to a destroyed entity";
     }
 
+    /// <summary>
+    /// A tuple without its element names, another type as it is: <c>(int X, int Y)</c> implements
+    /// <c>IEquatable&lt;(int, int)&gt;</c>, and symbol equality tells the two apart by their names.
+    /// </summary>
+    private static ITypeSymbol Unnamed(ITypeSymbol type) => type is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } tuple } ? tuple : type;
+
     /// <summary>Whether <paramref name="type"/> is <c>IEquatable</c> of itself: what an index key must be.</summary>
     public static bool IsEquatable(ITypeSymbol type)
     {
@@ -603,7 +633,7 @@ internal static class Symbols
             return parameter.ConstraintTypes.Any(c => c is INamedTypeSymbol { IsGenericType: true } e && Named(e.OriginalDefinition, "System.IEquatable<T>")
                                                       && SymbolEqualityComparer.Default.Equals(e.TypeArguments[0], type));
         foreach (var face in type.AllInterfaces)
-            if (Named(face.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(face.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.None), type.WithNullableAnnotation(NullableAnnotation.None)))
+            if (Named(face.OriginalDefinition, "System.IEquatable<T>") && SymbolEqualityComparer.Default.Equals(face.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.None), Unnamed(type).WithNullableAnnotation(NullableAnnotation.None)))
                 return true;
         return false;
     }

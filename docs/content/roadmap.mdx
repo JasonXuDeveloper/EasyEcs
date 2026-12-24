@@ -37,30 +37,6 @@ evaluation covers what support would take: the generator and the analyzer in Uni
 and the headline benchmark measured inside a player. Godot needs none of this: a Godot 4 .NET project that targets
 `net10.0` runs EasyEcs already ([FAQ](/en/docs/faq#unity-godot)).
 
-### Push halos for grid neighbors [#push-halo]
-
-A grid simulation over chunks (the water of the [voxel server](/en/docs/samples/voxel-server#water)) loads the
-edges of each flowing chunk's neighbors into its tile on every step (`Tile<TCell, TTile>.Pad`). The planned design turns that around: a chunk hands its
-edges to its neighbors' halos when they change, so a step reads only its own components and a chunk whose
-neighbors are still holds nothing to copy ([D73](/en/docs/decisions#d73-survey-items-not-added)).
-
-### Pairs and nearest searches from plain code [#pair-form]
-
-A `[ForEach]` method that compares a row's position with another row's within a cutoff (a separation push, a
-target in range, the nearest one) runs over 8 x 8 rows at a time (4 x 4 on ARM64) without the user writing anything
-else: the generator infers the order of the tables from the distance test, and the core keeps their rows sorted along
-a Morton curve with a box per block of 8 rows (4 on ARM64; D137, shipped), the pairs of
-blocks that can meet found from the boxes. Next: the generated pair form itself, the nearest form, and the samples'
-searches rewritten in it.
-
-### Vector loops: the forms left for later [#vector-loops-left]
-
-A `[ForEach]` method gets a vector loop on one thread and in parallel, with narrow lanes, struct values, `Maybe<T>`
-masks, cold branches and wide rows ([D90](/en/docs/decisions#d90-vector-loops-reach)). Left for later: masked words in
-parallel methods (a chunk passes whole runs), `Maybe<T>` in parallel methods and with narrow lanes, masked words of
-narrow lanes and of wide rows (they run the method), and `Atan2`, `Asin`, `Pow` and their kin, which have no vector
-form in .NET 10. Each ships when the methods that need it measure faster.
-
 ## Dropped [#dropped]
 
 - `Added<T>`: `[Changed<T>]` selects added rows too; a tag the reacting system removes tells new from written
@@ -102,12 +78,9 @@ form in .NET 10. Each ships when the methods that need it measure faster.
   ([D51](/en/docs/decisions#d51-not-added)).
 - A chunk grid beside the unique index, `InChunk` written only when it changed, presence bits copied a word at a
   time, and a halo that copies only the changed edges: measured, no net win, or superseded by `IDirectMapped<TKey>`
-  and the push-halo design ([D73](/en/docs/decisions#d73-survey-items-not-added)).
-- A generated per-cell kernel for grid tiles: byte arithmetic promotes to `int`, and stencils reduce per row; the
-  tile loads the halo and the method keeps the rule ([D77](/en/docs/decisions#d77-tiles)).
-- Several steps of a grid stencil per load (temporal blocking), a sliding window along y and a cache of a tile's
-  neighbors: measured, slower on grids that fit the cache or not worth per-entity state
-  ([D77](/en/docs/decisions#d77-tiles)).
+  ([D73](/en/docs/decisions#d73-survey-items-not-added)).
+- Several steps of a grid stencil per load (temporal blocking) and a sliding window along y: slower on grids that fit
+  the cache, or no faster ([D77](/en/docs/decisions#d77-tiles)).
 - A partial-snapshot API: a system that copies the needed values into a ring held by a singleton (the
   lag-compensation pattern) copies exactly what is needed ([D51](/en/docs/decisions#d51-not-added)).
 - Dependency-driven scheduling of systems (a system starting once the systems it conflicts with finish, not at a
@@ -138,6 +111,29 @@ form in .NET 10. Each ships when the methods that need it measure faster.
   for system dispatch: an assembly's switch makes each system a direct call, pays one indirect call per stretch of
   the schedule, and keeps the generator incremental
   ([D103](/en/docs/decisions#d103-system-sets)).
+- Push halos for grid tiles, and stepping a tile's interior while its halo arrives: a kept halo holds the bytes the
+  exchange copies anyway; what was kept is the neighbors' ids
+  ([D167](/en/docs/decisions#d167-halo-pull)).
+- A timer wheel, NUMA and hybrid-core placement, and batch probes of an index: slower, or no machine shows the loss
+  they would remove ([D145](/en/docs/decisions#d145-not-added-scheduling)).
+- Inferring `ITracked`, `Mut<T>` or `[Consume]`, and the other declarations the code shows: they stay written
+  ([D143](/en/docs/decisions#d143-declarations-not-added)).
+- A vector loop for symmetric pair methods: a symmetric pass runs one pair at a time
+  ([D154](/en/docs/decisions#d154-pair-pass-costs)).
+- Rules for removing a component to pause it, or for a flag where a tag would do: the code does not say which it is
+  ([D160](/en/docs/decisions#d160-analyzer-facts)).
+- A `[Prefab]` with buffer and absent fields, a keyed read of a found entity, a helper for allocation checks, a bundle of
+  lookups as one parameter and box cutoffs for pair methods ([D161](/en/docs/decisions#d161-declined-gaps)).
+- A tile handed out by `Enter`, `Rows()` turning odd sweeps by itself, and a lane-shift helper
+  ([D162](/en/docs/decisions#d162-tile-copy-forms)).
+- `[Accumulate]` systems sharing a stage, a row-mask parameter for batch methods, and pinned helper threads
+  ([D164](/en/docs/decisions#d164-parallel-not-built)).
+- Value zone maps (a `ref` write would leave a block's bounds stale) and dictionary encoding of keys
+  (`IDirectMapped<TKey>` is the dense key).
+- A short path for tables without holes in a query, bits of retired entities flipped in place, `Removed<T>` read from a
+  log, and chases read in batches ([D168](/en/docs/decisions#d168-query-stamps)).
+- Components declared at run time for users who write no C#, and a WebAssembly npm package
+  ([D174](/en/docs/decisions#d174-native-world)).
 
 ## Related [#related]
 

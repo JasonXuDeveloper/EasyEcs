@@ -24,7 +24,7 @@ public class ParallelPassBenchmark
         var waypoints = new Waypoints();
         for (int i = 0; i < Waypoints.Count; i++) waypoints[i] = (MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
         _world.AddSingleton<Waypoints>() = waypoints;
-        _world.CreateEntities(new Entity[Entities], new Agent(0, 0, 1, 0));
+        _world.CreateEntities(Entities, new Agent(0, 0, 1, 0));
         var entity = 0;
         foreach (var item in _world.Query<Agent>()) item.Component1 = new Agent(entity % 10_000, entity++ / 10, 1, 0);
         if (Parallel) _world.AddSystem<SteerInParallel>();

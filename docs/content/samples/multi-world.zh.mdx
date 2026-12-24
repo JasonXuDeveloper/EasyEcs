@@ -12,7 +12,7 @@ import { Cpu, LayoutGrid, RefreshCw, Workflow } from 'lucide-react';
 仍要看得到边界另一侧的单位。这里四个区沿一条长带并排，共 8,000 个单位。两次更新之间，各区交换边界上的行：离边界在视野以内的
 单位，作为只读的**幽灵行**复制进相邻的区；走过边界的单位，迁到它现在所在的区。最后程序把同一张地图当作一个 World 再跑一遍，
 检查各区数出的目击次数和它相同。本页每段代码都直接引用自
-[`samples/MultiWorld`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/MultiWorld)，CI 会构建并运行它。
+[`samples/MultiWorld`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/MultiWorld)，CI 会构建并运行它。建议先读 [SaveLoad](/zh/docs/samples/save-load)。
 
 <Callout type="info" title="幽灵行与光环">
   这个做法来自把网格分给多个进程的 MPI 程序：每个进程保存一份邻居边缘格子的副本（**幽灵格子**，即**光环**），在两步之间通过
@@ -29,7 +29,8 @@ dotnet run -c Release --project samples/MultiWorld -- --updates 50
 ## 数据 [#data]
 
 单位是一个 `Position` 加一个 `Velocity`。幽灵只有一个 `Position` 和 `Ghost` 标签：它带着邻居要读的数据，没有 `Velocity`，
-所以移动单位的系统永远不会写它。区的 `Tally` [单例](/zh/docs/guide/basics/singletons)只统计自己 World 里的目击次数。
+所以移动单位的系统永远不会写它。区的 `Tally` [单例](/zh/docs/guide/basics/singletons)只统计自己 World 里的目击次数，是一个跨所有更新累计的
+[`[Accumulate]`](/zh/docs/guide/basics/singletons#accumulate) 总数。
 
 <include lang="csharp" meta='title="Components.cs"'>../../../samples/MultiWorld/Components.cs</include>
 
@@ -99,7 +100,7 @@ the zones saw what one world sees
   <Card icon={<LayoutGrid />} title="网格瓦片" href="/zh/docs/guide/performance/grids">
     一个 World 之内的光环：读取邻居边缘的格子瓦片。
   </Card>
-  <Card icon={<RefreshCw />} title="HotReload 示例" href="/zh/docs/samples/hot-reload">
-    下一个示例：World 运行时替换游戏逻辑。
+  <Card icon={<RefreshCw />} title="Actors 示例" href="/zh/docs/samples/actors">
+    下一个示例：回应消息的实体。
   </Card>
 </Cards>

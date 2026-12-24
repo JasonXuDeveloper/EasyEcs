@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using EasyEcs;
 
@@ -10,10 +11,10 @@ namespace VoxelServer;
 // around its own in one world too: the water is the same on both sides of a border as without one, block for block.
 // Ghosts stay from one exchange to the next, and only what the owner wrote since is copied: a [Changed<T>] system and a
 // sleeping tile see a write beyond the border as they see one beside it, and no write where nothing happened.
-public sealed class Border(World west, World east)
+public sealed class Border(World west, World east, int players)
 {
     // How far from the border a player has a ghost beyond it, in chunks: as far as it sees, or a zombie sees it.
-    static readonly int Sight = Rules.ChunksIn(MathF.Max(Rules.PlayerVision, Rules.ZombieVision));
+    internal static readonly int Sight = Rules.ChunksIn(MathF.Max(Rules.PlayerVision, Rules.ZombieVision));
 
     static readonly QueryFilter Own = QueryFilter.Create().Without<Ghost>();
     static readonly QueryFilter Ghosts = QueryFilter.Create().With<Ghost>();
@@ -21,6 +22,8 @@ public sealed class Border(World west, World east)
 
     readonly List<EntityId> _ids = [], _players = [];                           // reused: no allocation once large enough
     readonly Entity[] _made = new Entity[1];
+    readonly PlayerSight[] _sights = new PlayerSight[players];                    // by client
+    int _exchange;
 
     // #region exchange
     public void Exchange()
@@ -87,15 +90,15 @@ public sealed class Border(World west, World east)
 
     void ShowPlayers(World from, World to)
     {
-        // Where the players stand now. A ghost goes once its player left, or walked out of sight and AoiViewSystem moved
-        // the ghost's view out of the zone with it.
-        foreach (var ghost in to.Read<Player, InChunk>(Ghosts))
-        {
-            if (from.PlayerIndex.TryGet(ghost.Player.Client, out var player)
-                && (to.Zone.Within(player.InChunk.Pos, Sight) || to.Zone.Within(ghost.InChunk.Pos, Sight)))
-                ghost.Entity.SetPositionIfChanged(player.Position.Value);
-            else ghost.Entity.Destroy();
-        }
+        // Where the players stand now, packed by client on one side and unpacked on the other: two passes over rows,
+        // no lookup of a player for each ghost.
+        int gone = 0;
+        PlayerHalo.Pack(from, _sights, ++_exchange);
+        PlayerHalo.Unpack(to, _sights, _exchange, ref gone);
+        if (gone > 0)
+            foreach (var ghost in to.Read<Player, InChunk>(Ghosts))
+                if (!PlayerHalo.Stays(_sights[ghost.Player.Client], _exchange, ghost.InChunk.Pos, to.Zone))
+                    ghost.Entity.Destroy();
 
         _ids.Clear();
         foreach (var player in from.Read<Player, InChunk>(Entered.Since(from.Exchanged.Tick)))
@@ -148,3 +151,30 @@ public sealed class Border(World west, World east)
     }
     // #endregion chunks
 }
+
+// #region halo
+// Where a player stood at an exchange, and which exchange that was: an older one means that it has left the zone since.
+public record struct PlayerSight(Vector3 At, ChunkPos Chunk, int Exchange);
+
+// The positions of the players as a halo: what one zone packs, the ghosts of the other take.
+public static class PlayerHalo
+{
+    [ForEach, Without<Ghost>]
+    static void Pack(in Player player, in Position position, in InChunk chunk, PlayerSight[] sights, int exchange) =>
+        sights[player.Client] = new PlayerSight(position.Value, chunk.Pos, exchange);
+
+    // Counts the ghosts to destroy instead of destroying them: almost every tick there is none.
+    [ForEach, With<Ghost>]
+    static void Unpack(in Player player, in InChunk chunk, Mut<Position> position, in Zone zone, PlayerSight[] sights, int exchange, ref int gone)
+    {
+        var sight = sights[player.Client];
+        if (Stays(sight, exchange, chunk.Pos, zone)) position.SetIfChanged(new Position(sight.At));
+        else gone++;
+    }
+
+    // A ghost goes once its player left, or walked out of sight and AoiViewSystem moved the ghost's view out of the zone
+    // with it.
+    public static bool Stays(in PlayerSight sight, int exchange, ChunkPos ghost, in Zone zone) =>
+        sight.Exchange == exchange && (zone.Within(sight.Chunk, Border.Sight) || zone.Within(ghost, Border.Sight));
+}
+// #endregion halo

@@ -32,25 +32,6 @@ Unity 正在迁移到 CoreCLR；等 Unity 有版本能运行 .NET 10 代码，�
 player 构建（IL2CPP 及其预先编译的限制），编辑器的域重载与 EasyEcs 启动时注册的类型如何相处，以及在 player 里测一遍主基准。
 Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运行 EasyEcs（[常见问题](/zh/docs/faq#unity-godot)）。
 
-### 给网格邻居推送光环 [#push-halo]
-
-按地形划分的网格模拟（[体素服务器](/zh/docs/samples/voxel-server#water)里的水）每一步都要把每个流动的地形的邻居的边载入它的瓦片（`Tile<TCell, TTile>.Pad`）。计划中的设计反过来：
-地形的边变了时推进邻居的光环，这样一步只读自己的组件，邻居都静止的地形也没有东西要拷（[D73](/zh/docs/decisions#d73-survey-items-not-added)）。
-
-### 用普通代码写成对计算和最近搜索 [#pair-form]
-
-`[ForEach]` 方法拿一行的位置和截断距离内另一行的位置比较（分离推力、范围内的目标、最近的一个）时，一次处理 8 × 8 行
-（ARM64 上 4 × 4），用户不用多写任何代码：生成器从距离判断推断出表的顺序，核心让表的行沿 Morton 曲线保持有序，
-每 8 行（ARM64 上 4 行）一块、每块一个包围盒（D137，已发布），再由包围盒找出可能相遇的簇对。
-下一步：生成的成对形式本身、最近搜索的形式，以及用它重写示例里的搜索。
-
-### 向量循环：留待以后的形式 [#vector-loops-left]
-
-`[ForEach]` 方法在单线程和并行时都能得到向量循环，支持窄通道、结构体值、`Maybe<T>` 掩码、冷分支和宽行
-（[D90](/zh/docs/decisions#d90-vector-loops-reach)）。留待以后：并行方法里的掩码字（一个块传的是整段行）、并行方法里和窄通道上的
-`Maybe<T>`、窄通道和宽行的掩码字（它们改为逐行运行方法），以及 `Atan2`、`Asin`、`Pow` 这类在 .NET 10 里没有向量形式的函数。
-用得上它的方法测出更快时才发布。
-
 ## 已放弃 [#dropped]
 
 - `Added<T>`：`[Changed<T>]` 也会选出新添加的行；要区分新出现和被写过，用一个由响应系统移除的标签
@@ -82,10 +63,9 @@ Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运�
 - 内置 `Meter`：数据都在 `SystemStats` 里，发布出去是文档里给出的宿主写法，EasyEcs 不必依赖指标库
   （[D51](/zh/docs/decisions#d51-not-added)）。
 - World 校验和：对 `world.Save` 的输出做哈希，用户代码里就能做，不必给所有人定死一种算法（[D51](/zh/docs/decisions#d51-not-added)）。
-- 唯一索引旁边的地形网格、只在变化时才写 `InChunk`、按位字拷贝存在位、只拷贝变化过的边的光环：测过，没有净收益，或者被 `IDirectMapped<TKey>`
-  和推送光环的设计取代（[D73](/zh/docs/decisions#d73-survey-items-not-added)）。
-- 网格瓦片的生成式逐格内核：字节运算会提升成 `int`，模板又按行归约；瓦片负责加载光环，规则留在方法里（[D77](/zh/docs/decisions#d77-tiles)）。
-- 网格模板一次加载走多步（时间分块）、沿 y 的滑动窗口、缓存瓦片的邻居：测过，在装得进缓存的网格上更慢，或不值得为它加每实体状态
+- 唯一索引旁的地形网格、只在变化时写 `InChunk`、按位字拷贝存在位、只拷贝变化过的边的光环：测过没有净收益，或被
+  `IDirectMapped<TKey>` 取代（[D73](/zh/docs/decisions#d73-survey-items-not-added)）。
+- 网格模板每次载入算多步（时间分块）和沿 y 方向的滑动窗口：放得进缓存的网格上更慢，或不更快
   （[D77](/zh/docs/decisions#d77-tiles)）。
 - 部分快照 API：用一个系统把需要的值拷进单例里的环形缓冲（延迟补偿的写法），只拷需要的东西
   （[D51](/zh/docs/decisions#d51-not-added)）。
@@ -108,6 +88,21 @@ Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运�
   （[D102](/zh/docs/decisions#d102-systems-are-ref-structs)）。
 - 系统分派用每个系统一个函数指针、覆盖整个调度的一个生成 switch、拦截器或带保护的去虚化：按程序集的 switch 让每个系统都是直接调用，调度里连续的一段只付一次间接调用，生成器也保持增量
   （[D103](/zh/docs/decisions#d103-system-sets)）。
+- 网格瓦片的推送光环，以及光环到达时先步进瓦片内部：保留下来的光环和交换本来要拷的字节一样；保留下来的是邻居 id
+  （[D167](/zh/docs/decisions#d167-halo-pull)）。
+- 时间轮、NUMA 与大小核放置、索引批量探测：更慢，或没有机器表现出它们能消除的损失
+  （[D145](/zh/docs/decisions#d145-not-added-scheduling)）。
+- 推断 `ITracked`、`Mut<T>`、`[Consume]` 等代码里能看出的声明：仍然要写出来
+  （[D143](/zh/docs/decisions#d143-declarations-not-added)）。
+- 对称邻居对方法的向量循环：对称遍历一次处理一对（[D154](/zh/docs/decisions#d154-pair-pass-costs)）。
+- “用移除组件来暂停”和“该用标签却用了标志位”的规则：代码里看不出是哪一种（[D160](/zh/docs/decisions#d160-analyzer-facts)）。
+- 带缓冲字段和缺省字段的 `[Prefab]`、对找到的实体按键读取、分配检查辅助、打包 lookup 的参数、邻居对的方形截断
+  （[D161](/zh/docs/decisions#d161-declined-gaps)）。
+- 由 `Enter` 交出瓦片、`Rows()` 自己反向走奇数次扫描、通道移位辅助（[D162](/zh/docs/decisions#d162-tile-copy-forms)）。
+- `[Accumulate]` 系统共享阶段、批量方法的行掩码参数、给助手线程绑核（[D164](/zh/docs/decisions#d164-parallel-not-built)）。
+- 值的 zone map（`ref` 写入会让区段的上下界过期）和键的字典编码（稠密键用 `IDirectMapped<TKey>`）。
+- 查询里无空洞表的短路径、就地翻转退役实体的位、从日志读 `Removed<T>`、批量追逐（[D168](/zh/docs/decisions#d168-query-stamps)）。
+- 面向不写 C# 的用户在运行时声明组件，以及 npm 上的 WebAssembly 包（[D174](/zh/docs/decisions#d174-native-world)）。
 
 ## 相关页面 [#related]
 

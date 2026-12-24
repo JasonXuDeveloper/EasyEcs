@@ -28,27 +28,27 @@ public class ChunkSizeBenchmark
         switch (Kind)
         {
             case Body.Light:
-                _world.CreateEntities(new Entity[Entities], new Position(0, 0), new Velocity(1, 0.5f));
+                _world.CreateEntities(Entities, new Position(0, 0), new Velocity(1, 0.5f));
                 _world.AddSystem<Move>();
                 break;
             case Body.Heavy:
                 var waypoints = new ParallelPassBenchmark.Waypoints();
                 for (int i = 0; i < ParallelPassBenchmark.Waypoints.Count; i++) waypoints[i] = (MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
                 _world.AddSingleton<ParallelPassBenchmark.Waypoints>() = waypoints;
-                _world.CreateEntities(new Entity[Entities], new ParallelPassBenchmark.Agent(0, 0, 1, 0));
+                _world.CreateEntities(Entities, new ParallelPassBenchmark.Agent(0, 0, 1, 0));
                 int n = 0;
                 foreach (var item in _world.Query<ParallelPassBenchmark.Agent>())
                     item.Component1 = new ParallelPassBenchmark.Agent(n % 10_000, n++ / 10, 1, 0);
                 _world.AddSystem<Steer>();
                 break;
             case Body.Uneven:
-                _world.CreateEntities(new Entity[Entities], new Hash(0, 1));
+                _world.CreateEntities(Entities, new Hash(0, 1));
                 int row = 0;
                 foreach (var item in _world.Query<Hash>()) item.Component1 = new Hash((uint)row, row++ < Entities / 8 ? 64 : 1);
                 _world.AddSystem<Mix>();
                 break;
             default:
-                _world.CreateEntities(new Entity[Entities / 1_000], new Hash(7, 1_000));
+                _world.CreateEntities(Entities / 1_000, new Hash(7, 1_000));
                 _world.AddSystem<Mix>();
                 break;
         }

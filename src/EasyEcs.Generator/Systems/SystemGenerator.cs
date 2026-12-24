@@ -501,7 +501,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// One pass of method <paramref name="i"/>: its job made and run over the world, its reductions and [Consume]
     /// after it. A vector loop that marks rows or emits records (<see cref="Kernel.Code.VectorTail"/>) runs only where its
     /// vectors are hardware (the job's <c>Vectorizes</c>, a JIT-time constant), its marked rows changed when the pass
-    /// ends; elsewhere the method's own job (<c>Job{i}Rows</c>) runs it row by row.
+    /// ends; elsewhere, or where a clamp's bounds would throw, the method's own job (<c>Job{i}Rows</c>) runs it row by row.
     /// </summary>
     private static void EmitPass(StringBuilder sb, ForEachModel method, string forEach, int i, string world, string local, string filter, string whole, string indent)
     {
@@ -570,7 +570,11 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             return;
         }
 
-        sb.Append($"{indent}if ({job}.Vectorizes)\n{indent}{{\n");
+        // a Math.Clamp whose bounds are out of order throws: the method's own job runs then (Kernel.Code.InOrder)
+        string inOrder = string.Concat(simd.InOrder.Select(test => " && " + ParameterValue.Replace(test, m =>
+            method.Parameters[int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)] is var p && p.Kind == Symbols.ParamKind.Singleton
+                ? $"{world}.SingletonRef<{p.Type}>().Value" : Escape(p.Name))));
+        sb.Append($"{indent}if ({job}.Vectorizes{inOrder})\n{indent}{{\n");
         Pass(method, job, indent + "    ");
         if (MarksRows(simd)) sb.Append($"{indent}    {local}.d0.ForEach(ref {local}); // the rows the pass marked, each with the method's changes in order\n");
         else if (simd.StructuralChanges.Length == 1)
@@ -593,6 +597,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         int at = change.IndexOf(' ');
         return at < 0 ? (change, "") : (change.Substring(0, at), change.Substring(at + 1));
     }
+
+    /// <summary>A parameter's value as the vector loop's setup names it (<c>__p2</c>, Kernel.cs).</summary>
+    private static readonly System.Text.RegularExpressions.Regex ParameterValue = new(@"\b__p(\d+)\b");
 
     /// <summary>
     /// [Consume] in bulk: the pass made no structural change, so the rows that pass its filter (<paramref name="filter"/>,

@@ -48,7 +48,7 @@ against the code at f9faa23. What changed in the file itself:
       Owner, 2026-11-07: the other migration fixes from forms that never shipped are deleted too (hook attributes,
       `[GroupBy]` on the struct, EntityRandom's tick by hand; backlog R4): no page or record may still promise them
       (decisions, migration, analyzer.mdx, AGENTS.md's CodeFixes line, en + zh).
-- [ ] **S7. The prefetch gates' decision record** (en + zh): proven only on this VM's 260 MiB LLC; a run on an x86 box
+- [x] (W12: D147) **S7. The prefetch gates' decision record** (en + zh): proven only on this VM's 260 MiB LLC; a run on an x86 box
       with a 32 MiB LLC (`owner-m4.md` 6) is what would move a gate. Owner, 2026-11-07: that run is not made.
 - [x] **S4. Stale ApiDocs zh entries** (was 133, 170): done in c24847b.
 - [ ] **S5. Glossary (glossary.mdx + zh, and tools/docs/ApiDocs/zh/README.md for zh terms), one pass** (was 430 ordered
@@ -88,7 +88,7 @@ Breaking changes since v4.7.0 (highest priority):
       and in migration: CS0305 (`WithAny` merged). Only forms released in 4.7 get one: the other fixes of
       `EasyEcsCodeFixes.Declarations.cs` (the hook attributes, `[GroupBy]` on a struct, `EntityRandom`'s tick) are for
       forms that never shipped either; whether they go like `RenamedAttributes` is an open question for the owner.
-- [ ] **D115-D117 have no draft anywhere** (87 only reserved the numbers): write them from the commits: hooks found by
+- [x] (W12: D115-D117) **D115-D117 have no draft anywhere** (87 only reserved the numbers): write them from the commits: hooks found by
       name and EECS090 (3157a68), `WithAny` takes 2 to 9 types (b6c7c0b), `[GroupBy]` on the grouped member (0052f49),
       the world advancing `EntityRandom.Tick` on every Update (45d6170). Four choices in three numbers: the pass merges
       two or takes the next free number. `decisions.mdx:141` (the list of numbers never used) changes with them.
@@ -149,7 +149,7 @@ Features missing from where they belong:
       or what is left); #pair-form "Next: the generated pair form itself" (`[Neighbor]` shipped); "Vector loops: the
       forms left for later" after feat-inner-loops' item (g) merges (what shipped leaves, Pow is partly done); the
       Dropped line of D77 is contradicted by `Cell<,>` (D77's rewrite at WP5).
-- [ ] **D90** ("Left for later": masked words of parallel methods, `Maybe<T>` in parallel and narrow lanes, masked
+- [x] (W12: D90) **D90** ("Left for later": masked words of parallel methods, `Maybe<T>` in parallel and narrow lanes, masked
       words of narrow lanes and wide rows, Atan2 / Asin / Pow, `Vector2.Clamp`): rewrite after item (g) merges.
 
 Stale names and examples on non-history pages:
@@ -162,18 +162,18 @@ Stale names and examples on non-history pages:
       `guide/help/analyzer.mdx` (2360), zh too: write `GetOrAddSingleton`, as the samples do.
 
 Decisions and records the reports found missing:
-- [ ] **The inliner's limit, checked** (backlog Later, done in code): with D135, `MAX_INL_LCLS = 32` is RyuJIT's constant
+- [x] (W12: D135) **The inliner's limit, checked** (backlog Later, done in code): with D135, `MAX_INL_LCLS = 32` is RyuJIT's constant
       for every target (x64, ARM64, ReadyToRun, Native AOT) and counts IL locals, which no vector width changes; Mono
       (the WebAssembly demo) has no locals limit, an IL size limit of 20 bytes (30 LLVM AOT, 100 LLVM JIT) that
       `AggressiveInlining` lifts, an inline depth of 10, no inlining of methods with exception clauses: every helper a
       loop inlines keeps `AggressiveInlining`. CI runs `tools/perf/inlining.sh` on x64 and arm64 (turned off split: 22 failed
       inlines, exit 1).
-- [ ] **The reference-design renames of 2026-10-27** (naming sweep A1): one record like D141 naming each old -> new and
+- [x] (W12: D144) **The reference-design renames of 2026-10-27** (naming sweep A1): one record like D141 naming each old -> new and
       its source term: `ChunkSize` (OpenMP's chunk size), `MaxChunkSize` (was `ParallelChunkRows`, then
       `MaxChunkRows`), `IDirectMapped` (a direct-mapped cache), `Lanes.Selection` (a selection vector, was
       `RowNumbers`), `Lanes.Ballot` (CUDA's ballot), `TileStencil` (was `TileReads`), `TileBoundary.Border` (a
       Dirichlet boundary). The reasons live only in dc9cfe4 and 24bb649 today.
-- [ ] **`MaxRows` / `World.ForEachCollected`** (naming sweep B1): a record of why the one `ForEach*` name that runs
+- [x] (W12: D144) **`MaxRows` / `World.ForEachCollected`** (naming sweep B1): a record of why the one `ForEach*` name that runs
       outside a pass keeps the prefix (the collected form of a `[ForEach]` method; chosen by the owner 2026-10-30), and
       the names the owner kept on 2026-11-07 against the naming sweep: the entry-point class `{Owner}ForEach` (not
       `{Owner}Passes`) and `CopyEntities<TTag>` (not `CopyEntitiesWith`), each with its reason.
@@ -200,7 +200,7 @@ the record named) and a line of the roadmap's Dropped list (roadmap.mdx + zh, li
       `Rows()` turning odd `[GaussSeidel]` sweeps by itself; prefaulting copies, a pool of disposed worlds' columns and
       prefault against huge-page refaults; `[Accumulate]` users sharing a stage; the hand-written step + commit as the
       recommended tile form (replaced by the generated ping-pong step).
-- [ ] The six records below (en + zh).
+- [x] (W12: D162-D164, D156) The six records below (en + zh).
 
 **1. The tile handed out by `Enter` (feat-owner-calls (e), 2026-10-31; fold into the tile steps' record).**
 
@@ -338,7 +338,7 @@ zh: *已定：生成的步进就是推荐写法；读取的修复已发布。* �
 
 ### Decision drafts whose text lived outside git until 2026-11-07
 
-- [ ] D121, D124 and the streaming-stores record below into decisions.mdx + .zh.mdx (with their index rows), and the
+- [ ] (W12: the records are D121, D124, D155; the public skill is left) D121, D124 and the streaming-stores record below into decisions.mdx + .zh.mdx (with their index rows), and the
       analyzer rules into the public skill.
 
 **D121. Pass fusion (feat-fusion, merged 42a9d59; reconstructed from its commits 57dd33c, 7c7c123, cda162c, 940f624,
@@ -1588,10 +1588,10 @@ Red / Black, Footprint) and Systems/Scent/ (FootingSystem, ScentWakeSystem + Foo
 ScentStepSystem<TColor>, ScentSettleSystem<TColor>); ZombieChaseSystem reads one Trail byte;
 tests/EasyEcs.UnitTest/VoxelServerTests.cs. No src/ change.
 
-- **CI: docs/content/samples/voxel-server.mdx and .zh.mdx `## Output [#output]` blocks** must take the README's new
+- [x] (W6) **CI: docs/content/samples/voxel-server.mdx and .zh.mdx `## Output [#output]` blocks** must take the README's new
   expected output (check-sample.sh compares them; it fails on this branch until the docs pass, since docs pages were
   out of this branch's scope).
-- voxel-server.mdx + zh, "Zombies and death" (or a new section "The scent [#scent]" after Water): the distance field
+- [x] (W6) voxel-server.mdx + zh, "Zombies and death" (or a new section "The scent [#scent]" after Water): the distance field
   as a tile shader beside the water's, what it teaches that the water does not:
   - a 2D tile on the entity of a 3D one: `Ground` (16 x 16 x 1, the same key as `Chunk`, `IDirectIndexed`) because a
     tile's buffer holds Width * Depth * Height cells, so a height map cannot be a tile of the 3D chunk;
@@ -1648,7 +1648,7 @@ chunk lookup per zombie).
   VoxelServer's `Nearby`, a fifth parameter form to learn) and "Not added: box (Chebyshev) cutoffs for pair methods"
   (GA6: the only user, an AOI of chunk squares, counts viewers per chunk in O(1) through an index; a pair method would
   visit every pair within the view). Both declined by the owner.
-- The VoxelServer page says why its AOI counts instead of searching, and why an inventory is a buffer, not relations.
+- [x] (W6) The VoxelServer page says why its AOI counts instead of searching, and why an inventory is a buffer, not relations.
 
 ## fix-kernel-foreign (8b, 8d)
 
@@ -1674,7 +1674,7 @@ chunk lookup per zombie).
 - zh ApiDocs entries to refresh: Capture, Restore, `DynamicBuffer<T>.FillPool` (their English XML docs changed).
 - Snapshots page and the rollback example: Capture(into) every tick is cheap when little is written; RollbackBenchmark
   and BufferSnapshotBenchmark.RollbackSpawning on the site (new classes, bench sync).
-- VoxelServer page: the capacity region no longer fills the field buffers twice; check the walkthrough's prose.
+- [x] (W6) VoxelServer page: the capacity region no longer fills the field buffers twice; check the walkthrough's prose.
 - Decision records (agent's text, en + zh, in the scratchpad report `tasks/a0d6c60ebd81b8ba4.output`, also copied here):
   - **Incremental snapshots.** Capture(into) and Restore copy only what was written since the copy was last in sync:
     columns by LastWrite, 4,096-row blocks and 64-row words by their ticks, single rows when a word has at most 8
@@ -2054,7 +2054,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   loop"; "it calls T.M, which other assemblies cannot reach" for an internal type it names; "whose recorded body does
   not bind in this assembly"), and that the fixable "declared in another assembly ... set them by name instead" is
   now only for assemblies built without the generator.
-- samples/HotReload README + page: Move writes `position = new Position(...)` again (restored after 5fa54c1), with a
+- [x] (W6) samples/HotReload README + page: Move writes `position = new Position(...)` again (restored after 5fa54c1), with a
   line saying the contracts assembly's generator records the constructor.
 - architecture.mdx + zh (generator section): Recorder (declaring side, source output, one file per source file, read
   once per syntax tree: a syntax provider's transform reruns for every file on every keystroke otherwise) and
@@ -2104,7 +2104,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 - migration.mdx + zh, "#v4-8-new-types": drop `PaddedTile<TCell, TTile>` from the list of new types (it no longer
   exists); add nothing for `TileCells` (EditorBrowsable(Never), generated code only).
 - api.mdx + zh: `TileCells.Pool` is generated-code API (hidden): no complexity row, like `TileNeighbors.Of`.
-- samples/voxel-server page + README: the options region lost the Block and Fluid `MaxPooledLength` lines (the page
+- [x] (W6) samples/voxel-server page + README: the options region lost the Block and Fluid `MaxPooledLength` lines (the page
   includes the file; check the walkthrough's sentence about the pools).
 
 ## feat-deferred-consume (backlog item 9, G10 / GA9): `[ForEach(MaxRows = N)]`
@@ -2134,7 +2134,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   src/EasyEcs.Generator/AGENTS.md and the public skill.
 - api.mdx + zh: `World.ForEachCollected<T1..T9, TJob>(ref job, maxRows, in filter)` complexity row (O(matching
   archetypes + the rows read until maxRows are collected) + one lookup per row); `ForEachAttribute.MaxRows`.
-- samples/voxel-server.mdx + zh: the load / unload walkthrough (regions `load`, `unload` of Systems/Chunks.cs) now
+- [x] (W6) samples/voxel-server.mdx + zh: the load / unload walkthrough (regions `load`, `unload` of Systems/Chunks.cs) now
   shows the plain methods: say the budget is `MaxRows = Rules.MaxRequests`, that the requests are consumed per row,
   and that Save returns to keep a chunk; the "(a pass may not load or create entities, EECS041)" wording in the page
   if it repeats the old comment. The README's file map line for Systems/Chunks.cs if it names OnUpdate.
@@ -2231,7 +2231,7 @@ Names provisional (`docs/owner-review.md`, "Restart and Sweep"): rename everywhe
   O(1) after; `Tile<TCell, TTile>.Sweep` O(1). Then regenerate the reference (the zh entries are in tools/docs/ApiDocs/zh/tile.xml).
 - guide/help/analyzer.mdx + zh: EECS115's list gains "Restart on a tile no [GaussSeidel] sweep steps (taken by value, or a
   Jacobi step)" and "Sweep of a tile taken by value"; the message examples.
-- samples/voxel-server page (with the rewrite, voxel-rewrite.md step 6): the scent as one `[GaussSeidel]` step over
+- [x] (W6) samples/voxel-server page (with the rewrite, voxel-rewrite.md step 6): the scent as one `[GaussSeidel]` step over
   `Tile<Scent, Columns<Chunk>>` with `Restart()` and turning sweeps; what it deletes (the list in the 8c item of the backlog).
 - performance page: TileRestartBenchmark (Hand / Restart / Turn / Linger, Springs 4 / 256, Hop 1 / 8) once the bench sync
   ran it on the reference machine.
@@ -2817,7 +2817,7 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
 - **Changelog (New):** "Loops over spans and buffers inside [ForEach] methods run as vector loops"; link systems.mdx.
 - **Roadmap:** element loops (inner-loops.md WP2, WP3) shipped: sums, the index, offsets, batch methods, lambda
   passes, private helpers; the Cell form (WP5) next.
-- **VoxelServer page (samples/voxel-server.mdx + zh):** the height map is now a plain loop the generator vectorizes
+- [x] (W6) **VoxelServer page (samples/voxel-server.mdx + zh):** the height map is now a plain loop the generator vectorizes
   (HeightMap.cs); its walkthrough names the form instead of the Vector128 code.
 - **Decision D132 (draft, en):** *Element loops share the vector-loop core; the method is copied.* A loop over a
   span inside a method that runs row by row is desugared into a static local function whose ref parameters are the
@@ -3207,7 +3207,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 - example.mdx + .zh: the battle server's `Battle` is now `[Accumulate, Sum]` and its sends take `ref Reduce<Battle>`
   (regions Shoot, Send, SendFire, SendFireOut, SendGoal, SendBag); `Weakest` is `[MinBy]` (region kept); the walkthrough
   text about "written by hand because its fields combine together" goes.
-- samples/voxel-server.mdx + .zh and samples/VoxelServer/README.md: `Chunk` and `Ground` declared with `[Tile]` and
+- [x] (W6) samples/voxel-server.mdx + .zh and samples/VoxelServer/README.md: `Chunk` and `Ground` declared with `[Tile]` and
   `[UniqueKey(SlotsPerAxis = 64)]` (the hand-written `Slots` / `SlotOf` / `Beside` / shape gone); the included files change.
 - changelog.mdx + .zh (coming version, `### New`): `[Tile]` and the inferred `Beside`, `SlotsPerAxis`, `[MinBy]` / `[MaxBy]`,
   EECS124-127. No migration entry (nothing breaks).
@@ -3288,7 +3288,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   (why not CountWhereAllBitsSet / popcount on same-width lanes: Tier1 materializes the all-ones vector and a
   sign extension each iteration, 15 vs 16 instructions and slower at 1k; doubled fields keep the popcount into an
   int counter).
-- **samples/voxel-server.mdx + zh (WP7 and WP8 (e) of the inner-loops plan):** `FireDamageSystem.Hurt` is now the
+- [x] (W6) **samples/voxel-server.mdx + zh (WP7 and WP8 (e) of the inner-loops plan):** `FireDamageSystem.Hurt` is now the
   method for one row (`static void Hurt(ref Health health) => health.Value--;`), which the generator runs as a vector
   loop; the page's burn paragraph (en :370, "a batch method stamps the whole run it writes") and the SIMD list's third
   shape (en :392-395, "A [batch method] gets a run of rows as spans, and `Vector<int>` changes 8 of them...", the
@@ -3347,12 +3347,12 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 
 ## fix-tooling-lane3 (backlog Lane 3: T1-T14, T19)
 
-- `samples/VoxelServer/README.md` lists `Benchmark/` (TickBenchmark, now on BenchmarkConfig's job, built by the
+- [x] (W6) `samples/VoxelServer/README.md` lists `Benchmark/` (TickBenchmark, now on BenchmarkConfig's job, built by the
   solution): the voxel-server page's file list (en + zh) gains the line.
 - The README heading of each sample's output ("## Expected output") and the page's ("## ... [#output]") are two
   conventions for one block; `check-sample.sh` reads both through one `block` function. Unify the README heading on
   the page's form if the docs pass touches the sample READMEs.
-- The GameLoop page's output block (en + zh) is now compared by CI with its numbers masked (`SAMPLE_MASK`): its system
+- [x] (W6) The GameLoop page's output block (en + zh) is now compared by CI with its numbers masked (`SAMPLE_MASK`): its system
   lines must keep LeaveSystem ... ReplicationSystem in that order. Say on the page that the times and message counts
   vary.
 - The docs site's checks run in CI (`.github/workflows/docs.yml`: `bun run check` on `docs/**`); verify's list can say
@@ -3598,11 +3598,11 @@ names.
 - [ ] **Changelog and README "What's new"** (en + zh): "Changes that need code changes": `World.ParallelChunkRows` is
   `World.MaxChunkSize` (links the migration section); New: the tile names above as written in the coming version
   (`ColdStart`, `Ground`, `TileColumns`), no mention of the names that never shipped.
-- [ ] **D129's amendment** (decisions, en + zh; docs-todos S3 has the text): "a code fix renames it" becomes
+- [x] (W12: D129) **D129's amendment** (decisions, en + zh; docs-todos S3 has the text): "a code fix renames it" becomes
   "`[IndexKey]` never shipped, so no code fix, alias or migration entry (D141's rule)". R4 deleted the fixes for the
   removed hook attributes, `[GroupBy]` on the struct, EntityRandom's tick by hand, `[IndexKey]` and `ChunkRows`: no page
   or record may still promise them (the analyzer page's "code fix" notes, migration, decisions).
-- [ ] **Naming record** (decisions, en + zh), what was kept and why: `{Owner}ForEach` stays (not `{Owner}Passes`: it is
+- [x] (W12: D144) **Naming record** (decisions, en + zh), what was kept and why: `{Owner}ForEach` stays (not `{Owner}Passes`: it is
   a pass over rows, the form `[ForEach]` generates) and `CopyEntities<TTag>` stays (not `CopyEntitiesWith`: the tag
   names the rows copied, not a filter). The new names and their sources: `ColdStart` (a cold start: the cells begin from
   a value, the sweep count stays `Sweep`), `Ground<TTile>` (the ground of a chunk: a 2D tile under a 3D grid),
@@ -3635,7 +3635,7 @@ names.
   vector loop (its comment: "the waypoint table is a singleton of 8 points, so a vector of goals picks its points with
   one permute per field"); `Afflict` is `SimdMode.Off` (a roll applies one of three structural changes: a vector loop
   applies one change after the pass). Update the walkthrough's sentences about which systems are vector loops.
-- [ ] **D127 + zh (math lowerings) and guide pages on FloatMode: math called once per lane.** `Atan2`, `Asin`, `Acos`,
+- [ ] (W12: D127 amended; the guide pages are left) **D127 + zh (math lowerings) and guide pages on FloatMode: math called once per lane.** `Atan2`, `Asin`, `Acos`,
   `Atan`, `Cbrt`, the hyperbolic functions of doubles, `Pow` by a value, and without `FloatMode.Fast` also `Sin`,
   `Cos`, `Tan`, `Exp`, `Log`, `Log2`, `Log10` and the hyperbolic functions of floats, run once per lane inside the
   vector loop (`LaneMath.PerLane`, the scalar function's bits) when the rest of the body does at least
@@ -3650,7 +3650,7 @@ names.
   .NET 10 but by a constant ...", "MathF.Pow is not bit-exact in vector form except by 0 and 1: ..." are replaced by
   the gate's text above for a light body (a heavy body now gets its loop). "it reads 'x[i]' at an index that is not a
   constant" holds only for a table that is not uniform, longer than 16, or of 8-byte lanes.
-- [ ] **decisions + zh: fused systems run the systems' jobs.** A non-generic system's jobs, accessors and filters are
+- [x] (W12: D121) **decisions + zh: fused systems run the systems' jobs.** A non-generic system's jobs, accessors and filters are
   in an internal `__{System}_Jobs` class (EditorBrowsable never), named `__ForEach` in its file by an alias; a fusion
   of two systems references them instead of copying them (the generated text of a fusion file falls by its copies).
   Users see no API change; Rider / VS may list `__X_Jobs` in a debugger's call stack where they saw `__ForEach`.
@@ -3685,7 +3685,7 @@ feat-net11 added `net11.0` beside `net10.0` and measured .NET 11; no .NET 11 API
 runtime alone measured level, so the owner kept one target (L25) and one runtime on the site (L26); feat-net10-only
 undid the second target. What stays for users: two generator fixes and ".NET 10 and later". For the docs pass:
 
-- [ ] **Decision record** (rewrites D15 ".NET 10 only" in place, AGENTS.md "Nothing stale"): EasyEcs targets `net10.0`
+- [x] (W12: D15) **Decision record** (rewrites D15 ".NET 10 only" in place, AGENTS.md "Nothing stale"): EasyEcs targets `net10.0`
       only and runs on .NET 10 and later. Why: .NET 11 was measured (docs/plans/designs/net11.md: every .NET 11 API
       weighed from its listing equal to or slower than what EasyEcs writes; the headline worlds net11.0 against
       net10.0 within error at 0 B, section 3 B0), so a second target would double CI and the site for nothing (L25,
@@ -3792,7 +3792,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## feat-generated-text-2 (ledger L15: the generated text shortened)
 
-- [ ] **Decision record** (decisions.mdx + zh; extends D135's neighbor on generated text, or a new D): the generated
+- [x] (W12: D169) **Decision record** (decisions.mdx + zh; extends D135's neighbor on generated text, or a new D): the generated
       text is written as a reader would write it, with the IL unchanged where only the text changes: every type a
       file names twice or more through a file-level alias (`Tidy.Types`: only where a name's position proves a type;
       a closed generic of qualified arguments gets one of its own), parentheses only where precedence or a reader
@@ -3812,7 +3812,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## feat-lane-kernel (ledger L33: the lane kernel rolled out for flat jobs, package D)
 
-- [ ] **Decision record** (decisions.mdx + zh, a new D): a flat [ForEach] job's vector loop is one step written over
+- [x] (W12: D149) **Decision record** (decisions.mdx + zh, a new D): a flat [ForEach] job's vector loop is one step written over
       Core's lane types (`ILane<TSelf, T>`, `Lane512/256/128<T>`) and Core's `LaneKernel` walks it at 512, 256, then
       128 bits (512 only where `Vector512.IsHardwareAccelerated`), the rows after it the method's; the shape (4-byte
       float / int lanes, straight-line arithmetic, constants as the only uniforms, no mask, reduction, structural
@@ -4035,7 +4035,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## feat-lane-walk (package F, form 1: uniforms in the lane kernel's walk; only if its A/B ships)
 
-- [ ] **Decision record** (with feat-lane-kernel's, or its own D): a lane job is one walk per width (`ILaneWalk4`),
+- [x] (W12: D149) **Decision record** (with feat-lane-kernel's, or its own D): a lane job is one walk per width (`ILaneWalk4`),
       its loop written in the job and Core calling it per width, so a uniform (a singleton's value) is broadcast before
       the loop: RyuJIT's loop hoisting declines a cheap tree such as a broadcast once the loop's count of vector locals
       reaches the registers it assumes, and a lane struct's inlined temporaries count (lane-kernel.md, package F).
@@ -4048,7 +4048,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## chunk-floor-by-bytes (owner, L31, L32: a merging pass's chunks from its rows and its bytes per row)
 
-- [ ] **Decision record** (extends D125, `decisions.mdx` + `.zh.mdx`): a pass that merges per chunk (`Reduce<T>`,
+- [x] (W12: D125) **Decision record** (extends D125, `decisions.mdx` + `.zh.mdx`): a pass that merges per chunk (`Reduce<T>`,
       `Emit<T>`, a merging pair pass) cuts `max(floor, NextPowerOfTwo(rows) / 64)` rows a chunk, the floor
       `NextPowerOfTwo(MinChunkBytes / bytesPerRow)` and at least 64 (one presence word); whole 4,096-row blocks when it
       stamps; at most `MaxChunkSize`. Bytes per row: the generated job's hidden `RowBytes` (its query's components, its
@@ -4077,7 +4077,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-align-prefetch (owner, 2026-11-16: alignment and prefetch of the vector loops)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`): a masked word goes to its job from the cache line of its
+- [x] (W12: D126) **Decision record** (`decisions.mdx` + `.zh.mdx`): a masked word goes to its job from the cache line of its
       first passing row (`max(first, low & -line)`, `line` the rows of a line in every column), so the job's vectors
       load and store whole lines; not from the word's first row (scans rows that do not pass: HurtHot 1k 1.28 / 1.15).
       Considered and dropped, with their causes: prefetching the next small table's columns (the chase to its metadata
@@ -4088,10 +4088,10 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-c0ab (backlog C0a, C0b)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D22 / D130): the runner calls every item through one
+- [x] (W12: D177) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D22 / D130): the runner calls every item through one
       NoInlining call (`RunItem`): dynamic PGO otherwise inlines a monomorphic job into the runner's try / finally, where
       its loop kept its constants in memory (a light ParallelFor 1.35x its serial loop). Numbers: backlog C0a.
-- [ ] **Decision record** (or the tiles' record of the tile-load interceptors): a column loop from 0 or later loads at
+- [x] (W12: D156) **Decision record** (or the tiles' record of the tile-load interceptors): a column loop from 0 or later loads at
       its column zero-extended plus a constant (one index per column, the offsets in the displacements); the first form
       overran the stencil method's inline budget and was dropped, the shipped one checks a numeric bound with `Fits`.
       Numbers: backlog C0b.
@@ -4103,7 +4103,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-c0cd (backlog C0c, C0d)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the records of MergedChunks / MinChunkBytes, owner L31 /
+- [x] (W12: D177) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the records of MergedChunks / MinChunkBytes, owner L31 /
       L32): a parallel pass that merges (Reduce<T>, Emit<T>) and whose rows fit one chunk of its count cut runs that
       chunk on the calling thread without cutting: its serial form, the same bits. Why: the cut, the runner and the
       merge cost 1.1x a float sum of 1,000 rows and 1.35x an integer sum's vector loop. Considered: a cost threshold
@@ -4122,7 +4122,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-c0e-c11 (backlog C0e, C11)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`): extend [D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)
+- [x] (W12: D22) **Decision record** (`decisions.mdx` + `.zh.mdx`): extend [D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)
       (or a new record beside it, cross-linked from D22 and D130): helpers are kept while a run with them is a fifth
       faster than its items' summed thread time and not a quarter slower than a run alone measured while wide (one run
       in a period, the first after four runs, then 16 to 1,024 runs apart); a work moved alone by a run alone keeps
@@ -4146,7 +4146,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-c0f (backlog C0f)
 
-- [ ] **Decision record** (beside the C0e / C11 record of perf-c0e-c11, or in it; cross-linked from D22 and D130): a
+- [x] (W12: D22) **Decision record** (beside the C0e / C11 record of perf-c0e-c11, or in it; cross-linked from D22 and D130): a
       parallel pass whose work runs alone walks its chunks in place (no cut kept, no runner), each chunk merged as it
       ends, so its result keeps the bits of the cut; a settled run alone is timed one run in eight after the first eight
       (a pair of clock reads is about 50 ns). Why: SumParallelReduce at 10,000 rows cost 1.33x its serial pass; now
@@ -4160,12 +4160,12 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## research-pair-churn (backlog research-pair-churn: rows that come and go every tick)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D137 and the pair records): a pair pass finds its cluster
+- [x] (W12: D154) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D137 and the pair records): a pair pass finds its cluster
       pairs through a grid over the two axes the boxes spread the most along (cells about a box wide; boxes wider than
       four cells walk the other side's grid), not a sweep along one axis: the sweep met every box of its strip across
       the map, O(boxes^1.5) (330 boxes walked per box at 100,000 rows); the lists by two counting sorts. Numbers: backlog
       research-pair-churn (draw 27.8 -> 12 ms per draw at 100,000 churned rows, 3.1 -> 1.1 ms at 10,000; PairLists 0.52-0.98 of base).
-- [ ] **Decision record**: an ordered table is sorted sooner than its cadence when the pair passes paid, since its sort,
+- [x] (W12: D137) **Decision record**: an ordered table is sorted sooner than its cadence when the pair passes paid, since its sort,
       for its rows out of place (joined past the sorted rows or moved into a removed one's place) what a sort costs, the
       next update's passes counted at the last update's cost per such row (ski rental, `RowOrder.SortCost` = 100 row
       pairs a row, screened against 30 / 300 / 1,000 and a sort every update); rows that only move never ask. What was
@@ -4183,7 +4183,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## research-pair-filtered-rows (backlog research-pair-filtered-rows: a filter that passes few rows)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the pair records and research-pair-churn's): a pair
+- [x] (W12: D154) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the pair records and research-pair-churn's): a pair
       pass whose row filter passes few rows draws its lists for the clusters holding a passing row only, while they
       are fewer than one in four of the table's (`PartialShare`), and draws again when a cluster outside them gains one;
       such a list does not feed the early sort. Why: a cluster gaining a passing row raises its reach, which kept the
@@ -4201,7 +4201,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## research-pair-draw-few (backlog research-pair-draw-few: a pass over few rows costs its clusters)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside research-pair-filtered-rows' record, which it extends):
+- [x] (W12: D154) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside research-pair-filtered-rows' record, which it extends):
       a pair pass whose filter passes few rows checks only the boxes of the clusters holding one and reads only their
       rows' cutoffs (a cluster that left its box or whose reach grew kept again alone), its list is drawn through the
       other table's grid kept while that table's boxes are, and a cluster that gains a passing row is added to the
@@ -4219,7 +4219,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-c16 (backlog C16: a table's resize allocates uninitialized)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D28's growth and the huge-page records): a doubling step
+- [x] (W12: D28) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D28's growth and the huge-page records): a doubling step
       or a trim allocates its unmanaged arrays (columns, entity rows, presence bits, change-tick summaries)
       uninitialized and zeroes only the part past the copy, through `HugePages.Clear`: resident pages cleared, pages
       never touched dropped. Why: the GC zeroes memory it hands out again whole, the copied rows included, and leaves
@@ -4235,7 +4235,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## perf-c19 (backlog C19: a world's unmanaged memory on mimalloc; ledger L39-L44)
 
-- [ ] **Decision record: mimalloc blocks for a world's unmanaged buffers** (`decisions.mdx` + `.zh.mdx`, beside the
+- [x] (W12: D170) **Decision record: mimalloc blocks for a world's unmanaged buffers** (`decisions.mdx` + `.zh.mdx`, beside the
       huge-page and growth records): entity records, entity rows, unmanaged columns, presence bits, change-tick
       summaries, free ids, relation links, marked rows' words, save selections, sort and cluster scratch, a pair pass's
       neighbor lists and snapshot copies live on 64-byte-aligned blocks of mimalloc v2.1.7 (`NativeColumns` per world,
@@ -4247,13 +4247,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       Capture 0.51-0.67x, Load 0.85-0.87x. Considered: NativeMemory (the C runtime's allocator: about the pinned heap's
       time, NativeColumnsBenchmark.NativeMemory), GC.AddMemoryPressure (it starts the gen2 collections being removed),
       the columns alone (the first build). Numbers: backlog C19.
-- [ ] **Decision record: what stays on the GC heap, measured** — a value index's id lists: a list's head lives in the
+- [x] (W12: D170) **Decision record: what stays on the GC heap, measured** — a value index's id lists: a list's head lives in the
       dictionary of its keys, and a block's reference, address and length make it 40 bytes against an array's 24
       (IndexBenchmark LookupUnique 1.20x, RekeyAndLookup 1.42-1.63x, CreateUnique 1.16-1.28x the arrays'); a pair pass's
       warm-up scratch (PairState, PairList, Grid, Clusters, PairHalves, PairSchedule and PairRun's fixed arrays): sized
       by the first draws and never regrown in steady state, so neither gen2 churn nor large (coordinator's call); only
       the Verlet neighbor lists, which grow with the rows, moved.
-- [ ] **Decision record: when a block is freed**: a block a resize, a trim or a dropped table replaces is retired, not
+- [x] (W12: D170) **Decision record: when a block is freed**: a block a resize, a trim or a dropped table replaces is retired, not
       freed, since a pass in flight may hold an address into it (a pinned array stayed alive for the GC); retired blocks
       go when no pass runs (the last pass's end, an update, a type removal). A trim frees nothing inside the call (owner,
       L44): what it lets go waits for the next update or trim, and a trim frees what was retired before it, so a world
@@ -4262,19 +4262,19 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       deferred, 0.71-0.79x. Dispose frees every block but the records' (handles still read them to find themselves
       stale), which the owner's finalizer frees with a world never disposed. Considered: freeing at once (unsafe for
       passes in flight), reference counts per block (a count per access).
-- [ ] **Decision record: freed memory stays mapped for a second** (`NativeBlocks.PurgeDelayMs`): mimalloc's purge delay
+- [x] (W12: D170) **Decision record: freed memory stays mapped for a second** (`NativeBlocks.PurgeDelayMs`): mimalloc's purge delay
       set to 1,000 ms (arenas 10 s) unless the process sets `MIMALLOC_PURGE_DELAY`. At the default 10 ms a disposed or
       trimmed world's pages went back to the OS before the next world took them and every page faulted in again
       (PageFaultBenchmark.Create 1M: 2,817 minor faults a round against the pinned heap's 954; Create 1.07-1.16x,
       WorldCreate 1M 1.16x, FullCopyBenchmark.Grow 4M 1.30-1.47x). At 1 s: 0.41-0.79x the pinned heap's. Considered:
       never purging (0.44-0.89x, but a trimmed world's memory would never go back), MADV_FREE instead of decommit
       (0.68-0.87x). The memory goes back to the OS a second after it is freed, on the allocator's next call.
-- [ ] **Decision record: throw helpers on hot paths never carry NoInlining** (extend the existing rule's record, or add
+- [x] (W12: D170) **Decision record: throw helpers on hot paths never carry NoInlining** (extend the existing rule's record, or add
       one beside it): `NativeArray`'s range check called a NoInlining `ThrowIndex`, a call the JIT took to return; inside
       a pair loop reading the neighbor's Entity it clobbered the caller-saved registers and the loop kept its column refs
       on the stack (184-byte frame against 88; PairsBenchmark.GeneratedRows 1.14-1.21x, then 0.92-1.04x with
       `[DoesNotReturn]` alone, as Entity.ThrowStale).
-- [ ] **Decision record: the entity record names its table by id** (`EntityMeta.Table`; `World.Tables`, `World.ByBits`
+- [x] (W12: D170) **Decision record: the entity record names its table by id** (`EntityMeta.Table`; `World.Tables`, `World.ByBits`
       by the same id; `World.HotFields`): a record on a native block holds no reference. What keeps the extra load off
       the hot paths: a handle's read goes record -> `ByBits[id]` -> column entry, as many dependent loads as record ->
       table -> entries before (HandleAccess 0.93-0.95x, TryGetEntity 0.93-0.95x, TrackedHandleWrite 0.83-0.88x); the
@@ -4284,13 +4284,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       table through `Hot.Last`, the table the last one went through, tested by a predicted branch instead of loaded
       (MicroBenchmarks.RemoveMany 1.20x -> 1.02-1.09x). Where a path needs the table object itself on a read (`entity.Run`
       with a filter: `SingleEntityBenchmark.Run` 1.06-1.23x in the last screen), the load remains: see backlog C19.
-- [ ] **Decision record: Native AOT links mimalloc statically** (L42): a Native AOT publish links the runtime's
+- [x] (W12: D171) **Decision record: Native AOT links mimalloc statically** (L42): a Native AOT publish links the runtime's
       `libmimalloc.a` / `mimalloc-static.lib` (`build/EasyEcs.targets`: DirectPInvoke + NativeLibrary;
       `EasyEcsStaticMimalloc=false` keeps the shared library beside the executable). Measured: tests/EasyEcs.Aot passes
       with no library beside the binary (statically linked: `mi_malloc_aligned` in the binary's symbols), wall time of the
       AOT check 72.7 ms median against 71.0 ms with the shared library (25 runs each, alternated; quartiles overlap):
       level in time, one file fewer to ship.
-- [ ] **Decision record: WebAssembly compiles mimalloc's sources** (L41): the package carries mimalloc's sources
+- [x] (W12: D171) **Decision record: WebAssembly compiles mimalloc's sources** (L41): the package carries mimalloc's sources
       (`build/native/mimalloc/`) and `build/mimalloc.c`, which an app building its native module for browser-wasm (Mono
       AOT or WasmBuildNative) compiles through emcc (`NativeFileReference`: the file's name is the module the LibraryImports
       resolve to, and no prebuilt library has to match the app's emscripten); without a native build, or with
@@ -4365,7 +4365,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
 - [ ] **Glossary** (en + zh): C ABI, FFI, Native AOT shared library (`NativeLib=Shared`), export / entry point, handle.
 - [ ] **Public skill** (`skills/easyecs/SKILL.md`): `[ExportWorld]` and its rules (one per assembly, static, no
       parameters, in the published project), EECS134-135.
-- [ ] **Decision records** (with N6's I1-I5 records; drafts):
+- [x] (W12: D174) **Decision records** (with N6's I1-I5 records; drafts):
   - **The exports are generated into the user's assembly, each one line calling EasyEcs.Native.** Native AOT exports
     only the root assembly's `[UnmanagedCallersOnly]` methods by default; ILC's `UnmanagedEntryPointsAssembly` item could
     export EasyEcs.Native's own, but `easyecs_world_create` must call the user's method, so the generator writes the
@@ -4434,7 +4434,7 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
 - [ ] **Public skill**: export a component, singleton or query; batch first (spawn from arrays, `_get_many`, runs), never a
       call per entity per tick from Node or Go; no `[StructLayout(Explicit/Auto)]` on exported components; a query's
       components keep no index or group; EECS136-138.
-- [ ] **Decision records** (drafts):
+- [x] (W12: D174) **Decision records** (drafts):
   - **Exports are declared by assembly attributes, not inferred.** `[assembly: ExportComponent<T>]` /
     `[assembly: ExportQuery<T1, ...>]` in the published project: the C surface is what the owner of the library chose
     (every component of a compilation would be an ABI no one asked for, a name per type the header carries forever),
@@ -4512,7 +4512,7 @@ names its parameters after the components (C# only, no caller). The C struct of 
 - [ ] **Glossary** (en + zh): binding, `-sys` crate, cgo, koffi, `_Static_assert`, rpath.
 - [ ] **Public skill**: after publishing, use the generated bindings rather than declaring functions by hand; batch first
       (runs, arrays) from Node and Go; never keep a run's slice across a structural call.
-- [ ] **Decision records** (drafts):
+- [x] (W12: D175) **Decision records** (drafts):
   - **The writer runs after the build, a tool reading a model the generator wrote into the assembly** (not an MSBuild
     task, not the generator, not a tool reading attributes): a Roslyn generator cannot write files; an in-process
     MSBuild task would load the user's assembly into MSBuild (file locks, node reuse, Visual Studio's .NET Framework
@@ -4605,7 +4605,7 @@ EECS137 (a C type both would declare).
 - [ ] **Glossary** (en + zh): host system (宿主系统), callback (回调), access mask (写入掩码: the columns a host system writes).
 - [ ] **Public skill**: a host system over an exported query rather than `_runs` in the host's loop when it must run at its
       place among the world's systems; declare its writes; never call the world from its callback.
-- [ ] **Decision records** (drafts):
+- [x] (W12: D176) **Decision records** (drafts):
   - **A host system is a callback over an exported query, not over component names given at run time.** The run struct,
     its header type, Rust's typed slices, Node's typed arrays and Go's slices already exist per query (N2, N3), and
     their layouts are checked at compile and load time; a generic form (`const char* const* components` and a run of
@@ -4684,7 +4684,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [ ] **Glossary** (en + zh): crate, npm package, Go module, Trusted Publishing (可信发布).
 - [ ] **Public skill**: install `EasyEcs.Native`, never hand-copy the generated bindings into a registry package; the
       generated crate / module is the project's, its dependencies the published ones.
-- [ ] **Decision records** (drafts):
+- [x] (W12: D175) **Decision records** (drafts):
   - **What the registries publish: the fixed ABI, not the bindings** (I3). The bindings depend on each project's types,
     so no registry can hold them; what every project shares is the twelve fixed functions, the statuses, the errors,
     the world's own calls and the host systems' plumbing. Those are published (crates.io `easyecs-sys` + `easyecs`, npm
@@ -4753,7 +4753,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## research-pair-wide-clusters (backlog research-pair-wide-clusters: clusters across a jump of the key)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D137 and the pair records): a pair method over two axes
+- [x] (W12: D137) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside D137 and the pair records): a pair method over two axes
       orders its tables by the Hilbert key of the position (`RowKeys.Hilbert`), quantized by half the cutoff; one or
       three axes keep Morton's. Why: Morton's order jumps at every quadrant boundary, so clusters span up to the map
       and many more are L-shaped; Hilbert's neighboring keys are neighboring cells (0.73 of the row-pair candidates of a
@@ -4762,7 +4762,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       the key jumps (both dominated: owner-review.md), a quarter of the cutoff (0.98 of a half's, more key bits).
       Numbers: backlog research-pair-wide-clusters. The ordered-tables record's draft above says so in its
       "Considered" line (rewritten here; it said the boxes absorb Morton's jumps).
-- [ ] **Decision record** (or the threading record): the parallel pass writing both sides runs each color's phase as
+- [x] (W12: D154) **Decision record** (or the threading record): the parallel pass writing both sides runs each color's phase as
       a work of its own, so the runner's choice of helpers is timed per phase (one choice over phases of 106 and 6
       chunks ran a sparse crowd on one thread). Numbers: backlog research-pair-wide-clusters.
 - [ ] **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row names the Morton code only (add `RowKeys.Hilbert`);
@@ -4793,7 +4793,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       for every new pass (one copy per pass type, the array doubling each time: 64 KB at the third); a pass destroying
       many rows no longer grows its table's tombstone list; an ordered index built after a reserve sorts into its
       reserved keys.
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the tombstones' record): a table lists one tombstone per
+- [x] (W12: D172) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside the tombstones' record): a table lists one tombstone per
       64 rows of its room, sized when its rows are, and past that FillHoles scans the rows (at most 64 read per tombstone
       closed). Why: a list grown by doubling allocated in the first burst of a reserved table (65 KB twice in the voxel
       server), and a list sized for every reserved row cost 4 bytes a row (+8 % of PageFaultBenchmark.Reserve's bytes,
@@ -4802,7 +4802,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## research-pair-hilbert-3d (backlog research-pair-hilbert-3d: the Hilbert key over three axes)
 
-- [ ] **Decision record** (the research-pair-wide-clusters record above, widened, `decisions.mdx` + `.zh.mdx`): a pair
+- [x] (W12: D137) **Decision record** (the research-pair-wide-clusters record above, widened, `decisions.mdx` + `.zh.mdx`): a pair
       method over two or three axes orders its tables by the Hilbert key (`RowKeys.Hilbert(point, axes, cell)`); one
       axis by the coordinate. Three axes: Skilling's curve as a table of its 24 orientations x 512 triples of octants,
       walked three levels a step (a 24 KB table built once, seven loads a key, no branch). Why: Morton's jumps
@@ -4823,7 +4823,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## exemplar-finish (backlog Finish 2.a, 2.d)
 
-- [ ] **samples/voxel-server.mdx + zh** (`#simd`, and the features list above): the terrain is a fourth shape: a layer of a
+- [x] (W6) **samples/voxel-server.mdx + zh** (`#simd`, and the features list above): the terrain is a fourth shape: a layer of a
       new chunk is a byte loop comparing its height with each column's top (`ChunkGenerateSystem`, region `load`), plain C#
       the generator vectorizes. The section still says the height map's and the fire's SIMD is written by hand ("one
       `ConditionalSelect` per layer", "the method does it"): both are plain methods now.
@@ -4835,7 +4835,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## Worlds on several threads and the pools (voxel-regions, 2026-12-23)
 
-- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside "Emitted<T> keeps the chunks' lists as segments"): the lists
+- [x] (W12: D173) **Decision record** (`decisions.mdx` + `.zh.mdx`, beside "Emitted<T> keeps the chunks' lists as segments"): the lists
       of an emitting pass's chunks belong to the world, and all of them are as long as the longest chunk needed. Why: which
       list a chunk gets, and how many lists worlds on several threads hold at once, are up to the threads, so a pool per
       process with lists of their own lengths kept growing at times nobody could warm up. A list goes back to the pool that
@@ -4847,9 +4847,13 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] **`guide/production/diagnostics#trim`** (`TrimExcess`): it also lets the lists of emitting passes go.
 - [ ] **Changelog (Fixes):** worlds emitting the same record on several threads no longer grow each other's lists; a second
       world's `ReserveBuffers` no longer counts the first's lists as its own.
-- [ ] In the same record, the numbers: against 918ababc the parallel emit rows are 6-12 % faster or level at 0 B.
+- [x] (W12: D173) In the same record, the numbers: against 918ababc the parallel emit rows are 6-12 % faster or level at 0 B.
       `EmitSerial` at 100,000 rows read 8-10 % slower in three A/B rounds, although the row loop's Tier1 code is the
       base's line for line; with the parallel passes taken out of the benchmark's setup it is level (128.5 against
-      128.3 us, 20 launches a side), so it is taken for where the setup leaves the record array (addresses not compared).
+      128.3 us, 20 launches a side). Measured since (emit-records): the records and the columns lie at the same virtual
+      addresses in both, so no 4K aliasing differs (physical pages were not compared). Launches of one binary spread from 91 to 140 us, and the
+      difference is there only with dynamic PGO: 24 launches a side 111.8 against 105.2 us (p = 0.04), without PGO 16 a
+      side 271.8 against 271.4. Which choice of the JIT's differs is not known. After emit-records it is 109.6 (p = 0.19)
+      and not slower in every round; the method as a user writes it is a vector loop, at half the time.
 - [ ] **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
       world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.

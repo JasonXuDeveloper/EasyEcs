@@ -21,7 +21,7 @@ static class Support
     {
         var arena = world.Arena.Size;
         int inside = 0;
-        foreach (var item in world.Query<Position>())
+        foreach (var item in world.Read<Position>()) // Read, not Query: the loop only reads
         {
             var p = item.Position.Value;
             if (p.X >= 0 && p.X <= arena.X && p.Y >= 0 && p.Y <= arena.Y) inside++;

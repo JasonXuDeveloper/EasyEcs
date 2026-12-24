@@ -14,8 +14,8 @@ namespace EasyEcs;
 public interface IIndexed;
 
 /// <summary>
-/// A component whose <see cref="Key"/> the world indexes: <c>world.Index&lt;T, TKey&gt;().Find(key)</c> enumerates the
-/// entities whose <typeparamref name="TKey"/> equals a value (an item's owner, a player's name, a cell of a grid). An
+/// A component whose <see cref="Key"/> the world indexes: <c>world.Index&lt;T, TKey&gt;().Find(key)</c> (the generated <c>world.XIndex</c>)
+/// enumerates the entities whose <typeparamref name="TKey"/> equals a value (an item's owner, a player's name, a cell of a grid). An
 /// <see cref="EntityId"/> key makes the component a relation: <c>ChildOf(EntityId Parent)</c> indexed by its parent
 /// finds the children of an entity. The index follows the values written with <c>Set</c> and <c>CreateEntity</c> as they are
 /// written, so an indexed component is never written through a <c>ref</c> (<c>Get</c>, <c>ref</c> parameters, query
@@ -609,14 +609,14 @@ public sealed partial class ValueIndex<T, TKey> : World.IValueIndex, World.IInde
     }
 
     /// <summary>New entities all given <paramref name="value"/> (CreateEntities): one key lookup, the list sized once.</summary>
-    void World.IIndexOf<T>.PutAll(ReadOnlySpan<Entity> entities, in T value)
+    void World.IIndexOf<T>.PutAll(ReadOnlySpan<EntityId> rows, in T value)
     {
         if (!_built) return;
         var key = value.Key;
         if (IsNull(key)) return;
         ref var head = ref AddHead(key);
-        if (!Unique) head.Reserve(entities.Length, _spares); // a unique key holds its one entity inline
-        foreach (var entity in entities)
+        if (!Unique) head.Reserve(rows.Length, _spares); // a unique key holds its one entity inline
+        foreach (var entity in rows)
         {
             int id = entity.Index;
             if (id >= _nodes.Length) Array.Resize(ref _nodes, Math.Max(id + 1, _nodes.Length * 2));

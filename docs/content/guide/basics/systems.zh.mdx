@@ -451,18 +451,18 @@ public ref struct MoveSystem
 `[With<In<TActor>>]` 会报 CS8968）。这时让分组实现 `ISystemGroupWith<T>` 或 `ISystemGroupWithout<T>`，直接实现或通过接口继承都行，
 效果和特性一样：一个接口就能给每种 actor 类型各配一个分组。
 
-actor 模式再往前走一步：每种 actor 用一个类型，它同时是 actor 的键组件（建了索引，消息能找到自己的 actor）、actor 的系统分组，
+actor 模式再往前走一步：每种 actor 用一个类型，它同时是 actor 的键组件（唯一键，消息能找到自己那一个 actor）、actor 的系统分组，
 并通过接口带上分组的过滤：
 
 ```csharp
 public struct In<TActor> : IComponent;             // 某一种 actor 的标签
 
-public interface IActor<TSelf> : IComponent, IIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
-    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IIndexed 要求 IEquatable
+public interface IActor<TSelf> : IComponent, IUniqueIndexed<TSelf>, ISystemGroup, ISystemGroupWith<In<TSelf>>
+    where TSelf : struct, IActor<TSelf>, IEquatable<TSelf>;   // IUniqueIndexed 要求 IEquatable
 
-// 键组件、索引键、系统分组都是这一个类型：类型上的 [LookupKey] 让整个值作为键，
+// 键组件、唯一键、系统分组都是这一个类型：类型上的 [UniqueKey] 让整个值作为键，
 // 生成器显式实现 Key，所以 record 的 ToString() 不会打印它。
-[LookupKey]
+[UniqueKey]
 public readonly partial record struct Shop(long Id) : IActor<Shop>;
 
 public record struct Stock(int Items) : IComponent;
@@ -479,7 +479,7 @@ public ref struct RestockSystem
 world.AddSystem<RestockSystem>();
 world.CreateEntity(new Shop(7), new In<Shop>(), new Stock(0));
 world.Update<Shop>();                               // 商店的系统，只遍历商店 actor
-bool open = world.ShopIndex.TryFind(new Shop(7), out var shop);   // 消息找到它的 actor
+bool open = world.ShopIndex.TryGet(new Shop(7), out var shop);   // 消息找到它的 actor
 ```
 
 完整程序见 [Actors 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)：两种 actor、

@@ -155,6 +155,9 @@ public partial class AnalyzerTests
     [TestCase("public static class U { public static void F(World w, Entity[] more) { var all = new Entity[64]; all = more; for (int i = 0; i < all.Length; i++) all[i] = w.CreateEntity(new P { V = i }); } }", "EECS031")]
     [TestCase("public static class U { public static void F(World w, Prefab p, Entity[] all) { for (int i = 0; i < all.Length; i++) all[i] = w.Instantiate(p, new P()); } }", "EECS031")]
     [TestCase("public static class U { public static void F(World w, Prefab p, int n) { for (int i = 0; i < n; i++) w.Instantiate(p, new P { V = i }); } }")] // no table to reserve
+    [TestCase("public static class U { public static void F(World w, int n) { for (int i = 0; i < n; i++) w.Instantiate(new Prefab()); } }", "EECS031")]
+    [TestCase("public static class U { public static void F(World w, Prefab p, int n) { for (int i = 0; i < n; i++) w.Instantiate(p, n, new P()); } }")] // the count form: batches
+    [TestCase("public static class U { public static void F(World w, int n) { for (int i = 0; i < n; i++) w.CreateEntities(10, new P()); } }")]
     // EECS031 on nested loops: the product of the counts decides, reported once on the outermost loop.
     [TestCase("public static class U { public static void F(World w, int side) { for (int x = 0; x < side; x++) for (int y = 0; y < side; y++) w.CreateEntity(new P { V = x + y }); } }", "EECS031")]
     [TestCase("public static class U { const int Side = 100; public static void F(World w) { for (int x = 0; x < Side; x++) { for (int y = 0; y < Side; y++) w.CreateEntity(new P { V = x + y }); } } }", "EECS031")] // 10,000 rows

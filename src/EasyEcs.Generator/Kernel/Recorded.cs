@@ -123,7 +123,8 @@ internal sealed class Recorded
 
     /// <summary>
     /// The member each parameter of a constructor declared in this compilation sets (null where it sets none), or the
-    /// reason it is not known: a record's positional parameters set their properties; a constructor whose body only
+    /// reason it is not known: a record's positional parameters set their properties; a primary constructor's
+    /// parameters set the members they initialize; a constructor whose body only
     /// assigns parameters to fields or auto-properties sets those. A field or property initializer the constructor also
     /// runs is a value of its own, so the members are not known then either. Read once for the vector loop (Kernel.Struct.cs)
     /// and for what the generator records for other assemblies (Recorder.cs), so both say the same.
@@ -144,6 +145,8 @@ internal sealed class Recorded
             return Initialized(type, ct) is { } initialized ? (null, initialized) : (assigned, null);
         }
 
+        if (syntax is TypeDeclarationSyntax) return Primary(constructor, compilation, ct);
+
         if (syntax is not ConstructorDeclarationSyntax { Initializer: null } declaration
             || Kernel.ModelOf(compilation, declaration.SyntaxTree).GetOperation(declaration, ct) is not IConstructorBodyOperation body)
             return (null, $"{type.Name}'s constructor is not declared in this compilation, so the fields it sets are not known");
@@ -163,20 +166,54 @@ internal sealed class Recorded
         return Initialized(type, ct) is { } reason ? (null, reason) : (assigned, null);
     }
 
+    /// <summary>
+    /// <see cref="Assignments"/> of a primary constructor (<c>struct Armor(float guard)</c>): each parameter gives one field
+    /// or auto-property its initial value as it is. One a member reads is a field of its own no lane holds.
+    /// </summary>
+    private static (ISymbol?[]? Members, string? Reason) Primary(IMethodSymbol constructor, Compilation compilation, System.Threading.CancellationToken ct)
+    {
+        var type = constructor.ContainingType;
+        var assigned = new ISymbol?[constructor.Parameters.Length];
+        var given = new HashSet<SyntaxNode>();
+        foreach (var member in type.GetMembers())
+        {
+            if (member.IsStatic || InitialValue(member, ct) is not { } initial) continue;
+            if (Unwrap(Kernel.ModelOf(compilation, initial.SyntaxTree).GetOperation(initial, ct)!) is not IParameterReferenceOperation { Parameter: var p }
+                || !SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, constructor) || assigned[p.Ordinal] != null)
+                return (null, $"{type.Name}'s constructor also gives '{member.Name}' its initial value ('{Text(initial)}')");
+            assigned[p.Ordinal] = member;
+            given.Add(initial);
+        }
+
+        foreach (var parameter in constructor.Parameters)
+        {
+            if (assigned[parameter.Ordinal] == null)
+                return (null, $"the parameter '{parameter.Name}' of {type.Name}'s constructor sets no field: give a field its value ('_{parameter.Name} = {parameter.Name}')");
+            foreach (var part in type.DeclaringSyntaxReferences)
+                foreach (var name in part.GetSyntax(ct).DescendantNodes().OfType<IdentifierNameSyntax>())
+                    if (name.Identifier.ValueText == parameter.Name && !given.Contains(name)
+                        && SymbolEqualityComparer.Default.Equals(Kernel.ModelOf(compilation, name.SyntaxTree).GetSymbolInfo(name, ct).Symbol, parameter))
+                        return (null, $"a member of {type.Name} reads its constructor's parameter '{parameter.Name}': read the field '{assigned[parameter.Ordinal]!.Name}' instead");
+        }
+        return (assigned, null);
+    }
+
+    /// <summary>The initializer of a field or property, or null.</summary>
+    private static ExpressionSyntax? InitialValue(ISymbol member, System.Threading.CancellationToken ct) =>
+        member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) switch
+        {
+            VariableDeclaratorSyntax { Initializer: { } value } when member is IFieldSymbol => value.Value,
+            PropertyDeclarationSyntax { Initializer: { } value } when member is IPropertySymbol => value.Value,
+            _ => null,
+        };
+
     /// <summary>The reason a constructor of <paramref name="type"/> sets more than its parameters: a field or property initializer it runs.</summary>
     private static string? Initialized(INamedTypeSymbol type, System.Threading.CancellationToken ct)
     {
         foreach (var member in type.GetMembers())
         {
-            if (member.IsStatic) continue;
-            var initializer = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) switch
-            {
-                VariableDeclaratorSyntax { Initializer: { } value } when member is IFieldSymbol => value,
-                PropertyDeclarationSyntax { Initializer: { } value } when member is IPropertySymbol => value,
-                _ => null,
-            };
-            if (initializer != null)
-                return $"{type.Name}'s constructor also gives '{member.Name}' its initial value ('{Text(initializer.Value)}')";
+            if (!member.IsStatic && InitialValue(member, ct) is { } initial)
+                return $"{type.Name}'s constructor also gives '{member.Name}' its initial value ('{Text(initial)}')";
         }
         return null;
     }

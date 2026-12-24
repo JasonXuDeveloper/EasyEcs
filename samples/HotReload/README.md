@@ -1,6 +1,6 @@
 # HotReload
 
-Game logic in a plugin that is replaced while the world keeps running. Read [MultiWorld](../MultiWorld) first.
+Game logic in a plugin that is replaced while the world keeps running. Read [SaveLoad](../SaveLoad) first.
 
 What each file teaches, with its code, is on the docs site: [HotReload](https://ecs.xgamedev.net/en/docs/samples/hot-reload)
 ([中文](https://ecs.xgamedev.net/zh/docs/samples/hot-reload)).
@@ -18,6 +18,9 @@ What each file teaches, with its code, is on the docs site: [HotReload](https://
 | [HotReload.Host/Program.cs](HotReload.Host/Program.cs) | version 1: load, 3 updates, save, unload; version 2: load, load the save, 2 updates |
 | [HotReload.Host/Host/Plugins.cs](HotReload.Host/Host/Plugins.cs) | plumbing that is not the ECS lesson: the collectible `PluginContext`, finding the `IGamePlugin`, waiting for collection |
 | [HotReload.Host/Support.cs](HotReload.Host/Support.cs) | `Checks`: a line per check |
+
+The host's `MoveSystem` writes `new Position(..)` of a contracts type and still runs as a vector loop: the contracts
+project builds with EasyEcs's generator, which records the constructor for other assemblies.
 
 The contracts assembly loads once into the default context; the plugin resolves it from there, so its `Position`
 is the host's. The plugin project is built with the host and copied into the host's `plugins/` folder.

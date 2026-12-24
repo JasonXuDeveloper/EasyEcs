@@ -212,8 +212,7 @@ pass open until the next `Update()`, which closes it. There is nothing to call a
 For changes to whole sets of entities, the bulk forms take the structural gate once:
 
 ```csharp
-var wave = new Entity[1_000];
-world.CreateEntities(wave, new Position(0, 0), new Lifetime(60));
+world.CreateEntities(1_000, new Position(0, 0), new Lifetime(60));
 int expired = world.DestroyAll<Lifetime>(QueryFilter.Create().With<Dead>());
 ```
 
@@ -237,7 +236,7 @@ world.Reserve<Position, Lifetime>(100_000);
 for (int i = 0; i < 100_000; i++) world.CreateEntity(new Position(i, 0), new Lifetime(60));
 ```
 
-`CreateEntities` reserves on its own. `Reserve(prefab, count)` does the same for a prefab's instances
+`CreateEntities` reserves on its own, in its count form (no handles) as in its span form. `Reserve(prefab, count)` does the same for a prefab's instances
 ([Prefabs](/en/docs/guide/basics/prefabs)), and `EnsureEntityCapacity(n)` sizes only the entity storage, for entities spread
 over many tables. Entities that a [group](/en/docs/guide/data/groups) puts in another table grow that one.
 

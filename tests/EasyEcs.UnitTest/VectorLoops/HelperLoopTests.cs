@@ -80,6 +80,15 @@ public static class MettleExtensions
     }
 }
 
+/// <summary>A helper struct made for one call, whose members call each other without naming a receiver.</summary>
+public readonly struct Plate(float guard)
+{
+    internal readonly float Guard = guard;
+
+    public float Soaked(float hit) => Share(hit) > 1 ? Share(hit) : 0;
+    private float Share(float hit) => hit * Guard / 100f;
+}
+
 /// <summary>
 /// Methods that call their own helpers, each required to get a vector loop: the helpers are inlined into it
 /// (Kernel.Inlining.cs). <see cref="HelperRulesByRow"/> runs the same bodies one row at a time; the two worlds must end
@@ -116,6 +125,9 @@ public ref struct HelperRules
         g.Value = Grow(Grow(g.Value));
         static float Grow(float x) => x < 200 ? x + 3 : x;
     }
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    static void Soak(ref Mettle v, in Guard g) => v.Value += v.Value > 0 ? new Plate(g.Value).Soaked(v.Value) : 0;
 
     [ForEach(SimdMode = SimdMode.Require), Without<Downed>]
     static void Scar(Entity e, ref Scars s, in Mettle v)
@@ -156,6 +168,9 @@ public ref struct HelperRulesByRow
         g.Value = Grow(Grow(g.Value));
         static float Grow(float x) => x < 200 ? x + 3 : x;
     }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    static void Soak(ref Mettle v, in Guard g) => v.Value += v.Value > 0 ? new Plate(g.Value).Soaked(v.Value) : 0;
 
     [ForEach(SimdMode = SimdMode.Off), Without<Downed>]
     static void Scar(Entity e, ref Scars s, in Mettle v)

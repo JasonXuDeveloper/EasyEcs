@@ -12,7 +12,8 @@ public static class Frame
     private const float FadeTime = 0.6f;
 
     // A [ForEach] method outside a system: the generator writes
-    // Frame.Write(world, frame, ref count) for the host.
+    // Frame.Write(world, frame, ref count) for the host. One row at a time: the frame is packed by a
+    // running count, which no vector loop keeps.
     [ForEach]
     static void Write(in Position p, in Velocity v, in Lifetime life, ReadOnlyMaybe<Flash> flash,
         in Arena arena, float[] frame, ref int count)
