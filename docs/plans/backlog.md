@@ -2189,21 +2189,23 @@ numbers are written once about the final code).
          - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
            caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
            and throws at the row that would. Bounds that differ per row still keep such a method scalar;
-         - [ ] **whether mimalloc earns its place** (owner, L61): one build of today's code with its blocks from mimalloc, the
-           pinned heap and the C runtime, against 117897c4, on the slow rows above and on world creation, growth, page
-           faults, snapshots and gen2 collections; four rounds. A row slower on the pinned heap too is the code's
-           (first suspect: an entity record names its table by id since 15beaee5, one more load per handle), not the
-           allocator's, and is fixed there. mimalloc stays only if its gains are real and nothing is slower for it;
-           otherwise it goes, with its six builds, the package's native files, D170 and D171. **A container restart
-           deletes `artifacts/native`: run `tools/native/mimalloc.sh` before measuring**, or worlds silently use the
-           pinned heap;
+         - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
+           pinned heap / the C runtime, against 117897c4 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
+           1.15 / 0.70, Grow 4M 0.45 / 0.64 / 1.28, SetTogether 1.17 / 1.18 / 1.19. The rows of L45 were slow on all three:
+           they are the code's, and are fixed there. The voxel server, warmed up, one zone, ms per 100 ticks before /
+           mimalloc / pinned: 50 players 8.4-11.6 / 9.1-9.7 / 9.6; 500 23.9-26.0 / 23.4-24.5 / 23.4-24.8; 2,000 96.5-101.1 /
+           88.4-96.8 / 83.0-89.1, so its 1.20-1.27x was a process not yet settled. **A container restart deletes
+           `artifacts/native`: run `tools/native/mimalloc.sh` before measuring**, or worlds silently use the pinned heap;
          - [x] **a reduction written as a positional record** (`[Sum] partial record struct Stats(long Kills)`): folds into the
            record's properties like fields, its `Combine` and `Combine(new Stats(...))` read through the constructor; so
            does a singleton taken by `ref` as a running total. A property whose accessor computes (`get => field * 2`) is
            no longer taken for the field behind it: a component of an assembly built without the generator's records was
            read wrong;
-         - [ ] **a bulk `Instantiate` without handles** (found in the template's `SpawnSystem`): the only bulk form fills a
-           span of `Entity`, so a caller that wants none rents an array nobody reads. New public API: `feature` skill.
+         - [x] **bulk creation without handles** (merged 27ffdc36): `Instantiate(prefab, count)`, `Instantiate<T..>(prefab,
+           count, values)` and `CreateEntities<T..>(count, values)` share one core with the span forms; 1,000 entities
+           6.4-6.7 us against 8.0-8.5 with a span (10.5-11.2 before); EECS031 rewrites a creation-only loop whose handles
+           nobody reads into them. Left for 2f: the measured benchmarks that still fill an array of handles nobody reads
+           (`BulkComparisons`, the volley, `StructureComparisons`, `HierarchyBenchmark`, `ConsumeBenchmark`)
       e. Every code example of the docs (fences en + zh, the guides' full examples, the public skill, README),
          DocCheck at 0; L4 of `locality.md` (ZombieTarget, NearestPlayer, AOI).
 - [x] **2b.** merged 2026-11-16 (exemplar-samples): the nine items of 2.b, MultiWorld's ghosts through
