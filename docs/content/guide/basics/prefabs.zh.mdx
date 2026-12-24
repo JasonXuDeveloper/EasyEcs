@@ -6,8 +6,8 @@ icon: Copy
 ---
 
 服务器会一遍又一遍地生成同几类实体：哥布林、火球、宝箱、带着护卫的首领。`Prefab` 就是这类实体的配方：一组组件值，
-不属于任何 World，所以任何查询和系统都看不到它。`world.Instantiate(prefab)` 生成一个实体，带上每个值的副本；
-`entity.Clone()` 则从一个活着的实体复制。
+不属于任何 World，所以任何查询和系统都看不到它。你可以用 `[Prefab]` 结构体声明一种预制体，也可以在代码里构建。
+`world.Instantiate(prefab)` 生成一个实体，带上每个值的副本；`entity.Clone()` 则从一个活着的实体复制。
 
 ## 什么时候用 [#when-to-use-it]
 
@@ -21,15 +21,23 @@ icon: Copy
   想指向目标 World 里某个实体的 `Entity` 字段：实例化之后再给每个实例建立链接。
 </Callout>
 
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 写在代码里的一种实体 | [`[Prefab]` 结构体](#declare) | 用一串 `Set` 也能表达，只是读起来没有结构 |
+| 启动时读数据构建，或者带缓冲、成员、空列的配方 | [`new Prefab()`](#build-the-recipe) | 声明的字段写死在代码里，也放不下缓冲 |
+| 某种实体的变种 | [`new Prefab(X.Prefab)`](#derived-prefabs) | 从头再写一遍第二种，等于重复第一种 |
+| 值全是自己独有的单个实体 | `world.CreateEntity(a, b, c)` | 预制体只是多起了一个名字 |
+| 复制一个此刻活着的实体 | [`entity.Clone()`](#clone) | 预制体给的是构建时的值，不是当前值 |
+
 ## 怎么用 [#how-to-use-it]
 
 <Steps>
 <Step>
 
-### 写配方 [#build-the-recipe]
+### 声明一种实体 [#declare]
 
-生成的写入方法（`SetHealth`、`SetNpc` 等）在 `Prefab` 上也有，而且返回预制体本身，一条链就能写完配方。预制体放在
-`static readonly` 字段或者一张种类表里。
+用标了 `[Prefab]` 的结构体描述这种实体，一个组件一个字段。字段的初始化器就是组件的起始值，没有初始化器的字段从
+`default` 开始。生成器据此写出 `Goblin.Prefab`，只构建一次。
 
 ```csharp title="Kinds.cs"
 public record struct Position(float X, float Y) : IComponent;
@@ -37,12 +45,13 @@ public record struct Health(int Value, int Max) : IComponent, ITracked;
 public record struct Attack(int Damage, int Cooldown) : IComponent;
 public struct Npc : IComponent;                                         // 标签
 
-public static class Kinds
+[Prefab]
+public partial struct Goblin
 {
-    public static readonly Prefab Goblin = new Prefab()
-        .SetPosition(0, 0).SetHealth(60, 60).SetAttack(4, 0).SetNpc();
-    public static readonly Prefab Troll = new Prefab()
-        .Set(new Position(), new Health(300, 300), new Attack(12, 0)).SetNpc();   // 也可以一次设置多个值
+    public Position Position;
+    public Health Health = new(60, 60);
+    public Attack Attack = new(4, 0);
+    public Npc Npc;
 }
 ```
 
@@ -55,7 +64,7 @@ public static class Kinds
 
 ```csharp
 var world = new World();
-var goblin = world.Instantiate(Kinds.Goblin, new Position(100, 40));
+var goblin = world.Instantiate(Goblin.Prefab, new Position(100, 40));
 ```
 
 </Step>
@@ -67,12 +76,74 @@ var goblin = world.Instantiate(Kinds.Goblin, new Position(100, 40));
 
 ```csharp
 var wave = new Entity[500];
-world.Instantiate(Kinds.Troll, wave);
+world.Instantiate(Goblin.Prefab, wave);
 for (int i = 0; i < wave.Length; i++) wave[i].SetPosition(i * 8, 0);
 ```
 
 </Step>
 </Steps>
+
+### `[Prefab]` 声明是什么 [#declarations]
+
+声明就是这种实体起始带哪些组件、默认值是什么。它本身不是组件，查询没法按它挑出“哥布林”：系统要找到这种实体，
+就给它一个标签（这里是 `Npc`）。
+
+```csharp tab="你写的"
+[Prefab]
+public partial struct Projectile
+{
+    public Position Position;
+    public Attack Attack = new(7, 0);
+}
+```
+
+```csharp tab="生成器写的" doccheck=skip
+// 生成的代码（Projectile.Prefab.g.cs，去掉了 global:: 和文档注释）
+partial struct Projectile
+{
+    public Projectile()          // 字段初始化器需要构造函数
+    {
+        Position = default;
+    }
+
+    public static readonly Prefab Prefab = __BuildPrefab();
+
+    private static Prefab __BuildPrefab()
+    {
+        var d = new Projectile();
+        return new Prefab().Set(in d.Position, in d.Attack);   // 每九个组件一次 Set
+    }
+}
+```
+
+以下规则违反任何一条都是错误（[EECS102](/zh/docs/guide/help/analyzer#eecs102)）：
+
+- 结构体和它外层的每个类型都是 `partial`，不是泛型，可访问性是 `internal` 或 `public`。
+- 每个实例字段是一个组件，每个组件只出现一次。不能用属性。
+- 不能有 `DynamicBuffer<T>` 字段：值装不下一个列表。给变种填元素：`new Prefab(Chest.Prefab).SetLoot(...)`。
+- 自己不能有叫 `Prefab` 的成员：这个名字归生成器用。
+
+默认值需要计算时，可以自己写无参构造函数，生成器就不再写。`Goblin.Prefab` 是所有 World、所有线程共用的，
+不要改它，要改就改一个[变种](#derived-prefabs)。
+
+### 在代码里构建配方 [#build-the-recipe]
+
+值来自数据（启动时读入的怪物表），或者配方需要声明装不下的东西时，就在代码里构建。生成的写入方法（`SetHealth`、
+`SetNpc` 等）在 `Prefab` 上也有，而且返回预制体本身，一条链就能写完配方。结果要留下来：放在 `static readonly`
+字段或者一张种类表里。
+
+```csharp title="Monsters.cs"
+public record struct MonsterRow(int Health, int Damage, int Cooldown);   // 配置里的一行
+
+public static class Monsters
+{
+    public static Prefab Build(MonsterRow row) => new Prefab()
+        .SetPosition(0, 0).SetHealth(row.Health, row.Health).SetAttack(row.Damage, row.Cooldown).SetNpc();
+
+    public static readonly Prefab Troll = new Prefab()
+        .Set(new Position(), new Health(300, 300), new Attack(12, 0)).SetNpc();   // 也可以一次设置多个值
+}
+```
 
 ### 每个实例带上自己的值 [#instantiate-with-values]
 
@@ -80,29 +151,43 @@ for (int i = 0; i < wave.Length; i++) wave[i].SetPosition(i * 8, 0);
 预制体里有同类型的就替换，没有的就加进副本。实体直接放进“预制体的组件 + 给定组件”的那张表，代价是一次行复制，没有行移动。
 先 `Instantiate` 再 `Set` 一个预制体没有的组件，则要先复制一行，再把它搬到带新列的表。
 
+一个巢穴每隔几个 tick 生成一只哥布林。它记下下一次生成的 tick，而不是倒计时：每个 tick 读一下这个数，只有生成时才写。
+
 ```csharp
-public record struct Spawner(int Every, int Countdown) : IComponent;
+public record struct Clock(long Tick) : ISingletonComponent;
+public record struct Spawner(int Every, long Next) : IComponent;
+
+[EcsSystem]
+public ref struct ClockSystem
+{
+    static void OnUpdate(World world)
+    {
+        world.Clock.Tick++;
+    }
+}
 
 [EcsSystem]
 public ref struct SpawnSystem
 {
     [ForEach]
-    static void Spawn(Entity den, ref Spawner spawner, in Position at, World world)
+    static void Spawn(Entity den, ref Spawner spawner, in Position at, in Clock clock, World world)
     {
-        if (--spawner.Countdown > 0) return;
-        spawner.Countdown = spawner.Every;
-        world.Instantiate(Kinds.Goblin, at, new ChildOf(den));   // 自己的位置，并作为巢穴的子实体 // [!code highlight]
+        if (clock.Tick < spawner.Next) return;
+        spawner.Next = clock.Tick + spawner.Every;
+        world.Instantiate(Goblin.Prefab, at, new ChildOf(den));   // 自己的位置，并作为巢穴的子实体 // [!code highlight]
     }
 }
 ```
 
 ```csharp
+world.SetClock(Tick: 0);
+world.AddSystem<ClockSystem>();
 world.AddSystem<SpawnSystem>();
-var den = world.CreateEntity(new Position(30, 12), new Spawner(Every: 5, Countdown: 1));
+var den = world.CreateEntity(new Position(30, 12), new Spawner(Every: 5, Next: 1));
 world.Update();                                      // 一只哥布林出现在 (30, 12)，是巢穴的子实体
 
 var pack = new Entity[6];
-world.Instantiate(Kinds.Goblin, pack, new Position(30, 12), new ChildOf(den));   // 每个实体拿到同样的值
+world.Instantiate(Goblin.Prefab, pack, new Position(30, 12), new ChildOf(den));   // 每个实体拿到同样的值
 den.Destroy();                                       // ChildOf：巢穴的哥布林跟着一起销毁
 ```
 
@@ -159,14 +244,15 @@ elite.RemoveNpc();                                   // 配方去掉这个标签
 这是复制，不是继承：之后改其中任何一个，都不会影响另一个。
 
 ```csharp
-var chief = new Prefab(Kinds.Goblin).SetHealth(200, 200).SetAttack(9, 0);   // 更强的哥布林
+var chief = new Prefab(Goblin.Prefab).SetHealth(200, 200).SetAttack(9, 0);   // 更强的哥布林
 var boss = world.Instantiate(chief);
 ```
 
 ### 预制体里的缓冲 [#prefab-buffers]
 
 预制体可以带一个 [`DynamicBuffer<T>`](/zh/docs/guide/data/dynamic-buffers)：生成的 `SetLoot(...)`（或 `SetBuffer<T>(...)`）
-给它这些元素，每个实例都会拿到自己的列表和元素副本。只要项目里有代码写到了 `DynamicBuffer<Loot>`，元素的成员
+给它这些元素，每个实例用起来都像有自己的一份列表。实例在写自己的缓冲之前共用预制体的列表，第一次写入时才复制一份，
+所以从没写过缓冲的一波实例不复制任何元素。之后改预制体的缓冲，已经生成的实例不受影响。只要项目里有代码写到了 `DynamicBuffer<Loot>`，元素的成员
 （`SetLoot`、`entity.Loot`、`WriteLoot`）就会生成。
 
 ```csharp
@@ -176,7 +262,7 @@ public static class Chests
 {
     public static readonly Prefab Common = new Prefab().SetPosition(0, 0).SetLoot(new Loot(1, 3), new Loot(7, 1));
 
-    public static int Items(Entity chest) => chest.Read<DynamicBuffer<Loot>>().Count;   // 写到了缓冲类型
+    public static int Items(in DynamicBuffer<Loot> loot) => loot.Count;   // 写到了缓冲类型
 }
 ```
 
@@ -251,7 +337,7 @@ public static class Bosses
 
 ```csharp
 var warlord = world.Instantiate(Bosses.Warlord);     // 三个实体，彼此链接
-int guards = world.ChildOfIndex.Count(warlord);   // 2
+int guards = world.ChildOfIndex.Count(warlord);      // 2
 warlord.Destroy();                                   // ChildOf：销毁父实体会连带销毁子实体
 ```
 
@@ -263,10 +349,12 @@ warlord.Destroy();                                   // ChildOf：销毁父实�
 在生成的那个 tick 之前调用，这波生成就不用在 tick 里付扩容的代价；服务器启动时预留好峰值（玩家、怪物、物品），增长到峰值时就不再分配。
 
 ```csharp
-world.Reserve(Kinds.Troll, 5_000);
+world.Reserve(Monsters.Troll, 5_000);
 var army = new Entity[5_000];
-world.Instantiate(Kinds.Troll, army);                // 不扩容，不分配
+world.Instantiate(Monsters.Troll, army);             // 不扩容，不分配
 ```
+
+`count` 为负数，或者加上它会超过一个 World 能容纳的实体数时，抛 `ArgumentOutOfRangeException`。
 
 <Callout type="idea" title="适合">
   启动时预留已知的峰值（一台服务器接纳的玩家数、一个区域容纳的怪物数），以及提前一个 tick 就知道大小的一波生成（突袭、副本刷怪）。
@@ -281,10 +369,12 @@ world.Instantiate(Kinds.Troll, army);                // 不扩容，不分配
 
 | `Reserve(prefab, n)` 和 `Reserve<T1..Tn>(n)` 会预留 | 不会预留：自己来 |
 | --- | --- |
-| 目标表的行（编组是每个成员的表） | `DynamicBuffer<T>` 元素的列表：[`FillPool`](/zh/docs/guide/data/dynamic-buffers#pool) |
+| 目标表的行（编组是每个成员的表） | `DynamicBuffer<T>` 元素的列表：[`ReserveBuffers` 或 `FillPool`](#reserve-buffers) |
 | 实体记录，以及销毁它们时要填进去的空闲 id 列表 | [分组](/zh/docs/guide/data/groups)的其他表（`GroupBy` 按值放实例） |
-| [带索引](/zh/docs/guide/data/indexes-and-relations)组件的键，之后才创建的索引也算 | 关系链接（来自缓冲写入） |
+| [带索引](/zh/docs/guide/data/indexes-and-relations)组件的键，有序索引排好序的键也算，之后才创建的索引也算 | 单个索引键超过四个实体时它的列表：装满了再扩 |
 | 带[清理组件](/zh/docs/guide/changes/cleanup-and-disable)的实例销毁后等待所在的表 | 其他组件组合的实体：只预留记录用 `EnsureEntityCapacity(n)` |
+| 一次遍历里销毁或移动全部预留的行 | 关系链接（来自缓冲写入），以及 [`Emit<T>`](/zh/docs/guide/performance/threading#emit) 遍历比以前切出更多块时的记录 |
+| 并行遍历每个块的 job 副本（`Reduce<T>`、`Emit<T>`） | 某条路径第一次执行（系统第一次并行、第一次存档）：用一个预热 tick 覆盖 |
 
 服务器启动时预留整体峰值，按这个顺序：
 
@@ -293,7 +383,15 @@ world.Instantiate(Kinds.Troll, army);                // 不扩容，不分配
 
 #### 缓冲列表 [#reserve-buffers]
 
-长缓冲先调高 `DynamicBuffer<T>.MaxPooledLength`，再 `FillPool(peak)`：对整个进程生效，要在任何 World 用到这个类型之前（[缓冲池](/zh/docs/guide/data/dynamic-buffers#pool)）。
+`world.ReserveBuffers(prefab, peak)` 把预制体带的每种缓冲类型的列表池填满，每个实例、每个成员一个列表，这些实例
+第一次写缓冲时直接拿一个列表，不用分配。每个列表有 `DynamicBuffer<T>.MaxPooledLength` 个元素的容量，先把它设成缓冲
+实际会到的长度：给一直很短的缓冲预留长列表只会白占内存。列表池整个进程共用，两个带同一种缓冲类型的预制体共用
+一个池，按较大的数量填。没有预制体带的缓冲，用 [`DynamicBuffer<T>.FillPool`](/zh/docs/guide/data/dynamic-buffers#pool)。
+
+```csharp
+DynamicBuffer<Loot>.MaxPooledLength = 16;            // 一个宝箱的战利品能到的长度
+world.ReserveBuffers(Chests.Common, 1_000);          // 1,000 个长 16 的列表
+```
 
 </Step>
 <Step>
@@ -303,7 +401,7 @@ world.Instantiate(Kinds.Troll, army);                // 不扩容，不分配
 每个预制体 `world.Reserve(prefab, peak)`，正好用这几个组件创建的实体用 `Reserve<T1..Tn>(peak)`。
 
 ```csharp
-world.Reserve(Kinds.Troll, 2_000);                   // 怪物
+world.Reserve(Goblin.Prefab, 2_000);                 // 怪物
 world.Reserve<Position, Health>(10_000);             // 正好用这两个组件创建的投射物
 ```
 
@@ -326,7 +424,7 @@ world.Reserve<Position, Health>(10_000);             // 正好用这两个组件
 `Instantiate` 和 `Clone` 原样复制每个组件值：
 
 - **值**按普通结构体复制。组件里的托管引用（`string`、数组、`List<T>`）复制的是引用，副本之间共享它指向的对象。
-- **`DynamicBuffer<T>`** 是例外：每个副本都有自己的列表，元素相同。
+- **`DynamicBuffer<T>`** 是例外：每个副本有自己的列表。列表在某一方写入之前是共用的，写的一方先复制一份。
 - **[值索引](/zh/docs/guide/data/indexes-and-relations)**立即收录新实体。副本不能重复[唯一键](/zh/docs/guide/data/indexes-and-relations#unique-keys)：
   实例化一个键已被别的实体占用的预制体，或者克隆一个带唯一键的实体，都会抛 `InvalidOperationException`（null 键不算键）。
 - **[被追踪的组件](/zh/docs/guide/changes/change-tracking)**算作此刻写入：`[Changed<T>]` 方法能看到每个新实例。副本没有的组件不算移除，`[Removed<T>]` 不会报告。
@@ -378,14 +476,19 @@ public struct Enemy : IComponent;
 ```csharp title="Kinds.cs" doccheck=example
 using EasyEcs;
 
-// 各种敌人，只构建一次。
-// 生成的写入方法返回预制体本身，所以一个配方就是一条链式调用。
-public static class Kinds
+// 各种敌人。每个字段是这种实体的一个组件，初始化器是起始值。
+[Prefab]
+public partial struct Goblin
 {
-    public static readonly Prefab Goblin = new Prefab().SetPosition(0, 0).SetHealth(30).SetEnemy();
+    public Position Position;
+    public Health Health = new(30);
+    public Enemy Enemy;
+}
 
+public static class Variants
+{
     // 派生：复制哥布林，血量更多。
-    public static readonly Prefab Chief = new Prefab(Goblin).SetHealth(80);
+    public static readonly Prefab Chief = new Prefab(Goblin.Prefab).SetHealth(80);
 }
 ```
 
@@ -398,13 +501,13 @@ using EasyEcs;
 using var world = new World();
 
 // 一个实体：复制配方里的所有值，位置是它自己的。
-Entity first = world.Instantiate(Kinds.Goblin, new Position(10, 20));
+Entity first = world.Instantiate(Goblin.Prefab, new Position(10, 20));
 
 // 一波：一次生成一百个。
 var wave = new Entity[100];
-world.Instantiate(Kinds.Goblin, wave);
+world.Instantiate(Goblin.Prefab, wave);
 
-Entity boss = world.Instantiate(Kinds.Chief);
+Entity boss = world.Instantiate(Variants.Chief);
 
 // Clone 复制的是活着的实体当前的样子，不是它来自的配方。
 boss.Health.Value = 50;
@@ -443,7 +546,7 @@ boss 50 hp, twin 50 hp
 | 在生成的那个 tick 里扩容 | 提前 `Reserve(prefab, count)` | 这波生成不分配内存 |
 | World 涨到峰值的途中，索引键、空闲 id 和退休表不断扩容 | 启动时每种实体按峰值 [`Reserve`](#reserve) 一次 | 它们都和行一起预留好 |
 | 先 `CreateEntity`，再逐个 `Set` 同一类实体的组件 | 用预制体 | 一次行复制，目标表按预制体缓存 |
-| 每次生成都 new 一个 `Prefab` | 每类一个预制体，放在字段里 | 第一次实例化后，表查找就缓存了 |
+| 每次生成都 new 一个 `Prefab` | 每类一个预制体：`[Prefab]` 结构体，或者一个字段 | 第一次实例化后，表查找就缓存了 |
 | 把模板做成隐藏实体 | 用 `Prefab` | 查询不用付跳过它们的代价 |
 | 实例会得到又失去、配方里没有的标签或状态 | 预制体上 [`SetAbsent<T>()`](#set-absent) | 加上它只翻转一个存在位；不挪行，所有状态在同一张表 |
 | 用 `.SetX(default).RemoveX()` 给配方留一列 | `SetAbsent<X>()` | 同样的列，一次调用说清楚 |
@@ -459,14 +562,25 @@ boss 50 hp, twin 50 hp
 
 ## 开销 [#what-it-costs]
 
-- **一个预制体**是一个很小的私有 World，每个成员一行，构建时分配一次。
+- **一个预制体**是一个很小的私有 World，每个成员一行，构建时分配一次（`[Prefab]` 结构体的在第一次用它的 `Prefab` 时构建）。
 - **`Instantiate`：** 一次行复制，O(组件数)。第一个实例负责找到目标表，World 按预制体的表缓存结果，之后的实例直接进表。
 - **`Instantiate(prefab, span)`：** O(数量 × 组件数)，只过一次闸门，表最多扩容一次。
 - **给定的值：** 除了写入它们，没有额外开销。World 按“预制体的表 + 给定的组件”缓存目标表，之后的实例直接进表。预制体编组要为传入的成员多付一次行移动。
 - **唯一键：** 副本的每个唯一组件一次哈希探测；表里没有唯一组件就没有这笔开销。
 - **编组：** 每个实例 O(成员数 × 组件数)，外加改写成员 id。
 - **`Clone`：** 在实体自己的表里复制一次行。
-- **内存分配：** 预热之后没有，唯一的例外是每个 `DynamicBuffer<T>` 副本拿到的列表。
+- **缓冲：** 实例化时共用列表，每个缓冲 O(1)；实例第一次写自己的缓冲时复制，O(元素数)，列表从池里取。
+- **内存分配：** 预热之后没有，例外是缓冲第一次写入时池里没有列表。
+
+| 调用 | 复杂度 | 是否分配 |
+| --- | --- | --- |
+| `Instantiate(prefab)`，带不带值 | O(组件数) | 表里有空位时不分配 |
+| `Instantiate(prefab, span, …)` | O(数量 × 组件数) | 最多一次表扩容 |
+| 预制体编组 | O(成员数 × 组件数) | 最多是这些扩容 |
+| `entity.Clone()` | O(组件数) | 表里有空位时不分配 |
+| `Reserve(prefab, n)` | O(组件数)加一次扩容 | 预留的内存 |
+| `ReserveBuffers(prefab, n)` | O(组件数 + 列表数) | 这些列表 |
+| `new Prefab(basePrefab)`、`Prefab.Set` | O(组件数) | 配方自己的存储 |
 
 ## 常见陷阱 [#pitfalls]
 
@@ -475,6 +589,8 @@ boss 50 hp, twin 50 hp
 | 预制体的组件里放 `Entity` 字段 | 每个实例都指向同一个不属于任何 World 的句柄 | [EECS017](/zh/docs/guide/help/analyzer#eecs017)（警告）；改用指向成员的 `EntityId` |
 | 预制体里放 World 中某个实体的 `EntityId` | 在每个实例里都变成 `EntityId.Null` | 实例化之后再建立链接 |
 | 先填好 `DynamicBuffer<T>` 值再 `Set` | 所有实例共用这个列表 | [EECS012](/zh/docs/guide/help/analyzer#eecs012)；改用 `SetLoot(...)` |
+| `[Prefab]` 结构体不是 `partial`、同一组件声明两次、用了属性或缓冲字段 | 不生成 `Prefab` | [EECS102](/zh/docs/guide/help/analyzer#eecs102) |
+| 对 `Goblin.Prefab` 调用 `Set` | 之后所有 World 里的实例都带上这个改动 | 改一个[变种](#derived-prefabs) |
 | 在计数循环里 `Instantiate(prefab)` | 每次调用复制一个，而不是一次复制一整波 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：`Instantiate(prefab, span)` |
 | 在计数循环里用相同的值 `Instantiate(prefab, values)` | 每次调用复制一个 | [EECS031](/zh/docs/guide/help/analyzer#eecs031)：带值的批量形式 |
 | 先 `Instantiate`，再 `Set` 一个缺少的组件 | 一次行复制，再加一次行移动 | [EECS052](/zh/docs/guide/help/analyzer#eecs052)（警告，有代码修复）：把值直接交给 `Instantiate` |
@@ -483,8 +599,19 @@ boss 50 hp, twin 50 hp
 | 在不带 `Entity` 或 `World` 参数的 `[ForEach]` 方法里 `Instantiate` | 遍历以为不会有结构变更 | [EECS013](/zh/docs/guide/help/analyzer#eecs013) |
 | 其他线程正在实例化时修改预制体 | 复制出残缺的数据 | 启动时建好预制体，之后只读 |
 | 对已销毁或已退休的实体调用 `Clone()` | 抛 `InvalidOperationException` | 先查 `IsAlive` 和 `IsRetired` |
-| 指望 `Reserve` 也预留实例缓冲的列表 | 每个缓冲第一次写入仍要分配 | 给元素类型调用 [`FillPool`](/zh/docs/guide/data/dynamic-buffers#pool) |
+| 指望 `Reserve` 也预留实例缓冲的列表 | 每个缓冲第一次写入仍要分配 | 调用 [`ReserveBuffers`](#reserve-buffers) |
 | 在生成的那个 tick 里才 `Reserve` | 扩容照样发生在 tick 里 | 启动时或提前一个 tick 预留 |
+
+## 最佳实践 [#best-practices]
+
+- **编译时就知道的种类用声明**，配置里的种类启动时构建一次，一行一个预制体，按怪物 id 放进数组或字典。
+- **每种实体都带一个标签**，系统和计数才能挑出它；声明本身查不到。
+- **成批生成用带 span 的形式**，一波里相同、和配方不同的值在同一次调用里给。
+- **启动时按峰值预留一次**（每种 `Reserve`，再 `ReserveBuffers`），知道自己接纳多少玩家和怪物的服务器都应该这么做。
+- **预制体和状态分开。** 预制体是配置，活着的状态在实例里。
+
+[战斗服](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/BattleServer.cs)给小兵声明了一个
+`[Prefab]`，精英和英雄做成变种，启动时用 `Instantiate(prefab, span)` 生成整批。
 
 ## 相关页面 [#related]
 

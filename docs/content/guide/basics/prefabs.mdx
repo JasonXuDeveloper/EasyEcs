@@ -6,9 +6,9 @@ icon: Copy
 ---
 
 A server spawns the same kinds of entities again and again: a goblin, a fireball, a loot chest, a boss with its
-guards. A `Prefab` is the recipe of such a kind, a set of component values that belongs to no world, so no query or
-system ever sees it. `world.Instantiate(prefab)` creates an entity with a copy of every value, and
-`entity.Clone()` does the same from a living entity.
+guards. A `Prefab` is the recipe of such a kind: a set of component values that belongs to no world, so no query or
+system ever sees it. You declare one as a struct with `[Prefab]`, or build one in code. `world.Instantiate(prefab)`
+creates an entity with a copy of every value, and `entity.Clone()` does the same from a living entity.
 
 ## When to use it [#when-to-use-it]
 
@@ -24,15 +24,24 @@ system ever sees it. `world.Instantiate(prefab)` creates an entity with a copy o
   world: give each instance its links after instantiating.
 </Callout>
 
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| A kind of entity written in code | A [`[Prefab]` struct](#declare) | A chain of `Set` calls says the same with less structure to read |
+| A kind built from data read at start-up, or with a buffer, a member or an empty column | [`new Prefab()`](#build-the-recipe) | A declaration's fields are fixed in code, and cannot hold a buffer |
+| A variant of a kind | [`new Prefab(X.Prefab)`](#derived-prefabs) | Writing the second kind from scratch repeats the first |
+| One entity whose values are all its own | `world.CreateEntity(a, b, c)` | A prefab adds a name for nothing |
+| A copy of an entity that is alive now | [`entity.Clone()`](#clone) | A prefab gives the values it was built with, not the current ones |
+
 ## How to use it [#how-to-use-it]
 
 <Steps>
 <Step>
 
-### Build the recipe [#build-the-recipe]
+### Declare the kind [#declare]
 
-The generated writers (`SetHealth`, `SetNpc`, ...) exist on `Prefab` too, and return the prefab, so a recipe is one
-chain. Keep prefabs in `static readonly` fields or a table of kinds.
+Write the kind as a struct marked `[Prefab]`, one field per component. A field's initializer is the component's
+starting value; a field without one starts at `default`. The generator writes `Goblin.Prefab`, built once from these
+values.
 
 ```csharp title="Kinds.cs"
 public record struct Position(float X, float Y) : IComponent;
@@ -40,12 +49,13 @@ public record struct Health(int Value, int Max) : IComponent, ITracked;
 public record struct Attack(int Damage, int Cooldown) : IComponent;
 public struct Npc : IComponent;                                         // a tag
 
-public static class Kinds
+[Prefab]
+public partial struct Goblin
 {
-    public static readonly Prefab Goblin = new Prefab()
-        .SetPosition(0, 0).SetHealth(60, 60).SetAttack(4, 0).SetNpc();
-    public static readonly Prefab Troll = new Prefab()
-        .Set(new Position(), new Health(300, 300), new Attack(12, 0)).SetNpc();   // or several values in one call
+    public Position Position;
+    public Health Health = new(60, 60);
+    public Attack Attack = new(4, 0);
+    public Npc Npc;
 }
 ```
 
@@ -59,7 +69,7 @@ The new entity gets a copy of every value. Pass the values that differ: they rep
 
 ```csharp
 var world = new World();
-var goblin = world.Instantiate(Kinds.Goblin, new Position(100, 40));
+var goblin = world.Instantiate(Goblin.Prefab, new Position(100, 40));
 ```
 
 </Step>
@@ -72,12 +82,76 @@ copied into consecutive rows at once, at most one table growth.
 
 ```csharp
 var wave = new Entity[500];
-world.Instantiate(Kinds.Troll, wave);
+world.Instantiate(Goblin.Prefab, wave);
 for (int i = 0; i < wave.Length; i++) wave[i].SetPosition(i * 8, 0);
 ```
 
 </Step>
 </Steps>
+
+### What a `[Prefab]` declaration is [#declarations]
+
+A declaration is a list of the components the kind starts with and their defaults. It is not a component, and no
+query can select "goblins" by it: give the kind a tag (`Npc` here) when systems must find it.
+
+```csharp tab="You write"
+[Prefab]
+public partial struct Projectile
+{
+    public Position Position;
+    public Attack Attack = new(7, 0);
+}
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// Generated (Projectile.Prefab.g.cs, global:: and doc comments dropped)
+partial struct Projectile
+{
+    public Projectile()          // field initializers need a constructor
+    {
+        Position = default;
+    }
+
+    public static readonly Prefab Prefab = __BuildPrefab();
+
+    private static Prefab __BuildPrefab()
+    {
+        var d = new Projectile();
+        return new Prefab().Set(in d.Position, in d.Attack);   // one Set per nine components
+    }
+}
+```
+
+The rules, each an error ([EECS102](/en/docs/guide/help/analyzer#eecs102)) when broken:
+
+- The struct, and every type it is nested in, is `partial`, not generic, and `internal` or `public`.
+- Each instance field is one component, and each component appears once. No properties.
+- No `DynamicBuffer<T>` field: a value cannot carry a list. Give a variant its elements:
+  `new Prefab(Chest.Prefab).SetLoot(...)`.
+- No member named `Prefab` of your own: the generator uses the name.
+
+You may write the parameterless constructor yourself to compute defaults; the generator then writes none.
+`Goblin.Prefab` is shared by every world and thread, so never change it: change a
+[variant](#derived-prefabs).
+
+### Build a recipe in code [#build-the-recipe]
+
+When the values come from data (a table of monsters read at start-up), or the recipe needs what a declaration cannot
+hold, build it. The generated writers (`SetHealth`, `SetNpc`, ...) exist on `Prefab` too, and return the prefab, so a
+recipe is one chain. Keep the result: in a `static readonly` field or in a table of kinds.
+
+```csharp title="Monsters.cs"
+public record struct MonsterRow(int Health, int Damage, int Cooldown);   // a row of your configuration
+
+public static class Monsters
+{
+    public static Prefab Build(MonsterRow row) => new Prefab()
+        .SetPosition(0, 0).SetHealth(row.Health, row.Health).SetAttack(row.Damage, row.Cooldown).SetNpc();
+
+    public static readonly Prefab Troll = new Prefab()
+        .Set(new Position(), new Health(300, 300), new Attack(12, 0)).SetNpc();   // or several values in one call
+}
+```
 
 ### Give each instance its own values [#instantiate-with-values]
 
@@ -87,29 +161,44 @@ join the copy when the prefab lacks them. The entity is placed straight in the t
 the given ones, so it costs one row copy and no row move. `Instantiate` followed by a `Set` of a component the prefab
 lacks copies the row, then moves it to the table that has the new column.
 
+A den spawns a goblin every few ticks. It keeps the tick of its next spawn, not a countdown: every tick reads that
+number and only a spawn writes it.
+
 ```csharp
-public record struct Spawner(int Every, int Countdown) : IComponent;
+public record struct Clock(long Tick) : ISingletonComponent;
+public record struct Spawner(int Every, long Next) : IComponent;
+
+[EcsSystem]
+public ref struct ClockSystem
+{
+    static void OnUpdate(World world)
+    {
+        world.Clock.Tick++;
+    }
+}
 
 [EcsSystem]
 public ref struct SpawnSystem
 {
     [ForEach]
-    static void Spawn(Entity den, ref Spawner spawner, in Position at, World world)
+    static void Spawn(Entity den, ref Spawner spawner, in Position at, in Clock clock, World world)
     {
-        if (--spawner.Countdown > 0) return;
-        spawner.Countdown = spawner.Every;
-        world.Instantiate(Kinds.Goblin, at, new ChildOf(den));   // its own position, a child of the den // [!code highlight]
+        if (clock.Tick < spawner.Next) return;
+        spawner.Next = clock.Tick + spawner.Every;
+        world.Instantiate(Goblin.Prefab, at, new ChildOf(den));   // its own position, a child of the den // [!code highlight]
     }
 }
 ```
 
 ```csharp
+world.SetClock(Tick: 0);
+world.AddSystem<ClockSystem>();
 world.AddSystem<SpawnSystem>();
-var den = world.CreateEntity(new Position(30, 12), new Spawner(Every: 5, Countdown: 1));
+var den = world.CreateEntity(new Position(30, 12), new Spawner(Every: 5, Next: 1));
 world.Update();                                      // a goblin at (30, 12), a child of the den
 
 var pack = new Entity[6];
-world.Instantiate(Kinds.Goblin, pack, new Position(30, 12), new ChildOf(den));   // the same values for each
+world.Instantiate(Goblin.Prefab, pack, new Position(30, 12), new ChildOf(den));   // the same values for each
 den.Destroy();                                       // ChildOf: the den's goblins go with it
 ```
 
@@ -175,16 +264,18 @@ threads.
 configured NPC. It is a copy, not inheritance: later changes of either prefab do not reach the other.
 
 ```csharp
-var chief = new Prefab(Kinds.Goblin).SetHealth(200, 200).SetAttack(9, 0);   // a goblin, stronger
+var chief = new Prefab(Goblin.Prefab).SetHealth(200, 200).SetAttack(9, 0);   // a goblin, stronger
 var boss = world.Instantiate(chief);
 ```
 
 ### Buffers in a prefab [#prefab-buffers]
 
 A prefab can carry a [`DynamicBuffer<T>`](/en/docs/guide/data/dynamic-buffers): the generated `SetLoot(...)` (or
-`SetBuffer<T>(...)`) gives it these elements, and every instance gets a list of its own with a copy of them. The
-element's members (`SetLoot`, `entity.Loot`, `WriteLoot`) are generated once some code of the project names
-`DynamicBuffer<Loot>`.
+`SetBuffer<T>(...)`) gives it these elements, and every instance behaves as if it had its own list of them. The
+instances share the prefab's list until they write their buffer; the first write gives the writer its own copy, so a
+wave whose lists are never written copies no elements. Changing the prefab's buffer later does not change instances
+already made. The element's members (`SetLoot`, `entity.Loot`, `WriteLoot`) are generated once some code of the
+project names `DynamicBuffer<Loot>`.
 
 ```csharp
 public record struct Loot(int Item, int Count);
@@ -193,7 +284,7 @@ public static class Chests
 {
     public static readonly Prefab Common = new Prefab().SetPosition(0, 0).SetLoot(new Loot(1, 3), new Loot(7, 1));
 
-    public static int Items(Entity chest) => chest.Read<DynamicBuffer<Loot>>().Count;   // names the buffer type
+    public static int Items(in DynamicBuffer<Loot> loot) => loot.Count;   // names the buffer type
 }
 ```
 
@@ -272,7 +363,7 @@ public static class Bosses
 
 ```csharp
 var warlord = world.Instantiate(Bosses.Warlord);     // three entities, linked to each other
-int guards = world.ChildOfIndex.Count(warlord);   // 2
+int guards = world.ChildOfIndex.Count(warlord);      // 2
 warlord.Destroy();                                   // ChildOf: destroying the parent destroys its children
 ```
 
@@ -287,10 +378,13 @@ so the wave pays no growth inside it; a server that reserves its peak at start-u
 nothing to reach it.
 
 ```csharp
-world.Reserve(Kinds.Troll, 5_000);
+world.Reserve(Monsters.Troll, 5_000);
 var army = new Entity[5_000];
-world.Instantiate(Kinds.Troll, army);                // no growth, no allocation
+world.Instantiate(Monsters.Troll, army);             // no growth, no allocation
 ```
+
+A negative `count`, or one that would pass the number of entities a world can hold, throws
+`ArgumentOutOfRangeException`.
 
 <Callout type="idea" title="Use it for">
   A known peak (the players a shard admits, the mobs a zone holds) reserved at start-up, and a wave whose size is
@@ -306,10 +400,12 @@ What a reservation covers, beside the rows:
 
 | Reserved by `Reserve(prefab, n)` and `Reserve<T1..Tn>(n)` | Not reserved: do it yourself |
 | --- | --- |
-| The rows of the target table (every member's table for a group) | The lists of `DynamicBuffer<T>` elements: [`FillPool`](/en/docs/guide/data/dynamic-buffers#pool) |
+| The rows of the target table (every member's table for a group) | The lists of `DynamicBuffer<T>` elements: [`ReserveBuffers` or `FillPool`](#reserve-buffers) |
 | The entity records, and the list of free ids their destruction fills | A [group](/en/docs/guide/data/groups)'s other tables (`GroupBy` puts instances by value) |
-| The keys of their [indexed](/en/docs/guide/data/indexes-and-relations) components, also for an index created later | Relation links (they come from buffer writes) |
+| The keys of their [indexed](/en/docs/guide/data/indexes-and-relations) components, also the sorted keys of an ordered index, also for an index created later | The list of one index key that holds more than four entities: it grows as it fills |
 | The table they wait in once destroyed, when they hold [cleanup components](/en/docs/guide/changes/cleanup-and-disable) | Entities with other components: `EnsureEntityCapacity(n)` for the records alone |
+| Destroying or moving every reserved row in one pass | Relation links (they come from buffer writes), and the records of an [`Emit<T>`](/en/docs/guide/performance/threading#emit) pass that splits into more chunks than before |
+| A parallel pass's copies of its job, one per chunk (`Reduce<T>`, `Emit<T>`) | The first run of a path (the first parallel run of a system, a first save): a warm-up tick covers it |
 
 Reserving a whole server's peak at start-up, in order:
 
@@ -318,8 +414,17 @@ Reserving a whole server's peak at start-up, in order:
 
 #### Buffer lists [#reserve-buffers]
 
-Raise `DynamicBuffer<T>.MaxPooledLength` for long buffers, then `FillPool(peak)`: process-wide, before any world
-uses the type ([the buffer pool](/en/docs/guide/data/dynamic-buffers#pool)).
+`world.ReserveBuffers(prefab, peak)` fills the list pool of every buffer type the prefab holds, one list per instance
+and member, so the first writes of those instances take a list instead of allocating one. A list has
+`DynamicBuffer<T>.MaxPooledLength` elements, so set that first to the length the buffers reach: reserving long lists
+for a buffer that stays short costs memory for nothing. The pools are shared by the whole process, and two prefabs
+with the same buffer type share one pool, filled to the larger count. For a buffer no prefab holds, use
+[`DynamicBuffer<T>.FillPool`](/en/docs/guide/data/dynamic-buffers#pool).
+
+```csharp
+DynamicBuffer<Loot>.MaxPooledLength = 16;            // the length a chest's loot reaches
+world.ReserveBuffers(Chests.Common, 1_000);          // 1,000 lists of 16
+```
 
 </Step>
 <Step>
@@ -330,7 +435,7 @@ uses the type ([the buffer pool](/en/docs/guide/data/dynamic-buffers#pool)).
 components.
 
 ```csharp
-world.Reserve(Kinds.Troll, 2_000);                   // mobs
+world.Reserve(Goblin.Prefab, 2_000);                 // mobs
 world.Reserve<Position, Health>(10_000);             // projectiles created with exactly these two
 ```
 
@@ -355,7 +460,8 @@ freed with 0 bytes allocated in each step.
 
 - **Values** are copied like any struct. A managed reference inside a component (a `string`, an array, a `List<T>`)
   is copied as a reference, so the copies share what it points to.
-- **A `DynamicBuffer<T>`** is the exception: every copy gets a list of its own with the same elements.
+- **A `DynamicBuffer<T>`** is the exception: every copy has its own list. The list is shared until one side writes
+  it, and then that side copies it.
 - **[Value indexes](/en/docs/guide/data/indexes-and-relations)** learn the new entity at once. A copy cannot repeat a
   [unique key](/en/docs/guide/data/indexes-and-relations#unique-keys): instantiating a prefab whose key another entity
   holds, or cloning an entity with a unique key, throws `InvalidOperationException` (a null key is no key).
@@ -412,14 +518,19 @@ public struct Enemy : IComponent;
 ```csharp title="Kinds.cs" doccheck=example
 using EasyEcs;
 
-// The kinds of enemy, built once.
-// The generated writers return the prefab, so a recipe is one chain.
-public static class Kinds
+// The kinds of enemy. Each field is a component of the kind, its initializer the starting value.
+[Prefab]
+public partial struct Goblin
 {
-    public static readonly Prefab Goblin = new Prefab().SetPosition(0, 0).SetHealth(30).SetEnemy();
+    public Position Position;
+    public Health Health = new(30);
+    public Enemy Enemy;
+}
 
+public static class Variants
+{
     // A variant: a copy of the goblin with more health.
-    public static readonly Prefab Chief = new Prefab(Goblin).SetHealth(80);
+    public static readonly Prefab Chief = new Prefab(Goblin.Prefab).SetHealth(80);
 }
 ```
 
@@ -432,13 +543,13 @@ using EasyEcs;
 using var world = new World();
 
 // One entity: a copy of every value of the recipe, with its own position.
-Entity first = world.Instantiate(Kinds.Goblin, new Position(10, 20));
+Entity first = world.Instantiate(Goblin.Prefab, new Position(10, 20));
 
 // A wave: a hundred copies in one pass.
 var wave = new Entity[100];
-world.Instantiate(Kinds.Goblin, wave);
+world.Instantiate(Goblin.Prefab, wave);
 
-Entity boss = world.Instantiate(Kinds.Chief);
+Entity boss = world.Instantiate(Variants.Chief);
 
 // Clone copies a living entity as it is now, not the recipe it came from.
 boss.Health.Value = 50;
@@ -478,7 +589,7 @@ are not among the 103 entities.
 | Growing tables during the spawning tick | `Reserve(prefab, count)` before it | The wave allocates nothing |
 | Index keys, free ids and the retired table growing while the world climbs to its peak | One [`Reserve`](#reserve) of the peak per kind at start-up | All of them are sized with the rows |
 | `CreateEntity` then `Set` per component of a kind | A prefab | One row copy, the target table cached per prefab |
-| A new `Prefab` per spawn | One prefab per kind, kept in a field | Its table lookup is cached after the first instance |
+| A new `Prefab` per spawn | One prefab per kind: a `[Prefab]` struct, or a field | Its table lookup is cached after the first instance |
 | Templates as hidden entities | A `Prefab` | No query pays to skip them |
 | A tag or state the instances gain and lose, missing from the recipe | [`SetAbsent<T>()`](#set-absent) on the prefab | Adding it flips a presence bit; no row moves, one table for every state |
 | `.SetX(default).RemoveX()` to give a recipe a column | `SetAbsent<X>()` | The same column, said in one call |
@@ -496,7 +607,8 @@ destroyed:
 
 ## What it costs [#what-it-costs]
 
-- **A prefab** is a small private world with one row per member, allocated once when you build it.
+- **A prefab** is a small private world with one row per member, allocated once when you build it (a `[Prefab]`
+  struct's on the first use of its `Prefab`).
 - **`Instantiate`:** one row copy, O(components). The first instance finds the target table; the world caches it
   per prefab table, so later instances go straight to it.
 - **`Instantiate(prefab, span)`:** O(count × components) with one gate pass and at most one table growth.
@@ -505,7 +617,19 @@ destroyed:
 - **Unique keys:** one hash probe per unique component of the copy; nothing for tables without one.
 - **A group:** O(members × components) per instance, plus the rewriting of member ids.
 - **`Clone`:** one row copy within the entity's own table.
-- **Allocations:** none after warm-up, except the list each `DynamicBuffer<T>` copy gets.
+- **Buffers:** instantiating shares the lists, O(1) per buffer; the first write of an instance's buffer copies it,
+  O(elements), with a list from the pool.
+- **Allocations:** none after warm-up, except a buffer's first write when the pool has no list.
+
+| Call | Complexity | Allocates |
+| --- | --- | --- |
+| `Instantiate(prefab)`, with or without values | O(components) | no, once the table has room |
+| `Instantiate(prefab, span, …)` | O(count × components) | at most one table growth |
+| A prefab group | O(members × components) | at most the growths |
+| `entity.Clone()` | O(components) | no, once the table has room |
+| `Reserve(prefab, n)` | O(components) plus one growth | the reserved memory |
+| `ReserveBuffers(prefab, n)` | O(components + lists) | the lists |
+| `new Prefab(basePrefab)`, `Prefab.Set` | O(components) | the recipe's own store |
 
 ## Pitfalls [#pitfalls]
 
@@ -514,6 +638,8 @@ destroyed:
 | An `Entity` field in a prefab's component | Every instance points at the same handle, of no world | [EECS017](/en/docs/guide/help/analyzer#eecs017) (warning); use an `EntityId` to a member |
 | An `EntityId` of a world's entity in a prefab | Becomes `EntityId.Null` in every instance | Set links after instantiating |
 | Filling a `DynamicBuffer<T>` value before `Set` | Every instance shares that list | [EECS012](/en/docs/guide/help/analyzer#eecs012); use `SetLoot(...)` |
+| A `[Prefab]` struct that is not `partial`, declares a component twice, a property or a buffer field | No `Prefab` is generated | [EECS102](/en/docs/guide/help/analyzer#eecs102) |
+| Changing `Goblin.Prefab` with `Set` | Every later instance in every world gets the change | Change a [variant](#derived-prefabs) |
 | `Instantiate(prefab)` in a counted loop | One copy per call instead of one wave | [EECS031](/en/docs/guide/help/analyzer#eecs031): `Instantiate(prefab, span)` |
 | `Instantiate(prefab, values)` in a counted loop with the same values | One copy per call | [EECS031](/en/docs/guide/help/analyzer#eecs031): the batch form with the values |
 | `Instantiate` then `Set` of a missing component | A row copy, then a row move | [EECS052](/en/docs/guide/help/analyzer#eecs052) (warning, with a code fix): give it to `Instantiate` |
@@ -522,8 +648,22 @@ destroyed:
 | `Instantiate` in a `[ForEach]` method without `Entity` or `World` | The pass assumes no structural change | [EECS013](/en/docs/guide/help/analyzer#eecs013) |
 | Changing a prefab while other threads instantiate it | Torn copies | Build prefabs at startup, then only read them |
 | `Clone()` on a destroyed or retired entity | `InvalidOperationException` | Check `IsAlive` and `IsRetired` |
-| Counting on `Reserve` for the instances' buffer lists | The first write of each buffer still allocates | [`FillPool`](/en/docs/guide/data/dynamic-buffers#pool) for the element type |
+| Counting on `Reserve` for the instances' buffer lists | The first write of each buffer still allocates | [`ReserveBuffers`](#reserve-buffers) |
 | `Reserve` inside the spawning tick | The growth happens in the tick anyway | Reserve at start-up or a tick ahead |
+
+## Best practices [#best-practices]
+
+- **Declare the kinds you know at compile time**, and build the ones from configuration once at start-up, one prefab
+  per row, kept in an array or a dictionary by monster id.
+- **Put a tag on every kind**, so systems and counts can select it; the declaration itself is not queryable.
+- **Spawn waves with the span forms**, and give the values that differ per wave to the same call.
+- **Reserve the peak once at start-up** (`Reserve` per kind, then `ReserveBuffers`), as a server that knows how
+  many players and mobs it admits.
+- **Keep prefabs away from state.** A prefab is configuration: the living state is in the instances.
+
+The [battle server](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/BattleServer.cs)
+keeps a `[Prefab]` for its grunts, builds its brutes and heroes as variants, and spawns its start-up population with
+`Instantiate(prefab, span)`.
 
 ## Related [#related]
 
