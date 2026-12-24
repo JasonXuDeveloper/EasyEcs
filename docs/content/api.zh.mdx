@@ -142,7 +142,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `world.Instantiate(prefab, in T1 … in Tn)` | 均摊 O(c + n) | 预制体的值加上给定的值（覆盖预制体里的，或者新加；给定的组件若在预制体里被禁用则启用），一次行复制直接进最终的表，不经过中间表；给定的 `ChildOf` 会挂上层级，唯一键先检查；预制体组为 O(成员数 × c) 再加一次搬行，组件给传入的那个预制体对应的实体 |
 | `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)` | O(count × (c + n)) | 每个实例都是同样的值；只过一次闸门，表最多扩容一次，每个给定的列一次填满 |
 | `world.Reserve(prefab, count)` | O(c)，外加一次扩容 | 为接下来 `count` 个实例要进的表预留空间，生成波次在 tick 中不再扩容；也预留实例的索引键、退休表和空闲 id（不含缓冲列表：用 `ReserveBuffers`） |
-| `world.ReserveBuffers(prefab, count)` | O(c + 行数)，外加一次性 O(lists) 次分配 | 给预制体带的每个 `DynamicBuffer<T>` 补池（`FillPool`），直到每个实例、每个带它的成员都有一个列表；整个进程生效，多个预制体之间不累加 |
+| `world.ReserveBuffers(prefab, count)` | O(c + 行数)，外加一次性 O(lists) 次分配 | 给预制体带的每个 `DynamicBuffer<T>` 补池（`FillPool`），直到每个实例、每个带它的成员都有一个列表，和其他 World 预留的分开计算；同一个 World 的多个预制体之间不累加 |
 | `entity.Clone()` | O(c) | 同一 World、同一张表里的新实体，复制全部组件；实体不存活或已退休（因清理组件而保留）时抛异常 |
 
 ## 动态缓冲 [#dynamic-buffers]
@@ -219,7 +219,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 
 | API | 复杂度 | 说明 |
 | --- | --- | --- |
-| `emit.Add(in T record)` / `AddRange(records)` | 均摊 O(1) / O(records) | 追加到这个块（单线程时是整次遍历）的列表，不加锁、无原子操作；列表来自一个池，保持在一个块用过的最大长度 |
+| `emit.Add(in T record)` / `AddRange(records)` | 均摊 O(1) / O(records) | 追加到这个块（单线程时是整次遍历）的列表，不加锁、无原子操作；列表来自这个 World 的池，每个都和块用过的最长列表一样长（`TrimExcess` 释放它们） |
 | 遍历结束 | O(records) | 各块的列表按块的顺序（行的顺序，和线程数无关）追加到 `Emitted<T>.Items`（没有就先添加）；单例写一次；由读它的系统清空 |
 | `[Drain]` 遍历 | O(records)，单线程 | 按发出的顺序把每条记录按 `in` 传入，然后 `Clear` 一次；没有 `Emitted<T>` 时什么都不做；抛异常的遍历不清空；零分配 |
 

@@ -1702,7 +1702,7 @@ chunk lookup per zombie).
 - `api.mdx` rows: Emit join O(1) per chunk; `Emitted.Items.Count` O(1); `Clear` O(segments); first span read or write
   after a parallel pass O(records); `SingletonRef<Emitted<T>>` O(records) once.
 - Behaviour notes (changelog): `Items.Capacity` can be below `Count` until joined; a `[Drain]` job removing
-  records of the same `Emitted<T>` stops at the new count; EmitPool keeps chunks' lists until joined or cleared (at most
+  records of the same `Emitted<T>` stops at the new count; the world's EmitPool lends chunks' lists until joined or cleared (at most
   64 segments per `Emitted<T>`); `BufferStore<T>` unsealed (internal).
 - Glossary: segment = 分段 (added to tools/docs/ApiDocs/zh/README.md).
 - Decision record (agent's text): **Emitted<T> keeps the chunks' lists as segments.** The singleton's list
@@ -2252,8 +2252,9 @@ Decision records for the docs pass (en + zh). Number them at the docs pass (D-id
   - NUMA placement and hybrid cores: dropped ("Not added", en + zh): the same section.
   - Vertical batch probes of an index (Polychroniou, with and without refill): not added after the 16M re-measure:
     "feat-amac" above (second bullet; numbers in locality.md 6.3).
-  - Ghost rows between worlds: MultiWorld done (feat-ghost-rows section above); VoxelServer's region worlds are
-    not built (`docs/owner-review.md`, "VoxelServer as two region worlds").
+  - Ghost rows between worlds: MultiWorld done (feat-ghost-rows section above); VoxelServer's map as
+    two zones too (owner L55; `docs/plans/designs/voxel-rewrite.md` section 14: ghosts that stay and take what changed,
+    against MultiWorld's made again each exchange).
 
 - **Decision draft: snapshots stream their large copies past the last-level cache** (en):
 
@@ -4831,3 +4832,20 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [ ] **Changelog (Performance):** a vector loop over `byte`, `sbyte`, `short` or `ushort` elements compares them with a
       local or parameter of such a type; it stayed scalar before (EECS055 "compares ints that 8-bit lanes do not hold").
 - [ ] **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
+
+## Worlds on several threads and the pools (voxel-regions, 2026-12-23)
+
+- [ ] **Decision record** (`decisions.mdx` + `.zh.mdx`, beside "Emitted<T> keeps the chunks' lists as segments"): the lists
+      of an emitting pass's chunks belong to the world, and all of them are as long as the longest chunk needed. Why: which
+      list a chunk gets, and how many lists worlds on several threads hold at once, are up to the threads, so a pool per
+      process with lists of their own lengths kept growing at times nobody could warm up. A list goes back to the pool that
+      made it wherever its records went. Costs: free lists as long as the longest chunk (bounded by the lists held at once),
+      and a world made per match warms its lists again. Considered: only the length kept per process (the count still depends
+      on how the passes meet); a pool per thread (records are joined on the owner thread, so the lists wander).
+- [ ] **`guide/basics/prefabs`** (+ zh), where `ReserveBuffers` is taught, and `guide/data/dynamic-buffers#pool`: a world's
+      reserve is its own, beside what other worlds reserved, until it is disposed; `FillPool` stays the process's.
+- [ ] **`guide/performance/memory`** (`TrimExcess`): it also lets the lists of emitting passes go.
+- [ ] **Changelog (Fixes):** worlds emitting the same record on several threads no longer grow each other's lists; a second
+      world's `ReserveBuffers` no longer counts the first's lists as its own.
+- [ ] **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
+      world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.

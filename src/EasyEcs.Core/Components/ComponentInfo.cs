@@ -125,8 +125,11 @@ internal abstract class ComponentInfo
     /// <summary>Whether the type is a <see cref="DynamicBuffer{T}"/> (its column holds lists).</summary>
     public abstract bool IsBuffer { get; }
 
-    /// <summary>A <see cref="DynamicBuffer{T}"/>'s: fill the pool of its lists until it holds the lists of <paramref name="buffers"/> buffers (IBuffer.ReservePool); else nothing.</summary>
-    public abstract void ReservePool(int buffers);
+    /// <summary>A <see cref="DynamicBuffer{T}"/>'s: fill the pool of its lists until it holds the lists of <paramref name="buffers"/> buffers (IBuffer.ReservePool: the lists the world has reserved, before and now); else nothing.</summary>
+    public abstract int ReservePool(int buffers, int reserved);
+
+    /// <summary>The world that reserved <paramref name="lists"/> lists is disposed (IBuffer.ReleaseReserve).</summary>
+    public abstract void ReleaseReserve(int lists);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ComponentInfo Of(int bit) => Volatile.Read(ref _all)[bit];
@@ -359,7 +362,9 @@ internal sealed class ComponentInfo<T>(Type owner = null) : ComponentInfo(Runtim
 
     public override bool IsBuffer => default(T) is IBuffer;
 
-    public override void ReservePool(int buffers) => Buffer?.ReservePool(buffers);
+    public override int ReservePool(int buffers, int reserved) => Buffer?.ReservePool(buffers, reserved) ?? 0;
+
+    public override void ReleaseReserve(int lists) => Buffer?.ReleaseReserve(lists);
 
     public override void Write(ref Writer writer, object column, int start, int count)
     {

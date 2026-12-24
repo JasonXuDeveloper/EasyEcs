@@ -15,7 +15,7 @@ attack.Power));`。并行遍历的每个块（单线程时是整次遍历）追�
 
 遍历是追加，不是替换：一次更新里可以有几个系统依次产出 `T`（近战和法术都产出伤害），由应用这些记录的系统清空它们（`world.GetSingleton<Emitted<Hit>>().Items.Clear()`），所以没有记录会被应用两次。产出记录的方法不能同时接收 [`Emitted`](/zh/docs/reference/emitted)（EECS070）：并行遍历的记录要到遍历结束才进入它。
 
-系统写 [`Emitted`](/zh/docs/reference/emitted)（每次遍历一次，和 [`Reduce`](/zh/docs/reference/reduce) 写它的单例一样）。各块的列表来自它们自己的池，保持在一个块用过的最大长度，所以稳定的遍历零分配。只在传入它的这次调用里有效（ref struct）。
+系统写 [`Emitted`](/zh/docs/reference/emitted)（每次遍历一次，和 [`Reduce`](/zh/docs/reference/reduce) 写它的单例一样）。各块的列表来自这个 World 自己的池，每个都和块用过的最长列表一样长，所以稳定的遍历零分配。只在传入它的这次调用里有效（ref struct）。
 
 #### 类型参数 [#type-parameters]
 

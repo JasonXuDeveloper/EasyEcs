@@ -2586,7 +2586,7 @@ public ref struct DyingSystem
 
 ## D128. 并行工作的队列和池用自旋门；分配测试在没有后台回收运行时测量 [#d128-spin-gates-and-settled-measurements]
 
-**决定。** 助手线程的队列（`Workers`）、`EmitPool<T>` 和 buffer 池的共享列表（`BufferStore<T>`）通过 `SpinGate` 进入：进入是一次比较并交换，
+**决定。** 助手线程的队列（`Workers`）、World 的 `EmitPool<T>` 和 buffer 池的共享列表（`BufferStore<T>`）通过 `SpinGate` 进入：进入是一次比较并交换，
 离开是一次普通写；遇到争用的线程先在普通读上自旋，再让出 CPU，从不阻塞（结构闸门的共享标志用的也是这个门）。测试里的分配测量
 （`Allocations.Of`、`Allocations.Baseline`）先做一次阻塞的完整回收再开始，这次回收会等还在运行的后台回收结束。
 

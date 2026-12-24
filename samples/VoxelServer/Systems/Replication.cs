@@ -41,7 +41,7 @@ public ref struct SendEntitiesSystem
         Lookup<Viewers> viewers, Emit<EntityUpdate> updates)
     {
         if (!chunks.TryFind(at.Pos, out var chunk)) return;
-        int watching = (int)viewers.Read(chunk.Id).Count;
+        int watching = viewers[chunk.Id] is { HasValue: true } seen ? (int)seen.Value.Count : 0;   // none: a ghost, not sent from here
         if (watching == 0) return;
         updates.Add(new EntityUpdate(entity.Id, position.Value, health.HasValue ? health.Value.Value : -1, watching));
     }

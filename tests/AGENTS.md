@@ -11,7 +11,7 @@ When you add, rename or delete a file here, update its line
 (`tools/agents.sh --check`, run by CI and `verify`, fails on a file missing from it).
 
 The unit tests sit in folders named as Core's (`Grids/`, `OrderedTables/`, ...) plus `Generator/` (the generators' tests),
-`Analyzer/` (the rules and code fixes) and `Native/` (EasyEcs.Native); a scenario test (BattleServerTests, VoxelServerTests) and the shared harness
+`Analyzer/` (the rules and code fixes) and `Native/` (EasyEcs.Native); a scenario test (BattleServerTests, VoxelServerTests, VoxelZonesTests) and the shared harness
 (Fixtures.cs) stay at the root. Every file keeps the namespace `EasyEcs.UnitTest` (`EasyEcs.UnitTest.csproj.DotSettings`
 turns Rider's folder-vs-namespace hint off).
 
@@ -65,6 +65,8 @@ LocalityTests.cs      the phase 0 prototypes of docs/plans/designs/locality.md a
                       tick
 VoxelServerTests.cs   the sample's zombies: around a wall and a pit by the scent, stuck walking the straight
                       line; the field's values
+VoxelZonesTests.cs    the sample's map as two zones: the water and the scent as in one world, nothing lost or in two
+                      zones, a player back and forth, a zombie and an item over the border, a restart, late threads
 ```
 
 ## Analyzer/
@@ -154,7 +156,8 @@ Generator/ViewTests.cs               [View] parameters, Mut fields, AsX, EECS053
 ```
 Grids/TileTests.cs        tiles: column loads checked once per loop against the indexer, and past the row still
                           throwing
-Grids/TileTests.Steps.cs  Jacobi and [GaussSeidel] steps against the whole grid, sleeping tiles, ColdStart and
+Grids/TileTests.Steps.cs  Jacobi and [GaussSeidel] steps against the whole grid, sleeping tiles (woken by a tile the
+                          method passes over leaving or moving, too), ColdStart and
                           turning sweeps (tile.Sweep), 0 B
 Grids/TileTests.Cells.cs  cell methods (Cell<TCell, TTile>) against the whole grid and the tile methods they
                           replace: a blur per boundary, a halo of 2, Life in bytes (and every neighborhood of 0 to

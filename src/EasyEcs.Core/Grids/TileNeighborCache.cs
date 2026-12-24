@@ -56,8 +56,9 @@ public sealed class TileNeighborCache<TTile, TGrid, TKey, TJob> : IKeptNeighbors
     /// </summary>
     public static TileNeighborCache<TTile, TGrid, TKey, TJob> Of(World world)
     {
-        ref object slot = ref world.TileStepsOf(TileJobs<TileNeighborCache<TTile, TGrid, TKey, TJob>>.Id);
-        var cache = slot as TileNeighborCache<TTile, TGrid, TKey, TJob> ?? (TileNeighborCache<TTile, TGrid, TKey, TJob>)(slot = new TileNeighborCache<TTile, TGrid, TKey, TJob>(world));
+        int id = PassStates<TileNeighborCache<TTile, TGrid, TKey, TJob>>.Id;
+        var cache = world.PassState(id) as TileNeighborCache<TTile, TGrid, TKey, TJob>
+            ?? world.KeepPassState(id, new TileNeighborCache<TTile, TGrid, TKey, TJob>(world));
         var index = (ValueIndex<TGrid, TKey>)LookupExtensions.Prepared<TGrid, TKey>(world);
         if (!ReferenceEquals(index, cache._index) || index.Membership != cache._membership) cache.Begin(index);
         return cache;
@@ -149,7 +150,7 @@ public sealed partial class World
     internal int KeptNeighbors<TTile>() where TTile : struct, ITileShape
     {
         int kept = 0;
-        foreach (var state in _tileSteps)
+        foreach (var state in _passStates)
             if (state is IKeptNeighbors cache && cache.Shape == typeof(TTile)) kept += cache.Kept;
         return kept;
     }

@@ -137,6 +137,9 @@ instruction per use:
 - `Unsafe.Add(ref, dx + constant)` with an `int` sign-extends per load: widen alone, `(nint)dx + constant`, so the
   constant folds into the load's displacement;
 - a thread-static is a helper call on every read: read it once and pass the frame;
+- a job of three refs is passed on the stack where one of two stays in registers: every row reloads its refs (a pool
+  added to the serial `Emit<T>` job: `StructuralLoopBenchmark.CommandBuffer` 5-19 % slower). What only one form of a
+  job needs, or what a constant can say (`Emit<T>`'s chunk flag, a `const` of the job), is not a field;
 - a `ref` into an element of `int[][]` (covariant arrays of arrays) adds `LDELEMA_REF`: take the ref only on growth;
 - an `[UnsafeAccessor]` stub runs at MinOpts (about 1 % in a profile; a call, not inlined).
 Tier1 listings of a benchmark method: `--inProcess` with `DOTNET_TC_CallCountingDelayMs=0`.

@@ -4,7 +4,8 @@ A Minecraft-style server on an ECS world: 20 ticks a second like a vanilla serve
 saved to region files behind them and read back when a player returns, water that spreads and recedes by Minecraft's
 rules and carries whatever stands in it, blocks dug into items anyone can pick up, zombies at night that follow
 the nearest player's scent around walls and pits and catch fire under the sky by day, only what changed sent to the clients, and the world saved
-when the server stops. Fifty bots play for a minute of game time, a day and a night twice. Read
+when the server stops. The map is two worlds, each on its own thread, with ghosts and handovers at the border between
+them. Fifty bots play for a minute of game time, a day and a night twice. Read
 [GameLoop](../GameLoop) first.
 
 What each file teaches, with its code, is on the docs site:
@@ -28,8 +29,9 @@ What each file teaches, with its code, is on the docs site:
 | [Systems/Items.cs](Systems/Items.cs) | `DigSystem`, `PickupSystem` and the inventory, `ItemExpirySystem` (the ordered index of drop ticks) |
 | [Systems/Health.cs](Systems/Health.cs) | `ZombieDeathSystem`, `PlayerRespawnSystem` |
 | [Systems/Replication.cs](Systems/Replication.cs) | `SendChunksSystem`, `ChunkSentSystem`, `SendEntitiesSystem`, `ClockSystem` (the first system of the simulation) |
+| [Zones/](Zones) | the map as two worlds: [Zone.cs](Zones/Zone.cs) (the three rules, `Zone`, `Ghost`), [Border.cs](Zones/Border.cs) (the exchange between two ticks: bodies that crossed, ghost players, ghost chunks), [Map.cs](Zones/Map.cs) (the zones and their tick) |
 | [Program.cs](Program.cs) | the world and its options, the prefabs, the systems in tick order, the players, the top diggers, the save on stop |
-| [Host/](Host) | plumbing that is not the ECS lesson: the bots that stand in for clients, the region files in memory, the tick loop and its report, options |
+| [Host/](Host) | plumbing that is not the ECS lesson: the bots that stand in for clients, the region files in memory, the tick loop and its report, the thread of the second zone, options |
 | [Benchmark/](Benchmark) | `TickBenchmark`: a hundred ticks of the server under BenchmarkDotNet, from the same saved state each iteration (`dotnet run -c Release --project samples/VoxelServer/Benchmark -- --filter '*'`) |
 
 ## Run it
@@ -37,6 +39,7 @@ What each file teaches, with its code, is on the docs site:
 ```bash
 dotnet run -c Release --project samples/VoxelServer                      # 50 bots, one minute of game time
 dotnet run -c Release --project samples/VoxelServer -- --players 2000    # a crowd
+dotnet run -c Release --project samples/VoxelServer -- --zones 1         # the map as one world
 dotnet run -c Release --project samples/VoxelServer -- --realtime        # 20 ticks a second, like a vanilla server
 dotnet run -c Release --project samples/VoxelServer -- --schedule        # the order the systems run in
 ```
@@ -44,20 +47,21 @@ dotnet run -c Release --project samples/VoxelServer -- --schedule        # the o
 ## Expected output
 
 ```text
-tick   200 (day  ): 50 players, 97 chunks, 4094 water, 0 zombies, 68 items
-tick   400 (night): 50 players, 121 chunks, 8506 water, 46 zombies, 107 items
-tick   600 (day  ): 50 players, 148 chunks, 9809 water, 127 zombies, 112 items
-tick   800 (day  ): 50 players, 157 chunks, 10880 water, 0 zombies, 117 items
-tick  1000 (night): 50 players, 168 chunks, 14045 water, 41 zombies, 89 items
-tick  1200 (day  ): 50 players, 172 chunks, 12679 water, 123 zombies, 80 items
-chunks: 196 generated, 60 unloaded, 36 loaded back
-blocks dug: 602; items: 348 picked up, 238 expired
-zombies: 250 spawned, 125 burned, 334 hits; player deaths: 35
-water: 16058 cells filled, 9911 ticks of bodies carried
-view: 4072 chunks sent, 2827 forgotten; 40475 entities came into view, 12601 left it, 21433 despawned
-sent: 33645 block updates, 2706767 entity updates (47165 KiB)
-top diggers: player 36 (26) player 42 (22) player 48 (21)
-restarted from the save: 50 players, 172 chunks, 12679 water, 123 zombies; 24 chunks in the region files
+tick   200 (day  ): 50 players, 90 chunks, 4022 water, 0 zombies, 78 items
+tick   400 (night): 50 players, 115 chunks, 7370 water, 44 zombies, 109 items
+tick   600 (day  ): 50 players, 148 chunks, 8762 water, 128 zombies, 119 items
+tick   800 (day  ): 50 players, 162 chunks, 10328 water, 0 zombies, 117 items
+tick  1000 (night): 50 players, 176 chunks, 13908 water, 44 zombies, 93 items
+tick  1200 (day  ): 50 players, 196 chunks, 13487 water, 128 zombies, 112 items
+zones: 22 and 28 players; 784 bodies crossed the border
+chunks: 227 generated, 83 unloaded, 52 loaded back
+blocks dug: 649; items: 385 picked up, 236 expired
+zombies: 257 spawned, 128 burned, 327 hits; player deaths: 37
+water: 17806 cells filled, 9778 ticks of bodies carried
+view: 3974 chunks sent, 2724 forgotten; 46778 entities came into view, 18478 left it, 21910 despawned
+sent: 34556 block updates, 2708023 entity updates (47154 KiB)
+top diggers: player 9 (27) player 48 (23) player 1 (23)
+restarted from the save: 50 players, 196 chunks, 13487 water, 128 zombies; 31 chunks in the region files
 ```
 
 The world, the springs, the bots and the spawns come from integer hashes, so every run prints the same. The chunks

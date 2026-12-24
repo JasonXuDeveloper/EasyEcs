@@ -657,11 +657,13 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             case Symbols.ParamKind.Tile when method.FirstOfGrid(i):
                 return ($"public object k{i};\npublic global::EasyEcs.TileNeighbors n{i};\npublic {NeighborsType(method, i)} h{i};",
                     $"k{i} = global::EasyEcs.LookupExtensions.Prepared<{p.Grid}, {p.Key}>({world}), h{i} = {NeighborsType(method, i)}.Of({world})");
-            case Symbols.ParamKind.Emit: // on one thread the singleton's list itself; in parallel the target of the chunks' lists (from the pool)
+            // On one thread the singleton's list itself; in parallel the target of the chunks' lists, and the chunk's own,
+            // which starts as the world's pool of them. q: which of the two, a constant (a field would grow the job).
+            case Symbols.ParamKind.Emit:
                 return method.Parallel
-                    ? ($"public global::EasyEcs.SingletonRef<global::EasyEcs.Emitted<{p.Type}>> o{i};\npublic global::EasyEcs.DynamicBuffer<{p.Type}> e{i};",
-                        $"o{i} = global::EasyEcs.Emitted<{p.Type}>.Joined({world})")
-                    : ($"public ref global::EasyEcs.DynamicBuffer<{p.Type}> e{i};", $"e{i} = ref global::EasyEcs.Emitted<{p.Type}>.Joined({world}).Value.Items");
+                    ? ($"public global::EasyEcs.SingletonRef<global::EasyEcs.Emitted<{p.Type}>> o{i};\npublic global::EasyEcs.DynamicBuffer<{p.Type}> e{i};\npublic const bool q{i} = true;",
+                        $"o{i} = global::EasyEcs.Emitted<{p.Type}>.Joined({world}), e{i} = global::EasyEcs.Emitted<{p.Type}>.Chunks({world})")
+                    : ($"public ref global::EasyEcs.DynamicBuffer<{p.Type}> e{i};\npublic const bool q{i} = false;", $"e{i} = ref global::EasyEcs.Emitted<{p.Type}>.List({world})");
             default:
                 return null;
         }
@@ -1000,7 +1002,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             Symbols.ParamKind.Tile when p.RefKind == "ref" => $"ref w{i}", // the step's tile, a local the call writes through
             Symbols.ParamKind.Tile => $"new global::EasyEcs.Tile<{p.Cell}, {p.Shape}>({(runs ? "entities[(int)i]" : "entity")}, in n{method.GridOf(i)})",
             // this: a vector loop's column refs are e1, e2..., one of which may share the field's name
-            Symbols.ParamKind.Emit => $"new global::EasyEcs.Emit<{p.Type}>(ref {(method.Simd != null && i <= components.Length ? "this." : "")}e{i})",
+            Symbols.ParamKind.Emit => $"new global::EasyEcs.Emit<{p.Type}>(ref {(method.Simd != null && i <= components.Length ? "this." : "")}e{i}, q{i})",
             Symbols.ParamKind.View => View(p, i),
             Symbols.ParamKind.Context when local[i] => $"ref l{i}",
             Symbols.ParamKind.Context => $"{(p.RefKind.Length == 0 ? "" : p.RefKind + " ")}x{i}",
@@ -1285,7 +1287,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             Symbols.ParamKind.Record => "in record",
             Symbols.ParamKind.Singleton => $"{p.RefKind} s{i}",
             Symbols.ParamKind.Lookup => $"new global::EasyEcs.Lookup<{p.Type}>(World, {(p.Key.Length > 0 ? $"k{i}" : "null")})",
-            Symbols.ParamKind.Emit => $"new global::EasyEcs.Emit<{p.Type}>(ref e{i})",
+            Symbols.ParamKind.Emit => $"new global::EasyEcs.Emit<{p.Type}>(ref e{i}, q{i})",
             Symbols.ParamKind.Context => $"{(p.RefKind.Length == 0 ? "" : p.RefKind + " ")}x{i}",
             _ => "World",
         }).Prepend(owner.AccessorArgument));

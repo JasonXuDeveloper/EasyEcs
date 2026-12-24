@@ -119,7 +119,7 @@ public sealed partial class World
     }
 
     /// <summary>
-    /// The singletons, indexes, key reservations, groupings, orders, target rules, parallel work, tile steps and sort
+    /// The singletons, indexes, key reservations, groupings, orders, target rules, parallel work, pass states and sort
     /// spares of the types. Inside the gate.
     /// </summary>
     private void ForgetTypes(Func<Type, bool> doomed, List<ushort> bits)
@@ -137,6 +137,7 @@ public sealed partial class World
             if (_indexByBit != null && bit < _indexByBit.Length) _indexByBit[bit] = null;
             if (_groupByBit != null && bit < _groupByBit.Length) _groupByBit[bit] = null;
             if (bit < _setUp.Length) _setUp[bit] = false;
+            if (bit < _reservedLists.Length) ReleaseBufferReserve(bit);
             if (bit < _reservedKeys.Length) _reservedKeys[bit] = 0; // a type reusing the bit reserves its own
         }
 
@@ -159,9 +160,9 @@ public sealed partial class World
             Volatile.Write(ref _parallelWork, work);
         }
 
-        for (int i = 0; i < _tileSteps.Length; i++) // the tile steps of a job (their types are the plugin's)
-            if (_tileSteps[i] != null && doomed(_tileSteps[i].GetType()))
-                _tileSteps[i] = null;
+        for (int i = 0; i < _passStates.Length; i++) // what a pass keeps (its types are the plugin's)
+            if (_passStates[i] != null && doomed(_passStates[i].GetType()))
+                _passStates[i] = null;
 
         // Copies of rows a later Load or MoveEntities would reuse: rebuilt on demand.
         _loadSnapshot = null;

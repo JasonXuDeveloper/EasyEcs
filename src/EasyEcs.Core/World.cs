@@ -123,8 +123,9 @@ public sealed partial class World : IDisposable
     /// per member holding the buffer, two for the cells of a tile a Jacobi step steps (a <c>ref Tile</c> parameter or a
     /// cell method stepping its tile, without <c>[GaussSeidel]</c>: the step's second buffer is a list of the cells too). The lists have <see cref="DynamicBuffer{T}.MaxPooledLength"/> elements (set it first
     /// to the length the buffers reach), so a large count of a buffer that stays short costs memory for nothing.
-    /// Process-wide like the pools, and not cumulative: prefabs holding the same buffer type share its pool, which this
-    /// fills up to the larger of their counts. O(components + lists) allocations once. Owner thread only.
+    /// Not cumulative within a world: prefabs holding the same buffer type share its pool, which this fills up to the
+    /// larger of their counts. The pools are the process's, but each world's reserve is its own: it comes beside what the
+    /// other worlds reserved, until the world is disposed. O(components + lists) allocations once. Owner thread only.
     /// </summary>
     public void ReserveBuffers(Prefab prefab, int count)
     {
@@ -147,9 +148,26 @@ public sealed partial class World : IDisposable
                     for (int slot = 0; slot < tables[t].Count; slot++)
                         if (tables[t].Has(column, slot)) rows++;
                 }
-                if (rows > 0) info.ReservePool((int)Math.Min((long)rows * count, Array.MaxLength));
+                if (rows <= 0) continue;
+                int bit = table.Components[c];
+                if (bit >= _reservedLists.Length) Array.Resize(ref _reservedLists, bit + 1);
+                _reservedLists[bit] = info.ReservePool((int)Math.Min((long)rows * count, Array.MaxLength), _reservedLists[bit]);
             }
         }
+    }
+
+    // The lists ReserveBuffers reserved for this world, by the component bit of the buffer: its share of what the pools keep.
+    private int[] _reservedLists = [];
+
+    private void ReleaseBufferReserve(int bit)
+    {
+        if (_reservedLists[bit] != 0) ComponentInfo.Of(bit).ReleaseReserve(_reservedLists[bit]);
+        _reservedLists[bit] = 0;
+    }
+
+    private void ReleaseBufferReserves()
+    {
+        for (int bit = 0; bit < _reservedLists.Length; bit++) ReleaseBufferReserve(bit);
     }
 
     /// <summary>Create an entity without components. O(1) amortized. Owner thread only (see docs/content/guide/performance/threading.md).</summary>
