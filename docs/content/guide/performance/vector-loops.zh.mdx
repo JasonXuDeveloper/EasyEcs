@@ -41,7 +41,7 @@ heat[7] -= 1                         剩下的行（不足 8 行）：逐行运�
 | 最后几位可以不同，换速度 | `[ForEach(FloatMode = FloatMode.Fast)]` | 默认值和方法逐位一致 |
 | 按一行写的方法表达不了的 shuffle 或筛选 | 用 `Vector256<T>` 和 [`Lanes`](#names-in-generated-code) 写[批处理方法](/zh/docs/guide/basics/systems#batch-methods) | 生成器只翻译按一行写的方法体 |
 | 用网格里相邻格子计算 | [格子方法](/zh/docs/guide/performance/grids) | 遍历实体的 `[ForEach]` 读不到邻居 |
-| 同样的工作分到多个核心 | `[ForEach(Parallel = true)]` | [线程](/zh/docs/guide/performance/threading)和向量循环可以叠加，谁也替代不了谁 |
+| 同样的工作分到多个核心 | `[ForEach(Parallel = true)]` | [多线程与并行](/zh/docs/guide/performance/threading)和向量循环可以叠加，谁也替代不了谁 |
 
 ## 怎么用 [#how-to-use-it]
 
