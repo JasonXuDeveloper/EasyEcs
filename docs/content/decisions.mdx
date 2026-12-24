@@ -3312,7 +3312,7 @@ work is near, one spinning helper at a time, an affinity partitioner, and a tune
 
 ## D126. Vector loops: flat lanes for element-wise passes, the masked form starts from the rows that pass [#d126-loop-shape]
 
-**Decision.** Two changes to the loops the generator writes from a `[ForEach]` method ([D90](#d90-vector-loops-reach)), and
+**Decision.** Three changes to the loops the generator writes from a `[ForEach]` method ([D90](#d90-vector-loops-reach)), and
 three measured and left out:
 
 - **Element-wise passes run over flat lanes.** A method whose every written field k depends only on field k of
@@ -3322,6 +3322,10 @@ three measured and left out:
 - **The masked form starts its active mask from `pass`.** The rows of a masked word that pass are the first mask of
   every condition chain, so each write is one `ConditionalSelect` against them instead of a select per condition and
   one more per written column and accumulator at the end.
+- **A masked word's span starts on the cache line of its first passing row**, so the job's vectors load and store
+  whole lines. Starting at the word's first row scanned up to 63 rows that do not pass (1.15-1.28 times where 1 % of
+  rows pass); the line-aligned start runs the gap benchmarks at about 0.83-0.93 (two interleaved rounds). Prefetching
+  the next small table, or the next page's line per column, was level or slower.
 - **Not changed: the permutation tables.** They stay `static readonly` vectors the JIT turns into constants.
 - **Not changed: the last rows of a run.** The rows after the last whole vector still call the method one by one.
 - **The loads name each field once.** A deinterleaving load writes each field straight into its name
