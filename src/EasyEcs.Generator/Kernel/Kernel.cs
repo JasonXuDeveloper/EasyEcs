@@ -82,6 +82,13 @@ internal sealed partial class Kernel
         /// </summary>
         public bool VectorTail { get; init; }
 
+        /// <summary>
+        /// What a pass that must take every row in vectors tests once before it (<c>__p2.Low &lt;= __p2.High</c>, the
+        /// values of parameters by their index): the bounds of a Math.Clamp that would throw. Where one is false the
+        /// method's own job runs, which throws as written.
+        /// </summary>
+        public EquatableArray<string> InOrder { get; init; } = new([]);
+
         /// <summary>The job columns (1-based) the loop writes: a tail copies them back.</summary>
         public EquatableArray<int> Written { get; init; } = new([]);
 
@@ -387,6 +394,17 @@ internal sealed partial class Kernel
             get => (_all.Length, _masked.Length);
             set => (_all.Length, _masked.Length) = value;
         }
+
+        /// <summary>Drops the lines <paramref name="line"/>; false when there is none.</summary>
+        public bool Remove(string line)
+        {
+            if (!Contains(line)) return false;
+            _all.Replace(line, "");
+            _masked.Replace(line, "");
+            return true;
+        }
+
+        public bool Contains(string text) => _all.ToString().Contains(text);
 
         /// <summary>
         /// Drops the narrow values (<c>var __wN = ...;</c>, pure vector arithmetic) that nothing reads: a sum is followed
@@ -1390,6 +1408,7 @@ internal sealed partial class Kernel
             IndexTop = kernel._indexTop,
             StructuralChanges = kernel.StructuralChanges(),
             VectorTail = kernel._change != null || kernel._emits.Values.Any(e => e.Added),
+            InOrder = new EquatableArray<string>(kernel._testedOnce.ToArray()),
             Written = new EquatableArray<int>(kernel._written.OrderBy(k => k).ToArray()),
             Gathers = kernel._lookups.Count > 0,
             Draws = kernel._draws,
@@ -3235,11 +3254,19 @@ internal sealed partial class Kernel
         else
         {
             _bails = true;
-            _body.Append($"__bail |= {V}.GreaterThanAny({lo}, {hi});\n");
+            string bail = $"__bail |= {V}.GreaterThanAny({lo}, {hi});\n";
+            if (IsUniform(min) && IsUniform(max)) _inOrder[bail] = $"{Scalar(min)} <= {Scalar(max)}";
+            _body.Append(bail);
         }
         string below = MaskAs(Compare("LessThan", value, lo, type), type), above = MaskAs(Compare("GreaterThan", value, hi, type), type);
         return $"{V}.ConditionalSelect({below}, {lo}, {V}.ConditionalSelect({above}, {hi}, {value}))";
     }
+
+    /// <summary>
+    /// The bails of clamps whose bounds are the same for every row, each with the bounds' test: <see cref="FinishChanges"/>
+    /// takes it once per pass where no vector may go to the method.
+    /// </summary>
+    private readonly Dictionary<string, string> _inOrder = new(System.StringComparer.Ordinal);
 
     /// <summary>A value used twice, in a local of the loop body (a uniform or a lane is already one).</summary>
     private string Hold(string value, ITypeSymbol type)
