@@ -95,6 +95,7 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 | `world.CreateEntity()` | O(1) amortized | reuses recycled ids |
 | `world.CreateEntity(in T1 … in Tn)` | O(n) amortized | placed directly in its final table |
 | `world.CreateEntities(Span<Entity> entities, in T1 … in Tn)` | O(count × n) amortized | one gate pass and at most one table growth for the wave; writes the handles |
+| `world.CreateEntities(int count, in T1 … in Tn)` | O(count × n) amortized | the same wave, no handles written and no array needed; a negative count throws `ArgumentOutOfRangeException` |
 | `entity.Destroy()` | O(c) | the table's last row fills the hole (a tombstone during a pass); recycles the id; a stale handle is ignored; unlinks indexed components; cascades to `ChildOf` children and applies target policies; with `WorldOptions.DestroyLogCapacity`, one 16-byte record |
 | `world.DestroyAll<T1..Tn>(filter)` | O(M + S) | destroys every match in one gate pass and returns how many; safe during a pass |
 | `world.CollectIds<T1..Tn>(into, filter)` | O(M), + the rows read until `into` is full | writes the ids of the matches into a span in query order until it is full and returns how many: a bounded batch for `DestroyEntities`, `SaveEntities` or structural changes; a table whose rows all match is one copy, a 64-row word with room for its rows one `Lanes.Compact`; allocation-free |
@@ -143,8 +144,10 @@ component it has; components the source lacks stay absent and are not removals.
 | generated `X.Prefab` of a `[Prefab]` struct | O(c) once, at the type's first use | a prefab of the field initializers' values (`default` for a field without one), shared by every world: instantiate it, or change a variant (`new Prefab(X.Prefab)`) |
 | `world.Instantiate(prefab)` | O(c) | one row copy; the target table is found once per prefab table and cached; safe during a pass (which does not visit the new entity); O(members × c) for a group |
 | `world.Instantiate(prefab, Span<Entity> entities)` | O(count × c) | one gate pass and at most one table growth for the wave |
+| `world.Instantiate(prefab, int count)` | O(count × c) | the same wave, no handles written and no array needed; a negative count throws `ArgumentOutOfRangeException` |
 | `world.Instantiate(prefab, in T1 … in Tn)` | O(c + n) amortized | the prefab's values plus the given ones (replacing the prefab's, or added; a disabled one given is enabled), in one row copy into the final table, no intermediate table; a given `ChildOf` links the hierarchy, a unique key is checked first; O(members × c) plus one move for a group, whose entity of the prefab passed gets the components |
 | `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)` | O(count × (c + n)) | the same values for every instance; one gate pass, at most one table growth, each given column filled at once |
+| `world.Instantiate(prefab, int count, in T1 … in Tn)` | O(count × (c + n)) | the same without the handles |
 | `world.Reserve(prefab, count)` | O(c), plus one growth | pre-sizes the tables the next `count` instances go to, so a spawn wave never grows them during a tick; also the instances' index keys, retired table and free ids (not their buffer lists: `ReserveBuffers`) |
 | `world.ReserveBuffers(prefab, count)` | O(c + rows), plus O(lists) allocations once | fills the pool of each `DynamicBuffer<T>` the prefab holds (`FillPool`) until it holds a list per instance and member holding it, beside what other worlds reserved; not cumulative across a world's prefabs |
 | `entity.Clone()` | O(c) | a new entity of the same world and table with a copy of every component; throws if not alive or retired (kept for its cleanup components) |

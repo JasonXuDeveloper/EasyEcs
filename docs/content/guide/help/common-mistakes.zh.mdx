@@ -585,8 +585,7 @@ carol.SetSeat(12);
 
 ```csharp
 var usher = new Prefab().Set(new Seat(0), new Health(100));
-var ushers = new Entity[10];
-world.Instantiate(usher, ushers);   // InvalidOperationException：十个实体，一个键
+world.Instantiate(usher, 10);       // InvalidOperationException：十个实体，一个键
 ```
 
 唯一键每复制一份，就多一个持有者。带键实体的 `Clone()` 会抛异常；预制体带着键时，第二次 `Instantiate(prefab)`、以及一次实例化多个的

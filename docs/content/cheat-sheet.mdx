@@ -415,10 +415,10 @@ Indexed and grouped components are written with `Set`, never through a `ref`
 | `new Prefab().SetX(…)…` / `new Prefab(basePrefab)` | A recipe outside every world, or a variant of one |
 | `prefab.AddMember()` / `prefab.Id` | Entities instantiated together; `Id` names a member in links |
 | `prefab.SetBuffer(items)` | A `DynamicBuffer<T>` each instance gets a copy of |
-| `world.Instantiate(prefab)` / `Instantiate(prefab, span)` | One entity, or a wave in one pass |
-| `world.Instantiate(prefab, a, b, …)` / `Instantiate(prefab, span, a, b, …)` | The same with up to 9 components of its own, replacing or adding to the prefab's: one row copy |
+| `world.Instantiate(prefab)` / `Instantiate(prefab, span)` / `Instantiate(prefab, count)` | One entity, or a wave in one pass |
+| `world.Instantiate(prefab, a, b, …)` / `Instantiate(prefab, span or count, a, b, …)` | The same with up to 9 components of its own, replacing or adding to the prefab's: one row copy |
 | `prefab.SetAbsent<T>()` | A column for `T` without the component: adding `T` to an instance later flips a presence bit, the row stays ([SetAbsent](/en/docs/guide/basics/prefabs#set-absent)) |
-| `world.CreateEntities(span, a, b, …)` | A wave with the same values |
+| `world.CreateEntities(span, a, b, …)` / `CreateEntities(count, a, b, …)` | A wave with the same values; a count writes no handles |
 | `world.DestroyAll<T…>(filter)` | Destroys every match; returns how many |
 | `world.CollectIds<T1..Tn>(span, filter)` | Writes the ids of the first matches into `span`, in query order, until it is full; returns how many ([bounded batch](/en/docs/guide/basics/queries#collect-ids)) |
 | `world.DestroyEntities(ids)` | Destroys a list of ids in one pass; returns how many |
@@ -427,8 +427,7 @@ Indexed and grouped components are written with `Set`, never through a `ref`
 
 ```csharp
 var goblin = new Prefab().SetPosition(0, 0).SetHealth(30);
-var wave = new Entity[100];
-world.Instantiate(goblin, wave);
+world.Instantiate(goblin, 100);
 var scout = world.Instantiate(goblin, new Velocity(2, 0));   // the prefab's values plus its own
 world.SetAll(new Velocity(0, 0), QueryFilter.Create().With<Health>());
 world.DestroyAll<Dead>();

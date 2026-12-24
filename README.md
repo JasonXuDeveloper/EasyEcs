@@ -359,6 +359,9 @@ Markdown copy of every page.
 - **A Minecraft-style sample and a Samples section.** [VoxelServer](https://ecs.xgamedev.net/en/docs/samples/voxel-server)
   runs chunks, flowing water, areas of interest, zombies, replication and saves at 20 ticks a second; the
   [Samples](https://ecs.xgamedev.net/en/docs/samples) section of the site walks through every sample.
+- **Bulk creation without handles.** `world.Instantiate(prefab, count)` and `world.CreateEntities(count, a, b)` spawn a
+  wave with no array to rent, for code that reads no handle
+  ([prefabs](https://ecs.xgamedev.net/en/docs/guide/basics/prefabs#instantiate-a-wave)).
 
 Earlier releases are in the [changelog](https://ecs.xgamedev.net/en/docs/changelog), and what to change when upgrading in
 the [migration guide](https://ecs.xgamedev.net/en/docs/migration).

@@ -25,7 +25,7 @@ public class ScratchBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities, MaxDegreeOfParallelism = Threads });
-        _world.CreateEntities(new Entity[Entities], new Cell(0), new Spread());
+        _world.CreateEntities(Entities, new Cell(0), new Spread());
         int row = 0;
         foreach (var item in _world.Query<Cell>()) item.Component1 = new Cell(row++ * 7919);
         for (int i = 0; i < 20; i++) Searches.WithScratch(_world); // every helper thread has made its list

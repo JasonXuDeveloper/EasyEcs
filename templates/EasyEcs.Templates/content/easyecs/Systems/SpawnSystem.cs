@@ -1,4 +1,3 @@
-using System.Buffers;
 using EasyEcs;
 
 namespace EasyEcsApp;
@@ -12,11 +11,8 @@ public ref struct SpawnSystem
 {
     static void OnUpdate(World world)
     {
-        // The whole wave in one call: one pass through the structural gate and at most one table growth. The
-        // handles land in a pooled array (an Entity holds its world, so it cannot live on the stack).
-        int wave = world.Spawner.Wave;
-        var handles = ArrayPool<Entity>.Shared.Rent(wave);
-        world.Instantiate(Bullet.Prefab, handles.AsSpan(0, wave));
-        ArrayPool<Entity>.Shared.Return(handles);
+        // The whole wave in one call: one pass through the structural gate and at most one table growth. Nothing
+        // here needs the bullets' handles, so none are written.
+        world.Instantiate(Bullet.Prefab, world.Spawner.Wave);
     }
 }

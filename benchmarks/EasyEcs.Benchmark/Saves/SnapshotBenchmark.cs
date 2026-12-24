@@ -159,8 +159,7 @@ public class BulkCaptureBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
-        var entities = new Entity[Entities];
-        _world.CreateEntities(entities, new Charge(0), new Spot(0, 0, 0, 0));
+        _world.CreateEntities(Entities, new Charge(0), new Spot(0, 0, 0, 0));
         _snapshot = _world.Capture();
         for (int i = 0; i < 4; i++) ResetAndCapture();
     }

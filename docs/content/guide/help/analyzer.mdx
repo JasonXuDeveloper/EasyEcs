@@ -1192,12 +1192,13 @@ public ref struct CorpseSystem
 
 Created one by one, a table and the entity storage grow by doubling, and in a world that has never held them the
 discarded arrays can set off a full garbage collection ([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)).
-`CreateEntities` and `Instantiate(prefab, span)` create them in one pass; `Reserve` reserves room when each
+`CreateEntities` and `Instantiate(prefab, …)` create them in one pass; `Reserve` reserves room when each
 entity gets values of its own. The rule leaves out loops of a constant count under 4,096, or over an array created
 with one (no array reaches the large object heap), loops after a reservation, loops that create only under a branch or
 in an inner loop, and loops in a system (a running world reuses its rows). `Instantiate(prefab)` and
 `Instantiate(prefab, in c1..cn)` with the same values in such a loop are reported too; the fix is the batch form,
-`Instantiate(prefab, entities, in c1..cn)`.
+`Instantiate(prefab, entities, in c1..cn)`. When the creation is all a loop from zero does and nothing reads its handles, the fix is the count form, which needs no array: `world.Instantiate(prefab, count)` or
+`world.CreateEntities(count, values)`.
 
 Nested counted loops are reported once, on the outermost loop that always runs the inner one with fixed bounds and
 destroys nothing; the reservation is then the product, `Reserve(outer * inner)`. A constant product under 4,096 is not

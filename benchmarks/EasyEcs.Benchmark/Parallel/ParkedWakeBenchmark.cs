@@ -22,7 +22,7 @@ public class ParkedWakeBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { MaxDegreeOfParallelism = 4, InitialEntityCapacity = Rows });
-        _world.CreateEntities(new Entity[Rows], new Spin(1, 0));
+        _world.CreateEntities(Rows, new Spin(1, 0));
         _world.AddSystem<Turn>();
         for (int i = 0; i < 20; i++) _world.Update();
     }
