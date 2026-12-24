@@ -26,6 +26,17 @@ entities that were destroyed.
 
 ## How to use it [#how-to-use-it]
 
+### Which to use [#which-form]
+
+| You want | Use | Why not the other |
+| --- | --- | --- |
+| Rows written since a system's last run | `[Changed<T>]` | Comparing values yourself needs a copy of the old ones |
+| Rows that lost a component since then | [`[Removed<T>]`](#removal-detection) | A `Changed` filter only sees rows that still have it |
+| Rows where any of several components changed | [`[ChangedAny<…>]`](#changed-any) | Several `[Changed<T>]` require all of them |
+| To write a tracked value only when it differs | a [`Mut<T>`](#set-if-changed) parameter | A `ref` counts every visited row as written |
+| Entities that were destroyed | the [destroy log](#destroy-log) | A destroyed entity has no row for a filter to visit |
+| Changes since a point of your own (a client's last acknowledgement) | `QueryFilter` with [`Since(tick)`](#per-client) | A method's filter looks back to its own last run only |
+
 <Steps>
 <Step>
 
@@ -461,7 +472,7 @@ using EasyEcs;
 [EcsSystem]
 public ref struct BurnSystem
 {
-    [ForEach(SimdMode = SimdMode.Off)]   // removes the Burning it reads: one row at a time
+    [ForEach]
     static void Burn(Entity unit, ref Burning burning, ref Health health)
     {
         health.Value -= 10;
@@ -615,6 +626,14 @@ All of it on one page with the other features: [Performance guide](/en/docs/perf
 | `SetIfChanged` on a component with managed fields and no `IEquatable<T>` | `NotSupportedException`; no `SetXIfChanged` is generated | [EECS040](/en/docs/guide/help/analyzer#eecs040): make it a record struct or implement `IEquatable<T>` |
 | Several `[Changed<T>]` attributes where any change should count | Only rows where every one changed pass | Code review: `[ChangedAny<T1, …, Tn>]` |
 | `Changed`, `Removed`, `ChangedAny` or `RemovedAny` parts of one filter with different ticks | `ArgumentException`: a filter has one tick | At run time |
+
+## Best practices [#best-practices]
+
+- Track only what a consumer reads.
+- Read tracked components with `in`, `Read` or `WriteMask => 0`; write them through `Mut<T>` where most values stay the
+  same.
+- Replicate with one filter and a tick per client, and size the destroy log for the slowest client. The
+  [battle server](/en/docs/example) replicates health this way.
 
 ## Compared with other libraries [#compared]
 

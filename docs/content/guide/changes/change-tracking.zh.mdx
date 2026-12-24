@@ -22,6 +22,17 @@ icon: Radar
 
 ## 怎么用 [#how-to-use-it]
 
+### 用哪一个 [#which-form]
+
+| 你想要 | 用 | 为什么不用别的 |
+| --- | --- | --- |
+| 系统上次运行之后写过的行 | `[Changed<T>]` | 自己比较值需要保存旧值 |
+| 上次运行之后失去某组件的行 | [`[Removed<T>]`](#removal-detection) | `Changed` 过滤只看得到仍然拥有组件的行 |
+| 几个组件中任意一个变了的行 | [`[ChangedAny<…>]`](#changed-any) | 写几个 `[Changed<T>]` 要求全部都变了 |
+| 被追踪的值只在不同时才写 | [`Mut<T>`](#set-if-changed) 参数 | `ref` 会把访问过的每一行都算作写过 |
+| 被销毁的实体 | [销毁日志](#destroy-log) | 被销毁的实体没有行可供过滤条件访问 |
+| 从你自己定的时刻起的变化（某客户端最后一次确认） | 带 [`Since(tick)`](#per-client) 的 `QueryFilter` | 方法上的过滤只回看它自己上次运行 |
+
 <Steps>
 <Step>
 
@@ -428,7 +439,7 @@ using EasyEcs;
 [EcsSystem]
 public ref struct BurnSystem
 {
-    [ForEach(SimdMode = SimdMode.Off)]   // 移除它读的 Burning：逐行执行
+    [ForEach]
     static void Burn(Entity unit, ref Burning burning, ref Health health)
     {
         health.Value -= 10;
@@ -574,6 +585,12 @@ written since the mark: 2
 | 对带托管字段、又没实现 `IEquatable<T>` 的组件调 `SetIfChanged` | 抛 `NotSupportedException`；也不会生成 `SetXIfChanged` | [EECS040](/zh/docs/guide/help/analyzer#eecs040)：改成 record struct 或实现 `IEquatable<T>` |
 | 想要“任意一个变了就算”，却写了好几个 `[Changed<T>]` | 只有每个都变了的行才通过 | 代码审查：用 `[ChangedAny<T1, …, Tn>]` |
 | 一个过滤条件里的 `Changed`、`Removed`、`ChangedAny`、`RemovedAny` 用了不同的 tick | 抛 `ArgumentException`：一个过滤条件只有一个 tick | 运行时 |
+
+## 最佳实践 [#best-practices]
+
+- 只追踪确实有消费者读取的组件。
+- 被追踪的组件用 `in`、`Read` 或 `WriteMask => 0` 读取；大部分值不变时用 `Mut<T>` 写。
+- 用一个过滤条件加每个客户端各自的 tick 做同步，销毁日志按最慢的客户端定大小。[战斗服示例](/zh/docs/example)就是这样同步生命值的。
 
 ## 和其他库的对比 [#compared]
 
