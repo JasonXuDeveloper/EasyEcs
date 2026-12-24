@@ -2176,9 +2176,20 @@ numbers are written once about the final code).
             `Entity.Clone` XML doc; `queries` teaches `Lookup<T>`; `systems` teaches `MaxRows` and `[View]`; once
             `voxel-regions` is in, `prefabs#reserve-buffers` and `dynamic-buffers#pool` say that each world's
             `ReserveBuffers` comes beside the other worlds'.
-      - [ ] Running since 2026-12-24: **W1** (`docs-analyzer`: EECS090-138 have no section) and **W4** (`docs-changes`:
-            queries, singletons, changes/, threading).
-      - [ ] Then W2, W3; W6, W7 and the rest after step 2.
+      - [x] **W1** (the analyzer page: every id, with its guard test) and **W4** (queries, singletons, changes/, threading)
+            merged 2026-12-24; `lint:coverage` names 29. Found on the way and fixed: EECS116's fix was not in the
+            provider's list (no IDE offered it); a source file with a `#` in its name ended the whole generator; DocCheck
+            hid a generator's exception. Notes for later pages: `api.mdx` writes `Pairs(reach, into)` (it is `cutoff`)
+            and the old chunk rule; `features.mdx`, D125 and the record at `decisions.mdx` "keeps 16 chunks" say 16
+            chunks for a merging pass (about 64 of at least 32 KB); D22's title says thread pool (the library's own
+            helpers); `cheat-sheet`, `glossary`, `features` lack lookups, lambda passes, run and masked forms,
+            `[Accumulate]`, `[Drain]`, stage / pass / chunk. DocCheck on all pages: 20 EECS055 warnings left
+            (ecs-principles, grids, migrate-from-arch / -friflo, vs-arch / -friflo).
+      - [ ] Running since 2026-12-24: **W2** (`docs-newpages`: pairs, interop, choose) and **W3** (`docs-systems`:
+            systems, high-performance, vector-loops, grids, settling-steps).
+      - [ ] After `voxel-regions`: the API reference regenerated (`ApiDocs`: 13 Chinese entries missing or older than
+            the English on 2026-12-24; new pages `componentrun`, `iforeachrun`, `ilayer`, `layer`).
+      - [ ] W6, W7 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
