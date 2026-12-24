@@ -463,6 +463,22 @@ fighters then lifting it (two structural changes each):
 | A `DynamicBuffer<T>` copied out of an entity | Two entities share one list | [EECS012](/en/docs/guide/help/analyzer#eecs012) |
 | `Get<T>()` on a component the entity may lack | `InvalidOperationException` | Use `HasX`, `TryGetX` or `TryGetRef` |
 
+## Best practices [#best-practices]
+
+The habits of the [battle server](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/BattleServer.cs)
+and the [samples](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples):
+
+- **Split components by who uses them.** `Health` is tracked because clients receive it; what was last sent is a
+  component of its own (`Replica`), so replication writes never mark health as changed.
+- **Create an entity with everything it has.** `CreateEntity(a, b, c)` or a [prefab](/en/docs/guide/basics/prefabs)
+  places it once; adding one component at a time moves the row once per new column.
+- **Refer to other entities by `EntityId`**, in components, records and messages (`Friend` and `Kill` in the battle
+  server), and resolve it where it is used with `TryGetEntity`.
+- **Treat an id from outside as a claim.** A client may send an id that is stale or never existed: `TryGetEntity`
+  answers false for both, so one check at the edge is enough.
+- **Make a state a tag, a number a field.** `Dead` selects entities in a filter; a countdown that changes every tick
+  is a field of a component.
+
 ## Related [#related]
 
 <Cards>
