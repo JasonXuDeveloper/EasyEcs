@@ -144,8 +144,13 @@ after the change on the machine of the time; they are history, not the current r
 | [D133](#d133-cell-steps) | A stencil is a method for one cell, `Cell<TCell, TTile>`; the generator writes the row loop |
 | [D134](#d134-eecs103) | EECS103: a batch method's hand-written vector loop is reported with the method for one row |
 | [D135](#d135-inlined-locals) | Generated jobs stay within the inliner's 32 IL locals; loops past it run as methods per width |
+| [D137](#d137-ordered-rows) | A table can keep its rows in the order of a key, with a box around each cluster |
+| [D138](#d138-compaction-everywhere) | Compaction picks its instructions at run time; `Lanes.Selection` is the one row-list helper |
+| [D139](#d139-pair-methods) | A pair method is what one entity does with one neighbor |
+| [D140](#d140-pair-ties) | Pairs run in row order; a nearest search breaks ties by entity index |
 | [D141](#d141-drain-entity-method-parallel-for) | `[Drain]`, `[EntityMethod]` and `world.ParallelFor` |
 | [D142](#d142-folders-by-concern) | Source folders by concern, in the name the guide uses |
+| [D154](#d154-pair-pass-costs) | Symmetric pairs run once; the pair pass pays for the rows it visits |
 | [D156](#d156-tile-steps) | The generator owns a tile's second buffer, and lets settled tiles sleep |
 | [D157](#d157-gauss-seidel) | `[GaussSeidel]` relaxes a field in place, tiles color by color |
 | [D167](#d167-halo-pull) | The halo is pulled every pass; only the neighbors' ids are kept |
@@ -2419,7 +2424,7 @@ the code calls `Save`, `SaveWithout` or `SaveEntities`. It is a warning for a si
 
 **Decision.** A naming review before 4.8 renames, beyond [D64](#d64-names-of-4-7), names that are new in 4.8:
 `TileNeighbourhood` / `ITileShape.Neighbourhood` / `TileNeighbours` → `TileNeighborhood` / `Neighborhood` /
-`TileNeighbors`, `tile.Load()` → `tile.Pad()`, `tile.Changes(next, out changed)` → `ChangedEdges`,
+`TileNeighbors`, `tile.Load()` → `tile.ExchangeHalo()`, `tile.Changes(next, out changed)` → `ChangedEdges`,
 `TileStencil.Sides` → `NorthSouth`, `[ForEach(Simd = …)]` → `[ForEach(SimdMode = …)]`, `DynamicBuffer<T>.ReservePool` /
 `PoolCapacity` → `FillPool` / `MaxPooledLength`, `[Key]` → `[IndexKey]`, `prefab.Absent<T>()` → `SetAbsent<T>()`, and
 the EECS083 descriptor (`BadUpdateInterval`). `Lookup<T>.TryFind`, new
@@ -3797,6 +3802,103 @@ code included).
 0.82x Move came from the same change of inlining, not from its loop; its gathers and column-by-bit map serve only
 copies.
 
+## D137. A table can keep its rows in the order of a key, with a box around each cluster [#d137-ordered-rows]
+
+**Decision.** A table can keep its rows sorted by a key and draw a box around each cluster of rows: the layout a pair
+method reads, and a gain for any pass whose readers are sorted by their targets.
+- **Who asks.** A pair method does: the generated code calls `World.OrderRows` with the component it reads positions
+  from and the cutoff. The key is the Hilbert curve over two or three axes and the coordinate over one, quantized by half
+  the cutoff. `[OrderBy]` on a member overrides it (another key, or another cell). A table nobody asked pays one null
+  check where a row moves.
+- **The sort.** A radix sort of (key, row) pairs, then one permutation of every column, presence bit and change tick,
+  at the start of the default group's update every `Interval` updates (10), or at once with `SortRows<T>()`; both
+  throw during a pass. Rows lacking the component sort last.
+- **Sooner when it pays.** When rows join or leave, a pair pass counts what the disorder costs it, and the table is
+  sorted once that total reaches what a sort costs (100 row pairs a row). Rows that only move never ask.
+- **Clusters.** 8 rows where 256-bit vectors are hardware, 4 otherwise, so a cluster is one register per axis. Boxes are
+  widened by a margin, and a row that moves into a cluster between sorts widens its box. `world.Clusters<T>()` hands out
+  the boxes, the rows and the pairs of clusters within a cutoff. A save keeps the physical order and drops the boxes.
+  EECS104 reports an `[OrderBy]` the generated part cannot keep.
+
+**Why.** A cluster against a cluster is the pair kernel of molecular dynamics codes (GROMACS), and it needs rows that
+are close in space to be close in memory.
+
+**Numbers** (2.10 GHz VM, 4 cores, AVX-512, .NET 10, two rounds; 0 B): sorting 100,000 reversed rows 2.3 ms, 33 ms at
+1M; rows already in order cost about 6.5 ns each. A crowd pair pass with the sort and lists rebuilt every 10 ticks
+takes 0.82 ms at 10,000 rows against 9.95 ms through a grid of lookups (12-15 times), 5-7 times when sparse. `Lookup`
+chases across 1M entities after sorting the readers by target: 15.7 → 7.6 ms. A table without an order: level.
+Over three axes Hilbert's order gives 0.60 (crowded) and 0.53 (sparse) of Morton's candidate pairs, for a key 1.3 times
+dearer, paid once per sort.
+
+**Considered.**
+- **An attribute as the main way in:** users would name key and cell for what the method's distance test already says.
+- **Morton order:** its jumps at quadrant boundaries leave clusters that span the map (the first version; replaced).
+- **Sorting on every write, or a tree of rows:** the margin keeps boxes valid between sorts.
+- **Clusters of 16:** within 5 % in crowds at small sizes, 22-25 % slower when sparse and at 100,000 rows.
+- **Moving only the rows out of order:** a 1 % churn already moves most rows.
+- **Two boxes per wide cluster, clusters cut where the key jumps:** both dominated by the Hilbert key.
+
+## D138. Compaction picks its instructions at run time; `Lanes.Selection` is the one row-list helper [#d138-compaction-everywhere]
+
+**Decision.** `Lanes.Compact`, behind `Emit.AddIds` / `AddLanes`, `CollectIds` and batch methods, walks a word of 64
+selected bits in the first form that fits: one write per bit for 4 or fewer; AVX-512's compress store; a write per bit
+for 12 or fewer; an AVX2 permutation table; a 128-bit byte shuffle for 4-byte lanes (NEON `TBL`, x86 `PSHUFB`);
+otherwise the scalar walk. The vector steps store whole vectors while the destination has room and write the last
+elements one per bit. The tables are literal data, so nothing is initialized and Native AOT checks no class in the
+loop. `Lanes.Selection(mask, first, destination)` writes the row numbers a mask selects, so generated code never names
+an instruction set.
+
+**Why.** Only AVX-512 had a compress instruction path; AVX2 and ARM64 servers took a branch per selected row.
+
+**Numbers** (`CompressBenchmark`, 2.10 GHz VM, .NET 10, two rounds, instruction sets switched off by environment): 4,096
+rows at 50 % selected, AVX2 4.0 → 1.5 µs, 128-bit 4.7 → 3.0 µs; 262,144 rows 268 → 162 µs on AVX2; AVX-512 unchanged;
+10 % selected level everywhere; 0 B.
+
+**Considered.** A public API per instruction set; a partial store per step at the destination's end (every step paid for
+it); a branch-free scalar walk for 5 to 12 bits (3 times slower); a 128-bit form for 8-byte lanes (1.19 ms against the
+scalar walk's 1.00 ms); skipping empty parts of the mask (mispredicted branches, 3 times slower); 16-bit tables (2 MB
+against 2 KiB that stay in L1).
+
+## D139. A pair method is what one entity does with one neighbor [#d139-pair-methods]
+
+**Decision.** A `[ForEach]` method with `[Neighbor]` parameters runs per pair within the cutoff its first test names
+(`if (d2 >= r2) return;`). The generator reads the test, asks for the order ([D137](#d137-ordered-rows)), finds pairs of
+clusters from their boxes and writes the vector loop: a cluster's rows in lanes, each neighbor broadcast, the body
+masked. The pair order per lane is the scalar order, so the loop and the method per pair give the same bits.
+- **`[Neighbor] ref T`** writes the neighbor: the pairs run one at a time in the order of the tables' rows, and EECS105
+  refuses what would make a row's view depend on that order.
+- **Parallel** passes split the rows into chunks of whole cluster words; each row is written by its own chunk, and
+  `Reduce<T>` results are combined in chunk order, so the result is the serial one (a float sum depends on the chunking,
+  never on the thread count).
+- **Lists** of each row's neighbors replace the cluster ranges where one pair runs at a time and they cost less,
+  estimated on a sample of clusters. There is no setting.
+- **EECS105** to **EECS107** report a pair method the pass cannot run, a test it cannot read, and a neighbor search
+  written by hand (with a fix when it is mechanical).
+
+**Why.** Users write what one pair does; the grid, its upkeep and the lists are the same in every game.
+
+**Numbers** (`PairsBenchmark`): the parallel pass is 1.7-2.6 times the serial one; see [D137](#d137-ordered-rows) for the
+pass against a grid. Prefetching the neighbors' clusters was slower at every size, past the last-level cache included
+(1M rows crowded 105 → 125 ms): they are the next clusters in the sorted table, which the hardware already streams.
+
+**Considered.** Verlet lists for every entity (4 bytes per neighbor, no vector form); the 8 x 8 cluster kernel (needs
+the clusters sorted every pass); a grid of cells; a record emitted and resolved by a second pass instead of
+`[Neighbor] ref`; conflict detection across lanes (no ordering, no identical bits); gathers through `Lookup<T>` under
+`SimdMode.Auto` (still slower in several cases, [D131](#d131-lookup-gathers) stands).
+
+## D140. Pairs run in row order; a nearest search breaks ties by entity index [#d140-pair-ties]
+
+**Decision.** A pair method sees its neighbors in the order of the tables' rows. A method that keeps the nearest one
+breaks a tie in distance by the lower `EntityId.Index`, written in the method. "Keep the current target while in sight"
+is a pass before the pair method that leaves a hint in the target component, never state in the system.
+
+**Why.** Row order changes with every sort, so a result that depends on it changes with the cadence. A tie broken by the
+entity does not.
+
+**Considered.** A separate nearest form (a tree over boxes, or rings of a flat grid, which ran 1.1-1.5 times the tree):
+the pair method with a cutoff and a `Nearest` component says the same. A search without a cutoff is not a pair method
+(EECS106).
+
 ## D141. `[Drain]`, `[EntityMethod]` and `world.ParallelFor` [#d141-drain-entity-method-parallel-for]
 
 **Decision.** Three forms added in 4.8 take new names before they ship: the method run once on each record of
@@ -3873,6 +3975,29 @@ docs to-dos and the owner's ledger.
     What is planned, and what was dropped.
   </Card>
 </Cards>
+
+## D154. Symmetric pairs run once; the pair pass pays for the rows it visits [#d154-pair-pass-costs]
+
+**Decision.**
+- **Writing both sides** (`ref` of the row and `[Neighbor] ref` of the same component, no attribute) runs each
+  unordered pair once, one at a time. In parallel, chunks of 256 rows are colored so that no two of a color write one
+  cluster, and the colors run one after another: the same result on any number of threads (float sums differ from the
+  serial pass in the last bits). Each color is timed on its own when the pass decides how many threads help.
+- **Cluster pairs are found through a grid** over the two axes the boxes spread along most, not a sweep along one.
+- **A filter that passes few rows** draws lists only for the clusters holding one (under one cluster in four), and a
+  cluster that gains a passing row is added without a redraw.
+
+**Why.** Newton's third law halves the pairs. The sweep met every box of its strip across the map (330 per box at
+100,000 rows). A pass with 12 seekers in 4,000 rows redrew every cluster's list each time.
+
+**Numbers** (`PairHalvesBenchmark`, AVX-512, 4 threads): the colored pass 0.48-0.58 of the same pass on one thread; on
+one thread it costs up to 15 % over the serial one. Against the full parallel vector pass that writes only its row, the
+symmetric form wins on sparse worlds and contacts and loses on dense crowds (about 1.2-1.3 times). The grid: a draw of
+100,000 churned rows 27.8 → 12 ms. A filter passing 3 rows in 1,000: 0.28-0.30 of the time, then 0.65-0.73 of that with
+the incremental lists; level when every row passes. 0 B.
+
+**Considered.** Atomics on the written neighbor (no defined order); a chunk per pair of tables (too few chunks);
+choosing chunks by the thread count (results would depend on it).
 
 ## D156. The generator owns a tile's second buffer, and lets settled tiles sleep [#d156-tile-steps]
 
