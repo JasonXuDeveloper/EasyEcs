@@ -170,7 +170,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D159](#d159-ide-cost) | Typing costs the generators declarations only, and a costly rule has its own analyzer |
 | [D160](#d160-analyzer-facts) | Analyzer rules report facts, not guesses |
 | [D161](#d161-declined-gaps) | Generator gaps of the voxel server that stay |
-| [D162](#d162-owner-calls) | Owner calls on the newest tile and copy forms |
+| [D162](#d162-tile-copy-forms) | Which of the newest tile and copy forms were kept |
 | [D163](#d163-populate-reservations) | A reservation faults its pages in |
 | [D164](#d164-parallel-not-built) | Small parallel passes run uncut; parallel forms weighed and not built |
 | [D165](#d165-generated-members) | `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand |
@@ -3714,8 +3714,8 @@ elements did not, and users wrote `Vector128` code by hand.
 0.67).
 
 **Considered.** A rewritten copy of the whole compilation (costly on every keystroke); intercepting the method
-(interceptors are for lambda passes only, [D63](#d63-roslyn-features)); an `Element<T>` parameter (declined by
-the owner).
+(interceptors are for lambda passes only, [D63](#d63-roslyn-features)); an `Element<T>` parameter (a
+loop over the buffer says the same and becomes the same vector loop).
 
 ## D133. A stencil is a method for one cell, `Cell<TCell, TTile>`; the generator writes the row loop [#d133-cell-steps]
 
@@ -4405,7 +4405,7 @@ still costs two lookups, its index and value being two components; the helper is
 saves about five lines and is a fifth parameter form to learn; the only user of a box cutoff counts viewers per chunk
 through an index, where a pair method would visit every pair in view.
 
-## D162. Owner calls on the newest tile and copy forms [#d162-owner-calls]
+## D162. Which of the newest tile and copy forms were kept [#d162-tile-copy-forms]
 
 **Decision.**
 - **A row stencil walks its columns with `c.Columns(step)` and stores with `col.Store(v, into)`**: the column's address

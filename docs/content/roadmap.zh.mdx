@@ -98,7 +98,7 @@ Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运�
 - “用移除组件来暂停”和“该用标签却用了标志位”的规则：代码里看不出是哪一种（[D160](/zh/docs/decisions#d160-analyzer-facts)）。
 - 带缓冲字段和缺省字段的 `[Prefab]`、对找到的实体按键读取、分配检查辅助、打包 lookup 的参数、邻居对的方形截断
   （[D161](/zh/docs/decisions#d161-declined-gaps)）。
-- 由 `Enter` 交出瓦片、`Rows()` 自己反向走奇数次扫描、通道移位辅助（[D162](/zh/docs/decisions#d162-owner-calls)）。
+- 由 `Enter` 交出瓦片、`Rows()` 自己反向走奇数次扫描、通道移位辅助（[D162](/zh/docs/decisions#d162-tile-copy-forms)）。
 - `[Accumulate]` 系统共享阶段、批量方法的行掩码参数、给助手线程绑核（[D164](/zh/docs/decisions#d164-parallel-not-built)）。
 - 值的 zone map（`ref` 写入会让区段的上下界过期）和键的字典编码（稠密键用 `IDirectMapped<TKey>`）。
 - 查询里无空洞表的短路径、就地翻转退役实体的位、从日志读 `Removed<T>`、批量追逐（[D168](/zh/docs/decisions#d168-query-stamps)）。
