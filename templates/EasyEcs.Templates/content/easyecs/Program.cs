@@ -4,7 +4,7 @@ using EasyEcsApp;
 
 // The host: it builds the world, then updates it on a fixed tick until Ctrl+C
 // (or `--ticks N`). The game itself is in Components/ and Systems/.
-const int TicksPerSecond = 20;
+const int TicksPerSecond = Clock.TicksPerSecond;
 
 long ticksToRun = Option(args, "--ticks", long.MaxValue);
 
@@ -20,10 +20,7 @@ using var world = new World();
 
 // Singletons first: the systems read them.
 world.SetClock(Tick: 0, DeltaTime: 1f / TicksPerSecond);
-world.SetSpawner(
-    Bullet: new Prefab().SetPosition(0, 0).SetVelocity(10, 0).SetLifetime(3 * TicksPerSecond),
-    Wave: 100,
-    Interval: TicksPerSecond);
+world.SetSpawner(Wave: 100);
 
 // Systems run in the order they are added, once per world.Update().
 world.AddSystem<SpawnSystem>();
