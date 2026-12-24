@@ -148,6 +148,15 @@ public class CodeFixTests
     [TestCase("EECS031", "Create them in one call",
         "public static class U { public static void F(World w, Prefab p, Entity[] all) { for (int i = 0; i < all.Length; i++) all[i] = w.Instantiate(p, new P(), new Q { V = 1 }); } }",
         "{ w.Instantiate(p, all, new P(), new Q { V = 1 }); }")]
+    [TestCase("EECS031", "Create them in one call",
+        "public static class U { public static void F(World w, int n) { for (int i = 0; i < n; i++) w.CreateEntity(new P()); } }",
+        "{ w.CreateEntities(n, new P()); }")]                                                           // nobody reads the handles
+    [TestCase("EECS031", "Create them in one call",
+        "public static class U { public static void F(World w, Prefab p) { for (int i = 0; i < 10_000; i++) _ = w.Instantiate(p); } }",
+        "{ w.Instantiate(p, 10_000); }")]
+    [TestCase("EECS031", "Create them in one call",
+        "public static class U { public static void F(World w, Prefab p, int n) { for (int i = 0; i < n; i++) w.Instantiate(p, new P(), new Q { V = 1 }); } }",
+        "{ w.Instantiate(p, n, new P(), new Q { V = 1 }); }")]
     [TestCase("EECS031", "Reserve room first",
         "public static class U { public static void F(World w, int n)\n    {\n        for (int i = 0; i < n; i++) w.CreateEntity(new P { V = i });\n    }\n}",
         "    {\n        w.Reserve<P>(n);\n        for (int i = 0; i < n; i++)")]
