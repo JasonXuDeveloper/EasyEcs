@@ -2171,10 +2171,14 @@ numbers are written once about the final code).
       - [x] The structure: the order from simple to hard, `guide/performance/vector-loops`, `bun run lint:coverage`
             (merged 4392db9a, 2026-12-24). It names 69 of 276 public names in no guide page: the pages below bring it to 0,
             then it joins `bun run check`.
-      - [ ] Running since 2026-12-24: **W1** (`docs-analyzer`: EECS090-138 have no section) and **W5** (`docs-data`: data,
-            saves, production, the other basics pages). They show no sample or benchmark world, so they do not wait for
-            step 2.
-      - [ ] Then W2, W3, W4; W6, W7 and the rest after step 2.
+      - [x] **W5** (data, saves, production, entities-and-components, prefabs, project-structure) merged 2026-12-24.
+            Its notes for later pages: `api.mdx` still says a copy "gets its own list" (shared until written), so does the
+            `Entity.Clone` XML doc; `queries` teaches `Lookup<T>`; `systems` teaches `MaxRows` and `[View]`; once
+            `voxel-regions` is in, `prefabs#reserve-buffers` and `dynamic-buffers#pool` say that each world's
+            `ReserveBuffers` comes beside the other worlds'.
+      - [ ] Running since 2026-12-24: **W1** (`docs-analyzer`: EECS090-138 have no section) and **W4** (`docs-changes`:
+            queries, singletons, changes/, threading).
+      - [ ] Then W2, W3; W6, W7 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
