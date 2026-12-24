@@ -99,7 +99,7 @@ int cleared = world.DestroyAll<Position>(QueryFilter.Create().With<Dead>());
 | 过滤后一张表里只有部分行通过，自己写向量代码 | [`ForEachMasked`](#masked) | `ForEachBatch` 把每一小段通过的行分开交给 job |
 | 每次调用有行数预算，每行都可任意改结构 | [`ForEachCollected`](#collected) | 走表时不能一边收集一边改 |
 | 组件类型运行时才知道 | [`ForEachRuns`](#runs) | 别的形式都在代码里写明类型 |
-| 有序表的邻居结构 | [`world.Clusters<T>()`](#clusters) | 成对方法替你做了 |
+| 有序表的邻居结构 | [`world.Clusters<T>()`](#clusters) | 邻居对方法替你做了 |
 | 按值查找，或找指向某实体的实体 | `world.Index<T, TKey>().Find(key)`（[索引](/zh/docs/guide/data/indexes-and-relations)） | 扫描要读每一行 |
 | 每次只处理一部分行 | `Slice(index, of)`，或 [`[ForEach(Slices = N)]`](/zh/docs/guide/basics/systems#slices) | 用 `if` 跳过的行照样要走 |
 
@@ -664,7 +664,7 @@ world.ForEachRuns(components, writes, ref drifting);
 
 ### 有序表：`RowClusters` 和 `SortRows` [#clusters]
 
-组件声明了顺序（`[OrderBy]`，或[成对方法](/zh/docs/guide/basics/systems)要求的顺序）的表会按那个键保持行有序，键相近的行在内存里也相近。
+组件声明了顺序（`[OrderBy]`，或[邻居对方法](/zh/docs/guide/basics/systems)要求的顺序）的表会按那个键保持行有序，键相近的行在内存里也相近。
 这一节是它的底层视图：排好序的行切成大小为 `Size`（8，ARM64 上是 4）的簇，每个簇有一个包围盒。
 
 ```csharp
