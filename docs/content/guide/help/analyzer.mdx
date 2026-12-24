@@ -660,7 +660,7 @@ would never run.
 
 ```csharp
 public record struct Burning(int Ticks) : IComponent, ITracked;
-public record struct Replica(int Health, bool Burning) : IComponent;
+public record struct Replica(bool Burning) : IComponent;
 ```
 
 ```csharp doccheck=expect-EECS016
@@ -2940,6 +2940,1630 @@ public ref struct Fire
 ```
 
 There is no code fix, because the readers of the list have to read `Emitted<T>` instead.
+
+## EECS090 [#eecs090]
+
+**A method named almost like a system hook.** Warning. Code fix: renames the method to the hook.
+
+A system's hooks are its static methods named `OnCreate`, `OnUpdate` and `OnDestroy`. The name alone makes a method a
+hook. A method with a hook's shape and a close name (`Update`, `OnUpate`, `OnStart`, `Init`, `Dispose`) that nothing calls
+never runs, and nothing tells you: the system does less than you wrote.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS090
+public record struct Clock(int Ticks) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Timekeeper
+{
+    static void Update(World world) => world.GetOrAddClock().Ticks++;   // never called
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Clock(int Ticks) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Timekeeper
+{
+    static void OnUpdate(World world) => world.GetOrAddClock().Ticks++;
+}
+```
+
+## EECS091 [#eecs091]
+
+**A wide component whose frequent passes read only a few of its fields.** Warning. Code fix: moves the untouched fields into a new component, when every use of them can follow without changing what the code does.
+
+A pass walks the column of each component it takes, so it loads whole rows. The fields its method never names come
+into the cache with the ones it does, and cost memory traffic on every row. The rule reports a component of at least 32 bytes
+when every pass that runs each update touches the same few fields, and the untouched fields are at least half of it. Passes
+in a system with `[UpdateInterval]` above 1, passes that visit only changed rows, and passes on a slice do not count as
+frequent. It is reported at the end of the compilation, so it shows after a full build.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS091
+public record struct Unit(float X, float Vx, string Name, long Born, long Kills) : IComponent;
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(ref Unit unit) => unit.X += unit.Vx;       // 8 of the 32 bytes
+}
+
+[UpdateInterval(60)]
+[EcsSystem]
+public ref struct Census
+{
+    [ForEach]
+    static void Count(in Unit unit, World world) => world.GetOrAddTally().Kills += (int)(unit.Kills + unit.Born + unit.Name.Length);
+}
+
+public record struct Tally(int Kills) : ISingletonComponent;
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Motion(float X, float Vx) : IComponent;
+public record struct Record(string Name, long Born, long Kills) : IComponent;
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(ref Motion motion) => motion.X += motion.Vx;
+}
+
+[UpdateInterval(60)]
+[EcsSystem]
+public ref struct Census
+{
+    [ForEach]
+    static void Count(in Record record, World world) => world.GetOrAddTally().Kills += (int)(record.Kills + record.Born + record.Name.Length);
+}
+
+public record struct Tally(int Kills) : ISingletonComponent;
+```
+
+## EECS092 [#eecs092]
+
+**Records emitted and never cleared.** Warning. No code fix.
+
+An [`Emit<T>`](/en/docs/reference/emit) parameter adds the records of each pass to the singleton `Emitted<T>`, and
+the pass never clears it: the system that applies the records does. When nothing does, every later update applies the old
+records again, and the list grows without limit. Clear it with `Items.Clear()` after applying, remove only the ones you
+consumed, or use a [`[Drain]` method](/en/docs/guide/performance/threading#reductions), which clears for you. The rule is
+reported at the end of the compilation, for a record type the compilation declares.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS092
+record struct Hit(int Damage);
+public record struct Attack(int Damage) : IComponent;
+public record struct Total(int Value) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Strike
+{
+    [ForEach]
+    static void Run(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Damage));
+}
+
+[EcsSystem]
+public ref struct Apply
+{
+    static void OnUpdate(World world)
+    {
+        ref var total = ref world.GetOrAddTotal();
+        foreach (var hit in world.GetOrAddSingleton<Emitted<Hit>>().Items.AsReadOnlySpan()) total.Value += hit.Damage;
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+record struct Hit(int Damage);
+public record struct Attack(int Damage) : IComponent;
+public record struct Total(int Value) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Strike
+{
+    [ForEach]
+    static void Run(in Attack attack, Emit<Hit> hits) => hits.Add(new Hit(attack.Damage));
+}
+
+[EcsSystem]
+public ref struct Apply
+{
+    [Drain]
+    static void Add(in Hit hit, ref Total total) => total.Value += hit.Damage;
+}
+```
+
+## EECS093 [#eecs093]
+
+**Two passes over the same rows that do not share one walk.** Suggestion (Info). No code fix.
+
+Consecutive `[ForEach]` methods of a system that visit the same rows run as one walk: each row is loaded once and
+every method runs on it in turn. This rule names what keeps two methods apart when they almost qualify: filters that differ
+by one component, different `Parallel`, `ChunkSize` or `Slices`, a `Lookup<T>` of a component the other one writes, or a
+singleton or change filter that one reads and the other writes. Change it if the difference is not needed.
+If one pass must see the whole result of the other, keep them apart, and `FusionMode.Off` silences the message.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS093
+public record struct Warm(int Value) : IComponent;
+public struct Frozen2 : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach, With<Frozen2>]
+    static void Thaw(ref Warm warm) => warm.Value += 2;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Warm(int Value) : IComponent;
+public struct Frozen2 : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach]
+    static void Cool(ref Warm warm) => warm.Value = Math.Min(warm.Value, 100);
+}
+```
+
+## EECS094 [#eecs094]
+
+**A method with `FusionMode.Require` that does not share a walk.** Error. No code fix.
+
+`[ForEach(FusionMode = FusionMode.Require)]` asks for the method to share one walk with the `[ForEach]` method declared
+before it in the same system. The generator only merges them when one walk gives the same results as two, and the message
+says what stops it. Remove `Require`, or remove the difference it names.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS094
+public record struct Warm(int Value) : IComponent;
+public struct Frozen2 : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach(FusionMode = FusionMode.Require), With<Frozen2>]
+    static void Thaw(ref Warm warm) => warm.Value += 2;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Warm(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Heating
+{
+    [ForEach]
+    static void Rise(ref Warm warm) => warm.Value++;
+
+    [ForEach(FusionMode = FusionMode.Require)]
+    static void Cool(ref Warm warm) => warm.Value = Math.Min(warm.Value, 100);
+}
+```
+
+## EECS095 [#eecs095]
+
+**A lambda pass the generator cannot compile.** Error. Code fix: passes captured values before a `static` lambda.
+
+`world.ForEach(static (ref Position p) => ...)` runs a job the generator writes at the call. It needs a `static` lambda
+written right there, with the parameters of a `[ForEach]` method plus the values passed before it, in order. A lambda that
+captures a local would allocate a closure on every call, so it gets no job, and the call throws when it runs.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS095
+public static class Healing
+{
+    public static void Heal(World world, int amount) =>
+        world.ForEach((ref Health health) => health.Value += amount);     // captures 'amount'
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public static class Healing
+{
+    public static void Heal(World world, int amount) =>
+        world.ForEach(amount, static (ref Health health, int amount) => health.Value += amount);
+}
+```
+
+## EECS096 [#eecs096]
+
+**A lambda pass that runs through its delegate.** Warning. Code fix: makes the private member `internal`.
+
+The generator copies the lambda's body into a generated file, where it can be inlined into the row loop and may become a
+vector loop. A body that names a `private` or `protected` member of the type around it, or a file-local type, cannot be
+copied (constants can), so the job calls the lambda on every row instead. Make the member `internal`, or write a
+`[ForEach]` method in the type, whose job can reach its private members.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS096
+public static class Healing
+{
+    private static int Bonus = 2;
+
+    public static void Heal(World world) => world.ForEach(static (ref Health health) => health.Value += Bonus);
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public static class Healing
+{
+    internal static int Bonus = 2;
+
+    public static void Heal(World world) => world.ForEach(static (ref Health health) => health.Value += Bonus);
+}
+```
+
+## EECS097 [#eecs097]
+
+**A lambda pass that runs one row at a time.** Suggestion (Info). No code fix.
+
+A lambda pass gets the vector loop a `[ForEach]` method with the same parameters and body would get
+([EECS055](#eecs055) lists what qualifies). This one takes components of plain values but misses one condition, and the
+message names it. It is only a hint: if the row work is a call or a branch that cannot be vectorized, keep it.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS097
+public static class Log
+{
+    public static void Print(World world) =>
+        world.ForEach(static (ref Health health) => { Console.WriteLine(health.Value); health.Value = Math.Max(health.Value, 0); });
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public static class Clamp
+{
+    public static void Floor(World world) =>
+        world.ForEach(static (ref Health health) => health.Value = Math.Max(health.Value, 0));
+}
+```
+
+## EECS098 [#eecs098]
+
+**An invalid `[View]`.** Error. No code fix.
+
+A view is a `ref struct` whose instance fields are `ref` (written), `ref readonly` (read) or `Mut<T>` (written, stamped
+only where written) fields of components: public or internal, not `readonly`, each component once, at most nine. An indexed
+component must be `ref readonly`. The generator skips a view that breaks this, so no method can take it and there is no
+`AsX()`.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS098
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public int Bonus;               // not a component
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+}
+```
+
+## EECS099 [#eecs099]
+
+**A component a method reaches twice.** Error. No code fix.
+
+A pass queries each component once, and views and component parameters are refs into that one column. A component
+reached through a view and also through a parameter (or through two views) would be two refs to one value, one maybe
+read-only while the other writes. Take it once: through the view, or through a parameter when no view covers it.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS099
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(Body body, in Position before) => body.Position.X = before.X + body.Velocity.X;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Step(Body body) => body.Position.X += body.Velocity.X;
+}
+```
+
+## EECS100 [#eecs100]
+
+**A view member that reaches beyond its entity.** Warning. No code fix.
+
+A view covers one entity's components, so the scheduler knows what a method that takes it reads and writes. A member
+that takes the `World`, an `Entity`, an `EntityId`, a `Lookup<T>` or another view reaches other entities the schedule does
+not see, and a static field is state outside the world. Do that work in the system: a `Lookup<T>` parameter reads other
+entities, and a component or singleton holds state.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS100
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+
+    public void Follow(Entity target) => Position = target.Position;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+
+    public void Follow(in Position target) => Position = target;
+}
+```
+
+## EECS101 [#eecs101]
+
+**A view built by hand.** Warning. Code fix: takes the view as a parameter, or uses the entity's `AsX()`.
+
+A `[ForEach]` or `[EntityMethod]` method can take a view as a parameter, and the generated job builds it over the row:
+the same refs, no copy. An entity builds one with the generated `AsX()`. Building it field by field repeats what the
+generator writes, and you have to change it whenever the view gets a new field.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS101
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+
+    public void Step() => Position.X += Velocity.X;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Run(ref Position position, in Velocity velocity)
+    {
+        var body = new Body { Position = ref position, Velocity = ref velocity };
+        body.Step();
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[View]
+public ref struct Body
+{
+    public ref Position Position;
+    public ref readonly Velocity Velocity;
+
+    public void Step() => Position.X += Velocity.X;
+}
+
+[EcsSystem]
+public ref struct Movement
+{
+    [ForEach]
+    static void Run(Body body) => body.Step();
+}
+```
+
+## EECS102 [#eecs102]
+
+**An invalid `[Prefab]`.** Error. No code fix.
+
+A [prefab declaration](/en/docs/guide/basics/prefabs) is a `partial struct` with one field per component, each component
+once, its initializer being the default value, and no member named `Prefab`. The generator writes the static `Prefab` from
+those defaults, so it skips a declaration that breaks any of this, and spawning it does not compile.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS102
+[Prefab]
+public partial struct Goblin
+{
+    public Health Health = new(30);
+    public int Level;               // not a component
+
+    public Goblin() { }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Level(int Value) : IComponent;
+
+[Prefab]
+public partial struct Goblin
+{
+    public Health Health = new(30);
+    public Level Level = new(1);
+
+    public Goblin() { }
+}
+```
+
+## EECS103 [#eecs103]
+
+**A vector loop written by hand that the generator writes for you.** Warning. Code fix: writes the method for one row, the plain element loop, or the cell method. It is offered only when the generator gives the result its vector loop.
+
+A batch method that loads its spans into `Vector<T>` (or `Vector128`/`256`/`512`) values, works on them lane by lane and
+stores them back, with a scalar loop for the rows left over, computes the method for one row on every lane. The generator
+writes that loop itself, at the widest vectors the hardware has, with the same results bit for bit. Your version is longer,
+runs at one width, and the analyzer cannot check it. The same applies to a hand-written loop over the elements of a buffer,
+and to a stencil over a tile's rows. Shuffles, horizontal operations, loads at other offsets and calls into your own code
+are left alone. A method with `SimdMode = SimdMode.Off` is not reported.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS103
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+[EcsSystem]
+public ref struct Poison
+{
+    [ForEach]
+    static void Hurt(Span<Health> health)
+    {
+        var lanes = MemoryMarshal.Cast<Health, Vector<int>>(health);
+        for (int i = 0; i < lanes.Length; i++) lanes[i] -= Vector<int>.One;
+        for (int i = lanes.Length * Vector<int>.Count; i < health.Length; i++) health[i].Value -= 1;
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[EcsSystem]
+public ref struct Poison
+{
+    [ForEach]
+    static void Hurt(ref Health health) => health.Value -= 1;
+}
+```
+
+## EECS104 [#eecs104]
+
+**An order `[OrderBy]` cannot keep.** Error. No code fix.
+
+[`[OrderBy]`](/en/docs/guide/performance/high-performance) makes a world keep the component's tables sorted by one
+member, using a sort over the member's bits. So the key must be an integer, `char`, `bool`, `float`, `double` or an enum;
+the box members are up to three `float`s or one `Vector2`/`Vector3`; the interval is 1 or more; the margin is a finite value
+of 0 or more; there is one key; and the type is a component, not a singleton. The generator writes nothing for a declaration
+that breaks this, so no table would ever be ordered.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS104
+public partial record struct Rank([OrderBy] string Name) : IComponent;
+```
+
+```csharp tab="Fixed" doccheck=alone
+public partial record struct Rank([OrderBy] int Score) : IComponent;
+```
+
+## EECS105 [#eecs105]
+
+**A pair method that cannot run per pair.** Error. No code fix.
+
+A [pair method](/en/docs/guide/performance/high-performance) (a `[ForEach]` method with `[Neighbor]` parameters) runs once for
+every pair of a row and a neighbor inside the cutoff. For the result not to depend on the order of the pairs, the method
+follows rules: no `Slices`, change filters or `[Consume]`; a component it writes on the neighbor is not one it reads on its
+own row; and a method that writes both sides takes them by `ref` on both. The message says which rule the method breaks.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS105
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Push(ref Spot spot, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X;
+        if (dx * dx >= 1) return;
+        spot.X += dx;                  // writes what the pair reads of the neighbor
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X;
+        if (dx * dx >= 1) return;
+        near.Value++;
+    }
+}
+```
+
+## EECS106 [#eecs106]
+
+**A pair method without a cutoff test the generator can read.** Warning. No code fix.
+
+The pass only visits the neighbors inside the cutoff that the method tests first:
+`if (d2 >= r2) return;` after the local declarations (or the rest of the body under `if (d2 < r2)`). `d2` is the sum of the
+squared differences of the same float fields of the row and the neighbor (or `Vector2/3.DistanceSquared`), and `r2` is made of
+constants, readonly statics, singletons, values or the row's `in` components. Without such a test every row meets every
+neighbor, so the cost grows with rows times neighbors.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS106
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other) => near.Value += (int)(spot.X - other.X);
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X, dy = spot.Y - other.Y;
+        if (dx * dx + dy * dy >= 1) return;
+        near.Value++;
+    }
+}
+```
+
+## EECS107 [#eecs107]
+
+**A neighbor search written by hand.** Warning or suggestion (Info), depending on the code. Code fix: makes it a pair method, when the search is the whole body of the method.
+
+A method that loops over other entities of its own component (a grid of cells, a list of ids read through a
+`Lookup<T>`, or a walk of a query) and compares their distance is a neighbor search. A
+[pair method](/en/docs/guide/performance/high-performance) takes the neighbor's components as `[Neighbor]` parameters: the
+pass keeps the tables in space order and visits nearby rows together, with no grid to build or keep. It is a warning with a
+code fix when the whole body is the search and each candidate reads nothing but itself; otherwise (a total written after the
+loop, more statements) it is a suggestion, and you rewrite it by hand.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS107
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+public struct Crowd2 : ISingletonComponent { public EntityId[] Ids; }
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(Entity self, in Spot spot, ref Near near, in Crowd2 crowd, Lookup<Spot> spots)
+    {
+        foreach (var id in crowd.Ids)
+        {
+            if (id == self.Id) continue;
+            ref readonly var other = ref spots.Read(id);
+            float dx = spot.X - other.X;
+            if (dx * dx >= 1) continue;
+            near.Value++;
+        }
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Spot(float X, float Y) : IComponent;
+public record struct Near(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Crowding
+{
+    [ForEach]
+    static void Count(in Spot spot, ref Near near, [Neighbor] in Spot other)
+    {
+        float dx = spot.X - other.X;
+        if (dx * dx >= 1) return;
+        near.Value++;
+    }
+}
+```
+
+## EECS108 [#eecs108]
+
+**An invalid `[Drain]` method.** Error. No code fix.
+
+A `[Drain]` method is static and takes the record it handles first, by `in`. It runs once per record of `Emitted<T>`, in
+order, and then the list is cleared. What belongs to rows (components, `Maybe`, `Mut`, `Reduce`, `Scratch`, the `Entity`,
+filters, `[Consume]`) means nothing for a record. Emitting a record of its own type is not allowed either: it would be
+cleared without being handled. The generator writes nothing for an invalid method.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS108
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    [Drain]
+    static void Add(in Blow blow, in Health health, ref Ledger ledger) => ledger.Total += blow.Damage + health.Value;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    [Drain]
+    static void Add(in Blow blow, ref Ledger ledger) => ledger.Total += blow.Damage;
+}
+```
+
+## EECS109 [#eecs109]
+
+**The records of `Emitted<T>` walked and cleared by hand.** Warning or suggestion (Info), depending on the code. Code fix: writes the `[Drain]` method, when the walk is a whole `OnUpdate`.
+
+Getting `Emitted<T>`'s list, looping over it and clearing it handles each record once, in order. A
+[`[Drain]` method](/en/docs/guide/performance/threading#reductions) does that and you write only the loop's body. It is a
+warning when the body uses only the record, singletons taken by `ref` and the `World`, and the fix is offered for a
+`foreach` that makes up a system's `OnUpdate`. When the body needs more (a local or parameter of the method around it, the
+instance, or it leaves the loop early), it is a suggestion and stays as written.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS109
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    static void OnUpdate(World world)
+    {
+        ref var ledger = ref world.GetOrAddLedger();
+        ref var blows = ref world.GetOrAddSingleton<Emitted<Blow>>().Items;
+        foreach (ref readonly var blow in blows.AsReadOnlySpan()) ledger.Total += blow.Damage;
+        blows.Clear();
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Blow(int Damage);
+public record struct Ledger(int Total) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Book
+{
+    [Drain]
+    static void Add(in Blow blow, ref Ledger ledger) => ledger.Total += blow.Damage;
+}
+```
+
+## EECS115 [#eecs115]
+
+**A tile step the generator cannot write.** Error. No code fix.
+
+A `[ForEach]` method that takes a [tile](/en/docs/guide/performance/grids) by `ref` steps it, and the pass steps one tile per
+entity over the whole grid. So it cannot be an `[EntityMethod]` or use `Slices` or `[Consume]`; a `[GaussSeidel]` method needs
+that tile and a tile key of integers; `Write` is for the tile being stepped; and `ColdStart` is for a tile a `[GaussSeidel]`
+method sweeps. A cell method's inputs must be cells of one tile, and a layer is read under the cells of a ground of the same
+tile. The message says which of these the method breaks.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS115
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach(Slices = 2)]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+```
+
+## EECS116 [#eecs116]
+
+**A tile's step and its commit written by hand.** Warning. No code fix in the IDE: rewrite the step to take the tile by `ref` and delete the commit.
+
+A stencil reads the cells as they were before the pass, so it writes into a second buffer, and another pass copies that
+buffer back after every tile stepped: two buffer types, a copy of every cell, and a change stamp on every tile. A method that
+takes the tile by `ref` writes rows with `Write(row)`; the pass keeps the second buffer per tile, swaps the two (O(1) per
+tile), stamps only the tiles that changed and lets the tiles that cannot change sleep. A cell method steps its tile the same
+way when its `out` cell has the cell's own type. Reported at the end of the compilation, for a method whose body is only the
+copy.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS116
+using System.Runtime.InteropServices;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct NextHeat(byte Value);
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(Tile<byte, Plate> heat, Mut<DynamicBuffer<NextHeat>> next)
+    {
+        heat.ExchangeHalo();
+        var into = next.Write().AsSpan();
+        foreach (var row in heat.Rows()) into[row.Index] = new NextHeat(heat[0, 0, row.Z]);
+    }
+}
+
+[EcsSystem]
+public ref struct Commit
+{
+    [ForEach]
+    static void Copy(in DynamicBuffer<NextHeat> next, Mut<DynamicBuffer<byte>> cells) =>
+        next.AsReadOnlySpan().CopyTo(MemoryMarshal.Cast<byte, NextHeat>(cells.Write().AsSpan()));
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row)[0] = heat[0, 0, row.Z];
+    }
+}
+```
+
+## EECS117 [#eecs117]
+
+**A relaxation that moves one cell per pass.** Suggestion (Info). Code fix: adds `[GaussSeidel]`.
+
+A step that takes `Min` or `Max` of a cell's neighbors (a distance field, a flood fill, a scent) reads the cells as the last
+pass left them, so a value moves one cell per pass. [`[GaussSeidel]`](/en/docs/guide/performance/grids) writes in place:
+each sweep reads the rows it already wrote, the tile sweeps until it settles, and settled tiles sleep. The result after one
+pass differs from a plain step, so keep the plain step when another system reads the field between passes (water, heat, a
+wave). Reported only when no other method names the cells.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS117
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Spread
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> field)
+    {
+        field.ExchangeHalo();
+        foreach (var row in field.Rows())
+        {
+            var cells = field.At(row);
+            var into = field.Write(row);
+            for (int x = 0; x < 16; x++) into[x] = (byte)Math.Min(cells[x, 0, 0], cells[x - 1, 0, 0] + 1);
+        }
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Spread
+{
+    [ForEach, GaussSeidel]
+    static void Step(ref Tile<byte, Plate> field)
+    {
+        field.ExchangeHalo();
+        foreach (var row in field.Rows())
+        {
+            var cells = field.At(row);
+            var into = field.Write(row);
+            for (int x = 0; x < 16; x++) into[x] = (byte)Math.Min(cells[x, 0, 0], cells[x - 1, 0, 0] + 1);
+        }
+    }
+}
+```
+
+## EECS118 [#eecs118]
+
+**An invalid `[ForEach(MaxRows = N)]`.** Error. Code fix: removes `MaxRows`.
+
+`MaxRows` limits a method to N rows per run of its system: the first N matching rows are collected when the pass starts,
+and the method runs on a copy of each outside the walk, so it may change anything (load and save included). That needs one
+thread, components by `in` or `ref`, the `Entity`, the `World`, singletons, lookups, values, `Reduce<T>` and `Emit<T>`: no
+spans, `Maybe`, `Mut`, views, tiles, `Scratch`, `[Neighbor]`, `Parallel`, `Slices` or change filters. `0`, the default, runs
+every row.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS118
+[EcsSystem]
+public ref struct Load
+{
+    [ForEach(MaxRows = 4, Parallel = true)]
+    static void Step(ref Health health) => health.Value++;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[EcsSystem]
+public ref struct Load
+{
+    [ForEach(MaxRows = 4)]
+    static void Step(ref Health health) => health.Value++;
+}
+```
+
+## EECS119 [#eecs119]
+
+**Rows collected and run by hand.** Warning. Code fix: writes the `[ForEach(MaxRows = N)]` method.
+
+An `OnUpdate` that collects the ids of the first N matching rows with `CollectIds` and loops over them runs a budget of N rows
+outside any pass. `[ForEach(MaxRows = N)]` does that for you, handing the method copies of the components and writing back the
+`ref` ones. Add `[Consume]` to destroy each row after it. The fix is offered when the hook is only that loop.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS119
+public record struct Wanted(int Key) : IComponent;
+
+[EcsSystem]
+public ref struct Serve
+{
+    static void OnUpdate(World world)
+    {
+        Span<EntityId> ids = stackalloc EntityId[4];
+        int count = world.CollectIds<Wanted>(ids);
+        foreach (var id in ids[..count])
+        {
+            var row = world.GetEntity(id);
+            var wanted = row.Wanted;
+            Console.WriteLine(wanted.Key);
+            row.Destroy();
+        }
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Wanted(int Key) : IComponent;
+
+[EcsSystem]
+public ref struct Serve
+{
+    [ForEach(MaxRows = 4), Consume]
+    static void Run(in Wanted wanted) => Console.WriteLine(wanted.Key);
+}
+```
+
+## EECS120 [#eecs120]
+
+**A tile load checked on every call.** Suggestion (Info). No code fix.
+
+A `TileCursor` load (`Load128`, `Load256`, `Load512`, `LoadVector`) checks that its cells are inside the padded row. Inside a
+column loop the generator can follow (`for (int x = constant; x < TTile.Width; x += constant)` with nothing else writing
+`x`), it checks the first and last column once. Elsewhere the load is still correct but checked on every call. Write that
+loop, or walk the row with `Columns(step)`.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS120
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Sum2(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Read
+{
+    [ForEach]
+    static void Step(Tile<byte, Plate> tile, ref Sum2 sum)
+    {
+        tile.ExchangeHalo();
+        foreach (var row in tile.Rows())
+        {
+            var cells = tile.At(row);
+            int x = 0;
+            while (x < 16) { sum.Value += cells.Load128<byte>(x).ToScalar(); x += 16; }
+        }
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Sum2(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct Read
+{
+    [ForEach]
+    static void Step(Tile<byte, Plate> tile, ref Sum2 sum)
+    {
+        tile.ExchangeHalo();
+        foreach (var row in tile.Rows())
+        {
+            var cells = tile.At(row);
+            for (int x = 0; x < 16; x += 16) sum.Value += cells.Load128<byte>(x).ToScalar();
+        }
+    }
+}
+```
+
+## EECS121 [#eecs121]
+
+**A tile's cells overwritten by a buffer no method writes.** Warning. No code fix.
+
+A commit copies a second buffer over a tile's cells after the step wrote it. When no method writes that buffer, the copy puts
+the same old values back on every pass. This is what is left after a step was changed to take the tile by `ref`. Delete the
+copy, its method and the buffer, or write the buffer where the step runs. Sizing the buffer (`SetCount`, `Clear`,
+`EnsureCapacity`) does not count as a write. There is no fix, because deleting the copy changes what the pass does.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS121
+using System.Runtime.InteropServices;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct NextHeat(byte Value);
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+
+[EcsSystem]
+public ref struct Commit
+{
+    [ForEach]
+    static void Copy(in DynamicBuffer<NextHeat> next, Mut<DynamicBuffer<byte>> cells) =>
+        next.AsReadOnlySpan().CopyTo(MemoryMarshal.Cast<byte, NextHeat>(cells.Write().AsSpan()));
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+[EcsSystem]
+public ref struct Diffuse
+{
+    [ForEach]
+    static void Step(ref Tile<byte, Plate> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows()) heat.Write(row).Clear();
+    }
+}
+```
+
+## EECS122 [#eecs122]
+
+**A generated entry point whose namespace is not imported.** Warning. Code fix: adds the `using`.
+
+A `[ForEach]`, `[Drain]` or `[EntityMethod]` method of a type that is not a system gets a generated entry point,
+`Owner.Method(world)`, as an extension member declared in the owner's namespace. Like every extension, it is found only where
+that namespace is imported or contains the call. Written through the full type name or a `using` alias, the call binds to the
+method itself and does not compile. Add the `using`.
+
+```csharp tab="Reported" doccheck=skip
+namespace Game
+{
+    public static class Aging
+    {
+        [ForEach]
+        public static void Grow(ref Health health) => health.Value++;
+    }
+}
+
+namespace Server
+{
+    public static class Tick
+    {
+        public static void Run(World world) => Game.Aging.Grow(world);
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+namespace Game
+{
+    public static class Aging
+    {
+        [ForEach]
+        public static void Grow(ref Health health) => health.Value++;
+    }
+}
+
+namespace Server
+{
+    using Game;
+
+    public static class Tick
+    {
+        public static void Run(World world) => Aging.Grow(world);
+    }
+}
+```
+
+## EECS123 [#eecs123]
+
+**A cell method's layers that cannot bound its pass.** Warning. No code fix.
+
+A cell method that takes a component implementing `ITileLayers` gets a pass that walks only the layers `From` to `To`.
+The generator can only skip the other layers when it can prove what the method computes on a blank row. It can when the
+method takes one cell, does not read its place (`X`, `Y`, `Z`) and has no result per tile, or when it proves the outputs
+constant. Otherwise the pass runs every layer and the layers do nothing. Make the blank-row result provable (the message
+says why it is not), or drop the parameter.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS123
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Band(int From, int To) : IComponent, ITileLayers;
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct Burn
+{
+    [ForEach]
+    static void Step(Cell<float, Plate> cell, in Band band, out Heat next) => next = new Heat(cell.Z > 1 ? 1 : cell.Value);
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Band(int From, int To) : IComponent, ITileLayers;
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct Burn
+{
+    [ForEach]
+    static void Step(Cell<float, Plate> cell, in Band band, out Heat next) => next = new Heat(cell[1, 0, 0] + cell.Value);
+}
+```
+
+## EECS124 [#eecs124]
+
+**A tile the generator cannot complete.** Error. No code fix.
+
+A tile needs `Beside`, the key of the tile across each face. The generator writes it from the key when the type writes none:
+an `int` key steps -1 and +1, and a key with integer members `X` and `Z` (and `Y` for layers) steps the member of the face's
+axis. A key named `(X, Y)` is not guessed, because `Z` is the depth. Any other key, and a grid that wraps around, writes
+`Beside` by hand. `[Tile]` needs `Width` and `Depth`, and writes the shape members it sets.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS124
+public record struct PlatePos(int X, int Y);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+```
+
+## EECS125 [#eecs125]
+
+**A tile member the generator writes.** Suggestion (Info). Code fix: declares the shape with `[Tile]`.
+
+Shape members that return constants are what `[Tile(Width = ..., Depth = ...)]` declares, and a `Beside` that steps each face
+one along its axis is what the generator infers from the key. Writing them by hand is more code to keep in step. A `Beside`
+that wraps around (a periodic grid) stays.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS125
+public record struct PlatePos(int X, int Z);
+
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent, ITile<PlatePos>
+{
+    static int ITileShape.Width => 16;
+    static int ITileShape.Depth => 16;
+
+    static PlatePos ITile<PlatePos>.Beside(PlatePos p, TileFaces face) => face switch
+    {
+        TileFaces.North => p with { Z = p.Z - 1 },
+        TileFaces.South => p with { Z = p.Z + 1 },
+        TileFaces.West => p with { X = p.X - 1 },
+        TileFaces.East => p with { X = p.X + 1 },
+        _ => p,
+    };
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
+```
+
+## EECS126 [#eecs126]
+
+**A direct-mapped window the generator cannot write.** Error. No code fix.
+
+`[UniqueKey(SlotsPerAxis = N)]` maps a window of N keys per axis onto a fixed table: `SlotOf` masks each coordinate by
+N - 1. So N is a power of two, the slots fit an array, the key is an `int`, a struct with integer members `X`, `Z` or `Y`, or
+a tuple of integers, and the type does not write `Slots` or `SlotOf` itself.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS126
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey(SlotsPerAxis = 3)] ChunkPos Pos) : IComponent;
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey(SlotsPerAxis = 4)] ChunkPos Pos) : IComponent;
+```
+
+## EECS127 [#eecs127]
+
+**A direct-mapped window written by hand.** Suggestion (Info). Code fix: moves it to `SlotsPerAxis` on `[UniqueKey]`.
+
+An `IDirectMapped<TKey>` whose `Slots` is N to the power of the key's axes and whose `SlotOf` masks each coordinate by N - 1,
+x fastest, then z, then y, is what `SlotsPerAxis = N` declares. The fix removes both members and the interface.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS127
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey] ChunkPos Pos) : IComponent, IDirectMapped<ChunkPos>
+{
+    public static int Slots => 16;
+    public static int SlotOf(ChunkPos key) => (key.Z & 3) * 4 + (key.X & 3);
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct ChunkPos(int X, int Z);
+
+public partial record struct Chunk([UniqueKey(SlotsPerAxis = 4)] ChunkPos Pos) : IComponent;
+```
+
+## EECS128 [#eecs128]
+
+**A `Reduce<T>`'s partial result read as the total.** Warning. No code fix.
+
+Inside the pass, a [`Reduce<T>`](/en/docs/reference/reduce) parameter holds a partial result: each chunk of rows starts from
+`Identity`, each vector lane keeps its own, and the pass combines them at the end. A condition, a call or an assignment that
+reads `Value` there gets a number that depends on the thread count and vector width. Only add into it in the method, and read
+the singleton in a system that runs afterwards.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS128
+[Sum]
+public partial struct Damage : ISingletonComponent { public int Total; }
+
+[EcsSystem]
+public ref struct Burning2
+{
+    [ForEach]
+    static void Step(ref Health health, ref Reduce<Damage> damage)
+    {
+        damage.Value.Total += 1;
+        if (damage.Value.Total > 1000) health.Value = 0;     // a partial result
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[Sum]
+public partial struct Damage : ISingletonComponent { public int Total; }
+
+[EcsSystem]
+public ref struct Burning2
+{
+    [ForEach]
+    static void Step(in Health health, ref Reduce<Damage> damage) => damage.Value.Total += health.Value;
+}
+```
+
+## EECS129 [#eecs129]
+
+**`AddSingleton` of a singleton the world already has.** Error or warning, depending on the code. Code fix: takes it with `GetOrAddSingleton` or replaces the value with `Set{Name}`.
+
+`AddSingleton<T>()` adds a singleton the world lacks and throws `InvalidOperationException` for one it has. It is an error
+after a statement that always runs and leaves the world with `T` (`SetX`, `AddSingleton`, `GetOrAddSingleton`, `GetOrAddX`,
+`GetSingleton`), because it always throws. It is a warning in an `OnUpdate` or `[ForEach]` method that runs again with no
+`Remove` or `Has` check before, because it throws from the second run on. `GetOrAddSingleton<T>()` never throws.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS129
+public record struct Round(int Number) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Rounds
+{
+    static void OnUpdate(World world) => world.AddSingleton<Round>().Number++;
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Round(int Number) : ISingletonComponent;
+
+[EcsSystem]
+public ref struct Rounds
+{
+    static void OnUpdate(World world) => world.GetOrAddRound().Number++;
+}
+```
+
+## EECS130 [#eecs130]
+
+**A component that stores an entity's index.** Warning. No code fix.
+
+`EntityId.Index` is a slot. When the entity is destroyed, the next entity created takes that slot, so a component that keeps
+the index alone then points at another entity, and nothing tells the difference. Store the `EntityId` (8 bytes): it carries
+the version, so `world.TryGetEntity`, `Lookup<T>` and indexes find nothing for a destroyed entity. The rule reports an index
+assigned to a component or singleton field, or passed to its constructor or a generated `SetX` / `GetOrAddX`.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS130
+public record struct Owner(int Index) : IComponent;
+
+public static class Spawn
+{
+    public static Entity Pet(World world, Entity hero) => world.CreateEntity(new Owner(hero.Id.Index));
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Owner(EntityId Id) : IComponent;
+
+public static class Spawn
+{
+    public static Entity Pet(World world, Entity hero) => world.CreateEntity(new Owner(hero.Id));
+}
+```
+
+## EECS131 [#eecs131]
+
+**`Scratch<T>` memory added to and never cleared.** Warning. Code fix: inserts `Clear()` before the first add.
+
+A `Scratch<T>` value is never reset: a row finds what the last row on its thread left, from any pass and any world. A
+collection that rows add to and nothing clears keeps every item of every row, so a row reads items that are not its own, and
+memory grows with every update. Clear it where the row starts using it, or assign it a new value.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS131
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Add(health.Value);
+        health.Value = list.Count;
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Clear();
+        list.Add(health.Value);
+        health.Value = list.Count;
+    }
+}
+```
+
+## EECS132 [#eecs132]
+
+**A `Lookup<T>` searched by key in a method of another type.** Error. No code fix.
+
+A `Lookup<T>` of a `T` with a non-unique index (`[LookupKey]`) finds entities by key (`TryFind`, `Find`, `Count`) through
+that index, which a pass cannot build while it runs. The generator builds it before the pass when the method finds by key itself, or through a method of its own
+type it passes the lookup to (up to three calls deep). A method of another type is not read, so its search throws
+`InvalidOperationException`. Search in the `[ForEach]` method, or move the helper into its type.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS132
+public partial record struct Owned([LookupKey] int Id) : IComponent;
+public record struct Link2(int Key) : IComponent;
+
+public static class Finder
+{
+    public static bool Has(Lookup<Owned> owned, int key) => owned.Count(key) > 0;
+}
+
+[EcsSystem]
+public ref struct Check
+{
+    [ForEach]
+    static void Step(ref Health health, in Link2 link, Lookup<Owned> owned)
+    {
+        if (Finder.Has(owned, link.Key)) health.Value++;
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public partial record struct Owned([LookupKey] int Id) : IComponent;
+public record struct Link2(int Key) : IComponent;
+
+[EcsSystem]
+public ref struct Check
+{
+    [ForEach]
+    static void Step(ref Health health, in Link2 link, Lookup<Owned> owned)
+    {
+        if (owned.Count(link.Key) > 0) health.Value++;
+    }
+}
+```
+
+## EECS133 [#eecs133]
+
+**An `IForSpan` job that is one loop over its elements.** Warning. Code fix: writes the call as a lambda pass.
+
+`world.ParallelFor(ref items, ref job)` calls an `IForSpan<T>` job's `Execute` once per chunk, and the job runs one element
+at a time. When `Execute` is just one plain loop over its chunk, the lambda pass
+`world.ParallelFor(ref items, values..., static (ref T item, ...) => ...)` is the same method for one element, and the
+generator writes its job with a vector loop. The rule reports it only when the rewrite gets that loop.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS133
+public struct Scale : IForSpan<float>
+{
+    public float By;
+    public void Execute(int start, Span<float> items)
+    {
+        foreach (ref float item in items) item *= By;
+    }
+}
+
+public static class Run
+{
+    public static void Halve(World world, ref DynamicBuffer<float> items)
+    {
+        var job = new Scale { By = 0.5f };
+        world.ParallelFor(ref items, ref job);
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public static class Run
+{
+    public static void Halve(World world, ref DynamicBuffer<float> items) =>
+        world.ParallelFor(ref items, 0.5f, static (ref float item, float by) => item *= by);
+}
+```
+
+## EECS134 [#eecs134]
+
+**An `[ExportWorld]` method the exports cannot call.** Error. Code fix: makes the method `static` or `internal`.
+
+A native host creates each world through the `[ExportWorld]` method (`easyecs_world_create`). So it must be a `static`
+method with no parameters returning `World`, in a class or struct that is not generic or `file`-local (a private method of a
+struct cannot be reached). Without a method the generator can call, it writes none of the C exports.
+
+```csharp tab="Reported" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld]
+    static World Create(int size) => new World();
+}
+```
+
+```csharp tab="Fixed" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld]
+    static World Create() => new World();
+}
+```
+
+## EECS135 [#eecs135]
+
+**Two `[ExportWorld]` methods in one assembly.** Error. No code fix.
+
+A native library exports one world: `easyecs_world_create` is one symbol. With two `[ExportWorld]` methods the generator
+cannot choose and writes no exports. Pick the world by configuration inside one method, or build one library per kind of
+world. Reported at the end of the compilation.
+
+```csharp tab="Reported" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld] static World Server() => new World();
+    [ExportWorld] static World Client() => new World();
+}
+```
+
+```csharp tab="Fixed" doccheck=skip
+using EasyEcs.Native;
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS136 [#eecs136]
+
+**An export the C functions cannot carry.** Error. No code fix.
+
+An exported component, singleton or query crosses to C as its bytes, so it must be a component or singleton with fields in
+declaration order (not `LayoutKind.Explicit` or `Auto`), not generic, and visible to generated code. A query's components
+are distinct and have no index or group (raw writes would leave those stale: export such a component with
+`ExportComponent`). The C name is lower-case words of letters and digits joined by single underscores. A managed type is a
+compiler error. Reported at the end of the compilation.
+
+```csharp tab="Reported" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Holder>]
+
+public struct Holder : IComponent, ISingletonComponent { public int Value; }
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+```csharp tab="Fixed" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Holder>]
+
+public struct Holder : IComponent { public int Value; }
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS137 [#eecs137]
+
+**Two exports with one C name.** Error. No code fix: set `Name` on one of them.
+
+Every export's C functions start with its name (`easyecs_position_get`), so two components or singletons with one name would
+export each symbol twice. A query's run is the C type `{name}_run`, so a component of that name clashes with it. One type
+exported under two names is the same problem. Set `Name` on one. Reported at the end of the compilation.
+
+```csharp tab="Reported" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>(Name = "point")]
+[assembly: ExportComponent<Velocity>(Name = "point")]
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+```csharp tab="Fixed" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>(Name = "point")]
+[assembly: ExportComponent<Velocity>(Name = "speed")]
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS138 [#eecs138]
+
+**Exports without an `[ExportWorld]` method.** Warning. No code fix.
+
+The exported components', singletons' and queries' functions take a world handle that the `[ExportWorld]` method makes.
+Without one (or with two, [EECS135](#eecs135)), the generator writes none of them. Put the attributes in the project that is
+published as the shared library, next to its `[ExportWorld]` method. Reported at the end of the compilation.
+
+```csharp tab="Reported" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>]
+```
+
+```csharp tab="Fixed" doccheck=skip
+using EasyEcs.Native;
+
+[assembly: ExportComponent<Position>]
+
+public static class Game
+{
+    [ExportWorld] static World Create() => new World();
+}
+```
 
 ## From class systems [#migration-fix]
 
