@@ -1868,7 +1868,7 @@ public ref struct Burn
 `[ForEach(SimdMode = SimdMode.Require)]` 表示这个方法必须有向量循环：它是速度取决于向量循环的热路径。方法不符合条件时构建失败，原因和
 EECS055 给出的一样，所以之后的改动（循环没有向量版本的调用、换了类型的字段）不会悄悄把它变慢。
 
-[格子方法](/zh/docs/guide/performance/grids)和邻居对方法也一样：写入每对两侧的邻居对方法一次处理一对，所以 `Require` 会拒绝它。
+[格子方法](/zh/docs/guide/performance/grids)和[邻居对方法](/zh/docs/guide/performance/pairs)也一样：写入每对两侧的邻居对方法一次处理一对，所以 `Require` 会拒绝它。
 
 ```csharp tab="报告" doccheck=expect-EECS056
 public struct Charge : IComponent { public float Value; public bool Full; }

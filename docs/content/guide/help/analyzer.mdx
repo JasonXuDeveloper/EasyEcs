@@ -1995,7 +1995,7 @@ rows, or a body the loop cannot take) to silence it. A suggestion shows in the I
 When the method does not qualify, the build fails with the reason EECS055 would give, so a later edit (a call the
 loop has no vector form of, a field of another type) cannot slow it down without anyone noticing.
 
-The rule covers [cell methods](/en/docs/guide/performance/grids) and pair methods too: a pair method writing both sides of each pair runs the pairs one at a time, so `Require` rejects it.
+The rule covers [cell methods](/en/docs/guide/performance/grids) and [pair methods](/en/docs/guide/performance/pairs) too: a pair method writing both sides of each pair runs the pairs one at a time, so `Require` rejects it.
 
 ```csharp tab="Reported" doccheck=expect-EECS056
 public struct Charge : IComponent { public float Value; public bool Full; }

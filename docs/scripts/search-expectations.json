@@ -73,7 +73,17 @@
     { "query": "debugging", "page": "guide/production/diagnostics" },
     { "query": "upgrade", "page": "migration" },
     { "query": "migration guide", "page": "migration" },
-    { "query": "migrate from Arch", "page": "migrate-from-arch" }
+    { "query": "migrate from Arch", "page": "migrate-from-arch" },
+    { "query": "neighbor search", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "pair method", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "cutoff radius", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "OrderBy", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "native library", "page": "guide/production/interop", "top": 3 },
+    { "query": "ExportWorld", "page": "guide/production/interop", "top": 3 },
+    { "query": "Rust bindings", "page": "guide/production/interop", "top": 3 },
+    { "query": "host systems", "page": "guide/production/interop", "top": 3 },
+    { "query": "what to use when", "page": "choose", "top": 3 },
+    { "query": "which feature to use", "page": "choose", "top": 3 }
   ],
   "zh": [
     { "query": "向量循环", "page": "guide/performance/vector-loops" },
@@ -117,6 +127,16 @@
     { "query": "调试", "page": "guide/production/diagnostics" },
     { "query": "升级", "page": "migration" },
     { "query": "迁移指南", "page": "migration" },
-    { "query": "从 Arch 迁移", "page": "migrate-from-arch" }
+    { "query": "从 Arch 迁移", "page": "migrate-from-arch" },
+    { "query": "邻居对方法", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "邻居搜索", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "截断半径", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "有序表", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "动态库", "page": "guide/production/interop", "top": 3 },
+    { "query": "原生互操作", "page": "guide/production/interop", "top": 3 },
+    { "query": "宿主系统", "page": "guide/production/interop", "top": 3 },
+    { "query": "Rust 绑定", "page": "guide/production/interop", "top": 3 },
+    { "query": "什么时候用什么", "page": "choose", "top": 3 },
+    { "query": "选型", "page": "choose", "top": 3 }
   ]
 }

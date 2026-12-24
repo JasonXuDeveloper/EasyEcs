@@ -1,0 +1,118 @@
+---
+title: What to use when
+seoTitle: "What to use when in EasyEcs, by task"
+description: "Which EasyEcs feature fits your task: systems, queries and jobs, components and singletons, changes and events, threads, saves, grids and neighbor pairs."
+icon: Signpost
+---
+
+Many tasks can be written in more than one way. This page names a first choice for each thing you may need to do, and
+when to leave it; the linked pages teach how. New to ECS? Read [what is ECS](/en/docs/what-is-ecs) and
+[getting started](/en/docs/getting-started) first; the rules for organizing code are in the
+[ECS principles](/en/docs/ecs-principles).
+
+## Run logic [#logic]
+
+Start with a system and a `[ForEach]` method. Take another row only when that one does not fit.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Do something to every matching entity, each update | A [`[ForEach]` method](/en/docs/guide/basics/systems#foreach-methods) of a [system](/en/docs/guide/basics/systems) | It is not per-row logic (the next rows), or it runs between updates |
+| Run the same kind of loop outside a system | A [`[ForEach]` runner](/en/docs/guide/basics/systems#foreach-outside-systems) | The loop is short and used once: a query or a lambda pass |
+| Loop in a test, a tool or a request handler | [`foreach` over a query](/en/docs/guide/basics/queries#query-loop) | It only reads: [`Read`](/en/docs/guide/basics/queries#read) does not count the rows as written |
+| Write a short pass inside a method | A [lambda pass](/en/docs/guide/basics/queries#lambda-passes) | It grows, or needs a name and a test of its own: a `[ForEach]` method |
+| Keep state from row to row, or hand a job object around | A [struct job](/en/docs/guide/basics/queries#foreach-a-struct-job) | The state is a total: [`Reduce<T>`](/en/docs/guide/basics/singletons#totals) works on any number of threads |
+| Act on one entity (a request, a message) | An [`[EntityMethod]`](/en/docs/guide/basics/queries#run-on-one-entity) | One component read or written once: [the entity's own members](/en/docs/guide/basics/entities-and-components#read-write-add-remove) |
+| Know how many match, or whether any does | [`Count` / `Any`](/en/docs/guide/basics/queries#count) | You go on to visit the matches anyway |
+| Run something every N-th update | [`[UpdateInterval(N)]`](/en/docs/guide/basics/systems#update-interval) | The spikes are too high: [`Slices`](/en/docs/guide/basics/systems#slices) does a share of the rows each update |
+| Handle at most N of them per tick | [`[ForEach(MaxRows = N)]`](/en/docs/guide/changes/structural-changes#budget) | The caller is not a system: [`CollectIds`](/en/docs/guide/basics/queries#collect-ids) |
+| Order systems, or run some at another cadence | [Ordering](/en/docs/guide/basics/systems#ordering) and [system groups](/en/docs/guide/basics/systems#system-groups) | Only the rate differs: `[UpdateInterval]` needs no group |
+| Choose the component types at run time | [`ForEachRuns`](/en/docs/guide/basics/queries#runs) | You know the types when you write the code: any form above |
+
+## Hold state [#state]
+
+Where a value lives decides what it costs to change and how you find it.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Give each entity some data | A [component](/en/docs/guide/basics/entities-and-components#declare-components) | There is one value for the whole world: a singleton |
+| Mark a yes-or-no state (stunned, dead) | A [tag](/en/docs/guide/basics/entities-and-components#tags) | It changes every tick or carries a value: a field ([rule 5](/en/docs/ecs-principles#5-choose-the-cheapest-representation-for-frequent-changes)) |
+| Keep one value per world (clock, config, input queue) | A [singleton](/en/docs/guide/basics/singletons) | Several things each have their own: entities |
+| Give an entity a list (item ids, waypoints) | A [`DynamicBuffer<T>`](/en/docs/guide/data/dynamic-buffers) | The items have state systems query: one entity each ([rule 8](/en/docs/ecs-principles#8-choose-how-to-hold-a-collection)) |
+| Point at one other entity (a target, an owner) | An [`EntityId` field](/en/docs/guide/data/indexes-and-relations#entityid-keys) | You need several links per entity: a relation |
+| Link many to many (parties, followers) | A [relation](/en/docs/guide/data/indexes-and-relations#relations) | One link each way is enough: an `EntityId` field |
+| Make children die with their parent | [`ChildOf`](/en/docs/guide/data/hierarchy) | The link must survive the target: an `EntityId` key of your own |
+| Find entities by a value (name, zone, account) | A [value index](/en/docs/guide/data/indexes-and-relations#value-indexes), with [`[UniqueKey]`](/en/docs/guide/data/indexes-and-relations#unique-keys) when one entity has each value | You read the value in a full pass anyway: filter in the method |
+| Walk entities in key order (ranking, deadlines) | An [ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) | Every row should lie in that order in memory: [`[OrderBy]`](/en/docs/guide/performance/pairs#order-by) |
+| Walk a whole partition (map, match, team) | A [group](/en/docs/guide/data/groups) | Each key holds only a few entities: an index |
+| Pause a component and keep its value | [`Disable<T>()`](/en/docs/guide/changes/cleanup-and-disable#disable-a-component) | The whole entity goes off: [a tag and `Without<T>`](/en/docs/guide/changes/cleanup-and-disable#disable-an-entity) |
+| Define a kind of entity and spawn many | A [prefab](/en/docs/guide/basics/prefabs) | Every value of the entity is its own: `CreateEntity` |
+| Change every match at once, or spawn a wave | A [bulk call](/en/docs/guide/changes/bulk) | Each entity gets a different value: a `[ForEach]` method |
+
+## React to changes and events [#changes]
+
+An event is data that some system reads; a change is found from the tick a row was written.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Process only the rows written since last time | [`[Changed<T>]`](/en/docs/guide/changes/change-tracking#filter-the-method) | The writer often writes the same value: [`SetIfChanged`](/en/docs/guide/changes/change-tracking#set-if-changed) |
+| React to a component being removed | [`[Removed<T>]`](/en/docs/guide/changes/change-tracking#removal-detection) | The entity itself was destroyed: the next two rows |
+| Run code once before a destroyed entity is gone | A [cleanup component](/en/docs/guide/changes/cleanup-and-disable#cleanup-components) | Several readers need to know: the destroy log |
+| Tell many readers which entities are gone | The [destroy log](/en/docs/guide/changes/change-tracking#destroy-log) | You need the values it had: a cleanup component |
+| Send changes to a client since its last acknowledgement | [`Since(tick)`](/en/docs/guide/changes/change-tracking#per-client) | One reader, each update: `[Changed<T>]` |
+| Handle a command or hit exactly once | An event entity and [`[Consume]`](/en/docs/guide/basics/systems#consume) | Events come out of a pass over many rows: the next row |
+| Collect events from a pass and handle them in order | [`Emit<T>` and `[Drain]`](/en/docs/guide/basics/singletons#records) | Only a total matters: [`Reduce<T>`](/en/docs/guide/basics/singletons#totals) |
+| Hold data across an `await` | [Keep the `Entity`, not a `ref`](/en/docs/guide/changes/refs-and-await#across-await) | It is a singleton: its handle stays valid |
+
+## Use several threads [#threads]
+
+Start with one world per thread. Split a single world only when a measurement says one core is not enough.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Run several maps or matches on several cores | [One world per thread](/en/docs/guide/performance/threading#recommended-one-world-per-thread) | The parts interact all the time: one world |
+| Run unrelated heavy systems together | [`ParallelSystems`](/en/docs/guide/performance/threading#parallel-systems) | One method holds most of the time: split it |
+| Split one method over many rows | [`[ForEach(Parallel = true)]`](/en/docs/guide/performance/threading#parallel-foreach-methods) | Few light rows: the hand-off costs more than the work |
+| Spread other work (a list, a range) over threads | [`world.ParallelFor`](/en/docs/guide/performance/threading#parallel-for) | The data is in rows: a parallel method |
+| Take input from network or timer threads | [A queue you own, drained by a system](/en/docs/guide/performance/threading#input-from-other-threads) | You are already on the owner thread: change the world there |
+| Make a row-by-row method faster on one core | [Vector loops](/en/docs/guide/performance/vector-loops), which come from a plain `[ForEach]` | The method cannot be vectorized and matters: a [batch method](/en/docs/guide/basics/systems#batch-methods) |
+
+## Save, copy and move [#saves]
+
+Start from where the data has to end up.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Write the whole world to disk or send it elsewhere | [`Save` / `Load`](/en/docs/guide/saves/saves#save) | It stays in this process: a snapshot |
+| Roll back or predict in this process | A [snapshot](/en/docs/guide/saves/snapshots) | It must outlive the process: `Save` |
+| Hand some entities to another process or a database | [`SaveEntities` / `LoadEntities`](/en/docs/guide/saves/migration-and-unload#save-entities) | Part of an entity that already exists: [a record](/en/docs/guide/saves/migration-and-unload#records) |
+| Move entities to another world of this thread | [`MoveEntities`](/en/docs/guide/saves/migration-and-unload#move-entities) | The originals stay: [`CopyEntities`](/en/docs/guide/saves/migration-and-unload#copy-entities) |
+| Replace game logic without a restart | [Hot reload](/en/docs/guide/saves/migration-and-unload#hot-reload) | A restart is acceptable: save and load |
+
+## Work with space [#space]
+
+Ask what is read: the cells of a field, or the entities near an entity.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Update cells from their neighbor cells (heat, fluid, light) | A [grid](/en/docs/guide/performance/grids) | The things are units or items, not cells: the next rows |
+| Let every entity react to the entities within a distance | A [pair method](/en/docs/guide/performance/pairs) | The question is asked now and then, not every update: a value index |
+| Get the entities of a cell or room on demand | A [value index](/en/docs/guide/data/indexes-and-relations#value-indexes) keyed by it | Every entity asks it every update: a pair method |
+
+## Ship it [#ship]
+
+Around the world itself.
+
+| I need to | Use | Look elsewhere when |
+| --- | --- | --- |
+| Test game logic | [Arrange, update, assert](/en/docs/guide/production/testing) |  |
+| Find what is slow or what a world holds | [Diagnostics](/en/docs/guide/production/diagnostics) |  |
+| Run a world inside a .NET server | [Hosting](/en/docs/guide/production/hosting) | The program that owns the loop is not .NET: interop |
+| Drive a world from C, Rust, Go or Node | [Native interop](/en/docs/guide/production/interop) | Your program is .NET: reference the library |
+
+## Related [#related]
+
+<Cards>
+  <Card title="ECS principles" href="/en/docs/ecs-principles">The rules that keep code clear and fast.</Card>
+  <Card title="Cheat sheet" href="/en/docs/cheat-sheet">The everyday API on one page.</Card>
+  <Card title="Common mistakes" href="/en/docs/guide/help/common-mistakes">What newcomers trip over.</Card>
+</Cards>

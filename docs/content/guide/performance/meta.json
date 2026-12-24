@@ -1,4 +1,4 @@
 {
   "title": "Performance",
-  "pages": ["high-performance", "vector-loops", "threading", "grids"]
+  "pages": ["high-performance", "vector-loops", "threading", "pairs", "grids"]
 }
