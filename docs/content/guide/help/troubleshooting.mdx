@@ -337,7 +337,7 @@ InvalidOperationException: The index of Unit by Team is not built yet, and build
 
 A value index is built by its first lookup. Code on several threads (a parallel `[ForEach]` method, a system of a
 parallel stage, `world.ParallelFor`) that looks one up through the `World` would build it while other threads read it,
-so the lookup refuses. **Fix:** take a [`Lookup<T>`](/en/docs/guide/performance/threading#lookups) parameter and call `TryFind`,
+so the lookup refuses. **Fix:** take a [`Lookup<T>`](/en/docs/guide/basics/queries#lookups) parameter and call `TryFind`,
 `Find` or `Count` on it: the generated job builds the index before the pass. Or look the key up once on the owner
 thread before the update, which builds the index for the passes after it.
 
@@ -350,7 +350,7 @@ InvalidOperationException: This Lookup<Unit> holds no index by Team: a [ForEach]
 The generator prepares the index of a `Lookup<T>` from the calls it sees on the parameter in the method's body. A call
 made elsewhere, in a helper the parameter was passed to, names no index the job knows of. **Fix:** call `TryFind`,
 `Find` or `Count` with that key type on the parameter in the `[ForEach]` method itself, and pass the result to the
-helper ([lookups](/en/docs/guide/performance/threading#lookups)).
+helper ([lookups](/en/docs/guide/basics/queries#lookups)).
 
 ## Why does a tile throw when its halo is exchanged or read? [#tile-throws]
 

@@ -729,7 +729,7 @@ or a `writes` outside `components`.
 
 ### Ordered tables: `RowClusters` and `SortRows` [#clusters]
 
-A table whose component declares an order (`[OrderBy]`, or one a [pair method](/en/docs/guide/basics/systems) asks
+A table whose component declares an order (`[OrderBy]`, or one a [pair method](/en/docs/guide/performance/pairs) asks
 for) keeps its rows sorted by that key, so rows close in the key are close in memory. This section is the low level
 view of it: the sorted rows are cut into clusters of `Size` rows (8, or 4 on ARM64), each with a bounding box.
 
@@ -756,7 +756,7 @@ foreach (var clusters in world.Clusters<Spot>())          // one per ordered tab
 | `Read<T>()`, `Ids`, `clusters[row]`, `Has(row)`, `AllHave` | the table's values, ids and entities |
 | `Pairs(cutoff, into)`, `Pairs(other, cutoff, into)` | the `ClusterPair`s whose boxes come within `cutoff` on every axis |
 | `SortedRows`, `RowCount` | rows the clusters cover, and all rows |
-| `Margin`, `Version` | how far a row may move before its box widens, and a number that changes at each sort |
+| `Margin`, `Version` | the distance each box was widened by when it was drawn, and a number that changes whenever the clusters do |
 
 Rows added since the last sort sit at the end, past `SortedRows`, in no cluster, and a row removed during a pass is a
 tombstone with a negative id index, so check `Has(row)` and search the unsorted tail too. The view is valid until the

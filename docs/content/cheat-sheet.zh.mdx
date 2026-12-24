@@ -198,7 +198,7 @@ public ref struct MovementSystem
 | `Maybe<T>` | 实体可能没有的组件 | `HasValue`、`Value` |
 | `ReadOnlyMaybe<T>` | 同上，只读（带索引的组件也行） | `HasValue`、`Value`（`ref readonly`） |
 | `Scratch<T>` | 方法在当前线程上的工作内存，在行之间保留 | `Value`（`ref T`，起初是 `default`：`scratch.Value ??= new()`）；每行清空；不要把它持有的东西存起来（[临时空间](/zh/docs/guide/performance/threading#scratch)、[EECS058](/zh/docs/guide/help/analyzer#eecs058)） |
-| `Lookup<T>` | 只读地读取任意实体在这一遍之前的 `T`；并行也能用 | `lookup[id]`（`ReadOnlyMaybe<T>`）、`Read(id)`、`Has(id)`；按键 `TryFind`、`Find`、`Count`（[查找](/zh/docs/guide/performance/threading#lookups)、[EECS059](/zh/docs/guide/help/analyzer#eecs059)） |
+| `Lookup<T>` | 只读地读取任意实体在这一遍之前的 `T`；并行也能用 | `lookup[id]`（`ReadOnlyMaybe<T>`）、`Read(id)`、`Has(id)`；按键 `TryFind`、`Find`、`Count`（[查找](/zh/docs/guide/basics/queries#lookups)、[EECS059](/zh/docs/guide/help/analyzer#eecs059)） |
 | `ref Reduce<T>` | 对所有行求总数，结果放进单例 `T : IReduction<T>` | 必须按 `ref` 传入（否则 EECS002）；`Value` 字段是这一块的部分结果；合并后的结果替换 `T`（[归约](/zh/docs/guide/performance/threading#reductions)、[EECS057](/zh/docs/guide/help/analyzer#eecs057)） |
 | `Emit<T>` | 这一遍追加的记录，按值传入：`Add(record)` / `AddRange(records)` | 这一遍结束时按行的顺序并入单例 `Emitted<T>`（`Items`，一个 `DynamicBuffer<T>`）；之后的系统处理并清空它们（[Emit](/zh/docs/guide/performance/threading#emit)、[EECS070](/zh/docs/guide/help/analyzer#eecs070)） |
 | `in EntityRandom` | 确定性随机数的单例 | `random.Float(entity.Id, stream)`、`Range`、`Chance`、`Bits`：线程数不同结果也一样（[EntityRandom](/zh/docs/guide/performance/threading#entity-random)、[EECS071](/zh/docs/guide/help/analyzer#eecs071)） |

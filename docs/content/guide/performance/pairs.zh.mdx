@@ -27,7 +27,7 @@ icon: Radar
 | 每个实体对距离之内的实体作出反应 | 邻居对方法 | 手写网格代码更多，每个邻居还要跳到内存里的另一处 |
 | 某个房间、格子或区域里的实体，或按需查询 | 以它为键的[值索引](/zh/docs/guide/data/indexes-and-relations) | 邻居对方法是对行的一次遍历，每次遍历都要看一遍所有邻居行 |
 | 空间上的场，每个格子读周围的格子 | [网格](/zh/docs/guide/performance/grids) | 格子不是带位置的实体：邻居不用搜索就知道 |
-| 已经拿到 id 的另一个实体（目标） | [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) | 没有什么可搜索的 |
+| 已经拿到 id 的另一个实体（目标） | [`Lookup<T>`](/zh/docs/guide/basics/queries#lookups) | 没有什么可搜索的 |
 | 按自己的顺序排行（名次、截止时间） | [`[OrderBy]`](#order-by) | 邻居对方法只会要求按位置的顺序 |
 
 ## 开始之前：行的顺序为什么重要 [#before-you-start]
