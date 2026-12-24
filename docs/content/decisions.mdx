@@ -140,10 +140,15 @@ after the change on the machine of the time; they are history, not the current r
 | [D129](#d129-lookup-key) | `[IndexKey]` is `[LookupKey]` |
 | [D130](#d130-measured-chunks) | Parallel passes cut chunks by the rows' measured cost; `ChunkSize` only overrides it |
 | [D131](#d131-lookup-gathers) | Vector loops gather other entities' fields when the method asks for it (`SimdMode.Require`) |
+| [D132](#d132-element-loops) | Loops over spans and buffers share the vector-loop core; the method is copied |
+| [D133](#d133-cell-steps) | A stencil is a method for one cell, `Cell<TCell, TTile>`; the generator writes the row loop |
 | [D134](#d134-eecs103) | EECS103: a batch method's hand-written vector loop is reported with the method for one row |
 | [D135](#d135-inlined-locals) | Generated jobs stay within the inliner's 32 IL locals; loops past it run as methods per width |
 | [D141](#d141-drain-entity-method-parallel-for) | `[Drain]`, `[EntityMethod]` and `world.ParallelFor` |
 | [D142](#d142-folders-by-concern) | Source folders by concern, in the name the guide uses |
+| [D156](#d156-tile-steps) | The generator owns a tile's second buffer, and lets settled tiles sleep |
+| [D157](#d157-gauss-seidel) | `[GaussSeidel]` relaxes a field in place, tiles color by color |
+| [D167](#d167-halo-pull) | The halo is pulled every pass; only the neighbors' ids are kept |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -1962,97 +1967,37 @@ shows a graph path well below its stage path.
 
 ## D77. Grid tiles: a parameter that loads its halo [#d77-tiles]
 
-**Decision.** A grid of cells updated from its neighbors (water, light, heat) is cut into tiles, one entity each: a
-component that implements `ITile<TKey>` (its shape as static members, `Width`, `Depth`, `Height`, `Faces`; its key in
-a value index; `Beside(key, face)`, the key of a neighbor) and a `DynamicBuffer<TCell>` of its cells. A `[ForEach]`
-method takes a `Tile<TCell, TTile>` parameter, and the generator writes the plumbing: it finds the tile's neighbors in
-the index once per entity, declares the reads (the index, `DynamicBuffer<TCell>`), adds the shape and the buffer to the
-method's filter, and keeps the method parallel. `Pad(from, to)` copies the layers into a texture of the thread with a
-ring of `Halo` cells from the facing edges of the neighbors (and layers under and over), records a bit per row that
-holds a cell that is not zero, and returns a `PaddedTile`: `Rows(reads)` walks the rows a stencil can change with
-`TrailingZeroCount`, `At(row)` is a cursor whose `Load128` / `Load256` / `LoadVector` read a vector one cell, row or
-layer away. A tile parameter beside a write of its cell buffer is EECS059, the rule of `Lookup<T>`.
-
-The shape also says how far and how wide a stencil reads: `Halo` (cells of halo, up to the tile's extent),
-`Neighborhood` (the faces, the faces and edges, or all 26 neighbors) and `Boundary` (fill, clamp or mirror where a
-tile has no neighbor; a periodic grid is a `Beside` that wraps). `Tile.ChangedEdges` / `Tile.Facing` let a grid put its
-quiet tiles to sleep and wake only the tiles facing an edge that changed. A tile takes one step per pass. EECS072
-reports a shape a tile cannot hold, EECS073 two tiles of one cell type in one method.
+**Decision.** A grid updated from its neighbors (water, light, heat) is cut into tiles, one entity each: a component
+implementing `ITile<TKey>` (its shape as static members, its key in a value index, `Beside(key, face)`) and a
+`DynamicBuffer<TCell>` of its cells. A `[ForEach]` method takes a `Tile<TCell, TTile>` and the generator writes the
+plumbing: it finds the neighbors in the index, declares the reads, adds the shape and the buffer to the filter and
+keeps the method parallel. The shape says how far a stencil reads (`Halo`, `Neighborhood`, `Boundary`; a periodic grid
+is a `Beside` that wraps). `ExchangeHalo()` fills a per-thread texture with the tile and a ring from the facing edges,
+and the method reads it through `Rows()`, `At(row)` or the indexer. Most stencils are written one cell at a time
+([D133](#d133-cell-steps)); a tile method with its own row loop stays for what a cell cannot say. Stepping, sleeping
+and the neighbor ids are [D156](#d156-tile-steps), [D157](#d157-gauss-seidel) and [D167](#d167-halo-pull). EECS072
+reports a shape a tile cannot hold, EECS073 two tiles of one cell type and grid, EECS059 a lookup of the cells beside
+a tile parameter.
 
 **Why.**
-- **Every grid wrote the same 80 lines.** The VoxelServer water found its four neighbors, read their counts and
-  buffers through four `Lookup`s, padded a `stackalloc` texture with an edge case per face and kept its own row mask.
-  With a tile, `Flow.cs` keeps the rule and its row loop; the shape is four members of `Chunk`.
-- **As fast as the hand-written loop.** `WaterTileBenchmark` (400 chunks, one step, the hand-written system against
-  the tile one, outputs compared chunk by chunk, two rounds): the tile 482–513 µs, by hand 516–524 µs at 1 thread
-  (263 µs against 263–269 µs at 4), 0 B both.
-- **The load of the common shape is its own loop.** With halos, neighborhoods and boundaries added, the general load
-  (every neighbor slot, a fill or a clamp per cell) made the water up to 40 % slower than its first version. Three
-  changes brought it back: a missing neighbor reads a blank array of the fill (no branch per cell), the rows are
-  copied through refs computed once per row, and a halo of 1 with faces only and a border boundary (the water, the
-  Laplacian) takes a loop of its own, chosen by a condition of constants; the neighbor search is unrolled per face
-  for the faces neighborhood. That loop is compiled twice, with and without the row masks (`Masked` / `Unmasked`, a
-  `typeof` constant), so a tile only sampled (the water's blocks) tests no cell, and a halo cell is tested in the
-  register it was moved through. The water's tile went from 566–585 µs to 482–513 µs at 1 thread; the first version
-  took 528–547 µs. The row loop of the general load keeps its vectors in registers (no spill).
-- **The constants fold.** The shape is static abstract members of a struct type argument, so the JIT compiles every
-  stride, every `Offset` check and every copy size as a constant: a sample is one `vmovdqu` from a fixed displacement.
-- **The method is its own compilation root.** The generated accessor that calls a method with a tile is
-  `NoInlining | NoOptimization`: inlined into the small `Execute` of the job, the method spent the inliner's budget
-  (about ten times the root's size) and its eleven `Load128` calls stayed calls. As its own root it inlines all of
-  them (192 inlinees, no call in the row loop). The hand-written version had the same effect by accident: a method
-  with `stackalloc` is never inlined.
-- **A throw helper that never returns, and one x check per column.** The cursor's throw helpers are
-  `[DoesNotReturn]`, not `NoInlining`: the JIT compiles a call to a method that may return as one that clobbers every
-  vector register, so each check spilled the stencil's vectors (the 9-point blur's Tier1 body: 1,399 bytes before,
-  884 after). The x check stands on its own: dy and dz are constants and fold, and the loads of one column (x − 1 in
-  three rows) repeat one compare, which the JIT then removes, so a 9-point blur checks three times per vector, not nine.
-  The 9-point blur at 1 thread went from 969 µs to 756–765 µs, the Laplacian from 966 µs to 661–678 µs.
-- **Tiles against hand-written stencils.** `TileStencilBenchmark` (1,024 plates of 16 × 16 floats on a torus, outputs
-  compared, two rounds): the 9-point blur 756–765 µs with a tile, 679–690 µs with a direct-mapped key, 389–432 µs by
-  hand at 1 thread (406–428, 389–403 and 253–269 µs at 4); the Laplacian 661–678 µs against 385–397 µs (381–393 against
-  249–273 µs at 4); 0 B all. The gap is the general load (about 200 ns per plate: every neighbor slot through one copy
-  loop with its row mask) and the index search (about 150 ns): a stencil this cheap per cell is dominated by them, and
-  one that does real work per cell (the water) is not.
-- **Quiet tiles cost nothing.** `TileActiveBenchmark` (1,024 Life plates, 16 blinkers, two rounds): always on 369–378 µs,
-  with sleep and wake 10.7–11.6 µs at 1 thread (222–226 µs and 12.7–13.1 µs at 4), 0 B both.
-- **A texture per thread, not on the stack.** A `stackalloc` sized by a type argument is not a constant; the texture
-  is a `[ThreadStatic]` array per cell type and shape, allocated on the thread's first load for every layer, then
-  reused (the same rule as `Scratch<T>`, D74).
+- **Every grid wrote the same 80 lines:** four lookups, a padded `stackalloc` texture with an edge case per face, its
+  own row mask.
+- **The constants fold.** The shape is static members of a type argument, so every stride and copy size is a constant.
+- **The common load has its own loop.** A halo of 1 with faces and a border boundary is chosen by a condition of
+  constants: the general load made the water up to 40 % slower.
+- **The method is its own compilation root** and the throw helpers are `[DoesNotReturn]`: inlined into the job, the
+  method's loads stayed calls, and a call that may return spills every vector register.
+- **A texture per thread, not on the stack:** its size depends on a type argument.
+
+**Numbers.** `WaterTileBenchmark` (400 chunks, one step): the tile 482-513 µs, by hand 516-524 µs at 1 thread.
+`TileActiveBenchmark` (1,024 Life plates, 16 blinkers): always on 369-378 µs, with sleep and wake 10.7-11.6 µs.
 
 **Considered.**
-- **Several steps per load (temporal blocking, a deep halo):** built and dropped. With a halo of k, one load holds what
-  k steps of a stencil reaching one cell need; the prototype ran them on two textures of the thread, the region
-  shrinking each step. `TileStepsBenchmark` (four blur steps on 1,024 plates; ratios against four plain passes, two
-  rounds): two passes of two steps 1.55–1.58 at 16 × 16 cells and 1.70–1.86 at 32 × 32 at 1 thread (1.14–1.22 and
-  1.55–1.57 at 4), one pass of four steps 1.55–1.70 and 1.75–1.80 (1.08–1.10 and 1.60–1.61 at 4). Each step also
-  computes the halo cells the next one reads, and on a grid whose cells fit the cache the passes it saves cost less
-  than that. Steps could pay on a grid far larger than the cache; nothing measured here is.
-- **A sliding window along y (2.5D streaming):** a prototype kept three padded layers and padded layer y + 1 just before
-  stepping layer y. A 7-point stencil over 8 × 8 chunks of 16 × 16 × Height floats, two rounds: Height 32, 416–443 µs
-  whole against 434–454 µs sliding (1.03–1.04); Height 256, 3,821–4,091 µs against 3,847–3,894 µs (0.95–1.01, within the
-  error). Not built: a texture of the whole tile fits the cache at these sizes.
-- **A cache of the neighbors' ids:** `TileNeighborBenchmark` (1,024 plates, 8 neighbors, a pass that only finds
-  them, two rounds): searching the index 147–159 µs, a direct-mapped key 107 µs, ids read from a component 1.4–1.5 µs
-  at 1 thread (60–66, 46–48 and 2.8–2.9 µs at 4). Not built: in a stencil pass the search is about a fifth of the
-  cost, and a cache needs per-entity state outside the tables and an invalidation on every create, destroy and key
-  change; a key that implements `IDirectMapped<TKey>` makes each search an array read without one.
-- **The neighbor search unrolled for every neighborhood (each of the 26 slots a constant):** tried and dropped.
-  `TileNeighborBenchmark` at 1 thread, two rounds against three of the loop over the slots: searching the index
-  148–154 µs against 166–173 µs, but a direct-mapped key 127 µs against 117–123 µs (the unrolled body outgrows what an
-  array read per neighbor pays for); the 9-point blur and the Laplacian with a tile within noise (708–753 against
-  726–749 µs, 713–737 against 739–766 µs). The faces neighborhood keeps its unrolled search.
-- **A generated per-cell kernel (the user writes `Next(center, north, south, ...)`, the generator the loop):** not
-  built. C# arithmetic on `byte` promotes to `int`, so a scalar body does not map onto byte lanes; the vector loops
-  of the generator target `Vector<T>` (32 bytes on AVX2), not a 16-cell row; and the water reduces per row (wet
-  rows, the first and last layer that changed, edges that changed), which a per-cell function cannot say. What is
-  left in the user's method is the rule itself.
-- **A new analyzer id for a tile that writes its own cells:** it is the misuse EECS059 already reports for
-  `Lookup<T>` (a read of what the pass writes), so EECS059 covers both.
-- **Several fields in one tile, deinterleaved:** not built. One struct per field, each its own buffer and tile type, is
-  what the texture and the masks already handle; EECS073 rejects two tiles of one cell type in one method, since they
-  would share the thread's texture.
-- **A periodic boundary mode:** a `Beside` that wraps is the periodic grid, with no mode to add.
+- **Several steps per load** (temporal blocking): built and dropped; 1.55-1.86 times four plain passes on grids that
+  fit the cache.
+- **A sliding window along y:** 0.95-1.04 of the whole texture; not built.
+- **The neighbor search unrolled for all 26 slots:** slower with a direct-mapped key; only the faces stay unrolled.
+- **Several fields in one tile:** not built; one buffer and tile type per field is what the texture already handles.
 
 ## D78. Records out of a pass are an `Emit<T>` parameter, appended in row order [#d78-emit]
 
@@ -3679,6 +3624,51 @@ missing target, 1 and 4 threads, and 0 B per frame.
 - the skipped vectors as one span per call, waits doubling: 1.11 / 1.08, 1.11 / 1.02, 1.01 / 1.01;
 - waits of 3, 15, 63 (shipped): 1.13 / 1.05, 0.97 / 1.00, 1.05 / 1.04.
 
+## D132. Loops over spans and buffers share the vector-loop core; the method is copied [#d132-element-loops]
+
+**Decision.** A loop over a span or a buffer inside a method that runs row by row (`foreach (ref var x in span)`,
+`for (i ...)` reading at `[i]` and at constant offsets) is translated by the same core as a row loop, each element a
+lane. The generator copies the method into its generated file, with `#line` pointing back to yours, and runs a
+`NoInlining` local function over whole vectors before each loop; the loop as written runs the rest. A variable summed
+in the loop is a reduction, the index is a lane of indexes, and aliasing of two spans is checked at run time.
+
+**Why.** A terrain chunk, a height map or a decay over a buffer is a loop inside one entity: rows vectorize, their
+elements did not, and users wrote `Vector128` code by hand.
+
+**Numbers** (`ElementLoopBenchmark`, 10,000 entities, ratio to the scalar loop): decay over 4 / 64 / 1,024 elements
+1.07 / 0.42 / 0.27 (by hand 1.05 / 0.37 / 0.29); widening `int` into `long` 1.00 / 0.69 / 0.62 (by hand 1.41 / 0.75 /
+0.67).
+
+**Considered.** A rewritten copy of the whole compilation (costly on every keystroke); intercepting the method
+(interceptors are for lambda passes only, [D63](#d63-newer-roslyn-features)); an `Element<T>` parameter (declined by
+the owner).
+
+## D133. A stencil is a method for one cell, `Cell<TCell, TTile>`; the generator writes the row loop [#d133-cell-steps]
+
+**Decision.** A `[ForEach]` method taking a cell of a tile and an `out` cell (of another buffer, or of its own type for
+a step in place) says what one cell becomes. The generator reads the body as an element loop over each row of the
+padded tile: every constant offset is a stream, X / Y / Z are lanes of the index, and every width is emitted behind
+constant guards. The same form also takes:
+- several input cells of one tile type (the first drives the walk) and several out cells;
+- a result per tile, `ref Reduce<T>` with `T` a component of the tile's entity, folded field by field after the rows;
+- a range of layers, `in TLayers` of a component implementing `ITileLayers` (the rows outside get what the method
+  computes on blank cells; EECS123 says when that cannot be proved);
+- a ground cell beside one layer of the tall tile under it, `Layer<TCell, TTile, TLayer>`, with the layer a type with
+  a static `Index`.
+
+A row the walk can skip is filled with what the method computes on `Cell.Blank`, and is skipped only when every out
+cell and result is proved constant there. EECS103 reports a tile stencil written by hand.
+
+**Why.** One form covers blur, waves, Life and flows, gives the same bits as the method run cell by cell, and reaches
+the hand-written `Load128` loop (`TileStencilBenchmark` `Blur9_Cell` and `Laplacian_Cell`). The row loop is inline in
+one `NoInlining` pass per method: as a local function it passed the 32 locals the JIT inlines and cost a call per row.
+
+**Considered.** A `Cell` per row (no gain over an element loop); assuming f(0) = 0 for skipped rows (wrong with a
+constant term); a routine per width (still over 32 locals for Life); `[Layer(3)]` or `.Layer(n)` for the ground form
+(a type is read like a cell). Porting the VoxelServer water to a cell method did not ship: with a per-field fold it
+matched the layered hand-written form at best and ran 2.6 to 3.6 times its steady state, because the sampled cells are
+exchanged over every layer. The water stays a hand-written tile method.
+
 ## D134. EECS103: a batch method's hand-written vector loop is reported with the method for one row [#d134-eecs103]
 
 **Decision.** A batch `[ForEach]` method whose body is a vector loop written by hand, which the generator would write
@@ -3883,3 +3873,64 @@ docs to-dos and the owner's ledger.
     What is planned, and what was dropped.
   </Card>
 </Cards>
+
+## D156. The generator owns a tile's second buffer, and lets settled tiles sleep [#d156-tile-steps]
+
+**Decision.** A `[ForEach]` method that takes its tile by `ref` (`ref Tile<Heat, Plate>`, or a cell method with an `out`
+of the cell's own type) steps the tile. Each pass is one time step (Jacobi): the pass keeps a second buffer per tile,
+swaps it with the cells once every tile has stepped, zeroes the rows the step skipped and stamps only the tiles that
+changed. Around it:
+- **A tile that wrote nothing sleeps.** It wakes when a neighbor's facing edge changes, another system writes its
+  cells, something the step reads changes, or a neighbor leaves. This holds only when every other parameter is an
+  `Entity`, a `Scratch<T>`, a tile of the same grid or a tracked component. A field that moves nearly everywhere (7 of
+  8 tiles changed) steps every tile for the next 15 passes without comparing.
+- **No setup lines.** An empty cell buffer is sized from the shape, and the pool limit of its cell type is raised to a
+  tile's cells when the module loads.
+- **A column loop is checked once** when its bounds are constants or the shape's extent; other loads stay checked.
+- **Cells are stored without padding**; the halo is exchanged per step.
+
+**Why.** The hand-written form kept a second buffer and a commit system that copied every stepped tile each tick. A
+swap is O(1) per tile. The bookkeeping of sleeping costs more than it saves when the whole field moves (737 µs without
+against 1,003 µs with, at 1 thread), hence the awake passes.
+
+**Numbers** (BDN on a shared VM, so differences under about 15 % are not resolved): the generated step ties step plus
+commit written by hand (the value is the commit system and its copy going away, not speed); a sparse field costs about
+1.7 times the hand-written sleeping at 1 thread. Storing tiles with their halo padding was 1.36 times slower at 4
+threads (`TileHaloBenchmark`: a 27 % larger buffer, the ring copy scattered over neighbors' lines).
+
+**Considered.** A swap of two user buffers (two buffer types left to the user); copy-on-write lists; a filter built
+per pass for the changed test (it allocates past 255 component types, so it is built once per type).
+
+## D157. `[GaussSeidel]` relaxes a field in place, tiles color by color [#d157-gauss-seidel]
+
+**Decision.** `[ForEach, GaussSeidel]` steps a `ref` tile in its one buffer. Tiles are colored from the parities of the
+grid key's integer fields (two colors for a faces stencil, one bit per field when the step reads edges or corners), and
+the tiles of one color step at once, each sweeping until it settles (`MaxSweeps`, by default its cell count), with the
+same result on any number of threads. `tile.ColdStart()` settles a tile from nothing, and `tile.Sweep` numbers the
+sweep, so a step can walk the rows one way and then back. EECS117 suggests the form for a `Min` / `Max` relaxation; a
+torus with an odd number of tiles on an axis throws.
+
+**Why.** Jacobi moves a value one cell per pass: right for a field that steps in time (heat, waves, Life), slow for one
+read only once settled (distance, flood fill, scent). A field relaxed from its last values keeps what a source that
+left had written, fading a step per sweep (distance-vector routing's "count to infinity"), hence `ColdStart`; a walk
+one way climbs back one row per sweep, hence `Sweep`.
+
+**Considered.** Colors from the offsets the method reads (the key's parity is known per tile without reading the body);
+a user-written system per color (does not compile for generic grids); a lane-shift helper on tiles (dropped: no case
+needed it beyond `Sweep`).
+
+## D167. The halo is pulled every pass; only the neighbors' ids are kept [#d167-halo-pull]
+
+**Decision.** A by-value pass and a cell method find each tile's neighbors once, keep their ids until a tile joins,
+leaves or moves, and copy the halo from the neighbors' buffers every pass. Push halos (each tile's ring kept after its
+exchange and updated by the tiles that changed) were built and not shipped. The exchange also has no interior and ring
+overlap: a pass does not step the interior while the halo arrives.
+
+**Why.** A kept ring holds the same bytes the exchange copies from the neighbors' buffers, so loading it saves no copy
+and adds memory of its own, and finding what changed costs a scan of changed tiles before every pass (5 µs at 1,024
+tiles, 1 ms at 262,144). Push ran dense stencils 1.09-1.31 times slower than pull. With the rings off and only the ids
+kept, the same passes ran 0.63-1.02 of pull: the cost was the search of the grid's index, not the copy. Overlap pays
+when the halo travels over a network; here it is a copy in memory that is a few percent of a step.
+
+**Numbers** (two interleaved rounds, head / base): `TileNeighborBenchmark` search 0.23 and 0.36 at 1 and 4 threads;
+halo exchange 0.62-0.78, sparse passes 0.61-0.78, 9-point blur and Laplacian 0.85-0.93; 0 B.
