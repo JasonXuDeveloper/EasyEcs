@@ -58,6 +58,7 @@ public sealed partial class World
     private ComponentRule<ChildOf> _childRule;
     private TargetRule[] _rules = [];
     private int _ruleCount;
+    private int _rulesVersion = 1; // bumped when a rule or a policy is set: what FindReaches keeps in a match is of it
 
     // Destroyed entities whose links are still to follow (a stack: cascades need no recursion). Reused.
     private EntityId[] _targets = [];
@@ -190,10 +191,67 @@ public sealed partial class World
         for (int i = 0; i < _ruleCount; i++) _rules[i].Prepare();
     }
 
+    /// <summary>
+    /// Whether a pass over the tables of <paramref name="match"/> that destroys some of its rows visits the same other
+    /// rows whether each destroy is applied at its row or all of them after the pass: no rule with a link to follow
+    /// reaches one of its tables (<see cref="FindReaches"/>, kept in the match). <paramref name="counts"/>: the pass
+    /// reduces or emits, so a row that dies unseen is told from one that dies after its visit. O(rules that reach it).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool RulesSpare(QueryMatch match, bool counts)
+    {
+        foreach (ref readonly var reach in match.Reaches.AsSpan())
+            if ((counts || !reach.OnlyCounts) && reach.Table.AliveCount != 0 && reach.Rule is not { HasLinks: false }) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The tables of <paramref name="match"/> (of <paramref name="query"/>) in which a rule can take a row out of a pass
+    /// that destroys its rows. A rule changes only entities holding its link component, so links elsewhere (the gear of
+    /// the units a pass destroys) do not matter. <see cref="TargetPolicy.Destroy"/> ends the row, which matters to a pass
+    /// that counts, or where a retired row keeps its cleanup components; <see cref="TargetPolicy.Remove"/> takes the
+    /// component away, which matters to a query that names it, or where that frees a retired row. A rule no destroy has
+    /// applied yet is null: its policy and links are not known (its index is not built for a pass that may destroy
+    /// nothing), so it may do either. Computed again when a rule is set (<see cref="_rulesVersion"/>); a table that joins the
+    /// query makes a new match, and a rule not set by hand comes with the first table holding its component. Cold.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FindReaches(QueryMatch match, in QueryKey query)
+    {
+        var reaches = new System.Collections.Generic.List<RuleReach>();
+        if (_hierarchy) Reach(_childRule, ChildOfBit, in query);
+        for (int i = 0; i < _ruleCount; i++) Reach(_rules[i], _rules[i].Bit, in query);
+        for (int i = 0; i < _pendingRuleCount; i++)
+        {
+            int bit = _pendingRules[i];
+            if (!(bit < _setUp.Length && _setUp[bit])) Reach(null, bit, in query);
+        }
+
+        match.Reaches = reaches.ToArray();
+        match.RulesVersion = _rulesVersion;
+
+        void Reach(TargetRule rule, int bit, in QueryKey key)
+        {
+            if (rule is { Policy: TargetPolicy.Keep }) return;
+            bool unnamed = rule is { Policy: TargetPolicy.Destroy } || !key.Mentions(bit);
+            foreach (var table in match.Archetypes)
+            {
+                if (table.ColumnIndex(bit) < 0) continue;
+                bool onlyCounts = unnamed && !table.HasCleanup;
+                if (onlyCounts && rule is { Policy: TargetPolicy.Remove }) continue; // the row stays in the pass
+                reaches.Add(new RuleReach(rule, table, onlyCounts));
+            }
+        }
+    }
+
+    /// <summary>A rule that may take rows of <paramref name="Table"/> out of a pass (<paramref name="OnlyCounts"/>: seen only by one that counts).</summary>
+    internal readonly record struct RuleReach(TargetRule Rule, Archetype Table, bool OnlyCounts);
+
     /// <summary>Set the policy of <paramref name="index"/>'s links (Keep drops its rule). Cold.</summary>
     internal void SetRule<TIndex>(TIndex index, int bit, TargetPolicy policy, Func<TIndex, TargetRule> create) where TIndex : class
     {
         SetUp(bit); // the type's declared policy no longer applies to this world
+        _rulesVersion++;
         if (index is ValueIndex<ChildOf, EntityId> children)
         {
             _children = children;
@@ -225,6 +283,7 @@ public sealed partial class World
     {
         _childRule ??= new ComponentRule<ChildOf>(_children ??= Index<ChildOf, EntityId>());
         _childRule.Policy = policy;
+        _rulesVersion++;
         _childRule.Prepare();
     }
 
@@ -277,6 +336,12 @@ public sealed partial class World
         /// <summary>The index the rule follows (identifies the rule).</summary>
         public abstract object Index { get; }
 
+        /// <summary>The component whose value links.</summary>
+        public abstract int Bit { get; }
+
+        /// <summary>Whether anything links to any entity. O(1).</summary>
+        public abstract bool HasLinks { get; }
+
         /// <summary>Build the index if it is not (before the structural gate).</summary>
         public abstract void Prepare();
 
@@ -290,6 +355,10 @@ public sealed partial class World
     internal sealed class ComponentRule<T>(ValueIndex<T, EntityId> index) : TargetRule where T : struct, IComponent, IIndexed<EntityId>
     {
         public override object Index => index;
+
+        public override int Bit => ComponentType<T>.Bit;
+
+        public override bool HasLinks => index.KeyCount != 0;
 
         public override void Prepare() => index.Prepare();
 
@@ -310,6 +379,10 @@ public sealed partial class World
     internal sealed class RelationRule<T>(RelationIndex<T> index) : TargetRule where T : struct, IRelation
     {
         public override object Index => index;
+
+        public override int Bit => ComponentType<DynamicBuffer<T>>.Bit;
+
+        public override bool HasLinks => index.TargetCount != 0;
 
         public override void Prepare() => index.Prepare();
 
