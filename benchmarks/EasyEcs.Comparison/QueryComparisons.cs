@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 using EasyEcs;
@@ -230,10 +231,24 @@ public static class ScorchRules
     }
 }
 
-/// <summary>The hand-written vector loop of the conditional case (phase and damage interleaved, health on its own).</summary>
+/// <summary>
+/// The hand-written vector loop of the conditional case (phase and damage interleaved, health on its own), 512 bits wide
+/// where the hardware has them, as EasyEcs' generated loop is (emulated, <c>Vector512&lt;T&gt;</c> is far slower than
+/// <c>Vector&lt;T&gt;</c>, hence the test).
+/// </summary>
 public static class SimdScorch
 {
     public static int Run(Span<long> scorches, Span<float> bloods)
+    {
+        int burned = Vector512.IsHardwareAccelerated ? Run512(scorches, bloods, out int done) : RunVector(scorches, bloods, out done);
+        var rest = MemoryMarshal.Cast<long, FScorch>(scorches);
+        for (int i = done; i < bloods.Length; i++)
+            if (ScorchRules.Tick(ref rest[i].Phase, rest[i].Damage, ref bloods[i]))
+                burned++;
+        return burned;
+    }
+
+    private static int RunVector(Span<long> scorches, Span<float> bloods, out int done)
     {
         var three = new Vector<int>(3);
         var recovery = new Vector<float>(ScorchRules.Recovery);
@@ -258,12 +273,37 @@ public static class SimdScorch
             pairs[2 * v + 1] = Vector.ConditionalSelect(low, second, b);
         }
 
-        int total = Vector.Sum(burned);
-        var rest = MemoryMarshal.Cast<long, FScorch>(scorches);
-        for (int i = health.Length * Vector<float>.Count; i < bloods.Length; i++)
-            if (ScorchRules.Tick(ref rest[i].Phase, rest[i].Damage, ref bloods[i]))
-                total++;
-        return total;
+        done = health.Length * Vector<float>.Count;
+        return Vector.Sum(burned);
+    }
+
+    private static int Run512(Span<long> scorches, Span<float> bloods, out int done)
+    {
+        var three = Vector512.Create(3);
+        var recovery = Vector512.Create(ScorchRules.Recovery);
+        var full = Vector512.Create(ScorchRules.Full);
+        var low = Vector512.Create(0xFFFF_FFFFL);
+        var burned = Vector512<int>.Zero;
+        var pairs = MemoryMarshal.Cast<long, Vector512<long>>(scorches);
+        var health = MemoryMarshal.Cast<float, Vector512<float>>(bloods);
+        for (int v = 0; v < health.Length; v++)
+        {
+            var a = pairs[2 * v];
+            var b = pairs[2 * v + 1];
+            var phase = Vector512.Narrow(a, b) + Vector512<int>.One;
+            phase = Vector512.ConditionalSelect(Vector512.Equals(phase, three), Vector512<int>.Zero, phase);
+            var damage = Vector512.Narrow(a >>> 32, b >>> 32).AsSingle();
+            var burn = Vector512.Equals(phase, Vector512<int>.Zero);
+            burned -= burn;
+            var delta = Vector512.ConditionalSelect(burn.AsSingle(), -damage, recovery);
+            health[v] = Vector512.Min(Vector512.Max(health[v] + delta, Vector512<float>.Zero), full);
+            var (first, second) = Vector512.Widen(phase);
+            pairs[2 * v] = Vector512.ConditionalSelect(low, first, a);
+            pairs[2 * v + 1] = Vector512.ConditionalSelect(low, second, b);
+        }
+
+        done = health.Length * Vector512<float>.Count;
+        return Vector512.Sum(burned);
     }
 }
 
@@ -281,7 +321,7 @@ public struct DBlood { public float Value; }
 /// <list type="bullet">
 /// <item>EasyEcs: a plain <c>[ForEach]</c> method with a <c>ref Reduce&lt;T&gt;</c> total, written for one unit; the
 /// generator writes the vector loop (<c>SimdMode.Require</c> keeps it one).</item>
-/// <item>Friflo: a loop over the query's chunk spans, and the same tick written by hand with <c>Vector&lt;T&gt;</c> over
+/// <item>Friflo: a loop over the query's chunk spans, and the same tick written by hand with vectors over
 /// those spans (<c>Friflo_Simd</c>), to show what a user can reach by hand.</item>
 /// <item>Arch: a loop over the query's chunks (<c>GetChunkIterator</c>, <c>Unsafe.Add</c>).</item>
 /// <item>DefaultEcs: an entity set and the component pools' spans.</item>
