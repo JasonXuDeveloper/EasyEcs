@@ -35,8 +35,7 @@ samples/Interop/run.sh c          # 也可以是 rust、go、node；可同时给
 ## 系统 [#systems]
 
 四个[系统](/zh/docs/guide/basics/systems)各管一件事，每个 `[ForEach]` 方法都是一个
-[向量循环](/zh/docs/guide/performance/vector-loops)。统计死亡和销毁实体分成两个方法：合在一个方法里就只能逐行执行
-（[EECS055](/zh/docs/guide/help/analyzer#eecs055)）。
+[向量循环](/zh/docs/guide/performance/vector-loops)，包括既计数又销毁怪物的那两个。
 
 <include lang="csharp" meta='title="Systems.cs"'>../../../samples/Interop/Systems.cs</include>
 

@@ -470,10 +470,10 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       round (+1/16 byte a row: 49.60 -> 49.66 MB), BattleServer Tick 0.88-1.05, Census 0.97-1.04, Cleanup, Consume,
       DestroyLog 0.86-1.08, OrderedIndex Ordered 0.66-1.44 (its base spread 40 %), ParallelPass 0.84-1.17, Hierarchy
       Cascade 0.92-1.06, RemoveLinks 1.09 / 1.00 / 1.10 (its base spread 6.8 %), all 0 B.
-- [ ] **`docs-grids-red-black`** (docs pass; from research-voxel-pingpong): `guide/performance/grids.mdx` (+ zh)
+- [x] **`docs-grids-red-black`** (docs pass; from research-voxel-pingpong): `guide/performance/grids.mdx` (+ zh)
       still teaches red-black ordering by hand (`Red` / `Black` tags, two systems) and says plain Gauss-Seidel is not
-      parallel; `[GaussSeidel]` does it (colors from the keys, sweeps in place, sleeping tiles): rewrite the bullet
-      around it, the voxel server's scent as the example.
+      parallel; `[GaussSeidel]` does it (colors from the keys, sweeps in place, sleeping tiles): done, the page links
+      settling-steps.mdx, which teaches it.
 - [x] **`fix-generated-dead-lines`** (exemplar 2c; branch `fix-generated-dead-lines`, ready to merge): `IPairJob.Stamp` and
       `CutoffsSquared` are `static virtual` members with empty defaults (a ref struct job implements every instance member,
       CS9245), written only when the pass reads them (a ref component of the row; a cutoff per row); an element loop's
@@ -2091,7 +2091,7 @@ runs beside any lane once those two merged.
       EasyEcs.Native alone published with PublishAot + NativeLib=Shared, the four smoke programs over its library and
       the packed writer's bindings), all passing locally; CI runs the last two in native-aot. Unit tests 6,126 passed (1 skipped) on net10.0 and net11.0; Release build
       0 warnings. Docs to-dos and decision drafts: docs-todos.md "N5".
-- [ ] **N6. Docs to-dos** (WP6, for the docs pass): `guide/interop.mdx` + zh, `samples/Interop` (the cleaned-up
+- [x] **N6. Docs to-dos** (WP6, for the docs pass): `guide/interop.mdx` + zh, `samples/Interop` (the cleaned-up
       prototype), README, the public skill, decision records I1-I5 and the `interop.md` records list.
 
 ## Finish (strictly in order; nothing of a later step starts before the earlier one is done)
@@ -2154,15 +2154,15 @@ numbers are written once about the final code).
          hand-written twins and `IReduction` structs, on purpose.
       f. **Found missing from a-e on 2026-12-23** (owner, L56: nothing left out; L57: all of it in the newest forms, the
          benchmarks at full speed; findings and order in `docs/plans/designs/newest-forms.md`), before the docs pass:
-         - [ ] the small samples (HelloWorld, GameLoop, SaveLoad, MultiWorld, HotReload, Actors, Godot), the templates and
-           the demo read again against every form merged after 2026-11-16, their last pass; HelloWorld was in no item of b;
+         - [x] the small samples (HelloWorld, GameLoop, SaveLoad, MultiWorld, HotReload, Actors, Godot), the templates and
+           the demo read again against every form merged after 2026-11-16, their last pass; HelloWorld was in no item of b (results of f per file: newest-forms.md);
          - [x] the two headline worlds (`newest-headline`), with several structural changes per vector loop (D183):
            newest-forms.md has each method and the rounds. WorldSimulation 9-24 % faster, BattleServer 6-8 %, the same results;
-         - [ ] the feature classes of `benchmarks/EasyEcs.Benchmark` (c covers its worlds only) and
+         - [x] the feature classes of `benchmarks/EasyEcs.Benchmark` (c covers its worlds only) and
            `benchmarks/EasyEcs.Comparison`: generic calls where a generated member exists, `SimdMode.Off` and suppressed
            EECS ids each with its reason; a class that measures the generic call or the scalar form keeps it and says so;
-         - [ ] the `<code>` examples in the XML docs of `src` (they are the API reference's, en + zh);
-         - [ ] code in the site itself: `docs/app/routes/home.tsx`, `docs/src/components/demo`, `docs/src/lib`;
+         - [x] the `<code>` examples in the XML docs of `src` (they are the API reference's, en + zh);
+         - [x] code in the site itself: `docs/app/routes/home.tsx`, `docs/src/components/demo`, `docs/src/lib`;
          - [x] `samples/Interop`: merged 2026-12-25; C, Rust, Node and Go hosts print the same lines, CI runs each.
       g. **What is still slow** (owner, L60, 2026-12-24), before the bench sync:
          - [x] **records of several fields in vector loops** (`emit-records`, D182): one to four numbers of the lanes'
@@ -2190,11 +2190,9 @@ numbers are written once about the final code).
          - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
            caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
            and throws at the row that would. Bounds that differ per row still keep such a method scalar;
-         - [ ] **a method that destroys its entity and also reduces or emits** stays scalar (EECS055, `Kernel.Structural.cs`):
-           a destroy that takes a child with it skips the child's row, which a vector loop would still have counted. A
-           world whose relations destroy nothing with their target cannot do that: test it once before the pass, as
-           `Kernel.Code.InOrder` does for `Math.Clamp`, and run the method's own job otherwise. `samples/Interop` and
-           the kill counts of the samples split the method in two today;
+         - [x] **a method that destroys its entity and also reduces or emits** has its vector loop (D186): the pass asks
+           `World.DestroysAlone` whether a target rule can take another of its rows away and runs the method's own job
+           where one can. `samples/Interop` and `samples/VoxelServer` count and destroy in one method;
          - [x] **`SendFire` and `SendFireOut` of the battle server**: scalar because they count `bool` rows into an `int`, not
            for `Battle`'s `long`. Totals of any integer size now count rows from the mask (D185: 10-25x at 100,000 rows);
          - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
@@ -2264,8 +2262,8 @@ numbers are written once about the final code).
       - [x] **W8, W9** (help and comparison pages, docs-compare), **W10** (docs-shared), **W11** (docs-history), **W13**
             (docs-landing), merged 2026-12-25; then docs-rest: 113 of the 127 checkbox items of `docs-todos.md` settled, the
             API reference covers EasyEcs.Native, and the site search finds the page of all 114 expected queries.
-      - [ ] The 705 plain bullets of `docs-todos.md`, one by one (branches docs-bullets-a: lines 1-2456, docs-bullets-b: the
-            rest). docs-rest only scanned them.
+      - [x] The 705 plain bullets of `docs-todos.md`, one by one (branches docs-bullets-a: lines 1-2456, docs-bullets-b: the
+            rest): 700 checked (5 were inside a code fence); 92 added to the pages, 2 wrong statements put right.
       - [ ] Open checkbox items: the demo bundle (4), numbers (5, with 6), the owner's calls (2: A14 with the IForSpan rule;
             Emit lists reserved for a pass's peak), the final audit, `verify`, the release.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
@@ -2281,6 +2279,8 @@ numbers are written once about the final code).
             for pairs, grids and other languages; `bun run sync:readme` writes the README's numbers from `bench.json`
             (`bench.sh --sync` runs it, `bun run check` checks it). After 6: the headline "The fastest ECS" with the new
             counts (3 of 37 were slower), the owner's call.
+      - [x] **The home page's code** (owner, L64, L65; the numbers come with 6): the most impressive loop the generator writes in place of the movement loop,
+            real emitted code; the biggest lead ("44x", measured 2026-10-23 against Arch 2.1.0) measured again.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished

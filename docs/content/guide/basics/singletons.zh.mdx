@@ -238,6 +238,9 @@ public ref struct FindFrailest
 
 没有匹配的行时，单例组件里是中性值（`Health` 为 `int.MaxValue`），要检查。
 
+键是 4 字节、另外只有一个 `Entity` 或 `EntityId` 字段，并且按上面的写法写（`if (key < r.Value.Key) r.Value = ...`，`[MaxBy]` 用 `>`，
+分支里没有别的语句）时，它能得到向量循环。其他写法逐行运行（[EECS055](/zh/docs/guide/help/analyzer#eecs055) 会说明该怎么写）。
+
 ### 遍历产出记录：`Emit<T>` 和 `[Drain]` [#records]
 
 遍历常常产出事件：要应用的伤害、要发的消息。`Emit<T>` 参数追加一条记录。遍历结束时，记录按行的顺序追加到 `Emitted<T>` 单例组件

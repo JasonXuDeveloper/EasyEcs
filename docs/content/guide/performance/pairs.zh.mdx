@@ -231,6 +231,7 @@ public static class Repulsion
   无论几个线程，它都相同。
 - **写两侧**的方法，无论几个线程结果都相同，但**与串行结果并不逐位相同**：各对的处理顺序不同。整数和一致；`float` 和可能在最后几位
   不同；依赖对的顺序的规则（先合并者胜）可能作出不同决定。小表在单线程上按串行方式运行。
+- 带 `Mut<T>` 参数的方法不能并行：改用 `ref` 接收该组件，或去掉 `Parallel`。
 - 只单侧写邻居的方法不能并行（[EECS105](/zh/docs/guide/help/analyzer#eecs105)）：
 
 ```csharp doccheck=expect-EECS105

@@ -188,13 +188,14 @@ static void Move(ref Position p, in Velocity v) => p = new Position(p.X + v.X, p
 <Tab value="生成器写的">
 
 ```csharp doccheck=skip
-// MovementSystem 生成的 job 里的循环（节选）。LF 是硬件支持的向量类型。
-for (; i < end; i += LF.Count)
+// MovementSystem 的循环在 AVX-512 上运行时的样子（有删节，变量改了名）。
+// 其他处理器跑同样的循环，用的是 Vector256 或 Vector128。
+for (; i < end; i += Vector512<float>.Count)            // 16 个 float：8 个实体的 X 和 Y
 {
-    var __c1_0 = LF.Load(ref e1, i);    // positions
-    var __c2_0 = LF.Load(ref e2, i);    // velocities
-    __c1_0 = __c1_0 + __c2_0;
-    LF.Store(__c1_0, ref e1, i);
+    var position = Vector512.LoadUnsafe(ref positions, i);
+    var velocity = Vector512.LoadUnsafe(ref velocities, i);
+    position = position + velocity;
+    position.StoreUnsafe(ref positions, i);
 }
 ```
 

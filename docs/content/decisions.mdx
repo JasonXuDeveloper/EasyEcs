@@ -194,6 +194,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D183](#d183-several-changes) | Several structural changes in a vector loop |
 | [D184](#d184-x64-literal-masks) | x64 lane masks and permute tables are vectors of literals |
 | [D185](#d185-counts-of-any-size) | A total of any integer size counts rows |
+| [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -541,7 +542,9 @@ helper with nothing to run spins for 100 µs, then parks on an `AutoResetEvent`.
 runs: helpers stay while a run with them is a fifth faster than its items' summed thread time and not a quarter slower
 than a run alone, which is measured now and then while wide (the first after four runs, then 16 to 1,024 runs apart).
 Running alone, it probes with helpers on the same periods, and at once when runs alone turn 1.5x slower. A pass alone
-walks its chunks in place, so its results keep their bits. No allocation.
+walks its chunks in place, so its results keep their bits. No allocation. In the terms of other runtimes: the helpers
+busy-poll with a spin budget before they park, the claim cursor is padded to a cache line of its own, and a chunk is a
+morsel.
 
 **Why.**
 - **A pool thread that starts allocates.** The thread pool adds threads while its own stay busy and retires idle ones,
@@ -1820,6 +1823,10 @@ second write of `T` in the same pass.
   chunk loop of a float sum is one `vaddss` per row). A `ref struct` holding a `ref` field to the local, the first
   shape, pinned it in memory: a load and a store per row, a float sum chained through store forwarding and several
   times slower than the serial pass. A `Reduce<T>` not taken by `ref` would reduce into a copy, so it is EECS002.
+- **`[Accumulate]` keeps a total across passes:** the pass combines its result into the world's value instead of
+  replacing it. The hand-written total is a `ref` singleton every row writes, so the pass stays scalar and on one thread;
+  as a reduction it gets a vector loop and chunks for one more `Combine` per pass. A separate `Total<T>` parameter or a
+  second interface was not needed: only the end differs.
 
 **Considered.** Measured with `ReduceBenchmark` (BenchmarkDotNet, 1,000,000 rows, two runs each, 4 cores at a
 machine load of 10 to 30):
@@ -2309,7 +2316,9 @@ write, and each method's loop is listed:
 - **Wide components.** On AVX-512 (and, for heavy math, AVX2; table lookups on ARM64, [D146](#d146-wide-arm64)), a component the loop does not split (more than 4 lanes, fields of other types) gets
   a `Vector512` loop when the method uses only 4-byte lanes of it on word boundaries, the row is at most 16 words, and
   the permutes pay: the 16 rows of a vector are loaded as K whole vectors, a pruned tree of two-source permutes
-  (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back.
+  (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back. On
+  AVX-512 machines whose runtime leaves `Vector512` unaccelerated (Skylake-SP, Cascade Lake, Cooper Lake by default),
+  the 256-bit forms of components of two or four 4-byte fields use two-source permutes too.
   The job's tables are `static readonly` fields, and a `static readonly bool` checks the runtime layout (the size, and
   each used lane set through `with` and found in its word), so a layout the generator did not predict runs the method.
 - **An inspector.** `DescribeSchedule()` lists each method's loop (`SystemInfo.Loops`: "Move: vector (Vector512 or
@@ -2770,7 +2779,8 @@ public ref struct Poisoning
   component behind a `ref` field is stamped on every visited row, one behind a `Mut<T>` field only on the rows written
   through `Write()` or a `SetIfChanged` that changed it (as a `Mut<T>` parameter, D66). EECS053 follows writes through
   view members: a `ref` field of a tracked component that a method, or a view member, writes on some paths only is
-  reported, with `Mut<T>` as the fix.
+  reported, with `Mut<T>` as the fix. EECS025 reports a view's `ref` field that no code writes once for the
+  compilation, on the field: a report per method would ask for `in` while another method writes through that field.
 - **From an entity.** The generator writes `entity.AsFighter()` (throws when a component is missing, as `Get` does)
   and `entity.TryGetFighter(out Fighter fighter)`.
 - **What a view may hold.** EECS098 rejects a view that is not a ref struct, is generic, holds a value or a ref of a
@@ -3195,8 +3205,8 @@ public ref struct DyingSystem
   parameter or a filter.
 - **A branch the loop cannot express** (a call, `Console.WriteLine`) in a method that changes structure. Such a
   branch would run the method during the pass, which is frozen. *Fixable:* move the branch into a method of its own.
-- **A destroy together with an `Emit<T>` or a `Reduce<T>`.** A destroy cascades to children the pass has not reached
-  yet. *Fixable:* emit or reduce in a method over a tag.
+- **A destroy that may take another row of the pass with it** (a child of the destroyed entity). Decided per pass, not
+  per method ([D186](#d186-destroys-that-count)), so no diagnostic reports it.
 - **A unique key** (`Set` or `Enable`). One value would be claimed by every row. Inherent.
 - **`[Consume]`, a `Maybe<T>`, records of 1- or 2-byte lanes, a wide component, a `Lookup<T>`.** Every row must take
   the vector form to change the rows after the pass. Inherent.
@@ -3437,6 +3447,9 @@ whose results are the scalar method's, bit for bit:
   products, a reciprocal and a square root; a division by any other constant as a multiply by its reciprocal;
   `Log10`, `Tan`, `Sinh`, `Cosh` and `Tanh` of floats through .NET's vector `Log`, `Sin`, `Cos` and `Exp` in double
   precision (`LaneMath`). Without it each is reported with its fix: "set FloatMode = FloatMode.Fast".
+- **`LaneMath` has 128-bit forms too**, so a 16-byte cell row that divides or calls these keeps its 128-bit loop. With
+  AVX they widen the four lanes into one `Vector256` of doubles; without it (ARM64) they go through 64-bit integers,
+  which ARM64 converts natively.
 - **`Pow` of floats by any other exponent**, under `FloatMode.Fast`, is `Exp(y * Log(x))` in doubles, within 2 ulps;
   lanes with `x <= 0`, an infinite argument or NaN run the method.
 - **Math with no vector form** (`Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, hyperbolic functions of doubles, `Pow` by a
@@ -3500,7 +3513,10 @@ collection, which waits for a background one that is still running.
 - **From .NET 11 a `ManualResetEventSlim` waits on a `Lock` too**: a wake that found a helper inside its wait created
   that lock's event on the posting thread (120 B). The helpers park on an `AutoResetEvent` instead (on .NET 11, 2 of
   1.05M wakes allocated before, 0 of 2.8M after).
-- **The tests warm up first.** A steady-state check runs the step until it stops allocating, then measures.
+- **The tests warm up first.** A check of code run many times warms up through `Allocations.WarmUp`, which runs the
+  step until the JIT has settled (no method compiled for a while), then measures. A fixed number of passes raced the
+  tiering of the tests that ran before: an on-stack replacement inside the window allocates on the measuring thread.
+  Turning tiering off would test other code than users run.
 
 **Numbers.** BenchmarkDotNet, the base (`Lock`) and the spin gate interleaved on the same machine, all 0 B:
 - `ParallelForEachBenchmark.Tick` (100k, parallel), 8 rounds: 537 µs on the base, 531 µs with the gate (one base
@@ -3746,7 +3762,8 @@ constant guards. The same form also takes:
 - a range of layers, `in TLayers` of a component implementing `ITileLayers` (the rows outside get what the method
   computes on blank cells; EECS123 says when that cannot be proved);
 - a ground cell beside one layer of the tall tile under it, `Layer<TCell, TTile, TLayer>`, with the layer a type with
-  a static `Index`.
+  a static `Index`. The pass exchanges that layer's halo alone. Not chosen: `[Layer(3)]` on a `Cell` parameter, and
+  a `.Layer(n)` call.
 
 A row the walk can skip is filled with what the method computes on `Cell.Blank`, and is skipped only when every out
 cell and result is proved constant there. EECS103 reports a tile stencil written by hand.
@@ -3760,6 +3777,12 @@ constant term); a routine per width (still over 32 locals for Life); `[Layer(3)]
 (a type is read like a cell). Porting the VoxelServer water to a cell method did not ship: with a per-field fold it
 matched the layered hand-written form at best and ran 2.6 to 3.6 times its steady state, because the sampled cells are
 exchanged over every layer. The water stays a hand-written tile method.
+
+A tile's result keeps its lanes across the rows and folds once after them: a row of a voxel chunk is one vector, so
+starting and folding the accumulators per row cost more than the row. The layer range is a component, not an attribute or
+a callback: it differs per tile and comes from a summary of your own, which a system writes with the tools it has
+(`Lookup`, `Beside`), and the pass only reads two numbers. `ITileLayers` names layers, not the boxes that MPI subarrays
+and Halide bounds name.
 
 ## D134. EECS103: a batch method's hand-written vector loop is reported with the method for one row [#d134-eecs103]
 
@@ -4305,7 +4328,11 @@ symmetric form wins on sparse worlds and contacts and loses on dense crowds (abo
 the incremental lists; level when every row passes. 0 B.
 
 **Considered.** Atomics on the written neighbor (no defined order); a chunk per pair of tables (too few chunks);
-choosing chunks by the thread count (results would depend on it).
+choosing chunks by the thread count (results would depend on it). Writing other chunks' rows into a buffer per chunk,
+added in chunk order, instead of colors: it needs a method whose writes only add, was 1.18-1.25 times slower than the
+serial pass on one thread and gained within the noise on four (many more cores could change this). A vector loop for
+the symmetric form: summing a cluster's lanes into the neighbor cost more than the halved pairs saved (1.1-2.3 times
+slower).
 
 ## D155. Past the last-level cache, write-only columns and snapshot copies stream [#d155-streaming-stores]
 
@@ -4353,7 +4380,9 @@ commit written by hand (the value is the commit system and its copy going away, 
 threads (`TileHaloBenchmark`: a 27 % larger buffer, the ring copy scattered over neighbors' lines).
 
 **Considered.** A swap of two user buffers (two buffer types left to the user); copy-on-write lists; a filter built
-per pass for the changed test (it allocates past 255 component types, so it is built once per type).
+per pass for the changed test (it allocates past 255 component types, so it is built once per type). For a cell method,
+an attribute or a `ref` cell to mark the step: the `out` of the driving cell's own type already says the next value is
+written while the neighbors still read the old ones.
 
 ## D157. `[GaussSeidel]` relaxes a field in place, tiles color by color [#d157-gauss-seidel]
 
@@ -4469,7 +4498,9 @@ the next one (the same faults); tuning the GC (the application's choice).
 **Why.** Each was measured, or found to have no case in the two large examples. A fallback below one default chunk was
 refused too: the cost is learned per chunk, so heavy rows would never be split.
 
-**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x.
+**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x. In the same round a pass that only
+requires components stopped running the general row filter on each table (it tests their presence bits): plain passes
+about 5 % faster, parallel passes a further 11 %.
 
 ## D165. `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand [#d165-generated-members]
 
@@ -4517,6 +4548,12 @@ when the halo travels over a network; here it is a copy in memory that is a few 
 
 **Numbers** (two interleaved rounds, head / base): `TileNeighborBenchmark` search 0.23 and 0.36 at 1 and 4 threads;
 halo exchange 0.62-0.78, sparse passes 0.61-0.78, 9-point blur and Laplacian 0.85-0.93; 0 B.
+
+**Reading the halo in place.** A 2D cell method whose stencil is a cross (every shift along x on the cell's own row)
+reads the neighbors' buffers directly and shifts in registers the vectors that cross a row's ends; a box stencil, which
+shifts on 2r + 1 rows, copies the halo into the texture. Laplacian ran 0.94 to 0.98 of the copying form, the 9-point blur
+1.11 to 1.22 times slower, so box stencils copy. `[AggressiveInlining]` on the exchange's lookups was tried too and won
+nothing beyond the runs' spread: the cost of an exchange is the neighbors' memory, not the calls.
 
 ## D168. A query stamps the rows it visits; integer tuple keys are read element by element [#d168-query-stamps]
 
@@ -4613,7 +4650,8 @@ tombstone closed.
 
 **Decision.** The lists of an emitting pass's chunks belong to the world, all as long as the longest chunk needed; a list
 goes back to the pool that made it, wherever its records went, and `TrimExcess` lets them go. A world's `ReserveBuffers`
-is its own until it is disposed; `FillPool` stays the process's.
+is its own until it is disposed; `FillPool` stays the process's. `ReserveBuffers` is a call of its own, not part of
+`Reserve(prefab)`: lists of `MaxPooledLength` elements for every instance can take much memory, so the caller opts in.
 
 **Why.** Which list a chunk gets, and how many worlds on several threads hold at once, are up to the threads, so a pool
 per process with lists of their own lengths kept growing at times no warm-up could cover.
@@ -4712,7 +4750,8 @@ does not say what is missing.
 
 **Decision.** The scratch of a table's sort belongs to the world (one array per role, grown to a power of two, let go by
 `TrimExcess`); a cluster search's is per thread, since a batch method searches on its pass's threads. Neither rents from
-`ArrayPool<T>.Shared`.
+`ArrayPool<T>.Shared`. So does a `MaxRows` run that collects more than 64 ids: it takes the world's array of its
+nesting level.
 
 **Why.** Under high memory load the shared pool drops its arrays at every gen2 collection, so the next sort allocated in
 steady state (8 KB to 590 KB in allocation tests of loaded runs).
@@ -4855,3 +4894,55 @@ whatever its type.
 **Considered.**
 - **Any sum, widened to the total's size.** One vector of `bool` rows becomes four of `int`, each added on its own. A sum
   of values (`+= level.Value`) would need that; a count does not.
+
+## D186. A method that destroys its entity and counts it is a vector loop [#d186-destroys-that-count]
+
+**Decision.** A `[ForEach]` method that destroys its own entity and also reduces, keeps a running total or emits has a
+vector loop. A vector loop destroys the marked rows after the pass, so before each pass the generated code asks the world
+(`World.DestroysAlone`) whether a destroy could take another row of this pass with it. Where one could, the pass runs the
+method one row at a time.
+
+A target rule (`ChildOf`, an index or relation with `WhenTargetDestroyed`) changes only entities that hold its link
+component. So the answer is no when no table of the pass that has rows holds the link component of a rule with links left.
+What such a table means depends on the rule:
+- **Destroy** matters to a pass that counts or emits, and to any pass over a table with cleanup components: a retired row
+  keeps them, and a method that writes them would not have written that row.
+- **Remove** matters where the query names the link component, or where it frees a retired row.
+- **Keep** never matters.
+- **A rule no destroy has applied yet** counts as if it could do either: its index is not built, so its links are unknown.
+
+**Why.**
+- **The test is per pass because the links are data.** Weapons that are children of the units do not matter to a pass over
+  the units; a unit that is a child of a unit does.
+- **The tables a rule reaches are kept with the job's query** and found again when a rule or a policy is set or a new table
+  matches. A world without rules pays one test per pass, and a pass no rule reaches a few loads.
+- **The marked rows follow their links row by row.** The destroy after the pass used to free whole tables first and follow
+  the links afterwards, so the ids were freed in another order than the method's. Passes that only destroy also ask now:
+  those over cleanup components, or whose query names a link component, could differ from the method.
+- **Measured.** `DestroyLoopBenchmark`, .NET 10, AVX-512, 0 B, us for one method as a vector loop / the same method one row
+  at a time / two methods (one counts, one destroys). Vector loops ran twice, the method row by row three times. Each case
+  also creates the dead again and writes every row:
+
+| Rows, share that dies | No rule | Children elsewhere | Children in the pass (row by row) |
+| --- | --- | --- | --- |
+| 100, 1 % | 0.11 / 0.13 / 0.10-0.11 | 0.11 / 0.13 / 0.10-0.11 | 0.15 / 0.15-0.16 / 0.12-0.13 |
+| 100, 10 % | 0.33 / 0.45-0.48 / 0.30-0.35 | 0.37-0.47 / 0.45-0.48 / 0.39-0.45 | 0.52 / 0.50-0.51 / 0.38 |
+| 100, 50 % | 0.92-1.08 / 1.48-1.58 / 0.85-0.89 | 1.09-1.35 / 1.56-1.66 / 1.08-1.11 | 1.63-1.76 / 1.62-1.70 / 1.08-1.12 |
+| 100,000, 1 % | 85-88 / 156-161 / 93-94 | 93-96 / 158-162 / 97-104 | 150-161 / 157-160 / 90-98 |
+| 100,000, 10 % | 445-540 / 734-797 / 397-408 | 504-579 / 701-854 / 444-449 | 760-884 / 716-954 / 492-615 |
+| 100,000, 50 % | 1,775-2,189 / 3,437-3,690 / 1,393-1,539 | 1,642-2,211 / 3,639-4,102 / 1,571-1,908 | 3,310-3,704 / 3,463-3,784 / 1,732-1,846 |
+
+  One method takes 0.5 to 0.9 times as long (the means) as the same method row by row where no child is in the pass,
+  and as long as it where one is. Against two methods it is level: at 100,000 rows each process runs at one of two
+  speeds up to 1.6 times apart, so the order of the two changes from run to run (50 % dying, ten processes each,
+  twice: 2,118 / 1,709 us, then 1,608 / 1,596 us). A method that only destroys shows the same two speeds, so the
+  counting is not what costs. With children in the pass two methods stay faster: only the counted destroys go row by
+  row.
+
+**Considered.**
+- **One test for the whole world** (no rule at all). Any world with a hierarchy would lose the vector loop, also where
+  only weapons and effects are children.
+- **Looking the query up for each test.** It made a pass over 100 rows that only destroys up to 1.7 times slower in a
+  world with children. The kept answer removed that.
+- **Skipping the children after the pass** and taking them out of the count. The reduction has already added them, and a
+  reduction such as a minimum cannot be undone.

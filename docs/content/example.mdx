@@ -185,17 +185,17 @@ static void Die(Entity unit, in Health hp, Emit<Kill> kills)
 <Tab value="The generator writes">
 
 ```csharp doccheck=skip
-// The 512-bit loop of DeathSystem's generated job, trimmed: 16 units per step
+// The 512-bit loop of DeathSystem's generated job, trimmed and with readable names: 16 units per step
 for (nint last = rows - Vector512<int>.Count; i <= last; i += Vector512<int>.Count)
 {
-    Interleaved.Load2(ref e1, (nuint)i, out var __c1_0, out var __c1_1);   // health, max health of 16 units
-    var __alive2 = ~Vector512.GreaterThan<int>(__c1_0, Vector512.Create(0));   // the units not above 0
-    if (__alive2 != Vector512<int>.Zero)
+    Interleaved.Load2(ref units, i, out var health, out var maxHealth);   // the health of 16 units
+    var dead = ~Vector512.GreaterThan(health, Vector512<int>.Zero);       // those not above 0
+    if (dead != Vector512<int>.Zero)
     {
-        RecordLanes.Ids(in entities, (int)i, out var __i3, out var __i4);
-        Emit<Kill>.AddLanes(ref e2, 2, __i3, __i4, default, default, __alive2);   // a Kill per dead unit
+        RecordLanes.Ids(entities, i, out var ids, out var versions);
+        kills.AddLanes(ids, versions, dead);                              // a Kill per dead unit
     }
-    d0.Mark(in entities, (int)i, Lanes.Ballot(__alive2));   // Dead is set on these when the pass ends
+    deadTag.Mark(entities, i, dead);                                      // Dead is set on these when the pass ends
 }
 ```
 

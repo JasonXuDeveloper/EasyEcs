@@ -621,7 +621,7 @@ world.AddSystem<WanderSystem>();
 
 - `world.ParallelFor(count, ref job)` 对下标 0 到 count - 1 运行 `IForRange` job，`Execute(start, end)`。
 - `world.ParallelFor(ref buffer, ref job)` 对一个 `DynamicBuffer<T>`（`Emitted<T>` 的 `Items`、单例的缓冲）的元素运行 `IForSpan<T>` job，
-  `Execute(start, items)`，每块的元素是一个可写的 span。
+  `Execute(start, items)`，每块的元素是一个可写的 span。`Emitted<T>` 里尚未拼成一个列表的记录，一块可能调用多次 `Execute`：要知道位置请用 `start`，不要数调用次数。
 
 ```csharp
 // 十次命中里翻倍一次：每块只写自己的记录。

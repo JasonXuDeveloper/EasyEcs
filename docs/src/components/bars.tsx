@@ -13,17 +13,25 @@ export interface Bar {
   name: string;
   ns: number;
   ours?: boolean;
+  /** How many times EasyEcs' time it takes ("55×"), in a column of its own */
+  vs?: string;
 }
 
 export function Bars({ rows }: { rows: Bar[] }) {
   const ref = useRevealAttribute<HTMLUListElement>();
   const max = Math.max(...rows.map((r) => r.ns));
+  const compared = rows.some((r) => r.vs);
   return (
     <ul ref={ref} className="flex flex-col gap-1.5">
       {rows.map((r, i) => (
         <li
           key={r.name}
-          className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-xs"
+          className={cn(
+            'grid items-center gap-3 text-xs',
+            compared
+              ? 'grid-cols-[5.5rem_minmax(0,1fr)_4.5rem_3rem]'
+              : 'grid-cols-[5.5rem_minmax(0,1fr)_4.5rem]',
+          )}
         >
           <span
             className={cn(
@@ -53,6 +61,9 @@ export function Bars({ rows }: { rows: Bar[] }) {
           >
             {formatTime(r.ns)}
           </span>
+          {compared && (
+            <span className="text-right font-medium tabular-nums">{r.vs}</span>
+          )}
         </li>
       ))}
     </ul>

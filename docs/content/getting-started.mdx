@@ -199,13 +199,14 @@ static void Move(ref Position p, in Velocity v) => p = new Position(p.X + v.X, p
 <Tab value="The generator writes">
 
 ```csharp doccheck=skip
-// The loop of MovementSystem's generated job, trimmed. LF is the vector type the hardware has.
-for (; i < end; i += LF.Count)
+// MovementSystem's loop as it runs with AVX-512, trimmed and with readable names.
+// Other processors run the same loop over Vector256 or Vector128.
+for (; i < end; i += Vector512<float>.Count)            // 16 floats: the X and Y of 8 entities
 {
-    var __c1_0 = LF.Load(ref e1, i);    // positions
-    var __c2_0 = LF.Load(ref e2, i);    // velocities
-    __c1_0 = __c1_0 + __c2_0;
-    LF.Store(__c1_0, ref e1, i);
+    var position = Vector512.LoadUnsafe(ref positions, i);
+    var velocity = Vector512.LoadUnsafe(ref velocities, i);
+    position = position + velocity;
+    position.StoreUnsafe(ref positions, i);
 }
 ```
 
