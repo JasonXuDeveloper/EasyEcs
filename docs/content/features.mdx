@@ -756,8 +756,8 @@ the pass ends, the lists join singleton `Emitted<T>` in row order (Unity's `Nati
 - **Use it for:** what a parallel pass produces for other entities or for the network: damage to apply, events to
   send.
 - **Skip it for:** a result per row (a component of the row) or one total (a [reduction](#reductions)).
-- **Cost:** an append into the chunk's pooled list per record, one copy of each list when the pass ends; 0 bytes in
-  steady state. [EECS089](/en/docs/guide/help/analyzer#eecs089) reports a list filled by hand,
+- **Cost:** an append into the chunk's pooled list per record, and each list handed over, not copied, when the
+  pass ends; 0 bytes in steady state. [EECS089](/en/docs/guide/help/analyzer#eecs089) reports a list filled by hand,
   [EECS070](/en/docs/guide/help/analyzer#eecs070) a pass that reads its own records.
 - **Guide:** [`Emit<T>` and `[Drain]`](/en/docs/guide/basics/singletons#records), [Threading](/en/docs/guide/performance/threading#emit)
 
