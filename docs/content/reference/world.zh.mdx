@@ -403,7 +403,7 @@ public int DestroyEntities(params ReadOnlySpan<EntityId> entities);
 
 销毁 `entities` 里的实体（失效的 id 和重复的 id 会跳过；带有清理组件的实体会像 [`Entity.Destroy`](/zh/docs/reference/entity#destroy) 那样被退休），返回销毁了多少个。整个列表只过一次结构闸门、只处理一次级联：id 列表用 `CollectionsMarshal.AsSpan(list)` 传入，不复制。按过滤条件销毁用 `DestroyAll`。O(实体数)。只能在所有者线程调用。
 
-**复杂度**（[API 表](/zh/docs/api)）：O(ids × c)
+**复杂度**（[API 表](/zh/docs/api)）：O(id 数 × c)
 
 ### `DestroyedSince` [#destroyedsince]
 
@@ -1330,7 +1330,7 @@ public void ReserveBuffers(Prefab prefab, int count);
 
 给 `prefab` 的实例持有的 [`DynamicBuffer`](/zh/docs/reference/dynamicbuffer) 列表补池，接下来 `count` 个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（[`DynamicBuffer.FillPool`](/zh/docs/reference/dynamicbuffer#fillpool)）每个实例、每个带这个缓冲的成员都有一个列表；Jacobi 推进的瓦片，它的格子要两个（`ref Tile` 参数，或推进自己瓦片的格子方法，没有 `[GaussSeidel]`：推进的第二个缓冲也是一个格子列表）。列表有 [`DynamicBuffer.MaxPooledLength`](/zh/docs/reference/dynamicbuffer#maxpooledlength) 个元素（先把它设成缓冲会达到的长度），所以一个一直很短的缓冲配上很大的数量，只是白占内存。同一个 World 里不累加：带同一种缓冲的预制体共用它的池，这里只补到它们数量中较大的那个。池属于整个进程，但每个 World 的预留是它自己的：加在其他 World 的预留之外，直到这个 World 释放。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。快照持有它捕获到的列表，捕获之后被写的行会取超出预留数量的副本：保留快照的 World 要在捕获之后再预留一次。
 
-**复杂度**（[API 表](/zh/docs/api)）：O(c + 行数)，外加一次性 O(lists) 次分配
+**复杂度**（[API 表](/zh/docs/api)）：O(c + 行数)，外加一次性 O(列表数) 次分配
 
 ### `Restore` [#restore]
 
