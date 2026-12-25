@@ -121,6 +121,8 @@ flowchart LR
   的临时空间）都是 [mimalloc](https://github.com/microsoft/mimalloc) 上按 64 字节对齐的块，包里带着六个运行时的库，分配和扩容它们
   不会触发垃圾回收。含引用类型的列和值索引的 id 列表仍在 GC 堆上；库加载不了时用固定对象堆
   （[D170](/zh/docs/decisions#d170-mimalloc)、[D171](/zh/docs/decisions#d171-mimalloc-aot-wasm)）。
+- **释放 World 时释放它的内存块。** 从未释放的 World 由终结器释放。
+  [`DescribeTables`](/zh/docs/guide/production/diagnostics#tables) 报告每张表占的字节数。
 - **被替换的块延后释放**，等没有遍历在运行时才释放，因为遍历可能还持有块里的地址。`TrimExcess` 放掉的内存要等下一次更新或下一次 trim。
 - **大页（Linux）。** 大小事先确定的大列或记录数组（预留、初始容量、快照副本）在透明大页不是 `never` 时放到 2 MiB 页上；翻倍扩容的
   各步仍用 4 KiB 页（[D123](/zh/docs/decisions#d123-huge-pages)）。
