@@ -3753,7 +3753,8 @@ constant guards. The same form also takes:
 - a range of layers, `in TLayers` of a component implementing `ITileLayers` (the rows outside get what the method
   computes on blank cells; EECS123 says when that cannot be proved);
 - a ground cell beside one layer of the tall tile under it, `Layer<TCell, TTile, TLayer>`, with the layer a type with
-  a static `Index`.
+  a static `Index`. The pass exchanges that layer's halo alone. Not chosen: `[Layer(3)]` on a `Cell` parameter, and
+  a `.Layer(n)` call.
 
 A row the walk can skip is filled with what the method computes on `Cell.Blank`, and is skipped only when every out
 cell and result is proved constant there. EECS103 reports a tile stencil written by hand.
