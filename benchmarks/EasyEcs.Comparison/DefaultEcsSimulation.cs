@@ -23,7 +23,9 @@ public struct Player { public long AccountId; }
 public struct Npc { public int TemplateId; }
 public struct Projectile { public int OwnerId; }
 public struct Stunned { public int Ticks; }
-public struct Dead;
+// A field, never read: every entity having an empty component shares one value of it, and removing it from the entity
+// the value is recorded under scans the world's entities for another.
+public struct Dead { public byte Unused; }
 
 public sealed class DefaultEcsSimulation : ISimulation
 {
@@ -178,7 +180,7 @@ public sealed class DeathSystem(World world) : AEntitySetSystem<Counters>(world,
         foreach (ref readonly var e in entities)
         {
             if (healths[e].Value > 0) continue;
-            e.Set<Dead>();
+            e.Set(new Dead());
             c.Deaths++;
             if (e.Has<Npc>()) c.NpcKills++;
         }
