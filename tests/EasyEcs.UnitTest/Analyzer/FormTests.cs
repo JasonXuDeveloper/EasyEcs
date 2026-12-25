@@ -228,7 +228,7 @@ public class FormTests
     {
         // The description's call is the one readers write (EmitTests): the records are the singleton's Items.
         string description = EasyEcs.Generator.EasyEcsAnalyzer.HandWrittenEmit.Description.ToString();
-        Assert.That(description, Does.Contain("world.GetSingleton<Emitted<T>>().Items"));
+        Assert.That(description, Does.Contain("world.GetOrAddSingleton<Emitted<T>>().Items"));
         using var world = new World();
         world.AddSingleton<Emitted<int>>();
         Assert.That(world.GetSingleton<Emitted<int>>().Items.Count, Is.Zero);

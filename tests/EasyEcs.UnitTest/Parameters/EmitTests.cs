@@ -786,7 +786,7 @@ public class EmitTests
         Assert.That(found, Is.EqualTo(new[] { "[ForEach] method 'Pull' emits Shot records, but no code clears Emitted<Shot>: each update adds its "
             + "records to all the earlier ones, so a reader applies them again and the list grows; handle "
             + "them in a [Drain] method (in Shot first), which clears them, or, in a system that reads them as one span, "
-            + "clear world.GetSingleton<Emitted<Shot>>().Items once applied" })); // once per record type
+            + "clear world.GetOrAddSingleton<Emitted<Shot>>().Items once applied" })); // once per record type
     }
 
     [TestCase("ref var shots = ref world.GetSingleton<Emitted<Shot>>().Items; shots.Clear();")]          // through a ref local
