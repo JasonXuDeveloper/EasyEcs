@@ -1190,11 +1190,11 @@ public ref struct CorpseSystem
 
 **Entities created one by one in a counted loop.** Warning. Code fix: the bulk call, or a reservation before the loop.
 
-Created one by one, a table and the entity storage grow by doubling, and in a world that has never held them the
-discarded arrays can set off a full garbage collection ([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)).
+Created one by one, a table and the entity storage grow by doubling, and every step copies the rows that are
+there ([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)).
 `CreateEntities` and `Instantiate(prefab, …)` create them in one pass; `Reserve` reserves room when each
 entity gets values of its own. The rule leaves out loops of a constant count under 4,096, or over an array created
-with one (no array reaches the large object heap), loops after a reservation, loops that create only under a branch or
+with one (they double only a few times), loops after a reservation, loops that create only under a branch or
 in an inner loop, and loops in a system (a running world reuses its rows). `Instantiate(prefab)` and
 `Instantiate(prefab, in c1..cn)` with the same values in such a loop are reported too; the fix is the batch form,
 `Instantiate(prefab, entities, in c1..cn)`. When the creation is all a loop from zero does and nothing reads its handles, the fix is the count form, which needs no array: `world.Instantiate(prefab, count)` or
@@ -3252,7 +3252,7 @@ public record struct Tally(int Kills) : ISingletonComponent;
 An [`Emit<T>`](/en/docs/reference/emit) parameter adds the records of each pass to the singleton `Emitted<T>`, and
 the pass never clears it: the system that applies the records does. When nothing does, every later update applies the old
 records again, and the list grows without limit. Clear it with `Items.Clear()` after applying, remove only the ones you
-consumed, or use a [`[Drain]` method](/en/docs/guide/performance/threading#reductions), which clears for you. The rule is
+consumed, or use a [`[Drain]` method](/en/docs/guide/performance/threading#emit), which clears for you. The rule is
 reported at the end of the compilation, for a record type the compilation declares.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS092
@@ -3853,7 +3853,7 @@ public ref struct Book
 **The records of `Emitted<T>` walked and cleared by hand.** Warning or suggestion (Info), depending on the code. Code fix: writes the `[Drain]` method, when the walk is a whole `OnUpdate`.
 
 Getting `Emitted<T>`'s list, looping over it and clearing it handles each record once, in order. A
-[`[Drain]` method](/en/docs/guide/performance/threading#reductions) does that and you write only the loop's body. It is a
+[`[Drain]` method](/en/docs/guide/performance/threading#emit) does that and you write only the loop's body. It is a
 warning when the body uses only the record, singletons taken by `ref` and the `World`, and the fix is offered for a
 `foreach` that makes up a system's `OnUpdate`. When the body needs more (a local or parameter of the method around it, the
 instance, or it leaves the loop early), it is a suggestion and stays as written.
@@ -4831,6 +4831,9 @@ into a static class or a generic system), and no `[ForEach]` method that reads t
 `[WithAny<T>]` with one type (or `.WithAny<T>()`) is a second form from 4.7: the compiler reports CS0305, and the fix
 merges every single-type `WithAny` of the same declaration or filter chain into one `WithAny<T1, T2, ...>` (a lone one
 becomes `With<T>`).
+
+`World.ParallelChunkRows` is `World.MaxChunkSize` now: the compiler reports CS0117 on the old name, and the fix writes the
+new one ([migration guide](/en/docs/migration#v4-8-max-chunk-size)).
 
 ## Unused-member warnings [#never-used]
 
