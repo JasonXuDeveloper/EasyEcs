@@ -107,13 +107,13 @@ actor 类型各配一个分组）。见[系统](/zh/docs/guide/basics/systems#sy
 ## 阶段（Stage） [#stage]
 
 一串相邻、彼此没有顺序约束、[读写](#access-set)也不冲突的系统。打开 `WorldOptions.ParallelSystems` 后，同一阶段的系统同时执行；
-不打开时，每个系统各自是一个阶段。见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)。
+不打开时，每个系统各自是一个阶段。Bevy 把阶段之间的点叫 sync point。见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)。
 
 ## 访问集（Access set） [#access-set]
 
 一个系统读什么、写什么，由生成器根据 `[ForEach]` 参数得出：`ref` 的组件或单例算写，`in` 的算读，`Mut<T>` 参数算写 `T`，
 `[Changed<T>]`、`[Removed<T>]` 算读 `T`。一个写了另一个读或写的东西，两个系统就冲突。能碰到整个 World 的系统（带 `Entity` 或 `World` 参数、
-有 `OnUpdate` 方法、有 `[Consume]` 方法）独占运行。只有互不冲突的系统才会进同一个[阶段](#stage)。见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)。
+有 `OnUpdate` 方法、有 `[Consume]` 方法）独占运行。只有互不冲突的系统才会进同一个[阶段](#stage)。相当于 Bevy 的 `Access`。见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)。
 
 ## 执行器（Runner） [#runner]
 
@@ -134,6 +134,14 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 就是 OpenMP 的 `reduction`、MPI 的 `Allreduce`。
 见[归约](/zh/docs/guide/performance/threading#reductions)。
 
+## 保留的行（`[MinBy]`、`[MaxBy]`） [#kept-row]
+
+保留键最小或最大那一行的整个值（而不只是键）的归约：在归约结构体的键字段上标 `[MinBy]` 或 `[MaxBy]`。键相同时保留靠前的行，
+所以线程数不影响结果。就是 MPI 的 `MINLOC` 和 `MAXLOC`。见[保留的行](/zh/docs/guide/basics/singletons#kept-row)。
+
+## 累计值（`[Accumulate]`） [#accumulate]
+
+持续增长的归约单例：每次遍历把结果合并进 World 里的值，而不是替换它。见[跨更新累计](/zh/docs/guide/basics/singletons#accumulate)。
 ## 临时空间（Scratch） [#scratch]
 
 `[ForEach]` 方法在运行它的线程上的工作内存：`Scratch<T>` 参数每个方法、每个线程持有一个 `T`，在行、遍历和 World 之间保留，从不重置，
@@ -156,19 +164,145 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 瓦片和光环（Tile、Halo） [#tile]
 
-瓦片是把网格切成一箱箱格子后的一个实体：一个实现 `ITile<TKey>` 的组件（形状和键），加上格子的 `DynamicBuffer<TCell>`。光环是围着它、
+瓦片是把网格切成一箱箱格子后的一个实体：一个用 `[Tile]` 声明（或实现 `ITile<TKey>`：形状和键）的组件，加上格子的 `DynamicBuffer<TCell>`。光环是围着它、
 宽 `Halo` 个格子的一圈，`Tile<TCell, TTile>.ExchangeHalo()` 从邻居朝向它的边拷进来（MPI 的幽灵格子、CUDA 瓦片的 apron）。见[网格瓦片](/zh/docs/guide/performance/grids)。
 
+## 格子方法（Cell method） [#cell-method]
+
+带 `Cell<TCell, TTile>` 参数的 `[ForEach]` 方法：计算[网格瓦片](#tile)的一个格子，邻居读作 `c[dx, dy, dz]`，结果用 `out` 写出。
+生成器写出遍历格子的循环、光环和向量形式。见[格子方法](/zh/docs/guide/performance/grids#cell-method)。
+
+## 模板（Stencil） [#stencil]
+
+用周围格子计算一个格子的规则，比如和四个邻居求平均的热扩散。CUDA 和图像处理的术语。见[网格瓦片](/zh/docs/guide/performance/grids)。
+
+## 着色器（网格） [#shader]
+
+接收一个 `Tile`、用游标遍历它各行的 `[ForEach]` 方法，就像 GPU 着色器遍历纹理：向量运算由你写，瓦片和它的光环由遍历提供。
+这里的纹理是瓦片格子和光环的一份拷贝。见[自己遍历瓦片](/zh/docs/guide/performance/grids#shader)。
+
+## 层和瓦片的层范围（Layer） [#layer]
+
+`Height` 大于 1 的瓦片有多层（y）。实现 `ITileLayers`（`From`、`To`）的组件把遍历限定在有活要干的层。
+`Layer<TCell, TTile, TLayer>` 从扁平的 `Ground<TTile>` 格子下面读其中一层。见[高瓦片](/zh/docs/guide/performance/grids#layers)。
+
+## 推进（雅可比） [#step]
+
+网格的一个时间步：每个格子读上一步的值，新值写进第二个缓冲，然后两个缓冲交换位置（乒乓缓冲）。用 `out` 写格子自己的类型，
+或者取 `ref Tile`。见[收敛与推进](/zh/docs/guide/performance/settling-steps)。
+
+## 扫描与收敛（高斯-赛德尔） [#sweep]
+
+`[GaussSeidel]` 原地写瓦片，所以每一行读到的是已经写过的行。把瓦片这样走一遍叫一次扫描；它反复扫描直到什么都不再变化，
+瓦片就收敛了。只关心最终值时，它需要的更新次数远少于[推进](#step)。见[`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)。
+
+## 红黑与多色（Multicolor） [#multicolor]
+
+相邻的瓦片不能同时扫描，所以按位置给它们上色：只跨面读的规则用两色（红黑），读角的用四色，27 点的用八色。
+同一颜色的瓦片并行，结果与线程数无关。见[`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)。
+
+## 计数到无穷（Count to infinity） [#count-to-infinity]
+
+源消失后，从旧值原地松弛的场会留着过期的值，每次扫描只减弱一步。这个名字来自距离向量路由。`tile.ColdStart(value)`
+改为让瓦片从一个新值开始收敛。见[`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)。
+
+## 快速扫描法（Fast sweeping） [#fast-sweeping]
+
+交替方向扫描各行，让距离两次扫描就能双向穿过瓦片（Zhao，2005）。用 `tile.Sweep` 决定方向。
+见[`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)。
+
+## 列遍历（Column walk） [#column-walk]
+
+一次一个向量地走过一行里的各个 x 位置：`tile.At(row).Columns(step)`。这里的“列”指瓦片里格子的 x 位置，不是表的列。
+见[自己遍历瓦片](/zh/docs/guide/performance/grids#shader)。
+
+## 边界条件（Border condition） [#boundary]
+
+瓦片没有邻居的地方光环里放什么（`TileBoundary`）：`Border` 是固定值（Dirichlet 条件），`Clamp` 是边上的格子（零梯度），
+`Mirror` 是镜像的格子（Neumann 条件）。见[网格瓦片](/zh/docs/guide/performance/grids#halo)。
+
+## 光环交换和幽灵格子（Halo exchange、Ghost cells） [#halo-exchange]
+
+在规则读取之前，把相邻瓦片的边界格子拷进光环：`tile.ExchangeHalo()`。MPI 代码把拷过来的格子叫幽灵格子。
+见[邻居与光环](/zh/docs/guide/performance/grids#halo)。
+
+## 幽灵行（Ghost row） [#ghost-row]
+
+另一个 World 里实体的副本，只用来读：分割地图的邻区边界，或者一个客户端看到的区域。由 `world.CopyEntities<TTag>` 生成。
+见[迁移与卸载](/zh/docs/guide/saves/migration-and-unload)。
+
+## 直接映射窗口（Direct-mapped window） [#direct-mapped]
+
+唯一键映射上去的有界槽数组，比如网格位置标 `[UniqueKey(SlotsPerAxis = 64)]`：这个大小的窗口里的键落在不同的槽上，
+查找只读一个元素。CPU 缓存的术语。见[直接映射的键](/zh/docs/guide/data/indexes-and-relations#direct-index)。
+
+## 邻居对方法（Pair method） [#pair-method]
+
+带 `[Neighbor]` 参数的 `[ForEach]` 方法：一个实体和一个邻居要做什么。它对[截断半径](#cutoff)内的每一对运行一次。
+见[邻居对](/zh/docs/guide/performance/pairs)。
+
+## 邻居、截断半径和邻居列表（Cutoff、Neighbor list） [#cutoff]
+
+邻居是成对中的另一个实体。截断半径是方法的第一个判断把一对挡掉的距离，生成器据此知道要搜多远。邻居列表是遍历保留并复用的附近行列表
+（这两个词来自分子动力学代码）。见[截断判断](/zh/docs/guide/performance/pairs#cutoff)。
+
+## 有序表（Ordered table） [#ordered-table]
+
+行按某个键排序、按一定[节奏](#cadence)重新排序的[表](#table-column-row)，键相近的行在内存里也相邻。邻居对方法会给自己的表排序，
+`[OrderBy]` 选择顺序。见[选择顺序](/zh/docs/guide/performance/pairs#order-by)。
+
+## 簇、包围盒和余量（Cluster、Box、Margin） [#cluster]
+
+有序表切成每 8 行一簇（ARM64 上 4 行），每簇一个围住它各点的包围盒。搜索跳过包围盒太远的簇。余量把每个包围盒加宽，
+行在下次排序前移动这么远也不会出盒。见[自己搜索簇](/zh/docs/guide/performance/pairs#search-clusters)。
+
+## Morton 码和 Hilbert 码 [#space-curve]
+
+让空间上相邻的位置在顺序上也相邻的数：Morton 码（Z 序）把格子坐标的位交错起来，Hilbert 码还没有长跳跃。
+`RowKeys.Morton` 和 `RowKeys.Hilbert` 计算它们。见[选择顺序](/zh/docs/guide/performance/pairs#order-by)。
 ## 向量循环（Vector loop） [#vector-loop]
 
 生成器为组件有 1 到 4 个同样大小数值的逐行 `[ForEach]` 方法写出的 SIMD 循环（CPU 支持 AVX-512 时用 `Vector512`，之后用 `Vector<T>`）：一条指令按向量能装下的行数计算方法体，分支变成掩码，
-剩下的行调用方法本身。方法没有得到向量循环时，EECS055 说明原因。见[向量循环](/zh/docs/guide/performance/vector-loops)。
+剩下的行调用方法本身。方法没有得到向量循环时，EECS055 说明原因。Unity 的 Burst 和 ISPC 同样从标量代码生成向量代码。见[向量循环](/zh/docs/guide/performance/vector-loops)。
 
+## 通道和掩码（Lane、Mask） [#lane]
+
+通道是向量寄存器里的一个元素：AVX2 寄存器装 8 个 `float` 就是 8 个通道，向量循环让每一行占一个通道。条件变成掩码，
+每个通道一个位或一个全 1 元素，两个分支都算，再按掩码挑选。投票（CUDA 的 `__ballot_sync`）把各通道的条件收集成一个整数。
+见[高性能服务端模式](/zh/docs/guide/performance/high-performance)。
+
+## 聚集（Gather） [#gather]
+
+从不相邻的地址各读一个值装进各个通道，向量循环经 `Lookup<T>` 读其他实体时就这么做。它比从一列里连续读取贵。
+见[向量循环](/zh/docs/guide/performance/vector-loops)。
+
+## 流压缩（Stream compaction） [#stream-compaction]
+
+把条件选中的元素紧挨着写出，中间不留空：`Lanes.Compact` 对一个掩码这么做，`Emit<T>` 对发出记录的行这么做。GPU 的术语。
+见[高性能服务端模式](/zh/docs/guide/performance/high-performance)。
+
+## 预取（Prefetch） [#prefetch]
+
+在代码读内存之前先让 CPU 把它搬进缓存，读的时候就不用等。当下一批地址能提前知道、又不连续时有用。见[架构](/zh/docs/architecture)。
 ## 分帧（Slice） [#slice]
 
 `[ForEach(Slices = N)]` 方法一次运行访问的那部分行：每张匹配表约 1/N 的行，按 64 行的位字切分，取系统运行次数的第 `RunCount % N` 片。
-每 N 次运行，每行恰好访问一次。见[系统](/zh/docs/guide/basics/systems#slices)。
+每 N 次运行，每行恰好访问一次：就是分时处理。见[系统](/zh/docs/guide/basics/systems#slices)。
 
+## 预算（`MaxRows`） [#budget]
+
+一个方法每次更新最多运行的行数：`[ForEach(MaxRows = 8)]` 处理前 8 个匹配的行，其余的等下一次。用于一次做完所有行代价太高的工作，
+比如加载区域数据。游戏引擎叫它分时处理（time-slicing）。见[行预算](/zh/docs/guide/basics/systems#max-rows)。
+
+## 节奏（Cadence） [#cadence]
+
+某件事多久运行一次：每次更新，或每 N 次。`[UpdateInterval(N)]` 设定系统的节奏，[系统分组](#system-group)按自己的节奏更新，
+[有序表](#ordered-table)每 `Interval` 次更新排一次序。
+
+## 融合（Fusion） [#fusion]
+
+相邻的几个 `[ForEach]` 方法遍历同样的行时合成一次遍历：每一行只加载进缓存一次，按顺序运行这些方法。当结果和分开遍历相同时，
+生成器就这么做（`FusionMode`）。数组语言和 GPU 编译器叫它循环融合。见[融合](/zh/docs/guide/basics/systems#fusion)。
 ## 调度（Schedule） [#schedule]
 
 World 执行系统的顺序：每个[分组](#system-group)的[阶段](#stage)，以及各阶段里的系统。`world.DescribeSchedule()` 返回它，
@@ -181,6 +315,7 @@ World 执行系统的顺序：每个[分组](#system-group)的[阶段](#stage)�
 实现 `IForEach<T…>`、`IForEachEntity<T…>` 或 `IForEachBatch<T…>` 的结构体，行循环调用它的 `Execute` 方法。JIT 会把它内联，
 所以每个实体既没有委托调用，也没有虚调用。生成器为每个 `[ForEach]` 方法写一个。`entity.Run<T…, TJob>(ref job)` 在单个实体上跑一个
 `IForEachEntity` job。job 的 `static int WriteMask` 指明它写哪些组件；实现 `INoStructuralChanges` 表示保证不做结构变更。
+近似于 Unity 的 `IJobEntity` 和 `IJobChunk`。
 见[查询与过滤](/zh/docs/guide/basics/queries#foreach-a-struct-job)。
 
 ## 入口方法（Entry point） [#entry-point]
@@ -189,6 +324,15 @@ World 执行系统的顺序：每个[分组](#system-group)的[阶段](#stage)�
 `Reports.SumHealth(world, ref total)` 在一个 World 上跑这一遍，`Requests.TakeHit(unit, damage)` 在单个实体上运行方法，返回它有没有运行。
 见[单个实体](/zh/docs/guide/basics/queries#run-on-one-entity)。
 
+## 实体方法（Entity method） [#entity-method]
+
+标了 `[EntityMethod]` 的静态方法：通过它的[入口方法](#entry-point)在单个实体上运行，拿到和遍历一样的 ref，返回有没有运行。
+见[实体方法](/zh/docs/guide/basics/systems#entity-method)。
+
+## lambda 遍历（Lambda pass） [#lambda-pass]
+
+就地写成 `static` lambda 的遍历：`world.ForEach(static (ref Position p, in Velocity v) => ...)`。生成器把它编译成 `[ForEach]`
+方法那样的 job，向量循环也一样。见[lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)。
 ## 事件实体（Event entity） [#event-entity]
 
 表示发生过或被请求的一件事的实体（一次命中、一笔交易、客户端的一个命令），由一个系统或线程创建，由另一个系统处理一次。
@@ -198,27 +342,31 @@ World 执行系统的顺序：每个[分组](#system-group)的[阶段](#stage)�
 
 组件参数是 span（`Span<Position>`、`ReadOnlySpan<Velocity>`）的 `[ForEach]` 方法。它每次拿到一段连续的匹配行，每个 span 的第 `i`
 个元素属于同一个实体；一张表的行全部匹配时，整张表只调用一次。加一个 `EntitySpan` 参数就能拿到这段行对应的实体。span 直接指向表，
-所以它运行期间结构是[冻结](#frozen-structure)的。想把循环向量化时就写批量方法。见[系统](/zh/docs/guide/basics/systems#batch-methods)。
+所以它运行期间结构是[冻结](#frozen-structure)的。想把循环向量化时就写批量方法。相当于 Unity 的 `IJobChunk`。见[系统](/zh/docs/guide/basics/systems#batch-methods)。
 
+## 视图（`[View]`） [#view]
+
+由一个实体的几个组件的 ref 组成、带方法的 `ref struct`。`[ForEach]` 方法把它当一个参数，遍历之外用 `entity.AsX()` 构造。
+比直接取这些组件没有任何额外开销。见[视图](/zh/docs/guide/basics/systems#views)。
 ## 可选组件（`Maybe<T>`） [#maybe]
 
 `[ForEach]` 方法里表示“实体可能没有”的组件参数：方法访问所有具备其他组件的实体，`HasValue` 说明这个实体是否也有 `T`。
-`ReadOnlyMaybe<T>` 是它的只读版本，带索引的组件也能用。见[系统](/zh/docs/guide/basics/systems#maybe)。
+`ReadOnlyMaybe<T>` 是它的只读版本，带索引的组件也能用。相当于 Bevy 的 `Option<&T>`、Flecs 的 `?`。见[系统](/zh/docs/guide/basics/systems#maybe)。
 
 ## `Mut<T>` [#mut]
 
 `[ForEach]` 方法里可能被写的组件参数：`Value` 读它，`Write()` 和 `SetIfChanged(value)`（值不同时）写它，只有写过的行才打 tick，
-所以 `[Changed<T>]` 的读取方会跳过值没变的行。调度器把它算作写 `T`。见[变更追踪](/zh/docs/guide/changes/change-tracking#set-if-changed)。
+所以 `[Changed<T>]` 的读取方会跳过值没变的行。调度器把它算作写 `T`。相当于 Bevy 的 `Mut` 和 `set_if_neq`。见[变更追踪](/zh/docs/guide/changes/change-tracking#set-if-changed)。
 
 ## 变更 tick（Change tick） [#change-tick]
 
 World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每次更新结束再加一。被追踪的行记下最后一次写入时的 tick，
-每个系统记下自己上次执行时的 tick（`LastRunTick`）。见[变更追踪](/zh/docs/guide/changes/change-tracking#ticks)。
+每个系统记下自己上次执行时的 tick（`LastRunTick`）。Bevy 有同样的 tick。见[变更追踪](/zh/docs/guide/changes/change-tracking#ticks)。
 
 ## 被追踪的组件（Tracked component） [#tracked-component]
 
 同时实现了 `ITracked` 的组件。它的行会记录何时被写入或移除，所以 `[Changed<T>]` 和 `[Removed<T>]` 只访问这些行。
-每行多 8 字节；不追踪的组件没有任何开销。见[变更追踪](/zh/docs/guide/changes/change-tracking)。
+每行多 8 字节；不追踪的组件没有任何开销。类似 Unity 的变更版本号。见[变更追踪](/zh/docs/guide/changes/change-tracking)。
 
 ## 销毁日志（Destroy log） [#destroy-log]
 
@@ -240,7 +388,7 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 
 [遍历](#pass)途中实体被销毁、或搬到别的表之后留下的那一行。不在遍历中时，表的最后一行立刻填上这个空洞；遍历中则留下一块墓碑，
 所有遍历都跳过它，这样循环底下的行不会挪动。最后一个遍历结束时，把存活的行搬进墓碑，把它们补上。所以遍历时可以直接销毁实体、
-移除组件，不需要命令缓冲。见[结构变更](/zh/docs/guide/changes/structural-changes#keeping-tables-dense)。
+移除组件，不需要命令缓冲。数据库里同样的标记也叫墓碑，靠压实（compaction）补空洞。见[结构变更](/zh/docs/guide/changes/structural-changes#keeping-tables-dense)。
 
 ## 冻结的结构（Frozen structure） [#frozen-structure]
 
@@ -274,12 +422,16 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 ## 预制体（Prefab） [#prefab]
 
 一份不属于任何 World 的组件值配方（`new Prefab().SetHealth(30)`），所以任何查询都看不到它。`world.Instantiate(prefab)`
-按配方复制出一个实体，或者一整波。见[预制体](/zh/docs/guide/basics/prefabs)。
+按配方复制出一个实体，或者一整波。Unity 和 Flecs 也有预制体。见[预制体](/zh/docs/guide/basics/prefabs)。
 
+## 预制体声明（`[Prefab]`） [#prefab-declaration]
+
+每个组件一个字段、以字段初始化器为默认值的 `partial` 结构体。生成器写出 `X.Prefab`，一个由这些默认值构成的共享[预制体](#prefab)。
+见[声明](/zh/docs/guide/basics/prefabs#declarations)。
 ## 动态缓冲（Dynamic buffer） [#dynamic-buffer]
 
 `DynamicBuffer<T>` 组件：属于某个实体的列表，比如背包里的战利品、一条路径。写它必须拿 `ref`，所以每次修改都会被追踪，
-快照也会复制其中的元素。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers)。
+实例、克隆和快照共用列表，直到某一方写它。相当于 Unity 的 dynamic buffer。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers)。
 
 ## 缓冲池（Buffer pool） [#buffer-pool]
 
@@ -296,7 +448,7 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 ## 关系（Relation） [#relation]
 
 一个实体指向另一个实体的链接。每个实体一条链接时，用以 `EntityId` 为键的索引组件；同一种链接有多条时，用缓冲里的 `IRelation`
-元素。两种都能回答“谁链接到了这个实体？”。见[索引与关系](/zh/docs/guide/data/indexes-and-relations)。
+元素。两种都能回答“谁链接到了这个实体？”。Flecs 叫它关系（relationship），`ChildOf` 是它内置的一种。见[索引与关系](/zh/docs/guide/data/indexes-and-relations)。
 
 ## 层级（Hierarchy） [#hierarchy]
 
@@ -307,12 +459,12 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 ## 分组（IGroup） [#group]
 
 实现 `IGroup` 的组件（成员上标 `[Group]`）；类型标了 `[GroupBy]`（或调用了 `world.GroupBy<T>()`）后，它的值会把表拆开：同一个场景、地图或对局的实体共用一批表，
-查询这一组时只遍历它自己的行。不要和[系统分组](#system-group)混淆。见[分组](/zh/docs/guide/data/groups)。
+查询这一组时只遍历它自己的行。相当于 Flecs 的 `group_by`。不要和[系统分组](#system-group)混淆。见[分组](/zh/docs/guide/data/groups)。
 
 ## 清理组件（Cleanup component） [#cleanup-component]
 
 实现 `ICleanupComponent` 的组件。对它所在的实体调用 `Destroy` 不会释放实体，而是让它退休：其他组件被移除，加上 `Retired` 标签；实体会一直存活，
-直到某个系统释放了对应的资源（一个连接、一个座位）并移除这个组件。在那之前它不会被搬走、克隆，也不会被 `SetAll` 带回来。见[清理与禁用](/zh/docs/guide/changes/cleanup-and-disable#cleanup-components)。
+直到某个系统释放了对应的资源（一个连接、一个座位）并移除这个组件。在那之前它不会被搬走、克隆，也不会被 `SetAll` 带回来。相当于 Unity 的 cleanup component。见[清理与禁用](/zh/docs/guide/changes/cleanup-and-disable#cleanup-components)。
 
 ## 退休的实体（Retired entity） [#retired-entity]
 
@@ -323,7 +475,7 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 ## 禁用的组件（Disabled component） [#disabled-component]
 
 用 `entity.Disable<T>()` 藏起来的组件：值还在，但在 `Enable<T>()` 之前，查询、`Has` 和 `Get` 都当实体没有它。
-这期间实体带着 `Disabled<T>` 标签，查询可以按它过滤。见[清理与禁用](/zh/docs/guide/changes/cleanup-and-disable#disable-a-component)。
+这期间实体带着 `Disabled<T>` 标签，查询可以按它过滤。类似 Unity 的可启用组件和禁用组件。见[清理与禁用](/zh/docs/guide/changes/cleanup-and-disable#disable-a-component)。
 
 ## 快照（Snapshot） [#snapshot]
 
@@ -352,6 +504,44 @@ World 在内存里的一份拷贝：`world.Capture()` 拍下，`world.Restore(sn
 可回收的 `AssemblyLoadContext`：.NET 用来加载插件、之后再卸载的机制。`world.RemoveTypes(context)` 从 World 里移除插件的系统、
 组件和单例，于是这个上下文可以卸载，而 World 照常运行。见[迁移与卸载](/zh/docs/guide/saves/migration-and-unload)。
 
+## C ABI 和 FFI [#c-abi]
+
+C ABI 是 C 调用函数、布局结构体的二进制规则，几乎所有语言都能遵循。FFI（外部函数接口）是一种语言调用这类函数的方式：
+C# 用 `[UnmanagedCallersOnly]` 导出，Rust 用 `extern "C"` 声明。见[跨语言调用](/zh/docs/guide/production/interop)。
+
+## Native AOT 共享库（Native AOT shared library） [#native-aot-library]
+
+提前编译成机器码、发布为 `.so`、`.dll` 或 `.dylib` 的 .NET 项目（`PublishAot`、`NativeLib=Shared`），由其他语言的程序加载。
+见[跨语言调用](/zh/docs/guide/production/interop#smallest-world)。
+
+## 导出（Export） [#export]
+
+库以 C 名称提供给宿主的函数，比如 `easyecs_world_update`。`[ExportComponent<T>]` 和 `[ExportQuery<...>]` 决定生成器导出什么。
+不是 `[ForEach]` 方法的[入口方法](#entry-point)。见[导出](/zh/docs/guide/production/interop#exports)。
+
+## 宿主与句柄（Host、Handle） [#host-handle]
+
+宿主是加载这个库的程序。句柄是它代表一个 World 持有的不透明数字（`uint64_t`）：已销毁 World 的句柄会被拒绝，不会被复用。
+见[跨语言调用](/zh/docs/guide/production/interop)。
+
+## 绑定（Binding） [#binding]
+
+让一种语言像调用自己的库一样调用它的代码：C 头文件，以及构建时写出的 Rust、Node、Go 包。C 头文件里的 `_Static_assert`
+在编译时检查每个结构体的大小和偏移。见[构建写出什么](/zh/docs/guide/production/interop#what-a-build-writes)。
+
+## crate、npm 包、Go 模块 [#packages]
+
+各语言发布的单位。`-sys` crate 只声明 C 函数并链接库，它上面的 crate 提供安全的 API。`cgo` 是 Go 调用 C 的方式，
+`koffi` 是绑定用来调用 C 的 Node 包，`rpath` 是写进程序里的共享库搜索路径。见[构建写出什么](/zh/docs/guide/production/interop#what-a-build-writes)。
+
+## 宿主系统和写入掩码（Host system、Access mask） [#host-system]
+
+用宿主语言写的系统：World 每次更新用查询的行段回调它一次，期间结构冻结。写入掩码指明回调写哪些列，这些行会打 tick。
+见[宿主系统](/zh/docs/guide/production/interop#host-systems)。
+
+## 可信发布（Trusted Publishing） [#trusted-publishing]
+
+CI 工作流用注册表签发给它的短期令牌发布包，不需要存任何密钥。NuGet、npm、crates.io 都支持。
 ## 相关页面 [#related]
 
 <Cards>
