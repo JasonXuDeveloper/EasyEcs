@@ -122,7 +122,7 @@ Every guide page (en + zh):
 - [x] (W14: docs: grids, high-performance, pairs, threading have it) **"Before you start"** on the advanced pages: `guide/performance/high-performance` (lanes, masks, gathers, stream
       compaction), `guide/performance/threading` (reductions after OpenMP, chunks), the new fusion and pairs pages (grids has its
       to-do at "Owner request 2026-10-24").
-- [ ] **"You write / The generator writes" tabs** on `index.mdx`, `getting-started.mdx`, `cheat-sheet.mdx`, every
+- [x] (W14: docs: tabs added on change-tracking and cleanup-and-disable; singletons, saves and the other listed guide pages have them or (bulk, snapshots) generate nothing to show; samples without tabs include their real files and link to the guide page that shows the generated form) **"You write / The generator writes" tabs** on `index.mdx`, `getting-started.mdx`, `cheat-sheet.mdx`, every
       `samples/*.mdx`, and the guide pages bulk, change-tracking, cleanup-and-disable, hierarchy
       (`ChildOfEcsExtensions`), prefabs (`[Prefab]` -> `X.Prefab`), saves (`TypeRegistry`, `[NotSaved]`), singletons
       (`world.X`), snapshots; README: a `<details>` "What the generator writes" under each headline example. (cheat-sheet: done)
@@ -3794,7 +3794,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       Numbers: the benchmark project's generated files 5,048,414 -> 4,509,703 bytes and 39,358 -> 18,687 `global::`;
       the 16,999 method bodies of the benchmark assembly IL-identical for the aliases and parentheses; the
       BenchmarkDotNet A/B of the IL-changing part (backlog `feat-generated-text-2`).
-- [ ] **Pages that show generated text "with the `global::` prefixes dropped"** (guide/basics/systems.mdx 650, 749;
+- [x] (W14: docs: queries and threading excerpts refreshed; the part-declaration excerpts were current) **Pages that show generated text "with the `global::` prefixes dropped"** (guide/basics/systems.mdx 650, 749;
       guide/performance/threading.mdx 344, 635; guide/performance/grids.mdx 219; queries.mdx 295-301; each `.zh.mdx`):
       the generated file now names types through `__`-aliases (`__Health`, `__Vec`, `__ForEach`) and without the
       outer parentheses (`__c1_0 = __c1_0 + __c2_0;`, no `var __t = ...` before it). Refresh each excerpt from a build
@@ -4350,7 +4350,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
       constants) and each C function with its complexity (all O(1) but create: the method's; destroy: Dispose's;
       `easyecs_world_group`: O(groups), cold; `easyecs_entity_destroy`: Entity.Destroy's). `NativeExports` and
       `IWorldFactory` are `EditorBrowsable(Never)`, generated code only.
-- [ ] **ApiDocs**: `tools/docs/ApiDocs` reads EasyEcs.Core only: add EasyEcs.Native's XML docs (its public members have
+- [x] (W14: tools/docs/ApiDocs reads EasyEcs.Native; docs/content/reference has its pages, zh entries written) **ApiDocs**: `tools/docs/ApiDocs` reads EasyEcs.Core only: add EasyEcs.Native's XML docs (its public members have
       them) and their zh entries in `tools/docs/ApiDocs/zh/`, then regenerate the reference.
 - [x] (W11, W13) **README "What's new" and the changelog (New)**: a world exported as a C shared library (`EasyEcs.Native`,
       `[ExportWorld]`), once N5 packs the package (the changelog states what users can install). (changelog: done)
@@ -4422,7 +4422,7 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
       C function with its complexity: get / set / remove O(1) (set: `Entity.Set`'s, a move when it adds), get_many /
       set_many O(count), a singleton's O(1), spawn O(count) plus one growth (`Reserve`), runs O(tables + runs) plus
       O(rows / 64) for a table whose rows must be tested, `easyecs_size_of` O(exports) (a string switch, cold).
-- [ ] **ApiDocs zh entries** for the new public members of EasyEcs.Native (with N1's: ApiDocs does not read EasyEcs.Native yet).
+- [x] (W14: tools/docs/ApiDocs reads EasyEcs.Native; docs/content/reference has its pages, zh entries written) **ApiDocs zh entries** for the new public members of EasyEcs.Native (with N1's: ApiDocs does not read EasyEcs.Native yet).
 - [x] (W13: same section) **Public skill**: export a component, singleton or query; batch first (spawn from arrays, `_get_many`, runs), never a
       call per entity per tick from Node or Go; no `[StructLayout(Explicit/Auto)]` on exported components; a query's
       components keep no index or group; EECS136-138.
@@ -4590,7 +4590,7 @@ EECS137 (a C type both would declare).
       and a lookup of the set's match per call (allocation-free up to 64 components); `ComponentRun.Read` / `Write` /
       `Entities` O(1); `IForEachRun`. EasyEcs.Native's rows: `_add_system` O(systems²) as `AddSystem` (cold),
       `easyecs_world_remove_system` as `RemoveSystem`, a host system's update O(tables + runs) plus the callback.
-- [ ] **ApiDocs zh entries** (`tools/docs/ApiDocs/zh/`: `componentrun.xml`, `iforeachrun.xml` new; `world.xml`'s
+- [x] (W14: tools/docs/ApiDocs reads EasyEcs.Native; docs/content/reference has its pages, zh entries written) **ApiDocs zh entries** (`tools/docs/ApiDocs/zh/`: `componentrun.xml`, `iforeachrun.xml` new; `world.xml`'s
       ForEachRuns; `systemhandle.xml`'s Type and Name changed), then regenerate the reference (0 problems; the base
       already had EntityId's and ReserveBuffers' entries stale).
 - [x] **analyzer.mdx / .zh.mdx**: EECS137's new clash (a component named like a query's `{query}_system_fn`).
