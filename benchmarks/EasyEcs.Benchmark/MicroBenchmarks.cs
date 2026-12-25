@@ -161,7 +161,7 @@ public class MicroBenchmarks
         foreach (var r in _queryCtx.Query<Position, Velocity>())
         {
             var e = r.Entity;
-            if (e.Has<Health>())
+            if (e.HasHealth)
             {
                 e.Remove<Health>();
                 e.Set(new Health());
@@ -285,7 +285,7 @@ public class MicroBenchmarks
         int sum = 0;
         var handles = _handles;
         for (int i = 0; i < handles.Length; i++)
-            sum += (int)(handles[i].Get<Position>().X += 1);
+            sum += (int)(handles[i].Position.X += 1);
         return sum;
     }
 
@@ -325,7 +325,7 @@ public class MicroBenchmarks
         var handles = _handles;
         for (int i = 0; i < handles.Length; i++)
             if (_queryCtx.TryGetEntity(handles[i].Id, out var entity))
-                sum += (int)entity.Get<Position>().X;
+                sum += (int)entity.Position.X;
         return sum;
     }
 
@@ -338,7 +338,7 @@ public class MicroBenchmarks
     {
         int sum = 0;
         var handles = _trackedHandles;
-        for (int i = 0; i < handles.Length; i++) sum += ++handles[i].Get<Energy>().Value;
+        for (int i = 0; i < handles.Length; i++) sum += ++handles[i].WriteEnergy().Value;
         return sum;
     }
 

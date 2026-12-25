@@ -152,7 +152,7 @@ public ref struct StunToggle
     [ForEach, Without<Stunned>]
     private static void Stun(Entity entity, in Attack attack)
     {
-        if (Rng.Chance(0, entity.Id.Index, 2, 50)) entity.Set(new Stunned { Ticks = 1 });
+        if (Rng.Chance(0, entity.Id.Index, 2, 50)) entity.SetStunned(1);
     }
 }
 
@@ -160,7 +160,7 @@ public ref struct StunToggle
 public ref struct StunRecover
 {
     [ForEach(SimdMode = SimdMode.Off)]
-    private static void Recover(Entity entity, ref Stunned stunned) => entity.Remove<Stunned>();
+    private static void Recover(Entity entity, ref Stunned stunned) => entity.RemoveStunned();
 }
 #pragma warning restore EECS026, EECS030, EECS055
 

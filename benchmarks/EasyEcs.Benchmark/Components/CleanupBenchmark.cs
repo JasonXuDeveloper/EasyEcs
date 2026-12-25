@@ -58,7 +58,7 @@ public class CleanupBenchmark
         for (int i = 0; i < 1_000; i++)
         {
             var session = _plainSessions[Pick(i)];
-            released += session.Read<PlainSocket>().Handle & 1;                // released by the code that destroys
+            released += session.PlainSocket.Handle & 1;                       // released by the code that destroys
             session.Destroy();
         }
 

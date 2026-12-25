@@ -68,7 +68,7 @@ public partial class OrderedIndexBenchmark
     public int Scan()
     {
         _next++;
-        for (int i = 0; i < 1_000; i++) _scannedPlayers[Pick(i)].Get<PlainScore>().Value = NewScore(i);
+        for (int i = 0; i < 1_000; i++) _scannedPlayers[Pick(i)].PlainScore.Value = NewScore(i);
         int count = 0, total = 0;
         foreach (var item in _scanned.Query<PlainScore>())
         {

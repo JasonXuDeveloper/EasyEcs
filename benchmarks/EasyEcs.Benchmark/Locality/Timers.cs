@@ -56,9 +56,9 @@ public static partial class Timers
         foreach (var entity in all)
         {
             int period = random.Next(50, 151), first = random.Next(1, period + 1);
-            entity.Get<Period>() = new Period(period);
-            entity.Get<Cooldown>() = new Cooldown(first);
-            entity.Get<Countdown>() = new Countdown(first);
+            entity.Period = new Period(period);
+            entity.Cooldown = new Cooldown(first);
+            entity.Countdown = new Countdown(first);
             wheel.Add(first, entity.Id);
         }
 
@@ -134,9 +134,9 @@ public static partial class Timers
         for (int i = 0; i < count; i++)
         {
             var entity = world.GetEntity(bucket[i]);
-            entity.Get<Work>().Count++;
-            ref var cooldown = ref entity.Get<Cooldown>();
-            cooldown.Until += entity.Read<Period>().Ticks;
+            entity.Work.Count++;
+            ref var cooldown = ref entity.Cooldown;
+            cooldown.Until += entity.Period.Ticks;
             wheel.Add(cooldown.Until, entity.Id);
         }
     }

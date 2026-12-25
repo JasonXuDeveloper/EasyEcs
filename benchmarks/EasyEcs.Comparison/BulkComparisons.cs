@@ -151,7 +151,7 @@ public class BulkChangeComparison
 /// <summary>
 /// A volley: 10,000 shots are spawned beside 100,000 fighters, then all of them are cleared.
 /// <list type="bullet">
-/// <item>EasyEcs: <c>CreateEntities(span, values)</c> (one table, rows placed at once) and
+/// <item>EasyEcs: <c>CreateEntities(count, values)</c> (one table, rows placed at once) and
 /// <c>DestroyEntities&lt;Fuse&gt;()</c>.</item>
 /// <item>Friflo: <c>CreateEntity(values)</c> per shot (no bulk create with values), then <c>DeleteEntity</c> per shot.</item>
 /// <item>Arch: <c>Reserve</c> and <c>Create(values)</c> per shot (its <c>Create(span, signature, count)</c> made one
@@ -165,7 +165,6 @@ public class BulkSpawnComparison
     private const int Fighters = 100_000, Shots = 10_000;
 
     private EasyEcs.World _world;
-    private readonly EasyEcs.Entity[] _shots = new EasyEcs.Entity[Shots];
     private F.EntityStore _store;
     private readonly F.Entity[] _fShots = new F.Entity[Shots];
     private F.ArchetypeQuery _fAll;
@@ -223,7 +222,7 @@ public class BulkSpawnComparison
     [Benchmark(Baseline = true)]
     public int EasyEcs_CreateAndDestroyAll()
     {
-        _world.CreateEntities(_shots, new Shot(_tick, ++_tick), new Fuse(20));
+        _world.CreateEntities(Shots, new Shot(_tick, ++_tick), new Fuse(20));
         return _world.DestroyAll<Fuse>();
     }
 
@@ -295,7 +294,7 @@ public record struct DCold3(int Value);
 /// (<c>Bulk</c>).
 /// <list type="bullet">
 /// <item>EasyEcs: <c>CreateEntity(values)</c> per entity, after <c>EnsureCapacity&lt;T1..Tn&gt;(count)</c> when reserved;
-/// bulk: <c>CreateEntities(count, values)</c> (the handle array is part of the cost).</item>
+/// bulk: <c>CreateEntities(count, values)</c>.</item>
 /// <item>Friflo: <c>archetype.CreateEntity()</c> per entity (default values, as the external suite writes it), after
 /// <c>store.Reserve</c> and <c>archetype.Reserve</c> when reserved; no bulk create.</item>
 /// <item>Arch: <c>Create(values)</c> per entity, after <c>EnsureCapacity(signature, count)</c> when reserved (its bulk
@@ -410,9 +409,9 @@ public class ColdCreateComparison
     {
         switch (Components)
         {
-            case 1: _world.CreateEntities(new EasyEcs.Entity[Count], new Cold1(1)); break;
-            case 2: _world.CreateEntities(new EasyEcs.Entity[Count], new Cold1(1), new Cold2(2)); break;
-            default: _world.CreateEntities(new EasyEcs.Entity[Count], new Cold1(1), new Cold2(2), new Cold3(3)); break;
+            case 1: _world.CreateEntities(Count, new Cold1(1)); break;
+            case 2: _world.CreateEntities(Count, new Cold1(1), new Cold2(2)); break;
+            default: _world.CreateEntities(Count, new Cold1(1), new Cold2(2), new Cold3(3)); break;
         }
     }
 

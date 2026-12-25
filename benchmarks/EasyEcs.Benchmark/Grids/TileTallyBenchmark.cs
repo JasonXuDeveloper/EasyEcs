@@ -46,7 +46,7 @@ public class TileTallyBenchmark
         // The same step and tally from both (rows the hand pass skips stay zero from SetCount, as the cell pass fills them).
         for (int i = 0; i < cell.Count; i++)
             if (!cell[i].Read<DynamicBuffer<NextDamp>>().AsReadOnlySpan().SequenceEqual(hand[i].Read<DynamicBuffer<NextDamp>>().AsReadOnlySpan())
-                || !cell[i].Read<DampTally>().Equals(hand[i].Read<DampTally>()))
+                || !cell[i].DampTally.Equals(hand[i].DampTally))
                 throw new InvalidOperationException("the cell pass differs from the hand-written one");
     }
 

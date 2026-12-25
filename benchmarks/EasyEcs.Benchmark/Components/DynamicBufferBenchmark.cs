@@ -33,7 +33,7 @@ public class DynamicBufferBenchmark
         {
             if (List)
             {
-                ref var bag = ref entity.Get<ListBag>();
+                ref var bag = ref entity.WriteListBag();
                 bag.Items = new List<int>(Items);
                 for (int i = 0; i < Items; i++) bag.Items.Add(i);
             }
@@ -62,7 +62,7 @@ public class DynamicBufferBenchmark
             _next = (_next + 97) % _entities.Length;
             if (List)
             {
-                var items = _entities[_next].Get<ListBag>().Items;
+                var items = _entities[_next].ListBag.Items;
                 items[0] = items[^1];
                 items[^1] = _next;
             }

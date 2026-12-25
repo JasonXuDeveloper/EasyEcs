@@ -12,8 +12,10 @@ public partial class HierarchyBenchmark
 {
     [Params(1_000)] public int Squads;
 
+    private const int Members = 10;
+
     private World _world;
-    private Entity[] _leaders, _members;
+    private Entity[] _leaders;
 
     [GlobalSetup]
     public void Setup()
@@ -21,7 +23,6 @@ public partial class HierarchyBenchmark
         _world = new World();
         _world.Index<Leader, EntityId>().WhenTargetDestroyed(TargetPolicy.Remove);
         _leaders = new Entity[Squads];
-        _members = new Entity[10];
         Cascade();
         RemoveLinks();
     }
@@ -33,7 +34,7 @@ public partial class HierarchyBenchmark
     public int Cascade()
     {
         _world.CreateEntities(_leaders, new Health { Value = 100 });
-        foreach (var leader in _leaders) _world.CreateEntities(_members, new ChildOf(leader), new Energy { Value = 1 });
+        foreach (var leader in _leaders) _world.CreateEntities(Members, new ChildOf(leader), new Energy { Value = 1 });
         return _world.DestroyAll<Health>();
     }
 
@@ -41,7 +42,7 @@ public partial class HierarchyBenchmark
     public int RemoveLinks()
     {
         _world.CreateEntities(_leaders, new Health { Value = 100 });
-        foreach (var leader in _leaders) _world.CreateEntities(_members, new Leader(leader), new Energy { Value = 1 });
+        foreach (var leader in _leaders) _world.CreateEntities(Members, new Leader(leader), new Energy { Value = 1 });
         int destroyed = _world.DestroyAll<Health>();
         return destroyed + _world.DestroyAll<Energy>();
     }

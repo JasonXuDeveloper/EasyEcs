@@ -103,8 +103,8 @@ public class ValueQueryComparison
     public long EasyEcs_Group()
     {
         Change(out int zone);
-        for (int i = 0; i < 1_000; i++) _players[Pick(i)].Set(new Rating(NewRating(i)));
-        for (int i = 0; i < 100; i++) _players[Pick(i * 7)].Set(new Region(NewZone(i)));
+        for (int i = 0; i < 1_000; i++) _players[Pick(i)].SetRating(NewRating(i));
+        for (int i = 0; i < 100; i++) _players[Pick(i * 7)].SetRegion(NewZone(i));
         long total = 0;
         foreach (var _ in _ratings.Range(2_000, 2_010)) total += 1_000_000;
         for (int z = 0; z < 4; z++)
@@ -117,13 +117,13 @@ public class ValueQueryComparison
     public long EasyEcs_Index()
     {
         Change(out int zone);
-        for (int i = 0; i < 1_000; i++) _players[Pick(i)].Set(new Rating(NewRating(i)));
-        for (int i = 0; i < 100; i++) _players[Pick(i * 7)].Set(new RegionKey(NewZone(i)));
+        for (int i = 0; i < 1_000; i++) _players[Pick(i)].SetRating(NewRating(i));
+        for (int i = 0; i < 100; i++) _players[Pick(i * 7)].SetRegionKey(NewZone(i));
         long total = 0;
         foreach (var _ in _ratings.Range(2_000, 2_010)) total += 1_000_000;
         for (int z = 0; z < 4; z++)
             foreach (var player in _regions.Find((zone + z) % Zones))
-                total += player.Read<Gold>().Value;
+                total += player.Gold.Value;
         return total;
     }
 
