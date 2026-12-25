@@ -5,8 +5,7 @@ form is replaced wherever the newer one can express the same thing; one that sta
 `audit-code` (exemplar), `audit-perf` (A/B), `audit-naming` for a new name, `feature` for an API it turns out to need.
 
 Status: the samples, templates and demo are done, and so are the examples in the XML docs, the analyzer's messages and
-the site's own code (2026-12-24, tables below). The benchmarks were read on 2026-12-23, nothing built or measured yet. "Candidate" means the newer form exists in the source; that it fits and is no slower is
-proven when it is applied.
+the site's own code (2026-12-24, tables below). The benchmarks are done too (2026-12-25, items 1-5).
 
 ## Samples, templates, demo
 
@@ -73,13 +72,32 @@ examples were compiled against the sources with every EECS rule a warning.
    | `ZoneSystem.Enter` | a vector loop on request (`SimdMode.Require`, a value per row): about 46 us to 8-12 per tick at 30,000 units |
    | `StatusSystem.Thaw` | a vector loop as written (three changes, one condition); few units thaw, so its time is level to 2 us slower of 11 |
    | `StatusSystem.Afflict` | stays `Off`: only the units that just attacked, one in 6 to 12, need a roll, and a vector loop draws one for every unit. With every change taken out, two draws a unit cost 105-122 us as a vector loop and 58 row by row. `Emit` and `[Drain]` change the order rows move in, and with it the results |
-3. **`EasyEcs.Comparison`, the EasyEcs side.** Generic calls (`_entities[Next()].Get<Hp>().Value--`, `Remove<Buff>()`,
-   `entity.Remove<Stunned>()`), hand loops over `Query<...>` in timed code, `StunRecover` scalar by option: each in the
-   form the docs teach. Loops of setup checks are not timed and may stay.
-4. **The feature classes** (`benchmarks/EasyEcs.Benchmark`): 104 `SimdMode.Off`, 90 generic calls, 25 suppressed rules.
-   A row that is the scalar or generic twin of a comparison stays and is named so; every other row moves to the newest
-   form. Each class gets a line in the table this work adds here: kept as twin, moved, or cannot (with the cause).
-5. **Forms no benchmark shows.** List the public attributes and parameters without a row, and add the missing ones.
+3. **`EasyEcs.Comparison`, the EasyEcs side: read, one by one.** The other libraries' code is unchanged.
+
+   | Class | Outcome |
+   |---|---|
+   | handles in `FeatureBenchmark`, `StructureComparisons`, `QueryComparisons`, `OperationBenchmark` | the generated members (`WriteHp()`, `RemoveBuff()`, `SetRating(...)`, `DisableVigor()`); the same calls inlined |
+   | `BulkComparisons` (bulk start, volley), `StructureComparisons` (squads) | `CreateEntities(count, values)`: nobody read the handles. Friflo, Arch and DefaultEcs make one entity per call and keep theirs |
+   | `StunRecover` | stays `Off`, one entity at a time: the ports do the same, and `RemoveAll` is the bulk comparison's |
+   | the group and index lookups, the checks in setup | stay: a query with a filter known at run time (`InGroup(zone)`) is the documented form; checks are not timed |
+4. **The feature classes: read, one by one.** 105 `SimdMode.Off`:
+
+   | Rows | Outcome |
+   |---|---|
+   | `*Scalar`, `*Rows`, `*Each`, `*HandWritten`, `*Off`, `PerRow`, the unnamed rows of `EmitBenchmark` and `ReduceBenchmark` (their summary says so) | kept as twin of a vector row |
+   | `HotColdBenchmark` (5) | kept: the row is the memory a pass walks, and only the split form would get a vector loop |
+   | `Crowd` (4), `Nearest` (3): a grid or a list walked per row | kept: the forms the pair method is measured against (`Pairs`, `NearestPlayer`) |
+   | `Timers.Woken` | cannot: it re-arms each entity in the wheel, in order |
+   | `BattleServer.Afflict` | cannot profitably (table above) |
+
+   Generic calls on handles became the generated members wherever a member exists. Those left are nested
+   components named like another of their namespace (`Position`, `Armor`, `Dead`: such a type gets no members),
+   `World.Read<T>()` walks, the generic call as the thing measured (`AccessBenchmark`, `SingleEntityBenchmark`), and the span kernels
+   (`CoreClusters`). `ConsumeBenchmark` and `HierarchyBenchmark` create by count.
+5. **Forms no benchmark shows**, from the public types and attribute properties against the benchmarks' text: `[Product]`
+   and `[MaxBy]` run the loops `[Sum]` and `[MinBy]` have rows for; `[GaussSeidel(MaxSweeps)]` is a limit, not a path;
+   `[UpdateBefore]`, `[Any]`, `[All]` and the diagnostics types cost at registration or per query, not per row. No row
+   is missing.
 
 Rules that keep the numbers honest:
 
@@ -95,5 +113,5 @@ Rules that keep the numbers honest:
 1. After `voxel-regions` merges (its measurements need the machine to themselves).
 2. The samples, templates and demo (done).
 3. WorldSimulation and BattleServer, with the generator work they ask for (done).
-4. The comparisons, then the feature classes.
+4. The comparisons, then the feature classes (done).
 5. Then the docs pass (`docs-pass.md`), whose pages include these files.
