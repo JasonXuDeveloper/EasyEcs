@@ -2284,6 +2284,11 @@ numbers are written once about the final code).
             counts (3 of 37 were slower), the owner's call.
       - [x] **The home page's code** (owner, L64, L65; the numbers come with 6): the most impressive loop the generator writes in place of the movement loop,
             real emitted code; the biggest lead ("44x", measured 2026-10-23 against Arch 2.1.0) measured again.
+- [ ] **5b. Benchmark coverage before the rerun** (owner, L71): (a) `EasyEcs.Benchmark`: short classes for the pages with no
+      number, the vector loops (instead of the 118 cases of `KernelBenchmark`) and pair methods, and interop, `[Consume]`,
+      `[EntityMethod]`, `MaxRows`, fusion and lambda passes shown on their pages (branch bench-pages); (b) `EasyEcs.Comparison`:
+      the common cases it lacked, a component read and written by entity handle in random order, and iteration over many small
+      tables (branch bench-cases).
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
