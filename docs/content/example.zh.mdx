@@ -49,7 +49,7 @@ flowchart LR
 
 | 功能 | 位置 |
 | --- | --- |
-| [组件、标签、单例](/zh/docs/guide/basics/entities-and-components) | `Position`、`Health`、`Player`、`Dead`；单例 `Battle`、`Rules`、`Waypoints` |
+| [组件、标签、单例](/zh/docs/guide/basics/entities-and-components) | `Position`、`Health`、`Player`、`Dead`；单例 `Battle`、`BattleClock`、`Rules`、`Waypoints` |
 | 生成的成员 | `players[i].Position = …`、`SetZone`、`SetFrozen`、`RemoveBurning`、`SetDead`、`IsDead`、`HasAccount`、`TryGetMana`、`World.Battle`、`KillsIndex`、`AccountIndex`；缓冲 `player.Loot`、`WriteLoot()`；`DisableAttack` / `EnableAttack`；预制体上的 `SetHealth`、`SetNpc`、`SetLifetime` |
 | [系统](/zh/docs/guide/basics/systems)与过滤（`With`、`Without`、`WithAny`） | 所有系统；`TallySystem` 用 `World.Count` 统计着火**或**冻住的单位 |
 | 并行 [`[ForEach]`](/zh/docs/guide/performance/threading#parallel-foreach-methods) | `SteeringSystem`；`Reports.SumHealth`、`SumMana`、`FindWeakest` 和 `Scatter`；`NewRound` 里回血的 lambda pass |

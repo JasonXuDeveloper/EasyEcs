@@ -55,7 +55,7 @@ EasyEcs' features to their place in this file.
 
 | Feature | Where |
 | --- | --- |
-| [Components, tags, singletons](/en/docs/guide/basics/entities-and-components) | `Position`, `Health`, `Player`, `Dead`; singletons `Battle`, `Rules`, `Waypoints` |
+| [Components, tags, singletons](/en/docs/guide/basics/entities-and-components) | `Position`, `Health`, `Player`, `Dead`; singletons `Battle`, `BattleClock`, `Rules`, `Waypoints` |
 | Generated members | `players[i].Position = …`, `SetZone`, `SetFrozen`, `RemoveBurning`, `SetDead`, `IsDead`, `HasAccount`, `TryGetMana`, `World.Battle`, `KillsIndex`, `AccountIndex`; buffers `player.Loot`, `WriteLoot()`; `DisableAttack` / `EnableAttack`; on prefabs `SetHealth`, `SetNpc`, `SetLifetime` |
 | [Systems](/en/docs/guide/basics/systems), filters (`With`, `Without`, `WithAny`) | every system; `TallySystem` counts burning **or** frozen units with `World.Count` |
 | Parallel [`[ForEach]`](/en/docs/guide/performance/threading#parallel-foreach-methods) | `SteeringSystem`; `Reports.SumHealth`, `SumMana`, `FindWeakest` and `Scatter`; the lambda pass that heals, in `NewRound` |
