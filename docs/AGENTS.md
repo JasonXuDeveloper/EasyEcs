@@ -121,7 +121,8 @@ scripts/                 chromium.ts (a headless Chromium for mermaid), git-hist
   compared there, not published.
 - The repository's README takes its numbers from the same data: `scripts/sync-readme.ts` rewrites the blocks between its
   `<!-- bench:NAME -->` and `<!-- /bench:NAME -->` comments with the site's tiers and formats (`src/lib`). Both
-  `tools/perf` sync scripts run it; after any other change of `bench.json` or of the comparisons, run
+  `tools/perf` sync scripts run it and redraw the two committed images that carry numbers (`og:default`, `og:github`);
+  after any other change of `bench.json` or of the comparisons, run
   `bun run sync:readme` and commit the README.
 - Named numbers for prose are `keys` in `src/lib/benchmarks.ts`; charts and tables take a class
   (`Features.RemovalComparison`) and a [Params] filter.
