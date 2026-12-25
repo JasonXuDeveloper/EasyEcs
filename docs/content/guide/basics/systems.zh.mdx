@@ -614,6 +614,13 @@ int waiting = world.Count<SpawnRequest>();         // 12：留给后面的更新
 - 在 `OnUpdate` 里用 [`CollectIds`](/zh/docs/guide/basics/queries#collect-ids) 手写同样的循环会报
   [EECS119](/zh/docs/guide/help/analyzer#eecs119)，带代码修复。
 
+<BenchChart
+  bench="MaxRowsBenchmark"
+  param="Budget=256,Backlog=10000"
+  title="每次更新处理 256 个请求，10,000 个在等待"
+  subtitle="HandWritten 是手写的 OnUpdate 循环（CollectIds），[ForEach(MaxRows = N), Consume]（Generated）取代的就是它。"
+/>
+
 ## 其他形式的方法 [#other-methods]
 
 ### `[Consume]`：遍历之后销毁事件 [#consume]
@@ -714,6 +721,13 @@ int pending = world.Count<Sale>();             // 0：两笔交易都被消费�
 （[并行系统](/zh/docs/guide/performance/threading#parallel-systems)）。每条路径都以 `entity.Destroy()` 结尾的方法报
 [EECS084](/zh/docs/guide/help/analyzer#eecs084)，它的代码修复会改写成 `[Consume]`。
 
+<BenchChart
+  bench="ConsumeBenchmark"
+  param="Events=100000"
+  title="处理并销毁事件，每次更新 100,000 个事件"
+  subtitle="HandWritten 在方法里逐个销毁实体。Bulk 是没有结构变更的 [Consume]；EachRow 是拿 World 的方法上的 [Consume]。"
+/>
+
 ### `[EntityMethod]`：只处理一个实体 [#entity-method]
 
 一个请求、发给 actor 的一条消息、客户端的一个命令，针对的都是一个实体。把这项工作写成标了 `[EntityMethod]` 的静态方法。它的参数可以是
@@ -734,6 +748,12 @@ bool hit = Combat.Strike(unit, 30);                // false：已死亡、没有
 这个方法不必写在系统里。结构变更后引用为什么仍然有效、用自己的 job 调用 `entity.Run`、过滤和开销：见
 [处理一个实体](/zh/docs/guide/basics/queries#run-on-one-entity)。按这种方式写的 actor：
 [Actors 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)。
+
+<BenchChart
+  bench="EntityMethodBenchmark"
+  title="1,000 个请求，每个只处理一个实体"
+  subtitle="Handwritten 是你会为 entity.Run 手写的结构体 job 和过滤；另外两项是 [EntityMethod]，不带和带 [Changed<Health>]。"
+/>
 
 ### 视图 `[View]`：带行为的一组组件 [#views]
 
@@ -1034,6 +1054,22 @@ public ref struct FallSystem
 
 想知道哪些被合并了，打印 `world.DescribeSchedule()`：方法的循环说明末尾是 `one walk with …`；`SystemInfo.FusedWith` 给出和这个系统
 共用遍历的下一个系统。
+
+每个用例把同样的两个方法分开跑（`Apart`，第二个方法带 `FusionMode.Off`）和融合成一遍跑（`Fused`）；同一用例的两行对比着看。融合省掉的是每行的第二次读取，所以当行装不进缓存时才看得出来（`FusionBenchmark`）：
+
+<BenchChart
+  bench="FusionBenchmark"
+  param="Rows=100000"
+  title="100,000 行上的两个遍历"
+  subtitle="每个用例比较 Apart 和 Fused。"
+/>
+
+<BenchChart
+  bench="FusionBenchmark"
+  param="Rows=1000000"
+  title="1,000,000 行上的两个遍历"
+  subtitle="每个用例比较 Apart 和 Fused。"
+/>
 
 ## 完整例子 [#full-example]
 

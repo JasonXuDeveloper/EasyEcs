@@ -660,6 +660,23 @@ with gravity, entity 1 is at (16, -1)
 
 绑定返回的东西在各自语言里分配：spawn 返回的 id、连续行的列表。
 
+从宿主的角度看 100,000 个移动者的一次更新，每次调用都是真实的原生边界切换。`UpdateInProcess` 是 C# 里的
+`World.Update`（基线），其余各行对照它来读：经导出函数更新、宿主自己遍历行段、每个实体一次调用、按 id 批量复制
+（`InteropBenchmark`）：
+
+<BenchTable
+  bench="InteropBenchmark"
+  param="Count=100000"
+  methods="UpdateInProcess,UpdateThroughExport,MoveThroughRuns,GetEach,SetEach,GetMany,SetMany"
+/>
+
+<BenchChart
+  bench="HostSystemBenchmark"
+  param="RowsPerTable=1000"
+  title="宿主系统跑在 64 张表上，每张 1,000 个移动者"
+  subtitle="InProcessForEach 是 C# 系统。HostSystemEmpty 是宿主系统什么都不做时的开销；另外两项移动每一行。"
+/>
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |
