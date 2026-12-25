@@ -196,6 +196,10 @@ The parts that are the same for every world (the handles, errors and fixed funct
 stage the packages from the EasyEcs repository with `tools/native/bindings.sh <folder>` and point your host at them (a
 `[patch.crates-io]` entry, an npm `overrides` entry, or a Go `replace`).
 
+A name the language reserves is changed: C adds a trailing `_`, Rust writes `r#name`, Go prefixes `_`, and a struct
+name that Rust or Go already uses gets a `Value` suffix. In Node, handles and entities are `BigInt` values, and a 64-bit
+field is a number while that is exact.
+
 The bindings remember the folder you published to. When the library lives somewhere else, tell them:
 
 | Host | Where it looks first |
@@ -376,8 +380,8 @@ Every library has these, whatever it exports:
 | `easyecs_size_of` | The bytes of an exported type (`"position"`, `"movers_run"`) |
 | `easyecs_world_remove_system` | Removes a host system |
 
-Look a group up once (`easyecs_world_group(world, "Physics", &group)`) and keep the id; `"Default"` is 0. A group
-exists in a world when a system was added to it.
+Look a group up once (`easyecs_world_group(world, "Physics", &group)`) and keep the id; `"Default"` is 0, and a name
+that two groups share is refused. A group exists in a world when a system was added to it.
 
 `NativeAbi.Version` (`EASYECS_ABI_VERSION` in the header) is the version the bindings were written for. A library with
 another major, or a lower minor, is not the one they declare. The Rust, Node and Go bindings check that and every struct's
