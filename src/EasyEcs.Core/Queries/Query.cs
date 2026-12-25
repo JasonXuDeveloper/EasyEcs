@@ -509,10 +509,12 @@ internal sealed class QueryMatch(Archetype[] archetypes, RowPlan[] filters)
 
     /// <summary>
     /// Where a target rule can take a row out of a pass over this match that destroys its rows (<c>World.FindReaches</c>),
-    /// of the world's rules when their version was <see cref="RulesVersion"/> (0: not looked for). Owner thread.
+    /// of the world's rules when their version was <see cref="RulesVersion"/> (0: not looked for); whether there is any, and
+    /// any that a pass which counts nothing would see. Owner thread.
     /// </summary>
     public World.RuleReach[] Reaches;
     public int RulesVersion;
+    public bool Reached, ReachedUncounted;
 
     /// <summary>This match without the tables of <paramref name="dropped"/> (itself when it has none of them; cold).</summary>
     public QueryMatch Without(System.Collections.Generic.HashSet<Archetype> dropped)

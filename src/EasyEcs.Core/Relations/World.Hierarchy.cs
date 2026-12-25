@@ -192,12 +192,27 @@ public sealed partial class World
     }
 
     /// <summary>
+    /// <see cref="DestroysAlone{T1, TJob}"/> as far as it is known from the last pass of <typeparamref name="TJob"/> (a job
+    /// of one query): no rule in the world, or none that can reach a table of the job's pass. False says nothing yet.
+    /// O(1), inlined: what every pass of a loop that destroys its rows pays. Owner thread only.
+    /// </summary>
+    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool DestroysAlone<TJob>(bool counts) where TJob : allows ref struct
+    {
+        if (!(_hierarchy | _ruleCount != 0 | _pendingRuleCount != 0)) return true;
+        var kept = _kept;
+        int job = TypeIndex<KeptQuery, TJob>.Value;
+        return (uint)job < (uint)kept.Length && kept[job] is { } entry && entry.Match is var match
+            && match.RulesVersion == _rulesVersion && !(counts ? match.Reached : match.ReachedUncounted);
+    }
+
+    /// <summary>
     /// Whether a pass over the tables of <paramref name="match"/> that destroys some of its rows visits the same other
     /// rows whether each destroy is applied at its row or all of them after the pass: no rule with a link to follow
     /// reaches one of its tables (<see cref="FindReaches"/>, kept in the match). <paramref name="counts"/>: the pass
     /// reduces or emits, so a row that dies unseen is told from one that dies after its visit. O(rules that reach it).
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool RulesSpare(QueryMatch match, bool counts)
     {
         foreach (ref readonly var reach in match.Reaches.AsSpan())
@@ -228,6 +243,8 @@ public sealed partial class World
         }
 
         match.Reaches = reaches.ToArray();
+        match.Reached = reaches.Count != 0;
+        match.ReachedUncounted = reaches.Exists(static reach => !reach.OnlyCounts);
         match.RulesVersion = _rulesVersion;
 
         void Reach(TargetRule rule, int bit, in QueryKey key)
