@@ -100,8 +100,8 @@ public class ChangeTrackingComparison
         _world.CreateEntities(_entities, new Hp(100), new Replica(100));
         _world.AddSystem<ReplicateChanged>();
         _world.AddSystem<ReplicateScan>();
-        WarmUp(EasyEcs_Changed, () => { foreach (var e in _entities) Check(e.Read<Replica>().Value == e.Read<Hp>().Value); });
-        WarmUp(EasyEcs_Scan, () => { foreach (var e in _entities) Check(e.Read<Replica>().Value == e.Read<Hp>().Value); });
+        WarmUp(EasyEcs_Changed, () => { foreach (var e in _entities) Check(e.Replica.Value == e.Hp.Value); });
+        WarmUp(EasyEcs_Scan, () => { foreach (var e in _entities) Check(e.Replica.Value == e.Hp.Value); });
     }
 
     [GlobalSetup(Targets = [nameof(Friflo_Scan), nameof(Friflo_DirtyTag)])]
@@ -163,14 +163,14 @@ public class ChangeTrackingComparison
     [Benchmark(Baseline = true)]
     public void EasyEcs_Changed()
     {
-        for (int i = 0; i < Written; i++) _entities[Next()].Get<Hp>().Value--;
+        for (int i = 0; i < Written; i++) _entities[Next()].WriteHp().Value--;
         _world.Update<ChangedOnly>();
     }
 
     [Benchmark]
     public void EasyEcs_Scan()
     {
-        for (int i = 0; i < Written; i++) _entities[Next()].Get<Hp>().Value--;
+        for (int i = 0; i < Written; i++) _entities[Next()].WriteHp().Value--;
         _world.Update<ScanAll>();
     }
 
@@ -344,7 +344,7 @@ public class RemovalComparison
         WarmUp(EasyEcs_Removed, () =>
         {
             long sent = 0;
-            foreach (var e in _entities) sent += e.Get<Expired>().Count;
+            foreach (var e in _entities) sent += e.Expired.Count;
             return sent;
         });
     }
@@ -436,8 +436,8 @@ public class RemovalComparison
     public void EasyEcs_Removed()
     {
         NextSlice();
-        foreach (int i in _previous) if (i >= 0) _entities[i].Set(new Buff(10));
-        foreach (int i in _current) _entities[i].Remove<Buff>();
+        foreach (int i in _previous) if (i >= 0) _entities[i].SetBuff(10);
+        foreach (int i in _current) _entities[i].RemoveBuff();
         _world.Update<RemovalsOnly>();
         _sent += Removed;
     }

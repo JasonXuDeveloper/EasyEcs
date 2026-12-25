@@ -90,7 +90,7 @@ public static class Requests
     private static int ServeByHand(World world, Span<EntityId> served, Span<int> keys)
     {
         int count = world.CollectIds<MaxRowsBenchmark.Request>(served);   // the rest waits
-        for (int i = 0; i < count; i++) keys[i] = world.GetEntity(served[i]).Read<MaxRowsBenchmark.Request>().Key;
+        for (int i = 0; i < count; i++) keys[i] = world.GetEntity(served[i]).Request.Key;
         world.DestroyEntities(served[..count]);
         foreach (int key in keys[..count]) world.CreateEntity(new MaxRowsBenchmark.Loaded(key));
         return count;

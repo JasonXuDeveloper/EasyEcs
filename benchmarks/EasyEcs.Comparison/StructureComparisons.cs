@@ -32,7 +32,7 @@ public class HierarchyComparison
     private const int Squads = 1_000, Members = 10;
 
     private EasyEcs.World _world;
-    private EasyEcs.Entity[] _leaders, _members;
+    private EasyEcs.Entity[] _leaders;
     private F.EntityStore _store;
     private F.Entity[] _fLeaders;
 
@@ -41,7 +41,6 @@ public class HierarchyComparison
     {
         _world = new EasyEcs.World();
         _leaders = new EasyEcs.Entity[Squads];
-        _members = new EasyEcs.Entity[Members];
         Check(EasyEcs_ChildOf, () => _world.EntityCount);
     }
 
@@ -64,7 +63,7 @@ public class HierarchyComparison
     public int EasyEcs_ChildOf()
     {
         _world.CreateEntities(_leaders, new Squad(100));
-        foreach (var leader in _leaders) _world.CreateEntities(_members, new ChildOf(leader), new Member(1));
+        foreach (var leader in _leaders) _world.CreateEntities(Members, new ChildOf(leader), new Member(1));
         return _world.DestroyAll<Squad>();
     }
 
@@ -381,8 +380,8 @@ public class DisableComparison
     public long EasyEcs_Tag()
     {
         NextSlice();
-        foreach (int i in _previous) if (i >= 0) _units[i].Remove<Asleep>();
-        foreach (int i in _current) _units[i].Set(new Asleep());
+        foreach (int i in _previous) if (i >= 0) _units[i].RemoveAsleep();
+        foreach (int i in _current) _units[i].SetAsleep();
         long total = 0;
         Vigors.SumAwake(_world, ref total);
         return total;
@@ -392,8 +391,8 @@ public class DisableComparison
     public long EasyEcs_DisableComponent()
     {
         NextSlice();
-        foreach (int i in _previous) if (i >= 0) _units[i].Enable<Vigor>();
-        foreach (int i in _current) _units[i].Disable<Vigor>();
+        foreach (int i in _previous) if (i >= 0) _units[i].EnableVigor();
+        foreach (int i in _current) _units[i].DisableVigor();
         long total = 0;
         Vigors.Sum(_world, ref total);
         return total;
@@ -493,7 +492,7 @@ public ref struct Reap
     {
         if (life.Value > 0) return;
         deaths.Count++;
-        unit.Set(new Fallen());
+        unit.SetFallen();
     }
 }
 
@@ -504,7 +503,7 @@ public ref struct Raise
     private static void Revive(EasyEcs.Entity unit, ref Life life)
     {
         life.Value = 100;
-        unit.Remove<Fallen>();
+        unit.RemoveFallen();
     }
 }
 
@@ -566,7 +565,7 @@ public class StructuralChangeComparison
         Check(EasyEcs_Direct, () =>
         {
             long deaths = 0;
-            foreach (var u in _units) deaths += u.Read<Deaths>().Count + (u.Read<Life>().Value == 100 && !u.Has<Fallen>() ? 0 : 1_000_000);
+            foreach (var u in _units) deaths += u.Deaths.Count + (u.Life.Value == 100 && !u.IsFallen ? 0 : 1_000_000);
             return deaths;
         });
     }
@@ -648,7 +647,7 @@ public class StructuralChangeComparison
     [Benchmark(Baseline = true)]
     public void EasyEcs_Direct()
     {
-        for (int i = 0; i < Killed; i++) _units[Next()].Get<Life>().Value = 0;
+        for (int i = 0; i < Killed; i++) _units[Next()].Life.Value = 0;
         _world.Update<KillPass>();
         _killed += Killed;
     }

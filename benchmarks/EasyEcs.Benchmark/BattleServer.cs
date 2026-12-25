@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 
 namespace EasyEcs.Benchmark.Showcase;
 
-// A battle server that uses every feature of EasyEcs the way users should: plain data, one job per system, state
+// A battle server that uses most features of EasyEcs the way users should: plain data, one job per system, state
 // changes as data. The docs page example.mdx (https://ecs.xgamedev.net/en/docs/example) includes its regions, so the
 // page always shows this code; BattleServerBenchmark measures it and BattleServerTests check it.
 

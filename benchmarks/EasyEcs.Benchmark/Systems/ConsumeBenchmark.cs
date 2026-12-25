@@ -14,13 +14,11 @@ public class ConsumeBenchmark
     [Params(1_000, 100_000)] public int Events;
 
     private World _world;
-    private Entity[] _created;
 
     [GlobalSetup]
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Events * 2 });
-        _created = new Entity[Events];
         for (int i = 0; i < 10; i++)
         {
             HandWritten();
@@ -35,7 +33,7 @@ public class ConsumeBenchmark
     [Benchmark(Baseline = true)]
     public int HandWritten()
     {
-        _world.CreateEntities(_created, new Damage(1));
+        _world.CreateEntities(Events, new Damage(1));
         int total = 0;
         Hits.DestroyEach(_world, ref total);
         return total;
@@ -44,7 +42,7 @@ public class ConsumeBenchmark
     [Benchmark]
     public int Bulk()
     {
-        _world.CreateEntities(_created, new Damage(1));
+        _world.CreateEntities(Events, new Damage(1));
         int total = 0;
         Hits.Consume(_world, ref total);
         return total;
@@ -53,7 +51,7 @@ public class ConsumeBenchmark
     [Benchmark]
     public int EachRow()
     {
-        _world.CreateEntities(_created, new Damage(1));
+        _world.CreateEntities(Events, new Damage(1));
         int total = 0;
         Hits.ConsumeEach(_world, ref total);
         return total;

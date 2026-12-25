@@ -33,7 +33,7 @@ IsaColumn.cs                 the ISA as a column ([IsaColumn]; Locality/Isa.cs n
 WorldSimulation.cs           the headline world, a realistic server tick (compiled unchanged by
                              EasyEcs.Comparison)
 WorldSimulationBenchmark.cs  WorldSimulationBenchmark, MultiWorldBenchmark: the headline
-BattleServer.cs              the battle server, every feature; docs/content/example.mdx includes its regions
+BattleServer.cs              the battle server, most features; docs/content/example.mdx includes its regions
                              (linked into the unit tests and the AOT check)
 BattleServerBenchmark.cs     BattleServerBenchmark: a tick, and the census between ticks (Reports' runners)
 MicroBenchmarks.cs           single operations isolated (diagnostics, not the headline)

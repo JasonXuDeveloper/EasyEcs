@@ -76,7 +76,7 @@ public partial class GroupBenchmark
         long total = 0;
         for (int z = 0; z < 4; z++)
             foreach (var player in _index.Find((_next + z) % Zones))
-                total += player.Read<Vitality>().Value;
+                total += player.Vitality.Value;
         return total;
     }
 
@@ -84,7 +84,7 @@ public partial class GroupBenchmark
     public long Scan()
     {
         _next++;
-        for (int i = 0; i < 100; i++) _scannedPlayers[Pick(i)].Get<PlainZone>().Id = Destination(i);
+        for (int i = 0; i < 100; i++) _scannedPlayers[Pick(i)].PlainZone.Id = Destination(i);
         long total = 0;
         for (int z = 0; z < 4; z++)
         {
