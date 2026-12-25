@@ -151,8 +151,9 @@ public ref struct DeathSystem
 ## 单项操作 [#operations]
 
 `OperationBenchmark` 把那个 World（100,000 个实体）里的单项操作拆出来：EasyEcs、Friflo，以及有对应操作的 Arch 和
-DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各库操作后留下的数据。每一行用的是在该库自己的 API 里找到的最快写法
-（Arch 按 chunk 的 span 遍历；切换状态用结构变更，在这里比它的命令缓冲快）。
+DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各库操作后留下的数据。凡是量过一个库两种写法的地方（Arch 的 chunk span 对 `InlineQuery`
+和 `GetFirst`，它的结构变更切换对命令缓冲，DefaultEcs 的 `Set` 对 `CopyTo`），这一行用较快的那种；其余行只有一种写法，没有和别的
+写法比较过。
 
 <BenchChart bench="OperationBenchmark" title="单项操作，100,000 个实体" />
 
@@ -310,7 +311,7 @@ Friflo 的命令缓冲和直接修改相差不大：大部分开销在遍历本�
 `[ForEach]` 方法，计数放在 `ref Reduce<T>` 里；生成器为它写出[向量循环](/zh/docs/guide/performance/vector-loops)，分支
 变成掩码（`SimdMode.Require`，丢了向量循环就编译失败）。Friflo 和 Arch 在各自的 chunk 上写循环，DefaultEcs 用实体集合和组件池
 的 span，都是一次一个单位（无分支的写法在三个库里都没有更快，所以它们的 tick 保留分支）。在这三个库里写向量循环要手工完成：
-第二个 Friflo 行就是一个，在它的 chunk span 上用 `Vector<T>` 写，条件用掩码，上下限用 min 和 max，用来说明手写能做到什么程度。
+Friflo 的 `Simd` 行就是一个，在它的 chunk span 上用 `Vector<T>` 写，条件用掩码，上下限用 min 和 max，用来说明手写能做到什么程度。
 
 <BenchChart bench="ConditionalComparison" title="让 100,000 个单位燃烧或回血，并统计燃烧数" />
 
