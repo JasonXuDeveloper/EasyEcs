@@ -232,7 +232,7 @@ flowchart TD
 
 `SystemInfo.Loops` 里每个 `[ForEach]` 方法一行，说明生成器把它做成了什么：向量循环及其形式，或者 `scalar` 加原因——和
 [EECS055](/zh/docs/guide/help/analyzer#eecs055) 报的是同一个原因。方法里遍历[缓冲](/zh/docs/guide/data/dynamic-buffers#loops)的循环会追加
-`loop '...': vector (...)` 或 `loop '...': scalar (原因)`。一行里还可能说明查找会在超出末级缓存时预取，或者这个方法每次运行最多处理
+`loop '...': vector (...)` 或 `loop '...': scalar (原因)`。一行里还可能说明查找会在超出缓存时预取（向量循环写的是超出末级缓存时），或者这个方法每次运行最多处理
 `N` 行（`MaxRows`）。`FusedWith` 给出和它合并成一次遍历的下一个系统。
 
 ```csharp

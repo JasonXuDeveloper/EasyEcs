@@ -58,8 +58,8 @@ major or minor version that needs code changes? The
 **Vector loops**
 
 - A `[ForEach]` method written for one row runs as a SIMD loop, as Burst does for a job: numeric components of one or
-  several fields, `Vector2` / `Vector3` / `Vector4`, `byte` to `double` lanes, `if`, `?:`, `switch` and `return`,
-  optional components, calls to your own helpers, inline arrays, reductions, emitted records and structural changes
+  several fields, `Vector2` / `Vector3` / `Vector4`, `byte` to `double` lanes, enums and one-field `bool` components, `if`, `?:`, `switch` and `return`, integer division, `MathF` functions,
+  optional components, calls to your own helpers (also those of assemblies built with EasyEcs), inline arrays, reductions, emitted records and structural changes
   under a condition. The results are the same bit for bit (unless you choose `FloatMode.Fast`), and there is nothing to
   change in code. See [vector loops](/en/docs/guide/performance/vector-loops).
 - Loops over spans and buffers inside a method get vector loops too. See
@@ -78,8 +78,11 @@ major or minor version that needs code changes? The
 - `tile.ColdStart(value)` settles a tile again from a value. `[GaussSeidel]` settles a field in place, tiles color by color. See
   [settling steps](/en/docs/guide/performance/settling-steps).
 - Pair methods: write what one entity does with one `[Neighbor]` within a distance, and the world finds the neighbors.
+  A method that writes both sides by `ref` handles each pair once, and `Parallel = true` splits pair methods too.
   `[OrderBy]` keeps a table's rows in the order of a key, and `world.SortRows<T>()` and `world.Clusters<T>()` give you
   the same structure by hand. See [pairs](/en/docs/guide/performance/pairs).
+- `Lanes.Compact` and `Lanes.Selection` pick the elements and row numbers a mask selects, for batch methods. See
+  [vector loops](/en/docs/guide/performance/vector-loops#names-in-generated-code).
 
 **Declarations on a type**
 
@@ -152,7 +155,8 @@ major or minor version that needs code changes? The
 - Large worlds on Linux use 2 MiB pages, and a `Reserve` pays its page faults up front. See the
   [decision](/en/docs/decisions#d163-populate-reservations).
 - `Capture(into)` and `Restore` copy only what was written since the last time, and copies past the last-level cache
-  write around it. A clone or prefab instance shares a buffer's list until one of them writes it. See the decisions on
+  write around it, as vector loops do for a column they write without reading. A clone or prefab instance shares a
+  buffer's list until one of them writes it. See the decisions on
   [snapshots](/en/docs/decisions#d152-fewer-copies) and [shared buffers](/en/docs/decisions#d124-shared-buffers).
 - Parallel passes: uneven or heavy rows spread over all threads, small passes and reductions cost about what the serial
   method does, and passes whose rows contend for shared state no longer run far slower than on one thread. Claiming the
@@ -161,6 +165,8 @@ major or minor version that needs code changes? The
   with no lookup. See the [decision](/en/docs/decisions#d104-one-query-per-job-type).
 - A query over tracked components no longer makes a call per row to stamp it, and an index keyed by a tuple of
   integers looks up much faster. See the [decision](/en/docs/decisions#d168-query-stamps).
+- A pass that reads other entities at ids or keys it takes by `in` prefetches them once the world outgrows the cache.
+  See the [decision](/en/docs/decisions#d147-prefetching).
 - A unique index keeps each key's entity in the key's record, with no array per key; `SetAll` writes 64 matching rows
   with one fill; `MoveEntities` is faster.
 - The buffer pool is shared across threads, empty prefab buffers take no list, `LoadEntities` hands over the lists it
@@ -188,6 +194,7 @@ major or minor version that needs code changes? The
 - New and stronger analyzer warnings, which fail a build that treats warnings as errors: EECS027, EECS030, EECS033,
   EECS039, EECS053, EECS055, EECS060, EECS061, EECS067, EECS069, EECS071, EECS080, EECS084, EECS086, EECS087, EECS089,
   EECS091, EECS103, EECS107, EECS129 and EECS130 ([migration guide](/en/docs/migration#v4-8-analyzer)).
+- [EECS031](/en/docs/guide/help/analyzer#eecs031) also reports nested creation loops, with the product to reserve.
 - `Restore` stamps only the rows it copies back into a table that kept its rows, so `[Changed<T>]` and `[Removed<T>]`
   see fewer rows after a rollback ([migration guide](/en/docs/migration#v4-8-restore)).
 - Two methods over the same rows may now run as one walk, so their side effects outside the world can interleave

@@ -132,6 +132,11 @@ A component with more fields, or with fields that are not all numbers, is a *wid
 the method uses a few of its 4-byte or 8-byte fields and does enough work to pay for collecting them. Otherwise EECS055
 names the fields to move into a component of their own.
 
+A wide component has two vector forms, AVX-512's permutes on x64 and table lookups on ARM64, and each is written only
+where it pays. So a method can get a loop on one kind of machine and run row by row on another: check
+[`DescribeSchedule()`](#check-the-loop) on the machine you deploy to. Its line names the widths written and ends in
+`; rows on this hardware` when the running CPU has none of them.
+
 One exception: a component holding one struct of 5 to 16 fields of one 4-byte or 8-byte type (eight `int` stats, a 4x4
 matrix) gets a loop when the method does the same to each of them, such as recomputing stats from a base. A value that
 is only copied, or written under a condition, stays scalar, and EECS055 says why.
@@ -142,7 +147,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 
 | Parameter | In a vector loop |
 | --- | --- |
-| Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums | Yes |
+| Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums, or a `bool` as the component's only field | Yes |
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
 | A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]` of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
@@ -151,7 +156,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | `Entity` | Yes, for the changes and records below |
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
-| [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. By default the method runs one row at a time, which can be faster when the targets are spread over many tables |
+| [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. By default the method runs one row at a time, which can be faster when the targets are spread over many tables. A key lookup (`TryFind`, `Find`, `Count`) has no vector form |
 | `Mut<T>`, `World`, `EntitySpan`, spans, `Scratch<T>`, `DynamicBuffer<T>`, `Tile` | No. Loops over the buffer's elements inside the method can still be vectorized |
 
 **Structural changes.** A change of the row's entity under a condition
@@ -173,13 +178,18 @@ as the numbers it holds, and `float`, `int` and `uint` mix freely. Records of tw
 
 - local variables, `=`, compound assignment, `++` / `--`;
 - `+ - * /`, `%` of integers, `& | ^ ~`, shifts, comparisons, `&&`, `||`, `!`;
-- `?:`, `if` / `else`, `switch`, `return`;
+- `?:`, `if` / `else`, `return`;
+- `switch` expressions and statements, and patterns (property, positional, relational, `var`) over numbers, enums and
+  `bool`s, and structs and tuples of them. A row no arm of an expression matches throws, as in C#. List patterns,
+  `goto case` and a `switch` over strings or objects keep the method row by row;
 - conversions between the number types;
 - operators of the vector types (`Vector2`, `Vector3`, `Vector4`);
 - `Math` / `MathF` functions such as `Min`, `Max`, `Abs`, `Clamp`, `Sqrt`, `Floor`, `Ceiling`, `Round`, `Truncate`,
   `CopySign`, `FusedMultiplyAdd` and `Lerp`;
-- your own static helpers and properties, as long as their source is in the solution and they are not virtual or
-  recursive. The generator inlines them, so a helper costs what the same code written inline costs.
+- your own [helpers](#helpers), and `new Position(x, y)` or `p with { … }` of a struct component.
+
+`%` of `float` or `double` has no vector form, and neither has `/` or `%` of `long` by anything but a constant power of
+two: either keeps the method one row at a time.
 
 A function with no exact vector form (`Sin`, `Exp`, `Atan2`, `Pow` by a variable, ...) is called once per lane inside
 the loop when the rest of the body does enough vector work to pay for it; otherwise the method stays one row at a time
@@ -203,6 +213,24 @@ same small type.
 
 **A `bool`** among other fields that the method uses keeps it scalar: put the flag in a component of its own, or use a
 tag.
+
+### Your own helpers [#helpers]
+
+Write helpers freely. The generator inlines them into the loop, so a helper costs what the same code written inline
+costs: static and extension methods, methods and properties of your structs (a component's own included, also ones
+that write `this`), and the method's local functions, with `ref` and `out` arguments and early returns, up to 8 calls
+deep. A helper that writes through a `ref`, `out` or `this` is called in a statement of its own.
+
+A call stays a call, and the method runs one row at a time, when the helper is virtual, recursive, deeper than 8, an
+interface member, a delegate or an instance method of a class, or when its body has a loop, a lambda, a local function,
+`try` or `throw`, `goto`, `stackalloc`, or a `using`, `lock`, `fixed`, `unsafe` or `checked` block. A body that names a
+`private` member of another type keeps the call too: make the member `internal`. EECS055 names the call and the reason.
+
+A helper or a constructor of **another assembly** is inlined when that assembly was built with EasyEcs: its generator
+records small public helpers that take and return values, and constructors that only set fields from their parameters
+(a positional record struct, say). An IDE can report an outdated reason until the helper's file is edited; a build reads
+every file. Without that, set the fields by name (`new Velocity { Value = v }`). A [lambda
+pass](/en/docs/guide/basics/queries#lambda-passes) inlines none of your calls: use a `[ForEach]` method.
 
 ### The results do not change [#same-results]
 
@@ -286,6 +314,9 @@ public ref struct MeasureSpeed
 | --- | --- | --- |
 | `Exact` (default) | Bit for bit: called once per lane if the body does enough besides them, else the method stays scalar | The method stays scalar |
 | `Fast` | .NET's vector approximations, 1 to 2 ulp from the scalar functions | Each lane adds its own share, so the rounding differs |
+
+`Fast` also gives a vector form to `Tan`, `Log10`, `Sinh`, `Cosh` and `Tanh` of floats and to `Pow` (`float` by any
+exponent, `double` by 2, 3, 4, -1, -2 or 0.5), and it divides by a constant by multiplying with its reciprocal.
 
 `Fast` results can differ from the method's and from another machine's, as Burst's `FloatMode.Fast`. Integer sums, and
 `Min` / `Max` of any lane type, are exact either way.
@@ -450,6 +481,13 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | Use `FloatMode.Fast` where the last digits do not matter | Float sums and `Sin` / `Exp` stop holding the method back |
 | Prefer a tag or `ReadOnlyMaybe<T>` to a flag field | A `bool` among other fields keeps the method scalar |
 | Let the rows pass in long runs | A vector of rows that all take part is cheaper than one with holes |
+| Write a column the method does not read whole (`x = new X(…)`, not `+=`) | Past the last-level cache the loop can stream it |
+
+**Streaming.** When the columns a pass moves are larger than the last-level cache and a run has at least 1,024 rows,
+the loop writes a column it never reads with non-temporal stores, so the old contents are not read into the cache
+first. A `+=` or a conditional write keeps plain stores. The schedule line says
+`write-only columns streamed past the last-level cache`; there is nothing to set
+([D155](/en/docs/decisions#d155-streaming-stores)).
 
 ## What it costs [#what-it-costs]
 

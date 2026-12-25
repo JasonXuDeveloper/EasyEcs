@@ -61,7 +61,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `[Tile]` | 特性 | 标在带 `[LookupKey]` 或 `[UniqueKey]` 成员的 partial 组件上：生成器按这个键写出 `ITile<TKey>`，形状来自它的属性（`Width`、`Depth`、`Height`、`Faces`、`Halo`、`Neighborhood`、`Boundary`），并写出 `Beside`。 |
 | `[GroupBy]`、`[WhenTargetDestroyed(policy)]`、`[NotSaved]` | 特性 | 每个 World 从第一张含这个类型的表开始应用的设置：分组、目标被销毁时链接的策略；`[NotSaved]`：任何存档都不写这个类型，读档保留 World 自己的单例。 |
 | `[OrderBy(box...)]`、`IOrderKey<TKey>` | 特性、接口 | 写在 partial 组件的成员上：每个 World 让含这个组件的表按这个键排序（`Box`；`Interval`，默认每 10 次更新；`Margin`，默认 0），覆盖邻居对方法初始化时请求的顺序；生成器写出显式的 `OrderKey` 和 `BoxPoint`。 |
-| `[Neighbor]` | 特性 | 写在 `[ForEach]` 方法的参数上：成对中另一个实体的组件（按 `in` 取）或它的 `Entity`；方法对第一个判断给出的截断距离以内的每一对运行一次（邻居对方法）。 |
+| `[Neighbor]` | 特性 | 写在 `[ForEach]` 方法的参数上：成对中另一个实体的组件（按 `in` 取）或它的 `Entity`；方法对第一个判断给出的截断半径以内的每一对运行一次（邻居对方法）。 |
 | `RowClusters`、`ClusterPair` | ref struct、record struct | 一张有序表的行，每 `Size` 行一簇（8 行，ARM64 上 4 行），每簇一个包围盒（`world.Clusters<T>()`、`entities.Clusters`）：`Count`、`SortedRows`、`Start`、`End`、`Min(axis)`、`Max(axis)`、`Read<T>()`、`Ids`、`Has(row)`、`Pairs(cutoff, into)`、`Pairs(other, cutoff, into)`。 |
 | `IRowOrder<T>`、`RowKeys` | 接口、静态类 | 给生成代码用：顺序怎样读一行（`Key`、`Point`，静态成员），一个点按格子大小量化后的 Morton 码和 Hilbert 码（`RowKeys.Morton`；`RowKeys.Hilbert` 用于 2 或 3 个轴），O(1)。 |
 | `Scratch<T>` | ref struct | `[ForEach]` 参数：方法在当前线程上的工作内存，在行、遍历和 World 之间保留：`Value`。 |
@@ -76,6 +76,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `TileRows<TTile>`、`TileRow<TTile>`、`TileCursor<TCell, TTile>`、`TileStencil` | ref struct、结构体、枚举 | `ExchangeHalo` 之后，瓦片持有模板采样的层，外面带一圈 `Halo` 个格子的 halo：`Rows(reads)` 遍历活跃行，`At(row)` 在一行周围采样（`Load128`、`Load256`、`LoadVector`、`this[dx, dy, dz]`），`this[x, y, z]`。 |
 | `Cell<TCell, TTile>` | ref struct | 处理瓦片一个格子的方法的 `[ForEach]` 参数：`Value`、`X`、`Y`、`Z`、`this[dx, dy, dz]`；写一个 `TCell` 的 `out`，方法就成了网格的一步。 |
 | `Layer<TCell, TTile, TLayer>`、`ILayer`、`Ground<TTile>`、`ITileLayers` | ref struct、接口、结构体 | 格子方法读高瓦片里的一层（`TLayer` 指明哪一层）、同一网格上只有一层的瓦片形状，以及把遍历限定在 `From` 到 `To` 层的组件。 |
+| `GaussSeidelAttribute` | 特性 | 用在 `ref Tile` 方法上的 `[ForEach, GaussSeidel]`：原地写格子，瓦片按颜色分批步进；`MaxSweeps`（0 表示瓦片的格子数）限制每次更新的扫描次数。每个醒着的瓦片 O(扫描次数 × 格子数)。 |
 | `TileColumns<TCell, TTile>` | ref struct | 按向量遍历一行的各列（`cursor.Columns(step)`）：`Load128` 到 `Load512`、`LoadVector`、`Store`、`X`。 |
 | `ISystemGroup`、`ISystemGroupWith<T>`、`ISystemGroupWithout<T>`、`[UpdateInGroup<T>]`、`[UpdateBefore<T>]`、`[UpdateAfter<T>]`、`[UpdateInterval(n, Phase = p)]` | 接口、特性 | 系统分组（可通过接口加过滤条件）、排序与节奏。 |
 | `SystemErrorPolicy` | 枚举 | `Throw`（默认）或 `Disable`：系统抛异常时怎么办。 |
@@ -102,7 +103,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `entity.Destroy()` | O(c) | 表的最后一行补上空位（遍历期间变成墓碑）；回收 id；失效句柄直接忽略；从索引里摘掉；级联销毁 `ChildOf` 子实体并执行目标策略；开了 `WorldOptions.DestroyLogCapacity` 时多写一条 16 字节的记录 |
 | `world.DestroyAll<T1..Tn>(filter)` | O(M + S) | 一次过闸门销毁所有匹配并返回数量；遍历期间也安全 |
 | `world.CollectIds<T1..Tn>(into, filter)` | O(M)，再加 `into` 写满前读过的行 | 按查询顺序把匹配实体的 id 写进 span，写满为止，返回写了几个：一批有上限的工作，交给 `DestroyEntities`、`SaveEntities` 或结构变更；所有行都匹配的表一次拷贝，`into` 放得下一整个 64 行的字时一次 `Lanes.Compact`；不分配 |
-| `world.DestroyEntities(ids)` | O(ids × c) | 一次过闸门、一次级联销毁一组 id 并返回数量；失效的和重复的 id 会跳过；遍历期间也安全 |
+| `world.DestroyEntities(ids)` | O(id 数 × c) | 一次过闸门、一次级联销毁一组 id 并返回数量；失效的和重复的 id 会跳过；遍历期间也安全 |
 | `entity.IsAlive` / `world.IsAlive(id)` | O(1) | |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` | O(1) | 这个版本的实体不存活时返回 false（或抛异常） |
 | `world.EntityCount` | O(1) | |
@@ -151,7 +152,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)` | O(count × (c + n)) | 每个实例都是同样的值；只过一次闸门，表最多扩容一次，每个给定的列一次填满 |
 | `world.Instantiate(prefab, int count, in T1 … in Tn)` | O(count × (c + n)) | 同上，但不写句柄 |
 | `world.Reserve(prefab, count)` | O(c)，外加一次扩容 | 为接下来 `count` 个实例要进的表预留空间，生成波次在 tick 中不再扩容；也预留实例的索引键、退休表和空闲 id（不含缓冲列表：用 `ReserveBuffers`）；数量为负或超过 World 最多能持有的实体数时抛 `ArgumentOutOfRangeException`，什么都不改 |
-| `world.ReserveBuffers(prefab, count)` | O(c + 行数)，外加一次性 O(lists) 次分配 | 给预制体带的每个 `DynamicBuffer<T>` 补池（`FillPool`），直到每个实例、每个带它的成员都有一个列表，和其他 World 预留的分开计算；同一个 World 的多个预制体之间不累加 |
+| `world.ReserveBuffers(prefab, count)` | O(c + 行数)，外加一次性 O(列表数) 次分配 | 给预制体带的每个 `DynamicBuffer<T>` 补池（`FillPool`），直到每个实例、每个带它的成员都有一个列表，和其他 World 预留的分开计算；同一个 World 的多个预制体之间不累加 |
 | `entity.Clone()` | O(c) | 同一 World、同一张表里的新实体，复制全部组件；实体不存活或已退休（因清理组件而保留）时抛异常 |
 
 ## 动态缓冲 [#dynamic-buffers]
@@ -161,7 +162,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | API | 复杂度 | 说明 |
 | --- | --- | --- |
 | `bag.Count`、`bag.Capacity`、`bag[i]`、`AsReadOnlySpan()`、`GetEnumerator()` | O(1) | 只读；下标越界抛异常 |
-| `bag.Add(item)` / `AddRange(items)` | 均摊 O(1) / O(items) | `items`：span、多个值（`params`）或 `CollectionsMarshal.AsSpan(list)`；只在缓冲区扩容时分配 |
+| `bag.Add(item)` / `AddRange(items)` | 均摊 O(1) / O(元素数) | `items`：span、多个值（`params`）或 `CollectionsMarshal.AsSpan(list)`；只在缓冲区扩容时分配 |
 | `bag.Insert(i, item)` / `RemoveAt(i)` | O(count) | 保持顺序 |
 | `bag.RemoveAtSwapBack(i)` | O(1) | 最后一个元素移到 `i` |
 | `bag.Clear()` | O(1)，元素含引用时 O(count) | 保留容量 |
@@ -169,7 +170,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `bag.SetCount(n)` | O(增加或去掉的元素数) | 返回要写的 span（`AsSpan()`）；增加的元素为 `default`；只有缓冲扩容时分配 |
 | `bag.TrimExcess()` | O(count) | 重新分配到 count 大小；空缓冲把列表还给池，不再持有列表 |
 | `DynamicBuffer<T>.MaxPooledLength` | O(1) | 销毁的 `T` 缓冲还给[缓冲池](/zh/docs/guide/data/dynamic-buffers#pool)的列表最长多少个元素（默认 4 KB 能放下的个数）；按元素类型、整个进程生效，启动时设置 |
-| `DynamicBuffer<T>.FillPool(lists)` | 一次性 O(lists) 次分配；池里够了就是 O(1) | 往池里放 `MaxPooledLength` 个元素的空列表，直到有 `lists` 个；按元素类型、整个进程生效，在设好 `MaxPooledLength` 之后调用 |
+| `DynamicBuffer<T>.FillPool(lists)` | 一次性 O(列表数) 次分配；池里够了就是 O(1) | 往池里放 `MaxPooledLength` 个元素的空列表，直到有 `lists` 个；按元素类型、整个进程生效，在设好 `MaxPooledLength` 之后调用 |
 
 预制体的实例、克隆和快照共用缓冲列表：每个缓冲 O(1)。某个持有者第一次写时先复制，O(count)（写时复制）。
 存档要编码每个元素：O(元素数)。
@@ -188,15 +189,15 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `[ForEach]` / `[EntityMethod]` 方法或 lambda 遍历的 `[View]` 参数 | 同把这些组件直接当参数 | job 在行上构造视图（每个字段一个 ref，不拷贝）；`ref` 字段算系统的写（被追踪的组件每个访问过的行都打 tick），`Mut<T>` 字段算只在写过的行上打 tick 的写（没有向量循环），`ref readonly` 字段算读；调用视图成员的方法，和把同样代码写在参数上一样能得到向量循环（成员被内联）；接收视图的 lambda 遍历保留标量循环；同一组件被访问两次报 EECS099 |
 | `[View]` 生成的 `entity.AsX()` / `TryGetX(out X)` | O(字段数) | 每个字段一个 ref（`ref` 用 `Get`，`ref readonly` 和 `Mut<T>` 用 `Read`，`Mut<T>` 的写入会打 tick）；缺组件或实体不存活时 `AsX` 抛异常，`TryGetX` 返回 false；不是结构变更 |
 | `[ForEach, Consume]` | 遍历本身，之后 O(M + S)：一次 `DestroyAll`（整张表一起释放）或每行一次销毁 | 遍历结束时销毁访问过的行：方法不做结构变更时按它的过滤条件做一次 `DestroyAll`，否则在方法处理完每一行后销毁那一行；遍历期间才开始匹配的行保留；批量销毁的遍历抛异常时什么也不销毁；所在的系统独自运行；不能和 `Slices` 一起用（EECS085） |
-| `[ForEach]` 邻居对方法（`[Neighbor]` 参数） | O(N × k) 次调用，k = 一行附近各簇里的邻居数，另外为包围盒把每个邻居行看一遍；每一对都在截断距离内、或判断里给不出截断距离时 O(N × M)；方法符合条件时一次调用处理一个向量的行 | 行和距离通过方法截断判断（逐行或统一）的邻居组成的每一对，包括行自身的实体；两边都按 `ref` 写的方法对每个无序对只运行一次；第一次遍历把被比较组件所在的表排序（2 或 3 个轴用 Hilbert 码，1 个轴用坐标）；`Parallel = true` 分给多个线程（只写自己行的方法结果与串行一致），它所在的系统仍单独运行；预热后不分配（[邻居对](/zh/docs/guide/performance/pairs)） |
+| `[ForEach]` 邻居对方法（`[Neighbor]` 参数） | O(N × k) 次调用，k = 一行附近各簇里的邻居数，另外为包围盒把每个邻居行看一遍；每一对都在截断半径内、或判断里给不出截断半径时 O(N × M)；方法符合条件时一次调用处理一个向量的行 | 行和距离通过方法截断判断（逐行或统一）的邻居组成的每一对，包括行自身的实体；两边都按 `ref` 写的方法对每个无序对只运行一次；第一次遍历把被比较组件所在的表排序（2 或 3 个轴用 Hilbert 码，1 个轴用坐标）；`Parallel = true` 分给多个线程（只写自己行的方法结果与串行一致），它所在的系统仍单独运行；预热后不分配（[邻居对](/zh/docs/guide/performance/pairs)） |
 | `world.ForEachBatch<T1..Tn, TJob>(ref job, filter)` | O(M + S / 64 + 段数) | 连续行的 span；不能做结构变更 |
 | 带向量循环的 `[ForEach]` 方法（生成的，[向量循环](/zh/docs/guide/performance/vector-loops)） | O(M + S / L + 段数)，L = 每个向量的行数（先 `Vector512`，再 `Vector<T>`；按通道大小和 CPU，2 到 64） | 行、结果（`FloatMode.Fast` 之外）、变更 tick 和读写都和逐行运行的方法相同；每段先广播一次统一值，不足 L 行的尾部由方法自己跑；单线程时按 `ForEachMasked` 运行（只有部分行通过的字，每 L 行一个带掩码的向量），并行时按 `ForEachBatchParallel` 跑每块里连续的行；2 到 4 个字段的组件每个向量多一次解交错加载和一次交错存储（没有 AVX2 或 AVX-512 时每行都由方法跑）；`Reduce<T>` 每条通道每个字段一个累加器，每段合并一次；零分配 |
 | `world.ForEachMasked<T1..Tn, TJob>(ref job, filter)` | O(M + S / 64 + 段数 + 部分通过的字数) | 同 `ForEachBatch`，但只有部分行通过的 64 行字整个交给 job，通过的行记成位（`IForEachMasked`），不再按每一段通过的行各调一次；全部通过的字并进连续段。job 的 `FoldWords`（静态方法，不写就什么也不做）在每张表的第一个字之前和最后一个字之后各调一次 |
 | `world.ForEachMaskedParallel<T1..Tn, TJob>(ref job, filter, chunkSize)` | 同 `ForEachMasked`，分给最多 `MaxDegreeOfParallelism` 个线程 | 并行版本，用于 `INoStructuralChanges` 的 job；带向量循环、过滤条件只让部分行通过的并行 `[ForEach]` 编译成它 |
 | `world.ForEachRuns<TJob>(components, writes, ref job)` | O(表数 + 段数)，需要逐行测试的表再加 O(行数 / 64)，外加一次按集合查找 | 运行时指定组件类型：每段全部具备这些组件的行给一个 `ComponentRun`；`writes` 指明 job 写哪些（被追踪的会打 tick）；调用期间结构冻结；集合为空、含单例或托管类型、或 `writes` 超出 `components` 时抛 `ArgumentException`；不超过 64 个组件时不分配 |
 | `run.Count`、`run.Entities`、`run.Read<T>()`、`run.Write<T>()` | O(1) | 这一段的行数、实体 id 和以 span 给出的列；`Read`、`Write` 取集合里的非托管 `T`，`Write` 只能取 `writes` 里的 |
-| `world.ForEachParallel<T1..Tn, TJob>(ref job, filter, chunkSize)` / `ForEachEntityParallel` / `ForEachBatchParallel`（一块中连续行的 span） | O(M + S)，分摊到最多 `MaxDegreeOfParallelism` 个线程 | `INoStructuralChanges` job；每块 1,024 到 `World.MaxChunkSize` 行（job 写被追踪组件时为 4,096 的整数倍），或 `chunkSize` 向上取整到 64（`[ForEach(ChunkSize = n)]`；这时遍历前打开 O(B) 个区段，B 为 4,096 行的区段数，每写 64 行一次原子 OR），每块一个 job 副本（job 做归约 `Reduce<T>` 时保留这些副本，按块的顺序合并，O(块数)）；只在划算时唤醒助手线程 |
-| `world.ParallelFor<TJob>(count, ref job, chunkSize)` / `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)` / `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)` | O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程 | 和 `ForEachParallel` 同一个运行器、同样的块（没有表：没有变更 tick，每块 1,024 到 `World.MaxChunkSize`，或 `chunkSize` 向上取整到 64）；每块一个 job 副本，不合并回来；结构被冻结（结构变更抛异常）；每种 job 类型第一次调用之后 0 B。lambda 写法由生成器编译成这样一个 job，每块内是向量循环 |
+| `world.ForEachParallel<T1..Tn, TJob>(ref job, filter, chunkSize)` / `ForEachEntityParallel` / `ForEachBatchParallel`（一块中连续行的 span） | O(M + S)，分摊到最多 `MaxDegreeOfParallelism` 个线程 | `INoStructuralChanges` job；块的大小按实测的行开销决定，最多 `World.MaxChunkSize`（测量之前约每线程四块，至少 1,024 行；job 写被追踪组件时为 4,096 的整数倍），或 `chunkSize` 向上取整到 64（`[ForEach(ChunkSize = n)]`；这时遍历前打开 O(B) 个区段，B 为 4,096 行的区段数，每写 64 行一次原子 OR），每块一个 job 副本（job 做归约 `Reduce<T>` 时保留这些副本，按块的顺序合并，O(块数)）；只在划算时唤醒助手线程 |
+| `world.ParallelFor<TJob>(count, ref job, chunkSize)` / `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)` / `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)` | O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程 | 和 `ForEachParallel` 同一个运行器、同样的块（没有表：没有变更 tick，块的大小按实测的每项开销决定，最多 `World.MaxChunkSize`，或 `chunkSize` 向上取整到 64）；每块一个 job 副本，不合并回来；结构被冻结（结构变更抛异常）；每种 job 类型第一次调用之后 0 B。lambda 写法由生成器编译成这样一个 job，每块内是向量循环 |
 | `world.Query<T1..Tn>(filter)`，用在 `foreach` 里 | O(M + S) | 指向行内的 ref：被追踪组件的每个被访问行都算写入；循环里不能 `await` |
 | `world.Read<T1..Tn>(filter)`，用在 `foreach` 里 | O(M + S) | 指向行内的 `ref readonly`：不打 tick；其余同 `Query` |
 | `world.Count<T1..Tn>(filter)` | O(M)，需要测位的表再加 S / 64 | 累加表计数，或数存在位（和 tick），AVX-512 下每步 8 个字 |
@@ -233,10 +234,10 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 
 | API | 复杂度 | 说明 |
 | --- | --- | --- |
-| `emit.Add(in T record)` / `AddRange(records)` | 均摊 O(1) / O(records) | 追加到这个块（单线程时是整次遍历）的列表，不加锁、无原子操作；列表来自这个 World 的池，每个都和块用过的最长列表一样长（`TrimExcess` 释放它们） |
+| `emit.Add(in T record)` / `AddRange(records)` | 均摊 O(1) / O(记录数) | 追加到这个块（单线程时是整次遍历）的列表，不加锁、无原子操作；列表来自这个 World 的池，每个都和块用过的最长列表一样长（`TrimExcess` 释放它们） |
 | 遍历结束 | O(块数) | 各块的列表作为分段交给 `Emitted<T>`（没有就先添加），不复制，按块的顺序（行的顺序，和线程数无关）；单例写一次；由读它的系统清空 |
-| `Emitted<T>.Items.Count`、`Clear()` / 第一次按整段读写 | O(1)、O(分段数) / 一次性 O(records) | 只有当记录作为一整段被读写时（`foreach`、`AsReadOnlySpan`、索引器、`SingletonRef`、快照或存档）才拼接分段；`[Drain]` 和 `ParallelFor` 直接按分段运行 |
-| `[Drain]` 遍历 | O(records)，单线程 | 按发出的顺序把每条记录按 `in` 传入，然后 `Clear` 一次；没有 `Emitted<T>` 时什么都不做；抛异常的遍历不清空；零分配 |
+| `Emitted<T>.Items.Count`、`Clear()` / 第一次按整段读写 | O(1)、O(分段数) / 一次性 O(记录数) | 只有当记录作为一整段被读写时（`foreach`、`AsReadOnlySpan`、索引器、`SingletonRef`、快照或存档）才拼接分段；`[Drain]` 和 `ParallelFor` 直接按分段运行 |
+| `[Drain]` 遍历 | O(记录数)，单线程 | 按发出的顺序把每条记录按 `in` 传入，然后 `Clear` 一次；没有 `Emitted<T>` 时什么都不做；抛异常的遍历不清空；零分配 |
 
 `EntityRandom`：确定性随机数：
 

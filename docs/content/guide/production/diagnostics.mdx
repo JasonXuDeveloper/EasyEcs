@@ -252,8 +252,8 @@ without allocating.
 `SystemInfo.Loops` has one line per `[ForEach]` method with what the generator made of it: a vector loop and its forms,
 or `scalar` and the reason, the same reason [EECS055](/en/docs/guide/help/analyzer#eecs055) reports. For a loop over a
 [buffer](/en/docs/guide/data/dynamic-buffers#loops) inside a method it adds `loop '...': vector (...)` or
-`loop '...': scalar (reason)`. A line can also say that lookups are prefetched past the last-level cache, or that the
-method runs at most `N` rows per run (`MaxRows`). `FusedWith` names the next system that runs as one walk with this one.
+`loop '...': scalar (reason)`. A line can also say that lookups are prefetched past the cache (a vector loop says past the last-level cache), or that
+the method runs at most `N` rows per run (`MaxRows`). `FusedWith` names the next system that runs as one walk with this one.
 
 ```csharp
 foreach (var group in server.DescribeSchedule().Groups)

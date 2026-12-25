@@ -1820,6 +1820,10 @@ second write of `T` in the same pass.
   chunk loop of a float sum is one `vaddss` per row). A `ref struct` holding a `ref` field to the local, the first
   shape, pinned it in memory: a load and a store per row, a float sum chained through store forwarding and several
   times slower than the serial pass. A `Reduce<T>` not taken by `ref` would reduce into a copy, so it is EECS002.
+- **`[Accumulate]` keeps a total across passes:** the pass combines its result into the world's value instead of
+  replacing it. The hand-written total is a `ref` singleton every row writes, so the pass stays scalar and on one thread;
+  as a reduction it gets a vector loop and chunks for one more `Combine` per pass. A separate `Total<T>` parameter or a
+  second interface was not needed: only the end differs.
 
 **Considered.** Measured with `ReduceBenchmark` (BenchmarkDotNet, 1,000,000 rows, two runs each, 4 cores at a
 machine load of 10 to 30):
@@ -2770,7 +2774,8 @@ public ref struct Poisoning
   component behind a `ref` field is stamped on every visited row, one behind a `Mut<T>` field only on the rows written
   through `Write()` or a `SetIfChanged` that changed it (as a `Mut<T>` parameter, D66). EECS053 follows writes through
   view members: a `ref` field of a tracked component that a method, or a view member, writes on some paths only is
-  reported, with `Mut<T>` as the fix.
+  reported, with `Mut<T>` as the fix. EECS025 reports a view's `ref` field that no code writes once for the
+  compilation, on the field: a report per method would ask for `in` while another method writes through that field.
 - **From an entity.** The generator writes `entity.AsFighter()` (throws when a component is missing, as `Get` does)
   and `entity.TryGetFighter(out Fighter fighter)`.
 - **What a view may hold.** EECS098 rejects a view that is not a ref struct, is generic, holds a value or a ref of a
@@ -3500,7 +3505,10 @@ collection, which waits for a background one that is still running.
 - **From .NET 11 a `ManualResetEventSlim` waits on a `Lock` too**: a wake that found a helper inside its wait created
   that lock's event on the posting thread (120 B). The helpers park on an `AutoResetEvent` instead (on .NET 11, 2 of
   1.05M wakes allocated before, 0 of 2.8M after).
-- **The tests warm up first.** A steady-state check runs the step until it stops allocating, then measures.
+- **The tests warm up first.** A check of code run many times warms up through `Allocations.WarmUp`, which runs the
+  step until the JIT has settled (no method compiled for a while), then measures. A fixed number of passes raced the
+  tiering of the tests that ran before: an on-stack replacement inside the window allocates on the measuring thread.
+  Turning tiering off would test other code than users run.
 
 **Numbers.** BenchmarkDotNet, the base (`Lock`) and the spin gate interleaved on the same machine, all 0 B:
 - `ParallelForEachBenchmark.Tick` (100k, parallel), 8 rounds: 537 µs on the base, 531 µs with the gate (one base
@@ -4305,7 +4313,11 @@ symmetric form wins on sparse worlds and contacts and loses on dense crowds (abo
 the incremental lists; level when every row passes. 0 B.
 
 **Considered.** Atomics on the written neighbor (no defined order); a chunk per pair of tables (too few chunks);
-choosing chunks by the thread count (results would depend on it).
+choosing chunks by the thread count (results would depend on it). Writing other chunks' rows into a buffer per chunk,
+added in chunk order, instead of colors: it needs a method whose writes only add, was 1.18-1.25 times slower than the
+serial pass on one thread and gained within the noise on four (many more cores could change this). A vector loop for
+the symmetric form: summing a cluster's lanes into the neighbor cost more than the halved pairs saved (1.1-2.3 times
+slower).
 
 ## D155. Past the last-level cache, write-only columns and snapshot copies stream [#d155-streaming-stores]
 
@@ -4613,7 +4625,8 @@ tombstone closed.
 
 **Decision.** The lists of an emitting pass's chunks belong to the world, all as long as the longest chunk needed; a list
 goes back to the pool that made it, wherever its records went, and `TrimExcess` lets them go. A world's `ReserveBuffers`
-is its own until it is disposed; `FillPool` stays the process's.
+is its own until it is disposed; `FillPool` stays the process's. `ReserveBuffers` is a call of its own, not part of
+`Reserve(prefab)`: lists of `MaxPooledLength` elements for every instance can take much memory, so the caller opts in.
 
 **Why.** Which list a chunk gets, and how many worlds on several threads hold at once, are up to the threads, so a pool
 per process with lists of their own lengths kept growing at times no warm-up could cover.
@@ -4712,7 +4725,8 @@ does not say what is missing.
 
 **Decision.** The scratch of a table's sort belongs to the world (one array per role, grown to a power of two, let go by
 `TrimExcess`); a cluster search's is per thread, since a batch method searches on its pass's threads. Neither rents from
-`ArrayPool<T>.Shared`.
+`ArrayPool<T>.Shared`. So does a `MaxRows` run that collects more than 64 ids: it takes the world's array of its
+nesting level.
 
 **Why.** Under high memory load the shared pool drops its arrays at every gen2 collection, so the next sort allocated in
 steady state (8 KB to 590 KB in allocation tests of loaded runs).

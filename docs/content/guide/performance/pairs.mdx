@@ -249,6 +249,7 @@ the body is expensive and you have measured that it wins.
   result**: it takes the pairs in another order. Integer sums match; `float` sums can differ in the last bits, and a
   rule that depends on the order of pairs (the first to merge wins) can decide differently. Small tables run on one
   thread, as the serial pass.
+- A method with a `Mut<T>` parameter cannot be parallel: take the component by `ref`, or drop `Parallel`.
 - A method that writes the neighbor on one side only cannot be parallel
   ([EECS105](/en/docs/guide/help/analyzer#eecs105)):
 
