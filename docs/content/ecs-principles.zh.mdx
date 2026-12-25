@@ -9,6 +9,9 @@ EasyEcs 把**数据**（实体、组件、单例）和**行为**（系统）分�
 同样是它让大型代码库保持解耦：系统彼此一无所知，只认数据。本页讲清每个角色、八条设计规则和一份新功能检查清单。
 其中机械性的部分由分析器在编译期把关。
 
+不熟悉这些词？先读[什么是 ECS？](/zh/docs/what-is-ecs)和[快速开始](/zh/docs/getting-started)。任务已经明确、只是在两个功能之间犹豫，
+看[什么时候用什么](/zh/docs/choose)。
+
 ## 谁负责什么 [#roles]
 
 ```mermaid
@@ -96,7 +99,9 @@ public ref struct DeathSystem
 }
 ```
 
-拆分在运行时没有代价。每个 `[ForEach]` 方法本来就是各自内联的结构体 job；每个系统每次更新的开销是对生成代码的一次直接调用
+拆分在运行时几乎没有代价。每个方法只写一个实体的逻辑，循环由生成器来写，方法体允许时就是
+[向量循环](/zh/docs/guide/performance/vector-loops)，而只做一件事的方法更容易得到它。前后相邻、遍历同样行的几次遍历还可以合成一次
+（[融合](/zh/docs/guide/basics/systems#fusion)，[D121](/zh/docs/decisions#d121-pass-fusion)）。每个系统每次更新的开销是对生成代码的一次直接调用
 （所在程序集系统集合里的一个 `switch` 分支，没有虚调用），有 `OnUpdate` 方法时再加一次调用，以及每个单例参数一次查找；每次遍历直接读按 job
 类型保存的查询。拿不准就拆。
 
@@ -147,7 +152,10 @@ public ref struct DeathSystem
 }
 ```
 
-系统只声明静态成员（[EECS075](/zh/docs/guide/help/analyzer#eecs075)）。常量和 `static readonly` 字段（查找表、可复用的临时缓冲）可以有；
+方法只在一个线程上运行时，用 `ref` 单例参数就对了。要对很多行计数，或者方法带 `Parallel = true`，改用 `ref Reduce<Score>`：
+每段行各数各的，遍历结束时再加起来（[总数](/zh/docs/guide/basics/singletons#totals)）。
+
+系统只声明静态成员（[EECS075](/zh/docs/guide/help/analyzer#eecs075)）。常量和 `static readonly` 字段（查找表）可以有；
 可变的静态字段报 [EECS007](/zh/docs/guide/help/analyzer#eecs007)：它是所有 World 共享的状态，系统移除后还留着。
 
 ### 3. 系统从不引用系统 [#3-systems-never-reference-systems]
@@ -186,12 +194,25 @@ flowchart LR
 实体留下的东西也一样。World 之外的资源（一个连接、一个预留的座位）用[清理组件](/zh/docs/guide/changes/cleanup-and-disable)表示：
 `Destroy` 让实体退休：它带着 `Retired` 标签留下来，直到某个系统释放资源。没有销毁事件需要订阅。
 
+有些事不是状态，而是一个瞬间：一次命中、一次击杀、一条要发的消息。用标签的话，之后还得把它移除。这时发出一条记录：方法接收
+`Emit<Kill>` 参数并调用 `Add`，另一个系统的 `[Drain]` 方法对每条记录运行一次。两个系统互不认识，只认识记录的类型
+（[从遍历里交出记录](/zh/docs/guide/basics/singletons#records)，[D141](/zh/docs/decisions#d141-drain-entity-method-parallel-for)）。
+
+| 发生了什么 | 写什么 | 怎么读 |
+| --- | --- | --- |
+| 实体进入了某个状态（死亡、眩晕） | 标签或字段 | 过滤条件（`With<Dead>`）或字段 |
+| 某个值变了，要通知别人 | 这个值，组件带 `ITracked` | `[Changed<T>]` |
+| 某件事发生了一次（命中、击杀） | 一条记录，经由 `Emit<T>` | `[Drain]` 方法 |
+| 某件事带着自己的数据，而且可能要等（一个请求） | 一个实体 | `[ForEach, Consume]` 方法，[处理完就销毁它](/zh/docs/guide/basics/systems#consume) |
+
 ### 5. 频繁的变化选最便宜的表示 [#5-choose-the-cheapest-representation-for-frequent-changes]
 
 移除组件，或者加回实体以前有过的组件，只是翻一个存在位，实体的行不动。获得一个它所在的表没有对应列的组件，会把这一行拷到另一张表，
 只拷一次。所以给来来去去的状态（`Stunned`、`Burning`、`Dead`）用标签很便宜。但对每个 tick 都变的值，字段仍然比结构变更便宜：
 
-- 用倒计时字段（`Burning.Ticks`），不要每个 tick 重新添加组件；
+- 实体每个 tick 本来就要写时（着火的单位在掉血），用倒计时字段（`Burning.Ticks`），不要每个 tick 重新添加组件；
+- 实体只是在等时，记下到期的 tick（`Cooldown.Until`），不要倒计时：`clock.Tick < Until` 只读这个数，到期之前什么都不写
+  （[计时器](/zh/docs/guide/basics/project-structure#timers)）；
 - 用变更 tick 检测变化：给组件加上 `ITracked`，让消费方用 `[Changed<T>]`，不要增删一个 `Changed` 标签，也不要扫描每一行
   （[变更追踪](/zh/docs/guide/changes/change-tracking)）。任何 `ref` 访问都算写入，所以可能写入原值的一方改用 `Mut<T>`
   参数和 `SetIfChanged`（`[ForEach]` 之外用 `entity.SetIfChanged` / `SetXIfChanged`），值不同才打上 tick，读的一方就不用再比较
@@ -222,10 +243,13 @@ public ref struct SyncSystem
     static void Sync(in Facing facing, ref NetSync sync, ref Reduce<Outbox> outbox)
     {
         sync = new NetSync(facing);
-        outbox.Value.Updates++;    // 真实的服务器在这里把更新放进发送队列
+        outbox.Value.Updates++;    // 这里只计数；真实的服务器在这里把更新写给客户端
     }
 }
 ```
+
+`Outbox` 是一个总数：每次遍历记进自己的 `Reduce<Outbox>`，`[Accumulate]` 再把这次的计数加到单例上
+（[跨更新的总数](/zh/docs/guide/basics/singletons#accumulate)）。
 
 ### 6. 让调度决定效果的先后 [#6-let-the-schedule-order-effects]
 
@@ -337,16 +361,22 @@ public static class PlayerRules
 1. 列出数据：需要哪些组件（每个实体）和单例（每个 World）？
 2. 列出行为，每个一个系统，按它做的事命名。
 3. 按数据流给系统排序（注册顺序、`[UpdateBefore<T>]` / `[UpdateAfter<T>]`）：生产者在前，消费者在后。
-4. 跨模块的响应写成系统查询另一个系统写下的状态，绝不写成系统之间的调用。
-5. 决定每个集合怎么存（[规则 8](#8-choose-how-to-hold-a-collection)）。
+4. 跨模块的响应写成系统查询另一个系统写下的状态，或者排空它发出的记录，绝不写成系统之间的调用。
+5. 决定每个集合怎么存（[规则 8](#8-choose-how-to-hold-a-collection)），每件事用哪个功能（[什么时候用什么](/zh/docs/choose)）。
 6. 编译：违反这些规则的代码过不了分析器。
-7. 每个系统单独测试：建一个 World，加上这个系统和它要读的数据，调用 `Update()`，对数据做断言。
+7. 每个系统单独测试：建一个 World，加上这个系统和它要读的数据，调用 `Update()`，对数据做断言（[测试](/zh/docs/guide/production/testing)）。
 
 ## 相关页面 [#related]
 
 <Cards>
   <Card title="快速开始" href="/zh/docs/getting-started">
     在一个小型模拟里一步一步应用这些规则。
+  </Card>
+  <Card title="什么时候用什么" href="/zh/docs/choose">
+    每种任务的首选写法，以及什么时候该换别的。
+  </Card>
+  <Card title="示例：战斗服" href="/zh/docs/example">
+    在更大的程序里应用这些规则：十四个系统，互相从不提到对方。
   </Card>
   <Card title="系统" href="/zh/docs/guide/basics/systems">
     `[ForEach]` 方法的参数、过滤条件、排序和分组。

@@ -1,6 +1,6 @@
 ---
 title: EasyEcs documentation
-seoTitle: EasyEcs Docs – Allocation-Free ECS for C# and .NET 10
+seoTitle: EasyEcs Docs – Allocation-Free ECS for C# and .NET
 description: Start here. What EasyEcs is, how to install it, a first system in a dozen lines, and the order to read the guide in.
 icon: House
 ---
@@ -8,32 +8,26 @@ icon: House
 import {
   Bot,
   BookText,
-  Boxes,
   CircleQuestionMark,
-  FolderTree,
+  Compass,
   Cpu,
   Gauge,
   Library,
   ListChecks,
-  Network,
+  Play,
   RotateCcwClock,
   Rocket,
   Scale,
-  Search,
   Shapes,
+  Signpost,
   Swords,
-  TriangleAlert,
-  Workflow,
-  Zap,
 } from 'lucide-react';
 
-**EasyEcs is an open-source, allocation-free archetype Entity Component System (ECS) for C# and .NET 10,
-for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends.**
-You write plain data and `[ForEach]` methods. A source generator turns them into inlined struct jobs, an analyzer
-catches design mistakes at compile time, and a full server tick of 100,000 entities takes
+**EasyEcs is an open-source, allocation-free archetype Entity Component System (ECS) for C# and .NET 10 and later, for
+anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time
+backends.** You write plain data and `[ForEach]` methods. A source generator turns them into inlined struct jobs, an
+analyzer catches design mistakes at compile time, and a full server tick of 100,000 entities takes
 <BenchValue k="tick.oneWorld" /> and allocates <BenchValue k="tick.oneWorld.alloc" />.
-
-New to the pattern itself? Read [What is an ECS?](/en/docs/what-is-ecs) first.
 
 <Stats>
   <Stat hero lead />
@@ -44,16 +38,40 @@ New to the pattern itself? Read [What is an ECS?](/en/docs/what-is-ecs) first.
 
 <BenchSource />
 
+## Before you start [#before-you-start]
+
+You need C# and the .NET 10 SDK or a later one. You do not need to know what an ECS is; these words are enough for this
+page:
+
+- An **entity** is one thing in your program: a player, a bullet, a tree. By itself it is only an id.
+- A **component** is a small struct of data on an entity: its position, its health.
+- A **system** is a job of the program: "move everything that has a position and a velocity".
+- A **world** holds the entities, their components and the systems. `world.Update()` runs each system once, which is one
+  frame or one server **tick**.
+
+```mermaid
+flowchart LR
+    U["world.Update()"] --> M[MovementSystem]
+    M -->|reads| V[Velocity]
+    M -->|writes| P[Position]
+    E[entity] -.->|has| V & P
+```
+
+[What is an ECS?](/en/docs/what-is-ecs) explains the pattern, where it fits and where it does not.
+
 ## Install [#install]
 
 ```bash
 dotnet add package EasyEcs
 ```
 
-The package targets `net10.0` (.NET 10 and later) and brings the source generator, the analyzer and its code fixes with it. There is
-nothing to register.
+The package targets `net10.0` (.NET 10 and later) and brings the source generator, the analyzer and its code fixes with
+it. There is nothing to register.
 
 ## A first system [#first-system]
+
+A program that moves one entity. Three things are declared: the data (`Position`, `Velocity`), the logic (`Move`) and the
+world that holds them.
 
 ```csharp title="Program.cs"
 using EasyEcs;
@@ -74,73 +92,90 @@ public ref struct MovementSystem
 }
 ```
 
-`ref` marks what the system writes and `in` what it only reads. The generator reads those two words to build the
-loop, to decide which systems may run in parallel, and to tell [change tracking](/en/docs/guide/changes/change-tracking)
-which rows were written.
+`Move` is written for one entity. `ref` marks what it writes and `in` what it only reads. The generator reads those two
+words to build the loop, to decide which systems may run in [parallel](/en/docs/guide/performance/threading), and to tell
+[change tracking](/en/docs/guide/changes/change-tracking) which rows were written.
+
+You never call `Move`, and you do not write the loop. This is what runs instead, a loop that moves several entities with
+one instruction (a [vector loop](/en/docs/guide/performance/vector-loops)):
+
+<Tabs items={['You write', 'The generator writes']}>
+<Tab value="You write">
+
+```csharp doccheck=skip
+[ForEach]
+static void Move(ref Position p, in Velocity v) => p = new(p.X + v.X, p.Y + v.Y);
+```
+
+</Tab>
+<Tab value="The generator writes">
+
+```csharp doccheck=skip
+// The loop of MovementSystem's generated job, trimmed. LF is the vector type the hardware has.
+for (; i < end; i += LF.Count)
+{
+    var __c1_0 = LF.Load(ref e1, i);    // positions
+    var __c2_0 = LF.Load(ref e2, i);    // velocities
+    __c1_0 = __c1_0 + __c2_0;
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</Tab>
+</Tabs>
 
 ## Where to start [#where-to-start]
 
+From simple to hard. Each page uses only what the ones before it taught.
+
 <Cards>
-  <Card icon={<Shapes />} title="What is an ECS?" href="/en/docs/what-is-ecs">
-    Entities, components and systems, archetype and sparse-set storage, and when an ECS fits.
+  <Card icon={<Shapes />} title="1. What is an ECS?" href="/en/docs/what-is-ecs">
+    Entities, components and systems, how they lie in memory, and when an ECS fits.
   </Card>
-  <Card icon={<ListChecks />} title="Features" href="/en/docs/features">
-    Every feature on one page: what it does, when to use it, what it costs.
+  <Card icon={<Rocket />} title="2. Getting started" href="/en/docs/getting-started">
+    Build a small simulation step by step, from an empty project to the update loop.
   </Card>
-  <Card icon={<Rocket />} title="Getting started" href="/en/docs/getting-started">
-    Build a small simulation step by step, from the world to the update loop.
+  <Card icon={<Play />} title="3. Live demo" href="/en/docs/demo">
+    A world running in your browser, beside the C# code that moves it.
   </Card>
-  <Card icon={<Swords />} title="Example: a battle server" href="/en/docs/example">
-    Every feature in one world: the code of the battle server benchmark.
+  <Card icon={<Compass />} title="4. ECS principles" href="/en/docs/ecs-principles">
+    Eight rules for turning a feature into data and small systems.
+  </Card>
+  <Card icon={<Signpost />} title="5. What to use when" href="/en/docs/choose">
+    The first choice for each task, and when to leave it.
+  </Card>
+  <Card icon={<Swords />} title="6. Example: a battle server" href="/en/docs/example">
+    Most features in one world, explained section by section. Read it after the basics of the guide.
   </Card>
 </Cards>
-
-Rather read whole programs? The [samples](/en/docs/samples) go from a first world to a Minecraft-style server, each
-with a walkthrough of its files.
-
-## Reading order [#reading-order]
 
 ```mermaid
 flowchart LR
-    W[What is an ECS?] --> F[Features] --> G[Getting started] --> P[ECS principles] --> X[Example]
-    X --> U[Guide] --> R[Reference]
-    U --> Perf[Performance] --> A[Architecture]
-    F --> C[Compare]
+    W[What is an ECS?] --> G[Getting started] --> P[ECS principles] --> C[What to use when]
+    C --> B[Guide: basics] --> D[Guide: the page<br/>your task needs]
+    B --> S[Samples] --> X[Battle server]
 ```
+
+Rather see everything first? [Features](/en/docs/features) lists every feature on one page: what it does, when to use it,
+what it costs. The [cheat sheet](/en/docs/cheat-sheet) is the same as code to copy. The [samples](/en/docs/samples) are
+whole programs, from a first world to a Minecraft-style server, each with a walkthrough of its files.
 
 ## Guide [#guide]
 
-The guide has one page per concept, in the order you need them.
+The guide has one page per concept, in the order you need them. Read the basics in order, then open the others when a task
+asks for them. Each page says when to use its feature, when not to, and what it costs.
 
-<Cards>
-  <Card icon={<FolderTree />} title="Structuring a real project" href="/en/docs/guide/basics/project-structure">
-    Where components, systems, the host loop and the tests go, as `dotnet new easyecs` lays them out.
-  </Card>
-  <Card icon={<Boxes />} title="Entities and components" href="/en/docs/guide/basics/entities-and-components">
-    Handles, ids, tags and the generated members.
-  </Card>
-  <Card icon={<Search />} title="Queries and filters" href="/en/docs/guide/basics/queries">
-    `Query`, `Count`, `Any`, `QueryFilter`, struct jobs and `[EntityMethod]` methods on one entity.
-  </Card>
-  <Card icon={<Workflow />} title="Systems" href="/en/docs/guide/basics/systems">
-    `[ForEach]` methods, ordering, groups, cadence, consumed events and errors.
-  </Card>
-  <Card icon={<Zap />} title="Change tracking" href="/en/docs/guide/changes/change-tracking">
-    Visit only the rows written or removed since a system last ran.
-  </Card>
-  <Card icon={<Network />} title="Threading" href="/en/docs/guide/performance/threading">
-    One owner thread per world, parallel systems and parallel `[ForEach]`.
-  </Card>
-  <Card icon={<TriangleAlert />} title="Common mistakes" href="/en/docs/guide/help/common-mistakes">
-    What goes wrong first, and the rule or analyzer error that catches it.
-  </Card>
-</Cards>
+{/* search: skip */}
 
-The rest of the guide covers singletons, structural changes, `ref` and `await`, dynamic buffers, indexes and
-relations, hierarchies, groups, cleanup and disable, [prefabs](/en/docs/guide/basics/prefabs), bulk changes, snapshots, saves,
-migration and unloading, [hosting](/en/docs/guide/production/hosting), [testing](/en/docs/guide/production/testing),
-[debugging and diagnostics](/en/docs/guide/production/diagnostics), [troubleshooting](/en/docs/guide/help/troubleshooting), and every
-[analyzer rule](/en/docs/guide/help/analyzer).
+| Part | What it teaches | Pages |
+| --- | --- | --- |
+| Basics | Data, logic and where the files go | [Entities and components](/en/docs/guide/basics/entities-and-components), [queries](/en/docs/guide/basics/queries), [systems](/en/docs/guide/basics/systems), [singletons](/en/docs/guide/basics/singletons), [prefabs](/en/docs/guide/basics/prefabs), [project structure](/en/docs/guide/basics/project-structure) |
+| Changes | Entities that change, and finding out what changed | [Structural changes](/en/docs/guide/changes/structural-changes), [change tracking](/en/docs/guide/changes/change-tracking), [bulk changes](/en/docs/guide/changes/bulk), [cleanup and disable](/en/docs/guide/changes/cleanup-and-disable), [`ref` and `await`](/en/docs/guide/changes/refs-and-await) |
+| Data | Lists, links and lookups | [Dynamic buffers](/en/docs/guide/data/dynamic-buffers), [hierarchy](/en/docs/guide/data/hierarchy), [indexes and relations](/en/docs/guide/data/indexes-and-relations), [groups](/en/docs/guide/data/groups) |
+| Saves | Keeping and moving a world | [Saves](/en/docs/guide/saves/saves), [snapshots](/en/docs/guide/saves/snapshots), [migration and unloading](/en/docs/guide/saves/migration-and-unload) |
+| Production | Running it for real | [Testing](/en/docs/guide/production/testing), [debugging and diagnostics](/en/docs/guide/production/diagnostics), [hosting](/en/docs/guide/production/hosting), [C, Rust, Go and Node](/en/docs/guide/production/interop) |
+| Performance (advanced) | Measuring, then going faster | [High performance](/en/docs/guide/performance/high-performance), [vector loops](/en/docs/guide/performance/vector-loops), [threading](/en/docs/guide/performance/threading), [neighbor pairs](/en/docs/guide/performance/pairs), [grids](/en/docs/guide/performance/grids), [settling steps](/en/docs/guide/performance/settling-steps) |
+| Help | When something goes wrong | [Common mistakes](/en/docs/guide/help/common-mistakes), [troubleshooting](/en/docs/guide/help/troubleshooting), [analyzer rules](/en/docs/guide/help/analyzer) |
 
 ## Compare [#compare]
 

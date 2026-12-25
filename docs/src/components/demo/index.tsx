@@ -28,7 +28,7 @@ interface Stats {
   updateMs: number;
   fps: number;
   /** Motion group times: vector loops, and the same methods with SimdMode.Off */
-  batchMs: number;
+  vectorizedMs: number;
   entityMs: number;
 }
 
@@ -41,8 +41,8 @@ const text = {
     resume: 'Resume',
     reset: 'Reset',
     count: 'Entity count',
-    motion: 'The same motion written two ways, measured live:',
-    batched: '[ForEach], the generated vector loop',
+    motion: 'The same motion run two ways, measured live:',
+    vectorized: '[ForEach], the generated vector loop',
     perEntity: '[ForEach] with SimdMode.Off, one entity at a time',
     faster: (x: string) => `the vector loop is ${x} faster`,
     loading: 'Loading the .NET runtime…',
@@ -60,8 +60,8 @@ const text = {
     resume: '继续',
     reset: '重置',
     count: '实体数量',
-    motion: '同一段运动逻辑的两种写法，实时测量：',
-    batched: '[ForEach]：生成的向量循环',
+    motion: '同一段运动逻辑的两种运行方式，实时测量：',
+    vectorized: '[ForEach]：生成的向量循环',
     perEntity: '[ForEach] + SimdMode.Off（逐个实体）',
     faster: (x: string) => `向量循环快 ${x}`,
     loading: '正在加载 .NET 运行时…',
@@ -161,7 +161,7 @@ export function EcsDemo() {
     entities: 0,
     updateMs: 0,
     fps: 0,
-    batchMs: 0,
+    vectorizedMs: 0,
     entityMs: 0,
   });
 
@@ -206,7 +206,7 @@ export function EcsDemo() {
     let fpsSince = 0;
     let fps = 0;
     let steps = 0;
-    // The motion times of the last frames per group, [0] per entity and [1] batched: a single
+    // The motion times of the last frames per group, [0] per entity and [1] vectorized: a single
     // time is near the browser's timer resolution, a mean over a window is not
     const samples = 128;
     const motion = [new Float64Array(samples), new Float64Array(samples)];
@@ -261,7 +261,7 @@ export function EcsDemo() {
           entities: runtime.exports.EntityCount(),
           updateMs: Math.max(0, smoothMs),
           fps: pausedRef.current ? 0 : fps,
-          batchMs: motionCount ? motionSum[1] / motionCount : 0,
+          vectorizedMs: motionCount ? motionSum[1] / motionCount : 0,
           entityMs: motionCount ? motionSum[0] / motionCount : 0,
         });
       }
@@ -418,20 +418,20 @@ export function EcsDemo() {
         )}
       </div>
       <p className="border-t px-3 py-2 text-center text-sm text-fd-muted-foreground tabular-nums">
-        {t.motion} {t.batched}{' '}
+        {t.motion} {t.vectorized}{' '}
         <span className="font-medium text-fd-foreground">
-          {stats.batchMs.toFixed(3)} ms
+          {stats.vectorizedMs.toFixed(3)} ms
         </span>
         {' · '}
         {t.perEntity}{' '}
         <span className="font-medium text-fd-foreground">
           {stats.entityMs.toFixed(3)} ms
         </span>
-        {stats.batchMs > 0 && (
+        {stats.vectorizedMs > 0 && (
           <>
             {' · '}
             <span className="font-medium text-fd-primary">
-              {t.faster(`${(stats.entityMs / stats.batchMs).toFixed(1)}×`)}
+              {t.faster(`${(stats.entityMs / stats.vectorizedMs).toFixed(1)}×`)}
             </span>
           </>
         )}
