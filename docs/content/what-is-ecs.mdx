@@ -15,10 +15,11 @@ The pattern comes from game development, where a world holds thousands of things
 in others, and every one of them must be updated many times a second. It fits any program with the same shape:
 game servers, simulations, digital twins, agent models.
 
-In C# and .NET an ECS comes as a library. EasyEcs, Friflo.Engine.ECS, Arch and DefaultEcs are .NET libraries (the
-last three also run in Unity); Unity Entities (DOTS) is Unity's own. EasyEcs is an allocation-free archetype ECS for
-.NET 10 game servers, Godot 4 games and simulations: systems are `[ForEach]` methods that a source generator compiles into struct
-jobs, and a server tick of 100,000 entities takes <BenchValue k="tick.oneWorld" /> and allocates
+In C# and .NET an ECS comes as a library. EasyEcs, Friflo.Engine.ECS, Arch and DefaultEcs are .NET libraries (the last
+three also run in Unity); Unity Entities (DOTS) is Unity's own. EasyEcs is an allocation-free archetype ECS for game
+servers, Godot 4 games and simulations on .NET 10 and later: systems are `[ForEach]` methods that a source generator
+compiles into the loops that run them, and a server tick of 100,000 entities takes <BenchValue k="tick.oneWorld" /> and
+allocates
 <BenchValue k="tick.oneWorld.alloc" />.
 
 <BenchSource />
@@ -98,113 +99,10 @@ A **query** is the question a system asks: "every entity with `Position` and `Ve
 answer changes as entities gain and lose components, which is how an entity changes behaviour: add `Velocity` and it
 starts moving, add `Dead` and every system that excludes `Dead` stops seeing it.
 
-## How an ECS stores components [#storage]
-
-The way components are laid out in memory decides what is fast. There are two common designs.
-
-### Archetypes [#archetypes]
-
-An **archetype** is one combination of component types. Every entity with exactly `Position + Velocity + Health`
-lives in the same table, one row per entity and one column per component (a structure of arrays). A query finds the
-tables whose combination includes what it asks for and walks their columns front to back.
-
-```mermaid
-flowchart TB
-    subgraph A["Archetype: Position + Velocity + Health"]
-        direction LR
-        A1["Position[ ]: p0 p1 p2 p3"]
-        A2["Velocity[ ]: v0 v1 v2 v3"]
-        A3["Health[ ]: h0 h1 h2 h3"]
-    end
-    subgraph B["Archetype: Position + Health"]
-        direction LR
-        B1["Position[ ]: p4 p5"]
-        B2["Health[ ]: h4 h5"]
-    end
-```
-
-- **Iteration is linear.** The columns a system touches are contiguous arrays, which is what CPU prefetchers and
-  SIMD handle best. There is no per-entity lookup.
-- **Changing an entity's set of components moves it** to another table: its row is copied column by column. Designs
-  differ in how much this costs and when it happens: many libraries defer it to a command buffer applied later.
-
-Unity Entities, Bevy (by default), Flecs, Arch, Friflo.Engine.ECS and EasyEcs are archetype ECSs.
-
-### Sparse sets [#sparse-sets]
-
-A **sparse set** stores each component type on its own: a dense array of values, plus an index from entity id to
-position in that array. Adding or removing a component touches only that component's set; nothing else moves.
-
-- **Adding and removing are cheap**, and every component type is independent.
-- **Queries over several components** walk one set and look the entity up in the others, which is random access
-  rather than a linear walk.
-
-EnTT and DefaultEcs store components this way; Bevy offers it per component type as an option.
-
-### The trade-off [#trade-off]
-
-| | Archetypes | Sparse sets |
-| --- | --- | --- |
-| Iterating several components together | Linear walk over contiguous columns | One set walked, the others looked up per entity |
-| Adding or removing a component | The entity's row moves to another table | Only that component's set changes |
-| Memory per entity | One row per table, no per-type index | An index entry per component type |
-| Best when | Many entities share combinations and are updated every tick | Components come and go constantly, queries are narrow |
-
-EasyEcs is an archetype ECS that removes the usual cost of the archetype design for states that come and go:
-removing a component keeps the row and clears a presence bit, so toggling a status such as `Stunned` never moves
-data after the first time. The details are in [Architecture](/en/docs/architecture#storage-model).
-
-## How does an entity change what it does? [#structural-changes]
-
-By gaining and losing components. Adding, removing, creating and destroying are **structural changes**: they change
-which tables an entity lives in, or which entities exist. The hard case is a change made while a system is iterating
-over the very tables it changes, such as a death system that marks units `Dead` as it walks them.
-
-Most ECS libraries forbid that and give you a **command buffer**: the system records "add `Dead` to entity 42", and
-the buffer plays the changes back after the loop. It works, but systems then see a state that is about to change,
-and the order of effects depends on when buffers are played back.
-
-EasyEcs applies every structural change at once, even in the middle of a pass. A pass still visits each entity at
-most once, entities that join a table during the pass wait for the next one, and the systems that run later in the
-same update see the change. See [Structural changes](/en/docs/guide/changes/structural-changes).
-
-## Can an ECS run systems in parallel? [#parallel]
-
-Yes, and this is one of its strengths. A system declares what it reads and what it writes; two systems that write
-nothing the other touches can run at the same time without locks. In EasyEcs the declaration is the method itself:
-`ref Position` is a write, `in Velocity` a read, and the generator turns those into the access the scheduler uses
-(`WorldOptions.ParallelSystems`). One heavy system can also split its rows across cores with
-`[ForEach(Parallel = true)]`.
-
-For a server, the simplest parallelism is often one world per thread, such as one per map or zone: worlds share
-nothing, so they need no synchronization at all. See [Threading](/en/docs/guide/performance/threading).
-
-## Is an ECS faster than object-oriented code? [#ecs-vs-oop]
-
-For the work an ECS is built for, usually yes, for two reasons: memory layout and the absence of virtual dispatch.
-
-In typical object-oriented code, each game object is a class instance on the heap with its fields together, and its
-behaviour is a virtual `Update()` method. Updating 100,000 of them means following 100,000 references to scattered
-objects and making 100,000 virtual calls, each of which drags the whole object through the cache to read two fields.
-In an ECS, the movement system reads exactly two arrays, `Position` and `Velocity`, in order, and the loop body can
-be inlined. In EasyEcs, a `[ForEach]` system that adds `Velocity` to `Position` costs
-<BenchValue k="forEach.perEntity" /> per entity, against <BenchValue k="rawArray.perEntity" /> for the same update
-written by hand over two plain arrays.
-
-<BenchSource />
-
-The difference in how you design is just as large:
-
-| | Object-oriented | ECS |
-| --- | --- | --- |
-| A kind of thing | A class, often in an inheritance hierarchy | A combination of components |
-| Behaviour | Methods on the object | Systems over every matching entity |
-| Changing what something does | Change its class, or add flags and branches | Add or remove a component |
-| Shared state | Objects reference each other | Systems read and write components; singletons hold world state |
-| Memory | An object per thing, wherever the heap put it | A column per component, contiguous |
-
-Neither is better everywhere. Object-oriented code is a fine fit for a few long-lived objects with rich, distinct
-behaviour, such as services, UI and business workflows, and an ECS gains little there.
+The code on this page is EasyEcs. To try it, follow [Getting started](/en/docs/getting-started); each idea has a guide page
+of its own: [entities and components](/en/docs/guide/basics/entities-and-components),
+[systems](/en/docs/guide/basics/systems), [singletons](/en/docs/guide/basics/singletons) and
+[queries](/en/docs/guide/basics/queries).
 
 ## When should you use an ECS? [#when-to-use]
 
@@ -237,11 +135,129 @@ does the same with components. The difference is where the behaviour lives: comp
 methods and call each other, while an ECS moves all behaviour into systems that run over every entity with the right
 parts. That is what makes the data contiguous and each system independent.
 
+## How an ECS stores components [#storage]
+
+The way components are laid out in memory decides what is fast. There are two common designs.
+
+### Archetypes [#archetypes]
+
+An **archetype** is one combination of component types. Every entity with exactly `Position + Velocity + Health`
+lives in the same table, one row per entity and one column per component (a structure of arrays). A query finds the
+tables whose combination includes what it asks for and walks their columns front to back.
+
+```mermaid
+flowchart TB
+    subgraph A["Archetype: Position + Velocity + Health"]
+        direction LR
+        A1["Position[ ]: p0 p1 p2 p3"]
+        A2["Velocity[ ]: v0 v1 v2 v3"]
+        A3["Health[ ]: h0 h1 h2 h3"]
+    end
+    subgraph B["Archetype: Position + Health"]
+        direction LR
+        B1["Position[ ]: p4 p5"]
+        B2["Health[ ]: h4 h5"]
+    end
+```
+
+- **Iteration is linear.** The columns a system touches are contiguous arrays. The CPU loads the next values before they
+  are asked for, and one instruction can work on several values at once (**SIMD**). There is no per-entity lookup.
+- **Changing an entity's set of components moves it** to another table: its row is copied column by column. Designs
+  differ in how much this costs and when it happens: many libraries defer it to a command buffer applied later.
+
+Unity Entities, Bevy (by default), Flecs, Arch, Friflo.Engine.ECS and EasyEcs are archetype ECSs.
+
+### Sparse sets [#sparse-sets]
+
+A **sparse set** stores each component type on its own: a dense array of values, plus an index from entity id to
+position in that array. Adding or removing a component touches only that component's set; nothing else moves.
+
+- **Adding and removing are cheap**, and every component type is independent.
+- **Queries over several components** walk one set and look the entity up in the others, which is random access
+  rather than a linear walk.
+
+EnTT and DefaultEcs store components this way; Bevy offers it per component type as an option.
+
+### The trade-off [#trade-off]
+
+| | Archetypes | Sparse sets |
+| --- | --- | --- |
+| Iterating several components together | Linear walk over contiguous columns | One set walked, the others looked up per entity |
+| Adding or removing a component | The entity's row moves to another table | Only that component's set changes |
+| Memory per entity | One row per table, no per-type index | An index entry per component type |
+| Best when | Many entities share combinations and are updated every tick | Components come and go constantly, queries are narrow |
+
+EasyEcs is an archetype ECS that removes the usual cost of the archetype design for states that come and go:
+removing a component keeps the row and clears a presence bit, so toggling a status such as `Stunned` never moves
+data after the first time. The details are in [Architecture](/en/docs/architecture#storage-model).
+
+An archetype ECS answers "every entity with these components" fast, but "the player with this name" would be a scan. For
+that EasyEcs has [value indexes](/en/docs/guide/data/indexes-and-relations), which are lookup tables the world keeps up to
+date.
+
+## How does an entity change what it does? [#structural-changes]
+
+By gaining and losing components. Adding, removing, creating and destroying are **structural changes**: they change
+which tables an entity lives in, or which entities exist. The hard case is a change made while a system is iterating
+over the very tables it changes, such as a death system that marks units `Dead` as it walks them.
+
+Most ECS libraries forbid that and give you a **command buffer**: the system records "add `Dead` to entity 42", and
+the buffer plays the changes back after the loop. It works, but systems then see a state that is about to change,
+and the order of effects depends on when buffers are played back.
+
+EasyEcs applies every structural change at once, even in the middle of a pass. A pass still visits each entity at most
+once, entities that join a table during the pass wait for the next one, and the systems that run later in the same
+update see the change. When the generator compiled the method to a loop over several entities at a time, that loop notes
+which entities change and changes them together at the end of the pass, with the same result
+([D122](/en/docs/decisions#d122-marked-rows)). See [Structural changes](/en/docs/guide/changes/structural-changes).
+
+## Is an ECS faster than object-oriented code? [#ecs-vs-oop]
+
+For the work an ECS is built for, usually yes, for two reasons: memory layout and the absence of virtual dispatch.
+
+In typical object-oriented code, each game object is a class instance on the heap with its fields together, and its
+behaviour is a virtual `Update()` method. Updating 100,000 of them means following 100,000 references to scattered
+objects and making 100,000 virtual calls, each of which drags the whole object through the cache to read two fields.
+In an ECS, the movement system reads exactly two arrays, `Position` and `Velocity`, in order, with no call per entity.
+
+Arrays also let one instruction work on several entities. In EasyEcs you still write the method for one entity, and the
+generator writes that [vector loop](/en/docs/guide/performance/vector-loops). There, a `[ForEach]` system that adds
+`Velocity` to `Position` costs
+<BenchValue k="forEach.perEntity" /> per entity, against <BenchValue k="rawArray.perEntity" /> for the same update
+written by hand over two plain arrays.
+
+<BenchSource />
+
+The difference in how you design is just as large:
+
+| | Object-oriented | ECS |
+| --- | --- | --- |
+| A kind of thing | A class, often in an inheritance hierarchy | A combination of components |
+| Behaviour | Methods on the object | Systems over every matching entity |
+| Changing what something does | Change its class, or add flags and branches | Add or remove a component |
+| Shared state | Objects reference each other | Systems read and write components; singletons hold world state |
+| Memory | An object per thing, wherever the heap put it | A column per component, contiguous |
+
+Neither is better everywhere. Object-oriented code is a fine fit for a few long-lived objects with rich, distinct
+behaviour, such as services, UI and business workflows, and an ECS gains little there.
+
+## Can an ECS run systems in parallel? [#parallel]
+
+Yes, and this is one of its strengths. A system declares what it reads and what it writes; two systems that write
+nothing the other touches can run at the same time without locks. In EasyEcs the declaration is the method itself:
+`ref Position` is a write, `in Velocity` a read, and the generator turns those into the access the scheduler uses
+(`WorldOptions.ParallelSystems`). One heavy method can also split its rows across cores with
+`[ForEach(Parallel = true)]`; what all its threads add up, such as a count, goes through a
+[`Reduce<T>`](/en/docs/guide/basics/singletons#totals) parameter, so no lock is needed there either.
+
+For a server, the simplest parallelism is often one world per thread, such as one per map or zone: worlds share
+nothing, so they need no synchronization at all. See [Threading](/en/docs/guide/performance/threading).
+
 ## Which ECS libraries are there for C# and .NET? [#csharp-libraries]
 
 | Library | Storage | Runs on |
 | --- | --- | --- |
-| EasyEcs | Archetypes, presence bits per column | .NET 10 (servers, tools, tests, Godot 4) |
+| EasyEcs | Archetypes, presence bits per column | .NET 10 and later (servers, tools, tests, Godot 4) |
 | Friflo.Engine.ECS | Archetypes | .NET and Unity |
 | Arch | Archetypes in chunks | .NET and Unity |
 | DefaultEcs | A pool per component type | .NET and Unity |
@@ -256,17 +272,34 @@ by lead: [Comparison](/en/docs/comparison#feature-by-feature).
 
 ## What does EasyEcs add? [#easyecs]
 
-EasyEcs is an archetype ECS for C# and .NET 10, on servers and in Godot 4 games. On top of the pattern above it gives you:
+EasyEcs is an archetype ECS for C# on .NET 10 and later, for servers and Godot 4 games. On top of the pattern above it
+gives you:
 
-- **Systems written as methods.** A `[ForEach]` method is the whole system; a source generator turns it into an
-  inlined struct job, and filters are attributes.
-- **Immediate structural changes.** Add, remove, create and destroy in the middle of a pass, with no command buffer.
+- **Systems written as methods.** A [`[ForEach]` method](/en/docs/guide/basics/systems#foreach-methods) says what
+  happens to one entity. A source generator writes the loop, and filters are attributes. Use it for all logic that runs
+  every tick.
+- **SIMD without writing SIMD.** Where the method is arithmetic on numbers, the generated loop is a
+  [vector loop](/en/docs/guide/performance/vector-loops), and the analyzer says why when it is not.
+- **Immediate structural changes.** [Add, remove, create and destroy](/en/docs/guide/changes/structural-changes) in the
+  middle of a pass, with no command buffer.
 - **No garbage per tick.** After warm-up, updates, queries and structural changes allocate nothing; a full server
   tick of 100,000 entities takes <BenchValue k="tick.oneWorld" />.
-- **Design rules checked at compile time.** The analyzer rejects stateful systems, systems that call each other and
-  writes through `in`.
-- **The rest of a server's needs built in:** change and removal tracking, value indexes, relations and a hierarchy,
-  prefabs, dynamic buffers, snapshots, saves and moving entities between worlds ([Features](/en/docs/features)).
+- **Several cores when you need them.** [Parallel systems and parallel methods](/en/docs/guide/performance/threading) whose
+  results do not depend on the number of threads.
+- **Design rules checked at compile time.** The [analyzer](/en/docs/guide/help/analyzer) rejects stateful systems,
+  systems that call each other and writes through `in`, and many rules come with a code fix.
+- **Finding what changed.** [Change tracking](/en/docs/guide/changes/change-tracking) visits only what was written or
+  removed since last time, which is how a server sends updates to its clients.
+- **Finding entities.** [Value indexes, relations](/en/docs/guide/data/indexes-and-relations), a
+  [hierarchy](/en/docs/guide/data/hierarchy), and [neighbor pairs](/en/docs/guide/performance/pairs) for "everyone
+  within 10 meters".
+- **The rest of a server's needs.** [Prefabs](/en/docs/guide/basics/prefabs), [dynamic
+  buffers](/en/docs/guide/data/dynamic-buffers), [grids](/en/docs/guide/performance/grids),
+  [snapshots](/en/docs/guide/saves/snapshots), [saves](/en/docs/guide/saves/saves), and [driving a world from C, Rust,
+  Go or Node](/en/docs/guide/production/interop).
+
+[Features](/en/docs/features) lists all of them with their costs, and [What to use when](/en/docs/choose) picks one for
+a task.
 
 The words used on this page and the rest of the docs are defined in the [Glossary](/en/docs/glossary).
 
