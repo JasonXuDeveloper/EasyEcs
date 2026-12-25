@@ -4356,7 +4356,9 @@ commit written by hand (the value is the commit system and its copy going away, 
 threads (`TileHaloBenchmark`: a 27 % larger buffer, the ring copy scattered over neighbors' lines).
 
 **Considered.** A swap of two user buffers (two buffer types left to the user); copy-on-write lists; a filter built
-per pass for the changed test (it allocates past 255 component types, so it is built once per type).
+per pass for the changed test (it allocates past 255 component types, so it is built once per type). For a cell method,
+an attribute or a `ref` cell to mark the step: the `out` of the driving cell's own type already says the next value is
+written while the neighbors still read the old ones.
 
 ## D157. `[GaussSeidel]` relaxes a field in place, tiles color by color [#d157-gauss-seidel]
 
@@ -4520,6 +4522,12 @@ when the halo travels over a network; here it is a copy in memory that is a few 
 
 **Numbers** (two interleaved rounds, head / base): `TileNeighborBenchmark` search 0.23 and 0.36 at 1 and 4 threads;
 halo exchange 0.62-0.78, sparse passes 0.61-0.78, 9-point blur and Laplacian 0.85-0.93; 0 B.
+
+**Reading the halo in place.** A 2D cell method whose stencil is a cross (every shift along x on the cell's own row)
+reads the neighbors' buffers directly and shifts in registers the vectors that cross a row's ends; a box stencil, which
+shifts on 2r + 1 rows, copies the halo into the texture. Laplacian ran 0.94 to 0.98 of the copying form, the 9-point blur
+1.11 to 1.22 times slower, so box stencils copy. `[AggressiveInlining]` on the exchange's lookups was tried too and won
+nothing beyond the runs' spread: the cost of an exchange is the neighbors' memory, not the calls.
 
 ## D168. A query stamps the rows it visits; integer tuple keys are read element by element [#d168-query-stamps]
 
