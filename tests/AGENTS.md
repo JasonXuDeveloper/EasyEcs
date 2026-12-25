@@ -349,6 +349,8 @@ Systems/SystemTests.cs         systems, and their stats
 ## VectorLoops/
 
 ```
+VectorLoops/DestroyLoopTests.cs     methods that destroy their entity and reduce or emit, against their twins row by row in
+                                    worlds with every kind of link between the rows; what DestroysAlone answers; 0 B
 VectorLoops/ElementLoopTests.cs     loops over a row's spans and buffers inside methods run row by row, with their vector
                                     forms, against the same bodies under SimdMode.Off: for and foreach, struct elements, two
                                     spans, empty and short buffers, a target shorter than the bound throwing where the loop
