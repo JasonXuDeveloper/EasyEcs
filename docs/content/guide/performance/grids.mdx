@@ -562,6 +562,7 @@ its halo and feels 4.
 | Neighbor search | One index lookup per neighbor and tile, shared by the method's parameters of one grid and kept while no tile joins, leaves or moves |
 | Key index | Built on the owner thread before the parallel stage, O(tiles) the first time |
 | Cell method | O(cells of the rows it walks), with a vector per instruction where the row allows |
+| A result per tile | Kept in vector lanes across the tile's rows and folded once, after them |
 | `Rows` | O(1) per row visited |
 | `ChangedEdges` | O(cells of the tile) |
 | Memory | The buffers you declare, plus one padded texture per thread and tile type |

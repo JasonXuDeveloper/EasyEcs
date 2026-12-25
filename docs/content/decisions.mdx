@@ -3764,6 +3764,12 @@ constant term); a routine per width (still over 32 locals for Life); `[Layer(3)]
 matched the layered hand-written form at best and ran 2.6 to 3.6 times its steady state, because the sampled cells are
 exchanged over every layer. The water stays a hand-written tile method.
 
+A tile's result keeps its lanes across the rows and folds once after them: a row of a voxel chunk is one vector, so
+starting and folding the accumulators per row cost more than the row. The layer range is a component, not an attribute or
+a callback: it differs per tile and comes from a summary of your own, which a system writes with the tools it has
+(`Lookup`, `Beside`), and the pass only reads two numbers. `ITileLayers` names layers, not the boxes that MPI subarrays
+and Halide bounds name.
+
 ## D134. EECS103: a batch method's hand-written vector loop is reported with the method for one row [#d134-eecs103]
 
 **Decision.** A batch `[ForEach]` method whose body is a vector loop written by hand, which the generator would write
