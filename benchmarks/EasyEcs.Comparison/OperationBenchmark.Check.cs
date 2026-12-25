@@ -43,6 +43,7 @@ public partial class OperationBenchmark
         }
 
         Compare("Friflo", expected, FrifloState());
+        if (_fIds.Count == 0) throw new InvalidOperationException("Friflo: the toggle stunned nobody");
 
         SetupArch();
         for (int i = 0; i < 3; i++)
