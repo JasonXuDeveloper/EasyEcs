@@ -3,10 +3,11 @@ using Rng = EasyEcs.Benchmark.Scenario.Rng;
 
 namespace EcsComparison.ArchPort;
 
-// Arch: struct jobs run by World.InlineQuery (its inlined, delegate-free query path); the systems that add, remove,
-// create or destroy run by InlineStructuralEntityQuery, Arch's structural query (3.2): changes apply at once, as in
-// EasyEcs, and an entity moved during the pass is not visited again. Arch's docs give it or a CommandBuffer for this;
-// the structural query was the faster of the two on this tick.
+// Arch: Move runs over the query's chunk spans (GetChunkIterator), faster here than InlineQuery (Arch's inlined,
+// delegate-free query path); UpdateCell stays on InlineQuery, where the two came out level. The systems that add,
+// remove, create or destroy run by InlineStructuralEntityQuery, Arch's structural query (3.2): changes apply at once,
+// as in EasyEcs, and an entity moved during the pass is not visited again. Arch's docs give it or a CommandBuffer for
+// this; the structural query was the faster of the two on this tick.
 
 public struct Position { public float X, Y; }
 public struct Velocity { public float X, Y; }
@@ -59,8 +60,7 @@ public sealed class ArchSimulation : ISimulation
 
     public void Tick()
     {
-        var move = new Move();
-        _world.InlineQuery<Move, Position, Velocity>(in Moving, ref move);
+        Move();
 
         var aoi = new UpdateCell { C = _c };
         _world.InlineQuery<UpdateCell, Position, AoiCell>(in Cells, ref aoi);
@@ -90,6 +90,24 @@ public sealed class ArchSimulation : ISimulation
         _c.Tick++;
     }
 
+    private void Move()
+    {
+        foreach (ref var chunk in _world.Query(in Moving).GetChunkIterator())
+        {
+            var ps = chunk.GetSpan<Position>()[..chunk.Count];
+            var vs = chunk.GetSpan<Velocity>()[..chunk.Count];
+            for (int i = 0; i < ps.Length; i++)
+            {
+                ref var p = ref ps[i];
+                ref var v = ref vs[i];
+                p.X += v.X;
+                p.Y += v.Y;
+                if (p.X < 0 || p.X > Rules.MapSize) v.X = -v.X;
+                if (p.Y < 0 || p.Y > Rules.MapSize) v.Y = -v.Y;
+            }
+        }
+    }
+
     public Counters Snapshot()
     {
         _c.Entities = _world.Size;
@@ -99,17 +117,6 @@ public sealed class ArchSimulation : ISimulation
     public void Dispose()
     {
         World.Destroy(_world);
-    }
-
-    private struct Move : IForEach<Position, Velocity>
-    {
-        public void Update(ref Position p, ref Velocity v)
-        {
-            p.X += v.X;
-            p.Y += v.Y;
-            if (p.X < 0 || p.X > Rules.MapSize) v.X = -v.X;
-            if (p.Y < 0 || p.Y > Rules.MapSize) v.Y = -v.Y;
-        }
     }
 
     private struct UpdateCell : IForEach<Position, AoiCell>

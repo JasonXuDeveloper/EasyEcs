@@ -1,12 +1,14 @@
+using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Rng = EasyEcs.Benchmark.Scenario.Rng;
 
 namespace EcsComparison.FrifloPort;
 
 // Friflo.Engine.ECS: cached ArchetypeQuery objects iterated chunk by chunk (query.Chunks + Span loops, the path its
-// docs recommend for performance). Dead is a tag. Queries must not change structure while they iterate, so changes go
-// into the store's CommandBuffer, played back right after the system that recorded them (later systems see them, as
-// in EasyEcs). Friflo ids start at 1, so the Rng gets id - 1 to roll the same numbers as the 0-based libraries.
+// docs recommend for performance). Dead is a tag. Queries must not change structure while they iterate, so a system
+// keeps the ids it has to change in a reused list and changes those entities directly right after its loop (later
+// systems see them, as in EasyEcs). This was faster on this tick than recording into the store's CommandBuffer.
+// Friflo ids start at 1, so the Rng gets id - 1 to roll the same numbers as the 0-based libraries.
 
 public struct Position : IComponent { public float X, Y; }
 public struct Velocity : IComponent { public float X, Y; }
@@ -24,7 +26,9 @@ public struct Dead : ITag;
 public sealed class FrifloSimulation : ISimulation
 {
     private readonly EntityStore _store = new();
-    private readonly CommandBuffer _buffer;
+    private readonly List<int> _first = new(4096), _second = new(4096);
+    private readonly List<(Position Position, Velocity Velocity, int Owner)> _shots = new(4096);
+    private readonly EntityBatch _revive = new();
     private readonly Counters _c = new();
 
     private readonly ArchetypeQuery<Position, Velocity> _moving;
@@ -40,8 +44,7 @@ public sealed class FrifloSimulation : ISimulation
 
     public FrifloSimulation(int entities)
     {
-        _buffer = _store.GetCommandBuffer();
-        _buffer.ReuseBuffer = true;
+        _revive.RemoveTag<Dead>();
 
         var dead = Tags.Get<Dead>();
         _moving = _store.Query<Position, Velocity>().WithoutAnyComponents(ComponentTypes.Get<Stunned>()).WithoutAnyTags(dead);
@@ -79,19 +82,13 @@ public sealed class FrifloSimulation : ISimulation
         Move();
         UpdateCells();
         Fight();
-        _buffer.Playback();
         Burn();
         Recover();
-        _buffer.Playback();
         CheckDeath();
-        _buffer.Playback();
         Expire();
-        _buffer.Playback();
         Despawn();
         Respawn();
-        _buffer.Playback();
         Shoot();
-        _buffer.Playback();
         _c.Tick++;
     }
 
@@ -139,6 +136,8 @@ public sealed class FrifloSimulation : ISimulation
 
     private void Fight()
     {
+        _first.Clear();
+        _second.Clear();
         foreach (var (attacks, healths, entities) in _fighters.Chunks)
         {
             var attack = attacks.Span;
@@ -154,15 +153,19 @@ public sealed class FrifloSimulation : ISimulation
 
                 int id = ids[i];
                 if (Rng.Chance(_c.Tick, id - 1, Rules.BurnSalt, Rules.BurnPermille) && !entities.EntityAt(i).HasComponent<Burning>())
-                    _buffer.AddComponent(id, new Burning { Ticks = Rules.BurnTicks, DamagePerTick = Rules.BurnDamage });
+                    _first.Add(id);
                 else if (Rng.Chance(_c.Tick, id - 1, Rules.StunSalt, Rules.StunPermille) && !entities.EntityAt(i).HasComponent<Stunned>())
-                    _buffer.AddComponent(id, new Stunned { Ticks = Rules.StunTicks });
+                    _second.Add(id);
             }
         }
+
+        foreach (int id in _first) _store.GetEntityById(id).AddComponent(new Burning { Ticks = Rules.BurnTicks, DamagePerTick = Rules.BurnDamage });
+        foreach (int id in _second) _store.GetEntityById(id).AddComponent(new Stunned { Ticks = Rules.StunTicks });
     }
 
     private void Burn()
     {
+        _first.Clear();
         foreach (var (burnings, healths, entities) in _burning.Chunks)
         {
             var burning = burnings.Span;
@@ -171,82 +174,86 @@ public sealed class FrifloSimulation : ISimulation
             {
                 ref var b = ref burning[i];
                 health[i].Value -= b.DamagePerTick;
-                if (--b.Ticks <= 0) _buffer.RemoveComponent<Burning>(entities.Ids[i]);
+                if (--b.Ticks <= 0) _first.Add(entities.Ids[i]);
             }
         }
+
+        foreach (int id in _first) _store.GetEntityById(id).RemoveComponent<Burning>();
     }
 
     private void Recover()
     {
+        _first.Clear();
         foreach (var (stuns, entities) in _stunned.Chunks)
         {
             var stunned = stuns.Span;
             for (int i = 0; i < stunned.Length; i++)
-                if (--stunned[i].Ticks <= 0) _buffer.RemoveComponent<Stunned>(entities.Ids[i]);
+                if (--stunned[i].Ticks <= 0) _first.Add(entities.Ids[i]);
         }
+
+        foreach (int id in _first) _store.GetEntityById(id).RemoveComponent<Stunned>();
     }
 
     private void CheckDeath()
     {
+        _first.Clear();
         foreach (var (healths, entities) in _alive.Chunks)
         {
             var health = healths.Span;
             for (int i = 0; i < health.Length; i++)
             {
                 if (health[i].Value > 0) continue;
-                _buffer.AddTag<Dead>(entities.Ids[i]);
+                _first.Add(entities.Ids[i]);
                 _c.Deaths++;
                 if (entities.EntityAt(i).HasComponent<Npc>()) _c.NpcKills++;
             }
         }
+
+        foreach (int id in _first) _store.GetEntityById(id).AddTag<Dead>();
     }
 
     private void Expire()
     {
+        _first.Clear();
         foreach (var (lifetimes, entities) in _expiring.Chunks)
         {
             var lifetime = lifetimes.Span;
             for (int i = 0; i < lifetime.Length; i++)
-                if (--lifetime[i].Ticks <= 0) _buffer.DeleteEntity(entities.Ids[i]);
+                if (--lifetime[i].Ticks <= 0) _first.Add(entities.Ids[i]);
         }
+
+        foreach (int id in _first) _store.GetEntityById(id).DeleteEntity();
     }
 
     private void Despawn()
     {
+        _first.Clear();
         foreach (var (_, entities) in _deadNpcs.Chunks)
+            foreach (int id in entities.Ids) _first.Add(id);
+
+        foreach (int id in _first)
         {
-            var ids = entities.Ids;
-            for (int i = 0; i < ids.Length; i++)
-            {
-                _buffer.DeleteEntity(ids[i]);
-                int seed = Rules.RespawnSeed(ids[i] - 1);
-                var r = Rules.Roll(seed);
-                int npc = _buffer.CreateEntity();
-                _buffer.AddComponent(npc, new Position { X = r.X, Y = r.Y });
-                _buffer.AddComponent(npc, new Velocity { X = r.VX, Y = r.VY });
-                _buffer.AddComponent(npc, new Health { Value = r.Health, Max = r.Health });
-                _buffer.AddComponent(npc, new Attack { Damage = r.Damage, Cooldown = r.Cooldown, Interval = r.Interval });
-                _buffer.AddComponent(npc, new AoiCell { Cell = -1 });
-                _buffer.AddComponent(npc, new Npc { TemplateId = seed % Rules.NpcTemplates });
-            }
+            _store.GetEntityById(id).DeleteEntity();
+            int seed = Rules.RespawnSeed(id - 1);
+            var r = Rules.Roll(seed);
+            _store.CreateEntity(new Position { X = r.X, Y = r.Y }, new Velocity { X = r.VX, Y = r.VY },
+                new Health { Value = r.Health, Max = r.Health },
+                new Attack { Damage = r.Damage, Cooldown = r.Cooldown, Interval = r.Interval },
+                new AoiCell { Cell = -1 }, new Npc { TemplateId = seed % Rules.NpcTemplates });
         }
     }
 
     private void Respawn()
     {
-        foreach (var (healths, entities) in _deadPlayers.Chunks)
-        {
-            var health = healths.Span;
-            for (int i = 0; i < health.Length; i++)
-            {
-                health[i].Value = health[i].Max;
-                _buffer.RemoveTag<Dead>(entities.Ids[i]);
-            }
-        }
+        foreach (var (healths, _) in _deadPlayers.Chunks)
+            foreach (ref var health in healths.Span) health.Value = health.Max;
+
+        if (_deadPlayers.Count > 0) _deadPlayers.Entities.ApplyBatch(_revive);
     }
 
     private void Shoot()
     {
+        _shots.Clear();
         foreach (var (positions, velocities, entities) in _shooters.Chunks)
         {
             var ps = positions.Span;
@@ -256,12 +263,12 @@ public sealed class FrifloSimulation : ISimulation
             {
                 if (!Rng.Chance(_c.Tick, ids[i] - 1, Rules.ShootSalt, Rules.ShootPermille)) continue;
                 _c.Spawns++;
-                int projectile = _buffer.CreateEntity();
-                _buffer.AddComponent(projectile, ps[i]);
-                _buffer.AddComponent(projectile, new Velocity { X = vs[i].X * Rules.ProjectileSpeed, Y = vs[i].Y * Rules.ProjectileSpeed });
-                _buffer.AddComponent(projectile, new Lifetime { Ticks = Rules.ProjectileTicks });
-                _buffer.AddComponent(projectile, new Projectile { OwnerId = ids[i] - 1 });
+                _shots.Add((ps[i], vs[i], ids[i] - 1));
             }
         }
+
+        foreach (var (position, velocity, owner) in _shots)
+            _store.CreateEntity(position, new Velocity { X = velocity.X * Rules.ProjectileSpeed, Y = velocity.Y * Rules.ProjectileSpeed },
+                new Lifetime { Ticks = Rules.ProjectileTicks }, new Projectile { OwnerId = owner });
     }
 }
