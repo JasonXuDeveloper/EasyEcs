@@ -633,7 +633,7 @@ restarted.Load(bytes.WrittenSpan);
 
 - **适合：** 并行遍历给其他实体或网络产出的东西：要结算的伤害、要发送的事件。
 - **别用于：** 每行一个的结果（行自己的组件）或一个总数（[归约](#reductions)）。
-- **开销：** 每条记录追加一次到块的池化列表，遍历结束时每个列表拷贝一次；稳定运行时零分配。手工填充的列表由
+- **开销：** 每条记录追加一次到块的池化列表，遍历结束时每个列表直接交接，不拷贝；稳定运行时零分配。手工填充的列表由
   [EECS089](/zh/docs/guide/help/analyzer#eecs089) 报告，读自己记录的遍历由 [EECS070](/zh/docs/guide/help/analyzer#eecs070) 报告。
 - **指南：** [`Emit<T>` 和 `[Drain]`](/zh/docs/guide/basics/singletons#records)、[多线程与并行](/zh/docs/guide/performance/threading#emit)
 
