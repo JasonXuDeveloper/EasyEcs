@@ -288,8 +288,8 @@ const matchups: Matchup[] = [
     short: { en: 'a few structural changes', zh: '少量结构变更' },
     anchor: 'structural-changes',
     why: {
-      en: 'Friflo defers the changes to its command buffer, so both of its passes are plain span loops. A `[ForEach]` that may change structure checks after every row that its table did not move, and over 100,000 rows that costs more than 10 deferred changes; from about 1,000 changes on, applying them at once is faster.',
-      zh: 'Friflo 把变更推迟到命令缓冲，两次遍历都是普通的 span 循环。可能做结构变更的 `[ForEach]` 每处理一行都要确认表没有移动，10 万行下来，这比推迟 10 次变更的开销还大；变更到 1,000 次左右，立即生效反而更快。',
+      en: 'Friflo records the changes into its command buffer, so both of its passes are plain span loops. The two `[ForEach]` passes of EasyEcs are vector loops that mark the rows and apply the tag in bulk when each ends. With 10 changes in 100,000 rows, most of the time is the passes themselves.',
+      zh: 'Friflo 把变更记进命令缓冲，两次遍历都是普通的 span 循环。EasyEcs 的两个 `[ForEach]` 遍历是向量循环：先标记行，每一遍结束时批量加删标签。10 万行里只变 10 个时，时间大多花在遍历本身。',
     },
   },
   {
@@ -454,8 +454,8 @@ const matchups: Matchup[] = [
     short: { en: 'parallel queries', zh: '并行查询' },
     anchor: 'parallel',
     why: {
-      en: "Arch's and Friflo's runners keep worker threads of their own, which win when passes run back to back, as BenchmarkDotNet runs them. EasyEcs wakes thread-pool helpers only while they pay: in a real server tick a dedicated crew measured worse tail latency and more CPU per tick (D22).",
-      zh: 'Arch 和 Friflo 的调度器各有自己的工作线程，像 BenchmarkDotNet 这样一轮接一轮地跑时占优。EasyEcs 只在划算时才唤醒线程池助手：在真实的服务器 tick 里，专用线程组的尾延迟更高、每个 tick 的 CPU 更多（D22）。',
+      en: "Arch's and Friflo's runners keep worker threads of their own, which stay ready when passes run back to back, as BenchmarkDotNet runs them. EasyEcs' helper threads spin for 100 µs, then park, and are woken only while measured runs show they pay (D22).",
+      zh: 'Arch 和 Friflo 的调度器各有自己的工作线程，像 BenchmarkDotNet 这样一轮接一轮地跑时一直待命。EasyEcs 的帮手线程先自旋 100 µs 再停放，只在测得划算时唤醒（D22）。',
     },
   },
 ];

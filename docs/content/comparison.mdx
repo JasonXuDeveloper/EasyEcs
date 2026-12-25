@@ -299,8 +299,9 @@ entities between archetypes costs more than flipping bits, and the gap grows.
 ## Structural changes [#structural-changes]
 
 `StructuralChangeComparison`: 100,000 units; 10 or 1,000 lose their health, then one pass over the living marks
-those at zero as fallen (adds a tag) and a second pass revives them (removes it). EasyEcs changes structure inside
-the passes; the others record into their command buffers and play them back after each pass.
+those at zero as fallen (adds a tag) and a second pass revives them (removes it). EasyEcs' two methods are
+[vector loops](/en/docs/guide/performance/vector-loops#what-a-method-may-use) that mark the rows and apply the tag in
+bulk when each pass ends; the others record into their command buffers and play them back after each pass.
 
 <Tabs items={['10 killed', '1,000 killed']}>
 <Tab value="10 killed">
