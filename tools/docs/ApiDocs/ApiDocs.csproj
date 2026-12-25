@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- Writes the API reference (docs/content/reference/*.mdx) from the public API of EasyEcs.Core and its XML docs:
+    <!-- Writes the API reference (docs/content/reference/*.mdx) from the public API of EasyEcs.Core and EasyEcs.Native
+         and their XML docs:
          dotnet run, project tools/docs/ApiDocs. CI regenerates it and fails when the committed pages differ. -->
     <PropertyGroup>
         <OutputType>Exe</OutputType>
@@ -15,8 +16,9 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- the documented assembly: its path and XML file are read as metadata -->
+        <!-- the documented assemblies: their paths and XML files are read as metadata -->
         <ProjectReference Include="..\..\..\src\EasyEcs.Core\EasyEcs.Core.csproj"/>
+        <ProjectReference Include="..\..\..\src\EasyEcs.Native\EasyEcs.Native.csproj"/>
     </ItemGroup>
 
 </Project>

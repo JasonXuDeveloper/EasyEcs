@@ -15,6 +15,7 @@ public sealed record Language
     public required Dictionary<string, string> Sections { get; init; }   // Constructors, Fields... -> heading
     public required Dictionary<string, string> Labels { get; init; }     // Parameters, Returns... -> label
     public required Func<string, string> NestedIn { get; init; }
+    public required Func<string, string, string> Package { get; init; } // a type outside EasyEcs.Core: namespace, package
     public required Func<int, int, string, string> Arities { get; init; } // first arity, last arity, shown type
     public required Func<int, string> Overloads { get; init; }
     public required string ComplexityLabel { get; init; }        // followed by the cost
@@ -30,8 +31,9 @@ public sealed record Language
         Code = "en",
         Suffix = "",
         ReferenceTitle = "API reference",
-        IndexDescription = "Every public type of EasyEcs.Core with its members, generated from the XML documentation.",
-        IndexIntro = "Everything is in `namespace EasyEcs`. These pages are generated from the XML documentation of `EasyEcs.Core`; " +
+        IndexDescription = "Every public type of EasyEcs and EasyEcs.Native with its members, generated from the XML documentation.",
+        IndexIntro = "Everything in the `EasyEcs` package is in `namespace EasyEcs`, and what the `EasyEcs.Native` package adds is in " +
+                     "`namespace EasyEcs.Native`. These pages are generated from their XML documentation; " +
                      "the members the generator writes for your own components (`entity.Position`, `world.Clock`, `SetDead()`) are in " +
                      "[Entities and components](/en/docs/guide/basics/entities-and-components#generated-members), and the complexity of every call in " +
                      "[API and complexity](/en/docs/api).",
@@ -50,6 +52,7 @@ public sealed record Language
             ["Remarks"] = "Remarks", ["Exceptions"] = "Exceptions",
         },
         NestedIn = type => $"Nested in {type}.",
+        Package = (ns, package) => $"In `namespace {ns}`, from the `{package}` package.",
         Arities = (first, last, shown) => $"One type per number of components, {first} to {last} (generated from one template); the members below are those of each, shown for {shown}.",
         Overloads = count => $"One overload per number of components, 1 to {count} (generated from one template); this is the text of the two-component one.",
         ComplexityLabel = "**Complexity** ([API table](/en/docs/api)): ",
@@ -64,8 +67,9 @@ public sealed record Language
         Code = "zh",
         Suffix = ".zh",
         ReferenceTitle = "API 参考",
-        IndexDescription = "EasyEcs.Core 的全部公开类型及其成员、参数与复杂度，由 XML 文档注释生成，与源码保持同步。",
-        IndexIntro = "所有类型都在 `namespace EasyEcs` 里。这些页面由 `EasyEcs.Core` 的 XML 文档注释生成；生成器为你自己的组件写的成员" +
+        IndexDescription = "EasyEcs 和 EasyEcs.Native 的全部公开类型及其成员、参数与复杂度，由 XML 文档注释生成，与源码保持同步。",
+        IndexIntro = "`EasyEcs` 包里的类型都在 `namespace EasyEcs` 里，`EasyEcs.Native` 包增加的类型在 `namespace EasyEcs.Native` 里。" +
+                     "这些页面由它们的 XML 文档注释生成；生成器为你自己的组件写的成员" +
                      "（`entity.Position`、`world.Clock`、`SetDead()`）见[实体与组件](/zh/docs/guide/basics/entities-and-components#generated-members)，" +
                      "每个调用的复杂度见 [API 与复杂度](/zh/docs/api)。",
         TypeColumn = "类型",
@@ -83,6 +87,7 @@ public sealed record Language
             ["Remarks"] = "备注", ["Exceptions"] = "异常",
         },
         NestedIn = type => $"嵌套在 {type} 里。",
+        Package = (ns, package) => $"在 `namespace {ns}` 里，来自 `{package}` 包。",
         Arities = (first, last, shown) => $"组件数量从 {first} 到 {last}，每个数量一个类型，都由同一个模板生成；下面的成员每个类型都有，以 {shown} 为例。",
         Overloads = count => $"组件数量从 1 到 {count}，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。",
         ComplexityLabel = "**复杂度**（[API 表](/zh/docs/api)）：",
