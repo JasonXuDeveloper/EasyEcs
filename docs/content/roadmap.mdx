@@ -128,6 +128,10 @@ and the headline benchmark measured inside a player. Godot needs none of this: a
   ([D162](/en/docs/decisions#d162-tile-copy-forms)).
 - `[Accumulate]` systems sharing a stage, a row-mask parameter for batch methods, and pinned helper threads
   ([D164](/en/docs/decisions#d164-parallel-not-built)).
+- Faulting in the arrays a call writes whole, keeping a disposed world's columns for the next one, and prefaulting to
+  make huge-page faults cheaper: none was faster ([D163](/en/docs/decisions#d163-populate-reservations)).
+- A step and a commit system written by hand as the form for a grid stepped through time: the generator keeps the
+  second buffer itself ([D156](/en/docs/decisions#d156-tile-steps)).
 - Value zone maps (a `ref` write would leave a block's bounds stale) and dictionary encoding of keys
   (`IDirectMapped<TKey>` is the dense key).
 - A short path for tables without holes in a query, bits of retired entities flipped in place, `Removed<T>` read from a

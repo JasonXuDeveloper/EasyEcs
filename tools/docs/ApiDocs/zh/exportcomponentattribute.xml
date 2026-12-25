@@ -1,0 +1,12 @@
+<doc>
+  <member name="T:EasyEcs.Native.ExportComponentAttribute`1" source="9a35e6e135e5">
+<summary>
+<c>[assembly: ExportComponent&lt;Position&gt;]</c>：库为组件或单例 <typeparamref name="T" /> 导出函数（见 <see cref="T:EasyEcs.Native.NativeAbi" />）：
+组件按实体读、写、移除，以及对实体数组做同样的操作（<c>_get_many</c>、<c>_set_many</c>）；单例读和写。C 函数名以 <see cref="P:EasyEcs.Native.ExportAttribute.Name" />
+开头，默认是类型名的 snake_case 写法（<c>Position</c>：<c>easyecs_position_get</c>）。值按字节传递，所以 <typeparamref name="T" /> 必须是非托管结构体，
+字段按声明顺序排列：不能是 <c>LayoutKind.Explicit</c> 或 <c>Auto</c>，不能是泛型，并且程序集能够引用到它（EECS136）。
+把它写在包含 <see cref="T:EasyEcs.Native.ExportWorldAttribute">[ExportWorld]</see> 方法的程序集里。
+</summary>
+<typeparam name="T">组件（<see cref="T:EasyEcs.IComponent" />）或单例（<see cref="T:EasyEcs.ISingletonComponent" />）。</typeparam>
+  </member>
+</doc>

@@ -1,0 +1,72 @@
+<doc>
+  <member name="T:EasyEcs.Native.NativeAbi" source="e2dc970c7981">
+<summary>
+用 <see cref="T:EasyEcs.Native.ExportWorldAttribute">[ExportWorld]</see> 导出的 World 的 C ABI：版本号和函数返回的状态码。除 <c>easyecs_abi_version</c> 和
+<c>easyecs_last_error</c> 外，每个函数返回 <c>int32_t</c>：成功时是 0 或数量，失败时是负的状态码，消息随后由 <c>easyecs_last_error()</c> 返回。
+异常不会穿过边界：每个导出函数都会捕获。
+<code>
+            uint32_t    easyecs_abi_version(void);                     // NativeAbi.Version: major &lt;&lt; 16 | minor
+            const char* easyecs_last_error(void);                      // this thread's last failure, UTF-8 ("" before any)
+            int32_t     easyecs_world_create(uint64_t* world);         // the [ExportWorld] method's world, as a handle
+            int32_t     easyecs_world_destroy(uint64_t world);         // disposes it; the handle turns stale
+            int32_t     easyecs_world_update(uint64_t world);          // World.Update()
+            int32_t     easyecs_world_group(uint64_t world, const char* name, int32_t* group); // a group's id by its type's name
+            int32_t     easyecs_world_update_group(uint64_t world, int32_t group);            // World.Update&lt;TGroup&gt;()
+            int32_t     easyecs_entity_count(uint64_t world);          // World.EntityCount
+            int32_t     easyecs_entity_destroy(uint64_t world, uint64_t entity);  // 1 destroyed, 0 not alive
+            int32_t     easyecs_entity_is_alive(uint64_t world, uint64_t entity); // 1 alive, 0 not
+            int32_t     easyecs_size_of(const char* name);             // the bytes of an exported type: "position", "movers_run" (1.1)
+            int32_t     easyecs_world_remove_system(uint64_t world, uint64_t system); // 1 removed, 0 not alive (1.2)
+            </code>
+从 1.1 起，程序集用 <see cref="T:EasyEcs.Native.ExportComponentAttribute`1">[assembly: ExportComponent&lt;T&gt;]</see> 和
+<c>[assembly: ExportQuery&lt;T1, ...&gt;]</c> 声明的类型，会增加以它们命名的函数（<c>position</c> 是 <c>Position</c> 的 C 名字；<c>movers</c> 是查询的名字）：
+<code>
+            int32_t easyecs_position_get(uint64_t world, uint64_t entity, easyecs_position* value);        // 1 copied, 0 not alive or lacks it
+            int32_t easyecs_position_set(uint64_t world, uint64_t entity, const easyecs_position* value);  // 1 added or replaced, 0 not alive
+            int32_t easyecs_position_remove(uint64_t world, uint64_t entity);                      // 1 removed, 0 not alive or lacks it
+            int32_t easyecs_position_get_many(uint64_t world, const uint64_t* entities, int32_t count, easyecs_position* values); // how many had it (the rest zeroed)
+            int32_t easyecs_position_set_many(uint64_t world, const uint64_t* entities, int32_t count, const easyecs_position* values); // how many were alive
+            int32_t easyecs_clock_get(uint64_t world, easyecs_clock* value);        // a singleton: 1 copied, 0 the world has none
+            int32_t easyecs_clock_set(uint64_t world, const easyecs_clock* value);  // added or replaced
+            int32_t easyecs_movers_spawn(uint64_t world, int32_t count, const easyecs_position* position, const easyecs_velocity* velocity,
+                                         uint64_t* entities);              // count entities from the arrays (NULL: default values)
+            int32_t easyecs_movers_runs(uint64_t world, easyecs_movers_run* runs, int32_t capacity); // how many runs (the first capacity written)
+            typedef struct easyecs_movers_run { intptr_t count; const uint64_t* entities; easyecs_position* position; easyecs_velocity* velocity; } easyecs_movers_run;
+            typedef int32_t (*easyecs_movers_system_fn)(void* user, const easyecs_movers_run* runs, int32_t count); // a host system (1.2)
+            int32_t easyecs_movers_add_system(uint64_t world, const char* name, int32_t group, const char* after, const char* before,
+                                              uint32_t writes, easyecs_movers_system_fn callback, void* user, uint64_t* system);
+            </code>
+从 1.2 起，宿主可以在导出的查询上添加自己语言写的系统：<c>_add_system</c> 把一个系统放进 World 的调度（它的分组里，排在此前添加的系统之后，除非
+<c>after</c> / <c>before</c> 指定了某个系统）。每次更新，它用查询的全部行段调用一次回调，在执行更新的线程上、独占所在阶段，且 World 的结构处于冻结状态
+（回调里的结构调用会以状态码失败；对同一个 World 的 <c>easyecs_world_update</c>、<c>_update_group</c> 和 <c>_destroy</c> 在回调里会被拒绝）。
+<c>writes</c> 的第 i 位表示回调写第 i 列（被追踪的列每次更新都打标记）；回调返回负数时，系统像 C# 系统抛异常一样失败（更新返回
+<see cref="F:EasyEcs.Native.NativeAbi.Failed" />，消息里指出系统和它所做调用的失败原因）。<c>easyecs_world_remove_system</c> 移除系统。
+每个类型作为 C 结构体 <c>easyecs_{name}</c> 传递，布局与 .NET 一致：构建后由绑定生成器写出的头文件 <c>easyecs.g.h</c>（以及 Rust、Node、Go 绑定，
+来自 EasyEcs.Native 的构建目标）声明每个函数和结构体，并用 <c>_Static_assert</c> 检查每个大小和偏移。
+run 里的指针就是 World 自己的行（不拷贝）：有效到下一次可能改变该 World 结构的调用为止（读取函数、<c>_runs</c>、<c>easyecs_entity_count</c> 和
+<c>easyecs_entity_is_alive</c> 之外的任何调用）。通过指针的写入直接进入 World；<c>_runs</c> 会像 <c>World.Query</c> 那样把交出行的被追踪组件标记为已写，
+所以 <c>[Changed&lt;T&gt;]</c> 的遍历能看到它们。
+World 句柄是不透明的非零 <c>uint64_t</c>（索引加版本号：已销毁 World 的句柄会被拒绝，绝不会指向另一个 World）；实体是它的
+<see cref="T:EasyEcs.EntityId" /> 的 8 字节（<c>uint64_t</c>，低 32 位是版本号，高 32 位是索引），所以 id 数组传递时无需拷贝。
+对同一个 World 的调用由宿主串行化（一次一个线程，和 C# 里一样）；不同 World 可以由不同线程驱动。
+</summary>
+  </member>
+  <member name="F:EasyEcs.Native.NativeAbi.Failed" source="80b2a5f28b3c">
+<summary>调用抛出了异常：<c>easyecs_last_error()</c> 保存着异常的类型和消息。</summary>
+  </member>
+  <member name="F:EasyEcs.Native.NativeAbi.InvalidArgument" source="cbe606b5b4d2">
+<summary>参数超出范围：空指针、负的分组或数量、World 中没有的分组名、<c>easyecs_size_of</c> 不认识的名字。</summary>
+  </member>
+  <member name="F:EasyEcs.Native.NativeAbi.InvalidWorld" source="900db7ec8099">
+<summary>World 句柄为 0、已销毁，或从未由这个库创建。</summary>
+  </member>
+  <member name="F:EasyEcs.Native.NativeAbi.Ok" source="bd3c6866a2c7">
+<summary>调用成功（返回数量或标志的函数返回那个值，不会是负数）。</summary>
+  </member>
+  <member name="F:EasyEcs.Native.NativeAbi.Version" source="1d20bc28819f">
+<summary>
+<c>easyecs_abi_version()</c>：高 16 位是主版本号，低 16 位是次版本号。主版本号变化表示有函数被修改或删除，针对另一个主版本构建的宿主不能调用这个库；
+次版本号变化只会新增函数，所以宿主需要相同的主版本号，且次版本号不低于它构建时的版本。
+</summary>
+  </member>
+</doc>

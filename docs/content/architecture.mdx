@@ -145,6 +145,8 @@ flowchart LR
   growing them starts no garbage collection. Columns of types with references and value indexes' id lists stay on the
   GC heap; where the library does not load, the pinned heap is used
   ([D170](/en/docs/decisions#d170-mimalloc), [D171](/en/docs/decisions#d171-mimalloc-aot-wasm)).
+- **Disposing a world frees its blocks.** A world never disposed is freed by a finalizer.
+  [`DescribeTables`](/en/docs/guide/production/diagnostics#tables) reports the bytes of each table.
 - **A replaced block is freed late**, once no pass runs, since a pass may hold an address into it. What `TrimExcess`
   lets go waits for the next update or trim.
 - **Huge pages (Linux).** A large column or record array whose size was decided up front (a reservation, the initial

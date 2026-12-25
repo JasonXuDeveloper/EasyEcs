@@ -89,14 +89,15 @@ for (; i < rows; i++)
 
 Four things happen to the method:
 
-- **Uniform values** (singletons, constants, `static readonly` fields) are read once per run of rows and copied into every
+- **Uniform values** (singletons, constants, `static readonly` fields, an argument of the pass) are read once per run of rows and copied into every
   lane.
 - **Loads and stores** move one vector of rows between a column and a register. A column the loop only writes is not
   loaded.
 - **`if` / `else` and `?:`** become comparison masks: every lane computes both sides and the mask picks one. A `return`
   under a condition switches its lanes off for the rest of the method.
 - **The rows left over** after the last whole vector, and every row on hardware without vector units, run your method
-  itself, so the results never depend on the lane count.
+  itself, so the results never depend on the lane count. A method of plain arithmetic over its components also walks
+  most of those rows with 256-bit and 128-bit vectors first.
 
 ### Components with several fields [#several-fields]
 
@@ -131,6 +132,10 @@ A component with more fields, or with fields that are not all numbers, is a *wid
 the method uses a few of its 4-byte or 8-byte fields and does enough work to pay for collecting them. Otherwise EECS055
 names the fields to move into a component of their own.
 
+One exception: a component holding one struct of 5 to 16 fields of one 4-byte or 8-byte type (eight `int` stats, a 4x4
+matrix) gets a loop when the method does the same to each of them, such as recomputing stats from a base. A value that
+is only copied, or written under a condition, stays scalar, and EECS055 says why.
+
 ### What a method may use [#what-a-method-may-use]
 
 A method qualifies when it is `static`, returns nothing, and its parameters and body stay within these lists.
@@ -140,8 +145,9 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums | Yes |
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
+| A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]` of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
 | A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. A float sum needs `FloatMode.Fast` |
-| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast` |
+| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast`. A maximum is `t.Max = Math.Max(t.Max, x)`, or `if (x > t.Max) t.Max = x` for integers. A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
 | `Entity` | Yes, for the changes and records below |
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
@@ -182,6 +188,9 @@ the loop when the rest of the body does enough vector work to pay for it; otherw
 A call the loop cannot express, under a condition, is a **cold branch**: a vector with a lane that takes it runs your
 method instead. A method that changes structure cannot have one.
 
+**Few rows written.** When every write of the method is under its last `if`, the loop leaves out vectors none of whose
+rows pass the condition. It decides that from the rows it meets; there is nothing to set.
+
 **`Math.Clamp`** throws when its bounds are inverted, so the loop has to know that they are not. In a method that changes
 structure (`SetDefault`, `Remove`, `Destroy`), take the bounds from constants or singletons: they are the same for every
 row, and one test before the loop covers them. Bounds read from the row's own components keep such a method one row at a
@@ -189,7 +198,8 @@ time; write `Math.Min(Math.Max(x, low), high)` there, which never throws.
 
 **Lane sizes.** Lanes of one size and of twice that size go together (`short` with `int`, `int` with `long`). A
 `byte` with a `float` is four times apart, so widen the `byte` to `short` or split the method. Small lanes are fast: 64
-`byte` values or 32 `short` values fit in one AVX-512 vector.
+`byte` values or 32 `short` values fit in one AVX-512 vector. Compare them with a constant, or with a local or parameter of the
+same small type.
 
 **A `bool`** among other fields that the method uses keeps it scalar: put the flag in a component of its own, or use a
 tag.
@@ -199,7 +209,9 @@ tag.
 Each lane runs the same IEEE operations as the scalar method, in the same order: no reassociation and no fused
 multiply-add that you did not write (`Vector.Min` / `Max` treat NaN and −0 as `Math.Min` / `Max` do). A narrow lane takes
 an operation only where the result is the same as the `int` result C# computes. Change ticks, and the reads and writes
-the system declares, are the method's. Only `FloatMode.Fast` changes results
+the system declares, are the method's. One thing is not fixed: where an operation meets two NaNs of different signs or
+payloads, which of them the result keeps is the JIT's choice, and the method itself can differ between its own tiers.
+The result is NaN where the method's is; do not read a NaN's sign or payload. Only `FloatMode.Fast` changes results
 ([D90](/en/docs/decisions#d90-vector-loops-reach)).
 
 ### Check that a method got one [#check-the-loop]

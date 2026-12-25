@@ -1298,7 +1298,7 @@ internal sealed partial class Kernel
         bool Unused(string acc, ITypeSymbol type) => !IsFloat(type) && !System.Text.RegularExpressions.Regex.IsMatch(written, $@"\b{acc}\b");
         foreach (var r in kernel._reductions.Values)
             for (int f = 0; f < r.Fields.Length; f++)
-                foreach (var h in Suffixes(kernel.IsDoubled(r.Fields[f].Type)))
+                foreach (var h in kernel.AccHalves(r.Fields[f].Type))
                     if (Unused($"__a{r.Index}_{f}{h}", r.Fields[f].Type))
                         kernel._setup.Replace(SetupLine(kernel._setup.ToString(), $"__a{r.Index}_{f}{h}"), "");
         foreach (var entry in kernel._counters.OrderBy(c => c.Key, System.StringComparer.Ordinal))
@@ -1340,7 +1340,7 @@ internal sealed partial class Kernel
                 string acc = $"__a{r.Index}_{f}", ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn);
                 string into = r.Type == null ? r.Partial : r.Running ? $"{r.Partial}.{r.Fields[f].Name}" : $"{r.Partial}.Value.{r.Fields[f].Name}";
                 var halves = new List<string>();
-                foreach (var h in Suffixes(kernel.IsDoubled(r.Fields[f].Type)))
+                foreach (var h in kernel.AccHalves(r.Fields[f].Type))
                 {
                     if (Unused(acc + h, r.Fields[f].Type)) continue;
                     halves.Add(acc + h);
@@ -1429,7 +1429,7 @@ internal sealed partial class Kernel
             Skip = skip,
             Chains = new EquatableArray<string>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)
                 .SelectMany(r => Enumerable.Range(0, r.Fields.Length).Where(f => IsFloat(r.Fields[f].Type))
-                    .SelectMany(f => Suffixes(kernel.IsDoubled(r.Fields[f].Type)).Select(h => $"__a{r.Index}_{f}{h}|{r.Ops[f]}")))
+                    .SelectMany(f => kernel.AccHalves(r.Fields[f].Type).Select(h => $"__a{r.Index}_{f}{h}|{r.Ops[f]}")))
                 .ToArray()),
         };
     }
@@ -1827,7 +1827,7 @@ internal sealed partial class Kernel
                 if (!Deferred(e)) Assignment(e, mask);
                 return true;
             }
-            case IConditionalOperation branch when branch.Type == null && KeptRowWrite(branch, mask):
+            case IConditionalOperation branch when branch.Type == null && (KeptRowWrite(branch, mask) || GuardedExtremum(branch, mask)):
                 return true;
             case IConditionalOperation { WhenTrue: var whenTrue, WhenFalse: var whenFalse } branch when branch.Type == null:
             {
@@ -2148,19 +2148,19 @@ internal sealed partial class Kernel
                 throw new Unsupported($"property {name}.{property.Name} of the reduction cannot be set: {(type.IsReadOnly ? $"remove readonly from {name}" : "give it a set accessor")}", true);
             NotComputed(field, name);
             if (field.IsReadOnly) throw new Unsupported($"field {name}.{member} of the reduction is readonly: remove readonly", true);
-            if (!IsLane(field.Type) && !IsDoubled(field.Type)) throw new Unsupported($"field {name}.{member} of the reduction is a {field.Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
+            if (!IsLaneType(field.Type)) throw new Unsupported($"field {name}.{member} of the reduction is a {field.Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
             if (IsDoubled(field.Type)) _pairs = true;
         }
 
         var ops = AttributeOps(type, fields) ?? CombineOps(type, fields, compilation, ct);
         for (int f = 0; f < fields.Length; f++)
-            if (ops[f] == "+" && IsFloat(fields[f].Type) && !fast)
+            if (ops[f] == "+" && IsFloat(fields[f].Type) && !fast && InLanes(fields[f].Type))
                 throw new Unsupported($"the float sum {name}.{Symbols.MemberName(fields[f])} would add its rows in another order (one sum per lane): set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's");
 
         string t = type.ToDisplayString(Symbols.Fqn);
         _setup.Append($"var __id{index} = {t}.Identity;\n");
         for (int f = 0; f < fields.Length; f++)
-            foreach (var h in Suffixes(IsDoubled(fields[f].Type)))
+            foreach (var h in AccHalves(fields[f].Type))
                 _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{Elem(fields[f].Type)}>(__id{index}.{Symbols.MemberName(fields[f])});\n");
         return new Reduction(index, name, fields.Select(LaneField.Of).ToArray(), ops, partial, type);
     }
@@ -2285,7 +2285,7 @@ internal sealed partial class Kernel
     {
         var type = p.Type;
         string name = p.Name;
-        if (!IsLane(type) && !IsDoubled(type))
+        if (!InLanes(type) && (op != "+" || IsFloat(type)))
             throw new Unsupported($"it sums into '{name}', a {type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
         if (IsDoubled(type)) _pairs = true;
         if (op == "+" && IsFloat(type) && !fast)
@@ -2300,7 +2300,7 @@ internal sealed partial class Kernel
             ("Min", false) => $"{t}.MaxValue",
             _ => $"{t}.MinValue",
         };
-        foreach (var h in Suffixes(IsDoubled(type)))
+        foreach (var h in AccHalves(type))
             _setup.Append($"var __a{index}_0{h} = {V}.Create<{Elem(type)}>({identity});\n");
         return new Reduction(index, name, [new LaneField(type, "", type)], [op], variable, null);
     }
@@ -2329,7 +2329,7 @@ internal sealed partial class Kernel
         if (totals.Length == 0) return null;
         foreach (var field in totals)
         {
-            if (!IsLane(field.Type) && !IsDoubled(field.Type)) return null;
+            if (!InLanes(field.Type) && (ops[field] != "+" || !IsLaneType(field.Type) || IsFloat(field.Type))) return null;
             if (ops[field] == "+" && IsFloat(field.Type) && !fast)
                 throw new Unsupported($"it adds to '{p.Name}.{Symbols.MemberName(field)}', a float sum the lanes of a vector loop would add in another order: set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's");
         }
@@ -2346,7 +2346,7 @@ internal sealed partial class Kernel
                 ("Min", false) => $"{t}.MaxValue",
                 _ => $"{t}.MinValue",
             };
-            foreach (var h in Suffixes(IsDoubled(totals[f].Type)))
+            foreach (var h in AccHalves(totals[f].Type))
                 _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{Elem(totals[f].Type)}>({identity});\n");
         }
         return new Reduction(index, type.Name, totals.Select(LaneField.Of).ToArray(), totals.Select(f => ops[f]!).ToArray(), source, type, Running: true);
@@ -2574,10 +2574,12 @@ internal sealed partial class Kernel
     /// <summary>
     /// A sum of a partial result (or of a variable an element loop sums into) that <paramref name="op"/> adds 1 to on the
     /// lanes of a condition. A field of the lanes' width subtracts the condition's mask (-1 on its lanes) from its
-    /// accumulator: one operation, where adding 1 under the mask is two. A field twice as wide as the lanes (a ushort
-    /// count of byte cells) adds the popcount of the mask to a scalar counter, where the sum would widen the mask into two
-    /// halves and add each. Exact: an integer sum wraps, so either equals the ones added lane by lane; the counter, an
-    /// int, holds at most the rows of a run or a tile. False when <paramref name="op"/> is no such write.
+    /// accumulator: one operation, where adding 1 under the mask is two. A field of any other size (an int count of bool or
+    /// double rows, a ushort count of byte cells) adds the popcount of the mask to a scalar counter, where a sum would
+    /// widen the mask and add each part; one that has no lanes to add in (<see cref="InLanes"/>) also counts the rows of
+    /// every vector (<c>s++</c> under no condition). Exact: an integer sum wraps, so either equals the ones added lane by
+    /// lane; the counter, an int, holds at most the rows of a run or a tile. False when <paramref name="op"/> is no such
+    /// write.
     /// </summary>
     private bool Counts(IOperation op, string? mask)
     {
@@ -2589,13 +2591,15 @@ internal sealed partial class Kernel
         };
         if (target is not var (r, field) || r.Ops[field] != "+") return false;
         var type = r.Fields[field].Type;
-        if (IsFloat(type) || !IsLane(type) && !IsDoubled(type) || Counted(op, mask) is not { } counted) return false;
-        string active = And(counted, _alive)!;
-        if (!IsDoubled(type))
+        if (IsFloat(type)) return false;
+        string? counted = Counted(op, mask);
+        if (counted == null && (InLanes(type) || mask != null || !AddsOne(op))) return false;
+        string? active = And(counted, _alive);
+        if (IsLane(type))
         {
             string acc = Acc(r, field);
             string Less(string lanes) => $"{acc} = ({acc} - {MaskAs(lanes, type)});\n";
-            _body.Append(Less(active), Less(And(active, "__pass")!));
+            _body.Append(Less(active!), Less(And(active, "__pass")!));
             return true;
         }
         string counter = $"__a{r.Index}_{field}c";
@@ -2605,8 +2609,23 @@ internal sealed partial class Kernel
             _setup.Append($"var {counter} = 0;\n");
         }
         string Add(string lanes) => $"{counter} += {V}.CountWhereAllBitsSet({lanes});\n";
-        _body.Append(Add(active), Add(And(active, "__pass")!));
+        _body.Append(active == null ? $"{counter} += {Vec(_mask)}.Count;\n" : Add(active), Add(And(active, "__pass")!));
         return true;
+    }
+
+    /// <summary>Whether <paramref name="op"/> adds the constant 1: <c>s++</c>, <c>s += 1</c>.</summary>
+    private static bool AddsOne(IOperation op) => op switch
+    {
+        IIncrementOrDecrementOperation { Kind: OperationKind.Increment, IsChecked: false, OperatorMethod: null } => true,
+        ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add, IsChecked: false, OperatorMethod: null, Value: var value } => Constant(value) == 1,
+        _ => false,
+    };
+
+    /// <summary>The integer constant <paramref name="op"/> is, through its implicit conversions, or null.</summary>
+    private static long? Constant(IOperation op)
+    {
+        while (!op.ConstantValue.HasValue && op is IConversionOperation { IsImplicit: true } conversion) op = conversion.Operand;
+        return op.ConstantValue is { HasValue: true, Value: var v and (sbyte or byte or short or ushort or int or uint or long) } ? System.Convert.ToInt64(v) : null;
     }
 
     /// <summary>
@@ -2616,15 +2635,11 @@ internal sealed partial class Kernel
     /// </summary>
     private string? Counted(IOperation op, string? mask)
     {
-        static long? Constant(IOperation x) =>
-            x.ConstantValue is { HasValue: true, Value: var v and (sbyte or byte or short or ushort or int or uint or long) } ? System.Convert.ToInt64(v) : null;
+        if (AddsOne(op)) return mask;
         switch (op)
         {
-            case IIncrementOrDecrementOperation { Kind: OperationKind.Increment, IsChecked: false, OperatorMethod: null } when mask != null:
-                return mask;
             case ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add, IsChecked: false, OperatorMethod: null, Value: var value }:
                 while (!value.ConstantValue.HasValue && value is IConversionOperation { IsImplicit: true } conversion) value = conversion.Operand;
-                if (Constant(value) == 1) return mask;
                 if (value is not IConditionalOperation { IsRef: false, WhenFalse: { } whenFalse } choice || !IsBool(choice.Condition.Type)) return null;
                 var (yes, no) = (Constant(choice.WhenTrue), Constant(whenFalse));
                 if (!(yes == 1 && no == 0 || yes == 0 && no == 1)) return null;
@@ -2633,6 +2648,36 @@ internal sealed partial class Kernel
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// <c>if (x &gt; r.Value.F) r.Value.F = x;</c> (the comparison either way round, <c>&gt;=</c> too; <c>&lt;</c> for a
+    /// minimum) of a field T.Combine takes the Max (Min) of: <c>r.Value.F = Math.Max(r.Value.F, x)</c>, equal for every
+    /// integer. Not for a float: the comparison skips a NaN and keeps the first of 0 and -0, where Math.Max takes the NaN
+    /// and 0. False when <paramref name="branch"/> is no such statement.
+    /// </summary>
+    private bool GuardedExtremum(IConditionalOperation branch, string? mask)
+    {
+        static IOperation Bare(IOperation x) { while (x is IConversionOperation { IsImplicit: true } c) x = c.Operand; return x; }
+        var write = branch.WhenTrue is IBlockOperation { Operations: [var only] } ? only : branch.WhenTrue;
+        if (branch.WhenFalse != null || write is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment }
+            || Accumulator(assignment.Target) is not var (r, field)
+            || Bare(branch.Condition) is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
+                or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } compare) return false;
+        bool Total(IOperation x) => Accumulator(Bare(x)) is var (of, f) && of == r && f == field;
+        bool left = Total(compare.LeftOperand);
+        if (left == Total(compare.RightOperand)) return false;
+        var value = Bare(left ? compare.RightOperand : compare.LeftOperand);
+        bool greater = compare.OperatorKind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual; // x > total and total < x: a maximum
+        if (r.Ops[field] != (greater != left ? "Max" : "Min") || Text(Bare(assignment.Value)) != Text(value)
+            || value.DescendantsAndSelf().Any(d => Accumulator(d) != null)) return false;
+        var type = r.Fields[field].Type;
+        if (IsFloat(type))
+            throw new Unsupported($"'{Text(branch.Condition)}' skips a NaN and keeps the first of 0 and -0, which the lanes cannot follow: write {Text(assignment.Target)} = Math.{r.Ops[field]}({Text(assignment.Target)}, {Text(value)})", true);
+        _active = And(mask, _alive);
+        if (IsDoubled(type)) EachHalf(() => Fold(r, field, Expr(assignment.Value), mask));
+        else Fold(r, field, Expr(assignment.Value), mask);
+        return true;
     }
 
     /// <summary>Field <paramref name="field"/> of <paramref name="r"/>'s lanes combined with <paramref name="value"/> as T.Combine does.</summary>

@@ -200,7 +200,8 @@ warnings as errors and runs it. A generic system is registered by every assembly
 no code, which `AddSystem` reports with an exception naming it ([D20](/en/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names)).
 
 Set the instruction set. Native AOT compiles for a baseline CPU by default (no AVX), so the generated vector loops
-run 128 bits wide. A server that knows its CPUs should say so:
+run 128 bits wide (they check no class on each vector, so this baseline costs only the width). A server that knows its
+CPUs should say so:
 
 ```xml
 <PublishAot>true</PublishAot>

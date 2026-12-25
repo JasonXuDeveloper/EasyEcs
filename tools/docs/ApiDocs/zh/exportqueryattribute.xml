@@ -1,0 +1,11 @@
+<doc>
+  <member name="T:EasyEcs.Native.ExportQueryAttribute`1" source="7e1c695fd56e">
+<summary>
+<c>[assembly: ExportQuery&lt;T1&gt;(Name = "movers")]</c>：库导出这个查询的函数（见 <see cref="T:EasyEcs.Native.NativeAbi" />）：
+<c>easyecs_movers_spawn</c> 用每个组件一个数组批量创建带这些组件的实体；<c>easyecs_movers_runs</c> 交出含有这些组件的实体的连续行段，每段给出数量、实体，
+以及每个组件一个指向 World 自己的行的指针（不拷贝：宿主原地读写）。每个组件也会单独导出，和 <see cref="T:EasyEcs.Native.ExportComponentAttribute`1" /> 一样。
+这些行按原始内存写入，所以放在索引或分组里的组件（<see cref="T:EasyEcs.IIndexed" />、<see cref="T:EasyEcs.IGroup" />）不能出现在查询里（EECS136），并且各组件互不相同。
+</summary>
+<typeparam name="T1">查询的第 1 个组件。</typeparam>
+  </member>
+</doc>
