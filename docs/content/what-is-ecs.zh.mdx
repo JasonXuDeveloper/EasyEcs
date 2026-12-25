@@ -14,8 +14,8 @@ faq: true
 游戏服务器、各类模拟、数字孪生、智能体模型。
 
 在 C# 和 .NET 里，ECS 以库的形式出现。EasyEcs、Friflo.Engine.ECS、Arch 和 DefaultEcs 都是 .NET 库（后三个也能在
-Unity 里用），Unity Entities（DOTS）是 Unity 自带的。EasyEcs 是面向 .NET 10 游戏服务器、Godot 4 游戏与模拟的零分配原型（archetype）
-ECS：系统就是 `[ForEach]` 方法，由源生成器编译成结构体 job；10 万实体的服务器 tick 耗时
+Unity 里用），Unity Entities（DOTS）是 Unity 自带的。EasyEcs 是零分配的原型（archetype）ECS，面向 .NET 10 及更新版本上的游戏服务器、
+Godot 4 游戏与模拟：系统就是 `[ForEach]` 方法，遍历的循环由源生成器写好；10 万实体的服务器 tick 耗时
 <BenchValue k="tick.oneWorld" />，分配 <BenchValue k="tick.oneWorld.alloc" />。
 
 <BenchSource />
@@ -93,101 +93,9 @@ public ref struct MovementSystem
 **查询**就是系统提出的问题：“所有有 `Position` 和 `Velocity`、但没有 `Dead` 的实体”。实体增减组件时，答案随之变化，
 实体的行为也就跟着变了：加上 `Velocity` 它就开始移动，加上 `Dead`，所有排除 `Dead` 的系统就再也看不到它。
 
-## ECS 怎么存储组件 [#storage]
-
-组件在内存里怎么排布，决定了什么操作快、什么操作慢。常见的设计有两种。
-
-### 原型（archetype） [#archetypes]
-
-**原型（archetype）**指的是一种组件组合。所有恰好拥有 `Position + Velocity + Health` 的实体放在同一张表里：每个实体一行，
-每种组件一列（也就是 SoA，数组结构）。查询先找出组合包含所需组件的那些表，再把它们的列从头到尾扫一遍。
-
-```mermaid
-flowchart TB
-    subgraph A["原型：Position + Velocity + Health"]
-        direction LR
-        A1["Position[ ]: p0 p1 p2 p3"]
-        A2["Velocity[ ]: v0 v1 v2 v3"]
-        A3["Health[ ]: h0 h1 h2 h3"]
-    end
-    subgraph B["原型：Position + Health"]
-        direction LR
-        B1["Position[ ]: p4 p5"]
-        B2["Health[ ]: h4 h5"]
-    end
-```
-
-- **遍历是线性的。** 系统用到的列都是连续数组，正好是 CPU 预取和 SIMD 最擅长的形态，也不需要逐个实体查表。
-- **实体的组件组合一变，就要搬家**到另一张表，整行数据逐列拷贝过去。各家库的区别在于这一步有多贵、在什么时候发生：
-  很多库会把它推迟到命令缓冲（command buffer）里，之后统一执行。
-
-Unity Entities、Bevy（默认存储）、Flecs、Arch、Friflo.Engine.ECS 和 EasyEcs 都是 archetype ECS。
-
-### 稀疏集（sparse set） [#sparse-sets]
-
-**稀疏集**把每种组件单独存放：一个紧凑的值数组，加上一张从实体 id 到数组下标的索引。增删组件只影响这一种组件的集合，
-其他数据都不用动。
-
-- **增删组件很便宜**，各组件类型互不影响。
-- **同时查询多种组件**时，要遍历其中一个集合，再到其他集合里逐个查实体，这是随机访问，不是线性扫描。
-
-EnTT 和 DefaultEcs 用的是这种存储；Bevy 也允许按组件类型选用稀疏集。
-
-### 怎么取舍 [#trade-off]
-
-| | 原型 | 稀疏集 |
-| --- | --- | --- |
-| 同时遍历多种组件 | 线性扫描连续的列 | 遍历一个集合，其余逐个实体查找 |
-| 增删一个组件 | 实体那一行搬到另一张表 | 只改动这种组件的集合 |
-| 每个实体的内存 | 每张表一行，不需要按类型建索引 | 每种组件一条索引 |
-| 适合 | 大量实体共享组合、每个 tick 都要更新 | 组件频繁增删、查询范围很窄 |
-
-EasyEcs 是 archetype ECS，但去掉了这种设计在“来来去去的状态”上的常见开销：移除组件时保留这一行，只清掉一个存在位，
-所以像 `Stunned` 这样反复开关的状态，除了第一次，之后都不会再搬数据。细节见[架构](/zh/docs/architecture#storage-model)。
-
-## 实体怎么改变自己的行为？ [#structural-changes]
-
-靠增删组件。增删组件、创建和销毁实体都属于**结构变更**：实体换到哪张表、World 里有哪些实体，都会随之改变。难点在于系统一边遍历
-一张表、一边修改这张表，比如死亡系统一边扫描单位、一边给它们打上 `Dead`。
-
-大多数 ECS 库禁止这样做，转而提供**命令缓冲（command buffer）**：系统先记下“给 42 号实体加上 `Dead`”，循环结束后再统一回放。
-这样能用，但系统看到的是一个马上就要变的状态，效果的先后也取决于缓冲什么时候回放。
-
-EasyEcs 的结构变更立即生效，遍历途中也一样。一次遍历里每个实体仍然最多访问一次，遍历途中新进表的实体留到下一次遍历，
-同一次更新里排在后面的系统都能看到这次变更。详见[结构变更](/zh/docs/guide/changes/structural-changes)。
-
-## ECS 能并行执行系统吗？ [#parallel]
-
-能，这正是 ECS 的长处之一。系统声明自己读什么、写什么；两个系统互不写对方用到的数据，就可以同时执行，不需要锁。EasyEcs 里，
-声明就是方法签名本身：`ref Position` 是写，`in Velocity` 是读，生成器据此算出调度器需要的读写集合
-（`WorldOptions.ParallelSystems`）。单个重系统还可以用 `[ForEach(Parallel = true)]` 把行分给多个核。
-
-对服务器来说，最简单的并行往往是每个线程一个 World，比如每张地图或每个场景一个：World 之间什么都不共享，完全不需要同步。
-详见[多线程与并行](/zh/docs/guide/performance/threading)。
-
-## ECS 比面向对象更快吗？ [#ecs-vs-oop]
-
-在 ECS 擅长的那类工作上，通常是的，原因有两个：内存布局，以及没有虚调用。
-
-典型的面向对象写法里，每个游戏对象是堆上的一个类实例，字段放在一起，行为写成虚方法 `Update()`。更新 10 万个对象，
-就要顺着 10 万个引用去访问散落各处的对象，做 10 万次虚调用，为了读两个字段把整个对象拖进缓存。换成 ECS，移动系统只按顺序
-读 `Position` 和 `Velocity` 两个数组，循环体还能被内联。在 EasyEcs 里，一个把 `Velocity` 加到 `Position` 的
-`[ForEach]` 系统，每个实体耗时 <BenchValue k="forEach.perEntity" />；同样的更新手写在两个普通数组上，是
-<BenchValue k="rawArray.perEntity" />。
-
-<BenchSource />
-
-两者在设计思路上的差别同样大：
-
-| | 面向对象 | ECS |
-| --- | --- | --- |
-| 一类东西 | 一个类，常常在继承体系里 | 一种组件组合 |
-| 行为 | 对象上的方法 | 作用于所有匹配实体的系统 |
-| 改变一个东西能做什么 | 换类，或者加标志位和分支 | 增删一个组件 |
-| 共享状态 | 对象之间互相引用 | 系统读写组件，World 级状态放在单例里 |
-| 内存 | 每个东西一个对象，堆分配到哪算哪 | 每种组件一列，连续存放 |
-
-没有哪种在所有场合都更好。对象不多、寿命长、行为差异大的场景，比如服务、UI、业务流程，用面向对象就很合适，换成 ECS 也得不到什么。
+本页的代码都是 EasyEcs。想动手试，跟着[快速开始](/zh/docs/getting-started)做；每个概念都有自己的指南页：
+[实体与组件](/zh/docs/guide/basics/entities-and-components)、[系统](/zh/docs/guide/basics/systems)、
+[单例](/zh/docs/guide/basics/singletons)和[查询](/zh/docs/guide/basics/queries)。
 
 ## 什么时候该用 ECS？ [#when-to-use]
 
@@ -216,11 +124,116 @@ EasyEcs 的结构变更立即生效，遍历途中也一样。一次遍历里每
 起点确实是它。“组合优于继承”用零件拼出对象，而不是靠类层次；ECS 用组件做的也是同一件事。区别在于行为放在哪里：组合出来的对象
 仍然带着自己的方法，彼此互相调用；ECS 则把所有行为挪进系统，由系统处理所有零件齐全的实体。数据因此连续存放，每个系统也因此彼此独立。
 
+## ECS 怎么存储组件 [#storage]
+
+组件在内存里怎么排布，决定了什么操作快、什么操作慢。常见的设计有两种。
+
+### 原型（archetype） [#archetypes]
+
+**原型（archetype）**指的是一种组件组合。所有恰好拥有 `Position + Velocity + Health` 的实体放在同一张表里：每个实体一行，
+每种组件一列（也就是 SoA，数组结构）。查询先找出组合包含所需组件的那些表，再把它们的列从头到尾扫一遍。
+
+```mermaid
+flowchart TB
+    subgraph A["原型：Position + Velocity + Health"]
+        direction LR
+        A1["Position[ ]: p0 p1 p2 p3"]
+        A2["Velocity[ ]: v0 v1 v2 v3"]
+        A3["Health[ ]: h0 h1 h2 h3"]
+    end
+    subgraph B["原型：Position + Health"]
+        direction LR
+        B1["Position[ ]: p4 p5"]
+        B2["Health[ ]: h4 h5"]
+    end
+```
+
+- **遍历是线性的。** 系统用到的列都是连续数组：CPU 会提前把后面的值读进来，一条指令也能同时处理多个值（**SIMD**），
+  不需要逐个实体查表。
+- **实体的组件组合一变，就要搬家**到另一张表，整行数据逐列拷贝过去。各家库的区别在于这一步有多贵、在什么时候发生：
+  很多库会把它推迟到命令缓冲（command buffer）里，之后统一执行。
+
+Unity Entities、Bevy（默认存储）、Flecs、Arch、Friflo.Engine.ECS 和 EasyEcs 都是 archetype ECS。
+
+### 稀疏集（sparse set） [#sparse-sets]
+
+**稀疏集**把每种组件单独存放：一个紧凑的值数组，加上一张从实体 id 到数组下标的索引。增删组件只影响这一种组件的集合，
+其他数据都不用动。
+
+- **增删组件很便宜**，各组件类型互不影响。
+- **同时查询多种组件**时，要遍历其中一个集合，再到其他集合里逐个查实体，这是随机访问，不是线性扫描。
+
+EnTT 和 DefaultEcs 用的是这种存储；Bevy 也允许按组件类型选用稀疏集。
+
+### 怎么取舍 [#trade-off]
+
+| | 原型 | 稀疏集 |
+| --- | --- | --- |
+| 同时遍历多种组件 | 线性扫描连续的列 | 遍历一个集合，其余逐个实体查找 |
+| 增删一个组件 | 实体那一行搬到另一张表 | 只改动这种组件的集合 |
+| 每个实体的内存 | 每张表一行，不需要按类型建索引 | 每种组件一条索引 |
+| 适合 | 大量实体共享组合、每个 tick 都要更新 | 组件频繁增删、查询范围很窄 |
+
+EasyEcs 是 archetype ECS，但去掉了这种设计在“来来去去的状态”上的常见开销：移除组件时保留这一行，只清掉一个存在位，
+所以像 `Stunned` 这样反复开关的状态，除了第一次，之后都不会再搬数据。细节见[架构](/zh/docs/architecture#storage-model)。
+
+archetype ECS 回答“所有拥有这些组件的实体”很快，但“叫这个名字的玩家”就得扫一遍。为此 EasyEcs 提供
+[值索引](/zh/docs/guide/data/indexes-and-relations)：由 World 自动维护的查找表。
+
+## 实体怎么改变自己的行为？ [#structural-changes]
+
+靠增删组件。增删组件、创建和销毁实体都属于**结构变更**：实体换到哪张表、World 里有哪些实体，都会随之改变。难点在于系统一边遍历
+一张表、一边修改这张表，比如死亡系统一边扫描单位、一边给它们打上 `Dead`。
+
+大多数 ECS 库禁止这样做，转而提供**命令缓冲（command buffer）**：系统先记下“给 42 号实体加上 `Dead`”，循环结束后再统一回放。
+这样能用，但系统看到的是一个马上就要变的状态，效果的先后也取决于缓冲什么时候回放。
+
+EasyEcs 的结构变更立即生效，遍历途中也一样。一次遍历里每个实体仍然最多访问一次，遍历途中新进表的实体留到下一次遍历，
+同一次更新里排在后面的系统都能看到这次变更。如果生成器把方法编译成了一次处理多个实体的循环，循环会先记下哪些实体要变，
+遍历结束时一起改，结果完全相同（[D122](/zh/docs/decisions#d122-marked-rows)）。详见[结构变更](/zh/docs/guide/changes/structural-changes)。
+
+## ECS 比面向对象更快吗？ [#ecs-vs-oop]
+
+在 ECS 擅长的那类工作上，通常是的，原因有两个：内存布局，以及没有虚调用。
+
+典型的面向对象写法里，每个游戏对象是堆上的一个类实例，字段放在一起，行为写成虚方法 `Update()`。更新 10 万个对象，
+就要顺着 10 万个引用去访问散落各处的对象，做 10 万次虚调用，为了读两个字段把整个对象拖进缓存。换成 ECS，移动系统只按顺序
+读 `Position` 和 `Velocity` 两个数组，每个实体也没有一次调用。
+
+数组还让一条指令可以处理多个实体。在 EasyEcs 里，方法仍然只写一个实体的逻辑，
+[向量循环](/zh/docs/guide/performance/vector-loops)由生成器来写。这样，一个把 `Velocity` 加到 `Position` 的
+`[ForEach]` 系统，每个实体耗时 <BenchValue k="forEach.perEntity" />；同样的更新手写在两个普通数组上，是
+<BenchValue k="rawArray.perEntity" />。
+
+<BenchSource />
+
+两者在设计思路上的差别同样大：
+
+| | 面向对象 | ECS |
+| --- | --- | --- |
+| 一类东西 | 一个类，常常在继承体系里 | 一种组件组合 |
+| 行为 | 对象上的方法 | 作用于所有匹配实体的系统 |
+| 改变一个东西能做什么 | 换类，或者加标志位和分支 | 增删一个组件 |
+| 共享状态 | 对象之间互相引用 | 系统读写组件，World 级状态放在单例里 |
+| 内存 | 每个东西一个对象，堆分配到哪算哪 | 每种组件一列，连续存放 |
+
+没有哪种在所有场合都更好。对象不多、寿命长、行为差异大的场景，比如服务、UI、业务流程，用面向对象就很合适，换成 ECS 也得不到什么。
+
+## ECS 能并行执行系统吗？ [#parallel]
+
+能，这正是 ECS 的长处之一。系统声明自己读什么、写什么；两个系统互不写对方用到的数据，就可以同时执行，不需要锁。EasyEcs 里，
+声明就是方法签名本身：`ref Position` 是写，`in Velocity` 是读，生成器据此算出调度器需要的读写集合
+（`WorldOptions.ParallelSystems`）。单个重方法还可以用 `[ForEach(Parallel = true)]` 把行分给多个核；各线程要汇总的结果（比如计数）
+交给 [`Reduce<T>`](/zh/docs/guide/basics/singletons#totals) 参数，同样不需要锁。
+
+对服务器来说，最简单的并行往往是每个线程一个 World，比如每张地图或每个场景一个：World 之间什么都不共享，完全不需要同步。
+详见[多线程与并行](/zh/docs/guide/performance/threading)。
+
 ## C# 和 .NET 有哪些 ECS 库？ [#csharp-libraries]
 
 | 库 | 存储方式 | 运行环境 |
 | --- | --- | --- |
-| EasyEcs | 原型，每列带存在位 | .NET 10（服务端、工具、测试、Godot 4） |
+| EasyEcs | 原型，每列带存在位 | .NET 10 及更新版本（服务端、工具、测试、Godot 4） |
 | Friflo.Engine.ECS | 原型 | .NET 与 Unity |
 | Arch | 分块（chunk）的原型 | .NET 与 Unity |
 | DefaultEcs | 每种组件一个池 | .NET 与 Unity |
@@ -234,14 +247,25 @@ DefaultEcs 是 <BenchValue k="peers.defaultecs.ratio" />；每个 tick 不分配
 
 ## EasyEcs 在此之上提供了什么？ [#easyecs]
 
-EasyEcs 是面向 C# 与 .NET 10 的 archetype ECS，服务端和 Godot 4 游戏都能用。在上面这些基础之上，它还提供：
+EasyEcs 是面向 C# 的 archetype ECS，运行在 .NET 10 及更新版本上，服务端和 Godot 4 游戏都能用。在上面这些基础之上，它还提供：
 
-- **系统就是方法。** 一个 `[ForEach]` 方法就是整个系统，源生成器把它编译成内联的结构体 job，过滤条件写成特性。
-- **结构变更立即生效。** 遍历途中也能增删组件、创建销毁实体，不需要命令缓冲。
+- **系统就是方法。** [`[ForEach]` 方法](/zh/docs/guide/basics/systems#foreach-methods)只写一个实体怎么处理，循环由源生成器来写，
+  过滤条件写成特性。每个 tick 都要跑的逻辑都用它。
+- **不写 SIMD 也有 SIMD。** 方法只是数值运算时，生成的就是[向量循环](/zh/docs/guide/performance/vector-loops)；没能生成时，
+  分析器会说明原因。
+- **结构变更立即生效。** 遍历途中也能[增删组件、创建销毁实体](/zh/docs/guide/changes/structural-changes)，不需要命令缓冲。
 - **每个 tick 零垃圾。** 预热之后，更新、查询和结构变更都不分配内存；10 万实体的完整服务器 tick 耗时 <BenchValue k="tick.oneWorld" />。
-- **设计规则在编译期检查。** 分析器会拒绝有状态的系统、互相调用的系统，以及通过 `in` 的写入。
-- **服务器常用的能力都已内置：** 变更与移除追踪、值索引、关系与层级、预制体、动态缓冲、快照、存档，以及在 World 之间迁移实体
-  （[功能一览](/zh/docs/features)）。
+- **需要时用上多个核。** [并行系统和并行方法](/zh/docs/guide/performance/threading)的结果不受线程数影响。
+- **设计规则在编译期检查。** [分析器](/zh/docs/guide/help/analyzer)会拒绝有状态的系统、互相调用的系统，以及通过 `in` 的写入；
+  很多规则都带代码修复。
+- **找出什么变了。** [变更追踪](/zh/docs/guide/changes/change-tracking)只访问上次之后被写过或被移除的部分，服务器就靠它给客户端发更新。
+- **找到实体。** [值索引、关系](/zh/docs/guide/data/indexes-and-relations)、[层级](/zh/docs/guide/data/hierarchy)，
+  以及回答“10 米以内有谁”的[邻居对方法](/zh/docs/guide/performance/pairs)。
+- **服务器的其他需要。** [预制体](/zh/docs/guide/basics/prefabs)、[动态缓冲](/zh/docs/guide/data/dynamic-buffers)、
+  [网格瓦片](/zh/docs/guide/performance/grids)、[快照](/zh/docs/guide/saves/snapshots)、[存档](/zh/docs/guide/saves/saves)，以及
+  [用 C、Rust、Go 或 Node 驱动 World](/zh/docs/guide/production/interop)。
+
+[功能一览](/zh/docs/features)列出全部功能和开销，[什么时候用什么](/zh/docs/choose)帮你按任务挑一个。
 
 本页和其他文档用到的术语，都在[术语表](/zh/docs/glossary)里有解释。
 
