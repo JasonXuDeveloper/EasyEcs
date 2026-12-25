@@ -129,6 +129,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举 | 可以 |
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
+| 其中的表按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]`，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
 | 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。浮点求和需要 `FloatMode.Fast` |
 | [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | `[Sum]`、`[Min]`、`[Max]` 字段可以。`[Product]`、`[All]`、`[Any]` 逐行运行；浮点求和需要 `FloatMode.Fast` |
 | `Entity` | 可以，用于下面的结构变更和记录 |
@@ -175,6 +176,8 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 
 每条通道按同样的顺序执行和标量方法相同的 IEEE 运算：不重排结合顺序，也不加入你没写的融合乘加（`Vector.Min` / `Max` 对 NaN 和 −0
 的处理与 `Math.Min` / `Max` 一致）。窄通道只在结果与 C# 算出的 `int` 结果相同时才接受一个运算。变更 tick 以及系统声明的读写都和方法一致。
+有一处不固定：当一个运算遇到符号或载荷不同的两个 NaN 时，结果保留哪一个由 JIT 决定，方法自身在不同编译层级之间也会不同。
+方法结果是 NaN 的地方，循环结果也是 NaN；不要读取 NaN 的符号或载荷。
 只有 `FloatMode.Fast` 会改变结果（[D90](/zh/docs/decisions#d90-vector-loops-reach)）。
 
 ### 确认方法得到了循环 [#check-the-loop]

@@ -140,6 +140,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums | Yes |
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
+| A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]` of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
 | A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. A float sum needs `FloatMode.Fast` |
 | [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast` |
 | `Entity` | Yes, for the changes and records below |
@@ -199,7 +200,9 @@ tag.
 Each lane runs the same IEEE operations as the scalar method, in the same order: no reassociation and no fused
 multiply-add that you did not write (`Vector.Min` / `Max` treat NaN and −0 as `Math.Min` / `Max` do). A narrow lane takes
 an operation only where the result is the same as the `int` result C# computes. Change ticks, and the reads and writes
-the system declares, are the method's. Only `FloatMode.Fast` changes results
+the system declares, are the method's. One thing is not fixed: where an operation meets two NaNs of different signs or
+payloads, which of them the result keeps is the JIT's choice, and the method itself can differ between its own tiers.
+The result is NaN where the method's is; do not read a NaN's sign or payload. Only `FloatMode.Fast` changes results
 ([D90](/en/docs/decisions#d90-vector-loops-reach)).
 
 ### Check that a method got one [#check-the-loop]
