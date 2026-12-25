@@ -68,8 +68,8 @@ public sealed class ForEachAttribute : Attribute
     /// method's bit for bit, so a float sum into a <see cref="Reduce{T}"/> stays one row at a time (EECS055 says so):
     /// the lanes of a vector loop each add their own rows, in another order. <see cref="FloatMode.Fast"/> accepts that
     /// order: the sum of the same rows, rounded differently (not bit for bit the method's, and not the same across
-    /// vector widths), and the vector approximations of <c>Sin</c>, <c>Cos</c>, <c>Exp</c>, <c>Log</c>, <c>Log2</c> and
-    /// <c>Hypot</c> (within 1 or 2 ulp of the scalar functions). Integer sums and the Min / Max of any lane type are exact
+    /// vector widths), and the vector approximations of the trigonometric,
+    /// exponential and logarithm functions (within 2 ulp of the scalar ones, <c>Tan</c> within 4). Integer sums and the Min / Max of any lane type are exact
     /// either way. Default <see cref="FloatMode.Exact"/>: the same results on every machine (each lane an IEEE operation).
     /// </summary>
     public FloatMode FloatMode { get; init; }
@@ -212,7 +212,7 @@ public enum FloatMode
 
     /// <summary>
     /// Float sums of a reduction may add their rows in another order (per vector lane), so they round differently, and
-    /// Sin, Cos, Exp, Log, Log2 and Hypot take .NET's vector approximations: results may differ from the method's and
+    /// trigonometric, exponential and logarithm functions take vector approximations: results may differ from the method's and
     /// between machines.
     /// </summary>
     Fast,
