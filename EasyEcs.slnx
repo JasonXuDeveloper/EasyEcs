@@ -20,6 +20,7 @@
     <Project Path="samples/HotReload/HotReload.Plugin/HotReload.Plugin.csproj" />
     <Project Path="samples/HotReload/HotReload.Host/HotReload.Host.csproj" />
     <Project Path="samples/Actors/Actors.csproj" />
+    <Project Path="samples/Interop/Interop.csproj" />
     <Project Path="samples/VoxelServer/VoxelServer.csproj" />
     <Project Path="samples/VoxelServer/Benchmark/VoxelServer.Benchmark.csproj" />
   </Folder>

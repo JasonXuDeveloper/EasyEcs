@@ -139,7 +139,8 @@ docs/                          the docs site: React Router 7 + Fumadocs, prerend
                                files: icons, _redirects, _headers, the demo's runtime)
 samples/                       runnable projects in learning order (README.md): HelloWorld, GameLoop, SaveLoad,
                                MultiWorld, HotReload (Contracts / Plugin / Host), Actors, VoxelServer (a Minecraft-style
-                               server), Godot; built and run by CI
+                               server), Godot, Interop (a world published as a C shared library; hosts/ in C, Rust, Node
+                               and Go, run.sh building and running them); built and run by CI
                                (.github/scripts/check-sample.sh compares the deterministic ones with their README's
                                expected output). Each reads top-down: Components.cs, Systems.cs (or Systems/ per
                                responsibility), a short Program.cs, plumbing that is not the lesson in Host/ or
