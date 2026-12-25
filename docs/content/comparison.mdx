@@ -64,7 +64,7 @@ From each package's public API and the comparison ports, which compile against t
 | Feature | EasyEcs | Friflo.Engine.ECS | Arch | DefaultEcs |
 | --- | --- | --- | --- | --- |
 | Storage | archetype tables, presence bits per column | archetypes | archetypes in chunks | a pool per component type |
-| Structural changes inside a query loop | ✅ immediate, each entity visited once | ❌ throws `StructuralChangeException`; `CommandBuffer` | ⚠️ not guarded; `CommandBuffer` | ⚠️ `useBuffer` sets or `EntityCommandRecorder` |
+| Structural changes inside a query loop | ✅ immediate, each entity visited once | ❌ throws `StructuralChangeException`; `CommandBuffer` | ✅ a structural query (`StructuralQuery`); a plain query is not guarded | ⚠️ `useBuffer` sets or `EntityCommandRecorder` |
 | Tags | ✅ empty components; removing one flips a bit | ✅ `ITag` (part of the archetype) | ⚠️ empty structs, moved like any component | ❌ |
 | Singletons | ✅ `ISingletonComponent`, `[ForEach]` parameters | ⚠️ `UniqueEntity` | ❌ | ✅ `World.Set<T>` / `Get<T>` |
 | Systems, ordering, groups | ✅ `[EcsSystem]`, `[UpdateBefore<T>]` / `[UpdateAfter<T>]`, `ISystemGroup`, `UpdateInterval` | ✅ `SystemRoot`, `SystemGroup`, `QuerySystem` | ❌ in core (Arch.Extended) | ✅ `ISystem<T>`, `SequentialSystem`, `AEntitySetSystem` |
@@ -74,17 +74,18 @@ From each package's public API and the comparison ports, which compile against t
 | Compile-time analyzer | ✅ EECS002-EECS138, with code fixes | ❌ | ❌ | ❌ |
 | Chunk / span iteration | ✅ batch `[ForEach]` methods, `ForEachBatch` | ✅ `Chunks` | ✅ chunks | ✅ `ReadOnlySpan<Entity>` per system |
 | Struct query jobs | ✅ `IForEach`, `IForEachEntity`, `IForEachBatch` | ✅ | ✅ `IForEach`, `InlineQuery` | – |
-| Bulk changes | ✅ `SetAll`, `RemoveAll`, `DisableAll`, `EnableAll` | ✅ `EntityBatch`, `ApplyBatch` | ✅ add / remove by query | ❌ |
-| Bulk create and destroy | ✅ `CreateEntities`, `DestroyAll(filter)`, `Instantiate(prefab, span)` | ⚠️ `CreateEntityBatch`; delete per entity | ⚠️ destroy by query | ❌ |
+| Bulk changes | ✅ `SetAll`, `RemoveAll`, `DisableAll`, `EnableAll` | ✅ `EntityBatch`, `ApplyBatch` | ✅ add / remove / set by query | ❌ |
+| Bulk create and destroy | ✅ `CreateEntities`, `DestroyAll(filter)`, `Instantiate(prefab, span)` | ⚠️ `CreateEntityBatch`; delete per entity | ✅ `Create(count, values)`, destroy by query | ❌ |
 | Reserve a table before creating into it | ✅ `Reserve<T1, …, Tn>(n)` | ✅ `EnsureCapacity` on the store and the archetype | ✅ `EnsureCapacity(signature, n)` | – |
 | Prefabs | ✅ `Prefab`: data outside every world | ⚠️ an entity of the store, copied with `CloneEntity` | ❌ | ⚠️ an entity copied with `CopyTo(world)` |
-| Change tracking (rows written since a tick) | ✅ `ITracked`, `[Changed<T>]`, every `ref` write | ❌ | ❌ (events) | ✅ `WhenChanged<T>()` after `NotifyChanged<T>()` |
-| Removal detection | ✅ `[Removed<T>]` | ⚠️ `OnComponentRemoved` events | ⚠️ `SubscribeComponentRemoved` events | ✅ `WhenRemoved<T>()` sets |
+| Change tracking (rows written since a tick) | ✅ `ITracked`, `[Changed<T>]`, every `ref` write | ❌ | ❌ | ✅ `WhenChanged<T>()` after `NotifyChanged<T>()` |
+| Removal detection | ✅ `[Removed<T>]` | ⚠️ `OnComponentRemoved` events | ⚠️ events, in the separate `Arch-Events` build | ✅ `WhenRemoved<T>()` sets |
 | Value index | ✅ `IIndexed<TKey>`, ordered walks and ranges | ✅ `IIndexedComponent<TKey>`, ranges | ❌ | ✅ `EntityMap`, `EntityMultiMap` |
 | Tables split by a value | ✅ `GroupBy<T>` (`IGroup`) | – | – | – |
 | Relations with reverse lookup | ✅ indexed `EntityId`, multi-target `IRelation` | ✅ `ILinkComponent`, `ILinkRelation` | ❌ in core | ❌ |
 | Hierarchy | ✅ `ChildOf`, `Children`, cascading destroy | ✅ `AddChild`, `ChildEntities` | ❌ | ❌ |
 | Disable a component, keep its value | ✅ `Disable<T>()` / `Enable<T>()` | ⚠️ whole entity (`Enabled`) | ❌ | ⚠️ whole entity, or a component (`Disable<T>()`) |
+| Neighbor search | ✅ [pair methods](/en/docs/guide/performance/pairs) (`[Neighbor]`) | ❌ | ❌ | ❌ |
 | Parallel systems | ✅ conflict-free stages from generated access | ❌ | ❌ | ✅ `ParallelSystem<T>` (you keep them independent) |
 | Parallel query | ✅ `[ForEach(Parallel = true)]`, analyzer-checked, chunks claimed dynamically (`ChunkSize`) | ✅ `QueryJob`, `ParallelJobRunner` | ✅ `InlineParallelQuery`, `JobScheduler` | ✅ `DefaultParallelRunner` |
 | Snapshots in memory | ✅ `Capture` / `Restore` | ❌ | ❌ | ❌ |
@@ -92,10 +93,10 @@ From each package's public API and the comparison ports, which compile against t
 | Move entities to another world | ✅ `MoveEntities`, `SaveEntities` / `LoadEntities` | ✅ `CopyEntity` | ❌ | ✅ `CopyTo(world)` |
 | Unload a plugin's types | ✅ `RemoveTypes(assembly)` | – | – | – |
 | Per-system timing and error policy | ✅ `MeasureSystems`, `SystemErrorPolicy.Disable` | ✅ `SystemPerf` | ❌ | – |
-| Events (added, removed, created) | – (state changes are data) | ✅ | ✅ | ✅ |
-| Zero allocation per server tick | ✅ | ✅ | ❌ | ❌ |
+| Events (added, removed, created) | – (state changes are data) | ✅ | ⚠️ in the separate `Arch-Events` build | ✅ |
+| Zero allocation per server tick | ✅ | ✅ | ✅ | ❌ |
 | Native AOT | ✅ (`IsAotCompatible`) | – | – | – |
-| Target frameworks | net10.0 (.NET 10 and later) | netstandard2.1, net6.0-8.0 | netstandard2.1, net6.0, net8.0 | netstandard1.1-2.1 |
+| Target frameworks | net10.0 (.NET 10 and later) | netstandard2.1, net6.0-8.0 | netstandard2.1, net6.0, net8.0, net10.0 | netstandard1.1-2.1 |
 | Godot 4 (.NET) | ✅ a project on .NET 10 or later | ✅ | ✅ | ✅ |
 | Unity | ❌ | ✅ | ✅ | ✅ |
 
@@ -103,11 +104,12 @@ From each package's public API and the comparison ports, which compile against t
 
 ## How changes are made [#how-changes-are-made]
 
-The biggest difference is not speed but how a system changes the world. Friflo, Arch and DefaultEcs forbid (or do
-not guard) structural changes while a query iterates, so a system records them in a command buffer that is played
-back later: until then the entity still has its old components, and the order of effects depends on when buffers are
-flushed. EasyEcs applies every change at once, also in the middle of a pass over the same table, and still visits
-each entity at most once:
+The biggest difference is not speed but how a system changes the world. Friflo and DefaultEcs forbid (or do not
+guard) structural changes while a query iterates, so a system records them in a command buffer that is played back
+later: until then the entity still has its old components, and the order of effects depends on when buffers are
+flushed. Arch's ordinary queries are the same; since 3.2 it also has a separate structural query that applies changes
+at once. EasyEcs applies every change at once in every `[ForEach]` method, also in the middle of a pass over the same
+table, and still visits each entity at most once:
 
 ```csharp title="DeathSystem.cs"
 [EcsSystem]
@@ -121,8 +123,9 @@ public ref struct DeathSystem
 }
 ```
 
-The ports follow each library's model (Friflo and Arch play their command buffer back after every system that
-records changes), so the measured worlds behave the same. How EasyEcs makes immediate changes cheap is on
+The ports of the server tick follow each library's model (Friflo plays its command buffer back after every system
+that records changes; the Arch port runs those systems as structural queries, which apply changes at once), so the
+measured worlds behave the same. How EasyEcs makes immediate changes cheap is on
 [Why EasyEcs is fast](/en/docs/why-fast#structural-changes).
 
 ## The same server tick [#the-same-server-tick]
@@ -150,11 +153,10 @@ exactly, because entity ids feed the random rolls and each library recycles ids 
 
 EasyEcs and Friflo are close on this tick (Friflo takes <BenchValue k="peers.friflo.ratio" /> the time of EasyEcs at
 100,000 entities, <BenchValue k="peers.friflo10k.ratio" /> at 10,000; the lead has changed between runs), and both
-allocate nothing per tick. Arch and
-DefaultEcs take <BenchValue k="peers.arch.ratio" /> and <BenchValue k="peers.defaultecs.ratio" /> the time and
-allocate every tick (<BenchValue k="peers.arch.alloc" /> and <BenchValue k="peers.defaultecs.alloc" />), mostly in
-their command buffers and entity sets. EasyEcs gains in the systems that add, remove and destroy (presence bits,
-no command buffer) and in those that pass the entity to the job.
+allocate nothing per tick. Arch and DefaultEcs take <BenchValue k="peers.arch.ratio" /> and
+<BenchValue k="peers.defaultecs.ratio" /> the time; per tick Arch allocates <BenchValue k="peers.arch.alloc" /> and
+DefaultEcs <BenchValue k="peers.defaultecs.alloc" />. EasyEcs gains in the systems that add, remove and destroy
+(presence bits, no command buffer) and in those that pass the entity to the job.
 
 ## Operations [#operations]
 
@@ -167,8 +169,8 @@ peer on the tick. Every operation leaves the world as it found it.
   entity keeps its row; Friflo moves it to another archetype and back through its command buffer.
 - **Instantiate** spawns 5,000 NPCs of six components: EasyEcs copies a `Prefab`'s row into consecutive rows at once,
   Friflo clones an entity of the store one by one (`CloneEntity`).
-- **Entity**: a per-entity job receives a handle built from the row's 8-byte `EntityId`; Friflo's `ForEachEntity`
-  calls a delegate per entity.
+- **Entity**: a per-entity method receives a handle built from the row's 8-byte `EntityId`; the Friflo loop builds
+  one from the chunk with `EntityAt`.
 - **Ties**: two- and three-component iteration (`Iterate2`, `Iterate3`) and batched entity access (`EntityBatch`)
   come out even. Both libraries walk dense arrays there, and the loop is bound by memory, not by the library.
 
@@ -202,7 +204,8 @@ behind a plain scan at 1,000 writes. A scan costs the whole table every tick, an
 `RemovalComparison`: 100,000 entities with a buff; per tick 10 or 1,000 buffs expire and the ones that expired the
 tick before come back, then every entity that lost its buff since the last tick is visited once. EasyEcs uses
 `[Removed<T>]`, DefaultEcs a `WhenRemoved<T>()` set completed after each tick, Friflo its `OnComponentRemoved` event
-collecting the ids, Arch a `Lost` tag added next to each removal. Setup checks that every removal is sent exactly
+collecting the ids, Arch a `Lost` tag added next to each removal (its events are in a separate build of the
+library, `Arch-Events`). Setup checks that every removal is sent exactly
 once.
 
 <Tabs items={['10 removed', '1,000 removed']}>
@@ -301,7 +304,8 @@ entities between archetypes costs more than flipping bits, and the gap grows.
 `StructuralChangeComparison`: 100,000 units; 10 or 1,000 lose their health, then one pass over the living marks
 those at zero as fallen (adds a tag) and a second pass revives them (removes it). EasyEcs' two methods are
 [vector loops](/en/docs/guide/performance/vector-loops#what-a-method-may-use) that mark the rows and apply the tag in
-bulk when each pass ends; the others record into their command buffers and play them back after each pass.
+bulk when each pass ends. Arch is measured in both forms its docs give: structural queries, which apply the changes at
+once, and a command buffer played back after each pass. Friflo and DefaultEcs record into their command buffers.
 
 <Tabs items={['10 killed', '1,000 killed']}>
 <Tab value="10 killed">
@@ -316,8 +320,32 @@ bulk when each pass ends; the others record into their command buffers and play 
 </Tab>
 </Tabs>
 
-Friflo's command buffer is close to the direct changes: most of the cost is the passes themselves. Arch's buffer
-allocates while it records and plays back. The DefaultEcs row at 1,000 carries an error as large as its mean in this run.
+Friflo's command buffer is close to the direct changes: most of the cost is the passes themselves. The DefaultEcs row
+at 1,000 carries an error as large as its mean in this run.
+
+## Conditional arithmetic with a total [#conditional-arithmetic]
+
+`ConditionalComparison`: 100,000 units; each tick a third of them burn (health down, not below zero) and are counted,
+the others recover (up, not above full). The burning third rotates and is spread unevenly over the rows, so a branch per
+unit is hard to predict. EasyEcs is a plain `[ForEach]` method for one unit with the count in a `ref Reduce<T>`; the
+generator writes its [vector loop](/en/docs/guide/performance/vector-loops), the branch as masks
+(`SimdMode.Require`, so the build fails if the loop is lost). Friflo and Arch run a loop over their chunks, DefaultEcs
+an entity set and the component pools' spans, one unit at a time. A vector loop in those three is written by hand, with
+a mask for the condition and a blend for each limit; the ports do not write one.
+
+<BenchChart bench="ConditionalComparison" title="Burn or recover 100,000 units and count the burned" />
+
+## Neighbors [#neighbors]
+
+`NeighborComparison`: 10,000 agents drift in a square, and each adds up a push away from every agent within a radius,
+about 8 of them; every operation moves all agents and computes every push. EasyEcs writes it as a
+[pair method](/en/docs/guide/performance/pairs) for one agent and one neighbor: the generator keeps the rows sorted by
+position and writes the search and its vector loop. The others have no neighbor search in their core packages, so all
+three share one uniform grid in plain C#, written for this benchmark (cells sorted into reused arrays, then the 3 by 3
+cells around each agent), filled from and written back through each library's query. Their three rows differ only in
+that copy. Setup checks every agent's neighbor count against all pairs compared, and its push within float rounding.
+
+<BenchChart bench="NeighborComparison" title="Move 10,000 agents and push neighbors apart" />
 
 ## Bulk changes and spawns [#bulk]
 
@@ -330,7 +358,7 @@ and sets per entity.
 
 `BulkSpawnComparison`: 10,000 shots are spawned beside 100,000 fighters, then all cleared. EasyEcs uses
 `CreateEntities` (one table, rows placed at once) and `DestroyAll<Fuse>()`; Friflo and DefaultEcs create and
-delete per entity; Arch creates per entity after `EnsureCapacity` and destroys by query.
+delete per entity; Arch uses `Create(count, values)` and destroys by query.
 
 <BenchChart bench="BulkSpawnComparison" title="Spawn 10,000 shots, then clear them" />
 
@@ -339,9 +367,9 @@ delete per entity; Arch creates per entity after `EnsureCapacity` and destroys b
 `ColdCreateComparison`: 100,000 entities of one, two or three components created in a world that has never held any,
 a new world for every call: one by one (`PerEntity`), one by one after reserving room (`PerEntity_Reserved`:
 `Reserve<T1, …, Tn>(n)` in EasyEcs, `EnsureCapacity` on Friflo's store and archetype and on Arch's world;
-DefaultEcs has no tables to reserve), and in one `CreateEntities` call (`Bulk`, EasyEcs only). The comparisons above
-count three components: reserved against reserved, the bulk call against each library's fastest way, and one by one
-against one by one.
+DefaultEcs has no tables to reserve), and in one call (`Bulk`: EasyEcs `CreateEntities`, Arch
+`Create(count, values)`; the other two have none that sets values). The comparisons above count three components:
+reserved against reserved, the bulk call against each library's fastest way, and one by one against one by one.
 
 <Tabs items={['1 component', '2 components', '3 components']}>
 <Tab value="1 component">
@@ -349,7 +377,7 @@ against one by one.
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=1"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="Create 100,000 entities of one component in a fresh world"
 />
 
@@ -359,7 +387,7 @@ against one by one.
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=2"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="Create 100,000 entities of two components in a fresh world"
 />
 
@@ -369,7 +397,7 @@ against one by one.
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=3"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="Create 100,000 entities of three components in a fresh world"
 />
 
@@ -386,7 +414,7 @@ Reserved, or in one call, they are sized once and EasyEcs is the fastest of the 
 
 `ParallelQueryComparison`: 100,000 agents steer towards the nearest of 16 waypoints on all cores. EasyEcs uses
 `[ForEach(Parallel = true)]`, Friflo a `QueryJob` with a `ParallelJobRunner`, Arch `InlineParallelQuery` on its job
-scheduler, DefaultEcs an `AEntitySetSystem` with a `DefaultParallelRunner`.
+scheduler, DefaultEcs an `AComponentSystem` with a `DefaultParallelRunner`.
 
 <BenchChart bench="ParallelQueryComparison" title="Steer 100,000 agents on all cores" />
 
@@ -424,10 +452,11 @@ The [battle server example](/en/docs/example) shows most of them.
 | Their feature | In | EasyEcs |
 | --- | --- | --- |
 | Command buffer for changes during a query | Friflo, Arch, DefaultEcs | not needed: changes apply at once, also mid-pass |
+| Structural query (changes during iteration, a separate call) | Arch | every `[ForEach]` method and query call |
 | Thread-safe command buffer | Friflo | a queue you own, drained by a system on the world's thread ([threading](/en/docs/guide/performance/threading)) |
-| Component added / removed / set events | Friflo, Arch, DefaultEcs | state changes are data: a component the next system queries |
+| Component added / removed / set events | Friflo, DefaultEcs, Arch-Events | state changes are data: a component the next system queries |
 | `WhenChanged` sets and `NotifyChanged` | DefaultEcs | `[Changed<T>]`, `QueryFilter.Changed<T>(since)`: a `ref` write is the change |
-| `WhenRemoved` sets, removal events | DefaultEcs, Friflo, Arch | `[Removed<T>]`, `QueryFilter.Removed<T>(since)` |
+| `WhenRemoved` sets, removal events | DefaultEcs, Friflo, Arch-Events | `[Removed<T>]`, `QueryFilter.Removed<T>(since)` |
 | Prefab entities, cloning | Friflo, DefaultEcs | `Prefab` and `world.Instantiate`; `entity.Clone()` for a living entity |
 | Tags | Friflo | empty components; removing one flips a bit |
 | Unique entity, world components | Friflo, DefaultEcs | singletons, as `[ForEach]` parameters or a `SingletonRef<T>` |

@@ -6,8 +6,8 @@ icon: ArrowRightLeft
 ---
 
 Arch 和 EasyEcs 都是原型（archetype）模型，所以移植大多是机械活：`QueryDescription` 变成过滤特性，struct job 的
-`Update` 变成 `[ForEach]` 方法，实体上的 `world.Add` / `Remove` / `Destroy` 变成句柄上的调用。唯一要改的习惯是命令缓冲：
-EasyEcs 没有命令缓冲，因为结构变更当场生效，查询途中也一样。下面的示例就是仓库里真实的移植：
+`Update` 变成 `[ForEach]` 方法，实体上的 `world.Add` / `Remove` / `Destroy` 变成句柄上的调用。唯一要改的习惯是查询途中怎么改结构：
+EasyEcs 没有命令缓冲，也没有单独的结构查询，因为每个变更都当场生效，遍历途中也一样。下面的示例就是仓库里真实的移植：
 [`ArchSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Comparison/ArchSimulation.cs)，
 以及它的原版 EasyEcs World
 [`WorldSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/WorldSimulation.cs)，
@@ -33,7 +33,7 @@ dotnet add package EasyEcs
 | 任意 struct 都是组件 | 实现 `IComponent` 的 struct | 加上接口；class 会被分析器拒绝（[EECS006](/zh/docs/guide/help/analyzer#eecs006)）。 |
 | `QueryDescription` | `[ForEach]` 方法上的过滤特性，或 `QueryFilter` | 只在方法上写一次；生成器把过滤存进静态字段。 |
 | `IForEach<T...>` + `InlineQuery` | `[EcsSystem]` 里的 `[ForEach]` 方法 | struct job 和调用由生成器写。 |
-| `CommandBuffer` + `Playback` | 直接调用 | 变更当场生效，后面的系统能看到。 |
+| `CommandBuffer` + `Playback`，或结构查询（`StructuralQuery`） | 直接调用 | 变更当场生效，后面的系统能看到。 |
 | 传给 job 的计数器对象 | 单例（`ISingletonComponent`） | 通过 [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 参数计数，这一遍结束时合并。 |
 | Arch.Extended 的系统 | `[EcsSystem]`、`ISystemGroup`、`[UpdateBefore<T>]` / `[UpdateAfter<T>]` | 内置。 |
 | 事件 | `[Changed<T>]`、`[Removed<T>]`、之后再查询的标签 | 状态变化就是数据。 |

@@ -90,7 +90,7 @@ world of each library, a new world for every call, three ways:
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=1"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="Create 100,000 entities of one component in a fresh world"
   subtitle="Without and with a reservation, and in one call. Shorter is faster."
 />
@@ -101,7 +101,7 @@ world of each library, a new world for every call, three ways:
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=2"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="Create 100,000 entities of two components in a fresh world"
   subtitle="Without and with a reservation, and in one call. Shorter is faster."
 />
@@ -112,7 +112,7 @@ world of each library, a new world for every call, three ways:
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=3"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="Create 100,000 entities of three components in a fresh world"
   subtitle="Without and with a reservation, and in one call. Shorter is faster."
 />
@@ -121,8 +121,9 @@ world of each library, a new world for every call, three ways:
 </Tabs>
 
 **Pre-sized or in one call, EasyEcs is the fastest of the four.** With three components, the reserved loop takes
-<BenchValue k="cold.reserved" /> and one `CreateEntities` call <BenchValue k="cold.bulk" />; Arch, the next fastest,
-takes <BenchValue k="cold.reserved.arch" /> reserved, <BenchValue k="cold.reserved.arch.ratio" /> as long.
+<BenchValue k="cold.reserved" /> and one `CreateEntities` call <BenchValue k="cold.bulk" />; Arch's reserved loop takes
+<BenchValue k="cold.reserved.arch" />, <BenchValue k="cold.reserved.arch.ratio" /> as long. Arch also creates a whole
+batch in one call (`Create(count, …)`, in the chart).
 
 **One by one with nothing reserved, Arch is faster.** EasyEcs takes <BenchValue k="cold.perEntity" />,
 <BenchValue k="cold.perEntity.overArch" /> as long as Arch's <BenchValue k="cold.perEntity.arch" />. Without a

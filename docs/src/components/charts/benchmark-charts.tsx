@@ -243,6 +243,8 @@ export function BenchChart({
   const s = seriesFor(zh);
   const query = { bench, params: params ?? param, methods };
   const { rows, varying, grouped, own } = comparison(query);
+  // A case added since the last run of the site's numbers has no rows yet
+  if (!rows.length) return null;
   const heading =
     title ??
     `${bench.split('.').pop()}${query.params ? ` (${query.params})` : ''}`;

@@ -7,8 +7,8 @@ icon: ArrowRightLeft
 
 Arch and EasyEcs share the archetype model, so most of a port is mechanical: a `QueryDescription` becomes filter
 attributes, a struct job's `Update` becomes a `[ForEach]` method, and `world.Add` / `Remove` / `Destroy` on an
-entity become calls on its handle. The one change of habit is the command buffer: EasyEcs has none, because
-structural changes apply at once, also in the middle of a query. The worked example below is the real port in the
+entity become calls on its handle. The one change of habit is how structure changes during a query: EasyEcs has no
+command buffer and no separate structural query, because every change applies at once, also in the middle of a pass. The worked example below is the real port in the
 repository: [`ArchSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Comparison/ArchSimulation.cs)
 and the EasyEcs world it was ported from,
 [`WorldSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/WorldSimulation.cs),
@@ -36,7 +36,7 @@ The package carries the source generator and the analyzer: `[ForEach]` systems, 
 | Any struct is a component | A struct implementing `IComponent` | Add the interface; the analyzer rejects classes ([EECS006](/en/docs/guide/help/analyzer#eecs006)). |
 | `QueryDescription` | Filter attributes on a `[ForEach]` method, or a `QueryFilter` | Written once, on the method; the generator keeps the filter in a static field. |
 | `IForEach<T...>` + `InlineQuery` | A `[ForEach]` method in an `[EcsSystem]` | The generator writes the struct job and the call. |
-| `CommandBuffer` + `Playback` | Direct calls | Changes apply at once; later systems see them. |
+| `CommandBuffer` + `Playback`, or a structural query (`StructuralQuery`) | Direct calls | Changes apply at once; later systems see them. |
 | A counters object passed to jobs | A singleton (`ISingletonComponent`) | Counted through a [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) parameter, combined when the pass ends. |
 | Arch.Extended systems | `[EcsSystem]`, `ISystemGroup`, `[UpdateBefore<T>]` / `[UpdateAfter<T>]` | Built in. |
 | Events | `[Changed<T>]`, `[Removed<T>]`, tags queried later | State changes are data. |

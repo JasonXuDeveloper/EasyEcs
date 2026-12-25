@@ -118,6 +118,24 @@ const matchups: Matchup[] = [
     anchor: 'indexes-and-relations',
   },
   {
+    bench: 'NeighborComparison',
+    label: {
+      en: 'Move 10,000 agents and push each away from the neighbors within its radius',
+      zh: '移动 1 万个智能体，并让每个被半径内的邻居推开',
+    },
+    short: { en: 'neighbor search', zh: '邻居查找' },
+    anchor: 'neighbors',
+  },
+  {
+    bench: 'ConditionalComparison',
+    label: {
+      en: 'Damage or heal 100,000 units under a condition, clamped, counting the damaged',
+      zh: '按条件给 10 万个单位扣血或回血，限制范围，并统计扣血人数',
+    },
+    short: { en: 'conditional arithmetic', zh: '带条件的运算' },
+    anchor: 'conditional-arithmetic',
+  },
+  {
     bench: 'HierarchyComparison',
     label: {
       en: 'Create 1,000 parent-child squads, destroy them in cascade',
