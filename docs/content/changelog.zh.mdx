@@ -13,236 +13,177 @@ icon: RotateCcwClock
 
 ### 新功能 [#v4-8-0-new]
 
-- 智能体技能：`npx skills add JasonXuDeveloper/EasyEcs` 为 Claude Code、Cursor、Codex、GitHub Copilot 以及其他支持
-  Agent Skills 的智能体安装 EasyEcs 规则；它取代了规则文件，原来的地址现在返回技能的内容（[AI 助手](/zh/docs/ai#agent-skill)）。
-- 系统是只有静态方法的 `[EcsSystem]` ref struct：`[ForEach]` 方法，以及 `OnCreate`、`OnUpdate` 和 `OnDestroy` 钩子，钩子接收
-  `World`、`SystemHandle`、两者或都不接收。World 保存每个系统的簿记，通过 `AddSystem<T>()`、`System<T>()`、`TryGetSystem<T>(out …)` 和
-  `world.Systems` 发出 `SystemHandle`（`Enabled`、`Error`、`RunCount`、`LastRunTick`、`Stats`、`Name`、`Type`）；新增 `HasSystem<T>()`。
-  一个程序集里所有系统的生成代码是一个 switch，调度里连续的一段只调用一次，没有虚调用，也不为每个系统创建对象。见[系统](/zh/docs/guide/basics/systems)
-  和[决策](/zh/docs/decisions#d102-systems-are-ref-structs)。
-- 系统相关的分析器规则：[EECS074](/zh/docs/guide/help/analyzer#eecs074)（`[EcsSystem]` 标在不是 ref struct 的类型上，有代码修复）、
-  [EECS075](/zh/docs/guide/help/analyzer#eecs075)（实例成员，有代码修复）、[EECS076](/zh/docs/guide/help/analyzer#eecs076)（签名不对的钩子）和
-  [EECS077](/zh/docs/guide/help/analyzer#eecs077)（把不是系统的类型交给 `AddSystem<T>` 等系统 API）。CS0246 上的一个代码修复把 4.7 的类系统改写成
-  `[EcsSystem]` ref struct（[分析器](/zh/docs/guide/help/analyzer#migration-fix)）。
-- IDE 不再把 `[ForEach]`、`[EntityMethod]` 和钩子方法报成未使用：包里的抑制器在这些方法上隐藏 IDE0051 和 IDE0052，这些特性还带有给 Rider 和
-  ReSharper 读的 JetBrains `[MeansImplicitUse]`。见[未使用成员警告](/zh/docs/guide/help/analyzer#never-used)。
-- 在另一个程序集里封闭的泛型系统（游戏里 `AddSystem<Regen<Health>>()`，库里 `Regen<T>`）由用到它的程序集注册，所以在 Native AOT
-  下运行时不需要运行时生成代码。见[系统](/zh/docs/guide/basics/systems#generic-systems)和
-  [决策](/zh/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names)。
-- 枚举元素的 `DynamicBuffer`（`DynamicBuffer<Block>`）现在和结构体元素一样有生成的具名成员：`chunk.Block`、`HasBlock`、
-  `WriteBlock()`、`GetOrAddBlock()`、`RemoveBlock()`，以及预制体的 `SetBlock(…)`。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers)。
-- `DynamicBuffer<T>.MaxPooledLength` 按元素类型设置：缓冲被销毁或移除时，最长多少个元素的列表还给回收池（默认是 4 KB 能放下的个数）。
-  大缓冲反复出现又消失时调高它，比如玩家周围加载又卸载的地形，新缓冲就会重用旧列表，不再分配。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
-- 分析器规则 [EECS053](/zh/docs/guide/help/analyzer#eecs053)（警告，有代码修复）：`[ForEach]` 方法以 `ref` 传入追踪变化的组件（`ITracked`、
-  `DynamicBuffer<T>`），却有路径不写它（提前 `return`、写在 `if` 里），访问到的每一行都会被打 tick，`[Changed<T>]` 系统就会看到它根本没改过的行。
-  修复改成 `Mut<T>`（写入改成 `x.Write()`，读取改成 `x.Value`），只给写过的行打 tick。
-- `buffer.SetCount(n)` 设置 `DynamicBuffer<T>` 的元素个数，新增的元素为 `default`，并返回要写的 span，于是整个缓冲可以原地写好，不用先在栈上填好再用
-  `AddRange` 复制进去。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#set-count)。
-- `ReadOnlyMaybe<T>`：`[ForEach]` 方法的可选组件参数，方法只读它：`Value` 是 `ref readonly`，被追踪的组件永远不打 tick，带索引的组件也能用
-  （EECS015 接受它，带索引组件的 `Maybe<T>` 仍然报错）。`Maybe<T>` 可以转换成它。见[系统](/zh/docs/guide/basics/systems#read-only-maybe)。
-- `world.SaveEntitiesWithout(output, ids, set)` 保存一组实体，写 `ComponentSet` 以外的所有组件：加载后会重新算出的数据不进存档。见
-  [迁移与卸载](/zh/docs/guide/saves/migration-and-unload#save-entities-without)。
-- `DynamicBuffer<T>.FillPool(lists)` 在启动时往 `T` 的回收池里放入这么多个容量为 `MaxPooledLength` 的空列表，世界增长到的那些实体（玩家周围的地形）
-  的缓冲在服务器运行时从池里取列表，不再分配。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
+**系统与方法**
 
-- 按一行写的 `[ForEach]` 方法，只要它的组件都只有 1 到 4 个同一类型的数值（`float`、`double`、`int`、`uint`、`long`、`ulong`），就以 SIMD
-  循环运行：生成器根据方法体写出 `Vector<T>` 循环，和 Burst 编译 job 一样，`if`、`?:` 和 `return` 变成掩码。多字段的组件（`Position { X, Y, Z }`）
-  由解交错加载和交错存储拆成每个字段一个向量（256 位用 AVX2，512 位用 permute；没有这些指令时逐行运行）。结果逐位相同；不符合条件的方法
-  照旧逐行运行，代码不用改。见[向量循环](/zh/docs/guide/performance/vector-loops)和[决策](/zh/docs/decisions#d68-vector-loops-without-opting-in)。
-- 分析器规则 [EECS055](/zh/docs/guide/help/analyzer#eecs055)（建议）说明数值组件的 `[ForEach]` 方法为什么没有得到向量循环（“component Body has 5
-  fields”、“lane types float and double differ in size”），就像 Burst 的 Inspector。`[ForEach(SimdMode = SimdMode.Require)]` 让这种情况成为错误
-  （[EECS056](/zh/docs/guide/help/analyzer#eecs056)），热点循环不会悄悄失去向量；`SimdMode.Off` 让方法保持标量且不再提示。见
+- 系统是只有静态方法的 `[EcsSystem]` ref struct：`[ForEach]` 方法，加上 `OnCreate`、`OnUpdate` 和 `OnDestroy` 钩子。每个系统的
+  簿记由 World 保存并发出 `SystemHandle`，系统本身不占对象，也没有虚调用。见[系统](/zh/docs/guide/basics/systems)和
+  [决策](/zh/docs/decisions#d102-systems-are-ref-structs)。
+- 在别的程序集里封闭的泛型系统（`AddSystem<Regen<Health>>()`）由用到它的程序集注册，Native AOT 下可以直接运行。见
+  [泛型系统](/zh/docs/guide/basics/systems#generic-systems)。
+- `[UpdateInterval(n, Phase = p)]` 声明系统多久运行一次，`world.UpdateCount<TGroup>()` 给出某个组更新过几次。见
+  [节奏](/zh/docs/guide/basics/systems#update-interval)。
+- `[ForEach(MaxRows = N)]` 每次更新最多处理 `N` 行，每行都可以做结构变更；系统外用 `world.ForEachCollected`。见
+  [预算](/zh/docs/guide/basics/systems#max-rows)。
+- `[ForEach, Consume]` 在遍历结束时销毁访问过的行，适合只处理一次的事件和命令。见
+  [`[Consume]`](/zh/docs/guide/basics/systems#consume)。
+- `[EntityMethod]` 是针对单个实体的方法，在需要的地方调用（`Requests.TakeHit(unit, damage)`）；`entity.Run` 也能接收变更过滤条件
+  用的 tick。见[单个实体](/zh/docs/guide/basics/systems#entity-method)。
+- `[View]` 把一个实体的几个组件和使用它们的方法放在一起，作为一个参数传入，向量循环照旧。见
+  [视图](/zh/docs/guide/basics/systems#views)。
+- lambda 遍历 `world.ForEach(static (ref Position p, in Velocity v) => ...)`：短小的遍历写在用它的地方，编译成和 `[ForEach]`
+  方法一样的 job。见 [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)。
+- 相邻且访问同一批行的方法合并成一次遍历，结果不变；用 `FusionMode` 控制。见[遍历融合](/zh/docs/guide/basics/systems#fusion)。
+
+**`[ForEach]` 方法的参数**
+
+- `ReadOnlyMaybe<T>`：实体不一定有、方法只读的组件。见[只读](/zh/docs/guide/basics/systems#read-only-maybe)。
+- `Reduce<T>`：对所有行求汇总，任意线程数下都正确；在字段上标 `[Sum]`、`[Product]`、`[Min]`、`[Max]`、`[All]`、`[Any]`，就不用手写
+  `Combine`。`[Accumulate]` 让汇总跨更新累加，`[MinBy]` / `[MaxBy]` 保留键最小或最大的那一行。见
+  [汇总](/zh/docs/guide/basics/singletons#totals)。
+- `Emit<T>`：遍历产出的记录，任意线程数下都按行的顺序排列；`[Drain]` 方法对每条记录运行一次。见
+  [记录](/zh/docs/guide/basics/singletons#records)。
+- `Lookup<T>`：按遍历开始前的值读取任意实体的 `T`，或按键查找实体，并行方法里也可以。见
+  [查找](/zh/docs/guide/basics/queries#lookups)。
+- `Scratch<T>`：每个方法、每个线程一份的工作内存。见[多线程与并行](/zh/docs/guide/performance/threading)。
+- `EntityRandom`：按实体、tick 和流给出确定性随机数，结果与线程数无关。见[随机数](/zh/docs/decisions#d79-entity-random)。
+- 并行方法、`ForEachParallel` 和 `ParallelFor` 按实测的每行开销决定分块大小，`ChunkSize` 可以覆盖。见
+  [分块大小](/zh/docs/guide/performance/threading#chunk-rows)。
+
+**向量循环**
+
+- 按一行写的 `[ForEach]` 方法会像 Burst 编译 job 那样变成 SIMD 循环：单字段或多字段的数值组件、`Vector2` / `Vector3` / `Vector4`、
+  从 `byte` 到 `double` 的通道、`if`、`?:`、`switch` 和 `return`、可选组件、调用你自己的辅助方法、内联数组、归约、产出记录，以及
+  条件下的结构变更。结果逐位相同（选了 `FloatMode.Fast` 除外），代码不用改。见
   [向量循环](/zh/docs/guide/performance/vector-loops)。
-- 向量循环能接下更多方法（[决策](/zh/docs/decisions#d90-vector-loops-reach)）：并行 `[ForEach]` 方法（每个块的行段）；`Maybe<T>` 参数（有 `T` 的行组成的通道掩码）；
-  `byte`、`sbyte`、`short` 和 `ushort` 组件（每个向量 64 或 32 行，每个运算都证明给出方法本身的位，饱和写法 `(byte)Math.Min(a + b, 255)` 和
-  `(byte)Math.Max(a - b, 0)` 是一条指令）；`Vector2` / `Vector3` / `Vector4` 字段（System.Numerics 和 Godot）、用 `new T(...)` 或 `with` 整体赋值的组件，
-  以及这些向量的运算符；条件下的调用（有通道走进它的向量由方法本身运行）；在 AVX-512 上，最多 16 个字的组件里的 4 字节字段，只要收集它们的置换划算。
-  在 `FloatMode.Fast` 下，`Sin`、`Cos`、`Exp`、`Log`、`Log2` 和 `Hypot` 采用 .NET 的向量近似；`FloatMode.Exact`（默认）让每个结果都与方法本身相同，
-  每台机器上都一样。会改变结构的方法可以用上下界对每一行都相同（常量、单例）的 `Math.Clamp`，循环前检查一次。位置记录和带主构造函数的类型里的总数
-  也能向量化，无论方法是累加属性，还是用 `new Census(...)` 整体赋值。
-- `SystemInfo.Loops`（在 `world.DescribeSchedule()` 里）列出系统每个 `[ForEach]` 方法得到的循环，或者它为什么一次一行；`tools/perf/jitdisasm.sh` 打印循环的机器码。
-  关于组件太宽或太杂的 EECS055 原因，会在末尾列出方法用到的字段，建议拆成自己的组件。
-- `Reduce<T>`：对所有行求总数的 `[ForEach]` 参数，按 `ref` 传入（OpenMP 的 `reduction`），例如
-  `static void Count(in Health h, ref Reduce<Census> census) => census.Value.Alive++;`。`T` 是实现了 `IReduction<T>`（`Identity`、`Combine`）的单例。
-  并行遍历的每一块，或单线程时的整遍，累加进自己的部分结果，每行没有锁也没有原子操作；部分结果按块的顺序合并后替换 `T`。整数结果精确；
-  `ChunkRows` 固定时，浮点结果在任何线程数下都相同。分析器规则 [EECS057](/zh/docs/guide/help/analyzer#eecs057) 拒绝同一遍里对 `T` 的第二处写入。
-  见[归约](/zh/docs/guide/performance/threading#reductions)和[决策](/zh/docs/decisions#d69-reductions)。
-- `Scratch<T>`：`[ForEach]` 参数，方法在当前线程上的工作内存（OpenMP 的 `threadprivate`），每个方法、每个线程一个 `T`，从不重置，所以每行要填的
-  列表每个线程只分配一次（`scratch.Value ??= new()`）。分析器规则 [EECS058](/zh/docs/guide/help/analyzer#eecs058) 拒绝把它持有的东西存进组件或单例。
-  见[临时空间](/zh/docs/guide/performance/threading#scratch)和[决策](/zh/docs/decisions#d74-scratch)。
-- `Lookup<T>`：`[ForEach]` 参数，读取任意实体在这一遍之前的组件 `T`（`lookup[id]`、`Read`、`Has`；带索引的 `T` 按键 `TryFind`、`Find`、`Count`），
-  并行方法也能用。系统算作读 `T`；规则 [EECS059](/zh/docs/guide/help/analyzer#eecs059) 拒绝自己也写 `T` 的方法。见[查找](/zh/docs/guide/basics/queries#lookups)
-  和[决策](/zh/docs/decisions#d75-lookup)。
-- `Tile<TCell, TTile>`：切成瓦片的网格上的 `[ForEach]` 参数：`TTile` 实现 `ITile<TKey>`（形状、键、某个面旁边的键），实体持有
-  `DynamicBuffer<TCell>`。生成器找邻居、声明读取并让方法保持并行；`Pad` 把瓦片连同邻居的边填进线程的纹理，`Rows` 走模板可能改变的行，
-  `At(row).Load128` 采样周围的格子。形状决定光环的宽度（`Halo`，MPI 的幽灵格子宽度）、读哪些邻居（`Neighborhood`：面、棱、角，
-  用于九点和 27 点模板），以及没有邻居处放什么（`Boundary`：填充、钳制、镜像）；
-  `ChangedEdges` / `Facing` 让安静的瓦片休眠，并唤醒边缘变化处旁边的瓦片。规则 [EECS059](/zh/docs/guide/help/analyzer#eecs059)
-  也拒绝旁边写它格子缓冲的瓦片，[EECS072](/zh/docs/guide/help/analyzer#eecs072) 拒绝光环比瓦片还宽的形状，
-  [EECS073](/zh/docs/guide/help/analyzer#eecs073) 拒绝一个方法接收同一格子类型的两个瓦片。见
-  [给网格着色](/zh/docs/guide/performance/grids)和[决策](/zh/docs/decisions#d77-tiles)。
-- `world.ForEachBatchParallel<T1..Tn, TJob>(ref job, filter, chunkRows)`：在多个线程上按每块里连续的行段运行 `IForEachBatch` job。见
-  [查询](/zh/docs/guide/basics/queries#on-several-threads-foreachparallel-and-foreachentityparallel)。
-- `Emit<T>`：按值传入的 `[ForEach]` 参数，用于一次遍历产出的记录（交给后面的系统应用的命中、视野范围内的数据包）：
-  `hits.Add(new Hit(target, power))` 追加到这个块自己的列表，不加锁、无原子操作，遍历结束时这些列表按块的顺序追加到单例 `Emitted<T>`，
-  所以不管多少线程，记录都按行的顺序出来。遍历是追加；应用记录的系统清空它们。规则 [EECS070](/zh/docs/guide/help/analyzer#eecs070)
-  拒绝同时读 `Emitted<T>` 或把同一种记录产出两次的方法。见[决策](/zh/docs/decisions#d78-emit)。
-- `EntityRandom`：`[ForEach]` 方法（包括并行方法）用的确定性随机数：一个存放种子和 tick 的单例，加上（种子、实体、tick、流）的纯函数：
-  `Bits`、`Float`、`Range`（整数和浮点）和 `Chance`。规则 [EECS071](/zh/docs/guide/help/analyzer#eecs071)（警告，有改为 `EntityRandom` 的代码修复）
-  报告 `[ForEach]` 方法里的 `Random.Shared` 和 `new Random()`。见[决策](/zh/docs/decisions#d79-entity-random)。
-- `world.ParallelFor(count, ref job)` 对一段下标运行 `IForRange` job，`world.ParallelFor(ref buffer, ref job)` 对一个列表的元素
-  （`Emitted<T>` 的记录）运行 `IForSpan<T>` job，都在 World 的运行器上、用它的块；EECS060 和 EECS061 也检查这些 job。
-  见[决策](/zh/docs/decisions#d80-parallel-for)。
-- 分析器规则 [EECS060](/zh/docs/guide/help/analyzer#eecs060)（警告）：并行 `[ForEach]` 方法，或 `ForEachParallel`、`ForEachEntityParallel`、
-  `ForEachBatchParallel` 运行的 job 的 `Execute` 写了所有线程共享的内存（静态字段、上下文参数或 job 字段引用的对象），这些写入会竞争。
-  规则 [EECS061](/zh/docs/guide/help/analyzer#eecs061)（警告，有代码修复）：并行调用之后读 job 的字段，而它给每块跑一个副本、什么都不合并回来
-  （自己实现了 `Merges` 的 job 不报）；修复改为在一个线程上运行这个 job（`ForEach`、`ForEachEntity`、`ForEachBatch`）。
-- `IDirectIndexed<TKey>`：键能映射到一段有界槽位上的唯一组件（网格格子、玩家周围的地形、小 id）声明 `static int Slots` 和
-  `static int SlotOf(TKey key)`；它的索引在哈希旁边多存一个槽位数组，`Get`、`TryGet` 和写入的唯一性检查都只读一个数组元素。超出范围或
-  槽位被占的键通过哈希找到，`Find`、`Count` 和有序遍历仍由哈希负责。见[直接映射的键](/zh/docs/guide/data/indexes-and-relations#direct-index)和
-  [决策](/zh/docs/decisions#d71-direct-index)。
-- `world.CollectIds<T1..Tn>(span, filter)` 按查询顺序把匹配实体的 id 写进 span，写满为止，返回写了多少个：给 `DestroyEntities`、
-  `SaveEntities` 或会改结构的循环用的一批有上限的 id（一个 tick 里的前几个请求）。零分配。见[查询](/zh/docs/guide/basics/queries#collect-ids)。
-- `world.UpdateCount<TGroup>()`：到目前为止 `Update<TGroup>()` 的次数，分组里 `UpdateInterval` 就按它计数。见
-  [系统](/zh/docs/guide/basics/systems#system-groups)。
-- [EECS027](/zh/docs/guide/help/analyzer#eecs027)（把查找的组件或单例改成参数）和 [EECS054](/zh/docs/guide/help/analyzer#eecs054)（去掉 `ChunkRows`）
-  有了代码修复。
-- 分析器规则 [EECS067](/zh/docs/guide/help/analyzer#eecs067) 也会对返回一个 `int` 成员（或把 `int` 枚举转成 `int`）的手写
-  `IGroup.Group` 建议改用 `[Group]`，代码修复把它声明在那个成员上。
-- `[ForEach(Parallel = true, ChunkRows = n)]` 指定并行方法的一个线程每次取多少行（向上取整到 64；`world.ForEachParallel` 等并行调用用
-  `chunkRows:` 参数）。默认每块至少 1,024 行，方法写被追踪组件时至少 4,096 行，所以几百个重的行只落在一个线程上；现在它们会分到所有线程，
-  写被追踪组件时也一样。分析器规则 [EECS054](/zh/docs/guide/help/analyzer#eecs054) 拒绝负数，以及没有 `Parallel` 的 `ChunkRows`。见
-  [多线程与并行](/zh/docs/guide/performance/threading#chunk-rows)和[决策](/zh/docs/decisions#d67-chunk-rows)。
+- 方法内部对 span 和缓冲区的循环也会变成向量循环。见
+  [向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)。
+- `SimdMode.Require` 让丢失向量循环的方法编译报错，EECS055 说明方法为什么没有向量循环，`SystemInfo.Loops`
+  （在 `world.DescribeSchedule()` 里）给出每个方法得到的循环。见
+  [检查向量循环](/zh/docs/guide/performance/vector-loops#check-the-loop)。
 
-- 静态方法标上 `[EntityMethod]` 就在单个实体上运行：生成器写出 `entity.Run` 运行的 job（`ref` 参数构成 `WriteMask`，过滤特性构成过滤条件），
-  再写一个和方法同名的入口，接收实体和方法的其他值，返回方法有没有运行（`Requests.TakeHit(unit, damage)`）。分析器规则
-  [EECS080](/zh/docs/guide/help/analyzer#eecs080)（建议，带代码修复）找出手写的单实体 job，连同调用一起改写；
-  [EECS081](/zh/docs/guide/help/analyzer#eecs081) 拒绝无法在单个实体上运行的方法。见[查询](/zh/docs/guide/basics/queries#run-on-one-entity)。
-- `entity.Run<T1..Tn, TJob>(ref job, in filter, since)` 以 `since` 作过滤条件的 tick 运行 job：和 `filter.Since(since)` 的检查一样，
-  但不拷贝过滤条件，一个 `static readonly` 过滤条件就能服务所有调用。`[EntityMethod, Changed<T>]` 方法的入口就这样传过滤条件。
-  见 [API](/zh/docs/api#queries)。
-- `[ForEach, Consume]` 在遍历结束时恰好销毁这次访问过的行，用于只处理一次的事件和命令实体：方法不做结构变更时整批销毁（按方法的过滤条件做一次
-  `DestroyAll`），可能做结构变更时逐行销毁。分析器规则 [EECS084](/zh/docs/guide/help/analyzer#eecs084)（建议，带代码修复）找出以
-  `entity.Destroy()` 结尾的方法；[EECS085](/zh/docs/guide/help/analyzer#eecs085) 拒绝没有 `[ForEach]` 或带 `Slices` 的 `[Consume]`。
-  见[系统](/zh/docs/guide/basics/systems#consume)。
-- `[UpdateInterval(n, Phase = p)]` 声明系统的节奏；生成器把它写进系统的代码（[EECS083](/zh/docs/guide/help/analyzer#eecs083)
-  拒绝小于 1 的间隔和不在 0 到 n - 1 之间的相位）。见[系统](/zh/docs/guide/basics/systems#update-interval)。
-- 把 `[ForEach]` 方法指向按块做同样工作的参数的分析器规则：[EECS086](/zh/docs/guide/help/analyzer#eecs086)（建议），系统每次更新都重置、
-  方法又通过 `ref` 累加的单例，改用 `ref Reduce<T>` 和它需要的 `[Sum]` / `[Min]` / ... 特性；[EECS087](/zh/docs/guide/help/analyzer#eecs087)
-  （警告），只用来读取其他实体的 `World` 参数，改用 `Lookup<T>`；[EECS089](/zh/docs/guide/help/analyzer#eecs089)（建议），追加到单例列表里的记录，
-  改用 `Emit<T>`。[EECS088](/zh/docs/guide/help/analyzer#eecs088)（警告，带代码修复）报告对同一个实体用同一个流的两次 `EntityRandom` 抽取，
-  以及循环里不改变流的抽取。见[决策](/zh/docs/decisions#d97-hand-written-parameters)。
+**网格与邻居**
 
-- 声明特性：组件或单例是什么，在类型上写一次，其余由生成器写出（[决策](/zh/docs/decisions#d101-declaration-attributes)）。
-  partial 结构体的字段标 `[Sum]`、`[Product]`、`[Min]`、`[Max]`、`[All]` 和 `[Any]` 就声明了一个归约：生成器写出它的 `Identity` 和
-  `Combine`（见[归约](/zh/docs/guide/performance/threading#reductions)）。字段都是 `[Sum]`、`[Min]`、`[Max]` 的归约，按和手写 `Combine` 相同的规则得到向量循环
-  （浮点求和要 `FloatMode.Fast`）；`[Product]`、`[All]` 或 `[Any]` 字段让方法逐行运行，[EECS055](/zh/docs/guide/help/analyzer#eecs055) 会指出是哪个字段
-  （见[向量循环](/zh/docs/guide/performance/vector-loops)）。成员上标 `[IndexKey]` 或 `[UniqueKey]`（值本身就是键时，`[IndexKey]`
-  标在类型上），`int` 或枚举成员上标 `[Group]`，就声明了索引键或分组，生成的是 `ToString()` 不会打印的显式 `Key` 或 `Group`：
-  `public partial record struct Account([UniqueKey] int Id) : IComponent;`（见[索引](/zh/docs/guide/data/indexes-and-relations)和
-  [分组](/zh/docs/guide/data/groups)）。`[GroupBy]`、`[WhenTargetDestroyed(policy)]` 和 `[NotSaved]` 在类型上声明 World 的设置，
-  每个 World 从第一张含这个类型的表开始应用：按它分组、目标销毁时指向它的链接怎么处理、哪个组件或单例不进任何存档（运行时状态，
-  不需要 Nino 格式化器）。World 自己调用的 `GroupBy` 或 `WhenTargetDestroyed` 仍然优先。
-- 检查这些声明的分析器规则：[EECS062](/zh/docs/guide/help/analyzer#eecs062)（类型或外层类型不是 partial；带代码修复）、
-  [EECS063](/zh/docs/guide/help/analyzer#eecs063)（特性旁边又写了 `Identity` 或 `Combine`）、[EECS064](/zh/docs/guide/help/analyzer#eecs064)
-  （字段没有可用的特性）、[EECS065](/zh/docs/guide/help/analyzer#eecs065) 和 [EECS067](/zh/docs/guide/help/analyzer#eecs067)（建议，带代码修复：
-  手写的归约或键可以用特性声明）、[EECS066](/zh/docs/guide/help/analyzer#eecs066)（警告，带代码修复：`Identity` 不是 `Combine` 的单位元，
-  结果会随线程数变化）、[EECS068](/zh/docs/guide/help/analyzer#eecs068)（设置特性标在不适用的类型上）和
-  [EECS069](/zh/docs/guide/help/analyzer#eecs069)（托管组件或单例没有 Nino 格式化器，代码修复改为 `[NinoType]` 或 `[NotSaved]`）。
-  [EECS036](/zh/docs/guide/help/analyzer#eecs036) 也报告用特性声明错的键和分组，[EECS043](/zh/docs/guide/help/analyzer#eecs043) 新增改为
-  `[IndexKey]` 的修复。
-- `entity.GetOrAdd(in value)` 和 `world.GetOrAddSingleton(in value)` 在组件或单例缺失时用这个值添加，已有时直接交出现有的；生成器按
-  构造函数参数写出 `GetOrAddX(…)`。`prefab.SetAbsent<T>()` 让配方有 `T` 的列但不带这个组件，之后给实例加上它只翻转存在位，不搬行。
-  [EECS033](/zh/docs/guide/help/analyzer#eecs033) 也把 `if (e.X.F != v) e.SetX(v)` 报告为 `e.SetXIfChanged(v)`，把 `GetOrAdd(new X(a))`
-  报告为 `GetOrAddX(a)`，都带修复。见[实体与组件](/zh/docs/guide/basics/entities-and-components)和[预制体](/zh/docs/guide/basics/prefabs)。
-- `world.ForEachMasked<T1..Tn, TJob>(ref job, filter)` 运行 `IForEachMasked` job：批处理 job，还会整个接收只有部分行通过的 64 行字，
-  通过的行记成位，而不是每一段通过的行各调一次。向量循环就编译成它。`Lanes.Compact(source, mask, destination)` 把通道掩码选中的元素
-  紧挨着写出（有 AVX-512 时用 compress 指令），供挑选行的批处理方法使用，`CollectIds` 就是这样做的。见 [API 参考](/zh/docs/api#queries)。
-- 不带句柄的批量创建，给不读句柄的代码用：`world.Instantiate(prefab, count)`、`world.Instantiate(prefab, count, a, b)` 和
-  `world.CreateEntities(count, a, b)` 创建出和传 span 的形式一样的一波实体，不需要借数组（[预制体](/zh/docs/guide/basics/prefabs#instantiate-a-wave)）。
-  [EECS031](/zh/docs/guide/help/analyzer#eecs031) 的代码修复会写出这些形式。
+- 图块（tile）：方法只算网格里的一个单元格（`Cell<TCell, TTile>`）和它的邻居，邻居可以跨图块边界，生成器写成向量循环。
+  第二份缓冲由生成器管理，稳定下来的图块可以休眠，常见的图块声明写一个 `[Tile]` 即可。见
+  [网格](/zh/docs/guide/performance/grids)。
+- `Ground<TTile>` 和 `ITileLayers` 让方法读取图块下方的地面，只访问用到的层。见
+  [图块下方的地面](/zh/docs/guide/performance/grids#ground)。
+- `tile.ColdStart(value)` 让图块从给定的值重新迭代。`[GaussSeidel]` 按颜色逐批更新图块，原地把场迭代到稳定。见[稳定化步进](/zh/docs/guide/performance/settling-steps)。
+- 邻居对方法（pair method）：只写一个实体如何处理距离之内的一个 `[Neighbor]`，邻居由 World 查找。`[OrderBy]` 让表里的行按键的顺序
+  存放，`world.SortRows<T>()` 和 `world.Clusters<T>()` 让你手动使用同一套结构。见
+  [邻居对方法](/zh/docs/guide/performance/pairs)。
+
+**写在类型上的声明**
+
+- `[LookupKey]` / `[UniqueKey]` 声明索引键，`[Group]` 声明分组，`[GroupBy]` 指定每个 World 按什么分组，`[WhenTargetDestroyed]`
+  指定链接目标销毁时怎么办，`[NotSaved]` 指定不进存档的数据。能映射到一小段槽位的唯一键（网格单元、小整数 id）只读一次数组
+  （`IDirectMapped<TKey>`，或 `[UniqueKey(SlotsPerAxis = n)]`）。见[索引](/zh/docs/guide/data/indexes-and-relations)和
+  [存档](/zh/docs/guide/saves/saves#not-saved)。
+- `[Prefab]` 用起始组件来声明预制体，`prefab.SetAbsent<T>()` 为之后才添加的组件预留一列。见
+  [预制体](/zh/docs/guide/basics/prefabs#declarations)。
+- `[WithAny<T1, T2, ...>]` 和 `QueryFilter.WithAny<...>()` 接受 2 到 9 个类型。
+
+**查询与实体**
+
+- `world.CollectIds` 把最先匹配的实体 id 写进一个 span；`world.ForEachRuns` 遍历运行时才确定的组件；`world.ForEachMasked`、
+  `ForEachBatchParallel` 和 `ForEachMaskedParallel` 把整段行交给 job。见[查询](/zh/docs/guide/basics/queries#collect-ids)。
+- `world.ParallelFor` 在 World 的线程上对一个范围或列表运行 job 或 lambda。见
+  [不是行的数据](/zh/docs/guide/performance/threading#parallel-for)。
+- `entity.GetOrAdd(value)` 和 `world.GetOrAddSingleton(value)` 在缺少组件或单例时用指定的值添加。不返回句柄的批量创建：
+  `world.Instantiate(prefab, count)` 和 `world.CreateEntities(count, a, b)`。见
+  [实体与组件](/zh/docs/guide/basics/entities-and-components)和[预制体](/zh/docs/guide/basics/prefabs#instantiate-a-wave)。
+
+**缓冲、存档与内存**
+
+- `DynamicBuffer<T>`：`SetCount(n)` 原地写满整个缓冲，`MaxPooledLength` 和 `FillPool` 调整回收池，枚举元素也有生成的成员。
+  `world.ReserveBuffers` 为一波实体预留列表。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
+- `world.CopyEntities<TTag>` 把实体复制到另一个 World，`world.SaveEntitiesWithout` 保存实体时略过一组组件。见
+  [迁移与卸载](/zh/docs/guide/saves/migration-and-unload)。
+
+**其他语言**
+
+- 新包 `EasyEcs.Native`：把 World 发布成 C 动态库，从 C、Rust、Go 或 Node 驱动它。构建时写出头文件和绑定，用对方语言写的
+  宿主系统在调度里运行。绑定依赖的 Rust、npm 和 Go 包用同一版本号发布。见[互操作](/zh/docs/guide/production/interop)。
+
+**分析器与工具**
+
+- 新增分析器规则。其中会报到现有代码上的，列在[迁移指南](/zh/docs/migration#v4-8-analyzer)里。
+
+| 新规则 | 报告什么 |
+| --- | --- |
+| [EECS074](/zh/docs/guide/help/analyzer#eecs074)-[EECS077](/zh/docs/guide/help/analyzer#eecs077)、[EECS083](/zh/docs/guide/help/analyzer#eecs083)、[EECS090](/zh/docs/guide/help/analyzer#eecs090) | 写错或永远不会运行的系统、钩子和节奏 |
+| [EECS053](/zh/docs/guide/help/analyzer#eecs053)、[EECS054](/zh/docs/guide/help/analyzer#eecs054)、[EECS057](/zh/docs/guide/help/analyzer#eecs057)-[EECS061](/zh/docs/guide/help/analyzer#eecs061)、[EECS070](/zh/docs/guide/help/analyzer#eecs070)、[EECS071](/zh/docs/guide/help/analyzer#eecs071)、[EECS088](/zh/docs/guide/help/analyzer#eecs088) | 多打的 tick、竞争、丢失的汇总和无法复现的结果 |
+| [EECS081](/zh/docs/guide/help/analyzer#eecs081)、[EECS085](/zh/docs/guide/help/analyzer#eecs085)、[EECS092](/zh/docs/guide/help/analyzer#eecs092)、[EECS108](/zh/docs/guide/help/analyzer#eecs108)、[EECS109](/zh/docs/guide/help/analyzer#eecs109)、[EECS118](/zh/docs/guide/help/analyzer#eecs118)、[EECS122](/zh/docs/guide/help/analyzer#eecs122)、[EECS128](/zh/docs/guide/help/analyzer#eecs128)-[EECS133](/zh/docs/guide/help/analyzer#eecs133) | 方法、记录和句柄的用法会失败或丢数据 |
+| [EECS080](/zh/docs/guide/help/analyzer#eecs080)、[EECS084](/zh/docs/guide/help/analyzer#eecs084)、[EECS086](/zh/docs/guide/help/analyzer#eecs086)、[EECS087](/zh/docs/guide/help/analyzer#eecs087)、[EECS089](/zh/docs/guide/help/analyzer#eecs089)、[EECS103](/zh/docs/guide/help/analyzer#eecs103)、[EECS107](/zh/docs/guide/help/analyzer#eecs107)、[EECS116](/zh/docs/guide/help/analyzer#eecs116)、[EECS117](/zh/docs/guide/help/analyzer#eecs117)、[EECS119](/zh/docs/guide/help/analyzer#eecs119) | 手写了某个参数、特性或方法形式能代劳的代码 |
+| [EECS055](/zh/docs/guide/help/analyzer#eecs055)、[EECS056](/zh/docs/guide/help/analyzer#eecs056)、[EECS091](/zh/docs/guide/help/analyzer#eecs091)、[EECS093](/zh/docs/guide/help/analyzer#eecs093)、[EECS094](/zh/docs/guide/help/analyzer#eecs094)、[EECS120](/zh/docs/guide/help/analyzer#eecs120) | 循环为什么不够快 |
+| [EECS062](/zh/docs/guide/help/analyzer#eecs062)-[EECS069](/zh/docs/guide/help/analyzer#eecs069)、[EECS124](/zh/docs/guide/help/analyzer#eecs124)-[EECS127](/zh/docs/guide/help/analyzer#eecs127) | 声明特性用错，或它们能代写的代码 |
+| [EECS095](/zh/docs/guide/help/analyzer#eecs095)-[EECS102](/zh/docs/guide/help/analyzer#eecs102) | lambda 遍历、视图和预制体声明 |
+| [EECS072](/zh/docs/guide/help/analyzer#eecs072)、[EECS073](/zh/docs/guide/help/analyzer#eecs073)、[EECS104](/zh/docs/guide/help/analyzer#eecs104)-[EECS106](/zh/docs/guide/help/analyzer#eecs106)、[EECS115](/zh/docs/guide/help/analyzer#eecs115)、[EECS121](/zh/docs/guide/help/analyzer#eecs121)、[EECS123](/zh/docs/guide/help/analyzer#eecs123) | 图块、邻居对方法和有序表 |
+| [EECS134](/zh/docs/guide/help/analyzer#eecs134)-[EECS138](/zh/docs/guide/help/analyzer#eecs138) | 原生导出 |
+
+- 代码修复可以迁移 4.7 的类系统、单类型的 `WithAny<T>` 和 `World.ParallelChunkRows`，上面很多规则也带修复；EECS024 和 EECS035 也新增了修复。见
+  [分析器](/zh/docs/guide/help/analyzer#migration-fix)。
+- IDE 不再把 `[ForEach]`、`[EntityMethod]` 和钩子方法报成未使用。见[未使用成员警告](/zh/docs/guide/help/analyzer#never-used)。
+- 智能体技能 `npx skills add JasonXuDeveloper/EasyEcs` 把 EasyEcs 规则交给 AI 编程助手，取代原来的规则文件。见
+  [AI 助手](/zh/docs/ai#agent-skill)。
 
 ### 性能 [#v4-8-0-performance]
 
-- 没有过滤特性的生成遍历按引用传一个空的 `static readonly` 过滤条件，系统每次更新不再为每次调用清零一个 192 字节的过滤条件
-  （开着 `MeasureSystems` 时是两次）。
-- 一段行的 `Mut<T>` 引用 job 每段行只查一次的变更 tick 列（`MutColumn`）：写入时直接给它那一行打 tick，不再查 World 的 tick、列和列的数组。
-  见[变更追踪](/zh/docs/guide/changes/change-tracking)。
-- `[EntityMethod, Changed<T>]` 方法的入口把 tick 和它的静态过滤条件一起传下去，不再每次调用拷贝一份过滤条件。
-- 瓦片 job 把找到的邻居放在 job 的字段里：不再每行先清零一个 216 字节的局部变量、再由 `TileNeighbors.Of` 清零一次。
-  见[网格](/zh/docs/guide/performance/grids#generated)。
-- 向量循环只加载它读或存的列：只用来筛选行的组件不产生加载。见[向量循环](/zh/docs/guide/performance/vector-loops)。
-- 产出最多四个数的记录（`new Hit(aim.Target, attack.Power)`）的 `[ForEach]` 方法以向量循环运行。见[决策](/zh/docs/decisions#d182-record-lanes)。
-- 在同一个条件下做多处结构变更的 `[ForEach]` 方法以向量循环运行。只读数据、在多个条件下变更或按行取值的方法，写 `SimdMode.Require` 也可以。
-  见[决策](/zh/docs/decisions#d183-several-changes)。
-- 循环遍历的 span 用 `var` 声明、类型又来自生成的成员时，EECS055 会报告：写出类型之前，生成器不会为它写向量循环。见
-  [EECS055](/zh/docs/guide/help/analyzer#eecs055)。
-
-- 生成的 `[ForEach]` job 的遍历按 job 类型找到它的查询，不再比较过滤条件：生成方法的过滤条件是常量，所以 World 按 job 类型保存匹配结果。
-  手写的 job 写 `static bool OneQuery => true` 也能用上（[决策](/zh/docs/decisions#d104-one-query-per-job-type)）。
-- 所有者线程上的遍历冻结结构闸门、给自己计数时用普通写入，不再用带锁的指令；并行执行器的游标独占一条缓存行
-  （[决策](/zh/docs/decisions#d105-owner-thread-passes)）。
-- 模板、服务器示例和 Native AOT 测试发布时带上 `<IlcInstructionSet>native</IlcInstructionSet>`：默认的基线会把生成的向量循环里
-  `Vector512` 那一档编译掉。机器已知的集群改为指定一个级别（`x86-64-v3`、`x86-64-v4`）。见 [Native AOT](/zh/docs/faq#native-aot) 和
-  [决策](/zh/docs/decisions#d108-aot-instruction-set)。
-- 生成器每次编辑的工作量约减半：被提供同名成员的类型按名字查找，不再为每个组件遍历一遍命名空间；签名就排除了向量循环的
-  `[ForEach]` 方法不绑定方法体即可判定。生成的代码不变（[决策](/zh/docs/decisions#d95-generator-per-edit)）。
-- 缓冲回收池在线程之间共享：每个线程自己留几个列表，其余的按批和所有线程都能取用的池交换，所以拥有者线程从销毁的缓冲收回的列表，也能给并行
-  `[ForEach]` 的第一次写入用，以前那里要分配。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
-- 预制体上的空缓冲（不带元素的 `SetBuffer<T>()`）不再给实例一个列表：实例写入第一个元素时从池里取，不再新建一个再扩容。
-- `LoadEntities` 把缓冲读进来的那个列表直接交给加载出的实体，不再复制到另一个列表。
-- 对空缓冲调用 `buffer.TrimExcess()` 会把列表还给回收池：缓冲不再持有列表，任何 `T` 缓冲的下一次首次写入会重用它，所以只在实体活跃时才用的临时缓冲，
-  空闲期间不占内存。见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#what-it-costs)。
-
-- `world.Reserve(prefab, n)` 和 `Reserve<T1..Tn>(n)` 也会预留实体在行之外要用的东西：带索引组件的键，以及带清理组件的实体被销毁后等待所在的表。
-  空闲 id 列表和索引的逐实体记录跟着实体记录（包括 `EnsureEntityCapacity`）一起增长，不再随销毁或建索引的实体一个个增长，所以预留了峰值的世界增长到峰值时不再分配。
-  见[预制体](/zh/docs/guide/basics/prefabs#reserve)。
-- 唯一索引（[`IUniqueIndexed<TKey>`](/zh/docs/guide/data/indexes-and-relations)）把每个键对应的实体直接存在这个键自己的记录里，不再每个键一个数组：
-  每个键不再分配数组，`Get` / `TryGet` 只读一条记录（[决策](/zh/docs/decisions#d71-direct-index)）。
-- `SetAll` 对所有行都匹配的 64 行位字一次填好值，不再逐行写（不满的位字和带索引的组件仍逐行）。见
-  [批量操作](/zh/docs/guide/changes/bulk#what-it-costs)和[决策](/zh/docs/decisions#d72-setall-whole-words)。
-- `MoveEntities` 约快 1.2 倍：落下每段连续行的步骤不再内联进这个方法，它遍历 id 的循环更精简
-  （[决定](/zh/docs/decisions#d136-arrive-rows-not-inlined)）。
+- World 的非托管内存改由 mimalloc 分配：gen2 回收更少，创建、扩容、捕获和加载更快。包里带有 Linux、Windows 和 macOS（x64 与
+  ARM64）的库，Native AOT 程序静态链接它，WebAssembly 应用在构建时编译它；其他平台内存仍在 .NET 堆上。见
+  [决策](/zh/docs/decisions#d170-mimalloc)。
+- Linux 上的大世界使用 2 MiB 页，`Reserve` 时就把缺页做完。见[决策](/zh/docs/decisions#d163-populate-reservations)。
+- `Capture(into)` 和 `Restore` 只复制上次之后写过的部分，超过末级缓存的复制绕过缓存写入。克隆或预制体实例共享缓冲列表，直到
+  有一方写它。见关于[快照](/zh/docs/decisions#d152-fewer-copies)和[共享缓冲](/zh/docs/decisions#d124-shared-buffers)的决策。
+- 并行遍历：不均匀或很重的行会分到所有线程上，小遍历和归约的开销与串行方法相当，行之间争用共享状态的遍历不再比单线程慢很多。
+  所有者线程占用 World 不再执行带锁指令。见[多线程与并行](/zh/docs/guide/performance/threading)。
+- 生成的 `[ForEach]` 遍历按 job 类型查到自己的查询，不再传过滤条件的副本；一段行上的 `Mut<T>` 打 tick 时不需要查找。见
+  [决策](/zh/docs/decisions#d104-one-query-per-job-type)。
+- 对追踪组件的查询不再为每行发起一次调用来打 tick；以整数元组为键的索引查找快得多。见
+  [决策](/zh/docs/decisions#d168-query-stamps)。
+- 唯一索引把每个键的实体存在键自己的记录里，不再为每个键分配数组；`SetAll` 对匹配的 64 行一次填充；`MoveEntities` 更快。
+- 缓冲回收池跨线程共享，预制体的空缓冲不占列表，`LoadEntities` 直接交出读出来的列表，对空缓冲调用 `TrimExcess` 归还它的列表。
+  见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
+- `Reserve` 同时预留索引键、清理行、空闲 id 和索引记录，预留过的世界增长到峰值时不分配任何内存。见
+  [预制体](/zh/docs/guide/basics/prefabs#reserve)。
+- 向量循环在 x64 和 ARM64 上使用硬件支持的宽度。Native AOT 需要设置 `IlcInstructionSet` 才有 AVX 形式（模板和示例已设置）。见
+  [Native AOT](/zh/docs/faq#native-aot)。
+- 没有预留时，表的扩容和收缩更快，缺页更少。
+- 源生成器和分析器每次按键、每次构建做的工作少了很多。
 
 ### 需要修改代码的变更 [#v4-8-0-breaking]
 
-- 分析器规则 [EECS027](/zh/docs/guide/help/analyzer#eecs027) 也会报告通过被访问的 `Entity` 逐行查带索引的组件；改成 `in` 参数，部分实体没有它时用
-  `ReadOnlyMaybe<T>`。把警告当错误的构建会看到它：见[迁移指南](/zh/docs/migration#v4-8-analyzer)。
-- 分析器规则 [EECS030](/zh/docs/guide/help/analyzer#eecs030) 也会报告整个方法体只是对自己实体做一次结构变更、每行都一样的 `[ForEach]` 方法
-  （`[ForEach, With<Dead>] static void Bury(Entity e) => e.Destroy();`）：在 `OnUpdate` 方法里一次批量调用（`world.DestroyAll<Dead>()`）就能一次改完整张表（[迁移指南](/zh/docs/migration#v4-8-analyzer)）。
-- 新的警告 [EECS060](/zh/docs/guide/help/analyzer#eecs060) 和 [EECS061](/zh/docs/guide/help/analyzer#eecs061) 报告在共享内存上竞争、或读了遍历从未写回的
-  job 字段的并行代码；总数改用 `Reduce<T>` 参数（[迁移指南](/zh/docs/migration#v4-8-analyzer)）。
-- 新的警告 [EECS071](/zh/docs/guide/help/analyzer#eecs071) 报告 `[ForEach]` 方法里的 `Random.Shared` 和 `new Random()`；修复改为从单例
-  `EntityRandom` 抽取（[迁移指南](/zh/docs/migration#v4-8-analyzer)）。
-
-- `EcsSystem` 基类删掉了：系统是只有静态方法的 `[EcsSystem]` ref struct，钩子是 `OnCreate` / `OnUpdate` / `OnDestroy` 方法，
-  `World` 是参数，簿记（`RunCount`、`Enabled`、`Error`、`Stats`）通过它的 `SystemHandle` 读取。`AddSystem<T>()` 和
-  `TryGetSystem<T>(out …)` 发出 `SystemHandle`，`AddSystem(instance)` 删掉了（构造函数参数改成 `[NotSaved]` 单例），EECS007 改为针对可变静态字段的警告。
-  EECS029 和 EECS082 随它们报告的写法一起删掉了。CS0246 上的一个代码修复会改写类系统（[迁移指南](/zh/docs/migration#v4-8-systems)）。
-- `EcsSystem.UpdateInterval` 和 `UpdatePhase` 删掉了：在系统上声明 `[UpdateInterval(n, Phase = p)]`；EECS018 删掉了
+- 移除 `EcsSystem` 基类：系统是只有静态方法的 `[EcsSystem]` ref struct。CS0246 上的代码修复会改写类
+  （[迁移指南](/zh/docs/migration#v4-8-systems)）。
+- 移除 `EcsSystem.UpdateInterval` 和 `UpdatePhase`：改为声明 `[UpdateInterval(n, Phase = p)]`
   （[迁移指南](/zh/docs/migration#v4-8-update-interval)）。
-- 批处理 job 里一行的 `Mut<T>` 构造函数改为接收这段行的变更 tick 列，而不是这段行本身：用
-  每段行一次 `var column = MutColumn.Of<T>(in entities);`，再用 `new Mut<T>(ref value, in column, index)` 代替
-  `new Mut<T>(ref value, in entities, index)`。
-  只有手写构造 `Mut<T>` 的代码受影响（[迁移指南](/zh/docs/migration#v4-8-mut-column)）。
+- 移除单类型的 `[WithAny<T>]` 和 `QueryFilter.WithAny<T>()`：写出整个集合 `WithAny<T1, T2>`
+  （[迁移指南](/zh/docs/migration#v4-8-with-any)）。
+- `World.ParallelChunkRows` 改名为 `World.MaxChunkSize`（[迁移指南](/zh/docs/migration#v4-8-max-chunk-size)）。
+- 新增和加强的分析器警告会让把警告当错误的构建失败：EECS027、EECS030、EECS033、EECS039、EECS053、EECS055、EECS060、EECS061、
+  EECS067、EECS069、EECS071、EECS080、EECS084、EECS086、EECS087、EECS089、EECS091、EECS103、EECS107、EECS129 和 EECS130
+  （[迁移指南](/zh/docs/migration#v4-8-analyzer)）。
+- `Restore` 对行没有变动过的表，只给复制回来的行打 tick，所以回滚之后 `[Changed<T>]` 和 `[Removed<T>]` 看到的行更少
+  （[迁移指南](/zh/docs/migration#v4-8-restore)）。
+- 访问同一批行的两个方法现在可能合并成一次遍历，它们在 World 之外的副作用会交错（[迁移指南](/zh/docs/migration#v4-8-fusion)）。
+- EasyEcs 引用 `Nino.Serialization` 4.0.0-rc.7（[迁移指南](/zh/docs/migration#v4-8-nino)）。
+- 批量 job 里为单行构造 `Mut<T>` 的构造函数（在 IntelliSense 中隐藏）改为接收这段行的 `MutColumn`
+  （[迁移指南](/zh/docs/migration#v4-8-mut-column)）。
 
 ### 修复 [#v4-8-0-fixes]
 
-- EECS071 也报告存放在字段里的 `System.Random`；`new Random()` 交给它，EECS028 不再报告。EECS055 不再报告 `[EntityMethod]` 方法（生成器从不为它们生成向量循环），
-  EECS002、EECS010、EECS025 到 EECS028 以及其他 `[ForEach]` 规则的消息会如实称 `[EntityMethod]` 方法。`[ForEach]` 方法里的 EECS028 会指出
-  `Scratch<T>` 参数，EECS010 会指出并行方法不能接收的那个参数。
-- 只有代码保存整个 World（`Save`、`SaveWithout`）时，EECS069 才对托管单例报警告：实体存档不写单例。见[决策](/zh/docs/decisions#d99-singleton-saves)。
-- 对带值索引、唯一索引或关系索引的世界调用 `Restore`、`Load` 和 `LoadEntities`，不再每次都重新分配：加载清空索引时把列表丢掉了，而不是留给下一次加载。
-- 加载缺少所在表某个组件的实体（被 `Remove` 移除，存档里带存在位）时，重用上一次加载的存在位，不再每次分配。
-- 加载两次保存之间会增长的世界（`Load`、`LoadKeeping`）时，id 记录按新 id 的个数精确增长，每次加载都要整体复制一遍；现在改为翻倍增长，
-  `LoadEntities` 暂存新到实体的那个世界也按目标世界的大小创建，并同样翻倍增长。
-- `Restore` 以及往已有快照里 `Capture` 时，每行的 `DynamicBuffer`（以及关系链接）复制进这一行已有的列表，不再每行新建一个列表、把旧的丢给 GC。
-- 并行 `[ForEach]` 方法通过 `Maybe<T>` 写追踪组件时，像对它查询的组件一样，在各块运行前先打开该组件的变更 tick 区段：同一区段里的两个块
-  可能争写区段摘要，`[Changed<T>]` 系统随后会漏掉这次遍历写过的行（[决策](/zh/docs/decisions#d94-optional-writes)）。
-- 组件来自没有用生成器构建的程序集、它的属性在访问器里计算（`get => field * 2`）时，向量循环不再直接读属性背后的字段：
-  此前循环用的是原始字段，而方法用的是属性的值。
-- 私有或 `file` 结构体不再夺走另一个类型里同名嵌套结构体的生成成员（`Tests.Census` 与 `Server.Census`）：此前 `world.Census`
-  不存在（CS1061）。只有自身也获得成员的类型才会彼此让出。
+- World 有值索引、唯一索引或关系索引时，或实体缺少所在表里的某个组件时，`Restore`、`Load` 和 `LoadEntities` 不再每次调用都分配。
+  两次存档之间世界变大时，加载不再每次复制全部 id 记录。
+- `Capture(into)` 和 `Restore` 把每行的 `DynamicBuffer` 和关系链接复制进该行已有的列表，不再每行丢一个列表给 GC。
+- 并行方法通过 `Maybe<T>` 写追踪组件时不再丢失 tick（此前 `[Changed<T>]` 系统会漏掉行）。见
+  [决策](/zh/docs/decisions#d94-optional-writes)。
+- 并行遍历在辅助线程第一次等待时不再分配内存；销毁大量行的遍历不再让表的墓碑列表增长。
+- 在 `InitialEntityCapacity` 以内销毁实体，或在 `Restore` 之后销毁，不再让空闲 id 列表扩容。`Reserve(prefab, count)` 对负数或不可能的
+  数量抛出 `ArgumentOutOfRangeException`。
+- 遍历 `World.Entities` 途中又创建了大量实体时，也会跳过途中销毁的实体。
+- `Dispose` 把各行 `DynamicBuffer` 的列表还给回收池。
+- 私有或 `file` 结构体不再抢走别处同名结构体的生成成员。EECS033 不再建议另一个同名组件的生成成员（那个修复会读错组件）。
+- 代码修复不再留下后续诊断，同一个修复应用两次也不再崩溃。
 
 ## 4.7.0 [#v4-7-0]
 
