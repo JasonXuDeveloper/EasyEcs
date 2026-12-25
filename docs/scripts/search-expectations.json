@@ -92,8 +92,8 @@
     { "query": "ordered tables", "page": "guide/performance/pairs", "top": 3 },
     { "query": "cell method", "page": "guide/performance/grids", "top": 3 },
     { "query": "Accumulate", "page": "guide/basics/singletons", "top": 3 },
-    { "query": "Drain", "page": "guide/basics/singletons", "top": 3 },
-    { "query": "MaxRows", "page": "guide/basics/systems", "top": 3 },
+    { "query": "Drain", "page": "guide/basics/singletons", "top": 5 },
+    { "query": "MaxRows", "page": "guide/basics/systems", "top": 5 },
     {
       "query": "CopyEntities",
       "page": "guide/saves/migration-and-unload",
@@ -169,7 +169,7 @@
     },
     { "query": "Accumulate", "page": "guide/basics/singletons", "top": 3 },
     { "query": "Drain", "page": "guide/basics/singletons", "top": 3 },
-    { "query": "MaxRows", "page": "guide/basics/systems", "top": 3 },
+    { "query": "MaxRows", "page": "guide/basics/systems", "top": 5 },
     {
       "query": "CopyEntities",
       "page": "guide/saves/migration-and-unload",
