@@ -50,7 +50,7 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 | `TargetPolicy`, `TargetPolicyExtensions` | enum, extensions | What destroying a target does to the links to it: `Keep`, `Remove`, `Destroy`. |
 | `[EcsSystem]` | attribute | On a `ref struct` of static members: a system. Its hooks are the static methods named `OnCreate`, `OnUpdate`, `OnDestroy` (no attribute), each taking the `World`, the `SystemHandle`, both or neither ([systems](/en/docs/guide/basics/systems)). |
 | `SystemHandle` | readonly struct | A system added to a world: `Enabled`, `Error`, `Stats`, `LastRunTick`, `RunCount`, `Name`, `Type`, `World`, `IsAlive`; stale (its members throw) once the system is removed. |
-| `ForEachAttribute` and its filters | attributes | `[ForEach]` (`Parallel = true`, `ChunkSize = n`, `Slices = N`, `SimdMode = SimdMode.Auto` / `Require` / `Off`, `FloatMode = FloatMode.Exact` / `Fast`), `[With<T>]`, `[Without<T>]`, `[WithAny<T1, T2>]`, `[Changed<T>]`, `[Removed<T>]`, `[ChangedAny<T1..Tn>]`, `[RemovedAny<T1..Tn>]`; `[Consume]` (the visited rows destroyed after the pass); `[EntityMethod]` (a static method run on one entity through its generated entry point). |
+| `ForEachAttribute` and its filters | attributes | `[ForEach]` (`Parallel = true`, `ChunkSize = n`, `Slices = N`, `SimdMode = SimdMode.Auto` / `Require` / `Off`, `FloatMode = FloatMode.Exact` / `Fast`, `FusionMode = FusionMode.Auto` / `Require` / `Off`, `MaxRows = N`), `[With<T>]`, `[Without<T>]`, `[WithAny<T1, T2>]`, `[Changed<T>]`, `[Removed<T>]`, `[ChangedAny<T1..Tn>]`, `[RemovedAny<T1..Tn>]`; `[Consume]` (the visited rows destroyed after the pass); `[EntityMethod]` (a static method run on one entity through its generated entry point); `[GaussSeidel]` (`MaxSweeps`: a step of a tile grid in place until it settles). |
 | `Maybe<T>` | ref struct | An optional component parameter of a `[ForEach]` method: `HasValue`, `Value`. |
 | `ReadOnlyMaybe<T>` | ref struct | The same, read-only: `Value` is `ref readonly`, never stamped, allowed for indexed components; a `Maybe<T>` converts to it. |
 | `[View]` | attribute | On a `ref struct` of `ref` (written), `ref readonly` (read) and `Mut<T>` (written on some rows) component fields with business methods: one entity's components, taken by `[ForEach]` and `[EntityMethod]` methods and reached by `entity.AsX()` / `TryGetX(out X)`. |
@@ -58,26 +58,32 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 | `Mut<T>` | ref struct | A component parameter of a `[ForEach]` method that counts as written only on the rows the method writes: `Value`, `Write()`, `SetIfChanged(value)` ([change tracking](/en/docs/guide/changes/change-tracking)). |
 | `Reduce<T>`, `IReduction<T>` | struct, interface | A `[ForEach]` parameter, taken by `ref`, reducing a pass into singleton `T`, which implements `IReduction<T>` (`Identity`, `Combine`): `Value`, `Combine(value)`. |
 | `[Sum]`, `[Product]`, `[Min]`, `[Max]`, `[All]`, `[Any]` | attributes | On every instance field of a partial struct (on the struct: for the fields without one): the generator writes its `IReduction<T>` (`Identity` and a field-wise `Combine`). |
+| `[MinBy]`, `[MaxBy]` | attributes | On one field of a reduction struct: the reduction keeps the row with the lowest or highest key, and the other fields travel with it (the earlier row wins a tie). |
 | `[Accumulate]` | attribute | On a singleton that reduces: a total, each pass's result combined into the world's value instead of replacing it. |
-| `[LookupKey]`, `[UniqueKey]`, `[Group]` | attributes | On a member of a partial component (`[LookupKey]` on the type: the value itself): the generator writes the explicit `IIndexed<TKey>.Key` (`IUniqueIndexed<TKey>`) or `IGroup.Group`. |
+| `[LookupKey]`, `[UniqueKey]`, `[Group]` | attributes | On a member of a partial component (`[LookupKey]` on the type: the value itself): the generator writes the explicit `IIndexed<TKey>.Key` (`IUniqueIndexed<TKey>`) or `IGroup.Group`. `[UniqueKey(SlotsPerAxis = N)]` (a power of two) also writes `IDirectMapped<TKey>` for an integer grid key. |
+| `[Tile]` | attribute | On a partial component with a `[LookupKey]` or `[UniqueKey]` member: the generator writes `ITile<TKey>` from the key, with the shape of its properties (`Width`, `Depth`, `Height`, `Faces`, `Halo`, `Neighborhood`, `Boundary`) and `Beside`. |
 | `[GroupBy]`, `[WhenTargetDestroyed(policy)]`, `[NotSaved]` | attributes | Setup every world applies from its first table holding the type: its grouping, the policy of links to a destroyed target; `[NotSaved]`: no save writes the type, a load keeps the world's own singleton. |
-| `[OrderBy(box...)]`, `IOrderKey<TKey>` | attribute, interface | On a member of a partial component: every world keeps the tables holding it in the order of that key (`Interval`, `Margin`), overriding an order a pair method's setup requested; the generator writes the explicit `OrderKey` and `BoxPoint`. |
+| `[OrderBy(box...)]`, `IOrderKey<TKey>` | attribute, interface | On a member of a partial component: every world keeps the tables holding it in the order of that key (`Box`; `Interval`, default 10 updates; `Margin`, default 0), overriding an order a pair method's setup requested; the generator writes the explicit `OrderKey` and `BoxPoint`. |
 | `[Neighbor]` | attribute | On a parameter of a `[ForEach]` method: a component of the other entity of a pair taken by `in`, or its `Entity`; the method runs for every pair within the cutoff its first test names (a pair method). |
-| `RowClusters`, `ClusterPair` | ref struct, record struct | One ordered table's rows in clusters of `Size` rows (8, or 4 on ARM64) with a box each (`world.Clusters<T>()`, `entities.Clusters`): `Count`, `SortedRows`, `Start`, `End`, `Min(axis)`, `Max(axis)`, `Read<T>()`, `Ids`, `Has(row)`, `Pairs(reach, into)`. |
-| `IRowOrder<T>`, `RowKeys` | interface, static class | For generated code: how an order reads a row (`Key`, `Point`, static), the Morton code of a point by a cell (`RowKeys.Morton`). |
+| `RowClusters`, `ClusterPair` | ref struct, record struct | One ordered table's rows in clusters of `Size` rows (8, or 4 on ARM64) with a box each (`world.Clusters<T>()`, `entities.Clusters`): `Count`, `SortedRows`, `Start`, `End`, `Min(axis)`, `Max(axis)`, `Read<T>()`, `Ids`, `Has(row)`, `Pairs(cutoff, into)`, `Pairs(other, cutoff, into)`. |
+| `IRowOrder<T>`, `RowKeys` | interface, static class | For generated code: how an order reads a row (`Key`, `Point`, static), the Morton and Hilbert codes of a point quantized by a cell (`RowKeys.Morton`; `RowKeys.Hilbert` over 2 or 3 axes), O(1). |
 | `Scratch<T>` | ref struct | A `[ForEach]` parameter: working memory of the method on the running thread, kept between rows, passes and worlds: `Value`. |
 | `Emit<T>`, `Emitted<T>` | ref struct, struct | A `[ForEach]` parameter, taken by value, appending records (`Add`, `AddRange`) joined in chunk order into singleton `Emitted<T>` (`Items`, a `DynamicBuffer<T>`) when the pass ends. |
 | `[Drain]`, `IDrain<T>` | attribute, interface | On a static method taking `in T` first: the generator runs it on each record of `Emitted<T>` in order, then clears them (`Emitted<T>.Drain` runs its job). |
 | `EntityRandom` | record struct | A singleton (`Seed`, `Tick`) and pure static functions: deterministic random numbers per (seed, entity, tick, stream): `Bits`, `Float`, `Range`, `Chance`. |
 | `IForRange`, `IForSpan<T>` | interfaces | Jobs of `world.ParallelFor`: `Execute(start, end)` over a range of indexes, `Execute(start, span)` over the elements of a list. |
+| `IForEachRun`, `ComponentRun` | interface, ref struct | The job of `world.ForEachRuns` and one run of rows of a table: `Count`, `Entities`, `Read<T>()`, `Write<T>()`, for components named at run time (tools, bindings). |
 | `Lookup<T>`, `LookupExtensions` | ref struct, static class | A `[ForEach]` parameter reading component `T` of any entity, scheduled as a read of `T`: `this[id]`, `Read(id)`, `Has(id)`; by key for an indexed `T`: `TryFind(key, out entity)`, `Find(key)`, `Count(key)`. |
 | `Lanes` | static class | Stream compaction for batch methods: `Compact(source, mask, destination)` writes the elements a lane mask selects side by side; `Rows(mask, first, destination)` the numbers of the rows it selects. |
 | `Tile<TCell, TTile>`, `ITile<TKey>`, `ITileShape`, `TileFaces`, `TileNeighborhood`, `TileBoundary`, `TileIds` | ref structs, interfaces, enums | A `[ForEach]` parameter: the entity's `DynamicBuffer<TCell>` with its neighbors' in the grid of `TTile` (an indexed component with a static shape, halo, neighborhood and boundary, and the key of each neighbor), scheduled as a read of both: `ExchangeHalo(from, to, fill, mask)`, `Beside(face)`, `Beside(dx, dy, dz)`, `Cells`, `ChangedEdges(next, out changed)`, `Facing(edges)`. |
 | `TileRows<TTile>`, `TileRow<TTile>`, `TileCursor<TCell, TTile>`, `TileStencil` | ref structs, struct, enum | After `ExchangeHalo`, the tile holds the layers a stencil samples with a halo of `Halo` cells: `Rows(reads)` walks the active rows, `At(row)` samples around one (`Load128`, `Load256`, `LoadVector`, `this[dx, dy, dz]`), `this[x, y, z]`. |
+| `Cell<TCell, TTile>` | ref struct | A `[ForEach]` parameter of a method for one cell of a tile: `Value`, `X`, `Y`, `Z`, `this[dx, dy, dz]`; an `out` of `TCell` makes the method a step of the grid. |
+| `Layer<TCell, TTile, TLayer>`, `ILayer`, `Ground<TTile>`, `ITileLayers` | ref struct, interfaces, struct | A cell method's read of one layer of a tall tile (`TLayer` names it), the one-layer tile shape on the same grid, and a component bounding a pass to the layers `From` to `To`. |
+| `TileColumns<TCell, TTile>` | ref struct | A row's columns walked a vector at a time (`cursor.Columns(step)`): `Load128` to `Load512`, `LoadVector`, `Store`, `X`. |
 | `ISystemGroup`, `ISystemGroupWith<T>`, `ISystemGroupWithout<T>`, `[UpdateInGroup<T>]`, `[UpdateBefore<T>]`, `[UpdateAfter<T>]`, `[UpdateInterval(n, Phase = p)]` | interfaces, attributes | System groups (with filters through interfaces), ordering and cadence. |
 | `SystemErrorPolicy` | enum | `Throw` (default) or `Disable`: what an exception in a system does. |
 | `SystemStats`, `SystemList` | readonly structs | A system's run count, times, allocated bytes and visited entities; `world.Systems`, allocation-free. |
-| `ScheduleInfo`, `GroupInfo`, `StageInfo`, `SystemInfo`, `StageWait`, `SystemPair` | sealed records | What `world.DescribeSchedule()` returns: stages, reads and writes, waits, registration-only pairs, the loop each `[ForEach]` method got (`SystemInfo.Loops`); `ToString()`, `ToMermaid()`. |
+| `ScheduleInfo`, `GroupInfo`, `StageInfo`, `SystemInfo`, `StageWait`, `SystemPair` | sealed records | What `world.DescribeSchedule()` returns: stages, reads and writes, waits, registration-only pairs, the loop each `[ForEach]` method got (`SystemInfo.Loops`), the system it is fused with (`SystemInfo.FusedWith`); `ToString()`, `ToMermaid()`. |
 | `SystemAccess` | struct | What a system reads and writes; filled only by generated code. |
 | `QueryFilter` | readonly struct | `With`, `Without`, `WithAny`, `Changed`, `Removed`, `ChangedAny`, `RemovedAny`, `InGroup`, `Since`, `Slice`; holds no object reference. |
 | `QueryEnumerator<T1..Tn>`, `QueryItem<T1..Tn>` | ref structs | The result of `Query`: `item.Entity` and refs into the row (`item.Position`). |
@@ -127,7 +133,7 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 
 ## Prefabs and cloning [#prefabs-and-cloning]
 
-A copy gets its own list for each `DynamicBuffer<T>`, is indexed at once, and counts as a write of every tracked
+A copy shares each `DynamicBuffer<T>` list until one side writes it, is indexed at once, and counts as a write of every tracked
 component it has; components the source lacks stay absent and are not removals.
 
 | API | Complexity | Notes |
@@ -137,7 +143,7 @@ component it has; components the source lacks stay absent and are not removals.
 | `prefab.Set(in T1 … in Tn)` | O(n), or O(c) amortized when it gains a component | adds or replaces values; returns the prefab |
 | `prefab.Remove<T1..Tn>()` | O(n) | missing ones are ignored; returns the prefab |
 | `prefab.Has<T>()` / `Read<T>()` | O(1) | `Read` throws if the prefab has no `T` |
-| `prefab.SetBuffer<T>(params ReadOnlySpan<T>)` | O(n) | a `DynamicBuffer<T>` of these elements; every instance gets a list of its own |
+| `prefab.SetBuffer<T>(params ReadOnlySpan<T>)` | O(n) | a `DynamicBuffer<T>` of these elements; instances share the list until one of them writes it (copy-on-write) |
 | `prefab.SetAbsent<T>()` | O(1) | a column for `T` without the component: instances lack it, and adding it later flips a presence bit in their table instead of moving the row |
 | `prefab.AddMember()` | O(1) | a member of the prefab's group: instantiating one creates all; `EntityId` fields naming members are rewritten per instance |
 | generated: `prefab.X`, `HasX`, `SetX(…)`, `RemoveX()`; tags `IsX`, `SetX()`; buffers `SetLoot(items…)` | as the generic call | writers return the prefab; the property is read-only; not structural changes of any world |
@@ -148,7 +154,7 @@ component it has; components the source lacks stay absent and are not removals.
 | `world.Instantiate(prefab, in T1 … in Tn)` | O(c + n) amortized | the prefab's values plus the given ones (replacing the prefab's, or added; a disabled one given is enabled), in one row copy into the final table, no intermediate table; a given `ChildOf` links the hierarchy, a unique key is checked first; O(members × c) plus one move for a group, whose entity of the prefab passed gets the components |
 | `world.Instantiate(prefab, Span<Entity> entities, in T1 … in Tn)` | O(count × (c + n)) | the same values for every instance; one gate pass, at most one table growth, each given column filled at once |
 | `world.Instantiate(prefab, int count, in T1 … in Tn)` | O(count × (c + n)) | the same without the handles |
-| `world.Reserve(prefab, count)` | O(c), plus one growth | pre-sizes the tables the next `count` instances go to, so a spawn wave never grows them during a tick; also the instances' index keys, retired table and free ids (not their buffer lists: `ReserveBuffers`) |
+| `world.Reserve(prefab, count)` | O(c), plus one growth | pre-sizes the tables the next `count` instances go to, so a spawn wave never grows them during a tick; also the instances' index keys, retired table and free ids (not their buffer lists: `ReserveBuffers`); throws `ArgumentOutOfRangeException` for a negative count or one past the most entities a world holds, changing nothing |
 | `world.ReserveBuffers(prefab, count)` | O(c + rows), plus O(lists) allocations once | fills the pool of each `DynamicBuffer<T>` the prefab holds (`FillPool`) until it holds a list per instance and member holding it, beside what other worlds reserved; not cumulative across a world's prefabs |
 | `entity.Clone()` | O(c) | a new entity of the same world and table with a copy of every component; throws if not alive or retired (kept for its cleanup components) |
 
@@ -170,7 +176,8 @@ need a `ref` and are tracked writes.
 | `DynamicBuffer<T>.MaxPooledLength` | O(1) | the longest list a dead buffer of `T` gives back to the [buffer pool](/en/docs/guide/data/dynamic-buffers#pool) (default 4 KB of elements); per element type, process-wide, set at startup |
 | `DynamicBuffer<T>.FillPool(lists)` | O(lists) allocations once; O(1) when the pool holds enough | fills the pool with empty lists of `MaxPooledLength` elements until it holds `lists`; per element type, process-wide, after `MaxPooledLength` |
 
-A snapshot, a save or a clone of a buffer column copies the elements: O(elements), a new list per entity.
+Instances of a prefab, clones and snapshots share a buffer's list: O(1) per buffer. The first write of a holder copies it
+first, O(count) (copy-on-write). A save encodes every element: O(elements).
 
 ## Queries [#queries]
 
@@ -179,20 +186,24 @@ A snapshot, a save or a clone of a buffer column copies the elements: O(elements
 | `[ForEach]` method / `world.ForEach<T1..Tn, TJob>(ref job, filter)` | O(M + S) | fastest: a struct job, no delegate |
 | `world.ForEach(values…, static (ref P p, …) => …)` / `ForEachParallel(…)` | O(M + S) | a lambda pass: the generator compiles each call into the job a `[ForEach]` method with its parameters and body gets (vector loop included); up to 4 values before the lambda become job fields (a change filter takes its tick first); 0 B; throws when the call was not compiled (EECS095) |
 | `world.ForEachEntity<T1..Tn, TJob>(ref job, filter)` | O(M + S) | the job also receives the `Entity` |
+| `[ForEach(MaxRows = N)]` / `world.ForEachCollected<T1..Tn, TJob>(ref job, maxRows, filter)` | O(M) + the rows read until `maxRows` are collected, then one `entity.Run` per row | the first matching rows in `Query` order are collected when the pass starts, then the method runs on each outside the walk, so it may make any change; the rows past the budget wait for the next run; returns how many ran; owner thread; allocation-free once warm ([budget](/en/docs/guide/basics/systems#max-rows)) |
 | `entity.Run<T1..Tn, TJob>(ref job)` / `Run(ref job, filter)` | O(n), plus O(1) per filter component | one entity; false when stale, missing a component or rejected by the filter; refs survive the job's structural changes |
 | `entity.Run<T1..Tn, TJob>(ref job, in filter, since)` | O(n), plus O(components the filter names) | as `Run(ref job, filter)` with `since` as the filter's tick: the test of `filter.Since(since)` without copying the filter (a `static readonly` filter, as an `[EntityMethod, Changed<T>]` entry point passes it) |
 | `[EntityMethod]` method: generated `Owner.Method(entity, values…)` | as `entity.Run` | `entity.Run` of the generated job (its `ref` parameters the `WriteMask`, its filter attributes a `static readonly` filter); false as `Run`; a method with `[Changed<T>]` takes `since` second; one that takes singletons or the `World` is false for an entity of no world |
 | `[View]` parameter of a `[ForEach]` / `[EntityMethod]` method or a lambda pass | as the same components taken as parameters | the job builds the view over the row (one ref per field, no copy); its `ref` fields are the system's writes (tracked ones stamped on every visited row), its `Mut<T>` fields writes stamped on the rows written (no vector loop), its `ref readonly` fields its reads; a method calling the view's members gets the vector loop the same code written over the parameters would (the members inlined); a lambda pass taking a view keeps the scalar loop; a component reached twice is EECS099 |
 | generated `entity.AsX()` / `TryGetX(out X)` of a `[View]` | O(fields) | a ref per field (`Get` for `ref`, `Read` for `ref readonly` and `Mut<T>`, whose writes stamp); `AsX` throws when a component is missing or the entity is not alive, `TryGetX` returns false; never a structural change |
 | `[ForEach, Consume]` | the pass, then O(M + S): a `DestroyAll` (whole tables freed at once) or one destroy per row | destroys the rows the pass visited when it ends: a `DestroyAll` of the method's filter after a method without structural changes, one destroy per row after the method otherwise; rows that start to match during the pass stay; a bulk pass that throws destroys nothing; the system runs alone; not with `Slices` (EECS085) |
-| `[ForEach]` pair method (`[Neighbor]` parameters) | O(N + M) per pass for the windows' boxes, O(W log W + window pairs) when a window left its box, then O(pairs within reach) calls, a vector of rows per call where the method qualifies; N, M = rows and neighbors, W = windows of `Vector<float>.Count` rows | every pair of a row and a neighbor whose distance passes the method's cutoff (per row or one), the row's own entity included; each lane meets the neighbors' tables in query order and their rows in order, so the vector loop equals the method per pair bit for bit; the first pass orders the compared component's tables (Morton keys over the axes the test names); one thread, the system runs alone; allocation-free once warm |
+| `[ForEach]` pair method (`[Neighbor]` parameters) | O(N × k) calls, k = neighbors in the clusters near a row, plus one look at every neighbor row for the boxes; O(N × M) when every pair is within the cutoff or the test names none; a vector of rows per call where the method qualifies | every pair of a row and a neighbor whose distance passes the method's cutoff (per row or one), the row's own entity included; a method that writes both sides by `ref` runs once per unordered pair; the first pass sorts the compared component's tables (Hilbert code over 2 or 3 axes, the coordinate over 1); `Parallel = true` splits it over threads (a method writing only its rows gives the serial pass's rows), and its system still runs alone; allocation-free once warm ([pairs](/en/docs/guide/performance/pairs)) |
 | `world.ForEachBatch<T1..Tn, TJob>(ref job, filter)` | O(M + S / 64 + runs) | spans of consecutive rows; no structural changes |
 | `[ForEach]` method with a vector loop (generated, [vector loops](/en/docs/guide/performance/vector-loops)) | O(M + S / L + runs), L = rows per vector (`Vector512`, then `Vector<T>`; 2 to 64 by lane size and CPU) | the same rows, results (outside `FloatMode.Fast`), change ticks and reads and writes as the method run per row; per run, the uniform values broadcast once and a tail of fewer than L rows run by the method; on one thread it runs as `ForEachMasked` (a word of which only some rows pass is one masked vector per L rows), in parallel as `ForEachBatchParallel` over each chunk's runs; components of 2 to 4 fields cost a deinterleaving load and an interleaving store per vector (without AVX2 or AVX-512 every row runs the method); a `Reduce<T>` adds one accumulator per lane and field, folded once per run; allocation-free |
 | `world.ForEachMasked<T1..Tn, TJob>(ref job, filter)` | O(M + S / 64 + runs + partly passing words) | as `ForEachBatch`, but a 64-row word of which only some rows pass goes to the job whole, its passing rows as bits (`IForEachMasked`), instead of one run per stretch of passing rows; words whose rows all pass join the runs |
+| `world.ForEachMaskedParallel<T1..Tn, TJob>(ref job, filter, chunkSize)` | as `ForEachMasked`, divided over up to `MaxDegreeOfParallelism` threads | the parallel form, for `INoStructuralChanges` jobs; what a parallel `[ForEach]` with a vector loop and a partly passing filter compiles to |
+| `world.ForEachRuns<TJob>(components, writes, ref job)` | O(tables + runs), + O(rows / 64) for a table whose rows must be tested, plus one lookup of the set | component types named at run time: one `ComponentRun` per run of rows that have them all; `writes` names those the job writes (tracked ones stamped); the structure is frozen during the call; `ArgumentException` for an empty set, a singleton or managed type, or `writes` outside `components`; allocation-free up to 64 components |
+| `run.Count`, `run.Entities`, `run.Read<T>()`, `run.Write<T>()` | O(1) | the run's row count, entity ids and columns as spans; `Read` and `Write` take an unmanaged `T` of the run's set, `Write` one named in `writes` |
 | `world.ForEachParallel<T1..Tn, TJob>(ref job, filter, chunkSize)` / `ForEachEntityParallel` / `ForEachBatchParallel` (spans of a chunk's runs of rows) | O(M + S), divided over up to `MaxDegreeOfParallelism` threads | `INoStructuralChanges` jobs; chunks of 1,024 to `World.MaxChunkSize` rows (multiples of 4,096 when the job writes a tracked component), or `chunkSize` rounded up to 64 (`[ForEach(ChunkSize = n)]`; then O(B) block openings before the pass, B = 4,096-row blocks, and one atomic OR per 64 written rows), one job copy per chunk (kept, and combined in chunk order in O(chunks), when the job reduces: `Reduce<T>`); helpers are woken only when they pay |
-| `world.ParallelFor<TJob>(count, ref job, chunkSize)` / `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)` | O(count), divided over up to `MaxDegreeOfParallelism` threads | the same runner and chunks as `ForEachParallel` (no tables: no change ticks, chunks of 1,024 to `World.MaxChunkSize`, or `chunkSize` rounded up to 64); one job copy per chunk, nothing merged back; the structure is frozen (a structural change throws); 0 B after the first call per job type |
-| `foreach (var item in world.Query<T1..Tn>(filter))` | O(M + S) | refs into the row: every visited row of a tracked component counts as written; no `await` in the loop |
-| `foreach (var item in world.Read<T1..Tn>(filter))` | O(M + S) | `ref readonly` into the row: nothing is stamped; otherwise as `Query` |
+| `world.ParallelFor<TJob>(count, ref job, chunkSize)` / `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)` / `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)` | O(count), divided over up to `MaxDegreeOfParallelism` threads | the same runner and chunks as `ForEachParallel` (no tables: no change ticks, chunks of 1,024 to `World.MaxChunkSize`, or `chunkSize` rounded up to 64); one job copy per chunk, nothing merged back; the structure is frozen (a structural change throws); 0 B after the first call per job type. The lambda form is compiled by the generator into such a job with a vector loop over each chunk |
+| `world.Query<T1..Tn>(filter)` in a `foreach` | O(M + S) | refs into the row: every visited row of a tracked component counts as written; no `await` in the loop |
+| `world.Read<T1..Tn>(filter)` in a `foreach` | O(M + S) | `ref readonly` into the row: nothing is stamped; otherwise as `Query` |
 | `world.Count<T1..Tn>(filter)` | O(M), + S / 64 for tables whose rows must be tested | sums table counts, or counts presence bits (and ticks), 8 words per step with AVX-512 |
 | `world.Any<T1..Tn>(filter)` | O(M + S / 64) worst | stops at the first match |
 | `QueryFilter.Create().With<T>().Without<U>().WithAny<V, W>()` | O(1) | build once, keep in a `static readonly` field; `WithAny` calls form one "at least one of" set |
@@ -229,7 +240,8 @@ query shapes), as it joins every cached query it matches. Both are cold paths.
 | API | Complexity | Notes |
 | --- | --- | --- |
 | `emit.Add(in T record)` / `AddRange(records)` | O(1) amortized / O(records) | appends to this chunk's list (of the pass, on one thread), no lock and no atomic; lists come from the world's pool, all as long as the longest a chunk needed (`TrimExcess` lets them go) |
-| end of the pass | O(records) | the chunks' lists appended to `Emitted<T>.Items` (added when missing) in chunk order (row order, the same for any thread count); one write of the singleton; the reader clears it |
+| end of the pass | O(chunks) | each chunk's list is handed to `Emitted<T>` (added when missing) as a segment, not copied, in chunk order (row order, the same for any thread count); one write of the singleton; the reader clears it |
+| `Emitted<T>.Items.Count`, `Clear()` / first read or write as one span | O(1), O(segments) / O(records) once | the segments are joined only when the records are read or written as one span (`foreach`, `AsReadOnlySpan`, the indexer, `SingletonRef`, a capture or a save); `[Drain]` and `ParallelFor` run over them as they are |
 | `[Drain]` pass | O(records), one thread | each record by `in`, in the order emitted, then one `Clear`; nothing when `Emitted<T>` is missing; a pass that throws clears nothing; zero allocation |
 
 `EntityRandom`, deterministic random numbers:
@@ -237,7 +249,7 @@ query shapes), as it joins every cached query it matches. Both are cold paths.
 | API | Complexity | Notes |
 | --- | --- | --- |
 | `random.Bits(id, stream)` / `EntityRandom.Bits(seed, id, tick, stream)` | O(1): four 64-bit mixes | pure: the same inputs, the same bits, on any thread and in any row order |
-| `Float` / `Range(min, max)` (int, float) / `Chance(p)` | O(1) | [0, 1) in steps of 2^-24 / [min, max), an int range by multiply-high (bias below range / 2^64; `max < min` throws) / `Float < p` |
+| `random.Float` / `Range(min, max)` (int, float) / `Chance(p)` | O(1) | [0, 1) in steps of 2^-24 / [min, max), an int range by multiply-high (bias below range / 2^64; `max < min` throws) / `Float < p` |
 
 `Scratch<T>` and `Lookup<T>`, `[ForEach]` parameters for parallel passes:
 
@@ -268,6 +280,14 @@ query shapes), as it joins every cached query it matches. Both are cold paths.
 | `tile.At(row)` | O(1) | the row's first cell; checks the row is inside |
 | `cursor.Load128<TLane>(dx, dy, dz)` / `Load256` / `LoadVector` / `cursor[dx, dy, dz]` | O(1): one unaligned load | offsets within r cells, rows and layers of the row; one unsigned compare per axis, folded away when constant |
 | `tile[x, y, z]` | O(1) | any texel of the texture, checked |
+| `cell.Value`, `cell[dx, dy, dz]`, `cell.X`, `cell.Y`, `cell.Z` | O(1) | a `Cell<TCell, TTile>` method's cell, its neighbors (constant offsets within the halo) and its position; an offset past the halo throws |
+| `layer.Value`, `layer[dx, dy, dz]` | O(1) | a `Layer`: the named layer of the tall tile under the ground cell (`dy` is 0) |
+| a cell method (`[ForEach]` with a `Cell`) | O(cells of the rows walked) | a vector loop over each row of cells; rows whose result is known from blank cells are filled without a call; with `ITileLayers` only its layers and their halo |
+| a stepping pass (`ref Tile`, or an `out` of the driving cell type) | O(cells of the awake tiles), O(1) per changed tile to swap the two buffers | Jacobi: every tile reads the last step's values and writes a second buffer; a tile whose cells stop changing sleeps and costs nothing until a neighbor's edge or its own data changes; a `[GaussSeidel]` step writes in place, up to `MaxSweeps` sweeps per tile per update ([settling and steps](/en/docs/guide/performance/settling-steps)) |
+| `tile.Write(row)` | O(1) | the row of the next step, or the cells themselves under `[GaussSeidel]`; a row not written is zero after the step; throws for a tile taken by value |
+| `tile.Sweep`, `tile.ColdStart(value)` | O(1), O(cells of the layers exchanged) | `[GaussSeidel]`: the sweep in progress (0 first; 0 in a plain step); settle the tile from `value` instead of from its current cells |
+| `cursor.Load512<TLane>(dx, dy, dz)`, `cursor.Columns(step)` | O(1): one load with 512-bit vectors, else two 256-bit loads; O(1) per column | `Columns` walks the row's columns `step` cells at a time (`step` 1 to `Width`, else it throws) |
+| `column.Load128<TLane>(…)`, `column.LoadVector<TLane>(…)`, `column.Store(value, into)`, `column.X` | O(1) | the same loads at the column (`Load256`, `Load512` too), and a store of a vector into the row `Write(row)` hands out |
 
 ## Disable and bulk changes [#bulk]
 
@@ -323,17 +343,17 @@ columns); `Load` O(rows). A taken key throws `InvalidOperationException` (a save
 
 ## Ordered tables [#ordered-tables]
 
-A table ordered by a component keeps its rows in key order (a Morton code of a position for a pair method's distance
+A table ordered by a component keeps its rows in key order (a Hilbert code of a position for a pair method's distance
 test, or the key `[OrderBy]` declares), re-sorted on a cadence, with a box per cluster of `Size` rows (8, or 4 on ARM64). N = rows of the table,
 C = its columns, K = the key's bytes that differ, B = clusters.
 
 | API | Complexity | Notes |
 | --- | --- | --- |
-| `world.OrderRows<T, TOrder>(axes, cell, interval, margin)` | O(tables), once | for generated setup: orders the tables holding `T` now and later by `TOrder`'s key, the first sort at the next update, then every `interval` updates; the first request for a component stands, `[OrderBy]` overrides it; throws during a pass |
+| `world.OrderRows<T, TOrder>(axes, cell, interval, margin, clusterSize)` | O(tables), once | for generated setup: orders the tables holding `T` now and later by `TOrder`'s key, the first sort at the next update, then every `interval` updates; the first request for a component stands, `[OrderBy]` overrides it; throws during a pass |
 | sort (an update on the cadence, `world.SortRows<T>()`) | O(N × (K + C)) when rows move, O(N) when they are in order already | an LSD radix sort of (key, row) skipping bytes every row shares, one permutation of every column, presence bit, change tick and slot under the structural gate (refs and handles' rows end, as at any structural change); rows lacking `T` sort last; boxes drawn again; 0 B in steady state (pooled buffers); `SortRows` throws during a pass |
 | a table no order covers | 0 | no sort, no box, one null check where rows move |
 | `world.Clusters<T>()` | O(1), O(tables) to walk | the `RowClusters` of each table ordered by `T`; none for an unordered component |
-| `clusters.Min(axis)` / `Max(axis)` / `Start(b)` / `End(b)` / `Read<T>()` / `Ids` / `Has(row)` | O(1) | the box sides of every cluster, a cluster's rows (`[b * Size, min((b + 1) * Size, SortedRows))`), the table's columns read-only; rows past `SortedRows` joined since the sort and are in no cluster; a row moved into a cluster widened its box |
+| `clusters.Count` / `Size` / `SortedRows` / `RowCount` / `Axes` / `Margin` / `Version` / `AllHave` / `Min(axis)` / `Max(axis)` / `Start(b)` / `End(b)` / `Read<T>()` / `Ids` / `Has(row)` | O(1) | the box sides of every cluster, a cluster's rows (`[b * Size, min((b + 1) * Size, SortedRows))`), the table's columns read-only; rows past `SortedRows` joined since the sort and are in no cluster; a row moved into a cluster widened its box |
 | `clusters.Pairs(cutoff, into)` / `Pairs(other, cutoff, into)` | O(B log B + pairs) | the cluster pairs whose boxes come within `cutoff` on every axis (each cluster with itself, the others once), as far as `into` holds; returns how many there are; 0 B in steady state |
 | `entities.Clusters`, `entities.FirstRow` | O(1) | the clusters of a batch method's table, and the row its run starts at |
 
@@ -354,6 +374,7 @@ C = its columns, K = the key's bytes that differ, B = clusters.
 | `world.LoadEntities(input, entities)` | O(entities × components) | new ids; `EntityId` fields naming the group are rewritten, others become `EntityId.Null` |
 | `world.LoadEntitiesInto(input, targets, markWritten)` | O(entities × components) | onto entities that exist: each moves table at most once, the components the save lacks stay; `markWritten: false`: the loaded components count as never written |
 | `world.MoveEntities(target, ids, moved)` | O(entities × components) | to another world of this thread, without encoding; the originals are destroyed (retired, when they hold cleanup components, which stay with them); retired entities are skipped |
+| `world.CopyEntities<TTag>(target, ids, set, copied)` | O(entities × components of the set), a block copy per run of rows | copies of the given components, plus a `TTag`, into another world of this thread (ghost rows, a read replica); `EntityId` fields naming copied entities name the copies, others become `EntityId.Null`; cleanup components are never copied; returns how many; `ArgumentException` for this world, a singleton in the set or a unique `TTag`; `InvalidOperationException` when a unique key is taken (nothing is copied) |
 | the `ids` / `entities` of these calls | O(1) to pass | spans: an array, `[a.Id, b.Id]` or `SaveEntities(output, a.Id, b.Id)` (built on the stack), a list as `CollectionsMarshal.AsSpan(list)`: no copy, no allocation |
 
 Details: [snapshots](/en/docs/guide/saves/snapshots), [saves](/en/docs/guide/saves/saves),
@@ -400,6 +421,46 @@ Values and handles, all O(1): `entity.Id` / `World`, `id.Index` / `Version`, `==
 version) / `ToString`; `snapshot.EntityCount`; `system.LastRunTick`, `RunCount`,
 `Enabled`, `Error`, `Stats`, `World`.
 
+## Native interop (EasyEcs.Native) [#native]
+
+A world built as a Native AOT shared library with a C ABI ([interop](/en/docs/guide/production/interop)). The
+generator writes the exports into your assembly; the package's build target writes the C header and the Rust, Node and
+Go bindings.
+
+The build writes `c/easyecs.g.h` (the C header, sizes and offsets checked), `rust/easyecs-world` (a crate), `node/` (an
+npm package over koffi) and `go/` (a cgo module). The last three depend on published packages:
+
+| Package | Holds |
+| --- | --- |
+| crates `easyecs-sys`, `easyecs` | the fixed C functions declared, and the safe world core |
+| npm `easyecs-native` | the same for Node, over koffi |
+| Go module `bindings/go/easyecs/v4` | the same for Go, over cgo |
+
+| MSBuild property | Default | Effect |
+| --- | --- | --- |
+| `EasyEcsBindings` | `true` | `false` writes no header or bindings |
+| `EasyEcsBindingsDir` | `easyecs/` in the output folder | where they are written |
+| `EasyEcsLibraryDir` | the publish folder | where the bindings link and load the library from |
+
+| API | Complexity | Notes |
+| --- | --- | --- |
+| `[ExportWorld]` | your method | on a static method returning the world: what `easyecs_world_create` calls |
+| `[assembly: ExportComponent<T>]` | none at run time | exports `get`, `set`, `remove`, `get_many` and `set_many` of an unmanaged component, or `get` and `set` of a singleton |
+| `[assembly: ExportQuery<T1..T9>]` | none at run time | exports `spawn`, `runs` and `add_system` of the query; `Name` (on both attributes) sets the C name |
+| `NativeAbi.Version`, `easyecs_abi_version` | O(1) | `major << 16 \| minor`, now 1.2: a new major breaks a host, a new minor only adds functions |
+| `NativeAbi.Ok`, `Failed`, `InvalidWorld`, `InvalidArgument`, `easyecs_last_error` | O(1) | the statuses (0, -1, -2, -3) the functions return, and this thread's last message |
+| `easyecs_world_create` / `easyecs_world_destroy` | your method / `Dispose` | a world as an opaque non-zero `uint64_t` handle; a destroyed one is refused |
+| `easyecs_world_update`, `easyecs_world_update_group` | as `World.Update()` / `Update<TGroup>()` | `easyecs_world_group` turns a group's type name into its id, O(groups): look it up once |
+| `easyecs_entity_count`, `easyecs_entity_is_alive`, `easyecs_entity_destroy` | O(1), O(1), as `Entity.Destroy` | |
+| `easyecs_size_of(name)` | O(exports) | the bytes of an exported type, to check a binding's layout |
+| `_get`, `_remove`, `_set` of a component it has | O(1) | 1 done, 0 not alive or missing |
+| `_set` that adds a component | as `Entity.Set` | moves the entity |
+| `_get_many`, `_set_many` | O(count) | arrays of ids and values in one call |
+| `_spawn` | O(count), after one growth of the table | entities from arrays of values |
+| `_runs` | O(tables + runs), + O(rows / 64) for a table where some rows lack a component | the columns as pointers, no copy, valid until a call that may change the structure |
+| `_add_system`, `easyecs_world_remove_system` | as `AddSystem` / `RemoveSystem` (cold) | a system written in the host's language: its callback gets every run of the query once per update, with the structure frozen; an update costs `_runs` plus the callback |
+
+Every call finds its world by handle in O(1). Calls into one world come from one thread at a time.
 ## Related [#related]
 
 <Cards>

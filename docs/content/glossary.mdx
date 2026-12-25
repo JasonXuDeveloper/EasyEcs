@@ -127,14 +127,14 @@ server's loop calls `Update()` once per tick. See [Systems](/en/docs/guide/basic
 
 A run of consecutive systems with no order and no conflicting [access](#access-set) between them. With
 `WorldOptions.ParallelSystems`, a stage's systems run at the same time; without it, every system is its own stage.
-See [Threading](/en/docs/guide/performance/threading#parallel-systems).
+See [Threading](/en/docs/guide/performance/threading#parallel-systems). Bevy calls the points between stages sync points.
 
 ## Access set [#access-set]
 
 What a system reads and writes, generated from its `[ForEach]` parameters: a `ref` component or singleton is a
 write, an `in` one a read, a `Mut<T>` parameter a write of `T`, and `[Changed<T>]` or `[Removed<T>]` reads `T`. Two systems conflict when one writes what
 the other reads or writes. A system that can reach the whole world (an `Entity` or `World` parameter, an
-`OnUpdate` method, a `[Consume]` method) runs alone. Only systems that do not conflict share a [stage](#stage). See
+`OnUpdate` method, a `[Consume]` method) runs alone. Only systems that do not conflict share a [stage](#stage). Bevy's `Access`. See
 [Threading](/en/docs/guide/performance/threading#parallel-systems).
 
 ## Runner [#runner]
@@ -160,6 +160,16 @@ gives each [chunk](#chunk) (or the pass on one thread) its own partial result st
 pass ends the partial results are combined with `T.Combine`, in row order, into singleton `T`. `[Sum]`, `[Min]`,
 `[Max]` and their kin on its fields make the generator write both. OpenMP's `reduction`, MPI's `Allreduce`. See [reductions](/en/docs/guide/performance/threading#reductions).
 
+## Kept row (`[MinBy]`, `[MaxBy]`) [#kept-row]
+
+A reduction that keeps the whole value of the row with the lowest or highest key, not only the key: `[MinBy]` or
+`[MaxBy]` on the key field of a reducing struct. A tie keeps the earlier row, so the answer is the same on any number of
+threads. MPI's `MINLOC` and `MAXLOC`. See [the kept row](/en/docs/guide/basics/singletons#kept-row).
+
+## Accumulated total (`[Accumulate]`) [#accumulate]
+
+A reducing singleton that keeps growing: each pass combines its result into the world's value instead of replacing it.
+See [totals across updates](/en/docs/guide/basics/singletons#accumulate).
 ## Scratch [#scratch]
 
 A `[ForEach]` method's working memory on the thread running it: a `Scratch<T>` parameter holds one `T` per method
@@ -187,25 +197,170 @@ the same number on any thread and in any row order. See [random numbers](/en/doc
 
 ## Tile and halo [#tile]
 
-A tile is one entity of a grid cut into boxes of cells: a component implementing `ITile<TKey>` (its shape and key) and
+A tile is one entity of a grid cut into boxes of cells: a component declared with `[Tile]` (or implementing `ITile<TKey>`: its shape and key) and
 a `DynamicBuffer<TCell>` of its cells. The halo is the ring of cells around it, `Halo` cells wide, that
 `Tile<TCell, TTile>.ExchangeHalo()` copies from the facing edges of its neighbors (MPI's ghost cells, a CUDA tile's apron).
 See [grid tiles](/en/docs/guide/performance/grids).
 
+## Cell method [#cell-method]
+
+A `[ForEach]` method with a `Cell<TCell, TTile>` parameter: it computes one cell of a [grid tile](#tile), reading the
+neighbors as `c[dx, dy, dz]`, and writes the result with `out`. The generator writes the loop over the cells, the halo
+and the vector form. See [cell methods](/en/docs/guide/performance/grids#cell-method).
+
+## Stencil [#stencil]
+
+A rule that computes a cell from the cells around it, such as heat that averages with its four neighbors. A CUDA and
+image-processing term. See [grid tiles](/en/docs/guide/performance/grids).
+
+## Shader (grids) [#shader]
+
+A `[ForEach]` method that takes a `Tile` and walks its rows with cursors, as a GPU shader walks a texture: you write
+the vector operations, the pass supplies the tile with its halo. The texture here is the tile's copy of the cells and
+halo. See [walk a tile yourself](/en/docs/guide/performance/grids#shader).
+
+## Layer and tile layers [#layer]
+
+A tile with `Height` above 1 has layers (y). A component implementing `ITileLayers` (`From`, `To`) bounds a pass to the
+layers where the work is. A `Layer<TCell, TTile, TLayer>` reads one layer under a flat `Ground<TTile>` cell. See
+[tall tiles](/en/docs/guide/performance/grids#layers).
+
+## Step (Jacobi) [#step]
+
+One time step of a grid: every cell reads the values of the step before, and the new ones go into a second buffer that
+then trades places with the first (ping-pong buffers). Write a cell's own type with `out`, or take a `ref Tile`. See
+[settling and steps](/en/docs/guide/performance/settling-steps).
+
+## Sweep and settle (Gauss-Seidel) [#sweep]
+
+`[GaussSeidel]` writes a tile in place, so each row reads the rows already written. A sweep is one such walk over the
+tile; it sweeps again until nothing changes: the tile has settled. It needs far fewer updates than [steps](#step) when
+only the final value matters. See [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel).
+
+## Red-black and multicolor [#multicolor]
+
+Neighboring tiles cannot be swept at the same time, so they are colored by their position: two colors (red and black)
+for a rule that reads across sides, four for one that reads corners, eight for 27 points. The tiles of one color run in
+parallel, with the same result on any number of threads. See [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel).
+
+## Count to infinity [#count-to-infinity]
+
+When a source goes away, a field relaxed in place from its old values keeps the stale value and fades it only one step
+per sweep. The name comes from distance-vector routing. `tile.ColdStart(value)` settles the tile from a fresh value
+instead. See [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel).
+
+## Fast sweeping [#fast-sweeping]
+
+Sweeping the rows in alternating directions, so a distance crosses a tile both ways in two sweeps (Zhao, 2005). Use
+`tile.Sweep` to pick the direction. See [`[GaussSeidel]`](/en/docs/guide/performance/settling-steps#gauss-seidel).
+
+## Column walk [#column-walk]
+
+Walking the x positions of one row a vector at a time: `tile.At(row).Columns(step)`. Column here means a cell's x
+position in a tile, not a column of a table. See [walk a tile yourself](/en/docs/guide/performance/grids#shader).
+
+## Border condition [#boundary]
+
+What the halo holds where a tile has no neighbor (`TileBoundary`): `Border` a fixed value (a Dirichlet condition),
+`Clamp` the edge cell (zero gradient), `Mirror` the cells reflected (Neumann). See [grid tiles](/en/docs/guide/performance/grids#halo).
+
+## Halo exchange and ghost cells [#halo-exchange]
+
+Copying the edge cells of the neighboring tiles into the halo before a rule reads them: `tile.ExchangeHalo()`. MPI codes
+call the copied cells ghost cells. See [neighbors and the halo](/en/docs/guide/performance/grids#halo).
+
+## Ghost row [#ghost-row]
+
+A copy of another world's entity, kept for reading: a neighbor's border in a split map, or the area a client sees.
+`world.CopyEntities<TTag>` makes them. See [migration and unloading](/en/docs/guide/saves/migration-and-unload).
+
+## Direct-mapped window [#direct-mapped]
+
+A bounded array of slots that a unique key maps onto, such as `[UniqueKey(SlotsPerAxis = 64)]` for grid positions: a
+window of that size gets distinct slots, so a lookup reads one entry. A CPU cache term. See
+[direct-mapped keys](/en/docs/guide/data/indexes-and-relations#direct-index).
+
+## Pair method [#pair-method]
+
+A `[ForEach]` method with `[Neighbor]` parameters: what one entity and one neighbor do. It runs once for every pair
+within its [cutoff](#cutoff). See [pairs](/en/docs/guide/performance/pairs).
+
+## Neighbor, cutoff and neighbor list [#cutoff]
+
+The neighbor is the other entity of a pair. The cutoff is the distance past which the method's first test turns a pair
+away, which tells the generator how far to search. The neighbor list is the list of nearby rows the pass keeps and
+reuses (molecular dynamics codes use both terms). See [the cutoff test](/en/docs/guide/performance/pairs#cutoff).
+
+## Ordered table [#ordered-table]
+
+A [table](#table-column-row) whose rows are kept in the order of a key, sorted again on a [cadence](#cadence), so rows
+near in the key are near in memory. Pair methods order their tables, and `[OrderBy]` chooses the order. See
+[choosing the order](/en/docs/guide/performance/pairs#order-by).
+
+## Cluster, box and margin [#cluster]
+
+An ordered table is cut into clusters of 8 rows (4 on ARM64), each with a box (bounding box) around its points. A search
+skips the clusters whose boxes are too far. The margin widens every box, so a row may move that far before the next sort
+without leaving it. See [searching the clusters](/en/docs/guide/performance/pairs#search-clusters).
+
+## Morton and Hilbert codes [#space-curve]
+
+Numbers that put positions near each other in space near each other in order: a Morton code (Z-order) interleaves the
+bits of the cell's coordinates, a Hilbert code also has no long jumps. `RowKeys.Morton` and `RowKeys.Hilbert` compute
+them. See [choosing the order](/en/docs/guide/performance/pairs#order-by).
 ## Vector loop [#vector-loop]
 
 The SIMD loop the generator writes for a per-row `[ForEach]` method over components of 1 to 4 numbers of one size
 (`Vector512` where the CPU has AVX-512, then `Vector<T>`): the method's body computed for as many rows per
 instruction as a vector holds, with masks for its branches and
-the method itself for the rows left over. EECS055 names why a method got none. See
+the method itself for the rows left over. EECS055 names why a method got none. Unity's Burst and ISPC do the same
+from scalar code. See
 [vector loops](/en/docs/guide/performance/vector-loops).
 
+## Lane and mask [#lane]
+
+A lane is one element of a vector register: eight `float`s of an AVX2 register are eight lanes, and a vector loop gives
+each row one lane. A condition becomes a mask, one bit or one all-ones element per lane, and both branches are computed
+and picked by it. A ballot (CUDA's `__ballot_sync`) collects the lanes' conditions into an integer. See
+[high performance](/en/docs/guide/performance/high-performance).
+
+## Gather [#gather]
+
+A load of one value per lane from addresses that do not follow each other, as a vector loop does to read other entities
+through a `Lookup<T>`. It costs more than loading neighbors in one column. See
+[vector loops](/en/docs/guide/performance/vector-loops).
+
+## Stream compaction [#stream-compaction]
+
+Writing the elements a condition selected side by side, with no gaps: what `Lanes.Compact` does for a mask, and what
+`Emit<T>` does for the rows that emit. A GPU term. See [high performance](/en/docs/guide/performance/high-performance).
+
+## Prefetch [#prefetch]
+
+Asking the CPU to bring memory into its cache before the code reads it, so the read does not wait. It helps when the next
+addresses are known early and are not already in a row. See [Architecture](/en/docs/architecture).
 ## Slice [#slice]
 
 The part of each matching table one run of a `[ForEach(Slices = N)]` method visits: about 1 / N of its rows, cut at
-64-row words, slice `RunCount % N` of the system's runs. Every row is visited once per N runs. See
+64-row words, slice `RunCount % N` of the system's runs. Every row is visited once per N runs: time slicing. See
 [Systems](/en/docs/guide/basics/systems#slices).
 
+## Budget (`MaxRows`) [#budget]
+
+A cap on the rows a method runs on per update: `[ForEach(MaxRows = 8)]` handles the first 8 matching rows, and the rest
+wait for the next run. For work that costs too much to do for every row at once, such as loading chunks. Game engines
+call it time-sliced work. See [a budget of rows](/en/docs/guide/basics/systems#max-rows).
+
+## Cadence [#cadence]
+
+How often something runs: every update, or every N-th. `[UpdateInterval(N)]` sets a system's, a [system
+group](#system-group) is updated at its own, and an [ordered table](#ordered-table) is sorted every `Interval` updates.
+
+## Fusion [#fusion]
+
+Neighboring `[ForEach]` methods over the same rows run as one walk: each row is loaded into cache once and the methods
+run on it in order. The generator does it when the result is the same as separate passes (`FusionMode`). Array
+languages and GPU compilers call it loop fusion. See [fusion](/en/docs/guide/basics/systems#fusion).
 ## Schedule [#schedule]
 
 The order in which a world runs its systems: per [group](#system-group), its [stages](#stage) and their systems.
@@ -220,6 +375,7 @@ A struct implementing `IForEach<T…>`, `IForEachEntity<T…>` or `IForEachBatch
 loop calls. The JIT inlines it, so there is no delegate and no virtual call per entity. The generator writes one for
 every `[ForEach]` method. `entity.Run<T…, TJob>(ref job)` runs an `IForEachEntity` job on one entity. A job's
 `static int WriteMask` names the components it writes; implementing `INoStructuralChanges` promises no structural change.
+Unity's `IJobEntity` and `IJobChunk` are its kin.
 See [Queries and filters](/en/docs/guide/basics/queries#foreach-a-struct-job).
 
 ## Entry point [#entry-point]
@@ -229,6 +385,16 @@ or an `[EntityMethod]` method, named like it: `Reports.SumHealth(world, ref tota
 `Requests.TakeHit(unit, damage)` runs the method on one entity and returns whether it ran. See
 [one entity](/en/docs/guide/basics/queries#run-on-one-entity).
 
+## Entity method [#entity-method]
+
+A static method marked `[EntityMethod]`: it runs on one entity through its [entry point](#entry-point), with the refs a
+pass would give, and returns whether it ran. See [entity methods](/en/docs/guide/basics/systems#entity-method).
+
+## Lambda pass [#lambda-pass]
+
+A pass written where it runs, as a `static` lambda: `world.ForEach(static (ref Position p, in Velocity v) => ...)`. The
+generator compiles it into the job a `[ForEach]` method would get, vector loop included. See
+[lambda passes](/en/docs/guide/basics/queries#lambda-passes).
 ## Event entity [#event-entity]
 
 An entity that stands for something that happened or was asked (a hit, a sale, a client's command), created by one
@@ -240,32 +406,38 @@ is handled once and none is left behind. See [Systems](/en/docs/guide/basics/sys
 A `[ForEach]` method whose component parameters are spans (`Span<Position>`, `ReadOnlySpan<Velocity>`). It receives
 runs of consecutive matching rows, element `i` of every span being the same entity, and a whole table in one call
 when every row matches; an `EntitySpan` parameter gives the entities of the run. The spans point into the tables, so
-the structure is [frozen](#frozen-structure) while it runs. Write one to vectorize a loop. See
+the structure is [frozen](#frozen-structure) while it runs. Write one to vectorize a loop. Unity's `IJobChunk`. See
 [Systems](/en/docs/guide/basics/systems#batch-methods).
 
+## View (`[View]`) [#view]
+
+A `ref struct` of refs to several components of one entity, with methods on them. A `[ForEach]` method takes it as one
+parameter, and outside a pass `entity.AsX()` builds it. It costs nothing over taking the components. See
+[views](/en/docs/guide/basics/systems#views).
 ## Optional component (`Maybe<T>`) [#maybe]
 
 A `[ForEach]` parameter for a component the entity may lack: the method visits every entity with its other
 components, and `HasValue` says whether this one also has `T`. `ReadOnlyMaybe<T>` is the read-only one, which an
-indexed component accepts too. See [Systems](/en/docs/guide/basics/systems#maybe).
+indexed component accepts too. Bevy's `Option<&T>`, Flecs's `?`. See [Systems](/en/docs/guide/basics/systems#maybe).
 
 ## `Mut<T>` [#mut]
 
 A `[ForEach]` parameter for a component the method may write: `Value` reads it, `Write()` and `SetIfChanged(value)`
 (when the value differs) write it, and only the rows written are stamped, so a `[Changed<T>]` reader skips the rows
-whose value stayed the same. The scheduler counts it as a write of `T`. See
+whose value stayed the same. The scheduler counts it as a write of `T`. Bevy's `Mut` and `set_if_neq`. See
 [Change tracking](/en/docs/guide/changes/change-tracking#set-if-changed).
 
 ## Change tick [#change-tick]
 
 A counter of the world (`world.ChangeTick`) that grows once per stage and once after each update. Tracked rows record
-the tick of their last write, and each system records the tick it last ran at (`LastRunTick`). See
+the tick of their last write, and each system records the tick it last ran at (`LastRunTick`). Bevy has the same ticks. See
 [Change tracking](/en/docs/guide/changes/change-tracking#ticks).
 
 ## Tracked component [#tracked-component]
 
 A component that also implements `ITracked`. Its rows record when they were written or removed, so
 `[Changed<T>]` and `[Removed<T>]` visit only those rows. It costs 8 bytes per row; untracked components pay nothing.
+Unity's change versions.
 See [Change tracking](/en/docs/guide/changes/change-tracking).
 
 ## Destroy log [#destroy-log]
@@ -291,7 +463,8 @@ a matching table during it. See [Structural changes](/en/docs/guide/changes/stru
 The row an entity leaves when it is destroyed or moves to another table during a [pass](#pass). Outside a pass, the
 table's last row fills the hole at once; during one, the row stays as a tombstone that passes skip, so no row shifts
 under a loop. The last pass to end closes the tombstones by moving live rows into them. This is why you can destroy
-or remove while iterating, with no command buffer. See
+or remove while iterating, with no command buffer. Databases call the same
+mark a tombstone and close the holes by compaction. See
 [Structural changes](/en/docs/guide/changes/structural-changes#keeping-tables-dense).
 
 ## Frozen structure [#frozen-structure]
@@ -334,13 +507,18 @@ runs on its entity with `entity.Run`. See
 ## Prefab [#prefab]
 
 A recipe of component values that belongs to no world (`new Prefab().SetHealth(30)`), so no query ever sees it.
-`world.Instantiate(prefab)` creates an entity, or a wave, with a copy of every value. See
+`world.Instantiate(prefab)` creates an entity, or a wave, with a copy of every value. Unity and Flecs have prefabs too. See
 [Prefabs](/en/docs/guide/basics/prefabs).
 
+## Prefab declaration (`[Prefab]`) [#prefab-declaration]
+
+A `partial` struct with one field per component and its default as the initializer. The generator writes `X.Prefab`, a
+shared [prefab](#prefab) of those defaults. See [declarations](/en/docs/guide/basics/prefabs#declarations).
 ## Dynamic buffer [#dynamic-buffer]
 
 A `DynamicBuffer<T>` component: a list that belongs to one entity, such as a bag of loot or a path. Its writes need
-a `ref`, so every change is tracked, and snapshots copy its elements. See
+a `ref`, so every change is tracked. Instances, clones and snapshots share a list until one of them writes it. Unity's
+dynamic buffers. See
 [Dynamic buffers](/en/docs/guide/data/dynamic-buffers).
 
 ## Buffer pool [#buffer-pool]
@@ -360,7 +538,7 @@ duplicate a key. See [Indexes and relations](/en/docs/guide/data/indexes-and-rel
 ## Relation [#relation]
 
 A link from one entity to another. One link per entity is a component indexed by an `EntityId`; many links of one
-kind per entity are `IRelation` elements of a buffer. Both answer "who links to this entity?". See
+kind per entity are `IRelation` elements of a buffer. Both answer "who links to this entity?". Flecs calls them relationships, and `ChildOf` is its built-in one. See
 [Indexes and relations](/en/docs/guide/data/indexes-and-relations).
 
 ## Hierarchy [#hierarchy]
@@ -372,14 +550,14 @@ Parent and child entities linked by the built-in `ChildOf` component. `world.Chi
 
 A component implementing `IGroup` (`[Group]` on its member) whose value splits tables once the type is `[GroupBy]`
 (or after `world.GroupBy<T>()`): the entities of one zone,
-map or match share tables, so a query of that group walks only its rows. Not to be confused with a
+map or match share tables, so a query of that group walks only its rows. Flecs's `group_by`. Not to be confused with a
 [system group](#system-group). See [Groups](/en/docs/guide/data/groups).
 
 ## Cleanup component [#cleanup-component]
 
 A component implementing `ICleanupComponent`. `Destroy` on its entity retires it instead of freeing it: the other components go and the
 `Retired` tag is added; the entity stays alive until a system releases the resource (a socket, a seat) and removes the component.
-Until then it is not moved, cloned or brought back by `SetAll`. See [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable#cleanup-components).
+Until then it is not moved, cloned or brought back by `SetAll`. Unity's cleanup components. See [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable#cleanup-components).
 
 ## Retired entity [#retired-entity]
 
@@ -391,7 +569,7 @@ then. See [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable#clean
 ## Disabled component [#disabled-component]
 
 A component hidden by `entity.Disable<T>()`: the value stays, but queries, `Has` and `Get` act as if the entity
-lacked it until `Enable<T>()`. The entity carries the `Disabled<T>` tag meanwhile, which queries can ask for. See
+lacked it until `Enable<T>()`. The entity carries the `Disabled<T>` tag meanwhile, which queries can ask for. Unity's enableable and disabled components are similar. See
 [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable#disable-a-component).
 
 ## Snapshot [#snapshot]
@@ -425,6 +603,50 @@ A collectible `AssemblyLoadContext`: .NET's way to load a plugin and unload it l
 removes the plugin's systems, components and singletons from a world, so the context can unload while the world
 keeps running. See [Migration and unloading](/en/docs/guide/saves/migration-and-unload).
 
+## C ABI and FFI [#c-abi]
+
+The C ABI is the binary rule of how C calls a function and lays out a struct, which nearly every language can follow. FFI
+(foreign function interface) is a language's way to call such a function: C#'s `[UnmanagedCallersOnly]` exports them,
+Rust's `extern "C"` declares them. See [interop](/en/docs/guide/production/interop).
+
+## Native AOT shared library [#native-aot-library]
+
+A .NET project published ahead of time to machine code as a `.so`, `.dll` or `.dylib` (`PublishAot`,
+`NativeLib=Shared`), loaded by a program in another language. See [interop](/en/docs/guide/production/interop#smallest-world).
+
+## Export [#export]
+
+A function the library offers to the host under a C name, such as `easyecs_world_update`. `[ExportComponent<T>]` and
+`[ExportQuery<...>]` choose what the generator exports. Not the [entry point](#entry-point) of a `[ForEach]` method. See
+[exports](/en/docs/guide/production/interop#exports).
+
+## Host and handle [#host-handle]
+
+The host is the program that loads the library. A handle is the opaque number it holds for a world (`uint64_t`): a
+destroyed world's handle is refused, not reused. See [interop](/en/docs/guide/production/interop).
+
+## Binding [#binding]
+
+The code that lets one language call the library as its own: the C header, and the Rust, Node and Go packages that the
+build writes. `_Static_assert` in the C header checks each struct's size and offsets when it compiles. See
+[what a build writes](/en/docs/guide/production/interop#what-a-build-writes).
+
+## Crate, npm package, Go module [#packages]
+
+The units each language publishes. A `-sys` crate only declares the C functions and links the library; the crate over it
+gives a safe API. `cgo` is Go's way to call C, `koffi` is the Node package the bindings use to call it, and `rpath` is a
+search path for the shared library written into a program. See [what a build writes](/en/docs/guide/production/interop#what-a-build-writes).
+
+## Host system and access mask [#host-system]
+
+A system written in the host's language: a callback the world calls on each update with the runs of a query, with the
+structure frozen. Its access mask says which columns the callback writes, so their rows are stamped. See
+[host systems](/en/docs/guide/production/interop#host-systems).
+
+## Trusted Publishing [#trusted-publishing]
+
+A way to publish a package from a CI workflow with a short-lived token the registry issues to that workflow, so no secret
+key is stored. NuGet, npm and crates.io support it.
 ## Related [#related]
 
 <Cards>

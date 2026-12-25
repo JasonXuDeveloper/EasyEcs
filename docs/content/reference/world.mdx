@@ -234,6 +234,8 @@ Copy `entities` (stale ids, repeats and retired entities are skipped) into `targ
 - `ArgumentException`: `target` is this world, `components` holds a singleton type, or `TTag` is a unique component.
 - `InvalidOperationException`: A copied entity has a unique key ([`IUniqueIndexed`](/en/docs/reference/iuniqueindexed)) an entity of `target` has: nothing is copied.
 
+**Complexity** ([API table](/en/docs/api)): O(entities × components of the set), a block copy per run of rows
+
 ### `Count` [#count]
 
 ```csharp
@@ -593,6 +595,8 @@ One overload per number of components, 1 to 9 (generated from one template); thi
 
 Run `job` on at most `maxRows` entities having all of `T1, T2` (and matching `filter`), the first in the order `Query` visits them, outside any pass: their ids are collected first (`CollectIds`), then the job runs on each in turn with copies of its components, so it may make any change, the calls a pass refuses included (`LoadEntities`, `SaveEntities`). An entity an earlier run destroyed, or changed so it no longer matches, is skipped; the components the job writes (`IForEachEntity.WriteMask`) are written back after it ran, to the row the entity moved to, unless it lost them. What `[ForEach(MaxRows = N)]` methods run as. Returns how many entities the job ran on. O(matching archetypes + the rows read until `maxRows` are collected); allocation-free once warm (up to 64 ids on the stack, more in an array the world keeps per nesting level). Owner thread only.
 
+**Complexity** ([API table](/en/docs/api)): O(M) + the rows read until `maxRows` are collected, then one `entity.Run` per row
+
 ### `ForEachEntity` [#foreachentity]
 
 ```csharp
@@ -670,6 +674,8 @@ public void ForEachMaskedParallel<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref 
 One overload per number of components, 1 to 9 (generated from one template); this is the text of the two-component one.
 
 [`World.ForEachMasked`](/en/docs/reference/world#foreachmasked) on several threads: the matching rows are cut into chunks (a multiple of 64 rows: about four per thread, at most [`World.MaxChunkSize`](/en/docs/reference/world#maxchunksize), until a call has measured the rows' cost, then chunks of about 25 µs for heavy rows and fewer for a short pass; cut by row count for a job that merges, whatever the threads and the cost, so its result does not depend on them; or `chunkSize` rounded up to 64: `[ForEach(Parallel = true, ChunkSize = n)]`) that the calling thread and up to [`WorldOptions.MaxDegreeOfParallelism`](/en/docs/reference/worldoptions#maxdegreeofparallelism) - 1 helper threads run at the same time, each with its own copy of `job` (state a job keeps in its fields is not merged back, unless the job merges: `Merges`, a `Reduce<T>`; its copies, one per chunk, the size of the job's fields, are then kept in an array reused by every call and combined in chunk order). The job must not change structure or write anything that another row's run reads (a singleton, another entity); nothing else may change the world during the call. Fewer than two chunks of rows, or a runner already busy, run on the calling thread. Allocation-free after the first call per job type.
+
+**Complexity** ([API table](/en/docs/api)): as `ForEachMasked`, divided over up to `MaxDegreeOfParallelism` threads
 
 ### `ForEachParallel` [#foreachparallel]
 
@@ -755,6 +761,8 @@ Runs `job` on each run of rows holding every component of `components`, a set ma
 **Exceptions**
 
 - `ArgumentException`: `components` holds no component, a singleton or a managed component, or `writes` holds what `components` does not.
+
+**Complexity** ([API table](/en/docs/api)): O(tables + runs), + O(rows / 64) for a table whose rows must be tested, plus one lookup of the set
 
 ### `GetEntity` [#getentity]
 
@@ -1100,6 +1108,7 @@ Runs `body`, a static lambda, for every element of `items`, the elements split i
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 
 ### `ParallelFor` [#parallelfor-2]
 
@@ -1117,6 +1126,7 @@ Run `job` over indexes 0 to `count` - 1 on several threads: the range is cut int
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 
 ### `ParallelFor` [#parallelfor-3]
 
@@ -1130,6 +1140,7 @@ public void ParallelFor<T, TJob>(ref DynamicBuffer<T> items, ref TJob job, int c
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 
 ### `ParallelFor` [#parallelfor-4]
 
@@ -1161,6 +1172,7 @@ Runs `body`, a static lambda, for every element of `items`, the elements split i
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 
 ### `Query` [#query]
 
@@ -1180,6 +1192,8 @@ One overload per number of components, 1 to 9 (generated from one template); thi
 
 Enumerate entities having all of `T1, T2` (and matching `filter`). Allocation-free.
 
+**Complexity** ([API table](/en/docs/api)): O(M + S)
+
 ### `Read` [#read]
 
 ```csharp
@@ -1197,6 +1211,8 @@ public ReadEnumerator<T1, T2, T3, T4, T5, T6, T7, T8, T9> Read<T1, T2, T3, T4, T
 One overload per number of components, 1 to 9 (generated from one template); this is the text of the two-component one.
 
 Enumerate entities having all of `T1, T2` (and matching `filter`) to read them: the items hand out `ref readonly` refs and stamp nothing, so a `[Changed<T>]` reader does not see a row as written because it was read ([`World.Query`](/en/docs/reference/world#query) stamps the rows of tracked components it visits). Allocation-free.
+
+**Complexity** ([API table](/en/docs/api)): O(M + S)
 
 ### `Relations` [#relations]
 

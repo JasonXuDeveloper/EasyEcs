@@ -41,6 +41,8 @@ public readonly int Sweep { get; }
 
 瓦片的 [[GaussSeidel]](/zh/docs/reference/gaussseidelattribute) 推进正在第几次扫描：第一次为 0，之后每次扫描加一（Jacobi 推进只扫描一次，为 0）。用于一次推进只做一次的事（第一次扫描时把地面的掩码读进 [`Scratch`](/zh/docs/reference/scratch)，格子的起点：[`Tile.ColdStart`](/zh/docs/reference/tile#coldstart)），以及交替方向的扫描（奇数次扫描从最后一行往回走到第一行：两次扫描就让场在两个方向上穿过瓦片，即距离场的快速扫描法）。按推进计数：用完 [`GaussSeidelAttribute.MaxSweeps`](/zh/docs/reference/gaussseidelattribute#maxsweeps) 的瓦片在下一次推进里从 0 开始。O(1)；方法不推进的瓦片（按值接收）抛出异常。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)、O(交换的层的格子数)
+
 ## 索引器 [#indexers]
 
 ### `this[]` [#indexer]
@@ -118,6 +120,8 @@ public readonly void ColdStart(TCell value = default);
 
 - `value`：瓦片格子的起点：`default`（没有气味、未到达），或求最小值时的远端值（`int.MaxValue`）。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)、O(交换的层的格子数)
+
 ### `ExchangeHalo` [#exchangehalo]
 
 ```csharp
@@ -173,3 +177,5 @@ public readonly Span<TCell> Write(TileRow<TTile> row);
 ```
 
 推进瓦片（`ref Tile` 参数）时，这一步中 `row` 的格子，共 Width 个：第二个缓冲的这一行，等每个瓦片都推进完就成为格子（Jacobi）；在 [[GaussSeidel]](/zh/docs/reference/gaussseidelattribute) 推进中，是纹理自己的这一行（交换过的层中的一行），后面的行和扫描会读它。写满这一行的每个格子：这一步没写的行之后为零。O(1)；按值接收的瓦片抛出异常。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)

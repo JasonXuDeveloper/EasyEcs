@@ -29,3 +29,5 @@ public ref T Value { get; }
 ```
 
 这个线程的值，按 `ref` 返回，是同一线程上一行留下的样子（第一次是 `default`）。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)：每块读一次线程静态字段

@@ -37,6 +37,8 @@ public TileColumns<TCell, TTile> Columns(int step);
 
 The columns of the row from 0, every `step` cells while under Width, walked with `foreach` (`foreach (var col in c.Columns(4))`, a vector of four floats per column): each a cursor at its column, whose loads take offsets from that column and whose `col.Store(vector, into)` writes the row the step writes at the column. The walk knows its first and last column, so a load at constant offsets is checked by the JIT alone, a store by one compare of the row's length, and the loads of one column share one address with each offset folded into the instruction: the loop a stencil would write by hand over its own texture. O(1) per column; throws when `step` is not 1 to Width.
 
+**Complexity** ([API table](/en/docs/api)): O(1): one load with 512-bit vectors, else two 256-bit loads; O(1) per column
+
 ### `Load128` [#load128]
 
 ```csharp
@@ -64,6 +66,8 @@ public Vector512<TLane> Load512<TLane>(int dx = 0, int dy = 0, int dz = 0);
 ```
 
 The 512 bits of cells from (dx, dy, dz) as lanes of `TLane`: a row of 16 floats in one load where `Vector512.IsHardwareAccelerated`, two 256-bit loads elsewhere. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1): one load with 512-bit vectors, else two 256-bit loads; O(1) per column
 
 ### `LoadVector` [#loadvector]
 

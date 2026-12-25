@@ -1,7 +1,7 @@
 <doc>
   <member name="T:EasyEcs.TileColumns`2.Cursor" source="955d358ddcd2">
     <summary>
-      遍历停在行中某一列：它周围的格子，一次一个或一个向量，偏移从这一列算起；还能把一个向量从这一列存进步进写的那一行。
+      遍历停在行中某一列：它周围的格子，一次一个或一个向量，偏移从这一列算起；还能把一个向量从这一列存进推进写的那一行。
       偏移以格子计：dx 从 −r 起，到从遍历的最后一列加载仍在行后最后一个 halo 格子（Width + r − 1）处或之前结束为止；
       dy 和 dz 从 −r 到 r（2D 瓦片 dy 为 0），r 是形状的 <see cref="P:EasyEcs.ITileShape.Halo" />。
       遍历的每一列都通过同一个检查，所以步长是常量时，常量偏移由 JIT 检查，其他偏移用一次比较。
@@ -27,7 +27,7 @@
   </member>
   <member name="M:EasyEcs.TileColumns`2.Cursor.Store``1(System.Runtime.Intrinsics.Vector128{``0},System.Span{`0})" source="f9c95bac199d">
     <summary>
-      把 <paramref name="value" /> 从这一列的格子起存进 <paramref name="into" />，即步进写的一行（<see cref="M:EasyEcs.Tile`2.Write(EasyEcs.TileRow{`1})" />）：
+      把 <paramref name="value" /> 从这一列的格子起存进 <paramref name="into" />，即推进写的一行（<see cref="M:EasyEcs.Tile`2.Write(EasyEcs.TileRow{`1})" />）：
       写的内容和 <c>value.CopyTo(into.Slice(col.X))</c> 一样。从遍历的最后一列起，这 128 位必须在行的最后一个格子处或之前结束（步长至少是它们的格子数）；
       步长是常量时由 JIT 单独检查，<paramref name="into" /> 是否有 Width 个格子用一次比较。O(1)。
     </summary>
