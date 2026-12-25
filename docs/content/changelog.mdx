@@ -72,7 +72,8 @@ major or minor version that needs code changes? The
 
 - Tiles: a method that computes one cell of a grid (`Cell<TCell, TTile>`) with its neighbors, across tile edges, as a
   vector loop. The generator keeps the second buffer, lets settled tiles sleep, and takes `[Tile]` for the usual tile
-  declaration. See [grids](/en/docs/guide/performance/grids).
+  declaration. A `Tile` method can walk a row's columns with `c.Columns(step)` and store with `col.Store`. See
+  [grids](/en/docs/guide/performance/grids).
 - `Ground<TTile>` and `ITileLayers` let a method read the ground under a tile and visit only the layers in use. See
   [the ground under a tile](/en/docs/guide/performance/grids#ground).
 - `tile.ColdStart(value)` settles a tile again from a value. `[GaussSeidel]` settles a field in place, tiles color by color. See

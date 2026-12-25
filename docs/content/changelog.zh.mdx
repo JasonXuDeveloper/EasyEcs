@@ -64,7 +64,7 @@ icon: RotateCcwClock
 **网格与邻居**
 
 - 图块（tile）：方法只算网格里的一个单元格（`Cell<TCell, TTile>`）和它的邻居，邻居可以跨图块边界，生成器写成向量循环。
-  第二份缓冲由生成器管理，稳定下来的图块可以休眠，常见的图块声明写一个 `[Tile]` 即可。见
+  第二份缓冲由生成器管理，稳定下来的图块可以休眠，常见的图块声明写一个 `[Tile]` 即可。`Tile` 方法可以用 `c.Columns(step)` 按列遍历一行，用 `col.Store` 写回。见
   [网格](/zh/docs/guide/performance/grids)。
 - `Ground<TTile>` 和 `ITileLayers` 让方法读取图块下方的地面，只访问用到的层。见
   [图块下方的地面](/zh/docs/guide/performance/grids#ground)。
