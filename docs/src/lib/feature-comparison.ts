@@ -136,6 +136,47 @@ const matchups: Matchup[] = [
     anchor: 'conditional-arithmetic',
   },
   {
+    bench: 'RandomAccessComparison',
+    label: {
+      en: 'Read and write a component of 10,000 of 100,000 entities through handles, in shuffled order',
+      zh: '按乱序通过句柄读写 10 万实体中 1 万个的一个组件',
+    },
+    short: { en: 'random access', zh: '随机访问' },
+    anchor: 'random-access',
+    why: {
+      en: 'An archetype library finds the entity’s table and row, then the column; DefaultEcs indexes one pool per component by entity id and does not check that the entity is alive.',
+      zh: '原型库要先找到实体的表和行，再找到列；DefaultEcs 每种组件一个池，直接按实体 id 索引，也不检查实体是否还活着。',
+    },
+  },
+  {
+    bench: 'FragmentationComparison',
+    params: { Archetypes: '16' },
+    label: {
+      en: 'Add to one component of 100,000 entities spread over 16 archetypes',
+      zh: '给分布在 16 个原型里的 10 万实体的一个组件做加法',
+    },
+    short: { en: 'iterating 16 archetypes', zh: '遍历 16 个原型' },
+    anchor: 'fragmentation',
+    why: {
+      en: 'DefaultEcs keeps every value of a component in one pool, so a vector loop written by hand over that pool starts once; an archetype library starts its loop once per table.',
+      zh: 'DefaultEcs 把一种组件的所有值放在一个池里，在池上手写的向量循环只启动一次；原型库的循环每张表启动一次。',
+    },
+  },
+  {
+    bench: 'FragmentationComparison',
+    params: { Archetypes: '256' },
+    label: {
+      en: 'Add to one component of 100,000 entities spread over 256 archetypes',
+      zh: '给分布在 256 个原型里的 10 万实体的一个组件做加法',
+    },
+    short: { en: 'iterating 256 archetypes', zh: '遍历 256 个原型' },
+    anchor: 'fragmentation',
+    why: {
+      en: 'DefaultEcs keeps every value of a component in one pool, so a vector loop written by hand over that pool starts once; an archetype library starts its loop once per table.',
+      zh: 'DefaultEcs 把一种组件的所有值放在一个池里，在池上手写的向量循环只启动一次；原型库的循环每张表启动一次。',
+    },
+  },
+  {
     bench: 'HierarchyComparison',
     label: {
       en: 'Create 1,000 parent-child squads, destroy them in cascade',

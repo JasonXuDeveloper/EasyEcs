@@ -479,7 +479,7 @@ int lifted = world.RemoveAll<Stunned>();                              // 解除�
 | 功能 | 测试 | 跑分 | 与其他库对比 |
 | --- | --- | --- | --- |
 | 完整的服务器 tick | `BattleServerTests` | `WorldSimulationBenchmark`、`MultiWorldBenchmark`、`BattleServerBenchmark` | [`EcsComparisonBenchmark`](/zh/docs/comparison#the-same-server-tick) |
-| `[ForEach]`、struct job、`Query` | `ForEachSystemTests`、`QueryTests`、`RunnerTests` | `MicroBenchmarks`、`RunnerBenchmark`、`CallSiteBenchmark` | [`OperationBenchmark`](/zh/docs/comparison#operations) |
+| `[ForEach]`、struct job、`Query` | `ForEachSystemTests`、`QueryTests`、`RunnerTests` | `MicroBenchmarks`、`RunnerBenchmark`、`CallSiteBenchmark` | [`OperationBenchmark`](/zh/docs/comparison#operations)、[`RandomAccessComparison`](/zh/docs/comparison#random-access)、[`FragmentationComparison`](/zh/docs/comparison#fragmentation) |
 | 结构变更、存在位 | `EntityTests`、`ComponentTests`、`PresenceTests` | `MicroBenchmarks`（`Churn`、`ToggleComponent`）、`SparseBenchmark`、`CountBenchmark` | [`StructuralChangeComparison`](/zh/docs/comparison#structural-changes) |
 | 批量变更和生成 | `BulkTests` | `BulkBenchmark`、`MicroBenchmarks.ChurnBatch` | [`BulkChangeComparison`](/zh/docs/comparison#bulk)、[`BulkSpawnComparison`](/zh/docs/comparison#bulk) |
 | 预制体和克隆 | `InstantiateTests` | `PrefabBenchmark` | [`OperationBenchmark`](/zh/docs/comparison#operations)（`Instantiate`） |

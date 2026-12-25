@@ -172,6 +172,41 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 - **普通遍历**两个或三个组件（`Iterate2`、`Iterate3`），各原型库走的都是紧凑数组。DefaultEcs 这里没有向量写法，也没有批量
   实体访问。
 
+## 通过句柄随机访问 [#random-access]
+
+`RandomAccessComparison`：100,000 个单位在同一张表里；每次操作按固定的乱序，通过保存的句柄命中其中 10,000 个，每次命中读写一个
+组件。EasyEcs 用生成的访问器（`target.Wounds`，等同于 `Get<T>()`），Friflo 用 `GetComponent<T>()`，Arch 用
+`World.Get<T>(entity)`，DefaultEcs 用 `World.GetComponents<T>()` 返回的组件池，它的文档把这种写法列为快速访问。
+
+<BenchChart bench="RandomAccessComparison" title="按乱序命中 100,000 个单位里的 10,000 个" />
+
+原型库要先找到实体所在的表和行，再找到该组件在表里的列。DefaultEcs 每种组件一个池，按实体 id 索引，访问时不经过表，这正是稀疏池
+擅长的地方。检查也不一样：对已销毁实体的句柄，EasyEcs 和 Friflo 会抛异常，Arch 和 DefaultEcs 的这两个调用不检查。要处理一类
+实体中的很多个时，用查询按行顺序遍历，不需要句柄。
+
+## 很多小表 [#fragmentation]
+
+`FragmentationComparison`：100,000 个单位，每个带 16 种或 256 种标签组合中的一种，平均分布，所以每个原型库都把它们放在同样数量的
+表里（setup 会数一遍）。一个系统给所有单位都有的一个组件做加法。EasyEcs 是一个只写一个单位的普通 `[ForEach]` 方法，生成器为它
+写出[向量循环](/zh/docs/guide/performance/vector-loops)。Friflo 和 Arch 在各自的 chunk span 上循环，DefaultEcs 在组件池的 span
+上循环；`Simd` 行是手写的向量循环，做同样的事。DefaultEcs 没有表，标签对它没有影响。
+
+<Tabs items={['16 张表', '256 张表']}>
+<Tab value="16 张表">
+
+<BenchChart bench="FragmentationComparison" param="Archetypes=16" title="给 16 张表里的 100,000 个单位的一个组件做加法" />
+
+</Tab>
+<Tab value="256 张表">
+
+<BenchChart bench="FragmentationComparison" param="Archetypes=256" title="给 256 张表里的 100,000 个单位的一个组件做加法" />
+
+</Tab>
+</Tabs>
+
+每张表都给一次遍历带来一笔固定开销：找到列，开始和结束循环。256 张表、每张几百行时，这笔开销在向量循环旁边最明显，因为那里
+每行本身很便宜。
+
 ## 变更追踪 [#change-tracking]
 
 `ChangeTrackingComparison`：100,000 个实体，每个 tick 有 10 个（安静的 tick）或 1,000 个拿到新的血量，一个系统把变了的
