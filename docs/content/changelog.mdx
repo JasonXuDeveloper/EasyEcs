@@ -14,339 +14,203 @@ major or minor version that needs code changes? The
 
 ### New [#v4-8-0-new]
 
-- An agent skill: `npx skills add JasonXuDeveloper/EasyEcs` installs the EasyEcs rules for Claude Code, Cursor, Codex,
-  GitHub Copilot and the other agents that read Agent Skills; it replaces the rules file, whose URL now serves the
-  skill's text ([AI assistants](/en/docs/ai#agent-skill)).
-- Systems are `[EcsSystem]` ref structs of static methods: `[ForEach]` methods, and `OnCreate`, `OnUpdate` and
-  `OnDestroy` hooks that take the `World`, the `SystemHandle`, both or neither. The world keeps each system's
-  bookkeeping and hands out a `SystemHandle` (`Enabled`, `Error`, `RunCount`, `LastRunTick`, `Stats`, `Name`, `Type`)
-  from `AddSystem<T>()`, `System<T>()`, `TryGetSystem<T>(out …)` and `world.Systems`; `HasSystem<T>()` is new. The
-  generated code of an assembly's systems is one switch, run in one call per stretch of the schedule, with no
-  virtual call and no object per system. See [systems](/en/docs/guide/basics/systems) and the
+**Systems and methods**
+
+- Systems are `[EcsSystem]` ref structs of static methods: `[ForEach]` methods and `OnCreate`, `OnUpdate` and
+  `OnDestroy` hooks. The world keeps each system's bookkeeping and hands out a `SystemHandle`, so a system costs no
+  object and no virtual call. See [systems](/en/docs/guide/basics/systems) and the
   [decision](/en/docs/decisions#d102-systems-are-ref-structs).
-- Analyzer rules for systems: [EECS074](/en/docs/guide/help/analyzer#eecs074) (`[EcsSystem]` on a type that is no ref
-  struct, with a code fix), [EECS075](/en/docs/guide/help/analyzer#eecs075) (an instance member, with a code fix),
-  [EECS076](/en/docs/guide/help/analyzer#eecs076) (a hook no signature fits) and
-  [EECS077](/en/docs/guide/help/analyzer#eecs077) (a type that is no system given to `AddSystem<T>` and the other system
-  APIs). A code fix on CS0246 rewrites a 4.7 class system as an `[EcsSystem]` ref struct
-  ([analyzer](/en/docs/guide/help/analyzer#migration-fix)).
-- The IDE no longer reports `[ForEach]`, `[EntityMethod]` and hook methods as unused: a suppressor in the package hides
-  IDE0051 and IDE0052 on them, and the attributes carry JetBrains `[MeansImplicitUse]` for Rider and ReSharper. See
+- A generic system closed in another assembly (`AddSystem<Regen<Health>>()`) is registered by the assembly that names
+  it, so it runs under Native AOT. See [generic systems](/en/docs/guide/basics/systems#generic-systems).
+- `[UpdateInterval(n, Phase = p)]` declares how often a system runs, and `world.UpdateCount<TGroup>()` says how often a
+  group was updated. See [cadence](/en/docs/guide/basics/systems#update-interval).
+- `[ForEach(MaxRows = N)]` runs at most `N` rows per update, each free to change structure;
+  `world.ForEachCollected` is the same outside a system. See [budgets](/en/docs/guide/basics/systems#max-rows).
+- `[ForEach, Consume]` destroys the rows a pass visited when it ends, for events and commands handled once. See
+  [`[Consume]`](/en/docs/guide/basics/systems#consume).
+- `[EntityMethod]` is a method for one entity, called where you need it (`Requests.TakeHit(unit, damage)`); `entity.Run`
+  also takes a tick for change filters. See [one entity](/en/docs/guide/basics/systems#entity-method).
+- `[View]` groups components of one entity with the methods that use them, taken as one parameter, and keeps the vector
+  loop. See [views](/en/docs/guide/basics/systems#views).
+- Lambda passes, `world.ForEach(static (ref Position p, in Velocity v) => ...)`: a short pass written where it runs,
+  compiled into the same job as a `[ForEach]` method. See [lambda passes](/en/docs/guide/basics/queries#lambda-passes).
+- Consecutive methods over the same rows run as one walk, with the same results; `FusionMode` controls it. See
+  [pass fusion](/en/docs/guide/basics/systems#fusion).
+
+**Parameters of a `[ForEach]` method**
+
+- `ReadOnlyMaybe<T>`: a component the entity may lack and the method only reads. See
+  [read only](/en/docs/guide/basics/systems#read-only-maybe).
+- `Reduce<T>`: a total over the rows, correct on any number of threads, with `[Sum]`, `[Product]`, `[Min]`, `[Max]`,
+  `[All]` and `[Any]` on the fields in place of a hand-written `Combine`. `[Accumulate]` keeps a total growing across
+  updates, and `[MinBy]` / `[MaxBy]` keep the row with the lowest or highest key. See
+  [totals](/en/docs/guide/basics/singletons#totals).
+- `Emit<T>`: records a pass produces, in row order on any number of threads; a `[Drain]` method runs once on each. See
+  [records](/en/docs/guide/basics/singletons#records).
+- `Lookup<T>`: read `T` of any entity, or find entities by key, as they were before the pass, in parallel methods too.
+  See [lookups](/en/docs/guide/basics/queries#lookups).
+- `Scratch<T>`: working memory per method and thread. See [threading](/en/docs/guide/performance/threading).
+- `EntityRandom`: deterministic random numbers per entity, tick and stream, the same on any number of threads. See
+  [random numbers](/en/docs/decisions#d79-entity-random).
+- A parallel method, `ForEachParallel` and `ParallelFor` size their chunks from the measured cost of the rows.
+  `ChunkSize` overrides it. See [chunk size](/en/docs/guide/performance/threading#chunk-rows).
+
+**Vector loops**
+
+- A `[ForEach]` method written for one row runs as a SIMD loop, as Burst does for a job: numeric components of one or
+  several fields, `Vector2` / `Vector3` / `Vector4`, `byte` to `double` lanes, `if`, `?:`, `switch` and `return`,
+  optional components, calls to your own helpers, inline arrays, reductions, emitted records and structural changes
+  under a condition. The results are the same bit for bit (unless you choose `FloatMode.Fast`), and there is nothing to
+  change in code. See [vector loops](/en/docs/guide/performance/vector-loops).
+- Loops over spans and buffers inside a method get vector loops too. See
+  [vector loops](/en/docs/guide/performance/vector-loops#what-a-method-may-use).
+- `SimdMode.Require` makes a method that lost its vector loop a build error, EECS055 says why a method has none, and
+  `SystemInfo.Loops` (in `world.DescribeSchedule()`) names the loop each method got. See
+  [check the loop](/en/docs/guide/performance/vector-loops#check-the-loop).
+
+**Grids and neighbors**
+
+- Tiles: a method that computes one cell of a grid (`Cell<TCell, TTile>`) with its neighbors, across tile edges, as a
+  vector loop. The generator keeps the second buffer, lets settled tiles sleep, and takes `[Tile]` for the usual tile
+  declaration. See [grids](/en/docs/guide/performance/grids).
+- `Ground<TTile>` and `ITileLayers` let a method read the ground under a tile and visit only the layers in use. See
+  [the ground under a tile](/en/docs/guide/performance/grids#ground).
+- `tile.ColdStart(value)` settles a tile again from a value. `[GaussSeidel]` settles a field in place, tiles color by color. See
+  [settling steps](/en/docs/guide/performance/settling-steps).
+- Pair methods: write what one entity does with one `[Neighbor]` within a distance, and the world finds the neighbors.
+  `[OrderBy]` keeps a table's rows in the order of a key, and `world.SortRows<T>()` and `world.Clusters<T>()` give you
+  the same structure by hand. See [pairs](/en/docs/guide/performance/pairs).
+
+**Declarations on a type**
+
+- `[LookupKey]` / `[UniqueKey]` declare an index key, `[Group]` a group, `[GroupBy]` what every world groups by,
+  `[WhenTargetDestroyed]` what happens to links, and `[NotSaved]` what no save holds. A unique key that maps to a small
+  range of slots (grid cells, ids) is read with one array access (`IDirectMapped<TKey>`, or
+  `[UniqueKey(SlotsPerAxis = n)]`). See [indexes](/en/docs/guide/data/indexes-and-relations) and
+  [saves](/en/docs/guide/saves/saves#not-saved).
+- `[Prefab]` declares a prefab as the components it starts with, and `prefab.SetAbsent<T>()` prepares a column for a
+  component added later. See [prefabs](/en/docs/guide/basics/prefabs#declarations).
+- `[WithAny<T1, T2, ...>]` and `QueryFilter.WithAny<...>()` take 2 to 9 types.
+
+**Queries and entities**
+
+- `world.CollectIds` writes the ids of the first matches into a span; `world.ForEachRuns` walks components chosen at
+  run time; `world.ForEachMasked`, `ForEachBatchParallel` and `ForEachMaskedParallel` hand a job whole runs of rows.
+  See [queries](/en/docs/guide/basics/queries#collect-ids).
+- `world.ParallelFor` runs a job, or a lambda, over a range or a list on the world's threads. See
+  [data that is not rows](/en/docs/guide/performance/threading#parallel-for).
+- `entity.GetOrAdd(value)` and `world.GetOrAddSingleton(value)` add a component or singleton with a value when it is
+  missing. Bulk creation that hands out no handles: `world.Instantiate(prefab, count)` and
+  `world.CreateEntities(count, a, b)`. See [entities and components](/en/docs/guide/basics/entities-and-components)
+  and [prefabs](/en/docs/guide/basics/prefabs#instantiate-a-wave).
+
+**Buffers, saves and memory**
+
+- `DynamicBuffer<T>`: `SetCount(n)` writes a whole buffer in place, `MaxPooledLength` and `FillPool` size the pool, and
+  enum elements get the generated members. `world.ReserveBuffers` reserves a wave's lists. See
+  [dynamic buffers](/en/docs/guide/data/dynamic-buffers#pool).
+- `world.CopyEntities<TTag>` copies entities into another world, and `world.SaveEntitiesWithout` saves them without a
+  set of components. See [migration and unloading](/en/docs/guide/saves/migration-and-unload).
+
+**Other languages**
+
+- `EasyEcs.Native`, a new package: publish a world as a C shared library and drive it from C, Rust, Go or Node. The
+  build writes the header and bindings, and host systems written in the other language run inside the schedule. The
+  Rust, npm and Go packages the bindings depend on are released with the same version. See
+  [interop](/en/docs/guide/production/interop).
+
+**Analyzer and tools**
+
+- New analyzer rules. Those that report code you may already have are listed in the
+  [migration guide](/en/docs/migration#v4-8-analyzer).
+
+| New rules | What they report |
+| --- | --- |
+| [EECS074](/en/docs/guide/help/analyzer#eecs074)-[EECS077](/en/docs/guide/help/analyzer#eecs077), [EECS083](/en/docs/guide/help/analyzer#eecs083), [EECS090](/en/docs/guide/help/analyzer#eecs090) | A system, hook or cadence that is wrong or never runs |
+| [EECS053](/en/docs/guide/help/analyzer#eecs053), [EECS054](/en/docs/guide/help/analyzer#eecs054), [EECS057](/en/docs/guide/help/analyzer#eecs057)-[EECS061](/en/docs/guide/help/analyzer#eecs061), [EECS070](/en/docs/guide/help/analyzer#eecs070), [EECS071](/en/docs/guide/help/analyzer#eecs071), [EECS088](/en/docs/guide/help/analyzer#eecs088) | Stamps, races, lost totals and results no run repeats |
+| [EECS081](/en/docs/guide/help/analyzer#eecs081), [EECS085](/en/docs/guide/help/analyzer#eecs085), [EECS092](/en/docs/guide/help/analyzer#eecs092), [EECS108](/en/docs/guide/help/analyzer#eecs108), [EECS109](/en/docs/guide/help/analyzer#eecs109), [EECS118](/en/docs/guide/help/analyzer#eecs118), [EECS122](/en/docs/guide/help/analyzer#eecs122), [EECS128](/en/docs/guide/help/analyzer#eecs128)-[EECS133](/en/docs/guide/help/analyzer#eecs133) | Methods, records and handles used in a way that fails or loses data |
+| [EECS080](/en/docs/guide/help/analyzer#eecs080), [EECS084](/en/docs/guide/help/analyzer#eecs084), [EECS086](/en/docs/guide/help/analyzer#eecs086), [EECS087](/en/docs/guide/help/analyzer#eecs087), [EECS089](/en/docs/guide/help/analyzer#eecs089), [EECS103](/en/docs/guide/help/analyzer#eecs103), [EECS107](/en/docs/guide/help/analyzer#eecs107), [EECS116](/en/docs/guide/help/analyzer#eecs116), [EECS117](/en/docs/guide/help/analyzer#eecs117), [EECS119](/en/docs/guide/help/analyzer#eecs119) | Code written by hand that a parameter, attribute or method form does for you |
+| [EECS055](/en/docs/guide/help/analyzer#eecs055), [EECS056](/en/docs/guide/help/analyzer#eecs056), [EECS091](/en/docs/guide/help/analyzer#eecs091), [EECS093](/en/docs/guide/help/analyzer#eecs093), [EECS094](/en/docs/guide/help/analyzer#eecs094), [EECS120](/en/docs/guide/help/analyzer#eecs120) | Why a loop is slower than it could be |
+| [EECS062](/en/docs/guide/help/analyzer#eecs062)-[EECS069](/en/docs/guide/help/analyzer#eecs069), [EECS124](/en/docs/guide/help/analyzer#eecs124)-[EECS127](/en/docs/guide/help/analyzer#eecs127) | Declaration attributes used wrongly, or code they would write |
+| [EECS095](/en/docs/guide/help/analyzer#eecs095)-[EECS102](/en/docs/guide/help/analyzer#eecs102) | Lambda passes, views and prefab declarations |
+| [EECS072](/en/docs/guide/help/analyzer#eecs072), [EECS073](/en/docs/guide/help/analyzer#eecs073), [EECS104](/en/docs/guide/help/analyzer#eecs104)-[EECS106](/en/docs/guide/help/analyzer#eecs106), [EECS115](/en/docs/guide/help/analyzer#eecs115), [EECS121](/en/docs/guide/help/analyzer#eecs121), [EECS123](/en/docs/guide/help/analyzer#eecs123) | Tiles, pair methods and ordered tables |
+| [EECS134](/en/docs/guide/help/analyzer#eecs134)-[EECS138](/en/docs/guide/help/analyzer#eecs138) | Native exports |
+
+- Code fixes migrate 4.7 class systems, single-type `WithAny<T>` and `World.ParallelChunkRows`, and apply many of the
+  rules above; EECS024 and EECS035 have new ones too. See [analyzer](/en/docs/guide/help/analyzer#migration-fix).
+- The IDE no longer reports `[ForEach]`, `[EntityMethod]` and hook methods as unused. See
   [unused-member warnings](/en/docs/guide/help/analyzer#never-used).
-- A generic system closed in another assembly (`AddSystem<Regen<Health>>()` in the game, `Regen<T>` in a library) is
-  registered by the assembly that names it, so it runs under Native AOT without code made at run time. See
-  [systems](/en/docs/guide/basics/systems#generic-systems) and the
-  [decision](/en/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names).
-- A `DynamicBuffer` of an enum (`DynamicBuffer<Block>`) gets the same generated members as one of a struct:
-  `chunk.Block`, `HasBlock`, `WriteBlock()`, `GetOrAddBlock()`, `RemoveBlock()` and the prefab's `SetBlock(…)`. See
-  [dynamic buffers](/en/docs/guide/data/dynamic-buffers).
-- `DynamicBuffer<T>.MaxPooledLength` sets, per element type, the longest list a destroyed or removed buffer gives back
-  to the pool (4 KB of elements by default). Raise it for large buffers that come and go, such as the blocks
-  of chunks loaded and unloaded around players, and each new buffer reuses a dead one's list instead of allocating. See
-  [dynamic buffers](/en/docs/guide/data/dynamic-buffers#pool).
-- Analyzer rule [EECS053](/en/docs/guide/help/analyzer#eecs053) (warning, with a code fix): a `[ForEach]` method that takes
-  a tracked component (`ITracked`, `DynamicBuffer<T>`) by `ref` and leaves it unwritten on some path (an early
-  `return`, a write inside an `if`) stamps every row it visits, so `[Changed<T>]` systems see rows it never changed.
-  The fix takes it as a `Mut<T>` (writes `x.Write()`, reads `x.Value`), which stamps only the rows written.
-- `buffer.SetCount(n)` sets the number of elements of a `DynamicBuffer<T>`, the added ones `default`, and returns the
-  span to write, so a whole buffer is written in place instead of filled on the stack and copied in with `AddRange`.
-  See [dynamic buffers](/en/docs/guide/data/dynamic-buffers#set-count).
-- `ReadOnlyMaybe<T>`, a `[ForEach]` parameter of a component the entity may lack that the method only reads: `Value` is
-  `ref readonly`, a tracked component is never stamped, and an indexed component may be taken (EECS015 accepts it, a
-  `Maybe<T>` of one is still an error). A `Maybe<T>` converts to it. See
-  [systems](/en/docs/guide/basics/systems#read-only-maybe).
-- `world.SaveEntitiesWithout(output, ids, set)` saves a group of entities with every component but those of a
-  `ComponentSet`: the data they compute again after a load stays out of the save. See
-  [migration and unloading](/en/docs/guide/saves/migration-and-unload#save-entities-without).
-- `DynamicBuffer<T>.FillPool(lists)` fills the buffer pool of `T` with that many empty lists of
-  `MaxPooledLength` elements at start-up, so the buffers of the entities a world grows to (chunks around players) take a
-  list instead of allocating one while the server runs. See
-  [dynamic buffers](/en/docs/guide/data/dynamic-buffers#pool).
-
-- A `[ForEach]` method written for one row runs as a SIMD loop when its components hold 1 to 4 numbers of one type
-  (`float`, `double`, `int`, `uint`, `long`, `ulong`): the generator writes a `Vector<T>` loop from the method's body,
-  as Burst does for a job, with masks for `if`, `?:` and `return`. A component of several fields (`Position { X, Y, Z
-  }`) is split into one vector per field by deinterleaving loads and interleaving stores (AVX2 at 256 bits, permutes
-  at 512; without them the rows run one at a time). The results are the same bit for bit, and a method that does not
-  qualify runs row by row as before; nothing to change in code. See
-  [vector loops](/en/docs/guide/performance/vector-loops) and the
-  [decision](/en/docs/decisions#d68-vector-loops-without-opting-in).
-- Analyzer rule [EECS055](/en/docs/guide/help/analyzer#eecs055) (suggestion) names why a `[ForEach]` method over numbers
-  got no vector loop ("component Body has 5 fields", "lane types float and double differ in size"), as Burst's inspector does.
-  `[ForEach(SimdMode = SimdMode.Require)]` makes that an error ([EECS056](/en/docs/guide/help/analyzer#eecs056)), so a hot
-  loop cannot lose its vectors unnoticed; `SimdMode.Off` keeps a method scalar without the message. See
-  [vector loops](/en/docs/guide/performance/vector-loops).
-- Vector loops take more methods ([decision](/en/docs/decisions#d90-vector-loops-reach)): parallel `[ForEach]`
-  methods (each chunk's runs); `Maybe<T>` parameters (a lane mask of the rows that have `T`); components of `byte`,
-  `sbyte`, `short` and `ushort` (64 or 32 rows per vector, each operation proven to give the method's bits, the
-  saturating idioms `(byte)Math.Min(a + b, 255)` and `(byte)Math.Max(a - b, 0)` as one instruction); fields of
-  `Vector2` / `Vector3` / `Vector4` (System.Numerics and Godot), whole components assigned with `new T(...)` or `with`,
-  and the vectors' operators; a call under a condition (the vectors where a lane takes it run the method); and on
-  AVX-512, 4-byte fields of components of up to 16 words where the permutes that gather them pay. Under
-  `FloatMode.Fast`, `Sin`, `Cos`, `Exp`, `Log`, `Log2` and `Hypot` take .NET's vector approximations; `FloatMode.Exact`
-  (the default) keeps every result the method's, the same on every machine. A method that changes structure may use
-  `Math.Clamp` with bounds that are the same for every row (constants, singletons), tested once before the loop. Totals
-  vectorize in positional records and types with primary constructors too, whether the method adds to a property or
-  assigns `new Census(...)`.
-- `SystemInfo.Loops` (in `world.DescribeSchedule()`) names the loop each `[ForEach]` method of a system got, or why it
-  runs one row at a time; `tools/perf/jitdisasm.sh` prints a loop's machine code. EECS055 ends a reason about a component too
-  wide or too mixed with the fields the method uses, to split into a component of their own.
-- `Reduce<T>`, a `[ForEach]` parameter taken by `ref` for a total over the rows (OpenMP's `reduction`), as in
-  `static void Count(in Health h, ref Reduce<Census> census) => census.Value.Alive++;`: `T` is a singleton that
-  implements `IReduction<T>` (`Identity`, `Combine`). Each chunk of a parallel pass, or the pass on one thread, adds
-  into its own partial result, with no lock or atomic per row; the partial results are combined in chunk order and
-  replace `T`. Integer results are exact; a float result is the same on any thread count for a fixed `ChunkRows`.
-  Analyzer rule [EECS057](/en/docs/guide/help/analyzer#eecs057) rejects a second write of `T` in the same pass. See
-  [reductions](/en/docs/guide/performance/threading#reductions) and the [decision](/en/docs/decisions#d69-reductions).
-- `Scratch<T>`, a `[ForEach]` parameter: the method's working memory on the running thread (OpenMP's
-  `threadprivate`), one `T` per method and thread, never reset, so a list a row fills is allocated once per thread
-  (`scratch.Value ??= new()`). Analyzer rule [EECS058](/en/docs/guide/help/analyzer#eecs058) rejects storing what it
-  holds into a component or a singleton. See [scratch](/en/docs/guide/performance/threading#scratch) and the
-  [decision](/en/docs/decisions#d74-scratch).
-- `Lookup<T>`, a `[ForEach]` parameter that reads component `T` of any entity as it was before the pass
-  (`lookup[id]`, `Read`, `Has`; `TryFind`, `Find`, `Count` by key for an indexed `T`), in parallel methods too. The
-  system is a reader of `T`; rule [EECS059](/en/docs/guide/help/analyzer#eecs059) rejects a method that also writes `T`.
-  See [lookups](/en/docs/guide/basics/queries#lookups) and the [decision](/en/docs/decisions#d75-lookup).
-- `Tile<TCell, TTile>`, a `[ForEach]` parameter over a grid cut into tiles: `TTile` implements `ITile<TKey>` (its
-  shape, its key, the key beside it across a face) and the entity holds a `DynamicBuffer<TCell>`. The generator finds
-  the neighbors, declares the reads and keeps the method parallel; `Pad` copies the tile with its neighbors' edges
-  into a texture of the thread, `Rows` walks the rows a stencil can change and `At(row).Load128` samples the cells
-  around. The shape sets the halo's width (`Halo`, the ghost width of MPI), which neighbors it reads
-  (`Neighborhood`: faces, edges, corners, for 9- and 27-point stencils) and what it holds where there is none
-  (`Boundary`: fill, clamp, mirror), and `ChangedEdges` / `Facing` let quiet tiles sleep and wake the ones beside the edges that changed. Rule
-  [EECS059](/en/docs/guide/help/analyzer#eecs059) also rejects a tile beside a write of its cell buffer,
-  [EECS072](/en/docs/guide/help/analyzer#eecs072) a shape whose halo is wider than the tile and
-  [EECS073](/en/docs/guide/help/analyzer#eecs073) two tiles of the same cells in one method. See
-  [shade a grid](/en/docs/guide/performance/grids) and the [decision](/en/docs/decisions#d77-tiles).
-- `world.ForEachBatchParallel<T1..Tn, TJob>(ref job, filter, chunkRows)`: an `IForEachBatch` job over the runs of
-  rows of each chunk, on several threads. See
-  [queries](/en/docs/guide/basics/queries#on-several-threads-foreachparallel-and-foreachentityparallel).
-- `Emit<T>`, a `[ForEach]` parameter taken by value for records a pass produces (hits for a later system to apply,
-  the packets of an area of interest): `hits.Add(new Hit(target, power))` appends to the chunk's own list, with no lock
-  and no atomic, and the lists are appended to singleton `Emitted<T>` in chunk order when the pass ends, so the
-  records come out in row order on any number of threads. Passes append; the system that applies the records clears
-  them. Rule [EECS070](/en/docs/guide/help/analyzer#eecs070) rejects a method that also reads `Emitted<T>` or emits one
-  type twice. See the [decision](/en/docs/decisions#d78-emit).
-- `EntityRandom`, deterministic random numbers for `[ForEach]` methods, parallel ones included: a singleton holding a
-  seed and a tick, and pure functions of (seed, entity, tick, stream): `Bits`, `Float`, `Range` (int and float) and
-  `Chance`. Rule [EECS071](/en/docs/guide/help/analyzer#eecs071) (warning, with a code fix to `EntityRandom`) reports
-  `Random.Shared` and `new Random()` in a `[ForEach]` method. See the
-  [decision](/en/docs/decisions#d79-entity-random).
-- `world.ParallelFor(count, ref job)` runs an `IForRange` job over a range of indexes, and
-  `world.ParallelFor(ref buffer, ref job)` an `IForSpan<T>` job over the elements of a list (an `Emitted<T>`'s
-  records), on the world's runner with its chunks; EECS060 and EECS061 cover their jobs. See the
-  [decision](/en/docs/decisions#d80-parallel-for).
-- Analyzer rule [EECS060](/en/docs/guide/help/analyzer#eecs060) (warning): a parallel `[ForEach]` method or the `Execute`
-  of a job run by `ForEachParallel`, `ForEachEntityParallel` or `ForEachBatchParallel` writes memory every thread
-  shares (a static field, an object a context parameter or a job's field refers to): the writes race. Rule
-  [EECS061](/en/docs/guide/help/analyzer#eecs061) (warning, with a code fix): a parallel job's field read after the call,
-  which ran a copy per chunk and merged nothing back (a job that implements `Merges` itself is left out); the fix runs
-  the job on one thread (`ForEach`, `ForEachEntity`, `ForEachBatch`).
-- `IDirectIndexed<TKey>`: a unique component whose keys map onto a bounded range of slots (grid cells, chunks around
-  the players, small ids) declares `static int Slots` and `static int SlotOf(TKey key)`; its index keeps a slot array
-  beside the hash, so `Get`, `TryGet` and the uniqueness check of a write read one array entry. Keys out of range or
-  in a taken slot are found through the hash, which still serves `Find`, `Count` and the ordered walks. See
-  [direct-mapped keys](/en/docs/guide/data/indexes-and-relations#direct-index) and the
-  [decision](/en/docs/decisions#d71-direct-index).
-- `world.CollectIds<T1..Tn>(span, filter)` writes the ids of the matching entities into a span, in query order, until
-  it is full, and returns how many: a bounded batch (the first requests of a tick) for `DestroyEntities`,
-  `SaveEntities` or a loop that changes structure. Allocation-free. See
-  [queries](/en/docs/guide/basics/queries#collect-ids).
-- `world.UpdateCount<TGroup>()`: the number of `Update<TGroup>()` calls so far, the count the group's
-  `UpdateInterval`s are taken from. See [systems](/en/docs/guide/basics/systems#system-groups).
-- Code fixes for [EECS027](/en/docs/guide/help/analyzer#eecs027) (takes the looked-up component or singleton as a
-  parameter) and [EECS054](/en/docs/guide/help/analyzer#eecs054) (removes `ChunkRows`).
-- Analyzer rule [EECS067](/en/docs/guide/help/analyzer#eecs067) also suggests `[Group]` for a hand-written `IGroup.Group`
-  that returns an `int` member (or an enum of `int` cast to `int`), and its code fix declares it on that member.
-- `[ForEach(Parallel = true, ChunkRows = n)]` sets the rows a thread of a parallel method takes at a time (rounded up
-  to 64; `chunkRows:` on `world.ForEachParallel` and the other parallel calls). By default a chunk holds at least
-  1,024 rows, 4,096 when the method writes a tracked component, so a few hundred heavy rows ran on one thread; now they
-  spread over all of them, also when they write tracked components. Analyzer rule
-  [EECS054](/en/docs/guide/help/analyzer#eecs054) rejects a negative count and `ChunkRows` without `Parallel`. See
-  [threading](/en/docs/guide/performance/threading#chunk-rows) and the [decision](/en/docs/decisions#d67-chunk-rows).
-
-- `[EntityMethod]` on a static method runs it on one entity: the generator writes the job `entity.Run` runs (its `ref`
-  parameters the `WriteMask`, its filter attributes the filter) and an entry point named like the method that takes
-  the entity and the method's other values and returns whether it ran (`Requests.TakeHit(unit, damage)`). Analyzer rule
-  [EECS080](/en/docs/guide/help/analyzer#eecs080) (suggestion, with a code fix) finds a hand-written one-entity job and
-  converts it with its calls; [EECS081](/en/docs/guide/help/analyzer#eecs081) rejects a method that cannot run on one
-  entity. See [queries](/en/docs/guide/basics/queries#run-on-one-entity).
-- `entity.Run<T1..Tn, TJob>(ref job, in filter, since)` runs a job with `since` as the filter's tick: the test of
-  `filter.Since(since)` without a copy of the filter, so a `static readonly` filter serves every call. The entry point
-  of an `[EntityMethod, Changed<T>]` method passes its filter this way. See the [API](/en/docs/api#queries).
-- `[ForEach, Consume]` destroys exactly the rows a pass visited when it ends, for event and command entities handled
-  once: in bulk (a `DestroyAll` of the method's filter) after a method without structural changes, row by row after
-  one that may make them. Analyzer rule [EECS084](/en/docs/guide/help/analyzer#eecs084) (suggestion, with a code fix)
-  finds a method that ends with `entity.Destroy()`; [EECS085](/en/docs/guide/help/analyzer#eecs085) rejects `[Consume]`
-  without `[ForEach]` or with `Slices`. See [systems](/en/docs/guide/basics/systems#consume).
-- `[UpdateInterval(n, Phase = p)]` declares a system's cadence; the generator writes it into the system's
-  code ([EECS083](/en/docs/guide/help/analyzer#eecs083) rejects an interval below 1 or a phase outside 0 to n - 1).
-  See [systems](/en/docs/guide/basics/systems#update-interval).
-- Analyzer rules that point a `[ForEach]` method to the parameter that does its work per chunk:
-  [EECS086](/en/docs/guide/help/analyzer#eecs086) (suggestion), a singleton that a system resets each update and the method
-  accumulates by `ref`, to `ref Reduce<T>` and the `[Sum]` / `[Min]` / ... attributes it needs;
-  [EECS087](/en/docs/guide/help/analyzer#eecs087) (warning), a `World` parameter used only to read other entities, to
-  `Lookup<T>`; [EECS089](/en/docs/guide/help/analyzer#eecs089) (suggestion), records added to a singleton's list, to
-  `Emit<T>`. [EECS088](/en/docs/guide/help/analyzer#eecs088) (warning, with a code fix) reports two `EntityRandom` draws of
-  one stream for the same entity, or a draw in a loop that does not vary its stream. See the
-  [decision](/en/docs/decisions#d97-hand-written-parameters).
-
-- Declaration attributes: what a component or singleton is, written once on its type, and the generator writes the
-  rest ([decision](/en/docs/decisions#d101-declaration-attributes)). `[Sum]`, `[Product]`, `[Min]`, `[Max]`, `[All]` and
-  `[Any]` on the fields of a partial struct declare a reduction: the generator writes its `Identity` and `Combine`
-  (see [reductions](/en/docs/guide/performance/threading#reductions)). A reduction of `[Sum]`, `[Min]` and `[Max]` fields gets a
-  vector loop under the same rules as a hand-written `Combine` (a float sum needs `FloatMode.Fast`); a `[Product]`,
-  `[All]` or `[Any]` field keeps the method row by row, and [EECS055](/en/docs/guide/help/analyzer#eecs055) names it (see
-  [vector loops](/en/docs/guide/performance/vector-loops)). `[IndexKey]` or `[UniqueKey]` on a member (or `[IndexKey]` on
-  the type, for the value itself) and `[Group]` on an `int` or enum member declare an index key or a group, as an
-  explicit `Key` or `Group` that `ToString()` does not print:
-  `public partial record struct Account([UniqueKey] int Id) : IComponent;` (see
-  [indexes](/en/docs/guide/data/indexes-and-relations) and [groups](/en/docs/guide/data/groups)). `[GroupBy]`,
-  `[WhenTargetDestroyed(policy)]` and `[NotSaved]` declare a world's setup on the type, and every world applies it
-  from its first table holding the type: its grouping, what destroying a target does to the links to it, and a
-  component or singleton that no save holds (runtime state that needs no Nino formatter). A world's own `GroupBy` or
-  `WhenTargetDestroyed` call still wins.
-- Analyzer rules for the declarations: [EECS062](/en/docs/guide/help/analyzer#eecs062) (a type, or a type around it, that
-  is not partial; with a code fix), [EECS063](/en/docs/guide/help/analyzer#eecs063) (`Identity` or `Combine` written beside
-  the attributes), [EECS064](/en/docs/guide/help/analyzer#eecs064) (a field no attribute combines),
-  [EECS065](/en/docs/guide/help/analyzer#eecs065) and [EECS067](/en/docs/guide/help/analyzer#eecs067) (suggestions, with code
-  fixes: a reduction or a key written by hand that the attributes declare),
-  [EECS066](/en/docs/guide/help/analyzer#eecs066) (warning, with code fixes: an `Identity` that is not the identity of its
-  `Combine`, so the result depends on the thread count), [EECS068](/en/docs/guide/help/analyzer#eecs068) (a setup attribute
-  on a type it does not fit) and [EECS069](/en/docs/guide/help/analyzer#eecs069) (a managed component or singleton without a
-  Nino formatter, with code fixes to `[NinoType]` or `[NotSaved]`). [EECS036](/en/docs/guide/help/analyzer#eecs036) also
-  reports keys and groups the attributes declare wrongly, and [EECS043](/en/docs/guide/help/analyzer#eecs043) gains a fix
-  to `[IndexKey]`.
-- `entity.GetOrAdd(in value)` and `world.GetOrAddSingleton(in value)` add the component or singleton with that value
-  when it is missing and hand out the existing one otherwise; the generator writes `GetOrAddX(…)` with the
-  constructor's arguments. `prefab.SetAbsent<T>()` gives a recipe a column for `T` without the component, so adding
-  it to an instance later flips a presence bit instead of moving the row. [EECS033](/en/docs/guide/help/analyzer#eecs033)
-  also reports `if (e.X.F != v) e.SetX(v)` as `e.SetXIfChanged(v)`, and `GetOrAdd(new X(a))` as `GetOrAddX(a)`, with
-  their fixes. See [entities and components](/en/docs/guide/basics/entities-and-components) and
-  [prefabs](/en/docs/guide/basics/prefabs).
-- `world.ForEachMasked<T1..Tn, TJob>(ref job, filter)` runs an `IForEachMasked` job: a batch job that also takes a word
-  of 64 rows of which only some pass, whole, with the passing rows as bits, instead of one run per stretch of passing
-  rows. It is what a vector loop compiles to. `Lanes.Compact(source, mask, destination)` writes the elements a lane
-  mask selects side by side (AVX-512 compress where there is one), for a batch method that picks rows, as
-  `CollectIds` does. See the [API reference](/en/docs/api#queries).
-- Bulk creation without handles, for code that reads none: `world.Instantiate(prefab, count)`,
-  `world.Instantiate(prefab, count, a, b)` and `world.CreateEntities(count, a, b)` make the wave their span forms make,
-  with no array to rent ([prefabs](/en/docs/guide/basics/prefabs#instantiate-a-wave)).
-  [EECS031](/en/docs/guide/help/analyzer#eecs031)'s fix writes them.
+- An agent skill, `npx skills add JasonXuDeveloper/EasyEcs`, gives AI coding agents the EasyEcs rules; it replaces the
+  rules file. See [AI assistants](/en/docs/ai#agent-skill).
 
 ### Performance [#v4-8-0-performance]
 
-- A generated pass without a filter attribute passes an empty `static readonly` filter by reference, so a system's
-  update no longer zeroes a 192-byte filter on every call (twice with `MeasureSystems`).
-- A `Mut<T>` of a run of rows refers to the change-tick column its job looks up once per run (`MutColumn`): a write
-  stamps its row with no lookup of the world's tick, the column or its arrays. See
-  [change tracking](/en/docs/guide/changes/change-tracking).
-- The entry point of an `[EntityMethod, Changed<T>]` method runs its static filter with the tick beside it instead of a
-  copy of the filter per call.
-- A tile job keeps the neighbors it finds in a field of the job: no 216-byte local cleared on every row before
-  `TileNeighbors.Of` clears it again. See [grids](/en/docs/guide/performance/grids#generated).
-- A vector loop loads only the columns it reads or stores: a component taken only to select rows costs no load. See
-  [vector loops](/en/docs/guide/performance/vector-loops).
-- A `[ForEach]` method that emits records of up to four numbers (`new Hit(aim.Target, attack.Power)`) runs as a vector
-  loop. See the [decision](/en/docs/decisions#d182-record-lanes).
-- A `[ForEach]` method that makes several structural changes under one condition runs as a vector loop. With
-  `SimdMode.Require`, so does one that only reads and changes rows under several conditions or by a value of the row.
-  See the [decision](/en/docs/decisions#d183-several-changes).
-- EECS055 reports a loop over a span whose `var` takes its type from a generated member: the generator writes no vector
-  loop there until the type is declared. See [EECS055](/en/docs/guide/help/analyzer#eecs055).
-
-- A pass of a generated `[ForEach]` job finds its query by the job's type instead of comparing filters: the filter of
-  a generated method is a constant, so the world keeps the match per job type. A hand-written job opts in with
-  `static bool OneQuery => true` ([decision](/en/docs/decisions#d104-one-query-per-job-type)).
-- Passes on the owner thread freeze the structural gate and count themselves with plain stores instead of locked
-  instructions, and the parallel runner's cursor sits on a cache line of its own
-  ([decision](/en/docs/decisions#d105-owner-thread-passes)).
-- The templates, the server samples and the Native AOT test publish with `<IlcInstructionSet>native</IlcInstructionSet>`:
-  the default baseline compiles out the `Vector512` tier of the generated vector loops. A fleet of known machines sets a
-  level instead (`x86-64-v3`, `x86-64-v4`). See [Native AOT](/en/docs/faq#native-aot) and the
-  [decision](/en/docs/decisions#d108-aot-instruction-set).
-- The generators do about half the work per edit: the types offered the same member names are looked up by name
-  instead of by walking the namespace once per component, and a `[ForEach]` method whose signature rules out a vector
-  loop is decided without binding its body. Generated code is unchanged
-  ([decision](/en/docs/decisions#d95-generator-per-edit)).
-- The buffer pool is shared across threads: each thread keeps a few lists and trades the rest in batches with a pool
-  every thread takes from, so the lists the owner thread gets back from destroyed buffers serve the first writes of a
-  parallel `[ForEach]`, which used to allocate. See [dynamic buffers](/en/docs/guide/data/dynamic-buffers#pool).
-- An empty buffer of a prefab (`SetBuffer<T>()` with no elements) gives its instances no list: their first element
-  takes one from the pool instead of growing a new one.
-- `LoadEntities` hands each loaded entity the list its buffer was read into, instead of copying it into another.
-- `buffer.TrimExcess()` on an empty buffer gives its list back to the pool: the buffer holds no list, and the next first
-  write of any buffer of `T` reuses it, so scratch buffers used only while an entity is active hold no memory in
-  between. See [dynamic buffers](/en/docs/guide/data/dynamic-buffers#what-it-costs).
-
-- `world.Reserve(prefab, n)` and `Reserve<T1..Tn>(n)` also reserve what the entities bring beside their rows: the
-  keys of their indexed components and, for entities with cleanup components, the table they wait in once destroyed.
-  The list of free ids and an index's per-entity records grow with the entity records (`EnsureEntityCapacity`
-  included) instead of one destroyed or indexed entity at a time, so a world that reserved its peak allocates nothing to
-  reach it. See [prefabs](/en/docs/guide/basics/prefabs#reserve).
-- A unique index ([`IUniqueIndexed<TKey>`](/en/docs/guide/data/indexes-and-relations)) keeps each key's entity in the
-  key's own record instead of an array per key: no array allocated per key, and `Get` / `TryGet` read one record
-  ([decision](/en/docs/decisions#d71-direct-index)).
-- `SetAll` writes a 64-row word whose rows all match with one fill instead of row by row (partial words and indexed
-  components keep the loop). See [bulk operations](/en/docs/guide/changes/bulk#what-it-costs) and the
-  [decision](/en/docs/decisions#d72-setall-whole-words).
-- `MoveEntities` is about 1.2x faster: the step that lands each run of rows is no longer inlined into it, which keeps
-  its loops over the ids lean ([decision](/en/docs/decisions#d136-arrive-rows-not-inlined)).
+- A world's unmanaged memory comes from mimalloc: fewer gen2 collections and faster creation, growth, capture and load.
+  The package carries it for Linux, Windows and macOS (x64 and ARM64), links it into Native AOT programs and builds it
+  into WebAssembly apps; elsewhere the memory stays on the .NET heap. See the
+  [decision](/en/docs/decisions#d170-mimalloc).
+- Large worlds on Linux use 2 MiB pages, and a `Reserve` pays its page faults up front. See the
+  [decision](/en/docs/decisions#d163-populate-reservations).
+- `Capture(into)` and `Restore` copy only what was written since the last time, and copies past the last-level cache
+  write around it. A clone or prefab instance shares a buffer's list until one of them writes it. See the decisions on
+  [snapshots](/en/docs/decisions#d152-fewer-copies) and [shared buffers](/en/docs/decisions#d124-shared-buffers).
+- Parallel passes: uneven or heavy rows spread over all threads, small passes and reductions cost about what the serial
+  method does, and passes whose rows contend for shared state no longer run far slower than on one thread. Claiming the
+  world on the owner thread takes no locked instruction. See [threading](/en/docs/guide/performance/threading).
+- A generated `[ForEach]` pass finds its query by its job type and passes no filter copy, and a `Mut<T>` of a run stamps
+  with no lookup. See the [decision](/en/docs/decisions#d104-one-query-per-job-type).
+- A query over tracked components no longer makes a call per row to stamp it, and an index keyed by a tuple of
+  integers looks up much faster. See the [decision](/en/docs/decisions#d168-query-stamps).
+- A unique index keeps each key's entity in the key's record, with no array per key; `SetAll` writes 64 matching rows
+  with one fill; `MoveEntities` is faster.
+- The buffer pool is shared across threads, empty prefab buffers take no list, `LoadEntities` hands over the lists it
+  read, and `TrimExcess` on an empty buffer returns its list. See
+  [dynamic buffers](/en/docs/guide/data/dynamic-buffers#pool).
+- `Reserve` also reserves index keys, cleanup rows, free ids and index records, so a reserved world allocates nothing
+  to reach its peak. See [prefabs](/en/docs/guide/basics/prefabs#reserve).
+- Vector loops use the hardware's widths on x64 and ARM64. For Native AOT, set `IlcInstructionSet` to get the AVX
+  forms (the templates and samples do). See [Native AOT](/en/docs/faq#native-aot).
+- Tables that grow or trim without a reservation do it faster, with fewer page faults.
+- The source generators and the analyzer do much less work per keystroke and per build.
 
 ### Changes that need code changes [#v4-8-0-breaking]
 
-- Analyzer rule [EECS027](/en/docs/guide/help/analyzer#eecs027) also reports per-row lookups of indexed components
-  through the visited `Entity`; take an `in` parameter, or a `ReadOnlyMaybe<T>` when some entities lack it. A build
-  that treats warnings as errors sees it: see the [migration guide](/en/docs/migration#v4-8-analyzer).
-- Analyzer rule [EECS030](/en/docs/guide/help/analyzer#eecs030) also reports a `[ForEach]` method whose whole body is one
-  structural change of its entity, the same for every row (`[ForEach, With<Dead>] static void Bury(Entity e) =>
-  e.Destroy();`): one bulk call in an `OnUpdate` method (`world.DestroyAll<Dead>()`) changes each table at once
-  ([migration guide](/en/docs/migration#v4-8-analyzer)).
-- The new warnings [EECS060](/en/docs/guide/help/analyzer#eecs060) and [EECS061](/en/docs/guide/help/analyzer#eecs061) report
-  parallel code that races on shared memory or reads a job field the pass never wrote back; a total becomes a
-  `Reduce<T>` parameter ([migration guide](/en/docs/migration#v4-8-analyzer)).
-- The new warning [EECS071](/en/docs/guide/help/analyzer#eecs071) reports `Random.Shared` and `new Random()` in `[ForEach]`
-  methods; its fix draws from an `EntityRandom` singleton ([migration guide](/en/docs/migration#v4-8-analyzer)).
-
-- The `EcsSystem` base class is removed: a system is an `[EcsSystem]` ref struct of static methods, its hooks are
-  `OnCreate` / `OnUpdate` / `OnDestroy` methods, `World` is a parameter and the bookkeeping (`RunCount`,
-  `Enabled`, `Error`, `Stats`) is read through its `SystemHandle`. `AddSystem<T>()` and `TryGetSystem<T>(out …)` hand
-  out a `SystemHandle`, `AddSystem(instance)` is gone (constructor arguments become a `[NotSaved]` singleton), and
-  EECS007 is a warning about mutable static fields. EECS029 and EECS082 are gone with the forms they reported. A code
-  fix on CS0246 rewrites a class system ([migration guide](/en/docs/migration#v4-8-systems)).
-- `EcsSystem.UpdateInterval` and `UpdatePhase` are removed: declare `[UpdateInterval(n, Phase = p)]` on the system;
-  EECS018 is gone ([migration guide](/en/docs/migration#v4-8-update-interval)).
-- The `Mut<T>` constructor for a row of a batch job takes the run's change-tick column instead of the run:
-  `var column = MutColumn.Of<T>(in entities);` once per run, then `new Mut<T>(ref value, in column, index)` in place
-  of `new Mut<T>(ref value, in entities, index)`. Only code that builds a `Mut<T>` by hand sees it ([migration guide](/en/docs/migration#v4-8-mut-column)).
+- The `EcsSystem` base class is removed: a system is an `[EcsSystem]` ref struct of static methods. A code fix on CS0246
+  rewrites a class ([migration guide](/en/docs/migration#v4-8-systems)).
+- `EcsSystem.UpdateInterval` and `UpdatePhase` are removed: declare `[UpdateInterval(n, Phase = p)]`
+  ([migration guide](/en/docs/migration#v4-8-update-interval)).
+- `[WithAny<T>]` and `QueryFilter.WithAny<T>()` of one type are removed: name the whole set, `WithAny<T1, T2>`
+  ([migration guide](/en/docs/migration#v4-8-with-any)).
+- `World.ParallelChunkRows` is `World.MaxChunkSize` ([migration guide](/en/docs/migration#v4-8-max-chunk-size)).
+- New and stronger analyzer warnings, which fail a build that treats warnings as errors: EECS027, EECS030, EECS033,
+  EECS039, EECS053, EECS055, EECS060, EECS061, EECS067, EECS069, EECS071, EECS080, EECS084, EECS086, EECS087, EECS089,
+  EECS091, EECS103, EECS107, EECS129 and EECS130 ([migration guide](/en/docs/migration#v4-8-analyzer)).
+- `Restore` stamps only the rows it copies back into a table that kept its rows, so `[Changed<T>]` and `[Removed<T>]`
+  see fewer rows after a rollback ([migration guide](/en/docs/migration#v4-8-restore)).
+- Two methods over the same rows may now run as one walk, so their side effects outside the world can interleave
+  ([migration guide](/en/docs/migration#v4-8-fusion)).
+- EasyEcs references `Nino.Serialization` 4.0.0-rc.7 ([migration guide](/en/docs/migration#v4-8-nino)).
+- The `Mut<T>` constructor for a row of a batch job, hidden from IntelliSense, takes the run's `MutColumn`
+  ([migration guide](/en/docs/migration#v4-8-mut-column)).
 
 ### Fixes [#v4-8-0-fixes]
 
-- EECS071 also reports a `System.Random` held in a field; EECS028 leaves `new Random()` to it. EECS055 no longer
-  reports `[EntityMethod]` methods, which the generator never vectorizes, and the messages of EECS002, EECS010,
-  EECS025 to EECS028 and the other `[ForEach]` rules name an `[EntityMethod]` method as such. EECS028 in a `[ForEach]`
-  method names the `Scratch<T>` parameter, and EECS010 names the parameter a parallel method cannot take.
-- EECS069 warns for a managed singleton only when the code saves whole worlds (`Save`, `SaveWithout`): entity saves
-  write no singletons. See the [decision](/en/docs/decisions#d99-singleton-saves).
-- `Restore`, `Load` and `LoadEntities` no longer allocate again on every call into a world with value, unique or
-  relation indexes: the load emptied its indexes by dropping their lists instead of keeping them for the next load.
-- Loading entities that lack a component their table has (removed by `Remove`, so the save holds presence bits)
-  reuses the bits of the last load instead of allocating them each time.
-- Loading a world that grows between saves (`Load`, `LoadKeeping`) grew its records of ids by exactly the new ids,
-  so every load copied them all; they now double, and the world `LoadEntities` stages arrivals in is sized like the
-  world it loads into and doubles too.
-- `Restore` and `Capture` into an earlier snapshot copy each row's `DynamicBuffer` (and relation links) into the list
-  the row already holds, instead of a new list per row that left the old one to the GC.
-- A parallel `[ForEach]` method that writes a tracked component through a `Maybe<T>` opens that component's
-  change-tick blocks before its chunks run, as it does for the components it queries: two chunks of one block could
-  race on the block's summary, and a `[Changed<T>]` system then missed rows the pass had written
-  ([decision](/en/docs/decisions#d94-optional-writes)).
-- A vector loop no longer reads the field behind a property whose accessor computes (`get => field * 2`), when the
-  component comes from an assembly built without the generator: the loop used the raw field where the method uses the
-  property's value.
-- A private or `file` struct no longer takes the generated members of a struct of the same name nested in another type
-  (`Tests.Census` and `Server.Census`): `world.Census` was missing (CS1061). Only types that get members of their own
-  give way to each other.
+- `Restore`, `Load` and `LoadEntities` no longer allocate on every call into a world with value, unique or relation
+  indexes, or for entities that lack a component their table has. Loading a world that grows between saves no longer
+  copies its id records on every load.
+- `Capture(into)` and `Restore` copy each row's `DynamicBuffer` and relation links into the list the row already holds,
+  instead of leaving a list per row to the GC.
+- A parallel method that writes a tracked component through a `Maybe<T>` no longer loses stamps, which made
+  `[Changed<T>]` systems miss rows. See the [decision](/en/docs/decisions#d94-optional-writes).
+- Parallel passes no longer allocate the first time a helper waits, and a pass that destroys many rows no longer grows
+  its table's tombstone list.
+- Destroying entities within `InitialEntityCapacity`, or after a `Restore`, no longer grows the free id list.
+  `Reserve(prefab, count)` throws `ArgumentOutOfRangeException` for a negative or impossible count.
+- `World.Entities` skips entities destroyed during the walk also after the walk created many more.
+- `Dispose` gives the rows' `DynamicBuffer` lists back to the pool.
+- A private or `file` struct no longer takes the generated members of a struct of the same name elsewhere. EECS033 no
+  longer suggests a generated member of another component of the same name, whose fix read the wrong component.
+- Code fixes leave no follow-up diagnostic, and applying one twice no longer crashes.
 
 ## 4.7.0 [#v4-7-0]
 
