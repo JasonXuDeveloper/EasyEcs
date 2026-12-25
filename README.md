@@ -164,6 +164,25 @@ world.Update();
 System.Console.WriteLine(hero.IsDead);                                 // True
 ```
 
+<details>
+<summary>What the generator writes for <code>Move</code></summary>
+
+`Move` above is a method for one row. The generator writes it as a vector loop over the two columns (trimmed here; rows
+past the last whole vector run `Move` itself):
+
+```csharp doccheck=skip
+var __u0 = LF.Create(this.__u0);           // clock.Dt, broadcast once: not read again per row
+for (; i < end; i += LF.Count)             // LF is Vector512, Vector256 or Vector128
+{
+    var __c1_0 = LF.Load(ref e1, i);       // positions, X and Y as they lie in memory: no unpacking
+    var __c2_0 = LF.Load(ref e2, i);       // velocities
+    __c1_0 = __c1_0 + __c2_0 * __u0;       // one instruction each for several rows (8 with AVX-512)
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</details>
+
 [A full battle server](https://ecs.xgamedev.net/docs/example) uses most features
 (parallel steering, replication by change tracking and removal detection, NPC kinds as prefabs, bags of loot in
 dynamic buffers, indexes, relations, snapshots, system groups, struct jobs) in one world; it is the battle server benchmark below and the world of the scenario tests. The step-by-step tutorial is
