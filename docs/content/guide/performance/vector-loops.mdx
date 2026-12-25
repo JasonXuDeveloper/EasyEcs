@@ -194,7 +194,8 @@ time; write `Math.Min(Math.Max(x, low), high)` there, which never throws.
 
 **Lane sizes.** Lanes of one size and of twice that size go together (`short` with `int`, `int` with `long`). A
 `byte` with a `float` is four times apart, so widen the `byte` to `short` or split the method. Small lanes are fast: 64
-`byte` values or 32 `short` values fit in one AVX-512 vector.
+`byte` values or 32 `short` values fit in one AVX-512 vector. Compare them with a constant, or with a local or parameter of the
+same small type.
 
 **A `bool`** among other fields that the method uses keeps it scalar: put the flag in a component of its own, or use a
 tag.
