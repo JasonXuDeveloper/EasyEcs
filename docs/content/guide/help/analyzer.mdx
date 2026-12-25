@@ -3641,7 +3641,11 @@ A batch method that loads its spans into `Vector<T>` (or `Vector128`/`256`/`512`
 stores them back, with a scalar loop for the rows left over, computes the method for one row on every lane. The generator
 writes that loop itself, at the widest vectors the hardware has, with the same results bit for bit. Your version is longer,
 runs at one width, and the analyzer cannot check it. The same applies to a hand-written loop over the elements of a buffer,
-and to a stencil over a tile's rows. Shuffles, horizontal operations, loads at other offsets and calls into your own code
+and to a stencil over a tile's rows: a `Tile` method that loads rows with a cursor, or a `ref Tile` step that walks
+each row with `Columns(lanes)` and stores with `col.Store`. The step is reported only when what it stores is +0 wherever
+every cell it reads is zero (sums and differences of loads, products of a load with one of them or with a constant):
+the hand-written step leaves the rows it skips zero, where the cell method writes them with its value on blank cells, so a
+source term or a negative factor (which gives -0) keeps the hand-written form. Shuffles, horizontal operations, loads at other offsets and calls into your own code
 are left alone. A method with `SimdMode = SimdMode.Off` is not reported.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS103
@@ -3902,7 +3906,8 @@ A `[ForEach]` method that takes a [tile](/en/docs/guide/performance/grids) by `r
 entity over the whole grid. So it cannot be an `[EntityMethod]` or use `Slices` or `[Consume]`; a `[GaussSeidel]` method needs
 that tile and a tile key of integers; `Write` is for the tile being stepped; and `ColdStart` is for a tile a `[GaussSeidel]`
 method sweeps. A cell method's inputs must be cells of one tile, and a layer is read under the cells of a ground of the same
-tile. The message says which of these the method breaks.
+tile. That is, a `Layer<TCell, TTile, TLayer>` needs a `Cell<TCell, Ground<TTile>>` of the same `TTile` beside it, and
+`TLayer.Index` lies within the tile's `Height`. The message says which of these the method breaks.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS115
 public record struct PlatePos(int X, int Z);
