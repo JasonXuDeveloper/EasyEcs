@@ -116,8 +116,9 @@ public ref struct DeathSystem
 }
 ```
 
-服务器 tick 的移植代码都按各库的模型来写（Friflo 在每个记录变更的系统之后回放命令缓冲；Arch 的移植用结构查询运行这些系统，变更当场生效），
-所以被测的 World 行为相同。EasyEcs
+服务器 tick 的移植代码都按各库的模型来写（Friflo 的系统先收集实体，循环结束后立刻直接修改；Arch 的移植用结构查询运行这些系统，
+变更当场生效），所以被测的 World 行为相同。移植版有两种写法的地方用的是较快的那种：Friflo 直接修改快过它的命令缓冲；Arch 的移动
+按 chunk 的 span 遍历（比 `InlineQuery` 快；兴趣区域那一遍两者持平，仍用 `InlineQuery`）。EasyEcs
 怎样让即时变更变得便宜，见 [EasyEcs 为什么快](/zh/docs/why-fast#structural-changes)。
 
 ## 同一个服务器 tick [#the-same-server-tick]
@@ -146,23 +147,27 @@ public ref struct DeathSystem
 10,000 个时是 <BenchValue k="peers.friflo10k.ratio" />；不同轮次之间互有领先），两者每个 tick 都不分配。Arch 和 DefaultEcs 的耗时分别是
 <BenchValue k="peers.arch.ratio" /> 和 <BenchValue k="peers.defaultecs.ratio" />；每个 tick Arch 分配
 <BenchValue k="peers.arch.alloc" />，DefaultEcs 分配 <BenchValue k="peers.defaultecs.alloc" />。EasyEcs 在添加、移除、销毁的系统里占优
-（存在位，没有命令缓冲），在把实体传给 job 的系统里也占优。
+（存在位，不搬原型），在把实体传给 job 的系统里也占优。
 
 ## 单项操作 [#operations]
 
 `OperationBenchmark` 把那个 World（100,000 个实体）里的单项操作拆出来：EasyEcs、Friflo，以及有对应操作的 Arch 和
-DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各库操作后留下的数据。凡是量过一个库两种写法的地方（Arch 的 chunk span 对 `InlineQuery`
-和 `GetFirst`，它的结构变更切换对命令缓冲，DefaultEcs 的 `Set` 对 `CopyTo`），这一行用较快的那种；其余行只有一种写法，没有和别的
-写法比较过。
+DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各库操作后留下的数据。一个库的操作有多种写法时，这一行用实测较快的那种，持平时用它文档里的写法：
+
+- Arch：chunk 的 span 对 `InlineQuery` 和 `GetFirst`；结构变更对命令缓冲。
+- DefaultEcs：`Set` 对 `CopyTo`。
+- Friflo：切换状态时直接修改收集到的实体，对命令缓冲和 `EntityBatch`；`ForEachEntity` 对 chunk span 加 `EntityAt` 或
+  `GetEntityById`；`CloneEntity`（和带初值创建、`CreateEntityBatch` 持平）对 `CopyEntity`；带初值的 `CreateEntity`（和批量
+  写法持平）；普通 span 上的 SIMD 循环（和 `AsSpan256` 持平）。其余遍历行只有 chunk span 循环一种写法。
 
 <BenchChart bench="OperationBenchmark" title="单项操作，100,000 个实体" />
 
-- **Toggle**（眩晕 5% 的战斗单位，再恢复）是存在位见效的地方：EasyEcs 翻一个位，实体留在原行；Friflo 通过命令缓冲把它搬到
+- **Toggle**（眩晕 5% 的战斗单位，再恢复）是存在位见效的地方：EasyEcs 翻一个位，实体留在原行；Friflo 把收集到的实体逐个搬到
   另一个原型再搬回来，Arch 逐实体做结构变更，DefaultEcs 在组件池里添加再移除组件。
 - **Instantiate** 生成 5,000 个六组件的 NPC：EasyEcs 一次把 `Prefab` 的行复制到连续的行里，Friflo 逐个克隆 store 里的实体
   （`CloneEntity`）。Arch 和 DefaultEcs 没有预制体：Arch 带六个初值逐个创建（它的批量创建不返回句柄），DefaultEcs 在新实体上
   设置六个组件。
-- **Entity**：逐实体方法拿到一个由该行 8 字节 `EntityId` 构造的句柄；Friflo 的循环用 `EntityAt` 从 chunk 里构造句柄，Arch 从
+- **Entity**：逐实体方法拿到一个由该行 8 字节 `EntityId` 构造的句柄；Friflo 的 `ForEachEntity` 把实体传给委托，Arch 从
   chunk 的实体数组里读。
 - **普通遍历**两个或三个组件（`Iterate2`、`Iterate3`），各原型库走的都是紧凑数组。DefaultEcs 这里没有向量写法，也没有批量
   实体访问。

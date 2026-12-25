@@ -72,8 +72,8 @@ older .NET (netstandard2.1, net6.0-8.0); EasyEcs needs .NET 10 or later.
 ## The same task in both [#same-task]
 
 The death check of the headline tick: units whose health ran out get a `Dead` tag and are counted. Friflo cannot add
-the tag while its query iterates, so the port records it and plays the buffer back after the system
-(`FrifloSimulation.cs`).
+the tag while its query iterates, so the port keeps the ids and tags those entities right after the loop
+(`FrifloSimulation.cs`; faster there than a command buffer).
 
 <Tabs items={['EasyEcs', 'Friflo.Engine.ECS']}>
 <Tab value="EasyEcs">
@@ -117,8 +117,7 @@ world.Update();
 
 ```csharp title="FrifloDeath.cs" doccheck=skip
 var alive = store.Query<Hp>().WithoutAnyTags(Tags.Get<Dead>());
-var buffer = store.GetCommandBuffer();
-buffer.ReuseBuffer = true;
+var dead = new List<int>();                           // reused between ticks
 
 foreach (var (hps, entities) in alive.Chunks)
 {
@@ -126,13 +125,13 @@ foreach (var (hps, entities) in alive.Chunks)
     for (int i = 0; i < hp.Length; i++)
     {
         if (hp[i].Value > 0) continue;
-        buffer.AddTag<Dead>(entities.Ids[i]);         // recorded
+        dead.Add(entities.Ids[i]);                    // recorded
         counters.Deaths++;
         if (entities.EntityAt(i).HasComponent<Npc>()) counters.NpcKills++;
     }
 }
 
-buffer.Playback();                                    // applied here
+foreach (int id in dead) store.GetEntityById(id).AddTag<Dead>();  // applied here
 ```
 
 </Tab>
