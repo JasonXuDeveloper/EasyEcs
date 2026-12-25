@@ -14,7 +14,9 @@ namespace EasyEcs.Generator;
 /// statements and marked (<c>EasyEcs.MarkedRows</c>); the system applies the change to the marked rows in bulk when the
 /// pass ends (<c>SetAll</c>, <c>RemoveAll</c>, <c>DisableAll</c>, <c>EnableAll</c>, <c>DestroyAll</c>). That is the
 /// method's result exactly when the method cannot observe its own change: it takes no parameter of the component it
-/// changes, the value it sets is the same for every row, and nothing else it does depends on the rows a destroy would have removed before the pass reached them.
+/// changes, and the value it sets is the same for every row. A destroy may also take other rows with it (a child, by a
+/// target rule) before the pass reaches them: the pass asks the world first (<c>World.DestroysAlone</c>; whether the
+/// method would tell, <see cref="Code.CountsRows"/>) and runs the method's own job where one could.
 /// Several changes are given row by row (<c>MarkedRows.ForEach</c>), so the rows move as the method moves them: under one
 /// condition the marked rows all take them (<see cref="_changes"/>), else the method runs again on them (<see cref="_replays"/>). An
 /// <c>Emit&lt;T&gt;.Add(new T(x, y))</c> appends the passing rows' records, up to four lanes each (the entity's id is two),
@@ -350,8 +352,6 @@ internal sealed partial class Kernel
         if (_wideOf.Count > 0 || _size < 4 && _emits.Values.Any(e => e.Added))
             throw new Unsupported($"it applies {what} after the pass with {(_wideOf.Count == 0 ? $"lanes of {_size} byte{(_size == 1 ? "" : "s")}, whose records a vector loop does not compact" : "a wide component, whose words of passing rows run the method itself")}");
         if (Symbols.IsConsume(method)) throw new Unsupported("it is [Consume] and changes structure itself: the pass destroys each row after it");
-        if (_changes.Any(c => c.Kind == "Destroy") && (_reductions.Count > 0 || _emits.Count > 0))
-            throw FixableReason($"it destroys its entity and reduces or emits: a destroy that takes a child with it (a hierarchy) skips the child's row, which a vector loop applies after the pass; emit or reduce in a [ForEach] method of its own");
         if (_changes.Count > 0)
         {
             // The rows the change marks: one mark declares them (a mark zeroed then OR-ed once is one more operation and

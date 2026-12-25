@@ -1002,6 +1002,30 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     }
 
                     /// <summary>
+                    /// Whether a pass over these entities that destroys some of them ends alike when it destroys them after it:
+                    /// no target rule (<see cref="ChildOf"/>, <c>WhenTargetDestroyed</c>) can take another of its rows out of the
+                    /// pass. <paramref name="counts"/>: the pass reduces or emits, so a row it did not visit shows. The generated
+                    /// vector loop of a method that destroys its entity runs where this is true, the method row by row elsewhere.
+                    /// O(1) in a world without rules, else O(the rules and tables of the pass they reach). Owner thread only.
+                    /// </summary>
+                    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                    public bool DestroysAlone<{{tps}}, TJob>(bool counts, in QueryFilter filter = default)
+                {{cons}}
+                        where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
+                        => !(_hierarchy | _ruleCount != 0 | _pendingRuleCount != 0) || DestroysAloneByRule<{{tps}}, TJob>(counts, in filter);
+
+                    [MethodImpl(MethodImplOptions.NoInlining)]
+                    private bool DestroysAloneByRule<{{tps}}, TJob>(bool counts, in QueryFilter filter)
+                {{cons}}
+                        where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
+                    {
+                        var match = Match<{{tps}}, TJob>(TJob.OneQuery, in filter, {{List(n, i => $"out var b{i}")}}); // the pass's own
+                        if (match.RulesVersion != _rulesVersion) FindReaches(match, QueryKey.ForLookup([{{List(n, i => $"b{i}")}}], in filter));
+                        return RulesSpare(match, counts);
+                    }
+
+                    /// <summary>
                     /// Write the ids of the alive entities having all of <c>{{tps}}</c> (and matching <paramref name="filter"/>)
                     /// into <paramref name="into"/>, in the order <c>Query</c> and <c>Read</c> visit them, until it is full, and
                     /// return how many: a bounded batch of work (the first requests of a tick, the next chunks to unload) to hand
