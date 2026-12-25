@@ -541,8 +541,9 @@ access.WriteSingleton<Emitted<Hit>>();   // 读记录的系统等它跑完
   [EECS070](/zh/docs/guide/help/analyzer#eecs070)。
 - **并行结算。** 记录是一个列表：[`world.ParallelFor`](#parallel-for) 按块对它的元素运行一个 job，适合每条记录只写记录本身的活（掷骰、编码）。
 - **像缓冲一样存档。** 快照和存档会拷贝 `Emitted<T>` 里剩下的记录。
-- **开销：** 每条记录追加一次到这一块的列表。每块的列表按用到过的最大尺寸复用，所以稳定的遍历零分配；每遍把每块的列表拷进
-  `Emitted<T>` 一次。
+- **开销：** 每条记录追加一次到这一块的列表。每块的列表按用到过的最大尺寸复用，所以稳定的遍历零分配。一遍结束时，
+  每块的列表原样交给 `Emitted<T>`，O(块数)。只有把记录当成一整段来读时，才会合并成一个列表，O(记录数)；`[Drain]` 方法和
+  `ParallelFor` 不需要合并。
 
 逐行手动追加到单例列表里的记录会让方法只能单线程运行：[EECS089](/zh/docs/guide/help/analyzer#eecs089) 会建议改用 `Emit<T>`。`EmitBenchmark`
 对比并行和单线程的 `Emit<T>`、每行写一个组件再扫描、`ConcurrentQueue`，以及往共享数组里 `Interlocked` 推进游标
@@ -876,7 +877,7 @@ unit 0 at (7.06, 7.06) with 60 hp
 - **一个并行方法：** 同一个调度器，按块分配；调用线程总是参与。只有实测表明辅助线程能让这次遍历比单线程快至少五分之一时才唤醒它们，
   所以 tick 之间的小遍历就在调用线程上跑。每块要领一次、复制一份 job；写被追踪组件的方法设了 [`ChunkSize`](#chunk-rows) 时，
   遍历前每 4,096 行还要打开一次 tick 块，每写 64 行做一次原子 OR。[`Reduce<T>`](#reductions) 每块多一个 job 副本，这一遍结束时合并一次；
-  [`Scratch<T>`](#scratch) 每块查一次这个线程的值；[`Lookup<T>`](#lookups) 每次读取一次实体查找；[`Emit<T>`](#emit) 每条记录追加一次，这一遍结束时每块的列表拷贝一次。`world.ParallelFor`
+  [`Scratch<T>`](#scratch) 每块查一次这个线程的值；[`Lookup<T>`](#lookups) 每次读取一次实体查找；[`Emit<T>`](#emit) 每条记录追加一次，这一遍结束时每块的列表直接交接，不拷贝。`world.ParallelFor`
   的开销和并行遍历一样，只是没有行。一次遍历的原子操作：[运行器怎样同步](#runner-contract)。
 - **小活保持串行。** 少于 64 行的表不切块；带 `Reduce<T>` 或 `Emit<T>`、行数不足一块（它读的列 32 KB，至少 64 行）的遍历，开销和串行方法一样。
 - **帮得上才用辅助线程。** 运行器会实测，只有辅助线程比单线程快时才保留。各行争抢共享状态（锁、`Interlocked` 总数）的遍历，最后就在一个线程上
