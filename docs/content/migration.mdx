@@ -12,11 +12,18 @@ current API.
 
 ## v4.7 → v4.8 [#v4-7-to-v4-8]
 
-Saves of 4.7 load. Systems change form: the `EcsSystem` base class became [`[EcsSystem]` on a ref struct of static
-methods](#v4-8-systems), with a code fix that rewrites a class, and a system's cadence is the
-[`[UpdateInterval(n, Phase = p)]` attribute](#v4-8-update-interval). A `Mut<T>` built by hand for a row of a batch
-job [takes the run's `MutColumn`](#v4-8-mut-column). Everything else written for 4.7 compiles unchanged. Two analyzer rules report more code, and three warnings are new: a build that treats warnings as errors
-fails on them until the code changes.
+Saves of 4.7 load. In the order most code meets them:
+
+- Systems change form: the `EcsSystem` base class became [`[EcsSystem]` on a ref struct of static
+  methods](#v4-8-systems), and a system's cadence is the [`[UpdateInterval(n, Phase = p)]`
+  attribute](#v4-8-update-interval).
+- [New and stronger analyzer warnings](#v4-8-analyzer): a build that treats warnings as errors fails on them until the
+  code changes.
+- [Nino 4.0.0-rc.7](#v4-8-nino), and a [`WithAny` of one type](#v4-8-with-any) is gone.
+- Two things behave differently: [what `Restore` stamps](#v4-8-restore) and
+  [methods that share one walk](#v4-8-fusion).
+- [`World.ParallelChunkRows`](#v4-8-max-chunk-size) is renamed, and a [hand-built `Mut<T>`](#v4-8-mut-column) takes the
+  run's `MutColumn`.
 
 ### Systems are `[EcsSystem]` ref structs [#v4-8-systems]
 
@@ -122,7 +129,40 @@ An interval that was computed at run time has no attribute form: fix the cadence
 [system group](/en/docs/guide/basics/systems#system-groups) and update the group when it is due. Code that read
 `system.UpdateInterval` reads the attribute (`typeof(T).GetCustomAttribute<UpdateIntervalAttribute>()`).
 
-### Analyzer rules that report more: EECS027, EECS030 and EECS053 [#v4-8-analyzer]
+### New and stronger analyzer warnings [#v4-8-analyzer]
+
+These rules are new, or report more than in 4.7, and can report code that compiled cleanly. Each is a warning (EECS129
+is an error where the call always throws). Fix the code, or set the severity of a rule you do not want yet in
+`.editorconfig` (`dotnet_diagnostic.EECS055.severity = suggestion`). [EECS007](/en/docs/guide/help/analyzer#eecs007)
+went the other way: it is now a warning, not an error.
+
+| Rule | What it reports in 4.7 code | Code fix |
+| --- | --- | --- |
+| [EECS027](/en/docs/guide/help/analyzer#eecs027) | A per-row lookup of an indexed component through the visited `Entity` (reports more) | yes |
+| [EECS030](/en/docs/guide/help/analyzer#eecs030) | A method whose whole body is one structural change of its entity (reports more) | yes |
+| [EECS033](/en/docs/guide/help/analyzer#eecs033) | A generated member says it shorter. It was a suggestion | yes |
+| [EECS039](/en/docs/guide/help/analyzer#eecs039) | A `Mut<T>` of a component that is not tracked. It was a suggestion | yes |
+| [EECS053](/en/docs/guide/help/analyzer#eecs053) | A tracked component taken by `ref` that some path leaves unwritten | yes |
+| [EECS055](/en/docs/guide/help/analyzer#eecs055) | A `[ForEach]` method that runs one row at a time for a reason you can fix | yes |
+| [EECS060](/en/docs/guide/help/analyzer#eecs060) | A parallel method or job that writes a static field or a shared object | no |
+| [EECS061](/en/docs/guide/help/analyzer#eecs061) | A parallel job's field read after the call | yes |
+| [EECS067](/en/docs/guide/help/analyzer#eecs067) | A hand-written `IGroup.Group` or index key that `[Group]`, `[LookupKey]` or `[UniqueKey]` declares | yes |
+| [EECS069](/en/docs/guide/help/analyzer#eecs069) | A managed component or singleton without a Nino formatter that a save would write | yes |
+| [EECS071](/en/docs/guide/help/analyzer#eecs071) | `Random.Shared` or `new Random(...)` in a `[ForEach]` method | yes |
+| [EECS080](/en/docs/guide/help/analyzer#eecs080) | A hand-written job run with `entity.Run`, which `[EntityMethod]` writes | yes |
+| [EECS084](/en/docs/guide/help/analyzer#eecs084) | A `[ForEach]` method that destroys every entity it visits | yes |
+| [EECS086](/en/docs/guide/help/analyzer#eecs086) | A singleton accumulated row by row | yes |
+| [EECS087](/en/docs/guide/help/analyzer#eecs087) | A `World` parameter used only to read other entities | no |
+| [EECS089](/en/docs/guide/help/analyzer#eecs089) | Records appended to a singleton's list row by row | no |
+| [EECS091](/en/docs/guide/help/analyzer#eecs091) | A wide component whose frequent passes read only a few fields | yes |
+| [EECS103](/en/docs/guide/help/analyzer#eecs103) | A vector loop written by hand in a batch method | yes |
+| [EECS107](/en/docs/guide/help/analyzer#eecs107) | A neighbor search written by hand | yes |
+| [EECS129](/en/docs/guide/help/analyzer#eecs129) | `AddSingleton<T>()` of a singleton the world already has (an error where it always throws) | yes |
+| [EECS130](/en/docs/guide/help/analyzer#eecs130) | A component that stores `EntityId.Index` alone | no |
+
+The sections below show the changes that need more than the code fix.
+
+#### Examples [#v4-8-analyzer-examples]
 
 [EECS027](/en/docs/guide/help/analyzer#eecs027) now also reports a per-row lookup of an indexed component through the visited
 `Entity`, which it used to leave alone because a `Maybe<T>` of one is an error
@@ -243,6 +283,112 @@ public ref struct Wander
 }
 ```
 
+### Nino 4.0.0-rc.7 [#v4-8-nino]
+
+EasyEcs references `Nino.Serialization` 4.0.0-rc.7. A project that generates formatters references the same version of
+`Nino.Generator`. rc.7 also rejects crafted data with its own exceptions.
+
+```xml tab="4.7"
+<PackageReference Include="Nino.Generator" Version="4.0.0-rc.6" />
+```
+
+```xml tab="4.8"
+<PackageReference Include="Nino.Generator" Version="4.0.0-rc.7" />
+```
+
+### `WithAny` names the whole set [#v4-8-with-any]
+
+`[WithAny<T>]` with one type, stacked, and `QueryFilter.WithAny<T>()` are gone: one attribute or call holds the 2 to 9
+types, one of which an entity must have. A lone `WithAny<T>` meant `With<T>`. The old form fails with CS0305, and its
+code fix merges the stacked ones.
+
+```csharp
+public record struct Stunned : IComponent;
+public record struct Frozen : IComponent;
+public record struct Speed(float Value) : IComponent;
+```
+
+```csharp tab="4.7" doccheck=skip
+[ForEach, WithAny<Stunned>, WithAny<Frozen>]
+static void Slow(ref Speed speed) => speed.Value = 0;
+
+var held = QueryFilter.Create().WithAny<Stunned>().WithAny<Frozen>();
+```
+
+```csharp tab="4.8"
+[EcsSystem]
+public ref struct HoldSystem
+{
+    [ForEach, WithAny<Stunned, Frozen>]
+    static void Slow(ref Speed speed) => speed.Value = 0;
+}
+
+public static class Holds
+{
+    public static readonly QueryFilter Held = QueryFilter.Create().WithAny<Stunned, Frozen>();
+}
+```
+
+### `Restore` stamps only the rows it copies back [#v4-8-restore]
+
+A restore used to count every row of every tracked component as written. Now, a table whose rows have not changed since
+the capture gets back only the rows written since, and only those count as written, so `[Changed<T>]` and
+`[Removed<T>]` see fewer rows. A table that did change is rewritten whole, as before. `Capture` and `Restore` also
+advance the world's change tick.
+
+Replication keeps working: the rows that differ are stamped. A reader that relied on a restore to hand it every row,
+such as one that rebuilds its own copy from the changes, asks for everything once with a filter from tick 0:
+
+```csharp
+public record struct Score(int Value) : IComponent, ITracked;
+
+public static class Rollback
+{
+    public static QueryFilter Undo(World world, WorldSnapshot snapshot)
+    {
+        world.Restore(snapshot);
+        return QueryFilter.Create().Changed<Score>(0);   // every row, for the reader that starts over
+    }
+}
+```
+
+See [what a restore tells the rest of the world](/en/docs/guide/saves/snapshots#after-restore).
+
+### Methods over the same rows may share one walk [#v4-8-fusion]
+
+Consecutive `[ForEach]` methods with the same filter, and two systems that run right after each other, can now run as
+one walk: each row, or block of rows, goes through both methods before the walk moves on. What the world holds at the
+end is the same. What differs is the order of effects outside the world, such as lines written to a log or items added
+to a queue of your own: they interleave instead of one method finishing first. Where that order matters, turn it off:
+
+```csharp
+public record struct Hp(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct ReportSystem
+{
+    [ForEach]
+    static void Before(in Hp hp) => Console.WriteLine($"before {hp.Value}");
+
+    [ForEach(FusionMode = FusionMode.Off)]
+    static void After(in Hp hp) => Console.WriteLine($"after {hp.Value}");   // once every "before" is written
+}
+```
+
+See [pass fusion](/en/docs/guide/basics/systems#fusion) for which methods merge.
+
+### `World.ParallelChunkRows` is `World.MaxChunkSize` [#v4-8-max-chunk-size]
+
+The constant has the same value and the new name. The old one fails with CS0117, and its code fix renames it.
+
+```csharp tab="4.7" doccheck=skip
+int limit = World.ParallelChunkRows;
+```
+
+```csharp tab="4.8"
+int limit = World.MaxChunkSize;
+```
+
 ### A `Mut<T>` of a run of rows takes the run's `MutColumn` [#v4-8-mut-column]
 
 Code that builds a `Mut<T>` by hand for a row of a batch job (generated code does this, and the constructor is hidden
@@ -285,16 +431,12 @@ public struct HealJob : IForEachBatch<Hp>, INoStructuralChanges
 
 ### New public types [#v4-8-new-types]
 
-`ReadOnlyMaybe<T>`, `Reduce<T>`, `IReduction<T>`, `Scratch<T>`, `Lookup<T>`, `LookupExtensions`,
-`IDirectIndexed<TKey>`, `SimdMode`, `FloatMode`, `Interleaved`, `Lanes`, `IForEachMasked<…>`, `Emit<T>`, `Emitted<T>`,
-`EntityRandom`, `EntityRandomEcsExtensions`, `IForRange`, `IForSpan<T>`, the tile types (`Tile<TCell, TTile>`,
-`ITile<TKey>`, `ITileShape`, `TileFaces`, `TileNeighborhood`, `TileBoundary`, `TileIds`, `PaddedTile<TCell, TTile>`,
-`TileRows<TTile>`, `TileRow<TTile>`, `TileCursor<TCell, TTile>`, `TileReads`) and the attributes `EntityMethodAttribute`,
-`ConsumeAttribute`, `UpdateIntervalAttribute`, `SumAttribute`, `ProductAttribute`, `MinAttribute`, `MaxAttribute`,
-`AllAttribute`, `AnyAttribute`, `LookupKeyAttribute`, `UniqueKeyAttribute`, `GroupAttribute`, `GroupByAttribute`,
-`WhenTargetDestroyedAttribute`, `NotSavedAttribute`, the system types (`EcsSystemAttribute`, `SystemHandle`, and for the generated code `ISystemCode`, `ISystemSet`,
-`SystemDeclarations`, `SystemCode`, `GenericSystemCodeAttribute`, `MutColumn`) are new in `namespace EasyEcs`. A file that imports another namespace with a type of that name gets
+These types are new in `namespace EasyEcs`. A file that imports another namespace with a type of the same name gets
 CS0104 (ambiguous reference): qualify the name, or alias it with a `using` directive.
+
+- `EntityRandom`, `EntityRandomEcsExtensions`, `SimdMode`, `FloatMode`, `FusionMode`, `SystemHandle`, `Emit<T>`, `Emitted<T>`, `Reduce<T>`, `IReduction<T>`, `Scratch<T>`, `Lookup<T>`, `LookupExtensions`, `ReadOnlyMaybe<T>`, `Lanes`, `IForEachMasked<…>`, `IForEachRun`, `ComponentRun`, `IForRange`, `IForSpan<T>`, `IDrain<T>`, `IDirectMapped<TKey>`, `IOrderKey<TKey>`, `RowClusters`, `ClusterPair`, `Tile<TCell,TTile>`, `Cell<TCell,TTile>`, `ITile<TKey>`, `ITileShape`, `ITileLayers`, `ILayer`, `Layer<TCell,TTile,TLayer>`, `Ground<TTile>`, `TileColumns<TCell,TTile>`, `TileCursor<TCell,TTile>`, `TileRow<TTile>`, `TileRows<TTile>`, `TileIds`, `TileFaces`, `TileNeighborhood`, `TileBoundary`, `TileStencil`.
+- Attributes: `EcsSystemAttribute`, `UpdateIntervalAttribute`, `EntityMethodAttribute`, `ConsumeAttribute`, `DrainAttribute`, `AccumulateAttribute`, `SumAttribute`, `ProductAttribute`, `MinAttribute`, `MaxAttribute`, `MinByAttribute`, `MaxByAttribute`, `AllAttribute`, `AnyAttribute`, `LookupKeyAttribute`, `UniqueKeyAttribute`, `GroupAttribute`, `GroupByAttribute`, `NotSavedAttribute`, `WhenTargetDestroyedAttribute`, `PrefabAttribute`, `ViewAttribute`, `TileAttribute`, `GaussSeidelAttribute`, `NeighborAttribute`, `OrderByAttribute`, `WithAnyAttribute<…>`.
+- Used by generated code and hidden from IntelliSense, but able to clash in the same way: `ConstructorFieldsAttribute`, `EveryRow`, `GenericSystemCodeAttribute`, `ILane<TSelf,T>`, `ILaneForms1`, `ILaneForms2`, `ILaneForms4`, `ILaneForms8`, `ILaneSkips4`, `ILaneWalk1`, `ILaneWalk2`, `ILaneWalk4`, `ILaneWalk8`, `IMarkedRow`, `IMode`, `IPairJob`, `IRowOrder<T>`, `ISystemCode`, `ISystemSet`, `ITileColors<TKey>`, `ITileStep`, `InlineBodyAttribute`, `Interleaved`, `Lane128<T>`, `Lane256<T>`, `Lane512<T>`, `LaneKernel`, `LaneMath`, `LaneShuffle`, `LookupLanes`, `MarkedRows`, `MutColumn`, `PairRun`, `PassingRows`, `PlaneLoads`, `RandomLanes`, `RecordLanes`, `RowBlocks`, `RowKeys`, `StreamingStores`, `SystemDeclarations`, `TableLanes`, `TileCells`, `TileColoring`, `TileNeighborCache<…>`, `TileNeighbors`, `TilePlane<TCell,TTile>`, `TileSteps<…>`, `TypeRegistry`.
 
 ## v4.6 → v4.7 [#v4-6-to-v4-7]
 
