@@ -165,7 +165,7 @@ public ref struct StunRecover
 #pragma warning restore EECS026, EECS030, EECS055
 
 [MemoryDiagnoser]
-public class OperationBenchmark
+public partial class OperationBenchmark
 {
     [Params(100_000)] public int Entities;
 
