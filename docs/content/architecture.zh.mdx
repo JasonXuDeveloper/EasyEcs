@@ -36,7 +36,7 @@ flowchart TB
   不按实体重复存。除此之外唯一的每实体状态是可选的：World 创建了值索引之后，索引会按实体 id 维护一个节点。
 - **表是数组结构（SoA）。** 一个原型（archetype）就是一张表：每种组件一列，每个实体一行，外加每行一个 `EntityId`
   （索引和版本挨在一起，8 字节，拿句柄只需一次读取）。遍历从头到尾扫列，这正是硬件预取和 SIMD 最擅长的访问方式。
-  - 非托管列是固定在 POH（pinned object heap）上的数组，第 0 行从 64 字节边界开始：大小是 2 的幂的组件，一行永远不会跨两条缓存行，
+  - 非托管列在原生内存上（见[World 的内存放在哪](#memory)），第 0 行从 64 字节边界开始：大小是 2 的幂的组件，一行永远不会跨两条缓存行，
     向量读取也始终对齐。
   - 含引用的类型用普通 `T[]` 存；一行失去实体或组件时，这行的引用会被清掉，GC 才能回收它们指向的对象。
   - [`DynamicBuffer<T>`](/zh/docs/guide/data/dynamic-buffers) 列每行存一个引用，指向这一行自己的列表，第一次写入时才创建。
@@ -71,7 +71,8 @@ flowchart TB
 
 只有新旧 tick 混在一起的字才逐行比较，一条 SIMD 指令比四行。结果是每字 64 位，和存在位一样，直接复用行过滤的机制。
 移除一个被追踪的组件时，会给这一行打上 tick 并清掉存在位：`Removed<T>` 过滤就是“位已清且 tick 足够新”，移除检测不需要额外存储；
-移除还有自己的块摘要，写入不会让移除遍历去访问那些字
+移除还有自己的块摘要，写入不会让移除遍历去访问那些字。列自己的摘要（它最新的 tick 和块摘要的位置）就在这一列第一个字
+之前的那条缓存行上，所以持有某个字地址的写入不读表就能找到它的块和列
 （[D23](/zh/docs/decisions#d23-change-summaries-per-block-removals-summarized-apart)）。没有追踪的组件既没有 tick 列，也没有打 tick 的代码：
 这些判断在 JIT 时就是常量。
 
@@ -113,6 +114,18 @@ flowchart LR
 
 - `entity.Get<T>()` 是：检查 16 字节记录里的版本，在表里查列（位到列的小数组），列有存在位时测一位，然后按下标读一次。
 - `CreateEntity(a, b, …)`、`Set(a, b, …)` 和 `GetOrAdd<T>()` 走每张表缓存的迁移边，重复的结构变更只是一次数组读取加一次行复制。
+
+## World 的内存放在哪 [#memory]
+
+- **原生内存。** World 拥有的所有非托管缓冲（实体记录和行、非托管列、存在位、变更 tick 摘要、空闲 id、关系链接、快照副本、排序和配对
+  的临时空间）都是 [mimalloc](https://github.com/microsoft/mimalloc) 上按 64 字节对齐的块，包里带着六个运行时的库，分配和扩容它们
+  不会触发垃圾回收。含引用类型的列和值索引的 id 列表仍在 GC 堆上；库加载不了时用固定对象堆
+  （[D170](/zh/docs/decisions#d170-mimalloc)、[D171](/zh/docs/decisions#d171-mimalloc-aot-wasm)）。
+- **被替换的块延后释放**，等没有遍历在运行时才释放，因为遍历可能还持有块里的地址。`TrimExcess` 放掉的内存要等下一次更新或下一次 trim。
+- **大页（Linux）。** 大小事先确定的大列或记录数组（预留、初始容量、快照副本）在透明大页不是 `never` 时放到 2 MiB 页上；翻倍扩容的
+  各步仍用 4 KiB 页（[D123](/zh/docs/decisions#d123-huge-pages)）。
+- **预留时就把页缺页进来**（Linux 5.14 及以上），填充它的那个 tick 不用再付缺页的代价
+  （[D163](/zh/docs/decisions#d163-populate-reservations)）。
 
 ## 实体生命周期 [#entity-lifecycle]
 
@@ -191,6 +204,8 @@ flowchart LR
   重新读取列引用和位。
 - job 改变了正在访问的实体的原型时，它通过 `ref` 写的东西落在旧行（现在是墓碑）里。job 返回后，遍历把 job 写的组件
   （`WriteMask`，由 `ref` 参数生成）复制到实体的新行，写入一个都不会丢。
+- 在条件成立时修改本行实体的向量循环只做标记；被标记的行在遍历结束时按方法的行顺序得到修改
+  （[方法里能用什么](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)）。
 - `Query` 遵循同样的规则。它的枚举器把热状态（行号、行数、实体行、列引用）放在自己的字段里，循环调用的每个成员都内联，
   JIT 因此能把它们留在寄存器里。冷状态放在按线程池化的 `QueryWalk` 里，每张表、每次结构变更才访问一次。
   一个票据（ticket）用来区分遍历的当前使用者和已经结束的枚举器副本。
@@ -234,11 +249,17 @@ flowchart LR
 | `SystemGenerator` | 把 `[ForEach]` 方法变成结构体 job（逐实体，或对 span 参数按连续行段），放在单独的 file 类里，通过 `[UnsafeAccessor]` 调用用户方法（[D16](/zh/docs/decisions#d16-no-partial-generated-code-lives-outside-the-users-type)）。每个 `[EcsSystem]` 得到一个代码结构体（`__X_SystemCode : ISystemCode`：钩子、job、访问集和节奏），每个程序集得到一个系统集合（`__EasyEcsSystems`），由模块初始化器注册；系统之外的静态方法得到一个入口。生成的 job 声明 `OneQuery`（它的过滤条件是常量），遍历直接读 World 按 job 类型保存的查询（[D104](/zh/docs/decisions#d104-one-query-per-job-type)）。`[Changed<T>]` / `[Removed<T>]` 变成 `Since(LastRunTick + 1)` 加一次对 `T` 的读声明；`Parallel = true` 把 job 分块执行。不可能做结构变更的 job 会加上 `INoStructuralChanges`。处理数值的逐实体方法会按方法体生成向量循环（`Kernel`：分支用掩码，支持窄通道、结构体值、宽行；[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)），否则给出逐行运行的原因；`[EntityMethod]`、`[Consume]` 和 `[UpdateInterval]` 也在这里编译。 |
 | `ComponentGenerator` | 为每个组件和单例生成 C# 14 扩展成员：`entity.Health`、`HasHealth`、`SetHealth(…)`、`IsDead`、`world.Clock`、`world.KillsIndex`、每种查询形状的 `item.Position`、缓冲和预制体的写方法，以及存档可以引用的类型和类型声明的设置（`[GroupBy]`、`[WhenTargetDestroyed]`、`[NotSaved]`）的注册。 |
 | `PartGenerator` | 把 partial 结构体用特性声明的内容写进它的另一个部分：由 `[Sum]` .. `[Any]` 生成 `IReduction<T>`，由 `[LookupKey]` / `[UniqueKey]` 生成显式的 `Key`，由 `[Group]` 生成 `Group`（[D101](/zh/docs/decisions#d101-declaration-attributes)）。 |
-| `EasyEcsAnalyzer` | 报告 EECS002–EECS138：生成器跳过的无效输入，以及违反 [ECS 设计原则](/zh/docs/ecs-principles)的代码，以及能用但有开销的代码。每个领域一个分析器（声明、系统、性能、用法、线程、生成部分、生成形式、lambda 遍历、视图、记录、遍历融合；`EasyEcsAnalyzer.All`），所以 `NoWarn` 掉一个领域的规则就省下它的开销。生成器从不报诊断，两者共用同一套检查。机械性的修复由 [EasyEcs.CodeFixes](/zh/docs/guide/help/analyzer) 提供。 |
+| `EasyEcsAnalyzer` | 报告 EECS002–EECS138：生成器跳过的无效输入，以及违反 [ECS 设计原则](/zh/docs/ecs-principles)的代码，以及能用但有开销的代码。每个领域一个分析器（声明、系统、性能、用法、线程、生成部分、生成形式、lambda 遍历、视图、记录、遍历融合、配对、瓦片、成员、原生互操作；`EasyEcsAnalyzer.All`），所以 `NoWarn` 掉一个领域的规则就省下它的开销。生成器从不报诊断，两者共用同一套检查。机械性的修复由 [EasyEcs.CodeFixes](/zh/docs/guide/help/analyzer) 提供。 |
 
 生成器遵循增量生成的规则：先用 `ForAttributeWithMetadataName` 或纯语法谓词过滤；模型是由字符串组成、可比较相等的 record
 （任何符号、语法节点或位置都不会留到变换之后）；每个阶段都有追踪名；还有测试（`GeneratorTests`）保证一次编辑只重跑它改变的阶段，
-在构建中和 IDE 打字时（跳过实现输出）都是如此，并且没有变换会绑定成员体：每次编译都会对每个匹配的节点重跑变换，所以变换只读声明和类型名。
+在构建中和 IDE 打字时（跳过实现输出）都是如此，并且没有变换会绑定成员体：每次编译都会对每个匹配的节点重跑变换，所以变换只读声明和类型名。类型的模型（运行入口、记录遍历、
+`[EntityMethod]` 类型、系统）只由声明构建；方法体说了什么（它的向量循环、查找、配对形式）是按方法的单独模型，只合并进实现输出，
+所以在方法体里敲键不会重跑任何源输出。运行入口和 `[EntityMethod]` 的入口点是源输出，打字时 IDE 仍保留这些成员；lambda 遍历和
+瓦片加载在语法提供器之后的步骤里绑定。
+
+引用方项目的生成器读不到已编译程序集里的方法体，所以声明方项目的生成器把每个公开构造函数设置了什么、每个小的公开辅助方法的方法体
+记录在程序集里（隐藏的 `ConstructorFields` 和 `InlineBody` 特性），引用方按程序集读一次。
 
 ## 类型下标 [#type-indices]
 
@@ -259,7 +280,7 @@ flowchart TB
     Owner["所有者线程<br/>Update、查询、结构变更"] --> Gate{"结构闸门<br/>普通标志位"}
     Owner --> Stage["并行阶段或<br/>并行 [ForEach]"]
     Stage -->|冻结| Gate
-    Stage --> Helpers["调用线程 + 线程池助手<br/>通过一个游标领取任务"]
+    Stage --> Helpers["调用线程 + 本库的帮手线程<br/>通过一个游标领取任务"]
     Helpers --> Shared{"共享闸门（CAS）<br/>只走冷路径"}
 ```
 
@@ -276,11 +297,17 @@ flowchart TB
   组件类型、系统、驻留的过滤条件、缓冲池和记录池），要么用 CAS 换掉一个不可变数组（查询缓存、查询备忘，以及按 job 类型保存的查询，
   重置是一次 `Interlocked.Exchange`）。从不锁普通对象（`lock (this)`、`lock (list)`）：它的监视器在对象头里，竞争时会膨胀
   （[D106](/zh/docs/decisions#d106-lock-or-cas)）。
-- 并行运行使用调用线程，加上可复用的 `IThreadPoolWorkItem` 助手；助手通过一个独占缓存行的 `Interlocked` 游标领取任务（高 32 位是本次运行的纪元，
-  启动太晚的助手不会碰到下一次运行），也就是动态调度，OpenMP 的 `schedule(dynamic, n)`。并行 `[ForEach]` 的块是 64 行的倍数，两个线程
-  不会共用一个存在位字；写追踪组件的 job 默认按 4,096 行的倍数切块，两个线程不会共用一个块的变更 tick 摘要。设了 `ChunkSize` 时块可以切开
-  一个 4,096 行的区段：遍历先按自己的 tick 打开它覆盖的块，摘要每写 64 行做一次原子 OR（[D67](/zh/docs/decisions#d67-chunk-rows)）。每个 job 和阶段都会测量自己的运行，只有当助手能让一次运行快至少五分之一时才唤醒它们
-  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）。每次更新零分配。
+- 并行运行使用调用线程，加上每个进程一组固定的帮手线程，不用线程池：线程池启动线程时会分配内存，还要建立它的每线程状态
+  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）。帮手通过一个独占缓存行的
+  `Interlocked` 游标领取任务（高 32 位是本次运行的纪元，启动太晚的帮手不会碰到下一次运行），也就是动态调度，OpenMP 的
+  `schedule(dynamic, n)`。没有事可做的帮手先自旋 100 µs 再停放。
+- **分块**是 64 行的倍数，两个线程不会共用一个存在位字。块大小由测得的每行开销决定
+  （[D130](/zh/docs/decisions#d130-measured-chunks)）；每块要合并结果的一遍（`Reduce<T>`、`Emit<T>`）只按行数和字节数切分，约 64 块、
+  每块至少 32 KB，边界因此与时间无关（[D125](/zh/docs/decisions#d125-scheduler-tuning)）。写追踪组件的方法在块足够长时按 4,096 行的
+  倍数切块，两个线程不会共用一个块的变更 tick 摘要；更短的块（重的行、`ChunkSize`）先按本次遍历的 tick 打开它覆盖的块，摘要每写
+  64 行做一次原子 OR（[D67](/zh/docs/decisions#d67-chunk-rows)）。
+- **唤醒。** 每个 job 和阶段都测量自己的运行，只有当带帮手的一次运行比各项线程时间之和快五分之一、且不比独自运行慢四分之一以上
+  （独自运行隔一段时间测一次）时才留着帮手。每次更新零分配。
 - 一次运行的同步只按块、按次，从不按行：领一块是在游标上做一次比较并交换，做完一块是对剩余块数做一次 `Interlocked.Decrement`（再对用时做一次
   `Interlocked.Add`）；调用线程用 `Volatile.Read` 自旋等这个计数，每次 `Decrement` 的完整内存屏障让这一块的写入（包括它的部分结果）排在合并之前
   （[运行器怎样同步](/zh/docs/guide/performance/threading#runner-contract)）。

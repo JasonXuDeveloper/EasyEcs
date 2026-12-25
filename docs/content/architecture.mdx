@@ -41,8 +41,8 @@ flowchart TB
 - **Tables are structures of arrays.** An archetype is a table with one column per component type and one row per
   entity, plus an `EntityId` per row (index and version side by side, 8 bytes, so a handle needs one load). Passes walk
   columns front to back, which hardware prefetchers and SIMD handle best.
-  - Unmanaged columns are pinned arrays (pinned object heap) whose row 0 starts on a 64-byte boundary: a row of a
-    power-of-two-sized component never straddles two lines, and vector loads stay aligned.
+  - Unmanaged columns are native memory ([Where a world's memory lives](#memory)) whose row 0 starts on a 64-byte
+    boundary: a row of a power-of-two-sized component never straddles two lines, and vector loads stay aligned.
   - Columns of types that hold references are plain `T[]`; a row's references are cleared when the row loses its
     entity or its component, so the GC can collect what they pointed to.
   - A [`DynamicBuffer<T>`](/en/docs/guide/data/dynamic-buffers) column holds one reference per row to that row's own
@@ -88,7 +88,8 @@ Only words that mix older and newer ticks compare their rows, four per SIMD inst
 word, like presence bits, so it rides on the same row filters. Removing a tracked component stamps its row's tick and
 clears its presence bit: a `Removed<T>` filter is "bit clear and tick recent enough", so removal detection needs no
 extra storage, and removals keep their own block summaries so that writes do not make removal passes visit their
-words ([D23](/en/docs/decisions#d23-change-summaries-per-block-removals-summarized-apart)). Untracked components
+words. A column's own summary (its latest tick and where its block summaries are) sits on the cache line right before
+its first word, so a write that holds the word's address reaches its block and column without reading the table ([D23](/en/docs/decisions#d23-change-summaries-per-block-removals-summarized-apart)). Untracked components
 have no tick column and no stamping code: the checks are JIT-time constants.
 
 ### Value and relation indexes [#indexes]
@@ -135,6 +136,22 @@ flowchart LR
   array), one presence-bit test when the column has bits, then an indexed load.
 - `CreateEntity(a, b, …)`, `Set(a, b, …)` and `GetOrAdd<T>()` follow transitions cached per table, so a repeated
   structural change is one array load plus the row copy.
+
+## Where a world's memory lives [#memory]
+
+- **Native memory.** Every unmanaged buffer a world owns (entity records and rows, unmanaged columns, presence bits,
+  change-tick summaries, free ids, relation links, snapshot copies, sort and pair scratch) is a 64-byte-aligned block
+  of [mimalloc](https://github.com/microsoft/mimalloc), which the package carries for six runtimes, so allocating and
+  growing them starts no garbage collection. Columns of types with references and value indexes' id lists stay on the
+  GC heap; where the library does not load, the pinned heap is used
+  ([D170](/en/docs/decisions#d170-mimalloc), [D171](/en/docs/decisions#d171-mimalloc-aot-wasm)).
+- **A replaced block is freed late**, once no pass runs, since a pass may hold an address into it. What `TrimExcess`
+  lets go waits for the next update or trim.
+- **Huge pages (Linux).** A large column or record array whose size was decided up front (a reservation, the initial
+  capacity, a snapshot's copy) is put on 2 MiB pages when transparent huge pages are not `never`; the steps of a
+  doubling stay on 4 KiB pages ([D123](/en/docs/decisions#d123-huge-pages)).
+- **A reservation faults its pages in** (Linux 5.14 and later), so the tick that fills it pays no page faults
+  ([D163](/en/docs/decisions#d163-populate-reservations)).
 
 ## Entity lifecycle [#entity-lifecycle]
 
@@ -226,6 +243,9 @@ Every iteration API walks tables front to back. What differs is the bookkeeping 
 - When a job changes the archetype of the entity it visits, its writes through the refs land in the old row (now a
   tombstone). After the job returns, the pass copies the components the job writes (`WriteMask`, generated from its
   `ref` parameters) to the entity's new row, so no write is lost.
+- A vector loop that changes its row's entity under a condition only marks the row; the marked rows get the change,
+  in the method's row order, when the pass ends
+  ([what a method may use](/en/docs/guide/performance/vector-loops#what-a-method-may-use)).
 - `Query` follows the same rules. Its enumerator keeps the hot state (row, row count, entity rows, column refs) in its
   own fields, and every member a loop calls is inlined, so the JIT keeps them in registers. The cold state lives in a
   `QueryWalk`, pooled per thread, reached once per table and per structural change. A ticket tells a walk's current
@@ -278,13 +298,22 @@ flowchart LR
 | `SystemGenerator` | Turns `[ForEach]` methods into struct jobs (per entity, or per run of rows for span parameters) in a file class of their own, which call the user's method through `[UnsafeAccessor]` ([D16](/en/docs/decisions#d16-no-partial-generated-code-lives-outside-the-users-type)). Each `[EcsSystem]` gets a code struct (`__X_SystemCode : ISystemCode`: its hooks, jobs, access set and cadence), and each assembly a system set (`__EasyEcsSystems`) registered by a module initializer; a static method outside a system gets an entry point. A generated job declares `OneQuery` (its filter is a constant), so its passes read the query the world keeps for the job type ([D104](/en/docs/decisions#d104-one-query-per-job-type)). `[Changed<T>]` / `[Removed<T>]` become `Since(LastRunTick + 1)` and a declared read of `T`; `Parallel = true` runs the job over chunks. Jobs that cannot change structure get `INoStructuralChanges`. A per-entity method over numbers gets a vector loop written from its body (`Kernel`: masks for branches, narrow lanes, struct values, wide rows; [D68](/en/docs/decisions#d68-vector-loops-without-opting-in)), or the reason it runs row by row; `[EntityMethod]`, `[Consume]` and `[UpdateInterval]` are compiled here too. |
 | `ComponentGenerator` | C# 14 extension members per component and singleton: `entity.Health`, `HasHealth`, `SetHealth(…)`, `IsDead`, `world.Clock`, `world.KillsIndex`, `item.Position` per query shape, the buffer and prefab writers, and the registration of the types a save may name and of the setup a type declares (`[GroupBy]`, `[WhenTargetDestroyed]`, `[NotSaved]`). |
 | `PartGenerator` | Writes what a partial struct declares with attributes into a part of it: `IReduction<T>` from `[Sum]` .. `[Any]`, the explicit `Key` of `[LookupKey]` / `[UniqueKey]`, the `Group` of `[Group]` ([D101](/en/docs/decisions#d101-declaration-attributes)). |
-| `EasyEcsAnalyzer` | Reports EECS002–EECS138: input the generators skip, code that breaks the [ECS principles](/en/docs/ecs-principles), and code that works but costs. One analyzer per area (declarations, systems, performance, usage, threads, parts, forms, lambda passes, views, records, fusion; `EasyEcsAnalyzer.All`), so a `NoWarn` of an area's rules skips its cost. Generators never report diagnostics; both use the same checks. [EasyEcs.CodeFixes](/en/docs/guide/help/analyzer) offers the mechanical fixes. |
+| `EasyEcsAnalyzer` | Reports EECS002–EECS138: input the generators skip, code that breaks the [ECS principles](/en/docs/ecs-principles), and code that works but costs. One analyzer per area (declarations, systems, performance, usage, threads, parts, forms, lambda passes, views, records, fusion, pairs, tiles, members, native; `EasyEcsAnalyzer.All`), so a `NoWarn` of an area's rules skips its cost. Generators never report diagnostics; both use the same checks. [EasyEcs.CodeFixes](/en/docs/guide/help/analyzer) offers the mechanical fixes. |
 
 The generators follow the incremental rules: `ForAttributeWithMetadataName` or syntax-only predicates first, models
 that are equatable records of strings (no symbol, node or location survives a transform), a tracking name per stage,
 and tests (`GeneratorTests`) that an edit reruns only the stages it changes, in a build and as the IDE runs the
 generators while typing (implementation outputs skipped), and that no transform binds a member body: a transform runs
-again on every compilation for every node it matches, so it reads declarations and type names only.
+again on every compilation for every node it matches, so it reads declarations and type names only. The models of
+types (runners, record passes, `[EntityMethod]` types, systems) are built from declarations; what a method's body
+says (its vector loop, lookups, pair form) is a model per method merged only into implementation outputs, so a
+keystroke inside a body reruns no source output. A runner's and an `[EntityMethod]`'s entry points are a source
+output, so the IDE keeps those members while you type; lambda passes and tile loads are bound in a step after their
+syntax provider.
+
+A referencing project's generator cannot read the bodies in a compiled assembly, so the generator of the declaring
+project records in it what each public constructor sets and the body of each small public helper (hidden
+`ConstructorFields` and `InlineBody` attributes), and the referencing side reads them back once per assembly.
 
 ## Type indices [#type-indices]
 
@@ -308,7 +337,7 @@ flowchart TB
     Owner["Owner thread<br/>Update, queries, structural changes"] --> Gate{"Structural gate<br/>plain flag"}
     Owner --> Stage["Parallel stage or<br/>parallel [ForEach]"]
     Stage -->|freezes| Gate
-    Stage --> Helpers["Caller + thread-pool helpers<br/>claim items by one cursor"]
+    Stage --> Helpers["Caller + the library's helper threads<br/>claim items by one cursor"]
     Helpers --> Shared{"Shared gate (CAS)<br/>cold paths only"}
 ```
 
@@ -331,15 +360,21 @@ flowchart TB
   pools) or swaps an immutable array by compare-and-swap (the query cache, the query memo and the queries kept per job
   type, whose reset is one `Interlocked.Exchange`). It never locks a plain object (`lock (this)`, `lock (list)`), whose
   monitor sits in the object header and inflates under contention ([D106](/en/docs/decisions#d106-lock-or-cas)).
-- Parallel runs use the calling thread plus reusable `IThreadPoolWorkItem` helpers that claim items through one
-  `Interlocked` cursor, alone on its cache line (the run's epoch in the high 32 bits, so a helper that starts late never
-  touches the next run): dynamic scheduling, OpenMP's `schedule(dynamic, n)`. The chunks of a parallel `[ForEach]` are multiples of
-  64 rows, so no two threads share a presence-bit word; by default a job that writes a tracked component cuts at
-  multiples of 4,096 rows, so no two threads share a block's change-tick summary. With `ChunkSize` its chunks may split
-  a block: the pass opens the blocks it covers at its tick first, and their summaries take an atomic OR per 64 written
-  rows ([D67](/en/docs/decisions#d67-chunk-rows)). Each job and stage measures its runs and wakes helpers only while they make a run at least a fifth faster
-  ([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)). Nothing is
-  allocated per update.
+- Parallel runs use the calling thread plus a fixed set of helper threads, one per process, not the thread pool: a
+  pool thread that starts allocates and sets up its per-thread state ([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)).
+  They claim items through one `Interlocked` cursor, alone on its cache line (the run's epoch in the high 32 bits, so
+  a helper that starts late never touches the next run): dynamic scheduling, OpenMP's `schedule(dynamic, n)`. A helper
+  with nothing to run spins for 100 µs, then parks.
+- **Chunks** are multiples of 64 rows, so no two threads share a presence-bit word. Their size comes from the measured
+  cost of the rows ([D130](/en/docs/decisions#d130-measured-chunks)); a pass that merges a result per chunk
+  (`Reduce<T>`, `Emit<T>`) is cut by rows and bytes alone, about 64 chunks of at least 32 KB, so its boundaries do
+  not follow timing ([D125](/en/docs/decisions#d125-scheduler-tuning)). A method that writes a tracked component cuts
+  at multiples of 4,096 rows where its chunks are that long, so no two threads share a block's change-tick summary;
+  shorter chunks (heavy rows, `ChunkSize`) open the blocks they cover at the pass's tick first and set their
+  summaries with an atomic OR per 64 written rows ([D67](/en/docs/decisions#d67-chunk-rows)).
+- **Waking.** Each job and stage measures its runs and keeps helpers only while a run with them is a fifth faster than
+  its items' summed thread time and not a quarter slower than a run alone, measured now and then. Nothing is allocated
+  per update.
 - A run's synchronization is per chunk and per run, never per row: a chunk is claimed by one compare-and-swap on the
   cursor and finished by one `Interlocked.Decrement` of the chunks remaining (and an `Interlocked.Add` of its time);
   the caller spins on `Volatile.Read` of that count, and each `Decrement`'s full fence orders the chunk's writes, its
