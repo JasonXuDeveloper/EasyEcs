@@ -96,7 +96,8 @@ Four things happen to the method:
 - **`if` / `else` and `?:`** become comparison masks: every lane computes both sides and the mask picks one. A `return`
   under a condition switches its lanes off for the rest of the method.
 - **The rows left over** after the last whole vector, and every row on hardware without vector units, run your method
-  itself, so the results never depend on the lane count.
+  itself, so the results never depend on the lane count. A method of plain arithmetic over its components also walks
+  most of those rows with 256-bit and 128-bit vectors first.
 
 ### Components with several fields [#several-fields]
 
