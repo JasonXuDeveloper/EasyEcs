@@ -108,6 +108,10 @@ const leadList = (zh: boolean, n = 3) => {
 const time = (ns: number) => formatTime(ns).replace(' ', '\u00a0');
 /** The lead figure under the hero: the biggest lead; the cards under it show the next ones */
 const topLead = leads[0];
+/** The comparison the home page's code sample is: burn or recover, clamped, with a total */
+const burnLead = featureComparison().find(
+  (l) => l.anchor === 'conditional-arithmetic',
+);
 /** Every other clear lead (the other library takes at least `leadRatio` times as long), biggest first */
 const nextLeads = leads.slice(1);
 /** How many times EasyEcs' time the next-fastest library takes for the whole tick, when EasyEcs is the fastest */
@@ -234,6 +238,8 @@ interface Copy {
   /** Over the two halves of the code sample */
   codeYours: string;
   codeGenerated: string;
+  /** Beside the bars under the code sample: the same rule measured in every library */
+  codeResult: string;
   howTitle: string;
   howText: string;
   steps: { title: string; text: string; code: string }[];
@@ -259,41 +265,58 @@ interface Copy {
   ctaLlms: string;
 }
 
-const heroCode = `public record struct Position(float X, float Y) : IComponent;
-public record struct Velocity(float X, float Y) : IComponent;
-public struct Dead : IComponent;                  // a tag
-public record struct Clock(float Dt) : ISingletonComponent;
+const heroCode = `public record struct Burn(int Phase, float Damage) : IComponent;
+public record struct Health(float Value) : IComponent;
+public partial struct Burned : ISingletonComponent
+{
+    [Sum] public int Units;
+}
 
 [EcsSystem]
-public ref struct MovementSystem
+public ref struct BurnSystem
 {
-    [ForEach, Without<Dead>]       // in reads, ref writes
-    static void Move(ref Position p, in Velocity v,
-                     in Clock clock)
+    [ForEach]
+    static void Tick(ref Burn burn, ref Health health,
+                     ref Reduce<Burned> burned)
     {
-        p.X += v.X * clock.Dt;
-        p.Y += v.Y * clock.Dt;
+        if (++burn.Phase == 3) burn.Phase = 0;
+        if (burn.Phase == 0)           // one tick in three
+        {
+            health.Value = Math.Max(health.Value - burn.Damage, 0);
+            burned.Value.Units++;
+        }
+        else
+            health.Value = Math.Min(health.Value + 2, 100);
     }
 }`;
 
 /**
- * What the generator writes for \`Move\` above, trimmed: taken from the generated file (EmitCompilerGeneratedFiles)
- * and shortened. Refresh it when the generator changes this form (audit-docs).
+ * What the generator writes for `Tick` above: the loop of the generated file (EmitCompilerGeneratedFiles), with the
+ * constants' setup and the casts between int and float lanes left out and the locals named after what they hold
+ * (phase is `__c1_0`, health `__c2_0`, units `__a2_0`). Refresh it when the generator changes this form
+ * (audit-docs). ConditionalComparison measures the same rule in every library.
  */
-const vectorCode = `var __u0 = LF.Create(this.__u0);   // clock.Dt, in every lane
-for (; i < end; i += LF.Count)     // Vector512, 256 or 128
+const vectorCode = `for (; i < end; i += LF.Count)   // 16 units with AVX-512
 {
-    var __c1_0 = LF.Load(ref e1, i);   // positions, X and Y
-    var __c2_0 = LF.Load(ref e2, i);   // velocities
-    // several rows per instruction: 8 with AVX-512
-    __c1_0 = __c1_0 + __c2_0 * __u0;
-    LF.Store(__c1_0, ref e1, i);
-}
+    LI.Load2(ref e1, i, out var phase, out var damage);
+    var health = LF.Load(ref e2, i);
 
-// The rows after the last whole vector: Move itself
-for (; i < rows; i++)
-    Move(ref Unsafe.Add(ref r1, i),
-         in Unsafe.Add(ref r2, i), in s2);`;
+    phase = phase + one;
+    phase = LI.SelectEqual(phase, three, zero, phase);
+
+    // The if: both sides, and a mask picks one per unit
+    health = LI.SelectEqual(phase, zero,
+        LF.Max(health - damage, none), health);
+    units = units - LI.Equal(phase, zero);   // true is -1
+    health = LI.SelectEqual(phase, zero,
+        health, LF.MinConstant(health + two, full));
+
+    LI.Store2(phase, damage, ref e1, i);
+    LF.Store(health, ref e2, i);
+}
+burned.Value.Units += LI.Sum(units);
+
+// The units after the last whole vector: Tick itself`;
 
 const stepCode = [
   `public record struct Position(float X, float Y) : IComponent;
@@ -323,7 +346,8 @@ const copy: Record<Locale, Copy> = {
     start: 'Get started',
     github: 'View on GitHub',
     demo: 'Try it in the browser',
-    statLabel: (library) => `Biggest lead, vs ${library}`,
+    statLabel: (library) =>
+      `Biggest lead, against the fastest of the others (${library})`,
     statClaim: (l) =>
       `${l.label.en}: ${time(l.ours.meanNs)} with EasyEcs, ${time(l.versus.row.meanNs)} with ${libraryName(l.versus.library)}.`,
     faster: 'faster',
@@ -373,9 +397,11 @@ const copy: Record<Locale, Copy> = {
     numbersLink: 'What the tick simulates',
     codeTitle: 'You write one row. The generator writes the SIMD.',
     codeText:
-      'Components are structs and a system is a method. The build turns the method into a loop that does the same arithmetic on several rows per instruction, with the same results bit for bit.',
+      'An if, two limits and a count: the kind of rule a compiler usually leaves as a branch per unit. The build turns it into a loop without branches that works on up to 16 units at once and counts them on the way, with the same results bit for bit.',
     codeYours: 'You write',
-    codeGenerated: 'The generator writes (trimmed)',
+    codeGenerated: 'The generator writes (trimmed, locals renamed)',
+    codeResult:
+      'The same rule over 100,000 units, measured in every library. The others run a plain loop, one unit at a time; the same speed there means writing the masks by hand.',
     howTitle: 'You write the logic. The generator writes the plumbing.',
     howText:
       'Systems cooperate only through the data they write, so each one does one job and can be read, tested and reordered on its own.',
@@ -598,7 +624,7 @@ const copy: Record<Locale, Copy> = {
     start: '快速开始',
     github: '在 GitHub 上查看',
     demo: '在浏览器里试试',
-    statLabel: (library) => `领先最多的一项，对比 ${library}`,
+    statLabel: (library) => `领先最多的一项，对比其余库中最快的 ${library}`,
     statClaim: (l) =>
       `${l.label.zh}：EasyEcs 用时 ${time(l.ours.meanNs)}，${libraryName(l.versus.library)} 要 ${time(l.versus.row.meanNs)}。`,
     faster: '更快',
@@ -648,9 +674,11 @@ const copy: Record<Locale, Copy> = {
     numbersLink: '这个 tick 模拟了什么',
     codeTitle: '你写一行的逻辑，SIMD 交给生成器',
     codeText:
-      '组件是结构体，系统是一个方法。编译时，这个方法变成一条指令处理多行的循环，算术不变，结果逐位一致。',
+      '一个 if、两个上下限、一个计数：这样的规则，编译器通常会给每个单位留一次分支。构建时它变成没有分支的循环，一次最多处理 16 个单位，边算边数，结果逐位一致。',
     codeYours: '你写的',
-    codeGenerated: '生成器写的（有删节）',
+    codeGenerated: '生成器写的（有删节，变量改了名）',
+    codeResult:
+      '同样的规则，10 万个单位，每个库都测过。别的库跑的是普通循环，一次处理一个单位；要达到同样的速度，得自己手写掩码。',
     howTitle: '你写业务逻辑，样板代码交给生成器',
     howText:
       '系统之间只通过数据协作，每个系统只做一件事，可以单独阅读、测试和调整顺序。',
@@ -953,6 +981,16 @@ const leadBars = (l: FeatureResult): Bar[] => [
   { name: l.versus.library, ns: l.versus.row.meanNs },
 ];
 
+/** EasyEcs against each of the other libraries, with how many times its time each takes */
+const allBars = (l: FeatureResult): Bar[] => [
+  { name: 'EasyEcs', ns: l.ours.meanNs, ours: true },
+  ...l.rivals.map((r) => ({
+    name: r.library,
+    ns: r.row.meanNs,
+    vs: formatRatio(r.vs),
+  })),
+];
+
 /** One lead in a card: what is measured, the ratio, the two bars */
 function LeadRow({
   lead,
@@ -1105,6 +1143,19 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
               </div>
             ))}
           </div>
+          {burnLead && (
+            <figure
+              className={cn(
+                surface,
+                'mt-4 grid items-center gap-x-10 gap-y-4 p-5 lg:grid-cols-2',
+              )}
+            >
+              <figcaption className="text-sm leading-relaxed text-fd-muted-foreground">
+                {t.codeResult}
+              </figcaption>
+              <Bars rows={allBars(burnLead)} />
+            </figure>
+          )}
         </Section>
 
         {/* The biggest lead as one figure, then the next leads and the whole tick */}
@@ -1130,7 +1181,7 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
                   <p className="max-w-md text-base leading-snug text-pretty sm:text-lg">
                     {t.statClaim(topLead)}
                   </p>
-                  <Bars rows={leadBars(topLead)} />
+                  <Bars rows={allBars(topLead)} />
                 </div>
               </div>
               {nextLeads.length > 0 && (
