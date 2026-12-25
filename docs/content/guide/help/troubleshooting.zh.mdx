@@ -353,7 +353,7 @@ InvalidOperationException: The tile's halo was exchanged without its mask (mask:
 
 - 带 `Mut<T>`、`World`、span、`Scratch<T>`、`DynamicBuffer<T>` 或 `Tile` 参数；
 - 带 `Lookup<T>` 却没有写 `SimdMode = SimdMode.Require`（它才会打开 gather）；
-- 有 `bool` 字段，或 `byte` 和 `float` 混用（通道宽度差得太远）；
+- `bool` 和别的字段放在同一个组件里（单独成一个组件就没问题），或 `byte` 和 `float` 混用（通道宽度差得太远）；
 - 组件字段很多，而方法对每个字段做的事很少：把用到的字段拆成单独的组件；
 - 调用了没有向量形式的函数，方法体又太轻，不值得按向量里的每一行各调一次；
 - 浮点累加但没有写 `FloatMode.Fast`。
