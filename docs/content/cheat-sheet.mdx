@@ -388,7 +388,7 @@ public ref struct AttackSystem
     [ForEach(Parallel = true)]
     static void Strike(in Aim aim, ref Reduce<Totals> totals, Emit<Hit> hits)
     {
-        totals.Combine(new Totals { Shots = 1 });
+        totals.Value.Shots++;
         hits.Add(new Hit(aim.Target, 5));
     }
 }

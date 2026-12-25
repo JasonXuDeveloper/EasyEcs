@@ -614,8 +614,10 @@ missing).
 - **Applying in parallel.** The records are a list: [`world.ParallelFor`](#parallel-for) runs a job over its
   elements in chunks, for work per record that writes only the record (a roll, an encoding).
 - **Saved like a buffer.** Snapshots and saves copy the records left in `Emitted<T>`.
-- **What it costs:** an append per record into the chunk's list. The chunk lists are reused at the largest size a chunk needed, so steady passes allocate nothing; per pass, one copy of each chunk's list into
-  `Emitted<T>`.
+- **What it costs:** an append per record into the chunk's list. The chunk lists are reused at the
+  largest size a chunk needed, so steady passes allocate nothing. When the pass ends each list is handed to
+  `Emitted<T>` as it is, O(chunks). The records are joined into one list, O(records), only when something reads them
+  as one span; a `[Drain]` method and `ParallelFor` do not.
 
 Records appended to a singleton's list by hand, row by row, keep the method on one thread:
 [EECS089](/en/docs/guide/help/analyzer#eecs089) points them to `Emit<T>`. `EmitBenchmark` compares a parallel and a serial
@@ -990,8 +992,8 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
   [`ChunkSize`](#chunk-rows) on a method that writes a tracked component, also one block opening per 4,096 rows before
   the pass and one atomic OR per 64 written rows. A [`Reduce<T>`](#reductions) adds a job copy per chunk, combined
   once when the pass ends; a [`Scratch<T>`](#scratch) one lookup of the thread's value per chunk; a
-  [`Lookup<T>`](#lookups) one entity lookup per read; an [`Emit<T>`](#emit) an append per record and one copy of
-  each chunk's list when the pass ends. `world.ParallelFor` costs what a parallel pass does, without the rows. The
+  [`Lookup<T>`](#lookups) one entity lookup per read; an [`Emit<T>`](#emit) an append per record and one hand-over
+  of each chunk's list, not a copy, when the pass ends. `world.ParallelFor` costs what a parallel pass does, without the rows. The
   atomics of a pass: [how the runner synchronizes](#runner-contract).
 - **Small work stays serial.** A table with fewer than 64 rows is never cut, and a pass with a `Reduce<T>` or an
   `Emit<T>` over fewer rows than one chunk (32 KB of the columns it reads, at least 64 rows) costs what the serial method does.
