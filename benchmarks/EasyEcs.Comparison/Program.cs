@@ -67,6 +67,8 @@ public static class Program
         var cold = new ColdCreateComparison();
         var conditional = new ConditionalComparison();
         var neighbors = new NeighborComparison();
+        var access = new RandomAccessComparison();
+        var fragments = new FragmentationComparison { Archetypes = 256 };
         (string Name, Action Setup, Action Cleanup)[] setups =
         [
             ("ChangeTracking EasyEcs", changes.SetupEasyEcs, changes.Cleanup),
@@ -111,6 +113,14 @@ public static class Program
             ("Neighbors Friflo", neighbors.SetupFriflo, neighbors.Cleanup),
             ("Neighbors Arch", neighbors.SetupArch, neighbors.Cleanup),
             ("Neighbors DefaultEcs", neighbors.SetupDefaultEcs, neighbors.Cleanup),
+            ("RandomAccess EasyEcs", access.SetupEasyEcs, access.Cleanup),
+            ("RandomAccess Friflo", access.SetupFriflo, access.Cleanup),
+            ("RandomAccess Arch", access.SetupArch, access.Cleanup),
+            ("RandomAccess DefaultEcs", access.SetupDefaultEcs, access.Cleanup),
+            ("Fragmentation EasyEcs", fragments.SetupEasyEcs, fragments.Cleanup),
+            ("Fragmentation Friflo", fragments.SetupFriflo, fragments.Cleanup),
+            ("Fragmentation Arch", fragments.SetupArch, fragments.Cleanup),
+            ("Fragmentation DefaultEcs", fragments.SetupDefaultEcs, fragments.Cleanup),
             ("Operations (every library)", new EcsComparison.Operations.OperationBenchmark().CheckAll, static () => { }),
             ("ColdCreate (every library)", cold.CheckAll, static () => { }), // each case cleans up after itself
         ];
