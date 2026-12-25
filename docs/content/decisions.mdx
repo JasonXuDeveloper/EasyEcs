@@ -574,9 +574,18 @@ latest tick as a bit mask with a bound for the rest. A `Changed<T>` pass finds t
 scan; a `Removed<T>` pass skips words by their removal bound and blocks by their own removal summaries, so writes of
 `T` do not make it visit their words.
 
+The column's own summary (its latest tick, and where its block summaries are) lies on the cache line right before the
+column's first word, so a write that holds the word's address reaches its block and column without reading the table.
+
 **Why.** BDN against the per-word summaries: RemovalComparison with 10 removals 1.07-1.09 -> 0.87 μs; ChangeTracking
 `Changed`, 10 written, 609-650 -> 514 ns; ChangeTrackingComparison 612-636 -> 497-573 ns. BattleServer,
 WorldSimulation and the 1,000-written cases are unchanged.
+
+The summary before the words removes a chain of loads that each wait for the one before: the first write of a word in a
+tick read the entity's record, the table, the column's index and then the block. Writes 61-131 rows apart showed it,
+since the processor has their data ready and waits only for the chain. In a small timing program, only writes, against
+the code before the native allocator ([D170](#d170-mimalloc)): every row 0.78 times the time, 61 rows apart 0.86,
+97 apart 0.96, 1,009 apart 0.80. `ChangeTrackingBenchmark`, three rounds: no row slower in every round.
 
 **What remains.** Friflo reports 10 removals in 0.70 μs: it collects the removed ids in a callback as they happen, so
 reading them costs nothing extra. EasyEcs keeps removals as data (D1): its pass costs about 90 ns plus about 30 ns
