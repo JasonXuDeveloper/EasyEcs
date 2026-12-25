@@ -317,7 +317,8 @@ entities between archetypes costs more than flipping bits, and the gap grows.
 those at zero as fallen (adds a tag) and a second pass revives them (removes it). EasyEcs' two methods are
 [vector loops](/en/docs/guide/performance/vector-loops#what-a-method-may-use) that mark the rows and apply the tag in
 bulk when each pass ends. Arch is measured in both forms its docs give: structural queries, which apply the changes at
-once, and a command buffer played back after each pass. Friflo and DefaultEcs record into their command buffers.
+once, and a command buffer played back after each pass. Friflo and DefaultEcs record into their command buffers; for
+Friflo, collecting the entities and changing them after the loop came out level.
 
 <Tabs items={['10 killed', '1,000 killed']}>
 <Tab value="10 killed">
@@ -332,7 +333,8 @@ once, and a command buffer played back after each pass. Friflo and DefaultEcs re
 </Tab>
 </Tabs>
 
-Friflo's command buffer is close to the direct changes: most of the cost is the passes themselves. The DefaultEcs row
+The three others walk the units one at a time to find the few that change; EasyEcs tests a vector of units at once and
+skips those with none. The DefaultEcs row
 at 1,000 carries an error as large as its mean in this run.
 
 ## Conditional arithmetic with a total [#conditional-arithmetic]

@@ -7,11 +7,12 @@ icon: ArrowRightLeft
 
 Arch 和 EasyEcs 都是原型（archetype）模型，所以移植大多是机械活：`QueryDescription` 变成过滤特性，struct job 的
 `Update` 变成 `[ForEach]` 方法，实体上的 `world.Add` / `Remove` / `Destroy` 变成句柄上的调用。唯一要改的习惯是查询途中怎么改结构：
-EasyEcs 没有命令缓冲，也没有单独的结构查询，因为每个变更都当场生效，遍历途中也一样。下面的示例就是仓库里真实的移植：
+EasyEcs 没有命令缓冲，也没有单独的结构查询，因为每个变更都当场生效，遍历途中也一样。下面的示例取自仓库里真实的移植：
 [`ArchSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Comparison/ArchSimulation.cs)，
 以及它的原版 EasyEcs World
 [`WorldSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/WorldSimulation.cs)，
-对比项目会校验两者产出的计数器一致。
+对比项目会校验两者产出的计数器一致。示例里 Arch 一侧用命令缓冲的写法，也就是 Arch 3.2 之前的写法；参与测量的移植版把同样的系统写成
+3.2 的结构查询。
 
 ## 开始之前 [#before-you-start]
 

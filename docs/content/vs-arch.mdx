@@ -61,8 +61,8 @@ Arch runs on more runtimes (netstandard2.1, net6.0, net8.0, net10.0 and Unity); 
 ## The same task in both [#same-task]
 
 The combat system of the headline tick: fighters attack on a cooldown and some hits set the target on fire. A plain
-Arch query cannot add `Burning` while it iterates, so the port records the change and plays it back after the system
-(`ArchSimulation.cs`). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
+Arch query cannot add `Burning` while it iterates; the port runs the system as a structural query, which can
+(`ArchSimulation.cs`; faster there than a command buffer). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
 vector loop, and a `[Drain]` method adds `Burning` when it ends (`WorldSimulation.cs`).
 
 <Tabs items={['EasyEcs', 'Arch']}>
@@ -110,7 +110,6 @@ private static readonly QueryDescription Fighters =
 private struct Fight : IForEachWithEntity<Attack, Hp>
 {
     public World W;
-    public CommandBuffer B;
 
     public void Update(Entity e, ref Attack attack, ref Hp hp)
     {
@@ -118,13 +117,12 @@ private struct Fight : IForEachWithEntity<Attack, Hp>
         attack.Cooldown = attack.Interval;
         hp.Value -= attack.Damage;
         if (e.Id % 20 == 0 && !W.Has<Fire>(e))
-            B.Add(e, new Fire { Ticks = 10 });   // recorded
+            W.Add(e, new Fire { Ticks = 10 });   // applied here
     }
 }
 
-var fight = new Fight { W = world, B = buffer };
-world.InlineEntityQuery<Fight, Attack, Hp>(in Fighters, ref fight);
-buffer.Playback(world);                          // applied here
+var fight = new Fight { W = world };
+world.InlineStructuralEntityQuery<Fight, Attack, Hp>(in Fighters, ref fight);
 ```
 
 </Tab>
