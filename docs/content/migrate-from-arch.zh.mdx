@@ -34,7 +34,7 @@ dotnet add package EasyEcs
 | `QueryDescription` | `[ForEach]` 方法上的过滤特性，或 `QueryFilter` | 只在方法上写一次；生成器把过滤存进静态字段。 |
 | `IForEach<T...>` + `InlineQuery` | `[EcsSystem]` 里的 `[ForEach]` 方法 | struct job 和调用由生成器写。 |
 | `CommandBuffer` + `Playback` | 直接调用 | 变更当场生效，后面的系统能看到。 |
-| 传给 job 的计数器对象 | 单例（`ISingletonComponent`） | 作为 `ref` 参数，每一遍只解析一次。 |
+| 传给 job 的计数器对象 | 单例（`ISingletonComponent`） | 通过 [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 参数计数，这一遍结束时合并。 |
 | Arch.Extended 的系统 | `[EcsSystem]`、`ISystemGroup`、`[UpdateBefore<T>]` / `[UpdateAfter<T>]` | 内置。 |
 | 事件 | `[Changed<T>]`、`[Removed<T>]`、之后再查询的标签 | 状态变化就是数据。 |
 
@@ -55,7 +55,7 @@ dotnet add package EasyEcs
 | `world.Add(entity, c)` | `entity.SetHealth(100, 100)`、`entity.Set(c)` |
 | `world.Add<Dead>(entity)` | `entity.SetDead()` |
 | `world.Remove<Health>(entity)` | `entity.RemoveHealth()`、`entity.Remove<T>()` |
-| `world.Has<Health>(entity)` | `entity.HasHealth`、`entity.IsDead` for a tag, `entity.Has<T>()` |
+| `world.Has<Health>(entity)` | `entity.HasHealth`、标签用 `entity.IsDead`, `entity.Has<T>()` |
 | `ref var c = ref world.Get<Health>(entity)` | `ref var hp = ref entity.Health`、`entity.Get<T>()` |
 | `world.Size` | `world.EntityCount` |
 | `entity.Id` | `entity.Id.Index`；数据里存 `entity.Id`（`EntityId`） |

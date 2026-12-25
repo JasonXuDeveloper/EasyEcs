@@ -135,7 +135,7 @@ buffer.Playback();                                    // 在这里才生效
 </Tab>
 </Tabs>
 
-计数器放在单例里，生成的 job 每一遍只解析一次。`Dead` 标签当场生效，所以同一次更新里后面的系统已经会跳过这具尸体。
+计数器放在单例里，每个方法通过 `ref Reduce<Deaths>` 参数累加（[归约](/zh/docs/guide/performance/threading#reductions)），这一遍结束时合并。`Dead` 标签当场生效，所以同一次更新里后面的系统已经会跳过这具尸体。
 
 ## 数字 [#numbers]
 
