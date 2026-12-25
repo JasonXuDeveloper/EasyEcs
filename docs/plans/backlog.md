@@ -2284,11 +2284,14 @@ numbers are written once about the final code).
             counts (3 of 37 were slower), the owner's call.
       - [x] **The home page's code** (owner, L64, L65; the numbers come with 6): the most impressive loop the generator writes in place of the movement loop,
             real emitted code; the biggest lead ("44x", measured 2026-10-23 against Arch 2.1.0) measured again.
-- [ ] **5b. Benchmark coverage before the rerun** (owner, L71): (a) `EasyEcs.Benchmark`: short classes for the pages with no
-      number, the vector loops (instead of the 118 cases of `KernelBenchmark`) and pair methods, and interop, `[Consume]`,
-      `[EntityMethod]`, `MaxRows`, fusion and lambda passes shown on their pages (branch bench-pages); (b) `EasyEcs.Comparison`:
-      the common cases it lacked, a component read and written by entity handle in random order, and iteration over many small
-      tables (branch bench-cases).
+- [x] **5b. Benchmark coverage before the rerun** (owner, L71), merged 2026-12-25 (bench-pages, bench-cases): numbers for the
+      vector loops, pair methods, interop, `[Consume]`, `[EntityMethod]`, `MaxRows`, fusion, lambda passes and cold starts;
+      random access by handle and many small tables against the other libraries; the Index, Relation, Bulk and Conditional
+      cases corrected (they favored EasyEcs or measured nothing).
+- [ ] **5c. What 5b found** (L60; branch bench-cases): random access by handle behind DefaultEcs, `RelationComparison`'s rows
+      that vary by launch, Friflo's 512-bit row, DefaultEcs' row at 1,000 kills.
+- [ ] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
+      test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
