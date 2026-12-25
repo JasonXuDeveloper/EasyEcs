@@ -390,7 +390,8 @@ public class GeneratorTests
     [TestCase("public struct Tg : IComponent { } [ForEach] static void A(ref F f, ReadOnlyMaybe<Tg> z) => f.V = z.HasValue ? 0 : f.V;", true)] // its presence
     [TestCase("public struct Tg : IComponent { } [ForEach] static void A(in Tg z) => System.Console.WriteLine();", false)] // tags only
     [TestCase("public struct Census : ISingletonComponent { public int N; public long Sum; public float Low; } [ForEach] static void A(in P p, ref Census c) { if (p.V > 0) c.N++; c.Sum += p.V; c.Low = System.Math.Min(c.Low, p.V); }", true)] // running totals of a singleton
-    [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) { e.Destroy(); h.Add(new Hit(e.Id)); } } public record struct Hit(EntityId Who);", false)]
+    [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) { e.Destroy(); h.Add(new Hit(e.Id)); } } public record struct Hit(EntityId Who);", true)] // where no destroy takes another row (World.DestroysAlone)
+    [TestCase("[ForEach] static void A(Entity e, in P p, ref Reduce<Count> c) { if (p.V < 0) { c.Value.N++; e.Destroy(); } }", true)]
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.SetH(1); if (f.V > 5) System.Console.WriteLine(); }", false)] // a cold branch
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Count> c) { c.Value.N++; c.Value.Low = System.Math.Min(c.Value.Low, p.V); }", true)] // reductions
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Count> c) => c.Combine(new Count { N = p.V, Low = p.V });", true)]
@@ -2230,6 +2231,7 @@ public class GeneratorTests
     [TestCase("if (d2 >= 4f) return; q.V++;", "if (d2 >= 4f) return;  q.V++;")]                  // a pair method's trivia: its kernel and cutoff stay
     [TestCase("c.Ticks += h.V;", "c.Ticks += h.V + 1;")]                                 // a [Drain] method's body
     [TestCase("q.V switch { 0 => 1, > 4 => q.V, _ => 2 }", "q.V switch { 0 => 1,  > 4 => q.V, _ => 2 }")] // a vector loop's switch: trivia
+    [TestCase("t.Value.N++; e.Destroy();", "t.Value.N++;  e.Destroy();")]                     // a counted destroy: trivia
     public void EditsThatChangeNoModelHitTheCache(string before, string after)
     {
         string code = "using EasyEcs;\n[assembly: EasyEcs.Native.ExportComponent<Clock>]\n" + Components +
@@ -2247,6 +2249,7 @@ public class GeneratorTests
             "[EcsSystem] public ref struct F1 { [ForEach] static void Fa(ref Q q, Entity e) => q.V += e.Id.Index; [ForEach] static void Fb(ref Q q, Entity e) => q.V += 2 + e.Id.Index; } [EcsSystem] public ref struct F2 { [ForEach] static void Fc(ref Q q) => q.V++; }" +
             "public struct Fp : IComponent { public float X, Y; } [EcsSystem] public ref struct Pr { [ForEach] static void N(in Fp p, ref Q q, [Neighbor] in Fp o) { float dx = p.X - o.X, dy = p.Y - o.Y, d2 = dx * dx + dy * dy; if (d2 >= 4f) return; q.V++; } }" +
             "[Accumulate, Sum] public partial struct Tot : ISingletonComponent { public long N; } [EcsSystem] public ref struct Ac { [ForEach] static void T(in P p, ref Reduce<Tot> t) => t.Value.N += p.V; }" +
+            "[EcsSystem] public ref struct Dy { [ForEach] static void D(Entity e, in P p, ref Reduce<Tot> t) { if (p.V < 0) { t.Value.N++; e.Destroy(); } } }" +
             "public record struct Hit(int V); [EcsSystem] public ref struct Rc { [Drain] static void H(in Hit h, ref Clock c) => c.Ticks += h.V; }" +
             "public static class Rn { [ForEach] static void R(ref P p) => p.V++; } public static class Rd { [Drain] static void H(in Hit h, ref Clock c) => c.Ticks -= h.V; }" +
             "public record struct Tp(int X, int Z); [Tile(Width = 4, Depth = 4)] public partial record struct Tl([UniqueKey(SlotsPerAxis = 8)] Tp Pos) : IComponent;" +

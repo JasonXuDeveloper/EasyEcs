@@ -194,6 +194,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D183](#d183-several-changes) | Several structural changes in a vector loop |
 | [D184](#d184-x64-literal-masks) | x64 lane masks and permute tables are vectors of literals |
 | [D185](#d185-counts-of-any-size) | A total of any integer size counts rows |
+| [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -3204,8 +3205,8 @@ public ref struct DyingSystem
   parameter or a filter.
 - **A branch the loop cannot express** (a call, `Console.WriteLine`) in a method that changes structure. Such a
   branch would run the method during the pass, which is frozen. *Fixable:* move the branch into a method of its own.
-- **A destroy together with an `Emit<T>` or a `Reduce<T>`.** A destroy cascades to children the pass has not reached
-  yet. *Fixable:* emit or reduce in a method over a tag.
+- **A destroy that may take another row of the pass with it** (a child of the destroyed entity). Decided per pass, not
+  per method ([D186](#d186-destroys-that-count)), so no diagnostic reports it.
 - **A unique key** (`Set` or `Enable`). One value would be claimed by every row. Inherent.
 - **`[Consume]`, a `Maybe<T>`, records of 1- or 2-byte lanes, a wide component, a `Lookup<T>`.** Every row must take
   the vector form to change the rows after the pass. Inherent.
@@ -4893,3 +4894,55 @@ whatever its type.
 **Considered.**
 - **Any sum, widened to the total's size.** One vector of `bool` rows becomes four of `int`, each added on its own. A sum
   of values (`+= level.Value`) would need that; a count does not.
+
+## D186. A method that destroys its entity and counts it is a vector loop [#d186-destroys-that-count]
+
+**Decision.** A `[ForEach]` method that destroys its own entity and also reduces, keeps a running total or emits has a
+vector loop. A vector loop destroys the marked rows after the pass, so before each pass the generated code asks the world
+(`World.DestroysAlone`) whether a destroy could take another row of this pass with it. Where one could, the pass runs the
+method one row at a time.
+
+A target rule (`ChildOf`, an index or relation with `WhenTargetDestroyed`) changes only entities that hold its link
+component. So the answer is no when no table of the pass that has rows holds the link component of a rule with links left.
+What such a table means depends on the rule:
+- **Destroy** matters to a pass that counts or emits, and to any pass over a table with cleanup components: a retired row
+  keeps them, and a method that writes them would not have written that row.
+- **Remove** matters where the query names the link component, or where it frees a retired row.
+- **Keep** never matters.
+- **A rule no destroy has applied yet** counts as if it could do either: its index is not built, so its links are unknown.
+
+**Why.**
+- **The test is per pass because the links are data.** Weapons that are children of the units do not matter to a pass over
+  the units; a unit that is a child of a unit does.
+- **The tables a rule reaches are kept with the job's query** and found again when a rule or a policy is set or a new table
+  matches. A world without rules pays one test per pass, and a pass no rule reaches a few loads.
+- **The marked rows follow their links row by row.** The destroy after the pass used to free whole tables first and follow
+  the links afterwards, so the ids were freed in another order than the method's. Passes that only destroy also ask now:
+  those over cleanup components, or whose query names a link component, could differ from the method.
+- **Measured.** `DestroyLoopBenchmark`, .NET 10, AVX-512, 0 B, us for one method as a vector loop / the same method one row
+  at a time / two methods (one counts, one destroys). Vector loops ran twice, the method row by row three times. Each case
+  also creates the dead again and writes every row:
+
+| Rows, share that dies | No rule | Children elsewhere | Children in the pass (row by row) |
+| --- | --- | --- | --- |
+| 100, 1 % | 0.11 / 0.13 / 0.10-0.11 | 0.11 / 0.13 / 0.10-0.11 | 0.15 / 0.15-0.16 / 0.12-0.13 |
+| 100, 10 % | 0.33 / 0.45-0.48 / 0.30-0.35 | 0.37-0.47 / 0.45-0.48 / 0.39-0.45 | 0.52 / 0.50-0.51 / 0.38 |
+| 100, 50 % | 0.92-1.08 / 1.48-1.58 / 0.85-0.89 | 1.09-1.35 / 1.56-1.66 / 1.08-1.11 | 1.63-1.76 / 1.62-1.70 / 1.08-1.12 |
+| 100,000, 1 % | 85-88 / 156-161 / 93-94 | 93-96 / 158-162 / 97-104 | 150-161 / 157-160 / 90-98 |
+| 100,000, 10 % | 445-540 / 734-797 / 397-408 | 504-579 / 701-854 / 444-449 | 760-884 / 716-954 / 492-615 |
+| 100,000, 50 % | 1,775-2,189 / 3,437-3,690 / 1,393-1,539 | 1,642-2,211 / 3,639-4,102 / 1,571-1,908 | 3,310-3,704 / 3,463-3,784 / 1,732-1,846 |
+
+  One method takes 0.5 to 0.9 times as long (the means) as the same method row by row where no child is in the pass,
+  and as long as it where one is. Against two methods it is level: at 100,000 rows each process runs at one of two
+  speeds up to 1.6 times apart, so the order of the two changes from run to run (50 % dying, ten processes each,
+  twice: 2,118 / 1,709 us, then 1,608 / 1,596 us). A method that only destroys shows the same two speeds, so the
+  counting is not what costs. With children in the pass two methods stay faster: only the counted destroys go row by
+  row.
+
+**Considered.**
+- **One test for the whole world** (no rule at all). Any world with a hierarchy would lose the vector loop, also where
+  only weapons and effects are children.
+- **Looking the query up for each test.** It made a pass over 100 rows that only destroys up to 1.7 times slower in a
+  world with children. The kept answer removed that.
+- **Skipping the children after the pass** and taking them out of the count. The reduction has already added them, and a
+  reduction such as a minimum cannot be undone.

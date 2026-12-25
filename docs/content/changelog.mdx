@@ -180,6 +180,8 @@ major or minor version that needs code changes? The
 - Native AOT's default x64 baseline (no AVX): loops over optional components and masked rows check no class on each
   vector any more, and run faster
   ([D184](/en/docs/decisions#d184-x64-literal-masks)).
+- A `[ForEach]` method that destroys its entity and also counts it (`ref Reduce<T>`) or emits a record runs as a vector
+  loop. See the [decision](/en/docs/decisions#d186-destroys-that-count).
 - Tables that grow or trim without a reservation do it faster, with fewer page faults.
 - The source generators and the analyzer do much less work per keystroke and per build.
 
@@ -206,6 +208,8 @@ major or minor version that needs code changes? The
 
 ### Fixes [#v4-8-0-fixes]
 
+- A vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and gives
+  the method's result over cleanup components and in queries that name a link component.
 - `Restore`, `Load` and `LoadEntities` no longer allocate on every call into a world with value, unique or relation
   indexes, or for entities that lack a component their table has. Loading a world that grows between saves no longer
   copies its id records on every load.

@@ -330,6 +330,9 @@ VectorLoops/CompactBenchmark.cs             stream compaction: the ids under a l
                                             array
 VectorLoops/CompressBenchmark.cs            a mask to a row list: branch, branchless, AVX2 permutation table, 128-bit shuffle
                                             table (NEON TBL / PSHUFB), AVX-512 compress, Lanes.Compact (Locality/Operators.cs)
+VectorLoops/DestroyLoopBenchmark.cs         units destroyed and counted (or recorded) in one method: the vector loop against the
+                                            method row by row and against two methods, without a target rule, with one
+                                            elsewhere and with one in the pass
 VectorLoops/ElementLoopBenchmark.cs         a loop over a row's buffer: as written, with the vector form the generator writes,
                                             and by hand; Decay in place, Widen across two buffers, SumInts and SumFloats into a
                                             variable; 4, 64 and 1,024 elements; HeightMapLoopBenchmark: VoxelServer's height
