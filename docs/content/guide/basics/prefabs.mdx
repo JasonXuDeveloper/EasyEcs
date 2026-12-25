@@ -326,7 +326,7 @@ public static class Raging
 [EcsSystem]
 public ref struct RageSystem
 {
-    // one change per method: each runs as a vector loop
+    // one condition per method: each runs as a vector loop
     [ForEach, Without<Enraged>]
     static void Rage(Entity goblin, in Health health)
     {

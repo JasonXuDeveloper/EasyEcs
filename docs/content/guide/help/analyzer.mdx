@@ -1971,7 +1971,9 @@ when what stops the loop is what the method computes (a call, integer division, 
 The same id has a second message for a method that runs row by row and has a `for` or `foreach` loop over a `Span`,
 `ReadOnlySpan` or `DynamicBuffer`: "This loop of [ForEach] method 'A' runs one element at a time", on the loop keyword.
 Typical causes: a `break`, a float sum without `FloatMode.Fast`, a variable of the method written other than as a sum,
-`Min` or `Max`, or a span written and read at another index.
+`Min` or `Max`, or a span written and read at another index. A `var` whose type comes from a member the generator writes
+into your project (`var blocks = chunk.WriteBlock().SetCount(n)`) also keeps the loop scalar: the generator cannot see
+its own members while it writes the loop. Declare the type: `Span<Block> blocks = ...`.
 
 Other common reasons:
 

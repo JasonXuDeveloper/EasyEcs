@@ -329,7 +329,8 @@ Storage/NativeColumns.cs     ColumnBlock (a block: native, or a pinned array as 
                              ends, at an update, a type removal; what a trim lets go waits for the next update or trim), Dispose and the finalizer (a world never disposed)
 Storage/MarkedRows.cs        the rows a vector loop marked for one structural change (words of 64 rows per table,
                              pooled per world), applied when the pass ends: SetAll / RemoveAll / DisableAll /
-                             EnableAll / DestroyAll (Storage/World.Bulk.cs: SetMarked ... DestroyMarked, WalkMarks)
+                             EnableAll / DestroyAll (Storage/World.Bulk.cs: SetMarked ... DestroyMarked, WalkMarks), or
+                             ForEach with the generated job's IMarkedRow (EachMarked): several changes of each row
 Storage/World.Components.cs  AddBit/AddBits/RemoveBit/RemoveBits (shared core of every Set/GetOrAdd/Remove/Disable;
                              SetRow / EnableRow for one component), passes (BeginPass/EndPass, tombstones closed by
                              the last pass), CarryOver

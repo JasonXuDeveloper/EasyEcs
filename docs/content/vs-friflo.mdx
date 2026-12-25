@@ -81,18 +81,27 @@ the tag while its query iterates, so the port records it and plays the buffer ba
 ```csharp title="DeathSystem.cs"
 public struct Hp : IComponent { public int Value, Max; }
 public struct Npc : IComponent { public int TemplateId; }
-public struct Deaths : ISingletonComponent { public int Count, NpcKills; }
+[Accumulate, Sum]
+public partial struct Deaths : ISingletonComponent { public int Count, NpcKills; }
 
 [EcsSystem]
 public ref struct DeathSystem
 {
-    [ForEach, Without<Dead>]
-    static void CheckDeath(Entity entity, in Hp hp, ref Deaths deaths)
+    [ForEach, With<Npc>, Without<Dead>]       // a method per kind: both are vector loops
+    static void KillNpc(Entity npc, in Hp hp, ref Reduce<Deaths> deaths)
     {
         if (hp.Value > 0) return;
-        entity.SetDead();                       // applied now
-        deaths.Count++;
-        if (entity.HasNpc) deaths.NpcKills++;
+        npc.SetDead();                        // written where it is decided
+        deaths.Value.Count++;
+        deaths.Value.NpcKills++;
+    }
+
+    [ForEach, Without<Npc>, Without<Dead>]
+    static void KillPlayer(Entity player, in Hp hp, ref Reduce<Deaths> deaths)
+    {
+        if (hp.Value > 0) return;
+        player.SetDead();
+        deaths.Value.Count++;
     }
 }
 ```

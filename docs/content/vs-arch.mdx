@@ -63,7 +63,8 @@ Arch runs on more runtimes (netstandard2.1, net6.0, net8.0 and Unity); EasyEcs n
 
 The combat system of the headline tick: fighters attack on a cooldown and some hits set the target on fire. Arch
 cannot add `Burning` while its query iterates, so the port records the change and plays it back after the system
-(`ArchSimulation.cs`). EasyEcs adds it on the spot (`WorldSimulation.cs`).
+(`ArchSimulation.cs`). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
+vector loop, and a `[Drain]` method adds `Burning` when it ends (`WorldSimulation.cs`).
 
 <Tabs items={['EasyEcs', 'Arch']}>
 <Tab value="EasyEcs">
@@ -72,18 +73,25 @@ cannot add `Burning` while its query iterates, so the port records the change an
 public struct Attack : IComponent { public int Damage, Cooldown, Interval; }
 public struct Hp : IComponent { public int Value, Max; }
 public struct Fire : IComponent { public int Ticks; }
+public readonly record struct Hit(EntityId Unit);
 
 [EcsSystem]
 public ref struct CombatSystem
 {
     [ForEach, Without<Dead>, Without<Stunned>]
-    static void Fight(Entity entity, ref Attack attack, ref Hp hp)
+    static void Fight(Entity entity, ref Attack attack, ref Hp hp, Emit<Hit> hits)
     {
         if (--attack.Cooldown > 0) return;
         attack.Cooldown = attack.Interval;
         hp.Value -= attack.Damage;
-        if (entity.Id.Index % 20 == 0 && !entity.HasFire)
-            entity.SetFire(10);   // applied now, also mid-pass
+        hits.Add(new Hit(entity.Id));
+    }
+
+    [Drain]   // runs once per unit hit, when the pass ends
+    static void Ignite(in Hit hit, World world)
+    {
+        if (hit.Unit.Index % 20 == 0 && world.TryGetEntity(hit.Unit, out var unit) && !unit.HasFire)
+            unit.SetFire(10);
     }
 }
 ```

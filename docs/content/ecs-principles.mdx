@@ -57,9 +57,9 @@ public struct Dead : IComponent;                                           // a 
 
 Name a system after the one thing it does. If its description needs "and", split it.
 
-```csharp tab="Before"
+```csharp tab="Before" doccheck=expect-EECS055
 // Before: burning AND death in one system. Death is noticed only for burning units:
-// a unit killed by anything else is never marked Dead.
+// a unit killed by anything else is never marked Dead. Two conditions also cost the vector loop (EECS055).
 [EcsSystem]
 public ref struct StatusSystem
 {

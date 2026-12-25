@@ -1088,6 +1088,7 @@ internal sealed partial class Kernel
         Kernel Make(bool reductions)
         {
             var made = new Kernel(SizeOf(first)) { _fast = lane.Fast, _compilation = model.Compilation, _model = model, _stable = lane.Stable,
+                _required = Symbols.Simd(lane.Declaration ?? lane.Method) == Symbols.SimdRequire,
                 _lambda = lane.Method.MethodKind == MethodKind.AnonymousFunction };
             made._pairs = components.Any(f => f.Length > 0 && SizeOf(f[0].Type) > SizeOf(first));
             for (int i = 0, k = 0, o = 0; i < method.Parameters.Length; i++)
@@ -1398,7 +1399,7 @@ internal sealed partial class Kernel
         for (int g = 0; g < kernel._lookups.Count; g++) kernel._setup.Append($"int __b{g} = 0;\n");
         if (lane.Pairs) return kernel.ForPairs(read.ToString() + kept, masked.ToString(), Elem(first)); // Kernel.Neighbors.cs
         // a vector whose rows none passes skips its stores: not with what a vector does whatever its rows (Code.Skip)
-        string? skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._change == null
+        string? skip = kernel._skip != null && !kernel._bails && kernel._lookups.Count == 0 && kernel._wideOf.Count == 0 && kernel._changes.Count == 0
             && kernel._emits.Count == 0 && kernel._reductions.Count == 0 && kernel._doubled.Count == 0 && fold.Length == 0 && kernel._cold == null ? kernel._skip : null;
         return new Code(new EquatableArray<string>(kernel._components.Values.OrderBy(c => c.Index).Select(c => ColumnOf(c.Fields)).ToArray()),
             kernel._setup.ToString(), prologue + read + hold + kernel._body, stores.ToString(), prologue + read + kept + maskedHold + kernel._body.Masked, masked.ToString(),
@@ -1413,14 +1414,14 @@ internal sealed partial class Kernel
             Wide256 = kernel._wide256,
             IndexTop = kernel._indexTop,
             StructuralChanges = kernel.StructuralChanges(),
-            VectorTail = kernel._change != null || kernel._emits.Values.Any(e => e.Added),
+            VectorTail = kernel._changes.Count > 0 || kernel._emits.Values.Any(e => e.Added),
             InOrder = new EquatableArray<string>(kernel._testedOnce.ToArray()),
             Records512 = kernel._records512,
             Written = new EquatableArray<int>(kernel._written.OrderBy(k => k).ToArray()),
             Gathers = kernel._lookups.Count > 0,
             Draws = kernel._draws,
             Prefetched = new EquatableArray<int>(kernel._prefetched.OrderBy(i => i).ToArray()),
-            Streamed = new(kernel._bails || kernel._lookups.Count > 0 || kernel._wideOf.Count > 0 || kernel._change != null || kernel._emits.Count > 0 || kernel._reductions.Count > 0 || kernel._optionals.Count > 0
+            Streamed = new(kernel._bails || kernel._lookups.Count > 0 || kernel._wideOf.Count > 0 || kernel._changes.Count > 0 || kernel._emits.Count > 0 || kernel._reductions.Count > 0 || kernel._optionals.Count > 0
                 ? [] : WriteOnly(prologue + read + hold + kernel._body, kernel._written.Where(k => kernel._components.Values.First(c => c.Index == k).Fields.Length == 1))),
             // a kept row's key stays one chain: its row lanes go with it, select for select
             Whole512 = kernel._equality,
@@ -1499,7 +1500,7 @@ internal sealed partial class Kernel
     /// </summary>
     private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make)
     {
-        if (main._change != null || main._emits.Count > 0 || main._bails || main._index != null || main._lookups.Count > 0 || main._alive != null || main._reductions.Count > 0 || main._locals.Count > 0 || main._wides.Count > 0 || main._structs.Count > 0 || main._optionals.Count > 0 || main._wideOf.Count > 0) return null;
+        if (main._changes.Count > 0 || main._emits.Count > 0 || main._bails || main._index != null || main._lookups.Count > 0 || main._alive != null || main._reductions.Count > 0 || main._locals.Count > 0 || main._wides.Count > 0 || main._structs.Count > 0 || main._optionals.Count > 0 || main._wideOf.Count > 0) return null;
         var components = main._components.Values.ToArray();
         if (components.Any(c => c.Fields.Length == 0)) return null; // a tag's column holds no lanes to flatten
         int fields = components.Max(c => c.Fields.Length);
