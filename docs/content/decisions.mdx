@@ -2311,7 +2311,9 @@ write, and each method's loop is listed:
 - **Wide components.** On AVX-512 (and, for heavy math, AVX2; table lookups on ARM64, [D146](#d146-wide-arm64)), a component the loop does not split (more than 4 lanes, fields of other types) gets
   a `Vector512` loop when the method uses only 4-byte lanes of it on word boundaries, the row is at most 16 words, and
   the permutes pay: the 16 rows of a vector are loaded as K whole vectors, a pruned tree of two-source permutes
-  (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back.
+  (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back. On
+  AVX-512 machines whose runtime leaves `Vector512` unaccelerated (Skylake-SP, Cascade Lake, Cooper Lake by default),
+  the 256-bit forms of components of two or four 4-byte fields use two-source permutes too.
   The job's tables are `static readonly` fields, and a `static readonly bool` checks the runtime layout (the size, and
   each used lane set through `with` and found in its word), so a layout the generator did not predict runs the method.
 - **An inspector.** `DescribeSchedule()` lists each method's loop (`SystemInfo.Loops`: "Move: vector (Vector512 or
