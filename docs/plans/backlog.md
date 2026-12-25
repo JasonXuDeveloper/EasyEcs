@@ -2281,6 +2281,8 @@ numbers are written once about the final code).
             for pairs, grids and other languages; `bun run sync:readme` writes the README's numbers from `bench.json`
             (`bench.sh --sync` runs it, `bun run check` checks it). After 6: the headline "The fastest ECS" with the new
             counts (3 of 37 were slower), the owner's call.
+      - [ ] **The home page's code** (owner, L64): the most impressive loop the generator writes in place of the movement loop,
+            real emitted code; the biggest lead ("44x", measured 2026-10-23 against Arch 2.1.0) measured again.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
