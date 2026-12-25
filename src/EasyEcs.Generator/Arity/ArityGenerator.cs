@@ -1006,17 +1006,11 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// no target rule (<see cref="ChildOf"/>, <c>WhenTargetDestroyed</c>) can take another of its rows out of the
                     /// pass. <paramref name="counts"/>: the pass reduces or emits, so a row it did not visit shows. The generated
                     /// vector loop of a method that destroys its entity runs where this is true, the method row by row elsewhere.
-                    /// O(1) in a world without rules, else O(the rules and tables of the pass they reach). Owner thread only.
+                    /// O(the rules and tables of the pass they reach). Owner thread only.
                     /// </summary>
                     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                    [MethodImpl(MethodImplOptions.NoInlining)] // DestroysAlone<TJob> answers first, inlined
                     public bool DestroysAlone<{{tps}}, TJob>(bool counts, in QueryFilter filter = default)
-                {{cons}}
-                        where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
-                        => !(_hierarchy | _ruleCount != 0 | _pendingRuleCount != 0) || DestroysAloneByRule<{{tps}}, TJob>(counts, in filter);
-
-                    [MethodImpl(MethodImplOptions.NoInlining)]
-                    private bool DestroysAloneByRule<{{tps}}, TJob>(bool counts, in QueryFilter filter)
                 {{cons}}
                         where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
                     {
