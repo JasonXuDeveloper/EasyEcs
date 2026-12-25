@@ -1,0 +1,119 @@
+---
+title: "Interop：用 C、Rust、Go、Node 驱动 C# World"
+navTitle: Interop
+seoTitle: "在 C、Rust、Go、Node 里驱动 C# ECS：完整示例"
+description: "一个 C# 小游戏，用 Native AOT 发布成动态库；C、Rust、Go、Node 四种宿主各自生成一波怪物、读取结果，并加入自己写的系统。"
+icon: Plug
+---
+
+import { Hand, Plug, Workflow } from 'lucide-react';
+
+World 用 C# 写，运行它的程序却不是 C#。本示例把一个小游戏用 Native AOT 发布成 C 动态库，再从 C、Rust、Go、Node
+驱动它：一波怪物走向一座塔，塔灼烧射程内的怪物。每个宿主先调大塔的射程，生成这波怪物，推进 World，读出结果，
+然后加入自己写的系统（让塔附近的怪物减速的泥地），四个宿主打印的内容完全相同。本页的代码块全部引自
+[`samples/Interop`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Interop)，CI 会发布它并用四种宿主
+各运行一遍。请先读 [HelloWorld](/zh/docs/samples/hello-world)；完整说明见[原生互操作与宿主系统](/zh/docs/guide/production/interop)。
+
+## 运行 [#run-it]
+
+在 Linux 上运行，需要 .NET SDK、平台的 C 工具链，以及所选宿主的工具链：
+
+```bash
+samples/Interop/run.sh c          # 也可以是 rust、go、node；可同时给几个；不给就四个都跑
+```
+
+`run.sh` 把库发布到 `samples/Interop/publish`（头文件和绑定在其中的 `easyecs/` 目录），然后构建并运行宿主。
+
+## 数据 [#data]
+
+组件按字节传给宿主，所以它们是[普通结构体](/zh/docs/guide/production/interop#layout)：只有数值，没有引用，也不加
+`[StructLayout]`。`Tower` 和 `Score` 是[单例](/zh/docs/guide/basics/singletons)：宿主写前者、读后者。`Score` 是一个
+[归约](/zh/docs/guide/basics/singletons#totals)，并且[逐 tick 累加](/zh/docs/guide/basics/singletons#accumulate)。
+
+<include lang="csharp" meta='title="Components.cs"'>../../../samples/Interop/Components.cs</include>
+
+## 系统 [#systems]
+
+四个[系统](/zh/docs/guide/basics/systems)各管一件事，每个 `[ForEach]` 方法都是一个
+[向量循环](/zh/docs/guide/performance/vector-loops)。统计死亡和销毁实体分成两个方法：合在一个方法里就只能逐行执行
+（[EECS055](/zh/docs/guide/help/analyzer#eecs055)）。
+
+<include lang="csharp" meta='title="Systems.cs"'>../../../samples/Interop/Systems.cs</include>
+
+## 宿主能看到什么 [#exports]
+
+不声明就什么也不导出。`ExportQuery` 把怪物开放给宿主：按每个组件一个数组批量生成、直接访问 World 自己的行（按段给出），
+以及每个组件的读写函数。`ExportComponent` 开放两个单例。`[ExportWorld]` 标记 `easyecs_world_create` 背后的方法。
+项目是一个带 `PublishAot` 和 `NativeLib=Shared` 的类库；它引用本仓库的源码，你自己的项目改为引用 `EasyEcs.Native` 包。
+
+<include lang="csharp" meta='title="World.cs"'>../../../samples/Interop/World.cs</include>
+
+<include lang="xml" meta='title="Interop.csproj"'>../../../samples/Interop/Interop.csproj</include>
+
+## 宿主 [#hosts]
+
+每个宿主都能从上往下读完，并且成批搬数据：一次调用生成整波怪物，不复制地遍历
+[各段行](/zh/docs/guide/production/interop#bulk)，一次调用按 id 拷回几个值，从不为每只怪物调用一次库。
+[宿主系统](/zh/docs/guide/production/interop#host-systems) `Mud` 在 `Update()` 内部运行，排在 `MoveSystem` 之后、
+`BurnSystem` 之前，每次更新调用一次，拿到怪物的全部行。它声明自己写 `Position`。
+
+<Tabs items={['C', 'Rust', 'Go', 'Node']}>
+<Tab value="C">
+
+<include lang="c" meta='title="hosts/c/game.c"'>../../../samples/Interop/hosts/c/game.c</include>
+
+</Tab>
+<Tab value="Rust">
+
+<include lang="rust" meta='title="hosts/rust/src/main.rs"'>../../../samples/Interop/hosts/rust/src/main.rs</include>
+
+<include lang="toml" meta='title="hosts/rust/Cargo.toml"'>../../../samples/Interop/hosts/rust/Cargo.toml</include>
+
+</Tab>
+<Tab value="Go">
+
+<include lang="go" meta='title="hosts/go/main.go"'>../../../samples/Interop/hosts/go/main.go</include>
+
+<include lang="text" meta='title="hosts/go/go.mod"'>../../../samples/Interop/hosts/go/go.mod</include>
+
+</Tab>
+<Tab value="Node">
+
+<include lang="js" meta='title="hosts/node/game.mjs"'>../../../samples/Interop/hosts/node/game.mjs</include>
+
+<include lang="json" meta='title="hosts/node/package.json"'>../../../samples/Interop/hosts/node/package.json</include>
+
+</Tab>
+</Tabs>
+
+各世界共用的那部分绑定（crate `easyecs` 和 `easyecs-sys`、npm 包 `easyecs-native`、Go 模块）在这里取自本仓库：
+`run.sh` 把它们暂存到 `publish/packages`。改用已发布的包后，`[patch.crates-io]` 段、`overrides` 项，以及 Go 里针对
+已发布模块的 `replace` 都可以删掉（见[构建会写出什么](/zh/docs/guide/production/interop#what-a-build-writes)）。
+
+## 输出 [#output]
+
+```text
+tower: range 16, damage 3
+wave: 1000 monsters
+after 20 ticks: 641 alive, 192 killed, 167 leaked
+the living: 15488 health left, the nearest at x = 1
+of monsters 8 to 11, 2 alive, health 16 0 12 0
+after 80 ticks: 0 alive, 783 killed, 217 leaked
+the mud slowed 3074 steps
+```
+
+前 20 个 tick 没有泥地。之后被泥地拖住的怪物在塔的射程内停留更久。
+
+## 相关页面 [#related]
+
+<Cards>
+  <Card icon={<Plug />} title="原生互操作与宿主系统" href="/zh/docs/guide/production/interop">
+    导出、生成的绑定、错误、线程和内存布局规则。
+  </Card>
+  <Card icon={<Workflow />} title="系统" href="/zh/docs/guide/basics/systems">
+    [ForEach] 方法、顺序、分组和运行频率。
+  </Card>
+  <Card icon={<Hand />} title="HelloWorld" href="/zh/docs/samples/hello-world">
+    最小的程序，全部用 C#。
+  </Card>
+</Cards>

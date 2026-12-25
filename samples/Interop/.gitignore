@@ -1,0 +1,6 @@
+# what run.sh builds: the published library with its bindings, and the hosts
+publish/
+hosts/rust/target/
+hosts/rust/Cargo.lock
+hosts/node/node_modules/
+hosts/node/package-lock.json

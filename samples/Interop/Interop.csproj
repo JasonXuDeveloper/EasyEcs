@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- A library published with Native AOT as a C shared library: the program is the host, in another language
+         (hosts/). PublishAot and NativeLib=Shared are what make it one. -->
+    <PropertyGroup>
+        <OutputType>Library</OutputType>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+        <PublishAot>true</PublishAot>
+        <NativeLib>Shared</NativeLib>
+        <!-- Compile for the CPU of the machine that publishes, or the Vector512 tier of the generated vector loops is
+             compiled out. A fleet names a level instead (x86-64-v3: AVX2, x86-64-v4: AVX-512). -->
+        <IlcInstructionSet>native</IlcInstructionSet>
+        <!-- the hosts' own build folders are not C# sources -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);hosts/**;publish/**</DefaultItemExcludes>
+    </PropertyGroup>
+
+    <!-- With the NuGet package all of the below is one line: <PackageReference Include="EasyEcs.Native" Version="..."/>,
+         which brings EasyEcs, the generator and the bindings writer. References to the sources add each by itself. -->
+    <ItemGroup>
+        <ProjectReference Include="..\..\src\EasyEcs.Core\EasyEcs.Core.csproj"/>
+        <ProjectReference Include="..\..\src\EasyEcs.Native\EasyEcs.Native.csproj"/>
+        <ProjectReference Include="..\..\src\EasyEcs.Generator\EasyEcs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+        <ProjectReference Include="..\..\src\EasyEcs.Native.Bindings\EasyEcs.Native.Bindings.csproj" OutputItemType="EasyEcsBindingsTool"
+                          ReferenceOutputAssembly="false" UndefineProperties="RuntimeIdentifier;SelfContained"/>
+    </ItemGroup>
+    <Import Project="..\..\src\EasyEcs.Native\build\EasyEcs.Native.targets"/>
+
+</Project>

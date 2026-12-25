@@ -1,0 +1,16 @@
+[package]
+name = "interop-host"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# the crate the C# build wrote beside the library
+easyecs-world = { path = "../../publish/easyecs/rust/easyecs-world" }
+
+# the published crates it depends on, from the repository (run.sh stages them) instead of crates.io
+[patch.crates-io]
+easyecs = { path = "../../publish/packages/rust/easyecs" }
+easyecs-sys = { path = "../../publish/packages/rust/easyecs-sys" }
+
+[workspace]

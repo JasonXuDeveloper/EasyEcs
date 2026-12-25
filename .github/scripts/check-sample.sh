@@ -4,7 +4,8 @@
 # stale.
 #   .github/scripts/check-sample.sh samples/SaveLoad [-- args...]
 # Pass extra `dotnet run` options (such as --no-build) in DOTNET_RUN_OPTIONS. A Godot project (a project.godot next to
-# the README) is built and run headless by the editor binary in GODOT.
+# the README) is built and run headless by the editor binary in GODOT. A sample with a run.sh (Interop: a shared library
+# and its hosts) is run by it, which takes the arguments after the sample (Interop: one host's name).
 # A sample whose numbers depend on timing (GameLoop: times, and messages from a clients thread) passes a sed -E script
 # in SAMPLE_MASK; it rewrites the expected, the actual and the pages' output alike before they are compared, so what
 # stays (system names, the lines and their order, the checks) is still checked.
@@ -43,6 +44,8 @@ if [ -f "$sample/project.godot" ]; then
   dotnet build "$sample" -nologo -v q
   actual=$("${GODOT:?set GODOT to the Godot .NET editor binary}" --headless --path "$sample" -- "$@" \
     | grep -v -e '^Godot Engine v' -e '^$' | mask)
+elif [ -f "$sample/run.sh" ]; then
+  actual=$("$sample/run.sh" "$@" | mask)
 else
   # shellcheck disable=SC2086
   actual=$(dotnet run ${DOTNET_RUN_OPTIONS:-} -c Release --project "$project" "$@" | mask)
