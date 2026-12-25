@@ -2547,6 +2547,8 @@ copied (Enter 709 to 802 bytes); two rounds a wash. (f): turning saves rows only
 读取，却换来栈上构造再复制出去的 out 瓦片（Enter 从 709 到 802 字节）；两轮持平。(f)：只有活跃行少时反向才省行（4 个泉：
 0.93-0.95 倍），所有行都活跃时（256 个泉，计数的工作量相同）最多慢 14%。
 
+(checked line by line 2026-12-25: 4 written, 3 added [grids, analyzer, changelog], 0 obsolete, 1 internal)
+
 ## feat-later-memory (#164 huge pages; the Native AOT class-init check, x64 part; the slower kernel cases)
 
 Decision records for the docs pass (en + zh); number them at the docs pass (D-ids after the last merged one). Nothing
@@ -2688,6 +2690,8 @@ helpers).
   forms did not change on this branch: the run checks nothing regressed and gives the baseline for moving
   `Masks.Narrow` and the `__y` TBL tables to literals too.
 
+(checked line by line 2026-12-25: 1 written, 1 added [prefabs], 0 obsolete, 4 internal)
+
 ## feat-page-faults (backlog Later: fewer page faults on top of huge pages)
 
 Nothing user-visible in the API: `HugePages.Prefault` / `HugePages.Populate` are internal. What a user sees: a
@@ -2790,6 +2794,8 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   fault" (link the decision). api.mdx: `Reserve` / `EnsureEntityCapacity` complexity unchanged (O(capacity) for the
   faults, as the first touch was). Roadmap: the backlog item done.
 
+(checked line by line 2026-12-25: 1 written, 1 added [prefabs], 0 obsolete, 2 internal)
+
 ## feat-inner-loops (element loops, WP0 + WP2 + WP3) — docs to-dos
 
 - **systems.mdx + zh, vector loops section ("Loops inside a method"):** a [ForEach] method that runs row by row and
@@ -2867,6 +2873,8 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   Cold 913 / 876 -> 872 ms, CompileAndAnalyze 7,463 / 7,038 -> 6,958 ms, EditMethodBody 510 / 491 -> 519 ms,
   EditMethodBodyIde 91 / 70 -> 70 ms, EditUnrelatedFile 556 / 523 -> 473 ms; allocations within 0.4 %.
 
+(checked line by line 2026-12-25: 2 written, 2 added [dynamic-buffers, vector-loops], 0 obsolete, 9 internal)
+
 ### WP5: cell methods (`Cell<TCell, TTile>`, the shader form) — docs to-dos
 
 - **guide/performance/grids + zh, new section "One cell at a time" (before the hand-written `Load128` loops, which become the
@@ -2921,6 +2929,8 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   started. Tier1 of the blur's pass (checked with DOTNET_JitDisasm): per row one zmm load and eight vaddps from memory,
   a vmulps and a store, no call; Life's row one Vector128 iteration, a vpaddusb chain and three vpcmpeqb.
 
+(checked line by line 2026-12-25: 3 written, 2 added [grids, analyzer], 0 obsolete, 5 internal)
+
 #### A cell method stepping its tile (merged here from its own section, 2026-11-07)
 
 - **guide/performance/grids + zh ("One cell at a time"):** an `out` parameter of the driving cell's own type (`Cell<Heat, Plate> c,
@@ -2962,6 +2972,8 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
 - **performance page:** TileStencil's Laplacian_Cell moves with it (bench sync); Blur9_Columns512 joins the stencil
   table where the page lists the Columns forms.
 
+(checked line by line 2026-12-25: 5 written, 2 added [decisions], 0 obsolete, 2 internal)
+
 ### LaneMath at 128 bits (Vector128 forms of the generated loops' math) — docs to-dos
 
 - **api.mdx + zh:** no rows. LaneMath is `[EditorBrowsable(Never)]` (generated code calls it, a method never does), so
@@ -2992,6 +3004,8 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   内联它们的 Exp：方法的内联预算被第三份 Exp 用完，这是 JIT 的限制），逐格则是四次 MathF 调用。
 - **Found, not done here:** a Vector128 form of Interleaved (the stores of an out struct of several fields) would give
   narrow rows writing such structs their 128-bit loop; Interleaved has 87 helpers, a package of its own.
+
+(checked line by line 2026-12-25: 0 written, 2 added [decisions], 0 obsolete, 4 internal)
 
 ### WP5b (cell methods: several cells, results per tile, X in narrow lanes, the voxel water) — docs to-dos
 
@@ -3032,6 +3046,8 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   TieredCompilation) and what it costs; AggressiveOptimization on generated passes not adopted (the core code they
   call still tiers; the steady state loses PGO). Numbers from a BenchmarkDotNet run, not the probe.
 
+(checked line by line 2026-12-25: 4 written, 3 added [grids, changelog, faq], 0 obsolete, 3 internal)
+
 #### ITileLayers: a cell pass bounded to the layers a component gives (merged here from its own section, 2026-11-07)
 
 The name was approved by the owner (2026-11-04, through the lead): `ITileLayers` with `From` / `To`, taken by a cell
@@ -3068,11 +3084,15 @@ method as `in T` of a component of the tile's entity.
   in any order, float sums only under FloatMode.Fast), what it does not cover (bails, paired chains), the numbers
   (TileTallyBenchmark base / head, the water probe 2.71-3.07 -> 1.62-1.77 ms).
 
+(checked line by line 2026-12-25: 5 written, 3 added [decisions, grids], 0 obsolete, 1 internal)
+
 ### WP1 step 1 (inline arrays not read as one lane) — docs to-dos
 
 - **Changelog (Fixes) + zh:** "A [ForEach] method over a component holding an `[InlineArray]` beside other fields no
   longer runs a vector loop that read its rows at the wrong size; it runs row by row, and EECS055 (Info) says why."
   Link guide/performance/vector-loops. analyzer.mdx + zh: the reason in EECS055's list of inherent reasons.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 1 obsolete, 0 internal)
 
 ## feat-aot-tables (backlog Later: Native AOT, no class-initialization check per iteration for a loop's tables)
 
@@ -3141,6 +3161,8 @@ programs and the JIT are unchanged (their loops were already free of the check s
 - **M4 run (owner): no change expected on ARM64.** The command is under the backlog item; the NEON loops are the same
   code before and after.
 
+(checked line by line 2026-12-25: 1 written, 0 added, 0 obsolete, 2 internal)
+
 ## feat-later-accumulate (backlog Later: `[Accumulate]` users that do not conflict; #157 the #138 recommendations)
 
 - decisions.mdx + .zh: a record "A parallel pass over at most 64 rows of one table runs uncut" (527d840): one chunk
@@ -3163,6 +3185,8 @@ programs and the JIT are unchanged (their loops were already free of the check s
 - guide/performance/threading#parallel-foreach-methods (where a parallel pass's cost is described) + zh: a parallel `[ForEach]` over a small table
   costs about a serial pass (no chunking below 64 rows in one table).
 
+(checked line by line 2026-12-25: 1 written, 1 added [decisions], 0 obsolete, 4 internal)
+
 ## feat-later-research (#159 remainder: HPC, vLLM, database, low-latency and allocator ideas)
 
 No user-visible change (the one core change was reverted), so no changelog, migration or guide entry. Records:
@@ -3180,6 +3204,8 @@ No user-visible change (the one core change was reverted), so no changelog, migr
   bounds stale) and dictionary encoding of keys (`IDirectMapped<TKey>` is the dense key) with their reasons.
 - benchmarks page or performance page (if it lists prototypes): `NativeColumnsBenchmark` is an A/B-only class, not for
   the site.
+
+(checked line by line 2026-12-25: 1 written, 1 added [decisions], 1 obsolete, 2 internal)
 
 ## feat-generated-members (`[Tile]`, `[UniqueKey(SlotsPerAxis)]`, `[MinBy]` / `[MaxBy]`; finish-scan.md 1, 4, 5)
 
@@ -3219,6 +3245,8 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   `[MinBy]` / `[MaxBy]`.
 - reference/ regenerated by tools/docs/ApiDocs (the zh entries are committed with the code).
 
+(checked line by line 2026-12-25: 7 written, 1 added [analyzer], 0 obsolete, 2 internal)
+
 ## fix-core-lane1 (backlog Lane 1, C1-C10: correctness fixes in the core)
 
 - [x] (W11: the released fixes are listed; the ordered-table, pair and `SetAll` ones are of unreleased code, so no entry) **Changelog, Fixes** (`changelog.mdx` + zh):
@@ -3250,6 +3278,8 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   keep a capture incremental; adding or removing a component (presence) does not.
 - [ ] (W14: open, benchmark numbers) **Benchmarks for the site** (bench.json, if the docs pass shows them): `BulkCaptureBenchmark`,
   `PairGroupsBenchmark`, `IntrospectionBenchmark.Entities` are new (A/B-only so far).
+
+(checked line by line 2026-12-25: 4 written, 0 added, 0 obsolete, 5 internal)
 
 ## feat-inner-loops (merged 2026-11-08): WP1 lanes, counted sums, lambda forms, EECS103 v3, D133 / D77 / WP4 drafts
 
@@ -3336,6 +3366,8 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   hand-written jobs (dropped: D63/D18 allow interceptors for lambda passes only), a `ParallelFor(count, ...)` over
   arrays (no use beyond buffers, D80).
 
+(checked line by line 2026-12-25: 5 written, 2 added [vector-loops, analyzer], 0 obsolete, 6 internal, 1 wrong and fixed [api])
+
 ## The battle server's FireReplica (2026-11-08, at the feat-inner-loops merge)
 
 - [x] (W7) `Replica(int Health, bool Burning, int Waypoint)` became `Replica(int Health, int Waypoint)` plus
@@ -3367,6 +3399,8 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 - `bun run check` (now in CI) fails at the branch point on three Chinese reference entries that write 区块
   (`tools/docs/ApiDocs/zh/columns.xml`, `foreachattribute.xml`; lint-terms: 地形 or 区段); fix the zh entries and
   regenerate the reference in the docs pass. (lint-terms.ts' Biome format error from 5ac9b37 is fixed here.)
+
+(checked line by line 2026-12-25: 0 written, 0 added, 1 obsolete, 4 internal)
 
 ## feat-inner-loops-rest (what feat-inner-loops left open)
 
@@ -3409,6 +3443,8 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   hand-written stencils the page shows before the cell method: mark the fences `doccheck=expect-EECS103` or show the
   cell method first). The bool splits were applied to both languages on this branch and reverted, to keep guide
   pages to the docs pass.
+
+(checked line by line 2026-12-25: 2 written, 1 added [vector-loops], 0 obsolete, 1 internal)
 
 ## feat-lane4-generator (backlog Lane 4: the vector-loop generator)
 
@@ -3484,6 +3520,8 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   reason now reaches `entity.HasNpc`; a `ReadOnlyMaybe<Npc>` parameter read the column on every row, 1.2-1.3x slower
   ticks, and left it scalar beside `SetDead`). If a page quotes the benchmark's CheckDeath, update the fence.
 
+(checked line by line 2026-12-25: 6 written, 4 added [vector-loops, singletons], 0 obsolete, 3 internal, 1 wrong and fixed [vector-loops])
+
 ## feat-later-halos (D73's push halos; #160 wide rows on AVX2)
 
 Kept neighbors, the halo still pulled (TileNeighborCache.cs; commits d98f0c4 + 3e86ecf, tests 43236c3 + cc8bbcc):
@@ -3531,6 +3569,8 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
   its rows.
 - api.mdx + .zh: Interleaved.IsWide256 / Permute256 / Merge256 if it lists Interleaved's generated-code helpers.
 
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 4 internal)
+
 ## feat-analyzer-lane2 (backlog Lane 2: A1, A3-A15)
 
 - [x] **analyzer.mdx + zh: five new rules** (section, table row, fix line each; ids provisional until merge):
@@ -3576,6 +3616,8 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
 - [ ] (W14: open, the owner's decision) **decisions.mdx + zh**: A14's two candidates and the IForSpan rule are in `docs/owner-review.md`; once the owner
   settles them, a record each.
 - [x] (W14: nothing to add) **zh XML** (`tools/docs/ApiDocs/zh`): none (no public API changed).
+
+(checked line by line 2026-12-25: 5 written, 0 added, 0 obsolete, 0 internal)
 
 ## feat-lane5-renames (backlog Lane 5: R1-R6, owner-approved 2026-11-07)
 
@@ -3671,6 +3713,8 @@ names.
 - `lint:search`: the en "ChunkRows" query must find `guide/performance/threading` (the expectation was updated with the
   move; re-run once the build passes).
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 3 internal)
+
 ## feat-net11 and feat-net10-only (ledger L14, L16, L17, L21, L25, L26, L27: one target, net10.0)
 
 feat-net11 added `net11.0` beside `net10.0` and measured .NET 11; no .NET 11 API made EasyEcs faster or shorter and the
@@ -3720,6 +3764,8 @@ when its value is +0 on blank cells, and reads a `Ground<TTile>`'s literal width
 - reference: regenerate after the descriptor's text change (EECS103's description names the stepped walk).
 - Built since: a ground cell reading a layer of its tile (feat-ground-layer below).
 
+(checked line by line 2026-12-25: 1 written, 1 added [analyzer], 0 obsolete, 2 internal)
+
 ## feat-ground-layer (owner L34: a ground cell reading one layer of its tile)
 
 New public API: `ILayer` (a layer named by a type, `static int Index`) and `Layer<TCell, TTile, TLayer>` (a cell
@@ -3744,6 +3790,8 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   on a `Cell<,>` parameter, a `.Layer(n)` call), with the exchange of one layer and the numbers.
 - changelog (coming version, `### New`): ground cells read a layer of their tile; README "What's new".
 
+(checked line by line 2026-12-25: 4 written, 2 added [analyzer, decisions], 0 obsolete, 0 internal)
+
 ## feat-lane1-core (backlog Lane 1: C11-C19, the rerun)
 
 - decisions.mdx + .zh (dropped, with numbers; text in owner-review.md): C13 the enumerator's short path for tables
@@ -3764,6 +3812,8 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   read element by element); numbers in the backlog's C18. guide (indexes, "What it costs") + zh: an integer tuple key
   costs no more than an int key's lookup.
 
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 0 internal)
+
 ## feat-interleaved-256 (from feat-net11's B1: two-source permutes in Interleaved's 256-bit forms)
 
 - changelog.mdx + .zh, "Performance": on AVX-512 machines whose runtime keeps Vector512 unaccelerated (Intel
@@ -3781,6 +3831,8 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   SlicesBenchmark's Update/1/Entity read 1.7x on .NET 11 in the two full rounds: only in the second in-process
   launch after other classes (launch 1 of the same run 72-89 us against base 80-104); alone in its process
   (--launchCount 3) 81.3 against 85.3 us. An artifact of in-process launches, not of the loop.
+
+(checked line by line 2026-12-25: 0 written, 1 added [decisions], 0 obsolete, 1 internal)
 
 ## feat-generated-text-2 (ledger L15: the generated text shortened)
 
@@ -4024,6 +4076,8 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   Sparse 1,000 11.5 / 11.2 and 12.8 / 11.4; Sparse 10,000 123 / 121 and 131 / 126; Sparse 100,000 1,496 / 1,578
   and 1,671 / 1,583: every row within its error (+-7-10 %), the control GeneratedParallel moving as much
   (2,940 / 2,746, 2,572 / 2,781). 0 B on both sides.
+
+(checked line by line 2026-12-25: 1 written, 0 added, 0 obsolete, 4 internal)
 
 ## feat-lane-walk (package F, form 1: uniforms in the lane kernel's walk; only if its A/B ships)
 
@@ -4392,6 +4446,8 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
     a private method of a struct cannot be (UnsafeAccessorType takes a class), EECS134 with the fix "make it internal".
 - [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N1 shipped inside Lane 6's item (the roadmap names the interop goal once).
 
+(checked line by line 2026-12-25: 0 written, 1 added [interop], 0 obsolete, 8 internal)
+
 ## N2: per-component exports (feat-n2-exports; interop.md WP2, backlog Lane 6)
 
 New: `[assembly: ExportComponent<T>]`, `[assembly: ExportQuery<T1..T9>]` (generated by ArityGenerator into EasyEcs.Native)
@@ -4461,6 +4517,8 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
     layouts at load (the minor version says the function exists).
   - **ABI 1.1**: only functions added; 1.0 hosts run unchanged.
 - [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N2 inside Lane 6's item.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 8 internal)
 
 ## N3: the header and the bindings (feat-n3-bindings; interop.md WP3, backlog Lane 6)
 
@@ -4549,6 +4607,8 @@ names its parameters after the components (C# only, no caller). The C struct of 
   - **gofmt / clippy / tsc clean output**: the smoke test checks each language's own tooling over the generated files,
     as the generated C# follows the formatter (audit-generator, "One list for every output it feeds").
 - [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N3 inside Lane 6's item.
+
+(checked line by line 2026-12-25: 3 written, 2 added [interop], 0 obsolete, 9 internal)
 
 ## N4: host systems (feat-n4-host-systems; interop.md WP4, backlog Lane 6)
 
@@ -4645,6 +4705,8 @@ EECS137 (a C type both would declare).
     `cgo.Handle` held in C memory (no Go pointer in C), its runs' slice reused between updates.
 - [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N4 inside Lane 6's item.
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 8 internal)
+
 ## N5: packaging (feat-n5-packaging; interop.md, backlog Lane 6)
 
 New: the NuGet package `EasyEcs.Native` (its assembly, `build/EasyEcs.Native.targets`, the bindings writer under
@@ -4716,6 +4778,8 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
     CI checks every push as the registries would (`cargo publish --dry-run`, `npm pack --dry-run`, gofmt / vet / build) and
     runs the package test.
 - [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N5 inside Lane 6's item; the packages named.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 7 internal)
 
 ## ReserveBuffers and a snapshot (research-water-steady-2000, 2026-12-16)
 
