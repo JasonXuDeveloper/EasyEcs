@@ -4236,8 +4236,9 @@ struct type arguments, so the loop is the one written by hand.
 
 **Numbers.** Level on the study and the branches' A/B (`lane-kernel.md` holds each shape's), with wins where the old loops
 left rows to the method: `Cycle` and `Expire` 1.8-2 times at AVX-512, `Ratio` 5.5-6.3 times without AVX2, a stats
-recompute 3 times at 1,000 rows. One row is slower and accepted: one lane written over 10,000 rows of which 1 % pass,
-about 6 % at the default widths and 12 % at 256 bits.
+recompute 3 times at 1,000 rows. One row first read slower: one lane written over 10,000 rows of which 1 % pass. On later
+code it is not: seven alternating launches read it 0.95 times the old loop's time at the default widths
+and 0.98 at 256 bits, and every other pass rate 0.80-0.93.
 
 **Considered.** One type parameter per width for all element types (the same code; more type parameters move every
 runner's prologue); a step per vector with the broadcast inside (the JIT does not hoist it once the lane structs' locals
