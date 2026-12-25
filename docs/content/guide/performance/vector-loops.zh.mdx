@@ -145,7 +145,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部[遍历 span 或缓冲的循环](/zh/docs/guide/data/dynamic-buffers#loops)仍可能单独得到向量循环 |
 
 **结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
-遍历结束时批量应用。条件是：方法没有接收它要改的组件，并且每行设的值相同。同一个条件下的几处变更（冻住单位，同时禁用它的 `Attack`）可以写在一起：
+遍历结束时批量应用。条件是：每行设的值相同；如果方法接收了它要改的组件，改完之后就不再使用它（`if (--burning.Ticks == 0) unit.RemoveBurning();` 符合）。同一个条件下的几处变更（冻住单位，同时禁用它的 `Attack`）可以写在一起：
 每个被标记的行按方法里的顺序得到全部变更。不同条件下的变更，或者每行不同的值，会逐行运行：一个条件写一个方法。如果方法只读数据，而且大约
 只有十分之一或更少的行会变，`SimdMode.Require` 仍能让它走向量循环：循环标记这些行，方法只在这些行上再运行一次。
 
@@ -177,7 +177,9 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 `Math.Min(Math.Max(x, low), high)`，它从不抛异常。
 
 **通道大小。** 同一大小和两倍大小的通道可以混用（`short` 配 `int`，`int` 配 `long`）。`byte` 配 `float` 相差四倍，把 `byte` 加宽到
-`short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。比较它们时，用常量，或同样小类型的局部变量、参数。
+`short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。比较它们时，用常量，或同样小类型的局部变量、参数。在 `byte` 和 `short` 通道里，`/` 和 `%` 只支持除以 2 的常量幂。
+
+组件标了 `[StructLayout(LayoutKind.Sequential)]` 且没有设 `Pack`、`Size` 时仍有循环；设了 `Explicit`、`Pack` 或 `Size` 则保持标量。
 
 方法用到的字段里**混着一个 `bool`** 会让它保持标量：把标志放进单独的组件，或者用标签。
 
@@ -217,7 +219,7 @@ Native AOT 按固定的指令集编译，默认不含 AVX-512，因此发布时�
 | 值 | 含义 |
 | --- | --- |
 | `Auto`（默认） | 符合条件就用向量循环，否则逐行 |
-| `Require` | 必须有向量循环，否则构建失败（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。同时开启 `Lookup<T>` 的收集 |
+| `Require` | 必须有向量循环，否则构建失败（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。同时开启 `Lookup<T>` 的收集，并采用生成器认为不划算而省略的 512、256、128 位形式 |
 | `Off` | 总是逐行 |
 
 不符合条件的方法结果照样正确，只是慢。速度依赖向量循环的地方，写上 `SimdMode = SimdMode.Require`。
