@@ -3437,6 +3437,9 @@ whose results are the scalar method's, bit for bit:
   products, a reciprocal and a square root; a division by any other constant as a multiply by its reciprocal;
   `Log10`, `Tan`, `Sinh`, `Cosh` and `Tanh` of floats through .NET's vector `Log`, `Sin`, `Cos` and `Exp` in double
   precision (`LaneMath`). Without it each is reported with its fix: "set FloatMode = FloatMode.Fast".
+- **`LaneMath` has 128-bit forms too**, so a 16-byte cell row that divides or calls these keeps its 128-bit loop. With
+  AVX they widen the four lanes into one `Vector256` of doubles; without it (ARM64) they go through 64-bit integers,
+  which ARM64 converts natively.
 - **`Pow` of floats by any other exponent**, under `FloatMode.Fast`, is `Exp(y * Log(x))` in doubles, within 2 ulps;
   lanes with `x <= 0`, an infinite argument or NaN run the method.
 - **Math with no vector form** (`Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, hyperbolic functions of doubles, `Pow` by a
