@@ -187,6 +187,9 @@ the loop when the rest of the body does enough vector work to pay for it; otherw
 A call the loop cannot express, under a condition, is a **cold branch**: a vector with a lane that takes it runs your
 method instead. A method that changes structure cannot have one.
 
+**Few rows written.** When every write of the method is under its last `if`, the loop leaves out vectors none of whose
+rows pass the condition. It decides that from the rows it meets; there is nothing to set.
+
 **`Math.Clamp`** throws when its bounds are inverted, so the loop has to know that they are not. In a method that changes
 structure (`SetDefault`, `Remove`, `Destroy`), take the bounds from constants or singletons: they are the same for every
 row, and one test before the loop covers them. Bounds read from the row's own components keep such a method one row at a
