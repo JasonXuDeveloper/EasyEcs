@@ -48,12 +48,14 @@ public partial class CountLoopTests
             if (charge.Value < 1.0) totals.Value.Sent++;
         }
 
+#pragma warning disable EECS086 // the running total taken by ref is the form under test
         [ForEach(SimdMode = SimdMode.Require)]
         static void Run(in Lantern lit, ref LitRunning running)
         {
             running.Seen++;
             if (!lit.On) running.Dark++;
         }
+#pragma warning restore EECS086
     }
 
     [EcsSystem]
@@ -83,12 +85,14 @@ public partial class CountLoopTests
             if (charge.Value < 1.0) totals.Value.Sent++;
         }
 
+#pragma warning disable EECS086 // the running total taken by ref is the form under test
         [ForEach(SimdMode = SimdMode.Off)]
         static void Run(in Lantern lit, ref LitRunning running)
         {
             running.Seen++;
             if (!lit.On) running.Dark++;
         }
+#pragma warning restore EECS086
     }
 
     private static (World World, Entity[] Rows) Filled(int rows)
@@ -98,6 +102,7 @@ public partial class CountLoopTests
         world.GetOrAddSingleton<LitRunning>();
         var random = new Random(7);
         var entities = new Entity[rows];
+        world.Reserve<Lantern, OilLevel, WickCharge, FlameHeat>(rows);
         for (int i = 0; i < rows; i++)
         {
             var e = entities[i] = world.CreateEntity(new Lantern { On = random.Next(3) == 0 }, new OilLevel { Value = (byte)random.Next(256) },

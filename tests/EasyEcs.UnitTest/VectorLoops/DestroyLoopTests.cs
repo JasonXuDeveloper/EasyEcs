@@ -168,6 +168,7 @@ public class DestroyLoopTests
         var ranks = new int[count];
         for (int i = 0; i < count; i++) ranks[i] = i;
         random.Shuffle(ranks);
+        world.Reserve<Breath>(count);
         for (int i = 0; i < count; i++)
         {
             var unit = world.CreateEntity(new Breath(random.Next(-20, 80)));
