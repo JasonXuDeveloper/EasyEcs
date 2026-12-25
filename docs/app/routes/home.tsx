@@ -9,14 +9,17 @@ import {
   Check,
   ChevronDown,
   Cpu,
+  Grid3x3,
   History,
   Layers,
   type LucideIcon,
   Network,
+  Plug,
   Radar,
+  Recycle,
   ShieldCheck,
-  Sparkles,
   Stamp,
+  Waypoints,
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -76,8 +79,6 @@ const oursPeer = peerList.find((p) => p.ours);
 const tickBytes = (
   oursPeer ? formatBytes(oursPeer.row.allocatedBytes) : text(tickAlloc)
 ).replace(' ', '\u00a0');
-/** "1.68 ms": EasyEcs' time for the headline tick */
-const tickTime = oursPeer ? formatTime(oursPeer.row.meanNs) : text(oneWorld);
 const slowerPeers = peerList.filter((p) => !p.ours && (p.row.ratio ?? 0) >= 2);
 const slowRange = slowerPeers.length
   ? `${formatRatio(Math.min(...slowerPeers.map((p) => p.row.ratio ?? 0)))}–${formatRatio(Math.max(...slowerPeers.map((p) => p.row.ratio ?? 0)))}`
@@ -93,19 +94,6 @@ const peerTimes = (zh: boolean) =>
 /** The head-to-head comparisons, the biggest lead first (src/lib/feature-comparison.ts) */
 const leads = featureComparison('lead');
 const counts = featureCounts();
-/** "30× faster saves": a lead in a few words, for the headline and the description */
-const leadPhrase = (i: number, zh: boolean) => {
-  const item = leads[i];
-  if (!item) return '';
-  return zh
-    ? `${item.short.zh}快 ${formatRatio(item.ratio)}`
-    : `${formatRatio(item.ratio)} faster ${item.short.en}`;
-};
-/** The two biggest leads, joined: the claim of the headline */
-const topLeads = (zh: boolean) =>
-  leads.length >= 2
-    ? `${leadPhrase(0, zh)}${zh ? '，' : ', '}${leadPhrase(1, zh)}`
-    : '';
 /** "saves 30×, bulk changes 15× and spawning 2.75×" */
 const leadList = (zh: boolean, n = 3) => {
   const parts = leads
@@ -166,6 +154,7 @@ function speedup(
 }
 
 const speed = {
+  // the method against the same loop written with Vector<float> over Friflo's spans
   simd: speedup(
     'OperationBenchmark',
     'EasyEcs_Iterate2',
@@ -242,6 +231,9 @@ interface Copy {
   numbersLink: string;
   codeTitle: string;
   codeText: string;
+  /** Over the two halves of the code sample */
+  codeYours: string;
+  codeGenerated: string;
   howTitle: string;
   howText: string;
   steps: { title: string; text: string; code: string }[];
@@ -269,30 +261,39 @@ interface Copy {
 
 const heroCode = `public record struct Position(float X, float Y) : IComponent;
 public record struct Velocity(float X, float Y) : IComponent;
-public record struct Health(int Value) : IComponent, ITracked;
-public struct Dead : IComponent;                         // a tag
+public struct Dead : IComponent;                  // a tag
 public record struct Clock(float Dt) : ISingletonComponent;
 
 [EcsSystem]
 public ref struct MovementSystem
 {
-    [ForEach, Without<Dead>]                             // in reads, ref writes
-    static void Move(ref Position p, in Velocity v, in Clock clock)
+    [ForEach, Without<Dead>]       // in reads, ref writes
+    static void Move(ref Position p, in Velocity v,
+                     in Clock clock)
     {
         p.X += v.X * clock.Dt;
         p.Y += v.Y * clock.Dt;
     }
+}`;
+
+/**
+ * What the generator writes for \`Move\` above, trimmed: taken from the generated file (EmitCompilerGeneratedFiles)
+ * and shortened. Refresh it when the generator changes this form (audit-docs).
+ */
+const vectorCode = `var __u0 = LF.Create(this.__u0);   // clock.Dt, in every lane
+for (; i < end; i += LF.Count)     // Vector512, 256 or 128
+{
+    var __c1_0 = LF.Load(ref e1, i);   // positions, X and Y
+    var __c2_0 = LF.Load(ref e2, i);   // velocities
+    // several rows per instruction: 8 with AVX-512
+    __c1_0 = __c1_0 + __c2_0 * __u0;
+    LF.Store(__c1_0, ref e1, i);
 }
 
-[EcsSystem, UpdateAfter<MovementSystem>]
-public ref struct DeathSystem
-{
-    [ForEach, Without<Dead>, Changed<Health>]            // only rows written since its last run
-    static void Die(Entity unit, in Health hp)
-    {
-        if (hp.Value <= 0) unit.SetDead();               // immediate, no command buffer
-    }
-}`;
+// The rows after the last whole vector: Move itself
+for (; i < rows; i++)
+    Move(ref Unsafe.Add(ref r1, i),
+         in Unsafe.Add(ref r2, i), in s2);`;
 
 const stepCode = [
   `public record struct Position(float X, float Y) : IComponent;
@@ -313,14 +314,12 @@ world.Update();                                // 0 B once warmed up`,
 
 const copy: Record<Locale, Copy> = {
   en: {
-    description: topLeads(false)
-      ? `High-performance ECS for C# on .NET 10 and later: ${leadPhrase(0, false)} and ${leadPhrase(1, false)} than the next-fastest C# ECS, ${tickBytes} allocated per tick.`
-      : `High-performance ECS for C# on .NET 10 and later: a full server tick in ${tickTime}, source-generated systems, change tracking and ${tickBytes} per tick.`,
+    description: `C# ECS for .NET 10+: plain [ForEach] methods become SIMD loops, ${tickBytes} allocated per tick, faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} benchmarks.`,
     pill: `EasyEcs ${docsVersion} · C# ECS for .NET 10+`,
     headline: fastest ? 'The fastest ECS' : 'High-performance ECS',
     headlineAccent: 'for performance-critical .NET.',
-    lede: `Your [ForEach] methods become source-generated struct jobs the JIT inlines, over 64-byte-aligned columns, with SIMD for archetype matching, row counts and change detection${zeroAlloc ? ' and nothing allocated per tick' : `, ${tickBytes} per tick`}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks, on game servers, in Godot games and anywhere .NET 10 or later runs.`,
-    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# on .NET 10 and later, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick allocates nothing' : ''}. Write plain data and [ForEach] methods; a source generator turns them into inlined struct jobs, and an analyzer catches design mistakes at compile time.`,
+    lede: `Write a [ForEach] method for one row. EasyEcs turns it into a vector loop and runs it over every matching entity${zeroAlloc ? ', allocating nothing per tick' : ''}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks.`,
+    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# on .NET 10 and later, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick allocates nothing' : ''}. Write plain data and [ForEach] methods; a source generator turns them into vector loops and struct jobs, and an analyzer catches design mistakes at compile time.`,
     start: 'Get started',
     github: 'View on GitHub',
     demo: 'Try it in the browser',
@@ -362,10 +361,7 @@ const copy: Record<Locale, Copy> = {
       {
         label: '[ForEach] write',
         value: text(perEntity),
-        note:
-          perEntity && rawArray && perEntity.value < rawArray.value
-            ? 'per entity, faster than two plain arrays'
-            : 'per entity, one archetype',
+        note: `per entity; a plain loop over two arrays takes ${text(rawArray)}`,
       },
       {
         label: 'Allocated per tick',
@@ -375,9 +371,11 @@ const copy: Record<Locale, Copy> = {
     ],
     numbersNote: `Entities spawn, die, gain and lose components every tick. ${sourceLine(false)}`,
     numbersLink: 'What the tick simulates',
-    codeTitle: 'Plain data in, inlined jobs out',
+    codeTitle: 'You write one row. The generator writes the SIMD.',
     codeText:
-      'Components are structs; a system is a method. Filters are attributes, singletons are parameters, and the generator writes the loop.',
+      'Components are structs and a system is a method. The build turns the method into a loop that does the same arithmetic on several rows per instruction, with the same results bit for bit.',
+    codeYours: 'You write',
+    codeGenerated: 'The generator writes (trimmed)',
     howTitle: 'You write the logic. The generator writes the plumbing.',
     howText:
       'Systems cooperate only through the data they write, so each one does one job and can be read, tested and reordered on its own.',
@@ -389,7 +387,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         title: 'Write one method per system',
-        text: 'A [ForEach] method is the whole system. The generator turns it into an inlined struct job; filters are attributes.',
+        text: 'A [ForEach] method is the whole system. The generator writes the loop over every matching entity; filters are attributes.',
         code: stepCode[1],
       },
       {
@@ -405,15 +403,15 @@ const copy: Record<Locale, Copy> = {
     features: [
       {
         icon: Zap,
-        title: 'Zero garbage per tick',
-        text: 'After warm-up, updates, queries and structural changes allocate nothing. A unit test enforces the 0 B budget on every run.',
-        href: 'performance',
+        title: 'Vector loops from plain methods',
+        text: 'A [ForEach] method for one row runs as a SIMD loop, with the same results bit for bit. The analyzer says why when a method stays scalar.',
+        href: 'guide/performance/vector-loops',
       },
       {
-        icon: Sparkles,
-        title: 'Source-generated systems',
-        text: 'Write a [ForEach] method; get a JIT-inlined struct job. Singletons are parameters, filters are attributes, entity members are generated.',
-        href: 'guide/basics/systems',
+        icon: Recycle,
+        title: 'Zero garbage per tick',
+        text: 'After warm-up, updates, queries and structural changes allocate nothing. Unit tests enforce it on every run.',
+        href: 'performance',
       },
       {
         icon: Layers,
@@ -428,16 +426,34 @@ const copy: Record<Locale, Copy> = {
         href: 'guide/changes/change-tracking',
       },
       {
-        icon: Network,
-        title: 'Indexes, relations, hierarchy',
-        text: 'Find entities by value, follow links both ways, walk children and cascade destroys. Every Set keeps them current.',
-        href: 'guide/data/indexes-and-relations',
+        icon: ShieldCheck,
+        title: 'Mistakes fail the build',
+        text: `${analyzerRules} analyzer rules with code fixes catch stateful systems, systems that call each other, writes through in, and structural changes off the owner thread.`,
+        href: 'guide/help/analyzer',
       },
       {
         icon: Cpu,
         title: 'Parallel without data races',
-        text: 'Systems whose read and write sets do not conflict run side by side; parallel [ForEach] splits rows across cores. The analyzer rejects methods that would race.',
+        text: 'Systems whose reads and writes do not conflict run side by side, and a parallel [ForEach] splits rows across cores. The analyzer rejects methods that would race.',
         href: 'guide/performance/threading',
+      },
+      {
+        icon: Waypoints,
+        title: 'Neighbor pairs',
+        text: 'With a [Neighbor] parameter a method runs for every pair of entities within a distance. The generator keeps the rows sorted by position and writes the search.',
+        href: 'guide/performance/pairs',
+      },
+      {
+        icon: Grid3x3,
+        title: 'Grid cells',
+        text: 'Water, light, heat: write what one cell computes from its neighbors. The generator reads across tile edges and runs the tiles, in parallel if you ask.',
+        href: 'guide/performance/grids',
+      },
+      {
+        icon: Network,
+        title: 'Indexes, relations, hierarchy',
+        text: 'Find entities by value, follow links both ways, walk children and cascade destroys. Every Set keeps them current.',
+        href: 'guide/data/indexes-and-relations',
       },
       {
         icon: Stamp,
@@ -452,10 +468,10 @@ const copy: Record<Locale, Copy> = {
         href: 'guide/saves/snapshots',
       },
       {
-        icon: ShieldCheck,
-        title: 'Mistakes fail the build',
-        text: `${analyzerRules} analyzer rules with code fixes catch stateful systems, systems that call each other, writes through in, and structural changes off the owner thread.`,
-        href: 'guide/help/analyzer',
+        icon: Plug,
+        title: 'C, Rust, Node and Go',
+        text: 'EasyEcs.Native publishes a world as a C shared library, and the build writes the bindings. The program that calls it needs no .NET installed.',
+        href: 'guide/production/interop',
       },
     ],
     speedTitle: 'Why it is fast',
@@ -465,21 +481,21 @@ const copy: Record<Locale, Copy> = {
     speed: [
       {
         title: 'SIMD over whole columns',
-        text: 'Write a [ForEach] method for one row; the generator writes it as a vector loop over contiguous rows.',
+        text: 'Write a [ForEach] method for one row; the generator writes it as a vector loop over contiguous rows, as wide as the CPU allows.',
         metric: speed.simd,
-        note: "two-component update, your method vs Friflo's hand-written SIMD",
+        note: "two-component update: your method vs hand-written Vector<float> code over Friflo's spans",
       },
       {
-        title: 'Generated struct jobs',
-        text: 'The generator turns a [ForEach] method into a struct the JIT inlines: no delegates, no enumerator, no virtual calls per entity.',
+        title: 'Struct jobs, not delegates',
+        text: 'A pass runs as a struct the JIT inlines: no delegate, no enumerator, no virtual call per entity, for [ForEach] methods and the jobs you write.',
         metric: speed.jobs,
-        note: '[ForEach] job vs a foreach over Query',
+        note: 'a struct job vs a foreach over Query, same work',
       },
       {
         title: '64-byte aligned columns',
-        text: 'Each component is a column aligned to the cache line, walked front to back, with bounds checks proven away.',
+        text: 'Each component is its own column, aligned to the cache line and walked front to back, so a vector loop loads it straight into registers.',
         metric: speed.columns,
-        note: 'faster than two plain arrays',
+        note: 'a [ForEach] addition vs a plain loop over two arrays',
       },
       {
         title: 'Presence bits',
@@ -540,7 +556,7 @@ const copy: Record<Locale, Copy> = {
       {
         question:
           'How is EasyEcs different from Arch, Friflo.Engine.ECS and DefaultEcs?',
-        answer: `Structural changes apply immediately, even in the middle of a query, so there is no command buffer to flush. Systems are generated from [ForEach] methods and checked at compile time by ${analyzerRules} analyzer rules. Change tracking, removal detection, prefabs, value indexes, relations and in-memory snapshots are built in. The other three run on Unity and older runtimes; Friflo also offers events and JSON serialization, and DefaultEcs reactive sets and serializers.`,
+        answer: `Structural changes apply immediately, even in the middle of a query, so there is no command buffer to flush. A [ForEach] method over numbers runs as a vector loop without any SIMD code of yours, and ${analyzerRules} analyzer rules check your systems at compile time. Change tracking, removal detection, prefabs, value indexes, relations and in-memory snapshots are built in. The other three run on Unity and older runtimes; Friflo also offers events and JSON serialization, and DefaultEcs reactive sets and serializers.`,
         more: { text: 'Which library to pick', href: 'comparison' },
       },
       {
@@ -574,14 +590,12 @@ const copy: Record<Locale, Copy> = {
     ctaLlms: 'Docs for AI assistants',
   },
   zh: {
-    description: topLeads(true)
-      ? `高性能 C# ECS 框架（.NET 10 及以上）：${leads[0].short.zh}比次快的 C# ECS 快 ${formatRatio(leads[0].ratio)}，${leadPhrase(1, true)}，每个 tick 分配 ${tickBytes}。`
-      : `高性能 C# ECS 框架（.NET 10 及以上）：完整服务器 tick 只要 ${tickTime}，源生成系统、变更追踪，每个 tick 分配 ${tickBytes}。`,
+    description: `C# ECS 框架（.NET 10+）：[ForEach] 方法自动生成 SIMD 循环，每 tick 分配 ${tickBytes}，${counts.total} 项对比中 ${counts.ahead} 项快于 Friflo、Arch、DefaultEcs。`,
     pill: `EasyEcs ${docsVersion} · C# 高性能 ECS 框架`,
     headline: fastest ? '最快的 ECS 框架' : '高性能 ECS 框架',
     headlineAccent: '为高性能场景而生。',
-    lede: `你写的 [ForEach] 方法由源生成器编译成 JIT 可内联的结构体 job，数据放在 64 字节对齐的列里，原型匹配、计数和变更检测都用 SIMD 加速${zeroAlloc ? '，每个 tick 零分配' : `，每个 tick 分配 ${tickBytes}`}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快；游戏服务器、Godot 游戏，凡是能跑 .NET 10 及以上版本的地方都能用。`,
-    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C#（.NET 10 及以上），适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不分配任何内存' : ''}。你只写普通数据和 [ForEach] 方法：源生成器把它们编译成内联的结构体 job，分析器在编译期拦下设计错误。`,
+    lede: `按一行数据写一个 [ForEach] 方法，EasyEcs 把它变成向量循环，跑遍所有匹配的实体${zeroAlloc ? '，每个 tick 零分配' : ''}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快。`,
+    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C#（.NET 10 及以上），适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不分配任何内存' : ''}。你只写普通数据和 [ForEach] 方法：源生成器把它们编译成向量循环和结构体 job，分析器在编译期拦下设计错误。`,
     start: '快速开始',
     github: '在 GitHub 上查看',
     demo: '在浏览器里试试',
@@ -623,10 +637,7 @@ const copy: Record<Locale, Copy> = {
       {
         label: '[ForEach] 写入',
         value: text(perEntity),
-        note:
-          perEntity && rawArray && perEntity.value < rawArray.value
-            ? '每个实体，比两个普通数组还快'
-            : '每个实体，单个原型',
+        note: `每个实体；两个普通数组上的循环要 ${text(rawArray)}`,
       },
       {
         label: '每个 tick 的分配',
@@ -636,9 +647,11 @@ const copy: Record<Locale, Copy> = {
     ],
     numbersNote: `每个 tick 都有实体生成、死亡、增减组件。${sourceLine(true)}`,
     numbersLink: '这个 tick 模拟了什么',
-    codeTitle: '写的是数据，跑的是内联 job',
+    codeTitle: '你写一行的逻辑，SIMD 交给生成器',
     codeText:
-      '组件是结构体，系统是一个方法。过滤条件写成特性，单例写成参数，循环由生成器来写。',
+      '组件是结构体，系统是一个方法。编译时，这个方法变成一条指令处理多行的循环，算术不变，结果逐位一致。',
+    codeYours: '你写的',
+    codeGenerated: '生成器写的（有删节）',
     howTitle: '你写业务逻辑，样板代码交给生成器',
     howText:
       '系统之间只通过数据协作，每个系统只做一件事，可以单独阅读、测试和调整顺序。',
@@ -650,7 +663,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         title: '一个系统一个方法',
-        text: '一个 [ForEach] 方法就是整个系统。生成器把它编译成内联的结构体 job，过滤条件写成特性即可。',
+        text: '一个 [ForEach] 方法就是整个系统。遍历匹配实体的循环由生成器来写，过滤条件写成特性即可。',
         code: stepCode[1],
       },
       {
@@ -665,15 +678,15 @@ const copy: Record<Locale, Copy> = {
     features: [
       {
         icon: Zap,
-        title: '每个 tick 零垃圾',
-        text: '预热之后，更新、查询和结构变更都不分配内存。单元测试在每次运行时守住 0 B 的预算。',
-        href: 'performance',
+        title: '普通方法，向量循环',
+        text: '按一行写的 [ForEach] 方法以 SIMD 循环运行，结果逐位一致。哪个方法没能向量化，分析器会说明原因。',
+        href: 'guide/performance/vector-loops',
       },
       {
-        icon: Sparkles,
-        title: '源生成的系统',
-        text: '写一个 [ForEach] 方法，得到可被 JIT 内联的结构体 job。单例是参数，过滤是特性，实体成员由生成器生成。',
-        href: 'guide/basics/systems',
+        icon: Recycle,
+        title: '每个 tick 零垃圾',
+        text: '预热之后，更新、查询和结构变更都不分配内存。单元测试每次运行都会检查这一点。',
+        href: 'performance',
       },
       {
         icon: Layers,
@@ -688,16 +701,34 @@ const copy: Record<Locale, Copy> = {
         href: 'guide/changes/change-tracking',
       },
       {
-        icon: Network,
-        title: '索引、关系与层级',
-        text: '按值查找实体，双向跟踪链接，遍历子实体并级联销毁。每次 Set 都会自动维护。',
-        href: 'guide/data/indexes-and-relations',
+        icon: ShieldCheck,
+        title: '写错了就编译不过',
+        text: `${analyzerRules} 条带代码修复的分析器规则，拦下有状态的系统、系统互相调用、经 in 写入、在非所有者线程做结构变更等问题。`,
+        href: 'guide/help/analyzer',
       },
       {
         icon: Cpu,
         title: '并行且无数据竞争',
-        text: '读写集合不冲突的系统并行执行；并行 [ForEach] 把行拆到多个核心。可能产生竞争的方法会被分析器拒绝。',
+        text: '读写不冲突的系统并行执行，并行 [ForEach] 把行分给多个核心。会产生竞争的方法，分析器直接拒绝。',
         href: 'guide/performance/threading',
+      },
+      {
+        icon: Waypoints,
+        title: '邻居对',
+        text: '加一个 [Neighbor] 参数，方法就对距离之内的每一对实体运行。行按位置排序、邻居怎么找，都由生成器负责。',
+        href: 'guide/performance/pairs',
+      },
+      {
+        icon: Grid3x3,
+        title: '网格格子',
+        text: '水、光照、热量：只写一个格子怎么根据邻居计算。跨瓦片边缘的读取由生成器处理，需要时瓦片并行执行。',
+        href: 'guide/performance/grids',
+      },
+      {
+        icon: Network,
+        title: '索引、关系与层级',
+        text: '按值查找实体，双向跟踪链接，遍历子实体并级联销毁。每次 Set 都会自动维护。',
+        href: 'guide/data/indexes-and-relations',
       },
       {
         icon: Stamp,
@@ -712,10 +743,10 @@ const copy: Record<Locale, Copy> = {
         href: 'guide/saves/snapshots',
       },
       {
-        icon: ShieldCheck,
-        title: '写错了就编译不过',
-        text: `${analyzerRules} 条带代码修复的分析器规则，拦下有状态的系统、系统互相调用、经 in 写入、在非所有者线程做结构变更等问题。`,
-        href: 'guide/help/analyzer',
+        icon: Plug,
+        title: 'C、Rust、Node、Go 调用',
+        text: 'EasyEcs.Native 把一个 World 发布成 C 动态库，构建时顺带生成绑定。调用它的程序不需要安装 .NET。',
+        href: 'guide/production/interop',
       },
     ],
     speedTitle: '为什么这么快',
@@ -725,21 +756,21 @@ const copy: Record<Locale, Copy> = {
     speed: [
       {
         title: '整列 SIMD',
-        text: '按一行写一个 [ForEach] 方法，生成器把它写成在连续行上跑的向量循环。',
+        text: '按一行写一个 [ForEach] 方法，生成器把它写成在连续行上跑的向量循环，CPU 支持多宽就用多宽。',
         metric: speed.simd,
-        note: '双组件更新，你写的方法对比 Friflo 手写的 SIMD',
+        note: '双组件更新：你写的方法，对比在 Friflo 的 span 上手写 Vector<float>',
       },
       {
-        title: '生成的 struct job',
-        text: '生成器把 [ForEach] 方法变成 JIT 能内联的结构体：每个实体不经过委托、枚举器或虚调用。',
+        title: '结构体 job，不用委托',
+        text: '遍历以 JIT 能内联的结构体运行：每个实体不经过委托、枚举器或虚调用。[ForEach] 方法和手写的 job 都一样。',
         metric: speed.jobs,
-        note: '[ForEach] job 对比 foreach 遍历 Query',
+        note: '同样的工作，struct job 对比 foreach 遍历 Query',
       },
       {
         title: '64 字节对齐的列',
-        text: '每个组件一列，按缓存行对齐，从头到尾顺序扫描，边界检查在证明安全后省掉。',
+        text: '每个组件单独一列，按缓存行对齐，从头到尾顺序扫描，向量循环可以直接整段载入寄存器。',
         metric: speed.columns,
-        note: '比两个普通数组还快',
+        note: '[ForEach] 加法，对比两个普通数组上的循环',
       },
       {
         title: 'presence bit',
@@ -799,7 +830,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: 'EasyEcs 和 Arch、Friflo.Engine.ECS、DefaultEcs 有什么不同？',
-        answer: `结构变更立即生效，查询途中也一样，没有命令缓冲需要提交。系统由 [ForEach] 方法生成，并在编译期接受 ${analyzerRules} 条分析器规则的检查。变更追踪、移除检测、预制体、值索引、关系和内存快照都是内置的。另外三个库支持 Unity 和更老的运行时；Friflo 还提供事件和 JSON 序列化，DefaultEcs 提供响应式集合和序列化器。`,
+        answer: `结构变更立即生效，查询途中也一样，没有命令缓冲需要提交。处理数值的 [ForEach] 方法不用写任何 SIMD 代码就以向量循环运行；系统在编译期接受 ${analyzerRules} 条分析器规则的检查。变更追踪、移除检测、预制体、值索引、关系和内存快照都是内置的。另外三个库支持 Unity 和更老的运行时；Friflo 还提供事件和 JSON 序列化，DefaultEcs 提供响应式集合和序列化器。`,
         more: { text: '该选哪个库', href: 'comparison' },
       },
       {
@@ -862,7 +893,11 @@ export async function loader() {
       themes: { light: 'github-light', dark: 'github-dark' },
       defaultColor: false,
     });
-  return { hero: html(heroCode), steps: stepCode.map(html) };
+  return {
+    hero: html(heroCode),
+    vector: html(vectorCode),
+    steps: stepCode.map(html),
+  };
 }
 
 export function meta({ params }: Route.MetaArgs) {
@@ -1174,14 +1209,23 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
           </div>
         </section>
 
-        {/* Code sample */}
+        {/* Code sample: the method the user writes beside the loop the generator writes for it */}
         <Section title={t.codeTitle} text={t.codeText}>
-          <div className={cn(surface, 'overflow-hidden')}>
-            <div className="flex items-center justify-between border-b px-5 py-3 font-mono text-xs text-fd-muted-foreground">
-              <span>Battle.cs</span>
-              <span>C#</span>
-            </div>
-            <Code html={loaderData.hero} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            {[
+              { title: t.codeYours, html: loaderData.hero },
+              { title: t.codeGenerated, html: loaderData.vector },
+            ].map((half) => (
+              <div
+                key={half.title}
+                className={cn(surface, 'flex min-w-0 flex-col overflow-hidden')}
+              >
+                <h3 className="border-b px-5 py-3 text-xs font-medium text-fd-muted-foreground">
+                  {half.title}
+                </h3>
+                <Code html={half.html} />
+              </div>
+            ))}
           </div>
         </Section>
 
