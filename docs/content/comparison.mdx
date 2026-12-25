@@ -162,8 +162,10 @@ DefaultEcs <BenchValue k="peers.defaultecs.alloc" />. EasyEcs gains in the syste
 
 `OperationBenchmark` isolates single operations of that world (100,000 entities): EasyEcs, Friflo and, where the
 library has the operation, Arch and DefaultEcs. Every operation leaves the world as it found it, and the check
-compares what each library leaves behind. Each row is the fastest form found in the library's own API (Arch iterates
-chunk spans and toggles with structural changes, faster there than its command buffer).
+compares what each library leaves behind. Where two forms of a library's API were
+measured (Arch's chunk spans against `InlineQuery` and `GetFirst`, its structural toggle against its command buffer,
+DefaultEcs' `Set` against `CopyTo`), the row is the faster one; the other rows are written one way, not compared
+against alternatives.
 
 <BenchChart bench="OperationBenchmark" title="Single operations, 100,000 entities" />
 
@@ -335,7 +337,7 @@ unit is hard to predict. EasyEcs is a plain `[ForEach]` method for one unit with
 generator writes its [vector loop](/en/docs/guide/performance/vector-loops), the branch as masks
 (`SimdMode.Require`, so the build fails if the loop is lost). Friflo and Arch run a loop over their chunks, DefaultEcs
 an entity set and the component pools' spans, one unit at a time (a branchless tick measured no faster for any of the
-three, so their tick keeps the branch). A vector loop in those three is written by hand: the second Friflo row is one,
+three, so their tick keeps the branch). A vector loop in those three is written by hand: the Friflo `Simd` row is one,
 over its chunk spans with `Vector<T>`, a mask for the condition and a min and max for the limits, to show what a user
 can reach that way.
 
