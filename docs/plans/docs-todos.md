@@ -51,7 +51,7 @@ against the code at f9faa23. What changed in the file itself:
 - [x] (W12: D147) **S7. The prefetch gates' decision record** (en + zh): proven only on this VM's 260 MiB LLC; a run on an x86 box
       with a 32 MiB LLC (`owner-m4.md` 6) is what would move a gate. Owner, 2026-11-07: that run is not made.
 - [x] **S4. Stale ApiDocs zh entries** (was 133, 170): done in c24847b.
-- [ ] **S5. Glossary (glossary.mdx + zh, and tools/docs/ApiDocs/zh/README.md for zh terms), one pass** (was 430 ordered
+- [x] (done: W10) **S5. Glossary (glossary.mdx + zh, and tools/docs/ApiDocs/zh/README.md for zh terms), one pass** (was 430 ordered
       table / cluster / box / margin / cadence, 1037-1041 source fields, 1209 ghost row / halo exchange, 1360 Jacobi /
       Gauss-Seidel / red-black / multicolor (glossary.mdx entries, not only the ApiDocs glossary), 1975 column walk,
       the tile layers line of WP5b). Add: shader (grids, high-performance, samples/voxel-server), Dirichlet (grids),
@@ -103,14 +103,14 @@ Breaking changes since v4.7.0 (highest priority):
 - [ ] `skills/easyecs/SKILL.md` never names EECS021 (an entry point colliding with a member).
 
 `api.mdx` + zh and the reference:
-- [ ] Run `tools/docs/ApiDocs` first and read its problem list: 384 reference members show no "Complexity" line though
+- [x] (done: W10) Run `tools/docs/ApiDocs` first and read its problem list: 384 reference members show no "Complexity" line though
       `api.mdx` has rows for many (Emit Add / AddRange 228, Lookup Has / Read 244, EntityRandom 236, DynamicBuffer
       FillPool 168, RowClusters 66 / 332, EntitySpan Clusters 335, World Query / Read 191-192): the reference is older
       than the rows, or the rows do not match ApiDocs' lookup.
-- [ ] Complexity rows missing: `[ForEach].FusionMode` and `.MaxRows` as properties, `GaussSeidelAttribute.MaxSweeps`,
+- [x] (done: W10) Complexity rows missing: `[ForEach].FusionMode` and `.MaxRows` as properties, `GaussSeidelAttribute.MaxSweeps`,
       `Tile<,>.Write` / `ColdStart` (was `Restart`; `Sweep` is at its own to-do), `SystemInfo.FusedWith` / `Loops`,
       `OrderByAttribute.Box` / `Interval` / `Margin`, `SystemStats`' members, `WorldSnapshot.EntityCount`.
-- [ ] `api.mdx:66` (zh 63) shows `RowClusters.Pairs(reach, into)`: the code is `Pairs(float cutoff, ...)`.
+- [x] (done: W10) `api.mdx:66` (zh 63) shows `RowClusters.Pairs(reach, into)`: the code is `Pairs(float cutoff, ...)`.
 
 Every guide page (en + zh):
 - [ ] **"Best practices": settle the page anatomy first.** The audit-docs skill (part 3: "best practices: what the
@@ -125,7 +125,7 @@ Every guide page (en + zh):
 - [ ] **"You write / The generator writes" tabs** on `index.mdx`, `getting-started.mdx`, `cheat-sheet.mdx`, every
       `samples/*.mdx`, and the guide pages bulk, change-tracking, cleanup-and-disable, hierarchy
       (`ChildOfEcsExtensions`), prefabs (`[Prefab]` -> `X.Prefab`), saves (`TypeRegistry`, `[NotSaved]`), singletons
-      (`world.X`), snapshots; README: a `<details>` "What the generator writes" under each headline example.
+      (`world.X`), snapshots; README: a `<details>` "What the generator writes" under each headline example. (cheat-sheet: done)
 
 Features missing from where they belong:
 - [ ] **`features.mdx` + zh** has none of the 4.8 features: `[View]`, `[Prefab]` declarations, pass fusion, pair
@@ -133,7 +133,7 @@ Features missing from where they belong:
       `[ForEach(MaxRows)]`, `CopyEntities<TTag>`, `ReserveBuffers`, cell methods (`Cell<,>`), `[GaussSeidel]` /
       `ColdStart` / `Sweep`, `ITileLayers`, `c.Columns`, `ExchangeHalo` (lambda passes at "feat-inline"). After
       Finish 1a also `[Tile]`, `[UniqueKey(SlotsPerAxis)]`, `[MinBy]` / `[MaxBy]`.
-- [ ] **`cheat-sheet.mdx` + zh**: `[Accumulate]`, `[Drain]`, `[OrderBy]`, `[Neighbor]`, `[GaussSeidel]`, `MaxRows`,
+- [x] (done: W10) **`cheat-sheet.mdx` + zh**: `[Accumulate]`, `[Drain]`, `[OrderBy]`, `[Neighbor]`, `[GaussSeidel]`, `MaxRows`,
       `FusionMode`, `Cell<,>`, `ITileLayers`, `c.Columns`, `CopyEntities`, `ReserveBuffers`, `ExchangeHalo` (views and
       lambdas have their to-dos).
 - [ ] **The public skill**: `[Drain]`, `[Accumulate]`, cell methods `Cell<,>`, `ITileLayers`, `ReserveBuffers`, pass
@@ -588,7 +588,7 @@ Agents' CLAUDE.md layout edits: port into src/*/CLAUDE.md maps (the root no long
 - P10: [EditorBrowsable(Never)] on non-generic IIndexed / IUniqueIndexed.
 - P11: cheat sheet `class S<T> : EcsSystem` (stale since D102); D12 Considered text vs D101.
 - Placeholders LAMBDA_NUMBERS / NUMBERS_D109 must be real numbers before merge.
-- P8 (inline lambda passes refuse [Changed<T>]) + one cheat-sheet rule for the four ways to write a pass outside a system.
+- P8 (inline lambda passes refuse [Changed<T>]) + one cheat-sheet rule for the four ways to write a pass outside a system. (cheat-sheet: done)
 - P9 ChunkSize inference: only after feat-sched autotuner tries < 1024 rows, with benchmarks.
 - Owner decisions pending: P1 WithAny<A,B>, P2 hooks by name, P3 ReadOnlyMaybe param, P4 [GroupBy] on member, P6 [Archetype] name/Prefab, EntityRandom.Tick advanced by Update.
 
@@ -669,7 +669,7 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 ## feat-inline merged — docs to-dos (D112-D114 written by the agent)
 - Guide page "lambda passes" (world.ForEach(values..., static (ref P p, ...) => ...), ForEachParallel, change filters with a tick first); You write / The generator writes tabs.
 - analyzer.mdx + zh: EECS095 (Error, cannot compile), EECS096 (Warning, runs through its delegate), EECS097 (Info, scalar); fix the stated EECS range.
-- cheat-sheet, features, glossary (lambda pass / lambda 遍历), changelog, README What's new, roadmap, public skill.
+- cheat-sheet, features, glossary (lambda pass / lambda 遍历), changelog, README What's new, roadmap, public skill. (cheat-sheet, glossary: done)
 - Regenerate docs/content/reference (40 stale zh entries from other merges).
 - Follow-ups: lambda bodies with structural changes stay scalar (stable-only gate) -> enable Kernel.Structural for lambdas; benchmark row for the EECS096 delegate fallback.
 - Numbers: lambda = method within error (vector 1k ~70 ns, 100k ~11.5 us; hand-written scalar job 6-11x slower); GeneratorBenchmark EditMethodBody within error, CompileAndAnalyze +2% alloc.
@@ -677,7 +677,7 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 ## feat-views merged — docs to-dos (D109-D111 written)
 - Guide page views + prefab declarations ([View] partial ref struct; entity.AsX()/TryGetX(); [Prefab] partial struct -> X.Prefab; world.Instantiate(X.Prefab)); You write / The generator writes.
 - analyzer.mdx: EECS098-102 (with fusion 093-094, lambdas 095-097); the range (merged: "Sweep 2026-11-07", item S1).
-- roadmap, changelog, migration (nothing for `[Archetype]`: checked 2026-11-07, it never shipped in v4.7.0), README What's new, public skill, cheat sheet, glossary (view / prefab declaration), example.mdx/BattleServer.
+- roadmap, changelog, migration (nothing for `[Archetype]`: checked 2026-11-07, it never shipped in v4.7.0), README What's new, public skill, cheat sheet, glossary (view / prefab declaration), example.mdx/BattleServer. (cheat-sheet, glossary: done)
 - [x] (done: c24847b) ApiDocs: one base fix commit for ~40 stale zh entries (OnUpdate/WithAny/hooks pages, DynamicBuffer + Prefab.SetBuffer copy-on-write text) before the gate passes.
 - Follow-ups: lambda + view stays scalar; EECS053 through views in lambdas; EECS025 for never-written view ref fields; EECS049 for view locals.
 
@@ -685,7 +685,7 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - Guide "Pass fusion" (what fuses, FusedRows + 3 exceptions, FusionMode Auto/Require/Off, DescribeSchedule "one walk", SystemInfo.FusedWith, views, error semantics of a fused pair).
 - D121 into decisions.mdx/.zh.mdx (agent did NOT write it).
 - analyzer.mdx: EECS093 (Info), EECS094 (Error); the range (merged: "Sweep 2026-11-07", item S1).
-- glossary "pass fusion"; api.mdx FusionMode, SystemCode.FusedRows, SystemInfo.FusedWith, RunFused bool, EntitySpan.Slice; ApiDocs zh entries; changelog; migration (ISystemSet.RunFused returns bool, generated only); README; public skill; bench.json FusionBenchmark.
+- glossary "pass fusion"; api.mdx FusionMode, SystemCode.FusedRows, SystemInfo.FusedWith, RunFused bool, EntitySpan.Slice; ApiDocs zh entries; changelog; migration (ISystemSet.RunFused returns bool, generated only); README; public skill; bench.json FusionBenchmark. (glossary, api FusionMode and FusedWith: done)
 - Follow-up: lambda passes don't fuse.
 
 ## Scheduling (owner, 2026-10-25): up to 3 code agents at once (was 2).
@@ -1704,7 +1704,7 @@ chunk lookup per zombie).
 - Behaviour notes (changelog): `Items.Capacity` can be below `Count` until joined; a `[Drain]` job removing
   records of the same `Emitted<T>` stops at the new count; the world's EmitPool lends chunks' lists until joined or cleared (at most
   64 segments per `Emitted<T>`); `BufferStore<T>` unsealed (internal).
-- Glossary: segment = 分段 (added to tools/docs/ApiDocs/zh/README.md).
+- Glossary: segment = 分段 (added to tools/docs/ApiDocs/zh/README.md). (api, glossary: done)
 - Decision record (agent's text): **Emitted<T> keeps the chunks' lists as segments.** The singleton's list
   (`EmitStore<T>`) takes each chunk's list, in chunk order, as a segment at O(1); Count, Clear, `[Drain]` and
   `World.ParallelFor` use them in place; a span read, a write, `World.SingletonRef`, capture, save and load join first,
@@ -2142,7 +2142,7 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   CollectIds".
 - decisions.mdx + zh: the decision record (draft in the item-9 report); roadmap: item 9 done; changelog (New) and
   README "What's new".
-- glossary: "budget" (a cap of rows per run, game engines' time-sliced work) if the docs pass keeps the word.
+- glossary: "budget" (a cap of rows per run, game engines' time-sliced work) if the docs pass keeps the word. (glossary: done)
 
 ## feat-generator-cost (G1): declaration models apart from body facts
 
@@ -2228,7 +2228,7 @@ Names provisional (`docs/owner-review.md`, "Restart and Sweep"): rename everywhe
   - Glossary (en + zh): "count to infinity" (计数到无穷), "fast sweeping" (快速扫描法), with sources (distance-vector
     routing; Zhao 2005); check `tools/docs/ApiDocs/zh/README.md` and lint-terms.
 - api.mdx + zh: complexity rows `Tile<TCell, TTile>.Restart(TCell)` O(cells of the layers exchanged) in the first sweep,
-  O(1) after; `Tile<TCell, TTile>.Sweep` O(1). Then regenerate the reference (the zh entries are in tools/docs/ApiDocs/zh/tile.xml).
+  O(1) after; `Tile<TCell, TTile>.Sweep` O(1). Then regenerate the reference (the zh entries are in tools/docs/ApiDocs/zh/tile.xml). (api: done, as ColdStart)
 - guide/help/analyzer.mdx + zh: EECS115's list gains "Restart on a tile no [GaussSeidel] sweep steps (taken by value, or a
   Jacobi step)" and "Sweep of a tile taken by value"; the message examples.
 - [x] (W6) samples/voxel-server page (with the rewrite, voxel-rewrite.md step 6): the scent as one `[GaussSeidel]` step over
@@ -2886,7 +2886,7 @@ its memory at once on Linux (RSS grows at the reservation, not as rows are writt
   a parameter by ref, what the body computes); EECS059 and EECS073 cover a cell parameter as a tile parameter.
 - **api.mdx + zh, complexity rows:** `Cell<TCell, TTile>`: `Value`, the indexer, `X` / `Y` / `Z` O(1) (the pass: O(rows
   read x Width / lanes) per tile). The EditorBrowsable(Never) members (`Offset`, `Check`, `Width`, `Depth`, `Height`,
-  `Count`, `Blank`, the constructor) are generated code's.
+  `Count`, `Blank`, the constructor) are generated code's. (api: done)
 - **performance.mdx + zh:** TileStencilBenchmark's Blur9_Cell / Laplacian_Cell against _Tile / _Hand / _Columns, and
   TileActiveBenchmark's Cell against AlwaysOn, once synced.
 - **Changelog (New):** "A [ForEach] method can compute one cell of a tile (Cell<TCell, TTile>); the generator writes the
@@ -3203,7 +3203,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   a numeric settable field), EECS065 (the `right.K < left.K ? right : left` shape and its fix), EECS068 (`[Tile]` on a
   type that is no component or has no key), EECS072 (also reads `[Tile]`'s arguments); `:2425`, `:2437`'s 1D int-key
   example now gets EECS125.
-- api.mdx + .zh: the four attributes and `SlotsPerAxis` with their complexity (declarations: none at run time).
+- api.mdx + .zh: the four attributes and `SlotsPerAxis` with their complexity (declarations: none at run time). (api: done)
 - example.mdx + .zh: the battle server's `Battle` is now `[Accumulate, Sum]` and its sends take `ref Reduce<Battle>`
   (regions Shoot, Send, SendFire, SendFireOut, SendGoal, SendBag); `Weakest` is `[MinBy]` (region kept); the walkthrough
   text about "written by hand because its fields combine together" goes.
@@ -3211,7 +3211,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   `[UniqueKey(SlotsPerAxis = 64)]` (the hand-written `Slots` / `SlotOf` / `Beside` / shape gone); the included files change.
 - changelog.mdx + .zh (coming version, `### New`): `[Tile]` and the inferred `Beside`, `SlotsPerAxis`, `[MinBy]` / `[MaxBy]`,
   EECS124-127. No migration entry (nothing breaks).
-- glossary.mdx + .zh: MINLOC / MAXLOC (`[MinBy]` / `[MaxBy]`, 保留最小键的行), direct-mapped window (直接映射窗口).
+- glossary.mdx + .zh: MINLOC / MAXLOC (`[MinBy]` / `[MaxBy]`, 保留最小键的行), direct-mapped window (直接映射窗口). (glossary: done)
 - decisions.mdx + .zh: `[Tile]` writes ITile from the key attribute (its key read by the other generators through
   Parts, since generators do not see each other's interfaces); the inferred `Beside` (axes by name, a 2D `(X, Y)` key
   refused rather than guessed); a kept row's tie rule (left = earlier rows) and why it ships scalar first.
@@ -3241,7 +3241,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
     records (it handed out their stale handles).
   - `Dispose` gives the rows' `DynamicBuffer` lists back to their pools, so the next world's first writes take them.
   - Reloading a plugin many times no longer grows the per-thread setup steps every helper thread walks.
-- [ ] **api.mdx + zh**: `Reserve(prefab, count)` row: the exception (negative, past the world's capacity).
+- [x] (done: W10) **api.mdx + zh**: `Reserve(prefab, count)` row: the exception (negative, past the world's capacity).
   `World.Entities`: "destroyed entities are skipped, also after the records grew" (XML doc changed; its zh entry in
   `tools/docs/ApiDocs/zh` for `World.EntityEnumerator` and `World.Reserve(Prefab, int)`).
 - [ ] **guide/saves/migration-and-unload (hot reload section) + zh**: a plugin with pair methods or ordered components
@@ -3278,7 +3278,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   after the first call per job. "You write / The generator writes" from ParallelForBenchmark's LightLambda. EECS095's
   ParallelFor reasons in analyzer.mdx; numbers: ParallelForBenchmark Light / Heavy Lambda against the hand-written
   jobs (inner-loops.md WP4). Changelog (New) + README "What's new": "ParallelFor takes a lambda over a list's
-  elements, compiled into a vector loop".
+  elements, compiled into a vector loop". (api: done)
 - **Changelog (New) + README "What's new":** "Inline array components and constant-trip loops over them run as
   vector loops"; "Counts (`sum += cond ? 1 : 0`) are mask arithmetic"; "Lambda passes that change structure or
   take a view get vector loops". Changelog (Analyzer): EECS099's new case.
@@ -3737,7 +3737,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   TileGroundLayerBenchmark (Layer_Cell / Layer_Hand / Layer_Off) once synced.
 - guide/help/analyzer.mdx + .zh, EECS115: the three layer reasons with an example each.
 - api.mdx + .zh: complexity rows for `Layer<TCell, TTile, TLayer>` (Value, the indexer: O(1)); glossary: no new term
-  (layer, ground exist); reference regenerated (layer.zh, ilayer.zh entries exist in tools/docs/ApiDocs/zh).
+  (layer, ground exist); reference regenerated (layer.zh, ilayer.zh entries exist in tools/docs/ApiDocs/zh). (api: done)
 - skills/easyecs/SKILL.md: a ground cell reading its chunk's layer takes `Layer<,,>`, never a `Tile<,>` read at
   `[x, layer, z]` per cell.
 - decisions.mdx + .zh: L34's record (the layer a type with a static Index, read like a cell; not chosen: `[Layer(3)]`
@@ -4346,7 +4346,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
       state and nothing calls it, internal for a private method of a struct) and EECS135 (Error, at the compilation's
       end, each method reported); the range is now EECS002-EECS135 (with S1's pages, the instruction files' "EECS002-EECS133",
       `skills/easyecs/SKILL.md`).
-- [ ] **api.mdx / .zh.mdx**: a section for EasyEcs.Native: `[ExportWorld]`, `NativeAbi` (Version, the status
+- [x] (done: W10) **api.mdx / .zh.mdx**: a section for EasyEcs.Native: `[ExportWorld]`, `NativeAbi` (Version, the status
       constants) and each C function with its complexity (all O(1) but create: the method's; destroy: Dispose's;
       `easyecs_world_group`: O(groups), cold; `easyecs_entity_destroy`: Entity.Destroy's). `NativeExports` and
       `IWorldFactory` are `EditorBrowsable(Never)`, generated code only.
@@ -4354,7 +4354,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
       them) and their zh entries in `tools/docs/ApiDocs/zh/`, then regenerate the reference.
 - [ ] **README "What's new" and the changelog (New)**: a world exported as a C shared library (`EasyEcs.Native`,
       `[ExportWorld]`), once N5 packs the package (the changelog states what users can install).
-- [ ] **Glossary** (en + zh): C ABI, FFI, Native AOT shared library (`NativeLib=Shared`), export / entry point, handle.
+- [x] (done: W10) **Glossary** (en + zh): C ABI, FFI, Native AOT shared library (`NativeLib=Shared`), export / entry point, handle.
 - [ ] **Public skill** (`skills/easyecs/SKILL.md`): `[ExportWorld]` and its rules (one per assembly, static, no
       parameters, in the published project), EECS134-135.
 - [x] (W12: D174) **Decision records** (with N6's I1-I5 records; drafts):
@@ -4418,7 +4418,7 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
 - [x] **analyzer.mdx / .zh.mdx**: EECS136 (Error, compilation end: the reasons above, the fix is the attribute's `Name`
       or another struct), EECS137 (Error, compilation end: each clashing export reported), EECS138 (Warning, compilation
       end); the range EECS002-EECS138 (instruction files, the public skill, audit-analyzer's "(EECS002-EECS133)").
-- [ ] **api.mdx / .zh.mdx**: `ExportComponentAttribute<T>`, `ExportQueryAttribute<T1..T9>`, `ExportAttribute.Name`, and each
+- [x] (done: W10) **api.mdx / .zh.mdx**: `ExportComponentAttribute<T>`, `ExportQueryAttribute<T1..T9>`, `ExportAttribute.Name`, and each
       C function with its complexity: get / set / remove O(1) (set: `Entity.Set`'s, a move when it adds), get_many /
       set_many O(count), a singleton's O(1), spawn O(count) plus one growth (`Reserve`), runs O(tables + runs) plus
       O(rows / 64) for a table whose rows must be tested, `easyecs_size_of` O(exports) (a string switch, cold).
@@ -4498,10 +4498,10 @@ names its parameters after the components (C# only, no caller). The C struct of 
       environment variables), names a language reserves (C: a trailing `_`; Rust: `r#`; Go: cgo's `_` prefix; clashing
       Rust / Go type names: a `Value` suffix). The cost table: N2's InteropBenchmark plus the per-language call costs of
       the research (Rust ~ C, Node ~45 ns, Go ~75 ns a call: interop.md), as BenchTable rows once measured in CI.
-- [ ] **api.mdx / .zh.mdx**: the build target's properties (a table), what each generated file holds; no complexity rows
+- [x] (done: W10) **api.mdx / .zh.mdx**: the build target's properties (a table), what each generated file holds; no complexity rows
       (no runtime API); the model (`WorldBindings`) is internal.
 - [ ] **README "What's new" and the changelog (New)**: bindings for C, Rust, Node and Go written by the build, with N5.
-- [ ] **Glossary** (en + zh): binding, `-sys` crate, cgo, koffi, `_Static_assert`, rpath.
+- [x] (done: W10) **Glossary** (en + zh): binding, `-sys` crate, cgo, koffi, `_Static_assert`, rpath.
 - [ ] **Public skill**: after publishing, use the generated bindings rather than declaring functions by hand; batch first
       (runs, arrays) from Node and Go; never keep a run's slice across a structural call.
 - [x] (W12: D175) **Decision records** (drafts):
@@ -4586,7 +4586,7 @@ EECS137 (a C type both would declare).
       tracked writes, the frozen structure (a structural change throws), serial; when ([ForEach] is the form for code
       that knows its types: vector loops, parallel chunks, change filters; ForEachRuns is for code that learns them at
       run time). Full example from `RunsTests`.
-- [ ] **api.mdx / .zh.mdx**: `World.ForEachRuns` O(tables + runs) plus O(rows / 64) for a table whose rows must be tested
+- [x] (done: W10) **api.mdx / .zh.mdx**: `World.ForEachRuns` O(tables + runs) plus O(rows / 64) for a table whose rows must be tested
       and a lookup of the set's match per call (allocation-free up to 64 components); `ComponentRun.Read` / `Write` /
       `Entities` O(1); `IForEachRun`. EasyEcs.Native's rows: `_add_system` O(systems²) as `AddSystem` (cold),
       `easyecs_world_remove_system` as `RemoveSystem`, a host system's update O(tables + runs) plus the callback.
@@ -4594,7 +4594,7 @@ EECS137 (a C type both would declare).
       ForEachRuns; `systemhandle.xml`'s Type and Name changed), then regenerate the reference (0 problems; the base
       already had EntityId's and ReserveBuffers' entries stale).
 - [x] **analyzer.mdx / .zh.mdx**: EECS137's new clash (a component named like a query's `{query}_system_fn`).
-- [ ] **Glossary** (en + zh): host system (宿主系统), callback (回调), access mask (写入掩码: the columns a host system writes).
+- [x] (done: W10) **Glossary** (en + zh): host system (宿主系统), callback (回调), access mask (写入掩码: the columns a host system writes).
 - [ ] **Public skill**: a host system over an exported query rather than `_runs` in the host's loop when it must run at its
       place among the world's systems; declare its writes; never call the world from its callback.
 - [x] (W12: D176) **Decision records** (drafts):
@@ -4672,8 +4672,8 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       cache), `go mod tidy` after the first build, one library per process (a process linking two worlds' crates fails).
 - [ ] **README "What's new" and the changelog (New)**: EasyEcs.Native on NuGet (with N1-N4's features: `[ExportWorld]`,
       exports, bindings, host systems) and the crates / npm package / Go module, linking the guide page.
-- [ ] **api.mdx / .zh.mdx**: the package's table (what each package holds; no runtime API of their own beyond the ABI's).
-- [ ] **Glossary** (en + zh): crate, npm package, Go module, Trusted Publishing (可信发布).
+- [x] (done: W10) **api.mdx / .zh.mdx**: the package's table (what each package holds; no runtime API of their own beyond the ABI's).
+- [x] (done: W10) **Glossary** (en + zh): crate, npm package, Go module, Trusted Publishing (可信发布).
 - [ ] **Public skill**: install `EasyEcs.Native`, never hand-copy the generated bindings into a registry package; the
       generated crate / module is the project's, its dependencies the published ones.
 - [x] (W12: D175) **Decision records** (drafts):
@@ -4757,7 +4757,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] (W12: D154) **Decision record** (or the threading record): the parallel pass writing both sides runs each color's phase as
       a work of its own, so the runner's choice of helpers is timed per phase (one choice over phases of 106 and 6
       chunks ran a sparse crowd on one thread). Numbers: backlog research-pair-wide-clusters.
-- [ ] **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row names the Morton code only (add `RowKeys.Hilbert`);
+- [x] (done: W10) **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row names the Morton code only (add `RowKeys.Hilbert`);
       the pair method's row ("Morton keys over the axes the test names") and the ordered tables' paragraph ("a Morton
       code of a position") say Hilbert over two axes, Morton over one or three.
 - [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item ("a Morton curve with a box per block of 8 rows") names the
@@ -4804,7 +4804,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       key alone) and two (a 3 KB table, 11 loads, 3.4x; Keys 1.15-1.22x three's); Skilling's transform with masks
       (about 360 operations a key).
       Numbers: backlog research-pair-hilbert-3d.
-- [ ] **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row: `RowKeys.Hilbert` takes the axes (2 or 3), O(1);
+- [x] (done: W10) **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row: `RowKeys.Hilbert` takes the axes (2 or 3), O(1);
       the pair method's row and the ordered tables' paragraph: Hilbert over two or three axes, the coordinate over one
       (replaces research-pair-wide-clusters' line above, which says Morton over three).
 - [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item names the Hilbert curve for two and three axes.
