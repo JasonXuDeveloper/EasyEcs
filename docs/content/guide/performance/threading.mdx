@@ -985,8 +985,8 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
 - **A parallel stage:** a hand-off to the helper threads, nothing allocated; the
   `ParallelSystemsBenchmark` table above shows what it saves on heavy systems.
 - **A parallel method:** the same runner, over chunks of rows; the calling thread always takes part, and helpers
-  are woken only while measured runs show they make the pass at least a fifth faster than its work alone (so a small
-  pass between ticks runs on the caller). Each chunk costs one claim and a copy of the job; with
+  are woken only while measured runs show they make the pass at least a fifth faster than its work alone and no slower than
+  one thread (so a small pass between ticks, and a pass whose rows contend for shared state, run on the caller). Each chunk costs one claim and a copy of the job; with
   [`ChunkSize`](#chunk-rows) on a method that writes a tracked component, also one block opening per 4,096 rows before
   the pass and one atomic OR per 64 written rows. A [`Reduce<T>`](#reductions) adds a job copy per chunk, combined
   once when the pass ends; a [`Scratch<T>`](#scratch) one lookup of the thread's value per chunk; a
