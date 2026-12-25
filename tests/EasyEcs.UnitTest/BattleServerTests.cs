@@ -72,7 +72,7 @@ public class BattleServerTests
         for (int sends = 0; sends < 30;)
         {
             server.Tick();
-            if (server.Battle.Tick % 3 != 0) continue;
+            if (server.World.BattleClock.Tick % 3 != 0) continue;
             sends++;
             int sent = server.Battle.Replicated;
             server.World.Update<Replication>();                               // nothing changed since the send
@@ -446,11 +446,11 @@ public class BattleServerTests
     {
         using var server = Run(10);
         server.World.AddSystem<FaultySystem>();
-        long tick = server.Battle.Tick;
+        long tick = server.World.BattleClock.Tick;
         for (int i = 0; i < 10; i++) server.Tick();
         Assert.That(server.Failure?.Type, Is.EqualTo(typeof(FaultySystem)));
         Assert.That(server.Failure!.Value.Enabled, Is.False);
-        Assert.That(server.Battle.Tick, Is.EqualTo(tick + 10));
+        Assert.That(server.World.BattleClock.Tick, Is.EqualTo(tick + 10));
     }
 
     [Test]
@@ -599,7 +599,7 @@ public class BattleServerTests
         Assert.That(copy.TopKillers(new Entity[1]), Is.EqualTo(1));          // indexes rebuilt
         for (int zone = 0; zone < 4; zone++) Assert.That(copy.PlayersIn(zone), Is.EqualTo(server.PlayersIn(zone)));  // groups
         for (int i = 0; i < 60; i++) copy.Tick();                             // and it plays on
-        Assert.That(copy.Battle.Tick, Is.EqualTo(server.Battle.Tick + 60));
+        Assert.That(copy.World.BattleClock.Tick, Is.EqualTo(server.World.BattleClock.Tick + 60));
         Assert.That(copy.Failure, Is.Null);
     }
 

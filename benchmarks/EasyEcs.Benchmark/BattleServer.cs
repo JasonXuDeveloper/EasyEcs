@@ -46,9 +46,10 @@ public struct Dead : IComponent;
 [Accumulate, Sum]
 public partial record struct Battle : ISingletonComponent
 {
-    public long Tick;
     public int Hits, Deaths, Shots, Replicated, Afflicted;
 }
+
+public record struct BattleClock(long Tick) : ISingletonComponent;            // the ticks so far: written by the host
 
 // The hits of one CombatSystem pass (a ref Reduce<T> parameter): each run of rows counts in a register, and the
 // combined count replaces the singleton when the pass ends, so TallySystem adds it to the total. [Sum] on a field: the
@@ -553,6 +554,7 @@ public sealed class BattleServer : IDisposable
         World.SetRules(ShotCost, BagSize, false);
         World.SetEntityRandom(Seed);                                          // one seed: one battle, on every run
         World.GetOrAddBattle();                                               // the totals start at zero
+        World.SetBattleClock(0);
 
         World.AddSystem<PlanningSystem>();                                    // OnCreate adds the Waypoints
         World.AddSystem<SteeringSystem>();
@@ -627,7 +629,7 @@ public sealed class BattleServer : IDisposable
     public void Tick()
     {
         World.Update();                                                       // EntityRandom draws new numbers:
-        if (++Battle.Tick % 3 == 0) World.Update<Replication>();              // a group's update draws the same ones
+        if (++World.BattleClock.Tick % 3 == 0) World.Update<Replication>();    // a group's update draws the same ones
     }
 
     /// <summary>Whether players hold fire: a rule of the battle is data, so shots in flight still expire.</summary>
@@ -795,7 +797,7 @@ public sealed class BattleServer : IDisposable
         World.EnableAll<Attack>();
         World.EnableAll<Velocity>();
         World.ForEachParallel(static (ref Health hp) => hp.Value = hp.Max);   // used once, so it has no name: on all cores
-        Reports.Scatter(World, (ulong)Battle.Tick);
+        Reports.Scatter(World, (ulong)World.BattleClock.Tick);
         return cleared;
     }
     // #endregion new-round
