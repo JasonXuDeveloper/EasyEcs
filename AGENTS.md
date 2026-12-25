@@ -22,7 +22,9 @@ The website (https://ecs.xgamedev.net) is built from `docs/content`: `docs/` is 
 `bun run build`; `docs/AGENTS.md`), and `docs/WRITING.md` is how a page is written. Each page is
 `<page>.mdx` + `<page>.zh.mdx` (English and Chinese), and its C# fences compile (`tools/docs/DocCheck`). Benchmark
 numbers on the site come only from `docs/src/data/bench.json` (`docs/scripts/sync-benchmarks.ts` over the
-BenchmarkDotNet reports); pages never type a number.
+BenchmarkDotNet reports); pages never type a number. The README's numbers are written from the same file between its
+`<!-- bench:NAME -->` comments (`bun run sync:readme` in `docs/`; `bun run check` fails when they differ): never edit
+them by hand.
 
 **Instruction files.** `AGENTS.md` holds the instructions (the open standard Codex, Cursor, Copilot and other agents
 read); each `CLAUDE.md` next to one is the single line `@AGENTS.md`, which makes Claude Code import it. Edit only

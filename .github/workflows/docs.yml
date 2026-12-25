@@ -4,10 +4,10 @@ name: Docs
 on:
   push:
     branches: [ "master" ]
-    paths: [ "docs/**", "tools/docs/ApiDocs/zh/README.md", ".github/workflows/docs.yml" ]
+    paths: [ "docs/**", "README.md", "tools/docs/ApiDocs/zh/README.md", ".github/workflows/docs.yml" ]
   pull_request:
     branches: [ "master" ]
-    paths: [ "docs/**", "tools/docs/ApiDocs/zh/README.md", ".github/workflows/docs.yml" ]
+    paths: [ "docs/**", "README.md", "tools/docs/ApiDocs/zh/README.md", ".github/workflows/docs.yml" ]
   workflow_dispatch:
 
 jobs:
@@ -26,5 +26,5 @@ jobs:
           bun-version: 1.4.2
       - name: Install (the pinned versions of bun.lock)
         run: bun install --frozen-lockfile
-      - name: tsc, Biome, links + anchors + icons, the Chinese pages' terms (bun run check)
+      - name: tsc, Biome, links + anchors + icons, the Chinese pages' terms, the README's numbers (bun run check)
         run: bun run check

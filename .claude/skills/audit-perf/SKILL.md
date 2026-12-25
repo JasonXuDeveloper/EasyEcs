@@ -219,7 +219,7 @@ its own worktree.
      x64, check arm64, AOT and the single-threaded WebAssembly demo still run;
    - new hot loops: Tier1 asm with `tools/perf/jitdisasm.sh` (no call in the loop body, no unexpected range check);
    - `tools/perf/bench.sh <classes> --sync` runs classes one process each (resumable, under the lock) and merges them into
-     the site's numbers, listing rows that moved 15 % or allocate differently; `--site` runs every class the site
+     the site's numbers and the README's (`docs/scripts/sync-readme.ts`), listing rows that moved 15 % or allocate differently; `--site` runs every class the site
      shows, `--all` adds the A/B-only classes. A full run takes hours: run what the change touches.
    - a large copy is measured against the C runtime's memmove, which streams by itself past its own per-call
      threshold (glibc 2.39: `x86_non_temporal_threshold`, 131 MiB on this VM, `ld.so --list-tunables`); run the
