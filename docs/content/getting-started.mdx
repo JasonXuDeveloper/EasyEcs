@@ -1,6 +1,6 @@
 ---
 title: Getting started
-seoTitle: "Getting started with EasyEcs: a C# ECS tutorial for .NET 10"
+seoTitle: "Getting started with EasyEcs: a C# ECS tutorial for .NET"
 description: Build a small ECS simulation in C# step by step, from dotnet new console to components, tags, queries, systems, singletons, system groups and the update loop.
 icon: Rocket
 ---
@@ -9,8 +9,28 @@ This tutorial builds a small simulation from an empty console project: a thousan
 on fire, the burning ones die and their corpses are removed, and a report prints once a second. Each step adds one
 concept, compiles and links to the guide page that covers it in depth. It takes about fifteen minutes.
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or a later one. EasyEcs targets `net10.0`, which
-runs on .NET 10 and later.
+## Before you start [#before-you-start]
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or a later one. EasyEcs targets `net10.0`,
+which runs on .NET 10 and later.
+
+You need to know C#, two parts of it in particular:
+
+- A **struct** is a value: assigning it copies it, and many of them lie side by side in an array. Components are structs.
+- A **`ref`** parameter works on the caller's variable instead of a copy, so writing it changes the original. An **`in`**
+  parameter is the same without the right to write.
+
+And four words, which the steps below explain as they come up:
+
+```mermaid
+flowchart LR
+    W[World] -->|holds| E[Entity<br/>an id]
+    E -->|has| C[Components<br/>structs of data]
+    S[Systems<br/>logic] -->|read and write| C
+    W -->|"Update() runs"| S
+```
+
+If you want to know why a program would be split this way, read [What is an ECS?](/en/docs/what-is-ecs) first.
 
 ## Build it step by step [#steps]
 
@@ -80,10 +100,11 @@ world.CreateEntities(units, new Position(0, 0), new Velocity(1, 0), new Health(1
 for (int i = 0; i < units.Length; i += 10) units[i].SetBurning(40);   // every tenth unit is on fire
 ```
 
-`CreateEntities` places a whole wave in its final table at once; `world.CreateEntity(a, b, …)` creates one entity
-the same way. An `Entity` is a handle. Ids are recycled after `Destroy()`, and the handle's version makes sure an
-old handle never reaches the entity that reuses its id. More in
-[Entities and components](/en/docs/guide/basics/entities-and-components).
+`CreateEntities` places a whole wave in its final table at once; `world.CreateEntity(a, b, …)` creates one entity the
+same way. When you do not need the handles, pass a count instead of the array
+(`world.CreateEntities(1_000, new Position(0, 0))`). An `Entity` is a handle. Ids are recycled after `Destroy()`, and
+the handle's version makes sure an old handle never reaches the entity that reuses its id. More in [Entities and
+components](/en/docs/guide/basics/entities-and-components).
 
 </Step>
 <Step>
@@ -103,9 +124,10 @@ bool burning = scout.HasBurning;             // true
 scout.RemoveBurning();                       // removes it: the entity keeps its row
 ```
 
-Adding and removing a component are **structural changes**. They apply at once, anywhere, even in the middle of a
-system's pass. A `ref` stays valid until the next structural change and never across `await`
-([ref and await](/en/docs/guide/changes/refs-and-await)).
+Adding and removing a component are **structural changes** ([what they
+cost](/en/docs/guide/changes/structural-changes#what-it-costs)). They apply at once, anywhere, even in the middle of a
+system's pass. A `ref` stays valid until the next structural change and never across `await` ([ref and
+await](/en/docs/guide/changes/refs-and-await)).
 
 </Step>
 <Step>
@@ -122,21 +144,23 @@ int onFire = world.Count<Burning>();
 Console.WriteLine($"{movers} movers, {onFire} on fire");
 
 float front = 0;
-foreach (var item in world.Query<Position>(alive))
-    front = MathF.Max(front, item.Position.X);          // items hand out refs; item.Entity is the handle
+foreach (var item in world.Read<Position>(alive))
+    front = MathF.Max(front, item.Position.X);          // item.Entity is the handle
 ```
 
-Queries allocate nothing. More in [Queries and filters](/en/docs/guide/basics/queries), including struct jobs, the fastest
-ad-hoc pass.
+`Read` is for loops that only look. A loop that writes uses `world.Query<Position>(alive)`, whose items hand out a `ref`.
+Queries allocate nothing. Use them for code that runs now and then; logic that runs every tick goes into a system, the next
+step. More in [Queries and filters](/en/docs/guide/basics/queries), including
+[lambda passes](/en/docs/guide/basics/queries#lambda-passes), a fast loop written on the spot.
 
 </Step>
 <Step>
 
 ### Write a system [#write-a-system]
 
-A system is an `[EcsSystem] ref struct` of static methods with one job. A `[ForEach]` method is its whole loop: it runs once per entity
-that has its component parameters, `ref` for what it writes and `in` for what it reads. Filters are attributes.
-Create `Systems.cs`:
+A system is an `[EcsSystem] ref struct` of static methods with one job. A `[ForEach]` method is its whole loop: it runs
+once per entity that has its component parameters, `ref` for what it writes and `in` for what it reads. Filters are
+attributes. Create `Systems.cs`:
 
 ```csharp title="Systems.cs"
 using EasyEcs;
@@ -160,9 +184,47 @@ public ref struct BurnSystem
 }
 ```
 
-The generator compiles each method into a struct job that the JIT inlines into the row loop: no delegate, no
-virtual call per entity. The `ref` and `in` keywords also tell the scheduler what the system touches, which is how
+You write what happens to one entity, and the source generator writes the loop. For arithmetic like `Move` it is a **vector
+loop**: one CPU instruction works on several numbers at once (SIMD). This is the part of its output that does the work:
+
+<Tabs items={['You write', 'The generator writes']}>
+<Tab value="You write">
+
+```csharp doccheck=skip
+[ForEach, Without<Dead>]
+static void Move(ref Position p, in Velocity v) => p = new Position(p.X + v.X, p.Y + v.Y);
+```
+
+</Tab>
+<Tab value="The generator writes">
+
+```csharp doccheck=skip
+// The loop of MovementSystem's generated job, trimmed. LF is the vector type the hardware has.
+for (; i < end; i += LF.Count)
+{
+    var __c1_0 = LF.Load(ref e1, i);    // positions
+    var __c2_0 = LF.Load(ref e2, i);    // velocities
+    __c1_0 = __c1_0 + __c2_0;
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</Tab>
+</Tabs>
+
+There is nothing to turn on, and the result is the same as calling `Move` for each entity. When a method cannot become a
+vector loop it runs once per entity, inlined, with no delegate and no virtual call. Both are explained in
+[Vector loops](/en/docs/guide/performance/vector-loops).
+
+The `ref` and `in` keywords also tell the scheduler what the system touches, which is how
 [parallel systems](/en/docs/guide/performance/threading) stay safe. More in [Systems](/en/docs/guide/basics/systems).
+
+<Callout type="info" title="A countdown, or a tick to compare with?">
+  `Burning.Ticks` is a countdown, and that fits here: a burning unit is written every tick anyway, because it loses health.
+  For something that only waits (an attack that is ready again in 20 ticks), store the tick when it is due and compare:
+  `if (clock.Tick < cooldown.Until) return;`. Then nothing is written while it waits
+  ([timers](/en/docs/guide/basics/project-structure#timers)).
+</Callout>
 
 </Step>
 <Step>
@@ -188,7 +250,9 @@ public ref struct ClockSystem
 }
 ```
 
-More in [Singletons](/en/docs/guide/basics/singletons).
+Use a singleton for what exists once, and a component for what each entity has its own of. More in
+[Singletons](/en/docs/guide/basics/singletons), including [totals counted on several
+threads](/en/docs/guide/basics/singletons#totals).
 
 </Step>
 <Step>
@@ -219,7 +283,8 @@ public ref struct CorpseSystem
 }
 ```
 
-The tag applies at once: the corpse system sees it in the same update, and `[Without<Dead>]` keeps every other
+`DestroyAll<T>()` is a [bulk change](/en/docs/guide/changes/bulk): one call for every match, cheaper than a loop of
+`Destroy()`. The tag applies at once: the corpse system sees it in the same update, and `[Without<Dead>]` keeps every other
 system away from the dead. Why this design scales is in [ECS principles](/en/docs/ecs-principles).
 
 </Step>
@@ -249,7 +314,7 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
 
 `Update()` runs every enabled system once, in registration order adjusted by `[UpdateBefore<T>]` /
 `[UpdateAfter<T>]`, and allocates nothing. A system can run less often with `[UpdateInterval(N)]`, or be
-switched off with `Enabled = false`.
+switched off with `Enabled = false` on its handle (`world.System<MovementSystem>().Enabled = false`).
 
 </Step>
 <Step>
@@ -290,7 +355,9 @@ for (int tick = 1; tick <= 100; tick++)
 Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].Position.X}");
 ```
 
-On a real server, one group handles input whenever it arrives and another runs the simulation on its fixed tick.
+Use a group when the host decides when something runs: input when it arrives, the simulation on its fixed tick. When a
+system only runs less often than the others, `[UpdateInterval(20)]` on it is shorter
+([cadence](/en/docs/guide/basics/systems#cadence)).
 
 </Step>
 </Steps>
@@ -436,22 +503,43 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
 </Accordion>
 </Accordions>
 
+## What you used [#recap]
+
+| Feature | Use it for | Use something else when | Page, with its costs |
+| --- | --- | --- | --- |
+| Component | Data each entity has its own of | There is one value for the whole world: a singleton | [Entities and components](/en/docs/guide/basics/entities-and-components#what-it-costs) |
+| Tag | A yes-or-no state that systems filter on | It changes every tick: a field | [Tags](/en/docs/guide/basics/entities-and-components#tags) |
+| `Count`, `Read`, `Query` | A question or a loop outside systems | It runs every tick: a `[ForEach]` method | [Queries](/en/docs/guide/basics/queries#what-it-costs) |
+| `[ForEach]` method | Logic for every matching entity, each tick | It is about one entity: [`[EntityMethod]`](/en/docs/guide/basics/systems#entity-method) | [Systems](/en/docs/guide/basics/systems#what-it-costs) |
+| Singleton | One value per world | Several things each have one: components | [Singletons](/en/docs/guide/basics/singletons#what-it-costs) |
+| `SetX`, `RemoveX`, `Destroy` | An entity that changes what it is | Every match changes at once: a bulk call | [Structural changes](/en/docs/guide/changes/structural-changes#what-it-costs) |
+| `DestroyAll<T>()` | The same change for every match | Each entity gets its own value: a `[ForEach]` method | [Bulk changes](/en/docs/guide/changes/bulk#what-it-costs) |
+| System group | Systems the host runs at a moment of its own | Only the rate differs: `[UpdateInterval]` | [System groups](/en/docs/guide/basics/systems#system-groups) |
+
+Why a system is a `ref struct` of static methods and not a class: [D102](/en/docs/decisions#d102-systems-are-ref-structs).
+
 ## Where to go next [#next-steps]
 
-The simulation uses the core of EasyEcs. Each of these adds one capability to it:
+The simulation uses the core of EasyEcs. Read these next, in this order:
+
+1. [ECS principles](/en/docs/ecs-principles): how to design a feature as data plus one-job systems.
+2. [What to use when](/en/docs/choose): the first choice for each task, and when to leave it.
+3. [Structuring a real project](/en/docs/guide/basics/project-structure): folders, one system per file, tests.
+
+Then each of these adds one capability:
 
 | To | Read |
 | --- | --- |
-| Lay the program out as a real project: folders, one system per file, tests | [Structuring a real project](/en/docs/guide/basics/project-structure) |
-| Design features as data plus one-job systems | [ECS principles](/en/docs/ecs-principles) |
-| Send clients only what changed, or went away | [Change tracking](/en/docs/guide/changes/change-tracking) |
 | Spawn kinds of units from a recipe | [Prefabs](/en/docs/guide/basics/prefabs) |
+| Send clients only what changed, or went away | [Change tracking](/en/docs/guide/changes/change-tracking) |
 | Find a player by name, the items of an owner | [Indexes and relations](/en/docs/guide/data/indexes-and-relations) |
 | Give each unit a list (a bag, a path) | [Dynamic buffers](/en/docs/guide/data/dynamic-buffers) |
-| Use every core | [Threading](/en/docs/guide/performance/threading) |
 | Save the world and load it after a restart | [Saves](/en/docs/guide/saves/saves) |
 | Run the world in ASP.NET Core or a Worker Service | [Hosting in a .NET server](/en/docs/guide/production/hosting) |
 | Test each system and the whole tick | [Testing systems](/en/docs/guide/production/testing) |
+| Make a slow tick faster: measure first | [High performance](/en/docs/guide/performance/high-performance) |
+| Use every core | [Threading](/en/docs/guide/performance/threading) |
+| Know who is near whom | [Neighbor pairs](/en/docs/guide/performance/pairs) |
 | See every API on one page | [Cheat sheet](/en/docs/cheat-sheet) |
 
 <Cards>
@@ -462,7 +550,7 @@ The simulation uses the core of EasyEcs. Each of these adds one capability to it
     Every feature, what it is for and what it costs.
   </Card>
   <Card title="The battle server" href="/en/docs/example">
-    One server that uses every feature, also a benchmark and a test.
+    A larger server in one file, also a benchmark and a test.
   </Card>
   <Card title="Glossary" href="/en/docs/glossary">
     The terms of these docs in a few sentences each.
