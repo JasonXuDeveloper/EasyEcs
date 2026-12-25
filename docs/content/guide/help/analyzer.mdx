@@ -2374,7 +2374,9 @@ public partial struct Spread : ISingletonComponent
 attributes, partial along its chain, and removes `Identity` and `Combine`.
 
 When a hand-written `IReduction<T>` applies a sum, a product, a minimum, a maximum, an and or an or to each field, the
-attributes can declare it. The generator then writes both members, with the right identity for each field, so no
+attributes can declare it. So can a `Combine` that keeps one side whole by a numeric key
+(`right.Health < left.Health ? right : left`): the fix puts [`[MinBy]` or `[MaxBy]`](/en/docs/guide/basics/singletons#kept-row) on the key.
+The generator then writes both members, with the right identity for each field, so no
 `Identity` can be left at 0 for a minimum ([EECS066](#eecs066)).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS065
@@ -2470,6 +2472,8 @@ Each setup attribute fits certain types, and on any other type no world would ap
 - `[WhenTargetDestroyed]` sets what destroying an entity does to the links to it, so it goes on a relation
   (`IRelation`) or on a component indexed by an `EntityId`.
 - `[NotSaved]` leaves a component or a singleton out of saves.
+- `[Tile]` writes a grid's tile into a component that has a [`[LookupKey]` or `[UniqueKey]`](/en/docs/guide/performance/grids#declare)
+  member.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS068
 public partial struct Squad
