@@ -590,7 +590,7 @@ const copy: Record<Locale, Copy> = {
     ctaLlms: 'Docs for AI assistants',
   },
   zh: {
-    description: `C# ECS 框架（.NET 10+）：[ForEach] 方法自动生成 SIMD 循环，每 tick 分配 ${tickBytes}，${counts.total} 项对比中 ${counts.ahead} 项快于 Friflo、Arch、DefaultEcs。`,
+    description: `C# ECS 框架（.NET 10+）：[ForEach] 方法生成 SIMD 循环，每 tick 分配 ${tickBytes}，${counts.total} 项对比中 ${counts.ahead} 项领先。`,
     pill: `EasyEcs ${docsVersion} · C# 高性能 ECS 框架`,
     headline: fastest ? '最快的 ECS 框架' : '高性能 ECS 框架',
     headlineAccent: '为高性能场景而生。',
