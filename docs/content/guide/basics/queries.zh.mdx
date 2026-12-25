@@ -569,6 +569,13 @@ lambda 是错误（[EECS095](/zh/docs/guide/help/analyzer#eecs095)，有代码�
 它通过委托执行，每行一次调用，没有向量循环（[EECS096](/zh/docs/guide/help/analyzer#eecs096)，改成 `internal`）；方法体保持逐行时会说明原因
 （[EECS097](/zh/docs/guide/help/analyzer#eecs097)）。lambda 的循环不内联你自己的辅助方法：调用了辅助方法的 lambda 逐行运行。
 
+<BenchChart
+  bench="LambdaPassBenchmark"
+  param="Entities=100000"
+  title="同一个遍历的几种写法，100,000 个单位"
+  subtitle="Scalar 各行做除法，都没有向量循环，对照 ScalarMethod 看。Vector 各行对照 VectorMethod；VectorLambdaDelegate 是 lambda 用到私有成员时的退路。"
+/>
+
 ## 进阶形式 [#advanced]
 
 这些形式是为前面解决不了的情况准备的，普通的游戏一个也用不到。

@@ -627,6 +627,13 @@ through a delegate, a call per row and no vector loop ([EECS096](/en/docs/guide/
 `internal`), and a body that stays scalar says why ([EECS097](/en/docs/guide/help/analyzer#eecs097)). A lambda's loop does not inline
 your own helpers: one that calls a helper runs row by row.
 
+<BenchChart
+  bench="LambdaPassBenchmark"
+  param="Entities=100000"
+  title="The same pass over 100,000 units, written several ways"
+  subtitle="Scalar rows divide, so none gets a vector loop: compare them with ScalarMethod. Vector rows compare with VectorMethod; VectorLambdaDelegate is the fallback for a lambda that names a private member."
+/>
+
 ## Advanced forms [#advanced]
 
 These forms exist for the cases the ones above do not cover. A normal game needs none of them.

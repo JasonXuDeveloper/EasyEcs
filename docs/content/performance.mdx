@@ -166,7 +166,7 @@ enumerator, a structural-change check. Pick the first row that fits:
 | Need | Use | Measured |
 | --- | --- | --- |
 | The per-entity logic of a system | a [`[ForEach]`](/en/docs/guide/basics/systems) method | <BenchValue k="forEach.perEntity" /> per entity, against <BenchValue k="rawArray.perEntity" /> for two plain arrays |
-| Arithmetic over many rows | the same [`[ForEach]`](/en/docs/guide/performance/vector-loops) method: the generator writes it as a vector loop; a batch method (spans) only for what a vector loop cannot express | see `KernelBenchmark` [below](#benchmarks) |
+| Arithmetic over many rows | the same [`[ForEach]`](/en/docs/guide/performance/vector-loops) method: the generator writes it as a vector loop; a batch method (spans) only for what a vector loop cannot express | see `VectorLoopBenchmark` [below](#vector-benchmarks) |
 | Heavy per-entity work | `[ForEach(Parallel = true)]` | <BenchValue k="parallel.forEach.on" /> instead of <BenchValue k="parallel.forEach.off" /> (100,000 entities, 4 cores) |
 | A loop outside systems, every tick | a static `[ForEach]` method run through its entry point, or a struct job (`world.ForEach`) | <BenchValue k="runner.runner" />, against <BenchValue k="runner.query" /> for a `Query` loop |
 | A loop in a tool, a test or a request handler | `foreach (var item in world.Query<...>())` | <BenchValue k="micro.queryIterate" />, against <BenchValue k="micro.forEachIterate" /> for a struct job (10,000 entities) |
@@ -586,6 +586,14 @@ added.
 <BenchChart bench="CallSiteBenchmark" />
 <BenchChart bench="RunnerBenchmark" />
 <BenchChart bench="OrderingBenchmark" />
+
+### Vector loops [#vector-benchmarks]
+
+`VectorLoopBenchmark`: six game rules over 100,000 rows, each written once for one row, run one row at a time
+(`OneByOne`) and as the [vector loop](/en/docs/guide/performance/vector-loops) the generator writes (`VectorLoop`).
+Read each pair together: its `OneByOne` row is the baseline.
+
+<BenchTable bench="VectorLoopBenchmark" />
 
 ### Presence bits and filters [#presence-bits]
 

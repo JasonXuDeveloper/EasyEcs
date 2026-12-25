@@ -502,6 +502,11 @@ loop Nearest: pairs within the cutoff, one pair at a time (it takes the neighbor
 只有很少行通过的 `[With<T>]` 过滤（丢了目标的猎手）让遍历的代价大约只是含通过行的簇，再加邻居表包围盒看一遍，而不是整张表。
 直接写这个过滤，不需要自己维护一份寻找者名单。
 
+把邻居推开的单位，每个单位作用范围内约 24 个邻居，每次更新：手写网格有两种，逐个邻居用 `Lookup<T>` 读（`GridOfIds`，基线），
+或把位置和速度复制进格子里再读（`GridOfCopies`，手写里更快的一种），对比邻居对方法、写两侧的版本和并行版本。各版本算出的推力在舍入误差内一致（`PairMethodBenchmark`）：
+
+<BenchTable bench="PairMethodBenchmark" />
+
 ## 常见陷阱 [#pitfalls]
 
 | 错误 | 后果 | 谁能发现 |

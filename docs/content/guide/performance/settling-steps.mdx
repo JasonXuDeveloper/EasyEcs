@@ -349,6 +349,17 @@ the blinker turns.
 `AlwaysOn` steps every plate of a mostly quiet Game of Life. `Sparse` puts the quiet plates to sleep by hand, with a tag
 and systems of its own: the table shows what sleeping saves, not the cost of the pass's own sleeping.
 
+A scent field over 1,024 plates of 16 × 16 cells whose 4 sources hop 8 cells per update, read once it has settled, on
+4 threads (`TileColdStartBenchmark`):
+
+<BenchChart
+  bench="TileColdStartBenchmark"
+  param="Threads=4,Springs=4,Hop=8"
+  methods="Hand,ColdStart,Turn,Linger"
+  title="Settling a field whose sources move"
+  subtitle="Hand is the sweep written by hand. ColdStart is [GaussSeidel] with tile.ColdStart; Turn also alternates the direction of the rows; Linger starts from the last values."
+/>
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |

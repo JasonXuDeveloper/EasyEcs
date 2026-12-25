@@ -204,6 +204,8 @@ OrderedTables/PairListsBenchmark.cs      the generated pair method over a moving
 OrderedTables/Pairs3DBenchmark.cs        the generated pair method over three axes (Swarm: a crowd and a sparse cube):
                                          a moving swarm updated (the cadence's sorts) then the vector loop, one pair at a
                                          time and writing both sides; Keys: the re-sort of a sorted table, the keys alone
+OrderedTables/PairMethodBenchmark.cs     the pages' summary of the pair method: a crowd pushed apart by a grid written by
+                                         hand, the pair method, it writing both sides, and it in parallel
 OrderedTables/PairsBenchmark.cs          sums over neighbors within a cutoff: a grid read through lookups, a grid of copies,
                                          neighbor lists, the cluster-pair kernel over Morton-sorted clusters with its sort
                                          every 1 / 10 / 20 ticks (Locality/Crowd.cs); the same kernel on the core's order and
@@ -373,6 +375,8 @@ VectorLoops/StructuralLoopBenchmark.cs      a tag set under a condition: vector 
                                             command buffer and SetAll
 VectorLoops/TablePrefetchBenchmark.cs       many small tables (5 to 20 rows) in the L2 and past it: what a generated pass pays
                                             per table; measured a prefetch of the next table's columns (dropped)
+VectorLoops/VectorLoopBenchmark.cs          the pages' summary of the generated loops: six game rules, each one row at a time
+                                            (SimdMode.Off) and as its vector loop
 VectorLoops/VectorFormsBenchmark.cs         masked words in parallel chunks, Maybe<T> in parallel and of byte lanes, masked words
                                             of byte lanes, negative literals of sbyte lanes over masked words, a [MinBy] kept row
                                             over masked words in parallel, Pow of floats under FloatMode.Fast: each method

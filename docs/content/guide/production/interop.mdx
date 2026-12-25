@@ -690,6 +690,23 @@ Rust, the runs borrow the world, so the compiler stops you from keeping a slice 
 
 The bindings allocate in their own language what they return: the ids of a spawn, the list of runs.
 
+One update of 100,000 movers seen from a host, with each call a real native transition. `UpdateInProcess` is
+`World.Update` in C# (the baseline); read the others against it: the update through the export, the host's own loop over
+the runs, one call per entity, and the copies by ids (`InteropBenchmark`):
+
+<BenchTable
+  bench="InteropBenchmark"
+  param="Count=100000"
+  methods="UpdateInProcess,UpdateThroughExport,MoveThroughRuns,GetEach,SetEach,GetMany,SetMany"
+/>
+
+<BenchChart
+  bench="HostSystemBenchmark"
+  param="RowsPerTable=1000"
+  title="A host system over 64 tables of 1,000 movers"
+  subtitle="InProcessForEach is the C# system. HostSystemEmpty is what a host system costs before it does anything; the other two move every row."
+/>
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |

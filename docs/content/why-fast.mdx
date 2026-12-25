@@ -294,7 +294,11 @@ Vector instructions appear where they measure ([D21](/en/docs/decisions)):
   title="Movement over 100,000 entities: per entity and as a vectorized batch method"
 />
 
-<BenchTable bench="KernelBenchmark" />
+What the generated loop gives, on 100,000 rows. Each rule is written once for one row and measured twice, one row at
+a time (`OneByOne`) and as its vector loop (`VectorLoop`); the last but one column is the time against one row at a
+time (`VectorLoopBenchmark`):
+
+<BenchTable bench="VectorLoopBenchmark" />
 
 ## The parallel runner [#parallel-runner]
 
