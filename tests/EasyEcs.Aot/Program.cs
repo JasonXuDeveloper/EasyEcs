@@ -9,6 +9,7 @@ using var other = new BattleServer(300);
 for (int i = 0; i < 300; i++) server.Tick();
 
 var battle = server.Battle;
+long tick = server.World.BattleClock.Tick;
 Check(battle.Hits > 0 && battle.Deaths > 0 && battle.Shots > 0 && battle.Replicated > 0 && battle.Afflicted > 0, "the battle is busy");
 Check(server.Failure is null, "no system failed");
 
@@ -33,7 +34,7 @@ Check(server.FriendsOf(to) >= 0 && server.Leave(to) && !to.IsAlive, "a player le
 server.Checkpoint();
 server.Tick();
 server.Rewind();
-Check(server.Battle.Tick == battle.Tick, "a snapshot rewinds the battle");
+Check(server.World.BattleClock.Tick == tick, "a snapshot rewinds the battle");
 
 var moved = server.Transfer(nearest, other);
 Check(moved.IsAlive && moved.World == other.World, "a player moves to another battle with its subtree");
@@ -255,7 +256,7 @@ using (var grid = new World(new WorldOptions { MaxDegreeOfParallelism = 4 }))
     Check(total > 0 && total < 16 * 900, "a Jacobi step spreads into its second buffer");
 }
 
-Console.WriteLine($"AOT battle: {battle.Tick} ticks, {battle.Hits} hits, {battle.Deaths} deaths, {server.World.EntityCount} entities");
+Console.WriteLine($"AOT battle: {tick} ticks, {battle.Hits} hits, {battle.Deaths} deaths, {server.World.EntityCount} entities");
 return 0;
 
 static void Check(bool ok, string what)
