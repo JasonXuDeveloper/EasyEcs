@@ -329,10 +329,12 @@ available as Markdown: add `.md` to its URL.
   struct in declaration order, no `[StructLayout]`.
 - After publishing, call the generated bindings (C header, Rust, Go, Node) instead of declaring the functions by
   hand, and never copy them into a registry package: they depend on the published `easyecs` packages.
-- Move data in batches: spawn from arrays, `_get_many` / `_set_many`, or read the runs; a run's pointers are valid
-  only until the next call that may change the structure.
+- Move data in batches: spawn from arrays, `_get_many` / `_set_many`, or read the runs, never a call per entity per
+  tick from Node or Go; a run's pointers are valid only until the next call that may change the structure. A query
+  cannot hold an indexed or grouped component: export that one with `ExportComponent`.
 - Logic that must run at a place in the schedule is a host system over an exported query (`_add_system`), not a loop
-  over `_runs` in the host. Declare every column it writes; it cannot change the structure or update the world.
+  over `_runs` in the host. Declare every column it writes; it cannot change the structure or update the world, and a Go one must not call the
+  world at all.
 - One world, one thread at a time.
   https://ecs.xgamedev.net/en/docs/guide/production/interop
 
