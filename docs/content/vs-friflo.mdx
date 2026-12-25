@@ -168,7 +168,7 @@ Friflo takes <BenchValue k="peers.friflo.ratio" /> the time of EasyEcs at 100,00
 <BenchValue k="peers.friflo10k.ratio" /> at 10,000. The two have traded the lead between runs on the same machine,
 so read this as "even", with the per-operation breakdown showing where each one gains:
 
-<BenchChart bench="OperationBenchmark" title="Single operations of the headline world, 100,000 entities" />
+<BenchChart bench="OperationBenchmark" methods="EasyEcs_Iterate1,Friflo_Iterate1,EasyEcs_Iterate2,Friflo_Iterate2,EasyEcs_Iterate2Simd,Friflo_Iterate2Simd,EasyEcs_Iterate3,Friflo_Iterate3,EasyEcs_With,Friflo_With,EasyEcs_Entity,Friflo_Entity,EasyEcs_EntityBatch,Friflo_EntityBatch,EasyEcs_Singleton,Friflo_Singleton,EasyEcs_Toggle,Friflo_Toggle,EasyEcs_CreateDestroy,Friflo_CreateDestroy,EasyEcs_Instantiate,Friflo_Instantiate" title="Single operations of the headline world, 100,000 entities" />
 
 Toggling a status and spawning from a prefab are where EasyEcs gains (presence bits, one row copy per instance);
 plain two- and three-component iteration and batched entity access are even.

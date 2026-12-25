@@ -162,7 +162,7 @@ buffer.Playback();                                    // 在这里才生效
 <BenchValue k="peers.friflo10k.ratio" />。同一台机器上，两者在不同的运行里互有领先，所以按“打平”来看；各自在哪里占优，
 看逐项操作的拆分：
 
-<BenchChart bench="OperationBenchmark" title="主 tick World 里的单项操作，100,000 个实体" />
+<BenchChart bench="OperationBenchmark" methods="EasyEcs_Iterate1,Friflo_Iterate1,EasyEcs_Iterate2,Friflo_Iterate2,EasyEcs_Iterate2Simd,Friflo_Iterate2Simd,EasyEcs_Iterate3,Friflo_Iterate3,EasyEcs_With,Friflo_With,EasyEcs_Entity,Friflo_Entity,EasyEcs_EntityBatch,Friflo_EntityBatch,EasyEcs_Singleton,Friflo_Singleton,EasyEcs_Toggle,Friflo_Toggle,EasyEcs_CreateDestroy,Friflo_CreateDestroy,EasyEcs_Instantiate,Friflo_Instantiate" title="主 tick World 里的单项操作，100,000 个实体" />
 
 切换状态和从预制体生成是 EasyEcs 领先的地方（存在位；每个实例只复制一次行）；普通的两三个组件遍历和批量访问实体则打平。
 

@@ -89,7 +89,7 @@ From each package's public API and the comparison ports, which compile against t
 | Parallel systems | ✅ conflict-free stages from generated access | ❌ | ❌ | ✅ `ParallelSystem<T>` (you keep them independent) |
 | Parallel query | ✅ `[ForEach(Parallel = true)]`, analyzer-checked, chunks claimed dynamically (`ChunkSize`) | ✅ `QueryJob`, `ParallelJobRunner` | ✅ `InlineParallelQuery`, `JobScheduler` | ✅ `DefaultParallelRunner` |
 | Snapshots in memory | ✅ `Capture` / `Restore` | ❌ | ❌ | ❌ |
-| Saves | ✅ binary `Save` / `Load` (Nino) | ✅ JSON | ❌ in core (Arch.Persistence) | ✅ text and binary |
+| Saves | ✅ binary `Save` / `Load` (Nino) | ✅ JSON | ✅ binary and JSON (`Arch.Persistence`) | ✅ text and binary |
 | Move entities to another world | ✅ `MoveEntities`, `SaveEntities` / `LoadEntities` | ✅ `CopyEntity` | ❌ | ✅ `CopyTo(world)` |
 | Unload a plugin's types | ✅ `RemoveTypes(assembly)` | – | – | – |
 | Per-system timing and error policy | ✅ `MeasureSystems`, `SystemErrorPolicy.Disable` | ✅ `SystemPerf` | ❌ | – |
@@ -160,19 +160,23 @@ DefaultEcs <BenchValue k="peers.defaultecs.alloc" />. EasyEcs gains in the syste
 
 ## Operations [#operations]
 
-`OperationBenchmark` isolates single operations of that world (100,000 entities), EasyEcs against Friflo, the closest
-peer on the tick. Every operation leaves the world as it found it.
+`OperationBenchmark` isolates single operations of that world (100,000 entities): EasyEcs, Friflo and, where the
+library has the operation, Arch and DefaultEcs. Every operation leaves the world as it found it, and the check
+compares what each library leaves behind. Each row is the fastest form found in the library's own API (Arch iterates
+chunk spans and toggles with structural changes, faster there than its command buffer).
 
-<BenchChart bench="OperationBenchmark" title="Single operations, 100,000 entities: EasyEcs and Friflo.Engine.ECS" />
+<BenchChart bench="OperationBenchmark" title="Single operations, 100,000 entities" />
 
 - **Toggle** (stun 5% of the fighters, then recover them) is where presence bits pay: EasyEcs flips a bit and the
-  entity keeps its row; Friflo moves it to another archetype and back through its command buffer.
+  entity keeps its row; Friflo moves it to another archetype and back through its command buffer, Arch with a
+  structural change per entity, and DefaultEcs adds and removes the component in its pool.
 - **Instantiate** spawns 5,000 NPCs of six components: EasyEcs copies a `Prefab`'s row into consecutive rows at once,
-  Friflo clones an entity of the store one by one (`CloneEntity`).
+  Friflo clones an entity of the store one by one (`CloneEntity`). Arch and DefaultEcs have no prefabs: Arch creates
+  each entity with its six values (its bulk create returns no handles), DefaultEcs sets six components on a new entity.
 - **Entity**: a per-entity method receives a handle built from the row's 8-byte `EntityId`; the Friflo loop builds
-  one from the chunk with `EntityAt`.
-- **Ties**: two- and three-component iteration (`Iterate2`, `Iterate3`) and batched entity access (`EntityBatch`)
-  come out even. Both libraries walk dense arrays there, and the loop is bound by memory, not by the library.
+  one from the chunk with `EntityAt`, Arch reads it from the chunk's entity array.
+- **Plain iteration** of two or three components (`Iterate2`, `Iterate3`) walks dense arrays in every archetype
+  library. DefaultEcs has no vector form and no batched entity access here.
 
 ## Change tracking [#change-tracking]
 
@@ -204,8 +208,8 @@ behind a plain scan at 1,000 writes. A scan costs the whole table every tick, an
 `RemovalComparison`: 100,000 entities with a buff; per tick 10 or 1,000 buffs expire and the ones that expired the
 tick before come back, then every entity that lost its buff since the last tick is visited once. EasyEcs uses
 `[Removed<T>]`, DefaultEcs a `WhenRemoved<T>()` set completed after each tick, Friflo its `OnComponentRemoved` event
-collecting the ids, Arch a `Lost` tag added next to each removal (its events are in a separate build of the
-library, `Arch-Events`). Setup checks that every removal is sent exactly
+collecting the ids, Arch a `Lost` tag added to each entity whose buff expires, the buffs then removed by query (its
+events are in a separate build of the library, `Arch-Events`). Setup checks that every removal is sent exactly
 once.
 
 <Tabs items={['10 removed', '1,000 removed']}>
@@ -330,8 +334,10 @@ the others recover (up, not above full). The burning third rotates and is spread
 unit is hard to predict. EasyEcs is a plain `[ForEach]` method for one unit with the count in a `ref Reduce<T>`; the
 generator writes its [vector loop](/en/docs/guide/performance/vector-loops), the branch as masks
 (`SimdMode.Require`, so the build fails if the loop is lost). Friflo and Arch run a loop over their chunks, DefaultEcs
-an entity set and the component pools' spans, one unit at a time. A vector loop in those three is written by hand, with
-a mask for the condition and a blend for each limit; the ports do not write one.
+an entity set and the component pools' spans, one unit at a time (a branchless tick measured no faster for any of the
+three, so their tick keeps the branch). A vector loop in those three is written by hand: the second Friflo row is one,
+over its chunk spans with `Vector<T>`, a mask for the condition and a min and max for the limits, to show what a user
+can reach that way.
 
 <BenchChart bench="ConditionalComparison" title="Burn or recover 100,000 units and count the burned" />
 
@@ -368,7 +374,8 @@ delete per entity; Arch uses `Create(count, values)` and destroys by query.
 a new world for every call: one by one (`PerEntity`), one by one after reserving room (`PerEntity_Reserved`:
 `Reserve<T1, …, Tn>(n)` in EasyEcs, `EnsureCapacity` on Friflo's store and archetype and on Arch's world;
 DefaultEcs has no tables to reserve), and in one call (`Bulk`: EasyEcs `CreateEntities`, Arch
-`Create(count, values)`; the other two have none that sets values). The comparisons above count three components:
+`Create(count, values)`; the other two have none that sets values). Every library sets the same values; one by one,
+Friflo creates through `CreateEntityBatch`, the fastest of its ways to create with values. The comparisons above count three components:
 reserved against reserved, the bulk call against each library's fastest way, and one by one against one by one.
 
 <Tabs items={['1 component', '2 components', '3 components']}>
@@ -418,12 +425,12 @@ scheduler, DefaultEcs an `AComponentSystem` with a `DefaultParallelRunner`.
 
 <BenchChart bench="ParallelQueryComparison" title="Steer 100,000 agents on all cores" />
 
-**EasyEcs does not win this one**: Arch and Friflo (<BenchValue k="parallelQuery.friflo" />) come out ahead of
-EasyEcs (<BenchValue k="parallelQuery.easyecs" />), within this run's error. Their runners keep worker threads of
-their own. EasyEcs runs on the calling thread plus helper threads of its own that spin for 100 µs after a pass, then
-park, and wakes them only while measured runs show they pay, so a small pass between server ticks runs alone
+The runners of Friflo and Arch keep worker threads of their own, so a pass starts with no wake-up. EasyEcs runs on the
+calling thread plus helper threads of its own that spin for 100 µs after a pass, then park, and wakes them only while
+measured runs show they pay, so a small pass between server ticks runs alone
 ([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay); when to use a
-parallel method: [threading](/en/docs/guide/performance/threading#parallel-foreach-methods)).
+parallel method: [threading](/en/docs/guide/performance/threading#parallel-foreach-methods)). The chart shows where
+each stands; parallel rows carry the largest errors of a run.
 
 `ParallelSystemsComparison`: four independent systems over 100,000 entities, sequential and in parallel. DefaultEcs
 is the only peer that schedules whole systems in parallel (`ParallelSystem<T>`); EasyEcs forms the stage from the
@@ -439,7 +446,8 @@ systems' generated access, so you cannot put two conflicting systems in one by m
 
 `SaveComparison`: 10,000 units (a position and a stock each) are written and read back into a world. The formats
 differ: EasyEcs writes binary (Nino; unmanaged rows copied as raw bytes with a field hash), Friflo JSON, DefaultEcs
-its binary serializer into a new world. Arch saves through a separate package.
+its binary serializer into a new world. Arch saves with its first-party package
+`Arch.Persistence` (`ArchBinarySerializer`, into a new world).
 
 <BenchChart bench="SaveComparison" title="Save and load 10,000 units" />
 
@@ -469,7 +477,7 @@ The [battle server example](/en/docs/example) shows most of them.
 | Indexed components | Friflo, DefaultEcs | `IIndexed<TKey>`: `Find`, `TryFind`, `Count`, ordered `Range` |
 | Links and relations | Friflo | an indexed `EntityId`, or `IRelation` for many targets |
 | Parent / child hierarchy | Friflo | `ChildOf`, `world.Children`, cascading destroy; no transform propagation |
-| Serialization | Friflo (JSON), DefaultEcs (text, binary) | binary `Save` / `Load`, plus in-memory `Capture` / `Restore` |
+| Serialization | Friflo (JSON), DefaultEcs (text, binary), Arch.Persistence | binary `Save` / `Load`, plus in-memory `Capture` / `Restore` |
 | System performance monitor | Friflo | `WorldOptions.MeasureSystems`, `system.Stats` |
 | Shared components (`SetSameAs`) | DefaultEcs | not built in: keep shared data in a singleton and an id into it |
 | Unity, older runtimes | all three | not offered: .NET 10 and later only |

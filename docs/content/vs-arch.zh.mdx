@@ -20,7 +20,6 @@ icon: GitCompare
   <Stat hero lead library="Arch" />
   <Stat count="ahead" of="total" library="Arch" label="EasyEcs 更快的对比">两个库都参与的对比中，差距超出测量误差</Stat>
   <Stat k="peers.arch.ratio" label="Arch 跑一个服务器 tick 的耗时">相对 EasyEcs，10 万实体</Stat>
-  <Stat k="peers.arch.alloc" label="Arch 每个 tick 的分配">EasyEcs 分配 <BenchValue k="peers.easyecs.alloc" /></Stat>
 </Stats>
 
 <BenchSource />
@@ -187,14 +186,13 @@ buffer.Playback(world);                          // 在这里才生效
   title="用所有核心驱动 100,000 个代理"
 />
 
-其余结果，包括没有 Arch 参与的（Arch 核心里没有值索引、层级和存档），都在[对比页](/zh/docs/comparison)。
+其余结果，包括没有 Arch 参与的（Arch 核心里没有值索引和层级），都在[对比页](/zh/docs/comparison)。
 
 ## Arch 做得更好的地方 [#what-arch-does-better]
 
-- **并行查询。** 这次运行里，Arch 的 job 调度器上的 `InlineParallelQuery` 领先 EasyEcs 的并行 `[ForEach]`：调度器有
-  自己的工作线程。EasyEcs 只在划算时唤醒自己的帮手线程
-  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）；这次的并行
-  数字误差很大。
+- **自带并行工作线程。** `InlineParallelQuery` 在 Arch 的 job 调度器上运行，它的工作线程在遍历开始前就已就位。EasyEcs 只在划算时
+  唤醒自己的帮手线程
+  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）；两者的位置看上面的图。
 - **不预留就往新 World 里塞实体。** 在新 World 里逐个创建，Arch 要 <BenchValue k="cold.perEntity.arch" />，EasyEcs 要
   <BenchValue k="cold.perEntity" />：EasyEcs 的表和实体存储一步步翻倍，每步复制一遍。先用
   `Reserve<T1, …, Tn>(n)` 预留表，或者一次调用批量创建，EasyEcs 就领先了（见[在新 World 里创建实体](/zh/docs/performance#cold-create)）。
