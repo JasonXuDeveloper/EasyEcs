@@ -527,6 +527,9 @@ public class CodeFixTests
     [TestCase("EECS086", "Take it as a Reduce<Hi> and declare Hi [Accumulate, Sum]",                                       // the other operations on their fields
         "public struct Hi : ISingletonComponent { public int Count; public int Top; }\n[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Hi h) { h.Count++; h.Top = System.Math.Max(h.Top, p.V); } }",
         "[Accumulate, Sum]\npublic partial struct Hi : ISingletonComponent { public int Count; [Max] public int Top; }")]
+    [TestCase("EECS086", "Take it as a Reduce<Hi> and declare Hi [Accumulate, Sum]",                                       // a positional record: on its parameters
+        "public record struct Hi(int Count, int Top) : ISingletonComponent;\n[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Hi h) { h.Count++; if (p.V > h.Top) h.Top = (int)p.V; } }",
+        "[Accumulate, Sum]\npublic partial record struct Hi(int Count, [Max] int Top) : ISingletonComponent;")]
     [TestCase("EECS119", "Run the rows in a [ForEach(MaxRows = N)] method",                                      // a guard, a filter field, a declaration, continue, the id
         "[EcsSystem] public ref struct SaveSystem\n{\n    static void OnUpdate(World world)\n    {\n        if (!world.Any<Boss>()) return;\n"
         + "        System.Span<EntityId> ids = stackalloc EntityId[4];\n        int count = world.CollectIds<P>(ids, Marked);\n        var limit = 3;\n"
@@ -761,7 +764,6 @@ public class CodeFixTests
     [TestCase("EECS024", "public static class U { public static void M(int k) { [ForEach] void Local(ref P p) => p.V += k; } }")]                 // it captures k
     [TestCase("EECS024", "public static class U { public static void M() { [ForEach] static void Local(ref P p) => p.V++; } static void Local() { } }")] // the name is taken
     [TestCase("EECS024", "public class C { public void M() { [ForEach] static void Local(ref P p) => p.V++; } }")]                                 // no type for a [ForEach] method
-    [TestCase("EECS086", "public record struct Pot(long N) : ISingletonComponent;\n[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Pot t) => t.N += p.V; }")]       // a positional record: its members are properties
     [TestCase("EECS129", "public static class U { public static void F(World w) { w.AddSingleton<Clock>(); w.AddSingleton<Clock>(); } }", "Take it with GetOrAddSingleton<Clock>()")]
     public async Task OffersNoFixThatBreaksTheCode(string id, string source, string only = null)
     {
