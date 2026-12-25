@@ -13,7 +13,7 @@ does, when to use it and when not, what it costs, and links to its guide page.
 
 Every feature below ships in the one `EasyEcs` package, works on the same world, allocates nothing on its hot path
 after warm-up, and is covered by the unit tests and a BenchmarkDotNet benchmark. The
-[battle server](/en/docs/example) uses all of them in one program; its full tick of 100,000 units takes
+[battle server](/en/docs/example) uses most of them in one program; its full tick of 100,000 units takes
 <BenchValue k="tick.battle" />.
 
 <BenchSource />
@@ -865,7 +865,7 @@ Every result, sorted by lead, with where another library is faster and why, is i
     Build a small simulation step by step.
   </Card>
   <Card icon={<Swords />} title="The battle server" href="/en/docs/example">
-    Every feature in one server, also a benchmark and a test.
+    Most features in one server, also a benchmark and a test.
   </Card>
   <Card icon={<Gauge />} title="Performance" href="/en/docs/performance">
     Which API to use when, with the numbers.
