@@ -17,11 +17,13 @@ namespace EasyEcs.Benchmark;
 /// compares an sbyte with -1 and -3 and writes -128 (negative narrow literals: -3 and -128 constants of the walk since
 /// shape 19, -1, all bits set, a uniform),
 /// <c>SignedHoles</c> over the holes, <c>Short</c> the same over a short (-30000, -1). <c>Echo</c> writes a bool from
-/// two comparisons and then reads it, raising a byte where it holds (the written bytes' comparison since shape 26). The forms end bit for bit equal
+/// two comparisons and then reads it, raising a byte where it holds (the written bytes' comparison since shape 26). <c>Count</c>
+/// toggles a bool and counts the lit rows into an int total (the mask's popcount: the total is four times as wide as the
+/// lanes), <c>CountHoles</c> over the holes. The forms end bit for bit equal
 /// (KernelTests and LaneSizesTests check every pair of operands). Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
-public class FlagLanesBenchmark
+public partial class FlagLanesBenchmark
 {
     [Params(100_000)] public int Rows;
 
@@ -33,19 +35,20 @@ public class FlagLanesBenchmark
     {
         _world = new World();
         _world.Reserve<Mood, Fear, Nerve, Alert, Glow, Ease, Seen>(Rows);
-        _world.Reserve<Lean, Drift, Beat, Pulse>(Rows);
+        _world.Reserve<Lean, Drift, Beat, Pulse, Lamp>(Rows);
         for (int i = 0; i < Rows; i++)
         {
             var e = _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
                 new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
+            e.Set(new Lamp(i % 3 == 0));
             e.Set(new Lean((sbyte)(i * 5)), new Drift((short)(i * 331)), new Beat(i % 5 == 0), new Pulse((byte)(i * 3)));
         }
         _holes = new World();
-        _holes.Reserve<Mood, Fear, Nerve, Alert, Lean>(Rows);
+        _holes.Reserve<Mood, Fear, Nerve, Alert, Lean, Lamp>(Rows);
         for (int i = 0; i < Rows; i++)
         {
             var e = _holes.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0),
-                new Lean((sbyte)(i * 5)));
+                new Lean((sbyte)(i * 5)), new Lamp(i % 3 == 0));
             if (i % 8 == 3) e.Remove<Fear>(); // a presence hole of a queried component: every word a masked word
         }
         for (int i = 0; i < 10; i++)
@@ -71,6 +74,10 @@ public class FlagLanesBenchmark
             ShortVector();
             EchoScalar();
             EchoVector();
+            CountScalar();
+            CountVector();
+            CountHolesScalar();
+            CountHolesVector();
         }
     }
 
@@ -102,6 +109,10 @@ public class FlagLanesBenchmark
     [Benchmark] public void ShortVector() => Flags.Settle(_world);
     [Benchmark] public void EchoScalar() => Flags.EchoScalar(_world);
     [Benchmark] public void EchoVector() => Flags.Echo(_world);
+    [Benchmark] public void CountScalar() => Flags.CountScalar(_world);
+    [Benchmark] public void CountVector() => Flags.Count(_world);
+    [Benchmark] public void CountHolesScalar() => Flags.CountScalar(_holes);
+    [Benchmark] public void CountHolesVector() => Flags.Count(_holes);
 
     public enum Moods : byte { Calm, Wary, Angry }
     public record struct Mood(Moods Value) : IComponent;
@@ -115,6 +126,8 @@ public class FlagLanesBenchmark
     public record struct Drift(short Value) : IComponent;
     public record struct Beat(bool Value) : IComponent;
     public record struct Pulse(byte Value) : IComponent;
+    public record struct Lamp(bool Lit) : IComponent;
+    [Sum] public partial struct Lights : ISingletonComponent { public int Lit; }
 }
 
 public static class Flags
@@ -195,6 +208,20 @@ public static class Flags
     {
         beat.Value = fear.Value > 40 && pulse.Value != 9;
         if (beat.Value) pulse.Value = (byte)(pulse.Value + 1);
+    }
+
+    [ForEach(SimdMode = SimdMode.Require), With<FlagLanesBenchmark.Fear>]
+    public static void Count(ref FlagLanesBenchmark.Lamp lamp, ref Reduce<FlagLanesBenchmark.Lights> lights)
+    {
+        lamp.Lit = !lamp.Lit;
+        if (lamp.Lit) lights.Value.Lit++;
+    }
+
+    [ForEach(SimdMode = SimdMode.Off), With<FlagLanesBenchmark.Fear>]
+    public static void CountScalar(ref FlagLanesBenchmark.Lamp lamp, ref Reduce<FlagLanesBenchmark.Lights> lights)
+    {
+        lamp.Lit = !lamp.Lit;
+        if (lamp.Lit) lights.Value.Lit++;
     }
 
     [ForEach(SimdMode = SimdMode.Require)]
