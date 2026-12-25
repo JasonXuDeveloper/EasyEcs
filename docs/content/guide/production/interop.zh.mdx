@@ -577,7 +577,8 @@ npm init -y && npm pkg set type=module
 npm install --install-links ../publish/easyecs/node
 ```
 
-`--install-links` 把生成的包复制进 `node_modules`；不加时 npm 只做链接，Node 从那里找不到这个包自己的依赖。重新发布之后要重新安装。
+`--install-links` 把生成的包复制进 `node_modules`；不加时 npm 只做链接，Node 从那里找不到这个包自己的依赖。重新发布之后，先删掉
+`node_modules/easyecs-world` 再重新安装：版本号没变时，npm 会保留已有的那份。
 
 ```js title="game.mjs"
 import { World } from 'easyecs-world';
