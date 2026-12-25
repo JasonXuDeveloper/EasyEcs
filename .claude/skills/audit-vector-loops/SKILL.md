@@ -102,7 +102,10 @@ vector method's loop line there and fails on "; rows on this hardware" except ga
   The condition runs as a vector loop into a lane mask, the passing rows are marked (`MarkedRows`), and the change is
   applied after the pass by the `World.Bulk` row ops: whole words where a table changes in place, else row by row in
   the order the pass marked them, inside a pass of their own, so every table keeps the method's row order (later
-  passes emit in the scalar method's order, ids are freed in its order: D122). `Emit<T>` records of one
+  passes emit in the scalar method's order, ids are freed in its order: D122). A destroy reaches other rows through the
+  target rules (`ChildOf`, `WhenTargetDestroyed`): the pass asks `World.DestroysAlone` first and runs the method's own
+  job where a rule could take one of its rows away (D186, `DestroyLoopTests`); a new way for a destroy to touch another
+  entity belongs in that test (`World.RulesSpare`). `Emit<T>` records of one
   to four lanes of one size (an `EntityId` is two of 4 bytes) are appended compacted (`Emit<T>.AddLanes`,
   `RecordLanes`, D182): each field compressed by the mask, interleaved, stored as whole vectors. Several 8-byte lanes
   take 512-bit vectors only (`Code.Records512`): at 256 bits they lost at low pass rates. Every row takes the vector form (the last rows through

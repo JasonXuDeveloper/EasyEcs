@@ -274,23 +274,48 @@ public sealed partial class World
         {
             marks.CheckUnmoved();
             // A table whose every row is marked is freed at once (no row moves, one clear), as DestroyAll frees one, its
-            // ids in row order; the others row by row. Tables in the order the pass marked them: the method's order.
-            var op = new DestroyOp();
+            // ids in row order; the others row by row. Tables in the order the pass marked them: the method's order. Where
+            // entities link to others by a rule, every table goes row by row and what follows a row goes right after it, as
+            // it does in the method: the ids are freed, and logged, in its order.
+            bool links = HasRuleLinks();
+            var op = new DestroyMarkedOp();
             for (int start = 0, end; start < marks.Count; start = end)
             {
                 var table = marks.Table(start);
                 int marked = BitOperations.PopCount(marks.Bits(start));
                 for (end = start + 1; end < marks.Count && ReferenceEquals(marks.Table(end), table); end++) marked += BitOperations.PopCount(marks.Bits(end));
-                if (marked == table.Count && table.Count == table.AliveCount && !table.HasCleanup && Volatile.Read(ref PassDepth) == (pass ? 1 : 0))
+                if (!links && marked == table.Count && table.Count == table.AliveCount && !table.HasCleanup && Volatile.Read(ref PassDepth) == (pass ? 1 : 0))
                     FreeTable(table, ascending: true); // no other pass runs (the walk's own leaves this table's rows alone)
                 else WalkTable(marks, start, end, ref op, ref pass);
             }
 
             StorageVersion++;
-            if (_targetCount != 0) FollowLinks();
         }
 
         EndMarks(marks, pass);
+    }
+
+    /// <summary>Whether any entity links to another by a rule that a destroy applies (the rules prepared).</summary>
+    private bool HasRuleLinks()
+    {
+        if (_childRule is { Policy: not TargetPolicy.Keep, HasLinks: true }) return true;
+        for (int i = 0; i < _ruleCount; i++)
+            if (_rules[i].HasLinks) return true;
+        return false;
+    }
+
+    /// <summary><see cref="DestroyOp"/> for marked rows: the links to a row follow it before the next row goes.</summary>
+    private struct DestroyMarkedOp : IRowOp
+    {
+        public readonly bool Words(World world, Archetype table) => false;
+
+        public readonly bool ApplyWord(World world, Archetype table, int word, ulong rows) => false;
+
+        public readonly void Apply(World world, Archetype table, int slot, EntityId entity)
+        {
+            world.Destroy(ref world.MetaRef(entity.Index), entity);
+            if (world._targetCount != 0) world.FollowLinks();
+        }
     }
 
     /// <summary>

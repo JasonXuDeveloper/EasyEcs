@@ -501,7 +501,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// One pass of method <paramref name="i"/>: its job made and run over the world, its reductions and [Consume]
     /// after it. A vector loop that marks rows or emits records (<see cref="Kernel.Code.VectorTail"/>) runs only where its
     /// vectors are hardware (the job's <c>Vectorizes</c>, a JIT-time constant), its marked rows changed when the pass
-    /// ends; elsewhere, or where a clamp's bounds would throw, the method's own job (<c>Job{i}Rows</c>) runs it row by row.
+    /// ends; elsewhere, where a clamp's bounds would throw or where a destroy may reach other rows of the pass, the
+    /// method's own job (<c>Job{i}Rows</c>) runs it row by row.
     /// </summary>
     private static void EmitPass(StringBuilder sb, ForEachModel method, string forEach, int i, string world, string local, string filter, string whole, string indent)
     {
@@ -574,7 +575,10 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         string inOrder = string.Concat(simd.InOrder.Select(test => " && " + ParameterValue.Replace(test, m =>
             method.Parameters[int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)] is var p && p.Kind == Symbols.ParamKind.Singleton
                 ? $"{world}.SingletonRef<{p.Type}>().Value" : Escape(p.Name))));
-        sb.Append($"{indent}if ({job}.Vectorizes{inOrder})\n{indent}{{\n");
+        // a destroy that may take another row out of the pass (a child): the method's own job, which sees it go
+        string alone = simd.StructuralChanges.Contains("Destroy")
+            ? $" && ({world}.DestroysAlone<{job}>({(simd.CountsRows ? "true" : "false")}) || {world}.DestroysAlone<{method.ComponentTypes}, {job}>({(simd.CountsRows ? "true" : "false")}{filter}))" : "";
+        sb.Append($"{indent}if ({job}.Vectorizes{inOrder}{alone})\n{indent}{{\n");
         Pass(method, job, indent + "    ");
         if (MarksRows(simd)) sb.Append($"{indent}    {local}.d0.ForEach(ref {local}); // the rows the pass marked, each with the method's changes in order\n");
         else if (simd.StructuralChanges.Length == 1)
@@ -1759,7 +1763,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             if (Parallel) parts.Add("in parallel chunks");
             parts.Add((simd.FlatOnly || simd.MaskedScalar) && !MaskedFlat(simd) ? "masked words scalar" : "masked words vector");
             if (simd.Cold != null) parts.Add($"cold branch ({simd.Cold})");
-            foreach (var write in simd.StructuralChanges) parts.Add($"{write.Replace("global::", "")} after the pass, on the rows it marks");
+            foreach (var write in simd.StructuralChanges) parts.Add($"{write.Replace("global::", "")} after the pass, on the rows it marks{(write == "Destroy" ? " (row by row where a destroy may take another row of the pass with it)" : "")}");
             if (simd.VectorTail) parts.Add("last rows through a copy");
             return $"{Name}: {string.Join(", ", parts)}";
         }

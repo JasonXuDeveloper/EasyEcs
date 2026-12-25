@@ -90,6 +90,12 @@ internal sealed partial class Kernel
         public EquatableArray<string> InOrder { get; init; } = new([]);
 
         /// <summary>
+        /// It reduces, keeps a running total or emits: a row its own destroy would have taken out of the pass before its turn
+        /// (a child of the destroyed entity) would be counted, so <c>World.DestroysAlone</c> asks for more.
+        /// </summary>
+        public bool CountsRows { get; init; }
+
+        /// <summary>
         /// It emits records of several 8-byte lanes: only 512-bit vectors take it. With four rows a vector, telling which
         /// pass and moving them costs more than the rows one by one where a tenth or fewer pass (1.1 - 1.4 times).
         /// </summary>
@@ -1416,6 +1422,7 @@ internal sealed partial class Kernel
             StructuralChanges = kernel.StructuralChanges(),
             VectorTail = kernel._changes.Count > 0 || kernel._emits.Values.Any(e => e.Added),
             InOrder = new EquatableArray<string>(kernel._testedOnce.ToArray()),
+            CountsRows = kernel._reductions.Count > 0 || kernel._emits.Count > 0,
             Records512 = kernel._records512,
             Written = new EquatableArray<int>(kernel._written.OrderBy(k => k).ToArray()),
             Gathers = kernel._lookups.Count > 0,

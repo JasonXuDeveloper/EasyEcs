@@ -173,6 +173,12 @@ differs per row, run one row at a time: write one method per condition. When the
 or fewer changes, `SimdMode.Require` gives it the loop anyway: the loop marks the rows, and the method runs again on
 those alone.
 
+A method can destroy its entity and count it (`score.Value.Killed++; unit.Destroy();`) or emit a record of it. When
+destroying one row could take another row of the same pass with it, such as a child of the destroyed unit, that pass runs
+the method one row at a time, so the count is the method's
+([D186](/en/docs/decisions#d186-destroys-that-count)). Children the pass does not visit, such as the weapons of the units
+it destroys, do not matter.
+
 **Records.** A method that emits (`hits.Add(new Hit(aim.Target, attack.Power))`) stays vectorized when its
 record is one to four numbers of the size the loop works in. An `EntityId` is two 4-byte numbers, a nested struct counts
 as the numbers it holds, and `float`, `int` and `uint` mix freely. Records of two to four 8-byte numbers (`long`,
