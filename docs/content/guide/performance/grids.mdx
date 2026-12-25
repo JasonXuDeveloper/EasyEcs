@@ -206,7 +206,8 @@ For one value per tile (a maximum, a count) take `ref Reduce<T>` where `T` is a 
 `[Sum]`, `[Min]` or `[Max]` fields, as `Peak` in the [full example](#full-example). It starts fresh for every tile and is
 written once, after the tile's rows.
 
-`c.X`, `c.Y` and `c.Z` are the cell's place in the tile (they make every row run). A method that takes the entity's key
+`c.X`, `c.Y` and `c.Z` are the cell's place in the tile (they make every row run). In a row of 1-byte or 2-byte cells,
+`c.X` stays in the vector loop only while `Width` fits the lane (256 cells for `byte`); a wider row runs cell by cell. A method that takes the entity's key
 component can turn them into world coordinates.
 
 ### Walk a tile yourself: `Tile`, rows and cursors [#shader]

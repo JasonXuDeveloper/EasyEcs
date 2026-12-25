@@ -188,6 +188,24 @@ version's components take the values ([D17](/en/docs/decisions#d17-unloading-rem
 The [HotReload sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/HotReload) does it end to
 end and checks that the old assembly was collected.
 
+## Why are the first updates after a start slower? [#warm-up]
+
+.NET compiles a method quickly at first and compiles the ones that run often again, with full optimization, on a
+background thread (tiered compilation). A process that has just started has many methods waiting for that thread, the
+passes of your systems and the library code they call among them, so for its first seconds some updates can take many
+times longer than later ones. Time a server only after it has run a while, and run updates before it takes players if
+the first ones matter.
+
+The runtime's own settings change this, in the server's project file. Each has a cost, so measure your server with it:
+
+```xml
+<PublishReadyToRun>true</PublishReadyToRun>      <!-- code compiled ahead of time for the start; larger files -->
+<TieredCompilation>false</TieredCompilation>     <!-- full optimization on the first call; a slower first call, no profile-guided optimization -->
+<TieredPGO>false</TieredPGO>                     <!-- no profiling step; the steady state can be slower -->
+```
+
+[Native AOT](#native-aot) compiles everything before the program runs, so it has no warm-up of this kind.
+
 ## Does EasyEcs work with Native AOT? [#native-aot]
 
 Yes. `EasyEcs.Core` is marked `IsAotCompatible`, so the trimming and AOT analyzers run on every build of the library,
