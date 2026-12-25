@@ -689,6 +689,10 @@ count)`, `EnsureEntityCapacity`, `CreateEntities`, `InitialEntityCapacity` and a
 85,000 bytes or more that a reservation sizes is allocated on the pinned object heap, beside the unmanaged columns; the
 steps of a doubling stay on the large object heap.
 
+Since [D170](#d170-mimalloc) entity storage and unmanaged columns are native memory, so no size of theirs starts a
+collection. The sizes a reservation picks stand, to copy less; the heaps below are where the memory was when this was
+decided, and where it still is when mimalloc does not load.
+
 **Why.**
 - **A start-up's cost was a collection, not the creation.** In a world that has never held entities, creating 100,000
   of them (the setup of Doraku/Ecs.CSharp.Benchmark: a fresh world per invocation, measured once) cost 11.8 to 12.6 ms

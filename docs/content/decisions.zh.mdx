@@ -608,6 +608,9 @@ int pooled = world.Count<Bullet>(QueryFilter.Create().With<Inactive>()); // 存�
 `EnsureEntityCapacity`、`CreateEntities`、`InitialEntityCapacity` 和恢复快照。由预留定下大小、不小于 85,000 字节的实体存储数组分配在
 固定对象堆（POH）上，和非托管列放在一起；翻倍扩容的中间数组仍然放在大对象堆（LOH）。
 
+有了 [D170](#d170-mimalloc) 之后，实体存储和非托管列都是原生内存，多大都不会触发回收。预留选定的大小仍然有效，作用是少复制；下文说的
+两个堆是当时放内存的地方，mimalloc 加载不了时仍然放在那里。
+
 **原因。**
 - **启动时的开销是一次回收，不是创建本身。** 在从没放过实体的 World 里创建 10 万个实体（Doraku/Ecs.CSharp.Benchmark 的做法：每次调用
   一个新 World，只测一次），批量创建要 11.8 到 12.6 ms；把这些数组改成小对象（调大 `DOTNET_GCLOHThreshold`）后，同样的行只要

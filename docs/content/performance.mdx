@@ -37,7 +37,7 @@ happen.
 | --- | --- | --- | --- |
 | `WorldSimulationBenchmark` | one world, 100,000 entities | <BenchValue k="tick.oneWorld" /> | <BenchValue k="tick.oneWorld.alloc" /> |
 | `MultiWorldBenchmark` | four worlds of 25,000, one thread each | <BenchValue k="tick.fourWorlds" /> | <BenchValue k="tick.fourWorlds.alloc" /> |
-| `BattleServerBenchmark` | the [battle server](/en/docs/example): every feature at once | <BenchValue k="tick.battle" /> | <BenchValue k="tick.battle.alloc" /> |
+| `BattleServerBenchmark` | the [battle server](/en/docs/example): most features at once | <BenchValue k="tick.battle" /> | <BenchValue k="tick.battle.alloc" /> |
 
 </Tab>
 <Tab value="10,000 entities">
@@ -554,7 +554,7 @@ baseline, the first way of doing the job. The comparisons with other libraries a
 ### Server ticks [#server-ticks]
 
 `WorldSimulationBenchmark` and `MultiWorldBenchmark` are the headline world above. `BattleServerBenchmark` is one tick
-of the [battle server](/en/docs/example) (`BattleServer.cs`), which uses every feature: a parallel `[ForEach]`, two
+of the [battle server](/en/docs/example) (`BattleServer.cs`), which uses most features: a parallel `[ForEach]`, two
 systems that run at once, statuses added and removed mid-pass, `WithAny`, deaths, respawns and projectiles, a value
 index, a relation, prefabs, an update interval, per-system timings and replication every third tick with
 `[Changed<T>]` and `[Removed<T>]`. `BattleServerTests` checks the same world.
