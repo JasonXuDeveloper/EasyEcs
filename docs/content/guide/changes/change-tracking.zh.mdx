@@ -79,6 +79,23 @@ world.Update();
 </Step>
 </Steps>
 
+生成器为每个组件写出这些读写成员，每个成员是否打标记由它的名字决定：
+
+```csharp tab="You write" doccheck=skip
+public record struct Health(int Value) : IComponent, ITracked;
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// 生成的代码，有删节 (Health.….Component.g.cs).
+extension(Entity entity)
+{
+    public ref readonly Health Health => ref entity.Read<Health>();            // 不打标记
+    public ref Health WriteHealth() => ref entity.Get<Health>();               // 给这一行打标记
+    public Entity SetHealth(int Value) => entity.Set(new Health(Value));
+    public bool SetHealthIfChanged(int Value) => entity.SetIfChanged(new Health(Value));
+}
+```
+
 ### 哪些算写入 [#what-counts-as-a-write]
 
 被追踪组件的每一行都记着最后一次写入时 World 的变更 tick。只要拿到了 `ref`，就算写入，不管代码有没有真的赋值：

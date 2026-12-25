@@ -271,12 +271,11 @@ public static class Requests
 <Tab value="生成器写的">
 
 ```csharp doccheck=skip
-// 生成的代码（有删节，去掉了 global::）。
+// 生成的代码（有删节）。__Health 等带 __ 的名字是完整类型名的 using 别名。
 public static partial class RequestsEntityMethods
 {
     extension(Requests)
     {
-        // unit 存活、拥有方法要的组件并通过过滤时运行 TakeHit。
         public static bool TakeHit(Entity unit, int damage)
         {
             bool ran = false;
@@ -285,23 +284,23 @@ public static partial class RequestsEntityMethods
         }
     }
 
-    static partial void __TakeHit_0(Entity unit, int damage, ref bool ran)
+    static partial void __TakeHit_0(__Entity unit, int damage, ref bool ran)
     {
         var job = new __ForEach.TakeHitJob0 { x2 = damage };
-        ran = unit.Run<Health, __ForEach.TakeHitJob0>(ref job, in __ForEach.TakeHitFilter0);
+        ran = unit.Run<__Health, __ForEach.TakeHitJob0>(ref job, in __ForEach.TakeHitFilter0);
     }
 }
 
 file static class __ForEach
 {
-    internal static readonly QueryFilter TakeHitFilter0 = QueryFilter.Create().Without<Dead>();
+    internal static readonly __QueryFilter TakeHitFilter0 = __QueryFilter.Create().Without<Dead>();
 
-    internal ref struct TakeHitJob0 : IForEachEntity<Health>
+    internal ref struct TakeHitJob0 : __IForEachEntity_Health
     {
         public int x2;
-        static int IForEachEntity<Health>.WriteMask => 1;   // ref 参数
+        static int __IForEachEntity_Health.WriteMask => 1;
 
-        public void Execute(Entity entity, ref Health c1) => TakeHit_0(null, entity, ref c1, x2);   // 内联后的方法
+        public void Execute(__Entity entity, ref __Health c1) => __ForEach.TakeHit_0(null, entity, ref c1, x2);
     }
 }
 ```

@@ -198,7 +198,8 @@ available as Markdown: add `.md` to its URL.
   / `ushort` lanes, whose `int` arithmetic must fit the lanes (`(byte)Math.Min(a.X + b.X, 255)` is a saturating add;
   a value the lanes cannot hold stays scalar). Struct values are one vector per lane: `Vector2` / `Vector3` /
   `Vector4` fields, `p = new Position(...)`, `p with { ... }`; a combining call (`Dot`, `Length`) stays scalar. On
-  AVX-512 a wider component (up to 16 words) qualifies when the method uses only its 4-byte fields. A `Maybe<T>` of a
+  AVX-512 and ARM64 a wider component qualifies when the method uses a few of its 4- or 8-byte fields and does enough
+  work to pay for collecting them; one struct of 5 to 16 fields of one type qualifies when each field gets the same work. A `Maybe<T>` of a
   lane component is a mask of the rows that have it (on one thread only). An `if`, `?:`, `switch` or pattern becomes a mask; a branch the loop
   cannot express (a call, a loop, logging) is cold, and the vectors where a lane takes it run the method. Do not mix
   lane sizes (`float` with `double`, `int` with `byte`; `float` with `int` is fine), and keep `bool` fields out of hot

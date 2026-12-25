@@ -148,6 +148,8 @@ icon: RotateCcwClock
   [预制体](/zh/docs/guide/basics/prefabs#reserve)。
 - 向量循环在 x64 和 ARM64 上使用硬件支持的宽度。Native AOT 需要设置 `IlcInstructionSet` 才有 AVX 形式（模板和示例已设置）。见
   [Native AOT](/zh/docs/faq#native-aot)。
+- Native AOT 默认的 x64 基线（没有 AVX）：可选组件和带掩码行的循环不再每个向量检查一次类初始化，跑得更快
+  （[D184](/zh/docs/decisions#d184-x64-literal-masks)）。
 - 没有预留时，表的扩容和收缩更快，缺页更少。
 - 源生成器和分析器每次按键、每次构建做的工作少了很多。
 
