@@ -688,7 +688,7 @@ restarted.Load(bytes.WrittenSpan);
 
 把网格切成瓦片，每个瓦片一个实体，格子存在 `DynamicBuffer<TCell>` 里；瓦片键上的 `[Tile]` 声明网格。带 `Cell<TCell, TTile>`
 参数的方法从邻居算出一个格子，循环由生成器写；`Tile<TCell, TTile>` 参数把整个瓦片连同邻居的边（模板计算的光环，MPI 的 ghost 格子）
-交给你自己遍历。高瓦片分层（`ITileLayers` 把遍历限定在其中几层），`Ground<TTile>` 是它下面的平面场，安静的瓦片会休眠，旁边的边变了再醒来。
+交给你自己遍历：先 `ExchangeHalo`，再按行走，行内用 `Columns` 按列走。高瓦片分层（`ITileLayers` 把遍历限定在其中几层），`Ground<TTile>` 是它下面的平面场，安静的瓦片会休眠，旁边的边变了再醒来。
 
 - **适合：** 热量、流体、元胞自动机、影响力场、体素光照：格子的下一个值由周围的格子算出。
 - **别用于：** 对附近实体做反应的实体（用[邻居对](#pair-methods)）、地图上稀疏的物体（用格子的[索引](#value-indexes)），以及一个缓冲就装得下的小网格。
@@ -699,7 +699,7 @@ restarted.Load(bytes.WrittenSpan);
 ### 推进网格 [#stepping-grids]
 
 网格方法可以写它读的那份网格：`out` 就是自身格子类型的 cell 方法（热量、水、生命游戏）是一次推进，从旧值算出新值；
-`ref Tile` 方法上的 `[GaussSeidel]` 原地写格子，每个瓦片反复扫描直到不再变化（距离场、气味），瓦片按颜色分组，相邻的瓦片不会同时执行。
+`ref Tile` 方法上的 `[GaussSeidel]` 原地写格子，每个瓦片反复扫描直到不再变化（距离场、气味），瓦片按颜色分组，相邻的瓦片不会同时执行。扫描中 `tile.Sweep` 是当前是第几遍，`tile.ColdStart` 让瓦片从给定的初值重新收敛。
 
 - **适合：** 随时间变化的场（推进），或只关心收敛结果的场（`[GaussSeidel]`：信息一次更新就能传遍网格，而不是每次一格）。
 - **别用于：** 从另一个缓冲算出的值（用 [cell 方法](#grid-tiles)）。
