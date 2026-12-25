@@ -1,16 +1,19 @@
 ---
 title: "Example: a battle server"
 navTitle: Battle server
-seoTitle: "C# ECS Example: a Battle Server with Every EasyEcs Feature"
+seoTitle: "C# ECS Example: a Battle Server with Most EasyEcs Features"
 description: "A complete C# battle server with EasyEcs: components, prefabs, systems, change-tracked replication, client catch-up, indexes, relations, and save/load."
 icon: Swords
 ---
 
 import { FlaskConical, Gauge, Rocket, Shapes } from 'lucide-react';
 
-A battle server that uses every feature of EasyEcs the way it is meant to be used: plain data, one job per system,
-systems that never know about each other, and a host that ticks the world and answers questions between ticks. This
-page walks through it section by section. Every code block on it is included from
+A battle server that uses most features of EasyEcs the way they are meant to be used: plain data, one job per system,
+systems that never know about each other, and a host that ticks the world and answers questions between ticks. This page
+walks through it section by section. It is the longest example of the docs: read [Getting
+started](/en/docs/getting-started) first, and the basics of the [guide](/en/docs#guide) if a word here is new. Each
+section links the guide page of the feature it uses, which says when to use it and what it costs. Every code block on it
+is included from
 [`BattleServer.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/BattleServer.cs),
 the same file that `BattleServerBenchmark` measures and
 [`BattleServerTests`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/tests/EasyEcs.UnitTest/BattleServerTests.cs)
@@ -23,8 +26,8 @@ zones:
 
 - NPCs plan which waypoint to head for and steer towards it; every unit moves, attacks on a cooldown, and may catch
   fire or freeze.
-- A unit whose health reaches zero dies. Players respawn next to a living friend; an NPC drops loot for a player of
-  its zone and comes back later as a new NPC.
+- A unit whose health reaches zero dies. Players respawn next to a living friend; an NPC gives loot to a player of a
+  zone picked at random, and a new NPC takes its place beside that player.
 - Players spend mana on projectiles that fly for twenty ticks and belong to their shooter.
 - The players the battle starts with are bots; a client joins with its account and gets a hero of its own.
 - Every third tick the server replicates what changed: healths, fires that started or went out, NPC goals, bags of
@@ -35,11 +38,10 @@ One call to `Tick()` runs the default group of systems, in this order, and the `
 
 ```mermaid
 flowchart LR
-    M["Planning, steering,<br/>movement, mana, zones"] --> F["Combat, statuses,<br/>afflictions, deaths"]
+    M["Planning, steering,<br/>movement, mana, zones"] --> F["Combat, statuses,<br/>tally, deaths"]
     F --> R["Respawn, despawn,<br/>revive"]
     R --> P["Projectiles,<br/>regeneration"]
-    P --> C[Clock]
-    C -->|every third tick| Rep["Replication group"]
+    P -->|every third tick| Rep["Replication group:<br/>changes, kill feed"]
 ```
 
 With `ParallelSystems` on, systems with no order and no conflicting access between them share a stage and run at
@@ -56,15 +58,17 @@ EasyEcs' features to their place in this file.
 | [Components, tags, singletons](/en/docs/guide/basics/entities-and-components) | `Position`, `Health`, `Player`, `Dead`; singletons `Battle`, `Rules`, `Waypoints` |
 | Generated members | `players[i].Position = …`, `SetZone`, `SetFrozen`, `RemoveBurning`, `SetDead`, `IsDead`, `HasAccount`, `TryGetMana`, `World.Battle`, `KillsIndex`, `AccountIndex`; buffers `player.Loot`, `WriteLoot()`; `DisableAttack` / `EnableAttack`; on prefabs `SetHealth`, `SetNpc`, `SetLifetime` |
 | [Systems](/en/docs/guide/basics/systems), filters (`With`, `Without`, `WithAny`) | every system; `TallySystem` counts burning **or** frozen units with `World.Count` |
-| Parallel [`[ForEach]`](/en/docs/guide/performance/threading) | `SteeringSystem`; `Reports.Scatter` and the lambda pass that heals, in `NewRound` |
+| Parallel [`[ForEach]`](/en/docs/guide/performance/threading#parallel-foreach-methods) | `SteeringSystem`; `Reports.SumHealth`, `SumMana`, `FindWeakest` and `Scatter`; the lambda pass that heals, in `NewRound` |
 | Parallel systems (`WorldOptions.ParallelSystems`), [`DescribeSchedule`](/en/docs/guide/production/diagnostics#schedule) | `PlanningSystem` and `ManaSystem`: disjoint data; `Schedule()` shows it |
 | [Slices](/en/docs/guide/basics/systems#slices) (`[ForEach(Slices = N)]`, `RunCount`) | `PlanningSystem` plans a quarter of the NPCs per run |
 | [`Mut<T>`](/en/docs/guide/changes/change-tracking#set-if-changed) and [`SetIfChanged`](/en/docs/guide/changes/change-tracking#set-if-changed) | `PlanningSystem.Plan` writes a goal only when it changes; `CombatSystem` and `RegenerationSystem` stamp `Health` only on a hit or a heal |
-| Batch methods (`Span<T>`), SIMD | `MovementSystem`; `Reports.SumHealth` |
-| `[ForEach]` runners outside systems, reductions (`[MinBy]`) and [pair methods](/en/docs/samples/multi-world) (`[Neighbor]`) | `Reports`: `FindNearest` behind `NearestPlayer`, `See` behind `Sightings` |
-| `[View]`, lambda passes | `Fighter` taken by `CombatSystem`; the heal of `NewRound` |
-| `Emit<T>` and `[Drain]` | `DeathSystem` emits a `Kill`, `KillFeedSystem` drains them |
-| `Maybe<T>` | `RegenerationSystem` heals burning players less |
+| [Vector loops](/en/docs/guide/performance/vector-loops) from methods for one entity | required (`SimdMode.Require`): `MovementSystem`, `ZoneSystem`; on their own: `SteeringSystem`, `StatusSystem.Burn` and `Thaw`, `DeathSystem`, `ProjectileSystem.Expire`, `Reports.SumHealth`; turned off: `StatusSystem.Afflict` |
+| [Reductions](/en/docs/guide/basics/singletons#totals) (`Reduce<T>`, `[Sum]`, `[MinBy]`, [`[Accumulate]`](/en/docs/guide/basics/singletons#accumulate)) | `Battle` adds up over the ticks, `Strikes` counts one pass; `Weakest` and `Nearest` keep a row |
+| [`[ForEach]` runners outside systems](/en/docs/guide/basics/systems#foreach-outside-systems), [pair methods](/en/docs/guide/performance/pairs) (`[Neighbor]`) | `Reports`: `FindNearest` behind `NearestPlayer`, `See` behind `Sightings` |
+| [`[View]`](/en/docs/guide/basics/systems#views), [lambda passes](/en/docs/guide/basics/queries#lambda-passes) | `Fighter` taken by `CombatSystem`; the heal of `NewRound` |
+| [`Emit<T>` and `[Drain]`](/en/docs/guide/basics/singletons#records) | `DeathSystem` emits a `Kill`, `KillFeedSystem` drains them |
+| [`EntityRandom`](/en/docs/guide/performance/threading#entity-random), [`Scratch<T>`](/en/docs/guide/performance/threading#scratch) | every roll, a stream of `Draws` each; the list of friends in `RespawnSystem.Respawn` |
+| [`ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | `RegenerationSystem` heals burning players less |
 | [Disabling components](/en/docs/guide/changes/cleanup-and-disable) | a frozen unit's `Attack` and `Velocity`; `NewRound` enables them all in bulk |
 | [Cleanup components](/en/docs/guide/changes/cleanup-and-disable) (`ICleanupComponent`, `Retired`), `[Consume]` | `Spawn`: `Despawn` consumes a dead NPC, retired and kept for `RespawnSystem.Revive` |
 | [Hierarchy](/en/docs/guide/data/hierarchy) (`ChildOf`, `Children`, `Descendants`) | projectiles are children of their player; `Transfer` collects the subtree |
@@ -74,7 +78,7 @@ EasyEcs' features to their place in this file.
 | [Change tracking](/en/docs/guide/changes/change-tracking) and removal detection | `ReplicationSystem`; `WrittenSinceCheckpoint` |
 | [`ChangedAny`](/en/docs/guide/changes/change-tracking#changed-any) per client, [destroy log](/en/docs/guide/changes/change-tracking#destroy-log) | `CatchUp`: one kept filter, each client's tick; `DestroyedSince` |
 | [Dynamic buffers](/en/docs/guide/data/dynamic-buffers) | every player's bag of `Loot` |
-| [Groups](/en/docs/guide/data/groups) (`[Group]`, `[GroupBy]`, `InGroup`) | `Zone`: a table per zone |
+| [Groups](/en/docs/guide/data/groups) (`[GroupBy]`, `InZone`) | `Zone`: a table per zone |
 | [Ordered index, relations, target policies](/en/docs/guide/data/indexes-and-relations) | `Kills` leaderboard; `Friend` links, dropped when a player leaves |
 | [Unique keys](/en/docs/guide/data/indexes-and-relations#unique-keys) (`[UniqueKey]`, `Get` / `TryGet`) | `Account`: `Join` and `Kick` find a hero by account |
 | System groups, `[UpdateInterval(n, Phase = p)]`, lifecycle | `Replication`; `ManaSystem`, `RegenerationSystem`; `PlanningSystem.OnCreate` |
@@ -87,21 +91,29 @@ EasyEcs' features to their place in this file.
 
 ### Components [#components]
 
-Every component is a plain `record struct`. Four declarations change how the world stores one: `ITracked` gives it
-a hidden column of change ticks (`Health`, `Burning` and `Goal` are replicated), `[Group]` splits tables by a field's
-value (one table set per `Zone`), `[LookupKey]` keeps a value index of it (`Kills`, the leaderboard), and `[UniqueKey]` makes
-its key name one entity (`Account`: one hero per account). The generator writes the `IGroup` / `IIndexed<TKey>` /
-`IUniqueIndexed<TKey>` part of these `partial` structs. Two more declare the world's setup on the type, so every
-world holds it: `[GroupBy]` groups the tables by `Zone`, and `[WhenTargetDestroyed]` drops a destroyed player from
-the `Friend` links to it. `Spawn` is a cleanup component, `Loot` and `Friend` are the elements of dynamic buffers, and
-the empty structs are tags.
+Every component is a plain `record struct`. Four declarations change how the world stores one: `ITracked` gives it a
+hidden column of change ticks (`Health`, `Burning` and `Goal` are replicated), `[GroupBy]` on a field keeps a table per
+value of it in every world (one per `Zone`), `[LookupKey]` keeps a value index of it (`Kills`, the leaderboard), and
+`[UniqueKey]` makes its key name one entity (`Account`: one hero per account). The generator writes the rest of these
+`partial` structs ([D116](/en/docs/decisions#d116-with-any-group-by-member)). `[WhenTargetDestroyed]` on `Friend` drops
+a destroyed player from the links to it. `Spawn` is a cleanup component, `Loot` and `Friend` are the elements of dynamic
+buffers, and the empty structs are tags. `Kill` is none of these: it is a plain record, which `DeathSystem` hands to the
+kill feed. What clients know is two components, `Replica` and `FireReplica`, because different methods write them.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#components</include>
 
 ### Singletons and a system group [#singletons]
 
-State that exists once per battle is a singleton: `Battle` counts what happened, `Rules` holds the battle's rules as
-data, and `Waypoints` is a fixed-size array the planning and the steering read. `Replication` is an empty struct that names a system
+State that exists once per battle is a [singleton](/en/docs/guide/basics/singletons). `Rules` holds the battle's rules
+as data, and `Waypoints` is a fixed-size array the planning and the steering read. Two singletons are counted into by
+passes over many rows, through a `ref Reduce<T>` parameter: each run of rows counts on its own, and the counts are
+combined when the pass ends. They differ in what happens then:
+
+- `Battle` is `[Accumulate]`: the pass's count is added to the running total. Use it for totals since the start.
+- `Strikes` is not: the pass's count replaces the last one. Use it for "how many this tick".
+
+`[Sum]` says how two counts combine. `Draws` names the streams of random numbers, so two draws of one entity in one tick
+never share a number. `Replication` is an empty struct that names a system
 group, updated by its own call.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#singletons</include>
@@ -109,48 +121,99 @@ group, updated by its own call.
 ## The systems [#systems]
 
 Each system does one job and shares nothing with the others but components and singletons. A `[ForEach]` method's
-parameters say what it does: `in` reads, `ref` writes every row it visits, `Mut<T>` writes only the rows it changes, and
-a `Span<T>` takes a run of rows at once; the generator builds the loop and the access set from them.
+parameters say what it does: `in` reads, `ref` writes every row it visits, `Mut<T>` writes only the rows it changes,
+`Reduce<T>` counts and `Emit<T>` hands out records. The generator builds the loop and the access set from them. Every
+method here is written for one entity. Where its body allows, the generated loop is a [vector
+loop](/en/docs/guide/performance/vector-loops), which works on several entities per instruction.
 
 ### Moving [#moving]
 
-`PlanningSystem` picks the waypoint each NPC heads for: the nearest one it has not reached. It creates the
-`Waypoints` singleton it plans with in `OnCreate` and removes it in `OnDestroy`. A plan need not be fresh every tick,
-so `[ForEach(Slices = 4)]` spreads it over four runs: each run plans a quarter of the NPCs, and each NPC is planned
-every fourth tick, without a spike on any tick. Most plans end with the goal the NPC already had, and `Goal` is
-replicated, so the method takes a `Mut<Goal>` instead of a `ref Goal`: a `ref` parameter of a tracked component counts
-as a write of every row the method visits, while `SetIfChanged` stamps only the goals that changed, and replication
-sends only those. `SteeringSystem` is heavy per-entity math, so it runs on every core (`Parallel = true`), each in a
-vector loop, and steers towards the goal. `MovementSystem` takes spans and adds whole runs of rows as `Vector<float>`. `ManaSystem` runs every tenth update, five updates after `RegenerationSystem`, so their work
-falls on different ticks. `ZoneSystem` writes `Zone` only when a unit really changes zone, which moves its row to the
-zone's table. Few units do on any tick, so the method asks for a vector loop with `SimdMode.Require`: the loop computes
-every unit's zone and marks the ones that moved, and the method runs again on those alone, since each gets a value of its
-own ([structural changes](/en/docs/guide/performance/vector-loops#what-a-method-may-use)).
+`PlanningSystem` picks the waypoint each NPC heads for: the nearest one it has not reached. It creates the `Waypoints`
+singleton it plans with in `OnCreate` and removes it in `OnDestroy`. A plan need not be fresh every tick, so
+`[ForEach(Slices = 4)]` spreads it over four runs: each run plans a quarter of the NPCs, and each NPC is planned every
+fourth tick, without a spike on any tick. Most plans end with the goal the NPC already had, and `Goal` is replicated, so
+the method takes a `Mut<Goal>` instead of a `ref Goal`: a `ref` parameter of a tracked component counts as a write of
+every row the method visits, while `SetIfChanged` stamps only the goals that changed, and replication sends only those.
+`SteeringSystem` is heavy per-entity math, so it runs on every core (`Parallel = true`), each in a vector loop, and
+steers towards the goal. `Waypoints` has eight points, so the loop picks the points of several units with one
+instruction. `Move` is one line for one unit. With `SimdMode.Require` the build fails if a later edit costs it its
+vector loop ([EECS056](/en/docs/guide/help/analyzer#eecs056)), which is worth asking for in the hottest loop of a tick.
+`ManaSystem` runs every tenth update, five updates after `RegenerationSystem`, so their work falls on different ticks.
+`ZoneSystem` writes `Zone` only when a unit really changes zone, which moves its row to the zone's table. Few units do
+on any tick, so the method asks for a vector loop with `SimdMode.Require`: the loop computes every unit's zone and marks
+the ones that moved, and the method runs again on those alone, since each gets a value of its own ([structural
+changes](/en/docs/guide/performance/vector-loops#what-a-method-may-use),
+[D183](/en/docs/decisions#d183-several-changes)).
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#movement</include>
 
 ### Fighting [#fighting]
 
-Combat is split into damage (`CombatSystem`) and statuses (`StatusSystem`). Freezing a unit disables its `Attack` and
-`Velocity`: the values are kept, but no query sees them until `Thaw` enables them again, so a frozen unit neither
-attacks, moves nor shoots without any system checking for `Frozen`. `Burn` removes its own component last and
-`Thaw` makes three changes under one condition; both are vector loops as written: the rows `Thaw` marks get all three. `Afflict` turns the loop off, and its comment says why: only
-the units that just attacked need a roll. `TallySystem` counts burning or frozen units without a loop: `Count` reads
-presence bits 64 rows at a time. `DeathSystem` marks the dead with a tag that
-other systems filter on. `CombatSystem` takes a `Fighter`, a `[View]`: the unit's `Attack` and its `Health` as a `Mut<Health>` with the rules over them
-(`Swings`, `Trade`) written once. Most units are between two attacks, and only the ones that hit get their `Health` stamped,
-with no lookup of the entity per row; the scheduler sees what the system reads and writes, as it would for the two
-parameters. `DeathSystem` emits a `Kill` record for every unit that dies (`Emit<Kill>`).
+Combat is split into damage (`CombatSystem`) and statuses (`StatusSystem`).
+
+- **`CombatSystem`** takes a `Fighter`, a [`[View]`](/en/docs/guide/basics/systems#views): the unit's `Attack` and its
+  `Health` as a `Mut<Health>`, with the rules over them (`Swings`, `Trade`) written once. Most units are between two
+  attacks, and only the ones that hit get their `Health` stamped. The scheduler sees the same reads and writes as for
+  two parameters ([D109](/en/docs/decisions#d109-views)). The hits are counted into `Strikes`.
+- **`StatusSystem`** sets fires and frosts and ends them. Freezing a unit disables its `Attack` and `Velocity`: the
+  values are kept, but no query sees them until `Thaw` enables them again. So a frozen unit neither attacks, moves nor
+  shoots, without any of those systems checking for `Frozen`.
+- **`TallySystem`** adds the tick's hits to the total, and counts burning or frozen units without a loop: `Count` reads
+  presence bits, 64 rows at a time.
+- **`DeathSystem`** marks the dead with a tag that other systems filter on, and emits a `Kill` record for each one
+  (`Emit<Kill>`). Use a record when something happened once and somebody must hear of it; use a tag for a state that lasts.
+
+`Burn`, `Thaw` and `Die` change the structure of their own entity under a condition, and are vector loops as written: the
+loop marks the rows the condition holds for, and applies the change to them when the pass ends
+([D122](/en/docs/decisions#d122-marked-rows)). `Thaw` makes three changes under one condition, and its marked rows get all
+three. `Afflict` turns the loop off, and its comment says why: only the units that just attacked need a roll.
+
+<Tabs items={['You write', 'The generator writes']}>
+<Tab value="You write">
+
+```csharp doccheck=skip
+[ForEach, Without<Dead>]
+static void Die(Entity unit, in Health hp, Emit<Kill> kills)
+{
+    if (hp.Value > 0) return;
+    unit.SetDead();
+    kills.Add(new Kill(unit.Id));
+}
+```
+
+</Tab>
+<Tab value="The generator writes">
+
+```csharp doccheck=skip
+// The 512-bit loop of DeathSystem's generated job, trimmed: 16 units per step
+for (nint last = rows - Vector512<int>.Count; i <= last; i += Vector512<int>.Count)
+{
+    Interleaved.Load2(ref e1, (nuint)i, out var __c1_0, out var __c1_1);   // health, max health of 16 units
+    var __alive2 = ~Vector512.GreaterThan<int>(__c1_0, Vector512.Create(0));   // the units not above 0
+    if (__alive2 != Vector512<int>.Zero)
+    {
+        RecordLanes.Ids(in entities, (int)i, out var __i3, out var __i4);
+        Emit<Kill>.AddLanes(ref e2, 2, __i3, __i4, default, default, __alive2);   // a Kill per dead unit
+    }
+    d0.Mark(in entities, (int)i, Lanes.Ballot(__alive2));   // Dead is set on these when the pass ends
+}
+```
+
+</Tab>
+</Tabs>
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#combat</include>
 
 ### Death and respawn [#respawn]
 
-`RespawnSystem` reacts to the `Dead` tag; `DeathSystem` does not know it exists. A player recalls its projectiles
-(its children), empties its bag, comes back next to a living friend found through its `Friend` links, and loses its
+`RespawnSystem` reacts to the `Dead` tag; `DeathSystem` does not know it exists. A player recalls its projectiles (its
+children), empties its bag, comes back next to a living friend found through its `Friend` links (collected in a
+[`Scratch`](/en/docs/guide/performance/threading#scratch) list, kept per thread instead of made per row), and loses its
 statuses in one `Remove<Dead, Burning, Frozen>()`. An NPC writes where the next one should appear into its `Spawn`
-cleanup component, gives its loot to a player of its zone (one group's table to look at); `[Consume]` destroys it after the method, which retires it:
-its `Spawn` stays behind with the `Retired` tag until `Revive` spawns the next NPC and removes it, which frees the old
+cleanup component, and gives its loot to a player of a randomly picked zone (one group's table to look at). The picks
+come from [`EntityRandom`](/en/docs/guide/performance/threading#entity-random), so they are the same on every run and
+any thread. [`[Consume]`](/en/docs/guide/basics/systems#consume) destroys it after the method, which retires it: its
+`Spawn` stays behind with the `Retired` tag until `Revive` spawns the next NPC and removes it, which frees the old
 entity.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#respawn</include>
@@ -159,21 +222,26 @@ entity.
 
 A projectile is an entity with a `ChildOf` link to its player, so destroying the player destroys its shots.
 `Instantiate(Shot, p, velocity, new ChildOf(player))` copies the `Shot` prefab with the three values given: the shot
-lands in its final table in one row copy, already linked to its player.
-`RegenerationSystem` heals burning players less with one method: `Maybe<Burning>` tells whether this entity has the
+lands in its final table in one row copy, already linked to its player. `RegenerationSystem` heals burning players less
+with one method: [`ReadOnlyMaybe<Burning>`](/en/docs/guide/basics/systems#maybe) tells whether this entity has the
 component, and `Mut<Health>` stamps only the players it heals, not the ones at full health.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#projectiles</include>
 
 ## Replication by change tracking [#replication]
 
-`KillFeedSystem` sits beside it: its `[Drain]` method runs once on each `Kill` the deaths emitted, in the order they
-happened, and the records are cleared, so a kill goes out once. `ReplicationSystem` belongs to the `Replication` group, which the host updates every third tick. Each method visits
-only what changed since the system last ran: the healths written (`[Changed<Health>]`), the units set on fire
-(`[Changed<Burning>]`), the fires that went out (`[Removed<Burning>]`, the entities that lost the component and
-still lack it), the goals that changed (`[Changed<Goal>]`: the few `Plan` wrote, not every NPC it visited) and the bags
-written through a `ref` (`[Changed<DynamicBuffer<Loot>>]`). Nothing marks rows dirty by hand: a write is the mark, through a `ref`
-or through `Mut<T>`.
+Two systems belong to the `Replication` group, which the host updates every third tick.
+
+`ReplicationSystem` sends state. Each method visits only what changed since the system last ran: the healths written
+(`[Changed<Health>]`), the units set on fire (`[Changed<Burning>]`), the fires that went out (`[Removed<Burning>]`, the
+entities that lost the component and still lack it), the goals that changed (`[Changed<Goal>]`: the few `Plan` wrote, not
+every NPC it visited) and the bags written through a `ref` (`[Changed<DynamicBuffer<Loot>>]`). Nothing marks rows dirty by
+hand: a write is the mark, through a `ref` or through `Mut<T>`. A real server would write to a connection here. This one
+writes what it sent into `Replica` (health and goal) and `FireReplica` (the fire), and counts the sends into `Battle`.
+
+`KillFeedSystem` sends events. Its [`[Drain]`](/en/docs/guide/basics/singletons#records) method runs once on each `Kill` the
+deaths emitted, in the order they happened, and the records are cleared, so a kill goes out once
+([D141](/en/docs/decisions#d141-drain-entity-method-parallel-for)).
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#replication</include>
 
@@ -195,16 +263,17 @@ Why it pays and what counts as a write: [Change tracking](/en/docs/guide/changes
 
 ## Passes outside the tick [#reports]
 
-A static `[ForEach]` method of an ordinary static class is a runner: the generator writes an entry point that takes
-the world and the method's other arguments (`Reports.SumMana(world)`). The host calls them between ticks.
-`SumHealth` and `SumMana` add into reductions, and `Scatter` runs in parallel chunks. `FindWeakest` keeps the living
-player with the lowest health (`Weakest`, a `[MinBy]` reduction): a vector loop per chunk keeps each chunk's weakest,
-and the chunks combine in order, so the earlier row wins a tie on any number of threads. `FindNearest` keeps the living player with the lowest
-distance to a point: its `Nearest` result is a `[MinBy]` reduction, and the point is the caller's coordinates. `See` is a pair
-method: `[Neighbor]` marks the other unit of the pair, and the generator writes the search for the neighbors from the
-distance test, so `Sightings` counts who each living player would be told about without comparing every pair.
-`Scatter` draws from `EntityRandom` (`Draws` names the streams): a roll is a pure function of the tick and the entity, so
-it is the same on any thread.
+A static `[ForEach]` method of an ordinary static class is a runner: the generator writes an entry point that takes the
+world and the method's other arguments (`Reports.SumMana(world)`). The host calls them between ticks. `SumHealth` and
+`SumMana` add into reductions, on all cores and in a vector loop per chunk of rows, and `Scatter` runs in parallel
+chunks. `FindWeakest` keeps the living player with the lowest health (`Weakest`, a `[MinBy]` reduction): a vector loop
+per chunk keeps each chunk's weakest, and the chunks combine in order, so the earlier row wins a tie on any number of
+threads. `FindNearest` keeps the living player with the lowest distance to a point: its `Nearest` result is a `[MinBy]`
+reduction, and the point is the caller's coordinates. `See` is a pair method: `[Neighbor]` marks the other unit of the
+pair, and the generator writes the search for the neighbors from the distance test ([neighbor
+pairs](/en/docs/guide/performance/pairs)), so `Sightings` counts who each living player would be told about without
+comparing every pair. `Scatter` draws from `EntityRandom` (`Draws` names the streams): a roll is a pure function of the
+tick and the entity, so it is the same on any thread.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#reports</include>
 
@@ -215,9 +284,11 @@ it is the same on any thread.
 ### Filters and prefabs [#prefabs]
 
 Filters are built once, in `static readonly` fields; `WrittenPlayers`, `ClientChanges` and `FiresOut` take their tick
-per call with `Since`. The prefabs are recipes that belong to no world, so no query sees them: `Grunt` is declared as a type (`[Prefab]`: its fields are the components it starts with, and the generator writes `Grunt.Prefab`),
-`Hero` holds buffers, which a declaration cannot, so it sets its components several at once or one by one through the
-generated writers, `Brute` is a variant, a copy of `Grunt.Prefab` with three values changed, and `Shot` holds only what every shot shares: the rest is given when it is fired.
+per call with `Since`. The prefabs are recipes that belong to no world, so no query sees them: `Grunt` is [declared as a
+type](/en/docs/guide/basics/prefabs#declarations) (`[Prefab]`: its fields are the components it starts with, and the
+generator writes `Grunt.Prefab`), `Hero` holds buffers, which a declaration cannot, so it sets its components several at
+once or one by one through the generated writers, `Brute` is a variant, a copy of `Grunt.Prefab` with three components
+changed, and `Shot` holds only what every shot shares: the rest is given when it is fired.
 
 <include lang="csharp" meta='tab="Kinds" title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#kinds</include>
 
@@ -226,7 +297,8 @@ generated writers, `Brute` is a variant, a copy of `Grunt.Prefab` with three val
 ### Setting up the world [#setup]
 
 The constructor configures the world (parallel systems, timings, a failing system switched off instead of thrown, a
-destroy log of one id per unit; the grouping and the target policy are declared on their types), registers the systems
+destroy log of one id per unit; the grouping and the target policy are declared on their types), sets the seed of every
+random draw, registers the systems
 in tick order and spawns the units in bulk: one table growth per wave. `Reserve` sizes the NPC tables for
 respawn waves, so they never grow during a tick. `SpawnNpc` instantiates a respawned NPC with its position given.
 
@@ -234,29 +306,30 @@ respawn waves, so they never grow during a tick. `SpawnNpc` instantiates a respa
 
 ### The tick [#the-tick]
 
-`Tick()` is two calls. `Battle` reads the counters through a `SingletonRef`, resolved once. `Failure` finds a system
-that threw: under `SystemErrorPolicy.Disable` the exception is data in `system.Error`, and the battle goes on.
-`Ceasefire` is a rule, so changing it is a write to a singleton, not a call into a system.
+`Tick()` is two calls: every system of the default group, and on every third tick the `Replication` group. `Battle`
+reads the counters through a `SingletonRef`, resolved once. `Failure` finds a system that threw: under
+`SystemErrorPolicy.Disable` the exception is data in `system.Error`, and the battle goes on. `Ceasefire` is a rule, so
+changing it is a write to a singleton, not a call into a system.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#tick</include>
 
 ### Joining with an account [#accounts]
 
-A client logs in with its account. `Account` has a `[UniqueKey]` (it is `IUniqueIndexed<int>`): its key names one entity, so `TryGet` finds the
-hero of an account with one hash probe, and a write that would give a second hero an account already taken throws
-before it changes anything. `Join` gives a new account a hero with `Instantiate(Hero, at, new Account(account))`, the
-position and the account written in the same row copy as the prefab's components; an account that already has a hero
-gets it back (a reconnect). `Kick` finds the hero the same way. `Get` is the lookup that throws when no entity has the
-key.
+A client logs in with its account. `Account` has a `[UniqueKey]` (it is `IUniqueIndexed<int>`): its key names one
+entity, so `TryGet` finds the hero of an account with one hash probe, and a write that would give a second hero an
+account already taken throws before it changes anything. `Join` gives a new account a hero with
+`Instantiate(Hero, at, new Account(account))`, the position and the account written in the same row copy as the prefab's
+components; an account that already has a hero gets it back (a reconnect). `Kick` finds the hero the same way. `Get` is
+the lookup that throws when no entity has the key.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#accounts</include>
 
 ### Questions between ticks [#queries]
 
-`PlayersIn` counts one group's table. `Any` stops at the first match. `ShotsLeft` and `Hit` start from a handle or an
-id a client sent: a stale one answers false. `Hit` is a request on one unit, so it calls `Requests.TakeHit`, the entry point of a
-`[EntityMethod]` method: one lookup for the method's components, and `[Without<Dead>]` turns a dead unit away. The method
-takes `Health` by `ref`, so the hit is stamped for the next replication.
+`PlayersIn` counts one group's table. `Any` stops at the first match. `ShotsLeft` and `Hit` start from a handle or an id
+a client sent: a stale one answers false. `Hit` is a request on one unit, so it calls `Requests.TakeHit`, the entry
+point of a `[EntityMethod]` method: one lookup for the method's components, and `[Without<Dead>]` turns a dead unit
+away. The method takes `Health` by `ref`, so the hit is stamped for the next replication.
 
 <include lang="csharp" meta='tab="Queries" title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#queries</include>
 
@@ -264,20 +337,20 @@ takes `Health` by `ref`, so the hit is stamped for the next replication.
 
 ### Bags, clones, leaderboards and friends [#buffers-and-indexes]
 
-`Mirror` clones a living unit with everything it has; indexes, groups and the next replication learn about the copy.
-A copy of a hero would share its account, which a unique key refuses (`Clone` throws), so only bots and NPCs are
-mirrored.
-`LootValue` reads a bag without counting as a write (an `[EntityMethod]` that adds the items into the caller's value); `Give` checks with reads first, then writes both bags.
-`TopKillers` walks the ordered `Kills` index from the top, and `FriendsOf` asks the relation index who links to a
-player.
+`Mirror` clones a living unit with everything it has; indexes, groups and the next replication learn about the copy. A
+copy of a hero would share its account, which a unique key refuses (`Clone` throws), so only bots and NPCs are mirrored.
+`LootValue` reads a bag without counting as a write (an `[EntityMethod]` that adds the items into the caller's value);
+`Give` checks with reads first, then writes both bags. `TopKillers` walks the ordered `Kills` index from the top, and
+`FriendsOf` asks the relation index who links to a player.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#buffers-and-indexes</include>
 
 ### Leaving and changing battles [#leave-and-transfer]
 
 A player who leaves is destroyed: its projectiles go with it (children), and the target policy removes it from every
-friend list. `Transfer` collects the player's whole subtree into a reused list with `Descendants(player).AddTo` and moves it to another battle of the same
-thread with `MoveEntities`: they arrive as new entities, the shots still its children.
+friend list. `Transfer` collects the player's whole subtree into a reused list with `Descendants(player).AddTo` and
+moves it to another battle of the same thread with `MoveEntities`: they arrive as new entities, the shots still its
+children.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#leave-and-transfer</include>
 
@@ -289,8 +362,9 @@ thread with `MoveEntities`: they arrive as new entities, the shots still its chi
 
 ### A new round [#new-round]
 
-Bulk calls change every match table by table: projectiles destroyed in one pass, statuses removed, disabled
-components enabled, then a lambda pass heals everyone on all cores (a pass used once needs no name) and a parallel runner scatters the NPCs.
+Bulk calls change every match table by table: projectiles destroyed in one pass, statuses removed, disabled components
+enabled, then a [lambda pass](/en/docs/guide/basics/queries#lambda-passes) heals everyone on all cores (a pass used once
+needs no name) and a parallel runner scatters the NPCs.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#new-round</include>
 
