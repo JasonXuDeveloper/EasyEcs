@@ -1120,10 +1120,10 @@ public ref struct CorpseSystem
 
 **在计数循环里逐个创建实体。** 警告。代码修复：改成批量调用，或在循环前预留容量。
 
-逐个创建时，表和实体存储按倍增扩容；如果 World 从没装过这么多实体，被丢弃的数组可能触发一次完整的垃圾回收
+逐个创建时，表和实体存储按倍增扩容，每一步都要把已有的行复制一遍
 （[D28](/zh/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)）。`CreateEntities` 和
 `Instantiate(prefab, …)` 一遍就能创建完；每个实体的值各不相同时，先用 `Reserve` 预留空间。规则不报告这些循环：
-次数是小于 4,096 的常量，或者遍历的是用这样的常量创建的数组（没有数组会进入大对象堆）；前面已经预留过容量；只在分支里或内层循环里创建；
+次数是小于 4,096 的常量，或者遍历的是用这样的常量创建的数组（只会倍增几次）；前面已经预留过容量；只在分支里或内层循环里创建；
 在系统里（运行中的 World会复用已有的行）。这样的循环里用相同的值调用 `Instantiate(prefab)` 或 `Instantiate(prefab, in c1..cn)`
 也会报告，修复是改成批量形式 `Instantiate(prefab, entities, in c1..cn)`。当循环从零开始、循环体只做这一次创建且没有代码读返回的句柄时，
 修复是传数量的形式，不需要数组：`world.Instantiate(prefab, count)` 或 `world.CreateEntities(count, values)`。
@@ -3051,7 +3051,7 @@ public record struct Tally(int Kills) : ISingletonComponent;
 
 [`Emit<T>`](/zh/docs/reference/emit) 参数把每次遍历的记录追加到单例 `Emitted<T>` 里，遍历本身从不清空它：清空是处理记录的系统的事。
 如果没有任何地方清空，之后每次更新都会把旧记录再处理一遍，列表也无限变长。处理完后调用 `Items.Clear()`，或只删掉你用掉的那些，
-或改用 [`[Drain]` 方法](/zh/docs/guide/performance/threading#reductions)，它会替你清空。规则在编译结束时报出，针对本次编译声明的记录类型。
+或改用 [`[Drain]` 方法](/zh/docs/guide/performance/threading#emit)，它会替你清空。规则在编译结束时报出，针对本次编译声明的记录类型。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS092
 record struct Hit(int Damage);
@@ -3626,7 +3626,7 @@ public ref struct Book
 
 **手写遍历并清空 `Emitted<T>` 的记录。** 警告或建议（信息级别），取决于代码。代码修复：当整个 `OnUpdate` 就是这个遍历时，写出 `[Drain]` 方法。
 
-取出 `Emitted<T>` 的列表、循环、再清空，就是按顺序把每条记录处理一次。[`[Drain]` 方法](/zh/docs/guide/performance/threading#reductions)做同样的事，
+取出 `Emitted<T>` 的列表、循环、再清空，就是按顺序把每条记录处理一次。[`[Drain]` 方法](/zh/docs/guide/performance/threading#emit)做同样的事，
 你只写循环体。当循环体只用到记录、`ref` 取到的单例和 `World` 时是警告，并且对构成系统整个 `OnUpdate` 的 `foreach` 提供修复。
 当循环体还需要别的东西（外层方法的局部变量或参数、实例，或提前退出循环）时是建议，代码保持原样。
 
@@ -4567,6 +4567,9 @@ internal ref struct WaveSystem
 
 只有一个类型参数的 `[WithAny<T>]`（或 `.WithAny<T>()`）是 4.7 的另一种旧写法：编译器报 CS0305，代码修复把同一声明或过滤链上的
 所有单类型 `WithAny` 合并成一个 `WithAny<T1, T2, ...>`（只有一个时改成 `With<T>`）。
+
+`World.ParallelChunkRows` 现在叫 `World.MaxChunkSize`：编译器在旧名字上报 CS0117，代码修复把它改成新名字
+（[迁移指南](/zh/docs/migration#v4-8-max-chunk-size)）。
 
 ## 未使用成员警告 [#never-used]
 
