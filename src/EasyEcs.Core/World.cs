@@ -125,7 +125,9 @@ public sealed partial class World : IDisposable
     /// to the length the buffers reach), so a large count of a buffer that stays short costs memory for nothing.
     /// Not cumulative within a world: prefabs holding the same buffer type share its pool, which this fills up to the
     /// larger of their counts. The pools are the process's, but each world's reserve is its own: it comes beside what the
-    /// other worlds reserved, until the world is disposed. O(components + lists) allocations once. Owner thread only.
+    /// other worlds reserved, until the world is disposed. A snapshot holds the lists it captured, and the rows written
+    /// after the capture take copies, past the count: a world that keeps a snapshot reserves again after the capture.
+    /// O(components + lists) allocations once. Owner thread only.
     /// </summary>
     public void ReserveBuffers(Prefab prefab, int count)
     {
