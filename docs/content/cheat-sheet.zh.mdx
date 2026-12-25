@@ -38,14 +38,19 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `: ITracked` | 每行记录最后一次写入和移除的 tick | [变更追踪](/zh/docs/guide/changes/change-tracking) |
 | `partial` 结构体的成员（或结构体本身：整个值）标 `[LookupKey]` | 通过 `world.Index<T, TKey>()` 按值查找；生成器写出 `IIndexed<TKey>` 和它的 `Key`（由多个成员组成的键手写 `IIndexed<TKey>`） | [索引与关系](/zh/docs/guide/data/indexes-and-relations) |
 | 成员（或结构体）标 `[UniqueKey]` | 一个键只对应一个实体（`IUniqueIndexed<TKey>`）：`index.Get(key)`；会让第二个实体拿到这个键的写入直接抛异常 | [索引与关系](/zh/docs/guide/data/indexes-and-relations) |
-| `: IDirectMapped<TKey>` 加 `Key`、`static Slots`、`static SlotOf(key)` | 能映射到有界槽位（网格格子）的唯一键：`Get` / `TryGet` 读一个数组元素 | [直接映射的键](/zh/docs/guide/data/indexes-and-relations#direct-index) |
+| 网格位置成员标 `[UniqueKey(SlotsPerAxis = 64)]`（或手写 `: IDirectMapped<TKey>` 的 `Slots` 和 `SlotOf`） | 落在有界槽位窗口里的唯一键：`Get` / `TryGet` 读一个数组元素 | [直接映射的键](/zh/docs/guide/data/indexes-and-relations#direct-index) |
 | `[LookupKey] EntityId` | 指向一个实体的链接，可以从目标反查 | [索引与关系](/zh/docs/guide/data/indexes-and-relations) |
 | `: IRelation` 加 `Target` | 每个实体多条链接，存放在缓冲里 | [索引与关系](/zh/docs/guide/data/indexes-and-relations) |
 | `int`（或 `int` 枚举）成员标 `[Group]`；结构体标 `[GroupBy]` | 按值拆表（`IGroup`）：有 `[GroupBy]` 时每个 World 都拆，否则在 `world.GroupBy<T>()` 之后 | [分组](/zh/docs/guide/data/groups) |
 | 关系或以 `EntityId` 为键的组件标 `[WhenTargetDestroyed(policy)]` | 目标被销毁时指向它的链接怎么处理，每个 World 都一样 | [目标销毁策略](/zh/docs/guide/data/indexes-and-relations#target-policies) |
 | `partial` 单例的字段标 `[Sum]` / `[Product]` / `[Min]` / `[Max]` / `[All]` / `[Any]` | 归约：生成器为 `ref Reduce<T>` 写出 `IReduction<T>`（`Identity`、`Combine`） | [归约](/zh/docs/guide/performance/threading#reductions) |
 | `[NotSaved]` | 任何存档都不包含的运行时状态（连接、缓存）；不需要 Nino 格式化器 | [存档](/zh/docs/guide/saves/saves#not-saved) |
-| 瓦片组件上的 `: ITile<TKey>`（`Width`、`Depth`、`Key`、`Beside`） | 网格瓦片：格子存在 `DynamicBuffer<TCell>` 里，`Tile<TCell, TTile>` 的邻居由生成器查找 | [网格瓦片](/zh/docs/guide/performance/grids) |
+| 归约单例上标 `[Accumulate]` | 跨更新的累计值：每次遍历把结果加进原值 | [累计](/zh/docs/guide/basics/singletons#accumulate) |
+| 归约单例的一个字段标 `[MinBy]` / `[MaxBy]` | 保留键最小 / 最大的那一整行 | [保留的行](/zh/docs/guide/basics/singletons#kept-row) |
+| 键成员标 `[OrderBy(nameof(X), nameof(Y))]` | 表里的行保持按它排序 | [顺序](/zh/docs/guide/performance/pairs#order-by) |
+| 每个组件一个字段的 `partial` 结构体标 `[Prefab]` | `X.Prefab`：一类实体的默认值 | [预制体](/zh/docs/guide/basics/prefabs#declarations) |
+| 由组件 ref 组成的 `ref struct` 标 `[View]` | 一个实体的几个组件加上它们的方法，作为一个参数传入 | [视图](/zh/docs/guide/basics/systems#views) |
+| 带 `[LookupKey]` 成员的 `partial` 结构体标 `[Tile(Width = 16, Depth = 16)]`（或手写 `ITile<TKey>`） | 网格瓦片：格子存在 `DynamicBuffer<TCell>` 里，邻居按键查找 | [网格瓦片](/zh/docs/guide/performance/grids) |
 | `: ICleanupComponent` | `Destroy` 之后仍保留：其他组件被移除，实体带上 `Retired` 标签，直到系统移除最后一个清理组件 | [清理与禁用](/zh/docs/guide/changes/cleanup-and-disable) |
 | `Disabled<T>` | `T` 被禁用期间实体带着的标签：查询它就能找到被暂停的实体 | [清理与禁用](/zh/docs/guide/changes/cleanup-and-disable) |
 | `DynamicBuffer<T>` | 每个实体一个列表，每次写入都被追踪 | [动态缓冲](/zh/docs/guide/data/dynamic-buffers) |
@@ -70,7 +75,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `world.ChangeTick` | 当前的变更 tick |
 | `world.DefaultUpdateCount` | 默认分组已完成的 `Update()` 次数 |
 | `world.UpdateCount<TGroup>()` | 到目前为止 `Update<TGroup>()` 的次数，包括正在进行的这一次：分组里的 `[UpdateInterval]` 按它计数 |
-| `world.Reserve<T1, …, Tn>(n)` / `Reserve(prefab, n)` / `EnsureEntityCapacity(n)` | 在已知峰值或一波刷怪之前预分配 |
+| `world.Reserve<T1, …, Tn>(n)` / `Reserve(prefab, n)` / `EnsureEntityCapacity(n)` / `ReserveBuffers(prefab, n)` | 在已知峰值或一波刷怪之前预分配 |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` / `IsAlive(id)` | 从 `EntityId` 换回经过校验的句柄 |
 | `world.DescribeTables()` | 表、列、行数和字节数，供工具使用 |
 | `world.DescribeSchedule()` | 每个分组的阶段、每个系统读写什么、为什么要等、哪些系统对只靠注册顺序；`ToString()` / `ToMermaid()` |
@@ -202,7 +207,10 @@ public ref struct MovementSystem
 | `ref Reduce<T>` | 对所有行求总数，结果放进单例 `T : IReduction<T>` | 必须按 `ref` 传入（否则 EECS002）；`Value` 字段是这一块的部分结果；合并后的结果替换 `T`（[归约](/zh/docs/guide/performance/threading#reductions)、[EECS057](/zh/docs/guide/help/analyzer#eecs057)） |
 | `Emit<T>` | 这一遍追加的记录，按值传入：`Add(record)` / `AddRange(records)` | 这一遍结束时按行的顺序并入单例 `Emitted<T>`（`Items`，一个 `DynamicBuffer<T>`）；之后的系统处理并清空它们（[Emit](/zh/docs/guide/performance/threading#emit)、[EECS070](/zh/docs/guide/help/analyzer#eecs070)） |
 | `in EntityRandom` | 确定性随机数的单例 | `random.Float(entity.Id, stream)`、`Range`、`Chance`、`Bits`：线程数不同结果也一样（[EntityRandom](/zh/docs/guide/performance/threading#entity-random)、[EECS071](/zh/docs/guide/help/analyzer#eecs071)） |
-| `Tile<TCell, TTile>` | 网格瓦片的格子，连同邻居的边 | `tile.ExchangeHalo()`，再用 `Rows` 和 `At(row).Load128`；可并行（[网格瓦片](/zh/docs/guide/performance/grids)） |
+| `Tile<TCell, TTile>` | 网格瓦片的格子，连同邻居的边 | `tile.ExchangeHalo()`，再用 `Rows` 和 `At(row).Load128`；按 `ref` 传入就是一步推进，写 `tile.Write(row)`；可并行（[网格瓦片](/zh/docs/guide/performance/grids)） |
+| 带 `out T` 的 `Cell<TCell, TTile>` | 网格瓦片的一个格子和它的邻居 | `c.Value`、`c[dx, 0, dz]`；`out TCell` 让网格推进一步（[格子方法](/zh/docs/guide/performance/grids#cell-method)） |
+| `[Neighbor] in T` / `ref T` / `Entity` | 成对中的另一个实体 | 方法对截断距离内的每一对运行一次（[邻居对](/zh/docs/guide/performance/pairs)） |
+| 一个 `[View]` 结构体 | 视图里的组件和它的方法 | [视图](/zh/docs/guide/basics/systems#views) |
 | `Mut<T>` | 方法只在部分行上写的组件 | `Value` 只读；`Write()` 和改了值的 `SetIfChanged(value)` 才给这一行打 tick；对调度器来说算写入 |
 | 其他任意类型（系统之外） | 调用方传给入口方法的值 | `ref int count`、`in Settings s` |
 
@@ -215,6 +223,10 @@ public ref struct MovementSystem
 | `[ForEach(SimdMode = SimdMode.Require)]` | 方法 | 方法必须得到向量循环，否则构建报错（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）；`SimdMode.Off` 保持标量，不再有 [EECS055](/zh/docs/guide/help/analyzer#eecs055) |
 | `[ForEach(FloatMode = FloatMode.Fast)]` | 方法 | 向量循环里的 `Sin`、`Cos`、`Exp`、`Log`、`Log2`、`Hypot` 改用 .NET 的向量近似，浮点 `Reduce<T>` 求和按通道相加；`Exact`（默认）让结果和方法逐位相同（[FloatMode](/zh/docs/guide/performance/vector-loops#float-mode)） |
 | `[ForEach, Consume]` | 方法 | 这一遍结束时销毁它访问过的行：事件、命令（[Consume](/zh/docs/guide/basics/systems#consume)、[EECS084](/zh/docs/guide/help/analyzer#eecs084)） |
+| `[ForEach(MaxRows = N)]` | 方法 | 每次最多运行 `N` 行，可以做任何修改；其余的留到下次（[预算](/zh/docs/guide/basics/systems#max-rows)） |
+| `[ForEach(FusionMode = FusionMode.Require)]` | 方法 | 相邻的方法共用一次遍历（结果相同时 `Auto` 就会这么做）；`Require` 让融合不了成为错误，`Off` 关掉（[融合](/zh/docs/guide/basics/systems#fusion)） |
+| `[Drain]` | 参数为 `in T` 的静态方法 | 按顺序对 `Emitted<T>` 的每条记录运行，然后清空（[记录](/zh/docs/guide/basics/singletons#records)） |
+| `[GaussSeidel]` | 带 `ref Tile` 的方法 | 这一步原地写入，反复扫描直到瓦片收敛（[收敛](/zh/docs/guide/performance/settling-steps#gauss-seidel)） |
 | `[EntityMethod]` | 静态方法 | 通过生成的入口方法 `Owner.Method(entity, values)` 在一个实体上运行（[单个实体](/zh/docs/guide/basics/queries#run-on-one-entity)、[EECS080](/zh/docs/guide/help/analyzer#eecs080)） |
 | `[ForEach(Slices = N)]` | 方法 | 每次运行只访问一片，约 1/N 的行：每 N 次运行每行一次（不能和 `Changed` / `Removed` 一起用：[EECS035](/zh/docs/guide/help/analyzer#eecs035)） |
 | `[With<T>]` | 方法、系统分组 | 要求有 `T`，但不作为参数传入 |
@@ -251,12 +263,16 @@ public struct Shop : IActorGroup<Shop>;             // [UpdateInGroup<Shop>] 的
 
 ### 系统成员 [#system-members]
 
-| 成员 | 作用 |
+| 系统里写的 | 作用 |
 | --- | --- |
 | `OnCreate` / `OnUpdate` / `OnDestroy` | 生命周期；`OnUpdate` 在 `[ForEach]` 方法之前执行 |
-| `World` | 系统所属的 World |
-| `[UpdateInterval(N, Phase = P)]` | 每 N 次更新执行一次，落在第 0 到 N-1 个相位 |
-| `Enabled` | 跳过这个系统；设回 `true` 会清掉 `Error` |
+| 结构体上的 `[UpdateInterval(N, Phase = P)]` | 每 N 次更新执行一次，落在第 0 到 N-1 个相位 |
+
+其余的通过 `world.AddSystem<T>()` 返回的 `SystemHandle`（或 `world.System<T>()`）读取：
+
+| `SystemHandle` | 作用 |
+| --- | --- |
+| `Enabled` | 设为 `false` 跳过这个系统；设回 `true` 会清掉 `Error` |
 | `Error` | 在 `SystemErrorPolicy.Disable` 下让它停用的那个异常 |
 | `LastRunTick` | 上次执行时的变更 tick |
 | `RunCount` | 本次之前已经运行的次数（分帧方法访问第 `RunCount % N` 片） |
@@ -292,7 +308,32 @@ bool anyDead = world.Any<Dead>();
 | `Runner.Method(world, …)` | 系统之外的静态 `[ForEach]` 方法生成的入口 |
 | job 上的 `static int WriteMask => mask` | job 写哪些组件（第 k 个组件对应第 k - 1 位），这些组件打上变更 tick；默认 `-1`，全部 |
 | job 上的 `: INoStructuralChanges` | job 保证不做结构变更：省掉逐实体的簿记，执行期间结构冻结 |
+| `world.ForEach(static (ref P p, in V v) => …)` / `ForEachParallel` | lambda 遍历，编译成和 `[ForEach]` 方法一样的 job（[lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)） |
+| `world.ForEachRuns(components, writes, ref job)` | 运行时指定组件，每段连续的行一个 `ComponentRun`（[按段遍历](/zh/docs/guide/basics/queries#runs)） |
 
+系统之外的遍历有四种写法，取第一个合适的：
+
+| 你的情况 | 写 |
+| --- | --- |
+| 只在一处用的短遍历 | lambda 遍历 |
+| 有名字、多处使用的遍历 | 静态 `[ForEach]` 方法，通过它的入口调用 |
+| 只作用于一个实体 | `[EntityMethod]` |
+| 自带字段、要读回结果，或要把 job 传来传去 | 结构体 job |
+
+```csharp doccheck=alone
+public record struct Position(float X, float Y) : IComponent;
+public record struct Velocity(float X, float Y) : IComponent;
+
+public static class Motion
+{
+    public static void Step(World world, float dt) =>
+        world.ForEach(dt, static (ref Position p, in Velocity v, float dt) =>   // 值写在 lambda 前面
+        {
+            p.X += v.X * dt;
+            p.Y += v.Y * dt;
+        });
+}
+```
 | `QueryFilter` | 选出 |
 | --- | --- |
 | `.With<T>()` / `.Without<T>()` / `.WithAny<T1, T2>()` | 按有无组件，和特性相同 |
@@ -320,6 +361,45 @@ world.Clock.Tick++;
 
 指南：[单例](/zh/docs/guide/basics/singletons)。
 
+## 总数与记录 [#totals]
+
+产出一个值的遍历通过 `ref Reduce<T>` 写出它。产出一串结果的遍历用 `Emit<T>` 追加记录，之后由 `[Drain]` 方法处理。两者都能在多个
+线程上运行，线程数不影响结果。
+
+```csharp doccheck=alone
+public record struct Health(int Value) : IComponent;
+public record struct Aim(EntityId Target) : IComponent;
+public record struct Hit(EntityId Target, int Amount);              // 记录，不是组件
+
+[Accumulate]                                                        // 跨更新持续累加
+public partial struct Totals : ISingletonComponent
+{
+    [Sum] public int Shots;
+}
+
+[EcsSystem]
+public ref struct AttackSystem
+{
+    [ForEach(Parallel = true)]
+    static void Strike(in Aim aim, ref Reduce<Totals> totals, Emit<Hit> hits)
+    {
+        totals.Combine(new Totals { Shots = 1 });
+        hits.Add(new Hit(aim.Target, 5));
+    }
+}
+
+[EcsSystem]
+public ref struct DamageSystem
+{
+    [Drain]                                                         // 每条记录一次，然后清空列表
+    static void Apply(in Hit hit, World world)
+    {
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health = new Health(target.Health.Value - hit.Amount);
+    }
+}
+```
+
+指南：[单例](/zh/docs/guide/basics/singletons#totals)、[多线程与并行](/zh/docs/guide/performance/threading#emit)。
 ## 变更追踪 [#change-tracking]
 
 | 算写入 | 不算写入 |
@@ -407,7 +487,7 @@ Entity holder = world.AccountIndex.Get(42);        // 就是它；再来一个 A
 | --- | --- |
 | `new Prefab().SetX(…)…` / `new Prefab(basePrefab)` | 不属于任何 World 的配方，或者某个配方的变体 |
 | `prefab.AddMember()` / `prefab.Id` | 一起实例化的一组实体；`Id` 在链接里代表某个成员 |
-| `prefab.SetBuffer(items)` | 每个实例各拿一份拷贝的 `DynamicBuffer<T>` |
+| `prefab.SetBuffer(items)` | 实例共用的 `DynamicBuffer<T>`，某个实例写它时才复制 |
 | `world.Instantiate(prefab)` / `Instantiate(prefab, span)` / `Instantiate(prefab, count)` | 一个实体，或者一次遍历刷出一整波 |
 | `world.Instantiate(prefab, a, b, …)` / `Instantiate(prefab, span 或 count, a, b, …)` | 同上，外加最多 9 个自己的组件，覆盖或补充预制体里的值：只拷贝一次行 |
 | `prefab.SetAbsent<T>()` | 给 `T` 留一列但不带这个组件：之后给实例加上 `T` 只翻一个存在位，行不搬（[SetAbsent](/zh/docs/guide/basics/prefabs#set-absent)） |
@@ -426,6 +506,40 @@ world.SetAll(new Velocity(0, 0), QueryFilter.Create().With<Health>());
 world.DestroyAll<Dead>();
 ```
 
+`[Prefab]` 结构体声明一类实体，生成器为它建一次 `Prefab`：
+
+```csharp tab="你写的" doccheck=alone
+public record struct Position(float X, float Y) : IComponent;
+public record struct Attack(int Power, int Range) : IComponent;
+
+[Prefab]
+public partial struct Projectile
+{
+    public Position Position;
+    public Attack Attack = new(7, 0);
+}
+```
+
+```csharp tab="生成器写的" doccheck=skip
+// 生成的代码（Projectile.Prefab.g.cs，省略了 global:: 和文档注释）
+partial struct Projectile
+{
+    public Projectile()          // 字段初始化器需要构造函数
+    {
+        Position = default;
+    }
+
+    public static readonly Prefab Prefab = __BuildPrefab();
+
+    private static Prefab __BuildPrefab()
+    {
+        var d = new Projectile();
+        return new Prefab().Set(in d.Position, in d.Attack);   // 每九个组件一次 Set
+    }
+}
+```
+
+`world.Instantiate(Projectile.Prefab, 500)` 一次创建一批。
 指南：[预制体](/zh/docs/guide/basics/prefabs)、[批量操作](/zh/docs/guide/changes/bulk)。
 
 ## 动态缓冲 [#dynamic-buffers]
@@ -454,6 +568,71 @@ loot.RemoveAtSwapBack(0);
 
 指南：[动态缓冲](/zh/docs/guide/data/dynamic-buffers)。
 
+## 邻居对 [#pairs]
+
+带 `[Neighbor]` 参数的 `[ForEach]` 方法，对第一个判断给出的截断距离内的每一对运行一次。World 按位置给表排序，只搜索附近的行。
+
+```csharp doccheck=alone
+public record struct Position(float X, float Y) : IComponent;
+public record struct Push(float X, float Y) : IComponent;
+
+[EcsSystem]
+public ref struct SeparationSystem
+{
+    const float Radius = 2f;
+
+    [ForEach(Parallel = true)]
+    static void Separate(in Position me, ref Push push, [Neighbor] in Position other)
+    {
+        float dx = me.X - other.X, dy = me.Y - other.Y, d2 = dx * dx + dy * dy;
+        if (d2 >= Radius * Radius || d2 == 0) return;   // 截断距离
+        push.X += dx;
+        push.Y += dy;
+    }
+}
+```
+
+| 要做的事 | 写法 |
+| --- | --- |
+| 修改邻居 | `[Neighbor] ref`（这时各对逐个运行） |
+| 每个无序对只处理一次 | 行和邻居按 `ref` 取同一个组件 |
+| 按自己的顺序排行 | 键成员标 `[OrderBy]` |
+| 在别的代码里搜索 | `world.Clusters<T>()`，再 `clusters.Pairs(cutoff, pairs)` |
+
+指南：[邻居对](/zh/docs/guide/performance/pairs)。
+
+## 网格 [#grids]
+
+网格瓦片是一个实体，它的格子是一个 `DynamicBuffer<TCell>`。格子方法计算一个格子；写格子自己的类型，就成了网格的一步推进，读的是上一步的值。
+
+```csharp doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct DiffuseSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Diffuse(Cell<Heat, HeatPlate> c, out Heat next) =>
+        next = new(c.Value.Value + 0.2f
+            * (c[-1, 0, 0].Value + c[1, 0, 0].Value + c[0, 0, -1].Value + c[0, 0, 1].Value - 4 * c.Value.Value));
+}
+```
+
+| 要做的事 | 写法 |
+| --- | --- |
+| 从网格算出另一个场 | `Cell<TCell, TTile>` 加另一个类型的 `out` |
+| 自己按行遍历 | `Tile<TCell, TTile>`：`ExchangeHalo()`、`foreach (var row in tile.Rows(…))`、`At(row)` |
+| 按行推进一步 | `ref Tile<TCell, TTile>` 和 `tile.Write(row)` |
+| 按向量遍历一行的各列 | `foreach (var c in tile.At(row).Columns(step))` |
+| 用更少的更新次数得到结果 | `[GaussSeidel]`，配合 `tile.ColdStart(value)` 和 `tile.Sweep` |
+| 只处理部分层 | 实现 `ITileLayers` 的组件，按 `in` 取 |
+
+指南：[网格瓦片](/zh/docs/guide/performance/grids)、[收敛与推进](/zh/docs/guide/performance/settling-steps)。
 ## 快照、存档、迁移 [#persistence]
 
 | 调用 | 作用 |
@@ -468,6 +647,7 @@ loot.RemoveAtSwapBack(0);
 | `world.SaveEntitiesWithout(writer, ids, set)` | 除了集合都写：加载后会重新算的数据不进存档 |
 | `world.LoadEntitiesInto(bytes, entities, markWritten: false)` | 把记录放到已有的实体上；`markWritten: false` 让它不算变更 |
 | `world.MoveEntities(target, ids, moved)` | 在同一线程的两个 World 之间直接搬，不编码；跳过已退休、只为清理留着的实体，清理组件留在原处 |
+| `world.CopyEntities<TTag>(target, ids, set)` | 把部分组件复制到另一个 World，带上 `TTag`：幽灵行、只读副本 |
 | `world.RemoveTypes(assembly or context)` | 插件的上下文卸载之前，先移除它的类型 |
 
 ```csharp tab="快照与存档"
@@ -497,6 +677,17 @@ next.LoadKeeping(restart.WrittenSpan, NewConfig, markWritten: false);   // Confi
 
 指南：[快照](/zh/docs/guide/saves/snapshots)、[存档](/zh/docs/guide/saves/saves)、[迁移与卸载](/zh/docs/guide/saves/migration-and-unload#records)。
 
+## 原生互操作 [#native]
+
+包 `EasyEcs.Native` 通过 Native AOT 共享库，让 C、Rust、Node 或 Go 驱动一个 World。
+
+| 写 | 宿主得到 |
+| --- | --- |
+| 返回 `World` 的静态方法标 `[ExportWorld]` | `easyecs_world_create` |
+| `[assembly: ExportComponent<T>]` | 组件的读取、写入和移除；单例的读取和写入 |
+| `[assembly: ExportQuery<A, B>(Name = "movers")]` | `spawn`、`runs`（不复制的列）和 `add_system`（用宿主语言写的系统） |
+
+指南：[跨语言调用](/zh/docs/guide/production/interop)。
 ## World 选项 [#world-options]
 
 | `WorldOptions` | 默认值 | 作用 |
