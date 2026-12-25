@@ -287,17 +287,17 @@ What each library has built in:
 
 | | EasyEcs | Friflo.Engine.ECS | Arch | DefaultEcs |
 |---|:-:|:-:|:-:|:-:|
-| Structural changes inside a query loop, applied at once | ✅ | ❌ command buffer | ⚠️ unguarded | ⚠️ unsafe |
+| Structural changes inside a query loop, applied at once | ✅ | ❌ command buffer | ✅ structural queries | ⚠️ unsafe |
 | Change tracking ("rows written since") | ✅ | ❌ | ❌ | ✅ explicit notify |
-| Removal detection ("entities that lost a component since") | ✅ | ⚠️ events | ⚠️ events or a marker tag | ✅ `WhenRemoved` sets |
+| Removal detection ("entities that lost a component since") | ✅ | ⚠️ events | ⚠️ a marker tag, or events (`Arch-Events`) | ✅ `WhenRemoved` sets |
 | Prefabs and cloning | ✅ prefabs outside the world, `Clone` | ⚠️ clone an entity of the store | ❌ | ⚠️ `CopyTo` an entity |
 | Value index | ✅ | ✅ | ❌ | ✅ |
 | Relations with reverse lookup | ✅ | ✅ | ❌ | ❌ |
 | In-memory world snapshot | ✅ | ❌ | ❌ | ❌ |
 | Systems, groups, parallel systems | ✅ | ✅ (no parallel systems) | ❌ core | ✅ |
 | Source-generated systems + analyzer | ✅ | ❌ | ❌ | ❌ |
-| 0 B per tick | ✅ | ✅ | ❌ | ❌ |
-| Events | ❌ (state is data) | ✅ | ✅ | ✅ |
+| 0 B per tick | ✅ | ✅ | ✅ | ❌ |
+| Events | ❌ (state is data) | ✅ | ⚠️ `Arch-Events` build | ✅ |
 | Serialization | ✅ `Save` / `Load` (Nino) | ✅ JSON | ❌ | ✅ text, binary |
 | Godot 4 (.NET) | ✅ net10.0+ project | ✅ | ✅ | ✅ |
 | Unity / netstandard | ❌ net10.0+ | ✅ | ✅ | ✅ |

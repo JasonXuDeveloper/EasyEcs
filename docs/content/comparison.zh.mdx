@@ -59,7 +59,7 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 | 功能 | EasyEcs | Friflo.Engine.ECS | Arch | DefaultEcs |
 | --- | --- | --- | --- | --- |
 | 存储 | 原型表，每列有存在位 | 原型 | 按 chunk 存放的原型 | 每种组件一个池 |
-| 查询循环里做结构变更 | ✅ 当场生效，每个实体只访问一次 | ❌ 抛 `StructuralChangeException`；`CommandBuffer` | ⚠️ 无保护；`CommandBuffer` | ⚠️ `useBuffer` 集合或 `EntityCommandRecorder` |
+| 查询循环里做结构变更 | ✅ 当场生效，每个实体只访问一次 | ❌ 抛 `StructuralChangeException`；`CommandBuffer` | ✅ 结构查询（`StructuralQuery`）；普通查询无保护 | ⚠️ `useBuffer` 集合或 `EntityCommandRecorder` |
 | 标签 | ✅ 空组件；移除时只翻一个位 | ✅ `ITag`（属于原型的一部分） | ⚠️ 空 struct，和普通组件一样搬行 | ❌ |
 | 单例 | ✅ `ISingletonComponent`，可作 `[ForEach]` 参数 | ⚠️ `UniqueEntity` | ❌ | ✅ `World.Set<T>` / `Get<T>` |
 | 系统、顺序、分组 | ✅ `[EcsSystem]`、`[UpdateBefore<T>]` / `[UpdateAfter<T>]`、`ISystemGroup`、`UpdateInterval` | ✅ `SystemRoot`、`SystemGroup`、`QuerySystem` | ❌ 核心里没有（Arch.Extended） | ✅ `ISystem<T>`、`SequentialSystem`、`AEntitySetSystem` |
@@ -69,17 +69,18 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 | 编译期分析器 | ✅ EECS002-EECS138，附代码修复 | ❌ | ❌ | ❌ |
 | chunk / span 遍历 | ✅ 批量 `[ForEach]` 方法、`ForEachBatch` | ✅ `Chunks` | ✅ chunk | ✅ 每个系统一个 `ReadOnlySpan<Entity>` |
 | struct 查询 job | ✅ `IForEach`、`IForEachEntity`、`IForEachBatch` | ✅ | ✅ `IForEach`、`InlineQuery` | – |
-| 批量变更 | ✅ `SetAll`、`RemoveAll`、`DisableAll`、`EnableAll` | ✅ `EntityBatch`、`ApplyBatch` | ✅ 按查询加 / 删 | ❌ |
-| 批量创建和销毁 | ✅ `CreateEntities`、`DestroyAll(filter)`、`Instantiate(prefab, span)` | ⚠️ `CreateEntityBatch`；逐个删除 | ⚠️ 按查询销毁 | ❌ |
+| 批量变更 | ✅ `SetAll`、`RemoveAll`、`DisableAll`、`EnableAll` | ✅ `EntityBatch`、`ApplyBatch` | ✅ 按查询加 / 删 / 写 | ❌ |
+| 批量创建和销毁 | ✅ `CreateEntities`、`DestroyAll(filter)`、`Instantiate(prefab, span)` | ⚠️ `CreateEntityBatch`；逐个删除 | ✅ `Create(count, values)`，按查询销毁 | ❌ |
 | 创建前预留一张表 | ✅ `Reserve<T1, …, Tn>(n)` | ✅ store 和 archetype 上的 `EnsureCapacity` | ✅ `EnsureCapacity(signature, n)` | – |
 | 预制体 | ✅ `Prefab`：不属于任何 World 的数据 | ⚠️ store 里的实体，用 `CloneEntity` 复制 | ❌ | ⚠️ 用 `CopyTo(world)` 复制的实体 |
-| 变更追踪（某 tick 之后写过的行） | ✅ `ITracked`、`[Changed<T>]`，每次 `ref` 写入 | ❌ | ❌（事件） | ✅ `NotifyChanged<T>()` 之后的 `WhenChanged<T>()` |
-| 移除检测 | ✅ `[Removed<T>]` | ⚠️ `OnComponentRemoved` 事件 | ⚠️ `SubscribeComponentRemoved` 事件 | ✅ `WhenRemoved<T>()` 集合 |
+| 变更追踪（某 tick 之后写过的行） | ✅ `ITracked`、`[Changed<T>]`，每次 `ref` 写入 | ❌ | ❌ | ✅ `NotifyChanged<T>()` 之后的 `WhenChanged<T>()` |
+| 移除检测 | ✅ `[Removed<T>]` | ⚠️ `OnComponentRemoved` 事件 | ⚠️ 事件，在单独编译的 `Arch-Events` 里 | ✅ `WhenRemoved<T>()` 集合 |
 | 值索引 | ✅ `IIndexed<TKey>`，有序遍历和区间 | ✅ `IIndexedComponent<TKey>`，区间 | ❌ | ✅ `EntityMap`、`EntityMultiMap` |
 | 按值拆表 | ✅ `GroupBy<T>`（`IGroup`） | – | – | – |
 | 带反查的关系 | ✅ 索引的 `EntityId`、多目标 `IRelation` | ✅ `ILinkComponent`、`ILinkRelation` | ❌ 核心里没有 | ❌ |
 | 层级 | ✅ `ChildOf`、`Children`、级联销毁 | ✅ `AddChild`、`ChildEntities` | ❌ | ❌ |
 | 禁用组件并保留值 | ✅ `Disable<T>()` / `Enable<T>()` | ⚠️ 整个实体（`Enabled`） | ❌ | ⚠️ 整个实体，或单个组件（`Disable<T>()`） |
+| 邻居查找 | ✅ [邻居对方法](/zh/docs/guide/performance/pairs)（`[Neighbor]`） | ❌ | ❌ | ❌ |
 | 并行系统 | ✅ 由生成的访问集组成无冲突阶段 | ❌ | ❌ | ✅ `ParallelSystem<T>`（是否独立由你保证） |
 | 并行查询 | ✅ `[ForEach(Parallel = true)]`，分析器检查，块动态领取（`ChunkSize`） | ✅ `QueryJob`、`ParallelJobRunner` | ✅ `InlineParallelQuery`、`JobScheduler` | ✅ `DefaultParallelRunner` |
 | 内存快照 | ✅ `Capture` / `Restore` | ❌ | ❌ | ❌ |
@@ -87,10 +88,10 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 | 把实体搬到另一个 World | ✅ `MoveEntities`、`SaveEntities` / `LoadEntities` | ✅ `CopyEntity` | ❌ | ✅ `CopyTo(world)` |
 | 卸载插件的类型 | ✅ `RemoveTypes(assembly)` | – | – | – |
 | 按系统计时和错误策略 | ✅ `MeasureSystems`、`SystemErrorPolicy.Disable` | ✅ `SystemPerf` | ❌ | – |
-| 事件（添加、移除、创建） | –（状态变化就是数据） | ✅ | ✅ | ✅ |
-| 每个服务器 tick 零分配 | ✅ | ✅ | ❌ | ❌ |
+| 事件（添加、移除、创建） | –（状态变化就是数据） | ✅ | ⚠️ 在单独编译的 `Arch-Events` 里 | ✅ |
+| 每个服务器 tick 零分配 | ✅ | ✅ | ✅ | ❌ |
 | Native AOT | ✅（`IsAotCompatible`） | – | – | – |
-| 目标框架 | net10.0（.NET 10 及更新版本） | netstandard2.1、net6.0-8.0 | netstandard2.1、net6.0、net8.0 | netstandard1.1-2.1 |
+| 目标框架 | net10.0（.NET 10 及更新版本） | netstandard2.1、net6.0-8.0 | netstandard2.1、net6.0、net8.0、net10.0 | netstandard1.1-2.1 |
 | Godot 4（.NET） | ✅ 项目面向 .NET 10 或更新版本 | ✅ | ✅ | ✅ |
 | Unity | ❌ | ✅ | ✅ | ✅ |
 
@@ -98,9 +99,10 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 
 ## 变更怎么生效 [#how-changes-are-made]
 
-最大的区别不在速度，而在系统怎么改动 World。Friflo、Arch 和 DefaultEcs 在查询迭代时禁止（或不保护）结构变更，所以系统要
-把变更记进命令缓冲，之后再回放：在那之前实体还是旧的组件，效果的先后取决于缓冲何时刷新。EasyEcs 的每个变更都当场生效，
-遍历同一张表的途中也一样，并且每个实体仍然最多访问一次：
+最大的区别不在速度，而在系统怎么改动 World。Friflo 和 DefaultEcs 在查询迭代时禁止（或不保护）结构变更，所以系统要
+把变更记进命令缓冲，之后再回放：在那之前实体还是旧的组件，效果的先后取决于缓冲何时刷新。Arch 的普通查询也一样；3.2 起
+另有一个单独的结构查询，变更当场生效。EasyEcs 在每个 `[ForEach]` 方法里都当场生效，遍历同一张表的途中也一样，并且每个
+实体仍然最多访问一次：
 
 ```csharp title="DeathSystem.cs"
 [EcsSystem]
@@ -114,7 +116,8 @@ public ref struct DeathSystem
 }
 ```
 
-移植代码都按各库的模型来写（Friflo 和 Arch 在每个记录变更的系统之后回放命令缓冲），所以被测的 World 行为相同。EasyEcs
+服务器 tick 的移植代码都按各库的模型来写（Friflo 在每个记录变更的系统之后回放命令缓冲；Arch 的移植用结构查询运行这些系统，变更当场生效），
+所以被测的 World 行为相同。EasyEcs
 怎样让即时变更变得便宜，见 [EasyEcs 为什么快](/zh/docs/why-fast#structural-changes)。
 
 ## 同一个服务器 tick [#the-same-server-tick]
@@ -141,9 +144,9 @@ public ref struct DeathSystem
 
 这个 tick 上 EasyEcs 和 Friflo 很接近（100,000 个实体时 Friflo 的耗时是 EasyEcs 的 <BenchValue k="peers.friflo.ratio" />，
 10,000 个时是 <BenchValue k="peers.friflo10k.ratio" />；不同轮次之间互有领先），两者每个 tick 都不分配。Arch 和 DefaultEcs 的耗时分别是
-<BenchValue k="peers.arch.ratio" /> 和 <BenchValue k="peers.defaultecs.ratio" />，每个 tick 都有分配
-（<BenchValue k="peers.arch.alloc" /> 和 <BenchValue k="peers.defaultecs.alloc" />），主要来自命令缓冲和实体集合。EasyEcs
-在添加、移除、销毁的系统里占优（存在位，没有命令缓冲），在把实体传给 job 的系统里也占优。
+<BenchValue k="peers.arch.ratio" /> 和 <BenchValue k="peers.defaultecs.ratio" />；每个 tick Arch 分配
+<BenchValue k="peers.arch.alloc" />，DefaultEcs 分配 <BenchValue k="peers.defaultecs.alloc" />。EasyEcs 在添加、移除、销毁的系统里占优
+（存在位，没有命令缓冲），在把实体传给 job 的系统里也占优。
 
 ## 单项操作 [#operations]
 
@@ -156,7 +159,7 @@ public ref struct DeathSystem
   它搬到另一个原型再搬回来。
 - **Instantiate** 生成 5,000 个六组件的 NPC：EasyEcs 一次把 `Prefab` 的行复制到连续的行里，Friflo 逐个克隆 store 里的
   实体（`CloneEntity`）。
-- **Entity**：逐实体 job 拿到的句柄由行里 8 字节的 `EntityId` 构造；Friflo 的 `ForEachEntity` 每个实体调一次委托。
+- **Entity**：逐实体方法拿到一个由该行 8 字节 `EntityId` 构造的句柄；Friflo 的循环用 `EntityAt` 从 chunk 里构造句柄。
 - **打平**：两组件、三组件遍历（`Iterate2`、`Iterate3`）和批量实体访问（`EntityBatch`）不分上下。两个库在这里都是走
   紧凑数组，循环受内存带宽限制，与库无关。
 
@@ -187,7 +190,8 @@ public ref struct DeathSystem
 
 `RemovalComparison`：100,000 个带 buff 的实体；每个 tick 有 10 个或 1,000 个 buff 到期，上一个 tick 到期的那些再加回来，
 然后自上个 tick 以来失去 buff 的实体各访问一次。EasyEcs 用 `[Removed<T>]`，DefaultEcs 用每个 tick 后 Complete 的
-`WhenRemoved<T>()` 集合，Friflo 用收集 id 的 `OnComponentRemoved` 事件，Arch 在每次移除旁边加一个 `Lost` 标签。setup
+`WhenRemoved<T>()` 集合，Friflo 用收集 id 的 `OnComponentRemoved` 事件，Arch 在每次移除旁边加一个 `Lost` 标签（它的事件在单独编译的
+`Arch-Events` 里）。setup
 校验每次移除恰好发送一次。
 
 <Tabs items={['移除 10 个', '移除 1,000 个']}>
@@ -277,7 +281,8 @@ EasyEcs 用 `Asleep` 标签（一个存在位）或 `Disable<Vigor>()`，后者�
 
 `StructuralChangeComparison`：100,000 个单位；10 个或 1,000 个血量清零，然后一遍遍历活着的单位，把血量为零的标记为倒下
 （加一个标签），第二遍再把他们复活（删掉标签）。EasyEcs 的两个方法是[向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)：先标记行，每一遍结束时批量加删标签；
-其他库记进各自的命令缓冲，每一遍之后回放。
+Arch 按它文档给的两种写法都测：结构查询（变更当场生效），和每一遍之后回放的命令缓冲。Friflo 和 DefaultEcs 记进各自的
+命令缓冲。
 
 <Tabs items={['击杀 10 个', '击杀 1,000 个']}>
 <Tab value="击杀 10 个">
@@ -292,8 +297,28 @@ EasyEcs 用 `Asleep` 标签（一个存在位）或 `Disable<Vigor>()`，后者�
 </Tab>
 </Tabs>
 
-Friflo 的命令缓冲和直接修改相差不大：大部分开销在遍历本身。Arch 的缓冲在记录和回放时都会分配。这次运行里，DefaultEcs
+Friflo 的命令缓冲和直接修改相差不大：大部分开销在遍历本身。这次运行里，DefaultEcs
 在 1,000 那一行的误差和均值一样大。
+
+## 带条件的运算和汇总 [#conditional-arithmetic]
+
+`ConditionalComparison`：100,000 个单位；每个 tick 有三分之一在燃烧（扣血，最低到零）并被计数，其余回血（最高到上限）。
+燃烧的三分之一逐 tick 轮换，并且在各行间分布不均，所以逐实体的分支很难预测。EasyEcs 是一个只写一个单位的普通
+`[ForEach]` 方法，计数放在 `ref Reduce<T>` 里；生成器为它写出[向量循环](/zh/docs/guide/performance/vector-loops)，分支
+变成掩码（`SimdMode.Require`，丢了向量循环就编译失败）。Friflo 和 Arch 在各自的 chunk 上写循环，DefaultEcs 用实体集合和组件池
+的 span，都是一次一个单位。在这三个库里写向量循环要手工完成：条件要一个掩码，每个上下限要一次混合；移植版没有写。
+
+<BenchChart bench="ConditionalComparison" title="让 100,000 个单位燃烧或回血，并统计燃烧数" />
+
+## 邻居查找 [#neighbors]
+
+`NeighborComparison`：10,000 个代理在一个正方形里漂移，每个累加一份推力，把自己从半径内的每个代理（大约 8 个）推开；每次
+操作移动所有代理并算出全部推力。EasyEcs 写成一个代理对一个邻居的[邻居对方法](/zh/docs/guide/performance/pairs)：生成器让行
+按位置保持有序，查找和向量循环都由它写出。另外三个库的核心包里没有邻居查找，所以三者共用一个用纯 C# 为这项测试写的均匀网格
+（按格子排序进复用的数组，再看每个代理周围 3×3 个格子），通过各库的查询填入和写回。三者的行只在这趟拷贝上不同。setup 把每个
+代理的邻居数和两两全比较的结果精确核对，推力在浮点舍入范围内核对。
+
+<BenchChart bench="NeighborComparison" title="移动 10,000 个代理并推开邻居" />
 
 ## 批量变更和生成 [#bulk]
 
@@ -304,7 +329,7 @@ Friflo 的命令缓冲和直接修改相差不大：大部分开销在遍历本�
 <BenchChart bench="BulkChangeComparison" title="眩晕 100,000 个战斗单位，再解除" />
 
 `BulkSpawnComparison`：在 100,000 个战斗单位旁边生成 10,000 发子弹，再全部清掉。EasyEcs 用 `CreateEntities`（一张表，
-行一次放好）和 `DestroyAll<Fuse>()`；Friflo 和 DefaultEcs 逐个创建、逐个删除；Arch 在 `EnsureCapacity` 之后逐个
+行一次放好）和 `DestroyAll<Fuse>()`；Friflo 和 DefaultEcs 逐个创建、逐个删除；Arch 用 `Create(count, values)`
 创建，按查询销毁。
 
 <BenchChart bench="BulkSpawnComparison" title="生成 10,000 发子弹，再全部清掉" />
@@ -313,8 +338,8 @@ Friflo 的命令缓冲和直接修改相差不大：大部分开销在遍历本�
 
 `ColdCreateComparison`：在从没装过实体的 World 里创建 10 万个带一个、两个或三个组件的实体，每次调用都换一个新 World。三种
 写法：逐个创建（`PerEntity`）；先预留空间再逐个创建（`PerEntity_Reserved`：EasyEcs 用 `Reserve<T1, …, Tn>(n)`，
-Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调；DefaultEcs 没有表可预留）；一次 `CreateEntities`
-调用（`Bulk`，只有 EasyEcs）。上面的逐项对比按三个组件算：预留对预留，批量创建对其他库最快的写法，逐个对逐个。
+Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调；DefaultEcs 没有表可预留）；一次调用
+（`Bulk`：EasyEcs 的 `CreateEntities`、Arch 的 `Create(count, values)`；另外两个库没有带初值的批量创建）。上面的逐项对比按三个组件算：预留对预留，批量创建对其他库最快的写法，逐个对逐个。
 
 <Tabs items={['1 个组件', '2 个组件', '3 个组件']}>
 <Tab value="1 个组件">
@@ -322,7 +347,7 @@ Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调�
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=1"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="在新 World 里创建 100,000 个单组件实体"
 />
 
@@ -332,7 +357,7 @@ Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调�
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=2"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="在新 World 里创建 100,000 个双组件实体"
 />
 
@@ -342,7 +367,7 @@ Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调�
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=3"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="在新 World 里创建 100,000 个三组件实体"
 />
 
@@ -358,7 +383,7 @@ EasyEcs 表和实体存储按倍数扩容，每一步复制一遍。预留之后
 
 `ParallelQueryComparison`：100,000 个代理在所有核心上转向 16 个路点中最近的一个。EasyEcs 用
 `[ForEach(Parallel = true)]`，Friflo 用配 `ParallelJobRunner` 的 `QueryJob`，Arch 用 job 调度器上的 `InlineParallelQuery`，
-DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
+DefaultEcs 用配 `DefaultParallelRunner` 的 `AComponentSystem`。
 
 <BenchChart bench="ParallelQueryComparison" title="用所有核心驱动 100,000 个代理" />
 
@@ -392,10 +417,11 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
 | 它们的功能 | 出自 | EasyEcs |
 | --- | --- | --- |
 | 查询期间变更用的命令缓冲 | Friflo、Arch、DefaultEcs | 不需要：变更当场生效，遍历途中也一样 |
+| 结构查询（遍历中改结构，单独的调用） | Arch | 每个 `[ForEach]` 方法和查询调用都支持 |
 | 线程安全的命令缓冲 | Friflo | 自己持有的队列，由 World 线程上的系统消费（[多线程与并行](/zh/docs/guide/performance/threading)） |
-| 组件添加 / 移除 / 设置事件 | Friflo、Arch、DefaultEcs | 状态变化就是数据：下一个系统去查询的组件 |
+| 组件添加 / 移除 / 设置事件 | Friflo、DefaultEcs、Arch-Events | 状态变化就是数据：下一个系统去查询的组件 |
 | `WhenChanged` 集合和 `NotifyChanged` | DefaultEcs | `[Changed<T>]`、`QueryFilter.Changed<T>(since)`：`ref` 写入就是变更 |
-| `WhenRemoved` 集合、移除事件 | DefaultEcs、Friflo、Arch | `[Removed<T>]`、`QueryFilter.Removed<T>(since)` |
+| `WhenRemoved` 集合、移除事件 | DefaultEcs、Friflo、Arch-Events | `[Removed<T>]`、`QueryFilter.Removed<T>(since)` |
 | 预制体实体、克隆 | Friflo、DefaultEcs | `Prefab` 和 `world.Instantiate`；活着的实体用 `entity.Clone()` |
 | 标签 | Friflo | 空组件；移除时只翻一个位 |
 | 唯一实体、World 组件 | Friflo、DefaultEcs | 单例，作为 `[ForEach]` 参数或 `SingletonRef<T>` |

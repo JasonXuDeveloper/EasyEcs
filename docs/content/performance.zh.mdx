@@ -80,7 +80,7 @@ World。分三种写法：
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=1"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="在新 World 里创建 100,000 个单组件实体"
   subtitle="不预留、预留后逐个创建、一次调用批量创建。越短越快。"
 />
@@ -91,7 +91,7 @@ World。分三种写法：
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=2"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="在新 World 里创建 100,000 个双组件实体"
   subtitle="不预留、预留后逐个创建、一次调用批量创建。越短越快。"
 />
@@ -102,7 +102,7 @@ World。分三种写法：
 <BenchChart
   bench="ColdCreateComparison"
   params="Components=3"
-  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk"
+  methods="EasyEcs_PerEntity,Friflo_PerEntity,Arch_PerEntity,DefaultEcs_PerEntity,EasyEcs_PerEntity_Reserved,Friflo_PerEntity_Reserved,Arch_PerEntity_Reserved,EasyEcs_Bulk,Arch_Bulk"
   title="在新 World 里创建 100,000 个三组件实体"
   subtitle="不预留、预留后逐个创建、一次调用批量创建。越短越快。"
 />
@@ -111,8 +111,8 @@ World。分三种写法：
 </Tabs>
 
 **预留空间或者批量创建，EasyEcs 是四个库里最快的。** 三个组件时，预留后的循环要 <BenchValue k="cold.reserved" />，一次
-`CreateEntities` 调用要 <BenchValue k="cold.bulk" />；次快的 Arch 预留后要 <BenchValue k="cold.reserved.arch" />，是
-EasyEcs 的 <BenchValue k="cold.reserved.arch.ratio" />。
+`CreateEntities` 调用要 <BenchValue k="cold.bulk" />；Arch 预留后的循环要 <BenchValue k="cold.reserved.arch" />，是
+EasyEcs 的 <BenchValue k="cold.reserved.arch.ratio" />。Arch 也能一次调用创建一批实体（`Create(count, …)`，见图）。
 
 **不预留、逐个创建，Arch 更快。** EasyEcs 要 <BenchValue k="cold.perEntity" />，Arch 要
 <BenchValue k="cold.perEntity.arch" />，EasyEcs 的耗时是它的 <BenchValue k="cold.perEntity.overArch" />。不预留时，新表按倍数
