@@ -6,7 +6,7 @@ icon: GitCompare
 ---
 
 [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) 是和 EasyEcs 最接近的同类：都是原型（archetype）ECS，
-每个服务器 tick 都不分配，都有标签、索引组件、关系和层级，主 tick 上的成绩也很接近。区别在模型。Friflo 遍历缓存查询的
+每个服务器 tick 都不分配，都有标签、索引组件、关系和层级，主 tick 上 Friflo 是另外三个库里最接近的。区别在模型。Friflo 遍历缓存查询的
 chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成 struct job，变更当场生效，组件被移除后用存在位保留原行，
 变更和移除都作为数据追踪，而不是事件。
 
@@ -69,8 +69,8 @@ chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成
 
 ## 同一个任务的两种写法 [#same-task]
 
-取主 tick 里的死亡检查：血量见底的单位打上 `Dead` 标签并计数。Friflo 的查询迭代时不能加标签，所以移植版先记下来，
-系统跑完再回放缓冲（`FrifloSimulation.cs`）。
+取主 tick 里的死亡检查：血量见底的单位打上 `Dead` 标签并计数。Friflo 的查询迭代时不能加标签，所以移植版先记下 id，
+循环结束后立刻给这些实体加标签（`FrifloSimulation.cs`；在这里比命令缓冲快）。
 
 <Tabs items={['EasyEcs', 'Friflo.Engine.ECS']}>
 <Tab value="EasyEcs">
@@ -114,8 +114,7 @@ world.Update();
 
 ```csharp title="FrifloDeath.cs" doccheck=skip
 var alive = store.Query<Hp>().WithoutAnyTags(Tags.Get<Dead>());
-var buffer = store.GetCommandBuffer();
-buffer.ReuseBuffer = true;
+var dead = new List<int>();                           // 跨 tick 复用
 
 foreach (var (hps, entities) in alive.Chunks)
 {
@@ -123,13 +122,13 @@ foreach (var (hps, entities) in alive.Chunks)
     for (int i = 0; i < hp.Length; i++)
     {
         if (hp[i].Value > 0) continue;
-        buffer.AddTag<Dead>(entities.Ids[i]);         // 先记下
+        dead.Add(entities.Ids[i]);                    // 先记下
         counters.Deaths++;
         if (entities.EntityAt(i).HasComponent<Npc>()) counters.NpcKills++;
     }
 }
 
-buffer.Playback();                                    // 在这里才生效
+foreach (int id in dead) store.GetEntityById(id).AddTag<Dead>();  // 在这里才生效
 ```
 
 </Tab>
@@ -159,12 +158,11 @@ buffer.Playback();                                    // 在这里才生效
 </Tabs>
 
 100,000 个实体时，Friflo 的耗时是 EasyEcs 的 <BenchValue k="peers.friflo.ratio" />，10,000 个时是
-<BenchValue k="peers.friflo10k.ratio" />。同一台机器上，两者在不同的运行里互有领先，所以按“打平”来看；各自在哪里占优，
-看逐项操作的拆分：
+<BenchValue k="peers.friflo10k.ratio" />。各自在哪里占优，看逐项操作的拆分：
 
-<BenchChart bench="OperationBenchmark" title="主 tick World 里的单项操作，100,000 个实体" />
+<BenchChart bench="OperationBenchmark" methods="EasyEcs_Iterate1,Friflo_Iterate1,EasyEcs_Iterate2,Friflo_Iterate2,EasyEcs_Iterate2Simd,Friflo_Iterate2Simd,EasyEcs_Iterate3,Friflo_Iterate3,EasyEcs_With,Friflo_With,EasyEcs_Entity,Friflo_Entity,EasyEcs_EntityBatch,Friflo_EntityBatch,EasyEcs_Singleton,Friflo_Singleton,EasyEcs_Toggle,Friflo_Toggle,EasyEcs_CreateDestroy,Friflo_CreateDestroy,EasyEcs_Instantiate,Friflo_Instantiate" title="主 tick World 里的单项操作，100,000 个实体" />
 
-切换状态和从预制体生成是 EasyEcs 领先的地方（存在位；每个实例只复制一次行）；普通的两三个组件遍历和批量访问实体则打平。
+切换状态和从预制体生成在设计上就不同（存在位；每个实例只复制一次行）。
 
 两个库都有的功能：
 

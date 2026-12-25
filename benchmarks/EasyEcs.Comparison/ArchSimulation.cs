@@ -1,13 +1,13 @@
-using Arch.Buffer;
 using Arch.Core;
 using Rng = EasyEcs.Benchmark.Scenario.Rng;
 
 namespace EcsComparison.ArchPort;
 
-// Arch: struct jobs run by World.InlineQuery / InlineEntityQuery (Arch's inlined, delegate-free query path).
-// Arch does not allow structural changes while a query iterates, so they go into a CommandBuffer that is played back
-// right after the system that recorded them; later systems therefore see them, as in EasyEcs. Arch's CommandBuffer
-// allocates during record/playback (pooled lists and sparse sets that are cleared and regrown); that cost is Arch's own.
+// Arch: Move runs over the query's chunk spans (GetChunkIterator), faster here than InlineQuery (Arch's inlined,
+// delegate-free query path); UpdateCell stays on InlineQuery, where the two came out level. The systems that add,
+// remove, create or destroy run by InlineStructuralEntityQuery, Arch's structural query (3.2): changes apply at once,
+// as in EasyEcs, and an entity moved during the pass is not visited again. Arch's docs give it or a CommandBuffer for
+// this; the structural query was the faster of the two on this tick.
 
 public struct Position { public float X, Y; }
 public struct Velocity { public float X, Y; }
@@ -35,20 +35,7 @@ public sealed class ArchSimulation : ISimulation
     private static readonly QueryDescription DeadPlayers = new QueryDescription().WithAll<Dead, Player, Health>();
     private static readonly QueryDescription Shooters = new QueryDescription().WithAll<Player, Position, Velocity>().WithNone<Dead>();
 
-    private static readonly ComponentType[] NpcTypes =
-    [
-        Component<Position>.ComponentType, Component<Velocity>.ComponentType, Component<Health>.ComponentType,
-        Component<Attack>.ComponentType, Component<AoiCell>.ComponentType, Component<Npc>.ComponentType,
-    ];
-
-    private static readonly ComponentType[] ProjectileTypes =
-    [
-        Component<Position>.ComponentType, Component<Velocity>.ComponentType, Component<Lifetime>.ComponentType,
-        Component<Projectile>.ComponentType,
-    ];
-
     private readonly World _world = World.Create();
-    private readonly CommandBuffer _buffer = new();
     private readonly Counters _c = new();
 
     public ArchSimulation(int entities)
@@ -73,41 +60,52 @@ public sealed class ArchSimulation : ISimulation
 
     public void Tick()
     {
-        var move = new Move();
-        _world.InlineQuery<Move, Position, Velocity>(in Moving, ref move);
+        Move();
 
         var aoi = new UpdateCell { C = _c };
         _world.InlineQuery<UpdateCell, Position, AoiCell>(in Cells, ref aoi);
 
-        var fight = new Fight { C = _c, W = _world, B = _buffer };
-        _world.InlineEntityQuery<Fight, Attack, Health>(in Fighters, ref fight);
-        _buffer.Playback(_world);
+        var fight = new Fight { C = _c, W = _world };
+        _world.InlineStructuralEntityQuery<Fight, Attack, Health>(in Fighters, ref fight);
 
-        var burn = new Burn { B = _buffer };
-        _world.InlineEntityQuery<Burn, Burning, Health>(in Burns, ref burn);
-        var recover = new Recover { B = _buffer };
-        _world.InlineEntityQuery<Recover, Stunned>(in Stuns, ref recover);
-        _buffer.Playback(_world);
+        var burn = new Burn { W = _world };
+        _world.InlineStructuralEntityQuery<Burn, Burning, Health>(in Burns, ref burn);
+        var recover = new Recover { W = _world };
+        _world.InlineStructuralEntityQuery<Recover, Stunned>(in Stuns, ref recover);
 
-        var death = new CheckDeath { C = _c, W = _world, B = _buffer };
-        _world.InlineEntityQuery<CheckDeath, Health>(in Alive, ref death);
-        _buffer.Playback(_world);
+        var death = new CheckDeath { C = _c, W = _world };
+        _world.InlineStructuralEntityQuery<CheckDeath, Health>(in Alive, ref death);
 
-        var expire = new Expire { B = _buffer };
-        _world.InlineEntityQuery<Expire, Lifetime>(in Expiring, ref expire);
-        _buffer.Playback(_world);
+        var expire = new Expire { W = _world };
+        _world.InlineStructuralEntityQuery<Expire, Lifetime>(in Expiring, ref expire);
 
-        var despawn = new Despawn { B = _buffer };
-        _world.InlineEntityQuery<Despawn, Npc>(in DeadNpcs, ref despawn);
-        var respawn = new Respawn { B = _buffer };
-        _world.InlineEntityQuery<Respawn, Health>(in DeadPlayers, ref respawn);
-        _buffer.Playback(_world);
+        var despawn = new Despawn { W = _world };
+        _world.InlineStructuralEntityQuery<Despawn, Npc>(in DeadNpcs, ref despawn);
+        var respawn = new Respawn { W = _world };
+        _world.InlineStructuralEntityQuery<Respawn, Health>(in DeadPlayers, ref respawn);
 
-        var shoot = new Shoot { C = _c, B = _buffer };
-        _world.InlineEntityQuery<Shoot, Position, Velocity>(in Shooters, ref shoot);
-        _buffer.Playback(_world);
+        var shoot = new Shoot { C = _c, W = _world };
+        _world.InlineStructuralEntityQuery<Shoot, Position, Velocity>(in Shooters, ref shoot);
 
         _c.Tick++;
+    }
+
+    private void Move()
+    {
+        foreach (ref var chunk in _world.Query(in Moving).GetChunkIterator())
+        {
+            var ps = chunk.GetSpan<Position>()[..chunk.Count];
+            var vs = chunk.GetSpan<Velocity>()[..chunk.Count];
+            for (int i = 0; i < ps.Length; i++)
+            {
+                ref var p = ref ps[i];
+                ref var v = ref vs[i];
+                p.X += v.X;
+                p.Y += v.Y;
+                if (p.X < 0 || p.X > Rules.MapSize) v.X = -v.X;
+                if (p.Y < 0 || p.Y > Rules.MapSize) v.Y = -v.Y;
+            }
+        }
     }
 
     public Counters Snapshot()
@@ -118,19 +116,7 @@ public sealed class ArchSimulation : ISimulation
 
     public void Dispose()
     {
-        _buffer.Dispose();
         World.Destroy(_world);
-    }
-
-    private struct Move : IForEach<Position, Velocity>
-    {
-        public void Update(ref Position p, ref Velocity v)
-        {
-            p.X += v.X;
-            p.Y += v.Y;
-            if (p.X < 0 || p.X > Rules.MapSize) v.X = -v.X;
-            if (p.Y < 0 || p.Y > Rules.MapSize) v.Y = -v.Y;
-        }
     }
 
     private struct UpdateCell : IForEach<Position, AoiCell>
@@ -150,7 +136,6 @@ public sealed class ArchSimulation : ISimulation
     {
         public Counters C;
         public World W;
-        public CommandBuffer B;
 
         public void Update(Entity e, ref Attack attack, ref Health health)
         {
@@ -160,30 +145,30 @@ public sealed class ArchSimulation : ISimulation
             health.Value -= attack.Damage;
 
             if (Rng.Chance(C.Tick, e.Id, Rules.BurnSalt, Rules.BurnPermille) && !W.Has<Burning>(e))
-                B.Add(e, new Burning { Ticks = Rules.BurnTicks, DamagePerTick = Rules.BurnDamage });
+                W.Add(e, new Burning { Ticks = Rules.BurnTicks, DamagePerTick = Rules.BurnDamage });
             else if (Rng.Chance(C.Tick, e.Id, Rules.StunSalt, Rules.StunPermille) && !W.Has<Stunned>(e))
-                B.Add(e, new Stunned { Ticks = Rules.StunTicks });
+                W.Add(e, new Stunned { Ticks = Rules.StunTicks });
         }
     }
 
     private struct Burn : IForEachWithEntity<Burning, Health>
     {
-        public CommandBuffer B;
+        public World W;
 
         public void Update(Entity e, ref Burning burning, ref Health health)
         {
             health.Value -= burning.DamagePerTick;
-            if (--burning.Ticks <= 0) B.Remove<Burning>(e);
+            if (--burning.Ticks <= 0) W.Remove<Burning>(e);
         }
     }
 
     private struct Recover : IForEachWithEntity<Stunned>
     {
-        public CommandBuffer B;
+        public World W;
 
         public void Update(Entity e, ref Stunned stunned)
         {
-            if (--stunned.Ticks <= 0) B.Remove<Stunned>(e);
+            if (--stunned.Ticks <= 0) W.Remove<Stunned>(e);
         }
     }
 
@@ -191,71 +176,64 @@ public sealed class ArchSimulation : ISimulation
     {
         public Counters C;
         public World W;
-        public CommandBuffer B;
 
         public void Update(Entity e, ref Health health)
         {
             if (health.Value > 0) return;
-            B.Add(e, new Dead());
             C.Deaths++;
             if (W.Has<Npc>(e)) C.NpcKills++;
+            W.Add(e, new Dead()); // last: the refs are not valid after the move
         }
     }
 
     private struct Expire : IForEachWithEntity<Lifetime>
     {
-        public CommandBuffer B;
+        public World W;
 
         public void Update(Entity e, ref Lifetime lifetime)
         {
-            if (--lifetime.Ticks <= 0) B.Destroy(e);
+            if (--lifetime.Ticks <= 0) W.Destroy(e);
         }
     }
 
     private struct Despawn : IForEachWithEntity<Npc>
     {
-        public CommandBuffer B;
+        public World W;
 
         public void Update(Entity e, ref Npc _)
         {
-            B.Destroy(e);
             int seed = Rules.RespawnSeed(e.Id);
             var r = Rules.Roll(seed);
-            var npc = B.Create(NpcTypes);
-            B.Set(npc, new Position { X = r.X, Y = r.Y });
-            B.Set(npc, new Velocity { X = r.VX, Y = r.VY });
-            B.Set(npc, new Health { Value = r.Health, Max = r.Health });
-            B.Set(npc, new Attack { Damage = r.Damage, Cooldown = r.Cooldown, Interval = r.Interval });
-            B.Set(npc, new AoiCell { Cell = -1 });
-            B.Set(npc, new Npc { TemplateId = seed % Rules.NpcTemplates });
+            W.Destroy(e);
+            W.Create(new Position { X = r.X, Y = r.Y }, new Velocity { X = r.VX, Y = r.VY },
+                new Health { Value = r.Health, Max = r.Health },
+                new Attack { Damage = r.Damage, Cooldown = r.Cooldown, Interval = r.Interval },
+                new AoiCell { Cell = -1 }, new Npc { TemplateId = seed % Rules.NpcTemplates });
         }
     }
 
     private struct Respawn : IForEachWithEntity<Health>
     {
-        public CommandBuffer B;
+        public World W;
 
         public void Update(Entity e, ref Health health)
         {
             health.Value = health.Max;
-            B.Remove<Dead>(e);
+            W.Remove<Dead>(e);
         }
     }
 
     private struct Shoot : IForEachWithEntity<Position, Velocity>
     {
         public Counters C;
-        public CommandBuffer B;
+        public World W;
 
         public void Update(Entity e, ref Position p, ref Velocity v)
         {
             if (!Rng.Chance(C.Tick, e.Id, Rules.ShootSalt, Rules.ShootPermille)) return;
             C.Spawns++;
-            var projectile = B.Create(ProjectileTypes);
-            B.Set(projectile, p);
-            B.Set(projectile, new Velocity { X = v.X * Rules.ProjectileSpeed, Y = v.Y * Rules.ProjectileSpeed });
-            B.Set(projectile, new Lifetime { Ticks = Rules.ProjectileTicks });
-            B.Set(projectile, new Projectile { OwnerId = e.Id });
+            W.Create(p, new Velocity { X = v.X * Rules.ProjectileSpeed, Y = v.Y * Rules.ProjectileSpeed },
+                new Lifetime { Ticks = Rules.ProjectileTicks }, new Projectile { OwnerId = e.Id });
         }
     }
 }
