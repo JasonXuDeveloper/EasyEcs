@@ -34,6 +34,10 @@ function value(key: string) {
   return number.text;
 }
 
+/** "1.48 ms" that does not break inside a table cell */
+const keep = (value: string) => value.replace(' ', '\u00a0');
+const time = (ns: number) => keep(formatTime(ns));
+
 /** "a, b and c" */
 const list = (items: string[]) =>
   items.length > 1
@@ -58,7 +62,7 @@ function intro() {
 
 function tick() {
   const row = (name: string, entities: string, key: string, alloc: string) =>
-    `| ${name} | ${entities} | ${value(key)} | ${value(alloc)} |`;
+    `| ${name} | ${entities} | ${keep(value(key))} | ${keep(value(alloc))} |`;
   return [
     sourceLine(false),
     '',
@@ -87,9 +91,9 @@ function tick() {
 /** "Friflo.Engine.ECS 380 μs", with what it allocated when `allocated` asks */
 function other(r: FeatureResult, allocated = false) {
   const bytes = r.versus.row.allocatedBytes ?? 0;
-  return `${libraryName(r.versus.library)} ${formatTime(r.versus.row.meanNs)}${
+  return `${libraryName(r.versus.library)} ${time(r.versus.row.meanNs)}${
     allocated && bytes >= 1024 * 1024
-      ? `, ${formatBytes(bytes)} allocated`
+      ? `, ${keep(formatBytes(bytes))} allocated`
       : ''
   }`;
 }
@@ -106,7 +110,7 @@ function table(results: FeatureResult[]) {
     '|---|---:|---|---:|',
     ...results.map(
       (r) =>
-        `| ${link(r)} | ${formatTime(r.ours.meanNs)} | ${other(r, true)} | ${r.tier === 'lead' ? `**${times(r)}**` : times(r)} |`,
+        `| ${link(r)} | ${time(r.ours.meanNs)} | ${other(r, true)} | ${r.tier === 'lead' ? `**${times(r)}**` : times(r)} |`,
     ),
   ];
 }
@@ -154,7 +158,7 @@ function comparisonTables() {
       '|---|---:|---|---:|---|',
       ...behind.map(
         (r) =>
-          `| ${link(r)} | ${formatTime(r.ours.meanNs)} | ${other(r)} | ${times(r)} | ${r.why?.en ?? '—'} |`,
+          `| ${link(r)} | ${time(r.ours.meanNs)} | ${other(r)} | ${times(r)} | ${r.why?.en ?? '—'} |`,
       ),
     );
   }
@@ -191,7 +195,5 @@ if (process.argv.includes('--check')) {
   console.log('README.md matches src/data/bench.json');
 } else {
   writeFileSync(readme, after);
-  console.log(
-    after === before ? 'README.md unchanged' : 'README.md rewritten',
-  );
+  console.log(after === before ? 'README.md unchanged' : 'README.md rewritten');
 }
