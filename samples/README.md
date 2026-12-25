@@ -5,7 +5,7 @@ project is built by `dotnet build samples/Godot` and run by Godot) and reads
 top-down: `Components.cs` (the data), then the systems (one job each), then a short `Program.cs` (`Main.cs` in Godot) that creates the
 world, adds singletons and systems, runs and prints. Code that a real program needs but that is not the ECS lesson
 (a mailbox between threads, fake clients, checks, printing) is in a file or folder of its own (`Host/`,
-`Support.cs`) that says so.
+`Support.cs`) that says so. In Interop the program is a host in another language (`hosts/`).
 
 The samples reference `src/EasyEcs.Core` and the generator directly, so they always build against this repository.
 In your own project one line does the same, since the package carries the generator and the analyzer:
@@ -25,6 +25,7 @@ Read them in this order, from the simplest to the largest; "Builds on" names wha
 | 6 | [Actors](Actors) | actors: one type per kind as key component, index and system group (`ISystemGroupWith`), messages as `[EntityMethod]` methods, records loaded with `markWritten: false`, saving only what changed | 2, 3 | `dotnet run --project samples/Actors` |
 | 7 | [Godot](Godot) | a Godot 4 .NET project: the scene's root node owns the world, steps it per physics tick and draws the entities with one multimesh | 1 | open it in the Godot editor, or `godot --headless --path samples/Godot -- --ticks 120` |
 | 8 | [VoxelServer](VoxelServer) | a Minecraft-style server: chunks as entities saved and loaded around the players, areas of interest, water and the players' scent as SIMD grid steps, zombies by night, the map as two worlds with ghosts at the border | 2, 3, 4, 5 | `dotnet run -c Release --project samples/VoxelServer` |
+| 9 | [Interop](Interop) | a world published with Native AOT as a C shared library: exports, batches and runs of rows, a system written in the host, hosts in C, Rust, Go and Node | 1 | `samples/Interop/run.sh c` (or `rust`, `go`, `node`) |
 
 Each sample's README lists its files in reading order and the output to expect; the
 [Samples](https://ecs.xgamedev.net/en/docs/samples) section of the docs site walks through each one with its code
