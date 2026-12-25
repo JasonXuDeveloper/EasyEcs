@@ -177,7 +177,7 @@ scripts/                 chromium.ts (a headless Chromium for mermaid), git-hist
   on WebAssembly is a preview in .NET 11, interpreter only), so Mono AOT is the fastest .NET runtime there.
 - The page draws with WebGL 2 (`src/components/demo/renderer.ts`): one `bufferSubData` of the frame array per frame,
   additive soft points into a half-float light buffer that fades instead of clearing (the trails), tone-mapped over
-  the theme's card color. The host alternates the `Batched` and `PerEntity` motion groups each step and times both,
+  the theme's card color. The host alternates the `Vectorized` and `PerEntity` motion groups each step and times both,
   so the page shows their live cost side by side.
 - `/demo/*` bypasses the Pages Function (`public/_routes.json`, `functions/[[path]].ts`); `public/_headers` serves
   `.wasm` as `application/wasm` and caches the fingerprinted files forever (`dotnet.js`, the entry, is revalidated).
