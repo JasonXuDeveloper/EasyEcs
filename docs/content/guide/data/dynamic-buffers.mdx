@@ -264,6 +264,12 @@ A loop qualifies when:
 - a span that is written is not also read at another index. A stencil (each element computed from its neighbors)
   reads one buffer and writes a second one.
 
+The index may also be read as a value (`cells[i] = i * 0.5f`), and a neighbor may be up to 64 elements away. The same
+goes for the loops of a [batch method](/en/docs/guide/basics/systems#batch-methods) and of a
+[lambda pass](/en/docs/guide/basics/queries#lambda-passes), and private static helpers of the method's type that the
+loop calls are inlined into it. Before a loop over two spans, or one that reads `src[i + 1]`, make each span long enough
+for every index it reaches: where one is too short, the loop as you wrote it runs, and throws where it would.
+
 A loop that does not qualify runs element by element and is reported with its reason
 ([EECS055](/en/docs/guide/help/analyzer#eecs055), Info).
 
