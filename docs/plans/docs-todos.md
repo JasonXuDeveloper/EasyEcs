@@ -177,7 +177,7 @@ Decisions and records the reports found missing:
       outside a pass keeps the prefix (the collected form of a `[ForEach]` method; chosen by the owner 2026-10-30), and
       the names the owner kept on 2026-11-07 against the naming sweep: the entry-point class `{Owner}ForEach` (not
       `{Owner}Passes`) and `CopyEntities<TTag>` (not `CopyEntitiesWith`), each with its reason.
-- [ ] **The countdown timers' lesson** (owner-review "Countdown timers", owner 2026-11-07): where a timer is shown
+- [x] (W7) **The countdown timers' lesson** (owner-review "Countdown timers", owner 2026-11-07): where a timer is shown
       (`guide/changes/structural-changes`, `getting-started`, `project-structure`), say that an absolute deadline read every
       tick and written once (`clock.Tick < cooldown.Until`, VoxelServer's Zombies) writes no row per tick, and when a
       countdown is still the right form (the entity does more than go when it runs out).
@@ -1452,7 +1452,7 @@ Pages to write in the docs pass (en + zh each; zh terms: 块 = a parallel chunk 
   `[Drain]`, `World.ReserveBuffers`, enum and bool lanes. No breaking change (EECS055's message for a component
   with a bool among several fields changed).
 
-- **BattleServer.cs (example.mdx)**: EECS086's total case reports Shoot, SendFire and SendFireOut (they add to the
+- [x] (W7: page) **BattleServer.cs (example.mdx)**: EECS086's total case reports Shoot, SendFire and SendFireOut (they add to the
   `Battle` singleton row by row). Move `Battle`'s counters to `[Accumulate, Sum]` taken as `ref Reduce<Battle>` (Tick
   stays assigned by its own system), update the page's walkthrough, then drop the EECS086 exception in
   GeneratorBenchmark.Analyzed. Not done on this branch (BattleServer.cs was out of its scope).
@@ -3204,7 +3204,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   type that is no component or has no key), EECS072 (also reads `[Tile]`'s arguments); `:2425`, `:2437`'s 1D int-key
   example now gets EECS125.
 - api.mdx + .zh: the four attributes and `SlotsPerAxis` with their complexity (declarations: none at run time).
-- example.mdx + .zh: the battle server's `Battle` is now `[Accumulate, Sum]` and its sends take `ref Reduce<Battle>`
+- [x] (W7) example.mdx + .zh: the battle server's `Battle` is now `[Accumulate, Sum]` and its sends take `ref Reduce<Battle>`
   (regions Shoot, Send, SendFire, SendFireOut, SendGoal, SendBag); `Weakest` is `[MinBy]` (region kept); the walkthrough
   text about "written by hand because its fields combine together" goes.
 - [x] (W6) samples/voxel-server.mdx + .zh and samples/VoxelServer/README.md: `Chunk` and `Ground` declared with `[Tile]` and
@@ -3338,7 +3338,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 
 ## The battle server's FireReplica (2026-11-08, at the feat-inner-loops merge)
 
-- `Replica(int Health, bool Burning, int Waypoint)` became `Replica(int Health, int Waypoint)` plus
+- [x] (W7) `Replica(int Health, bool Burning, int Waypoint)` became `Replica(int Health, int Waypoint)` plus
   `FireReplica(bool Burning)` (the name change-tracking.mdx already uses): `SendFire` / `SendFireOut` read only the bool, which EECS055 now reports as a Warning
   (a bool among a component's fields, used alone). example.mdx + zh name neither type, but the replication walkthrough
   (en :165) should say the fire sends write a component of their own, and the regions it includes changed.
@@ -3370,7 +3370,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 
 ## feat-inner-loops-rest (what feat-inner-loops left open)
 
-- **demo.mdx + zh "Batch methods and SIMD" (owner, 2026-11-07: the page compares the generated loop with
+- [x] (W7) **demo.mdx + zh "Batch methods and SIMD" (owner, 2026-11-07: the page compares the generated loop with
   `SimdMode.Off`)**: the batch systems are gone. `MovementSystem` / `DragSystem` are the plain methods in the
   `Vectorized` group (the generator writes their vector loop); `MovementPerEntitySystem` / `DragPerEntitySystem` run the
   same methods with `[ForEach(SimdMode = SimdMode.Off)]` in `PerEntity`. Rewrite the section (heading id may stay
