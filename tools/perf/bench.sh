@@ -9,10 +9,10 @@
 # (a container restart) goes on where it stopped; --fresh clears the marks. Each project is built and lists its
 # benchmarks once; a class runs, with --no-build, in the project that declares it. One run at a time on a machine: the
 # runs share a lock (BENCH_LOCK, flock -o, so a build server left behind does not keep it). --sync merges the reports into docs/src/data/bench.json (sync-benchmarks --merge):
-# the classes run replace theirs, the others stay, the README's numbers are rewritten (docs/scripts/sync-readme.ts) and
-# the rows that moved (15 %, or their allocation) are listed (tools/perf/moved.py). The site's published numbers come
-# from the CI Benchmarks workflow (owner, ledger L17), which runs this script; tools/perf/sync-ci.sh <run id> syncs its
-# reports.
+# the classes run replace theirs, the others stay, the README's numbers (docs/scripts/sync-readme.ts) and the social
+# images (og:default, og:github) are redone, and the rows that moved (15 %, or their allocation) are listed
+# (tools/perf/moved.py). The site's published numbers come from the CI Benchmarks workflow (owner, ledger L17), which
+# runs this script; tools/perf/sync-ci.sh <run id> syncs its reports.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 art=$root/BenchmarkDotNet.Artifacts
@@ -81,7 +81,7 @@ echo "$(date +%T) done"
 if [ $sync = 1 ]; then
   before=$(mktemp)
   cp docs/src/data/bench.json "$before"
-  (cd docs && BENCH_RESULTS="$art/results" bun scripts/sync-benchmarks.ts --merge && bun scripts/sync-readme.ts)
+  (cd docs && BENCH_RESULTS="$art/results" bun scripts/sync-benchmarks.ts --merge && bun scripts/sync-readme.ts && bun run og:default && bun run og:github)
   # What moved: a row 15 % slower or faster, or allocating differently, is checked before it is published.
   python3 -I tools/perf/moved.py "$before" docs/src/data/bench.json
   rm -f "$before"
