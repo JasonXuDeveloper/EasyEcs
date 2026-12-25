@@ -133,6 +133,9 @@ public ref struct DangerSystem
 - 能从你的方法证明全零格子算出什么时，直接填好这样的行而不运行，
 - `Parallel = true` 时在世界的线程上并行处理瓦片。
 
+除了格子之外，方法还可以接收瓦片实体的组件、单例和你传入的值。每一行是向量循环，结果和逐格运行你的方法逐位相同。
+用非常量偏移读格子，或把格子传给辅助方法，会让每个格子都走你的方法（[EECS055](/zh/docs/guide/help/analyzer#eecs055) 会指出）。
+
 </Step>
 </Steps>
 
@@ -186,7 +189,8 @@ public ref struct SlopeSystem
 每块瓦片一个值（最大值、计数）时，接收 `ref Reduce<T>`，其中 `T` 是瓦片实体上带 `[Sum]`、`[Min]` 或 `[Max]` 字段的组件，如
 [完整示例](#full-example)里的 `Peak`。它对每块瓦片从头开始，在该瓦片的行处理完后写一次。
 
-`c.X`、`c.Y`、`c.Z` 是格子在瓦片内的位置（读它们会让每一行都运行）。同时接收实体的键组件，就能换算成世界坐标。
+`c.X`、`c.Y`、`c.Z` 是格子在瓦片内的位置（读它们会让每一行都运行）。格子为 1 字节或 2 字节的行，只有 `Width` 放得进通道时
+（`byte` 为 256 个格子）`c.X` 才留在向量循环里；更宽的行逐格运行。同时接收实体的键组件，就能换算成世界坐标。
 
 ### 自己遍历瓦片：`Tile`、行和游标 [#shader]
 
@@ -239,8 +243,45 @@ public ref struct ShoreSystem
 
 `Tile` 还提供：`tile[x, y, z]` 读包括光环在内的任意格子，`tile.Cells` 不复制地给出自己的格子，`tile.Beside(face)` 或
 `tile.Beside(dx, dy, dz)` 给出邻居实体。`tile.Rows` 返回 `TileRows`，即 `foreach` 枚举的遍历。
-`cursor.Columns(step)` 遍历一行的列（`TileColumns`）：每一步是一个 `Cursor`，`X` 是列号，加载和 `col.Store(vector, into)` 都按
-相对它的偏移。在生成器无法追踪的循环里做加载，每次都会检查边界（[EECS120](/zh/docs/guide/help/analyzer#eecs120)）。
+在生成器无法追踪的列循环之外做加载，每次都会检查边界（[EECS120](/zh/docs/guide/help/analyzer#eecs120)）。
+
+`cursor.Columns(step)` 遍历一行的列（`TileColumns`）：每一步是一个 `Cursor`，`X` 是列号，加载按相对它的偏移，
+`col.Store(vector, into)` 把向量写进 `into` 的这一列。这是行循环的另一种写法：列的地址只算一次，每个偏移都折进各自的加载指令，
+所以在实测为热点的模板里，优先用它，而不是 `for (x ...) cells.Load128(x + dx)`。
+
+```csharp doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Field([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct WarmSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Step(ref Tile<Heat, Field> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows())     // 所有行：每个格子都升温，冷的也一样
+        {
+            var into = heat.Write(row);      // 本次推进写的行，永远不是正在读的格子
+            foreach (var col in heat.At(row).Columns(4))
+            {
+                var sum = col.Load128<float>(-1) + col.Load128<float>(1)
+                    + col.Load128<float>(0, 0, -1) + col.Load128<float>(0, 0, 1);
+                col.Store(sum * 0.25f + Vector128.Create(0.01f), into);
+            }
+        }
+    }
+}
+```
+
+步长取 1 到 `Width`，写入时步长至少要等于向量里的格子数（`Vector128` 是 4 个 float）：`Store` 会越过行尾时抛异常。
+`into` 是 `Write(row)` 给出的 `Width` 个格子的 `Span`。
 
 自己写只读固定邻居的模板循环，正是格子方法替你做的事；分析器会建议改用它（[EECS103](/zh/docs/guide/help/analyzer#eecs103)）。
 同一种格子类型和网格，一个方法只能接收一个 `Tile`（[EECS073](/zh/docs/guide/help/analyzer#eecs073)）。
@@ -488,6 +529,7 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 | 邻居查找 | 每块瓦片每个邻居一次索引查找，方法里同一网格的参数共用，没有瓦片进出或移动时保留 |
 | 键索引 | 并行阶段之前在所有者线程上建好，第一次为 O(瓦片数) |
 | 格子方法 | O(遍历到的行的格子数)，行允许时一条指令处理一个向量 |
+| 每个瓦片一个结果 | 跨瓦片的各行保留在向量通道里，所有行之后合并一次 |
 | `Rows` | 每访问一行 O(1) |
 | `ChangedEdges` | O(瓦片的格子数) |
 | 内存 | 你声明的缓冲，加上每个线程每种瓦片类型一块带填充的纹理 |

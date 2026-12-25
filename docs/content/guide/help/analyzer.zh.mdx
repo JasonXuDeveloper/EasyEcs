@@ -1859,6 +1859,7 @@ public ref struct Burn
 | 两种通道宽度差得太多（byte 和 `float` 并存） | 把 byte 改成 2 字节的数，或拆分方法 |
 | 与浮点总计比较，会跳过 NaN，并在 0 和 -0 之间保留先遇到的那个 | 改成它写出的 `Math.Max` 或 `Math.Min`。两种写法只在 NaN、0 与 -0 上结果不同；对整数完全相同，哪种都是向量循环 |
 | 归约的某个字段不是提示里那几种大小的通道类型 | 只用它数行（`+= 1`），或把总计改成和列一样大、或两倍大的类型 |
+| 格子没有按常量偏移读取，或有参数按 `ref` 传入（格子方法） | 用 `c.Value` 和常量下标的 `c[dx, dy, dz]` 读格子；每块瓦片的总计用 `ref Reduce<T>` 返回 |
 | 在循环下标处读瓦片格子 | 写[格子方法](/zh/docs/guide/performance/grids)，或在循环里整批加载向量 |
 | 调用了向量循环看不到的方法或构造函数 | 在单独的 `[ForEach]` 方法里调用，或按字段名赋值。[你自己的辅助方法](/zh/docs/guide/performance/vector-loops#helpers)会被内联，虚方法、递归、带循环或 lambda 的除外 |
 | 要求单独写成一条语句，或改成 internal | 辅助方法在表达式中间通过 `ref`、`out` 或 `this` 写数据，或引用了 `private` 成员 |
@@ -2227,7 +2228,8 @@ public partial struct Spread : ISingletonComponent
 
 **可以用特性声明的手写归约。** 警告。代码修复：改用特性声明（外层一并改成 partial），删掉 `Identity` 和 `Combine`。
 
-手写的 `IReduction<T>` 如果对每个字段做的都是求和、求积、最小值、最大值、与或者或，就可以用特性声明。这样生成器会写出这两个成员，
+手写的 `IReduction<T>` 如果对每个字段做的都是求和、求积、最小值、最大值、与或者或，就可以用特性声明。按数值键整个保留其中一方的
+`Combine`（`right.Health < left.Health ? right : left`）也可以：代码修复在键上加 [`[MinBy]` 或 `[MaxBy]`](/zh/docs/guide/basics/singletons#kept-row)。这样生成器会写出这两个成员，
 每个字段的单位元都是对的，求最小值的 `Identity` 不会留成 0（[EECS066](#eecs066)）。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS065
@@ -2317,6 +2319,7 @@ public partial record struct Room([Group] int Id) : IComponent;
   `Group` 分组。
 - `[WhenTargetDestroyed]` 设定销毁一个实体时指向它的链接怎么办，所以它放在关系（`IRelation`）或按 `EntityId` 索引的组件上。
 - `[NotSaved]` 让存档不包含某个组件或单例。
+- `[Tile]` 把网格瓦片写进带 [`[LookupKey]` 或 `[UniqueKey]`](/zh/docs/guide/performance/grids#declare) 成员的组件。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS068
 public partial struct Squad
@@ -3276,7 +3279,7 @@ public ref struct Body
 **一个方法两次取到同一个组件。** 错误。没有代码修复。
 
 遍历对每个组件只查询一次，视图和组件参数都是指向那一列的引用。既通过视图又通过参数（或通过两个视图）取到同一个组件，就是对同一个值有两个引用，
-可能一个只读、另一个在写。只取一次：要么通过视图，要么在没有视图覆盖时用参数。
+可能一个只读、另一个在写。两个同类型的组件参数是同一种错误。只取一次：要么通过视图，要么在没有视图覆盖时用参数。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS099
 [View]
@@ -3421,7 +3424,9 @@ public partial struct Goblin
 
 批量方法把 span 载入 `Vector<T>`（或 `Vector128`/`256`/`512`）、按通道运算、再写回，剩下的行用标量循环处理，做的就是把单行方法在每条通道上算一遍。
 生成器自己就会写出这个循环，使用硬件支持的最宽向量，结果逐位一致。你的版本更长、只跑一种宽度，而且分析器检查不了它。对缓冲区元素手写的循环、
-对瓦片行手写的光环计算同样适用。shuffle、水平运算、其他偏移量的载入、调用你自己代码的情况不动。写了 `SimdMode = SimdMode.Off` 的方法不报。
+对瓦片行手写的光环计算同样适用：用游标载入行的 `Tile` 方法，或用 `Columns(lanes)` 按列遍历每一行、用 `col.Store` 写回的
+`ref Tile` 步进。后一种只有当写回的值在所有读到的格子都为零时是 +0（载入值的和与差、某个载入值与另一个载入值或常量的积）才报告：手写步进让跳过的行
+保持零，而格子方法会用它在空白格子上算出的值填写它们，所以带源项或负因子（得到 -0）的写法保留手写形式。shuffle、水平运算、其他偏移量的载入、调用你自己代码的情况不动。写了 `SimdMode = SimdMode.Off` 的方法不报。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS103
 using System.Numerics;
@@ -3669,7 +3674,7 @@ public ref struct Book
 
 以 `ref` 接收[瓦片](/zh/docs/guide/performance/grids)的 `[ForEach]` 方法负责步进它，遍历对整个网格按每个实体一个瓦片步进。
 所以它不能是 `[EntityMethod]`，不能用 `Slices` 或 `[Consume]`；`[GaussSeidel]` 方法需要这样的瓦片，且瓦片键由整数组成；`Write` 只用于正在步进的瓦片；
-`ColdStart` 和 `Sweep` 只用于方法步进的瓦片（`ColdStart` 要在 `[GaussSeidel]` 下）。单元格方法的输入必须是同一个瓦片的单元格，图层要在同一瓦片的地面单元格下读取。消息会指出违反了哪一条。
+`ColdStart` 和 `Sweep` 只用于方法步进的瓦片（`ColdStart` 要在 `[GaussSeidel]` 下）。单元格方法的输入必须是同一个瓦片的单元格，图层要在同一瓦片的地面单元格下读取：`Layer<TCell, TTile, TLayer>` 需要旁边有同一 `TTile` 的 `Cell<TCell, Ground<TTile>>`，且 `TLayer.Index` 在瓦片的 `Height` 之内。消息会指出违反了哪一条。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS115
 public record struct PlatePos(int X, int Z);
@@ -3714,6 +3719,9 @@ public ref struct Diffuse
 光环计算读的是遍历之前的单元格，所以要写进第二个缓冲区，再由另一个遍历在所有瓦片步进完后拷回去：两种缓冲区类型、每个单元格都拷一次、每个瓦片都打 tick。
 用 `ref` 接收瓦片的方法用 `Write(row)` 写行：遍历为每个瓦片保存第二个缓冲区，交换两者（每个瓦片 O(1)），只给变了的瓦片打 tick，
 不会变化的瓦片可以休眠。单元格方法的 `out` 单元格和当前单元格同类型时，也用同样的方式步进瓦片。当方法体只做这次拷贝时，在编译结束时报出。
+
+只有别处没有引用提交方法时，修复才删掉它。这时如果系统里只有这个提交，系统和它的 `AddSystem<T>()` 语句也一起删掉；缓冲的元素类型
+在别处没有引用时同样删掉。保留下来的提交由 [EECS121](#eecs121) 报告。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS116
 using System.Runtime.InteropServices;

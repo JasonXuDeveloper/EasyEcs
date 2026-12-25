@@ -127,6 +127,9 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 一个例外：组件里只有一个结构体、结构体有 5 到 16 个同一种 4 字节或 8 字节类型的字段（八个 `int` 属性、一个 4x4 矩阵），且方法对
 每个字段做同样的事（例如由基础值重算属性）时，也能得到循环。只是整体复制、或在条件下写入的值仍保持标量，EECS055 会说明原因。
 
+组件里放着最多 16 个数值的 `[InlineArray]` 时，按这么多条通道处理；对它的元素做常量次数、最多 16 步的 `for` 或 `foreach`
+会展开进逐行的循环。更长的数组或不是常量的边界会让方法保持标量。按本行保存的下标读取某一个元素，是下面参数表里的查表情况。
+
 ### 方法能用什么 [#what-a-method-may-use]
 
 方法是 `static` 的、没有返回值，参数和方法体都在下面的范围内，就符合条件。
@@ -143,10 +146,10 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `Emit<T>` | 可以：通过条件的行按行顺序收集记录，记录能放什么见下文 |
 | `in EntityRandom`，为本行实体抽随机数 | 可以，向量宽度 256 位及以上 |
 | [`Lookup<T>`](/zh/docs/guide/basics/queries) | 只有 `SimdMode.Require` 时可以，这时收集别的实体的字段。默认逐行运行：目标分散在很多表里时反而可能更快。按键查找（`TryFind`、`Find`、`Count`）没有向量形式 |
-| `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部遍历缓冲元素的循环仍可能向量化 |
+| `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部[遍历 span 或缓冲的循环](/zh/docs/guide/data/dynamic-buffers#loops)仍可能单独得到向量循环 |
 
 **结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
-遍历结束时批量应用。条件是：方法没有接收它要改的组件，并且每行设的值相同。同一个条件下的几处变更（冻住单位，同时禁用它的 `Attack`）可以写在一起：
+遍历结束时批量应用。条件是：每行设的值相同；如果方法接收了它要改的组件，改完之后就不再使用它（`if (--burning.Ticks == 0) unit.RemoveBurning();` 符合）。同一个条件下的几处变更（冻住单位，同时禁用它的 `Attack`）可以写在一起：
 每个被标记的行按方法里的顺序得到全部变更。不同条件下的变更，或者每行不同的值，会逐行运行：一个条件写一个方法。如果方法只读数据，而且大约
 只有十分之一或更少的行会变，`SimdMode.Require` 仍能让它走向量循环：循环标记这些行，方法只在这些行上再运行一次。
 
@@ -182,7 +185,9 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 `Math.Min(Math.Max(x, low), high)`，它从不抛异常。
 
 **通道大小。** 同一大小和两倍大小的通道可以混用（`short` 配 `int`，`int` 配 `long`）。`byte` 配 `float` 相差四倍，把 `byte` 加宽到
-`short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。比较它们时，用常量，或同样小类型的局部变量、参数。
+`short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。比较它们时，用常量，或同样小类型的局部变量、参数。在 `byte` 和 `short` 通道里，`/` 和 `%` 只支持除以 2 的常量幂。
+
+组件标了 `[StructLayout(LayoutKind.Sequential)]` 且没有设 `Pack`、`Size` 时仍有循环；设了 `Explicit`、`Pack` 或 `Size` 则保持标量。
 
 方法用到的字段里**混着一个 `bool`** 会让它保持标量：把标志放进单独的组件，或者用标签。
 
@@ -235,7 +240,7 @@ Native AOT 按固定的指令集编译，默认不含 AVX-512，因此发布时�
 | 值 | 含义 |
 | --- | --- |
 | `Auto`（默认） | 符合条件就用向量循环，否则逐行 |
-| `Require` | 必须有向量循环，否则构建失败（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。同时开启 `Lookup<T>` 的收集 |
+| `Require` | 必须有向量循环，否则构建失败（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）。同时开启 `Lookup<T>` 的收集，并采用生成器认为不划算而省略的 512、256、128 位形式 |
 | `Off` | 总是逐行 |
 
 不符合条件的方法结果照样正确，只是慢。速度依赖向量循环的地方，写上 `SimdMode = SimdMode.Require`。
@@ -271,13 +276,12 @@ public ref struct MeasureSpeed
 
 ### 浮点结果：`FloatMode` [#float-mode]
 
-| 值 | `Sin`、`Cos`、`Exp`、`Log`、`Log2`、`Hypot` | 浮点求和（`Reduce<T>`、单例总和、遍历缓冲的循环） |
+| 值 | `Sin`、`Cos`、`Tan`、`Exp`、`Log`、`Log2`、`Log10`、`Hypot`，以及 float 的 `Sinh`、`Cosh`、`Tanh`、`Pow` | 浮点求和（`Reduce<T>`、单例总和、遍历缓冲的循环） |
 | --- | --- | --- |
 | `Exact`（默认） | 逐位一致：方法体其余部分足够重时逐通道调用，否则方法保持标量 | 方法保持标量 |
-| `Fast` | 用 .NET 的向量近似，与标量函数相差 1 到 2 ulp | 每条通道各加各的，舍入不同 |
+| `Fast` | 用 .NET 的向量近似，与标量函数相差约 2 ulp 以内（`Tan` 在 4 以内） | 每条通道各加各的，舍入不同 |
 
-`Fast` 还让 `float` 的 `Tan`、`Log10`、`Sinh`、`Cosh`、`Tanh` 和 `Pow`（`float` 任意指数，`double` 限 2、3、4、-1、-2、0.5）有了向量形式，除以常量时改为乘它的倒数。
-
+`float` 的 `Pow` 可以用任意指数，`double` 的 `Pow` 只有 2、3、4、-1、-2 和 0.5 次方有向量形式。`Fast` 除以常量时改为乘它的倒数。
 `Fast` 的结果可能和方法不同，也可能和另一台机器不同，和 Burst 的 `FloatMode.Fast` 一样。整数求和，以及任何通道类型的 `Min` / `Max`，两种模式下都精确。
 
 ```csharp tab="Exact" doccheck=expect-EECS055

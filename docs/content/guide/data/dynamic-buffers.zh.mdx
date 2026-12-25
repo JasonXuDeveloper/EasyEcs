@@ -251,6 +251,10 @@ public ref struct ScentSystem
   （`total += x`；`float` 求和需要 `[ForEach(FloatMode = FloatMode.Fast)]`）；
 - 被写入的 span 不能同时在别的下标处被读取。模板计算（stencil：每个元素由邻居算出）读一个缓冲、写另一个缓冲。
 
+下标本身也可以当值读（`cells[i] = i * 0.5f`），邻居最远可以隔 64 个元素。[批处理方法](/zh/docs/guide/basics/systems#batch-methods)
+和 [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)里的循环同样适用，循环调用的本类型私有静态辅助方法会内联进来。
+遍历两个 span，或读取 `src[i + 1]` 的循环，要保证每个 span 的长度够到它访问的所有下标：不够长时按你写的循环执行，该抛异常的地方照样抛。
+
 不满足条件的循环按元素逐个执行，分析器会说明原因（[EECS055](/zh/docs/guide/help/analyzer#eecs055)，Info 级别）。
 
 ### 不要复制 [#copies]

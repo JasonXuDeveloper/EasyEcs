@@ -541,7 +541,9 @@ helper with nothing to run spins for 100 µs, then parks on an `AutoResetEvent`.
 runs: helpers stay while a run with them is a fifth faster than its items' summed thread time and not a quarter slower
 than a run alone, which is measured now and then while wide (the first after four runs, then 16 to 1,024 runs apart).
 Running alone, it probes with helpers on the same periods, and at once when runs alone turn 1.5x slower. A pass alone
-walks its chunks in place, so its results keep their bits. No allocation.
+walks its chunks in place, so its results keep their bits. No allocation. In the terms of other runtimes: the helpers
+busy-poll with a spin budget before they park, the claim cursor is padded to a cache line of its own, and a chunk is a
+morsel.
 
 **Why.**
 - **A pool thread that starts allocates.** The thread pool adds threads while its own stay busy and retires idle ones,
@@ -2313,7 +2315,9 @@ write, and each method's loop is listed:
 - **Wide components.** On AVX-512 (and, for heavy math, AVX2; table lookups on ARM64, [D146](#d146-wide-arm64)), a component the loop does not split (more than 4 lanes, fields of other types) gets
   a `Vector512` loop when the method uses only 4-byte lanes of it on word boundaries, the row is at most 16 words, and
   the permutes pay: the 16 rows of a vector are loaded as K whole vectors, a pruned tree of two-source permutes
-  (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back.
+  (`vpermt2ps`) gathers each used field, and only the vectors holding written words are permuted and stored back. On
+  AVX-512 machines whose runtime leaves `Vector512` unaccelerated (Skylake-SP, Cascade Lake, Cooper Lake by default),
+  the 256-bit forms of components of two or four 4-byte fields use two-source permutes too.
   The job's tables are `static readonly` fields, and a `static readonly bool` checks the runtime layout (the size, and
   each used lane set through `with` and found in its word), so a layout the generator did not predict runs the method.
 - **An inspector.** `DescribeSchedule()` lists each method's loop (`SystemInfo.Loops`: "Move: vector (Vector512 or
@@ -3442,6 +3446,9 @@ whose results are the scalar method's, bit for bit:
   products, a reciprocal and a square root; a division by any other constant as a multiply by its reciprocal;
   `Log10`, `Tan`, `Sinh`, `Cosh` and `Tanh` of floats through .NET's vector `Log`, `Sin`, `Cos` and `Exp` in double
   precision (`LaneMath`). Without it each is reported with its fix: "set FloatMode = FloatMode.Fast".
+- **`LaneMath` has 128-bit forms too**, so a 16-byte cell row that divides or calls these keeps its 128-bit loop. With
+  AVX they widen the four lanes into one `Vector256` of doubles; without it (ARM64) they go through 64-bit integers,
+  which ARM64 converts natively.
 - **`Pow` of floats by any other exponent**, under `FloatMode.Fast`, is `Exp(y * Log(x))` in doubles, within 2 ulps;
   lanes with `x <= 0`, an infinite argument or NaN run the method.
 - **Math with no vector form** (`Asin`, `Acos`, `Atan`, `Atan2`, `Cbrt`, hyperbolic functions of doubles, `Pow` by a
@@ -3754,7 +3761,8 @@ constant guards. The same form also takes:
 - a range of layers, `in TLayers` of a component implementing `ITileLayers` (the rows outside get what the method
   computes on blank cells; EECS123 says when that cannot be proved);
 - a ground cell beside one layer of the tall tile under it, `Layer<TCell, TTile, TLayer>`, with the layer a type with
-  a static `Index`.
+  a static `Index`. The pass exchanges that layer's halo alone. Not chosen: `[Layer(3)]` on a `Cell` parameter, and
+  a `.Layer(n)` call.
 
 A row the walk can skip is filled with what the method computes on `Cell.Blank`, and is skipped only when every out
 cell and result is proved constant there. EECS103 reports a tile stencil written by hand.
@@ -3768,6 +3776,12 @@ constant term); a routine per width (still over 32 locals for Life); `[Layer(3)]
 (a type is read like a cell). Porting the VoxelServer water to a cell method did not ship: with a per-field fold it
 matched the layered hand-written form at best and ran 2.6 to 3.6 times its steady state, because the sampled cells are
 exchanged over every layer. The water stays a hand-written tile method.
+
+A tile's result keeps its lanes across the rows and folds once after them: a row of a voxel chunk is one vector, so
+starting and folding the accumulators per row cost more than the row. The layer range is a component, not an attribute or
+a callback: it differs per tile and comes from a summary of your own, which a system writes with the tools it has
+(`Lookup`, `Beside`), and the pass only reads two numbers. `ITileLayers` names layers, not the boxes that MPI subarrays
+and Halide bounds name.
 
 ## D134. EECS103: a batch method's hand-written vector loop is reported with the method for one row [#d134-eecs103]
 
@@ -4365,7 +4379,9 @@ commit written by hand (the value is the commit system and its copy going away, 
 threads (`TileHaloBenchmark`: a 27 % larger buffer, the ring copy scattered over neighbors' lines).
 
 **Considered.** A swap of two user buffers (two buffer types left to the user); copy-on-write lists; a filter built
-per pass for the changed test (it allocates past 255 component types, so it is built once per type).
+per pass for the changed test (it allocates past 255 component types, so it is built once per type). For a cell method,
+an attribute or a `ref` cell to mark the step: the `out` of the driving cell's own type already says the next value is
+written while the neighbors still read the old ones.
 
 ## D157. `[GaussSeidel]` relaxes a field in place, tiles color by color [#d157-gauss-seidel]
 
@@ -4481,7 +4497,9 @@ the next one (the same faults); tuning the GC (the application's choice).
 **Why.** Each was measured, or found to have no case in the two large examples. A fallback below one default chunk was
 refused too: the cost is learned per chunk, so heavy rows would never be split.
 
-**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x.
+**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x. In the same round a pass that only
+requires components stopped running the general row filter on each table (it tests their presence bits): plain passes
+about 5 % faster, parallel passes a further 11 %.
 
 ## D165. `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand [#d165-generated-members]
 
@@ -4529,6 +4547,12 @@ when the halo travels over a network; here it is a copy in memory that is a few 
 
 **Numbers** (two interleaved rounds, head / base): `TileNeighborBenchmark` search 0.23 and 0.36 at 1 and 4 threads;
 halo exchange 0.62-0.78, sparse passes 0.61-0.78, 9-point blur and Laplacian 0.85-0.93; 0 B.
+
+**Reading the halo in place.** A 2D cell method whose stencil is a cross (every shift along x on the cell's own row)
+reads the neighbors' buffers directly and shifts in registers the vectors that cross a row's ends; a box stencil, which
+shifts on 2r + 1 rows, copies the halo into the texture. Laplacian ran 0.94 to 0.98 of the copying form, the 9-point blur
+1.11 to 1.22 times slower, so box stencils copy. `[AggressiveInlining]` on the exchange's lookups was tried too and won
+nothing beyond the runs' spread: the cost of an exchange is the neighbors' memory, not the calls.
 
 ## D168. A query stamps the rows it visits; integer tuple keys are read element by element [#d168-query-stamps]
 

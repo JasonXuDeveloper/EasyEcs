@@ -257,6 +257,10 @@ public ref struct FindFrailest
 
 With no matching rows the singleton holds the neutral value (`Health` is `int.MaxValue`), so check for it.
 
+A vector loop takes a kept row of a 4-byte key and one `Entity` or `EntityId` field, written as above:
+`if (key < r.Value.Key) r.Value = ...` (`>` for `[MaxBy]`) with nothing else in the branch. Another form runs one row at a
+time ([EECS055](/en/docs/guide/help/analyzer#eecs055) says what to write).
+
 ### Records out of a pass: `Emit<T>` and `[Drain]` [#records]
 
 A pass often produces events: hits to apply, messages to send. An `Emit<T>` parameter appends a record. When the pass

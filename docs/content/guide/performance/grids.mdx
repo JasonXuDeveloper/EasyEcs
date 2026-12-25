@@ -144,6 +144,11 @@ another plate reads exactly as one in this plate. The generator:
 - where it can prove from your method what a row of all-zero cells gives, fills such rows without running them,
 - runs tiles on the world's threads when `Parallel = true`.
 
+Besides its cells, the method may take components of the tile's entity, singletons and values you pass. The rows are
+vector loops with the same results, bit for bit, as your method run cell by cell. A cell read at an offset that is not a
+constant, or handed to a helper method, makes every cell run your method
+([EECS055](/en/docs/guide/help/analyzer#eecs055) says so).
+
 </Step>
 </Steps>
 
@@ -201,7 +206,8 @@ For one value per tile (a maximum, a count) take `ref Reduce<T>` where `T` is a 
 `[Sum]`, `[Min]` or `[Max]` fields, as `Peak` in the [full example](#full-example). It starts fresh for every tile and is
 written once, after the tile's rows.
 
-`c.X`, `c.Y` and `c.Z` are the cell's place in the tile (they make every row run). A method that takes the entity's key
+`c.X`, `c.Y` and `c.Z` are the cell's place in the tile (they make every row run). In a row of 1-byte or 2-byte cells,
+`c.X` stays in the vector loop only while `Width` fits the lane (256 cells for `byte`); a wider row runs cell by cell. A method that takes the entity's key
 component can turn them into world coordinates.
 
 ### Walk a tile yourself: `Tile`, rows and cursors [#shader]
@@ -257,10 +263,47 @@ A `TileRow` says where a row is (`row.Y`, `row.Z`), and `row.Index` is its first
 
 Other things a `Tile` offers: `tile[x, y, z]` reads any cell including the halo, `tile.Cells` the tile's own cells
 without copying, `tile.Beside(face)` or `tile.Beside(dx, dy, dz)` the neighbor entity. `tile.Rows` returns a `TileRows`, the walk `foreach` enumerates.
-`cursor.Columns(step)` walks the columns of a row (`TileColumns`): each step is a `Cursor` whose `X` is the column, with
-loads and `col.Store(vector, into)` at offsets from it. A load outside the
-loop the generator can follow is checked at each call
+A load outside a column loop the generator can follow is checked at each call
 ([EECS120](/en/docs/guide/help/analyzer#eecs120)).
+
+`cursor.Columns(step)` walks the columns of a row (`TileColumns`): each step is a `Cursor` whose `X` is the column, with
+loads at offsets from it, and `col.Store(vector, into)` writes a vector into `into` at that column. It is the other way to
+write a row loop: the column's address is computed once and every offset folds into its load, so prefer it to
+`for (x ...) cells.Load128(x + dx)` in a stencil you measure as hot.
+
+```csharp doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Field([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct WarmSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Step(ref Tile<Heat, Field> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows())     // every row: each cell gains warmth, the cold ones too
+        {
+            var into = heat.Write(row);      // the row the step writes, never the cells being read
+            foreach (var col in heat.At(row).Columns(4))
+            {
+                var sum = col.Load128<float>(-1) + col.Load128<float>(1)
+                    + col.Load128<float>(0, 0, -1) + col.Load128<float>(0, 0, 1);
+                col.Store(sum * 0.25f + Vector128.Create(0.01f), into);
+            }
+        }
+    }
+}
+```
+
+The step is 1 to `Width`, and for a store it must be at least the cells of the vector (4 floats in a `Vector128`):
+`Store` throws where it would pass the end of the row. `into` is the `Span` of `Width` cells that `Write(row)` hands out.
 
 A method that writes its own stencil loop over plain neighbor reads is what the cell method does for you; the analyzer
 suggests that form ([EECS103](/en/docs/guide/help/analyzer#eecs103)). One method takes one `Tile` per cell type and grid
@@ -521,6 +564,7 @@ its halo and feels 4.
 | Neighbor search | One index lookup per neighbor and tile, shared by the method's parameters of one grid and kept while no tile joins, leaves or moves |
 | Key index | Built on the owner thread before the parallel stage, O(tiles) the first time |
 | Cell method | O(cells of the rows it walks), with a vector per instruction where the row allows |
+| A result per tile | Kept in vector lanes across the tile's rows and folded once, after them |
 | `Rows` | O(1) per row visited |
 | `ChangedEdges` | O(cells of the tile) |
 | Memory | The buffers you declare, plus one padded texture per thread and tile type |
