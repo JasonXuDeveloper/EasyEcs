@@ -291,32 +291,34 @@ public ref struct BurnSystem
 }`;
 
 /**
- * What the generator writes for `Tick` above: the loop of the generated file (EmitCompilerGeneratedFiles), with the
- * constants' setup and the casts between int and float lanes left out and the locals named after what they hold
- * (phase is `__c1_0`, health `__c2_0`, units `__a2_0`). Refresh it when the generator changes this form
- * (audit-docs). ConditionalComparison measures the same rule in every library.
+ * What the generator writes for `Tick` above, as it runs with AVX-512: the loop of the generated file
+ * (EmitCompilerGeneratedFiles) with its lane types written as the Vector512 calls they are (LaneKernel.cs), the locals
+ * named after what they hold, the two selects of the if and its else written as one, and the constants' setup and the casts between int and float lanes left out
+ * (docs/WRITING.md, "Generated code"). Refresh it when the generator changes this form (audit-docs).
+ * ConditionalComparison measures the same rule in every library.
  */
-const vectorCode = `for (; i < end; i += LF.Count)   // 16 units with AVX-512
+const vectorCode = `// Each step takes 16 units
+for (; i < end; i += Vector512<float>.Count)
 {
-    LI.Load2(ref e1, i, out var phase, out var damage);
-    var health = LF.Load(ref e2, i);
+    Load2(ref burns, i, out var phase, out var damage);
+    var health = Vector512.LoadUnsafe(ref healths, i);
 
+    // if (++phase == 3) phase = 0
     phase = phase + one;
-    phase = LI.SelectEqual(phase, three, zero, phase);
+    phase = Vector512.ConditionalSelect(
+        Vector512.Equals(phase, three), zero, phase);
 
-    // The if: both sides, and a mask picks one per unit
-    health = LI.SelectEqual(phase, zero,
-        LF.Max(health - damage, none), health);
-    units = units - LI.Equal(phase, zero);   // true is -1
-    health = LI.SelectEqual(phase, zero,
-        health, LF.MinConstant(health + two, full));
+    // if (phase == 0): a mask, not a branch
+    var burning = Vector512.Equals(phase, zero);
+    var hurt = Vector512.Max(health - damage, none);
+    var healed = Vector512.Min(health + two, full);
+    health = Vector512.ConditionalSelect(burning, hurt, healed);
+    units = units - burning;   // a set lane is -1
 
-    LI.Store2(phase, damage, ref e1, i);
-    LF.Store(health, ref e2, i);
+    Store2(phase, damage, ref burns, i);
+    health.StoreUnsafe(ref healths, i);
 }
-burned.Value.Units += LI.Sum(units);
-
-// The units after the last whole vector: Tick itself`;
+burned.Units += Vector512.Sum(units);`;
 
 const stepCode = [
   `public record struct Position(float X, float Y) : IComponent;
@@ -399,7 +401,7 @@ const copy: Record<Locale, Copy> = {
     codeText:
       'An if, two limits and a count: the kind of rule a compiler usually leaves as a branch per unit. The build turns it into a loop without branches that works on up to 16 units at once and counts them on the way, with the same results bit for bit.',
     codeYours: 'You write',
-    codeGenerated: 'The generator writes (trimmed, locals renamed)',
+    codeGenerated: 'What runs with AVX-512 (simplified)',
     codeResult:
       'The same rule over 100,000 units, measured in every library. The others run a plain loop, one unit at a time; the same speed there means writing the masks by hand.',
     howTitle: 'You write the logic. The generator writes the plumbing.',
@@ -676,7 +678,7 @@ const copy: Record<Locale, Copy> = {
     codeText:
       '一个 if、两个上下限、一个计数：这样的规则，编译器通常会给每个单位留一次分支。构建时它变成没有分支的循环，一次最多处理 16 个单位，边算边数，结果逐位一致。',
     codeYours: '你写的',
-    codeGenerated: '生成器写的（有删节，变量改了名）',
+    codeGenerated: 'AVX-512 上实际运行的循环（简化过）',
     codeResult:
       '同样的规则，10 万个单位，每个库都测过。别的库跑的是普通循环，一次处理一个单位；要达到同样的速度，得自己手写掩码。',
     howTitle: '你写业务逻辑，样板代码交给生成器',

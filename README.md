@@ -124,13 +124,14 @@ System.Console.WriteLine(hero.IsDead);                         // True
 past the last whole vector run `Move` itself):
 
 ```csharp doccheck=skip
-var __u0 = LF.Create(this.__u0);           // clock.Dt, broadcast once: not read again per row
-for (; i < end; i += LF.Count)             // LF is Vector512, Vector256 or Vector128
+// As it runs with AVX-512, with readable names; other processors run it over Vector256 or Vector128
+var dt = Vector512.Create(clock.Dt);                     // read once, not per row
+for (; i < end; i += Vector512<float>.Count)             // 16 floats: the X and Y of 8 entities
 {
-    var __c1_0 = LF.Load(ref e1, i);       // positions, X and Y as they lie in memory: no unpacking
-    var __c2_0 = LF.Load(ref e2, i);       // velocities
-    __c1_0 = __c1_0 + __c2_0 * __u0;       // one instruction each for several rows (8 with AVX-512)
-    LF.Store(__c1_0, ref e1, i);
+    var position = Vector512.LoadUnsafe(ref positions, i);
+    var velocity = Vector512.LoadUnsafe(ref velocities, i);
+    position = position + velocity * dt;
+    position.StoreUnsafe(ref positions, i);
 }
 ```
 
