@@ -80,6 +80,7 @@ public partial class ExtremumLoopTests
         world.GetOrAddSingleton<GustPeak>();
         world.GetOrAddSingleton<FoamPeak>();
         var random = new Random(seed);
+        world.Reserve<Tide, Gust, Foam>(rows);
         for (int i = 0; i < rows; i++)
         {
             var e = world.CreateEntity(new Tide(random.Next(int.MinValue, int.MaxValue)),
