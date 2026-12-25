@@ -123,9 +123,11 @@ public ref struct DeathSystem
 }
 ```
 
-The ports of the server tick follow each library's model (Friflo plays its command buffer back after every system
-that records changes; the Arch port runs those systems as structural queries, which apply changes at once), so the
-measured worlds behave the same. How EasyEcs makes immediate changes cheap is on
+The ports of the server tick follow each library's model (Friflo changes the entities a system collected right after
+its loop; the Arch port runs those systems as structural queries, which apply changes at once), so the measured worlds
+behave the same. Where a port had two forms, the faster one is in it: Friflo's direct changes beat its command buffer,
+and Arch moves entities over chunk spans (faster than `InlineQuery`; its area-of-interest pass stays on `InlineQuery`,
+where the two came out level). How EasyEcs makes immediate changes cheap is on
 [Why EasyEcs is fast](/en/docs/why-fast#structural-changes).
 
 ## The same server tick [#the-same-server-tick]
@@ -156,27 +158,32 @@ EasyEcs and Friflo are close on this tick (Friflo takes <BenchValue k="peers.fri
 allocate nothing per tick. Arch and DefaultEcs take <BenchValue k="peers.arch.ratio" /> and
 <BenchValue k="peers.defaultecs.ratio" /> the time; per tick Arch allocates <BenchValue k="peers.arch.alloc" /> and
 DefaultEcs <BenchValue k="peers.defaultecs.alloc" />. EasyEcs gains in the systems that add, remove and destroy
-(presence bits, no command buffer) and in those that pass the entity to the job.
+(presence bits, no archetype moves) and in those that pass the entity to the job.
 
 ## Operations [#operations]
 
 `OperationBenchmark` isolates single operations of that world (100,000 entities): EasyEcs, Friflo and, where the
 library has the operation, Arch and DefaultEcs. Every operation leaves the world as it found it, and the check
-compares what each library leaves behind. Where two forms of a library's API were
-measured (Arch's chunk spans against `InlineQuery` and `GetFirst`, its structural toggle against its command buffer,
-DefaultEcs' `Set` against `CopyTo`), the row is the faster one; the other rows are written one way, not compared
-against alternatives.
+compares what each library leaves behind. Where a library has more than one form
+of an operation, the row is the faster one measured, or its documented one where they came out level:
+
+- Arch: chunk spans against `InlineQuery` and `GetFirst`; structural changes against its command buffer.
+- DefaultEcs: `Set` against `CopyTo`.
+- Friflo: to toggle, changing the collected entities directly against its command buffer and `EntityBatch`;
+  `ForEachEntity` against chunk spans with `EntityAt` or `GetEntityById`; `CloneEntity` (level with creating from
+  values or a `CreateEntityBatch`) against `CopyEntity`; `CreateEntity` with values (level with the batch); its own
+  SIMD loop over plain spans (level with `AsSpan256`). The other iteration rows are chunk span loops only.
 
 <BenchChart bench="OperationBenchmark" title="Single operations, 100,000 entities" />
 
 - **Toggle** (stun 5% of the fighters, then recover them) is where presence bits pay: EasyEcs flips a bit and the
-  entity keeps its row; Friflo moves it to another archetype and back through its command buffer, Arch with a
+  entity keeps its row; Friflo moves it to another archetype and back (the collected entities, one by one), Arch with a
   structural change per entity, and DefaultEcs adds and removes the component in its pool.
 - **Instantiate** spawns 5,000 NPCs of six components: EasyEcs copies a `Prefab`'s row into consecutive rows at once,
   Friflo clones an entity of the store one by one (`CloneEntity`). Arch and DefaultEcs have no prefabs: Arch creates
   each entity with its six values (its bulk create returns no handles), DefaultEcs sets six components on a new entity.
-- **Entity**: a per-entity method receives a handle built from the row's 8-byte `EntityId`; the Friflo loop builds
-  one from the chunk with `EntityAt`, Arch reads it from the chunk's entity array.
+- **Entity**: a per-entity method receives a handle built from the row's 8-byte `EntityId`; Friflo's `ForEachEntity` passes the
+  entity to a delegate, Arch reads it from the chunk's entity array.
 - **Plain iteration** of two or three components (`Iterate2`, `Iterate3`) walks dense arrays in every archetype
   library. DefaultEcs has no vector form and no batched entity access here.
 

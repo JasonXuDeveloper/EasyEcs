@@ -69,8 +69,8 @@ chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成
 
 ## 同一个任务的两种写法 [#same-task]
 
-取主 tick 里的死亡检查：血量见底的单位打上 `Dead` 标签并计数。Friflo 的查询迭代时不能加标签，所以移植版先记下来，
-系统跑完再回放缓冲（`FrifloSimulation.cs`）。
+取主 tick 里的死亡检查：血量见底的单位打上 `Dead` 标签并计数。Friflo 的查询迭代时不能加标签，所以移植版先记下 id，
+循环结束后立刻给这些实体加标签（`FrifloSimulation.cs`；在这里比命令缓冲快）。
 
 <Tabs items={['EasyEcs', 'Friflo.Engine.ECS']}>
 <Tab value="EasyEcs">
@@ -114,8 +114,7 @@ world.Update();
 
 ```csharp title="FrifloDeath.cs" doccheck=skip
 var alive = store.Query<Hp>().WithoutAnyTags(Tags.Get<Dead>());
-var buffer = store.GetCommandBuffer();
-buffer.ReuseBuffer = true;
+var dead = new List<int>();                           // 跨 tick 复用
 
 foreach (var (hps, entities) in alive.Chunks)
 {
@@ -123,13 +122,13 @@ foreach (var (hps, entities) in alive.Chunks)
     for (int i = 0; i < hp.Length; i++)
     {
         if (hp[i].Value > 0) continue;
-        buffer.AddTag<Dead>(entities.Ids[i]);         // 先记下
+        dead.Add(entities.Ids[i]);                    // 先记下
         counters.Deaths++;
         if (entities.EntityAt(i).HasComponent<Npc>()) counters.NpcKills++;
     }
 }
 
-buffer.Playback();                                    // 在这里才生效
+foreach (int id in dead) store.GetEntityById(id).AddTag<Dead>();  // 在这里才生效
 ```
 
 </Tab>
