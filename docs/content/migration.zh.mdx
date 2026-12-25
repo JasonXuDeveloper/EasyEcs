@@ -11,10 +11,15 @@ icon: CircleArrowUp
 
 ## v4.7 → v4.8 [#v4-7-to-v4-8]
 
-4.7 的存档照样能读。系统换了写法：`EcsSystem` 基类变成了[标在只有静态方法的 ref struct 上的 `[EcsSystem]`](#v4-8-systems)，
-有代码修复可以改写类；系统的节奏是 [`[UpdateInterval(n, Phase = p)]` 特性](#v4-8-update-interval)。在批处理 job 里为某一行手写的 `Mut<T>`
-[改为接收这段行的 `MutColumn`](#v4-8-mut-column)。为 4.7 写的其他代码都不用改就能编译。
-有两条分析器规则报告的范围变大了，还有三条新的警告：把警告当错误的构建会在这些地方失败，改完代码才能通过。
+4.7 的存档照样能读。按受影响代码的多少排列：
+
+- 系统换了写法：`EcsSystem` 基类变成了[标在只有静态方法的 ref struct 上的 `[EcsSystem]`](#v4-8-systems)，系统的节奏是
+  [`[UpdateInterval(n, Phase = p)]` 特性](#v4-8-update-interval)。
+- [新增和加强的分析器警告](#v4-8-analyzer)：把警告当错误的构建会在这些地方失败，改完代码才能通过。
+- [Nino 4.0.0-rc.7](#v4-8-nino)；[单类型的 `WithAny`](#v4-8-with-any) 移除了。
+- 两处行为有变化：[`Restore` 打哪些 tick](#v4-8-restore) 和[合并成一次遍历的方法](#v4-8-fusion)。
+- [`World.ParallelChunkRows`](#v4-8-max-chunk-size) 改了名；[手工构造的 `Mut<T>`](#v4-8-mut-column) 改为接收这段行的
+  `MutColumn`。
 
 ### 系统是 `[EcsSystem]` ref struct [#v4-8-systems]
 
@@ -113,7 +118,39 @@ public ref struct SaveSystem
 运行时算出来的间隔没有对应的特性写法：要么定下节奏，要么把系统放进一个[系统分组](/zh/docs/guide/basics/systems#system-groups)，到期时更新这个分组。
 读 `system.UpdateInterval` 的代码改成读特性（`typeof(T).GetCustomAttribute<UpdateIntervalAttribute>()`）。
 
-### 报告范围变大的分析器规则：EECS027、EECS030 和 EECS053 [#v4-8-analyzer]
+### 新增和加强的分析器警告 [#v4-8-analyzer]
+
+下面这些规则是新增的，或者报告范围比 4.7 大，原来干净编译的代码可能被报出来。它们都是警告（EECS129 在调用一定抛异常时是错误）。
+改代码，或者在 `.editorconfig` 里先调低暂时不想处理的规则（`dotnet_diagnostic.EECS055.severity = suggestion`）。
+[EECS007](/zh/docs/guide/help/analyzer#eecs007) 相反：它从错误降为警告。
+
+| 规则 | 在 4.7 代码里报告什么 | 代码修复 |
+| --- | --- | --- |
+| [EECS027](/zh/docs/guide/help/analyzer#eecs027) | 通过被访问的 `Entity` 逐行查带索引的组件（范围变大） | 有 |
+| [EECS030](/zh/docs/guide/help/analyzer#eecs030) | 方法体只有对自身实体的一次结构变更（范围变大） | 有 |
+| [EECS033](/zh/docs/guide/help/analyzer#eecs033) | 生成的成员写得更短。原来只是建议 | 有 |
+| [EECS039](/zh/docs/guide/help/analyzer#eecs039) | 对不追踪变化的组件用 `Mut<T>`。原来只是建议 | 有 |
+| [EECS053](/zh/docs/guide/help/analyzer#eecs053) | 以 `ref` 接收追踪组件，却有路径不写它 | 有 |
+| [EECS055](/zh/docs/guide/help/analyzer#eecs055) | `[ForEach]` 方法因为可以改掉的原因逐行运行 | 有 |
+| [EECS060](/zh/docs/guide/help/analyzer#eecs060) | 并行方法或 job 写静态字段或共享对象 | 无 |
+| [EECS061](/zh/docs/guide/help/analyzer#eecs061) | 调用之后读取并行 job 的字段 | 有 |
+| [EECS067](/zh/docs/guide/help/analyzer#eecs067) | 手写的 `IGroup.Group` 或索引键，本可用 `[Group]`、`[LookupKey]` 或 `[UniqueKey]` 声明 | 有 |
+| [EECS069](/zh/docs/guide/help/analyzer#eecs069) | 会被存档写出的托管组件或单例没有 Nino 格式化器 | 有 |
+| [EECS071](/zh/docs/guide/help/analyzer#eecs071) | `[ForEach]` 方法里用 `Random.Shared` 或 `new Random(...)` | 有 |
+| [EECS080](/zh/docs/guide/help/analyzer#eecs080) | 手写并用 `entity.Run` 运行的 job，可以用 `[EntityMethod]` | 有 |
+| [EECS084](/zh/docs/guide/help/analyzer#eecs084) | `[ForEach]` 方法销毁它访问的每个实体 | 有 |
+| [EECS086](/zh/docs/guide/help/analyzer#eecs086) | 逐行累加到单例上 | 有 |
+| [EECS087](/zh/docs/guide/help/analyzer#eecs087) | `World` 参数只用来读其他实体 | 无 |
+| [EECS089](/zh/docs/guide/help/analyzer#eecs089) | 逐行向单例里的列表追加记录 | 无 |
+| [EECS091](/zh/docs/guide/help/analyzer#eecs091) | 很宽的组件，高频遍历只读其中几个字段 | 有 |
+| [EECS103](/zh/docs/guide/help/analyzer#eecs103) | 批处理方法里手写的向量循环 | 有 |
+| [EECS107](/zh/docs/guide/help/analyzer#eecs107) | 手写的邻居搜索 | 有 |
+| [EECS129](/zh/docs/guide/help/analyzer#eecs129) | 对 World 已有的单例调用 `AddSingleton<T>()`（一定会抛异常时是错误） | 有 |
+| [EECS130](/zh/docs/guide/help/analyzer#eecs130) | 组件只保存 `EntityId.Index` | 无 |
+
+下面几段说明代码修复之外还要注意的改法。
+
+#### 示例 [#v4-8-analyzer-examples]
 
 [EECS027](/zh/docs/guide/help/analyzer#eecs027) 现在也报告通过被访问的 `Entity` 逐行查带索引的组件。以前它放过这种写法，因为带索引组件的
 `Maybe<T>` 是错误（[EECS015](/zh/docs/guide/help/analyzer#eecs015)）。改成 `in` 参数，部分实体没有它时用
@@ -230,6 +267,108 @@ public ref struct Wander
 }
 ```
 
+### Nino 4.0.0-rc.7 [#v4-8-nino]
+
+EasyEcs 引用 `Nino.Serialization` 4.0.0-rc.7。生成格式化器的项目引用同一版本的 `Nino.Generator`。rc.7 还会用自己的异常拒绝
+伪造的数据。
+
+```xml tab="4.7"
+<PackageReference Include="Nino.Generator" Version="4.0.0-rc.6" />
+```
+
+```xml tab="4.8"
+<PackageReference Include="Nino.Generator" Version="4.0.0-rc.7" />
+```
+
+### `WithAny` 写出整个集合 [#v4-8-with-any]
+
+叠加使用的单类型 `[WithAny<T>]` 和 `QueryFilter.WithAny<T>()` 移除了：一个特性或一次调用写出 2 到 9 个类型，实体至少要有其中一个。
+单独一个 `WithAny<T>` 就是 `With<T>`。旧写法报 CS0305，它的代码修复会把叠加的几个合并起来。
+
+```csharp
+public record struct Stunned : IComponent;
+public record struct Frozen : IComponent;
+public record struct Speed(float Value) : IComponent;
+```
+
+```csharp tab="4.7" doccheck=skip
+[ForEach, WithAny<Stunned>, WithAny<Frozen>]
+static void Slow(ref Speed speed) => speed.Value = 0;
+
+var held = QueryFilter.Create().WithAny<Stunned>().WithAny<Frozen>();
+```
+
+```csharp tab="4.8"
+[EcsSystem]
+public ref struct HoldSystem
+{
+    [ForEach, WithAny<Stunned, Frozen>]
+    static void Slow(ref Speed speed) => speed.Value = 0;
+}
+
+public static class Holds
+{
+    public static readonly QueryFilter Held = QueryFilter.Create().WithAny<Stunned, Frozen>();
+}
+```
+
+### `Restore` 只给复制回来的行打 tick [#v4-8-restore]
+
+以前恢复快照会把所有追踪组件的每一行都算作写过。现在，捕获之后行没有变动过的表只复制回之后写过的行，也只有这些行算作写过，所以
+`[Changed<T>]` 和 `[Removed<T>]` 看到的行更少。行有变动的表照旧整张重写。`Capture` 和 `Restore` 还会推进 World 的变更 tick。
+
+网络同步照常工作：有差异的行都打了 tick。如果某个读者依赖恢复来拿到所有行（比如靠变更重建自己的副本），用从 tick 0 开始的过滤条件
+全部取一次：
+
+```csharp
+public record struct Score(int Value) : IComponent, ITracked;
+
+public static class Rollback
+{
+    public static QueryFilter Undo(World world, WorldSnapshot snapshot)
+    {
+        world.Restore(snapshot);
+        return QueryFilter.Create().Changed<Score>(0);   // 所有行，给从头开始的读者
+    }
+}
+```
+
+见[恢复快照会让别处看到什么](/zh/docs/guide/saves/snapshots#after-restore)。
+
+### 访问同一批行的方法可能合并成一次遍历 [#v4-8-fusion]
+
+过滤条件相同的相邻 `[ForEach]` 方法，以及紧接着先后运行的两个系统，现在可能合并成一次遍历：每一行（或每一块行）依次经过两个方法，
+再往下走。World 里最终的数据不变，变的是 World 之外副作用的顺序，比如写日志、往你自己的队列里加东西：它们会交错出现，而不是一个方法
+全部做完再做下一个。顺序重要时关掉它：
+
+```csharp
+public record struct Hp(int Value) : IComponent;
+
+[EcsSystem]
+public ref struct ReportSystem
+{
+    [ForEach]
+    static void Before(in Hp hp) => Console.WriteLine($"before {hp.Value}");
+
+    [ForEach(FusionMode = FusionMode.Off)]
+    static void After(in Hp hp) => Console.WriteLine($"after {hp.Value}");   // 所有 before 写完之后
+}
+```
+
+哪些方法会合并，见[遍历融合](/zh/docs/guide/basics/systems#fusion)。
+
+### `World.ParallelChunkRows` 改为 `World.MaxChunkSize` [#v4-8-max-chunk-size]
+
+常量值不变，名字换了。旧名字报 CS0117，它的代码修复会改名。
+
+```csharp tab="4.7" doccheck=skip
+int limit = World.ParallelChunkRows;
+```
+
+```csharp tab="4.8"
+int limit = World.MaxChunkSize;
+```
+
 ### 一段行的 `Mut<T>` 改为接收这段行的 `MutColumn` [#v4-8-mut-column]
 
 在批处理 job 里为某一行手写构造 `Mut<T>` 的代码（生成的代码就是这样做的，这个构造函数在 IntelliSense 里是隐藏的）不再能编译：
@@ -270,15 +409,12 @@ public struct HealJob : IForEachBatch<Hp>, INoStructuralChanges
 
 ### 新的公开类型 [#v4-8-new-types]
 
-`namespace EasyEcs` 里新增了 `ReadOnlyMaybe<T>`、`Reduce<T>`、`IReduction<T>`、`Scratch<T>`、`Lookup<T>`、`LookupExtensions`、
-`IDirectIndexed<TKey>`、`SimdMode`、`FloatMode`、`Interleaved`、`Lanes`、`IForEachMasked<…>`、`Emit<T>`、`Emitted<T>`、`EntityRandom`、
-`EntityRandomEcsExtensions`、`IForRange`、`IForSpan<T>`，瓦片相关类型（`Tile<TCell, TTile>`、`ITile<TKey>`、`ITileShape`、`TileFaces`、
-`TileNeighborhood`、`TileBoundary`、`TileIds`、`PaddedTile<TCell, TTile>`、`TileRows<TTile>`、`TileRow<TTile>`、`TileCursor<TCell, TTile>`、
-`TileReads`），以及特性 `EntityMethodAttribute`、`ConsumeAttribute`、`UpdateIntervalAttribute`、`SumAttribute`、`ProductAttribute`、
-`MinAttribute`、`MaxAttribute`、`AllAttribute`、`AnyAttribute`、`LookupKeyAttribute`、`UniqueKeyAttribute`、`GroupAttribute`、
-`GroupByAttribute`、`WhenTargetDestroyedAttribute`、`NotSavedAttribute`，以及系统相关类型（`EcsSystemAttribute`、`SystemHandle`，供生成代码使用的 `ISystemCode`、`ISystemSet`、`SystemDeclarations`、`SystemCode`、
-`GenericSystemCodeAttribute`、`MutColumn`）。某个文件引入的其他命名空间里有同名类型时，会报 CS0104（引用不明确）：写全限定名，
+下面这些类型是 `namespace EasyEcs` 里新增的。某个文件引入的其他命名空间里有同名类型时，会报 CS0104（引用不明确）：写全限定名，
 或者用 `using` 起个别名。
+
+- `EntityRandom`、`EntityRandomEcsExtensions`、`SimdMode`、`FloatMode`、`FusionMode`、`SystemHandle`、`Emit<T>`、`Emitted<T>`、`Reduce<T>`、`IReduction<T>`、`Scratch<T>`、`Lookup<T>`、`LookupExtensions`、`ReadOnlyMaybe<T>`、`Lanes`、`IForEachMasked<…>`、`IForEachRun`、`ComponentRun`、`IForRange`、`IForSpan<T>`、`IDrain<T>`、`IDirectMapped<TKey>`、`IOrderKey<TKey>`、`RowClusters`、`ClusterPair`、`Tile<TCell,TTile>`、`Cell<TCell,TTile>`、`ITile<TKey>`、`ITileShape`、`ITileLayers`、`ILayer`、`Layer<TCell,TTile,TLayer>`、`Ground<TTile>`、`TileColumns<TCell,TTile>`、`TileCursor<TCell,TTile>`、`TileRow<TTile>`、`TileRows<TTile>`、`TileIds`、`TileFaces`、`TileNeighborhood`、`TileBoundary`、`TileStencil`。
+- 特性：`EcsSystemAttribute`、`UpdateIntervalAttribute`、`EntityMethodAttribute`、`ConsumeAttribute`、`DrainAttribute`、`AccumulateAttribute`、`SumAttribute`、`ProductAttribute`、`MinAttribute`、`MaxAttribute`、`MinByAttribute`、`MaxByAttribute`、`AllAttribute`、`AnyAttribute`、`LookupKeyAttribute`、`UniqueKeyAttribute`、`GroupAttribute`、`GroupByAttribute`、`NotSavedAttribute`、`WhenTargetDestroyedAttribute`、`PrefabAttribute`、`ViewAttribute`、`TileAttribute`、`GaussSeidelAttribute`、`NeighborAttribute`、`OrderByAttribute`、`WithAnyAttribute<…>`。
+- 供生成代码使用、在 IntelliSense 中隐藏，但同样可能重名：`ConstructorFieldsAttribute`、`EveryRow`、`GenericSystemCodeAttribute`、`ILane<TSelf,T>`、`ILaneForms1`、`ILaneForms2`、`ILaneForms4`、`ILaneForms8`、`ILaneSkips4`、`ILaneWalk1`、`ILaneWalk2`、`ILaneWalk4`、`ILaneWalk8`、`IMarkedRow`、`IMode`、`IPairJob`、`IRowOrder<T>`、`ISystemCode`、`ISystemSet`、`ITileColors<TKey>`、`ITileStep`、`InlineBodyAttribute`、`Interleaved`、`Lane128<T>`、`Lane256<T>`、`Lane512<T>`、`LaneKernel`、`LaneMath`、`LaneShuffle`、`LookupLanes`、`MarkedRows`、`MutColumn`、`PairRun`、`PassingRows`、`PlaneLoads`、`RandomLanes`、`RecordLanes`、`RowBlocks`、`RowKeys`、`StreamingStores`、`SystemDeclarations`、`TableLanes`、`TileCells`、`TileColoring`、`TileNeighborCache<…>`、`TileNeighbors`、`TilePlane<TCell,TTile>`、`TileSteps<…>`、`TypeRegistry`。
 
 ## v4.6 → v4.7 [#v4-6-to-v4-7]
 

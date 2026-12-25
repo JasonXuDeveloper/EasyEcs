@@ -39,7 +39,7 @@ against the code at f9faa23. What changed in the file itself:
       `chunkSize:` (never released, no migration). `World.ParallelChunkRows` shipped in 4.7: a migration section
       (`#v4-8-...`, "`World.ParallelChunkRows` is `World.MaxChunkSize`", the CS0117 code fix the renames lane adds), a
       "Changes that need code changes" changelog line, a README What's new line. `docs/scripts/search-expectations.json`:
-      the en query `ChunkRows` -> `ChunkSize`. The threading guide's chunk section (207) stays its own item.
+      the en query `ChunkRows` -> `ChunkSize`. The threading guide's chunk section (207) stays its own item. (changelog, migration: done)
 - [ ] **S3. `[IndexKey]` -> `[LookupKey]`** (was 107, 206, 1059). Never released: no migration entry, no alias, no code
       fix (the renames lane deletes `RenamedAttributes`, owner 2026-11-07). The changelog (197, 216, en + zh) names
       `[LookupKey]` only. **Amend D129** (en + zh): its "a code fix renames it" becomes "`[IndexKey]` never shipped, so
@@ -47,7 +47,7 @@ against the code at f9faa23. What changed in the file itself:
       (`ChunkRows` -> `ChunkSize`), which D130 or the reference-design record must not promise either.
       Owner, 2026-11-07: the other migration fixes from forms that never shipped are deleted too (hook attributes,
       `[GroupBy]` on the struct, EntityRandom's tick by hand; backlog R4): no page or record may still promise them
-      (decisions, migration, analyzer.mdx, AGENTS.md's CodeFixes line, en + zh).
+      (decisions, migration, analyzer.mdx, AGENTS.md's CodeFixes line, en + zh). (changelog, migration: done)
 - [x] (W12: D147) **S7. The prefetch gates' decision record** (en + zh): proven only on this VM's 260 MiB LLC; a run on an x86 box
       with a 32 MiB LLC (`owner-m4.md` 6) is what would move a gate. Owner, 2026-11-07: that run is not made.
 - [x] **S4. Stale ApiDocs zh entries** (was 133, 170): done in c24847b.
@@ -79,15 +79,15 @@ Breaking changes since v4.7.0 (highest priority):
       `guide/help/analyzer.mdx` table rows (EECS033, 039, 055, 065, 067, 080, 084, 086, 089 say Info; EECS055 and EECS086
       report Warning or Info by case) and the intro (11-25: "a suggestion (Info) means the same cost written shorter
       (EECS033, EECS039)", EECS055 "a suggestion"), zh too; `skills/easyecs/SKILL.md` 169 ("EECS055 (a suggestion)") and
-      204 ("The suggestions, EECS033 and EECS039"). Write the severities the code has after Finish 2b.
+      204 ("The suggestions, EECS033 and EECS039"). Write the severities the code has after Finish 2b. (changelog, migration: done)
 - [ ] **`[WithAny<T>]` (one type, stacked) and `QueryFilter.WithAny<T>()` were removed** (b6c7c0b; v4.7.0
       `ForEachAttributes.cs:66`): a migration section "WithAny takes the set" with the CS0305 code fix
       (`EasyEcsCodeFixes.Declarations.cs`), a changelog breaking line, a README What's new line; `migration.mdx:18`
-      "Everything else written for 4.7 compiles unchanged" is false.
+      "Everything else written for 4.7 compiles unchanged" is false. (changelog, migration: done)
 - [ ] **The compiler-error migration fixes** on the analyzer page (#migration-fix covers class systems on CS0246 only)
       and in migration: CS0305 (`WithAny` merged). Only forms released in 4.7 get one: the other fixes of
       `EasyEcsCodeFixes.Declarations.cs` (the hook attributes, `[GroupBy]` on a struct, `EntityRandom`'s tick) are for
-      forms that never shipped either; whether they go like `RenamedAttributes` is an open question for the owner.
+      forms that never shipped either; whether they go like `RenamedAttributes` is an open question for the owner. (migration: done)
 - [x] (W12: D115-D117) **D115-D117 have no draft anywhere** (87 only reserved the numbers): write them from the commits: hooks found by
       name and EECS090 (3157a68), `WithAny` takes 2 to 9 types (b6c7c0b), `[GroupBy]` on the grouped member (0052f49),
       the world advancing `EntityRandom.Tick` on every Update (45d6170). Four choices in three numbers: the pass merges
@@ -155,8 +155,8 @@ Features missing from where they belong:
 Stale names and examples on non-history pages:
 - [ ] `guide/saves/snapshots.mdx:293` ("Buffers are copied") and its zh twin contradict copy-on-write buffers (`:81` is at
       fix-ci's item).
-- [ ] `README.md:340` `IDirectIndexed<TKey>` -> `IDirectMapped<TKey>`, and the changelog 4.8 (en + zh).
-- [ ] Changelog 4.8: "`Pad` copies the tile ..." -> `ExchangeHalo`.
+- [ ] `README.md:340` `IDirectIndexed<TKey>` -> `IDirectMapped<TKey>`, and the changelog 4.8 (en + zh). (changelog: done)
+- [x] (W11: the tiles entry was rewritten) Changelog 4.8: "`Pad` copies the tile ..." -> `ExchangeHalo`.
 - [ ] Three pages read `GetSingleton<Emitted<T>>()`, which throws before the first pass emitted anything
       (finish-scan.md item 9): `guide/performance/threading.mdx` (619, 810), `guide/help/common-mistakes.mdx` (1059, 1076),
       `guide/help/analyzer.mdx` (2360), zh too: write `GetOrAddSingleton`, as the samples do.
@@ -3221,7 +3221,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 
 ## fix-core-lane1 (backlog Lane 1, C1-C10: correctness fixes in the core)
 
-- [ ] **Changelog, Fixes** (`changelog.mdx` + zh):
+- [x] (W11: the released fixes are listed; the ordered-table, pair and `SetAll` ones are of unreleased code, so no entry) **Changelog, Fixes** (`changelog.mdx` + zh):
   - `RemoveTypes` lets a plugin unload when it ordered tables or ran a pair method: the world dropped its order
     requests (also those of a host component its pair method ordered), the orders of kept tables made by them, the
     pair states' records of the dropped tables and the sorts' spare columns; a type that takes a reclaimed bit gets its
@@ -3569,7 +3569,7 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
 - [ ] **guide/basics/project-structure + zh** (the template's `Spawner`, line 332 / zh 315): the template now declares it
   `[NotSaved]` with the comment "Set up at startup (Program.cs), so a save leaves it out." (EECS069 found it).
 - [ ] **guide/generated-members (entry points) + zh**: the bare call inside the type gets a code fix now.
-- [ ] **Changelog, New** (+ zh): EECS128-EECS132 with one line each; the code fixes for EECS024, EECS035, EECS118 and
+- [x] (W11: the new rules are in the changelog's table, EECS024/035 fixes named; the EECS021/036/086 fixes are not listed: unreleased forms, or for EECS021 not shown against 4.7) **Changelog, New** (+ zh): EECS128-EECS132 with one line each; the code fixes for EECS024, EECS035, EECS118 and
   the bare entry-point call. **Fixes**: EECS021 on a private runner method, EECS036 on a key named `Key` (the type got
   no index and `Lookup.Find` failed with CS0315), EECS086 on methods that change structure; a key probe in a helper of
   the method's own type no longer throws (the generator now prepares the index for it).
@@ -3584,7 +3584,7 @@ names already; the history pages (changelog, migration, decisions) and the gener
 The older to-dos of this file that write `Restart`, `Columns<TTile>`, `TileColumnWalk` or `MaxChunkRows` mean the new
 names.
 
-- [ ] **Migration** (en + zh, the section of the coming version), the entries the owner asked for: `tile.Restart(value)`
+- [x] (W11: only `ParallelChunkRows` has an entry, the other names never shipped (D141)) **Migration** (en + zh, the section of the coming version), the entries the owner asked for: `tile.Restart(value)`
   is `tile.ColdStart(value)`; `Columns<TTile>` is `Ground<TTile>`; `TileColumnWalk<…>` is `TileColumns<…>`;
   `World.ParallelChunkRows` is `World.MaxChunkSize` (with the CS0117 code fix, `RenamedMembers` in
   `EasyEcsCodeFixes.Declarations.cs`); `Emitted<T>.Consume` is `Emitted<T>.Drain`. Checked against `v4.7.0`'s `src`
@@ -3593,7 +3593,7 @@ names.
   a release between 4.7.0 and now carried them (`git tag` shows none after v4.7.0): the docs pass decides and records it.
 - [ ] **Changelog and README "What's new"** (en + zh): "Changes that need code changes": `World.ParallelChunkRows` is
   `World.MaxChunkSize` (links the migration section); New: the tile names above as written in the coming version
-  (`ColdStart`, `Ground`, `TileColumns`), no mention of the names that never shipped.
+  (`ColdStart`, `Ground`, `TileColumns`), no mention of the names that never shipped. (changelog: done)
 - [x] (W12: D129) **D129's amendment** (decisions, en + zh; docs-todos S3 has the text): "a code fix renames it" becomes
   "`[IndexKey]` never shipped, so no code fix, alias or migration entry (D141's rule)". R4 deleted the fixes for the
   removed hook attributes, `[GroupBy]` on the struct, EntityRandom's tick by hand, `[IndexKey]` and `ChunkRows`: no page
@@ -3648,7 +3648,7 @@ names.
   Users see no API change; Rider / VS may list `__X_Jobs` in a debugger's call stack where they saw `__ForEach`.
 - [ ] **guide/views + zh:** `entity.TryGetX(out x)` looks each component up once (no change of behavior). The
   generated members' files use the alias block (shorter text, no change).
-- [ ] **Changelog, Performance (+ zh):** EntityRandom draws, tables read at a row's index and math with no vector form
+- [x] (W11: vector loops and fusion are new in 4.8, so no entry) **Changelog, Performance (+ zh):** EntityRandom draws, tables read at a row's index and math with no vector form
   get vector loops; a fusion file no longer copies its systems' jobs. **Changelog, Fixes:** the masked walk of a
   parallel pass over a job with two widths of masked loops no longer runs past the inliner's budget (a call per word).
 - [ ] **guide/vector-loops (determinism, FloatMode) + zh: which NaN a result is.** A vector loop's results are the
@@ -3685,7 +3685,7 @@ undid the second target. What stays for users: two generator fixes and ".NET 10 
       from both, and CI runs them on both runtimes (L27); building them for .NET 11 is how the two fixes below were found. D21 (".NET 10 features only where
       they measure") gets the .NET 11 items of net11.md section 3 as one paragraph with the B0 numbers quoted (a
       decision record may quote).
-- [ ] **Changelog `### Fixes`** (the version it ships in): a `[ForEach]` method reading a uniform `[InlineArray]` table
+- [x] (W11: vector loops are new in 4.8, so no entry) **Changelog `### Fixes`** (the version it ships in): a `[ForEach]` method reading a uniform `[InlineArray]` table
       at a row's index (Kernel.Tables) no longer fails to compile in a project on .NET 11 (CS9164: .NET 11's
       `MemoryMarshal.Cast` overloads); `float` / `double` `DegreesToRadians` and `RadiansToDegrees` in a vector loop are
       the runtime's own vector form, so the lanes round as the scalar call does on every runtime (.NET 11 rounds them
@@ -3826,7 +3826,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       skill (skills/easyecs) needs nothing: users write the same methods.
 - [ ] **The live demo**: Core changed, so `bun run demo:build` and commit `docs/public/demo` with its `source.sha256`
       (CI compares it) before the merge to master.
-- [ ] **Changelog (Performance)**: the vector loop of a flat [ForEach] method (straight-line arithmetic of its
+- [x] (W11: covered by the vector-loop entries, new in 4.8) **Changelog (Performance)**: the vector loop of a flat [ForEach] method (straight-line arithmetic of its
       components' fields) also runs its rows left after the widest vector at 256 and 128 bits; the generated file of
       such a method is about half as long. Only if the A/B is level or better.
 
@@ -3921,7 +3921,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       condition, stays scalar on purpose, with EECS055's reasons quoted (the method's struct copy is already vector
       moves; a select would store every row where the method copies the passing rows). The analyzer page's EECS055
       gains the two reasons. The decision record of the lane kernel names the two refusals and their numbers. A
-      changelog line (Performance): stats recomputed from a base, 3x faster at 1,000 rows (lane-kernel.md, "Shape 12").
+      changelog line (Performance): stats recomputed from a base, 3x faster at 1,000 rows (lane-kernel.md, "Shape 12"). (changelog: no line, vector loops are new in 4.8)
 - [ ] **Shape 13, selects under nots alone** (branch feat-lane-shapes-calm): no new guide line beyond shape 11's
       (a negated condition over 1, 2 or 8-byte fields runs on the lane kernel, now also `!a && !b` / `!a || !b`
       choosing between two values). The decision record of the lane kernel names the rewrite (a select's arms swapped
@@ -4057,7 +4057,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       1,024 to 16,384 rows"), `ForEachAttributes.cs` (`ChunkSize`: "16 chunks"), the `ForEachParallel` family's summary in
       `ArityGenerator.cs` ("16 for a job that merges"); the pages `reference/reduce.mdx`, `reference/foreachattribute.mdx`
       (regenerated), `guide/performance/threading` where it says how a reducing pass is cut, D125's text.
-- [ ] **Changelog (Performance or Fixes, by the numbers):** a parallel `Reduce<T>` / `Emit<T>` pass cuts its chunks
+- [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance or Fixes, by the numbers):** a parallel `Reduce<T>` / `Emit<T>` pass cuts its chunks
       from its rows and the bytes each row reads; a float result is still the same at any thread count.
 - [ ] **DocCheck: 28 problems on ffcc09a4 (fix-generated-dead-lines merged), none on the pages that branch touched.**
       The 16 above (guide/help/analyzer, guide/performance/grids), plus 12 EECS055 warnings on pages whose fences use the
@@ -4108,7 +4108,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [ ] **Stale XML docs** (with their zh entries in `tools/docs/ApiDocs/zh`): `Reduce<T>` and `ForEachAttribute.ChunkSize`
       say a merging pass cuts 16 chunks of 1,024 to 16,384 rows, and the generated `ForEach*Parallel` summary says "16
       for a job that merges": it is MergedChunks (64) with the MinChunkBytes floor, and now one chunk runs uncut.
-- [ ] **Changelog (Performance):** small parallel reductions and emits (fewer rows than one chunk) run as fast as the
+- [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance):** small parallel reductions and emits (fewer rows than one chunk) run as fast as the
       serial method (up to 1.3x faster than before at 1,000 rows).
 - [ ] **Roadmap:** none.
 
@@ -4132,7 +4132,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the runner measures now and then while wide; a parallel pass whose rows contend (a shared total updated per row,
       a lock, a concurrent queue) now runs on one thread at its serial cost instead of several times slower, but
       Reduce<T> / Emit<T> remain the forms to write (they scale; the contended forms only stop losing).
-- [ ] **Changelog (Performance):** parallel passes whose rows contend for shared state (Interlocked, a lock, a
+- [x] (W11: changelog performance, the parallel passes line, no numbers) **Changelog (Performance):** parallel passes whose rows contend for shared state (Interlocked, a lock, a
       ConcurrentQueue) run at their serial cost (5x to 25x faster than before, link the threading page).
 - [ ] **Roadmap:** none (a fix of an existing feature).
 
@@ -4146,7 +4146,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       generated pass (its one-chunk path 1.2x slower: the method grew). Numbers: backlog C0f.
 - [ ] **Guide** (`guide/performance/threading`, where a pass running alone is described): such a pass costs about its
       serial form plus its cut; nothing to write differently.
-- [ ] **Changelog (Performance):** a parallel pass with a `Reduce<T>` or `Emit<T>` that runs on one thread costs less
+- [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance):** a parallel pass with a `Reduce<T>` or `Emit<T>` that runs on one thread costs less
       (a short pass about 15 % less; link the threading page).
 - [ ] **Roadmap:** none.
 
@@ -4169,7 +4169,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       sort (a large table with churn every tick is sorted every update: cheaper there, measured), so nothing to set.
       Mention it where `Interval` / `OrderRows` is described, and in the pitfalls (a table no pair pass reads keeps its
       cadence).
-- [ ] **Changelog (Performance):** pair passes over tables whose rows come and go every tick (2.7x at 0.1 % of 10,000
+- [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair passes over tables whose rows come and go every tick (2.7x at 0.1 % of 10,000
       rows a tick, up to 87x at 1 % of 100,000), and a moving crowd's redraws of its cluster pairs (the grid).
 - [ ] **Roadmap:** none (a fix of an existing feature).
 
@@ -4187,7 +4187,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       bit: hunters that lost their target) now costs about its passing clusters, not the table: the search for the
       few is the form to write (no hand-kept list of seekers). Name what still scales with the tables (each pass
       reads both tables' boxes; research-pair-draw-few).
-- [ ] **Changelog (Performance):** pair methods whose filter passes few rows (3.4x at 3 of 1,000 rows passing, 1.4x at
+- [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods whose filter passes few rows (3.4x at 3 of 1,000 rows passing, 1.4x at
       30), and pair passes whose lists are drawn often (churned tables: up to 1.1x).
 - [ ] **Roadmap:** none (a fix of an existing feature).
 
@@ -4205,7 +4205,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [ ] **Guide** (`guide/pairs`, filters and costs): replace the research-pair-filtered-rows line "each pass reads both
       tables' boxes" with what is true now: a filter that few rows pass costs its passing clusters and the
       neighbors' table's boxes (still read every pass: a neighbors' table that moves fast draws the list again).
-- [ ] **Changelog (Performance):** pair methods whose filter passes few rows (1.4-1.5x more at 3 of 1,000 rows passing,
+- [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods whose filter passes few rows (1.4-1.5x more at 3 of 1,000 rows passing,
       on top of research-pair-filtered-rows').
 - [ ] **Roadmap:** none (a fix of an existing feature); VoxelServer step 4 stays open (backlog).
 
@@ -4221,7 +4221,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [ ] **Guide** (`guide/performance/memory` or wherever growth and `Reserve` are costed): a table grown without a
       reservation copies its rows at each doubling; what the copy writes is no longer zeroed first. Only if the page
       states what a growth step costs; otherwise nothing.
-- [ ] **Changelog (Performance):** tables grown or trimmed without a reservation (a grow and trim of 100k rows up to
+- [x] (W11: changelog performance) **Changelog (Performance):** tables grown or trimmed without a reservation (a grow and trim of 100k rows up to
       1.2x faster, fewer page faults).
 - [ ] **Roadmap:** none.
 
@@ -4294,7 +4294,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       finalizer, the hidden switch `EasyEcs.NativeColumns` (AppContext) and the pinned-heap fallback where the library
       does not load, Native AOT's static link and WebAssembly's native build. **Threading** (`guide/performance/threading`):
       a resize during a parallel pass keeps the old block until no pass runs; nothing to do for the user.
-- [ ] **Changelog (Performance):** a world's unmanaged memory on mimalloc: fewer gen2 collections, faster creation,
+- [x] (W11: changelog performance) **Changelog (Performance):** a world's unmanaged memory on mimalloc: fewer gen2 collections, faster creation,
       capture and load; the package carries mimalloc for linux-x64/arm64, win-x64/arm64 and osx-x64/arm64, links it into
       Native AOT executables and compiles it into WebAssembly apps that build natively.
 - [ ] **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
@@ -4353,7 +4353,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
 - [ ] **ApiDocs**: `tools/docs/ApiDocs` reads EasyEcs.Core only: add EasyEcs.Native's XML docs (its public members have
       them) and their zh entries in `tools/docs/ApiDocs/zh/`, then regenerate the reference.
 - [ ] **README "What's new" and the changelog (New)**: a world exported as a C shared library (`EasyEcs.Native`,
-      `[ExportWorld]`), once N5 packs the package (the changelog states what users can install).
+      `[ExportWorld]`), once N5 packs the package (the changelog states what users can install). (changelog: done)
 - [x] (done: W10) **Glossary** (en + zh): C ABI, FFI, Native AOT shared library (`NativeLib=Shared`), export / entry point, handle.
 - [ ] **Public skill** (`skills/easyecs/SKILL.md`): `[ExportWorld]` and its rules (one per assembly, static, no
       parameters, in the published project), EECS134-135.
@@ -4500,7 +4500,7 @@ names its parameters after the components (C# only, no caller). The C struct of 
       the research (Rust ~ C, Node ~45 ns, Go ~75 ns a call: interop.md), as BenchTable rows once measured in CI.
 - [x] (done: W10) **api.mdx / .zh.mdx**: the build target's properties (a table), what each generated file holds; no complexity rows
       (no runtime API); the model (`WorldBindings`) is internal.
-- [ ] **README "What's new" and the changelog (New)**: bindings for C, Rust, Node and Go written by the build, with N5.
+- [ ] **README "What's new" and the changelog (New)**: bindings for C, Rust, Node and Go written by the build, with N5. (changelog: done)
 - [x] (done: W10) **Glossary** (en + zh): binding, `-sys` crate, cgo, koffi, `_Static_assert`, rpath.
 - [ ] **Public skill**: after publishing, use the generated bindings rather than declaring functions by hand; batch first
       (runs, arrays) from Node and Go; never keep a run's slice across a structural call.
@@ -4671,7 +4671,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       offline build needs the registry packages cached (Cargo's vendor, an npm cache, `GOFLAGS=-mod=mod` with a module
       cache), `go mod tidy` after the first build, one library per process (a process linking two worlds' crates fails).
 - [ ] **README "What's new" and the changelog (New)**: EasyEcs.Native on NuGet (with N1-N4's features: `[ExportWorld]`,
-      exports, bindings, host systems) and the crates / npm package / Go module, linking the guide page.
+      exports, bindings, host systems) and the crates / npm package / Go module, linking the guide page. (changelog: done)
 - [x] (done: W10) **api.mdx / .zh.mdx**: the package's table (what each package holds; no runtime API of their own beyond the ABI's).
 - [x] (done: W10) **Glossary** (en + zh): crate, npm package, Go module, Trusted Publishing (可信发布).
 - [ ] **Public skill**: install `EasyEcs.Native`, never hand-copy the generated bindings into a registry package; the
@@ -4764,7 +4764,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       Hilbert curve for two axes.
 - [ ] **Guide** (`guide/pairs`, how the order works): the curve the generated order uses, and why a crowd's
       clusters are compact; nothing for users to set.
-- [ ] **Changelog (Performance):** pair methods over two axes (1.3-1.9x on the crowd benchmarks: fewer cluster
+- [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods over two axes (1.3-1.9x on the crowd benchmarks: fewer cluster
       pairs), and the parallel pass writing both sides on a sparse table (it ran on one thread).
 - [ ] **Roadmap:** none (a fix of an existing feature); `research-pair-hilbert-3d` stays in the backlog.
 
@@ -4781,7 +4781,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [ ] **`guide/performance`** (structural changes in passes, where tombstones are explained, if a page says the list
       grows): a table lists a tombstone per word of its rows; a burst past that is closed by a vectorized scan of the
       rows when the pass ends.
-- [ ] **Changelog (Fixes):** a parallel pass's first run copied the world's array of pass states at twice its length
+- [x] (W11: the tombstone list is listed; pass states and ordered-index reserve are of unreleased code) **Changelog (Fixes):** a parallel pass's first run copied the world's array of pass states at twice its length
       for every new pass (one copy per pass type, the array doubling each time: 64 KB at the third); a pass destroying
       many rows no longer grows its table's tombstone list; an ordered index built after a reserve sorts into its
       reserved keys.
@@ -4809,7 +4809,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       (replaces research-pair-wide-clusters' line above, which says Morton over three).
 - [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item names the Hilbert curve for two and three axes.
 - [ ] **Guide** (`guide/pairs`, how the order works): the curve over two or three axes; nothing for users to set.
-- [ ] **Changelog (Performance):** pair methods over three axes (Pairs3DBenchmark 0.63-0.84 of the time: fewer
+- [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods over three axes (Pairs3DBenchmark 0.63-0.84 of the time: fewer
       cluster pairs).
 - [ ] **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.
 
@@ -4821,7 +4821,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       `ConditionalSelect` per layer", "the method does it"): both are plain methods now.
 - [ ] **Guide, the vector loops' page + zh:** a loop over bytes or shorts may compare with a `byte` / `short` local, not
       only with a constant.
-- [ ] **Changelog (Performance):** a vector loop over `byte`, `sbyte`, `short` or `ushort` elements compares them with a
+- [x] (W11: vector loops are new in 4.8, so no entry) **Changelog (Performance):** a vector loop over `byte`, `sbyte`, `short` or `ushort` elements compares them with a
       local or parameter of such a type; it stayed scalar before (EECS055 "compares ints that 8-bit lanes do not hold").
 - [ ] **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
 
@@ -4837,7 +4837,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] **`guide/basics/prefabs`** (+ zh), where `ReserveBuffers` is taught, and `guide/data/dynamic-buffers#pool`: a world's
       reserve is its own, beside what other worlds reserved, until it is disposed; `FillPool` stays the process's.
 - [x] **`guide/production/diagnostics#trim`** (`TrimExcess`): it also lets the lists of emitting passes go.
-- [ ] **Changelog (Fixes):** worlds emitting the same record on several threads no longer grow each other's lists; a second
+- [x] (W11: `Emit` is new in 4.8, so no entry) **Changelog (Fixes):** worlds emitting the same record on several threads no longer grow each other's lists; a second
       world's `ReserveBuffers` no longer counts the first's lists as its own.
 - [x] (W12: D173) In the same record, the numbers: against 918ababc the parallel emit rows are 6-12 % faster or level at 0 B.
       `EmitSerial` at 100,000 rows read 8-10 % slower in three A/B rounds, although the row loop's Tier1 code is the
