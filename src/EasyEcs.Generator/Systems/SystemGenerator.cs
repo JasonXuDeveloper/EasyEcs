@@ -577,7 +577,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 ? $"{world}.SingletonRef<{p.Type}>().Value" : Escape(p.Name))));
         // a destroy that may take another row out of the pass (a child): the method's own job, which sees it go
         string alone = simd.StructuralChanges.Contains("Destroy")
-            ? $" && {world}.DestroysAlone<{method.ComponentTypes}, {job}>({(simd.CountsRows ? "true" : "false")}{filter})" : "";
+            ? $" && ({world}.DestroysAlone<{job}>({(simd.CountsRows ? "true" : "false")}) || {world}.DestroysAlone<{method.ComponentTypes}, {job}>({(simd.CountsRows ? "true" : "false")}{filter}))" : "";
         sb.Append($"{indent}if ({job}.Vectorizes{inOrder}{alone})\n{indent}{{\n");
         Pass(method, job, indent + "    ");
         if (MarksRows(simd)) sb.Append($"{indent}    {local}.d0.ForEach(ref {local}); // the rows the pass marked, each with the method's changes in order\n");
