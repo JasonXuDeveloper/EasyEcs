@@ -6,8 +6,8 @@ namespace EasyEcs.Benchmark;
 
 /// <summary>
 /// Agents that push their neighbours apart (<see cref="Crowd"/>, 24 neighbours each), per tick: the uniform grid a user
-/// writes by hand, ids per cell and each neighbour read through a lookup (<c>GridByHand</c>, the baseline of
-/// <see cref="PairsBenchmark"/>), against the pair method (<see cref="CrowdPairs"/>): the method a user writes for one
+/// writes by hand, with ids per cell and each neighbour read through a lookup (<c>GridOfIds</c>), or with the positions
+/// and velocities copied into the cells, the faster form by hand (<c>GridOfCopies</c>); against the pair method (<see cref="CrowdPairs"/>): the method a user writes for one
 /// pair, the generator ordering the rows and finding the pairs; writing both sides of each pair once
 /// (<c>PairMethodBothSides</c>); and on every thread the world allows (<c>PairMethodParallel</c>). Each invocation runs
 /// 20 ticks, so work done every few ticks is shared out. Setup checks every form against a double-precision reference.
@@ -25,7 +25,8 @@ public class PairMethodBenchmark
     public void Setup()
     {
         _grid = Crowd.Create(Agents, Density.Crowd);
-        Check(_grid, Crowd.Reference(_grid), nameof(GridByHand), Crowd.GridTick);
+        Check(_grid, Crowd.Reference(_grid), nameof(GridOfIds), Crowd.GridTick);
+        Check(_grid, Crowd.Reference(_grid), nameof(GridOfCopies), Crowd.CopiedGridTick);
 
         _pairs = Crowd.Create(Agents, Density.Crowd);
         CrowdPairs.Tick(_pairs); // the first pass orders the rows: the reference after it
@@ -51,9 +52,15 @@ public class PairMethodBenchmark
     }
 
     [Benchmark(Baseline = true, OperationsPerInvoke = Ticks)]
-    public void GridByHand()
+    public void GridOfIds()
     {
         for (int t = 0; t < Ticks; t++) Crowd.GridTick(_grid);
+    }
+
+    [Benchmark(OperationsPerInvoke = Ticks)]
+    public void GridOfCopies()
+    {
+        for (int t = 0; t < Ticks; t++) Crowd.CopiedGridTick(_grid);
     }
 
     [Benchmark(OperationsPerInvoke = Ticks)]
