@@ -135,6 +135,10 @@ for (int i = 0; i < 100_000; i++)
 world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health(100));
 ```
 
+在 Linux 5.14 及以上，预留时还会立即让这些内存缺页，所以填充世界的那一帧不再付缺页的代价
+（[D163](/zh/docs/decisions#d163-populate-reservations)）。开启了透明大页时，预留出的大表还会放在 2 MiB 页上；一行行长大的表则不会
+（[FAQ](/zh/docs/faq#huge-pages)）。
+
 只有 World 第一次装满时才要付扩容的钱。空间已经够的 World，创建和销毁都是全速：见[单项操作](/zh/docs/comparison#operations)里的
 `CreateDestroy`。
 

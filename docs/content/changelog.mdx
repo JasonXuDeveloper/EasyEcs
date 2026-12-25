@@ -170,6 +170,9 @@ major or minor version that needs code changes? The
   to reach its peak. See [prefabs](/en/docs/guide/basics/prefabs#reserve).
 - Vector loops use the hardware's widths on x64 and ARM64. For Native AOT, set `IlcInstructionSet` to get the AVX
   forms (the templates and samples do). See [Native AOT](/en/docs/faq#native-aot).
+- Native AOT's default x64 baseline (no AVX): loops over optional components and masked rows check no class on each
+  vector any more, and run faster
+  ([D184](/en/docs/decisions#d184-x64-literal-masks)).
 - Tables that grow or trim without a reservation do it faster, with fewer page faults.
 - The source generators and the analyzer do much less work per keystroke and per build.
 
