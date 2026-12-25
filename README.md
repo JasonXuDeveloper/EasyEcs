@@ -25,7 +25,7 @@ move your pointer across the particles. The demo's C# runs through Mono AOT to W
 [movement](demo/EasyEcs.Demo/Systems/MovementSystem.cs) and [drag](demo/EasyEcs.Demo/Systems/DragSystem.cs) systems
 are plain `[ForEach]` methods written for one particle, which the generator turns into vector loops.
 
-<a href="https://ecs.xgamedev.net/en/docs/demo"><img src="docs/public/demo-vortex-100k.png" alt="EasyEcs browser demo with 100k particles forming a vortex and live ECS timings" width="560"></a>
+<a href="https://ecs.xgamedev.net/en/docs/demo"><img src="docs/public/demo-vortex-100k.png" alt="The EasyEcs browser demo moving 100,000 sparks" width="560"></a>
 
 ```bash
 dotnet add package EasyEcs        # generator, analyzer and Nino included
