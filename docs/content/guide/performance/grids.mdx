@@ -144,6 +144,11 @@ another plate reads exactly as one in this plate. The generator:
 - where it can prove from your method what a row of all-zero cells gives, fills such rows without running them,
 - runs tiles on the world's threads when `Parallel = true`.
 
+Besides its cells, the method may take components of the tile's entity, singletons and values you pass. The rows are
+vector loops with the same results, bit for bit, as your method run cell by cell. A cell read at an offset that is not a
+constant, or handed to a helper method, makes every cell run your method
+([EECS055](/en/docs/guide/help/analyzer#eecs055) says so).
+
 </Step>
 </Steps>
 
