@@ -27,10 +27,20 @@ const reference = /\/docs\/reference\//;
 const history = /\/docs\/(changelog|decisions|migration|roadmap)\b/;
 const historyWeight = 0.75;
 
+/**
+ * A guide page's heading names what the section teaches, so it counts for more
+ * than a paragraph, and than the headings of the pages that list everything
+ * (features, glossary, cheat sheet, analyzer rules): "view" finds the section
+ * on views before the glossary's entry.
+ */
+const guide = /\/docs\/guide\/(?!help\/)/;
+const guideHeadingWeight = 1.25;
+
 /** A record of the index: Fumadocs' `type` ('page' for a title) and `url` */
 function weight(record: Record<string, unknown>) {
   const url = String(record.url);
   if (record.type === 'page' && !reference.test(url)) return titleBoost;
+  if (record.type === 'heading' && guide.test(url)) return guideHeadingWeight;
   return history.test(url) ? historyWeight : 1;
 }
 
