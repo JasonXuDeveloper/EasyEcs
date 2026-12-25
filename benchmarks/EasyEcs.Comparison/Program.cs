@@ -65,6 +65,8 @@ public static class Program
         var parallel = new ParallelQueryComparison();
         var saves = new SaveComparison();
         var cold = new ColdCreateComparison();
+        var conditional = new ConditionalComparison();
+        var neighbors = new NeighborComparison();
         (string Name, Action Setup, Action Cleanup)[] setups =
         [
             ("ChangeTracking EasyEcs", changes.SetupEasyEcs, changes.Cleanup),
@@ -100,6 +102,14 @@ public static class Program
             ("Save EasyEcs", saves.SetupEasyEcs, saves.Cleanup),
             ("Save Friflo", saves.SetupFriflo, saves.Cleanup),
             ("Save DefaultEcs", saves.SetupDefaultEcs, saves.Cleanup),
+            ("Conditional EasyEcs", conditional.SetupEasyEcs, conditional.Cleanup),
+            ("Conditional Friflo", conditional.SetupFriflo, conditional.Cleanup),
+            ("Conditional Arch", conditional.SetupArch, conditional.Cleanup),
+            ("Conditional DefaultEcs", conditional.SetupDefaultEcs, conditional.Cleanup),
+            ("Neighbors EasyEcs", neighbors.SetupEasyEcs, neighbors.Cleanup),
+            ("Neighbors Friflo", neighbors.SetupFriflo, neighbors.Cleanup),
+            ("Neighbors Arch", neighbors.SetupArch, neighbors.Cleanup),
+            ("Neighbors DefaultEcs", neighbors.SetupDefaultEcs, neighbors.Cleanup),
             ("ColdCreate (every library)", cold.CheckAll, static () => { }), // each case cleans up after itself
         ];
         bool ok = true;

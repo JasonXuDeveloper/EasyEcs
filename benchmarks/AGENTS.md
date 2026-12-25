@@ -398,7 +398,8 @@ benchmarks/EasyEcs.Comparison/         BenchmarkDotNet against Arch, Friflo.Engi
   FrifloSimulation.cs                  its port to Friflo.Engine.ECS
   OperationBenchmark.cs                per operation
   FeatureBenchmark.cs                  change tracking, removal detection, indexes
-  QueryComparisons.cs                  value queries, parallel queries, saves
+  QueryComparisons.cs                  value queries, conditional arithmetic with a total, neighbors (the other libraries
+                                       over one shared grid, NeighborGrid), parallel queries, saves
   StructureComparisons.cs              hierarchy, relations, disable, structural changes
   BulkComparisons.cs                   bulk changes, spawns
   SystemComparisons.cs                 parallel systems
