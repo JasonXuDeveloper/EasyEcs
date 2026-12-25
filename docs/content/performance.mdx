@@ -124,15 +124,12 @@ takes <BenchValue k="cold.reserved.arch" /> reserved, <BenchValue k="cold.reserv
 
 **One by one with nothing reserved, Arch is faster.** EasyEcs takes <BenchValue k="cold.perEntity" />,
 <BenchValue k="cold.perEntity.overArch" /> as long as Arch's <BenchValue k="cold.perEntity.arch" />. Without a
-reservation, a fresh table grows by doubling, and so does the entity storage. Their arrays past 85,000 bytes go to the
-large object heap, and once the allocations there pass the runtime's budget, .NET starts a full collection: one per new
-world in this benchmark, and most of the difference. Arch keeps entities in chunks of 16 KB, small objects that never
-reach that heap. Friflo and DefaultEcs pay the collection too and stay slower than EasyEcs.
+reservation, a fresh table grows by doubling, and so does the entity storage, and each step copies what is there.
 
-A reservation sizes the table and the entity storage once and puts the entity records on the pinned object heap, so
-the run stays under both budgets and no collection starts
-([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)); the loop without
-it takes <BenchValue k="cold.reserved.speedup" /> as long. So when you know how many entities a world is about to
+A reservation sizes the table and the entity storage once
+([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap); unmanaged
+columns and entity records are native memory, [D170](/en/docs/decisions#d170-mimalloc)); the loop without it takes
+<BenchValue k="cold.reserved.speedup" /> as long. So when you know how many entities a world is about to
 get, say so:
 
 ```csharp
@@ -504,7 +501,7 @@ times every system run.
 | A closure or LINQ in per-update code | Garbage every tick | [EECS028](/en/docs/guide/help/analyzer#eecs028) (warning), and `AllocationTests`-style checks in your own tests |
 | A lookup through the visited `Entity` in a `[ForEach]` method | A search per row | [EECS027](/en/docs/guide/help/analyzer#eecs027) (warning) |
 | A structural change entity by entity over a query | One row moved per call | [EECS030](/en/docs/guide/help/analyzer#eecs030) (warning, code fix: the bulk call) |
-| Filling a fresh world one entity at a time, nothing reserved | Doubling arrays on the large object heap start a full collection ([above](#cold-create)) | [EECS031](/en/docs/guide/help/analyzer#eecs031) (warning, code fix: `CreateEntities` or `Reserve<T1, …, Tn>(n)`) |
+| Filling a fresh world one entity at a time, nothing reserved | Tables and entity storage double step by step, copying at each ([above](#cold-create)) | [EECS031](/en/docs/guide/help/analyzer#eecs031) (warning, code fix: `CreateEntities` or `Reserve<T1, …, Tn>(n)`) |
 
 ## What is covered [#coverage]
 

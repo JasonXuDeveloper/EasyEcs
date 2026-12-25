@@ -375,9 +375,8 @@ against one by one.
 </Tabs>
 
 **One by one with nothing reserved, Arch is faster** (EasyEcs takes <BenchValue k="cold.perEntity.overArch" /> as
-long with three components). A fresh EasyEcs table and its entity storage grow by doubling; the large arrays land on
-the large object heap and set off a full collection once per new world. Arch's 16 KB chunks never reach that heap.
-Reserved, or in one call, nothing starts a collection and EasyEcs is the fastest of the four
+long with three components). A fresh EasyEcs table and its entity storage grow by doubling, copying at each step.
+Reserved, or in one call, they are sized once and EasyEcs is the fastest of the four
 ([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap); what to write:
 [Performance](/en/docs/performance#cold-create)).
 
@@ -391,9 +390,10 @@ scheduler, DefaultEcs an `AEntitySetSystem` with a `DefaultParallelRunner`.
 
 **EasyEcs does not win this one**: Arch and Friflo (<BenchValue k="parallelQuery.friflo" />) come out ahead of
 EasyEcs (<BenchValue k="parallelQuery.easyecs" />), within this run's error. Their runners keep worker threads of
-their own; EasyEcs runs on the calling thread plus thread-pool helpers that it wakes only while they pay. Measured back to back, as BenchmarkDotNet
-does, dedicated workers win; in a server tick where passes are milliseconds apart, a dedicated spinning crew measured
-worse in tail latency and CPU per tick ([D22](/en/docs/decisions)), so EasyEcs keeps the thread pool.
+their own. EasyEcs runs on the calling thread plus helper threads of its own that spin for 100 µs after a pass, then
+park, and wakes them only while measured runs show they pay, so a small pass between server ticks runs alone
+([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay); when to use a
+parallel method: [threading](/en/docs/guide/performance/threading#parallel-foreach-methods)).
 
 `ParallelSystemsComparison`: four independent systems over 100,000 entities, sequential and in parallel. DefaultEcs
 is the only peer that schedules whole systems in parallel (`ParallelSystem<T>`); EasyEcs forms the stage from the
