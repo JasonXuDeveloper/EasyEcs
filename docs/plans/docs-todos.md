@@ -23,6 +23,8 @@ against the code at f9faa23. What changed in the file itself:
   api / glossary / README / cheat sheet (23b2b1e), and six boxes of "Performance checks" / "Also in 4.8" done by
   earlier branches.
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 4 internal)
+
 ### Merged items
 
 - [x] (W14: docs: the pages say EECS002-138; only .claude/skills/audit-analyzer/SKILL.md still says EECS133) **S1. The analyzer's range is EECS002-EECS123** (was 86, 114, 168, 176, 187, 225). Pages that still say
@@ -570,10 +572,14 @@ WorldSimulation -14 %, MultiWorld -6 %, BattleServer level, all 0 B.
   on best runs (705 vs 821 us): the runner's wide path is unchanged, so suspect noise. Rerun ParallelForEach +
   ParallelSystems alone once #156 finishes, before merging e221fee.
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 1 internal)
+
 ## Merge notes (agents started before e7a47e6)
 - The rules file's source is now skills/easyecs/SKILL.md. An agent branch that edits docs/public/easyecs-rules.md
   (the analyzer agent: AI migration guide) -> port its edit into SKILL.md, then `bun run sync:rules`.
 - Agents' new rules/features -> add to SKILL.md in the docs pass.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 2 internal)
 
 ## Folder restructure (after every agent branch is merged, before the docs pass)
 Core (71 flat files) -> Entities/ Storage/ Queries/ Systems/ Parallel/ Indexes/ Relations/ Persistence/ (namespace stays EasyEcs).
@@ -583,6 +589,8 @@ Agents' CLAUDE.md layout edits: port into src/*/CLAUDE.md maps (the root no long
 - Agents' branches edit CLAUDE.md (now the one line @AGENTS.md): on merge take ours for CLAUDE.md files and port their
   edits into AGENTS.md / the directory AGENTS.md file maps; run tools/filemaps.sh.
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 1 internal)
+
 ## Declaration surface (declarations.md) — mine at merge, no approval needed
 - P7: renumber EECS090+ across feat-analyzer / feat-inline / feat-views in merge order.
 - P10: [EditorBrowsable(Never)] on non-generic IIndexed / IUniqueIndexed.
@@ -591,6 +599,8 @@ Agents' CLAUDE.md layout edits: port into src/*/CLAUDE.md maps (the root no long
 - P8 (inline lambda passes refuse [Changed<T>]) + one cheat-sheet rule for the four ways to write a pass outside a system. (cheat-sheet: done)
 - P9 ChunkSize inference: only after feat-sched autotuner tries < 1024 rows, with benchmarks.
 - Owner decisions pending: P1 WithAny<A,B>, P2 hooks by name, P3 ReadOnlyMaybe param, P4 [GroupBy] on member, P6 [Archetype] name/Prefab, EntityRandom.Tick advanced by Update.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 1 obsolete, 6 internal)
 
 ## Renumbering at merge (naming audit, sent to agents)
 Merge order: declarations, analyzer, hugepages, cow-buffers, sched, structural-simd, fusion, inline, views.
@@ -610,6 +620,8 @@ Kept names (decided): AsX/TryGetX (D109), FusionMode (mirrors SimdMode).
 - Scheduling (owner, again): at most 2 agents writing code at once; benchmarks serialize on the lock. Now: declarations, analyzer (+ hugepages finishing its benchmark run). Queue in merge order: cow-buffers, sched, structural-simd, fusion, inline, views; then wide rows (#160) and cell kernels, then docs pass (#141).
 - Removed 9 merged worktrees (+ local branches) and scratch abmaster/genbase; kept fullrun (213 BDN results).
 
+(checked line by line 2026-12-25: 2 written, 0 added, 0 obsolete, 4 internal)
+
 ## Owner review decided (2026-10-24), removed from docs/owner-review.md
 - Declined -> one decision record in the docs pass (decisions.mdx + zh, "Declarations not added" with each reason):
   infer ITracked; infer Mut<T>; infer [Consume]; [With<A,B>]/[Without<A,B>] arity; auto Phase; ISystemGroupWithAny;
@@ -620,6 +632,8 @@ Kept names (decided): AsX/TryGetX (D109), FusionMode (mirrors SimdMode).
 - widelanes round 2 confirms round 1 (ratio to scalar, 1024 light/heavy, 100k light/heavy): Split 0.17/0.19/0.15/0.21;
   Avx512Permute 0.62/0.34/0.99/0.57; Avx2Transpose 1.13/0.60/1.00/0.76; RowPerVector 1.20/1.28/1.16/1.18;
   Avx2Gather 1.51/2.19/0.99/2.17. Numbers for D118 (split first) and #160's AVX2 gate (heavy math only).
+
+(checked line by line 2026-12-25: 2 written, 0 added, 0 obsolete, 2 internal)
 
 ## Merged feat-analyzer (16989bb, 2026-10-24): EECS055 Warning/Info split, EECS091 cold fields + split code fix, EECS092 uncleared Emitted records, ScalarReason; D118-120. No Core change, so no runtime A/B; tests 2015/2015.
 Docs to-dos: skills/easyecs/SKILL.md text in docs-todo-analyzer-rules.diff (renumbered; incl. "Migrating object-oriented code" section D119 cites); analyzer.mdx en/zh (EECS091/092, EECS055 severity, split fix; range: EECS002-EECS123 (merged: "Sweep 2026-11-07", item S1)); high-performance "split first, the fix writes it"; common-mistakes "Leaving Emitted<T> full" now EECS092; troubleshooting, changelog, roadmap; HotColdBenchmark into bench.json; rerun ReduceBenchmark Bounds*; zh glossary 热字段/冷字段, 遍历; 36 EECS033 hits in docs fences (base).
@@ -632,10 +646,14 @@ WP3 (NativeMemory columns): its huge-page motive is weak now; only build if it p
 Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSBUILDDISABLENODEREUSE=1.
 - TODO when the machine is quiet: build benchmarks/EasyEcs.Benchmark on the work tip (LookupChaseBenchmark merged unbuilt at 9ad7be1; reviewed: no changed APIs).
 
+(checked line by line 2026-12-25: 1 written, 0 added, 0 obsolete, 0 internal)
+
 ## #161 add-on (from the constant-fold question)
 - Kernel: lower Math/MathF.Pow(x, c) with a constant small integer c (2, 3, 4; 0.5 -> Sqrt; -1 -> 1/x) to multiplies
   instead of keeping the method scalar (EECS055 "Pow has no vector form"). Same family as the uniform hoisting in
   Scalar(); tests: each exponent, non-constant exponent stays scalar with its reason; BDN against the scalar loop.
+
+(checked line by line 2026-12-25: 0 written, 1 added [vector-loops], 0 obsolete, 0 internal)
 
 ## feat-sched merged (b3ce794) — docs to-dos
 - D22 "No spinning, no dedicated threads" is stale (Workers spin 100 µs): rewrite.
@@ -643,6 +661,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - guide threading/reductions: determinism without ChunkSize (16 chunks for merging passes).
 - [x] (done: reference regenerated in c24847b, no hook-attribute or `WithAny<T>` page left) ApiDocs: 38 problems from the declarations merge (oncreate/ondestroy/onupdate attrs, QueryFilter.WithAny<T> entries to delete); rerun tools/docs/ApiDocs and regenerate docs/content/reference.
 - [x] (done: research-scratch-flake, backlog) Flaky allocation tests (ScratchTests.AParallelPassWithScratchDoesNotAllocateAfterWarmUp, ParallelEmits*): no measurement race; on .NET 11 a `ManualResetEventSlim`'s lock is a `Lock`, and a wake blocked on it made the lock's wait event (120 B) on the posting thread. The helpers park on an `AutoResetEvent` now. D128 (+ zh) gains a bullet: "From .NET 11 a ManualResetEventSlim waits on a Lock too": the helpers' wake event, 120 B on the posting thread once per helper when a wake finds it inside its wait; an AutoResetEvent's Set and wait allocate nothing (harness: 2 of 1.05 M wakes allocated with the slim event on net11, 0 of 2.8 M with the AutoResetEvent on net10 and net11); the BenchmarkDotNet rows of the fix's A/B (backlog item).
+
+(checked line by line 2026-12-25: 2 written, 0 added, 1 obsolete, 0 internal)
 
 ## feat-cow-buffers merged — docs to-dos (D124)
 - D124 copy-on-write DynamicBuffer lists (vLLM shared blocks): text in the agent's first report (later.md has it via this note):
@@ -658,6 +678,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
   complexity (Instantiate/Clone O(components); Capture/Restore buffers O(1)/row; first write O(count)), changelog line.
 - bench.json: BufferSharingBenchmark, BufferSnapshotBenchmark new classes to sync.
 
+(checked line by line 2026-12-25: 2 written, 0 added, 0 obsolete, 1 internal)
+
 ## feat-structural-simd merged (cb9e156) — docs to-dos (D122 already written by the agent)
 - Guide page (vector loops / structural changes): "You write / The generator writes" tabs for BattleServer's Die.
 - README example + What's new + migration note: entity-taking methods now vectorize; EECS055/056 reason texts changed.
@@ -665,6 +687,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - BattleServer.cs Die comment "a plain scan" -> mention the vector loop.
 - Numbers: Vector 0.02-0.09x of Scalar (10k/100k, 1-50% pass), BattleServer Tick 100k 4.08/4.21 -> 3.88/3.77 ms.
 - changelog (coming version): Nino 4.0.0-rc.7 (save/load level, crafted data rejected with Nino's exceptions).
+
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 3 internal)
 
 ## feat-inline merged — docs to-dos (D112-D114 written by the agent)
 - Guide page "lambda passes" (world.ForEach(values..., static (ref P p, ...) => ...), ForEachParallel, change filters with a tick first); You write / The generator writes tabs.
@@ -674,6 +698,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - Follow-ups: lambda bodies with structural changes stay scalar (stable-only gate) -> enable Kernel.Structural for lambdas; benchmark row for the EECS096 delegate fallback.
 - Numbers: lambda = method within error (vector 1k ~70 ns, 100k ~11.5 us; hand-written scalar job 6-11x slower); GeneratorBenchmark EditMethodBody within error, CompileAndAnalyze +2% alloc.
 
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 3 internal)
+
 ## feat-views merged — docs to-dos (D109-D111 written)
 - Guide page views + prefab declarations ([View] partial ref struct; entity.AsX()/TryGetX(); [Prefab] partial struct -> X.Prefab; world.Instantiate(X.Prefab)); You write / The generator writes.
 - analyzer.mdx: EECS098-102 (with fusion 093-094, lambdas 095-097); the range (merged: "Sweep 2026-11-07", item S1).
@@ -681,12 +707,16 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - [x] (done: c24847b) ApiDocs: one base fix commit for ~40 stale zh entries (OnUpdate/WithAny/hooks pages, DynamicBuffer + Prefab.SetBuffer copy-on-write text) before the gate passes.
 - Follow-ups: lambda + view stays scalar; EECS053 through views in lambdas; EECS025 for never-written view ref fields; EECS049 for view locals.
 
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 1 internal)
+
 ## feat-fusion merged — docs to-dos (D121 text in the agent's final report: FusedRows 131,072 threshold, exceptions per-row/parallel/same-written-component)
 - Guide "Pass fusion" (what fuses, FusedRows + 3 exceptions, FusionMode Auto/Require/Off, DescribeSchedule "one walk", SystemInfo.FusedWith, views, error semantics of a fused pair).
 - D121 into decisions.mdx/.zh.mdx (agent did NOT write it).
 - analyzer.mdx: EECS093 (Info), EECS094 (Error); the range (merged: "Sweep 2026-11-07", item S1).
 - glossary "pass fusion"; api.mdx FusionMode, SystemCode.FusedRows, SystemInfo.FusedWith, RunFused bool, EntitySpan.Slice; ApiDocs zh entries; changelog; migration (ISystemSet.RunFused returns bool, generated only); README; public skill; bench.json FusionBenchmark. (glossary, api FusionMode and FusedWith: done)
 - Follow-up: lambda passes don't fuse.
+
+(checked line by line 2026-12-25: 4 written, 0 added, 1 obsolete, 0 internal)
 
 ## Scheduling (owner, 2026-10-25): up to 3 code agents at once (was 2).
 
@@ -697,6 +727,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - audit-core candidate: Interleaved.LoadTail lazily creates Tail<T>.Rows outside ThreadSetup.
 - AGENTS.md layout: docs/content guide 'analyzer lists EECS002-089' -> the current range (merged: "Sweep 2026-11-07", item S1).
 
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 2 internal)
+
 ## feat-loop-shape (D126, D127, merged)
 - guide/basics/systems vector-loop section: flat lanes, integer division and math lowerings, FloatMode.Fast forms, new reason texts.
 - guide/help/analyzer: EECS055/056 reasons (Fast-mode suggestions, % of floats, long % by non-power-of-two, no vector form in .NET 10).
@@ -704,6 +736,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - Note: scalar integer-division lambda body is now (int)((long)r.Value / split).
 - Changelog + README What's new: flat lanes, masked-word speedup, integer division and math in vector loops.
 - owner-review.md: masked tail only for bodies the runner still inlines (needs inliner budget in the generator).
+
+(checked line by line 2026-12-25: 1 written, 3 added [vector-loops, analyzer, changelog], 0 obsolete, 2 internal)
 
 ## audit-analyzer-tests step 1 (merged)
 - analyzer.mdx + zh: new fix outputs (EECS027 drops the Entity/World parameter that only fed lookups; EECS025 reads e.T; EECS038 keeps the ref via e.X / e.WriteX(); EECS080 writes [With<T>] for unnamed components).
@@ -713,11 +747,15 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - Decision record (small): EECS025 for view fields is compilation-wide, reported on the field (a per-method report would break methods that write it).
 - roadmap.mdx + zh: one Planned item for docs/plans/designs/inner-loops.md's goal (plain loops over buffers / inline arrays / ParallelFor lambdas become vector loops; Cell<TCell,TTile> shaders; EECS103), linking D77/D90. Rewrite the stale "Vector loops: the forms left for later" item (Pow and kin partly done by D127; masked tail D126).
 
+(checked line by line 2026-12-25: 4 written, 1 added [decisions], 1 obsolete, 0 internal)
+
 ## feat-lookupkey-chunkrows (D129, D130, merged)
 - Changelog / README What's new: `[LookupKey]` under its final name only (never released as `[IndexKey]`, no migration (merged: "Sweep 2026-11-07", item S3)), measured chunk sizes (ChunkSize only overrides).
 - threading guide #chunk-rows + line 24 (stop telling users to set ChunkSize for heavy rows); analyzer guide EECS054 "when to set it"; api.mdx complexity; performance / why-fast chunking; public skill ChunkSize line; roadmap.
 - bun run lint:terms on D130 zh.
 - DocCheck had 296 pre-existing problems: 108 fences use removed [OnUpdate]/[OnCreate]/[OnDestroy]; new EECS025/EECS067 hits; EECS068/GroupBy errors in analyzer.mdx. ApiDocs 46 pre-existing problems. All for the docs pass (verify gate).
+
+(checked line by line 2026-12-25: 1 written, 1 added [api], 0 obsolete, 2 internal)
 
 ## fix-zh-reference (merged af585ed; done, its src XML items checked 2026-11-07)
 - `migrate-from-arch.zh.mdx:58`: English "`entity.IsDead` for a tag" -> Chinese.
@@ -727,9 +765,13 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
   ForEachAttributes.cs / SystemGroups.cs write `<c>[WithAny<T1, T2>]</c>` where a `<see cref="WithAnyAttribute{T1,T2}"/>`
   would link again (then refresh the zh entries).
 
+(checked line by line 2026-12-25: 1 written, 1 added [api.zh], 0 obsolete, 2 internal)
+
 ## audit-analyzer-tests step 2 (merged)
 - analyzer guide (en/zh) EECS025: the unwritten view-field case is reported at compilation end (after a full analysis
   or build, not while typing); the other EECS025 cases stay live.
+
+(checked line by line 2026-12-25: 1 written, 0 added, 0 obsolete, 0 internal)
 
 ## feat-eecs103 (D134, merged)
 - analyzer.mdx + zh: EECS103 section, table row, code-fix line ("Write the method for one row"); EECS range in the
@@ -737,6 +779,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - changelog, roadmap, public skill (do not hand-write the vector loop of a batch method; write the method for one row).
 - demo.mdx includes MovementBatchSystem.cs with a #pragma now; the exemplar pass (WP7) rewrites demo Move and
   VoxelServer FireDamageSystem.Hurt as one-row methods and drops both pragmas; rebuild docs/public/demo after.
+
+(checked line by line 2026-12-25: 2 written, 0 added, 0 obsolete, 1 internal)
 
 ## feat-gather-always (D131 measured again, gathers stay on request)
 - Lookup<T> guide page and SimdMode docs (en/zh): when `SimdMode.Require` pays, from D131's widened table (one
@@ -747,6 +791,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - benchmark pages that show LookupGather numbers: resync bench.json after a `tools/perf/bench.sh LookupGatherBenchmark --sync`
   run (the benchmark gained 1,000 tables, dead and removed targets and three bodies).
 
+(checked line by line 2026-12-25: 0 written, 2 added [queries, high-performance], 0 obsolete, 1 internal)
+
 ## feat-lookup-gather (D131, merged)
 - guide/performance/high-performance.mdx:59 (+zh): a lookup "has no vector form" is stale: it gathers on `SimdMode.Require`.
 - Lookup<T> guide page and SimdMode docs (en/zh): Require opts into gathers, the backoff (3/15/63 vectors after a
@@ -756,6 +802,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
   method or mark it SimdMode.Off); Lookup gathers on Require.
 - api.mdx: Lookup.Resolve only if listed (EditorBrowsable Never).
 - rebuild docs/public/demo (BounceSystem / FadeSystem got SimdMode.Off).
+
+(checked line by line 2026-12-25: 2 written, 1 added [queries], 1 obsolete, 2 internal)
 
 ## Locality phase 0 merged (0e206d8): pitfalls users hit (docs or analyzer)
 
@@ -769,6 +817,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
 - The files under `benchmarks/EasyEcs.Benchmark/Locality/` stay, each for the reason locality.md's status gives (backlog
   T14); only `Timers.cs` and TimerWheelBenchmark go, once the timer wheel's "Not added" record is written.
 
+(checked line by line 2026-12-25: 2 written, 1 added [systems], 0 obsolete, 1 internal)
+
 ## Calls in vector loops (owner question 2026-10-26)
 
 - systems.mdx "Vector loop" conditions: say which calls the loop takes (Math / MathF with vector forms, the generated
@@ -777,6 +827,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
   with EECS055's "it calls X.Y"; update when the inliner item of the backlog ships. The list there is also stale: it
   still says no `Entity`, `Lookup<T>`, `Emit<T>` parameter (structural changes of the row's entity, Emit records and
   Lookup gathers are vector forms now).
+
+(checked line by line 2026-12-25: 0 written, 1 added [vector-loops, systems], 0 obsolete, 0 internal)
 
 ## Owner decisions on owner-review (2026-10-26): decision records to write in the docs pass
 
@@ -791,6 +843,8 @@ Note: orphan MSBuild node (nodeReuse) held /tmp/bench.lock; agents must keep MSB
   change it: a two-socket or hybrid-core machine showing a loss in ParallelForEach / BattleServer that placement
   removes.
 - Batch probes and nearest on a spread map are not decided yet: they moved to the backlog (re-measure later).
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 3 internal)
 
 ## feat-amac (borrowed-ideas.md item 1, locality.md 6.3; nothing user-visible)
 
@@ -809,6 +863,8 @@ Decision records for the docs pass (en + zh, "Not added" unless the owner's re-m
   is the form that pays there (1.33x at 16M keys, 1.3-1.6x slower when the table is in cache), and an index has no
   batch probe to put it in (keys known ahead exist only in generated code). Numbers: locality.md 6.3.
 - `api.mdx`: nothing (the helpers are hidden, for generated code only).
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 3 internal)
 
 
 ## feat-arm-parity: wide components on ARM64, the arm64 job's loop lines
@@ -834,6 +890,8 @@ Decision records for the docs pass (en + zh, "Not added" unless the owner's re-m
   check DescribeSchedule on the target machine" in the SIMD section.
 - tests/AGENTS.md's Kernel line could name the wide forms' bit-for-bit test and the ARM64 loop-line test (file map,
   not docs/content: do it with the next tests change).
+
+(checked line by line 2026-12-25: 1 written, 3 added [vector-loops, diagnostics, skill], 0 obsolete, 3 internal)
 
 ## feat-prefetch-gate: the 16-word locals fix, lookup chases prefetched past the last-level cache
 
@@ -874,6 +932,8 @@ Docs to-dos (docs pass):
   world outgrows the cache: keep ids in `in` components".
 - `api.mdx`: nothing (`Lookup<T>.PrefetchesPastLastLevel` / `PrefetchAhead`, `LookupLanes.Prefetches` are hidden, for generated code).
 
+(checked line by line 2026-12-25: 3 written, 1 added [queries], 0 obsolete, 5 internal)
+
 ### A gate per form (merged here from its own section, 2026-11-07)
 
 Decision record draft (decisions.mdx + .zh.mdx, next to the prefetch gate's record): **A prefetch gate per form.**
@@ -899,6 +959,8 @@ Docs to-dos (docs pass, en + zh):
 - introspection page: DescribeSchedule's scalar line reads "lookups prefetched past the cache" (the form decides which).
 - faq (ARM64 / other machines): the gate reads the L2 too; unknown L2 = the last-level gate.
 - `api.mdx`: nothing (the new `Lookup<T>.PrefetchesPastL2` is hidden for generated code, a name for the owner to see).
+
+(checked line by line 2026-12-25: 0 written, 2 added [queries, diagnostics], 0 obsolete, 3 internal)
 
 ## feat-call-inliner: vector loops inline the user's own calls
 
@@ -926,6 +988,8 @@ Docs to-dos (docs pass, en + zh):
   "call it in a statement of its own" (not semantics-preserving: `x = a.V + Take(ref a)`). Limits: depth 8; no
   recursion, virtual, interface, delegate or cross-assembly callees; private members stay calls.
 
+(checked line by line 2026-12-25: 1 written, 3 added [vector-loops, analyzer, skill], 0 obsolete, 3 internal)
+
 ## feat-locality-core (L1 + L3 of locality.md: D137, D138; D135 went to WP0b, D136 may go to feat-arm-parity)
 - New guide page (or a section of high-performance.mdx + zh): ordered tables. That the order is inferred for pair
   methods (no attribute), `[OrderBy]` as the override (non-spatial keys), `Interval` / `Margin` (GROMACS's nstlist and
@@ -946,6 +1010,8 @@ Docs to-dos (docs pass, en + zh):
   method implies; refs end at a sort), `Clusters` / `Pairs` for hand-written neighbor searches, `Lanes.Selection`.
 - The Native AOT listing of `Lanes.Compact`'s loops on the owner's AOT check (the tables are RVA data now; no class-init
   check expected) and the M4 rerun of `CompressBenchmark` (the 128-bit TBL form against the prototypes' ShuffleTable).
+
+(checked line by line 2026-12-25: 6 written, 2 added [high-performance, changelog], 0 obsolete, 3 internal)
 
 ### Decision record drafts (D137, D138)
 
@@ -1036,6 +1102,8 @@ about 10 % between A and B are noise. Every row allocates 0 B.
 
 <details><summary>D138 (en)</summary>
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 17 internal)
+
 ## D138. Compaction picks its instructions at run time on every machine; `Lanes.Selection` is the one row-list helper [#d138-compaction-everywhere]
 
 **Decision.** `Lanes.Compact` (the stream compaction behind `Emit.AddIds` / `AddLanes`, `CollectIds` and batch
@@ -1107,6 +1175,8 @@ lanes keep the scalar walk). All 0 B. ARM64 (NEON `TBL`) runs the 128-bit form; 
 
 <details><summary>D137 (zh)</summary>
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 8 internal)
+
 ## D137. 表按键的顺序保存行，每簇一个包围盒 [#d137-ordered-rows]
 
 **决定。** 一张表可以让它的行按某个键排好，并在每簇上画一个轴对齐包围盒：这是成对内核读取的布局（一簇行对一簇行，
@@ -1148,6 +1218,8 @@ lanes keep the scalar walk). All 0 B. ARM64 (NEON `TBL`) runs the 128-bit form; 
 
 <details><summary>D138 (zh)</summary>
 
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 12 internal)
+
 ## D138. 压缩在每台机器上运行时选择指令；`Lanes.Selection` 是唯一的行列表辅助 [#d138-compaction-everywhere]
 
 **决定。** `Lanes.Compact`（`Emit.AddIds` / `AddLanes`、`CollectIds` 和批处理方法背后的流压缩）对 64 位选择字使用
@@ -1181,6 +1253,8 @@ lanes keep the scalar walk). All 0 B. ARM64 (NEON `TBL`) runs the 128-bit form; 
 - **没有 AVX-512 时用标量遍历**：核心以前的做法；NUMBERS_SCALAR。
 
 </details>
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 5 internal)
 
 ## feat-locality-pairs (L2: the generated pair form)
 
@@ -1243,6 +1317,8 @@ Decision record drafts (numbered at merge, after the feat-prefetch-all drafts):
 - **D140 Ties and the nearest form.** The pair order is the tables' rows (not entities); a nearest search breaks ties
   by `EntityId.Index` so its result does not depend on the order; "keep the current target" is a hint in the
   component written by a pass before the pair method, never state in the system.
+
+(checked line by line 2026-12-25: 6 written, 0 added, 0 obsolete, 6 internal)
 
 ## feat-pairs-2 (L2 leftovers: backlog item 1)
 
@@ -1345,6 +1421,8 @@ Names for the owner (new public members, all on EditorBrowsable(Never) types the
 `End`, `StampOther`, `Listed`, `Near`, `MutRows`; `IPairJob.Stamp`, `Width`, `Merges`, `Merge<TSelf>`;
 `World.ForPairsParallel`; EECS107's fix title "Make it a pair method".
 
+(checked line by line 2026-12-25: 11 written, 2 added [pairs, analyzer], 1 obsolete, 12 internal)
+
 ## feat-prefetch-all: every chase the generated code can prefetch, SVE's prefetch on ARM64, the core's id lists
 
 Numbers: `borrowed-ideas.md` 5, item 1, "feat-prefetch-all" (BenchmarkDotNet default job, base 63771f4 against the
@@ -1421,6 +1499,8 @@ Docs to-dos (docs pass):
 - `api.mdx`: nothing; the new members are hidden for generated code (`LookupExtensions.Probes`,
   `LookupExtensions.PrefetchKey`: names for the owner to approve).
 
+(checked line by line 2026-12-25: 5 written, 1 added [changelog], 0 obsolete, 9 internal)
+
 ## feat-generator-gaps (G0, G4, G5, G6; G7 not built)
 
 Pages to write in the docs pass (en + zh each; zh terms: 块 = a parallel chunk only, never 区块):
@@ -1486,6 +1566,8 @@ Decision-record drafts (for decisions.mdx + .zh.mdx):
   every instance can cost count x 4 KB per buffer type by default; Reserve stays cheap and the caller opts in.
 - **G7 not built** (owner-review): a keyed read needs both lookups anyway.
 
+(checked line by line 2026-12-25: 4 written, 4 added [vector-loops, changelog, decisions], 0 obsolete, 8 internal)
+
 ## feat-microarch (M0-M3, `docs/plans/designs/microarch.md` section 5)
 
 What shipped (code): two accumulator sets for floating-point reductions in the loop over whole vectors
@@ -1520,6 +1602,8 @@ Docs pass:
 - `audit-vector-loops` skill: `tools/perf/loopbound.sh` as the way to read a loop's bound
   (the coordinator edits skills).
 
+(checked line by line 2026-12-25: 1 written, 0 added, 0 obsolete, 5 internal)
+
 ## Decided by the owner (2026-10-27): decision records for the docs pass
 
 - Declined generator gaps of the VoxelServer plan (owner agreed): G3 (`[Prefab]` with buffer and absent fields: adds
@@ -1530,6 +1614,8 @@ Docs pass:
   become Warnings with the VoxelServer rewrite. Corrected 2026-11-07: today EECS086's reducing case is already a
   Warning, its non-reducing total case is Info, EECS109 is Info and the bool reason inherent; all three move with
   backlog Finish 2b (analyzer lane), and the pages describe the severities the code has then.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 2 internal)
 
 ## Vocabulary renames (owner-approved naming popups, 2026-10-27; code applied)
 
@@ -1546,6 +1632,8 @@ names the field each term comes from (audit-naming, "The reference design's voca
 - Still to come: block -> cluster and `Pairs(reach)` -> `Pairs(cutoff)` (feat-pairs-2), `[RedBlack]` ->
   `[GaussSeidel]` (feat-zombie-field), `Pad()` -> `ExchangeHalo()` with backlog item 12a.
 
+(checked line by line 2026-12-25: 2 written, 0 added, 3 obsolete, 2 internal)
+
 ## Terminology audit (2026-10-27, read-only agent): docs-pass items
 - (merged: "Sweep 2026-11-07", item S5) Glossary: add each term's source field (vector loop: Burst/ISPC; struct job: Unity IJob*; batch method: IJobChunk;
   `Mut<T>`/`SetIfChanged`: Bevy `Mut`/`set_if_neq`; change tick: Bevy; tracked: Unity change versions; optional:
@@ -1556,6 +1644,8 @@ names the field each term comes from (audit-naming, "The reference design's voca
 - zh pages: 截断距离 -> 截断半径 (7 uses) after feat-pairs-2 merges (the glossary row says 截断半径).
 - EECS093 title/message: "...that are not fused into one walk" (the setting is `FusionMode`).
 - `OrderBy.Margin` doc comment: "half of LAMMPS's skin" (both boxes widen by it); keep the name.
+
+(checked line by line 2026-12-25: 2 written, 1 added [cheat-sheet, reference, api], 0 obsolete, 1 internal)
 
 ## Owner answers 2026-10-27 (terminology popup)
 - `[ForEach(ChunkRows)]` / `chunkRows:` -> `ChunkSize` / `chunkSize` (applied). Corrected 2026-11-07: never released
@@ -1570,6 +1660,8 @@ names the field each term comes from (audit-naming, "The reference design's voca
 - fix-ci merged with Restore 66.6 -> 84.4 us, Rollback 141 -> 177 us (correctness: 0 B steady state); the owner
   wants that cost won back later: backlog item.
 
+(checked line by line 2026-12-25: 3 written, 0 added, 1 obsolete, 2 internal)
+
 ## fix-ci merged (ae9d525): docs-pass leftovers from its report
 - decisions.mdx still shows the hook attributes; changelog still says `[IndexKey]`; some prose keeps the old WithAny
   and GroupBy forms; EECS090 has no docs entry; copy-on-write snapshots have no decision record; snapshots.mdx still
@@ -1580,6 +1672,8 @@ names the field each term comes from (audit-naming, "The reference design's voca
   `TileMemory.Texels()` and its `texels` locals become the halo-padded buffer's name with backlog item 12a, which
   rewrites that code (`Pad()` -> `ExchangeHalo()`); renaming them now would only conflict with 12a and the zombie field.
 - systems.mdx/.zh link EECS103 to D134 until the analyzer page has its EECS103 entry (then link #eecs103 again).
+
+(checked line by line 2026-12-25: 1 written, 1 added [systems], 0 obsolete, 2 internal)
 
 ## feat-zombie-field (backlog item 8: VoxelServer zombies follow a distance field)
 
@@ -1642,6 +1736,8 @@ circle) and hit less (334 hits against 459 at 50 players), so the worlds compare
 (MeasureSystems, 2,000 players): the two steps 0.6 ms on average; the chase 0.9 ms against 0.47 ms straight (a
 chunk lookup per zombie).
 
+(checked line by line 2026-12-25: 10 written, 0 added, 1 obsolete, 2 internal)
+
 ## VoxelServer plan: decisions for the docs pass (owner, 2026-10-27)
 
 - decisions.mdx + .zh.mdx: "Not added: a bundle of lookups as one parameter" (GA5: saves about 5 lines in
@@ -1649,6 +1745,8 @@ chunk lookup per zombie).
   (GA6: the only user, an AOI of chunk squares, counts viewers per chunk in O(1) through an index; a pair method would
   visit every pair within the view). Both declined by the owner.
 - [x] (W6) The VoxelServer page says why its AOI counts instead of searching, and why an inventory is a buffer, not relations.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 1 internal)
 
 ## fix-kernel-foreign (8b, 8d)
 
@@ -1662,6 +1760,8 @@ chunk lookup per zombie).
   positional (a guess: a body may compute the field), reading IL (Roslyn exposes none). Any exception translating one
   method becomes its reason, since a throwing generator loses all its output. An inlined target-typed value carries
   the callee's return type (`new T(...)`, `default(T)`); a cast binds as a conversion Kernel does not take.
+
+(checked line by line 2026-12-25: 0 written, 1 added [vector-loops], 0 obsolete, 1 internal)
 
 ## feat-fewer-copies (12c, 12d, 8c FillPool; merged 837c956)
 
@@ -1693,6 +1793,8 @@ chunk lookup per zombie).
     cost the parallel churn 5x or 1.5x its time.
     zh: 精确的缓冲池。FillPool(n) 填到 n，再为每个持有自有列表的线程加 64 个，之后建立的线程补上自己的 64 个；只有持有的列表超过 n 时线程才会分配。改为每次加锁取 1 个或 8 个列表，会让并行 churn 慢 5 倍或 1.5 倍。
 
+(checked line by line 2026-12-25: 5 written, 0 added, 0 obsolete, 6 internal)
+
 ## feat-emit-segments (12e, merged 4925b09)
 
 - Threading page (Emit), "What it costs" / "How to use it fast": a parallel pass no longer copies records; Count,
@@ -1717,6 +1819,8 @@ chunk lookup per zombie).
   ParallelForEach, ParallelFor, Record, DynamicBuffer, StructuralLoop within noise.
   zh: **Emitted<T> 把各块的列表留作分段。** 单例的列表（`EmitStore<T>`）按块的顺序直接接收每个块的列表作为一个分段，每块 O(1)；`Count`、`Clear`、`[Drain]` 遍历和 `World.ParallelFor` 就地使用；按一个 span 读、写入、`World.SingletonRef`、快照、存档和加载先合并一次。记录仍按块的顺序，任何线程数下逐位相同；用户代码和生成器不变。考虑过：在 `Items` 旁加 `Count`/`Clear`（用户要改代码）、访问时合并的 ref 属性 `Items`（`Count`/`Clear` 也会合并）、给每个 `BufferStore<T>` 加分段字段（每个实体缓冲多 8 字节）。选定：子类加负的 `Shares` 标记；写入本来就按它分支，span 读多一次比较；最多 64 个分段，再追加就先合并。
 
+(checked line by line 2026-12-25: 3 written, 1 added [threading], 0 obsolete, 2 internal)
+
 ## feat-ghost-rows (MultiWorld, merged)
 
 - Samples index (`samples/README.md`, `docs/content/samples/index.mdx` + `.zh.mdx`, `docs/content/README.md`): the
@@ -1728,6 +1832,8 @@ chunk lookup per zombie).
 - Plans: `borrowed-ideas.md` item 4 notes the MultiWorld part is done and the verdict is in owner-review.
 - Run `bun run lint:seo` on the sample's pages (en seoTitle 52 chars, description 144).
 - Decision depends on the owner: the `CopyEntities<TTag>(target, ids, set)` proposal (owner-review.md).
+
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 3 internal)
 
 ## feat-symmetric-pairs (8e, voxel-rewrite.md GA4)
 
@@ -1831,6 +1937,8 @@ threads; float sums differ from the serial pass's in the last bits (another orde
   counts but not bit for bit with the same method on one thread's serial pass; small tables (< 4 chunks of 256 rows)
   run the serial pass.
 
+(checked line by line 2026-12-25: 6 written, 5 added [analyzer, decisions, changelog], 0 obsolete, 10 internal)
+
 ## feat-streaming-stores (merged 1b1aa12)
 
 - Decision record (en + zh): text in the agent's final report, kept in the scratchpad
@@ -1842,6 +1950,8 @@ threads; float sums differ from the serial pass's in the last bits (another orde
 - Public skill: writing a column whole (`x = new X(...)`) instead of `+=` lets a pass past the cache stream it.
 - No api.mdx row (`StreamingStores` is EditorBrowsable Never). Not measured on ARM64: ask the owner for an M4 run of
   StreamingStoreGateBenchmark.
+
+(checked line by line 2026-12-25: 1 written, 2 added [changelog, vector-loops], 0 obsolete, 2 internal)
 
 ## fix-flaky-alloc (decision draft, a record after D135)
 - **Decision draft.** The tests' 0 B checks of code run many times warm up with `Allocations.WarmUp(step, least)`:
@@ -1867,6 +1977,8 @@ threads; float sums differ from the serial pass's in the last bits (another orde
   Retrying a measurement: it loosens the check.
 - Docs pass: tests/AGENTS.md says it (done); the feature skill's "warm up past OSR (200 passes)" becomes
   `Allocations.WarmUp` (skill owner).
+
+(checked line by line 2026-12-25: 0 written, 1 added [decisions], 0 obsolete, 4 internal)
 
 ## feat-tiles-pingpong (items 11, 12a, 12b, GA10, GA3, GA12, 8c) — docs to-dos
 
@@ -1960,6 +2072,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
     within noise at 1. Dropped; decision record: "Tiles keep their cells unpadded; the halo is exchanged per step".
     12b shipped inside the Jacobi step (LeaveJacobi), so ChangedEdges stays for hand-written steps only.
 
+(checked line by line 2026-12-25: 14 written, 3 added [settling-steps, grids, api], 1 obsolete, 6 internal)
+
 ## feat-tiles-pingpong merged (2026-10-29): what the final round added
 
 - Tier1 fixes and their numbers, the woken walk per color with `TileWalk.Share = 4`, parallel dense swaps over
@@ -1970,6 +2084,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 - zh ApiDocs entries for ITileStep / StepWoken / StepWokenParallel if they are public.
 - The 4-round TileStencil / TileActive / TileSettle and the 2-round TileWoken final numbers were cut off by a worker
   restart; the bench sync runs them again.
+
+(checked line by line 2026-12-25: 0 written, 0 added, 0 obsolete, 4 internal)
 
 ## feat-stage-catch (8f)
 
@@ -1995,6 +2111,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   FusionSide each turn an exception into a reason (Kernel.FailedTo) and the plain form, since one throwing stage drops
   every file of the project (CS8785, then hundreds of errors in user code); the analyzer calls the same function, so
   what the generator skips it reports.
+
+(checked line by line 2026-12-25: 4 written, 1 added [analyzer], 2 obsolete, 1 internal)
 
 ## feat-switch-masks (8j)
 
@@ -2034,6 +2152,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 - skills/easyecs/SKILL.md (public skill): has no switch advice today; if the docs pass lists what vectorizes, add
   "switches and patterns over lanes vectorize; list patterns and switches over strings or classes do not".
 
+(checked line by line 2026-12-25: 2 written, 2 added [vector-loops, skill], 0 obsolete, 9 internal)
+
 ## feat-foreign-bodies (8g)
 
 - guide/performance/vector-loops + zh, "Calls": a helper of another assembly is inlined like one of the
@@ -2069,6 +2189,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   gets its vector loop when that assembly was built with EasyEcs: the generator records constructors' fields and
   helpers' bodies as hidden assembly attributes, and reaches the fields they hide through [UnsafeAccessor]."
 
+(checked line by line 2026-12-25: 6 written, 1 added [vector-loops], 0 obsolete, 0 internal)
+
 ## feat-tile-reads: tile loads checked once per loop (nothing user-visible in the API)
 
 - grids guide (en + zh): a column loop `for (int x = 0; x < TTile.Width; x += 4) ... c.Load128<T>(x + k)` gets one
@@ -2076,12 +2198,16 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   positive step, x written nowhere else, no lambda or local function around the load) and that other loads stay
   checked; the decision record (draft in the agent's report) next to D-tiles.
 
+(checked line by line 2026-12-25: 0 written, 1 added [grids], 0 obsolete, 0 internal)
+
 ## feat-renames
 
 - README line about `ChunkRows` says the old name (now `ChunkSize`) (merged: "Sweep 2026-11-07", item S2).
 - [x] The `[Drain]` rename where `[ForEachRecord]` appeared in api, glossary, README and the cheat sheet (23b2b1e).
 - decisions index table: no D136 row.
 - The record pass's docs (guide/performance/threading#emit; listed under feat-generator-gaps) are still open, now as `[Drain]`.
+
+(checked line by line 2026-12-25: 1 written, 0 added, 2 obsolete, 0 internal)
 
 ## feat-tiles-rest (items 11, 12a, 12b leftovers: tile pools at load, EECS117's fix)
 
@@ -2106,6 +2232,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
 - api.mdx + zh: `TileCells.Pool` is generated-code API (hidden): no complexity row, like `TileNeighbors.Of`.
 - [x] (W6) samples/voxel-server page + README: the options region lost the Block and Fluid `MaxPooledLength` lines (the page
   includes the file; check the walkthrough's sentence about the pools).
+
+(checked line by line 2026-12-25: 5 written, 1 added [analyzer], 0 obsolete, 1 internal)
 
 ## feat-deferred-consume (backlog item 9, G10 / GA9): `[ForEach(MaxRows = N)]`
 
@@ -2144,6 +2272,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   README "What's new".
 - glossary: "budget" (a cap of rows per run, game engines' time-sliced work) if the docs pass keeps the word. (glossary: done)
 
+(checked line by line 2026-12-25: 8 written, 0 added, 0 obsolete, 0 internal)
+
 ## feat-generator-cost (G1): declaration models apart from body facts
 
 - architecture.mdx + zh (generator section, the paragraph on the incremental rules): type models (runners, record
@@ -2160,6 +2290,8 @@ and lint-terms if they are not there). Each explained in one plain sentence wher
   AggressiveInlining) does `if (unit.World is not { } world) return;` then builds the job and
   `ran = unit.Run<...>(ref job, in filter)`.
 - decisions.mdx + zh: the decision record of this branch (draft in the G1 report).
+
+(checked line by line 2026-12-25: 4 written, 0 added, 0 obsolete, 0 internal)
 
 ## feat-small-next (rename leftovers, EECS033 across assemblies, recorded bodies with switches)
 
@@ -2207,6 +2339,8 @@ Decision draft (zh): **EECS033 按组件本身匹配生成成员。** 该规则�
 （`Lib.SpotEcsExtensions...`），比它要替换的泛型调用更长。开销：对已经绑定成功的调用，在推测绑定之后多一次名称
 比较和几次符号比较。
 
+(checked line by line 2026-12-25: 4 written, 0 added, 0 obsolete, 2 internal)
+
 ## feat-field-gaps (backlog item 8c): `tile.Restart(value)` and `tile.Sweep` in [GaussSeidel] steps
 
 Names provisional (`docs/owner-review.md`, "Restart and Sweep"): rename everywhere below if the owner picks others.
@@ -2241,6 +2375,8 @@ Names provisional (`docs/owner-review.md`, "Restart and Sweep"): rename everywhe
   row order with `tile.Sweep`".
 - Numbers (shared VM, BenchmarkDotNet default job, two rounds of the final class; sd 5-15 %; us, Restart / Turn /
   Linger / Hand): see the 8c entry of backlog.md.
+
+(checked line by line 2026-12-25: 6 written, 3 added [settling-steps, analyzer, skill], 0 obsolete, 2 internal)
 
 ## feat-borrowed-rest (backlog item 7: streaming copies, roofline; the item's dropped ideas)
 
@@ -2343,6 +2479,8 @@ Decision records for the docs pass (en + zh). Number them at the docs pass (D-id
 - architecture.mdx + zh, the paragraph on cache gates (CacheSizes): the large copies of snapshots read the
   last-level gate too.
 
+(checked line by line 2026-12-25: 3 written, 0 added, 0 obsolete, 6 internal)
+
 ## feat-later-small (backlog: alias entry points, EECS031 nested, inlining.sh, #153, quiet rechecks, Linger's allocation)
 
 EECS122's id is provisional (EECS120 and EECS121 went to feat-owner-calls): renumber everywhere below if a merge takes it.
@@ -2387,6 +2525,8 @@ EECS122's id is provisional (EECS120 and EECS121 went to feat-owner-calls): renu
   under high memory load"; "`[ForEach(MaxRows = N)]` past 64 rows no longer rents from the shared array pool each
   tick".
 - performance page: nothing (TileRestartBenchmark's numbers come with the bench sync of feat-field-gaps).
+
+(checked line by line 2026-12-25: 7 written, 2 added [changelog, decisions], 1 obsolete, 1 internal)
 
 ## feat-roslyn-guidance (backlog Later item: analyzer and incremental generators by the official .NET guidance)
 
@@ -2453,6 +2593,8 @@ and after, every analyzer and code fix test unchanged).
   > 异常（单元测试每次构建 391-451 个，几毫秒；跟踪器会夸大它们的耗时）；把 compilation-end 规则改成 symbol-end 动作
   > （EECS019、视图的 EECS025、EECS069、EECS080、EECS086、EECS091、EECS092、EECS116 都需要整个 compilation 里的所有使用）。
   > 按键时剩下的开销是 Roslyn 为新 compilation 构建源码成员，它落在第一个读取它们的检查上。
+
+(checked line by line 2026-12-25: 5 written, 0 added, 0 obsolete, 0 internal)
 
 ## feat-owner-calls (the owner's calls (a)-(f) of 2026-10-30 and the answers of 2026-10-31)
 
