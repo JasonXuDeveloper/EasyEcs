@@ -515,6 +515,13 @@ A vector loop is not faster for every method: a body that only copies values, or
 collecting fields, gains nothing, and the generator leaves those scalar. Measure your own method on the hardware you
 ship on; the [performance page](/en/docs/performance) shows how the numbers on this site are taken.
 
+Six game rules on 100,000 rows, each written once for one row: movement, burning with a clamp and a count, an optional
+`ReadOnlyMaybe<Boost>`, a `bool` component that decides, an integer division and a `MathF.Sqrt`. Read them in pairs:
+`OneByOne` runs the method one row at a time (the baseline), `VectorLoop` runs the loop the generator writes for it,
+and both leave the same bits (`VectorLoopBenchmark`):
+
+<BenchTable bench="VectorLoopBenchmark" />
+
 ## Pitfalls [#pitfalls]
 
 | Mistake | What happens | Caught by |

@@ -462,6 +462,12 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 向量循环并非对每个方法都更快：只复制值的方法体、或者大部分时间花在收集字段上的宽行，都占不到便宜，生成器会让它们保持标量。
 在发布目标硬件上测你自己的方法；本站数字的测法见[性能页](/zh/docs/performance)。
 
+100,000 行上的六条游戏规则，每条只按一行写一次：移动、带截断和计数的灼烧、可选的 `ReadOnlyMaybe<Boost>`、由一个
+`bool` 组件决定的分支、整数除法、`MathF.Sqrt`。两行一组来读：`OneByOne` 逐行运行这个方法（基线），`VectorLoop` 运行生成器
+为它写的循环，两者结果逐位相同（`VectorLoopBenchmark`）：
+
+<BenchTable bench="VectorLoopBenchmark" />
+
 ## 常见错误 [#pitfalls]
 
 | 错误 | 结果 | 由谁发现 |

@@ -657,6 +657,13 @@ int waiting = world.Count<SpawnRequest>();         // 12: they are served by the
 - The same loop written by hand in `OnUpdate` with [`CollectIds`](/en/docs/guide/basics/queries#collect-ids) is
   [EECS119](/en/docs/guide/help/analyzer#eecs119), with a code fix.
 
+<BenchChart
+  bench="MaxRowsBenchmark"
+  param="Budget=256,Backlog=10000"
+  title="A budget of 256 requests per update, 10,000 waiting"
+  subtitle="HandWritten is the OnUpdate loop over CollectIds that [ForEach(MaxRows = N), Consume] replaces (Generated)."
+/>
+
 ## Other kinds of method [#other-methods]
 
 ### `[Consume]`: events destroyed after the pass [#consume]
@@ -765,6 +772,13 @@ system that destroys entities must ([parallel systems](/en/docs/guide/performanc
 ends with `entity.Destroy()` on every path is [EECS084](/en/docs/guide/help/analyzer#eecs084), whose code fix writes
 `[Consume]`.
 
+<BenchChart
+  bench="ConsumeBenchmark"
+  param="Events=100000"
+  title="Events applied and destroyed, 100,000 events per update"
+  subtitle="HandWritten destroys each entity in the method. Bulk is [Consume] without structural changes; EachRow is [Consume] on a method that takes the World."
+/>
+
 ### `[EntityMethod]`: one entity, not every one [#entity-method]
 
 A request, a message to an actor or a command from a client is about one entity. Write its work as a static method
@@ -788,6 +802,12 @@ bool hit = Combat.Strike(unit, 30);                // false: dead, no Health, or
 The method does not have to be in a system. Refs that stay valid across a structural change, `entity.Run` with your own
 job, filters and what it costs: [one entity](/en/docs/guide/basics/queries#run-on-one-entity). Actors built this way:
 the [Actors sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors).
+
+<BenchChart
+  bench="EntityMethodBenchmark"
+  title="1,000 requests, each on one entity"
+  subtitle="Handwritten is the struct job and filter you would write for entity.Run; the other two are [EntityMethod], without and with [Changed<Health>]."
+/>
 
 ### `[View]`: components with behavior [#views]
 
@@ -1122,6 +1142,22 @@ its run count and its error.
 
 To see what was merged, print `world.DescribeSchedule()`: a method's loop line ends in `one walk with …`, and
 `SystemInfo.FusedWith` names the next system a system shares a walk with.
+
+Each case runs the same two methods apart (`Apart`, the second with `FusionMode.Off`) and fused (`Fused`); compare the two rows of a case. Fusion saves the second load of each row, so it shows once the rows no longer fit in the cache (`FusionBenchmark`):
+
+<BenchChart
+  bench="FusionBenchmark"
+  param="Rows=100000"
+  title="Two passes over 100,000 rows"
+  subtitle="Apart against Fused, per case."
+/>
+
+<BenchChart
+  bench="FusionBenchmark"
+  param="Rows=1000000"
+  title="Two passes over 1,000,000 rows"
+  subtitle="Apart against Fused, per case."
+/>
 
 ## Full example [#full-example]
 

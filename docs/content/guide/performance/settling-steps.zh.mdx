@@ -321,6 +321,16 @@ tick 3  plate 0: 4 alive  plate 1: 2 alive  plate 2: 1 alive
 
 `AlwaysOn` 步进一个大部分安静的生命游戏的每个板块。`Sparse` 用标签和自己的系统手动让安静的板块休眠：表格显示的是休眠省下多少，不是遍历自带休眠的代价。
 
+1,024 块 16 × 16 格的板上的气味场，4 个气味源每次更新跳 8 格，稳定后才读取，4 个线程（`TileColdStartBenchmark`）：
+
+<BenchChart
+  bench="TileColdStartBenchmark"
+  param="Threads=4,Springs=4,Hop=8"
+  methods="Hand,ColdStart,Turn,Linger"
+  title="气味源移动时让场稳定下来"
+  subtitle="Hand 是手写的扫描。ColdStart 是带 tile.ColdStart 的 [GaussSeidel]；Turn 另外交替行的扫描方向；Linger 从上一次的值开始。"
+/>
+
 ## 常见错误 [#pitfalls]
 
 | 错误 | 结果 | 由谁发现 |

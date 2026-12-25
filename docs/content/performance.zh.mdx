@@ -151,7 +151,7 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 | 需求 | 用 | 实测 |
 | --- | --- | --- |
 | 系统的逐实体逻辑 | [`[ForEach]`](/zh/docs/guide/basics/systems) 方法 | 每个实体 <BenchValue k="forEach.perEntity" />，两个普通数组是 <BenchValue k="rawArray.perEntity" /> |
-| 多行上的算术 | 同一个 [`[ForEach]`](/zh/docs/guide/performance/vector-loops) 方法：生成器把它写成向量循环；只有向量循环表达不了的才写批量方法（span） | 见[下面](#benchmarks)的 `KernelBenchmark` |
+| 多行上的算术 | 同一个 [`[ForEach]`](/zh/docs/guide/performance/vector-loops) 方法：生成器把它写成向量循环；只有向量循环表达不了的才写批量方法（span） | 见[下面](#vector-benchmarks)的 `VectorLoopBenchmark` |
 | 繁重的逐实体工作 | `[ForEach(Parallel = true)]` | <BenchValue k="parallel.forEach.on" />，单线程是 <BenchValue k="parallel.forEach.off" />（100,000 个实体，4 核） |
 | 系统之外、每个 tick 都跑的循环 | 通过入口运行的静态 `[ForEach]` 方法，或 struct job（`world.ForEach`） | <BenchValue k="runner.runner" />，`Query` 循环是 <BenchValue k="runner.query" /> |
 | 工具、测试或请求处理里的循环 | `foreach (var item in world.Query<...>())` | <BenchValue k="micro.queryIterate" />，struct job 是 <BenchValue k="micro.forEachIterate" />（10,000 个实体） |
@@ -538,6 +538,13 @@ tick 一次、用 `[Changed<T>]` 和 `[Removed<T>]` 做的同步。`BattleServer
 <BenchChart bench="CallSiteBenchmark" />
 <BenchChart bench="RunnerBenchmark" />
 <BenchChart bench="OrderingBenchmark" />
+
+### 向量循环 [#vector-benchmarks]
+
+`VectorLoopBenchmark`：100,000 行上的六条游戏规则，每条只按一行写一次，分别逐行运行（`OneByOne`）和作为生成器写出的
+[向量循环](/zh/docs/guide/performance/vector-loops)运行（`VectorLoop`）。两行一组来读：`OneByOne` 那行是基线。
+
+<BenchTable bench="VectorLoopBenchmark" />
 
 ### 存在位和过滤 [#presence-bits]
 
