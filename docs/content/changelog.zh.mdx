@@ -63,12 +63,13 @@ icon: RotateCcwClock
 
 **网格与邻居**
 
-- 图块（tile）：方法只算网格里的一个单元格（`Cell<TCell, TTile>`）和它的邻居，邻居可以跨图块边界，生成器写成向量循环。
-  第二份缓冲由生成器管理，稳定下来的图块可以休眠，常见的图块声明写一个 `[Tile]` 即可。`Tile` 方法可以用 `c.Columns(step)` 按列遍历一行，用 `col.Store` 写回。见
+- 瓦片（tile）：方法只算网格里的一个单元格（`Cell<TCell, TTile>`）和它的邻居，邻居可以跨瓦片边界，生成器写成向量循环。
+  格子方法可以读取多个格子、写出多个格子，并按瓦片返回总计（`ref Reduce<T>`）。
+  第二份缓冲由生成器管理，稳定下来的瓦片可以休眠，常见的瓦片声明写一个 `[Tile]` 即可。`Tile` 方法可以用 `c.Columns(step)` 按列遍历一行，用 `col.Store` 写回。见
   [网格](/zh/docs/guide/performance/grids)。
-- `Ground<TTile>` 和 `ITileLayers` 让方法读取图块下方的地面，只访问用到的层。见
-  [图块下方的地面](/zh/docs/guide/performance/grids#ground)。
-- `tile.ColdStart(value)` 让图块从给定的值重新迭代。`[GaussSeidel]` 按颜色逐批更新图块，原地把场迭代到稳定。见[稳定化步进](/zh/docs/guide/performance/settling-steps)。
+- `Ground<TTile>` 和 `ITileLayers` 让方法读取瓦片下方的地面，只访问用到的层。见
+  [瓦片下方的地面](/zh/docs/guide/performance/grids#ground)。
+- `tile.ColdStart(value)` 让瓦片从给定的值重新迭代。`[GaussSeidel]` 按颜色逐批更新瓦片，原地把场迭代到稳定。见[稳定化步进](/zh/docs/guide/performance/settling-steps)。
 - 邻居对方法（pair method）：只写一个实体如何处理距离之内的一个 `[Neighbor]`，邻居由 World 查找。`[OrderBy]` 让表里的行按键的顺序
   存放，`world.SortRows<T>()` 和 `world.Clusters<T>()` 让你手动使用同一套结构。见
   [邻居对方法](/zh/docs/guide/performance/pairs)。
@@ -118,7 +119,7 @@ icon: RotateCcwClock
 | [EECS055](/zh/docs/guide/help/analyzer#eecs055)、[EECS056](/zh/docs/guide/help/analyzer#eecs056)、[EECS091](/zh/docs/guide/help/analyzer#eecs091)、[EECS093](/zh/docs/guide/help/analyzer#eecs093)、[EECS094](/zh/docs/guide/help/analyzer#eecs094)、[EECS120](/zh/docs/guide/help/analyzer#eecs120) | 循环为什么不够快 |
 | [EECS062](/zh/docs/guide/help/analyzer#eecs062)-[EECS069](/zh/docs/guide/help/analyzer#eecs069)、[EECS124](/zh/docs/guide/help/analyzer#eecs124)-[EECS127](/zh/docs/guide/help/analyzer#eecs127) | 声明特性用错，或它们能代写的代码 |
 | [EECS095](/zh/docs/guide/help/analyzer#eecs095)-[EECS102](/zh/docs/guide/help/analyzer#eecs102) | lambda 遍历、视图和预制体声明 |
-| [EECS072](/zh/docs/guide/help/analyzer#eecs072)、[EECS073](/zh/docs/guide/help/analyzer#eecs073)、[EECS104](/zh/docs/guide/help/analyzer#eecs104)-[EECS106](/zh/docs/guide/help/analyzer#eecs106)、[EECS115](/zh/docs/guide/help/analyzer#eecs115)、[EECS121](/zh/docs/guide/help/analyzer#eecs121)、[EECS123](/zh/docs/guide/help/analyzer#eecs123) | 图块、邻居对方法和有序表 |
+| [EECS072](/zh/docs/guide/help/analyzer#eecs072)、[EECS073](/zh/docs/guide/help/analyzer#eecs073)、[EECS104](/zh/docs/guide/help/analyzer#eecs104)-[EECS106](/zh/docs/guide/help/analyzer#eecs106)、[EECS115](/zh/docs/guide/help/analyzer#eecs115)、[EECS121](/zh/docs/guide/help/analyzer#eecs121)、[EECS123](/zh/docs/guide/help/analyzer#eecs123) | 瓦片、邻居对方法和有序表 |
 | [EECS134](/zh/docs/guide/help/analyzer#eecs134)-[EECS138](/zh/docs/guide/help/analyzer#eecs138) | 原生导出 |
 
 - 代码修复可以迁移 4.7 的类系统、单类型的 `WithAny<T>` 和 `World.ParallelChunkRows`，上面很多规则也带修复；EECS024 和 EECS035 也新增了修复。见
