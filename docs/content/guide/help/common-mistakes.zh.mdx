@@ -5,7 +5,7 @@ description: 使用 EasyEcs 时最常犯的错误：每个都给出你可能会�
 icon: TriangleAlert
 ---
 
-EasyEcs 里出的问题，大多来自面向对象的写法习惯，或者其他 ECS 库的习惯。分析器在编译期就能拦下其中一半左右；其余的能编译、能运行，
+EasyEcs 里出的问题，大多来自面向对象的写法习惯，或者其他 ECS 库的习惯。其中大部分，分析器或编译器在编译期就能拦下；其余的能编译、能运行，
 只是悄悄做错了事。下面每一条都是：你可能会这样写，为什么不对，应该怎么写。
 
 ## 数据 [#data]
@@ -63,7 +63,7 @@ var item = world.CreateEntity(new Owner(hero.Id));
 if (world.TryGetEntity(item.Owner.Id, out var owner)) { /* 还活着 */ }
 ```
 
-没有规则能发现。详见 [id、版本号与回收](/zh/docs/guide/basics/entities-and-components#entityid)。
+由 [EECS130](/zh/docs/guide/help/analyzer#eecs130) 发现（警告）。详见 [id、版本号与回收](/zh/docs/guide/basics/entities-and-components#entityid)。
 
 ### 该用标签的地方用了标志位 [#flags]
 
@@ -155,7 +155,8 @@ world.AddSingleton<Round>();       // 抛异常：World 里已经有 Round
 world.SetRound(2, 0);              // 下一回合，从 tick 0 开始
 ```
 
-没有规则能发现；异常信息里写明了该用哪个调用。详见[添加、读、写](/zh/docs/guide/basics/singletons#add-read-write)。
+由 [EECS129](/zh/docs/guide/help/analyzer#eecs129) 发现，带代码修复：像这里这样必然抛异常的调用是错误，在每次更新都运行的方法里是警告。
+运行时的异常信息也写明了该用哪个调用。详见[添加、读、写](/zh/docs/guide/basics/singletons#add-read-write)。
 
 ## 系统 [#systems]
 
@@ -302,7 +303,7 @@ int amount = player.Gold.Amount;             // ref readonly：不打标记
 public record struct Facing(int Direction) : IComponent, ITracked;   // 值变了才发给客户端
 ```
 
-```csharp
+```csharp doccheck=expect-EECS053
 [EcsSystem]
 public ref struct Face
 {
@@ -316,7 +317,7 @@ public ref struct Face
 ```
 
 追踪组件的 `ref` 参数不管方法有没有真的写，都算一次写入；`Query` 的查询项也一样（枚举器会给访问到的每一行打 tick）。结果每个
-`[Changed<Facing>]` 读者都要访问所有实体，复制时把没人改过的值也发了出去。分析器看不出来，因为方法确实写了其中一些行。改用
+`[Changed<Facing>]` 读者都要访问所有实体，复制时把没人改过的值也发了出去。改用
 `Mut<T>`：它只给写入的行打 tick，`SetIfChanged` 只在值不同时才写：
 
 ```csharp
@@ -330,7 +331,8 @@ public ref struct Face
 ```
 
 在系统外面，用 `in` 参数、`Read<T>()` 或生成的属性读，用 `entity.SetIfChanged(...)`（或生成的 `SetFacingIfChanged(...)`）写。
-“有时写”的 `ref` 没有规则能发现；从来不写的那种由 [EECS025](/zh/docs/guide/help/analyzer#eecs025) 发现。详见
+方法里有一条路径不写时，由 [EECS053](/zh/docs/guide/help/analyzer#eecs053) 发现（警告，代码修复改成 `Mut<T>`）；从来不写的 `ref` 由
+[EECS025](/zh/docs/guide/help/analyzer#eecs025) 发现。详见
 [什么算写入](/zh/docs/guide/changes/change-tracking#what-counts-as-a-write)。
 
 ### 只读追踪组件的 `Query` 循环 [#query-that-reads]
@@ -951,7 +953,7 @@ public ref struct BleedOut
 }
 ```
 
-没有规则能发现：方法能编译，也能运行。详见[归约](/zh/docs/guide/performance/threading#reductions)。
+由 [EECS128](/zh/docs/guide/help/analyzer#eecs128) 发现（警告）。详见[归约](/zh/docs/guide/performance/threading#reductions)。
 
 ### 调用之后读并行 job 的字段 [#job-field-after-parallel]
 
@@ -984,7 +986,7 @@ public static class Census
 
 ### 让 `Emitted<T>` 一直满着 [#emitted-not-cleared]
 
-```csharp
+```csharp doccheck=expect-EECS092
 public record struct Hit(EntityId Target, int Amount);   // 一条记录，不是组件
 public record struct Attack(int Power) : IComponent;
 public record struct Aim(EntityId Target) : IComponent;
@@ -992,7 +994,7 @@ public record struct Aim(EntityId Target) : IComponent;
 [EcsSystem]
 public ref struct StrikeSystem
 {
-    [ForEach(Parallel = true, SimdMode = SimdMode.Off)]   // 每条记录两个值：逐行执行
+    [ForEach(Parallel = true)]
     static void Strike(in Attack attack, in Aim aim, Emit<Hit> hits) => hits.Add(new Hit(aim.Target, attack.Power));
 }
 
@@ -1001,7 +1003,7 @@ public ref struct ApplyHitsSystem
 {
     static void OnUpdate(World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
+        ref var hits = ref world.GetOrAddSingleton<Emitted<Hit>>().Items;
         foreach (ref readonly var hit in hits.AsReadOnlySpan())
             if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
@@ -1023,7 +1025,42 @@ public ref struct ApplyHitsSystem
 }
 ```
 
-没有规则能发现：分析器分不清是哪个系统在应用这些记录。详见[一遍产出的记录](/zh/docs/guide/performance/threading#emit)。
+整个编译里没有地方清空这个列表时，由 [EECS092](/zh/docs/guide/help/analyzer#eecs092) 发现（警告）。详见[一遍产出的记录](/zh/docs/guide/performance/threading#emit)。
+
+### `Scratch<T>` 列表从不清空 [#scratch-not-cleared]
+
+```csharp doccheck=expect-EECS131
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Add(health.Value);          // 前面那些行加的还在列表里
+        health.Value = list.Count;
+    }
+}
+```
+
+`Scratch<T>` 的值属于线程，不属于行，也没有谁来重置它：这一行看到的是同一线程上一行留下的东西，哪次更新留下的都算。在行开始用它的地方清空：
+
+```csharp
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Clear();
+        list.Add(health.Value);
+        health.Value = list.Count;
+    }
+}
+```
+
+由 [EECS131](/zh/docs/guide/help/analyzer#eecs131) 发现（警告，带代码修复）。详见[临时内存](/zh/docs/guide/performance/threading#scratch)。
 
 ### 在 `[ForEach]` 方法里用 `Random.Shared` [#shared-random]
 
