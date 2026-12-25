@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Configs;
 
 namespace EasyEcs.Benchmark;
 
@@ -11,7 +12,7 @@ namespace EasyEcs.Benchmark;
 /// hand-written job one row at a time). A fourth row, <c>VectorLambdaDelegate</c>, names a private member in the vector
 /// body, so the generator cannot copy it and the pass runs through its delegate (the EECS096 fallback). 0 bytes every way.
 /// </summary>
-[MemoryDiagnoser]
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
 public class LambdaPassBenchmark
 {
     public record struct Health(int Value) : IComponent;
@@ -51,7 +52,7 @@ public class LambdaPassBenchmark
 
     // ---------------- a vector body ----------------
 
-    [Benchmark, BenchmarkCategory("Vector")]
+    [Benchmark(Baseline = true), BenchmarkCategory("Vector")]
     public void VectorMethod() => Healing.Scaled(_world, _rate);
 
     [Benchmark, BenchmarkCategory("Vector")]
