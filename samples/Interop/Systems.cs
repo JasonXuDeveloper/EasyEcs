@@ -26,21 +26,17 @@ public ref struct BurnSystem
     }
 }
 
-// A monster with no health left dies, whatever took it. Counted by one method and destroyed by the next: each is a
-// vector loop, which one method doing both would not be.
+// A monster with no health left dies, whatever took it. Still a vector loop: it counts the dead and marks them, and they
+// are destroyed when the pass ends.
 [EcsSystem]
 public ref struct DeathSystem
 {
     [ForEach]
-    static void Count(in Health health, ref Reduce<Score> score)
+    static void Die(Entity monster, in Health health, ref Reduce<Score> score)
     {
-        if (health.Value <= 0) score.Value.Killed++;
-    }
-
-    [ForEach]
-    static void Die(Entity monster, in Health health)
-    {
-        if (health.Value <= 0) monster.Destroy();
+        if (health.Value > 0) return;
+        score.Value.Killed++;
+        monster.Destroy();
     }
 }
 
@@ -49,14 +45,10 @@ public ref struct DeathSystem
 public ref struct LeakSystem
 {
     [ForEach]
-    static void Count(in Position position, ref Reduce<Score> score)
+    static void Leak(Entity monster, in Position position, ref Reduce<Score> score)
     {
-        if (position.X <= 0) score.Value.Leaked++;
-    }
-
-    [ForEach]
-    static void Leak(Entity monster, in Position position)
-    {
-        if (position.X <= 0) monster.Destroy();
+        if (position.X > 0) return;
+        score.Value.Leaked++;
+        monster.Destroy();
     }
 }

@@ -293,6 +293,8 @@ If you know one of these tools, this is what it is called here:
 | --- | --- | --- |
 | Optimizing by guess | Measure with [`MeasureSystems`](/en/docs/guide/basics/systems#measuring-systems), then benchmark | Most systems are not the problem |
 | Fields of different sizes in one hot component | Components of one number type, a few fields each | The method gets a [vector loop](/en/docs/guide/performance/vector-loops) |
+| Entities a `Lookup<T>` reads spread over many tables | The same components and [group value](/en/docs/guide/data/groups) for them | A [vector loop](/en/docs/guide/performance/vector-loops) gathers only a vector's targets that share a table |
+| Lookups at targets all over a large world | [`[OrderBy]`](/en/docs/guide/performance/pairs#order-by) on the readers' component, by the target's `Id.Index` | Neighboring rows then read memory near each other |
 | A buffer read and written many times in a pass | A `stackalloc` span, copied into the buffer once | A buffer's array is far slower to work in than the stack |
 | Growth inside a spawn wave | `Reserve` before it | The tick pays nothing for it |
 | `TrimExcess()` on a timer | A call after a known peak | What it drops is allocated again |

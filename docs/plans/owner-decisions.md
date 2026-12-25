@@ -45,7 +45,7 @@ know. L7 is applied in the dashboard, but the file that documents the dashboard'
 | A4 | 2026-10-27 | Terminology popup | `[ForEach(ChunkRows)]` -> `ChunkSize`; `IDirectIndexed<TKey>` -> `IDirectMapped<TKey>`; `FloatMode.Exact` stays ("Burst's Strict + Deterministic"); `Lanes.RowNumbers` -> `Lanes.Selection` | f7df2e4 (code applied) | D144 |
 | A5 | 2026-10-27 | Vocabulary renames of the naming popups | `TileReads` -> `TileStencil`; `TileBoundary.Fill` -> `Border`; `Lanes.Bits` -> `Ballot`; hidden `Prefetches` -> `PrefetchesPastLastLevel`; block -> cluster, `Pairs(reach)` -> `Pairs(cutoff)`; `[RedBlack]` -> `[GaussSeidel]`; `Pad()` -> `ExchangeHalo()` | feat-pairs-2, 9c73602, 0010f67 | D144 |
 | A6 | 2026-10-27 | The hidden prefetch helpers' names | `LookupExtensions.Probes` / `PrefetchKey` stay | 038cfec | D147 |
-| A7 | 2026-10-27 | Chinese name of the user's pair method | 邻居对方法 (簇 / 簇对 stay the runtime's units) | docs-todos S5 (glossary) | due (glossary) |
+| A7 | 2026-10-27 | Chinese name of the user's pair method | 邻居对方法 (簇 / 簇对 stay the runtime's units) | docs-todos S5 (glossary) | applied: glossary (tools/docs/ApiDocs/zh/README.md) |
 | A8 | 2026-10-28 | `[ForEachRecord]` (walks `Emitted<T>`, clears it) renamed to? | `[Drain]` | 23664ee, dee6594 | D141 |
 | A9 | 2026-10-28 | `[ForEntity]` and `world.ForParallel` renamed to? | `[EntityMethod]` (replaces the "keep `[ForEntity]`" answer of the same morning); `world.ParallelFor` | 3fc17a3, dee6594, 7f00105 | D141 |
 | A10 | 2026-10-30 | Names of the row budget and its public runner | `[ForEach(MaxRows = N)]`; `World.ForEachCollected` | 6a901f4, bd6dd77 | D144, D158 |
@@ -69,13 +69,13 @@ know. L7 is applied in the dashboard, but the file that documents the dashboard'
 | G5 | 2026-10-27 | When is a generator gap built? | whenever it saves users lines, boilerplate or thought, without them noticing; declined only when it saves neither | 6bf18d0 (audit-generator) | rule: audit-generator |
 | G6 | 2026-10-27 | VoxelServer's gaps G3, G7, G11, G10; streaming stores | G3 / G7 / G11 declined; G10 (deferred consume, became `MaxRows`) built; streaming stores built behind a gate | 6bf18d0, 6a901f4, 38cc0a4 | D155, D158, D161 |
 | G7 | 2026-10-27 | EECS086's non-reducing total, EECS109 and EECS055's bool reason: Info or Warning? | Warnings, once the exemplar pass removes their blockers | A2 (lane 2), Finish 2b | D97 |
-| G8 | 2026-10-27 | Slices on the pair target (zombies look at a tenth per tick) | every zombie every tick; GA8 not built | e3dbc12, voxel-rewrite.md 9 Q1 | due (VoxelServer page) |
-| G9 | 2026-10-27 | Accept output changes from pairs, ordered rows and the scent | accepted; outputs rewritten once at the end | voxel-rewrite.md 9 Q2, Finish 2a | due (VoxelServer page) |
+| G8 | 2026-10-27 | Slices on the pair target (zombies look at a tenth per tick) | every zombie every tick; GA8 not built | e3dbc12, voxel-rewrite.md 9 Q1 | applied: GA8 not built. The pair rewrite was measured and not kept (voxel-rewrite.md), so the sample keeps its ring walk, sliced; the page says so |
+| G9 | 2026-10-27 | Accept output changes from pairs, ordered rows and the scent | accepted; outputs rewritten once at the end | voxel-rewrite.md 9 Q2, Finish 2a | applied: the sample and its page |
 | G10 | 2026-10-27 | Item merging as the symmetric pair (needs GA4) | add it, build GA4 | e3dbc12, 685bbc2, Finish 2a | D154 |
-| G11 | 2026-10-27 | Keep the `Target` component? | keep (the nearest pair with the keep hint is the lesson) | voxel-rewrite.md 9 Q4, Finish 2a | due (VoxelServer page) |
+| G11 | 2026-10-27 | Keep the `Target` component? | keep (the nearest pair with the keep hint is the lesson) | voxel-rewrite.md 9 Q4, Finish 2a | applied: the sample and its page |
 | G12 | 2026-10-27 | A bundle of lookups as one parameter (GA5); box cutoffs for pairs (GA6) | both declined | a32c6c2, voxel-rewrite.md 9 Q8 | D161 |
-| G13 | 2026-10-27 | Prefetch never fires at VoxelServer's scale: a larger parameter? | no; the sample keeps its scale | voxel-rewrite.md 9 Q9 | due (VoxelServer page) |
-| G14 | 2026-10-27 | Ghost rows' example | both: VoxelServer (two region worlds, `MoveEntities` at the border) and MultiWorld | 6c3c08e (MultiWorld), Finish 2a | due |
+| G13 | 2026-10-27 | Prefetch never fires at VoxelServer's scale: a larger parameter? | no; the sample keeps its scale | voxel-rewrite.md 9 Q9 | applied: the sample keeps its scale |
+| G14 | 2026-10-27 | Ghost rows' example | both: VoxelServer (two region worlds, `MoveEntities` at the border) and MultiWorld | 6c3c08e (MultiWorld), Finish 2a | applied: the voxel server page "Two zones, one map", MultiWorld's page |
 | G15 | 2026-10-28 | Symmetric pairs (each pair once, both sides written) run serial: how to parallelize? | build every known HPC solution (no float atomics) and let the benchmark choose | 685bbc2, 5f49ac9 (feature skill) | D154 |
 | G16 | 2026-10-28 | Reach members of other assemblies (8g) | as proposed, through `UnsafeAccessor` | b05cabc, 020813b | D151 |
 | G17 | 2026-10-28 | Ghost rows: `world.CopyEntities<TTag>(target, ids, set)`? | build a prototype and benchmark it (2026-10-30: again yes) | c327e38, 581d784, 2ef54cb; kept 0e57f2b | D162 |
@@ -85,7 +85,7 @@ know. L7 is applied in the dashboard, but the file that documents the dashboard'
 | G21 | 2026-11-04 | The lowest-key reduction (MPI MINLOC) | build `[MinBy]` / `[MaxBy]`, ties keep the earlier row; vector form proved with ReduceBenchmark | feat-generated-members, G9 (lane 4) | D165 |
 | G22 | 2026-11-04 | Countdown timers as a generated form | not built; the absolute deadline (`Until`) is the lesson | owner-review.md entry, docs-todos "countdown timers' lesson" | D143 |
 | G23 | 2026-11-07 | `Beside` inferred for a 2D key named `(X, Y)`? | infer only `X` / `Z` (`Y` as height); an Error explains it otherwise | feat-generated-members | D165 |
-| G24 | 2026-11-07 | The live demo's `MovementBatchSystem` (hand SIMD under a pragma) | rewrite it (and `DragBatchSystem`) in the plain form; the page compares the generated loop with `SimdMode.Off` | feat-inner-loops item c, docs-todos "The live demo's comparison" | due (D134's demo note) |
+| G24 | 2026-11-07 | The live demo's `MovementBatchSystem` (hand SIMD under a pragma) | rewrite it (and `DragBatchSystem`) in the plain form; the page compares the generated loop with `SimdMode.Off` | feat-inner-loops item c, docs-todos "The live demo's comparison" | applied: demo.mdx: `MovementPerEntitySystem` / `DragPerEntitySystem` run the same methods with `SimdMode.Off` |
 
 ## Interop (Node, Rust, Go)
 
@@ -125,12 +125,12 @@ know. L7 is applied in the dashboard, but the file that documents the dashboard'
 |---|---|---|---|---|---|
 | T1 | 2026-10-27 | Two ways to update a grid | the plain step is Jacobi (ping-pong, generator owns the buffers); `[GaussSeidel]` relaxes in place | 4ae42d2, ed9f5e9, 307fb2d | D77 |
 | T2 | 2026-10-27 | When does the VoxelServer rewrite run? | after the u/v swap is fixed ("你得等你的 uv 交换先修好"), so every tile system is written once in ping-pong form | c3fd180, Finish 2a | rule: voxel-rewrite.md |
-| T3 | 2026-10-27 | The scent: if the plain `[GaussSeidel]` cell form is slower than the hand scan | a generator gap: fix the generator, keep no hand scan, accept no slower form | voxel-rewrite.md 9 Q6, 8c (2d2329d), Finish 2a | due |
-| T4 | 2026-10-27 | Terrain generation | a cell method with `out Block` after WP5, only if not slower | voxel-rewrite.md 9 Q5, Finish 2a | due |
+| T3 | 2026-10-27 | The scent: if the plain `[GaussSeidel]` cell form is slower than the hand scan | a generator gap: fix the generator, keep no hand scan, accept no slower form | voxel-rewrite.md 9 Q6, 8c (2d2329d), Finish 2a | applied: `Scent/Step.cs` is a `[GaussSeidel]` tile step |
+| T4 | 2026-10-27 | Terrain generation | a cell method with `out Block` after WP5, only if not slower | voxel-rewrite.md 9 Q5, Finish 2a | applied: the terrain is a plain loop the generator vectorizes (15f0c7e8) |
 | T5 | 2026-10-28 | The ping-pong step is no faster than step + commit by hand: drop it (net-gain rule) or fix? | fix, then merge | f6ff45d, 49b7afe | D156 |
 | T6 | 2026-10-28 | Generated code loses where the idea should win | the generated code is at fault: read its asm and choose the path from use | fb46e8f (audit-generator "An owned form picks its path by use") | rule: audit-generator |
-| T7 | 2026-10-28 | After the fix: in-cache grids still lose on neighbor reads | merge first, then fix the reads | 307fb2d; reads: T9-T12 | due |
-| T8 | 2026-10-29 | Zombie chase: cluster pair + the scent tile instead of the complex form | the rewrite uses the nearest pair and the `[GaussSeidel]` scent | Finish 2a (voxel-rewrite.md) | due (VoxelServer page) |
+| T7 | 2026-10-28 | After the fix: in-cache grids still lose on neighbor reads | merge first, then fix the reads | 307fb2d; reads: T9-T12 | applied: reads: T9-T12, D162 |
+| T8 | 2026-10-29 | Zombie chase: cluster pair + the scent tile instead of the complex form | the rewrite uses the nearest pair and the `[GaussSeidel]` scent | Finish 2a (voxel-rewrite.md) | applied: the scent is the `[GaussSeidel]` tile; the nearest pair was measured and not kept (voxel-rewrite.md) |
 | T9 | 2026-10-30 | `c.Columns(...)` to close the 1.14x Laplacian gap | add it | 3ecde01 | D162 |
 | T10 | 2026-10-30 | An Info rule when a `TileCursor` loop is not proven | add it now (EECS120) | a8b8b4a | D162 |
 | T11 | 2026-10-30 | EECS116: a code fix limited to the step method? | build it | a8b8b4a | D162 |
@@ -184,13 +184,13 @@ know. L7 is applied in the dashboard, but the file that documents the dashboard'
 | Id | Date | Question | Answer | Applied | Record |
 |---|---|---|---|---|---|
 | L1 | 2026-10-26 | Restructure the whole repository's directories ("调整整个项目的目录结构") | yes, after every code branch merges; tests and benchmarks too | c2e9e90, layout.md, Finish 1 | rule: Finish 1 (maps in AGENTS.md) |
-| L2 | 2026-10-27 | Tiles' names: shader or HPC terms | HPC terms in names and headings (stencil, tile, halo); the shader analogy in prose only | grids page, docs-todos "Owner answers 2026-10-27" | due (grids page) |
-| L3 | 2026-10-27 | Chinese for Slice | 分帧 (not 分片, which reads as sharding) | tools/docs/ApiDocs/zh/README.md glossary | due (glossary) |
+| L2 | 2026-10-27 | Tiles' names: shader or HPC terms | HPC terms in names and headings (stencil, tile, halo); the shader analogy in prose only | grids page, docs-todos "Owner answers 2026-10-27" | applied: grids page |
+| L3 | 2026-10-27 | Chinese for Slice | 分帧 (not 分片, which reads as sharding) | tools/docs/ApiDocs/zh/README.md glossary | applied: glossary (tools/docs/ApiDocs/zh/README.md); no page says 分片 |
 | L4 | 2026-10-29 | Unify the tile exception texts with the current terms | yes ("Outside the tile and its halo") | ee5ef76 | none (applied) |
 | L5 | 2026-11-07 | The folder layout (338 flat files) | all as recommended: Generator keeps `Kernel/`, pair methods in `OrderedTables/`, prefetch files in `Lookups/`, the either-way files as in finish-scan.md 2.2 | f9faa23, Finish 1 | D142 |
 | L6 | 2026-11-07 | `tools/` subfolders | add `tools/perf/` for the performance scripts and projects | f9faa23, Finish 1 | D142 |
 | L7 | 2026-11-07 | Where `docs/plans/` and `owner-review.md` live (Cloudflare rebuilds on `docs/*`) | stay; Cloudflare's build watch excludes `docs/plans/*` and `docs/owner-review.md` (done by the owner) | backlog "Owner actions" [x]; docs/AGENTS.md not yet (Open, T18) | rule: docs/AGENTS.md |
-| L8 | 2026-11-07 | Countdown timers on the docs pages | teach the absolute deadline (`clock.Tick < cooldown.Until`) and when a countdown still fits | docs-todos "The countdown timers' lesson" | due |
+| L8 | 2026-11-07 | Countdown timers on the docs pages | teach the absolute deadline (`clock.Tick < cooldown.Until`) and when a countdown still fits | docs-todos "The countdown timers' lesson" | applied: getting-started ("A countdown, or a tick to compare with?"), voxel server page (`Cooldown`) |
 | L9 | 2026-11-08 | When the folder restructure runs ("目录里面的东西太扁平了") | as soon as the three running branches (halos, analyzer lane 2, lane 4) merge; lanes 1, 5 and 6 start after it, on the new folders | backlog Finish 1 moved ahead | rule: Finish 1 |
 | L10 | 2026-11-08 | What else gets folders besides the four projects and `tools/perf/` | also `docs/content/guide` pages (grouped, with `_redirects` and meta.json sections), `tools/` beyond perf, and `docs/plans/` | backlog Finish 1 | D142 |
 | L11 | 2026-11-08 | How the guide pages are grouped | real folders with 301 redirects: basics/ (project-structure, entities-and-components, prefabs, queries, systems, singletons), changes/ (structural-changes, bulk, cleanup-and-disable, refs-and-await, change-tracking), data/ (dynamic-buffers, indexes-and-relations, hierarchy, groups), saves/ (snapshots, saves, migration-and-unload), performance/ (threading, high-performance, grids), production/ (hosting, testing, diagnostics), help/ (analyzer, common-mistakes, troubleshooting); links, zh pages, search expectations updated | backlog Finish 1 | D142 |
@@ -246,3 +246,6 @@ know. L7 is applied in the dashboard, but the file that documents the dashboard'
 | L61 | 2026-12-24 | (a message) mimalloc behind the rows merged as slower (L45), and the two open items of 2g | study whether mimalloc is still needed, its gains against its costs, and remove it if it does more harm than good ("看看到底是利大于弊，还是弊大于利"); slower rows are optimized; `Math.Clamp` with bounds of the pass and a bulk `Instantiate` without handles are built, with their docs ("那你把这两个给做了呗") | backlog Finish 2g; mimalloc stays (D170: three allocators against the code before it); Clamp 85a0bdaf; bulk creation by count 27ffdc36; the slow rows of L45 fixed in the code | applying: the last slow rows |
 | L62 | 2026-12-25 | (a message, quoting the byte-column walk and EECS086) both were found and not yet finished | finish both, then the whole backlog ("这些问题你也修好，然后把backlog全做完") | backlog: Finish 2g, 2c, 2f, 3, then 4-6 | applying |
 | L63 | 2026-12-25 | (a message) The home page, the README and the comparison's numbers and cases | review the home page and the README and change what needs it; improve the comparison's cases where they fall short, then measure again ("首页和readme也看看要不要改，性能对比的数字和测试例子看看也要不要改进后重跑") | backlog Finish 6a; branches comparison-cases, home-readme | applying |
+| L64 | 2026-12-25 | (a message) The home page shows a plain movement loop, and its 44x is of October | the home page shows the most impressive code the generator writes; the biggest lead measured again, and every number in the docs and on the site replaced by the new measurement ("首页应该放出生成的最具有亮点的代码，然后就是现在真的只是快44倍吗，你再量量，反正所有文档和网页等的数字测量这些都得改改") | backlog: Finish 5a, 6 | applying |
+| L65 | 2026-12-25 | (a message) The generated code on the pages uses `LI`, `LF`, `__c1_0` | users cannot read those names: generated code is shown as public .NET vector calls with readable names ("文档上生成的代码LI这种用户似乎看不懂吧") | home page, README, index, getting-started, hello-world, example; the rule in docs/WRITING.md "Code" | applied |
+| L66 | 2026-12-25 | (a message) The performance images of the README and elsewhere | every image with numbers is redrawn with the new measurement ("readme等地方的性能对比的图也应该更新了，看看都更新了没"); the two committed ones were of October 19 | both sync scripts redraw them; redrawn at backlog Finish 6 | applying |

@@ -166,17 +166,17 @@ static void Die(Entity unit, in Health hp, Emit<Kill> kills)
 <Tab value="生成器写的">
 
 ```csharp doccheck=skip
-// DeathSystem 生成的 job 里的 512 位循环（节选）：一步处理 16 个单位
+// DeathSystem 生成的 job 里的 512 位循环（有删节，变量改了名）：一步处理 16 个单位
 for (nint last = rows - Vector512<int>.Count; i <= last; i += Vector512<int>.Count)
 {
-    Interleaved.Load2(ref e1, (nuint)i, out var __c1_0, out var __c1_1);   // 16 个单位的血量和血量上限
-    var __alive2 = ~Vector512.GreaterThan<int>(__c1_0, Vector512.Create(0));   // 血量不大于 0 的单位
-    if (__alive2 != Vector512<int>.Zero)
+    Interleaved.Load2(ref units, i, out var health, out var maxHealth);   // 16 个单位的血量
+    var dead = ~Vector512.GreaterThan(health, Vector512<int>.Zero);       // 血量不大于 0 的单位
+    if (dead != Vector512<int>.Zero)
     {
-        RecordLanes.Ids(in entities, (int)i, out var __i3, out var __i4);
-        Emit<Kill>.AddLanes(ref e2, 2, __i3, __i4, default, default, __alive2);   // 每个死者一条 Kill
+        RecordLanes.Ids(entities, i, out var ids, out var versions);
+        kills.AddLanes(ids, versions, dead);                              // 每个死者一条 Kill
     }
-    d0.Mark(in entities, (int)i, Lanes.Ballot(__alive2));   // 遍历结束时给这些单位打上 Dead
+    deadTag.Mark(entities, i, dead);                                      // 遍历结束时给这些单位打上 Dead
 }
 ```
 

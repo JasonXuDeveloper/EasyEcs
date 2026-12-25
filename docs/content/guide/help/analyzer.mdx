@@ -1965,7 +1965,7 @@ public ref struct Burn
 
 It is a warning when the message says how to rewrite the method (split fields out of a wide component, name fields
 instead of using a `ref` local, give a local its value where it is declared, make the method `static`), and a suggestion
-when what stops the loop is what the method computes (a call, integer division, a conversion, a float sum without
+when what stops the loop is what the method computes (a call, a 64-bit integer division, a conversion, a float sum without
 `FloatMode.Fast`, a `bool` field).
 
 The same id has a second message for a method that runs row by row and has a `for` or `foreach` loop over a `Span`,
@@ -1984,8 +1984,10 @@ Other common reasons:
 | lanes of two sizes that are too far apart (a byte beside a `float`) | widen the byte to a 2-byte number, or split the method |
 | a comparison with a float total skips a NaN and keeps the first of 0 and -0 | write the `Math.Max` or `Math.Min` it names. The two differ for a NaN and for 0 and -0; for integers they are the same, and either is a vector loop |
 | a field of the reduction is not a lane type of the sizes named | count rows into it (`+= 1`), or give the total the size of the column, or twice it |
+| it uses a cell other than at constant offsets, or takes a parameter by `ref` (a cell method) | read the cell as `c.Value` and `c[dx, dy, dz]` with constants; return a per-tile total through `ref Reduce<T>` |
 | it reads a tile's cells at the loop's index | write a [cell method](/en/docs/guide/performance/grids), or load whole vectors in the loop |
-| it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name |
+| it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name. [Your own helpers](/en/docs/guide/performance/vector-loops#helpers) are inlined unless virtual, recursive or holding a loop or lambda |
+| call it in a statement of its own, or make it internal | the helper writes through `ref`, `out` or `this` inside an expression, or names a `private` member |
 | the generator failed to ... | the method runs correctly; report it as an EasyEcs bug |
 
 Change what the message names, or set `[ForEach(SimdMode = SimdMode.Off)]` on a method that should stay scalar (a few
@@ -2373,7 +2375,9 @@ public partial struct Spread : ISingletonComponent
 attributes, partial along its chain, and removes `Identity` and `Combine`.
 
 When a hand-written `IReduction<T>` applies a sum, a product, a minimum, a maximum, an and or an or to each field, the
-attributes can declare it. The generator then writes both members, with the right identity for each field, so no
+attributes can declare it. So can a `Combine` that keeps one side whole by a numeric key
+(`right.Health < left.Health ? right : left`): the fix puts [`[MinBy]` or `[MaxBy]`](/en/docs/guide/basics/singletons#kept-row) on the key.
+The generator then writes both members, with the right identity for each field, so no
 `Identity` can be left at 0 for a minimum ([EECS066](#eecs066)).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS065
@@ -2469,6 +2473,8 @@ Each setup attribute fits certain types, and on any other type no world would ap
 - `[WhenTargetDestroyed]` sets what destroying an entity does to the links to it, so it goes on a relation
   (`IRelation`) or on a component indexed by an `EntityId`.
 - `[NotSaved]` leaves a component or a singleton out of saves.
+- `[Tile]` writes a grid's tile into a component that has a [`[LookupKey]` or `[UniqueKey]`](/en/docs/guide/performance/grids#declare)
+  member.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS068
 public partial struct Squad
@@ -3485,7 +3491,7 @@ public ref struct Body
 
 A pass queries each component once, and views and component parameters are refs into that one column. A component
 reached through a view and also through a parameter (or through two views) would be two refs to one value, one maybe
-read-only while the other writes. Take it once: through the view, or through a parameter when no view covers it.
+read-only while the other writes. Two component parameters of one type are the same mistake. Take it once: through the view, or through a parameter when no view covers it.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS099
 [View]
@@ -3636,7 +3642,11 @@ A batch method that loads its spans into `Vector<T>` (or `Vector128`/`256`/`512`
 stores them back, with a scalar loop for the rows left over, computes the method for one row on every lane. The generator
 writes that loop itself, at the widest vectors the hardware has, with the same results bit for bit. Your version is longer,
 runs at one width, and the analyzer cannot check it. The same applies to a hand-written loop over the elements of a buffer,
-and to a stencil over a tile's rows. Shuffles, horizontal operations, loads at other offsets and calls into your own code
+and to a stencil over a tile's rows: a `Tile` method that loads rows with a cursor, or a `ref Tile` step that walks
+each row with `Columns(lanes)` and stores with `col.Store`. The step is reported only when what it stores is +0 wherever
+every cell it reads is zero (sums and differences of loads, products of a load with one of them or with a constant):
+the hand-written step leaves the rows it skips zero, where the cell method writes them with its value on blank cells, so a
+source term or a negative factor (which gives -0) keeps the hand-written form. Shuffles, horizontal operations, loads at other offsets and calls into your own code
 are left alone. A method with `SimdMode = SimdMode.Off` is not reported.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS103
@@ -3690,7 +3700,8 @@ public partial record struct Rank([OrderBy] int Score) : IComponent;
 A [pair method](/en/docs/guide/performance/pairs) (a `[ForEach]` method with `[Neighbor]` parameters) runs once for
 every pair of a row and a neighbor inside the cutoff. For the result not to depend on the order of the pairs, the method
 follows rules: no `Slices`, change filters or `[Consume]`; a component it writes on the neighbor is not one it reads on its
-own row; and a method that writes both sides takes them by `ref` on both. The message says which rule the method breaks.
+own row; a method that writes both sides takes them by `ref` on both; and a `Parallel = true` method neither writes only
+the neighbor nor takes a `Mut<T>`. The message says which rule the method breaks.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS105
 public record struct Spot(float X, float Y) : IComponent;
@@ -3733,7 +3744,8 @@ public ref struct Crowding
 The pass only visits the neighbors inside the cutoff that the method tests first:
 `if (d2 >= r2) return;` after the local declarations (or the rest of the body under `if (d2 < r2)`). `d2` is the sum of the
 squared differences of the same float fields of the row and the neighbor (or `Vector2/3.DistanceSquared`), and `r2` is made of
-constants, readonly statics, singletons, values or the row's `in` components. Without such a test every row meets every
+constants, readonly statics, singletons, values or the row's `in` components. It must be a value the pass can compute
+once before the pairs run; the message says when it is not. Without such a test every row meets every
 neighbor, so the cost grows with rows times neighbors.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS106
@@ -3774,7 +3786,9 @@ A method that loops over other entities of its own component (a grid of cells, a
 [pair method](/en/docs/guide/performance/pairs) takes the neighbor's components as `[Neighbor]` parameters: the
 pass keeps the tables in space order and visits nearby rows together, with no grid to build or keep. It is a warning with a
 code fix when the whole body is the search and each candidate reads nothing but itself; otherwise (a total written after the
-loop, more statements) it is a suggestion, and you rewrite it by hand.
+loop, more statements) it is a suggestion, and you rewrite it by hand. A walk that skips the earlier entities
+(`if (o.Entity.Id.Index <= self.Id.Index) continue;`) and writes both sides becomes a pair method
+[writing both sides](/en/docs/guide/performance/pairs#both-sides).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS107
 public record struct Spot(float X, float Y) : IComponent;
@@ -3895,9 +3909,10 @@ public ref struct Book
 
 A `[ForEach]` method that takes a [tile](/en/docs/guide/performance/grids) by `ref` steps it, and the pass steps one tile per
 entity over the whole grid. So it cannot be an `[EntityMethod]` or use `Slices` or `[Consume]`; a `[GaussSeidel]` method needs
-that tile and a tile key of integers; `Write` is for the tile being stepped; and `ColdStart` is for a tile a `[GaussSeidel]`
-method sweeps. A cell method's inputs must be cells of one tile, and a layer is read under the cells of a ground of the same
-tile. The message says which of these the method breaks.
+that tile and a tile key of integers; `Write` is for the tile being stepped; and `ColdStart` and `Sweep` are for a tile the
+method steps (`ColdStart` under `[GaussSeidel]`). A cell method's inputs must be cells of one tile, and a layer is read under the cells of a ground of the same
+tile: a `Layer<TCell, TTile, TLayer>` needs a `Cell<TCell, Ground<TTile>>` of the same `TTile` beside it, and
+`TLayer.Index` lies within the tile's `Height`. The message says which of these the method breaks.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS115
 public record struct PlatePos(int X, int Z);
@@ -3946,6 +3961,10 @@ takes the tile by `ref` writes rows with `Write(row)`; the pass keeps the second
 tile), stamps only the tiles that changed and lets the tiles that cannot change sleep. A cell method steps its tile the same
 way when its `out` cell has the cell's own type. Reported at the end of the compilation, for a method whose body is only the
 copy.
+
+The fix deletes the commit only when nothing else names it. It then also deletes the commit's system, with its
+`AddSystem<T>()` statements, when the commit was all the system held, and the buffer's element type when nothing else
+names it. A commit that stays is reported by [EECS121](#eecs121).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS116
 using System.Runtime.InteropServices;
@@ -3998,7 +4017,8 @@ public ref struct Diffuse
 
 ## EECS117 [#eecs117]
 
-**A relaxation that moves one cell per pass.** Suggestion (Info). Code fix: adds `[GaussSeidel]`.
+**A relaxation that moves one cell per pass.** Suggestion (Info). Code fix: adds `[GaussSeidel]`, offered when the grid's key
+has integer fields to color the tiles by.
 
 A step that takes `Min` or `Max` of a cell's neighbors (a distance field, a flood fill, a scent) reads the cells as the last
 pass left them, so a value moves one cell per pass. [`[GaussSeidel]`](/en/docs/guide/performance/grids) writes in place:

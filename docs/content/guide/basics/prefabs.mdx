@@ -391,6 +391,10 @@ world.Instantiate(Monsters.Troll, 5_000);             // no growth, no allocatio
 A negative `count`, or one that would pass the number of entities a world can hold, throws
 `ArgumentOutOfRangeException`.
 
+On Linux 5.14 and later a reservation also commits its memory at once, so the tick that fills it pays no page fault
+([D163](/en/docs/decisions#d163-populate-reservations)). A large reserved table goes on 2 MiB pages where transparent
+huge pages are on; one that grows row by row does not ([FAQ](/en/docs/faq#huge-pages)).
+
 <Callout type="idea" title="Use it for">
   A known peak (the players a shard admits, the mobs a zone holds) reserved at start-up, and a wave whose size is
   known a tick ahead (a raid, a dungeon spawn).

@@ -120,6 +120,13 @@ readers search for, one `##` per question.
 - Examples follow the ECS principles (`content/ecs-principles.md`): components are plain data, systems are stateless
   `[ForEach]` methods with one job, state changes are data. Readers copy examples; they must be exemplary.
 
+**Generated code** shown on a page, the home page or the README is for a reader who knows C# and has never seen the
+generator (owner, L65). Write the loop as it runs with AVX-512, in public .NET calls (`Vector512.LoadUnsafe`,
+`Vector512.ConditionalSelect`), with each local named after what it holds. The generator's own names (`LF`, `LI`,
+`__c1_0`, `e1`, `SelectEqual`) never appear, except on a decision or migration page about them. Say in its first line,
+or in the title above it, that it is trimmed, renamed or simplified, and that other processors use narrower vectors. It must do what
+the emitted file does: read that file (`EmitCompilerGeneratedFiles`) before writing or refreshing the sample.
+
 ## Numbers
 
 Never type a benchmark number into a page. Every number comes from `src/data/bench.json` (written by

@@ -707,7 +707,9 @@ helpers of a parallel `[ForEach]` (Kokkos' `RangePolicy`, Unity's `IJobParallelF
 
 - `world.ParallelFor(count, ref job)` runs an `IForRange` job, `Execute(start, end)`, over indexes 0 to count - 1.
 - `world.ParallelFor(ref buffer, ref job)` runs an `IForSpan<T>` job, `Execute(start, items)`, over the elements of a
-  `DynamicBuffer<T>` (an `Emitted<T>`'s `Items`, a singleton's buffer), each chunk's elements as a writable span.
+  `DynamicBuffer<T>` (an `Emitted<T>`'s `Items`, a singleton's buffer), each chunk's elements as a writable span. Over
+  `Emitted<T>` records not yet joined into one list, a chunk may make more than one `Execute` call: use `start`, not
+  a call count, to tell where you are.
 
 ```csharp
 // Doubles one hit in ten: each chunk writes only its own records.
