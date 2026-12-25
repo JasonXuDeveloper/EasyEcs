@@ -89,8 +89,8 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 | 事件（添加、移除、创建） | –（状态变化就是数据） | ✅ | ✅ | ✅ |
 | 每个服务器 tick 零分配 | ✅ | ✅ | ❌ | ❌ |
 | Native AOT | ✅（`IsAotCompatible`） | – | – | – |
-| 目标框架 | net10.0 | netstandard2.1、net6.0-8.0 | netstandard2.1、net6.0、net8.0 | netstandard1.1-2.1 |
-| Godot 4（.NET） | ✅ 项目面向 net10.0 | ✅ | ✅ | ✅ |
+| 目标框架 | net10.0（.NET 10 及更新版本） | netstandard2.1、net6.0-8.0 | netstandard2.1、net6.0、net8.0 | netstandard1.1-2.1 |
+| Godot 4（.NET） | ✅ 项目面向 .NET 10 或更新版本 | ✅ | ✅ | ✅ |
 | Unity | ❌ | ✅ | ✅ | ✅ |
 
 ✅ 内置 · ⚠️ 部分支持或有限制 · ❌ 没有 · – 不适用或未核实
@@ -409,13 +409,13 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
 | 序列化 | Friflo（JSON）、DefaultEcs（文本、二进制） | 二进制 `Save` / `Load`，外加内存里的 `Capture` / `Restore` |
 | 系统性能监控 | Friflo | `WorldOptions.MeasureSystems`、`system.Stats` |
 | 共享组件（`SetSameAs`） | DefaultEcs | 没有内置：共享数据放进单例，组件里存一个 id |
-| Unity、老运行时 | 三者都有 | 不支持：只面向 net10.0 |
+| Unity、老运行时 | 三者都有 | 不支持：只支持 .NET 10 及更新版本 |
 
 ## 该选哪个库 [#which-one-to-pick]
 
 | 选 | 什么时候 |
 | --- | --- |
-| **EasyEcs** | .NET 10 服务器、Godot 游戏或模拟，状态频繁翻转，想让变更在决定的地方就生效，系统由生成器生成并在编译期检查，内置变更与移除追踪、预制体、索引、关系、存档和快照，每个 tick 零分配。 |
+| **EasyEcs** | .NET 10 及更新版本上的服务器、Godot 游戏或模拟，状态频繁翻转，想让变更在决定的地方就生效，系统由生成器生成并在编译期检查，内置变更与移除追踪、预制体、索引、关系、存档和快照，每个 tick 零分配。 |
 | **Friflo.Engine.ECS** | 需要 Unity 或老运行时、事件或 JSON 序列化，能接受遍历期间用命令缓冲改结构，想要一个快速的通用 ECS。 |
 | **Arch** | 需要 Unity 或老运行时，想要基于 chunk 存储的小核心，系统和生成器从 Arch.Extended 里加。 |
 | **DefaultEcs** | 需要低至 netstandard1.1，想要响应式集合和内置序列化器，而且 World 小到每 tick 的分配无所谓。 |

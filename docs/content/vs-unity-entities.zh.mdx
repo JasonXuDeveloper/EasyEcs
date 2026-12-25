@@ -18,7 +18,7 @@ Unity 的跑分，因为没有这样的测试。
 </Callout>
 
 <Callout type="warn" title="不能">
-  Unity 本身：EasyEcs 只面向 net10.0，跑不进 Unity 的 player 或编辑器。没有 Burst（系统由 .NET JIT 编译），没有
+  Unity 本身：EasyEcs 需要 .NET 10 或更新版本，跑不进 Unity 的 player 或编辑器。没有 Burst（系统由 .NET JIT 编译），没有
   authoring 和烘焙，没有 transform 和渲染，也没有 `EntityCommandBuffer`。
 </Callout>
 
@@ -133,7 +133,7 @@ EasyEcs 按行追踪，按组件自愿开启：把组件标成 `ITracked`，`[Ch
 
 ## EasyEcs 是 Unity 的 ECS 吗？ [#unity]
 
-不是。EasyEcs 只面向 net10.0，跑不进 Unity。常见的组合是客户端用 Unity Entities（或别的引擎），服务器用 EasyEcs，两边
+不是。EasyEcs 需要 .NET 10 或更新版本，跑不进 Unity。常见的组合是客户端用 Unity Entities（或别的引擎），服务器用 EasyEcs，两边
 共用普通的消息类型：上面这些概念可以照搬，代码不能。要在 Unity 里用 ECS，就用 Unity Entities，或者
 [对比](/zh/docs/comparison) 里面向 netstandard2.1 的那几个库。
 

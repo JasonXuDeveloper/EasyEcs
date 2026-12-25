@@ -94,8 +94,8 @@ From each package's public API and the comparison ports, which compile against t
 | Events (added, removed, created) | – (state changes are data) | ✅ | ✅ | ✅ |
 | Zero allocation per server tick | ✅ | ✅ | ❌ | ❌ |
 | Native AOT | ✅ (`IsAotCompatible`) | – | – | – |
-| Target frameworks | net10.0 | netstandard2.1, net6.0-8.0 | netstandard2.1, net6.0, net8.0 | netstandard1.1-2.1 |
-| Godot 4 (.NET) | ✅ a net10.0 project | ✅ | ✅ | ✅ |
+| Target frameworks | net10.0 (.NET 10 and later) | netstandard2.1, net6.0-8.0 | netstandard2.1, net6.0, net8.0 | netstandard1.1-2.1 |
+| Godot 4 (.NET) | ✅ a project on .NET 10 or later | ✅ | ✅ | ✅ |
 | Unity | ❌ | ✅ | ✅ | ✅ |
 
 ✅ built in · ⚠️ partly or with caveats · ❌ not available · – not applicable or not checked
@@ -441,13 +441,13 @@ The [battle server example](/en/docs/example) shows most of them.
 | Serialization | Friflo (JSON), DefaultEcs (text, binary) | binary `Save` / `Load`, plus in-memory `Capture` / `Restore` |
 | System performance monitor | Friflo | `WorldOptions.MeasureSystems`, `system.Stats` |
 | Shared components (`SetSameAs`) | DefaultEcs | not built in: keep shared data in a singleton and an id into it |
-| Unity, older runtimes | all three | not offered: net10.0 only |
+| Unity, older runtimes | all three | not offered: .NET 10 and later only |
 
 ## When to pick which library [#which-one-to-pick]
 
 | Pick | When |
 | --- | --- |
-| **EasyEcs** | A .NET 10 server, Godot game or simulation where state flips constantly and you want changes applied where they are decided, systems generated and checked at compile time, change and removal tracking, prefabs, indexes, relations, saves and snapshots built in, and nothing allocated per tick. |
+| **EasyEcs** | A server on .NET 10 or later, a Godot game or simulation where state flips constantly and you want changes applied where they are decided, systems generated and checked at compile time, change and removal tracking, prefabs, indexes, relations, saves and snapshots built in, and nothing allocated per tick. |
 | **Friflo.Engine.ECS** | You need Unity or older runtimes, events, or JSON serialization, accept command buffers for changes during iteration, and want a fast general-purpose ECS. |
 | **Arch** | You need Unity or older runtimes and a small core with chunk-based storage, adding systems and generators from Arch.Extended. |
 | **DefaultEcs** | You need netstandard down to 1.1, reactive sets and built-in serializers, and the world is small enough that its per-tick allocations do not matter. |
