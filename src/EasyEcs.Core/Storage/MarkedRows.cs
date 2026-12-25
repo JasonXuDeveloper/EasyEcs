@@ -4,6 +4,14 @@ using System.Runtime.CompilerServices;
 
 namespace EasyEcs;
 
+/// <summary>The structural changes a method makes to a row it marked, in its order (<see cref="MarkedRows.ForEach"/>). Generated jobs implement it.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface IMarkedRow
+{
+    /// <summary>Change <paramref name="entity"/>, a marked row's.</summary>
+    void Execute(Entity entity);
+}
+
 /// <summary>
 /// The rows a pass marked for one structural change, applied in bulk when the pass ends: the vector loop of a
 /// <c>[ForEach]</c> method that adds or removes a component or destroys its entity under a condition
@@ -98,6 +106,13 @@ public sealed class MarkedRows
 
     /// <summary>Destroy every marked entity, as <see cref="Entity.Destroy"/> would, then give the marks back. O(marked rows).</summary>
     public void DestroyAll() => _world.DestroyMarked(this);
+
+    /// <summary>
+    /// Run <paramref name="job"/> on every marked row's entity, in the order the pass marked them, inside a pass (a row
+    /// that moves leaves a tombstone, as it would in the method's own), then give the marks back: several changes of a
+    /// row, in the method's order. O(marked rows).
+    /// </summary>
+    public void ForEach<TJob>(ref TJob job) where TJob : struct, IMarkedRow, allows ref struct => _world.EachMarked(this, ref job);
 
     internal int Count => _count;
 

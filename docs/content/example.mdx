@@ -55,7 +55,7 @@ EasyEcs' features to their place in this file.
 | --- | --- |
 | [Components, tags, singletons](/en/docs/guide/basics/entities-and-components) | `Position`, `Health`, `Player`, `Dead`; singletons `Battle`, `Rules`, `Waypoints` |
 | Generated members | `players[i].Position = …`, `SetZone`, `SetFrozen`, `RemoveBurning`, `SetDead`, `IsDead`, `HasAccount`, `TryGetMana`, `World.Battle`, `KillsIndex`, `AccountIndex`; buffers `player.Loot`, `WriteLoot()`; `DisableAttack` / `EnableAttack`; on prefabs `SetHealth`, `SetNpc`, `SetLifetime` |
-| [Systems](/en/docs/guide/basics/systems), filters (`With`, `Without`, `WithAny`) | every system; `AfflictionSystem` counts burning **or** frozen units with `World.Count` |
+| [Systems](/en/docs/guide/basics/systems), filters (`With`, `Without`, `WithAny`) | every system; `TallySystem` counts burning **or** frozen units with `World.Count` |
 | Parallel [`[ForEach]`](/en/docs/guide/performance/threading) | `SteeringSystem`; `Reports.Scatter` and the lambda pass that heals, in `NewRound` |
 | Parallel systems (`WorldOptions.ParallelSystems`), [`DescribeSchedule`](/en/docs/guide/production/diagnostics#schedule) | `PlanningSystem` and `ManaSystem`: disjoint data; `Schedule()` shows it |
 | [Slices](/en/docs/guide/basics/systems#slices) (`[ForEach(Slices = N)]`, `RunCount`) | `PlanningSystem` plans a quarter of the NPCs per run |
@@ -77,7 +77,7 @@ EasyEcs' features to their place in this file.
 | [Groups](/en/docs/guide/data/groups) (`[Group]`, `[GroupBy]`, `InGroup`) | `Zone`: a table per zone |
 | [Ordered index, relations, target policies](/en/docs/guide/data/indexes-and-relations) | `Kills` leaderboard; `Friend` links, dropped when a player leaves |
 | [Unique keys](/en/docs/guide/data/indexes-and-relations#unique-keys) (`[UniqueKey]`, `Get` / `TryGet`) | `Account`: `Join` and `Kick` find a hero by account |
-| System groups, `[UpdateInterval(n, Phase = p)]`, ordering, lifecycle | `Replication`; `ManaSystem`, `RegenerationSystem`; `ClockSystem`; `PlanningSystem.OnCreate` |
+| System groups, `[UpdateInterval(n, Phase = p)]`, lifecycle | `Replication`; `ManaSystem`, `RegenerationSystem`; `PlanningSystem.OnCreate` |
 | [Queries](/en/docs/guide/basics/queries), handles and [one-entity methods](/en/docs/guide/basics/queries#run-on-one-entity) | `Census`, `ShotsLeft`; `Hit` calls the `[EntityMethod]` method `Requests.TakeHit` |
 | [Bulk operations](/en/docs/guide/changes/bulk) | `Instantiate(prefab, span)`, `DestroyAll`, `RemoveAll`, `EnableAll` |
 | [Snapshots](/en/docs/guide/saves/snapshots), [saves and moves](/en/docs/guide/saves/saves) | `Checkpoint` / `Rewind`, `Save` / `Load`, `Transfer` |
@@ -120,10 +120,12 @@ so `[ForEach(Slices = 4)]` spreads it over four runs: each run plans a quarter o
 every fourth tick, without a spike on any tick. Most plans end with the goal the NPC already had, and `Goal` is
 replicated, so the method takes a `Mut<Goal>` instead of a `ref Goal`: a `ref` parameter of a tracked component counts
 as a write of every row the method visits, while `SetIfChanged` stamps only the goals that changed, and replication
-sends only those. `SteeringSystem` is heavy per-entity math, so it runs on every core (`Parallel = true`) and steers
-towards the goal. `MovementSystem` takes spans and adds whole runs of rows as `Vector<float>`. `ManaSystem` runs every tenth update, five updates after `RegenerationSystem`, so their work
+sends only those. `SteeringSystem` is heavy per-entity math, so it runs on every core (`Parallel = true`), each in a
+vector loop, and steers towards the goal. `MovementSystem` takes spans and adds whole runs of rows as `Vector<float>`. `ManaSystem` runs every tenth update, five updates after `RegenerationSystem`, so their work
 falls on different ticks. `ZoneSystem` writes `Zone` only when a unit really changes zone, which moves its row to the
-zone's table.
+zone's table. Few units do on any tick, so the method asks for a vector loop with `SimdMode.Require`: the loop computes
+every unit's zone and marks the ones that moved, and the method runs again on those alone, since each gets a value of its
+own ([structural changes](/en/docs/guide/performance/vector-loops#what-a-method-may-use)).
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#movement</include>
 
@@ -131,8 +133,10 @@ zone's table.
 
 Combat is split into damage (`CombatSystem`) and statuses (`StatusSystem`). Freezing a unit disables its `Attack` and
 `Velocity`: the values are kept, but no query sees them until `Thaw` enables them again, so a frozen unit neither
-attacks, moves nor shoots without any system checking for `Frozen`. `AfflictionSystem` counts burning or frozen
-units without a loop: `Count` reads presence bits 64 rows at a time. `DeathSystem` marks the dead with a tag that
+attacks, moves nor shoots without any system checking for `Frozen`. `Burn` removes its own component last and
+`Thaw` makes three changes under one condition; both are vector loops as written: the rows `Thaw` marks get all three. `Afflict` turns the loop off, and its comment says why: only
+the units that just attacked need a roll. `TallySystem` counts burning or frozen units without a loop: `Count` reads
+presence bits 64 rows at a time. `DeathSystem` marks the dead with a tag that
 other systems filter on. `CombatSystem` takes a `Fighter`, a `[View]`: the unit's `Attack` and its `Health` as a `Mut<Health>` with the rules over them
 (`Swings`, `Trade`) written once. Most units are between two attacks, and only the ones that hit get their `Health` stamped,
 with no lookup of the entity per row; the scheduler sees what the system reads and writes, as it would for the two
@@ -151,13 +155,13 @@ entity.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#respawn</include>
 
-### Projectiles, regeneration and the clock [#projectiles]
+### Projectiles and regeneration [#projectiles]
 
 A projectile is an entity with a `ChildOf` link to its player, so destroying the player destroys its shots.
 `Instantiate(Shot, p, velocity, new ChildOf(player))` copies the `Shot` prefab with the three values given: the shot
 lands in its final table in one row copy, already linked to its player.
 `RegenerationSystem` heals burning players less with one method: `Maybe<Burning>` tells whether this entity has the
-component, and `Mut<Health>` stamps only the players it heals, not the ones at full health. `ClockSystem` is registered first but runs last, because `[UpdateAfter<RegenerationSystem>]` moves it.
+component, and `Mut<Health>` stamps only the players it heals, not the ones at full health.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#projectiles</include>
 
@@ -192,14 +196,15 @@ Why it pays and what counts as a write: [Change tracking](/en/docs/guide/changes
 ## Passes outside the tick [#reports]
 
 A static `[ForEach]` method of an ordinary static class is a runner: the generator writes an entry point that takes
-the world and the method's other arguments (`Reports.SumMana(world, ref total)`). The host calls them between ticks.
+the world and the method's other arguments (`Reports.SumMana(world)`). The host calls them between ticks.
 `SumHealth` and `SumMana` add into reductions, and `Scatter` runs in parallel chunks. `FindWeakest` keeps the living
 player with the lowest health (`Weakest`, a `[MinBy]` reduction): a vector loop per chunk keeps each chunk's weakest,
 and the chunks combine in order, so the earlier row wins a tie on any number of threads. `FindNearest` keeps the living player with the lowest
 distance to a point: its `Nearest` result is a `[MinBy]` reduction, and the point is the caller's coordinates. `See` is a pair
 method: `[Neighbor]` marks the other unit of the pair, and the generator writes the search for the neighbors from the
 distance test, so `Sightings` counts who each living player would be told about without comparing every pair.
-`Dice` is a pure function of the tick and the entity, so a roll is the same on any thread.
+`Scatter` draws from `EntityRandom` (`Draws` names the streams): a roll is a pure function of the tick and the entity, so
+it is the same on any thread.
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#reports</include>
 

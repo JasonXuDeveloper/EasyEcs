@@ -576,15 +576,26 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 ? $"{world}.SingletonRef<{p.Type}>().Value" : Escape(p.Name))));
         sb.Append($"{indent}if ({job}.Vectorizes{inOrder})\n{indent}{{\n");
         Pass(method, job, indent + "    ");
-        foreach (var write in simd.StructuralChanges)
+        if (MarksRows(simd)) sb.Append($"{indent}    {local}.d0.ForEach(ref {local}); // the rows the pass marked, each with the method's changes in order\n");
+        else if (simd.StructuralChanges.Length == 1)
         {
-            string kind = write.Split(' ')[0], type = write.Length > kind.Length ? write.Substring(kind.Length + 1) : "";
+            var (kind, type) = ChangeOf(simd.StructuralChanges[0]);
             sb.Append($"{indent}    {local}.d0.{kind switch { "Set" => $"SetAll({local}.v0)", "SetDefault" => $"SetAll(default({type}))", "Destroy" => "DestroyAll()", _ => $"{kind}All<{type}>()" }}; // the rows the pass marked\n");
         }
 
         sb.Append($"{indent}}}\n{indent}else\n{indent}{{\n");
         Pass(method with { Simd = null }, $"{forEach}.{method.Name}Job{i}Rows{method.TypeParameters}", indent + "    ");
         sb.Append($"{indent}}}\n");
+    }
+
+    /// <summary>Whether the job makes the changes of each marked row itself (<c>IMarkedRow</c>): several, or by running the method.</summary>
+    private static bool MarksRows(Kernel.Code simd) => simd.StructuralChanges.Length > 1 || simd.StructuralChanges.Length == 1 && simd.StructuralChanges[0] == "Replay";
+
+    /// <summary>A change of <see cref="Kernel.Code.StructuralChanges"/>: its kind and component ("" for a destroy).</summary>
+    private static (string Kind, string Type) ChangeOf(string change)
+    {
+        int at = change.IndexOf(' ');
+        return at < 0 ? (change, "") : (change.Substring(0, at), change.Substring(at + 1));
     }
 
     /// <summary>A parameter's value as the vector loop's setup names it (<c>__p2</c>, Kernel.cs).</summary>
@@ -1028,6 +1039,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         string kind = method.Parallel ? "struct" : "ref struct";
         bool woken = suffix.Length == 0 && method.WalksWoken;
         if (woken) marker += ", global::EasyEcs.ITileStep";
+        if (method.Simd is { } marks && MarksRows(marks)) marker += ", global::EasyEcs.IMarkedRow";
         sb.Append($"    internal {kind} {job} : global::EasyEcs.{iface}<{method.ComponentTypes}>{marker}{method.Constraints}\n    {{\n");
         // Only when the method takes the World: an unused field would still be copied into the row loop, where it
         // holds a callee-saved register a job that calls out (a structural change) needs for its loop state.
@@ -1037,8 +1049,30 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 foreach (var line in field.Declaration.Split('\n')) sb.Append("        ").Append(line).Append('\n');
         if (method.Simd is { StructuralChanges.Length: > 0 } marking)
         {
+            var changes = marking.StructuralChanges.Select(ChangeOf).ToArray();
             sb.Append("        public global::EasyEcs.MarkedRows d0; // the rows the change is applied to after the pass\n");
-            if (marking.StructuralChanges[0].StartsWith("Set ", System.StringComparison.Ordinal)) sb.Append($"        public {marking.StructuralChanges[0].Substring(4)} v0; // the value it sets\n");
+            for (int c = 0; c < changes.Length; c++)
+                if (changes[c].Kind == "Set") sb.Append($"        public {changes[c].Type} v{c}; // the value it sets\n");
+            if (changes[0].Kind == "Replay")
+            {
+                // The method only reads: run on the row it marked, it makes the row's changes, whichever they are.
+                string again = string.Join(", ", method.Parameters.Select((p, i) => p.Kind switch
+                {
+                    Symbols.ParamKind.Component => $"{p.RefKind} entity.Read<{p.Type}>()",
+                    Symbols.ParamKind.Entity => "entity",
+                    Symbols.ParamKind.Singleton => $"{p.RefKind} s{i}",
+                    Symbols.ParamKind.Context => $"{(p.RefKind.Length == 0 ? "" : p.RefKind + " ")}x{i}",
+                    _ => "World",
+                }).Prepend(owner.AccessorArgument));
+                sb.Append($"\n        void global::EasyEcs.IMarkedRow.Execute(global::EasyEcs.Entity entity) => __ForEach{owner.TypeParameters}.{method.Name}_{number}{method.TypeParameters}({again});\n");
+            }
+            else if (changes.Length > 1)
+            {
+                sb.Append("\n        void global::EasyEcs.IMarkedRow.Execute(global::EasyEcs.Entity entity)\n        {\n");
+                for (int c = 0; c < changes.Length; c++)
+                    sb.Append($"            entity.{changes[c].Kind switch { "Set" => $"Set(in v{c})", "SetDefault" => $"Set(default({changes[c].Type}))", _ => $"{changes[c].Kind}<{changes[c].Type}>()" }};\n");
+                sb.Append("        }\n");
+            }
         }
         if (sb[sb.Length - 2] != '{') sb.Append('\n'); // a blank line after the fields, if any
         if (method.Simd is { VectorTail: true } every)

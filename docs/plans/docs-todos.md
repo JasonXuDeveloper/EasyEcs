@@ -3442,10 +3442,6 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   differs per row is not supported in 8-bit lanes (it throws on 0)".
 - **Same pages: `[StructLayout(LayoutKind.Sequential)]`** without Pack or Size keeps the vector loop (C#'s own
   layout); `Explicit`, `Pack` or `Size` keep "component X sets its layout ([StructLayout] with Explicit, Pack or Size)".
-- **example.mdx:131 + example.zh.mdx:117 (the battle server walkthrough): `Thaw`** is now `[ForEach(SimdMode =
-  SimdMode.Off)]` with the comment "three changes of a row: row by row (a vector loop applies one change per method)":
-  its `--frozen.Ticks` no longer stops the loop, so its three changes are the reason left. `Burn` gets a vector loop
-  (the timer and the change of its own component). Mention both where the walkthrough explains StatusSystem.
 - **Generated text (no page; README/changelog if it lists generator output): the alias block.** Generated system,
   fusion and lambda files start with `using __V512_float = global::System.Runtime.Intrinsics.Vector512<float>;` and
   the like, and name those types by alias; int and long literals lose their parentheses unless negative; systems
@@ -3631,10 +3627,6 @@ names.
   lanes (a singleton's or a value's: `waypoints.Points[goal.Waypoint]`, its elements a lane type or a struct of them)
   read at an `int` of the row keeps the vector loop: one permute per field and vector of the table; rows whose index is
   outside the table run the method (which throws, as written). More than 16 elements or 8-byte lanes keep the reason.
-- [ ] **example.mdx + zh (the battle server walkthrough):** `Steer` is now a plain `[ForEach(Parallel = true)]` with a
-  vector loop (its comment: "the waypoint table is a singleton of 8 points, so a vector of goals picks its points with
-  one permute per field"); `Afflict` is `SimdMode.Off` (a roll applies one of three structural changes: a vector loop
-  applies one change after the pass). Update the walkthrough's sentences about which systems are vector loops.
 - [ ] (W12: D127 amended; the guide pages are left) **D127 + zh (math lowerings) and guide pages on FloatMode: math called once per lane.** `Atan2`, `Asin`, `Acos`,
   `Atan`, `Cbrt`, the hyperbolic functions of doubles, `Pow` by a value, and without `FloatMode.Fast` also `Sin`,
   `Cos`, `Tan`, `Exp`, `Log`, `Log2`, `Log10` and the hyperbolic functions of floats, run once per lane inside the

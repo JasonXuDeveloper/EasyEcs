@@ -249,6 +249,11 @@ major or minor version that needs code changes? The
   [vector loops](/en/docs/guide/performance/vector-loops).
 - A `[ForEach]` method that emits records of up to four numbers (`new Hit(aim.Target, attack.Power)`) runs as a vector
   loop. See the [decision](/en/docs/decisions#d182-record-lanes).
+- A `[ForEach]` method that makes several structural changes under one condition runs as a vector loop. With
+  `SimdMode.Require`, so does one that only reads and changes rows under several conditions or by a value of the row.
+  See the [decision](/en/docs/decisions#d183-several-changes).
+- EECS055 reports a loop over a span whose `var` takes its type from a generated member: the generator writes no vector
+  loop there until the type is declared. See [EECS055](/en/docs/guide/help/analyzer#eecs055).
 
 - A pass of a generated `[ForEach]` job finds its query by the job's type instead of comparing filters: the filter of
   a generated method is a constant, so the world keeps the match per job type. A hand-written job opts in with

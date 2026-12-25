@@ -49,7 +49,7 @@ flowchart LR
 | --- | --- |
 | [组件、标签、单例](/zh/docs/guide/basics/entities-and-components) | `Position`、`Health`、`Player`、`Dead`；单例 `Battle`、`Rules`、`Waypoints` |
 | 生成的成员 | `players[i].Position = …`、`SetZone`、`SetFrozen`、`RemoveBurning`、`SetDead`、`IsDead`、`HasAccount`、`TryGetMana`、`World.Battle`、`KillsIndex`、`AccountIndex`；缓冲 `player.Loot`、`WriteLoot()`；`DisableAttack` / `EnableAttack`；预制体上的 `SetHealth`、`SetNpc`、`SetLifetime` |
-| [系统](/zh/docs/guide/basics/systems)与过滤（`With`、`Without`、`WithAny`） | 所有系统；`AfflictionSystem` 用 `World.Count` 统计着火**或**冻住的单位 |
+| [系统](/zh/docs/guide/basics/systems)与过滤（`With`、`Without`、`WithAny`） | 所有系统；`TallySystem` 用 `World.Count` 统计着火**或**冻住的单位 |
 | 并行 [`[ForEach]`](/zh/docs/guide/performance/threading) | `SteeringSystem`；`NewRound` 里的 `Reports.Scatter` 和回血的 lambda pass |
 | 并行系统（`WorldOptions.ParallelSystems`）、[`DescribeSchedule`](/zh/docs/guide/production/diagnostics#schedule) | `PlanningSystem` 和 `ManaSystem`：数据互不相交；`Schedule()` 能看到这一点 |
 | [分帧](/zh/docs/guide/basics/systems#slices)（`[ForEach(Slices = N)]`、`RunCount`） | `PlanningSystem` 每次只规划四分之一的 NPC |
@@ -71,7 +71,7 @@ flowchart LR
 | [分组](/zh/docs/guide/data/groups)（`[Group]`、`[GroupBy]`、`InGroup`） | `Zone`：每个区域一组表 |
 | [有序索引、关系、目标策略](/zh/docs/guide/data/indexes-and-relations) | `Kills` 击杀榜；`Friend` 好友关系，玩家离开时自动清掉 |
 | [唯一键](/zh/docs/guide/data/indexes-and-relations#unique-keys)（`[UniqueKey]`、`Get` / `TryGet`） | `Account`：`Join` 和 `Kick` 按账号找到英雄 |
-| 系统分组、`[UpdateInterval(n, Phase = p)]`、排序、生命周期 | `Replication`；`ManaSystem`、`RegenerationSystem`；`ClockSystem`；`PlanningSystem.OnCreate` |
+| 系统分组、`[UpdateInterval(n, Phase = p)]`、生命周期 | `Replication`；`ManaSystem`、`RegenerationSystem`；`PlanningSystem.OnCreate` |
 | [查询](/zh/docs/guide/basics/queries)、实体句柄与[单实体方法](/zh/docs/guide/basics/queries#run-on-one-entity) | `Census`、`ShotsLeft`；`Hit` 调用 `[EntityMethod]` 方法 `Requests.TakeHit` |
 | [批量操作](/zh/docs/guide/changes/bulk) | `Instantiate(prefab, span)`、`DestroyAll`、`RemoveAll`、`EnableAll` |
 | [快照](/zh/docs/guide/saves/snapshots)、[存档与迁移](/zh/docs/guide/saves/saves) | `Checkpoint` / `Rewind`、`Save` / `Load`、`Transfer` |
@@ -107,9 +107,10 @@ flowchart LR
 四分之一的 NPC，每个 NPC 每四个 tick 规划一次，哪个 tick 都不会出现尖峰。大多数时候规划出来的还是原来的目标，而 `Goal`
 要同步，所以方法收的是 `Mut<Goal>` 而不是 `ref Goal`：被追踪组件的 `ref` 参数会把方法经过的每一行都算作写入，
 `SetIfChanged` 却只给真正变了的目标打 tick，同步也就只发这些。`SteeringSystem` 每个实体的计算量大，所以跑在所有核心上
-（`Parallel = true`），朝着目标转向。`MovementSystem` 接收 span，把整段连续行当作 `Vector<float>` 相加。`ManaSystem` 每十次更新跑一次，
+（`Parallel = true`），每个核心上都是向量循环，朝着目标转向。`MovementSystem` 接收 span，把整段连续行当作 `Vector<float>` 相加。`ManaSystem` 每十次更新跑一次，
 比 `RegenerationSystem` 晚五次，两者的开销落在不同的 tick 上。`ZoneSystem` 只在单位真的换了区域时才写 `Zone`，
-这一写会把它的行搬到新区域的表里。
+这一写会把它的行搬到新区域的表里。每个 tick 换区域的单位很少，所以方法用 `SimdMode.Require` 要求向量循环：循环算出每个单位的区域并标记
+换了区域的，方法再只在这些行上运行一次，因为每行设的值不同（[结构变更](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)）。
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#movement</include>
 
@@ -117,7 +118,9 @@ flowchart LR
 
 战斗拆成两部分：`CombatSystem` 只管伤害，`StatusSystem` 只管状态。冻住一个单位就是禁用它的 `Attack` 和 `Velocity`：
 值还留着，但在 `Thaw` 重新启用之前没有查询能看到它们。于是被冻住的单位不攻击、不移动、不射击，却没有任何系统需要检查
-`Frozen`。`AfflictionSystem` 统计着火或冻住的单位时不写循环：`Count` 直接读存在位，一次 64 行。`DeathSystem`
+`Frozen`。`Burn` 最后才移除自己的组件，`Thaw` 在一个条件下做三处变更，照原样写都是
+向量循环：`Thaw` 标记的行得到全部三处。`Afflict` 关掉了向量循环，注释写明了原因：
+只有刚攻击过的单位才需要掷骰。`TallySystem` 统计着火或冻住的单位时不写循环：`Count` 直接读存在位，一次 64 行。`DeathSystem`
 给死者打上标签，其他系统按这个标签过滤。`CombatSystem` 接收一个 `Fighter`（`[View]`）：单位的 `Attack` 和以 `Mut<Health>` 持有的 `Health`，
 以及只写一次的规则（`Swings`、`Trade`）。大多数单位处在两次攻击之间，只有出手的单位的 `Health` 会被打 tick，而且每行不用再按实体查找一次；
 调度器看到的读写集合和直接写两个参数时一样。`DeathSystem` 为每个死去的单位发出一条 `Kill` 记录（`Emit<Kill>`）。
@@ -133,13 +136,12 @@ NPC 死亡时，把下一个 NPC 的出生点写进 `Spawn` 清理组件，把�
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#respawn</include>
 
-### 投射物、回血和时钟 [#projectiles]
+### 投射物和回血 [#projectiles]
 
 投射物是一个带 `ChildOf` 的实体，指向发射它的玩家，玩家被销毁时投射物随之销毁。
 `Instantiate(Shot, p, velocity, new ChildOf(player))` 复制 `Shot` 预制体，同时写入这三个值：投射物一次行拷贝就落进最终的表，
 生成时就已经挂在玩家下面。`RegenerationSystem` 用一个方法处理两种情况：
-`Maybe<Burning>` 告诉它这个实体有没有着火，着火的玩家回血更少；`Mut<Health>` 只给真正回了血的玩家打 tick，满血的不打。`ClockSystem` 最先注册，却因为
-`[UpdateAfter<RegenerationSystem>]` 排到了最后。
+`Maybe<Burning>` 告诉它这个实体有没有着火，着火的玩家回血更少；`Mut<Health>` 只给真正回了血的玩家打 tick，满血的不打。
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#projectiles</include>
 
@@ -168,10 +170,11 @@ NPC），以及通过 `ref` 写过的背包（`[Changed<DynamicBuffer<Loot>>]`�
 ## tick 之外的遍历 [#reports]
 
 普通静态类里的静态 `[ForEach]` 方法就是一个 runner：生成器会写一个入口，参数是 World 加上方法的其余参数
-（`Reports.SumMana(world, ref total)`）。宿主在两次 tick 之间调用它们。`SumHealth` 和 `SumMana` 累加进归约，`Scatter` 分块并行。`FindWeakest` 保留生命值最低的活着的玩家（`Weakest`，一个 `[MinBy]` 归约）：每个分块由向量循环保留该块最弱的玩家，
+（`Reports.SumMana(world)`）。宿主在两次 tick 之间调用它们。`SumHealth` 和 `SumMana` 累加进归约，`Scatter` 分块并行。`FindWeakest` 保留生命值最低的活着的玩家（`Weakest`，一个 `[MinBy]` 归约）：每个分块由向量循环保留该块最弱的玩家，
 各块按顺序合并，所以不论多少线程，平局时都是靠前的行胜出。`FindNearest` 保留离某个点最近的活着的玩家：它的结果 `Nearest` 是一个 `[MinBy]` 归约，
 点是调用者传入的坐标。`See` 是邻居对方法：`[Neighbor]` 标出配对的另一个单位，生成器根据距离判断写出邻居搜索，
-所以 `Sightings` 不必比较每一对就能数出每个活着的玩家会被告知哪些单位。`Dice` 只取决于 tick 和实体，所以在哪个线程上掷出的结果都一样。
+所以 `Sightings` 不必比较每一对就能数出每个活着的玩家会被告知哪些单位。`Scatter` 从 `EntityRandom` 掷骰
+（`Draws` 给每个流命名）：结果只取决于 tick 和实体，所以在哪个线程上都一样。
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#reports</include>
 

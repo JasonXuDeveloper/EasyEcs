@@ -150,8 +150,12 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 
 **Structural changes.** A change of the row's entity under a condition
 (`if (hp.Value <= 0) entity.SetDead();`, `Remove…`, `Set…`, `[Consume]`) stays vectorized: the loop marks the rows and
-the change is applied in bulk when the pass ends. It works when the method does not take the component it changes, the
-value is the same for every row, and there is one such change in the method. Two changes are two methods.
+the change is applied in bulk when the pass ends. It works when the method does not take the component it changes and the
+value is the same for every row. Several changes under one condition (freeze a unit, disable its `Attack`) stay
+together: every marked row gets all of them, in the method's order. Changes under different conditions, or a value that
+differs per row, run one row at a time: write one method per condition. When the method only reads and about one row in ten
+or fewer changes, `SimdMode.Require` gives it the loop anyway: the loop marks the rows, and the method runs again on
+those alone.
 
 **Records.** A method that emits (`hits.Add(new Hit(aim.Target, attack.Power))`) stays vectorized when its
 record is one to four numbers of the size the loop works in. An `EntityId` is two 4-byte numbers, a nested struct counts
@@ -456,16 +460,17 @@ ship on; the [performance page](/en/docs/performance) shows how the numbers on t
 | `Vector3.Dot` and other horizontal sums | One row at a time: write the sum out | EECS055 |
 | A `float` sum without `FloatMode.Fast` | One row at a time | EECS055 |
 | A `Lookup<T>` read in a hot method | One row at a time, unless `SimdMode.Require` | EECS055 |
-| Two structural changes in one method | One row at a time: one method per change | EECS055 |
+| Structural changes under different conditions in one method | One row at a time: one method per condition, or `SimdMode.Require` when few rows change | EECS055 |
 | A record of numbers of different sizes, or of more than four | One row at a time: emit the `EntityId` and look the rest up in the `[Drain]` method | EECS055 |
 | `byte` fields with `float` fields | One row at a time: widen the `byte` | EECS055 |
+| `var` for a span from a generated member (`var b = chunk.WriteBlock().AsSpan()`) in a loop over its elements | One element at a time: declare the type (`Span<Block> b = ...`) | EECS055 |
 | `SimdMode.Require` on a method that does not qualify | The build fails | [EECS056](/en/docs/guide/help/analyzer#eecs056) |
 | A SIMD loop written by hand that a plain method would give | Longer code, one width, no checks | [EECS103](/en/docs/guide/help/analyzer#eecs103) (code fix) |
 
 ## Best practices [#best-practices]
 
 - Write the plain method first; read the EECS055 reason before you reach for vector types.
-- One change per method: a structural change, a total or a wide component is easier to vectorize on its own.
+- One condition per method: structural changes, a total or a wide component are easier to vectorize on their own.
 - Require the loop where a frame budget depends on it.
 - Keep `FloatMode.Exact` for anything that must match bit for bit.
 - Measure before and after: [how to measure](/en/docs/guide/performance/high-performance#measure).

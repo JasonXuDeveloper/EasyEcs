@@ -52,14 +52,27 @@ examples were compiled against the sources with every EECS rule a warning.
 
 ## Benchmarks: what stands between them and full speed
 
-1. **WorldSimulation, the headline.** Two of its methods opt out of the vector loop, and its reasons were measured before
-   the lane-shape work: `CombatSystem.Fight` (two different structural changes, chance from the entity id) and
-   `DeathSystem.CheckDeath` (the `HasNpc` read on the rare dead row). Try again: splitting a rare branch from the pass
-   (cooldown and damage as a vector loop, the hit row by row through `Emit` / `[Drain]`), totals as
-   `[Accumulate, Sum]` instead of `ref WorldStats`, `Respawn` and `Despawn` as bulk calls. No pass is parallel:
-   a parallel variant is a separate row, never a replacement for the one-thread row.
-2. **BattleServer.** Three scalar methods (`ZoneSystem`, the roll with three changes, the three changes of a row): the
-   same split, or the generator learns several changes per method (`audit-vector-loops`), which serves 1 as well.
+1. **WorldSimulation, the headline: done.** Its results are unchanged (digest of every component and counter at 1,000,
+   10,000 and 100,000 entities; `EasyEcs.Comparison --check`). us, three interleaved rounds, base / new, 0 B: 10,000
+   entities 76.6 / 62.3, 75.9 / 62.9, 74.3 / 61.4; 100,000 entities 859 / 712, 959 / 725, 840 / 767.
+
+   | Method | Outcome |
+   |---|---|
+   | `CombatSystem.Fight` | a vector loop: cooldown and damage for every row, `Emit<Hit>` for the units hit; the rolls and the two changes in a `[Drain]`, `Afflict`. The changes flip bits in place, so doing them after the pass moves no row |
+   | `DeathSystem.CheckDeath` | two vector loops, `KillNpc` and `KillPlayer`, over tables of their own: no `HasNpc` per row |
+   | totals | `[Accumulate, Sum] WorldStats` through `Reduce<WorldStats>`; `AoiChanges` is gone |
+   | `RespawnSystem.Despawn` | stays: each NPC is destroyed and its successor created at once, and bulk calls would hand out ids and rows in another order |
+   | `ShootingSystem.Shoot` | stays: it creates an entity with values of the shooter's |
+   | `Rng.Chance` | stays: `EntityRandom` draws other numbers, a change of the rules every port shares |
+   | parallel | not tried: a separate row if one is wanted |
+2. **BattleServer: done**, with several structural changes per method taught to the generator (D183). Its results are
+   unchanged (digests at 1,000 and 30,000 units). 100,000 units, ms, base / new: 2.70 / 2.55, 2.66 / 2.46, 2.75 / 2.57.
+
+   | Method | Outcome |
+   |---|---|
+   | `ZoneSystem.Enter` | a vector loop on request (`SimdMode.Require`, a value per row): about 46 us to 8-12 per tick at 30,000 units |
+   | `StatusSystem.Thaw` | a vector loop as written (three changes, one condition); few units thaw, so its time is level to 2 us slower of 11 |
+   | `StatusSystem.Afflict` | stays `Off`: only the units that just attacked, one in 6 to 12, need a roll, and a vector loop draws one for every unit. With every change taken out, two draws a unit cost 105-122 us as a vector loop and 58 row by row. `Emit` and `[Drain]` change the order rows move in, and with it the results |
 3. **`EasyEcs.Comparison`, the EasyEcs side.** Generic calls (`_entities[Next()].Get<Hp>().Value--`, `Remove<Buff>()`,
    `entity.Remove<Stunned>()`), hand loops over `Query<...>` in timed code, `StunRecover` scalar by option: each in the
    form the docs teach. Loops of setup checks are not timed and may stay.
@@ -81,6 +94,6 @@ Rules that keep the numbers honest:
 
 1. After `voxel-regions` merges (its measurements need the machine to themselves).
 2. The samples, templates and demo (done).
-3. WorldSimulation and BattleServer, with the generator work they ask for (`generated-member-var-loops` goes with it).
+3. WorldSimulation and BattleServer, with the generator work they ask for (done).
 4. The comparisons, then the feature classes.
 5. Then the docs pass (`docs-pass.md`), whose pages include these files.

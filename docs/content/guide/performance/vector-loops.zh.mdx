@@ -138,7 +138,9 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部遍历缓冲元素的循环仍可能向量化 |
 
 **结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
-遍历结束时批量应用。条件是：方法没有接收它要改的组件，每行设的值相同，并且一个方法里只有一处这样的变更。两处变更就写两个方法。
+遍历结束时批量应用。条件是：方法没有接收它要改的组件，并且每行设的值相同。同一个条件下的几处变更（冻住单位，同时禁用它的 `Attack`）可以写在一起：
+每个被标记的行按方法里的顺序得到全部变更。不同条件下的变更，或者每行不同的值，会逐行运行：一个条件写一个方法。如果方法只读数据，而且大约
+只有十分之一或更少的行会变，`SimdMode.Require` 仍能让它走向量循环：循环标记这些行，方法只在这些行上再运行一次。
 
 **记录。** 产出记录的方法（`hits.Add(new Hit(aim.Target, attack.Power))`）保持向量化的条件是：记录由一到四个数组成，大小与循环处理的数相同。
 `EntityId` 算两个 4 字节的数，嵌套结构体按它包含的数计算，`float`、`int`、`uint` 可以混用。含两到四个 8 字节数（`long`、`double`）的记录只在有
@@ -423,16 +425,17 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | `Vector3.Dot` 等水平求和 | 逐行运行：把求和写出来 | EECS055 |
 | 浮点求和没有 `FloatMode.Fast` | 逐行运行 | EECS055 |
 | 热点方法里读 `Lookup<T>` | 逐行运行，除非 `SimdMode.Require` | EECS055 |
-| 一个方法里两处结构变更 | 逐行运行：一处变更一个方法 | EECS055 |
+| 一个方法里有不同条件下的结构变更 | 逐行运行：一个条件一个方法；变的行很少时用 `SimdMode.Require` | EECS055 |
 | 记录里的数大小不一，或超过四个 | 逐行运行：产出 `EntityId`，其余的在 `[Drain]` 方法里查 | EECS055 |
 | `byte` 字段和 `float` 字段混用 | 逐行运行：加宽 `byte` | EECS055 |
+| 遍历元素的循环里，用 `var` 接收生成成员返回的 span（`var b = chunk.WriteBlock().AsSpan()`） | 逐个元素运行：写出类型（`Span<Block> b = ...`） | EECS055 |
 | 对不符合条件的方法写 `SimdMode.Require` | 构建失败 | [EECS056](/zh/docs/guide/help/analyzer#eecs056) |
 | 手写一个普通方法就能得到的 SIMD 循环 | 代码更长、只有一种宽度、没有检查 | [EECS103](/zh/docs/guide/help/analyzer#eecs103)（有代码修复） |
 
 ## 最佳实践 [#best-practices]
 
 - 先写普通方法；动用向量类型之前先看 EECS055 给的原因。
-- 一个方法做一件变更：结构变更、累计或宽组件单独成方法，更容易向量化。
+- 一个方法处理一个条件：结构变更、累计或宽组件单独成方法，更容易向量化。
 - 帧预算依赖向量循环的方法要求 `Require`。
 - 必须逐位一致的东西保持 `FloatMode.Exact`。
 - 改动前后都测量：[怎么测](/zh/docs/guide/performance/high-performance#measure)。
