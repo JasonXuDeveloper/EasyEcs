@@ -25,7 +25,7 @@ against the code at f9faa23. What changed in the file itself:
 
 ### Merged items
 
-- [ ] **S1. The analyzer's range is EECS002-EECS123** (was 86, 114, 168, 176, 187, 225). Pages that still say
+- [x] (W14: docs: the pages say EECS002-138; only .claude/skills/audit-analyzer/SKILL.md still says EECS133) **S1. The analyzer's range is EECS002-EECS123** (was 86, 114, 168, 176, 187, 225). Pages that still say
       EECS002-089: `README.md` (73, 111), `comparison.mdx` (73), `faq.mdx` (36), `features.mdx` (751),
       `guide/help/analyzer.mdx` (seoTitle, description: 3-4), `guide/help/common-mistakes.mdx` (1175),
       `guide/help/troubleshooting.mdx` (478), `vs-friflo.mdx` (40), and each zh twin; `architecture.mdx` (281) says
@@ -33,14 +33,14 @@ against the code at f9faa23. What changed in the file itself:
       `src/EasyEcs.Generator/AGENTS.md` 135-136 "EECS002-103", `.claude/skills/audit-analyzer/SKILL.md`) are the
       analyzer lane's (backlog). The analyzer page also says which ids are unused: EECS018, EECS029 and EECS082
       retired, EECS110-EECS114 never given.
-- [ ] **S2. `ChunkRows` -> `ChunkSize`, `World.ParallelChunkRows` -> `World.MaxChunkSize`** (was 206, 207, 1025,
+- [x] (W14: docs: README, changelog, migration use ChunkSize) **S2. `ChunkRows` -> `ChunkSize`, `World.ParallelChunkRows` -> `World.MaxChunkSize`** (was 206, 207, 1025,
       1048-1049, 1567; owner, 2026-11-07: `MaxChunkRows` becomes `MaxChunkSize`, backlog renames lane). The changelog
       4.8 (en + zh) says `ChunkRows` four times and `chunkRows:` twice, `README.md:335` too: write `ChunkSize` /
       `chunkSize:` (never released, no migration). `World.ParallelChunkRows` shipped in 4.7: a migration section
       (`#v4-8-...`, "`World.ParallelChunkRows` is `World.MaxChunkSize`", the CS0117 code fix the renames lane adds), a
       "Changes that need code changes" changelog line, a README What's new line. `docs/scripts/search-expectations.json`:
       the en query `ChunkRows` -> `ChunkSize`. The threading guide's chunk section (207) stays its own item. (changelog, migration: done)
-- [ ] **S3. `[IndexKey]` -> `[LookupKey]`** (was 107, 206, 1059). Never released: no migration entry, no alias, no code
+- [x] (W14: docs: D129; no page uses the old name) **S3. `[IndexKey]` -> `[LookupKey]`** (was 107, 206, 1059). Never released: no migration entry, no alias, no code
       fix (the renames lane deletes `RenamedAttributes`, owner 2026-11-07). The changelog (197, 216, en + zh) names
       `[LookupKey]` only. **Amend D129** (en + zh): its "a code fix renames it" becomes "`[IndexKey]` never shipped, so
       no code fix, alias or migration entry (D141's rule)". The same holds for `RenamedArguments`
@@ -72,7 +72,7 @@ against the code at f9faa23. What changed in the file itself:
 ### Missing from this file until the sweep (docs report A-F, analyzer report 2, naming report A-B)
 
 Breaking changes since v4.7.0 (highest priority):
-- [ ] **Eight rules went from Info to Warning, and EECS055 warns for fixable reasons** (a41a2e3: EECS033, 039, 065,
+- [x] (W14: docs: analyzer page, changelog) **Eight rules went from Info to Warning, and EECS055 warns for fixable reasons** (a41a2e3: EECS033, 039, 065,
       067, 080, 084, 086, 089; ff8440f: EECS055). A build treating warnings as errors breaks: changelog
       #v4-8-0-breaking (it lists only 027/030/060/061/071), migration #v4-8-analyzer (covers 027/030/053/060/061/071;
       `migration.mdx:18` "Two analyzer rules report more code, and three warnings are new" is wrong), README. Pages:
@@ -80,11 +80,11 @@ Breaking changes since v4.7.0 (highest priority):
       report Warning or Info by case) and the intro (11-25: "a suggestion (Info) means the same cost written shorter
       (EECS033, EECS039)", EECS055 "a suggestion"), zh too; `skills/easyecs/SKILL.md` 169 ("EECS055 (a suggestion)") and
       204 ("The suggestions, EECS033 and EECS039"). Write the severities the code has after Finish 2b. (changelog, migration: done)
-- [ ] **`[WithAny<T>]` (one type, stacked) and `QueryFilter.WithAny<T>()` were removed** (b6c7c0b; v4.7.0
+- [x] (W14: docs: changelog, README) **`[WithAny<T>]` (one type, stacked) and `QueryFilter.WithAny<T>()` were removed** (b6c7c0b; v4.7.0
       `ForEachAttributes.cs:66`): a migration section "WithAny takes the set" with the CS0305 code fix
       (`EasyEcsCodeFixes.Declarations.cs`), a changelog breaking line, a README What's new line; `migration.mdx:18`
       "Everything else written for 4.7 compiles unchanged" is false. (changelog, migration: done)
-- [ ] **The compiler-error migration fixes** on the analyzer page (#migration-fix covers class systems on CS0246 only)
+- [x] (W14: docs: analyzer#migration-fix) **The compiler-error migration fixes** on the analyzer page (#migration-fix covers class systems on CS0246 only)
       and in migration: CS0305 (`WithAny` merged). Only forms released in 4.7 get one: the other fixes of
       `EasyEcsCodeFixes.Declarations.cs` (the hook attributes, `[GroupBy]` on a struct, `EntityRandom`'s tick) are for
       forms that never shipped either; whether they go like `RenamedAttributes` is an open question for the owner. (migration: done)
@@ -98,7 +98,7 @@ Breaking changes since v4.7.0 (highest priority):
       missing `#eecsNNN` anchor for each). No entry anywhere in this file yet: **EECS099, EECS100, EECS101, EECS102**;
       one line only: EECS094, EECS098, EECS119, EECS123. The "Fix" column of EECS055 (the split,
       `EasyEcsCodeFixes.Split.cs`) and EECS086 (to `Reduce<T>` / `[Accumulate]`) is empty though both have fixes.
-- [ ] The guard test (backlog, docs-pass lane): every descriptor id has an `[#eecsNNN]` anchor on both pages and the
+- [x] (W14: the guard test exists: tests/EasyEcs.UnitTest/Analyzer/AnalyzerTests.Docs.cs) The guard test (backlog, docs-pass lane): every descriptor id has an `[#eecsNNN]` anchor on both pages and the
       table's severity equals the descriptor's (Warning / Info for EECS055, 069, 086, 106, 107).
 - [x] (W13: named beside EECS122) `skills/easyecs/SKILL.md` never names EECS021 (an entry point colliding with a member).
 
@@ -113,13 +113,13 @@ Breaking changes since v4.7.0 (highest priority):
 - [x] (done: W10) `api.mdx:66` (zh 63) shows `RowClusters.Pairs(reach, into)`: the code is `Pairs(float cutoff, ...)`.
 
 Every guide page (en + zh):
-- [ ] **"Best practices": settle the page anatomy first.** The audit-docs skill (part 3: "best practices: what the
+- [x] (W14: docs: WRITING.md has the anatomy; threading#best-practices written) **"Best practices": settle the page anatomy first.** The audit-docs skill (part 3: "best practices: what the
       battle server and samples do and why") requires the part; `docs/WRITING.md` "Page anatomy" lists eight parts
       without it, and none of the 27 guide pages (nor the zh twins) has one. One to-do for both files, before any page
       is written: add "Best practices" to WRITING.md's anatomy (recommended: after "How to use it fast", the habits the
       battle server and the samples follow, each with its reason and a link to the code) and keep the skill's part as
       it is; or fold the part into "How to use it fast" in both files. Then every guide page follows the one rule.
-- [ ] **"Before you start"** on the advanced pages: `guide/performance/high-performance` (lanes, masks, gathers, stream
+- [x] (W14: docs: grids, high-performance, pairs, threading have it) **"Before you start"** on the advanced pages: `guide/performance/high-performance` (lanes, masks, gathers, stream
       compaction), `guide/performance/threading` (reductions after OpenMP, chunks), the new fusion and pairs pages (grids has its
       to-do at "Owner request 2026-10-24").
 - [ ] **"You write / The generator writes" tabs** on `index.mdx`, `getting-started.mdx`, `cheat-sheet.mdx`, every
@@ -138,13 +138,13 @@ Features missing from where they belong:
       lambdas have their to-dos).
 - [x] (W13: added, checked against today's forms) **The public skill**: `[Drain]`, `[Accumulate]`, cell methods `Cell<,>`, `ITileLayers`, `ReserveBuffers`, pass
       fusion / `FusionMode`.
-- [ ] **`BattleServer.cs` and the `example.mdx` walkthrough** use none of `[View]`, `[Prefab]`, `[Drain]`,
+- [x] (W14: docs: BattleServer.cs and example.mdx use them) **`BattleServer.cs` and the `example.mdx` walkthrough** use none of `[View]`, `[Prefab]`, `[Drain]`,
       `[Neighbor]`, lambda passes (views and `[Accumulate]` have to-dos): give each a place with the exemplar pass
       (backlog Finish 2c), then the walkthrough.
 - [x] (W13: added; `lint:search` 114 of 114) **`docs/scripts/search-expectations.json`**: queries (en + zh) for views, prefab declarations, lambda passes,
       fusion, pair methods, ordered tables, `[Accumulate]`, `[Drain]`, cell methods, `[GaussSeidel]`, `MaxRows`,
       `CopyEntities` (with EntityMethod, Consume, entity.Run of "Final pass").
-- [ ] **`roadmap.mdx` + zh**: "Push halos" (#push-halo) names `Tile<TCell, TTile>.Pad` (now `ExchangeHalo`) and
+- [x] (W14: obsolete: the roadmap has no such text now) **`roadmap.mdx` + zh**: "Push halos" (#push-halo) names `Tile<TCell, TTile>.Pad` (now `ExchangeHalo`) and
       describes as planned the edge wake-up sleeping tiles already do: rewrite it when feat-later-halos merges (shipped,
       or what is left); #pair-form "Next: the generated pair form itself" (`[Neighbor]` shipped); "Vector loops: the
       forms left for later" after feat-inner-loops' item (g) merges (what shipped leaves, Pow is partly done); the
@@ -153,11 +153,11 @@ Features missing from where they belong:
       words of narrow lanes and wide rows, Atan2 / Asin / Pow, `Vector2.Clamp`): rewrite after item (g) merges.
 
 Stale names and examples on non-history pages:
-- [ ] `guide/saves/snapshots.mdx:293` ("Buffers are copied") and its zh twin contradict copy-on-write buffers (`:81` is at
+- [x] (W14: docs: snapshots says copy-on-write) `guide/saves/snapshots.mdx:293` ("Buffers are copied") and its zh twin contradict copy-on-write buffers (`:81` is at
       fix-ci's item).
-- [ ] `README.md:340` `IDirectIndexed<TKey>` -> `IDirectMapped<TKey>`, and the changelog 4.8 (en + zh). (changelog: done)
+- [x] (W14: docs: only the rename table of decisions names it) `README.md:340` `IDirectIndexed<TKey>` -> `IDirectMapped<TKey>`, and the changelog 4.8 (en + zh). (changelog: done)
 - [x] (W11: the tiles entry was rewritten) Changelog 4.8: "`Pad` copies the tile ..." -> `ExchangeHalo`.
-- [ ] Three pages read `GetSingleton<Emitted<T>>()`, which throws before the first pass emitted anything
+- [x] (W14: docs: only the warning on the singletons page reads it that way) Three pages read `GetSingleton<Emitted<T>>()`, which throws before the first pass emitted anything
       (finish-scan.md item 9): `guide/performance/threading.mdx` (619, 810), `guide/help/common-mistakes.mdx` (1059, 1076),
       `guide/help/analyzer.mdx` (2360), zh too: write `GetOrAddSingleton`, as the samples do.
 
@@ -181,7 +181,7 @@ Decisions and records the reports found missing:
       (`guide/changes/structural-changes`, `getting-started`, `project-structure`), say that an absolute deadline read every
       tick and written once (`clock.Tick < cooldown.Until`, VoxelServer's Zombies) writes no row per tick, and when a
       countdown is still the right form (the entity does more than go when it runs out).
-- [ ] **The live demo's comparison** (owner, 2026-11-07): `MovementBatchSystem.Move` (and `DragBatchSystem`) become the
+- [ ] (W14: open, the demo bundle rebuild) **The live demo's comparison** (owner, 2026-11-07): `MovementBatchSystem.Move` (and `DragBatchSystem`) become the
       plain form, so `demo.mdx` + zh compare the generated vector loop with the per-entity loop (`SimdMode.Off`), not
       hand SIMD with generated SIMD; `demo/EasyEcs.Demo/Groups.cs` (6-11) and the host's labels follow; the page
       includes the new files; `bun run demo:build` and commit `docs/public/demo`.
@@ -196,7 +196,7 @@ The owner settled six entries of `docs/owner-review.md` as "not built" (or done)
 becomes a decision record (decisions.mdx + .zh.mdx, the next free numbers at the pass, or a "Considered" paragraph of
 the record named) and a line of the roadmap's Dropped list (roadmap.mdx + zh, linking the record):
 
-- [ ] Roadmap Dropped (en + zh), one line each: the tile handed out by `Enter`; a lane-shift helper for tiles;
+- [x] (W14: docs: roadmap, Dropped) Roadmap Dropped (en + zh), one line each: the tile handed out by `Enter`; a lane-shift helper for tiles;
       `Rows()` turning odd `[GaussSeidel]` sweeps by itself; prefaulting copies, a pool of disposed worlds' columns and
       prefault against huge-page refaults; `[Accumulate]` users sharing a stage; the hand-written step + commit as the
       recommended tile form (replaced by the generated ping-pong step).
@@ -338,7 +338,7 @@ zh: *已定：生成的步进就是推荐写法；读取的修复已发布。* �
 
 ### Decision drafts whose text lived outside git until 2026-11-07
 
-- [ ] (W12: the records are D121, D124, D155; the public skill is left) D121, D124 and the streaming-stores record below into decisions.mdx + .zh.mdx (with their index rows), and the
+- [x] (W14: docs: decision records; skills/easyecs/SKILL.md carries the rules) (W12: the records are D121, D124, D155; the public skill is left) D121, D124 and the streaming-stores record below into decisions.mdx + .zh.mdx (with their index rows), and the
       analyzer rules into the public skill.
 
 **D121. Pass fusion (feat-fusion, merged 42a9d59; reconstructed from its commits 57dd33c, 7c7c123, cda162c, 940f624,
@@ -535,16 +535,16 @@ suggestions, EECS033 and EECS039" goes).
 
 ## Final pass (after everything above)
 
-- [ ] Full docs audit (audit-docs): every page en/zh against the final code; the agents' docs to-do lists; BenchTables
+- [ ] (W14: open, the final audit: bench sync and verify) Full docs audit (audit-docs): every page en/zh against the final code; the agents' docs to-do lists; BenchTables
       for Consume / EntityMethod / SystemDispatch; search-expectations.json (EntityMethod, Consume, entity.Run);
       high-performance "What it costs" section; grids "generator writes" tabs against real output; VoxelServer TODOs;
       example.mdx walkthrough vs BattleServer.cs regions; changelog / README What's new / migration complete.
-- [ ] `tools/perf/bench.sh --site --sync` on the final code (classes missing from bench.json: Consume, EntityMethod,
+- [ ] (W14: open, bench sync) `tools/perf/bench.sh --site --sync` on the final code (classes missing from bench.json: Consume, EntityMethod,
       SystemDispatch, Access, Kernel, ChangeTrackingWrite, DestroyLog, Slices, Trim); check the moved list.
-- [ ] README numbers: headline (1.72 ms -> about 1.5 ms), the 4-row table, the comparison table; tell the owner to
+- [ ] (W14: open, README numbers) README numbers: headline (1.72 ms -> about 1.5 ms), the 4-row table, the comparison table; tell the owner to
       update the GitHub description.
-- [ ] verify skill; `git fetch origin master && git merge-base --is-ancestor origin/master HEAD`; push master.
-- [ ] Owner cuts 4.8.0 (Actions -> Release on master). Never triggered by us.
+- [ ] (W14: open, verify step) verify skill; `git fetch origin master && git merge-base --is-ancestor origin/master HEAD`; push master.
+- [ ] (W14: open, the release) Owner cuts 4.8.0 (Actions -> Release on master). Never triggered by us.
 
 ## Also in 4.8 (owner, 2026-10-23)
 
@@ -3244,11 +3244,11 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
 - [x] (done: W10) **api.mdx + zh**: `Reserve(prefab, count)` row: the exception (negative, past the world's capacity).
   `World.Entities`: "destroyed entities are skipped, also after the records grew" (XML doc changed; its zh entry in
   `tools/docs/ApiDocs/zh` for `World.EntityEnumerator` and `World.Reserve(Prefab, int)`).
-- [ ] **guide/saves/migration-and-unload (hot reload section) + zh**: a plugin with pair methods or ordered components
+- [x] (W14: docs: guide/saves/migration-and-unload) **guide/saves/migration-and-unload (hot reload section) + zh**: a plugin with pair methods or ordered components
   unloads after `RemoveTypes` like any other (no caveat needed); mention that tables a plugin's order reached lose it.
-- [ ] **guide/saves/snapshots (incremental capture) + zh**: bulk writes of values (`SetAll` over rows holding the component)
+- [x] (W14: docs: guide/saves/snapshots) **guide/saves/snapshots (incremental capture) + zh**: bulk writes of values (`SetAll` over rows holding the component)
   keep a capture incremental; adding or removing a component (presence) does not.
-- [ ] **Benchmarks for the site** (bench.json, if the docs pass shows them): `BulkCaptureBenchmark`,
+- [ ] (W14: open, benchmark numbers) **Benchmarks for the site** (bench.json, if the docs pass shows them): `BulkCaptureBenchmark`,
   `PairGroupsBenchmark`, `IntrospectionBenchmark.Entities` are new (A/B-only so far).
 
 ## feat-inner-loops (merged 2026-11-08): WP1 lanes, counted sums, lambda forms, EECS103 v3, D133 / D77 / WP4 drafts
@@ -3559,23 +3559,23 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
   longer reports a method that can change structure (it runs on one thread anyway: EECS055 says why); CS7036 / CS1501
   / CS1503 / CS1620 on a bare call of a generated entry point inside its type get a fix that qualifies it
   (`Crowd.Separate(w)`); IDE0060 is suppressed on the [ForEach] / [EntityMethod] parameters EECS026 checks (EECSS03).
-- [ ] **guide/indexes + zh**: a key probe through a helper of another type throws "index not prepared" (EECS132);
+- [x] (W14: docs: analyzer, indexes pages) **guide/indexes + zh**: a key probe through a helper of another type throws "index not prepared" (EECS132);
   helpers of the method's own type are followed (Symbols.FindsByKey, three calls deep).
-- [ ] **guide/help/common-mistakes + zh**: `#reduce-value` (EECS128), `#add-singleton-reset` (EECS129) and `#raw-index`
+- [x] (W14: docs: common-mistakes anchors) **guide/help/common-mistakes + zh**: `#reduce-value` (EECS128), `#add-singleton-reset` (EECS129) and `#raw-index`
   (EECS130) replace "No rule catches it" with the rule's link; a Scratch<T> list never cleared names EECS131.
-- [ ] **guide/performance/threading + zh** (the pitfalls table, around line 1064): "Reading `Reduce<T>.Value` as the total" ->
+- [x] (W14: docs: threading, pitfalls) **guide/performance/threading + zh** (the pitfalls table, around line 1064): "Reading `Reduce<T>.Value` as the total" ->
   EECS128; "A `Scratch<T>` list used without clearing it" -> EECS131; "A value index reached through a helper" ->
   EECS132.
-- [ ] **guide/basics/project-structure + zh** (the template's `Spawner`, line 332 / zh 315): the template now declares it
+- [x] (W14: docs: project-structure) **guide/basics/project-structure + zh** (the template's `Spawner`, line 332 / zh 315): the template now declares it
   `[NotSaved]` with the comment "Set up at startup (Program.cs), so a save leaves it out." (EECS069 found it).
-- [ ] **guide/generated-members (entry points) + zh**: the bare call inside the type gets a code fix now.
+- [x] (W14: docs: analyzer#eecs021) **guide/generated-members (entry points) + zh**: the bare call inside the type gets a code fix now.
 - [x] (W11: the new rules are in the changelog's table, EECS024/035 fixes named; the EECS021/036/086 fixes are not listed: unreleased forms, or for EECS021 not shown against 4.7) **Changelog, New** (+ zh): EECS128-EECS132 with one line each; the code fixes for EECS024, EECS035, EECS118 and
   the bare entry-point call. **Fixes**: EECS021 on a private runner method, EECS036 on a key named `Key` (the type got
   no index and `Lookup.Find` failed with CS0315), EECS086 on methods that change structure; a key probe in a helper of
   the method's own type no longer throws (the generator now prepares the index for it).
-- [ ] **decisions.mdx + zh**: A14's two candidates and the IForSpan rule are in `docs/owner-review.md`; once the owner
+- [ ] (W14: open, the owner's decision) **decisions.mdx + zh**: A14's two candidates and the IForSpan rule are in `docs/owner-review.md`; once the owner
   settles them, a record each.
-- [ ] **zh XML** (`tools/docs/ApiDocs/zh`): none (no public API changed).
+- [x] (W14: nothing to add) **zh XML** (`tools/docs/ApiDocs/zh`): none (no public API changed).
 
 ## feat-lane5-renames (backlog Lane 5: R1-R6, owner-approved 2026-11-07)
 
@@ -3591,7 +3591,7 @@ names.
   (audit-naming, "Released or not"): only `World.ParallelChunkRows` shipped there; `Restart`, `Columns<TTile>`,
   `TileColumnWalk`, `MaxChunkRows` and `Consume` are new since 4.7, so by D141's rule their entries are needed only if
   a release between 4.7.0 and now carried them (`git tag` shows none after v4.7.0): the docs pass decides and records it.
-- [ ] **Changelog and README "What's new"** (en + zh): "Changes that need code changes": `World.ParallelChunkRows` is
+- [x] (W14: docs: changelog, README) **Changelog and README "What's new"** (en + zh): "Changes that need code changes": `World.ParallelChunkRows` is
   `World.MaxChunkSize` (links the migration section); New: the tile names above as written in the coming version
   (`ColdStart`, `Ground`, `TileColumns`), no mention of the names that never shipped. (changelog: done)
 - [x] (W12: D129) **D129's amendment** (decisions, en + zh; docs-todos S3 has the text): "a code fix renames it" becomes
@@ -3604,16 +3604,16 @@ names.
   a value, the sweep count stays `Sweep`), `Ground<TTile>` (the ground of a chunk: a 2D tile under a 3D grid),
   `TileColumns` (the walk of `c.Columns(step)`), `MaxChunkSize` (OpenMP's chunk size, the most before the cost is
   measured), `Emitted<T>.Drain` (the `[Drain]` pass's entry point).
-- [ ] **Reference** (`docs/content/reference`): regenerated by `tools/docs/ApiDocs` (the pages `ground`,
+- [x] (W14: docs: reference/ground, tilecolumns) **Reference** (`docs/content/reference`): regenerated by `tools/docs/ApiDocs` (the pages `ground`,
   `tilecolumns`, `tilecolumns-cursor` replace `columns`, `tilecolumnwalk`, `tilecolumnwalk-cursor`; both languages).
-- [ ] **guide/performance + zh**: the benchmark classes `TileColdStartBenchmark`, `ChunkSizeBenchmark` and
+- [x] (W14: nothing: bench.json has none of the renamed classes) **guide/performance + zh**: the benchmark classes `TileColdStartBenchmark`, `ChunkSizeBenchmark` and
   `CopyEntitiesBenchmark` were renamed; none of the three is in `src/data/bench.json` or the site's key mapping yet, so
   nothing was re-keyed. Pages that name them (decisions' `ChunkRowsBenchmark` at D-records is history) stay.
-- [ ] **audit-naming step 4** (done in the skill): "a `ForEach*` name is a pass over rows, except `ForEachCollected`".
+- [x] (W14: done in the skill) **audit-naming step 4** (done in the skill): "a `ForEach*` name is a pass over rows, except `ForEachCollected`".
 
 ## feat-lane4-rest (backlog Lane 4: G5, G7, G8, G15, G17, G18, G11 9c)
 
-- [ ] **guide/vector-loops material (what becomes a vector loop: high-performance, troubleshooting, the analyzer's
+- [x] (W14: docs: guide/performance/vector-loops) **guide/vector-loops material (what becomes a vector loop: high-performance, troubleshooting, the analyzer's
   EECS055 section, guide/parameters' EntityRandom page; en + zh): EntityRandom draws.** `random.Bits` / `Float` /
   `Chance` / `Range` of the row's own entity (`entity.Id`) with a constant stream, and the static
   `EntityRandom.X(seed, entity.Id, tick, stream, ...)` with a seed and tick the same for every row, keep the vector
@@ -3623,11 +3623,11 @@ names.
   vectors hold 256 bits or more (AVX2, AVX-512); at 128 bits (SSE alone, ARM64's NEON) the rows run the method, which
   is faster there (the schedule line says "EntityRandom draws (vectors of 256 bits and up)" and "rows on this
   hardware"). Remove any sentence that says EntityRandom keeps a method scalar.
-- [ ] **Same pages: a table read at an index of the row.** A uniform `[InlineArray]` of at most 16 elements of 4-byte
+- [x] (W14: docs: vector-loops, table of what a parameter may be) **Same pages: a table read at an index of the row.** A uniform `[InlineArray]` of at most 16 elements of 4-byte
   lanes (a singleton's or a value's: `waypoints.Points[goal.Waypoint]`, its elements a lane type or a struct of them)
   read at an `int` of the row keeps the vector loop: one permute per field and vector of the table; rows whose index is
   outside the table run the method (which throws, as written). More than 16 elements or 8-byte lanes keep the reason.
-- [ ] (W12: D127 amended; the guide pages are left) **D127 + zh (math lowerings) and guide pages on FloatMode: math called once per lane.** `Atan2`, `Asin`, `Acos`,
+- [x] (W14: docs: vector-loops#float-mode says per-lane calls) (W12: D127 amended; the guide pages are left) **D127 + zh (math lowerings) and guide pages on FloatMode: math called once per lane.** `Atan2`, `Asin`, `Acos`,
   `Atan`, `Cbrt`, the hyperbolic functions of doubles, `Pow` by a value, and without `FloatMode.Fast` also `Sin`,
   `Cos`, `Tan`, `Exp`, `Log`, `Log2`, `Log10` and the hyperbolic functions of floats, run once per lane inside the
   vector loop (`LaneMath.PerLane`, the scalar function's bits) when the rest of the body does at least
@@ -3637,7 +3637,7 @@ names.
   FloatMode.Fast ..."). D127's "Not lowered" bullet and its Considered entry change: the functions are still not
   polynomials of ours, they are the scalar calls per lane. A decision record for the gate (the number from
   KernelBenchmark's Aim / Bearing / Sway pairs: see the backlog item G7).
-- [ ] **guide/analyzer (EECS055's reasons) + zh:** the old texts "MathF.Sin is not bit-exact in vector form: set
+- [x] (W14: no page or analyzer text has the old reasons) **guide/analyzer (EECS055's reasons) + zh:** the old texts "MathF.Sin is not bit-exact in vector form: set
   FloatMode = FloatMode.Fast", "MathF.Atan2 has no vector form in .NET 10", "Math.Pow of doubles has no vector form in
   .NET 10 but by a constant ...", "MathF.Pow is not bit-exact in vector form except by 0 and 1: ..." are replaced by
   the gate's text above for a light body (a heavy body now gets its loop). "it reads 'x[i]' at an index that is not a
@@ -3646,19 +3646,19 @@ names.
   in an internal `__{System}_Jobs` class (EditorBrowsable never), named `__ForEach` in its file by an alias; a fusion
   of two systems references them instead of copying them (the generated text of a fusion file falls by its copies).
   Users see no API change; Rider / VS may list `__X_Jobs` in a debugger's call stack where they saw `__ForEach`.
-- [ ] **guide/views + zh:** `entity.TryGetX(out x)` looks each component up once (no change of behavior). The
+- [x] (W14: not user-facing: no change of behavior) **guide/views + zh:** `entity.TryGetX(out x)` looks each component up once (no change of behavior). The
   generated members' files use the alias block (shorter text, no change).
 - [x] (W11: vector loops and fusion are new in 4.8, so no entry) **Changelog, Performance (+ zh):** EntityRandom draws, tables read at a row's index and math with no vector form
   get vector loops; a fusion file no longer copies its systems' jobs. **Changelog, Fixes:** the masked walk of a
   parallel pass over a job with two widths of masked loops no longer runs past the inliner's budget (a call per word).
-- [ ] **guide/vector-loops (determinism, FloatMode) + zh: which NaN a result is.** A vector loop's results are the
+- [x] (W14: docs: vector-loops#same-results) **guide/vector-loops (determinism, FloatMode) + zh: which NaN a result is.** A vector loop's results are the
   method's bits, with one exception: where an operation meets two NaNs of different signs or payloads (an infinity
   minus an infinity beside a NaN through Abs), the result keeps one of them, and which one is the JIT's choice of
   operand order, not the C# text's. The method itself changes it between its tiers (DoubleAngles in LaneMathTests at
   an infinite input: Tier0 `vaddsd xmm0, xmm0, xmm1` with the Min first, Tier1 `vaddsd xmm9, xmm7, xmm9` with the
   Abs term first, the Vector256 loop `vaddpd ymm2, ymm2, ymm3` with the Min first). Results are NaN where the method's
   are; code that reads a NaN's sign or payload should not rely on it, vector loop or not.
-- [ ] **zh XML** (`tools/docs/ApiDocs/zh`): none (`RandomLanes`, `TableLanes`, `LaneMath.PerLane` and
+- [x] (W14: nothing to add) **zh XML** (`tools/docs/ApiDocs/zh`): none (`RandomLanes`, `TableLanes`, `LaneMath.PerLane` and
   `Entity.RefOrNull` are EditorBrowsable never, which ApiDocs leaves out).
 
 ## The site build's lint:seo (found 2026-11-08 by move-guide-folders)
@@ -3690,12 +3690,12 @@ undid the second target. What stays for users: two generator fixes and ".NET 10 
       `MemoryMarshal.Cast` overloads); `float` / `double` `DegreesToRadians` and `RadiansToDegrees` in a vector loop are
       the runtime's own vector form, so the lanes round as the scalar call does on every runtime (.NET 11 rounds them
       differently from .NET 10). No migration entry: nothing to change in user code.
-- [ ] **The performance page** (en, zh), one sentence: the numbers are .NET 10's, and .NET 11 measured level with them
+- [x] (W14: docs: performance page) **The performance page** (en, zh), one sentence: the numbers are .NET 10's, and .NET 11 measured level with them
       on the headline worlds (link the decision record).
-- [ ] **The site's numbers from CI** (L17): the performance page says they come from the Benchmarks workflow on a
+- [ ] (W14: open, bench sync) **The site's numbers from CI** (L17): the performance page says they come from the Benchmarks workflow on a
       GitHub-hosted runner (a shared machine; the source line names it) and links the workflow; the next sync is
       `tools/perf/sync-ci.sh <run id>` of a `--site` run, which replaces the reference VM's set.
-- [ ] **Pages that say ".NET 10 only" or "needs .NET 10"** become ".NET 10 and later" where they state the requirement
+- [x] (W14: docs: only the v4 migration history says .NET 10 only) **Pages that say ".NET 10 only" or "needs .NET 10"** become ".NET 10 and later" where they state the requirement
       (not history): `why-fast.mdx` (".NET 10 only", D15 link), `migrate-from-friflo.mdx`, `vs-defaultecs.mdx`,
       `vs-friflo.mdx`, `vs-arch.mdx`, `vs-unity-entities.mdx`, `faq.mdx` (13, 136), `what-is-ecs.mdx`, `roadmap.mdx`
       (Unity), `comparison.mdx`, `features.mdx`, the seoTitles of `index.mdx` and `getting-started.mdx`, each `.zh.mdx`,
@@ -3799,7 +3799,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the generated file now names types through `__`-aliases (`__Health`, `__Vec`, `__ForEach`) and without the
       outer parentheses (`__c1_0 = __c1_0 + __c2_0;`, no `var __t = ...` before it). Refresh each excerpt from a build
       with `-p:EmitCompilerGeneratedFiles=true`, and say "trimmed" instead of "global:: dropped".
-- [ ] **audit-generator's "The generated text"** already says what `Tidy` does (this branch); the public skill needs
+- [x] (W14: nothing to add) **audit-generator's "The generated text"** already says what `Tidy` does (this branch); the public skill needs
       nothing (users do not write generated text).
 
 ## feat-lane-kernel (ledger L33: the lane kernel rolled out for flat jobs, package D)
@@ -3815,16 +3815,16 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (`Lane<W, T>`, one type parameter for every element type; the same machine code, kept in the benchmark
       project for package F), the step in the job itself (a parallel job is a struct and holds no ref fields), every
       shape at once (conditions, uniforms and reductions measured slower through a lane struct: lane-kernel.md).
-- [ ] **guide/basics/systems.mdx (+ zh)**: the schedule example's Move line now reads "vector (lane kernel: Vector512,
+- [x] (W14: docs: vector-loops shows the line; systems has no jitdisasm text now) **guide/basics/systems.mdx (+ zh)**: the schedule example's Move line now reads "vector (lane kernel: Vector512,
       Vector256, Vector128), flat, masked words vector" (changed on this branch); the paragraph after it says
       `tools/perf/jitdisasm.sh <project> 'EasyEcs.World:Masked'` shows the loop: a kernel job's loop is in
       `'EasyEcs.LaneKernel:Walk'` (one listing per width). Say so, and that the job's text is a `__Lanes` struct with
       one `Step`.
-- [ ] **The vector-loop guide page** (guide/performance, where the widths are explained): the widths a job runs at
+- [x] (W14: docs: vector-loops, 'what the loop does' and the schedule example) **The vector-loop guide page** (guide/performance, where the widths are explained): the widths a job runs at
       (a flat job: 512, 256, 128, then the method; other jobs: Vector512, then Vector<T>, then the method), and what
       makes a job flat (the shape above, in users' words: arithmetic of the row's fields and constants). The public
       skill (skills/easyecs) needs nothing: users write the same methods.
-- [ ] **The live demo**: Core changed, so `bun run demo:build` and commit `docs/public/demo` with its `source.sha256`
+- [ ] (W14: open, demo bundle rebuild) **The live demo**: Core changed, so `bun run demo:build` and commit `docs/public/demo` with its `source.sha256`
       (CI compares it) before the merge to master.
 - [x] (W11: covered by the vector-loop entries, new in 4.8) **Changelog (Performance)**: the vector loop of a flat [ForEach] method (straight-line arithmetic of its
       components' fields) also runs its rows left after the widest vector at 256 and 128 bits; the generated file of
@@ -3832,24 +3832,24 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 
 ## feat-lane-shapes (owner L33: the lane kernel's shapes after package F; one section per shape that ships)
 
-- [ ] **Shape 1, `++` / `--`** (branch feat-lane-shapes-step): the vector-loop guide page's "what makes a job flat"
+- [x] (W14: docs: vector-loops body list; the rest is internal) **Shape 1, `++` / `--`** (branch feat-lane-shapes-step): the vector-loop guide page's "what makes a job flat"
       (feat-lane-kernel's item) gains "a counter's `++` or `--`"; the decision record of the lane kernel names it with
       the literals among the constants. No changelog line of its own: the same machine code as the emitted loops at
       512 and 256 bits, plus the 128-bit width for the rows a 256-bit vector leaves (feat-lane-kernel's Performance line
       covers it). A/B numbers: lane-kernel.md, "feat-lane-shapes".
-- [ ] **Shape 2, a parameter's value** (branch feat-lane-shapes-uniform): the same page's "what makes a job flat" says
+- [x] (W14: docs: vector-loops, uniform values) **Shape 2, a parameter's value** (branch feat-lane-shapes-uniform): the same page's "what makes a job flat" says
       the uniforms are a singleton's value or a value the pass is given (an entry point's argument, a lambda pass's
       value), not a singleton's alone; KernelBenchmark's or LambdaPassBenchmark's "a lambda pass gets the method's vector
       loop" prose stays true. No changelog line of its own (feat-lane-kernel's Performance line covers it). A/B numbers:
       lane-kernel.md, "Shape 2".
-- [ ] **Shape 3, integer reductions** (branch feat-lane-shapes-reduce): the vector-loop guide page's "what makes a job
+- [x] (W14: docs: threading#reductions; widths are internal) **Shape 3, integer reductions** (branch feat-lane-shapes-reduce): the vector-loop guide page's "what makes a job
       flat" gains a reduction of a whole run into int sums, Min / Max and a sum under one equality (and a long sum of
       ints), its masked words and float reductions keeping the emitted loops; the reductions page (Reduce<T>) says
       such a pass runs the lane kernel's widths (a 128-bit vector for the rows a 256-bit one leaves). The decision
       record of the lane kernel names the cause of the study's slower Tally (constants written in the loop, folded as
       loads) and the walk holding its partial result by reference. No changelog line of its own (feat-lane-kernel's
       Performance line covers it). A/B numbers: lane-kernel.md, "Shape 3".
-- [ ] **Shape 4, selects under one comparison and Min / Max** (branch feat-lane-shapes-select): the vector-loop guide
+- [x] (W14: docs: vector-loops body list; the rest is internal) **Shape 4, selects under one comparison and Min / Max** (branch feat-lane-shapes-select): the vector-loop guide
       page's "what makes a job flat" gains a select under one comparison (a ternary or an `if` writing under one
       `<`, `>`, `==`, `!=`, int `<=` / `>=`; a mask used by several writes), Min / Max, `MathF.Sqrt` and a count of a
       comparison, and says masks combined with `&&` / `||` and float `<=` / `>=` under a select keep the emitted loops.
@@ -3857,14 +3857,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the loop, or the IEEE sequence through a lane struct) and `MinConstant`. The changelog's Performance line may name
       the selects (Cycle and Expire 1.8-2x at AVX-512, masked words 1.1-1.6x under SSE: KernelBenchmark's rows, the
       site's numbers once CI reruns them). A/B numbers: lane-kernel.md, "Shape 4".
-- [ ] **Shape 5, float reductions** (branch feat-lane-shapes-float): the vector-loop guide page's "what makes a job
+- [x] (W14: internal: the results are unchanged) **Shape 5, float reductions** (branch feat-lane-shapes-float): the vector-loop guide page's "what makes a job
       flat" gains a float Min / Max and a FloatMode.Fast sum of one-field components, and says a float sum keeps the
       emitted loops' result bit for bit (the same pairing, 512 bits then `Vector<T>`'s width, the rest the method's,
       so the bits do not change when a job moves to the kernel). The decision record of the lane kernel names why a
       float sum's walk takes `RunVectorT`'s widths and not `Run`'s, and the cause of the first slower run (a parameter
       more in `Ends` moving a loop's alignment). No changelog line of its own (level, no speed to claim). A/B numbers:
       lane-kernel.md, "Shape 5".
-- [ ] **Shape 6, masks combined and a `Maybe<T>`'s presence** (branch feat-lane-shapes-masks): the vector-loop guide
+- [x] (W14: docs: vector-loops body list; the rest is internal) **Shape 6, masks combined and a `Maybe<T>`'s presence** (branch feat-lane-shapes-masks): the vector-loop guide
       page's "what makes a job flat" gains selects under masks combined with `&&`, `||`, `!` (bool locals, a switch's
       arms and guards, a label of two values) and an optional component (`ReadOnlyMaybe<T>`, a tag's included), and
       says a comparison two conditions share (a bool local in both) keeps the emitted loops, as a float `<=` / `>=`
@@ -3874,7 +3874,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       `LaneKernel.Forms`: both in one body cost the runner's inlining budget), and why a masked step never costs the
       whole run its inlined walk (Cool). The changelog's Performance line may name Optional (a `Maybe<T>` at AVX-512)
       and MaybeParameter under SSE, from the site's numbers once CI reruns them. A/B numbers: lane-kernel.md, "Shape 6".
-- [ ] **Shape 7, components of several fields used apart** (branch feat-lane-shapes-interleaved): the vector-loop
+- [x] (W14: docs: vector-loops#several-fields; the rest is internal) **Shape 7, components of several fields used apart** (branch feat-lane-shapes-interleaved): the vector-loop
       guide page's "what makes a job flat" gains a component of several fields whose fields are used apart (not alike,
       which was already a flat loop), with what keeps the emitted loops there: selects under masks combined, a field of
       another type than its first, a float sum, and a method of a system's fused walk past the walk's share; and says
@@ -3884,7 +3884,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       interleaved fields (the trees' blends on the permutes' port), and why a system's fused methods share one walk's
       budget (Vitals: the runner past the JIT's 512 locals). No changelog line of its own unless the A/B shows a win
       (lane-kernel.md, "Shape 7").
-- [ ] **Shape 8, every primitive lane size a vector holds** (branch feat-lane-shapes-sizes): the vector-loop guide
+- [x] (W14: docs: vector-loops, lane sizes; the rest is internal) **Shape 8, every primitive lane size a vector holds** (branch feat-lane-shapes-sizes): the vector-loop guide
       page says a job over byte, sbyte, short, ushort, double or long columns (Kernel.Narrow's saturating sums, shifts
       and masks, a long column beside int ones) runs at 512 / 256 / 128 bits like a 4-byte one, and what keeps its
       emitted loops: a reduction or a flat loop of lanes other than 4 bytes, an optional of byte lanes, marked rows,
@@ -3893,13 +3893,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       and why a difference under a comparison is one member (`SubtractWhere*`: the select of a separate difference
       was a blend more than the emitted loop's masked subtract). No changelog line of its own unless the A/B shows a
       win (lane-kernel.md, "Shape 8").
-- [ ] **Shape 9, 8-byte fields used apart** (branch feat-lane-shapes-structs): the vector-loop guide page says a
+- [x] (W14: docs: vector-loops#several-fields) **Shape 9, 8-byte fields used apart** (branch feat-lane-shapes-structs): the vector-loop guide page says a
       component of several double or long fields used apart (`Travel`: three doubles) runs at 512 bits and at 256 with
       AVX2 (128 on ARM64), that `Math.FusedMultiplyAdd` and `Math.Min` / `Math.Max` of a double constant stay one
       instruction, and that Kernel.Wide's gathers keep their emitted loops (why: index vectors per width). The decision
       record names why a difference under a comparison is one member at every lane size (`SubtractWhere*`: Cycle
       -17..-21 % under SSE). Changelog: Travel-shaped jobs 12-36 % faster at default widths (lane-kernel.md, "Shape 9").
-- [ ] **Shape 10, integer quotients and conversions** (branch feat-lane-shapes-convert): the vector-loop guide
+- [x] (W14: docs: vector-loops body list) **Shape 10, integer quotients and conversions** (branch feat-lane-shapes-convert): the vector-loop guide
       page says a job that converts between int and float (`(int)f`, `(float)n`), divides integers by a column
       (`LaneMath.Quotient`), shifts 4-byte lanes or reads a field of another type than its column (an int field read
       beside floats) runs on the lane kernel at 512 / 256 / 128 bits, and that `(int)f` keeps C#'s saturating result
@@ -3907,14 +3907,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       the lane kernel names why a conversion's constants are arguments (read inside the member the JIT left them as
       memory operands in the loop: Quantize 4-13 % slower). Changelog: Ratio-shaped jobs 5.5-6.3x and Quantize-shaped
       jobs 13-15 % faster without AVX2 (lane-kernel.md, "Shape 10").
-- [ ] **Shape 11, negated masks** (branch feat-lane-shapes-negated): the vector-loop guide page says a job whose
+- [x] (W14: docs: vector-loops body list; the rest is internal) **Shape 11, negated masks** (branch feat-lane-shapes-negated): the vector-loop guide page says a job whose
       condition negates a mask over 1, 2 or 8-byte fields (`!flag`, `a != b` under `&&`, `!(x > y)`) runs on the lane
       kernel at 512 / 256 / 128 bits (a negation alone under a select, `!a && !b` choosing between two values, too
       since shape 13). The decision record of the lane kernel names why a negated mask is one member
       (`AndNot`: the JIT forms no and-not across the lane structs) and why each width walks a copy of the job (a job by
       reference reloaded its column refs per vector: Wake 18 % slower with AVX2). No changelog line: the A/B is level
       or faster, with no headline row (lane-kernel.md, "Shape 11").
-- [ ] **Shape 12, whole values of 16 to 64 bytes** (branch feat-lane-shapes-whole): the vector-loop guide page says
+- [x] (W14: docs: vector-loops#several-fields says which whole values get a loop) **Shape 12, whole values of 16 to 64 bytes** (branch feat-lane-shapes-whole): the vector-loop guide page says
       a component holding one struct of 5 to 16 fields of one 4- or 8-byte type (eight int stats, a 4x4 matrix, eight
       doubles) gets a vector loop when the method does the same to each field (stats recomputed, grown by a level), a
       component of one field beside it read as the row's value; and that a whole value only copied, or written under a
@@ -3922,17 +3922,17 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       moves; a select would store every row where the method copies the passing rows). The analyzer page's EECS055
       gains the two reasons. The decision record of the lane kernel names the two refusals and their numbers. A
       changelog line (Performance): stats recomputed from a base, 3x faster at 1,000 rows (lane-kernel.md, "Shape 12"). (changelog: no line, vector loops are new in 4.8)
-- [ ] **Shape 13, selects under nots alone** (branch feat-lane-shapes-calm): no new guide line beyond shape 11's
+- [x] (W14: nothing user-facing) **Shape 13, selects under nots alone** (branch feat-lane-shapes-calm): no new guide line beyond shape 11's
       (a negated condition over 1, 2 or 8-byte fields runs on the lane kernel, now also `!a && !b` / `!a || !b`
       choosing between two values). The decision record of the lane kernel names the rewrite (a select's arms swapped
       over the mask without its nots, De Morgan for an and or an or of nots). No changelog line: the moved jobs were
       vector loops already and the A/B is level (lane-kernel.md, "Shape 13").
-- [ ] **Shape 14, selects against a zero arm** (branch feat-lane-shapes-zero): no new guide line (no job changes
+- [x] (W14: nothing user-facing) **Shape 14, selects against a zero arm** (branch feat-lane-shapes-zero): no new guide line (no job changes
       whether it is a vector loop). The decision record of the lane kernel names the rule: a select against a proven
       +0 arm is an and / and-not of its mask at 256 and 128 bits, the 512-bit fused members keep their select (a mask
       register made a vector costs more), `-0` keeps its select, and why the generator does it (the JIT folds only a
       zero it sees). No changelog line: level (lane-kernel.md, "Shape 14").
-- [ ] **Shape 31, masked words' reductions folded once per table** (branch feat-lane-shapes-31): a public member,
+- [x] (W14: docs: api.mdx rows, reference/iforeachmasked) **Shape 31, masked words' reductions folded once per table** (branch feat-lane-shapes-31): a public member,
       `IForEachMasked<T...>.FoldWords<TSelf>(ref TSelf job)` (static virtual, default nothing; the masked runner calls it
       before a table's first word and after its last): its zh entry in `tools/docs/ApiDocs/zh/` and the reference
       regenerated, a complexity row in `api.mdx` + `.zh.mdx` (O(1) per table, the job's). The vector-loop guide page's
@@ -3941,7 +3941,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (SpreadHoles 0.42-0.93 of the time, TallyHoles 0.82-0.96; lane-kernel.md, "Shape 31"). A decision record: the
       carrier per thread and job type, and the forms dropped (fields, thread statics of vector type, carried through
       the loop).
-- [ ] **Shape 32, a vector type's equality, skipped stores, masked stores, spread beside 2-4 fields** (branch
+- [x] (W14: docs: vector-loops; the members are hidden from the reference) **Shape 32, a vector type's equality, skipped stores, masked stores, spread beside 2-4 fields** (branch
       feat-lane-shapes-32): a public member, `Interleaved.StoreSelected<T>(Vector512<T> mask, Vector512<T> value, ref T
       at, nuint lane)` (AVX-512's masked store over a ref; generated code only): its zh entry in `tools/docs/ApiDocs/zh/`
       and the reference regenerated, a complexity row in `api.mdx` + `.zh.mdx` (O(1), one store). The vector-loop guide
@@ -3954,7 +3954,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       row's lanes. Changelog (Performance): Sync-style passes (a Vector4 compared and copied) and Respawn-style resets of
       a 32-byte value under a condition now vector loops (numbers: lane-kernel.md, "Shape 32"). A decision record: the
       masked store only where a vector holds several rows, and why the skip is the emitted loops' alone.
-- [ ] **Shape 33, the spread constant hoisted, a vector type's != compared as the rows lie** (branch
+- [x] (W14: nothing user-facing beyond the != operator in the body list) **Shape 33, the spread constant hoisted, a vector type's != compared as the rows lie** (branch
       feat-lane-shapes-33): no public API (`Interleaved.Rows` / `RowsIn512` gained a spread argument and
       `Interleaved.Spread` / `SpreadIn512` are new, all EditorBrowsable(Never), generated code only). The vector-loop
       guide page: a Vector2 / Vector4 `!=` of two whole components (Sync's `facing.Value != sent.Value`) is also a vector
@@ -3963,7 +3963,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (Performance): Sync-style passes over rows that rarely change faster without AVX-512 (numbers: lane-kernel.md,
       "Shape 33"). A decision record: the row test's blocks (why untested blocks, why 256 doubling: Mirror's numbers),
       and why the lane kernel's step has no skip (the pass rate is not in the code; owner-review.md).
-- [ ] **Shape 34, the skip that tunes itself, and what a skipped vector does not load** (branch feat-lane-shapes-34): no
+- [x] (W14: docs: vector-loops, 'Few rows written') **Shape 34, the skip that tunes itself, and what a skipped vector does not load** (branch feat-lane-shapes-34): no
       user-facing API (`ILaneSkips4`, `LaneKernel.RunSkipping` / `Skips` / `NextBlock` / `SkipStart` and `ILane`'s Any /
       All comparisons are public for generated code only). The vector-loop guide page: a method whose every write is under
       its last `if` leaves out vectors none of whose rows pass, without a hint: long runs test, then run blocks untested
@@ -3971,7 +3971,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       reads first. Changelog (Performance): passes that write few of their rows (numbers: lane-kernel.md, "Shape 34"). A
       decision record: why the skip tunes itself instead of taking a hint (L53), the block sizes, why one written lane and
       several take different forms, and the row that lost; it replaces shape 33's "no skip in the step".
-- [ ] **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch feat-lane-shapes-35): no user-facing API
+- [x] (W14: nothing user-facing beyond 'Few rows written') **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch feat-lane-shapes-35): no user-facing API
       (`RowBlocks` is public, EditorBrowsable(Never), for generated code only). The vector-loop guide page: below AVX-512 a
       `!=` of two whole Vector2 / Vector4 components skips equal rows, runs the method where rows all change or rarely
       do, and the vector loop where they mix, decided by the run itself. Changelog (Performance): such passes over rows
@@ -4033,9 +4033,9 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       reaches the registers it assumes, and a lane struct's inlined temporaries count (lane-kernel.md, package F).
       Considered: the step per vector (package D's form: the broadcast left in the loop), uniforms passed to the step
       as lane parameters (one parameter list per job). The A/B's numbers (`scratchpad/kernelF/ab.sh`) to fill in.
-- [ ] **guide/basics/systems.mdx (+ zh)**: feat-lane-kernel's item says the job's text is a `__Lanes` struct with
+- [x] (W14: docs: systems has no such text now; vector-loops shows the schedule lines) **guide/basics/systems.mdx (+ zh)**: feat-lane-kernel's item says the job's text is a `__Lanes` struct with
       one `Step`: it is one `Walk` now (its loop, the uniforms broadcast before it).
-- [ ] **The vector-loop guide page**: what makes a job flat gains "a singleton's value or a parameter among the
+- [x] (W14: docs: vector-loops, uniform values) **The vector-loop guide page**: what makes a job flat gains "a singleton's value or a parameter among the
       arithmetic".
 
 ## chunk-floor-by-bytes (owner, L31, L32: a merging pass's chunks from its rows and its bytes per row)
@@ -4053,13 +4053,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       ranges grow with the cluster's size (`Vector<float>.Count`), so the floor of a pair pass without lists can differ
       between an AVX-512 and an ARM64 machine (never between thread counts or runs).
       The numbers: 3-repeat interleaved --dev screens at 32 KB (49 chunks at 100,000 Spots) against base 7e9e5e40: level (not slower beyond both error bars in 2 of 3 repeats; EmitParallel 10,000 11.2-11.9 us against 13.7-14.9, 100,000 48.9-68.5 us against 49.0-65.2, LowestVector 1,000 to 1,000,000 rows level, 0 B everywhere), so `MinChunkBytes` stays 32 KB and `MergedChunks` 64; 32 KB with `MergedChunks` = 16 and 64 KB were also level.
-- [ ] **Stale text** (public XML docs, with their zh entries in `tools/docs/ApiDocs/zh/`): `Reduce.cs` ("16 chunks of
+- [x] (W14: the XML docs no longer say 16 chunks) **Stale text** (public XML docs, with their zh entries in `tools/docs/ApiDocs/zh/`): `Reduce.cs` ("16 chunks of
       1,024 to 16,384 rows"), `ForEachAttributes.cs` (`ChunkSize`: "16 chunks"), the `ForEachParallel` family's summary in
       `ArityGenerator.cs` ("16 for a job that merges"); the pages `reference/reduce.mdx`, `reference/foreachattribute.mdx`
       (regenerated), `guide/performance/threading` where it says how a reducing pass is cut, D125's text.
 - [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance or Fixes, by the numbers):** a parallel `Reduce<T>` / `Emit<T>` pass cuts its chunks
       from its rows and the bytes each row reads; a float result is still the same at any thread count.
-- [ ] **DocCheck: 28 problems on ffcc09a4 (fix-generated-dead-lines merged), none on the pages that branch touched.**
+- [x] (W14: DocCheck reports 0 problems) **DocCheck: 28 problems on ffcc09a4 (fix-generated-dead-lines merged), none on the pages that branch touched.**
       The 16 above (guide/help/analyzer, guide/performance/grids), plus 12 EECS055 warnings on pages whose fences use the
       entity in the method: ecs-principles (en + zh, `Tick`: two structural changes, `RemoveBurning` and `SetDead`: split
       the method), migrate-from-arch and vs-arch (en + zh, `Fight`: `entity.Id.Index`), migrate-from-arch, migrate-from-friflo
@@ -4075,7 +4075,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       Considered and dropped, with their causes: prefetching the next small table's columns (the chase to its metadata
       costs more than the head lines save, in the L2 and past it) and prefetching the next page's first line per column
       (level to slower). Numbers: microarch.md, "perf-align-prefetch".
-- [ ] **Guide** (`guide/performance`, where memory layout or alignment is described): columns start on a cache line and
+- [x] (W14: docs: architecture#memory-layout) **Guide** (`guide/performance`, where memory layout or alignment is described): columns start on a cache line and
       every vector of a walk loads whole lines, holes included; sequential reads are left to the hardware prefetcher.
 
 ## perf-c0ab (backlog C0a, C0b)
@@ -4087,10 +4087,10 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       its column zero-extended plus a constant (one index per column, the offsets in the displacements); the first form
       overran the stencil method's inline budget and was dropped, the shipped one checks a numeric bound with `Fits`.
       Numbers: backlog C0b.
-- [ ] **Guide** (`guide/performance/threading`, ParallelFor): a job whose Execute is one loop over its elements runs that
+- [x] (W14: docs: threading, ParallelFor (EECS133)) **Guide** (`guide/performance/threading`, ParallelFor): a job whose Execute is one loop over its elements runs that
       loop scalar; the lambda form gets the vector loop (LightLambda 2.3x faster than LightParallelFor at 10k, 1.6x at 100k, once
       the runner's cost is gone). Already the advice of EECS133; say it also where `IForSpan<T>` is introduced.
-- [ ] **Changelog (Performance):** a parallel pass or ParallelFor whose job dynamic PGO inlined into the runner ran its
+- [x] (W14: no entry: ParallelFor is new in 4.8) **Changelog (Performance):** a parallel pass or ParallelFor whose job dynamic PGO inlined into the runner ran its
       loop slower than alone (up to 1.35x for light jobs); tile loads in a column loop share one index per column.
 
 ## perf-c0cd (backlog C0c, C0d)
@@ -4101,16 +4101,16 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       merge cost 1.1x a float sum of 1,000 rows and 1.35x an integer sum's vector loop. Considered: a cost threshold
       (the cut by count must not follow the machine), running a few chunks without the runner (dropped: C0f's numbers).
       Numbers: backlog C0c.
-- [ ] **Guide** (`guide/performance/threading` or the Reduce<T> page, where its chunks are described): a parallel pass
+- [x] (W14: docs: threading best practices, 'Small work stays serial') **Guide** (`guide/performance/threading` or the Reduce<T> page, where its chunks are described): a parallel pass
       with Reduce<T> or Emit<T> over fewer rows than one chunk (32 KB of the columns it reads) costs what the serial
       method does, so `Parallel = true` costs nothing on small worlds; compare a parallel pass with the same method
       serial, not with a hand-written ref value (a sum's serial Reduce is a vector loop).
-- [ ] **Stale XML docs** (with their zh entries in `tools/docs/ApiDocs/zh`): `Reduce<T>` and `ForEachAttribute.ChunkSize`
+- [x] (W14: the XML docs no longer say 16 chunks) **Stale XML docs** (with their zh entries in `tools/docs/ApiDocs/zh`): `Reduce<T>` and `ForEachAttribute.ChunkSize`
       say a merging pass cuts 16 chunks of 1,024 to 16,384 rows, and the generated `ForEach*Parallel` summary says "16
       for a job that merges": it is MergedChunks (64) with the MinChunkBytes floor, and now one chunk runs uncut.
 - [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance):** small parallel reductions and emits (fewer rows than one chunk) run as fast as the
       serial method (up to 1.3x faster than before at 1,000 rows).
-- [ ] **Roadmap:** none.
+- [x] (W14: roadmap: none) **Roadmap:** none.
 
 ## perf-c0e-c11 (backlog C0e, C11)
 
@@ -4127,14 +4127,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       probes are 2-4x a steady run alone); the probes' cost (about 0.3 % of a wide work at 1,024 runs). Numbers:
       backlog C0e. D22's text ("a fifth faster than its work ... a probe of four runs with helpers") and D130's "the
       runs it already times" stay true but must name the run alone.
-- [ ] **Guide** (`guide/performance/threading`, where waking helpers is described, and `architecture.mdx`,
+- [x] (W14: docs: threading#best-practices and 'what it costs', architecture (waking)) **Guide** (`guide/performance/threading`, where waking helpers is described, and `architecture.mdx`,
       `why-fast.mdx` (its mermaid: "a fifth faster than the work")): helpers stay while they beat a run alone too, which
       the runner measures now and then while wide; a parallel pass whose rows contend (a shared total updated per row,
       a lock, a concurrent queue) now runs on one thread at its serial cost instead of several times slower, but
       Reduce<T> / Emit<T> remain the forms to write (they scale; the contended forms only stop losing).
 - [x] (W11: changelog performance, the parallel passes line, no numbers) **Changelog (Performance):** parallel passes whose rows contend for shared state (Interlocked, a lock, a
       ConcurrentQueue) run at their serial cost (5x to 25x faster than before, link the threading page).
-- [ ] **Roadmap:** none (a fix of an existing feature).
+- [x] (W14: roadmap: none) **Roadmap:** none (a fix of an existing feature).
 
 ## perf-c0f (backlog C0f)
 
@@ -4144,11 +4144,11 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (a pair of clock reads is about 50 ns). Why: SumParallelReduce at 10,000 rows cost 1.33x its serial pass; now
       1.18x (0.87x of before). Considered: going around the runner in RunChunks (5 %), the alone path inline in the
       generated pass (its one-chunk path 1.2x slower: the method grew). Numbers: backlog C0f.
-- [ ] **Guide** (`guide/performance/threading`, where a pass running alone is described): such a pass costs about its
+- [x] (W14: docs: threading best practices) **Guide** (`guide/performance/threading`, where a pass running alone is described): such a pass costs about its
       serial form plus its cut; nothing to write differently.
 - [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance):** a parallel pass with a `Reduce<T>` or `Emit<T>` that runs on one thread costs less
       (a short pass about 15 % less; link the threading page).
-- [ ] **Roadmap:** none.
+- [x] (W14: roadmap: none) **Roadmap:** none.
 
 ## research-pair-churn (backlog research-pair-churn: rows that come and go every tick)
 
@@ -4164,14 +4164,14 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       considered: a sort once one cluster in 32 is disturbed (the probe), a sort every update, inserting new rows into
       their clusters or sorting only the disturbed part (any permutation within the holes moves a row n/sqrt(k) places
       on average; an order-keeping repair moves O(n) rows, as a sort does). Numbers: backlog research-pair-churn.
-- [ ] **Guide** (`guide/pairs`, the order's cadence and its costs): rows that come and go (items, shots, spawns) leave
+- [x] (W14: docs: pairs#row-order) **Guide** (`guide/pairs`, the order's cadence and its costs): rows that come and go (items, shots, spawns) leave
       clusters spanning the map until a sort; the world now sorts such a table as soon as its pairs cost more than a
       sort (a large table with churn every tick is sorted every update: cheaper there, measured), so nothing to set.
       Mention it where `Interval` / `OrderRows` is described, and in the pitfalls (a table no pair pass reads keeps its
       cadence).
 - [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair passes over tables whose rows come and go every tick (2.7x at 0.1 % of 10,000
       rows a tick, up to 87x at 1 % of 100,000), and a moving crowd's redraws of its cluster pairs (the grid).
-- [ ] **Roadmap:** none (a fix of an existing feature).
+- [x] (W14: roadmap: none) **Roadmap:** none (a fix of an existing feature).
 
 ## research-pair-filtered-rows (backlog research-pair-filtered-rows: a filter that passes few rows)
 
@@ -4183,13 +4183,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       Considered: keeping every cluster drawn (the cost), a share of 1/4 (the full draw is cheaper once most clusters
       pass and a partial list redraws on every new one). Numbers: backlog research-pair-filtered-rows (PairFilter 0.28-0.30
       of base at 3 per mille, 0.68-0.73 at 30, level when every row passes).
-- [ ] **Guide** (`guide/pairs`, filters and costs): a `With<T>` filter on a pair method that few rows pass (a presence
+- [x] (W14: docs: pairs#what-it-costs) **Guide** (`guide/pairs`, filters and costs): a `With<T>` filter on a pair method that few rows pass (a presence
       bit: hunters that lost their target) now costs about its passing clusters, not the table: the search for the
       few is the form to write (no hand-kept list of seekers). Name what still scales with the tables (each pass
       reads both tables' boxes; research-pair-draw-few).
 - [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods whose filter passes few rows (3.4x at 3 of 1,000 rows passing, 1.4x at
       30), and pair passes whose lists are drawn often (churned tables: up to 1.1x).
-- [ ] **Roadmap:** none (a fix of an existing feature).
+- [x] (W14: roadmap: none) **Roadmap:** none (a fix of an existing feature).
 
 ## research-pair-draw-few (backlog research-pair-draw-few: a pass over few rows costs its clusters)
 
@@ -4202,12 +4202,12 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       grid, the counting sorts). Considered and dropped: keeping a lone jump's boxes one by one on any table (level on
       VoxelServer's zombie search, 1.03-1.05 on PairFilter where it never fires). Numbers: backlog
       research-pair-draw-few (PairFilter 0.65-0.73 of base at 3 per mille, 0.90-0.94 at 30, level when every row passes).
-- [ ] **Guide** (`guide/pairs`, filters and costs): replace the research-pair-filtered-rows line "each pass reads both
+- [x] (W14: docs: pairs#what-it-costs) **Guide** (`guide/pairs`, filters and costs): replace the research-pair-filtered-rows line "each pass reads both
       tables' boxes" with what is true now: a filter that few rows pass costs its passing clusters and the
       neighbors' table's boxes (still read every pass: a neighbors' table that moves fast draws the list again).
 - [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods whose filter passes few rows (1.4-1.5x more at 3 of 1,000 rows passing,
       on top of research-pair-filtered-rows').
-- [ ] **Roadmap:** none (a fix of an existing feature); VoxelServer step 4 stays open (backlog).
+- [x] (W14: roadmap: none) **Roadmap:** none (a fix of an existing feature); VoxelServer step 4 stays open (backlog).
 
 ## perf-c16 (backlog C16: a table's resize allocates uninitialized)
 
@@ -4218,12 +4218,12 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       fresh memory untouched; a plain clear of the tail wrote fresh pages a zeroed allocation never touches (a tail a
       trim drops right after). Considered: the plain clear (ColdCreate 1.08-1.23 in both rounds), residency at 2 MiB
       granularity (doubling steps of 100k rows never reach it). Numbers: backlog C16.
-- [ ] **Guide** (`guide/performance/memory` or wherever growth and `Reserve` are costed): a table grown without a
+- [x] (W14: nothing: no page states what a growth step copies) **Guide** (`guide/performance/memory` or wherever growth and `Reserve` are costed): a table grown without a
       reservation copies its rows at each doubling; what the copy writes is no longer zeroed first. Only if the page
       states what a growth step costs; otherwise nothing.
 - [x] (W11: changelog performance) **Changelog (Performance):** tables grown or trimmed without a reservation (a grow and trim of 100k rows up to
       1.2x faster, fewer page faults).
-- [ ] **Roadmap:** none.
+- [x] (W14: roadmap: none) **Roadmap:** none.
 
 ## perf-c19 (backlog C19: a world's unmanaged memory on mimalloc; ledger L39-L44)
 
@@ -4289,7 +4289,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       `EasyEcsWasmMimalloc=false`, the pinned heap. Measured on the live demo in headless Chrome, three runs alternated:
       20,000 entities 0.571-0.604 against 0.594-0.633 ms a step, 100,000 level (2.87-2.96 ms both); the bundle 56 KB
       larger (9.26 against 9.21 MB).
-- [ ] **Guide** (`guide/performance/memory`): a world's unmanaged memory is mimalloc's, outside the GC heap: what
+- [x] (W14: docs: architecture#memory) **Guide** (`guide/performance/memory`): a world's unmanaged memory is mimalloc's, outside the GC heap: what
       `DescribeTables` counts, that disposing a world frees it at once and a world never disposed is freed by a
       finalizer, the hidden switch `EasyEcs.NativeColumns` (AppContext) and the pinned-heap fallback where the library
       does not load, Native AOT's static link and WebAssembly's native build. **Threading** (`guide/performance/threading`):
@@ -4297,13 +4297,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [x] (W11: changelog performance) **Changelog (Performance):** a world's unmanaged memory on mimalloc: fewer gen2 collections, faster creation,
       capture and load; the package carries mimalloc for linux-x64/arm64, win-x64/arm64 and osx-x64/arm64, links it into
       Native AOT executables and compiles it into WebAssembly apps that build natively.
-- [ ] **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
+- [ ] (W14: open, demo bundle rebuild) **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
       first): Core and Directory.Build.targets changed, so CI's demo-source hash fails until then.
-- [ ] **Roadmap:** none (C19 is a backlog item).
+- [x] (W14: roadmap: none) **Roadmap:** none (C19 is a backlog item).
 
 ## A2: EECS086, EECS109 and EECS055's bool reason as Warnings (feat-a2-warnings)
 
-- [ ] **Prose behind the fences A2 changed** (en + zh): `guide/basics/systems.mdx` (the intro system now takes
+- [x] (W14: docs: the listed pages use the new forms; no pragma left) **Prose behind the fences A2 changed** (en + zh): `guide/basics/systems.mdx` (the intro system now takes
       `ref Reduce<BurnTotals>`: the sentence "`ref` parameters are written" and the line that resolves the singleton once
       per pass; the [Consume] page keeps its hand-written `Takings` under a pragma because the "generator writes" tab
       shows a plain `ref` singleton job, to be rewritten with `Reduce<T>`'s generated job and the pragma dropped),
@@ -4311,13 +4311,13 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (`Outbox`), `dynamic-buffers` (`Synced`), `threading` (`Alarms`; "Apply and clear" is now a `[Drain]` step, and
       the table row "no Clear after the records" under Code review), `common-mistakes` (#emitted-not-cleared: the fixed
       fence is a `[Drain]` method).
-- [ ] **A reduction needs fields, not a positional record's properties** (EECS055 "holds X in a property"): say so in
+- [x] (W14: obsolete: auto-properties of a reduction fold now (Kernel.cs)) **A reduction needs fields, not a positional record's properties** (EECS055 "holds X in a property"): say so in
       `guide/performance/threading.mdx#reductions` and the `[Sum]` reference (the docs' singleton records are
       positional everywhere else); EECS086's fix offers no rewrite for a record for the same reason.
 - [x] **analyzer.mdx / .zh.mdx**: EECS109 has no table row or section yet (part of the 29-id gap above); EECS086's
       section got its severity and fix lines, the "Reported" tab still shows only the reset case; write the total case
       (`[Accumulate, Sum]` struct, fix) as a tab. EECS055's table row still says Info.
-- [ ] **DocCheck's 28 baseline problems** (EECS055 / EECS103 in `guide/help/analyzer`, `guide/performance/grids`,
+- [x] (W14: DocCheck reports 0 problems) **DocCheck's 28 baseline problems** (EECS055 / EECS103 in `guide/help/analyzer`, `guide/performance/grids`,
       `migrate-from-*`, `vs-*`, `ecs-principles`; en + zh) were there before A2 and remain: the docs gate is not at 0
       yet. A2 added none (its fences were converted; `performance.mdx`'s flag tab expects EECS055, `change-tracking`'s
       status replica is `SimdMode.Off`).
@@ -4327,7 +4327,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's `Native/NativeGenerator.cs`, EECS134-135
 (EECS134's fix: static / internal), `tests/EasyEcs.Native.Aot` (+ `smoke.c`, run by CI). Nothing breaks: no migration entry.
 
-- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (new; N6 writes the full page with `samples/Interop`): what
+- [x] (W14: docs: guide/production/interop) **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (new; N6 writes the full page with `samples/Interop`): what
       the library is (a world written in C#, driven from C / Rust / Go / Node through a Native AOT shared library); when
       (a host in another language owns the loop; warn: components and fast systems stay C#, I2); how: `[ExportWorld]
       static World Create()` in the project published with `PublishAot` + `NativeLib=Shared` (`You write` / `The
@@ -4390,7 +4390,7 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
   - **One `[ExportWorld]` per assembly, which may be private**: two would export each symbol twice (EECS135); a private
     method of a class is reached through an UnsafeAccessor naming the class (Native AOT keeps it: `smoke.c` runs one);
     a private method of a struct cannot be (UnsafeAccessorType takes a class), EECS134 with the fix "make it internal".
-- [ ] **Roadmap**: N1 shipped inside Lane 6's item (the roadmap names the interop goal once).
+- [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N1 shipped inside Lane 6's item (the roadmap names the interop goal once).
 
 ## N2: per-component exports (feat-n2-exports; interop.md WP2, backlog Lane 6)
 
@@ -4400,7 +4400,7 @@ and their base `ExportAttribute` (Name); NativeAbi 1.1 (`easyecs_size_of` and th
 SizeOf, Row), `INativeQuery`, `NativeQueryColumns`, `INativeLayout` (all `EditorBrowsable(Never)`, generated code only);
 EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration entry.
 
-- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page, N1's to-do): a section "Components, singletons
+- [x] (W14: docs: guide/production/interop) **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page, N1's to-do): a section "Components, singletons
       and queries" after the world's calls: the attributes (`You write` / `The generator writes` tabs: the `WorldExports`
       lines and a query's private struct), the C names (snake case of the type, `Name =`, a query's default name its
       components' joined, its run the C type `easyecs_{name}_run`, a query may share its one component's name), each
@@ -4460,7 +4460,7 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
     functions differ: `_get` against `_spawn`); `easyecs_size_of("position")` / `("movers_run")` for bindings checking
     layouts at load (the minor version says the function exists).
   - **ABI 1.1**: only functions added; 1.0 hosts run unchanged.
-- [ ] **Roadmap**: N2 inside Lane 6's item.
+- [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N2 inside Lane 6's item.
 
 ## N3: the header and the bindings (feat-n3-bindings; interop.md WP3, backlog Lane 6)
 
@@ -4472,7 +4472,7 @@ easyecs.go, easyecs.g.h). Behaviour change for N2 users: none at the ABI; the ge
 names its parameters after the components (C# only, no caller). The C struct of an export is `easyecs_{name}`
 (NativeAbi's comment and smoke.c used `Position`): nothing shipped, no migration entry.
 
-- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Bindings" after "Components,
+- [x] (W14: docs: guide/production/interop) **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Bindings" after "Components,
       singletons and queries": what a build writes and where (`bin/.../easyecs/`, copied to `<publish>/easyecs/`), the
       properties, then one short example per language over the same world (the `You write` tab: the C# exports; tabs C /
       Rust / Node / Go with the host program, from `tests/EasyEcs.Native.Aot/smoke.*` once N6's `samples/Interop` exists):
@@ -4548,7 +4548,7 @@ names its parameters after the components (C# only, no caller). The C struct of 
     (cgo types are package-local), checked at compile time; runs as `unsafe.Slice` over the world's memory.
   - **gofmt / clippy / tsc clean output**: the smoke test checks each language's own tooling over the generated files,
     as the generated C# follows the formatter (audit-generator, "One list for every output it feeds").
-- [ ] **Roadmap**: N3 inside Lane 6's item.
+- [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N3 inside Lane 6's item.
 
 ## N4: host systems (feat-n4-host-systems; interop.md WP4, backlog Lane 6)
 
@@ -4563,7 +4563,7 @@ Node and Go host systems. Nothing breaks (a minor: 1.0 / 1.1 hosts run unchanged
 system no C# code could add before): no migration entry. A component or singleton named `{query}_system_fn` is now
 EECS137 (a C type both would declare).
 
-- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Host systems" after "Bindings":
+- [x] (W14: docs: interop#host-systems) **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Host systems" after "Bindings":
       when (a system in the host's language over C#'s components: game logic a Rust or Go team owns, a scripting layer;
       warn: no vector loop, change filters, parallel chunks or analyzer for it, the numbers below), how: `_add_system`
       (name, group from `easyecs_world_group`, `after` / `before` one system's name as `DescribeSchedule` names it, the
@@ -4581,7 +4581,7 @@ EECS137 (a C type both would declare).
       system (no type to name: host systems keep the order they were added in), Rust closures `Send + 'static`. What it
       costs: `HostSystemBenchmark` (BenchTable once in the site's set) and the per-language call cost of the research
       (one call per update, not per run).
-- [ ] **A guide section on `World.ForEachRuns`** (guide/basics/queries or the interop page's "Before you start"): a job per
+- [x] (W14: docs: guide/basics/queries#runs) **A guide section on `World.ForEachRuns`** (guide/basics/queries or the interop page's "Before you start"): a job per
       run over a `ComponentSet` made at run time (`With(Type)`), `Read<T>` / `Write<T>` spans, the access mask stamping
       tracked writes, the frozen structure (a structural change throws), serial; when ([ForEach] is the form for code
       that knows its types: vector loops, parallel chunks, change filters; ForEachRuns is for code that learns them at
@@ -4643,7 +4643,7 @@ EECS137 (a C type both would declare).
     `Add{Query}System(name, group, after, before, writes, func([]Run) error)`, the callback an exported Go function in a
     file of its own (`systems.go`: a file exporting to C may not define C in its preamble), the closure found through a
     `cgo.Handle` held in C memory (no Go pointer in C), its runs' slice reused between updates.
-- [ ] **Roadmap**: N4 inside Lane 6's item.
+- [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N4 inside Lane 6's item.
 
 ## N5: packaging (feat-n5-packaging; interop.md, backlog Lane 6)
 
@@ -4661,7 +4661,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 `use easyecs_world::...`, a Node host `npm install .../easyecs/node` and `from 'easyecs-world'`, a Go host
 `require easyecs-world v0.0.0` + `replace easyecs-world => .../easyecs/go` and `go mod tidy` (which adds the module).
 
-- [ ] **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Install" first: `dotnet add
+- [x] (W14: docs: guide/production/interop) **Guide page `guide/production/interop.mdx` + `.zh.mdx`** (N6's page): a section "Install" first: `dotnet add
       package EasyEcs.Native` (it brings EasyEcs), `PublishAot` + `NativeLib=Shared`, publish per RID (one build per
       platform: users build their own library, the packages hold no world); then per language what the host project
       writes (the lines above), and that the generated files fetch `easyecs` / `easyecs-sys` (crates.io),
@@ -4715,11 +4715,11 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
     the new package finds its dependencies), Trusted Publishing (OIDC) as for NuGet, tokens only for the first release;
     CI checks every push as the registries would (`cargo publish --dry-run`, `npm pack --dry-run`, gofmt / vet / build) and
     runs the package test.
-- [ ] **Roadmap**: N5 inside Lane 6's item; the packages named.
+- [x] (W14: roadmap: shipped items are not listed) **Roadmap**: N5 inside Lane 6's item; the packages named.
 
 ## ReserveBuffers and a snapshot (research-water-steady-2000, 2026-12-16)
 
-- [ ] **`ReserveBuffers` / `DynamicBuffer<T>.FillPool`** (XML docs + their zh entries in `tools/docs/ApiDocs/zh/`,
+- [x] (W14: docs: prefabs#reserve-buffers; XML doc of ReserveBuffers) **`ReserveBuffers` / `DynamicBuffer<T>.FillPool`** (XML docs + their zh entries in `tools/docs/ApiDocs/zh/`,
       `guide/performance/memory` or wherever reserves are taught): "the count is exact" holds while the buffers hold
       at most that many lists. A snapshot holds the lists it captured while the rows written since take copies, past
       the count: past it, a thread may find no list while others keep some of their own (up to 64 each). A world that
@@ -4729,7 +4729,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## Measuring systems in a short run (research-tile-step-tiering, 2026-12-18)
 
-- [ ] **`guide/basics/systems#measuring-systems`** (+ zh): times read in a process's first seconds are of Tier0 code.
+- [x] (W14: docs: systems#measuring-systems) **`guide/basics/systems#measuring-systems`** (+ zh): times read in a process's first seconds are of Tier0 code.
       The runtime promotes no method until it has compiled no new Tier0 code for 100 ms, so a program that keeps
       meeting new code (a sample's run of a minute, a test) reads its systems mid tier-up: VoxelServer's scent step ran
       Tier0 for its first 1,200 ticks (0.40 ms a tick against 0.03-0.04 once at Tier1). Read the stats after a warm-up,
@@ -4738,7 +4738,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 
 ## Parallel passes and the reserve (research-parts-peak, 2026-12-17)
 
-- [ ] **`guide/basics/prefabs`** (+ zh), "How to use it fast", the row "Index keys, free ids and the retired table
+- [x] (W14: docs: prefabs, the reservation table) **`guide/basics/prefabs`** (+ zh), "How to use it fast", the row "Index keys, free ids and the retired table
       growing while the world climbs to its peak": a parallel pass's chunk slots (a `Reduce<T>` or `Emit<T>` pass's
       copy of its job per chunk) are sized from the tables' room too (`World.ChunkRoom`), so one reserve of the peak
       covers them; and `guide/performance/threading#reductions` where it says the copies are kept per chunk.
@@ -4760,17 +4760,17 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] (done: W10) **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row names the Morton code only (add `RowKeys.Hilbert`);
       the pair method's row ("Morton keys over the axes the test names") and the ordered tables' paragraph ("a Morton
       code of a position") say Hilbert over two axes, Morton over one or three.
-- [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item ("a Morton curve with a box per block of 8 rows") names the
+- [x] (W14: obsolete: the roadmap does not name the curve) **`roadmap.mdx` / `.zh.mdx`**: the locality item ("a Morton curve with a box per block of 8 rows") names the
       Hilbert curve for two axes.
-- [ ] **Guide** (`guide/pairs`, how the order works): the curve the generated order uses, and why a crowd's
+- [x] (W14: docs: pairs#row-order) **Guide** (`guide/pairs`, how the order works): the curve the generated order uses, and why a crowd's
       clusters are compact; nothing for users to set.
 - [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods over two axes (1.3-1.9x on the crowd benchmarks: fewer cluster
       pairs), and the parallel pass writing both sides on a sparse table (it ran on one thread).
-- [ ] **Roadmap:** none (a fix of an existing feature); `research-pair-hilbert-3d` stays in the backlog.
+- [x] (W14: roadmap: none) **Roadmap:** none (a fix of an existing feature); `research-pair-hilbert-3d` stays in the backlog.
 
 ## Reserve and the late peaks (research-voxel-late-allocs, 2026-12-18)
 
-- [ ] **`guide/basics/prefabs`** (+ zh), the table "What a reservation covers": the left column gains "a pass that
+- [x] (W14: docs: prefabs, the reservation table) **`guide/basics/prefabs`** (+ zh), the table "What a reservation covers": the left column gains "a pass that
       destroys or moves every reserved row (the table lists one tombstone per 64 rows of its room, sized with the rows,
       and finds the rest by a scan)", and the index row says the sorted keys of an ordered index built after the reserve
       are covered too. The right column gains what no reserve covers, each with its cause: an index key holding more
@@ -4778,7 +4778,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       lists of an `Emit<T>` pass cut into more chunks than before (owner-review "Emit lists reserved for a pass's peak of
       chunks"), and the first run of a path (a pass's first parallel run, a save of a new kind): a warm-up that runs each
       path covers them.
-- [ ] **`guide/performance`** (structural changes in passes, where tombstones are explained, if a page says the list
+- [x] (W14: docs: prefabs, the reservation table) **`guide/performance`** (structural changes in passes, where tombstones are explained, if a page says the list
       grows): a table lists a tombstone per word of its rows; a burst past that is closed by a vectorized scan of the
       rows when the pass ends.
 - [x] (W11: the tombstone list is listed; pass states and ordered-index reserve are of unreleased code) **Changelog (Fixes):** a parallel pass's first run copied the world's array of pass states at twice its length
@@ -4807,11 +4807,11 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] (done: W10) **`api.mdx` / `api.zh.mdx`**: the `IRowOrder<T>, RowKeys` row: `RowKeys.Hilbert` takes the axes (2 or 3), O(1);
       the pair method's row and the ordered tables' paragraph: Hilbert over two or three axes, the coordinate over one
       (replaces research-pair-wide-clusters' line above, which says Morton over three).
-- [ ] **`roadmap.mdx` / `.zh.mdx`**: the locality item names the Hilbert curve for two and three axes.
-- [ ] **Guide** (`guide/pairs`, how the order works): the curve over two or three axes; nothing for users to set.
+- [x] (W14: obsolete: the roadmap does not name the curve) **`roadmap.mdx` / `.zh.mdx`**: the locality item names the Hilbert curve for two and three axes.
+- [x] (W14: docs: pairs#row-order) **Guide** (`guide/pairs`, how the order works): the curve over two or three axes; nothing for users to set.
 - [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods over three axes (Pairs3DBenchmark 0.63-0.84 of the time: fewer
       cluster pairs).
-- [ ] **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.
+- [ ] (W14: open, benchmark numbers) **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.
 
 ## exemplar-finish (backlog Finish 2.a, 2.d)
 
@@ -4819,11 +4819,11 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       new chunk is a byte loop comparing its height with each column's top (`ChunkGenerateSystem`, region `load`), plain C#
       the generator vectorizes. The section still says the height map's and the fire's SIMD is written by hand ("one
       `ConditionalSelect` per layer", "the method does it"): both are plain methods now.
-- [ ] **Guide, the vector loops' page + zh:** a loop over bytes or shorts may compare with a `byte` / `short` local, not
+- [x] (W14: docs: vector-loops, lane sizes) **Guide, the vector loops' page + zh:** a loop over bytes or shorts may compare with a `byte` / `short` local, not
       only with a constant.
 - [x] (W11: vector loops are new in 4.8, so no entry) **Changelog (Performance):** a vector loop over `byte`, `sbyte`, `short` or `ushort` elements compares them with a
       local or parameter of such a type; it stayed scalar before (EECS055 "compares ints that 8-bit lanes do not hold").
-- [ ] **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
+- [ ] (W14: open, demo bundle rebuild) **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
 
 ## Worlds on several threads and the pools (voxel-regions, 2026-12-23)
 
@@ -4847,7 +4847,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       difference is there only with dynamic PGO: 24 launches a side 111.8 against 105.2 us (p = 0.04), without PGO 16 a
       side 271.8 against 271.4. Which choice of the JIT's differs is not known. After emit-records it is 109.6 (p = 0.19)
       and not slower in every round; the method as a user writes it is a vector loop, at half the time.
-- [ ] **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
+- [ ] (W14: open, the owner's decision) **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
       world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.
 - [x] **EECS086's message and page** (corrected: `Auto` vectorizes it too, the cost is one thread; its fix now takes
       positional records): both said the method runs "without a vector loop" and that a positional record's

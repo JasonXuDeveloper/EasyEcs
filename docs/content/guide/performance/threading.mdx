@@ -562,43 +562,32 @@ static void Strike(in Attack attack, in Aim aim, Emit<Hit> hits)
 ```
 
 ```csharp tab="The generator writes" doccheck=skip
-// Generated (StrikeSystem.….System.g.cs, trimmed, global:: dropped). Do not copy it: Strike_0 is an
-// [UnsafeAccessor] to your private method.
-internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
+// Generated (StrikeSystem.….System.g.cs, trimmed; __ names are using aliases). Do not copy it: Strike_0 is
+// an [UnsafeAccessor] to your private method.
+internal struct StrikeJob0 : __IForEach_Attack_Aim, INoStructuralChanges
 {
-    public SingletonRef<Emitted<Hit>> o2;   // the singleton the lists join
-    public DynamicBuffer<Hit> e2;           // the list of this chunk: each chunk runs its own copy of the job
-    public const bool q2 = true;            // a chunk's list, not the singleton's own
+    public SingletonRef<__Emitted_Hit> o2;   // the singleton the lists join
+    public DynamicBuffer<Hit> e2;            // this chunk's list: each chunk runs its own copy of the job
+    public const bool q2 = true;
 
-    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2, q2));
+    public void Execute(ref __Attack c1, ref __Aim c2)
+        => __ForEach.Strike_0(default, in c1, in c2, new __Emit_Hit(ref e2, q2));
 
-    static int IForEach<Attack, Aim>.WriteMask => 0;
-    static bool IForEach<Attack, Aim>.OneQuery => true;   // the method's filter is a constant
-    static bool IForEach<Attack, Aim>.Merges => true;
-
-    // Called once per chunk, in chunk order, on the thread that started the pass.
-    static void IForEach<Attack, Aim>.Merge<TSelf>(ref TSelf job, in TSelf chunk)
+    static void __IForEach_Attack_Aim.Merge<TSelf>(ref TSelf job, in TSelf chunk)   // once per chunk, in chunk order, on the calling thread
     {
-        ref var into = ref Unsafe.As<TSelf, StrikeJob0>(ref job);
-        ref var part = ref Unsafe.As<TSelf, StrikeJob0>(ref Unsafe.AsRef(in chunk));
-        Emit<Hit>.Join(into.o2, ref part.e2);   // hands the chunk's list to the singleton, uncopied; clearing the records returns it to the world's pool
+        ref var into = ref __Unsafe.As<TSelf, StrikeJob0>(ref job);
+        ref var part = ref __Unsafe.As<TSelf, StrikeJob0>(ref __Unsafe.AsRef(in chunk));
+        __Emit_Hit.Join(into.o2, ref part.e2);   // hands the chunk's list to the singleton, uncopied
     }
 }
 
-// No filter attribute: an empty one, passed by reference (no 192-byte temporary per pass).
-internal static readonly QueryFilter StrikeFilter0 = default;
-
 // The system's Update and Access:
-var job0 = new StrikeJob0
-{
-    o2 = Emitted<Hit>.Joined(world),   // Emitted<Hit> added when missing
-    e2 = Emitted<Hit>.Chunks(world),   // the world's pool: a chunk takes a list from it at its first record
-};
-world.ForEachParallel<Attack, Aim, StrikeJob0>(ref job0, in StrikeFilter0);
+var job0 = new __ForEach.StrikeJob0 { o2 = __Emitted_Hit.Joined(world), e2 = __Emitted_Hit.Chunks(world) };
+world.ForEachParallel<__Attack, __Aim, __ForEach.StrikeJob0>(ref job0, in __ForEach.StrikeFilter0);
 
-access.Read<Attack>();
-access.Read<Aim>();
-access.WriteSingleton<Emitted<Hit>>();   // a reader of the records waits for this system
+access.Read<__Attack>();
+access.Read<__Aim>();
+access.WriteSingleton<__Emitted_Hit>();   // a reader of the records waits for this system
 ```
 
 A `Reduce<T>` parameter is joined the same way: the job's `Merge` calls `T.Combine` with each chunk's partial result

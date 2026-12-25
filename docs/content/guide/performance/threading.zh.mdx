@@ -493,43 +493,32 @@ static void Strike(in Attack attack, in Aim aim, Emit<Hit> hits)
 ```
 
 ```csharp tab="生成器写的" doccheck=skip
-// 生成的代码（StrikeSystem.….System.g.cs，有删节，去掉了 global::）。不要照抄：Strike_0 是指向你的私有方法的
+// 生成的代码（StrikeSystem.….System.g.cs，有删节；带 __ 的名字是 using 别名）。不要照抄：Strike_0 是指向你的私有方法的
 // [UnsafeAccessor]。
-internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
+internal struct StrikeJob0 : __IForEach_Attack_Aim, INoStructuralChanges
 {
-    public SingletonRef<Emitted<Hit>> o2;   // 列表要接进的单例
-    public DynamicBuffer<Hit> e2;           // 这一块的列表：每块跑自己的一份 job
-    public const bool q2 = true;            // 这是块的列表，不是单例自己的
+    public SingletonRef<__Emitted_Hit> o2;   // 各列表汇入的单例
+    public DynamicBuffer<Hit> e2;            // 这一块的列表：每块运行 job 的一个副本
+    public const bool q2 = true;
 
-    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2, q2));
+    public void Execute(ref __Attack c1, ref __Aim c2)
+        => __ForEach.Strike_0(default, in c1, in c2, new __Emit_Hit(ref e2, q2));
 
-    static int IForEach<Attack, Aim>.WriteMask => 0;
-    static bool IForEach<Attack, Aim>.OneQuery => true;   // 方法的过滤条件是常量
-    static bool IForEach<Attack, Aim>.Merges => true;
-
-    // 每块调用一次，按块的顺序，在发起这一遍的线程上。
-    static void IForEach<Attack, Aim>.Merge<TSelf>(ref TSelf job, in TSelf chunk)
+    static void __IForEach_Attack_Aim.Merge<TSelf>(ref TSelf job, in TSelf chunk)   // 每块一次，按块顺序，在调用线程上
     {
-        ref var into = ref Unsafe.As<TSelf, StrikeJob0>(ref job);
-        ref var part = ref Unsafe.As<TSelf, StrikeJob0>(ref Unsafe.AsRef(in chunk));
-        Emit<Hit>.Join(into.o2, ref part.e2);   // 把这一块的列表直接交给单例，不复制；清空记录时列表回到 World 的池
+        ref var into = ref __Unsafe.As<TSelf, StrikeJob0>(ref job);
+        ref var part = ref __Unsafe.As<TSelf, StrikeJob0>(ref __Unsafe.AsRef(in chunk));
+        __Emit_Hit.Join(into.o2, ref part.e2);   // 把这一块的列表交给单例，不拷贝
     }
 }
 
-// 没有过滤特性：一个空的过滤条件，按引用传入（每遍不用临时拷一份 192 字节）。
-internal static readonly QueryFilter StrikeFilter0 = default;
-
 // 系统的 Update 和 Access：
-var job0 = new StrikeJob0
-{
-    o2 = Emitted<Hit>.Joined(world),   // 没有 Emitted<Hit> 时添加
-    e2 = Emitted<Hit>.Chunks(world),   // World 的池：每个块写第一条记录时从里面取一个列表
-};
-world.ForEachParallel<Attack, Aim, StrikeJob0>(ref job0, in StrikeFilter0);
+var job0 = new __ForEach.StrikeJob0 { o2 = __Emitted_Hit.Joined(world), e2 = __Emitted_Hit.Chunks(world) };
+world.ForEachParallel<__Attack, __Aim, __ForEach.StrikeJob0>(ref job0, in __ForEach.StrikeFilter0);
 
-access.Read<Attack>();
-access.Read<Aim>();
-access.WriteSingleton<Emitted<Hit>>();   // 读记录的系统等它跑完
+access.Read<__Attack>();
+access.Read<__Aim>();
+access.WriteSingleton<__Emitted_Hit>();   // 读这些记录的系统会等这个系统
 ```
 
 `Reduce<T>` 参数也这样合并：job 的 `Merge` 按块的顺序用每块的部分结果调用 `T.Combine`，遍历结束后系统的代码把合并结果写进单例 `T`
