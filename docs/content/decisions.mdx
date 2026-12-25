@@ -192,6 +192,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D181](#d181-numbers-from-ci) | The site's benchmark numbers come from CI, for one runtime |
 | [D182](#d182-record-lanes) | Vector loops emit records of up to four numbers |
 | [D183](#d183-several-changes) | Several structural changes in a vector loop |
+| [D185](#d185-counts-of-any-size) | A total of any integer size counts rows |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -4805,3 +4806,30 @@ forms.
   order, and a tick that depends on row order gives other results: the battle server counted other hits.
 - **A mark per condition.** The rows of one condition would all change before those of the next: the same row order
   problem.
+
+## D185. A total of any integer size counts rows [#d185-counts-of-any-size]
+
+**Decision.** In a vector loop, an integer total whose size is neither the lanes' nor twice that (an `int` count over
+`bool` rows, a `long` count over `byte` rows) may count rows: `totals.Value.Lit++`, `+= 1`, or `+= c ? 1 : 0`. Any other
+use of such a field keeps the method scalar, and EECS055 says so. A field the method does not touch costs nothing,
+whatever its type.
+
+**Why.**
+- **Counting is what flags are for.** A pass over a `bool` or a small enum usually counts into an `int`, and that count
+  alone made the whole method run one row at a time.
+- **A count needs no lanes.** The loop has the condition as a mask, and the number of its set bits is added to a scalar
+  once per vector. Integer sums wrap, so the total is the method's bit for bit.
+- **Measured.** `FlagLanesBenchmark.Count`, which toggles a flag and counts the lit rows, .NET 10, 0 B, one run:
+
+| 100,000 `bool` rows, us | One row at a time | Vector loop |
+| --- | --- | --- |
+| 512 bits | 47.5 | 1.9 |
+| 256 bits | 41.8 | 2.5 |
+| 128 bits | 45.6 | 4.7 |
+| 512 bits, holes | 159.8 | 8.2 |
+| 256 bits, holes | 163.2 | 9.8 |
+| 128 bits, holes | 165.8 | 16.0 |
+
+**Considered.**
+- **Any sum, widened to the total's size.** One vector of `bool` rows becomes four of `int`, each added on its own. A sum
+  of values (`+= level.Value`) would need that; a count does not.
