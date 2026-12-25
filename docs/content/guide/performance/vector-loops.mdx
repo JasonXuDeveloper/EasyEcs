@@ -136,6 +136,11 @@ One exception: a component holding one struct of 5 to 16 fields of one 4-byte or
 matrix) gets a loop when the method does the same to each of them, such as recomputing stats from a base. A value that
 is only copied, or written under a condition, stays scalar, and EECS055 says why.
 
+A component holding an `[InlineArray]` of at most 16 numbers counts as that many lanes, and a `for` or `foreach` of at
+most 16 steps with a constant count, over its elements, is unrolled into the row loop. A longer array or a bound that is
+not a constant keeps the method scalar. Reading one element at an index the row holds is the table case in the list of
+parameters below.
+
 ### What a method may use [#what-a-method-may-use]
 
 A method qualifies when it is `static`, returns nothing, and its parameters and body stay within these lists.

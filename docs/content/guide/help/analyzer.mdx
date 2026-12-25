@@ -3490,7 +3490,7 @@ public ref struct Body
 
 A pass queries each component once, and views and component parameters are refs into that one column. A component
 reached through a view and also through a parameter (or through two views) would be two refs to one value, one maybe
-read-only while the other writes. Take it once: through the view, or through a parameter when no view covers it.
+read-only while the other writes. Two component parameters of one type are the same mistake. Take it once: through the view, or through a parameter when no view covers it.
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS099
 [View]
