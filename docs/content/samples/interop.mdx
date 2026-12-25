@@ -1,0 +1,127 @@
+---
+title: "Interop: a C# world driven from C, Rust, Go and Node"
+navTitle: Interop
+seoTitle: "Drive a C# ECS from C, Rust, Go or Node: a Sample"
+description: "A small game in C# published with Native AOT as a shared library, with hosts in C, Rust, Go and Node that spawn a wave, read it and add a system of their own."
+icon: Plug
+---
+
+import { Hand, Plug, Workflow } from 'lucide-react';
+
+The world is written in C#; the program that runs it is not. This sample publishes a small game with Native AOT as a C
+shared library and drives it from C, Rust, Go and Node: a wave of monsters walks at a tower that burns those in range.
+Each host raises the tower's range, spawns the wave, steps the world, reads it, then adds a system of its own, mud that
+slows the monsters near the tower, and all four print the same lines. Every code block on this page is included from
+[`samples/Interop`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Interop), which CI publishes and
+runs from all four. Read [HelloWorld](/en/docs/samples/hello-world) first; the reference is
+[native interop and host systems](/en/docs/guide/production/interop).
+
+## Run it [#run-it]
+
+On Linux, with the .NET SDK, the platform's C toolchain and the toolchain of the host you pick:
+
+```bash
+samples/Interop/run.sh c          # or rust, go, node; several at once; none: all four
+```
+
+`run.sh` publishes the library into `samples/Interop/publish`, with the header and the bindings in its `easyecs/`
+folder, then builds and runs the host.
+
+## The data [#data]
+
+Components cross into the host as their bytes, so they are [plain structs](/en/docs/guide/production/interop#layout):
+numbers, no references, no `[StructLayout]`. `Tower` and `Score` are [singletons](/en/docs/guide/basics/singletons):
+the host writes the first and reads the second. `Score` is a [reduction](/en/docs/guide/basics/singletons#totals) that
+[adds up over every tick](/en/docs/guide/basics/singletons#accumulate).
+
+<include lang="csharp" meta='title="Components.cs"'>../../../samples/Interop/Components.cs</include>
+
+## The systems [#systems]
+
+Four [systems](/en/docs/guide/basics/systems), one job each, and every `[ForEach]` method is a
+[vector loop](/en/docs/guide/performance/vector-loops). Counting the dead and destroying them are two methods: one that
+did both would run one row at a time ([EECS055](/en/docs/guide/help/analyzer#eecs055)).
+
+<include lang="csharp" meta='title="Systems.cs"'>../../../samples/Interop/Systems.cs</include>
+
+## What the host sees [#exports]
+
+Nothing is exported unless you say so. `ExportQuery` gives the host the monsters: a spawn from one array per component,
+the runs of the world's own rows, and get and set functions for each component. `ExportComponent` gives it the two
+singletons. `[ExportWorld]` marks the method behind `easyecs_world_create`. The project is a library with `PublishAot`
+and `NativeLib=Shared`; it references this repository's sources, where your own project would reference the
+`EasyEcs.Native` package.
+
+<include lang="csharp" meta='title="World.cs"'>../../../samples/Interop/World.cs</include>
+
+<include lang="xml" meta='title="Interop.csproj"'>../../../samples/Interop/Interop.csproj</include>
+
+## The hosts [#hosts]
+
+Each host reads top-down and moves data in batches: it spawns the wave in one call, walks the
+[runs](/en/docs/guide/production/interop#bulk) without copying them, copies a few values by id in one call, and never
+calls into the library once per monster. The [host system](/en/docs/guide/production/interop#host-systems) `Mud` runs
+inside `Update()`, after `MoveSystem` and before `BurnSystem`, once per update with every run of the monsters. It
+declares that it writes `Position`.
+
+<Tabs items={['C', 'Rust', 'Go', 'Node']}>
+<Tab value="C">
+
+<include lang="c" meta='title="hosts/c/game.c"'>../../../samples/Interop/hosts/c/game.c</include>
+
+</Tab>
+<Tab value="Rust">
+
+<include lang="rust" meta='title="hosts/rust/src/main.rs"'>../../../samples/Interop/hosts/rust/src/main.rs</include>
+
+<include lang="toml" meta='title="hosts/rust/Cargo.toml"'>../../../samples/Interop/hosts/rust/Cargo.toml</include>
+
+</Tab>
+<Tab value="Go">
+
+<include lang="go" meta='title="hosts/go/main.go"'>../../../samples/Interop/hosts/go/main.go</include>
+
+<include lang="text" meta='title="hosts/go/go.mod"'>../../../samples/Interop/hosts/go/go.mod</include>
+
+</Tab>
+<Tab value="Node">
+
+<include lang="js" meta='title="hosts/node/game.mjs"'>../../../samples/Interop/hosts/node/game.mjs</include>
+
+<include lang="json" meta='title="hosts/node/package.json"'>../../../samples/Interop/hosts/node/package.json</include>
+
+</Tab>
+</Tabs>
+
+The bindings' shared parts (the crates `easyecs` and `easyecs-sys`, the npm package `easyecs-native`, the Go module)
+come from the repository here: `run.sh` stages them into `publish/packages`. With the published packages the
+`[patch.crates-io]` section, the `overrides` entry and the Go `replace` of the published module go away
+([what a build writes](/en/docs/guide/production/interop#what-a-build-writes)).
+
+## Output [#output]
+
+```text
+tower: range 16, damage 3
+wave: 1000 monsters
+after 20 ticks: 641 alive, 192 killed, 167 leaked
+the living: 15488 health left, the nearest at x = 1
+of monsters 8 to 11, 2 alive, health 16 0 12 0
+after 80 ticks: 0 alive, 783 killed, 217 leaked
+the mud slowed 3074 steps
+```
+
+The first twenty ticks run without the mud. After that a monster it holds back stays longer in the tower's range.
+
+## Related [#related]
+
+<Cards>
+  <Card icon={<Plug />} title="Native interop and host systems" href="/en/docs/guide/production/interop">
+    Exports, generated bindings, errors, threads and layout rules.
+  </Card>
+  <Card icon={<Workflow />} title="Systems" href="/en/docs/guide/basics/systems">
+    [ForEach] methods, ordering, groups and cadence.
+  </Card>
+  <Card icon={<Hand />} title="HelloWorld" href="/en/docs/samples/hello-world">
+    The smallest program, all in C#.
+  </Card>
+</Cards>
