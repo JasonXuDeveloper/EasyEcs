@@ -28,7 +28,7 @@ are plain `[ForEach]` methods written for one particle, which the generator turn
 <a href="https://ecs.xgamedev.net/en/docs/demo"><img src="docs/public/demo-vortex-100k.png" alt="EasyEcs browser demo with 100k particles forming a vortex and live ECS timings" width="560"></a>
 
 ```bash
-dotnet add package EasyEcs        # net10.0 (.NET 10 and later) · source generator, analyzer and Nino included
+dotnet add package EasyEcs        # generator, analyzer and Nino included
 ```
 
 ## Why EasyEcs
@@ -163,10 +163,10 @@ BenchmarkDotNet 0.15.2, .NET 10.0.13, Intel Xeon Processor 2.10GHz, 4 cores, Ubu
 
 | One server tick | Entities | Time | Allocated per tick |
 |---|---:|---:|---:|
-| One world | 10,000 | 133 μs | 0 B |
-| One world | 100,000 | 1.52 ms | 0 B |
-| Four worlds, one per thread | 4 × 25,000 | 728 μs | 0 B |
-| [Battle server](https://ecs.xgamedev.net/en/docs/example), most features | 100,000 | 4.04 ms | 0 B |
+| One world | 10,000 | 133 μs | 0 B |
+| One world | 100,000 | 1.52 ms | 0 B |
+| Four worlds, one per thread | 4 × 25,000 | 728 μs | 0 B |
+| [Battle server](https://ecs.xgamedev.net/en/docs/example), most features | 100,000 | 4.04 ms | 0 B |
 
 A `[ForEach]` method adding `Velocity` to `Position` costs 0.21 ns per entity (one archetype, a vector loop);
 the same addition written as a plain loop over two arrays costs 1.11 ns.
@@ -195,28 +195,28 @@ The full server tick over 100,000 entities, with what each library allocates per
 
 | What is measured | EasyEcs | Next fastest | Its time vs EasyEcs |
 |---|---:|---|---:|
-| [Add a component to 100,000 entities by query, then remove it](https://ecs.xgamedev.net/en/docs/comparison#bulk) | 26.9 μs | Arch 1.19 ms | **44×** |
-| [Save 10,000 entities and load them back](https://ecs.xgamedev.net/en/docs/comparison#saves) | 154 μs | DefaultEcs 4.42 ms, 4.37 MB allocated | **29×** |
-| [Move 100,000 entities: two components, per entity](https://ecs.xgamedev.net/en/docs/comparison#operations) | 66.5 μs | Friflo.Engine.ECS 255 μs | **3.8×** |
-| [Iterate with a filter: the players among 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#operations) | 5.77 μs | Friflo.Engine.ECS 19.2 μs | **3.3×** |
-| [Scan 100,000 entities for the 10 written, without a change filter](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 12.5 μs | Friflo.Engine.ECS 40.2 μs | **3.2×** |
-| [Iterate one component over 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#operations) | 19.7 μs | Friflo.Engine.ECS 61.3 μs | **3.1×** |
-| [Spawn 10,000 entities beside 100,000, then destroy them](https://ecs.xgamedev.net/en/docs/comparison#bulk) | 153 μs | Arch 392 μs | **2.57×** |
-| [Query 100,000 players by value: a rating range, zone sums](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 127 μs | Friflo.Engine.ECS 296 μs | **2.33×** |
-| [Create 1,000 parent-child squads, destroy them in cascade](https://ecs.xgamedev.net/en/docs/comparison#hierarchy) | 482 μs | Friflo.Engine.ECS 1.09 ms | **2.26×** |
-| [Add a status component to 5% of 100,000 entities, then remove it](https://ecs.xgamedev.net/en/docs/comparison#operations) | 554 μs | Friflo.Engine.ECS 1.04 ms | **1.88×** |
-| [Spawn 5,000 entities from a prefab, then destroy them](https://ecs.xgamedev.net/en/docs/comparison#operations) | 160 μs | Friflo.Engine.ECS 299 μs | **1.87×** |
-| [Find the 10 of 100,000 entities written this tick](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 542 ns | Arch 1.00 μs | **1.85×** |
-| [Count 100 inventories through an index (1 item traded)](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 456 ns | DefaultEcs 808 ns | **1.77×** |
-| [Put 10,000 of 100,000 entities to sleep, wake the last ones](https://ecs.xgamedev.net/en/docs/comparison#disabling) | 449 μs | DefaultEcs 720 μs | **1.60×** |
-| [Count 100 inventories through an index (100 items traded)](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 5.07 μs | Friflo.Engine.ECS 8.03 μs | **1.58×** |
-| [Create 100,000 three-component entities one by one in a fresh world, room reserved first](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 3.42 ms | Arch 5.11 ms, 4.62 MB allocated | **1.49×** |
-| [Find the 1,000 of 100,000 entities written this tick](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 38.1 μs | Friflo.Engine.ECS 56.4 μs | **1.48×** |
-| [Scan 100,000 entities for the 1,000 written, without a change filter](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 38.3 μs | Friflo.Engine.ECS 56.4 μs | **1.47×** |
-| [Create 100,000 three-component entities in a fresh world in one call (the others' fastest way)](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 3.47 ms | Arch 5.11 ms, 4.62 MB allocated | **1.47×** |
-| [The full server tick: nine systems over 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#the-same-server-tick) | 1.48 ms | Friflo.Engine.ECS 1.90 ms | **1.29×** |
-| [Iterate three components over 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#operations) | 54.0 μs | Friflo.Engine.ECS 69.1 μs | **1.28×** |
-| [Move 100,000 entities with SIMD over spans](https://ecs.xgamedev.net/en/docs/comparison#operations) | 67.0 μs | Friflo.Engine.ECS 85.2 μs | **1.27×** |
+| [Add a component to 100,000 entities by query, then remove it](https://ecs.xgamedev.net/en/docs/comparison#bulk) | 26.9 μs | Arch 1.19 ms | **44×** |
+| [Save 10,000 entities and load them back](https://ecs.xgamedev.net/en/docs/comparison#saves) | 154 μs | DefaultEcs 4.42 ms, 4.37 MB allocated | **29×** |
+| [Move 100,000 entities: two components, per entity](https://ecs.xgamedev.net/en/docs/comparison#operations) | 66.5 μs | Friflo.Engine.ECS 255 μs | **3.8×** |
+| [Iterate with a filter: the players among 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#operations) | 5.77 μs | Friflo.Engine.ECS 19.2 μs | **3.3×** |
+| [Scan 100,000 entities for the 10 written, without a change filter](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 12.5 μs | Friflo.Engine.ECS 40.2 μs | **3.2×** |
+| [Iterate one component over 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#operations) | 19.7 μs | Friflo.Engine.ECS 61.3 μs | **3.1×** |
+| [Spawn 10,000 entities beside 100,000, then destroy them](https://ecs.xgamedev.net/en/docs/comparison#bulk) | 153 μs | Arch 392 μs | **2.57×** |
+| [Query 100,000 players by value: a rating range, zone sums](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 127 μs | Friflo.Engine.ECS 296 μs | **2.33×** |
+| [Create 1,000 parent-child squads, destroy them in cascade](https://ecs.xgamedev.net/en/docs/comparison#hierarchy) | 482 μs | Friflo.Engine.ECS 1.09 ms | **2.26×** |
+| [Add a status component to 5% of 100,000 entities, then remove it](https://ecs.xgamedev.net/en/docs/comparison#operations) | 554 μs | Friflo.Engine.ECS 1.04 ms | **1.88×** |
+| [Spawn 5,000 entities from a prefab, then destroy them](https://ecs.xgamedev.net/en/docs/comparison#operations) | 160 μs | Friflo.Engine.ECS 299 μs | **1.87×** |
+| [Find the 10 of 100,000 entities written this tick](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 542 ns | Arch 1.00 μs | **1.85×** |
+| [Count 100 inventories through an index (1 item traded)](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 456 ns | DefaultEcs 808 ns | **1.77×** |
+| [Put 10,000 of 100,000 entities to sleep, wake the last ones](https://ecs.xgamedev.net/en/docs/comparison#disabling) | 449 μs | DefaultEcs 720 μs | **1.60×** |
+| [Count 100 inventories through an index (100 items traded)](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 5.07 μs | Friflo.Engine.ECS 8.03 μs | **1.58×** |
+| [Create 100,000 three-component entities one by one in a fresh world, room reserved first](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 3.42 ms | Arch 5.11 ms, 4.62 MB allocated | **1.49×** |
+| [Find the 1,000 of 100,000 entities written this tick](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 38.1 μs | Friflo.Engine.ECS 56.4 μs | **1.48×** |
+| [Scan 100,000 entities for the 1,000 written, without a change filter](https://ecs.xgamedev.net/en/docs/comparison#change-tracking) | 38.3 μs | Friflo.Engine.ECS 56.4 μs | **1.47×** |
+| [Create 100,000 three-component entities in a fresh world in one call (the others' fastest way)](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 3.47 ms | Arch 5.11 ms, 4.62 MB allocated | **1.47×** |
+| [The full server tick: nine systems over 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#the-same-server-tick) | 1.48 ms | Friflo.Engine.ECS 1.90 ms | **1.29×** |
+| [Iterate three components over 100,000 entities](https://ecs.xgamedev.net/en/docs/comparison#operations) | 54.0 μs | Friflo.Engine.ECS 69.1 μs | **1.28×** |
+| [Move 100,000 entities with SIMD over spans](https://ecs.xgamedev.net/en/docs/comparison#operations) | 67.0 μs | Friflo.Engine.ECS 85.2 μs | **1.27×** |
 
 <details>
 <summary><b>The 9 close results and the 6 where another library is faster</b></summary>
@@ -225,26 +225,26 @@ The full server tick over 100,000 entities, with what each library allocates per
 
 | What is measured | EasyEcs | Next fastest | Its time vs EasyEcs |
 |---|---:|---|---:|
-| [The full server tick: nine systems over 10,000 entities](https://ecs.xgamedev.net/en/docs/comparison#the-same-server-tick) | 135 μs | Friflo.Engine.ECS 168 μs | 1.24× |
-| [Four independent systems over 100,000 entities, in parallel](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 337 μs | DefaultEcs 415 μs | 1.23× |
-| [Rewire 100 of 10,000 friend lists, walk 100 follower sets](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 22.5 μs | Friflo.Engine.ECS 27.4 μs | 1.22× |
-| [Create 5,000 entities one by one, then destroy them](https://ecs.xgamedev.net/en/docs/comparison#operations) | 185 μs | Friflo.Engine.ECS 223 μs | 1.21× |
-| [Iterate with the entity handle of each row](https://ecs.xgamedev.net/en/docs/comparison#operations) | 51.1 μs | Friflo.Engine.ECS 58.2 μs | 1.14× |
-| [Put 100 of 100,000 entities to sleep, wake the last ones](https://ecs.xgamedev.net/en/docs/comparison#disabling) | 45.0 μs | Friflo.Engine.ECS 48.1 μs | 1.07× (within error) |
-| [Add and remove a tag in the passes that find them (1,000 of 100,000)](https://ecs.xgamedev.net/en/docs/comparison#structural-changes) | 172 μs | Friflo.Engine.ECS 183 μs | 1.07× (within error) |
-| [Four independent systems over 100,000 entities, one after another](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 430 μs | DefaultEcs 450 μs | 1.05× (within error) |
-| [Iterate two components and a singleton](https://ecs.xgamedev.net/en/docs/comparison#operations) | 223 μs | Friflo.Engine.ECS 230 μs | 1.03× (within error) |
+| [The full server tick: nine systems over 10,000 entities](https://ecs.xgamedev.net/en/docs/comparison#the-same-server-tick) | 135 μs | Friflo.Engine.ECS 168 μs | 1.24× |
+| [Four independent systems over 100,000 entities, in parallel](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 337 μs | DefaultEcs 415 μs | 1.23× |
+| [Rewire 100 of 10,000 friend lists, walk 100 follower sets](https://ecs.xgamedev.net/en/docs/comparison#indexes-and-relations) | 22.5 μs | Friflo.Engine.ECS 27.4 μs | 1.22× |
+| [Create 5,000 entities one by one, then destroy them](https://ecs.xgamedev.net/en/docs/comparison#operations) | 185 μs | Friflo.Engine.ECS 223 μs | 1.21× |
+| [Iterate with the entity handle of each row](https://ecs.xgamedev.net/en/docs/comparison#operations) | 51.1 μs | Friflo.Engine.ECS 58.2 μs | 1.14× |
+| [Put 100 of 100,000 entities to sleep, wake the last ones](https://ecs.xgamedev.net/en/docs/comparison#disabling) | 45.0 μs | Friflo.Engine.ECS 48.1 μs | 1.07× (within error) |
+| [Add and remove a tag in the passes that find them (1,000 of 100,000)](https://ecs.xgamedev.net/en/docs/comparison#structural-changes) | 172 μs | Friflo.Engine.ECS 183 μs | 1.07× (within error) |
+| [Four independent systems over 100,000 entities, one after another](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 430 μs | DefaultEcs 450 μs | 1.05× (within error) |
+| [Iterate two components and a singleton](https://ecs.xgamedev.net/en/docs/comparison#operations) | 223 μs | Friflo.Engine.ECS 230 μs | 1.03× (within error) |
 
 **Where another library is faster**, with the reason where the benchmark source gives one:
 
 | What is measured | EasyEcs | Faster library | Its time vs EasyEcs | Why |
 |---|---:|---|---:|---|
-| [Add and remove a tag in the passes that find them (10 of 100,000)](https://ecs.xgamedev.net/en/docs/comparison#structural-changes) | 78.0 μs | Friflo.Engine.ECS 74.9 μs | 0.96× (within error) | Friflo records the changes into its command buffer, so both of its passes are plain span loops. The two `[ForEach]` passes of EasyEcs are vector loops that mark the rows and apply the tag in bulk when each ends. With 10 changes in 100,000 rows, most of the time is the passes themselves. |
-| [Find the 1,000 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 79.1 μs | Friflo.Engine.ECS 69.0 μs | 0.87× | — |
-| [Steer 100,000 agents on all cores (parallel query)](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 895 μs | Arch 768 μs | 0.86× (within error) | Arch's and Friflo's runners keep worker threads of their own, which stay ready when passes run back to back, as BenchmarkDotNet runs them. EasyEcs' helper threads spin for 100 µs, then park, and are woken only while measured runs show they pay (D22). |
-| [Create 100,000 three-component entities one by one in a fresh world, nothing reserved](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 6.64 ms | Arch 5.16 ms | 0.78× | A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and EasyEcs is the fastest of the four. |
-| [Find the 10 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 922 ns | Friflo.Engine.ECS 699 ns | 0.76× | Friflo's `OnComponentRemoved` event pushes each id into a list you keep as the removal happens, a cost per removal; `[Removed<T>]` finds the removals through per-block summaries, a fixed cost per pass that 10 removals do not cover. From 1,000 removals on, EasyEcs leads, with no subscription to write. |
-| [Iterate in batches, reading entity ids only where needed](https://ecs.xgamedev.net/en/docs/comparison#operations) | 55.0 μs | Friflo.Engine.ECS 37.4 μs | 0.68× (within error) | The same loop over the same rows: Friflo's is written inline in the benchmark, EasyEcs' is generated from a batch `[ForEach]` method and runs as a system group. |
+| [Add and remove a tag in the passes that find them (10 of 100,000)](https://ecs.xgamedev.net/en/docs/comparison#structural-changes) | 78.0 μs | Friflo.Engine.ECS 74.9 μs | 0.96× (within error) | Friflo records the changes into its command buffer, so both of its passes are plain span loops. The two `[ForEach]` passes of EasyEcs are vector loops that mark the rows and apply the tag in bulk when each ends. With 10 changes in 100,000 rows, most of the time is the passes themselves. |
+| [Find the 1,000 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 79.1 μs | Friflo.Engine.ECS 69.0 μs | 0.87× | — |
+| [Steer 100,000 agents on all cores (parallel query)](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 895 μs | Arch 768 μs | 0.86× (within error) | Arch's and Friflo's runners keep worker threads of their own, which stay ready when passes run back to back, as BenchmarkDotNet runs them. EasyEcs' helper threads spin for 100 µs, then park, and are woken only while measured runs show they pay (D22). |
+| [Create 100,000 three-component entities one by one in a fresh world, nothing reserved](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 6.64 ms | Arch 5.16 ms | 0.78× | A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and EasyEcs is the fastest of the four. |
+| [Find the 10 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 922 ns | Friflo.Engine.ECS 699 ns | 0.76× | Friflo's `OnComponentRemoved` event pushes each id into a list you keep as the removal happens, a cost per removal; `[Removed<T>]` finds the removals through per-block summaries, a fixed cost per pass that 10 removals do not cover. From 1,000 removals on, EasyEcs leads, with no subscription to write. |
+| [Iterate in batches, reading entity ids only where needed](https://ecs.xgamedev.net/en/docs/comparison#operations) | 55.0 μs | Friflo.Engine.ECS 37.4 μs | 0.68× (within error) | The same loop over the same rows: Friflo's is written inline in the benchmark, EasyEcs' is generated from a batch `[ForEach]` method and runs as a system group. |
 
 </details>
 <!-- /bench:comparison-tables -->
