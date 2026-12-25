@@ -141,7 +141,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
 | A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. A float sum needs `FloatMode.Fast` |
-| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast`. A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
+| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast`. A maximum is `t.Max = Math.Max(t.Max, x)`, or `if (x > t.Max) t.Max = x` for integers. A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
 | `Entity` | Yes, for the changes and records below |
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
