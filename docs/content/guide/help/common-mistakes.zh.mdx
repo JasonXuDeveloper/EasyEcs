@@ -987,7 +987,7 @@ public static class Census
 ### 让 `Emitted<T>` 一直满着 [#emitted-not-cleared]
 
 ```csharp doccheck=expect-EECS092
-public record struct Hit(EntityId Target, int Amount);   // 一条记录，不是组件
+record struct Hit(EntityId Target, int Amount);   // 一条记录，不是组件
 public record struct Attack(int Power) : IComponent;
 public record struct Aim(EntityId Target) : IComponent;
 
@@ -1014,6 +1014,8 @@ public ref struct ApplyHitsSystem
 全部再应用一遍，列表每次更新还会多出一遍的记录。用 `[Drain]` 方法：每条记录依次应用一次，列表由生成器随后清空（手写遍历加 `Clear()` 时，[EECS109](/zh/docs/guide/help/analyzer#eecs109) 会建议它）：
 
 ```csharp
+record struct Hit(EntityId Target, int Amount);   // 一条记录，不是组件
+
 [EcsSystem]
 public ref struct ApplyHitsSystem
 {

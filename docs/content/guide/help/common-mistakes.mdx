@@ -1042,7 +1042,7 @@ Caught by [EECS061](/en/docs/guide/help/analyzer#eecs061), with a code fix to `F
 ### Leaving `Emitted<T>` full [#emitted-not-cleared]
 
 ```csharp doccheck=expect-EECS092
-public record struct Hit(EntityId Target, int Amount);   // a record, not a component
+record struct Hit(EntityId Target, int Amount);   // a record, not a component
 public record struct Attack(int Power) : IComponent;
 public record struct Aim(EntityId Target) : IComponent;
 
@@ -1071,6 +1071,8 @@ pass's records per update. A `[Drain]` method applies each record in order and t
 afterwards ([EECS109](/en/docs/guide/help/analyzer#eecs109) suggests it for a walk and `Clear()` written by hand):
 
 ```csharp
+record struct Hit(EntityId Target, int Amount);   // a record, not a component
+
 [EcsSystem]
 public ref struct ApplyHitsSystem
 {
