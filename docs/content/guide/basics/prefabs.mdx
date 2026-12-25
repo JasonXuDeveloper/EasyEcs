@@ -424,7 +424,8 @@ and member, so the first writes of those instances take a list instead of alloca
 `DynamicBuffer<T>.MaxPooledLength` elements, so set that first to the length the buffers reach: reserving long lists
 for a buffer that stays short costs memory for nothing. Two prefabs of one world with the same buffer type share a
 reserve, filled to the larger count. Each world's reserve is its own: a second world that reserves gets its lists beside
-the first's, until it is disposed. For a buffer no prefab holds, use
+the first's, until it is disposed. A [snapshot](/en/docs/guide/saves/snapshots) holds the lists it captured, and the
+rows written after the capture take copies: a world that keeps one calls `ReserveBuffers` again after the capture. For a buffer no prefab holds, use
 [`DynamicBuffer<T>.FillPool`](/en/docs/guide/data/dynamic-buffers#pool).
 
 ```csharp
