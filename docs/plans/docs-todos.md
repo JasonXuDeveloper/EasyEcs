@@ -4849,3 +4849,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       and not slower in every round; the method as a user writes it is a vector loop, at half the time.
 - [ ] **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
       world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.
+- [ ] **EECS086's message and page:** both say the method runs "without a vector loop" and that a positional record's
+      members cannot be folded; a singleton's totals added by hand vectorize with `SimdMode.Require`, positional
+      records included (`KernelTests.SurveyPositional`). Check what `Auto` does, then correct the message
+      (`EasyEcsAnalyzer.Parameters.cs`) and `guide/help/analyzer` (+ zh).
