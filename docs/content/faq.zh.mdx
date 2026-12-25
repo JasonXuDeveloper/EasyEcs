@@ -162,7 +162,7 @@ world.Load(output.WrittenSpan);  // 组件里存的 EntityId 仍然指向同样�
 （`AddSystem<Regen<Health>>()`、`[UpdateAfter<Regen<Health>>]`）；只有运行时用反射造出的封闭类型没有代码，`AddSystem` 会抛出写明该类型的异常
 （[D20](/zh/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names)）。
 
-要设置指令集。Native AOT 默认按基线 CPU 编译（不带 AVX），生成的向量循环只跑 128 位宽。知道自己跑在什么 CPU 上的服务器应当写明：
+要设置指令集。Native AOT 默认按基线 CPU 编译（不带 AVX），生成的向量循环只跑 128 位宽（每个向量不做任何类初始化检查，这个基线的代价只是宽度）。知道自己跑在什么 CPU 上的服务器应当写明：
 
 ```xml
 <PublishAot>true</PublishAot>
