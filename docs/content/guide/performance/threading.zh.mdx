@@ -918,7 +918,7 @@ unit 0 at (7.06, 7.06) with 60 hp
 - 在系统访问的数据互不相交的地方打开 `ParallelSystems`，用
   [`DescribeSchedule`](/zh/docs/guide/production/diagnostics#schedule) 查看哪些系统共享阶段，
   [体素服务器](/zh/docs/samples/voxel-server)的 `--schedule` 就这样看。
-- 结构变更放在所属线程上单独的系统里：并行方法只翻标记位或发出记录，由后面的系统处理。
+- 结构变更放在所有者线程上单独的系统里：并行方法只翻标记位或发出记录，由后面的系统处理。
 - 并行遍历和同样的并行遍历比较，不要和串行循环比：浮点总和在任何线程数下都相同，但和串行结果不是逐位一致的。
 
 ## 和其他 ECS 库的对比 [#compared-with-other-ecs-libraries]
