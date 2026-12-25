@@ -29,7 +29,7 @@ EasyEcs 和 .NET 上最常用的三个 ECS 库做了对比：[Friflo.Engine.ECS]
 ## 逐项对比 [#feature-by-feature]
 
 每一行是一项对比：测的是什么（链接到下文对应的小节）、EasyEcs 的耗时，以及最快的其他库的耗时是 EasyEcs 的几倍，2× 就是
-那个库要花两倍时间。某行里没有出现的库，要么核心包里没有这项功能，要么不在这项对比里：单项操作只和 Friflo 比，它在完整 tick 上最接近。各行按数据排序，领先最多的在前；标着“误差内”的比值，两者
+那个库要花两倍时间。某行里没有出现的库，要么核心包里没有这项功能，要么不在这项对比里（个别单项操作在某个库里没有对应写法）。各行按数据排序，领先最多的在前；标着“误差内”的比值，两者
 之差小于两行测量误差之和。
 
 ### 明显领先 [#clear-leads]
@@ -143,8 +143,8 @@ public ref struct DeathSystem
 </Tab>
 </Tabs>
 
-这个 tick 上 EasyEcs 和 Friflo 很接近（100,000 个实体时 Friflo 的耗时是 EasyEcs 的 <BenchValue k="peers.friflo.ratio" />，
-10,000 个时是 <BenchValue k="peers.friflo10k.ratio" />；不同轮次之间互有领先），两者每个 tick 都不分配。Arch 和 DefaultEcs 的耗时分别是
+这个 tick 上，100,000 个实体时 Friflo 的耗时是 EasyEcs 的 <BenchValue k="peers.friflo.ratio" />，10,000 个时是
+<BenchValue k="peers.friflo10k.ratio" />，是三个库里最接近的，两者每个 tick 都不分配。Arch 和 DefaultEcs 的耗时分别是
 <BenchValue k="peers.arch.ratio" /> 和 <BenchValue k="peers.defaultecs.ratio" />；每个 tick Arch 分配
 <BenchValue k="peers.arch.alloc" />，DefaultEcs 分配 <BenchValue k="peers.defaultecs.alloc" />。EasyEcs 在添加、移除、销毁的系统里占优
 （存在位，不搬原型），在把实体传给 job 的系统里也占优。
