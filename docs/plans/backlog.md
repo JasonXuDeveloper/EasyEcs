@@ -2169,7 +2169,7 @@ numbers are written once about the final code).
            size, several 8-byte ones at 512 bits only. The row loop's `Add` stays: its cost is the mispredicted branch,
            not `Count` in memory. A row emitted from a vector loop takes about half the time. `EmitSerial` against 918ababc: docs-todos.md has the launches; it differs only under
            dynamic PGO, by less than launches of one binary differ.
-         - [ ] **VoxelServer's two zones** (measured 2026-12-24 by phase, 100 ticks from tick 900, 60-90 iterations a
+         - [x] **VoxelServer's two zones** (measured 2026-12-24 by phase, 100 ticks from tick 900, 60-90 iterations a
            process, scratchpad `vz/`): one zone is not slower than the sample before the zones (50 players 10.6-13.7 against
            10.0-12.0 ms over six pairs, one reversed; 500 players 21.6-24.3 against 23.9-25.6): TickBenchmark's 22-29 ms at 50
            players is most likely a process not yet at its last tier (not tested on its own). Two zones against one at 2,000 players 71-86 against
@@ -2180,13 +2180,14 @@ numbers are written once about the final code).
            unpacked in two passes, 5.3 to 2.0 ms, the exchange 9.0 to 5.7, two zones 65-68 to 61-63 ms over four pairs, the
            same crossings, packets and ghosts. The 5 ms left are about the exchange itself. TickBenchmark now warms up 100 iterations (120 recorded in two processes a
            case: 50 players 24 to 9-11 ms, settled after 80-100; 500 players 43 to 22, after 30), so L45's voxel row at 50
-           players was measured before it settled and is measured again. Left: that A/B against 117897c4;
-         - [ ] **the rows merged as slower exceptions** (L45, L47, L54; D149 and D170 say so in public): against the commit
+           players was measured before it settled; settled, it is level with 117897c4 (9.1-9.7 against 8.4-11.6 ms);
+         - [x] **the rows merged as slower exceptions** (L45, L47, L54): none is slower on today's code (2026-12-25). Seven
+           alternating launches against the code before each: Guard 10,000 rows 0.85-0.95x at 512 bits and 0.80-0.98x at 256
+           (1 % passing: 0.95 / 0.98), Countdown 1.01x with the ranges overlapping (13.6-15.5 against 13.3-15.6 us); L45's
+           access rows were fixed in the code and the voxel row was a process not yet settled (below). They were: against the commit
            before mimalloc, access 1.02-1.28x, a single entity with a filter 1.05-1.17x, change-tracking ticks 1.08-1.13x and
            the voxel server at 50 players 1.20-1.27x (level with TieredPGO off); TimerWheel's Countdown 1.06-1.15x; one lane
-           written over 10,000 rows of which 1 % pass 1.06x (1.12x at 256 bits). Measure each again on today's code first,
-           then its cause as far as this VM shows it (Tier1 listings, tiering events, launches with addresses); what then
-           needs hardware counters stays in `owner-m4.md` 5 with the evidence;
+           written over 10,000 rows of which 1 % pass 1.06x (1.12x at 256 bits).
          - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
            caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
            and throws at the row that would. Bounds that differ per row still keep such a method scalar;
