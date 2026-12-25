@@ -253,7 +253,7 @@ major or minor version that needs code changes? The
   `SimdMode.Require`, so does one that only reads and changes rows under several conditions or by a value of the row.
   See the [decision](/en/docs/decisions#d183-several-changes).
 - A `[ForEach]` method that destroys its entity and also counts it (`ref Reduce<T>`) or emits a record runs as a vector
-  loop. See the [decision](/en/docs/decisions#d184-destroys-that-count).
+  loop. See the [decision](/en/docs/decisions#d186-destroys-that-count).
 - Fixed: a vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and
   gives the method's result over cleanup components and in queries that name a link component.
 - EECS055 reports a loop over a span whose `var` takes its type from a generated member: the generator writes no vector

@@ -160,7 +160,7 @@ those alone.
 A method can destroy its entity and count it (`score.Value.Killed++; unit.Destroy();`) or emit a record of it. When
 destroying one row could take another row of the same pass with it, such as a child of the destroyed unit, that pass runs
 the method one row at a time, so the count is the method's
-([D184](/en/docs/decisions#d184-destroys-that-count)). Children the pass does not visit, such as the weapons of the units
+([D186](/en/docs/decisions#d186-destroys-that-count)). Children the pass does not visit, such as the weapons of the units
 it destroys, do not matter.
 
 **Records.** A method that emits (`hits.Add(new Hit(aim.Target, attack.Power))`) stays vectorized when its
