@@ -104,8 +104,8 @@ const matchups: Matchup[] = [
     },
     anchor: 'cold-create',
     why: {
-      en: 'A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and EasyEcs is the fastest of the four.',
-      zh: '新的 EasyEcs 世界按倍数扩容表和实体存储，每一步复制一遍（D28）。用 `Reserve<T1..Tn>(count)` 预留表，或用 `CreateEntities` 创建实体，EasyEcs 就是四个库里最快的。',
+      en: 'A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and nothing is copied while the world fills.',
+      zh: '新的 EasyEcs 世界按倍数扩容表和实体存储，每一步复制一遍（D28）。用 `Reserve<T1..Tn>(count)` 预留表，或用 `CreateEntities` 创建实体，填充过程中就不再复制。',
     },
   },
   {
@@ -167,7 +167,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Toggle'],
-    rivals: ['Friflo_Toggle'],
+    rivals: ['Friflo_Toggle', 'Arch_Toggle', 'DefaultEcs_Toggle'],
     label: {
       en: 'Add a status component to 5% of 100,000 entities, then remove it',
       zh: '给 10 万实体中的 5% 加上状态组件，再移除',
@@ -203,7 +203,11 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Instantiate'],
-    rivals: ['Friflo_Instantiate'],
+    rivals: [
+      'Friflo_Instantiate',
+      'Arch_Instantiate',
+      'DefaultEcs_Instantiate',
+    ],
     label: {
       en: 'Spawn 5,000 entities from a prefab, then destroy them',
       zh: '用预制体生成 5,000 个实体，再销毁',
@@ -214,7 +218,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Iterate1'],
-    rivals: ['Friflo_Iterate1'],
+    rivals: ['Friflo_Iterate1', 'Arch_Iterate1', 'DefaultEcs_Iterate1'],
     label: {
       en: 'Iterate one component over 100,000 entities',
       zh: '遍历 10 万实体的一个组件',
@@ -245,7 +249,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_With'],
-    rivals: ['Friflo_With'],
+    rivals: ['Friflo_With', 'Arch_With', 'DefaultEcs_With'],
     label: {
       en: 'Iterate with a filter: the players among 100,000 entities',
       zh: '带过滤遍历：10 万实体中的玩家',
@@ -256,7 +260,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Entity'],
-    rivals: ['Friflo_Entity'],
+    rivals: ['Friflo_Entity', 'Arch_Entity', 'DefaultEcs_Entity'],
     label: {
       en: 'Iterate with the entity handle of each row',
       zh: '遍历时拿到每一行的实体句柄',
@@ -267,7 +271,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Iterate2Simd'],
-    rivals: ['Friflo_Iterate2Simd'],
+    rivals: ['Friflo_Iterate2Simd', 'Arch_Iterate2Simd'],
     label: {
       en: 'Move 100,000 entities with SIMD over spans',
       zh: '用 SIMD 按 span 移动 10 万个实体',
@@ -278,7 +282,11 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_CreateDestroy'],
-    rivals: ['Friflo_CreateDestroy'],
+    rivals: [
+      'Friflo_CreateDestroy',
+      'Arch_CreateDestroy',
+      'DefaultEcs_CreateDestroy',
+    ],
     label: {
       en: 'Create 5,000 entities one by one, then destroy them',
       zh: '逐个创建 5,000 个实体，再销毁',
@@ -379,14 +387,14 @@ const matchups: Matchup[] = [
     short: { en: 'a few removals', zh: '少量移除检测' },
     anchor: 'removal-detection',
     why: {
-      en: "Friflo's `OnComponentRemoved` event pushes each id into a list you keep as the removal happens, a cost per removal; `[Removed<T>]` finds the removals through per-block summaries, a fixed cost per pass that 10 removals do not cover. From 1,000 removals on, EasyEcs leads, with no subscription to write.",
-      zh: 'Friflo 的 `OnComponentRemoved` 事件在移除发生时把 id 推进你维护的列表，每次移除都要付一次；`[Removed<T>]` 通过按块的摘要找出移除，每次遍历是一笔固定开销，10 次移除摊不薄。到 1,000 次时 EasyEcs 领先，而且不用写订阅代码。',
+      en: "Friflo's `OnComponentRemoved` event pushes each id into a list you keep as the removal happens, a cost per removal; `[Removed<T>]` finds the removals through per-block summaries, a fixed cost per pass that 10 removals do not cover. `[Removed<T>]` needs no subscription.",
+      zh: 'Friflo 的 `OnComponentRemoved` 事件在移除发生时把 id 推进你维护的列表，每次移除都要付一次；`[Removed<T>]` 通过按块的摘要找出移除，每次遍历是一笔固定开销，10 次移除摊不薄。`[Removed<T>]` 也不用写订阅代码。',
     },
   },
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Singleton'],
-    rivals: ['Friflo_Singleton'],
+    rivals: ['Friflo_Singleton', 'Arch_Singleton', 'DefaultEcs_Singleton'],
     label: {
       en: 'Iterate two components and a singleton',
       zh: '遍历两个组件加一个单例',
@@ -397,7 +405,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Iterate2'],
-    rivals: ['Friflo_Iterate2'],
+    rivals: ['Friflo_Iterate2', 'Arch_Iterate2', 'DefaultEcs_Iterate2'],
     label: {
       en: 'Move 100,000 entities: two components, per entity',
       zh: '移动 10 万个实体：两个组件，逐个实体',
@@ -420,7 +428,7 @@ const matchups: Matchup[] = [
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_Iterate3'],
-    rivals: ['Friflo_Iterate3'],
+    rivals: ['Friflo_Iterate3', 'Arch_Iterate3', 'DefaultEcs_Iterate3'],
     label: {
       en: 'Iterate three components over 100,000 entities',
       zh: '遍历 10 万实体的三个组件',
@@ -428,14 +436,14 @@ const matchups: Matchup[] = [
     short: { en: 'three-component iteration', zh: '三组件遍历' },
     anchor: 'operations',
     why: {
-      en: 'The same span loop over the same dense columns in both libraries: the loop is bound by memory, not by the library.',
-      zh: '两个库在同样紧凑的列上跑同一个 span 循环：瓶颈在内存，不在库。',
+      en: 'The other archetype libraries walk the same dense columns with a plain loop: it is bound by memory, not by the library.',
+      zh: 'Friflo 和 Arch 在同样紧凑的列上跑普通循环：瓶颈在内存，不在库。',
     },
   },
   {
     bench: 'OperationBenchmark',
     ours: ['EasyEcs_EntityBatch'],
-    rivals: ['Friflo_EntityBatch'],
+    rivals: ['Friflo_EntityBatch', 'Arch_EntityBatch'],
     label: {
       en: 'Iterate in batches, reading entity ids only where needed',
       zh: '按批遍历，只在需要时读取实体 id',
@@ -443,8 +451,8 @@ const matchups: Matchup[] = [
     short: { en: 'batched entity iteration', zh: '按批带实体遍历' },
     anchor: 'operations',
     why: {
-      en: "The same loop over the same rows: Friflo's is written inline in the benchmark, EasyEcs' is generated from a batch `[ForEach]` method and runs as a system group.",
-      zh: '同样的行上跑同样的循环：Friflo 的循环直接写在基准里，EasyEcs 的由批量 `[ForEach]` 方法生成，作为系统组运行。',
+      en: "The same loop over the same rows: the other libraries' is written inline in the benchmark, EasyEcs' is generated from a batch `[ForEach]` method and runs as a system group.",
+      zh: '同样的行上跑同样的循环：其他库的循环直接写在基准里，EasyEcs 的由批量 `[ForEach]` 方法生成，作为系统组运行。',
     },
   },
   {

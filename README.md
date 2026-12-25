@@ -241,9 +241,9 @@ The full server tick over 100,000 entities, with what each library allocates per
 | [Add and remove a tag in the passes that find them (10 of 100,000)](https://ecs.xgamedev.net/en/docs/comparison#structural-changes) | 78.0 μs | Friflo.Engine.ECS 74.9 μs | 0.96× (within error) | Friflo records the changes into its command buffer, so both of its passes are plain span loops. The two `[ForEach]` passes of EasyEcs are vector loops that mark the rows and apply the tag in bulk when each ends. With 10 changes in 100,000 rows, most of the time is the passes themselves. |
 | [Find the 1,000 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 79.1 μs | Friflo.Engine.ECS 69.0 μs | 0.87× | — |
 | [Steer 100,000 agents on all cores (parallel query)](https://ecs.xgamedev.net/en/docs/comparison#parallel) | 895 μs | Arch 768 μs | 0.86× (within error) | Arch's and Friflo's runners keep worker threads of their own, which stay ready when passes run back to back, as BenchmarkDotNet runs them. EasyEcs' helper threads spin for 100 µs, then park, and are woken only while measured runs show they pay (D22). |
-| [Create 100,000 three-component entities one by one in a fresh world, nothing reserved](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 6.64 ms | Arch 5.16 ms | 0.78× | A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and EasyEcs is the fastest of the four. |
-| [Find the 10 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 922 ns | Friflo.Engine.ECS 699 ns | 0.76× | Friflo's `OnComponentRemoved` event pushes each id into a list you keep as the removal happens, a cost per removal; `[Removed<T>]` finds the removals through per-block summaries, a fixed cost per pass that 10 removals do not cover. From 1,000 removals on, EasyEcs leads, with no subscription to write. |
-| [Iterate in batches, reading entity ids only where needed](https://ecs.xgamedev.net/en/docs/comparison#operations) | 55.0 μs | Friflo.Engine.ECS 37.4 μs | 0.68× (within error) | The same loop over the same rows: Friflo's is written inline in the benchmark, EasyEcs' is generated from a batch `[ForEach]` method and runs as a system group. |
+| [Create 100,000 three-component entities one by one in a fresh world, nothing reserved](https://ecs.xgamedev.net/en/docs/comparison#cold-create) | 6.64 ms | Arch 5.16 ms | 0.78× | A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and nothing is copied while the world fills. |
+| [Find the 10 of 100,000 entities that lost a component](https://ecs.xgamedev.net/en/docs/comparison#removal-detection) | 922 ns | Friflo.Engine.ECS 699 ns | 0.76× | Friflo's `OnComponentRemoved` event pushes each id into a list you keep as the removal happens, a cost per removal; `[Removed<T>]` finds the removals through per-block summaries, a fixed cost per pass that 10 removals do not cover. `[Removed<T>]` needs no subscription. |
+| [Iterate in batches, reading entity ids only where needed](https://ecs.xgamedev.net/en/docs/comparison#operations) | 55.0 μs | Friflo.Engine.ECS 37.4 μs | 0.68× (within error) | The same loop over the same rows: the other libraries' is written inline in the benchmark, EasyEcs' is generated from a batch `[ForEach]` method and runs as a system group. |
 
 </details>
 <!-- /bench:comparison-tables -->
@@ -263,7 +263,7 @@ What each library has built in:
 | Source-generated systems + analyzer | ✅ | ❌ | ❌ | ❌ |
 | 0 B per tick | ✅ | ✅ | ✅ | ❌ |
 | Events | ❌ (state is data) | ✅ | ⚠️ `Arch-Events` build | ✅ |
-| Serialization | ✅ `Save` / `Load` (Nino) | ✅ JSON | ❌ | ✅ text, binary |
+| Serialization | ✅ `Save` / `Load` (Nino) | ✅ JSON | ✅ `Arch.Persistence` | ✅ text, binary |
 | Godot 4 (.NET) | ✅ net10.0+ project | ✅ | ✅ | ✅ |
 | Unity / netstandard | ❌ net10.0+ | ✅ | ✅ | ✅ |
 
