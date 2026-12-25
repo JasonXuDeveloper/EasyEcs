@@ -336,6 +336,43 @@ public class DestroyLoopTests
         Assert.That(world.DestroysAlone<Breath, AnyPass>(false), Is.False);
     }
 
+    /// <summary>
+    /// A generated pass keeps what it found (<c>World.DestroysAlone&lt;TJob&gt;</c>): gear links to its units, which it does
+    /// not visit; then a policy set by hand, then units that are children, each seen by its next pass.
+    /// </summary>
+    [Test]
+    public void APassSeesALinkOfLaterAmongItsRows([Values(false, true)] bool bonds)
+    {
+        using var world = Make(Links.Gear, 200, 3, false, []);
+        using var twin = Make(Links.Gear, 200, 3, false, []);
+        for (int pass = 0; pass < 2; pass++) // the second one reads what the first one kept
+        {
+            DyingPasses.Die(world);
+            DyingPasses.DieRows(twin);
+        }
+
+        foreach (var w in new[] { world, twin })
+        {
+            var parent = w.CreateEntity(new Breath(0));
+            if (bonds)
+            {
+                w.CreateEntity(new Breath(0), new Bond(parent.Id));
+                DyingPasses.DieRows(w); // both worlds alike: the table with Bond is there, without a rule
+                parent = w.CreateEntity(new Breath(0));
+                w.BondIndex.WhenTargetDestroyed(TargetPolicy.Destroy);
+                w.CreateEntity(new Breath(0), new Bond(parent.Id));
+            }
+            else w.CreateEntity(new Breath(0), new ChildOf(parent));
+        }
+
+        DyingPasses.Die(world);
+        DyingPasses.DieRows(twin);
+        Assert.That(twin.Toll.Killed, Is.EqualTo(1), "the linked unit goes with its target, uncounted");
+        Assert.That(world.Toll, Is.EqualTo(twin.Toll));
+        Assert.That(Records(world), Is.EqualTo(Records(twin)));
+        Assert.That(Destroyed(world), Is.EqualTo(Destroyed(twin)));
+    }
+
     [Test]
     public void ARuleNoDestroyAppliedYetCountsWhereThePassHoldsItsComponent()
     {
