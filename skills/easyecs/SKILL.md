@@ -1,11 +1,11 @@
 ---
 name: easyecs
-description: "Write correct, fast EasyEcs code (the .NET 10 ECS on NuGet as EasyEcs) - components and singletons as data, stateless [EcsSystem] ref structs with [ForEach] methods, generated members, filters, change tracking, parallel passes, Reduce/Emit/Scratch/Lookup parameters, vector loops, saves - and avoid what the EECS analyzer reports. Use when writing, reviewing or migrating code that uses EasyEcs. Triggers: a .cs file or project referencing EasyEcs, [EcsSystem], [ForEach], IComponent, World, Entity, an EECS diagnostic, ECS architecture questions for .NET, 用 EasyEcs 写组件、系统、查询."
+description: "Write correct, fast EasyEcs code (the ECS for .NET 10 and later on NuGet as EasyEcs) - components and singletons as data, stateless [EcsSystem] ref structs with [ForEach] methods, generated members, filters, change tracking, parallel passes, Reduce/Emit/Scratch/Lookup parameters, vector loops, pair methods, grid tiles, saves, calls from C, Rust, Go or Node - and avoid what the EECS analyzer reports. Use when writing, reviewing or migrating code that uses EasyEcs. Triggers: a .cs file or project referencing EasyEcs, [EcsSystem], [ForEach], IComponent, World, Entity, an EECS diagnostic, ECS architecture questions for .NET, 用 EasyEcs 写组件、系统、查询."
 ---
 
 # EasyEcs rules for AI assistants
 
-Rules for writing code that uses EasyEcs (NuGet package `EasyEcs`, .NET 10, C# 14). Docs:
+Rules for writing code that uses EasyEcs (NuGet package `EasyEcs`, .NET 10 and later, C# 14). Docs:
 https://ecs.xgamedev.net (full text for models: https://ecs.xgamedev.net/llms-full.txt). Every page is also
 available as Markdown: add `.md` to its URL.
 
@@ -53,6 +53,11 @@ available as Markdown: add `.md` to its URL.
 - An optional component is a `Maybe<T>` parameter (`ReadOnlyMaybe<T>` when the method only reads it, the one an
   indexed component accepts), but not in the hottest loops: there, write two methods with `[With<T>]` and
   `[Without<T>]`.
+
+- Components that several methods use together, with rules on them, are a `[View]` ref struct (`ref`, `ref readonly`
+  or `Mut<T>` fields, one component each) taken as one parameter; let the generator build it (EECS098-EECS101).
+- A kind of entity that is spawned again and again is a `[Prefab]` partial struct whose fields are its components and
+  their defaults (EECS102), spawned with `world.Instantiate(Projectile.Prefab, ...)`.
 
 ## Systems
 
@@ -104,6 +109,18 @@ available as Markdown: add `.md` to its URL.
 - Event and command entities handled once: `[ForEach, Consume]` destroys exactly the rows the pass visited when it
   ends (in bulk when the method changes no structure), not `entity.Destroy()` at the end of the body (EECS084); not
   with `Slices` (EECS085). Its system runs alone, as any system that destroys entities.
+- Work a pass refuses (`LoadEntities`, `SaveEntities`), or a budget per tick: `[ForEach(MaxRows = N)]`, not an
+  `OnUpdate` with `CollectIds` and a loop (EECS119). A run starts from the first match, so what was served must stop
+  matching (`[Consume]`, a removed request component, a tag). Per entity, one thread, no `Slices`, `[Changed<T>]`,
+  `[Removed<T>]`, `Mut<T>`, `Maybe<T>` or views (EECS118).
+- Neighboring methods over the same rows share one walk (pass fusion) when the results are the same: write them as
+  separate methods, not one big one. `[ForEach(FusionMode = FusionMode.Require)]` makes losing the shared walk a build
+  error (EECS094), `FusionMode.Off` keeps a pass apart.
+- A short pass that belongs to one handler is a `static` lambda, `world.ForEach(dt, static (ref Position p, in Velocity
+  v, float dt) => ...)` (`ForEachParallel` for threads): pass values before the lambda, never capture (EECS095), and
+  keep the members it names internal (EECS096).
+- A `[ForEach]` method outside a system is called through its generated entry point `Owner.Method(world)`: import the
+  owner's namespace where you call it (EECS122), and do not declare a method with that signature yourself (EECS021).
 - Order systems with `[UpdateBefore<T>]` / `[UpdateAfter<T>]` inside the same group; no cycles (EECS019, EECS020).
   There is no `Priority`. Groups are `ISystemGroup` structs with `[UpdateInGroup<T>]`; cadence is
   `[UpdateInterval(n, Phase = p)]` on the system (EECS083: n >= 1, 0 <= p < n).
@@ -124,7 +141,9 @@ available as Markdown: add `.md` to its URL.
   hand only for another combination (EECS065 suggests the attributes), with an `Identity` that changes nothing
   (EECS066). Read the result as `world.T` or `in T`
   after the pass, never `Reduce<T>.Value` as the total (it is the chunk's part). One `Reduce<T>` per `T` per pass
-  (EECS057). A singleton that a system resets each update and a `[ForEach]` method then accumulates through `ref`
+  (EECS057). A pass replaces the singleton with its result; for a total that grows
+  across updates mark it `[Accumulate]`. To keep the row with the lowest or highest key, put `[MinBy]` / `[MaxBy]` on
+  the key field. A singleton that a system resets each update and a `[ForEach]` method then accumulates through `ref`
   (`s.Count++`, `s.Max = Math.Max(s.Max, x)`) is that reduction written by hand (EECS086): take `ref Reduce<T>` and
   drop the reset. A total that grows across updates (a score) stays a `ref T`. Set `ChunkSize` when a float total must be the same on every machine. A list or buffer a row fills
   is a `Scratch<T>` parameter (`var list = scratch.Value ??= new(); list.Clear();`), or `stackalloc` for a small
@@ -135,22 +154,44 @@ available as Markdown: add `.md` to its URL.
   write `T` (EECS059): write another component and copy it back later.
   Records a pass produces (hits, events, messages) go through an `Emit<T>` parameter (`hits.Add(new Hit(...))`), joined
   in row order into singleton `Emitted<T>` when the pass ends, never a `List<T>` in a `ref` singleton (EECS089). A
-  later system reads `world.GetSingleton<Emitted<T>>().Items` and clears it; the emitting method never takes `Emitted<T>` and emits
+  later system's `[Drain]` method takes them by `in` and the generator clears the list; to read them as one span, take
+  `world.GetOrAddSingleton<Emitted<T>>().Items` and clear it (`GetSingleton` throws before the first pass emits); the emitting method never takes `Emitted<T>` and emits
   one kind of record through one parameter (EECS070).
   Random numbers in a `[ForEach]` method come from `in EntityRandom random` (`random.Range(entity.Id, stream, min,
   max)`, a pure function of seed, entity, tick and stream), never `Random.Shared`, a `new Random` or a `Random` field
   (EECS071). Each draw for the same entity in a pass has a stream of its own, and a draw in a loop adds the iteration
   to its stream (`stream + (uint)i`, EECS088); every `World.Update()` advances `EntityRandom.Tick`, no code needed.
-  A grid of cells updated from its neighbors is tiles: a component implementing `ITile<TKey>` (static `Width`,
-  `Depth`, optional `Height` / `Faces` / `Halo` / `Neighborhood` / `Boundary`, a `Key`, `Beside(key, face)`, which
-  wraps on a periodic grid) beside a `DynamicBuffer<TCell>`, shaded by a
-  `[ForEach]` method with a `Tile<TCell, TTile>` parameter: `tile.ExchangeHalo(); foreach (var row in
-  tile.Rows(TileStencil.Layer)) { var c = tile.At(row); ... c.Load128<T>(dx, dy, dz) ... }`, writing a second buffer that a
-  later system commits (never the tile's own buffer, EECS059); never fetch neighbor buffers by hand. A stencil
-  reaching r cells needs `Halo => r` (at most the tile, EECS072); a 9- or 27-point one needs
-  `Neighborhood => TileNeighborhood.All`; one step per pass (several steps per load lose on a cached grid);
-  quiet tiles sleep through `tile.ChangedEdges` / `tile.Facing` and an awake tag. One cell type per field, one
-  `Tile` per field (two of the same cell type is EECS073).
+- A rule between entities that are near each other (separation, nearest target, interest) is a pair method, not a
+  grid or an index of cells: a `[ForEach]` method with `[Neighbor]` parameters, `static void Separate(in Position p, ref
+  Push push, [Neighbor] in Position other)`. Its first statement is the cutoff the generator reads, `if
+  (distanceSquared >= r * r) return;` (without it every pair runs, EECS106). `[Neighbor] Entity` is the neighbor's
+  entity; an entity neighbors itself (skip `distanceSquared == 0` or compare entities). Accumulate into the row's
+  `ref` / `Mut<T>` or a `Reduce<T>` and apply in a later method; do not write the compared component. `[Neighbor] ref`
+  writes the neighbor: take the same component by `ref` on the row too to handle each pair once (a one-sided write
+  cannot be `Parallel`, EECS105). Neighbors arrive in memory order, so "first" or "best" needs a tie-break. A
+  hand-written neighbor search is EECS107.
+  https://ecs.xgamedev.net/en/docs/guide/performance/pairs
+- A pair method keeps the tables of the compared component sorted by position. A sort moves rows like a structural
+  change, so refs taken before it are gone. Write `[OrderBy]` only for an order no pair method implies (EECS104).
+  `world.SortRows<T>()` and `world.Clusters<T>()` are for a search of your own.
+- A grid of cells updated from its neighbors is tiles: a partial struct marked `[Tile(Width = 16, Depth = 16)]`
+  with a `[LookupKey]` position (the generator writes `ITile<TKey>` and `Beside`; do not write them by hand,
+  EECS125) beside a `DynamicBuffer<TCell>`. Never fetch neighbor buffers by hand. A stencil reaching r cells needs
+  `Halo = r` (at most the tile, EECS072); a 9- or 27-point one `Neighborhood = TileNeighborhood.All`.
+  - Write what one cell computes: `static void Spread(Cell<Threat, Plate> t, out Danger danger)` reading `t.Value`
+    and `t[dx, dy, dz]` at constant offsets, `Parallel = true, ChunkSize = 64`.
+  - A grid stepped through time writes the cell's own type (`Cell<Heat, Plate> c, out Heat next`): the pass keeps the
+    second buffer, swaps it and lets quiet tiles sleep. Never write a second buffer and a commit system by hand
+    (EECS116). `[GaussSeidel]` on a step for a field where only the final value matters (distances, light), never for
+    water or heat; `tile.ColdStart(value)` settles from scratch.
+  - Only for what a cell cannot say (a value per row, bit masks): a `Tile<TCell, TTile>` parameter,
+    `tile.ExchangeHalo(); foreach (var row in tile.Rows(TileStencil.Layer)) { var c = tile.At(row); ... }`, and along
+    a row `foreach (var col in c.Columns(step))` with loads at constant offsets and `col.Store(v, into)`. One `Tile`
+    per cell type and grid (EECS073).
+  - A flat field under tall tiles lives on `Ground<TTile>`; a ground cell reads one layer of the tall tile through a
+    `Layer<TCell, TTile, TLayer>`. A component implementing `ITileLayers`, taken by `in`, bounds a tall pass to the
+    layers where the work is.
+  https://ecs.xgamedev.net/en/docs/guide/performance/grids
 - Hot per-row arithmetic over numbers: a static per-entity `[ForEach]` method (on one thread or `Parallel`; no
   `Entity`, `World`, span, `Mut<T>`, `Scratch<T>`, `Lookup<T>`, `Emit<T>`, `Tile` or `ref` value parameter) gets a generated vector loop when its components hold 1 to 4 lanes of
   one size: 4-byte `float` / `int` / `uint`, 8-byte `double` / `long` / `ulong`, or narrow `byte` / `sbyte` / `short`
@@ -166,9 +207,11 @@ available as Markdown: add `.md` to its URL.
   names the field). Results are bit for bit the method's
   (`FloatMode.Exact`, the default); `[ForEach(FloatMode = FloatMode.Fast)]` lets `MathF.Sin` / `Cos` / `Exp` / `Log`
   / `Log2` / `Hypot` and a float `Reduce<T>` sum vectorize, with results that are not bit for bit the method's (nor the
-  same across vector widths): keep `Exact` where results must match on every machine. EECS055 (a suggestion) names
-  why a method stayed scalar (a narrow value out of range, a component too wide for the work, a `Maybe<T>` in a
-  parallel method, a call outside a condition); put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
+  same across vector widths): keep `Exact` where results must match on every machine. EECS055 names why a method
+  stayed scalar: a warning when the method can be rewritten as the message says (split the few fields it uses out of
+  a wide component), a suggestion when what it computes stops the loop (a call outside a condition, a narrow value
+  out of range, a `Maybe<T>` in a parallel method). Do not write the vector loop of a batch method by hand (EECS103):
+  write the method for one row. Your own static helpers are inlined into the loop; put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
   build (EECS056), `SimdMode.Off` on one that should stay scalar.
 - A request or message for one entity is a private static `[EntityMethod]` method (`ref` for what it writes, filter
   attributes such as `[Without<Dead>]`, the caller's values after the components), called through its generated entry
@@ -201,10 +244,17 @@ available as Markdown: add `.md` to its URL.
 - An `EECS` warning means the code costs (EECS025 to EECS032, EECS052, EECS087, and EECS017, EECS020), loses a write
   (EECS037, EECS038), stamps rows it only reads or leaves alone (EECS046, EECS053), uses a ref after a structural
   change (EECS047) or repeats a random stream (EECS088): apply
-  its fix (one mistake gets one diagnostic: where two rules see the same code, one defers). The suggestions, EECS033 and EECS039, are
-  the same cost written shorter; EECS086 and EECS089 name the parameter that lets a method run per chunk. An `EECS` error means the code cannot work.
+  its fix (one mistake gets one diagnostic: where two rules see the same code, one defers). EECS033, EECS039, EECS065
+  and EECS067 are the same code written shorter; EECS086 and EECS089 name the parameter that lets a method run per
+  chunk; EECS080, EECS084, EECS103, EECS107, EECS116 and EECS119 are hand-written forms of something the generator
+  writes. An `EECS` error means the code cannot work.
 - Hot paths allocate nothing: no LINQ, closures, boxing, string formatting or `params object[]` in systems (EECS028).
 - Keep a `QueryFilter` in a `static readonly` field when a query runs every tick.
+- A field passes read every update belongs with the others they read; fields they never touch (spawn data,
+  configuration) go into a component of their own (EECS091).
+- Keep the ids and keys a pass reads other entities by in `in` components or `in` buffers: the generated code
+  prefetches those reads once the world outgrows the cache.
+- A key that maps onto bounded slots is `[UniqueKey(SlotsPerAxis = N)]` (grid positions) or `IDirectMapped<TKey>`.
 - Give a new entity its components in `CreateEntity(a, b, c)` / `Instantiate(prefab, a, b)`, not a `Set` right
   after (EECS052).
 - Prefer `[ForEach]` methods over hand-written `Query` loops; use bulk calls (`SetAll`, `RemoveAll`, `DisableAll`,
@@ -223,7 +273,8 @@ available as Markdown: add `.md` to its URL.
   ChildOf(parent), new Position(x, y))`, not `Instantiate` then `Set` (two row copies). A component instances gain
   later (a `Stunned`, a `Target`) goes into the recipe as `prefab.SetAbsent<T>()`: its column is there, so adding it
   flips a presence bit instead of moving the row. `entity.GetOrAddX(…)` (and `world.GetOrAddX(…)` for a singleton) adds a value only when it is
-  missing.
+  missing. Before a wave of prefabs with buffers, set `DynamicBuffer<T>.MaxPooledLength` and call
+  `world.ReserveBuffers(prefab, peak)`.
 - Call `world.TrimExcess()` only at a quiet moment after a peak (a wave cleared, a match ended), never every tick:
   what it drops is allocated again by the next structural changes (EECS028 in `OnUpdate` and `[ForEach]` methods).
 
@@ -257,6 +308,8 @@ available as Markdown: add `.md` to its URL.
 - Restore a record with `LoadEntitiesInto(bytes, entities, markWritten: false)`, so a system that saves or
   replicates changed components does not send it straight back; the values it replaces (a prefab's defaults) count as
   never written too, so one prefab per kind serves new and restored entities. `LoadEntitiesInto` is structural (EECS010, EECS013, EECS014).
+- Copies of some components of some entities in another world of this thread (ghost rows at a zone's border):
+  `world.CopyEntities<Ghost>(target, ids, set, copied)` with a `static readonly ComponentSet`; `MoveEntities` moves.
 - Resume a saved world after a restart with `world.Load(bytes, markWritten: false)`: no loaded row counts as written
   or removed, also for systems added after it. A system added to a world that already holds its state starts with
   `world.AddSystem<T>(changesFromNow: true)`.
@@ -264,6 +317,42 @@ available as Markdown: add `.md` to its URL.
   runtime components and singletons (`.With<Session>().WithSingleton<Config>()`). The new process sets its
   configuration first, then `world.LoadKeeping(bytes, ComponentSet.Create().WithSingleton<Config>(), markWritten: false)`,
   which keeps it. A `keep` set holds singletons only; a `SaveEntitiesWith` set holds components only.
+
+## Called from another language
+
+- A C, Rust, Go or Node host drives a world through a Native AOT shared library: add the `EasyEcs.Native` package,
+  mark one `static` method without parameters `[ExportWorld]` that builds and returns the world (EECS134, one per
+  assembly: EECS135), and name what the host sees with `[assembly: ExportComponent<T>]` and
+  `[assembly: ExportQuery<T1, T2>]` in the published project (EECS136-EECS138). An exported type is an `unmanaged`
+  struct in declaration order, no `[StructLayout]`.
+- After publishing, call the generated bindings (C header, Rust, Go, Node) instead of declaring the functions by
+  hand, and never copy them into a registry package: they depend on the published `easyecs` packages.
+- Move data in batches: spawn from arrays, `_get_many` / `_set_many`, or read the runs; a run's pointers are valid
+  only until the next call that may change the structure.
+- Logic that must run at a place in the schedule is a host system over an exported query (`_add_system`), not a loop
+  over `_runs` in the host. Declare every column it writes; it cannot change the structure or update the world.
+- One world, one thread at a time.
+  https://ecs.xgamedev.net/en/docs/guide/production/interop
+
+## Migrating object-oriented code
+
+No code fix turns a class into components and systems: migrate by hand, feature by feature.
+
+- A class becomes components, split by what changes together and who reads it. A `bool` state that changes rarely
+  becomes a tag; a constant shared by every instance a singleton; a list a `DynamicBuffer<T>`.
+- An instance becomes an entity: `new Enemy(...)` is `world.Instantiate(Enemy.Prefab, new Position(x, y))`, the list the
+  loop kept goes (the tables are the list), and removing from it is `entity.Destroy()`.
+- `void Update(float dt)` becomes an `[EcsSystem]` with a `[ForEach]` method (`dt` from a singleton the host sets). A
+  method that does two things becomes two systems; a method for some objects only becomes a filter. A request for one
+  entity (`player.Heal(10)`) becomes an `[EntityMethod]` method.
+- Inheritance becomes composition: `Boss : Enemy` is the enemy's components plus a `Boss` tag, and each overridden
+  virtual method one system per variant, filtered by its tag.
+- A reference becomes an `EntityId`, read through a `Lookup<T>`; parent and children are `ChildOf`; "who targets me"
+  is an index or a relation.
+- An event and its handlers become records: `Emit<Hit>` where it was raised, a `[Drain]` method for each handling.
+  A state change others react to is a tag or a tracked write, never a callback.
+- A manager singleton becomes a singleton component. A socket, file or database client stays in the host; a
+  `[NotSaved]` singleton or an `ICleanupComponent` holds the handle.
 
 ## Project layout and debugging
 
