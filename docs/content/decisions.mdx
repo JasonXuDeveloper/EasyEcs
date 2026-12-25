@@ -4546,10 +4546,23 @@ library does not load, the pinned heap is used.
 
 **Why.** Large pinned arrays are gen2 objects, and allocating them starts gen2 collections.
 
-**Numbers** (shared VM): creating a world 0.32-0.72x, growth of 4M rows 0.46x, capture 0.51-0.67x, load 0.85-0.87x, gen2
-collections halved. **Four families are slower and accepted until a machine with hardware counters:** the voxel
-server's 100 ticks at 50 players 1.20-1.27x (level without tiered PGO), access 1.02-1.28x, a single entity with a
-filter 1.05-1.17x, change-tracking ticks 1.08-1.13x.
+**Numbers** (shared VM, against the pinned arrays before it): creating a world 0.32-0.72x, growth of 4M rows 0.46x,
+capture 0.51-0.67x, load 0.85-0.87x, gen2 collections halved. The voxel server's tick is level or faster at 50, 500 and
+2,000 players.
+
+**Weighed again.** Access to single entities and passes over changed rows read slower after the change, so the same code
+ran with its blocks from three allocators, against the code before it:
+
+| | mimalloc | pinned heap | C runtime |
+| --- | --- | --- | --- |
+| create a world of 100,000 entities | 0.28x | 0.63x | 0.32x |
+| grow a table to 100,000 rows | 0.44x | 1.15x | 0.70x |
+| grow a table to 4M rows | 0.45x | 0.64x | 1.28x |
+| set two components together | 1.17x | 1.18x | 1.19x |
+
+The slow row was slow on all three: its cost was in how the code reached a column, not in the memory, and it was
+fixed there (a column's address, presence bits and ticks come from its entry alone). Mimalloc is the fastest of the
+three wherever memory is allocated, so it stays.
 
 **Considered.** `NativeMemory`, the C runtime's allocator (about the pinned heap's time; glibc's was 1.4-2.4x slower at
 1-4M rows); `GC.AddMemoryPressure` (starts the collections being removed); freeing at once (unsafe for passes in
