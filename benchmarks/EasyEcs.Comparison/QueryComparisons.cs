@@ -240,27 +240,27 @@ public static class SimdScorch
         var full = new Vector<float>(ScorchRules.Full);
         var low = new Vector<long>(0xFFFF_FFFFL);
         var burned = Vector<int>.Zero;
-        int i = 0, width = Vector<int>.Count, half = Vector<long>.Count;
-        for (; i + width <= bloods.Length; i += width)
+        var pairs = MemoryMarshal.Cast<long, Vector<long>>(scorches); // two for each vector of health
+        var health = MemoryMarshal.Cast<float, Vector<float>>(bloods);
+        for (int v = 0; v < health.Length; v++)
         {
-            var a = new Vector<long>(scorches[i..]);
-            var b = new Vector<long>(scorches[(i + half)..]);
+            var a = pairs[2 * v];
+            var b = pairs[2 * v + 1];
             var phase = Vector.Narrow(a, b) + Vector<int>.One;
             phase = Vector.ConditionalSelect(Vector.Equals(phase, three), Vector<int>.Zero, phase);
             var damage = Vector.AsVectorSingle(Vector.Narrow(Vector.ShiftRightLogical(a, 32), Vector.ShiftRightLogical(b, 32)));
             var burn = Vector.Equals(phase, Vector<int>.Zero); // -1 where the unit burns
             burned -= burn;
-            var blood = new Vector<float>(bloods[i..]);
             var delta = Vector.ConditionalSelect(Vector.AsVectorSingle(burn), -damage, recovery);
-            Vector.Min(Vector.Max(blood + delta, Vector<float>.Zero), full).CopyTo(bloods[i..]);
+            health[v] = Vector.Min(Vector.Max(health[v] + delta, Vector<float>.Zero), full);
             Vector.Widen(phase, out var first, out var second);
-            Vector.ConditionalSelect(low, first, a).CopyTo(scorches[i..]);
-            Vector.ConditionalSelect(low, second, b).CopyTo(scorches[(i + half)..]);
+            pairs[2 * v] = Vector.ConditionalSelect(low, first, a);
+            pairs[2 * v + 1] = Vector.ConditionalSelect(low, second, b);
         }
 
         int total = Vector.Sum(burned);
         var rest = MemoryMarshal.Cast<long, FScorch>(scorches);
-        for (; i < bloods.Length; i++)
+        for (int i = health.Length * Vector<float>.Count; i < bloods.Length; i++)
             if (ScorchRules.Tick(ref rest[i].Phase, rest[i].Damage, ref bloods[i]))
                 total++;
         return total;
@@ -1052,7 +1052,6 @@ public record struct DStock(int Gold, int Wood);
 /// <item>DefaultEcs: <c>BinarySerializer</c>, binary (<c>Serialize</c> / <c>Deserialize</c>, a new world each time;
 /// the previous one is disposed).</item>
 /// </list>
-/// Arch saves through a separate package (Arch.Persistence), so it is not part of this comparison.
 /// </summary>
 [MemoryDiagnoser]
 public class SaveComparison

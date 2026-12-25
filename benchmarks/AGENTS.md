@@ -411,6 +411,7 @@ benchmarks/EasyEcs.Comparison/         BenchmarkDotNet against Arch, Friflo.Engi
   QueryComparisons.cs                  value queries, conditional arithmetic with a total, neighbors (the other libraries
                                        over one shared grid, NeighborGrid), parallel queries, saves
   StructureComparisons.cs              hierarchy, relations, disable, structural changes
+  StorageComparisons.cs                random access through handles, many small archetypes
   BulkComparisons.cs                   bulk changes, spawns
   SystemComparisons.cs                 parallel systems
 ```
