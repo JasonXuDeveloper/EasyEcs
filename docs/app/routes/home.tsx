@@ -403,7 +403,7 @@ const copy: Record<Locale, Copy> = {
     codeYours: 'You write',
     codeGenerated: 'What runs with AVX-512 (simplified)',
     codeResult:
-      'The same rule over 100,000 units, measured in every library. The others run a plain loop, one unit at a time; the same speed there means writing the masks by hand.',
+      "The same rule over 100,000 units, measured in every library. Friflo's bar is a vector loop written by hand, masks and all; Arch and DefaultEcs run a plain loop, one unit at a time.",
     howTitle: 'You write the logic. The generator writes the plumbing.',
     howText:
       'Systems cooperate only through the data they write, so each one does one job and can be read, tested and reordered on its own.',
@@ -680,7 +680,7 @@ const copy: Record<Locale, Copy> = {
     codeYours: '你写的',
     codeGenerated: 'AVX-512 上实际运行的循环（简化过）',
     codeResult:
-      '同样的规则，10 万个单位，每个库都测过。别的库跑的是普通循环，一次处理一个单位；要达到同样的速度，得自己手写掩码。',
+      '同样的规则，10 万个单位，每个库都测过。Friflo 那条是手写的向量循环，掩码都得自己写；Arch 和 DefaultEcs 跑的是普通循环，一次处理一个单位。',
     howTitle: '你写业务逻辑，样板代码交给生成器',
     howText:
       '系统之间只通过数据协作，每个系统只做一件事，可以单独阅读、测试和调整顺序。',
