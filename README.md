@@ -76,14 +76,14 @@ using EasyEcs;
 
 public record struct Position(float X, float Y) : IComponent;
 public record struct Velocity(float X, float Y) : IComponent;
-public record struct Health(int Value) : IComponent, ITracked;         // tracked: rows record their last write
-public struct Dead : IComponent;                                       // a tag
-public record struct Clock(float Dt) : ISingletonComponent;           // one value per world
+public record struct Health(int Value) : IComponent, ITracked; // writes are tracked
+public struct Dead : IComponent;                               // a tag
+public record struct Clock(float Dt) : ISingletonComponent;    // one value per world
 
 [EcsSystem]
 public ref struct MovementSystem
 {
-    [ForEach, Without<Dead>]                                           // in reads, ref writes
+    [ForEach, Without<Dead>]                                   // in reads, ref writes
     static void Move(ref Position p, in Velocity v, in Clock clock)
     {
         p.X += v.X * clock.Dt;
@@ -91,13 +91,13 @@ public ref struct MovementSystem
     }
 }
 
-[EcsSystem, UpdateAfter<MovementSystem>]                               // registration order otherwise
+[EcsSystem, UpdateAfter<MovementSystem>]                       // registration order otherwise
 public ref struct DeathSystem
 {
-    [ForEach, Without<Dead>, Changed<Health>]                          // only healths written since its last run
+    [ForEach, Without<Dead>, Changed<Health>]                  // written since last run
     static void Die(Entity unit, in Health hp)
     {
-        if (hp.Value <= 0) unit.SetDead();                             // immediate: later systems see it this tick
+        if (hp.Value <= 0) unit.SetDead();                     // visible at once
     }
 }
 ```
@@ -106,15 +106,15 @@ The host owns the world and ticks it:
 
 ```csharp
 using var world = new World();
-world.SetClock(1 / 30f);                                               // singletons before the first update
+world.SetClock(1 / 30f);                                       // set the singleton first
 world.AddSystem<MovementSystem>();
 world.AddSystem<DeathSystem>();
 
 var hero = world.CreateEntity(new Position(0, 0), new Velocity(1, 0), new Health(100));
-world.Update();                                                        // 0 B per update once warmed up
-hero.SetHealth(0);                                                     // a tracked write: DeathSystem sees it
+world.Update();                                                // 0 B per update once warmed up
+hero.SetHealth(0);                                             // DeathSystem sees it
 world.Update();
-System.Console.WriteLine(hero.IsDead);                                 // True
+System.Console.WriteLine(hero.IsDead);                         // True
 ```
 
 <details>
@@ -145,8 +145,7 @@ dynamic buffers, indexes, relations, snapshots, system groups, struct jobs) in o
 
 | Good fit | Probably not |
 |---|---|
-| Game servers and simulations on .NET 10 and later: MMO maps and zones, AOI, combat, voxel worlds, grids of water or heat | Unity or other runtimes below .NET 10 (`net10.0`, which runs on .NET 10 and later; Unity support is [being evaluated](https://ecs.xgamedev.net/en/docs/roadmap#unity)) |
-| Godot 4 .NET games: the project targets `net10.0` or later ([sample](samples/Godot)) | |
+| Game servers and simulations on .NET 10 and later (MMO zones, AOI, combat, voxel worlds, grids of water or heat), and Godot 4 .NET games ([sample](samples/Godot)) | Unity or other runtimes below .NET 10: EasyEcs targets `net10.0` (Unity support is [being evaluated](https://ecs.xgamedev.net/en/docs/roadmap#unity)) |
 | Worlds where state flips constantly (buffs, deaths, spawns): structural changes are immediate and cheap | Code that needs structural changes recorded from many threads at once (use one owner thread and a queue) |
 | Long-running processes where GC pauses and unbounded growth matter | Code that wants objects with behavior, or systems calling each other |
 | One world per thread, many worlds per process; `ParallelSystems` for heavy independent systems | Many threads mutating one world's component values without coordination |
