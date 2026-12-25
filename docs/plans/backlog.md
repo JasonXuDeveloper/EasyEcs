@@ -2195,9 +2195,8 @@ numbers are written once about the final code).
            world whose relations destroy nothing with their target cannot do that: test it once before the pass, as
            `Kernel.Code.InOrder` does for `Math.Clamp`, and run the method's own job otherwise. `samples/Interop` and
            the kill counts of the samples split the method in two today;
-         - [ ] **`SendFire` and `SendFireOut` of the battle server** stay scalar: they add to `Battle`, whose `Tick` is a
-           `long` beside the `int` lanes. Try the tick in a singleton of its own, or a reduction that leaves out a field
-           the method does not touch;
+         - [x] **`SendFire` and `SendFireOut` of the battle server**: scalar because they count `bool` rows into an `int`, not
+           for `Battle`'s `long`. Totals of any integer size now count rows from the mask (D185: 10-25x at 100,000 rows);
          - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
            pinned heap / the C runtime, against 117897c4 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
            1.15 / 0.70, Grow 4M 0.45 / 0.64 / 1.28, SetTogether 1.17 / 1.18 / 1.19. The rows of L45 were slow on all three:
