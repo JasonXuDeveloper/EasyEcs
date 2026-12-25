@@ -654,7 +654,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// <summary>
                     /// Rows of one word: row i (of <paramref name="entities"/> and of every span) passes when bit i of
                     /// <paramref name="rows"/> is set; the job leaves the other rows as they are (it may store their values
-                    /// back unchanged). The spans may start before the first passing row (on a cache line); no bit is at or past their length.
+                    /// back unchanged). The spans may start before the first passing row and end after the last (on a cache line); no bit is at or past their length.
                     /// </summary>
                     void Execute(EntitySpan entities, ulong rows, {{List(n, i => $"Span<T{i}> c{i}")}});
 
@@ -866,7 +866,17 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             // From the line of its first passing row (not before the pass's first row): the job's vectors
                             // load and store whole lines; from the row itself, every 512-bit one split across two
                             // (KernelBenchmark.Move2Gaps, 0.84-0.90x).
-                            int low = Math.Max(at, (row + BitOperations.TrailingZeroCount(bits)) & -line), high = row + 64 - BitOperations.LeadingZeroCount(bits);
+                            // To the end of its last passing row's line too (not past the rows): whole vectors, no tail loop for a word.
+                            // A line of 64 rows (a byte column) is the word itself: no bit scan.
+                            int low = line == 64 ? at : Math.Max(at, (row + BitOperations.TrailingZeroCount(bits)) & -line);
+                            int high = Math.Min(count, line == 64 ? row + 64 : (row + 63 - BitOperations.LeadingZeroCount(bits) | line - 1) + 1);
+                            // One row: that row alone, not its line (a changed row here and there: ChangeTrackingBenchmark).
+                            if ((bits & (bits - 1)) == 0)
+                            {
+                                low = row + BitOperations.TrailingZeroCount(bits);
+                                high = low + 1;
+                            }
+
                             ulong passing = bits >> (low & 63);
                 {{StampWord(n, "            ", "w", "bits")}}
                             job.Execute(new EntitySpan(this, archetype, low, ref Unsafe.Add(ref slots, low), high - low), passing, {{List(n, i => $"MemoryMarshal.CreateSpan(ref Unsafe.Add(ref r{i}, low), high - low)")}});
