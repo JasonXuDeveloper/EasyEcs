@@ -1,0 +1,12 @@
+{
+  "name": "interop-host",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "easyecs-native": "file:../../publish/packages/node",
+    "easyecs-world": "file:../../publish/easyecs/node"
+  },
+  "overrides": {
+    "easyecs-native": "$easyecs-native"
+  }
+}
