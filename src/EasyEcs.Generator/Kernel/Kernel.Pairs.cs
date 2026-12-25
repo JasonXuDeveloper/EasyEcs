@@ -105,9 +105,21 @@ internal sealed partial class Kernel
     /// <summary>A local's vector: itself, or the half of a pair local.</summary>
     private string Local(ILocalSymbol local, string name, IOperation op) => _pairLocals.Contains(local) ? Half(name, op) : name;
 
+    /// <summary>
+    /// Whether a sum of <paramref name="type"/> adds up in vectors of the loop: its size is the lanes', or twice that. An
+    /// integer sum of another size only counts rows, in a scalar (<see cref="Counts"/>).
+    /// </summary>
+    private bool InLanes(ITypeSymbol type) => IsLane(type) || IsDoubled(type);
+
+    /// <summary>The suffixes of the vectors a sum of <paramref name="type"/> adds up in (<see cref="InLanes"/>): none, one or a pair.</summary>
+    private string[] AccHalves(ITypeSymbol type) => InLanes(type) ? Suffixes(IsDoubled(type)) : [];
+
     /// <summary>Field <paramref name="field"/> of a reduction's lane accumulators: its vector, or the half of its pair.</summary>
     private string Acc(Reduction r, int field) =>
-        IsDoubled(r.Fields[field].Type) ? $"__a{r.Index}_{field}_{(_half < 0 ? throw new Unsupported("a statement mixes lane widths") : _half)}" : $"__a{r.Index}_{field}";
+        !InLanes(r.Fields[field].Type)
+            ? throw new Unsupported((r.Type == null ? $"it sums into '{r.Name}', a " : $"field {r.Name}.{r.Fields[field].Name} of the reduction is a ")
+                + $"{r.Fields[field].Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes: a vector loop only counts rows into it (+= 1)")
+        : IsDoubled(r.Fields[field].Type) ? $"__a{r.Index}_{field}_{(_half < 0 ? throw new Unsupported("a statement mixes lane widths") : _half)}" : $"__a{r.Index}_{field}";
 
     // ---------------- modes ----------------
 

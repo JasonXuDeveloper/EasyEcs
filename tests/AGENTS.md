@@ -349,6 +349,8 @@ Systems/SystemTests.cs         systems, and their stats
 ## VectorLoops/
 
 ```
+VectorLoops/CountLoopTests.cs       totals of another size than the loop's lanes (an int count over bool, byte and double
+                                    rows, a long left alone beside them), counted from the mask, against their twins
 VectorLoops/ElementLoopTests.cs     loops over a row's spans and buffers inside methods run row by row, with their vector
                                     forms, against the same bodies under SimdMode.Off: for and foreach, struct elements, two
                                     spans, empty and short buffers, a target shorter than the bound throwing where the loop
