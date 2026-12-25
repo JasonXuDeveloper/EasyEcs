@@ -2940,18 +2940,22 @@ public ref struct CountDamage
 
 ## EECS086 [#eecs086]
 
-**A singleton accumulated row by row.** Warning. Code fix: for a total that grows across updates (declared `[Accumulate]`, or made so by the fix): the parameter as a `ref Reduce<T>`, and `T` declared `[Accumulate]`, a plain struct of numbers also `partial` with `[Sum]` and the other operations on their fields. A singleton that system code resets, and a positional record (its members are properties, which the lanes cannot fold into), have no fix.
+**A singleton accumulated row by row.** Warning. Code fix: for a total that grows across updates (declared `[Accumulate]`, or made so by the fix): the parameter as a `ref Reduce<T>`, and `T` declared `[Accumulate]`, a struct or record struct of numbers also `partial` with `[Sum]` and the other operations on their members. A singleton that system code resets has no fix.
 
-Every row of the pass writes a `ref` singleton parameter. Two things follow. The method cannot run in parallel, since
-each chunk would race on the singleton ([EECS010](#eecs010)). And its vector loop has no lane to keep the singleton in.
+Every row of the pass writes a `ref` singleton parameter, so the method cannot run in parallel: each chunk would race
+on the singleton ([EECS010](#eecs010)). On one thread it can still be a vector loop, for sums, `Math.Min` and `Math.Max`
+(a float sum under `FloatMode.Fast`).
 A [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) parameter gives each chunk a partial result of its own,
 starting at `T`'s identity, and combines the partial results into `T` when the pass ends. The sums, minimums and
-maximums are the same, but `Parallel = true` and the vector loop are open to the method.
+maximums are the same, and the method may take `Parallel = true`.
 
-The pass's result replaces `T`. So the rule reports only a singleton that system code resets outside `OnCreate`: a whole
-assignment, a constant given to a field, `AddSingleton`, `RemoveSingleton`, or the generated `SetX` and `RemoveX`. Such
-a singleton holds one pass's result, and the reduction makes its reset redundant. A total that grows across updates
-(a score, deaths so far) is never reset, and the rule leaves it alone.
+What the message advises depends on whether system code resets the singleton outside `OnCreate`: a whole assignment, a
+constant given to a field, `AddSingleton`, `RemoveSingleton`, or the generated `SetX` and `RemoveX`.
+
+- **Reset:** the singleton holds one pass's result. The reduction replaces it at the end of each pass, so the reset is
+  redundant and goes.
+- **Never reset:** the singleton is a total that grows across updates (a score, deaths so far). Declared `[Accumulate]`,
+  it keeps its value and each pass's result is combined into it.
 
 The rule reports when every use of the parameter accumulates into a field: `+=`, `-=`, `++`, `--`, `*=`, `|=` and `&=`
 of a bool, `Math.Max` or `Math.Min` of the field, or `if (x > s.F) s.F = x;`. Each field must be accumulated one way,
@@ -2999,9 +3003,8 @@ public ref struct CountCrowd
 }
 ```
 
-A reset singleton has no code fix, because the reset in the other method has to go too; the rule reports it at the end
-of a full analysis, since the reset can be in any file. A total that nothing resets (a score, deaths so far) is
-reported as well, with the fix above: the pass's result is then combined into it (`[Accumulate]`).
+A reset singleton has no code fix, because the reset in the other method has to go too. The rule reports at the end of
+a full analysis, since the reset can be in any file.
 
 A total that grows across updates, before and after the fix:
 
