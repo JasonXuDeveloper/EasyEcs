@@ -922,6 +922,16 @@ unit 0 at (7.06, 7.06) with 60 hp
 | 同一实体用同一个流抽两次 | 两次是同一个数 | [EECS088](/zh/docs/guide/help/analyzer#eecs088)：每次抽取一个流 |
 | `ParallelFor` 之后读 job 的字段 | 还是旧值：每一块跑的是副本 | [EECS061](/zh/docs/guide/help/analyzer#eecs061) |
 
+## 最佳实践 [#best-practices]
+
+- 繁重的逐行计算开并行，同时仍写成处理一行的方法，让每块跑向量循环：[对战服务器](/zh/docs/example)的 `SteeringSystem` 就是这样。
+- 计数和挑选用归约并行做，遍历结束后读单例：它的 `Reports` 就这样求生命和法力总和、找出最虚弱的玩家。
+- 在系统访问的数据互不相交的地方打开 `ParallelSystems`，用
+  [`DescribeSchedule`](/zh/docs/guide/production/diagnostics#schedule) 查看哪些系统共享阶段，
+  [体素服务器](/zh/docs/samples/voxel-server)的 `--schedule` 就这样看。
+- 结构变更放在所属线程上单独的系统里：并行方法只翻标记位或发出记录，由后面的系统处理。
+- 并行遍历和同样的并行遍历比较，不要和串行循环比：浮点总和在任何线程数下都相同，但和串行结果不是逐位一致的。
+
 ## 和其他 ECS 库的对比 [#compared-with-other-ecs-libraries]
 
 | 库 | 系统顺序 | 并行运行 | 怎样避免冲突 |
