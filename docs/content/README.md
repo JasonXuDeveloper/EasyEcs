@@ -10,9 +10,10 @@ its source: each page is `<page>.mdx` (English) and `<page>.zh.mdx` (Chinese), a
 | Page | Source | Read it to |
 |---|---|---|
 | [What is ECS](https://ecs.xgamedev.net/en/docs/what-is-ecs) | [what-is-ecs.mdx](what-is-ecs.mdx) | Learn entities, components and systems from scratch. |
-| [Features](https://ecs.xgamedev.net/en/docs/features) | [features.mdx](features.mdx) | See every feature on one page. |
 | [Getting started](https://ecs.xgamedev.net/en/docs/getting-started) | [getting-started.mdx](getting-started.mdx) | Build a small simulation step by step. |
+| [Features](https://ecs.xgamedev.net/en/docs/features) | [features.mdx](features.mdx) | See every feature on one page. |
 | [ECS principles](https://ecs.xgamedev.net/en/docs/ecs-principles) | [ecs-principles.mdx](ecs-principles.mdx) | Design features as data plus one-job systems. |
+| [What to use when](https://ecs.xgamedev.net/en/docs/choose) | [choose.mdx](choose.mdx) | Pick the feature for a task. |
 | [Cheat sheet](https://ecs.xgamedev.net/en/docs/cheat-sheet) | [cheat-sheet.mdx](cheat-sheet.mdx) | Look up the common calls. |
 | [Glossary](https://ecs.xgamedev.net/en/docs/glossary) | [glossary.mdx](glossary.mdx) | Look up a term. |
 
@@ -24,20 +25,21 @@ battle server, whose sidebar entry is in the same section:
 | Page | Source | Read it to |
 |---|---|---|
 | [Samples](https://ecs.xgamedev.net/en/docs/samples) | [samples/index.mdx](samples/index.mdx) | Pick a runnable sample, in learning order. |
-| [Example: a battle server](https://ecs.xgamedev.net/en/docs/example) | [example.mdx](example.mdx) | See every feature in one world (the code of `BattleServer.cs`). |
 | [HelloWorld](https://ecs.xgamedev.net/en/docs/samples/hello-world) | [samples/hello-world.mdx](samples/hello-world.mdx) | The smallest program. |
-| [GameLoop](https://ecs.xgamedev.net/en/docs/samples/game-loop) | [samples/game-loop.mdx](samples/game-loop.mdx) | A fixed-tick server fed by a network thread. |
 | [SaveLoad](https://ecs.xgamedev.net/en/docs/samples/save-load) | [samples/save-load.mdx](samples/save-load.mdx) | Saves and migration between worlds. |
-| [MultiWorld](https://ecs.xgamedev.net/en/docs/samples/multi-world) | [samples/multi-world.mdx](samples/multi-world.mdx) | One world per thread. |
+| [GameLoop](https://ecs.xgamedev.net/en/docs/samples/game-loop) | [samples/game-loop.mdx](samples/game-loop.mdx) | A fixed-tick server fed by a network thread. |
 | [HotReload](https://ecs.xgamedev.net/en/docs/samples/hot-reload) | [samples/hot-reload.mdx](samples/hot-reload.mdx) | New logic in a running world. |
+| [MultiWorld](https://ecs.xgamedev.net/en/docs/samples/multi-world) | [samples/multi-world.mdx](samples/multi-world.mdx) | One world per thread, ghost rows at the borders. |
 | [Actors](https://ecs.xgamedev.net/en/docs/samples/actors) | [samples/actors.mdx](samples/actors.mdx) | Entities that answer messages, with persistence. |
-| [VoxelServer](https://ecs.xgamedev.net/en/docs/samples/voxel-server) | [samples/voxel-server.mdx](samples/voxel-server.mdx) | A Minecraft-style server. |
 | [Godot](https://ecs.xgamedev.net/en/docs/samples/godot) | [samples/godot.mdx](samples/godot.mdx) | EasyEcs in a Godot 4 game. |
+| [Example: a battle server](https://ecs.xgamedev.net/en/docs/example) | [example.mdx](example.mdx) | See most features in one world (the code of `BattleServer.cs`). |
+| [VoxelServer](https://ecs.xgamedev.net/en/docs/samples/voxel-server) | [samples/voxel-server.mdx](samples/voxel-server.mdx) | A Minecraft-style server. |
+| [Interop](https://ecs.xgamedev.net/en/docs/samples/interop) | [samples/interop.mdx](samples/interop.mdx) | A C# world driven from C, Rust, Go and Node. |
 | [Live demo](https://ecs.xgamedev.net/en/docs/demo) | [demo.mdx](demo.mdx) | Run a world in the browser (WebAssembly). |
 
 ## Guide
 
-One page per concept, under [guide/](guide):
+One page per concept, under [guide/](guide), in the sidebar order:
 
 | Page | Source |
 |---|---|
@@ -62,10 +64,13 @@ One page per concept, under [guide/](guide):
 | [Testing systems](https://ecs.xgamedev.net/en/docs/guide/production/testing) | [guide/production/testing.mdx](guide/production/testing.mdx) |
 | [Debugging and diagnostics](https://ecs.xgamedev.net/en/docs/guide/production/diagnostics) | [guide/production/diagnostics.mdx](guide/production/diagnostics.mdx) |
 | [Hosting in a .NET server](https://ecs.xgamedev.net/en/docs/guide/production/hosting) | [guide/production/hosting.mdx](guide/production/hosting.mdx) |
+| [Native interop](https://ecs.xgamedev.net/en/docs/guide/production/interop) | [guide/production/interop.mdx](guide/production/interop.mdx) |
 | [High-performance patterns](https://ecs.xgamedev.net/en/docs/guide/performance/high-performance) | [guide/performance/high-performance.mdx](guide/performance/high-performance.mdx) |
 | [Vector loops (SIMD)](https://ecs.xgamedev.net/en/docs/guide/performance/vector-loops) | [guide/performance/vector-loops.mdx](guide/performance/vector-loops.mdx) |
 | [Threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading) | [guide/performance/threading.mdx](guide/performance/threading.mdx) |
+| [Neighbor pairs](https://ecs.xgamedev.net/en/docs/guide/performance/pairs) | [guide/performance/pairs.mdx](guide/performance/pairs.mdx) |
 | [Grid tiles](https://ecs.xgamedev.net/en/docs/guide/performance/grids) | [guide/performance/grids.mdx](guide/performance/grids.mdx) |
+| [Steps that settle](https://ecs.xgamedev.net/en/docs/guide/performance/settling-steps) | [guide/performance/settling-steps.mdx](guide/performance/settling-steps.mdx) |
 | [Common mistakes](https://ecs.xgamedev.net/en/docs/guide/help/common-mistakes) | [guide/help/common-mistakes.mdx](guide/help/common-mistakes.mdx) |
 | [Troubleshooting](https://ecs.xgamedev.net/en/docs/guide/help/troubleshooting) | [guide/help/troubleshooting.mdx](guide/help/troubleshooting.mdx) |
 | [Analyzer rules](https://ecs.xgamedev.net/en/docs/guide/help/analyzer) | [guide/help/analyzer.mdx](guide/help/analyzer.mdx) |

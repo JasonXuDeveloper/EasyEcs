@@ -30,10 +30,10 @@ One server tick of 9 systems (movement, AOI, combat, status effects, death, resp
 |---|---:|---:|---:|
 | One world | 100,000 | **1.72&nbsp;ms** | **0 B** |
 | Four worlds, one per thread | 100,000 | **0.92&nbsp;ms** | **0 B** |
-| [Battle server](https://ecs.xgamedev.net/docs/example), every feature | 100,000 | **2.97&nbsp;ms** | **0 B** |
+| [Battle server](https://ecs.xgamedev.net/docs/example), most features | 100,000 | **2.97&nbsp;ms** | **0 B** |
 
 <sub>BenchmarkDotNet 0.15.2 (`EasyEcs.Benchmark`), 4-core Intel Xeon VM at 2.1 GHz (Ubuntu 24.04), .NET 10.0.13; entities spawn, die, gain and lose components every tick.
-The battle server turns every feature on: parallel steering and systems, replication, indexes, relations, timings.
+The battle server uses most features (it has no grids or saves): parallel steering and systems, replication, indexes, relations, timings.
 A `[ForEach]` system adding `Velocity` to `Position` costs 0.9 ns per entity (one archetype), faster than two
 plain arrays.
 [Details](https://ecs.xgamedev.net/docs/performance#benchmarks).</sub>
@@ -58,7 +58,8 @@ dotnet add package EasyEcs        # net10.0 (.NET 10 and later) · source genera
   the way Burst compiles a job, with the same results bit for bit. `Parallel = true` spreads it over the cores, and its
   parameters do the work that usually needs locks: `Reduce<T>` for totals, `Emit<T>` for records out of a pass,
   `Lookup<T>` for other entities, `Scratch<T>` for working memory, `EntityRandom` for random numbers that do not depend
-  on the thread count. A grid (water, light, heat) is shaded like a GPU draws: tiles, a halo, a stencil.
+  on the thread count. A grid (water, light, heat) is computed one cell at a time over tiles with a halo of their
+  neighbors' edges, and a `[Neighbor]` parameter runs a method for every pair of entities within a distance.
 - **Built-in change tracking, removal detection, indexes and relations.** `[Changed<T>]` visits only the rows written
   since a system last ran, including writes through `ref` (or only the rows whose value changed, through `Mut<T>`),
   `[ChangedAny<A, B>]` those where any of several changed, `[Removed<T>]` the entities that lost a component, and a
@@ -93,11 +94,13 @@ with what each costs and when to use it, and [API and complexity](https://ecs.xg
   [dynamic buffers](https://ecs.xgamedev.net/docs/guide/data/dynamic-buffers), [immediate structural changes](https://ecs.xgamedev.net/docs/guide/changes/structural-changes),
   [bulk changes](https://ecs.xgamedev.net/docs/guide/changes/bulk), [cleanup components and disable](https://ecs.xgamedev.net/docs/guide/changes/cleanup-and-disable).
 - **Systems and queries**: [systems](https://ecs.xgamedev.net/docs/guide/basics/systems) of `[ForEach]` methods with filters, `Maybe<T>`,
-  batch methods, slices, `[UpdateInterval]`, `[Consume]`, groups, ordering and generic systems;
-  [ad-hoc queries and struct jobs](https://ecs.xgamedev.net/docs/guide/basics/queries), `[EntityMethod]` for one entity.
+  batch methods, slices, `MaxRows`, `[UpdateInterval]`, `[Consume]`, `[View]`s, pass fusion, groups, ordering and
+  generic systems; [ad-hoc queries, struct jobs and lambda passes](https://ecs.xgamedev.net/docs/guide/basics/queries),
+  `[EntityMethod]` for one entity.
 - **Compute**: [vector loops, parallel passes and batch methods](https://ecs.xgamedev.net/docs/guide/performance/high-performance);
   [reductions, scratch, lookups, emitted records, deterministic random numbers](https://ecs.xgamedev.net/docs/guide/performance/threading#reductions);
-  [grids shaded by tiles](https://ecs.xgamedev.net/docs/guide/performance/grids).
+  [grids](https://ecs.xgamedev.net/docs/guide/performance/grids) and [steps that settle](https://ecs.xgamedev.net/en/docs/guide/performance/settling-steps);
+  [neighbor pairs and ordered tables](https://ecs.xgamedev.net/en/docs/guide/performance/pairs).
 - **[Change tracking](https://ecs.xgamedev.net/docs/guide/changes/change-tracking)**: `[Changed<T>]`, `[ChangedAny<..>]`, `Mut<T>`,
   `[Removed<T>]` and the destroy log.
 - **Finding entities**: [value and unique indexes, ordered ranges, relations](https://ecs.xgamedev.net/docs/guide/data/indexes-and-relations),
@@ -106,6 +109,8 @@ with what each costs and when to use it, and [API and complexity](https://ecs.xg
   [migration, records and plugin unloading](https://ecs.xgamedev.net/docs/guide/saves/migration-and-unload).
 - **[Threads](https://ecs.xgamedev.net/docs/guide/performance/threading)**: one owner thread per world, parallel systems and parallel
   `[ForEach]` methods, Native AOT.
+- **Other languages**: [a world as a C shared library](https://ecs.xgamedev.net/en/docs/guide/production/interop)
+  (`EasyEcs.Native`), with bindings for C, Rust, Node and Go written by the build.
 - **Tools**: [per-system timing, schedule, introspection, trimming](https://ecs.xgamedev.net/docs/guide/production/diagnostics),
   [the analyzer](https://ecs.xgamedev.net/docs/guide/help/analyzer) (EECS002-EECS138, with code fixes).
 
@@ -159,7 +164,26 @@ world.Update();
 System.Console.WriteLine(hero.IsDead);                                 // True
 ```
 
-[A full battle server](https://ecs.xgamedev.net/docs/example) uses every feature
+<details>
+<summary>What the generator writes for <code>Move</code></summary>
+
+`Move` above is a method for one row. The generator writes it as a vector loop over the two columns (trimmed here; rows
+past the last whole vector run `Move` itself):
+
+```csharp doccheck=skip
+var __u0 = LF.Create(this.__u0);           // clock.Dt, broadcast once: not read again per row
+for (; i < end; i += LF.Count)             // LF is Vector512, Vector256 or Vector128
+{
+    var __c1_0 = LF.Load(ref e1, i);       // positions, X and Y as they lie in memory: no unpacking
+    var __c2_0 = LF.Load(ref e2, i);       // velocities
+    __c1_0 = __c1_0 + __c2_0 * __u0;       // one instruction each for several rows (8 with AVX-512)
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</details>
+
+[A full battle server](https://ecs.xgamedev.net/docs/example) uses most features
 (parallel steering, replication by change tracking and removal detection, NPC kinds as prefabs, bags of loot in
 dynamic buffers, indexes, relations, snapshots, system groups, struct jobs) in one world; it is the battle server benchmark below and the world of the scenario tests. The step-by-step tutorial is
 [Getting started](https://ecs.xgamedev.net/docs/getting-started).
@@ -184,7 +208,7 @@ not a toy loop ([what it simulates](https://ecs.xgamedev.net/docs/performance#be
 | WorldSimulationBenchmark.Tick | 10,000 | 158 μs | 0 B |
 | WorldSimulationBenchmark.Tick | 100,000 | 1.72 ms | 0 B |
 | MultiWorldBenchmark.TickAllWorlds (4 worlds × 25k) | 100,000 | 0.92 ms | 0 B |
-| BattleServerBenchmark.Tick (the [battle server example](https://ecs.xgamedev.net/docs/example), every feature) | 100,000 | 2.97 ms | 0 B |
+| BattleServerBenchmark.Tick (the [battle server example](https://ecs.xgamedev.net/docs/example), most features) | 100,000 | 2.97 ms | 0 B |
 
 More benchmarks, the micro benchmarks and how to run them are in [Performance](https://ecs.xgamedev.net/docs/performance):
 
@@ -286,12 +310,13 @@ The documentation lives at **[ecs.xgamedev.net](https://ecs.xgamedev.net)**; its
 | | |
 |---|---|
 | [Getting started](https://ecs.xgamedev.net/docs/getting-started) | Step-by-step tutorial: entities, components, tags, queries, systems, singletons, groups, the update loop. |
-| [Features](https://ecs.xgamedev.net/docs/features) | Every feature: what it does, when to use it, when not, what it costs, which scenarios it serves. |
+| [Features](https://ecs.xgamedev.net/docs/features) | Every feature: what it does, when to use it, when not, what it costs. |
+| [What to use when](https://ecs.xgamedev.net/en/docs/choose) | The first choice for each task, and when to leave it. |
 | [Comparison](https://ecs.xgamedev.net/docs/comparison) | Features and benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs. |
-| [Guide](https://ecs.xgamedev.net/docs#guide) | One page per concept: entities and components, prefabs and cloning, queries, systems, singletons, structural changes, change tracking and removal detection, dynamic buffers, indexes and relations, hierarchy, groups, cleanup and disable, bulk changes, snapshots, saves, migration and unloading, `ref` and `await`, threading, high-performance code, grids, hosting, testing, troubleshooting, analyzer rules. |
+| [Guide](https://ecs.xgamedev.net/docs#guide) | One page per concept: entities and components, prefabs and cloning, queries, systems, singletons, structural changes, change tracking and removal detection, dynamic buffers, indexes and relations, hierarchy, groups, cleanup and disable, bulk changes, snapshots, saves, migration and unloading, `ref` and `await`, threading, high-performance code, vector loops, neighbor pairs, grids, hosting, testing, diagnostics, native interop, troubleshooting, analyzer rules. |
 | [ECS principles](https://ecs.xgamedev.net/docs/ecs-principles) | How to design features with entities, components, singletons and systems. |
 | [Design questions](https://ecs.xgamedev.net/docs/faq) | Why there are no events, what is thread-safe, how to change a component. |
-| [Samples](https://ecs.xgamedev.net/en/docs/samples) | Runnable programs in learning order: hello world, a game loop, saving and loading, one world per thread, hot reload, actors, a Minecraft-style server, a Godot project. |
+| [Samples](https://ecs.xgamedev.net/en/docs/samples) | Runnable programs in learning order: hello world, a game loop, saving and loading, one world per thread, hot reload, actors, a Minecraft-style server, a Godot project, a world driven from C, Rust, Node and Go. |
 | [API reference](https://ecs.xgamedev.net/docs/api) | Every public API with its complexity. |
 | [Performance guide](https://ecs.xgamedev.net/docs/performance) | Which API to use when, do's and don'ts, benchmarks. |
 | [Architecture](https://ecs.xgamedev.net/docs/architecture) | Storage, memory layout, archetypes, id recycling, iteration safety, generators. |
@@ -331,13 +356,31 @@ Markdown copy of every page.
 - **Parallel passes that need no locks.** `[ForEach]` parameters do per chunk what shared state would do with locks:
   `Reduce<T>` for totals (OpenMP's `reduction`), `Emit<T>` for records a later system applies, `Lookup<T>` to read
   other entities, `Scratch<T>` for a thread's working memory, `EntityRandom` for random numbers that are the same on
-  any number of threads; `world.ParallelFor` runs a loop over other data on the same threads, and `ChunkRows` spreads
-  a few heavy rows ([threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading#reductions)). EECS060 and EECS061
+  any number of threads; `world.ParallelFor` runs a loop over other data on the same threads, and `ChunkSize`
+  overrides the measured chunk size ([threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading#reductions)). EECS060 and EECS061
   report parallel code that races, EECS086 to EECS089 a hand-written version of these parameters.
 - **Grids shaded like a GPU draws.** A grid cut into tiles is shaded by a method that takes a `Tile<TCell, TTile>`:
   the generator finds the neighbors, `ExchangeHalo` adds their edges (the halo, as wide and with as many neighbors as the
-  stencil reads), and quiet tiles sleep until an edge beside them changes; `IDirectIndexed<TKey>` finds a tile by one
-  array read ([grids](https://ecs.xgamedev.net/en/docs/guide/performance/grids)).
+  stencil reads), and quiet tiles sleep until an edge beside them changes. A `Cell<TCell, TTile>` method computes one
+  cell and the generator writes the loop, `[GaussSeidel]` settles a field in place, `[Tile]` declares the grid and
+  `IDirectMapped<TKey>` finds a tile by one array read
+  ([grids](https://ecs.xgamedev.net/en/docs/guide/performance/grids),
+  [steps that settle](https://ecs.xgamedev.net/en/docs/guide/performance/settling-steps)).
+- **Neighbors without a grid of your own.** A `[ForEach]` method with a `[Neighbor]` parameter runs for every pair of
+  entities within a distance: the generator keeps the tables sorted by position and writes the search and the vector
+  loop. `[OrderBy]` sorts rows by a key of your own
+  ([neighbor pairs](https://ecs.xgamedev.net/en/docs/guide/performance/pairs)).
+- **Shorter ways to write a pass.** `world.ForEach(static (ref Position p, in Velocity v) => ...)` lambda passes;
+  `[View]` structs that bundle components with their rules; `[Prefab]` declarations; `[Drain]` to handle emitted
+  records in order; `[Accumulate]` for totals across updates and `[MinBy]` / `[MaxBy]` for the row with the lowest
+  key; `[ForEach(MaxRows = N)]` for a budget per tick; consecutive methods over the same rows share one walk
+  ([systems](https://ecs.xgamedev.net/en/docs/guide/basics/systems)).
+- **Other languages.** `EasyEcs.Native` publishes a world as a C shared library, and the build writes bindings for C,
+  Rust, Node and Go ([native interop](https://ecs.xgamedev.net/en/docs/guide/production/interop)).
+- **Faster as written.** Vector loops inline your own static helpers and take `switch`; reads of other entities
+  through a `Lookup<T>` at an `in` component's id are prefetched once the world is past the cache; a column a method
+  only writes is streamed there; and the float total of a parallel `Reduce<T>` has the same bits on any number of
+  threads.
 - **Declare it, the generator writes it.** `[Sum]`, `[Min]`, `[Max]` and the others on a singleton's fields declare a
   reduction; `[LookupKey]`, `[UniqueKey]` and `[Group]` on a member declare an index key or a group; `[GroupBy]`,
   `[WhenTargetDestroyed]` and `[NotSaved]` on a type declare every world's setup for it
@@ -351,7 +394,7 @@ Markdown copy of every page.
   enter later, so entering it moves no row; restores and loads reuse what the last one allocated
   ([prefabs](https://ecs.xgamedev.net/en/docs/guide/basics/prefabs#reserve)).
 - **Smaller additions.** `ReadOnlyMaybe<T>`, `buffer.SetCount(n)`, `entity.GetOrAdd(value)`,
-  `SaveEntitiesWithout`, `world.CollectIds`, enum elements in a `DynamicBuffer`, generic systems closed in another
+  `SaveEntitiesWithout`, `CopyEntities` (tagged copies in another world), `world.ReserveBuffers`, `world.CollectIds`, enum elements in a `DynamicBuffer`, generic systems closed in another
   assembly under Native AOT, `<IlcInstructionSet>native</IlcInstructionSet>` in the templates for the `Vector512`
   loops, `entity.Run(ref job, in filter, since)` for a static filter, and the generators do about half the work per
   edit. A `Mut<T>` built by hand for a row of a batch job takes the run's `MutColumn`
@@ -362,6 +405,11 @@ Markdown copy of every page.
 - **Bulk creation without handles.** `world.Instantiate(prefab, count)` and `world.CreateEntities(count, a, b)` spawn a
   wave with no array to rent, for code that reads no handle
   ([prefabs](https://ecs.xgamedev.net/en/docs/guide/basics/prefabs#instantiate-a-wave)).
+
+**Changes that need code changes** beside the systems one above: `World.ParallelChunkRows` is `World.MaxChunkSize`
+(a code fix renames it), `[WithAny<T>]` with one type and `QueryFilter.WithAny<T>()` are gone (name the whole set, as in
+`[WithAny<Frozen, Stunned>]`), and several analyzer suggestions are warnings now, which matters to a build that treats
+warnings as errors.
 
 Earlier releases are in the [changelog](https://ecs.xgamedev.net/en/docs/changelog), and what to change when upgrading in
 the [migration guide](https://ecs.xgamedev.net/en/docs/migration).

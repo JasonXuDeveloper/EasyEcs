@@ -8,10 +8,11 @@ icon: ListChecks
 import { Gauge, Rocket, Scale, Swords } from 'lucide-react';
 
 Every feature of EasyEcs on one page, grouped by the job it does on a server: simulate a world, react to what
-changed, find entities, structure them, persist them, and scale across cores. Each entry says what the feature
-does, when to use it and when not, what it costs, and links to its guide page.
+changed, find entities, structure them, persist them, and scale across cores. Within a group the basics come first.
+Each entry says what the feature does, when to use it and when not, what it costs, and links to its guide page. To pick
+between two features that do one job, see [What to use when](/en/docs/choose).
 
-Every feature below ships in the one `EasyEcs` package, works on the same world, allocates nothing on its hot path
+Every feature below ships in the one `EasyEcs` package (native interop adds `EasyEcs.Native`), works on the same world, allocates nothing on its hot path
 after warm-up, and is covered by the unit tests and a BenchmarkDotNet benchmark. The
 [battle server](/en/docs/example) uses most of them in one program; its full tick of 100,000 units takes
 <BenchValue k="tick.battle" />.
@@ -22,13 +23,13 @@ after warm-up, and is covered by the unit tests and a BenchmarkDotNet benchmark.
 
 | Job | Features |
 | --- | --- |
-| [Simulate](#simulate) | [worlds and entities](#worlds-and-entities), [components and tags](#components-and-tags), [generated members](#generated-members), [generated parts](#generated-parts), systems and [`[ForEach]`](#systems-and-foreach), [generic systems](#generic-systems), [filters](#filters), [optional components](#optional-components), [batch methods](#batch-methods), [singletons](#singletons), [ordering, groups and intervals](#system-groups-and-intervals), [slices](#slices), [immediate structural changes](#immediate-structural-changes), [events destroyed after the pass](#consume), [ad-hoc queries](#ad-hoc-queries) |
+| [Simulate](#simulate) | [worlds and entities](#worlds-and-entities), [components and tags](#components-and-tags), [generated members](#generated-members), systems and [`[ForEach]`](#systems-and-foreach), [filters](#filters), [singletons](#singletons), [optional components](#optional-components), [ordering, groups and intervals](#system-groups-and-intervals), [immediate structural changes](#immediate-structural-changes), [ad-hoc queries](#ad-hoc-queries), [events destroyed after the pass](#consume), [a budget per run](#max-rows), [slices](#slices), [lambda passes](#lambda-passes), [views](#views), [generated parts](#generated-parts), [generic systems](#generic-systems), [pass fusion](#pass-fusion), [batch methods](#batch-methods), [vector loops](#vector-loops) |
 | [React to changes](#react) | [change tracking](#change-tracking), [writes that count only when the value changed](#write-only-when-changed), [removal detection](#removal-detection), [destroy log](#destroy-log), [cleanup components](#cleanup-components), [disable and enable](#disable-and-enable) |
-| [Find](#find) | [value indexes](#value-indexes), [unique keys](#unique-keys), [ordered ranges](#ordered-ranges), [table groups](#table-groups) |
-| [Structure](#structure) | [relations](#relations), [hierarchy](#hierarchy), [dynamic buffers](#dynamic-buffers), [prefabs and cloning](#prefabs-and-cloning) |
+| [Find](#find) | [value indexes](#value-indexes), [unique keys](#unique-keys), [ordered ranges](#ordered-ranges), [table groups](#table-groups), [ordered tables](#ordered-tables) |
+| [Structure](#structure) | [prefabs and cloning](#prefabs-and-cloning), [dynamic buffers](#dynamic-buffers), [hierarchy](#hierarchy), [relations](#relations) |
 | [Persist](#persist) | [snapshots](#snapshots), [saves](#saves), [migration](#migration), [unloading plugin types](#unloading) |
-| [Scale](#scale) | [one world per thread](#threading-model), [parallel systems](#parallel-systems), parallel [`[ForEach]`](#parallel-foreach), [reductions](#reductions), [scratch and lookups](#scratch-and-lookups), [records out of a pass](#emit), [deterministic random numbers](#entity-random), [parallel loops over other data](#parallel-for), [grid tiles](#grid-tiles), [bulk operations](#bulk-operations) |
-| [Build and operate](#operate) | [analyzer and code fixes](#analyzer), [per-system timing](#per-system-timing), [the schedule](#schedule), [errors](#errors), [introspection](#introspection), [giving memory back](#trim-excess), [Native AOT](#native-aot), [hosting and testing](#hosting-and-testing), [templates and samples](#templates) |
+| [Scale](#scale) | [bulk operations](#bulk-operations), [one world per thread](#threading-model), [parallel systems](#parallel-systems), parallel [`[ForEach]`](#parallel-foreach), [reductions](#reductions), [records out of a pass](#emit), [scratch and lookups](#scratch-and-lookups), [deterministic random numbers](#entity-random), [parallel loops over other data](#parallel-for), [neighbor pairs](#pair-methods), [grid tiles](#grid-tiles), [stepping a grid](#stepping-grids) |
+| [Build and operate](#operate) | [analyzer and code fixes](#analyzer), [errors](#errors), [per-system timing](#per-system-timing), [the schedule](#schedule), [introspection](#introspection), [giving memory back](#trim-excess), [hosting and testing](#hosting-and-testing), [templates and samples](#templates), [Native AOT](#native-aot), [native interop](#native-interop) |
 
 ## Simulate [#simulate]
 
@@ -93,6 +94,170 @@ a read is never a write.
   structural.
 - **Guide:** [Entities and components](/en/docs/guide/basics/entities-and-components), [Cheat sheet](/en/docs/cheat-sheet#generated-members)
 
+### Systems and [ForEach] [#systems-and-foreach]
+
+A system is an `[EcsSystem] ref struct` of static methods with one job, never an object. A `[ForEach]` method is its whole loop: components (`ref` to
+write, `in` to read), singletons, the `Entity`, the `World`. The generator compiles each method into a struct job
+that the JIT inlines into the row loop. Static methods named `OnCreate`, `OnUpdate` and `OnDestroy` cover setup and per-update work; the world keeps
+each system's record (enabled, error, ticks, stats) and hands out a `SystemHandle` to it.
+
+- **Use it for:** all per-entity logic of a tick.
+- **Cost:** a `[ForEach]` system that adds `Velocity` to `Position` costs <BenchValue k="forEach.perEntity" /> per
+  entity, against <BenchValue k="rawArray.perEntity" /> for the same loop over two plain arrays. Per system and
+  update: one direct call from its assembly's system set (no virtual call), and per method a pass that reads the query
+  kept for its job type.
+- **Guide:** [Systems](/en/docs/guide/basics/systems), [ECS principles](/en/docs/ecs-principles)
+
+### Filters [#filters]
+
+`[With<T>]` requires a component that is not passed in, `[Without<T>]` excludes one, `[WithAny<T1, T2>]` requires one of
+several, `[Changed<T>]` and `[Removed<T>]` select by change tick. The same filters exist as a `QueryFilter` for
+ad-hoc code. A system group carries `[With<T>]`, `[Without<T>]` and `[WithAny<T1, T2>]` for all its systems, or
+implements `ISystemGroupWith<T>` / `ISystemGroupWithout<T>`, itself or through an interface it implements: a generic interface
+then gives each actor type its own filtered group, where an attribute could not name the type parameter.
+
+- **Use it for:** states (`[Without<Dead>]`), roles (`[With<Player>]`), alternatives
+  (`[WithAny<Frozen, Stunned>]`).
+- **Cost:** matching is cached per query shape; a table that cannot match is skipped once, a table where some rows
+  lack a component is tested 64 rows per bit word.
+- **Guide:** [Queries and filters](/en/docs/guide/basics/queries), [Group filters](/en/docs/guide/basics/systems#group-filters)
+
+### Singletons [#singletons]
+
+One struct per world (`ISingletonComponent`): clock, configuration, counters, a spatial grid. A `[ForEach]` method
+takes it as a `ref` or `in` parameter; `SingletonRef<T>` is a stable handle for code outside systems.
+
+- **Use it for:** all world-level state. Systems keep none.
+- **Instead of:** a static field, which every world would share.
+- **Cost:** one lookup per pass for a parameter.
+- **Guide:** [Singletons](/en/docs/guide/basics/singletons)
+
+### Optional components [#optional-components]
+
+A `Maybe<T>` parameter visits every entity whether or not it has `T`: `HasValue` says which, `Value` is the `ref`.
+One method replaces a `[With<T>]` and a `[Without<T>]` variant when the optional part is small. A
+`ReadOnlyMaybe<T>` is the read-only one: never stamped, scheduled as a read, and the only optional parameter an
+indexed component accepts.
+
+- **Use it for:** a bonus that only some entities have (armor on a damage roll, a buff on regeneration).
+- **Skip it for:** the hottest loops: two methods with `[With<T>]` / `[Without<T>]` test nothing per row.
+- **Cost:** one presence-bit test per row in a method that makes no structural change; a lookup per entity in one
+  that does.
+- **Guide:** [Systems](/en/docs/guide/basics/systems#maybe), [`ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#read-only-maybe)
+
+### Ordering, groups and intervals [#system-groups-and-intervals]
+
+Systems run in registration order, moved by `[UpdateBefore<T>]` / `[UpdateAfter<T>]`. `[UpdateInGroup<G>]` puts a
+system in a group that runs on `world.Update<G>()` only. `[UpdateInterval(N, Phase = P)]` runs a system every N-th
+update, spread over phases (`world.UpdateCount<G>()` is the count); `Enabled` switches it off. A group's filters (`[Without<Frozen>]`, or `ISystemGroupWith<T>` /
+`ISystemGroupWithout<T>` on the group or an interface it implements) apply to every `[ForEach]` method of its systems.
+
+- **Use it for:** different cadences: input on every wake-up, simulation on a fixed tick, saving every few seconds;
+  one group per kind of actor, declared once through a generic interface.
+- **Cost:** none beyond the systems; an empty group is a no-op. Cycles fail the build
+  ([EECS019](/en/docs/guide/help/analyzer#eecs019)).
+- **Guide:** [Systems](/en/docs/guide/basics/systems)
+
+### Immediate structural changes [#immediate-structural-changes]
+
+Create, destroy, add and remove apply at once, also inside a pass over the same tables. A pass visits each entity at
+most once: entities that leave before their turn are skipped, entities that join wait for the next pass, and the
+`ref` parameters of a `[ForEach]` method stay valid when the body moves its own entity.
+
+- **Use it for:** always. Write the change where the decision is made; later code and later systems of the same
+  update see it.
+- **Compared with command buffers:** libraries that defer changes to a buffer show systems a state that is about to
+  change, and the order of effects depends on when the buffer is played back. EasyEcs has no buffer to flush.
+- **Cost:** a pass that may change structure checks one counter after each entity; methods that cannot change
+  structure skip even that.
+- **Guide:** [Structural changes](/en/docs/guide/changes/structural-changes), [ref and await](/en/docs/guide/changes/refs-and-await)
+
+### Ad-hoc queries [#ad-hoc-queries]
+
+Iteration from any code: `foreach (var item in world.Query<T…>(filter))`, struct jobs (`world.ForEach`,
+`ForEachEntity`), `world.Count`, `world.Any`, and `world.CollectIds` for a bounded batch of matching ids. A static `[ForEach]` method outside a system gets a generated entry
+point (`Reports.CountAlive(world, ref alive)`) that runs it as a struct job with the caller's values.
+A static `[EntityMethod]` method runs on one entity, with the refs a pass would give it: its entry point
+(`Requests.TakeHit(unit, damage)`) returns `false` when the entity is not alive, lacks a component or fails the filter;
+`entity.Run<Health, TJob>(ref job, filter)` runs a hand-written job the same way. A job's `static int WriteMask` names the
+components that count as written (default: all); a job implementing `INoStructuralChanges` skips the structural
+bookkeeping. Code that learns the component types at run time uses `world.ForEachRuns`.
+
+- **Use it for:** tools, tests, request handlers between updates, one-off passes; `[EntityMethod]` for a request or a
+  message to one entity.
+- **Skip it for:** per-tick logic: a system is ordered, scheduled and measured.
+- **Cost:** allocation-free. `Count` sums table counts; `Any` stops at the first match; a struct job is the fastest
+  ad-hoc pass. An `[EntityMethod]` entry point (`entity.Run`) is O(1), plus O(1) per component its filter names.
+- **Guide:** [Queries and filters](/en/docs/guide/basics/queries), [`[EntityMethod]`](/en/docs/guide/basics/queries#run-on-one-entity),
+  [components chosen at run time](/en/docs/guide/basics/queries#runs)
+
+### Events destroyed after the pass [#consume]
+
+`[ForEach, Consume]` destroys exactly the rows its pass visited, when the pass ends: a method over event or command
+entities handles each one once, with no `entity.Destroy()` in its body.
+
+- **Use it for:** damage events, client commands, requests: entities that live for one pass.
+- **Skip it for:** entities that outlive the system that reads them; sliced methods
+  ([EECS085](/en/docs/guide/help/analyzer#eecs085)).
+- **Cost:** one `DestroyAll` per table after a pass without structural changes, instead of a destroy per row (a pass
+  that throws then destroys nothing); its system runs alone. [EECS084](/en/docs/guide/help/analyzer#eecs084) reports the
+  hand-written destroy.
+- **Guide:** [Systems](/en/docs/guide/basics/systems#consume)
+
+### A budget of rows per run [#max-rows]
+
+`[ForEach(MaxRows = N)]` runs a method on at most `N` matching rows per run of its system. The rows are collected when
+the run starts and the method runs on each outside the walk, so it may do what a pass refuses (`SaveEntities`,
+`LoadEntities`, any structural change). The rest wait for the next run.
+
+- **Use it for:** work too heavy or too irregular to finish in one tick: loads, saves, the requests a server serves per
+  tick.
+- **Skip it for:** work that can lag but must cover every row in turn ([slices](#slices)). What was served must stop
+  matching (`[Consume]`, or remove the request), or the next run takes the same rows again.
+- **Cost:** ids collected, then one entity lookup and a copy of the row's components per row; on one thread, with no
+  vector loop. [EECS118](/en/docs/guide/help/analyzer#eecs118) lists what it cannot be combined with,
+  [EECS119](/en/docs/guide/help/analyzer#eecs119) reports the loop written by hand.
+- **Guide:** [`MaxRows`](/en/docs/guide/basics/systems#max-rows), [a budget per tick](/en/docs/guide/changes/structural-changes#budget)
+
+### Slices [#slices]
+
+`[ForEach(Slices = N)]` spreads a method's rows over N runs of its system: each run visits one slice, about 1 / N of
+every matching table, cut at 64-row words, so every row is visited once per N runs. `system.RunCount` says which run
+this is (the slice is `RunCount % N`); `QueryFilter.Slice(index, of)` does the same for a struct job.
+
+- **Use it for:** work that may lag a little but costs too much on one tick: re-scoring AI targets, scanning for
+  idle sessions, decaying values of a large population.
+- **Skip it for:** `[Changed<T>]` / `[Removed<T>]` methods, which must see every change
+  ([EECS035](/en/docs/guide/help/analyzer#eecs035)), and logic that must touch every row every tick. Rows that move
+  between runs may be skipped or visited twice in one cycle.
+- **Cost:** about 1 / N of the rows per run, plus the table walk; with `[UpdateInterval(M)]`, a row is visited once per
+  N × M updates. `Query`, `Count` and the bulk calls refuse a sliced filter.
+- **Guide:** [Systems](/en/docs/guide/basics/systems)
+
+### Lambda passes [#lambda-passes]
+
+`world.ForEach(static (ref Position p, in Velocity v) => ...)` and `ForEachParallel` run a `static` lambda as a pass:
+the generator turns the call into the job a `[ForEach]` method would get, vector loop included. Values from the method
+around it are passed before the lambda, attributes on the lambda are its filters.
+
+- **Use it for:** a short pass that belongs to one request handler or setup method.
+- **Skip it for:** a pass that grows or needs a test of its own (a `[ForEach]` method); `Maybe<T>`, spans and grid tiles.
+- **Cost:** that of the `[ForEach]` method; no closure and no delegate.
+  [EECS095](/en/docs/guide/help/analyzer#eecs095) rejects a lambda that captures.
+- **Guide:** [Lambda passes](/en/docs/guide/basics/queries#lambda-passes)
+
+### Views [#views]
+
+A `[View]` is a `ref struct` whose fields are refs to several components of one entity, with the methods that use them.
+A `[ForEach]` or `[EntityMethod]` method takes it by value, and `entity.AsFighter()` / `TryGetFighter(out …)` build it
+outside a pass.
+
+- **Use it for:** a rule over the same few components that several methods share (a hit reduced by armor).
+- **Skip it for:** one method: take the components as parameters.
+- **Cost:** none: the generated code builds it over the row.
+  [EECS098-101](/en/docs/guide/help/analyzer#eecs098) report the misuses.
+- **Guide:** [`[View]`](/en/docs/guide/basics/systems#views)
+
 ### Generated parts [#generated-parts]
 
 Attributes declare what a component or singleton would otherwise implement by hand, and the generator writes it into
@@ -115,20 +280,6 @@ public partial struct Census : ISingletonComponent { [Sum] public int Alive; [Ma
 - **Guide:** [Generated parts](/en/docs/guide/basics/entities-and-components#declared-parts),
   [EECS062-069](/en/docs/guide/help/analyzer#eecs062)
 
-### Systems and [ForEach] [#systems-and-foreach]
-
-A system is an `[EcsSystem] ref struct` of static methods with one job, never an object. A `[ForEach]` method is its whole loop: components (`ref` to
-write, `in` to read), singletons, the `Entity`, the `World`. The generator compiles each method into a struct job
-that the JIT inlines into the row loop. Static methods named `OnCreate`, `OnUpdate` and `OnDestroy` cover setup and per-update work; the world keeps
-each system's record (enabled, error, ticks, stats) and hands out a `SystemHandle` to it.
-
-- **Use it for:** all per-entity logic of a tick.
-- **Cost:** a `[ForEach]` system that adds `Velocity` to `Position` costs <BenchValue k="forEach.perEntity" /> per
-  entity, against <BenchValue k="rawArray.perEntity" /> for the same loop over two plain arrays. Per system and
-  update: one direct call from its assembly's system set (no virtual call), and per method a pass that reads the query
-  kept for its job type.
-- **Guide:** [Systems](/en/docs/guide/basics/systems), [ECS principles](/en/docs/ecs-principles)
-
 ### Generic systems [#generic-systems]
 
 A system can be generic: each closed type (`CountOf<Position>`, `CountOf<Health>`) is a system of its own, with its
@@ -142,32 +293,29 @@ static helpers: a ref struct has no base class.
   WebAssembly run them too; a type closed by reflection only has no code (`AddSystem` throws).
 - **Guide:** [Systems](/en/docs/guide/basics/systems#generic-systems)
 
-### Filters [#filters]
+### Pass fusion [#pass-fusion]
 
-`[With<T>]` requires a component that is not passed in, `[Without<T>]` excludes one, `[WithAny<T1, T2>]` requires one of
-several, `[Changed<T>]` and `[Removed<T>]` select by change tick. The same filters exist as a `QueryFilter` for
-ad-hoc code. A system group carries `[With<T>]`, `[Without<T>]` and `[WithAny<T1, T2>]` for all its systems, or
-implements `ISystemGroupWith<T>` / `ISystemGroupWithout<T>`, itself or through an interface it implements: a generic interface
-then gives each actor type its own filtered group, where an attribute could not name the type parameter.
+The generator merges consecutive `[ForEach]` methods that visit the same rows into one walk, with the results of
+separate passes: each row is read from memory once. Two systems that run one after the other can share a walk too.
 
-- **Use it for:** states (`[Without<Dead>]`), roles (`[With<Player>]`), alternatives
-  (`[WithAny<Frozen, Stunned>]`).
-- **Cost:** matching is cached per query shape; a table that cannot match is skipped once, a table where some rows
-  lack a component is tested 64 rows per bit word.
-- **Guide:** [Queries and filters](/en/docs/guide/basics/queries), [Group filters](/en/docs/guide/basics/systems#group-filters)
+- **Use it for:** nothing to do: it is automatic. `FusionMode.Require` turns a lost walk into a build error,
+  `FusionMode.Off` keeps a pass apart.
+- **Cost:** none. It pays once the rows no longer fit in the cache; vector loops and span methods share the walk only
+  from 131,072 matching rows unless two of them write the same component.
+  [EECS093](/en/docs/guide/help/analyzer#eecs093) says what keeps two similar methods apart.
+- **Guide:** [Pass fusion](/en/docs/guide/basics/systems#fusion)
 
-### Optional components [#optional-components]
+### Batch methods [#batch-methods]
 
-A `Maybe<T>` parameter visits every entity whether or not it has `T`: `HasValue` says which, `Value` is the `ref`.
-One method replaces a `[With<T>]` and a `[Without<T>]` variant when the optional part is small. A
-`ReadOnlyMaybe<T>` is the read-only one: never stamped, scheduled as a read, and the only optional parameter an
-indexed component accepts.
+A `[ForEach]` method that takes `Span<T>` / `ReadOnlySpan<T>` receives whole runs of matching rows, one call per run,
+for code you vectorize with `Vector<T>`. `world.ForEachBatch` does the same for ad-hoc jobs.
 
-- **Use it for:** a bonus that only some entities have (armor on a damage roll, a buff on regeneration).
-- **Skip it for:** the hottest loops: two methods with `[With<T>]` / `[Without<T>]` test nothing per row.
-- **Cost:** one presence-bit test per row in a method that makes no structural change; a lookup per entity in one
-  that does.
-- **Guide:** [Systems](/en/docs/guide/basics/systems#maybe), [`ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#read-only-maybe)
+- **Use it for:** arithmetic over many rows (movement, decay, sums).
+- **Skip it for:** logic that changes structure: the world's structure is frozen during a batch method.
+- **Cost:** one call per run of rows instead of one per entity. `Lanes.Compact` and `Lanes.Selection` pick the rows of a
+  mask in hand-written vector code; a job implementing `IForEachMasked` takes filtered rows 64 at a time.
+- **Guide:** [Batch methods](/en/docs/guide/basics/systems#batch-methods),
+  [`ForEachMasked`](/en/docs/guide/basics/queries#masked)
 
 ### Vector loops the generator writes (SIMD) [#vector-loops]
 
@@ -178,109 +326,17 @@ job: `if` and `?:` become masks, singletons and constants are copied to every la
 one vector each, and the results are those of the per-row method bit for bit.
 
 - **Use it for:** arithmetic over many rows: decay, integration, clamps, counters.
-- **Skip it for:** nothing: it is automatic. A method that does not qualify (lanes of two sizes, a call on every
-  path) runs row by row as before, and [EECS055](/en/docs/guide/help/analyzer#eecs055) names why;
-  `SimdMode = SimdMode.Require` makes that a build error ([EECS056](/en/docs/guide/help/analyzer#eecs056)), `SimdMode.Off`
-  silences it. Parallel methods, `Maybe<T>` parameters, `byte` and `short` lanes, `Vector2` / `Vector3` fields, whole
-  values (`new T(...)`, `with`) and a call under a condition get the loop too; `FloatMode.Fast` lets `Sin`, `Exp`,
+- **Skip it for:** nothing: it is automatic. A method that does not qualify (lanes of two sizes, a `Mut<T>`, a
+  `World`, a call on every path) runs row by row as before, and [EECS055](/en/docs/guide/help/analyzer#eecs055) names
+  why; `SimdMode = SimdMode.Require` makes that a build error ([EECS056](/en/docs/guide/help/analyzer#eecs056)),
+  `SimdMode.Off` silences it. Parallel methods, `Maybe<T>` parameters, `byte` and `short` lanes, `Vector2` / `Vector3`
+  fields, whole values (`new T(...)`, `with`), a call under a condition, many structural changes under a condition,
+  `Emit<T>` records and loops over a buffer's span inside the method get one too; `FloatMode.Fast` lets `Sin`, `Exp`,
   `Log` and friends take vector approximations. `SystemInfo.Loops` names the loop each method got.
 - **Cost:** none at run time beyond the loop itself, written at compile time; a `Reduce<T>` keeps one accumulator per
   lane.
 - **Guide:** [Vector loops](/en/docs/guide/performance/vector-loops), [FloatMode](/en/docs/guide/performance/vector-loops#float-mode),
   [high-performance patterns](/en/docs/guide/performance/high-performance)
-
-### Batch methods [#batch-methods]
-
-A `[ForEach]` method that takes `Span<T>` / `ReadOnlySpan<T>` receives whole runs of matching rows, one call per run,
-for code you vectorize with `Vector<T>`. `world.ForEachBatch` does the same for ad-hoc jobs.
-
-- **Use it for:** arithmetic over many rows (movement, decay, sums).
-- **Skip it for:** logic that changes structure: the world's structure is frozen during a batch method.
-- **Cost:** one call per run of rows instead of one per entity.
-- **Guide:** [Systems](/en/docs/guide/basics/systems)
-
-### Singletons [#singletons]
-
-One struct per world (`ISingletonComponent`): clock, configuration, counters, a spatial grid. A `[ForEach]` method
-takes it as a `ref` or `in` parameter; `SingletonRef<T>` is a stable handle for code outside systems.
-
-- **Use it for:** all world-level state. Systems keep none.
-- **Instead of:** a static field, which every world would share.
-- **Cost:** one lookup per pass for a parameter.
-- **Guide:** [Singletons](/en/docs/guide/basics/singletons)
-
-### Ordering, groups and intervals [#system-groups-and-intervals]
-
-Systems run in registration order, moved by `[UpdateBefore<T>]` / `[UpdateAfter<T>]`. `[UpdateInGroup<G>]` puts a
-system in a group that runs on `world.Update<G>()` only. `[UpdateInterval(N, Phase = P)]` runs a system every N-th
-update, spread over phases (`world.UpdateCount<G>()` is the count); `Enabled` switches it off. A group's filters (`[Without<Frozen>]`, or `ISystemGroupWith<T>` /
-`ISystemGroupWithout<T>` on the group or an interface it implements) apply to every `[ForEach]` method of its systems.
-
-- **Use it for:** different cadences: input on every wake-up, simulation on a fixed tick, saving every few seconds;
-  one group per kind of actor, declared once through a generic interface.
-- **Cost:** none beyond the systems; an empty group is a no-op. Cycles fail the build
-  ([EECS019](/en/docs/guide/help/analyzer#eecs019)).
-- **Guide:** [Systems](/en/docs/guide/basics/systems)
-
-### Slices [#slices]
-
-`[ForEach(Slices = N)]` spreads a method's rows over N runs of its system: each run visits one slice, about 1 / N of
-every matching table, cut at 64-row words, so every row is visited once per N runs. `system.RunCount` says which run
-this is (the slice is `RunCount % N`); `QueryFilter.Slice(index, of)` does the same for a struct job.
-
-- **Use it for:** work that may lag a little but costs too much on one tick: re-scoring AI targets, scanning for
-  idle sessions, decaying values of a large population.
-- **Skip it for:** `[Changed<T>]` / `[Removed<T>]` methods, which must see every change
-  ([EECS035](/en/docs/guide/help/analyzer#eecs035)), and logic that must touch every row every tick. Rows that move
-  between runs may be skipped or visited twice in one cycle.
-- **Cost:** about 1 / N of the rows per run, plus the table walk; with `[UpdateInterval(M)]`, a row is visited once per
-  N × M updates. `Query`, `Count` and the bulk calls refuse a sliced filter.
-- **Guide:** [Systems](/en/docs/guide/basics/systems)
-
-### Immediate structural changes [#immediate-structural-changes]
-
-Create, destroy, add and remove apply at once, also inside a pass over the same tables. A pass visits each entity at
-most once: entities that leave before their turn are skipped, entities that join wait for the next pass, and the
-`ref` parameters of a `[ForEach]` method stay valid when the body moves its own entity.
-
-- **Use it for:** always. Write the change where the decision is made; later code and later systems of the same
-  update see it.
-- **Compared with command buffers:** libraries that defer changes to a buffer show systems a state that is about to
-  change, and the order of effects depends on when the buffer is played back. EasyEcs has no buffer to flush.
-- **Cost:** a pass that may change structure checks one counter after each entity; methods that cannot change
-  structure skip even that.
-- **Guide:** [Structural changes](/en/docs/guide/changes/structural-changes), [ref and await](/en/docs/guide/changes/refs-and-await)
-
-### Events destroyed after the pass [#consume]
-
-`[ForEach, Consume]` destroys exactly the rows its pass visited, when the pass ends: a method over event or command
-entities handles each one once, with no `entity.Destroy()` in its body.
-
-- **Use it for:** damage events, client commands, requests: entities that live for one pass.
-- **Skip it for:** entities that outlive the system that reads them; sliced methods
-  ([EECS085](/en/docs/guide/help/analyzer#eecs085)).
-- **Cost:** one `DestroyAll` per table after a pass without structural changes, instead of a destroy per row (a pass
-  that throws then destroys nothing); its system runs alone. [EECS084](/en/docs/guide/help/analyzer#eecs084) reports the
-  hand-written destroy.
-- **Guide:** [Systems](/en/docs/guide/basics/systems#consume)
-
-### Ad-hoc queries [#ad-hoc-queries]
-
-Iteration from any code: `foreach (var item in world.Query<T…>(filter))`, struct jobs (`world.ForEach`,
-`ForEachEntity`), `world.Count`, `world.Any`, and `world.CollectIds` for a bounded batch of matching ids. A static `[ForEach]` method outside a system gets a generated entry
-point (`Reports.CountAlive(world, ref alive)`) that runs it as a struct job with the caller's values.
-A static `[EntityMethod]` method runs on one entity, with the refs a pass would give it: its entry point
-(`Requests.TakeHit(unit, damage)`) returns `false` when the entity is not alive, lacks a component or fails the filter;
-`entity.Run<Health, TJob>(ref job, filter)` runs a hand-written job the same way. A job's `static int WriteMask` names the
-components that count as written (default: all); a job implementing `INoStructuralChanges` skips the structural
-bookkeeping.
-
-- **Use it for:** tools, tests, request handlers between updates, one-off passes; `[EntityMethod]` for a request or a
-  message to one entity.
-- **Skip it for:** per-tick logic: a system is ordered, scheduled and measured.
-- **Cost:** allocation-free. `Count` sums table counts; `Any` stops at the first match; a struct job is the fastest
-  ad-hoc pass. An `[EntityMethod]` entry point (`entity.Run`) is O(1), plus O(1) per component its filter names.
-- **Guide:** [Queries and filters](/en/docs/guide/basics/queries), [`[EntityMethod]`](/en/docs/guide/basics/queries#run-on-one-entity)
 
 ## React to changes [#react]
 
@@ -425,7 +481,8 @@ holds (`Set`, create, `Instantiate`, `Clone`, `SetAll`, `Enable`, loads and move
 - **Cost:** the index exists from the first table holding the component, so every write is checked: one hash probe
   per changed key, an extra pass over the rows for the bulk calls and loads. `Get` and `TryGet` are a hash probe
   that reads the key's record alone: a unique key holds its entity inline, with no array per key. A key that maps
-  onto bounded slots (`IDirectMapped<TKey>`: grid cells, small ids) is found by one array entry instead
+  onto bounded slots (`IDirectMapped<TKey>`, or `[UniqueKey(SlotsPerAxis = n)]` for grid coordinates: cells, small ids)
+  is found by one array entry instead
   ([direct-mapped keys](/en/docs/guide/data/indexes-and-relations#direct-index)).
 - **Guide:** [Indexes and relations](/en/docs/guide/data/indexes-and-relations)
 
@@ -450,6 +507,20 @@ moves the entity to its group's tables.
 - **Cost:** O(entities) once at `GroupBy`; one row copy per change of group.
 - **Guide:** [Groups](/en/docs/guide/data/groups)
 
+### Ordered tables [#ordered-tables]
+
+`[OrderBy]` on a member of a `partial` component keeps that component's tables sorted by the value: rows close in the
+key are close in memory. A [pair method](#pair-methods) asks for an order by position by itself. The sort runs at the
+start of an update every `Interval` updates (10 by default).
+
+- **Use it for:** rows that code walks or searches in an order of its own: a space order, a rank, a deadline.
+- **Skip it for:** finding entities by a value on demand (a [value index](#value-indexes)); a ranking that does not
+  need to lie in memory ([ordered ranges](#ordered-ranges)).
+- **Cost:** a sort is O(rows × (key bytes + columns)), O(rows) when already in order, and allocates nothing after
+  warm-up. Refs end at a sort, as at any structural change.
+- **Guide:** [`[OrderBy]`](/en/docs/guide/performance/pairs#order-by),
+  [`RowClusters` and `SortRows`](/en/docs/guide/basics/queries#clusters)
+
 ## Structure [#structure]
 
 Links between entities, lists inside entities, and kinds of entities to spawn from.
@@ -473,32 +544,23 @@ world.Instantiate(goblin, 100);
 var guard = world.Instantiate(goblin, new ChildOf(archer));          // its own parent, one row copy
 ```
 
-### Relations [#relations]
+### Prefabs and cloning [#prefabs-and-cloning]
 
-A component indexed by an `EntityId` links each entity to one target (an arrow to its archer), and the index lists
-the entities pointing at a target. An `IRelation` element links an entity to many targets (a hero in several
-parties) through `Link` / `Unlink`, with `world.Relations<T>()` for the reverse lookup.
-`WhenTargetDestroyed(TargetPolicy…)` decides what a link does when its target dies: keep, remove or destroy.
+A `Prefab` is a recipe of component values that belongs to no world, so no query sees it and no system filters it
+out. Declare a kind as a `[Prefab]` partial struct (one field per component; the generator writes `Goblin.Prefab`), or
+build the recipe in code. `world.Instantiate(prefab)` creates an entity, `Instantiate(prefab, span)` a wave; `new Prefab(base)` makes a
+variant, `AddMember()` a group (a boss with its minions). `Instantiate(prefab, new ChildOf(boss), new Position(x, y))`
+gives the instance up to nine components of its own in the same call: they replace the prefab's values or add to them.
+`entity.Clone()` copies a living entity. `SetAbsent<T>()` gives the recipe a column for `T` without the component, so
+a state its instances enter later (`SetEnraged()`) flips a presence bit instead of moving the row.
 
-- **Use it for:** ownership, party membership, the units a buff applies to, items with state of their own.
-- **Skip it for:** a bag of plain values only its owner reads: a [dynamic buffer](#dynamic-buffers) is one component
-  instead of an entity per item.
-- **Cost:** reverse lookups are O(1) to start and O(1) per link; an `IRelation` link costs 20 bytes plus 8 in its
-  target's list, recycled.
-- **Guide:** [Indexes and relations](/en/docs/guide/data/indexes-and-relations)
-
-### Hierarchy [#hierarchy]
-
-The built-in `ChildOf(EntityId Parent)` component links a child to its parent. `world.Children(parent)` lists the
-children, `world.Descendants(root)` walks the whole subtree depth first (each entity before its children, the root
-excluded) and `.AddTo(ids, includeRoot: true)` collects it into a list for a move or a save, `SetChildOf(other)`
-re-parents, and destroying a parent destroys its descendants.
-
-- **Use it for:** a ship and its turrets, a player and the items attached to them, a squad and its members.
-- **Skip it for:** transform propagation: there is no built-in world transform; write the system that needs it.
-- **Cost:** `Children` is O(1) to start and O(1) per child, after the first call indexes every `ChildOf`;
-  `Descendants` is O(1) per entity and allocates nothing once warm; a cascade is O(1) per link.
-- **Guide:** [Hierarchy](/en/docs/guide/data/hierarchy)
+- **Use it for:** kinds of entities spawned again and again: NPC types, projectiles, loot, defined in code or
+  loaded from configuration; with components, a spawn whose parent, position or owner differs per instance.
+- **Skip it for:** entities whose values all differ: create them with their values.
+- **Cost:** one row copy per instance, also with components (no move after the copy); a wave passes the structural
+  gate once and grows its table at most once. `world.Reserve(prefab, n)` and `ReserveBuffers(prefab, n)` allocate a
+  wave's room before it comes.
+- **Guide:** [Prefabs](/en/docs/guide/basics/prefabs)
 
 ### Dynamic buffers [#dynamic-buffers]
 
@@ -516,21 +578,32 @@ write through `in` does not compile. Snapshots copy the elements.
   the span to write a whole buffer in place.
 - **Guide:** [Dynamic buffers](/en/docs/guide/data/dynamic-buffers), [the buffer pool](/en/docs/guide/data/dynamic-buffers#pool), [ECS principles, rule 8](/en/docs/ecs-principles#8-choose-how-to-hold-a-collection)
 
-### Prefabs and cloning [#prefabs-and-cloning]
+### Hierarchy [#hierarchy]
 
-A `Prefab` is a recipe of component values that belongs to no world, so no query sees it and no system filters it
-out. `world.Instantiate(prefab)` creates an entity, `Instantiate(prefab, span)` a wave; `new Prefab(base)` makes a
-variant, `AddMember()` a group (a boss with its minions). `Instantiate(prefab, new ChildOf(boss), new Position(x, y))`
-gives the instance up to nine components of its own in the same call: they replace the prefab's values or add to them.
-`entity.Clone()` copies a living entity. `SetAbsent<T>()` gives the recipe a column for `T` without the component, so
-a state its instances enter later (`SetEnraged()`) flips a presence bit instead of moving the row.
+The built-in `ChildOf(EntityId Parent)` component links a child to its parent. `world.Children(parent)` lists the
+children, `world.Descendants(root)` walks the whole subtree depth first (each entity before its children, the root
+excluded) and `.AddTo(ids, includeRoot: true)` collects it into a list for a move or a save, `SetChildOf(other)`
+re-parents, and destroying a parent destroys its descendants.
 
-- **Use it for:** kinds of entities spawned again and again: NPC types, projectiles, loot, defined in code or
-  loaded from configuration; with components, a spawn whose parent, position or owner differs per instance.
-- **Skip it for:** entities whose values all differ: create them with their values.
-- **Cost:** one row copy per instance, also with components (no move after the copy); a wave passes the structural
-  gate once and grows its table at most once.
-- **Guide:** [Prefabs](/en/docs/guide/basics/prefabs)
+- **Use it for:** a ship and its turrets, a player and the items attached to them, a squad and its members.
+- **Skip it for:** transform propagation: there is no built-in world transform; write the system that needs it.
+- **Cost:** `Children` is O(1) to start and O(1) per child, after the first call indexes every `ChildOf`;
+  `Descendants` is O(1) per entity and allocates nothing once warm; a cascade is O(1) per link.
+- **Guide:** [Hierarchy](/en/docs/guide/data/hierarchy)
+
+### Relations [#relations]
+
+A component indexed by an `EntityId` links each entity to one target (an arrow to its archer), and the index lists
+the entities pointing at a target. An `IRelation` element links an entity to many targets (a hero in several
+parties) through `Link` / `Unlink`, with `world.Relations<T>()` for the reverse lookup.
+`WhenTargetDestroyed(TargetPolicy…)` decides what a link does when its target dies: keep, remove or destroy.
+
+- **Use it for:** ownership, party membership, the units a buff applies to, items with state of their own.
+- **Skip it for:** a bag of plain values only its owner reads: a [dynamic buffer](#dynamic-buffers) is one component
+  instead of an entity per item.
+- **Cost:** reverse lookups are O(1) to start and O(1) per link; an `IRelation` link costs 20 bytes plus 8 in its
+  target's list, recycled.
+- **Guide:** [Indexes and relations](/en/docs/guide/data/indexes-and-relations)
 
 ## Persist [#persist]
 
@@ -580,7 +653,8 @@ appears is marked `[NotSaved]`: every save leaves it out, and it needs no format
 
 `SaveEntities` and `LoadEntities` move related entities (a player and what they own) to another world through
 bytes, with new ids and the links inside the group rewritten. `MoveEntities` does it between two worlds of the same
-thread without encoding. A record saves only what persists: `SaveEntitiesWith(writer, ids, set)` with a `ComponentSet`
+thread without encoding, and `CopyEntities<TTag>(target, ids, set)` puts tagged copies there while the originals stay
+(ghost rows past a zone's border). A record saves only what persists: `SaveEntitiesWith(writer, ids, set)` with a `ComponentSet`
 writes the components of the set, and `LoadEntitiesInto(bytes, entities)` puts them onto entities that exist already;
 with `markWritten: false` the restored values do not count as changed, so a saver of changed rows does not write them
 straight back. `SaveEntitiesWithout(writer, ids, set)` is the other way round: everything but the set, for the data a
@@ -589,7 +663,8 @@ load computes again.
 - **Use it for:** a player changing zone or server, a match handing its survivors to a lobby (collect the group with
   `Descendants`); records for actors whose entity exists before its stored state arrives.
 - **Cost:** O(entities given × components); `MoveEntities` copies rows directly.
-- **Guide:** [Migration and unloading](/en/docs/guide/saves/migration-and-unload), [Records](/en/docs/guide/saves/migration-and-unload#records)
+- **Guide:** [Migration and unloading](/en/docs/guide/saves/migration-and-unload), [Records](/en/docs/guide/saves/migration-and-unload#records),
+  [Copies](/en/docs/guide/saves/migration-and-unload#copy-entities)
 
 ### Unloading plugin types [#unloading]
 
@@ -604,6 +679,16 @@ carried over by a save.
 ## Scale [#scale]
 
 More entities, more cores, bigger waves.
+
+### Bulk operations [#bulk-operations]
+
+`world.CreateEntities(span, a, b)` spawns a wave with the same values, `Instantiate(prefab, span)` a wave of a
+prefab, `DestroyAll<T>(filter)` destroys every match. `SetAll`, `RemoveAll`, `DisableAll` and `EnableAll`
+change one component on every match, whole 64-row words at a time.
+
+- **Use it for:** waves of monsters, clearing a zone, a round reset, a status lifted from everyone.
+- **Cost:** one pass through the structural gate per call and at most one table growth.
+- **Guide:** [Bulk operations](/en/docs/guide/changes/bulk)
 
 ### One world per thread [#threading-model]
 
@@ -649,7 +734,8 @@ for struct jobs.
 A `ref Reduce<T>` parameter turns a `[ForEach]` pass into a total: `T` is a singleton whose fields carry `[Sum]`, `[Min]`, `[Max]`, ... (or that implements `IReduction<T>`
 by hand: `Identity`, `Combine`), each chunk of a parallel pass (or the pass on one thread) adds into its own partial result,
 and the partial results, combined in row order, replace `T` when the pass ends: OpenMP's `reduction`, MPI's
-`Allreduce`.
+`Allreduce`. `[Accumulate]` on the singleton adds each pass to the world's value instead of replacing it, and
+`[MinBy]` / `[MaxBy]` keep the whole struct of the row with the lowest or highest key.
 
 - **Use it for:** the units alive, a resource's total, a crowd's extent: one result per pass over many rows.
 - **Skip it for:** results per entity (a component of the row), and totals a few rows change per tick (update them
@@ -659,7 +745,21 @@ and the partial results, combined in row order, replace `T` when the pass ends: 
   `ChunkSize`. [EECS057](/en/docs/guide/help/analyzer#eecs057) rejects a second write of `T`;
   [EECS060](/en/docs/guide/help/analyzer#eecs060) and [EECS061](/en/docs/guide/help/analyzer#eecs061) report the shared
   counters and job fields it replaces.
-- **Guide:** [Threading](/en/docs/guide/performance/threading#reductions)
+- **Guide:** [Results from a pass](/en/docs/guide/basics/singletons#results), [Threading](/en/docs/guide/performance/threading#reductions)
+
+### Records out of a pass [#emit]
+
+An `Emit<T>` parameter appends records (hits, sounds, messages) to its chunk's own list, with no lock or atomic; when
+the pass ends, the lists join singleton `Emitted<T>` in row order (Unity's `NativeStream`, a parallel append). A
+`[Drain]` method then handles the records one by one, in that order, and clears them.
+
+- **Use it for:** what a parallel pass produces for other entities or for the network: damage to apply, events to
+  send.
+- **Skip it for:** a result per row (a component of the row) or one total (a [reduction](#reductions)).
+- **Cost:** an append into the chunk's pooled list per record, one copy of each list when the pass ends; 0 bytes in
+  steady state. [EECS089](/en/docs/guide/help/analyzer#eecs089) reports a list filled by hand,
+  [EECS070](/en/docs/guide/help/analyzer#eecs070) a pass that reads its own records.
+- **Guide:** [`Emit<T>` and `[Drain]`](/en/docs/guide/basics/singletons#records), [Threading](/en/docs/guide/performance/threading#emit)
 
 ### Scratch and lookups in parallel methods [#scratch-and-lookups]
 
@@ -676,20 +776,6 @@ it runs. `Lookup<T>` reads component `T` of any entity as it was before the pass
   `T`; [EECS058](/en/docs/guide/help/analyzer#eecs058) keeps scratch memory out of the world,
   [EECS059](/en/docs/guide/help/analyzer#eecs059) a lookup away from a component the method writes.
 - **Guide:** [Scratch](/en/docs/guide/performance/threading#scratch), [lookups](/en/docs/guide/basics/queries#lookups)
-
-### Records out of a pass [#emit]
-
-An `Emit<T>` parameter appends records (hits, sounds, messages) to its chunk's own list, with no lock or atomic; when
-the pass ends, the lists join singleton `Emitted<T>` in row order (Unity's `NativeStream`, a parallel append). A later
-system applies the records and clears them.
-
-- **Use it for:** what a parallel pass produces for other entities or for the network: damage to apply, events to
-  send.
-- **Skip it for:** a result per row (a component of the row) or one total (a [reduction](#reductions)).
-- **Cost:** an append into the chunk's pooled list per record, one copy of each list when the pass ends; 0 bytes in
-  steady state. [EECS089](/en/docs/guide/help/analyzer#eecs089) reports a list filled by hand,
-  [EECS070](/en/docs/guide/help/analyzer#eecs070) a pass that reads its own records.
-- **Guide:** [Threading](/en/docs/guide/performance/threading#emit)
 
 ### Deterministic random numbers [#entity-random]
 
@@ -708,7 +794,8 @@ seed repeats them.
 
 `world.ParallelFor` runs a struct job over data that is not rows of a table, on the runner of parallel `[ForEach]`
 methods: an `IForRange` job over a range of indexes, an `IForSpan<T>` job over the elements of a `DynamicBuffer<T>`
-(the records of an `Emitted<T>`), each chunk as a writable span (Kokkos' `RangePolicy`).
+(the records of an `Emitted<T>`), each chunk as a writable span (Kokkos' `RangePolicy`). Over a buffer it also takes a
+lambda, which the generator compiles into a vector loop.
 
 - **Use it for:** heavy work over a list or an array: rolling the records a pass emitted, filling a grid.
 - **Skip it for:** rows of entities (a parallel `[ForEach]`) and light work over a few thousand items.
@@ -716,30 +803,52 @@ methods: an `IForRange` job over a range of indexes, an `IForSpan<T>` job over t
   copy of the job per chunk ([EECS061](/en/docs/guide/help/analyzer#eecs061) reports a field read after the call).
 - **Guide:** [Threading](/en/docs/guide/performance/threading#parallel-for)
 
+### Neighbor pairs [#pair-methods]
+
+A `[ForEach]` method with a `[Neighbor]` parameter runs once for every pair of a row and an entity near it: you write
+the distance test and what a pair does. The generator keeps the tables sorted by position, searches clusters of rows
+instead of all pairs, and writes the vector loop. It can write both entities of a pair (`[Neighbor] ref`), and run in
+parallel.
+
+- **Use it for:** separation and crowding, collisions, sight and interest lists, nearest target, auras, pickups: rules
+  within a distance, over many entities every update.
+- **Skip it for:** a question asked now and then (a [value index](#value-indexes)); values that live in space rather
+  than in entities ([grid tiles](#grid-tiles)).
+- **Cost:** O(rows × neighbors in the clusters near a row), allocation-free after warm-up; the world keeps the cluster
+  boxes and neighbor lists. [EECS105-107](/en/docs/guide/help/analyzer#eecs105) report a method that cannot run per
+  pair, a cutoff the generator cannot read and a neighbor search written by hand.
+- **Guide:** [Neighbor pairs](/en/docs/guide/performance/pairs)
+
 ### Grid tiles [#grid-tiles]
 
-A grid cut into tiles, one entity per tile with its cells in a `DynamicBuffer<TCell>`: a `Tile<TCell, TTile>`
-parameter gives a `[ForEach]` method the tile with its neighbours' edges (the halo of a stencil, MPI's ghost cells).
-The generator finds the neighbours, declares the reads and keeps the method parallel; quiet tiles sleep and wake when
-an edge beside them changes.
+A grid cut into tiles, one entity per tile with its cells in a `DynamicBuffer<TCell>`; `[Tile]` on the tile's key
+declares the grid. A method with a `Cell<TCell, TTile>` parameter computes one cell from its neighbors and the generator
+writes the loop; a `Tile<TCell, TTile>` parameter gives the whole tile with its neighbors' edges (the halo of a stencil,
+MPI's ghost cells) to walk yourself: `ExchangeHalo`, then rows, and `Columns` along a row. Tall tiles have layers (`ITileLayers` bounds a pass to some), a `Ground<TTile>` is
+the flat field under them, and quiet tiles sleep and wake when an edge beside them changes.
 
 - **Use it for:** heat, fluids, cellular automata, fields of influence, voxel lighting: a cell's next value from the
   cells around it.
-- **Skip it for:** sparse objects on a map (an [index](#value-indexes) of cells) and grids small enough for one buffer.
+- **Skip it for:** entities that react to those near them ([neighbor pairs](#pair-methods)), sparse objects on a map (an
+  [index](#value-indexes) of cells) and grids small enough for one buffer.
 - **Cost:** one copy of the tile and its halo into a texture of the thread per tile; the rows a stencil cannot change
   are skipped. [EECS059](/en/docs/guide/help/analyzer#eecs059), [EECS072](/en/docs/guide/help/analyzer#eecs072) and
   [EECS073](/en/docs/guide/help/analyzer#eecs073) report the misuses.
 - **Guide:** [Grid tiles](/en/docs/guide/performance/grids)
 
-### Bulk operations [#bulk-operations]
+### Stepping a grid [#stepping-grids]
 
-`world.CreateEntities(span, a, b)` spawns a wave with the same values, `Instantiate(prefab, span)` a wave of a
-prefab, `DestroyAll<T>(filter)` destroys every match. `SetAll`, `RemoveAll`, `DisableAll` and `EnableAll`
-change one component on every match, whole 64-row words at a time.
+A grid method may write the grid it reads: a cell method whose `out` is its own cell type (heat, water, the Game of
+Life) is a step, computed from the old values, and `[GaussSeidel]` on a `ref Tile` method writes the cells in place and
+sweeps each tile until nothing changes (distances, scent), tiles colored so that neighbors never run at once. In a sweep,
+`tile.Sweep` is its number and `tile.ColdStart` settles the tile from a fresh value.
 
-- **Use it for:** waves of monsters, clearing a zone, a round reset, a status lifted from everyone.
-- **Cost:** one pass through the structural gate per call and at most one table growth.
-- **Guide:** [Bulk operations](/en/docs/guide/changes/bulk)
+- **Use it for:** a field that changes over time (a step), or one of which only the settled result matters
+  (`[GaussSeidel]`: information crosses the grid in one update instead of one cell per update).
+- **Skip it for:** a value computed from another buffer (a [cell method](#grid-tiles)).
+- **Cost:** quiet tiles sleep; the result is the same on any number of threads.
+  [EECS115-117](/en/docs/guide/help/analyzer#eecs115) report a step the generator cannot write and one written by hand.
+- **Guide:** [Steps that settle](/en/docs/guide/performance/settling-steps)
 
 ## Build and operate [#operate]
 
@@ -754,6 +863,16 @@ build; a few warnings flag code that works but costs.
 
 - **Use it for:** always; it is on by default and keeps systems decoupled.
 - **Guide:** [Analyzer rules](/en/docs/guide/help/analyzer)
+
+### Errors [#errors]
+
+By default an exception a system throws propagates out of `Update()`. With
+`WorldOptions.SystemErrors = SystemErrorPolicy.Disable`, the failing system is switched off, its exception stays in
+`system.Error`, and the update goes on; setting `Enabled = true` retries it.
+
+- **Use it for:** `Disable` on a live server, where a failure becomes data a health check reads; `Throw` in tests.
+- **Cost:** nothing until a system throws.
+- **Guide:** [Debugging and diagnostics](/en/docs/guide/production/diagnostics#errors), [Systems](/en/docs/guide/basics/systems#errors)
 
 ### Per-system timing [#per-system-timing]
 
@@ -778,16 +897,6 @@ keeps apart. `ToString()` prints it as text, `ToMermaid()` as a flowchart.
 - **Cost:** a cold call that allocates its description; callable from any thread.
 - **Guide:** [Debugging and diagnostics](/en/docs/guide/production/diagnostics)
 
-### Errors [#errors]
-
-By default an exception a system throws propagates out of `Update()`. With
-`WorldOptions.SystemErrors = SystemErrorPolicy.Disable`, the failing system is switched off, its exception stays in
-`system.Error`, and the update goes on; setting `Enabled = true` retries it.
-
-- **Use it for:** `Disable` on a live server, where a failure becomes data a health check reads; `Throw` in tests.
-- **Cost:** nothing until a system throws.
-- **Guide:** [Debugging and diagnostics](/en/docs/guide/production/diagnostics#errors), [Systems](/en/docs/guide/basics/systems#errors)
-
 ### Introspection [#introspection]
 
 `world.DescribeTables()` lists tables with their columns, rows, capacity and bytes; `entity.Describe()` lists an entity's
@@ -810,13 +919,6 @@ the buffers of saves, loads and migrations. Handles, queries, systems, indexes a
   entity records keep their length.
 - **Guide:** [Debugging and diagnostics](/en/docs/guide/production/diagnostics)
 
-### Native AOT [#native-aot]
-
-Systems, jobs and filters are generated at compile time; nothing on the hot paths uses reflection. The library is
-built with the trimming and AOT analyzers on, so `<PublishAot>true</PublishAot>` needs nothing else for EasyEcs.
-
-- **Use it for:** small, fast-starting server containers.
-
 ### Hosting and testing [#hosting-and-testing]
 
 A world runs in an ASP.NET Core app or a Worker Service as one hosted service that owns it: it builds the world,
@@ -834,10 +936,31 @@ arrange entities and singletons, call `world.Update()`, assert on the data.
 test file per system); `dotnet new easyecs-system` adds a system.
 The [samples](/en/docs/samples) are complete programs in learning order, and the guide pages of
 features such as [change tracking](/en/docs/guide/changes/change-tracking#full-example) end their "How to use it" part with a
-full example.
+full example. `npx skills add JasonXuDeveloper/EasyEcs` gives an AI assistant the rules for writing this code
+([AI assistants](/en/docs/ai)).
 
 - **Guide:** [Getting started](/en/docs/getting-started), [Structuring a real project](/en/docs/guide/basics/project-structure),
   [Samples](/en/docs/samples)
+
+### Native AOT [#native-aot]
+
+Systems, jobs and filters are generated at compile time; nothing on the hot paths uses reflection. The library is
+built with the trimming and AOT analyzers on, so `<PublishAot>true</PublishAot>` needs nothing else for EasyEcs.
+
+- **Use it for:** small, fast-starting server containers.
+
+### Native interop [#native-interop]
+
+The `EasyEcs.Native` package publishes a world as a C shared library: `[ExportWorld]` marks the method that makes the
+world, assembly attributes export components, singletons and queries, and the build writes the bindings for C, Rust,
+Node and Go. The host can add systems of its own.
+
+- **Use it for:** a host in another language that drives a simulation whose components and fast systems stay C#.
+- **Skip it for:** a C# program (reference the library); data with strings, arrays or objects (only `unmanaged` values
+  cross).
+- **Cost:** finding the world of a handle is O(1); move many entities with arrays and runs, not a call per entity.
+  [EECS134-138](/en/docs/guide/help/analyzer#eecs134) report what the exports cannot carry.
+- **Guide:** [Native interop](/en/docs/guide/production/interop), [the sample](/en/docs/samples/interop)
 
 ## Compared with other libraries [#compared]
 
