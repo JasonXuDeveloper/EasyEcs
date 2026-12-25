@@ -8,6 +8,7 @@ icon: Gauge
 EasyEcs 是为每隔几毫秒跑一次、一跑就是几个月的服务器 tick 设计的：系统按常规写法写出来，就已经是生成、内联的 struct
 job；繁忙的 World 每个 tick 都不分配。本页给出一个真实 tick 的开销、每种循环该用哪个 API、当某个系统在计时里冒头时值得
 做的改写，以及这些数字背后的全部跑分。库本身是怎么做到的，见 [EasyEcs 为什么快](/zh/docs/why-fast)。
+页面上的数字是 .NET 10 的。这个包也能在 .NET 11 上运行，实测与 .NET 10 持平（[D15](/zh/docs/decisions#d15-net-10-only)）。
 
 <Stats>
   <Stat hero lead />
@@ -146,7 +147,7 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 | 需求 | 用 | 实测 |
 | --- | --- | --- |
 | 系统的逐实体逻辑 | [`[ForEach]`](/zh/docs/guide/basics/systems) 方法 | 每个实体 <BenchValue k="forEach.perEntity" />，两个普通数组是 <BenchValue k="rawArray.perEntity" /> |
-| 多行上的算术 | 向量化的批量 `[ForEach]` 方法（span） | <BenchValue k="ops.iterate2Simd" />，逐实体是 <BenchValue k="ops.iterate2" />（100,000 个实体） |
+| 多行上的算术 | 同一个 [`[ForEach]`](/zh/docs/guide/performance/vector-loops) 方法：生成器把它写成向量循环；只有向量循环表达不了的才写批量方法（span） | 见[下面](#benchmarks)的 `KernelBenchmark` |
 | 繁重的逐实体工作 | `[ForEach(Parallel = true)]` | <BenchValue k="parallel.forEach.on" />，单线程是 <BenchValue k="parallel.forEach.off" />（100,000 个实体，4 核） |
 | 系统之外、每个 tick 都跑的循环 | 通过入口运行的静态 `[ForEach]` 方法，或 struct job（`world.ForEach`） | <BenchValue k="runner.runner" />，`Query` 循环是 <BenchValue k="runner.query" /> |
 | 工具、测试或请求处理里的循环 | `foreach (var item in world.Query<...>())` | <BenchValue k="micro.queryIterate" />，struct job 是 <BenchValue k="micro.forEachIterate" />（10,000 个实体） |
@@ -168,7 +169,6 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 
 | 常规 | 最快 | 实测 |
 | --- | --- | --- |
-| 逐实体 `[ForEach]` 里带分支的算术 | 用 `Vector<T>` 向量化的批量方法，分支改成掩码 | <BenchValue k="ops.iterate2" /> → <BenchValue k="ops.iterate2Simd" /> |
 | 热点临时循环里的 `foreach (var item in world.Query<...>())` | 配 `world.ForEach` 的 struct job | <BenchValue k="micro.queryIterate" /> → <BenchValue k="micro.forEachIterate" /> |
 | 每一行都要测的 `bool` 标志 | 配 `[With<T>]` / `[Without<T>]` 的标签 | 没有标签的行一次跳过 64 行；切换只翻一个位 |
 | 为了找少数变化的行扫描每一行 | `ITracked` + `[Changed<T>]` | <BenchValue k="changed.10.scan" /> → <BenchValue k="changed.10" /> |
@@ -180,11 +180,12 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 
 <BenchSource />
 
-### 多行上的算术：向量化批量方法 [#arithmetic-over-many-rows-vectorize-a-batch-method]
+### 多行上的算术：生成器会向量化 [#arithmetic-over-many-rows-vectorize-a-batch-method]
 
-JIT 不会把常规写法的循环向量化，而且行一多，反弹的分支就容易预测失败。
-最快的写法接 span（连续的一段行；一张所有行都匹配的表就是一次调用），把两个 float 的组件当作一个 float span 来读
-（X, Y, X, Y, ...），让 `Vector<float>` 的每个通道都是一个坐标，再把分支变成掩码：
+普通的逐实体方法在条件允许时已经是[向量循环](/zh/docs/guide/performance/vector-loops)：分支变成掩码，结果逐位相同。先这样写。
+没有向量化的方法由 EECS055 说明原因，哪些写法可以见[方法里能用什么](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)。
+接收 span 的批量方法（连续的行段；所有行都匹配的表就是一次调用）留给向量循环表达不了的情况。第二个标签页把第一个里的移动手写了一遍，
+只是展示它的样子：它把两个 float 的组件当成一个 float span（X, Y, X, Y, ...）来读，`Vector<float>` 的每个通道就是一个坐标：
 
 ```csharp tab="BounceSystem.cs"
 [EcsSystem]
@@ -238,7 +239,7 @@ public ref struct BounceSimdSystem
 <BenchChart
   bench="OperationBenchmark"
   methods="EasyEcs_Iterate2,Friflo_Iterate2,EasyEcs_Iterate2Simd,Friflo_Iterate2Simd"
-  title="100,000 个实体的移动：逐实体与向量化"
+  title="100,000 个实体的移动：逐实体与批量方法"
 />
 
 ### 临时循环：struct job [#ad-hoc-loops-a-struct-job]
@@ -424,7 +425,7 @@ int lifted = world.RemoveAll<Stunned>();                              // 解除�
 - **单例作为 `[ForEach]` 参数**（每一遍只解析一次），系统之外则持有一个 `SingletonRef<T>`（每次访问不用查找）。
 - **给系统定节奏**：用 `[UpdateInterval(N)]`，或在需要时更新某个系统分组（`Update<TGroup>()`），不要在方法里数计数器。
 - **组件保持小**（几个字段，远小于 64 字节），很少用的数据拆成单独的组件：遍历只加载它读的列。
-- **在批量方法里向量化算术**，成批生成用批量调用，状态用标签，变了什么用 `[Changed<T>]`，没了什么用 `[Removed<T>]`
+- **算术写成普通的逐实体方法**，让生成器向量化（没做到的由 EECS055 说明原因），成批生成用批量调用，状态用标签，变了什么用 `[Changed<T>]`，没了什么用 `[Removed<T>]`
   （[见上](#regular-code-and-the-fastest-code)）。
 - **用 `world.Count` / `world.Any` 来问**，不要为了计数或找一个匹配去写循环。
 - **预留空间**：大小已知的 `DynamicBuffer<T>` 用 `EnsureCapacity`；World 用 `WorldOptions.InitialEntityCapacity` 或
@@ -456,7 +457,7 @@ int lifted = world.RemoveAll<Stunned>();                              // 解除�
 | 批量方法里又接了逐实体参数 | 它没法接收一段连续的行 | [EECS009](/zh/docs/guide/help/analyzer#eecs009) |
 | 不带 `Entity` 或 `World` 的静态 `[ForEach]` 方法里做结构变更 | 方法承诺了不做结构变更，它的精简循环依赖这一点 | [EECS013](/zh/docs/guide/help/analyzer#eecs013) |
 | 并行方法写单例或做结构变更 | 线程之间数据竞争 | [EECS010](/zh/docs/guide/help/analyzer#eecs010) |
-| 组件里存 `Entity` | 列里有了引用：不再固定，GC 要扫描 | [EECS017](/zh/docs/guide/help/analyzer#eecs017)（警告） |
+| 组件里存 `Entity` | 列里有了引用：它改放在 GC 堆上，由 GC 扫描 | [EECS017](/zh/docs/guide/help/analyzer#eecs017)（警告） |
 | 通过 `ref` 写被索引的组件 | 索引看不到新键 | [EECS015](/zh/docs/guide/help/analyzer#eecs015) |
 | 只读被追踪组件的 `ref` 参数 | 访问过的每一行都算变了 | [EECS025](/zh/docs/guide/help/analyzer#eecs025)（警告，代码修复：`in`） |
 | 每次更新都跑的代码里有闭包或 LINQ | 每个 tick 都产生垃圾 | [EECS028](/zh/docs/guide/help/analyzer#eecs028)（警告），再加上自己测试里 `AllocationTests` 式的检查 |
