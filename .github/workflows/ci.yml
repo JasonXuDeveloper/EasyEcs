@@ -218,6 +218,11 @@ jobs:
         # easyecs.g.h, the easyecs-world crate, koffi module and cgo package, each driving the published library over the
         # published packages of bindings/ (staged, never from a registry)
         run: tests/EasyEcs.Native.Aot/smoke.sh --no-publish
+      - name: samples/Interop, each host alone (every one must print its README's expected output)
+        run: |
+          for host in c rust node go; do
+            .github/scripts/check-sample.sh samples/Interop "$host"
+          done
       - name: The published packages of the bindings, as each registry checks them (no publish)
         # crates.io's easyecs-sys and easyecs (rustfmt, clippy, cargo publish --workspace --dry-run), npm's easyecs-native
         # (npm pack --dry-run), the Go module (gofmt, vet, build, its major in the module path); the Release workflow publishes
