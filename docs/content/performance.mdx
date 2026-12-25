@@ -522,7 +522,7 @@ the feature, a head-to-head comparison that checks every library computes the sa
 | Feature | Tests | Benchmark | Against other libraries |
 | --- | --- | --- | --- |
 | A whole server tick | `BattleServerTests` | `WorldSimulationBenchmark`, `MultiWorldBenchmark`, `BattleServerBenchmark` | [`EcsComparisonBenchmark`](/en/docs/comparison#the-same-server-tick) |
-| `[ForEach]`, struct jobs, `Query` | `ForEachSystemTests`, `QueryTests`, `RunnerTests` | `MicroBenchmarks`, `RunnerBenchmark`, `CallSiteBenchmark` | [`OperationBenchmark`](/en/docs/comparison#operations) |
+| `[ForEach]`, struct jobs, `Query` | `ForEachSystemTests`, `QueryTests`, `RunnerTests` | `MicroBenchmarks`, `RunnerBenchmark`, `CallSiteBenchmark` | [`OperationBenchmark`](/en/docs/comparison#operations), [`RandomAccessComparison`](/en/docs/comparison#random-access), [`FragmentationComparison`](/en/docs/comparison#fragmentation) |
 | Structural changes, presence bits | `EntityTests`, `ComponentTests`, `PresenceTests` | `MicroBenchmarks` (`Churn`, `ToggleComponent`), `SparseBenchmark`, `CountBenchmark` | [`StructuralChangeComparison`](/en/docs/comparison#structural-changes) |
 | Bulk changes and spawns | `BulkTests` | `BulkBenchmark`, `MicroBenchmarks.ChurnBatch` | [`BulkChangeComparison`](/en/docs/comparison#bulk), [`BulkSpawnComparison`](/en/docs/comparison#bulk) |
 | Prefabs and clones | `InstantiateTests` | `PrefabBenchmark` | [`OperationBenchmark`](/en/docs/comparison#operations) (`Instantiate`) |
