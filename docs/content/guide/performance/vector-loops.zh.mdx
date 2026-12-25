@@ -139,7 +139,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `Emit<T>` | 可以：通过条件的行按行顺序收集记录，记录能放什么见下文 |
 | `in EntityRandom`，为本行实体抽随机数 | 可以，向量宽度 256 位及以上 |
 | [`Lookup<T>`](/zh/docs/guide/basics/queries) | 只有 `SimdMode.Require` 时可以，这时收集别的实体的字段。默认逐行运行：目标分散在很多表里时反而可能更快 |
-| `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部遍历缓冲元素的循环仍可能向量化 |
+| `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部[遍历 span 或缓冲的循环](/zh/docs/guide/data/dynamic-buffers#loops)仍可能单独得到向量循环 |
 
 **结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
 遍历结束时批量应用。条件是：方法没有接收它要改的组件，并且每行设的值相同。同一个条件下的几处变更（冻住单位，同时禁用它的 `Attack`）可以写在一起：
