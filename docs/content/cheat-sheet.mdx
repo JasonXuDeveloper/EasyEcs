@@ -38,14 +38,19 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `: ITracked` | Rows record the tick of their last write and removal | [Change tracking](/en/docs/guide/changes/change-tracking) |
 | `[LookupKey]` on a member (or on the struct: the whole value) of a `partial` struct | Found by value through `world.Index<T, TKey>()`; the generator writes `IIndexed<TKey>` and its `Key` (a key of several members: `IIndexed<TKey>` by hand) | [Indexes and relations](/en/docs/guide/data/indexes-and-relations) |
 | `[UniqueKey]` on a member (or the struct) | A key that names one entity (`IUniqueIndexed<TKey>`): `index.Get(key)`; a write that would give a second entity the key throws | [Indexes and relations](/en/docs/guide/data/indexes-and-relations) |
-| `: IDirectMapped<TKey>` with `Key`, `static Slots`, `static SlotOf(key)` | A unique key that maps onto bounded slots (grid cells): `Get` / `TryGet` read one array entry | [Direct-mapped keys](/en/docs/guide/data/indexes-and-relations#direct-index) |
+| `[UniqueKey(SlotsPerAxis = 64)]` on a grid position (or `: IDirectMapped<TKey>` with `Slots` and `SlotOf` by hand) | A unique key in a bounded window of slots: `Get` / `TryGet` read one array entry | [Direct-mapped keys](/en/docs/guide/data/indexes-and-relations#direct-index) |
 | `[LookupKey] EntityId` | A link to one entity, found from the target | [Indexes and relations](/en/docs/guide/data/indexes-and-relations) |
 | `: IRelation` with `Target` | Many links per entity, kept in a buffer | [Indexes and relations](/en/docs/guide/data/indexes-and-relations) |
 | `[Group]` on an `int` (or `int` enum) member; `[GroupBy]` on the struct | Splits tables by value (`IGroup`): in every world with `[GroupBy]`, else after `world.GroupBy<T>()` | [Groups](/en/docs/guide/data/groups) |
 | `[WhenTargetDestroyed(policy)]` on a relation or an `EntityId`-keyed component | What destroying a target does to the links to it, in every world | [Target policies](/en/docs/guide/data/indexes-and-relations#target-policies) |
 | `[Sum]` / `[Product]` / `[Min]` / `[Max]` / `[All]` / `[Any]` on the fields of a `partial` singleton | A reduction: the generator writes `IReduction<T>` (`Identity`, `Combine`) for `ref Reduce<T>` | [Reductions](/en/docs/guide/performance/threading#reductions) |
 | `[NotSaved]` | Runtime state no save holds (a connection, a cache); needs no Nino formatter | [Saves](/en/docs/guide/saves/saves#not-saved) |
-| `: ITile<TKey>` (`Width`, `Depth`, `Key`, `Beside`) on a tile component | A grid tile: its cells in a `DynamicBuffer<TCell>`, its neighbours found by the generator for `Tile<TCell, TTile>` | [Grid tiles](/en/docs/guide/performance/grids) |
+| `[Accumulate]` on a reducing singleton | A total across updates: each pass adds its result to the value | [Totals](/en/docs/guide/basics/singletons#accumulate) |
+| `[MinBy]` / `[MaxBy]` on one field of a reducing singleton | Keeps the whole row with the lowest / highest key | [Kept row](/en/docs/guide/basics/singletons#kept-row) |
+| `[OrderBy(nameof(X), nameof(Y))]` on a key member | Keeps the rows of the tables sorted by it | [Order](/en/docs/guide/performance/pairs#order-by) |
+| `[Prefab]` on a `partial` struct, one field per component | `X.Prefab`: the defaults of a kind of entity | [Prefabs](/en/docs/guide/basics/prefabs#declarations) |
+| `[View]` on a `ref struct` of component refs | Several components of one entity with their methods, taken as one parameter | [Views](/en/docs/guide/basics/systems#views) |
+| `[Tile(Width = 16, Depth = 16)]` on a `partial` struct with a `[LookupKey]` member (or `ITile<TKey>` by hand) | A grid tile: its cells in a `DynamicBuffer<TCell>`, its neighbors found by key | [Grid tiles](/en/docs/guide/performance/grids) |
 | `: ICleanupComponent` | Outlives `Destroy`: the other components go, the entity gets the `Retired` tag and stays until a system removes the last cleanup component | [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable) |
 | `Disabled<T>` | The tag an entity carries while its `T` is disabled: query it to find the paused ones | [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable) |
 | `DynamicBuffer<T>` | A list per entity, every write tracked | [Dynamic buffers](/en/docs/guide/data/dynamic-buffers) |
@@ -70,7 +75,7 @@ Components are structs ([EECS006](/en/docs/guide/help/analyzer#eecs006)). Keep a
 | `world.ChangeTick` | The current change tick |
 | `world.DefaultUpdateCount` | Completed `Update()` calls of the default group |
 | `world.UpdateCount<TGroup>()` | `Update<TGroup>()` calls so far, the running one included: what the `[UpdateInterval]`s of the group count |
-| `world.Reserve<T1, …, Tn>(n)` / `Reserve(prefab, n)` / `EnsureEntityCapacity(n)` | Pre-size before a known peak or a wave |
+| `world.Reserve<T1, …, Tn>(n)` / `Reserve(prefab, n)` / `EnsureEntityCapacity(n)` / `ReserveBuffers(prefab, n)` | Pre-size before a known peak or a wave |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` / `IsAlive(id)` | From an `EntityId` back to a checked handle |
 | `world.DescribeTables()` | Tables, columns, rows and bytes, for tools |
 | `world.DescribeSchedule()` | Every group's stages, each system's reads and writes, why it waits, the pairs only registration orders; `ToString()` / `ToMermaid()` |
@@ -206,7 +211,10 @@ bit
 | `ref Reduce<T>` | A total over the rows into singleton `T : IReduction<T>` | Always by `ref` (else EECS002); the `Value` field is this chunk's partial result; the combined result replaces `T` ([reductions](/en/docs/guide/performance/threading#reductions), [EECS057](/en/docs/guide/help/analyzer#eecs057)) |
 | `Emit<T>` | Records the pass appends, by value: `Add(record)` / `AddRange(records)` | Joined in row order into singleton `Emitted<T>` (`Items`, a `DynamicBuffer<T>`) when the pass ends; a later system applies and clears them ([Emit](/en/docs/guide/performance/threading#emit), [EECS070](/en/docs/guide/help/analyzer#eecs070)) |
 | `in EntityRandom` | The singleton of deterministic random numbers | `random.Float(entity.Id, stream)`, `Range`, `Chance`, `Bits`: the same on any thread count ([EntityRandom](/en/docs/guide/performance/threading#entity-random), [EECS071](/en/docs/guide/help/analyzer#eecs071)) |
-| `Tile<TCell, TTile>` | A grid tile's cells with its neighbours' edges | `tile.ExchangeHalo()`, then `Rows` and `At(row).Load128`; parallel ([grid tiles](/en/docs/guide/performance/grids)) |
+| `Tile<TCell, TTile>` | A grid tile's cells with its neighbours' edges | `tile.ExchangeHalo()`, then `Rows` and `At(row).Load128`; by `ref`, a step that writes `tile.Write(row)`; parallel ([grid tiles](/en/docs/guide/performance/grids)) |
+| `Cell<TCell, TTile>` with `out T` | One cell of a grid tile and its neighbors | `c.Value`, `c[dx, 0, dz]`; an `out TCell` steps the grid ([cell methods](/en/docs/guide/performance/grids#cell-method)) |
+| `[Neighbor] in T` / `ref T` / `Entity` | The other entity of a pair | The method runs for every pair within its cutoff ([pairs](/en/docs/guide/performance/pairs)) |
+| A `[View]` struct | The components of the view, with its methods | [Views](/en/docs/guide/basics/systems#views) |
 | `Mut<T>` | A component the method writes on some rows | `Value` reads; `Write()` and a `SetIfChanged(value)` that changed it stamp the row; a write for the scheduler |
 | Any other type (outside a system) | A value the caller passes to the entry point | `ref int count`, `in Settings s` |
 
@@ -219,6 +227,10 @@ bit
 | `[ForEach(SimdMode = SimdMode.Require)]` | Method | The method must get its vector loop, else a build error ([EECS056](/en/docs/guide/help/analyzer#eecs056)); `SimdMode.Off` keeps it scalar without [EECS055](/en/docs/guide/help/analyzer#eecs055) |
 | `[ForEach(FloatMode = FloatMode.Fast)]` | Method | `Sin`, `Cos`, `Exp`, `Log`, `Log2`, `Hypot` in the vector loop take .NET's vector approximations, and a float `Reduce<T>` sum adds lane by lane; `Exact` (the default) keeps the method's results bit for bit ([FloatMode](/en/docs/guide/performance/vector-loops#float-mode)) |
 | `[ForEach, Consume]` | Method | The rows the pass visited are destroyed when it ends: events, commands ([Consume](/en/docs/guide/basics/systems#consume), [EECS084](/en/docs/guide/help/analyzer#eecs084)) |
+| `[ForEach(MaxRows = N)]` | Method | At most `N` rows per run, any change allowed; the rest wait ([budget](/en/docs/guide/basics/systems#max-rows)) |
+| `[ForEach(FusionMode = FusionMode.Require)]` | Method | Neighboring methods share one walk (`Auto` does it when the results are the same); `Require` makes a miss an error, `Off` turns it off ([fusion](/en/docs/guide/basics/systems#fusion)) |
+| `[Drain]` | Static method taking `in T` | Runs on each record of `Emitted<T>` in order, then clears them ([records](/en/docs/guide/basics/singletons#records)) |
+| `[GaussSeidel]` | Method with a `ref Tile` | The step writes in place and sweeps until the tile settles ([settling](/en/docs/guide/performance/settling-steps#gauss-seidel)) |
 | `[EntityMethod]` | Static method | Runs on one entity through a generated entry point, `Owner.Method(entity, values)` ([one entity](/en/docs/guide/basics/queries#run-on-one-entity), [EECS080](/en/docs/guide/help/analyzer#eecs080)) |
 | `[ForEach(Slices = N)]` | Method | Each run visits one slice, about 1 / N of the rows: every row once per N runs (not with `Changed` / `Removed`: [EECS035](/en/docs/guide/help/analyzer#eecs035)) |
 | `[With<T>]` | Method, system group | Requires `T` without passing it |
@@ -255,12 +267,16 @@ public struct Shop : IActorGroup<Shop>;             // the systems of [UpdateInG
 
 ### System members [#system-members]
 
-| Member | Does |
+| In the system | Does |
 | --- | --- |
 | `OnCreate` / `OnUpdate` / `OnDestroy` | Lifecycle; `OnUpdate` runs before the `[ForEach]` methods |
-| `World` | The system's world |
-| `[UpdateInterval(N, Phase = P)]` | Run every N-th update, on phase 0 to N-1 |
-| `Enabled` | Skip the system; setting `true` clears `Error` |
+| `[UpdateInterval(N, Phase = P)]` on the struct | Run every N-th update, on phase 0 to N-1 |
+
+The rest is read through the `SystemHandle` that `world.AddSystem<T>()` returns (or `world.System<T>()`):
+
+| `SystemHandle` | Does |
+| --- | --- |
+| `Enabled` | `false` skips the system; setting `true` clears `Error` |
 | `Error` | The exception that disabled it under `SystemErrorPolicy.Disable` |
 | `LastRunTick` | The change tick of its last run |
 | `RunCount` | Runs before the current one (a sliced method visits slice `RunCount % N`) |
@@ -296,7 +312,32 @@ bool anyDead = world.Any<Dead>();
 | `Runner.Method(world, …)` | The entry point of a static `[ForEach]` method outside a system |
 | `static int WriteMask => mask` on a job | Components the job writes (bit k - 1 for component k), stamped for change tracking; default `-1`, all |
 | `: INoStructuralChanges` on a job | The job promises no structural change: no per-entity bookkeeping, structure frozen while it runs |
+| `world.ForEach(static (ref P p, in V v) => …)` / `ForEachParallel` | A lambda pass, compiled into the job a `[ForEach]` method would get ([lambda passes](/en/docs/guide/basics/queries#lambda-passes)) |
+| `world.ForEachRuns(components, writes, ref job)` | Components named at run time, one `ComponentRun` per run of rows ([runs](/en/docs/guide/basics/queries#runs)) |
 
+A pass outside a system has four forms. Take the first that fits:
+
+| You have | Write |
+| --- | --- |
+| A short pass used in one place | A lambda pass |
+| A pass with a name, used in several places | A static `[ForEach]` method, called through its entry point |
+| One entity | An `[EntityMethod]` |
+| Fields of its own, a result to read back, or a job passed around | A struct job |
+
+```csharp doccheck=alone
+public record struct Position(float X, float Y) : IComponent;
+public record struct Velocity(float X, float Y) : IComponent;
+
+public static class Motion
+{
+    public static void Step(World world, float dt) =>
+        world.ForEach(dt, static (ref Position p, in Velocity v, float dt) =>   // values go before the lambda
+        {
+            p.X += v.X * dt;
+            p.Y += v.Y * dt;
+        });
+}
+```
 | `QueryFilter` | Selects |
 | --- | --- |
 | `.With<T>()` / `.Without<T>()` / `.WithAny<T1, T2>()` | Presence, as the attributes |
@@ -324,6 +365,46 @@ world.Clock.Tick++;
 
 Guide: [Singletons](/en/docs/guide/basics/singletons).
 
+## Totals and records [#totals]
+
+A pass that produces one value writes it through `ref Reduce<T>`. A pass that produces a list appends records with
+`Emit<T>`, and a `[Drain]` method applies them later. Both work on several threads and give the same result on any
+number of them.
+
+```csharp doccheck=alone
+public record struct Health(int Value) : IComponent;
+public record struct Aim(EntityId Target) : IComponent;
+public record struct Hit(EntityId Target, int Amount);              // a record, not a component
+
+[Accumulate]                                                        // keeps adding across updates
+public partial struct Totals : ISingletonComponent
+{
+    [Sum] public int Shots;
+}
+
+[EcsSystem]
+public ref struct AttackSystem
+{
+    [ForEach(Parallel = true)]
+    static void Strike(in Aim aim, ref Reduce<Totals> totals, Emit<Hit> hits)
+    {
+        totals.Combine(new Totals { Shots = 1 });
+        hits.Add(new Hit(aim.Target, 5));
+    }
+}
+
+[EcsSystem]
+public ref struct DamageSystem
+{
+    [Drain]                                                         // each record once, then the list is cleared
+    static void Apply(in Hit hit, World world)
+    {
+        if (world.TryGetEntity(hit.Target, out var target)) target.Health = new Health(target.Health.Value - hit.Amount);
+    }
+}
+```
+
+Guides: [Singletons](/en/docs/guide/basics/singletons#totals), [Threading](/en/docs/guide/performance/threading#emit).
 ## Change tracking [#change-tracking]
 
 | Is a write | Is not a write |
@@ -414,7 +495,7 @@ Indexed and grouped components are written with `Set`, never through a `ref`
 | --- | --- |
 | `new Prefab().SetX(…)…` / `new Prefab(basePrefab)` | A recipe outside every world, or a variant of one |
 | `prefab.AddMember()` / `prefab.Id` | Entities instantiated together; `Id` names a member in links |
-| `prefab.SetBuffer(items)` | A `DynamicBuffer<T>` each instance gets a copy of |
+| `prefab.SetBuffer(items)` | A `DynamicBuffer<T>` the instances share until one writes it |
 | `world.Instantiate(prefab)` / `Instantiate(prefab, span)` / `Instantiate(prefab, count)` | One entity, or a wave in one pass |
 | `world.Instantiate(prefab, a, b, …)` / `Instantiate(prefab, span or count, a, b, …)` | The same with up to 9 components of its own, replacing or adding to the prefab's: one row copy |
 | `prefab.SetAbsent<T>()` | A column for `T` without the component: adding `T` to an instance later flips a presence bit, the row stays ([SetAbsent](/en/docs/guide/basics/prefabs#set-absent)) |
@@ -433,6 +514,40 @@ world.SetAll(new Velocity(0, 0), QueryFilter.Create().With<Health>());
 world.DestroyAll<Dead>();
 ```
 
+A `[Prefab]` struct declares a kind of entity, and the generator builds its `Prefab` once:
+
+```csharp tab="You write" doccheck=alone
+public record struct Position(float X, float Y) : IComponent;
+public record struct Attack(int Power, int Range) : IComponent;
+
+[Prefab]
+public partial struct Projectile
+{
+    public Position Position;
+    public Attack Attack = new(7, 0);
+}
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// Generated (Projectile.Prefab.g.cs, global:: and doc comments dropped)
+partial struct Projectile
+{
+    public Projectile()          // field initializers need a constructor
+    {
+        Position = default;
+    }
+
+    public static readonly Prefab Prefab = __BuildPrefab();
+
+    private static Prefab __BuildPrefab()
+    {
+        var d = new Projectile();
+        return new Prefab().Set(in d.Position, in d.Attack);   // one Set per nine components
+    }
+}
+```
+
+`world.Instantiate(Projectile.Prefab, 500)` creates a wave of them.
 Guides: [Prefabs](/en/docs/guide/basics/prefabs), [Bulk operations](/en/docs/guide/changes/bulk).
 
 ## Dynamic buffers [#dynamic-buffers]
@@ -461,6 +576,73 @@ loot.RemoveAtSwapBack(0);
 
 Guide: [Dynamic buffers](/en/docs/guide/data/dynamic-buffers).
 
+## Pairs [#pairs]
+
+A `[ForEach]` method with `[Neighbor]` parameters runs once for every pair within the cutoff that its first test names.
+The world sorts the tables by position and searches only nearby rows.
+
+```csharp doccheck=alone
+public record struct Position(float X, float Y) : IComponent;
+public record struct Push(float X, float Y) : IComponent;
+
+[EcsSystem]
+public ref struct SeparationSystem
+{
+    const float Radius = 2f;
+
+    [ForEach(Parallel = true)]
+    static void Separate(in Position me, ref Push push, [Neighbor] in Position other)
+    {
+        float dx = me.X - other.X, dy = me.Y - other.Y, d2 = dx * dx + dy * dy;
+        if (d2 >= Radius * Radius || d2 == 0) return;   // the cutoff
+        push.X += dx;
+        push.Y += dy;
+    }
+}
+```
+
+| To | Write |
+| --- | --- |
+| Change the neighbor | `[Neighbor] ref` (the pairs then run one at a time) |
+| Handle each unordered pair once | the same component by `ref` for the row and the neighbor |
+| Keep rows in your own order | `[OrderBy]` on a key member |
+| Search from other code | `world.Clusters<T>()`, then `clusters.Pairs(cutoff, pairs)` |
+
+Guide: [Pairs](/en/docs/guide/performance/pairs).
+
+## Grids [#grids]
+
+A grid tile is an entity whose cells are a `DynamicBuffer<TCell>`. A cell method computes one cell; writing the cell's
+own type makes it one step of the grid, read from the last step's values.
+
+```csharp doccheck=alone
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct HeatPlate([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct DiffuseSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Diffuse(Cell<Heat, HeatPlate> c, out Heat next) =>
+        next = new(c.Value.Value + 0.2f
+            * (c[-1, 0, 0].Value + c[1, 0, 0].Value + c[0, 0, -1].Value + c[0, 0, 1].Value - 4 * c.Value.Value));
+}
+```
+
+| To | Write |
+| --- | --- |
+| Compute a second field from the grid | `Cell<TCell, TTile>` and an `out` of another type |
+| Walk rows yourself | `Tile<TCell, TTile>`: `ExchangeHalo()`, `foreach (var row in tile.Rows(…))`, `At(row)` |
+| Step by rows | `ref Tile<TCell, TTile>` and `tile.Write(row)` |
+| Walk a row's columns by vector | `foreach (var c in tile.At(row).Columns(step))` |
+| Reach the result in fewer updates | `[GaussSeidel]`, with `tile.ColdStart(value)` and `tile.Sweep` |
+| Work on some layers only | a component implementing `ITileLayers`, taken by `in` |
+
+Guides: [Grid tiles](/en/docs/guide/performance/grids), [Settling and steps](/en/docs/guide/performance/settling-steps).
 ## Snapshots, saves, migration [#persistence]
 
 | Call | Does |
@@ -475,6 +657,7 @@ Guide: [Dynamic buffers](/en/docs/guide/data/dynamic-buffers).
 | `world.SaveEntitiesWithout(writer, ids, set)` | Everything but the set: the data a load computes again stays out |
 | `world.LoadEntitiesInto(bytes, entities, markWritten: false)` | A record onto entities that exist; `markWritten: false` keeps it from counting as changed |
 | `world.MoveEntities(target, ids, moved)` | A group to another world of the thread, no encoding; skips retired entities (kept for cleanup), and leaves cleanup components behind |
+| `world.CopyEntities<TTag>(target, ids, set)` | Copies of some components into another world, tagged `TTag`: ghost rows, a read replica |
 | `world.RemoveTypes(assembly or context)` | Drops a plugin's types before its context unloads |
 
 ```csharp tab="Snapshot and save"
@@ -505,6 +688,17 @@ next.LoadKeeping(restart.WrittenSpan, NewConfig, markWritten: false);   // Confi
 Guides: [Snapshots](/en/docs/guide/saves/snapshots), [Saves](/en/docs/guide/saves/saves),
 [Migration and unloading](/en/docs/guide/saves/migration-and-unload#records).
 
+## Native interop [#native]
+
+The package `EasyEcs.Native` drives a world from C, Rust, Node or Go through a Native AOT shared library.
+
+| Write | Gives the host |
+| --- | --- |
+| `[ExportWorld]` on a static method returning a `World` | `easyecs_world_create` |
+| `[assembly: ExportComponent<T>]` | get, set and remove of a component; get and set of a singleton |
+| `[assembly: ExportQuery<A, B>(Name = "movers")]` | `spawn`, `runs` (columns without a copy) and `add_system` (a system in the host's language) |
+
+Guide: [Interop](/en/docs/guide/production/interop).
 ## World options [#world-options]
 
 | `WorldOptions` | Default | Does |
