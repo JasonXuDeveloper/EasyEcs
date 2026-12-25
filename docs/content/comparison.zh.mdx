@@ -64,6 +64,7 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 | 单例 | ✅ `ISingletonComponent`，可作 `[ForEach]` 参数 | ⚠️ `UniqueEntity` | ❌ | ✅ `World.Set<T>` / `Get<T>` |
 | 系统、顺序、分组 | ✅ `[EcsSystem]`、`[UpdateBefore<T>]` / `[UpdateAfter<T>]`、`ISystemGroup`、`UpdateInterval` | ✅ `SystemRoot`、`SystemGroup`、`QuerySystem` | ❌ 核心里没有（Arch.Extended） | ✅ `ISystem<T>`、`SequentialSystem`、`AEntitySetSystem` |
 | 源生成的系统 | ✅ `[ForEach]` → 内联的 struct job | ❌ | ❌ 核心里没有 | ❌ |
+| 逐实体方法写成向量循环 | ✅ [方法允许时由生成器写出](/zh/docs/guide/performance/vector-loops)；不能时由 EECS055 说明原因 | ❌ | ❌ | ❌ |
 | 每个组件生成具名 API | ✅ `e.Position`、`HasX`、`SetX(...)`、`IsDead`、`world.Battle` | ❌ | ❌ | ❌ |
 | 编译期分析器 | ✅ EECS002-EECS138，附代码修复 | ❌ | ❌ | ❌ |
 | chunk / span 遍历 | ✅ 批量 `[ForEach]` 方法、`ForEachBatch` | ✅ `Chunks` | ✅ chunk | ✅ 每个系统一个 `ReadOnlySpan<Entity>` |
@@ -89,8 +90,8 @@ EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
 | 事件（添加、移除、创建） | –（状态变化就是数据） | ✅ | ✅ | ✅ |
 | 每个服务器 tick 零分配 | ✅ | ✅ | ❌ | ❌ |
 | Native AOT | ✅（`IsAotCompatible`） | – | – | – |
-| 目标框架 | net10.0 | netstandard2.1、net6.0-8.0 | netstandard2.1、net6.0、net8.0 | netstandard1.1-2.1 |
-| Godot 4（.NET） | ✅ 项目面向 net10.0 | ✅ | ✅ | ✅ |
+| 目标框架 | net10.0（.NET 10 及更新版本） | netstandard2.1、net6.0-8.0 | netstandard2.1、net6.0、net8.0 | netstandard1.1-2.1 |
+| Godot 4（.NET） | ✅ 项目面向 .NET 10 或更新版本 | ✅ | ✅ | ✅ |
 | Unity | ❌ | ✅ | ✅ | ✅ |
 
 ✅ 内置 · ⚠️ 部分支持或有限制 · ❌ 没有 · – 不适用或未核实
@@ -275,7 +276,8 @@ EasyEcs 用 `Asleep` 标签（一个存在位）或 `Disable<Vigor>()`，后者�
 ## 结构变更 [#structural-changes]
 
 `StructuralChangeComparison`：100,000 个单位；10 个或 1,000 个血量清零，然后一遍遍历活着的单位，把血量为零的标记为倒下
-（加一个标签），第二遍再把他们复活（删掉标签）。EasyEcs 在遍历中直接改结构；其他库记进命令缓冲，每遍结束后回放。
+（加一个标签），第二遍再把他们复活（删掉标签）。EasyEcs 的两个方法是[向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)：先标记行，每一遍结束时批量加删标签；
+其他库记进各自的命令缓冲，每一遍之后回放。
 
 <Tabs items={['击杀 10 个', '击杀 1,000 个']}>
 <Tab value="击杀 10 个">
@@ -348,8 +350,7 @@ Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调�
 </Tabs>
 
 **不预留、逐个创建，Arch 更快**（三个组件时，EasyEcs 的耗时是它的 <BenchValue k="cold.perEntity.overArch" />）。新的
-EasyEcs 表和实体存储按倍数扩容，大数组落进大对象堆，每个新 World 都会触发一次完整 GC；Arch 的 16 KB 块进不了大对象堆。
-预留之后或者批量创建，不会触发 GC，EasyEcs 是四个库里最快的
+EasyEcs 表和实体存储按倍数扩容，每一步复制一遍。预留之后或者批量创建，大小一次定好，EasyEcs 是四个库里最快的
 （[D28](/zh/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)；怎么写见
 [性能指南](/zh/docs/performance#cold-create)）。
 
@@ -362,9 +363,10 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
 <BenchChart bench="ParallelQueryComparison" title="用所有核心驱动 100,000 个代理" />
 
 **这一项 EasyEcs 没赢**：Arch 和 Friflo（<BenchValue k="parallelQuery.friflo" />）都领先 EasyEcs
-（<BenchValue k="parallelQuery.easyecs" />），差距在这次运行的误差之内。它们的调度器有自己的工作线程；EasyEcs 在调用线程加线程池帮手上运行，帮手只在
-划算时唤醒。像 BenchmarkDotNet 这样连续测量时，专用工作线程占优；而在服务器 tick 里，两遍之间隔着几毫秒，一组专用的
-自旋线程测出来尾延迟更差、每 tick 的 CPU 更多（[D22](/zh/docs/decisions)），所以 EasyEcs 保留线程池。
+（<BenchValue k="parallelQuery.easyecs" />），差距在这次运行的误差之内。它们的调度器有自己的工作线程。EasyEcs 在调用线程加自己的帮手线程上运行，帮手做完一遍后自旋 100 µs 再停放，
+只在测得划算时唤醒，所以两个服务器 tick 之间的小遍历独自运行
+（[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)；什么时候用并行方法见
+[多线程与并行](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。
 
 `ParallelSystemsComparison`：四个互不相关的系统跑 100,000 个实体，串行与并行。同类里只有 DefaultEcs 能把整个系统并行调度
 （`ParallelSystem<T>`）；EasyEcs 依据系统生成的访问集组成阶段，所以不会误把两个冲突的系统放进同一个阶段。
@@ -409,13 +411,13 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
 | 序列化 | Friflo（JSON）、DefaultEcs（文本、二进制） | 二进制 `Save` / `Load`，外加内存里的 `Capture` / `Restore` |
 | 系统性能监控 | Friflo | `WorldOptions.MeasureSystems`、`system.Stats` |
 | 共享组件（`SetSameAs`） | DefaultEcs | 没有内置：共享数据放进单例，组件里存一个 id |
-| Unity、老运行时 | 三者都有 | 不支持：只面向 net10.0 |
+| Unity、老运行时 | 三者都有 | 不支持：只支持 .NET 10 及更新版本 |
 
 ## 该选哪个库 [#which-one-to-pick]
 
 | 选 | 什么时候 |
 | --- | --- |
-| **EasyEcs** | .NET 10 服务器、Godot 游戏或模拟，状态频繁翻转，想让变更在决定的地方就生效，系统由生成器生成并在编译期检查，内置变更与移除追踪、预制体、索引、关系、存档和快照，每个 tick 零分配。 |
+| **EasyEcs** | .NET 10 及更新版本上的服务器、Godot 游戏或模拟，状态频繁翻转，想让变更在决定的地方就生效，系统由生成器生成并在编译期检查，内置变更与移除追踪、预制体、索引、关系、存档和快照，每个 tick 零分配。 |
 | **Friflo.Engine.ECS** | 需要 Unity 或老运行时、事件或 JSON 序列化，能接受遍历期间用命令缓冲改结构，想要一个快速的通用 ECS。 |
 | **Arch** | 需要 Unity 或老运行时，想要基于 chunk 存储的小核心，系统和生成器从 Arch.Extended 里加。 |
 | **DefaultEcs** | 需要低至 netstandard1.1，想要响应式集合和内置序列化器，而且 World 小到每 tick 的分配无所谓。 |

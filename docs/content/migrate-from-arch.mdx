@@ -17,7 +17,7 @@ checked by the comparison project to produce the same counters.
 ## Before you start [#before-you-start]
 
 <Callout type="warn" title="Requirements">
-  EasyEcs targets net10.0 only. A project that must also build for Unity, netstandard2.1 or .NET 8 cannot move its
+  EasyEcs runs on .NET 10 and later only. A project that must also build for Unity, netstandard2.1 or .NET 8 cannot move its
   ECS code to EasyEcs.
 </Callout>
 
@@ -37,7 +37,7 @@ The package carries the source generator and the analyzer: `[ForEach]` systems, 
 | `QueryDescription` | Filter attributes on a `[ForEach]` method, or a `QueryFilter` | Written once, on the method; the generator keeps the filter in a static field. |
 | `IForEach<T...>` + `InlineQuery` | A `[ForEach]` method in an `[EcsSystem]` | The generator writes the struct job and the call. |
 | `CommandBuffer` + `Playback` | Direct calls | Changes apply at once; later systems see them. |
-| A counters object passed to jobs | A singleton (`ISingletonComponent`) | Taken as a `ref` parameter, resolved once per pass. |
+| A counters object passed to jobs | A singleton (`ISingletonComponent`) | Counted through a [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) parameter, combined when the pass ends. |
 | Arch.Extended systems | `[EcsSystem]`, `ISystemGroup`, `[UpdateBefore<T>]` / `[UpdateAfter<T>]` | Built in. |
 | Events | `[Changed<T>]`, `[Removed<T>]`, tags queried later | State changes are data. |
 

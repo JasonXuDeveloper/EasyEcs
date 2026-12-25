@@ -15,7 +15,7 @@ In the <FeatureCount library="DefaultEcs" k="total" /> head-to-head benchmarks b
 <FeatureCount library="DefaultEcs" k="ahead" />, within the measurement error in <FeatureCount library="DefaultEcs" k="even" /> and slower in <FeatureCount library="DefaultEcs" k="slower" />.
 On the same server tick of 100,000 entities, DefaultEcs takes <BenchValue k="peers.defaultecs.ratio" /> the time of
 EasyEcs and allocates <BenchValue k="peers.defaultecs.alloc" /> per tick, where EasyEcs allocates
-<BenchValue k="peers.easyecs.alloc" />. DefaultEcs runs on netstandard1.1-2.1 and Unity; EasyEcs needs .NET 10.
+<BenchValue k="peers.easyecs.alloc" />. DefaultEcs runs on netstandard1.1-2.1 and Unity; EasyEcs needs .NET 10 or later.
 
 <Stats>
   <Stat hero lead library="DefaultEcs" />
@@ -36,7 +36,7 @@ EasyEcs and allocates <BenchValue k="peers.defaultecs.alloc" /> per tick, where 
 | Change tracking | every `ref` write, `[Changed<T>]` | `NotifyChanged<T>()` at each write, `WhenChanged<T>()` sets |
 | Removal tracking | `[Removed<T>]` | `WhenRemoved<T>()` sets, completed by hand |
 | Allocation per server tick | none | allocates |
-| Runtimes | net10.0 | netstandard1.1-2.1; Unity |
+| Runtimes | .NET 10 and later | netstandard1.1-2.1; Unity |
 
 ## Concepts side by side [#concepts]
 
@@ -170,7 +170,7 @@ run, and the parallel rows carry a large error too.
 
 ## What DefaultEcs does better [#what-defaultecs-does-better]
 
-- **Reach.** netstandard1.1 to 2.1 and Unity; EasyEcs needs .NET 10.
+- **Reach.** netstandard1.1 to 2.1 and Unity; EasyEcs needs .NET 10 or later.
 - **Shared components.** `SetSameAs` lets entities share one component value; EasyEcs has no shared components
   ([D14](/en/docs/decisions)): keep the shared data in a singleton and an id into it.
 - **Messages.** A built-in publish / subscribe channel; EasyEcs models messages as data.
@@ -181,7 +181,7 @@ run, and the parallel rows carry a large error too.
 ## When to choose DefaultEcs [#when-to-choose-defaultecs]
 
 Choose DefaultEcs when you need old runtimes or Unity, reactive sets or messaging as the way systems talk, and the
-world is small enough that per-tick allocations and pool lookups do not matter. Choose EasyEcs for a .NET 10 server or Godot game
+world is small enough that per-tick allocations and pool lookups do not matter. Choose EasyEcs for a server or Godot game on .NET 10 or later
 that iterates many entities every tick, wants change tracking without a `NotifyChanged` at every write, and must not
 allocate per tick. Porting a DefaultEcs codebase: [Migrate from DefaultEcs](/en/docs/migrate-from-defaultecs).
 

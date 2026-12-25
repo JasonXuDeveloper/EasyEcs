@@ -19,7 +19,9 @@ faq: true
 | `Singleton X was added to this world already` | [单例添加了两次](#singleton-exists) |
 | `The entity is retired: it is only kept alive (tagged Retired)` | [克隆已退休的实体](#clone-retired) |
 | `The entity has no X (check HasValue)` | [空的可选组件](#maybe-empty) |
-| `X already belongs to a world` | [系统被添加了两次](#system-in-a-world) |
+| `X is already a system of this world` | [系统被添加了两次](#system-in-a-world) |
+| `The system was removed from its world (or the world was disposed)` | [失效的系统句柄](#system-handle-stale) |
+| `No entity has key` | [没有实体持有这个唯一键](#no-entity-key) |
 | `[UpdateBefore] / [UpdateAfter] form a cycle` | [顺序成环](#ordering-cycle) |
 | `The ChildOf links form a cycle` | [父实体成环](#childof-cycle) |
 | `X cannot be disabled: remove it instead` | [不能禁用的组件](#cannot-disable) |
@@ -123,7 +125,7 @@ world.SetClock(...) or world.Clock = ..., or use GetOrAddClock() to take it as i
 ```
 
 `AddSingleton<T>()` 只添加 World 里还没有的单例。已经有时它拒绝执行，不会把所有系统都在读的值重置成 `default`
-（[单例](/zh/docs/guide/basics/singletons#api)）。
+（[单例](/zh/docs/guide/basics/singletons#api)）。分析器能看出会抛异常的调用时会报出来（[EECS129](/zh/docs/guide/help/analyzer#eecs129)）。
 
 **修法：** 用 `world.SetClock(…)`（或 `world.Clock = …`）替换值；代码只需要它存在时，用 `GetOrAddClock()` 原样取用。
 
@@ -143,6 +145,15 @@ InvalidOperationException: ReceiveSpawns is already a system of this world
 
 每个系统类型在一个 World 里只跑一份。**修法：**每个 World 只加一次；每个 World 都有自己的一条记录，所以同一个类型可以加到很多 World 里。
 同一条规则要对不同的组件各跑一遍，就写成[泛型系统](/zh/docs/guide/basics/systems#generic-systems)，加两个封闭类型；要跑得更频繁，就更频繁地更新它的分组。
+
+## 为什么系统句柄报 “the system was removed from its world”？ [#system-handle-stale]
+
+```text
+InvalidOperationException: The system was removed from its world (or the world was disposed): its handle is stale
+```
+
+`AddSystem` 返回一个 `SystemHandle`，它的成员（`Enabled`、`Stats`、`Error`）要求系统还在。`RemoveSystem` 和释放 World 都会让它失效。
+**修法：**系统可能已经移除的地方先测 `handle.IsAlive`；重新 `AddSystem` 之后用它返回的新句柄（[系统](/zh/docs/guide/basics/systems#lifecycle)）。
 
 ## 为什么 `AddSystem` 报顺序成环？ [#ordering-cycle]
 
@@ -230,6 +241,16 @@ World 都保持原样。
 - **没有注册索引：**生成器会为它能看到的每个唯一组件注册索引。它看不到的类型（反射创建的，或者在没用生成器编译的程序集里）需要
   每个 World 在第一次写入前调一次 `world.Index<T, TKey>()`。
 
+## 为什么 `Get(key)` 说没有实体持有这个键？ [#no-entity-key]
+
+```text
+InvalidOperationException: No entity has key 5
+```
+
+唯一索引的 `Get(key)` 返回持有这个键的实体，没有就抛异常：没有用这个键创建过实体、实体已经销毁，或者组件被禁用了（禁用的键不算键）。
+**修法：**键不存在属于正常情况时（比如请求一个还没加载的 actor），用 `TryGet(key, out var entity)`
+（[唯一键](/zh/docs/guide/data/indexes-and-relations#unique-keys)）。
+
 ## 为什么 `Count` 或 `Query` 遇到分帧过滤条件会抛异常？ [#sliced-filter]
 
 ```text
@@ -243,7 +264,7 @@ ArgumentException: A sliced filter (QueryFilter.Slice) applies to ForEach passes
 ## 为什么 `DestroyedSince` 说没有销毁日志？ [#no-destroy-log]
 
 ```text
-InvalidOperationException: The world keeps no destroy log: set WorldOptions.DestroyLogCapacity to its capacity
+InvalidOperationException: The world keeps no destroy log: set WorldOptions.DestroyLogCapacity above 0
 ```
 
 销毁日志默认是关的：每条记录 16 字节，和 World 一起分配。**修法：**用 `new WorldOptions { DestroyLogCapacity = n }` 创建 World，`n` 是最慢的
@@ -327,23 +348,44 @@ InvalidOperationException: The tile's halo was exchanged without its mask (mask:
 
 ## 为什么我的方法没有得到向量循环？ [#no-vector-loop]
 
-只有参数和方法体能变成通道的方法，生成器才写向量循环：组件里是同一种大小的数，没有 `Entity`、`World`、`Mut<T>`、span、`Scratch<T>`、
-`Lookup<T>`、`Emit<T>` 或 `Tile` 参数，没有它无法向量化的调用。否则方法逐行运行，结果正确，只是慢一些。**修法：**读出原因，改掉它点名的东西：
-看起来是为向量循环写的方法，[EECS055](/zh/docs/guide/help/analyzer#eecs055)（建议，在 IDE 里显示）会点名原因；`SimdMode = SimdMode.Require`
-把它变成构建错误（[EECS056](/zh/docs/guide/help/analyzer#eecs056)）；`world.DescribeSchedule()` 打印每个方法拿到的循环
-（`SystemInfo.Loops`，[向量循环](/zh/docs/guide/performance/vector-loops)）。
+向量循环让一条指令处理 4 到 64 行。生成器只为能这样改写的方法写向量循环：`static`、没有返回值，参数和运算都在
+[方法里能用什么](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)列出的范围内。停在逐行执行的常见原因：
+
+- 带 `Mut<T>`、`World`、span、`Scratch<T>`、`DynamicBuffer<T>` 或 `Tile` 参数；
+- 带 `Lookup<T>` 却没有写 `SimdMode = SimdMode.Require`（它才会打开 gather）；
+- `bool` 和别的字段放在同一个组件里（单独成一个组件就没问题），或 `byte` 和 `float` 混用（通道宽度差得太远）；
+- 组件字段很多，而方法对每个字段做的事很少：把用到的字段拆成单独的组件；
+- 调用了没有向量形式的函数，方法体又太轻，不值得按向量里的每一行各调一次；
+- 浮点累加但没有写 `FloatMode.Fast`。
+
+`Entity`、`Emit<T>`、`Reduce<T>` 和 `EntityRandom` 本身不妨碍向量化。逐行执行的方法结果正确，只是慢一些。**修法：**读出原因，改掉它
+点名的东西：构建时 [EECS055](/zh/docs/guide/help/analyzer#eecs055) 会给出原因，`SimdMode = SimdMode.Require` 把它变成构建错误
+（[EECS056](/zh/docs/guide/help/analyzer#eecs056)），`world.DescribeSchedule()` 打印每个方法拿到的循环
+（`SystemInfo.Loops`，[确认方法拿到了向量循环](/zh/docs/guide/performance/vector-loops#check-the-loop)）。
 
 ## 为什么我的并行方法只在一个线程上跑？ [#parallel-one-thread]
 
-并行 `[ForEach]` 方法把行切成块，每块至少 1,024 行（写被追踪的组件时 4,096 行），不到两块就在调用线程上跑。辅助线程帮不上忙的遍历，
-也在那里跑。几百个很重的行于是只有一块。**修法：**把 [`ChunkSize`](/zh/docs/guide/performance/threading#chunk-rows) 设成一个线程每次拿的行数
-（从 行数 ÷ 线程数 ÷ 4 开始，不低于 64）；轻的行保持默认。
+只有实测表明辅助线程能让这一遍比单线程快，运行器才唤醒它们，所以下面几种情况是正常的：
+
+- **活太少。** 不到 64 行的表从不切分；几千行的轻量遍历，在辅助线程帮上忙之前就做完了。
+- **行之间共享状态。** 每行都抢同一把锁，或往同一个 `Interlocked` 总数里加，行就互相等待，这一遍便在调用线程上跑。总数改用
+  [`Reduce<T>`](/zh/docs/guide/performance/threading#reductions)，记录改用 [`Emit<T>`](/zh/docs/guide/performance/threading#emit)。
+- **只有一块。** 不到两块的遍历在调用线程上跑。重的行在运行器测过之后会分到更小的块，块大小不用管。
+
+**修法：**改之前先测。只有测出运行器选的大小不对时，才设
+[`ChunkSize`](/zh/docs/guide/performance/threading#chunk-rows)。
 
 ## 为什么浮点总和在不同运行或机器上不一样？ [#float-total]
 
-浮点的 `Reduce<T>` 求和按块舍入，默认块大小跟着线程数走，所以换台机器就切出别的块。**修法：**设
-[`ChunkSize`](/zh/docs/guide/performance/threading#chunk-rows)：这样每次运行、任何线程数下总和都一样，只是不与同一方法 `Parallel = false` 时的总和逐位相同
-（[归约](/zh/docs/guide/performance/threading#reductions)）。整数总和、最小值和最大值怎样都是精确的。
+浮点加法会舍入，总和取决于相加的顺序。带 `Reduce<T>` 的遍历只按行数切块，所以同样的行按同样的顺序排列时，每次运行、任何线程数下都逐位
+相同。下面这些情况总和会不同：
+
+- 拿它和去掉 `Parallel = true` 的同一方法比：那样是整段累加，不是每块各加一份；
+- 行的顺序变了（结构变更会移动行），或者你改了 [`ChunkSize`](/zh/docs/guide/performance/threading#chunk-rows)；
+- 方法带 `FloatMode.Fast`（浮点求和要进向量循环就得写它）：向量更宽的机器按另一种顺序相加。
+
+**修法：**比较时留容差，或者改用整数让总和精确。整数总和、最小值和最大值怎样都是精确的
+（[归约](/zh/docs/guide/performance/threading#reductions)）。
 
 ## 为什么 `EntityRandom` 抽出同样的数？ [#random-repeats]
 

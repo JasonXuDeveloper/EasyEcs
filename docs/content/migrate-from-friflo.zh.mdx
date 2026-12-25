@@ -16,7 +16,7 @@ Friflo.Engine.ECS 和 EasyEcs 都是每个 tick 零分配的原型（archetype�
 ## 开始之前 [#before-you-start]
 
 <Callout type="warn" title="环境要求">
-  EasyEcs 只面向 net10.0。还要跑在 Unity、netstandard2.1 或 .NET 6-8 上的代码，继续用 Friflo。
+  EasyEcs 只能跑在 .NET 10 及更新版本上。还要跑在 Unity、netstandard2.1 或 .NET 6-8 上的代码，继续用 Friflo。
 </Callout>
 
 ```bash
@@ -126,7 +126,8 @@ public partial struct WorldStats : ISingletonComponent
 
 ### chunk 循环变成一个方法 [#chunk-loop]
 
-EasyEcs：每行调一次方法；计数器是 `ref` 单例参数，每一遍只解析一次。
+EasyEcs：每行调一次方法。计数器是 [`ref Reduce<WorldStats>`](/zh/docs/guide/performance/threading#reductions) 参数：每块一个部分结果，
+这一遍结束时合并进单例。直接用 `ref` 单例累加也可以，只是在一个线程上跑。
 
 ```csharp tab="EasyEcs" title="AoiSystem.cs"
 [EcsSystem]

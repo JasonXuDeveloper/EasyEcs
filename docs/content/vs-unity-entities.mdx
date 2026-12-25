@@ -1,13 +1,13 @@
 ---
 title: EasyEcs for Unity Entities developers
 seoTitle: "Unity Entities (DOTS) vs EasyEcs for .NET game servers"
-description: "Coming from Unity Entities (DOTS)? How IComponentData, ISystem, EntityQuery, EntityCommandBuffer, DynamicBuffer and change filters map to EasyEcs on .NET 10."
+description: "Coming from Unity Entities (DOTS)? How IComponentData, ISystem, EntityQuery, EntityCommandBuffer, DynamicBuffer and change filters map to EasyEcs on .NET 10+."
 icon: Boxes
 ---
 
 If you write Unity Entities (DOTS) on the client, EasyEcs will feel familiar on the server: components are structs,
 systems run over queries, entities live in archetype tables, and there are dynamic buffers, cleanup components,
-singletons and system groups. EasyEcs is not a Unity package (Unity support is [being evaluated](/en/docs/roadmap#unity)). It is a .NET 10 library for servers, simulations and Godot 4 .NET games,
+singletons and system groups. EasyEcs is not a Unity package (Unity support is [being evaluated](/en/docs/roadmap#unity)). It is a library for .NET 10 and later, for servers, simulations and Godot 4 .NET games,
 with no Burst, no baking and no editor, and it trades the job system's command buffers for structural changes that
 apply immediately. This page maps the concepts; it has no benchmarks against Unity, because none exist.
 
@@ -19,7 +19,7 @@ apply immediately. This page maps the concepts; it has no benchmarks against Uni
 </Callout>
 
 <Callout type="warn" title="Does not">
-  Unity itself: EasyEcs targets net10.0 and does not run in the Unity player or editor. No Burst (the .NET JIT
+  Unity itself: EasyEcs needs .NET 10 or later and does not run in the Unity player or editor. No Burst (the .NET JIT
   compiles your systems), no authoring or baking, no transforms or rendering, no `EntityCommandBuffer`.
 </Callout>
 
@@ -29,7 +29,7 @@ apply immediately. This page maps the concepts; it has no benchmarks against Uni
 | --- | --- | --- |
 | `World`, `EntityManager` | `World` | One object: entities, components, singletons and systems. One owner thread per world. |
 | `Entity` (index, version) | `Entity` handle; `EntityId` (index, version) to store in data | A component stores an `EntityId`, not an `Entity` ([EECS017](/en/docs/guide/help/analyzer#eecs017)). |
-| `IComponentData` struct | `IComponent` struct | Unmanaged columns are pinned and 64-byte aligned. |
+| `IComponentData` struct | `IComponent` struct | Unmanaged columns are native memory, 64-byte aligned. |
 | Empty `IComponentData` (tag) | Empty `IComponent` struct | Adding or removing a tag flips a presence bit after the first time. |
 | `ISharedComponentData` (chunks split by value) | `IGroup` + `world.GroupBy<T>()` | A table per group value; `QueryFilter.InGroup<T>(value)` walks one. |
 | `IBufferElementData` + `DynamicBuffer<T>` | `DynamicBuffer<T>` | A list per entity, held as a component; writes are tracked. |
@@ -39,8 +39,8 @@ apply immediately. This page maps the concepts; it has no benchmarks against Uni
 | `ISystem` / `SystemBase` with `OnCreate` / `OnUpdate` / `OnDestroy` | `[EcsSystem]` with `OnCreate` / `OnUpdate` / `OnDestroy` | Systems are stateless: state goes into components or singletons ([EECS007](/en/docs/guide/help/analyzer#eecs007)). |
 | `SystemAPI.Query<RefRW<A>, RefRO<B>>()` | a `[ForEach]` method taking `ref A`, `in B` | The generator writes the job; `ref` is a write, `in` a read. |
 | `IJobEntity` | a `[ForEach]` method (a generated struct job) | |
-| `ScheduleParallel` | `[ForEach(Parallel = true)]` | Chunks of rows on the thread pool; the analyzer rejects methods that would race ([EECS010](/en/docs/guide/help/analyzer#eecs010)). |
-| `IJobParallelFor`'s batch count | `[ForEach(Parallel = true, ChunkSize = n)]` | The rows a thread takes at a time, for few heavy rows ([chunk size](/en/docs/guide/performance/threading#chunk-rows)). |
+| `ScheduleParallel` | `[ForEach(Parallel = true)]` | Chunks of rows on the library's helper threads; the analyzer rejects methods that would race ([EECS010](/en/docs/guide/help/analyzer#eecs010)). |
+| `IJobParallelFor`'s batch count | `[ForEach(Parallel = true, ChunkSize = n)]` | Overrides the chunk size, which otherwise follows the measured cost of the rows ([chunk size](/en/docs/guide/performance/threading#chunk-rows)). |
 | `IJobParallelFor` summing into a `NativeReference` (with `[NativeDisableParallelForRestriction]` and `Interlocked`, or a `NativeArray` per thread) | a `Reduce<T>` parameter of a parallel `[ForEach]` method | A partial result per chunk, no atomic per row, combined in row order into a singleton ([reductions](/en/docs/guide/performance/threading#reductions)); EECS060 reports the shared-counter version. |
 | `ComponentLookup<T>` with `[ReadOnly]` in a job | a `Lookup<T>` parameter | `T` of any entity as it was before the pass, by id or by key; the system reads `T`, so it may run in parallel, and EECS059 rejects a method that also writes `T` ([lookups](/en/docs/guide/basics/queries#lookups)). |
 | A `NativeList` allocated per job, or `[NativeSetThreadIndex]` and a list per thread | a `Scratch<T>` parameter | One `T` per method and thread, allocated once, cleared by the row ([scratch](/en/docs/guide/performance/threading#scratch)). |
@@ -54,7 +54,7 @@ apply immediately. This page maps the concepts; it has no benchmarks against Uni
 | Prefab entity, `EntityManager.Instantiate(prefab, array)` | `Prefab`, `world.Instantiate(prefab, span)` | A `Prefab` lives outside every world; no baking step builds it. |
 | Baking, authoring components | none | Build entities in code, from a prefab or from a save. |
 | `LinkedEntityGroup` (destroyed together) | `ChildOf(parent)`, cascading destroy | `world.Children(parent)` lists the children. |
-| Burst | the .NET JIT, Native AOT, and the generator's [vector loops](/en/docs/guide/performance/vector-loops) | Struct jobs are specialized and inlined per job type; a per-row method over components of 1 to 4 numbers of one type also gets a `Vector<T>` loop, with the scalar results bit for bit. |
+| Burst | the .NET JIT, Native AOT, and the generator's [vector loops](/en/docs/guide/performance/vector-loops) | Struct jobs are specialized and inlined per job type; a per-row method also gets a vector loop where [what it uses](/en/docs/guide/performance/vector-loops#what-a-method-may-use) allows, with the scalar results bit for bit. |
 | Burst Inspector (does this job vectorize?) | [EECS055](/en/docs/guide/help/analyzer#eecs055), and `[ForEach(SimdMode = SimdMode.Require)]` ([EECS056](/en/docs/guide/help/analyzer#eecs056)) | The build names why a method stayed scalar; `Require` turns that into an error, so no inspector is needed. |
 
 ## The same system [#same-system]
@@ -138,7 +138,7 @@ component. See [change tracking](/en/docs/guide/changes/change-tracking).
 
 ## Is EasyEcs a Unity ECS? [#unity]
 
-No. EasyEcs targets net10.0 only and does not run in Unity. A common setup is Unity Entities (or any engine) on the
+No. EasyEcs needs .NET 10 or later and does not run in Unity. A common setup is Unity Entities (or any engine) on the
 client and EasyEcs on the server, sharing plain message types: the concepts above transfer, the code does not. For an
 ECS that runs inside Unity, use Unity Entities, or one of the libraries in [the comparison](/en/docs/comparison) that
 target netstandard2.1.

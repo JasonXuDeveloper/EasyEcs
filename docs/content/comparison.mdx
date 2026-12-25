@@ -69,6 +69,7 @@ From each package's public API and the comparison ports, which compile against t
 | Singletons | ✅ `ISingletonComponent`, `[ForEach]` parameters | ⚠️ `UniqueEntity` | ❌ | ✅ `World.Set<T>` / `Get<T>` |
 | Systems, ordering, groups | ✅ `[EcsSystem]`, `[UpdateBefore<T>]` / `[UpdateAfter<T>]`, `ISystemGroup`, `UpdateInterval` | ✅ `SystemRoot`, `SystemGroup`, `QuerySystem` | ❌ in core (Arch.Extended) | ✅ `ISystem<T>`, `SequentialSystem`, `AEntitySetSystem` |
 | Source-generated systems | ✅ `[ForEach]` → inlined struct jobs | ❌ | ❌ in core | ❌ |
+| Per-entity methods as vector loops | ✅ [generated where the method allows](/en/docs/guide/performance/vector-loops); EECS055 says why not | ❌ | ❌ | ❌ |
 | Generated named API per component | ✅ `e.Position`, `HasX`, `SetX(...)`, `IsDead`, `world.Battle` | ❌ | ❌ | ❌ |
 | Compile-time analyzer | ✅ EECS002-EECS138, with code fixes | ❌ | ❌ | ❌ |
 | Chunk / span iteration | ✅ batch `[ForEach]` methods, `ForEachBatch` | ✅ `Chunks` | ✅ chunks | ✅ `ReadOnlySpan<Entity>` per system |
@@ -94,8 +95,8 @@ From each package's public API and the comparison ports, which compile against t
 | Events (added, removed, created) | – (state changes are data) | ✅ | ✅ | ✅ |
 | Zero allocation per server tick | ✅ | ✅ | ❌ | ❌ |
 | Native AOT | ✅ (`IsAotCompatible`) | – | – | – |
-| Target frameworks | net10.0 | netstandard2.1, net6.0-8.0 | netstandard2.1, net6.0, net8.0 | netstandard1.1-2.1 |
-| Godot 4 (.NET) | ✅ a net10.0 project | ✅ | ✅ | ✅ |
+| Target frameworks | net10.0 (.NET 10 and later) | netstandard2.1, net6.0-8.0 | netstandard2.1, net6.0, net8.0 | netstandard1.1-2.1 |
+| Godot 4 (.NET) | ✅ a project on .NET 10 or later | ✅ | ✅ | ✅ |
 | Unity | ❌ | ✅ | ✅ | ✅ |
 
 ✅ built in · ⚠️ partly or with caveats · ❌ not available · – not applicable or not checked
@@ -298,8 +299,9 @@ entities between archetypes costs more than flipping bits, and the gap grows.
 ## Structural changes [#structural-changes]
 
 `StructuralChangeComparison`: 100,000 units; 10 or 1,000 lose their health, then one pass over the living marks
-those at zero as fallen (adds a tag) and a second pass revives them (removes it). EasyEcs changes structure inside
-the passes; the others record into their command buffers and play them back after each pass.
+those at zero as fallen (adds a tag) and a second pass revives them (removes it). EasyEcs' two methods are
+[vector loops](/en/docs/guide/performance/vector-loops#what-a-method-may-use) that mark the rows and apply the tag in
+bulk when each pass ends; the others record into their command buffers and play them back after each pass.
 
 <Tabs items={['10 killed', '1,000 killed']}>
 <Tab value="10 killed">
@@ -375,9 +377,8 @@ against one by one.
 </Tabs>
 
 **One by one with nothing reserved, Arch is faster** (EasyEcs takes <BenchValue k="cold.perEntity.overArch" /> as
-long with three components). A fresh EasyEcs table and its entity storage grow by doubling; the large arrays land on
-the large object heap and set off a full collection once per new world. Arch's 16 KB chunks never reach that heap.
-Reserved, or in one call, nothing starts a collection and EasyEcs is the fastest of the four
+long with three components). A fresh EasyEcs table and its entity storage grow by doubling, copying at each step.
+Reserved, or in one call, they are sized once and EasyEcs is the fastest of the four
 ([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap); what to write:
 [Performance](/en/docs/performance#cold-create)).
 
@@ -391,9 +392,10 @@ scheduler, DefaultEcs an `AEntitySetSystem` with a `DefaultParallelRunner`.
 
 **EasyEcs does not win this one**: Arch and Friflo (<BenchValue k="parallelQuery.friflo" />) come out ahead of
 EasyEcs (<BenchValue k="parallelQuery.easyecs" />), within this run's error. Their runners keep worker threads of
-their own; EasyEcs runs on the calling thread plus thread-pool helpers that it wakes only while they pay. Measured back to back, as BenchmarkDotNet
-does, dedicated workers win; in a server tick where passes are milliseconds apart, a dedicated spinning crew measured
-worse in tail latency and CPU per tick ([D22](/en/docs/decisions)), so EasyEcs keeps the thread pool.
+their own. EasyEcs runs on the calling thread plus helper threads of its own that spin for 100 µs after a pass, then
+park, and wakes them only while measured runs show they pay, so a small pass between server ticks runs alone
+([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay); when to use a
+parallel method: [threading](/en/docs/guide/performance/threading#parallel-foreach-methods)).
 
 `ParallelSystemsComparison`: four independent systems over 100,000 entities, sequential and in parallel. DefaultEcs
 is the only peer that schedules whole systems in parallel (`ParallelSystem<T>`); EasyEcs forms the stage from the
@@ -441,13 +443,13 @@ The [battle server example](/en/docs/example) shows most of them.
 | Serialization | Friflo (JSON), DefaultEcs (text, binary) | binary `Save` / `Load`, plus in-memory `Capture` / `Restore` |
 | System performance monitor | Friflo | `WorldOptions.MeasureSystems`, `system.Stats` |
 | Shared components (`SetSameAs`) | DefaultEcs | not built in: keep shared data in a singleton and an id into it |
-| Unity, older runtimes | all three | not offered: net10.0 only |
+| Unity, older runtimes | all three | not offered: .NET 10 and later only |
 
 ## When to pick which library [#which-one-to-pick]
 
 | Pick | When |
 | --- | --- |
-| **EasyEcs** | A .NET 10 server, Godot game or simulation where state flips constantly and you want changes applied where they are decided, systems generated and checked at compile time, change and removal tracking, prefabs, indexes, relations, saves and snapshots built in, and nothing allocated per tick. |
+| **EasyEcs** | A server on .NET 10 or later, a Godot game or simulation where state flips constantly and you want changes applied where they are decided, systems generated and checked at compile time, change and removal tracking, prefabs, indexes, relations, saves and snapshots built in, and nothing allocated per tick. |
 | **Friflo.Engine.ECS** | You need Unity or older runtimes, events, or JSON serialization, accept command buffers for changes during iteration, and want a fast general-purpose ECS. |
 | **Arch** | You need Unity or older runtimes and a small core with chunk-based storage, adding systems and generators from Arch.Extended. |
 | **DefaultEcs** | You need netstandard down to 1.1, reactive sets and built-in serializers, and the world is small enough that its per-tick allocations do not matter. |

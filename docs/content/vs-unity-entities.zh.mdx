@@ -18,7 +18,7 @@ Unity 的跑分，因为没有这样的测试。
 </Callout>
 
 <Callout type="warn" title="不能">
-  Unity 本身：EasyEcs 只面向 net10.0，跑不进 Unity 的 player 或编辑器。没有 Burst（系统由 .NET JIT 编译），没有
+  Unity 本身：EasyEcs 需要 .NET 10 或更新版本，跑不进 Unity 的 player 或编辑器。没有 Burst（系统由 .NET JIT 编译），没有
   authoring 和烘焙，没有 transform 和渲染，也没有 `EntityCommandBuffer`。
 </Callout>
 
@@ -28,7 +28,7 @@ Unity 的跑分，因为没有这样的测试。
 | --- | --- | --- |
 | `World`、`EntityManager` | `World` | 一个对象管实体、组件、单例和系统。每个 World 只属于一个线程。 |
 | `Entity`（index、version） | `Entity` 句柄；数据里存 `EntityId`（index、version） | 组件里存 `EntityId`，不存 `Entity`（[EECS017](/zh/docs/guide/help/analyzer#eecs017)）。 |
-| `IComponentData` struct | `IComponent` struct | 非托管列固定在内存里，按 64 字节对齐。 |
+| `IComponentData` struct | `IComponent` struct | 非托管列放在原生内存上，按 64 字节对齐。 |
 | 空的 `IComponentData`（标签） | 空的 `IComponent` struct | 第一次之后，加减标签只翻一个存在位。 |
 | `ISharedComponentData`（按值拆 chunk） | `IGroup` + `world.GroupBy<T>()` | 每个分组值一张表；`QueryFilter.InGroup<T>(value)` 只走其中一张。 |
 | `IBufferElementData` + `DynamicBuffer<T>` | `DynamicBuffer<T>` | 每个实体一个列表，作为组件存放；写入会被追踪。 |
@@ -38,8 +38,8 @@ Unity 的跑分，因为没有这样的测试。
 | `ISystem` / `SystemBase` 的 `OnCreate` / `OnUpdate` / `OnDestroy` | `[EcsSystem]` 的 `OnCreate` / `OnUpdate` / `OnDestroy` | 系统无状态：状态放进组件或单例（[EECS007](/zh/docs/guide/help/analyzer#eecs007)）。 |
 | `SystemAPI.Query<RefRW<A>, RefRO<B>>()` | 参数为 `ref A`、`in B` 的 `[ForEach]` 方法 | job 由生成器写；`ref` 是写，`in` 是读。 |
 | `IJobEntity` | `[ForEach]` 方法（生成的 struct job） | |
-| `ScheduleParallel` | `[ForEach(Parallel = true)]` | 按行分块交给线程池；会产生竞争的方法由分析器拦下（[EECS010](/zh/docs/guide/help/analyzer#eecs010)）。 |
-| `IJobParallelFor` 的 batch count | `[ForEach(Parallel = true, ChunkSize = n)]` | 一个线程每次领多少行，适合行少而重（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。 |
+| `ScheduleParallel` | `[ForEach(Parallel = true)]` | 按行分块交给本库的帮手线程；会产生竞争的方法由分析器拦下（[EECS010](/zh/docs/guide/help/analyzer#eecs010)）。 |
+| `IJobParallelFor` 的 batch count | `[ForEach(Parallel = true, ChunkSize = n)]` | 覆盖块大小；默认按测得的每行开销决定（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。 |
 | `IJobParallelFor` 累加进 `NativeReference`（配 `[NativeDisableParallelForRestriction]` 和 `Interlocked`，或每线程一个 `NativeArray`） | 并行 `[ForEach]` 方法的 `Reduce<T>` 参数 | 每块一个部分结果，每行没有原子操作，按行的顺序合并进单例（[归约](/zh/docs/guide/performance/threading#reductions)）；共享计数器的写法由 EECS060 报告。 |
 | job 里带 `[ReadOnly]` 的 `ComponentLookup<T>` | `Lookup<T>` 参数 | 任意实体在这一遍之前的 `T`，按 id 或按键；系统算作读 `T`，所以可以并行，方法自己也写 `T` 时报 EECS059（[查找](/zh/docs/guide/basics/queries#lookups)）。 |
 | 每个 job 分配一个 `NativeList`，或用 `[NativeSetThreadIndex]` 每线程一个列表 | `Scratch<T>` 参数 | 每个方法、每个线程一个 `T`，只分配一次，由行自己清空（[临时空间](/zh/docs/guide/performance/threading#scratch)）。 |
@@ -53,7 +53,7 @@ Unity 的跑分，因为没有这样的测试。
 | 预制体实体、`EntityManager.Instantiate(prefab, array)` | `Prefab`、`world.Instantiate(prefab, span)` | `Prefab` 不属于任何 World，也不需要烘焙。 |
 | 烘焙、authoring 组件 | 没有 | 用代码、预制体或存档来建实体。 |
 | `LinkedEntityGroup`（一起销毁） | `ChildOf(parent)`，级联销毁 | `world.Children(parent)` 列出子实体。 |
-| Burst | .NET JIT、Native AOT，以及生成器的[向量循环](/zh/docs/guide/performance/vector-loops) | struct job 按类型特化并内联；组件有 1 到 4 个同类型数值的逐行方法还会得到一个 `Vector<T>` 循环，结果和标量逐位相同。 |
+| Burst | .NET JIT、Native AOT，以及生成器的[向量循环](/zh/docs/guide/performance/vector-loops) | struct job 按类型特化并内联；逐行方法在[写法允许](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)时还会得到一个向量循环，结果和标量逐位相同。 |
 | Burst Inspector（这个 job 向量化了没有？） | [EECS055](/zh/docs/guide/help/analyzer#eecs055)，以及 `[ForEach(SimdMode = SimdMode.Require)]`（[EECS056](/zh/docs/guide/help/analyzer#eecs056)） | 构建时就说明方法为什么保持标量；`Require` 把它变成错误，不需要 Inspector。 |
 
 ## 同一个系统 [#same-system]
@@ -133,7 +133,7 @@ EasyEcs 按行追踪，按组件自愿开启：把组件标成 `ITracked`，`[Ch
 
 ## EasyEcs 是 Unity 的 ECS 吗？ [#unity]
 
-不是。EasyEcs 只面向 net10.0，跑不进 Unity。常见的组合是客户端用 Unity Entities（或别的引擎），服务器用 EasyEcs，两边
+不是。EasyEcs 需要 .NET 10 或更新版本，跑不进 Unity。常见的组合是客户端用 Unity Entities（或别的引擎），服务器用 EasyEcs，两边
 共用普通的消息类型：上面这些概念可以照搬，代码不能。要在 Unity 里用 ECS，就用 Unity Entities，或者
 [对比](/zh/docs/comparison) 里面向 netstandard2.1 的那几个库。
 

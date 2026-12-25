@@ -7,14 +7,14 @@ icon: GitCompare
 
 [Arch](https://github.com/genaray/Arch) 和 EasyEcs 都是 C# 的原型（archetype）ECS：组件相同的实体共用一张表，查询顺着
 表的列走。区别在于核心库替你做了多少。Arch 是一个小而快的核心：查询、struct job、chunk 和命令缓冲，系统和源生成器在
-单独的 Arch.Extended 包里。EasyEcs 把系统、生成的 job、变更追踪、索引、关系、存档和快照都放进一个包，面向 .NET 10
+单独的 Arch.Extended 包里。EasyEcs 把系统、生成的 job、变更追踪、索引、关系、存档和快照都放进一个包，面向 .NET 10 及更新版本上
 服务器与游戏，结构变更当场生效，不走命令缓冲。
 
 两个库都参与的 <FeatureCount library="Arch" k="total" /> 项正面对比里，EasyEcs 在 <FeatureCount library="Arch" k="ahead" /> 项更快，<FeatureCount library="Arch" k="even" /> 项差距在测量误差之内，
 <FeatureCount library="Arch" k="slower" /> 项更慢。
 在 10 万实体的同一个服务器 tick 上，Arch 的耗时是 EasyEcs 的 <BenchValue k="peers.arch.ratio" />，每个 tick 分配
 <BenchValue k="peers.arch.alloc" />，EasyEcs 分配 <BenchValue k="peers.easyecs.alloc" />。Arch 支持的运行时更多
-（netstandard2.1、net6.0、net8.0 和 Unity），EasyEcs 只支持 .NET 10。
+（netstandard2.1、net6.0、net8.0 和 Unity），EasyEcs 需要 .NET 10 或更新版本。
 
 <Stats>
   <Stat hero lead library="Arch" />
@@ -36,7 +36,7 @@ icon: GitCompare
 | 变更与移除追踪 | `[Changed<T>]`、`[Removed<T>]` | 事件（`SubscribeComponentSet`、`SubscribeComponentRemoved`） |
 | 索引、关系、层级 | 内置 | 关系在单独的包里 |
 | 每个服务器 tick 的分配 | 无 | 命令缓冲会分配 |
-| 运行时 | net10.0 | netstandard2.1、net6.0、net8.0；Unity |
+| 运行时 | .NET 10 及更新版本 | netstandard2.1、net6.0、net8.0；Unity |
 
 ## 概念对照 [#concepts]
 
@@ -192,12 +192,13 @@ buffer.Playback(world);                          // 在这里才生效
 ## Arch 做得更好的地方 [#what-arch-does-better]
 
 - **并行查询。** 这次运行里，Arch 的 job 调度器上的 `InlineParallelQuery` 领先 EasyEcs 的并行 `[ForEach]`：调度器有
-  自己的工作线程，连续跑多遍时占优。EasyEcs 选的是线程池帮手，只在划算时唤醒（[D22](/zh/docs/decisions)）；这次的并行
+  自己的工作线程。EasyEcs 只在划算时唤醒自己的帮手线程
+  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）；这次的并行
   数字误差很大。
 - **不预留就往新 World 里塞实体。** 在新 World 里逐个创建，Arch 要 <BenchValue k="cold.perEntity.arch" />，EasyEcs 要
-  <BenchValue k="cold.perEntity" />：EasyEcs 翻倍扩容的数组进了大对象堆，触发一次完整 GC，Arch 的 16 KB 块进不去。先用
+  <BenchValue k="cold.perEntity" />：EasyEcs 的表和实体存储一步步翻倍，每步复制一遍。先用
   `Reserve<T1, …, Tn>(n)` 预留表，或者一次调用批量创建，EasyEcs 就领先了（见[在新 World 里创建实体](/zh/docs/performance#cold-create)）。
-- **覆盖面。** Arch 支持 netstandard2.1、net6.0、net8.0 和 Unity。EasyEcs 需要 .NET 10。
+- **覆盖面。** Arch 支持 netstandard2.1、net6.0、net8.0 和 Unity。EasyEcs 需要 .NET 10 或更新版本。
 - **核心小。** 只要查询和存储的话，Arch 的核心更小；系统、关系和持久化是用到时再加的包。
 - **事件。** Arch 会发组件和实体事件；EasyEcs 刻意没有（[D1](/zh/docs/decisions)）。
 

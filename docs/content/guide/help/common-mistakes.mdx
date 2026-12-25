@@ -6,8 +6,8 @@ icon: TriangleAlert
 ---
 
 Most of what goes wrong with EasyEcs comes from habits of object-oriented code or of other ECS libraries. The analyzer
-stops about half of these mistakes at compile time; the rest compile, run and quietly do the wrong thing. Each entry below
-is the code you might write, why it is wrong, and what to write instead.
+or the compiler stops most of these mistakes at compile time; the rest compile, run and quietly do the wrong thing. Each
+entry below is the code you might write, why it is wrong, and what to write instead.
 
 ## Data [#data]
 
@@ -68,7 +68,8 @@ var item = world.CreateEntity(new Owner(hero.Id));
 if (world.TryGetEntity(item.Owner.Id, out var owner)) { /* still alive */ }
 ```
 
-No rule catches it. More in [ids, versions and recycling](/en/docs/guide/basics/entities-and-components#entityid).
+Caught by [EECS130](/en/docs/guide/help/analyzer#eecs130) (warning). More in
+[ids, versions and recycling](/en/docs/guide/basics/entities-and-components#entityid).
 
 ### A flag where a tag would do [#flags]
 
@@ -165,7 +166,8 @@ quietly putting back the default that every system then reads. Replace the value
 world.SetRound(2, 0);              // the next round, from tick 0
 ```
 
-No rule catches it; the exception names the call to write. More in
+Caught by [EECS129](/en/docs/guide/help/analyzer#eecs129), with a code fix: an error where the call always throws, as
+here, and a warning in a method that runs every update. At run time the exception names the call to write. More in
 [add, read and write](/en/docs/guide/basics/singletons#add-read-write).
 
 ## Systems [#systems]
@@ -320,7 +322,7 @@ Caught by [EECS025](/en/docs/guide/help/analyzer#eecs025) (warning, with a code 
 public record struct Facing(int Direction) : IComponent, ITracked;   // sent to clients when it changes
 ```
 
-```csharp
+```csharp doccheck=expect-EECS053
 [EcsSystem]
 public ref struct Face
 {
@@ -335,8 +337,8 @@ public ref struct Face
 
 A `ref` parameter of a tracked component is a write whether or not the method stores through it, and so is a `Query`
 item (its enumerator stamps every row it visits): every `[Changed<Facing>]` reader then visits every entity, and
-replication sends values nobody changed. The analyzer cannot tell, because the method does write some rows. Take a
-`Mut<T>`: it stamps only the rows it writes, and `SetIfChanged` writes only when the value differs:
+replication sends values nobody changed. Take a `Mut<T>`: it stamps only the rows it writes, and `SetIfChanged` writes
+only when the value differs:
 
 ```csharp
 [EcsSystem]
@@ -349,8 +351,9 @@ public ref struct Face
 ```
 
 Outside systems, read through `in` parameters, `Read<T>()` or the generated property, and write with
-`entity.SetIfChanged(...)` (or the generated `SetFacingIfChanged(...)`). No rule catches the `ref` writer that writes
-sometimes; [EECS025](/en/docs/guide/help/analyzer#eecs025) catches the one that never writes. More in
+`entity.SetIfChanged(...)` (or the generated `SetFacingIfChanged(...)`). Caught by
+[EECS053](/en/docs/guide/help/analyzer#eecs053) (warning, with a code fix to `Mut<T>`) when a path through the method
+skips the write; [EECS025](/en/docs/guide/help/analyzer#eecs025) catches a `ref` that is never written. More in
 [what counts as a write](/en/docs/guide/changes/change-tracking#what-counts-as-a-write).
 
 ### A `Query` loop that only reads tracked components [#query-that-reads]
@@ -1004,7 +1007,7 @@ public ref struct BleedOut
 }
 ```
 
-No rule catches it: the method compiles and runs. More in [reductions](/en/docs/guide/performance/threading#reductions).
+Caught by [EECS128](/en/docs/guide/help/analyzer#eecs128) (warning). More in [reductions](/en/docs/guide/performance/threading#reductions).
 
 ### Reading a parallel job's field after the call [#job-field-after-parallel]
 
@@ -1038,15 +1041,15 @@ Caught by [EECS061](/en/docs/guide/help/analyzer#eecs061), with a code fix to `F
 
 ### Leaving `Emitted<T>` full [#emitted-not-cleared]
 
-```csharp
-public record struct Hit(EntityId Target, int Amount);   // a record, not a component
+```csharp doccheck=expect-EECS092
+record struct Hit(EntityId Target, int Amount);   // a record, not a component
 public record struct Attack(int Power) : IComponent;
 public record struct Aim(EntityId Target) : IComponent;
 
 [EcsSystem]
 public ref struct StrikeSystem
 {
-    [ForEach(Parallel = true, SimdMode = SimdMode.Off)]   // two values per record: one row at a time
+    [ForEach(Parallel = true)]
     static void Strike(in Attack attack, in Aim aim, Emit<Hit> hits) => hits.Add(new Hit(aim.Target, attack.Power));
 }
 
@@ -1055,7 +1058,7 @@ public ref struct ApplyHitsSystem
 {
     static void OnUpdate(World world)
     {
-        ref var hits = ref world.GetSingleton<Emitted<Hit>>().Items;
+        ref var hits = ref world.GetOrAddSingleton<Emitted<Hit>>().Items;
         foreach (ref readonly var hit in hits.AsReadOnlySpan())
             if (world.TryGetEntity(hit.Target, out var target)) target.Health.Value -= hit.Amount;
     }
@@ -1068,6 +1071,8 @@ pass's records per update. A `[Drain]` method applies each record in order and t
 afterwards ([EECS109](/en/docs/guide/help/analyzer#eecs109) suggests it for a walk and `Clear()` written by hand):
 
 ```csharp
+record struct Hit(EntityId Target, int Amount);   // a record, not a component
+
 [EcsSystem]
 public ref struct ApplyHitsSystem
 {
@@ -1079,8 +1084,45 @@ public ref struct ApplyHitsSystem
 }
 ```
 
-No rule catches it: the analyzer cannot tell which system applies the records. More in
-[records out of a pass](/en/docs/guide/performance/threading#emit).
+Caught by [EECS092](/en/docs/guide/help/analyzer#eecs092) (warning) when nothing in the compilation clears the list.
+More in [records out of a pass](/en/docs/guide/performance/threading#emit).
+
+### A `Scratch<T>` list that is never cleared [#scratch-not-cleared]
+
+```csharp doccheck=expect-EECS131
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Add(health.Value);          // the rows before this one are still in the list
+        health.Value = list.Count;
+    }
+}
+```
+
+A `Scratch<T>` value belongs to the thread, not to the row, and nothing resets it: a row finds what the last row on its
+thread left there, from any update. Clear it where the row starts using it:
+
+```csharp
+[EcsSystem]
+public ref struct Gather
+{
+    [ForEach]
+    static void Step(ref Health health, Scratch<List<int>> scratch)
+    {
+        var list = scratch.Value ??= new();
+        list.Clear();
+        list.Add(health.Value);
+        health.Value = list.Count;
+    }
+}
+```
+
+Caught by [EECS131](/en/docs/guide/help/analyzer#eecs131) (warning, with a code fix). More in
+[scratch memory](/en/docs/guide/performance/threading#scratch).
 
 ### `Random.Shared` in a `[ForEach]` method [#shared-random]
 

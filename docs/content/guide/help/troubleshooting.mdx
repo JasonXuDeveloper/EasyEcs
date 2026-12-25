@@ -20,7 +20,9 @@ page for the first words of your message.
 | `Singleton X was added to this world already` | [A singleton added twice](#singleton-exists) |
 | `The entity is retired: it is only kept alive (tagged Retired)` | [Cloning a retired entity](#clone-retired) |
 | `The entity has no X (check HasValue)` | [An empty optional component](#maybe-empty) |
-| `X already belongs to a world` | [A system added twice](#system-in-a-world) |
+| `X is already a system of this world` | [A system added twice](#system-in-a-world) |
+| `The system was removed from its world (or the world was disposed)` | [A stale system handle](#system-handle-stale) |
+| `No entity has key` | [A unique key nobody holds](#no-entity-key) |
 | `[UpdateBefore] / [UpdateAfter] form a cycle` | [An ordering cycle](#ordering-cycle) |
 | `The ChildOf links form a cycle` | [A cycle of parents](#childof-cycle) |
 | `X cannot be disabled: remove it instead` | [A component that cannot be disabled](#cannot-disable) |
@@ -136,7 +138,8 @@ world.SetClock(...) or world.Clock = ..., or use GetOrAddClock() to take it as i
 ```
 
 `AddSingleton<T>()` adds a singleton the world does not have yet. It refuses one it has, rather than resetting the
-value every system reads to `default` ([singletons](/en/docs/guide/basics/singletons#api)).
+value every system reads to `default` ([singletons](/en/docs/guide/basics/singletons#api)). The analyzer reports the calls
+it can see throwing ([EECS129](/en/docs/guide/help/analyzer#eecs129)).
 
 **Fix:** replace the value with `world.SetClock(…)` (or `world.Clock = …`), or take it as it is with
 `GetOrAddClock()` where the code only needs it to exist.
@@ -160,6 +163,16 @@ A world runs each system type once. **Fix:** add it once per world; every world 
 same type can be added to many worlds. To run one rule twice, over different components, make it a
 [generic system](/en/docs/guide/basics/systems#generic-systems) and add two closed types; to run it more often, update its
 group more often.
+
+## Why does a system handle throw "the system was removed from its world"? [#system-handle-stale]
+
+```text
+InvalidOperationException: The system was removed from its world (or the world was disposed): its handle is stale
+```
+
+`AddSystem` returns a `SystemHandle`, and its members (`Enabled`, `Stats`, `Error`) need the system to still be there.
+`RemoveSystem` and disposing the world end it. **Fix:** test `handle.IsAlive` where the system may be gone, and take a new
+handle from the `AddSystem` that adds it again ([systems](/en/docs/guide/basics/systems#lifecycle)).
 
 ## Why does `AddSystem` report a cycle? [#ordering-cycle]
 
@@ -260,6 +273,17 @@ The write is checked before it changes anything, so the entity and the world are
   cannot see (built by reflection, or in an assembly compiled without the generator) needs one
   `world.Index<T, TKey>()` per world before its first write.
 
+## Why does `Get(key)` say no entity has the key? [#no-entity-key]
+
+```text
+InvalidOperationException: No entity has key 5
+```
+
+`Get(key)` of a unique index returns the holder and throws when there is none: nothing was created with the key, its
+entity was destroyed, or the component is disabled (a disabled key is no key). **Fix:** use `TryGet(key, out var entity)`
+where a missing key is a normal answer, such as a request for an actor that is not loaded
+([unique keys](/en/docs/guide/data/indexes-and-relations#unique-keys)).
+
 ## Why does `Count` or `Query` throw for a sliced filter? [#sliced-filter]
 
 ```text
@@ -274,7 +298,7 @@ sliced system visited from `system.Stats.LastEntities` ([slices](/en/docs/guide/
 ## Why does `DestroyedSince` say there is no destroy log? [#no-destroy-log]
 
 ```text
-InvalidOperationException: The world keeps no destroy log: set WorldOptions.DestroyLogCapacity to its capacity
+InvalidOperationException: The world keeps no destroy log: set WorldOptions.DestroyLogCapacity above 0
 ```
 
 The destroy log is off by default: it costs 16 bytes per record, allocated with the world. **Fix:** create the world
@@ -374,28 +398,54 @@ InvalidOperationException: The tile's halo was exchanged without its mask (mask:
 
 ## Why did my method not get a vector loop? [#no-vector-loop]
 
-The generator writes a vector loop only for a method whose parameters and body it can turn into lanes: components of
-numbers of one size, no `Entity`, `World`, `Mut<T>`, span, `Scratch<T>`, `Lookup<T>`, `Emit<T>` or `Tile` parameter,
-no calls it cannot vectorize. Otherwise the method runs row by row, which is correct and only slower. **Fix:** read
-the reason and change what it names: [EECS055](/en/docs/guide/help/analyzer#eecs055) (a suggestion, shown in the IDE)
-names it for a method that looks meant for a vector loop, `SimdMode = SimdMode.Require` turns it into a build error
+A vector loop runs the method on 4 to 64 rows per instruction, and the generator writes one only for a method it can turn
+into that: `static`, no return value, and only the parameters and operations listed in
+[what a method may use](/en/docs/guide/performance/vector-loops#what-a-method-may-use). The usual reasons it stays one row
+at a time:
+
+- a `Mut<T>`, `World`, span, `Scratch<T>`, `DynamicBuffer<T>` or `Tile` parameter;
+- a `Lookup<T>` without `SimdMode = SimdMode.Require`, which asks for gathers;
+- a `bool` among other fields of its component (on its own it is fine), or a `byte` beside a `float` (lanes too far apart in
+  size);
+- a component with many fields of which the method does little with each: split off the ones it uses;
+- a call with no vector form in a body too light to pay for calling it once per row of a vector;
+- a float total without `FloatMode.Fast`.
+
+`Entity`, `Emit<T>`, `Reduce<T>` and `EntityRandom` do not by themselves stop a loop. A scalar method is correct, only
+slower. **Fix:** read the reason and change what it names. [EECS055](/en/docs/guide/help/analyzer#eecs055) names it at
+build time, `SimdMode = SimdMode.Require` turns it into a build error
 ([EECS056](/en/docs/guide/help/analyzer#eecs056)), and `world.DescribeSchedule()` prints the loop of every method
-(`SystemInfo.Loops`, [vector loops](/en/docs/guide/performance/vector-loops)).
+(`SystemInfo.Loops`, [check that a method got one](/en/docs/guide/performance/vector-loops#check-the-loop)).
 
 ## Why does my parallel method run on one thread? [#parallel-one-thread]
 
-A parallel `[ForEach]` method splits its rows into chunks, at least 1,024 rows each (4,096 when it writes a tracked
-component), and fewer than two chunks run on the calling thread. A pass whose helpers do not make it faster runs there
-too. A few hundred heavy rows are then one chunk. **Fix:** set
-[`ChunkSize`](/en/docs/guide/performance/threading#chunk-rows) to the rows a thread should take at a time (rows ÷ threads ÷ 4 is a
-good start, never below 64); light rows keep the default.
+The runner wakes helper threads only while measured runs show they make the pass faster than one thread, so these are
+expected:
+
+- **Little work.** A table with fewer than 64 rows is never cut, and a light pass over a few thousand rows finishes before a
+  helper could help.
+- **Rows that share state.** Rows that take one lock or add into one `Interlocked` total wait for each other, so the pass
+  runs on the caller. Make the total a [`Reduce<T>`](/en/docs/guide/performance/threading#reductions) and the records an
+  [`Emit<T>`](/en/docs/guide/performance/threading#emit).
+- **One chunk.** A pass of fewer than two chunks runs on the calling thread. Heavy rows get smaller chunks once the runner
+  has measured them, so leave the size alone.
+
+**Fix:** measure before changing anything. Set
+[`ChunkSize`](/en/docs/guide/performance/threading#chunk-rows) only when the chosen size is shown to be wrong.
 
 ## Why does a float total differ between runs or machines? [#float-total]
 
-A floating-point `Reduce<T>` sum is rounded per chunk, and the default chunk size follows the thread count, so another
-machine cuts other chunks. **Fix:** set [`ChunkSize`](/en/docs/guide/performance/threading#chunk-rows): the total is then the same
-on every run and for any thread count, though not bit for bit the total of the same method with `Parallel = false`
-([reductions](/en/docs/guide/performance/threading#reductions)). Integer totals, minimum and maximum are exact either way.
+Floating-point addition rounds, so a total depends on the order of the additions. A pass with a `Reduce<T>` is cut by row
+count alone, so the same rows in the same order give the same bits on every run and thread count. The total differs when:
+
+- you compare it with the same method without `Parallel = true`, which adds in one run instead of one per chunk;
+- the rows are in another order (structural changes move rows), or you set another
+  [`ChunkSize`](/en/docs/guide/performance/threading#chunk-rows);
+- the method has `FloatMode.Fast`, which a float sum needs for a vector loop: a machine with wider vectors adds in another
+  order.
+
+**Fix:** compare with a tolerance, or keep the total exact with integers. Integer totals, minimum and maximum are exact
+either way ([reductions](/en/docs/guide/performance/threading#reductions)).
 
 ## Why does `EntityRandom` draw the same numbers? [#random-repeats]
 
