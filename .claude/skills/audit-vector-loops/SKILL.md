@@ -581,7 +581,9 @@ computing. Lessons so far (MultiWorld, .NET 10, AVX-512):
   or paired chains), the water's pass 2.71-3.07 -> 1.62-1.77 ms. A count of rows (`+= 1` under a condition) into a
   field of another size than the lanes is a scalar plus the mask's popcount (`Kernel.Counts`), whatever that size: an
   int total over bool rows has no lanes to add in (`InLanes`), so any other write of it stays scalar, and a field the
-  method leaves alone costs nothing.
+  method leaves alone costs nothing. A maximum kept by a comparison (`if (x > r.Value.F) r.Value.F = x`) is the
+  `Math.Max` for integers (`GuardedExtremum`); a float's stays scalar, since the two differ for a NaN and for 0 and -0.
+  EECS086 reads both as a maximum, so what it advises must keep the loop: `FixesTheDiagnostic` fails otherwise.
 - **A halo read in place pays for cross stencils, not box ones** (inner-loops.md WP5): a shift in registers per
   shifted stream (PALIGNR / VPALIGNR / VALIGND, port 5) plus edge loads per row beats copying a cross stencil's band
   rows, but a box stencil shifts on 2r + 1 rows with corner loads each, and a halo of one copies cheaply (Blur9
