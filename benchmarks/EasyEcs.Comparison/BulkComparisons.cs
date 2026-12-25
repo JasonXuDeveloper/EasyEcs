@@ -291,7 +291,7 @@ public record struct DCold3(int Value);
 /// <list type="bullet">
 /// <item>EasyEcs: <c>CreateEntity(values)</c> per entity, after <c>EnsureCapacity&lt;T1..Tn&gt;(count)</c> when reserved;
 /// bulk: <c>CreateEntities(count, values)</c>.</item>
-/// <item>Friflo: <c>archetype.CreateEntity()</c> per entity (default values, as the external suite writes it), after
+/// <item>Friflo: <c>CreateEntityBatch</c> with the values, one <c>CreateEntity</c> per entity, after
 /// <c>store.EnsureCapacity</c> and <c>archetype.EnsureCapacity</c> when reserved; no bulk create with values.</item>
 /// <item>Arch: <c>Create(values)</c> per entity, after <c>EnsureCapacity(signature, count)</c> when reserved; bulk:
 /// <c>Create(count, values)</c>.</item>
@@ -424,15 +424,14 @@ public class ColdCreateComparison
     }
 
     [Benchmark, BenchmarkCategory(PerEntity)]
-    public void Friflo_PerEntity() => FrifloLoop(FrifloArchetype());
+    public void Friflo_PerEntity() => FrifloLoop();
 
     [Benchmark, BenchmarkCategory(Reserved)]
     public void Friflo_PerEntity_Reserved()
     {
         _store.EnsureCapacity(Count);
-        var archetype = FrifloArchetype();
-        archetype.EnsureCapacity(Count);
-        FrifloLoop(archetype);
+        FrifloArchetype().EnsureCapacity(Count);
+        FrifloLoop();
     }
 
     private F.Archetype FrifloArchetype() => _store.GetArchetype(Components switch
@@ -442,9 +441,21 @@ public class ColdCreateComparison
         _ => F.ComponentTypes.Get<FCold1, FCold2, FCold3>(),
     });
 
-    private static void FrifloLoop(F.Archetype archetype)
+    /// <summary>The same values as the other libraries set, through Friflo's <c>CreateEntityBatch</c> (the fastest of
+    /// its ways to create with values: faster than <c>CreateEntity(c1, c2, c3)</c> and than setting them afterwards).</summary>
+    private void FrifloLoop()
     {
-        for (int i = 0; i < Count; i++) archetype.CreateEntity();
+        var batch = new F.CreateEntityBatch(_store);
+        batch.Add(new FCold1());
+        if (Components > 1) batch.Add(new FCold2());
+        if (Components > 2) batch.Add(new FCold3());
+        for (int i = 0; i < Count; i++)
+        {
+            batch.Get<FCold1>().Value = i;
+            if (Components > 1) batch.Get<FCold2>().Value = i;
+            if (Components > 2) batch.Get<FCold3>().Value = i;
+            batch.CreateEntity();
+        }
     }
 
     [Benchmark, BenchmarkCategory(PerEntity)]

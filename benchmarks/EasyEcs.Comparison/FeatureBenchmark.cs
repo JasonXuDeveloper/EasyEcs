@@ -306,7 +306,8 @@ public struct DExpired { public int Count; }
 /// <item>EasyEcs: <c>[Removed&lt;Buff&gt;]</c> (a removal keeps the row and stamps its change tick).</item>
 /// <item>DefaultEcs: an entity set built with <c>WhenRemoved&lt;T&gt;()</c>, completed after each tick.</item>
 /// <item>Friflo: its <c>OnComponentRemoved</c> event, collecting the ids of the entities that lost the buff.</item>
-/// <item>Arch has neither: a <c>Lost</c> tag added next to each removal, visited and removed by query.</item>
+/// <item>Arch has neither: a <c>Lost</c> tag added to each entity whose buff expires; the buffs are then removed, and
+/// the tagged entities visited, by query.</item>
 /// </list>
 /// </summary>
 [MemoryDiagnoser]
@@ -332,6 +333,7 @@ public class RemovalComparison
     private long _sent;
 
     private static readonly A.QueryDescription ArchLost = new A.QueryDescription().WithAll<AExpired, ALost>();
+    private static readonly A.QueryDescription ArchLosing = new A.QueryDescription().WithAll<ABuff, ALost>();
 
     [GlobalSetup(Target = nameof(EasyEcs_Removed))]
     public void SetupEasyEcs()
@@ -465,17 +467,15 @@ public class RemovalComparison
         _sent += Removed;
     }
 
+    /// <summary>The expiring buffs are tagged one by one (the handles are what the game has), then removed by query:
+    /// Arch moves them together (faster than removing each).</summary>
     [Benchmark]
     public void Arch_LostTag()
     {
         NextSlice();
         foreach (int i in _previous) if (i >= 0) _arch.Add(_aEntities[i], new ABuff { Ticks = 10 });
-        foreach (int i in _current)
-        {
-            _arch.Remove<ABuff>(_aEntities[i]);
-            _arch.Add<ALost>(_aEntities[i]);
-        }
-
+        foreach (int i in _current) _arch.Add<ALost>(_aEntities[i]);
+        _arch.Remove<ABuff>(in ArchLosing);
         var send = new Send();
         _arch.InlineQuery<Send, AExpired>(in ArchLost, ref send);
         _arch.Remove<ALost>(in ArchLost);
