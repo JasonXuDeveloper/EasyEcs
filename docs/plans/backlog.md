@@ -2268,6 +2268,13 @@ numbers are written once about the final code).
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
       recorded where the file says.
+- [ ] **5a. Home page, README, comparison** (owner, L63), before 6:
+      - [ ] **Comparison cases** (branch comparison-cases): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
+            release); new cases for what the comparison lacks: arithmetic under a condition with a total, and neighbor
+            search. Every number measured again in 6.
+      - [ ] **Home page and README** (branch home-readme): vector loops, neighbor pairs, grids and other languages on
+            the home page; the README's numbers written from `bench.json` by a script (its battle server time was not
+            the data's), checked by CI.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
