@@ -61,13 +61,15 @@ form to it):
 | Components of several fields, `Vector2/3/4` (`Interleaved`: AVX2 / AVX-512 shuffles, NEON LD2-4 / ST2-4) | vector | vector | none needed |
 | Narrow lanes' masks of a word (`Interleaved.Lanes8` / `Lanes16`: the word's bits spread by a multiply per ulong) | vector | vector (`Vector<T>` of 128 bits: 2 ulongs) | none needed |
 | Wide components (`Kernel.Wide`: AVX-512 two-source permutes; ARM64 NEON TBL / TBX, `Interleaved.Pick` / `PickInto`) | vector on AVX-512 | vector where its own gate pays ("(Vector512 only)" otherwise) | M4 numbers to check the gate's cost model |
+| A whole value written under a condition (`Interleaved.StoreSelected`: AVX-512's masked store, `FlatCode.Selected512`) | vector on AVX-512 only (AVX2's masked store is microcoded on Zen 2 and 3) | rows (NEON has no masked store; loading and storing every row loses to copying the passing ones, 1.2-2.3x) | none on NEON |
 | Mask to rows (`Lanes.Compact`: AVX-512 CompressStore; AVX2 table + VPMOVZXBD; 128-bit PSHUFB / TBL table) | every ISA (8-byte lanes: AVX-512 or the bit walk) | TBL table | owner's M4 rerun of `CompressBenchmark` |
 | `Lookup` gathers (`LookupLanes`, on request) | AVX2 | rows (D131) | none in .NET 10 |
 | Core scans (`BitMask`, tick filters, `Tile` copies) | vector | vector (AdvSimd / `Vector128` paths) | none needed |
 | Prefetch of lookup chases (`Lookup.Prefetch` / `PrefetchRow`, `Sse.Prefetch0`) | prefetch | nothing (.NET 10 has no ARM64 prefetch outside SVE) | none in .NET 10 |
 
 The `arm64` CI job runs the unit tests on ARM64 hardware, and `EveryVectorFormRunsAsAVectorLoopOnARM64` prints every
-vector method's loop line there and fails on "; rows on this hardware" except gathers and "(Vector512 only)" forms.
+vector method's loop line there and fails on "; rows on this hardware" except gathers,
+EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
 - **A gate per form**: a form with several widths gates each width on its own cost model and emits only the widths
   that pay; EECS055 reports the reason only when none pays. Lines for one width carry a marker (`Kernel.Mark512` /
   `Mark128`) that `SystemGenerator` keeps or drops per loop, so one kernel text serves both widths. `__loops` lines end
