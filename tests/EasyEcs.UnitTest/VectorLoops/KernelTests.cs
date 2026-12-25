@@ -1042,6 +1042,7 @@ public static class StepKernels
     internal static void SurveyScalar(in Bits bits, ref Census4 census) => SurveyRow(in bits, ref census);
 
     // The same totals held in a positional record's properties.
+#pragma warning disable EECS086 // the totals are added up by hand on purpose: this is the form under test
     [ForEach(SimdMode = SimdMode.Require)]
     internal static void SurveyPositional(in Bits bits, ref Census4P census)
     {
@@ -1050,6 +1051,7 @@ public static class StepKernels
         census.Low = Math.Min(census.Low, bits.Value);
         census.High = Math.Max(bits.Value, census.High);
     }
+#pragma warning restore EECS086
 
     internal static void SurveyRow(in Bits bits, ref Census4 census)
     {
