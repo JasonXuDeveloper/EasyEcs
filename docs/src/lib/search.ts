@@ -18,11 +18,20 @@ const titleBoost = 3;
  */
 const reference = /\/docs\/reference\//;
 
+/**
+ * Pages that tell what changed or what was decided. Their paragraphs count
+ * for less: a short sentence about an old version would otherwise outrank the
+ * guide page on the same words ("remove while iterating" found the migration
+ * guide first). Their titles keep the title boost, so "upgrade" still finds it.
+ */
+const history = /\/docs\/(changelog|decisions|migration|roadmap)\b/;
+const historyWeight = 0.75;
+
 /** A record of the index: Fumadocs' `type` ('page' for a title) and `url` */
 function weight(record: Record<string, unknown>) {
-  return record.type === 'page' && !reference.test(String(record.url))
-    ? titleBoost
-    : 1;
+  const url = String(record.url);
+  if (record.type === 'page' && !reference.test(url)) return titleBoost;
+  return history.test(url) ? historyWeight : 1;
 }
 
 /**

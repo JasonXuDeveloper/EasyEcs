@@ -66,7 +66,7 @@ against the code at f9faa23. What changed in the file itself:
       (要加载或保存的区块 -> 要加载或保存的地形), `itilelayers.xml` 7 (一个区块的水能到的层 -> 一片地形里水能到的层);
       regenerate the reference (lint:terms rejects 区块). After the renames lane: `Columns<TTile>` is `Ground<TTile>`
       (地面) and the column walk `TileColumns` (列遍历), so 列 means a table's column and a tile's x position only.
-- [ ] **S6. The public skill: a neighbor search is a pair method** (was the two lines under feat-locality-pairs and
+- [x] (W13: one pair-method bullet in the skill) **S6. The public skill: a neighbor search is a pair method** (was the two lines under feat-locality-pairs and
       feat-pairs-2): the form, writes of the neighbor (`[Neighbor] ref`), results and `Mut<T>` in it, one paragraph.
 
 ### Missing from this file until the sweep (docs report A-F, analyzer report 2, naming report A-B)
@@ -100,7 +100,7 @@ Breaking changes since v4.7.0 (highest priority):
       `EasyEcsCodeFixes.Split.cs`) and EECS086 (to `Reduce<T>` / `[Accumulate]`) is empty though both have fixes.
 - [ ] The guard test (backlog, docs-pass lane): every descriptor id has an `[#eecsNNN]` anchor on both pages and the
       table's severity equals the descriptor's (Warning / Info for EECS055, 069, 086, 106, 107).
-- [ ] `skills/easyecs/SKILL.md` never names EECS021 (an entry point colliding with a member).
+- [x] (W13: named beside EECS122) `skills/easyecs/SKILL.md` never names EECS021 (an entry point colliding with a member).
 
 `api.mdx` + zh and the reference:
 - [x] (done: W10) Run `tools/docs/ApiDocs` first and read its problem list: 384 reference members show no "Complexity" line though
@@ -128,7 +128,7 @@ Every guide page (en + zh):
       (`world.X`), snapshots; README: a `<details>` "What the generator writes" under each headline example. (cheat-sheet: done)
 
 Features missing from where they belong:
-- [ ] **`features.mdx` + zh** has none of the 4.8 features: `[View]`, `[Prefab]` declarations, pass fusion, pair
+- [x] (W13: an entry or a named member for each) **`features.mdx` + zh** has none of the 4.8 features: `[View]`, `[Prefab]` declarations, pass fusion, pair
       methods (`[Neighbor]`), ordered tables (`[OrderBy]`, `world.Clusters<T>`), `[Accumulate]`, `[Drain]`,
       `[ForEach(MaxRows)]`, `CopyEntities<TTag>`, `ReserveBuffers`, cell methods (`Cell<,>`), `[GaussSeidel]` /
       `ColdStart` / `Sweep`, `ITileLayers`, `c.Columns`, `ExchangeHalo` (lambda passes at "feat-inline"). After
@@ -136,12 +136,12 @@ Features missing from where they belong:
 - [x] (done: W10) **`cheat-sheet.mdx` + zh**: `[Accumulate]`, `[Drain]`, `[OrderBy]`, `[Neighbor]`, `[GaussSeidel]`, `MaxRows`,
       `FusionMode`, `Cell<,>`, `ITileLayers`, `c.Columns`, `CopyEntities`, `ReserveBuffers`, `ExchangeHalo` (views and
       lambdas have their to-dos).
-- [ ] **The public skill**: `[Drain]`, `[Accumulate]`, cell methods `Cell<,>`, `ITileLayers`, `ReserveBuffers`, pass
+- [x] (W13: added, checked against today's forms) **The public skill**: `[Drain]`, `[Accumulate]`, cell methods `Cell<,>`, `ITileLayers`, `ReserveBuffers`, pass
       fusion / `FusionMode`.
 - [ ] **`BattleServer.cs` and the `example.mdx` walkthrough** use none of `[View]`, `[Prefab]`, `[Drain]`,
       `[Neighbor]`, lambda passes (views and `[Accumulate]` have to-dos): give each a place with the exemplar pass
       (backlog Finish 2c), then the walkthrough.
-- [ ] **`docs/scripts/search-expectations.json`**: queries (en + zh) for views, prefab declarations, lambda passes,
+- [x] (W13: added; `lint:search` 114 of 114) **`docs/scripts/search-expectations.json`**: queries (en + zh) for views, prefab declarations, lambda passes,
       fusion, pair methods, ordered tables, `[Accumulate]`, `[Drain]`, cell methods, `[GaussSeidel]`, `MaxRows`,
       `CopyEntities` (with EntityMethod, Consume, entity.Run of "Final pass").
 - [ ] **`roadmap.mdx` + zh**: "Push halos" (#push-halo) names `Tile<TCell, TTile>.Pad` (now `ExchangeHalo`) and
@@ -4352,10 +4352,10 @@ New: `src/EasyEcs.Native` (not packed yet: N5), `[ExportWorld]`, the generator's
       `IWorldFactory` are `EditorBrowsable(Never)`, generated code only.
 - [ ] **ApiDocs**: `tools/docs/ApiDocs` reads EasyEcs.Core only: add EasyEcs.Native's XML docs (its public members have
       them) and their zh entries in `tools/docs/ApiDocs/zh/`, then regenerate the reference.
-- [ ] **README "What's new" and the changelog (New)**: a world exported as a C shared library (`EasyEcs.Native`,
+- [x] (W11, W13) **README "What's new" and the changelog (New)**: a world exported as a C shared library (`EasyEcs.Native`,
       `[ExportWorld]`), once N5 packs the package (the changelog states what users can install). (changelog: done)
 - [x] (done: W10) **Glossary** (en + zh): C ABI, FFI, Native AOT shared library (`NativeLib=Shared`), export / entry point, handle.
-- [ ] **Public skill** (`skills/easyecs/SKILL.md`): `[ExportWorld]` and its rules (one per assembly, static, no
+- [x] (W13: "Called from another language") **Public skill** (`skills/easyecs/SKILL.md`): `[ExportWorld]` and its rules (one per assembly, static, no
       parameters, in the published project), EECS134-135.
 - [x] (W12: D174) **Decision records** (with N6's I1-I5 records; drafts):
   - **The exports are generated into the user's assembly, each one line calling EasyEcs.Native.** Native AOT exports
@@ -4423,7 +4423,7 @@ EECS136-138. Nothing breaks (a minor: 1.0 hosts run unchanged): no migration ent
       set_many O(count), a singleton's O(1), spawn O(count) plus one growth (`Reserve`), runs O(tables + runs) plus
       O(rows / 64) for a table whose rows must be tested, `easyecs_size_of` O(exports) (a string switch, cold).
 - [ ] **ApiDocs zh entries** for the new public members of EasyEcs.Native (with N1's: ApiDocs does not read EasyEcs.Native yet).
-- [ ] **Public skill**: export a component, singleton or query; batch first (spawn from arrays, `_get_many`, runs), never a
+- [x] (W13: same section) **Public skill**: export a component, singleton or query; batch first (spawn from arrays, `_get_many`, runs), never a
       call per entity per tick from Node or Go; no `[StructLayout(Explicit/Auto)]` on exported components; a query's
       components keep no index or group; EECS136-138.
 - [x] (W12: D174) **Decision records** (drafts):
@@ -4500,9 +4500,9 @@ names its parameters after the components (C# only, no caller). The C struct of 
       the research (Rust ~ C, Node ~45 ns, Go ~75 ns a call: interop.md), as BenchTable rows once measured in CI.
 - [x] (done: W10) **api.mdx / .zh.mdx**: the build target's properties (a table), what each generated file holds; no complexity rows
       (no runtime API); the model (`WorldBindings`) is internal.
-- [ ] **README "What's new" and the changelog (New)**: bindings for C, Rust, Node and Go written by the build, with N5. (changelog: done)
+- [x] (W11, W13) **README "What's new" and the changelog (New)**: bindings for C, Rust, Node and Go written by the build, with N5. (changelog: done)
 - [x] (done: W10) **Glossary** (en + zh): binding, `-sys` crate, cgo, koffi, `_Static_assert`, rpath.
-- [ ] **Public skill**: after publishing, use the generated bindings rather than declaring functions by hand; batch first
+- [x] (W13: same section) **Public skill**: after publishing, use the generated bindings rather than declaring functions by hand; batch first
       (runs, arrays) from Node and Go; never keep a run's slice across a structural call.
 - [x] (W12: D175) **Decision records** (drafts):
   - **The writer runs after the build, a tool reading a model the generator wrote into the assembly** (not an MSBuild
@@ -4595,7 +4595,7 @@ EECS137 (a C type both would declare).
       already had EntityId's and ReserveBuffers' entries stale).
 - [x] **analyzer.mdx / .zh.mdx**: EECS137's new clash (a component named like a query's `{query}_system_fn`).
 - [x] (done: W10) **Glossary** (en + zh): host system (宿主系统), callback (回调), access mask (写入掩码: the columns a host system writes).
-- [ ] **Public skill**: a host system over an exported query rather than `_runs` in the host's loop when it must run at its
+- [x] (W13: same section) **Public skill**: a host system over an exported query rather than `_runs` in the host's loop when it must run at its
       place among the world's systems; declare its writes; never call the world from its callback.
 - [x] (W12: D176) **Decision records** (drafts):
   - **A host system is a callback over an exported query, not over component names given at run time.** The run struct,
@@ -4670,11 +4670,11 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       published packages hold (the fixed ABI, `WorldCore`) and that `World` derefs / extends / embeds it. Pitfalls: an
       offline build needs the registry packages cached (Cargo's vendor, an npm cache, `GOFLAGS=-mod=mod` with a module
       cache), `go mod tidy` after the first build, one library per process (a process linking two worlds' crates fails).
-- [ ] **README "What's new" and the changelog (New)**: EasyEcs.Native on NuGet (with N1-N4's features: `[ExportWorld]`,
+- [x] (W11, W13) **README "What's new" and the changelog (New)**: EasyEcs.Native on NuGet (with N1-N4's features: `[ExportWorld]`,
       exports, bindings, host systems) and the crates / npm package / Go module, linking the guide page. (changelog: done)
 - [x] (done: W10) **api.mdx / .zh.mdx**: the package's table (what each package holds; no runtime API of their own beyond the ABI's).
 - [x] (done: W10) **Glossary** (en + zh): crate, npm package, Go module, Trusted Publishing (可信发布).
-- [ ] **Public skill**: install `EasyEcs.Native`, never hand-copy the generated bindings into a registry package; the
+- [x] (W13: same section) **Public skill**: install `EasyEcs.Native`, never hand-copy the generated bindings into a registry package; the
       generated crate / module is the project's, its dependencies the published ones.
 - [x] (W12: D175) **Decision records** (drafts):
   - **What the registries publish: the fixed ABI, not the bindings** (I3). The bindings depend on each project's types,
