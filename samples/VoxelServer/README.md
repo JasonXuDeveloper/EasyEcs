@@ -70,8 +70,8 @@ spreads from the springs and fills the pits the bots dig; zombies rise each nigh
 
 stderr gets the timings, which depend on the machine: the average tick against the 50 ms budget, each system's
 average run and its allocations, and the size of the save. The allocations are the chunks' buffers while the pool has
-none to give back, the region files, and the tables and indexes growing to their peak. On a 4-core VM, 50 players
-take well under 1 ms a tick and 2,000 players with their zombies under 3 ms, most of it in the physics, the water and
+none to give back, the region files, and the tables and indexes growing to their peak. Even with 2,000 players
+and their zombies a tick takes a small part of the budget on a 4-core VM, most of it in the physics, the water and
 the pickups: the bots start packed on a strip 48 blocks wide, so every view is full.
 
 ## How it differs from a vanilla server
