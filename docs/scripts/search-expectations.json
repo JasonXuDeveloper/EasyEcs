@@ -84,7 +84,24 @@
     { "query": "Rust bindings", "page": "guide/production/interop", "top": 3 },
     { "query": "host systems", "page": "guide/production/interop", "top": 3 },
     { "query": "what to use when", "page": "choose", "top": 3 },
-    { "query": "which feature to use", "page": "choose", "top": 3 }
+    { "query": "which feature to use", "page": "choose", "top": 3 },
+    { "query": "view", "page": "guide/basics/systems", "top": 3 },
+    { "query": "prefab declaration", "page": "guide/basics/prefabs", "top": 3 },
+    { "query": "lambda pass", "page": "guide/basics/queries", "top": 3 },
+    { "query": "pass fusion", "page": "guide/basics/systems", "top": 3 },
+    { "query": "ordered tables", "page": "guide/performance/pairs", "top": 3 },
+    { "query": "cell method", "page": "guide/performance/grids", "top": 3 },
+    { "query": "Accumulate", "page": "guide/basics/singletons", "top": 3 },
+    { "query": "Drain", "page": "guide/basics/singletons", "top": 3 },
+    { "query": "MaxRows", "page": "guide/basics/systems", "top": 3 },
+    {
+      "query": "CopyEntities",
+      "page": "guide/saves/migration-and-unload",
+      "top": 3
+    },
+    { "query": "EntityMethod", "page": "guide/basics/systems", "top": 3 },
+    { "query": "Consume", "page": "guide/basics/systems", "top": 3 },
+    { "query": "entity.Run", "page": "guide/basics/queries", "top": 3 }
   ],
   "zh": [
     { "query": "向量循环", "page": "guide/performance/vector-loops" },
@@ -139,6 +156,27 @@
     { "query": "宿主系统", "page": "guide/production/interop", "top": 3 },
     { "query": "Rust 绑定", "page": "guide/production/interop", "top": 3 },
     { "query": "什么时候用什么", "page": "choose", "top": 3 },
-    { "query": "选型", "page": "choose", "top": 3 }
+    { "query": "选型", "page": "choose", "top": 3 },
+    { "query": "视图", "page": "guide/basics/systems", "top": 3 },
+    { "query": "预制体声明", "page": "guide/basics/prefabs", "top": 3 },
+    { "query": "lambda 遍历", "page": "guide/basics/queries", "top": 3 },
+    { "query": "遍历融合", "page": "guide/basics/systems", "top": 3 },
+    { "query": "单元格方法", "page": "guide/performance/grids", "top": 3 },
+    {
+      "query": "GaussSeidel",
+      "page": "guide/performance/settling-steps",
+      "top": 3
+    },
+    { "query": "Accumulate", "page": "guide/basics/singletons", "top": 3 },
+    { "query": "Drain", "page": "guide/basics/singletons", "top": 3 },
+    { "query": "MaxRows", "page": "guide/basics/systems", "top": 3 },
+    {
+      "query": "CopyEntities",
+      "page": "guide/saves/migration-and-unload",
+      "top": 3
+    },
+    { "query": "EntityMethod", "page": "guide/basics/systems", "top": 3 },
+    { "query": "Consume", "page": "guide/basics/systems", "top": 3 },
+    { "query": "entity.Run", "page": "guide/basics/queries", "top": 3 }
   ]
 }
