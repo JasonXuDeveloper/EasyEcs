@@ -58,8 +58,8 @@ icon: GitCompare
 
 ## 同一个任务的两种写法 [#same-task]
 
-取主 tick 里的战斗系统：战斗单位按冷却攻击，部分命中会点燃目标。Arch 的普通查询在迭代时不能加 `Burning`，所以移植版先记下
-变更，系统跑完再回放（`ArchSimulation.cs`）。EasyEcs 可以在遍历里直接加；这里让遍历产出少数被打中的单位，
+取主 tick 里的战斗系统：战斗单位按冷却攻击，部分命中会点燃目标。Arch 的普通查询在迭代时不能加 `Burning`；移植版把这个
+系统写成结构查询，可以当场加（`ArchSimulation.cs`；在这里比命令缓冲快）。EasyEcs 可以在遍历里直接加；这里让遍历产出少数被打中的单位，
 这样它仍是向量循环，再由 `[Drain]` 方法在遍历结束时加上 `Burning`（`WorldSimulation.cs`）。
 
 <Tabs items={['EasyEcs', 'Arch']}>
@@ -107,7 +107,6 @@ private static readonly QueryDescription Fighters =
 private struct Fight : IForEachWithEntity<Attack, Hp>
 {
     public World W;
-    public CommandBuffer B;
 
     public void Update(Entity e, ref Attack attack, ref Hp hp)
     {
@@ -115,13 +114,12 @@ private struct Fight : IForEachWithEntity<Attack, Hp>
         attack.Cooldown = attack.Interval;
         hp.Value -= attack.Damage;
         if (e.Id % 20 == 0 && !W.Has<Fire>(e))
-            B.Add(e, new Fire { Ticks = 10 });   // 先记下
+            W.Add(e, new Fire { Ticks = 10 });   // 当场生效
     }
 }
 
-var fight = new Fight { W = world, B = buffer };
-world.InlineEntityQuery<Fight, Attack, Hp>(in Fighters, ref fight);
-buffer.Playback(world);                          // 在这里才生效
+var fight = new Fight { W = world };
+world.InlineStructuralEntityQuery<Fight, Attack, Hp>(in Fighters, ref fight);
 ```
 
 </Tab>

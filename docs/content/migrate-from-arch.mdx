@@ -8,11 +8,12 @@ icon: ArrowRightLeft
 Arch and EasyEcs share the archetype model, so most of a port is mechanical: a `QueryDescription` becomes filter
 attributes, a struct job's `Update` becomes a `[ForEach]` method, and `world.Add` / `Remove` / `Destroy` on an
 entity become calls on its handle. The one change of habit is how structure changes during a query: EasyEcs has no
-command buffer and no separate structural query, because every change applies at once, also in the middle of a pass. The worked example below is the real port in the
-repository: [`ArchSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Comparison/ArchSimulation.cs)
+command buffer and no separate structural query, because every change applies at once, also in the middle of a pass. The
+worked example below is taken from a real port in the repository: [`ArchSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Comparison/ArchSimulation.cs)
 and the EasyEcs world it was ported from,
 [`WorldSimulation.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/WorldSimulation.cs),
-checked by the comparison project to produce the same counters.
+checked by the comparison project to produce the same counters. The Arch side is shown with a command buffer, as
+code from before Arch 3.2 has it; the measured port runs the same systems as 3.2's structural queries.
 
 ## Before you start [#before-you-start]
 

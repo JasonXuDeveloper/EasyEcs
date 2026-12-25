@@ -291,7 +291,7 @@ EasyEcs 用 `Asleep` 标签（一个存在位）或 `Disable<Vigor>()`，后者�
 `StructuralChangeComparison`：100,000 个单位；10 个或 1,000 个血量清零，然后一遍遍历活着的单位，把血量为零的标记为倒下
 （加一个标签），第二遍再把他们复活（删掉标签）。EasyEcs 的两个方法是[向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)：先标记行，每一遍结束时批量加删标签；
 Arch 按它文档给的两种写法都测：结构查询（变更当场生效），和每一遍之后回放的命令缓冲。Friflo 和 DefaultEcs 记进各自的
-命令缓冲。
+命令缓冲；Friflo 改成先收集实体、循环之后再直接修改，结果持平。
 
 <Tabs items={['击杀 10 个', '击杀 1,000 个']}>
 <Tab value="击杀 10 个">
@@ -306,7 +306,7 @@ Arch 按它文档给的两种写法都测：结构查询（变更当场生效）
 </Tab>
 </Tabs>
 
-Friflo 的命令缓冲和直接修改相差不大：大部分开销在遍历本身。这次运行里，DefaultEcs
+另外三个库逐个单位找出要改的少数几个；EasyEcs 一次测试一个向量的单位，没有命中的直接跳过。这次运行里，DefaultEcs
 在 1,000 那一行的误差和均值一样大。
 
 ## 带条件的运算和汇总 [#conditional-arithmetic]
