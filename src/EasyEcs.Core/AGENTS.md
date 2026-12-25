@@ -277,7 +277,8 @@ Queries/World.Runs.cs      World.ForEachRuns: an IForEachRun job per run of rows
 Relations/Entity.Relations.cs  entity.Link / Unlink / Links (IRelation buffers + their index)
 Relations/Relations.cs         IRelation buffers + RelationIndex<T> (entities linking to a target)
 Relations/Hierarchy.cs         ChildOf (the hierarchy relation); Relations/World.Hierarchy.cs: Children, destroy cascades,
-                               TargetPolicyExtensions (what happens to links when their target is destroyed)
+                               TargetPolicyExtensions (what happens to links when their target is destroyed), RulesSpare
+                               (whether a pass that destroys its rows can lose another of them to a rule: DestroysAlone)
 ```
 
 ## Saves/
@@ -336,7 +337,8 @@ Storage/World.Components.cs  AddBit/AddBits/RemoveBit/RemoveBits (shared core of
                              the last pass), CarryOver
 Storage/World.Bulk.cs        SetAll / RemoveAll / DisableAll / EnableAll (IRowOp structs, whole words of rows at once);
                              the same ops over MarkedRows, in the order the pass marked them (a row that moves leaves a
-                             tombstone inside a pass of their own, so tables keep the method's row order)
+                             tombstone inside a pass of their own, so tables keep the method's row order; what a
+                             marked destroy takes with it goes right after it)
 Storage/World.Archetypes.cs  archetype registry (Tables: the tables by the id entity records name, TableOf; ByBits /
                              ByBitOf: their column entries by the same id; HotFields: the records' address and length,
                              ByBits and Tables on one cache line of the world; ids of
