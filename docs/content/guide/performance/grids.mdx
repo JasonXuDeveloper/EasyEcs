@@ -303,7 +303,8 @@ value, and `mask: false` skips testing cells for active rows, for a second field
 ### The ground under a tile [#ground]
 
 A grid of tall tiles often has a flat field too: the ground of a voxel column. `Ground<TTile>` is a one-layer shape on the
-same entities and keys, so its buffer holds `Width` x `Depth` cells. A cell method can read one layer of the tall tile
+same entities and keys, so its buffer holds `Width` x `Depth` cells. A `ref Tile<Scent, Ground<Chunk>>` steps the
+flat field as any tile, without a second tile component and index. A cell method can read one layer of the tall tile
 under its ground cell with a `Layer<TCell, TTile, TLayer>`, where `TLayer` is a type that names the layer (`ILayer`):
 
 ```csharp doccheck=alone
@@ -510,6 +511,7 @@ its halo and feels 4.
 | `Rows(TileStencil.All)` for a five-point rule | `Rows(TileStencil.Layer)` | Fewer rows visited |
 | Exchanging every layer of a tall tile | `ITileLayers` or `ExchangeHalo(from, to)` | Only the layers with work are copied and walked |
 | Neighbors found through a hash | `[UniqueKey(SlotsPerAxis = ...)]` | One array read per neighbor |
+| A column loop whose bound or step is computed | `for (int x = 0; x < 16; x += 4)`: a constant or the tile's width as the bound, `x` changed only by the loop | The loads `c.Load128<T>(x + k)` are then checked once per loop, not one by one |
 
 ## What it costs [#what-it-costs]
 

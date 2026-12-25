@@ -120,6 +120,10 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 字段更多、或者不全是数值的组件是*宽*组件。方法只用到它少数几个 4 字节或 8 字节字段、并且工作量足以抵掉收集字段的开销时，仍然有向量循环。
 否则 EECS055 会指出该把哪些字段拆成单独的组件。
 
+宽组件有两种向量形式：x64 上用 AVX-512 的置换指令，ARM64 上用查表指令，各自只在划算时生成。所以一个方法可能在一种机器上有向量循环，
+在另一种上逐行运行：在要部署的机器上查看 [`DescribeSchedule()`](#check-the-loop)。它的那一行列出生成了哪些宽度，当前 CPU 一个都没有时
+以 `; rows on this hardware` 结尾。
+
 一个例外：组件里只有一个结构体、结构体有 5 到 16 个同一种 4 字节或 8 字节类型的字段（八个 `int` 属性、一个 4x4 矩阵），且方法对
 每个字段做同样的事（例如由基础值重算属性）时，也能得到循环。只是整体复制、或在条件下写入的值仍保持标量，EECS055 会说明原因。
 
@@ -129,7 +133,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 
 | 参数 | 在向量循环里 |
 | --- | --- |
-| `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举 | 可以 |
+| `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举，或组件唯一的字段是 `bool` | 可以 |
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
 | 其中的表按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]`，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
@@ -138,7 +142,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `Entity` | 可以，用于下面的结构变更和记录 |
 | `Emit<T>` | 可以：通过条件的行按行顺序收集记录，记录能放什么见下文 |
 | `in EntityRandom`，为本行实体抽随机数 | 可以，向量宽度 256 位及以上 |
-| [`Lookup<T>`](/zh/docs/guide/basics/queries) | 只有 `SimdMode.Require` 时可以，这时收集别的实体的字段。默认逐行运行：目标分散在很多表里时反而可能更快 |
+| [`Lookup<T>`](/zh/docs/guide/basics/queries) | 只有 `SimdMode.Require` 时可以，这时收集别的实体的字段。默认逐行运行：目标分散在很多表里时反而可能更快。按键查找（`TryFind`、`Find`、`Count`）没有向量形式 |
 | `Mut<T>`、`World`、`EntitySpan`、span、`Scratch<T>`、`DynamicBuffer<T>`、`Tile` | 不行。方法内部遍历缓冲元素的循环仍可能向量化 |
 
 **结构变更。** 条件下改变本行实体（`if (hp.Value <= 0) entity.SetDead();`、`Remove…`、`Set…`、`[Consume]`）不影响向量循环：循环只给行做标记，
@@ -154,12 +158,16 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 
 - 局部变量、`=`、复合赋值、`++` / `--`；
 - `+ - * /`、整数的 `%`、`& | ^ ~`、移位、比较、`&&`、`||`、`!`；
-- `?:`、`if` / `else`、`switch`、`return`；
+- `?:`、`if` / `else`、`return`；
+- `switch` 表达式和语句，以及对数值、枚举、`bool` 和由它们组成的结构体、元组的模式（属性、位置、关系、`var`）。表达式里没有任何分支匹配的行
+  照 C# 抛异常。列表模式、`goto case`、对字符串或对象的 `switch` 让方法逐行运行；
 - 数值类型之间的转换；
 - 向量类型（`Vector2`、`Vector3`、`Vector4`）的运算符；
 - `Math` / `MathF` 函数，例如 `Min`、`Max`、`Abs`、`Clamp`、`Sqrt`、`Floor`、`Ceiling`、`Round`、`Truncate`、`CopySign`、
   `FusedMultiplyAdd`、`Lerp`；
-- 你自己的静态辅助方法和属性，只要源码在本解决方案里，并且不是虚的或递归的。生成器会内联它们，所以辅助方法的代价和直接写在原处一样。
+- 你自己的[辅助方法](#helpers)，以及结构体组件的 `new Position(x, y)` 或 `p with { … }`。
+
+`float`、`double` 的 `%` 没有向量形式；`long` 的 `/`、`%` 只有除数是常量 2 的幂时才有。用到其他情况的方法逐行运行。
 
 没有精确向量形式的函数（`Sin`、`Exp`、`Atan2`、指数是变量的 `Pow` 等），在方法体其余部分的向量运算足够多时，于循环里逐通道调用；否则方法
 保持逐行运行（见 [`FloatMode`](#float-mode)）。
@@ -177,6 +185,19 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 `short`，或者拆开方法。小通道很快：一个 AVX-512 向量装 64 个 `byte` 或 32 个 `short`。比较它们时，用常量，或同样小类型的局部变量、参数。
 
 方法用到的字段里**混着一个 `bool`** 会让它保持标量：把标志放进单独的组件，或者用标签。
+
+### 你自己的辅助方法 [#helpers]
+
+辅助方法放心写。生成器把它们内联进循环，代价和直接写在原处一样：静态方法和扩展方法、你的结构体（组件本身也算，写 `this` 的也行）的方法和属性、
+方法里的局部函数，支持 `ref`、`out` 实参和提前返回，最多嵌套 8 层。通过 `ref`、`out` 或 `this` 写数据的辅助方法要单独写成一条语句调用。
+
+下列情况调用会保留，方法逐行运行：辅助方法是虚方法、递归、超过 8 层、接口成员、委托或类的实例方法；或者方法体里有循环、lambda、局部函数、
+`try` 或 `throw`、`goto`、`stackalloc`，或 `using`、`lock`、`fixed`、`unsafe`、`checked` 块。方法体引用了别的类型的 `private` 成员时
+调用也会保留：把该成员改成 `internal`。EECS055 会指出是哪个调用、原因是什么。
+
+**另一个程序集**里的辅助方法或构造函数，在那个程序集用 EasyEcs 构建时也会内联：它的生成器记录了较小、参数和返回值都是值类型的 public 辅助方法，以及只用参数给字段
+赋值的构造函数（例如位置记录结构体）。IDE 里的提示可能要等辅助方法所在的文件改动后才更新；构建总是读取全部文件。否则就按名字设置字段（`new Velocity { Value = v }`）。[lambda
+遍历](/zh/docs/guide/basics/queries#lambda-passes)不内联任何你自己的调用：用 `[ForEach]` 方法。
 
 ### 结果不会变 [#same-results]
 
@@ -254,6 +275,8 @@ public ref struct MeasureSpeed
 | --- | --- | --- |
 | `Exact`（默认） | 逐位一致：方法体其余部分足够重时逐通道调用，否则方法保持标量 | 方法保持标量 |
 | `Fast` | 用 .NET 的向量近似，与标量函数相差 1 到 2 ulp | 每条通道各加各的，舍入不同 |
+
+`Fast` 还让 `float` 的 `Tan`、`Log10`、`Sinh`、`Cosh`、`Tanh` 和 `Pow`（`float` 任意指数，`double` 限 2、3、4、-1、-2、0.5）有了向量形式，除以常量时改为乘它的倒数。
 
 `Fast` 的结果可能和方法不同，也可能和另一台机器不同，和 Burst 的 `FloatMode.Fast` 一样。整数求和，以及任何通道类型的 `Min` / `Max`，两种模式下都精确。
 
@@ -413,6 +436,11 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | 最后几位无所谓时用 `FloatMode.Fast` | 浮点求和和 `Sin` / `Exp` 不再拖住方法 |
 | 用标签或 `ReadOnlyMaybe<T>`，不用标志字段 | 其他字段里混着 `bool` 会让方法保持标量 |
 | 让参与的行成长段出现 | 整个向量都参与比中间有空洞的便宜 |
+| 方法不读的列整体赋值（`x = new X(…)`，不用 `+=`） | 超出末级缓存时循环可以用流式存储写它 |
+
+**流式存储。** 一遍要搬动的列大过末级缓存、且一段至少有 1,024 行时，循环用非时间性存储写它从不读取的列，旧内容就不用先读进缓存。`+=`
+或条件写入仍用普通存储。调度信息里写作 `write-only columns streamed past the last-level cache`，不需要任何设置
+（[D155](/zh/docs/decisions#d155-streaming-stores)）。
 
 ## 代价 [#what-it-costs]
 

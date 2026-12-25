@@ -52,7 +52,7 @@ icon: RotateCcwClock
 **向量循环**
 
 - 按一行写的 `[ForEach]` 方法会像 Burst 编译 job 那样变成 SIMD 循环：单字段或多字段的数值组件、`Vector2` / `Vector3` / `Vector4`、
-  从 `byte` 到 `double` 的通道、`if`、`?:`、`switch` 和 `return`、可选组件、调用你自己的辅助方法、内联数组、归约、产出记录，以及
+  从 `byte` 到 `double` 的通道、枚举和单字段 `bool` 组件、`if`、`?:`、`switch` 和 `return`、整数除法、`MathF` 函数、可选组件、调用你自己的辅助方法（用 EasyEcs 构建的其他程序集里的也算）、内联数组、归约、产出记录，以及
   条件下的结构变更。结果逐位相同（选了 `FloatMode.Fast` 除外），代码不用改。见
   [向量循环](/zh/docs/guide/performance/vector-loops)。
 - 方法内部对 span 和缓冲区的循环也会变成向量循环。见
@@ -69,9 +69,12 @@ icon: RotateCcwClock
 - `Ground<TTile>` 和 `ITileLayers` 让方法读取图块下方的地面，只访问用到的层。见
   [图块下方的地面](/zh/docs/guide/performance/grids#ground)。
 - `tile.ColdStart(value)` 让图块从给定的值重新迭代。`[GaussSeidel]` 按颜色逐批更新图块，原地把场迭代到稳定。见[稳定化步进](/zh/docs/guide/performance/settling-steps)。
-- 邻居对方法（pair method）：只写一个实体如何处理距离之内的一个 `[Neighbor]`，邻居由 World 查找。`[OrderBy]` 让表里的行按键的顺序
+- 邻居对方法（pair method）：只写一个实体如何处理距离之内的一个 `[Neighbor]`，邻居由 World 查找。两侧都按 `ref` 写的方法每对只处理一次，
+  `Parallel = true` 也能切分邻居对方法。`[OrderBy]` 让表里的行按键的顺序
   存放，`world.SortRows<T>()` 和 `world.Clusters<T>()` 让你手动使用同一套结构。见
   [邻居对方法](/zh/docs/guide/performance/pairs)。
+- `Lanes.Compact` 和 `Lanes.Selection` 为批处理方法挑出掩码选中的元素和行号。见
+  [向量循环](/zh/docs/guide/performance/vector-loops#names-in-generated-code)。
 
 **写在类型上的声明**
 
@@ -133,7 +136,7 @@ icon: RotateCcwClock
   ARM64）的库，Native AOT 程序静态链接它，WebAssembly 应用在构建时编译它；其他平台内存仍在 .NET 堆上。见
   [决策](/zh/docs/decisions#d170-mimalloc)。
 - Linux 上的大世界使用 2 MiB 页，`Reserve` 时就把缺页做完。见[决策](/zh/docs/decisions#d163-populate-reservations)。
-- `Capture(into)` 和 `Restore` 只复制上次之后写过的部分，超过末级缓存的复制绕过缓存写入。克隆或预制体实例共享缓冲列表，直到
+- `Capture(into)` 和 `Restore` 只复制上次之后写过的部分，超过末级缓存的复制绕过缓存写入，向量循环写它不读取的列时也一样。克隆或预制体实例共享缓冲列表，直到
   有一方写它。见关于[快照](/zh/docs/decisions#d152-fewer-copies)和[共享缓冲](/zh/docs/decisions#d124-shared-buffers)的决策。
 - 并行遍历：不均匀或很重的行会分到所有线程上，小遍历和归约的开销与串行方法相当，行之间争用共享状态的遍历不再比单线程慢很多。
   所有者线程占用 World 不再执行带锁指令。见[多线程与并行](/zh/docs/guide/performance/threading)。
@@ -141,6 +144,8 @@ icon: RotateCcwClock
   [决策](/zh/docs/decisions#d104-one-query-per-job-type)。
 - 对追踪组件的查询不再为每行发起一次调用来打 tick；以整数元组为键的索引查找快得多。见
   [决策](/zh/docs/decisions#d168-query-stamps)。
+- 按 `in` 拿到的 id 或键读取其他实体的遍历，在 World 大过缓存后会预取目标。见
+  [决策](/zh/docs/decisions#d147-prefetching)。
 - 唯一索引把每个键的实体存在键自己的记录里，不再为每个键分配数组；`SetAll` 对匹配的 64 行一次填充；`MoveEntities` 更快。
 - 缓冲回收池跨线程共享，预制体的空缓冲不占列表，`LoadEntities` 直接交出读出来的列表，对空缓冲调用 `TrimExcess` 归还它的列表。
   见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
@@ -165,6 +170,7 @@ icon: RotateCcwClock
 - 新增和加强的分析器警告会让把警告当错误的构建失败：EECS027、EECS030、EECS033、EECS039、EECS053、EECS055、EECS060、EECS061、
   EECS067、EECS069、EECS071、EECS080、EECS084、EECS086、EECS087、EECS089、EECS091、EECS103、EECS107、EECS129 和 EECS130
   （[迁移指南](/zh/docs/migration#v4-8-analyzer)）。
+- [EECS031](/zh/docs/guide/help/analyzer#eecs031) 现在也报告嵌套的创建循环，并给出应预留的乘积。
 - `Restore` 对行没有变动过的表，只给复制回来的行打 tick，所以回滚之后 `[Changed<T>]` 和 `[Removed<T>]` 看到的行更少
   （[迁移指南](/zh/docs/migration#v4-8-restore)）。
 - 访问同一批行的两个方法现在可能合并成一次遍历，它们在 World 之外的副作用会交错（[迁移指南](/zh/docs/migration#v4-8-fusion)）。

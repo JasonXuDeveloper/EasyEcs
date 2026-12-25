@@ -279,7 +279,7 @@ public ref struct GasSystem
 ### 瓦片下面的地面 [#ground]
 
 高瓦片的网格往往还有一个平面场：体素柱子的地面。`Ground<TTile>` 是同样实体和键上的单层形状，缓冲有 `Width` x `Depth` 个格子。
-格子方法可以用 `Layer<TCell, TTile, TLayer>` 读地面格子下方高瓦片的某一层，`TLayer` 是给层命名的类型（`ILayer`）：
+`ref Tile<Scent, Ground<Chunk>>` 像任何瓦片一样步进这个平面场，不需要第二个瓦片组件和索引。格子方法可以用 `Layer<TCell, TTile, TLayer>` 读地面格子下方高瓦片的某一层，`TLayer` 是给层命名的类型（`ILayer`）：
 
 ```csharp doccheck=alone
 public record struct ChunkPos(int X, int Z);
@@ -478,6 +478,7 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 | 五点规则用 `Rows(TileStencil.All)` | `Rows(TileStencil.Layer)` | 访问的行更少 |
 | 交换高瓦片的每一层 | `ITileLayers` 或 `ExchangeHalo(from, to)` | 只复制和遍历有工作的层 |
 | 经哈希找邻居 | `[UniqueKey(SlotsPerAxis = ...)]` | 每个邻居读一次数组 |
+| 列循环的上界或步长是算出来的 | `for (int x = 0; x < 16; x += 4)`：上界用常量或瓦片宽度，`x` 只由循环改变 | 这样 `c.Load128<T>(x + k)` 的越界检查每个循环只做一次，而不是逐次做 |
 
 ## 代价 [#what-it-costs]
 
