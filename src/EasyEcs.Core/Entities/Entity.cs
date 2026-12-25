@@ -71,7 +71,7 @@ public readonly partial struct Entity : IEquatable<Entity>
     /// Whether the entity has component <typeparamref name="T"/>; false for a destroyed or default handle. O(1).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Has<T>() where T : struct, IComponent => !Unsafe.IsNullRef(ref Locate(ComponentType<T>.Bit, out _, false));
+    public bool Has<T>() where T : struct, IComponent => !Unsafe.IsNullRef(ref Locate(ComponentType<T>.Bit, out _, false, false, out _));
 
     // Has<T1..Tn>() is generated (Entity.Structural.g.cs) on top of HasAll.
 
@@ -149,11 +149,13 @@ public readonly partial struct Entity : IEquatable<Entity>
     /// archetype's lookup.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ref T Find<T>(bool strict) where T : struct, IComponent
+    internal unsafe ref T Find<T>(bool strict) where T : struct, IComponent
     {
-        ref var lookup = ref Locate(ComponentType<T>.Bit, out int slot, strict);
+        // A JIT-time constant: an unmanaged column's row 0 is in the entry (a block that never moves, see Lookup.Rows).
+        bool unmanaged = !RuntimeHelpers.IsReferenceOrContainsReferences<T>();
+        ref var lookup = ref Locate(ComponentType<T>.Bit, out int slot, strict, unmanaged, out nint rows);
         if (!strict && Unsafe.IsNullRef(ref lookup)) return ref Unsafe.NullRef<T>();
-        return ref Row<T>(ref lookup, slot);
+        return ref unmanaged ? ref Unsafe.Add(ref Unsafe.AsRef<T>((void*)rows), slot) : ref Row<T>(ref lookup, slot);
     }
 
     /// <summary>Row <paramref name="slot"/> of component <typeparamref name="T"/> in <paramref name="archetype"/>, or a null ref when the row lacks it.</summary>
@@ -185,16 +187,18 @@ public readonly partial struct Entity : IEquatable<Entity>
     /// <summary>
     /// The column entry of <paramref name="bit"/> and the entity's <paramref name="slot"/>, or a null ref when the row
     /// lacks the component or the entity is not alive (shared by <see cref="Has{T}"/>, which needs no row address, and
-    /// <see cref="Find{T}"/>).
+    /// <see cref="Find{T}"/>). <paramref name="row"/> and <paramref name="rows"/> as in
+    /// <see cref="Column(Archetype.Lookup[], uint, int, bool, bool, out nint)"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ref Archetype.Lookup Locate(uint bit, out int slot, bool strict)
+    private ref Archetype.Lookup Locate(uint bit, out int slot, bool strict, bool row, out nint rows)
     {
         var world = _world;
         if (world == null)
         {
             if (strict) ThrowStale();
             slot = 0;
+            rows = 0;
             return ref Unsafe.NullRef<Archetype.Lookup>();
         }
 
@@ -203,11 +207,12 @@ public readonly partial struct Entity : IEquatable<Entity>
         if (meta.Version != Version)
         {
             if (strict) ThrowStale();
+            rows = 0;
             return ref Unsafe.NullRef<Archetype.Lookup>();
         }
 
         // A live entity's record names its table: its column entries, without loading the table (World.ByBits).
-        return ref Column(world.ByBitOf(meta), bit, slot, strict);
+        return ref Column(world.ByBitOf(meta), bit, slot, strict, row, out rows);
     }
 
     /// <summary>
@@ -241,16 +246,23 @@ public readonly partial struct Entity : IEquatable<Entity>
     /// <summary>The column entry of <paramref name="bit"/> in <paramref name="archetype"/> when row <paramref name="slot"/> has it, else a null ref.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ref Archetype.Lookup Column(Archetype archetype, uint bit, int slot, bool strict) =>
-        ref Column(archetype.ByBit, bit, slot, strict);
+        ref Column(archetype.ByBit, bit, slot, strict, false, out _);
 
-    /// <summary>The entry of <paramref name="bit"/> in a table's column entries <paramref name="map"/> when row <paramref name="slot"/> has it, else a null ref.</summary>
+    /// <summary>
+    /// The entry of <paramref name="bit"/> in a table's column entries <paramref name="map"/> when row
+    /// <paramref name="slot"/> has it, else a null ref. With <paramref name="row"/> (an inlined constant: the component is
+    /// unmanaged and the caller reads its row) <paramref name="rows"/> is its row 0, which also says whether the table
+    /// has the column: one load for both. Without it the column says so, and <paramref name="rows"/> is 0.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static unsafe ref Archetype.Lookup Column(Archetype.Lookup[] map, uint bit, int slot, bool strict)
+    private static unsafe ref Archetype.Lookup Column(Archetype.Lookup[] map, uint bit, int slot, bool strict, bool row, out nint rows)
     {
+        rows = 0;
         if (bit >= (uint)map.Length) return ref Missing(bit, strict);
         // bit < map.Length: no bounds check. Column and presence bits share the entry's cache line.
         ref var lookup = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
-        if (lookup.Column == null) return ref Missing(bit, strict);
+        if (row) rows = lookup.Rows;
+        if (row ? rows == 0 : lookup.Column == null) return ref Missing(bit, strict);
         // Presence bits cover the table's capacity and the slot is below it: no bounds check.
         nint bits = lookup.Bits; // read once: the test and the word's address share it
         if (bits != 0 && (Unsafe.Add(ref Unsafe.AsRef<ulong>((void*)bits), (uint)slot >> 6) & (1UL << slot)) == 0)
@@ -327,15 +339,12 @@ public readonly partial struct Entity : IEquatable<Entity>
         ref var ticks = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(world.ByBitOf(meta)), ComponentType<T>.TicksBit);
         int slot = meta.Slot;
         ulong tick = world.ChangeTick;
-        ref var word = ref Unsafe.Add(ref Unsafe.AsRef<WordTicks>((void*)ticks.Words), slot >> 6);
-        if (word.Write != tick)
-        {
-            world.StampRow<T>(in meta); // the word's tick moves: its block and the column's latest tick too
-            return;
-        }
-
-        word.Rows |= 1UL << slot; // shift is mod 64
+        // The row's tick first: its line is often cold, and after the word's branch (either way, by the data) its store waited
+        // for the mispredictions (ChangeTrackingBenchmark.Tick, 1,000 writes: 4 % of a write).
         Unsafe.Add(ref Unsafe.AsRef<RowTick>((void*)ticks.Rows), slot).Value = tick;
+        ref var word = ref Unsafe.Add(ref Unsafe.AsRef<WordTicks>((void*)ticks.Words), slot >> 6);
+        if (word.Write == tick) word.Rows |= 1UL << slot; // shift is mod 64
+        else world.TableOf(meta).RaiseWord<T>(ref word, slot, tick); // the word's tick moves: its block and the column's latest tick too
     }
 
     /// <summary>

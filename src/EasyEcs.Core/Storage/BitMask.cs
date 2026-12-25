@@ -27,6 +27,9 @@ internal struct BitMask : IEquatable<BitMask>
         _overflow = overflow;
     }
 
+    /// <summary>The first 256 component types' bits.</summary>
+    public readonly Vector256<long> First => _bits;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     public void SetBit(int bitIndex)
     {
