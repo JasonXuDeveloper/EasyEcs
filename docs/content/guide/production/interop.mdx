@@ -606,7 +606,8 @@ npm install --install-links ../publish/easyecs/node
 ```
 
 `--install-links` copies the generated package into `node_modules`; without it npm links the folder, and Node does not
-find the package's own dependency from there. Install again after publishing again.
+find the package's own dependency from there. After publishing again, delete `node_modules/easyecs-world` and install
+again: npm keeps the copy it has when the version did not change.
 
 ```js title="game.mjs"
 import { World } from 'easyecs-world';
