@@ -541,7 +541,9 @@ helper with nothing to run spins for 100 µs, then parks on an `AutoResetEvent`.
 runs: helpers stay while a run with them is a fifth faster than its items' summed thread time and not a quarter slower
 than a run alone, which is measured now and then while wide (the first after four runs, then 16 to 1,024 runs apart).
 Running alone, it probes with helpers on the same periods, and at once when runs alone turn 1.5x slower. A pass alone
-walks its chunks in place, so its results keep their bits. No allocation.
+walks its chunks in place, so its results keep their bits. No allocation. In the terms of other runtimes: the helpers
+busy-poll with a spin budget before they park, the claim cursor is padded to a cache line of its own, and a chunk is a
+morsel.
 
 **Why.**
 - **A pool thread that starts allocates.** The thread pool adds threads while its own stay busy and retires idle ones,
@@ -4480,7 +4482,9 @@ the next one (the same faults); tuning the GC (the application's choice).
 **Why.** Each was measured, or found to have no case in the two large examples. A fallback below one default chunk was
 refused too: the cost is learned per chunk, so heavy rows would never be split.
 
-**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x.
+**Numbers.** 64 rows uncut: parallel passes of the dispatch benchmark at 0.40x. In the same round a pass that only
+requires components stopped running the general row filter on each table (it tests their presence bits): plain passes
+about 5 % faster, parallel passes a further 11 %.
 
 ## D165. `[Tile]`, `SlotsPerAxis` and `[MinBy]` / `[MaxBy]` write what was copied by hand [#d165-generated-members]
 
