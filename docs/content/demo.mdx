@@ -10,7 +10,8 @@ import { BookOpen, Compass, Gauge, Rocket } from 'lucide-react';
 This page runs an EasyEcs world in your browser. Emitters drift along a curve and fire rings of sparks; drag
 slows the sparks down, so their color, set by speed, cools as they age; they flash where they hit a wall and fade out
 at the end of their life, and the emitters replace them. Move the pointer over the canvas and the sparks swirl
-towards it. Pick a count and watch what an update costs, and what the vector loops save over one call per spark.
+towards it. Pick a count and watch what an update costs, and what the vector loops save over one spark at a
+time. The C# code of every system is [further down the page](#code).
 
 <EcsDemo />
 
@@ -31,11 +32,14 @@ generator like any other project. Each animation frame, the page calls `Demo.Ste
    `world.Update<PerEntity>()` take turns, one per frame. Either one slows every spark by drag, then moves it.
 2. `world.Update()` runs the default group in the order the systems were added: `LifetimeSystem` destroys the sparks
    whose time ran out, `OrbitSystem` moves the emitters along their curve, `BurstSystem` fires a ring from each
-   emitter whose cooldown is over until the `Population` target is met again, `AttractSystem` pulls the sparks
+   emitter whose cooldown is over until the `Population` target is met again (each spark a copy of the `Spark`
+   [prefab](/en/docs/guide/basics/prefabs), its angle, speed and lifetime drawn from
+   [`EntityRandom`](/en/docs/guide/performance/threading#entity-random)), `AttractSystem` pulls the sparks
    towards the `Pointer`, `BounceSystem` turns them back at the walls and gives them a `Flash`, and `FadeSystem`
-   dims the flash and removes it.
-3. `Frame.Write`, a `[ForEach]` method outside any system, copies each spark's position, heat (its speed) and light
-   into one float array.
+   dims the flash and removes it. The sparks are created and destroyed in the middle of these passes
+   ([structural changes](/en/docs/guide/changes/structural-changes)).
+3. `Frame.Write`, a [`[ForEach]` method outside any system](/en/docs/guide/basics/systems#foreach-outside-systems),
+   copies each spark's position, heat (its speed) and light into one float array.
 4. The page uploads that array to the GPU in one call, straight from the WebAssembly memory, and draws every spark
    as a soft point of light. The light fades a little each frame instead of being cleared, which draws the trails.
 
@@ -55,16 +59,18 @@ page writes it into the `Pointer` singleton, and `AttractSystem` reads it on the
 ## Vector loops and SIMD [#batch-simd]
 
 Below the canvas, the page shows what the same motion costs run two ways, measured live. `MovementSystem` and
-`DragSystem` are plain `[ForEach]` methods written for one spark; the generator compiles them to
-[vector loops](/en/docs/guide/performance/vector-loops) that work on several sparks per instruction (`Move` over the
-flat floats of `Position` and `Velocity`, `Slow` over their interleaved fields). `MovementPerEntitySystem` and
-`DragPerEntitySystem` run the same methods with `SimdMode.Off`, one call per spark.
+`DragSystem` are plain `[ForEach]` methods written for one spark; the generator compiles them to [vector
+loops](/en/docs/guide/performance/vector-loops) that work on several sparks per instruction (`Move` over the flat floats
+of `Position` and `Velocity`, `Slow` over their interleaved fields). `MovementPerEntitySystem` and `DragPerEntitySystem`
+run the same methods with [`SimdMode.Off`](/en/docs/guide/performance/vector-loops#simd-mode), one spark at a time. In
+your own code you leave the mode out: the vector loop is the default
+([D68](/en/docs/decisions#d68-vector-loops-without-opting-in)).
 
-Both pairs do the same work and give the same result. They sit in two system groups, `Vectorized` and `PerEntity`,
-and the host updates them in turns, one per frame, timing each: the picture does not change, both are measured on the
-same sparks, and the systems hold no mode flag. WebAssembly SIMD is 128 bits wide, so the loop runs on `Vector128`
-here; on a server the same methods get the machine's widest vectors. The larger the count, the more the vector loop
-saves.
+Both pairs do the same work and give the same result. They sit in two [system
+groups](/en/docs/guide/basics/systems#system-groups), `Vectorized` and `PerEntity`, and the host updates them in turns,
+one per frame, timing each: the picture does not change, both are measured on the same sparks, and the systems hold no
+mode flag. WebAssembly SIMD is 128 bits wide, so the loop runs on `Vector128` here; on a server the same methods get the
+machine's widest vectors. The larger the count, the more the vector loop saves.
 
 ## The code [#code]
 
@@ -132,7 +138,7 @@ Three things a server has and this page does not:
 - **A quiet machine.** The page shares its thread with drawing, the browser and every other tab, so the update time
   moves from frame to frame.
 
-The data layout, the generated jobs and the zero allocations are the same in both: what you see here is the shape
+The data layout, the generated loops and the zero allocations are the same in both: what you see here is the shape
 of the work, and the [performance page](/en/docs/performance) is its speed.
 
 ## Run it yourself [#run-it]
@@ -152,7 +158,7 @@ same systems run unchanged in a console app or a server: only `Demo.cs`, the hos
     Why each system here has one job and talks to the others only through data.
   </Card>
   <Card icon={<BookOpen />} title="Example: a battle server" href="/en/docs/example">
-    A larger world that uses every feature.
+    A larger world that uses most features.
   </Card>
   <Card icon={<Gauge />} title="Performance" href="/en/docs/performance">
     The numbers measured with BenchmarkDotNet on a real machine.

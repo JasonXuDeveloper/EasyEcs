@@ -11,7 +11,7 @@ export interface DemoExports {
   Reset(count: number, width: number, height: number): void;
   Resize(width: number, height: number): void;
   Point(x: number, y: number, active: boolean): void;
-  MotionMs(batched: boolean): number;
+  MotionMs(vectorized: boolean): number;
   Simd(): number;
   Step(dt: number): number;
   FrameAddress(): number;
