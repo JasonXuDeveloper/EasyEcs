@@ -276,7 +276,8 @@ EasyEcs 用 `Asleep` 标签（一个存在位）或 `Disable<Vigor>()`，后者�
 ## 结构变更 [#structural-changes]
 
 `StructuralChangeComparison`：100,000 个单位；10 个或 1,000 个血量清零，然后一遍遍历活着的单位，把血量为零的标记为倒下
-（加一个标签），第二遍再把他们复活（删掉标签）。EasyEcs 在遍历中直接改结构；其他库记进命令缓冲，每遍结束后回放。
+（加一个标签），第二遍再把他们复活（删掉标签）。EasyEcs 的两个方法是[向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)：先标记行，每一遍结束时批量加删标签；
+其他库记进各自的命令缓冲，每一遍之后回放。
 
 <Tabs items={['击杀 10 个', '击杀 1,000 个']}>
 <Tab value="击杀 10 个">
