@@ -1448,8 +1448,9 @@ public class KernelTests
     /// Every vector loop of this assembly's systems runs as one on this hardware, as the skill's table of ARM64 forms says
     /// (audit-vector-loops): each schedule line is printed (the ARM64 CI job shows them), and on ARM64 none says "rows on
     /// this hardware" except the gathers of other entities (no gather on ARM64 in .NET 10: D131), EntityRandom draws (two
-    /// 8-byte lanes of emulated multiplies per 128 bits lose to the scalar draw) and a wide component whose table lookups
-    /// do not pay (the gate left it "Vector512 only").
+    /// 8-byte lanes of emulated multiplies per 128 bits lose to the scalar draw), a wide component whose table lookups
+    /// do not pay (the gate left it "Vector512 only") and a whole value written under a condition (AVX-512's masked
+    /// stores; NEON has none, and storing every row back loses to copying the passing rows).
     /// </summary>
     [Test]
     public void EveryVectorFormRunsAsAVectorLoopOnARM64()
@@ -1463,7 +1464,7 @@ public class KernelTests
         if (!System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported) Assert.Ignore("ARM64 only: the lines above are this hardware's");
         var rows = lines.Where(l => l.Contains("rows on this hardware", StringComparison.Ordinal)
             && !l.Contains("gathers", StringComparison.Ordinal) && !l.Contains("EntityRandom draws", StringComparison.Ordinal)
-            && !l.Contains("(Vector512 only)", StringComparison.Ordinal));
+            && !l.Contains("(Vector512 only)", StringComparison.Ordinal) && !l.Contains("AVX-512's masked stores", StringComparison.Ordinal));
         Assert.That(rows, Is.Empty);
         Assert.That(lines.Single(l => l.StartsWith("Glide:", StringComparison.Ordinal)), Does.Not.Contain("rows on this hardware"));
     }
