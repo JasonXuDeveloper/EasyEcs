@@ -138,7 +138,8 @@ buffer.Playback();                                    // applied here
 </Tab>
 </Tabs>
 
-The counters live in a singleton that the generated job resolves once per pass. Because the `Dead` tag is applied at
+The counters live in a singleton that each method adds to through a `ref Reduce<Deaths>` parameter
+([reductions](/en/docs/guide/performance/threading#reductions)), combined when the pass ends. Because the `Dead` tag is applied at
 once, a later system in the same update already skips the corpse.
 
 ## The numbers [#numbers]

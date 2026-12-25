@@ -129,7 +129,9 @@ public partial struct WorldStats : ISingletonComponent
 
 ### A chunk loop becomes a method [#chunk-loop]
 
-EasyEcs: one method per row; the counters are a `ref` singleton parameter, resolved once per pass.
+EasyEcs: one method per row. The counters are a [`ref Reduce<WorldStats>`](/en/docs/guide/performance/threading#reductions)
+parameter: a partial result per chunk, combined into the singleton when the pass ends. A plain `ref` singleton total
+works too, on one thread.
 
 ```csharp tab="EasyEcs" title="AoiSystem.cs"
 [EcsSystem]
