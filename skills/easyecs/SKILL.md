@@ -199,7 +199,7 @@ available as Markdown: add `.md` to its URL.
   a value the lanes cannot hold stays scalar). Struct values are one vector per lane: `Vector2` / `Vector3` /
   `Vector4` fields, `p = new Position(...)`, `p with { ... }`; a combining call (`Dot`, `Length`) stays scalar. On
   AVX-512 a wider component (up to 16 words) qualifies when the method uses only its 4-byte fields. A `Maybe<T>` of a
-  lane component is a mask of the rows that have it (on one thread only). An `if` becomes a mask; a branch the loop
+  lane component is a mask of the rows that have it (on one thread only). An `if`, `?:`, `switch` or pattern becomes a mask; a branch the loop
   cannot express (a call, a loop, logging) is cold, and the vectors where a lane takes it run the method. Do not mix
   lane sizes (`float` with `double`, `int` with `byte`; `float` with `int` is fine), and keep `bool` fields out of hot
   components. A `Reduce<T>` keeps lane accumulators when each field is declared `[Sum]` / `[Min]` / `[Max]` (or a
@@ -252,6 +252,8 @@ available as Markdown: add `.md` to its URL.
 - Keep a `QueryFilter` in a `static readonly` field when a query runs every tick.
 - A field passes read every update belongs with the others they read; fields they never touch (spawn data,
   configuration) go into a component of their own (EECS091).
+- A column a method only writes is written whole (`x = new X(...)`, not `+=`): past the last-level cache the vector
+  loop can then stream it.
 - Keep the ids and keys a pass reads other entities by in `in` components or `in` buffers: the generated code
   prefetches those reads once the world outgrows the cache.
 - A key that maps onto bounded slots is `[UniqueKey(SlotsPerAxis = N)]` (grid positions) or `IDirectMapped<TKey>`.

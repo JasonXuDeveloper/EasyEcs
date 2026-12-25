@@ -377,6 +377,10 @@ Markdown copy of every page.
   ([systems](https://ecs.xgamedev.net/en/docs/guide/basics/systems)).
 - **Other languages.** `EasyEcs.Native` publishes a world as a C shared library, and the build writes bindings for C,
   Rust, Node and Go ([native interop](https://ecs.xgamedev.net/en/docs/guide/production/interop)).
+- **Faster as written.** Vector loops inline your own static helpers and take `switch`; reads of other entities
+  through a `Lookup<T>` at an `in` component's id are prefetched once the world is past the cache; a column a method
+  only writes is streamed there; and the float total of a parallel `Reduce<T>` has the same bits on any number of
+  threads.
 - **Declare it, the generator writes it.** `[Sum]`, `[Min]`, `[Max]` and the others on a singleton's fields declare a
   reduction; `[LookupKey]`, `[UniqueKey]` and `[Group]` on a member declare an index key or a group; `[GroupBy]`,
   `[WhenTargetDestroyed]` and `[NotSaved]` on a type declare every world's setup for it
