@@ -897,7 +897,8 @@ StepHelpers 100,000 +3.3 / +5.3 / -8.5 % and +3.2 / +6.4 / -4.2 %; their walks' 
 5.9 cycles a vector both; Countdown's shorter). Rerun alone (`ab/ab2.sh`, default, six rounds alternating, `ab/ab2.txt`): Step and StepHelpers level at
 both sizes (100,000: +0.5 / -0.8 / -2.9 / +5.7 / +4.9 / +3.0 % and +1.7 / -2.4 / -0.7 / +5.3 / -0.2 / -3.6 %, spreads
 14 and 5); **Countdown slower in every round, +8.8 / +7.7 / +15.3 / +8.6 / +5.6 / +8.4 % (spread 4.8), cause not
-found.** What the listings rule out (`asm/cd-*.asm`, `asm/oop-cd-*.asm`): the walk's 512-bit loop is shorter than the
+found.** (No longer so on 2026-12-25: 1.01 over seven alternating launches against the code before shape 4, ranges overlapping.)
+What the listings rule out (`asm/cd-*.asm`, `asm/oop-cd-*.asm`): the walk's 512-bit loop is shorter than the
 emitted one (13 instructions against 15: `vptestnmd k1` and two `vpblendmd {k1}` where base keeps the mask as a
 vector, `vpmovm2d` and two `vpternlogd`; llvm-mca 3.1 against 8.1 cycles a vector), the table is one run of 100,000
 rows (no 256- or 128-bit vector, no tail), and both runners hold the loop at the same offset unaligned (`align [0
@@ -4152,6 +4153,9 @@ passing vector in 7 (13 at 256 bits) starts a block of 1,024, which is the run. 
 (`full9/`, +6.5 / +17.9 / +13.4) and not in the next (+0.4 / +32.3 / -6.4). It is the price of not losing up to 3 times
 on rows that pass at random; to take it back, a method writing one lane tests every vector again (`SkipsWide` true for
 every `Code.Skip`), and the 100,000 / 100 rows lose their gain.
+
+*No longer so* (2026-12-25, seven alternating launches against the code before shape 34): 10,000 rows of which 1 % pass
+0.95 at the default widths and 0.98 at 256 bits, 0.1 % 0.90 / 0.91, 10 % 0.85 / 0.93, 50 % 0.85 / 0.80.
 
 *Differ in whole runs below AVX-512* (h11, `full11/`): three of its rows read slower, 10,000 / 1 and / 100 with AVX2 (+3.6 /
 +5.0 / +12.9, +6.0 / +18.7 / +4.4) and 10,000 / 500 at 256 bits (+14.6 / +11.4 / +7.0). The change does not reach them:
