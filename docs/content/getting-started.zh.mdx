@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-seoTitle: EasyEcs 快速开始：.NET 10 下的 C# ECS 入门教程
+seoTitle: EasyEcs 快速开始：.NET 下的 C# ECS 入门教程
 description: 从 dotnet new console 开始，一步一步用 C# 搭一个小型 ECS 模拟：组件、标签、查询、系统、单例、系统分组和更新循环，每一步都能编译。
 icon: Rocket
 ---
@@ -8,8 +8,27 @@ icon: Rocket
 这篇教程从一个空的控制台项目开始，搭一个小型模拟：一千个单位向东走，其中一部分着了火，着火的会死，尸体被清理掉，每秒打印一次战报。
 每一步只引入一个概念，都能编译，并链接到深入讲解它的指南页面。整个过程大约十五分钟。
 
+## 前置知识 [#before-you-start]
+
 需要先装好 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 或更新的版本。EasyEcs 面向 `net10.0`，
 可在 .NET 10 及更新版本上运行。
+
+需要会 C#，尤其是这两点：
+
+- **结构体**是值：赋值就是拷贝，许多个结构体可以在数组里紧挨着放。组件都是结构体。
+- **`ref`** 参数直接作用于调用者的变量，不是副本，写它就改了原来的值。**`in`** 参数也一样，只是不能写。
+
+还有四个词，下面的步骤用到时会逐个解释：
+
+```mermaid
+flowchart LR
+    W[World] -->|装着| E[实体<br/>一个 id]
+    E -->|拥有| C[组件<br/>数据结构体]
+    S[系统<br/>逻辑] -->|读写| C
+    W -->|"Update() 运行"| S
+```
+
+想先知道程序为什么要这样拆，读[什么是 ECS？](/zh/docs/what-is-ecs)
 
 ## 一步一步搭起来 [#steps]
 
@@ -76,7 +95,8 @@ world.CreateEntities(units, new Position(0, 0), new Velocity(1, 0), new Health(1
 for (int i = 0; i < units.Length; i += 10) units[i].SetBurning(40);   // 每十个单位里有一个着火
 ```
 
-`CreateEntities` 把一整波实体一次放进最终的表；`world.CreateEntity(a, b, …)` 用同样的方式创建单个实体。`Entity` 是一个句柄。
+`CreateEntities` 把一整波实体一次放进最终的表；`world.CreateEntity(a, b, …)` 用同样的方式创建单个实体。不需要句柄时，把数组换成数量就行
+（`world.CreateEntities(1_000, new Position(0, 0))`）。`Entity` 是一个句柄。
 `Destroy()` 之后 id 会回收复用，句柄上的版本号保证旧句柄永远碰不到复用这个 id 的新实体。详见
 [实体与组件](/zh/docs/guide/basics/entities-and-components)。
 
@@ -98,7 +118,7 @@ bool burning = scout.HasBurning;             // true
 scout.RemoveBurning();                       // 移除：实体的行保留
 ```
 
-增删组件属于**结构变更**。它立即生效，在哪里调用都行，系统遍历到一半也可以。`ref` 在下一次结构变更之前有效，跨 `await` 一律无效
+增删组件属于**结构变更**（[开销](/zh/docs/guide/changes/structural-changes#what-it-costs)）。它立即生效，在哪里调用都行，系统遍历到一半也可以。`ref` 在下一次结构变更之前有效，跨 `await` 一律无效
 （[ref 与 await](/zh/docs/guide/changes/refs-and-await)）。
 
 </Step>
@@ -115,11 +135,13 @@ int onFire = world.Count<Burning>();
 Console.WriteLine($"{movers} movers, {onFire} on fire");
 
 float front = 0;
-foreach (var item in world.Query<Position>(alive))
-    front = MathF.Max(front, item.Position.X);          // 元素给出 ref；item.Entity 是句柄
+foreach (var item in world.Read<Position>(alive))
+    front = MathF.Max(front, item.Position.X);          // item.Entity 是句柄
 ```
 
-查询不分配内存。详见[查询与过滤](/zh/docs/guide/basics/queries)，里面还有最快的临时遍历方式：结构体 job。
+`Read` 用于只看不写的循环；要写就用 `world.Query<Position>(alive)`，它的元素给出 `ref`。查询不分配内存，适合偶尔跑一次的代码；
+每个 tick 都要跑的逻辑写进系统，也就是下一步。详见[查询与过滤](/zh/docs/guide/basics/queries)，里面还有就地写循环又很快的
+[lambda pass](/zh/docs/guide/basics/queries#lambda-passes)。
 
 </Step>
 <Step>
@@ -151,8 +173,44 @@ public ref struct BurnSystem
 }
 ```
 
-生成器把每个方法编译成结构体 job，JIT 把它内联到行循环里：每个实体既没有委托调用，也没有虚调用。`ref` 和 `in` 同时告诉调度器
-系统碰了哪些数据，[并行系统](/zh/docs/guide/performance/threading)靠的就是这个。详见[系统](/zh/docs/guide/basics/systems)。
+你只写一个实体怎么处理，循环由源生成器来写。像 `Move` 这样的数值运算会得到**向量循环**：一条 CPU 指令同时处理多个数（SIMD）。
+生成的代码里真正干活的是这一段：
+
+<Tabs items={['你写的', '生成器写的']}>
+<Tab value="你写的">
+
+```csharp doccheck=skip
+[ForEach, Without<Dead>]
+static void Move(ref Position p, in Velocity v) => p = new Position(p.X + v.X, p.Y + v.Y);
+```
+
+</Tab>
+<Tab value="生成器写的">
+
+```csharp doccheck=skip
+// MovementSystem 生成的 job 里的循环（节选）。LF 是硬件支持的向量类型。
+for (; i < end; i += LF.Count)
+{
+    var __c1_0 = LF.Load(ref e1, i);    // positions
+    var __c2_0 = LF.Load(ref e2, i);    // velocities
+    __c1_0 = __c1_0 + __c2_0;
+    LF.Store(__c1_0, ref e1, i);
+}
+```
+
+</Tab>
+</Tabs>
+
+不用打开任何开关，结果和逐个实体调用 `Move` 完全一样。写不成向量循环的方法就逐个实体运行，同样是内联的，既没有委托调用，
+也没有虚调用。两种情况都在[向量循环](/zh/docs/guide/performance/vector-loops)里讲。
+
+`ref` 和 `in` 同时告诉调度器系统碰了哪些数据，[并行系统](/zh/docs/guide/performance/threading)靠的就是这个。详见[系统](/zh/docs/guide/basics/systems)。
+
+<Callout type="info" title="用倒计时，还是和 tick 比较？">
+  `Burning.Ticks` 是倒计时，用在这里正合适：着火的单位每个 tick 都在掉血，本来就要写。只是在等时间的东西（20 个 tick 之后才能再次攻击），
+  就记下到期的 tick，再拿来比较：`if (clock.Tick < cooldown.Until) return;`。等待期间什么都不用写
+  （[计时器](/zh/docs/guide/basics/project-structure#timers)）。
+</Callout>
 
 </Step>
 <Step>
@@ -177,7 +235,8 @@ public ref struct ClockSystem
 }
 ```
 
-详见[单例](/zh/docs/guide/basics/singletons)。
+整个 World 只有一份的用单例，每个实体各有一份的用组件。详见[单例](/zh/docs/guide/basics/singletons)，里面还讲了
+[多个线程一起统计总数](/zh/docs/guide/basics/singletons#totals)。
 
 </Step>
 <Step>
@@ -207,7 +266,7 @@ public ref struct CorpseSystem
 }
 ```
 
-标签立即生效：尸体系统在同一次更新里就能看到它，`[Without<Dead>]` 让其他系统都碰不到死去的单位。这种设计为什么扩展性好，见
+`DestroyAll<T>()` 是[批量操作](/zh/docs/guide/changes/bulk)：一次调用处理所有匹配的实体，比循环调用 `Destroy()` 便宜。标签立即生效：尸体系统在同一次更新里就能看到它，`[Without<Dead>]` 让其他系统都碰不到死去的单位。这种设计为什么扩展性好，见
 [ECS 设计原则](/zh/docs/ecs-principles)。
 
 </Step>
@@ -236,7 +295,8 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
 ```
 
 `Update()` 把每个启用的系统执行一次，顺序是注册顺序再按 `[UpdateBefore<T>]` / `[UpdateAfter<T>]` 调整，整个过程不分配内存。
-想让系统跑得少一些，标上 `[UpdateInterval(N)]`；想关掉它，设 `Enabled = false`。
+想让系统跑得少一些，标上 `[UpdateInterval(N)]`；想关掉它，在它的句柄上设 `Enabled = false`
+（`world.System<MovementSystem>().Enabled = false`）。
 
 </Step>
 <Step>
@@ -277,7 +337,8 @@ for (int tick = 1; tick <= 100; tick++)
 Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].Position.X}");
 ```
 
-真实的服务器里，一个分组在输入到达时处理输入，另一个按固定 tick 跑模拟。
+什么时候运行由宿主决定时，用分组：输入到了就处理输入，模拟按固定 tick 跑。如果某个系统只是比别的系统跑得少，给它标上
+`[UpdateInterval(20)]` 更简短（[节奏](/zh/docs/guide/basics/systems#cadence)）。
 
 </Step>
 </Steps>
@@ -422,22 +483,43 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
 </Accordion>
 </Accordions>
 
+## 你用到了什么 [#recap]
+
+| 功能 | 用来做什么 | 什么时候换别的 | 页面（含开销） |
+| --- | --- | --- | --- |
+| 组件 | 每个实体各有一份的数据 | 整个 World 只有一个值：单例 | [实体与组件](/zh/docs/guide/basics/entities-and-components#what-it-costs) |
+| 标签 | 供系统过滤的“是或否”状态 | 每个 tick 都变：字段 | [标签](/zh/docs/guide/basics/entities-and-components#tags) |
+| `Count`、`Read`、`Query` | 系统之外的提问或循环 | 每个 tick 都要跑：`[ForEach]` 方法 | [查询](/zh/docs/guide/basics/queries#what-it-costs) |
+| `[ForEach]` 方法 | 每个 tick 对所有匹配的实体执行的逻辑 | 只针对一个实体：[`[EntityMethod]`](/zh/docs/guide/basics/systems#entity-method) | [系统](/zh/docs/guide/basics/systems#what-it-costs) |
+| 单例 | 每个 World 一份的值 | 好几个东西各有一份：组件 | [单例](/zh/docs/guide/basics/singletons#what-it-costs) |
+| `SetX`、`RemoveX`、`Destroy` | 实体的状态或身份变了 | 所有匹配的实体一起变：批量操作 | [结构变更](/zh/docs/guide/changes/structural-changes#what-it-costs) |
+| `DestroyAll<T>()` | 对所有匹配的实体做同样的变更 | 每个实体的值不同：`[ForEach]` 方法 | [批量操作](/zh/docs/guide/changes/bulk#what-it-costs) |
+| 系统分组 | 由宿主决定何时运行的系统 | 只是频率不同：`[UpdateInterval]` | [系统分组](/zh/docs/guide/basics/systems#system-groups) |
+
+系统为什么是只有静态方法的 `ref struct`，而不是类：[D102](/zh/docs/decisions#d102-systems-are-ref-structs)。
+
 ## 接下来读什么 [#next-steps]
 
-这个模拟用到的是 EasyEcs 的核心。下面每一项都在它的基础上加一种能力：
+这个模拟用到的是 EasyEcs 的核心。接下来按这个顺序读：
+
+1. [ECS 设计原则](/zh/docs/ecs-principles)：怎样把功能设计成数据加上各司其职的系统。
+2. [什么时候用什么](/zh/docs/choose)：每种任务的首选写法，以及什么时候该换别的。
+3. [项目结构](/zh/docs/guide/basics/project-structure)：目录、一个文件一个系统、测试。
+
+之后，下面每一项都再加一种能力：
 
 | 想要 | 读这篇 |
 | --- | --- |
-| 把程序整理成真实项目：目录、一个文件一个系统、测试 | [项目结构](/zh/docs/guide/basics/project-structure) |
-| 把功能设计成数据加上各司其职的系统 | [ECS 设计原则](/zh/docs/ecs-principles) |
-| 只把变了的、没了的东西发给客户端 | [变更追踪](/zh/docs/guide/changes/change-tracking) |
 | 按配方刷出各种单位 | [预制体](/zh/docs/guide/basics/prefabs) |
+| 只把变了的、没了的东西发给客户端 | [变更追踪](/zh/docs/guide/changes/change-tracking) |
 | 按名字找玩家、找某人拥有的物品 | [索引与关系](/zh/docs/guide/data/indexes-and-relations) |
 | 给每个单位一个列表（背包、路径） | [动态缓冲](/zh/docs/guide/data/dynamic-buffers) |
-| 用满每个核 | [多线程与并行](/zh/docs/guide/performance/threading) |
 | 存下 World，重启后再加载 | [存档](/zh/docs/guide/saves/saves) |
 | 在 ASP.NET Core 或 Worker Service 里运行 World | [在 .NET 服务器里托管](/zh/docs/guide/production/hosting) |
 | 测试每个系统和整个 tick | [测试系统](/zh/docs/guide/production/testing) |
+| 让慢的 tick 变快：先测量 | [高性能写法](/zh/docs/guide/performance/high-performance) |
+| 用满每个核 | [多线程与并行](/zh/docs/guide/performance/threading) |
+| 知道谁在谁附近 | [邻居对方法](/zh/docs/guide/performance/pairs) |
 | 一页看完所有 API | [速查表](/zh/docs/cheat-sheet) |
 
 <Cards>
@@ -448,7 +530,7 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
     每个功能的用途和开销。
   </Card>
   <Card title="战斗服示例" href="/zh/docs/example">
-    一个用上所有功能的服务器，同时也是基准测试和单元测试。
+    一个更大的服务器，写在一个文件里，同时也是基准测试和单元测试。
   </Card>
   <Card title="术语表" href="/zh/docs/glossary">
     文档里的术语，每个几句话讲清。

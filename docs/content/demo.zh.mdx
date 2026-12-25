@@ -7,7 +7,7 @@ icon: Play
 
 import { BookOpen, Compass, Gauge, Rocket } from 'lucide-react';
 
-这个页面在你的浏览器里运行一个 EasyEcs World。几个发射器沿着一条曲线缓缓移动，一圈一圈地喷出粒子；阻力让粒子逐渐减速，颜色按速度变化，所以越老的粒子颜色越冷；撞到墙会闪一下，寿命将尽时淡出，再由发射器补上。把指针移到画布上，粒子会旋转着被吸过去。可以切换数量，看生成的 SIMD 循环和逐个粒子调用各花多少时间，以及一次更新的总耗时。
+这个页面在你的浏览器里运行一个 EasyEcs World。几个发射器沿着一条曲线缓缓移动，一圈一圈地喷出粒子；阻力让粒子逐渐减速，颜色按速度变化，所以越老的粒子颜色越冷；撞到墙会闪一下，寿命将尽时淡出，再由发射器补上。把指针移到画布上，粒子会旋转着被吸过去。可以切换数量，看一次更新花多少时间，以及向量循环比逐个处理粒子省下多少。所有系统的 C# 代码都在[页面下方](#code)。
 
 <EcsDemo />
 
@@ -19,9 +19,9 @@ import { BookOpen, Compass, Gauge, Rocket } from 'lucide-react';
 
 这个 World 就是仓库里的 `demo/EasyEcs.Demo`：一个 .NET 10 WebAssembly 应用，像普通项目一样引用 EasyEcs.Core 和它的源生成器。每个动画帧，页面调用一次 `Demo.Step(dt)`：
 
-1. 宿主把步长写进 `Clock` 单例，然后更新一个移动组：`world.Update<Vectorized>()` 和 `world.Update<PerEntity>()` 每帧轮流。两个组做的事一样：先按阻力给每个粒子减速，再移动它。
-2. `world.Update()` 按添加顺序运行默认组：`LifetimeSystem` 销毁寿命耗尽的粒子，`OrbitSystem` 让发射器沿曲线移动，`BurstSystem` 让冷却结束的发射器喷出一圈粒子，直到数量重新达到 `Population` 的目标；`AttractSystem` 把粒子吸向 `Pointer`，`BounceSystem` 让撞墙的粒子掉头并给它一个 `Flash`，`FadeSystem` 让闪光逐渐变暗，最后移除它。
-3. `Frame.Write` 是一个不属于任何系统的 `[ForEach]` 方法，把每个粒子的位置、热度（它的速度）和亮度写进同一个 float 数组。
+1. 宿主把步长写进 `Clock` 单例，然后更新一个移动分组：`world.Update<Vectorized>()` 和 `world.Update<PerEntity>()` 每帧轮流。两个组做的事一样：先按阻力给每个粒子减速，再移动它。
+2. `world.Update()` 按添加顺序运行默认分组：`LifetimeSystem` 销毁寿命耗尽的粒子，`OrbitSystem` 让发射器沿曲线移动，`BurstSystem` 让冷却结束的发射器喷出一圈粒子，直到数量重新达到 `Population` 的目标（每个粒子都是 `Spark` [预制体](/zh/docs/guide/basics/prefabs)的副本，角度、速度和寿命来自 [`EntityRandom`](/zh/docs/guide/performance/threading#entity-random)）；`AttractSystem` 把粒子吸向 `Pointer`，`BounceSystem` 让撞墙的粒子掉头并给它一个 `Flash`，`FadeSystem` 让闪光逐渐变暗，最后移除它。粒子就在这些遍历的途中创建和销毁（[结构变更](/zh/docs/guide/changes/structural-changes)）。
+3. `Frame.Write` 是一个[不属于任何系统的 `[ForEach]` 方法](/zh/docs/guide/basics/systems#foreach-outside-systems)，把每个粒子的位置、热度（它的速度）和亮度写进同一个 float 数组。
 4. 页面直接从 WebAssembly 内存把这个数组一次性上传到 GPU，把每个粒子画成一个柔和的光点。每帧不清屏，只让上一帧的光淡去一点，拖尾就是这样画出来的。
 
 ```mermaid
@@ -35,11 +35,11 @@ flowchart LR
 
 JavaScript 和 .NET 之间没有逐实体的调用，两边每帧都不分配内存：数组放在固定对象堆（POH）上，地址永远不变。指针是输入，输入就是数据：页面把它写进 `Pointer` 单例，`AttractSystem` 在下一次更新时读取。
 
-## SIMD 的实测对比 [#batch-simd]
+## 向量循环与 SIMD [#batch-simd]
 
-画布下方实时显示同一份移动工作的两种运行方式各花多少时间。`MovementSystem` 和 `DragSystem` 是为单个粒子写的普通 `[ForEach]` 方法，生成器把它们编译成[向量循环](/zh/docs/guide/performance/vector-loops)，一条指令处理多个粒子（`Move` 处理 `Position` 和 `Velocity` 平铺的 float，`Slow` 处理它们交错的字段）。`MovementPerEntitySystem` 和 `DragPerEntitySystem` 用 `SimdMode.Off` 运行同样的方法，每个粒子调用一次。
+画布下方实时显示同一份移动工作的两种运行方式各花多少时间。`MovementSystem` 和 `DragSystem` 是为单个粒子写的普通 `[ForEach]` 方法，生成器把它们编译成[向量循环](/zh/docs/guide/performance/vector-loops)，一条指令处理多个粒子（`Move` 处理 `Position` 和 `Velocity` 平铺的 float，`Slow` 处理它们交错的字段）。`MovementPerEntitySystem` 和 `DragPerEntitySystem` 用 [`SimdMode.Off`](/zh/docs/guide/performance/vector-loops#simd-mode) 运行同样的方法，一次只处理一个粒子。你自己的代码不用写这个模式：默认就是向量循环（[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)）。
 
-两组系统做的事和结果完全一样，分别放在 `Vectorized` 和 `PerEntity` 两个系统组里。宿主每帧轮流更新其中一个，并分别计时，所以画面不受影响，两边的耗时也测在同一批粒子上；系统里没有任何模式开关。WebAssembly 的 SIMD 是 128 位，所以这里的循环用 `Vector128`；在服务器上，同样的方法会用上机器最宽的向量。数量越大，生成的循环省下的时间越明显。
+两组系统做的事和结果完全一样，分别放在 `Vectorized` 和 `PerEntity` 两个[系统分组](/zh/docs/guide/basics/systems#system-groups)里。宿主每帧轮流更新其中一个，并分别计时，所以画面不受影响，两边的耗时也测在同一批粒子上；系统里没有任何模式开关。WebAssembly 的 SIMD 是 128 位，所以这里的循环用 `Vector128`；在服务器上，同样的方法会用上机器最宽的向量。数量越大，向量循环省下的时间越明显。
 
 ## 代码 [#code]
 
@@ -101,7 +101,7 @@ JavaScript 和 .NET 之间没有逐实体的调用，两边每帧都不分配内
 - **线程。** 页面跑在浏览器主线程上。`ParallelSystems` 和 `[ForEach(Parallel = true)]` 需要多个线程，所以演示没有开启。
 - **安静的机器。** 这个线程还要负责绘制，并和浏览器本身、其他标签页共用，更新耗时每帧都会波动。
 
-数据布局、生成的 job 和零分配在两边完全一样：这里看到的是工作的形状，速度请看[性能页面](/zh/docs/performance)。
+数据布局、生成的循环和零分配在两边完全一样：这里看到的是工作的形状，速度请看[性能页面](/zh/docs/performance)。
 
 ## 自己运行 [#run-it]
 
@@ -116,8 +116,8 @@ JavaScript 和 .NET 之间没有逐实体的调用，两边每帧都不分配内
   <Card icon={<Compass />} title="ECS 设计原则" href="/zh/docs/ecs-principles">
     为什么这里每个系统只做一件事，只通过数据和其他系统协作。
   </Card>
-  <Card icon={<BookOpen />} title="示例：战斗服务器" href="/zh/docs/example">
-    一个用到全部功能的更大的 World。
+  <Card icon={<BookOpen />} title="示例：战斗服" href="/zh/docs/example">
+    一个用上大部分功能的更大的 World。
   </Card>
   <Card icon={<Gauge />} title="性能" href="/zh/docs/performance">
     用 BenchmarkDotNet 在真实机器上测出的数据。

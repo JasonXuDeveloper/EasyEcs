@@ -2260,7 +2260,9 @@ numbers are written once about the final code).
       - [x] **W6** (the sample pages and READMEs, branch docs-samples): the learning order of the sidebar in the index and
             the READMEs, the voxel server page rewritten to the code. Left for W13: `docs/content/README.md`'s
             MultiWorld row and the `lint:seo` cap on `llms-full.txt` (over it already at db0afbb7).
-      - [ ] W7 and the rest after step 2.
+      - [x] W7 (branch docs-learn): the learn pages, the battle server's walkthrough, the demo page.
+            Left: the demo bundle's rebuild (`bun run demo:build`; `source.sha256` differs from the sources).
+      - [ ] W8 and the rest after step 2.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision

@@ -10,6 +10,9 @@ iteration fast, with dense columns and no virtual call per entity, and it is als
 decoupled: systems never know about each other, only about data. This page gives each role, eight rules for
 designing with them and a checklist for a new feature. The analyzer enforces the mechanical parts at build time.
 
+New to the words? Read [What is an ECS?](/en/docs/what-is-ecs) and [Getting started](/en/docs/getting-started) first. To
+pick between two features for a task you already know, use [What to use when](/en/docs/choose).
+
 ## Who does what [#roles]
 
 ```mermaid
@@ -97,7 +100,10 @@ public ref struct DeathSystem
 }
 ```
 
-Splitting costs nothing at run time. Every `[ForEach]` method is its own inlined struct job either way, and the
+Splitting costs next to nothing at run time. You write each method for one entity and the generator writes its loop, a
+[vector loop](/en/docs/guide/performance/vector-loops) when the body allows, and a method that does one thing is more likely
+to get one. Passes that follow each other over the same rows can share one walk
+([fusion](/en/docs/guide/basics/systems#fusion), [D121](/en/docs/decisions#d121-pass-fusion)). The
 per-system cost of an update is one direct call of its generated code (a `switch` case of its assembly's system set,
 no virtual call), the `OnUpdate` call when it has one, and one lookup per singleton parameter; each pass reads the
 query kept for its job type. When in doubt, split.
@@ -149,14 +155,19 @@ public ref struct DeathSystem
 }
 ```
 
+A `ref` singleton parameter is right for a method that runs on one thread. When a method counts over many rows, or runs with
+`Parallel = true`, take a `ref Reduce<Score>` instead: each run of rows counts on its own and the counts are added when the
+pass ends ([totals](/en/docs/guide/basics/singletons#totals)).
+
 A system declares static members only ([EECS075](/en/docs/guide/help/analyzer#eecs075)). Constants and `static readonly`
-fields (a lookup table, a reusable scratch buffer) are allowed; a mutable static field is
-[EECS007](/en/docs/guide/help/analyzer#eecs007): it would be state shared by every world and kept when the system is removed.
+fields (a lookup table) are allowed; a mutable static field is [EECS007](/en/docs/guide/help/analyzer#eecs007): it would
+be state shared by every world and kept when the system is removed.
 
 ### 3. Systems never reference systems [#3-systems-never-reference-systems]
 
 A system that calls another system's members ([EECS008](/en/docs/guide/help/analyzer#eecs008)), or reaches one through
-`world.System<T>()` or `TryGetSystem<T>(out …)`, can no longer be removed, reordered or tested alone. Cooperate through data instead:
+`world.System<T>()` or `TryGetSystem<T>(out …)`, can no longer be removed, reordered or tested alone. Cooperate through
+data instead:
 
 - **Pipeline:** an earlier system writes a component, a later one reads it. Register the writer first, or order them
   with `[UpdateAfter<T>]`.
@@ -189,9 +200,21 @@ that state later in the update, in the order of the schedule: movement and comba
 `CorpseSystem` removes them, a `RespawnSystem` could revive players. None of them is known to `DeathSystem`, and
 adding one changes no existing system.
 
-The same holds for what an entity leaves behind. A resource outside the world (a socket, a reserved seat) is a
-[cleanup component](/en/docs/guide/changes/cleanup-and-disable): `Destroy` retires the entity, which stays, tagged `Retired`,
+The same holds for what an entity leaves behind. A resource outside the world (a socket, a reserved seat) is a [cleanup
+component](/en/docs/guide/changes/cleanup-and-disable): `Destroy` retires the entity, which stays, tagged `Retired`,
 until a system releases the resource. There is no destroy event to subscribe to.
+
+Some things are not a state but a moment: a hit, a kill, a message to send. A tag would have to be removed again. Emit a
+record instead: the method takes an `Emit<Kill>` parameter and calls `Add`, and a `[Drain]` method of another system
+runs once on each record. Neither system knows the other, only the record type ([records out of a
+pass](/en/docs/guide/basics/singletons#records), [D141](/en/docs/decisions#d141-drain-entity-method-parallel-for)).
+
+| What happened | Write | Read it with |
+| --- | --- | --- |
+| The entity is now in a state (dead, stunned) | A tag, or a field | A filter (`With<Dead>`), or the field |
+| A value changed and someone must be told | The value, on an `ITracked` component | `[Changed<T>]` |
+| Something happened once (a hit, a kill) | A record, through `Emit<T>` | A `[Drain]` method |
+| Something happened that has data of its own and may wait (a request) | An entity | A `[ForEach, Consume]` method, which [destroys it afterwards](/en/docs/guide/basics/systems#consume) |
 
 ### 5. Choose the cheapest representation for frequent changes [#5-choose-the-cheapest-representation-for-frequent-changes]
 
@@ -200,13 +223,17 @@ Gaining a component its table has no column for copies the entity's row into ano
 that come and go (`Stunned`, `Burning`, `Dead`) are therefore cheap. For values that change every tick, a field is
 still cheaper than a structural change:
 
-- a countdown field (`Burning.Ticks`) instead of re-adding a component every tick;
-- change detection by change ticks: mark the component `ITracked` and give the consumer `[Changed<T>]`, instead
-  of adding and removing a `Changed` tag or scanning every row ([change tracking](/en/docs/guide/changes/change-tracking)).
-  A write is any `ref` access, so a writer that may leave the value as it was writes through a `Mut<T>` parameter
-  and `SetIfChanged` (`entity.SetIfChanged` / `SetXIfChanged` outside a `[ForEach]`), which stamps only a value that
-  differs: readers then never compare ([write only when the value changed](/en/docs/guide/changes/change-tracking#set-if-changed)),
-  and a loop that only reads walks `world.Read<T…>()`, which stamps nothing;
+- a field that counts down (`Burning.Ticks`) instead of re-adding a component every tick, when the entity is written each
+  tick anyway (a burning unit loses health);
+- the tick something is due (`Cooldown.Until`) instead of a countdown, when the entity only waits: `clock.Tick < Until`
+  reads the number, and nothing is written until then ([timers](/en/docs/guide/basics/project-structure#timers));
+- change detection by change ticks: mark the component `ITracked` and give the consumer `[Changed<T>]`, instead of
+  adding and removing a `Changed` tag or scanning every row ([change tracking](/en/docs/guide/changes/change-tracking)).
+  A write is any `ref` access, so a writer that may leave the value as it was writes through a `Mut<T>` parameter and
+  `SetIfChanged` (`entity.SetIfChanged` / `SetXIfChanged` outside a `[ForEach]`), which stamps only a value that
+  differs: readers then never compare ([write only when the value
+  changed](/en/docs/guide/changes/change-tracking#set-if-changed)), and a loop that only reads walks `world.Read<T…>()`,
+  which stamps nothing;
 - removal detection the same way: `[Removed<T>]` visits the entities that lost a tracked `T`, instead of a `Lost` tag
   added next to every removal ([removal detection](/en/docs/guide/changes/change-tracking#removal-detection));
 - pausing with `Disable<T>()`, which hides a component and keeps its value, instead of removing it and storing the
@@ -235,10 +262,13 @@ public ref struct SyncSystem
     static void Sync(in Facing facing, ref NetSync sync, ref Reduce<Outbox> outbox)
     {
         sync = new NetSync(facing);
-        outbox.Value.Updates++;    // a real server queues the update here
+        outbox.Value.Updates++;    // counted here; a real server writes the update to its clients
     }
 }
 ```
+
+`Outbox` is a total: each pass counts into its `Reduce<Outbox>`, and `[Accumulate]` adds the pass's count to the singleton
+([a total across updates](/en/docs/guide/basics/singletons#accumulate)).
 
 ### 6. Let the schedule order effects [#6-let-the-schedule-order-effects]
 
@@ -359,17 +389,25 @@ The full list, with a fix for each rule, is in [Analyzer rules](/en/docs/guide/h
 2. List the behaviours, one system each, named by what it does.
 3. Order the systems by data flow (registration order, `[UpdateBefore<T>]` / `[UpdateAfter<T>]`): producers before
    consumers.
-4. Express reactions across modules as systems querying the state another system wrote, never as calls between
-   systems.
-5. Pick how each collection is held ([rule 8](#8-choose-how-to-hold-a-collection)).
+4. Express reactions across modules as systems querying the state another system wrote, or draining the records it
+   emitted, never as calls between systems.
+5. Pick how each collection is held ([rule 8](#8-choose-how-to-hold-a-collection)), and the feature for each job
+   ([What to use when](/en/docs/choose)).
 6. Build: the analyzer rejects what breaks these rules.
-7. Test each system alone: create a world, add the system and the data it reads, call `Update()`, assert on data.
+7. Test each system alone: create a world, add the system and the data it reads, call `Update()`, assert on data
+   ([testing](/en/docs/guide/production/testing)).
 
 ## Related [#related]
 
 <Cards>
   <Card title="Getting started" href="/en/docs/getting-started">
     The rules applied, step by step, in a small simulation.
+  </Card>
+  <Card title="What to use when" href="/en/docs/choose">
+    The first choice for each task, and when to leave it.
+  </Card>
+  <Card title="Example: a battle server" href="/en/docs/example">
+    The rules in a larger program: fourteen systems that never name each other.
   </Card>
   <Card title="Systems" href="/en/docs/guide/basics/systems">
     Parameters, filters, ordering and groups of `[ForEach]` methods.
