@@ -7,7 +7,7 @@ icon: GitCompare
 
 [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) is the closest peer of EasyEcs: both are archetype
 ECS libraries that allocate nothing per server tick, both have tags, indexed components, relations and a hierarchy,
-and on the headline tick they are close. The differences are in the model. Friflo
+and on the headline tick Friflo is the closest of the three other libraries. The differences are in the model. Friflo
 iterates chunks of a cached query and records structural changes in a command buffer; EasyEcs generates struct jobs
 from `[ForEach]` methods, applies changes immediately, keeps removed components' rows with presence bits, and tracks
 changes and removals as data instead of events.
@@ -164,13 +164,11 @@ The headline tick:
 </Tabs>
 
 Friflo takes <BenchValue k="peers.friflo.ratio" /> the time of EasyEcs at 100,000 entities and
-<BenchValue k="peers.friflo10k.ratio" /> at 10,000. The two have traded the lead between runs on the same machine,
-so read this as "even", with the per-operation breakdown showing where each one gains:
+<BenchValue k="peers.friflo10k.ratio" /> at 10,000. The per-operation breakdown shows where each one gains:
 
 <BenchChart bench="OperationBenchmark" methods="EasyEcs_Iterate1,Friflo_Iterate1,EasyEcs_Iterate2,Friflo_Iterate2,EasyEcs_Iterate2Simd,Friflo_Iterate2Simd,EasyEcs_Iterate3,Friflo_Iterate3,EasyEcs_With,Friflo_With,EasyEcs_Entity,Friflo_Entity,EasyEcs_EntityBatch,Friflo_EntityBatch,EasyEcs_Singleton,Friflo_Singleton,EasyEcs_Toggle,Friflo_Toggle,EasyEcs_CreateDestroy,Friflo_CreateDestroy,EasyEcs_Instantiate,Friflo_Instantiate" title="Single operations of the headline world, 100,000 entities" />
 
-Toggling a status and spawning from a prefab are where EasyEcs gains (presence bits, one row copy per instance);
-plain two- and three-component iteration and batched entity access are even.
+Toggling a status and spawning from a prefab differ by design (presence bits, one row copy per instance).
 
 Features both libraries have:
 
