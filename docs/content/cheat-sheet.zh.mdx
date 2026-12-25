@@ -209,7 +209,7 @@ public ref struct MovementSystem
 | `in EntityRandom` | 确定性随机数的单例 | `random.Float(entity.Id, stream)`、`Range`、`Chance`、`Bits`：线程数不同结果也一样（[EntityRandom](/zh/docs/guide/performance/threading#entity-random)、[EECS071](/zh/docs/guide/help/analyzer#eecs071)） |
 | `Tile<TCell, TTile>` | 网格瓦片的格子，连同邻居的边 | `tile.ExchangeHalo()`，再用 `Rows` 和 `At(row).Load128`；按 `ref` 传入就是一步推进，写 `tile.Write(row)`；可并行（[网格瓦片](/zh/docs/guide/performance/grids)） |
 | 带 `out T` 的 `Cell<TCell, TTile>` | 网格瓦片的一个格子和它的邻居 | `c.Value`、`c[dx, 0, dz]`；`out TCell` 让网格推进一步（[格子方法](/zh/docs/guide/performance/grids#cell-method)） |
-| `[Neighbor] in T` / `ref T` / `Entity` | 成对中的另一个实体 | 方法对截断距离内的每一对运行一次（[邻居对](/zh/docs/guide/performance/pairs)） |
+| `[Neighbor] in T` / `ref T` / `Entity` | 成对中的另一个实体 | 方法对截断半径内的每一对运行一次（[邻居对](/zh/docs/guide/performance/pairs)） |
 | 一个 `[View]` 结构体 | 视图里的组件和它的方法 | [视图](/zh/docs/guide/basics/systems#views) |
 | `Mut<T>` | 方法只在部分行上写的组件 | `Value` 只读；`Write()` 和改了值的 `SetIfChanged(value)` 才给这一行打 tick；对调度器来说算写入 |
 | 其他任意类型（系统之外） | 调用方传给入口方法的值 | `ref int count`、`in Settings s` |
@@ -570,7 +570,7 @@ loot.RemoveAtSwapBack(0);
 
 ## 邻居对 [#pairs]
 
-带 `[Neighbor]` 参数的 `[ForEach]` 方法，对第一个判断给出的截断距离内的每一对运行一次。World 按位置给表排序，只搜索附近的行。
+带 `[Neighbor]` 参数的 `[ForEach]` 方法，对第一个判断给出的截断半径内的每一对运行一次。World 按位置给表排序，只搜索附近的行。
 
 ```csharp doccheck=alone
 public record struct Position(float X, float Y) : IComponent;
@@ -585,7 +585,7 @@ public ref struct SeparationSystem
     static void Separate(in Position me, ref Push push, [Neighbor] in Position other)
     {
         float dx = me.X - other.X, dy = me.Y - other.Y, d2 = dx * dx + dy * dy;
-        if (d2 >= Radius * Radius || d2 == 0) return;   // 截断距离
+        if (d2 >= Radius * Radius || d2 == 0) return;   // 截断半径
         push.X += dx;
         push.Y += dy;
     }
