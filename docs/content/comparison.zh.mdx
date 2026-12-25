@@ -365,7 +365,7 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
 （<BenchValue k="parallelQuery.easyecs" />），差距在这次运行的误差之内。它们的调度器有自己的工作线程。EasyEcs 在调用线程加自己的帮手线程上运行，帮手做完一遍后自旋 100 µs 再停放，
 只在测得划算时唤醒，所以两个服务器 tick 之间的小遍历独自运行
 （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)；什么时候用并行方法见
-[线程模型](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。
+[多线程与并行](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。
 
 `ParallelSystemsComparison`：四个互不相关的系统跑 100,000 个实体，串行与并行。同类里只有 DefaultEcs 能把整个系统并行调度
 （`ParallelSystem<T>`）；EasyEcs 依据系统生成的访问集组成阶段，所以不会误把两个冲突的系统放进同一个阶段。
