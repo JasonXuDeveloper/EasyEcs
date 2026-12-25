@@ -528,7 +528,7 @@ public class CodeFixTests
         "public struct Hi : ISingletonComponent { public int Count; public int Top; }\n[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Hi h) { h.Count++; h.Top = System.Math.Max(h.Top, p.V); } }",
         "[Accumulate, Sum]\npublic partial struct Hi : ISingletonComponent { public int Count; [Max] public int Top; }")]
     [TestCase("EECS086", "Take it as a Reduce<Hi> and declare Hi [Accumulate, Sum]",                                       // a positional record: on its parameters
-        "public record struct Hi(int Count, int Top) : ISingletonComponent;\n[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Hi h) { h.Count++; if (p.V > h.Top) h.Top = (int)p.V; } }",
+        "public record struct Hi(int Count, int Top) : ISingletonComponent;\n[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Hi h) { h.Count++; if (p.V > h.Top) h.Top = p.V; } }",
         "[Accumulate, Sum]\npublic partial record struct Hi(int Count, [Max] int Top) : ISingletonComponent;")]
     [TestCase("EECS119", "Run the rows in a [ForEach(MaxRows = N)] method",                                      // a guard, a filter field, a declaration, continue, the id
         "[EcsSystem] public ref struct SaveSystem\n{\n    static void OnUpdate(World world)\n    {\n        if (!world.Any<Boss>()) return;\n"

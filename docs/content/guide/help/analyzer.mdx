@@ -1982,6 +1982,8 @@ Other common reasons:
 | a component is wide | split the fields the method uses into a component of their own (the code fix does it when it can rewrite every use) |
 | a `bool` field among other fields | move the flag into a component of its own, or use a tag |
 | lanes of two sizes that are too far apart (a byte beside a `float`) | widen the byte to a 2-byte number, or split the method |
+| a comparison with a float total skips a NaN and keeps the first of 0 and -0 | write the `Math.Max` or `Math.Min` it names. The two differ for a NaN and for 0 and -0; for integers they are the same, and either is a vector loop |
+| a field of the reduction is not a lane type of the sizes named | count rows into it (`+= 1`), or give the total the size of the column, or twice it |
 | it reads a tile's cells at the loop's index | write a [cell method](/en/docs/guide/performance/grids), or load whole vectors in the loop |
 | it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name |
 | the generator failed to ... | the method runs correctly; report it as an EasyEcs bug |

@@ -225,7 +225,7 @@ default the chunks of such a method are cut at multiples of 4,096 rows (at least
 summary their rows share, so no two threads update one summary. `Mut<T>.Write()` and `SetIfChanged` are as safe in a
 chunk as a `ref`. A table of 4,096 rows or fewer is then a single chunk.
 
-#### Chunk size: `ChunkSize` [#chunk-rows]
+#### Chunk size: `ChunkSize` and `MaxChunkSize` [#chunk-rows]
 
 A parallel pass cuts its rows into chunks, and the threads claim them one at a time as they finish their last one, so
 uneven rows even out. You do not normally set the size. Before the first run a chunk is about a quarter of each
@@ -562,43 +562,32 @@ static void Strike(in Attack attack, in Aim aim, Emit<Hit> hits)
 ```
 
 ```csharp tab="The generator writes" doccheck=skip
-// Generated (StrikeSystem.….System.g.cs, trimmed, global:: dropped). Do not copy it: Strike_0 is an
-// [UnsafeAccessor] to your private method.
-internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
+// Generated (StrikeSystem.….System.g.cs, trimmed; __ names are using aliases). Do not copy it: Strike_0 is
+// an [UnsafeAccessor] to your private method.
+internal struct StrikeJob0 : __IForEach_Attack_Aim, INoStructuralChanges
 {
-    public SingletonRef<Emitted<Hit>> o2;   // the singleton the lists join
-    public DynamicBuffer<Hit> e2;           // the list of this chunk: each chunk runs its own copy of the job
-    public const bool q2 = true;            // a chunk's list, not the singleton's own
+    public SingletonRef<__Emitted_Hit> o2;   // the singleton the lists join
+    public DynamicBuffer<Hit> e2;            // this chunk's list: each chunk runs its own copy of the job
+    public const bool q2 = true;
 
-    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2, q2));
+    public void Execute(ref __Attack c1, ref __Aim c2)
+        => __ForEach.Strike_0(default, in c1, in c2, new __Emit_Hit(ref e2, q2));
 
-    static int IForEach<Attack, Aim>.WriteMask => 0;
-    static bool IForEach<Attack, Aim>.OneQuery => true;   // the method's filter is a constant
-    static bool IForEach<Attack, Aim>.Merges => true;
-
-    // Called once per chunk, in chunk order, on the thread that started the pass.
-    static void IForEach<Attack, Aim>.Merge<TSelf>(ref TSelf job, in TSelf chunk)
+    static void __IForEach_Attack_Aim.Merge<TSelf>(ref TSelf job, in TSelf chunk)   // once per chunk, in chunk order, on the calling thread
     {
-        ref var into = ref Unsafe.As<TSelf, StrikeJob0>(ref job);
-        ref var part = ref Unsafe.As<TSelf, StrikeJob0>(ref Unsafe.AsRef(in chunk));
-        Emit<Hit>.Join(into.o2, ref part.e2);   // hands the chunk's list to the singleton, uncopied; clearing the records returns it to the world's pool
+        ref var into = ref __Unsafe.As<TSelf, StrikeJob0>(ref job);
+        ref var part = ref __Unsafe.As<TSelf, StrikeJob0>(ref __Unsafe.AsRef(in chunk));
+        __Emit_Hit.Join(into.o2, ref part.e2);   // hands the chunk's list to the singleton, uncopied
     }
 }
 
-// No filter attribute: an empty one, passed by reference (no 192-byte temporary per pass).
-internal static readonly QueryFilter StrikeFilter0 = default;
-
 // The system's Update and Access:
-var job0 = new StrikeJob0
-{
-    o2 = Emitted<Hit>.Joined(world),   // Emitted<Hit> added when missing
-    e2 = Emitted<Hit>.Chunks(world),   // the world's pool: a chunk takes a list from it at its first record
-};
-world.ForEachParallel<Attack, Aim, StrikeJob0>(ref job0, in StrikeFilter0);
+var job0 = new __ForEach.StrikeJob0 { o2 = __Emitted_Hit.Joined(world), e2 = __Emitted_Hit.Chunks(world) };
+world.ForEachParallel<__Attack, __Aim, __ForEach.StrikeJob0>(ref job0, in __ForEach.StrikeFilter0);
 
-access.Read<Attack>();
-access.Read<Aim>();
-access.WriteSingleton<Emitted<Hit>>();   // a reader of the records waits for this system
+access.Read<__Attack>();
+access.Read<__Aim>();
+access.WriteSingleton<__Emitted_Hit>();   // a reader of the records waits for this system
 ```
 
 A `Reduce<T>` parameter is joined the same way: the job's `Merge` calls `T.Combine` with each chunk's partial result
@@ -948,7 +937,6 @@ changes what an update computes, only how many threads compute it.
 
 - **Prefer worlds to parallel stages.** Worlds on their own threads scale with no hand-off at all; a stage pays a
   hand-off to the helper threads per update.
-  thread-pool hand-off per update.
 - **Turn `ParallelSystems` on for heavy systems only**, ones that iterate thousands of entities.
 - **Split by data, not by method.** Two systems that write different components run together; one that writes
   everything runs alone.
@@ -956,7 +944,6 @@ changes what an update computes, only how many threads compute it.
   ([EECS025](/en/docs/guide/help/analyzer#eecs025) reports it).
 - **Leave chunk sizes alone.** The runner sizes them by measured cost. Set [`ChunkSize`](#chunk-rows) only after
   measuring.
-  [`ChunkSize`](#chunk-rows), so every thread gets some; one over many light rows keeps the default.
 - **Reduce, do not share.** A count or a sum over a parallel pass is a [`Reduce<T>`](#reductions) parameter: a
   partial result per chunk, no atomic per row.
 - **Scratch per thread, not per row.** A list each row fills is a [`Scratch<T>`](#scratch) (or `stackalloc` for a
@@ -987,8 +974,8 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
 - **A parallel stage:** a hand-off to the helper threads, nothing allocated; the
   `ParallelSystemsBenchmark` table above shows what it saves on heavy systems.
 - **A parallel method:** the same runner, over chunks of rows; the calling thread always takes part, and helpers
-  are woken only while measured runs show they make the pass at least a fifth faster than its work alone (so a small
-  pass between ticks runs on the caller). Each chunk costs one claim and a copy of the job; with
+  are woken only while measured runs show they make the pass at least a fifth faster than its work alone and no slower than
+  one thread (so a small pass between ticks, and a pass whose rows contend for shared state, run on the caller). Each chunk costs one claim and a copy of the job; with
   [`ChunkSize`](#chunk-rows) on a method that writes a tracked component, also one block opening per 4,096 rows before
   the pass and one atomic OR per 64 written rows. A [`Reduce<T>`](#reductions) adds a job copy per chunk, combined
   once when the pass ends; a [`Scratch<T>`](#scratch) one lookup of the thread's value per chunk; a
@@ -1038,6 +1025,20 @@ over 100,000 rows, sequential and parallel (`ParallelPassBenchmark`):
 | `Random.Shared` or `new Random()` in a `[ForEach]` method | Different numbers on every run and thread count | [EECS071](/en/docs/guide/help/analyzer#eecs071): `EntityRandom` |
 | Two draws of one stream for one entity | The same number twice | [EECS088](/en/docs/guide/help/analyzer#eecs088): one stream per draw |
 | Reading a `ParallelFor` job's field after the call | Still the old value: each chunk ran a copy | [EECS061](/en/docs/guide/help/analyzer#eecs061) |
+
+## Best practices [#best-practices]
+
+- Make heavy per-row math parallel and leave it a method for one row, so each chunk runs a vector loop: the
+  [battle server](/en/docs/example) does this in `SteeringSystem`.
+- Count and pick in parallel with reductions, and read the singleton after the pass: its `Reports` sum health and mana
+  and find the weakest player so.
+- Turn `ParallelSystems` on where systems touch disjoint data, and read
+  [`DescribeSchedule`](/en/docs/guide/production/diagnostics#schedule) to see what shares a stage, as the
+  [voxel server](/en/docs/samples/voxel-server) does with `--schedule`.
+- Keep structural changes in systems of their own on the owner thread: a parallel method writes a tag bit or emits a
+  record, and a later system acts on it.
+- Test a parallel pass against the same pass, not against a serial loop: a float total is the same at any thread
+  count, but not bit for bit the serial one.
 
 ## Compared with other ECS libraries [#compared-with-other-ecs-libraries]
 

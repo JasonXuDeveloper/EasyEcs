@@ -340,7 +340,8 @@ VectorLoops/FlagLanesBenchmark.cs           enum and bool components: the vector
                                             SimdMode.Off; Calm (a select under two nots) also against a batch
                                             method by hand; Enum and Bool again over presence holes (masked words);
                                             Signed and Short: negative literals of sbyte and short lanes (Signed over the
-                                            holes too); Echo: a bool written from masks and read after its write
+                                            holes too); Echo: a bool written from masks and read after its
+                                            write; Count: bool rows counted into an int total (over the holes too)
 VectorLoops/InlineArrayBenchmark.cs         loops over a row's inline arrays unrolled into the vector loop: Spectrum each element
                                             alike against the loop by hand, Mix elements used apart, Nearest an argmin over a
                                             value's waypoints; each against SimdMode.Off

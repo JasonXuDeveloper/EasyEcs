@@ -1,0 +1,14 @@
+<doc>
+  <member name="T:EasyEcs.Native.ExportAttribute" source="6ae28a3bff93">
+<summary>
+<see cref="T:EasyEcs.Native.ExportComponentAttribute`1" /> 和 <c>ExportQuery</c> 特性（按一到九个组件生成）共有的部分：它们的 C 函数名。
+</summary>
+  </member>
+  <member name="P:EasyEcs.Native.ExportAttribute.Name" source="1720ab76e1ef">
+<summary>
+C 函数名中 <c>easyecs_</c> 之后的部分：小写字母和数字，单词之间用一个下划线连接，每个单词以字母开头（<c>movers</c>、<c>unit_stats</c>）。
+默认是类型名的 snake_case 写法，查询则是各组件名用下划线连起来（<c>position_velocity</c>）。查询的 run 是 C 类型 <c>{name}_run</c>。
+在库的组件和单例之间必须唯一，也不能与任何 run 重名（EECS137）；查询可以用它唯一组件的名字，因为两者的函数不同。
+</summary>
+  </member>
+</doc>

@@ -10,7 +10,8 @@ deployed to Cloudflare Pages. English and Chinese. How to write a page: `WRITING
 ```bash
 bun install
 bun run dev              # http://localhost:5173
-bun run check            # tsc, Biome, links + anchors + icons (scripts/lint-links.ts), Chinese terms (lint-terms.ts)
+bun run check            # tsc, Biome, links + anchors + icons (scripts/lint-links.ts), Chinese terms (lint-terms.ts),
+                         # public names (lint:coverage), the README's numbers (lint:readme)
 bun run build            # Chromium check, git history, benchmark sync, prerender with scripts/after-build.ts (an entry of
                          # the server build, on the pages the prerender compiled: social cards drawn during the
                          # prerender, then the static files -> build/client and lint:seo), lint:search
@@ -21,6 +22,8 @@ bun run lint:coverage    # public names no guide page writes in code, and names 
                          # Name` lists the pages that count for it). Not part of check until the pages are written
 bun run lint:search      # each query of scripts/search-expectations.json finds its page in the built search index
 bun run sync:benchmarks  # src/data/bench.json from BenchmarkDotNet reports (see Benchmarks)
+bun run sync:readme      # the numbers of ../README.md from src/data/bench.json
+bun run lint:readme      # fail when ../README.md is not what bench.json gives
 bun run og:default       # redraw the default social card (public/og.png, the card of /en)
 bun run og:github        # redraw the repository's social preview (../.github/social-preview.png)
 bun run favicons         # favicons from public/icon.svg
@@ -54,7 +57,8 @@ src/data/bench.json      every benchmark number the site shows (generated, commi
 functions/               Cloudflare Pages Functions: [[path]].ts (locale redirect, markdown negotiation),
                          api/feedback.ts (GitHub Discussions)
 public/                  _redirects, _headers, _routes.json, icons, manifest, demo/ (the live demo's .NET runtime)
-scripts/                 chromium.ts (a headless Chromium for mermaid), git-history.ts, sync-benchmarks.ts,
+scripts/                 chromium.ts (a headless Chromium for mermaid), git-history.ts, sync-benchmarks.ts, sync-readme.ts
+                         (the README's numbers),
                          after-build.ts (the build's afterBuild entry: cards, then generate-static.ts and lint-seo.ts),
                          generate-static.ts, og.ts, first-commit-dates.mjs (each page's first commit, for
                          src/lib/git-dates.server.ts), lint-links.ts, lint-terms.ts, lint-coverage.ts, lint-seo.ts, lint-search.ts
@@ -115,6 +119,10 @@ scripts/                 chromium.ts (a headless Chromium for mermaid), git-hist
 - `tools/perf/bench.sh <classes> --sync` (`--site` for every class the site shows) still runs the classes one process
   each, resumable, and merges them into the set, for a measurement on the decision machine (`audit-perf`), which is
   compared there, not published.
+- The repository's README takes its numbers from the same data: `scripts/sync-readme.ts` rewrites the blocks between its
+  `<!-- bench:NAME -->` and `<!-- /bench:NAME -->` comments with the site's tiers and formats (`src/lib`). Both
+  `tools/perf` sync scripts run it; after any other change of `bench.json` or of the comparisons, run
+  `bun run sync:readme` and commit the README.
 - Named numbers for prose are `keys` in `src/lib/benchmarks.ts`; charts and tables take a class
   (`Features.RemovalComparison`) and a [Params] filter.
 

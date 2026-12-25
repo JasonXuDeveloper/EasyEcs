@@ -2195,9 +2195,8 @@ numbers are written once about the final code).
            world whose relations destroy nothing with their target cannot do that: test it once before the pass, as
            `Kernel.Code.InOrder` does for `Math.Clamp`, and run the method's own job otherwise. `samples/Interop` and
            the kill counts of the samples split the method in two today;
-         - [ ] **`SendFire` and `SendFireOut` of the battle server** stay scalar: they add to `Battle`, whose `Tick` is a
-           `long` beside the `int` lanes. Try the tick in a singleton of its own, or a reduction that leaves out a field
-           the method does not touch;
+         - [x] **`SendFire` and `SendFireOut` of the battle server**: scalar because they count `bool` rows into an `int`, not
+           for `Battle`'s `long`. Totals of any integer size now count rows from the mask (D185: 10-25x at 100,000 rows);
          - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
            pinned heap / the C runtime, against 117897c4 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
            1.15 / 0.70, Grow 4M 0.45 / 0.64 / 1.28, SetTogether 1.17 / 1.18 / 1.19. The rows of L45 were slow on all three:
@@ -2262,7 +2261,13 @@ numbers are written once about the final code).
             MultiWorld row and the `lint:seo` cap on `llms-full.txt` (over it already at db0afbb7).
       - [x] W7 (branch docs-learn): the learn pages, the battle server's walkthrough, the demo page.
             Left: the demo bundle's rebuild (`bun run demo:build`; `source.sha256` differs from the sources).
-      - [ ] W8 and the rest after step 2.
+      - [x] **W8, W9** (help and comparison pages, docs-compare), **W10** (docs-shared), **W11** (docs-history), **W13**
+            (docs-landing), merged 2026-12-25; then docs-rest: 113 of the 127 checkbox items of `docs-todos.md` settled, the
+            API reference covers EasyEcs.Native, and the site search finds the page of all 114 expected queries.
+      - [ ] The 705 plain bullets of `docs-todos.md`, one by one (branches docs-bullets-a: lines 1-2456, docs-bullets-b: the
+            rest). docs-rest only scanned them.
+      - [ ] Open checkbox items: the demo bundle (4), numbers (5, with 6), the owner's calls (2: A14 with the IForSpan rule;
+            Emit lists reserved for a pass's peak), the final audit, `verify`, the release.
 - [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
@@ -2272,9 +2277,10 @@ numbers are written once about the final code).
       - [ ] **Comparison cases** (branch comparison-cases): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
             release); new cases for what the comparison lacks: arithmetic under a condition with a total, and neighbor
             search. Every number measured again in 6.
-      - [ ] **Home page and README** (branch home-readme): vector loops, neighbor pairs, grids and other languages on
-            the home page; the README's numbers written from `bench.json` by a script (its battle server time was not
-            the data's), checked by CI.
+      - [x] **Home page and README** (home-readme, merged 2026-12-25): the method beside the loop the generator writes; cards
+            for pairs, grids and other languages; `bun run sync:readme` writes the README's numbers from `bench.json`
+            (`bench.sh --sync` runs it, `bun run check` checks it). After 6: the headline "The fastest ECS" with the new
+            counts (3 of 37 were slower), the owner's call.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished

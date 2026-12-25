@@ -735,7 +735,7 @@ bool hit = Combat.Strike(unit, 30);                // false：已死亡、没有
 [处理一个实体](/zh/docs/guide/basics/queries#run-on-one-entity)。按这种方式写的 actor：
 [Actors 示例](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Actors)。
 
-### `[View]`：带行为的一组组件 [#views]
+### 视图 `[View]`：带行为的一组组件 [#views]
 
 好几个方法常常一起用同样几个组件，并且遵守同样的规则（“伤害要减去护甲”）。`[View]` 是一个 `ref struct`，字段是一个实体各组件的引用，
 再带上使用它们的方法。`[ForEach]` 或 `[EntityMethod]` 方法按值接收它，访问拥有视图里全部组件的实体。不用往 World 里添加任何东西，

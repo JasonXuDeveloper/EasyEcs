@@ -349,6 +349,8 @@ Systems/SystemTests.cs         systems, and their stats
 ## VectorLoops/
 
 ```
+VectorLoops/CountLoopTests.cs       totals of another size than the loop's lanes (an int count over bool, byte and double
+                                    rows, a long left alone beside them), counted from the mask, against their twins
 VectorLoops/ElementLoopTests.cs     loops over a row's spans and buffers inside methods run row by row, with their vector
                                     forms, against the same bodies under SimdMode.Off: for and foreach, struct elements, two
                                     spans, empty and short buffers, a target shorter than the bound throwing where the loop
@@ -356,6 +358,8 @@ VectorLoops/ElementLoopTests.cs     loops over a row's spans and buffers inside 
                                     under FloatMode.Fast); the index as a value (floats, longs); a batch method's loop; a
                                     lambda pass's loop; private helpers and fields reached through accessors; the schedule's
                                     loop lines; EECS055's reasons at loops
+VectorLoops/ExtremumLoopTests.cs    maxima and minima kept by a comparison (if (x > r.Value.F) r.Value.F = x), integers of
+                                    1, 2 and 4 bytes and a total twice as wide, against their twins
 VectorLoops/ForeignBodyTests.cs     constructors and helpers of EasyEcs.Aot.Library, inlined from what its generator
                                     recorded, against their twins row by row, 0 B
 VectorLoops/HelperLoopTests.cs      methods calling their own helpers, inlined into vector loops, against their twins row by

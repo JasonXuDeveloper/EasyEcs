@@ -205,7 +205,7 @@ public ref struct RegenerateAll
 打 tick，而且默认情况下这类方法按 4,096 行的倍数切块（每块至少 4,096 行），正好对齐共用一份变更 tick 摘要的区段，不会有
 两个线程更新同一份摘要。在块里调 `Mut<T>.Write()` 和 `SetIfChanged`，和用 `ref` 一样安全。这样一来，不超过 4,096 行的表只有一块。
 
-#### 块大小：`ChunkSize` [#chunk-rows]
+#### 块大小：`ChunkSize` 与 `MaxChunkSize` [#chunk-rows]
 
 并行遍历把行切成块，线程做完手上的一块就领下一块，不均匀的行就这样摊平了。通常不用设块大小。第一次运行前，一块约为每个线程份额的
 四分之一（至少 1,024 行，方法写被追踪组件时至少 4,096 行，至多 `World.MaxChunkSize` 即 16,384 行）。之后运行器按实测的每行开销定块大小：
@@ -493,43 +493,32 @@ static void Strike(in Attack attack, in Aim aim, Emit<Hit> hits)
 ```
 
 ```csharp tab="生成器写的" doccheck=skip
-// 生成的代码（StrikeSystem.….System.g.cs，有删节，去掉了 global::）。不要照抄：Strike_0 是指向你的私有方法的
+// 生成的代码（StrikeSystem.….System.g.cs，有删节；带 __ 的名字是 using 别名）。不要照抄：Strike_0 是指向你的私有方法的
 // [UnsafeAccessor]。
-internal struct StrikeJob0 : IForEach<Attack, Aim>, INoStructuralChanges
+internal struct StrikeJob0 : __IForEach_Attack_Aim, INoStructuralChanges
 {
-    public SingletonRef<Emitted<Hit>> o2;   // 列表要接进的单例
-    public DynamicBuffer<Hit> e2;           // 这一块的列表：每块跑自己的一份 job
-    public const bool q2 = true;            // 这是块的列表，不是单例自己的
+    public SingletonRef<__Emitted_Hit> o2;   // 各列表汇入的单例
+    public DynamicBuffer<Hit> e2;            // 这一块的列表：每块运行 job 的一个副本
+    public const bool q2 = true;
 
-    public void Execute(ref Attack c1, ref Aim c2) => __ForEach.Strike_0(default, in c1, in c2, new Emit<Hit>(ref e2, q2));
+    public void Execute(ref __Attack c1, ref __Aim c2)
+        => __ForEach.Strike_0(default, in c1, in c2, new __Emit_Hit(ref e2, q2));
 
-    static int IForEach<Attack, Aim>.WriteMask => 0;
-    static bool IForEach<Attack, Aim>.OneQuery => true;   // 方法的过滤条件是常量
-    static bool IForEach<Attack, Aim>.Merges => true;
-
-    // 每块调用一次，按块的顺序，在发起这一遍的线程上。
-    static void IForEach<Attack, Aim>.Merge<TSelf>(ref TSelf job, in TSelf chunk)
+    static void __IForEach_Attack_Aim.Merge<TSelf>(ref TSelf job, in TSelf chunk)   // 每块一次，按块顺序，在调用线程上
     {
-        ref var into = ref Unsafe.As<TSelf, StrikeJob0>(ref job);
-        ref var part = ref Unsafe.As<TSelf, StrikeJob0>(ref Unsafe.AsRef(in chunk));
-        Emit<Hit>.Join(into.o2, ref part.e2);   // 把这一块的列表直接交给单例，不复制；清空记录时列表回到 World 的池
+        ref var into = ref __Unsafe.As<TSelf, StrikeJob0>(ref job);
+        ref var part = ref __Unsafe.As<TSelf, StrikeJob0>(ref __Unsafe.AsRef(in chunk));
+        __Emit_Hit.Join(into.o2, ref part.e2);   // 把这一块的列表交给单例，不拷贝
     }
 }
 
-// 没有过滤特性：一个空的过滤条件，按引用传入（每遍不用临时拷一份 192 字节）。
-internal static readonly QueryFilter StrikeFilter0 = default;
-
 // 系统的 Update 和 Access：
-var job0 = new StrikeJob0
-{
-    o2 = Emitted<Hit>.Joined(world),   // 没有 Emitted<Hit> 时添加
-    e2 = Emitted<Hit>.Chunks(world),   // World 的池：每个块写第一条记录时从里面取一个列表
-};
-world.ForEachParallel<Attack, Aim, StrikeJob0>(ref job0, in StrikeFilter0);
+var job0 = new __ForEach.StrikeJob0 { o2 = __Emitted_Hit.Joined(world), e2 = __Emitted_Hit.Chunks(world) };
+world.ForEachParallel<__Attack, __Aim, __ForEach.StrikeJob0>(ref job0, in __ForEach.StrikeFilter0);
 
-access.Read<Attack>();
-access.Read<Aim>();
-access.WriteSingleton<Emitted<Hit>>();   // 读记录的系统等它跑完
+access.Read<__Attack>();
+access.Read<__Aim>();
+access.WriteSingleton<__Emitted_Hit>();   // 读这些记录的系统会等这个系统
 ```
 
 `Reduce<T>` 参数也这样合并：job 的 `Merge` 按块的顺序用每块的部分结果调用 `T.Combine`，遍历结束后系统的代码把合并结果写进单例 `T`
@@ -874,8 +863,8 @@ unit 0 at (7.06, 7.06) with 60 hp
 
 - **一个 World、一个线程：** 热路径没有锁也没有原子操作；结构变更只是检查并设置一个普通标志。
 - **一个并行阶段：** 交给辅助线程，不分配；它在重的系统上省下多少，见上面 `ParallelSystemsBenchmark` 的表。
-- **一个并行方法：** 同一个调度器，按块分配；调用线程总是参与。只有实测表明辅助线程能让这次遍历比单线程快至少五分之一时才唤醒它们，
-  所以 tick 之间的小遍历就在调用线程上跑。每块要领一次、复制一份 job；写被追踪组件的方法设了 [`ChunkSize`](#chunk-rows) 时，
+- **一个并行方法：** 同一个调度器，按块分配；调用线程总是参与。只有实测表明辅助线程能让这次遍历比单线程快至少五分之一、且不比单线程慢时才唤醒它们，
+  所以 tick 之间的小遍历，以及各行争抢共享状态的遍历，就在调用线程上跑。每块要领一次、复制一份 job；写被追踪组件的方法设了 [`ChunkSize`](#chunk-rows) 时，
   遍历前每 4,096 行还要打开一次 tick 块，每写 64 行做一次原子 OR。[`Reduce<T>`](#reductions) 每块多一个 job 副本，这一遍结束时合并一次；
   [`Scratch<T>`](#scratch) 每块查一次这个线程的值；[`Lookup<T>`](#lookups) 每次读取一次实体查找；[`Emit<T>`](#emit) 每条记录追加一次，这一遍结束时每块的列表直接交接，不拷贝。`world.ParallelFor`
   的开销和并行遍历一样，只是没有行。一次遍历的原子操作：[运行器怎样同步](#runner-contract)。
@@ -921,6 +910,16 @@ unit 0 at (7.06, 7.06) with 60 hp
 | `[ForEach]` 方法里用 `Random.Shared` 或 `new Random()` | 每次运行、每种线程数抽到的数都不同 | [EECS071](/zh/docs/guide/help/analyzer#eecs071)：`EntityRandom` |
 | 同一实体用同一个流抽两次 | 两次是同一个数 | [EECS088](/zh/docs/guide/help/analyzer#eecs088)：每次抽取一个流 |
 | `ParallelFor` 之后读 job 的字段 | 还是旧值：每一块跑的是副本 | [EECS061](/zh/docs/guide/help/analyzer#eecs061) |
+
+## 最佳实践 [#best-practices]
+
+- 繁重的逐行计算开并行，同时仍写成处理一行的方法，让每块跑向量循环：[对战服务器](/zh/docs/example)的 `SteeringSystem` 就是这样。
+- 计数和挑选用归约并行做，遍历结束后读单例：它的 `Reports` 就这样求生命和法力总和、找出最虚弱的玩家。
+- 在系统访问的数据互不相交的地方打开 `ParallelSystems`，用
+  [`DescribeSchedule`](/zh/docs/guide/production/diagnostics#schedule) 查看哪些系统共享阶段，
+  [体素服务器](/zh/docs/samples/voxel-server)的 `--schedule` 就这样看。
+- 结构变更放在所有者线程上单独的系统里：并行方法只翻标记位或发出记录，由后面的系统处理。
+- 并行遍历和同样的并行遍历比较，不要和串行循环比：浮点总和在任何线程数下都相同，但和串行结果不是逐位一致的。
 
 ## 和其他 ECS 库的对比 [#compared-with-other-ecs-libraries]
 
