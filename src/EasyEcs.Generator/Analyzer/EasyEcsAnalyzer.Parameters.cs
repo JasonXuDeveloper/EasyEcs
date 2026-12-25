@@ -15,7 +15,7 @@ namespace EasyEcs.Generator;
 /// singleton accumulated row by row through 'ref' (a <c>Reduce&lt;T&gt;</c> keeps a partial result per chunk), the
 /// components of other entities read through the World (a <c>Lookup&lt;T&gt;</c> reads them without it), and records
 /// appended to a singleton's list (an <c>Emit&lt;T&gt;</c> appends them per chunk). The hand-written forms keep the
-/// method on one thread, out of a vector loop or alone in its stage; the parameter does the same work without those
+/// method on one thread or alone in its stage; the parameter does the same work without those
 /// costs. None has a code fix: a reduction makes the reset of its singleton in another system redundant, a lookup's
 /// reads are not the World's calls one for one, and emitted records land in another singleton, which their readers
 /// must read.
@@ -23,12 +23,12 @@ namespace EasyEcs.Generator;
 public static partial class EasyEcsAnalyzer
 {
     public static readonly DiagnosticDescriptor HandWrittenReduce = new("EECS086", "A singleton accumulated row by row",
-        "Parameter '{0}' of {1} accumulates into singleton {2} row by row ({3}), so the method runs on one thread and without a vector loop; {4}: each chunk keeps a partial result, and the pass's result replaces {2}, so its reset in '{5}' goes",
+        "Parameter '{0}' of {1} accumulates into singleton {2} row by row ({3}), so the method cannot run in parallel; {4}: each chunk keeps a partial result, and the pass's result replaces {2}, so its reset in '{5}' goes",
         Category, DiagnosticSeverity.Warning, true,
         "A 'ref' singleton parameter is one value every row writes: the method cannot run in parallel (each chunk would " +
-        "race on it), and its vector loop has no lane to keep it in. A Reduce<T> parameter gives each chunk of rows its own " +
+        "race on it). A Reduce<T> parameter gives each chunk of rows its own " +
         "partial result, starting at T's Identity, and combines them in row order into T when the pass ends: the same " +
-        "sums, minimums and maximums, with Parallel = true and the vector loop open to the method. The pass's result " +
+        "sums, minimums and maximums, with Parallel = true open to the method. The pass's result " +
         "replaces T, so the rule reports a singleton that system code resets (assigns whole, sets, removes, or gives a " +
         "field a constant) outside OnCreate: one that holds a pass's result. A total that grows across updates (nothing " +
         "resets it) is declared [Accumulate]: the pass's result is then combined into T instead of replacing it.",
@@ -40,13 +40,13 @@ public static partial class EasyEcsAnalyzer
     /// Reduce&lt;T&gt; and declares T [Accumulate].
     /// </summary>
     public static readonly DiagnosticDescriptor HandWrittenTotal = new("EECS086", "A singleton accumulated row by row",
-        "Parameter '{0}' of {1} adds to singleton {2} row by row ({3}), so the method runs on one thread and without a vector loop; {4}: each chunk keeps a partial result, and the pass's result is combined into the total {2} holds",
+        "Parameter '{0}' of {1} adds to singleton {2} row by row ({3}), so the method cannot run in parallel; {4}: each chunk keeps a partial result, and the pass's result is combined into the total {2} holds",
         Category, DiagnosticSeverity.Warning, true,
-        "A 'ref' singleton parameter is one value every row writes: the method cannot run in parallel, and its vector loop " +
-        "has no lane to keep it in. A singleton declared [Accumulate] holds a total: a Reduce<T> parameter gives each chunk " +
+        "A 'ref' singleton parameter is one value every row writes: the method cannot run in parallel. " +
+        "A singleton declared [Accumulate] holds a total: a Reduce<T> parameter gives each chunk " +
         "of rows its own partial result, starting at T's Identity, combines them in row order when the pass ends, and " +
         "combines that into T (T's value first). Integer totals are the same, bit for bit; the method may take " +
-        "Parallel = true and the vector loop.",
+        "Parallel = true.",
         helpLinkUri: Help("EECS086"), customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     public static readonly DiagnosticDescriptor HandWrittenLookup = new("EECS087", "Other entities' components read through the World",
@@ -167,13 +167,12 @@ public static partial class EasyEcsAnalyzer
                     }
                     else
                     {
-                        // A total (always a Warning: the hand-written form keeps the pass on one thread and out of a vector loop). The
+                        // A total (always a Warning: the hand-written form keeps the pass on one thread). The
                         // fix takes the parameter as a Reduce<T> and declares T [Accumulate]: when T already reduces, that is the whole
-                        // fix; a plain numeric struct of one source declaration (not a record: its positional members are another
-                        // declaration's job) also becomes partial with [Accumulate, Sum] and the other operations on their fields.
+                        // fix; a plain numeric struct of one source declaration (a record struct included) also becomes partial with [Accumulate, Sum] and the other operations on their fields.
                         // Anything else needs its declaration rewritten by hand, so the message says how and no fix is offered.
-                        bool plain = !pending.Reduces && singleton is { TypeKind: TypeKind.Struct, IsRecord: false, DeclaringSyntaxReferences.Length: 1 }
-                            && singleton.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken) is StructDeclarationSyntax;
+                        bool plain = !pending.Reduces && singleton is { TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.Length: 1 }
+                            && singleton.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken) is StructDeclarationSyntax or RecordDeclarationSyntax;
                         var properties = pending.Reduces || plain ? ImmutableDictionary<string, string?>.Empty.Add("Fix", "Accumulate")
                             .Add("Singleton", singleton.Name).Add("Declare", plain ? "AccumulateSum" : Symbols.Accumulates(singleton) ? "" : "Accumulate")
                             .Add("Ops", pending.Ops)

@@ -144,6 +144,7 @@ public sealed partial class EasyEcsCodeFixes
     /// <summary>
     /// <paramref name="type"/> with <c>[Accumulate]</c> first in its first attribute list (a list of its own when it has none).
     /// For <paramref name="sums"/> (a plain numeric struct) it also gets <c>[Sum]</c> beside it, <c>partial</c>, and on each member
+    /// or positional parameter
     /// of <paramref name="ops"/> ("Name:Op,...") the attribute of its operation: the struct's [Sum] is every other field's.
     /// </summary>
     private static TypeDeclarationSyntax WithAccumulate(TypeDeclarationSyntax type, bool sums = false, string? ops = null)
@@ -155,6 +156,15 @@ public sealed partial class EasyEcsCodeFixes
             foreach (var entry in (ops ?? "").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries))
             {
                 var parts = entry.Split(':');
+                if (type.ParameterList?.Parameters.FirstOrDefault(p => p.Identifier.ValueText == parts[0]) is { } positional)
+                {
+                    // A positional record's member: the attribute goes on its parameter.
+                    var on = SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Attribute(SyntaxFactory.IdentifierName(parts[1]))))
+                        .WithLeadingTrivia(positional.GetLeadingTrivia()).WithTrailingTrivia(SyntaxFactory.Space);
+                    var bare = positional.WithLeadingTrivia(SyntaxFactory.TriviaList());
+                    type = type.ReplaceNode(positional, bare.WithAttributeLists(bare.AttributeLists.Insert(0, on)));
+                    continue;
+                }
                 var member = type.Members.FirstOrDefault(m => m switch
                 {
                     FieldDeclarationSyntax f => f.Declaration.Variables.Any(v => v.Identifier.ValueText == parts[0]),
