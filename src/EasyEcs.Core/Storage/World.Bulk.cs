@@ -164,8 +164,12 @@ public sealed partial class World
 
                 var passes = new RowWords(in rows, table); // the filter's columns read once, not per word
                 for (int w = 0; w < words; w++)
-                    if ((passes.Word(in rows, in table, w) & RowFilter.RowMask(w, count)) is var passing and not 0) flipped |= op.ApplyWord(this, table, w, passing);
-                    else w = passes.NextPassing(in rows, in table, w + 1, words) - 1; // words without a passing row
+                {
+                    ulong passing = passes.Word(in rows, in table, w) & RowFilter.RowMask(w, count);
+                    if (passing != 0) flipped |= op.ApplyWord(this, table, w, passing);
+                    if (passing == 0 || passes.Sparse) w = passes.NextPassing(in rows, in table, w + 1, words) - 1; // words without a passing row
+                }
+
                 continue;
             }
 

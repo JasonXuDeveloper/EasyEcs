@@ -162,7 +162,10 @@ public readonly partial struct QueryFilter
     {
         if (GroupBit != 0 && archetype.GroupOf(GroupBit - 1) != Group) return false;
         if (_all != Vector256<long>.Zero && !Each(_all, archetype, slot, true)) return false;
-        if (_none != Vector256<long>.Zero && !Each(_none, archetype, slot, false)) return false;
+        // Only the excluded components the table has a column for can fail a row: mostly none (no dead entity shares the
+        // table), told by one AND (SingleEntityBenchmark.Run, filtered).
+        var excluded = _none & archetype.ComponentMask.First;
+        if (excluded != Vector256<long>.Zero && !Each(excluded, archetype, slot, false)) return false;
         if (((_tracked | _removals) != Vector256<long>.Zero || _anySets != 0) && !Ticked(archetype, slot, since)) return false;
         if (_any == Vector256<long>.Zero) return true;
         for (int w = 0; w < 4; w++)
@@ -768,6 +771,9 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         return varying == 1 ? counted : -1;
     }
 
+    /// <summary>Whether the filter tests change ticks (Changed, Removed, or a set of either).</summary>
+    public bool Ticked => _plan.Ticked;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Passes(Archetype archetype, int slot) => (Word(archetype, slot >> 6) & (1UL << slot)) != 0;
 
@@ -898,6 +904,30 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         }
 
         return decider;
+    }
+
+    /// <summary>
+    /// The word summaries of the one change-tick column that alone decides which rows pass: the plan tests a single
+    /// <c>Changed</c> column and every row of the table has its required components; null otherwise (cold: per run).
+    /// </summary>
+    internal unsafe WordTicks* WrittenDecider(Archetype archetype)
+    {
+        var plan = _plan;
+        if (plan.Changed.Length != 1 || plan.LeadRemoved || plan.HasAnySets || plan.AnyOf.Length != 0 || plan.Exclude.Length != 0) return null;
+        foreach (short column in plan.Require)
+            if (archetype.BitsAt(column) != null) return null;
+        return archetype.Words[plan.Lead].Data;
+    }
+
+    /// <summary>
+    /// The rows of a word written since the pass's tick, from its summary <paramref name="summary"/> alone; false when
+    /// other rows of the word may be new too, so its ticks must be read (<see cref="Newer"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool Written(in WordTicks summary, out ulong bits)
+    {
+        bits = summary.Write < _since ? 0 : summary.Rows;
+        return summary.Write < _since || summary.Rest < _since;
     }
 
     /// <summary>
@@ -1299,24 +1329,44 @@ internal readonly unsafe struct RowWords
     // through the whole walk, and the members stored a copy of it per word for the fallback's call (lane-kernel.md
     // "Shape 22").
     private readonly ulong* _decider;
-    private readonly ulong _flip; // all ones when the deciding column is excluded
+
+    // With a deciding column: all ones when it is excluded, else 0. Without one: 0 for a plan that tests no tick, 1 for
+    // one that does, or the address of the word summaries that alone decide (RowFilter.WrittenDecider).
+    private readonly ulong _flip;
 
     public RowWords(in RowFilter rows, Archetype archetype)
     {
         _decider = rows.Decider(archetype, out bool excluded);
-        _flip = excluded ? ulong.MaxValue : 0;
+        if (_decider != null) _flip = excluded ? ulong.MaxValue : 0;
+        else if (rows.Ticked) _flip = Math.Max((ulong)rows.WrittenDecider(archetype), 1);
+    }
+
+    /// <summary>
+    /// Whether the walk asks <see cref="NextPassing"/> after a word with some passing rows too: a tick test's written rows are
+    /// usually few and far apart, and the word after them costs its test only to pass none
+    /// (ChangeTrackingBenchmark.Tick). After a whole word it does not ask: rows written in bulk go on.
+    /// </summary>
+    public bool Sparse
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _decider == null && _flip != 0;
     }
 
     /// <summary>Rows <c>64 * word</c> .. <c>64 * word + 63</c> that pass (<see cref="RowFilter.Word"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ulong Word(in RowFilter rows, in Archetype archetype, int word) =>
-        _decider != null ? _decider[word] ^ _flip : rows.Word(archetype, word);
+    public ulong Word(in RowFilter rows, in Archetype archetype, int word)
+    {
+        if (_decider != null) return _decider[word] ^ _flip;
+        if (_flip > 1 && rows.Written(in ((WordTicks*)_flip)[word], out ulong bits)) return bits;
+        return rows.Word(archetype, word);
+    }
 
     /// <summary>
-    /// The first word at or after <paramref name="word"/> that may have a passing row, after a word with none: the
+    /// The first word at or after <paramref name="word"/> that may have a passing row, after a word with none (or few,
+    /// <see cref="Sparse"/>): the
     /// deciding column's next word with one (<see cref="RowFilter.NextPassing"/>), else the next word a tick test lets
-    /// through (<see cref="RowFilter.NextWord"/>, which is <paramref name="word"/> for a plan without one). A walk asks
-    /// only after a word without a passing row, so its words that pass pay no tick skip of their own.
+    /// through (<see cref="RowFilter.NextWord"/>, which is <paramref name="word"/> for a plan without one). A walk does not
+    /// ask after a whole word, so rows written in bulk pay no tick skip of their own.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int NextPassing(in RowFilter rows, in Archetype archetype, int word, int words) =>

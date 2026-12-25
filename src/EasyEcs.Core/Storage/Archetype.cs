@@ -493,6 +493,10 @@ internal sealed class Archetype
         return (uint)bit < (uint)map.Length ? Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit) : -1;
     }
 
+    /// <summary><see cref="ColumnIndex"/> of a component the table is known to have (<see cref="World.HasColumn"/> on <see cref="ByBit"/>, as long as the map).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal int HeldColumn(int bit) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_columnOf), bit);
+
     /// <summary>Bytes per cache line: unmanaged columns start their rows on one (<see cref="Aligned"/>).</summary>
     public const int CacheLine = 64;
 
@@ -711,7 +715,7 @@ internal sealed class Archetype
         // word already at this tick has its block and column at it too, so only its rows change.
         ref var word = ref ((WordTicks*)entry.Words)[slot >> 6];
         if (word.Write == tick) word.Rows |= rows;
-        else NoteWord(TicksColumn<T>(), slot, rows, tick);
+        else RaiseWord(ref word, TicksColumn<T>(), slot, rows, tick);
         return ref ((RowTick*)entry.Rows)[slot];
     }
 
@@ -722,17 +726,27 @@ internal sealed class Archetype
     internal void NoteWord(int column, int slot, ulong rows, ulong tick)
     {
         ref var word = ref Summary(Words, column, slot >> 6);
-        if (word.Write == tick) word.Rows |= rows;
-        else
-        {
-            word.Rest = word.Write; // every row of the word held at most the previous latest tick
-            word.Write = tick;
-            word.Rows = rows;
-            NoteBlock(column, slot >> 12, 1UL << (slot >> 6), tick);
-        }
+        if (word.Write == tick) word.Rows |= rows; // its block and the column are at this tick too
+        else RaiseWord(ref word, column, slot, rows, tick);
+    }
 
+    /// <summary>
+    /// <see cref="NoteWord"/> for a word the caller found at an earlier tick (<paramref name="word"/>, the one of
+    /// <paramref name="slot"/>): its summary, its block's and the column's move to <paramref name="tick"/>.
+    /// </summary>
+    internal void RaiseWord(ref WordTicks word, int column, int slot, ulong rows, ulong tick)
+    {
+        word.Rest = word.Write; // every row of the word held at most the previous latest tick
+        word.Write = tick;
+        word.Rows = rows;
+        NoteBlock(column, slot >> 12, 1UL << (slot >> 6), tick);
         Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(LastWrite), column) = tick;
     }
+
+    /// <summary><see cref="RaiseWord(ref WordTicks, int, int, ulong, ulong)"/> for one row of tracked component <typeparamref name="T"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void RaiseWord<T>(ref WordTicks word, int slot, ulong tick) where T : struct, IComponent =>
+        RaiseWord(ref word, TicksColumn<T>(), slot, 1UL << slot, tick); // shift is mod 64
 
     /// <summary>
     /// Raise the change-tick summaries (word, block, column) of row <paramref name="to"/> of <paramref name="target"/> to

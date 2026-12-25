@@ -218,7 +218,7 @@ public sealed partial class World
         if ((word & had) != 0) return;
         word |= had;
         var table = NearTableOf(meta);
-        int column = table.ColumnIndex(bit);
+        int column = table.HeldColumn(bit);
         table.Regained(column);
         StorageVersion++; // passes re-read presence bits
         if (table.HasDisabled) Undisable(table, column, slot);
@@ -283,7 +283,7 @@ public sealed partial class World
         var map = ByBitOf(meta);
         if (!HasColumn(map, ComponentType<T>.Bit)) return;
         var archetype = OwnTableOf(meta);
-        Taken(ref meta, archetype, Take<T>(map, archetype, meta.Slot));
+        Taken(ref meta, archetype, TakeHeld<T>(map, archetype, meta.Slot));
     }
 
     /// <summary>
@@ -292,12 +292,16 @@ public sealed partial class World
     /// a <c>Remove</c> of several. Inside the structural gate.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal bool Take<T>(Archetype.Lookup[] map, Archetype archetype, int slot) where T : struct, IComponent
+    internal bool Take<T>(Archetype.Lookup[] map, Archetype archetype, int slot) where T : struct, IComponent =>
+        HasColumn(map, ComponentType<T>.Bit) && TakeHeld<T>(map, archetype, slot);
+
+    /// <summary><see cref="Take{T}"/> from a table known to have the column.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TakeHeld<T>(Archetype.Lookup[] map, Archetype archetype, int slot) where T : struct, IComponent
     {
         ushort bit = ComponentType<T>.Bit;
-        if (!HasColumn(map, bit)) return false;
         ref var entry = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(map), bit);
-        int column = archetype.ColumnIndex(bit);
+        int column = archetype.HeldColumn(bit);
         if (!archetype.Lose(ref entry, column, slot)) return archetype.HasDisabled && DropDisabled(archetype, column, slot);
         // Gone with T known: a tracked component's tick column is in every table that has it (WithCompanions),
         // and the removal's tick is the world's, so it is stamped like a write (and noted as a removal).
