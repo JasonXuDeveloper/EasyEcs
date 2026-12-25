@@ -192,12 +192,18 @@ jobs:
         run: tools/native/mimalloc.sh
       - name: Publish the battle server with Native AOT (tracked components, saves; warnings are errors)
         run: dotnet publish tests/EasyEcs.Aot -c Release -r linux-x64 -o artifacts/aot
-      - name: Run the native executable, on mimalloc (published beside it) and on the pinned heap without it
+      - name: Run the native executable, mimalloc linked into it (no library beside it is loaded)
         run: |
-          LD_DEBUG=libs artifacts/aot/EasyEcs.Aot 2> artifacts/aot-libs.txt
-          grep -q "calling init: .*/libmimalloc.so" artifacts/aot-libs.txt
-          mv artifacts/aot/libmimalloc.so artifacts/libmimalloc.so
+          nm artifacts/aot/EasyEcs.Aot.dbg | grep -q " mi_malloc_aligned$"
+          rm artifacts/aot/libmimalloc.so
           artifacts/aot/EasyEcs.Aot
+      - name: Run it with mimalloc as a shared library (EasyEcsStaticMimalloc=false), and on the pinned heap without the library
+        run: |
+          dotnet publish tests/EasyEcs.Aot -c Release -r linux-x64 -o artifacts/aot-shared -p:EasyEcsStaticMimalloc=false
+          LD_DEBUG=libs artifacts/aot-shared/EasyEcs.Aot 2> artifacts/aot-libs.txt
+          grep -q "calling init: .*/libmimalloc.so" artifacts/aot-libs.txt
+          rm artifacts/aot-shared/libmimalloc.so
+          artifacts/aot-shared/EasyEcs.Aot
       - name: Publish a world as a C shared library and its bindings (EasyEcs.Native's ABI, Native AOT, warnings are errors)
         run: dotnet publish tests/EasyEcs.Native.Aot -c Release -r linux-x64 -o artifacts/native-abi
       - name: The library exports the ABI's twelve fixed functions and its types' twenty, nothing else of easyecs_
