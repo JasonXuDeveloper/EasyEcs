@@ -451,9 +451,10 @@ public class DisableComparison
     }
 
     /// <summary>
-    /// Runs a few operations of <paramref name="operation"/> and checks each sum against the awake flags. Arch 2.1.0
-    /// visits a stale row in some rounds (the right number of rows, one of them with another unit's value, while
-    /// <c>Get</c> returns the right one), so its check counts the rows it visits (<paramref name="rowsOnly"/>).
+    /// Runs a few operations of <paramref name="operation"/> and checks each sum against the awake flags. Arch (2.1.0
+    /// and 3.2.0 alike) visits a stale row in some rounds (the right number of rows, one of them with another unit's
+    /// value, while <c>Get</c> returns the right one), so its check counts the rows it visits
+    /// (<paramref name="rowsOnly"/>).
     /// </summary>
     private void Check(Func<long> operation, bool rowsOnly = false)
     {
@@ -523,8 +524,10 @@ public struct DFallen;
 /// pass over the fallen revives them (removes it).
 /// <list type="bullet">
 /// <item>EasyEcs: the passes change structure directly (<c>unit.Set</c> / <c>Remove</c> inside <c>[ForEach]</c>).</item>
-/// <item>Friflo, Arch, DefaultEcs: their command buffers (<c>CommandBuffer</c>, <c>CommandBuffer</c>,
-/// <c>EntityCommandRecorder</c>), played back after each pass.</item>
+/// <item>Friflo, DefaultEcs: their command buffers (<c>CommandBuffer</c>, <c>EntityCommandRecorder</c>), played back
+/// after each pass.</item>
+/// <item>Arch: both of its documented forms: structural queries (<c>InlineStructuralEntityQuery</c>, changes apply at
+/// once) and a <c>CommandBuffer</c> played back after each pass (not thread safe: the passes run on one thread).</item>
 /// </list>
 /// </summary>
 [MemoryDiagnoser]
@@ -544,6 +547,7 @@ public class StructuralChangeComparison
     private A.World _arch;
     private Arch.Buffer.CommandBuffer _aBuffer;
     private A.Entity[] _aUnits;
+    private A.Query _aLiving, _aFallen;
     private D.World _default;
     private D.Command.EntityCommandRecorder _recorder;
     private D.Entity[] _dUnits;
@@ -589,20 +593,25 @@ public class StructuralChangeComparison
         });
     }
 
-    [GlobalSetup(Target = nameof(Arch_CommandBuffer))]
+    [GlobalSetup(Targets = [nameof(Arch_CommandBuffer), nameof(Arch_StructuralQuery)])]
     public void SetupArch()
     {
         _arch = A.World.Create();
-        _aBuffer = new Arch.Buffer.CommandBuffer();
+        _aBuffer = new Arch.Buffer.CommandBuffer(threadSafe: false);
         _aUnits = new A.Entity[Units];
         for (int i = 0; i < Units; i++) _aUnits[i] = _arch.Create(new ALife { Value = 100 }, new ADeaths());
-        Check(Arch_CommandBuffer, () =>
+        _aLiving = _arch.Query(in ArchLiving);
+        _aFallen = _arch.Query(in ArchFallen);
+        Func<long> deaths = () =>
         {
-            long deaths = 0;
+            long total = 0;
             foreach (var u in _aUnits)
-                deaths += _arch.Get<ADeaths>(u).Count + (_arch.Get<ALife>(u).Value == 100 && !_arch.Has<AFallen>(u) ? 0 : 1_000_000);
-            return deaths;
-        });
+                total += _arch.Get<ADeaths>(u).Count + (_arch.Get<ALife>(u).Value == 100 && !_arch.Has<AFallen>(u) ? 0 : 1_000_000);
+            return total;
+        };
+        Check(Arch_CommandBuffer, deaths);
+        for (int i = 0; i < Units; i++) _arch.Get<ADeaths>(_aUnits[i]).Count = 0;
+        Check(Arch_StructuralQuery, deaths);
     }
 
     [GlobalSetup(Target = nameof(DefaultEcs_CommandRecorder))]
@@ -688,11 +697,22 @@ public class StructuralChangeComparison
     {
         for (int i = 0; i < Killed; i++) _arch.Get<ALife>(_aUnits[Next()]).Value = 0;
         var kill = new ArchKill { Buffer = _aBuffer };
-        _arch.InlineEntityQuery<ArchKill, ALife, ADeaths>(in ArchLiving, ref kill);
+        _arch.InlineEntityQuery<ArchKill, ALife, ADeaths>(_aLiving, ref kill);
         _aBuffer.Playback(_arch);
         var revive = new ArchRevive { Buffer = _aBuffer };
-        _arch.InlineEntityQuery<ArchRevive, ALife>(in ArchFallen, ref revive);
+        _arch.InlineEntityQuery<ArchRevive, ALife>(_aFallen, ref revive);
         _aBuffer.Playback(_arch);
+        _killed += Killed;
+    }
+
+    [Benchmark]
+    public void Arch_StructuralQuery()
+    {
+        for (int i = 0; i < Killed; i++) _arch.Get<ALife>(_aUnits[Next()]).Value = 0;
+        var kill = new ArchKillNow { World = _arch };
+        _arch.InlineStructuralEntityQuery<ArchKillNow, ALife, ADeaths>(_aLiving, ref kill);
+        var revive = new ArchReviveNow { World = _arch };
+        _arch.InlineStructuralEntityQuery<ArchReviveNow, ALife>(_aFallen, ref revive);
         _killed += Killed;
     }
 
@@ -740,6 +760,29 @@ public class StructuralChangeComparison
         {
             life.Value = 100;
             Buffer.Remove<AFallen>(entity);
+        }
+    }
+
+    private struct ArchKillNow : A.IForEachWithEntity<ALife, ADeaths>
+    {
+        public A.World World;
+
+        public void Update(A.Entity entity, ref ALife life, ref ADeaths deaths)
+        {
+            if (life.Value > 0) return;
+            deaths.Count++;
+            World.Add<AFallen>(entity); // last: the refs are not valid after the move
+        }
+    }
+
+    private struct ArchReviveNow : A.IForEachWithEntity<ALife>
+    {
+        public A.World World;
+
+        public void Update(A.Entity entity, ref ALife life)
+        {
+            life.Value = 100;
+            World.Remove<AFallen>(entity);
         }
     }
 

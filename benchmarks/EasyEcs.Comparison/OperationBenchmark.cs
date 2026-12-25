@@ -366,18 +366,24 @@ public class OperationBenchmark
         }
     }
 
-    /// <summary>Per entity, the handle passed to a callback (EasyEcs_Entity's style).</summary>
+    /// <summary>Per entity, its handle: chunk spans, the handle built with <c>EntityAt</c> (the chunk path Friflo's
+    /// docs give for speed; <c>ForEachEntity</c> calls a delegate per entity).</summary>
     [Benchmark]
     public void Friflo_Entity()
     {
-        _alive.ForEachEntity(static (ref F.Health h, Friflo.Engine.ECS.Entity entity) =>
+        long sum = 0;
+        foreach (var (healths, entities) in _alive.Chunks)
         {
-            if (h.Value <= 0) EntitySum += entity.Id; // never true
-        });
-        _sink += EntitySum;
-    }
+            var h = healths.Span;
+            for (int i = 0; i < h.Length; i++)
+            {
+                var entity = entities.EntityAt(i);
+                if (h[i].Value <= 0) sum += entity.Id; // never true
+            }
+        }
 
-    private static long EntitySum;
+        _sink += sum;
+    }
 
     /// <summary>Per chunk, the ids read only where needed (EasyEcs_EntityBatch's style).</summary>
     [Benchmark]
