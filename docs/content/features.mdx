@@ -824,7 +824,7 @@ parallel.
 A grid cut into tiles, one entity per tile with its cells in a `DynamicBuffer<TCell>`; `[Tile]` on the tile's key
 declares the grid. A method with a `Cell<TCell, TTile>` parameter computes one cell from its neighbors and the generator
 writes the loop; a `Tile<TCell, TTile>` parameter gives the whole tile with its neighbors' edges (the halo of a stencil,
-MPI's ghost cells) to walk yourself. Tall tiles have layers (`ITileLayers` bounds a pass to some), a `Ground<TTile>` is
+MPI's ghost cells) to walk yourself: `ExchangeHalo`, then rows, and `Columns` along a row. Tall tiles have layers (`ITileLayers` bounds a pass to some), a `Ground<TTile>` is
 the flat field under them, and quiet tiles sleep and wake when an edge beside them changes.
 
 - **Use it for:** heat, fluids, cellular automata, fields of influence, voxel lighting: a cell's next value from the
@@ -840,7 +840,8 @@ the flat field under them, and quiet tiles sleep and wake when an edge beside th
 
 A grid method may write the grid it reads: a cell method whose `out` is its own cell type (heat, water, the Game of
 Life) is a step, computed from the old values, and `[GaussSeidel]` on a `ref Tile` method writes the cells in place and
-sweeps each tile until nothing changes (distances, scent), tiles colored so that neighbors never run at once.
+sweeps each tile until nothing changes (distances, scent), tiles colored so that neighbors never run at once. In a sweep,
+`tile.Sweep` is its number and `tile.ColdStart` settles the tile from a fresh value.
 
 - **Use it for:** a field that changes over time (a step), or one of which only the settled result matters
   (`[GaussSeidel]`: information crosses the grid in one update instead of one cell per update).
