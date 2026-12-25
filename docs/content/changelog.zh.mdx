@@ -175,6 +175,9 @@ icon: RotateCcwClock
 - 产出最多四个数的记录（`new Hit(aim.Target, attack.Power)`）的 `[ForEach]` 方法以向量循环运行。见[决策](/zh/docs/decisions#d182-record-lanes)。
 - 在同一个条件下做多处结构变更的 `[ForEach]` 方法以向量循环运行。只读数据、在多个条件下变更或按行取值的方法，写 `SimdMode.Require` 也可以。
   见[决策](/zh/docs/decisions#d183-several-changes)。
+- 销毁自己的实体、同时计数（`ref Reduce<T>`）或产出记录的 `[ForEach]` 方法以向量循环运行。见
+  [决策](/zh/docs/decisions#d184-destroys-that-count)。
+- 修复：销毁自己的行的向量循环，在有其他实体链接到这些行时，按方法的顺序释放 id；遍历清理组件、或查询点名链接组件时，结果和方法一致。
 - 循环遍历的 span 用 `var` 声明、类型又来自生成的成员时，EECS055 会报告：写出类型之前，生成器不会为它写向量循环。见
   [EECS055](/zh/docs/guide/help/analyzer#eecs055)。
 
