@@ -470,9 +470,8 @@ The owner chose the self-tuning form first, no new API (ledger L53, 2026-12-21).
 **Outcome (shape 34, 2026-12-22):** the self-tuning form recovers the gain with Turn level, so the hint is not needed for
 the lane kernel: ChangeTracking's sparse writes 19-35 % faster at the default widths, with AVX2 and at 256 bits, level
 under SSE4.1. The emitted loops' `Code.Skip` did make the same trade (up to 3 times slower on rows that pass at random)
-and was changed too. What a hint could still buy is one measured row: a method writing one lane under a condition 1 % of
-10,000 rows pass is about 6 % slower than before at the default widths and 12 % at 256 bits (Guard, lane-kernel.md "Shape
-34", "The row that lost").
+and was changed too. The one row a hint could still have bought (Guard, one lane written, 10,000 rows of which 1 % pass) is no
+longer slower: 0.95 of the time before at the default widths, 0.98 at 256 bits (2026-12-25, lane-kernel.md "Shape 34").
 
 What would change the verdict: a real pass shaped like that row mattering more than rows that pass at random; then a hint,
 or a test every vector for one written lane again.

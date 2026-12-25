@@ -85,21 +85,8 @@ Run each once its lane has merged (the backlog marks them "owner, after code"):
   reads `/proc`: skipped on macOS); anything slower -> the osx-arm64 RID keeps the pinned heap. Plus a Godot export of
   `samples/Godot` to iOS and Android: it starts and its columns come from mimalloc (the log line the fallback writes is
   absent).
-  C19 merged with four families slower on the x86 VM, whose causes need hardware counters it lacks (ledger L45):
-  Voxel HundredTicks 50 (a Dynamic PGO outcome: compare with `DOTNET_TieredPGO=0`), the Access family (HasInLoop,
-  MaybeParameterRow, WithFilterQuery, EntityReadPerRow, SetTogether), SingleEntityBenchmark.Run with a filter, and
-  ChangeTracking Tick / NearestZombie RingsSortPerTick 50. On a machine with counters (Linux `perf stat -e
-  cache-misses,dTLB-load-misses,cycles,instructions`, or Instruments' CPU Counters on the M4) run those classes on
-  117897c4 and on master, and compare misses per row; the backlog's C19 entry names the evidence so far.
 - Optional (microarch M3 candidate 9): if a wide fused walk ever drops on the M4 in the bench sync, run
   `bench --filter '*FusionBenchmark*'` with 8M rows to see the prefetcher's streams.
-
-- **Lane shape 4's Countdown (owner, L47), on an x86 machine with AVX-512 and hardware counters, not the M4.**
-  TimerWheel's Countdown rerun alone was slower than the emitted loop in all six rounds (+5.6..+15.3 %) although its
-  walk's loop is shorter (`docs/plans/designs/lane-kernel.md` "Shape 4"). Run
-  `perf stat -e cycles,instructions,ld_blocks_partial.address_alias,l2_rqsts.miss` over
-  `bench --filter '*TimerWheelBenchmark.Countdown*'` on e7ce5f2d (base) and on the work branch: more address aliases
-  on the branch confirms 4K aliasing, and the fix is then an offset between the walk's load and store columns.
 
 ## 6. Not on the M4
 
