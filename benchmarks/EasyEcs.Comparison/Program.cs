@@ -111,6 +111,7 @@ public static class Program
             ("Neighbors Friflo", neighbors.SetupFriflo, neighbors.Cleanup),
             ("Neighbors Arch", neighbors.SetupArch, neighbors.Cleanup),
             ("Neighbors DefaultEcs", neighbors.SetupDefaultEcs, neighbors.Cleanup),
+            ("Operations (every library)", new EcsComparison.Operations.OperationBenchmark().CheckAll, static () => { }),
             ("ColdCreate (every library)", cold.CheckAll, static () => { }), // each case cleans up after itself
         ];
         bool ok = true;

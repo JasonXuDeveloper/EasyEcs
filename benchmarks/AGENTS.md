@@ -398,6 +398,8 @@ benchmarks/EasyEcs.Comparison/         BenchmarkDotNet against Arch, Friflo.Engi
   DefaultEcsSimulation.cs              its port to DefaultEcs
   FrifloSimulation.cs                  its port to Friflo.Engine.ECS
   OperationBenchmark.cs                per operation
+  OperationBenchmark.Peers.cs          per operation: Arch and DefaultEcs
+  OperationBenchmark.Check.cs          per operation: every library leaves the same world (--check)
   FeatureBenchmark.cs                  change tracking, removal detection, indexes
   QueryComparisons.cs                  value queries, conditional arithmetic with a total, neighbors (the other libraries
                                        over one shared grid, NeighborGrid), parallel queries, saves
