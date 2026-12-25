@@ -672,7 +672,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
         var changed = plan.Changed;
         // A table not written since the pass's tick has no changed row.
         for (int i = 0; i < changed.Length; i++)
-            if (archetype.LastWrite[changed[i]] < _since) return None;
+            if (archetype.LastWrite(changed[i]) < _since) return None;
         bool test = plan.Ticked;
         var exclude = plan.Exclude;
         for (int i = 0; i < exclude.Length; i++)
@@ -719,7 +719,7 @@ internal readonly struct RowFilter(RowPlan plan, ulong since)
     private bool AnyNewer(Archetype archetype, short[] pairs)
     {
         for (int i = 1; i < pairs.Length; i += 2)
-            if (archetype.LastWrite[pairs[i]] >= _since) return true;
+            if (archetype.LastWrite(pairs[i]) >= _since) return true;
         return false;
     }
 

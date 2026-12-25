@@ -355,7 +355,7 @@ Storage/Archetype.cs         a table: mask, EntitySlot rows (version + id), one 
                              FillHoles, Permute (a re-sort: every column, presence bit, change tick and slot,
                              gathered into a spare and swapped in: ColumnSpares, one per array type and length, which also
                              holds the sort's scratch: keys, rows, words, never ArrayPool.Shared);
-                             change-tick summaries (LastWrite per column, WordTicks per 64 rows, BlockTicks
+                             change-tick summaries (ColumnTicks before word 0 of each column's, WordTicks per 64 rows, BlockTicks
                              per 4,096 rows for writes and for removals), Stamp/StampRows/StampWord/SetTick,
                              MarkPresent/MarkAbsent, CloneRow; Resize (growth and Trim, which shrinks a table to a
                              power of two); TableCopy: the copy of a table's rows a snapshot or load holds, naming its
