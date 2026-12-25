@@ -51,7 +51,8 @@ Read `docs/WRITING.md` (page anatomy, tone, numbers) and `docs/AGENTS.md` first.
    - **related**: two to four Cards.
 4. **Behavior matches the code**: after a fix, pages that describe the old behavior (pitfalls, troubleshooting,
    analyzer messages) are rewritten. Verify a claim with a throwaway test when unsure.
-5. **Numbers**: no typed benchmark numbers outside `decisions.mdx` (the site reads `bench.json`).
+5. **Numbers**: no typed benchmark numbers outside `decisions.mdx` (the site reads `bench.json`; the README's are
+   generated between its `<!-- bench:NAME -->` comments, `bun run sync:readme` in `docs/`).
 6. **Changelog**: user-facing items only, no numbers.
 7. **zh**: says the same as en; glossary in `tools/docs/ApiDocs/zh/README.md` (stamp = 打 tick, filter = 过滤条件,
    tracking = 追踪, parent = 父实体, World stays World); `bun run check` runs `lint:terms`.
