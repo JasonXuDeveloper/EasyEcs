@@ -39,8 +39,7 @@ public partial class FlagLanesBenchmark
         for (int i = 0; i < Rows; i++)
         {
             var e = _world.CreateEntity(new Mood((Moods)(i % 3)), new Fear((byte)(i * 7)), new Nerve((byte)(i * 13)), new Alert(i % 2 == 0), new Glow((byte)i),
-                new Ease((Moods)(i % 3)), new Seen(i % 3 == 0));
-            e.Set(new Lamp(i % 3 == 0));
+                new Ease((Moods)(i % 3)), new Seen(i % 3 == 0), new Lamp(i % 3 == 0));
             e.Set(new Lean((sbyte)(i * 5)), new Drift((short)(i * 331)), new Beat(i % 5 == 0), new Pulse((byte)(i * 3)));
         }
         _holes = new World();
