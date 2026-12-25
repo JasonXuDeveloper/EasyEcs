@@ -211,7 +211,8 @@ public struct DAgent { public float X, Y, Vx, Vy; }
 /// <item>EasyEcs: <c>[ForEach(Parallel = true)]</c> (a runner: chunks of rows on the thread pool).</item>
 /// <item>Friflo: a <c>QueryJob</c> with a <c>ParallelJobRunner</c>.</item>
 /// <item>Arch: <c>InlineParallelQuery</c> on its job scheduler.</item>
-/// <item>DefaultEcs: an <c>AEntitySetSystem</c> with a <c>DefaultParallelRunner</c>.</item>
+/// <item>DefaultEcs: an <c>AComponentSystem</c> (the component pool's span) with a
+/// <c>DefaultParallelRunner</c>.</item>
 /// </list>
 /// </summary>
 [MemoryDiagnoser]
@@ -257,10 +258,7 @@ public class ParallelQueryComparison
     [GlobalSetup(Target = nameof(Arch_InlineParallelQuery))]
     public void SetupArch()
     {
-        _scheduler = new Schedulers.JobScheduler(new Schedulers.JobScheduler.Config
-        {
-            ThreadPrefixName = "Arch", ThreadCount = 0, MaxExpectedConcurrentJobs = 64, StrictAllocationMode = false,
-        });
+        _scheduler = new Schedulers.JobScheduler(); // one worker per core, as Arch's docs set it up
         A.World.SharedJobScheduler = _scheduler;
         _arch = A.World.Create();
         var agents = new A.Entity[Agents];
@@ -289,6 +287,7 @@ public class ParallelQueryComparison
     {
         _world?.Dispose();
         if (_arch != null) A.World.Destroy(_arch);
+        if (_scheduler != null) A.World.SharedJobScheduler = null;
         _scheduler?.Dispose();
         _dSteer?.Dispose();
         _runner?.Dispose();
@@ -318,15 +317,11 @@ public class ParallelQueryComparison
     }
 
     private sealed class DefaultSteer(D.World world, D.Threading.IParallelRunner runner)
-        : D.System.AEntitySetSystem<int>(world.GetEntities().With<DAgent>().AsSet(), runner, 1_024)
+        : D.System.AComponentSystem<int, DAgent>(world, runner, 1_024)
     {
-        protected override void Update(int state, ReadOnlySpan<D.Entity> entities)
+        protected override void Update(int state, Span<DAgent> agents)
         {
-            foreach (ref readonly var e in entities)
-            {
-                ref var a = ref e.Get<DAgent>();
-                Waypoints.Steer(ref a.X, ref a.Y, ref a.Vx, ref a.Vy);
-            }
+            foreach (ref var a in agents) Waypoints.Steer(ref a.X, ref a.Y, ref a.Vx, ref a.Vy);
         }
     }
 
@@ -358,7 +353,7 @@ public record struct DStock(int Gold, int Wood);
 /// Formats differ, so the table labels them:
 /// <list type="bullet">
 /// <item>EasyEcs: <c>Save</c> / <c>Load</c>, binary (Nino; unmanaged rows copied with a field hash).</item>
-/// <item>Friflo: <c>EntitySerializer</c>, JSON (<c>WriteStore</c> / <c>ReadIntoStore</c>).</item>
+/// <item>Friflo: <c>EntitySerializer</c>, JSON (<c>WriteStore</c> / <c>ReadIntoStore</c>, into a kept store).</item>
 /// <item>DefaultEcs: <c>BinarySerializer</c>, binary (<c>Serialize</c> / <c>Deserialize</c>, a new world each time;
 /// the previous one is disposed).</item>
 /// </list>
@@ -371,7 +366,7 @@ public class SaveComparison
 
     private EasyEcs.World _world, _loaded;
     private readonly NinoArrayBufferWriter _bytes = new();
-    private F.EntityStore _store;
+    private F.EntityStore _store, _fLoaded;
     private F.Serialize.EntitySerializer _serializer;
     private D.World _default, _dLoaded;
     private D.Serialization.BinarySerializer _binary;
@@ -396,13 +391,13 @@ public class SaveComparison
     public void SetupFriflo()
     {
         _store = new F.EntityStore();
+        _fLoaded = new F.EntityStore();
         _serializer = new F.Serialize.EntitySerializer();
         for (int i = 0; i < Units; i++) _store.CreateEntity(new FSpot { X = i, Y = -i }, new FStock { Gold = i % 100, Wood = i % 7 });
-        F.EntityStore loaded = null;
-        Check(() => loaded = Friflo_Json(), () =>
+        Check(() => Friflo_Json(), () =>
         {
             long sum = 0;
-            foreach (var (spots, stocks, _) in loaded.Query<FSpot, FStock>().Chunks)
+            foreach (var (spots, stocks, _) in _fLoaded.Query<FSpot, FStock>().Chunks)
                 for (int i = 0; i < spots.Length; i++) sum += (long)spots.Span[i].X + stocks.Span[i].Gold + stocks.Span[i].Wood;
             return sum;
         });
@@ -435,7 +430,7 @@ public class SaveComparison
         _loaded?.Dispose();
         _default?.Dispose();
         _dLoaded?.Dispose();
-        (_world, _loaded, _store, _default, _dLoaded) = (null, null, null, null, null);
+        (_world, _loaded, _store, _fLoaded, _default, _dLoaded) = (null, null, null, null, null, null);
     }
 
     [Benchmark(Baseline = true)]
@@ -453,9 +448,8 @@ public class SaveComparison
         _stream.SetLength(0);
         _serializer.WriteStore(_store, _stream);
         _stream.Position = 0;
-        var loaded = new F.EntityStore();
-        _serializer.ReadIntoStore(loaded, _stream);
-        return loaded;
+        _serializer.ReadIntoStore(_fLoaded, _stream); // a store kept between loads, as EasyEcs' world is
+        return _fLoaded;
     }
 
     [Benchmark]

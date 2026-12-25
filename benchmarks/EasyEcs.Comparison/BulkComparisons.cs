@@ -154,8 +154,7 @@ public class BulkChangeComparison
 /// <item>EasyEcs: <c>CreateEntities(count, values)</c> (one table, rows placed at once) and
 /// <c>DestroyEntities&lt;Fuse&gt;()</c>.</item>
 /// <item>Friflo: <c>CreateEntity(values)</c> per shot (no bulk create with values), then <c>DeleteEntity</c> per shot.</item>
-/// <item>Arch: <c>Reserve</c> and <c>Create(values)</c> per shot (its <c>Create(span, signature, count)</c> made one
-/// entity in 2.1.0), then <c>world.Destroy(query)</c>.</item>
+/// <item>Arch: <c>Create(count, values)</c> (bulk), then <c>world.Destroy(query)</c>.</item>
 /// <item>DefaultEcs: <c>CreateEntity</c> and <c>Set</c> per shot, then <c>Dispose</c> per shot.</item>
 /// </list>
 /// </summary>
@@ -169,12 +168,10 @@ public class BulkSpawnComparison
     private readonly F.Entity[] _fShots = new F.Entity[Shots];
     private F.ArchetypeQuery _fAll;
     private A.World _arch;
-    private readonly A.Entity[] _aShots = new A.Entity[Shots];
     private D.World _default;
     private readonly D.Entity[] _dShots = new D.Entity[Shots];
     private int _tick;
 
-    private static readonly A.Signature ArchShot = new(typeof(AShot), typeof(AFuse));
     private static readonly A.QueryDescription ArchShots = new A.QueryDescription().WithAll<AShot, AFuse>();
 
     [GlobalSetup(Target = nameof(EasyEcs_CreateAndDestroyAll))]
@@ -238,8 +235,7 @@ public class BulkSpawnComparison
     [Benchmark]
     public int Arch_CreateAndDestroyByQuery()
     {
-        _arch.EnsureCapacity(in ArchShot, Shots);
-        for (int i = 0; i < Shots; i++) _aShots[i] = _arch.Create(new AShot { X = _tick, Y = _tick + 1 }, new AFuse { Ticks = 20 });
+        _arch.Create(Shots, new AShot { X = _tick, Y = _tick + 1 }, new AFuse { Ticks = 20 });
         _tick++;
         _arch.Destroy(in ArchShots);
         return Shots;
@@ -296,9 +292,9 @@ public record struct DCold3(int Value);
 /// <item>EasyEcs: <c>CreateEntity(values)</c> per entity, after <c>EnsureCapacity&lt;T1..Tn&gt;(count)</c> when reserved;
 /// bulk: <c>CreateEntities(count, values)</c>.</item>
 /// <item>Friflo: <c>archetype.CreateEntity()</c> per entity (default values, as the external suite writes it), after
-/// <c>store.Reserve</c> and <c>archetype.Reserve</c> when reserved; no bulk create.</item>
-/// <item>Arch: <c>Create(values)</c> per entity, after <c>EnsureCapacity(signature, count)</c> when reserved (its bulk
-/// <c>Create(span, signature, count)</c> made one entity in 2.1.0).</item>
+/// <c>store.EnsureCapacity</c> and <c>archetype.EnsureCapacity</c> when reserved; no bulk create with values.</item>
+/// <item>Arch: <c>Create(values)</c> per entity, after <c>EnsureCapacity(signature, count)</c> when reserved; bulk:
+/// <c>Create(count, values)</c>.</item>
 /// <item>DefaultEcs: <c>CreateEntity</c> and <c>Set</c> per component; it has no pre-sizing (its world's capacity is a
 /// maximum) and no bulk create.</item>
 /// </list>
@@ -331,7 +327,7 @@ public class ColdCreateComparison
     [IterationSetup(Targets = [nameof(Friflo_PerEntity), nameof(Friflo_PerEntity_Reserved)])]
     public void SetupFriflo() => _store = new F.EntityStore(F.PidType.UsePidAsId);
 
-    [IterationSetup(Targets = [nameof(Arch_PerEntity), nameof(Arch_PerEntity_Reserved)])]
+    [IterationSetup(Targets = [nameof(Arch_PerEntity), nameof(Arch_PerEntity_Reserved), nameof(Arch_Bulk)])]
     public void SetupArch() => _arch = A.World.Create();
 
     [IterationSetup(Target = nameof(DefaultEcs_PerEntity))]
@@ -355,7 +351,8 @@ public class ColdCreateComparison
         [
             (SetupEasyEcs, EasyEcs_PerEntity), (SetupEasyEcs, EasyEcs_PerEntity_Reserved), (SetupEasyEcs, EasyEcs_Bulk),
             (SetupFriflo, Friflo_PerEntity), (SetupFriflo, Friflo_PerEntity_Reserved),
-            (SetupArch, Arch_PerEntity), (SetupArch, Arch_PerEntity_Reserved), (SetupDefaultEcs, DefaultEcs_PerEntity),
+            (SetupArch, Arch_PerEntity), (SetupArch, Arch_PerEntity_Reserved), (SetupArch, Arch_Bulk),
+            (SetupDefaultEcs, DefaultEcs_PerEntity),
         ];
         for (int components = 1; components <= 3; components++)
         {
@@ -412,6 +409,17 @@ public class ColdCreateComparison
             case 1: _world.CreateEntities(Count, new Cold1(1)); break;
             case 2: _world.CreateEntities(Count, new Cold1(1), new Cold2(2)); break;
             default: _world.CreateEntities(Count, new Cold1(1), new Cold2(2), new Cold3(3)); break;
+        }
+    }
+
+    [Benchmark, BenchmarkCategory(Bulk)]
+    public void Arch_Bulk()
+    {
+        switch (Components)
+        {
+            case 1: _arch.Create(Count, new ACold1 { Value = 1 }); break;
+            case 2: _arch.Create(Count, new ACold1 { Value = 1 }, new ACold2 { Value = 2 }); break;
+            default: _arch.Create(Count, new ACold1 { Value = 1 }, new ACold2 { Value = 2 }, new ACold3 { Value = 3 }); break;
         }
     }
 
