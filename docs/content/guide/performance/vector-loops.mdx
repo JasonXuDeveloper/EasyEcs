@@ -282,11 +282,12 @@ public ref struct MeasureSpeed
 
 ### Float results: `FloatMode` [#float-mode]
 
-| Value | `Sin`, `Cos`, `Exp`, `Log`, `Log2`, `Hypot` | A float sum (`Reduce<T>`, a singleton total, a loop over a buffer) |
+| Value | `Sin`, `Cos`, `Tan`, `Exp`, `Log`, `Log2`, `Log10`, `Hypot`, and of floats `Sinh`, `Cosh`, `Tanh`, `Pow` | A float sum (`Reduce<T>`, a singleton total, a loop over a buffer) |
 | --- | --- | --- |
 | `Exact` (default) | Bit for bit: called once per lane if the body does enough besides them, else the method stays scalar | The method stays scalar |
-| `Fast` | .NET's vector approximations, 1 to 2 ulp from the scalar functions | Each lane adds its own share, so the rounding differs |
+| `Fast` | .NET's vector approximations, within about 2 ulp of the scalar functions (`Tan` within 4) | Each lane adds its own share, so the rounding differs |
 
+Under `Fast` a float division by a constant also becomes a multiplication by its reciprocal.
 `Fast` results can differ from the method's and from another machine's, as Burst's `FloatMode.Fast`. Integer sums, and
 `Min` / `Max` of any lane type, are exact either way.
 

@@ -2699,6 +2699,8 @@ ARM64 机器上的切法可能不同，但绝不随线程数或运行次数变�
 - **只在 `FloatMode.Fast` 下**（误差 2 ulp 以内，`Tan` 在 4 ulp 或 1e-7 以内）：`Pow` 的指数为 2、3、4、-1、-2、0.5 时改成乘积、倒数和平方根；
   除以其他常量改成乘以倒数；float 的 `Log10`、`Tan`、`Sinh`、`Cosh`、`Tanh` 用 .NET 向量版的 `Log`、`Sin`、`Cos`、`Exp` 在双精度下计算
   （`LaneMath`）。不开 Fast 时，这些都会报告原因并给出修复：“set FloatMode = FloatMode.Fast”。
+- **`LaneMath` 也有 128 位形式**，所以做除法或调用这些函数的 16 字节格子行仍保留 128 位循环。有 AVX 时，四个通道扩成一个
+  `Vector256` 的 double；没有 AVX（ARM64）时走 64 位整数，ARM64 原生支持这种转换。
 - **其他指数的 float `Pow`** 在 `FloatMode.Fast` 下按双精度的 `Exp(y * Log(x))` 计算，误差 2 ulp 以内；`x <= 0`、参数为无穷或 NaN
   的通道交给方法。
 - **没有向量版本的数学函数**（`Asin`、`Acos`、`Atan`、`Atan2`、`Cbrt`、double 的双曲函数、指数为变量的 `Pow`，以及不开

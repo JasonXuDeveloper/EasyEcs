@@ -250,11 +250,12 @@ public ref struct MeasureSpeed
 
 ### 浮点结果：`FloatMode` [#float-mode]
 
-| 值 | `Sin`、`Cos`、`Exp`、`Log`、`Log2`、`Hypot` | 浮点求和（`Reduce<T>`、单例总和、遍历缓冲的循环） |
+| 值 | `Sin`、`Cos`、`Tan`、`Exp`、`Log`、`Log2`、`Log10`、`Hypot`，以及 float 的 `Sinh`、`Cosh`、`Tanh`、`Pow` | 浮点求和（`Reduce<T>`、单例总和、遍历缓冲的循环） |
 | --- | --- | --- |
 | `Exact`（默认） | 逐位一致：方法体其余部分足够重时逐通道调用，否则方法保持标量 | 方法保持标量 |
-| `Fast` | 用 .NET 的向量近似，与标量函数相差 1 到 2 ulp | 每条通道各加各的，舍入不同 |
+| `Fast` | 用 .NET 的向量近似，与标量函数相差约 2 ulp 以内（`Tan` 在 4 以内） | 每条通道各加各的，舍入不同 |
 
+`Fast` 下 float 除以常量还会改成乘以倒数。
 `Fast` 的结果可能和方法不同，也可能和另一台机器不同，和 Burst 的 `FloatMode.Fast` 一样。整数求和，以及任何通道类型的 `Min` / `Max`，两种模式下都精确。
 
 ```csharp tab="Exact" doccheck=expect-EECS055
