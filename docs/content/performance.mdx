@@ -9,6 +9,8 @@ EasyEcs is built for a server tick that runs every few milliseconds for months: 
 is already a generated, inlined struct job, and a busy world allocates nothing per tick. This page shows what that
 costs on a real tick, which API to pick for each loop, the rewrites that pay when a system shows up in your timings,
 and every benchmark behind those numbers. How the library gets there is on [Why EasyEcs is fast](/en/docs/why-fast).
+The numbers are .NET 10's. The package also runs on .NET 11, which measured level with .NET 10
+([D15](/en/docs/decisions#d15-net-10-only)).
 
 <Stats>
   <Stat hero lead />
@@ -124,15 +126,12 @@ takes <BenchValue k="cold.reserved.arch" /> reserved, <BenchValue k="cold.reserv
 
 **One by one with nothing reserved, Arch is faster.** EasyEcs takes <BenchValue k="cold.perEntity" />,
 <BenchValue k="cold.perEntity.overArch" /> as long as Arch's <BenchValue k="cold.perEntity.arch" />. Without a
-reservation, a fresh table grows by doubling, and so does the entity storage. Their arrays past 85,000 bytes go to the
-large object heap, and once the allocations there pass the runtime's budget, .NET starts a full collection: one per new
-world in this benchmark, and most of the difference. Arch keeps entities in chunks of 16 KB, small objects that never
-reach that heap. Friflo and DefaultEcs pay the collection too and stay slower than EasyEcs.
+reservation, a fresh table grows by doubling, and so does the entity storage, and each step copies what is there.
 
-A reservation sizes the table and the entity storage once and puts the entity records on the pinned object heap, so
-the run stays under both budgets and no collection starts
-([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)); the loop without
-it takes <BenchValue k="cold.reserved.speedup" /> as long. So when you know how many entities a world is about to
+A reservation sizes the table and the entity storage once
+([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap); unmanaged
+columns and entity records are native memory, [D170](/en/docs/decisions#d170-mimalloc)); the loop without it takes
+<BenchValue k="cold.reserved.speedup" /> as long. So when you know how many entities a world is about to
 get, say so:
 
 ```csharp
@@ -162,7 +161,7 @@ enumerator, a structural-change check. Pick the first row that fits:
 | Need | Use | Measured |
 | --- | --- | --- |
 | The per-entity logic of a system | a [`[ForEach]`](/en/docs/guide/basics/systems) method | <BenchValue k="forEach.perEntity" /> per entity, against <BenchValue k="rawArray.perEntity" /> for two plain arrays |
-| Arithmetic over many rows | a batch `[ForEach]` method (spans), vectorized | <BenchValue k="ops.iterate2Simd" /> instead of <BenchValue k="ops.iterate2" /> per-entity (100,000 entities) |
+| Arithmetic over many rows | the same [`[ForEach]`](/en/docs/guide/performance/vector-loops) method: the generator writes it as a vector loop; a batch method (spans) only for what a vector loop cannot express | see `KernelBenchmark` [below](#benchmarks) |
 | Heavy per-entity work | `[ForEach(Parallel = true)]` | <BenchValue k="parallel.forEach.on" /> instead of <BenchValue k="parallel.forEach.off" /> (100,000 entities, 4 cores) |
 | A loop outside systems, every tick | a static `[ForEach]` method run through its entry point, or a struct job (`world.ForEach`) | <BenchValue k="runner.runner" />, against <BenchValue k="runner.query" /> for a `Query` loop |
 | A loop in a tool, a test or a request handler | `foreach (var item in world.Query<...>())` | <BenchValue k="micro.queryIterate" />, against <BenchValue k="micro.forEachIterate" /> for a struct job (10,000 entities) |
@@ -186,7 +185,6 @@ benchmarks measure:
 
 | Regular | Fastest | Measured |
 | --- | --- | --- |
-| A per-entity `[ForEach]` doing arithmetic with branches | A batch method vectorized with `Vector<T>`, branches as masks | <BenchValue k="ops.iterate2" /> → <BenchValue k="ops.iterate2Simd" /> |
 | `foreach (var item in world.Query<...>())` in a hot ad-hoc loop | A struct job with `world.ForEach` | <BenchValue k="micro.queryIterate" /> → <BenchValue k="micro.forEachIterate" /> |
 | A `bool` flag tested in every row | A tag with `[With<T>]` / `[Without<T>]` | rows without the tag skipped 64 at a time; toggling flips a bit |
 | Scanning every row for the few that changed | `ITracked` + `[Changed<T>]` | <BenchValue k="changed.10.scan" /> → <BenchValue k="changed.10" /> |
@@ -198,12 +196,14 @@ benchmarks measure:
 
 <BenchSource />
 
-### Arithmetic over many rows: vectorize a batch method [#arithmetic-over-many-rows-vectorize-a-batch-method]
+### Arithmetic over many rows: the generator vectorizes it [#arithmetic-over-many-rows-vectorize-a-batch-method]
 
-The JIT does not vectorize the loop of the regular system, and the bounce branches mispredict on many rows.
-The fastest one takes spans (runs of consecutive rows; a table whose rows all match is one call), reads the
-two-float components as one float span (X, Y, X, Y, ...) so every lane of a `Vector<float>` is one coordinate, and
-turns the branches into a mask:
+A plain per-entity method is already a [vector loop](/en/docs/guide/performance/vector-loops) where it can be: branches
+become masks, and the result is bit for bit the same. Write it first. EECS055 names why a method stays one row at a
+time, and [what a method may use](/en/docs/guide/performance/vector-loops#what-a-method-may-use) lists what qualifies.
+A batch method that takes spans (runs of consecutive rows; a table whose rows all match is one call) is for what a
+vector loop cannot express. The second tab writes the first one's movement by hand, to show the shape: it reads the
+two-float components as one float span (X, Y, X, Y, ...) so every lane of a `Vector<float>` is one coordinate:
 
 ```csharp tab="BounceSystem.cs"
 [EcsSystem]
@@ -259,7 +259,7 @@ per-entity method: write one to vectorize it.
 <BenchChart
   bench="OperationBenchmark"
   methods="EasyEcs_Iterate2,Friflo_Iterate2,EasyEcs_Iterate2Simd,Friflo_Iterate2Simd"
-  title="Movement over 100,000 entities: per entity and vectorized"
+  title="Movement over 100,000 entities: per entity and as a batch method"
 />
 
 ### Ad-hoc loops: a struct job [#ad-hoc-loops-a-struct-job]
@@ -459,7 +459,8 @@ times every system run.
   of a counter checked in the method.
 - **Keep components small** (a few fields, well under 64 bytes) and split rarely used data into its own component:
   iteration loads only the columns it reads.
-- **Vectorize arithmetic in batch methods**, use bulk calls for waves, tags for states, `[Changed<T>]` for what
+- **Write arithmetic as plain per-entity methods** and let the generator vectorize them (EECS055 names why one
+  did not), use bulk calls for waves, tags for states, `[Changed<T>]` for what
   changed and `[Removed<T>]` for what went away ([above](#regular-code-and-the-fastest-code)).
 - **Ask `world.Count` / `world.Any`** instead of looping to count or to find one match.
 - **Reserve room** in a `DynamicBuffer<T>` whose size is known (`EnsureCapacity`), and pre-size the world with
@@ -498,13 +499,13 @@ times every system run.
 | A batch method that also takes a per-entity parameter | It cannot receive runs of rows | [EECS009](/en/docs/guide/help/analyzer#eecs009) |
 | A structural change in a static `[ForEach]` method without `Entity` or `World` | The method promises no structural change, and its lean loop relies on it | [EECS013](/en/docs/guide/help/analyzer#eecs013) |
 | A parallel method that writes a singleton or changes structure | Data races between the threads | [EECS010](/en/docs/guide/help/analyzer#eecs010) |
-| An `Entity` stored in a component | The column holds references: no longer pinned, scanned by the GC | [EECS017](/en/docs/guide/help/analyzer#eecs017) (warning) |
+| An `Entity` stored in a component | The column holds references: it moves to the GC heap and is scanned by the GC | [EECS017](/en/docs/guide/help/analyzer#eecs017) (warning) |
 | Writing an indexed component through a `ref` | The index cannot see the new key | [EECS015](/en/docs/guide/help/analyzer#eecs015) |
 | A `ref` parameter that only reads a tracked component | Every visited row counts as changed | [EECS025](/en/docs/guide/help/analyzer#eecs025) (warning, code fix: `in`) |
 | A closure or LINQ in per-update code | Garbage every tick | [EECS028](/en/docs/guide/help/analyzer#eecs028) (warning), and `AllocationTests`-style checks in your own tests |
 | A lookup through the visited `Entity` in a `[ForEach]` method | A search per row | [EECS027](/en/docs/guide/help/analyzer#eecs027) (warning) |
 | A structural change entity by entity over a query | One row moved per call | [EECS030](/en/docs/guide/help/analyzer#eecs030) (warning, code fix: the bulk call) |
-| Filling a fresh world one entity at a time, nothing reserved | Doubling arrays on the large object heap start a full collection ([above](#cold-create)) | [EECS031](/en/docs/guide/help/analyzer#eecs031) (warning, code fix: `CreateEntities` or `Reserve<T1, …, Tn>(n)`) |
+| Filling a fresh world one entity at a time, nothing reserved | Tables and entity storage double step by step, copying at each ([above](#cold-create)) | [EECS031](/en/docs/guide/help/analyzer#eecs031) (warning, code fix: `CreateEntities` or `Reserve<T1, …, Tn>(n)`) |
 
 ## What is covered [#coverage]
 

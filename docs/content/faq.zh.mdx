@@ -10,7 +10,7 @@ import { Lightbulb, Scale, Shapes } from 'lucide-react';
 
 ## EasyEcs 只能用于游戏服务端吗？ [#beyond-games]
 
-不是。EasyEcs 是面向 C#/.NET 10 的 ECS 库，适合反复更新大量实体的任务：游戏服务端、用 Godot 4 .NET 做的游戏
+不是。EasyEcs 是面向 C# 和 .NET 10 及更新版本的 ECS 库，适合反复更新大量实体的任务：游戏服务端、用 Godot 4 .NET 做的游戏
 （[Unity 与 Godot](#unity-godot)）、仿真，以及其他实时后端。
 World 保存组件数据，系统按 tick 处理匹配的实体；库不要求实体一定是玩家，也不要求 tick 来自游戏。例如，服务可以把车辆、设备或
 工作单元建模为实体，让移动、状态变化和过期处理分别由系统执行。
@@ -62,7 +62,7 @@ EasyEcs 以 MIT 协议发布在 [NuGet](https://www.nuget.org/packages/EasyEcs) 
   做结构变更，会直接抛异常，而不会把表弄坏。分析器能看出的跨线程修改会直接报错（[EECS013、EECS014](/zh/docs/guide/help/analyzer)）。
 - **EasyEcs 自己加的并行是经过检查的。** `WorldOptions.ParallelSystems` 只让生成的访问集互不冲突的系统一起跑，结果与逐个运行相同；
   `[ForEach(Parallel = true)]` 方法不能做结构变更，也不能写单例（EECS010）；它的线程做完一块就领下一块（OpenMP 的
-  `schedule(dynamic, n)`），几百行重活用 `ChunkSize = n` 指定块大小（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。对所有行求总数用 `Reduce<T>` 参数，
+  `schedule(dynamic, n)`），块大小按测得的每行开销决定，`ChunkSize = n` 可覆盖（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。对所有行求总数用 `Reduce<T>` 参数，
   每块一个部分结果（[归约](/zh/docs/guide/performance/threading#reductions)）；并行方法写静态字段或共享对象报 EECS060，遍历之后读并行 job 的字段报 EECS061。
 - **来自其他线程的输入**（网络、IO）放进你自己的队列，由一个系统在所有者线程上取出处理。
 
@@ -103,9 +103,9 @@ Godot 可以，Unity 暂时不行。Godot 4 的 .NET 项目在项目所面向的
 里调用 `world.Update()`，用一个 multimesh 画出所有实体。CI 在 Linux 上用 Godot 4.7.2 无界面运行它，第一次之后的每次更新都不分配内存。
 Godot 导出到其他平台时用的是 Godot 为该平台自带的运行时，这部分没有测试。
 
-Unity 用 Mono 和 IL2CPP 运行 C#，缺少 EasyEcs 所依赖的东西：C# 14 扩展成员、`Vector256` / `Vector512`、放在 POH 上的列以及
+Unity 用 Mono 和 IL2CPP 运行 C#，缺少 EasyEcs 所依赖的东西：C# 14 扩展成员、`Vector256` / `Vector512`、原生内存上的列以及
 当前 JIT 的行为（[D15](/zh/docs/decisions#d15-net-10-only)）。Unity 支持作为评估项列在[路线图](/zh/docs/roadmap#unity)上。
-在那之前，常见做法是服务端用 .NET 10 加 EasyEcs，客户端用 Unity 自带的方案；
+在那之前，常见做法是服务端用 .NET 10 或更新版本加 EasyEcs，客户端用 Unity 自带的方案；
 [EasyEcs 与 Unity Entities](/zh/docs/vs-unity-entities)讲了两种模型的区别。
 
 ## EasyEcs 和 Arch、Friflo.Engine.ECS、DefaultEcs 比怎么样？ [#compared]
@@ -162,7 +162,7 @@ world.Load(output.WrittenSpan);  // 组件里存的 EntityId 仍然指向同样�
 （`AddSystem<Regen<Health>>()`、`[UpdateAfter<Regen<Health>>]`）；只有运行时用反射造出的封闭类型没有代码，`AddSystem` 会抛出写明该类型的异常
 （[D20](/zh/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names)）。
 
-要设置指令集。Native AOT 默认按基线 CPU 编译，生成的向量循环里 `Vector512` 那一档会被编译掉，`Vector<T>` 也只有 16 字节。知道自己跑在什么 CPU 上的服务器应当写明：
+要设置指令集。Native AOT 默认按基线 CPU 编译（不带 AVX），生成的向量循环只跑 128 位宽。知道自己跑在什么 CPU 上的服务器应当写明：
 
 ```xml
 <PublishAot>true</PublishAot>
@@ -171,6 +171,19 @@ world.Load(output.WrittenSpan);  // 组件里存的 EntityId 仍然指向同样�
 ```
 
 这样生成的程序只能在具备这些指令的 CPU 上运行：`native` 适合在运行它的机器（或镜像）上构建，级别适合一批机器。服务器部署见[托管](/zh/docs/guide/production/hosting#deploy)。
+
+## EasyEcs 使用大页吗？ [#huge-pages]
+
+在 Linux 上是的，除非透明大页设成了 `never`；不需要任何配置。大小事先确定的大列或记录数组（预留、`InitialEntityCapacity`、
+快照副本）会放到 2 MiB 页上，在大型世界里随机查找可以少掉很多页表缺失。逐行长大的表仍用 4 KiB 页，所以知道峰值就先预留
+（[D123](/zh/docs/decisions#d123-huge-pages)）。在 Linux 5.14 及以上，预留还会立即把页缺页进来，填充它的那个 tick 不再付缺页代价
+（[D163](/zh/docs/decisions#d163-populate-reservations)）。
+
+## 有大型世界的服务器该用什么 GC 设置？ [#gc-settings]
+
+保持默认。World 的非托管列和实体记录是原生内存，GC 设置管不到（[D170](/zh/docs/decisions#d170-mimalloc)）；含引用类型的列仍在
+GC 堆上。想在需要它的那个 tick 之前就把大型世界的内存付掉，就用 `Reserve`
+（[预留](/zh/docs/performance#cold-create)）。EasyEcs 自己不设置任何 GC 选项：它们由宿主决定。
 
 ## 为什么没有事件？ [#why-are-there-no-events]
 

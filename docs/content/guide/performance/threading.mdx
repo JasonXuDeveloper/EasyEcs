@@ -381,7 +381,7 @@ Console.WriteLine($"{crowd.Count} units between x = {crowd.MinX} and x = {crowd.
 - **Exact or reproducible.** Integer results are exact on every run and thread count. A floating-point sum is rounded
   per chunk, so it depends on where chunks begin. A pass with a `Reduce<T>` is cut by row count alone, so the same
   rows give the same bits on every run, machine and thread count, but not the bits of the same method with
-  `Parallel = false`. A `ChunkSize` of your own moves the chunk boundaries. Minimum and maximum do not round.
+  `Parallel = false`. With `FloatMode.Fast` a sum also depends on how wide the machine's vectors are. A `ChunkSize` of your own moves the chunk boundaries. Minimum and maximum do not round.
 - **On one thread** the partial result is a local of the job, one per run of rows; the method, the result and its
   scheduling are the same. A `[ForEach]` method outside a system reduces into the world it is called with.
 - **In a vector loop** each lane keeps its own accumulator, folded in lane order into the run's partial result, when

@@ -342,7 +342,7 @@ Console.WriteLine($"{crowd.Count} 个单位，x 从 {crowd.MinX} 到 {crowd.MaxX
   类型要是 `partial`（[EECS062](/zh/docs/guide/help/analyzer#eecs062)）；特性能声明却手写的归约报 [EECS065](/zh/docs/guide/help/analyzer#eecs065)，
   会改变合并对象的 `Identity`（求最小值用 0）报 [EECS066](/zh/docs/guide/help/analyzer#eecs066)。
 - **精确，或可复现。** 整数结果在每次运行、任何线程数下都精确。浮点求和按块舍入，所以取决于块从哪里开始。带 `Reduce<T>` 的遍历只按
-  行数切块，所以同样的行在每次运行、任何机器、任何线程数下结果逐位相同，但和同一个方法 `Parallel = false` 的结果不逐位相同。
+  行数切块，所以同样的行在每次运行、任何机器、任何线程数下结果逐位相同，但和同一个方法 `Parallel = false` 的结果不逐位相同。加了 `FloatMode.Fast`，求和结果还取决于机器的向量宽度。
   自己设的 `ChunkSize` 会改变切块位置。最小值和最大值不涉及舍入。
 - **单线程时**，部分结果是 job 的局部变量，每段连续的行一个；方法、结果和调度都一样。系统之外的 `[ForEach]` 方法归约进调用它时传入的 World。
 - **在向量循环里**，每条通道有自己的累加器，按通道顺序合进这段行的部分结果。条件是每个字段都标了 `[Sum]`、`[Min]` 或 `[Max]`

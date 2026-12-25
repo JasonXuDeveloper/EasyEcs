@@ -9,14 +9,14 @@ icon: GitCompare
 components share a table, and queries walk its columns. They differ in what the core does for you. Arch is a small,
 fast core: queries, struct jobs, chunks and a command buffer, with systems and source generators in the separate
 Arch.Extended packages. EasyEcs puts systems, generated jobs, change tracking, indexes, relations, saves and
-snapshots in one package for .NET 10 servers and games, and applies structural changes immediately instead of through a
+snapshots in one package for servers and games on .NET 10 and later, and applies structural changes immediately instead of through a
 command buffer.
 
 In the <FeatureCount library="Arch" k="total" /> head-to-head benchmarks both libraries take part in, EasyEcs is faster in
 <FeatureCount library="Arch" k="ahead" />, within the measurement error in <FeatureCount library="Arch" k="even" /> and slower in <FeatureCount library="Arch" k="slower" />.
 On the same server tick of 100,000 entities, Arch takes <BenchValue k="peers.arch.ratio" /> the time of EasyEcs and
 allocates <BenchValue k="peers.arch.alloc" /> per tick, where EasyEcs allocates <BenchValue k="peers.easyecs.alloc" />.
-Arch runs on more runtimes (netstandard2.1, net6.0, net8.0 and Unity); EasyEcs needs .NET 10.
+Arch runs on more runtimes (netstandard2.1, net6.0, net8.0 and Unity); EasyEcs needs .NET 10 or later.
 
 <Stats>
   <Stat hero lead library="Arch" />
@@ -38,7 +38,7 @@ Arch runs on more runtimes (netstandard2.1, net6.0, net8.0 and Unity); EasyEcs n
 | Change and removal tracking | `[Changed<T>]`, `[Removed<T>]` | events (`SubscribeComponentSet`, `SubscribeComponentRemoved`) |
 | Indexes, relations, hierarchy | built in | relations in a separate package |
 | Allocation per server tick | none | the command buffer allocates |
-| Runtimes | net10.0 | netstandard2.1, net6.0, net8.0; Unity |
+| Runtimes | .NET 10 and later | netstandard2.1, net6.0, net8.0; Unity |
 
 ## Concepts side by side [#concepts]
 
@@ -198,15 +198,15 @@ Every other result, including the ones without Arch (Arch has no value index, hi
 ## What Arch does better [#what-arch-does-better]
 
 - **The parallel query.** `InlineParallelQuery` on Arch's job scheduler is ahead of EasyEcs' parallel `[ForEach]`
-  in this run: the scheduler keeps worker threads of its own, which wins when passes run back to back. EasyEcs
-  chose thread-pool helpers woken only while they pay ([D22](/en/docs/decisions)); the parallel numbers of this run
-  carry a large error.
+  in this run: the scheduler keeps worker threads of its own. EasyEcs wakes helper threads of its own only while they
+  pay ([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)); the
+  parallel numbers of this run carry a large error.
 - **Filling a fresh world without a reservation.** Created one by one in a new world, Arch's entities take
-  <BenchValue k="cold.perEntity.arch" /> against EasyEcs' <BenchValue k="cold.perEntity" />: EasyEcs' doubling arrays
-  reach the large object heap and start a full collection, Arch's 16 KB chunks never do. Reserve the table first
+  <BenchValue k="cold.perEntity.arch" /> against EasyEcs' <BenchValue k="cold.perEntity" />: EasyEcs' table and entity storage
+  double step by step, copying at each. Reserve the table first
   (`Reserve<T1, …, Tn>(n)`) or create in one call, and EasyEcs is ahead
   ([creating entities in a fresh world](/en/docs/performance#cold-create)).
-- **Reach.** Arch runs on netstandard2.1, net6.0 and net8.0, and in Unity. EasyEcs needs .NET 10.
+- **Reach.** Arch runs on netstandard2.1, net6.0 and net8.0, and in Unity. EasyEcs needs .NET 10 or later.
 - **A small core.** If you want queries and storage and nothing else, Arch's core is smaller; systems, relations and
   persistence are packages you add when you need them.
 - **Events.** Arch raises component and entity events; EasyEcs has none by design ([D1](/en/docs/decisions)).
@@ -214,7 +214,7 @@ Every other result, including the ones without Arch (Arch has no value index, hi
 ## When to choose Arch [#when-to-choose-arch]
 
 Choose Arch when you need Unity or a runtime older than .NET 10, want a minimal core and are happy to assemble
-systems and tooling from Arch.Extended. Choose EasyEcs for a .NET 10 server or Godot game whose state changes every tick: changes
+systems and tooling from Arch.Extended. Choose EasyEcs for a server or Godot game on .NET 10 or later whose state changes every tick: changes
 applied where they are decided, generated and analyzer-checked systems, change and removal tracking, and no
 allocation per tick. Porting an Arch codebase: [Migrate from Arch](/en/docs/migrate-from-arch).
 
