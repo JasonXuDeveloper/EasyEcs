@@ -314,13 +314,13 @@ world.Update();                                // 0 B once warmed up`,
 const copy: Record<Locale, Copy> = {
   en: {
     description: topLeads(false)
-      ? `High-performance ECS for C# and .NET 10: ${leadPhrase(0, false)} and ${leadPhrase(1, false)} than the next-fastest C# ECS, ${tickBytes} allocated per tick.`
-      : `High-performance ECS for C# and .NET 10: a full server tick in ${tickTime}, source-generated systems, change tracking and ${tickBytes} per tick.`,
-    pill: `EasyEcs ${docsVersion} · C# ECS for .NET 10`,
+      ? `High-performance ECS for C# on .NET 10 and later: ${leadPhrase(0, false)} and ${leadPhrase(1, false)} than the next-fastest C# ECS, ${tickBytes} allocated per tick.`
+      : `High-performance ECS for C# on .NET 10 and later: a full server tick in ${tickTime}, source-generated systems, change tracking and ${tickBytes} per tick.`,
+    pill: `EasyEcs ${docsVersion} · C# ECS for .NET 10+`,
     headline: fastest ? 'The fastest ECS' : 'High-performance ECS',
     headlineAccent: 'for performance-critical .NET.',
-    lede: `Your [ForEach] methods become source-generated struct jobs the JIT inlines, over 64-byte-aligned columns, with SIMD for archetype matching, row counts and change detection${zeroAlloc ? ' and nothing allocated per tick' : `, ${tickBytes} per tick`}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks, on game servers, in Godot games and anywhere .NET 10 runs.`,
-    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# and .NET 10, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick allocates nothing' : ''}. Write plain data and [ForEach] methods; a source generator turns them into inlined struct jobs, and an analyzer catches design mistakes at compile time.`,
+    lede: `Your [ForEach] methods become source-generated struct jobs the JIT inlines, over 64-byte-aligned columns, with SIMD for archetype matching, row counts and change detection${zeroAlloc ? ' and nothing allocated per tick' : `, ${tickBytes} per tick`}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks, on game servers, in Godot games and anywhere .NET 10 or later runs.`,
+    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# on .NET 10 and later, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick allocates nothing' : ''}. Write plain data and [ForEach] methods; a source generator turns them into inlined struct jobs, and an analyzer catches design mistakes at compile time.`,
     start: 'Get started',
     github: 'View on GitHub',
     demo: 'Try it in the browser',
@@ -335,7 +335,7 @@ const copy: Record<Locale, Copy> = {
       {
         term: 'Runs on',
         detail:
-          'Any .NET 10 (net10.0) process: game servers, Godot 4 .NET games, simulations, tools and tests. Not Unity yet.',
+          'Any process on .NET 10 or later: game servers, Godot 4 .NET games, simulations, tools and tests. Not Unity yet.',
       },
       {
         term: 'Compared with',
@@ -355,7 +355,7 @@ const copy: Record<Locale, Copy> = {
         note: '4 × 25,000 entities',
       },
       {
-        label: 'Battle server, every feature',
+        label: 'Battle server, most features',
         value: text(battle),
         note: '100,000 units, parallel, replication, indexes',
       },
@@ -556,7 +556,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: 'How do I install EasyEcs?',
-        answer: `Run "${installCommand}" in a .NET 10 project. The NuGet package includes the source generator, the analyzer and its code fixes; nothing else needs to be registered. To start from a laid-out server project instead, run "dotnet new install EasyEcs.Templates" and "dotnet new easyecs".`,
+        answer: `Run "${installCommand}" in a project targeting .NET 10 or later. The NuGet package includes the source generator, the analyzer and its code fixes; nothing else needs to be registered. To start from a laid-out server project instead, run "dotnet new install EasyEcs.Templates" and "dotnet new easyecs".`,
         more: { text: 'Getting started', href: 'getting-started' },
       },
       {
@@ -575,13 +575,13 @@ const copy: Record<Locale, Copy> = {
   },
   zh: {
     description: topLeads(true)
-      ? `高性能 C# / .NET 10 ECS 框架：${leads[0].short.zh}比次快的 C# ECS 快 ${formatRatio(leads[0].ratio)}，${leadPhrase(1, true)}，每个 tick 分配 ${tickBytes}。`
-      : `高性能 C# / .NET 10 ECS 框架：完整服务器 tick 只要 ${tickTime}，源生成系统、变更追踪，每个 tick 分配 ${tickBytes}。`,
+      ? `高性能 C# ECS 框架（.NET 10 及以上）：${leads[0].short.zh}比次快的 C# ECS 快 ${formatRatio(leads[0].ratio)}，${leadPhrase(1, true)}，每个 tick 分配 ${tickBytes}。`
+      : `高性能 C# ECS 框架（.NET 10 及以上）：完整服务器 tick 只要 ${tickTime}，源生成系统、变更追踪，每个 tick 分配 ${tickBytes}。`,
     pill: `EasyEcs ${docsVersion} · C# 高性能 ECS 框架`,
     headline: fastest ? '最快的 ECS 框架' : '高性能 ECS 框架',
     headlineAccent: '为高性能场景而生。',
-    lede: `你写的 [ForEach] 方法由源生成器编译成 JIT 可内联的结构体 job，数据放在 64 字节对齐的列里，原型匹配、计数和变更检测都用 SIMD 加速${zeroAlloc ? '，每个 tick 零分配' : `，每个 tick 分配 ${tickBytes}`}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快；游戏服务器、Godot 游戏，凡是 .NET 10 能跑的地方都能用。`,
-    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C# 与 .NET 10，适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不分配任何内存' : ''}。你只写普通数据和 [ForEach] 方法：源生成器把它们编译成内联的结构体 job，分析器在编译期拦下设计错误。`,
+    lede: `你写的 [ForEach] 方法由源生成器编译成 JIT 可内联的结构体 job，数据放在 64 字节对齐的列里，原型匹配、计数和变更检测都用 SIMD 加速${zeroAlloc ? '，每个 tick 零分配' : `，每个 tick 分配 ${tickBytes}`}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快；游戏服务器、Godot 游戏，凡是能跑 .NET 10 及以上版本的地方都能用。`,
+    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C#（.NET 10 及以上），适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不分配任何内存' : ''}。你只写普通数据和 [ForEach] 方法：源生成器把它们编译成内联的结构体 job，分析器在编译期拦下设计错误。`,
     start: '快速开始',
     github: '在 GitHub 上查看',
     demo: '在浏览器里试试',
@@ -596,7 +596,7 @@ const copy: Record<Locale, Copy> = {
       {
         term: '运行环境',
         detail:
-          '任何 .NET 10（net10.0）进程：游戏服务器、Godot 4 .NET 游戏、模拟、工具与测试。暂不支持 Unity。',
+          '任何运行 .NET 10 及以上版本的进程：游戏服务器、Godot 4 .NET 游戏、模拟、工具与测试。暂不支持 Unity。',
       },
       {
         term: '对比',
@@ -616,7 +616,7 @@ const copy: Record<Locale, Copy> = {
         note: '4 × 2.5 万实体',
       },
       {
-        label: '战斗服示例，全部功能',
+        label: '战斗服示例，大部分功能',
         value: text(battle),
         note: '10 万单位，含并行、同步、索引',
       },
@@ -815,7 +815,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: '怎么安装 EasyEcs？',
-        answer: `在 .NET 10 项目里运行 "${installCommand}"。NuGet 包里已经带了源生成器、分析器和代码修复，不需要再注册任何东西。想直接从组织好的服务器项目开始，运行 "dotnet new install EasyEcs.Templates" 和 "dotnet new easyecs"。`,
+        answer: `在面向 .NET 10 及以上版本的项目里运行 "${installCommand}"。NuGet 包里已经带了源生成器、分析器和代码修复，不需要再注册任何东西。想直接从组织好的服务器项目开始，运行 "dotnet new install EasyEcs.Templates" 和 "dotnet new easyecs"。`,
         more: { text: '快速开始', href: 'getting-started' },
       },
       {
