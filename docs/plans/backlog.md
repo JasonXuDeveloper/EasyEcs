@@ -2190,7 +2190,7 @@ numbers are written once about the final code).
          - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
            caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
            and throws at the row that would. Bounds that differ per row still keep such a method scalar;
-         - [x] **a method that destroys its entity and also reduces or emits** has its vector loop (D184): the pass asks
+         - [x] **a method that destroys its entity and also reduces or emits** has its vector loop (D186): the pass asks
            `World.DestroysAlone` whether a target rule can take another of its rows away and runs the method's own job
            where one can. `samples/Interop` and `samples/VoxelServer` count and destroy in one method;
          - [ ] **`SendFire` and `SendFireOut` of the battle server** stay scalar: they add to `Battle`, whose `Tick` is a

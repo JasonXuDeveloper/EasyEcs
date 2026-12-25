@@ -192,7 +192,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D181](#d181-numbers-from-ci) | The site's benchmark numbers come from CI, for one runtime |
 | [D182](#d182-record-lanes) | Vector loops emit records of up to four numbers |
 | [D183](#d183-several-changes) | Several structural changes in a vector loop |
-| [D184](#d184-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
+| [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -3195,7 +3195,7 @@ public ref struct DyingSystem
 - **A branch the loop cannot express** (a call, `Console.WriteLine`) in a method that changes structure. Such a
   branch would run the method during the pass, which is frozen. *Fixable:* move the branch into a method of its own.
 - **A destroy that may take another row of the pass with it** (a child of the destroyed entity). Decided per pass, not
-  per method ([D184](#d184-destroys-that-count)), so no diagnostic reports it.
+  per method ([D186](#d186-destroys-that-count)), so no diagnostic reports it.
 - **A unique key** (`Set` or `Enable`). One value would be claimed by every row. Inherent.
 - **`[Consume]`, a `Maybe<T>`, records of 1- or 2-byte lanes, a wide component, a `Lookup<T>`.** Every row must take
   the vector form to change the rows after the pass. Inherent.
@@ -4807,7 +4807,7 @@ forms.
 - **A mark per condition.** The rows of one condition would all change before those of the next: the same row order
   problem.
 
-## D184. A method that destroys its entity and counts it is a vector loop [#d184-destroys-that-count]
+## D186. A method that destroys its entity and counts it is a vector loop [#d186-destroys-that-count]
 
 **Decision.** A `[ForEach]` method that destroys its own entity and also reduces, keeps a running total or emits has a
 vector loop. A vector loop destroys the marked rows after the pass, so before each pass the generated code asks the world
