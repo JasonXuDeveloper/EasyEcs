@@ -870,6 +870,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             ulong passing = bits >> (low & 63);
                 {{StampWord(n, "            ", "w", "bits")}}
                             job.Execute(new EntitySpan(this, archetype, low, ref Unsafe.Add(ref slots, low), high - low), passing, {{List(n, i => $"MemoryMarshal.CreateSpan(ref Unsafe.Add(ref r{i}, low), high - low)")}});
+                            if (passes.Sparse) row = (passes.NextPassing(in rows, in archetype, (row >> 6) + 1, (count + 63) >> 6) - 1) << 6;
                         }
 
                         if (end > start) MaskedRun<{{tps}}, TJob>(ref job, in archetype, start, end - start, {{bits}});
