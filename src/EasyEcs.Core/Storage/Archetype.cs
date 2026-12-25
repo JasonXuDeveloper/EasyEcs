@@ -78,14 +78,9 @@ internal sealed class Archetype
     public readonly int[] Absent;
 
     /// <summary>
-    /// Per column: the latest change tick stamped into it, for change-tick columns (an upper bound: rows that move in
-    /// raise it to their source table's). A <c>Changed</c> filter skips the table when it is older than the pass's tick.
-    /// </summary>
-    public readonly ulong[] LastWrite;
-
-    /// <summary>
     /// Per change-tick column (null for others): the summary of each 64-row word (<see cref="WordTicks"/>), one entry
-    /// per word so that a <c>Changed</c> filter or a write reads one cache line for it, not one per summary.
+    /// per word so that a <c>Changed</c> filter or a write reads one cache line for it, not one per summary. The column's
+    /// own summary lies before word 0 (<see cref="ColumnTicks"/>).
     /// </summary>
     public readonly NativeArray<WordTicks>[] Words;
 
@@ -178,7 +173,6 @@ internal sealed class Archetype
         Columns = new object[Components.Length];
         Present = new NativeArray<ulong>[Components.Length];
         Absent = new int[Components.Length];
-        LastWrite = new ulong[Components.Length];
         Words = new NativeArray<WordTicks>[Components.Length];
         Blocks = new NativeArray<BlockTicks>[Components.Length];
         Removals = new NativeArray<BlockTicks>[Components.Length];
@@ -195,8 +189,9 @@ internal sealed class Archetype
             Columns[i] = NewColumn(info, initialCapacity, true);
             if (info.Owner >= 0)
             {
-                Words[i] = NativeArray<WordTicks>.Allocate(native, (initialCapacity + 63) >> 6);
+                Words[i] = NativeArray<WordTicks>.AllocateAfter(native, ColumnTicks.Size, (initialCapacity + 63) >> 6);
                 Blocks[i] = NativeArray<BlockTicks>.Allocate(native, (initialCapacity + 4095) >> 12);
+                PointAtBlocks(i);
                 Removals[i] = NativeArray<BlockTicks>.Allocate(native, (initialCapacity + 4095) >> 12);
             }
 
@@ -668,13 +663,13 @@ internal sealed class Archetype
         if (word.Rest != tick) NoteVisitedWord(column, slot, tick, ref word);
     }
 
-    internal void NoteVisitedWord(int column, int slot, ulong tick, ref WordTicks word)
+    internal unsafe void NoteVisitedWord(int column, int slot, ulong tick, ref WordTicks word)
     {
         // Rest == Write: Rows is not read until a later tick notes the word again (NoteWord).
         word.Rest = tick;
         word.Write = tick;
         NoteBlock(column, slot >> 12, 1UL << (slot >> 6), tick);
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(LastWrite), column) = tick;
+        ColumnTicks.Of(WordsOf(column)).Raise(tick);
     }
 
     /// <summary>
@@ -711,11 +706,11 @@ internal sealed class Archetype
     {
         // The ticks and their word summaries from one entry (one line); the table has the column, so no bounds check.
         ref var entry = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBit), ComponentType<T>.TicksBit);
-        // Summaries only grow (LastWrite >= the block's Latest >= Write) and no row holds a later tick than the world's: a
+        // Summaries only grow (the column's latest >= the block's Latest >= Write) and no row holds a later tick than the world's: a
         // word already at this tick has its block and column at it too, so only its rows change.
         ref var word = ref ((WordTicks*)entry.Words)[slot >> 6];
         if (word.Write == tick) word.Rows |= rows;
-        else RaiseWord(ref word, TicksColumn<T>(), slot, rows, tick);
+        else RaiseWord((WordTicks*)entry.Words, slot, rows, tick);
         return ref ((RowTick*)entry.Rows)[slot];
     }
 
@@ -723,30 +718,44 @@ internal sealed class Archetype
     /// Rows <paramref name="rows"/> of the word of <paramref name="slot"/> get tick <paramref name="tick"/>, the world's
     /// current one (no row of the column holds a later tick). Keeps the word's summary exact (<see cref="WordTicks"/>).
     /// </summary>
-    internal void NoteWord(int column, int slot, ulong rows, ulong tick)
+    internal unsafe void NoteWord(int column, int slot, ulong rows, ulong tick)
     {
-        ref var word = ref Summary(Words, column, slot >> 6);
+        var words = WordsOf(column);
+        ref var word = ref words[slot >> 6];
         if (word.Write == tick) word.Rows |= rows; // its block and the column are at this tick too
-        else RaiseWord(ref word, column, slot, rows, tick);
+        else RaiseWord(words, slot, rows, tick);
     }
 
     /// <summary>
-    /// <see cref="NoteWord"/> for a word the caller found at an earlier tick (<paramref name="word"/>, the one of
-    /// <paramref name="slot"/>): its summary, its block's and the column's move to <paramref name="tick"/>.
+    /// <see cref="NoteWord"/> for a word found at an earlier tick, in the column whose word 0 is at
+    /// <paramref name="words"/>: its summary, its block's and the column's move to <paramref name="tick"/>. The block and
+    /// the column are found from <paramref name="words"/> (<see cref="ColumnTicks"/>), not through the table: from an
+    /// entity's record the table is three more loads, each waiting for the one before, on the path of every handle write
+    /// whose word is new to the tick (ChangeTrackingBenchmark.Tick).
     /// </summary>
-    internal void RaiseWord(ref WordTicks word, int column, int slot, ulong rows, ulong tick)
+    internal static unsafe void RaiseWord(WordTicks* words, int slot, ulong rows, ulong tick)
     {
+        ref var word = ref words[slot >> 6];
         word.Rest = word.Write; // every row of the word held at most the previous latest tick
         word.Write = tick;
         word.Rows = rows;
-        NoteBlock(column, slot >> 12, 1UL << (slot >> 6), tick);
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(LastWrite), column) = tick;
+        ref var column = ref ColumnTicks.Of(words);
+        column.Blocks[slot >> 12].Raise(1UL << (slot >> 6), tick); // shift is mod 64
+        column.Raise(tick);
     }
 
-    /// <summary><see cref="RaiseWord(ref WordTicks, int, int, ulong, ulong)"/> for one row of tracked component <typeparamref name="T"/>.</summary>
+    /// <summary>Word 0 of the summaries of change-tick column <paramref name="column"/> (which has them, see <see cref="Summary"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void RaiseWord<T>(ref WordTicks word, int slot, ulong tick) where T : struct, IComponent =>
-        RaiseWord(ref word, TicksColumn<T>(), slot, 1UL << slot, tick); // shift is mod 64
+    private unsafe WordTicks* WordsOf(int column) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(Words), column).Data;
+
+    /// <summary>
+    /// The latest change tick stamped into change-tick column <paramref name="column"/> (an upper bound: rows that move in
+    /// raise it to their source table's). A <c>Changed</c> filter skips the table when it is older than the pass's tick.
+    /// </summary>
+    internal unsafe ulong LastWrite(int column) => ColumnTicks.Of(Words[column].Data).Latest;
+
+    /// <summary>The column's summary finds its blocks (a new or resized column).</summary>
+    private unsafe void PointAtBlocks(int column) => ColumnTicks.Of(Words[column].Data).Blocks = Blocks[column].Data;
 
     /// <summary>
     /// Raise the change-tick summaries (word, block, column) of row <paramref name="to"/> of <paramref name="target"/> to
@@ -775,7 +784,7 @@ internal sealed class Archetype
     }
 
     /// <summary>The summaries of change-tick column <paramref name="column"/> after row <paramref name="slot"/> got <paramref name="tick"/>.</summary>
-    private void NoteTick(int column, int slot, ulong tick)
+    private unsafe void NoteTick(int column, int slot, ulong tick)
     {
         int w = slot >> 6;
         ulong bit = 1UL << slot; // shift is mod 64
@@ -796,7 +805,8 @@ internal sealed class Archetype
 
         NoteRemoved(column, slot, tick); // the row may lack the component (a bound: rows that have it only cost a visit)
 
-        LastWrite[column] = Math.Max(LastWrite[column], tick);
+        ref var latest = ref ColumnTicks.Of(WordsOf(column)).Latest;
+        latest = Math.Max(latest, tick);
     }
 
     /// <summary><see cref="Stamp{T}"/> for rows [<paramref name="start"/>, <paramref name="start"/> + <paramref name="count"/>).</summary>
@@ -896,7 +906,7 @@ internal sealed class Archetype
     }
 
     /// <summary>Stamp every row of every change-tick column at <paramref name="tick"/> (after a restore). Cold path.</summary>
-    public void StampTracked(ulong tick)
+    public unsafe void StampTracked(ulong tick)
     {
         if (Count == 0) return;
         for (int c = 0; c < Components.Length; c++)
@@ -908,7 +918,7 @@ internal sealed class Archetype
                     NoteWord(c, w << 6, RunMask(0, Count, w), tick);
                     NoteRemoved(c, w << 6, tick); // rows lacking the component count as removed, like the others as written
                 }
-                LastWrite[c] = tick;
+                ColumnTicks.Of(Words[c].Data).Raise(tick);
             }
     }
 
@@ -1227,6 +1237,7 @@ internal sealed class Archetype
                 Words[c] = Words[c].Resized(_native, (capacity + 63) >> 6);
                 unsafe { ByBit[Components[c]].Words = (nint)Words[c].Data; }
                 Blocks[c] = Blocks[c].Resized(_native, (capacity + 4095) >> 12);
+                PointAtBlocks(c);
                 Removals[c] = Removals[c].Resized(_native, (capacity + 4095) >> 12);
             }
     }
@@ -1586,7 +1597,7 @@ internal sealed class Archetype
                 continue;
             }
 
-            if (LastWrite[ticks] < since) continue; // no row written since
+            if (LastWrite(ticks) < since) continue; // no row written since
             // Stamping a word raises its summaries to a tick at or above since: the walk, forward, still finds the next.
             for (int w = NextWritten(ticks, since, 0, words); w >= 0; w = NextWritten(ticks, since, w + 1, words))
             {
@@ -2195,6 +2206,36 @@ internal struct WordTicks
     /// Writes of rows that have the component leave it, so a <c>Removed</c> filter skips words that were only written.
     /// </summary>
     public ulong Removed;
+}
+
+/// <summary>
+/// The summary of a whole change-tick column, on a cache line of its own right before word 0 of its
+/// <see cref="Archetype.Words"/>: a write that knows the words reaches the block and the column without the table.
+/// </summary>
+internal unsafe struct ColumnTicks
+{
+    /// <summary>The bytes before word 0: a cache line, so the words stay on whole lines.</summary>
+    public const int Size = Archetype.CacheLine;
+
+    /// <summary>Block 0 of the column's <see cref="Archetype.Blocks"/>.</summary>
+    public BlockTicks* Blocks;
+
+    /// <summary>The latest tick stamped into the column (<see cref="Archetype.LastWrite"/>).</summary>
+    public ulong Latest;
+
+    /// <summary>The summary of the column whose word 0 is at <paramref name="words"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ref ColumnTicks Of(WordTicks* words) => ref *(ColumnTicks*)((byte*)words - Size);
+
+    /// <summary>
+    /// The column got <paramref name="tick"/>, the world's current one. Stored once per tick: the chunks of a parallel pass
+    /// all raise it, and read <see cref="Blocks"/> on the same line.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Raise(ulong tick)
+    {
+        if (Latest != tick) Latest = tick;
+    }
 }
 
 /// <summary>

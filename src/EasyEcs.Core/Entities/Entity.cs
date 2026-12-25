@@ -335,16 +335,17 @@ public readonly partial struct Entity : IEquatable<Entity>
     {
         ref var meta = ref world.MetaRef(id);
         // The change-tick column's entry holds the column and its word summaries: a word already at this tick takes the
-        // row's bit and the row its tick without loading the table (Archetype.Ticks does the same through the table).
+        // row's bit and the row its tick, and a word new to it finds its block, all without loading the table.
         ref var ticks = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(world.ByBitOf(meta)), ComponentType<T>.TicksBit);
         int slot = meta.Slot;
         ulong tick = world.ChangeTick;
         // The row's tick first: its line is often cold, and after the word's branch (either way, by the data) its store waited
         // for the mispredictions (ChangeTrackingBenchmark.Tick, 1,000 writes: 4 % of a write).
         Unsafe.Add(ref Unsafe.AsRef<RowTick>((void*)ticks.Rows), slot).Value = tick;
-        ref var word = ref Unsafe.Add(ref Unsafe.AsRef<WordTicks>((void*)ticks.Words), slot >> 6);
+        var words = (WordTicks*)ticks.Words;
+        ref var word = ref words[slot >> 6];
         if (word.Write == tick) word.Rows |= 1UL << slot; // shift is mod 64
-        else world.TableOf(meta).RaiseWord<T>(ref word, slot, tick); // the word's tick moves: its block and the column's latest tick too
+        else Archetype.RaiseWord(words, slot, 1UL << slot, tick); // the word's tick moves: its block and the column's latest tick too
     }
 
     /// <summary>

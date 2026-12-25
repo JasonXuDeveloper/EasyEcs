@@ -42,12 +42,22 @@ internal readonly unsafe struct NativeArray<T> where T : unmanaged
     public static NativeArray<T> Allocate(NativeColumns owner, int length, bool sized = false) =>
         new(owner.Allocate((nint)length * sizeof(T), sized), length);
 
+    /// <summary><see cref="Allocate"/> with <paramref name="lead"/> zeroed bytes before element 0, for what belongs to the whole array; a resize keeps them.</summary>
+    public static NativeArray<T> AllocateAfter(NativeColumns owner, int lead, int length) =>
+        After(owner.Allocate(lead + (nint)length * sizeof(T), false), lead, length);
+
+    private static NativeArray<T> After(ColumnBlock block, nint lead, int length) => new(block, (T*)(block.Rows + lead), length);
+
     /// <summary>
     /// A copy with <paramref name="length"/> elements: those that fit copied, the rest zero; this array's block retired
     /// (<see cref="NativeColumns.Resize"/>). A null array gives a new one.
     /// </summary>
-    public NativeArray<T> Resized(NativeColumns owner, int length, bool sized = false) =>
-        Block == null ? Allocate(owner, length, sized) : new(owner.Resize(Block, (nint)length * sizeof(T), sized), length);
+    public NativeArray<T> Resized(NativeColumns owner, int length, bool sized = false)
+    {
+        if (Block == null) return Allocate(owner, length, sized);
+        nint lead = (nint)Data - Block.Rows; // 0 but for AllocateAfter
+        return After(owner.Resize(Block, lead + (nint)length * sizeof(T), sized), lead, length);
+    }
 
     /// <summary>The array of <paramref name="block"/> (a spare of this element type: its bytes are whole elements).</summary>
     public static NativeArray<T> Of(ColumnBlock block) => new(block, (int)(block.Bytes / sizeof(T)));
