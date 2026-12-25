@@ -405,7 +405,8 @@ at a time:
 
 - a `Mut<T>`, `World`, span, `Scratch<T>`, `DynamicBuffer<T>` or `Tile` parameter;
 - a `Lookup<T>` without `SimdMode = SimdMode.Require`, which asks for gathers;
-- a `bool` field, or a `byte` beside a `float` (lanes too far apart in size);
+- a `bool` among other fields of its component (on its own it is fine), or a `byte` beside a `float` (lanes too far apart in
+  size);
 - a component with many fields of which the method does little with each: split off the ones it uses;
 - a call with no vector form in a body too light to pay for calling it once per row of a vector;
 - a float total without `FloatMode.Fast`.
