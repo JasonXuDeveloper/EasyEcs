@@ -540,9 +540,10 @@ a passing row, plus one look at the boxes of the neighbors' table, not the whole
 list of seekers to keep by hand. They are reused and grow when the
 entities get more or closer together.
 
-Agents that push their neighbours apart, about 24 within reach of each, per update: the grid a user writes by hand,
-reading each neighbour through a `Lookup<T>` (`GridByHand`, the baseline), against the pair method, the same writing
-both sides, and the parallel one. All give the same pushes within rounding (`PairMethodBenchmark`):
+Agents that push their neighbours apart, about 24 within reach of each, per update: a grid written by hand,
+reading each neighbour through a `Lookup<T>` (`GridOfIds`, the baseline) or from copies kept in the cells
+(`GridOfCopies`, the faster form by hand), against the pair method, the same writing both sides, and the parallel one.
+All give the same pushes within rounding (`PairMethodBenchmark`):
 
 <BenchTable bench="PairMethodBenchmark" />
 
