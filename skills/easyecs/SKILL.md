@@ -183,7 +183,7 @@ available as Markdown: add `.md` to its URL.
   - A grid stepped through time writes the cell's own type (`Cell<Heat, Plate> c, out Heat next`): the pass keeps the
     second buffer, swaps it and lets quiet tiles sleep. Never write a second buffer and a commit system by hand
     (EECS116). `[GaussSeidel]` on a step for a field where only the final value matters (distances, light), never for
-    water or heat; `tile.ColdStart(value)` settles from scratch.
+    water or heat; `tile.ColdStart(value)` settles from scratch (sources that move); `tile.Sweep` turns the row order.
   - Only for what a cell cannot say (a value per row, bit masks): a `Tile<TCell, TTile>` parameter,
     `tile.ExchangeHalo(); foreach (var row in tile.Rows(TileStencil.Layer)) { var c = tile.At(row); ... }`, and along
     a row `foreach (var col in c.Columns(step))` with loads at constant offsets and `col.Store(v, into)`. One `Tile`
@@ -200,7 +200,7 @@ available as Markdown: add `.md` to its URL.
   `Vector4` fields, `p = new Position(...)`, `p with { ... }`; a combining call (`Dot`, `Length`) stays scalar. On
   AVX-512 and ARM64 a wider component qualifies when the method uses a few of its 4- or 8-byte fields and does enough
   work to pay for collecting them; one struct of 5 to 16 fields of one type qualifies when each field gets the same work. A `Maybe<T>` of a
-  lane component is a mask of the rows that have it (on one thread only). An `if`, `?:`, `switch` or pattern becomes a mask; a branch the loop
+  lane component is a mask of the rows that have it (on one thread only). An `if`, `?:`, `switch` or pattern becomes a mask (not a list pattern or a `switch` over strings or objects); a branch the loop
   cannot express (a call, a loop, logging) is cold, and the vectors where a lane takes it run the method. Do not mix
   lane sizes (`float` with `double`, `int` with `byte`; `float` with `int` is fine), and keep `bool` fields out of hot
   components. A `Reduce<T>` keeps lane accumulators when each field is declared `[Sum]` / `[Min]` / `[Max]` (or a
@@ -212,8 +212,10 @@ available as Markdown: add `.md` to its URL.
   stayed scalar: a warning when the method can be rewritten as the message says (split the few fields it uses out of
   a wide component), a suggestion when what it computes stops the loop (a call outside a condition, a narrow value
   out of range, a `Maybe<T>` in a parallel method). Do not write the vector loop of a batch method by hand (EECS103):
-  write the method for one row. Your own static helpers are inlined into the loop; put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
-  build (EECS056), `SimdMode.Off` on one that should stay scalar.
+  write the method for one row. Your own helpers are inlined into the loop (not virtual, interface or delegate calls; make
+  the members a helper names `internal`, not `private`); put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
+  build (EECS056), `SimdMode.Off` on one that should stay scalar. A wide component vectorizes on AVX-512 and on ARM64
+  only where it pays on each: check `world.DescribeSchedule()` on the target machine.
 - A request or message for one entity is a private static `[EntityMethod]` method (`ref` for what it writes, filter
   attributes such as `[Without<Dead>]`, the caller's values after the components), called through its generated entry
   point `Owner.Method(entity, values…)`; a job written by hand and run with `entity.Run` is EECS080, an instance

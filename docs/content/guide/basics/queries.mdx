@@ -563,10 +563,16 @@ public ref struct MatchLogins
 - **It is allowed in a parallel method**, where a `World` parameter is rejected
   ([EECS010](/en/docs/guide/help/analyzer#eecs010)).
 - **What it costs:** one entity lookup per read (finding the row, then reading its column), a hash probe per key
-  lookup, no allocation. Lookups at random entities miss the cache once the tables outgrow it; for a read at an id
-  taken from an `in` component, the generated code prefetches the rows ahead. A method that reads through a `Lookup<T>`
-  runs row by row, unless it asks for `SimdMode.Require`
-  ([vector loops](/en/docs/guide/performance/vector-loops); decision [D75](/en/docs/decisions#d75-lookup)).
+  lookup, no allocation. Lookups at random entities miss the cache once the tables outgrow it. The generated code then
+  prefetches the targets of the rows ahead when the id or key comes from an `in` component or the elements of an `in`
+  buffer, in serial and parallel methods and lambda passes: reads by id once their memory outgrows one core's L2 cache,
+  key lookups and vector loops once it outgrows the last-level cache (x86, and ARM64 with SVE; [D147](/en/docs/decisions#d147-prefetching)).
+  There is nothing to set.
+- **Vector loops:** a method that reads through a `Lookup<T>` runs row by row, unless it asks for `SimdMode.Require`
+  ([vector loops](/en/docs/guide/performance/vector-loops); decision [D75](/en/docs/decisions#d75-lookup)). The loop then
+  gathers the other entities' fields, which pays when a vector's targets sit in one table: rows whose targets are spread
+  over several run the method. Give the entities a pass reads the same components and group value
+  ([`[Group]`, `GroupBy`](/en/docs/guide/data/groups)).
 
 `LookupBenchmark` chases 1,000 targets from 10,000 and 100,000 rows and finds accounts by a unique key, through a
 `Lookup<T>` in parallel and on one thread and through a `World` parameter:
@@ -618,7 +624,8 @@ The same call over one list of a [dynamic buffer](/en/docs/guide/data/dynamic-bu
 lambda that captures, is `async` or returns a value is an error ([EECS095](/en/docs/guide/help/analyzer#eecs095), with a
 code fix that passes captured values), a body that uses a `private` member the generated file cannot reach runs
 through a delegate, a call per row and no vector loop ([EECS096](/en/docs/guide/help/analyzer#eecs096); make it
-`internal`), and a body that stays scalar says why ([EECS097](/en/docs/guide/help/analyzer#eecs097)).
+`internal`), and a body that stays scalar says why ([EECS097](/en/docs/guide/help/analyzer#eecs097)). A lambda's loop does not inline
+your own helpers: one that calls a helper runs row by row.
 
 ## Advanced forms [#advanced]
 

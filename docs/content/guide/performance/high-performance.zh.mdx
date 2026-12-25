@@ -273,6 +273,8 @@ after trim: 100 entities in room for 128
 | --- | --- | --- |
 | 凭猜测优化 | 用 [`MeasureSystems`](/zh/docs/guide/basics/systems#measuring-systems) 测，再跑基准 | 大多数系统不是问题 |
 | 热点组件里字段大小不一 | 每个组件一种数值类型、几个字段 | 方法得到[向量循环](/zh/docs/guide/performance/vector-loops) |
+| `Lookup<T>` 读取的实体分散在很多张表里 | 给它们相同的组件和[分组值](/zh/docs/guide/data/groups) | [向量循环](/zh/docs/guide/performance/vector-loops)只能收集一个向量里同处一张表的目标 |
+| 查找的目标散布在一个大 World 各处 | 在读取方的组件上按目标的 `Id.Index` 加 [`[OrderBy]`](/zh/docs/guide/performance/pairs#order-by) | 相邻的行读到的内存也相邻 |
 | 一遍里反复读写一个缓冲 | 用 `stackalloc` 的 span，最后拷进缓冲一次 | 在缓冲的数组里干活远比在栈上慢 |
 | 生成一波时扩容 | 在那之前 `Reserve` | tick 里不为扩容花任何代价 |
 | 定时调用 `TrimExcess()` | 在已知的峰值过后调用 | 丢掉的东西又要重新分配 |

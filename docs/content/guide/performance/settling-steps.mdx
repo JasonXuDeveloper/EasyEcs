@@ -136,6 +136,9 @@ components of the tile entity, the `Entity` and `Scratch`. Any other parameter, 
 step on every update. So a source that changes by itself belongs in a tracked component or a tile of the grid: its
 changes then wake the tiles.
 
+In a plain step where nearly every tile changes (7 in 8), the next 15 updates step all tiles without checking which
+can sleep, and stamp them all: a `[Changed<DynamicBuffer<TCell>>]` reader then visits every stepped tile.
+
 ### `[GaussSeidel]`: in place until it settles [#gauss-seidel]
 
 A plain step moves information one cell per update: a scent needs 40 updates to reach 40 cells away. `[GaussSeidel]` on a
@@ -195,7 +198,9 @@ third plate is not reached in the first because its color runs before the second
   direction of the rows so a field crosses a tile both ways.
 - **`tile.ColdStart(value)`**, after `ExchangeHalo()`, settles the tile from `value` instead of from its current cells.
   Use it for a field whose sources come and go (a distance to a moving target): relaxed from the old values, a removed
-  source only fades away one step at a time.
+  source only fades away one step at a time. The halo stays the neighbors'; to give the border the same value, use
+  `ExchangeHalo(from, to, value)`. A cold-started tile that runs out of `MaxSweeps` starts again from `value` next
+  update, so give it sweeps enough to settle.
 
 **What it gives up.** The values after one update are not those of a plain step, so keep a plain step for water, heat or
 waves where each step is a moment in time. It needs a key of integers, and it takes a `ref Tile`, not a cell method. Multigrid (settling coarser copies of the grid first) is not provided. The

@@ -804,7 +804,7 @@ public ref struct SendPositionsSystem
 ```
 
 逐行的算术写成逐实体方法，生成器会把它变成向量循环（对 span 手写的向量循环会报
-[EECS103](/zh/docs/decisions#d134-eecs103)）；批处理方法用于一次接收一段行的调用：拷贝、span API、原生调用。
+[EECS103](/zh/docs/guide/help/analyzer#eecs103)）；批处理方法用于一次接收一段行的调用：拷贝、span API、原生调用。
 
 ### 并行方法 [#parallel-methods]
 
@@ -937,6 +937,9 @@ Census.CountAlive<Health>(world, ref alive);      // 泛型 runner：先写类�
 - runner 可以是泛型方法，也可以是泛型类型的成员：入口会接收类型参数。
 - [分组过滤](#group-filters)对 runner 不起作用：它不属于任何分组。
 - 批处理和并行 runner 遵循[批处理方法](#batch-methods)和[并行方法](#parallel-methods)的规则。
+- 入口是声明在该类型命名空间里的扩展成员。在类型内部要带类型名调用（`Reports.SumHealth(world, ref total)`）：
+  只写方法名会绑定到你自己的方法，编译不过。没有导入该命名空间的文件需要加 `using`（[EECS122](/zh/docs/guide/help/analyzer#eecs122)）。
+  `[Drain]` 和 `[EntityMethod]` 的入口也一样。
 - 入口不能和类型里已有的方法冲突（[EECS021](/zh/docs/guide/help/analyzer#eecs021)），局部函数也不能当 runner（[EECS024](/zh/docs/guide/help/analyzer#eecs024)）。
 - 和其他结构变更代码一样，要在 World 的所有者线程上调用。
 
