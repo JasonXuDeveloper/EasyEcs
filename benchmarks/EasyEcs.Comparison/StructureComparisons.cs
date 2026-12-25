@@ -108,8 +108,8 @@ public struct FFollows : F.ILinkRelation
 public struct FFame : F.IComponent { public int Value; }
 
 /// <summary>
-/// Friend lists as a multi-target relation: 10,000 players following 8 others each. Per operation 100 players
-/// unfollow one player and follow another, then the followers of 100 players are counted and walked.
+/// Friend lists as a multi-target relation: 10,000 players following 8 others each. Per operation 100 players unfollow
+/// the one they followed first and follow somebody new, then the followers of 100 players are counted and walked.
 /// <list type="bullet">
 /// <item>EasyEcs: <c>IRelation</c> (a <c>DynamicBuffer</c> of links per entity), <c>Relations&lt;T&gt;()</c> counts
 /// and finds the followers.</item>
@@ -128,7 +128,7 @@ public class RelationComparison
     private RelationIndex<Follows> _followers;
     private F.EntityStore _store;
     private F.Entity[] _fPlayers;
-    private int _next;
+    private int _next, _lap;
 
     [GlobalSetup(Target = nameof(EasyEcs_Relations))]
     public void SetupEasyEcs()
@@ -174,18 +174,18 @@ public class RelationComparison
         (_world, _store) = (null, null);
     }
 
-    private static int Target(int player, int k) => (player + k * 97) % Players;
+    /// <summary>The k-th player this one follows, never themselves; any 9 in a row are different players.</summary>
+    private static int Target(int player, int k) => (player + 1 + k * 97 % (Players - 1)) % Players;
 
     [Benchmark(Baseline = true)]
     public int EasyEcs_Relations()
     {
         for (int i = 0; i < 100; i++)
         {
-            var player = _players[NextPlayer()];
-            ref readonly var links = ref player.Read<DynamicBuffer<Follows>>();
-            var dropped = links[(_next + i) % links.Count].Target;
-            player.Unlink<Follows>(dropped);
-            player.Link(new Follows(_players[NewTarget(i)]));
+            int p = NextPlayer();
+            var player = _players[p];
+            player.Unlink<Follows>(_players[Target(p, _lap)]);
+            player.Link(new Follows(_players[Target(p, _lap + Links)]));
         }
 
         int total = 0;
@@ -204,11 +204,10 @@ public class RelationComparison
     {
         for (int i = 0; i < 100; i++)
         {
-            var player = _fPlayers[NextPlayer()];
-            var links = player.GetRelations<FFollows>();
-            var dropped = links[(_next + i) % links.Length].Target;
-            player.RemoveRelation<FFollows>(dropped);
-            player.AddRelation(new FFollows { Target = _fPlayers[NewTarget(i)] });
+            int p = NextPlayer();
+            var player = _fPlayers[p];
+            player.RemoveRelation<FFollows>(_fPlayers[Target(p, _lap)]);
+            player.AddRelation(new FFollows { Target = _fPlayers[Target(p, _lap + Links)] });
         }
 
         int total = 0;
@@ -222,17 +221,29 @@ public class RelationComparison
         return total;
     }
 
-    private int NextPlayer() => _next = (_next + 7919) % Players;
-    private int NewTarget(int i) => (_next + i * 31 + 1) % Players;
+    /// <summary>The next player to change a link: a lap changes one link of everybody.</summary>
+    private int NextPlayer()
+    {
+        if (_next == 0) _lap++;
+        return _next = (_next + 7919) % Players;
+    }
+
     private int Star(int i) => (_next + i * 13) % Players;
 
-    /// <summary>Warm up, then check every player's follower count against the links the players hold.</summary>
-    private static void Check(Func<int> operation, Func<int, int> followers, Func<int, int[]> targets)
+    /// <summary>Warm up until every player's first links are all replaced, then check that every player still follows 8 others, and every player's
+    /// follower count against the links the players hold.</summary>
+    private void Check(Func<int> operation, Func<int, int> followers, Func<int, int[]> targets)
     {
-        for (int i = 0; i < 20; i++) operation();
+        (_next, _lap) = (0, 0);
+        for (int i = 0; i < 950; i++) operation(); // nine laps and a half
         var expected = new int[Players];
         for (int p = 0; p < Players; p++)
-            foreach (int t in targets(p)) expected[t]++;
+        {
+            var followed = targets(p);
+            if (followed.Length != Links) throw new InvalidOperationException($"player {p} follows {followed.Length}, expected {Links}");
+            foreach (int t in followed) expected[t]++;
+        }
+
         for (int p = 0; p < Players; p++)
             if (followers(p) != expected[p])
                 throw new InvalidOperationException($"player {p} has {followers(p)} followers, expected {expected[p]}");
