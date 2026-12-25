@@ -205,6 +205,8 @@ flowchart TB
 - 遍历开始前记下每张表的行数，遍历期间新建或搬进来的实体不会被访问：每个实体最多访问一次。
 - 任何可能重新分配存储、搬行或翻存在位的变更都会递增 `StorageVersion`。行循环每处理完一个实体检查一次，只有变了才
   重新读取列引用。没有墓碑的表跑的是去掉墓碑检查的行循环（[D25](/zh/docs/decisions)）。
+- 在条件成立时修改本行实体的[向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)会先标记这些行，
+  这一遍结束时批量应用修改，循环因此保持向量化。
 
 <Tabs items={['击杀 10 个', '击杀 1,000 个']}>
 <Tab value="击杀 10 个">
@@ -231,7 +233,7 @@ flowchart TB
 - **池化的冷状态**：`Query` 遍历的每表簿记放在 `QueryWalk` 里，按线程和嵌套层级池化。
 - **只构造一次的缓存**：转移边、查询缓存项、预制体目标表和溢出掩码都在第一次需要时分配，稳态路径上从不分配。
 - **有界增长**：表满了翻倍，只在你调 `TrimExcess` 时才收缩；id 回收；缓冲复用。
-- **并行调度器** 用可复用的线程池工作项，不用 `Parallel.For`（每次调用一个闭包和状态）；[`Reduce<T>`](/zh/docs/guide/performance/threading#reductions)
+- **并行调度器** 用自己的可复用帮手线程和工作项，不用 `Parallel.For`（每次调用一个闭包和状态）；[`Reduce<T>`](/zh/docs/guide/performance/threading#reductions)
   把每块的部分结果放在调度器复用的 job 副本里，所以并行求总数在第一遍之后不分配。
 - **唯一键直接存实体**：唯一索引把每个键唯一的实体存在键自己的记录里，每个键不分配数组，查找只读一条记录。直接映射的键
   （`IDirectMapped<TKey>`）读槽位数组的一个元素就找到，和手写的网格一样快，槽位找不到的键还有哈希兜底（[D71](/zh/docs/decisions#d71-direct-index)）。
@@ -254,7 +256,7 @@ flowchart TB
 | 变更过滤 | 字摘要一次比 4 个；混合字的行 tick 一条指令比 4 个 |
 | 一段连续行的写入 | 一次向量化填充它们的 tick |
 | 关闭墓碑 | 把行当作 `long` 读，搜索负的 id |
-| 你的系统 | 组件有 1 到 4 个同类型数值的逐行 `[ForEach]` 方法，会以[生成器写出的 `Vector<T>` 循环](/zh/docs/guide/performance/vector-loops)运行（多个字段靠解交错加载和交错存储），结果逐位相同，没有向量化的方法由 EECS055 说明原因；其余情况由批量方法拿到对齐列的 span |
+| 你的系统 | 逐行的 `[ForEach]` 方法在条件允许时以[生成器写出的向量循环](/zh/docs/guide/performance/vector-loops)运行，结果逐位相同（[方法里能用什么](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)）；没有向量化的方法由 EECS055 说明原因；其余情况由批量方法拿到对齐列的 span |
 
 <BenchTable bench="CountBenchmark" />
 
@@ -268,34 +270,42 @@ flowchart TB
 
 ## 并行调度器 [#parallel-runner]
 
-并行工作在调用线程加上最多 `MaxDegreeOfParallelism - 1` 个可复用的 `IThreadPoolWorkItem` 帮手上运行
-（[D22](/zh/docs/decisions)）。用到它的有两种工作：
+并行工作在调用线程加上最多 `MaxDegreeOfParallelism - 1` 个本库自己的帮手线程上运行（每个进程一组固定的线程，不用线程池：
+[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）。用到它的有两种工作：
 
 - **并行阶段**：开启 `WorldOptions.ParallelSystems` 后，相邻、彼此没有顺序约束、访问也不冲突（由生成的访问集判断）的
-  系统组成一个阶段，同时运行。
+  系统组成一个阶段，同时运行。一个 tick 里有几个系统做互不相关的工作时用它
+  （[并行系统](/zh/docs/guide/performance/threading#parallel-systems)）。
 - **`[ForEach(Parallel = true)]`**：方法的行按块运行，块大小是 64 行的倍数（存在位的字不会跨块），线程做完一块就通过共享游标
-  领下一块，也就是 OpenMP 的 `schedule(dynamic, n)`。默认每块约为每个线程份额的四分之一，在 1,024 到 16,384 行之间；写追踪组件的方法，
-  块大小是 4,096 行的倍数、至少 4,096 行，两个线程不会共用一个 4,096 行的区段的变更 tick 摘要。行少而重时用 `ChunkSize = n` 指定 `n`；
-  这时共用一个块的线程用原子 OR 置摘要，每写 64 行一次（[D67](/zh/docs/decisions#d67-chunk-rows)）。[`Reduce<T>`](/zh/docs/guide/performance/threading#reductions)
-  参数让每块有自己的部分结果：每段连续的行一个局部变量，参数是按 `ref` 传入的普通结构体，JIT 把它留在寄存器里，每行没有锁也没有原子操作；这一遍结束时调度器按块的顺序合并这些副本（[D69](/zh/docs/decisions#d69-reductions)）。
+  领下一块，也就是 OpenMP 的 `schedule(dynamic, n)`。行很多或每行很重的单个方法用它
+  （[并行方法](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。
+
+调度器按测得的每行开销决定块大小：每个线程约四块，每块保持在 5 到 25 µs 之间，所以重的行不用任何设置就会分到小块
+（[D130](/zh/docs/decisions#d130-measured-chunks)）。每块要合并结果的一遍
+（[`Reduce<T>`](/zh/docs/guide/performance/threading#reductions)、[`Emit<T>`](/zh/docs/guide/performance/threading#emit)）只按行数和字节数
+切分，约 64 块、每块至少 32 KB，结果因此与线程数和机器无关（[D125](/zh/docs/decisions#d125-scheduler-tuning)）。
+[`ChunkSize`](/zh/docs/guide/performance/threading#chunk-rows) 可以覆盖这个选择。归约让每块有自己的部分结果：每段连续的行一个局部
+变量，JIT 把它留在寄存器里，每行没有锁也没有原子操作；这一遍结束时调度器按块的顺序合并（[D69](/zh/docs/decisions#d69-reductions)）。
 
 ```mermaid
 flowchart LR
     U["Update"] --> S{"最近几次<br/>帮手划算吗？"}
-    S -->|划算| P["调用线程 + 线程池工作项<br/>分块领取"]
+    S -->|划算| P["调用线程 + 帮手线程<br/>分块领取"]
     S -->|不划算| A["调用线程独自跑"]
     A -->|16..1,024 次后试探，<br/>或慢了 1.5 倍时| P
-    P -->|比工作本身快五分之一| S
+    P -->|比工作本身快五分之一，<br/>且不比独自跑慢| S
 ```
 
-每个 job、每个阶段都测量自己的运行：只要帮手能让一次运行至少快五分之一，就留着；独自运行的 job 隔一段时间再试探，间隔
-从 16 次翻倍到 1,024 次。唤醒一个停放的线程池线程要几微秒到几百微秒，所以两个 tick 之间的小遍历宁可独自跑，也不白烧
-CPU。没有自旋，也没有专用线程。
+每个 job、每个阶段都测量自己的运行：只要带帮手的一次运行比各项的线程时间之和快五分之一，并且不比独自运行慢四分之一以上
+（独自运行的时间隔一段时间测一次），帮手就留着。所以行之间抢一把锁的遍历会在一个线程上跑；独自运行的 job 隔一段时间再试探，
+间隔从 16 次翻倍到 1,024 次。唤醒一个停放的线程要几微秒到几百微秒，所以两个 tick 之间的小遍历宁可独自跑，也不白烧 CPU。
+没有事可做的帮手先自旋 100 µs 再停放，因此一个 tick 里接连的遍历发现它还醒着。
 
 <BenchChart bench="ParallelPassBenchmark" title="驱动 100,000 个实体，单线程与并行" />
 <BenchChart bench="ParallelSystemsBenchmark" title="四个互不相关的系统，串行与作为一个并行阶段" />
 
 参考机器只有 4 核，而且这次运行的并行数字误差很大：把它们理解为“多核下更快”，不要当成精确的加速比。
+
 
 ## 代价 [#trade-offs]
 
@@ -306,7 +316,7 @@ CPU。没有自旋，也没有专用线程。
   再分配，所以该在高峰过后调，不该放进 tick（[还回内存](/zh/docs/guide/production/diagnostics#trim)）。
 - **每个 World 只属于一个线程。** 结构变更和组件写入都归它（[D13](/zh/docs/decisions)）；并行来自并行阶段、并行方法
   和每个线程一个 World。
-- **只支持 .NET 10**（[D15](/zh/docs/decisions)）：不支持 Unity，也不支持更老的运行时。
+- **只支持 .NET 10 及更新版本**（[D15](/zh/docs/decisions)）：不支持 Unity，也不支持更老的运行时。
 
 ## 相关页面 [#related]
 
