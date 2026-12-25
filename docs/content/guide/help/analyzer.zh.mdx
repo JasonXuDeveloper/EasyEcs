@@ -3713,6 +3713,9 @@ public ref struct Diffuse
 用 `ref` 接收瓦片的方法用 `Write(row)` 写行：遍历为每个瓦片保存第二个缓冲区，交换两者（每个瓦片 O(1)），只给变了的瓦片打 tick，
 不会变化的瓦片可以休眠。单元格方法的 `out` 单元格和当前单元格同类型时，也用同样的方式步进瓦片。当方法体只做这次拷贝时，在编译结束时报出。
 
+只有别处没有引用提交方法时，修复才删掉它。这时如果系统里只有这个提交，系统和它的 `AddSystem<T>()` 语句也一起删掉；缓冲的元素类型
+在别处没有引用时同样删掉。保留下来的提交由 [EECS121](#eecs121) 报告。
+
 ```csharp tab="报告" doccheck=alone,expect-EECS116
 using System.Runtime.InteropServices;
 

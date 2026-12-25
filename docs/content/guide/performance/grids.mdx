@@ -257,10 +257,47 @@ A `TileRow` says where a row is (`row.Y`, `row.Z`), and `row.Index` is its first
 
 Other things a `Tile` offers: `tile[x, y, z]` reads any cell including the halo, `tile.Cells` the tile's own cells
 without copying, `tile.Beside(face)` or `tile.Beside(dx, dy, dz)` the neighbor entity. `tile.Rows` returns a `TileRows`, the walk `foreach` enumerates.
-`cursor.Columns(step)` walks the columns of a row (`TileColumns`): each step is a `Cursor` whose `X` is the column, with
-loads and `col.Store(vector, into)` at offsets from it. A load outside the
-loop the generator can follow is checked at each call
+A load outside a column loop the generator can follow is checked at each call
 ([EECS120](/en/docs/guide/help/analyzer#eecs120)).
+
+`cursor.Columns(step)` walks the columns of a row (`TileColumns`): each step is a `Cursor` whose `X` is the column, with
+loads at offsets from it, and `col.Store(vector, into)` writes a vector into `into` at that column. It is the other way to
+write a row loop: the column's address is computed once and every offset folds into its load, so prefer it to
+`for (x ...) cells.Load128(x + dx)` in a stencil you measure as hot.
+
+```csharp doccheck=alone
+using System.Runtime.Intrinsics;
+
+public record struct PlatePos(int X, int Z);
+
+[Tile(Width = 16, Depth = 16)]
+public partial record struct Field([LookupKey] PlatePos Pos) : IComponent;
+
+public record struct Heat(float Value);
+
+[EcsSystem]
+public ref struct WarmSystem
+{
+    [ForEach(Parallel = true, ChunkSize = 64)]
+    static void Step(ref Tile<Heat, Field> heat)
+    {
+        heat.ExchangeHalo();
+        foreach (var row in heat.Rows())     // every row: each cell gains warmth, the cold ones too
+        {
+            var into = heat.Write(row);      // the row the step writes, never the cells being read
+            foreach (var col in heat.At(row).Columns(4))
+            {
+                var sum = col.Load128<float>(-1) + col.Load128<float>(1)
+                    + col.Load128<float>(0, 0, -1) + col.Load128<float>(0, 0, 1);
+                col.Store(sum * 0.25f + Vector128.Create(0.01f), into);
+            }
+        }
+    }
+}
+```
+
+The step is 1 to `Width`, and for a store it must be at least the cells of the vector (4 floats in a `Vector128`):
+`Store` throws where it would pass the end of the row. `into` is the `Span` of `Width` cells that `Write(row)` hands out.
 
 A method that writes its own stencil loop over plain neighbor reads is what the cell method does for you; the analyzer
 suggests that form ([EECS103](/en/docs/guide/help/analyzer#eecs103)). One method takes one `Tile` per cell type and grid

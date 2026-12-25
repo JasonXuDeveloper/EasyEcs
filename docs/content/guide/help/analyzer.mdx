@@ -3947,6 +3947,10 @@ tile), stamps only the tiles that changed and lets the tiles that cannot change 
 way when its `out` cell has the cell's own type. Reported at the end of the compilation, for a method whose body is only the
 copy.
 
+The fix deletes the commit only when nothing else names it. It then also deletes the commit's system, with its
+`AddSystem<T>()` statements, when the commit was all the system held, and the buffer's element type when nothing else
+names it. A commit that stays is reported by [EECS121](#eecs121).
+
 ```csharp tab="Reported" doccheck=alone,expect-EECS116
 using System.Runtime.InteropServices;
 
