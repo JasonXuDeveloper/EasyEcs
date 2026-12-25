@@ -362,6 +362,10 @@ world.Instantiate(Monsters.Troll, 5_000);             // 不扩容，不分配
 
 `count` 为负数，或者加上它会超过一个 World 能容纳的实体数时，抛 `ArgumentOutOfRangeException`。
 
+在 Linux 5.14 及以上，预留还会立即提交内存，填充它的那个 tick 不再付缺页的代价
+（[D163](/zh/docs/decisions#d163-populate-reservations)）。透明大页开启时，预留出的大表放在 2 MiB 页上；逐行长大的表不会
+（[FAQ](/zh/docs/faq#huge-pages)）。
+
 <Callout type="idea" title="适合">
   启动时预留已知的峰值（一台服务器接纳的玩家数、一个区域容纳的怪物数），以及提前一个 tick 就知道大小的一波生成（突袭、副本刷怪）。
 </Callout>

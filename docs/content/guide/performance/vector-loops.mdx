@@ -141,6 +141,11 @@ One exception: a component holding one struct of 5 to 16 fields of one 4-byte or
 matrix) gets a loop when the method does the same to each of them, such as recomputing stats from a base. A value that
 is only copied, or written under a condition, stays scalar, and EECS055 says why.
 
+A component holding an `[InlineArray]` of at most 16 numbers counts as that many lanes, and a `for` or `foreach` of at
+most 16 steps with a constant count, over its elements, is unrolled into the row loop. A longer array or a bound that is
+not a constant keeps the method scalar. Reading one element at an index the row holds is the table case in the list of
+parameters below.
+
 ### What a method may use [#what-a-method-may-use]
 
 A method qualifies when it is `static`, returns nothing, and its parameters and body stay within these lists.
@@ -157,12 +162,12 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
 | [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. By default the method runs one row at a time, which can be faster when the targets are spread over many tables. A key lookup (`TryFind`, `Find`, `Count`) has no vector form |
-| `Mut<T>`, `World`, `EntitySpan`, spans, `Scratch<T>`, `DynamicBuffer<T>`, `Tile` | No. Loops over the buffer's elements inside the method can still be vectorized |
+| `Mut<T>`, `World`, `EntitySpan`, spans, `Scratch<T>`, `DynamicBuffer<T>`, `Tile` | No. A [loop over a span or a buffer](/en/docs/guide/data/dynamic-buffers#loops) inside the method can still get a vector loop of its own |
 
 **Structural changes.** A change of the row's entity under a condition
 (`if (hp.Value <= 0) entity.SetDead();`, `Remove…`, `Set…`, `[Consume]`) stays vectorized: the loop marks the rows and
-the change is applied in bulk when the pass ends. It works when the method does not take the component it changes and the
-value is the same for every row. Several changes under one condition (freeze a unit, disable its `Attack`) stay
+the change is applied in bulk when the pass ends. It works when the value is the same for every row and the method, if it takes the
+component it changes, does not use it after the change (`if (--burning.Ticks == 0) unit.RemoveBurning();` qualifies). Several changes under one condition (freeze a unit, disable its `Attack`) stay
 together: every marked row gets all of them, in the method's order. Changes under different conditions, or a value that
 differs per row, run one row at a time: write one method per condition. When the method only reads and about one row in ten
 or fewer changes, `SimdMode.Require` gives it the loop anyway: the loop marks the rows, and the method runs again on
@@ -209,7 +214,10 @@ time; write `Math.Min(Math.Max(x, low), high)` there, which never throws.
 **Lane sizes.** Lanes of one size and of twice that size go together (`short` with `int`, `int` with `long`). A
 `byte` with a `float` is four times apart, so widen the `byte` to `short` or split the method. Small lanes are fast: 64
 `byte` values or 32 `short` values fit in one AVX-512 vector. Compare them with a constant, or with a local or parameter of the
-same small type.
+same small type. In `byte` and `short` lanes, `/` and `%` work only by a constant power of two.
+
+A component with `[StructLayout(LayoutKind.Sequential)]` and no `Pack` or `Size` keeps its loop; `Explicit`, `Pack` or
+`Size` keep it scalar.
 
 **A `bool`** among other fields that the method uses keeps it scalar: put the flag in a component of its own, or use a
 tag.
@@ -273,7 +281,7 @@ Native AOT compiles for a fixed instruction set. The default has no AVX-512, so 
 | Value | Meaning |
 | --- | --- |
 | `Auto` (default) | A vector loop where the method qualifies, else one row at a time |
-| `Require` | A vector loop or the build fails ([EECS056](/en/docs/guide/help/analyzer#eecs056)). Also turns on the gathers of `Lookup<T>` |
+| `Require` | A vector loop or the build fails ([EECS056](/en/docs/guide/help/analyzer#eecs056)). Also turns on the gathers of `Lookup<T>`, and takes the 512, 256 and 128-bit forms the generator would leave out as not worth it |
 | `Off` | Always one row at a time |
 
 A method that does not qualify still gives correct results, only slower. Where speed depends on the loop, say
@@ -310,14 +318,13 @@ public ref struct MeasureSpeed
 
 ### Float results: `FloatMode` [#float-mode]
 
-| Value | `Sin`, `Cos`, `Exp`, `Log`, `Log2`, `Hypot` | A float sum (`Reduce<T>`, a singleton total, a loop over a buffer) |
+| Value | `Sin`, `Cos`, `Tan`, `Exp`, `Log`, `Log2`, `Log10`, `Hypot`, and of floats `Sinh`, `Cosh`, `Tanh`, `Pow` | A float sum (`Reduce<T>`, a singleton total, a loop over a buffer) |
 | --- | --- | --- |
 | `Exact` (default) | Bit for bit: called once per lane if the body does enough besides them, else the method stays scalar | The method stays scalar |
-| `Fast` | .NET's vector approximations, 1 to 2 ulp from the scalar functions | Each lane adds its own share, so the rounding differs |
+| `Fast` | .NET's vector approximations, within about 2 ulp of the scalar functions (`Tan` within 4) | Each lane adds its own share, so the rounding differs |
 
-`Fast` also gives a vector form to `Tan`, `Log10`, `Sinh`, `Cosh` and `Tanh` of floats and to `Pow` (`float` by any
-exponent, `double` by 2, 3, 4, -1, -2 or 0.5), and it divides by a constant by multiplying with its reciprocal.
-
+`Pow` of floats takes any exponent; `Pow` of doubles has a vector form only by 2, 3, 4, -1, -2 and 0.5. `Fast` also divides
+by a constant by multiplying with its reciprocal.
 `Fast` results can differ from the method's and from another machine's, as Burst's `FloatMode.Fast`. Integer sums, and
 `Min` / `Max` of any lane type, are exact either way.
 

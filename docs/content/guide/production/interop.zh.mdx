@@ -184,6 +184,9 @@ Go 模块 `github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs/v4`。生成�
 绑定和库不会错位。如果你用的仓库里没有该版本，用 EasyEcs 仓库的 `tools/native/bindings.sh <文件夹>` 暂存这些包，再让宿主指向它们
 （`[patch.crates-io]` 条目、npm 的 `overrides` 条目，或 Go 的 `replace`）。
 
+与语言保留字重名的名称会改名：C 在末尾加 `_`，Rust 写成 `r#name`，Go 加前缀 `_`；与 Rust 或 Go 里已有类型重名的结构体加后缀
+`Value`。在 Node 里，句柄和实体是 `BigInt`，64 位字段在能精确表示时是 number。
+
 绑定会记住你发布到的文件夹。库放到别处时要告诉它们：
 
 | 宿主 | 从哪里找 |
@@ -350,7 +353,7 @@ Rust、Node 和 Go 绑定把负状态码变成带状态和消息的错误。
 | `easyecs_size_of` | 导出类型的字节数（`"position"`、`"movers_run"`） |
 | `easyecs_world_remove_system` | 移除宿主系统 |
 
-分组查一次（`easyecs_world_group(world, "Physics", &group)`）并保存 id；`"Default"` 是 0。往分组里加过系统，这个分组才存在于该
+分组查一次（`easyecs_world_group(world, "Physics", &group)`）并保存 id；`"Default"` 是 0；两个分组同名时会被拒绝。往分组里加过系统，这个分组才存在于该
 World。
 
 `NativeAbi.Version`（头文件里的 `EASYECS_ABI_VERSION`）是绑定编写时对应的版本。major 不同或 minor 更低的库不是它们声明的那个。
