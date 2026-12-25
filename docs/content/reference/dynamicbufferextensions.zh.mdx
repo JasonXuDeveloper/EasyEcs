@@ -22,7 +22,7 @@ public static void Add<T>(this ref DynamicBuffer<T> buffer, in T item);
 
 追加 `item`。均摊 O(1)；只有列表扩容时才分配内存。
 
-**复杂度**（[API 表](/zh/docs/api)）：均摊 O(1) / O(items)
+**复杂度**（[API 表](/zh/docs/api)）：均摊 O(1) / O(元素数)
 
 ### `AddRange` [#addrange]
 
@@ -32,7 +32,7 @@ public static void AddRange<T>(this ref DynamicBuffer<T> buffer, params ReadOnly
 
 追加 `items`（列表写成 `CollectionsMarshal.AsSpan(list)`，不复制）。O(items)。
 
-**复杂度**（[API 表](/zh/docs/api)）：均摊 O(1) / O(items)
+**复杂度**（[API 表](/zh/docs/api)）：均摊 O(1) / O(元素数)
 
 ### `AsSpan` [#asspan]
 
