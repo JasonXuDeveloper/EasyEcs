@@ -11,6 +11,7 @@
     "actors",
     "godot",
     "../example",
-    "voxel-server"
+    "voxel-server",
+    "interop"
   ]
 }
