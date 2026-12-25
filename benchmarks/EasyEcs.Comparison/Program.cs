@@ -101,6 +101,7 @@ public static class Program
             ("Parallel DefaultEcs", parallel.SetupDefaultEcs, parallel.Cleanup),
             ("Save EasyEcs", saves.SetupEasyEcs, saves.Cleanup),
             ("Save Friflo", saves.SetupFriflo, saves.Cleanup),
+            ("Save Arch", saves.SetupArch, saves.Cleanup),
             ("Save DefaultEcs", saves.SetupDefaultEcs, saves.Cleanup),
             ("Conditional EasyEcs", conditional.SetupEasyEcs, conditional.Cleanup),
             ("Conditional Friflo", conditional.SetupFriflo, conditional.Cleanup),

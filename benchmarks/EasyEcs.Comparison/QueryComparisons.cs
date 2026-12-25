@@ -1,9 +1,12 @@
 using System;
 using System.IO;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 using EasyEcs;
 using Nino.Core;
+using Arch.Persistence;
 using Rng = EasyEcs.Benchmark.Scenario.Rng;
 using A = Arch.Core;
 using D = DefaultEcs;
@@ -227,6 +230,43 @@ public static class ScorchRules
     }
 }
 
+/// <summary>The hand-written vector loop of the conditional case (phase and damage interleaved, health on its own).</summary>
+public static class SimdScorch
+{
+    public static int Run(Span<long> scorches, Span<float> bloods)
+    {
+        var three = new Vector<int>(3);
+        var recovery = new Vector<float>(ScorchRules.Recovery);
+        var full = new Vector<float>(ScorchRules.Full);
+        var low = new Vector<long>(0xFFFF_FFFFL);
+        var burned = Vector<int>.Zero;
+        int i = 0, width = Vector<int>.Count, half = Vector<long>.Count;
+        for (; i + width <= bloods.Length; i += width)
+        {
+            var a = new Vector<long>(scorches[i..]);
+            var b = new Vector<long>(scorches[(i + half)..]);
+            var phase = Vector.Narrow(a, b) + Vector<int>.One;
+            phase = Vector.ConditionalSelect(Vector.Equals(phase, three), Vector<int>.Zero, phase);
+            var damage = Vector.AsVectorSingle(Vector.Narrow(Vector.ShiftRightLogical(a, 32), Vector.ShiftRightLogical(b, 32)));
+            var burn = Vector.Equals(phase, Vector<int>.Zero); // -1 where the unit burns
+            burned -= burn;
+            var blood = new Vector<float>(bloods[i..]);
+            var delta = Vector.ConditionalSelect(Vector.AsVectorSingle(burn), -damage, recovery);
+            Vector.Min(Vector.Max(blood + delta, Vector<float>.Zero), full).CopyTo(bloods[i..]);
+            Vector.Widen(phase, out var first, out var second);
+            Vector.ConditionalSelect(low, first, a).CopyTo(scorches[i..]);
+            Vector.ConditionalSelect(low, second, b).CopyTo(scorches[(i + half)..]);
+        }
+
+        int total = Vector.Sum(burned);
+        var rest = MemoryMarshal.Cast<long, FScorch>(scorches);
+        for (; i < bloods.Length; i++)
+            if (ScorchRules.Tick(ref rest[i].Phase, rest[i].Damage, ref bloods[i]))
+                total++;
+        return total;
+    }
+}
+
 public struct FScorch : F.IComponent { public int Phase; public float Damage; }
 public struct FBlood : F.IComponent { public float Value; }
 public struct AScorch { public int Phase; public float Damage; }
@@ -241,7 +281,8 @@ public struct DBlood { public float Value; }
 /// <list type="bullet">
 /// <item>EasyEcs: a plain <c>[ForEach]</c> method with a <c>ref Reduce&lt;T&gt;</c> total, written for one unit; the
 /// generator writes the vector loop (<c>SimdMode.Require</c> keeps it one).</item>
-/// <item>Friflo: a loop over the query's chunk spans.</item>
+/// <item>Friflo: a loop over the query's chunk spans, and the same tick written by hand with <c>Vector&lt;T&gt;</c> over
+/// those spans (<c>Friflo_Simd</c>), to show what a user can reach by hand.</item>
 /// <item>Arch: a loop over the query's chunks (<c>GetChunkIterator</c>, <c>Unsafe.Add</c>).</item>
 /// <item>DefaultEcs: an entity set and the component pools' spans.</item>
 /// </list>
@@ -274,7 +315,7 @@ public class ConditionalComparison
         Check(EasyEcs_Vector, i => units[i].Read<Blood>().Value);
     }
 
-    [GlobalSetup(Target = nameof(Friflo_Chunks))]
+    [GlobalSetup(Targets = [nameof(Friflo_Chunks), nameof(Friflo_Simd)])]
     public void SetupFriflo()
     {
         _store = new F.EntityStore();
@@ -284,6 +325,14 @@ public class ConditionalComparison
                 new FBlood { Value = ScorchRules.Full });
         _fUnits = _store.Query<FScorch, FBlood>();
         Check(Friflo_Chunks, i => units[i].GetComponent<FBlood>().Value);
+        // the hand-written loop, from the same start (the check above ran 30 ticks)
+        for (int i = 0; i < Units; i++)
+        {
+            units[i].GetComponent<FScorch>().Phase = ScorchRules.Phase(i);
+            units[i].GetComponent<FBlood>().Value = ScorchRules.Full;
+        }
+
+        Check(Friflo_Simd, i => units[i].GetComponent<FBlood>().Value);
     }
 
     [GlobalSetup(Target = nameof(Arch_Chunks))]
@@ -344,6 +393,20 @@ public class ConditionalComparison
                     burned++;
         }
 
+        return burned;
+    }
+
+    /// <summary>
+    /// The same tick written by hand over the chunk spans with <c>Vector&lt;T&gt;</c>: a unit's phase and damage are
+    /// one 64-bit lane, narrowed into a vector of phases and one of damages; the condition is a mask, each limit a
+    /// maximum or minimum.
+    /// </summary>
+    [Benchmark]
+    public int Friflo_Simd()
+    {
+        int burned = 0;
+        foreach (var (scorches, bloods, _) in _fUnits.Chunks)
+            burned += SimdScorch.Run(MemoryMarshal.Cast<FScorch, long>(scorches.Span), MemoryMarshal.Cast<FBlood, float>(bloods.Span));
         return burned;
     }
 
@@ -973,6 +1036,8 @@ public record struct Stock(int Gold, int Wood) : EasyEcs.IComponent;
 
 public struct FSpot : F.IComponent { public float X, Y; }
 public struct FStock : F.IComponent { public int Gold, Wood; }
+public struct ASpot { public float X, Y; }
+public struct AStock { public int Gold, Wood; }
 public record struct DSpot(float X, float Y);
 public record struct DStock(int Gold, int Wood);
 
@@ -982,6 +1047,8 @@ public record struct DStock(int Gold, int Wood);
 /// <list type="bullet">
 /// <item>EasyEcs: <c>Save</c> / <c>Load</c>, binary (Nino; unmanaged rows copied with a field hash).</item>
 /// <item>Friflo: <c>EntitySerializer</c>, JSON (<c>WriteStore</c> / <c>ReadIntoStore</c>, into a kept store).</item>
+/// <item>Arch: <c>ArchBinarySerializer</c> of its first-party package <c>Arch.Persistence</c>, through a stream into a
+/// new world (faster than serializing into a buffer writer and reading a <c>byte[]</c>).</item>
 /// <item>DefaultEcs: <c>BinarySerializer</c>, binary (<c>Serialize</c> / <c>Deserialize</c>, a new world each time;
 /// the previous one is disposed).</item>
 /// </list>
@@ -995,6 +1062,8 @@ public class SaveComparison
     private EasyEcs.World _world, _loaded;
     private readonly NinoArrayBufferWriter _bytes = new();
     private F.EntityStore _store, _fLoaded;
+    private A.World _arch, _aLoaded;
+    private readonly ArchBinarySerializer _archSerializer = new();
     private F.Serialize.EntitySerializer _serializer;
     private D.World _default, _dLoaded;
     private D.Serialization.BinarySerializer _binary;
@@ -1031,6 +1100,37 @@ public class SaveComparison
         });
     }
 
+    [GlobalSetup(Target = nameof(Arch_Binary))]
+    public void SetupArch()
+    {
+        _arch = A.World.Create();
+        for (int i = 0; i < Units; i++) _arch.Create(new ASpot { X = i, Y = -i }, new AStock { Gold = i % 100, Wood = i % 7 });
+        Check(() => Arch_Binary(), ArchSum);
+    }
+
+    private long ArchSum()
+    {
+        long sum = 0;
+        foreach (ref var chunk in _aLoaded.Query(new A.QueryDescription().WithAll<ASpot, AStock>()).GetChunkIterator())
+        {
+            var first = chunk.GetFirst<ASpot, AStock>();
+            foreach (var i in chunk)
+                sum += (long)Unsafe.Add(ref first.t0, i).X + Unsafe.Add(ref first.t1, i).Gold + Unsafe.Add(ref first.t1, i).Wood;
+        }
+
+        return sum;
+    }
+
+    [Benchmark]
+    public A.World Arch_Binary()
+    {
+        _stream.SetLength(0);
+        _archSerializer.Serialize(_stream, _arch);
+        _stream.Position = 0;
+        if (_aLoaded != null) A.World.Destroy(_aLoaded); // the world of the previous load
+        return _aLoaded = _archSerializer.Deserialize(_stream);
+    }
+
     [GlobalSetup(Target = nameof(DefaultEcs_Binary))]
     public void SetupDefaultEcs()
     {
@@ -1058,6 +1158,9 @@ public class SaveComparison
         _loaded?.Dispose();
         _default?.Dispose();
         _dLoaded?.Dispose();
+        if (_arch != null) A.World.Destroy(_arch);
+        if (_aLoaded != null) A.World.Destroy(_aLoaded);
+        (_arch, _aLoaded) = (null, null);
         (_world, _loaded, _store, _fLoaded, _default, _dLoaded) = (null, null, null, null, null, null);
     }
 
