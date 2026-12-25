@@ -267,7 +267,10 @@ flowchart TB
   title="100,000 个实体的移动：逐实体和向量化的批量方法"
 />
 
-<BenchTable bench="KernelBenchmark" />
+生成的循环带来多少，100,000 行上测量。每条规则只按一行写一次，测两遍：逐行运行（`OneByOne`）和作为它的向量循环运行
+（`VectorLoop`）；倒数第二列是相对逐行的耗时（`VectorLoopBenchmark`）：
+
+<BenchTable bench="VectorLoopBenchmark" />
 
 ## 并行调度器 [#parallel-runner]
 
