@@ -88,8 +88,8 @@ public static partial class EasyEcsAnalyzer
     public static readonly DiagnosticDescriptor CreateInLoop = new("EECS031", "Entities created one by one in a counted loop",
         "This loop creates {0} entities one by one; {1}",
         Category, DiagnosticSeverity.Warning, true,
-        "Creating entities one by one grows the table and the entity storage by doubling as they fill, and in a world " +
-        "that has never held them the discarded arrays can set off a full garbage collection. CreateEntities and " +
+        "Creating entities one by one grows the table and the entity storage by doubling as they fill, and every " +
+        "step copies the rows that are there. CreateEntities and " +
         "Instantiate(prefab, handles or count) create them in one pass; Reserve reserves room first when each entity " +
         "gets its own values.",
         helpLinkUri: Help("EECS031"));
@@ -1837,7 +1837,7 @@ public static partial class EasyEcsAnalyzer
         // A system creates entities in a world that is running: rows freed by earlier destroys are reused, and a
         // table that grew keeps its size, so the cost is a start-up's, paid once.
         if (Reserved(outermost, world, core) || Symbols.SystemOf(context.ContainingSymbol) != null) return;
-        // A count known to be small never sends an array to the large object heap (D28): doubling costs nothing there.
+        // A count known to be small doubles a few times over a few pages (D28): nothing worth a reservation.
         if (known < SmallCount) return;
 
         var model = loop.SemanticModel!;
