@@ -97,8 +97,8 @@ public class BulkChangeComparison
             _dFighters[i].Set(new DVitals(100));
         }
 
-        Check(() => DefaultEcs_PerEntity(), () => _default.GetEntities().With<DStunned>().AsSet().Count,
-            () => _default.GetEntities().With<DVitals>().AsSet().Count);
+        Check(() => DefaultEcs_PerEntity(), () => Count(_default.GetEntities().With<DStunned>()),
+            () => Count(_default.GetEntities().With<DVitals>()));
     }
 
     [GlobalCleanup]
@@ -139,6 +139,13 @@ public class BulkChangeComparison
         return _dFighters.Length * 2;
     }
 
+    /// <summary>Counts through a set disposed at once: a set left alive would be updated by every change measured.</summary>
+    internal static int Count(D.EntityQueryBuilder query)
+    {
+        using var set = query.AsSet();
+        return set.Count;
+    }
+
     /// <summary>One round changes every fighter twice and leaves none stunned, the fighters all alive.</summary>
     private static void Check(Func<int> round, Func<int> stunned, Func<int> fighters)
     {
@@ -152,7 +159,7 @@ public class BulkChangeComparison
 /// A volley: 10,000 shots are spawned beside 100,000 fighters, then all of them are cleared.
 /// <list type="bullet">
 /// <item>EasyEcs: <c>CreateEntities(count, values)</c> (one table, rows placed at once) and
-/// <c>DestroyEntities&lt;Fuse&gt;()</c>.</item>
+/// <c>DestroyAll&lt;Fuse&gt;()</c>.</item>
 /// <item>Friflo: <c>CreateEntity(values)</c> per shot (no bulk create with values), then <c>DeleteEntity</c> per shot.</item>
 /// <item>Arch: <c>Create(count, values)</c> (bulk), then <c>world.Destroy(query)</c>.</item>
 /// <item>DefaultEcs: <c>CreateEntity</c> and <c>Set</c> per shot, then <c>Dispose</c> per shot.</item>
@@ -204,7 +211,7 @@ public class BulkSpawnComparison
     {
         _default = new D.World(Fighters + Shots);
         for (int i = 0; i < Fighters; i++) _default.CreateEntity().Set(new DVitals(100));
-        Check(() => DefaultEcs_PerEntity(), () => _default.GetEntities().AsSet().Count);
+        Check(() => DefaultEcs_PerEntity(), () => BulkChangeComparison.Count(_default.GetEntities()));
     }
 
     [GlobalCleanup]
@@ -289,7 +296,7 @@ public record struct DCold3(int Value);
 /// (<c>PerEntity</c>), one by one after its pre-sizing call (<c>Reserved</c>) and in one bulk call where it has one
 /// (<c>Bulk</c>).
 /// <list type="bullet">
-/// <item>EasyEcs: <c>CreateEntity(values)</c> per entity, after <c>EnsureCapacity&lt;T1..Tn&gt;(count)</c> when reserved;
+/// <item>EasyEcs: <c>CreateEntity(values)</c> per entity, after <c>Reserve&lt;T1..Tn&gt;(count)</c> when reserved;
 /// bulk: <c>CreateEntities(count, values)</c>.</item>
 /// <item>Friflo: <c>CreateEntityBatch</c> with the values, one <c>CreateEntity</c> per entity, after
 /// <c>store.EnsureCapacity</c> and <c>archetype.EnsureCapacity</c> when reserved; no bulk create with values.</item>

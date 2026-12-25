@@ -497,11 +497,11 @@ public class RemovalComparison
 
 /// <summary>
 /// Inventories as a relation: 100,000 items, each pointing at one of 1,000 owners. Per operation <see cref="Trades"/>
-/// items change hands (1: lookups dominate, as on most ticks; 100: a burst of trades) and the inventories of 100 owners
-/// are counted, each library through its built-in index:
+/// items change hands (1: lookups dominate, as on most ticks; 100: a burst of trades), every trade to another owner
+/// than the item has, and the inventories of 100 owners are counted, each library through its built-in index:
 /// <list type="bullet">
-/// <item>EasyEcs: <c>IIndexed&lt;Entity&gt;</c>, <c>world.Index&lt;ItemOf, Entity&gt;().Count(owner)</c>; the index
-/// follows <c>Set</c>.</item>
+/// <item>EasyEcs: a <c>[LookupKey]</c>, <c>world.Index&lt;ItemOf, EntityId&gt;().Count(owner)</c>; the index follows
+/// <c>Set</c>.</item>
 /// <item>Friflo: <c>ILinkComponent</c>, <c>owner.GetIncomingLinks&lt;T&gt;().Count</c>; the index follows
 /// <c>AddComponent</c>.</item>
 /// <item>DefaultEcs: <c>EntityMultiMap&lt;T&gt;</c> keyed by the component value; it follows <c>Set</c>.</item>
@@ -523,7 +523,7 @@ public class IndexComparison
     private D.World _default;
     private D.Entity[] _dOwners, _dItems;
     private D.EntityMultiMap<DItemOf> _dIndex;
-    private int _next;
+    private int _next, _lap;
 
     [GlobalSetup(Target = nameof(EasyEcs_Index))]
     public void SetupEasyEcs()
@@ -583,7 +583,7 @@ public class IndexComparison
         for (int i = 0; i < Trades; i++)
         {
             int item = NextItem();
-            _items[item].Set(new ItemOf(_owners[(item + i) % Owners]));
+            _items[item].Set(new ItemOf(_owners[NewOwner(item)]));
         }
 
         int total = 0;
@@ -597,7 +597,7 @@ public class IndexComparison
         for (int i = 0; i < Trades; i++)
         {
             int item = NextItem();
-            _fItems[item].AddComponent(new FItemOf { Owner = _fOwners[(item + i) % Owners] });
+            _fItems[item].AddComponent(new FItemOf { Owner = _fOwners[NewOwner(item)] });
         }
 
         int total = 0;
@@ -611,7 +611,7 @@ public class IndexComparison
         for (int i = 0; i < Trades; i++)
         {
             int item = NextItem();
-            _dItems[item].Set(new DItemOf(_dOwners[(item + i) % Owners]));
+            _dItems[item].Set(new DItemOf(_dOwners[NewOwner(item)]));
         }
 
         int total = 0;
@@ -619,16 +619,37 @@ public class IndexComparison
         return total;
     }
 
-    private int NextItem() => _next = (_next + 7919) % Items;
+    /// <summary>The next item traded: a lap trades every item once.</summary>
+    private int NextItem()
+    {
+        if (_next == 0) _lap++;
+        return _next = (_next + 7919) % Items;
+    }
+
+    /// <summary>The owner after the one the item has (it starts with <c>item % Owners</c> and moves on by one a lap).</summary>
+    private int NewOwner(int item) => (item + _lap) % Owners;
 
     private int Owner(int i) => (_next + i * 13) % Owners;
 
-    /// <summary>Warm up, then check every owner's inventory against the items' own components.</summary>
-    private static void Check(Func<int> operation, Func<int, int> inventory, Func<int, int> ownerOf)
+    /// <summary>Warm up, then check that the trades change owners and every owner's inventory against the items' own
+    /// components.</summary>
+    private void Check(Func<int> operation, Func<int, int> inventory, Func<int, int> ownerOf)
     {
-        for (int i = 0; i < 200; i++) operation();
+        (_next, _lap) = (0, 0);
+        for (int i = 0; i < 1_200; i++) operation(); // more than a lap of 100 trades
+        var before = new int[Items];
+        for (int i = 0; i < Items; i++) before[i] = ownerOf(i);
+        operation();
         var expected = new int[Owners];
-        for (int i = 0; i < Items; i++) expected[ownerOf(i)]++;
+        int traded = 0;
+        for (int i = 0; i < Items; i++)
+        {
+            int owner = ownerOf(i);
+            expected[owner]++;
+            if (owner != before[i]) traded++;
+        }
+
+        if (traded != Trades) throw new InvalidOperationException($"{traded} items changed hands, expected {Trades}");
         for (int o = 0; o < Owners; o++)
             if (inventory(o) != expected[o])
                 throw new InvalidOperationException($"owner {o} holds {inventory(o)} items, expected {expected[o]}");
