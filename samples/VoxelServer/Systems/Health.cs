@@ -2,21 +2,17 @@ using EasyEcs;
 
 namespace VoxelServer;
 
-// A zombie with no health left is gone. [Changed<Health>]: only the zombies hurt since the last tick are looked at. Two
-// methods, because a vector loop does not both count and destroy: Burned counts, Die destroys.
+// A zombie with no health left is gone. [Changed<Health>]: only the zombies hurt since the last tick are looked at. A
+// vector loop: it counts the dead and marks them, and they are destroyed when the pass ends.
 [EcsSystem]
 public ref struct ZombieDeathSystem
 {
     [ForEach, With<Zombie>, Changed<Health>]
-    static void Burned(in Health health, ref Reduce<Stats> stats)
+    static void Die(Entity zombie, in Health health, ref Reduce<Stats> stats)
     {
-        if (health.Value <= 0) stats.Value.ZombiesBurned++;
-    }
-
-    [ForEach, With<Zombie>, Changed<Health>]
-    static void Die(Entity zombie, in Health health)
-    {
-        if (health.Value <= 0) zombie.Destroy();
+        if (health.Value > 0) return;
+        stats.Value.ZombiesBurned++;
+        zombie.Destroy();
     }
 }
 
