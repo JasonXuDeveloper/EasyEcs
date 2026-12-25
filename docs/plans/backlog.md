@@ -2273,9 +2273,11 @@ numbers are written once about the final code).
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
       recorded where the file says.
 - [ ] **5a. Home page, README, comparison** (owner, L63), before 6:
-      - [ ] **Comparison cases** (branch comparison-cases): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
-            release); new cases for what the comparison lacks: arithmetic under a condition with a total, and neighbor
-            search. Every number measured again in 6.
+      - [x] **Comparison cases** (merged 2026-12-25): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
+            release); new cases: arithmetic under a condition with a total (with a hand-written Friflo SIMD loop), and
+            neighbor search; saves with Arch.Persistence; every other library in its fastest measured form (Friflo's
+            direct changes in the tick and the toggle, Arch's structural queries and chunk spans). Every number measured
+            again in 6.
       - [x] **Home page and README** (home-readme, merged 2026-12-25): the method beside the loop the generator writes; cards
             for pairs, grids and other languages; `bun run sync:readme` writes the README's numbers from `bench.json`
             (`bench.sh --sync` runs it, `bun run check` checks it). After 6: the headline "The fastest ECS" with the new
