@@ -22,6 +22,8 @@ public int Count { get; }
 
 这一段有多少行（至少一行）。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ### `Entities` [#entities]
 
 ```csharp
@@ -29,6 +31,8 @@ public ReadOnlySpan<EntityId> Entities { get; }
 ```
 
 每一行的实体。O(1)。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
 
 ## 方法 [#methods]
 
@@ -44,6 +48,8 @@ public ReadOnlySpan<T> Read<T>() where T : unmanaged, IComponent;
 
 - `ArgumentException`：`T` 不在遍历的组件里。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ### `Write` [#write]
 
 ```csharp
@@ -55,3 +61,5 @@ public Span<T> Write<T>() where T : unmanaged, IComponent;
 **异常**
 
 - `ArgumentException`：`T` 不在遍历要写的组件里。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)

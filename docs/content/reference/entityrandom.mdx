@@ -68,6 +68,11 @@ public readonly ulong Bits(EntityId entity, uint stream);
 
 64 random bits for `entity` in this tick, stream `stream`. O(1), pure.
 
+**Complexity** ([API table](/en/docs/api)):
+
+- `random.Bits(id, stream)`: O(1): four 64-bit mixes
+- `EntityRandom.Bits(seed, id, tick, stream)`: O(1): four 64-bit mixes
+
 ### `Bits` [#bits-2]
 
 ```csharp
@@ -75,6 +80,11 @@ public static ulong Bits(ulong seed, EntityId entity, ulong tick, uint stream);
 ```
 
 64 random bits for (`seed`, `entity`, `tick`, `stream`): the same inputs always give the same bits. O(1), pure, allocation-free.
+
+**Complexity** ([API table](/en/docs/api)):
+
+- `random.Bits(id, stream)`: O(1): four 64-bit mixes
+- `EntityRandom.Bits(seed, id, tick, stream)`: O(1): four 64-bit mixes
 
 ### `Chance` [#chance]
 
@@ -84,6 +94,8 @@ public readonly bool Chance(EntityId entity, uint stream, float probability);
 
 True with probability `probability` (0: never, 1: always). O(1), pure.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Chance` [#chance-2]
 
 ```csharp
@@ -91,6 +103,8 @@ public static bool Chance(ulong seed, EntityId entity, ulong tick, uint stream, 
 ```
 
 True with probability `probability`: `Float < probability`. O(1), pure.
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Deconstruct` [#deconstruct]
 
@@ -113,6 +127,8 @@ public readonly float Float(EntityId entity, uint stream);
 
 A float in [0, 1) for `entity` in this tick, stream `stream`. O(1), pure.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Float` [#float-2]
 
 ```csharp
@@ -120,6 +136,8 @@ public static float Float(ulong seed, EntityId entity, ulong tick, uint stream);
 ```
 
 A float in [0, 1): the top 24 bits of [`EntityRandom.Bits`](/en/docs/reference/entityrandom#bits-2), so every value is a multiple of 2^-24. O(1), pure.
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `GetHashCode` [#gethashcode]
 
@@ -135,6 +153,8 @@ public readonly float Range(EntityId entity, uint stream, float min, float max);
 
 A float in [`min`, `max`). O(1), pure.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Range` [#range-2]
 
 ```csharp
@@ -143,6 +163,8 @@ public readonly int Range(EntityId entity, uint stream, int min, int max);
 
 An int in [`min`, `max`) (`min` when they are equal). O(1), pure.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Range` [#range-3]
 
 ```csharp
@@ -150,6 +172,8 @@ public static float Range(ulong seed, EntityId entity, ulong tick, uint stream, 
 ```
 
 A float in [`min`, `max`): `min + Float × (max - min)`. O(1), pure.
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Range` [#range-4]
 
@@ -162,6 +186,8 @@ An int in [`min`, `max`) (`min` when they are equal): the high half of the bits 
 **Exceptions**
 
 - `ArgumentOutOfRangeException`: `max` is below `min`.
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `ToString` [#tostring]
 

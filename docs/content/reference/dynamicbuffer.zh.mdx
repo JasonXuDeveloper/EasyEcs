@@ -50,6 +50,8 @@ public static int MaxPooledLength { get; set; }
 
 - `ArgumentOutOfRangeException`：值为负数。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ## 索引器 [#indexers]
 
 ### `this[]` [#indexer]
@@ -83,6 +85,8 @@ public static void FillPool(int lists);
 **异常**
 
 - `ArgumentOutOfRangeException`：`lists` 为负数。
+
+**复杂度**（[API 表](/zh/docs/api)）：一次性 O(lists) 次分配；池里够了就是 O(1)
 
 ### `GetEnumerator` [#getenumerator]
 

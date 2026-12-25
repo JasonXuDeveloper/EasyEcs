@@ -31,6 +31,8 @@ public void Add(in T record);
 
 追加 `record`。均摊 O(1)；只有这个块的列表超过它用过的最大长度时才分配。
 
+**复杂度**（[API 表](/zh/docs/api)）：均摊 O(1) / O(records)
+
 ### `AddRange` [#addrange]
 
 ```csharp
@@ -38,3 +40,5 @@ public void AddRange(params ReadOnlySpan<T> records);
 ```
 
 追加 `records`。O(records)。
+
+**复杂度**（[API 表](/zh/docs/api)）：均摊 O(1) / O(records)

@@ -24,6 +24,8 @@ public int X { get; }
 
 The column: where its cells start in a row of the tile (`into[col.X]`).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ## Indexers
 
 ### `this[]` [#indexer]
@@ -43,6 +45,8 @@ public Vector128<TLane> Load128<TLane>(int dx = 0, int dy = 0, int dz = 0);
 ```
 
 The 128 bits of cells from (dx, dy, dz) of the column as lanes of `TLane`. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Load256` [#load256]
 
@@ -68,6 +72,8 @@ public Vector<TLane> LoadVector<TLane>(int dx = 0, int dy = 0, int dz = 0);
 
 A `Vector<TLane>` of cells from (dx, dy, dz) of the column (the machine's vector width). O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Store` [#store]
 
 ```csharp
@@ -75,6 +81,8 @@ public void Store<TLane>(Vector128<TLane> value, Span<TCell> into);
 ```
 
 Stores `value` into `into`, a row the step writes ([`Tile.Write`](/en/docs/reference/tile#write)), from the column's cell: what `value.CopyTo(into.Slice(col.X))` writes. Its 128 bits must end by the row's last cell from the walk's last column (a step of at least their cells); checked with a constant step by the JIT alone, and `into` holding Width cells by one compare. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Store` [#store-2]
 
@@ -84,6 +92,8 @@ public void Store<TLane>(Vector256<TLane> value, Span<TCell> into);
 
 Stores 256 bits of `value` into the row `into` from the column's cell, as [`TileColumns.Cursor.Store`](/en/docs/reference/tilecolumns-cursor#store) does. O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Store` [#store-3]
 
 ```csharp
@@ -92,6 +102,8 @@ public void Store<TLane>(Vector512<TLane> value, Span<TCell> into);
 
 Stores 512 bits of `value` into the row `into` from the column's cell, as [`TileColumns.Cursor.Store`](/en/docs/reference/tilecolumns-cursor#store) does. O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Store` [#store-4]
 
 ```csharp
@@ -99,3 +111,5 @@ public void Store<TLane>(Vector<TLane> value, Span<TCell> into);
 ```
 
 Stores a `Vector<TLane>` into the row `into` from the column's cell, as [`TileColumns.Cursor.Store`](/en/docs/reference/tilecolumns-cursor#store) does. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)

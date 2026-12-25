@@ -22,6 +22,8 @@ public int Count { get; }
 
 How many rows the run holds (at least one).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Entities` [#entities]
 
 ```csharp
@@ -29,6 +31,8 @@ public ReadOnlySpan<EntityId> Entities { get; }
 ```
 
 The entity of each row. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ## Methods
 
@@ -44,6 +48,8 @@ The rows' values of component `T`, read only. O(1).
 
 - `ArgumentException`: `T` is not one of the walk's components.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Write` [#write]
 
 ```csharp
@@ -55,3 +61,5 @@ The rows' values of component `T`, written in place; a tracked `T` was stamped a
 **Exceptions**
 
 - `ArgumentException`: `T` is not one of the walk's writes.
+
+**Complexity** ([API table](/en/docs/api)): O(1)

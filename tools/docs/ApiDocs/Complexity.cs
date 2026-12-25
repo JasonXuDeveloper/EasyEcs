@@ -17,6 +17,10 @@ public static partial class Complexity
         ["snapshot"] = ["WorldSnapshot"], ["singletonRef"] = ["SingletonRef"], ["relations"] = ["RelationIndex"],
         ["id"] = ["EntityId"], ["mut"] = ["Mut"], ["schedule"] = ["ScheduleInfo"], ["ComponentSet"] = ["ComponentSet"],
         ["Lanes"] = ["Lanes"], ["tile"] = ["Tile"], ["cursor"] = ["TileCursor"], ["rows"] = ["TileRows"],
+        ["cell"] = ["Cell"], ["layer"] = ["Layer"], ["column"] = ["Cursor"], ["run"] = ["ComponentRun"],
+        ["clusters"] = ["RowClusters"], ["lookup"] = ["Lookup"], ["emit"] = ["Emit"], ["reduce"] = ["Reduce"],
+        ["random"] = ["EntityRandom"], ["scratch"] = ["Scratch"], ["EntityRandom"] = ["EntityRandom"],
+        ["entities"] = ["EntitySpan"], ["DynamicBuffer"] = ["DynamicBuffer"],
     };
 
     /// <summary>(type name, member name) to the table's rows for it: (the call as the table writes it, complexity).</summary>
@@ -92,6 +96,6 @@ public static partial class Complexity
     private static partial Regex Spans();
 
     // `world.CreateEntity(...)`, `GetEntity(id)` (the receiver of the cell's previous call), `new World(options)`.
-    [GeneratedRegex(@"^(?:(?<new>new )|(?<receiver>\w+)\.)?(?<member>[A-Z]\w*)")]
+    [GeneratedRegex(@"^(?:(?<new>new )|(?<receiver>\w+)(?:<[\w, .…]*>)?\.)?(?<member>[A-Z]\w*)")]
     private static partial Regex Call();
 }

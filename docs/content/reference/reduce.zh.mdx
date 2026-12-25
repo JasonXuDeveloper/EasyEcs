@@ -34,6 +34,8 @@ public T Value;
 
 这一块行（单线程时是整次遍历）的部分结果：直接写它的字段。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ## 方法 [#methods]
 
 ### `Combine` [#combine]
@@ -43,3 +45,5 @@ public void Combine(T value);
 ```
 
 把 `value` 合并进部分结果（[`IReduction.Combine`](/zh/docs/reference/ireduction#combine)）。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)，加上 `T.Combine`
