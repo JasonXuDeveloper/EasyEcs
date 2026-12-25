@@ -135,7 +135,8 @@ available as Markdown: add `.md` to its URL.
   write `T` (EECS059): write another component and copy it back later.
   Records a pass produces (hits, events, messages) go through an `Emit<T>` parameter (`hits.Add(new Hit(...))`), joined
   in row order into singleton `Emitted<T>` when the pass ends, never a `List<T>` in a `ref` singleton (EECS089). A
-  later system reads `world.GetSingleton<Emitted<T>>().Items` and clears it; the emitting method never takes `Emitted<T>` and emits
+  later system's `[Drain]` method takes them by `in` and the generator clears the list; to read them as one span, take
+  `world.GetOrAddSingleton<Emitted<T>>().Items` and clear it (`GetSingleton` throws before the first pass emits); the emitting method never takes `Emitted<T>` and emits
   one kind of record through one parameter (EECS070).
   Random numbers in a `[ForEach]` method come from `in EntityRandom random` (`random.Range(entity.Id, stream, min,
   max)`, a pure function of seed, entity, tick and stream), never `Random.Shared`, a `new Random` or a `Random` field
