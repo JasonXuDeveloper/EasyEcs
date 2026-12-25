@@ -8,6 +8,10 @@ name: Benchmarks
 # the site's source line names the machine.
 
 on:
+  # Temporary (owner, ledger L67): until this workflow is on master GitHub cannot dispatch it. Removed after the sync.
+  push:
+    branches: [ "claude/relaxed-ramanujan-j4j9k4" ]
+    paths: [ ".github/workflows/benchmarks.yml" ]
   workflow_dispatch:
     inputs:
       classes:
@@ -38,7 +42,7 @@ jobs:
         # below the job's 6 h, so a run cut short still uploads the reports of the classes it finished
         timeout-minutes: 340
         env:
-          CLASSES: ${{ inputs.classes }}
+          CLASSES: ${{ inputs.classes || 'MaybeBenchmark Features.RemovalComparison' }}
         # word splitting of CLASSES is wanted: one argument per class
         run: tools/perf/bench.sh $CLASSES
       - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
