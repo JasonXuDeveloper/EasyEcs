@@ -83,6 +83,23 @@ world.Update();
 </Step>
 </Steps>
 
+The generator writes these members for every component. The name says whether a member stamps the row:
+
+```csharp tab="You write" doccheck=skip
+public record struct Health(int Value) : IComponent, ITracked;
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// Generated, trimmed (Health.….Component.g.cs).
+extension(Entity entity)
+{
+    public ref readonly Health Health => ref entity.Read<Health>();            // stamps nothing
+    public ref Health WriteHealth() => ref entity.Get<Health>();               // stamps the row
+    public Entity SetHealth(int Value) => entity.Set(new Health(Value));
+    public bool SetHealthIfChanged(int Value) => entity.SetIfChanged(new Health(Value));
+}
+```
+
 ### What counts as a write [#what-counts-as-a-write]
 
 Every row of a tracked component records the world's change tick of its last write. A write is any access that

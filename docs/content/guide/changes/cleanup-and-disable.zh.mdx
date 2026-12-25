@@ -138,6 +138,20 @@ int stunnedCasters = world.Count<Disabled<Cooldown>>();
 caster.EnableCooldown();                // 回来时 Ticks 仍是 3
 ```
 
+```csharp tab="You write" doccheck=skip
+public record struct Cooldown(int Ticks) : IComponent;
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// 生成的代码，有删节 (Cooldown.….Component.g.cs).
+extension(Entity entity)
+{
+    public bool DisableCooldown() => entity.Disable<Cooldown>();
+    public bool EnableCooldown() => entity.Enable<Cooldown>();
+    public bool IsCooldownDisabled => entity.IsDisabled<Cooldown>();
+}
+```
+
 | 调用 | 效果 |
 | --- | --- |
 | 生成的 `DisableX()` / `Disable<T>()` | 隐藏 `T`，保留值，加上 `Disabled<T>`。实体没有 `T` 时返回 false |
