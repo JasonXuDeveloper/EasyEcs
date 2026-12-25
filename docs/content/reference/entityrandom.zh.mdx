@@ -68,6 +68,11 @@ public readonly ulong Bits(EntityId entity, uint stream);
 
 `entity` 在这个 tick、流 `stream` 上的 64 个随机位。O(1)，纯函数。
 
+**复杂度**（[API 表](/zh/docs/api)）：
+
+- `random.Bits(id, stream)`：O(1)：四次 64 位混合
+- `EntityRandom.Bits(seed, id, tick, stream)`：O(1)：四次 64 位混合
+
 ### `Bits` [#bits-2]
 
 ```csharp
@@ -75,6 +80,11 @@ public static ulong Bits(ulong seed, EntityId entity, ulong tick, uint stream);
 ```
 
 (`seed`, `entity`, `tick`, `stream`) 的 64 个随机位：同样的输入总是得到同样的位。O(1)，纯函数，零分配。
+
+**复杂度**（[API 表](/zh/docs/api)）：
+
+- `random.Bits(id, stream)`：O(1)：四次 64 位混合
+- `EntityRandom.Bits(seed, id, tick, stream)`：O(1)：四次 64 位混合
 
 ### `Chance` [#chance]
 
@@ -84,6 +94,8 @@ public readonly bool Chance(EntityId entity, uint stream, float probability);
 
 以概率 `probability` 返回 true（0：从不，1：总是）。O(1)，纯函数。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ### `Chance` [#chance-2]
 
 ```csharp
@@ -91,6 +103,8 @@ public static bool Chance(ulong seed, EntityId entity, ulong tick, uint stream, 
 ```
 
 以概率 `probability` 返回 true：`Float < probability`。O(1)，纯函数。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
 
 ### `Deconstruct` [#deconstruct]
 
@@ -113,6 +127,8 @@ public readonly float Float(EntityId entity, uint stream);
 
 `entity` 在这个 tick、流 `stream` 上的 [0, 1) 浮点数。O(1)，纯函数。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ### `Float` [#float-2]
 
 ```csharp
@@ -120,6 +136,8 @@ public static float Float(ulong seed, EntityId entity, ulong tick, uint stream);
 ```
 
 [0, 1) 的浮点数：[`EntityRandom.Bits`](/zh/docs/reference/entityrandom#bits-2) 的高 24 位，所以每个值都是 2^-24 的整数倍。O(1)，纯函数。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
 
 ### `GetHashCode` [#gethashcode]
 
@@ -135,6 +153,8 @@ public readonly float Range(EntityId entity, uint stream, float min, float max);
 
 [`min`, `max`) 的浮点数。O(1)，纯函数。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ### `Range` [#range-2]
 
 ```csharp
@@ -143,6 +163,8 @@ public readonly int Range(EntityId entity, uint stream, int min, int max);
 
 [`min`, `max`) 的整数（两者相等时是 `min`）。O(1)，纯函数。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
+
 ### `Range` [#range-3]
 
 ```csharp
@@ -150,6 +172,8 @@ public static float Range(ulong seed, EntityId entity, ulong tick, uint stream, 
 ```
 
 [`min`, `max`) 的浮点数：`min + Float × (max - min)`。O(1)，纯函数。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
 
 ### `Range` [#range-4]
 
@@ -162,6 +186,8 @@ public static int Range(ulong seed, EntityId entity, ulong tick, uint stream, in
 **异常**
 
 - `ArgumentOutOfRangeException`：`max` 小于 `min`。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)
 
 ### `ToString` [#tostring]
 

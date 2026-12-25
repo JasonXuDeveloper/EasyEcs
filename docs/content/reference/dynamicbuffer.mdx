@@ -50,6 +50,8 @@ The longest list, in elements, that a destroyed or removed buffer of `T` gives b
 
 - `ArgumentOutOfRangeException`: The value is negative.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ## Indexers
 
 ### `this[]` [#indexer]
@@ -83,6 +85,8 @@ Fill the pool with lists until it holds `lists`, each of [`DynamicBuffer.MaxPool
 **Exceptions**
 
 - `ArgumentOutOfRangeException`: `lists` is negative.
+
+**Complexity** ([API table](/en/docs/api)): O(lists) allocations once; O(1) when the pool holds enough
 
 ### `GetEnumerator` [#getenumerator]
 

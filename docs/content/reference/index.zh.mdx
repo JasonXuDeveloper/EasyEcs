@@ -115,7 +115,7 @@ description: EasyEcs.Core 的全部公开类型及其成员、参数与复杂度
 | [`TableInfo`](/zh/docs/reference/tableinfo) | 一张表：拥有同一组组件列的实体（World.DescribeTables）。 |
 | [`Tile<TCell, TTile>`](/zh/docs/reference/tile) | 一个瓦片（由 TTile 变成瓦片的实体，ITile）的格子，连同邻居的格子：一个 [ForEach] 参数，就像 CUDA 线程块的瓦片和它的 apron，或 MPI 进程的子区域和它的幽灵格子。 |
 | [`TileColumns<TCell, TTile>`](/zh/docs/reference/tilecolumns) | 瓦片一行各列的遍历（TileCursor.Columns），用 foreach：0、step、2 step……直到 Width 为止，每列一个 TileColumns.Cursor。 |
-| [`TileColumns<TCell, TTile>.Cursor`](/zh/docs/reference/tilecolumns-cursor) | 遍历停在行中某一列：它周围的格子，一次一个或一个向量，偏移从这一列算起；还能把一个向量从这一列存进步进写的那一行。 |
+| [`TileColumns<TCell, TTile>.Cursor`](/zh/docs/reference/tilecolumns-cursor) | 遍历停在行中某一列：它周围的格子，一次一个或一个向量，偏移从这一列算起；还能把一个向量从这一列存进推进写的那一行。 |
 | [`TileCursor<TCell, TTile>`](/zh/docs/reference/tilecursor) | 瓦片的纹理在一行第一个格子处的位置（Tile.At）：它周围的格子，一次一个或一个向量。 |
 | [`TileIds`](/zh/docs/reference/tileids) | Tile.Facing 列出的瓦片邻居，用 foreach 遍历。 |
 | [`TileRow<TTile>`](/zh/docs/reference/tilerow) | 瓦片的一行：第 TileRow.Y 层的第 TileRow.Z 行，来自 Tile.Rows。 |

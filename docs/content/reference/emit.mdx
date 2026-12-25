@@ -31,6 +31,8 @@ public void Add(in T record);
 
 Append `record`. O(1) amortized; allocates only when this chunk's list grows past its largest size so far.
 
+**Complexity** ([API table](/en/docs/api)): O(1) amortized / O(records)
+
 ### `AddRange` [#addrange]
 
 ```csharp
@@ -38,3 +40,5 @@ public void AddRange(params ReadOnlySpan<T> records);
 ```
 
 Append `records`. O(records).
+
+**Complexity** ([API table](/en/docs/api)): O(1) amortized / O(records)

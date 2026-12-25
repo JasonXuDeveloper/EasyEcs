@@ -34,6 +34,8 @@ public T Value;
 
 The partial result of this chunk of rows (of the pass, on one thread): write its fields.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ## Methods
 
 ### `Combine` [#combine]
@@ -43,3 +45,5 @@ public void Combine(T value);
 ```
 
 Combine `value` into the partial result ([`IReduction.Combine`](/en/docs/reference/ireduction#combine)).
+
+**Complexity** ([API table](/en/docs/api)): O(1) plus `T.Combine`

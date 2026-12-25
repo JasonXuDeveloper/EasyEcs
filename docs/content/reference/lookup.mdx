@@ -43,6 +43,8 @@ public bool Has(EntityId id);
 
 Whether entity `id` is alive and has `T`. O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1): one entity lookup
+
 ### `Read` [#read]
 
 ```csharp
@@ -50,3 +52,5 @@ public ref readonly T Read(EntityId id);
 ```
 
 The `T` of entity `id`; throws when the entity lacks it or is not alive. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1): one entity lookup

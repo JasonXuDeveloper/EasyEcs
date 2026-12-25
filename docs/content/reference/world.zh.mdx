@@ -234,6 +234,8 @@ public int CopyEntities<TTag>(World target, ReadOnlySpan<EntityId> entities, in 
 - `ArgumentException`：`target` 就是本 World，`components` 含有单例类型，或 `TTag` 是唯一组件。
 - `InvalidOperationException`：被复制的实体有一个唯一键（[`IUniqueIndexed`](/zh/docs/reference/iuniqueindexed)），而 `target` 里已有实体持有它：什么都不复制。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(实体数 × 集合里的组件数)，每段行每列一次块拷贝
+
 ### `Count` [#count]
 
 ```csharp
@@ -593,6 +595,8 @@ public int ForEachCollected<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref TJob j
 
 对最多 `maxRows` 个拥有 `T1, T2` 全部组件（并且满足 `filter`）的实体运行 `job`，按 `Query` 访问的顺序取前面的实体，在任何遍历之外运行：先收集它们的 id（`CollectIds`），再依次对每个实体运行 job，传入组件的副本，所以 job 可以做任何变更，包括遍历中不允许的调用（`LoadEntities`、`SaveEntities`）。前面的运行销毁了的实体，或者改得不再匹配的实体，会跳过；job 写的组件（`IForEachEntity.WriteMask`）在它运行之后写回，写到实体移到的行，除非实体失去了这些组件。`[ForEach(MaxRows = N)]` 方法就是这样运行的。返回 job 运行了几个实体。O(匹配的原型数 + 收集满 `maxRows` 个之前读过的行)；预热后零分配（最多 64 个 id 放在栈上，更多的放在世界按嵌套层保留的数组里）。只能在所有者线程调用。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(M) + 收集满 `maxRows` 前读过的行，之后每行一次 `entity.Run`
+
 ### `ForEachEntity` [#foreachentity]
 
 ```csharp
@@ -670,6 +674,8 @@ public void ForEachMaskedParallel<T1, T2, T3, T4, T5, T6, T7, T8, T9, TJob>(ref 
 组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
 
 多线程版的 [`World.ForEachMasked`](/zh/docs/reference/world#foreachmasked)：匹配的行切成块（行数是 64 的倍数：在一次调用测得行开销之前，每个线程大约四块，最多 [`World.MaxChunkSize`](/zh/docs/reference/world#maxchunksize) 行；之后行很重时每块约 25 µs，遍历很短时块更少；会合并结果的任务按行数切，与线程数和开销无关，结果因此不随线程变化；或者把 `chunkSize` 向上取整到 64：`[ForEach(Parallel = true, ChunkSize = n)]`），由调用线程和最多 [`WorldOptions.MaxDegreeOfParallelism`](/zh/docs/reference/worldoptions#maxdegreeofparallelism) - 1 个辅助线程同时执行，每个线程用自己的一份 `job` 副本（job 存在字段里的状态不会合并回来，除非 job 做合并：`Merges`，即 `Reduce<T>`；这时每块一份、大小等于 job 字段的副本保存在一个每次调用复用的数组里，按块的顺序合并）。job 不能做结构变更，也不能写别的行会读的数据（单例、其他实体）；调用期间也不能有别的代码改动 World。行不够两块，或者执行器正忙，就在调用线程上执行。每种 job 类型第一次调用之后零分配。
+
+**复杂度**（[API 表](/zh/docs/api)）：同 `ForEachMasked`，分给最多 `MaxDegreeOfParallelism` 个线程
 
 ### `ForEachParallel` [#foreachparallel]
 
@@ -755,6 +761,8 @@ public void ForEachRuns<TJob>(ComponentSet components, ComponentSet writes, ref 
 **异常**
 
 - `ArgumentException`：`components` 不含任何组件，或者含有单例或托管组件；或者 `writes` 含有 `components` 里没有的组件。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(表数 + 段数)，需要逐行测试的表再加 O(行数 / 64)，外加一次按集合查找
 
 ### `GetEntity` [#getentity]
 
@@ -1100,6 +1108,7 @@ public void ParallelFor<T>(ref DynamicBuffer<T> items, Delegate body);
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
 ### `ParallelFor` [#parallelfor-2]
 
@@ -1117,6 +1126,7 @@ public void ParallelFor<TJob>(int count, ref TJob job, int chunkSize = 0) where 
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
 ### `ParallelFor` [#parallelfor-3]
 
@@ -1130,6 +1140,7 @@ public void ParallelFor<T, TJob>(ref DynamicBuffer<T> items, ref TJob job, int c
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
 ### `ParallelFor` [#parallelfor-4]
 
@@ -1161,6 +1172,7 @@ public void ParallelFor<T, TValue1, TValue2, TValue3, TValue4>(ref DynamicBuffer
 
 - `world.ParallelFor<TJob>(count, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
+- `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
 ### `Query` [#query]
 
@@ -1180,6 +1192,8 @@ public QueryEnumerator<T1, T2, T3, T4, T5, T6, T7, T8, T9> Query<T1, T2, T3, T4,
 
 枚举同时拥有 `T1, T2`（并匹配 `filter`）的实体。零分配。
 
+**复杂度**（[API 表](/zh/docs/api)）：O(M + S)
+
 ### `Read` [#read]
 
 ```csharp
@@ -1197,6 +1211,8 @@ public ReadEnumerator<T1, T2, T3, T4, T5, T6, T7, T8, T9> Read<T1, T2, T3, T4, T
 组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
 
 遍历拥有全部 `T1, T2`（且匹配 `filter`）的实体来读取它们：条目交出 `ref readonly` 引用，不打 tick，所以读过的行不会被 `[Changed<T>]` 读取方当成写过（[`World.Query`](/zh/docs/reference/world#query) 会给它访问到的被追踪组件的行打 tick）。零分配。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(M + S)
 
 ### `Relations` [#relations]
 
@@ -1312,7 +1328,7 @@ public void Reserve<T1, T2, T3, T4, T5, T6, T7, T8, T9>(int count) where T1 : st
 public void ReserveBuffers(Prefab prefab, int count);
 ```
 
-给 `prefab` 的实例持有的 [`DynamicBuffer`](/zh/docs/reference/dynamicbuffer) 列表补池，接下来 `count` 个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（[`DynamicBuffer.FillPool`](/zh/docs/reference/dynamicbuffer#fillpool)）每个实例、每个带这个缓冲的成员都有一个列表；Jacobi 步进的瓦片，它的格子要两个（`ref Tile` 参数，或步进自己瓦片的格子方法，没有 `[GaussSeidel]`：步进的第二个缓冲也是一个格子列表）。列表有 [`DynamicBuffer.MaxPooledLength`](/zh/docs/reference/dynamicbuffer#maxpooledlength) 个元素（先把它设成缓冲会达到的长度），所以一个一直很短的缓冲配上很大的数量，只是白占内存。同一个 World 里不累加：带同一种缓冲的预制体共用它的池，这里只补到它们数量中较大的那个。池属于整个进程，但每个 World 的预留是它自己的：加在其他 World 的预留之外，直到这个 World 释放。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。
+给 `prefab` 的实例持有的 [`DynamicBuffer`](/zh/docs/reference/dynamicbuffer) 列表补池，接下来 `count` 个实例的缓冲第一次写入时就从池里取列表，不用分配：每种类型的池补到（[`DynamicBuffer.FillPool`](/zh/docs/reference/dynamicbuffer#fillpool)）每个实例、每个带这个缓冲的成员都有一个列表；Jacobi 推进的瓦片，它的格子要两个（`ref Tile` 参数，或推进自己瓦片的格子方法，没有 `[GaussSeidel]`：推进的第二个缓冲也是一个格子列表）。列表有 [`DynamicBuffer.MaxPooledLength`](/zh/docs/reference/dynamicbuffer#maxpooledlength) 个元素（先把它设成缓冲会达到的长度），所以一个一直很短的缓冲配上很大的数量，只是白占内存。同一个 World 里不累加：带同一种缓冲的预制体共用它的池，这里只补到它们数量中较大的那个。池属于整个进程，但每个 World 的预留是它自己的：加在其他 World 的预留之外，直到这个 World 释放。一次性 O(组件数 + 列表数) 次分配。只能在所有者线程调用。
 
 **复杂度**（[API 表](/zh/docs/api)）：O(c + 行数)，外加一次性 O(lists) 次分配
 

@@ -24,6 +24,8 @@ public bool AllHave { get; }
 
 Whether every row of the table has the ordered component (no row needs [`RowClusters.Has`](/en/docs/reference/rowclusters#has)). O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Axes` [#axes]
 
 ```csharp
@@ -31,6 +33,8 @@ public int Axes { get; }
 ```
 
 Axes the boxes cover (0 to 3: the members the declaration names). O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Count` [#count]
 
@@ -40,6 +44,8 @@ public int Count { get; }
 
 Clusters: `ceil(SortedRows / Size)`; 0 for a table without an order. O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Ids` [#ids]
 
 ```csharp
@@ -47,6 +53,8 @@ public ReadOnlySpan<EntityId> Ids { get; }
 ```
 
 The ids of the table's rows ([`RowClusters.RowCount`](/en/docs/reference/rowclusters#rowcount)); a tombstone of a pass has a negative index. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Margin` [#margin]
 
@@ -56,6 +64,8 @@ public float Margin { get; }
 
 What every box was widened by on each side (the declaration's margin). O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `RowCount` [#rowcount]
 
 ```csharp
@@ -63,6 +73,8 @@ public int RowCount { get; }
 ```
 
 Rows of the table, tombstones of a pass included: those from [`RowClusters.SortedRows`](/en/docs/reference/rowclusters#sortedrows) on are in no cluster. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Size` [#size]
 
@@ -72,6 +84,8 @@ public int Size { get; }
 
 Rows per cluster (the last cluster of [`RowClusters.SortedRows`](/en/docs/reference/rowclusters#sortedrows) may hold fewer): the order's, by default a vector of floats, 8 where 256-bit vectors are hardware and 4 otherwise (ARM64). O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `SortedRows` [#sortedrows]
 
 ```csharp
@@ -80,6 +94,8 @@ public int SortedRows { get; }
 
 Rows in clusters, from row 0. O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Version` [#version]
 
 ```csharp
@@ -87,6 +103,8 @@ public long Version { get; }
 ```
 
 Changes whenever the clusters do (a sort, a widened box, fewer rows) and differs between tables: a cache built from the clusters (a list of cluster pairs) is valid while it holds. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ## Indexers
 
@@ -108,6 +126,8 @@ public int End(int cluster);
 
 The row after the last of cluster `cluster`: at most [`RowClusters.SortedRows`](/en/docs/reference/rowclusters#sortedrows). O(1).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Has` [#has]
 
 ```csharp
@@ -115,6 +135,8 @@ public bool Has(int row);
 ```
 
 Whether row `row` has the ordered component: a row removed from it or disabled since the sort stays in its cluster without it. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Max` [#max]
 
@@ -128,6 +150,8 @@ The high side of every cluster's box on axis `axis`, one float per cluster. O(1)
 
 - `ArgumentOutOfRangeException`: `axis` is not below [`RowClusters.Axes`](/en/docs/reference/rowclusters#axes).
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Min` [#min]
 
 ```csharp
@@ -139,6 +163,8 @@ The low side of every cluster's box on axis `axis`, one float per cluster. O(1).
 **Exceptions**
 
 - `ArgumentOutOfRangeException`: `axis` is not below [`RowClusters.Axes`](/en/docs/reference/rowclusters#axes).
+
+**Complexity** ([API table](/en/docs/api)): O(1)
 
 ### `Pairs` [#pairs]
 
@@ -161,6 +187,11 @@ The pairs of this table's clusters whose boxes come within `cutoff` of each othe
 - `ArgumentOutOfRangeException`: `cutoff` is negative, infinite or NaN.
 - `InvalidOperationException`: The boxes cover no axis.
 
+**Complexity** ([API table](/en/docs/api)):
+
+- `clusters.Pairs(cutoff, into)`: O(B log B + pairs)
+- `Pairs(other, cutoff, into)`: O(B log B + pairs)
+
 ### `Read` [#read]
 
 ```csharp
@@ -173,6 +204,8 @@ The table's column of `T`, every row ([`RowClusters.RowCount`](/en/docs/referenc
 
 - `InvalidOperationException`: The table has no column of `T`.
 
+**Complexity** ([API table](/en/docs/api)): O(1)
+
 ### `Start` [#start]
 
 ```csharp
@@ -180,3 +213,5 @@ public int Start(int cluster);
 ```
 
 The first row of cluster `cluster`: `cluster * Size`. O(1).
+
+**Complexity** ([API table](/en/docs/api)): O(1)

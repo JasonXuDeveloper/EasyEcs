@@ -35,7 +35,9 @@ public ref readonly TCell this[int dx, int dy, int dz] { get; }
 public TileColumns<TCell, TTile> Columns(int step);
 ```
 
-这一行从 0 起、每 `step` 个格子一列、直到 Width 为止的各列，用 `foreach` 遍历（`foreach (var col in c.Columns(4))`，每列一个 4 个 float 的向量）：每一列是停在该列的游标，加载的偏移从这一列算起，`col.Store(vector, into)` 把结果写进步进写的那一行的这一列。遍历知道自己的第一列和最后一列，所以常量偏移的加载只由 JIT 检查，存储只比较一次行的长度；同一列的加载共用一个地址，每个偏移折进指令里：正是模板手写在自己纹理上的那种循环。每列 O(1)；`step` 不在 1 到 Width 之间时抛出异常。
+这一行从 0 起、每 `step` 个格子一列、直到 Width 为止的各列，用 `foreach` 遍历（`foreach (var col in c.Columns(4))`，每列一个 4 个 float 的向量）：每一列是停在该列的游标，加载的偏移从这一列算起，`col.Store(vector, into)` 把结果写进推进写的那一行的这一列。遍历知道自己的第一列和最后一列，所以常量偏移的加载只由 JIT 检查，存储只比较一次行的长度；同一列的加载共用一个地址，每个偏移折进指令里：正是模板手写在自己纹理上的那种循环。每列 O(1)；`step` 不在 1 到 Width 之间时抛出异常。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)：有 512 位向量时一次加载，否则两次 256 位加载；每列 O(1)
 
 ### `Load128` [#load128]
 
@@ -64,6 +66,8 @@ public Vector512<TLane> Load512<TLane>(int dx = 0, int dy = 0, int dz = 0);
 ```
 
 从 (dx, dy, dz) 开始的 512 位格子，按 `TLane` 分道：`Vector512.IsHardwareAccelerated` 时一次加载一行 16 个 float，其他机器上是两次 256 位加载。O(1)。
+
+**复杂度**（[API 表](/zh/docs/api)）：O(1)：有 512 位向量时一次加载，否则两次 256 位加载；每列 O(1)
 
 ### `LoadVector` [#loadvector]
 
