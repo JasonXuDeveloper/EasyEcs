@@ -398,8 +398,7 @@ const copy: Record<Locale, Copy> = {
     ],
     compareLink: "Full comparison, including where we're not ahead",
     featuresTitle: 'Everything a long-running simulation needs',
-    featuresText:
-      'Each feature is opt-in and costs nothing until a world uses it.',
+    featuresText: 'A world pays only for what it uses.',
     features: [
       {
         icon: Zap,
@@ -483,7 +482,7 @@ const copy: Record<Locale, Copy> = {
         title: 'SIMD over whole columns',
         text: 'Write a [ForEach] method for one row; the generator writes it as a vector loop over contiguous rows, as wide as the CPU allows.',
         metric: speed.simd,
-        note: "two-component update: your method vs hand-written Vector<float> code over Friflo's spans",
+        note: "two-component update: your method vs hand-written SIMD on Friflo's spans",
       },
       {
         title: 'Struct jobs, not delegates',
@@ -674,7 +673,7 @@ const copy: Record<Locale, Copy> = {
     ],
     compareLink: '完整对比，包括我们没有领先的项目',
     featuresTitle: '长时间运行的模拟需要的，都在这里',
-    featuresText: '每个功能都按需启用，World 不用就没有开销。',
+    featuresText: 'World 只为用到的功能付开销。',
     features: [
       {
         icon: Zap,
@@ -758,7 +757,7 @@ const copy: Record<Locale, Copy> = {
         title: '整列 SIMD',
         text: '按一行写一个 [ForEach] 方法，生成器把它写成在连续行上跑的向量循环，CPU 支持多宽就用多宽。',
         metric: speed.simd,
-        note: '双组件更新：你写的方法，对比在 Friflo 的 span 上手写 Vector<float>',
+        note: '双组件更新：你写的方法，对比在 Friflo 的 span 上手写的 SIMD',
       },
       {
         title: '结构体 job，不用委托',
@@ -1088,6 +1087,26 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
           </div>
         </section>
 
+        {/* Code sample: the method the user writes beside the loop the generator writes for it */}
+        <Section title={t.codeTitle} text={t.codeText}>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {[
+              { title: t.codeYours, html: loaderData.hero },
+              { title: t.codeGenerated, html: loaderData.vector },
+            ].map((half) => (
+              <div
+                key={half.title}
+                className={cn(surface, 'flex min-w-0 flex-col overflow-hidden')}
+              >
+                <h3 className="border-b px-5 py-3 text-xs font-medium text-fd-muted-foreground">
+                  {half.title}
+                </h3>
+                <Code html={half.html} />
+              </div>
+            ))}
+          </div>
+        </Section>
+
         {/* The biggest lead as one figure, then the next leads and the whole tick */}
         {topLead && (
           <section className="w-full border-t px-4 py-12 sm:px-6 md:py-16">
@@ -1208,26 +1227,6 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
             </p>
           </div>
         </section>
-
-        {/* Code sample: the method the user writes beside the loop the generator writes for it */}
-        <Section title={t.codeTitle} text={t.codeText}>
-          <div className="grid gap-4 lg:grid-cols-2">
-            {[
-              { title: t.codeYours, html: loaderData.hero },
-              { title: t.codeGenerated, html: loaderData.vector },
-            ].map((half) => (
-              <div
-                key={half.title}
-                className={cn(surface, 'flex min-w-0 flex-col overflow-hidden')}
-              >
-                <h3 className="border-b px-5 py-3 text-xs font-medium text-fd-muted-foreground">
-                  {half.title}
-                </h3>
-                <Code html={half.html} />
-              </div>
-            ))}
-          </div>
-        </Section>
 
         {/* Why it is fast: each mechanism with its measured ratio */}
         <Section title={t.speedTitle} text={t.speedText}>
