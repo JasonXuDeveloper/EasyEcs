@@ -225,7 +225,7 @@ default the chunks of such a method are cut at multiples of 4,096 rows (at least
 summary their rows share, so no two threads update one summary. `Mut<T>.Write()` and `SetIfChanged` are as safe in a
 chunk as a `ref`. A table of 4,096 rows or fewer is then a single chunk.
 
-#### Chunk size: `ChunkSize` [#chunk-rows]
+#### Chunk size: `ChunkSize` and `MaxChunkSize` [#chunk-rows]
 
 A parallel pass cuts its rows into chunks, and the threads claim them one at a time as they finish their last one, so
 uneven rows even out. You do not normally set the size. Before the first run a chunk is about a quarter of each
