@@ -39,7 +39,7 @@ Unity 的跑分，因为没有这样的测试。
 | `SystemAPI.Query<RefRW<A>, RefRO<B>>()` | 参数为 `ref A`、`in B` 的 `[ForEach]` 方法 | job 由生成器写；`ref` 是写，`in` 是读。 |
 | `IJobEntity` | `[ForEach]` 方法（生成的 struct job） | |
 | `ScheduleParallel` | `[ForEach(Parallel = true)]` | 按行分块交给本库的帮手线程；会产生竞争的方法由分析器拦下（[EECS010](/zh/docs/guide/help/analyzer#eecs010)）。 |
-| `IJobParallelFor` 的 batch count | `[ForEach(Parallel = true, ChunkSize = n)]` | 一个线程每次领多少行，适合行少而重（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。 |
+| `IJobParallelFor` 的 batch count | `[ForEach(Parallel = true, ChunkSize = n)]` | 覆盖块大小；默认按测得的每行开销决定（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。 |
 | `IJobParallelFor` 累加进 `NativeReference`（配 `[NativeDisableParallelForRestriction]` 和 `Interlocked`，或每线程一个 `NativeArray`） | 并行 `[ForEach]` 方法的 `Reduce<T>` 参数 | 每块一个部分结果，每行没有原子操作，按行的顺序合并进单例（[归约](/zh/docs/guide/performance/threading#reductions)）；共享计数器的写法由 EECS060 报告。 |
 | job 里带 `[ReadOnly]` 的 `ComponentLookup<T>` | `Lookup<T>` 参数 | 任意实体在这一遍之前的 `T`，按 id 或按键；系统算作读 `T`，所以可以并行，方法自己也写 `T` 时报 EECS059（[查找](/zh/docs/guide/basics/queries#lookups)）。 |
 | 每个 job 分配一个 `NativeList`，或用 `[NativeSetThreadIndex]` 每线程一个列表 | `Scratch<T>` 参数 | 每个方法、每个线程一个 `T`，只分配一次，由行自己清空（[临时空间](/zh/docs/guide/performance/threading#scratch)）。 |
@@ -53,7 +53,7 @@ Unity 的跑分，因为没有这样的测试。
 | 预制体实体、`EntityManager.Instantiate(prefab, array)` | `Prefab`、`world.Instantiate(prefab, span)` | `Prefab` 不属于任何 World，也不需要烘焙。 |
 | 烘焙、authoring 组件 | 没有 | 用代码、预制体或存档来建实体。 |
 | `LinkedEntityGroup`（一起销毁） | `ChildOf(parent)`，级联销毁 | `world.Children(parent)` 列出子实体。 |
-| Burst | .NET JIT、Native AOT，以及生成器的[向量循环](/zh/docs/guide/performance/vector-loops) | struct job 按类型特化并内联；组件有 1 到 4 个同类型数值的逐行方法还会得到一个 `Vector<T>` 循环，结果和标量逐位相同。 |
+| Burst | .NET JIT、Native AOT，以及生成器的[向量循环](/zh/docs/guide/performance/vector-loops) | struct job 按类型特化并内联；逐行方法在[写法允许](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)时还会得到一个向量循环，结果和标量逐位相同。 |
 | Burst Inspector（这个 job 向量化了没有？） | [EECS055](/zh/docs/guide/help/analyzer#eecs055)，以及 `[ForEach(SimdMode = SimdMode.Require)]`（[EECS056](/zh/docs/guide/help/analyzer#eecs056)） | 构建时就说明方法为什么保持标量；`Require` 把它变成错误，不需要 Inspector。 |
 
 ## 同一个系统 [#same-system]
