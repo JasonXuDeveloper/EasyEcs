@@ -1827,7 +1827,7 @@ internal sealed partial class Kernel
                 if (!Deferred(e)) Assignment(e, mask);
                 return true;
             }
-            case IConditionalOperation branch when branch.Type == null && KeptRowWrite(branch, mask):
+            case IConditionalOperation branch when branch.Type == null && (KeptRowWrite(branch, mask) || GuardedExtremum(branch, mask)):
                 return true;
             case IConditionalOperation { WhenTrue: var whenTrue, WhenFalse: var whenFalse } branch when branch.Type == null:
             {
@@ -2648,6 +2648,36 @@ internal sealed partial class Kernel
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// <c>if (x &gt; r.Value.F) r.Value.F = x;</c> (the comparison either way round, <c>&gt;=</c> too; <c>&lt;</c> for a
+    /// minimum) of a field T.Combine takes the Max (Min) of: <c>r.Value.F = Math.Max(r.Value.F, x)</c>, equal for every
+    /// integer. Not for a float: the comparison skips a NaN and keeps the first of 0 and -0, where Math.Max takes the NaN
+    /// and 0. False when <paramref name="branch"/> is no such statement.
+    /// </summary>
+    private bool GuardedExtremum(IConditionalOperation branch, string? mask)
+    {
+        static IOperation Bare(IOperation x) { while (x is IConversionOperation { IsImplicit: true } c) x = c.Operand; return x; }
+        var write = branch.WhenTrue is IBlockOperation { Operations: [var only] } ? only : branch.WhenTrue;
+        if (branch.WhenFalse != null || write is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment }
+            || Accumulator(assignment.Target) is not var (r, field)
+            || Bare(branch.Condition) is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
+                or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } compare) return false;
+        bool Total(IOperation x) => Accumulator(Bare(x)) is var (of, f) && of == r && f == field;
+        bool left = Total(compare.LeftOperand);
+        if (left == Total(compare.RightOperand)) return false;
+        var value = Bare(left ? compare.RightOperand : compare.LeftOperand);
+        bool greater = compare.OperatorKind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual; // x > total and total < x: a maximum
+        if (r.Ops[field] != (greater != left ? "Max" : "Min") || Text(Bare(assignment.Value)) != Text(value)
+            || value.DescendantsAndSelf().Any(d => Accumulator(d) != null)) return false;
+        var type = r.Fields[field].Type;
+        if (IsFloat(type))
+            throw new Unsupported($"'{Text(branch.Condition)}' skips a NaN and keeps the first of 0 and -0, which the lanes cannot follow: write {Text(assignment.Target)} = Math.{r.Ops[field]}({Text(assignment.Target)}, {Text(value)})", true);
+        _active = And(mask, _alive);
+        if (IsDoubled(type)) EachHalf(() => Fold(r, field, Expr(assignment.Value), mask));
+        else Fold(r, field, Expr(assignment.Value), mask);
+        return true;
     }
 
     /// <summary>Field <paramref name="field"/> of <paramref name="r"/>'s lanes combined with <paramref name="value"/> as T.Combine does.</summary>
