@@ -7,6 +7,8 @@ leave this file; it is not published on the site.
 
 ## Two analyzer rules: a component removed to pause it, a flag where a tag would do (feat-analyzer-lane2, backlog A14)
 
+Owner, 2026-12-25 (L68): not built.
+
 **Proposed by** the analyzer sweep (2026-11-07, `analyzer.md` 3): (a) `entity.Remove<T>()` in one system and a
 `Set<T>` / `Add<T>` of the same T on that entity in another, to pause what T drives, where `Disable<T>` hides
 the component, keeps its value and moves no row; (b) `if (!c.Flag) return;` as a `[ForEach]` method's first
@@ -369,6 +371,8 @@ to 0 in its runtimeconfig (`<RuntimeHostConfigurationOption>`; BenchmarkDotNet's
 with the first 300 ticks slower (0.33-0.37: the background compiler competes with them).
 
 ## Emit lists reserved for a pass's peak of chunks: not built (research-voxel-late-allocs, 2026-12-18)
+
+Owner, 2026-12-25 (L69): `world.ReserveEmitted<T>` is not added.
 
 **Proposed by** research-voxel-late-allocs: the voxel server at 2,000 players allocates 342,720 B in SendEntitiesSystem
 after its warm-up (of 567,904 left), and no reserve can stop it. Cause (an allocation trace of the late ticks and a probe
