@@ -50,8 +50,8 @@ tests/EasyEcs.Native.Package/package.sh          # the EasyEcs.Native package pa
   with `--site` (`gh workflow run benchmarks.yml -f classes=--site`, a few hours), then `tools/perf/sync-ci.sh <run id>`:
   it downloads the artifact and makes its reports the whole set (`sync-benchmarks --replace`, so a new SDK or runner
   CPU replaces the old set instead of being refused; a class that failed in the run refuses the sync, `--partial`
-  drops it); read the moved rows, commit `docs/src/data/bench.json`; the README
-  numbers (headline, tables) from the new `bench.json`, changelog / README "What's new" / migration complete, the
+  drops it); read the moved rows, commit `docs/src/data/bench.json` with the README,
+  whose numbers the script rewrote (`bun run lint:readme` in `docs/`), changelog / README "What's new" / migration complete, the
   roadmap updated; the GitHub description's numbers are the owner's to change (say so).
 
 ## Landing
