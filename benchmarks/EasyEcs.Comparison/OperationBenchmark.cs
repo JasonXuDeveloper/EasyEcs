@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using BenchmarkDotNet.Attributes;
@@ -7,7 +8,6 @@ using EasyEcs.Benchmark.Scenario;
 using F = EcsComparison.FrifloPort;
 using EntityStore = Friflo.Engine.ECS.EntityStore;
 using static Friflo.Engine.ECS.EntityStoreExtensions;
-using CommandBuffer = Friflo.Engine.ECS.CommandBuffer;
 using Tags = Friflo.Engine.ECS.Tags;
 using ComponentTypes = Friflo.Engine.ECS.ComponentTypes;
 using Entity = EasyEcs.Entity;
@@ -16,7 +16,7 @@ using Position = EasyEcs.Benchmark.Scenario.Position;
 namespace EcsComparison.Operations;
 
 // Per-operation breakdown of the headline tick (diagnostics): the same operations in EasyEcs ([ForEach] systems run
-// one group at a time) and Friflo (cached queries, Chunks + Span loops, CommandBuffer for changes inside a query).
+// one group at a time) and Friflo (cached queries, Chunks + Span loops, changes made directly after the loop).
 // The world mixes the headline archetypes with interleaved ids: 30% players, 70% NPCs (all with Position, Velocity,
 // Health, Attack, AoiCell), 10% of them Burning, and one projectile per three actors. Every operation leaves the
 // world as it found it, so each invocation measures the same work.
@@ -165,7 +165,7 @@ public ref struct StunRecover
 #pragma warning restore EECS026, EECS030, EECS055
 
 [MemoryDiagnoser]
-public class OperationBenchmark
+public partial class OperationBenchmark
 {
     [Params(100_000)] public int Entities;
 
@@ -174,7 +174,6 @@ public class OperationBenchmark
     private Entity[] _spawned;
 
     private EntityStore _store;
-    private CommandBuffer _buffer;
     private Friflo.Engine.ECS.ArchetypeQuery<F.Health> _health;
     private Friflo.Engine.ECS.ArchetypeQuery<F.Position, F.Velocity> _moving;
     private Friflo.Engine.ECS.ArchetypeQuery<F.Position, F.Velocity, F.Health> _read3;
@@ -185,6 +184,8 @@ public class OperationBenchmark
     private Friflo.Engine.ECS.ArchetypeQuery<F.Stunned> _stunned;
     private Friflo.Engine.ECS.Entity[] _fSpawned;
     private Friflo.Engine.ECS.Entity _fNpc;
+    private readonly List<int> _fIds = new(8192);
+    private Friflo.Engine.ECS.ForEachEntity<F.Health> _fEach;
     private long _sink;
 
     private const int Spawn = 5_000;
@@ -234,8 +235,6 @@ public class OperationBenchmark
     public void SetupFriflo()
     {
         _store = new EntityStore();
-        _buffer = _store.GetCommandBuffer();
-        _buffer.ReuseBuffer = true;
         var dead = Tags.Get<F.Dead>();
         var stunned = ComponentTypes.Get<F.Stunned>();
         _health = _store.Query<F.Health>();
@@ -262,6 +261,10 @@ public class OperationBenchmark
         }
 
         _fSpawned = new Friflo.Engine.ECS.Entity[Spawn];
+        _fEach = (ref F.Health h, Friflo.Engine.ECS.Entity entity) =>
+        {
+            if (h.Value <= 0) _sink += entity.Id; // never true
+        };
         Friflo_Toggle();
         _fNpc = _store.CreateEntity(new F.Position(), new F.Velocity(), new F.Health { Value = 100, Max = 100 },
             new F.Attack { Damage = 5, Cooldown = 0, Interval = 20 }, new F.AoiCell { Cell = -1 }, new F.Npc { TemplateId = 7 });
@@ -366,18 +369,10 @@ public class OperationBenchmark
         }
     }
 
-    /// <summary>Per entity, the handle passed to a callback (EasyEcs_Entity's style).</summary>
+    /// <summary>Per entity, its handle: the query's <c>ForEachEntity</c> with a cached delegate (faster here than
+    /// chunk spans with <c>EntityAt</c> or <c>GetEntityById</c>).</summary>
     [Benchmark]
-    public void Friflo_Entity()
-    {
-        _alive.ForEachEntity(static (ref F.Health h, Friflo.Engine.ECS.Entity entity) =>
-        {
-            if (h.Value <= 0) EntitySum += entity.Id; // never true
-        });
-        _sink += EntitySum;
-    }
-
-    private static long EntitySum;
+    public void Friflo_Entity() => _alive.ForEachEntity(_fEach);
 
     /// <summary>Per chunk, the ids read only where needed (EasyEcs_EntityBatch's style).</summary>
     [Benchmark]
@@ -412,24 +407,29 @@ public class OperationBenchmark
         }
     }
 
+    /// <summary>The ids collected from the query's chunks, then each entity changed directly (faster than recording
+    /// into a <c>CommandBuffer</c> and than an <c>EntityBatch</c>).</summary>
     [Benchmark]
     public void Friflo_Toggle()
     {
+        _fIds.Clear();
         foreach (var (_, entities) in _fighters.Chunks)
         {
             var ids = entities.Ids;
             for (int i = 0; i < ids.Length; i++)
-                if (Rng.Chance(0, ids[i] - 1, 2, 50)) _buffer.AddComponent(ids[i], new F.Stunned { Ticks = 1 });
+                if (Rng.Chance(0, ids[i] - 1, 2, 50)) _fIds.Add(ids[i]);
         }
 
-        _buffer.Playback();
+        foreach (int id in _fIds) _store.GetEntityById(id).AddComponent(new F.Stunned { Ticks = 1 });
+
+        _fIds.Clear();
         foreach (var (_, entities) in _stunned.Chunks)
         {
             var ids = entities.Ids;
-            for (int i = 0; i < ids.Length; i++) _buffer.RemoveComponent<F.Stunned>(ids[i]);
+            for (int i = 0; i < ids.Length; i++) _fIds.Add(ids[i]);
         }
 
-        _buffer.Playback();
+        foreach (int id in _fIds) _store.GetEntityById(id).RemoveComponent<F.Stunned>();
     }
 
     [Benchmark]

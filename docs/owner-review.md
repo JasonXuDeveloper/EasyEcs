@@ -483,3 +483,23 @@ chunks copied after every pass, special cases in most systems); the owner confir
 exchange per tick: ghosts stay and take only what changed, and lack the components that would make them act, so of the
 systems only the view, the night's spawn, the hunt, the attack and the pickup know that a border exists. The design,
 what differs from one world and what was dropped: `docs/plans/designs/voxel-rewrite.md`, section 14.
+
+## More C# ECS libraries in the comparison: Frent, fennecs, TinyEcs, Flecs.NET (comparison-cases, 2026-12-25; not added)
+
+**Proposed by** the comparison pass, which looked at what else a visitor might ask about. On NuGet that day:
+
+| Library | Package | Newest version | Stable? |
+|---|---|---|---|
+| Frent | `Frent` | 0.9.1-beta (2026-10-29) | no: every listed version of 0.5 and later is a beta |
+| fennecs | `fennecs` | 0.7.3 (2026-08-05) | a release, before 1.0 |
+| TinyEcs | `TinyEcs.Main` | 2.0.0 | yes (the package `TinyECS` is another, older library) |
+| Flecs.NET | `Flecs.NET.Release` | 4.0.4-build.548 (2025-03-12); newest without a suffix 4.0.3 | a binding of the C library flecs |
+
+**Why not.** Adding a library is not one row: it means a port of the headline tick and of every case it has a feature
+for (change and removal detection, indexes, relations, hierarchy, bulk calls, saves, parallel work, neighbors), each
+written the way its docs teach, checked in setup, kept current at every release, plus its column in the feature table
+and a head-to-head page in two languages. A library ported carelessly into one case would be worse than none. The three
+compared are the most used.
+
+What would change the verdict: users asking about one of them, or one of them passing DefaultEcs in NuGet downloads
+while releasing stable versions; then port all cases for that one.

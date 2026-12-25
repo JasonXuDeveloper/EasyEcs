@@ -109,6 +109,8 @@ export function benchTable(
     { ...props, params: props.params ?? props.param },
     zh,
   );
+  // A case added since the last run of the site's numbers has no rows yet
+  if (!rows.length) return null;
   // Text columns (library, case, [Params]) left, the last three numbers right
   const numeric = (i: number) => i >= head.length - 3;
   const table = (
