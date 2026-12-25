@@ -10,7 +10,7 @@ import { Lightbulb, Scale, Shapes } from 'lucide-react';
 
 ## Is EasyEcs only for game servers? [#beyond-games]
 
-No. EasyEcs is a C#/.NET 10 ECS library for workloads that repeatedly update many entities: game servers, games built
+No. EasyEcs is a C# ECS library for .NET 10 and later, made for workloads that repeatedly update many entities: game servers, games built
 with Godot 4 .NET ([Unity and Godot](#unity-godot)), simulations and other real-time backends. A world holds plain component data; systems process matching entities on a
 tick. The library does not assume that an entity is a player or that a tick comes from a game. For example, a service
 can model moving vehicles, devices or workers as entities and run movement, status and expiry systems over them.
@@ -133,7 +133,7 @@ are not tested.
 Unity runs C# on Mono and IL2CPP, which lack what EasyEcs is built on: C# 14 extension members, `Vector256` /
 `Vector512`, columns on the pinned object heap and current JIT behavior
 ([D15](/en/docs/decisions#d15-net-10-only)). Unity support is on the [roadmap](/en/docs/roadmap#unity) as an
-evaluation. Until then the usual setup is EasyEcs on a .NET 10 game server and Unity's own tools on the client;
+evaluation. Until then the usual setup is EasyEcs on a game server running .NET 10 or later and Unity's own tools on the client;
 [EasyEcs and Unity Entities](/en/docs/vs-unity-entities) says how the two models differ.
 
 ## How does EasyEcs compare with Arch, Friflo.Engine.ECS and DefaultEcs? [#compared]

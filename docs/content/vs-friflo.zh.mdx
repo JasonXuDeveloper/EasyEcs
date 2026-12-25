@@ -14,7 +14,7 @@ chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成
 <FeatureCount library="Friflo" k="slower" /> 项更慢。
 在 10 万实体的同一个服务器 tick 上，Friflo 的耗时是 EasyEcs 的 <BenchValue k="peers.friflo.ratio" />（1 万实体时是
 <BenchValue k="peers.friflo10k.ratio" />），两者每个 tick 都不分配。Friflo 还能在 Unity 和更老的 .NET 上运行
-（netstandard2.1、net6.0-8.0），EasyEcs 只支持 .NET 10。
+（netstandard2.1、net6.0-8.0），EasyEcs 需要 .NET 10 或更新版本。
 
 <Stats>
   <Stat hero lead library="Friflo" />
@@ -36,7 +36,7 @@ chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成
 | 移除追踪 | `[Removed<T>]` | `OnComponentRemoved` 事件 |
 | 存档 | 二进制 `Save` / `Load`，内存快照 | JSON（`EntitySerializer`） |
 | 编译期检查 | 分析器 EECS002-EECS138，附代码修复 | 没有 |
-| 运行时 | net10.0 | netstandard2.1、net6.0-8.0；Unity |
+| 运行时 | .NET 10 及更新版本 | netstandard2.1、net6.0-8.0；Unity |
 
 ## 概念对照 [#concepts]
 

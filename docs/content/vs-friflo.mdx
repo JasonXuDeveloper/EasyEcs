@@ -16,7 +16,7 @@ In the <FeatureCount library="Friflo" k="total" /> head-to-head benchmarks both 
 <FeatureCount library="Friflo" k="ahead" />, within the measurement error in <FeatureCount library="Friflo" k="even" /> and slower in <FeatureCount library="Friflo" k="slower" />.
 On the same server tick of 100,000 entities, Friflo takes <BenchValue k="peers.friflo.ratio" /> the time of EasyEcs
 (<BenchValue k="peers.friflo10k.ratio" /> at 10,000), and neither allocates per tick. Friflo also runs in Unity and on
-older .NET (netstandard2.1, net6.0-8.0); EasyEcs needs .NET 10.
+older .NET (netstandard2.1, net6.0-8.0); EasyEcs needs .NET 10 or later.
 
 <Stats>
   <Stat hero lead library="Friflo" />
@@ -38,7 +38,7 @@ older .NET (netstandard2.1, net6.0-8.0); EasyEcs needs .NET 10.
 | Removal tracking | `[Removed<T>]` | `OnComponentRemoved` events |
 | Saves | binary `Save` / `Load`, in-memory snapshots | JSON (`EntitySerializer`) |
 | Compile-time checks | analyzer EECS002-EECS138 with code fixes | none |
-| Runtimes | net10.0 | netstandard2.1, net6.0-8.0; Unity |
+| Runtimes | .NET 10 and later | netstandard2.1, net6.0-8.0; Unity |
 
 ## Concepts side by side [#concepts]
 
@@ -227,7 +227,7 @@ Features both libraries have:
 ## When to choose Friflo [#when-to-choose-friflo]
 
 Choose Friflo when you need Unity or a runtime older than .NET 10, want events or JSON, or prefer explicit chunk
-loops and a command buffer. Choose EasyEcs for a .NET 10 server or Godot game where you want changes applied where they are
+loops and a command buffer. Choose EasyEcs for a server or Godot game on .NET 10 or later where you want changes applied where they are
 decided, systems written as one method each and checked at compile time, change tracking without dirty tags, and
 binary saves and snapshots built in. Porting a Friflo codebase:
 [Migrate from Friflo.Engine.ECS](/en/docs/migrate-from-friflo).

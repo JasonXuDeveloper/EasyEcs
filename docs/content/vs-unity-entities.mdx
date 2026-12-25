@@ -1,13 +1,13 @@
 ---
 title: EasyEcs for Unity Entities developers
 seoTitle: "Unity Entities (DOTS) vs EasyEcs for .NET game servers"
-description: "Coming from Unity Entities (DOTS)? How IComponentData, ISystem, EntityQuery, EntityCommandBuffer, DynamicBuffer and change filters map to EasyEcs on .NET 10."
+description: "Coming from Unity Entities (DOTS)? How IComponentData, ISystem, EntityQuery, EntityCommandBuffer, DynamicBuffer and change filters map to EasyEcs on .NET 10+."
 icon: Boxes
 ---
 
 If you write Unity Entities (DOTS) on the client, EasyEcs will feel familiar on the server: components are structs,
 systems run over queries, entities live in archetype tables, and there are dynamic buffers, cleanup components,
-singletons and system groups. EasyEcs is not a Unity package (Unity support is [being evaluated](/en/docs/roadmap#unity)). It is a .NET 10 library for servers, simulations and Godot 4 .NET games,
+singletons and system groups. EasyEcs is not a Unity package (Unity support is [being evaluated](/en/docs/roadmap#unity)). It is a library for .NET 10 and later, for servers, simulations and Godot 4 .NET games,
 with no Burst, no baking and no editor, and it trades the job system's command buffers for structural changes that
 apply immediately. This page maps the concepts; it has no benchmarks against Unity, because none exist.
 
@@ -19,7 +19,7 @@ apply immediately. This page maps the concepts; it has no benchmarks against Uni
 </Callout>
 
 <Callout type="warn" title="Does not">
-  Unity itself: EasyEcs targets net10.0 and does not run in the Unity player or editor. No Burst (the .NET JIT
+  Unity itself: EasyEcs needs .NET 10 or later and does not run in the Unity player or editor. No Burst (the .NET JIT
   compiles your systems), no authoring or baking, no transforms or rendering, no `EntityCommandBuffer`.
 </Callout>
 
@@ -138,7 +138,7 @@ component. See [change tracking](/en/docs/guide/changes/change-tracking).
 
 ## Is EasyEcs a Unity ECS? [#unity]
 
-No. EasyEcs targets net10.0 only and does not run in Unity. A common setup is Unity Entities (or any engine) on the
+No. EasyEcs needs .NET 10 or later and does not run in Unity. A common setup is Unity Entities (or any engine) on the
 client and EasyEcs on the server, sharing plain message types: the concepts above transfer, the code does not. For an
 ECS that runs inside Unity, use Unity Entities, or one of the libraries in [the comparison](/en/docs/comparison) that
 target netstandard2.1.

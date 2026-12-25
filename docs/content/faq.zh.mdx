@@ -10,7 +10,7 @@ import { Lightbulb, Scale, Shapes } from 'lucide-react';
 
 ## EasyEcs 只能用于游戏服务端吗？ [#beyond-games]
 
-不是。EasyEcs 是面向 C#/.NET 10 的 ECS 库，适合反复更新大量实体的任务：游戏服务端、用 Godot 4 .NET 做的游戏
+不是。EasyEcs 是面向 C# 和 .NET 10 及更新版本的 ECS 库，适合反复更新大量实体的任务：游戏服务端、用 Godot 4 .NET 做的游戏
 （[Unity 与 Godot](#unity-godot)）、仿真，以及其他实时后端。
 World 保存组件数据，系统按 tick 处理匹配的实体；库不要求实体一定是玩家，也不要求 tick 来自游戏。例如，服务可以把车辆、设备或
 工作单元建模为实体，让移动、状态变化和过期处理分别由系统执行。
@@ -105,7 +105,7 @@ Godot 导出到其他平台时用的是 Godot 为该平台自带的运行时，�
 
 Unity 用 Mono 和 IL2CPP 运行 C#，缺少 EasyEcs 所依赖的东西：C# 14 扩展成员、`Vector256` / `Vector512`、放在 POH 上的列以及
 当前 JIT 的行为（[D15](/zh/docs/decisions#d15-net-10-only)）。Unity 支持作为评估项列在[路线图](/zh/docs/roadmap#unity)上。
-在那之前，常见做法是服务端用 .NET 10 加 EasyEcs，客户端用 Unity 自带的方案；
+在那之前，常见做法是服务端用 .NET 10 或更新版本加 EasyEcs，客户端用 Unity 自带的方案；
 [EasyEcs 与 Unity Entities](/zh/docs/vs-unity-entities)讲了两种模型的区别。
 
 ## EasyEcs 和 Arch、Friflo.Engine.ECS、DefaultEcs 比怎么样？ [#compared]

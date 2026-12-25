@@ -14,7 +14,7 @@ tick 的开销。
 <FeatureCount library="DefaultEcs" k="slower" /> 项更慢。
 在 10 万实体的同一个服务器 tick 上，DefaultEcs 的耗时是 EasyEcs 的 <BenchValue k="peers.defaultecs.ratio" />，每个 tick
 分配 <BenchValue k="peers.defaultecs.alloc" />，EasyEcs 分配 <BenchValue k="peers.easyecs.alloc" />。DefaultEcs 支持
-netstandard1.1-2.1 和 Unity，EasyEcs 只支持 .NET 10。
+netstandard1.1-2.1 和 Unity，EasyEcs 需要 .NET 10 或更新版本。
 
 <Stats>
   <Stat hero lead library="DefaultEcs" />
@@ -35,7 +35,7 @@ netstandard1.1-2.1 和 Unity，EasyEcs 只支持 .NET 10。
 | 变更追踪 | 每次 `ref` 写入，`[Changed<T>]` | 每次写入后调 `NotifyChanged<T>()`，`WhenChanged<T>()` 集合 |
 | 移除追踪 | `[Removed<T>]` | `WhenRemoved<T>()` 集合，手动 Complete |
 | 每个服务器 tick 的分配 | 无 | 有 |
-| 运行时 | net10.0 | netstandard1.1-2.1；Unity |
+| 运行时 | .NET 10 及更新版本 | netstandard1.1-2.1；Unity |
 
 ## 概念对照 [#concepts]
 
@@ -165,7 +165,7 @@ systems.Update(counters);
 
 ## DefaultEcs 做得更好的地方 [#what-defaultecs-does-better]
 
-- **覆盖面。** 支持 netstandard1.1 到 2.1 和 Unity；EasyEcs 需要 .NET 10。
+- **覆盖面。** 支持 netstandard1.1 到 2.1 和 Unity；EasyEcs 需要 .NET 10 或更新版本。
 - **共享组件。** `SetSameAs` 让多个实体共用一个组件值；EasyEcs 没有共享组件（[D14](/zh/docs/decisions)）：把共享数据放进
   单例，组件里存一个 id。
 - **消息。** 内置发布 / 订阅；EasyEcs 把消息建模成数据。
