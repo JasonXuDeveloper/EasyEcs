@@ -89,7 +89,7 @@ for (; i < rows; i++)
 
 Four things happen to the method:
 
-- **Uniform values** (singletons, constants, `static readonly` fields) are read once per run of rows and copied into every
+- **Uniform values** (singletons, constants, `static readonly` fields, an argument of the pass) are read once per run of rows and copied into every
   lane.
 - **Loads and stores** move one vector of rows between a column and a register. A column the loop only writes is not
   loaded.
