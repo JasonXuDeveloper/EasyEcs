@@ -131,6 +131,10 @@ A component with more fields, or with fields that are not all numbers, is a *wid
 the method uses a few of its 4-byte or 8-byte fields and does enough work to pay for collecting them. Otherwise EECS055
 names the fields to move into a component of their own.
 
+One exception: a component holding one struct of 5 to 16 fields of one 4-byte or 8-byte type (eight `int` stats, a 4x4
+matrix) gets a loop when the method does the same to each of them, such as recomputing stats from a base. A value that
+is only copied, or written under a condition, stays scalar, and EECS055 says why.
+
 ### What a method may use [#what-a-method-may-use]
 
 A method qualifies when it is `static`, returns nothing, and its parameters and body stay within these lists.
