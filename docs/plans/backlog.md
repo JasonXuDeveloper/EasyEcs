@@ -2163,7 +2163,7 @@ numbers are written once about the final code).
            EECS ids each with its reason; a class that measures the generic call or the scalar form keeps it and says so;
          - [ ] the `<code>` examples in the XML docs of `src` (they are the API reference's, en + zh);
          - [ ] code in the site itself: `docs/app/routes/home.tsx`, `docs/src/components/demo`, `docs/src/lib`;
-         - [ ] `samples/Interop`, planned in N6 and not written.
+         - [x] `samples/Interop`: merged 2026-12-25; C, Rust, Node and Go hosts print the same lines, CI runs each.
       g. **What is still slow** (owner, L60, 2026-12-24), before the bench sync:
          - [x] **records of several fields in vector loops** (`emit-records`, D182): one to four numbers of the lanes'
            size, several 8-byte ones at 512 bits only. The row loop's `Add` stays: its cost is the mispredicted branch,
@@ -2190,6 +2190,14 @@ numbers are written once about the final code).
          - [x] **`Math.Clamp` beside a deferred change**: bounds that are the same for every row (constants, singletons, the
            caller's values) are tested once before the pass (`Kernel.Code.InOrder`); out of order, the method's own job runs
            and throws at the row that would. Bounds that differ per row still keep such a method scalar;
+         - [ ] **a method that destroys its entity and also reduces or emits** stays scalar (EECS055, `Kernel.Structural.cs`):
+           a destroy that takes a child with it skips the child's row, which a vector loop would still have counted. A
+           world whose relations destroy nothing with their target cannot do that: test it once before the pass, as
+           `Kernel.Code.InOrder` does for `Math.Clamp`, and run the method's own job otherwise. `samples/Interop` and
+           the kill counts of the samples split the method in two today;
+         - [ ] **`SendFire` and `SendFireOut` of the battle server** stay scalar: they add to `Battle`, whose `Tick` is a
+           `long` beside the `int` lanes. Try the tick in a singleton of its own, or a reduction that leaves out a field
+           the method does not touch;
          - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
            pinned heap / the C runtime, against 117897c4 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
            1.15 / 0.70, Grow 4M 0.45 / 0.64 / 1.28, SetTogether 1.17 / 1.18 / 1.19. The rows of L45 were slow on all three:
