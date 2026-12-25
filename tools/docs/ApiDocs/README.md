@@ -1,7 +1,7 @@
 # ApiDocs
 
-Generates the API reference of the website (`docs/content/reference/`) from EasyEcs.Core's public API and its XML
-documentation comments (`GenerateDocumentationFile` in `EasyEcs.Core.csproj`), in English and in Chinese.
+Generates the API reference of the website (`docs/content/reference/`) from the public API of EasyEcs.Core
+and EasyEcs.Native and their XML documentation comments (`GenerateDocumentationFile` in each csproj), in English and in Chinese.
 
 ```bash
 dotnet run --project tools/docs/ApiDocs                    # writes docs/content/reference/

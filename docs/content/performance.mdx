@@ -148,6 +148,10 @@ count receives the handles):
 world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health(100));
 ```
 
+On Linux 5.14 and later a reservation also faults its memory in at once, so the tick that fills the world pays no page
+fault ([D163](/en/docs/decisions#d163-populate-reservations)). Large reserved tables also go on 2 MiB pages where
+transparent huge pages are on; a table grown row by row does not ([FAQ](/en/docs/faq#huge-pages)).
+
 Only the first fill of a world pays the growth. A world that already has the room creates and destroys at full speed:
 `CreateDestroy` in the [single operations](/en/docs/comparison#operations).
 

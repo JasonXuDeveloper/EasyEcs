@@ -292,12 +292,11 @@ public static class Requests
 <Tab value="The generator writes">
 
 ```csharp doccheck=skip
-// Generated, trimmed (global:: dropped).
+// Generated, trimmed. __Health and the other __ names are using aliases for the full type names.
 public static partial class RequestsEntityMethods
 {
     extension(Requests)
     {
-        // Runs TakeHit on unit when it is alive, has the method's components and passes its filters.
         public static bool TakeHit(Entity unit, int damage)
         {
             bool ran = false;
@@ -306,23 +305,23 @@ public static partial class RequestsEntityMethods
         }
     }
 
-    static partial void __TakeHit_0(Entity unit, int damage, ref bool ran)
+    static partial void __TakeHit_0(__Entity unit, int damage, ref bool ran)
     {
         var job = new __ForEach.TakeHitJob0 { x2 = damage };
-        ran = unit.Run<Health, __ForEach.TakeHitJob0>(ref job, in __ForEach.TakeHitFilter0);
+        ran = unit.Run<__Health, __ForEach.TakeHitJob0>(ref job, in __ForEach.TakeHitFilter0);
     }
 }
 
 file static class __ForEach
 {
-    internal static readonly QueryFilter TakeHitFilter0 = QueryFilter.Create().Without<Dead>();
+    internal static readonly __QueryFilter TakeHitFilter0 = __QueryFilter.Create().Without<Dead>();
 
-    internal ref struct TakeHitJob0 : IForEachEntity<Health>
+    internal ref struct TakeHitJob0 : __IForEachEntity_Health
     {
         public int x2;
-        static int IForEachEntity<Health>.WriteMask => 1;   // the ref parameters
+        static int __IForEachEntity_Health.WriteMask => 1;
 
-        public void Execute(Entity entity, ref Health c1) => TakeHit_0(null, entity, ref c1, x2);   // the method, inlined
+        public void Execute(__Entity entity, ref __Health c1) => __ForEach.TakeHit_0(null, entity, ref c1, x2);
     }
 }
 ```

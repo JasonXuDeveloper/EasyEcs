@@ -146,6 +146,20 @@ int stunnedCasters = world.Count<Disabled<Cooldown>>();
 caster.EnableCooldown();                // back with Ticks = 3
 ```
 
+```csharp tab="You write" doccheck=skip
+public record struct Cooldown(int Ticks) : IComponent;
+```
+
+```csharp tab="The generator writes" doccheck=skip
+// Generated, trimmed (Cooldown.….Component.g.cs).
+extension(Entity entity)
+{
+    public bool DisableCooldown() => entity.Disable<Cooldown>();
+    public bool EnableCooldown() => entity.Enable<Cooldown>();
+    public bool IsCooldownDisabled => entity.IsDisabled<Cooldown>();
+}
+```
+
 | Call | Effect |
 | --- | --- |
 | `DisableX()` (generated) / `Disable<T>()` | Hides `T`, keeps its value, adds `Disabled<T>`. False if the entity lacks `T` |
