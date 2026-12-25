@@ -198,12 +198,12 @@ Every other result, including the ones without Arch (Arch has no value index, hi
 ## What Arch does better [#what-arch-does-better]
 
 - **The parallel query.** `InlineParallelQuery` on Arch's job scheduler is ahead of EasyEcs' parallel `[ForEach]`
-  in this run: the scheduler keeps worker threads of its own, which wins when passes run back to back. EasyEcs
-  chose thread-pool helpers woken only while they pay ([D22](/en/docs/decisions)); the parallel numbers of this run
-  carry a large error.
+  in this run: the scheduler keeps worker threads of its own. EasyEcs wakes helper threads of its own only while they
+  pay ([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)); the
+  parallel numbers of this run carry a large error.
 - **Filling a fresh world without a reservation.** Created one by one in a new world, Arch's entities take
-  <BenchValue k="cold.perEntity.arch" /> against EasyEcs' <BenchValue k="cold.perEntity" />: EasyEcs' doubling arrays
-  reach the large object heap and start a full collection, Arch's 16 KB chunks never do. Reserve the table first
+  <BenchValue k="cold.perEntity.arch" /> against EasyEcs' <BenchValue k="cold.perEntity" />: EasyEcs' table and entity storage
+  double step by step, copying at each. Reserve the table first
   (`Reserve<T1, …, Tn>(n)`) or create in one call, and EasyEcs is ahead
   ([creating entities in a fresh world](/en/docs/performance#cold-create)).
 - **Reach.** Arch runs on netstandard2.1, net6.0 and net8.0, and in Unity. EasyEcs needs .NET 10 or later.

@@ -50,9 +50,10 @@ flowchart LR
     end
 ```
 
-- **Unmanaged columns are pinned and aligned.** A column of a type without references is a byte array on the pinned
-  object heap whose row 0 starts on the first 64-byte boundary (`Archetype.Aligned`). A row of a power-of-two-sized
-  component never straddles two cache lines, vector loads stay aligned, and the GC never scans or moves the column.
+- **Unmanaged columns are native and aligned.** A column of a type without references is a block of native memory
+  (mimalloc, [D170](/en/docs/decisions#d170-mimalloc)) whose row 0 starts on a 64-byte boundary. A row of a
+  power-of-two-sized component never straddles two cache lines, vector loads stay aligned, and the GC never scans or
+  moves the column.
 - **Columns are contiguous**, not pages: a handle access is one indexed load. Paging would only save the copy when a
   table grows, which `InitialEntityCapacity` removes ([D7](/en/docs/decisions)).
 - **Each row's entity is one 8-byte `EntityId`** (version and index side by side), so a handle is built with one load.

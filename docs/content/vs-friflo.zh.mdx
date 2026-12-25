@@ -211,7 +211,7 @@ buffer.Playback();                                    // 在这里才生效
   在误差之内：两者都给每个实体存一个链接列表，再按目标建索引。
 - **并行查询。** 这次运行里，Friflo 的 `ParallelJobRunner`（<BenchValue k="parallelQuery.friflo" />）领先并行
   `[ForEach]`（<BenchValue k="parallelQuery.easyecs" />），而并行那几行误差很大。Friflo 有自己的工作线程；EasyEcs 只在
-  划算时唤醒线程池帮手（[D22](/zh/docs/decisions)）。
+  划算时唤醒自己的帮手线程（[D22](/zh/docs/decisions)）。
 - **覆盖面和工具。** Unity、netstandard2.1 和 net6.0-8.0，事件，线程安全的 `CommandBufferSynced`，以及 JSON 序列化。
 
 ## 什么时候选 Friflo [#when-to-choose-friflo]

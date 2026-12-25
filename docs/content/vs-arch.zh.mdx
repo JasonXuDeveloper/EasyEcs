@@ -192,10 +192,11 @@ buffer.Playback(world);                          // 在这里才生效
 ## Arch 做得更好的地方 [#what-arch-does-better]
 
 - **并行查询。** 这次运行里，Arch 的 job 调度器上的 `InlineParallelQuery` 领先 EasyEcs 的并行 `[ForEach]`：调度器有
-  自己的工作线程，连续跑多遍时占优。EasyEcs 选的是线程池帮手，只在划算时唤醒（[D22](/zh/docs/decisions)）；这次的并行
+  自己的工作线程。EasyEcs 只在划算时唤醒自己的帮手线程
+  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）；这次的并行
   数字误差很大。
 - **不预留就往新 World 里塞实体。** 在新 World 里逐个创建，Arch 要 <BenchValue k="cold.perEntity.arch" />，EasyEcs 要
-  <BenchValue k="cold.perEntity" />：EasyEcs 翻倍扩容的数组进了大对象堆，触发一次完整 GC，Arch 的 16 KB 块进不去。先用
+  <BenchValue k="cold.perEntity" />：EasyEcs 的表和实体存储一步步翻倍，每步复制一遍。先用
   `Reserve<T1, …, Tn>(n)` 预留表，或者一次调用批量创建，EasyEcs 就领先了（见[在新 World 里创建实体](/zh/docs/performance#cold-create)）。
 - **覆盖面。** Arch 支持 netstandard2.1、net6.0、net8.0 和 Unity。EasyEcs 需要 .NET 10 或更新版本。
 - **核心小。** 只要查询和存储的话，Arch 的核心更小；系统、关系和持久化是用到时再加的包。

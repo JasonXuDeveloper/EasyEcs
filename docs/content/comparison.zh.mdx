@@ -348,8 +348,7 @@ Friflo 在 store 和 archetype 上调 `EnsureCapacity`，Arch 在 World 上调�
 </Tabs>
 
 **不预留、逐个创建，Arch 更快**（三个组件时，EasyEcs 的耗时是它的 <BenchValue k="cold.perEntity.overArch" />）。新的
-EasyEcs 表和实体存储按倍数扩容，大数组落进大对象堆，每个新 World 都会触发一次完整 GC；Arch 的 16 KB 块进不了大对象堆。
-预留之后或者批量创建，不会触发 GC，EasyEcs 是四个库里最快的
+EasyEcs 表和实体存储按倍数扩容，每一步复制一遍。预留之后或者批量创建，大小一次定好，EasyEcs 是四个库里最快的
 （[D28](/zh/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)；怎么写见
 [性能指南](/zh/docs/performance#cold-create)）。
 
@@ -362,9 +361,10 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AEntitySetSystem`。
 <BenchChart bench="ParallelQueryComparison" title="用所有核心驱动 100,000 个代理" />
 
 **这一项 EasyEcs 没赢**：Arch 和 Friflo（<BenchValue k="parallelQuery.friflo" />）都领先 EasyEcs
-（<BenchValue k="parallelQuery.easyecs" />），差距在这次运行的误差之内。它们的调度器有自己的工作线程；EasyEcs 在调用线程加线程池帮手上运行，帮手只在
-划算时唤醒。像 BenchmarkDotNet 这样连续测量时，专用工作线程占优；而在服务器 tick 里，两遍之间隔着几毫秒，一组专用的
-自旋线程测出来尾延迟更差、每 tick 的 CPU 更多（[D22](/zh/docs/decisions)），所以 EasyEcs 保留线程池。
+（<BenchValue k="parallelQuery.easyecs" />），差距在这次运行的误差之内。它们的调度器有自己的工作线程。EasyEcs 在调用线程加自己的帮手线程上运行，帮手做完一遍后自旋 100 µs 再停放，
+只在测得划算时唤醒，所以两个服务器 tick 之间的小遍历独自运行
+（[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)；什么时候用并行方法见
+[线程模型](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。
 
 `ParallelSystemsComparison`：四个互不相关的系统跑 100,000 个实体，串行与并行。同类里只有 DefaultEcs 能把整个系统并行调度
 （`ParallelSystem<T>`）；EasyEcs 依据系统生成的访问集组成阶段，所以不会误把两个冲突的系统放进同一个阶段。

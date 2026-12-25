@@ -219,7 +219,7 @@ Features both libraries have:
   target.
 - **The parallel query.** Friflo's `ParallelJobRunner` (<BenchValue k="parallelQuery.friflo" />) is ahead of a
   parallel `[ForEach]` (<BenchValue k="parallelQuery.easyecs" />) in this run, whose parallel rows carry a large
-  error. Friflo keeps worker threads of its own; EasyEcs wakes thread-pool helpers only while they pay
+  error. Friflo keeps worker threads of its own; EasyEcs wakes helper threads of its own only while they pay
   ([D22](/en/docs/decisions)).
 - **Reach and tooling.** Unity, netstandard2.1 and net6.0-8.0, events, a thread-safe `CommandBufferSynced` and JSON
   serialization.

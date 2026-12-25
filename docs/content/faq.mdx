@@ -131,7 +131,7 @@ updates after the first allocate nothing. Godot's exports to other platforms use
 are not tested.
 
 Unity runs C# on Mono and IL2CPP, which lack what EasyEcs is built on: C# 14 extension members, `Vector256` /
-`Vector512`, columns on the pinned object heap and current JIT behavior
+`Vector512`, native column memory and current JIT behavior
 ([D15](/en/docs/decisions#d15-net-10-only)). Unity support is on the [roadmap](/en/docs/roadmap#unity) as an
 evaluation. Until then the usual setup is EasyEcs on a game server running .NET 10 or later and Unity's own tools on the client;
 [EasyEcs and Unity Entities](/en/docs/vs-unity-entities) says how the two models differ.
