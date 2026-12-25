@@ -60,8 +60,6 @@ The terms of the Chinese guide pages (`docs/content/glossary.zh.mdx`). Use these
 | drain (a `[Drain]` method: each record of `Emitted<T>` handled once, then cleared) | 排空 |
 | entity method (an `[EntityMethod]` method: run on one entity through its entry point) | 实体方法 |
 
-A sample's domain words never reuse a framework term: VoxelServer's terrain chunk is 地形 (measure word 片: 一片地形,
-每片地形), never 块 or 区块, which name the parallel chunk and nothing else.
 | hole / tombstone | 空洞 / 墓碑 |
 | query, filter; any-set (`ChangedAny` / `RemovedAny`) | 查询、过滤条件；集合 |
 | pass (an iteration in progress) | 遍历（遍历进行中） |
@@ -94,3 +92,22 @@ A sample's domain words never reuse a framework term: VoxelServer's terrain chun
 | cold (path) | 冷路径 |
 | diagnostics | 诊断 |
 | bookkeeping | 簿记 |
+| cell / layer / tile layers (`ITileLayers`) | 格子 / 层 / 瓦片的层范围 |
+| step (one time step of a grid) / sweep / settle | 推进 (never 步进) / 扫描 / 收敛 |
+| Jacobi / Gauss-Seidel / red-black / multicolor | 雅可比 / 高斯-赛德尔 / 红黑 / 多色 |
+| count to infinity / fast sweeping | 计数到无穷 / 快速扫描法 |
+| column walk / texture / border condition | 列遍历 / 纹理 / 边界条件 |
+| ghost row / halo exchange | 幽灵行 / 光环交换 |
+| budget (`MaxRows`) / cadence | 预算 / 节奏 |
+| accumulate (`[Accumulate]`, a total across passes) | 累计 (adding per row stays 累加) |
+| `[MinBy]` / `[MaxBy]` | 取最小者 / 取最大者 (the kept row: 保留最小键 / 最大键的行) |
+| direct-mapped window | 直接映射窗口 |
+| lambda pass / cell method | lambda 遍历 / 格子方法 |
+| prefetch / gather | 预取 / 聚集 |
+| C ABI / FFI / Native AOT shared library | C ABI / FFI / Native AOT 共享库 |
+| export / binding / callback | 导出 / 绑定 / 回调 |
+| host, host system / access mask | 宿主、宿主系统 / 写入掩码 |
+| crate / npm package / Go module / Trusted Publishing | crate / npm 包 / Go 模块 / 可信发布 |
+
+A sample's domain words never reuse a framework term: VoxelServer's terrain chunk is 地形 (measure word 片: 一片地形,
+每片地形), never 块 or 区块, which name the parallel chunk and nothing else.
