@@ -381,6 +381,10 @@ VectorLoops/VectorFormsBenchmark.cs         masked words in parallel chunks, May
                                             of byte lanes, negative literals of sbyte lanes over masked words, a [MinBy] kept row
                                             over masked words in parallel, Pow of floats under FloatMode.Fast: each method
                                             against SimdMode.Off
+VectorLoops/ColdBranchBenchmark.cs          methods whose rare statements no vector loop translates (the entity, a singleton the
+                                            condition reads, a batch loop's entity), taken by 0, 1, 10, 100 or 500 rows in 1,000,
+                                            over whole runs and with one row in ten without the component (Holes): the vector loop
+                                            against SimdMode.Off
 VectorLoops/PassRateBenchmark.cs            rows written under a condition that 1, 10, 100 or 500 rows in 1,000 pass at random: on the
                                             lane kernel, on the emitted loops, a vector type's != (one lane written, four), whole runs and masked words
 VectorLoops/WholeValueBenchmark.cs          whole values of 16, 32 and 64 bytes (a quaternion, eight int attributes, a 4x4
