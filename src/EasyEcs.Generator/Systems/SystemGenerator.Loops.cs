@@ -178,15 +178,17 @@ public sealed partial class SystemGenerator
         return named;
     }
 
-    private static Loop PassMasks(Loop loop, out int added) => loop with { Body = PassMasks(loop.Body, loop.Tail ? "" : "    ", out added) };
+    private static Loop PassMasks(Loop loop, out int added) => loop with { Body = PassMasks(loop.Body, out added) };
 
-    /// <summary><paramref name="text"/>, one loop's body, with its pass masks named at <paramref name="indent"/>.</summary>
-    private static string PassMasks(string text, string indent, out int added)
+    /// <summary><paramref name="text"/>, one loop's body, with its pass masks named, indented as the line they follow.</summary>
+    private static string PassMasks(string text, out int added)
     {
         added = 0;
         int at = text.IndexOf("if (__pass == ", System.StringComparison.Ordinal);
         if (at < 0) at = text.IndexOf("var __pass = ", System.StringComparison.Ordinal);
         if (at < 0) return text;
+        int line = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+        string indent = text.Substring(line, at - line);
         at = text.IndexOf('\n', at) + 1; // nothing before names the mask
         var declared = new StringBuilder();
         foreach (var group in PassAs.Matches(text).Cast<Match>().GroupBy(m => m.Value).Where(g => g.Count() >= 2))
@@ -245,6 +247,13 @@ public sealed partial class SystemGenerator
         return body;
     }
 
+    /// <summary><paramref name="reread"/> reading the job's fields where <paramref name="setup"/> has a local of one: the setup's local stays read once (<see cref="Unheld"/>).</summary>
+    private static string FromJob(string setup, string reread)
+    {
+        foreach (Match held in Held.Matches(setup)) reread = Regex.Replace(reread, $@"\b{held.Groups[1].Value}\b", held.Groups[2].Value);
+        return reread;
+    }
+
     private static readonly Regex Held = new(@"(?m)^(?:ref readonly \S+|var) (__p\d+) = (?:ref )?([\w.]+);\n");
 
     /// <summary>
@@ -288,23 +297,15 @@ public sealed partial class SystemGenerator
             loop.Append($"{body}var __pass = global::EasyEcs.Interleaved.Lanes{simd.Size * 8}{Kernel.LanesForm}(pass, (int)i);\n");
             loop.Append($"{body}if (__pass == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
         }
-        // A lane would throw (Math.Clamp with min above max): nothing is stored yet, so the method itself runs the
-        // rows of this vector (that pass), and throws as written. i walks them, and is set back for the loop's own step.
-        // The reductions' lanes go back to before this vector: the method adds those rows itself.
-        var each = new StringBuilder("{\n");
-        foreach (var line in simd.Restore.Split('\n')) if (line.Length > 0) each.Append("    ").Append(line).Append('\n');
-        each.Append($"    for (nint end = i + {vector}.Count; i < end; i++)\n        {(masked ? $"if (((pass >> (int)i) & 1) != 0) {call}" : call)}\n");
-        each.Append($"    i -= {vector}.Count;\n    continue;\n}}");
-        string runRows = each.ToString();
-        // An unresolved lookup's vector and the ones its backoff skips (rows up to __end, Kernel.RunRows): through __Rows
-        // when the job has it, the method in the loop otherwise; i is set back for the loop's own step.
-        string resolveRows = string.Concat(simd.Restore.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")) + (rows == null
-            ? $"for (; i < __end; i++)\n    {(masked ? $"if (((pass >> (int)i) & 1) != 0) {call}" : call)}\ni -= {vector}.Count;\ncontinue;"
-            : $"{string.Format(rows, masked ? "pass" : "ulong.MaxValue")}\ni = __end - {vector}.Count;\ncontinue;");
+        // A vector whose rows go to the method leaves the loop: one a lookup cannot resolve (up to __end, with those its
+        // backoff skips: Kernel.RunRows), one with a lane that would throw (Math.Clamp with min above max) or takes a cold
+        // branch (__end below 0: the lanes of the vector, for ColdRows to say how many rows). Nothing of it is stored yet, and the reductions' lanes go back to before it (the method adds
+        // those rows itself).
+        string leave = string.Concat(simd.Restore.Split('\n').Where(l => l.Length > 0).Select(l => l + "\n")) + "goto __rows;";
         string steps = masked ? simd.MaskedBody : simd.Body;
         bool testEach = SkipsWide(simd); // every vector tested, whole runs and masked words
         if (testEach) steps = TestFirst(steps, simd.Skip!);
-        foreach (var line in steps.Replace(Kernel.RunRows, resolveRows.Replace("\n", "\n    ")).Split('\n'))
+        foreach (var line in steps.Replace(Kernel.RunRows, leave.Replace("\n", "\n    ")).Split('\n'))
         {
             if (line.Length == 0) continue;
             loop.Append(body).Append(line).Append('\n');
@@ -315,9 +316,27 @@ public sealed partial class SystemGenerator
             loop.Append(body).Append($"if ({(masked ? $"({simd.Skip} & __pass)" : simd.Skip)} == {Kernel.V}<{simd.Mask}>.Zero) continue;\n");
         }
         if (simd.Bails)
-            foreach (var line in ("if (__bail)\n" + runRows).Split('\n')) loop.Append(body).Append(line).Append('\n');
+            loop.Append(Indent($"if (__bail)\n{{\n    __end = -{vector}.Count;\n{Indent(leave + "\n")}}}\n"));
         foreach (var line in (masked ? simd.MaskedStores : simd.Stores).Split('\n')) if (line.Length > 0) loop.Append(body).Append(line).Append('\n');
         loop.Append("}\n");
+        if (simd.Bails || simd.Gathers)
+        {
+            // Its rows run here, then the loop goes on after them. The call is out of the loop over vectors, and nothing the
+            // loop reads is kept over it but the columns' refs and the row count: i starts at what it returns, and the
+            // setup's values are read again (Kernel.Reread). The JIT gave a value that lives over a call a place in the
+            // frame and loaded and stored it there every vector, called or not: i alone, a chain through memory, had
+            // KernelBenchmark's Clamp over 100,000 rows take 1.27 times. The way here is a jump of its own, so the loop's last
+            // vector does not meet the call's block (there its values had places in the frame too: Hurt at 1,000 rows, 1.12
+            // times). Through __Rows when the job has it, in place otherwise.
+            string left = (rows != null ? "i = " + string.Format(rows, masked ? "pass, " : "") + "\n"
+                : (simd.Bails ? $"if (__end < 0) __end = {Kernel.Cold}.End(i, {vector}.Count, rows);\n" : "")
+                    + $"for (; i < __end; i++)\n    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{call}\n") + FromJob(simd.Setup, simd.Reread);
+            string vectors = loop.ToString(walk, loop.Length - walk);
+            loop.Length = walk;
+            loop.Append(skips ? "nint __end;\n" : "while (true)\n{\n")
+                .Append(skips ? vectors + "__tested = i;\ncontinue;\n" : Indent("nint __end; // where the rows the method runs next end\n" + vectors + "break;\n"))
+                .Append(Indent("__rows:\n" + left)).Append(skips ? "" : "}\n");
+        }
         if (skips)
         {
             string block = loop.ToString(walk, loop.Length - walk) + "__tested = i;\n";
@@ -626,7 +645,7 @@ public sealed partial class SystemGenerator
         string text = loop.ToString();
         foreach (Match constant in Constant.Matches(text))
         {
-            text = text.Replace(constant.Value, "");
+            text = Regex.Replace(text.Replace(constant.Value, ""), $@"(?m)^ *{constant.Groups[1].Value} = .*\n", ""); // and where it is read again (Kernel.Reread)
             text = Regex.Replace(text, $@"\b{constant.Groups[1].Value}\b", constant.Groups[2].Value.Replace("$", "$$"));
         }
         loop.Clear().Append(text);
@@ -967,6 +986,9 @@ public sealed partial class SystemGenerator
         return false;
     }
 
+    /// <summary>A row's <paramref name="call"/> of the method with its index, <c>i</c>, named <paramref name="index"/>.</summary>
+    private static string Row(string call, string index) => System.Text.RegularExpressions.Regex.Replace(call, @"(?<![\w@.])i(?!\w)", index);
+
     private static bool IsWord(char c) => char.IsLetterOrDigit(c) || c == '_' || c == '@';
 
     /// <summary>
@@ -982,5 +1004,5 @@ public sealed partial class SystemGenerator
     private static readonly Regex Defaults = new(@"\bdefault\b(?!\s*\()");
 
     private static readonly Regex Declarations = new(
-        @"(?<![\w.])(?:(?:var|bool|int|nint|uint|ulong|long|float|double)\s+@?\w+\s*=(?!=)|ref\s+(?:readonly\s+)?[\w.:<>\[\], ]+?\s+@?\w+\s*=\s*ref\b|out\s+(?:var|[\w.:<>\[\], ]+?)\s+(?!_\b)@?\w+(?=\s*[,)])|,\s*lanes\s*=)");
+        @"(?<![\w.])(?:(?:var|bool|int|nint|uint|ulong|long|float|double)\s+@?\w+\s*(?:=(?!=)|;)|ref\s+(?:readonly\s+)?[\w.:<>\[\], ]+?\s+@?\w+\s*=\s*ref\b|out\s+(?:var|[\w.:<>\[\], ]+?)\s+(?!_\b)@?\w+(?=\s*[,)])|,\s*lanes\s*=)");
 }

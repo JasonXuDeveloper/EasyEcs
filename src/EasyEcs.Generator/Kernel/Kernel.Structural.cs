@@ -311,10 +311,13 @@ internal sealed partial class Kernel
         op is IMemberReferenceOperation { Member.Name: "Id", Instance: IParameterReferenceOperation { Parameter: var p } } && SymbolEqualityComparer.Default.Equals(p, _entity)
         || op is IConversionOperation { Operand: IParameterReferenceOperation { Parameter: var q } } && SymbolEqualityComparer.Default.Equals(q, _entity);
 
-    /// <summary>A use of the Entity parameter the loop does not translate: the reason.</summary>
-    private Unsupported EntityUse(IOperation op) => FixableReason(
+    /// <summary>
+    /// A use of the Entity parameter the loop does not translate: the reason. Under a condition of a method that changes no
+    /// structure it makes a cold branch (<see cref="Branch(System.Action, string?)"/>): the method reads the entity of the rows it runs.
+    /// </summary>
+    private Unsupported EntityUse(IOperation op) => new(
         $"it uses the Entity in '{Text(op)}': a vector loop takes the entity's id in a record and its own Set, Remove, Disable, Enable or Destroy; "
-        + "read components as parameters (a tag as [With<T>] / [Without<T>], or a Maybe<T>)");
+        + "read components as parameters (a tag as [With<T>] / [Without<T>], or a Maybe<T>)", isFixable: true) { IsWholeMethod = !_stable };
 
     /// <summary>
     /// Whether <paramref name="op"/> reaches through the Entity parameter: the parameter, a member of it, or a call on it

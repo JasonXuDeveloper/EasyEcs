@@ -118,7 +118,7 @@ internal sealed partial class Kernel
         if (loop == null) return new CellForm(new(offsets.ToArray()), place, null, new([]), reason, fixable, constant);
         var streams = offsets.Select(o => ($"{o}", CellName(o.Item1), false, 0))
             .Concat(outputs.Select(o => ($"{o.Name}", o.Type.ToDisplayString(Symbols.Fqn), true, 0))).ToArray();
-        var valueTypes = others.Select(p => (p.Type.ToDisplayString(Symbols.Fqn), global::EasyEcs.Generator.Code.Escape(p.Name), false)).ToList();
+        var valueTypes = others.Select(p => ((string?)p.Type.ToDisplayString(Symbols.Fqn), global::EasyEcs.Generator.Code.Escape(p.Name), false)).ToList();
         if (y) valueTypes.Add(("int", "__Y", false));
         if (z) valueTypes.Add(("int", "__Z", false));
         return new CellForm(new(offsets.ToArray()), place, new ElementLoop(loop, streams, valueTypes.ToArray(), false), new(values.ToArray()), null, false, constant);
