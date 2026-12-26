@@ -2342,7 +2342,7 @@ numbers are written once about the final code).
       - [ ] The walk from one table to the next, found by that measurement: at 10,000 units in 16 archetypes our pass takes
             660-673 ns, Arch's hand-written vectors 635, DefaultEcs' 451-456 over its one pool: about 13 ns per table more
             than one loop. What a table costs (the block's opening, the tail, the stamps) is to be read from a profile.
-      - [ ] Prefetching (owner, L74), on D147's gates, no second mechanism; each measured inside the L2, just past it and past
+      - [x] Prefetching (owner, L74), on D147's gates, no second mechanism; each measured inside the L2, just past it and past
             the last-level cache: (1) Core's calls over a span of handles (their records, then their rows), no API change;
             (2) the walk of a relation's followers; (3) a loop over handles in user code, which no pass sees: a prototype and
             its numbers, and the owner decides when it needs a public API. In a vector loop's straight walk the hardware
@@ -2351,7 +2351,8 @@ numbers are written once about the final code).
             d7c2e73e, D147); the row stage, Move and Copy gain nothing; (2) slower or level, dropped; (3) on 10,000 handles
             58-60 -> 43-45 us in a world of 100,000 and 341-352 -> 240-252 us at 16M, level inside the L2 with the gate (the
             5-11 % seen first came from single launches). Without the gate 1.44-1.48 times slower there, so user code
-            cannot do it well alone. The owner wants the API (L75): its design is confirmed with them, then built.
+            cannot do it well alone. The owner wanted the API (L75):
+            shipped as `world.Prefetch<T1..T9>(entities)` (D188).
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
