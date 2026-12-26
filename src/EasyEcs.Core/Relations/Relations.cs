@@ -23,7 +23,7 @@ public interface IRelation
 /// entities link to an entity, O(1) to start and O(1) per link. Kept current as links are written and as their entities
 /// are destroyed or lose the buffer; the first lookup (and the first after <see cref="World.Restore(WorldSnapshot)"/>) indexes every
 /// buffer once. Links to a destroyed target stay findable by its id, which no later entity has. Owner thread only.
-/// Memory: one 20-byte link per element, recycled, and 8 bytes in its target's list.
+/// Memory: one 16-byte link per element, recycled, and 8 bytes in its target's list.
 /// </summary>
 public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<DynamicBuffer<T>> where T : struct, IRelation
 {
@@ -47,7 +47,6 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
     private struct Link
     {
         public EntityId Target;
-        public int Source;       // < 0: a free link
         public int Place;        // in the target's list
         public int NextOfSource; // the source's list, or the free list
     }
@@ -124,7 +123,6 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         if (head.Count == 0) _targetCount++; // the target's first link
         node.Place = head.Add(new EntityId(source, version), _spares);
         node.Target = target;
-        node.Source = source;
         node.NextOfSource = _bySource[source] - 1;
         _bySource[source] = link + 1;
     }
@@ -160,7 +158,6 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         bool emptied = head.Remove(node.Place, _spares);
         if (emptied) _targetCount--;
         if (emptied && older) _older.Remove(node.Target);
-        node.Source = -1;
         node.NextOfSource = _free;
         _free = link;
     }
