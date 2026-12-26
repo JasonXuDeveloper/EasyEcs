@@ -507,3 +507,16 @@ compared are the most used.
 
 What would change the verdict: users asking about one of them, or one of them passing DefaultEcs in NuGet downloads
 while releasing stable versions; then port all cases for that one.
+
+## A relation's links grown by half instead of doubled (bench-cases, 2026-12-26; dropped)
+
+**Proposed by** the study of `RelationComparison`'s memory: the array of links is doubled, so up to half of it is unused
+(80,000 links in room for 131,072). Growing it by half would leave a third at most.
+
+**Why not.** It copies more often, and building the links up shows it. Six alternating rounds, 8 links per player, medians
+of growing by half against doubling: 1.056 with 1,000 players (slower in every round, the ranges do not overlap), 0.979
+with 9,000 and 0.998 with 40,000 (within the spread). The steady state is level (0.981). What the memory study did ship is
+a smaller link, 16 bytes instead of 20: the source it also held was never read.
+
+What would change the verdict: a world of many relations whose unused links weigh more than its start; then growing by
+half from a size past which the copies no longer show.
