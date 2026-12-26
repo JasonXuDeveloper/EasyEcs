@@ -38,6 +38,8 @@ flowchart TB
 - **Per entity**, the world keeps one `EntityMeta`: its table, version and row, 16 bytes, so four share a 64-byte
   line. The component set is the table's mask and is not stored per entity. The only other per-entity state is
   opt-in: a value index, once a world creates one, keeps a node per entity id.
+- **Per table**, the world keeps 1 KiB of column addresses, which a handle's access reads right after the record
+  ([D187](/en/docs/decisions#d187-direct-rows)). A new world starts with room for four tables, 4 KiB, and grows by half.
 - **Tables are structures of arrays.** An archetype is a table with one column per component type and one row per
   entity, plus an `EntityId` per row (index and version side by side, 8 bytes, so a handle needs one load). Passes walk
   columns front to back, which hardware prefetchers and SIMD handle best.

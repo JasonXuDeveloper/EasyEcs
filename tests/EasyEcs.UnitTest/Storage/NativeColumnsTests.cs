@@ -64,8 +64,8 @@ public unsafe class NativeColumnsTests
             Assert.That(block.Bytes, Is.EqualTo((nint)table.Slots.Length * ComponentInfo.Of(table.Components[c]).Size), $"column {c}");
         }
 
-        // The table's two unmanaged columns, its entity rows and the empty table's, the entity records, the free ids.
-        Assert.That(world.Native.Blocks, Is.EqualTo(native ? 6 : 0));
+        // The table's two unmanaged columns, its entity rows and the empty table's, the entity records, the free ids, the row addresses.
+        Assert.That(world.Native.Blocks, Is.EqualTo(native ? 7 : 0));
     }
 
     [Test]

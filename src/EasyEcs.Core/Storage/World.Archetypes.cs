@@ -31,7 +31,7 @@ public sealed partial class World
     /// The native blocks of the tables' unmanaged columns (<see cref="NativeColumns"/>): freed by <see cref="Dispose"/>
     /// or its finalizer, a block a resize replaced once no pass runs (<see cref="ReleaseRetired"/>).
     /// </summary>
-    internal readonly NativeColumns Native = new();
+    internal NativeColumns Native => Direct.Native;
 
     /// <summary>
     /// Free the native blocks resizes replaced, unless a pass runs (it may hold an address into one; the last pass to
@@ -50,11 +50,11 @@ public sealed partial class World
     /// Grown copy-on-write inside the structural gate; an id a dropped table freed is given to the next new table.
     /// </summary>
     /// <summary>
-    /// The fields every handle access reads, in the order it reads them: the records' address, the tables' column
-    /// entries (<see cref="ByBits"/>), the records' length (an id from outside, <c>TryGetEntity</c>), then
-    /// <see cref="Tables"/> and the records' block. As separate fields of the world they sat hundreds of bytes apart
-    /// (CoreCLR lays a class's references first, its other fields after them, its structs last), so a handle's read
-    /// touched two of the world's cache lines; here the first three share 24 bytes and the whole struct 48, which one
+    /// The fields every handle access reads: the records' address, the tables' column entries (<see cref="ByBits"/>),
+    /// the records' length (an id from outside, <c>TryGetEntity</c>), <see cref="Tables"/>, the records' block, and the
+    /// row addresses by table and component (<see cref="DirectRows"/>). As separate fields of the world they sat hundreds
+    /// of bytes apart (CoreCLR lays a class's references first, its other fields after them, its structs last), so a handle's read
+    /// touched two of the world's cache lines; here the whole struct is 56 bytes, which one
     /// 64-byte line holds unless the world's 8-byte-aligned address puts the struct across a boundary. <c>Last</c> is
     /// the table the last structural change went through (<see cref="NearTableOf"/>).
     /// </summary>
@@ -67,6 +67,7 @@ public sealed partial class World
         [FieldOffset(24)] public Archetype[] Tables;
         [FieldOffset(32)] public ColumnBlock MetaBlock;
         [FieldOffset(40)] public Archetype Last;
+        [FieldOffset(48)] public nint* Direct;
     }
 
     internal Archetype[] Tables
@@ -85,6 +86,12 @@ public sealed partial class World
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => Hot.ByBits;
     }
+
+    /// <summary>
+    /// The row addresses by table and component. The world's owner of native blocks (<see cref="Native"/>) is reached
+    /// through it: a second reference here moves every count and tick the world's hot paths read.
+    /// </summary>
+    internal readonly DirectRows Direct = new(new NativeColumns());
 
     private int _nextTableId = 1;
     private readonly Stack<int> _freeTableIds = new();
@@ -139,6 +146,7 @@ public sealed partial class World
         table.Id = id;
         ByBits[id] = table.ByBit;
         Tables[id] = table;
+        unsafe { Hot.Direct = Direct.Add(table); }
     }
 
     // Bumped by every structural change (and every storage reallocation or compaction), so an in-flight ForEach pass
@@ -256,7 +264,7 @@ public sealed partial class World
 
         // A new table owns its mask: a caller's reused mask (Load) keeps changing its bits past 256.
         var componentMask = mask.Clone();
-        archetype = new Archetype(Native, in componentMask, groups);
+        archetype = new Archetype(Direct, in componentMask, groups);
         AssignId(archetype);
         if (archetype.Unique) IndexUnique(archetype); // before the table is registered: throws when no index can be made
         if (TypeDefaults.Any || _orderRequests != null) ApplyDefaults(archetype);

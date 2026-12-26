@@ -36,8 +36,14 @@ internal sealed class Archetype
     /// </summary>
     public readonly object[] Columns;
 
+    /// <summary>
+    /// The world's row addresses by table and component, told whenever a column moves or gets presence bits. The owner of
+    /// native blocks is reached through it: a second reference here moves every count and flag a query's loop reads.
+    /// </summary>
+    private readonly DirectRows _direct;
+
     /// <summary>The world's owner of native blocks, which the unmanaged columns come from (<see cref="NativeColumns"/>).</summary>
-    private readonly NativeColumns _native;
+    private NativeColumns Native => _direct.Native;
 
     /// <summary>Column descriptions, parallel to <see cref="Components"/>.</summary>
     private readonly ComponentInfo[] _infos;
@@ -162,13 +168,13 @@ internal sealed class Archetype
     /// <summary>Rows of a new table, and the fewest a trimmed one keeps (<see cref="Trim"/>).</summary>
     public const int InitialCapacity = 64;
 
-    public Archetype(NativeColumns native, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
+    public Archetype(DirectRows direct, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
     {
-        _native = native;
+        _direct = direct;
         ComponentMask = componentMask;
         Groups = groups;
         Components = componentMask.ToBitArray();
-        Slots = NativeArray<EntityId>.Allocate(native, initialCapacity, true);
+        Slots = NativeArray<EntityId>.Allocate(Native, initialCapacity, true);
 
         Columns = new object[Components.Length];
         Present = new NativeArray<ulong>[Components.Length];
@@ -189,10 +195,10 @@ internal sealed class Archetype
             Columns[i] = NewColumn(info, initialCapacity, true);
             if (info.Owner >= 0)
             {
-                Words[i] = NativeArray<WordTicks>.AllocateAfter(native, ColumnTicks.Size, (initialCapacity + 63) >> 6);
-                Blocks[i] = NativeArray<BlockTicks>.Allocate(native, (initialCapacity + 4095) >> 12);
+                Words[i] = NativeArray<WordTicks>.AllocateAfter(Native, ColumnTicks.Size, (initialCapacity + 63) >> 6);
+                Blocks[i] = NativeArray<BlockTicks>.Allocate(Native, (initialCapacity + 4095) >> 12);
                 PointAtBlocks(i);
-                Removals[i] = NativeArray<BlockTicks>.Allocate(native, (initialCapacity + 4095) >> 12);
+                Removals[i] = NativeArray<BlockTicks>.Allocate(Native, (initialCapacity + 4095) >> 12);
             }
 
             _tracked |= info.Owner >= 0;
@@ -446,7 +452,7 @@ internal sealed class Archetype
     [MethodImpl(MethodImplOptions.NoInlining)]
     private unsafe ulong* AllocateBits(int column)
     {
-        var bits = NativeArray<ulong>.Allocate(_native, (Slots.Length + 63) >> 6);
+        var bits = NativeArray<ulong>.Allocate(Native, (Slots.Length + 63) >> 6);
         bits.AsSpan().Fill(ulong.MaxValue);
         var columns = new short[_bitColumns.Length + 1];
         _bitColumns.CopyTo(columns, 0);
@@ -455,6 +461,7 @@ internal sealed class Archetype
         // Inside the structural gate: no pass reads the table meanwhile (parallel ones run frozen), so plain stores do.
         Present[column] = bits;
         ByBit[Components[column]].Bits = (nint)bits.Data;
+        _direct.Publish(this, column);
         return bits.Data;
     }
 
@@ -519,7 +526,7 @@ internal sealed class Archetype
     /// block of the world's (<see cref="NativeColumns.Allocate"/>; <paramref name="sized"/> as there).
     /// </summary>
     private object NewColumn(ComponentInfo info, int capacity, bool sized) =>
-        info.Managed ? info.Create(capacity) : _native.Allocate((nint)capacity * info.Size, sized);
+        info.Managed ? info.Create(capacity) : Native.Allocate((nint)capacity * info.Size, sized);
 
     /// <summary>
     /// Every native block of the table (its unmanaged columns, entity rows, presence bits and change-tick summaries) goes
@@ -545,6 +552,7 @@ internal sealed class Archetype
             ByBit[Components[i]] = default; // a handle's read finds no column
         }
 
+        _direct.Publish(this);
         Count = AliveCount = 0;
     }
 
@@ -1208,7 +1216,7 @@ internal sealed class Archetype
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int capacity, bool sized, bool prefault)
     {
-        Slots = Slots.Resized(_native, capacity, sized); // the old block retired, as the columns' below
+        Slots = Slots.Resized(Native, capacity, sized); // the old block retired, as the columns' below
         if (_holes.Length < HoleRoom(capacity)) Array.Resize(ref _holes, HoleRoom(capacity)); // the list keeps its tombstones
         if (prefault) unsafe { HugePages.Populate((byte*)Slots.Data, (nint)Slots.Length * sizeof(EntityId)); } // the rows a reservation made room for, written without a fault per page
         for (int i = 0; i < Columns.Length; i++)
@@ -1221,25 +1229,27 @@ internal sealed class Archetype
             }
 
             // The old block is retired, not freed: a pass in flight may still read it (NativeColumns).
-            var block = _native.Resize(Unsafe.As<ColumnBlock>(Columns[i]), (nint)capacity * info.Size, sized);
+            var block = Native.Resize(Unsafe.As<ColumnBlock>(Columns[i]), (nint)capacity * info.Size, sized);
             ByBit[Components[i]].Set(Columns[i] = block, false);
             if (prefault) unsafe { HugePages.Populate((byte*)block.Rows, block.Bytes); }
         }
         foreach (short c in _bitColumns)
         {
-            Present[c] = Present[c].Resized(_native, (capacity + 63) >> 6);
+            Present[c] = Present[c].Resized(Native, (capacity + 63) >> 6);
             unsafe { ByBit[Components[c]].Bits = (nint)Present[c].Data; }
         }
 
         for (int c = 0; c < Words.Length; c++)
             if (!Words[c].IsNull)
             {
-                Words[c] = Words[c].Resized(_native, (capacity + 63) >> 6);
+                Words[c] = Words[c].Resized(Native, (capacity + 63) >> 6);
                 unsafe { ByBit[Components[c]].Words = (nint)Words[c].Data; }
-                Blocks[c] = Blocks[c].Resized(_native, (capacity + 4095) >> 12);
+                Blocks[c] = Blocks[c].Resized(Native, (capacity + 4095) >> 12);
                 PointAtBlocks(c);
-                Removals[c] = Removals[c].Resized(_native, (capacity + 4095) >> 12);
+                Removals[c] = Removals[c].Resized(Native, (capacity + 4095) >> 12);
             }
+
+        _direct.Publish(this);
     }
 
     /// <summary>
@@ -1923,6 +1933,7 @@ internal sealed class Archetype
 
             Columns[c] = into;
             ByBit[Components[c]].Set(into, info.Managed);
+            _direct.Publish(this, c);
             spares.Give(old);
         }
 
@@ -1932,7 +1943,7 @@ internal sealed class Archetype
                 if (!Words[c].IsNull) RebuildTicks(c, order, spares);
 
         // The slots too, the versions of the rows past Count with them (a tombstone keeps its version).
-        var slots = spares.Take(Slots.Block) is ColumnBlock spare ? NativeArray<EntityId>.Of(spare) : NativeArray<EntityId>.Allocate(_native, Slots.Length);
+        var slots = spares.Take(Slots.Block) is ColumnBlock spare ? NativeArray<EntityId>.Of(spare) : NativeArray<EntityId>.Allocate(Native, Slots.Length);
         Gather(ref Unsafe.As<EntityId, long>(ref Slots.Ref0), ref Unsafe.As<EntityId, long>(ref slots.Ref0), order);
         Slots.AsSpan(n).CopyTo(slots.AsSpan(n));
         spares.Give(Slots.Block);

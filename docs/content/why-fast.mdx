@@ -74,8 +74,9 @@ The aligned columns are why the generated job beats the same loop over two plain
 
 Everything the world keeps per entity id is one `EntityMeta`: its table, its version and its row, 16 bytes, so four
 fit in a 64-byte cache line (`EntityMeta.cs`). The component set is the table's mask, not a per-entity copy.
-`entity.Get<T>()` is a version check on that record, a column lookup in the table (bit to column, one small array
-whose 16-byte entries hold the column and its presence bits) and one indexed load.
+`entity.Get<T>()` is a version check on that record, one load of the column's address by table and component
+(`DirectRows.cs`) and one indexed load. Only a column where some rows lack the component, or one holding references, takes
+the longer way through the table's own entry.
 
 - Ids are recycled last in, first out: a freed id's cache lines are still warm when it comes back, and the records
   stay bounded by the peak number of live entities.
