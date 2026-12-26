@@ -28,6 +28,9 @@ internal sealed unsafe class DirectRows(NativeColumns native)
     /// <summary>The table ids a new world has room for: none, the empty table and two more (4 KiB).</summary>
     private const int First = 4;
 
+    /// <summary>The world's owner of native blocks: this array's, and the tables' columns'.</summary>
+    public readonly NativeColumns Native = native;
+
     private NativeArray<nint> _rows;
 
     /// <summary>The table ids there is room for.</summary>
@@ -47,7 +50,7 @@ internal sealed unsafe class DirectRows(NativeColumns native)
     /// </summary>
     public nint* Add(Archetype table)
     {
-        if (table.Id >= Tables) _rows = _rows.Resized(native, Math.Max(table.Id + 1, Math.Max(First, Tables + Tables / 2)) << Shift);
+        if (table.Id >= Tables) _rows = _rows.Resized(Native, Math.Max(table.Id + 1, Math.Max(First, Tables + Tables / 2)) << Shift);
         Publish(table);
         Volatile.WriteBarrier(); // a parallel stage's reader that sees the array the caller publishes sees its addresses
         return _rows.Data;
