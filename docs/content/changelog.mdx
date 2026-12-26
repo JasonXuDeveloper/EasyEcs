@@ -171,6 +171,8 @@ major or minor version that needs code changes? The
 - `foreach (var target in world.Prefetch<Health>(targets))` does the same for your own list of handles. `SaveEntities`
   and `DestroyEntities` prefetch their ids too. See
   [lists of handles](/en/docs/guide/basics/entities-and-components#prefetch).
+- `Unlink` finds the link it drops in the relation index by its place in the buffer, not by a search. See the
+  [decision](/en/docs/decisions#d190-links-by-place).
 - A unique index keeps each key's entity in the key's record, with no array per key; `SetAll` writes 64 matching rows
   with one fill; `MoveEntities` is faster.
 - The buffer pool is shared across threads, empty prefab buffers take no list, `LoadEntities` hands over the lists it

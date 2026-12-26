@@ -197,6 +197,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
 | [D187](#d187-direct-rows) | A handle's access reads its column's address with one load |
 | [D188](#d188-prefetch-loop) | A list of handles is prefetched by the loop over it |
+| [D190](#d190-links-by-place) | A dropped link is found in the index by its place in the buffer |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -5032,3 +5033,30 @@ noisy measurement (85 ± 28 µs); the other two rounds gained 1.3 and 1.4 times.
   1,000 entities, in all four of four alternating runs, and no size faster, so they keep theirs.
 - **A rule that suggests it for every loop over handles.** Whether it pays depends on the size of the world at run time,
   which the analyzer cannot see.
+
+## D190. A dropped link is found in the index by its place in the buffer [#d190-links-by-place]
+
+**Decision.** `Unlink` tells the relation index which element of the buffer it dropped, and the index walks its list of
+the source's links that many steps instead of comparing each link's target. The list keeps the buffer's order, the last
+element first: a link to a null target now takes a record there too (it is still in no target's list), and the last
+element's link moves into the dropped one's place, as the buffer's own swap does. A buffer written past the index
+([EECS015](/en/docs/guide/help/analyzer#eecs015)) may be in another order: when the link found names another target, the
+links to the target are searched for as before.
+
+**Why.** The search compared a target that had to be loaded first, link by link, so the processor could not know where the
+walk ended until each load returned. The number of steps is known before the first load.
+
+**Numbers** (medians of three alternating runs, 2.10 GHz VM, 0 B):
+
+| | Before | After |
+| --- | --- | --- |
+| Drop one link and add another (a probe, ns) | 181 | 148 |
+| RelationComparison (µs; Friflo's link relations 19.1-19.9) | 20.8 | 18.4 |
+| RelationBenchmark.FollowAndCount (µs) | 18.1 | 14.1 |
+
+Adding links and the memory they take are as before, for 1 to 20 links per source.
+
+**Considered.**
+- **A source's links side by side in a run of an array**, with room for a power of two. As fast to drop a link (145 ns),
+  but adding links took up to 1.7 times as long, and a source of 9 or 20 links up to 3 times the memory.
+- **The same search without branches.** Slower: 212 ns against 182.

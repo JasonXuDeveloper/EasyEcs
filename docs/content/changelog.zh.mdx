@@ -149,6 +149,7 @@ icon: RotateCcwClock
   [决策](/zh/docs/decisions#d147-prefetching)。
 - `foreach (var target in world.Prefetch<Health>(targets))` 对自己存的一批句柄做同样的事。`SaveEntities` 和
   `DestroyEntities` 也会预取它们的 id。见[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)。
+- `Unlink` 按链接在缓冲里的位置在关系索引中找到它，不再查找。见[决策](/zh/docs/decisions#d190-links-by-place)。
 - 唯一索引把每个键的实体存在键自己的记录里，不再为每个键分配数组；`SetAll` 对匹配的 64 行一次填充；`MoveEntities` 更快。
 - 缓冲回收池跨线程共享，预制体的空缓冲不占列表，`LoadEntities` 直接交出读出来的列表，对空缓冲调用 `TrimExcess` 归还它的列表。
   见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
