@@ -2295,7 +2295,9 @@ numbers are written once about the final code).
       The second dispatch (fca01488): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,
       `tools/perf/inlining.sh`, found three jobs over wide components left as calls: the 256-bit loop, dead there, was
       imported and inlined, for its guard asked a property and no intrinsic. Its guard names the instruction set now
-      (branch arm-inline; reproduced with DOTNET_EnableAVX=0). Proven on ARM64 by the third dispatch. Known: without AVX
+      (branch arm-inline; reproduced with DOTNET_EnableAVX=0). Proven on ARM64 by the third dispatch
+      (51877477238, 9f0b24d7): 13 of 14 jobs green, `arm64` and `native-aot` to their last step. The one left, doc-snippets,
+      found the live demo not rebuilt after the generator change: rebuilt with 5c's core change, proven by the next dispatch. Known: without AVX
       on x64, `Share`'s interleaved loop is dead and inlined the same way (`Interleaved.IsAccelerated`); no CI job runs that.
 - [ ] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
       push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
