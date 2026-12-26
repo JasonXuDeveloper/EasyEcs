@@ -561,7 +561,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>The Vector&lt;T&gt; loop's text: <see cref="Wide"/>'s counterpart, a wide component's 128-bit lines and table lookups.</summary>
     private static string Narrow(string s, string? layout) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512, Kernel.Mark256).Replace(Kernel.MarkNarrow, ""))
-        .Replace(WideGuard, layout == null ? "" : " && global::EasyEcs.Interleaved.IsWideAccelerated" + (layout.Length > 0 ? " && " + layout : ""))
+        .Replace(WideGuard, layout == null ? "" : " && global::System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported && global::EasyEcs.Interleaved.IsWideAccelerated" + (layout.Length > 0 ? " && " + layout : ""))
         .Replace(Kernel.V, Vector).Replace(Accelerated, "IsAccelerated").Replace(Kernel.LanesForm, "");
 
     /// <summary>
@@ -569,7 +569,7 @@ public sealed partial class SystemGenerator
     /// (<see cref="Kernel.Mark256"/>); where the AVX-512 form runs (<paramref name="wide512"/>), it leaves the rows to it.
     /// </summary>
     private static string Narrow256(string s, string layout, bool wide512) => Lines(s, Kernel.Mark256, Kernel.Mark512, Kernel.Mark128).Replace(Kernel.MarkNarrow, "")
-        .Replace(WideGuard, " && global::EasyEcs.Interleaved.IsWide256" + (wide512 ? " && !global::System.Runtime.Intrinsics.X86.Avx512F.IsSupported" : "")
+        .Replace(WideGuard, " && global::System.Runtime.Intrinsics.X86.Avx2.IsSupported && global::EasyEcs.Interleaved.IsWide256" + (wide512 ? " && !global::System.Runtime.Intrinsics.X86.Avx512F.IsSupported" : "")
             + (layout.Length > 0 ? " && " + layout : ""))
         .Replace(Kernel.V, Vector).Replace(Accelerated, "IsAccelerated").Replace(Kernel.LanesForm, "");
 
@@ -607,6 +607,10 @@ public sealed partial class SystemGenerator
     }
 
     // A token of Hardware's text: what a wide component needs of each width (Wide, Narrow).
+    // Each width's guard names its instruction set itself (Avx2.IsSupported), beside the property of Interleaved that asks
+    // for it: the JIT folds the intrinsic while it imports Execute and never imports the loop the hardware lacks, but the
+    // property is a call then, so its loop was imported and inlined, all of it dead. On ARM64 the 256-bit loop's hundreds of
+    // helpers took a runner to the JIT's 512 locals, and the job stayed a call at some of its call sites.
     private const string WideGuard = "\u0001WideGuard";
 
     /// <summary>
