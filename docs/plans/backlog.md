@@ -2292,6 +2292,14 @@ numbers are written once about the final code).
       that vary by launch, Friflo's 512-bit row, DefaultEcs' row at 1,000 kills.
 - [ ] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
       test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
+- [ ] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
+      push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
+      1.25. Each is studied (`audit-perf`: the cause from the machine code or a profile, a fix measured by A/B at 0 B with
+      nothing slower) until it is a clear win or its cause is shown to be out of reach, and that cause is written here.
+      Below 1.25 in the numbers of October: `ParallelQueryComparison` 0.86 (Arch), `RemovalComparison` 0.76 at 10 and
+      0.87 at 1,000 (Friflo's events), `StructuralChangeComparison` 0.96 at 10 and 1.07 at 1,000 (Friflo),
+      `ParallelSystemsComparison` 1.05 and 1.23 (DefaultEcs), `DisableComparison` 1.07 at 100 (Friflo),
+      `RelationComparison` 1.22 (Friflo), `EcsComparisonBenchmark` 1.24 at 10,000 (Friflo); by hand, random access (5c).
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
