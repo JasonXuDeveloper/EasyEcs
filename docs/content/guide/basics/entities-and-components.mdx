@@ -443,7 +443,9 @@ fighters then lifting it (two structural changes each):
 
 - **Per entity:** a 16-byte record (table, row, version) outside the tables, plus its row.
 - **A handle** is 16 bytes; an `EntityId` 8 bytes.
-- **`Get`, `Read`, `Has` through a handle:** the entity's record, then one cache line of the table's lookup. O(1).
+- **Per table** (a combination of components): 1 KiB of column addresses, beside its columns; a new world has room for four
+  tables, 4 KiB.
+- **`Get`, `Read`, `Has` through a handle:** the entity's record, then the column's address by table and component. O(1).
 - **Create:** O(components), amortized; a new combination of components creates its table once.
 - **Destroy:** O(components); outside a pass the table's last row fills the hole at once.
 - **Remove a component, add it back:** one presence bit. Gaining a new column: one row copy.

@@ -71,7 +71,7 @@ public readonly partial struct Entity : IEquatable<Entity>
     /// Whether the entity has component <typeparamref name="T"/>; false for a destroyed or default handle. O(1).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Has<T>() where T : struct, IComponent => !Unsafe.IsNullRef(ref Locate(ComponentType<T>.Bit, out _, false, false, out _));
+    public bool Has<T>() where T : struct, IComponent => !Unsafe.IsNullRef(ref Find<T>(false));
 
     // Has<T1..Tn>() is generated (Entity.Structural.g.cs) on top of HasAll.
 
@@ -145,17 +145,29 @@ public readonly partial struct Entity : IEquatable<Entity>
     /// <summary>
     /// Ref to <typeparamref name="T"/> in the entity's row. When the entity does not have it (no column, or the row
     /// lost the component) or is not alive: a null ref, or with <paramref name="strict"/> (an inlined constant) a throw
-    /// straight from the failing test, so an access has no null ref to test again. One meta line plus one line of the
-    /// archetype's lookup.
+    /// straight from the failing test, so an access has no null ref to test again. One meta line plus one of the
+    /// addresses by table and component (<see cref="DirectRows"/>).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal unsafe ref T Find<T>(bool strict) where T : struct, IComponent
     {
-        // A JIT-time constant: an unmanaged column's row 0 is in the entry (a block that never moves, see Lookup.Rows).
-        bool unmanaged = !RuntimeHelpers.IsReferenceOrContainsReferences<T>();
-        ref var lookup = ref Locate(ComponentType<T>.Bit, out int slot, strict, unmanaged, out nint rows);
-        if (!strict && Unsafe.IsNullRef(ref lookup)) return ref Unsafe.NullRef<T>();
-        return ref unmanaged ? ref Unsafe.Add(ref Unsafe.AsRef<T>((void*)rows), slot) : ref Row<T>(ref lookup, slot);
+        ref var meta = ref Record(strict);
+        if (!strict && Unsafe.IsNullRef(ref meta)) return ref Unsafe.NullRef<T>();
+        int slot = meta.Slot;
+        // A JIT-time constant: a managed column has no address to take, its entry holds the array.
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+        {
+            ref var lookup = ref Column(_world.ByBitOf(meta), ComponentType<T>.Bit, slot, strict, false, out _);
+            if (!strict && Unsafe.IsNullRef(ref lookup)) return ref Unsafe.NullRef<T>();
+            return ref Row<T>(ref lookup, slot);
+        }
+
+        // One load says where the column is when every row has the component, and that there is none.
+        nint rows = DirectRows.At(_world.Hot.Direct, meta.Table, ComponentType<T>.Bit);
+        if (rows <= DirectRows.Entry
+            && Unsafe.IsNullRef(ref rows == 0 ? ref Missing(ComponentType<T>.Bit, strict) : ref Column(_world.ByBitOf(meta), ComponentType<T>.Bit, slot, strict, true, out rows)))
+            return ref Unsafe.NullRef<T>();
+        return ref Unsafe.Add(ref Unsafe.AsRef<T>((void*)rows), slot);
     }
 
     /// <summary>Row <paramref name="slot"/> of component <typeparamref name="T"/> in <paramref name="archetype"/>, or a null ref when the row lacks it.</summary>
@@ -185,34 +197,22 @@ public readonly partial struct Entity : IEquatable<Entity>
     }
 
     /// <summary>
-    /// The column entry of <paramref name="bit"/> and the entity's <paramref name="slot"/>, or a null ref when the row
-    /// lacks the component or the entity is not alive (shared by <see cref="Has{T}"/>, which needs no row address, and
-    /// <see cref="Find{T}"/>). <paramref name="row"/> and <paramref name="rows"/> as in
-    /// <see cref="Column(Archetype.Lookup[], uint, int, bool, bool, out nint)"/>.
+    /// The entity's record when the handle is alive, else a null ref (or with <paramref name="strict"/> a throw). Matching
+    /// versions mean a live entity, which has a table: destroying an entity, restoring a snapshot and disposing the world
+    /// all move the version of every record without one.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ref Archetype.Lookup Locate(uint bit, out int slot, bool strict, bool row, out nint rows)
+    private ref EntityMeta Record(bool strict)
     {
         var world = _world;
-        if (world == null)
+        if (world != null)
         {
-            if (strict) ThrowStale();
-            slot = 0;
-            rows = 0;
-            return ref Unsafe.NullRef<Archetype.Lookup>();
+            ref var meta = ref world.MetaRef(Index); // ids of this world's handles are always < Meta.Length
+            if (meta.Version == Version) return ref meta;
         }
 
-        ref var meta = ref world.MetaRef(Index); // ids of this world's handles are always < Meta.Length
-        slot = meta.Slot;
-        if (meta.Version != Version)
-        {
-            if (strict) ThrowStale();
-            rows = 0;
-            return ref Unsafe.NullRef<Archetype.Lookup>();
-        }
-
-        // A live entity's record names its table: its column entries, without loading the table (World.ByBits).
-        return ref Column(world.ByBitOf(meta), bit, slot, strict, row, out rows);
+        if (strict) ThrowStale();
+        return ref Unsafe.NullRef<EntityMeta>();
     }
 
     /// <summary>
@@ -222,25 +222,15 @@ public readonly partial struct Entity : IEquatable<Entity>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Archetype LocateArchetype(out int slot, bool strict)
     {
-        var world = _world;
-        if (world == null)
+        ref var meta = ref Record(strict);
+        if (!strict && Unsafe.IsNullRef(ref meta))
         {
-            if (strict) ThrowStale();
             slot = 0;
             return null;
         }
 
-        ref var meta = ref world.MetaRef(Index); // ids of this world's handles are always < Meta.Length
         slot = meta.Slot;
-        if (meta.Version != Version)
-        {
-            if (strict) ThrowStale();
-            return null;
-        }
-
-        // Matching versions mean a live entity, which has a table: destroying an entity, restoring a snapshot and
-        // disposing the world all move the version of every record without one.
-        return world.TableOf(meta);
+        return _world.TableOf(meta);
     }
 
     /// <summary>The column entry of <paramref name="bit"/> in <paramref name="archetype"/> when row <paramref name="slot"/> has it, else a null ref.</summary>

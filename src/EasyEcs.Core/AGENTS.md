@@ -79,7 +79,7 @@ Diagnostics/World.Introspection.cs  world.DescribeTables() (tables, columns, siz
 
 ```
 Entities/Entity.cs            the entity handle (id, version, world): Has/Get/Read/TryGet/GetOrAdd/SetIfChanged/
-                              Disable/Enable/Clone/Destroy
+                              Disable/Enable/Clone/Destroy; Record (the one liveness check) and Find (the one access)
 Entities/EntityId.cs          index + incarnation (8 bytes, unmanaged): how data refers to an entity
 Entities/EntityMeta.cs        16-byte per-entity record (table id, version, slot), plain data on a native block
 Entities/World.DestroyLog.cs  WorldOptions.DestroyLogCapacity: the ring of (EntityId, tick) records of freed ids,
@@ -297,6 +297,10 @@ Saves/World.Types.cs          RemoveTypes(assembly): unload a plugin's types fro
 ## Storage/
 
 ```
+Storage/DirectRows.cs        the address of row 0 by table id and component bit, one flat native array per world: what
+                             Entity.Find reads after the record (0: no column; Entry: the column's entry decides:
+                             presence bits, managed, bit >= 128); the only writer: Add (a new table), Publish (a column
+                             moved, got presence bits or went), called by World.AssignId and Archetype
 Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB pages (Linux transparent huge pages):
                              AllocatePinned (Prepare for a native block), for the unmanaged columns and entity records a
                              reservation, the initial capacity or a copy sized (not doubling steps): allocated
@@ -341,7 +345,7 @@ Storage/World.Bulk.cs        SetAll / RemoveAll / DisableAll / EnableAll (IRowOp
                              marked destroy takes with it goes right after it)
 Storage/World.Archetypes.cs  archetype registry (Tables: the tables by the id entity records name, TableOf; ByBits /
                              ByBitOf: their column entries by the same id; HotFields: the records' address and length,
-                             ByBits and Tables on one cache line of the world; ids of
+                             ByBits, Tables and the DirectRows on one cache line of the world; ids of
                              dropped tables reused), transition edges, copy-on-write query cache, CompactArchetypes,
                              the structural gate (Structural())
 Storage/StructuralGate.cs    owner flag (plain check-and-set, throws when reentered or while frozen: Freeze/Thaw around
