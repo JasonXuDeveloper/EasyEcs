@@ -601,7 +601,7 @@ parties) through `Link` / `Unlink`, with `world.Relations<T>()` for the reverse 
 - **Use it for:** ownership, party membership, the units a buff applies to, items with state of their own.
 - **Skip it for:** a bag of plain values only its owner reads: a [dynamic buffer](#dynamic-buffers) is one component
   instead of an entity per item.
-- **Cost:** reverse lookups are O(1) to start and O(1) per link; an `IRelation` link costs 20 bytes plus 8 in its
+- **Cost:** reverse lookups are O(1) to start and O(1) per link; an `IRelation` link costs 16 bytes plus 8 in its
   target's list, recycled.
 - **Guide:** [Indexes and relations](/en/docs/guide/data/indexes-and-relations)
 
