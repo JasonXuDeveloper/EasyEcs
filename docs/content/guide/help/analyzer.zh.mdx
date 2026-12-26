@@ -1862,6 +1862,7 @@ public ref struct Burn
 | 格子没有按常量偏移读取，或有参数按 `ref` 传入（格子方法） | 用 `c.Value` 和常量下标的 `c[dx, dy, dz]` 读格子；每块瓦片的总计用 `ref Reduce<T>` 返回 |
 | 在循环下标处读瓦片格子 | 写[格子方法](/zh/docs/guide/performance/grids)，或在循环里整批加载向量 |
 | 调用了向量循环看不到的方法或构造函数 | 在单独的 `[ForEach]` 方法里调用，或按字段名赋值。[你自己的辅助方法](/zh/docs/guide/performance/vector-loops#helpers)会被内联，虚方法、递归、带循环或 lambda 的除外 |
+| 使用了 Entity | 把它的组件作为参数读取。只有少数行需要时，把它放进这些行的条件里：[冷分支](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)不影响向量循环 |
 | 要求单独写成一条语句，或改成 internal | 辅助方法在表达式中间通过 `ref`、`out` 或 `this` 写数据，或引用了 `private` 成员 |
 | 生成器失败（the generator failed to ...） | 方法仍然正确运行；请当作 EasyEcs 的 bug 反馈 |
 

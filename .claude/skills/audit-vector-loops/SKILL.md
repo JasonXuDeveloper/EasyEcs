@@ -124,7 +124,16 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   only when it only reads (it loses where most rows change: D183); a method may change a component it takes only when nothing uses that parameter after the
   change (`Kernel.UsedAfter`: a later reference in the body, or any reference in a loop holding the change; a Maybe of
   it is refused), since the method sees the change at once and a vector loop after the pass; a method that changes structure has
-  no cold branch (its rows cannot run the method during the pass). The generic form keeps its EECS033 Warning (a
+  no cold branch (its rows cannot run the method during the pass). A **cold branch** (`Kernel.Branch`, one mechanism:
+  add what it may hold there, never a second path) holds whatever throws `Unsupported` without `IsWholeMethod` under a
+  condition: a call, a use of the Entity, a write of a value the loop reads once per run (`Kernel.Reread` reads
+  every such value again after the method ran, else the condition compares a stale broadcast), and the statements after
+  `if (c) return;` unless the reason is one the user can rewrite. `ColdRows` sends more vectors to the method while
+  bails follow one another; a change is measured with `ColdBranchBenchmark` at every rate, not only where no row takes
+  the branch. The loop over vectors holds no call and shares no value with the call after it but the columns' refs and the
+  row count: the JIT keeps what lives over a call in the frame and goes through it every vector, called or not. A method
+  most of whose rows are scalar ran 9 % slower after a single 512-bit vector, the same instructions (D188; a lower clock fits it):
+  compare with `DOTNET_EnableAVX512=0` before looking for a cause in it. The generic form keeps its EECS033 Warning (a
   better generated member exists), never an Error.
 - **Wide and mixed rows** (`Kernel.Wide`): a component of more fields than the loop splits, or of mixed types, where
   the method uses a few fields of one lane size. Load several rows as whole vectors, pick each used field into one
@@ -172,8 +181,8 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   computing with vector types (written by hand: EECS103's in a batch method), a method whose body names one (its loops
   are the hand-written loop's tail), a loop holding another (each inner loop is its own), elements that are not plain
   values. Read the schedule's loop line for a cold branch (`; the elements of a vector with a lane that takes a cold
-  branch run as written: ...`): an element loop whose common case is the cold branch bails on almost every vector, so
-  a vector form with a cold line is checked like a scalar one (the height map's `(byte)y` was one: `Scalar` dropped
+  branch run as written: ...`): an element loop whose common case is the cold branch bails on almost every vector
+  (`ColdRows` keeps it near the loop as written, never faster), so a vector form with a cold line is checked like a scalar one (the height map's `(byte)y` was one: `Scalar` dropped
   numeric conversions, a C# `case A or B when c` guarding both patterns).
 - **Cells of a tile** (the shader form, built on the inner loop): a method that computes one cell from its neighbors
   by offset; the generator writes the pad, the row walk and the element loop, the neighbor reads unaligned loads at

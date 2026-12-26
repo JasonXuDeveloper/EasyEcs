@@ -1987,6 +1987,7 @@ Other common reasons:
 | it uses a cell other than at constant offsets, or takes a parameter by `ref` (a cell method) | read the cell as `c.Value` and `c[dx, dy, dz]` with constants; return a per-tile total through `ref Reduce<T>` |
 | it reads a tile's cells at the loop's index | write a [cell method](/en/docs/guide/performance/grids), or load whole vectors in the loop |
 | it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name. [Your own helpers](/en/docs/guide/performance/vector-loops#helpers) are inlined unless virtual, recursive or holding a loop or lambda |
+| it uses the Entity in ... | read its components as parameters. For what few rows need, move the use under their condition: a [cold branch](/en/docs/guide/performance/vector-loops#what-a-method-may-use) keeps the vector loop |
 | call it in a statement of its own, or make it internal | the helper writes through `ref`, `out` or `this` inside an expression, or names a `private` member |
 | the generator failed to ... | the method runs correctly; report it as an EasyEcs bug |
 
