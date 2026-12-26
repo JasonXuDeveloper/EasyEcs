@@ -188,8 +188,13 @@ public sealed partial class World
 
         _saveOrderCount = 0;
         _saveTableCount = 0;
-        foreach (var id in entities)
+        // Past the cache, the records of the ids ahead, as DestroyEntities does.
+        bool ahead = LookupLanes.PrefetchesIds(this, entities.Length);
+        if (ahead) LookupLanes.PrefetchFirstIds(this, entities);
+        for (int i = 0; i < entities.Length; i++)
         {
+            if (ahead) LookupLanes.PrefetchId(this, entities, i);
+            var id = entities[i];
             if (!IsAlive(id) || (_saveSelected[id.Index >> 6] & (1UL << id.Index)) != 0) continue;
             _saveSelected[id.Index >> 6] |= 1UL << id.Index;
             _saveOrder[_saveOrderCount++] = id;
