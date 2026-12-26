@@ -2323,10 +2323,11 @@ numbers are written once about the final code).
       - [ ] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo): most of it is `Set` / `Remove` by handle, so measured
             again on 5c first: level with before it (1.005 at 1,000), so its own study is still to do.
       - [ ] `RelationComparison` 1.01 (Friflo): 5c.
-      - [ ] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): all three scalar, for the
-            statements under a condition that rarely holds (`entity.Id`, `sink.Value++`). One generator form for the three:
-            the condition tested over a vector of rows, a vector with no passing row skipped, the method itself run on the
-            others; a value the condition reads and the statements write (Singleton's `sink.Value & 1`) is read again after them.
+      - [x] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): done (D188), cold branches hold the
+            entity, a singleton the condition reads and a batch loop's index. On the VM Entity and EntityBatch lead Friflo
+            by 6.5 and 4.9 times. Singleton stays level, its cause out of reach: its condition flips each pass, so
+            every row takes the branch, no vector form can win, and one 512-bit vector before the rows makes them slower
+            (160 us, 147 as the scalar loop alone; without AVX-512 level).
       - [ ] `ParallelQueryComparison` 1.06 (DefaultEcs): scalar. The nearest of 16 points of a `static readonly` array is a
             loop of constant length per lane; its reads broadcast, the conditional tuple a select.
       - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
