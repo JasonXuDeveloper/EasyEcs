@@ -2328,7 +2328,9 @@ numbers are written once about the final code).
             a removal, against a list Friflo filled in its callback. The word's rows come from an exact mask already
             (`WordTicks.Rows`), so what is left is reading the word's summary and the row. A log of removals would visit the
             same rows (owner-review.md, C17), so there is nothing to build.
-      - [ ] `RelationComparison` 1.01 (Friflo): 5c.
+      - [x] `RelationComparison` 1.01 (Friflo): done, D190. A dropped link is found by its place in the buffer: 20.8 -> 18.4 us
+            (Friflo 19.1-19.9), `FollowAndCount` 18.1 -> 14.1. Links in runs of an array were as fast to drop, but up to 1.7
+            times slower to add and up to 3 times the memory: not built.
       - [ ] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): all three scalar, for the
             statements under a condition that rarely holds (`entity.Id`, `sink.Value++`). One generator form for the three:
             the condition tested over a vector of rows, a vector with no passing row skipped, the method itself run on the
