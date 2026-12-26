@@ -2344,7 +2344,7 @@ numbers are written once about the final code).
             d7c2e73e, D147); the row stage, Move and Copy gain nothing; (2) slower or level, dropped; (3) on 10,000 handles
             58-60 -> 43-45 us in a world of 100,000 and 341-352 -> 240-252 us at 16M, level inside the L2 with the gate (the
             5-11 % seen first came from single launches). Without the gate 1.44-1.48 times slower there, so user code
-            cannot do it well alone. Open: the owner's call on a public API.
+            cannot do it well alone. The owner wants the API (L75): its design is confirmed with them, then built.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
