@@ -193,6 +193,40 @@ bool known = world.AccountIndex.TryGet(2002, out var other);     // false: nobod
 The rules (re-keying, null keys, what each write checks) are in
 [Indexes and relations](/en/docs/guide/data/indexes-and-relations#unique-keys).
 
+### Loop over a list of handles [#prefetch]
+
+Code that keeps its own list of entities (the targets of a spell, a room's members, a work queue) loops over it and
+accesses each entity through its handle. In a list in random order every access is somewhere else in memory. While the
+world fits in the CPU's cache that costs nothing extra; once it does not, each access waits for memory.
+`world.Prefetch<T1, …, Tn>(entities)` is the same loop without most of that wait: it asks the CPU for the rows a few
+entities ahead while the body works on the current one ([prefetching](/en/docs/glossary#prefetch)). Name the components
+the body reads or writes, 1 to 9.
+
+```csharp
+var targets = new Entity[1_000];
+world.CreateEntities(targets, new Position(0, 0), new Health(100));
+
+foreach (var target in world.Prefetch<Health>(targets))          // an array; a List<Entity> as CollectionsMarshal.AsSpan(list)
+    target.Health.Value -= 10;
+
+foreach (var target in world.Prefetch<Health, Position>(targets))
+    if (target.Position.X >= 0) target.Health.Value -= 1;
+```
+
+<Callout type="idea" title="When to use it">
+  A list of more than a few dozen handles, in no particular order, in a world of tens of thousands of entities or more.
+  Every match of a query needs no list: write a `[ForEach]` method. A method that follows ids in components reads them
+  through a [`Lookup<T>`](/en/docs/guide/basics/queries#lookup), which prefetches by itself.
+</Callout>
+
+- **The body is the loop you had.** Entities come in the list's order, and nothing is checked or skipped: a destroyed
+  entity is handed out too, and its access throws as always. Test `IsAlive` where that can happen. The body may add and
+  remove components, create and destroy.
+- **It decides by itself.** It prefetches when the list has more than 16 entities and the world's entities outgrow one
+  core's L2 cache, on x86 and on ARM64 with SVE. Otherwise it is the plain loop.
+- **It must be the loop.** `world.Prefetch<Health>(targets);` as a statement does nothing
+  ([EECS139](/en/docs/guide/help/analyzer#eecs139)).
+
 ### Components [#components]
 
 The generic API works for any component type; the [generated members](#generated-members) are shorthands for it.
@@ -421,12 +455,18 @@ with `false` instead of throwing. After `Destroy` the stored id names nothing: t
 | `Get<T>()` to read a tracked component | `Read<T>()`, the generated property, `TryGet<T>()` | A `ref` access stamps the row as written |
 | `Has<T>()` then `Get<T>()` | `TryGetRef<T>(out found)` | One lookup |
 | Several `Get` / `TryGetRef` and a `Has<Dead>()` per request | [`entity.Run`](/en/docs/guide/basics/queries#run-on-one-entity) with a `static readonly` filter | One lookup for every component; the refs survive structural changes |
+| `foreach` over a long list of handles in a large world | [`foreach (var e in world.Prefetch<T>(list))`](#prefetch) | The rows ahead are on their way before the body needs them |
 | An `Entity` field in a component | An `EntityId` field | Unmanaged column: no GC scan, block copies |
 
 Per-entity access through handles, 1,000 handles each (`MicroBenchmarks`: `HandleAccess` writes `Position` through
 the handle, `TryGetEntity` looks the id up first, `TrackedHandleWrite` writes a tracked component):
 
 <BenchTable bench="MicroBenchmarks" methods="HandleAccess,TryGetEntity,TrackedHandleWrite" />
+
+10,000 handles in random order, over the list and through `Prefetch`, in worlds that fit in the L2 cache and that do not
+(`HandlePrefetchBenchmark`; `OfTwo` reads a second component):
+
+<BenchTable bench="HandlePrefetchBenchmark" />
 
 Creating and destroying in a warm world, 1,000 entities ten times over: one call per entity (`Churn`) against
 `CreateEntities` and `DestroyAll` (`ChurnBatch`); and moving three components out and back in one call each
@@ -446,6 +486,8 @@ fighters then lifting it (two structural changes each):
 - **Per table** (a combination of components): 1 KiB of column addresses, beside its columns; a new world has room for four
   tables, 4 KiB.
 - **`Get`, `Read`, `Has` through a handle:** the entity's record, then the column's address by table and component. O(1).
+- **`Prefetch<T1, …>(entities)`:** O(1) to start; in a large world two prefetches per entity for one component, one more
+  for each further one. No allocation.
 - **Create:** O(components), amortized; a new combination of components creates its table once.
 - **Destroy:** O(components); outside a pass the table's last row fills the hole at once.
 - **Remove a component, add it back:** one presence bit. Gaining a new column: one row copy.
@@ -464,6 +506,7 @@ fighters then lifting it (two structural changes each):
 | Reading a tracked component with `Get<T>()` | The row counts as written, every `[Changed<T>]` reader visits it | [EECS025](/en/docs/guide/help/analyzer#eecs025); the generated property is `ref readonly` |
 | Writing an indexed component through `Get<T>()` | The index keeps the old key | [EECS015](/en/docs/guide/help/analyzer#eecs015) |
 | A `DynamicBuffer<T>` copied out of an entity | Two entities share one list | [EECS012](/en/docs/guide/help/analyzer#eecs012) |
+| `world.Prefetch<T>(list);` as a statement | Nothing is prefetched | [EECS139](/en/docs/guide/help/analyzer#eecs139): write it as the `foreach` |
 | `Get<T>()` on a component the entity may lack | `InvalidOperationException` | Use `HasX`, `TryGetX` or `TryGetRef` |
 
 ## Best practices [#best-practices]

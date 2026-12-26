@@ -826,4 +826,18 @@
     <exception cref="T:System.ArgumentException"><paramref name="components" /> 不含任何组件，或者含有单例或托管组件；或者
       <paramref name="writes" /> 含有 <paramref name="components" /> 里没有的组件。</exception>
   </member>
+
+  <member name="M:EasyEcs.World.Prefetch``2(System.ReadOnlySpan{EasyEcs.Entity})" source="347a9f42b0e8">
+    <summary>
+      <paramref name="entities" /> 里的实体，按顺序给出，供读写它们 2 个组件的循环使用：
+      <c>foreach (var target in world.Prefetch&lt;Health&gt;(targets)) target.Health.Value -= 1;</c>。它就是直接遍历列表的那个循环；
+      世界的实体超出一个核心的 L2 缓存后，还会让处理器提前取后面几个实体的行，乱序的列表就不用每次访问都等内存。
+      仍在缓存内、列表不超过 16 个实体，或处理器没有预取指令时，什么也不取。它不检查也不改动任何东西：已销毁的实体照样给出
+      （访问时抛异常，用 <see cref="P:EasyEcs.Entity.IsAlive" /> 判断），没有该组件的实体也一样；循环体可以改动世界的结构。
+      启动 O(1)；不分配内存。
+    </summary>
+    <typeparam name="T1">循环读写的第 1 个组件。</typeparam>
+    <typeparam name="T2">循环读写的第 2 个组件。</typeparam>
+    <param name="entities">这个世界的实体：数组，或以 <c>CollectionsMarshal.AsSpan(list)</c> 传入的列表。</param>
+  </member>
 </doc>

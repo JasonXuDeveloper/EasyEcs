@@ -196,6 +196,8 @@ after the change on the machine of the time; they are history, not the current r
 | [D185](#d185-counts-of-any-size) | A total of any integer size counts rows |
 | [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
 | [D187](#d187-direct-rows) | A handle's access reads its column's address with one load |
+| [D188](#d188-prefetch-loop) | A list of handles is prefetched by the loop over it |
+| [D189](#d189-cold-branches) | Cold branches hold more, and cost little where rows take them |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -4177,7 +4179,7 @@ key, parallel passes, walks two methods share, lambda passes, and the id lists o
 
 | Form | Prefetches once its memory is past |
 | --- | --- |
-| Row-by-row chases (parallel, fused, buffer, lambda too), `DestroyEntities`, `SaveEntities` | one core's L2 |
+| Row-by-row chases (parallel, fused, buffer, lambda too), `DestroyEntities`, `SaveEntities`, a loop over `world.Prefetch` ([D188](#d188-prefetch-loop)) | one core's L2 |
 | Index probes, chases inside a vector loop | the last-level cache |
 
 On x86 it is `PREFETCHT0`; on ARM64 it is SVE's prefetch where the machine has SVE, and nothing otherwise. An unknown L2
@@ -4995,7 +4997,44 @@ writes the array: a table tells it when a column moves or gets presence bits, an
 - **Huge pages for small tables and records.** No gain: out of cache the time goes to reading lines past the L2 cache, not
   to address translation.
 
-## D188. Cold branches hold more, and cost little where rows take them [#d188-cold-branches]
+## D188. A list of handles is prefetched by the loop over it [#d188-prefetch-loop]
+
+**Decision.** `foreach (var target in world.Prefetch<Wounds, Armor>(targets))` is the loop over a caller's own list of
+handles, which prefetches as it goes: the record of the entity 16 places ahead, then its rows of the components named 8
+places ahead (the two stages of [D147](#d147-prefetching), and the same gate: one core's L2). 1 to 9 components. In the
+cache, or for at most 16 entities, it is the plain loop. A call written as a statement prefetches nothing, and
+[EECS139](/en/docs/guide/help/analyzer#eecs139) reports it.
+
+**Why.** The generator prefetches the ids a pass holds in its components, but a list a program keeps itself (the targets of
+a spell, the members of a room) is walked by the program's own loop. The components are named because the row's address
+needs them, and the loop's body is not visible to the library.
+
+**Numbers** (a loop over 10,000 handles in random order, HandlePrefetchBenchmark; 2.10 GHz VM with a 2 MiB L2; medians of
+three rounds, 0 B):
+
+| Entities in the world | One component: list → prefetch | Two components: list → prefetch |
+| --- | --- | --- |
+| 10,000 (inside the L2, gate off) | 19.2 → 18.7 µs | 23.6 → 23.3 µs |
+| 100,000 (one component inside the L2, two past it) | 43.1 → 42.2 µs | 64.4 → 48.6 µs |
+| 262,144 | 65.1 → 46.4 µs | 88.8 → 67.9 µs |
+| 16,000,000 | 318 → 257 µs | 564 → 364 µs |
+
+The rows with the gate off are level: the rounds overlap. In one round, two components at 262,144 gained only 3 %, from a
+noisy measurement (85 ± 28 µs); the other two rounds gained 1.3 and 1.4 times.
+
+**Considered.**
+- **`world.ForEach` over a list, with a lambda.** It would hide the loop and need its own rules for what the body may do.
+  The loop keeps `break`, locals and structural changes as they are.
+- **Prefetching without the gate:** 1.44-1.48 times slower inside the L2.
+- **An index and a span in the walk.** The bounds check and the index arithmetic cost about 10 % in the cache; the walk
+  steps by reference, so a step is one comparison and one addition.
+- **One row prefetch for this loop and the passes' chases.** The loop finds a row's address as a handle's access does (one
+  load from the flat array of [D187](#d187-direct-rows)). The same path in the chases made their vector loop 6 % slower at
+  1,000 entities, in all four of four alternating runs, and no size faster, so they keep theirs.
+- **A rule that suggests it for every loop over handles.** Whether it pays depends on the size of the world at run time,
+  which the analyzer cannot see.
+
+## D189. Cold branches hold more, and cost little where rows take them [#d189-cold-branches]
 
 **Decision.** A cold branch ([D90](#d90-vector-loops-reach)) may hold what no vector loop translates, whatever it is, in a method that
 changes no structure:

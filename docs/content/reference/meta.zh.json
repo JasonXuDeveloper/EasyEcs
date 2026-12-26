@@ -89,6 +89,7 @@
     "orderedindexextensions",
     "prefab",
     "prefabattribute",
+    "prefetchedentities",
     "productattribute",
     "queryenumerator",
     "queryfilter",

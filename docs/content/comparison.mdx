@@ -71,7 +71,7 @@ From each package's public API and the comparison ports, which compile against t
 | Source-generated systems | ✅ `[ForEach]` → inlined struct jobs | ❌ | ❌ in core | ❌ |
 | Per-entity methods as vector loops | ✅ [generated where the method allows](/en/docs/guide/performance/vector-loops); EECS055 says why not | ❌ | ❌ | ❌ |
 | Generated named API per component | ✅ `e.Position`, `HasX`, `SetX(...)`, `IsDead`, `world.Battle` | ❌ | ❌ | ❌ |
-| Compile-time analyzer | ✅ EECS002-EECS138, with code fixes | ❌ | ❌ | ❌ |
+| Compile-time analyzer | ✅ EECS002-EECS139, with code fixes | ❌ | ❌ | ❌ |
 | Chunk / span iteration | ✅ batch `[ForEach]` methods, `ForEachBatch` | ✅ `Chunks` | ✅ chunks | ✅ `ReadOnlySpan<Entity>` per system |
 | Struct query jobs | ✅ `IForEach`, `IForEachEntity`, `IForEachBatch` | ✅ | ✅ `IForEach`, `InlineQuery` | – |
 | Bulk changes | ✅ `SetAll`, `RemoveAll`, `DisableAll`, `EnableAll` | ✅ `EntityBatch`, `ApplyBatch` | ✅ add / remove / set by query | ❌ |

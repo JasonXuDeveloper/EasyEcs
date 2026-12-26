@@ -17,7 +17,7 @@ namespace EasyEcs.Generator;
 /// while its index is walked, a record struct key that prints itself, a sliced filter where every row is needed, and
 /// the world's own tags written by hand, a ref used after a structural change, a component that cannot be disabled,
 /// filters no entity passes, a second group in one filter, an update during a pass and an AddSingleton of a singleton
-/// the world has (EECS129), an entity's index stored in a component (EECS130). Each is a call or a declaration the runtime throws for, or a write it loses.
+/// the world has (EECS129), an entity's index stored in a component (EECS130), a Prefetch no loop walks (EECS139). Each is a call or a declaration the runtime throws for, or a write it loses.
 /// </summary>
 public static partial class EasyEcsAnalyzer
 {
@@ -154,6 +154,14 @@ public static partial class EasyEcsAnalyzer
         "Lookup<T> and the indexes find nothing for a destroyed entity's id. The rule reports the index assigned to a field " +
         "or property of a component or singleton, or passed to its constructor or to a generated SetX / GetOrAddX.",
         helpLinkUri: Help("EECS130"));
+
+    public static readonly DiagnosticDescriptor PrefetchNotWalked = new("EECS139", "A Prefetch whose entities no loop walks",
+        "'{0}' does nothing on its own: the loop over what it returns prefetches as it goes; write foreach (var entity in {0})",
+        Category, DiagnosticSeverity.Warning, true,
+        "world.Prefetch<T1, …>(entities) returns the entities of the list for a foreach, which asks the processor for the " +
+        "rows of the entities a few places ahead while the body runs at one. Called as a statement it is not a hint for the " +
+        "loop that follows: a loop over the list itself waits for memory as before.",
+        helpLinkUri: Help("EECS139"));
 
     public static readonly DiagnosticDescriptor EntryPointNotImported = new("EECS122", "A generated entry point outside the namespaces in scope",
         "'{0}' takes {1}: it is the generated entry point of [{2}] method '{3}', an extension member declared in namespace '{4}', which is not in scope here, so the call binds to the method itself; add 'using {4};'",
@@ -616,6 +624,10 @@ public static partial class EasyEcsAnalyzer
         // EECS129: AddSingleton of a singleton the world has.
         if (onWorld && method.Name == "AddSingleton" && method.TypeArguments.Length == 1)
             AnalyzeSingletonAdd(context, call, method.TypeArguments[0], core);
+
+        // EECS139: Prefetch as a statement.
+        if (onWorld && method.Name == "Prefetch" && call.Parent is IExpressionStatementOperation)
+            context.ReportDiagnostic(Diagnostic.Create(PrefetchNotWalked, call.Syntax.GetLocation(), Shorten(call.Syntax)));
 
         // EECS040: SetIfChanged of a value it cannot compare.
         if (method.Name == "SetIfChanged" && (onEntity && method.TypeArguments.Length == 1 ? method.TypeArguments[0]
@@ -1183,7 +1195,8 @@ public sealed class UsageAnalyzer : EasyEcsAnalyzer.Area
         EasyEcsAnalyzer.JobWrites, EasyEcsAnalyzer.KeyPrintsItself, EasyEcsAnalyzer.NeverMatches,
         EasyEcsAnalyzer.NotComparable, EasyEcsAnalyzer.NotDisableable, EasyEcsAnalyzer.RefAcrossChange,
         EasyEcsAnalyzer.RefusedInPass, EasyEcsAnalyzer.RemovedRequired, EasyEcsAnalyzer.SecondGroup,
-        EasyEcsAnalyzer.SlicedFilter, EasyEcsAnalyzer.UpdateInPass, EasyEcsAnalyzer.EntryPointNotImported, EasyEcsAnalyzer.SingletonAddedTwice, EasyEcsAnalyzer.RawIndexInData);
+        EasyEcsAnalyzer.SlicedFilter, EasyEcsAnalyzer.UpdateInPass, EasyEcsAnalyzer.EntryPointNotImported, EasyEcsAnalyzer.SingletonAddedTwice, EasyEcsAnalyzer.RawIndexInData,
+        EasyEcsAnalyzer.PrefetchNotWalked);
 
     protected override void Register(AnalysisContext context) => EasyEcsAnalyzer.InitializeUsage(context);
 }

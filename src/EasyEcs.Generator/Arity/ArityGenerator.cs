@@ -37,6 +37,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             spc.AddSource("QueryItems.g.cs", SourceText.From(QueryItems(), Encoding.UTF8));
             spc.AddSource("Filters.g.cs", SourceText.From(Filters(), Encoding.UTF8));
             spc.AddSource("World.Lambdas.g.cs", SourceText.From(Lambdas(), Encoding.UTF8));
+            spc.AddSource("PrefetchedEntities.g.cs", SourceText.From(PrefetchedEntities(), Encoding.UTF8));
         });
     }
 
@@ -70,6 +71,92 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
     /// <summary>The most values a lambda pass takes from its caller (<c>world.ForEach(a, b, c, d, static (...) =&gt; ...)</c>).</summary>
     internal const int MaxLambdaValues = 4;
+
+    // ---------------- World.Prefetch(entities) ----------------
+
+    /// <summary>
+    /// <c>world.Prefetch&lt;T1..Tn&gt;(entities)</c> and the loop it returns: thin wrappers over Core's <c>EntityWalk</c>,
+    /// which adds only the rows of its components to the walk's second stage.
+    /// </summary>
+    private static string PrefetchedEntities()
+    {
+        var sb = new StringBuilder(Header).Append("using System;\nusing System.Runtime.CompilerServices;\n\nnamespace EasyEcs;\n");
+        var world = new StringBuilder("\npublic sealed partial class World\n{\n");
+        for (int n = 1; n <= MaxArity; n++)
+        {
+            string tps = TypeParams(n);
+            sb.Append($$"""
+
+                /// <summary>
+                /// The entities of a list, in order, for a <c>foreach</c> whose body reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}
+                /// (<see cref="World.Prefetch{{{tps}}}(ReadOnlySpan{Entity})"/>).
+                /// </summary>
+                {{Lines(n, i => $"/// <typeparam name=\"T{i}\">Component {i} the loop reads or writes.</typeparam>")}}
+                public ref struct PrefetchedEntities<{{tps}}>
+                {{Constraints(n, "    ")}}
+                {
+                    private EntityWalk _walk;
+
+                    internal PrefetchedEntities(World world, ReadOnlySpan<Entity> entities)
+                    {
+                        _walk = new EntityWalk(world, entities, {{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}});
+                        if (_walk.Ahead == null) return;
+                        foreach (ref readonly var entity in entities[..EntityWalk.Distance]) PrefetchRows(entity.Id.Index);
+                    }
+
+                    /// <summary>The loop itself.</summary>
+                    public readonly PrefetchedEntities<{{tps}}> GetEnumerator() => this;
+
+                    /// <summary>The entity the loop is at.</summary>
+                    public readonly Entity Current
+                    {
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                        get => _walk.Current;
+                    }
+
+                    /// <summary>Moves on to the next entity; false after the last.</summary>
+                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                    public bool MoveNext()
+                    {
+                        if (_walk.NextPlain()) return true;
+                        if (!_walk.NextAhead(out int reached)) return false;
+                        if (reached >= 0) PrefetchRows(reached);
+                        return true;
+                    }
+
+                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                    private readonly void PrefetchRows(int index)
+                    {
+                        ref readonly var record = ref _walk.RecordAt(index);
+                        if (Unsafe.IsNullRef(in record)) return;
+                {{Lines(n, i => $"        _walk.PrefetchRow(in record, ComponentType<T{i}>.Bit, Unsafe.SizeOf<T{i}>());")}}
+                    }
+                }
+
+                """);
+            world.Append($$"""
+                    /// <summary>
+                    /// The entities of <paramref name="entities"/>, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
+                    /// <c>foreach (var target in world.Prefetch&lt;Health&gt;(targets)) target.Health.Value -= 1;</c>. The loop is the
+                    /// one over the list itself; once the world's entities outgrow one core's L2 cache, it also asks the
+                    /// processor for the rows of the entities a few places ahead, so a list in random order does not wait for
+                    /// memory at each one. In the cache, for a list of at most 16 entities, and where the processor has no
+                    /// prefetch, it asks for nothing. It checks and changes nothing: a destroyed entity is handed out like any
+                    /// other (the access throws, <see cref="Entity.IsAlive"/> tells), one without the component too, and the
+                    /// body may change the world's structure. O(1) to start; allocates nothing.
+                    /// </summary>
+                    {{List(n, i => $"/// <typeparam name=\"T{i}\">Component {i} the loop reads or writes.</typeparam>", "\n    ")}}
+                    /// <param name="entities">Entities of this world: an array, or a list as <c>CollectionsMarshal.AsSpan(list)</c>.</param>
+                    public PrefetchedEntities<{{tps}}> Prefetch<{{tps}}>(ReadOnlySpan<Entity> entities)
+                    {{Constraints(n, "    ")}}
+                        => new(this, entities);
+
+
+                """);
+        }
+
+        return sb.Append(world).Append("}\n").ToString();
+    }
 
     // ---------------- World.ForEach(lambda) ----------------
 

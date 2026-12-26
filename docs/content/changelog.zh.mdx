@@ -117,7 +117,7 @@ icon: RotateCcwClock
 | --- | --- |
 | [EECS074](/zh/docs/guide/help/analyzer#eecs074)-[EECS077](/zh/docs/guide/help/analyzer#eecs077)、[EECS083](/zh/docs/guide/help/analyzer#eecs083)、[EECS090](/zh/docs/guide/help/analyzer#eecs090) | 写错或永远不会运行的系统、钩子和节奏 |
 | [EECS053](/zh/docs/guide/help/analyzer#eecs053)、[EECS054](/zh/docs/guide/help/analyzer#eecs054)、[EECS057](/zh/docs/guide/help/analyzer#eecs057)-[EECS061](/zh/docs/guide/help/analyzer#eecs061)、[EECS070](/zh/docs/guide/help/analyzer#eecs070)、[EECS071](/zh/docs/guide/help/analyzer#eecs071)、[EECS088](/zh/docs/guide/help/analyzer#eecs088) | 多打的 tick、竞争、丢失的汇总和无法复现的结果 |
-| [EECS081](/zh/docs/guide/help/analyzer#eecs081)、[EECS085](/zh/docs/guide/help/analyzer#eecs085)、[EECS092](/zh/docs/guide/help/analyzer#eecs092)、[EECS108](/zh/docs/guide/help/analyzer#eecs108)、[EECS109](/zh/docs/guide/help/analyzer#eecs109)、[EECS118](/zh/docs/guide/help/analyzer#eecs118)、[EECS122](/zh/docs/guide/help/analyzer#eecs122)、[EECS128](/zh/docs/guide/help/analyzer#eecs128)-[EECS133](/zh/docs/guide/help/analyzer#eecs133) | 方法、记录和句柄的用法会失败或丢数据 |
+| [EECS081](/zh/docs/guide/help/analyzer#eecs081)、[EECS085](/zh/docs/guide/help/analyzer#eecs085)、[EECS092](/zh/docs/guide/help/analyzer#eecs092)、[EECS108](/zh/docs/guide/help/analyzer#eecs108)、[EECS109](/zh/docs/guide/help/analyzer#eecs109)、[EECS118](/zh/docs/guide/help/analyzer#eecs118)、[EECS122](/zh/docs/guide/help/analyzer#eecs122)、[EECS128](/zh/docs/guide/help/analyzer#eecs128)-[EECS133](/zh/docs/guide/help/analyzer#eecs133)、[EECS139](/zh/docs/guide/help/analyzer#eecs139) | 方法、记录和句柄的用法会失败或丢数据 |
 | [EECS080](/zh/docs/guide/help/analyzer#eecs080)、[EECS084](/zh/docs/guide/help/analyzer#eecs084)、[EECS086](/zh/docs/guide/help/analyzer#eecs086)、[EECS087](/zh/docs/guide/help/analyzer#eecs087)、[EECS089](/zh/docs/guide/help/analyzer#eecs089)、[EECS103](/zh/docs/guide/help/analyzer#eecs103)、[EECS107](/zh/docs/guide/help/analyzer#eecs107)、[EECS116](/zh/docs/guide/help/analyzer#eecs116)、[EECS117](/zh/docs/guide/help/analyzer#eecs117)、[EECS119](/zh/docs/guide/help/analyzer#eecs119) | 手写了某个参数、特性或方法形式能代劳的代码 |
 | [EECS055](/zh/docs/guide/help/analyzer#eecs055)、[EECS056](/zh/docs/guide/help/analyzer#eecs056)、[EECS091](/zh/docs/guide/help/analyzer#eecs091)、[EECS093](/zh/docs/guide/help/analyzer#eecs093)、[EECS094](/zh/docs/guide/help/analyzer#eecs094)、[EECS120](/zh/docs/guide/help/analyzer#eecs120) | 循环为什么不够快 |
 | [EECS062](/zh/docs/guide/help/analyzer#eecs062)-[EECS069](/zh/docs/guide/help/analyzer#eecs069)、[EECS124](/zh/docs/guide/help/analyzer#eecs124)-[EECS127](/zh/docs/guide/help/analyzer#eecs127) | 声明特性用错，或它们能代写的代码 |
@@ -147,6 +147,8 @@ icon: RotateCcwClock
   [决策](/zh/docs/decisions#d168-query-stamps)。
 - 按 `in` 拿到的 id 或键读取其他实体的遍历，在 World 大过缓存后会预取目标。见
   [决策](/zh/docs/decisions#d147-prefetching)。
+- `foreach (var target in world.Prefetch<Health>(targets))` 对自己存的一批句柄做同样的事。`SaveEntities` 和
+  `DestroyEntities` 也会预取它们的 id。见[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)。
 - 唯一索引把每个键的实体存在键自己的记录里，不再为每个键分配数组；`SetAll` 对匹配的 64 行一次填充；`MoveEntities` 更快。
 - 缓冲回收池跨线程共享，预制体的空缓冲不占列表，`LoadEntities` 直接交出读出来的列表，对空缓冲调用 `TrimExcess` 归还它的列表。
   见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。

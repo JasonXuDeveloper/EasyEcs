@@ -1,7 +1,7 @@
 ---
 title: Analyzer rules
-seoTitle: "EasyEcs analyzer rules EECS002-EECS138 for C# ECS code"
-description: Every EasyEcs analyzer rule, EECS002 to EECS138, with its severity, its code fix, the code it rejects and the code to write instead.
+seoTitle: "EasyEcs analyzer rules EECS002-EECS139 for C# ECS code"
+description: Every EasyEcs analyzer rule, EECS002 to EECS139, with its severity, its code fix, the code it rejects and the code to write instead.
 icon: ShieldCheck
 ---
 
@@ -158,6 +158,7 @@ EECS082 or EECS110 to EECS114.
 | [EECS053](#eecs053) | Warning | A tracked component written by `ref` on only some rows | yes |
 | [EECS080](#eecs080) | Warning | A one-entity job written by hand | yes |
 | [EECS129](#eecs129) | Error / Warning | `AddSingleton` of a singleton the world already has | yes |
+| [EECS139](#eecs139) | Warning | A `Prefetch` whose entities no loop walks | — |
 
 ### Parallel work, reductions and records [#rules-parallel]
 
@@ -4810,6 +4811,36 @@ using EasyEcs.Native;
 public static class Game
 {
     [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS139 [#eecs139]
+
+**A `Prefetch` whose entities no loop walks.** Warning. No code fix.
+
+`world.Prefetch<T1, …>(entities)` returns the list's entities for a `foreach`, and the loop prefetches as it goes: the rows
+a few entities ahead of the one the body is at. As a statement of its own it does nothing, and a loop over the list itself
+waits for memory as before. Loop over what it returns
+([a list of handles](/en/docs/guide/basics/entities-and-components#prefetch)).
+
+```csharp tab="Reported" doccheck=alone,expect-EECS139
+public static class Volley
+{
+    public static void Hit(World world, Entity[] targets)
+    {
+        world.Prefetch<Health>(targets);
+        foreach (var target in targets) target.Health.Value -= 10;
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public static class Volley
+{
+    public static void Hit(World world, Entity[] targets)
+    {
+        foreach (var target in world.Prefetch<Health>(targets)) target.Health.Value -= 10;
+    }
 }
 ```
 

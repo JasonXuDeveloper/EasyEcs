@@ -301,3 +301,68 @@ public class IdListPrefetchBenchmark
         return destroyed;
     }
 }
+
+/// <summary>
+/// A volley of 10,000 hits on a list of handles in random order: the loop over the list, the same over
+/// <c>world.Prefetch&lt;T&gt;</c>, and over two components of which the second is only read. Sizes inside the L2 (the gate
+/// off: the loops should be level), just past it and past the last-level cache.
+/// </summary>
+[MemoryDiagnoser]
+public class HandlePrefetchBenchmark
+{
+    private const int Hits = 10_000;
+
+    public static int[] Sizes => PrefetchGate.Entities(10_000, 100_000, 262_144, 16_000_000);
+
+    [ParamsSource(nameof(Sizes))] public int Entities;
+
+    public record struct Wounds(int Taken) : IComponent;
+    public record struct Armor(int Value) : IComponent;
+
+    private World _world;
+    private Entity[] _targets;
+    private int _next;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
+        _targets = new Entity[Entities];
+        _world.CreateEntities(_targets, new Wounds(), new Armor(3));
+        new Random(42).Shuffle(_targets);
+    }
+
+    [GlobalCleanup]
+    public void Cleanup() => _world.Dispose();
+
+    private ReadOnlySpan<Entity> Volley()
+    {
+        int volley = _next;
+        _next = volley + 2 * Hits <= _targets.Length ? volley + Hits : 0;
+        return _targets.AsSpan(volley, Hits);
+    }
+
+    [Benchmark(Baseline = true)]
+    public void List()
+    {
+        foreach (var target in Volley()) target.Get<Wounds>().Taken += 20;
+    }
+
+    [Benchmark]
+    public void Prefetch()
+    {
+        foreach (var target in _world.Prefetch<Wounds>(Volley())) target.Get<Wounds>().Taken += 20;
+    }
+
+    [Benchmark]
+    public void ListOfTwo()
+    {
+        foreach (var target in Volley()) target.Get<Wounds>().Taken += 20 - target.Read<Armor>().Value;
+    }
+
+    [Benchmark]
+    public void PrefetchOfTwo()
+    {
+        foreach (var target in _world.Prefetch<Wounds, Armor>(Volley())) target.Get<Wounds>().Taken += 20 - target.Read<Armor>().Value;
+    }
+}

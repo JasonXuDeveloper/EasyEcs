@@ -132,7 +132,7 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   bails follow one another; a change is measured with `ColdBranchBenchmark` at every rate, not only where no row takes
   the branch. The loop over vectors holds no call and shares no value with the call after it but the columns' refs and the
   row count: the JIT keeps what lives over a call in the frame and goes through it every vector, called or not. A method
-  most of whose rows are scalar ran 9 % slower after a single 512-bit vector, the same instructions (D188; a lower clock fits it):
+  most of whose rows are scalar ran 9 % slower after a single 512-bit vector, the same instructions (D189; a lower clock fits it):
   compare with `DOTNET_EnableAVX512=0` before looking for a cause in it. The generic form keeps its EECS033 Warning (a
   better generated member exists), never an Error.
 - **Wide and mixed rows** (`Kernel.Wide`): a component of more fields than the loop splits, or of mixed types, where

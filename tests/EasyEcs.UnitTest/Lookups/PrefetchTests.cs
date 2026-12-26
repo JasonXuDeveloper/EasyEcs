@@ -272,6 +272,112 @@ public class PrefetchTests
     }
 
     /// <summary>
+    /// A loop over <c>world.Prefetch</c> is the loop over the list: the same handles in the same order, their writes in
+    /// the rows, with the gate on and off, for lists around the prefetch distance; a dead handle, a recycled one, an empty
+    /// one, one without the component and one named twice are handed out like any other.
+    /// </summary>
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(EntityWalk.Distance)]
+    [TestCase(2 * EntityWalk.Distance)]
+    [TestCase(2 * EntityWalk.Distance + 1)]
+    [TestCase(1_000)]
+    public void APrefetchingLoopIsTheLoopOverTheList(int count)
+    {
+        using var world = new World();
+        var all = new Entity[2_000];
+        world.CreateEntities(all, new Beacon(1, 2), new Course());
+        var list = (Entity[])all.Clone();
+        new Random(7).Shuffle(list);
+        list = list[..count];
+        if (count > 1)
+        {
+            list[0].Destroy();
+            list[1].Remove<Course>();
+        }
+        if (count > 20)
+        {
+            list[2].Destroy();
+            world.CreateEntity(new Beacon(3, 4)); // takes a freed record: the old handle is stale
+            list[3] = default;
+            list[4] = list[5];
+        }
+
+        foreach (long cache in new long[] { 0, 1 })
+            WithCache(cache, () =>
+            {
+                int at = 0;
+                foreach (var entity in world.Prefetch<Course>(list))
+                {
+                    Assert.That(entity, Is.EqualTo(list[at++]));
+                    if (entity.IsAlive && entity.Has<Course>()) entity.Get<Course>().X++;
+                }
+
+                Assert.That(at, Is.EqualTo(count));
+            });
+
+        foreach (var entity in all)
+            if (entity.IsAlive && entity.Has<Course>())
+                Assert.That(entity.Read<Course>().X, Is.EqualTo(2 * list.Count(e => e == entity)));
+    }
+
+    /// <summary>
+    /// The rows of every kind of column: one a table keeps presence bits for (removed and set again), a managed one, and
+    /// nine components at once; the body moves entities between tables and destroys them while the rows ahead are prefetched.
+    /// </summary>
+    [Test]
+    public void APrefetchingLoopTakesEveryColumnAndStructuralChanges()
+    {
+        WithCache(1, () =>
+        {
+            using var world = new World();
+            var all = new Entity[500];
+            world.CreateEntities(all, new Beacon(1, 2), new Course(), new Callsign("a"));
+            new Random(3).Shuffle(all);
+            int seen = 0;
+            foreach (var entity in world.Prefetch<Beacon, Course, Callsign>(all))
+            {
+                if (seen % 3 == 0) entity.Remove<Course>();
+                else if (seen % 3 == 1) entity.Set(new Answer(seen, 0, 0, 0));
+                else entity.Destroy();
+                if (seen % 50 == 0) world.CreateEntity(new Tracker());
+                seen++;
+            }
+
+            Assert.That(seen, Is.EqualTo(all.Length));
+            int courses = 0;
+            foreach (var entity in world.Prefetch<Beacon, Course, Callsign, Answer, Tracker, Seeker, Login, Position, GridCell>(all))
+                if (entity.IsAlive && entity.Has<Course>()) courses++;
+            Assert.That(courses, Is.EqualTo(all.Where((_, i) => i % 3 == 1).Count()));
+        });
+    }
+
+    /// <summary>
+    /// The loop prefetches only for a list longer than its distance and a world past the L2 (one of unknown size: the last
+    /// level), and allocates nothing either way.
+    /// </summary>
+    [Test]
+    public void APrefetchingLoopHasTheGateOfAChase()
+    {
+        using var world = new World();
+        var all = new Entity[1_000];
+        world.CreateEntities(all, new Beacon(1, 2));
+        long bytes = all.Length * (16L + 8);
+        bool Ahead(int count) => new EntityWalk(world, all.AsSpan(0, count), 8).Ahead != null;
+        WithCache(1L << 40, () => Assert.That(Ahead(17), Is.EqualTo(LookupLanes.CanPrefetch), "past the L2"), l2: bytes - 1);
+        WithCache(1L << 40, () => Assert.That(Ahead(17), Is.False, "inside the L2"), l2: bytes);
+        WithCache(bytes - 1, () => Assert.That(Ahead(17), Is.EqualTo(LookupLanes.CanPrefetch), "an unknown L2"), l2: 0);
+        WithCache(1, () => Assert.That(Ahead(16), Is.False, "a short list"));
+        WithCache(0, () => Assert.That(Ahead(1_000), Is.False, "unknown caches"));
+
+        foreach (long cache in new long[] { 0, 1 })
+            WithCache(cache, () => Assert.That(Allocations.Steady(() =>
+            {
+                foreach (var entity in world.Prefetch<Beacon>(all)) entity.Get<Beacon>().X++;
+            }, 50, 10), Is.Zero));
+    }
+
+    /// <summary>
     /// The last level's gate (a vector loop's chases): a pass prefetches only where a prefetch exists (x86, ARM64 with
     /// SVE) and when every live entity's record and row of T (16 + size bytes each) are past the last-level cache; an
     /// unknown cache (0) never.
