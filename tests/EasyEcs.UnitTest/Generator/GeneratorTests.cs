@@ -1000,7 +1000,7 @@ public class GeneratorTests
             .And.Contain("__Avx512F.IsSupported && __layout1 && rows >=")
             .And.Contain("__V512.LoadUnsafe(ref e1, (nuint)i * 3 + 32);")
             .And.Contain("__Avx512F.PermuteVar16x32x2(")
-            .And.Contain("__Vec.IsHardwareAccelerated && __Interleaved.IsWideAccelerated && __layout1 && rows - i >=")
+            .And.Contain("__Vec.IsHardwareAccelerated && __AdvSimd.Arm64.IsSupported && __Interleaved.IsWideAccelerated && __layout1 && rows - i >=")
             .And.Contain("var __c1_0 = __Interleaved.Pick(__v1_0, __v1_1, __v1_2, __y0);")
             .And.Contain("__v1_1 = __Interleaved.PickInto(__v1_1, __c1_0, __y2);")
             .And.Contain("__V128.Create((byte)0, 1, 2, 3, 12, 13, 14, 15, 24, 25, 26, 27, 36, 37, 38, 39);")
@@ -1018,7 +1018,7 @@ public class GeneratorTests
             out var output, out _);
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
-        Assert.That(generated, Does.Contain("__Vec.IsHardwareAccelerated && __Interleaved.IsWide256 && !__Avx512F.IsSupported && __layout1 && rows - i >=")
+        Assert.That(generated, Does.Contain("__Vec.IsHardwareAccelerated && __Avx2.IsSupported && __Interleaved.IsWide256 && !__Avx512F.IsSupported && __layout1 && rows - i >=")
             .And.Contain("__Interleaved.Permute256(__v1_0, __v1_1, __V256.Create(")
             .And.Contain("__Interleaved.Merge256(")
             .And.Contain("__Avx512F.PermuteVar16x32x2(")
