@@ -198,7 +198,7 @@ Lookups/LookupTests.cs    Lookup<T>: reads of any entity's component, scheduled 
                           the pass
 Lookups/PrefetchTests.cs  chases prefetched past the last-level cache: entity chases, index probes of every
                           representation, buffer chases, parallel twins, fused walks and pairs, lambda passes, the
-                          ids of a save, bit for bit with the gate on and off, 0 B, the gates, the generated text, the OS readers
+                          ids of a save, world.Prefetch over a list of handles, bit for bit with the gate on and off, 0 B, the gates, the generated text, the OS readers
 ```
 
 ## Native/

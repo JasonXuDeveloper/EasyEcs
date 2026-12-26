@@ -378,6 +378,7 @@ public partial class AnalyzerTests
     [TestCase("EECS053", DiagnosticSeverity.Warning)]
     [TestCase("EECS129", DiagnosticSeverity.Error)]
     [TestCase("EECS130", DiagnosticSeverity.Warning)]
+    [TestCase("EECS139", DiagnosticSeverity.Warning)]
     public void UsageRulesHaveTheirSeverity(string id, DiagnosticSeverity severity) =>
         Assert.That(EasyEcsAnalyzer.All.SelectMany(a => a.SupportedDiagnostics).Where(d => d.Id == id).Select(d => d.DefaultSeverity), Is.Not.Empty.And.All.EqualTo(severity)); // every descriptor of the id (EECS025 has a compilation-end one)
 
@@ -432,4 +433,16 @@ public partial class AnalyzerTests
     [TestCase("public static class U { public static void F(Entity e, int i) => e.Get<Target>().Index = i; }")]                         // not an id's
     public async Task OtherIndexesAreNotReported(string source) =>
         Assert.That(await Count("EECS130", Components, Slots + source), Is.Zero);
+
+    // EECS139: Prefetch as a statement, which prefetches nothing for the loop after it.
+    [TestCase("public static class U { public static void F(World w, Entity[] all) { w.Prefetch<P>(all); foreach (var e in all) e.Get<P>().V++; } }")]
+    [TestCase("public static class U { public static void F(World w, Entity[] all) => w.Prefetch<P, Q>(all); }")]
+    public async Task APrefetchNoLoopWalksIsReported(string source) => await AssertReports("EECS139", Components, source);
+
+    [TestCase("public static class U { public static void F(World w, Entity[] all) { foreach (var e in w.Prefetch<P>(all)) e.Get<P>().V++; } }")]
+    [TestCase("public static class U { public static void F(World w, Entity[] all) { var ahead = w.Prefetch<P>(all); foreach (var e in ahead) e.Get<P>().V++; } }")]
+    [TestCase("public static class U { public static void F(World w, Entity[] all) { var e = w.Prefetch<P>(all); while (e.MoveNext()) e.Current.Get<P>().V++; } }")]
+    [TestCase("public class World2 { public void Prefetch<T>(int[] ids) { } } public static class U { public static void F(World2 w) => w.Prefetch<P>([1]); }")] // another type's
+    public async Task APrefetchALoopWalksIsNotReported(string source) =>
+        Assert.That(await Count("EECS139", Components, source), Is.Zero);
 }
