@@ -159,7 +159,10 @@ Lookups/LookupLanes.cs  the reads of other entities in generated vector loops (D
                         prefetched chase; borrowed-ideas.md item 1), PrefetchAhead (a vector loop's
                         prefetches of the rows ahead), Prefetches (the gate a generated pass or vector loop reads once per pass:
                         the records and rows past its form's cache, CacheSizes), PrefetchesIds (the gate of the core's
-                        loops over lists of ids: DestroyEntities)
+                        loops over lists of ids: DestroyEntities, SaveEntities)
+Lookups/EntityWalk.cs   the walk over a list of handles behind world.Prefetch<T1..Tn> (D188; the wrappers are ArityGenerator's
+                        PrefetchedEntities.g.cs): the gate, one comparison a handle without
+                        prefetching, else the record 16 ahead and the entity 8 ahead whose rows the wrapper prefetches
 Lookups/Prefetching.cs  the one software prefetch (Line): x86 PREFETCHT0, ARM64 with SVE a PRFB of one element
                         (the experimental SVE API, SYSLIB5003 suppressed at that call), nothing elsewhere (IsSupported)
 Lookups/CacheSizes.cs   the last-level cache and one core's L2, read once per process from the OS as the GC does
