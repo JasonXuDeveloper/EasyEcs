@@ -2292,6 +2292,11 @@ numbers are written once about the final code).
       that vary by launch, Friflo's 512-bit row, DefaultEcs' row at 1,000 kills.
 - [ ] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
       test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
+      The second dispatch (fca01488): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,
+      `tools/perf/inlining.sh`, found three jobs over wide components left as calls: the 256-bit loop, dead there, was
+      imported and inlined, for its guard asked a property and no intrinsic. Its guard names the instruction set now
+      (branch arm-inline; reproduced with DOTNET_EnableAVX=0). Proven on ARM64 by the third dispatch. Known: without AVX
+      on x64, `Share`'s interleaved loop is dead and inlined the same way (`Interleaved.IsAccelerated`); no CI job runs that.
 - [ ] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
       push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
       1.25. Each is studied (`audit-perf`: the cause from the machine code or a profile, a fix measured by A/B at 0 B with
