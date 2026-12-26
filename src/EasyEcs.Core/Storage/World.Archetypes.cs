@@ -259,7 +259,7 @@ public sealed partial class World
 
         // A new table owns its mask: a caller's reused mask (Load) keeps changing its bits past 256.
         var componentMask = mask.Clone();
-        archetype = new Archetype(Native, Direct, in componentMask, groups);
+        archetype = new Archetype(Direct, in componentMask, groups);
         AssignId(archetype);
         if (archetype.Unique) IndexUnique(archetype); // before the table is registered: throws when no index can be made
         if (TypeDefaults.Any || _orderRequests != null) ApplyDefaults(archetype);
