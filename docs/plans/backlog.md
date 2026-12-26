@@ -2343,10 +2343,25 @@ numbers are written once about the final code).
             Cause (2026-12-26): the pass is scalar. A sum into the caller's own variable
             (`[ForEach] static void Sum(in Vigor vigor, ref long total) => total += vigor.Value;`) runs row by row, while the
             same sum into a singleton (`Kernel.RunningTotals`), a `Reduce<T>` or an element loop's variable is a vector loop.
-            To build, after `level-rows` (the same files): RunningTotals takes a caller's `ref` value of a primitive type too
-            (sums, counts, Min, Max; int into long; a float sum only under FloatMode.Fast), its lanes folded once per run,
-            and a `ref` that points into a column the loop reads keeps the row form. Also with `[Without<Asleep>]`, where a
-            few rows lack the tag. One mechanism, not a second one for this kind of parameter.
+            To build: "One table of reduction operations", next.
+      - [ ] **One table of reduction operations** (L76; after `level-rows`, the same files). Today a loop reduces by a sum,
+            a count, Min and Max only; `[Product]`, `[All]`, `[Any]`, `&=`, `|=`, `^=` and `*=` run row by row, and the
+            operations are recognized, given their identity and folded in separate places (`AttributeOps`, `CombineOps`,
+            `RunningTotals.TotalOp`, `Summed`, the folds).
+            - One table: an operation's identity, its step on lanes, its fold across lanes, its combination with the value
+              held before, and the lane types it is exact for. Every place that reduces reads it.
+            - Operations: `+`, `-`, `++`, `--`, `*`, `&`, `|`, `^`, Min, Max, a comparison keeping an integer's extremum
+              (`GuardedExtremum`), a bool set by any or all rows (`|=`, `&=`, `if (c) found = true;`), and the kept row
+              (`[MinBy]` / `[MaxBy]`). Integers wrap, so their order does not matter; a float sum or product only under
+              FloatMode.Fast; an int row into a long, where the wider lane has the operation.
+            - Destinations: a caller's `ref` value of a primitive type (new) or a struct of such fields (new), a singleton by
+              ref, `Reduce<T>` (attributes or a hand-written Combine), an element loop's variable; with lambdas too.
+            - Limits: a `ref` that points into a column the loop reads keeps the row form; in parallel the caller's `ref`
+              stays EECS010's. A variable the method also reads elsewhere (a running prefix) keeps its reason.
+            - A search that could stop at its first hit (`[Any]`) must not lose to the row form: measure it.
+            - Proof: each operation by lane type against the method row by row (random values, extremes, NaN and -0, masks,
+              tails, 512 / 256 / 128 bits), a benchmark per operation and destination, `DisableComparison`; EECS055 /
+              EECS056 texts, threading.mdx and vector-loops.mdx (both say `[Product]`, `[All]`, `[Any]` stay row by row).
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
