@@ -283,7 +283,9 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 预取（Prefetch） [#prefetch]
 
-在代码读内存之前先让 CPU 把它搬进缓存，读的时候就不用等。当下一批地址能提前知道、又不连续时有用。见[架构](/zh/docs/architecture)。
+在代码读内存之前先让 CPU 把它搬进缓存，读的时候就不用等。当下一批地址能提前知道、又不连续时有用。
+遍历里的查找自己会预取；遍历自己存的一批句柄时用 `world.Prefetch<T>`。见[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)。
+
 ## 分帧（Slice） [#slice]
 
 `[ForEach(Slices = N)]` 方法一次运行访问的那部分行：每张匹配表约 1/N 的行，按 64 行的位字切分，取系统运行次数的第 `RunCount % N` 片。

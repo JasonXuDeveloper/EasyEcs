@@ -77,6 +77,7 @@ Components are structs ([EECS006](/en/docs/guide/help/analyzer#eecs006)). Keep a
 | `world.UpdateCount<TGroup>()` | `Update<TGroup>()` calls so far, the running one included: what the `[UpdateInterval]`s of the group count |
 | `world.Reserve<T1, …, Tn>(n)` / `Reserve(prefab, n)` / `EnsureEntityCapacity(n)` / `ReserveBuffers(prefab, n)` | Pre-size before a known peak or a wave |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` / `IsAlive(id)` | From an `EntityId` back to a checked handle |
+| `foreach (var e in world.Prefetch<T1, …>(entities))` | A loop over your own list of handles that prefetches the rows ahead in a large world ([lists of handles](/en/docs/guide/basics/entities-and-components#prefetch)) |
 | `world.DescribeTables()` | Tables, columns, rows and bytes, for tools |
 | `world.DescribeSchedule()` | Every group's stages, each system's reads and writes, why it waits, the pairs only registration orders; `ToString()` / `ToMermaid()` |
 | `world.TrimExcess()` | Drops empty tables and shrinks the others after a peak, at a quiet moment |

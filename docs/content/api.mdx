@@ -109,6 +109,7 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 | `world.DestroyEntities(ids)` | O(ids × c) | destroys a list of ids in one gate pass and one cascade and returns how many; stale ids and repeats are skipped; safe during a pass |
 | `entity.IsAlive` / `world.IsAlive(id)` | O(1) | |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` | O(1) | false (or a throw) when that incarnation is not alive |
+| `world.Prefetch<T1..Tn>(ReadOnlySpan<Entity> entities)` | O(1) to start, O(n) per entity | the list's entities in order, for a `foreach` ([EECS139](/en/docs/guide/help/analyzer#eecs139)); prefetches the rows of the components named 8 entities ahead when the list has more than 16 and the world's entities outgrow one core's L2 cache; checks nothing (a destroyed entity is handed out); allocation-free |
 | `world.EntityCount` | O(1) | |
 | `world.Entities` | O(capacity) | living entities in id order, for diagnostics |
 | `world.EnsureEntityCapacity(capacity)` | O(capacity) | pre-size the entity array; a no-op when large enough |

@@ -177,6 +177,36 @@ bool known = world.AccountIndex.TryGet(2002, out var other);     // false：没�
 
 换键的顺序、空键、每种写入检查什么，详见[索引与关系](/zh/docs/guide/data/indexes-and-relations#unique-keys)。
 
+### 遍历一批句柄 [#prefetch]
+
+有些代码自己存着一批实体：技能的目标、房间成员、待处理队列。它遍历这个列表，用句柄访问每个实体。列表顺序是乱的，
+每次访问都落在内存的不同位置。World 装得进 CPU 缓存时没有额外开销；装不下时，每次访问都要等内存。
+`world.Prefetch<T1, …, Tn>(entities)` 还是这个循环，只是省掉了大部分等待：循环体处理当前实体时，它让 CPU 提前去取后面几个实体的行
+（[预取](/zh/docs/glossary#prefetch)）。类型参数写循环体要读写的组件，1 到 9 个。
+
+```csharp
+var targets = new Entity[1_000];
+world.CreateEntities(targets, new Position(0, 0), new Health(100));
+
+foreach (var target in world.Prefetch<Health>(targets))          // 数组；List<Entity> 用 CollectionsMarshal.AsSpan(list) 传入
+    target.Health.Value -= 10;
+
+foreach (var target in world.Prefetch<Health, Position>(targets))
+    if (target.Position.X >= 0) target.Health.Value -= 1;
+```
+
+<Callout type="idea" title="什么时候用">
+  列表里有几十个以上的句柄、没有特定顺序，World 里有几万个以上的实体。
+  要处理查询的全部匹配时不需要列表，写 `[ForEach]` 方法。方法要顺着组件里的 id 读其他实体时，用
+  [`Lookup<T>`](/zh/docs/guide/basics/queries#lookup)，它自己会预取。
+</Callout>
+
+- **循环体不用改。** 实体按列表顺序给出，不检查也不跳过：已销毁的实体照样给出，访问它照样抛异常。可能遇到时先判断 `IsAlive`。
+  循环体里可以增删组件、创建和销毁实体。
+- **要不要预取由它判断。** 列表超过 16 个实体，并且 World 的实体超出一个核心的 L2 缓存时才预取，支持 x86 和带 SVE 的 ARM64。
+  其他情况下就是普通循环。
+- **必须写成循环。** 单独一句 `world.Prefetch<Health>(targets);` 什么也不做（[EECS139](/zh/docs/guide/help/analyzer#eecs139)）。
+
 ### 组件 [#components]
 
 泛型 API 适用于任何组件类型，[生成成员](#generated-members)只是它的简写。
@@ -386,12 +416,18 @@ id 不再指向任何实体：World 说它已经不存活。
 | 用 `Get<T>()` 读被追踪的组件 | `Read<T>()`、生成的属性、`TryGet<T>()` | `ref` 访问会把这一行记成已写入 |
 | 先 `Has<T>()` 再 `Get<T>()` | `TryGetRef<T>(out found)` | 只查一次 |
 | 每个请求几次 `Get` / `TryGetRef` 再加一次 `Has<Dead>()` | 用 `static readonly` 过滤条件调 [`entity.Run`](/zh/docs/guide/basics/queries#run-on-one-entity) | 所有组件只查一次；ref 跨结构变更依然有效 |
+| 在大 World 里 `foreach` 一长串句柄 | [`foreach (var e in world.Prefetch<T>(list))`](#prefetch) | 循环体用到之前，后面的行已经在路上 |
 | 组件里放 `Entity` 字段 | 放 `EntityId` 字段 | 非托管列：GC 不扫描，可整块复制 |
 
 通过句柄逐个访问，每项 1,000 个句柄（`MicroBenchmarks`：`HandleAccess` 通过句柄写 `Position`，`TryGetEntity` 先按 id 查找，
 `TrackedHandleWrite` 写一个被追踪的组件）：
 
 <BenchTable bench="MicroBenchmarks" methods="HandleAccess,TryGetEntity,TrackedHandleWrite" />
+
+乱序的 10,000 个句柄，直接遍历列表和通过 `Prefetch` 遍历，World 分别装得进和装不进 L2 缓存
+（`HandlePrefetchBenchmark`；`OfTwo` 多读一个组件）：
+
+<BenchTable bench="HandlePrefetchBenchmark" />
 
 在已预热的 World 里创建、销毁 1,000 个实体，重复十轮：逐个调用（`Churn`）对比 `CreateEntities` 加 `DestroyAll`
 （`ChurnBatch`）；以及一次调用移出三个组件、再一次调用加回（`RemoveMany`，1,000 个实体）：
@@ -408,6 +444,7 @@ id 不再指向任何实体：World 说它已经不存活。
 - **句柄** 16 字节，`EntityId` 8 字节。
 - **每张表**（一种组件组合）：列之外另有 1 KiB 的列地址；新的 World 可容纳四张表，共 4 KiB。
 - **通过句柄 `Get`、`Read`、`Has`：** 先读实体记录，再按表和组件读列的地址。O(1)。
+- **`Prefetch<T1, …>(entities)`：** 启动 O(1)；在大 World 里，一个组件时每个实体预取两次，每多一个组件多一次。不分配内存。
 - **创建：** 均摊 O(组件数)；新的组件组合第一次出现时建一张表。
 - **销毁：** O(组件数)；不在遍历中时，表的最后一行立刻补上空位。
 - **移除组件再加回：** 一个存在位。获得新列：复制一次行。
@@ -425,6 +462,7 @@ id 不再指向任何实体：World 说它已经不存活。
 | 用 `Get<T>()` 读被追踪的组件 | 这一行被记成已写入，所有 `[Changed<T>]` 读取方都会访问它 | [EECS025](/zh/docs/guide/help/analyzer#eecs025)；生成的属性是 `ref readonly` |
 | 通过 `Get<T>()` 写索引组件 | 索引里还是旧键 | [EECS015](/zh/docs/guide/help/analyzer#eecs015) |
 | 把 `DynamicBuffer<T>` 从实体里复制出来 | 两个实体共用一个列表 | [EECS012](/zh/docs/guide/help/analyzer#eecs012) |
+| 单独一句 `world.Prefetch<T>(list);` | 什么都没预取 | [EECS139](/zh/docs/guide/help/analyzer#eecs139)：写成 `foreach` |
 | 对可能没有的组件调用 `Get<T>()` | 抛 `InvalidOperationException` | 用 `HasX`、`TryGetX` 或 `TryGetRef` |
 
 ## 最佳实践 [#best-practices]

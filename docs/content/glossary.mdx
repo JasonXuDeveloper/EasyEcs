@@ -338,7 +338,10 @@ Writing the elements a condition selected side by side, with no gaps: what `Lane
 ## Prefetch [#prefetch]
 
 Asking the CPU to bring memory into its cache before the code reads it, so the read does not wait. It helps when the next
-addresses are known early and are not already in a row. See [Architecture](/en/docs/architecture).
+addresses are known early and are not already in a row. Lookups in a pass do it by themselves; a loop over your own list
+of handles does it through `world.Prefetch<T>`. See
+[lists of handles](/en/docs/guide/basics/entities-and-components#prefetch).
+
 ## Slice [#slice]
 
 The part of each matching table one run of a `[ForEach(Slices = N)]` method visits: about 1 / N of its rows, cut at
