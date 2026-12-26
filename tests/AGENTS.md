@@ -197,8 +197,8 @@ Indexes/OrderedIndexTests.cs  ordered indexes
 Lookups/LookupTests.cs    Lookup<T>: reads of any entity's component, scheduled as a read, indexes built before
                           the pass
 Lookups/PrefetchTests.cs  chases prefetched past the last-level cache: entity chases, index probes of every
-                          representation, buffer chases, parallel twins, fused walks and pairs, lambda passes, bit
-                          for bit with the gate on and off, 0 B, the gates, the generated text, the OS readers
+                          representation, buffer chases, parallel twins, fused walks and pairs, lambda passes, the
+                          ids of a save, bit for bit with the gate on and off, 0 B, the gates, the generated text, the OS readers
 ```
 
 ## Native/
