@@ -232,7 +232,8 @@ public sealed class PrefetchGate : IDisposable
 /// <summary>
 /// The core's loops over a list of ids (borrowed-ideas.md item 1, the bulk calls): DestroyEntities of a sixteenth of
 /// the entities picked at random, then as many created again (their ids recycled), so every operation starts from the
-/// same world. Past the cache the destroy prefetches the records of the ids ahead; Off and On force the gate.
+/// same world; and SaveEntities of the same picks. Past the cache both prefetch the records of the ids ahead; Off and On
+/// force the gate.
 /// </summary>
 [MemoryDiagnoser]
 public class IdListPrefetchBenchmark
@@ -246,11 +247,13 @@ public class IdListPrefetchBenchmark
     private Entity[] _all, _fresh;
     private int[] _picks;
     private EntityId[] _ids;
+    private System.Buffers.ArrayBufferWriter<byte> _save;
 
     [GlobalSetup]
     public void Setup()
     {
         _gate = PrefetchGate.Set(Prefetch);
+        _save = new System.Buffers.ArrayBufferWriter<byte>();
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
         _all = new Entity[Entities];
         _world.CreateEntities(_all, new Chase.Position(1, 2), new Chase.Heading());
@@ -260,7 +263,11 @@ public class IdListPrefetchBenchmark
         _picks = order.AsSpan(0, Entities / 16).ToArray();
         _ids = new EntityId[_picks.Length];
         _fresh = new Entity[_picks.Length];
-        for (int i = 0; i < 3; i++) DestroyAndCreate();
+        for (int i = 0; i < 3; i++)
+        {
+            DestroyAndCreate();
+            Save();
+        }
     }
 
     [GlobalCleanup]
@@ -270,10 +277,24 @@ public class IdListPrefetchBenchmark
         _gate.Dispose();
     }
 
+    private void Pick()
+    {
+        for (int j = 0; j < _picks.Length; j++) _ids[j] = _all[_picks[j]].Id;
+    }
+
+    [Benchmark]
+    public int Save()
+    {
+        Pick();
+        _save.ResetWrittenCount();
+        _world.SaveEntities(_save, _ids);
+        return _save.WrittenCount;
+    }
+
     [Benchmark]
     public int DestroyAndCreate()
     {
-        for (int j = 0; j < _picks.Length; j++) _ids[j] = _all[_picks[j]].Id;
+        Pick();
         int destroyed = _world.DestroyEntities(_ids);
         _world.CreateEntities(_fresh, new Chase.Position(1, 2), new Chase.Heading());
         for (int j = 0; j < _picks.Length; j++) _all[_picks[j]] = _fresh[j];

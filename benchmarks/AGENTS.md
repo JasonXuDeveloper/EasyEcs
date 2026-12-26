@@ -166,7 +166,7 @@ Lookups/LookupOrderBenchmark.cs    LookupChase's and LookupGather's passes with 
                                    against ordered by target: L1
 Lookups/PrefetchFormsBenchmark.cs  ProbePrefetch: index probes, unique and shared keys, parallel, lambda;
                                    ChaseFormsPrefetch: buffer chases and a fused walk; IdListPrefetch:
-                                   DestroyEntities of random ids; each with the gate Auto / Off / On
+                                   DestroyEntities and SaveEntities of random ids; each with the gate Auto / Off / On
                                    (EASYECS_BENCH_GATES=auto for a base / head run; PrefetchGate)
 ```
 

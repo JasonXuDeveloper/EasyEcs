@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <doc>
-  <member name="T:EasyEcs.RelationIndex`1" source="7491e0416521">
+  <member name="T:EasyEcs.RelationIndex`1" source="f6d96480b969">
     <summary>
       一个 World 里关系 <typeparamref name="T" /> 的链接，按目标组织（<see cref="M:EasyEcs.World.Relations``1" />）：哪些实体链接到某个实体，
       开始 O(1)，之后每条链接 O(1)。写入链接时，以及来源实体销毁或失去缓冲时，索引都会跟着更新；第一次查找（以及
       <see cref="M:EasyEcs.World.Restore(EasyEcs.WorldSnapshot)" /> 之后的第一次）会把所有缓冲索引一遍。指向已销毁目标的链接，
-      仍然能按目标的 id 找到，之后的实体不会再用这个 id。只能在所有者线程使用。内存：每个元素一条 20 字节的链接（回收复用），
+      仍然能按目标的 id 找到，之后的实体不会再用这个 id。只能在所有者线程使用。内存：每个元素一条 16 字节的链接（回收复用），
       目标的列表里再占 8 字节。
     </summary>
   </member>

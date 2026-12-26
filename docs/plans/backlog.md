@@ -2290,6 +2290,17 @@ numbers are written once about the final code).
       cases corrected (they favored EasyEcs or measured nothing).
 - [ ] **5c. What 5b found** (L60; branch bench-cases): random access by handle behind DefaultEcs, `RelationComparison`'s rows
       that vary by launch, Friflo's 512-bit row, DefaultEcs' row at 1,000 kills.
+      - [ ] **Relation's slow launches** (about 40 us where the others take 21, in every library). Shown on 2026-12-26: the
+            machine has phases, up to about a second long, in which reads past the L2 slow down. A probe timed four copies
+            of the row's world, a random walk over 64 MB and plain arithmetic, side by side, for 26 processes and 1,423
+            samples: in both slow samples all four worlds slowed at once (24 to 40-43 and 33-36 us) and the walk with them
+            (147 to 202 and 195 ns), the arithmetic did not (1.05 ns), no CPU time was stolen, and the same process on the
+            same pages was fast again in the next sample. A BenchmarkDotNet launch of that day shows such a phase: warmups
+            at 22 us, iterations at 43, 50, 36, 24 and 23. So for these it is neither the compiled code nor page placement;
+            what slows the memory is outside the process and not visible from the VM. Ruled out as well: huge pages
+            (`AnonHugePages` 0 kB in slow and fast samples alike), the process's footprint (Friflo padded to ours shows
+            it too). **Open:** launches slow from the first warmup to the last iteration (41 us, a4 round 3), which the
+            probe did not catch; a longer phase would look like that, but none was seen.
 - [ ] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
       test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
       The second dispatch (fca01488): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,

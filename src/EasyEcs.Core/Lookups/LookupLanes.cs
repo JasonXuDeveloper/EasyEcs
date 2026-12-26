@@ -93,15 +93,32 @@ public static unsafe class LookupLanes
     internal const int IdsAhead = 16;
 
     /// <summary>
-    /// Whether a core loop over <paramref name="count"/> ids of <paramref name="world"/> (DestroyEntities) prefetches
-    /// the record of the id <see cref="IdsAhead"/> ahead of the one it handles: where a prefetch exists, for a list
-    /// longer than the distance, and when every live entity's record and a line of its row are past the L2
+    /// Whether a core loop over <paramref name="count"/> ids of <paramref name="world"/> (DestroyEntities, SaveEntities)
+    /// prefetches the record of the id <see cref="IdsAhead"/> ahead of the one it handles: where a prefetch exists, for a
+    /// list longer than the distance, and when every live entity's record and a line of its row are past the L2
     /// (<see cref="CacheSizes.L2OrLastLevel"/>: a list in random order pays as soon as its records leave the L2,
     /// IdListPrefetchBenchmark). Read once per call.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool PrefetchesIds(World world, int count) =>
         CanPrefetch && count > IdsAhead && PastCache((long)world.EntityCount * (Unsafe.SizeOf<EntityMeta>() + 64), CacheSizes.L2OrLastLevel);
+
+    /// <summary>
+    /// What a core loop over <paramref name="ids"/> prefetches before it starts, once <see cref="PrefetchesIds"/> says so:
+    /// the records of the first ids; then one per id (<see cref="PrefetchId"/>). Records only: the rows they lead to as a
+    /// second stage made the loops that read them slower (D147).
+    /// </summary>
+    internal static void PrefetchFirstIds(World world, ReadOnlySpan<EntityId> ids)
+    {
+        foreach (var id in ids[..IdsAhead]) PrefetchRecord(world, id.Index);
+    }
+
+    /// <summary>At id <paramref name="i"/> of <paramref name="ids"/>: the record of the id <see cref="IdsAhead"/> ahead.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void PrefetchId(World world, ReadOnlySpan<EntityId> ids, int i)
+    {
+        if (i + IdsAhead < ids.Length) PrefetchRecord(world, ids[i + IdsAhead].Index);
+    }
 
     /// <summary>Whether <paramref name="bytes"/> are past a cache of <paramref name="cache"/> bytes (0: unknown, never).</summary>
     internal static bool PastCache(long bytes, long cache) => cache > 0 && bytes > cache;

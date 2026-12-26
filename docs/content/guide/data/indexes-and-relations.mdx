@@ -698,7 +698,7 @@ follow, then the followers of 100 players counted and walked (`RelationBenchmark
   key holds, adds the hash probe. The slot array costs `Slots` times the key size plus 12 bytes, allocated with the
   index.
 - **Memory:** one node per indexed entity, and one array of ids per key; a unique key keeps its one entity in the
-  key's own record, with no array, so `Get` reads that record alone. A relation keeps one 20-byte link per element,
+  key's own record, with no array, so `Get` reads that record alone. A relation keeps one 16-byte link per element,
   recycled, and 8 bytes in its target's list.
 - **`Count`** is a hash probe, or an array access for an `EntityId` key; **`Find`** adds one step per entity, and its
   `.Count` none.

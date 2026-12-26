@@ -503,7 +503,7 @@ var guard = world.Instantiate(goblin, new ChildOf(archer));          // 自带�
 
 - **适合：** 归属关系、队伍成员、增益作用的单位、有自己状态的物品。
 - **别用于：** 只有主人自己读的一袋普通值：[动态缓冲](#dynamic-buffers)只是一个组件，不用每个元素一个实体。
-- **开销：** 反查 O(1) 起步，每条链接 O(1)；一条 `IRelation` 链接占 20 字节，再加目标列表里的 8 字节，可回收复用。
+- **开销：** 反查 O(1) 起步，每条链接 O(1)；一条 `IRelation` 链接占 16 字节，再加目标列表里的 8 字节，可回收复用。
 - **指南：** [索引与关系](/zh/docs/guide/data/indexes-and-relations)
 
 ## 持久化 [#persist]
