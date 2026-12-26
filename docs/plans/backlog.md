@@ -2321,8 +2321,13 @@ numbers are written once about the final code).
       the fastest other library, and where each stands:
       - [ ] `RandomAccessComparison` 0.32 (DefaultEcs): 5c, direct row addresses merged (9eac44b5, D187): 14-16 % faster,
             still behind. The rest needs the handles ahead of time (Prefetching below).
-      - [ ] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo): most of it is `Set` / `Remove` by handle, so measured
-            again on 5c first: level with before it (1.005 at 1,000), so its own study is still to do.
+      - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
+            (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
+            the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
+            `[Removed<Buff>]` pass 14. The pass is what 10 removals show: about 60 ns to run the system plus 14 per word with
+            a removal, against a list Friflo filled in its callback. The word's rows come from an exact mask already
+            (`WordTicks.Rows`), so what is left is reading the word's summary and the row. A log of removals would visit the
+            same rows (owner-review.md, C17), so there is nothing to build.
       - [ ] `RelationComparison` 1.01 (Friflo): 5c.
       - [ ] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): all three scalar, for the
             statements under a condition that rarely holds (`entity.Id`, `sink.Value++`). One generator form for the three:
