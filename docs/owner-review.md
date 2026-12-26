@@ -520,3 +520,19 @@ a smaller link, 16 bytes instead of 20: the source it also held was never read.
 
 What would change the verdict: a world of many relations whose unused links weigh more than its start; then growing by
 half from a size past which the copies no longer show.
+
+## Columns that start at different offsets of a page: not built (walk from table to table, 2026-12-26)
+
+**Proposed by** the study of `FragmentationComparison`: capacities double, so columns of 4 KiB and more all start at a
+page boundary, and a pass over many partly filled tables wants the same sets of the L1 (12 ways here). From 13 tables
+of 625 four-byte rows on, a pass took 40 ns a table instead of 20. Asking mimalloc for a quarter more for blocks that are
+whole KiB, up to 8 or 16, moves the starts apart without an offset to store.
+
+**Why not.** It gained where one light pass over one column repeats and all its rows nearly fill the L1: 42 to 29 ns a
+table at 16 tables of 625 rows, 21 to 14-16 at 24 of 300. Nothing changed for a position moved by a velocity (24 bytes a
+row) at any of 16 sizes, nor from 1,100 rows a table on. 16 tables of 2,500 rows took about 5 % more (170-175 ns against
+161, one launch each, the cause not looked for). Those columns take a quarter more memory. In a frame
+the systems between two runs of a pass replace what it left in the L1, so the case is mostly a benchmark's. Measured by a
+probe (best of 100 samples, two launches), not BenchmarkDotNet.
+
+What would change the verdict: a real frame whose passes stay in the L1 over many small tables.

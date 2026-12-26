@@ -2351,9 +2351,12 @@ numbers are written once about the final code).
             memory bounds it there. Iterate2Simd runs one hand-written loop in every library (`SimdMove.Run`), so only the
             walk to it differs: 1.16-1.19 at 1,000, 1.11-1.19 at 10,000, 1.12-1.18 at 100,000. Fragmentation at 16
             archetypes: 1.07-1.09 at 100,000 units, level (1.00-1.04) at 10,000.
-      - [ ] The walk from one table to the next, found by that measurement: at 10,000 units in 16 archetypes our pass takes
-            660-673 ns, Arch's hand-written vectors 635, DefaultEcs' 451-456 over its one pool: about 13 ns per table more
-            than one loop. What a table costs (the block's opening, the tail, the stamps) is to be read from a profile.
+      - [x] The walk from one table to the next (2026-12-26): nothing to build. The hand-written AVX-512 loop run over our own
+            column memory against `world.Update()`, per table: 390 rows 25.4 / 27.3 ns, 1,562 rows 99.3 / 101.6, 6,250 rows
+            396 / 399, one table of 100,000 rows 6,323 / 6,350: a table costs 2 to 3 ns. The 13 ns seen at 10,000 units in
+            16 archetypes are misses in the L1: columns of 4 KiB and more all start at the same offset of a page, so
+            16 tables of 625 rows want 16 lines of a set of 12 ways. Starts moved apart (`docs/owner-review.md`) took that
+            size from 42 to 29 ns a table, and were not kept.
       - [x] Prefetching (owner, L74), on D147's gates, no second mechanism; each measured inside the L2, just past it and past
             the last-level cache: (1) Core's calls over a span of handles (their records, then their rows), no API change;
             (2) the walk of a relation's followers; (3) a loop over handles in user code, which no pass sees: a prototype and
