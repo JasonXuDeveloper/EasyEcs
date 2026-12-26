@@ -2301,15 +2301,25 @@ numbers are written once about the final code).
       push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
       1.25. Each is studied (`audit-perf`: the cause from the machine code or a profile, a fix measured by A/B at 0 B with
       nothing slower) until it is a clear win or its cause is shown to be out of reach, and that cause is written here.
-      Below 1.25 in the numbers of October: `ParallelQueryComparison` 0.86 (Arch), `RemovalComparison` 0.76 at 10 and
-      0.87 at 1,000 (Friflo's events), `StructuralChangeComparison` 0.96 at 10 and 1.07 at 1,000 (Friflo),
-      `ParallelSystemsComparison` 1.05 and 1.23 (DefaultEcs), `DisableComparison` 1.07 at 100 (Friflo),
-      `RelationComparison` 1.22 (Friflo), `EcsComparisonBenchmark` 1.24 at 10,000 (Friflo); by hand, random access (5c).
-      `OperationBenchmark` too: EntityBatch 0.68, Singleton 1.03, Entity 1.14, CreateDestroy 1.21 (Friflo).
+      The screening run (51867975357, 2026-12-26, 5c2dea9c; 41 rows): 29 lead by more than 1.25. The other 12, the lead over
+      the fastest other library, and where each stands:
+      - [ ] `RandomAccessComparison` 0.32 (DefaultEcs): 5c, direct row addresses (branch bench-cases).
+      - [ ] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo): most of it is `Set` / `Remove` by handle, so measured
+            again on 5c first.
+      - [ ] `RelationComparison` 1.01 (Friflo): 5c.
+      - [ ] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): all three scalar, for the
+            statements under a condition that rarely holds (`entity.Id`, `sink.Value++`). One generator form for the three:
+            the condition tested over a vector of rows, a vector with no passing row skipped, the method itself run on the
+            others; a value the condition reads and the statements write (Singleton's `sink.Value & 1`) is read again after them.
+      - [ ] `ParallelQueryComparison` 1.06 (DefaultEcs): scalar. The nearest of 16 points of a `static readonly` array is a
+            loop of constant length per lane; its reads broadcast, the conditional tuple a select.
+      - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
+            from the 200 tag changes (5c) by a profile.
+      - [ ] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
+            (Friflo's hand-written vectors): vector loops already. Whether memory bounds them is to be shown by the
+            time per row at 1,000 and 10,000 rows; only then is the cause out of reach.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
-      benchmark. First candidates: a loop whose body runs only under a rare condition tests a vector of rows and skips it
-      whole (EntityBatch, Entity: the generator, for every such method); structural changes by handle on the direct row
-      addresses of 5c (Removal, StructuralChange, CreateDestroy).
+      benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
