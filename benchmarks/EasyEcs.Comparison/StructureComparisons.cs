@@ -527,7 +527,12 @@ public struct ADeaths { public int Count; }
 public struct AFallen;
 public struct DLife { public int Value; }
 public struct DDeaths { public int Count; }
-public struct DFallen;
+
+/// <summary>
+/// DefaultEcs: a tag with a field it never reads. An empty component is shared by every entity that has it, and removing
+/// it from the one it is recorded under scans the world's entities for another; with a field each entity has its own.
+/// </summary>
+public struct DFallen { public byte Unused; }
 
 /// <summary>
 /// Structural changes found while iterating: 100,000 units; per operation <see cref="Killed"/> units lose their
@@ -737,7 +742,7 @@ public class StructuralChangeComparison
         {
             if (lives[e].Value > 0) continue;
             deaths[e].Count++;
-            _recorder.Record(e).Set<DFallen>();
+            _recorder.Record(e).Set(new DFallen());
         }
 
         _recorder.Execute();
