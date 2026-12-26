@@ -1,0 +1,18 @@
+<doc>
+  <member name="T:EasyEcs.PrefetchedEntities`1" source="1dfeaa8ff144">
+    <summary>
+      一个列表里的实体，按顺序给出，供循环体要读写它们的 <typeparamref name="T1" /> 的 <c>foreach</c> 使用
+      （<see cref="M:EasyEcs.World.Prefetch``1(System.ReadOnlySpan{EasyEcs.Entity})" />）。
+    </summary>
+    <typeparam name="T1">循环读写的第 1 个组件。</typeparam>
+  </member>
+  <member name="P:EasyEcs.PrefetchedEntities`1.Current" source="8007a0b256b8">
+    <summary>循环当前所在的实体。</summary>
+  </member>
+  <member name="M:EasyEcs.PrefetchedEntities`1.GetEnumerator" source="dce00d15077a">
+    <summary>循环本身。</summary>
+  </member>
+  <member name="M:EasyEcs.PrefetchedEntities`1.MoveNext" source="3765b61e7a13">
+    <summary>移到下一个实体；过了最后一个时返回 false。</summary>
+  </member>
+</doc>

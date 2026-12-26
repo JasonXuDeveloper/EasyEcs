@@ -1174,6 +1174,35 @@ Runs `body`, a static lambda, for every element of `items`, the elements split i
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 - `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`: O(count), divided over up to `MaxDegreeOfParallelism` threads
 
+### `Prefetch` [#prefetch]
+
+```csharp
+public PrefetchedEntities<T1> Prefetch<T1>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent;
+public PrefetchedEntities<T1, T2> Prefetch<T1, T2>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3> Prefetch<T1, T2, T3>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4> Prefetch<T1, T2, T3, T4>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5> Prefetch<T1, T2, T3, T4, T5>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6> Prefetch<T1, T2, T3, T4, T5, T6>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6, T7> Prefetch<T1, T2, T3, T4, T5, T6, T7>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6, T7, T8> Prefetch<T1, T2, T3, T4, T5, T6, T7, T8>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6, T7, T8, T9> Prefetch<T1, T2, T3, T4, T5, T6, T7, T8, T9>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent where T9 : struct, IComponent;
+```
+
+One overload per number of components, 1 to 9 (generated from one template); this is the text of the two-component one.
+
+The entities of `entities`, in order, for a loop that reads or writes their 2 components: `foreach (var target in world.Prefetch<Health>(targets)) target.Health.Value -= 1;`. The loop is the one over the list itself; once the world's entities outgrow one core's L2 cache, it also asks the processor for the rows of the entities a few places ahead, so a list in random order does not wait for memory at each one. In the cache, for a list of at most 16 entities, and where the processor has no prefetch, it asks for nothing. It checks and changes nothing: a destroyed entity is handed out like any other (the access throws, [`Entity.IsAlive`](/en/docs/reference/entity#isalive) tells), one without the component too, and the body may change the world's structure. O(1) to start; allocates nothing.
+
+**Type parameters**
+
+- `T1`: Component 1 the loop reads or writes.
+- `T2`: Component 2 the loop reads or writes.
+
+**Parameters**
+
+- `entities`: Entities of this world: an array, or a list as `CollectionsMarshal.AsSpan(list)`.
+
+**Complexity** ([API table](/en/docs/api)): O(1) to start, O(n) per entity
+
 ### `Query` [#query]
 
 ```csharp

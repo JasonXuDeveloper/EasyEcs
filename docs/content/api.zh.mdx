@@ -106,6 +106,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `world.DestroyEntities(ids)` | O(id 数 × c) | 一次过闸门、一次级联销毁一组 id 并返回数量；失效的和重复的 id 会跳过；遍历期间也安全 |
 | `entity.IsAlive` / `world.IsAlive(id)` | O(1) | |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` | O(1) | 这个版本的实体不存活时返回 false（或抛异常） |
+| `world.Prefetch<T1..Tn>(ReadOnlySpan<Entity> entities)` | 启动 O(1)，每个实体 O(n) | 按顺序给出列表里的实体，供 `foreach` 使用（[EECS139](/zh/docs/guide/help/analyzer#eecs139)）；列表超过 16 个、且世界的实体超出一个核心的 L2 缓存时，提前 8 个实体预取所列组件的行；不做检查（已销毁的实体也会给出）；不分配 |
 | `world.EntityCount` | O(1) | |
 | `world.Entities` | O(容量) | 按 id 顺序列出存活实体，用于诊断 |
 | `world.EnsureEntityCapacity(capacity)` | O(容量) | 预先分配实体数组；已经够大时什么都不做 |

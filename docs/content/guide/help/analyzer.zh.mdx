@@ -1,7 +1,7 @@
 ---
 title: 分析器规则
-seoTitle: "EasyEcs 分析器规则 EECS002-EECS138：每条 C# 诊断的含义与修法"
-description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS138：严重级别、代码修复、会被拒绝的写法，以及应该怎么写。
+seoTitle: "EasyEcs 分析器规则 EECS002-EECS139：每条 C# 诊断的含义与修法"
+description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS139：严重级别、代码修复、会被拒绝的写法，以及应该怎么写。
 icon: ShieldCheck
 ---
 
@@ -149,6 +149,7 @@ dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
 | [EECS053](#eecs053) | 警告 | 追踪变化的组件以 `ref` 传入，却只在部分行上写入 | 有 |
 | [EECS080](#eecs080) | 警告 | 手写的单实体 job | 有 |
 | [EECS129](#eecs129) | 错误 / 警告 | 对世界里已经有的单例调用 `AddSingleton` | 有 |
+| [EECS139](#eecs139) | 警告 | 调用了 `Prefetch`，却没有循环遍历它 | — |
 
 ### 并行、归约和记录 [#rules-parallel]
 
@@ -4537,6 +4538,34 @@ using EasyEcs.Native;
 public static class Game
 {
     [ExportWorld] static World Create() => new World();
+}
+```
+
+## EECS139 [#eecs139]
+
+**调用了 `Prefetch`，却没有循环遍历它。** 警告。没有代码修复。
+
+`world.Prefetch<T1, …>(entities)` 返回列表里的实体，给 `foreach` 用；预取发生在循环过程中：循环体处理当前实体时，取后面几个实体的行。
+单独写成一句什么也不做，之后直接遍历列表照样等内存。遍历它的返回值（[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)）。
+
+```csharp tab="报告" doccheck=alone,expect-EECS139
+public static class Volley
+{
+    public static void Hit(World world, Entity[] targets)
+    {
+        world.Prefetch<Health>(targets);
+        foreach (var target in targets) target.Get<Health>().Value -= 10;
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public static class Volley
+{
+    public static void Hit(World world, Entity[] targets)
+    {
+        foreach (var target in world.Prefetch<Health>(targets)) target.Get<Health>().Value -= 10;
+    }
 }
 ```
 

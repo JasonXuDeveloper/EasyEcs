@@ -1174,6 +1174,35 @@ public void ParallelFor<T, TValue1, TValue2, TValue3, TValue4>(ref DynamicBuffer
 - `ParallelFor<T, TJob>(ref buffer, ref job, chunkSize)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 - `world.ParallelFor(ref buffer, values…, static (ref T item, …) => …)`：O(count)，分摊到最多 `MaxDegreeOfParallelism` 个线程
 
+### `Prefetch` [#prefetch]
+
+```csharp
+public PrefetchedEntities<T1> Prefetch<T1>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent;
+public PrefetchedEntities<T1, T2> Prefetch<T1, T2>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3> Prefetch<T1, T2, T3>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4> Prefetch<T1, T2, T3, T4>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5> Prefetch<T1, T2, T3, T4, T5>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6> Prefetch<T1, T2, T3, T4, T5, T6>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6, T7> Prefetch<T1, T2, T3, T4, T5, T6, T7>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6, T7, T8> Prefetch<T1, T2, T3, T4, T5, T6, T7, T8>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent;
+public PrefetchedEntities<T1, T2, T3, T4, T5, T6, T7, T8, T9> Prefetch<T1, T2, T3, T4, T5, T6, T7, T8, T9>(ReadOnlySpan<Entity> entities) where T1 : struct, IComponent where T2 : struct, IComponent where T3 : struct, IComponent where T4 : struct, IComponent where T5 : struct, IComponent where T6 : struct, IComponent where T7 : struct, IComponent where T8 : struct, IComponent where T9 : struct, IComponent;
+```
+
+组件数量从 1 到 9，每个数量一个重载，都由同一个模板生成；这里是两个组件那个重载的说明。
+
+`entities` 里的实体，按顺序给出，供读写它们 2 个组件的循环使用：`foreach (var target in world.Prefetch<Health>(targets)) target.Health.Value -= 1;`。它就是直接遍历列表的那个循环；世界的实体超出一个核心的 L2 缓存后，还会让处理器提前取后面几个实体的行，乱序的列表就不用每次访问都等内存。仍在缓存内、列表不超过 16 个实体，或处理器没有预取指令时，什么也不取。它不检查也不改动任何东西：已销毁的实体照样给出（访问时抛异常，用 [`Entity.IsAlive`](/zh/docs/reference/entity#isalive) 判断），没有该组件的实体也一样；循环体可以改动世界的结构。启动 O(1)；不分配内存。
+
+**类型参数**
+
+- `T1`：循环读写的第 1 个组件。
+- `T2`：循环读写的第 2 个组件。
+
+**参数**
+
+- `entities`：这个世界的实体：数组，或以 `CollectionsMarshal.AsSpan(list)` 传入的列表。
+
+**复杂度**（[API 表](/zh/docs/api)）：启动 O(1)，每个实体 O(n)
+
 ### `Query` [#query]
 
 ```csharp

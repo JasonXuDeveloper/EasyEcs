@@ -40,7 +40,7 @@ dotnet add package EasyEcs        # generator, analyzer and Nino included
   command buffer to flush. Toggling a status back and forth flips a bit and moves no row, so state can be tags.
 - **React to changes, not to events.** `[Changed<T>]` visits only the rows written since a system last ran, writes
   through `ref` included, and `[Removed<T>]` finds the entities that lost a component.
-- **Mistakes fail the build.** The bundled analyzer (EECS002-EECS138, with code fixes) reports stateful systems, systems
+- **Mistakes fail the build.** The bundled analyzer (EECS002-EECS139, with code fixes) reports stateful systems, systems
   that call each other, parallel code that would race, structural changes off the owner thread and more, and says why a
   method lost its vector loop.
 - **Parallel without locks.** `[ForEach(Parallel = true)]` spreads a method over the cores; `Reduce<T>`, `Emit<T>`,
