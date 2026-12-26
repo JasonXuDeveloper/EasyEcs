@@ -4554,7 +4554,7 @@ public static class Volley
     public static void Hit(World world, Entity[] targets)
     {
         world.Prefetch<Health>(targets);
-        foreach (var target in targets) target.Get<Health>().Value -= 10;
+        foreach (var target in targets) target.Health.Value -= 10;
     }
 }
 ```
@@ -4564,7 +4564,7 @@ public static class Volley
 {
     public static void Hit(World world, Entity[] targets)
     {
-        foreach (var target in world.Prefetch<Health>(targets)) target.Get<Health>().Value -= 10;
+        foreach (var target in world.Prefetch<Health>(targets)) target.Health.Value -= 10;
     }
 }
 ```
