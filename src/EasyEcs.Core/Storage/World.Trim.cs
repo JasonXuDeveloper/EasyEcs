@@ -134,7 +134,7 @@ public sealed partial class World
         Hot.Last = null; // it may be one of them, and their ids go to new tables
         foreach (var table in dropped)
         {
-            table.RetireColumns();
+            table.RetireColumns(); // while it has its id: its addresses in DirectRows go too
             Tables[table.Id] = null; // no record names an empty table: its id goes to the next one
             ByBits[table.Id] = null;
             _freeTableIds.Push(table.Id);

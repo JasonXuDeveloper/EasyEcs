@@ -59,6 +59,7 @@ public sealed partial class World : IDisposable
         _options = options ?? new WorldOptions();
         Hot.Tables = new Archetype[16];
         Hot.ByBits = new Archetype.Lookup[16][];
+        Direct = new DirectRows(Native);
         Meta = AllocateMeta(Math.Max(1, _options.InitialEntityCapacity), true);
         Meta.Populate(); // the initial capacity is a reservation: its records written without a fault per page
         _freeIds = NativeArray<int>.Allocate(Native, Meta.Length, true); // destroying what the initial capacity made room for grows nothing either
