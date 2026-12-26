@@ -28,17 +28,18 @@ public readonly partial struct Entity
         if (_world == null) ThrowStale();
         ref var links = ref Find<DynamicBuffer<T>>(false); // one lookup, no stamp: a removal stamps below
         if (Unsafe.IsNullRef(ref links)) return 0;
+        var index = _world!.LiveRelations<T>();
         int removed = 0;
         for (int i = links.Count - 1; i >= 0; i--)
         {
             if (links[i].Target != target) continue;
             links.RemoveAtSwapBack(i);
+            index?.RemoveAt(Index, i, links.Count + 1, target);
             removed++;
         }
 
         if (removed == 0) return 0; // nothing written: [Changed<DynamicBuffer<T>>] does not see the entity
-        Stamp<DynamicBuffer<T>>(_world!, Index);
-        _world!.LiveRelations<T>()?.Remove(Index, target, all: false);
+        Stamp<DynamicBuffer<T>>(_world, Index);
         return removed;
     }
 

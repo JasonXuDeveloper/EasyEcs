@@ -30,8 +30,9 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
     private readonly World _world;
 
     // Links live in one array, recycled through a free list. Each is in two lists: its target's (an IndexHead, the
-    // link knowing its place there, so it leaves in O(1)) and its source's (singly linked, walked when the source's
-    // links are rewritten or dropped). A block of the world's (World.Native), as the one below.
+    // link knowing its place there, so it leaves in O(1)) and its source's (singly linked, the last element of the
+    // source's buffer first, so that a link is found by its element's place: RemoveAt). A block of the world's
+    // (World.Native), as the one below.
     private NativeArray<Link> _links;
     private int _linkCount, _free = -1;
 
@@ -112,19 +113,19 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
     /// <summary>Entity <paramref name="source"/> gained a link to <paramref name="target"/>.</summary>
     internal void Add(int source, int version, EntityId target)
     {
-        if (target.IsNull) return;
         int link = _free >= 0 ? _free : _linkCount++;
         if (link == _free) _free = _links[link].NextOfSource;
         else if (link == _links.Length) _links = _links.Resized(_world.Native, _links.Length * 2);
         if (source >= _bySource.Length) _bySource = _bySource.Resized(_world.Native, Math.Max(source + 1, _bySource.Length * 2));
 
         ref var node = ref _links[link];
-        ref var head = ref AddHead(target);
-        if (head.Count == 0) _targetCount++; // the target's first link
-        node.Place = head.Add(new EntityId(source, version), _spares);
         node.Target = target;
         node.NextOfSource = _bySource[source] - 1;
         _bySource[source] = link + 1;
+        if (target.IsNull) return; // in no target's list, but in its source's, which has the buffer's order
+        ref var head = ref AddHead(target);
+        if (head.Count == 0) _targetCount++; // the target's first link
+        node.Place = head.Add(new EntityId(source, version), _spares);
     }
 
     /// <summary>Entity <paramref name="source"/> dropped its links to <paramref name="target"/> (every one when null).</summary>
@@ -148,9 +149,49 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         }
     }
 
+    /// <summary>
+    /// Entity <paramref name="source"/> dropped element <paramref name="i"/> of the <paramref name="count"/> its buffer
+    /// held, a link to <paramref name="target"/>, and the last one took its place. The link is the one
+    /// <c>count - 1 - i</c> steps into the source's list: counted, not compared, so the processor knows the end of the walk
+    /// before it has read a link. The first one, the last element's, then takes that place too. A buffer written past the
+    /// index (EECS015) is in another order: then every link to the target goes, as <see cref="Remove"/>.
+    /// </summary>
+    internal void RemoveAt(int source, int i, int count, EntityId target)
+    {
+        int first = source < _bySource.Length ? _bySource[source] - 1 : -1, link = first;
+        for (int steps = count - 1 - i; steps > 0 && link >= 0; steps--) link = _links[link].NextOfSource;
+        if (link < 0 || _links[link].Target != target)
+        {
+            Remove(source, target, all: false);
+            return;
+        }
+
+        Unlist(in _links[link]);
+        ref var last = ref _links[first];
+        _bySource[source] = last.NextOfSource + 1;
+        if (link != first)
+        {
+            _links[link].Target = last.Target;
+            _links[link].Place = last.Place;
+        }
+
+        last.NextOfSource = _free;
+        _free = first;
+    }
+
     private void Release(int link)
     {
         ref var node = ref _links[link];
+        Unlist(in node);
+        node.NextOfSource = _free;
+        _free = link;
+    }
+
+    /// <summary>Take <paramref name="node"/> out of its target's list.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Unlist(in Link node)
+    {
+        if (node.Target.IsNull) return; // in none
         // The same storage HeadOf picks, one lookup: the target's slot, else _older.
         ref var head = ref SlotOf(node.Target);
         bool older = Unsafe.IsNullRef(ref head);
@@ -158,8 +199,6 @@ public sealed class RelationIndex<T> : World.IValueIndex, World.IIndexOf<Dynamic
         bool emptied = head.Remove(node.Place, _spares);
         if (emptied) _targetCount--;
         if (emptied && older) _older.Remove(node.Target);
-        node.NextOfSource = _free;
-        _free = link;
     }
 
     /// <summary>Index the links of <paramref name="buffer"/>, entity <paramref name="source"/>'s, replacing what it had.</summary>
