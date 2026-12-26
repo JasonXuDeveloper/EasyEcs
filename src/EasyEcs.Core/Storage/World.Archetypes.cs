@@ -31,7 +31,7 @@ public sealed partial class World
     /// The native blocks of the tables' unmanaged columns (<see cref="NativeColumns"/>): freed by <see cref="Dispose"/>
     /// or its finalizer, a block a resize replaced once no pass runs (<see cref="ReleaseRetired"/>).
     /// </summary>
-    internal readonly NativeColumns Native = new();
+    internal NativeColumns Native => Direct.Native;
 
     /// <summary>
     /// Free the native blocks resizes replaced, unless a pass runs (it may hold an address into one; the last pass to
@@ -87,7 +87,12 @@ public sealed partial class World
         get => Hot.ByBits;
     }
 
-    internal readonly DirectRows Direct;
+    /// <summary>
+    /// The row addresses by table and component. The world's owner of native blocks (<see cref="Native"/>) is reached
+    /// through it: a second reference here moves every count and tick the world's hot paths read.
+    /// </summary>
+    internal readonly DirectRows Direct = new(new NativeColumns());
+
     private int _nextTableId = 1;
     private readonly Stack<int> _freeTableIds = new();
 
