@@ -341,8 +341,8 @@ Arch 按它文档给的两种写法都测：结构查询（变更当场生效）
 </Tab>
 </Tabs>
 
-另外三个库逐个单位找出要改的少数几个；EasyEcs 一次测试一个向量的单位，没有命中的直接跳过。这次运行里，DefaultEcs
-在 1,000 那一行的误差和均值一样大。
+另外三个库逐个单位找出要改的少数几个；EasyEcs 一次测试一个向量的单位，没有命中的直接跳过。DefaultEcs
+的标记带一个从不读取的字节：空组件由所有持有它的实体共用一个值，移除它时可能要扫描整个世界的实体，找出另一个持有者。
 
 ## 带条件的运算和汇总 [#conditional-arithmetic]
 
@@ -351,7 +351,7 @@ Arch 按它文档给的两种写法都测：结构查询（变更当场生效）
 `[ForEach]` 方法，计数放在 `ref Reduce<T>` 里；生成器为它写出[向量循环](/zh/docs/guide/performance/vector-loops)，分支
 变成掩码（`SimdMode.Require`，丢了向量循环就编译失败）。Friflo 和 Arch 在各自的 chunk 上写循环，DefaultEcs 用实体集合和组件池
 的 span，都是一次一个单位（无分支的写法在三个库里都没有更快，所以它们的 tick 保留分支）。在这三个库里写向量循环要手工完成：
-Friflo 的 `Simd` 行就是一个，在它的 chunk span 上用 `Vector<T>` 写，条件用掩码，上下限用 min 和 max，用来说明手写能做到什么程度。
+Friflo 的 `Simd` 行就是一个，在它的 chunk span 上写，CPU 支持时用 512 位向量，条件用掩码，上下限用 min 和 max，用来说明手写能做到什么程度。
 
 <BenchChart bench="ConditionalComparison" title="让 100,000 个单位燃烧或回血，并统计燃烧数" />
 
