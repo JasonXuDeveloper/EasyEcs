@@ -71,7 +71,7 @@ public class RandomAccessComparison
 
     private static int Resistance(int unit) => unit % 8;
 
-    [GlobalSetup(Target = nameof(EasyEcs_Accessor))]
+    [GlobalSetup(Targets = [nameof(EasyEcs_Accessor), nameof(EasyEcs_Prefetch)])]
     public void SetupEasyEcs()
     {
         _world = new EasyEcs.World(new WorldOptions { InitialEntityCapacity = Units });
@@ -141,6 +141,17 @@ public class RandomAccessComparison
     public void EasyEcs_Accessor()
     {
         foreach (var target in _targets.AsSpan(NextVolley(), Hits))
+        {
+            ref var wounds = ref target.Wounds;
+            wounds.Taken += Power - wounds.Resistance;
+        }
+    }
+
+    /// <summary>The same loop over <c>world.Prefetch&lt;Wounds&gt;</c>, for a world past one core's L2.</summary>
+    [Benchmark]
+    public void EasyEcs_Prefetch()
+    {
+        foreach (var target in _world.Prefetch<Wounds>(_targets.AsSpan(NextVolley(), Hits)))
         {
             ref var wounds = ref target.Wounds;
             wounds.Taken += Power - wounds.Resistance;
