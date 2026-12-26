@@ -195,6 +195,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D184](#d184-x64-literal-masks) | x64 lane masks and permute tables are vectors of literals |
 | [D185](#d185-counts-of-any-size) | A total of any integer size counts rows |
 | [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
+| [D187](#d187-direct-rows) | A handle's access reads its column's address with one load |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -4951,3 +4952,32 @@ What such a table means depends on the rule:
   world with children. The kept answer removed that.
 - **Skipping the children after the pass** and taking them out of the count. The reduction has already added them, and a
   reduction such as a minimum cannot be undone.
+
+## D187. A handle's access reads its column's address with one load [#d187-direct-rows]
+
+**Decision.** A world keeps one flat native array of column addresses, by table id and component bit (`DirectRows`). An
+access through a handle checks the entity's record as before, then reads the address of its component's row 0 from the
+array with one load and one test. The value 0 says that the table has no such column. A second reserved value says that
+the column's own entry decides: some rows lack the component (presence bits), the component holds references, or its bit
+is past the first 128.
+
+`Get`, `Read`, `Set`, `Has`, `TryGet`, the generated accessors and `Lookup<T>` share this one path. Only `DirectRows`
+writes the array: a table tells it when a column moves or gets presence bits, and the world when a table is new.
+
+**Why.**
+- **About half of an access in cache was finding the column:** the entries of the entity's table, their length, the address and
+  the presence bits, each load waiting for the one before. The array needs only the table id, which the record holds.
+- **The liveness check stays.** It is the rest of the distance to a library that indexes a pool by entity id and does not
+  check.
+- **Memory is per table, none per entity:** 1 KiB for each table id. An empty world pays 4 KiB, room for four ids, and the
+  array grows by half, so a world pays at most 1.5 KiB per table once it has more than that.
+
+**Considered.**
+- **Offsets of 32 bits, counted in cache lines from the array.** Half the memory, but the arithmetic gave back about half
+  of the gain in cache, and a world of 256 tables was no faster with it.
+- **A stride read from the world** instead of a constant 128. The extra load and shift gave back about half of the gain in
+  cache, to save memory in worlds with few component types.
+- **Records of 8 bytes** (version and row). A small gain in cache, but the table id then needs an array of its own, which
+  is one more line to miss for every entity.
+- **Huge pages for small tables and records.** No gain: out of cache the time goes to reading lines past the L2 cache, not
+  to address translation.
