@@ -2267,7 +2267,7 @@ numbers are written once about the final code).
             rest): 700 checked (5 were inside a code fence); 92 added to the pages, 2 wrong statements put right.
       - [ ] Open checkbox items: the demo bundle (4), numbers (5, with 6), the owner's calls (2: A14 with the IForSpan rule;
             Emit lists reserved for a pass's peak), the final audit, `verify`, the release.
-- [ ] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
+- [x] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
@@ -2303,14 +2303,15 @@ numbers are written once about the final code).
             probe did not catch; a longer phase would look like that, but none was seen.
       - [x] **Memory of the links** (2026-12-26, merged d7c2e73e): a link is 16 bytes instead of 20 (its source was never
             read), building them up 2 % faster; growing by half instead of doubling dropped (docs/owner-review.md).
-- [ ] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
+- [x] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
       test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
       The second dispatch (fca01488): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,
       `tools/perf/inlining.sh`, found three jobs over wide components left as calls: the 256-bit loop, dead there, was
       imported and inlined, for its guard asked a property and no intrinsic. Its guard names the instruction set now
       (branch arm-inline; reproduced with DOTNET_EnableAVX=0). Proven on ARM64 by the third dispatch
       (51877477238, 9f0b24d7): 13 of 14 jobs green, `arm64` and `native-aot` to their last step. The one left, doc-snippets,
-      found the live demo not rebuilt after the generator change: rebuilt with 5c's core change, proven by the next dispatch. Known: without AVX
+      found the live demo not rebuilt after the generator change: rebuilt with 5c's core change, proven by the next dispatch.
+      The fourth dispatch (51942904024, a42f3f77, 2026-12-26): all 14 jobs green. Known: without AVX
       on x64, `Share`'s interleaved loop is dead and inlined the same way (`Interleaved.IsAccelerated`); no CI job runs that.
 - [ ] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
       push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
@@ -2332,9 +2333,15 @@ numbers are written once about the final code).
       - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
             from the 200 tag changes (5c) by a profile. On the VM 29.5 us: the pass 26.7, the tag changes 2.2 (11 ns each),
             choosing the units 0.3; there 0.91 of Friflo's time, CI's 1.10 not reproduced.
-      - [ ] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
-            (Friflo's hand-written vectors): vector loops already. Whether memory bounds them is to be shown by the
-            time per row at 1,000 and 10,000 rows; only then is the cause out of reach.
+      - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
+            (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
+            Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
+            memory bounds it there. Iterate2Simd runs one hand-written loop in every library (`SimdMove.Run`), so only the
+            walk to it differs: 1.16-1.19 at 1,000, 1.11-1.19 at 10,000, 1.12-1.18 at 100,000. Fragmentation at 16
+            archetypes: 1.07-1.09 at 100,000 units, level (1.00-1.04) at 10,000.
+      - [ ] The walk from one table to the next, found by that measurement: at 10,000 units in 16 archetypes our pass takes
+            660-673 ns, Arch's hand-written vectors 635, DefaultEcs' 451-456 over its one pool: about 13 ns per table more
+            than one loop. What a table costs (the block's opening, the tail, the stamps) is to be read from a profile.
       - [ ] Prefetching (owner, L74), on D147's gates, no second mechanism; each measured inside the L2, just past it and past
             the last-level cache: (1) Core's calls over a span of handles (their records, then their rows), no API change;
             (2) the walk of a relation's followers; (3) a loop over handles in user code, which no pass sees: a prototype and
