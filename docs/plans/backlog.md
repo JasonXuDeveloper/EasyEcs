@@ -2300,6 +2300,11 @@ numbers are written once about the final code).
       0.87 at 1,000 (Friflo's events), `StructuralChangeComparison` 0.96 at 10 and 1.07 at 1,000 (Friflo),
       `ParallelSystemsComparison` 1.05 and 1.23 (DefaultEcs), `DisableComparison` 1.07 at 100 (Friflo),
       `RelationComparison` 1.22 (Friflo), `EcsComparisonBenchmark` 1.24 at 10,000 (Friflo); by hand, random access (5c).
+      `OperationBenchmark` too: EntityBatch 0.68, Singleton 1.03, Entity 1.14, CreateDestroy 1.21 (Friflo).
+      How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
+      benchmark. First candidates: a loop whose body runs only under a rare condition tests a vector of rows and skips it
+      whole (EntityBatch, Entity: the generator, for every such method); structural changes by handle on the direct row
+      addresses of 5c (Removal, StructuralChange, CreateDestroy).
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
