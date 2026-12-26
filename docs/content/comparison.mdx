@@ -373,8 +373,8 @@ Friflo, collecting the entities and changing them after the loop came out level.
 </Tabs>
 
 The three others walk the units one at a time to find the few that change; EasyEcs tests a vector of units at once and
-skips those with none. The DefaultEcs row
-at 1,000 carries an error as large as its mean in this run.
+skips those with none. The DefaultEcs flag holds a byte it never reads: every entity having an empty component shares
+one value of it, and removing it can scan the world's entities for another holder.
 
 ## Conditional arithmetic with a total [#conditional-arithmetic]
 
@@ -385,7 +385,7 @@ generator writes its [vector loop](/en/docs/guide/performance/vector-loops), the
 (`SimdMode.Require`, so the build fails if the loop is lost). Friflo and Arch run a loop over their chunks, DefaultEcs
 an entity set and the component pools' spans, one unit at a time (a branchless tick measured no faster for any of the
 three, so their tick keeps the branch). A vector loop in those three is written by hand: the Friflo `Simd` row is one,
-over its chunk spans with `Vector<T>`, a mask for the condition and a min and max for the limits, to show what a user
+over its chunk spans with 512-bit vectors where the CPU has them, a mask for the condition and a min and max for the limits, to show what a user
 can reach that way.
 
 <BenchChart bench="ConditionalComparison" title="Burn or recover 100,000 units and count the burned" />
