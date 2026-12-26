@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 
@@ -70,6 +71,111 @@ public class RelationTests
         Assert.That((All(parties.Find(old))[0], All(parties.Find(next))[0]), Is.EqualTo((member, joiner)));
         member.Unlink<MemberOf>(old);
         Assert.That((parties.Count(old), parties.Count(next)), Is.EqualTo((0, 1)));
+    }
+
+    /// <summary>
+    /// The index against the buffers under random links, unlinks (of doubles and of the null target too), clones,
+    /// buffers replaced and removed, and destroys.
+    /// </summary>
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void TheIndexFollowsRandomLinks(int seed)
+    {
+        const int Count = 40;
+        using var world = new World();
+        var random = new Random(seed);
+        var entities = new Entity[Count];
+        for (int i = 0; i < Count; i++) entities[i] = world.CreateEntity();
+        var index = world.Relations<MemberOf>();
+        for (int step = 0; step < 6000; step++)
+        {
+            int i = random.Next(Count);
+            // Few targets for some, so that one source holds a link twice; many links for others, then none.
+            var target = random.Next(12) == 0 ? EntityId.Null : entities[random.Next(i % 2 == 0 ? 6 : Count)].Id;
+            int kind = random.Next(100);
+            if (kind < (step / 500 % 2 == 0 ? 60 : 30)) entities[i].Link(new MemberOf(target));
+            else if (kind < 92) entities[i].Unlink<MemberOf>(target);
+            else if (kind < 95)
+            {
+                int copied = random.Next(Count); // a whole buffer put into the index at once
+                if (copied == i) continue;
+                entities[i].Destroy();
+                entities[i] = entities[copied].Clone();
+            }
+            else if (kind < 96) entities[i].Set(new DynamicBuffer<MemberOf>());
+            else if (kind < 98) entities[i].Remove<DynamicBuffer<MemberOf>>();
+            else
+            {
+                entities[i].Destroy();
+                entities[i] = world.CreateEntity();
+            }
+
+            if (step % 50 == 0) Compare();
+        }
+
+        Compare();
+
+        void Compare()
+        {
+            var expected = new Dictionary<EntityId, List<EntityId>>();
+            foreach (var source in entities)
+                if (source.Has<DynamicBuffer<MemberOf>>())
+                    foreach (ref readonly var link in source.Read<DynamicBuffer<MemberOf>>())
+                    {
+                        if (link.Target.IsNull) continue;
+                        if (!expected.TryGetValue(link.Target, out var sources)) expected[link.Target] = sources = [];
+                        sources.Add(source);
+                    }
+
+            Assert.That(index.TargetCount, Is.EqualTo(expected.Count));
+            foreach (var (target, sources) in expected)
+            {
+                Assert.That(index.Count(target), Is.EqualTo(sources.Count));
+                Assert.That(All(index.Find(target)).ConvertAll(e => e.Id), Is.EquivalentTo(sources));
+            }
+        }
+    }
+
+    [Test]
+    public void ABufferWrittenPastTheIndexStillUnlinks()
+    {
+        using var world = new World();
+        var targets = new Entity[4];
+        for (int i = 0; i < targets.Length; i++) targets[i] = world.CreateEntity();
+        var source = world.CreateEntity();
+        foreach (var target in targets) source.Link(new MemberOf(target));
+        var index = world.Relations<MemberOf>();
+        Assert.That(index.Count(targets[3]), Is.EqualTo(1));
+#pragma warning disable EECS015 // on purpose: the index's links are no longer in the buffer's order
+        source.Get<DynamicBuffer<MemberOf>>().AsSpan().Reverse();
+#pragma warning restore EECS015
+        Assert.That(source.Unlink<MemberOf>(targets[0]), Is.EqualTo(1));
+        Assert.That(source.Unlink<MemberOf>(targets[2]), Is.EqualTo(1));
+        Assert.That((index.Count(targets[0]), index.Count(targets[1]), index.Count(targets[2]), index.Count(targets[3])), Is.EqualTo((0, 1, 0, 1)));
+    }
+
+    [Test]
+    public void LinksThatComeAndGoTakeNoMemory()
+    {
+        using var world = new World();
+        var targets = new Entity[17];
+        for (int i = 0; i < targets.Length; i++) targets[i] = world.CreateEntity();
+        var source = world.CreateEntity();
+        for (int i = 0; i < 16; i++) source.Link(new MemberOf(targets[i]));
+        world.Relations<MemberOf>().Count(targets[0]);
+        for (int i = 0; i < 4; i++) Churn();
+        long native = world.Native.Bytes;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Churn();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That((allocated, world.Native.Bytes), Is.EqualTo((0L, native)));
+
+        void Churn()
+        {
+            source.Link(new MemberOf(targets[16]));
+            source.Unlink<MemberOf>(targets[16]);
+        }
     }
 
     [Test]
