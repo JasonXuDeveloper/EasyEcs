@@ -393,6 +393,13 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(Entity e, in F f, Emit<Hit> h) { if (f.V < 0) { e.Destroy(); h.Add(new Hit(e.Id)); } } public record struct Hit(EntityId Who);", true)] // where no destroy takes another row (World.DestroysAlone)
     [TestCase("[ForEach] static void A(Entity e, in P p, ref Reduce<Count> c) { if (p.V < 0) { c.Value.N++; e.Destroy(); } }", true)]
     [TestCase("[ForEach] static void A(Entity e, in F f) { if (f.V < 0) e.SetH(1); if (f.V > 5) System.Console.WriteLine(); }", false)] // a cold branch
+    // The entity, a singleton the condition reads and the statements after a return, in a cold branch (ColdBranchTests runs them).
+    [TestCase("public struct Census : ISingletonComponent { public int N; } [ForEach] static void A(Entity e, in P p, ref Census c) { if (p.V < 0) c.N = e.Id.Index; }", true)]
+    [TestCase("public struct Census : ISingletonComponent { public int N; } [ForEach] static void A(in P p, ref Census c) { if (p.V > (c.N & 1)) return; c.N = c.N * 3 + 1; }", true)]
+    [TestCase("[ForEach(Parallel = true)] static void A(Entity e, ref P p) { if (p.V < 0) p.V = e.Id.Index; }", true)]
+    [TestCase("[ForEach] static void A(Entity e, ref P p) { p.V = e.Id.Index; if (p.V < 0) p.V = 0; }", false)]              // every row reads the entity
+    [TestCase("[ForEach] static void A(Entity e, ref F f) { if (f.V > 0) return; f.V = e.Read<H>().V; }", false)]           // the rest after a return, rewritten with a parameter
+    [TestCase("[ForEach] static void A(Entity e, ref F f) { if (f.V < 0) e.SetH(1); if (f.V > 5) f.V = e.Id.Index; }", false)] // a structural change: no cold branch
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Count> c) { c.Value.N++; c.Value.Low = System.Math.Min(c.Value.Low, p.V); }", true)] // reductions
     [TestCase("[ForEach] static void A(in P p, ref Reduce<Count> c) => c.Combine(new Count { N = p.V, Low = p.V });", true)]
     [TestCase("[ForEach(FloatMode = FloatMode.Fast)] static void A(in F f, ref Reduce<Total> t) => t.Value.V += f.V;", true)]
@@ -854,6 +861,24 @@ public class GeneratorTests
         Assert.That(generated, Does.Contain("__bail |= __m1 != __Vec_int.Zero; // a cold branch: the method runs these rows")
             .And.Contain("__bail |= (__pass & __m1) != __Vec_int.Zero; // a cold branch: the method runs these rows")
             .And.Not.Contain("Log("), generated);
+    }
+
+    // The rows of a vector that goes to the method run after the loop over vectors, which holds no call and reads nothing
+    // kept over one: the row index is what the call returns, and the values of the run are read again, as the method may
+    // have written them (a cold branch; a Math.Clamp that may throw takes the same text). Kept, the JIT held them in the
+    // frame and loaded them there every vector.
+    [TestCase("if (p.V > (c.N & 1)) return; c.N = c.N * 3 + e.Id.Index;")]
+    [TestCase("p.V = System.Math.Clamp(p.V, c.N, 5);")]
+    public void ALoopWhoseVectorsMayGoToTheMethodKeepsNothingOverTheCall(string body)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "public struct Census : ISingletonComponent { public int N; } [EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require)] static void A(Entity e, ref P p, ref Census c) { " + body + " } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Match(@"__end = -__Vec_int\.Count;\s+goto __rows;"), generated);
+        Assert.That(generated, Does.Match(@"i = __Rows\([^\n]*, i, __end, rows\);\n\s+__u\d+ = [^\n]*s2\.N[^\n]*;\n\s+\}"), generated);
+        Assert.That(generated, Does.Match(@"for \(nint at = i; at < rows; at\+\+\)[^\n]*\n[^\n]*, at\)"), generated); // the last rows' calls: an index of their own
     }
 
     // A component of a Vector2 assigned whole: one statement per lane, and as each lane is computed alike, the flat loop:

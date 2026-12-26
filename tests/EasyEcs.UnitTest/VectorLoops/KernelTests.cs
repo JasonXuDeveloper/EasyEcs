@@ -1279,7 +1279,7 @@ public class KernelTests
     /// defined in .NET (x86 returns the first operand, and the JIT may swap the operands of + and *), so the method
     /// itself can return either; every value that is not NaN must match bit for bit.
     /// </summary>
-    private static bool Same<T>(in T a, in T b) where T : struct
+    internal static bool Same<T>(in T a, in T b) where T : struct
     {
         if (MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in a)).SequenceEqual(MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in b)))) return true;
         if (Floats(typeof(T))) // inline arrays of floats (InlineArrayTests): lane by lane, any NaN equal to any NaN

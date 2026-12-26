@@ -596,6 +596,8 @@ public class ElementLoopTests
     [TestCase("var s = b.AsSpan(); var t = new float[4]; for (int i = 0; i < s.Length; i++) s[i] = t[i];", "it reads its index 'i' as a value ('t[i]'), not only as the index of a span (s[i])")]
     [TestCase("var s = b.AsSpan(); for (int i = 1; i < s.Length; i++) s[i] = s[i - 1];", "it writes span 's' and reads it at another index ('s[i - 1]'): each element would read what the loop wrote, or is about to write, one element before; write into another span")]
     [TestCase("var s = b.AsSpan(); for (int i = 1; i < s.Length; i++) s[i] = s[i * 2];", "it reads its index 'i' as a value ('i * 2'), not only as the index of a span (s[i])")]
+    [TestCase("int n = 0; foreach (var x in b.AsSpan()) if (x < n) n = n * 2 + (int)x; else n++; b.Add(n);", "it writes 'n', a variable of the method, other than as a sum, a Min or a Max ('n += e', 'n = Math.Min(n, e)'): a vector loop writes the elements and such variables only")]
+    [TestCase("var s = b.AsSpan(); int n = s.Length; for (int i = 0; i < n; i++) if (s[i] < 0) n--;", "its bound 'n' is not a value the loop leaves alone (a variable it does not write, a span's Length, arithmetic)")]
     public void LoopsLeftScalarNameTheirReason(string body, string reason)
     {
         var diagnostics = GeneratorTests.Analyze([GeneratorTests.Components, $"public static class R {{ [ForEach] static void A(ref DynamicBuffer<float> b) {{ {body} }} }}"]).Result
@@ -623,6 +625,8 @@ public class ElementLoopTests
 
     [TestCase("[ForEach] static void A(ref DynamicBuffer<float> b) { foreach (ref float x in b.AsSpan()) x *= 2; }")]                         // vectorized
     [TestCase("[ForEach] static void A(ref DynamicBuffer<float> b) { var s = b.AsSpan(); for (int i = 0; i < s.Length; i++) s[i] = i; }")]       // the index as a value
+    [TestCase("[ForEach] static void A(EntitySpan entities, System.Span<P> p) { for (int i = 0; i < p.Length; i++) if (p[i].V < 0) p[i].V = entities[i].Id.Index; }")] // the index in another index, in a cold branch
+    [TestCase("[ForEach] static void A(ref DynamicBuffer<int> b) { int n = 1; foreach (int x in b.AsSpan()) if (x < 0) n = n * 3 + x; b.Add(n); }")]             // a variable written in a cold branch
     [TestCase("[ForEach] static void A(ref DynamicBuffer<int> b) { int n = 0; foreach (int x in b.AsSpan()) n = System.Math.Max(n, x); b.Add(n); }")] // a Max into a variable
     [TestCase("[ForEach(SimdMode = SimdMode.Off)] static void A(ref DynamicBuffer<float> b) { foreach (ref float x in b.AsSpan()) if (x < 0) break; }")] // opted out
     [TestCase("[ForEach] static void A(ref DynamicBuffer<int> b) { int n = 0; for (int i = 0; i < 4; i++) n += i; b.Add(n); }")]                   // walks no span
