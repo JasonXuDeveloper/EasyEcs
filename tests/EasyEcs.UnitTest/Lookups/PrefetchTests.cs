@@ -240,6 +240,38 @@ public class PrefetchTests
     }
 
     /// <summary>
+    /// A save of entities writes the same bytes with its ids prefetched as without: ids in random order, a repeat, a dead
+    /// one, one past the records, and lists around the prefetch distance.
+    /// </summary>
+    [TestCase(1_000)]
+    [TestCase(LookupLanes.IdsAhead + 1)]
+    [TestCase(LookupLanes.IdsAhead)]
+    [TestCase(4)]
+    public void ASavePrefetchingItsIdsWritesTheSameBytes(int count)
+    {
+        using var world = new World();
+        var all = new Entity[2_000];
+        world.CreateEntities(all, new Beacon(1, 2));
+        new Random(7).Shuffle(all);
+        var ids = Array.ConvertAll(all[..count], entity => entity.Id);
+        ids[1] = ids[0];
+        ids[^1] = new EntityId(1 << 20, 1);
+        all[2].Destroy();
+        byte[] plain = null, ahead = null;
+        WithCache(0, () => plain = Saved());
+        WithCache(1, () => ahead = Saved());
+        Assert.That(ahead, Is.EqualTo(plain));
+        Assert.That(plain, Is.Not.Empty);
+
+        byte[] Saved()
+        {
+            var output = new System.Buffers.ArrayBufferWriter<byte>();
+            world.SaveEntities(output, ids);
+            return output.WrittenSpan.ToArray();
+        }
+    }
+
+    /// <summary>
     /// The last level's gate (a vector loop's chases): a pass prefetches only where a prefetch exists (x86, ARM64 with
     /// SVE) and when every live entity's record and row of T (16 + size bytes each) are past the last-level cache; an
     /// unknown cache (0) never.
@@ -259,8 +291,9 @@ public class PrefetchTests
 
     /// <summary>
     /// A gate per form: index probes (parallel ones too) and vector loops' chases past the last-level cache, the forms
-    /// that pay past the L2 (the row form's chases, DestroyEntities' id list) past one core's L2; an unknown L2
-    /// falls back to the last-level gate (never more eager than it), an unknown last level with it keeps every form off.
+    /// that pay past the L2 (the row form's chases, the id lists of DestroyEntities and SaveEntities) past one core's L2;
+    /// an unknown L2 falls back to the last-level gate (never more eager than it), an unknown last level with it keeps
+    /// every form off.
     /// </summary>
     [Test]
     public void EachFormHasItsCache()
