@@ -39,6 +39,9 @@ internal sealed class Archetype
     /// <summary>The world's owner of native blocks, which the unmanaged columns come from (<see cref="NativeColumns"/>).</summary>
     private readonly NativeColumns _native;
 
+    /// <summary>The world's row addresses by table and component, told whenever a column moves or gets presence bits.</summary>
+    private readonly DirectRows _direct;
+
     /// <summary>Column descriptions, parallel to <see cref="Components"/>.</summary>
     private readonly ComponentInfo[] _infos;
 
@@ -162,9 +165,10 @@ internal sealed class Archetype
     /// <summary>Rows of a new table, and the fewest a trimmed one keeps (<see cref="Trim"/>).</summary>
     public const int InitialCapacity = 64;
 
-    public Archetype(NativeColumns native, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
+    public Archetype(NativeColumns native, DirectRows direct, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
     {
         _native = native;
+        _direct = direct;
         ComponentMask = componentMask;
         Groups = groups;
         Components = componentMask.ToBitArray();
@@ -455,6 +459,7 @@ internal sealed class Archetype
         // Inside the structural gate: no pass reads the table meanwhile (parallel ones run frozen), so plain stores do.
         Present[column] = bits;
         ByBit[Components[column]].Bits = (nint)bits.Data;
+        _direct.Publish(this, column);
         return bits.Data;
     }
 
@@ -545,6 +550,7 @@ internal sealed class Archetype
             ByBit[Components[i]] = default; // a handle's read finds no column
         }
 
+        _direct.Publish(this);
         Count = AliveCount = 0;
     }
 
@@ -1240,6 +1246,8 @@ internal sealed class Archetype
                 PointAtBlocks(c);
                 Removals[c] = Removals[c].Resized(_native, (capacity + 4095) >> 12);
             }
+
+        _direct.Publish(this);
     }
 
     /// <summary>
@@ -1923,6 +1931,7 @@ internal sealed class Archetype
 
             Columns[c] = into;
             ByBit[Components[c]].Set(into, info.Managed);
+            _direct.Publish(this, c);
             spares.Give(old);
         }
 

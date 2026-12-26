@@ -311,6 +311,9 @@ Saves/UnloadTests.cs         game logic as a plugin assembly, compiled with the 
 
 ```
 Storage/BulkTests.cs       bulk changes
+Storage/DirectRowsTests.cs the row addresses a handle's access reads agree with the tables' column entries after growth,
+                           trims, presence bits, many tables, a table id used again, sorts, restores and removed types;
+                           a disposed world's handles stale
 Storage/GroupTests.cs      [GroupBy] groups
 Storage/HugePagesTests.cs  arrays zeroed over memory used before, on and off, prefaulted or not, small and large,
                            head and tail; populated arrays resident and keeping their values; a reservation's
