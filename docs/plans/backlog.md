@@ -2318,6 +2318,11 @@ numbers are written once about the final code).
       - [ ] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Whether memory bounds them is to be shown by the
             time per row at 1,000 and 10,000 rows; only then is the cause out of reach.
+      - [ ] Prefetching (owner, L74), on D147's gates, no second mechanism; each measured inside the L2, just past it and past
+            the last-level cache: (1) Core's calls over a span of handles (their records, then their rows), no API change;
+            (2) the walk of a relation's followers; (3) a loop over handles in user code, which no pass sees: a prototype and
+            its numbers, and the owner decides when it needs a public API. In a vector loop's straight walk the hardware
+            prefetches already, and D147 found nothing to gain: not tried again without a new reason.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
