@@ -2305,9 +2305,10 @@ numbers are written once about the final code).
       nothing slower) until it is a clear win or its cause is shown to be out of reach, and that cause is written here.
       The screening run (51867975357, 2026-12-26, 5c2dea9c; 41 rows): 29 lead by more than 1.25. The other 12, the lead over
       the fastest other library, and where each stands:
-      - [ ] `RandomAccessComparison` 0.32 (DefaultEcs): 5c, direct row addresses (branch bench-cases).
+      - [ ] `RandomAccessComparison` 0.32 (DefaultEcs): 5c, direct row addresses merged (9eac44b5, D187): 14-16 % faster,
+            still behind. The rest needs the handles ahead of time (Prefetching below).
       - [ ] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo): most of it is `Set` / `Remove` by handle, so measured
-            again on 5c first.
+            again on 5c first: level with before it (1.005 at 1,000), so its own study is still to do.
       - [ ] `RelationComparison` 1.01 (Friflo): 5c.
       - [ ] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): all three scalar, for the
             statements under a condition that rarely holds (`entity.Id`, `sink.Value++`). One generator form for the three:
@@ -2316,7 +2317,8 @@ numbers are written once about the final code).
       - [ ] `ParallelQueryComparison` 1.06 (DefaultEcs): scalar. The nearest of 16 points of a `static readonly` array is a
             loop of constant length per lane; its reads broadcast, the conditional tuple a select.
       - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
-            from the 200 tag changes (5c) by a profile.
+            from the 200 tag changes (5c) by a profile. On the VM 29.5 us: the pass 26.7, the tag changes 2.2 (11 ns each),
+            choosing the units 0.3; there 0.91 of Friflo's time, CI's 1.10 not reproduced.
       - [ ] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Whether memory bounds them is to be shown by the
             time per row at 1,000 and 10,000 rows; only then is the cause out of reach.
