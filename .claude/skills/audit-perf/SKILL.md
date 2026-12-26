@@ -276,6 +276,10 @@ its own worktree.
      run it with `--launchCount 6` in interleaved base / head rounds and compare the spread of the launches, and check
      the Tier1 listings and tiers (`DOTNET_JitDisasmSummary=1`) are the same (feat-later-memory: Step 100k "0.75x"
      was one fast base launch);
+   - the VM has phases of up to about a second in which everything past the L2 runs up to twice slower (Relation's
+     slow launches, backlog 5c): a `--dev` launch, five iterations of 150 ms, can fall into one. Before looking for a
+     cause in the code, read the launch's iterations in the log: a jump between two iterations of one process is the
+     machine, and the row is judged by the median of interleaved rounds;
    - Native AOT is measured by BenchmarkDotNet with `--runtimes nativeaot10.0` (one publish per case, minutes each:
      filter to the methods the change touches); the JIT and AOT runs of one A/B go in one round, interleaved.
      BenchmarkDotNet 0.15 passes ILC 10 an instruction set it refuses ("Unrecognized instruction set sse") and its
