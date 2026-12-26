@@ -2338,6 +2338,13 @@ numbers are written once about the final code).
       - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
             from the 200 tag changes (5c) by a profile. On the VM 29.5 us: the pass 26.7, the tag changes 2.2 (11 ns each),
             choosing the units 0.3; there 0.91 of Friflo's time, CI's 1.10 not reproduced.
+            Cause (2026-12-26): the pass is scalar. A sum into the caller's own variable
+            (`[ForEach] static void Sum(in Vigor vigor, ref long total) => total += vigor.Value;`) runs row by row, while the
+            same sum into a singleton (`Kernel.RunningTotals`), a `Reduce<T>` or an element loop's variable is a vector loop.
+            To build, after `level-rows` (the same files): RunningTotals takes a caller's `ref` value of a primitive type too
+            (sums, counts, Min, Max; int into long; a float sum only under FloatMode.Fast), its lanes folded once per run,
+            and a `ref` that points into a column the loop reads keeps the row form. Also with `[Without<Asleep>]`, where a
+            few rows lack the tag. One mechanism, not a second one for this kind of parameter.
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
