@@ -2301,6 +2301,8 @@ numbers are written once about the final code).
             (`AnonHugePages` 0 kB in slow and fast samples alike), the process's footprint (Friflo padded to ours shows
             it too). **Open:** launches slow from the first warmup to the last iteration (41 us, a4 round 3), which the
             probe did not catch; a longer phase would look like that, but none was seen.
+      - [x] **Memory of the links** (2026-12-26, merged d7c2e73e): a link is 16 bytes instead of 20 (its source was never
+            read), building them up 2 % faster; growing by half instead of doubling dropped (docs/owner-review.md).
 - [ ] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
       test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
       The second dispatch (fca01488): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,
@@ -2338,6 +2340,11 @@ numbers are written once about the final code).
             (2) the walk of a relation's followers; (3) a loop over handles in user code, which no pass sees: a prototype and
             its numbers, and the owner decides when it needs a public API. In a vector loop's straight walk the hardware
             prefetches already, and D147 found nothing to gain: not tried again without a new reason.
+            Results (2026-12-26): (1) `SaveEntities` prefetches its ids' records, 1.2 times faster past the L2 (merged
+            d7c2e73e, D147); the row stage, Move and Copy gain nothing; (2) slower or level, dropped; (3) on 10,000 handles
+            58-60 -> 43-45 us in a world of 100,000 and 341-352 -> 240-252 us at 16M, level inside the L2 with the gate (the
+            5-11 % seen first came from single launches). Without the gate 1.44-1.48 times slower there, so user code
+            cannot do it well alone. Open: the owner's call on a public API.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
