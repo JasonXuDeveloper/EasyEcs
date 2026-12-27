@@ -193,7 +193,7 @@ available as Markdown: add `.md` to its URL.
     layers where the work is.
   https://ecs.xgamedev.net/en/docs/guide/performance/grids
 - Hot per-row arithmetic over numbers: a static per-entity `[ForEach]` method (on one thread or `Parallel`; no
-  `Entity`, `World`, span, `Mut<T>`, `Scratch<T>`, `Lookup<T>`, `Emit<T>`, `Tile` or `ref` value parameter) gets a generated vector loop when its components hold 1 to 4 lanes of
+  `Entity`, `World`, span, `Mut<T>`, `Scratch<T>`, `Lookup<T>`, `Emit<T>` or `Tile` parameter) gets a generated vector loop when its components hold 1 to 4 lanes of
   one size: 4-byte `float` / `int` / `uint`, 8-byte `double` / `long` / `ulong`, or narrow `byte` / `sbyte` / `short`
   / `ushort` lanes, whose `int` arithmetic must fit the lanes (`(byte)Math.Min(a.X + b.X, 255)` is a saturating add;
   a value the lanes cannot hold stays scalar). Struct values are one vector per lane: `Vector2` / `Vector3` /
@@ -203,11 +203,11 @@ available as Markdown: add `.md` to its URL.
   lane component is a mask of the rows that have it (on one thread only). An `if`, `?:`, `switch` or pattern becomes a mask (not a list pattern or a `switch` over strings or objects); a branch the loop
   cannot express (a call, a loop, logging) is cold, and the vectors where a lane takes it run the method. Do not mix
   lane sizes (`float` with `double`, `int` with `byte`; `float` with `int` is fine), and keep `bool` fields out of hot
-  components. A `Reduce<T>` keeps lane accumulators when each field is declared `[Sum]` / `[Min]` / `[Max]` (or a
-  hand-written `Combine` sums, `Min`s or `Max`es each field); `[Product]` / `[All]` / `[Any]` stay scalar (EECS055
-  names the field). Results are bit for bit the method's
+  components. A variable the rows only reduce into (`+=`, `-=`, `++`, `*=`, `&=`, `|=`, `^=`, `Math.Min` / `Max`, `if (c) found = true;`:
+  one operation each, read nowhere else) keeps the loop: a number, `bool` or struct the caller passes by `ref`, a `ref`
+  singleton, a `Reduce<T>` field (by attribute or a hand-written `Combine`), a variable of a loop over a span. Results are bit for bit the method's
   (`FloatMode.Exact`, the default); `[ForEach(FloatMode = FloatMode.Fast)]` lets `MathF.Sin` / `Cos` / `Exp` / `Log`
-  / `Log2` / `Hypot` and a float `Reduce<T>` sum vectorize, with results that are not bit for bit the method's (nor the
+  / `Log2` / `Hypot` and a float sum or product vectorize, with results that are not bit for bit the method's (nor the
   same across vector widths): keep `Exact` where results must match on every machine. EECS055 names why a method
   stayed scalar: a warning when the method can be rewritten as the message says (split the few fields it uses out of
   a wide component), a suggestion when what it computes stops the loop (a call outside a condition, a narrow value
