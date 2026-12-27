@@ -361,7 +361,7 @@ public sealed partial class SystemGenerator
             if (!skips)
             {
                 string setup = loop.ToString();
-                columns = string.Concat(Kernel.TableColumn.Matches(setup).Cast<Match>().Select(m => m.Value));
+                columns = FromJob(simd.Setup, string.Concat(Kernel.TableColumn.Matches(setup).Cast<Match>().Select(m => m.Value)));
                 loop.Clear().Append(Kernel.TableColumn.Replace(setup, ""));
                 left = Regex.Replace(left, @"(?m)^__col\d+ = .+\n", "");
             }
