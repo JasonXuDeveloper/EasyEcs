@@ -45,10 +45,10 @@ internal sealed partial class Kernel
 
         /// <summary>
         /// A variable by <c>ref</c> the loop reduces into (its name) and what it reads that may hold it, by the types: a
-        /// span (null: the foreach's own) of <c>Element</c>, or another value by reference (<c>Element</c> null). Each is
-        /// tested before the vector form, as the loop as written reads there what it wrote.
+        /// span (null: the foreach's own), or another value by reference (<c>IsValue</c>). Each is tested before the vector
+        /// form, as the loop as written reads there what it wrote.
         /// </summary>
-        public (string Sum, string? Of, string? Element)[] Shared { get; init; } = [];
+        public (string Sum, string? Of, bool IsValue)[] Shared { get; init; } = [];
     }
 
     /// <summary>
@@ -397,15 +397,15 @@ internal sealed partial class Kernel
             if (declared.Success) code = code with { Setup = code.Setup.Remove(declared.Index, declared.Length) };
         }
         bool ByRef(ISymbol v) => v is IParameterSymbol { RefKind: not RefKind.None } or ILocalSymbol { RefKind: not RefKind.None };
-        var shared = new List<(string, string?, string?)>();
+        var shared = new List<(string, string?, bool)>();
         foreach (var sum in sums.Keys.Where(ByRef))
         {
             string name = global::EasyEcs.Generator.Code.Escape(sum.Name);
             foreach (var s in streams)
-                if (Symbols.MayHold(s.Element, TypeOf(sum))) shared.Add((name, loop is ForEachStatementSyntax ? null : s.Span, s.Element.ToDisplayString(Symbols.Fqn)));
+                if (Symbols.MayHold(s.Element, TypeOf(sum))) shared.Add((name, loop is ForEachStatementSyntax ? null : s.Span, false));
             foreach (var v in values)
                 if (ByRef(v) && !SymbolEqualityComparer.Default.Equals(v, sum) && Symbols.MayHold(TypeOf(v), TypeOf(sum)))
-                    shared.Add((name, global::EasyEcs.Generator.Code.Escape(v.Name), null));
+                    shared.Add((name, global::EasyEcs.Generator.Code.Escape(v.Name), true));
         }
         return new ElementLoop(code,
             streams.Select(s => (s.Span, s.Element.ToDisplayString(Symbols.Fqn), code.Written.Contains(streams.IndexOf(s) + 1), s.Offset)).ToArray(),

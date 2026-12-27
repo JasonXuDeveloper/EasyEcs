@@ -677,9 +677,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     {
         if (method.Parallel || method.Direct || method.Shared.Length == 0) return; // in parallel each chunk has its own copy
         const string holds = "global::EasyEcs.LaneKernel.Holds(";
-        string Items(string element, string span) => $"(global::System.ReadOnlySpan<{element}>){span}";
         bool spans = method.Parameters.Any(p => p.Kind == Symbols.ParamKind.ComponentSpan);
-        string Column(int k) => spans ? Items(components[k - 1], $"c{k}") : $"in r{k}, rows";
+        string Column(int k) => spans ? $"c{k}" : $"in r{k}, rows";
         var tests = new List<string>();
         foreach (var (value, of) in method.Shared)
         {
@@ -694,11 +693,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             }
             else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}in m{of}.Lanes, rows, in x{value})");
             else if (kinds[of].Kind == Symbols.ParamKind.Context && kinds[of].RefKind.Length == 0) // a span or an array
-            {
-                string type = kinds[of].Type;
-                string element = type.EndsWith("[]", System.StringComparison.Ordinal) ? type.Substring(0, type.Length - 2) : type.Substring(type.IndexOf('<') + 1, type.Length - type.IndexOf('<') - 2);
-                tests.Add($"{holds}{Items(element, $"x{of}")}, in x{value})");
-            }
+                tests.Add($"{holds}{(kinds[of].Type.EndsWith("[]", System.StringComparison.Ordinal) ? $"global::System.MemoryExtensions.AsSpan(x{of})" : $"x{of}")}, in x{value})");
             else tests.Add($"{holds}in {(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, in x{value})");
         }
         // the fields themselves, not the run's locals of them: nothing to write back, and no local's address taken

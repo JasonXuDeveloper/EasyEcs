@@ -131,7 +131,7 @@ public sealed partial class SystemGenerator
             string values = string.Concat(loop.Values.Where(v => v.Type != null).Select(v => (v.Sum ? ", ref " : ", ") + v.Name));
             // No variable the loop reduces into by ref lies in what it reads: else each element reads what the one before wrote.
             string Clear(string? items) => string.Concat(loop.Shared.Select(s => " && !global::EasyEcs.LaneKernel.Holds("
-                + (s.Element == null ? $"in {s.Of}, 1" : $"(global::System.ReadOnlySpan<{s.Element}>){s.Of ?? items}") + $", in {s.Sum})"));
+                + (s.IsValue ? $"in {s.Of}, 1" : s.Of ?? items) + $", in {s.Sum})"));
             // A loop with cold branches: the vector form, the elements of a vector the loop as written must run, and the vector
             // form again after them, with the values as those elements left them, and more elements at once while such vectors
             // follow one another (ColdRows). Where nothing is for the vector form, too few elements or a span whose rows rest, the
