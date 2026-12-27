@@ -10,7 +10,8 @@ namespace EasyEcs.Benchmark;
 /// instruction of its own below AVX-512, a float's under FloatMode.Fast), the bits any row sets, a maximum, a count, a
 /// search that finds nothing (<c>Any</c>, over ints and over bytes) or finds its row early (<c>AnyShort</c>: the row form
 /// tests no value after it), and a struct of four of them. Over 10 rows and 1,000, and with a tenth of the rows gone
-/// (<c>Holes</c>: masked words).
+/// (<c>Holes</c>: masked words). <c>Targets</c> reads another entity's Score, where the variable may lie: row by row
+/// through the ref itself (D191).
 /// </summary>
 [MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory), CategoriesColumn]
 public partial class ReduceOpBenchmark
@@ -19,28 +20,37 @@ public partial class ReduceOpBenchmark
     public record struct Wealth(long V) : IComponent;
     public record struct Weight(float V) : IComponent;
     public record struct Flag(byte V) : IComponent;
+    public record struct Aim(EntityId At) : IComponent;
     public struct Tally { public int Over, Bits; public long Sum; public bool Hit; }
 
     [Params(10, 1_000)] public int Entities;
     [Params(false, true)] public bool Holes;
 
-    private World _world;
+    private World _world, _aiming;
 
     [GlobalSetup]
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
+        _aiming = new World(new WorldOptions { InitialEntityCapacity = Entities });
+        var before = _aiming.CreateEntity(new Score(1));
         var random = new Random(3);
         for (int i = 0; i < Entities; i++)
         {
             int v = random.Next(1000);
             var entity = _world.CreateEntity(new Score(i == Entities / 20 ? 7 : v | 1), new Wealth(v | 1), new Weight(1 + v / 1e6f), new Flag((byte)(v & 127)));
             if (Holes && i % 10 == 3) { entity.Remove<Score>(); entity.Remove<Wealth>(); entity.Remove<Weight>(); entity.Remove<Flag>(); }
+            before = _aiming.CreateEntity(new Score(v), new Aim(before));
+            if (Holes && i % 10 == 3) before.Remove<Aim>();
         }
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _world.Dispose();
+    public void Cleanup()
+    {
+        _world.Dispose();
+        _aiming.Dispose();
+    }
 
     [Benchmark(Baseline = true), BenchmarkCategory("Sum")] public long SumByRow() { var t = 0L; Passes.SumRows(_world, ref t); return t; }
     [Benchmark, BenchmarkCategory("Sum")] public long Sum() { var t = 0L; Passes.Sum(_world, ref t); return t; }
@@ -78,6 +88,8 @@ public partial class ReduceOpBenchmark
     [Benchmark(Baseline = true), BenchmarkCategory("Report")] public Tally ReportByRow() { var t = default(Tally); Passes.ReportRows(_world, ref t); return t; }
     [Benchmark, BenchmarkCategory("Report")] public Tally Report() { var t = default(Tally); Passes.Report(_world, ref t); return t; }
 
+    [Benchmark, BenchmarkCategory("Targets")] public int Targets() { var t = 0; Passes.Targets(_aiming, ref t); return t; }
+
     public static partial class Passes
     {
         [ForEach] public static void Sum(in Score c, ref long t) { t += c.V; }
@@ -114,5 +126,7 @@ public partial class ReduceOpBenchmark
 
         [ForEach] public static void Report(in Score c, ref Tally t) { if (c.V > 500) { t.Over++; t.Bits |= c.V; t.Sum += c.V; t.Hit = true; } }
         [ForEach(SimdMode = SimdMode.Off)] public static void ReportRows(in Score c, ref Tally t) { if (c.V > 500) { t.Over++; t.Bits |= c.V; t.Sum += c.V; t.Hit = true; } }
+
+        [ForEach] public static void Targets(in Aim aim, Lookup<Score> scores, ref int t) { t += scores[aim.At].Value.V; }
     }
 }
