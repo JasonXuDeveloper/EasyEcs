@@ -18,8 +18,10 @@ public sealed partial class SystemGenerator
     /// loop (for the schedule); the UnsafeAccessor externs through which the copy reaches the type's private static
     /// helpers and fields (BodyCopy.Accessors), named after <see cref="AccessorPrefix"/>. <paramref name="Cells"/>: the
     /// pass of a cell method (SystemGenerator.Cells.cs), <paramref name="Body"/> the whole method with its header.
+    /// <paramref name="Vectors"/>: the condition over the method's parameters under which the copy runs, else the method
+    /// itself (<see cref="Asked"/>), or "" when the copy always does.
     /// </summary>
-    private sealed record ElementCode(string Body, EquatableArray<string> Usings, EquatableArray<string> Loops, string Accessors = "", bool Cells = false);
+    private sealed record ElementCode(string Body, EquatableArray<string> Usings, EquatableArray<string> Loops, string Accessors = "", bool Cells = false, string Vectors = "");
 
     /// <summary>The token EmitAccessor replaces with the accessor's name (<c>Cool_3</c>): the prefix of the copy's own accessors.</summary>
     internal const string AccessorPrefix = "__EasyEcsAccessorOf"; // an identifier: the copy is parsed with it
@@ -45,7 +47,7 @@ public sealed partial class SystemGenerator
         if (Symbols.IsCellMethod(method)) return CellsOf(method, syntax, model, ct);
         var loops = new List<string>();
         var code = Copied(method, syntax, model, ct, loops);
-        return loops.Count == 0 ? null : new ElementCode(code?.Body ?? "", code?.Usings ?? new([]), new(loops.ToArray()), code?.Accessors ?? "");
+        return loops.Count == 0 ? null : (code ?? new ElementCode("", new([]), new([]))) with { Loops = new(loops.ToArray()) };
     }
 
     private static ElementCode? Copied(IMethodSymbol method, MethodDeclarationSyntax syntax, SemanticModel model, System.Threading.CancellationToken ct,
@@ -72,18 +74,47 @@ public sealed partial class SystemGenerator
         }
 
         var accessors = new BodyCopy.Accessors(SelfName(method.Parameters.Select(p => p.Name)), OwnerModel.From(method.ContainingType).AccessorParameter, AccessorPrefix);
-        return new ElementCode(WithElementLoops(method, syntax.Body, model, found, syntax.SyntaxTree.FilePath, ct, accessors),
-            new(BodyCopy.Usings(syntax).Distinct().OrderBy(u => u, System.StringComparer.Ordinal).ToArray()), new([]), accessors.Declarations);
+        string vectors = Asked(method, syntax.Body, found, model, ct);
+        return new ElementCode(WithElementLoops(method, syntax.Body, model, found, syntax.SyntaxTree.FilePath, ct, accessors, vectors.Length > 0),
+            new(BodyCopy.Usings(syntax).Distinct().OrderBy(u => u, System.StringComparer.Ordinal).ToArray()), new([]), accessors.Declarations, Vectors: vectors);
+    }
+
+    /// <summary>
+    /// Whether a method whose one vector loop has cold branches and walks a whole span of its parameters
+    /// (<c>for (int i = 0; i &lt; hp.Length; i++)</c>, <c>foreach</c>) has work for it, as a condition over the parameters: a span
+    /// long enough, whose rows do not rest (ColdRows). Asked before the method, so the other spans run the method itself,
+    /// inlined into its pass as if it had no vector form: with the loop's two forms in one method, what the method keeps lived
+    /// over the calls of the vector form, in the frame, and rows in the cold branch read it from there (1.03 to 1.07 times
+    /// the method's own time). "" for any other method: its loop asks where it stands (<see cref="WithElementLoops"/>).
+    /// </summary>
+    private static string Asked(IMethodSymbol method, BlockSyntax body, List<(StatementSyntax Loop, Kernel.ElementLoop? Vector, Kernel.ScalarReason? Reason)> found,
+        SemanticModel model, System.Threading.CancellationToken ct)
+    {
+        var vectors = found.Where(f => f.Vector != null).ToArray();
+        if (vectors.Length != 1 || vectors[0] is not (var loop, { Code.Bails: true } vector, _) || loop.Parent != body) return "";
+        var span = loop switch
+        {
+            ForEachStatementSyntax each => each.Expression,
+            ForStatementSyntax { Condition: BinaryExpressionSyntax { Right: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Length" } length } } f
+                when f.Declaration!.Variables[0].Initializer!.Value is LiteralExpressionSyntax { Token.Value: 0 } => length.Expression,
+            _ => null,
+        };
+        if (span is not IdentifierNameSyntax name || model.GetSymbolInfo(name, ct).Symbol is not IParameterSymbol { RefKind: RefKind.None } parameter
+            || Symbols.SpanElement(parameter.Type) == null || vector.Streams[0].Span is { Length: > 0 } walked && walked != name.Identifier.ValueText
+            || model.AnalyzeDataFlow(body) is not { Succeeded: true } flow || flow.WrittenInside.Contains(parameter, SymbolEqualityComparer.Default)) return "";
+        string rows = global::EasyEcs.Generator.Code.Escape(parameter.Name);
+        return $"{Whole(vector, $"{rows}.Length")} && !{ColdName(0)}.Rests(ref {Marshal}.GetReference({rows}), {rows}.Length)";
     }
 
     /// <summary>
     /// <paramref name="block"/>, the body of a method or a lambda pass's lambda, copied (BodyCopy) with each loop of
     /// <paramref name="found"/> that has a vector form preceded by the call of its helper, the helpers at its end; with
-    /// <c>#line</c> back to <paramref name="path"/> when it is not "".
+    /// <c>#line</c> back to <paramref name="path"/> when it is not "". <paramref name="asked"/>: whether its one loop has work for
+    /// its vector form was asked before the copy runs (<see cref="Asked"/>).
     /// </summary>
     internal static string WithElementLoops(IMethodSymbol method, BlockSyntax block, SemanticModel model,
         List<(StatementSyntax Loop, Kernel.ElementLoop? Vector, Kernel.ScalarReason? Reason)> found, string path, System.Threading.CancellationToken ct,
-        BodyCopy.Accessors? accessors = null)
+        BodyCopy.Accessors? accessors = null, bool asked = false)
     {
         var numbers = new Dictionary<SyntaxNode, (int K, Kernel.ElementLoop Loop)>();
         foreach (var (loop, vector, _) in found)
@@ -98,6 +129,20 @@ public sealed partial class SystemGenerator
             var (k, loop) = found;
             var call = new StringBuilder();
             string values = string.Concat(loop.Values.Where(v => v.Type != null).Select(v => (v.Sum ? ", ref " : ", ") + v.Name));
+            // A loop with cold branches: the vector form, the elements of a vector the loop as written must run, and the vector
+            // form again after them, with the values as those elements left them, and more elements at once while such vectors
+            // follow one another (ColdRows). Where nothing is for the vector form, too few elements or a span whose rows rest, the
+            // loop runs uncut: in pieces it took 1.09 times as long, as the JIT writes a simpler loop from 0 to the span's
+            // length, and a run of ten elements paid for the walk of the pieces.
+            void Pieces(string declared, string guards, string first, string end, string vectors, string piece, string uncut)
+            {
+                call.Append($"{declared}if ({guards}{(asked ? "" : $" && !{ColdName(k)}.Rests(ref {first}, {end} - __at{k})")})\n{{\nwhile (__at{k} < {end})\n{{\n");
+                call.Append($"if ({Whole(loop, $"{end} - __at{k}")}) {vectors};\n");
+                call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {first}, __at{k}, {end});\n");
+                call.Append(Line(original)).Append(piece).Append($"\n{hidden}__at{k} = __stop{k};\n}}\n}}\nelse\n{{\n");
+                call.Append(Line(original)).Append(uncut).Append($"\n{hidden}}} }}");
+            }
+
             if (rewritten is ForEachStatementSyntax each)
             {
                 // The collection as written, in parentheses only where a member access after it would bind tighter than it
@@ -108,13 +153,10 @@ public sealed partial class SystemGenerator
                 call.Append($"{{\n{hidden}var __span{k} = {items}{loop.Streams[0].Span};\n");
                 if (loop.Code.Bails)
                 {
+                    string Over(string items) => each.WithExpression(SyntaxFactory.ParseExpression(items)).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString();
                     string first = $"{Marshal}.GetReference(__span{k})";
-                    call.Append($"int __at{k} = 0;\nwhile (__at{k} < __span{k}.Length)\n{{\n");
-                    call.Append($"if ({Whole(loop, $"__span{k}.Length - __at{k}")} && !{ColdName(k)}.Rests(ref {first})) __at{k} = (int)__Elements{k}(ref {Marshal}.GetReference(__span{k}), __at{k}, __span{k}.Length, 0{values});\n");
-                    call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {first}, __at{k}, __span{k}.Length);\n");
-                    call.Append(Line(original));
-                    call.Append(each.WithExpression(SyntaxFactory.ParseExpression($"__span{k}.Slice(__at{k}, __stop{k} - __at{k})")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
-                    call.Append($"\n{hidden}__at{k} = __stop{k};\n}} }}");
+                    Pieces($"int __at{k} = 0;\n", Whole(loop, $"__span{k}.Length"), first, $"__span{k}.Length", $"__at{k} = (int)__Elements{k}(ref {first}, __at{k}, __span{k}.Length, 0{values})",
+                        Over($"__span{k}.Slice(__at{k}, __stop{k} - __at{k})"), Over($"__span{k}"));
                     return call.ToString();
                 }
                 call.Append($"int __at{k} = {Whole(loop, $"__span{k}.Length")} ? (int)__Elements{k}(ref {Marshal}.GetReference(__span{k}), 0, __span{k}.Length, 0{values}) : 0;\n");
@@ -151,23 +193,18 @@ public sealed partial class SystemGenerator
             // before a span's first element would point outside its object), and adds the index to its own lanes.
             string refs = string.Concat(loop.Streams.Select(s => $"ref {Unsafe}.Add(ref {Marshal}.GetReference({s.Span}), {index}{Kernel.Shift(s.Offset)}), "));
             string start = $"{Marshal}.GetReference({loop.Streams[0].Span})";
-            if (loop.Code.Bails) guard.Add($"!{ColdName(k)}.Rests(ref {start})");
-            string vectors = $"if ({string.Join(" && ", guard.Distinct())}) {index} += (int)__Elements{k}({refs}0, {end} - {index}, {index}{values});\n";
+            string vectors = $"{index} += (int)__Elements{k}({refs}0, {end} - {index}, {index}{values})", guards = string.Join(" && ", guard.Distinct());
             if (loop.Code.Bails)
             {
-                // A vector the loop as written must run, and the vector form again after it: with the values as those
-                // elements left them, and more elements at once while such vectors follow one another (ColdRows).
-                call.Append($"while ({index} < {end})\n{{\n{vectors}");
-                call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {start}, {index}, {end});\n");
-                call.Append(Line(original));
                 string name = variable.Identifier.ValueText;
-                call.Append(loopFor.WithDeclaration(loopFor.Declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(
-                        variable.WithInitializer(SyntaxFactory.EqualsValueClause(SyntaxFactory.IdentifierName(index))))))
-                    .WithCondition(SyntaxFactory.ParseExpression($"{name} < __stop{k}")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
-                call.Append($"\n{hidden}{index} = __stop{k};\n}} }}");
+                ForStatementSyntax From(string start) => loopFor.WithDeclaration(loopFor.Declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(
+                    variable.WithInitializer(SyntaxFactory.EqualsValueClause(SyntaxFactory.IdentifierName(start))))));
+                Pieces("", guards, start, end, vectors,
+                    From(index).WithCondition(SyntaxFactory.ParseExpression($"{name} < __stop{k}")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString(),
+                    From(index).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
                 return call.ToString();
             }
-            call.Append(vectors);
+            call.Append($"if ({guards}) {vectors};\n");
             call.Append(Line(original));
             call.Append(loopFor.WithDeclaration(null).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
             call.Append(" }");

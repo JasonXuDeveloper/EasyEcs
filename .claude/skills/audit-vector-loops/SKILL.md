@@ -133,7 +133,12 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   where the rows lie (never once per job: the last table would decide for all); a change is measured with `ColdBranchBenchmark` at every rate, not only where no row takes
   the branch. The loop over vectors holds no call and shares no value with the call after it but the columns' refs and the
   row count: the JIT keeps what lives over a call in the frame and goes through it every vector, called or not; the row
-  index is each width's own (`OwnIndex`) for the same reason. A method
+  index is each width's own (`OwnIndex`), and a run whose rows rest ends with their call (`Resting`), for the same reason. Rows of a
+  masked word that a cold branch sends go from one set bit to the next (`PassingRows`): with holes at random a test per row cost 1.14 times
+  (a lookup sends one vector's rows at a time and keeps the test: there the walk cost 1.03 to 1.05). A batch
+  method whose loop has nothing for its vector form (a short span, rows that rest) runs the method itself, asked before it
+  (`Asked`), or, where that cannot be told from its parameters, its loop uncut (`Pieces`): cut into pieces, or beside the call of the
+  vector form, the same loop ran 1.03 to 1.10 times. A method
   most of whose rows are scalar ran 9 % slower after a single 512-bit vector, the same instructions (D189; a lower clock fits it),
   so nothing makes a vector before `ColdRows.Rests` is asked: compare with `DOTNET_EnableAVX512=0` before looking for a cause in it. The generic form keeps its EECS033 Warning (a
   better generated member exists), never an Error.
@@ -184,7 +189,7 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   are the hand-written loop's tail), a loop holding another (each inner loop is its own), elements that are not plain
   values. Read the schedule's loop line for a cold branch (`; the elements of a vector with a lane that takes a cold
   branch run as written: ...`): an element loop whose common case is the cold branch bails on almost every vector
-  (`ColdRows` keeps it near the loop as written, never faster), so a vector form with a cold line is checked like a scalar one (the height map's `(byte)y` was one: `Scalar` dropped
+  (`ColdRows` has it run as written, never faster), so a vector form with a cold line is checked like a scalar one (the height map's `(byte)y` was one: `Scalar` dropped
   numeric conversions, a C# `case A or B when c` guarding both patterns).
 - **Cells of a tile** (the shader form, built on the inner loop): a method that computes one cell from its neighbors
   by offset; the generator writes the pad, the row walk and the element loop, the neighbor reads unaligned loads at

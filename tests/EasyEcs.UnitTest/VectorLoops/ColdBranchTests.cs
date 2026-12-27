@@ -140,6 +140,14 @@ public static class ColdUses
             if (health[i].Value <= 0) toll.Order = toll.Order * 31 + entities[i].Id.Index;
     }
 
+    // Not from the span's first element: the loop asks for its rest where it stands, not before the method.
+    [ForEach]
+    internal static void FallenAfterFirst(EntitySpan entities, ReadOnlySpan<Heat> health, ref Tolls toll)
+    {
+        for (int i = 1; i < health.Length; i++)
+            if (health[i].Value <= 0) toll.Order = toll.Order * 31 + entities[i].Id.Index;
+    }
+
     // The condition reads what the branch writes, a variable of the method and a singleton; a sum beside them.
     [ForEach]
     internal static void RaiseBatch(EntitySpan entities, Span<Heat> health, ReadOnlySpan<Level> level, ref Tolls toll)
@@ -194,6 +202,9 @@ public static class ColdUses
     // The methods as written, over the same runs of rows.
     [ForEach(SimdMode = SimdMode.Off)]
     internal static void FallenAsWritten(EntitySpan entities, ReadOnlySpan<Heat> health, ref Tolls toll) => FallenBatch(entities, health, ref toll);
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    internal static void AfterFirstAsWritten(EntitySpan entities, ReadOnlySpan<Heat> health, ref Tolls toll) => FallenAfterFirst(entities, health, ref toll);
 
     [ForEach(SimdMode = SimdMode.Off)]
     internal static void RaiseAsWritten(EntitySpan entities, Span<Heat> health, ReadOnlySpan<Level> level, ref Tolls toll) => RaiseBatch(entities, health, level, ref toll);
@@ -364,6 +375,7 @@ public class ColdBranchTests
         foreach (int every in Rates)
         {
             CheckBatch(count, holes, every, Health, w => ColdUses.FallenBatch(w), w => ColdUses.FallenAsWritten(w));
+            CheckBatch(count, holes, every, Health, w => ColdUses.FallenAfterFirst(w), w => ColdUses.AfterFirstAsWritten(w));
             CheckBatch(count, holes, every, Warm, w => ColdUses.RaiseBatch(w), w => ColdUses.RaiseAsWritten(w));
             CheckBatch(count, holes, every, Health, w => ColdUses.Walk(w), w => ColdUses.WalkAsWritten(w));
         }
@@ -403,17 +415,39 @@ public class ColdBranchTests
         nint at = 0;
         for (int bail = 0; bail < 4; bail++) at = cold.End(ref first, at, 8, 40);
         Assert.That((int)at, Is.EqualTo(40), "never past the run's end");
-        Assert.That(cold.Rests(ref first), Is.False, "4 vectors at the fourth bail end with the run");
+        Assert.That(cold.Rests(ref first, 40), Is.False, "4 vectors at the fourth bail end with the run");
         at = 0;
         foreach (int end in new[] { 128, 640, 1_000 }) Assert.That((int)(at = cold.End(ref first, at, 8, 1_000)), Is.EqualTo(end));
         Assert.That((int)cold.End(ref first, 0, 8, 1_000), Is.EqualTo(1_000));
-        Assert.That(cold.Rests(ref first), "1,024 at the eighth");
-        Assert.That(cold.Rests(ref elsewhere), Is.False);
-        for (int run = 1; run < 8; run++) Assert.That((int)cold.End(ref first, 0, 8, 1_000), Is.EqualTo(1_000));
+        // 1,024 vectors at the eighth: 7,192 rows after that run
+        Assert.That(cold.Rests(ref elsewhere, 1_000), Is.False);
+        Assert.That(cold.Rests(ref first, 7_193), Is.False, "a run of more rows than rest");
+        for (int run = 1; run < 8; run++) Assert.That(cold.Rests(ref first, 1_000), $"run {run}");
+        Assert.That(cold.Rests(ref first, 1_000), Is.False, "192 rows left");
         Assert.That((int)cold.End(ref first, 0, 8, 1_000), Is.EqualTo(1024 * 8 - 8_000));
-        Assert.That(cold.Rests(ref first), Is.False);
+        Assert.That(cold.Rests(ref first, 1), Is.False);
         int few = ColdRows.Least * System.Numerics.Vector<int>.Count - 1;
         Assert.That(cold.Stop<int, int>(ref elsewhere, 9_000, 9_000 + few), Is.EqualTo(9_000 + few), "too few elements for the vector form: all of them");
+    }
+
+    // Rows of two regions rest at the same time, and the ones that rest no more leave the others their rest.
+    [Test]
+    public void RowsRestByWhereTheyLie()
+    {
+        var cold = new ColdRows();
+        var rows = GC.AllocateUninitializedArray<int>(1 << 16, pinned: true); // 256 KB: at least three regions
+        ref int first = ref rows[0], second = ref rows[1 << 14], third = ref rows[2 << 14];
+        for (int run = 0; run < 8; run++)
+        {
+            Assert.That(cold.Rests(ref first, 8) || cold.Rests(ref second, 8), Is.False, $"run {run}");
+            cold.End(ref first, 0, 8, 8);
+            cold.End(ref second, 0, 8, 8);
+        }
+        for (int run = 1; run < ColdRows.Passes; run++) Assert.That(cold.Rests(ref first, 8), $"run {run}");
+        Assert.That(cold.Rests(ref first, 8), Is.False, "64 passes of 8 rows");
+        Assert.That(cold.Rests(ref third, 8), Is.False);
+        for (int run = 1; run < ColdRows.Passes; run++) Assert.That(cold.Rests(ref second, 8), $"run {run}");
+        Assert.That(cold.Rests(ref second, 8), Is.False);
     }
 
     // Rows that all take the branch try a vector once in ColdRows.Passes passes, and one that takes it no more ends that.
@@ -429,11 +463,9 @@ public class ColdBranchTests
             int tried = 0;
             for (nint at = 0; at < count;)
             {
-                if (at > 0 || !cold.Rests(ref first))
-                {
-                    tried++;
-                    if (!takes) return tried;
-                }
+                if (at == 0 && cold.Rests(ref first, count)) return tried;
+                tried++;
+                if (!takes) return tried;
                 at = cold.End(ref first, at, 8, count);
             }
             return tried;
@@ -452,7 +484,7 @@ public class ColdBranchTests
 
     // The same on worlds: the results across rows that all take the branch, stop taking it, and take it again.
     [Test]
-    public void RowsThatStopTakingTheBranchGiveTheSameResult([Values(false, true)] bool holes, [Values(false, true)] bool batch)
+    public void RowsThatStopTakingTheBranchGiveTheSameResult([Values(false, true)] bool holes, [Values("rows", "batch", "after first")] string form)
     {
         const int count = 5_000;
         using var vector = new World();
@@ -472,8 +504,12 @@ public class ColdBranchTests
             foreach (var world in new[] { vector, scalar }) ColdUses.Set(world, value);
             for (int pass = 0; pass < passes; pass++)
             {
-                if (batch) ColdUses.FallenBatch(vector); else ColdUses.Order(vector);
-                if (batch) ColdUses.FallenAsWritten(scalar); else ColdUses.OrderAsWritten(scalar);
+                switch (form)
+                {
+                    case "rows": ColdUses.Order(vector); ColdUses.OrderAsWritten(scalar); break;
+                    case "batch": ColdUses.FallenBatch(vector); ColdUses.FallenAsWritten(scalar); break;
+                    default: ColdUses.FallenAfterFirst(vector); ColdUses.AfterFirstAsWritten(scalar); break;
+                }
                 Assert.That(vector.GetSingleton<Tolls>().Order, Is.EqualTo(scalar.GetSingleton<Tolls>().Order), $"health {value}, pass {pass}");
             }
         }

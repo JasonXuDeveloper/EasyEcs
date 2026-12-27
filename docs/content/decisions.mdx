@@ -5060,6 +5060,10 @@ taking it are back in the vector loop within 64 passes. It is kept by where the 
 whose rows all take the branch does not slow another table, or another world (rows within 64 KB of each other share it). Where
 the rows run in words of 64, because some lack a component, one vector in 4,096 rows is tried.
 
+A batch method's loop with nothing for its vector form runs as the user wrote it: a span of fewer than eight vectors, or rows that
+rest as above. Where the loop walks a whole span parameter, this is asked before the method, and the method itself runs; otherwise it is
+asked before the loop, and the loop runs uncut.
+
 **Why.**
 - **One rare statement decided the whole method.** Counting deaths or keeping the id of a row left every row scalar.
 - **Reading again is needed for the right result.** A call in a cold branch could already write a singleton the condition
@@ -5070,13 +5074,15 @@ the rows run in words of 64, because some lack a component, one vector in 4,096 
 
 | Rows in the branch | 0 | 1 in 1,000 | 1 in 100 | 1 in 10 | 1 in 2 |
 |---|---|---|---|---|---|
-| Entity | 0.15 - 0.22 | 0.22 - 0.24 | 0.59 - 0.61 | 0.84 - 0.91 | 0.93 - 0.97 |
-| Singleton after a return | 0.37 - 0.45 | 0.39 - 0.70 | 0.84 - 0.88 | 0.99 - 1.00 | 0.99 - 1.00 |
-| Batch loop | 0.30 - 0.37 | 0.27 - 0.43 | 0.73 - 0.74 | 1.10 - 1.13 | 1.12 - 1.13 |
-| Entity, 1 row in 10 without the component | 0.15 | 0.20 - 0.21 | 0.61 - 0.72 | 1.08 - 1.14 | 0.88 - 0.89 |
-| Singleton, the same | 0.10 - 0.11 | 0.11 - 0.12 | 0.38 - 0.40 | 0.85 - 0.90 | 0.96 - 0.98 |
-| Batch loop, the same | 1.03 - 1.06 | 1.03 - 1.04 | 1.06 - 1.09 | 1.08 - 1.09 | 1.07 - 1.10 |
+| Entity | 0.14 - 0.16 | 0.18 | 0.59 - 0.64 | 1.01 - 1.03 | 0.91 - 0.94 |
+| Singleton after a return | 0.23 - 0.26 | 0.26 - 0.30 | 0.73 | 0.97 - 0.98 | 0.97 - 1.02 |
+| Batch loop | 0.23 - 0.27 | 0.31 - 0.33 | 0.80 - 0.83 | 0.91 | 0.98 - 1.03 |
+| Entity, 1 row in 10 without the component | 0.14 - 0.15 | 0.18 - 0.19 | 0.56 - 0.60 | 0.86 - 0.93 | 0.87 - 0.88 |
+| Singleton, the same | 0.09 | 0.10 - 0.11 | 0.32 - 0.33 | 0.64 - 0.67 | 0.97 |
+| Batch loop, the same | 1.01 - 1.02 | 0.99 - 1.05 | 1.01 - 1.02 | 0.98 - 1.02 | 0.99 - 1.02 |
 
+  A row loop's time also depends on where the JIT puts its code: the entity's at 1 in 10 took 1.76 ms or 1.98 ms for the same
+  instructions, one or the other for a whole launch, while the row by row loop took 1.86 to 2.05.
 - **Against another library** (`OperationBenchmark`, 100,000 rows of which none takes the branch): a use of the entity takes 6.5 µs (42.0 before,
   41.8 in Friflo), in a batch method 5.5 µs (26.5 before, 26.7 in Friflo).
 - **The loop over vectors holds no call.** The JIT gives a value that lives over a call a place in the frame, and the loop went
@@ -5089,15 +5095,21 @@ the rows run in words of 64, because some lack a component, one vector in 4,096 
 **Considered.**
 - **A method for each width's loop** instead of an index for each: `Hurt` gained the same, but the JIT wrote the test of a
   vector's cold lanes later in the loop, and an integer division by a component took 1.06 to 1.09.
+- **Cutting the loop into pieces also where nothing is for the vector form.** The same C# loop cut into pieces of 1,024 elements,
+  with no vector code at all, took 1.09 to 1.10 times the uncut one, because the JIT writes a simpler loop when it runs from 0 to
+  the span's length.
+- **The uncut loop beside the call of the vector form, in one method.** 1.03 to 1.07 times where many rows take the branch: what the
+  method keeps then lives over that call, in the frame, and the branch reads it from there.
+- **A test of each row's bit in a word of 64.** With one row in ten missing at random the processor cannot foresee it, and the
+  entity took 1.08 to 1.14 times where one row in ten takes the branch. The rows now go from one set bit to the next, as the row
+  loop does. A lookup keeps the test: it sends one vector's rows each time, and the walk took 1.03 to 1.05 there.
 - **Going back to no backoff after any vector the loop ran itself.** At one row in ten the loop kept starting over, which
   cost about 7 %.
 - **The rows in the vector loop's own code**, and a call from inside it: see above.
 - **64 vectors at most.** About 3 % slower where every row takes the branch.
 - **The vector form for short spans.** With one element in ten missing, runs are about ten elements long, and a call per
-  run cost up to 1.8 times the loop as written. It needs four vectors now.
-- **Leaving the last 3 to 13 % where many rows take the branch.** A loop in pieces costs that by itself: the same C# loop cut into
-  pieces of 1,024 elements, with no vector code at all, took 1.09 to 1.10 times the uncut one, because the JIT writes a
-  simpler loop when it runs from 0 to the span's length.
+  run cost up to 1.8 times the loop as written. It needs eight vectors. With four, the few runs that reach them (three in a hundred) paid a
+  jump the processor did not foresee and a call each: 1.03 to 1.05.
 - **Starting each pass anew.** `OperationBenchmark`'s singleton has every row take the branch, since its condition flips each pass. It
   took 160 µs instead of 147, because of the 512-bit vector the loop tried first: the row loop is the same instructions, one
   512-bit operation before the scalar pass made that one as slow in each of five launches, one of 256 bits left it as it was in

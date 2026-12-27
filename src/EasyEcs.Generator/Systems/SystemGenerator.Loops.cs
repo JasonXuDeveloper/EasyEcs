@@ -98,7 +98,7 @@ public sealed partial class SystemGenerator
         string streams = masked ? "" : StreamLoop(simd, flat, components, call, columns.ToString(), names, members);
         bool rests = simd.Bails && flat == null;
         head += streams + (rests ? Resting(call, masked, rows) : "");
-        bool fromZero = streams.Length == 0 && !rests;
+        bool fromZero = streams.Length == 0 && (!rests || rows != null);
         loops = Tidied(loops, fromZero);
         if (!masked && flat == null) loops = PassMasks(loops, out _); // the vector tail's, which it always names
         // + the rows left (left, or the call alone), which Execute appends after the loops (a default owner is a temporary)
@@ -152,7 +152,7 @@ public sealed partial class SystemGenerator
             foreach (var loop in written)
             {
                 text.Append($"{indent}if ({loop.Guard})\n{indent}{{\n");
-                Indented(text, indent + "    ", rests ? $"nint {OwnIndex} = i;\n{Regex.Replace(loop.Body, @"(?<![\w.])i\b", OwnIndex)}i = {OwnIndex};\n" : loop.Body);
+                Indented(text, indent + "    ", rests && !masked ? $"nint {OwnIndex} = i;\n{Regex.Replace(loop.Body, @"(?<![\w.])i\b", OwnIndex)}i = {OwnIndex};\n" : loop.Body);
                 text.Append($"{indent}}}\n");
             }
             Indented(text, indent, after);
@@ -278,17 +278,19 @@ public sealed partial class SystemGenerator
     /// </summary>
     private const string OwnIndex = "__at";
 
-    /// <summary>The rows from <c>i</c> to <c>__end</c> by the method, in a job without <c>__Rows</c>.</summary>
-    private static string RowsInPlace(string call, bool masked) => $"for (; i < __end; i++)\n    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{call}\n";
+    /// <summary>The rows from <c>i</c> to <paramref name="end"/> by the method, in a job without <c>__Rows</c>.</summary>
+    private static string RowsInPlace(string call, bool masked, string end = "__end") => $"for (; i < {end}; i++)\n    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{call}\n";
 
     /// <summary>
-    /// The first rows of a run whose rows took the cold branch in the passes before (<c>ColdRows.Rests</c>), by the method: before
-    /// the loops, whose setup makes a vector already.
+    /// A run whose rows took the cold branch in the passes before (<c>ColdRows.Rests</c>), all of it by the method: before the loops,
+    /// whose setup makes a vector already. It ends there: were the loops to go on from the row the call returns, their index
+    /// would live over that call, in the frame, and go through it every vector (<see cref="OwnIndex"/>): 1.15 times on words of 64
+    /// rows, in a pass where no rows rest.
     /// </summary>
     private static string Resting(string call, bool masked, string? rows) =>
-        $"if ({Kernel.Cold}.Rests(ref r1)) // its rows took the cold branch in the passes before: the method runs them\n" + (rows != null
-            ? $"    i = {string.Format(rows, masked ? "pass, " : "").Replace("__end", "-1")}\n"
-            : "{\n" + Indent($"nint __end = {ColdEnd("1")};\n{RowsInPlace(call, masked)}") + "}\n");
+        $"if ({Kernel.Cold}.Rests(ref r1, rows)) // its rows took the cold branch in the passes before: the method runs them\n{{\n" + Indent(rows != null
+            ? $"{string.Format(rows, masked ? "pass, " : "").Replace("__end", "rows")}\nreturn;\n"
+            : $"{RowsInPlace(call, masked, "rows")}") + "}\n";
 
     /// <summary>
     /// The vector loops of a method <see cref="Kernel"/> translated: each component's lane field as a ref of the lane
