@@ -366,7 +366,8 @@ VectorLoops/LaneKernelStudy.cs              the study's forms Core does not ship
 VectorLoops/LateHolesBenchmark.cs           vector loops whose runner reached Tier1 before their table had holes: the masked
                                             words' tables and lane masks
 VectorLoops/ReduceOpBenchmark.cs            each operation of the reductions' table into the caller's variable against the method row
-                                            by row; searches that find nothing or their row early; rows with holes
+                                            by row; searches that find nothing or their row early; rows with holes;
+                                            a sum of other entities' values (Lookup), which stays row by row
 VectorLoops/SeveralChangesBenchmark.cs      several structural changes in one method, by the rate of rows that change (1 to 100 %):
                                             the vector loop against the method row by row
 VectorLoops/StreamingStoreBenchmark.cs      borrowed-ideas.md item 5: a write-only column with plain against non-temporal
