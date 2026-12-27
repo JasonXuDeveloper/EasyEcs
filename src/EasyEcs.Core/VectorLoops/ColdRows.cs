@@ -63,7 +63,11 @@ public struct ColdRows
         private Entry _entry;
     }
 
-    /// <summary>Which entries hold rows still to run by the method, a bit each: alone in a cache line's length, as every word of a table with holes reads it.</summary>
+    /// <summary>
+    /// Which entries hold rows still to run by the method, a bit each: set by <see cref="End{T}"/>, cleared by the run that finds
+    /// none. A bit lost to another thread's has rows try a vector sooner. Alone in a cache line's length, as every word of a
+    /// table with holes reads it.
+    /// </summary>
     [StructLayout(LayoutKind.Explicit, Size = 64)]
     private struct Holding
     {
@@ -84,16 +88,23 @@ public struct ColdRows
         if (_holding.Bits == 0) return false;
         nuint region = Region(ref first);
         ref var entry = ref Of(region);
+        if (entry.Region != region) return false;
         nint left = entry.Left;
-        if (left < rows || entry.Region != region) return false;
-        Ran(region, ref entry, left - rows, -1);
+        if (left < rows)
+        {
+            if (left <= 0 && (_holding.Bits & Bit(region)) != 0) _holding.Bits &= ~Bit(region);
+            return false;
+        }
+
+        entry.Left = left - rows;
+        entry.End = -1;
         return true;
     }
 
     /// <summary>
     /// The end of the rows the method runs from row <paramref name="i"/>, whose vector of <paramref name="count"/> rows
-    /// has a lane in a cold branch of a run of <paramref name="rows"/> starting at <paramref name="first"/>. Inlined into the method that runs the rows, itself a
-    /// call out of the vector loop.
+    /// has a lane in a cold branch, of a run of <paramref name="rows"/> starting at <paramref name="first"/>. Inlined into the
+    /// method that runs the rows, itself a call out of the vector loop.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public nint End<T>(ref T first, nint i, nint count, nint rows)
@@ -115,18 +126,11 @@ public struct ColdRows
         }
 
         nint end = Math.Min(i + left, rows);
-        Ran(region, ref entry, left - (end - i), end == rows ? -1 : end);
-        return end;
-    }
-
-    /// <summary>The method runs rows up to <paramref name="end"/>, <paramref name="left"/> more to go. The entry's bit is written only as it changes; one lost to another thread's is put right by the entry's next rows.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Ran(nuint region, ref Entry entry, nint left, nint end)
-    {
+        left -= end - i;
         entry.Left = left;
-        entry.End = end;
-        int bit = 1 << Index(region);
-        if ((_holding.Bits & bit) != 0 != left > 0) _holding.Bits ^= bit;
+        entry.End = end == rows ? -1 : end;
+        if (left > 0) _holding.Bits |= Bit(region); // few bails: only rows that rest go on in the next run
+        return end;
     }
 
     /// <summary>
@@ -144,6 +148,8 @@ public struct ColdRows
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref Entry Of(nuint region) => // in range: 4 bits
         ref Unsafe.Add(ref Unsafe.As<Entries, Entry>(ref _entries), Index(region));
+
+    private static int Bit(nuint region) => 1 << Index(region);
 
     private static int Index(nuint region) => (int)((region ^ region >> 4 ^ region >> 8) & 15);
 }
