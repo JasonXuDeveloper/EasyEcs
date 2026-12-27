@@ -62,6 +62,11 @@ internal sealed record ReduceOp
         _ => Or,
     };
 
+    /// <summary>The attribute that declares the operation for a field of <paramref name="type"/>, or null when none does (the bits of a number).</summary>
+    public Parts.Op? Attribute(ITypeSymbol? type) =>
+        this == Sum ? Parts.Op.Sum : this == Product ? Parts.Op.Product : this == Min ? Parts.Op.Min : this == Max ? Parts.Op.Max
+        : !IsBool(type) ? null : this == And ? Parts.Op.All : this == Or ? Parts.Op.Any : null;
+
     private static bool IsBool(ITypeSymbol? type) => type?.SpecialType == SpecialType.System_Boolean;
     private static bool IsFloat(ITypeSymbol? type) => type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double;
 

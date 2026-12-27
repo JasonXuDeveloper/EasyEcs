@@ -750,7 +750,7 @@ public static partial class EasyEcsAnalyzer
                 {
                     case ICompoundAssignmentOperation { Target: IFieldReferenceOperation or IPropertyReferenceOperation } compound
                         when Field(compound.Target, left) is { } name && Field(Symbols.Unwrap(compound.Value), right) == name
-                             && OpOf(compound.OperatorKind) is { } op:
+                             && ReduceOp.Read(compound, x => Field(x, left) == name) is { Negated: false } step && step.Op.Attribute(compound.Type) is { } op:
                         ops[name] = op;
                         break;
                     case ISimpleAssignmentOperation simple when Field(simple.Target, left) is { } name && OpOf(Symbols.Unwrap(simple.Value), name, left, right) is { } op:
@@ -787,15 +787,6 @@ public static partial class EasyEcsAnalyzer
         target is IMemberReferenceOperation { Member: IFieldSymbol or IPropertySymbol, Instance: IParameterReferenceOperation { Parameter: var p } } access
         && SymbolEqualityComparer.Default.Equals(p, of) ? access.Member.Name : null;
 
-    private static Parts.Op? OpOf(BinaryOperatorKind kind) => kind switch
-    {
-        BinaryOperatorKind.Add => Parts.Op.Sum,
-        BinaryOperatorKind.Multiply => Parts.Op.Product,
-        BinaryOperatorKind.And or BinaryOperatorKind.ConditionalAnd => Parts.Op.All,
-        BinaryOperatorKind.Or or BinaryOperatorKind.ConditionalOr => Parts.Op.Any,
-        _ => null,
-    };
-
     /// <summary>
     /// How <paramref name="value"/> combines field <paramref name="name"/> of <paramref name="left"/> and
     /// <paramref name="right"/>: <c>l + r</c>, <c>l * r</c>, <c>l &amp; r</c> / <c>&amp;&amp;</c>, <c>l | r</c> /
@@ -803,19 +794,14 @@ public static partial class EasyEcsAnalyzer
     /// </summary>
     private static Parts.Op? OpOf(IOperation? value, string name, IParameterSymbol left, IParameterSymbol right)
     {
-        bool Pair(IOperation? a, IOperation? b) =>
-            Field(Symbols.Unwrap(a), left) == name && Field(Symbols.Unwrap(b), right) == name
-            || Field(Symbols.Unwrap(a), right) == name && Field(Symbols.Unwrap(b), left) == name;
-        bool Same(IOperation? a, IOperation? b) => Field(Symbols.Unwrap(a), left) == name ? Field(Symbols.Unwrap(b), left) == name
-            : Field(Symbols.Unwrap(a), right) == name && Field(Symbols.Unwrap(b), right) == name;
+        bool Pair(IOperation? x, IOperation? y) =>
+            Field(Symbols.Unwrap(x), left) == name && Field(Symbols.Unwrap(y), right) == name
+            || Field(Symbols.Unwrap(x), right) == name && Field(Symbols.Unwrap(y), left) == name;
+        bool Same(IOperation? x, IOperation? y) => Field(Symbols.Unwrap(x), left) == name ? Field(Symbols.Unwrap(y), left) == name
+            : Field(Symbols.Unwrap(x), right) == name && Field(Symbols.Unwrap(y), right) == name;
+        if (value != null && ReduceOp.Combination(value) is var (op, a, b) && Pair(a, b)) return op.Attribute(a.Type);
         switch (value)
         {
-            case IBinaryOperation binary when Pair(binary.LeftOperand, binary.RightOperand):
-                return OpOf(binary.OperatorKind);
-            case IInvocationOperation { TargetMethod: { Name: "Min" or "Max" } m, Arguments.Length: 2 } call
-                when (Symbols.Named(m.ContainingType, "System.Math") || Symbols.Named(m.ContainingType, "System.MathF"))
-                     && Pair(call.Arguments[0].Value, call.Arguments[1].Value):
-                return m.Name == "Min" ? Parts.Op.Min : Parts.Op.Max;
             case IConditionalOperation { Condition: IBinaryOperation compare, WhenTrue: var yes, WhenFalse: { } no }
                 when Pair(compare.LeftOperand, compare.RightOperand) && Pair(yes, no):
                 bool less = compare.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual;

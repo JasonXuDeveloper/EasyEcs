@@ -289,50 +289,26 @@ public static partial class EasyEcsAnalyzer
     /// <summary>The accumulations of <paramref name="p"/>'s fields, or null when some use of it is anything else.</summary>
     private static List<Accumulated>? Accumulations(IOperation body, IParameterSymbol p)
     {
-        var covered = new HashSet<IOperation>();
-        var fields = new Dictionary<ISymbol, Parts.Op>(SymbolEqualityComparer.Default);
-        var references = new List<IMemberReferenceOperation>();
+        var fields = new List<ISymbol>();
         foreach (var operation in body.Descendants())
         {
             if (operation is not IParameterReferenceOperation reference || !SymbolEqualityComparer.Default.Equals(reference.Parameter, p)) continue;
             if (reference.Parent is not IMemberReferenceOperation access || access.Instance != reference || !Data(access.Member)
                 || !SymbolEqualityComparer.Default.Equals(access.Member.ContainingType, p.Type)) return null;
-            references.Add(access);
+            if (!fields.Contains(access.Member, SymbolEqualityComparer.Default)) fields.Add(access.Member);
         }
 
-        foreach (var access in references)
+        var accumulated = new List<Accumulated>();
+        foreach (var field in fields)
         {
-            Parts.Op? op = null;
-            IMemberReferenceOperation? read = null; // the use of the field the accumulation reads: s.F in Math.Max(s.F, x)
-            switch (access.Parent)
-            {
-                case ICompoundAssignmentOperation compound when compound.Target == access && !Mentions(compound.Value, p):
-                    op = (compound.OperatorKind, Numeric(access.Type)) switch
-                    {
-                        (BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, true) => Parts.Op.Sum,
-                        (BinaryOperatorKind.Multiply, true) => Parts.Op.Product,
-                        (BinaryOperatorKind.Or, false) when access.Type?.SpecialType == SpecialType.System_Boolean => Parts.Op.Any,
-                        (BinaryOperatorKind.And, false) when access.Type?.SpecialType == SpecialType.System_Boolean => Parts.Op.All,
-                        _ => null,
-                    };
-                    break;
-                case IIncrementOrDecrementOperation step when step.Target == access && Numeric(access.Type):
-                    op = Parts.Op.Sum;
-                    break;
-                case ISimpleAssignmentOperation assignment when assignment.Target == access && Numeric(access.Type):
-                    (op, read) = Extremum(assignment, access, p);
-                    break;
-                default:
-                    continue; // a read: covered by the accumulation it belongs to, or nothing covers it
-            }
-
-            if (op is not { } found || fields.TryGetValue(access.Member, out var before) && before != found) return null;
-            fields[access.Member] = found;
-            covered.Add(access);
-            if (read != null) covered.Add(read);
+            // the vector loops' own table and reading of it: one operation, whose own read is the field's only one
+            var type = field is IFieldSymbol f ? f.Type : ((IPropertySymbol)field).Type;
+            if (ReduceOp.Of(body, x => x is IMemberReferenceOperation { Member: var m, Instance: IParameterReferenceOperation { Parameter: var q } }
+                    && SymbolEqualityComparer.Default.Equals(m, field) && SymbolEqualityComparer.Default.Equals(q, p))?.Attribute(type) is not { } op
+                || op is not (Parts.Op.Any or Parts.Op.All) && !Numeric(type)) return null;
+            accumulated.Add(new Accumulated(field, op));
         }
-
-        return references.All(covered.Contains) ? fields.Select(f => new Accumulated(f.Key, f.Value)).ToList() : null;
+        return accumulated;
     }
 
     /// <summary>
@@ -440,44 +416,6 @@ public static partial class EasyEcsAnalyzer
                     return false;
             }
     }
-
-    /// <summary>
-    /// The minimum or maximum <paramref name="assignment"/> of <paramref name="target"/> makes, and the read of the
-    /// field it compares: <c>s.F = Math.Max(s.F, x)</c> (or MathF, Min), or <c>if (x &gt; s.F) s.F = x;</c> without an else.
-    /// </summary>
-    private static (Parts.Op?, IMemberReferenceOperation?) Extremum(ISimpleAssignmentOperation assignment, IMemberReferenceOperation target, IParameterSymbol p)
-    {
-        if (Stripped(assignment.Value) is IInvocationOperation { TargetMethod: { Name: "Max" or "Min" } call, Arguments.Length: 2 } invocation
-            && (Symbols.Named(call.ContainingType, "System.Math") || Symbols.Named(call.ContainingType, "System.MathF")))
-        {
-            var a = Stripped(invocation.Arguments[0].Value);
-            var b = Stripped(invocation.Arguments[1].Value);
-            var (field, other) = Same(a, target) ? (a, b) : Same(b, target) ? (b, a) : (null, null);
-            return field == null || Mentions(other!, p) ? (null, null) : (call.Name == "Max" ? Parts.Op.Max : Parts.Op.Min, (IMemberReferenceOperation)field);
-        }
-
-        // if (x > s.F) s.F = x;  (or s.F < x, and >= / <=; the opposite comparisons make a minimum)
-        var statement = assignment.Parent as IExpressionStatementOperation;
-        var branch = statement?.Parent is IBlockOperation { Operations.Length: 1 } block ? block : (IOperation?)statement;
-        if (branch?.Parent is not IConditionalOperation { WhenFalse: null } guard || guard.WhenTrue != branch
-            || Stripped(guard.Condition) is not IBinaryOperation { OperatorKind: var kind } comparison) return (null, null);
-        var left = Stripped(comparison.LeftOperand);
-        var right = Stripped(comparison.RightOperand);
-        bool fieldLeft = Same(left, target);
-        if (!fieldLeft && !Same(right, target)) return (null, null);
-        var value = fieldLeft ? right : left;
-        if (Mentions(value, p) || !SyntaxFactory.AreEquivalent(value.Syntax, Stripped(assignment.Value).Syntax)) return (null, null);
-        bool greater = kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
-        if (!greater && kind is not (BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual)) return (null, null);
-        // x > s.F (value left, greater) and s.F < x keep the larger value.
-        return (greater != fieldLeft ? Parts.Op.Max : Parts.Op.Min, (IMemberReferenceOperation)(fieldLeft ? left : right));
-    }
-
-    /// <summary>Whether <paramref name="operation"/> reads the same field of the same parameter as <paramref name="target"/>.</summary>
-    private static bool Same(IOperation operation, IMemberReferenceOperation target) =>
-        operation is IMemberReferenceOperation { Instance: IParameterReferenceOperation { Parameter: var p } } field
-        && SymbolEqualityComparer.Default.Equals(field.Member, target.Member)
-        && target.Instance is IParameterReferenceOperation { Parameter: var q } && SymbolEqualityComparer.Default.Equals(p, q);
 
     /// <summary>A field or an auto-property of an instance: what the reduction attributes combine.</summary>
     private static bool Data(ISymbol member) => member switch
