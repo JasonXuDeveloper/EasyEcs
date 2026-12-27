@@ -420,6 +420,9 @@ VectorLoops/LaneMathTests.cs        the math a vector loop lowers: integer divis
                                     against the scalar operations; every 32-bit input under the explicit category
                                     Exhaustive
 VectorLoops/LanesTests.cs           Lanes.Compact and Lanes.Selection against a plain walk, every mask shape and length
+VectorLoops/ReduceOpTests.cs        every operation of the reductions' table (Kernel/ReduceOp.cs) by lane type and destination (a
+                                    caller's number, bool or struct, a singleton, Reduce<T>, a lambda, an element loop's
+                                    variable), with holes, against the method on the rows; a caller's ref in a row it reads
 VectorLoops/SkippingWalkTests.cs    writes under one condition whose long runs skip vectors no row of which passes, tuned by the
                                     run (lane-kernel.md, "Shape 34" and "Shape 35", RowBlocks' blocks): the lane kernel's and the emitted loops', whole runs and
                                     masked words, sequential and parallel, against their scalar twins for rows that pass never,
