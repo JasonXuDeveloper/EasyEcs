@@ -2361,6 +2361,11 @@ numbers are written once about the final code).
             elements) that holds the variable's type keeps the method row by row, on the variable itself (EECS055,
             `Symbols.Unlocated`, `ReduceAliasTests`); so does a loop that marks rows or emits records for a `ref` of a type its
             components hold.
+      - [ ] **A sum through `Lookup<T>` into a caller's `ref` of a type T holds is slower than before D191** (three interleaved
+            rounds): 10 rows 1.21-1.28 (34-35 -> 42-45 ns), 1,000 rows 1.08-1.20, with holes 1.07-1.11 and 0.95-1.06. The old form
+            summed into a copy, which gave wrong results where the variable lies in a T. Supposed cause, not yet read in a
+            listing: a load and a store of the variable per row. To try: (1) one search per pass of the tables that hold T for
+            the variable's address, which covers `Lookup<T>` only, then the copy or the vector loop; (2) the listing first.
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
