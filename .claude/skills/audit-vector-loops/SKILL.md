@@ -128,12 +128,14 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   add what it may hold there, never a second path) holds whatever throws `Unsupported` without `IsWholeMethod` under a
   condition: a call, a use of the Entity, a write of a value the loop reads once per run (`Kernel.Reread` reads
   every such value again after the method ran, else the condition compares a stale broadcast), and the statements after
-  `if (c) return;` unless the reason is one the user can rewrite. `ColdRows` sends more vectors to the method while
-  bails follow one another; a change is measured with `ColdBranchBenchmark` at every rate, not only where no row takes
+  `if (c) return;` unless the reason is one the user can rewrite. `ColdRows`, one static per job and per
+  element loop, sends more vectors to the method while bails follow one another, and keeps that from pass to pass by
+  where the rows lie (never once per job: the last table would decide for all); a change is measured with `ColdBranchBenchmark` at every rate, not only where no row takes
   the branch. The loop over vectors holds no call and shares no value with the call after it but the columns' refs and the
-  row count: the JIT keeps what lives over a call in the frame and goes through it every vector, called or not. A method
-  most of whose rows are scalar ran 9 % slower after a single 512-bit vector, the same instructions (D189; a lower clock fits it):
-  compare with `DOTNET_EnableAVX512=0` before looking for a cause in it. The generic form keeps its EECS033 Warning (a
+  row count: the JIT keeps what lives over a call in the frame and goes through it every vector, called or not; the row
+  index is each width's own (`OwnIndex`) for the same reason. A method
+  most of whose rows are scalar ran 9 % slower after a single 512-bit vector, the same instructions (D189; a lower clock fits it),
+  so nothing makes a vector before `ColdRows.Rests` is asked: compare with `DOTNET_EnableAVX512=0` before looking for a cause in it. The generic form keeps its EECS033 Warning (a
   better generated member exists), never an Error.
 - **Wide and mixed rows** (`Kernel.Wide`): a component of more fields than the loop splits, or of mixed types, where
   the method uses a few fields of one lane size. Load several rows as whole vectors, pick each used field into one
