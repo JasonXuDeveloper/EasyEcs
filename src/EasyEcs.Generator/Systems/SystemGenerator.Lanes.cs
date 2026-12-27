@@ -2013,28 +2013,30 @@ public sealed partial class SystemGenerator
         var named = Enumerable.Range(1, components.Length).Where(k => Names(step.Text, $"e{k}")).ToList();
         const string unsafeType = "global::System.Runtime.CompilerServices.Unsafe";
         var held = (step.Targets ?? []).Select(t => targets.First(s => s.Name == t)).ToList();
-        // a caller's number or bool goes to the walk as a copy: the walk takes it by reference, and the rows after its last
-        // vector then updated the run's local in memory, each waiting for the store of the one before
+        // a caller's number or bool: an inlined walk holds its value and hands it back (LaneKernel.RunFlatFolding); a walk
+        // that is a call takes a copy by reference, or the rows after its last vector updated the run's local in memory
         var copied = held.Where(t => t.Name[0] == 'l' && !t.Parameter.Contains("global::")).Select(t => t.Name).ToList();
+        bool inlines = InlinesWalk(step, components.Length), folding = copied.Count > 0 && inlines && !masked && step is { Size: 4, Interleaves: false, Passing: null };
         // a Maybe<T>'s lanes and the mask of their rows, and its column (Execute's MaybeColumn: the presence bits a vector
         // reads, a tag's too), each as the step names it
         var optionals = (step.Optionals ?? []).Where(o => Names(step.Text, $"__r{o.Index}")).ToList();
         var columns = targets.Where(s => s.Name.StartsWith("m", System.StringComparison.Ordinal) && Names(step.Text, s.Name + ".Present")).ToList();
         var fields = named.Select(k => $"e{k} = ref {unsafeType}.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k})")
-            .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {(copied.Contains(t.Name) ? $"ref __{t.Name}" : t.Argument)}"))
+            .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {(!copied.Contains(t.Name) ? t.Argument : folding ? t.Name : $"ref __{t.Name}")}"))
             .Concat(optionals.Select(o => $"__r{o.Index} = ref {unsafeType}.As<{o.Component}, {o.Lane}>(ref m{o.Index}.Lanes), __z{o.Index} = (nint)m{o.Index}.RowMask"))
             .Concat(columns.Select(c => $"{c.Name} = {c.Name}")).Concat((step.Kept ?? []).Select(k => $"{k.Name} = ref __{k.Name}"));
-        string lanes = $"{string.Concat(copied.Select(l => $"var __{l} = {l}; "))}var __lanes = new {type} {{ {string.Join(", ", fields)} }};\n";
-        string back = string.Concat(copied.Select(l => $" {l} = __{l};"));
+        string lanes = $"{string.Concat((folding ? [] : copied).Select(l => $"var __{l} = {l}; "))}var __lanes = new {type} {{ {string.Join(", ", fields)} }};\n";
+        string back = string.Concat(copied.Select(l => folding ? $" {l} = __lanes.{l};" : $" {l} = __{l};"));
         // a kept row: the row the walk keeps (-1 for none), its holder read from the run's entities once the vectors are done
         foreach (var k in step.Kept ?? []) sb.Append($"{indent}int __{k.Name} = -1;\n");
-        string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
+        string inlined = inlines ? "Inlined" : "";
         string sized = step.Size == 4 ? "" : step.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string run = step.Interleaves ? (masked ? $"RunInterleavedMasked{sized}(ref __lanes, pass, rows)" : $"RunInterleaved{inlined}{sized}(ref __lanes, rows)")
             : masked ? $"RunMasked{sized}(ref __lanes, pass, rows)"
             : step.Size != 4 ? $"Run{inlined}{sized}(ref __lanes, rows)"
-            : step.Fields > 1 ? $"RunFlat{inlined}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows
-            : step.SumsFloats ? $"RunVectorT{inlined}(ref __lanes, rows)" // a float sum: the emitted loops' widths, their order
+            : step.Fields > 1 ? $"RunFlat{(folding ? "Folding" : inlined)}(ref __lanes, rows * {step.Fields}, {step.Fields}) / {step.Fields}" // lanes, back to whole rows
+            : step.SumsFloats ? $"RunVectorT{(folding ? "Folding" : inlined)}(ref __lanes, rows)" // a float sum: the emitted loops' widths, their order
+            : folding ? "RunFlatFolding(ref __lanes, rows, 1)"
             : $"Run{inlined}(ref __lanes, rows)";
         // a long run whose vectors may write nothing: LaneKernel.RunSkipping, a call, beside the walk of every vector
         if (step.Passing != null && !masked)
@@ -2056,7 +2058,7 @@ public sealed partial class SystemGenerator
         members.Append($"\n        private ref struct {type} : global::EasyEcs.ILaneWalk{walkSize}{(step.Passing == null ? "" : ", global::EasyEcs.ILaneSkips4")}{(step.Vectors == null ? "" : $", global::EasyEcs.ILaneForms{walkSize}")}\n        {{\n");
         foreach (int k in named) members.Append($"            public ref {simd.Columns[k - 1]} e{k};\n");
         foreach (var u in step.Uniforms) members.Append($"            public {u.Type} {u.Name};\n");
-        foreach (var t in held) members.Append($"            public {t.Parameter};\n"); // a partial result the fold writes, by reference
+        foreach (var t in held) members.Append($"            public {(folding && copied.Contains(t.Name) ? t.Parameter.Substring(4) : t.Parameter)};\n"); // a partial result the fold writes, by reference (folding: itself)
         foreach (var o in optionals) members.Append($"            public ref {o.Lane} __r{o.Index};\n            public nint __z{o.Index};\n");
         foreach (var c in columns) members.Append($"            public {c.Parameter.Substring(3)};\n"); // "in global::EasyEcs.MaybeColumn<T> m1"
         foreach (var k in step.Kept ?? []) members.Append($"            public ref int {k.Name};\n"); // a kept row's row, by reference
