@@ -674,21 +674,21 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     private static void EmitInPlace(StringBuilder sb, StringBuilder members, ForEachModel method, string[] components, string call, bool masked, IReadOnlyList<Scoped> scope)
     {
         if (method.Parallel || method.Shared.Length == 0) return; // in parallel each chunk has its own copy
-        const string holds = "global::EasyEcs.LaneKernel.Holds(ref ";
+        const string holds = "global::EasyEcs.LaneKernel.Holds(in ";
         var tests = new List<string>();
         foreach (var (value, of) in method.Shared)
         {
             var kinds = method.Parameters;
             // the parameter's column in the query (ForEachModel.Query): the component parameters', then the views' fields
             bool Queried(ParamModel p) => p.Kind is Symbols.ParamKind.Component or Symbols.ParamKind.Mutable;
-            if (Queried(kinds[of])) tests.Add($"{holds}r{kinds.Take(of + 1).Count(Queried)}, rows, ref x{value})");
+            if (Queried(kinds[of])) tests.Add($"{holds}r{kinds.Take(of + 1).Count(Queried)}, rows, in x{value})");
             else if (kinds[of].Kind == Symbols.ParamKind.View)
             {
                 int first = kinds.Count(Queried) + kinds.Take(of).Where(p => p.Kind == Symbols.ParamKind.View).Sum(p => p.Fields.Length);
-                tests.AddRange(Enumerable.Range(first + 1, kinds[of].Fields.Length).Select(k => $"{holds}r{k}, rows, ref x{value})"));
+                tests.AddRange(Enumerable.Range(first + 1, kinds[of].Fields.Length).Select(k => $"{holds}r{k}, rows, in x{value})"));
             }
-            else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}m{of}.Lanes, rows, ref x{value})");
-            else tests.Add($"{holds}{(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, ref x{value})");
+            else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}m{of}.Lanes, rows, in x{value})");
+            else tests.Add($"{holds}{(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, in x{value})");
         }
         var values = Enumerable.Range(0, method.Parameters.Length).Where(i => method.Parameters[i] is { Kind: Symbols.ParamKind.Context, RefKind: "ref" }).ToArray();
         string row = values.Aggregate(call, (text, i) => Regex.Replace(text, $@"\bref l{i}\b", $"ref x{i}"));

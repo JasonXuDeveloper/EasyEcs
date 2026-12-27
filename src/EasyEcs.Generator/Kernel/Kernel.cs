@@ -2552,20 +2552,17 @@ internal sealed partial class Kernel
         if (target is not var (r, field)) return false;
 
         var type = r.Fields[field].Type;
-        if (ReduceOp.Read(op, x => Accumulator(x) is var (of, f) && of == r && f == field) is not { Guarded: false } write || write.Op != r.Ops[field])
-            throw new Unsupported(r.Type == null || r.Running ? $"it writes '{Text(op)}', where the {(r.Type == null ? "loop" : "method")} takes the {r.Ops[field]} of '{r.Name}'"
-                : $"it writes '{Text(op)}', where {r.Name}.Combine takes the {r.Ops[field]} of {r.Fields[field].Name}");
+        // b += x is b = (byte)(b + x): lanes that wrap, combined with the low bits of x
+        bool exact = op is not ICompoundAssignmentOperation compound || compound.InConversion.IsIdentity && compound.OutConversion.IsIdentity;
+        if (ReduceOp.Read(op, x => Accumulator(x) is var (of, f) && of == r && f == field) is not { Guarded: false } write || write.Op != r.Ops[field]
+            || !exact && !(_narrow && IsLane(type)))
+            throw new Unsupported($"it writes '{Text(op)}', where " + (r.Type == null || r.Running ? $"the {(r.Type == null ? "loop" : "method")} takes the {r.Ops[field]} of '{r.Name}'"
+                : $"{r.Name}.Combine takes the {r.Ops[field]} of {r.Fields[field].Name}"));
         Acc(r, field); // the reason a field has no lanes, before the value's
         if (write.Value is not { } value) // ++, --
             Fold(r, field, $"{Vec(Elem(type))}.One", mask, write.Negated);
         else if (IsBool(type) && value.ConstantValue.HasValue) Fold(r, field, null, mask); // found = true
-        else
-        {
-            // b += x is b = (byte)(b + x): lanes that wrap, combined with the low bits of x
-            bool exact = op is not ICompoundAssignmentOperation a || a.InConversion.IsIdentity && a.OutConversion.IsIdentity;
-            if (!exact && !(_narrow && IsLane(type))) throw Not(op);
-            Fold(r, field, exact ? Expr(value) : Truncate(WideOf(value), type, op), mask, write.Negated);
-        }
+        else Fold(r, field, exact ? Expr(value) : Truncate(WideOf(value), type, op), mask, write.Negated);
         return true;
     }
 

@@ -311,7 +311,7 @@ public sealed partial class SystemGenerator
             var accumulators = new StringBuilder();
             foreach (var line in simd.Setup.Split('\n'))
                 if (line.Length > 0) (hoist != null && Accumulator.IsMatch(line) ? accumulators : loopText).Append(line).Append('\n');
-            Paired(loopText, simd, vector, loop.Streams.Length); // a float sum, Min or Max: two chains
+            Paired(loopText, simd, vector, loop.Streams.Length); // a chained reduction (ReduceOp.Chained): two sets
             loopText.Append($"for (nint last = rows - {vector}.Count; i <= last; i += {vector}.Count)\n{{\n");
             loopText.Append(Indent(Kernel.Unloaded(simd.Body, simd.Columns, simd.Streamed))); // what it only writes: not loaded
             // A sum's lanes fold into its variable when the vectors stop: after the loop, or at a bail with the vector's
