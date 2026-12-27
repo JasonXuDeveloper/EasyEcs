@@ -1847,7 +1847,7 @@ public ref struct Burn
 
 同一个编号还有第二种消息：方法一行一行执行，里面有遍历 `Span`、`ReadOnlySpan` 或 `DynamicBuffer` 的 `for` / `foreach` 循环时，报在循环关键字上：
 “This loop of [ForEach] method 'A' runs one element at a time”。常见原因：有 `break`、没有 `FloatMode.Fast` 的 float 求和、对方法里某个变量的写入
-不是求和 / `Min` / `Max`、或者同一个 span 写入的位置和读取的位置不同。`var` 的类型来自生成器写进你项目的成员时
+不是单一的[归约](/zh/docs/guide/performance/vector-loops#reductions)、或者同一个 span 写入的位置和读取的位置不同。`var` 的类型来自生成器写进你项目的成员时
 （`var blocks = chunk.WriteBlock().SetCount(n)`），循环也保持标量：生成器写循环时看不到自己生成的成员。写出类型即可：
 `Span<Block> blocks = ...`。
 
@@ -1860,6 +1860,8 @@ public ref struct Burn
 | 两种通道宽度差得太多（byte 和 `float` 并存） | 把 byte 改成 2 字节的数，或拆分方法 |
 | 与浮点总计比较，会跳过 NaN，并在 0 和 -0 之间保留先遇到的那个 | 改成它写出的 `Math.Max` 或 `Math.Min`。两种写法只在 NaN、0 与 -0 上结果不同；对整数完全相同，哪种都是向量循环 |
 | 归约的某个字段不是提示里那几种大小的通道类型 | 只用它数行（`+= 1`），或把总计改成和列一样大、或两倍大的类型 |
+| 对 `ref` 参数或变量的写入不是单一的归约 | 每一处都写成[列出的写法](/zh/docs/guide/performance/vector-loops#reductions)之一，每个变量一种运算，方法里不要读它 |
+| 按 `ref` 传入的变量的类型也出现在组件里（改变结构或产出记录的方法） | 归约进 `ref Reduce<T>` 或单例 |
 | 格子没有按常量偏移读取，或有参数按 `ref` 传入（格子方法） | 用 `c.Value` 和常量下标的 `c[dx, dy, dz]` 读格子；每块瓦片的总计用 `ref Reduce<T>` 返回 |
 | 在循环下标处读瓦片格子 | 写[格子方法](/zh/docs/guide/performance/grids)，或在循环里整批加载向量 |
 | 调用了向量循环看不到的方法或构造函数 | 在单独的 `[ForEach]` 方法里调用，或按字段名赋值。[你自己的辅助方法](/zh/docs/guide/performance/vector-loops#helpers)会被内联，虚方法、递归、带循环或 lambda 的除外 |
@@ -2771,7 +2773,7 @@ public ref struct CountDamage
 **逐行累加的单例。** 警告。代码修复：对一个跨更新增长的总数（声明了 `[Accumulate]`，或由修复加上）：把参数改成 `ref Reduce<T>`，并给 `T` 声明 `[Accumulate]`；纯数值的结构体或记录结构体还会加上 `partial`、`[Sum]` 和各成员对应的其他运算。被系统代码重置的单例没有修复。
 
 这一遍的每一行都写同一个 `ref` 单例参数，所以方法不能并行：每一块都会争用这个单例（[EECS010](#eecs010)）。
-单线程时它仍然可以是向量循环，限于求和、`Math.Min` 和 `Math.Max`（浮点求和需要 `FloatMode.Fast`）。[`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 参数给每一块一个自己的部分结果，
+单线程时它仍然可以是[向量循环](/zh/docs/guide/performance/vector-loops#reductions)。[`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 参数给每一块一个自己的部分结果，
 从 `T` 的单位元开始，遍历结束时把各个部分结果合并进 `T`。和、最小值、最大值都一样，而且方法可以用 `Parallel = true`。
 
 消息给出哪种建议，取决于系统代码是否在 `OnCreate` 之外重置这个单例：整体赋值、给字段赋常量、`AddSingleton`、`RemoveSingleton`，
@@ -2780,7 +2782,7 @@ public ref struct CountDamage
 - **会重置：** 单例存的是一遍的结果。归约在每一遍结束时替换它，所以重置变得多余，应该去掉。
 - **从不重置：** 单例是跨更新增长的总数（分数、到目前为止的死亡数）。声明 `[Accumulate]` 后，它保留原来的值，每一遍的结果合并进去。
 
-参数的每一次使用都在累加某个字段时才报告：`+=`、`-=`、`++`、`--`、`*=`、bool 的 `|=` 和 `&=`、对这个字段取 `Math.Max` 或
+参数的每一次使用都在累加某个字段时才报告：`+=`、`-=`、`++`、`--`、`*=`、bool 的 `|=` 和 `&=`、它们展开的写法（`s.F = s.F + x`）、对这个字段取 `Math.Max` 或
 `Math.Min`，或者 `if (x > s.F) s.F = x;`。每个字段只能用一种方式累加，消息会给出声明它们的特性。
 
 本来就会做结构变更的方法无论如何都单线程运行，不报告。
