@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -512,6 +515,47 @@ public static partial class Folds
     [ForEach(SimdMode = SimdMode.Require)] public static void Total(in IntCell c, ref int t) => t += c.V;
     [ForEach(SimdMode = SimdMode.Require)] public static void Both(in IntCell c, ref int a, ref int b) { a += c.V; b += 1; }
     [ForEach] public static void Prefix(ref IntCell c, ref int t) { t += c.V; c.V = t; }
+
+    [Flags] public enum Traits : byte { None = 0, Fast = 1, Armored = 2, Flying = 4 }
+    public record struct TraitCell(Traits V) : IComponent;
+
+    [ForEach(SimdMode = SimdMode.Require)] public static void AnyTrait(in TraitCell c, ref Traits t) => t |= c.V;
+    [ForEach(SimdMode = SimdMode.Require)] public static void EveryTrait(in TraitCell c, ref Traits t) => t &= c.V;
+
+    /// <summary>A component the row may lack: its rows reduce, the others do not.</summary>
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Extra(in IntCell c, ReadOnlyMaybe<UIntCell> u, ref Bits<uint> t)
+    {
+        t.Rows++;
+        if (!u.HasValue) return;
+        t.Or |= u.Value.V;
+        t.And &= u.Value.V;
+        t.Xor ^= u.Value.V;
+    }
+
+    [View] public ref struct Cells { public ref readonly IntCell Cell; }
+    [ForEach] public static void TotalOfView(Cells v, ref int t) => t += v.Cell.V;
+
+    /// <summary>What the loops over a row's buffer leave in their variables.</summary>
+    public record struct Seen(int Product, int And, int Or, int Xor, bool Any, bool All, bool Odd) : IComponent;
+
+    [ForEach]
+    public static void Elements(in DynamicBuffer<int> b, ref Seen seen)
+    {
+        int product = 3, and = -1, or = 256, xor = 5;
+        bool any = false, all = true, odd = true;
+        foreach (int x in b.AsReadOnlySpan())
+        {
+            product *= x;
+            and &= x;
+            or |= x;
+            if (x > 50) xor ^= x;
+            if (x == 77) any = true;
+            all &= x != 78;
+            odd ^= x > 40;
+        }
+        seen = new Seen(product, and, or, xor, any, all, odd);
+    }
 }
 
 public class ReduceOpTests
@@ -768,5 +812,120 @@ public class ReduceOpTests
         Folds.Both(world, ref both, ref both);
         foreach (var (cell, _) in values) Folds.Both(in cell, ref expected, ref expected);
         Assert.That(both, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void TheBitsOfAnEnumAreTheMethods()
+    {
+        Same(r => new Folds.TraitCell((Folds.Traits)(1 << r.Next(3))), Folds.Traits.None, (World w, ref Folds.Traits t) => Folds.AnyTrait(w, ref t), Folds.AnyTrait);
+        Same(r => new Folds.TraitCell((Folds.Traits)(r.Next(8) | 2)), (Folds.Traits)7, (World w, ref Folds.Traits t) => Folds.EveryTrait(w, ref t), Folds.EveryTrait);
+    }
+
+    [Test]
+    public void AComponentTheRowMayLackReducesWhereItIsThere([Values(1, 20, 200)] int rows)
+    {
+        using var world = new World();
+        var random = new Random(rows);
+        var (total, expected) = (new Folds.Bits<uint>(0, 0, 255, 1, 2, 3), new Folds.Bits<uint>(0, 0, 255, 1, 2, 3));
+        for (int i = 0; i < rows; i++)
+        {
+            uint value = (uint)random.Next(1000);
+            var entity = world.CreateEntity(new Folds.IntCell(i), new Folds.UIntCell(value));
+            expected.Rows++;
+            if (i % 3 == 1) { entity.Remove<Folds.UIntCell>(); continue; }
+            expected.Or |= value;
+            expected.And &= value;
+            expected.Xor ^= value;
+        }
+        Folds.Extra(world, ref total);
+        Assert.That(total, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ALambdasReductionsAreTheRows([Values(0, 1, 20, 200)] int rows)
+    {
+        var (world, values) = Filled(rows, rows, r => new Folds.IntCell(r.Next(1, 90) | 1));
+        using var _ = world;
+        world.GetOrAddSingleton<Folds.Held>() = new Folds.Held(3, 256, false);
+        world.ForEach(static (in Folds.IntCell c, ref Folds.Held h) => { h.Product *= c.V; h.Or |= c.V; if (c.V == 77) h.Any = true; });
+        world.ForEach(static (in Folds.IntCell c, ref Reduce<Folds.Masks> m) => { m.Value.Xor ^= c.V; m.Value.And &= c.V; m.Value.Any |= c.V == 77; m.Value.Odd ^= c.V > 50; });
+        var (held, masks) = (new Folds.Held(3, 256, false), Folds.Masks.Identity);
+        foreach (var (cell, _) in values)
+        {
+            held = new Folds.Held(held.Product * cell.V, held.Or | cell.V, held.Any || cell.V == 77);
+            masks = masks with { Xor = masks.Xor ^ cell.V, And = masks.And & cell.V, Any = masks.Any || cell.V == 77, Odd = masks.Odd ^ cell.V > 50 };
+        }
+        Assert.That(world.GetSingleton<Folds.Held>(), Is.EqualTo(held));
+        Assert.That(world.GetSingleton<Folds.Masks>(), Is.EqualTo(masks));
+    }
+
+    [Test]
+    public void AnElementLoopsVariablesAreTheLoops()
+    {
+        using var world = new World();
+        var random = new Random(9);
+        var expected = new Dictionary<Entity, Folds.Seen>();
+        foreach (int length in new[] { 0, 1, 15, 16, 17, 64, 100, 333 })
+            foreach (int top in new[] { 60, 78, 79 })
+            {
+                var entity = world.CreateEntity(new DynamicBuffer<int>(), new Folds.Seen());
+                var seen = new Folds.Seen(3, -1, 256, 5, false, true, true);
+                for (int i = 0; i < length; i++)
+                {
+                    int x = random.Next(1, top) | (i % 7 == 0 ? 1 : 0);
+                    entity.Get<DynamicBuffer<int>>().Add(x);
+                    seen = new Folds.Seen(seen.Product * x, seen.And & x, seen.Or | x, x > 50 ? seen.Xor ^ x : seen.Xor, seen.Any || x == 77, seen.All && x != 78, seen.Odd ^ x > 40);
+                }
+                expected[entity] = seen;
+            }
+        Folds.Elements(world);
+        foreach (var (entity, seen) in expected) Assert.That(entity.Get<Folds.Seen>(), Is.EqualTo(seen));
+    }
+
+    [Test]
+    public void AVariableInARowAViewReadsIsReadAsEachRowLeavesIt([Values(1, 16, 65)] int rows)
+    {
+        using var world = new World();
+        var values = new int[rows];
+        var entities = new Entity[rows];
+        for (int i = 0; i < rows; i++) entities[i] = world.CreateEntity(new Folds.IntCell(values[i] = i + 1));
+        ref int inRow = ref entities[rows / 2].Get<Folds.IntCell>().V;
+        Folds.TotalOfView(world, ref inRow);
+        for (int i = 0; i < rows; i++) values[rows / 2] += values[i];
+        Assert.That(inRow, Is.EqualTo(values[rows / 2]));
+    }
+
+    // Each form is a vector loop: without this a pass that went back to its rows would still give the right results.
+    [TestCase("[ForEach] static void M(in A a, ref int t) => t *= a.V;", "ProductFold")]
+    [TestCase("[ForEach] static void M(in A a, ref bool t) { if (a.V == 3) t = true; }", "AnyAcross")]
+    [TestCase("[ForEach] static void M(ref DynamicBuffer<int> b) { bool all = true; foreach (int x in b.AsSpan()) all &= x != 3; if (all) b.Clear(); }", "AllAcross")]
+    [TestCase("[ForEach] static void M(ref DynamicBuffer<int> b) { int n = 0; foreach (int x in b.AsSpan()) n ^= x; b.Add(n); }", "XorFold")]
+    [TestCase("static void M(World w) => w.ForEach(static (in A a, ref H h) => h.N |= a.V);", "OrFold")]
+    [TestCase("static void M(World w) => w.ForEach(static (in A a, ref Reduce<R> r) => { r.Value.Any |= a.V == 3; r.Value.N *= a.V; });", "AnyAcross")]
+    public void TheFormFoldsLanes(string method, string fold)
+    {
+        const string types = "using EasyEcs; public struct A : IComponent { public int V; } public struct H : ISingletonComponent { public int N; } "
+            + "public partial struct R : ISingletonComponent { [Any] public bool Any; [Product] public int N; } ";
+        string code = Code(types + $"public static partial class S {{ {method} }}");
+        Assert.That(code, Does.Contain(fold), code);
+    }
+
+    [TestCase("if (a.V < 0) { e.Destroy(); t++; }", false)]
+    [TestCase("if (a.V < 0) { e.Destroy(); n++; }", true)] // no component holds a long
+    public void ALoopThatMarksRowsTakesNoVariableThatMayLieInThem(string body, bool vector)
+    {
+        string source = "using EasyEcs; public struct A : IComponent { public int V; } public static partial class S { [ForEach] static void M(Entity e, in A a, "
+            + (vector ? "ref long n" : "ref int t") + $") {{ {body} }} }}";
+        var reasons = GeneratorTests.Analyze([source]).Result.Where(d => d.Id is "EECS055" or "EECS056").Select(d => d.GetMessage()).ToArray();
+        if (vector) Assert.That(reasons, Is.Empty);
+        else Assert.That(string.Concat(reasons), Does.Contain("it takes by ref a variable of a type its components hold"));
+    }
+
+    private static string Code(string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, GeneratorTests.Parse, path: "/src/Reductions.cs");
+        GeneratorTests.Driver().RunGeneratorsAndUpdateCompilation(GeneratorTests.Compile(GeneratorTests.Components).AddSyntaxTrees(tree), out var output, out _);
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        return string.Concat(output.SyntaxTrees.Where(t => t.FilePath.EndsWith(".g.cs")).Select(t => t.ToString())); // a lambda's file too
     }
 }
