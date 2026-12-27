@@ -313,10 +313,22 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             // the jobs call it as they call the method, inlined as the method would be (its loops' vector forms are
             // calls of their own, made only for a span of a whole vector). Warnings and nullable annotations are the
             // method's, reported there.
+            string prefix = $"{method.Name}_{index}", copy = prefix;
+            const string impls = "global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.";
+            if (elements.Vectors.Length > 0)
+            {
+                // Spans with nothing for the vector form run the method itself, the others the copy, a call of its own.
+                copy = $"{prefix}__Vectors";
+                string arguments = string.Concat(method.Parameters.Select(p => $", {Passed(p)}"));
+                sb.Append($"    [{impls}{(method.OutOfLine ? "NoInlining" : "AggressiveInlining")})]\n");
+                sb.Append($"    internal static {method.Returns} {prefix}({owner.AccessorParameter} {self}{parameters})\n    {{\n");
+                sb.Append($"        if ({elements.Vectors.Replace(AccessorPrefix, prefix)}) {copy}({self}{arguments});\n        else {prefix}__Method({self}{arguments});\n    }}\n\n");
+                sb.Append($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.StaticMethod, Name = \"{method.Name}\")]\n");
+                sb.Append($"    private static extern {method.Returns} {prefix}__Method({owner.AccessorParameter} {self}{parameters});\n\n");
+            }
             sb.Append("#pragma warning disable\n#nullable restore\n");
-            if (method.OutOfLine) sb.Append("    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
-            sb.Append($"    internal static {method.Returns} {method.Name}_{index}({owner.AccessorParameter} {self}{parameters})\n");
-            string prefix = $"{method.Name}_{index}";
+            if (method.OutOfLine || copy != prefix) sb.Append($"    [{impls}NoInlining)]\n");
+            sb.Append($"    internal static {method.Returns} {copy}({owner.AccessorParameter} {self}{parameters})\n");
             var (body, statics) = Named(elements.Body, prefix);
             sb.Append(body).Append("\n#nullable disable\n#pragma warning restore\n\n").Append(statics);
             sb.Append(elements.Accessors.Replace(AccessorPrefix, prefix)); // the private helpers and fields it reaches
@@ -336,6 +348,10 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         sb.Append($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.StaticMethod, Name = \"{method.Name}\"){impl}]\n");
         sb.Append($"    internal static extern {method.Returns} {method.Name}_{index}{method.TypeParameters}({owner.AccessorParameter} {self}{parameters}){method.Constraints};\n\n");
     }
+
+    /// <summary>A parameter of a method given on to the same parameter of another one.</summary>
+    private static string Passed(ParamModel p) =>
+        (p.Declared.StartsWith("ref readonly ") ? "in " : p.Declared.StartsWith("ref ") ? "ref " : p.Declared.StartsWith("in ") ? "in " : "") + Escape(p.Name);
 
     /// <summary>
     /// The names an entry point of method <paramref name="m"/> gives its parameters, free of the method's own context
@@ -1249,7 +1265,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             {
                 sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
                 sb.Append($"        private nint __Rows({(rowsTakeEntities ? "global::EasyEcs.EntitySpan entities, " : "")}{(word ? "ulong pass, " : "")}{List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint i, nint end, nint rows)\n");
-                sb.Append($"        {{\n{(method.Simd.Bails ? $"            if (end < 0) end = {Kernel.Cold}.End(ref r1, i, -end, rows);\n" : "")}{refs}{SteppedRows((word ? "if (((pass >> (int)i) & 1) != 0) " : "") + call, components.Length, "            ", "end")}            return end;\n        }}\n");
+                sb.Append($"        {{\n{(method.Simd.Bails ? $"            if (end < 0) end = {Kernel.Cold}.End(ref r1, i, -end, rows);\n" : "")}{refs}{(word && method.Simd.Bails ? PassingRows(call, "            ") : SteppedRows((word ? "if (((pass >> (int)i) & 1) != 0) " : "") + call, components.Length, "            ", "end"))}            return end;\n        }}\n");
             }
         }
         // Its ref parameters (Span<T> for a batch, Mut<T>): carried over when the method moves the entity it visits,
@@ -1402,6 +1418,16 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         }
         return text + $"{indent}for (; i < {end}; i++){note}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
     }
+
+    /// <summary>
+    /// The rows from <c>i</c> to <c>end</c> of a word of 64 that pass, from one bit of <c>pass</c> to the next, as the per-row runner
+    /// walks them. A test of each row's bit instead is a jump the processor cannot foresee: with one row in ten missing at
+    /// random, the rows a cold branch sends here took 1.14 times the per-row runner's time. The rows of a lookup are one
+    /// vector's each time, always as many, and keep that test: 1.03 to 1.05 times with this walk, whose end is the unforeseen jump there.
+    /// </summary>
+    private static string PassingRows(string call, string indent) =>
+        $"{indent}for (ulong left = (pass & ulong.MaxValue >> -(int)end) >> (int)i << (int)i; left != 0; left &= left - 1) // end is 1 to 64, shifts are mod 64\n"
+        + $"{indent}{{\n{indent}    i = global::System.Numerics.BitOperations.TrailingZeroCount(left);\n{indent}    {call}\n{indent}}}\n";
 
     /// <summary>
     /// The whole run's rows below the Vector512 loop of a vector type's <c>!=</c> (Kernel.Code.RowTest, shape 33): the

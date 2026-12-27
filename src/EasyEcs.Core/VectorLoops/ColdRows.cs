@@ -18,7 +18,7 @@ namespace EasyEcs;
 /// keep no count.
 /// <para>
 /// One is static per job (and per loop over elements), so what rows did is kept from pass to pass: of 1,024 vectors, the rows the
-/// method has still to run when a run ends are the next pass's first, before its loop makes a vector, and rows that bailed
+/// method has still to run when a run ends are the next pass's first (where they are the whole run, before its loop makes a vector), and rows that bailed
 /// <see cref="Settled"/> times in a row run the method for <see cref="Passes"/> passes. (One vector of 512 bits a pass
 /// had the scalar pass after it take 8 to 10 % longer: D189.) It is kept by where the rows lie, not one for
 /// the job: a table whose rows all take the branch says nothing of the next table's, or of another world's.
@@ -32,8 +32,12 @@ namespace EasyEcs;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public struct ColdRows
 {
-    /// <summary>The vectors a loop over elements must hold for its cold branches' vector form: fewer cost less as written.</summary>
-    public const int Least = 4;
+    /// <summary>
+    /// The vectors a loop over elements must hold for its cold branches' vector form: fewer cost less as written. With 4, a table
+    /// with holes (runs of about ten rows) had the few runs past it pay a mispredicted branch and a call each: 1.04 times the
+    /// loop alone where one row in ten takes the branch (D189).
+    /// </summary>
+    public const int Least = 8;
 
     /// <summary>The passes over rows that all take the branch between two that try a vector.</summary>
     internal const int Passes = 64;
@@ -59,21 +63,36 @@ public struct ColdRows
         private Entry _entry;
     }
 
-    private Entries _entries;
-
-    /// <summary>Whether the method runs the first rows of the run starting at <paramref name="first"/>, as <see cref="End{T}"/> says how many.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Rests<T>(ref T first)
+    /// <summary>Which entries hold rows still to run by the method, a bit each: alone in a cache line's length, as every word of a table with holes reads it.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    private struct Holding
     {
+        [FieldOffset(32)] internal int Bits;
+    }
+
+    private Entries _entries;
+    private Holding _holding;
+
+    /// <summary>
+    /// Whether the method runs all <paramref name="rows"/> of the run starting at <paramref name="first"/>, which it then does without
+    /// asking <see cref="End{T}"/>. One compare where no rows rest: a word of 64 rows is four vectors, and finding its entry
+    /// took 5 to 11 % of their time.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Rests<T>(ref T first, nint rows)
+    {
+        if (_holding.Bits == 0) return false;
         nuint region = Region(ref first);
         ref var entry = ref Of(region);
-        return entry.Left > 0 && entry.Region == region;
+        nint left = entry.Left;
+        if (left < rows || entry.Region != region) return false;
+        Ran(region, ref entry, left - rows, -1);
+        return true;
     }
 
     /// <summary>
     /// The end of the rows the method runs from row <paramref name="i"/>, whose vector of <paramref name="count"/> rows
-    /// has a lane in a cold branch (or from the first, where the run <see cref="Rests{T}"/>), of a run of
-    /// <paramref name="rows"/> starting at <paramref name="first"/>. Inlined into the method that runs the rows, itself a
+    /// has a lane in a cold branch of a run of <paramref name="rows"/> starting at <paramref name="first"/>. Inlined into the method that runs the rows, itself a
     /// call out of the vector loop.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -91,13 +110,23 @@ public struct ColdRows
             // 4, 16, 64, 256, 1,024 vectors, of which only the last go on in the next run: where one row in a hundred takes the
             // branch three or four bails in a row are chance, and in words of 64 rows their skips would cost untried words
             if (step < Most) left = Math.Min(step < 3 ? count : count << 2 * (step - 2), rows - i);
-            else left = step < Settled ? Math.Min(count << 2 * (Most - 2), Passes * rows) : Passes * rows;
+            else if (step < Settled) left = Math.Min(count << 2 * (Most - 2), Passes * rows);
+            else left = rows - i + (Passes - 1) * rows; // to the end of a pass: a remainder would have the next one try a vector
         }
 
         nint end = Math.Min(i + left, rows);
-        entry.Left = left - (end - i);
-        entry.End = end == rows ? -1 : end;
+        Ran(region, ref entry, left - (end - i), end == rows ? -1 : end);
         return end;
+    }
+
+    /// <summary>The method runs rows up to <paramref name="end"/>, <paramref name="left"/> more to go. The entry's bit is written only as it changes; one lost to another thread's is put right by the entry's next rows.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Ran(nuint region, ref Entry entry, nint left, nint end)
+    {
+        entry.Left = left;
+        entry.End = end;
+        int bit = 1 << Index(region);
+        if ((_holding.Bits & bit) != 0 != left > 0) _holding.Bits ^= bit;
     }
 
     /// <summary>
@@ -114,5 +143,7 @@ public struct ColdRows
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref Entry Of(nuint region) => // in range: 4 bits
-        ref Unsafe.Add(ref Unsafe.As<Entries, Entry>(ref _entries), (nint)((region ^ region >> 4 ^ region >> 8) & 15));
+        ref Unsafe.Add(ref Unsafe.As<Entries, Entry>(ref _entries), Index(region));
+
+    private static int Index(nuint region) => (int)((region ^ region >> 4 ^ region >> 8) & 15);
 }

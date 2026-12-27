@@ -329,7 +329,7 @@ public sealed partial class SystemGenerator
                 // A static lambda's delegate is one object for the process (the compiler caches it): the field holds that one.
                 type.Append($"    private delegate {call.Returns} {method.Name}{k}Body({string.Join(", ", method.Parameters.Select(p => $"{p.Declared} {Escape(p.Name)}"))});\n\n");
                 type.Append($"    private static {method.Name}{k}Body {method.Name}{k}Delegate;\n\n");
-                string arguments = string.Join(", ", method.Parameters.Select(p => (p.Declared.StartsWith("ref readonly ") ? "in " : p.Declared.StartsWith("ref ") ? "ref " : p.Declared.StartsWith("in ") ? "in " : "") + Escape(p.Name)));
+                string arguments = string.Join(", ", method.Parameters.Select(Passed));
                 type.Append($"    internal static void {method.Name}_{k}(object __owner{parameters}) => {method.Name}{k}Delegate({arguments});\n\n");
             }
 
