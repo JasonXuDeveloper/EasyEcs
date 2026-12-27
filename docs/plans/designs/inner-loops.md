@@ -431,7 +431,7 @@ unchanged.
 **WP2: element loops in `[ForEach]` methods (per-row with buffers, batch-method loops, lambda passes), through the body copy.**
 Shipped (feat-inner-loops): per-row methods, `for` and `foreach` over Span / ReadOnlySpan / DynamicBuffer
 (Kernel.Loops.cs, SystemGenerator.Elements.cs), bounds and alias guards, `#line`, the schedule's loop lines, EECS055
-at loops left scalar (a second descriptor of the id); sums, Mins and Maxes into variables of the method (SumOf,
+at loops left scalar (a second descriptor of the id); reductions into variables of the method (ReduceOp,
 Kernel.Summed), the index as a value (WideIndex), batch methods' loops over their rows, lambda passes
 (WithElementLoops), calls inlined in a loop, private static helpers and fields through accessors of the copy
 (BodyCopy.Accessors), VoxelServer's height map as a plain loop; ElementLoopTests, ElementLoopBenchmark (+ SumInts,
@@ -571,8 +571,7 @@ WP5b design (decided 2026-11-01, from what Flow.cs needs):
   cells, TickBenchmark against the hand-written step. (1) and (2) shipped on feat-inner-loops (Kernel.Blank.cs:
   record structs' positional members are auto-properties, read as their backing field's 0; a void body ends in an
   implicit return).
-- (3) in detail: a field of the result is a variable of the row's element loop (SumOf: `+`, Min, Max; `|` and `&`
-  added, exact for integers), loaded from the tile's partial result before each row's vector loop and stored back
+- (3) in detail: a field of the result is a variable of the row's element loop (an operation of `ReduceOp`), loaded from the tile's partial result before each row's vector loop and stored back
   after it, so the scalar cells left and the next row continue it. The proof follows each field from a start value
   of its own (unknown) that `x + 0`, `x | 0`, `x & ~0`, Min with the type's MaxValue and Max with its MinValue keep:
   a row is skipped only when every field ends at its start too. Shipped (Reduce<T>'s constraint relaxed, EECS002
