@@ -35,9 +35,10 @@ internal sealed partial class Kernel
     /// span), its element type (fully qualified), whether the loop writes it, and the constant the loop adds to its
     /// index to read it (<c>s[i - 1]</c>: -1; a span read at several offsets is a stream per offset).</param>
     /// <param name="Values">Per value: its type (fully qualified), its name at the call site, and whether the loop sums
-    /// into it (passed by ref; its lanes fold into it).</param>
+    /// into it (passed by ref; its lanes fold into it); type null: only the loop as written reads it (a cold branch), so
+    /// the vector form does not take it.</param>
     /// <param name="ForEach">The loop is a foreach (else a for over an index).</param>
-    internal sealed record ElementLoop(Code Code, (string Span, string Element, bool Written, int Offset)[] Streams, (string Type, string Name, bool Sum)[] Values, bool ForEach)
+    internal sealed record ElementLoop(Code Code, (string Span, string Element, bool Written, int Offset)[] Streams, (string? Type, string Name, bool Sum)[] Values, bool ForEach)
     {
         /// <summary>A for loop's end as written (it is read again at the call site), else null.</summary>
         public string? Bound { get; init; }
@@ -142,7 +143,11 @@ internal sealed partial class Kernel
             && named.ContainingNamespace?.ToDisplayString() is "System.Numerics" or "System.Runtime.Intrinsics"
             || Symbols.SpanElement(named) is { } element && IsVectorType(element));
 
-    /// <summary>One loop's vector form, or null with the reason.</summary>
+    /// <summary>
+    /// One loop's vector form, or null with the reason. What no lane holds (the index inside another index, a span read
+    /// elsewhere, a variable written other than as a sum) may still be used in a cold branch, whose elements run as
+    /// written: the first such use is kept (<c>coldOnly</c>), and it is the reason when the body has no vector form.
+    /// </summary>
     private static ElementLoop? ElementLoopOf(IMethodSymbol method, SemanticModel model, StatementSyntax loop,
         System.Threading.CancellationToken ct, out ScalarReason? reason)
     {
@@ -171,6 +176,7 @@ internal sealed partial class Kernel
         // The elements: what each stream symbol stands for in the body, and the names they take as parameters.
         var streams = new List<(ISymbol Symbol, ITypeSymbol Element, bool Writable, string Span, int Offset)>();
         ILocalSymbol? index = null;
+        ScalarReason? coldOnly = null;
         bool indexValue = false; // the index read as a value (s[i] = i): a parameter of the body whose lanes are the indexes
         SyntaxNode desugared;
         string? boundText = null;
@@ -233,8 +239,9 @@ internal sealed partial class Kernel
                         reason = Why($"it reads a tile's cells at its index '{variable.Name}' ('{cells}'), each a checked offset, not a span: write the step as a cell method (Cell<TCell, TTile>), whose rows get vector loops, or load whole vectors in the loop (c.Load256(x + dx, dy, dz))");
                         return null;
                     }
-                    reason = Why($"it reads its index '{variable.Name}' as a value ('{use}'), not only as the index of a span (s[{variable.Name}])");
-                    return null;
+                    coldOnly ??= Why($"it reads its index '{variable.Name}' as a value ('{use}'), not only as the index of a span (s[{variable.Name}])");
+                    indexValue = true;
+                    continue;
                 }
                 if (!streams.Any(s => SymbolEqualityComparer.Default.Equals(s.Symbol, span) && s.Offset == offset))
                     streams.Add((span, element, Symbols.Named(((INamedTypeSymbol)TypeOf(span)).ConstructedFrom, "System.Span<T>"), span.Name, offset));
@@ -242,7 +249,7 @@ internal sealed partial class Kernel
             }
             if (streams.Count == 0)
             {
-                reason = Why($"it reads no span at its index '{variable.Name}'");
+                reason = coldOnly ?? Why($"it reads no span at its index '{variable.Name}'");
                 return null;
             }
             // A span is read only at the index: anything else of it (s.Length, s[0]) is no lane.
@@ -250,7 +257,7 @@ internal sealed partial class Kernel
                 if (model.GetSymbolInfo(name, ct).Symbol is { } symbol && streams.Any(s => SymbolEqualityComparer.Default.Equals(s.Symbol, symbol))
                     && !(name.Parent is ElementAccessExpressionSyntax access && access.Expression == name && replace.ContainsKey(access)))
                 {
-                    reason = Why($"it reads span '{name}' other than at its index ('{name.Parent}')");
+                    reason = coldOnly ?? Why($"it reads span '{name}' other than at its index ('{name.Parent}')");
                     return null;
                 }
             foreach (var s in streams)
@@ -272,6 +279,7 @@ internal sealed partial class Kernel
         // The values: variables of the method the body reads, declared outside the loop; and those it sums into.
         var values = new List<ISymbol>();
         var sums = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
+        var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default); // other than as a sum
         var loopOperation = model.GetOperation(loop, ct);
         foreach (var read in flow.ReadInside.Concat(flow.WrittenInside))
         {
@@ -281,18 +289,16 @@ internal sealed partial class Kernel
             if (read is ILocalSymbol { IsConst: true }) continue;
             if (flow.WrittenInside.Contains(read, SymbolEqualityComparer.Default))
             {
-                if (loopOperation == null || read is IParameterSymbol { RefKind: RefKind.In or RefKind.RefReadOnlyParameter } || SumOf(read, loopOperation) is not { } op)
+                if (loopOperation != null && read is not IParameterSymbol { RefKind: RefKind.In or RefKind.RefReadOnlyParameter } && SumOf(read, loopOperation) is { } op)
+                    sums[read] = op;
+                else
                 {
-                    reason = Why($"it writes '{read.Name}', a variable of the method, other than as a sum, a Min or a Max ('{read.Name} += e', '{read.Name} = Math.Min({read.Name}, e)'): a vector loop writes the elements and such variables only");
-                    return null;
+                    written.Add(read);
+                    coldOnly ??= Why($"it writes '{read.Name}', a variable of the method, other than as a sum, a Min or a Max ('{read.Name} += e', '{read.Name} = Math.Min({read.Name}, e)'): a vector loop writes the elements and such variables only");
                 }
-                sums[read] = op;
             }
             if (TypeOf(read).IsRefLikeType)
-            {
-                reason = Why($"it reads '{read.Name}', a {TypeOf(read).ToDisplayString()}, other than at the loop's index");
-                return null;
-            }
+                coldOnly ??= Why($"it reads '{read.Name}', a {TypeOf(read).ToDisplayString()}, other than at the loop's index");
             if (!values.Contains(read, SymbolEqualityComparer.Default)) values.Add(read);
         }
 
@@ -316,12 +322,12 @@ internal sealed partial class Kernel
             || speculative.GetDeclaredSymbol(function, ct) is not IMethodSymbol elements
             || speculative.GetOperation(function, ct) is not ILocalFunctionOperation { Body: { } operation })
         {
-            reason = Why("its body could not be bound as a loop over its elements");
+            reason = coldOnly ?? Why("its body could not be bound as a loop over its elements");
             return null;
         }
         if (operation.Descendants().Any(o => o.Kind == OperationKind.Invalid))
         {
-            reason = Why("its body could not be bound as a loop over its elements");
+            reason = coldOnly ?? Why("its body could not be bound as a loop over its elements");
             return null;
         }
         // The user's own calls inlined (Kernel.Inlining.cs), as in a [ForEach] method's body, bound again in the loop's place.
@@ -349,9 +355,14 @@ internal sealed partial class Kernel
             Sums = values.Select((v, i) => (v, i)).Where(x => sums.ContainsKey(x.v))
                 .ToDictionary(x => elements.Parameters[streams.Count + x.i], x => sums[x.v], (IEqualityComparer<IParameterSymbol>)SymbolEqualityComparer.Default),
             Index = indexValue ? elements.Parameters[streams.Count + values.Count] : null,
+            Apart = new HashSet<IParameterSymbol>(elements.Parameters.Skip(streams.Count).Take(values.Count).Where(p => p.Type.IsRefLikeType), SymbolEqualityComparer.Default),
         };
         var code = Vectorize(lane, operation, static (i, _) => $"x{i}", ct, out reason);
-        if (code == null) return null;
+        if (code == null || coldOnly != null && code.Cold == null)
+        {
+            reason = coldOnly ?? reason;
+            return null;
+        }
         if (code.Wide != null || code.Statics.Length > 0 || code.Gathers || code.VectorTail || code.StructuralChanges.Length > 0)
         {
             reason = Why("it needs a form of the vector loop element loops do not take yet (a wide element, gathers, records)");
@@ -368,9 +379,19 @@ internal sealed partial class Kernel
                 return null;
             }
 
+        // What only the cold branches use is no argument of the vector form: the setup declares it and nothing reads it.
+        var taken = new HashSet<ISymbol>(values, SymbolEqualityComparer.Default);
+        for (int v = 0; v < values.Count; v++)
+        {
+            var declared = new System.Text.RegularExpressions.Regex($@"(?m)^var (__p{streams.Count + v}) = x{streams.Count + v};\n").Match(code.Setup);
+            if (!TypeOf(values[v]).IsRefLikeType && !(written.Contains(values[v]) && declared.Success
+                && System.Text.RegularExpressions.Regex.Matches(code.Setup + code.Body, $@"\b{declared.Groups[1].Value}\b").Count == 1)) continue;
+            taken.Remove(values[v]);
+            if (declared.Success) code = code with { Setup = code.Setup.Remove(declared.Index, declared.Length) };
+        }
         return new ElementLoop(code,
             streams.Select(s => (s.Span, s.Element.ToDisplayString(Symbols.Fqn), code.Written.Contains(streams.IndexOf(s) + 1), s.Offset)).ToArray(),
-            values.Select(v => (TypeOf(v).ToDisplayString(Symbols.Fqn), global::EasyEcs.Generator.Code.Escape(v.Name), sums.ContainsKey(v))).ToArray(),
+            values.Select(v => (taken.Contains(v) ? TypeOf(v).ToDisplayString(Symbols.Fqn) : null, global::EasyEcs.Generator.Code.Escape(v.Name), sums.ContainsKey(v))).ToArray(),
             loop is ForEachStatementSyntax) { Bound = boundText };
     }
 

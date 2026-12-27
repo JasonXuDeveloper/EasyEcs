@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -96,7 +97,7 @@ public sealed partial class SystemGenerator
             if (!numbers.TryGetValue(original, out var found)) return null;
             var (k, loop) = found;
             var call = new StringBuilder();
-            string values = string.Concat(loop.Values.Select(v => (v.Sum ? ", ref " : ", ") + v.Name));
+            string values = string.Concat(loop.Values.Where(v => v.Type != null).Select(v => (v.Sum ? ", ref " : ", ") + v.Name));
             if (rewritten is ForEachStatementSyntax each)
             {
                 // The collection as written, in parentheses only where a member access after it would bind tighter than it
@@ -105,6 +106,17 @@ public sealed partial class SystemGenerator
                         or InvocationExpressionSyntax or ElementAccessExpressionSyntax or ThisExpressionSyntax or ParenthesizedExpressionSyntax))
                     items = $"({items})";
                 call.Append($"{{\n{hidden}var __span{k} = {items}{loop.Streams[0].Span};\n");
+                if (loop.Code.Bails)
+                {
+                    string first = $"{Marshal}.GetReference(__span{k})";
+                    call.Append($"int __at{k} = 0;\nwhile (__at{k} < __span{k}.Length)\n{{\n");
+                    call.Append($"if ({Whole(loop, $"__span{k}.Length - __at{k}")} && !{ColdName(k)}.Rests(ref {first})) __at{k} = (int)__Elements{k}(ref {Marshal}.GetReference(__span{k}), __at{k}, __span{k}.Length, 0{values});\n");
+                    call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {first}, __at{k}, __span{k}.Length);\n");
+                    call.Append(Line(original));
+                    call.Append(each.WithExpression(SyntaxFactory.ParseExpression($"__span{k}.Slice(__at{k}, __stop{k} - __at{k})")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
+                    call.Append($"\n{hidden}__at{k} = __stop{k};\n}} }}");
+                    return call.ToString();
+                }
                 call.Append($"int __at{k} = {Whole(loop, $"__span{k}.Length")} ? (int)__Elements{k}(ref {Marshal}.GetReference(__span{k}), 0, __span{k}.Length, 0{values}) : 0;\n");
                 call.Append(Line(original));
                 call.Append(each.WithExpression(SyntaxFactory.ParseExpression($"__span{k}.Slice(__at{k})")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
@@ -114,7 +126,9 @@ public sealed partial class SystemGenerator
 
             var loopFor = (ForStatementSyntax)rewritten;
             var variable = loopFor.Declaration!.Variables[0];
-            string index = variable.Identifier.ValueText, end = $"({((BinaryExpressionSyntax)loopFor.Condition!).Right.WithoutTrivia()})";
+            // With cold branches the loop as written runs elements between two calls of the vector form, over an index of
+            // its own: the JIT proves its span reads in range (loop cloning) only for a loop that declares its index.
+            string index = loop.Code.Bails ? $"__at{k}" : variable.Identifier.ValueText, end = $"({((BinaryExpressionSyntax)loopFor.Condition!).Right.WithoutTrivia()})";
             // Every stream's elements index + k .. end + k lie in its span (each comparison free of overflow: index >= 0,
             // end <= a length, |k| <= 64), so the vector form reads none past either end.
             var guard = new List<string> { $"{index} >= 0", Whole(loop, $"{end} - {index}") };
@@ -132,11 +146,28 @@ public sealed partial class SystemGenerator
                     guard.Add($"__Apart<{loop.Streams[a].Element}, {loop.Streams[b].Element}>({loop.Streams[a].Span}, {loop.Streams[b].Span})");
                     apart = true;
                 }
-            call.Append($"{{\n{hidden}{loopFor.Declaration.WithoutTrivia()};\n");
+            call.Append($"{{\n{hidden}{loopFor.Declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(variable.WithIdentifier(SyntaxFactory.Identifier(index).WithTriviaFrom(variable.Identifier)))).WithoutTrivia()};\n");
             // Each stream from its element at index + k, so the vector form walks 0 .. end - index of all of them (a ref
             // before a span's first element would point outside its object), and adds the index to its own lanes.
             string refs = string.Concat(loop.Streams.Select(s => $"ref {Unsafe}.Add(ref {Marshal}.GetReference({s.Span}), {index}{Kernel.Shift(s.Offset)}), "));
-            call.Append($"if ({string.Join(" && ", guard.Distinct())}) {index} += (int)__Elements{k}({refs}0, {end} - {index}, {index}{values});\n");
+            string start = $"{Marshal}.GetReference({loop.Streams[0].Span})";
+            if (loop.Code.Bails) guard.Add($"!{ColdName(k)}.Rests(ref {start})");
+            string vectors = $"if ({string.Join(" && ", guard.Distinct())}) {index} += (int)__Elements{k}({refs}0, {end} - {index}, {index}{values});\n";
+            if (loop.Code.Bails)
+            {
+                // A vector the loop as written must run, and the vector form again after it: with the values as those
+                // elements left them, and more elements at once while such vectors follow one another (ColdRows).
+                call.Append($"while ({index} < {end})\n{{\n{vectors}");
+                call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {start}, {index}, {end});\n");
+                call.Append(Line(original));
+                string name = variable.Identifier.ValueText;
+                call.Append(loopFor.WithDeclaration(loopFor.Declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(
+                        variable.WithInitializer(SyntaxFactory.EqualsValueClause(SyntaxFactory.IdentifierName(index))))))
+                    .WithCondition(SyntaxFactory.ParseExpression($"{name} < __stop{k}")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
+                call.Append($"\n{hidden}{index} = __stop{k};\n}} }}");
+                return call.ToString();
+            }
+            call.Append(vectors);
             call.Append(Line(original));
             call.Append(loopFor.WithDeclaration(null).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
             call.Append(" }");
@@ -153,6 +184,20 @@ public sealed partial class SystemGenerator
         int close = body.LastIndexOf('}');
         body = body.Substring(0, close) + "\n" + hidden + helpers + body.Substring(close); // a line of its own: the body may end on the line of a statement
         return (lines ? Line(block) : "") + body.TrimStart(' ', '\t') + (lines ? "\n#line default" : "");
+    }
+
+    /// <summary>The static ColdRows of the copy's loop <paramref name="k"/>: no accessor's name, which has two underscores after the prefix.</summary>
+    private static string ColdName(int k) => $"{AccessorPrefix}ColdRows{k}";
+
+    /// <summary>
+    /// The copy <paramref name="body"/> named after <paramref name="prefix"/>, and the static ColdRows of each of its loops
+    /// with a cold branch, which the class holding the copy declares.
+    /// </summary>
+    private static (string Body, string Statics) Named(string body, string prefix)
+    {
+        var loops = Regex.Matches(body, AccessorPrefix + @"(ColdRows\d+)\.").Cast<Match>().Select(m => m.Groups[1].Value).Distinct();
+        return (body.Replace(AccessorPrefix, prefix), string.Concat(loops.Select(name =>
+            $"    private static global::EasyEcs.ColdRows {prefix}{name}; // what the elements of a loop did in the passes before\n\n")));
     }
 
     /// <summary>
@@ -179,8 +224,8 @@ public sealed partial class SystemGenerator
     /// The vector form of element loop <paramref name="k"/>: a local function of the copy taking each span's first
     /// element, the index to start at and the end, and the loop's values; it runs whole vectors (Vector512 where the
     /// hardware has it, then Vector&lt;T&gt;) and returns the index of the first element it left, which the loop as
-    /// written then runs. A vector with a lane that would throw or take a cold branch is left to the loop as written,
-    /// with the elements after it. A JIT root of its own (NoInlining, D77's rule for loop routines): the copy stays as
+    /// written then runs. At a vector with a lane that would throw or take a cold branch it returns too: the loop as
+    /// written runs that vector's elements, and the call site enters the vector form again after them. A JIT root of its own (NoInlining, D77's rule for loop routines): the copy stays as
     /// small as the method and inlines into its job like it, and a span shorter than a vector never calls it.
     /// </summary>
     private static string ElementHelper(int k, Kernel.ElementLoop loop)
@@ -192,7 +237,8 @@ public sealed partial class SystemGenerator
         parameters.Add("nint i");
         parameters.Add("nint rows");
         parameters.Add("int at");
-        for (int v = 0; v < loop.Values.Length; v++) parameters.Add($"{(loop.Values[v].Sum ? "ref " : "")}{loop.Values[v].Type} x{loop.Streams.Length + v}");
+        for (int v = 0; v < loop.Values.Length; v++)
+            if (loop.Values[v].Type != null) parameters.Add($"{(loop.Values[v].Sum ? "ref " : "")}{loop.Values[v].Type} x{loop.Streams.Length + v}");
         sb.Append(NoInlining).Append('\n');
         sb.Append($"static nint __Elements{k}({string.Join(", ", parameters)})\n{{\n");
         var text = new StringBuilder();
@@ -235,7 +281,7 @@ public sealed partial class SystemGenerator
             // own lanes set back (the loop as written then adds that vector's elements).
             if (simd.Bails)
                 loopText.Append("    if (__bail)\n    {\n").Append(Indent(Indent(simd.Restore + simd.Fold)))
-                    .Append($"        {bail} // the loop as written runs this vector's elements and the rest\n    }}\n");
+                    .Append($"        {bail} // the loop as written runs this vector's elements\n    }}\n");
             loopText.Append(Indent(simd.Stores)).Append("}\n");
             if (hoist == null) loopText.Append(simd.Fold);
             Constants(loopText);
@@ -304,10 +350,11 @@ public sealed partial class SystemGenerator
 
     /// <summary>
     /// Whether <paramref name="count"/> elements hold one whole vector of the narrowest width the loop runs: shorter
-    /// spans skip the call of its vector form, so a method over short buffers costs what the loop as written costs.
+    /// spans skip the call of its vector form, so a method over short buffers costs what the loop as written costs. With a
+    /// cold branch, <c>ColdRows.Least</c> vectors: the calls of a vector that stops there cost more than a few elements.
     /// </summary>
     private static string Whole(Kernel.ElementLoop loop, string count) =>
-        $"({count}){(loop.Code.Flat is { } flat ? $" * {flat.Fields}" : "")} >= global::System.Numerics.Vector<{loop.Code.Lane}>.Count";
+        $"({count}){(loop.Code.Flat is { } flat ? $" * {flat.Fields}" : "")} >= {(loop.Code.Cold != null ? "global::EasyEcs.ColdRows.Least * " : "")}global::System.Numerics.Vector<{loop.Code.Lane}>.Count";
 
     private static string Indent(string text)
     {

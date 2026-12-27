@@ -352,6 +352,10 @@ Systems/SystemTests.cs         systems, and their stats
 ## VectorLoops/
 
 ```
+VectorLoops/ColdBranchTests.cs      cold branches (the entity, a singleton the condition reads, the statements after a return, a
+                                    batch method's loop) against their twins row by row, at rates from no row to every row, in
+                                    parallel and over holes; ColdRows' steps, what it keeps from pass to pass and
+                                    how soon rows that stop taking the branch are back in the vector loop
 VectorLoops/CountLoopTests.cs       totals of another size than the loop's lanes (an int count over bool, byte and double
                                     rows, a long left alone beside them), counted from the mask, against their twins
 VectorLoops/DestroyLoopTests.cs     methods that destroy their entity and reduce or emit, against their twins row by row in

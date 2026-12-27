@@ -206,8 +206,15 @@ A function with no exact vector form (`Sin`, `Exp`, `Atan2`, `Pow` by a variable
 the loop when the rest of the body does enough vector work to pay for it; otherwise the method stays one row at a time
 (see [`FloatMode`](#float-mode)).
 
-A call the loop cannot express, under a condition, is a **cold branch**: a vector with a lane that takes it runs your
-method instead. A method that changes structure cannot have one.
+**Cold branches.** Statements the loop cannot express keep the vector loop when they stand under a condition: a call,
+`entity.Id` or another use of the entity, a singleton written there and read elsewhere
+(`if (hp.Value <= 0) log.Last = entity.Id;`), or what follows `if (hp.Value > 0) return;`
+(there, a use of the entity still counts as something every row runs). A vector with a lane that
+takes the branch runs your method instead, one row after the other, so the results and their order stay the same. The
+vectors between them stay fast, so this pays when few rows take the branch. Where many do, the loop hands more rows at
+once to your method and costs about what the method costs, a little more in a loop over a span, which can have a cold
+branch too (`if (hp[i].Value <= 0) log.Last = entities[i].Id;` in a batch method). A method that changes structure cannot have a
+cold branch, and neither can statements every row runs.
 
 **Few rows written.** When every write of the method is under its last `if`, the loop leaves out vectors none of whose
 rows pass the condition. It decides that from the rows it meets; there is nothing to set.

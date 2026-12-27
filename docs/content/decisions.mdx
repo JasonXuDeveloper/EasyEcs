@@ -197,6 +197,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D186](#d186-destroys-that-count) | A method that destroys its entity and counts it is a vector loop |
 | [D187](#d187-direct-rows) | A handle's access reads its column's address with one load |
 | [D188](#d188-prefetch-loop) | A list of handles is prefetched by the loop over it |
+| [D189](#d189-cold-branches) | Cold branches hold more, and cost little where rows take them |
 | [D190](#d190-links-by-place) | A dropped link is found in the index by its place in the buffer |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
@@ -5033,6 +5034,78 @@ noisy measurement (85 ± 28 µs); the other two rounds gained 1.3 and 1.4 times.
   1,000 entities, in all four of four alternating runs, and no size faster, so they keep theirs.
 - **A rule that suggests it for every loop over handles.** Whether it pays depends on the size of the world at run time,
   which the analyzer cannot see.
+
+## D189. Cold branches hold more, and cost little where rows take them [#d189-cold-branches]
+
+**Decision.** A cold branch ([D90](#d90-vector-loops-reach)) may hold what no vector loop translates, whatever it is, in a method that
+changes no structure:
+
+- a use of the entity (`if (hp.Value <= 0) sum.Value += entity.Id.Index;`);
+- a write of a singleton, or of another value the loop reads once per run, also one the condition itself reads. After the
+  method ran a vector's rows, the loop reads those values again;
+- the statements after `if (c) return;`, as if they stood in the other branch. What the user can rewrite as a parameter
+  (a component read through the entity) still keeps the method scalar there, with its warning: the rest of a method is
+  most often its work;
+- in a loop over a span, also the index inside another index (`entities[i]`) and a variable written other than as a sum.
+  The loop as written runs the elements of that vector, then the vector form goes on after them. Before, it ran all the
+  elements that were left.
+
+Where such vectors follow one another, the loop sends more rows to the method without trying them: from the third on 4
+vectors, 16, up to 1,024 at once (`ColdRows`), and one step back at a bail after vectors the loop ran itself. The rows run in a
+method of their own, called after the loop over vectors was left; the loop is entered again behind them.
+
+What rows did is kept from pass to pass. Of 1,024 vectors, the rows left when a table ends are the first of the next pass, and
+rows that took the branch nine such times in a row run the method alone for 64 passes. Then one vector is tried, so rows that stop
+taking it are back in the vector loop within 64 passes. It is kept by where the rows lie in memory, not once for the method: a table
+whose rows all take the branch does not slow another table, or another world (rows within 64 KB of each other share it). Where
+the rows run in words of 64, because some lack a component, one vector in 4,096 rows is tried.
+
+**Why.**
+- **One rare statement decided the whole method.** Counting deaths or keeping the id of a row left every row scalar.
+- **Reading again is needed for the right result.** A call in a cold branch could already write a singleton the condition
+  reads, and the vectors after it compared with the old value. Unit tests now run such methods against their scalar twins.
+- **Numbers** (`ColdBranchBenchmark`, 1,000,000 rows, AVX-512, the vector loop's time against the same method row by row; the
+  row that takes the branch at random). The three methods are the entity, a singleton after a return, and a batch method's
+  loop:
+
+| Rows in the branch | 0 | 1 in 1,000 | 1 in 100 | 1 in 10 | 1 in 2 |
+|---|---|---|---|---|---|
+| Entity | 0.15 - 0.22 | 0.22 - 0.24 | 0.59 - 0.61 | 0.84 - 0.91 | 0.93 - 0.97 |
+| Singleton after a return | 0.37 - 0.45 | 0.39 - 0.70 | 0.84 - 0.88 | 0.99 - 1.00 | 0.99 - 1.00 |
+| Batch loop | 0.30 - 0.37 | 0.27 - 0.43 | 0.73 - 0.74 | 1.10 - 1.13 | 1.12 - 1.13 |
+| Entity, 1 row in 10 without the component | 0.15 | 0.20 - 0.21 | 0.61 - 0.72 | 1.08 - 1.14 | 0.88 - 0.89 |
+| Singleton, the same | 0.10 - 0.11 | 0.11 - 0.12 | 0.38 - 0.40 | 0.85 - 0.90 | 0.96 - 0.98 |
+| Batch loop, the same | 1.03 - 1.06 | 1.03 - 1.04 | 1.06 - 1.09 | 1.08 - 1.09 | 1.07 - 1.10 |
+
+- **Against another library** (`OperationBenchmark`, 100,000 rows of which none takes the branch): a use of the entity takes 6.5 µs (42.0 before,
+  41.8 in Friflo), in a batch method 5.5 µs (26.5 before, 26.7 in Friflo).
+- **The loop over vectors holds no call.** The JIT gives a value that lives over a call a place in the frame, and the loop went
+  through it every vector, even in a loop that never bails: the row index alone made a chain through memory. So the rows'
+  method returns the row to go on from, the loop reads its values again, and the loop of each vector width and the rows after the
+  last whole vector have an index of their own. `Math.Clamp` by two values of a singleton takes 0.77
+  of its time before at 1,000 rows and the same at 100,000, and lookups over 64 tables 0.89 to 0.95. `Hurt` at
+  1,000 rows took 1.04 to 1.12 with one index for both widths, and takes 0.90 to 0.93 with one each.
+
+**Considered.**
+- **A method for each width's loop** instead of an index for each: `Hurt` gained the same, but the JIT wrote the test of a
+  vector's cold lanes later in the loop, and an integer division by a component took 1.06 to 1.09.
+- **Going back to no backoff after any vector the loop ran itself.** At one row in ten the loop kept starting over, which
+  cost about 7 %.
+- **The rows in the vector loop's own code**, and a call from inside it: see above.
+- **64 vectors at most.** About 3 % slower where every row takes the branch.
+- **The vector form for short spans.** With one element in ten missing, runs are about ten elements long, and a call per
+  run cost up to 1.8 times the loop as written. It needs four vectors now.
+- **Leaving the last 3 to 13 % where many rows take the branch.** A loop in pieces costs that by itself: the same C# loop cut into
+  pieces of 1,024 elements, with no vector code at all, took 1.09 to 1.10 times the uncut one, because the JIT writes a
+  simpler loop when it runs from 0 to the span's length.
+- **Starting each pass anew.** `OperationBenchmark`'s singleton has every row take the branch, since its condition flips each pass. It
+  took 160 µs instead of 147, because of the 512-bit vector the loop tried first: the row loop is the same instructions, one
+  512-bit operation before the scalar pass made that one as slow in each of five launches, one of 256 bits left it as it was in
+  four of five, and without AVX-512 both forms were level. A lower clock of the core fits that; the clock was not read. With
+  what rows did kept, it is level: 0.99 to 1.05 in three rounds, 149 µs against 147 in the middle.
+- **One memory for the method.** The last table of a pass would decide for all: with every row of it in the branch, a large table
+  where none takes it would lose its vector loop for 64 passes.
+- **16 or 256 passes between two tries.** 1.00 to 1.08 and 1.00 to 1.03: 64 is as good as 256 and notices a change sooner.
 
 ## D190. A dropped link is found in the index by its place in the buffer [#d190-links-by-place]
 

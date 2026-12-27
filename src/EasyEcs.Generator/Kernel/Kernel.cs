@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -100,6 +101,12 @@ internal sealed partial class Kernel
         /// pass and moving them costs more than the rows one by one where a tenth or fewer pass (1.1 - 1.4 times).
         /// </summary>
         public bool Records512 { get; init; }
+
+        /// <summary>
+        /// Statements that read the setup's values again after the method ran a vector's rows, or "" when it never does
+        /// (<see cref="Reread"/>).
+        /// </summary>
+        public string Reread { get; init; } = "";
 
         /// <summary>The job columns (1-based) the loop writes: a tail copies them back.</summary>
         public EquatableArray<int> Written { get; init; } = new([]);
@@ -286,8 +293,9 @@ internal sealed partial class Kernel
     internal const string Visited = "\u0001Visited";
 
     /// <summary>
-    /// The token of the statements that run the rows up to <c>__end</c> through the method and go on to the vector after
-    /// them: a lookup whose entities live in several tables takes it before the gathers it would waste (Kernel.Lookups.cs).
+    /// The token of the statements that leave the loop over vectors for the rows up to <c>__end</c>, which run the method
+    /// before the loop goes on after them: a lookup whose entities live in several tables takes it before the gathers it
+    /// would waste (Kernel.Lookups.cs).
     /// </summary>
     internal const string RunRows = "\u0001RunRows";
 
@@ -785,6 +793,12 @@ internal sealed partial class Kernel
         public HashSet<IParameterSymbol>? Streams { get; init; }
 
         /// <summary>
+        /// An element loop's body: its parameters no vector form can take (a batch method's EntitySpan, another span), which only
+        /// a cold branch, run by the loop as written, may read.
+        /// </summary>
+        public HashSet<IParameterSymbol>? Apart { get; init; }
+
+        /// <summary>
         /// An element loop's body: its parameters that stand for variables of the method the loop sums into (by ref), with
         /// the operation ("+", "Min", "Max"): reductions whose lanes fold into the variable (<see cref="Summed"/>).
         /// </summary>
@@ -1011,6 +1025,7 @@ internal sealed partial class Kernel
         Unsupported? split = null;
         foreach (var p in method.Parameters)
         {
+            if (lane.Apart?.Contains(p) == true) continue;
             var kind = lane.Kind(p);
             switch (kind)
             {
@@ -1106,6 +1121,7 @@ internal sealed partial class Kernel
                     made._indexFits = lane.IndexFits;
                     continue;
                 }
+                if (lane.Apart?.Contains(p) == true) continue;
                 var kind = lane.Kind(p);
                 if (kind == Symbols.ParamKind.Component)
                 {
@@ -1413,6 +1429,7 @@ internal sealed partial class Kernel
             kernel._bails, flat, kernel._cold, kernel._wideOf.Count == 0 ? null : string.Join(" && ", kernel._components.Where(c => kernel._wideOf.ContainsKey(c.Key)).Select(c => $"__layout{c.Value.Index}")),
             kernel.WideStatics() + string.Concat(kernel._accessors.Values))
         {
+            Reread = kernel.Reread(),
             Wide512 = kernel._wide512,
             Wide128 = kernel._wide128,
             FlatOnly = flatOnly != null,
@@ -1779,9 +1796,7 @@ internal sealed partial class Kernel
         switch (op)
         {
             case IBlockOperation block:
-                foreach (var s in block.Operations)
-                    if (!Statement(s, mask)) return false;
-                return true;
+                return Statements(block.Operations, 0, mask);
             case IEmptyOperation:
                 return true;
             case ILocalFunctionOperation f when Recorded.AccessOf(f.Symbol) != null:
@@ -1855,8 +1870,9 @@ internal sealed partial class Kernel
                     _skip = held;
                     _skipsByRowTest = _rowTest?.Op == branch.Condition;
                 }
-                Branch(whenTrue, And(mask, condition)!);
-                if (whenFalse != null) Branch(whenFalse, And(mask, $"~{condition}")!);
+                bool cold = Branch(whenTrue, And(mask, condition)!);
+                // Both arms cold: every row takes one, and no vector of them would ever run here.
+                if (whenFalse != null && Branch(whenFalse, And(mask, $"~{condition}")!) && cold) throw new Unsupported(_cold!);
                 return true;
             }
             case ISwitchOperation select:
@@ -1884,21 +1900,46 @@ internal sealed partial class Kernel
     }
 
     /// <summary>
-    /// A branch under a condition the loop computes: translated, or, when it holds what the loop cannot express (a call,
-    /// a loop, logging), a cold branch: a vector with a lane that takes it sends its rows to the method itself before any
-    /// store, as a Math.Clamp that would throw does. The rows that never take it stay in the vector loop.
+    /// The statements of a block from <paramref name="from"/> on (<see cref="Statement"/>'s contract). Those after an
+    /// <c>if (c) return;</c> are a branch under the lanes left, as in <c>if (!c) { ... }</c>, so what the loop cannot
+    /// express there makes them cold; unless the user can rewrite it, as the rest of a method is most often its work.
     /// </summary>
-    private void Branch(IOperation op, string mask) => Branch(() => Statement(op, mask), mask);
+    private bool Statements(ImmutableArray<IOperation> statements, int from, string? mask)
+    {
+        for (int k = from; k < statements.Length; k++)
+        {
+            bool all = _alive == null;
+            if (!Statement(statements[k], mask)) return false;
+            if (!all || _alive == null || !_stable || k + 1 == statements.Length) continue;
+            bool reached = true;
+            Branch(() => reached = Statements(statements, k + 1, mask), mask, rest: true);
+            return reached;
+        }
+        return true;
+    }
 
-    /// <summary><see cref="Branch(IOperation, string)"/> of the statements <paramref name="translate"/> translates.</summary>
-    private void Branch(System.Action translate, string mask)
+    /// <summary>
+    /// A branch under a condition the loop computes: translated, or, when it holds what the loop cannot express (a call,
+    /// a loop, logging, the entity, a write of a value the loop reads once per run), a cold branch: a vector with a lane
+    /// that takes it sends its rows to the method itself before any store, as a Math.Clamp that would throw does. The rows
+    /// that never take it stay in the vector loop.
+    /// </summary>
+    private bool Branch(IOperation op, string mask) => Branch(() => Statement(op, mask), mask);
+
+    /// <summary>
+    /// <see cref="Branch(IOperation, string)"/> of the statements <paramref name="translate"/> translates, for the lanes
+    /// of <paramref name="mask"/> that have not returned; <paramref name="rest"/>: the rest of a block (<see cref="Statements"/>).
+    /// Whether it turned out cold.
+    /// </summary>
+    private bool Branch(System.Action translate, string? mask, bool rest = false)
     {
         var saved = Save();
         try
         {
             translate();
+            return false;
         }
-        catch (Unsupported unsupported) when (!unsupported.IsWholeMethod)
+        catch (Unsupported unsupported) when (!unsupported.IsWholeMethod && !(rest && unsupported.IsFixable))
         {
             // A method that changes structure cannot run its own rows during the pass (it is frozen): no cold branch.
             if (!_stable)
@@ -1907,7 +1948,8 @@ internal sealed partial class Kernel
             Restore(saved);
             _cold ??= unsupported.Reason;
             _bails = true;
-            Live(And(mask, _alive), $"__bail |= {LiveLanes} != {Vec(_mask)}.Zero; // a cold branch: the method runs these rows\n");
+            Live(And(mask, _alive)!, $"__bail |= {LiveLanes} != {Vec(_mask)}.Zero; // a cold branch: the method runs these rows\n");
+            return true;
         }
     }
 
@@ -3460,6 +3502,26 @@ internal sealed partial class Kernel
         IInvocationOperation { TargetMethod: { Name: "Abs" or "CopySign" or "Sign" } m } when !IsFloat(m.ReturnType) => false,
         _ => op.ChildOperations.All(IsUniform),
     };
+
+    /// <summary>The job's static <c>ColdRows</c>: how many rows the method runs at a bail, and at the start of a run.</summary>
+    internal const string Cold = "__cold";
+
+    /// <summary>
+    /// The setup's values (<c>__u0</c>, a table's column) as assignments, for a loop whose vectors may go to the method
+    /// (<see cref="RunRows"/>, a bail): the method that ran them may have written what they come from (a cold branch's
+    /// <c>sink.Value++</c>; a singleton taken by <c>in</c> too, as it may take the same one by <c>ref</c>). All of them, as
+    /// one kept over the call lives in the frame, and the JIT then loads it from there every vector.
+    /// </summary>
+    private string Reread()
+    {
+        if (!_bails && _lookups.Count == 0) return "";
+        var text = new StringBuilder();
+        foreach (Match line in SetupValue.Matches(_setup.ToString())) text.Append($"{line.Groups[1].Value} = {line.Groups[2].Value};\n");
+        return text.ToString();
+    }
+
+    /// <summary>A line of the setup declaring a value the loop reads (<see cref="Broadcast(string, string)"/>, a table's column).</summary>
+    private static readonly Regex SetupValue = new(@"(?m)^var (__(?:u|col)\d+) = (.+?);(?: //.*)?$");
 
     /// <summary>A uniform value as scalar C# the generated file can compile (fully qualified, constants folded).</summary>
     private string Scalar(IOperation op)

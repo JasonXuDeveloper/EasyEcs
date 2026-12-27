@@ -2331,10 +2331,17 @@ numbers are written once about the final code).
       - [x] `RelationComparison` 1.01 (Friflo): done, D190. A dropped link is found by its place in the buffer: 20.8 -> 18.4 us
             (Friflo 19.1-19.9), `FollowAndCount` 18.1 -> 14.1. Links in runs of an array were as fast to drop, but up to 1.7
             times slower to add and up to 3 times the memory: not built.
-      - [ ] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): all three scalar, for the
-            statements under a condition that rarely holds (`entity.Id`, `sink.Value++`). One generator form for the three:
-            the condition tested over a vector of rows, a vector with no passing row skipped, the method itself run on the
-            others; a value the condition reads and the statements write (Singleton's `sink.Value & 1`) is read again after them.
+      - [x] `OperationBenchmark` Entity 0.95, EntityBatch 1.01, Singleton 1.00 (Friflo): done (D189), cold branches hold the
+            entity, a singleton the condition reads and a batch loop's index. On the VM Entity and EntityBatch lead Friflo
+            by 6.5 and 4.9 times. Singleton is level: its condition flips each pass, so every row takes
+            the branch and no vector form can win. Trying one 512-bit vector per pass cost it 8-10 % until ColdRows kept
+            what rows did from pass to pass (0.99-1.05 of the scalar loop alone).
+      - [ ] **Cold branches slower than row by row** (D189, `ColdBranchBenchmark`; before `level-rows` all of these ran
+            row by row, so each is a regression): a batch loop whose rows take the branch 1.10-1.13, a batch loop over rows
+            with holes 1.03-1.10 at every rate, `Fallen` with holes at one row in ten 1.08-1.14. Cause known for the first: the loop
+            as written, cut into pieces, loses the JIT's form for `0 .. span.Length`. To try: rows that rest, and spans too
+            short for the vector form, run the user's loop uncut, from 0 to the span's length, chosen once before it. For the
+            other two the cause is to be found.
       - [ ] `ParallelQueryComparison` 1.06 (DefaultEcs): scalar. The nearest of 16 points of a `static readonly` array is a
             loop of constant length per lane; its reads broadcast, the conditional tuple a select.
       - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart

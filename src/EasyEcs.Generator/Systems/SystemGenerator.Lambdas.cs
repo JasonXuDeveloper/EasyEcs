@@ -320,7 +320,10 @@ public sealed partial class SystemGenerator
             // What the job calls per row: the lambda's body (inlined like a [ForEach] method), or its delegate.
             string impl = method.OutOfLine ? "    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n" : "";
             if (call.Body != null)
-                type.Append($"{impl}    internal static void {method.Name}_{k}(object __owner{parameters})\n    {Indent(call.Body, "    ")}\n\n");
+            {
+                var (copy, statics) = Named(call.Body, $"{method.Name}_{k}");
+                type.Append($"{impl}    internal static void {method.Name}_{k}(object __owner{parameters})\n    {Indent(copy, "    ")}\n\n{statics}");
+            }
             else
             {
                 // A static lambda's delegate is one object for the process (the compiler caches it): the field holds that one.

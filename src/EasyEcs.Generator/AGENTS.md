@@ -268,7 +268,8 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     reductions folded into the variable); the body desugared into a static local function
                     whose ref parameters are the elements (Lane.Streams), bound in the loop's place, its
                     calls inlined, and translated by Kernel; break, return, nested loops and other writes of
-                    the method's variables stay scalar; WalksElements: the loops EECS055 reports, not a vector
+                    the method's variables stay scalar, the last (and the index inside another index)
+                    unless only a cold branch holds them; WalksElements: the loops EECS055 reports, not a vector
                     loop written by hand, not one holding another loop);
                     Kernel/Kernel.Switches.cs: patterns and switches as lane masks (relational, constant, and / or /
                     not, property, positional, tuple, type and var patterns; a switch expression first match
@@ -460,7 +461,8 @@ Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or pe
                                       private static helpers and fields reached through UnsafeAccessor externs of its own
                                       (BodyCopy.Accessors), each such loop preceded by a call of its NoInlining local function
                                       (__Elements{k}: whole vectors from the index given, a sum's lanes folded into its
-                                      variable, the index it stopped at returned to the loop as written), a for-loop's under its
+                                      variable, the index it stopped at returned to the loop as written; a form with cold
+                                      branches is entered again after the elements the loop as written ran, ColdRows.Stop), a for-loop's under its
                                       bounds and alias guard (__Apart), each stream from its element at the index plus its
                                       offset; a lambda pass's body the same way (WithElementLoops); a line per loop in the
                                       schedule

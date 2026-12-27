@@ -60,7 +60,7 @@ major or minor version that needs code changes? The
 - A `[ForEach]` method written for one row runs as a SIMD loop, as Burst does for a job: numeric components of one or
   several fields, `Vector2` / `Vector3` / `Vector4`, `byte` to `double` lanes, enums and one-field `bool` components, `if`, `?:`, `switch` and `return`, integer division, `MathF` functions,
   optional components, calls to your own helpers (also those of assemblies built with EasyEcs), inline arrays, reductions, emitted records and structural changes
-  under a condition. The results are the same bit for bit (unless you choose `FloatMode.Fast`), and there is nothing to
+  under a condition, and any other statement under a condition few rows meet. The results are the same bit for bit (unless you choose `FloatMode.Fast`), and there is nothing to
   change in code. See [vector loops](/en/docs/guide/performance/vector-loops).
 - Loops over spans and buffers inside a method get vector loops too. See
   [vector loops](/en/docs/guide/performance/vector-loops#what-a-method-may-use).

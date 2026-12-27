@@ -53,7 +53,7 @@ icon: RotateCcwClock
 
 - 按一行写的 `[ForEach]` 方法会像 Burst 编译 job 那样变成 SIMD 循环：单字段或多字段的数值组件、`Vector2` / `Vector3` / `Vector4`、
   从 `byte` 到 `double` 的通道、枚举和单字段 `bool` 组件、`if`、`?:`、`switch` 和 `return`、整数除法、`MathF` 函数、可选组件、调用你自己的辅助方法（用 EasyEcs 构建的其他程序集里的也算）、内联数组、归约、产出记录，以及
-  条件下的结构变更。结果逐位相同（选了 `FloatMode.Fast` 除外），代码不用改。见
+  条件下的结构变更；很少有行满足的条件之下，其他语句也可以用。结果逐位相同（选了 `FloatMode.Fast` 除外），代码不用改。见
   [向量循环](/zh/docs/guide/performance/vector-loops)。
 - 方法内部对 span 和缓冲区的循环也会变成向量循环。见
   [向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)。

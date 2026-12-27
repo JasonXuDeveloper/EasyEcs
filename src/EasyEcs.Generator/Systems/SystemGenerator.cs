@@ -317,7 +317,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             if (method.OutOfLine) sb.Append("    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
             sb.Append($"    internal static {method.Returns} {method.Name}_{index}({owner.AccessorParameter} {self}{parameters})\n");
             string prefix = $"{method.Name}_{index}";
-            sb.Append(elements.Body.Replace(AccessorPrefix, prefix)).Append("\n#nullable disable\n#pragma warning restore\n\n");
+            var (body, statics) = Named(elements.Body, prefix);
+            sb.Append(body).Append("\n#nullable disable\n#pragma warning restore\n\n").Append(statics);
             sb.Append(elements.Accessors.Replace(AccessorPrefix, prefix)); // the private helpers and fields it reaches
             return;
         }
@@ -1078,6 +1079,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 sb.Append("        }\n");
             }
         }
+        if (method.Simd is { Bails: true }) sb.Append($"        private static global::EasyEcs.ColdRows {Kernel.Cold}; // the rows the method runs where a vector cannot, kept from pass to pass\n");
         if (sb[sb.Length - 2] != '{') sb.Append('\n'); // a blank line after the fields, if any
         if (method.Simd is { VectorTail: true } every)
             sb.Append($"        internal static bool Vectorizes => global::System.Numerics.Vector.IsHardwareAccelerated{(every.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated" : "")}"
@@ -1113,14 +1115,15 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             if (runs) call = $"{{ {call} }}";
         }
         else if (grids.Length > 0) call = runs ? $"{{ {grids}{call} }}" : grids + call;
-        // A vector loop reading other entities sends the vectors it cannot resolve, and those its backoff skips, to the
-        // method (Kernel.RunRows): one call of a row loop of its own (__Rows) per span, so the vector loop's code holds no
+        // A vector loop sends the vectors it cannot run (a lookup it cannot resolve, a cold branch) and those its backoff
+        // skips to the method (Kernel.RunRows): one call of a row loop of its own (__Rows) per span, so the vector loop's code holds no
         // row loop of its own for them (D131, the form measured). Locals of the run (a reduction, a context, a Maybe's or
         // a Mut's column, a grid's neighbors) keep the rows in place.
         bool apart = runs && !local.Contains(true) && grids.Length == 0
             && method.Parameters.All(p => p.Kind is not (Symbols.ParamKind.Optional or Symbols.ParamKind.Mutable or Symbols.ParamKind.View));
-        string? rows = method.Simd is { Gathers: true } && apart
-            ? $"__Rows(entities, {{0}}, {List(components.Length, k => $"ref r{k}")}, i, __end);" : null;
+        bool rowsTakeEntities = Names(call, "entities"); // a span of 32 bytes, copied for the call at every bail
+        string? rows = method.Simd is { Gathers: true } or { Bails: true } && apart
+            ? $"__Rows({(rowsTakeEntities ? "entities, " : "")}{{0}}{List(components.Length, k => $"ref r{k}")}, i, __end, rows);" : null;
         // A masked word's rows after its last whole vector, out of line (__Rest, from the first of them): inline, the
         // call of the method per row kept the columns' refs and the row count live across a call, and the register
         // allocator stored them to the frame on every masked word, before the walk's whole-word test (lane-kernel.md
@@ -1190,24 +1193,30 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 sb.Append($"{indent}nint rows = {(components.Length > 0 ? "c1.Length" : "entities.Length")};\n");
                 // A whole run's rows below the Vector512 loop (Code.Whole512): their locals count in Execute's.
                 string? wholeRows = !masked && method.Simd is { Whole512: true } wholes
-                    ? RowTest(wholes, components, call, indent, scope, loops) + SteppedRows(call, components.Length, indent)
+                    ? RowTest(wholes, components, call, indent, scope, loops) + SteppedRows(call, components.Length, indent, note: " // the rows after the last whole vector: the method itself")
                     : null;
-                // The masked words of a component only a flat loop takes run the method, and so do those whose loop
-                // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
-                if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && !MaskedFlat(method.Simd) && masked) sb.Append($"{indent}nint i = 0;\n");
-                else if (method.Simd is { } simd && EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method), Field, wholeRows)) foldsWords = true;
-                if (method.Simd is { VectorTail: true }) { } // the tail took the last rows
-                else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
-                else sb.Append(method.Simd == null
+                // The rows after the last whole vector of a loop that leaves for the method's rows, on an index of their own:
+                // the vector loop's, live over the method's call here, had a place in the frame and went through it every vector
+                // (Kernel.Reread; KernelBenchmark's Hurt at 1,000 rows, 1.04-1.19 times).
+                bool leaves = method.Simd is { Bails: true } or { Gathers: true };
+                string at = leaves ? "at" : "i", from = leaves ? "nint at = i" : "", last = leaves ? Row(call, at) : call;
+                string left = method.Simd == null
                     ? $"{indent}for (nint i = 0; i < rows; i++) // nint: no sign extension per row\n{indent}    {call}\n"
                     : masked && restApart
                         ? restNarrow
                             ? $"{indent}if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); // the rows after the last whole vector that pass: the method itself\n"
                             : $"{indent}if (global::System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated) {{ if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); }} // the rows after the last whole vector that pass: the method itself\n"
-                          + $"{indent}else for (; i < rows; i++)\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
+                          + $"{indent}else for ({from}; {at} < rows; {at}++)\n{indent}    if (((pass >> (int){at}) & 1) != 0) {last}\n"
                     : masked
-                        ? $"{indent}for (; i < rows; i++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int)i) & 1) != 0) {call}\n"
-                        : wholeRows ?? $"{indent}for (; i < rows; i++) // the rows after the last whole vector: the method itself\n{indent}    {call}\n");
+                        ? $"{indent}for ({from}; {at} < rows; {at}++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int){at}) & 1) != 0) {last}\n"
+                        : wholeRows ?? $"{indent}for ({from}; {at} < rows; {at}++) // the rows after the last whole vector: the method itself\n{indent}    {last}\n";
+                // The masked words of a component only a flat loop takes run the method, and so do those whose loop
+                // declares more locals than the JIT inlines. Narrow lanes take their lane masks from Interleaved.Lanes8 / Lanes16.
+                if (method.Simd is { FlatOnly: true } or { MaskedScalar: true } && !MaskedFlat(method.Simd) && masked) sb.Append($"{indent}nint i = 0;\n");
+                else if (method.Simd is { } simd && EmitLoops(sb, loops, simd, components, indent, call, masked, rows, scope, start, Singletons(method), Field, leaves ? left : wholeRows)) foldsWords = true;
+                if (method.Simd is { VectorTail: true }) { } // the tail took the last rows
+                else if (method.IsChaseTwin) EmitChases(sb, method, indent, call);
+                else sb.Append(left);
             }
             else sb.Append($"{indent}{call}\n");
             // [Consume] of a method that may change structure: the entity goes after its row, a hole the pass closes.
@@ -1227,10 +1236,21 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         }
         if (rows != null)
         {
-            // The rows [i, end) of a run that pass, one by one (Kernel.RunRows), out of the vector loop.
-            sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
-            sb.Append($"        private void __Rows(global::EasyEcs.EntitySpan entities, ulong pass, {List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint i, nint end)\n");
-            sb.Append($"        {{\n            for (; i < end; i++)\n                if (((pass >> (int)i) & 1) != 0) {call}\n        }}\n");
+            // The rows [i, end) of a run, or those of a word that pass, one by one (Kernel.RunRows), out of the vector loop: returns
+            // end, so the loop keeps no row index over the call. A bail's end is the vector's lanes, negative: ColdRows says it here.
+            // The job's refs in locals: read through the job, which the call passes by reference, each was a load per row.
+            string refs = string.Concat(Enumerable.Range(0, method.Parameters.Length).Select(i => (method.Parameters[i], JobField(method, i, "")?.Declaration) switch
+            {
+                ({ Kind: Symbols.ParamKind.Singleton }, { } held) when held.StartsWith("public ref ") => $"            ref var s{i} = ref this.s{i};\n",
+                ({ Kind: Symbols.ParamKind.Context } p, { } held) when held.StartsWith("public ref ") => $"            ref {(p.RefKind == "in" ? "readonly " : "")}var x{i} = ref this.x{i};\n",
+                _ => "",
+            }));
+            foreach (bool word in method.Simd!.MaskedScalar ? [false] : new[] { false, true })
+            {
+                sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+                sb.Append($"        private nint __Rows({(rowsTakeEntities ? "global::EasyEcs.EntitySpan entities, " : "")}{(word ? "ulong pass, " : "")}{List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint i, nint end, nint rows)\n");
+                sb.Append($"        {{\n{(method.Simd.Bails ? $"            if (end < 0) end = {Kernel.Cold}.End(ref r1, i, -end, rows);\n" : "")}{refs}{SteppedRows((word ? "if (((pass >> (int)i) & 1) != 0) " : "") + call, components.Length, "            ", "end")}            return end;\n        }}\n");
+            }
         }
         // Its ref parameters (Span<T> for a batch, Mut<T>): carried over when the method moves the entity it visits,
         // and stamped when the component tracks changes: by the loop, every row it visits, except a Mut's, which
@@ -1355,12 +1375,13 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     private const string Vector = "global::System.Numerics.Vector", Vector512 = "global::System.Runtime.Intrinsics.Vector512", Vector256 = "global::System.Runtime.Intrinsics.Vector256";
 
     /// <summary>
-    /// The rows after the last whole vector of a job whose whole runs take Vector512 alone (Kernel.Code.Whole512), which
-    /// below AVX-512 are every row: the method with each column's ref stepped by one row (<c>t1 = ref Unsafe.Add(ref t1,
-    /// 1)</c>), as the per-row runner walks them. Indexed at <c>i</c> each row took a <c>lea</c> per column more, and
-    /// Sync's row is one compare: 18 % slower than the method's own job at 1,000 rows with AVX2.
+    /// The rows from <c>i</c> to <paramref name="end"/> where the method may run most of a pass: with each column's ref
+    /// stepped by one row (<c>t1 = ref Unsafe.Add(ref t1, 1)</c>), as the per-row runner walks them. Indexed at <c>i</c> each
+    /// row took a <c>lea</c> per column more. The rows after the last whole vector of a job whose whole runs take Vector512
+    /// alone (Kernel.Code.Whole512), which below AVX-512 are every row (Sync's row is one compare: 18 % slower than the
+    /// method's own job at 1,000 rows with AVX2), and those a vector loop sends to the method (<c>__Rows</c>).
     /// </summary>
-    private static string SteppedRows(string call, int components, string indent, bool block = false)
+    private static string SteppedRows(string call, int components, string indent, string end = "rows", string note = "")
     {
         const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
         var text = new StringBuilder();
@@ -1374,7 +1395,12 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 stepped = stepped.Replace($"{add}(ref r{k}, i)", $"t{k}");
                 steps.Append($"{indent}    t{k} = ref {add}(ref t{k}, 1);\n");
             }
-        return text + $"{indent}for (; i < rows; i++){(block ? "" : " // the rows after the last whole vector: the method itself")}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+        if (end != "rows" && steps.Length > 0 && !Names(stepped, "i")) // no row index: the first column's ref says when to stop, as the runner's does
+        {
+            int first = Enumerable.Range(1, components).First(k => call.Contains($"{add}(ref r{k}, i)"));
+            return text + $"{indent}ref var last = ref {add}(ref r{first}, {end});\n{indent}while (global::System.Runtime.CompilerServices.Unsafe.IsAddressLessThan(ref t{first}, ref last))\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+        }
+        return text + $"{indent}for (; i < {end}; i++){note}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
     }
 
     /// <summary>
@@ -1425,7 +1451,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     private static string[] RowBlock(string call, string[] components, IReadOnlyList<Scoped> scope, StringBuilder members)
     {
         const string add = "global::System.Runtime.CompilerServices.Unsafe.Add";
-        string rows = SteppedRows(call, components.Length, "", block: true), columns = call;
+        string rows = SteppedRows(call, components.Length, ""), columns = call;
         for (int k = 1; k <= components.Length; k++) columns = columns.Replace($"{add}(ref r{k}, i)", "");
         if (Names(columns, "i") || Names(columns, "entities") || scope.Any(s => Names(columns, s.Name)))
             return [$"i = {BlockMethod("__Block", "", rows + "return i;\n", components, scope, members)};"];
