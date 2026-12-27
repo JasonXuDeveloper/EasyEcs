@@ -413,7 +413,9 @@ VectorLoops/Recorded.cs         [assembly: ConstructorFields] / [assembly: Inlin
                                 would not tell them
 VectorLoops/ColdRows.cs         the rows a generated vector loop sends to the method at a vector with a lane in a cold branch:
                                 that vector's, and from the third in a row on 4, 16, up to 1,024 vectors' at once; a step
-                                back where the loop ran vectors in between; Stop: the same for a loop over elements
+                                back where the loop ran vectors in between; kept from pass to pass in a static per job, by
+                                where the rows lie (Rests: the method runs the run's first rows, no vector made; 64 passes
+                                for rows that all take it); Stop: the same for a loop over elements
 VectorLoops/StreamingStores.cs  the non-temporal stores of generated vector loops (a column the method writes without
                                 reading, past the last-level cache): Pays (the gate, once per run: MinRows, the table's rows
                                 of the method's columns past CacheSizes.LastLevel), Head (the rows to the first aligned
