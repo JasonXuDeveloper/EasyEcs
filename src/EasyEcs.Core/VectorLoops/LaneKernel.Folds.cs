@@ -1,6 +1,8 @@
+using System;
 using System.ComponentModel;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
 namespace EasyEcs;
@@ -388,6 +390,11 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool Holds<TColumn, T>(ref readonly TColumn column, nint rows, ref readonly T value) =>
         (nuint)Unsafe.ByteOffset(in Unsafe.As<TColumn, byte>(ref Unsafe.AsRef(in column)), in Unsafe.As<T, byte>(ref Unsafe.AsRef(in value))) < (nuint)(rows * Unsafe.SizeOf<TColumn>());
+
+    /// <inheritdoc cref="Holds{TColumn, T}(ref readonly TColumn, nint, ref readonly T)"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Holds<TItem, T>(ReadOnlySpan<TItem> items, ref readonly T value) => Holds(in MemoryMarshal.GetReference(items), items.Length, in value);
 
     // the lanes of a moved down by `bytes` (8: the halves swapped, a pshufd; less: each 8-byte lane shifted, a psrlq):
     // lane 0 then holds what lane bytes / size held, the only lane a fold reads at its end
