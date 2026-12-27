@@ -1986,11 +1986,13 @@ Other common reasons:
 | a comparison with a float total skips a NaN and keeps the first of 0 and -0 | write the `Math.Max` or `Math.Min` it names. The two differ for a NaN and for 0 and -0; for integers they are the same, and either is a vector loop |
 | a field of the reduction is not a lane type of the sizes named | count rows into it (`+= 1`), or give the total the size of the column, or twice it |
 | it writes a `ref` parameter or a variable other than as one reduction | write every use in one of the [listed forms](/en/docs/guide/performance/vector-loops#reductions), one operation per variable, and do not read it in the method |
-| it takes by `ref` a variable of a type its components or other values hold (a method that changes structure or emits records) | reduce into a `ref Reduce<T>` or a singleton |
-| it takes a variable by `ref`, which may lie in what a row reads through a `Lookup<T>`, a buffer or its `Entity` | the same, or a variable of a type that parameter does not hold (a `ref long` total of `int` values) |
+| it takes by `ref` a variable of a type its components, other values or static fields hold (a method that changes structure or emits records) | reduce into a `ref Reduce<T>` or a singleton |
+| it takes a variable by `ref`, which may lie in what a row reads through a `Lookup<T>`, a buffer, its `Entity` or an object in a static field | the same, or a variable of a type that parameter does not hold (a `ref long` total of `int` values) |
 | it uses a cell other than at constant offsets, or takes a parameter by `ref` (a cell method) | read the cell as `c.Value` and `c[dx, dy, dz]` with constants; return a per-tile total through `ref Reduce<T>` |
 | it reads a tile's cells at the loop's index | write a [cell method](/en/docs/guide/performance/grids), or load whole vectors in the loop |
-| it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name. [Your own helpers](/en/docs/guide/performance/vector-loops#helpers) are inlined unless virtual, recursive or holding a loop or lambda |
+| it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name. [Your own helpers](/en/docs/guide/performance/vector-loops#helpers) are inlined unless virtual, recursive or holding a `while` loop or a lambda |
+| it reads an array whose length its declaration does not say, or one that is not in a `static readonly` field | declare the field `static readonly` with its length: `= new float[16]` or `= [1, 2]`. [Arrays](/en/docs/guide/performance/vector-loops) of at most 16 elements are read in the loop |
+| it reads a static field only under a condition, and the type has a static constructor | give the field its value where it is declared, so the type needs no static constructor: the loop reads the field before the rows run |
 | it uses the Entity in ... | read its components as parameters. For what few rows need, move the use under their condition: a [cold branch](/en/docs/guide/performance/vector-loops#what-a-method-may-use) keeps the vector loop |
 | call it in a statement of its own, or make it internal | the helper writes through `ref`, `out` or `this` inside an expression, or names a `private` member |
 | the generator failed to ... | the method runs correctly; report it as an EasyEcs bug |
