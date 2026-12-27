@@ -305,7 +305,10 @@ public static partial class EasyEcsAnalyzer
             var type = field is IFieldSymbol f ? f.Type : ((IPropertySymbol)field).Type;
             if (ReduceOp.Of(body, x => x is IMemberReferenceOperation { Member: var m, Instance: IParameterReferenceOperation { Parameter: var q } }
                     && SymbolEqualityComparer.Default.Equals(m, field) && SymbolEqualityComparer.Default.Equals(q, p))?.Attribute(type) is not { } op
-                || op is not (Parts.Op.Any or Parts.Op.All) && !Numeric(type)) return null;
+                || op is not (Parts.Op.Any or Parts.Op.All) && !Numeric(type)
+                // a flag set to a constant ('if (dead) game.Over = true;') is an event, not a total: a vector loop, but no advice to declare it one
+                || body.Descendants().Any(o => o is ISimpleAssignmentOperation { Target: IMemberReferenceOperation target, Value.ConstantValue: { HasValue: true, Value: bool } }
+                    && SymbolEqualityComparer.Default.Equals(target.Member, field))) return null;
             accumulated.Add(new Accumulated(field, op));
         }
         return accumulated;
