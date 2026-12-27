@@ -2356,9 +2356,11 @@ numbers are written once about the final code).
             Max, each with its identity, step, fold and written forms, and every place that reduces reads it, the analyzer's
             EECS065 / EECS086 too. New destinations: a caller's `ref` number, bool or struct of them. A `ref` that lies in a row
             the pass reads is found once per run (`LaneKernel.Holds`) and that run goes to the method; the row form had the same
-            wrong result. `ReduceOpTests` (every operation, lane type and destination, holes), `ReduceOpBenchmark`. Open: a
-            `ref` into a component read only through `Lookup<T>` is not found; a loop that marks rows or emits records keeps the
-            row form for a `ref` of a type its components hold.
+            wrong result. `ReduceOpTests` (every operation, lane type and destination, holes), `ReduceOpBenchmark`. Memory
+            without an address before the rows run (`Lookup<T>`, World, Entity.Get, a tile's cells, a buffer's or an array's
+            elements) that holds the variable's type keeps the method row by row, on the variable itself (EECS055,
+            `Symbols.Unlocated`, `ReduceAliasTests`); so does a loop that marks rows or emits records for a `ref` of a type its
+            components hold.
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
