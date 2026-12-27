@@ -2344,8 +2344,8 @@ numbers are written once about the final code).
       - [x] `ParallelQueryComparison` 1.06 (DefaultEcs): done, D192 (branch `parallel-query`). It was scalar: the nearest of 16
             points of two private `static readonly float[]`. Vector loops now read arrays of such fields (`Kernel.Arrays.cs`:
             at constants, at an unrolled loop's counter, as a table), their length tested once per run, and a caller's `ref`
-            into any static field the method reads runs row by row (`Shared/StaticMemory.cs`). On the VM 554-727 us -> 151-173
-            (three interleaved rounds; DefaultEcs 613-908). CI's number is still to be taken.
+            into any static field the method reads runs row by row (`Shared/StaticMemory.cs`). On the VM 437-727 us -> 118-173
+            (six interleaved rounds; DefaultEcs 494-908). CI's number is still to be taken.
       - [ ] **A deconstruction of a table's element in a helper's loop** (`var (x, y) = waypoints[i]`,
             `ParallelPassBenchmark.SteerAgent`, also `ChunkSizeBenchmark`'s) keeps the method scalar: "is not supported". Read
             by fields (`waypoints[i].X`) the 16 steps declare 43 locals, past the 32 the JIT inlines. Both benchmarks measure threading over a slow body, so a vector loop
