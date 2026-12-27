@@ -3503,7 +3503,7 @@ internal sealed partial class Kernel
         _ => op.ChildOperations.All(IsUniform),
     };
 
-    /// <summary>The job's (or an element loop's) <c>ColdRows</c>: how many rows the method runs at a bail.</summary>
+    /// <summary>The job's static <c>ColdRows</c>: how many rows the method runs at a bail, and at the start of a run.</summary>
     internal const string Cold = "__cold";
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -107,9 +108,10 @@ public sealed partial class SystemGenerator
                 call.Append($"{{\n{hidden}var __span{k} = {items}{loop.Streams[0].Span};\n");
                 if (loop.Code.Bails)
                 {
-                    call.Append($"int __at{k} = 0;\nvar {Kernel.Cold}{k} = new global::EasyEcs.ColdRows();\nwhile (__at{k} < __span{k}.Length)\n{{\n");
-                    call.Append($"if ({Whole(loop, $"__span{k}.Length - __at{k}")}) __at{k} = (int)__Elements{k}(ref {Marshal}.GetReference(__span{k}), __at{k}, __span{k}.Length, 0{values});\n");
-                    call.Append($"int __stop{k} = {Kernel.Cold}{k}.Stop<{loop.Code.Lane}>(__at{k}, __span{k}.Length);\n");
+                    string first = $"{Marshal}.GetReference(__span{k})";
+                    call.Append($"int __at{k} = 0;\nwhile (__at{k} < __span{k}.Length)\n{{\n");
+                    call.Append($"if ({Whole(loop, $"__span{k}.Length - __at{k}")} && !{ColdName(k)}.Rests(ref {first})) __at{k} = (int)__Elements{k}(ref {Marshal}.GetReference(__span{k}), __at{k}, __span{k}.Length, 0{values});\n");
+                    call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {first}, __at{k}, __span{k}.Length);\n");
                     call.Append(Line(original));
                     call.Append(each.WithExpression(SyntaxFactory.ParseExpression($"__span{k}.Slice(__at{k}, __stop{k} - __at{k})")).WithoutLeadingTrivia().WithoutTrailingTrivia().ToFullString());
                     call.Append($"\n{hidden}__at{k} = __stop{k};\n}} }}");
@@ -148,13 +150,15 @@ public sealed partial class SystemGenerator
             // Each stream from its element at index + k, so the vector form walks 0 .. end - index of all of them (a ref
             // before a span's first element would point outside its object), and adds the index to its own lanes.
             string refs = string.Concat(loop.Streams.Select(s => $"ref {Unsafe}.Add(ref {Marshal}.GetReference({s.Span}), {index}{Kernel.Shift(s.Offset)}), "));
+            string start = $"{Marshal}.GetReference({loop.Streams[0].Span})";
+            if (loop.Code.Bails) guard.Add($"!{ColdName(k)}.Rests(ref {start})");
             string vectors = $"if ({string.Join(" && ", guard.Distinct())}) {index} += (int)__Elements{k}({refs}0, {end} - {index}, {index}{values});\n";
             if (loop.Code.Bails)
             {
                 // A vector the loop as written must run, and the vector form again after it: with the values as those
                 // elements left them, and more elements at once while such vectors follow one another (ColdRows).
-                call.Append($"var {Kernel.Cold}{k} = new global::EasyEcs.ColdRows();\nwhile ({index} < {end})\n{{\n{vectors}");
-                call.Append($"int __stop{k} = {Kernel.Cold}{k}.Stop<{loop.Code.Lane}>({index}, {end});\n");
+                call.Append($"while ({index} < {end})\n{{\n{vectors}");
+                call.Append($"int __stop{k} = {ColdName(k)}.Stop<{loop.Code.Lane}, {loop.Streams[0].Element}>(ref {start}, {index}, {end});\n");
                 call.Append(Line(original));
                 string name = variable.Identifier.ValueText;
                 call.Append(loopFor.WithDeclaration(loopFor.Declaration.WithVariables(SyntaxFactory.SingletonSeparatedList(
@@ -180,6 +184,20 @@ public sealed partial class SystemGenerator
         int close = body.LastIndexOf('}');
         body = body.Substring(0, close) + "\n" + hidden + helpers + body.Substring(close); // a line of its own: the body may end on the line of a statement
         return (lines ? Line(block) : "") + body.TrimStart(' ', '\t') + (lines ? "\n#line default" : "");
+    }
+
+    /// <summary>The static ColdRows of the copy's loop <paramref name="k"/>: no accessor's name, which has two underscores after the prefix.</summary>
+    private static string ColdName(int k) => $"{AccessorPrefix}ColdRows{k}";
+
+    /// <summary>
+    /// The copy <paramref name="body"/> named after <paramref name="prefix"/>, and the static ColdRows of each of its loops
+    /// with a cold branch, which the class holding the copy declares.
+    /// </summary>
+    private static (string Body, string Statics) Named(string body, string prefix)
+    {
+        var loops = Regex.Matches(body, AccessorPrefix + @"(ColdRows\d+)\.").Cast<Match>().Select(m => m.Groups[1].Value).Distinct();
+        return (body.Replace(AccessorPrefix, prefix), string.Concat(loops.Select(name =>
+            $"    private static global::EasyEcs.ColdRows {prefix}{name}; // what the elements of a loop did in the passes before\n\n")));
     }
 
     /// <summary>

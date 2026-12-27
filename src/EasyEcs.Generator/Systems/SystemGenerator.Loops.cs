@@ -96,8 +96,10 @@ public sealed partial class SystemGenerator
         // A run past the last-level cache streams the columns the method only writes (StreamingStores): a method of its
         // own, called once per run, so the loops below and what the runner inlines stay as they are.
         string streams = masked ? "" : StreamLoop(simd, flat, components, call, columns.ToString(), names, members);
-        head += streams;
-        loops = Tidied(loops, streams.Length == 0);
+        bool rests = simd.Bails && flat == null;
+        head += streams + (rests ? Resting(call, masked, rows) : "");
+        bool fromZero = streams.Length == 0 && !rests;
+        loops = Tidied(loops, fromZero);
         if (!masked && flat == null) loops = PassMasks(loops, out _); // the vector tail's, which it always names
         // + the rows left (left, or the call alone), which Execute appends after the loops (a default owner is a temporary)
         string before = sb.ToString(start, sb.Length - start);
@@ -114,7 +116,7 @@ public sealed partial class SystemGenerator
         // Split: Execute keeps the run's setup and the rows left; each loop is a method of its own.
         if (flat == null)
         {
-            loops = Tidied(VectorLoops(simd, components, call, masked, rows, split: true), streams.Length == 0);
+            loops = Tidied(VectorLoops(simd, components, call, masked, rows, split: true), fromZero);
             if (!masked) loops = PassMasks(loops, out _);
             else
                 for (int k = 0; k < loops.Count; k++)
@@ -150,7 +152,7 @@ public sealed partial class SystemGenerator
             foreach (var loop in written)
             {
                 text.Append($"{indent}if ({loop.Guard})\n{indent}{{\n");
-                Indented(text, indent + "    ", loop.Body);
+                Indented(text, indent + "    ", rests ? $"nint {OwnIndex} = i;\n{Regex.Replace(loop.Body, @"(?<![\w.])i\b", OwnIndex)}i = {OwnIndex};\n" : loop.Body);
                 text.Append($"{indent}}}\n");
             }
             Indented(text, indent, after);
@@ -213,7 +215,7 @@ public sealed partial class SystemGenerator
     /// <summary>
     /// <paramref name="loops"/> as written once their text is settled: each loop without the locals of its setup a single
     /// line reads (<see cref="Unheld"/>), and, when nothing before them moves <c>i</c> (<paramref name="fromZero"/>: no
-    /// streaming loop), the first one's rows counted from 0 (<c>rows &gt;= Count</c>, not <c>rows - i &gt;= Count</c>).
+    /// streaming loop, no rows of a run that rests), the first one's rows counted from 0 (<c>rows &gt;= Count</c>, not <c>rows - i &gt;= Count</c>).
     /// </summary>
     private static List<Loop> Tidied(List<Loop> loops, bool fromZero)
     {
@@ -266,6 +268,27 @@ public sealed partial class SystemGenerator
         string code = Regex.Replace(body, "//[^\n]*", "");
         return scope.Where(s => s.Name == "i" || Names(code, s.Name) || s.Name.Length > 1 && s.Name[0] == 'r' && char.IsDigit(s.Name[1]) && Names(code, "e" + s.Name.Substring(1))).ToList();
     }
+
+    private static string ColdEnd(string count) => $"{Kernel.Cold}.End(ref r1, i, {count}, rows)";
+
+    /// <summary>
+    /// The row index of one width's loop with a cold branch, where the loops stay in Execute (in a method of its own it is the
+    /// parameter). One index for every width, passed to the rows' method in each, had a place in the frame, stored and
+    /// loaded at every vector (KernelBenchmark's Hurt at 1,000 rows, 1.04 to 1.12 times).
+    /// </summary>
+    private const string OwnIndex = "__at";
+
+    /// <summary>The rows from <c>i</c> to <c>__end</c> by the method, in a job without <c>__Rows</c>.</summary>
+    private static string RowsInPlace(string call, bool masked) => $"for (; i < __end; i++)\n    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{call}\n";
+
+    /// <summary>
+    /// The first rows of a run whose rows took the cold branch in the passes before (<c>ColdRows.Rests</c>), by the method: before
+    /// the loops, whose setup makes a vector already.
+    /// </summary>
+    private static string Resting(string call, bool masked, string? rows) =>
+        $"if ({Kernel.Cold}.Rests(ref r1)) // its rows took the cold branch in the passes before: the method runs them\n" + (rows != null
+            ? $"    i = {string.Format(rows, masked ? "pass, " : "").Replace("__end", "-1")}\n"
+            : "{\n" + Indent($"nint __end = {ColdEnd("1")};\n{RowsInPlace(call, masked)}") + "}\n");
 
     /// <summary>
     /// The vector loops of a method <see cref="Kernel"/> translated: each component's lane field as a ref of the lane
@@ -329,8 +352,7 @@ public sealed partial class SystemGenerator
             // vector does not meet the call's block (there its values had places in the frame too: Hurt at 1,000 rows, 1.12
             // times). Through __Rows when the job has it, in place otherwise.
             string left = (rows != null ? "i = " + string.Format(rows, masked ? "pass, " : "") + "\n"
-                : (simd.Bails ? $"if (__end < 0) __end = {Kernel.Cold}.End(i, {vector}.Count, rows);\n" : "")
-                    + $"for (; i < __end; i++)\n    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{call}\n") + FromJob(simd.Setup, simd.Reread);
+                : (simd.Bails ? $"if (__end < 0) __end = {ColdEnd($"{vector}.Count")};\n" : "") + RowsInPlace(call, masked)) + FromJob(simd.Setup, simd.Reread);
             string vectors = loop.ToString(walk, loop.Length - walk);
             loop.Length = walk;
             loop.Append(skips ? "nint __end;\n" : "while (true)\n{\n")

@@ -317,7 +317,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             if (method.OutOfLine) sb.Append("    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
             sb.Append($"    internal static {method.Returns} {method.Name}_{index}({owner.AccessorParameter} {self}{parameters})\n");
             string prefix = $"{method.Name}_{index}";
-            sb.Append(elements.Body.Replace(AccessorPrefix, prefix)).Append("\n#nullable disable\n#pragma warning restore\n\n");
+            var (body, statics) = Named(elements.Body, prefix);
+            sb.Append(body).Append("\n#nullable disable\n#pragma warning restore\n\n").Append(statics);
             sb.Append(elements.Accessors.Replace(AccessorPrefix, prefix)); // the private helpers and fields it reaches
             return;
         }
@@ -1078,7 +1079,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 sb.Append("        }\n");
             }
         }
-        if (method.Simd is { Bails: true }) sb.Append($"        public global::EasyEcs.ColdRows {Kernel.Cold}; // the rows the method runs where a vector cannot\n");
+        if (method.Simd is { Bails: true }) sb.Append($"        private static global::EasyEcs.ColdRows {Kernel.Cold}; // the rows the method runs where a vector cannot, kept from pass to pass\n");
         if (sb[sb.Length - 2] != '{') sb.Append('\n'); // a blank line after the fields, if any
         if (method.Simd is { VectorTail: true } every)
             sb.Append($"        internal static bool Vectorizes => global::System.Numerics.Vector.IsHardwareAccelerated{(every.Interleaves ? " && global::EasyEcs.Interleaved.IsAccelerated" : "")}"
@@ -1248,7 +1249,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             {
                 sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
                 sb.Append($"        private nint __Rows({(rowsTakeEntities ? "global::EasyEcs.EntitySpan entities, " : "")}{(word ? "ulong pass, " : "")}{List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint i, nint end, nint rows)\n");
-                sb.Append($"        {{\n{(method.Simd.Bails ? $"            if (end < 0) end = {Kernel.Cold}.End(i, -end, rows);\n" : "")}{refs}{SteppedRows((word ? "if (((pass >> (int)i) & 1) != 0) " : "") + call, components.Length, "            ", "end")}            return end;\n        }}\n");
+                sb.Append($"        {{\n{(method.Simd.Bails ? $"            if (end < 0) end = {Kernel.Cold}.End(ref r1, i, -end, rows);\n" : "")}{refs}{SteppedRows((word ? "if (((pass >> (int)i) & 1) != 0) " : "") + call, components.Length, "            ", "end")}            return end;\n        }}\n");
             }
         }
         // Its ref parameters (Span<T> for a batch, Mut<T>): carried over when the method moves the entity it visits,
