@@ -592,7 +592,7 @@ internal static class Symbols
     /// Whether a value of <paramref name="type"/> leads to memory outside it that may hold a <paramref name="value"/>: the
     /// elements of a buffer, a collection, an array or a span, what a pointer points to, the fields of a class.
     /// </summary>
-    private static bool Reaches(ITypeSymbol type, ITypeSymbol value, HashSet<ITypeSymbol>? seen = null)
+    public static bool Reaches(ITypeSymbol type, ITypeSymbol value, HashSet<ITypeSymbol>? seen = null)
     {
         bool Any(ITypeSymbol t) => MayHold(t, value) || Reaches(t, value, seen);
         seen ??= new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);

@@ -113,6 +113,27 @@ internal sealed class Recorded
         return parts.Length == 4 ? new Access(parts[0], parts[1], parts[2], parts[3]) : null;
     }
 
+    /// <summary>The access to a static field of this compilation the generated job cannot name, or null when no accessor reaches it (a generic type's, a type of its own it cannot name).</summary>
+    public static Access? AccessTo(IFieldSymbol field) =>
+        field is { IsStatic: true, IsVolatile: false, ContainingAssembly: { } assembly } && !Recorder.IsGenericAnywhere(field.ContainingType)
+        && !field.ContainingType.IsFileLocal && BodyCopy.Blocking(Element(field.Type)) == null
+            ? new Access(field.IsReadOnly ? "static readonly field" : "static field", Recorder.MetadataName(field.ContainingType), field.Name, assembly.Identity.Name) : null;
+
+    private static ITypeSymbol Element(ITypeSymbol type) => type is IArrayTypeSymbol array ? Element(array.ElementType) : type;
+
+    /// <summary>
+    /// The placeholder of such a field, as a recorded body's: a helper of this compilation that names it is inlined into a
+    /// job that cannot (Kernel.Inlining.cs).
+    /// </summary>
+    public static LocalFunctionStatementSyntax Placeholder(Access access, ITypeSymbol type) =>
+        ((LocalFunctionStatementSyntax)SyntaxFactory.ParseStatement($"static ref {type.ToDisplayString(Symbols.Fqn)} {Accessor}()=>throw null;"))
+        .WithAdditionalAnnotations(new SyntaxAnnotation(AccessAnnotation, $"{access.Kind}|{access.Type}|{access.Name}|{access.Assembly}"));
+
+    /// <summary>The field an access of a static field names, or null where its assembly's metadata hides it.</summary>
+    public static IFieldSymbol? Field(Access access, Compilation compilation) =>
+        compilation.GetTypesByMetadataName(access.Type).FirstOrDefault(t => t.ContainingAssembly?.Identity.Name == access.Assembly)?
+            .GetMembers(access.Name).OfType<IFieldSymbol>().FirstOrDefault(f => f.IsStatic);
+
     /// <summary>The instance field a placeholder call reads or writes (its argument's), or null for any other call.</summary>
     public static IFieldSymbol? FieldOf(IInvocationOperation call) =>
         AccessOf(call.TargetMethod) is { IsStatic: false } access && call.TargetMethod.Parameters.Length == 1 && call.TargetMethod.Parameters[0].Type is INamedTypeSymbol type

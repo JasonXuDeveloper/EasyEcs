@@ -107,10 +107,11 @@ internal sealed partial class Kernel
     /// <summary>
     /// <paramref name="loop"/> as the iterations a vector loop runs in order, or the reason it cannot: a <c>for</c> whose
     /// counter is an int declared by it from a constant, compared with <c>&lt;</c> or <c>&lt;=</c> to a constant,
-    /// stepped by <c>++</c> or <c>+= 1</c> and written nowhere else; or a <c>foreach</c> over an inline array; either of
+    /// stepped by <c>++</c> or <c>+= 1</c> and written nowhere else; or a <c>foreach</c> over an inline array or a static
+    /// readonly array of a declared length (which bounds a <c>for</c> too: <c>k &lt; Xs.Length</c>); either of
     /// at most <see cref="MaxSteps"/> steps, left by no <c>break</c> or <c>continue</c>.
     /// </summary>
-    private static Unrolled UnrolledLoop(ILoopOperation loop)
+    private Unrolled UnrolledLoop(ILoopOperation loop)
     {
         string text = LoopHeader(loop);
         Unsupported Inherent(string why) => new($"loop '{text}' {why}: a vector loop runs a loop of the method for one row as its steps one after another, for loops of constant bounds and at most {MaxSteps} steps");
@@ -126,8 +127,11 @@ internal sealed partial class Kernel
                     || (declarator.GetVariableInitializer()?.Value ?? group.Declarations[0].Initializer?.Value) is not { ConstantValue: { HasValue: true, Value: int from } })
                     throw Inherent("does not declare an int counter from a constant");
                 var condition = f.Condition;
+                if (condition is IBinaryOperation { RightOperand: IPropertyReferenceOperation { Property.Name: "Length", Instance: { } walked } }
+                    && StaticArray(walked) is (_, _, var array) && DeclaredLength(walked) == null)
+                    throw Inherent($"runs to the length of array '{array}', which its declaration does not say (= new float[16], = [1, 2])");
                 if (condition is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual } compare
-                    || !IsLocal(compare.LeftOperand, counter) || compare.RightOperand.ConstantValue is not { HasValue: true, Value: int bound })
+                    || !IsLocal(compare.LeftOperand, counter) || StepConstant(compare.RightOperand) is not { } bound)
                     throw Inherent($"does not compare its counter '{counter.Name}' with < or <= to a constant");
                 if (f.AtLoopBottom.Length != 1 || f.AtLoopBottom[0] is not IExpressionStatementOperation { Operation: var step }
                     || !(step is IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: var t } && IsLocal(t, counter)
@@ -143,8 +147,11 @@ internal sealed partial class Kernel
             {
                 var array = each.Collection;
                 while (array is IConversionOperation { IsImplicit: true } c) array = c.Operand;
-                if (InlineArrayLength(array.Type) is not { } length) throw Inherent("walks no inline array");
+                if (StaticArray(array) is (_, _, var name) && DeclaredLength(array) == null)
+                    throw Inherent($"walks array '{name}', whose length its declaration does not say (= new float[16], = [1, 2])");
+                if ((InlineArrayLength(array.Type) ?? DeclaredLength(array)) is not { } length) throw Inherent("walks no inline array or static readonly array");
                 if (length > MaxSteps) throw Inherent($"runs {length} steps");
+                if (array.Type is IArrayTypeSymbol) ArrayOf(array, length, exact: true);
                 return new Unrolled(variable, Enumerable.Range(0, length).ToArray(), array, each.Body);
             }
             default:
@@ -248,9 +255,9 @@ internal sealed partial class Kernel
                     members.Add(ElementField(array.Type));
                     op = array;
                     continue;
-                case ILocalReferenceOperation { Local: var local } when element < 0 && _elements.TryGetValue(local, out var bound) && bound.Array.Type != null:
+                case ILocalReferenceOperation { Local: var local } when element < 0 && _elements.TryGetValue(local, out var bound) && bound.Array.Type is { } walked and not IArrayTypeSymbol:
                     element = bound.Element;
-                    members.Add(ElementField(bound.Array.Type));
+                    members.Add(ElementField(walked));
                     op = bound.Array;
                     continue;
             }
@@ -262,13 +269,10 @@ internal sealed partial class Kernel
     /// <summary>The constant an inline array's index is (<see cref="LaneChain"/>), or the reason the method stays scalar.</summary>
     private int ElementIndex(IOperation index, ITypeSymbol array, IOperation access)
     {
-        while (index is IConversionOperation { IsImplicit: true } c) index = c.Operand;
-        int? k = index.ConstantValue is { HasValue: true, Value: int constant } ? constant
-            : index is ILocalReferenceOperation { Local: var local } && _constants.TryGetValue(local, out int step) ? step : null;
-        if (k == null)
+        if (StepConstant(index) is not { } k) // Kernel.Arrays.cs
             throw new Unsupported($"it reads '{Text(access)}' at an index that is not a constant: a vector loop reads an inline array's elements at constants or the counter of a loop of constant bounds of at most {MaxSteps} steps");
         if (k < 0 || k >= InlineArrayLength(array)) throw new Unsupported($"it reads '{Text(access)}' at {k}, outside the array (which throws)");
-        return k.Value;
+        return k;
     }
 
     /// <summary>The uniform value of an inline array's element: the array's scalar, indexed by the constant.</summary>
