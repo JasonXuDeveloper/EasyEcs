@@ -2319,8 +2319,11 @@ numbers are written once about the final code).
       nothing slower) until it is a clear win or its cause is shown to be out of reach, and that cause is written here.
       The screening run (51867975357, 2026-12-26, 5c2dea9c; 41 rows): 29 lead by more than 1.25. The other 12, the lead over
       the fastest other library, and where each stands:
-      - [ ] `RandomAccessComparison` 0.32 (DefaultEcs): 5c, direct row addresses merged (9eac44b5, D187): 14-16 % faster,
-            still behind. The rest needs the handles ahead of time (Prefetching below).
+      - [x] `RandomAccessComparison` 0.32 (DefaultEcs), closed 2026-12-27, still behind: direct row addresses merged (9eac44b5,
+            D187), 14-16 % faster. The cause of the rest is the storage: an access reads the entity's 16-byte record (version,
+            table, row) and then the row, where DefaultEcs reads a 4-byte map and its pool and does not check that the entity is
+            alive. Records of 8 bytes were tried (D187). `world.Prefetch` (D188) helps past one core's L2, which one component
+            of 100,000 entities does not reach on the VM. The comparison page says both.
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
