@@ -446,7 +446,9 @@ changes nothing and cannot fail:
   need none of this: the scalar call runs once per pass.
 - **Tables at a lane index**: a uniform `[InlineArray]` of at most 16 elements of 4-byte lanes read at an int of the
   row (`waypoints.Points[goal.Waypoint]`, Kernel/Kernel.Tables.cs): a column per field loaded once per run
-  (`TableLanes.Load`, a setup line), one permute per vector of the column per read (`TableLanes.Pick`: VPERMD over 16
+  (`TableLanes.Load`, a setup line; at the head of a loop that starts again after the method's rows, so a pass inlines it
+  once per width: with two columns written twice the loop's own loads and picks stayed calls, 1.5 times row by row at 10
+  rows, StaticArrayBenchmark's PickPoint), one permute per vector of the column per read (`TableLanes.Pick`: VPERMD over 16
   or 8 values, `Vector128.Shuffle` per vector of 4: PSHUFB / TBL), the lanes whose index is outside the table sent
   to the method (it throws). Proof: InlineArrayTests bit for bit and the throwing index, KernelBenchmark SteerTable,
   BattleServer's Steer. More than 16 elements, 8-byte lanes or an element of mixed sizes keep the reason.
