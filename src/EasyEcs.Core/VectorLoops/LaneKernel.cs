@@ -452,6 +452,34 @@ public static partial class LaneKernel
         return e128;
     }
 
+    /// <summary>
+    /// <see cref="RunFlatInlined{TJob}"/> of a walk that folds into the caller's values, which <paramref name="job"/> holds
+    /// themselves: the walk's copy is handed back. Through a reference to a local, the local stayed in memory, and the rows
+    /// after the last vector waited for the fold's store (5 cycles, half of what a table of ten rows costs).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunFlatFolding<TJob>(ref TJob job, nint lanes, int fields) where TJob : struct, ILaneWalk4, allows ref struct
+    {
+        nint e128 = Ends(lanes, fields, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        Widths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        job = copy;
+        return e128;
+    }
+
+    /// <summary><see cref="RunVectorTInlined{TJob}"/> of a walk that folds into the job's own values (<see cref="RunFlatFolding{TJob}"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static nint RunVectorTFolding<TJob>(ref TJob job, nint rows) where TJob : struct, ILaneWalk4, allows ref struct
+    {
+        nint e128 = VectorTEnds(rows, out nint e512, out nint e256);
+        if (e128 == 0) return 0;
+        var copy = job;
+        Widths<TJob, EveryRow>(ref copy, e512, e256, e128, 0);
+        job = copy;
+        return e128;
+    }
+
     // Each width ends at a multiple of its vectors of whole rows (fields is a constant once this is inlined, so the
     // remainders are shifts or multiplies); returns where the 128-bit vectors end.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

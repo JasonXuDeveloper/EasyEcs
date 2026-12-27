@@ -140,8 +140,8 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
 | 其中的表按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]`，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
-| 方法只往里累加、或只保留最小最大值的 `ref` 单例（`totals.Count += x`） | 可以，限单线程。浮点求和需要 `FloatMode.Fast` |
-| [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | `[Sum]`、`[Min]`、`[Max]` 字段可以。`[Product]`、`[All]`、`[Any]` 逐行运行；浮点求和需要 `FloatMode.Fast`。最大值写 `t.Max = Math.Max(t.Max, x)`，整数也可以写 `if (x > t.Max) t.Max = x`。总计字段的大小既不等于列、也不是列的两倍时（`bool` 组件配 `int` 总计），只能用来数行：`if (lit) totals.Value.Count++` |
+| 调用方按 `ref` 传入的值，或 `ref` 单例，方法只往里[归约](#reductions)（`total += x`、`totals.Count++`） | 可以，限单线程 |
+| [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | 可以，任意线程数，条件是每个字段都用下列[运算](#reductions)之一。总计字段的大小既不等于列、也不是列的两倍时（`bool` 组件配 `int` 总计），只能用来数行：`if (lit) totals.Value.Count++` |
 | `Entity` | 可以，用于下面的结构变更和记录 |
 | `Emit<T>` | 可以：通过条件的行按行顺序收集记录，记录能放什么见下文 |
 | `in EntityRandom`，为本行实体抽随机数 | 可以，向量宽度 256 位及以上 |
@@ -197,6 +197,24 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 组件标了 `[StructLayout(LayoutKind.Sequential)]` 且没有设 `Pack`、`Size` 时仍有循环；设了 `Explicit`、`Pack` 或 `Size` 则保持标量。
 
 方法用到的字段里**混着一个 `bool`** 会让它保持标量：把标志放进单独的组件，或者用标签。
+
+### 归约 [#reductions]
+
+每一行都把自己的值合并进去的变量，在每条通道里各有一个部分结果，向量走完后再把各通道合并。它可以是调用方按 `ref` 传入的数、`bool` 或由它们组成的结构体，
+可以是单例的字段、`Reduce<T>`，也可以是遍历 span 或缓冲的循环所写的变量：
+
+| 运算 | 写法 | 结果 |
+| --- | --- | --- |
+| 求和、计数 | `t += x`、`t -= x`、`t++`、`t--` | 整数精确。浮点求和需要 `FloatMode.Fast` |
+| 乘积 | `t *= x` | 与求和相同 |
+| 按位 | `t &= x`、`t \|= x`、`t ^= x` | 精确 |
+| 最小、最大 | `t = Math.Min(t, x)`、`Math.Max`；整数也可以写 `if (x > t) t = x` | 精确，包括 NaN 和 -0 |
+| 有任何一行、每一行都 | `found \|= x == 3`、`if (x == 3) found = true`；`all &= x > 0`、`if (x <= 0) all = false` | 精确 |
+
+对每个运算符，`t = t + x` 都等同于 `t += x`。每个变量只用一种运算，可以放在任何条件下，方法的其他地方不能读它：把累计到当前行的总数写进各行，
+就必须逐行运行。如果调用方传入的变量就在这一遍所读的组件里，每一行都要看到上一行写下的值，所以每段连续的行开始前会检查一次，遇到这种情况就逐行运行方法。
+一行通过 `Lookup<T>`、它的 `Entity`、瓦片或缓冲读到的内容无法提前检查：如果其中含有变量的类型（`Lookup<Health>` 里是 `int`，总数也是 `ref int`），
+方法就逐行运行。改用 `Reduce<T>`，或换一种类型的总数（`ref long`），就能保留向量循环。
 
 ### 你自己的辅助方法 [#helpers]
 

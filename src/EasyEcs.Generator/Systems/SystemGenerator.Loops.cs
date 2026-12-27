@@ -530,8 +530,8 @@ public sealed partial class SystemGenerator
     private static readonly Regex MarkedLocal = new(@"^__[mdl]\d+$");
 
     /// <summary>
-    /// Before the loop over whole vectors of a method whose reductions carry a floating-point chain
-    /// (<see cref="Kernel.Code.Chains"/>: one add, Min or Max of 3-4 cycles per vector, which bounds a short loop): a
+    /// Before the loop over whole vectors of a method whose reductions carry a chain
+    /// (<see cref="Kernel.Code.Chains"/>: one add, Min or Max of floats, 3-4 cycles per vector, or a product, up to 15, which bounds a short loop): a
     /// loop that runs two vectors per iteration, the second into a second set of those accumulators, folded into the
     /// first after it; the loop after it takes the vector left. The chain per vector halves (Energy, a float sum:
     /// 4.1 -> 2.1 cycles per vector on Ice Lake, 3.1 -> 2.1 on Zen 4, llvm-mca). The body is written twice, so its
@@ -557,20 +557,14 @@ public sealed partial class SystemGenerator
         var paired = new StringBuilder();
         foreach (var chain in simd.Chains)
         {
-            string name = chain.Substring(0, chain.IndexOf('|'));
+            string name = chain.Name;
             two = Regex.Replace(two, $@"\b{name}\b", name + "b");
             paired.Append($"var {name}b = {name};\n");
         }
-        paired.Append($"for (nint last = rows - 2 * {vector}.Count; i <= last; i += {vector}.Count)\n{{\n");
-        paired.Append("    {\n").Append(one).Append("    }\n");
-        paired.Append($"    i += {vector}.Count;\n");
-        paired.Append("    {\n").Append(two).Append("    }\n}\n");
-        foreach (var chain in simd.Chains)
-        {
-            int bar = chain.IndexOf('|');
-            string name = chain.Substring(0, bar), op = chain.Substring(bar + 1);
-            paired.Append(op == "+" ? $"{name} = {name} + {name}b;\n" : $"{name} = {Kernel.V}.{op}({name}, {name}b);\n");
-        }
+        string loop = $"for (nint last = rows - 2 * {vector}.Count; i <= last; i += {vector}.Count)\n{{\n"
+            + "    {\n" + one + "    }\n" + $"    i += {vector}.Count;\n" + "    {\n" + two + "    }\n}\n";
+        paired.Append(ReduceOp.PairOf(simd.Chains, "rows", vector + ".Count", loop,
+            string.Concat(simd.Chains.Select(chain => $"{chain.Name} = {chain.Op!.Step(Kernel.V, chain.Name, chain.Name + "b")};\n"))));
         return Locals(before + paired + one + simd.Fold) + columns + 1 > InlinedLocals ? null : paired.ToString(); // + the next loop's own last
     }
 
@@ -887,7 +881,7 @@ public sealed partial class SystemGenerator
         // carried lanes loaded, added and stored): CycleHoles' one count at 256 bits ran 4-10 % slower carried, level
         // at the other widths. A fold of several accumulators, or a Min / Max (a tree of halves; of floats the IEEE
         // sequence, three instructions a step), pays: TallyHoles 4-18 % and SpreadHoles 8-58 % faster.
-        return carried.Count >= 2 || simd.Fold.Contains("Across(") ? carried : [];
+        return carried.Count >= 2 || ReduceOp.FoldsByTree(simd.Fold) ? carried : [];
     }
 
     private static readonly Regex FoldedLanes = new(@"\b__a\d+_\d+(?:_\d|c)?\b");
@@ -923,9 +917,8 @@ public sealed partial class SystemGenerator
         foreach (var (name, _) in carried)
         {
             string line = fold.Split('\n').First(l => Names(l, name));
-            string op = line.Contains("MinAcross") ? "Min" : line.Contains("MaxAcross") ? "Max" : "+";
             string field = WordField(name);
-            combine.Append(op == "+" ? $"    {field} += {name};\n" : $"    {field} = {Kernel.V}.{op}({field}, {name});\n");
+            combine.Append($"    {ReduceOp.OfFold(line).Into(Kernel.V, field, name)}\n");
             first.Append($"    {field} = {name};\n");
         }
         return text + $"if ({ran})\n{{\n{combine}}}\nelse\n{{\n{first}    {ran} = true;\n}}\n";

@@ -1,6 +1,8 @@
+using System;
 using System.ComponentModel;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
 namespace EasyEcs;
@@ -9,6 +11,8 @@ namespace EasyEcs;
 // [MinBy] / [MaxBy] reduction's best key and its row, and a Min / Max reduction's lowest or highest lane, each by a tree
 // of halves (512 -> 256 -> 128 bits, then the lanes moved down within 128 bits) instead of lane by lane. A lane read at a
 // variable index stored the whole vector to the stack for each lane (two or three 64-byte stores a lane at 512 bits).
+// A product and the bitwise operations take the same tree over their step (ILaneFold), a bool any or all rows set one
+// test of its mask lanes (AnyAcross, AllAcross). Which operation folds how is the generator's table (Kernel/ReduceOp.cs).
 // Generated code only.
 
 public partial interface ILane<TSelf, T>
@@ -30,6 +34,68 @@ public partial interface ILane<TSelf, T>
 
     /// <summary>The highest of the lanes, as <c>Max</c> folds them (<see cref="LaneKernel.MaxAcross{T}(Vector128{T})"/>).</summary>
     static abstract T MaxAcross(TSelf a);
+
+    /// <summary>The lanes folded by <typeparamref name="F"/> (<see cref="LaneKernel.Across{T, F}(Vector128{T})"/>).</summary>
+    static abstract T Across<F>(TSelf a) where F : struct, ILaneFold;
+
+    /// <summary>Whether some lane of a mask is set (<see cref="LaneKernel.AnyAcross{T}(Vector128{T})"/>).</summary>
+    static abstract bool AnyAcross(TSelf mask);
+
+    /// <summary>Whether every lane of a mask is set (<see cref="LaneKernel.AllAcross{T}(Vector128{T})"/>).</summary>
+    static abstract bool AllAcross(TSelf mask);
+}
+
+/// <summary>
+/// An operation that folds two lanes into one, whatever their order: the step of <see cref="LaneKernel.Across{T, F}(Vector512{T})"/>'s
+/// tree. An operation of the generator's table without a member of its own is one struct here.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface ILaneFold
+{
+#pragma warning disable CS1591 // the operation, lane by lane
+    static abstract Vector256<T> Of<T>(Vector256<T> a, Vector256<T> b);
+    static abstract Vector128<T> Of<T>(Vector128<T> a, Vector128<T> b);
+#pragma warning restore CS1591
+}
+
+/// <summary>A product (integers wrap).</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public readonly struct ProductFold : ILaneFold
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<T> Of<T>(Vector256<T> a, Vector256<T> b) => a * b;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector128<T> Of<T>(Vector128<T> a, Vector128<T> b) => a * b;
+#pragma warning restore CS1591
+}
+
+/// <summary>The bits every lane sets.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public readonly struct AndFold : ILaneFold
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<T> Of<T>(Vector256<T> a, Vector256<T> b) => a & b;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector128<T> Of<T>(Vector128<T> a, Vector128<T> b) => a & b;
+#pragma warning restore CS1591
+}
+
+/// <summary>The bits some lane sets.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public readonly struct OrFold : ILaneFold
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<T> Of<T>(Vector256<T> a, Vector256<T> b) => a | b;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector128<T> Of<T>(Vector128<T> a, Vector128<T> b) => a | b;
+#pragma warning restore CS1591
+}
+
+/// <summary>The bits an odd number of lanes sets.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public readonly struct XorFold : ILaneFold
+{
+#pragma warning disable CS1591
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<T> Of<T>(Vector256<T> a, Vector256<T> b) => a ^ b;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector128<T> Of<T>(Vector128<T> a, Vector128<T> b) => a ^ b;
+#pragma warning restore CS1591
 }
 
 public partial struct Lane512<T>
@@ -42,6 +108,9 @@ public partial struct Lane512<T>
         LaneKernel.KeptRow(keys.V, rows.V.As<T, int>(), keys2.V, rows2.V.As<T, int>(), lowest, out key);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T MinAcross(Lane512<T> a) => LaneKernel.MinAcross(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T MaxAcross(Lane512<T> a) => LaneKernel.MaxAcross(a.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Across<F>(Lane512<T> a) where F : struct, ILaneFold => LaneKernel.Across<T, F>(a.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool AnyAcross(Lane512<T> mask) => LaneKernel.AnyAcross(mask.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool AllAcross(Lane512<T> mask) => LaneKernel.AllAcross(mask.V);
 #pragma warning restore CS1591
 }
 
@@ -55,6 +124,9 @@ public partial struct Lane256<T>
         LaneKernel.KeptRow(keys.V, rows.V.As<T, int>(), keys2.V, rows2.V.As<T, int>(), lowest, out key);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T MinAcross(Lane256<T> a) => LaneKernel.MinAcross(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T MaxAcross(Lane256<T> a) => LaneKernel.MaxAcross(a.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Across<F>(Lane256<T> a) where F : struct, ILaneFold => LaneKernel.Across<T, F>(a.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool AnyAcross(Lane256<T> mask) => LaneKernel.AnyAcross(mask.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool AllAcross(Lane256<T> mask) => LaneKernel.AllAcross(mask.V);
 #pragma warning restore CS1591
 }
 
@@ -68,6 +140,9 @@ public partial struct Lane128<T>
         LaneKernel.KeptRow(keys.V, rows.V.As<T, int>(), keys2.V, rows2.V.As<T, int>(), lowest, out key);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T MinAcross(Lane128<T> a) => LaneKernel.MinAcross(a.V);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T MaxAcross(Lane128<T> a) => LaneKernel.MaxAcross(a.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static T Across<F>(Lane128<T> a) where F : struct, ILaneFold => LaneKernel.Across<T, F>(a.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool AnyAcross(Lane128<T> mask) => LaneKernel.AnyAcross(mask.V);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static bool AllAcross(Lane128<T> mask) => LaneKernel.AllAcross(mask.V);
 #pragma warning restore CS1591
 }
 
@@ -216,6 +291,115 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T MaxAcross<T>(Vector<T> a) =>
         Vector<byte>.Count == 64 ? MaxAcross(a.AsVector512()) : Vector<byte>.Count == 32 ? MaxAcross(a.AsVector256()) : MaxAcross(a.AsVector128());
+
+    /// <summary>
+    /// The lanes folded by <typeparamref name="F"/> (a product, a bitwise operation), by <see cref="MinAcross{T}(Vector512{T})"/>'s
+    /// tree of halves: any order gives the fold lane by lane (an integer product wraps; one of floats is FloatMode.Fast's).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Across<T, F>(Vector512<T> a) where F : struct, ILaneFold =>
+        typeof(F) == typeof(ProductFold) && Unsafe.SizeOf<T>() == 8 && !IsFloat<T>() ? Times(Across<T, F>(a.GetLower()), Across<T, F>(a.GetUpper()))
+        : Across<T, F>(F.Of(a.GetLower(), a.GetUpper()));
+
+    /// <inheritdoc cref="Across{T, F}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Across<T, F>(Vector256<T> a) where F : struct, ILaneFold =>
+        typeof(F) == typeof(ProductFold) && Unsafe.SizeOf<T>() == 8 && !IsFloat<T>() ? Times(Across<T, F>(a.GetLower()), Across<T, F>(a.GetUpper()))
+        : Across<T, F>(F.Of(a.GetLower(), a.GetUpper()));
+
+    /// <inheritdoc cref="Across{T, F}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Across<T, F>(Vector128<T> a) where F : struct, ILaneFold
+    {
+        // a vector's product of integers takes 10 cycles (15 of 8-byte ones), a register's 3: the tree's last steps cost a
+        // table of ten rows more than its rows one by one
+        if (typeof(F) == typeof(ProductFold) && Unsafe.SizeOf<T>() >= 4 && !IsFloat<T>())
+        {
+            ulong low = a.AsUInt64().ToScalar(), high = a.AsUInt64().GetElement(1);
+            if (Unsafe.SizeOf<T>() == 8) return Unsafe.BitCast<ulong, T>(low * high);
+            return Unsafe.BitCast<uint, T>((uint)low * (uint)high * ((uint)(low >> 32) * (uint)(high >> 32)));
+        }
+        a = F.Of(a, Vector128.Shuffle(a.AsInt64(), Vector128.Create(1L, 0L)).As<long, T>());
+        if (Unsafe.SizeOf<T>() <= 4) a = F.Of(a, Vector128.ShiftRightLogical(a.AsUInt64(), 32).As<ulong, T>());
+        if (Unsafe.SizeOf<T>() <= 2) a = F.Of(a, Vector128.ShiftRightLogical(a.AsUInt64(), 16).As<ulong, T>());
+        if (Unsafe.SizeOf<T>() == 1) a = F.Of(a, Vector128.ShiftRightLogical(a.AsUInt64(), 8).As<ulong, T>());
+        return a.ToScalar();
+    }
+
+    /// <inheritdoc cref="Across{T, F}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static T Across<T, F>(Vector<T> a) where F : struct, ILaneFold =>
+        Vector<byte>.Count == 64 ? Across<T, F>(a.AsVector512()) : Vector<byte>.Count == 32 ? Across<T, F>(a.AsVector256()) : Across<T, F>(a.AsVector128());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsFloat<T>() => typeof(T) == typeof(float) || typeof(T) == typeof(double);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T Times<T>(T a, T b) => Unsafe.BitCast<ulong, T>(Unsafe.BitCast<T, ulong>(a) * Unsafe.BitCast<T, ulong>(b));
+
+    /// <summary>Whether some lane of <paramref name="mask"/> is set (each lane all ones or zero).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AnyAcross<T>(Vector512<T> mask) => mask != Vector512<T>.Zero;
+
+    /// <inheritdoc cref="AnyAcross{T}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AnyAcross<T>(Vector256<T> mask) => mask != Vector256<T>.Zero;
+
+    /// <inheritdoc cref="AnyAcross{T}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AnyAcross<T>(Vector128<T> mask) => mask != Vector128<T>.Zero;
+
+    /// <inheritdoc cref="AnyAcross{T}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AnyAcross<T>(Vector<T> mask) => mask != Vector<T>.Zero;
+
+    /// <summary>Whether every lane of <paramref name="mask"/> is set (each lane all ones or zero).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AllAcross<T>(Vector512<T> mask) => mask == Vector512<T>.AllBitsSet;
+
+    /// <inheritdoc cref="AllAcross{T}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AllAcross<T>(Vector256<T> mask) => mask == Vector256<T>.AllBitsSet;
+
+    /// <inheritdoc cref="AllAcross{T}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AllAcross<T>(Vector128<T> mask) => mask == Vector128<T>.AllBitsSet;
+
+    /// <inheritdoc cref="AllAcross{T}(Vector512{T})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AllAcross<T>(Vector<T> mask) => mask == Vector<T>.AllBitsSet;
+
+    /// <summary>
+    /// Whether <paramref name="value"/>, a caller's by <c>ref</c>, lies in the <paramref name="rows"/> rows from
+    /// <paramref name="column"/>: a run then runs row by row through the ref itself, as each row may read what the one
+    /// before wrote.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Holds<TColumn, T>(ref readonly TColumn column, nint rows, ref readonly T value) =>
+        (nuint)Unsafe.ByteOffset(in Unsafe.As<TColumn, byte>(ref Unsafe.AsRef(in column)), in Unsafe.As<T, byte>(ref Unsafe.AsRef(in value))) < (nuint)(rows * Unsafe.SizeOf<TColumn>());
+
+    /// <inheritdoc cref="Holds{TColumn, T}(ref readonly TColumn, nint, ref readonly T)"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Holds<TItem, T>(ReadOnlySpan<TItem> items, ref readonly T value) => Holds(in MemoryMarshal.GetReference(items), items.Length, in value);
+
+    /// <inheritdoc cref="Holds{TColumn, T}(ref readonly TColumn, nint, ref readonly T)"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Holds<TItem, T>(Span<TItem> items, ref readonly T value) => Holds((ReadOnlySpan<TItem>)items, in value);
 
     // the lanes of a moved down by `bytes` (8: the halves swapped, a pshufd; less: each 8-byte lane shifted, a psrlq):
     // lane 0 then holds what lane bytes / size held, the only lane a fold reads at its end

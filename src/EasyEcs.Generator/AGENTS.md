@@ -197,11 +197,13 @@ Declarations/TileParts.cs           a tile's key and a window's key read once fo
 ```
 Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as their integer's lanes, a bool
                     component of one field as 1-byte lanes read as a mask, a tag as a filter with no lanes;
-                    ++ / -- as a value (Step); a ref singleton written only as running sums, counts, Mins or
-                    Maxes folded once per run (RunningTotals); a [MinBy] / [MaxBy] kept row as the best key and
+                    ++ / -- as a value (Step); a ref singleton or a caller's ref value (a number, a bool, a
+                    struct of them) written only as reductions, folded once per run (RunningTotals, Summed); a [MinBy] / [MaxBy] kept row as the best key and
                     its row per lane (KeptReduction, KeptRowWrite); Kernel.Vectorize: the loop, or the
                     reason EECS055 / EECS056 report, as a ScalarReason: fixable or inherent; a lambda pass's
                     body through the same Translate, with its Lane);
+                    Kernel/ReduceOp.cs: the table of the reductions' operations (sum, product, and, or, xor, Min, Max:
+                    identity, step, fold, how code writes each), read by every place that reduces, the analyzer's too;
                     Kernel/Kernel.Unrolled.cs: loops of a constant trip count of at most 16 steps (a for from a
                     constant by 1 to a constant, a foreach over an inline array) translated step after step,
                     the counter a constant per step, each step's names those of the first; an [InlineArray]
@@ -264,8 +266,8 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     per offset; a span written and read at another offset stays scalar), the counter also
                     read as a value (lanes of
                     the indexes, WideIndex for 8-byte integers), a bound the loop does not write; variables of
-                    the method written only as sums, Mins or Maxes (SumOf: Lane.Sums, Kernel.Summed's
-                    reductions folded into the variable); the body desugared into a static local function
+                    the method written only as reductions (ReduceOp.Of: Lane.Sums, Kernel.Summed's
+                    reductions folded into the variable; Shared: a ref one tested against what the loop reads); the body desugared into a static local function
                     whose ref parameters are the elements (Lane.Streams), bound in the loop's place, its
                     calls inlined, and translated by Kernel; break, return, nested loops and other writes of
                     the method's variables stay scalar, the last (and the index inside another index)
@@ -350,7 +352,9 @@ Shared/Polyfills.cs       IsExternalInit (records) and System.Index (list patter
 ## Systems/
 
 ```
-Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or per run of rows; INoStructuralChanges when
+Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or per run of rows; EmitInPlace: a run whose rows hold
+                                      the caller's ref value, LaneKernel.Holds, runs the method through it; Direct: no copy, as no run can tell
+                                      (Symbols.Unlocated); INoStructuralChanges when
                                       the method cannot change structure; Parallel -> chunked jobs; [Changed<T>] /
                                       [Removed<T>] -> Since(LastRunTick + 1) and a read of T; Mut<T> -> a write stamped per
                                       write; Slices -> the slice of the run; ChunkSize -> the chunkSize argument; Lookup reads at an id of an in component, key probes (TryFind / Find / Count at an in component's key) and reads at the ids of an in buffer's elements (Chases), no vector loop -> a twin job (Job{i}Chases) over runs of rows prefetching each chase's stages k rows apart (records 2k and rows k ahead; probes by the index's representation), which the pass runs past the last-level cache (EmitChases, EmitPass; parallel: the twin is a batch job per chunk, ForEachBatchParallel); [Consume] -> DestroyAll of
@@ -648,7 +652,7 @@ method's body produced, so no symbol is bound again. A job is flat when:
   and a sum under one equality (`var __m0 = Equals(x, y)` used once by `ConditionalSelect(__m0, a + v, a)`:
   `LI.AddWhereEqual`, the masked add; through a mask local or `SelectEqual` the add is blended); its identity and
   accumulators (`Reduction`) are declared before the walk's loop, its fold (lanes summed, Min / Max by `LF.MinAcross`
-  / `MaxAcross`, a tree of halves: shape 24) follows it, into the run's `Reduce<T>` (`l1`) or a singleton's running total (`s1`), which the walk's struct holds
+  / `MaxAcross`, a tree of halves: shape 24) follows it, into the run's `Reduce<T>` (`l1`) a singleton's running total (`s1`) or the run's copy of a caller's value, which the walk's struct holds
   by reference; a width folds only when its loop ran (`if (i >= end) return;`, the emitted loops' guard). Integer sums
   wrap and Min / Max (of ints, and of floats: IEEE's, NaN and the zeros included) take any order, so the third width
   changes no result. A float reduction's accumulators (`Code.Chains`, a chain of 3-4 cycles a vector) are paired

@@ -1971,8 +1971,8 @@ when what stops the loop is what the method computes (a call, a 64-bit integer d
 
 The same id has a second message for a method that runs row by row and has a `for` or `foreach` loop over a `Span`,
 `ReadOnlySpan` or `DynamicBuffer`: "This loop of [ForEach] method 'A' runs one element at a time", on the loop keyword.
-Typical causes: a `break`, a float sum without `FloatMode.Fast`, a variable of the method written other than as a sum,
-`Min` or `Max`, or a span written and read at another index. A `var` whose type comes from a member the generator writes
+Typical causes: a `break`, a float sum without `FloatMode.Fast`, a variable of the method written other than as one
+[reduction](/en/docs/guide/performance/vector-loops#reductions), or a span written and read at another index. A `var` whose type comes from a member the generator writes
 into your project (`var blocks = chunk.WriteBlock().SetCount(n)`) also keeps the loop scalar: the generator cannot see
 its own members while it writes the loop. Declare the type: `Span<Block> blocks = ...`.
 
@@ -1985,6 +1985,9 @@ Other common reasons:
 | lanes of two sizes that are too far apart (a byte beside a `float`) | widen the byte to a 2-byte number, or split the method |
 | a comparison with a float total skips a NaN and keeps the first of 0 and -0 | write the `Math.Max` or `Math.Min` it names. The two differ for a NaN and for 0 and -0; for integers they are the same, and either is a vector loop |
 | a field of the reduction is not a lane type of the sizes named | count rows into it (`+= 1`), or give the total the size of the column, or twice it |
+| it writes a `ref` parameter or a variable other than as one reduction | write every use in one of the [listed forms](/en/docs/guide/performance/vector-loops#reductions), one operation per variable, and do not read it in the method |
+| it takes by `ref` a variable of a type its components or other values hold (a method that changes structure or emits records) | reduce into a `ref Reduce<T>` or a singleton |
+| it takes a variable by `ref`, which may lie in what a row reads through a `Lookup<T>`, a buffer or its `Entity` | the same, or a variable of a type that parameter does not hold (a `ref long` total of `int` values) |
 | it uses a cell other than at constant offsets, or takes a parameter by `ref` (a cell method) | read the cell as `c.Value` and `c[dx, dy, dz]` with constants; return a per-tile total through `ref Reduce<T>` |
 | it reads a tile's cells at the loop's index | write a [cell method](/en/docs/guide/performance/grids), or load whole vectors in the loop |
 | it calls a method or constructor the loop cannot see | call it in a `[ForEach]` method of its own, or set the fields by name. [Your own helpers](/en/docs/guide/performance/vector-loops#helpers) are inlined unless virtual, recursive or holding a loop or lambda |
@@ -2953,8 +2956,8 @@ public ref struct CountDamage
 **A singleton accumulated row by row.** Warning. Code fix: for a total that grows across updates (declared `[Accumulate]`, or made so by the fix): the parameter as a `ref Reduce<T>`, and `T` declared `[Accumulate]`, a struct or record struct of numbers also `partial` with `[Sum]` and the other operations on their members. A singleton that system code resets has no fix.
 
 Every row of the pass writes a `ref` singleton parameter, so the method cannot run in parallel: each chunk would race
-on the singleton ([EECS010](#eecs010)). On one thread it can still be a vector loop, for sums, `Math.Min` and `Math.Max`
-(a float sum under `FloatMode.Fast`).
+on the singleton ([EECS010](#eecs010)). On one thread it can still be a
+[vector loop](/en/docs/guide/performance/vector-loops#reductions).
 A [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) parameter gives each chunk a partial result of its own,
 starting at `T`'s identity, and combines the partial results into `T` when the pass ends. The sums, minimums and
 maximums are the same, and the method may take `Parallel = true`.
@@ -2968,7 +2971,7 @@ constant given to a field, `AddSingleton`, `RemoveSingleton`, or the generated `
   it keeps its value and each pass's result is combined into it.
 
 The rule reports when every use of the parameter accumulates into a field: `+=`, `-=`, `++`, `--`, `*=`, `|=` and `&=`
-of a bool, `Math.Max` or `Math.Min` of the field, or `if (x > s.F) s.F = x;`. Each field must be accumulated one way,
+of a bool, the same written out (`s.F = s.F + x`), `Math.Max` or `Math.Min` of the field, or `if (x > s.F) s.F = x;`. Each field must be accumulated one way,
 and the message names the attributes that declare them.
 
 A method that can change structure runs on one thread anyway and is not reported.

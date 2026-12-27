@@ -173,9 +173,9 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   buffers, 1 and 4 threads, 0 B; and the generated text of existing code unchanged but for the loop lines (dump both
   trees with EmitCompilerGeneratedFiles: file names of lambda and tile-load files hash the source path, compare those by
   content).
-  What an element loop takes beyond writing its elements: a variable of the method written only as a sum, Min or Max
-  (`t += e`, `t = Math.Min(t, e)`, a masked `n++`: `SumOf` → `Lane.Sums` → `Kernel.Summed`, a `Reduction` with no T
-  whose lanes start at the identity, -0 for a float sum, and fold into the variable when the vectors stop, also at a
+  What an element loop takes beyond writing its elements: a variable of the method written only as one reduction
+  (`t += e`, `t = Math.Min(t, e)`, a masked `n++`, `found |= c`: `ReduceOp.Of` → `Lane.Sums` → `Kernel.Summed`, a
+  `Reduction` with no T whose lanes start at the operation's identity and fold into the variable when the vectors stop, also at a
   bail after the vector's lanes are set back; a float sum only under FloatMode.Fast, two chains as a row loop's);
   the index read as a value (`_index`: lanes `Row + Indices` of int; widened to an 8-byte integer through
   `WideIndex`, which keeps the int's low 32 bits and sign-extends as the conversion does); a batch method's loops over
@@ -225,10 +225,21 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   `SimdMode.Auto` (above, D131); a per-element parameter for buffers would say what an inner loop says.
 - **Hand-written SIMD where the plain form vectorizes** is reported (`audit-analyzer`, written by hand where the
   generator writes it): `Vector128` / `Vector<T>` code in a batch or tile method whose plain form becomes the same loop.
+- **Reductions** (D191): every operation is one row of `Kernel/ReduceOp.cs` (identity, step, fold, how code writes it,
+  whether order shows, whether its chain takes two sets), and every place that reduces reads it: recognition
+  (`ReduceOp.Read` / `Of` / `Combination`), attributes, `EECS065` / `EECS086`, the emitted loops and the lane kernel. Never
+  match an operation anywhere else; a new one is a row there and an `ILaneFold` in Core's LaneKernel.Folds.cs, with its
+  cases in ReduceOpTests (every lane type, every destination, holes, no AVX-512, no AVX) and ReduceOpBenchmark.
+  A caller's `ref` may lie in a row the pass reads: `LaneKernel.Holds` tests it once per run and sends the run to
+  `__InPlace`, the method through the `ref` itself, for the row form too (its copy in a local hid what the rows wrote).
+  A loop that marks rows or emits records cannot go back to its rows, so it refuses a `ref` whose type its components hold.
+  Memory with no address before the rows run (`Lookup<T>`, World, the Entity in a cold branch, a tile, a buffer's or an
+  array's elements) is `Symbols.Unlocated`: the method stays row by row without the copy. A new kind of parameter through
+  which a row reads memory gets its case in `MayShareMemory` (testable once a run) or `Unlocated`, and one in ReduceAliasTests.
 - **Per-chunk parameters**: `Reduce<T>` (lane partials combined in chunk order), `Emit<T>` (records of the passing
-  rows compacted, in row order); a singleton taken by `ref` and written only as running sums, counts, Mins or Maxes
-  (`Kernel.RunningTotals`: identity accumulators folded into its fields once per run, single thread; a float sum needs
-  FloatMode.Fast); a `[MinBy]` / `[MaxBy]` kept row of a 4-byte key and one Entity / EntityId field, written
+  rows compacted, in row order); a singleton or a value of the caller's (a number, a bool, a struct of them) taken by
+  `ref` and written only as reductions (`Kernel.RunningTotals`, `Summed`: identity accumulators folded into it once per
+  run, single thread); a `[MinBy]` / `[MaxBy]` kept row of a 4-byte key and one Entity / EntityId field, written
   `if (key < r.Value.Key) r.Value = new T { Key = key, Holder = e.Id };` (`Kernel.KeptReduction` / `KeptRowWrite`: the
   best key and its row per lane, a tie to the lower row, as the method's strict compare keeps the first); on the lane kernel a
   row is a running vector started at `LI.Create((int)i) + LI.Indices` and stepped by the lanes' count, the holder an

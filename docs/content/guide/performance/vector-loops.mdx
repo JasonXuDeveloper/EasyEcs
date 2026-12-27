@@ -156,8 +156,8 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
 | A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]` of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
-| A singleton by `ref` that the method only adds to, or keeps a minimum or maximum in (`totals.Count += x`) | Yes, on one thread. A float sum needs `FloatMode.Fast` |
-| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes for `[Sum]`, `[Min]` and `[Max]` fields. `[Product]`, `[All]` and `[Any]` run one row at a time; a float sum needs `FloatMode.Fast`. A maximum is `t.Max = Math.Max(t.Max, x)`, or `if (x > t.Max) t.Max = x` for integers. A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
+| A value the caller passes by `ref`, or a singleton by `ref`, that the method only [reduces into](#reductions) (`total += x`, `totals.Count++`) | Yes, on one thread |
+| [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes, on any number of threads, when each field takes one of the [operations](#reductions). A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
 | `Entity` | Yes, for the changes and records below |
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
@@ -234,6 +234,27 @@ A component with `[StructLayout(LayoutKind.Sequential)]` and no `Pack` or `Size`
 
 **A `bool`** among other fields that the method uses keeps it scalar: put the flag in a component of its own, or use a
 tag.
+
+### Reductions [#reductions]
+
+A variable every row combines its value into gets one partial result per lane, and the lanes
+are combined when the vectors end. It works for a number, a `bool`, or a struct of them the caller passes by `ref`, for
+a singleton's fields, for a `Reduce<T>`, and for a variable that a loop over a span or a buffer writes:
+
+| Operation | Written as | Result |
+| --- | --- | --- |
+| Sum, count | `t += x`, `t -= x`, `t++`, `t--` | Exact for integers. A float sum needs `FloatMode.Fast` |
+| Product | `t *= x` | As a sum |
+| Bits | `t &= x`, `t \|= x`, `t ^= x` | Exact |
+| Minimum, maximum | `t = Math.Min(t, x)`, `Math.Max`; for integers also `if (x > t) t = x` | Exact, NaN and -0 included |
+| Any row, every row | `found \|= x == 3`, `if (x == 3) found = true`; `all &= x > 0`, `if (x <= 0) all = false` | Exact |
+
+`t = t + x` is the same as `t += x`, for each operator. Each variable takes one operation, under any condition, and the
+method reads it nowhere else: a running total written into the rows needs them one by one. If the variable the caller
+passes lies in a component the pass reads, each row must see what the row before it wrote, so the pass tests for that
+once per run of rows and then runs the method row by row. What a row reads through a `Lookup<T>`, its `Entity`, a tile or
+a buffer cannot be tested ahead: if that holds the variable's type (a `Lookup<Health>` of an `int` beside a `ref int` total),
+the method runs row by row. A `Reduce<T>`, or a total of another type (`ref long`), keeps the vector loop.
 
 ### Your own helpers [#helpers]
 

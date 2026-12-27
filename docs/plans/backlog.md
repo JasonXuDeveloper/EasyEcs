@@ -2343,31 +2343,24 @@ numbers are written once about the final code).
             ten is level with row by row (1.01-1.03; it was 0.92-0.97), its row loop the same instructions at another address.
       - [ ] `ParallelQueryComparison` 1.06 (DefaultEcs): scalar. The nearest of 16 points of a `static readonly` array is a
             loop of constant length per lane; its reads broadcast, the conditional tuple a select.
-      - [ ] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
+      - [x] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
             from the 200 tag changes (5c) by a profile. On the VM 29.5 us: the pass 26.7, the tag changes 2.2 (11 ns each),
             choosing the units 0.3; there 0.91 of Friflo's time, CI's 1.10 not reproduced.
             Cause (2026-12-26): the pass is scalar. A sum into the caller's own variable
             (`[ForEach] static void Sum(in Vigor vigor, ref long total) => total += vigor.Value;`) runs row by row, while the
             same sum into a singleton (`Kernel.RunningTotals`), a `Reduce<T>` or an element loop's variable is a vector loop.
-            To build: "One table of reduction operations", next.
-      - [ ] **One table of reduction operations** (L76; after `level-rows`, the same files). Today a loop reduces by a sum,
-            a count, Min and Max only; `[Product]`, `[All]`, `[Any]`, `&=`, `|=`, `^=` and `*=` run row by row, and the
-            operations are recognized, given their identity and folded in separate places (`AttributeOps`, `CombineOps`,
-            `RunningTotals.TotalOp`, `Summed`, the folds).
-            - One table: an operation's identity, its step on lanes, its fold across lanes, its combination with the value
-              held before, and the lane types it is exact for. Every place that reduces reads it.
-            - Operations: `+`, `-`, `++`, `--`, `*`, `&`, `|`, `^`, Min, Max, a comparison keeping an integer's extremum
-              (`GuardedExtremum`), a bool set by any or all rows (`|=`, `&=`, `if (c) found = true;`), and the kept row
-              (`[MinBy]` / `[MaxBy]`). Integers wrap, so their order does not matter; a float sum or product only under
-              FloatMode.Fast; an int row into a long, where the wider lane has the operation.
-            - Destinations: a caller's `ref` value of a primitive type (new) or a struct of such fields (new), a singleton by
-              ref, `Reduce<T>` (attributes or a hand-written Combine), an element loop's variable; with lambdas too.
-            - Limits: a `ref` that points into a column the loop reads keeps the row form; in parallel the caller's `ref`
-              stays EECS010's. A variable the method also reads elsewhere (a running prefix) keeps its reason.
-            - A search that could stop at its first hit (`[Any]`) must not lose to the row form: measure it.
-            - Proof: each operation by lane type against the method row by row (random values, extremes, NaN and -0, masks,
-              tails, 512 / 256 / 128 bits), a benchmark per operation and destination, `DisableComparison`; EECS055 /
-              EECS056 texts, threading.mdx and vector-loops.mdx (both say `[Product]`, `[All]`, `[Any]` stay row by row).
+            Built with "One table of reduction operations", next: 41 us to 11 at 100 switched (three
+            interleaved rounds, 0.27-0.32), 0.92-0.94 at 10,000, where the tag changes are the cost. CI's number is still to be
+            taken.
+      - [x] **One table of reduction operations** (L76; D191, branch `reductions`): `Kernel/ReduceOp.cs` holds `+ * & | ^`, Min and
+            Max, each with its identity, step, fold and written forms, and every place that reduces reads it, the analyzer's
+            EECS065 / EECS086 too. New destinations: a caller's `ref` number, bool or struct of them. A `ref` that lies in a row
+            the pass reads is found once per run (`LaneKernel.Holds`) and that run goes to the method; the row form had the same
+            wrong result. `ReduceOpTests` (every operation, lane type and destination, holes), `ReduceOpBenchmark`. Memory
+            without an address before the rows run (`Lookup<T>`, World, Entity.Get, a tile's cells, a buffer's or an array's
+            elements) that holds the variable's type keeps the method row by row, on the variable itself (EECS055,
+            `Symbols.Unlocated`, `ReduceAliasTests`); so does a loop that marks rows or emits records for a `ref` of a type its
+            components hold.
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:

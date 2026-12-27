@@ -523,6 +523,109 @@ internal static class Symbols
         }
     }
 
+    /// <summary>
+    /// The caller's variables a one-thread pass takes by <c>ref</c>, each with a parameter whose memory it may lie in: a
+    /// component's column (<c>ref world.Get&lt;Vigor&gt;(e).Value</c> for a <c>ref int</c>), a singleton, another variable
+    /// taken by reference. A batch job runs its rows on a copy of the variable, so it asks at run time, per run, and takes
+    /// such a run row by row through the ref itself (SystemGenerator.EmitInPlace). By the types alone: the pairs are the
+    /// parameters whose type holds one of the variable's. Memory no address of a run's covers is
+    /// <see cref="Unlocated"/>'s.
+    /// </summary>
+    public static IEnumerable<(int Value, int Of)> MayShareMemory(IMethodSymbol method, bool outside)
+    {
+        for (int i = 0; i < method.Parameters.Length; i++)
+        {
+            var value = method.Parameters[i];
+            if (value.RefKind != RefKind.Ref || Classify(value, outside) != ParamKind.Context) continue;
+            for (int k = 0; k < method.Parameters.Length; k++)
+            {
+                var of = method.Parameters[k];
+                bool addressed = Classify(of, outside) switch
+                {
+                    ParamKind.Component or ParamKind.ComponentSpan or ParamKind.Mutable or ParamKind.Optional or ParamKind.View => true,
+                    ParamKind.Singleton => true,
+                    ParamKind.Context => (of.RefKind != RefKind.None || RunElement(of.Type) != null) && k != i,
+                    _ => false,
+                };
+                if (!addressed) continue;
+                if (MayHold(RunElement(of.Type) ?? of.Type, value.Type)) yield return (i, k);
+                // the other way round: the variable, a struct, holds what an `in` value of the caller's names
+                else if (of is { RefKind: not (RefKind.None or RefKind.Ref) } && Classify(of, outside) == ParamKind.Context && MayHold(value.Type, of.Type)) yield return (k, i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A caller's variable a one-thread pass takes by <c>ref</c>, with the parameter through which a row may read it at an
+    /// address no run knows before its rows ran, or null: a component of any entity (<c>Lookup&lt;T&gt;</c>, the World), the
+    /// cells of a tile, the elements of a row's buffer or array. Such a method runs row by row through the ref itself,
+    /// as nothing cheaper than its rows can tell. By the types alone, as <see cref="MayShareMemory"/>.
+    /// </summary>
+    public static (IParameterSymbol Value, IParameterSymbol Of)? Unlocated(IMethodSymbol method, bool outside)
+    {
+        foreach (var value in method.Parameters)
+        {
+            if (value.RefKind != RefKind.Ref || Classify(value, outside) != ParamKind.Context) continue;
+            foreach (var of in method.Parameters)
+            {
+                bool Any(ITypeSymbol type) => MayHold(type, value.Type) || Reaches(type, value.Type);
+                if (SymbolEqualityComparer.Default.Equals(of, value)) continue;
+                if (Classify(of, outside) switch
+                    {
+                        ParamKind.World => true,
+                        ParamKind.Lookup => Any(LookupElement(of.Type)!),
+                        ParamKind.Tile => Any(TileElements(of.Type)!.Value.Cell),
+                        ParamKind.Entity or ParamKind.Entities or ParamKind.Emit or ParamKind.Scratch or ParamKind.Reduction => false,
+                        ParamKind.View => Views.Fields((INamedTypeSymbol)of.Type).Any(f => Reaches(f.Component, value.Type)),
+                        _ => Reaches(RunElement(of.Type) ?? of.Type, value.Type), // a span's or an array's own elements are tested
+                    }) return (value, of);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The element type of a span or an array (of no arrays), whose elements one test of a run covers; else null.</summary>
+    public static ITypeSymbol? RunElement(ITypeSymbol type) =>
+        SpanElement(type) ?? (type is IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol } array ? array.ElementType : null);
+
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> leads to memory outside it that may hold a <paramref name="value"/>: the
+    /// elements of a buffer, a collection, an array or a span, what a pointer points to, the fields of a class.
+    /// </summary>
+    private static bool Reaches(ITypeSymbol type, ITypeSymbol value, HashSet<ITypeSymbol>? seen = null)
+    {
+        bool Any(ITypeSymbol t) => MayHold(t, value) || Reaches(t, value, seen);
+        seen ??= new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        if (type is IArrayTypeSymbol array) return Any(array.ElementType);
+        if (type is IPointerTypeSymbol pointer) return Any(pointer.PointedAtType);
+        if (type.SpecialType != SpecialType.None || type.TypeKind is not (TypeKind.Struct or TypeKind.Class) || type is not INamedTypeSymbol named || !seen.Add(type))
+            return false;
+        // A type of EasyEcs leads to its elements (DynamicBuffer<T>) or hides what it leads to (an Entity's World).
+        if (IsFramework(named)) return MaybeElement(named) == null && MutElement(named) == null && named.TypeArguments.Any(Any);
+        // A collection of another assembly, which may hide its array: by what it is a collection of.
+        if (named.DeclaringSyntaxReferences.Length == 0 && named.TypeArguments.Any(Any)) return true;
+        for (var t = named; t is { SpecialType: SpecialType.None }; t = t.BaseType)
+            foreach (var field in t.GetMembers().OfType<IFieldSymbol>())
+                if (!field.IsStatic && !field.IsFixedSizeBuffer && (named.TypeKind == TypeKind.Class || field.RefKind != RefKind.None ? Any(field.Type) : Reaches(field.Type, value, seen))) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> may have one of <paramref name="value"/> in its memory: it is one, or a
+    /// field of its fields is. A type parameter may be any type, and so may a private field of the runtime's structs, whose
+    /// reference assemblies name them <c>_dummy</c>; every other assembly keeps the fields of its structs. EasyEcs hands out
+    /// no ref to a field of its own (an EntityId's number).
+    /// </summary>
+    public static bool MayHold(ITypeSymbol type, ITypeSymbol value, int depth = 0)
+    {
+        if (SymbolEqualityComparer.Default.Equals(type, value) || type.TypeKind == TypeKind.TypeParameter || value.TypeKind == TypeKind.TypeParameter) return true;
+        if (type.SpecialType != SpecialType.None || type.TypeKind != TypeKind.Struct || type is not INamedTypeSymbol named) return false;
+        if (depth > 8 || named.TypeArguments.Any(t => MayHold(t, value, depth + 1))) return true;
+        return !IsFramework(named) && named.GetMembers().OfType<IFieldSymbol>().Any(f => !f.IsStatic
+            && (f.Name.StartsWith("_dummy", System.StringComparison.Ordinal)
+                || MayHold(f.IsFixedSizeBuffer ? ((IPointerTypeSymbol)f.Type).PointedAtType : f.Type, value, depth + 1)));
+    }
+
     public static bool Implements(ITypeSymbol type, string interfaceName)
     {
         foreach (var face in type.AllInterfaces)

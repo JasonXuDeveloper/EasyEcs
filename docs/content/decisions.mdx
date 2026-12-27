@@ -199,6 +199,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D188](#d188-prefetch-loop) | A list of handles is prefetched by the loop over it |
 | [D189](#d189-cold-branches) | Cold branches hold more, and cost little where rows take them |
 | [D190](#d190-links-by-place) | A dropped link is found in the index by its place in the buffer |
+| [D191](#d191-one-table-of-reductions) | One table of reductions, into the caller's variable too |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -5145,3 +5146,65 @@ Adding links and the memory they take are as before, for 1 to 20 links per sourc
 - **A source's links side by side in a run of an array**, with room for a power of two. As fast to drop a link (145 ns),
   but adding links took up to 1.7 times as long, and a source of 9 or 20 links up to 3 times the memory.
 - **The same search without branches.** Slower: 212 ns against 182.
+
+## D191. One table of reductions, into the caller's variable too [#d191-one-table-of-reductions]
+
+**Decision.** What a vector loop can reduce with is one table in the generator (`Kernel/ReduceOp.cs`): sum, product, `&`,
+`|`, `^`, `Min` and `Max`, each with the value a lane starts at, its step, how a vector's lanes combine at the end, how code
+writes it, and whether the order of the rows shows in the result. A `bool` set by any or every row is `|` or `&` over a
+mask. Every place that reduces reads the table: the attributes of a `Reduce<T>`, a hand-written `Combine`, a singleton, a
+variable of a loop over a span, the analyzer's rules about totals, and a value the caller passes by `ref` (a number, a `bool`,
+a struct of them), which ran row by row before.
+
+The caller's variable may lie in a row the pass reads (`Sum(world, ref entity.Get<Vigor>().Value)`). Each row then reads
+what the row before it wrote, which no loop over vectors does. A pass whose variable has a type that its components,
+singletons, spans, arrays or other `ref` and `in` values hold tests this once per run of rows, by address, and such a run goes to
+the method itself. A loop over the elements of a buffer or a span tests its span the same way.
+
+Some memory has no address before the rows run: a component of another entity (`Lookup<T>`, the `World`, `Entity.Get` in a cold
+branch), the cells of a `Tile`, the elements of a row's `DynamicBuffer` or array. Where such a parameter holds the variable's
+type, the method stays row by row and works on the variable itself. A loop that marks rows or emits records cannot go back
+to the rows, so there any component of that type does the same. [EECS055](/en/docs/guide/help/analyzer#eecs055)
+gives the reason for both. The types decide: a `ref int` beside a `Lookup<Position>` of floats is a vector loop.
+
+**Why.** `ref long total` is how a pass outside a system returns a total, and it was the one place where a sum had no
+vector loop. The recognition of `+=`, of `Math.Min`, of an attribute and of a `Combine` were four pieces of code that each
+knew some of the operations.
+
+Nanoseconds over 1,000 rows (`ReduceOpBenchmark`, three interleaved rounds, 0 B):
+
+| | Before | After | Before, rows with holes | After |
+| --- | --- | --- | --- | --- |
+| Sum of `int` into a `long` | 387-392 | 79 | 1,394-1,400 | 256-269 |
+| Count | 811-818 | 53-55 | 1,452-1,832 | 204-227 |
+| Highest `int` | 401-438 | 37-55 | 1,365-1,449 | 183-197 |
+| Highest `float` | 2,968-2,991 | 95-97 | 3,024-3,051 | 227-233 |
+| Product of `int` | 991-1,000 | 87-92 | 1,396-1,411 | 203-208 |
+| Product of `long` | 990-992 | 311-317 | 1,403-1,430 | 387-402 |
+| Product of `float`, `FloatMode.Fast` | 1,306-1,320 | 42-43 | 1,605-1,634 | 183-191 |
+| Bits set by some row | 383-391 | 34-36 | 1,354-1,383 | 174-176 |
+| Any row equal, `int` | 394-410 | 60-61 | 1,438-1,467 | 194-196 |
+| Any row equal, `byte` | 387-390 | 32 | 1,464-1,539 | 102-104 |
+| A struct of a sum, a maximum and a flag | 874-878 | 201-203 | 1,627-1,817 | 411-418 |
+
+At 10 rows without holes most take 0.71-1.07 of the time, and the products of integers cost up to 1.7 ns more (12.4-14.0
+before, 14.1-14.2 after). With holes 10 rows take 0.47-0.76 of the time. The method row by row (`SimdMode.Off`) pays for the
+test by address too: about 4 % over rows with holes, whose runs are short. `DisableComparison` with 100 of its 100,000
+entities switched goes from 41 µs to 11-13.
+
+**Considered.**
+- **Leaving a search at its first hit.** `found = found || x == 3` skips the comparison after a hit, but the pass still walks
+  every row. The vector loop compares every row and is level at 10 rows and 6 to 12 times faster at 1,000, so there is no
+  early exit to add.
+- **Refusing every variable that may lie in a component**, as the marking loops do. That would be most sums: a component
+  of an `int` and a `ref int` total.
+- **Keeping the row form's copy of the variable.** The generated job kept a copy per run, so with the variable in one of
+  its rows the later rows read a stale value. Both forms now take the test, and a method that reads memory no test covers
+  works without the copy. A load and a store of the variable per row then cost what the copy saved: a sum of other
+  entities' values goes from 34-35 ns to 42-45 over 10 rows and from 1,692-1,782 to 1,852-2,138 over 1,000.
+- **Searching every table for the variable before the pass**, so that a method with a `Lookup<T>` could keep the copy and
+  the vector loop. The search grows with the tables of the world, not with the rows of the pass, and says nothing about a
+  buffer's elements or what an `Entity` reads. A `Reduce<T>` needs no search.
+- **Passing the variable to the loop by reference.** The JIT then keeps it in memory, and at 10 rows waiting for that
+  store cost about 10 %. The loop holds the value and hands it back.
+- **A float sum or product without `FloatMode.Fast`.** It rounds by order, so its bits would change.

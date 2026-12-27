@@ -187,6 +187,10 @@ major or minor version that needs code changes? The
   ([D184](/en/docs/decisions#d184-x64-literal-masks)).
 - A `[ForEach]` method that destroys its entity and also counts it (`ref Reduce<T>`) or emits a record runs as a vector
   loop. See the [decision](/en/docs/decisions#d186-destroys-that-count).
+- A pass that adds into the caller's own variable (`ref long total`) is a vector loop, as one into a singleton or a
+  `Reduce<T>` is, and so is every reduction: products, `&`, `|`, `^`, and a `bool` set by any or all rows. See
+  [reductions](/en/docs/guide/performance/vector-loops#reductions) and the
+  [decision](/en/docs/decisions#d191-one-table-of-reductions).
 - Tables that grow or trim without a reservation do it faster, with fewer page faults.
 - The source generators and the analyzer do much less work per keystroke and per build.
 
@@ -213,6 +217,8 @@ major or minor version that needs code changes? The
 
 ### Fixes [#v4-8-0-fixes]
 
+- A `[ForEach]` method that takes a value by `ref` reads what earlier rows wrote when that value lies in a component or
+  singleton the pass takes, or in what a row reads of other entities, a tile, a buffer or an array. It kept a copy per run of rows, so those rows read the value from before the run.
 - A vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and gives
   the method's result over cleanup components and in queries that name a link component.
 - `Restore`, `Load` and `LoadEntities` no longer allocate on every call into a world with value, unique or relation
