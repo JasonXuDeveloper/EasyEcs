@@ -127,7 +127,7 @@ internal sealed partial class Kernel
         /// (<c>SystemGenerator.VectorLoops</c>). A float sum is here only under FloatMode.Fast, which allows another
         /// order of its rows; Min and Max give the same result in any order.
         /// </summary>
-        public EquatableArray<string> Chains { get; init; } = new([]);
+        public EquatableArray<Chain> Chains { get; init; } = new([]);
 
         /// <summary>
         /// The Lookup parameters whose chases the loop prefetches ahead of each vector (Kernel.Lookups.cs) when the job's
@@ -314,7 +314,7 @@ internal sealed partial class Kernel
     /// <summary>The components: their index (job column k), their lane fields in memory order, and whether they are written.</summary>
     private readonly Dictionary<IParameterSymbol, (int Index, LaneField[] Fields, bool Ref)> _components = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IParameterSymbol, string> _uniformParams = new(SymbolEqualityComparer.Default);
-    /// <summary>The Reduce&lt;T&gt; parameters: T's fields, how T.Combine combines each ("+", "Min", "Max"), the run's partial result.</summary>
+    /// <summary>The Reduce&lt;T&gt; parameters: T's fields, how T.Combine combines each (<see cref="ReduceOp"/>), the run's partial result.</summary>
     private readonly Dictionary<IParameterSymbol, Reduction> _reductions = new(SymbolEqualityComparer.Default);
 
     /// <summary>
@@ -528,15 +528,20 @@ internal sealed partial class Kernel
     /// <param name="Index">The parameter's position: its accumulators are <c>__a{Index}_{field}</c>.</param>
     /// <param name="Name">T's name, or the variable's: for messages.</param>
     /// <param name="Fields">T's fields, in declaration order; or the one lane of a variable an element loop sums into.</param>
-    /// <param name="Ops">How T.Combine combines each field: "+", "Min" or "Max"; or how the loop writes the variable.</param>
+    /// <param name="Ops">How T.Combine combines each field, or how the method writes the variable.</param>
     /// <param name="Partial">The run's partial result (a <c>Reduce&lt;T&gt;</c> local of the job), or the variable.</param>
     /// <param name="Type">T, the singleton reduced into; null for a variable of the method an element loop sums into
     /// (Kernel.Loops.cs), whose lanes fold into the variable itself.</param>
     /// <param name="Running">
     /// A singleton taken by ref whose written fields are running totals (<see cref="RunningTotals"/>): its lanes fold into
-    /// the singleton's fields themselves (<c>s{i}.F</c>), not into a Reduce&lt;T&gt;'s partial result.
+    /// the singleton's fields themselves (<c>s{i}.F</c>), not into a Reduce&lt;T&gt;'s partial result. A struct of the
+    /// caller's taken by ref the same (<c>l{i}.F</c>, the run's copy of it).
     /// </param>
-    private sealed record Reduction(int Index, string Name, LaneField[] Fields, string[] Ops, string Partial, INamedTypeSymbol? Type, bool Running = false, KeptRow? Kept = null);
+    private sealed record Reduction(int Index, string Name, LaneField[] Fields, ReduceOp[] Ops, string Partial, INamedTypeSymbol? Type, bool Running = false, KeptRow? Kept = null)
+    {
+        /// <summary>The value field <paramref name="f"/>'s lanes fold into, as the generated code names it.</summary>
+        public string Into(int f) => Type == null ? Partial : Running ? $"{Partial}.{Fields[f].Name}" : $"{Partial}.Value.{Fields[f].Name}";
+    }
 
     /// <summary>
     /// A <c>[MinBy]</c> / <c>[MaxBy]</c> reduction kept per lane (MPI's MINLOC): its key in <c>__a{i}_0</c> (field 0 of the
@@ -800,9 +805,9 @@ internal sealed partial class Kernel
 
         /// <summary>
         /// An element loop's body: its parameters that stand for variables of the method the loop sums into (by ref), with
-        /// the operation ("+", "Min", "Max"): reductions whose lanes fold into the variable (<see cref="Summed"/>).
+        /// the operation: reductions whose lanes fold into the variable (<see cref="Summed"/>).
         /// </summary>
-        public Dictionary<IParameterSymbol, string>? Sums { get; init; }
+        public Dictionary<IParameterSymbol, ReduceOp>? Sums { get; init; }
 
         /// <summary>A cell method's body: its <c>ref Reduce&lt;T&gt;</c> results per tile, which the lanes fold into (<see cref="Reduced"/>).</summary>
         public HashSet<IParameterSymbol>? Results { get; init; }
@@ -921,20 +926,20 @@ internal sealed partial class Kernel
         if (!method.ReturnsVoid) return new Unsupported("it returns a value");
         if (method.IsGenericMethod) return new Unsupported("it is generic");
         if (Symbols.WithBody(method, syntax, model).Item1 is { Body: null, ExpressionBody: null }) return null; // Vectorize: "it has no body"
-        return Declined(method, Symbols.IsRunner(method));
+        return Declined(method, Symbols.IsRunner(method), Symbols.IsParallel(method));
     }
 
     /// <summary><see cref="Declined(IMethodSymbol, MethodDeclarationSyntax, SemanticModel)"/> for a lambda.</summary>
     private static Unsupported? Declined(Lane lane) =>
         lane.Method.IsGenericMethod ? new Unsupported("it is generic") // a lambda's value is dropped: LambdaPass.Discards
-            : Declined(lane.Method, lane.Outside);
+            : Declined(lane.Method, lane.Outside, lane.Parallel);
 
-    private static Unsupported? Declined(IMethodSymbol method, bool outside)
+    private static Unsupported? Declined(IMethodSymbol method, bool outside, bool parallel)
     {
         foreach (var p in method.Parameters)
         {
             var kind = Symbols.Classify(p, outside);
-            if (Refused(p, kind) is { } refused) return new Unsupported(refused);
+            if (Refused(p, kind, parallel) is { } refused) return new Unsupported(refused);
             if (kind is Symbols.ParamKind.Component or Symbols.ParamKind.Optional) return null; // its lanes decide
         }
 
@@ -943,13 +948,13 @@ internal sealed partial class Kernel
 
     /// <summary>
     /// Why parameter <paramref name="p"/> of kind <paramref name="kind"/> rules a vector loop out whatever its type, or null.
-    /// None is fixable: each parameter does what the method needs (a value taken by ref may be a running index rather
-    /// than a sum, so a Reduce&lt;T&gt; is not always the same method).
+    /// None is fixable: each parameter does what the method needs. A value taken by ref is one thread's: its lanes fold into
+    /// it once per run (<see cref="RunningTotals"/>, <see cref="Summed"/>).
     /// </summary>
-    private static string? Refused(IParameterSymbol p, Symbols.ParamKind kind) => kind switch
+    private static string? Refused(IParameterSymbol p, Symbols.ParamKind kind, bool parallel) => kind switch
     {
         Symbols.ParamKind.Component or Symbols.ParamKind.Singleton or Symbols.ParamKind.Reduction or Symbols.ParamKind.View => null,
-        Symbols.ParamKind.Context => p.RefKind == RefKind.Ref ? $"it takes '{p.Name}' by ref: a vector loop reduces only into a Reduce<T>" : null,
+        Symbols.ParamKind.Context => p.RefKind == RefKind.Ref && parallel ? $"it takes '{p.Name}' by ref in parallel, one variable for every thread: reduce into a Reduce<T>" : null,
         Symbols.ParamKind.Optional => null, // its presence bits per run (MaybeColumn), on one thread or in a parallel chunk
         Symbols.ParamKind.Entity or Symbols.ParamKind.Emit => null, // its uses decide (Kernel.Structural.cs)
         Symbols.ParamKind.Entities => "it takes the EntitySpan",
@@ -1078,7 +1083,7 @@ internal sealed partial class Kernel
                     if (NeighborRefused(p) is { } refusedNeighbor) throw new Unsupported(refusedNeighbor);
                     break;
                 default:
-                    if (Refused(p, kind) is { } refused) throw new Unsupported(refused);
+                    if (Refused(p, kind, lane.Parallel) is { } refused) throw new Unsupported(refused);
                     break;
             }
         }
@@ -1153,7 +1158,7 @@ internal sealed partial class Kernel
                 if (kind == Symbols.ParamKind.Reduction)
                 {
                     if (reductions) made._reductions[p] = lane.Sums != null && lane.Sums.TryGetValue(p, out var op)
-                        ? made.Summed(p, i, op, fieldOf(i, kind), lane.Fast)
+                        ? made.Summed(p, i, op, fieldOf(i, kind), lane.Fast, "loop")
                         : made.Reduced(p, i, fieldOf(i, kind), lane.Fast, model.Compilation, ct);
                     continue;
                 }
@@ -1172,9 +1177,23 @@ internal sealed partial class Kernel
                     made._uniformParams[p] = Neighbor(i); // the job's j loop declares it (Kernel.Neighbors.cs)
                     continue;
                 }
-                if (kind == Symbols.ParamKind.Singleton && reductions && !lane.Parallel && p.RefKind == RefKind.Ref
-                    && made.RunningTotals(p, i, fieldOf(i, kind), body, lane.Fast) is { } running)
-                    made._reductions[p] = running; // its written fields; the others stay values read once per run (below)
+                // the caller's variable by ref: the run's copy of it (l{i}), as a Reduce<T>'s partial result
+                bool held = kind == Symbols.ParamKind.Context && p.RefKind == RefKind.Ref;
+                string source = fieldOf(i, held ? Symbols.ParamKind.Reduction : kind);
+                if (held && lane.Pairs) throw new Unsupported($"it takes '{p.Name}' by ref: a pair method's vector loop holds no partial result");
+                if ((held || kind == Symbols.ParamKind.Singleton && p.RefKind == RefKind.Ref) && reductions && !lane.Parallel)
+                {
+                    if (held && (IsLaneType(p.Type) || IsBool(p.Type)))
+                    {
+                        if (ReduceOp.Of(body, x => IsParameter(x, p)) is { } written)
+                        {
+                            made._reductions[p] = made.Summed(p, i, written, source, lane.Fast, "method");
+                            continue;
+                        }
+                    }
+                    else if (made.RunningTotals(p, i, source, body, lane.Fast) is { } running)
+                        made._reductions[p] = running; // its written fields; the others stay values read once per run (below)
+                }
                 string name = $"__p{i}";
                 if (kind == Symbols.ParamKind.Lookup)
                 {
@@ -1187,7 +1206,6 @@ internal sealed partial class Kernel
                     continue;
                 }
                 made._uniformParams[p] = name;
-                string source = fieldOf(i, kind);
                 made._setup.Append(p.RefKind == RefKind.None
                     ? $"var {name} = {source};\n"
                     : $"ref readonly {p.Type.ToDisplayString(Symbols.Fqn)} {name} = ref {source};\n");
@@ -1326,7 +1344,7 @@ internal sealed partial class Kernel
         foreach (var entry in kernel._counters.OrderBy(c => c.Key, System.StringComparer.Ordinal))
         {
             var (counter, (r, f)) = (entry.Key, entry.Value);
-            string ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn), into = r.Type == null ? r.Partial : r.Running ? $"{r.Partial}.{r.Fields[f].Name}" : $"{r.Partial}.Value.{r.Fields[f].Name}";
+            string ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn), into = r.Into(f);
             held.Append($"var __h{counter.Substring(3)} = {counter};\n");
             restore.Append($"{counter} = __h{counter.Substring(3)};\n");
             fold.Append($"{into} = unchecked(({ft})({into} + {counter}));\n");
@@ -1351,16 +1369,13 @@ internal sealed partial class Kernel
                 continue;
             }
             // each field on its own into its partial (a variable, a Reduce<T>'s field: T.Combine combines each field on its
-            // own, Reduced; a running total's field): a sum as the lanes' horizontal sum, added once (the lanes are of the
-            // field's type, so an integer wraps as the loop's own adds do; a float sum is FloatMode.Fast's, any order), a Min /
-            // Max as the lanes' lowest or highest by a tree of halves (LaneKernel.MinAcross: Min / Max take any order, IEEE's
-            // for floats as Math's). Lane by lane, through the variable's ref or Combine per lane, cost a call of the vector
-            // form more than the whole loop on short spans (a cell pass's short rows: 16 bytes of a voxel chunk), and a lane
-            // read at a variable index stored the whole vector to the stack for each lane (lane-kernel.md, "Shape 24").
+            // own, Reduced; a running total's field), by its operation's fold (ReduceOp.Fold). Lane by lane, through the
+            // variable's ref or Combine per lane, cost a call of the vector form more than the whole loop on short spans (a
+            // cell pass's short rows: 16 bytes of a voxel chunk), and a lane read at a variable index stored the whole vector
+            // to the stack for each lane (lane-kernel.md, "Shape 24").
             for (int f = 0; f < r.Fields.Length; f++)
             {
-                string acc = $"__a{r.Index}_{f}", ft = r.Fields[f].Type.ToDisplayString(Symbols.Fqn);
-                string into = r.Type == null ? r.Partial : r.Running ? $"{r.Partial}.{r.Fields[f].Name}" : $"{r.Partial}.Value.{r.Fields[f].Name}";
+                string acc = $"__a{r.Index}_{f}";
                 var halves = new List<string>();
                 foreach (var h in kernel.AccHalves(r.Fields[f].Type))
                 {
@@ -1369,16 +1384,12 @@ internal sealed partial class Kernel
                     held.Append($"var __h{r.Index}_{f}{h} = {acc}{h};\n");
                     restore.Append($"{acc}{h} = __h{r.Index}_{f}{h};\n");
                     if (h.Length > 0) masked.Insert(0, $"{acc}{h} = {V}.ConditionalSelect({kernel.PassAs(h, Elem(r.Fields[f].Type))}, {acc}{h}, __h{r.Index}_{f}{h});\n");
-                    if (r.Ops[f] == "+") fold.Append($"{into} = unchecked(({ft})({into} + {V}.Sum({acc}{h})));\n");
                 }
-                // a widened field's two halves Min / Max'ed lane by lane first, then one tree (any order: IEEE's for floats):
-                // a fold apart per half took a cell pass's job, three widths of folds, to the JIT's 512 locals, the folds
-                // past it calls (TileTally; lane-kernel.md, "Shape 29")
-                if (r.Ops[f] != "+" && halves.Count > 0)
-                    fold.Append($"{into} = global::System.Math.{r.Ops[f]}({into}, global::EasyEcs.LaneKernel.{r.Ops[f]}Across("
-                        + (halves.Count == 1 ? halves[0] : $"{V}.{r.Ops[f]}({halves[0]}, {halves[1]})") + "));\n");
+                foreach (var line in r.Ops[f].Fold(r.Into(f), r.Fields[f].Type, kernel.LaneOf(r.Fields[f].Type), halves)) fold.Append(line);
             }
         }
+        if ((kernel._changes.Count > 0 || kernel._emits.Values.Any(e => e.Added)) && !lane.Parallel && lane.Sums == null && Symbols.MayShareMemory(method, lane.Outside).Any())
+            throw new Unsupported("it takes by ref a variable of a type its components hold: one that lies in a component needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)");
         string prologue = kernel._bails ? "bool __bail = false;\n" : "";
         string hold = kernel._bails || kernel._lookups.Count > 0 ? held.ToString() : ""; // a lookup sends unresolved vectors to the method too (Kernel.RunRows)
         // A masked word holds the accumulators for a bail and for a pair's fold.
@@ -1451,9 +1462,10 @@ internal sealed partial class Kernel
             Whole512 = kernel._equality,
             RowTest = kernel._equality && skip != null && kernel._skipsByRowTest && kernel._rowTest is { } test ? $"{test.Left} {test.Right} {test.Lanes}" : null,
             Skip = skip,
-            Chains = new EquatableArray<string>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)
-                .SelectMany(r => Enumerable.Range(0, r.Fields.Length).Where(f => IsFloat(r.Fields[f].Type))
-                    .SelectMany(f => kernel.AccHalves(r.Fields[f].Type).Select(h => $"__a{r.Index}_{f}{h}|{r.Ops[f]}")))
+            Chains = new EquatableArray<Chain>(kernel._reductions.Values.Where(r => r.Kept == null).OrderBy(r => r.Index)
+                .SelectMany(r => Enumerable.Range(0, r.Fields.Length).Where(f => r.Ops[f].Chained(r.Fields[f].Type))
+                    .SelectMany(f => kernel.AccHalves(r.Fields[f].Type).Where(h => !Unused($"__a{r.Index}_{f}{h}", r.Fields[f].Type))
+                        .Select(h => new Chain($"__a{r.Index}_{f}{h}", r.Ops[f], r.Ops[f].Ordered(r.Fields[f].Type)))))
                 .ToArray()),
         };
     }
@@ -1773,6 +1785,9 @@ internal sealed partial class Kernel
     /// <summary>A mask stored as a bool column's bytes: exactly 1 (true) or 0, as C# writes a bool.</summary>
     private static string BoolStore(string mask) => $"{V}.As<sbyte, byte>(-{mask})";
     private static string Vec(string element) => $"{V}<{element}>";
+
+    /// <summary>The lanes a reduction of <paramref name="type"/> adds up in: a bool's a mask of the loop's.</summary>
+    private string LaneOf(ITypeSymbol type) => IsBool(type) ? MaskOf(_base) : Elem(type);
 
     /// <summary>The vector type of a value of <paramref name="type"/>: its lanes, or the mask type for a bool.</summary>
     private string VecOf(ITypeSymbol? type) => Vec(IsBool(type) ? _mask : Elem(type!));
@@ -2150,6 +2165,8 @@ internal sealed partial class Kernel
     {
         var root = target;
         while (root is IMemberReferenceOperation { Instance: { } instance }) root = instance;
+        if (root is IParameterReferenceOperation { Parameter: { RefKind: RefKind.Ref } held } && _uniformParams.ContainsKey(held) && !Symbols.Implements(held.Type, Symbols.Singleton))
+            throw new Unsupported($"it writes '{Text(target)}', the caller's by ref, other than as one reduction ({ReduceOp.Forms(Text(target))}), or reads it besides: each row then needs what the rows before it left");
         if (root is IParameterReferenceOperation { Parameter: var p } && _uniformParams.ContainsKey(p))
             throw new Unsupported($"it writes '{Text(target)}', which is neither a local nor the lane of a component taken by ref");
     }
@@ -2177,9 +2194,9 @@ internal sealed partial class Kernel
 
     /// <summary>
     /// A <c>Reduce&lt;T&gt;</c> parameter the vector loop can carry in lanes: T's fields are lane fields of the kernel's
-    /// size, and T.Combine combines each field on its own as a sum, a Min or a Max of both sides' field, operations that
-    /// do not depend on the order of the rows (integer sums wrap; Min / Max of floats follow IEEE 754:2019, NaN and -0
-    /// included). A float sum does, by rounding: only with FloatMode.Fast. Each lane starts at T.Identity.
+    /// size, and T.Combine combines each field on its own by an operation of the table (<see cref="ReduceOp"/>) of both
+    /// sides' field, which does not depend on the order of the rows; a float sum or product does, by rounding: only with
+    /// FloatMode.Fast. Each lane starts at T.Identity.
     /// </summary>
     private Reduction Reduced(IParameterSymbol p, int index, string partial, bool fast, Compilation compilation, System.Threading.CancellationToken ct)
     {
@@ -2197,20 +2214,20 @@ internal sealed partial class Kernel
                 throw new Unsupported($"property {name}.{property.Name} of the reduction cannot be set: {(type.IsReadOnly ? $"remove readonly from {name}" : "give it a set accessor")}", true);
             NotComputed(field, name);
             if (field.IsReadOnly) throw new Unsupported($"field {name}.{member} of the reduction is readonly: remove readonly", true);
-            if (!IsLaneType(field.Type)) throw new Unsupported($"field {name}.{member} of the reduction is a {field.Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
+            if (!IsLaneType(field.Type) && !IsBool(field.Type)) throw new Unsupported($"field {name}.{member} of the reduction is a {field.Type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
             if (IsDoubled(field.Type)) _pairs = true;
         }
 
         var ops = AttributeOps(type, fields) ?? CombineOps(type, fields, compilation, ct);
         for (int f = 0; f < fields.Length; f++)
-            if (ops[f] == "+" && IsFloat(fields[f].Type) && !fast && InLanes(fields[f].Type))
-                throw new Unsupported($"the float sum {name}.{Symbols.MemberName(fields[f])} would add its rows in another order (one sum per lane): set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's");
+            if (ops[f].Ordered(fields[f].Type) && !fast && InLanes(fields[f].Type))
+                throw new Unsupported($"the float {ops[f]} {name}.{Symbols.MemberName(fields[f])} would {(ops[f] == ReduceOp.Sum ? "add" : "multiply")} its rows in another order (one {ops[f]} per lane): set FloatMode = FloatMode.Fast to accept a {ops[f]} that is not bit for bit the method's");
 
         string t = type.ToDisplayString(Symbols.Fqn);
         _setup.Append($"var __id{index} = {t}.Identity;\n");
         for (int f = 0; f < fields.Length; f++)
             foreach (var h in AccHalves(fields[f].Type))
-                _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{Elem(fields[f].Type)}>(__id{index}.{Symbols.MemberName(fields[f])});\n");
+                _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{LaneOf(fields[f].Type)}>({(IsBool(fields[f].Type) ? $"({LaneOf(fields[f].Type)})(__id{index}.{Symbols.MemberName(fields[f])} ? -1 : 0)" : $"__id{index}.{Symbols.MemberName(fields[f])}")});\n");
         return new Reduction(index, name, fields.Select(LaneField.Of).ToArray(), ops, partial, type);
     }
 
@@ -2243,7 +2260,7 @@ internal sealed partial class Kernel
         string t = type.ToDisplayString(Symbols.Fqn);
         _setup.Append($"var __a{index}_0 = {V}.Create<{Elem(keyType)}>({t}.Identity.{key.Name});\n");
         _setup.Append($"var __a{index}_1 = {V}.Create<int>(-1);\n");
-        return new Reduction(index, name, [LaneField.Of(key.Field)], [kept.Lowest ? "Min" : "Max"], partial, type,
+        return new Reduction(index, name, [LaneField.Of(key.Field)], [kept.Lowest ? ReduceOp.Min : ReduceOp.Max], partial, type,
             Kept: new KeptRow(key.Name, others[0].Name, Symbols.Named(others[0].Field.Type, Symbols.Entity), kept.Lowest));
     }
 
@@ -2323,139 +2340,87 @@ internal sealed partial class Kernel
     }
 
     /// <summary>
-    /// A variable of the method that an element loop writes only as a sum (<c>t += e</c>, <c>-=</c>, <c>++</c>,
-    /// <c>--</c>) or as its Min or Max (<c>t = Math.Min(t, e)</c>), found by Kernel.Loops.cs: <paramref name="op"/>. Its
-    /// lanes start at the operation's identity (0, or -0 for a float sum, which keeps a -0; the type's largest or
-    /// smallest value, infinities for floats) and fold into <paramref name="variable"/> after the loop. An integer sum
-    /// wraps, so any order gives the loop's result; Min and Max of floats follow IEEE 754:2019 as Math does; a float sum
-    /// adds in another order (one sum per lane): only with FloatMode.Fast.
+    /// A variable written only by operation <paramref name="op"/> (<see cref="ReduceOp.Of(IOperation, System.Func{IOperation, bool})"/>):
+    /// one of the method that an element loop reduces into (Kernel.Loops.cs), or the caller's taken by <c>ref</c>. Its
+    /// lanes start at the operation's identity and fold into <paramref name="variable"/> after the loop.
+    /// <paramref name="whose"/>: "loop" or "method", for a reason.
     /// </summary>
-    private Reduction Summed(IParameterSymbol p, int index, string op, string variable, bool fast)
+    private Reduction Summed(IParameterSymbol p, int index, ReduceOp op, string variable, bool fast, string whose)
     {
         var type = p.Type;
         string name = p.Name;
-        if (!InLanes(type) && (op != "+" || IsFloat(type)))
-            throw new Unsupported($"it sums into '{name}', a {type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
+        if (!InLanes(type) && (op != ReduceOp.Sum || IsFloat(type) || !IsLaneType(type)))
+            throw new Unsupported($"it reduces into '{name}', a {type.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
         if (IsDoubled(type)) _pairs = true;
-        if (op == "+" && IsFloat(type) && !fast)
-            throw new Unsupported($"it sums floats into '{name}' in the order of the elements, which one sum per lane does not keep: set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the loop's");
-        string t = type.ToDisplayString(Symbols.Fqn);
-        string identity = (op, IsFloat(type)) switch
-        {
-            ("+", true) => $"-({t})0",
-            ("+", false) => $"({t})0",
-            ("Min", true) => $"{t}.PositiveInfinity",
-            ("Max", true) => $"{t}.NegativeInfinity",
-            ("Min", false) => $"{t}.MaxValue",
-            _ => $"{t}.MinValue",
-        };
-        foreach (var h in AccHalves(type))
-            _setup.Append($"var __a{index}_0{h} = {V}.Create<{Elem(type)}>({identity});\n");
+        if (op.Ordered(type) && !fast)
+            throw new Unsupported($"it {(op == ReduceOp.Sum ? "sums floats into" : "multiplies floats into")} '{name}' in the order of the {(whose == "loop" ? "elements" : "rows")}, which one {op} per lane does not keep: set FloatMode = FloatMode.Fast to accept a {op} that is not bit for bit the {whose}'s");
+        Accumulators(index, 0, type, op);
         return new Reduction(index, name, [new LaneField(type, "", type)], [op], variable, null);
     }
 
+    /// <summary>The setup of field <paramref name="f"/>'s lanes, each at the operation's identity (<see cref="ReduceOp.Identity"/>).</summary>
+    private void Accumulators(int index, int f, ITypeSymbol type, ReduceOp op)
+    {
+        foreach (var h in AccHalves(type))
+            _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{LaneOf(type)}>({op.Identity(type, LaneOf(type))});\n");
+    }
+
     /// <summary>
-    /// The fields of singleton <paramref name="p"/>, taken by ref, that the method writes only as running totals: a sum or
-    /// count (<c>s.F += e</c>, <c>-=</c>, <c>s.F++</c>, <c>--</c>), a Min or a Max (<c>s.F = Math.Min(s.F, e)</c>), and
-    /// reads nowhere else. Their lanes start at the identity and fold into the singleton's field after each run (or at a
-    /// bail, set back first), so the singleton ends as the method leaves it: integer sums wrap whatever the order, Min
-    /// and Max do not depend on it, a float sum only under FloatMode.Fast. Null when no field is one (the fields read
-    /// stay values read once per run, a field written otherwise keeps its reason). One thread only: in parallel the
-    /// threads would share the singleton (EECS010).
+    /// The fields of <paramref name="p"/> (a singleton, or a struct of the caller's), taken by ref, that the method writes
+    /// only as running totals: each by one operation of the table (<see cref="ReduceOp.Of(IOperation, System.Func{IOperation, bool})"/>)
+    /// and read nowhere else. Their lanes start at the identity and fold into <paramref name="source"/>'s field after each run
+    /// (or at a bail, set back first), so the value ends as the method leaves it; a float sum or product only under
+    /// FloatMode.Fast. Null when no field is one (the fields read stay values read once per run, a field written otherwise
+    /// keeps its reason). One thread only: in parallel the threads would share the value (EECS010).
     /// </summary>
     private Reduction? RunningTotals(IParameterSymbol p, int index, string source, IOperation body, bool fast)
     {
         if (p.Type is not INamedTypeSymbol type) return null;
-        var ops = new Dictionary<IFieldSymbol, string?>(SymbolEqualityComparer.Default); // null: read, or written otherwise
-        foreach (var use in body.Descendants().OfType<IParameterReferenceOperation>())
+        var fields = new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
+        foreach (var use in body.DescendantsAndSelf().Where(x => IsParameter(x, p)))
         {
-            if (!SymbolEqualityComparer.Default.Equals(use.Parameter, p)) continue;
-            if (use.Parent is not IMemberReferenceOperation { Member: var member } reference || Stored(member) is not { } field) return null; // the whole value: not field by field
-            string? op = TotalOp(reference);
-            ops[field] = ops.TryGetValue(field, out var before) && before != op ? null : op;
+            if (use.Parent is not IMemberReferenceOperation { Member: var member } || Stored(member) is not { } field) return null; // the whole value: not field by field
+            if (!_compilation!.IsSymbolAccessibleWithin(member, _compilation.Assembly)) return null; // the fold names it from another type
+            fields.Add(field);
         }
-        var totals = ops.Where(e => e.Value != null).Select(e => e.Key).OrderBy(f => f.Name, System.StringComparer.Ordinal).ToArray();
+        var totals = fields.Select(f => (Field: f, Op: ReduceOp.Of(body, x => x is IMemberReferenceOperation { Member: var m, Instance: { } of } && IsParameter(of, p)
+                && SymbolEqualityComparer.Default.Equals(Stored(m), f))!))
+            .Where(t => t.Op != null).OrderBy(t => t.Field.Name, System.StringComparer.Ordinal).ToArray();
         if (totals.Length == 0) return null;
-        foreach (var field in totals)
+        foreach (var (field, op) in totals)
         {
-            if (!InLanes(field.Type) && (ops[field] != "+" || !IsLaneType(field.Type) || IsFloat(field.Type))) return null;
-            if (ops[field] == "+" && IsFloat(field.Type) && !fast)
-                throw new Unsupported($"it adds to '{p.Name}.{Symbols.MemberName(field)}', a float sum the lanes of a vector loop would add in another order: set FloatMode = FloatMode.Fast to accept a sum that is not bit for bit the method's");
+            if (!InLanes(field.Type) && (op != ReduceOp.Sum || !IsLaneType(field.Type) || IsFloat(field.Type))) return null;
+            if (op.Ordered(field.Type) && !fast)
+                throw new Unsupported($"it {(op == ReduceOp.Sum ? "adds to" : "multiplies")} '{p.Name}.{Symbols.MemberName(field)}', a float {op} the lanes of a vector loop would {(op == ReduceOp.Sum ? "add" : "multiply")} in another order: set FloatMode = FloatMode.Fast to accept a {op} that is not bit for bit the method's");
         }
-        if (totals.Any(f => IsDoubled(f.Type))) _pairs = true;
-        for (int f = 0; f < totals.Length; f++)
-        {
-            string t = totals[f].Type.ToDisplayString(Symbols.Fqn);
-            string identity = (ops[totals[f]], IsFloat(totals[f].Type)) switch
-            {
-                ("+", true) => $"-({t})0",
-                ("+", false) => $"({t})0",
-                ("Min", true) => $"{t}.PositiveInfinity",
-                ("Max", true) => $"{t}.NegativeInfinity",
-                ("Min", false) => $"{t}.MaxValue",
-                _ => $"{t}.MinValue",
-            };
-            foreach (var h in AccHalves(totals[f].Type))
-                _setup.Append($"var __a{index}_{f}{h} = {V}.Create<{Elem(totals[f].Type)}>({identity});\n");
-        }
-        return new Reduction(index, type.Name, totals.Select(LaneField.Of).ToArray(), totals.Select(f => ops[f]!).ToArray(), source, type, Running: true);
-
-        // How a use of a field writes it as a running total: "+", "Min" or "Max", or null (a read, another write).
-        string? TotalOp(IMemberReferenceOperation reference)
-        {
-            switch (reference.Parent)
-            {
-                case ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, IsChecked: false, OperatorMethod: null } a
-                    when a.Target == reference:
-                    return "+";
-                case IIncrementOrDecrementOperation { IsChecked: false, OperatorMethod: null, Parent: IExpressionStatementOperation }:
-                    return "+";
-                case ISimpleAssignmentOperation { Value: IInvocationOperation { Instance: null, Arguments.Length: 2 } m } a
-                    when a.Target == reference && IsMath(m.TargetMethod) && m.TargetMethod.Name is "Min" or "Max" && m.Arguments.Any(x => Same(x.Value, reference)):
-                    return m.TargetMethod.Name;
-                case IArgumentOperation { Parent: IInvocationOperation { Instance: null, Arguments.Length: 2, TargetMethod: { Name: "Min" or "Max" } m, Parent: ISimpleAssignmentOperation { Target: var target } } }
-                    when IsMath(m) && Same(target, reference):
-                    return m.Name; // the field's own value inside its Min / Max
-                default:
-                    return null;
-            }
-        }
-
-        static bool Same(IOperation x, IOperation field)
-        {
-            while (x is IConversionOperation { IsImplicit: true } c) x = c.Operand;
-            return x is IMemberReferenceOperation { Member: var f, Instance: IParameterReferenceOperation { Parameter: var q } }
-                && field is IMemberReferenceOperation { Member: var g, Instance: IParameterReferenceOperation { Parameter: var r } }
-                && SymbolEqualityComparer.Default.Equals(f, g) && SymbolEqualityComparer.Default.Equals(q, r);
-        }
+        if (totals.Any(t => IsDoubled(t.Field.Type))) _pairs = true;
+        for (int f = 0; f < totals.Length; f++) Accumulators(index, f, totals[f].Field.Type, totals[f].Op);
+        return new Reduction(index, type.Name, totals.Select(t => LaneField.Of(t.Field)).ToArray(), totals.Select(t => t.Op).ToArray(), source, type, Running: true);
     }
 
+    private static bool IsParameter(IOperation op, IParameterSymbol p) =>
+        op is IParameterReferenceOperation { Parameter: var q } && SymbolEqualityComparer.Default.Equals(p, q);
+
     /// <summary>
-    /// How the Combine that PartGenerator writes from T's <c>[Sum]</c> / <c>[Min]</c> / <c>[Max]</c> fields combines each
+    /// How the Combine that PartGenerator writes from T's <c>[Sum]</c> .. <c>[Any]</c> fields combines each
     /// field of T, or null when T declares no reduction by attributes (its Combine is written by hand). The generators of
     /// a compilation do not see that part, so its declaration is read from the attributes (<see cref="Parts"/>), the same
     /// way for the generator and the analyzer.
     /// </summary>
-    private static string[]? AttributeOps(INamedTypeSymbol type, IFieldSymbol[] fields)
+    private static ReduceOp[]? AttributeOps(INamedTypeSymbol type, IFieldSymbol[] fields)
     {
         if (!Parts.Declares(type, Parts.Sum) && !Parts.Declares(type, Parts.Product) && !Parts.Declares(type, Parts.Min)
             && !Parts.Declares(type, Parts.Max) && !Parts.Declares(type, Parts.All) && !Parts.Declares(type, Parts.Any)) return null;
         string name = type.Name;
         if (Parts.Of(type) is not { WritesReduction: true } parts)
             throw new Unsupported($"the generator writes no Combine for {name}: its reduction attributes are reported");
-        var ops = new string[fields.Length];
+        var ops = new ReduceOp[fields.Length];
         for (int f = 0; f < fields.Length; f++)
         {
             string member = Symbols.MemberName(fields[f]), field = global::EasyEcs.Generator.Code.Escape(member);
             int at = parts.Fields.FindIndex(x => x.Name == field);
             if (at < 0) throw new Unsupported($"field {name}.{member} carries no reduction attribute");
-            ops[f] = parts.Fields[at].Op switch
-            {
-                Parts.Op.Sum => "+",
-                Parts.Op.Min => "Min",
-                Parts.Op.Max => "Max",
-                var op => throw new Unsupported($"{name}.{member} combines by [{op}]: a vector loop reduces sums, Min and Max"),
-            };
+            ops[f] = ReduceOp.Of(parts.Fields[at].Op);
         }
 
         return ops;
@@ -2463,9 +2428,9 @@ internal sealed partial class Kernel
 
     /// <summary>
     /// How T.Combine combines each field of T: its body returns <c>new T { F = a.F + b.F, G = Math.Min(a.G, b.G) }</c>
-    /// (a sum, a Min or a Max of both sides' field, every field set once), otherwise the reason it does not.
+    /// (an operation of the table of both sides' field, every field set once), otherwise the reason it does not.
     /// </summary>
-    private static string[] CombineOps(INamedTypeSymbol type, IFieldSymbol[] fields, Compilation compilation, System.Threading.CancellationToken ct)
+    private static ReduceOp[] CombineOps(INamedTypeSymbol type, IFieldSymbol[] fields, Compilation compilation, System.Threading.CancellationToken ct)
     {
         string name = type.Name;
         var combine = type.GetMembers("Combine").OfType<IMethodSymbol>()
@@ -2486,7 +2451,7 @@ internal sealed partial class Kernel
             }) is not { } set)
             throw new Unsupported($"{name}.Combine does not return new {name} {{ ... }} with each field set from both sides");
 
-        var ops = new string?[fields.Length];
+        var ops = new ReduceOp?[fields.Length];
         foreach (var (member, value, init) in set)
         {
             if (member == null || System.Array.FindIndex(fields, f => SymbolEqualityComparer.Default.Equals(f, Stored(member))) is not (>= 0 and var f) || ops[f] != null)
@@ -2495,19 +2460,16 @@ internal sealed partial class Kernel
             bool Side(IOperation x, int field, out int parameter)
             {
                 parameter = -1;
-                while (x is IConversionOperation { Conversion.IsIdentity: true } c) x = c.Operand;
+                while (x is IConversionOperation { IsImplicit: true } or IConversionOperation { Conversion.IsIdentity: true }) x = ((IConversionOperation)x).Operand;
                 if (x is not IMemberReferenceOperation { Instance: IParameterReferenceOperation { Parameter: var q } } r
                     || !SymbolEqualityComparer.Default.Equals(Stored(r.Member), fields[field])) return false;
                 parameter = q.Ordinal;
                 return true;
             }
-            ops[f] = value switch
-            {
-                IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsChecked: false } b when Sides(b.LeftOperand, b.RightOperand) => "+",
-                IInvocationOperation { Instance: null, TargetMethod.Name: "Min" or "Max", Arguments.Length: 2 } m when IsMath(m.TargetMethod)
-                    && Sides(m.Arguments[0].Value, m.Arguments[1].Value) => m.TargetMethod.Name,
-                _ => throw new Unsupported($"{name}.Combine sets {member.Name} to '{Text(value)}', not the sum, Min or Max of both sides' {member.Name}"),
-            };
+            // (byte)(a.F + b.F): the operation on ints, its low bits the field's
+            var combined = value is IConversionOperation { IsChecked: false, OperatorMethod: null } cast && SymbolEqualityComparer.Default.Equals(cast.Type, fields[f].Type) ? cast.Operand : value;
+            ops[f] = ReduceOp.Combination(combined) is var (op, left, right) && Sides(left, right) ? op
+                : throw new Unsupported($"{name}.Combine sets {member.Name} to '{Text(value)}', not one operation (+, *, &, |, ^, Min, Max) of both sides' {member.Name}");
         }
         for (int f = 0; f < fields.Length; f++)
             if (ops[f] == null) throw new Unsupported($"{name}.Combine does not set {Symbols.MemberName(fields[f])}");
@@ -2553,9 +2515,9 @@ internal sealed partial class Kernel
     }
 
     /// <summary>
-    /// A write of a partial result, translated into its lanes: <c>r.Value.F += e</c> / <c>-=</c> / <c>++</c> /
-    /// <c>--</c> where T.Combine sums F, <c>r.Value.F = Math.Min(r.Value.F, e)</c> (or Max) where it takes that, or
-    /// <c>r.Combine(new T { ... })</c> with every field. False when <paramref name="op"/> writes no partial result.
+    /// A write of a partial result, translated into its lanes: <c>r.Value.F += e</c> and the table's other forms
+    /// (<see cref="ReduceOp.Read"/>) where T.Combine takes that operation of F, or <c>r.Combine(new T { ... })</c> with every
+    /// field. False when <paramref name="op"/> writes no partial result.
     /// </summary>
     private bool Reduces(IOperation op, string? mask)
     {
@@ -2569,10 +2531,10 @@ internal sealed partial class Kernel
         if (op is IInvocationOperation { Instance: IParameterReferenceOperation { Parameter: var p }, TargetMethod.Name: "Combine", Arguments.Length: 1 } call
             && _reductions.TryGetValue(p, out var reduction) && reduction.Type != null)
         {
-            var value = call.Arguments[0].Value;
-            while (value is IConversionOperation { Conversion.IsIdentity: true } c) value = c.Operand;
-            if (value is not IObjectCreationOperation creation || Given(creation, Assigns) is not { } set)
-                throw new Unsupported($"it combines '{Text(value)}', not new {reduction.Name} {{ ... }} with every field set");
+            var row = call.Arguments[0].Value;
+            while (row is IConversionOperation { Conversion.IsIdentity: true } c) row = c.Operand;
+            if (row is not IObjectCreationOperation creation || Given(creation, Assigns) is not { } set)
+                throw new Unsupported($"it combines '{Text(row)}', not new {reduction.Name} {{ ... }} with every field set");
             var values = new IOperation?[reduction.Fields.Length];
             foreach (var (member, to, written) in set)
                 if (member != null && System.Array.FindIndex(reduction.Fields, f => f.Name == member.Name && SymbolEqualityComparer.Default.Equals(f.Owner, member.ContainingType)) is >= 0 and var f)
@@ -2589,35 +2551,22 @@ internal sealed partial class Kernel
         }
         if (target is not var (r, field)) return false;
 
-        string acc = Acc(r, field), op2 = r.Ops[field];
         var type = r.Fields[field].Type;
-        string NotCombined(string what) => r.Type == null ? $"it {what} '{Text(op)}', where the loop takes the {(op2 == "+" ? "sum" : op2)} of '{r.Name}'"
-            : $"it {what} '{Text(op)}', where {r.Name}.Combine takes the {(op2 == "+" ? "sum" : op2)} of {r.Fields[field].Name}";
-        switch (op)
+        if (ReduceOp.Read(op, x => Accumulator(x) is var (of, f) && of == r && f == field) is not { Guarded: false } write || write.Op != r.Ops[field])
+            throw new Unsupported(r.Type == null || r.Running ? $"it writes '{Text(op)}', where the {(r.Type == null ? "loop" : "method")} takes the {r.Ops[field]} of '{r.Name}'"
+                : $"it writes '{Text(op)}', where {r.Name}.Combine takes the {r.Ops[field]} of {r.Fields[field].Name}");
+        Acc(r, field); // the reason a field has no lanes, before the value's
+        if (write.Value is not { } value) // ++, --
+            Fold(r, field, $"{Vec(Elem(type))}.One", mask, write.Negated);
+        else if (IsBool(type) && value.ConstantValue.HasValue) Fold(r, field, null, mask); // found = true
+        else
         {
-            case ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, IsChecked: false, OperatorMethod: null } a
-                when op2 == "+" && a.InConversion.IsIdentity && a.OutConversion.IsIdentity:
-                Write(acc, $"({acc} {(a.OperatorKind == BinaryOperatorKind.Add ? "+" : "-")} {Expr(a.Value)})", type, mask);
-                return true;
-            case ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, IsChecked: false, OperatorMethod: null } a
-                when op2 == "+" && _narrow && IsLane(type):
-                // b += x is b = (byte)(b + x): a sum of lanes that wrap, the low bits of x added
-                Write(acc, $"({acc} {(a.OperatorKind == BinaryOperatorKind.Add ? "+" : "-")} {Truncate(WideOf(a.Value), type, a)})", type, mask);
-                return true;
-            case IIncrementOrDecrementOperation { IsChecked: false, OperatorMethod: null } a when op2 == "+":
-                Write(acc, $"({acc} {(a.Kind == OperationKind.Increment ? "+" : "-")} {Vec(Elem(type))}.One)", type, mask);
-                return true;
-            case ISimpleAssignmentOperation { Value: IInvocationOperation { Instance: null, Arguments.Length: 2 } m }
-                when IsMath(m.TargetMethod) && m.TargetMethod.Name == op2:
-                var (x, y) = (m.Arguments[0].Value, m.Arguments[1].Value);
-                IOperation? other = Accumulator(x) is { Field: var fx } ax && ax.Reduction == r && fx == field ? y
-                    : Accumulator(y) is { Field: var fy } ay && ay.Reduction == r && fy == field ? x : null;
-                if (other == null) throw new Unsupported(NotCombined("writes"));
-                Fold(r, field, Expr(other), mask);
-                return true;
-            default:
-                throw new Unsupported(NotCombined("writes"));
+            // b += x is b = (byte)(b + x): lanes that wrap, combined with the low bits of x
+            bool exact = op is not ICompoundAssignmentOperation a || a.InConversion.IsIdentity && a.OutConversion.IsIdentity;
+            if (!exact && !(_narrow && IsLane(type))) throw Not(op);
+            Fold(r, field, exact ? Expr(value) : Truncate(WideOf(value), type, op), mask, write.Negated);
         }
+        return true;
     }
 
     /// <summary>
@@ -2638,7 +2587,7 @@ internal sealed partial class Kernel
             IIncrementOrDecrementOperation a => Accumulator(a.Target),
             _ => null,
         };
-        if (target is not var (r, field) || r.Ops[field] != "+") return false;
+        if (target is not var (r, field) || r.Ops[field] != ReduceOp.Sum) return false;
         var type = r.Fields[field].Type;
         if (IsFloat(type)) return false;
         string? counted = Counted(op, mask);
@@ -2707,33 +2656,37 @@ internal sealed partial class Kernel
     /// </summary>
     private bool GuardedExtremum(IConditionalOperation branch, string? mask)
     {
-        static IOperation Bare(IOperation x) { while (x is IConversionOperation { IsImplicit: true } c) x = c.Operand; return x; }
         var write = branch.WhenTrue is IBlockOperation { Operations: [var only] } ? only : branch.WhenTrue;
-        if (branch.WhenFalse != null || write is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment }
+        if (write is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment }
             || Accumulator(assignment.Target) is not var (r, field)
-            || Bare(branch.Condition) is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
-                or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } compare) return false;
-        bool Total(IOperation x) => Accumulator(Bare(x)) is var (of, f) && of == r && f == field;
-        bool left = Total(compare.LeftOperand);
-        if (left == Total(compare.RightOperand)) return false;
-        var value = Bare(left ? compare.RightOperand : compare.LeftOperand);
-        bool greater = compare.OperatorKind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual; // x > total and total < x: a maximum
-        if (r.Ops[field] != (greater != left ? "Max" : "Min") || Text(Bare(assignment.Value)) != Text(value)
-            || value.DescendantsAndSelf().Any(d => Accumulator(d) != null)) return false;
+            || ReduceOp.Read(branch, x => Accumulator(x) is var (of, f) && of == r && f == field) is not { Op: var op } || op != r.Ops[field]
+            || assignment.Value.DescendantsAndSelf().Any(d => Accumulator(d) != null)) return false;
         var type = r.Fields[field].Type;
         if (IsFloat(type))
-            throw new Unsupported($"'{Text(branch.Condition)}' skips a NaN and keeps the first of 0 and -0, which the lanes cannot follow: write {Text(assignment.Target)} = Math.{r.Ops[field]}({Text(assignment.Target)}, {Text(value)})", true);
+            throw new Unsupported($"'{Text(branch.Condition)}' skips a NaN and keeps the first of 0 and -0, which the lanes cannot follow: write {Text(assignment.Target)} = Math.{op}({Text(assignment.Target)}, {Text(assignment.Value)})", true);
         _active = And(mask, _alive);
         if (IsDoubled(type)) EachHalf(() => Fold(r, field, Expr(assignment.Value), mask));
         else Fold(r, field, Expr(assignment.Value), mask);
         return true;
     }
 
-    /// <summary>Field <paramref name="field"/> of <paramref name="r"/>'s lanes combined with <paramref name="value"/> as T.Combine does.</summary>
-    private void Fold(Reduction r, int field, string value, string? mask)
+    /// <summary>
+    /// Field <paramref name="field"/> of <paramref name="r"/>'s lanes combined with <paramref name="value"/> as T.Combine
+    /// does (null: a bool's constant, true for an or, false for an and), subtracted where <paramref name="negated"/>.
+    /// </summary>
+    private void Fold(Reduction r, int field, string? value, string? mask, bool negated = false)
     {
         string acc = Acc(r, field);
-        Write(acc, r.Ops[field] == "+" ? $"({acc} + {value})" : $"{V}.{r.Ops[field]}({acc}, {value})", r.Fields[field].Type, mask);
+        var (op, type) = (r.Ops[field], r.Fields[field].Type);
+        if (_half < 0 && And(mask, _alive) is var active && op.StepWhere(acc, value, "") != null)
+        {
+            // a bitwise operation under a condition, or in the passing rows of a masked word: the other lanes' bits of the
+            // value cleared (an and's set), no select
+            string Where(string? lanes) => $"{acc} = {(lanes != null ? op.StepWhere(acc, value, MaskAs(lanes, type))! : op.Term(V, acc, value ?? $"{VecOf(type)}.{(op == ReduceOp.And ? "Zero" : "AllBitsSet")}"))};\n";
+            _body.Append(Where(active), Where(And(active, "__pass")));
+            return;
+        }
+        Write(acc, negated ? $"({acc} - {value})" : op.Term(V, acc, value!), type, mask);
     }
 
     /// <summary>
@@ -3479,7 +3432,7 @@ internal sealed partial class Kernel
         o is IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder } b && !IsFloat(b.Type)
         || o is IInvocationOperation { TargetMethod: { Name: "Clamp" or "Abs" or "CopySign" or "Sign" } m } && IsMath(m));
 
-    private static bool IsMath(IMethodSymbol m) =>
+    internal static bool IsMath(IMethodSymbol m) =>
         m.IsStatic && m.ContainingType is { ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } t
         && (t.Name is "Math" or "MathF" || IsLaneType(t));
 
@@ -3672,7 +3625,7 @@ internal sealed partial class Kernel
     });
 
     /// <summary>The source of <paramref name="op"/> on one line, cut short.</summary>
-    private static string Text(IOperation op)
+    internal static string Text(IOperation op)
     {
         string text = string.Join(" ", op.Syntax.ToString().Split(['\r', '\n', '\t', ' '], System.StringSplitOptions.RemoveEmptyEntries));
         return text.Length <= 60 ? text : text.Substring(0, 57) + "...";

@@ -523,6 +523,49 @@ internal static class Symbols
         }
     }
 
+    /// <summary>
+    /// The caller's variables a one-thread pass takes by <c>ref</c>, each with a parameter whose memory it may lie in: a
+    /// component's column (<c>ref world.Get&lt;Vigor&gt;(e).Value</c> for a <c>ref int</c>), a singleton, another variable
+    /// taken by reference. A batch job runs its rows on a copy of the variable, so it asks at run time, per run, and takes
+    /// such a run row by row through the ref itself (SystemGenerator.EmitInPlace). By the types alone: the pairs are the
+    /// parameters whose type holds one of the variable's.
+    /// </summary>
+    public static IEnumerable<(int Value, int Of)> MayShareMemory(IMethodSymbol method, bool outside)
+    {
+        for (int i = 0; i < method.Parameters.Length; i++)
+        {
+            var value = method.Parameters[i];
+            if (value.RefKind != RefKind.Ref || Classify(value, outside) != ParamKind.Context) continue;
+            for (int k = 0; k < method.Parameters.Length; k++)
+            {
+                var of = method.Parameters[k];
+                bool addressed = Classify(of, outside) switch
+                {
+                    ParamKind.Component or ParamKind.Mutable or ParamKind.Optional or ParamKind.View => true,
+                    ParamKind.Singleton => true,
+                    ParamKind.Context => of.RefKind != RefKind.None && k != i,
+                    _ => false,
+                };
+                if (addressed && MayHold(of.Type, value.Type, 0)) yield return (i, k);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a value of <paramref name="type"/> may have one of <paramref name="value"/> in its memory: it is one, or a
+    /// field of its fields is (a field another assembly may hide, and a type parameter, may be any).
+    /// </summary>
+    private static bool MayHold(ITypeSymbol type, ITypeSymbol value, int depth)
+    {
+        if (SymbolEqualityComparer.Default.Equals(type, value) || type.TypeKind == TypeKind.TypeParameter || value.TypeKind == TypeKind.TypeParameter) return true;
+        if (type.SpecialType != SpecialType.None || type.TypeKind != TypeKind.Struct || type is not INamedTypeSymbol named) return false;
+        if (depth > 8 || named.TypeArguments.Any(t => MayHold(t, value, depth + 1))) return true;
+        return named.DeclaringSyntaxReferences.Length == 0 && !(IsMaybe(named) || MutElement(named) != null)
+            || named.GetMembers().OfType<IFieldSymbol>().Any(f => !f.IsStatic && MayHold(f.Type, value, depth + 1));
+    }
+
+    private static bool IsMaybe(ITypeSymbol type) => MaybeElement(type) != null;
+
     public static bool Implements(ITypeSymbol type, string interfaceName)
     {
         foreach (var face in type.AllInterfaces)

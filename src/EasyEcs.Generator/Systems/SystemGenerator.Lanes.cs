@@ -24,7 +24,7 @@ public sealed partial class SystemGenerator
     /// <param name="Fold">A reduction's fold after the walk's loop: its accumulators into the partial results.</param>
     /// <param name="Targets">The partial results the fold writes (<c>l1</c>, a run's <c>Reduce&lt;T&gt;</c>; <c>s1</c>, a
     /// singleton's running total): the walk's struct holds each by reference.</param>
-    /// <param name="Chains">A float reduction's accumulators (<c>Code.Chains</c>, <c>name|op</c>): a float sum's rows
+    /// <param name="Chains">The accumulators the paired loop keeps two sets of (<c>Code.Chains</c>): a float sum's rows
     /// run on the emitted loops' widths (<see cref="SumsFloats"/>).</param>
     /// <param name="Paired">The walk runs two vectors per iteration into two sets of the chains' accumulators, as the
     /// emitted loops do where they pair (<c>PairedText</c>): exactly there, so a float sum adds in their order.</param>
@@ -38,7 +38,7 @@ public sealed partial class SystemGenerator
     /// write is under one comparison: a long whole run tunes itself between it and the walk (Core's
     /// <c>LaneKernel.RunSkipping</c>); else null.</param>
     internal sealed record LaneStep(string Text, int Fields, bool Masked, IReadOnlyList<Uniform> Uniforms, IReadOnlyList<string> Constants,
-        string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<string>? Chains = null, bool Paired = false,
+        string Prologue = "", string Fold = "", IReadOnlyList<string>? Targets = null, IReadOnlyList<Chain>? Chains = null, bool Paired = false,
         IReadOnlyList<Optional>? Optionals = null, LaneStep? Vectors = null, bool Interleaves = false, int Size = 4, IReadOnlyList<KeptHolder>? Kept = null,
         string? Passing = null)
     {
@@ -48,7 +48,7 @@ public sealed partial class SystemGenerator
         /// loops' is the one kept: a 128-bit width after 256 would add rows the method adds one by one there. Min and Max
         /// give the same bits in any order and run on every width (512, 256, 128).
         /// </summary>
-        public bool SumsFloats => Chains?.Any(c => c.EndsWith("|+", System.StringComparison.Ordinal)) == true;
+        public bool SumsFloats => Chains?.Any(c => c.Ordered) == true;
     }
 
     /// <summary>
@@ -217,7 +217,7 @@ public sealed partial class SystemGenerator
             // a kept row's key and row are one chain of a comparison and its blend (6 cycles a vector by
             // llvm-mca at 512 bits, twice the loop's ports): two sets of them over the run's two halves halve it
             // (PairedLoop, TwoSets); a walk the second set takes past InlinedLocals keeps one
-            var keys = KeptAccumulator.Matches(prologue).Cast<Match>().Select(m => m.Groups[1].Value + "|kept").ToList();
+            var keys = KeptAccumulator.Matches(prologue).Cast<Match>().Select(m => new Chain(m.Groups[1].Value, null)).ToList();
             return kept.Count > 0 && TwoSets(fold, keys) != null && Fits(reduction with { Chains = keys, Paired = true }) is { } twoSets
                 ? twoSets : Fits(reduction);
         }
@@ -329,12 +329,14 @@ public sealed partial class SystemGenerator
         }
         // each accumulator's lanes: their horizontal sum, their lowest or highest (a Min / Max, by a tree of halves)
         fold = LaneSum.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane) ? $"{lane}.Sum({m.Groups[1].Value})" : m.Value);
-        fold = LaneAcross.Replace(fold, m => accumulators.TryGetValue(m.Groups[2].Value, out var lane) ? $"{lane}.{m.Groups[1].Value}Across({m.Groups[2].Value})" : m.Value);
+        // a product or a bitwise operation by its ILaneFold (the halves of widened lanes combined first), a bool's mask tested
+        fold = LaneAcross.Replace(fold, m => accumulators.TryGetValue(m.Groups[4].Value, out var lane)
+            ? $"{lane}.{m.Groups[1].Value}Across{(m.Groups[2].Success ? $"<{m.Groups[2].Value}>" : "")}({m.Groups[3].Value})" : m.Value);
         // a kept row's best lane: the member of its key's lanes, the rows' int lanes as those lanes' bits
         fold = KeptFold.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane)
             ? $"{lane}.KeptRow({m.Groups[1].Value}, {(lane == "LI" ? m.Groups[2].Value : $"LI.As<{lane}, {TypeOfLane(lane)}>({m.Groups[2].Value})")}, "
             : m.Value);
-        if (fold.IndexOf('\u0001') >= 0 || FoldTokens.Replace(fold, " ").Trim().Length > 0
+        if (fold.IndexOf('\u0001') >= 0 || fold.Contains("LaneKernel.") || FoldTokens.Replace(fold, " ").Trim().Length > 0
             || ReductionTokens.Replace(prologue.ToString(), " ").Trim().Length > 0) return null;
         return (prologue.ToString(), fold, Target.Matches(fold).Cast<Match>().Select(m => m.Value).Distinct().ToList(), kept);
     }
@@ -379,8 +381,11 @@ public sealed partial class SystemGenerator
     private static readonly Regex AccumulatorLine = new(@"^var (__a\d+_\d+(?:_\d+)?) = " + Regex.Escape(Kernel.V) + @"\.Create<(int|long|float)>\(([^\u0001]+)\);$");
 
     private static readonly Regex LaneSum = new(Regex.Escape(Kernel.V) + @"\.Sum\((__a\d+_\d+(?:_\d+)?)\)");
-    /// <summary>A Min / Max reduction's fold of its lanes (Kernel's: <c>LaneKernel.MinAcross(__a1_0)</c>): which, and the accumulator.</summary>
-    private static readonly Regex LaneAcross = new(@"\bglobal::EasyEcs\.LaneKernel\.(Min|Max)Across\((__a\d+_\d+(?:_\d+)?)\)");
+    /// <summary>
+    /// A reduction's fold of its lanes (<see cref="ReduceOp.Fold"/>: <c>LaneKernel.MinAcross(__a1_0)</c>,
+    /// <c>LaneKernel.Across&lt;int, OrFold&gt;(__a1_0)</c>): which, and the accumulator (two, combined: a pair's halves).
+    /// </summary>
+    private static readonly Regex LaneAcross = new(@"\bglobal::EasyEcs\.LaneKernel\.(Min|Max|Any|All|)Across(?:<\w+, ([\w.:]+)>)?\(((__a\d+_\d+(?:_\d+)?)(?: [*&|^] __a\d+_\d+_\d+)?)\)");
     /// <summary>A kept row's fold (Kernel's: <c>LaneKernel.KeptRow(__a2_0, __a2_1, true, out float __key)</c>): its key's and rows' accumulators.</summary>
     private static readonly Regex KeptFold = new(@"\bglobal::EasyEcs\.LaneKernel\.KeptRow\((__a\d+_\d+), (__a\d+_\d+), ");
 
@@ -393,11 +398,11 @@ public sealed partial class SystemGenerator
     /// the run (the walk's scope is its struct): no column, row or field of the job.
     /// </summary>
     private static readonly Regex ReductionTokens = new(
-        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.Create\b|\b__(?:id|a)\d+(?:_\d+)*\b|\.\w+|\b(?:var|int|long|uint|ulong|float|double)\b|(?<![\w.])\d+[lLuU]*|[\s()=;,\-]");
+        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.Create\b|\b__(?:id|a)\d+(?:_\d+)*\b|\.\w+|\b(?:var|int|long|uint|ulong|float|double|unchecked)\b|(?<![\w.])\d+[lLuU]*|[\s()=;,\-?:]");
 
     /// <summary>What a fold may name: types, the lane folds and their loop, the accumulators, the partial results and their fields.</summary>
     private static readonly Regex FoldTokens = new(
-        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|MinAcross|MaxAcross|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=;,\-+<>?:&|]");
+        @"\bglobal::[\w.:]+(?:<[\w.:<>, ]+>)?|\bL[FIL]\.(?:Sum|\w*Across|KeptRow)\b|\bLI\.As<LF, float>|\b__(?:a\d+(?:_\d+)*|best|key)\b|(?<![\w.])[lsw]\d+\b|\.\w+|\b(?:if|var|int|long|uint|ulong|float|double|unchecked|default|out|true|false)\b|(?<![\w.])\d+[lLuU]*|[\s(){}=!;,\-+*^<>?:&|]");
 
     /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
     /// <summary>A comparison of narrow lanes in a step's text, fused or not: its lane type and kind (shape 26).</summary>
@@ -1874,10 +1879,10 @@ public sealed partial class SystemGenerator
     /// fold, the code the emitted loops' fold runs too (lane-kernel.md, "Shape 24"). Null when the fold is not one KeptRow
     /// of <paramref name="chains"/>' key and row.
     /// </summary>
-    private static string? TwoSets(string fold, IReadOnlyList<string> chains)
+    private static string? TwoSets(string fold, IReadOnlyList<Chain> chains)
     {
         if (chains.Count != 2) return null;
-        string key = chains[0].Substring(0, chains[0].IndexOf('|')), row = chains[1].Substring(0, chains[1].IndexOf('|'));
+        string key = chains[0].Name, row = chains[1].Name;
         var call = new Regex($@"\b(L[FIL]\.KeptRow\()({key}), ((?:LI\.As<L[FIL], \w+>\()?)({row})(\)?), ");
         return call.Matches(fold).Count == 1 ? call.Replace(fold, "$1$2, $3$4$5, $2b, $3$4b$5, ") : null;
     }
@@ -1915,7 +1920,7 @@ public sealed partial class SystemGenerator
             later = Regex.Replace(Regex.Replace(later, @"\bout var (\w+)", "out $1"), @"(?<![\w.])var (\w+) = ", "$1 = ");
             foreach (var chain in chains)
             {
-                string name = chain.Substring(0, chain.IndexOf('|'));
+                string name = chain.Name;
                 earlier = Regex.Replace(earlier, $@"\b{name}\b", name + "b");
                 paired.Append($"var {name}b = {name};\n");
             }
@@ -1931,7 +1936,7 @@ public sealed partial class SystemGenerator
         string one = Indented(step.Text, "        "), two = one;
         foreach (var chain in chains)
         {
-            string name = chain.Substring(0, chain.IndexOf('|'));
+            string name = chain.Name;
             two = Regex.Replace(two, $@"\b{name}\b", name + "b");
             paired.Append($"var {name}b = {name};\n");
         }
@@ -1941,10 +1946,8 @@ public sealed partial class SystemGenerator
         paired.Append("    {\n").Append(two).Append("    }\n}\n");
         foreach (var chain in chains)
         {
-            int bar = chain.IndexOf('|');
-            string name = chain.Substring(0, bar), op = chain.Substring(bar + 1);
-            if (op == "kept") continue; // a kept row's second set is folded with the first (FoldText)
-            paired.Append(op == "+" ? $"{name} = {name} + {name}b;\n" : $"{name} = LF.{op}({name}, {name}b);\n");
+            if (chain.Op is not { } op) continue; // a kept row's second set is folded with the first (FoldText)
+            paired.Append($"{chain.Name} = {op.Step("LF", chain.Name, chain.Name + "b")};\n"); // (a chained Min / Max is of floats)
         }
         return paired.ToString();
     }
@@ -1973,7 +1976,7 @@ public sealed partial class SystemGenerator
     // into a Reduce<T>) took the inlined walk and its parallel runner reached the JIT's 512 locals at the 128-bit width
     // (lane-kernel.md, "Shape 24").
     private const int FoldWeight = 4;
-    private static readonly Regex Across = new(@"\b" + LaneName + @"\.(?:MinAcross|MaxAcross)\(");
+    private static readonly Regex Across = new(@"\b" + LaneName + @"\.(?:MinAcross\(|MaxAcross\(|Across<)");
 
 
 

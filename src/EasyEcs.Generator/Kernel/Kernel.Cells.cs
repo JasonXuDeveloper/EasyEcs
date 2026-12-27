@@ -173,7 +173,7 @@ internal sealed partial class Kernel
         var lane = new Lane(elements, true, false, Symbols.FastFloats(method), speculative, true, method)
         {
             Streams = new HashSet<IParameterSymbol>(elements.Parameters.Take(streams), SymbolEqualityComparer.Default),
-            Sums = new Dictionary<IParameterSymbol, string>(SymbolEqualityComparer.Default),
+            Sums = new Dictionary<IParameterSymbol, ReduceOp>(SymbolEqualityComparer.Default),
             Results = new HashSet<IParameterSymbol>(elements.Parameters.Skip(streams).Take(results), SymbolEqualityComparer.Default),
             Index = index ? elements.Parameters[streams + results + values] : null,
             IndexFits = true, // the pass enters the vector form only while X fits (Code.IndexTop)

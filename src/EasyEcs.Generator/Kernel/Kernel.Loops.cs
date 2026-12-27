@@ -278,7 +278,7 @@ internal sealed partial class Kernel
 
         // The values: variables of the method the body reads, declared outside the loop; and those it sums into.
         var values = new List<ISymbol>();
-        var sums = new Dictionary<ISymbol, string>(SymbolEqualityComparer.Default);
+        var sums = new Dictionary<ISymbol, ReduceOp>(SymbolEqualityComparer.Default);
         var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default); // other than as a sum
         var loopOperation = model.GetOperation(loop, ct);
         foreach (var read in flow.ReadInside.Concat(flow.WrittenInside))
@@ -289,12 +289,12 @@ internal sealed partial class Kernel
             if (read is ILocalSymbol { IsConst: true }) continue;
             if (flow.WrittenInside.Contains(read, SymbolEqualityComparer.Default))
             {
-                if (loopOperation != null && read is not IParameterSymbol { RefKind: RefKind.In or RefKind.RefReadOnlyParameter } && SumOf(read, loopOperation) is { } op)
+                if (loopOperation != null && read is not IParameterSymbol { RefKind: RefKind.In or RefKind.RefReadOnlyParameter } && ReduceOp.Of(loopOperation, x => IsVariable(x, read)) is { } op)
                     sums[read] = op;
                 else
                 {
                     written.Add(read);
-                    coldOnly ??= Why($"it writes '{read.Name}', a variable of the method, other than as a sum, a Min or a Max ('{read.Name} += e', '{read.Name} = Math.Min({read.Name}, e)'): a vector loop writes the elements and such variables only");
+                    coldOnly ??= Why($"it writes '{read.Name}', a variable of the method, other than as one reduction ({ReduceOp.Forms(read.Name)}), or reads it besides: a vector loop writes the elements and such variables only");
                 }
             }
             if (TypeOf(read).IsRefLikeType)
@@ -395,46 +395,13 @@ internal sealed partial class Kernel
             loop is ForEachStatementSyntax) { Bound = boundText };
     }
 
-    /// <summary>
-    /// How <paramref name="loop"/> writes <paramref name="variable"/>, a variable of the method, when every use of it is a
-    /// statement that sums into it (<c>t += e</c>, <c>t -= e</c>, <c>t++</c>, <c>t--</c>: "+") or takes its Min or Max
-    /// with a value (<c>t = Math.Min(t, e)</c>, either side: "Min" / "Max"), all the same operation, the value not
-    /// reading it: the loop's result then does not depend on the order of its elements (the sum of integers wraps;
-    /// Kernel.Summed has the floats). Else null: the variable is read, or written otherwise.
-    /// </summary>
-    private static string? SumOf(ISymbol variable, IOperation loop)
+    /// <summary>Whether <paramref name="op"/> is <paramref name="variable"/>, a local or parameter of the method.</summary>
+    private static bool IsVariable(IOperation op, ISymbol variable) => op switch
     {
-        string? op = null;
-        foreach (var use in loop.Descendants())
-        {
-            if (!IsVariable(use, variable)) continue;
-            string? found = use.Parent switch
-            {
-                ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, OperatorMethod: null } a
-                    when a.Target == use && a.Parent is IExpressionStatementOperation => "+",
-                IIncrementOrDecrementOperation { OperatorMethod: null } a when a.Parent is IExpressionStatementOperation => "+",
-                ISimpleAssignmentOperation { Parent: IExpressionStatementOperation } a when a.Target == use => MinMax(a.Value, variable),
-                IArgumentOperation { Parent: IInvocationOperation { Parent: ISimpleAssignmentOperation { Parent: IExpressionStatementOperation } a } call }
-                    when a.Value == call && IsVariable(a.Target, variable) => MinMax(call, variable),
-                _ => null,
-            };
-            if (found == null || op != null && op != found) return null;
-            op = found;
-        }
-        return op;
-
-        // Math.Min(t, e) / Math.Max(e, t) (MathF, or the number type's own): exactly one argument is the variable.
-        static string? MinMax(IOperation value, ISymbol variable) =>
-            value is IInvocationOperation { Instance: null, Arguments.Length: 2, TargetMethod: { Name: "Min" or "Max" } m } call && IsMath(m)
-            && IsVariable(call.Arguments[0].Value, variable) != IsVariable(call.Arguments[1].Value, variable) ? m.Name : null;
-
-        static bool IsVariable(IOperation op, ISymbol variable) => op switch
-        {
-            ILocalReferenceOperation l => SymbolEqualityComparer.Default.Equals(l.Local, variable),
-            IParameterReferenceOperation p => SymbolEqualityComparer.Default.Equals(p.Parameter, variable),
-            _ => false,
-        };
-    }
+        ILocalReferenceOperation l => SymbolEqualityComparer.Default.Equals(l.Local, variable),
+        IParameterReferenceOperation p => SymbolEqualityComparer.Default.Equals(p.Parameter, variable),
+        _ => false,
+    };
 
     /// <summary>
     /// An int expression of an element loop's index and uniform ints (<c>i * 5 + k</c>) in lanes of the 8-byte integer
