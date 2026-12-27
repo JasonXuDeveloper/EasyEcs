@@ -823,9 +823,9 @@ public class GeneratorTests
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         Assert.That(generated + Unaliased(generated), Does.Contain("ref float __r1 = ref __Unsafe.As<__H, float>(ref m1.Lanes);")
-            .And.Contain("var __has1 = __Interleaved.Lanes32(m1.Present(i), 0);")
-            .And.Contain("var __has1 = __Interleaved.Lanes32In512(m1.Present(i), 0);")
-            .And.Contain("var __q1_0 = __Vec.LoadUnsafe(ref __r1, (nuint)i & __z1);")
+            .And.Contain("var __has1 = __Interleaved.Lanes32(m1.Present(__at), 0);")
+            .And.Contain("var __has1 = __Interleaved.Lanes32In512(m1.Present(__at), 0);")
+            .And.Contain("var __q1_0 = __Vec.LoadUnsafe(ref __r1, (nuint)__at & __z1);")
             .And.Not.Contain("__live"), generated);
         // One check, for the read outside the branch; none for the one under h.HasValue.
         Assert.That(System.Text.RegularExpressions.Regex.Matches(generated, @"__bail \|= \(__Vec_int.AllBitsSet & ~__has1\) != __Vec_int.Zero;").Count, Is.EqualTo(1), generated);
@@ -877,7 +877,8 @@ public class GeneratorTests
         string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         Assert.That(generated, Does.Match(@"__end = -__Vec_int\.Count;\s+goto __rows;"), generated);
-        Assert.That(generated, Does.Match(@"i = __Rows\([^\n]*, i, __end, rows\);\n\s+__u\d+ = [^\n]*s2\.N[^\n]*;\n\s+\}"), generated);
+        Assert.That(generated, Does.Match(@"__at = __Rows\([^\n]*, __at, __end, rows\);\n\s+__u\d+ = [^\n]*s2\.N[^\n]*;\n\s+\}\n\s+i = __at;"), generated); // each width's index is its own
+        Assert.That(generated, Does.Match(@"nint i = 0;\n\s+if \(__cold\.Rests\(ref r1\)\)[^\n]*\n\s+i = __Rows\([^\n]*, i, -1, rows\);\n\s+if \(__V512\."), generated); // rows that rest, before any vector is made
         Assert.That(generated, Does.Match(@"for \(nint at = i; at < rows; at\+\+\)[^\n]*\n[^\n]*, at\)"), generated); // the last rows' calls: an index of their own
     }
 
