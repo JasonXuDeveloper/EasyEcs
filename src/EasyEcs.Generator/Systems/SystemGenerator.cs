@@ -668,8 +668,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// <summary>
     /// The run that holds a caller's value taken by ref (<see cref="Symbols.MayShareMemory"/>) runs in place: the method on
     /// each row through the ref itself (<c>x2</c>, where the run's other forms use its local <c>l2</c>), so a row reads what
-    /// the one before it wrote there, and no row is left for the loops after it. A method of the job's own
-    /// (<paramref name="members"/>), out of line: what stays in Execute is one comparison per pair and run.
+    /// the one before it wrote there, and the run is done. A method of the job's own (<paramref name="members"/>), out of
+    /// line: what stays in Execute is one comparison per pair and run, and no value of the loops lives over the call (a
+    /// column's ref that did was read back from the frame for every vector).
     /// </summary>
     private static void EmitInPlace(StringBuilder sb, StringBuilder members, ForEachModel method, string[] components, string call, bool masked, IReadOnlyList<Scoped> scope)
     {
@@ -690,8 +691,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}m{of}.Lanes, rows, in x{value})");
             else tests.Add($"{holds}{(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, in x{value})");
         }
-        var values = Enumerable.Range(0, method.Parameters.Length).Where(i => method.Parameters[i] is { Kind: Symbols.ParamKind.Context, RefKind: "ref" }).ToArray();
-        string row = values.Aggregate(call, (text, i) => Regex.Replace(text, $@"\bref l{i}\b", $"ref x{i}"));
+        // the fields themselves, not the run's locals of them: nothing to write back, and no local's address taken
+        string row = Regex.Replace(call, @"\bref l(\d+)\b", m => $"ref {(method.Parameters[int.Parse(m.Groups[1].Value)].Kind == Symbols.ParamKind.Reduction ? "a" : "x")}{m.Groups[1].Value}");
         var passed = new List<Scoped>();
         if (Names(row, "entities")) passed.Add(new("entities", "in global::EasyEcs.EntitySpan entities", "in entities"));
         if (masked) passed.Add(new("pass", "ulong pass", "pass"));
@@ -701,8 +702,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         sb.Append($"{indent}if ({string.Join(" || ", tests)}) // the caller's value lies in what the run reads: row by row through it\n{indent}{{\n");
         if (FoldsWords(method.Simd)) sb.Append($"{indent}    __FoldWords(); // the words before this one, into it\n");
         sb.Append($"{indent}    __InPlace({string.Join(", ", passed.Select(s => s.Argument))}, rows);\n");
-        foreach (int i in values) sb.Append($"{indent}    l{i} = x{i};\n");
-        sb.Append($"{indent}    rows = 0;\n{indent}}}\n");
+        sb.Append($"{indent}    return;\n{indent}}}\n");
         members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
         members.Append($"        private void __InPlace({string.Join(", ", passed.Select(s => s.Parameter))}, nint rows)\n        {{\n{indent}for (nint i = 0; i < rows; i++)\n");
         members.Append($"{indent}    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{row}\n        }}\n");

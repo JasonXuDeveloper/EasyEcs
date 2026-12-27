@@ -561,14 +561,10 @@ public sealed partial class SystemGenerator
             two = Regex.Replace(two, $@"\b{name}\b", name + "b");
             paired.Append($"var {name}b = {name};\n");
         }
-        paired.Append($"for (nint last = rows - 2 * {vector}.Count; i <= last; i += {vector}.Count)\n{{\n");
-        paired.Append("    {\n").Append(one).Append("    }\n");
-        paired.Append($"    i += {vector}.Count;\n");
-        paired.Append("    {\n").Append(two).Append("    }\n}\n");
-        foreach (var chain in simd.Chains)
-        {
-            paired.Append($"{chain.Name} = {chain.Op!.Step(Kernel.V, chain.Name, chain.Name + "b")};\n");
-        }
+        string loop = $"for (nint last = rows - 2 * {vector}.Count; i <= last; i += {vector}.Count)\n{{\n"
+            + "    {\n" + one + "    }\n" + $"    i += {vector}.Count;\n" + "    {\n" + two + "    }\n}\n";
+        paired.Append(ReduceOp.PairOf(simd.Chains, "rows", vector + ".Count", loop,
+            string.Concat(simd.Chains.Select(chain => $"{chain.Name} = {chain.Op!.Step(Kernel.V, chain.Name, chain.Name + "b")};\n"))));
         return Locals(before + paired + one + simd.Fold) + columns + 1 > InlinedLocals ? null : paired.ToString(); // + the next loop's own last
     }
 

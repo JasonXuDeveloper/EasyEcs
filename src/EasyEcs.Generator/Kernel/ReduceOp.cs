@@ -122,6 +122,8 @@ internal sealed record ReduceOp
         string cast = type.ToDisplayString(Symbols.Fqn), held = type.TypeKind == TypeKind.Enum ? $"({element}){into}" : into;
         if (this == Sum)
         {
+            // the halves of integers added lane by lane first: one horizontal sum less (floats keep their lanes' order)
+            if (!IsFloat(type) && lanes.Count == 2) lanes = [Step(Kernel.V, lanes[0], lanes[1])];
             foreach (var half in lanes) yield return $"{into} = unchecked(({cast})({held} + {Kernel.V}.Sum({half})));\n";
             yield break;
         }
@@ -144,6 +146,15 @@ internal sealed record ReduceOp
 
     /// <summary>Whether <paramref name="fold"/> folds lanes by a tree of halves: several shuffles and steps, where a sum or a bool's test is a few instructions.</summary>
     public static bool FoldsByTree(string fold) => Tree.IsMatch(fold);
+
+    /// <summary>
+    /// A paired loop (<paramref name="loop"/>, over <paramref name="rows"/>) and its sets' combines after it
+    /// (<paramref name="combines"/>). A product's combine takes 10 to 15 cycles, as much as a short run's rows one by one, so
+    /// both are skipped where no pair fits; the other steps cost less than the test saves.
+    /// </summary>
+    public static string PairOf(IEnumerable<Chain> chains, string rows, string count, string loop, string combines) =>
+        !chains.Any(c => c.Op == Product) ? loop + combines
+        : $"if ({rows} - i >= 2 * {count})\n{{\n{string.Concat((loop + combines).Split('\n').Where(l => l.Length > 0).Select(l => "    " + l + "\n"))}}}\n";
 
     private static readonly Regex Tree = new(@"\.(?:MinAcross|MaxAcross)\(|\.Across<");
 

@@ -328,7 +328,7 @@ public sealed partial class SystemGenerator
                 prologue.Append($"var {acc.Groups[1].Value} = {LaneOf(acc.Groups[2].Value)}.Create({acc.Groups[3].Value});\n");
         }
         // each accumulator's lanes: their horizontal sum, their lowest or highest (a Min / Max, by a tree of halves)
-        fold = LaneSum.Replace(fold, m => accumulators.TryGetValue(m.Groups[1].Value, out var lane) ? $"{lane}.Sum({m.Groups[1].Value})" : m.Value);
+        fold = LaneSum.Replace(fold, m => accumulators.TryGetValue(m.Groups[2].Value, out var lane) ? $"{lane}.Sum({m.Groups[1].Value})" : m.Value);
         // a product or a bitwise operation by its ILaneFold (the halves of widened lanes combined first), a bool's mask tested
         fold = LaneAcross.Replace(fold, m => accumulators.TryGetValue(m.Groups[4].Value, out var lane)
             ? $"{lane}.{m.Groups[1].Value}Across{(m.Groups[2].Success ? $"<{m.Groups[2].Value}>" : "")}({m.Groups[3].Value})" : m.Value);
@@ -380,7 +380,7 @@ public sealed partial class SystemGenerator
     /// <summary>A reduction's accumulator in its setup: its name, its lanes (int, float, or long: int lanes widened), its first value.</summary>
     private static readonly Regex AccumulatorLine = new(@"^var (__a\d+_\d+(?:_\d+)?) = " + Regex.Escape(Kernel.V) + @"\.Create<(int|long|float)>\(([^\u0001]+)\);$");
 
-    private static readonly Regex LaneSum = new(Regex.Escape(Kernel.V) + @"\.Sum\((__a\d+_\d+(?:_\d+)?)\)");
+    private static readonly Regex LaneSum = new(Regex.Escape(Kernel.V) + @"\.Sum\(((__a\d+_\d+(?:_\d+)?)(?: \+ __a\d+_\d+_\d+)?)\)"); // of both halves' sum, for integers
     /// <summary>
     /// A reduction's fold of its lanes (<see cref="ReduceOp.Fold"/>: <c>LaneKernel.MinAcross(__a1_0)</c>,
     /// <c>LaneKernel.Across&lt;int, OrFold&gt;(__a1_0)</c>): which, and the accumulator (two, combined: a pair's halves).
@@ -1940,16 +1940,14 @@ public sealed partial class SystemGenerator
             two = Regex.Replace(two, $@"\b{name}\b", name + "b");
             paired.Append($"var {name}b = {name};\n");
         }
-        paired.Append("for (nint last = end - 2 * LF.Count; i <= last; i += LF.Count)\n{\n");
-        paired.Append("    {\n").Append(one).Append("    }\n");
-        paired.Append("    i += LF.Count;\n");
-        paired.Append("    {\n").Append(two).Append("    }\n}\n");
+        string loop = "for (nint last = end - 2 * LF.Count; i <= last; i += LF.Count)\n{\n"
+            + "    {\n" + one + "    }\n" + "    i += LF.Count;\n" + "    {\n" + two + "    }\n}\n", combines = "";
         foreach (var chain in chains)
         {
             if (chain.Op is not { } op) continue; // a kept row's second set is folded with the first (FoldText)
-            paired.Append($"{chain.Name} = {op.Step("LF", chain.Name, chain.Name + "b")};\n"); // (a chained Min / Max is of floats)
+            combines += $"{chain.Name} = {op.Step("LF", chain.Name, chain.Name + "b")};\n"; // (a chained Min / Max is of floats)
         }
-        return paired.ToString();
+        return paired + ReduceOp.PairOf(chains, "end", "LF.Count", loop, combines);
     }
 
     /// <summary>
@@ -2015,15 +2013,19 @@ public sealed partial class SystemGenerator
         var named = Enumerable.Range(1, components.Length).Where(k => Names(step.Text, $"e{k}")).ToList();
         const string unsafeType = "global::System.Runtime.CompilerServices.Unsafe";
         var held = (step.Targets ?? []).Select(t => targets.First(s => s.Name == t)).ToList();
+        // a caller's number or bool goes to the walk as a copy: the walk takes it by reference, and the rows after its last
+        // vector then updated the run's local in memory, each waiting for the store of the one before
+        var copied = held.Where(t => t.Name[0] == 'l' && !t.Parameter.Contains("global::")).Select(t => t.Name).ToList();
         // a Maybe<T>'s lanes and the mask of their rows, and its column (Execute's MaybeColumn: the presence bits a vector
         // reads, a tag's too), each as the step names it
         var optionals = (step.Optionals ?? []).Where(o => Names(step.Text, $"__r{o.Index}")).ToList();
         var columns = targets.Where(s => s.Name.StartsWith("m", System.StringComparison.Ordinal) && Names(step.Text, s.Name + ".Present")).ToList();
         var fields = named.Select(k => $"e{k} = ref {unsafeType}.As<{components[k - 1]}, {simd.Columns[k - 1]}>(ref r{k})")
-            .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {t.Argument}"))
+            .Concat(step.Uniforms.Select(u => $"{u.Name} = {u.Value}")).Concat(held.Select(t => $"{t.Name} = {(copied.Contains(t.Name) ? $"ref __{t.Name}" : t.Argument)}"))
             .Concat(optionals.Select(o => $"__r{o.Index} = ref {unsafeType}.As<{o.Component}, {o.Lane}>(ref m{o.Index}.Lanes), __z{o.Index} = (nint)m{o.Index}.RowMask"))
             .Concat(columns.Select(c => $"{c.Name} = {c.Name}")).Concat((step.Kept ?? []).Select(k => $"{k.Name} = ref __{k.Name}"));
-        string lanes = $"var __lanes = new {type} {{ {string.Join(", ", fields)} }};\n";
+        string lanes = $"{string.Concat(copied.Select(l => $"var __{l} = {l}; "))}var __lanes = new {type} {{ {string.Join(", ", fields)} }};\n";
+        string back = string.Concat(copied.Select(l => $" {l} = __{l};"));
         // a kept row: the row the walk keeps (-1 for none), its holder read from the run's entities once the vectors are done
         foreach (var k in step.Kept ?? []) sb.Append($"{indent}int __{k.Name} = -1;\n");
         string inlined = InlinesWalk(step, components.Length) ? "Inlined" : "";
@@ -2044,8 +2046,8 @@ public sealed partial class SystemGenerator
             // (ReduceBenchmark's Bounds 1.1-1.5x under DOTNET_EnableAVX2=0) where the emitted loops' rows keep it in
             // registers. The condition is the intrinsics themselves, constants the importer folds, so the branch is never
             // imported there: behind a property (a call, inlined only later) the local was address-exposed all the same
-            sb.Append($"{indent}nint i = 0;\n{indent}if ({InterleavedWidths})\n{indent}{{\n{indent}    {lanes}{indent}    i = global::EasyEcs.LaneKernel.{run};\n{indent}}}\n");
-        else sb.Append($"{indent}{lanes}{indent}nint i = global::EasyEcs.LaneKernel.{run};\n");
+            sb.Append($"{indent}nint i = 0;\n{indent}if ({InterleavedWidths})\n{indent}{{\n{indent}    {lanes}{indent}    i = global::EasyEcs.LaneKernel.{run};{back}\n{indent}}}\n");
+        else sb.Append($"{indent}{lanes}{indent}nint i = global::EasyEcs.LaneKernel.{run};{back}\n");
         foreach (var k in step.Kept ?? []) sb.Append($"{indent}if (__{k.Name} >= 0) {k.Write}\n");
         if (masked && type == "__Lanes") return; // the whole run's walk, which Execute's first form declared
         // the walk's lane types: float, int and long lanes; or those of one other size (shape 8) and its mask's
