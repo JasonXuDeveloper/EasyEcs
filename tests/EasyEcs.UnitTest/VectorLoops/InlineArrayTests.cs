@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -380,5 +383,36 @@ public class InlineArrayTests
             ArrayKernels.Nearest(world, route);
         }
         Assert.That(Allocations.Steady(Frame, 50, 10), Is.Zero);
+    }
+
+    /// <summary>A table's column in each vector type: every length to 16 and field of up to five, picked at every index; nothing read outside the table.</summary>
+    [Test]
+    public void ATableColumnHoldsItsFieldAtEveryLength()
+    {
+        Columns<Vector512<int>>();
+        Columns<Vector256<int>>();
+        Columns<Vector128<int>>();
+        Columns<Vector<int>>();
+    }
+
+    private static void Columns<TVector>() where TVector : struct
+    {
+        int lanes = Unsafe.SizeOf<TVector>() / sizeof(int);
+        for (int length = 1; length <= TableLanes.MaxLength; length++)
+        for (int stride = 1; stride <= 5; stride++)
+        for (int offset = 0; offset < stride; offset++)
+        {
+            var values = Enumerable.Range(0, length * stride + 40).Select(v => v < 20 || v >= 20 + length * stride ? int.MinValue : v * 1_000_003).ToArray();
+            var column = TableLanes.Load<TVector>(ref values[20], offset, stride, length);
+            var held = MemoryMarshal.Cast<TableLanes.Column<TVector>, int>(new ReadOnlySpan<TableLanes.Column<TVector>>(in column)).ToArray();
+            Assert.That(held, Is.EqualTo(Enumerable.Range(0, 4 * lanes).Select(k => k < length ? values[20 + offset + k * stride] : 0)), $"{lanes} lanes, {length} x {stride} + {offset}");
+            for (int first = 0; first < length; first++)
+            {
+                var index = Enumerable.Range(first, lanes).Select(k => k % length).ToArray();
+                var picked = new int[lanes];
+                Unsafe.WriteUnaligned(ref Unsafe.As<int, byte>(ref picked[0]), TableLanes.Pick(in column, Unsafe.ReadUnaligned<TVector>(ref Unsafe.As<int, byte>(ref index[0])), length));
+                Assert.That(picked, Is.EqualTo(index.Select(k => values[20 + offset + k * stride])));
+            }
+        }
     }
 }
