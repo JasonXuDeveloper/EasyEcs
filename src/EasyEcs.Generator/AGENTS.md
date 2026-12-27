@@ -267,7 +267,7 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     read as a value (lanes of
                     the indexes, WideIndex for 8-byte integers), a bound the loop does not write; variables of
                     the method written only as reductions (ReduceOp.Of: Lane.Sums, Kernel.Summed's
-                    reductions folded into the variable); the body desugared into a static local function
+                    reductions folded into the variable; Shared: a ref one tested against what the loop reads); the body desugared into a static local function
                     whose ref parameters are the elements (Lane.Streams), bound in the loop's place, its
                     calls inlined, and translated by Kernel; break, return, nested loops and other writes of
                     the method's variables stay scalar, the last (and the index inside another index)
@@ -353,7 +353,8 @@ Shared/Polyfills.cs       IsExternalInit (records) and System.Index (list patter
 
 ```
 Systems/SystemGenerator.cs            [ForEach] -> struct jobs (per entity or per run of rows; EmitInPlace: a run whose rows hold
-                                      the caller's ref value, LaneKernel.Holds, runs the method through it; INoStructuralChanges when
+                                      the caller's ref value, LaneKernel.Holds, runs the method through it; Direct: no copy, as no run can tell
+                                      (Symbols.Unlocated); INoStructuralChanges when
                                       the method cannot change structure; Parallel -> chunked jobs; [Changed<T>] /
                                       [Removed<T>] -> Since(LastRunTick + 1) and a read of T; Mut<T> -> a write stamped per
                                       write; Slices -> the slice of the run; ChunkSize -> the chunkSize argument; Lookup reads at an id of an in component, key probes (TryFind / Find / Count at an in component's key) and reads at the ids of an in buffer's elements (Chases), no vector loop -> a twin job (Job{i}Chases) over runs of rows prefetching each chase's stages k rows apart (records 2k and rows k ahead; probes by the index's representation), which the pass runs past the last-level cache (EmitChases, EmitPass; parallel: the twin is a batch job per chunk, ForEachBatchParallel); [Consume] -> DestroyAll of
