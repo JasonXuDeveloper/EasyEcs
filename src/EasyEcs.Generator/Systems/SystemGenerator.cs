@@ -670,42 +670,55 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// each row through the ref itself (<c>x2</c>, where the run's other forms use its local <c>l2</c>), so a row reads what
     /// the one before it wrote there, and the run is done. A method of the job's own (<paramref name="members"/>), out of
     /// line: what stays in Execute is one comparison per pair and run, and no value of the loops lives over the call (a
-    /// column's ref that did was read back from the frame for every vector).
+    /// column's ref that did was read back from the frame for every vector). A batch method (component spans) runs once,
+    /// over the run's spans.
     /// </summary>
     private static void EmitInPlace(StringBuilder sb, StringBuilder members, ForEachModel method, string[] components, string call, bool masked, IReadOnlyList<Scoped> scope)
     {
-        if (method.Parallel || method.Shared.Length == 0) return; // in parallel each chunk has its own copy
-        const string holds = "global::EasyEcs.LaneKernel.Holds(in ";
+        if (method.Parallel || method.Direct || method.Shared.Length == 0) return; // in parallel each chunk has its own copy
+        const string holds = "global::EasyEcs.LaneKernel.Holds(";
+        string Items(string element, string span) => $"(global::System.ReadOnlySpan<{element}>){span}";
+        bool spans = method.Parameters.Any(p => p.Kind == Symbols.ParamKind.ComponentSpan);
+        string Column(int k) => spans ? Items(components[k - 1], $"c{k}") : $"in r{k}, rows";
         var tests = new List<string>();
         foreach (var (value, of) in method.Shared)
         {
             var kinds = method.Parameters;
             // the parameter's column in the query (ForEachModel.Query): the component parameters', then the views' fields
-            bool Queried(ParamModel p) => p.Kind is Symbols.ParamKind.Component or Symbols.ParamKind.Mutable;
-            if (Queried(kinds[of])) tests.Add($"{holds}r{kinds.Take(of + 1).Count(Queried)}, rows, in x{value})");
+            bool Queried(ParamModel p) => p.Kind is Symbols.ParamKind.Component or Symbols.ParamKind.ComponentSpan or Symbols.ParamKind.Mutable;
+            if (Queried(kinds[of])) tests.Add($"{holds}{Column(kinds.Take(of + 1).Count(Queried))}, in x{value})");
             else if (kinds[of].Kind == Symbols.ParamKind.View)
             {
                 int first = kinds.Count(Queried) + kinds.Take(of).Where(p => p.Kind == Symbols.ParamKind.View).Sum(p => p.Fields.Length);
-                tests.AddRange(Enumerable.Range(first + 1, kinds[of].Fields.Length).Select(k => $"{holds}r{k}, rows, in x{value})"));
+                tests.AddRange(Enumerable.Range(first + 1, kinds[of].Fields.Length).Select(k => $"{holds}{Column(k)}, in x{value})"));
             }
-            else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}m{of}.Lanes, rows, in x{value})");
-            else tests.Add($"{holds}{(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, in x{value})");
+            else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}in m{of}.Lanes, rows, in x{value})");
+            else if (kinds[of].Kind == Symbols.ParamKind.Context && kinds[of].RefKind.Length == 0) // a span or an array
+            {
+                string type = kinds[of].Type;
+                string element = type.EndsWith("[]", System.StringComparison.Ordinal) ? type.Substring(0, type.Length - 2) : type.Substring(type.IndexOf('<') + 1, type.Length - type.IndexOf('<') - 2);
+                tests.Add($"{holds}{Items(element, $"x{of}")}, in x{value})");
+            }
+            else tests.Add($"{holds}in {(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, in x{value})");
         }
         // the fields themselves, not the run's locals of them: nothing to write back, and no local's address taken
         string row = Regex.Replace(call, @"\bref l(\d+)\b", m => $"ref {(method.Parameters[int.Parse(m.Groups[1].Value)].Kind == Symbols.ParamKind.Reduction ? "a" : "x")}{m.Groups[1].Value}");
         var passed = new List<Scoped>();
         if (Names(row, "entities")) passed.Add(new("entities", "in global::EasyEcs.EntitySpan entities", "in entities"));
         if (masked) passed.Add(new("pass", "ulong pass", "pass"));
-        for (int k = 1; k <= components.Length; k++) passed.Add(new($"r{k}", $"ref {components[k - 1]} r{k}", $"ref r{k}"));
+        for (int k = 1; k <= components.Length; k++)
+            passed.Add(spans ? new($"c{k}", $"global::System.Span<{components[k - 1]}> c{k}", $"c{k}") : new($"r{k}", $"ref {components[k - 1]} r{k}", $"ref r{k}"));
         passed.AddRange(scope.Where(s => Names(row, s.Name)));
         const string indent = "            ";
         sb.Append($"{indent}if ({string.Join(" || ", tests)}) // the caller's value lies in what the run reads: row by row through it\n{indent}{{\n");
         if (FoldsWords(method.Simd)) sb.Append($"{indent}    __FoldWords(); // the words before this one, into it\n");
-        sb.Append($"{indent}    __InPlace({string.Join(", ", passed.Select(s => s.Argument))}, rows);\n");
+        if (!spans) passed.Add(new("rows", "nint rows", "rows"));
+        sb.Append($"{indent}    __InPlace({string.Join(", ", passed.Select(s => s.Argument))});\n");
         sb.Append($"{indent}    return;\n{indent}}}\n");
         members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
-        members.Append($"        private void __InPlace({string.Join(", ", passed.Select(s => s.Parameter))}, nint rows)\n        {{\n{indent}for (nint i = 0; i < rows; i++)\n");
-        members.Append($"{indent}    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{row}\n        }}\n");
+        members.Append($"        private void __InPlace({string.Join(", ", passed.Select(s => s.Parameter))})\n        {{\n");
+        members.Append(spans ? $"{indent}{row}\n        }}\n"
+            : $"{indent}for (nint i = 0; i < rows; i++)\n{indent}    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{row}\n        }}\n");
     }
 
     private static (string Declaration, string? Initializer)? JobField(ForEachModel method, int i, string world)
@@ -1052,7 +1065,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         // A batch job copies the caller's ref values into locals for its run (written back after it): through the
         // ref field, every row would load and store memory, a dependency chain of ~2.5 ns per row. No finally: Execute
         // would no longer inline, so a method that throws loses its changes of the run in progress.
-        bool[] local = method.Parameters.Select(p => method.IsBatch && (p.Kind == Symbols.ParamKind.Context && p.RefKind == "ref" || p.Kind == Symbols.ParamKind.Reduction)).ToArray();
+        bool[] local = method.Parameters.Select(p => method.IsBatch && (p.Kind == Symbols.ParamKind.Context && p.RefKind == "ref" && !method.Direct || p.Kind == Symbols.ParamKind.Reduction)).ToArray();
         string Field(int i) => method.Parameters[i].Kind == Symbols.ParamKind.Reduction ? $"a{i}" : $"x{i}";
         // A view's fields take the columns after the component parameters' (ForEachModel.Query), in parameter order.
         int viewed = method.Parameters.Count(p => p.Kind is Symbols.ParamKind.Component or Symbols.ParamKind.ComponentSpan or Symbols.ParamKind.Mutable);
@@ -1214,6 +1227,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             sb.Append("        {\n");
             int start = sb.Length;
             const string indent = "            ";
+            if (!runs) EmitInPlace(sb, loops, method, components, call, false, []);
             // The run's locals, which a loop moved out of Execute takes by reference (EmitLoops).
             var scope = new List<Scoped>();
             for (int i = 0; i < method.Parameters.Length; i++)
@@ -1877,6 +1891,12 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         /// <summary>What pass fusion knows of a system's method (<see cref="Generator.Fusion"/>); null outside a system.</summary>
         public FusionSide? Fusion { get; init; }
 
+        /// <summary>
+        /// The caller's values by ref may lie in memory no run can test for (<see cref="Symbols.Unlocated"/>, or what a row
+        /// reads through its Entity): the job runs the method through the refs themselves, not through a run's copies.
+        /// </summary>
+        public bool Direct { get; init; }
+
         /// <summary>A caller's value by ref and a parameter whose memory it may lie in (<see cref="Symbols.MayShareMemory"/>).</summary>
         public EquatableArray<(int Value, int Of)> Shared { get; init; } = new([]);
 
@@ -2001,7 +2021,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                     && method.TypeParameters.SelectMany(t => t.ConstraintTypes).All(Symbols.IsPublic)) {
                     Slices = Symbols.Slices(method), ChunkSize = Symbols.ChunkSize(method), MaxRows = Symbols.MaxRows(method),
                     One = Symbols.IsEntityMethod(method), Consume = Symbols.IsConsume(method), Record = record,
-                    Shared = new(Symbols.MayShareMemory(method, outside).ToArray()),
+                    Shared = new(Symbols.MayShareMemory(method, outside).ToArray()), Direct = Symbols.Unlocated(method, outside) != null,
                 };
         }
 
@@ -2016,6 +2036,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 Stable = body.Stable, Parallel = body.Parallel, Identifies = body.Identifies, Parameters = new EquatableArray<ParamModel>(parameters),
                 Simd = body.Simd, Scalar = body.Scalar, Pair = body.Pair, Chases = Usable(body.Chases, parameters), OutOfLine = body.OutOfLine,
                 Fusion = body.Fusion, Elements = body.Elements,
+                Direct = Direct || body.Simd == null && !body.Identifies && Parameters.Any(p => p.Kind == Symbols.ParamKind.Entity),
             };
         }
 

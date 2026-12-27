@@ -631,6 +631,7 @@ internal sealed partial class Kernel
         var declaration = method;
         (syntax, model) = Symbols.WithBody(method, syntax, model); // Declined: it returns nothing and is not generic
         bool stable = Symbols.IsStable(method, syntax, model);
+        var written = (Syntax: syntax, Model: model);
         IOperation root;
         // Views: the method as written without them (Kernel.Views.cs), whose loop is the view method's.
         if (method.Parameters.Any(p => Symbols.Classify(p, Symbols.IsRunner(method)) == Symbols.ParamKind.View))
@@ -665,8 +666,19 @@ internal sealed partial class Kernel
             reason = new ScalarReason(GathersOnRequest, false, null);
             return null;
         }
+        // A cold branch may read any component through the row's Entity (Symbols.Unlocated, which sees no body).
+        if (code is { Cold: not null } && !lane.Parallel && lane.Outside && !Symbols.OnlyIdentifies(declaration, written.Syntax, written.Model)
+            && declaration.Parameters.FirstOrDefault(p => p.RefKind == RefKind.Ref && Symbols.Classify(p, true) == Symbols.ParamKind.Context) is { } held)
+        {
+            reason = new ScalarReason(ReadsUnlocated(held.Name, "the row's Entity"), false, null);
+            return null;
+        }
         return code;
     }
+
+    /// <summary>Why a caller's variable by <c>ref</c> keeps the method row by row (<see cref="Symbols.Unlocated"/>).</summary>
+    private static string ReadsUnlocated(string value, string of) =>
+        $"it takes '{value}' by ref, which may lie in what a row reads through {of}: each row must then see what the row before it wrote, and no test before the rows run can tell (count into a Reduce<T> or a singleton)";
 
     /// <summary>
     /// The vector loop of a lambda pass (<c>world.ForEach(static (ref P p) =&gt; …)</c>, SystemGenerator.Lambdas.cs), or
@@ -1388,8 +1400,10 @@ internal sealed partial class Kernel
                 foreach (var line in r.Ops[f].Fold(r.Into(f), r.Fields[f].Type, kernel.LaneOf(r.Fields[f].Type), halves)) fold.Append(line);
             }
         }
+        if (!lane.Parallel && lane.Streams == null && Symbols.Unlocated(method, lane.Outside) is var (total, of))
+            throw new Unsupported(ReadsUnlocated(total.Name, $"'{of.Name}' ({of.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)})"));
         if ((kernel._changes.Count > 0 || kernel._emits.Values.Any(e => e.Added)) && !lane.Parallel && lane.Sums == null && Symbols.MayShareMemory(method, lane.Outside).Any())
-            throw new Unsupported("it takes by ref a variable of a type its components hold: one that lies in a component needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)");
+            throw new Unsupported("it takes by ref a variable of a type its components or other values hold: one that lies in a component needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)");
         string prologue = kernel._bails ? "bool __bail = false;\n" : "";
         string hold = kernel._bails || kernel._lookups.Count > 0 ? held.ToString() : ""; // a lookup sends unresolved vectors to the method too (Kernel.RunRows)
         // A masked word holds the accumulators for a bail and for a pair's fold.
