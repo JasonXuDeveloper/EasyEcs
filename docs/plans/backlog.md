@@ -2341,8 +2341,15 @@ numbers are written once about the final code).
             ten 0.86-0.93 (was 1.08-1.14). A loop with nothing for its vector form runs the method itself (`Asked`) or uncut
             (`Pieces`); a masked word's rows go from one set bit to the next (`PassingRows`). Left: `Fallen` without holes at one in
             ten is level with row by row (1.01-1.03; it was 0.92-0.97), its row loop the same instructions at another address.
-      - [ ] `ParallelQueryComparison` 1.06 (DefaultEcs): scalar. The nearest of 16 points of a `static readonly` array is a
-            loop of constant length per lane; its reads broadcast, the conditional tuple a select.
+      - [x] `ParallelQueryComparison` 1.06 (DefaultEcs): done, D192 (branch `parallel-query`). It was scalar: the nearest of 16
+            points of two private `static readonly float[]`. Vector loops now read arrays of such fields (`Kernel.Arrays.cs`:
+            at constants, at an unrolled loop's counter, as a table), their length tested once per run, and a caller's `ref`
+            into any static field the method reads runs row by row (`Shared/StaticMemory.cs`). On the VM 554-727 us -> 151-173
+            (three interleaved rounds; DefaultEcs 613-908). CI's number is still to be taken.
+      - [ ] **A deconstruction of a table's element in a helper's loop** (`var (x, y) = waypoints[i]`,
+            `ParallelPassBenchmark.SteerAgent`, also `ChunkSizeBenchmark`'s) keeps the method scalar: "is not supported". Read
+            by fields (`waypoints[i].X`) the 16 steps declare 43 locals, past the 32 the JIT inlines. Both benchmarks measure threading over a slow body, so a vector loop
+            there changes what they show.
       - [x] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
             from the 200 tag changes (5c) by a profile. On the VM 29.5 us: the pass 26.7, the tag changes 2.2 (11 ns each),
             choosing the units 0.3; there 0.91 of Friflo's time, CI's 1.10 not reproduced.
