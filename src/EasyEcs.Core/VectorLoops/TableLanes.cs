@@ -31,27 +31,71 @@ public static class TableLanes
         public TVector C0, C1, C2, C3;
     }
 
-    [InlineArray(MaxLength)]
-    private struct Sixteen
+    /// <summary>
+    /// The column of <paramref name="length"/> values (4-byte bits) at <paramref name="offset"/>, <paramref name="offset"/>
+    /// + <paramref name="stride"/>, ... of <paramref name="table"/>: one field of each element of a table of structs. The
+    /// generator writes the last three as constants and passes a ref to the first of <paramref name="length"/> x
+    /// <paramref name="stride"/> values (an [InlineArray]'s, or those of an array whose length the job has tested), so
+    /// nothing is checked here. Every run pays for this, one of a few rows too: what is inlined into the job is a
+    /// load or a call per vector, as the JIT leaves a pass that takes in more with calls in its loop.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Column<TVector> Load<TVector>(ref int table, int offset, int stride, int length) where TVector : struct
     {
-        private int _first;
+        int lanes = Unsafe.SizeOf<TVector>() / sizeof(int);
+        var column = default(Column<TVector>);
+        column.C0 = stride == 1 && length >= lanes ? Unsafe.ReadUnaligned<TVector>(ref Unsafe.As<int, byte>(ref table)) : One<TVector>(ref table, offset, stride, length);
+        if (length > lanes) column.C1 = One<TVector>(ref Unsafe.Add(ref table, lanes * stride), offset, stride, length - lanes);
+        if (length > 2 * lanes) column.C2 = One<TVector>(ref Unsafe.Add(ref table, 2 * lanes * stride), offset, stride, length - 2 * lanes);
+        if (length > 3 * lanes) column.C3 = One<TVector>(ref Unsafe.Add(ref table, 3 * lanes * stride), offset, stride, length - 3 * lanes);
+        return column;
+    }
+
+    /// <summary>One vector of a column: the next <paramref name="left"/> values, zero past them.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static TVector One<TVector>(ref int first, int offset, int stride, int left) where TVector : struct
+    {
+        int lanes = Unsafe.SizeOf<TVector>() / sizeof(int);
+        if (stride <= 2 && left >= lanes) return Whole<TVector>(ref first, offset, stride);
+        if (stride <= 2 && left == 8 && lanes == 16) return Unsafe.BitCast<Vector512<int>, TVector>(Whole<Vector256<int>>(ref first, offset, stride).ToVector512());
+        if (stride <= 2 && left == 4 && lanes == 8) return Unsafe.BitCast<Vector256<int>, TVector>(Whole<Vector128<int>>(ref first, offset, stride).ToVector256());
+        return Gather<TVector>(ref first, offset, stride, left);
+    }
+
+    /// <summary>A vector the table fills: the elements themselves, or one half of each pair (a field of two).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TVector Whole<TVector>(ref int first, int offset, int stride) where TVector : struct
+    {
+        if (stride == 1) return Unsafe.ReadUnaligned<TVector>(ref Unsafe.As<int, byte>(ref first));
+        int bits = 32 * offset;
+        ref long pairs = ref Unsafe.As<int, long>(ref first);
+        if (Unsafe.SizeOf<TVector>() == 64) return Unsafe.BitCast<Vector512<int>, TVector>(Vector512.Narrow(Vector512.LoadUnsafe(ref pairs) >>> bits, Vector512.LoadUnsafe(ref pairs, 8) >>> bits));
+        if (Unsafe.SizeOf<TVector>() == 32) return Unsafe.BitCast<Vector256<int>, TVector>(Vector256.Narrow(Vector256.LoadUnsafe(ref pairs) >>> bits, Vector256.LoadUnsafe(ref pairs, 4) >>> bits));
+        return Unsafe.BitCast<Vector128<int>, TVector>(Vector128.Narrow(Vector128.LoadUnsafe(ref pairs) >>> bits, Vector128.LoadUnsafe(ref pairs, 2) >>> bits));
     }
 
     /// <summary>
-    /// The column of <paramref name="length"/> values (4-byte bits) at <paramref name="offset"/>, <paramref name="offset"/>
-    /// + <paramref name="stride"/>, ... of <paramref name="table"/>: one field of each element of a table of structs.
+    /// <see cref="One{TVector}"/> of a field among more than two, or of a table that ends inside the vector: value by value
+    /// into registers, as a vector read back from values just stored would wait for those stores.
     /// </summary>
-    public static Column<TVector> Load<TVector>(ReadOnlySpan<int> table, int offset, int stride, int length) where TVector : struct
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TVector Gather<TVector>(ref int first, int offset, int stride, int left) where TVector : struct
     {
-        Sixteen values = default;
-        for (int k = 0; k < length; k++) values[k] = table[offset + k * stride];
-        var column = default(Column<TVector>);
-        int lanes = Unsafe.SizeOf<TVector>() / sizeof(int);
-        ref byte source = ref Unsafe.As<Sixteen, byte>(ref values);
-        for (int k = 0; k * lanes < length; k++)
-            Unsafe.Add(ref column.C0, k) = Unsafe.ReadUnaligned<TVector>(ref Unsafe.Add(ref source, k * lanes * sizeof(int)));
-        return column;
+        first = ref Unsafe.Add(ref first, offset);
+        if (Unsafe.SizeOf<TVector>() == 64) return Unsafe.BitCast<Vector512<int>, TVector>(Vector512.Create(Eight(ref first, stride, left), left > 8 ? Eight(ref Unsafe.Add(ref first, 8 * stride), stride, left - 8) : default));
+        if (Unsafe.SizeOf<TVector>() == 32) return Unsafe.BitCast<Vector256<int>, TVector>(Eight(ref first, stride, left));
+        return Unsafe.BitCast<Vector128<int>, TVector>(Four(ref first, stride, left));
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Eight(ref int first, int stride, int left) =>
+        Vector256.Create(Four(ref first, stride, left), left > 4 ? Four(ref Unsafe.Add(ref first, 4 * stride), stride, left - 4) : default);
+
+    /// <summary>The next one to four values, zero past them.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Four(ref int first, int stride, int left) => left >= 4
+        ? Vector128.Create(first, Unsafe.Add(ref first, stride), Unsafe.Add(ref first, 2 * stride), Unsafe.Add(ref first, 3 * stride))
+        : Vector128.Create(first, left > 1 ? Unsafe.Add(ref first, stride) : 0, left > 2 ? Unsafe.Add(ref first, 2 * stride) : 0, 0);
 
     /// <summary>
     /// The values of <paramref name="column"/> at each lane's <paramref name="index"/> (in [0, <paramref name="length"/>):

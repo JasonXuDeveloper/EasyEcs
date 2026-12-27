@@ -54,9 +54,11 @@ internal sealed partial class Kernel
         string at = Hold(Expr(index), index.Type);
         // An index outside the table throws in the method: those rows run it
         Bail($"({Compare("LessThan", at, Broadcast("0", index.Type), index.Type)} | {Compare("GreaterThan", at, Broadcast(Literal(length - 1, index.Type), index.Type), index.Type)})");
-        // the elements as a range: of an inline array (a ReadOnlySpan of a ref readonly table: passed whole, .NET 11's
-        // MemoryMarshal.Cast overloads pick the Span one, to which a ref readonly table cannot convert, CS9164), or the array's
-        string table = isStatic ? $"new global::System.ReadOnlySpan<{elementType}>({ArrayOf(array, length, exact: true)})" : $"{Scalar(array)}[..]";
+        // the 4-byte values of the elements, by a ref to the first: a span of them is several calls the JIT inlines, of the
+        // number a pass may take in before the loop's own stay calls
+        string table = $"ref global::System.Runtime.CompilerServices.Unsafe.As<{(isStatic ? elementType : arrayType.ToDisplayString(Symbols.Fqn))}, int>("
+            + (isStatic ? $"ref global::System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference({ArrayOf(array, length, exact: true)}))"
+                : $"ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in {Scalar(array)}))");
         int stride = System.Math.Max(paths.Length, 1);
         string Pick(int offset, ITypeSymbol type)
         {
@@ -65,7 +67,7 @@ internal sealed partial class Kernel
             {
                 column = Temp("col");
                 _columns[key] = column;
-                _setup.Append($"var {column} = global::EasyEcs.TableLanes.Load<{Vec("int")}>(global::System.Runtime.InteropServices.MemoryMarshal.Cast<{elementType}, int>({table}), {offset}, {stride}, {length}); // once per run\n");
+                _setup.Append($"var {column} = global::EasyEcs.TableLanes.Load<{Vec("int")}>({table}, {offset}, {stride}, {length}); // once per run\n");
             }
             return As("int", Elem(type), $"global::EasyEcs.TableLanes.Pick(in {column}, {At(at)}, {length})");
         }

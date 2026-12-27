@@ -3504,7 +3504,8 @@ internal sealed partial class Kernel
     /// The setup's values (<c>__u0</c>, a table's column) as assignments, for a loop whose vectors may go to the method
     /// (<see cref="RunRows"/>, a bail): the method that ran them may have written what they come from (a cold branch's
     /// <c>sink.Value++</c>; a singleton taken by <c>in</c> too, as it may take the same one by <c>ref</c>). All of them, as
-    /// one kept over the call lives in the frame, and the JIT then loads it from there every vector.
+    /// one kept over the call lives in the frame, and the JIT then loads it from there every vector. A table's column is loaded
+    /// at the head of such a loop, once in the text (<see cref="TableColumn"/>).
     /// </summary>
     private string Reread()
     {
@@ -3517,6 +3518,13 @@ internal sealed partial class Kernel
 
     /// <summary>A line of the setup declaring a value the loop reads (<see cref="Broadcast(string, string)"/>, a table's column).</summary>
     private static readonly Regex SetupValue = new(@"(?m)^var (__(?:u|col)\d+) = (.+?);(?: //.*)?$");
+
+    /// <summary>
+    /// A line of the setup loading a table's column (Kernel.Tables.cs). A loop that starts again after the method's rows has it
+    /// at its head: written before the loop and again after those rows, two columns took a pass past what the JIT inlines, and
+    /// the loop kept calls for its loads and picks.
+    /// </summary>
+    internal static readonly Regex TableColumn = new(@"(?m)^var __col\d+ = .+\n");
 
     /// <summary>A line of the setup taking a ref to a static array's first element (<see cref="ArrayElement(IOperation, int)"/>).</summary>
     private static readonly Regex ArrayStart = new(@"(?m)^ref .+? (__arr\d+) = (ref .+?);$");
