@@ -77,7 +77,7 @@ internal sealed partial class Kernel
     }
 
     /// <summary>What in a body keeps a vector loop from inlining it, from its syntax alone (null: nothing); Recorder.cs records it.</summary>
-    internal static string? BodyRefusal(SyntaxNode body) => Callee.Refused(body);
+    internal static string? BodyRefusal(SyntaxNode body) => Callee.Refused(body, loops: false);
 
     /// <summary>
     /// The semantic model of <paramref name="tree"/> in <paramref name="compilation"/>, one per tree (<see cref="Callees"/>):
@@ -306,8 +306,13 @@ internal sealed partial class Kernel
             return this;
         }
 
-        /// <summary>What in a body keeps the vector loop from taking it, from the syntax alone (null: nothing).</summary>
-        internal static string? Refused(SyntaxNode body)
+        /// <summary>
+        /// What in a body keeps the vector loop from taking it, from the syntax alone (null: nothing). A <c>for</c> or a
+        /// <c>foreach</c> does not: the loop unrolls those of constant bounds, and gives its reason for another
+        /// (<see cref="UnrolledLoop"/>).
+        /// </summary>
+        /// <param name="loops">False for a body recorded for other assemblies, which holds no loop.</param>
+        internal static string? Refused(SyntaxNode body, bool loops = true)
         {
             foreach (var node in body.DescendantNodesAndSelf())
             {
@@ -315,7 +320,8 @@ internal sealed partial class Kernel
                 {
                     AnonymousFunctionExpressionSyntax => "which declares a lambda",
                     LocalFunctionStatementSyntax => "which declares a local function",
-                    ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax => "which has a loop",
+                    WhileStatementSyntax or DoStatementSyntax or ForEachVariableStatementSyntax => "which has a loop",
+                    ForStatementSyntax or ForEachStatementSyntax when !loops => "which has a loop",
                     TryStatementSyntax or ThrowStatementSyntax or ThrowExpressionSyntax => "which throws or catches",
                     GotoStatementSyntax { CaseOrDefaultKeyword.RawKind: not 0 } => "which jumps from one switch section to another (goto case)",
                     BreakStatementSyntax when node.Parent is SwitchSectionSyntax => null, // a section's end (Kernel.Switches.cs)
@@ -366,9 +372,9 @@ internal sealed partial class Kernel
                             && (!called.ContainingType.IsExtension || called.ContainingType.ExtensionParameter?.RefKind == RefKind.Ref) => instance,
                         _ => null,
                     };
-                    if (target != null)
+                    foreach (var variable in Targets(target))
                     {
-                        switch (Root(target))
+                        switch (Root(variable))
                         {
                             case IParameterReferenceOperation { Parameter: var p }:
                                 written.Add(p);
@@ -411,6 +417,16 @@ internal sealed partial class Kernel
                 reading.Remove(this);
             }
         }
+
+        /// <summary>The variables a write names: the elements of a deconstruction's target (<c>(best, x) = ...</c>), or the target itself.</summary>
+        private static IEnumerable<IOperation> Targets(IOperation? target) => target switch
+        {
+            null => [],
+            ITupleOperation tuple => tuple.Elements.SelectMany(Targets),
+            IDeclarationExpressionOperation declared => Targets(declared.Expression),
+            IDiscardOperation => [],
+            _ => [target],
+        };
 
         private bool Pure(IMethodSymbol method, System.Threading.CancellationToken ct) =>
             _callees.Candidate(method) is { } definition && _callees.Get(definition, ct).Facts(ct).Pure;
@@ -506,13 +522,20 @@ internal sealed partial class Kernel
         /// The name a recorded body's placeholder <paramref name="placeholder"/> has in the method: one per field and form
         /// (read through <c>in</c>, written through <c>ref</c>, static), whatever body named it, named after the field.
         /// </summary>
-        public string Accessor(IMethodSymbol placeholder, Recorded.Access access)
+        public string Accessor(IMethodSymbol placeholder, Recorded.Access access) => Accessor(access,
+            placeholder.Parameters.Length == 0 ? "static" : placeholder.Parameters[0].RefKind.ToString(),
+            () => placeholder.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) as LocalFunctionStatementSyntax
+                ?? throw new NotInlined($"whose recorded body names field {access.Name}, which the generator could not read"));
+
+        /// <summary>The placeholder of a static readonly field a helper of this compilation names and the job cannot, by its call; null when none reaches it.</summary>
+        public ExpressionSyntax? Accessor(IFieldSymbol field) => Recorded.AccessTo(field) is not { } access ? null
+            : InvocationExpression(IdentifierName(Accessor(access, "static", () => Recorded.Placeholder(access, field.Type))));
+
+        private string Accessor(Recorded.Access access, string form, System.Func<LocalFunctionStatementSyntax> declare)
         {
-            string form = placeholder.Parameters.Length == 0 ? "static" : placeholder.Parameters[0].RefKind.ToString();
             string key = $"{access.Assembly}|{access.Type}|{access.Name}|{form}";
             if (_accessors.TryGetValue(key, out var known)) return known.Name;
-            if (placeholder.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is not LocalFunctionStatementSyntax declaration)
-                throw new NotInlined($"whose recorded body names field {access.Name}, which the generator could not read");
+            var declaration = declare();
             string type = access.Type.Substring(access.Type.LastIndexOfAny(['.', '+']) + 1);
             string name = Fresh($"__{type}_{access.Name.Replace('<', '_').Replace('>', '_')}{(form == "In" ? "_in" : "")}");
             _accessors[key] = (name, declaration.WithIdentifier(Identifier(name)));
@@ -578,6 +601,8 @@ internal sealed partial class Kernel
             SwitchStatementSyntax s => Switch(s), // Kernel.Switches.cs
             BreakStatementSyntax when statement.Parent is SwitchSectionSyntax => statement,
             BlockSyntax b => Body(b),
+            ForStatementSyntax f => For(f),
+            ForEachStatementSyntax f => ForEach(f),
             LocalDeclarationStatementSyntax or ReturnStatementSyntax or EmptyStatementSyntax => (StatementSyntax?)Visit(statement),
             LocalFunctionStatementSyntax => statement, // inlined at its calls; dropped when all of them are
             _ => Leave(statement), // the vector loop gives its reason; nothing in it is inlined
@@ -621,6 +646,38 @@ internal sealed partial class Kernel
         {
             var list = Statements(statement);
             return list.Count == 1 ? list[0] : Block(list);
+        }
+
+        /// <summary>A loop with the calls of its body inlined into each step. Its header runs once per step: nothing goes before it.</summary>
+        private StatementSyntax For(ForStatementSyntax node)
+        {
+            var header = _prefix;
+            _prefix = null;
+            try
+            {
+                var declaration = (VariableDeclarationSyntax?)Visit(node.Declaration);
+                var initializers = VisitList(node.Initializers);
+                var condition = (ExpressionSyntax?)Visit(node.Condition);
+                var incrementors = VisitList(node.Incrementors);
+                return node.WithDeclaration(declaration).WithInitializers(initializers).WithCondition(condition).WithIncrementors(incrementors).WithStatement(Embedded(node.Statement));
+            }
+            finally
+            {
+                _prefix = header;
+            }
+        }
+
+        private StatementSyntax ForEach(ForEachStatementSyntax node)
+        {
+            var collection = (ExpressionSyntax)Visit(node.Expression)!;
+            var type = (TypeSyntax)Visit(node.Type)!;
+            if (Inlined && scope.Model.GetDeclaredSymbol(node, owner.Token) is ILocalSymbol local)
+            {
+                string name = owner.Fresh($"__{local.Name}");
+                scope.Names[local] = IdentifierName(name);
+                node = node.WithIdentifier(Identifier(name).WithTriviaFrom(node.Identifier));
+            }
+            return node.WithType(type).WithExpression(collection).WithStatement(Embedded(node.Statement));
         }
 
         private StatementSyntax If(IfStatementSyntax node)
@@ -741,6 +798,7 @@ internal sealed partial class Kernel
                 return node;
             }
             if (Getter(node) is { } site) return InlineValue(node, site, default, () => (ExpressionSyntax)base.VisitMemberAccessExpression(node)!);
+            if (Inlined && Accessed(node.Name) is { } read) return read.WithTriviaFrom(node); // Waypoints.Xs, private to its type
             return base.VisitMemberAccessExpression(node);
         }
 
@@ -764,6 +822,7 @@ internal sealed partial class Kernel
         private SyntaxNode? Name(SimpleNameSyntax node)
         {
             // The body moves into the generated job, outside the callee's type and file: what only they reach cannot go.
+            if (Inlined && Accessed(node) is { } read) return read.WithTriviaFrom(node);
             if (Inlined && Hidden(node) is { } hidden)
                 throw new NotInlined($"whose body names {BodyCopy.Describe(hidden)}: make it internal", true);
             if (node.Parent is MemberAccessExpressionSyntax access && access.Name == node || node.Parent is QualifiedNameSyntax qualified && qualified.Right == node
@@ -832,6 +891,10 @@ internal sealed partial class Kernel
             var symbol => BodyCopy.Blocking(symbol),
         };
 
+        /// <summary>The placeholder call standing for a static readonly field the callee's type keeps to itself, or null.</summary>
+        private ExpressionSyntax? Accessed(SimpleNameSyntax node) =>
+            Bound(node) is IFieldSymbol { IsStatic: true, IsReadOnly: true } field && BodyCopy.Blocking(field) != null ? owner.Accessor(field) : null;
+
         private static bool Of(ISymbol symbol, IMethodSymbol method)
         {
             for (var container = symbol.ContainingSymbol; container != null; container = container.ContainingSymbol)
@@ -844,7 +907,7 @@ internal sealed partial class Kernel
             if (!Inlined || scope.Model.GetDeclaredSymbol(node, owner.Token) is not ILocalSymbol local) return base.VisitVariableDeclarator(node);
             string name = owner.Fresh($"__{local.Name}");
             scope.Names[local] = IdentifierName(name);
-            return ((VariableDeclaratorSyntax)base.VisitVariableDeclarator(node)!).WithIdentifier(Identifier(name));
+            return ((VariableDeclaratorSyntax)base.VisitVariableDeclarator(node)!).WithIdentifier(Identifier(name).WithTriviaFrom(node.Identifier));
         }
 
         public override SyntaxNode? VisitSingleVariableDesignation(SingleVariableDesignationSyntax node)
@@ -1077,7 +1140,7 @@ internal sealed partial class Kernel
             return at.Parent switch
             {
                 EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax } } } => true,
-                AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Parent: ExpressionStatementSyntax } a => a.Right == at && Reads(a.Left),
+                AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Parent: ExpressionStatementSyntax or ArrowExpressionClauseSyntax } a => a.Right == at && Reads(a.Left),
                 IfStatementSyntax f => f.Condition == at,
                 ExpressionStatementSyntax => true,
                 _ => false,

@@ -191,6 +191,10 @@ major or minor version that needs code changes? The
   `Reduce<T>` is, and so is every reduction: products, `&`, `|`, `^`, and a `bool` set by any or all rows. See
   [reductions](/en/docs/guide/performance/vector-loops#reductions) and the
   [decision](/en/docs/decisions#d191-one-table-of-reductions).
+- A method that reads arrays of `static readonly` fields is a vector loop: at a constant index, in a loop of a constant
+  number of steps, or at an index of the row. Helpers with such a loop are inlined. See
+  [vector loops](/en/docs/guide/performance/vector-loops#several-fields) and the
+  [decision](/en/docs/decisions#d192-static-arrays).
 - Tables that grow or trim without a reservation do it faster, with fewer page faults.
 - The source generators and the analyzer do much less work per keystroke and per build.
 
@@ -218,7 +222,9 @@ major or minor version that needs code changes? The
 ### Fixes [#v4-8-0-fixes]
 
 - A `[ForEach]` method that takes a value by `ref` reads what earlier rows wrote when that value lies in a component or
-  singleton the pass takes, or in what a row reads of other entities, a tile, a buffer or an array. It kept a copy per run of rows, so those rows read the value from before the run.
+  singleton the pass takes, or in what a row reads of other entities, a tile, a buffer, an array or a static field. It kept a copy per run of rows, so those rows read the value from before the run.
+- A `[ForEach]` method whose helper swaps its value parameters (`(a, b) = (b, a)`) no longer writes the caller's
+  components, and one whose own class declares a private `static readonly` field it reads now compiles.
 - A vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and gives
   the method's result over cleanup components and in queries that name a link component.
 - `Restore`, `Load` and `LoadEntities` no longer allocate on every call into a world with value, unique or relation

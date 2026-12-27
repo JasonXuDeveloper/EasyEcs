@@ -357,8 +357,16 @@ public sealed partial class SystemGenerator
                 : (simd.Bails ? $"if (__end < 0) __end = {ColdEnd($"{vector}.Count")};\n" : "") + RowsInPlace(call, masked)) + FromJob(simd.Setup, simd.Reread);
             string vectors = loop.ToString(walk, loop.Length - walk);
             loop.Length = walk;
+            string columns = "";
+            if (!skips)
+            {
+                string setup = loop.ToString();
+                columns = FromJob(simd.Setup, string.Concat(Kernel.TableColumn.Matches(setup).Cast<Match>().Select(m => m.Value)));
+                loop.Clear().Append(Kernel.TableColumn.Replace(setup, ""));
+                left = Regex.Replace(left, @"(?m)^__col\d+ = .+\n", "");
+            }
             loop.Append(skips ? "nint __end;\n" : "while (true)\n{\n")
-                .Append(skips ? vectors + "__tested = i;\ncontinue;\n" : Indent("nint __end; // where the rows the method runs next end\n" + vectors + "break;\n"))
+                .Append(skips ? vectors + "__tested = i;\ncontinue;\n" : Indent(columns + "nint __end; // where the rows the method runs next end\n" + vectors + "break;\n"))
                 .Append(Indent("__rows:\n" + left)).Append(skips ? "" : "}\n");
         }
         if (skips)

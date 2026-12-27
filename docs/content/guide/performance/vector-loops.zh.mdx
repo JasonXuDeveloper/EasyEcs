@@ -130,6 +130,39 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 组件里放着最多 16 个数值的 `[InlineArray]` 时，按这么多条通道处理；对它的元素做常量次数、最多 16 步的 `for` 或 `foreach`
 会展开进逐行的循环。更长的数组或不是常量的边界会让方法保持标量。按本行保存的下标读取某一个元素，是下面参数表里的查表情况。
 
+`static readonly` 字段里的数组也这样读：下标是常量，或者是这种循环的计数器（`Xs[i]`、`Xs[2 * i + 1]`），这时每一行用的是同一个元素。
+字段可以是方法所在类型或辅助方法所在类型的 private 字段。
+
+```csharp
+public struct Position : IComponent { public float X, Y; }
+public struct Goal : IComponent { public float X, Y; }
+
+public static class Wells
+{
+    private static readonly float[] Xs = [0, 40, 40, 0], Ys = [0, 0, 40, 40];
+
+    public static void Nearest(float x, float y, ref float goalX, ref float goalY)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < Xs.Length; i++)
+        {
+            float dx = Xs[i] - x, dy = Ys[i] - y, d = dx * dx + dy * dy;
+            if (d < best) (best, goalX, goalY) = (d, Xs[i], Ys[i]);
+        }
+    }
+}
+
+[EcsSystem]
+public ref struct SeekWater
+{
+    [ForEach]   // 向量循环：每一步拿一口井和一个向量的行比较
+    static void Seek(in Position position, ref Goal goal) => Wells.Nearest(position.X, position.Y, ref goal.X, ref goal.Y);
+}
+```
+
+循环跑到 `Xs.Length`、用 `foreach` 或者把数组当表查时，必须知道长度：在字段声明处写明（`= new float[16]`、`= [1, 2]`），元素可以在静态构造函数里填。
+两次遍历之间元素可以改变。数组为 `null` 或比循环要读的短时，这一段行交给方法本身运行，由读越界的那一行抛出异常。给行做标记或产出记录的方法不能读数组。
+
 ### 方法能用什么 [#what-a-method-may-use]
 
 方法是 `static` 的、没有返回值，参数和方法体都在下面的范围内，就符合条件。
@@ -139,7 +172,7 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 | `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举，或组件唯一的字段是 `bool` | 可以 |
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
-| 其中的表按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]`，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
+| 其中的表按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]` 或 `static readonly` 字段里的数组，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
 | 调用方按 `ref` 传入的值，或 `ref` 单例，方法只往里[归约](#reductions)（`total += x`、`totals.Count++`） | 可以，限单线程 |
 | [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | 可以，任意线程数，条件是每个字段都用下列[运算](#reductions)之一。总计字段的大小既不等于列、也不是列的两倍时（`bool` 组件配 `int` 总计），只能用来数行：`if (lit) totals.Value.Count++` |
 | `Entity` | 可以，用于下面的结构变更和记录 |
@@ -221,11 +254,11 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 辅助方法放心写。生成器把它们内联进循环，代价和直接写在原处一样：静态方法和扩展方法、你的结构体（组件本身也算，写 `this` 的也行）的方法和属性、
 方法里的局部函数，支持 `ref`、`out` 实参和提前返回，最多嵌套 8 层。通过 `ref`、`out` 或 `this` 写数据的辅助方法要单独写成一条语句调用。
 
-下列情况调用会保留，方法逐行运行：辅助方法是虚方法、递归、超过 8 层、接口成员、委托或类的实例方法；或者方法体里有循环、lambda、局部函数、
-`try` 或 `throw`、`goto`、`stackalloc`，或 `using`、`lock`、`fixed`、`unsafe`、`checked` 块。方法体引用了别的类型的 `private` 成员时
-调用也会保留：把该成员改成 `internal`。EECS055 会指出是哪个调用、原因是什么。
+下列情况调用会保留，方法逐行运行：辅助方法是虚方法、递归、超过 8 层、接口成员、委托或类的实例方法；或者方法体里有 `while` 循环、lambda、局部函数、
+`try` 或 `throw`、`goto`、`stackalloc`，或 `using`、`lock`、`fixed`、`unsafe`、`checked` 块。其中的 `for` 和 `foreach` 与写在方法里的一样展开。
+方法体引用了别的类型的 `private` 成员时调用也会保留（`static readonly` 字段除外）：把该成员改成 `internal`。EECS055 会指出是哪个调用、原因是什么。
 
-**另一个程序集**里的辅助方法或构造函数，在那个程序集用 EasyEcs 构建时也会内联：它的生成器记录了较小、参数和返回值都是值类型的 public 辅助方法，以及只用参数给字段
+**另一个程序集**里的辅助方法或构造函数，在那个程序集用 EasyEcs 构建时也会内联：它的生成器记录了较小、不带循环、参数和返回值都是值类型的 public 辅助方法，以及只用参数给字段
 赋值的构造函数（例如位置记录结构体）。IDE 里的提示可能要等辅助方法所在的文件改动后才更新；构建总是读取全部文件。否则就按名字设置字段（`new Velocity { Value = v }`）。[lambda
 遍历](/zh/docs/guide/basics/queries#lambda-passes)不内联任何你自己的调用：用 `[ForEach]` 方法。
 

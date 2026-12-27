@@ -22,6 +22,7 @@ public struct Mettle : IComponent
 public struct Guard : IComponent { public float Value; }
 public struct Scars : IComponent { public int Count; }
 public struct Downed : IComponent;
+public struct Span2 : IComponent { public float Low, High; }
 
 /// <summary>The helpers the methods of <see cref="HelperRules"/> call, as a user writes them (Kernel.Inlining.cs).</summary>
 public static class Combat
@@ -53,6 +54,13 @@ public static class Combat
 
     /// <summary>A ref parameter, the caller's field.</summary>
     public static void Heal(ref float v, float by) => v += by;
+
+    /// <summary>Its value parameters, written by a deconstruction: copies of the caller's.</summary>
+    public static float Width(float low, float high)
+    {
+        if (low > high) (low, high) = (high, low);
+        return high - low;
+    }
 
     /// <summary>A helper that calls a helper.</summary>
     public static float Outer(float x) => Inner(x) + 1;
@@ -182,6 +190,13 @@ public ref struct HelperRulesByRow
 /// <summary>A helper inlined into a parallel vector loop, and its twin row by row.</summary>
 public static class HelperPasses
 {
+    [ForEach(SimdMode = SimdMode.Require)]
+    internal static void Order(ref Span2 s)
+    {
+        float width = Combat.Width(s.Low, s.High);
+        s.Low += width;
+    }
+
     [ForEach(Parallel = true, SimdMode = SimdMode.Require)]
     public static void HitParallel(ref Mettle v, in Guard g) => v.Value -= Combat.Damage(Combat.Mitigated(30, g.Value), 5);
 
@@ -249,6 +264,17 @@ public class HelperLoopTests
                 Assert.That(a[i].Has<Downed>(), Is.EqualTo(b[i].Has<Downed>()), at);
             }
         }
+    }
+
+    [Test]
+    public void AHelperThatSwapsItsParametersLeavesTheCallersFields()
+    {
+        using var world = new World();
+        var entities = new Entity[40];
+        for (int i = 0; i < 40; i++) entities[i] = world.CreateEntity(new Span2 { Low = i, High = 100 - i * 3 });
+        HelperPasses.Order(world);
+        for (int i = 0; i < 40; i++)
+            Assert.That(entities[i].Get<Span2>(), Is.EqualTo(new Span2 { Low = i + Combat.Width(i, 100 - i * 3), High = 100 - i * 3 }), $"row {i}");
     }
 
     [TestCase(1)]

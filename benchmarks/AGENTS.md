@@ -370,6 +370,9 @@ VectorLoops/ReduceOpBenchmark.cs            each operation of the reductions' ta
                                             a sum of other entities' values (Lookup), which stays row by row
 VectorLoops/SeveralChangesBenchmark.cs      several structural changes in one method, by the rate of rows that change (1 to 100 %):
                                             the vector loop against the method row by row
+VectorLoops/StaticArrayBenchmark.cs         arrays of static readonly fields read in a vector loop: Steer the nearest of a helper's 16
+                                            points, Blend elements at constants, Pick / PickPoint a table at an index of the row (one
+                                            column, two fields); each against SimdMode.Off, from 10 rows, with holes too
 VectorLoops/StreamingStoreBenchmark.cs      borrowed-ideas.md item 5: a write-only column with plain against non-temporal
                                             stores, in and past the last-level cache (Locality/Streams.cs)
 VectorLoops/StreamingStoreGateBenchmark.cs  the generated loops' streaming stores in two worlds, a write-only pass with and

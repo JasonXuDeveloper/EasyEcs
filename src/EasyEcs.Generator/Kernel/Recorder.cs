@@ -253,7 +253,7 @@ internal static class Recorder
 
     private static string Literal(string text) => SymbolDisplay.FormatLiteral(text, true);
 
-    private static bool IsGenericAnywhere(INamedTypeSymbol type)
+    internal static bool IsGenericAnywhere(INamedTypeSymbol type)
     {
         for (var t = type; t != null; t = t.ContainingType)
             if (t.TypeParameters.Length > 0) return true;
@@ -280,7 +280,7 @@ internal static class Recorder
     };
 
     /// <summary>The metadata name <c>[UnsafeAccessorType]</c> takes: <c>Game.Physics</c>, a nested type <c>Game.Outer+Inner</c>.</summary>
-    private static string MetadataName(INamedTypeSymbol type) =>
+    internal static string MetadataName(INamedTypeSymbol type) =>
         (type.ContainingType is { } outer ? MetadataName(outer) + "+"
             : type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() + "." : "") + type.MetadataName;
 

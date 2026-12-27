@@ -146,6 +146,42 @@ most 16 steps with a constant count, over its elements, is unrolled into the row
 not a constant keeps the method scalar. Reading one element at an index the row holds is the table case in the list of
 parameters below.
 
+An array in a `static readonly` field is read the same way: at a constant index, or at the counter of such a loop (`Xs[i]`,
+`Xs[2 * i + 1]`), of which each row then takes the same element. The field may be private to the method's type or to a
+helper's.
+
+```csharp
+public struct Position : IComponent { public float X, Y; }
+public struct Goal : IComponent { public float X, Y; }
+
+public static class Wells
+{
+    private static readonly float[] Xs = [0, 40, 40, 0], Ys = [0, 0, 40, 40];
+
+    public static void Nearest(float x, float y, ref float goalX, ref float goalY)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < Xs.Length; i++)
+        {
+            float dx = Xs[i] - x, dy = Ys[i] - y, d = dx * dx + dy * dy;
+            if (d < best) (best, goalX, goalY) = (d, Xs[i], Ys[i]);
+        }
+    }
+}
+
+[EcsSystem]
+public ref struct SeekWater
+{
+    [ForEach]   // a vector loop: each step compares one well with a vector of rows
+    static void Seek(in Position position, ref Goal goal) => Wells.Nearest(position.X, position.Y, ref goal.X, ref goal.Y);
+}
+```
+
+The loop needs to know the length where it runs to `Xs.Length`, in a `foreach` and for a table: write it where the field is
+declared (`= new float[16]`, `= [1, 2]`), and fill the array in a static constructor if you like. The elements may change
+between passes. A run of rows whose array is `null` or shorter than the loop reads goes to the method, which throws in the
+row that reads past the end. A method that marks rows or emits records reads no arrays.
+
 ### What a method may use [#what-a-method-may-use]
 
 A method qualifies when it is `static`, returns nothing, and its parameters and body stay within these lists.
@@ -155,7 +191,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums, or a `bool` as the component's only field | Yes |
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
-| A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]` of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
+| A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]`, or an array of a `static readonly` field, of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
 | A value the caller passes by `ref`, or a singleton by `ref`, that the method only [reduces into](#reductions) (`total += x`, `totals.Count++`) | Yes, on one thread |
 | [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes, on any number of threads, when each field takes one of the [operations](#reductions). A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
 | `Entity` | Yes, for the changes and records below |
@@ -264,12 +300,13 @@ that write `this`), and the method's local functions, with `ref` and `out` argum
 deep. A helper that writes through a `ref`, `out` or `this` is called in a statement of its own.
 
 A call stays a call, and the method runs one row at a time, when the helper is virtual, recursive, deeper than 8, an
-interface member, a delegate or an instance method of a class, or when its body has a loop, a lambda, a local function,
-`try` or `throw`, `goto`, `stackalloc`, or a `using`, `lock`, `fixed`, `unsafe` or `checked` block. A body that names a
-`private` member of another type keeps the call too: make the member `internal`. EECS055 names the call and the reason.
+interface member, a delegate or an instance method of a class, or when its body has a `while` loop, a lambda, a local function,
+`try` or `throw`, `goto`, `stackalloc`, or a `using`, `lock`, `fixed`, `unsafe` or `checked` block. A `for` or `foreach` in it
+unrolls as one in the method does. A body that names a `private` member of another type keeps the call too, unless it is a
+`static readonly` field: make the member `internal`. EECS055 names the call and the reason.
 
 A helper or a constructor of **another assembly** is inlined when that assembly was built with EasyEcs: its generator
-records small public helpers that take and return values, and constructors that only set fields from their parameters
+records small public helpers without loops that take and return values, and constructors that only set fields from their parameters
 (a positional record struct, say). An IDE can report an outdated reason until the helper's file is edited; a build reads
 every file. Without that, set the fields by name (`new Velocity { Value = v }`). A [lambda
 pass](/en/docs/guide/basics/queries#lambda-passes) inlines none of your calls: use a `[ForEach]` method.

@@ -675,12 +675,15 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// </summary>
     private static void EmitInPlace(StringBuilder sb, StringBuilder members, ForEachModel method, string[] components, string call, bool masked, IReadOnlyList<Scoped> scope)
     {
-        if (method.Parallel || method.Direct || method.Shared.Length == 0) return; // in parallel each chunk has its own copy
+        bool shares = !method.Parallel && !method.Direct && method.Shared.Length + method.Statics.Length > 0; // in parallel each chunk has its own copy
+        bool arrays = method.Simd is { Arrays.Length: > 0 };
+        if (!shares && !arrays) return;
         const string holds = "global::EasyEcs.LaneKernel.Holds(";
         bool spans = method.Parameters.Any(p => p.Kind == Symbols.ParamKind.ComponentSpan);
         string Column(int k) => spans ? $"c{k}" : $"in r{k}, rows";
         var tests = new List<string>();
-        foreach (var (value, of) in method.Shared)
+        if (arrays) tests.Add($"!{ArraysFit}");
+        foreach (var (value, of) in shares ? method.Shared : new([]))
         {
             var kinds = method.Parameters;
             // the parameter's column in the query (ForEachModel.Query): the component parameters', then the views' fields
@@ -696,6 +699,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 tests.Add($"{holds}{(kinds[of].Type.EndsWith("[]", System.StringComparison.Ordinal) ? $"global::System.MemoryExtensions.AsSpan(x{of})" : $"x{of}")}, in x{value})");
             else tests.Add($"{holds}in {(kinds[of].Kind == Symbols.ParamKind.Singleton ? "s" : "x")}{of}, 1, in x{value})");
         }
+        if (shares) tests.AddRange(method.Statics.Select(s => $"{holds}{s.Memory}, in x{s.Value})"));
         // the fields themselves, not the run's locals of them: nothing to write back, and no local's address taken
         string row = Regex.Replace(call, @"\bref l(\d+)\b", m => $"ref {(method.Parameters[int.Parse(m.Groups[1].Value)].Kind == Symbols.ParamKind.Reduction ? "a" : "x")}{m.Groups[1].Value}");
         var passed = new List<Scoped>();
@@ -705,7 +709,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             passed.Add(spans ? new($"c{k}", $"global::System.Span<{components[k - 1]}> c{k}", $"c{k}") : new($"r{k}", $"ref {components[k - 1]} r{k}", $"ref r{k}"));
         passed.AddRange(scope.Where(s => Names(row, s.Name)));
         const string indent = "            ";
-        sb.Append($"{indent}if ({string.Join(" || ", tests)}) // the caller's value lies in what the run reads: row by row through it\n{indent}{{\n");
+        string why = arrays && !shares ? "an array the loop reads is too short: row by row, the method throws where it reads past it"
+            : (arrays ? "an array the loop reads is too short, or " : "") + "the caller's value lies in what the run reads: row by row through it";
+        sb.Append($"{indent}if ({string.Join(" || ", tests)}) // {why}\n{indent}{{\n");
         if (FoldsWords(method.Simd)) sb.Append($"{indent}    __FoldWords(); // the words before this one, into it\n");
         if (!spans) passed.Add(new("rows", "nint rows", "rows"));
         sb.Append($"{indent}    __InPlace({string.Join(", ", passed.Select(s => s.Argument))});\n");
@@ -715,6 +721,17 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         members.Append(spans ? $"{indent}{row}\n        }}\n"
             : $"{indent}for (nint i = 0; i < rows; i++)\n{indent}    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{row}\n        }}\n");
     }
+
+    /// <summary>The job's test that says whether every static array its loop reads without a check is long enough.</summary>
+    private const string ArraysFit = "__FitArrays()";
+
+    /// <summary>
+    /// <see cref="ArraysFit"/>, tested at the start of each run: at Tier1 a constant, as the JIT knows a static readonly
+    /// array. A member of its own: the patterns' temporaries would count among Execute's locals.
+    /// </summary>
+    private static string ArrayFitness(Kernel.Code simd, string indent) => simd.Arrays.Length == 0 ? ""
+        : $"{indent}[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]\n"
+          + $"{indent}private static bool {ArraysFit} => {string.Join($"\n{indent}    && ", simd.Arrays)};\n\n";
 
     private static (string Declaration, string? Initializer)? JobField(ForEachModel method, int i, string world)
     {
@@ -1160,6 +1177,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         {
             foreach (var line in statics.Statics.Split('\n')) sb.Append(line.Length > 0 ? "        " + line : "").Append('\n');
         }
+        if (method.Simd is { } reads) sb.Append(ArrayFitness(reads, "        "));
+        if (!method.Direct && method.StaticAccessors.Length > 0)
+            foreach (var line in method.StaticAccessors.Split('\n')) sb.Append(line.Length > 0 ? "        " + line : "").Append('\n');
         string call = $"__ForEach{owner.TypeParameters}.{method.Name}_{number}{method.TypeParameters}({args});";
         string first = method.IsBatch ? "global::EasyEcs.EntitySpan entities, " : method.TakesEntity ? "global::EasyEcs.Entity entity, " : "";
         string each = method.IsBatch ? "global::System.Span<{0}> c{1}" : "ref {0} c{1}";
@@ -1895,6 +1915,11 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         /// <summary>A caller's value by ref and a parameter whose memory it may lie in (<see cref="Symbols.MayShareMemory"/>).</summary>
         public EquatableArray<(int Value, int Of)> Shared { get; init; } = new([]);
 
+        /// <summary>A caller's value by ref and the static memory its rows read that it may lie in, with the accessors that reach it (<see cref="StaticMemory"/>).</summary>
+        public EquatableArray<StaticMemory.Read> Statics { get; init; } = new([]);
+
+        public string StaticAccessors { get; init; } = "";
+
         /// <summary>
         /// Changes no structure (on one thread) and takes a Maybe, a Mut, a Reduce or a caller's value by ref: its job walks
         /// runs of rows, finding each optional column once per run (a presence bit per row), stamping a Mut's writes by row
@@ -2030,8 +2055,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             {
                 Stable = body.Stable, Parallel = body.Parallel, Identifies = body.Identifies, Parameters = new EquatableArray<ParamModel>(parameters),
                 Simd = body.Simd, Scalar = body.Scalar, Pair = body.Pair, Chases = Usable(body.Chases, parameters), OutOfLine = body.OutOfLine,
-                Fusion = body.Fusion, Elements = body.Elements,
-                Direct = Direct || body.Simd == null && !body.Identifies && Parameters.Any(p => p.Kind == Symbols.ParamKind.Entity),
+                Fusion = body.Fusion, Elements = body.Elements, Statics = body.Statics, StaticAccessors = body.StaticAccessors,
+                Direct = Direct || body.Unlocated || body.Simd == null && !body.Identifies && Parameters.Any(p => p.Kind == Symbols.ParamKind.Entity),
             };
         }
 

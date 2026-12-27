@@ -205,7 +205,8 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     Kernel/ReduceOp.cs: the table of the reductions' operations (sum, product, and, or, xor, Min, Max:
                     identity, step, fold, how code writes each), read by every place that reduces, the analyzer's too;
                     Kernel/Kernel.Unrolled.cs: loops of a constant trip count of at most 16 steps (a for from a
-                    constant by 1 to a constant, a foreach over an inline array) translated step after step,
+                    constant by 1 to a constant or a static array's declared length, a foreach over an inline
+                    array or such an array), a helper's too, translated step after step,
                     the counter a constant per step, each step's names those of the first; an [InlineArray]
                     field as one lane per element (Paths), read at a constant or the counter; a component of
                     more than 4 lanes holding one takes only the flat loop (Code.FlatOnly: its masked words the
@@ -282,9 +283,14 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     Kernel/Kernel.Random.cs: EntityRandom draws of the row's entity (Bits, Float, Chance, Range; the
                     instance form and the static one over a uniform seed and tick, a uniform stream) as RandomLanes calls
                     of the loop's width, an int Range's lanes with max < min sent to the method;
-                    Kernel/Kernel.Tables.cs: a uniform [InlineArray] of at most 16 elements of 4-byte lanes read at an
+                    Kernel/Kernel.Tables.cs: a uniform [InlineArray] (or static array) of at most 16 elements of 4-byte lanes read at an
                     int of the row (a column per field loaded once per run, TableLanes.Pick per read, an index outside
                     sent to the method);
+                    Kernel/Kernel.Arrays.cs: static readonly fields and the arrays in them (D192): an element at a
+                    constant broadcast once per run, at a loop's counter broadcast in place from a ref to the first
+                    element, at an int of the row a table; the length each array needs, tested once per run
+                    (Code.Arrays, else the method row by row); a type's static constructor kept to the time the first
+                    row runs it;
                     Kernel/Kernel.PerLane.cs: math with no vector form (or none bit-exact) as LaneMath.PerLane calls,
                     behind the gate of PerLaneWork vector operations per call (SimdMode.Require opens it)
 Kernel/Recorder.cs  what this assembly records for the generators of assemblies referencing it (source output,
@@ -339,6 +345,8 @@ Native/NativeGenerator.cs  [ExportWorld] -> EasyEcs.Generated.WorldExports: one 
 
 ```
 Shared/Symbols.cs         symbol checks shared by generator and analyzer
+Shared/StaticMemory.cs    the static fields a method (and its helpers) reads that a caller's ref may lie in: tested once per
+                          run by address, or the method runs through the ref (Unlocated)
 Shared/Code.cs            tiny string helpers for the generators' templates (List, Lines, TypeParams); Aliased: a generated
                           file's BCL names through its alias block, then Tidy's passes
 Shared/Tidy.cs            the last passes over a generated file's text, IL unchanged: the other types it names twice or more

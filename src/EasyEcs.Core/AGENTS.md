@@ -448,7 +448,7 @@ VectorLoops/RecordLanes.cs      the records a vector's passing rows emit (Emit.A
                                 by the mask, interleaved, stored whole (Write: 1 to 4 lanes; VPCOMPRESS / AVX2 permute / byte
                                 shuffle tables of Lanes), and the rows' ids as lanes (Ids)
 VectorLoops/TableLanes.cs       a uniform table of up to 16 values read at a lane index: Load (a column of the elements' field
-                                into the vectors it fills, once per run), Pick (VPERMD over 16 or 8, a shuffle per vector of 4)
+                                into the vectors it fills, once per run: a load, or a call per vector), Pick (VPERMD over 16 or 8, a shuffle per vector of 4)
 VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/plans/designs/lane-kernel.md, hidden): ILane<TSelf, T>
                                 and Lane512 / Lane256 / Lane128<T> (a vector of T as a struct type argument the JIT specializes per
                                 width; operators, the fused members: SelectEqual / SelectGreaterThan keep a mask register,

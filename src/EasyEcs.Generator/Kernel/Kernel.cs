@@ -71,6 +71,12 @@ internal sealed partial class Kernel
         string? Wide = null, string Statics = "")
     {
         /// <summary>
+        /// The static arrays the loop reads without a check, each as the test that it is there and long enough
+        /// (<c>Waypoints.Xs is { Length: >= 16 }</c>): a run where one fails is the method's, row by row (Kernel.Arrays.cs).
+        /// </summary>
+        public EquatableArray<string> Arrays { get; init; } = new([]);
+
+        /// <summary>
         /// The structural change the loop marks rows for, applied after the pass ("Set global::Dead", "Destroy"; at
         /// most one), with the job's fields <c>d0</c> (the marks) and <c>v0</c> (a Set's value): Kernel.Structural.cs.
         /// </summary>
@@ -619,6 +625,8 @@ internal sealed partial class Kernel
     internal static string FailedTo(string what, System.Exception e) =>
         $"the generator failed to {what} ({e.GetType().Name}: {e.Message} Please report this as an EasyEcs bug)";
 
+    private const string SharesWithRows = "it takes by ref a variable of a type its components, other values or static fields hold: one that lies in what the rows read needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)";
+
     private static Code? VectorizeMethod(IMethodSymbol method, MethodDeclarationSyntax syntax, SemanticModel model,
         System.Func<int, Symbols.ParamKind, string> fieldOf, System.Threading.CancellationToken ct, out ScalarReason? reason)
     {
@@ -658,12 +666,24 @@ internal sealed partial class Kernel
 
         var lane = new Lane(method, Symbols.IsRunner(declaration), Symbols.IsParallel(declaration), Symbols.FastFloats(declaration), model, stable, declaration)
             { Pairs = PairForm.IsPairMethod(declaration) }; // a pair method's loop is the body of its j loop (Kernel.Neighbors.cs)
+        var statics = StaticMemory.Of(declaration, written.Syntax, written.Model, lane.Outside, ct);
+        if (statics.Unlocated is var (kept, through, early))
+        {
+            reason = early ? new ScalarReason(ReadsConditionally(through.ContainingType, through.Name), true, null)
+                : new ScalarReason(ReadsUnlocated(kept.Name, $"static field {through.ContainingType.Name}.{through.Name}"), false, null);
+            return null;
+        }
         var code = Vectorize(lane, root, fieldOf, ct, out reason);
         // Gathers win where a vector's targets share a table and lose a little where they spread over many (D131): where
         // they live is the data's, not the code's, so the loop that gathers is the method's to ask for.
         if (code is { Gathers: true } && Symbols.Simd(declaration) != Symbols.SimdRequire)
         {
             reason = new ScalarReason(GathersOnRequest, false, null);
+            return null;
+        }
+        if (code is { VectorTail: true } && statics.Reads.Length > 0) // its rows cannot run one by one (SystemGenerator.EmitInPlace)
+        {
+            reason = new ScalarReason(SharesWithRows, false, null);
             return null;
         }
         // A cold branch may read any component through the row's Entity (Symbols.Unlocated, which sees no body).
@@ -1125,7 +1145,8 @@ internal sealed partial class Kernel
         // The parameters of a kernel: the main one, and one per field of a flat loop (Flat) with the same setup.
         Kernel Make(bool reductions)
         {
-            var made = new Kernel(SizeOf(first)) { _fast = lane.Fast, _compilation = model.Compilation, _model = model, _stable = lane.Stable,
+            var made = new Kernel(SizeOf(first)) { _fast = lane.Fast, _compilation = model.Compilation, _model = model, _stable = lane.Stable, _owner = (lane.Declaration ?? lane.Method).ContainingType,
+                _noArrays = lane.Pairs ? "in a loop over neighbors, which takes none yet" : lane.Streams != null ? "in a loop over elements, which takes none yet: read the element into a local before the loop" : null,
                 _required = Symbols.Simd(lane.Declaration ?? lane.Method) == Symbols.SimdRequire,
                 _lambda = lane.Method.MethodKind == MethodKind.AnonymousFunction };
             made._pairs = components.Any(f => f.Length > 0 && SizeOf(f[0].Type) > SizeOf(first));
@@ -1403,7 +1424,10 @@ internal sealed partial class Kernel
         if (!lane.Parallel && lane.Streams == null && Symbols.Unlocated(method, lane.Outside) is var (total, of))
             throw new Unsupported(ReadsUnlocated(total.Name, $"'{of.Name}' ({of.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)})"));
         if ((kernel._changes.Count > 0 || kernel._emits.Values.Any(e => e.Added)) && !lane.Parallel && lane.Sums == null && Symbols.MayShareMemory(method, lane.Outside).Any())
-            throw new Unsupported("it takes by ref a variable of a type its components or other values hold: one that lies in a component needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)");
+            throw new Unsupported(SharesWithRows);
+        bool everyRow = kernel._changes.Count > 0 || kernel._emits.Values.Any(e => e.Added);
+        var arrays = kernel.ArrayTests(everyRow); // Kernel.Arrays.cs
+        kernel.CheckInitialized(everyRow);
         string prologue = kernel._bails ? "bool __bail = false;\n" : "";
         string hold = kernel._bails || kernel._lookups.Count > 0 ? held.ToString() : ""; // a lookup sends unresolved vectors to the method too (Kernel.RunRows)
         // A masked word holds the accumulators for a bail and for a pair's fold.
@@ -1455,6 +1479,7 @@ internal sealed partial class Kernel
             kernel.WideStatics() + string.Concat(kernel._accessors.Values))
         {
             Reread = kernel.Reread(),
+            Arrays = arrays,
             Wide512 = kernel._wide512,
             Wide128 = kernel._wide128,
             FlatOnly = flatOnly != null,
@@ -1574,7 +1599,7 @@ internal sealed partial class Kernel
             if (op is IBlockOperation block) foreach (var inner in block.Operations) Flatten(inner, bound);
             else if (op is ILoopOperation loop)
             {
-                var unrolled = UnrolledLoop(loop); // main translated it: it unrolls
+                var unrolled = main.UnrolledLoop(loop); // main translated it: it unrolls
                 for (int k = 0; k < unrolled.Steps.Length; k++) Flatten(unrolled.Body, [.. bound, (unrolled, k)]);
             }
             else if (op is not (IEmptyOperation or IReturnOperation { IsImplicit: true, ReturnedValue: null }) // a lambda's own end
@@ -1986,13 +2011,15 @@ internal sealed partial class Kernel
     private sealed record State((int, int) Body, int Setup, int Temps, Dictionary<ILocalSymbol, string> Locals, HashSet<ILocalSymbol> PairLocals, Dictionary<ILocalSymbol, Wide> Wides,
         Dictionary<ILocalSymbol, string?[]> Structs, HashSet<int> Written, HashSet<int> WrittenOptionals, Dictionary<string, HashSet<int>> Implied,
         HashSet<string> Guarded, Dictionary<string, string> Broadcasts, Dictionary<string, (string, string)> MaskHalves, string? Alive, bool Bails,
-        Dictionary<string, int> Resolved, Dictionary<ILocalSymbol, int> LookupLocals, Dictionary<string, string> Gathered, int Lookups);
+        Dictionary<string, int> Resolved, Dictionary<ILocalSymbol, int> LookupLocals, Dictionary<string, string> Gathered, int Lookups,
+        Dictionary<string, string> TableColumns, Dictionary<string, ArrayRead> Arrays, Dictionary<INamedTypeSymbol, (string, bool)> Initialized);
 
     private State Save() => new(_body.Length, _setup.Length, _temps, new(_locals, SymbolEqualityComparer.Default),
         new(_pairLocals, SymbolEqualityComparer.Default), new(_wides, SymbolEqualityComparer.Default),
         new(_structs, SymbolEqualityComparer.Default), [.. _written], [.. _writtenOptionals],
         _implied.ToDictionary(e => e.Key, e => new HashSet<int>(e.Value)), [.. _guarded], new(_broadcasts), new(_maskHalves), _alive, _bails,
-        new(_resolved), new(_lookupLocals, SymbolEqualityComparer.Default), new(_gathered), _lookups.Count);
+        new(_resolved), new(_lookupLocals, SymbolEqualityComparer.Default), new(_gathered), _lookups.Count,
+        new(_columns), new(_arrays), new(_initialized, SymbolEqualityComparer.Default));
 
     private void Restore(State state)
     {
@@ -2022,6 +2049,9 @@ internal sealed partial class Kernel
         Reset(_resolved, state.Resolved);
         Reset(_lookupLocals, state.LookupLocals);
         Reset(_gathered, state.Gathered);
+        Reset(_columns, state.TableColumns);
+        Reset(_arrays, state.Arrays);
+        Reset(_initialized, state.Initialized);
         _lookups.RemoveRange(state.Lookups, _lookups.Count - state.Lookups);
     }
 
@@ -2850,14 +2880,14 @@ internal sealed partial class Kernel
     {
         if (IsUniform(op))
         {
-            string scalar = Scalar(op);
+            var (scalar, lanes) = Uniform(op); // Kernel.Arrays.cs
             if (IsBool(op.Type)) return $"({scalar} ? {Vec(_mask)}.AllBitsSet : {Vec(_mask)}.Zero)";
             if (!IsLane(op.Type)) throw new Unsupported($"'{Text(op)}' is a {op.Type?.ToDisplayString()}, not a lane type of {LaneSizes} bytes");
-            return Broadcast(scalar, op.Type!);
+            return lanes(scalar, op.Type!);
         }
         if (PairExpr(op) is { } pair) return pair;
         if (op is IInvocationOperation invocation && RandomDraw(invocation) is { } draw) return draw; // Kernel.Random.cs
-        if (op is IInlineArrayAccessOperation or IFieldReferenceOperation { Instance: IInlineArrayAccessOperation } && TableLane(op) is { } picked) return picked; // Kernel.Tables.cs
+        if (TableLane(op) is { } picked) return picked; // Kernel.Tables.cs
         if (UsesEntity(op)) throw EntityUse(op);
 
         switch (op)
@@ -3474,18 +3504,30 @@ internal sealed partial class Kernel
     /// The setup's values (<c>__u0</c>, a table's column) as assignments, for a loop whose vectors may go to the method
     /// (<see cref="RunRows"/>, a bail): the method that ran them may have written what they come from (a cold branch's
     /// <c>sink.Value++</c>; a singleton taken by <c>in</c> too, as it may take the same one by <c>ref</c>). All of them, as
-    /// one kept over the call lives in the frame, and the JIT then loads it from there every vector.
+    /// one kept over the call lives in the frame, and the JIT then loads it from there every vector. A table's column is loaded
+    /// at the head of such a loop, once in the text (<see cref="TableColumn"/>).
     /// </summary>
     private string Reread()
     {
         if (!_bails && _lookups.Count == 0) return "";
         var text = new StringBuilder();
         foreach (Match line in SetupValue.Matches(_setup.ToString())) text.Append($"{line.Groups[1].Value} = {line.Groups[2].Value};\n");
+        foreach (Match line in ArrayStart.Matches(_setup.ToString())) text.Append($"{line.Groups[1].Value} = {line.Groups[2].Value};\n"); // the same ref, not kept over the call
         return text.ToString();
     }
 
     /// <summary>A line of the setup declaring a value the loop reads (<see cref="Broadcast(string, string)"/>, a table's column).</summary>
     private static readonly Regex SetupValue = new(@"(?m)^var (__(?:u|col)\d+) = (.+?);(?: //.*)?$");
+
+    /// <summary>
+    /// A line of the setup loading a table's column (Kernel.Tables.cs). A loop that starts again after the method's rows has it
+    /// at its head: written before the loop and again after those rows, two columns took a pass past what the JIT inlines, and
+    /// the loop kept calls for its loads and picks.
+    /// </summary>
+    internal static readonly Regex TableColumn = new(@"(?m)^var __col\d+ = .+\n");
+
+    /// <summary>A line of the setup taking a ref to a static array's first element (<see cref="ArrayElement(IOperation, int)"/>).</summary>
+    private static readonly Regex ArrayStart = new(@"(?m)^ref .+? (__arr\d+) = (ref .+?);$");
 
     /// <summary>A uniform value as scalar C# the generated file can compile (fully qualified, constants folded).</summary>
     private string Scalar(IOperation op)
@@ -3498,12 +3540,17 @@ internal sealed partial class Kernel
             case ILocalReferenceOperation { Local: var local } when _constants.TryGetValue(local, out int step):
                 return Literal(step, local.Type);
             case ILocalReferenceOperation { Local: var local } when _elements.TryGetValue(local, out var bound):
-                return ScalarElement(bound.Array, bound.Element);
+                return bound.Array.Type is IArrayTypeSymbol ? ArrayElement(bound.Array, bound.Element) : ScalarElement(bound.Array, bound.Element);
             case IInlineArrayAccessOperation { Instance: var array, Argument: var index } access when array.Type != null:
                 return ScalarElement(array, ElementIndex(index, array.Type, access));
+            case IArrayElementReferenceOperation access: // Kernel.Arrays.cs
+                return ArrayElement(access);
+            case IPropertyReferenceOperation { Property.Name: "Length", Instance: { } array } when StaticArray(array) != null:
+                return StepConstant(op) is { } length ? Literal(length, op.Type) : $"{ArrayOf(array, 0)}.Length";
             case IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } f }:
-                return $"{f.ContainingType.ToDisplayString(Symbols.Fqn)}.{f.Name}";
+                return StaticText(op, f);
             case IInvocationOperation { TargetMethod: var placeholder } call when Recorded.AccessOf(placeholder) is { } access:
+                if (StaticField(call) is (_, { } known, _)) Initializes(call, known.ContainingType, known.Name);
                 return Hidden(call, access);
             case IFieldReferenceOperation { Field: { IsStatic: false } f, Instance: { } instance }:
                 return $"{Scalar(instance)}.{f.Name}";
@@ -3545,22 +3592,34 @@ internal sealed partial class Kernel
     private string Hidden(IInvocationOperation call, Recorded.Access access)
     {
         const string Unsafe = "global::System.Runtime.CompilerServices.";
+        if (access.IsStatic) return Hidden(access, call.TargetMethod.ReturnType);
         var type = call.TargetMethod.ReturnType.ToDisplayString(Symbols.Fqn);
-        string name = $"__hidden_{access.Type.Replace('.', '_').Replace('+', '_')}_{access.Name.Replace('<', '_').Replace('>', '_')}";
-        if (access.IsStatic)
-        {
-            if (!access.IsReadOnly) throw new Unsupported($"static field {access.Name} of {access.Type} may change during the run");
-            _accessors[name] = $"[{Unsafe}UnsafeAccessor({Unsafe}UnsafeAccessorKind.StaticField, Name = \"{access.Name}\")]\n"
-                + $"private static extern ref {type} {name}([{Unsafe}UnsafeAccessorType(\"{access.Type}, {access.Assembly}\")] object o);\n\n";
-            return $"{name}(null)";
-        }
-
         if (call.Arguments.Length != 1 || call.TargetMethod.Parameters.Length != 1) throw Not(call);
         var (instance, owner) = (call.Arguments[0].Value, call.TargetMethod.Parameters[0].Type);
-        name += "_of";
+        string name = AccessorName(access) + "_of";
         _accessors[name] = $"[{Unsafe}UnsafeAccessor({Unsafe}UnsafeAccessorKind.Field, Name = \"{access.Name}\")]\n"
             + $"private static extern ref {type} {name}(ref {owner.ToDisplayString(Symbols.Fqn)} o);\n\n";
         return $"{name}(ref {Unsafe}Unsafe.AsRef(in {Scalar(instance)}))";
+    }
+
+    /// <summary>A static readonly field the job cannot name, through its accessor.</summary>
+    private string Hidden(Recorded.Access access, ITypeSymbol type)
+    {
+        if (!access.IsReadOnly) throw new Unsupported($"static field {access.Name} of {access.Type} may change during the run");
+        string name = AccessorName(access);
+        _accessors[name] = StaticAccessor(name, access, type);
+        return $"{name}(null)";
+    }
+
+    internal static string AccessorName(Recorded.Access access) =>
+        $"__hidden_{access.Type.Replace('.', '_').Replace('+', '_')}_{access.Name.Replace('<', '_').Replace('>', '_')}";
+
+    /// <summary>The extern a job declares to read a static field it cannot name (<c>name(null)</c>).</summary>
+    internal static string StaticAccessor(string name, Recorded.Access access, ITypeSymbol type)
+    {
+        const string Unsafe = "global::System.Runtime.CompilerServices.";
+        return $"[{Unsafe}UnsafeAccessor({Unsafe}UnsafeAccessorKind.StaticField, Name = \"{access.Name}\")]\n"
+            + $"private static extern ref {type.ToDisplayString(Symbols.Fqn)} {name}([{Unsafe}UnsafeAccessorType(\"{access.Type}, {access.Assembly}\")] object o);\n\n";
     }
 
     /// <summary>The C# operator of <paramref name="kind"/> in a uniform value (string concatenation and the like are not).</summary>

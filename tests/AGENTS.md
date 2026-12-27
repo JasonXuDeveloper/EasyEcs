@@ -430,6 +430,9 @@ VectorLoops/SkippingWalkTests.cs    writes under one condition whose long runs s
                                     run (lane-kernel.md, "Shape 34" and "Shape 35", RowBlocks' blocks): the lane kernel's and the emitted loops', whole runs and
                                     masked words, sequential and parallel, against their scalar twins for rows that pass never,
                                     always, at random and in bursts, stamps included; the block policy, 0 B
+VectorLoops/StaticArrayTests.cs     arrays of static readonly fields in vector loops (constant and counter indexes, foreach, a
+                                    table, a helper's private ones) against the method on the rows: changed elements, null and
+                                    short arrays, a caller's ref in static memory, when a static constructor runs
 VectorLoops/StreamingStoreTests.cs  write-only columns streamed past the last-level cache: the generated text, the schedule
                                     line, the gate, every form bit for bit against the method with the gate on and off,
                                     parallel chunks after a head of rows, Head and Store at any address, 0 B; large copies:

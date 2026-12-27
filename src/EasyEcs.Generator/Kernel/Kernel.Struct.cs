@@ -75,13 +75,13 @@ internal sealed partial class Kernel
             case IPropertyReferenceOperation { Property.Name: "Value", Instance: IParameterReferenceOperation { Parameter: var p } } when _optionals.TryGetValue(p, out var o):
                 Guard(o.Index); // m.Value whole: the rows must have it, as for a field of it
                 return Enumerable.Range(0, paths.Length).Select(f => _flat < 0 ? $"__q{o.Index}_{f}" : null).ToArray();
-            case IInlineArrayAccessOperation access when TableRead(access) is { } picked: // a table at a lane index: Kernel.Tables.cs
+            case IInlineArrayAccessOperation or IArrayElementReferenceOperation when TableRead(op) is { } picked: // a table at a lane index: Kernel.Tables.cs
                 return picked;
-            case IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation when IsUniform(op):
+            case IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation or IArrayElementReferenceOperation or ILocalReferenceOperation when IsUniform(op):
             {
                 // a singleton's or a value's struct: each lane broadcast once per run
-                string scalar = Scalar(op);
-                return Each(paths.Length, f => Broadcast($"{scalar}.{Names(paths[f])}", paths[f][paths[f].Length - 1].Type));
+                var (scalar, lanes) = Uniform(op); // Kernel.Arrays.cs
+                return Each(paths.Length, f => lanes($"{scalar}.{Names(paths[f])}", paths[f][paths[f].Length - 1].Type));
             }
             case IFieldReferenceOperation or IPropertyReferenceOperation:
                 return Member((IMemberReferenceOperation)op);
