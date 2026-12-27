@@ -216,7 +216,7 @@ foreach (var target in world.Prefetch<Health, Position>(targets))
 <Callout type="idea" title="When to use it">
   A list of more than a few dozen handles, in no particular order, in a world of tens of thousands of entities or more.
   Every match of a query needs no list: write a `[ForEach]` method. A method that follows ids in components reads them
-  through a [`Lookup<T>`](/en/docs/guide/basics/queries#lookup), which prefetches by itself.
+  through a [`Lookup<T>`](/en/docs/guide/basics/queries#lookups), which prefetches by itself.
 </Callout>
 
 - **The body is the loop you had.** Entities come in the list's order, and nothing is checked or skipped: a destroyed
@@ -225,7 +225,8 @@ foreach (var target in world.Prefetch<Health, Position>(targets))
 - **It decides by itself.** It prefetches when the list has more than 16 entities and the world's entities outgrow one
   core's L2 cache, on x86 and on ARM64 with SVE. Otherwise it is the plain loop.
 - **It must be the loop.** `world.Prefetch<Health>(targets);` as a statement does nothing
-  ([EECS139](/en/docs/guide/help/analyzer#eecs139)).
+  ([EECS139](/en/docs/guide/help/analyzer#eecs139)). What it returns, a `PrefetchedEntities<Health>`, is a ref struct
+  that only a `foreach` can use.
 
 ### Components [#components]
 

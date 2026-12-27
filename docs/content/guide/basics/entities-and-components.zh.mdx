@@ -198,7 +198,7 @@ foreach (var target in world.Prefetch<Health, Position>(targets))
 <Callout type="idea" title="什么时候用">
   列表里有几十个以上的句柄、没有特定顺序，World 里有几万个以上的实体。
   要处理查询的全部匹配时不需要列表，写 `[ForEach]` 方法。方法要顺着组件里的 id 读其他实体时，用
-  [`Lookup<T>`](/zh/docs/guide/basics/queries#lookup)，它自己会预取。
+  [`Lookup<T>`](/zh/docs/guide/basics/queries#lookups)，它自己会预取。
 </Callout>
 
 - **循环体不用改。** 实体按列表顺序给出，不检查也不跳过：已销毁的实体照样给出，访问它照样抛异常。可能遇到时先判断 `IsAlive`。
@@ -206,6 +206,7 @@ foreach (var target in world.Prefetch<Health, Position>(targets))
 - **要不要预取由它判断。** 列表超过 16 个实体，并且 World 的实体超出一个核心的 L2 缓存时才预取，支持 x86 和带 SVE 的 ARM64。
   其他情况下就是普通循环。
 - **必须写成循环。** 单独一句 `world.Prefetch<Health>(targets);` 什么也不做（[EECS139](/zh/docs/guide/help/analyzer#eecs139)）。
+  它返回的 `PrefetchedEntities<Health>` 是 ref struct，只能交给 `foreach` 用。
 
 ### 组件 [#components]
 
