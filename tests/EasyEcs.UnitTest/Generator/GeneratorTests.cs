@@ -878,8 +878,32 @@ public class GeneratorTests
         Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
         Assert.That(generated, Does.Match(@"__end = -__Vec_int\.Count;\s+goto __rows;"), generated);
         Assert.That(generated, Does.Match(@"__at = __Rows\([^\n]*, __at, __end, rows\);\n\s+__u\d+ = [^\n]*s2\.N[^\n]*;\n\s+\}\n\s+i = __at;"), generated); // each width's index is its own
-        Assert.That(generated, Does.Match(@"nint i = 0;\n\s+if \(__cold\.Rests\(ref r1\)\)[^\n]*\n\s+i = __Rows\([^\n]*, i, -1, rows\);\n\s+if \(__V512\."), generated); // rows that rest, before any vector is made
+        Assert.That(generated, Does.Match(@"nint i = 0;\n\s+if \(__cold\.Rests\(ref r1, rows\)\)[^\n]*\n\s+\{\n\s+__Rows\([^\n]*, i, rows, rows\);\n\s+return;\n\s+\}\n\s+if \(__V512\."), generated); // rows that rest, before any vector is made: no index lives over that call
+        Assert.That(generated, Does.Contain("for (ulong left = (pass & ulong.MaxValue >> -(int)end) >> (int)i << (int)i; left != 0; left &= left - 1)"), generated); // a word's rows: from one that passes to the next
         Assert.That(generated, Does.Match(@"for \(nint at = i; at < rows; at\+\+\)[^\n]*\n[^\n]*, at\)"), generated); // the last rows' calls: an index of their own
+    }
+
+    // A batch method whose loop with a cold branch walks a whole span of its parameters: which form runs is asked before the
+    // method, so a short span or one whose rows rest runs the method itself. Any other loop asks where it stands.
+    [TestCase("for (int i = 0; i < f.Length; i++) if (f[i].V < 0) Log(f[i].V);", true)]
+    [TestCase("foreach (ref var x in f) if (x.V < 0) Log(x.V);", true)]
+    [TestCase("for (int i = 1; i < f.Length; i++) if (f[i].V < 0) Log(f[i].V);", false)]
+    [TestCase("var g = f; for (int i = 0; i < g.Length; i++) if (g[i].V < 0) Log(g[i].V);", false)]
+    [TestCase("f = f.Slice(1); for (int i = 0; i < f.Length; i++) if (f[i].V < 0) Log(f[i].V);", false)]
+    [TestCase("if (f.Length > 9) for (int i = 0; i < f.Length; i++) if (f[i].V < 0) Log(f[i].V);", false)]
+    [TestCase("for (int i = 0; i < f.Length; i++) if (f[i].V < 0) Log(f[i].V); for (int i = 0; i < f.Length; i++) if (f[i].V > 9) Log(f[i].V);", false)]
+    public void ABatchLoopWithNothingForItsVectorFormRunsAsWritten(string body, bool asked)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes,
+            "[EcsSystem] public ref struct S { static void Log(float v) => System.Console.WriteLine(v); [ForEach] static void A(System.Span<F> f) { " + body + " } }"),
+            out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"Log\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("static nint __Elements0("), generated);
+        Assert.That(generated, Does.Match(asked
+            ? @"if \(f\.Length >= [^\n]*Rests\([^\n]*, f\.Length\)\) A_0__Vectors\(owner, f\);\n\s+else A_0__Method\(owner, f\);"
+            : @"if \([^\n]*Rests\([^\n]*\)\)\n\s*\{\n\s*while \(__at0 < "), generated);
+        Assert.That(generated.Contains("__Vectors("), Is.EqualTo(asked), generated);
     }
 
     // A component of a Vector2 assigned whole: one statement per lane, and as each lane is computed alike, the flat loop:
