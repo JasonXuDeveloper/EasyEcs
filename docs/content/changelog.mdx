@@ -218,7 +218,7 @@ major or minor version that needs code changes? The
 ### Fixes [#v4-8-0-fixes]
 
 - A `[ForEach]` method that takes a value by `ref` reads what earlier rows wrote when that value lies in a component or
-  singleton the pass takes. It kept a copy per run of rows, so those rows read the value from before the run.
+  singleton the pass takes, or in what a row reads of other entities, a tile, a buffer or an array. It kept a copy per run of rows, so those rows read the value from before the run.
 - A vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and gives
   the method's result over cleanup components and in queries that name a link component.
 - `Restore`, `Load` and `LoadEntities` no longer allocate on every call into a world with value, unique or relation
