@@ -5238,14 +5238,14 @@ runs, so such a type may be read only where every row reads it.
 is written in plain C#, and `ParallelQueryComparison`, which steers
 that way, ran without a vector loop.
 
-`ParallelQueryComparison` on four threads (µs, three interleaved rounds on a noisy 4-core VM, 0 B):
+`ParallelQueryComparison` on four threads (µs, six interleaved rounds on a noisy 4-core VM, 0 B):
 
 | | Before | After |
 | --- | --- | --- |
-| EasyEcs | 554-727 | 151-173 |
-| DefaultEcs | 613-908 | 622-801 |
-| Friflo | 657-896 | 717-740 |
-| Arch | 574-881 | 669-770 |
+| EasyEcs | 437-727 | 118-173 |
+| DefaultEcs | 510-908 | 494-842 |
+| Friflo | 552-896 | 527-786 |
+| Arch | 548-881 | 568-777 |
 
 `StaticArrayBenchmark` (ns on one thread, three interleaved rounds, 0 B). Rows with holes: one entity in ten lacks the
 components.
@@ -5268,8 +5268,8 @@ components.
 A table's column was first copied value by value and read back as a vector, which waits for those stores, and it was
 written before the loop and again after rows the method ran, which left the JIT no room to inline the loop's own loads. At
 10 rows such a pass took 1.5 times as long as row by row. A column is now loads and shuffles only, at one place in the
-loop. Tables in an `[InlineArray]` gain from it too: `KernelBenchmark`'s `SteerTable` over 1,000 rows goes from 794-798 ns to
-722-749.
+loop. Tables in an `[InlineArray]` gain from it too: `KernelBenchmark`'s `SteerTable` over 1,000 rows goes from 792-798 ns to
+721-749.
 
 **Considered.**
 - **A local per element and step**, broadcast before the loop. Sixteen points of two fields are 32 vectors, more than there
