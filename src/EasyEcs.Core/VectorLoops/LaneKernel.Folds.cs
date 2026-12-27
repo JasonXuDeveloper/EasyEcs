@@ -296,18 +296,30 @@ public static partial class LaneKernel
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T Across<T, F>(Vector512<T> a) where F : struct, ILaneFold => Across<T, F>(F.Of(a.GetLower(), a.GetUpper()));
+    public static T Across<T, F>(Vector512<T> a) where F : struct, ILaneFold =>
+        typeof(F) == typeof(ProductFold) && Unsafe.SizeOf<T>() == 8 && !IsFloat<T>() ? Times(Across<T, F>(a.GetLower()), Across<T, F>(a.GetUpper()))
+        : Across<T, F>(F.Of(a.GetLower(), a.GetUpper()));
 
     /// <inheritdoc cref="Across{T, F}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static T Across<T, F>(Vector256<T> a) where F : struct, ILaneFold => Across<T, F>(F.Of(a.GetLower(), a.GetUpper()));
+    public static T Across<T, F>(Vector256<T> a) where F : struct, ILaneFold =>
+        typeof(F) == typeof(ProductFold) && Unsafe.SizeOf<T>() == 8 && !IsFloat<T>() ? Times(Across<T, F>(a.GetLower()), Across<T, F>(a.GetUpper()))
+        : Across<T, F>(F.Of(a.GetLower(), a.GetUpper()));
 
     /// <inheritdoc cref="Across{T, F}(Vector512{T})"/>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Across<T, F>(Vector128<T> a) where F : struct, ILaneFold
     {
+        // a vector's product of integers takes 10 cycles (15 of 8-byte ones), a register's 3: the tree's last steps cost a
+        // table of ten rows more than its rows one by one
+        if (typeof(F) == typeof(ProductFold) && Unsafe.SizeOf<T>() >= 4 && !IsFloat<T>())
+        {
+            ulong low = a.AsUInt64().ToScalar(), high = a.AsUInt64().GetElement(1);
+            if (Unsafe.SizeOf<T>() == 8) return Unsafe.BitCast<ulong, T>(low * high);
+            return Unsafe.BitCast<uint, T>((uint)low * (uint)high * ((uint)(low >> 32) * (uint)(high >> 32)));
+        }
         a = F.Of(a, Vector128.Shuffle(a.AsInt64(), Vector128.Create(1L, 0L)).As<long, T>());
         if (Unsafe.SizeOf<T>() <= 4) a = F.Of(a, Vector128.ShiftRightLogical(a.AsUInt64(), 32).As<ulong, T>());
         if (Unsafe.SizeOf<T>() <= 2) a = F.Of(a, Vector128.ShiftRightLogical(a.AsUInt64(), 16).As<ulong, T>());
@@ -320,6 +332,12 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Across<T, F>(Vector<T> a) where F : struct, ILaneFold =>
         Vector<byte>.Count == 64 ? Across<T, F>(a.AsVector512()) : Vector<byte>.Count == 32 ? Across<T, F>(a.AsVector256()) : Across<T, F>(a.AsVector128());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsFloat<T>() => typeof(T) == typeof(float) || typeof(T) == typeof(double);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T Times<T>(T a, T b) => Unsafe.BitCast<ulong, T>(Unsafe.BitCast<T, ulong>(a) * Unsafe.BitCast<T, ulong>(b));
 
     /// <summary>Whether some lane of <paramref name="mask"/> is set (each lane all ones or zero).</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
