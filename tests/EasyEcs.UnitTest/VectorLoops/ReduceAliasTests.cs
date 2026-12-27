@@ -27,8 +27,12 @@ public static partial class Aliased
     public record struct Scored(long Sum, int Factor) { public int Factor = Factor; }
 
     [ForEach] public static void OfFriends(in PalCell f, Lookup<ScoreCell> points, ref int t) => t += points[f.To].Value.V;
+#pragma warning disable EECS087 // the read through the World is what this pass covers
     [ForEach] public static void OfWorld(World world, in PalCell f, ref int t) => t += world.GetEntity(f.To).Get<ScoreCell>().V;
+#pragma warning restore EECS087
+#pragma warning disable EECS027 // the read through the Entity is what this pass covers
     [ForEach] public static void OfEntity(Entity e, in HeftCell w, ref int t) => t += e.Get<ScoreCell>().V + (int)w.V;
+#pragma warning restore EECS027
     [ForEach] public static void OfColdEntity(Entity e, in HeftCell w, ref int t) { t += (int)w.V; if (w.V == 7) t += e.Get<ScoreCell>().V; }
     [ForEach] public static void OfBuffers(in DynamicBuffer<int> b, ref int t) { foreach (int x in b.AsReadOnlySpan()) t += x; }
     [ForEach] public static void OfIndexed(in DynamicBuffer<int> b, ref int t) { var s = b.AsReadOnlySpan(); for (int i = 0; i < s.Length; i++) t += s[i]; }
@@ -53,6 +57,7 @@ public class ReduceAliasTests
     {
         var world = new World();
         var entities = new Entity[rows];
+        world.Reserve<Aliased.ScoreCell, Aliased.HeftCell>(rows);
         for (int i = 0; i < rows; i++) entities[i] = world.CreateEntity(new Aliased.ScoreCell(i % 11 + 1), new Aliased.HeftCell(i % 9));
         for (int i = 0; i < rows; i++)
         {

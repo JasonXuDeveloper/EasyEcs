@@ -524,7 +524,9 @@ public static partial class Folds
 
     /// <summary>A component the row may lack: its rows reduce, the others do not.</summary>
     [ForEach(SimdMode = SimdMode.Require)]
+#pragma warning disable EECS026 // the column beside the optional one is what this pass covers
     public static void Extra(in IntCell c, ReadOnlyMaybe<UIntCell> u, ref Bits<uint> t)
+#pragma warning restore EECS026
     {
         t.Rows++;
         if (!u.HasValue) return;
@@ -572,6 +574,7 @@ public class ReduceOpTests
         var world = new World();
         var random = new Random(seed);
         var values = new List<(T, bool)>();
+        world.Reserve<T>(rows);
         for (int i = 0; i < rows; i++)
         {
             var cell = next(random);
@@ -785,6 +788,7 @@ public class ReduceOpTests
                 using var _ = world;
                 var entities = new Entity[rows];
                 var values = new Folds.IntCell[rows];
+                world.Reserve<Folds.IntCell>(rows);
                 for (int i = 0; i < rows; i++)
                 {
                     entities[i] = world.CreateEntity(values[i] = new Folds.IntCell(i + 1));
@@ -827,6 +831,7 @@ public class ReduceOpTests
         using var world = new World();
         var random = new Random(rows);
         var (total, expected) = (new Folds.Bits<uint>(0, 0, 255, 1, 2, 3), new Folds.Bits<uint>(0, 0, 255, 1, 2, 3));
+        world.Reserve<Folds.IntCell, Folds.UIntCell>(rows);
         for (int i = 0; i < rows; i++)
         {
             uint value = (uint)random.Next(1000);
@@ -888,6 +893,7 @@ public class ReduceOpTests
         using var world = new World();
         var values = new int[rows];
         var entities = new Entity[rows];
+        world.Reserve<Folds.IntCell>(rows);
         for (int i = 0; i < rows; i++) entities[i] = world.CreateEntity(new Folds.IntCell(values[i] = i + 1));
         ref int inRow = ref entities[rows / 2].Get<Folds.IntCell>().V;
         Folds.TotalOfView(world, ref inRow);
