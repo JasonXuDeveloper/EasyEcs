@@ -465,7 +465,8 @@ VectorLoops/LaneKernel.cs       the lane kernel of generated flat jobs (docs/pla
                                 the others; LaneKernel.Forms picks one by a typeof the JIT folds), LaneKernel (Run / RunFlat / RunMasked: the width chain 512 -> 256 -> 128, its ends
                                 computed inline (Ends); RunVectorT: 512 then Vector<T>'s width alone, the emitted loops'
                                 widths, for a float sum's order; a whole run's walks in one NoInlining method per run, the job passed by value,
-                                or inlined into the runner for a small walk (RunInlined / RunFlatInlined: the generator's size rule);
+                                or inlined into the runner for a small walk (RunInlined / RunFlatInlined: the generator's size rule;
+                                RunFlatFolding / RunVectorTFolding hand back the caller's totals the walk holds);
                                 a masked word's walks inlined into the runner's walk over words, a call per word costing as
                                 much as its vectors, a whole word, 64 rows, the widest width's walk alone (shape 28); each returns the row the method takes from; Lanes: a masked word's
                                 passing lanes, a vector with none skipped by a scalar test of the word first, AnyRow)
@@ -497,7 +498,9 @@ VectorLoops/LaneKernel.Folds.cs a reduction's lanes folded by a tree of halves (
                                 lane read at a variable index stored the vector to the stack once per lane): ILane's
                                 KeptRow and LaneKernel.KeptRow at Vector512 / 256 / 128 / Vector<T> (a [MinBy] / [MaxBy]
                                 reduction's best key and its row, ties to the lower row; of two sets too, a walk's paired
-                                loop), MinAcross / MaxAcross (a Min / Max reduction's lowest or highest lane), for the
+                                loop), MinAcross / MaxAcross (a Min / Max reduction's lowest or highest lane), Across (a product or a
+                                bitwise operation, ILaneFold), AnyAcross / AllAcross (a bool's mask), Holds (a caller's ref
+                                in the run's rows), for the
                                 walks and the emitted loops alike
 VectorLoops/LaneKernel.Logic.cs the lane kernel's negated masks (lane-kernel.md, "Shape 11"): ILane's AndNot (a & ~b, one
                                 pandn / vpandn: through the lane structs the JIT forms no and-not across `~` and `&`); and
