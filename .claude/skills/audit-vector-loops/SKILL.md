@@ -236,6 +236,8 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   Memory with no address before the rows run (`Lookup<T>`, World, the Entity in a cold branch, a tile, a buffer's or an
   array's elements) is `Symbols.Unlocated`: the method stays row by row without the copy. A new kind of parameter through
   which a row reads memory gets its case in `MayShareMemory` (testable once a run) or `Unlocated`, and one in ReduceAliasTests.
+  Static memory is found in the body and its helpers (`Shared/StaticMemory.cs`, D192): a field and an array's elements are
+  tested by address too, a class instance or collection is `Unlocated`; its cases are in StaticArrayTests.
 - **Per-chunk parameters**: `Reduce<T>` (lane partials combined in chunk order), `Emit<T>` (records of the passing
   rows compacted, in row order); a singleton or a value of the caller's (a number, a bool, a struct of them) taken by
   `ref` and written only as reductions (`Kernel.RunningTotals`, `Summed`: identity accumulators folded into it once per
@@ -448,6 +450,15 @@ changes nothing and cannot fail:
   or 8 values, `Vector128.Shuffle` per vector of 4: PSHUFB / TBL), the lanes whose index is outside the table sent
   to the method (it throws). Proof: InlineArrayTests bit for bit and the throwing index, KernelBenchmark SteerTable,
   BattleServer's Steer. More than 16 elements, 8-byte lanes or an element of mixed sizes keep the reason.
+- **Arrays of `static readonly` fields** (D192, Kernel/Kernel.Arrays.cs): the reference is fixed, the elements are not, so an
+  element is read once per run at most and again after the method ran rows (`Kernel.Reread`). An element at a constant is a
+  setup broadcast; at an unrolled loop's counter it is broadcast where it is used (one setup local per element and step passes
+  the 32 locals); at an int of the row the array is a table. No index is checked in the loop: `Code.Arrays` tests each array
+  once per run, and a failing run is the method's (`__InPlace`), which throws where the row would. A job that cannot run its
+  rows one by one (it marks or emits, a cell, a pair, an element loop) refuses them. A field of a type with a static
+  constructor must be read by every row, or the loop would run the constructor early. Private fields go through an
+  `UnsafeAccessor`, the method's own type's and a helper's alike. New ways to read static memory get a case in
+  StaticArrayTests: null, short, out of range, changed by a cold branch, the caller's `ref` in it.
 
 ## Reasons users can fix
 
