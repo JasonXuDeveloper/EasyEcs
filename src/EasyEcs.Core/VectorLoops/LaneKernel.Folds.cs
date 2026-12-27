@@ -396,6 +396,11 @@ public static partial class LaneKernel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool Holds<TItem, T>(ReadOnlySpan<TItem> items, ref readonly T value) => Holds(in MemoryMarshal.GetReference(items), items.Length, in value);
 
+    /// <inheritdoc cref="Holds{TColumn, T}(ref readonly TColumn, nint, ref readonly T)"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Holds<TItem, T>(Span<TItem> items, ref readonly T value) => Holds((ReadOnlySpan<TItem>)items, in value);
+
     // the lanes of a moved down by `bytes` (8: the halves swapped, a pshufd; less: each 8-byte lane shifted, a psrlq):
     // lane 0 then holds what lane bytes / size held, the only lane a fold reads at its end
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
