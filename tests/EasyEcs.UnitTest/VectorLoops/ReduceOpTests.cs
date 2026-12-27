@@ -918,10 +918,10 @@ public class ReduceOpTests
             + (vector ? "ref long n" : "ref int t") + $") {{ {body} }} }}";
         var reasons = GeneratorTests.Analyze([source]).Result.Where(d => d.Id is "EECS055" or "EECS056").Select(d => d.GetMessage()).ToArray();
         if (vector) Assert.That(reasons, Is.Empty);
-        else Assert.That(string.Concat(reasons), Does.Contain("it takes by ref a variable of a type its components hold"));
+        else Assert.That(string.Concat(reasons), Does.Contain("it takes by ref a variable of a type its components or other values hold"));
     }
 
-    private static string Code(string source)
+    internal static string Code(string source)
     {
         var tree = CSharpSyntaxTree.ParseText(source, GeneratorTests.Parse, path: "/src/Reductions.cs");
         GeneratorTests.Driver().RunGeneratorsAndUpdateCompilation(GeneratorTests.Compile(GeneratorTests.Components).AddSyntaxTrees(tree), out var output, out _);
