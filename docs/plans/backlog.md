@@ -2357,10 +2357,12 @@ numbers are written once about the final code).
             at constants, at an unrolled loop's counter, as a table), their length tested once per run, and a caller's `ref`
             into any static field the method reads runs row by row (`Shared/BodyMemory.cs`). On the VM 437-727 us -> 118-173
             (six interleaved rounds; DefaultEcs 494-908). CI's number is still to be taken.
-      - [ ] **A deconstruction of a table's element in a helper's loop** (`var (x, y) = waypoints[i]`,
-            `ParallelPassBenchmark.SteerAgent`, also `ChunkSizeBenchmark`'s) keeps the method scalar: "is not supported". Read
-            by fields (`waypoints[i].X`) the 16 steps declare 43 locals, past the 32 the JIT inlines. Both benchmarks measure threading over a slow body, so a vector loop
-            there changes what they show.
+      - [x] **A deconstruction of a table's element in a helper's loop** (`var (x, y) = waypoints[i]`): done, D193 (branch
+            `deconstruct`), with a type's own indexers inlined, private fields of structs read and written, and an inline array's
+            elements broadcast where they are used, so 16 steps of pairs fit the 32 locals the JIT inlines. `ParallelPassBenchmark`,
+            `ChunkSizeBenchmark` and `ParallelRunnerBenchmark` measure threading over a slow body: their route now has a length
+            known at run time, which keeps the method row by row. Left out: `foreach (var (x, y) in points)` and a struct with a
+            tuple field, both with their reason in EECS055.
       - [x] `DisableComparison` 1.10 at 100 (Friflo): 45 us, of which the pass over 100,000 awake rows is to be told apart
             from the 200 tag changes (5c) by a profile. On the VM 29.5 us: the pass 26.7, the tag changes 2.2 (11 ns each),
             choosing the units 0.3; there 0.91 of Friflo's time, CI's 1.10 not reproduced.
