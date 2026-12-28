@@ -153,15 +153,16 @@ public readonly partial struct Entity : IEquatable<Entity>
     {
         ref var meta = ref Record(strict);
         if (!strict && Unsafe.IsNullRef(ref meta)) return ref Unsafe.NullRef<T>();
-        return ref At<T>(_world, meta.Table, meta.Slot, strict);
+        return ref At<T>(_world, in meta.Table, meta.Slot, strict);
     }
 
     /// <summary>
     /// Ref to <typeparamref name="T"/> in row <paramref name="slot"/> of the table with id <paramref name="table"/>, an alive
     /// entity's place (from its record, or kept by an <see cref="EntityList"/>); as <see cref="Find{T}"/> when the row lacks it.
     /// </summary>
+    // The table by reference: a copy of the record's was one more move in every handle access (HandlePrefetchBenchmark.ListOfTwo).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static unsafe ref T At<T>(World world, int table, int slot, bool strict) where T : struct, IComponent
+    internal static unsafe ref T At<T>(World world, scoped in int table, int slot, bool strict) where T : struct, IComponent
     {
         // A JIT-time constant: a managed column has no address to take, its entry holds the array.
         if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
