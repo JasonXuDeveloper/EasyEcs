@@ -146,6 +146,44 @@ most 16 steps with a constant count, over its elements, is unrolled into the row
 not a constant keeps the method scalar. Reading one element at an index the row holds is the table case in the list of
 parameters below.
 
+The array may be behind an indexer of your own, private, and its elements tuples or structs that each step takes apart:
+
+```csharp
+public struct Position : IComponent { public float X, Y; }
+public struct Goal : IComponent { public float X, Y; }
+
+public struct Beacons : ISingletonComponent
+{
+    public const int Count = 16;
+    private Points _points;
+
+    public (float X, float Y) this[int i]
+    {
+        readonly get => _points[i];
+        set => _points[i] = value;
+    }
+}
+
+[System.Runtime.CompilerServices.InlineArray(Beacons.Count)]
+public struct Points { private (float X, float Y) _first; }
+
+[EcsSystem]
+public ref struct SeekBeacon
+{
+    [ForEach]   // a vector loop: 16 steps, each comparing one beacon with a vector of rows
+    static void Seek(in Position position, ref Goal goal, in Beacons beacons)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < Beacons.Count; i++)
+        {
+            var (x, y) = beacons[i];
+            float dx = x - position.X, dy = y - position.Y, d = dx * dx + dy * dy;
+            if (d < best) (best, goal.X, goal.Y) = (d, x, y);
+        }
+    }
+}
+```
+
 An array in a `static readonly` field is read the same way: at a constant index, or at the counter of such a loop (`Xs[i]`,
 `Xs[2 * i + 1]`), of which each row then takes the same element. The field may be private to the method's type or to a
 helper's.
@@ -224,6 +262,8 @@ as the numbers it holds, and `float`, `int` and `uint` mix freely. Records of tw
 **The body** can use:
 
 - local variables, `=`, compound assignment, `++` / `--`;
+- deconstruction (`var (x, y) = points[i]`, `(a, b) = (b, a)`) of a tuple, a record struct, or a struct whose `Deconstruct`
+  only hands out its fields. Each part has the type of its variable: convert it in a statement of its own;
 - `+ - * /`, `%` of integers, `& | ^ ~`, shifts, comparisons, `&&`, `||`, `!`;
 - `?:`, `if` / `else`, `return`;
 - `switch` expressions and statements, and patterns (property, positional, relational, `var`) over numbers, enums and
@@ -298,14 +338,15 @@ the method runs row by row. A `Reduce<T>`, or a total of another type (`ref long
 
 Write helpers freely. The generator inlines them into the loop, so a helper costs what the same code written inline
 costs: static and extension methods, methods and properties of your structs (a component's own included, also ones
-that write `this`), and the method's local functions, with `ref` and `out` arguments and early returns, up to 8 calls
+that write `this`, and indexers), and the method's local functions, with `ref` and `out` arguments and early returns, up to 8 calls
 deep. A helper that writes through a `ref`, `out` or `this` is called in a statement of its own.
 
 A call stays a call, and the method runs one row at a time, when the helper is virtual, recursive, deeper than 8, an
 interface member, a delegate or an instance method of a class, or when its body has a `while` loop, a lambda, a local function,
 `try` or `throw`, `goto`, `stackalloc`, or a `using`, `lock`, `fixed`, `unsafe` or `checked` block. A `for` or `foreach` in it
-unrolls as one in the method does. A body that names a `private` member of another type keeps the call too, unless it is a
-`static readonly` field: make the member `internal`. EECS055 names the call and the reason.
+unrolls as one in the method does. A body may read and write `private` fields of
+your structs, and read `private` `static readonly` ones. It keeps the call when it names another `private` member the loop
+cannot take apart, such as a mutable static field: make that member `internal`. EECS055 names the call and the reason.
 
 A helper or a constructor of **another assembly** is inlined when that assembly was built with EasyEcs: its generator
 records small public helpers without loops that take and return values, and constructors that only set fields from their parameters

@@ -130,6 +130,44 @@ AVX2 的 x64 CPU 上，对各字段做不同处理的方法逐行运行，结果
 组件里放着最多 16 个数值的 `[InlineArray]` 时，按这么多条通道处理；对它的元素做常量次数、最多 16 步的 `for` 或 `foreach`
 会展开进逐行的循环。更长的数组或不是常量的边界会让方法保持标量。按本行保存的下标读取某一个元素，是下面参数表里的查表情况。
 
+数组可以是 private 的、放在你自己的索引器后面，元素可以是元组或结构体，由每一步解构：
+
+```csharp
+public struct Position : IComponent { public float X, Y; }
+public struct Goal : IComponent { public float X, Y; }
+
+public struct Beacons : ISingletonComponent
+{
+    public const int Count = 16;
+    private Points _points;
+
+    public (float X, float Y) this[int i]
+    {
+        readonly get => _points[i];
+        set => _points[i] = value;
+    }
+}
+
+[System.Runtime.CompilerServices.InlineArray(Beacons.Count)]
+public struct Points { private (float X, float Y) _first; }
+
+[EcsSystem]
+public ref struct SeekBeacon
+{
+    [ForEach]   // 向量循环：16 步，每一步拿一个信标和一个向量的行比较
+    static void Seek(in Position position, ref Goal goal, in Beacons beacons)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < Beacons.Count; i++)
+        {
+            var (x, y) = beacons[i];
+            float dx = x - position.X, dy = y - position.Y, d = dx * dx + dy * dy;
+            if (d < best) (best, goal.X, goal.Y) = (d, x, y);
+        }
+    }
+}
+```
+
 `static readonly` 字段里的数组也这样读：下标是常量，或者是这种循环的计数器（`Xs[i]`、`Xs[2 * i + 1]`），这时每一行用的是同一个元素。
 字段可以是方法所在类型或辅助方法所在类型的 private 字段。
 
@@ -197,6 +235,8 @@ public ref struct SeekWater
 **方法体**可以使用：
 
 - 局部变量、`=`、复合赋值、`++` / `--`；
+- 解构（`var (x, y) = points[i]`、`(a, b) = (b, a)`）：元组、记录结构体，或 `Deconstruct` 只交出自己字段的结构体。每一部分的类型要和接收它的变量相同，
+  需要转换时单独写一条语句；
 - `+ - * /`、整数的 `%`、`& | ^ ~`、移位、比较、`&&`、`||`、`!`；
 - `?:`、`if` / `else`、`return`；
 - `switch` 表达式和语句，以及对数值、枚举、`bool` 和由它们组成的结构体、元组的模式（属性、位置、关系、`var`）。表达式里没有任何分支匹配的行
@@ -252,12 +292,12 @@ public ref struct SeekWater
 
 ### 你自己的辅助方法 [#helpers]
 
-辅助方法放心写。生成器把它们内联进循环，代价和直接写在原处一样：静态方法和扩展方法、你的结构体（组件本身也算，写 `this` 的也行）的方法和属性、
+辅助方法放心写。生成器把它们内联进循环，代价和直接写在原处一样：静态方法和扩展方法、你的结构体（组件本身也算，写 `this` 的也行）的方法、属性和索引器、
 方法里的局部函数，支持 `ref`、`out` 实参和提前返回，最多嵌套 8 层。通过 `ref`、`out` 或 `this` 写数据的辅助方法要单独写成一条语句调用。
 
 下列情况调用会保留，方法逐行运行：辅助方法是虚方法、递归、超过 8 层、接口成员、委托或类的实例方法；或者方法体里有 `while` 循环、lambda、局部函数、
 `try` 或 `throw`、`goto`、`stackalloc`，或 `using`、`lock`、`fixed`、`unsafe`、`checked` 块。其中的 `for` 和 `foreach` 与写在方法里的一样展开。
-方法体引用了别的类型的 `private` 成员时调用也会保留（`static readonly` 字段除外）：把该成员改成 `internal`。EECS055 会指出是哪个调用、原因是什么。
+方法体可以读写你的结构体的 `private` 字段，也可以读 `private` 的 `static readonly` 字段。引用了循环拆不开的其他 `private` 成员（例如可变的静态字段）时，调用会保留：把那个成员改成 `internal`。EECS055 会指出是哪个调用、原因是什么。
 
 **另一个程序集**里的辅助方法或构造函数，在那个程序集用 EasyEcs 构建时也会内联：它的生成器记录了较小、不带循环、参数和返回值都是值类型的 public 辅助方法，以及只用参数给字段
 赋值的构造函数（例如位置记录结构体）。IDE 里的提示可能要等辅助方法所在的文件改动后才更新；构建总是读取全部文件。否则就按名字设置字段（`new Velocity { Value = v }`）。[lambda

@@ -201,6 +201,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D190](#d190-links-by-place) | A dropped link is found in the index by its place in the buffer |
 | [D191](#d191-one-table-of-reductions) | One table of reductions, into the caller's variable too |
 | [D192](#d192-static-arrays) | Vector loops read arrays of `static readonly` fields |
+| [D193](#d193-deconstruction) | A vector loop takes values apart, private tables behind an indexer too |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -5322,3 +5323,44 @@ loop. Tables in an `[InlineArray]` gain from it too: `KernelBenchmark`'s `SteerT
   no answer to an array that is too short. An `[InlineArray]` in a singleton has its length in its type.
 - **Knowing the length from a loop's bound alone.** `for (int i = 0; i < 16; i++)` needs no declared length: the test asks for
   at least 16. Only a loop to `Xs.Length` and a table need the declaration to say it.
+
+## D193. A vector loop takes values apart, private tables behind an indexer too [#d193-deconstruction]
+
+**Decision.** `var (x, y) = points[i]` is a statement a vector loop takes. The value is read once and taken apart as C# does it:
+a tuple by its elements, a record struct by its positional members, another struct by the fields its `Deconstruct` hands
+out. The parts may be new variables, variables, components' fields, structs, another deconstruction or a discard. Every part is read
+before any is written, so `(a, b) = (b, a)` swaps. A part of another type than its variable keeps the method row by row, and
+[EECS055](/en/docs/guide/help/analyzer#eecs055) asks for the conversion in a statement of its own.
+
+Three more things a table in a singleton needs came with it:
+
+- **An indexer is inlined** as a method is, its getter and its setter.
+- **A private field of a struct is reached.** The generated job reads and writes it through an `[UnsafeAccessor]`, which compiles
+  to the field's address. A mutable `static` field still has to be `internal`.
+- **An element at a loop's counter is broadcast where it is used**, in an `[InlineArray]` as in a `static readonly` array
+  ([D192](#d192-static-arrays)), and the steps of an unrolled loop share their variables. Sixteen steps over pairs would declare more than the 32 locals the
+  JIT inlines, and the job would be a call per run.
+
+**Why.** A route, a set of spawn points or a palette is a private array behind an indexer that returns a pair, and the loop over
+it starts with `var (x, y) = ...`. Each of the three kept such a method row by row, the first with "is not supported".
+
+**Numbers.** The nearest of a singleton's 16 points and a step towards it, in nanoseconds on one thread
+(`InlineArrayBenchmark`'s `Steer`, three rounds on a noisy 4-core VM, 0 B):
+
+| Entities | Row by row | Vector loop |
+| --- | --- | --- |
+| 1,000 | 18,340-19,479 | 3,614-3,690 |
+| 100,000 | 3,813k-3,963k | 355k-484k |
+
+The nearest of eight points in a value the caller passes, whose elements were broadcast before the loop, takes the same time as before
+(`Nearest`: 1,465-1,528 ns over 1,000 against 1,495-1,515).
+
+**Considered.**
+- **Broadcasting an `[InlineArray]`'s elements before the loop** as long as the locals allow it, and in place past that. Two
+  forms for one read, and the measured difference is within the noise.
+- **Converting parts inside the deconstruction** (`(float x, float y) = (1, 2)`). The conversion would have to be
+  written for every pair of types a second time, and a statement of its own already says it.
+- **`foreach (var (x, y) in points)`.** Not built: write `foreach (var p in points)` and take `p` apart in the first statement.
+
+`ParallelPassBenchmark`, `ChunkSizeBenchmark` and `ParallelRunnerBenchmark` steered with this body and measure threads over a slow
+method. Their route now has its length at run time, as a loaded route does, and a loop of a length known only then stays row by row.

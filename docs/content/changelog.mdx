@@ -195,6 +195,8 @@ major or minor version that needs code changes? The
   number of steps, or at an index of the row. Helpers with such a loop are inlined. See
   [vector loops](/en/docs/guide/performance/vector-loops#several-fields) and the
   [decision](/en/docs/decisions#d192-static-arrays).
+- A `[ForEach]` method that takes a value apart (`var (x, y) = points[i]`) is a vector loop, also where the points are private
+  and behind an indexer of a struct. See the [decision](/en/docs/decisions#d193-deconstruction).
 - Tables that grow or trim without a reservation do it faster, with fewer page faults.
 - The source generators and the analyzer do much less work per keystroke and per build.
 

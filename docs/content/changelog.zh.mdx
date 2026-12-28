@@ -166,6 +166,8 @@ icon: RotateCcwClock
   [决策](/zh/docs/decisions#d191-one-table-of-reductions)。
 - 读取 `static readonly` 字段里的数组的方法也是向量循环：用常量下标、在步数为常量的循环里，或用行里的下标。含有这种循环的辅助方法会被内联。见
   [向量循环](/zh/docs/guide/performance/vector-loops#several-fields)和[决策](/zh/docs/decisions#d192-static-arrays)。
+- 解构一个值（`var (x, y) = points[i]`）的 `[ForEach]` 方法是向量循环，这些点是 private 的、放在结构体的索引器后面时也是。见
+  [决策](/zh/docs/decisions#d193-deconstruction)。
 - 没有预留时，表的扩容和收缩更快，缺页更少。
 - 源生成器和分析器每次按键、每次构建做的工作少了很多。
 

@@ -1994,7 +1994,8 @@ Other common reasons:
 | it reads an array whose length its declaration does not say, or one that is not in a `static readonly` field | declare the field `static readonly` with its length: `= new float[16]` or `= [1, 2]`. [Arrays](/en/docs/guide/performance/vector-loops) of at most 16 elements are read in the loop |
 | it reads a static field only under a condition, and the type has a static constructor | give the field its value where it is declared, so the type needs no static constructor: the loop reads the field before the rows run |
 | it uses the Entity in ... | read its components as parameters. For what few rows need, move the use under their condition: a [cold branch](/en/docs/guide/performance/vector-loops#what-a-method-may-use) keeps the vector loop |
-| call it in a statement of its own, or make it internal | the helper writes through `ref`, `out` or `this` inside an expression, or names a `private` member |
+| call it in a statement of its own, or make it internal | the helper writes through `ref`, `out` or `this` inside an expression, or names a `private` member that is no field of a struct (a mutable static field, say) |
+| convert it in a statement of its own | a deconstruction whose part has another type than its variable: `var (x, y) = point; total = x;` |
 | the generator failed to ... | the method runs correctly; report it as an EasyEcs bug |
 
 Change what the message names, or set `[ForEach(SimdMode = SimdMode.Off)]` on a method that should stay scalar (a few
