@@ -924,7 +924,7 @@ public class ReduceOpTests
             + (vector ? "ref long n" : "ref int t") + $") {{ {body} }} }}";
         var reasons = GeneratorTests.Analyze([source]).Result.Where(d => d.Id is "EECS055" or "EECS056").Select(d => d.GetMessage()).ToArray();
         if (vector) Assert.That(reasons, Is.Empty);
-        else Assert.That(string.Concat(reasons), Does.Contain("it takes by ref a variable of a type its components, other values or static fields hold"));
+        else Assert.That(string.Concat(reasons), Does.Contain("it takes by ref a variable of a type its components, those it looks up, other values or static fields hold"));
     }
 
     internal static string Code(string source)
