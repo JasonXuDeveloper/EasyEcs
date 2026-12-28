@@ -74,6 +74,22 @@ public static class Physics
     }
 }
 
+/// <summary>Four heats kept private behind an indexer, read in a caller's loop.</summary>
+public struct Vents : ISingletonComponent
+{
+    public const int Count = 4;
+    private Heats _heats;
+
+    public float this[int i]
+    {
+        readonly get => _heats[i];
+        set => _heats[i] = value;
+    }
+}
+
+[System.Runtime.CompilerServices.InlineArray(Vents.Count)]
+public struct Heats { private float _first; }
+
 /// <summary>The state of a <see cref="Kiln"/>.</summary>
 public enum Phase { Cold, Warm, Hot }
 
