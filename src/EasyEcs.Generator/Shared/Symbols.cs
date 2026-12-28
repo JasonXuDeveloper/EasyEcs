@@ -525,8 +525,8 @@ internal static class Symbols
 
     /// <summary>
     /// The caller's variables a one-thread pass takes by <c>ref</c>, each with a parameter whose memory it may lie in: a
-    /// component's column (<c>ref world.Get&lt;Vigor&gt;(e).Value</c> for a <c>ref int</c>), a singleton, another variable
-    /// taken by reference. A batch job runs its rows on a copy of the variable, so it asks at run time, per run, and takes
+    /// component's column (<c>ref world.Get&lt;Vigor&gt;(e).Value</c> for a <c>ref int</c>), any column of a
+    /// <c>Lookup&lt;T&gt;</c>'s <c>T</c>, a singleton, another variable taken by reference. A batch job runs its rows on a copy of the variable, so it asks at run time, per run, and takes
     /// such a run row by row through the ref itself (SystemGenerator.EmitInPlace). By the types alone: the pairs are the
     /// parameters whose type holds one of the variable's. Memory no address of a run's covers is
     /// <see cref="Unlocated"/>'s.
@@ -543,7 +543,7 @@ internal static class Symbols
                 bool addressed = Classify(of, outside) switch
                 {
                     ParamKind.Component or ParamKind.ComponentSpan or ParamKind.Mutable or ParamKind.Optional or ParamKind.View => true,
-                    ParamKind.Singleton => true,
+                    ParamKind.Singleton or ParamKind.Lookup => true,
                     ParamKind.Context => (of.RefKind != RefKind.None || RunElement(of.Type) != null) && k != i,
                     _ => false,
                 };
@@ -557,8 +557,8 @@ internal static class Symbols
 
     /// <summary>
     /// A caller's variable a one-thread pass takes by <c>ref</c>, with the parameter through which a row may read it at an
-    /// address no run knows before its rows ran, or null: a component of any entity (<c>Lookup&lt;T&gt;</c>, the World), the
-    /// cells of a tile, the elements of a row's buffer or array. Such a method runs row by row through the ref itself,
+    /// address no run knows before its rows ran, or null: a component of any entity (the World), what the <c>T</c> of a
+    /// <c>Lookup&lt;T&gt;</c> leads to, the cells of a tile, the elements of a row's buffer or array. Such a method runs row by row through the ref itself,
     /// as nothing cheaper than its rows can tell. By the types alone, as <see cref="MayShareMemory"/>.
     /// </summary>
     public static (IParameterSymbol Value, IParameterSymbol Of)? Unlocated(IMethodSymbol method, bool outside)
@@ -573,7 +573,7 @@ internal static class Symbols
                 if (Classify(of, outside) switch
                     {
                         ParamKind.World => true,
-                        ParamKind.Lookup => Any(LookupElement(of.Type)!),
+                        ParamKind.Lookup => Reaches(LookupElement(of.Type)!, value.Type), // a T that holds it itself: Lookup<T>.Holds
                         ParamKind.Tile => Any(TileElements(of.Type)!.Value.Cell),
                         ParamKind.Entity or ParamKind.Entities or ParamKind.Emit or ParamKind.Scratch or ParamKind.Reduction => false,
                         ParamKind.View => Views.Fields((INamedTypeSymbol)of.Type).Any(f => Reaches(f.Component, value.Type)),
@@ -2210,14 +2210,14 @@ internal static class Symbols
     }
 
     /// <summary>Entity members that cannot change the world (no structural change, no access to the World).</summary>
-    private static readonly HashSet<string> ReadOnlyEntityMembers =
+    internal static readonly HashSet<string> ReadOnlyEntityMembers =
         ["Id", "Version", "IsAlive", "Has", "Get", "Read", "TryGet", "TryGetRef", "IsDisabled"];
 
     /// <summary>
     /// Entity members that read the handle and its entity's record only, no component: <c>Get</c> writes, <c>Has</c>
     /// reads a table another system may change in the same stage.
     /// </summary>
-    private static readonly HashSet<string> IdentityEntityMembers = ["Id", "Version", "IsAlive"];
+    internal static readonly HashSet<string> IdentityEntityMembers = ["Id", "Version", "IsAlive"];
 
     /// <summary>
     /// Whether every use of parameter <paramref name="name"/> in the method body is a read-only member access

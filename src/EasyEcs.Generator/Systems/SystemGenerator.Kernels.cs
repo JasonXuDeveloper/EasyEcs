@@ -24,7 +24,7 @@ public sealed partial class SystemGenerator
     /// </summary>
     private sealed record BodyModel(string Owner, int Order, bool InSystem, bool Stable, bool Parallel, bool Identifies, EquatableArray<string> Keys,
         EquatableArray<Chase> Chases, Kernel.Code? Simd, string Scalar, PairModel? Pair, bool OutOfLine, FusionSide? Fusion, ElementCode? Elements,
-        EquatableArray<StaticMemory.Read> Statics, string StaticAccessors, bool Unlocated)
+        EquatableArray<BodyMemory.Read> Statics, string StaticAccessors, bool Unlocated)
     {
         public static BodyModel? Create(IMethodSymbol method, MethodDeclarationSyntax syntax, SemanticModel model, System.Threading.CancellationToken ct)
         {
@@ -44,7 +44,7 @@ public sealed partial class SystemGenerator
             // Kernel.Vectorize decides alone (static, stable, its body; in parallel too): the analyzer reports its reasons.
             // One entity has no run of rows to vectorize; a pair method's loop is its pair job's (SystemGenerator.Pairs.cs).
             var simd = one || pair || record || budget ? null : ForEachModel.VectorLoop(method, syntax, model, parallel, ct, out scalar);
-            var statics = StaticMemory.Of(method, Symbols.WithBody(method, syntax, model).Item1, Symbols.WithBody(method, syntax, model).Item2, outside, ct);
+            var memory = BodyMemory.Of(method, Symbols.WithBody(method, syntax, model).Item1, Symbols.WithBody(method, syntax, model).Item2, outside, ct);
             return new BodyModel(OwnerModel.From(method.ContainingType).FullName, method.ContainingType.GetMembers().IndexOf(method), !outside,
                 stable, parallel, identifies, new EquatableArray<string>(keys),
                 // Reads of other entities at the row's ids, by EntityId (a keyed lookup finds through its index).
@@ -55,7 +55,7 @@ public sealed partial class SystemGenerator
                 outside || pair || record ? null : FusionSide.Of(method, stable, identifies, parallel), // a pair pass walks windows
                 // Loops over spans inside a method that runs row by row (Kernel.Loops.cs): the method copied with their vector forms.
                 simd == null && !pair && !record ? ElementsOf(method, syntax, model, ct) : null,
-                statics.Reads, statics.Accessors, statics.Unlocated != null);
+                memory.Reads, memory.Accessors, memory.Unlocated != null);
         }
     }
 

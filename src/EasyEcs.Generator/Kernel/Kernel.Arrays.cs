@@ -15,7 +15,7 @@ namespace EasyEcs.Generator;
 /// what a runner inlines (<see cref="FitUnrolled"/>); at an index of the row it is a table's lane (Kernel.Tables.cs).
 /// Nothing in the loop checks an index: the job tests each array once per run (<see cref="Code.Arrays"/>), and a run
 /// whose array is null or shorter than the loop reads goes to the method, row by row, which throws at the row it would.
-/// What a caller's variable by <c>ref</c> may share with a static array is tested per run too (StaticMemory.cs).
+/// What a caller's variable by <c>ref</c> may share with a static array is tested per run too (BodyMemory.cs).
 /// </summary>
 internal sealed partial class Kernel
 {

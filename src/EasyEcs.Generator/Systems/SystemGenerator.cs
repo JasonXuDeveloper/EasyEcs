@@ -643,9 +643,21 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         if (method.NeedsWorld) fields.Add($"World = {world}");
         for (int i = 0; i < method.Parameters.Length; i++)
             if (JobField(method, i, world) is { Initializer: { } initializer }) fields.Add(initializer);
+        foreach (var (value, of) in Searched(method))
+            fields.Add($"h{of}_{value} = global::EasyEcs.Lookup<{method.Parameters[of].Type}>.MayHold({world}, in {Escape(method.Parameters[value].Name)})");
         if (method.Simd is { StructuralChanges.Length: > 0 }) fields.Add($"d0 = global::EasyEcs.MarkedRows.Rent({world})");
         return fields.Count == 0 ? "()" : $" {{ {string.Join(", ", fields)} }}";
     }
+
+    /// <summary>Whether a run of the job tests where the caller's values by <c>ref</c> lie: in parallel each chunk has its own copies.</summary>
+    private static bool TestsRuns(ForEachModel method) => method.IsBatch && !method.Parallel && !method.Direct;
+
+    /// <summary>
+    /// The caller's values by <c>ref</c> that may lie in a row read through a <c>Lookup&lt;T&gt;</c>, with its parameter: the
+    /// job looks for each among the columns of <c>T</c> once per pass (<c>h2_3</c>, <c>Lookup&lt;T&gt;.MayHold</c>).
+    /// </summary>
+    private static IEnumerable<(int Value, int Of)> Searched(ForEachModel method) =>
+        TestsRuns(method) ? method.Shared.Where(s => method.Parameters[s.Of].Kind == Symbols.ParamKind.Lookup) : [];
 
     /// <summary>
     /// The job's field for parameter <paramref name="i"/>, if it has one: its declaration (lines) and what the job's
@@ -671,11 +683,11 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// the one before it wrote there, and the run is done. A method of the job's own (<paramref name="members"/>), out of
     /// line: what stays in Execute is one comparison per pair and run, and no value of the loops lives over the call (a
     /// column's ref that did was read back from the frame for every vector). A batch method (component spans) runs once,
-    /// over the run's spans.
+    /// over the run's spans. The twin of a method that chases other entities prefetches them here too.
     /// </summary>
     private static void EmitInPlace(StringBuilder sb, StringBuilder members, ForEachModel method, string[] components, string call, bool masked, IReadOnlyList<Scoped> scope)
     {
-        bool shares = !method.Parallel && !method.Direct && method.Shared.Length + method.Statics.Length > 0; // in parallel each chunk has its own copy
+        bool shares = TestsRuns(method) && method.Shared.Length + method.Statics.Length > 0;
         bool arrays = method.Simd is { Arrays.Length: > 0 };
         if (!shares && !arrays) return;
         const string holds = "global::EasyEcs.LaneKernel.Holds(";
@@ -694,6 +706,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 int first = kinds.Count(Queried) + kinds.Take(of).Where(p => p.Kind == Symbols.ParamKind.View).Sum(p => p.Fields.Length);
                 tests.AddRange(Enumerable.Range(first + 1, kinds[of].Fields.Length).Select(k => $"{holds}{Column(k)}, in x{value})"));
             }
+            else if (kinds[of].Kind == Symbols.ParamKind.Lookup)
+                tests.Add($"global::EasyEcs.Lookup<{kinds[of].Type}>.Holds(World, in x{value}, {(spans ? "entities.Length" : "rows")}, ref h{of}_{value})");
             else if (kinds[of].Kind == Symbols.ParamKind.Optional) tests.Add($"{holds}in m{of}.Lanes, rows, in x{value})");
             else if (kinds[of].Kind == Symbols.ParamKind.Context && kinds[of].RefKind.Length == 0) // a span or an array
                 tests.Add($"{holds}{(kinds[of].Type.EndsWith("[]", System.StringComparison.Ordinal) ? $"global::System.MemoryExtensions.AsSpan(x{of})" : $"x{of}")}, in x{value})");
@@ -718,7 +732,12 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         sb.Append($"{indent}    return;\n{indent}}}\n");
         members.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
         members.Append($"        private void __InPlace({string.Join(", ", passed.Select(s => s.Parameter))})\n        {{\n");
-        members.Append(spans ? $"{indent}{row}\n        }}\n"
+        if (method.IsChaseTwin)
+        {
+            EmitChases(members, method, indent, row);
+            members.Append("        }\n");
+        }
+        else members.Append(spans ? $"{indent}{row}\n        }}\n"
             : $"{indent}for (nint i = 0; i < rows; i++)\n{indent}    {(masked ? "if (((pass >> (int)i) & 1) != 0) " : "")}{row}\n        }}\n");
     }
 
@@ -1137,6 +1156,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         for (int i = 0; i < method.Parameters.Length; i++)
             if (JobField(method, i, "") is { } field)
                 foreach (var line in field.Declaration.Split('\n')) sb.Append("        ").Append(line).Append('\n');
+        foreach (var (value, of) in Searched(method)) sb.Append($"        public nint h{of}_{value};\n");
         if (method.Simd is { StructuralChanges.Length: > 0 } marking)
         {
             var changes = marking.StructuralChanges.Select(ChangeOf).ToArray();
@@ -1907,16 +1927,16 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         public FusionSide? Fusion { get; init; }
 
         /// <summary>
-        /// The caller's values by ref may lie in memory no run can test for (<see cref="Symbols.Unlocated"/>, or what a row
-        /// reads through its Entity): the job runs the method through the refs themselves, not through a run's copies.
+        /// The caller's values by ref may lie in memory no run can test for (<see cref="Symbols.Unlocated"/>,
+        /// <see cref="BodyMemory.Unlocated"/>): the job runs the method through the refs themselves, not through a run's copies.
         /// </summary>
         public bool Direct { get; init; }
 
         /// <summary>A caller's value by ref and a parameter whose memory it may lie in (<see cref="Symbols.MayShareMemory"/>).</summary>
         public EquatableArray<(int Value, int Of)> Shared { get; init; } = new([]);
 
-        /// <summary>A caller's value by ref and the static memory its rows read that it may lie in, with the accessors that reach it (<see cref="StaticMemory"/>).</summary>
-        public EquatableArray<StaticMemory.Read> Statics { get; init; } = new([]);
+        /// <summary>A caller's value by ref and the static memory its rows read that it may lie in, with the accessors that reach it (<see cref="BodyMemory"/>).</summary>
+        public EquatableArray<BodyMemory.Read> Statics { get; init; } = new([]);
 
         public string StaticAccessors { get; init; } = "";
 
@@ -2056,7 +2076,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 Stable = body.Stable, Parallel = body.Parallel, Identifies = body.Identifies, Parameters = new EquatableArray<ParamModel>(parameters),
                 Simd = body.Simd, Scalar = body.Scalar, Pair = body.Pair, Chases = Usable(body.Chases, parameters), OutOfLine = body.OutOfLine,
                 Fusion = body.Fusion, Elements = body.Elements, Statics = body.Statics, StaticAccessors = body.StaticAccessors,
-                Direct = Direct || body.Unlocated || body.Simd == null && !body.Identifies && Parameters.Any(p => p.Kind == Symbols.ParamKind.Entity),
+                Direct = Direct || body.Unlocated,
             };
         }
 
