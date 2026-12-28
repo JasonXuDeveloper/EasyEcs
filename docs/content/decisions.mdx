@@ -5000,6 +5000,23 @@ writes the array: a table tells it when a column moves or gets presence bits, an
   is one more line to miss for every entity.
 - **Huge pages for small tables and records.** No gain: out of cache the time goes to reading lines past the L2 cache, not
   to address translation.
+- **An index by entity id for one component**, which a world would ask for: 8 bytes per entity, the version and the row's
+  place side by side, so one line answers both the check and the address. It is faster than the record at 100,000 and
+  262,144 entities, but nowhere level with DefaultEcs. The index and its rows were laid out by hand, without the cost of
+  keeping the index at row moves, so a real one can only be slower (10,000 hits in random order, 8-byte component,
+  medians of three rounds, 2.10 GHz VM with a 2 MiB L2):
+
+  | Entities | Today | Index, through a handle | Index held by the loop, 8-byte ids | The same in 4 bytes | DefaultEcs |
+  | --- | --- | --- | --- | --- | --- |
+  | 100,000 | 63.1 µs | 41.8 µs | 29.4 µs | 24.5 µs | 21.0 µs |
+  | 262,144 | 77.4 µs | 63.8 µs | 48.8 µs | 45.2 µs | 35.7 µs |
+  | 16,000,000 | 326 µs | 330 µs | 279 µs | 272 µs | 239 µs |
+
+  The 4-byte form keeps 8 bits of the version and 24 of the row, and an id reused more than about 250 times would need the
+  record again. Without the version check, a 4-byte map is level with DefaultEcs (19.6 and 34.8 µs at the first two
+  sizes). So what remains is the check, the larger entry and a handle that names its world, not the path to the column.
+- **Fewer instructions on the path as it is.** An access is 27 instructions and 11 loads per hit in the machine code,
+  against 14 and 6. Dropping the sign extension of the row or the shift of the table id was level in three rounds.
 
 ## D188. A list of handles is prefetched by the loop over it [#d188-prefetch-loop]
 
