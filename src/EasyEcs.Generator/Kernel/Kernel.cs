@@ -2911,7 +2911,8 @@ internal sealed partial class Kernel
                 return Local(local, name, op);
             case IBinaryOperation { OperatorMethod: null, IsChecked: false } b:
                 return Binary(b.OperatorKind, b.LeftOperand, b.RightOperand, b.Type);
-            case IBinaryOperation { OperatorMethod: { } method, OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } b when KnownVector(method.ContainingType):
+            case IBinaryOperation { OperatorMethod: { } method, OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } b
+                when KnownVector(method.ContainingType) || method.IsImplicitlyDeclared && FieldwiseEquality(method.ContainingType):
                 return VectorEquality(b);
             case IIncrementOrDecrementOperation { IsChecked: false, OperatorMethod: null } a when IsLane(a.Type) && _half < 0:
                 return Step(a);
@@ -3635,6 +3636,11 @@ internal sealed partial class Kernel
     {
         if (op is IInvocationOperation { TargetMethod: var placeholder } && Recorded.AccessOf(placeholder) is { } hidden)
             return new Unsupported($"field {hidden.Name} of {hidden.Type}, which the generated code cannot name, is used in a way the vector loop cannot follow (not a lane of a component, nor a value of the run)");
+        // !lookup.TryFind(key, out var id) || ...: the condition is refused whole, the probe in it is the reason.
+        while (op is IConversionOperation { Conversion.IsIdentity: true, Operand: var same }) op = same;
+        if (op is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr }
+            && op.Descendants().OfType<IInvocationOperation>().FirstOrDefault(c => Chases.IsKeyLookup(c.TargetMethod)) is { } probe)
+            op = probe;
         // e.Read<T>(), e.Has<T>(): a use of the Entity, whatever the path that reached it (a condition, a field of the result).
         if (UsesEntity(op))
             return EntityUse(op);
