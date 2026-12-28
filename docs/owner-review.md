@@ -536,3 +536,18 @@ the systems between two runs of a pass replace what it left in the L1, so the ca
 probe (best of 100 samples, two launches), not BenchmarkDotNet.
 
 What would change the verdict: a real frame whose passes stay in the L1 over many small tables.
+
+## An index by entity id for one component's random access: not built (random-access, 2026-12-28)
+
+**Proposed by** backlog 5e: a world that asks for it keeps, for one component, the version and the row's place per entity id
+(8 bytes an entity), so that access through a handle reads one line of it and then the row.
+
+**Why not.** The bar was to be level with DefaultEcs, and a hand-laid copy of the layout, which pays nothing for row moves,
+creates and destroys, is not: 41.8 us against 21.0 at 100,000 entities, 63.8 against 35.7 at 262,144, 330 against 239 at
+16,000,000 (numbers and variants in D187). It would still make access through a handle 1.5 times faster at 100,000 and 1.2
+at 262,144, and nothing at 16,000,000. A loop that holds the index and walks 8-byte ids gets to 1.17-1.40 times
+DefaultEcs' time, and needs a new public accessor. The cost to a row move, a create and a destroy was not measured: the
+access alone decided.
+
+What would change the verdict: the owner wanting the 1.5 times for 8 bytes an entity and a write per moved row, though it
+stays behind DefaultEcs; then the cost to structural changes is measured first.
