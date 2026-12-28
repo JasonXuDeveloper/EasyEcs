@@ -225,15 +225,19 @@ internal sealed partial class Kernel
     // ---------------- the value in lanes ----------------
 
     /// <summary>
-    /// Whether a uniform value reads a static array at an unrolled loop's counter: it is then another value per step,
+    /// Whether a uniform value reads an array (a static one, an inline one) at an unrolled loop's counter: it is then another value per step,
     /// written where it is used instead of in a local of the setup.
     /// </summary>
     private bool ReadsSteps(IOperation op) => _constants.Count + _elements.Count > 0 && op.DescendantsAndSelf().Any(o => o switch
     {
-        IArrayElementReferenceOperation { Indices: [var index] } => index.DescendantsAndSelf().Any(i => i is ILocalReferenceOperation { Local: var counter } && _constants.ContainsKey(counter)),
-        ILocalReferenceOperation { Local: var local } => _elements.TryGetValue(local, out var bound) && bound.Array.Type is IArrayTypeSymbol,
+        IArrayElementReferenceOperation { Indices: [var index] } => AtCounter(index),
+        IInlineArrayAccessOperation { Argument: var index } => AtCounter(index),
+        ILocalReferenceOperation { Local: var local } => _elements.ContainsKey(local),
         _ => false,
     });
+
+    private bool AtCounter(IOperation index) =>
+        index.DescendantsAndSelf().Any(i => i is ILocalReferenceOperation { Local: var counter } && _constants.ContainsKey(counter));
 
     /// <summary><see cref="Scalar"/> of a uniform value, and how its lanes are written: broadcast once per run, or where it is used.</summary>
     private (string Scalar, System.Func<string, ITypeSymbol, string> Lanes) Uniform(IOperation op)

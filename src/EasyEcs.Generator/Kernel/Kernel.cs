@@ -2110,26 +2110,9 @@ internal sealed partial class Kernel
                 target = a.Target;
                 value = $"({Expr(a.Target)} {(a.Kind == OperationKind.Increment ? "+" : "-")} {VecOf(a.Type)}.One)";
                 break;
-            // (nearest, next) = (d, i): the value a tuple, or the tuple converted to the target's element names (an implicit
-            // conversion of the same element types, checked below)
-            case IDeconstructionAssignmentOperation { Target: ITupleOperation targets, Value: IConversionOperation { IsImplicit: true, Operand: ITupleOperation } or ITupleOperation } d
-                when !_narrow && (d.Value as ITupleOperation ?? (ITupleOperation)((IConversionOperation)d.Value).Operand) is var values && targets.Elements.Length == values.Elements.Length
-                && targets.Elements.Select((t, k) => (t, k)).All(e => (IsLane(e.t.Type) || IsBool(e.t.Type)) && SymbolEqualityComparer.Default.Equals(e.t.Type, values.Elements[e.k].Type)):
-            {
-                // (nearest, next) = (d, i): a value that reads a target written before its own write (a swap reads the old
-                // ones) first, in a local of its own, then the writes; the others written as they are
-                var names = targets.Elements.Select(Target).ToArray();
-                var held = values.Elements.Select((v, k) =>
-                {
-                    string text = Expr(v);
-                    if (!ReadsAny(text, names.Take(k))) return text;
-                    string name = Temp("t");
-                    _body.Append($"var {name} = {text};\n");
-                    return name;
-                }).ToArray();
-                for (int k = 0; k < held.Length; k++) Write(names[k], held[k], targets.Elements[k].Type!, mask);
+            case IDeconstructionAssignmentOperation d: // (nearest, next) = (d, i), var (x, y) = points[i]: Kernel.Deconstruction.cs
+                Deconstruct(d, mask);
                 return;
-            }
             default:
                 throw Not(op);
         }
@@ -2744,31 +2727,31 @@ internal sealed partial class Kernel
     private static (IOperation? Root, ISymbol[] Members) Chain(IOperation op)
     {
         var members = new List<ISymbol>();
-        while (true)
+        while (MemberRead(op) is var (instance, member))
         {
-            switch (op)
-            {
-                case IFieldReferenceOperation { Field.IsStatic: false, Instance: { } instance } f:
-                    members.Add(f.Field);
-                    op = instance;
-                    continue;
-                case IPropertyReferenceOperation { Property.IsStatic: false, Arguments.Length: 0, Instance: { } instance } p:
-                    members.Add(p.Property);
-                    op = instance;
-                    continue;
-                case IInvocationOperation { Arguments.Length: 1 } call when Recorded.FieldOf(call) is { } hidden:
-                    members.Add(hidden); // a field another assembly hides, read through its recorded body's placeholder
-                    op = call.Arguments[0].Value;
-                    continue;
-            }
-            members.Reverse();
-            return (op, members.ToArray());
+            members.Add(member);
+            op = instance;
         }
+        members.Reverse();
+        return (op, members.ToArray());
     }
+
+    /// <summary>
+    /// A read of one member of a value: a field, a property without arguments, or a field the generated code cannot name
+    /// (another assembly's, a type's own) through its placeholder (Recorded.cs); null for anything else.
+    /// </summary>
+    private static (IOperation Instance, ISymbol Member)? MemberRead(IOperation op) => op switch
+    {
+        IFieldReferenceOperation { Field.IsStatic: false, Instance: { } instance } f => (instance, f.Field),
+        IPropertyReferenceOperation { Property.IsStatic: false, Arguments.Length: 0, Instance: { } instance } p => (instance, p.Property),
+        IInvocationOperation { Arguments.Length: 1 } call when Recorded.FieldOf(call) is { } hidden => (call.Arguments[0].Value, hidden),
+        _ => null,
+    };
 
     /// <summary>Whether a member read is <paramref name="field"/>: the field, or the auto-property backed by it.</summary>
     private static bool Is(ISymbol member, IFieldSymbol field) =>
         SymbolEqualityComparer.Default.Equals(member, field)
+        || member is IFieldSymbol { CorrespondingTupleField: { } a } && field.CorrespondingTupleField is { } b && a.Name == b.Name // X of a tuple, its Item1
         || member is IPropertySymbol property && SymbolEqualityComparer.Default.Equals(property, Symbols.Associated(field)) && !Symbols.Computes(property);
 
     /// <summary>
@@ -2917,9 +2900,9 @@ internal sealed partial class Kernel
                 return has;
             case IFieldReferenceOperation or IPropertyReferenceOperation when LookupLane(op) is { } gathered: // x.Value.F, lookup.Read(id).F
                 return gathered;
-            case IFieldReferenceOperation or IPropertyReferenceOperation when IsLane(op.Type) && ((IMemberReferenceOperation)op).Instance is { } instance
+            case IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation when IsLane(op.Type) && MemberRead(op) is ({ } instance, _)
                 && StructPaths(instance.Type) != null && Accumulator(op) == null:
-                return Member((IMemberReferenceOperation)op) is { Length: 1 } one && one[0] is { } lane ? lane : throw new Unsupported("a statement mixes fields"); // p.X of a struct value
+                return Member(op) is { Length: 1 } one && one[0] is { } lane ? lane : throw new Unsupported("a statement mixes fields"); // p.X of a struct value
             case IFieldReferenceOperation or IPropertyReferenceOperation when Accumulator(op) != null:
                 throw new Unsupported($"it reads '{Text(op)}', a partial result the lanes of a vector loop hold in parts");
             case IInlineArrayAccessOperation or ILocalReferenceOperation when LaneOf(op) is { } element: // s.Gain[3], a foreach's element (Kernel.Unrolled.cs)
@@ -3651,7 +3634,7 @@ internal sealed partial class Kernel
     private Unsupported Not(IOperation op)
     {
         if (op is IInvocationOperation { TargetMethod: var placeholder } && Recorded.AccessOf(placeholder) is { } hidden)
-            return new Unsupported($"field {hidden.Name} of {hidden.Type}, which its assembly hides, is used in a way the vector loop cannot follow (not a lane of a component, nor a value of the run)");
+            return new Unsupported($"field {hidden.Name} of {hidden.Type}, which the generated code cannot name, is used in a way the vector loop cannot follow (not a lane of a component, nor a value of the run)");
         // e.Read<T>(), e.Has<T>(): a use of the Entity, whatever the path that reached it (a condition, a field of the result).
         if (UsesEntity(op))
             return EntityUse(op);

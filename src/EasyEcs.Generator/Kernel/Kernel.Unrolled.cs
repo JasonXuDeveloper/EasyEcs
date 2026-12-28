@@ -66,7 +66,8 @@ internal sealed partial class Kernel
             {
                 unrolled.Unbind(this);
             }
-            var declared = Declares.Matches(_body.From(start.All)).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+            var carried = Carried(unrolled.Body);
+            var declared = Declares.Matches(_body.From(start.All)).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Where(n => !carried.Contains(n)).ToArray();
             if (first == null) first = declared;
             else Reuse(start, declared, first);
         }
@@ -77,8 +78,33 @@ internal sealed partial class Kernel
     private static readonly System.Text.RegularExpressions.Regex Declares = new(@"(?m)^var (__[a-z]+\d+) = ");
 
     /// <summary>
+    /// The names a step leaves in use: an int of a narrow kernel declared before <paramref name="body"/> is the last value
+    /// written to it (<see cref="Wide"/>), a local of the step that wrote it, which the steps after it read.
+    /// </summary>
+    private HashSet<string> Carried(IOperation body)
+    {
+        var names = new HashSet<string>();
+        void Add(string? text)
+        {
+            if (text != null) foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"\b__[a-z]+\d+\b")) names.Add(m.Value);
+        }
+        void Value(Wide value)
+        {
+            Add(value.Low);
+            Add(value.Saturated);
+            if (value.Pending is not { } sum) return;
+            Value(sum.X);
+            Value(sum.Y);
+            foreach (var (_, bound) in sum.Chain) Value(bound);
+        }
+        foreach (var e in _wides)
+            if (!e.Key.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == body.Syntax.SyntaxTree && body.Syntax.Span.Contains(r.Span))) Value(e.Value);
+        return names;
+    }
+
+    /// <summary>
     /// A later step's locals named as the first step's and assigned instead of declared: what a step declares is dead
-    /// after it (the loop's body is its scope), and the steps translate one body, so the names come in the same order
+    /// after it (the loop's body is its scope; <see cref="Carried"/> has the others), and the steps translate one body, so the names come in the same order
     /// and of the same types. Every local counts toward the 32 a runner inlines (<see cref="SystemGenerator.InlinedLocals"/>):
     /// declared once, a step's locals cost what one step's do. Steps that declare otherwise (a branch one step finds
     /// cold) keep their own names.
@@ -154,6 +180,8 @@ internal sealed partial class Kernel
                 if (array.Type is IArrayTypeSymbol) ArrayOf(array, length, exact: true);
                 return new Unrolled(variable, Enumerable.Range(0, length).ToArray(), array, each.Body);
             }
+            case IForEachLoopOperation { LoopControlVariable: IDeclarationExpressionOperation or ITupleOperation }:
+                throw new Unsupported($"loop '{text}' takes its element apart in its header: name the element, and take it apart in the loop's body", true);
             default:
                 throw Inherent("is not a for or foreach loop");
         }
@@ -183,7 +211,7 @@ internal sealed partial class Kernel
     /// <summary>Whether <paramref name="body"/> writes <paramref name="local"/> (an assignment, ++ / --, a ref or out argument).</summary>
     private static bool Writes(IOperation body, ILocalSymbol local) => body.DescendantsAndSelf().Any(op => op switch
     {
-        IDeconstructionAssignmentOperation { Target: ITupleOperation tuple } => tuple.Elements.Any(e => IsLocal(e, local)),
+        IDeconstructionAssignmentOperation d => d.Target.DescendantsAndSelf().Any(e => IsLocal(e, local)),
         IAssignmentOperation a => IsLocal(a.Target, local),
         IIncrementOrDecrementOperation i => IsLocal(i.Target, local),
         IArgumentOperation { Parameter.RefKind: not RefKind.None and not RefKind.In } arg => IsLocal(arg.Value, local),
@@ -238,17 +266,9 @@ internal sealed partial class Kernel
         {
             switch (op)
             {
-                case IFieldReferenceOperation { Field.IsStatic: false, Instance: { } instance } f:
-                    members.Add(f.Field);
+                case var _ when MemberRead(op) is var (instance, member):
+                    members.Add(member);
                     op = instance;
-                    continue;
-                case IPropertyReferenceOperation { Property.IsStatic: false, Arguments.Length: 0, Instance: { } instance } p:
-                    members.Add(p.Property);
-                    op = instance;
-                    continue;
-                case IInvocationOperation { Arguments.Length: 1 } call when Recorded.FieldOf(call) is { } hidden:
-                    members.Add(hidden);
-                    op = call.Arguments[0].Value;
                     continue;
                 case IInlineArrayAccessOperation { Instance: var array, Argument: var index } access when element < 0 && array.Type != null:
                     element = ElementIndex(index, array.Type, access);
@@ -279,11 +299,6 @@ internal sealed partial class Kernel
     private string ScalarElement(IOperation array, int element) => $"{Scalar(array)}[{element}]";
 
     /// <summary>
-    /// After a loop was unrolled: the loop's text within what a runner inlines (<see cref="SystemGenerator.InlinedLocals"/>,
-    /// the job's own names aside), or the reason; each step's locals are declared again, so a long body times its steps
-    /// would push the job out of the runner, a call per run (D135).
-    /// </summary>
-    /// <summary>
     /// Whether the masked words' loop of an unrolled body, <paramref name="text"/>, declares no more locals than the JIT
     /// inlines: its broadcasts of constants are locals before the loop (unlike the loop over whole vectors, which takes
     /// them in place) and it holds the word's passing lanes. Past the budget its masked words run the method (the job's
@@ -300,6 +315,10 @@ internal sealed partial class Kernel
         return !_unrolled || SystemGenerator.Locals(text) <= limit;
     }
 
+    /// <summary>
+    /// After a loop was unrolled: the loop's text within what a runner inlines (<see cref="SystemGenerator.InlinedLocals"/>,
+    /// the job's own names aside), or the reason: past it the job is a call per run (D135).
+    /// </summary>
     private void FitUnrolled(string text, int columns)
     {
         if (!_unrolled) return;

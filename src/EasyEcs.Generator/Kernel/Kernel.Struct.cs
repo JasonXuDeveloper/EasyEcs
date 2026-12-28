@@ -33,10 +33,32 @@ internal sealed partial class Kernel
 
     /// <summary>
     /// A struct of lanes of this kernel's size: its lane paths, or null. A struct holding an inline array is not one: its elements are read one at a time (Kernel.Unrolled.cs), and
-    /// whole values of it are not followed lane by lane.
+    /// whole values of it are not followed lane by lane. A tuple is one as a value: its elements, wherever memory has them.
     /// </summary>
     private IFieldSymbol[][]? StructPaths(ITypeSymbol? type) =>
-        TryPaths(type) is { } paths && paths.All(p => IsLane(p[p.Length - 1].Type)) && !IsInlineArray(type) && !paths.Any(p => p.Any(f => IsInlineArray(f.Type))) ? paths : null;
+        type is INamedTypeSymbol { IsTupleType: true, TupleElements: var elements } ? TuplePaths(elements) : TryPaths(type) is { } paths && paths.All(p => IsLane(p[p.Length - 1].Type)) && !IsInlineArray(type) && !paths.Any(p => p.Any(f => IsInlineArray(f.Type))) ? paths : null;
+
+    private IFieldSymbol[][]? TuplePaths(System.Collections.Immutable.ImmutableArray<IFieldSymbol> elements)
+    {
+        var paths = new List<IFieldSymbol[]>();
+        foreach (var element in elements)
+        {
+            if (IsLane(element.Type)) paths.Add([element]);
+            else if (StructPaths(element.Type) is { } inner) paths.AddRange(inner.Select(p => (IFieldSymbol[])[element, .. p]));
+            else return null;
+        }
+        return paths.ToArray();
+    }
+
+    /// <summary>
+    /// The tuple literal a value is, also where it is converted to a tuple of other names or types (<c>(1f, 2f)</c> as a
+    /// <c>(float X, float Y)</c>): whoever takes its elements checks the type of each. Null for any other value.
+    /// </summary>
+    private static ITupleOperation? TupleLiteral(IOperation op)
+    {
+        while (op is IConversionOperation { OperatorMethod: null, IsChecked: false } c) op = c.Operand;
+        return op as ITupleOperation;
+    }
 
     /// <summary>Lane f of component k: in a flat loop the field it translates is lane 0, the others are left out.</summary>
     private string? ComponentLane(int index, int f) =>
@@ -63,6 +85,17 @@ internal sealed partial class Kernel
                 return StructOf(c.Operand);
             case IConversionOperation { Operand: IDefaultValueOperation } c when SymbolEqualityComparer.Default.Equals(c.Type, c.Operand.Type) || c.Operand.Type == null:
                 return Zeros(paths); // 'c ? new T(...) : default': the default literal, typed by the other arm
+            case IConversionOperation or ITupleOperation when TupleLiteral(op) is { } tuple:
+            {
+                var lanes = new List<string?>();
+                foreach (var element in tuple.Elements)
+                {
+                    var types = StructPaths(element.Type)?.Select(p => p[p.Length - 1].Type).ToArray() ?? [element.Type!];
+                    if (!types.SequenceEqual(paths.Skip(lanes.Count).Take(types.Length).Select(p => p[p.Length - 1].Type), SymbolEqualityComparer.Default)) throw Not(op);
+                    lanes.AddRange(ValueOf(element));
+                }
+                return lanes.Count == paths.Length ? lanes.ToArray() : throw Not(op);
+            }
             case IPropertyReferenceOperation or IInvocationOperation when LookupValue(op) is { } gathered: // x.Value, lookup.Read(id): Kernel.Lookups.cs
                 return gathered;
             case IParameterReferenceOperation { Parameter: var p } when _components.TryGetValue(p, out var c):
@@ -77,14 +110,17 @@ internal sealed partial class Kernel
                 return Enumerable.Range(0, paths.Length).Select(f => _flat < 0 ? $"__q{o.Index}_{f}" : null).ToArray();
             case IInlineArrayAccessOperation or IArrayElementReferenceOperation when TableRead(op) is { } picked: // a table at a lane index: Kernel.Tables.cs
                 return picked;
-            case IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation or IArrayElementReferenceOperation or ILocalReferenceOperation when IsUniform(op):
+            case IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation or IArrayElementReferenceOperation or IInlineArrayAccessOperation or ILocalReferenceOperation
+                or IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } when IsUniform(op): // (a placeholder of a field: MemberRead)
             {
                 // a singleton's or a value's struct: each lane broadcast once per run
                 var (scalar, lanes) = Uniform(op); // Kernel.Arrays.cs
                 return Each(paths.Length, f => lanes($"{scalar}.{Names(paths[f])}", paths[f][paths[f].Length - 1].Type));
             }
-            case IFieldReferenceOperation or IPropertyReferenceOperation:
-                return Member((IMemberReferenceOperation)op);
+            case IInlineArrayAccessOperation or ILocalReferenceOperation when ElementLanes(op, paths.Length) is { } lanes: // s.Points[1], a foreach's element
+                return lanes;
+            case IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation when MemberRead(op) != null:
+                return Member(op);
             case IDefaultValueOperation:
                 return Zeros(paths);
             case IObjectCreationOperation creation:
@@ -131,15 +167,23 @@ internal sealed partial class Kernel
         }
     }
 
+    /// <summary>The <paramref name="count"/> lanes of a component's inline array element, a struct, or null: not one (Kernel.Unrolled.cs).</summary>
+    private string?[]? ElementLanes(IOperation op, int count)
+    {
+        if (LaneChain(op) is not (IParameterReferenceOperation { Parameter: var p }, var members, >= 0 and var element) || !_components.TryGetValue(p, out var c)) return null;
+        var paths = _paths[p];
+        return Enumerable.Range(0, paths.Length).Where(f => paths[f].Length > members.Length && Enumerable.Range(0, members.Length).All(k => Is(members[k], paths[f][k])))
+            .Skip(element * count).Take(count).Select(f => ComponentLane(c.Index, f)).ToArray();
+    }
+
     private string?[] Zeros(IFieldSymbol[][] paths) => Each(paths.Length, f => $"{Vec(Elem(paths[f][paths[f].Length - 1].Type))}.Zero");
 
     /// <summary>A member of a struct value: the lanes under it (one for a lane field).</summary>
-    private string?[] Member(IMemberReferenceOperation m)
+    private string?[] Member(IOperation op)
     {
-        var instance = m.Instance ?? throw Not(m);
-        var paths = StructPaths(instance.Type) ?? throw Not(m);
+        var (instance, member) = MemberRead(op) ?? throw Not(op);
+        var paths = StructPaths(instance.Type) ?? throw Not(op);
         var lanes = StructOf(instance);
-        var member = m.Member;
         return Enumerable.Range(0, paths.Length).Where(f => Is(member, paths[f][0])).Select(f => lanes[f]).ToArray();
     }
 
@@ -345,9 +389,16 @@ internal sealed partial class Kernel
 
     /// <summary>
     /// A struct written (a component, a member of one, a struct local or a member of one) in the lanes of
-    /// <paramref name="mask"/>: every value first, then the writes, so lanes that read each other (a swap) read the old ones.
+    /// <paramref name="mask"/>.
     /// </summary>
     private void WriteStruct(IOperation target, string?[] value, string? mask)
+    {
+        var (names, types) = StructTarget(target, value.Length);
+        WriteLanes(names, value, types, mask);
+    }
+
+    /// <summary>The lanes a write of <paramref name="target"/>, a struct of <paramref name="count"/> lanes, goes to, and their types.</summary>
+    private (string?[] Names, ITypeSymbol[] Types) StructTarget(IOperation target, int count)
     {
         var (root, members) = Chain(target);
         string?[] destinations;
@@ -369,26 +420,30 @@ internal sealed partial class Kernel
         }
         var under = Enumerable.Range(0, paths.Length)
             .Where(f => paths[f].Length > members.Length && Enumerable.Range(0, members.Length).All(k => Is(members[k], paths[f][k]))).ToArray();
-        if (under.Length != value.Length) throw Not(target);
-        var held = new string?[value.Length];
-        var written = new HashSet<string>(under.Select(f => destinations[f]).OfType<string>());
-        for (int k = 0; k < value.Length; k++)
+        if (under.Length != count) throw Not(target);
+        return (under.Select(f => destinations[f]).ToArray(), under.Select(f => paths[f][paths[f].Length - 1].Type).ToArray());
+    }
+
+    /// <summary>
+    /// One statement's writes: <paramref name="values"/> to the lanes <paramref name="names"/> (null: a lane another flat
+    /// loop's kernel writes) in the lanes of <paramref name="mask"/>, every value read before any is written. Only a value
+    /// that reads a lane written before its own write takes a local (a swap): one more of the 32 a runner inlines
+    /// (SystemGenerator.InlinedLocals).
+    /// </summary>
+    private void WriteLanes(IReadOnlyList<string?> names, IReadOnlyList<string?> values, IReadOnlyList<ITypeSymbol> types, string? mask)
+    {
+        var held = values.ToArray();
+        for (int k = 0; k < held.Length; k++)
         {
-            if (value[k] is not { } v) continue;
-            // A lane no write of this statement changes is read where it is (v.Y in v = new(-v.X, v.Y)), and a value
-            // that reads no lane written before its own write is written as it is (v = new(v.X + 1, v.Y)): a local
-            // would be one more of the 32 a runner inlines (SystemGenerator.InlinedLocals).
-            if (IsName(v) && (v == destinations[under[k]] || !written.Contains(v))) { held[k] = v; continue; }
-            if (!ReadsAny(v, Enumerable.Range(0, k).Select(j => value[j] == null ? null : destinations[under[j]]))) { held[k] = v; continue; }
+            if (values[k] is not { } value || !ReadsAny(value, names.Take(k).Where((_, j) => values[j] != null))) continue;
             held[k] = Temp("t");
-            _body.Append($"var {held[k]} = {v};\n"); // read before any lane is written
+            _body.Append($"var {held[k]} = {value};\n");
         }
-        for (int k = 0; k < under.Length; k++)
+        for (int k = 0; k < held.Length; k++)
         {
-            if (destinations[under[k]] is not { } name) continue;
+            if (names[k] is not { } name) continue;
             string lane = held[k] ?? throw new Unsupported("a statement mixes fields");
-            if (lane == name) continue; // the lane keeps its value
-            Write(name, lane, paths[under[k]][paths[under[k]].Length - 1].Type, mask);
+            if (lane != name) Write(name, lane, types[k], mask); // (else the lane keeps its value)
         }
     }
 

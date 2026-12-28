@@ -113,20 +113,25 @@ internal sealed class Recorded
         return parts.Length == 4 ? new Access(parts[0], parts[1], parts[2], parts[3]) : null;
     }
 
-    /// <summary>The access to a static field of this compilation the generated job cannot name, or null when no accessor reaches it (a generic type's, a type of its own it cannot name).</summary>
+    /// <summary>
+    /// The access to a field of this compilation the generated job cannot name: a static one, or one of a struct it can name.
+    /// Null when no accessor reaches it (a generic type's, a type of its own it cannot name).
+    /// </summary>
     public static Access? AccessTo(IFieldSymbol field) =>
-        field is { IsStatic: true, IsVolatile: false, ContainingAssembly: { } assembly } && !Recorder.IsGenericAnywhere(field.ContainingType)
+        field is { IsVolatile: false, ContainingAssembly: { } assembly } && !Recorder.IsGenericAnywhere(field.ContainingType)
         && !field.ContainingType.IsFileLocal && BodyCopy.Blocking(Element(field.Type)) == null
-            ? new Access(field.IsReadOnly ? "static readonly field" : "static field", Recorder.MetadataName(field.ContainingType), field.Name, assembly.Identity.Name) : null;
+        && (field.IsStatic || field.ContainingType is { IsValueType: true, IsRefLikeType: false } owner && field.RefKind == RefKind.None && BodyCopy.Blocking(owner) == null)
+            ? new Access(!field.IsStatic ? "field" : field.IsReadOnly ? "static readonly field" : "static field", Recorder.MetadataName(field.ContainingType), field.Name, assembly.Identity.Name) : null;
 
     private static ITypeSymbol Element(ITypeSymbol type) => type is IArrayTypeSymbol array ? Element(array.ElementType) : type;
 
     /// <summary>
     /// The placeholder of such a field, as a recorded body's: a helper of this compilation that names it is inlined into a
-    /// job that cannot (Kernel.Inlining.cs).
+    /// job that cannot (Kernel.Inlining.cs). An instance field's takes its struct: by <c>in</c> to read it, by <c>ref</c> to write it.
     /// </summary>
-    public static LocalFunctionStatementSyntax Placeholder(Access access, ITypeSymbol type) =>
-        ((LocalFunctionStatementSyntax)SyntaxFactory.ParseStatement($"static ref {type.ToDisplayString(Symbols.Fqn)} {Accessor}()=>throw null;"))
+    public static LocalFunctionStatementSyntax Placeholder(Access access, IFieldSymbol field, bool write) =>
+        ((LocalFunctionStatementSyntax)SyntaxFactory.ParseStatement($"static ref {(field.IsStatic || write ? "" : "readonly ")}{field.Type.ToDisplayString(Symbols.Fqn)} {Accessor}("
+            + $"{(field.IsStatic ? "" : $"{(write ? "ref" : "in")} {field.ContainingType.ToDisplayString(Symbols.Fqn)} o")})=>throw null;"))
         .WithAdditionalAnnotations(new SyntaxAnnotation(AccessAnnotation, $"{access.Kind}|{access.Type}|{access.Name}|{access.Assembly}"));
 
     /// <summary>The field an access of a static field names, or null where its assembly's metadata hides it.</summary>

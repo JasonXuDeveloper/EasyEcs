@@ -227,7 +227,7 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     parameters, view members inlined by Kernel.Inlining's Inliner) as a static local function
                     bound in a speculative model of the body, or the reason it stays scalar;
                     Kernel/Kernel.Inlining.cs: the user's own calls inlined before translation (static and extension
-                    methods, C# 14 extension members, struct methods and properties, local functions, whose
+                    methods, C# 14 extension members, struct methods, properties and indexers, local functions, whose
                     source is in the compilation or whose assembly recorded the body (Kernel/Recorded.cs, bound in a
                     speculative model of the calling method, its placeholders declared at the method's end):
                     Callees reads each callee once per compilation, syntax
@@ -292,7 +292,10 @@ Kernel/Kernel.cs    a per-entity [ForEach] method as a Vector<T> loop (enums as 
                     (Code.Arrays, else the method row by row); a type's static constructor kept to the time the first
                     row runs it;
                     Kernel/Kernel.PerLane.cs: math with no vector form (or none bit-exact) as LaneMath.PerLane calls,
-                    behind the gate of PerLaneWork vector operations per call (SimdMode.Require opens it)
+                    behind the gate of PerLaneWork vector operations per call (SimdMode.Require opens it);
+                    Kernel/Kernel.Deconstruction.cs: a deconstruction (D193): the value read once as a pattern's subject,
+                    each part (a tuple's element, the member a Deconstruct sets) to its target, all read before any
+                    is written; Deconstructs, which a positional pattern reads too
 Kernel/Recorder.cs  what this assembly records for the generators of assemblies referencing it (source output,
                     one file per source file): [assembly: ConstructorFields] per public constructor
                     of a public struct (the member each parameter sets, or the reason), [assembly: InlineBody]
