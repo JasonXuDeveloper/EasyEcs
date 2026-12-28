@@ -2390,7 +2390,9 @@ numbers are written once about the final code).
             index found, was summed into a stale copy (`BodyMemory.ReadsThrough`).
       - [ ] **EECS055 says a gather loop is "up to 1.1 times as slow"**: `LookupSumBenchmark.Gathered`, one `int` a row from one
             table, is 1.42-1.59 times the row loop's time at 10 rows and 1.13-1.23 at 1,000. Measure light bodies again and
-            correct the text, or give short runs to the method.
+            correct the text, or give short runs to the method. A gather that reduces also keeps a call per run: the runner does
+            not inline its 256-bit loop, which takes the 8 to 15 rows the 512-bit one leaves ("too many locals", `inlining.sh
+            LookupSumBenchmark`; a gather into a `Reduce<T>` has it too).
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
