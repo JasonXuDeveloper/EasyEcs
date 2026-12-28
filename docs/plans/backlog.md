@@ -2324,6 +2324,13 @@ numbers are written once about the final code).
             table, row) and then the row, where DefaultEcs reads a 4-byte map and its pool and does not check that the entity is
             alive. Records of 8 bytes were tried (D187). `world.Prefetch` (D188) helps past one core's L2, which one component
             of 100,000 entities does not reach on the VM. The comparison page says both.
+      - [ ] **Random access, one more try** (2026-12-28; owner asked again what is slower): the only row clearly behind. D187 kept
+            the storage and shortened the path; not tried: an opt-in address per entity id for one component (4 or 8 bytes an
+            entity, the version beside it so that one line answers both the liveness check and the row), kept by row moves the
+            way a value index keeps its nodes, and paid only by worlds that ask for it. Prototype first: the access at 100,000
+            and past the L2 against DefaultEcs, the cost it adds to a row move and a create, 0 B. Kept only if the access gets
+            level; a public form is then the owner's call. Otherwise the numbers go into D187's "Considered". After the
+            deconstruction item.
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
