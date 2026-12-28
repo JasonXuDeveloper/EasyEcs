@@ -288,8 +288,10 @@ a singleton's fields, for a `Reduce<T>`, and for a variable that a loop over a s
 `t = t + x` is the same as `t += x`, for each operator. Each variable takes one operation, under any condition, and the
 method reads it nowhere else: a running total written into the rows needs them one by one. If the variable the caller
 passes lies in a component the pass reads, each row must see what the row before it wrote, so the pass tests for that
-once per run of rows and then runs the method row by row. What a row reads through a `Lookup<T>`, its `Entity`, a tile or
-a buffer cannot be tested ahead: if that holds the variable's type (a `Lookup<Health>` of an `int` beside a `ref int` total),
+once per run of rows and then runs the method row by row. For a component read through a `Lookup<T>` it tests once per pass:
+a local or a field of an object costs two comparisons, and a variable inside a component makes the pass search the world's
+tables after its first rows, 32 for each table, which run row by row. What a row reads through an `Entity`, a tile or a
+buffer cannot be tested ahead: if that holds the variable's type (`other.Get<Health>()` of an `int` beside a `ref int` total),
 the method runs row by row. A `Reduce<T>`, or a total of another type (`ref long`), keeps the vector loop.
 
 ### Your own helpers [#helpers]
