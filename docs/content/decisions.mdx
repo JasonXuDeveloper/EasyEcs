@@ -5382,6 +5382,10 @@ The nearest of eight points in a value the caller passes, whose elements were br
   written for every pair of types a second time, and a statement of its own already says it.
 - **`foreach (var (x, y) in points)`.** Not built: write `foreach (var p in points)` and take `p` apart in the first statement.
 
+**Record structs compared.** `a == b` of a record struct is `Equals` of every field, which the compiler writes, so a vector loop
+compares the fields as lanes. `Equals` of two NaN is true where `==` is false, and the lanes keep that. An `Equals` written by hand
+says something else and keeps the method row by row.
+
 `ParallelPassBenchmark`, `ChunkSizeBenchmark` and `ParallelRunnerBenchmark` steered with this body and measure threads over a slow
 method. Their route now has its length at run time, as a loaded route does, and a loop of a length known only then stays row by row.
 

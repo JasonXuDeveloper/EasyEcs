@@ -4289,6 +4289,9 @@ EECS055 会指出是哪个字段。
 - **在解构里转换类型**（`(float x, float y) = (1, 2)`）。每一对类型的转换都得再写一遍，而单独一条语句已经能表达。
 - **`foreach (var (x, y) in points)`。** 没有做：写成 `foreach (var p in points)`，在第一条语句里解构 `p`。
 
+**比较记录结构体。** 记录结构体的 `a == b` 是编译器生成的：对每个字段调用 `Equals`，所以向量循环可以按字段比较。两个 NaN 用 `Equals` 比较为真，用 `==`
+为假，向量循环保留这一点。自己写的 `Equals` 含义可能不同，方法逐行运行。
+
 `ParallelPassBenchmark`、`ChunkSizeBenchmark` 和 `ParallelRunnerBenchmark` 用的就是这个方法体，测的是一个慢方法在多线程上的表现。现在它们的路线长度在运行时才知道，
 像加载出来的路线一样；长度到那时才知道的循环仍然逐行运行。
 
