@@ -2387,15 +2387,27 @@ numbers are written once about the final code).
             run on the copy where it lies in none. Against the form on the variable, three interleaved rounds: 10 rows 0.82-0.88
             (38-40 -> 32-34 ns), 1,000 rows level. The chain through memory named here before was not the cost at 1,000
             rows: with it gone the time stays. Against the untested copy of 9ac8054b, 1.02-1.06 at 10 rows (the test) and
-            1.04-1.08 at 1,000, whose cause is open: the loop has the same instructions, and neither its shape, its offset (the
-            instructions timed at 16 offsets: 1,620-1,735 ns at each) nor a run in place explains it; a pass with no
-            test takes 1,745-1,802 in the same build. Found with it: a component read through an `Entity` a component holds, or one an
+            1.04-1.08 at 1,000, narrowed down but not explained (branch `deconstruct`, three interleaved rounds each of
+            `ReduceOpBenchmark.Targets`): it is the test's code in the runner. 5d545c42 with that test replaced by `false`, and
+            all else as it is (`MayHold` before the pass, the job's field), takes 0.99-1.00 of 9ac8054b's time; 5d545c42's Core under
+            9ac8054b's generator 0.98-0.99; 5d545c42 whole 1.06. So not Core, the tables' or columns' addresses, the prefetch gate,
+            the pass before its runs or the job's size. The test does change the loop the JIT writes: its condition stays at the
+            top, with a jump back per row, where the untested loop has it at the end; written as a `do` loop it has it at the
+            end again, the instructions of 9ac8054b's, and still takes 1.06 (one round), so that was not kept. Left are the
+            registers and where the loop lies: it starts at 0x7E of the method in both fast builds and at 0x85 and 0x87 in the
+            slow ones, but the instructions timed alone at 16 offsets took 1,620-1,735 ns at each, and the JIT's alignment
+            settings change nothing in a release runtime. To try, if the 5 % ever matters: choose between a job with the test and
+            one without before the pass, by `MayHold`. Found with it: a component read through an `Entity` a component holds, or one an
             index found, was summed into a stale copy (`BodyMemory.ReadsThrough`).
-      - [ ] **EECS055 says a gather loop is "up to 1.1 times as slow"**: `LookupSumBenchmark.Gathered`, one `int` a row from one
-            table, is 1.42-1.59 times the row loop's time at 10 rows and 1.13-1.23 at 1,000. Measure light bodies again and
-            correct the text, or give short runs to the method. A gather that reduces also keeps a call per run: the runner does
-            not inline its 256-bit loop, which takes the 8 to 15 rows the 512-bit one leaves ("too many locals", `inlining.sh
-            LookupSumBenchmark`; a gather into a `Reduce<T>` has it too).
+      - [x] **EECS055 said a gather loop is "up to 1.1 times as slow"** (branch `deconstruct`): it was up to 1.8 at 10 rows and 1.17 at
+            1,000, light body or heavy, and faster over 100,000 wherever the targets live. A run of fewer than 16 rows is the
+            method's now (0.63-0.92 of the time at 10 rows where the gathers lost most, level from 16 up), and the text names the
+            sizes (D131). Left: the row loop of such a job takes 1.12-1.39 of the plain row job's time at 10 rows; why is not
+            looked into.
+      - [x] **A gather that reduces kept a call per run** ("too many locals"): `ForEachBatchRuns` called the job at three places, each an
+            inlined copy of its loops. The runs between gaps are a method of their own (D194), level everywhere, and
+            `inlining.sh` runs LookupSumBenchmark by default. The walks' inlining budget (`InlinedWalkOperations`, 16) was swept
+            with three copies and could be swept again.
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:
