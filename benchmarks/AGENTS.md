@@ -352,7 +352,8 @@ VectorLoops/FlagLanesBenchmark.cs           enum and bool components: the vector
                                             write; Count: bool rows counted into an int total (over the holes too)
 VectorLoops/InlineArrayBenchmark.cs         loops over a row's inline arrays unrolled into the vector loop: Spectrum each element
                                             alike against the loop by hand, Mix elements used apart, Nearest an argmin over a
-                                            value's waypoints; each against SimdMode.Off
+                                            value's waypoints, Steer the same over a singleton's private table behind
+                                            an indexer, each element taken apart; each against SimdMode.Off
 VectorLoops/KernelBenchmark.cs              a [ForEach] method for one row as the per-row loop, the batch method and the vector
                                             loop the generator writes (Haul / HolesHaul: a flat job with a singleton's value,
                                             the lane kernel's walk with a uniform, whole runs and masked words)
