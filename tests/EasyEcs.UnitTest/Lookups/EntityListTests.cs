@@ -275,11 +275,12 @@ public class EntityListTests(bool native, long cache)
     }
 
     /// <summary>
-    /// A list assigned longer again: the entity past its end was left out of the block's last check, so its row may be stale
-    /// although the block is marked and every entity is the one it had there.
+    /// A list assigned longer again, or its last entity added again: the entity past its end was left out of the block's last
+    /// check, so its row may be stale although the block is marked and every entity is the one it had there.
     /// </summary>
-    [Test]
-    public void AnAssignThatGrowsAgainChecksTheBlock()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AListThatGrowsAgainChecksTheBlock(bool added)
     {
         var entities = Wounded(40);
         var list = Listed(entities);
@@ -288,7 +289,8 @@ public class EntityListTests(bool native, long cache)
         entities[39].Destroy();
         for (int i = 0; i < 3; i++) _world.CreateEntity(new ListedWound(-7)); // may take the row
         AssertWalks(list, entities[..39]);
-        list.Assign(entities);
+        if (added) list.Add(entities[39]);
+        else list.Assign(entities);
         AssertWalks(list, entities);
         list.Assign(entities); // nothing changed
         AssertWalks(list, entities);
