@@ -162,8 +162,8 @@ public sealed class ArityGenerator : IIncrementalGenerator
     // ---------------- EntityList.Prefetch() ----------------
 
     /// <summary>
-    /// <c>targets.Prefetch&lt;T1..Tn&gt;()</c>: the walk of an <c>EntityList</c>, which only adds the prefetches of its
-    /// components' rows for the entities the walk just checked.
+    /// <c>targets.Prefetch&lt;T1..Tn&gt;()</c>: the walk of an <c>EntityList</c>, whose checks also prefetch the rows of its
+    /// components.
     /// </summary>
     private static string EntityListWalks()
     {
@@ -181,13 +181,8 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{Constraints(n, "    ")}}
                 {
                     private EntityList.Walk _walk;
-                    private readonly bool _prefetches;
 
-                    internal EntityListWalk(EntityList list)
-                    {
-                        _walk = list.GetEnumerator();
-                        _prefetches = _walk.Prefetches({{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}});
-                    }
+                    internal EntityListWalk(EntityList list) => _walk = list.GetEnumerator();
 
                     /// <summary>The loop itself.</summary>
                     public readonly EntityListWalk<{{tps}}> GetEnumerator() => this;
@@ -201,16 +196,16 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                     /// <summary>Moves on to the next entity; false after the last.</summary>
                     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                    public bool MoveNext()
-                    {
-                        if (_walk.Step()) return true;
-                        if (!_walk.Turn()) return false;
-                        if (_prefetches)
-                        {
-                {{Lines(n, i => $"            _walk.Prefetch(ComponentType<T{i}>.Bit, Unsafe.SizeOf<T{i}>());")}}
-                        }
+                    public bool MoveNext() => _walk.Step() || _walk.Turn<Rows>();
 
-                        return true;
+                    private readonly struct Rows : EntityList.IRows
+                    {
+                        public static int Size => {{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}};
+
+                        public static void Prefetch(World world, long place)
+                        {
+                {{Lines(n, i => $"            EntityList.PrefetchRow<T{i}>(world, place);")}}
+                        }
                     }
                 }
 
@@ -218,8 +213,8 @@ public sealed class ArityGenerator : IIncrementalGenerator
             extensions.Append($$"""
                     /// <summary>
                     /// The entities of <paramref name="list"/>, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
-                    /// the walk of the list itself, which also asks the processor for those rows ahead once the world's
-                    /// entities outgrow one core's L2 cache. O(1) to start.
+                    /// the walk of the list itself, which also asks the processor for those rows while it checks the kept ones, once the
+                    /// world's entities outgrow one core's L2 cache. O(1) to start.
                     /// </summary>
                     {{docs.Replace("\n", "\n    ")}}
                     /// <param name="list">The list to walk.</param>
