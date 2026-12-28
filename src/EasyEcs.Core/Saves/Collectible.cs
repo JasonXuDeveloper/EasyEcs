@@ -14,8 +14,9 @@ namespace EasyEcs;
 internal static class Collectible
 {
     private static readonly object Marker = new();
+    private static readonly object PrefabMarker = new();
     private static readonly ConditionalWeakTable<AssemblyLoadContext, object> Watched = new();
-    private static readonly ConditionalWeakTable<World, object> Worlds = new(); // every world not disposed
+    private static readonly ConditionalWeakTable<World, object> Worlds = new(); // every world not disposed -> Marker, or PrefabMarker for a prefab's own
 
     /// <summary>Forget the types of <paramref name="type"/>'s contexts when they unload (a no-op for the default one).</summary>
     public static void Watch(Type type)
@@ -61,11 +62,34 @@ internal static class Collectible
 
     public static void Untrack(World world) => Worlds.Remove(world);
 
+    /// <summary>
+    /// <paramref name="store"/> is a prefab's own world: it keeps no type registered (<see cref="InUse"/>). A plugin's
+    /// prefab, in a static field say, would otherwise keep its own context alive, and nobody could drop its types
+    /// (<see cref="World.RemoveTypes(Assembly)"/> is for worlds). Its bits stay its own (<see cref="HeldByPrefab"/>).
+    /// </summary>
+    public static void TrackPrefab(World store) => Worlds.AddOrUpdate(store, PrefabMarker);
+
     /// <summary>Whether a live world mentions component <paramref name="bit"/> (a table, a cached query, a grouping or an index).</summary>
-    public static bool InUse(int bit)
+    public static bool InUse(int bit) => Mentioned(bit, Marker);
+
+    /// <summary>
+    /// Whether a live prefab still has a column of <paramref name="bit"/>, whose type may be gone: another type given the
+    /// bit would read and write that column as its own.
+    /// </summary>
+    public static bool HeldByPrefab(int bit) => Mentioned(bit, PrefabMarker);
+
+    /// <summary>Component <paramref name="bit"/> is no longer registered: the prefabs that hold it make no more instances.</summary>
+    public static void Unregistered(int bit)
     {
         foreach (var pair in Worlds)
-            if (pair.Key.Mentions(bit))
+            if (pair.Value == PrefabMarker && pair.Key.Mentions(bit))
+                pair.Key.HoldsUnloaded = true;
+    }
+
+    private static bool Mentioned(int bit, object by)
+    {
+        foreach (var pair in Worlds)
+            if (pair.Value == by && pair.Key.Mentions(bit))
                 return true;
         return false;
     }

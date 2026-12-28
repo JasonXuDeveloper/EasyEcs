@@ -471,6 +471,7 @@ public sealed partial class World
         int created = 0;
         using (Structural())
         {
+            ThrowIfUnloaded(source);
             ClaimGroup(source, 1);
             BeginArrival(source);
             foreach (var table in source._allArchetypes)
