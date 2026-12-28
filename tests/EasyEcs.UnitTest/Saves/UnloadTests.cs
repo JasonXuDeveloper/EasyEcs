@@ -133,6 +133,32 @@ public class UnloadTests
         }
         """;
 
+    // A plugin that builds its entities from a prefab holding a buffer type of its own.
+    private const string Prefabs = """
+        using EasyEcs;
+        namespace Plugin;
+
+        public record struct Loot(int Item);
+        public record struct Chest(int Value) : IComponent;
+
+        public static class Entry
+        {
+            private static readonly Prefab Kept = Chest();
+
+            public static Prefab Chest() => new Prefab().Set(new Chest(3)).SetBuffer(new Loot(1), new Loot(2));
+
+            public static Prefab Join(Prefab member) => member.Set(new Chest(4));
+
+            public static int Setup(World world)
+            {
+                var chest = Kept;
+                var made = world.Instantiate(chest);
+                made.Get<DynamicBuffer<Loot>>().Add(new Loot(4));
+                return made.Read<DynamicBuffer<Loot>>().Count + world.Instantiate(chest).Read<DynamicBuffer<Loot>>().Count;
+            }
+        }
+        """;
+
     private sealed class PluginContext() : AssemblyLoadContext(isCollectible: true); // the host's assemblies by fallback
 
     private static byte[] Compile(int version, string source = Plugin)
@@ -291,5 +317,73 @@ public class UnloadTests
         world.RemoveTypes(context);
         context.Unload();
         return new WeakReference(context);
+    }
+
+    [Test]
+    public void APluginWithAPrefabOfItsOwnBuffersUnloads()
+    {
+        using var world = new World();
+        world.CreateEntity(new Position(0, 0));
+        var unloaded = RunPrefabsAndUnload(world);
+        for (int i = 0; i < 20 && unloaded.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(unloaded.IsAlive, Is.False, "nothing of EasyEcs roots the old version");
+    }
+
+    // Not inlined: no reference to the plugin's types survives on the test's stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RunPrefabsAndUnload(World world)
+    {
+        var context = new PluginContext();
+        var plugin = context.LoadFromStream(new MemoryStream(Compile(1, Prefabs)));
+        Assert.That(Entry(plugin, "Setup").Invoke(null, [world]), Is.EqualTo(5), "the copy written has three, the shared list two");
+        world.RemoveTypes(context);
+        context.Unload();
+        return new WeakReference(context);
+    }
+
+    [Test]
+    public void APrefabTheHostKeepsOfAnUnloadedPluginThrows()
+    {
+        using var world = new World();
+        var context = new PluginContext();
+        var plugin = context.LoadFromStream(new MemoryStream(Compile(1, Prefabs)));
+        var kept = (Prefab)Entry(plugin, "Chest").Invoke(null, [])!;
+        Assert.That(world.Instantiate(kept).IsAlive, Is.True);
+        var group = new Prefab().Set(new Position(1, 1)); // a host's entity first, then the plugin's
+        ((Prefab)Entry(plugin, "Join").Invoke(null, [group.AddMember()])!).Set(new Position(2, 2));
+        world.Instantiate(group);
+        world.RemoveTypes(context);
+        context.Unload();
+
+        void Refused(Action use) => Assert.That(Assert.Throws<InvalidOperationException>(() => use())!.Message, Does.Contain("has unloaded"));
+        void All()
+        {
+            Refused(() => world.Instantiate(kept));
+            Refused(() => world.Instantiate(kept, new Position(1, 1)));
+            Refused(() => world.Instantiate(kept, new Entity[3]));
+            Refused(() => world.Reserve(kept, 3));
+            Refused(() => world.ReserveBuffers(kept, 3));
+            int before = world.EntityCount;
+            Refused(() => world.Instantiate(group));
+            Refused(() => world.Instantiate(group, 3));
+            Refused(() => world.Reserve(group, 3));
+            Assert.That(world.EntityCount, Is.EqualTo(before), "a group is made whole or not at all");
+            Refused(() => _ = new Prefab(kept));
+            Refused(() => kept.Set(new Velocity(1, 1)));
+            Assert.That(kept.Has<Velocity>(), Is.False);
+        }
+
+        All();
+        var next = new PluginContext(); // its types must not take the bits the kept prefab still has columns of
+        var again = next.LoadFromStream(new MemoryStream(Compile(2, Prefabs)));
+        Assert.That(Entry(again, "Setup").Invoke(null, [world]), Is.EqualTo(5));
+        All();
+        world.RemoveTypes(next);
+        next.Unload();
     }
 }
