@@ -289,6 +289,9 @@ World 已经分出去的键。`LoadEntities`、`LoadEntitiesInto` 和 `MoveEntit
 引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。插件的行排序影响到的表会失去这个顺序。带邻居对方法或有序组件的插件，和其他插件一样能卸载。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
 会忘掉这些类型的存档 id，并在没有存活 World 用到它们时复用其组件位。
 
+[`Prefab`](/zh/docs/guide/basics/prefabs) 不会让插件一直留在内存里，所以插件可以把自己的预制体放在静态字段中。宿主如果保存着含插件组件的
+预制体，重载后要重新创建：再实例化旧的会抛异常。
+
 ### 热重载 [#hot-reload]
 
 存档按 id 记录类型，所以重载能保住插件的数据：存档、移除类型、卸载、加载新版本、读档。
@@ -531,6 +534,7 @@ saving 0v1: 650 gold
 | 组件里存了 `Entity` 句柄 | 不能存档，也不会改写 | [EECS017](/zh/docs/guide/help/analyzer#eecs017) |
 | 先加载新插件，再卸载旧插件 | 类型 id 歧义：`InvalidDataException` | 按上面的重载顺序 |
 | 还留着旧插件系统的引用 | 上下文永远回收不了 | `RemoveTypes` 之后丢掉引用 |
+| 实例化由已卸载插件的组件组成的预制体 | 抛 `InvalidOperationException` | 重载后重新创建预制体 |
 | 在更新或遍历期间调用 `RemoveTypes` | 抛 `InvalidOperationException` | 遍历期间由 [EECS041](/zh/docs/guide/help/analyzer#eecs041) 报出；更新期间在运行时 |
 | 恢复 `RemoveTypes` 之前拍的快照 | 抛 `InvalidOperationException` | 运行时 |
 | 在其他线程迁移 | 两个 World 都只属于各自的所有者线程 | [EECS014](/zh/docs/guide/help/analyzer#eecs014) |

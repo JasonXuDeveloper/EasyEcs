@@ -10,7 +10,7 @@ description: "实体的配方：一组不属于任何 World 的组件值，所�
 public sealed class Prefab
 ```
 
-实体的配方：一组不属于任何 World 的组件值，所以任何查询都看不到它。[`World.Instantiate`](/zh/docs/reference/world#instantiate) 在任意 World 里创建一个实体，带上每个值的副本。建一次（用代码或配置）并保存起来；只要没人在改它，一个预制体可以同时给多个线程上的 World 使用。
+实体的配方：一组不属于任何 World 的组件值，所以任何查询都看不到它。[`World.Instantiate`](/zh/docs/reference/world#instantiate) 在任意 World 里创建一个实体，带上每个值的副本。建一次（用代码或配置）并保存起来；只要没人在改它，一个预制体可以同时给多个线程上的 World 使用。含有插件（可回收的 AssemblyLoadContext）组件的预制体不会让插件一直留在内存里；插件卸载之后，再实例化它会抛异常。
 
 预制体可以有成员（[`Prefab.AddMember`](/zh/docs/reference/prefab#addmember)）：一个 Boss 带着它的小怪和坐骑。实例化其中任何一个，都会创建整组；指向某个成员的 [`EntityId`](/zh/docs/reference/entityid) 字段（[`Prefab.Id`](/zh/docs/reference/prefab#id)，比如 `new ChildOf(boss.Id)`）会指向那个成员新建的实体，其余的都变成 [`EntityId.Null`](/zh/docs/reference/entityid#null)：预制体里的 id 只能指成员（World 里某个实体的 id 可能恰好和成员的一样）。[`Entity`](/zh/docs/reference/entity) 字段原样复制：指向 World 里实体的关系，实例化之后再设置。
 

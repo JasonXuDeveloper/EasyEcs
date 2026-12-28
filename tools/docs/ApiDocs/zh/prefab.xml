@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <doc>
-  <member name="T:EasyEcs.Prefab" source="63de15ca5842">
+  <member name="T:EasyEcs.Prefab" source="5a4c4491be7d">
     <summary>
       实体的配方：一组不属于任何 World 的组件值，所以任何查询都看不到它。<see cref="M:EasyEcs.World.Instantiate(EasyEcs.Prefab)" />
       在任意 World 里创建一个实体，带上每个值的副本。建一次（用代码或配置）并保存起来；只要没人在改它，一个预制体可以同时给多个线程上的
-      World 使用。
+      World 使用。含有插件（可回收的 AssemblyLoadContext）组件的预制体不会让插件一直留在内存里；插件卸载之后，再实例化它会抛异常。
       <br />
       预制体可以有成员（<see cref="M:EasyEcs.Prefab.AddMember" />）：一个 Boss 带着它的小怪和坐骑。实例化其中任何一个，都会创建整组；
       指向某个成员的 <see cref="T:EasyEcs.EntityId" /> 字段（<see cref="P:EasyEcs.Prefab.Id" />，比如 <c>new ChildOf(boss.Id)</c>）

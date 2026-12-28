@@ -10,7 +10,7 @@ description: "A recipe for entities: a set of component values that belongs to n
 public sealed class Prefab
 ```
 
-A recipe for entities: a set of component values that belongs to no world, so no query ever sees it. [`World.Instantiate`](/en/docs/reference/world#instantiate) creates an entity with a copy of every value, in any world. Build it once (from code or configuration) and keep it; one prefab may serve worlds on several threads as long as nobody changes it meanwhile.
+A recipe for entities: a set of component values that belongs to no world, so no query ever sees it. [`World.Instantiate`](/en/docs/reference/world#instantiate) creates an entity with a copy of every value, in any world. Build it once (from code or configuration) and keep it; one prefab may serve worlds on several threads as long as nobody changes it meanwhile. A prefab with components of a plugin (a collectible AssemblyLoadContext) does not keep the plugin loaded; once it has unloaded, instantiating the prefab throws.
 
 A prefab may have members ([`Prefab.AddMember`](/en/docs/reference/prefab#addmember)): a boss with its minions and its mount. Instantiating any of them creates the whole group, and an [`EntityId`](/en/docs/reference/entityid) field that names a member ([`Prefab.Id`](/en/docs/reference/prefab#id), for example `new ChildOf(boss.Id)`) names that member's new entity, any other is [`EntityId.Null`](/en/docs/reference/entityid#null): ids in a prefab name members only (an id of a world's entity may equal a member's). An [`Entity`](/en/docs/reference/entity) field is copied as it is: set relations to a world's entities after instantiating.
 
