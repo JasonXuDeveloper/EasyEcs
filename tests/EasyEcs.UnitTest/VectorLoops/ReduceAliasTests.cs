@@ -13,6 +13,13 @@ public static partial class Aliased
 {
     public record struct ScoreCell(int V) : IComponent { public int V = V; }
     public record struct HeftCell(long V) : IComponent;
+    public record struct ExtraCell(int V) : IComponent { public int V = V; }
+    public record struct NamedCell(string Name, int V) : IComponent { public int V = V; }
+#pragma warning disable EECS017 // a stored handle is what this pass covers
+    public record struct FollowCell(Entity Of) : IComponent;
+#pragma warning restore EECS017
+    public record struct LongKeyCell(long K) : IComponent, IIndexed<long> { readonly long IIndexed<long>.Key => K; }
+    public record struct KeyCell(int K) : IComponent, IIndexed<int> { readonly int IIndexed<int>.Key => K; }
     public record struct PalCell(EntityId To) : IComponent;
     public record struct OreSpot(TilePos Pos) : IComponent, ITile<TilePos>
     {
@@ -27,6 +34,18 @@ public static partial class Aliased
     public record struct Scored(long Sum, int Factor) { public int Factor = Factor; }
 
     [ForEach] public static void OfFriends(in PalCell f, Lookup<ScoreCell> points, ref int t) => t += points[f.To].Value.V;
+    [ForEach(SimdMode = SimdMode.Require)] public static void OfFriendsGathered(in PalCell f, Lookup<ScoreCell> points, ref int t) => t += points[f.To].Value.V;
+    [ForEach] public static void OfFriendsInRuns(ReadOnlySpan<PalCell> run, Lookup<ScoreCell> points, ref int t) { foreach (var f in run) t += points[f.To].Value.V; }
+    [ForEach] public static void OfTwoLookups(in PalCell f, Lookup<ScoreCell> points, Lookup<ExtraCell> extras, ref int t, ref int highest)
+    {
+        t += points[f.To].Value.V + extras[f.To].Value.V;
+        highest = Math.Max(highest, points[f.To].Value.V);
+    }
+    [ForEach] public static void OfNamed(in PalCell f, Lookup<NamedCell> named, ref int t) => t += named[f.To].Value.V;
+    [ForEach] public static void OfHandles(in FollowCell f, ref int t) => t += f.Of.Get<ScoreCell>().V;
+    [ForEach] public static void OfLongKeys(in HeftCell w, Lookup<LongKeyCell> keys, ref int t) { if (keys.TryFind(w.V, out var e)) t += e.Get<ScoreCell>().V; }
+    [ForEach] public static void OfEntities(EntitySpan entities, ReadOnlySpan<HeftCell> run, ref int t) { for (int i = 0; i < run.Length; i++) t += entities[i].Get<ScoreCell>().V; }
+    [ForEach] public static void OfKeys(in HeftCell w, Lookup<KeyCell> keys, ref int t) { if (keys.TryFind((int)w.V, out var e)) t += e.Get<ScoreCell>().V; }
 #pragma warning disable EECS087 // the read through the World is what this pass covers
     [ForEach] public static void OfWorld(World world, in PalCell f, ref int t) => t += world.GetEntity(f.To).Get<ScoreCell>().V;
 #pragma warning restore EECS087
@@ -63,6 +82,11 @@ public class ReduceAliasTests
         {
             entities[i].Set(new Aliased.PalCell(entities[(i * 7 + 3) % rows]));
             entities[i].Set(new Aliased.CoinCell([i, i + 1]));
+            entities[i].Set(new Aliased.FollowCell(entities[(i * 7 + 3) % rows]));
+            entities[i].Set(new Aliased.KeyCell(i));
+            entities[i].Set(new Aliased.LongKeyCell(i));
+            entities[i].Set(new Aliased.NamedCell("n", i % 13));
+            entities[i].Set(new Aliased.ExtraCell(i % 5));
             entities[i].Set(new DynamicBuffer<int>());
             for (int k = 0; k < 40; k++) entities[i].Get<DynamicBuffer<int>>().Add(k + i);
         }
@@ -105,6 +129,102 @@ public class ReduceAliasTests
             EachRow((World w, Entity[] e, ref int t) => Aliased.OfEntity(e[0], e[0].Get<Aliased.HeftCell>(), ref t)));
         Same("Entity in a cold branch", (_, e) => ref e[Math.Min(7, e.Length - 1)].Get<Aliased.ScoreCell>().V, (World w, Entity[] _, ref int t) => Aliased.OfColdEntity(w, ref t),
             EachRow((World w, Entity[] e, ref int t) => Aliased.OfColdEntity(e[0], e[0].Get<Aliased.HeftCell>(), ref t)));
+    }
+
+    // Where a caller's int may lie, seen from a pass that looks ScoreCells up: outside every column, in one of another
+    // component, in a ScoreCell of the pass's table, of a later table and of a row the pass does not visit.
+    private static readonly (string Name, Place At)[] Places =
+    [
+        ("a field", static (_, _) => ref new Holder().V),
+        ("another component", static (_, e) => ref e[e.Length / 3].Get<Aliased.ExtraCell>().V),
+        ("the first row", static (_, e) => ref e[0].Get<Aliased.ScoreCell>().V),
+        ("the last row", static (_, e) => ref e[^1].Get<Aliased.ScoreCell>().V),
+        ("a row outside the pass", static (w, e) => ref Moved(w, e, outside: true).Get<Aliased.ScoreCell>().V),
+        ("a later table", static (w, e) => ref Moved(w, e, outside: false).Get<Aliased.ScoreCell>().V),
+        ("a row without the component of others", static (_, e) =>
+        {
+            e[0].Clone().Remove<Aliased.ScoreCell>(); // presence bits: no vector gathers from the column
+            return ref e[^1].Get<Aliased.ScoreCell>().V;
+        }),
+        ("a singleton", static (w, _) => ref w.GetOrAddSingleton<Aliased.BonusHeld>().V),
+    ];
+
+    private sealed class Holder { public int V; }
+
+    /// <summary>An entity in a table after the pass's, which a third of its rows look up.</summary>
+    private static Entity Moved(World world, Entity[] entities, bool outside)
+    {
+        var entity = world.CreateEntity(new Aliased.ScoreCell(5), new Aliased.ExtraCell(1), new Aliased.OreSpot(new TilePos(9, 9, 9)));
+        if (!outside) entity.Set(new Aliased.PalCell(entity));
+        for (int i = 0; i < entities.Length; i += 3) entities[i].Set(new Aliased.PalCell(entity));
+        return entity;
+    }
+
+    [Test]
+    public void AVariableAnywhereBesideALookup()
+    {
+        foreach (var (name, at) in Places)
+        {
+            Same($"rows, {name}", at, (World w, Entity[] _, ref int t) => Aliased.OfFriends(w, ref t), Friends);
+            Same($"gathers, {name}", at, (World w, Entity[] _, ref int t) => Aliased.OfFriendsGathered(w, ref t), Friends);
+            Same($"runs, {name}", at, (World w, Entity[] _, ref int t) => Aliased.OfFriendsInRuns(w, ref t), Friends);
+            int highest = 0, expected = 0;
+            Same($"two lookups, {name}", at, (World w, Entity[] _, ref int t) => Aliased.OfTwoLookups(w, ref t, ref highest),
+                (World w, Entity[] _, ref int t) =>
+                {
+                    foreach (var e in w.Query<Aliased.PalCell>())
+                        Aliased.OfTwoLookups(e.Entity.Get<Aliased.PalCell>(), new Lookup<Aliased.ScoreCell>(w, null), new Lookup<Aliased.ExtraCell>(w, null), ref t, ref expected);
+                });
+            Assert.That(highest, Is.EqualTo(expected), name);
+        }
+
+        static void Friends(World w, Entity[] _, ref int t)
+        {
+            foreach (var e in w.Query<Aliased.PalCell>()) Aliased.OfFriends(e.Entity.Get<Aliased.PalCell>(), new Lookup<Aliased.ScoreCell>(w, null), ref t);
+        }
+    }
+
+    [Test]
+    public void AVariableInAManagedComponentLookedUp()
+    {
+        foreach (int row in new[] { 0, 5 })
+            Same($"row {row}", (_, e) => ref e[Math.Min(row, e.Length - 1)].Get<Aliased.NamedCell>().V, (World w, Entity[] _, ref int t) => Aliased.OfNamed(w, ref t),
+                EachRow((World w, Entity[] e, ref int t) => Aliased.OfNamed(e[0].Get<Aliased.PalCell>(), new Lookup<Aliased.NamedCell>(w, null), ref t)));
+    }
+
+    // An Entity a row holds or finds by a key reaches every component, whatever type the pass names.
+    [Test]
+    public void AVariableReachedThroughAnEntityOfAnotherRow()
+    {
+        static ref int Fifth(World w, Entity[] e) => ref e[Math.Min(5, e.Length - 1)].Get<Aliased.ScoreCell>().V;
+        Same("a component's Entity", Fifth, (World w, Entity[] _, ref int t) => Aliased.OfHandles(w, ref t),
+            EachRow((World _, Entity[] e, ref int t) => Aliased.OfHandles(e[0].Get<Aliased.FollowCell>(), ref t)));
+        Pass found = EachRow((World w, Entity[] e, ref int t) => { if (w.Index<Aliased.KeyCell, int>().TryFind((int)e[0].Get<Aliased.HeftCell>().V, out var of)) t += of.Get<Aliased.ScoreCell>().V; });
+        Same("a key of the variable's type", Fifth, (World w, Entity[] _, ref int t) => Aliased.OfKeys(w, ref t), found);
+        Same("a key of another", Fifth, (World w, Entity[] _, ref int t) => Aliased.OfLongKeys(w, ref t), found);
+        Same("a run's entities", Fifth, (World w, Entity[] _, ref int t) => Aliased.OfEntities(w, ref t),
+            EachRow((World _, Entity[] e, ref int t) => t += e[0].Get<Aliased.ScoreCell>().V));
+    }
+
+    // The search a pass makes: none for memory no column's block holds, later than the rows that pay for it where one may.
+    [Test]
+    public void TheSearchWaitsForTheRowsThatPayForIt()
+    {
+        var (world, entities) = Filled(8);
+        using var _ = world;
+        int local = 0;
+        Assert.That(Lookup<Aliased.ScoreCell>.MayHold(world, in local), Is.EqualTo((nint)0), "a local");
+        Assert.That(Lookup<Aliased.NamedCell>.MayHold(world, in local), Is.EqualTo((nint)1), "a managed column is on the GC's heap");
+        ref int other = ref entities[0].Get<Aliased.ExtraCell>().V;
+        ref int own = ref entities[0].Get<Aliased.ScoreCell>().V;
+        nint seen = Lookup<Aliased.ScoreCell>.MayHold(world, in other), seenOwn = Lookup<Aliased.ScoreCell>.MayHold(world, in own);
+        Assert.That((seen, seenOwn), Is.EqualTo(((nint)1, (nint)1)));
+        int rows = 0;
+        while (Lookup<Aliased.ScoreCell>.Holds(world, in other, 8, ref seen)) rows += 8;
+        Assert.That(seen, Is.EqualTo((nint)0));
+        Assert.That(rows, Is.GreaterThanOrEqualTo(world.DescribeTables().Length * 32 - 8));
+        while (seenOwn > 0) Assert.That(Lookup<Aliased.ScoreCell>.Holds(world, in own, 8, ref seenOwn), Is.True);
+        Assert.That(Lookup<Aliased.ScoreCell>.Holds(world, in own, 8, ref seenOwn), Is.True, "found: every later run too");
     }
 
     [Test]
@@ -173,11 +293,15 @@ public class ReduceAliasTests
     }
 
     private const string Types = "using EasyEcs; public struct A : IComponent { public int V; } public struct L : IComponent { public EntityId To; public int K; } "
-        + "[NotSaved] public struct Held : IComponent { public int N; public int[] Of; } public struct Far : IComponent { public System.Numerics.Vector3 At; } ";
+        + "[NotSaved] public struct Held : IComponent { public int N; public int[] Of; } public struct Far : IComponent { public System.Numerics.Vector3 At; } "
+        + "[NotSaved] public struct Deep : IComponent { public int K; public int[] Of; } [NotSaved] public struct Follows : IComponent { public Entity Of; } ";
 
     // A type that cannot hold the variable keeps the vector loop; one that may keeps the rows, and EECS055 says why.
     [TestCase("in A a, in L l, Lookup<Far> far, ref int t", "t += a.V; if (a.V == 9) t += (int)far[l.To].Value.At.X;", true)]
-    [TestCase("in A a, in L l, Lookup<L> far, ref int t", "t += a.V; if (a.V == 9) t += far[l.To].Value.K;", false)]
+    [TestCase("in A a, in L l, Lookup<L> far, ref int t", "t += a.V; if (a.V == 9) t += far[l.To].Value.K;", true)] // looked for once a pass
+    [TestCase("in A a, in L l, Lookup<Deep> far, ref int t", "t += a.V; if (a.V == 9) t += far[l.To].Value.K;", false)]
+    [TestCase("Entity e, in A a, ref int t", "t += a.V; if (a.V == 9) t += (int)e.Get<Far>().At.X;", true)]
+    [TestCase("in A a, in Follows f, ref int t", "t += a.V; if (a.V == 9) t += f.Of.Get<L>().K;", false)]
     [TestCase("in A a, in L l, Lookup<L> far, ref long t", "t += a.V; if (a.V == 9) t += far[l.To].Value.K;", true)]
     [TestCase("in A a, int[] table, ref int t", "t += a.V; if (a.V == 9) t += table[0];", true)] // tested once a run
     [TestCase("Entity e, in A a, ref int t", "t += a.V; if (a.V == 9) t += e.Id.Index;", true)]
@@ -196,13 +320,17 @@ public class ReduceAliasTests
     [TestCase("[ForEach] static void M(in Held h, ref long t) => t += h.Of[0];", true, false)]
     [TestCase("[ForEach] static void M(in Held h, ref int t) => t += h.Of[0];", false, false)]
     [TestCase("[ForEach] static void M(in A a, World w, ref int t) => t += a.V;", false, false)]
+    [TestCase("[ForEach] static void M(in L l, Lookup<A> of, ref int t) => t += of[l.To].Value.V;", true, true)]
+    [TestCase("[ForEach] static void M(in L l, Lookup<A> of, ref long t) => t += of[l.To].Value.V;", true, false)]
+    [TestCase("[ForEach] static void M(in L l, Lookup<Deep> of, ref int t) => t += of[l.To].Value.K;", false, false)]
+    [TestCase("[ForEach] static void M(in Follows f, ref int t) => t += f.Of.Get<A>().V;", false, false)]
     [TestCase("[ForEach] static void M(ReadOnlySpan<A> run, ref long t) { foreach (var a in run) t += a.V; }", true, false)]
     [TestCase("[ForEach] static void M(ReadOnlySpan<A> run, ref int t) { foreach (var a in run) t += a.V; }", true, true)]
     public void ARunsCopyIsOfAVariableThatCannotLieThere(string method, bool copy, bool tested)
     {
         string code = ReduceOpTests.Code("using System; " + Types + $"public static partial class S {{ {method} }}");
         Assert.That(code.Contains("var l"), Is.EqualTo(copy), code);
-        Assert.That(code.Contains("LaneKernel.Holds("), Is.EqualTo(tested), code);
+        Assert.That(code.Contains(".Holds("), Is.EqualTo(tested), code);
         Assert.That(code.Contains("__Elements0("), Is.EqualTo(method.Contains("foreach")), code);
     }
 

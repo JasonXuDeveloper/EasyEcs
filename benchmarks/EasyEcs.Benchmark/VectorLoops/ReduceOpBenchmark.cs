@@ -10,8 +10,8 @@ namespace EasyEcs.Benchmark;
 /// instruction of its own below AVX-512, a float's under FloatMode.Fast), the bits any row sets, a maximum, a count, a
 /// search that finds nothing (<c>Any</c>, over ints and over bytes) or finds its row early (<c>AnyShort</c>: the row form
 /// tests no value after it), and a struct of four of them. Over 10 rows and 1,000, and with a tenth of the rows gone
-/// (<c>Holes</c>: masked words). <c>Targets</c> reads another entity's Score, where the variable may lie: row by row
-/// through the ref itself (D191).
+/// (<c>Holes</c>: masked words). <c>Targets</c> sums another entity's Score, a component the
+/// variable might lie in (<c>LookupSumBenchmark</c>).
 /// </summary>
 [MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory), CategoriesColumn]
 public partial class ReduceOpBenchmark

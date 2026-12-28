@@ -5163,11 +5163,18 @@ what the row before it wrote, which no loop over vectors does. A pass whose vari
 singletons, spans, arrays or other `ref` and `in` values hold tests this once per run of rows, by address, and such a run goes to
 the method itself. A loop over the elements of a buffer or a span tests its span the same way.
 
-Some memory has no address before the rows run: a component of another entity (`Lookup<T>`, the `World`, `Entity.Get` in a cold
-branch), the cells of a `Tile`, the elements of a row's `DynamicBuffer` or array. Where such a parameter holds the variable's
-type, the method stays row by row and works on the variable itself. A loop that marks rows or emits records cannot go back
+A component of another entity read through a `Lookup<T>` is tested once per pass. The world keeps the range of addresses its
+columns lie in, and a variable outside it, such as a local or a field of an object, lies in no component: two comparisons,
+however many tables the world has. A variable inside the range may lie in a `T`, so the rows run one by one until the
+pass has run 32 for each table of the world. Then the pass searches the tables that hold `T`, once, and the rest of it runs
+on the copy if the variable lies in none. A `T` with references keeps its column on the GC heap, outside that range, so it starts at the
+second step.
+
+Some memory has no address before the rows run: a component of another entity read through the `World` or any `Entity` (the
+row's, one a component holds, one an index found), the cells of a `Tile`, the elements of a row's `DynamicBuffer` or array.
+Where such a parameter holds the variable's type, the method stays row by row and works on the variable itself. A loop that marks rows or emits records cannot go back
 to the rows, so there any component of that type does the same. [EECS055](/en/docs/guide/help/analyzer#eecs055)
-gives the reason for both. The types decide: a `ref int` beside a `Lookup<Position>` of floats is a vector loop.
+gives the reason for both. The types decide: a `ref int` beside a `Lookup<Position>` of floats needs no test.
 
 **Why.** `ref long total` is how a pass outside a system returns a total, and it was the one place where a sum had no
 vector loop. The recognition of `+=`, of `Math.Min`, of an attribute and of a `Combine` were four pieces of code that each
@@ -5194,6 +5201,22 @@ before, 14.1-14.2 after). With holes 10 rows take 0.47-0.76 of the time. The met
 test by address too: about 4 % over rows with holes, whose runs are short. `DisableComparison` with 100 of its 100,000
 entities switched goes from 41 µs to 11-13.
 
+A sum of other entities' values through a `Lookup<T>`, in nanoseconds (`LookupSumBenchmark`, three interleaved rounds, 0 B). "On
+the variable" loads and stores it in every row; the other column has the test per pass:
+
+| | On the variable | Tested once per pass |
+| --- | --- | --- |
+| 10 rows into a local, 2 tables | 38.5-39.9 | 32.9-34.1 |
+| 10 rows into a local, 1,000 tables | 38.0-40.0 | 32.6-33.3 |
+| 10 rows into one of the rows read, 1,000 tables | 33.2-33.6 | 34.1-37.1 |
+| 1,000 rows into a local, 2 tables | 1,824-1,876 | 1,775-1,842 |
+| 1,000 rows into a field of another component, 1,000 tables | 1,820-1,856 | 1,778-1,826 |
+
+The gain is in short passes. The copy without any test, which gave wrong results, took 30.6-31.8 over 10 rows and 1,672-1,722
+over 1,000; the tested form took 32.2-32.9 and 1,765-1,847 in the same rounds (`ReduceOpBenchmark`'s `Targets`). The loop
+over the rows is the same instructions in both. The vector loop that gathers (`SimdMode.Require`) is slower for a sum this
+light: 57-61 over 10 rows and 2,091-2,262 over 1,000.
+
 **Considered.**
 - **Leaving a search at its first hit.** `found = found || x == 3` skips the comparison after a hit, but the pass still walks
   every row. The vector loop compares every row and is level at 10 rows and 6 to 12 times faster at 1,000, so there is no
@@ -5202,11 +5225,10 @@ entities switched goes from 41 µs to 11-13.
   of an `int` and a `ref int` total.
 - **Keeping the row form's copy of the variable.** The generated job kept a copy per run, so with the variable in one of
   its rows the later rows read a stale value. Both forms now take the test, and a method that reads memory no test covers
-  works without the copy. A load and a store of the variable per row then cost what the copy saved: a sum of other
-  entities' values goes from 34-35 ns to 42-45 over 10 rows and from 1,692-1,782 to 1,852-2,138 over 1,000.
-- **Searching every table for the variable before the pass**, so that a method with a `Lookup<T>` could keep the copy and
-  the vector loop. The search grows with the tables of the world, not with the rows of the pass, and says nothing about a
-  buffer's elements or what an `Entity` reads. A `Reduce<T>` needs no search.
+  works without the copy. A load and a store of the variable per row then cost what the copy saved.
+- **Searching every table for the variable before the pass.** The search grows with the tables of the world, not with the
+  rows of the pass, so 10 rows in a world of 1,000 tables would pay for 1,000. The range of addresses answers for a local at
+  once, and the search waits for the rows that pay for it. It says nothing about a buffer's elements or what an `Entity` reads.
 - **Passing the variable to the loop by reference.** The JIT then keeps it in memory, and at 10 rows waiting for that
   store cost about 10 %. The loop holds the value and hands it back.
 - **A float sum or product without `FloatMode.Fast`.** It rounds by order, so its bits would change.

@@ -222,7 +222,7 @@ major or minor version that needs code changes? The
 ### Fixes [#v4-8-0-fixes]
 
 - A `[ForEach]` method that takes a value by `ref` reads what earlier rows wrote when that value lies in a component or
-  singleton the pass takes, or in what a row reads of other entities, a tile, a buffer, an array or a static field. It kept a copy per run of rows, so those rows read the value from before the run.
+  singleton the pass takes, or in what a row reads of other entities (through a `Lookup<T>` or any `Entity`), a tile, a buffer, an array or a static field. It kept a copy per run of rows, so those rows read the value from before the run.
 - A `[ForEach]` method whose helper swaps its value parameters (`(a, b) = (b, a)`) no longer writes the caller's
   components, and one whose own class declares a private `static readonly` field it reads now compiles.
 - A vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and gives

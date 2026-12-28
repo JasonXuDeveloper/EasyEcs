@@ -625,7 +625,7 @@ internal sealed partial class Kernel
     internal static string FailedTo(string what, System.Exception e) =>
         $"the generator failed to {what} ({e.GetType().Name}: {e.Message} Please report this as an EasyEcs bug)";
 
-    private const string SharesWithRows = "it takes by ref a variable of a type its components, other values or static fields hold: one that lies in what the rows read needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)";
+    private const string SharesWithRows = "it takes by ref a variable of a type its components, those it looks up, other values or static fields hold: one that lies in what the rows read needs its rows one by one, which a loop that marks rows or emits records cannot run (count into a Reduce<T> or a singleton)";
 
     private static Code? VectorizeMethod(IMethodSymbol method, MethodDeclarationSyntax syntax, SemanticModel model,
         System.Func<int, Symbols.ParamKind, string> fieldOf, System.Threading.CancellationToken ct, out ScalarReason? reason)
@@ -666,11 +666,11 @@ internal sealed partial class Kernel
 
         var lane = new Lane(method, Symbols.IsRunner(declaration), Symbols.IsParallel(declaration), Symbols.FastFloats(declaration), model, stable, declaration)
             { Pairs = PairForm.IsPairMethod(declaration) }; // a pair method's loop is the body of its j loop (Kernel.Neighbors.cs)
-        var statics = StaticMemory.Of(declaration, written.Syntax, written.Model, lane.Outside, ct);
-        if (statics.Unlocated is var (kept, through, early))
+        var memory = BodyMemory.Of(declaration, written.Syntax, written.Model, lane.Outside, ct);
+        if (memory.Unlocated is var (kept, through, early))
         {
-            reason = early ? new ScalarReason(ReadsConditionally(through.ContainingType, through.Name), true, null)
-                : new ScalarReason(ReadsUnlocated(kept.Name, $"static field {through.ContainingType.Name}.{through.Name}"), false, null);
+            reason = early != null ? new ScalarReason(ReadsConditionally(early.ContainingType, early.Name), true, null)
+                : new ScalarReason(ReadsUnlocated(kept.Name, through), false, null);
             return null;
         }
         var code = Vectorize(lane, root, fieldOf, ct, out reason);
@@ -681,16 +681,9 @@ internal sealed partial class Kernel
             reason = new ScalarReason(GathersOnRequest, false, null);
             return null;
         }
-        if (code is { VectorTail: true } && statics.Reads.Length > 0) // its rows cannot run one by one (SystemGenerator.EmitInPlace)
+        if (code is { VectorTail: true } && memory.Reads.Length > 0) // its rows cannot run one by one (SystemGenerator.EmitInPlace)
         {
             reason = new ScalarReason(SharesWithRows, false, null);
-            return null;
-        }
-        // A cold branch may read any component through the row's Entity (Symbols.Unlocated, which sees no body).
-        if (code is { Cold: not null } && !lane.Parallel && lane.Outside && !Symbols.OnlyIdentifies(declaration, written.Syntax, written.Model)
-            && declaration.Parameters.FirstOrDefault(p => p.RefKind == RefKind.Ref && Symbols.Classify(p, true) == Symbols.ParamKind.Context) is { } held)
-        {
-            reason = new ScalarReason(ReadsUnlocated(held.Name, "the row's Entity"), false, null);
             return null;
         }
         return code;

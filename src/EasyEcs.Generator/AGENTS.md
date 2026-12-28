@@ -345,8 +345,9 @@ Native/NativeGenerator.cs  [ExportWorld] -> EasyEcs.Generated.WorldExports: one 
 
 ```
 Shared/Symbols.cs         symbol checks shared by generator and analyzer
-Shared/StaticMemory.cs    the static fields a method (and its helpers) reads that a caller's ref may lie in: tested once per
-                          run by address, or the method runs through the ref (Unlocated)
+Shared/BodyMemory.cs      what a method's body (and its helpers) reads, beside its parameters, that a caller's ref may lie in:
+                          static fields, tested once per run by address, and components read through any Entity, for which
+                          the method runs through the ref (Unlocated)
 Shared/Code.cs            tiny string helpers for the generators' templates (List, Lines, TypeParams); Aliased: a generated
                           file's BCL names through its alias block, then Tidy's passes
 Shared/Tidy.cs            the last passes over a generated file's text, IL unchanged: the other types it names twice or more

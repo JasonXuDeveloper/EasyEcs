@@ -151,7 +151,9 @@ Indexes/TupleKeys.cs      a value index's lists by key (HeadMap): a tuple of int
 
 ```
 Lookups/Lookup.cs       Lookup<T> + LookupExtensions: read-only lookups of any entity (and index keys) from a
-                        [ForEach] method, parallel ones included; the system reads T, so no writer shares its stage
+                        [ForEach] method, parallel ones included; the system reads T, so no writer shares its stage;
+                        MayHold / Holds: whether a caller's ref lies in a T (by the columns' address range, then a
+                        search of the tables the pass's rows pay for)
 Lookups/LookupLanes.cs  the reads of other entities in generated vector loops (D131): Lookup<T>.Resolve gathers the
                         lanes' records (AVX2) into a presence mask and the one table their entities live in (false:
                         the vector's rows run the method), Gather the fields from that table's column;
@@ -303,7 +305,8 @@ Saves/World.Types.cs          RemoveTypes(assembly): unload a plugin's types fro
 Storage/DirectRows.cs        the address of row 0 by table id and component bit, one flat native array per world: what
                              Entity.Find reads after the record (0: no column; Entry: the column's entry decides:
                              presence bits, managed, bit >= 128); the only writer: Add (a new table), Publish (a column
-                             moved, got presence bits or went), called by World.AssignId and Archetype
+                             moved, got presence bits or went), called by World.AssignId and Archetype; MayHold: the
+                             range of addresses the unmanaged columns lie in
 Storage/HugePages.cs         the large pinned arrays of the tables on 2 MiB pages (Linux transparent huge pages):
                              AllocatePinned (Prepare for a native block), for the unmanaged columns and entity records a
                              reservation, the initial capacity or a copy sized (not doubling steps): allocated

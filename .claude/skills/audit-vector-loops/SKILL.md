@@ -233,11 +233,16 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   A caller's `ref` may lie in a row the pass reads: `LaneKernel.Holds` tests it once per run and sends the run to
   `__InPlace`, the method through the `ref` itself, for the row form too (its copy in a local hid what the rows wrote).
   A loop that marks rows or emits records cannot go back to its rows, so it refuses a `ref` whose type its components hold.
-  Memory with no address before the rows run (`Lookup<T>`, World, the Entity in a cold branch, a tile, a buffer's or an
-  array's elements) is `Symbols.Unlocated`: the method stays row by row without the copy. A new kind of parameter through
-  which a row reads memory gets its case in `MayShareMemory` (testable once a run) or `Unlocated`, and one in ReduceAliasTests.
-  Static memory is found in the body and its helpers (`Shared/StaticMemory.cs`, D192): a field and an array's elements are
-  tested by address too, a class instance or collection is `Unlocated`; its cases are in StaticArrayTests.
+  A `T` read through a `Lookup<T>` is looked for once per pass (`Lookup<T>.MayHold` / `Holds`, a field of the job): outside
+  the address range of the world's columns it lies in none, inside it the tables are searched once the rows that ran one by
+  one pay for that, so a pass of few rows in a world of many tables costs what it did.
+  Memory with no address before the rows run (World, any Entity, a tile, a buffer's or an array's elements, what a looked-up
+  `T` leads to) is `Symbols.Unlocated`: the method stays row by row without the copy. A new kind of parameter through
+  which a row reads memory gets its case in `MayShareMemory` (testable once a run or a pass) or `Unlocated`, and one in ReduceAliasTests.
+  Static memory is found in the body and its helpers (`Shared/BodyMemory.cs`, D192): a field and an array's elements are
+  tested by address too, a class instance or collection is `Unlocated`; its cases are in StaticArrayTests. The same walk
+  finds components read through an `Entity`, whether it is the row's, one a component holds or one an index found
+  (`ReadsThrough`): by the types of the parameters alone, `f.Target.Get<Score>()` summed into a copy that missed the writes.
 - **Per-chunk parameters**: `Reduce<T>` (lane partials combined in chunk order), `Emit<T>` (records of the passing
   rows compacted, in row order); a singleton or a value of the caller's (a number, a bool, a struct of them) taken by
   `ref` and written only as reductions (`Kernel.RunningTotals`, `Summed`: identity accumulators folded into it once per

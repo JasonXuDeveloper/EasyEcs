@@ -2354,7 +2354,7 @@ numbers are written once about the final code).
       - [x] `ParallelQueryComparison` 1.06 (DefaultEcs): done, D192 (branch `parallel-query`). It was scalar: the nearest of 16
             points of two private `static readonly float[]`. Vector loops now read arrays of such fields (`Kernel.Arrays.cs`:
             at constants, at an unrolled loop's counter, as a table), their length tested once per run, and a caller's `ref`
-            into any static field the method reads runs row by row (`Shared/StaticMemory.cs`). On the VM 437-727 us -> 118-173
+            into any static field the method reads runs row by row (`Shared/BodyMemory.cs`). On the VM 437-727 us -> 118-173
             (six interleaved rounds; DefaultEcs 494-908). CI's number is still to be taken.
       - [ ] **A deconstruction of a table's element in a helper's loop** (`var (x, y) = waypoints[i]`,
             `ParallelPassBenchmark.SteerAgent`, also `ChunkSizeBenchmark`'s) keeps the method scalar: "is not supported". Read
@@ -2378,12 +2378,21 @@ numbers are written once about the final code).
             elements) that holds the variable's type keeps the method row by row, on the variable itself (EECS055,
             `Symbols.Unlocated`, `ReduceAliasTests`); so does a loop that marks rows or emits records for a `ref` of a type its
             components hold.
-      - [ ] **A sum through `Lookup<T>` into a caller's `ref` of a type T holds is slower than before D191** (three interleaved
-            rounds): 10 rows 1.21-1.28 (34-35 -> 42-45 ns), 1,000 rows 1.08-1.20, with holes 1.07-1.11 and 0.95-1.06. The old form
-            summed into a copy, which gave wrong results where the variable lies in a T. Cause, read in the listing: each
-            row loads, adds to and stores the variable, so the rows form a chain through memory (that this is the whole 0.8 ns
-            a row is inferred). Next: one bounded search per pass of the tables that hold T for the variable's address, in the
-            entry point that already chooses the job by the prefetch gate; outside them the copy or the vector loop.
+      - [x] **A sum through `Lookup<T>` into a caller's `ref` of a type T holds was slower than before D191** (D191, branch
+            `lookup-sum`): the variable is looked for once per pass (`Lookup<T>.MayHold`, two comparisons with the address range of
+            the world's columns; `Holds`, a search of the tables only once the pass has run 32 rows for each), and the rows
+            run on the copy where it lies in none. Against the form on the variable, three interleaved rounds: 10 rows 0.82-0.88
+            (38-40 -> 32-34 ns), 1,000 rows level. The chain through memory named here before was not the cost at 1,000
+            rows: with it gone the time stays. Against the untested copy of 9ac8054b, 1.02-1.06 at 10 rows (the test) and
+            1.04-1.08 at 1,000, whose cause is open: the loop has the same instructions, and neither its shape, its offset (the
+            instructions timed at 16 offsets: 1,620-1,735 ns at each) nor a run in place explains it; a pass with no
+            test takes 1,745-1,802 in the same build. Found with it: a component read through an `Entity` a component holds, or one an
+            index found, was summed into a stale copy (`BodyMemory.ReadsThrough`).
+      - [ ] **EECS055 says a gather loop is "up to 1.1 times as slow"**: `LookupSumBenchmark.Gathered`, one `int` a row from one
+            table, is 1.42-1.59 times the row loop's time at 10 rows and 1.13-1.23 at 1,000. Measure light bodies again and
+            correct the text, or give short runs to the method. A gather that reduces also keeps a call per run: the runner does
+            not inline its 256-bit loop, which takes the 8 to 15 rows the 512-bit one leaves ("too many locals", `inlining.sh
+            LookupSumBenchmark`; a gather into a `Reduce<T>` has it too).
       - [x] `OperationBenchmark` Iterate3 1.03 and Iterate2Simd 1.04 (Friflo), `FragmentationComparison` 1.20 at 16 archetypes
             (Friflo's hand-written vectors): vector loops already. Measured by size on the VM (2026-12-26, two rounds):
             Iterate3 leads Friflo by 2.6 at 1,000 entities (0.18 us against 0.47), 2.1 at 10,000 and 1.2-1.3 at 100,000:

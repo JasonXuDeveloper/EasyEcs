@@ -97,6 +97,41 @@ public readonly ref struct Lookup<T> where T : struct, IComponent
     public static bool PrefetchesPastL2(World world) => LookupLanes.Prefetches(world, Unsafe.SizeOf<T>(), CacheSizes.L2OrLastLevel);
 
     /// <summary>
+    /// Where a pass's search for <paramref name="value"/>, a caller's by <c>ref</c>, among the rows it reads through this
+    /// lookup starts: 0, it lies in none (no table looked at: <see cref="DirectRows.MayHold"/>), or 1,
+    /// <see cref="Holds"/> decides. Generated code reads it once per pass, which makes no structural change, so no column of
+    /// <typeparamref name="T"/> moves or comes while its rows run.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static unsafe nint MayHold<TValue>(World world, ref readonly TValue value) =>
+        RuntimeHelpers.IsReferenceOrContainsReferences<T>() || world.Direct.MayHold((nint)Unsafe.AsPointer(ref Unsafe.AsRef(in value))) ? 1 : 0; // a managed column is an array of the GC's
+
+    /// <summary>
+    /// Whether the next <paramref name="rows"/> rows of a pass run one by one through <paramref name="value"/>, a caller's by
+    /// <c>ref</c>: it lies in a <typeparamref name="T"/> (each row may read what the one before wrote), or that is not known
+    /// yet. The search walks the world's tables, so it waits until the pass has run <see cref="RowsPerTable"/> rows for each:
+    /// a pass of few rows in a world of many tables never pays for it. <paramref name="seen"/>, from
+    /// <see cref="MayHold{TValue}"/>, is one more than the rows so far, then 0 (it lies in none) or -1 (in one).
+    /// Generated code calls this at the start of each run.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Holds<TValue>(World world, ref readonly TValue value, nint rows, ref nint seen) =>
+        seen != 0 && (seen < 0 || Search(world, in value, rows, ref seen));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Search<TValue>(World world, ref readonly TValue value, nint rows, ref nint seen)
+    {
+        seen += rows;
+        if (seen <= (nint)world.TableCount * RowsPerTable) return true;
+        bool holds = world.HasInColumn<T, TValue>(in value);
+        seen = holds ? -1 : 0;
+        return holds;
+    }
+
+    /// <summary>The rows whose time one table of <see cref="Holds"/>' search may take a few hundredths of.</summary>
+    private const int RowsPerTable = 32;
+
+    /// <summary>
     /// A vector loop's prefetches for the vector of <paramref name="count"/> rows at row <paramref name="i"/> of a run of
     /// <paramref name="rows"/>: the records of the rows 2 <paramref name="distance"/> past it and the rows of
     /// <typeparamref name="T"/> of the rows <paramref name="distance"/> past it; each row's entity index is lane
