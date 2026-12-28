@@ -274,6 +274,26 @@ public class EntityListTests(bool native, long cache)
         AssertWalks(list, entities[..199]);
     }
 
+    /// <summary>
+    /// A list assigned longer again: the entity past its end was left out of the block's last check, so its row may be stale
+    /// although the block is marked and every entity is the one it had there.
+    /// </summary>
+    [Test]
+    public void AnAssignThatGrowsAgainChecksTheBlock()
+    {
+        var entities = Wounded(40);
+        var list = Listed(entities);
+        AssertWalks(list, entities);
+        list.RemoveAtSwapBack(39);
+        entities[39].Destroy();
+        for (int i = 0; i < 3; i++) _world.CreateEntity(new ListedWound(-7)); // may take the row
+        AssertWalks(list, entities[..39]);
+        list.Assign(entities);
+        AssertWalks(list, entities);
+        list.Assign(entities); // nothing changed
+        AssertWalks(list, entities);
+    }
+
     // ---- the world between two walks and inside one ----
 
     /// <summary>
@@ -530,7 +550,7 @@ public class EntityListTests(bool native, long cache)
         }
 
         var written = new List<int>();
-        foreach (var row in _world.Query<ListedMark>(default(QueryFilter).Changed<ListedMark>(mark))) written.Add(Array.IndexOf(entities, row.Entity));
+        foreach (var row in _world.Read<ListedMark>(default(QueryFilter).Changed<ListedMark>(mark))) written.Add(Array.IndexOf(entities, row.Entity));
         written.Sort();
         Assert.That(written, Is.EqualTo(Enumerable.Range(0, 200).Where(n => n % 4 < 2)));
     }
