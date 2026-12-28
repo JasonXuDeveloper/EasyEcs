@@ -333,7 +333,8 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   `!=` is the and of its fields' equalities / the or of their inequalities (shape 32: Sync, Same; whole runs at 512
   bits alone, where 16 rows a vector pay the deinterleave of both values: at 8 the method's one compare a row won,
   Sync 1.4x with AVX2; below AVX-512 a pass of its own runs the method's own job, whose runner beat the same rows
-  through the masked one by 5-9 % at 1,000 rows), and a method whose
+  through the masked one by 5-9 % at 1,000 rows; a record struct's compiler-written `==` is `Equals` of each field,
+  NaN equal to NaN, at every width: FieldwiseEquality, RecordEqualityBenchmark), and a method whose
   every write is under its last `if` skips a vector of rows none passes before its stores (`Code.Skip`), by
   what the skip saves, since the pass rate is not in the code (shape 34: several lanes written a row, a test every
   vector, before the loads the mask does not read; one lane, and the lane kernel's step, a test and then blocks untested
