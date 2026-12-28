@@ -41,3 +41,34 @@ a plain `Entity` looks its component up again.
 
 **Also to measure:** worlds of many tables; a tick with 0.1 %, 1 % and 10 % of the listed entities moved or destroyed; two to four walks a tick
 of one list; the list growing and shrinking. The gain must hold in the real implementation, not only in the probe.
+
+## Stage 1: the real implementation (`EntityList`, internal)
+
+`Lookups/EntityList.cs` + ArityGenerator's `EntityListWalks.g.cs`; tests `Lookups/EntityListTests.cs`; benchmarks
+`Lookups/EntityListBenchmark.cs`. A place is a table id and a row; one `StorageVersion` (64 bits now: it does not wrap) per 64 entities
+says whether their places are right. `--dev` job, two rounds, one walk over the whole list in random order, us, the tick's
+moves subtracted; the 2.1 GHz VM (Sapphire Rapids, 2 MiB L2):
+
+| Walk | 10,000 | 100,000 | 262,144 |
+| --- | --- | --- | --- |
+| Handles | 32-33 | 692-697 | 2,238-2,298 |
+| `world.Prefetch` | 28-29 | 493-499 | 1,470-1,501 |
+| DefaultEcs | 13 | 191-200 | 973-986 |
+| **List, no row moved** | 16-17 | 200-208 | 881-934 |
+| List, one row moved since | 29-30 | 491-496 | 1,661-1,701 |
+| List, 1 % moved since | 31-32 | 518-538 | 2,042-2,114 |
+| List filled with others, then walked | 52-54 | 818-832 | 2,327-2,353 |
+| The caller's own handles compared at each walk, no row moved | 25-26 | 346-352 | 1,191-1,240 |
+
+What was found on the way:
+- `EntityId ==` on ids the JIT holds in registers writes two halves to the stack and reads them back as one word: a store that is
+  not forwarded. With that and a branch on the last table looked at, the first version took 86 us at 10,000 after a move, now 30. `EntityList` compares words in memory; the
+  operator itself is unchanged and worth its own item.
+- One field more in the walk is spilled and reloaded at every step; the walk has five that live across its cold calls.
+- A prefetch pays only while a check runs (two misses an entity): a walk that finds its rows right overlaps its misses by itself, and
+  prefetching a block first cost 1.5x at 100,000.
+- After a structural change made by the body the elements left in the block look themselves up (up to 63), instead of
+  checking again: one comparison less a step.
+
+Open after stage 1: the first walk after any structural change of the world pays the check, also when no listed row moved
+(a version per table would spare it, at a write per moved row); ids and names of the public form.
