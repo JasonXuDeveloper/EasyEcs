@@ -2332,6 +2332,8 @@ numbers are written once about the final code).
             as the 16-byte records outgrow it (inferred from the sizes; no cache counters were read). Without the version check a 4-byte map is level, so the check, the
             entry's size and the handle's world are the distance. Two instructions fewer on today's path: level. Numbers in
             D187's "Considered"; the verdict and what would change it in `docs/owner-review.md`.
+      - [ ] **A list of handles that keeps its rows** (owner, L77): random access past DefaultEcs for a list walked again.
+            Design, probe numbers and what is open: `designs/kept-rows.md`. After the deconstruction item (one Opus agent at a time).
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
