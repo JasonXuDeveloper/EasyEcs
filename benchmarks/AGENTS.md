@@ -164,6 +164,8 @@ Lookups/LookupGatherBenchmark.cs   a pass reading other entities: the vector loo
                                    bits); light, bearing and heavy bodies
 Lookups/LookupOrderBenchmark.cs    LookupChase's and LookupGather's passes with the readers' table in random order
                                    against ordered by target: L1
+Lookups/LookupSumBenchmark.cs      a sum of other entities' component into the caller's ref: a local, a field of another
+                                   component, one of the rows read; 10 and 1,000 rows in a world of 2 and 1,000 tables
 Lookups/PrefetchFormsBenchmark.cs  ProbePrefetch: index probes, unique and shared keys, parallel, lambda;
                                    ChaseFormsPrefetch: buffer chases and a fused walk; IdListPrefetch:
                                    DestroyEntities and SaveEntities of random ids; each with the gate Auto / Off / On
@@ -367,7 +369,7 @@ VectorLoops/LateHolesBenchmark.cs           vector loops whose runner reached Ti
                                             words' tables and lane masks
 VectorLoops/ReduceOpBenchmark.cs            each operation of the reductions' table into the caller's variable against the method row
                                             by row; searches that find nothing or their row early; rows with holes;
-                                            a sum of other entities' values (Lookup), which stays row by row
+                                            a sum of other entities' values (Lookup)
 VectorLoops/SeveralChangesBenchmark.cs      several structural changes in one method, by the rate of rows that change (1 to 100 %):
                                             the vector loop against the method row by row
 VectorLoops/StaticArrayBenchmark.cs         arrays of static readonly fields read in a vector loop: Steer the nearest of a helper's 16
