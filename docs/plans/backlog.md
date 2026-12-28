@@ -2333,16 +2333,22 @@ numbers are written once about the final code).
             entry's size and the handle's world are the distance. Two instructions fewer on today's path: level. Numbers in
             D187's "Considered"; the verdict and what would change it in `docs/owner-review.md`.
       - [ ] **A list of handles that keeps its rows** (owner, L77): random access past DefaultEcs for a list walked again.
-            Design, probe numbers and what is open: `designs/kept-rows.md`. After the deconstruction item (one Opus agent at a time).
+            Design, numbers and what is open: `designs/kept-rows.md` (branch `kept-rows`). Stage 1 done; public form chosen (L79: a type
+            `EntityList`). Stage 2 running: a moved version per table tried first, then the full feature (docs, analyzer, comparison row).
+      - [ ] **`EntityId ==` on ids in registers** writes two halves to the stack and reads them back as one word (a store that is not
+            forwarded; found by the item above): compare as one word where the listing shows it, and measure.
             Its docs also fill the one gap of the check below: `features` and `choose` have no entry for lists of handles
             (`world.Prefetch`, and this one), and a sample that walks a list of handles again takes it.
       - [ ] **Samples, demo and docs against the public API** (owner, L78), checked 2026-12-28 on 8a8d0883: of the 373 public
             names of `reference/`, every one a user calls is in `api.mdx` and the guides, in both languages, except
             `ComponentSet.ContainsSingleton` (guide) and the generated members of `ChildOf` and `EntityRandom` (`api.mdx` lists the pattern
             `SetX`, not each); no sample, template or demo file uses an older form. VoxelServer's water stays hand-written
-            (cells tried three times and slower, D133), its scent cannot be written as cells. Left: the entries named above,
-            each system of the samples that has no vector loop looked at again once the deconstruction item is merged, and the
-            same check repeated on the final code (docs item 3).
+            (cells tried three times and slower, D133), its scent cannot be written as cells. Each loop without a vector form
+            in the samples and the demo listed again with the merged generator (EECS055 as a warning): 14, each for a reason
+            of its work (a key probe, a list per row, a write into the host's buffer, a flag beside an 8-byte tick). Two came from
+            the generator and are fixed (branch `record-equality`): a record struct's `==` is compared field by field (0.05-0.85 of the
+            row loop's time, `RecordEqualityBenchmark`), and a refused condition names its key probe, not "from bool to bool". Left:
+            the entries named above, and the same check repeated on the final code (docs item 3).
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the

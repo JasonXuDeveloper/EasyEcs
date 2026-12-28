@@ -304,10 +304,20 @@ internal sealed partial class Kernel
     }
 
     /// <summary>
+    /// The compiler wrote the equality of <paramref name="type"/>, a record struct: <c>Equals</c> of every field, nested
+    /// record structs the same way. One written by hand (an <c>Equals</c> or an operator) says something else.
+    /// </summary>
+    private static bool FieldwiseEquality(ITypeSymbol type) =>
+        type is INamedTypeSymbol { IsRecord: true, TypeKind: TypeKind.Struct }
+        && type.GetMembers("Equals").OfType<IMethodSymbol>().All(m => m.IsImplicitlyDeclared)
+        && type.GetMembers().OfType<IFieldSymbol>().All(f => f.IsStatic || IsLaneType(f.Type) || FieldwiseEquality(f.Type));
+
+    /// <summary>
     /// <c>a == b</c> / <c>a != b</c> of a vector type as a mask: the and of its lanes' equalities, or the or of their
     /// inequalities (System.Numerics' compares each field as floats, NaN unequal and the zeros equal, as
     /// <c>Vector128.EqualsAll</c>; Godot's compares each field with <c>==</c>; <c>!=</c> is the negation of <c>==</c>
-    /// in both), so a row passes exactly where the method's compare does.
+    /// in both), so a row passes exactly where the method's compare does. A record struct's own compares each field with
+    /// <c>Equals</c> (<see cref="FieldwiseEquality"/>), to which two NaN are equal.
     /// </summary>
     private string VectorEquality(IBinaryOperation b)
     {
@@ -315,15 +325,23 @@ internal sealed partial class Kernel
         var (l, r) = (StructOf(b.LeftOperand), StructOf(b.RightOperand));
         if (l.Length != paths.Length || r.Length != paths.Length || l.Any(x => x == null) || r.Any(x => x == null))
             throw new Unsupported($"'{Text(b)}' compares every field, which a loop of one field at a time does not hold");
-        _equality = true;
+        bool record = !KnownVector(b.OperatorMethod!.ContainingType);
+        _equality |= !record; // a row of a vector type is one packed compare, a record struct's a branch per field
         bool equals = b.OperatorKind == BinaryOperatorKind.Equals;
         // a != of two columns that are each the whole vector, its lanes floats: the rows compared as they lie (Code.RowTest)
-        if (!equals && WholeColumn(b.LeftOperand, paths.Length) is { } left && WholeColumn(b.RightOperand, paths.Length) is { } right
+        if (!equals && !record && WholeColumn(b.LeftOperand, paths.Length) is { } left && WholeColumn(b.RightOperand, paths.Length) is { } right
             && paths.Length is 2 or 4 && paths.All(f => f[f.Length - 1].Type.SpecialType == SpecialType.System_Single))
             _rowTest = (b, left, right, paths.Length);
         var lanes = Enumerable.Range(0, paths.Length).Select(f =>
         {
-            string eq = Compare("Equals", l[f]!, r[f]!, paths[f][paths[f].Length - 1].Type);
+            var type = paths[f][paths[f].Length - 1].Type;
+            string eq;
+            if (record && IsFloat(type))
+            {
+                string x = Hold(l[f]!, type), y = Hold(r[f]!, type);
+                eq = $"({Compare("Equals", x, y, type)} | ~({Compare("Equals", x, x, type)} | {Compare("Equals", y, y, type)}))";
+            }
+            else eq = Compare("Equals", l[f]!, r[f]!, type);
             return equals ? eq : $"(~{eq})";
         });
         return $"({string.Join(equals ? " & " : " | ", lanes)})";

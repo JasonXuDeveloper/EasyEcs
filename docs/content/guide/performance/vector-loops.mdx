@@ -264,6 +264,8 @@ as the numbers it holds, and `float`, `int` and `uint` mix freely. Records of tw
 - local variables, `=`, compound assignment, `++` / `--`;
 - deconstruction (`var (x, y) = points[i]`, `(a, b) = (b, a)`) of a tuple, a record struct, or a struct whose `Deconstruct`
   only hands out its fields. Each part has the type of its variable: convert it in a statement of its own;
+- `==` and `!=` of two vectors, or of two values of a record struct whose equality the compiler wrote (`if (seen.Cell == at.Cell)
+  return;`). An `Equals` written by hand keeps the method row by row;
 - `+ - * /`, `%` of integers, `& | ^ ~`, shifts, comparisons, `&&`, `||`, `!`;
 - `?:`, `if` / `else`, `return`;
 - `switch` expressions and statements, and patterns (property, positional, relational, `var`) over numbers, enums and

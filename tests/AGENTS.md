@@ -426,6 +426,8 @@ VectorLoops/LaneMathTests.cs        the math a vector loop lowers: integer divis
                                     against the scalar operations; every 32-bit input under the explicit category
                                     Exhaustive
 VectorLoops/LanesTests.cs           Lanes.Compact and Lanes.Selection against a plain walk, every mask shape and length
+VectorLoops/RecordEqualityTests.cs  the == and != the compiler writes for a record struct as lanes (floats, enums, nested records, a
+                                    singleton's, doubles) against their twins row by row; an Equals written by hand stays the method's
 VectorLoops/ReduceAliasTests.cs     a caller's ref that lies in what a pass reads through each kind of parameter (Lookup, World,
                                     Entity, buffer, array, span, tile, in values): the method's result on the rows; which types
                                     keep the vector loop or the run's copy

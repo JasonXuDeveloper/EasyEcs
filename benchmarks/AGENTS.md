@@ -372,6 +372,8 @@ VectorLoops/LaneKernelStudy.cs              the study's forms Core does not ship
                                             one call per run holding the three widths, as Core's whole runs)
 VectorLoops/LateHolesBenchmark.cs           vector loops whose runner reached Tier1 before their table had holes: the masked
                                             words' tables and lane masks
+VectorLoops/RecordEqualityBenchmark.cs      the compiler's equality of a record struct in a vector loop against row by row: two ints and two
+                                            floats, 10 or 50 % of the rows different
 VectorLoops/ReduceOpBenchmark.cs            each operation of the reductions' table into the caller's variable against the method row
                                             by row; searches that find nothing or their row early; rows with holes;
                                             a sum of other entities' values (Lookup)
