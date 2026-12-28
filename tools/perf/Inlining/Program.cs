@@ -9,7 +9,7 @@ using System.Reflection;
 // inlines, masked words and the last rows of a run included. Prints each job member (a type of a generated __ForEach
 // class), lane kernel walk and lane operation a method failed to inline and why; exit code 1 if there is one.
 string[] classes = args.Length > 0 ? args : ["KernelBenchmark", "WorldSimulationBenchmark", "BattleServerBenchmark", "MultiWorldBenchmark",
-    "FusionBenchmark", "LookupGatherBenchmark"];
+    "FusionBenchmark", "LookupGatherBenchmark", "LookupSumBenchmark"];
 using var listener = new Inlining();
 var assembly = typeof(EasyEcs.Benchmark.KernelBenchmark).Assembly;
 foreach (var name in classes)
