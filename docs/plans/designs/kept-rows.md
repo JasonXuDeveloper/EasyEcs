@@ -60,6 +60,9 @@ moves subtracted; the 2.1 GHz VM (Sapphire Rapids, 2 MiB L2):
 | List filled with others, then walked | 52-54 | 818-832 | 2,327-2,353 |
 | The caller's own handles compared at each walk, no row moved | 25-26 | 346-352 | 1,191-1,240 |
 
+The handles' row was measured before `Entity.At` took the table by reference (one move fewer in a handle's access). One
+round after it, no row moved: handles 28.6 / 654 / 2,079, the list 17.2 / 196 / 911, prefetching 17.3 / 198 / 897.
+
 What was found on the way:
 - `EntityId ==` on ids the JIT holds in registers writes two halves to the stack and reads them back as one word: a store that is
   not forwarded. With that and a branch on the last table looked at, the first version took 86 us at 10,000 after a move, now 30. `EntityList` compares words in memory; the
