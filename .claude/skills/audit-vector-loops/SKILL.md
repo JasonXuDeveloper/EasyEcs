@@ -89,9 +89,10 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
 - **Reads**: `in` / `ref` component parameters (one column load per lane group, interleaved fields deinterleaved),
   `Maybe<T>` (presence as a lane mask), singletons (broadcast once per pass), constants and job fields. Reads of other
   entities through `Lookup<T>` (`lookup[id]`, `Read`, `Has` at an `EntityId` lane) are AVX2 gathers from the one table
-  a vector's targets live in (Kernel.Lookups.cs, D131), written only for `SimdMode.Require`: measured 0.64-0.85 of the
-  method row by row with targets in 1 or 4 tables, 0.97-1.13 with targets random over 64 tables (where targets live is
-  the data's, so Auto keeps the rows one by one and EECS055 says why, Info). A vector it cannot resolve leaves before
+  a vector's targets live in (Kernel.Lookups.cs, D131), written only for `SimdMode.Require`: what they
+  take depends on the rows, the body and where the targets live (D131's tables: 0.5-0.8 of the method row by row over
+  100,000 rows, up to 1.2 over 1,000, more below), which is the data's, so Auto keeps the rows one by one and EECS055 says why
+  (Info); a run of fewer than `LookupLanes.FewestRows` rows is the method's. A vector it cannot resolve leaves before
   its gathers and backs off (3, 15, 63 vectors run the method in one out-of-line call per span); a change there is
   measured with `LookupGatherBenchmark` (all three spreads, 1k to 1M) and the tests in `KernelLookupTests` (every form
   against its `SimdMode.Off` twin, bit for bit, 1 and 4 threads, 0 B). Sorting the reads by target table was measured
@@ -287,7 +288,7 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   inlines it at 512, 256, then 128 bits: a whole run's walks into one `NoInlining` method per run, the job passed by
   value (walks inlined into the runner exhaust its inlining budget, a method per width costs a call per width on small
   tables), or, for a walk of at most 16 lane operations over at most 6 components, into the runner itself
-  (`LaneKernel.RunInlined`, `SystemGenerator.InlinesWalk`: the runner's three call sites take three widths each, and past
+  (`LaneKernel.RunInlined`, `SystemGenerator.InlinesWalk`: the runner takes three widths, and past
   that edge it reaches the JIT's 512 locals; a change to the step's text or to the runner rechecks the edge with the
   sweep of lane-kernel.md, "The call per run", and `tools/perf/inlining.sh`, which reports lane operations left as
   calls), a masked word's walks into the runner's walk over words (`MaskedRuns`, a root holding nothing else of the
@@ -616,6 +617,10 @@ computing. Lessons so far (MultiWorld, .NET 10, AVX-512):
   Count declarations, not live ranges: release Roslyn gives every declared local its own slot, even in disjoint
   scopes; a `default` struct argument adds a temp and so does every `out _`. Check a change with `tools/perf/inlining.sh`
   (it lists every generated job a runner does not inline).
+  "too many locals" on a job within 32 is the other limit: the root has reached the 512 JIT locals (arguments, returns and
+  temporaries of every inlinee included), and each call site of the job in the runner takes its whole share again. Look
+  first for a second call site (D194), then for a helper with fewer temporaries; a `NoInlining` helper called in the loop
+  spills its vectors (`PrefetchAhead`: 1.15-1.19 of the time).
 - **The JIT does not hoist a constant out of a block that a `continue` skips**: in masked and gather loops keep the
   broadcast in a setup local; a literal in place pays only in loops over whole vectors (D135).
   Read why an inline failed from the runtime's own events, not by guessing: an in-process `EventListener` on
