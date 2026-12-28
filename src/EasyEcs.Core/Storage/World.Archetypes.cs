@@ -261,9 +261,36 @@ public sealed partial class World
     /// </summary>
     private Archetype GetOrCreateArchetype(in BitMask mask, Archetype like = null, int regroup = -1, int group = 0)
     {
+        if (like != null) ThrowIfUnloaded(like);
         var componentMask = ComponentInfo.AnyTracked ? WithCompanions(in mask) : mask;
         int[] groups = like?.Groups != null || regroup >= 0 ? GroupsOf(in componentMask, like, regroup, group) : null;
         return Table(in componentMask, groups);
+    }
+
+    /// <summary>This world is a prefab's and holds a component of a plugin that has unloaded (<see cref="Collectible.Unregistered"/>).</summary>
+    internal volatile bool HoldsUnloaded;
+
+    /// <summary>
+    /// Before anything of <paramref name="store"/>, a prefab's world, is copied or reserved: throws when an entity of it
+    /// has a component of an unloaded plugin, so a group is made whole or not at all. One test for every other prefab.
+    /// </summary>
+    private static void ThrowIfUnloaded(World store)
+    {
+        if (!store.HoldsUnloaded) return;
+        foreach (var table in store._allArchetypes)
+            if (table.Count != 0) // not the empty tables the prefab passed through
+                ThrowIfUnloaded(table);
+    }
+
+    /// <summary>
+    /// Throws when a component of <paramref name="table"/> is no longer registered: only a prefab's can be, as it keeps no
+    /// type of an unloaded context (<see cref="Collectible.TrackPrefab"/>). O(columns), once per new transition or copy.
+    /// </summary>
+    private static void ThrowIfUnloaded(Archetype table)
+    {
+        for (int c = 0; c < table.Components.Length; c++)
+            if (ComponentInfo.TryOf(table.Components[c]) == null)
+                throw new InvalidOperationException($"The prefab holds {table.Info(c).Name}, a component of a plugin that has unloaded: build the prefab again from the types loaded now");
     }
 
     /// <summary>

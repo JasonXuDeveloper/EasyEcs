@@ -13,7 +13,7 @@ namespace EasyEcs;
 /// <see cref="ComponentType{T}"/> assigns the bit; read lock-free (copy-on-write array).
 /// <br/>
 /// Bits of types from a collectible AssemblyLoadContext are released when it unloads (<see cref="Release"/>) and reused
-/// once no live world mentions them any more (<see cref="Reclaim"/>): reloading game logic does not grow the masks.
+/// once no live world mentions them any more (<see cref="Reclaim"/>) and no live prefab holds them: reloading game logic does not grow the masks.
 /// </summary>
 internal abstract class ComponentInfo
 {
@@ -150,12 +150,13 @@ internal abstract class ComponentInfo
         lock (RegisterLock)
         {
             if (Free.Count == 0 && _released != 0) ReclaimLocked();
+            int lowest = -1;
+            for (int i = 0; i < Free.Count; i++)
+                if ((lowest < 0 || Free[i] < Free[lowest]) && !Collectible.HeldByPrefab(Free[i]))
+                    lowest = i;
             int bit;
-            if (Free.Count > 0)
+            if (lowest >= 0)
             {
-                int lowest = 0;
-                for (int i = 1; i < Free.Count; i++)
-                    if (Free[i] < Free[lowest]) lowest = i;
                 bit = Free[lowest];
                 Free.RemoveAt(lowest);
             }
@@ -201,6 +202,7 @@ internal abstract class ComponentInfo
         {
             if (all[bit] is not { _isReleased: true } || Collectible.InUse(bit)) continue;
             all[bit] = null; // the type's last reference from EasyEcs: its context can be collected
+            Collectible.Unregistered(bit);
             Free.Add(bit);
             _released--;
         }

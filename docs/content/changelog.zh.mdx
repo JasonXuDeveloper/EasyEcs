@@ -205,6 +205,7 @@ icon: RotateCcwClock
   数量抛出 `ArgumentOutOfRangeException`。
 - 遍历 `World.Entities` 途中又创建了大量实体时，也会跳过途中销毁的实体。
 - `Dispose` 把各行 `DynamicBuffer` 的列表还给回收池。
+- 用自己的组件创建 `Prefab` 的插件现在能卸载。见[卸载插件的类型](/zh/docs/guide/saves/migration-and-unload#remove-types)。
 - 私有或 `file` 结构体不再抢走别处同名结构体的生成成员。EECS033 不再建议另一个同名组件的生成成员（那个修复会读错组件）。
 - 代码修复不再留下后续诊断，同一个修复应用两次也不再崩溃。
 

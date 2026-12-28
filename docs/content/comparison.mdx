@@ -200,7 +200,11 @@ column's address with [one load](/en/docs/decisions#d187-direct-rows), but it st
 bytes with its version, table and row. DefaultEcs keeps one pool per component type and a map from entity id to its place
 there, 4 bytes per entity, so it skips the table and its map stays in cache with far more entities. That is what a sparse
 pool is good at, and DefaultEcs stays clearly faster here. The checks differ too: EasyEcs and Friflo throw on the handle
-of a destroyed entity, while the Arch and DefaultEcs calls do not check. For work on many entities of a kind, a query walks the rows in order and needs no handle.
+of a destroyed entity, while the Arch and DefaultEcs calls do not check.
+
+`EasyEcs_Prefetch` is the same loop over [`world.Prefetch<Wounds>`](/en/docs/decisions#d188-prefetch-loop). It loads the
+records and rows of the next handles ahead of time once they outgrow one core's L2 cache; in a world that still fits there
+it runs as the plain loop. For work on many entities of a kind, a query walks the rows in order and needs no handle.
 
 ## Many small tables [#fragmentation]
 

@@ -100,6 +100,7 @@ public sealed partial class World : IDisposable
         // Every table's rows are at most the prefab's entities: once their total fits, no product below overflows.
         if ((long)prefab.Store.EntityCount * count > Array.MaxLength - _nextId)
             throw new ArgumentOutOfRangeException(nameof(count), count, "More entities than a world can hold.");
+        ThrowIfUnloaded(prefab.Store);
         using (Structural())
         {
             var tables = prefab.Store._allArchetypes;
@@ -132,6 +133,7 @@ public sealed partial class World : IDisposable
     public void ReserveBuffers(Prefab prefab, int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ThrowIfUnloaded(prefab.Store);
         var tables = prefab.Store._allArchetypes;
         for (int i = 0; i < tables.Length; i++)
         {

@@ -183,7 +183,7 @@ Decisions and records the reports found missing:
       (`guide/changes/structural-changes`, `getting-started`, `project-structure`), say that an absolute deadline read every
       tick and written once (`clock.Tick < cooldown.Until`, VoxelServer's Zombies) writes no row per tick, and when a
       countdown is still the right form (the entity does more than go when it runs out).
-- [ ] (W14: open, the demo bundle rebuild) **The live demo's comparison** (owner, 2026-11-07): `MovementBatchSystem.Move` (and `DragBatchSystem`) become the
+- [x] (W14: the demo rebuilt with every merge that changes Core or the demo) **The live demo's comparison** (owner, 2026-11-07): `MovementBatchSystem.Move` (and `DragBatchSystem`) become the
       plain form, so `demo.mdx` + zh compare the generated vector loop with the per-entity loop (`SimdMode.Off`), not
       hand SIMD with generated SIMD; `demo/EasyEcs.Demo/Groups.cs` (6-11) and the host's labels follow; the page
       includes the new files; `bun run demo:build` and commit `docs/public/demo`.
@@ -3755,7 +3755,7 @@ Wide rows of 8-byte words and the AVX2 form (#160; commits c078128 + 042e8a5, te
   the bare entry-point call. **Fixes**: EECS021 on a private runner method, EECS036 on a key named `Key` (the type got
   no index and `Lookup.Find` failed with CS0315), EECS086 on methods that change structure; a key probe in a helper of
   the method's own type no longer throws (the generator now prepares the index for it).
-- [ ] (W14: open, the owner's decision) **decisions.mdx + zh**: A14's two candidates and the IForSpan rule are in `docs/owner-review.md`; once the owner
+- [x] (W14: recorded with the analyzer's rules not added; L68) **decisions.mdx + zh**: A14's two candidates and the IForSpan rule are in `docs/owner-review.md`; once the owner
   settles them, a record each.
 - [x] (W14: nothing to add) **zh XML** (`tools/docs/ApiDocs/zh`): none (no public API changed).
 
@@ -4018,7 +4018,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       (a flat job: 512, 256, 128, then the method; other jobs: Vector512, then Vector<T>, then the method), and what
       makes a job flat (the shape above, in users' words: arithmetic of the row's fields and constants). The public
       skill (skills/easyecs) needs nothing: users write the same methods.
-- [ ] (W14: open, demo bundle rebuild) **The live demo**: Core changed, so `bun run demo:build` and commit `docs/public/demo` with its `source.sha256`
+- [x] (W14: the demo rebuilt with every merge that changes Core or the demo) **The live demo**: Core changed, so `bun run demo:build` and commit `docs/public/demo` with its `source.sha256`
       (CI compares it) before the merge to master.
 - [x] (W11: covered by the vector-loop entries, new in 4.8) **Changelog (Performance)**: the vector loop of a flat [ForEach] method (straight-line arithmetic of its
       components' fields) also runs its rows left after the widest vector at 256 and 128 bits; the generated file of
@@ -4493,7 +4493,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
 - [x] (W11: changelog performance) **Changelog (Performance):** a world's unmanaged memory on mimalloc: fewer gen2 collections, faster creation,
       capture and load; the package carries mimalloc for linux-x64/arm64, win-x64/arm64 and osx-x64/arm64, links it into
       Native AOT executables and compiles it into WebAssembly apps that build natively.
-- [ ] (W14: open, demo bundle rebuild) **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
+- [x] (W14: the demo rebuilt with every merge that changes Core or the demo) **Live demo:** rebuild the bundle in the docs pass (`bun run demo:build`, which now fetches mimalloc's sources
       first): Core and Directory.Build.targets changed, so CI's demo-source hash fails until then.
 - [x] (W14: roadmap: none) **Roadmap:** none (C19 is a backlog item).
 
@@ -5029,7 +5029,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       only with a constant.
 - [x] (W11: vector loops are new in 4.8, so no entry) **Changelog (Performance):** a vector loop over `byte`, `sbyte`, `short` or `ushort` elements compares them with a
       local or parameter of such a type; it stayed scalar before (EECS055 "compares ints that 8-bit lanes do not hold").
-- [ ] (W14: open, demo bundle rebuild) **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
+- [x] (W14: the demo rebuilt with every merge that changes Core or the demo) **Demo bundle:** `demo/EasyEcs.Demo/Components.cs` lost a stray comment line: `source.sha256` changes with the rebuild.
 
 ## Worlds on several threads and the pools (voxel-regions, 2026-12-23)
 
@@ -5053,7 +5053,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
       difference is there only with dynamic PGO: 24 launches a side 111.8 against 105.2 us (p = 0.04), without PGO 16 a
       side 271.8 against 271.4. Which choice of the JIT's differs is not known. After emit-records it is 109.6 (p = 0.19)
       and not slower in every round; the method as a user writes it is a vector loop, at half the time.
-- [ ] (W14: open, the owner's decision) **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
+- [x] (W14: recorded in D173; L69) **owner-review "Emit lists reserved for a pass's peak of chunks"**: a new chunk's list now comes at the length the
       world's longest chunk needed (one array, not the doubling chain); a peak of chunks still allocates.
 - [x] **EECS086's message and page** (corrected: `Auto` vectorizes it too, the cost is one thread; its fix now takes
       positional records): both said the method runs "without a vector loop" and that a positional record's

@@ -4685,7 +4685,8 @@ per process with lists of their own lengths kept growing at times no warm-up cou
 **Numbers.** Parallel emit passes 6-12 % faster or level at 0 B.
 
 **Considered.** Keeping only the length per process (the count still depends on how passes meet); a pool per thread
-(records are joined on the owner thread, so the lists wander).
+(records are joined on the owner thread, so the lists wander); a reserve the user states,
+`world.ReserveEmitted<T>(records)`: it would only spare a pass whose chunks grow after the warm-up a few lists, once.
 
 ## D174. `EasyEcs.Native`: a C# world driven from other languages through a C library [#d174-native-world]
 

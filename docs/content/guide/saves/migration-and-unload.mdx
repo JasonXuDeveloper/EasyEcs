@@ -325,6 +325,10 @@ dropped with every cache naming them, so the world holds no reference to the ass
 the collectible context can unload; when it does, EasyEcs forgets the types' save ids and reuses their component
 bits once no live world mentions them.
 
+A [`Prefab`](/en/docs/guide/basics/prefabs) does not keep a plugin loaded, so a plugin can keep its prefabs in static fields.
+If the host holds a prefab with a plugin's components, it must build that prefab again after a reload: instantiating the
+old one throws.
+
 ### Hot reload [#hot-reload]
 
 Saves record types by id, so a reload keeps the plugin's data: save, remove the types, unload, load the new
@@ -578,6 +582,7 @@ singleton, a system and an index, removed with `RemoveTypes` (`UnloadBenchmark`)
 | An `Entity` handle in a component | Not saved, not rewritten | [EECS017](/en/docs/guide/help/analyzer#eecs017) |
 | Loading the new plugin before unloading the old one | Ambiguous type ids: `InvalidDataException` | The reload order above |
 | Keeping references to the old plugin's systems | The context is never collected | Drop them after `RemoveTypes` |
+| Instantiating a prefab made of an unloaded plugin's components | `InvalidOperationException` | Build the prefab again after the reload |
 | `RemoveTypes` during an update or a pass | `InvalidOperationException` | [EECS041](/en/docs/guide/help/analyzer#eecs041) for a pass; at run time during an update |
 | Restoring a snapshot taken before `RemoveTypes` | `InvalidOperationException` | At run time |
 | Migrating from another thread | Both worlds belong to their owner thread | [EECS014](/en/docs/guide/help/analyzer#eecs014) |

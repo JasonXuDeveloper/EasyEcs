@@ -4,7 +4,8 @@ namespace EasyEcs;
 /// A recipe for entities: a set of component values that belongs to no world, so no query ever sees it.
 /// <see cref="World.Instantiate(Prefab)"/> creates an entity with a copy of every value, in any world. Build it once
 /// (from code or configuration) and keep it; one prefab may serve worlds on several threads as long as nobody changes
-/// it meanwhile.
+/// it meanwhile. A prefab with components of a plugin (a collectible AssemblyLoadContext) does not keep the plugin loaded;
+/// once it has unloaded, instantiating the prefab throws.
 /// <br/>
 /// A prefab may have members (<see cref="AddMember"/>): a boss with its minions and its mount. Instantiating any of
 /// them creates the whole group, and an <see cref="EntityId"/> field that names a member (<see cref="Id"/>, for
@@ -21,7 +22,7 @@ public sealed partial class Prefab
     /// <summary>An empty recipe. O(1); allocates its private store once.</summary>
     public Prefab()
     {
-        _store = new World(new WorldOptions { InitialEntityCapacity = 1 });
+        _store = NewStore(1);
         Row = _store.CreateEntity();
     }
 
@@ -32,9 +33,17 @@ public sealed partial class Prefab
     /// </summary>
     public Prefab(Prefab basePrefab)
     {
-        _store = new World(new WorldOptions { InitialEntityCapacity = basePrefab._store.EntityCount });
+        _store = NewStore(basePrefab._store.EntityCount);
         Row = _store.Instantiate(basePrefab);
         _store.MarkBuffersUncounted(); // the lists a member's ids made its own
+    }
+
+    /// <summary>The prefab's world, with room for <paramref name="members"/>.</summary>
+    private static World NewStore(int members)
+    {
+        var store = new World(new WorldOptions { InitialEntityCapacity = members });
+        Collectible.TrackPrefab(store);
+        return store;
     }
 
     private Prefab(World store)
