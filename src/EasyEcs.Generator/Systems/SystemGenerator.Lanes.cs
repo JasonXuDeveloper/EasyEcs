@@ -1982,12 +1982,12 @@ public sealed partial class SystemGenerator
     /// The most lane operations (<see cref="LaneOperations"/>) of a whole run's walk the runner inlines (Core's
     /// <c>LaneKernel.RunInlined</c>) instead of calling it once per run (<c>LaneKernel.Run</c>, a <c>NoInlining</c> walk), with
     /// at most <see cref="InlinedWalkComponents"/> components. The call costs about 20 cycles a run where the job is over
-    /// 16 bytes (passed on the stack: Haul, 2-5 % of a 1,000-row run). A walk inlined lands at each of the runner's three
-    /// call sites of Execute, three widths each, and every inlined lane operation brings temporaries: past the edge the
-    /// runner reaches the 512 locals the JIT inlines into one method ("too many locals") or its time budget, and lane
+    /// 16 bytes (passed on the stack: Haul, 2-5 % of a 1,000-row run). A walk inlined lands in the runner at three
+    /// widths, and every inlined lane operation brings temporaries: past the edge the runner reaches the 512 locals the JIT inlines into one method ("too many locals") or its time budget, and lane
     /// operations, the walk itself or the scalar tail stay calls. Measured over a sweep of flat methods of 1 to 9
     /// components (lane-kernel.md, package F, "The call per run"): with AVX-512 the first call appears at 21 operations
     /// for 5 and 6 components (23-25 for 1 to 4), at 17 for 7 to 9; with 256 bits at 26 and more; under SSE4.1 none.
+    /// The sweep ran with three call sites of Execute in the runner, which has one now: the edge lies further out.
     /// </summary>
     internal const int InlinedWalkOperations = 16;
 

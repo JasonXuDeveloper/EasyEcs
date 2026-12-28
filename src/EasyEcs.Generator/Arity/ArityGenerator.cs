@@ -1020,25 +1020,31 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 {{cons}}
                         where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
                     {
+                        if (test || archetype.Count != archetype.AliveCount)
+                        {
+                            ForEachBatchGaps<{{tps}}, TJob>(ref job, archetype, rows, test, start, end, {{bits}});
+                            return;
+                        }
+
                         ref EntityId slots = ref archetype.Slots.Ref0;
                 {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
-                        if (test)
-                        {
-                            for (int at = start; rows.NextRun(archetype, ref at, end, out int length); at += length)
-                            {
-                {{BatchRun(n, "                ", "at", "length")}}
-                            }
+                {{BatchRun(n, "        ", "start", "end - start")}}
+                    }
 
-                            return;
-                        }
-
-                        if (archetype.Count == archetype.AliveCount)
-                        {
-                {{BatchRun(n, "            ", "start", "end - start")}}
-                            return;
-                        }
-
-                        for (int at = start; archetype.NextRun(ref at, end, out int length); at += length)
+                    /// <summary>
+                    /// <c>ForEachBatchRuns</c> over a table with rows to skip (tombstones, or rows the filter tests): one run between
+                    /// two gaps at a time. A method of its own: a runner inlines the job's loops at each call of the job, and a table
+                    /// without gaps, the runs past tombstones and the tested ones in one method took the larger jobs past the 512 locals the
+                    /// JIT inlines into it.
+                    /// </summary>
+                    [MethodImpl(MethodImplOptions.NoInlining)]
+                    private void ForEachBatchGaps<{{tps}}, TJob>(ref TJob job, Archetype archetype, RowFilter rows, bool test, int start, int end, {{List(n, i => $"ushort b{i}")}})
+                {{cons}}
+                        where TJob : struct, IForEachBatch<{{tps}}>, allows ref struct
+                    {
+                        ref EntityId slots = ref archetype.Slots.Ref0;
+                {{Lines(n, i => $"        ref T{i} r{i} = ref archetype.Base<T{i}>(b{i});")}}
+                        for (int at = start; test ? rows.NextRun(archetype, ref at, end, out int length) : archetype.NextRun(ref at, end, out length); at += length)
                         {
                 {{BatchRun(n, "            ", "at", "length")}}
                         }
