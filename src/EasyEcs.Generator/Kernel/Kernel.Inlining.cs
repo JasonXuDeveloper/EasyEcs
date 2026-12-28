@@ -320,7 +320,8 @@ internal sealed partial class Kernel
                 {
                     AnonymousFunctionExpressionSyntax => "which declares a lambda",
                     LocalFunctionStatementSyntax => "which declares a local function",
-                    WhileStatementSyntax or DoStatementSyntax or ForEachVariableStatementSyntax => "which has a loop",
+                    WhileStatementSyntax or DoStatementSyntax => "which has a loop",
+                    ForEachVariableStatementSyntax => "which takes a loop's element apart in the foreach's header: name the element, and take it apart in the loop's body",
                     ForStatementSyntax or ForEachStatementSyntax when !loops => "which has a loop",
                     TryStatementSyntax or ThrowStatementSyntax or ThrowExpressionSyntax => "which throws or catches",
                     GotoStatementSyntax { CaseOrDefaultKeyword.RawKind: not 0 } => "which jumps from one switch section to another (goto case)",
@@ -527,9 +528,19 @@ internal sealed partial class Kernel
             () => placeholder.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) as LocalFunctionStatementSyntax
                 ?? throw new NotInlined($"whose recorded body names field {access.Name}, which the generator could not read"));
 
-        /// <summary>The placeholder of a static readonly field a helper of this compilation names and the job cannot, by its call; null when none reaches it.</summary>
-        public ExpressionSyntax? Accessor(IFieldSymbol field) => Recorded.AccessTo(field) is not { } access ? null
-            : InvocationExpression(IdentifierName(Accessor(access, "static", () => Recorded.Placeholder(access, field.Type))));
+        /// <summary>
+        /// The placeholder of a field a helper of this compilation names and the job cannot, by its call: a static one, or one
+        /// of the struct <paramref name="of"/> (read, or written where <paramref name="write"/>); null when none reaches it.
+        /// </summary>
+        public ExpressionSyntax? Accessor(IFieldSymbol field, ExpressionSyntax? of = null, bool write = false)
+        {
+            if (Recorded.AccessTo(field) is not { } access) return null;
+            string form = field.IsStatic ? "static" : write ? nameof(RefKind.Ref) : nameof(RefKind.In);
+            var name = IdentifierName(Accessor(access, form, () => Recorded.Placeholder(access, field, write)));
+            if (of == null) return InvocationExpression(name);
+            var argument = Argument(of); // a read names no 'in': the struct may be a value (new Plate(...))
+            return InvocationExpression(name, ArgumentList(SingletonSeparatedList(write ? argument.WithRefKindKeyword(Token(SyntaxKind.RefKeyword).WithTrailingTrivia(Space)) : argument)));
+        }
 
         private string Accessor(Recorded.Access access, string form, System.Func<LocalFunctionStatementSyntax> declare)
         {
@@ -671,13 +682,15 @@ internal sealed partial class Kernel
         {
             var collection = (ExpressionSyntax)Visit(node.Expression)!;
             var type = (TypeSyntax)Visit(node.Type)!;
+            var identifier = node.Identifier;
             if (Inlined && scope.Model.GetDeclaredSymbol(node, owner.Token) is ILocalSymbol local)
             {
                 string name = owner.Fresh($"__{local.Name}");
                 scope.Names[local] = IdentifierName(name);
-                node = node.WithIdentifier(Identifier(name).WithTriviaFrom(node.Identifier));
+                identifier = Identifier(name).WithTriviaFrom(identifier);
             }
-            return node.WithType(type).WithExpression(collection).WithStatement(Embedded(node.Statement));
+            var body = Embedded(node.Statement); // of the node as written: the model binds no other
+            return node.WithType(type).WithIdentifier(identifier).WithExpression(collection).WithStatement(body);
         }
 
         private StatementSyntax If(IfStatementSyntax node)
@@ -697,13 +710,13 @@ internal sealed partial class Kernel
             StatementSyntax? inlined = null;
             if (expression is InvocationExpressionSyntax call && Site(call) is { } site)
             {
-                inlined = InlineStatement(call, site, call.ArgumentList.Arguments);
+                inlined = InlineStatement(call, site, Given(call.ArgumentList));
                 if (inlined == null) return (ExpressionSyntax)base.VisitInvocationExpression(call)!;
             }
             else if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: var left } assignment
                 && Setter(left) is { } setter)
             {
-                inlined = InlineStatement(assignment, setter, SingletonSeparatedList(Argument(assignment.Right)));
+                inlined = InlineStatement(assignment, setter, [.. Given((left as ElementAccessExpressionSyntax)?.ArgumentList), (null, assignment.Right)]);
                 if (inlined == null) return (ExpressionSyntax)base.VisitAssignmentExpression(assignment)!;
             }
 
@@ -744,19 +757,38 @@ internal sealed partial class Kernel
         {
             if (Bound(target) is not IPropertySymbol { SetMethod: { } set } property || owner.Callees.Candidate(set) is not { } definition) return null;
             if (Views.IsView(property.ContainingType)) return null;
-            var receiver = target is MemberAccessExpressionSyntax access ? access.Expression : null;
+            var receiver = Receiver(target);
             return new CallSite(definition, set, property.IsStatic && !property.ContainingType.IsExtension ? null : receiver, false, false);
         }
 
-        /// <summary>The getter a property read reaches, when the inliner takes it (not a write's target, not passed by ref).</summary>
+        /// <summary>What a property or indexer is read of (<c>w</c> of <c>w.Low</c>, <c>w[i]</c>), or null: none written.</summary>
+        private static ExpressionSyntax? Receiver(ExpressionSyntax node) => node switch
+        {
+            MemberAccessExpressionSyntax access => access.Expression,
+            ElementAccessExpressionSyntax element => element.Expression,
+            _ => null,
+        };
+
+        /// <summary>The arguments of a call or an indexer (none: a property's), as written: the model binds no copy of them.</summary>
+        private static (string? Name, ExpressionSyntax Expression)[] Given(BaseArgumentListSyntax? list) =>
+            list == null ? [] : list.Arguments.Select(a => (a.NameColon?.Name.Identifier.ValueText, a.Expression)).ToArray();
+
+        /// <summary>An assignment writes <paramref name="node"/>: its target, or a part of the tuple a deconstruction assigns.</summary>
+        private static bool Assigned(SyntaxNode node)
+        {
+            while (node.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple }) node = tuple;
+            return node.Parent is AssignmentExpressionSyntax assignment && assignment.Left == node;
+        }
+
+        /// <summary>The getter a property or indexer read reaches, when the inliner takes it (not a write's target, not passed by ref).</summary>
         private CallSite? Getter(ExpressionSyntax node)
         {
-            if (node.Parent is AssignmentExpressionSyntax assignment && assignment.Left == node
+            if (Assigned(node) || node.Parent is RefExpressionSyntax
                 || node.Parent is PostfixUnaryExpressionSyntax || node.Parent is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.PreIncrementExpression or (int)SyntaxKind.PreDecrementExpression }
                 || node.Parent is ArgumentSyntax argument && !argument.RefKindKeyword.IsKind(SyntaxKind.None))
                 return null;
             if (Bound(node) is not IPropertySymbol { GetMethod: { } get } property) return null;
-            var receiver = node is MemberAccessExpressionSyntax access ? access.Expression : null;
+            var receiver = Receiver(node);
             if (Views.IsView(property.ContainingType) && !property.IsStatic)
                 return IsView(receiver) ? new CallSite(get.OriginalDefinition, get, null, false, true) : null;
             if (owner.Callees.Candidate(get) is not { } definition) return null;
@@ -786,7 +818,7 @@ internal sealed partial class Kernel
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
             if (Site(node) is not { } site) return base.VisitInvocationExpression(node);
-            return InlineValue(node, site, node.ArgumentList.Arguments, () => (ExpressionSyntax)base.VisitInvocationExpression(node)!);
+            return InlineValue(node, site, Given(node.ArgumentList), () => (ExpressionSyntax)base.VisitInvocationExpression(node)!);
         }
 
         public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
@@ -797,9 +829,15 @@ internal sealed partial class Kernel
                 owner.Fail($"it reaches field '{field.Name}' of a view the vector loop cannot follow");
                 return node;
             }
-            if (Getter(node) is { } site) return InlineValue(node, site, default, () => (ExpressionSyntax)base.VisitMemberAccessExpression(node)!);
-            if (Inlined && Accessed(node.Name) is { } read) return read.WithTriviaFrom(node); // Waypoints.Xs, private to its type
+            if (Getter(node) is { } site) return InlineValue(node, site, [], () => (ExpressionSyntax)base.VisitMemberAccessExpression(node)!);
+            if (Inlined && Accessed(node.Name, node.Expression) is { } read) return read.WithTriviaFrom(node); // Waypoints.Xs, private to its type
             return base.VisitMemberAccessExpression(node);
+        }
+
+        public override SyntaxNode? VisitElementAccessExpression(ElementAccessExpressionSyntax node)
+        {
+            ExpressionSyntax AsWritten() => (ExpressionSyntax)base.VisitElementAccessExpression(node)!;
+            return Getter(node) is { } site ? InlineValue(node, site, Given(node.ArgumentList), AsWritten) : AsWritten();
         }
 
         public override SyntaxNode? VisitThisExpression(ThisExpressionSyntax node)
@@ -822,13 +860,15 @@ internal sealed partial class Kernel
         private SyntaxNode? Name(SimpleNameSyntax node)
         {
             // The body moves into the generated job, outside the callee's type and file: what only they reach cannot go.
-            if (Inlined && Accessed(node) is { } read) return read.WithTriviaFrom(node);
+            if (Inlined && Accessed(node, null) is { } read) return read.WithTriviaFrom(node);
             if (Inlined && Hidden(node) is { } hidden)
                 throw new NotInlined($"whose body names {BodyCopy.Describe(hidden)}: make it internal", true);
             if (node.Parent is MemberAccessExpressionSyntax access && access.Name == node || node.Parent is QualifiedNameSyntax qualified && qualified.Right == node
                 || node.Parent is AliasQualifiedNameSyntax // global::Game, as a recorded body writes every name
                 || NamesSubpattern(node))
                 return null; // the member of something: its receiver decides (a property pattern's, the value it tests)
+            // The 'var' of 'var (x, y)' names no type of its own: C# writes only that word there.
+            if (node is IdentifierNameSyntax { IsVar: true, Parent: DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax } }) return null;
             var symbol = Bound(node);
             if (symbol == null) return null;
             if (!Inlined)
@@ -838,7 +878,7 @@ internal sealed partial class Kernel
                         ? $"it reaches a member of view '{p.Name}' the vector loop cannot follow"
                         : $"it uses view '{p.Name}' as a value");
                 else if (symbol is IPropertySymbol && Getter(node) is { } site)
-                    return InlineValue(node, site, default, () => node);
+                    return InlineValue(node, site, [], () => node);
                 return null;
             }
 
@@ -860,9 +900,9 @@ internal sealed partial class Kernel
                 case IParameterSymbol or ILocalSymbol when Of(symbol, owner.Root):
                     return null; // the method's own, captured by a local function inlined into it
                 case IPropertySymbol { IsStatic: false } when Getter(node) is { } site:
-                    return InlineValue(node, site, default, () => node);
+                    return InlineValue(node, site, [], () => node);
                 case { IsStatic: true } or IFieldSymbol { IsConst: true }:
-                    if (symbol is IPropertySymbol && Getter(node) is { } staticGetter) return InlineValue(node, staticGetter, default, () => node);
+                    if (symbol is IPropertySymbol && Getter(node) is { } staticGetter) return InlineValue(node, staticGetter, [], () => node);
                     var name = node is GenericNameSyntax generic ? (SimpleNameSyntax)base.VisitGenericName(generic)! : node.WithoutTrivia();
                     var type = symbol.ContainingType.IsExtension ? symbol.ContainingType.ContainingType : symbol.ContainingType;
                     return MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, ParseExpression(type.ToDisplayString(Symbols.Fqn)), name).WithTriviaFrom(node);
@@ -891,9 +931,20 @@ internal sealed partial class Kernel
             var symbol => BodyCopy.Blocking(symbol),
         };
 
-        /// <summary>The placeholder call standing for a static readonly field the callee's type keeps to itself, or null.</summary>
-        private ExpressionSyntax? Accessed(SimpleNameSyntax node) =>
-            Bound(node) is IFieldSymbol { IsStatic: true, IsReadOnly: true } field && BodyCopy.Blocking(field) != null ? owner.Accessor(field) : null;
+        /// <summary>
+        /// The placeholder call standing for a field the callee's type keeps to itself, or null: a static readonly one, or one
+        /// (an auto-property's too) of the struct <paramref name="receiver"/> is, <c>this</c> when it is null.
+        /// </summary>
+        private ExpressionSyntax? Accessed(SimpleNameSyntax node, ExpressionSyntax? receiver)
+        {
+            var member = Bound(node);
+            if ((member as IFieldSymbol ?? (member is IPropertySymbol property ? Symbols.BackingField(property) : null)) is not { IsConst: false } field || BodyCopy.Blocking(member!) == null) return null;
+            if (field.IsStatic) return field.IsReadOnly ? owner.Accessor(field) : null;
+            if (receiver == null && (scope.This == null || node.Parent is MemberAccessExpressionSyntax access && access.Name == node || NamesSubpattern(node))
+                || Recorded.AccessTo(field) == null) return null;
+            bool write = Uses.MayWrite(scope.Model.GetOperation(receiver == null ? node : node.Parent!, owner.Token)!) && (receiver == null ? scope.ThisWritable : Writable(receiver));
+            return owner.Accessor(field, receiver == null ? scope.This : (ExpressionSyntax)Visit(receiver)!, write);
+        }
 
         private static bool Of(ISymbol symbol, IMethodSymbol method)
         {
@@ -924,7 +975,7 @@ internal sealed partial class Kernel
         /// A call whose value is dropped: the callee's body in a block (its parameters bound first), or null with the call
         /// left in place (annotated). A view member that cannot be inlined fails the whole method.
         /// </summary>
-        private StatementSyntax? InlineStatement(ExpressionSyntax node, CallSite site, SeparatedSyntaxList<ArgumentSyntax> arguments)
+        private StatementSyntax? InlineStatement(ExpressionSyntax node, CallSite site, (string? Name, ExpressionSyntax Expression)[] arguments)
         {
             int mark = _prefix!.Count;
             try
@@ -959,7 +1010,7 @@ internal sealed partial class Kernel
         /// A value of a callee: one expression where its body is one (no statement before), else a local the body
         /// assigns in statements before the current one; or the call left in place (annotated) when neither can be.
         /// </summary>
-        private ExpressionSyntax InlineValue(ExpressionSyntax node, CallSite site, SeparatedSyntaxList<ArgumentSyntax> arguments, System.Func<ExpressionSyntax> asWritten)
+        private ExpressionSyntax InlineValue(ExpressionSyntax node, CallSite site, (string? Name, ExpressionSyntax Expression)[] arguments, System.Func<ExpressionSyntax> asWritten)
         {
             if (site.Method.ReturnsVoid)
             {
@@ -1022,7 +1073,7 @@ internal sealed partial class Kernel
         /// and returns only (as <c>?:</c>); its parameters are read, never written or passed by reference, and each
         /// argument is free of writes (it may be evaluated more than once, or not at all). Null: not of that form.
         /// </summary>
-        private ExpressionSyntax? Expression(ExpressionSyntax node, CallSite site, SeparatedSyntaxList<ArgumentSyntax> arguments)
+        private ExpressionSyntax? Expression(ExpressionSyntax node, CallSite site, (string? Name, ExpressionSyntax Expression)[] arguments)
         {
             var callee = owner.Callees.Get(site.Method, owner.Token);
             var facts = callee.Facts(owner.Token);
@@ -1054,7 +1105,7 @@ internal sealed partial class Kernel
         /// <summary><paramref name="expression"/> rewritten here, converted to the callee's return type where its own type differs.</summary>
         private ExpressionSyntax Converted(ExpressionSyntax expression, CallSite site)
         {
-            var value = (ExpressionSyntax)Visit(expression)!;
+            var value = (ExpressionSyntax)Visit(expression is RefExpressionSyntax { Expression: var referred } ? referred : expression)!; // a getter by ref, read
             var returns = site.Called.ReturnType;
             var type = scope.Model.GetTypeInfo(expression, owner.Token).Type;
             // A target-typed value (new(...), default) takes its type from the return; in the caller it may stand where
@@ -1112,7 +1163,7 @@ internal sealed partial class Kernel
         /// where its call is the whole of the statement (an initializer, an assignment's value, an <c>if</c>'s condition),
         /// since its writes would otherwise move before what the statement evaluates first.
         /// </summary>
-        private ExpressionSyntax Hoisted(ExpressionSyntax node, CallSite site, SeparatedSyntaxList<ArgumentSyntax> arguments)
+        private ExpressionSyntax Hoisted(ExpressionSyntax node, CallSite site, (string? Name, ExpressionSyntax Expression)[] arguments)
         {
             if (_prefix == null) throw new NotInlined("inside an expression the vector loop cannot split: assign it to a local first", true);
             var facts = owner.Callees.Get(site.Method, owner.Token).Facts(owner.Token);
@@ -1152,7 +1203,7 @@ internal sealed partial class Kernel
         /// <paramref name="prefix"/>), with its returns lowered (<see cref="Lower"/>): each <c>return e;</c> an assignment
         /// of <paramref name="result"/>. Locals for its arguments come first.
         /// </summary>
-        private List<StatementSyntax> InlineBody(CallSite site, SeparatedSyntaxList<ArgumentSyntax> arguments, string? result)
+        private List<StatementSyntax> InlineBody(CallSite site, (string? Name, ExpressionSyntax Expression)[] arguments, string? result)
         {
             var callee = owner.Callees.Get(site.Method, owner.Token);
             var locals = new List<StatementSyntax>();
@@ -1187,7 +1238,7 @@ internal sealed partial class Kernel
         /// argument converted, when it writes nothing; <c>this</c> to the receiver; the type parameters to the call's
         /// type arguments.
         /// </summary>
-        private Scope Bind(CallSite site, SeparatedSyntaxList<ArgumentSyntax> arguments, Callee callee, List<StatementSyntax>? locals)
+        private Scope Bind(CallSite site, (string? Name, ExpressionSyntax Expression)[] arguments, Callee callee, List<StatementSyntax>? locals)
         {
             var method = site.Method;
             var facts = callee.Facts(owner.Token);
@@ -1251,14 +1302,14 @@ internal sealed partial class Kernel
                 names[parameters[0]] = Value(parameters[0], site.Receiver, value, facts, locals, receiverWritable: Writable(site.Receiver!));
             }
 
-            var given = new ArgumentSyntax?[parameters.Length];
-            for (int i = 0; i < arguments.Count; i++)
+            var given = new ExpressionSyntax?[parameters.Length];
+            for (int i = 0; i < arguments.Length; i++)
             {
                 var argument = arguments[i];
-                int index = argument.NameColon is { } named ? IndexOf(declared, named.Name.Identifier.ValueText) : i + offset;
+                int index = argument.Name is { } named ? IndexOf(declared, named) : i + offset;
                 if (index < 0 || index >= parameters.Length || declared[index].IsParams)
                     throw new NotInlined("with a params array or an argument the vector loop cannot place");
-                given[index] = argument;
+                given[index] = argument.Expression;
             }
 
             for (int i = offset; i < parameters.Length; i++)
@@ -1272,7 +1323,7 @@ internal sealed partial class Kernel
                     continue;
                 }
 
-                if (parameter.RefKind is RefKind.Out && argument.Expression is DeclarationExpressionSyntax declaration)
+                if (parameter.RefKind is RefKind.Out && argument is DeclarationExpressionSyntax declaration)
                 {
                     if (locals == null) throw new NotInlined("declaring a variable inside an expression", true);
                     string name = declaration.Designation is SingleVariableDesignationSyntax single ? single.Identifier.ValueText : owner.Fresh("__out");
@@ -1282,7 +1333,7 @@ internal sealed partial class Kernel
                     continue;
                 }
 
-                if (argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "_" } && parameter.RefKind == RefKind.Out && Bound(argument.Expression) == null)
+                if (argument is IdentifierNameSyntax { Identifier.ValueText: "_" } && parameter.RefKind == RefKind.Out && Bound(argument) == null)
                 {
                     if (locals == null) throw new NotInlined("discarding an out value inside an expression", true);
                     string discard = owner.Fresh("__discard");
@@ -1291,8 +1342,8 @@ internal sealed partial class Kernel
                     continue;
                 }
 
-                var rewritten = InCaller(argument.Expression);
-                names[parameter] = Value(parameter, argument.Expression, rewritten, facts, locals, receiverWritable: true);
+                var rewritten = InCaller(argument);
+                names[parameter] = Value(parameter, argument, rewritten, facts, locals, receiverWritable: true);
             }
 
             return new Scope(callee.Model, method, names) { This = self, ViewThis = viewThis, ThisWritable = thisWritable };

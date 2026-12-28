@@ -358,6 +358,8 @@ VectorLoops/ColdBranchTests.cs      cold branches (the entity, a singleton the c
                                     how soon rows that stop taking the branch are back in the vector loop
 VectorLoops/CountLoopTests.cs       totals of another size than the loop's lanes (an int count over bool, byte and double
                                     rows, a long left alone beside them), counted from the mask, against their twins
+VectorLoops/DeconstructionTests.cs  deconstructions in vector loops (a private table behind an indexer, records, a Deconstruct,
+                                    nested, swaps, mixed targets, narrow lanes, holes) against their twins row by row, 0 B
 VectorLoops/DestroyLoopTests.cs     methods that destroy their entity and reduce or emit, against their twins row by row in
                                     worlds with every kind of link between the rows; what DestroysAlone answers; 0 B
 VectorLoops/ElementLoopTests.cs     loops over a row's spans and buffers inside methods run row by row, with their vector

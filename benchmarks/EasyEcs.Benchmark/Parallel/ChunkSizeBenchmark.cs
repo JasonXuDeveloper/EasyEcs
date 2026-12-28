@@ -6,7 +6,7 @@ namespace EasyEcs.Benchmark;
 /// <summary>
 /// The chunk size the runtime picks for a parallel [ForEach] that does not set ChunkSize: one parallel system over 1,000
 /// to 1,000,000 entities with a light body (a vector loop: a position moved by its velocity), a heavy one (steering
-/// towards the nearest of 16 waypoints, scalar) and an uneven one (an eighth of the rows, all in one place, cost 64
+/// towards the nearest of a route's 16 waypoints, a count known at run time, so scalar) and an uneven one (an eighth of the rows, all in one place, cost 64
 /// times the others), and an expensive one (a thousandth of the entities, 1 to 1,000 rows of tens of microseconds
 /// each: a chunk of terrain each, a path search each). Small passes show what chunks cost, large and uneven ones how they balance. Steady state
 /// allocates 0 bytes.
@@ -33,7 +33,7 @@ public class ChunkSizeBenchmark
                 break;
             case Body.Heavy:
                 var waypoints = new ParallelPassBenchmark.Waypoints();
-                for (int i = 0; i < ParallelPassBenchmark.Waypoints.Count; i++) waypoints[i] = (MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
+                for (int i = 0; i < ParallelPassBenchmark.Waypoints.Capacity; i++) waypoints.Add(MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
                 _world.AddSingleton<ParallelPassBenchmark.Waypoints>() = waypoints;
                 _world.CreateEntities(Entities, new ParallelPassBenchmark.Agent(0, 0, 1, 0));
                 int n = 0;

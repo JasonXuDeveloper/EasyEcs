@@ -33,6 +33,12 @@ public ref struct ForeignRules
 
     [ForEach(SimdMode = SimdMode.Require)]
     static void Fire(ref Kiln k) => k.Heat += Physics.Draft(k.Phase);
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    static void Vent(ref Kiln k, in Vents vents)
+    {
+        for (int i = 0; i < Vents.Count; i++) k.Heat = MathF.Max(k.Heat - 1, vents[i]);
+    }
 }
 
 /// <summary><see cref="ForeignRules"/> one row at a time.</summary>
@@ -60,6 +66,12 @@ public ref struct ForeignRulesByRow
 
     [ForEach(SimdMode = SimdMode.Off)]
     static void Fire(ref Kiln k) => k.Heat += Physics.Draft(k.Phase);
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    static void Vent(ref Kiln k, in Vents vents)
+    {
+        for (int i = 0; i < Vents.Count; i++) k.Heat = MathF.Max(k.Heat - 1, vents[i]);
+    }
 }
 
 public class ForeignBodyTests
@@ -72,6 +84,8 @@ public class ForeignBodyTests
         for (int i = 0; i < count; i++)
             entities[i] = world.CreateEntity(new Ember(random.Next(-50, 50) * 0.25f, random.Next(-50, 50) * 0.75f), new Furnace(random.Next(-10, 10) * 0.125f),
                 new Kiln((Phase)random.Next(0, 3), random.Next(-10, 10) * 0.5f));
+        ref var vents = ref world.GetOrAddSingleton<Vents>();
+        for (int i = 0; i < Vents.Count; i++) vents[i] = i * 0.5f - 1;
         world.AddSystem<TSystem>();
         return world;
     }
@@ -81,6 +95,7 @@ public class ForeignBodyTests
     {
         if (!System.Numerics.Vector.IsHardwareAccelerated) Assert.Ignore("no vector hardware: the scalar job runs");
         using var world = new World();
+        world.GetOrAddSingleton<Vents>();
         world.AddSystem<ForeignRules>();
         foreach (var loop in world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops)
             Assert.That(loop, Does.Contain(": vector"), loop);

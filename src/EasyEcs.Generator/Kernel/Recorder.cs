@@ -131,8 +131,8 @@ internal static class Recorder
             {
                 case ConstructorDeclarationSyntax c when isStruct && !c.Modifiers.Any(SyntaxKind.StaticKeyword) && Values(c.ParameterList):
                 case MethodDeclarationSyntax m when (m.Body != null || m.ExpressionBody != null) && !NoValue(m.ReturnType) && Values(m.ParameterList):
-                case PropertyDeclarationSyntax p when !NoValue(p.Type)
-                                                      && (p.ExpressionBody != null || p.AccessorList?.Accessors.Any(a => a.Body != null || a.ExpressionBody != null) == true):
+                case PropertyDeclarationSyntax p when !NoValue(p.Type) && Computed(p.ExpressionBody, p.AccessorList):
+                case IndexerDeclarationSyntax x when !NoValue(x.Type) && Values(x.ParameterList) && Computed(x.ExpressionBody, x.AccessorList):
                     return true;
             }
         }
@@ -140,6 +140,8 @@ internal static class Recorder
         return false;
 
         static bool Values(BaseParameterListSyntax list) => list.Parameters.All(p => !NoValue(p.Type));
+        static bool Computed(ArrowExpressionClauseSyntax? body, AccessorListSyntax? accessors) =>
+            body != null || accessors?.Accessors.Any(a => a.Body != null || a.ExpressionBody != null) == true;
     }
 
     /// <summary>Whether <paramref name="type"/> plainly names no value type: string, object, dynamic, an array, a pointer.</summary>
@@ -179,7 +181,7 @@ internal static class Recorder
             foreach (var member in type.GetMembers())
             {
                 if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary } method) Add(method, null);
-                else if (member is IPropertySymbol { IsIndexer: false } property)
+                else if (member is IPropertySymbol property)
                 {
                     Add(property.GetMethod, property);
                     if (property.SetMethod is { IsInitOnly: false } set) Add(set, property);

@@ -553,9 +553,10 @@ keep the `NoInlining` `Walk`. The generator picks the inlined entry when `Inline
 operations (`LaneOperations`: each `LF.` / `LI.` member of the step text, a masked step's `Keep` included, each
 operator, each constant and uniform broadcast before the loop) over at most 6 components (Execute's spans).
 
-**Why the edge is there.** `ForEachBatchRuns` calls Execute at three sites (filtered runs, a dense table, runs past
-tombstones), so an inlined walk lands nine times at AVX-512 (three widths a site), six at 256 bits, three under
-SSE4.1, and each lane operation brings its argument and return temporaries. The runtime's inlining events
+**Why the edge is there.** When this was swept `ForEachBatchRuns` called Execute at three sites (filtered runs, a dense
+table, runs past tombstones), so an inlined walk landed nine times at AVX-512 (three widths a site), six at 256 bits,
+three under SSE4.1, and each lane operation brings its argument and return temporaries. (It has one site since
+[D194](../../content/decisions.mdx#d194-one-call-site), so the edge lies further out than this table.) The runtime's inlining events
 (`MethodJitInliningFailed`, the sweep's listener) name the limits: "too many locals" (the root reaching the 512 locals
 the JIT inlines into one method) and "inline exceeds budget". Past them the runner leaves lane operations, the walk of a
 width or the scalar tail (`Run_0`, the method for the rows after the vectors) as calls. Each component adds its column

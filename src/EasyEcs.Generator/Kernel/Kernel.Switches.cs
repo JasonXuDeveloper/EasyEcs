@@ -23,7 +23,7 @@ namespace EasyEcs.Generator;
 internal sealed partial class Kernel
 {
     /// <summary>
-    /// A value a pattern tests, translated once: one lane (a number, an enum or a bool's mask), an int of a narrow kernel
+    /// A value a pattern tests or a deconstruction takes apart (Kernel.Deconstruction.cs), translated once: one lane (a number, an enum or a bool's mask), an int of a narrow kernel
     /// (<see cref="Wide"/>), a struct's lanes in lane order (<paramref name="Lanes"/> along <paramref name="Paths"/>), or a
     /// tuple literal's elements, each a value of its own.
     /// </summary>
@@ -82,11 +82,11 @@ internal sealed partial class Kernel
         }
         if (Split(value, user) is { } call) throw call;
         if (user.Descendants().OfType<IListPatternOperation>().FirstOrDefault() is { } list) throw ListPattern(list);
-        string verb = user is IIsPatternOperation ? "tests" : "switches over";
+        string verb = user switch { IIsPatternOperation => "tests", IDeconstructionAssignmentOperation => "deconstructs", _ => "switches over" };
         throw new Unsupported(IsNumber(type)
             ? $"it {verb} '{Text(value)}', a {type!.ToDisplayString()}, not a lane type of {LaneSizes} bytes"
             : $"it {verb} '{Text(value)}', a {type?.ToDisplayString()}, which no vector lane holds: "
-              + $"a vector loop matches numbers, enums and bools of {LaneSizes} bytes, structs of them and tuples of them");
+              + $"a vector loop {(user is IDeconstructionAssignmentOperation ? "takes apart" : "matches")} numbers, enums and bools of {LaneSizes} bytes, structs of them and tuples of them");
     }
 
     private static bool IsNumber(ITypeSymbol? type) =>
@@ -99,7 +99,7 @@ internal sealed partial class Kernel
     /// </summary>
     private Unsupported? Split(IOperation value, IOperation user)
     {
-        if (user is IIsPatternOperation || value is not IInvocationOperation { Instance.Type: { TypeKind: TypeKind.Struct } type, TargetMethod: var m }
+        if (user is IIsPatternOperation or IDeconstructionAssignmentOperation || value is not IInvocationOperation { Instance.Type: { TypeKind: TypeKind.Struct } type, TargetMethod: var m }
             || IsMath(m) || KnownVector(type))
             return null;
         string field = IsLane(value.Type) || IsBool(value.Type) ? "a component" : $"a component field of {LaneSizes} bytes (not a {value.Type?.ToDisplayString()})";
@@ -179,7 +179,7 @@ internal sealed partial class Kernel
         if (OfType(subject, pattern.MatchedType, pattern) is { } typed) return typed; // a struct of another type: never
         string? mask = null;
         for (int i = 0; i < pattern.DeconstructionSubpatterns.Length; i++)
-            mask = And(mask, Match(Element(subject, pattern, i), pattern.DeconstructionSubpatterns[i]));
+            mask = And(mask, Match(Element(subject, pattern.DeconstructSymbol as IMethodSymbol, i, pattern), pattern.DeconstructionSubpatterns[i]));
         foreach (var sub in pattern.PropertySubpatterns)
         {
             if (sub.Member is not IMemberReferenceOperation { Member: var member }) throw Not(pattern);
@@ -187,17 +187,6 @@ internal sealed partial class Kernel
         }
         if (pattern.DeclaredSymbol is ILocalSymbol local) Declare(local, subject, pattern);
         return mask;
-    }
-
-    /// <summary>Element <paramref name="i"/> of a positional pattern: a tuple's, or the member the type's Deconstruct sets.</summary>
-    private Subject Element(Subject subject, IRecursivePatternOperation pattern, int i)
-    {
-        if (subject.Elements != null) return subject.Elements[i];
-        if (subject.Type.IsTupleType && subject.Type is INamedTypeSymbol { TupleElements: var elements } && i < elements.Length)
-            return MemberOf(subject, elements[i], pattern);
-        if (pattern.DeconstructSymbol is IMethodSymbol deconstruct)
-            return MemberOf(subject, Deconstructs(deconstruct, pattern)[i], pattern);
-        throw new Unsupported($"its positional pattern '{Text(pattern)}' reads {subject.Type.Name} through {pattern.DeconstructSymbol?.Name ?? "no Deconstruct"}, which sets no fields the vector loop can name");
     }
 
     /// <summary>The subject's member <paramref name="member"/>: a tuple's element, a lane of a struct, or a struct of lanes under it.</summary>
@@ -217,49 +206,6 @@ internal sealed partial class Kernel
         if (under.Length == 1 && paths[under[0]].Length == 1)
             return new Subject(type, op, Lane: lanes[under[0]]);
         return new Subject(type, op, Lanes: under.Select(f => lanes[f]).ToArray(), Paths: under.Select(f => paths[f].Skip(1).ToArray()).ToArray());
-    }
-
-    /// <summary>
-    /// The member each out parameter of a <c>Deconstruct</c> sets: a record's synthesized one its positional properties;
-    /// one declared here whose body only assigns members of the struct to its out parameters, those; the vector types'
-    /// own, their fields by name.
-    /// </summary>
-    private ISymbol[] Deconstructs(IMethodSymbol deconstruct, IOperation pattern)
-    {
-        var type = deconstruct.ContainingType;
-        var set = new ISymbol?[deconstruct.Parameters.Length];
-        ISymbol? Named(string name) => type.GetMembers().FirstOrDefault(m => m is IFieldSymbol { IsStatic: false } or IPropertySymbol { IsStatic: false }
-            && string.Equals(m.Name, name, System.StringComparison.OrdinalIgnoreCase));
-        if (deconstruct.IsImplicitlyDeclared && type.IsRecord || KnownVector(type))
-            for (int i = 0; i < set.Length; i++) set[i] = Named(deconstruct.Parameters[i].Name);
-        else if (deconstruct.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is MethodDeclarationSyntax syntax && _compilation != null
-                 && ModelOf(_compilation, syntax.SyntaxTree).GetOperation(syntax) is IMethodBodyOperation body)
-        {
-            var statements = body.BlockBody?.Operations ?? (body.ExpressionBody != null ? body.ExpressionBody.Operations : []);
-            foreach (var statement in statements)
-            {
-                var e = statement is IExpressionStatementOperation { Operation: var inner } ? inner : statement;
-                var pairs = e switch
-                {
-                    ISimpleAssignmentOperation a => [(a.Target, a.Value)],
-                    IDeconstructionAssignmentOperation { Target: ITupleOperation targets, Value: ITupleOperation values } when targets.Elements.Length == values.Elements.Length
-                        => targets.Elements.Zip(values.Elements, (t, v) => (t, v)).ToArray(),
-                    IReturnOperation { ReturnedValue: null } => [],
-                    _ => null as (IOperation, IOperation)[],
-                } ?? throw new Unsupported($"{type.Name}.Deconstruct does more than set its out parameters from {type.Name}'s fields ('{Text(statement)}')");
-                foreach (var (target, value) in pairs)
-                {
-                    if (target is not IParameterReferenceOperation { Parameter: var p } || !SymbolEqualityComparer.Default.Equals(p.ContainingSymbol, deconstruct)
-                        || Chain(Unwrap(value)) is not (IInstanceReferenceOperation, { Length: 1 } chain) || set[p.Ordinal] != null)
-                        throw new Unsupported($"{type.Name}.Deconstruct does more than set its out parameters from {type.Name}'s fields ('{Text(statement)}')");
-                    set[p.Ordinal] = chain[0];
-                }
-            }
-        }
-        for (int i = 0; i < set.Length; i++)
-            if (set[i] == null)
-                throw new Unsupported($"its positional pattern '{Text(pattern)}' reads {type.Name} through {type.Name}.Deconstruct, whose out parameter '{deconstruct.Parameters[i].Name}' is set from no field the vector loop can name");
-        return set!;
     }
 
     /// <summary>
@@ -284,7 +230,7 @@ internal sealed partial class Kernel
                 return name;
             }).ToArray();
         else
-            throw new Unsupported($"pattern '{Text(pattern)}' declares '{local.Name}' as a {local.Type.ToDisplayString()}, which no vector lane holds: "
+            throw new Unsupported($"{(pattern is IPatternOperation ? "pattern " : "")}'{Text(pattern)}' declares '{local.Name}' as a {local.Type.ToDisplayString()}, which no vector lane holds: "
                 + "name the value it tests, or a field of it, instead");
     }
 

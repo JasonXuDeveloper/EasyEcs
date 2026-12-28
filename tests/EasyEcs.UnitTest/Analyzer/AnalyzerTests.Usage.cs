@@ -283,6 +283,7 @@ public partial class AnalyzerTests
     // Mut<T> parameters (EECS025 never written, EECS039 untracked), the cold calls of EECS028, and the lookups and
     // allocations of a hand-written job's Execute (EECS027, EECS028).
     [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(Mut<T> t, ref P p) => p.V = t.Value.V; }", "EECS025")]
+    [TestCase("[System.Runtime.CompilerServices.InlineArray(4)] public struct Four { int _first; } public struct Gears : IComponent { public Four Of; } [EcsSystem] public ref struct S { [ForEach] static void A(ref Gears g, ref P p) => p.V = g.Of[1]; }", "EECS025")] // an inline array's element read
     [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(Mut<P> p, in Q q) { if (q.V > 0) p.Write().V = q.V; } }", "EECS039")]
     [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(Mut<P> p, in Q q) { if (q.V > p.Value.V) p.Write() = new P { V = q.V }; } }", "EECS039")]
     [TestCase("[EcsSystem] public ref struct S { static void OnUpdate(World world) => world.TrimExcess(); }", "EECS028")]

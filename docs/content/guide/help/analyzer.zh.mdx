@@ -1869,7 +1869,8 @@ public ref struct Burn
 | 它读的数组在声明处看不出长度，或者不在 `static readonly` 字段里 | 把字段声明成 `static readonly` 并写明长度：`= new float[16]` 或 `= [1, 2]`。循环能读最多 16 个元素的[数组](/zh/docs/guide/performance/vector-loops) |
 | 它只在某个条件下读静态字段，而那个类型有静态构造函数 | 在声明处给字段赋值，这个类型就不需要静态构造函数：循环在各行运行之前读取字段 |
 | 使用了 Entity | 把它的组件作为参数读取。只有少数行需要时，把它放进这些行的条件里：[冷分支](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)不影响向量循环 |
-| 要求单独写成一条语句，或改成 internal | 辅助方法在表达式中间通过 `ref`、`out` 或 `this` 写数据，或引用了 `private` 成员 |
+| 要求单独写成一条语句，或改成 internal | 辅助方法在表达式中间通过 `ref`、`out` 或 `this` 写数据，或引用了不是结构体字段的 `private` 成员（例如可变的静态字段） |
+| 要求在单独的语句里转换（convert it in a statement of its own） | 解构的某一部分和接收它的变量类型不同：写成 `var (x, y) = point; total = x;` |
 | 生成器失败（the generator failed to ...） | 方法仍然正确运行；请当作 EasyEcs 的 bug 反馈 |
 
 按消息改，或者给本来就该保持标量的方法（行很少，或者方法体循环接不了）加 `[ForEach(SimdMode = SimdMode.Off)]` 让它不再提示。

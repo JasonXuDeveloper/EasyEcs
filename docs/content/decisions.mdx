@@ -201,6 +201,8 @@ after the change on the machine of the time; they are history, not the current r
 | [D190](#d190-links-by-place) | A dropped link is found in the index by its place in the buffer |
 | [D191](#d191-one-table-of-reductions) | One table of reductions, into the caller's variable too |
 | [D192](#d192-static-arrays) | Vector loops read arrays of `static readonly` fields |
+| [D193](#d193-deconstruction) | A vector loop takes values apart, private tables behind an indexer too |
+| [D194](#d194-one-call-site) | A pass calls its job in one place per method |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -3633,6 +3635,9 @@ per lookup and run, reset by a vector that resolves), in one call of a row loop 
 span. Fields are lanes of 4 bytes (float, int, uint); the loop gathers only in loops of 4-byte lanes, and needs AVX2
 (`LookupLanes.IsAccelerated`), without which every row runs the method.
 
+**A run of fewer than 16 rows** (`LookupLanes.FewestRows`) is the method's. Its one vector of eight rows did not pay for what comes
+before it.
+
 **`Require` also opens the wide forms** (512, 256 and 128 bits) past their cost gates, within the inliner's locals
 ([D135](#d135-inlined-locals)).
 
@@ -3649,7 +3654,23 @@ method is a vector loop"; for a lookup it is also the author's word that targets
 entities a pass looks up share their components and their group value (`[Group]`, `GroupBy`): the layout decides
 what a lookup costs, as cluster pairs do for GROMACS.
 
-**Numbers.** `LookupGatherBenchmark`: seekers read their target's spot; targets in one table, in runs of 256 seekers
+**Numbers by size.** The vector method against the same method row by row, three rounds, 0 B. The bodies are
+`LookupGatherBenchmark`'s, described below, and the sum of one `int` per row into a local is `LookupSumBenchmark`'s, whose
+targets share one table.
+
+| Rows | One table: one field | Bearing | Heavy | Sum | 64 tables: one field | Bearing | Heavy |
+|---|---|---|---|---|---|---|---|
+| 10 | 1.12-1.15 | 1.13-1.14 | 1.36-1.39 | 1.12-1.18 | 1.12-1.16 | 1.12-1.14 | 1.37-1.38 |
+| 16 | 0.77-0.82 | 1.06-1.14 | 0.91-1.08 |  | 1.38-1.40 | 1.37-1.39 | 1.43-1.45 |
+| 1,000 | 0.69-0.72 | 1.16-1.17 | 0.72-0.74 | 1.09-1.16 | 1.04-1.06 | 0.95-0.96 | 0.96-0.98 |
+| 100,000 | 0.54-0.68 | 0.70-0.73 | 0.58-0.59 | 0.64-0.94 | 0.79-0.82 | 0.64-0.68 | 0.73-0.76 |
+
+So [EECS055](/en/docs/guide/help/analyzer#eecs055) says "faster over many rows and where a vector's targets share a table, else up
+to 1.2 times as slow over 1,000 rows and 1.5 over a few". Before runs under 16 rows went to the method, 10 rows took up to 1.64
+times as long in these bodies and 1.65-1.82 in the sum. One case lost by it: one field from one table, 0.96-1.15 before.
+
+**Numbers by target,** taken earlier, before a pass past the L2 cache prefetched its targets, so over 100,000 rows and more the
+gathers win more often now. `LookupGatherBenchmark`: seekers read their target's spot; targets in one table, in runs of 256 seekers
 into one of 4 tables, random over 64 or 1,000 tables, over 64 tables with a quarter of the targets dead (or never
 holding the spot), or with a quarter of them having had the spot removed in place (presence bits); three bodies: one
 field read and one written, the bearing (two of each), a heavier one (a square root and four divisions). Each cell
@@ -5232,7 +5253,7 @@ the variable" loads and stores it in every row; the other column has the test pe
 The gain is in short passes. The copy without any test, which gave wrong results, took 30.6-31.8 over 10 rows and 1,672-1,722
 over 1,000; the tested form took 32.2-32.9 and 1,765-1,847 in the same rounds (`ReduceOpBenchmark`'s `Targets`). The loop
 over the rows is the same instructions in both. The vector loop that gathers (`SimdMode.Require`) is slower for a sum this
-light: 57-61 over 10 rows and 2,091-2,262 over 1,000.
+light: 38-42 over 10 rows and 2,063-2,189 over 1,000.
 
 **Considered.**
 - **Leaving a search at its first hit.** `found = found || x == 3` skips the comparison after a hit, but the pass still walks
@@ -5322,3 +5343,66 @@ loop. Tables in an `[InlineArray]` gain from it too: `KernelBenchmark`'s `SteerT
   no answer to an array that is too short. An `[InlineArray]` in a singleton has its length in its type.
 - **Knowing the length from a loop's bound alone.** `for (int i = 0; i < 16; i++)` needs no declared length: the test asks for
   at least 16. Only a loop to `Xs.Length` and a table need the declaration to say it.
+
+## D193. A vector loop takes values apart, private tables behind an indexer too [#d193-deconstruction]
+
+**Decision.** `var (x, y) = points[i]` is a statement a vector loop takes. The value is read once and taken apart as C# does it:
+a tuple by its elements, a record struct by its positional members, another struct by the fields its `Deconstruct` hands
+out. The parts may be new variables, variables, components' fields, structs, another deconstruction or a discard. Every part is read
+before any is written, so `(a, b) = (b, a)` swaps. A part of another type than its variable keeps the method row by row, and
+[EECS055](/en/docs/guide/help/analyzer#eecs055) asks for the conversion in a statement of its own.
+
+Three more things a table in a singleton needs came with it:
+
+- **An indexer is inlined** as a method is, its getter and its setter.
+- **A private field of a struct is reached.** The generated job reads and writes it through an `[UnsafeAccessor]`, which compiles
+  to the field's address. A mutable `static` field still has to be `internal`.
+- **An element at a loop's counter is broadcast where it is used**, in an `[InlineArray]` as in a `static readonly` array
+  ([D192](#d192-static-arrays)), and the steps of an unrolled loop share their variables. Sixteen steps over pairs would declare more than the 32 locals the
+  JIT inlines, and the job would be a call per run.
+
+**Why.** A route, a set of spawn points or a palette is a private array behind an indexer that returns a pair, and the loop over
+it starts with `var (x, y) = ...`. Each of the three kept such a method row by row, the first with "is not supported".
+
+**Numbers.** The nearest of a singleton's 16 points and a step towards it, in nanoseconds on one thread
+(`InlineArrayBenchmark`'s `Steer`, three rounds on a noisy 4-core VM, 0 B):
+
+| Entities | Row by row | Vector loop |
+| --- | --- | --- |
+| 1,000 | 18,340-19,479 | 3,614-3,690 |
+| 100,000 | 3,813k-3,963k | 355k-484k |
+
+The nearest of eight points in a value the caller passes, whose elements were broadcast before the loop, takes the same time as before
+(`Nearest`: 1,465-1,528 ns over 1,000 against 1,495-1,515).
+
+**Considered.**
+- **Broadcasting an `[InlineArray]`'s elements before the loop** as long as the locals allow it, and in place past that. Two
+  forms for one read, and the measured difference is within the noise.
+- **Converting parts inside the deconstruction** (`(float x, float y) = (1, 2)`). The conversion would have to be
+  written for every pair of types a second time, and a statement of its own already says it.
+- **`foreach (var (x, y) in points)`.** Not built: write `foreach (var p in points)` and take `p` apart in the first statement.
+
+`ParallelPassBenchmark`, `ChunkSizeBenchmark` and `ParallelRunnerBenchmark` steered with this body and measure threads over a slow
+method. Their route now has its length at run time, as a loaded route does, and a loop of a length known only then stays row by row.
+
+## D194. A pass calls its job in one place per method [#d194-one-call-site]
+
+**Decision.** The runner that hands a job its rows (`World.ForEachBatchRuns`) calls the job once, for a table without gaps. The
+runs between gaps, past destroyed entities or rows a filter skips, are found and handed over in a method of their own.
+
+**Why.** The JIT inlines the job's loops wherever the runner calls it, and it stops once a method has 512 locals, counting every
+argument and temporary of what it inlined. With three calls in one method, a sum through a `Lookup<T>` with
+`SimdMode.Require` passed that limit, and its 256-bit loop stayed a call per run. Now every job of `LookupSumBenchmark` is
+inlined, and `tools/perf/inlining.sh` checks that class by default, so CI does too.
+
+**Numbers.** Three interleaved rounds against one method with three calls, 0 B: level. `KernelBenchmark` with gaps (`Grade`,
+`Rig`, `Tally`, `Cycle`, `Spread`, `Haul` over 1,000 rows) 0.95-1.01 of the time, 1,000 tables of 5 to 20 rows
+(`FragmentsIntegrate`) 0.94-1.01 and the noisier `FragmentsMove3` 0.89-1.14, `BattleServerBenchmark` 0.95-1.03, `LookupSumBenchmark`'s gathers over 1,000 rows
+0.98-1.01.
+
+**Considered.**
+- **One call for all three kinds of run**, in one loop. It inlines as well, but every table then pays for a loop that asks for the
+  next run: `FragmentsIntegrate` took 1.04-1.13 of the time in five of six comparisons, and 1.98 in the other.
+- **Keeping the gather's prefetches out of line** (`LookupLanes.PrefetchAhead`), which frees the locals too. The call sits in the
+  loop, so the vectors are saved and loaded around it: 1.15-1.19 of the time over 1,000 rows in one round
+  (`LookupChaseGateBenchmark`'s `HuntingGathered`).

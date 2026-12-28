@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -113,7 +114,7 @@ public ref struct AimingSystem
 public class KernelLookupTests
 {
     /// <summary>
-    /// A vector loop reads other entities only where the method asks for it: the gathers lose a little where targets
+    /// A vector loop reads other entities only where the method asks for it: the gathers lose over few rows and where targets
     /// spread over many tables, which only the data knows (D131); without SimdMode.Require the schedule says why.
     /// </summary>
     [Test]
@@ -123,7 +124,18 @@ public class KernelLookupTests
         world.AddSystem<AimingSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
         Assert.That(loops[0], Does.StartWith("Gathered: vector"));
-        Assert.That(loops[1], Does.StartWith("Plain: scalar (it reads other entities through a Lookup<T>: a vector loop gathers them, faster where a vector's targets share a table and up to 1.1 times as slow where they spread over many; SimdMode = SimdMode.Require asks for it)"));
+        Assert.That(loops[1], Does.StartWith("Plain: scalar (it reads other entities through a Lookup<T>: a vector loop gathers them, faster over many rows and where a vector's targets share a table, else up to 1.2 times as slow over 1,000 rows and 1.5 over a few; SimdMode = SimdMode.Require asks for it)"));
+    }
+
+    /// <summary>A run too short for its gathers to pay runs the method: every loop of the job asks for enough rows (D131).</summary>
+    [TestCase("of[l.To].Value.V", true)]
+    [TestCase("l.K", false)]
+    public void AShortRunIsTheMethods(string read, bool gathers)
+    {
+        string code = ReduceOpTests.Code("using EasyEcs; public struct A : IComponent { public int V; } public struct L : IComponent { public EntityId To; public int K; } "
+            + $"public static partial class S {{ [ForEach(SimdMode = SimdMode.Require)] static void M(in L l, Lookup<A> of, ref int t) => t += {read}; }}");
+        int guarded = code.Split('\n').Count(line => line.Contains("LookupLanes.FewestRows"));
+        Assert.That(guarded, Is.EqualTo(gathers ? 4 : 0), code); // two widths, whole runs and masked words
     }
 
     /// <summary>

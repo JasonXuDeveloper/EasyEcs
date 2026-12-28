@@ -28,6 +28,12 @@ public static unsafe class LookupLanes
         get => Avx2.IsSupported && Unsafe.SizeOf<EntityMeta>() == 16;
     }
 
+    /// <summary>
+    /// The rows a run needs for its gathers to pay for what comes before the first of them: two vectors of 256 bits or one of
+    /// 512. A shorter run's rows run the method (D131).
+    /// </summary>
+    public const int FewestRows = 16;
+
     // Where a record keeps its version and its row (the runtime lays out the reference first): read once, constants at Tier1.
     private static readonly int VersionAt = Offset(true), SlotAt = Offset(false);
 

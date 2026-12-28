@@ -37,7 +37,7 @@ public class ParallelRunnerBenchmark
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
         var waypoints = new ParallelPassBenchmark.Waypoints();
-        for (int i = 0; i < ParallelPassBenchmark.Waypoints.Count; i++) waypoints[i] = (MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
+        for (int i = 0; i < ParallelPassBenchmark.Waypoints.Capacity; i++) waypoints.Add(MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
         _world.CreateEntities(Entities, new ParallelPassBenchmark.Agent(0, 0, 1, 0));
         s_agents = new ParallelPassBenchmark.Agent[Entities];
         int row = 0;

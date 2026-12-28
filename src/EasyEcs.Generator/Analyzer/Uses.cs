@@ -48,6 +48,9 @@ internal static class Uses
                 case IArrayElementReferenceOperation element when element.ArrayReference == current:
                     current = element;
                     continue;
+                case IInlineArrayAccessOperation element when element.Instance == current:
+                    current = element;
+                    continue;
                 case IInvocationOperation call when call.Instance == current:
                     switch (Call(call, current))
                     {

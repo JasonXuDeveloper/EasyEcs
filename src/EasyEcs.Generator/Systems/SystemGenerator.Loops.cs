@@ -307,6 +307,7 @@ public sealed partial class SystemGenerator
         // Kernel.V stands for the vector type in both loops' text, and the tokens below for what their forms name apart.
         string vector = $"{Kernel.V}<{simd.Lane}>"; // the narrowest lanes: a column of lanes twice as wide takes two vectors
         string guard = $"{Hardware(simd)} && rows - i >= {vector}.Count";
+        if (simd.Gathers) guard += " && rows >= global::EasyEcs.LookupLanes.FewestRows"; // a shorter run is the method's
         const string body = "    ";
         foreach (var line in simd.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
         if (!masked) Paired(loop, simd, vector, components.Length);

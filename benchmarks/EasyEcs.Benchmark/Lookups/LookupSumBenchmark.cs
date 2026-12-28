@@ -6,7 +6,7 @@ namespace EasyEcs.Benchmark;
 /// A sum of other entities' component into the caller's variable by <c>ref</c>, which may lie in one of them
 /// (<c>Lookup&lt;T&gt;.MayHold</c>, D191): a local, a field of another component (an address among the columns: the pass
 /// searches the tables once enough of its rows ran) and a component the rows read (row by row through it). In a world of
-/// two tables and of 1,000, over 10 rows and 1,000. <c>Gathered</c>: the vector loop <c>SimdMode.Require</c> asks for.
+/// two tables and of 1,000, over 10 rows, 1,000 and 100,000. <c>Gathered</c>: the vector loop <c>SimdMode.Require</c> asks for.
 /// </summary>
 [MemoryDiagnoser]
 public partial class LookupSumBenchmark
@@ -16,7 +16,7 @@ public partial class LookupSumBenchmark
     public record struct Purse(int V) : IComponent { public int V = V; }
     public struct Mark<T> : IComponent;
 
-    [Params(10, 1_000)] public int Entities;
+    [Params(10, 1_000, 100_000)] public int Entities;
     [Params(2, 1_000)] public int Tables;
 
     private World _world;

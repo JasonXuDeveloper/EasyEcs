@@ -213,7 +213,7 @@ available as Markdown: add `.md` to its URL.
   a wide component), a suggestion when what it computes stops the loop (a call outside a condition, a narrow value
   out of range, a `Maybe<T>` in a parallel method). Do not write the vector loop of a batch method by hand (EECS103):
   write the method for one row. Your own helpers are inlined into the loop (not virtual, interface or delegate calls; make
-  the members a helper names `internal`, not `private`); put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
+  a mutable static a helper names `internal`, not `private`); put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
   build (EECS056), `SimdMode.Off` on one that should stay scalar. A wide component vectorizes on AVX-512 and on ARM64
   only where it pays on each: check `world.DescribeSchedule()` on the target machine.
 - A request or message for one entity is a private static `[EntityMethod]` method (`ref` for what it writes, filter

@@ -4,7 +4,8 @@ using BenchmarkDotNet.Attributes;
 namespace EasyEcs.Benchmark;
 
 /// <summary>
-/// One heavy per-entity system over 100,000 entities (steering: the nearest of 16 waypoints, then a step towards it),
+/// One heavy per-entity system over 100,000 entities (steering: the nearest of 16 waypoints, then a step towards it; row
+/// by row, since the route's length is known only at run time and a vector loop runs loops of constant bounds),
 /// as a plain [ForEach] and as [ForEach(Parallel = true)], whose rows run in chunks on several threads; and the same
 /// work as an ad-hoc job that receives each entity's handle (<c>ForEachEntity</c> / <c>ForEachEntityParallel</c>).
 /// Steady state must allocate 0 bytes per tick either way.
@@ -22,7 +23,7 @@ public class ParallelPassBenchmark
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
         var waypoints = new Waypoints();
-        for (int i = 0; i < Waypoints.Count; i++) waypoints[i] = (MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
+        for (int i = 0; i < Waypoints.Capacity; i++) waypoints.Add(MathF.Cos(i) * 5_000, MathF.Sin(i) * 5_000);
         _world.AddSingleton<Waypoints>() = waypoints;
         _world.CreateEntities(Entities, new Agent(0, 0, 1, 0));
         var entity = 0;
@@ -49,19 +50,18 @@ public class ParallelPassBenchmark
 
     public record struct Agent(float X, float Y, float Vx, float Vy) : IComponent;
 
+    /// <summary>A route of up to <see cref="Capacity"/> points: how many it has is known when it is loaded.</summary>
     public struct Waypoints : ISingletonComponent
     {
-        public const int Count = 16;
+        public const int Capacity = 16;
+        public int Count { get; private set; }
         private WaypointArray _points;
 
-        public (float X, float Y) this[int i]
-        {
-            readonly get => _points[i];
-            set => _points[i] = value;
-        }
+        public readonly (float X, float Y) this[int i] => _points[i];
+        public void Add(float x, float y) => _points[Count++] = (x, y);
     }
 
-    [System.Runtime.CompilerServices.InlineArray(Waypoints.Count)]
+    [System.Runtime.CompilerServices.InlineArray(Waypoints.Capacity)]
     public struct WaypointArray
     {
         private (float X, float Y) _first;
@@ -70,7 +70,7 @@ public class ParallelPassBenchmark
     internal static void SteerAgent(ref Agent agent, in Waypoints waypoints)
     {
         float best = float.MaxValue, tx = 0, ty = 0;
-        for (int i = 0; i < Waypoints.Count; i++)
+        for (int i = 0; i < waypoints.Count; i++)
         {
             var (x, y) = waypoints[i];
             float d = (x - agent.X) * (x - agent.X) + (y - agent.Y) * (y - agent.Y);

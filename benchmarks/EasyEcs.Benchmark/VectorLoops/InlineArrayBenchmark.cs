@@ -14,7 +14,9 @@ namespace EasyEcs.Benchmark;
 /// eight (each element alike: a flat loop over rows * 8 floats). <c>Mix</c>: four gains folded into a running sum, in
 /// order, two of them rewritten (elements used apart: one vector per element). <c>Nearest</c>: the nearest of eight
 /// waypoints of a value of the pass past a minimum distance, ties to the first (BattleServer's planning: an argmin
-/// carried from step to step, each waypoint broadcast once per run).
+/// carried from step to step, each waypoint broadcast where it is used). <c>Steer</c>: a helper finds the nearest of
+/// sixteen points a singleton keeps behind its indexer, each a tuple taken apart (<c>var (x, y) = beacons[i]</c>), and
+/// steps towards it.
 /// </summary>
 [MemoryDiagnoser]
 public class InlineArrayBenchmark
@@ -30,6 +32,21 @@ public class InlineArrayBenchmark
     public struct Waypoint { public float X, Y; }
     [InlineArray(8)] public struct Waypoints { private Waypoint _w; }
     public struct Route { public Waypoints Points; }
+    public record struct Rider(float X, float Y) : IComponent { public float X = X, Y = Y; }
+
+    public struct Beacons : ISingletonComponent
+    {
+        public const int Count = 16;
+        private Points _points;
+
+        public (float X, float Y) this[int i]
+        {
+            readonly get => _points[i];
+            set => _points[i] = value;
+        }
+    }
+
+    [InlineArray(Beacons.Count)] public struct Points { private (float X, float Y) _first; }
 
     [Params(1_000, 100_000)] public int Entities;
 
@@ -40,7 +57,7 @@ public class InlineArrayBenchmark
     public void Setup()
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities });
-        _world.Reserve<Gains, Feeds, Quad, Level, Spot, Aim>(Entities);
+        _world.Reserve<Gains, Feeds, Quad, Level, Spot, Aim, Rider>(Entities);
         var random = new Random(3);
         for (int n = 0; n < Entities; n++)
         {
@@ -49,10 +66,12 @@ public class InlineArrayBenchmark
             Quad q = default;
             for (int k = 0; k < 8; k++) (g.G[k], f.G[k]) = (random.Next(-100, 100) * 0.25f, random.Next(-100, 100) * 0.125f);
             for (int k = 0; k < 4; k++) q.G[k] = random.Next(-100, 100) * 0.25f;
-            _world.CreateEntity(g, f, q, new Level(random.Next(-8, 8)), new Spot(random.Next(-500, 500), random.Next(-500, 500)), new Aim(-1));
+            _world.CreateEntity(g, f, q, new Level(random.Next(-8, 8)), new Spot(random.Next(-500, 500), random.Next(-500, 500)), new Aim(-1), new Rider(random.Next(-500, 500), random.Next(-500, 500)));
         }
 
         for (int k = 0; k < 8; k++) _route.Points[k] = new Waypoint { X = random.Next(-500, 500), Y = random.Next(-500, 500) };
+        ref var beacons = ref _world.GetOrAddBeacons();
+        for (int k = 0; k < Beacons.Count; k++) beacons[k] = (random.Next(-500, 500), random.Next(-500, 500));
     }
 
     [GlobalCleanup]
@@ -65,6 +84,8 @@ public class InlineArrayBenchmark
     [Benchmark] public void MixGenerated() => ArrayPasses.MixGenerated(_world);
     [Benchmark] public void NearestScalar() => ArrayPasses.NearestScalar(_world, _route);
     [Benchmark] public void NearestGenerated() => ArrayPasses.NearestGenerated(_world, _route);
+    [Benchmark] public void SteerScalar() => ArrayPasses.SteerScalar(_world);
+    [Benchmark] public void SteerGenerated() => ArrayPasses.SteerGenerated(_world);
 }
 
 /// <summary>The passes of <see cref="InlineArrayBenchmark"/>: each method twice, row by row and as the vector loop.</summary>
@@ -138,4 +159,25 @@ public static class ArrayPasses
         }
         aim = new InlineArrayBenchmark.Aim(next);
     }
+
+    private static void Steer(ref InlineArrayBenchmark.Rider r, in InlineArrayBenchmark.Beacons beacons)
+    {
+        float best = float.MaxValue, tx = 0, ty = 0;
+        for (int i = 0; i < InlineArrayBenchmark.Beacons.Count; i++)
+        {
+            var (x, y) = beacons[i];
+            float dx = x - r.X, dy = y - r.Y, d = dx * dx + dy * dy;
+            if (d < best) (best, tx, ty) = (d, x, y);
+        }
+
+        float length = MathF.Sqrt(best) + 1e-3f;
+        r.X += (tx - r.X) / length;
+        r.Y += (ty - r.Y) / length;
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    internal static void SteerScalar(ref InlineArrayBenchmark.Rider r, in InlineArrayBenchmark.Beacons beacons) => Steer(ref r, in beacons);
+
+    [ForEach(SimdMode = SimdMode.Require)]
+    internal static void SteerGenerated(ref InlineArrayBenchmark.Rider r, in InlineArrayBenchmark.Beacons beacons) => Steer(ref r, in beacons);
 }
