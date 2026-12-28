@@ -30,7 +30,7 @@ public sealed class WorldSnapshot
     // restore from it): while both still match, no entity record or table row changed but values written since, so a
     // capture or restore copies those alone (World.InSync).
     internal bool Synced;
-    internal int StorageVersion;
+    internal long StorageVersion;
     internal int Rewrites;
 
     /// <summary>Alive entities in the snapshot.</summary>

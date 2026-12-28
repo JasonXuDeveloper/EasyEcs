@@ -536,6 +536,7 @@ public sealed partial class World
             table.RetireColumns(); // a query still held walks no rows
         }
 
+        StorageVersion++; // the tables' blocks are freed below: a list that kept rows in them (EntityList) checks them again
         ClearArchetypes();
         ResetIndexes(false); // an index still held finds nothing
         ClearSingletons();

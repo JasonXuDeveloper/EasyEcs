@@ -30,7 +30,7 @@ public sealed class MarkedRows
     private int[] _words = new int[16];
     private NativeArray<ulong> _bits; // a block of the world's, grown with the marks (MarkedRows is pooled per world)
     private int _count;
-    private int _version; // the world's StorageVersion at the first mark: the rows must not have moved since
+    private long _version; // the world's StorageVersion at the first mark: the rows must not have moved since
     internal MarkedRows NextFree; // the world's pool, a stack
 
     private MarkedRows(World world)

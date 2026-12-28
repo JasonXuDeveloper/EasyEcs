@@ -1307,7 +1307,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     }
 
                     // Inside a pass a structural change leaves the row where it is (a tombstone): the refs stay valid.
-                    int seen = world.StorageVersion;
+                    int seen = (int)world.StorageVersion;
                     bool alone = world.BeginPassAlone();
                     try
                     {
@@ -1315,7 +1315,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     }
                     finally
                     {
-                        if (seen != world.StorageVersion && archetype.Slots[slot].Index < 0)
+                        if (seen != (int)world.StorageVersion && archetype.Slots[slot].Index < 0)
                         {
                             // The entity moved (or died): its old row is a tombstone that holds the job's writes, which
                             // go to the new row, typed (a component the job removed is not there).
@@ -1533,7 +1533,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     // version seen stays in memory (Volatile.Read takes its address): one load per row, while held in
                     // a register it pushes a column ref out, which is then stored and reloaded every row, a dependency
                     // chain through memory (a structural job's call leaves too few callee-saved registers for all).
-                    int seen = StorageVersion;
+                    int seen = (int)StorageVersion;
                     ref EntityId slots = ref archetype.Slots.Ref0;
                     ref EntityId idp = ref Unsafe.Add(ref slots, start);
                     ref EntityId end = ref Unsafe.Add(ref slots, count);
@@ -1546,7 +1546,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{StampRow(n, "            ", "(int)((nuint)Unsafe.ByteOffset(ref slots, ref idp) / (nuint)Unsafe.SizeOf<EntityId>())")}}
                         {{execute}}
 
-                        if (Volatile.Read(ref seen) != StorageVersion)
+                        if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
                             _stop = (long)VisitedId(idp) << 32 | (uint)(Unsafe.ByteOffset(ref idp, ref end) / Unsafe.SizeOf<EntityId>() - 1);
                             return job;
@@ -1632,7 +1632,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{Constraints(n, "        ")}}
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                 {
-                    int seen = StorageVersion;
+                    int seen = (int)StorageVersion;
                     ref EntityId slots = ref archetype.Slots.Ref0;
             {{Lines(n, i => $"            ref T{i} c{i} = ref archetype.Base<T{i}>(b{i});")}}
             {{Stamps(n, "        ")}}
@@ -1646,7 +1646,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{StampRow(n, "        ", "row")}}
                         {{execute}}
 
-                        if (Volatile.Read(ref seen) != StorageVersion)
+                        if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
                             _stop = (long)VisitedId(idp) << 32 | (uint)(count - 1 - row);
                             return job;
@@ -2129,7 +2129,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     [MethodImpl(MethodImplOptions.AggressiveInlining)]
                     public bool MoveNext()
                     {
-                        if (_storage == _world.StorageVersion) // no structural change since the last row
+                        if (_storage == (int)_world.StorageVersion) // no structural change since the last row
                         {
                             if (_count >= 0)
                             {

@@ -193,6 +193,9 @@ public sealed partial class World
                 else tables[i].ClearTracked();
             }
 
+            // Rows rewritten: passes refresh their refs (none run now), snapshots compare rows and lists check the places they
+            // kept. Before the indexes and singletons, whose keys and copies are the user's code and may throw.
+            if (moved) StorageVersion++;
             ResetIndexes(true);
 
             for (int i = 0; i < _singletons.Length; i++)
@@ -211,7 +214,6 @@ public sealed partial class World
                     Volatile.Write(ref _singletons[i], recorded.Clone());
                 }
 
-            if (moved) StorageVersion++; // rows rewritten: passes refresh their refs (none run now) and snapshots compare rows
             if (swap || !markWritten)
             {
                 Rewrites++; // a load: rows no change tick tells apart, which no snapshot compares against again

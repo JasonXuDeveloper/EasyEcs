@@ -536,6 +536,7 @@ internal sealed class Archetype
     public void RetireColumns()
     {
         Slots.Retire();
+        Slots = default; // no row: a place kept in this table (EntityList) is out of its range, never read from the freed block
         for (int i = 0; i < Columns.Length; i++)
         {
             Present[i].Retire();

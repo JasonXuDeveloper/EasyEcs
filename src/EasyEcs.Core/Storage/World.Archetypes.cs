@@ -127,7 +127,11 @@ public sealed partial class World
 
     /// <summary>The column entries of the table of <paramref name="meta"/> (a live entity's: <see cref="ByBits"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Archetype.Lookup[] ByBitOf(in EntityMeta meta) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBits), (nint)(uint)meta.Table);
+    internal Archetype.Lookup[] ByBitOf(in EntityMeta meta) => ByBitOf(meta.Table);
+
+    /// <summary>The column entries of the table with id <paramref name="table"/>, one of this world's.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Archetype.Lookup[] ByBitOf(int table) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(ByBits), (nint)(uint)table);
 
     /// <summary>Give <paramref name="table"/> an id: a freed one, else the next. Inside the structural gate.</summary>
     private void AssignId(Archetype table)
@@ -150,8 +154,10 @@ public sealed partial class World
     }
 
     // Bumped by every structural change (and every storage reallocation or compaction), so an in-flight ForEach pass
-    // knows when to refresh its cached array references and check whether its job moved the visited entity.
-    internal int StorageVersion;
+    // knows when to refresh its cached array references and check whether its job moved the visited entity. 64 bits never
+    // wrap: a snapshot, marked rows or a list of entities (EntityList) kept over any number of changes never takes a later state
+    // of the world for the one it saw. A pass compares the low 32 bits: it reads them again at every row. 0 is never current.
+    internal long StorageVersion = 1;
 
     // BitMask -> archetype in group 0 of every grouped column (only touched under the gate).
     private readonly Dictionary<BitMask, Archetype> _archetypes = new();

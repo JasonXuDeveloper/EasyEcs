@@ -350,7 +350,7 @@ public class SnapshotTests
         for (int i = 0; i < 200; i++) world.CreateEntity(new Armor(i), new Position(i, 0));
         var unit = world.CreateEntity(new Armor(-1));
         var snapshot = world.Capture();
-        int version = world.StorageVersion;
+        long version = world.StorageVersion;
 
         Assert.That(world.SetAll(new Armor(7)), Is.EqualTo(201));
         Assert.That(world.SetAll(new Velocity(1, 1), QueryFilter.Create().With<Frozen>()), Is.Zero); // no table matches
