@@ -246,7 +246,7 @@ internal sealed class EntityList
 
     /// <summary>
     /// An id as one word: compared by value, the JIT copied its two halves to the stack and read them back as one, a store
-    /// that is not forwarded (15 cycles an entity).
+    /// that is not forwarded.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long Bits(ref EntityId id) => Unsafe.As<EntityId, long>(ref id);
