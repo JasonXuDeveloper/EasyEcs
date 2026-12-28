@@ -235,7 +235,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | `Entity` | Yes, for the changes and records below |
 | `Emit<T>` | Yes: the records of the rows that pass are collected in row order. What a record may hold is below |
 | `in EntityRandom`, drawing for the row's entity | Yes, on vectors of 256 bits or more |
-| [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. By default the method runs one row at a time, which can be faster when the targets are spread over many tables. A key lookup (`TryFind`, `Find`, `Count`) has no vector form |
+| [`Lookup<T>`](/en/docs/guide/basics/queries) | Only with `SimdMode.Require`, which gathers the other entities' fields. It pays over many rows, and where neighboring rows read targets of one table. Over a few rows, or for a method that does little with what it reads, one row at a time is faster, and that is the default. A key lookup (`TryFind`, `Find`, `Count`) has no vector form |
 | `Mut<T>`, `World`, `EntitySpan`, spans, `Scratch<T>`, `DynamicBuffer<T>`, `Tile` | No. A [loop over a span or a buffer](/en/docs/guide/data/dynamic-buffers#loops) inside the method can still get a vector loop of its own |
 
 **Structural changes.** A change of the row's entity under a condition
@@ -588,7 +588,7 @@ class Program
 ```text
 loop Fall: vector (lane kernel: Vector512, Vector256, Vector128 on ARM64), interleaved fields, masked words vector
 loop Die: vector (Vector512 or Vector<int>), masked words vector, SetDefault Dead after the pass, on the rows it marks, last rows through a copy
-loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop gathers them, faster where a vector's targets share a table and up to 1.1 times as slow where they spread over many; SimdMode = SimdMode.Require asks for it), lookups prefetched past the cache
+loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop gathers them, faster over many rows and where a vector's targets share a table, else up to 1.2 times as slow over 1,000 rows and 1.5 over a few; SimdMode = SimdMode.Require asks for it), lookups prefetched past the cache
 ```
 
 ## How to use it fast [#how-to-use-it-fast]
