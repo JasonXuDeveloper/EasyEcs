@@ -2265,8 +2265,8 @@ numbers are written once about the final code).
             API reference covers EasyEcs.Native, and the site search finds the page of all 114 expected queries.
       - [x] The 705 plain bullets of `docs-todos.md`, one by one (branches docs-bullets-a: lines 1-2456, docs-bullets-b: the
             rest): 700 checked (5 were inside a code fence); 92 added to the pages, 2 wrong statements put right.
-      - [ ] Open checkbox items: the demo bundle (4), numbers (5, with 6), the owner's calls (2: A14 with the IForSpan rule;
-            Emit lists reserved for a pass's peak), the final audit, `verify`, the release.
+      - [x] The demo bundle (rebuilt after every merge that changes its sources) and the owner's two calls (L68, L69: not built).
+      - [ ] Left, all with 6: the numbers (5 items), the final audit, `verify`, the release.
 - [x] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
