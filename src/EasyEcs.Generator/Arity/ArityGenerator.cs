@@ -38,6 +38,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             spc.AddSource("Filters.g.cs", SourceText.From(Filters(), Encoding.UTF8));
             spc.AddSource("World.Lambdas.g.cs", SourceText.From(Lambdas(), Encoding.UTF8));
             spc.AddSource("PrefetchedEntities.g.cs", SourceText.From(PrefetchedEntities(), Encoding.UTF8));
+            spc.AddSource("EntityListWalks.g.cs", SourceText.From(EntityListWalks(), Encoding.UTF8));
         });
     }
 
@@ -156,6 +157,81 @@ public sealed class ArityGenerator : IIncrementalGenerator
         }
 
         return sb.Append(world).Append("}\n").ToString();
+    }
+
+    // ---------------- EntityList.Prefetch() ----------------
+
+    /// <summary>
+    /// <c>targets.Prefetch&lt;T1..Tn&gt;()</c>: the walk of an <c>EntityList</c>, which only adds the prefetches of its
+    /// components' rows for the entities the walk just checked.
+    /// </summary>
+    private static string EntityListWalks()
+    {
+        var sb = new StringBuilder(Header).Append("using System.Runtime.CompilerServices;\n\nnamespace EasyEcs;\n");
+        var extensions = new StringBuilder("\n/// <summary>The walks of an <see cref=\"EntityList\"/> that name the components their body uses.</summary>\ninternal static class EntityListExtensions\n{\n");
+        for (int n = 1; n <= MaxArity; n++)
+        {
+            string tps = TypeParams(n);
+            string docs = List(n, i => $"/// <typeparam name=\"T{i}\">Component {i} the loop reads or writes.</typeparam>", "\n");
+            sb.Append($$"""
+
+                /// <summary>A walk of an <see cref="EntityList"/> whose body uses {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}} of each entity.</summary>
+                {{docs}}
+                internal ref struct EntityListWalk<{{tps}}>
+                {{Constraints(n, "    ")}}
+                {
+                    private EntityList.Walk _walk;
+                    private readonly bool _prefetches;
+
+                    internal EntityListWalk(EntityList list)
+                    {
+                        _walk = list.GetEnumerator();
+                        _prefetches = _walk.Prefetches({{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}});
+                    }
+
+                    /// <summary>The loop itself.</summary>
+                    public readonly EntityListWalk<{{tps}}> GetEnumerator() => this;
+
+                    /// <summary>The entity the loop is at.</summary>
+                    public readonly EntityList.ListedEntity Current
+                    {
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                        get => _walk.Current;
+                    }
+
+                    /// <summary>Moves on to the next entity; false after the last.</summary>
+                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                    public bool MoveNext()
+                    {
+                        if (_walk.Step()) return true;
+                        if (!_walk.Turn()) return false;
+                        if (_prefetches)
+                        {
+                {{Lines(n, i => $"            _walk.Prefetch(ComponentType<T{i}>.Bit, Unsafe.SizeOf<T{i}>());")}}
+                        }
+
+                        return true;
+                    }
+                }
+
+                """);
+            extensions.Append($$"""
+                    /// <summary>
+                    /// The entities of <paramref name="list"/>, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
+                    /// the walk of the list itself, which also asks the processor for those rows ahead once the world's
+                    /// entities outgrow one core's L2 cache. O(1) to start.
+                    /// </summary>
+                    {{docs.Replace("\n", "\n    ")}}
+                    /// <param name="list">The list to walk.</param>
+                    public static EntityListWalk<{{tps}}> Prefetch<{{tps}}>(this EntityList list)
+                    {{Constraints(n, "    ")}}
+                        => new(list);
+
+
+                """);
+        }
+
+        return sb.Append(extensions).Append("}\n").ToString();
     }
 
     // ---------------- World.ForEach(lambda) ----------------
