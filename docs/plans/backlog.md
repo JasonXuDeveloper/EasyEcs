@@ -2340,9 +2340,12 @@ numbers are written once about the final code).
             names of `reference/`, every one a user calls is in `api.mdx` and the guides, in both languages, except
             `ComponentSet.ContainsSingleton` (guide) and the generated members of `ChildOf` and `EntityRandom` (`api.mdx` lists the pattern
             `SetX`, not each); no sample, template or demo file uses an older form. VoxelServer's water stays hand-written
-            (cells tried three times and slower, D133), its scent cannot be written as cells. Left: the entries named above,
-            each system of the samples that has no vector loop looked at again once the deconstruction item is merged, and the
-            same check repeated on the final code (docs item 3).
+            (cells tried three times and slower, D133), its scent cannot be written as cells. Each loop without a vector form
+            in the samples and the demo listed again with the merged generator (EECS055 as a warning): 14, each for a reason
+            of its work (a key probe, a list per row, a write into the host's buffer, a flag beside an 8-byte tick). Two came from
+            the generator and are fixed (branch `record-equality`): a record struct's `==` is compared field by field (0.05-0.85 of the
+            row loop's time, `RecordEqualityBenchmark`), and a refused condition names its key probe, not "from bool to bool". Left:
+            the entries named above, and the same check repeated on the final code (docs item 3).
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
