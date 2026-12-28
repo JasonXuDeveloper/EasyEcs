@@ -655,6 +655,8 @@ public class GeneratorTests
     [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, Scratch<int> s) => f.V += s.Value;", "it takes a Scratch<Int32>: working memory a row at a time, not one per lane")]
     [TestCase("public struct Aim : IComponent { public EntityId Target; } [ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, in Aim a, Lookup<D> d) { if (d.Has(a.Target)) f.V = 1; }", "it reads Lookup<D>, whose fields are not all lanes of 4 bytes (float, int, uint): a vector loop gathers only those")]
     [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, in Link l, Lookup<Owned> o) { if (o.TryFind(l.Target, out var e)) f.V = 1; }", "it probes an index ('o.TryFind(l.Target, out var e)'): a key probe has no vector form; a vector loop reads other entities only at an EntityId")]
+    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, in Link l, Lookup<Owned> o) { if (!o.TryFind(l.Target, out var e)) return; f.V = 1; }", "it probes an index ('o.TryFind(l.Target, out var e)'): a key probe has no vector form; a vector loop reads other entities only at an EntityId")]
+    [TestCase("[ForEach(SimdMode = SimdMode.Require)] static void A(ref F f, in Link l, Lookup<Owned> o) { if (!o.TryFind(l.Target, out var e) || f.V == 0) return; f.V = 1; }", "it probes an index ('o.TryFind(l.Target, out var e)'): a key probe has no vector form; a vector loop reads other entities only at an EntityId")]
     public void ARequiredVectorLoopThatDoesNotQualifyIsAnError(string members, string reason)
     {
         var diagnostics = Analyze([Components, Lanes, $"[EcsSystem] public ref struct S {{ {members} }}"]).Result.Where(d => d.Id.StartsWith("EECS05")).ToArray();
