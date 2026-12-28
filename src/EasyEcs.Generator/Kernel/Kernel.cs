@@ -306,7 +306,7 @@ internal sealed partial class Kernel
     internal const string RunRows = "\u0001RunRows";
 
     /// <summary>The reason a method reading other entities keeps its rows one by one unless it asks for the gathers.</summary>
-    internal const string GathersOnRequest = "it reads other entities through a Lookup<T>: a vector loop gathers them, faster where a vector's targets share a table and up to 1.1 times as slow where they spread over many; SimdMode = SimdMode.Require asks for it";
+    internal const string GathersOnRequest = "it reads other entities through a Lookup<T>: a vector loop gathers them, faster over many rows and where a vector's targets share a table, else up to 1.2 times as slow over 1,000 rows and 1.5 over a few; SimdMode = SimdMode.Require asks for it";
 
     /// <summary>The token of the square root: Vector.SquareRoot, Vector512.Sqrt.</summary>
     internal const string SquareRoot = V + ".SquareRoot(";
@@ -674,8 +674,8 @@ internal sealed partial class Kernel
             return null;
         }
         var code = Vectorize(lane, root, fieldOf, ct, out reason);
-        // Gathers win where a vector's targets share a table and lose a little where they spread over many (D131): where
-        // they live is the data's, not the code's, so the loop that gathers is the method's to ask for.
+        // Gathers win over many rows and where a vector's targets share a table, and lose elsewhere (D131): how many and
+        // where is the data's, not the code's, so the loop that gathers is the method's to ask for.
         if (code is { Gathers: true } && Symbols.Simd(declaration) != Symbols.SimdRequire)
         {
             reason = new ScalarReason(GathersOnRequest, false, null);
