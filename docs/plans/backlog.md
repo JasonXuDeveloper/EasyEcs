@@ -2334,6 +2334,15 @@ numbers are written once about the final code).
             D187's "Considered"; the verdict and what would change it in `docs/owner-review.md`.
       - [ ] **A list of handles that keeps its rows** (owner, L77): random access past DefaultEcs for a list walked again.
             Design, probe numbers and what is open: `designs/kept-rows.md`. After the deconstruction item (one Opus agent at a time).
+            Its docs also fill the one gap of the check below: `features` and `choose` have no entry for lists of handles
+            (`world.Prefetch`, and this one), and a sample that walks a list of handles again takes it.
+      - [ ] **Samples, demo and docs against the public API** (owner, L78), checked 2026-12-28 on 8a8d0883: of the 373 public
+            names of `reference/`, every one a user calls is in `api.mdx` and the guides, in both languages, except
+            `ComponentSet.ContainsSingleton` (guide) and the generated members of `ChildOf` and `EntityRandom` (`api.mdx` lists the pattern
+            `SetX`, not each); no sample, template or demo file uses an older form. VoxelServer's water stays hand-written
+            (cells tried three times and slower, D133), its scent cannot be written as cells. Left: the entries named above,
+            each system of the samples that has no vector loop looked at again once the deconstruction item is merged, and the
+            same check repeated on the final code (docs item 3).
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
