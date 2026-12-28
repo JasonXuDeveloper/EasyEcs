@@ -411,7 +411,8 @@ changes nothing and cannot fail:
   analyzer): virtual, interface or delegate targets, another assembly, recursion, deeper than 8, a body refused on
   syntax before any binding (a loop, lambda, try/throw, `goto case`, `fixed`/unsafe, stackalloc, ...; switches are inlined), a writing helper
   inside a larger expression (fixable: "call it in a statement of its own"), and a body naming a private, protected
-  or file-local member: the inlined body moves into the generated job, which cannot reach it (fixable: "make it
+  or file-local member no accessor reaches (a private instance field of a struct and a `static readonly` one go through an
+  `[UnsafeAccessor]`, D193): the inlined body moves into the generated job, which cannot reach it (fixable: "make it
   internal", EECS096's wording). A `static readonly` field a helper reads becomes a setup uniform, read once per run
   (never per vector: the Native AOT class-init rule). Lambda passes do not inline.
   **Another assembly** built with EasyEcs is read from what its generator recorded (`Recorder.cs` writes
@@ -457,6 +458,12 @@ changes nothing and cannot fail:
   or 8 values, `Vector128.Shuffle` per vector of 4: PSHUFB / TBL), the lanes whose index is outside the table sent
   to the method (it throws). Proof: InlineArrayTests bit for bit and the throwing index, KernelBenchmark SteerTable,
   BattleServer's Steer. More than 16 elements, 8-byte lanes or an element of mixed sizes keep the reason.
+- **Deconstructions** (D193, Kernel/Kernel.Deconstruction.cs): the value is a `Subject`, as a pattern's is, so a new form of
+  value is added there once and both read it. New locals are declared before any target is written; a part of another type
+  than its target is refused with the fix. DeconstructionTests: a tuple, a record, a type's own `Deconstruct`, nested, a swap,
+  narrow lanes, holes.
+- **Elements at an unrolled loop's counter** are broadcast where they are used (`ReadsSteps`), whatever holds them; a step's
+  locals take the first step's names (`Reuse`), except those a later step reads (`Carried`: an int of a narrow kernel).
 - **Arrays of `static readonly` fields** (D192, Kernel/Kernel.Arrays.cs): the reference is fixed, the elements are not, so an
   element is read once per run at most and again after the method ran rows (`Kernel.Reread`). An element at a constant is a
   setup broadcast; at an unrolled loop's counter it is broadcast where it is used (one setup local per element and step passes
