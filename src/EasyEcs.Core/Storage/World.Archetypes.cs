@@ -164,6 +164,21 @@ public sealed partial class World
     // Copy-on-write snapshot of all archetypes (archetype creation is rare, reads are frequent).
     private Archetype[] _allArchetypes = Array.Empty<Archetype>();
 
+    /// <summary>The tables of every component configuration.</summary>
+    internal int TableCount => _allArchetypes.Length;
+
+    /// <summary>Whether <paramref name="value"/> lies in a row of <typeparamref name="T"/>, of any table. Owner thread, outside structural changes. O(tables).</summary>
+    internal bool HasInColumn<T, TValue>(ref readonly TValue value) where T : struct, IComponent
+    {
+        uint bit = ComponentType<T>.Bit;
+        foreach (var table in _allArchetypes)
+        {
+            var columns = table.ByBit;
+            if (bit < (uint)columns.Length && columns[bit].Column is { } column && LaneKernel.Holds(in Archetype.Row0<T>(column), table.Slots.Length, in value)) return true;
+        }
+        return false;
+    }
+
     // Query -> matching archetypes. Entries are created once and their array is replaced copy-on-write.
     private readonly ConcurrentDictionary<QueryKey, QueryCacheEntry> _queryCache = new(QueryKeyComparer.Instance);
     private readonly ConcurrentDictionary<QueryKey, QueryCacheEntry>.AlternateLookup<QueryLookup> _queryLookup;

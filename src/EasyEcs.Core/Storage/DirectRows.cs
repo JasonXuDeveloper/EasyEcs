@@ -33,6 +33,16 @@ internal sealed unsafe class DirectRows(NativeColumns native)
 
     private NativeArray<nint> _rows;
 
+    // The lowest address of an unmanaged column's row 0 and the highest end of one, of every component, since the world began
+    // (Publish widens them; a column that went leaves them as they are).
+    private nint _low = nint.MaxValue, _high;
+
+    /// <summary>
+    /// Whether <paramref name="address"/> may lie in an unmanaged column: false for a local, a field of an object, a static
+    /// or an array's element without a look at any table, as the blocks of the columns come from an allocator of their own.
+    /// </summary>
+    public bool MayHold(nint address) => address >= _low && address < _high;
+
     /// <summary>The table ids there is room for.</summary>
     public int Tables => _rows.Length >> Shift;
 
@@ -66,6 +76,11 @@ internal sealed unsafe class DirectRows(NativeColumns native)
     public void Publish(Archetype table, int column)
     {
         int bit = table.Components[column];
+        if (table.ByBit[bit] is { Rows: not 0 } moved)
+        {
+            _low = Math.Min(_low, moved.Rows);
+            _high = Math.Max(_high, moved.Rows + Unsafe.As<ColumnBlock>(moved.Column).Bytes);
+        }
         if (bit >= Bits || table.Id == 0) return; // a table without an id yet: Add publishes it
         ref var entry = ref table.ByBit[bit];
         _rows.Data[((nint)table.Id << Shift) + bit] = entry.Bits != 0 || entry.Rows == 0 && entry.Column != null ? Entry : entry.Rows;
