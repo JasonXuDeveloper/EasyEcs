@@ -2106,7 +2106,7 @@ numbers are written once about the final code).
       `docs/vite.config.ts` recursive. Left for the owner: `docs/scripts/build-demo.sh` (the bundle's
       `source.sha256` hashes the sources' paths, so it changed with the move and was stale before it) and the
       Cloudflare build-watch exclude of `docs/plans/*`.
-- [ ] **2. The exemplar pass** (#169, `audit-code`; owner, 2026-10-27): every piece of code users read or copy in the
+- [x] **2. The exemplar pass** (every item below done; checked against the code 2026-12-28) (#169, `audit-code`; owner, 2026-10-27): every piece of code users read or copy in the
       most fitting form, new features included. Proof: outputs and README / page output blocks match, 0 B steady
       state, tests three ways, A/B no slower.
       a. **VoxelServer** (steps 1-3 and finish-scan 3 merged 2026-11-17 from exemplar-voxel; step 4 tried
@@ -2117,8 +2117,8 @@ numbers are written once about the final code).
          worlds (Q7) built on voxel-regions, owner L55: `voxel-rewrite.md` section 14; the pools
          that kept growing under worlds on several threads are fixed with it: `EmitPool<T>` is the world's, its lists
          all as long as the longest chunk needed, and `ReserveBuffers` reserves for its world beside the others'. Found
-         on the way, open: a plugin that makes a `Prefab` over a buffer type of its own never unloads, before this
-         change too) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
+         on the way and fixed 2026-12-28: a plugin that makes a `Prefab` of its own components never unloaded, as the
+         prefab's world kept their bits in use) (`voxel-rewrite.md` steps 1-6, 8, 9, owner answers in its section 9): bool splits
          (`Body.OnGround`, `Exposure.Sunlit`, Input, Visible), Viewers long, SetAbsent, FireDamage per row; `[Accumulate,
          Sum] Stats`, `SendPackets` -> `[Drain]`, `ReserveBuffers`; AOI without the World; pairs (Keep + Acquire,
          ChunkRing deleted, Pickup with `[Neighbor] ref`, item merging through symmetric pairs); water in the ping-pong
