@@ -240,6 +240,8 @@ major or minor version that needs code changes? The
   `Reserve(prefab, count)` throws `ArgumentOutOfRangeException` for a negative or impossible count.
 - `World.Entities` skips entities destroyed during the walk also after the walk created many more.
 - `Dispose` gives the rows' `DynamicBuffer` lists back to the pool.
+- A plugin that makes a `Prefab` of its own components unloads. See
+  [unloading a plugin's types](/en/docs/guide/saves/migration-and-unload#remove-types).
 - A private or `file` struct no longer takes the generated members of a struct of the same name elsewhere. EECS033 no
   longer suggests a generated member of another component of the same name, whose fix read the wrong component.
 - Code fixes leave no follow-up diagnostic, and applying one twice no longer crashes.
