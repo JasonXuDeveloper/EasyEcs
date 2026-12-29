@@ -111,97 +111,85 @@ public class TileStencilBenchmark
 
     [Params(Plot.Default, 512)] public int Side;
 
-    private World _blurTile, _blurDirect, _blurHand, _blurPingPong, _waveTile, _waveHand, _wavePingPong, _blurColumns, _blurColumns512, _waveColumns, _blurCell, _waveCell;
+    // The measured world alone: at 512 a world takes seconds to fill and up to 512 MiB, so a method makes its own and no other's.
+    private World _world;
 
-    [GlobalSetup]
-    public void Setup()
+    [GlobalSetup(Target = nameof(Blur9_Tile))]
+    public void SetupBlur9Tile() => Setup<BlurPlot, TileSystems.BlurSystem, TileSystems.HandBlurSystem>(p => new BlurPlot(p));
+
+    [GlobalSetup(Target = nameof(Blur9_TileDirect))]
+    public void SetupBlur9TileDirect() => Setup<DirectPlot, TileSystems.BlurDirectSystem, TileSystems.HandBlurSystem>(p => new DirectPlot(p));
+
+    [GlobalSetup(Target = nameof(Blur9_Hand))]
+    public void SetupBlur9Hand() => Setup<HandPlot, TileSystems.HandBlurSystem, TileSystems.HandBlurSystem>(p => new HandPlot(p));
+
+    [GlobalSetup(Target = nameof(Laplacian_Tile))]
+    public void SetupLaplacianTile() => Setup<WavePlot, TileSystems.WaveSystem, TileSystems.HandWaveSystem>(p => new WavePlot(p));
+
+    [GlobalSetup(Target = nameof(Laplacian_Hand))]
+    public void SetupLaplacianHand() => Setup<HandPlot, TileSystems.HandWaveSystem, TileSystems.HandWaveSystem>(p => new HandPlot(p));
+
+    [GlobalSetup(Target = nameof(Blur9_PingPong))]
+    public void SetupBlur9PingPong() => Setup<BlurPlot, TileSystems.PingBlurSystem, TileSystems.HandBlurSystem>(p => new BlurPlot(p), next: false);
+
+    [GlobalSetup(Target = nameof(Laplacian_PingPong))]
+    public void SetupLaplacianPingPong() => Setup<WavePlot, TileSystems.PingWaveSystem, TileSystems.HandWaveSystem>(p => new WavePlot(p), next: false);
+
+    [GlobalSetup(Target = nameof(Blur9_Columns))]
+    public void SetupBlur9Columns() => Setup<BlurPlot, TileSystems.ColumnBlurSystem, TileSystems.HandBlurSystem>(p => new BlurPlot(p), next: false);
+
+    [GlobalSetup(Target = nameof(Blur9_Columns512))]
+    public void SetupBlur9Columns512() => Setup<BlurPlot, TileSystems.ColumnBlur512System, TileSystems.HandBlurSystem>(p => new BlurPlot(p), next: false);
+
+    [GlobalSetup(Target = nameof(Laplacian_Columns))]
+    public void SetupLaplacianColumns() => Setup<WavePlot, TileSystems.ColumnWaveSystem, TileSystems.HandWaveSystem>(p => new WavePlot(p), next: false);
+
+    [GlobalSetup(Target = nameof(Blur9_Cell))]
+    public void SetupBlur9Cell() => Setup<BlurPlot, TileSystems.CellBlurSystem, TileSystems.HandBlurSystem>(p => new BlurPlot(p), next: false);
+
+    [GlobalSetup(Target = nameof(Laplacian_Cell))]
+    public void SetupLaplacianCell() => Setup<WavePlot, TileSystems.CellWaveSystem, TileSystems.HandWaveSystem>(p => new WavePlot(p), next: false);
+
+    /// <summary>Makes the measured world, checked against the hand-written stencil of <typeparamref name="THand"/> after three steps.</summary>
+    private void Setup<TPlot, TStep, THand>(Func<Plot, TPlot> make, bool next = true)
+        where TPlot : struct, IComponent where TStep : struct, allows ref struct where THand : struct, allows ref struct
     {
         Plot.Side = Side;
-        _blurTile = TileWorlds.Warm<BlurPlot>(Threads, p => new BlurPlot(p));
-        _blurTile.AddSystem<TileSystems.BlurSystem>();
-        _blurTile.AddSystem<TileSystems.CommitWarmthSystem>();
-        _blurDirect = TileWorlds.Warm<DirectPlot>(Threads, p => new DirectPlot(p));
-        _blurDirect.AddSystem<TileSystems.BlurDirectSystem>();
-        _blurDirect.AddSystem<TileSystems.CommitWarmthSystem>();
-        _blurHand = TileWorlds.Warm<HandPlot>(Threads, p => new HandPlot(p));
-        _blurHand.AddSystem<TileSystems.HandBlurSystem>();
-        _blurHand.AddSystem<TileSystems.CommitWarmthSystem>();
-        _waveTile = TileWorlds.Warm<WavePlot>(Threads, p => new WavePlot(p));
-        _waveTile.AddSystem<TileSystems.WaveSystem>();
-        _waveTile.AddSystem<TileSystems.CommitWarmthSystem>();
-        _waveHand = TileWorlds.Warm<HandPlot>(Threads, p => new HandPlot(p));
-        _waveHand.AddSystem<TileSystems.HandWaveSystem>();
-        _waveHand.AddSystem<TileSystems.CommitWarmthSystem>();
-        _blurPingPong = TileWorlds.Warm<BlurPlot>(Threads, p => new BlurPlot(p), next: false);
-        _blurPingPong.AddSystem<TileSystems.PingBlurSystem>();
-        _wavePingPong = TileWorlds.Warm<WavePlot>(Threads, p => new WavePlot(p), next: false);
-        _wavePingPong.AddSystem<TileSystems.PingWaveSystem>();
-        _blurColumns = TileWorlds.Warm<BlurPlot>(Threads, p => new BlurPlot(p), next: false);
-        _blurColumns.AddSystem<TileSystems.ColumnBlurSystem>();
-        _blurColumns512 = TileWorlds.Warm<BlurPlot>(Threads, p => new BlurPlot(p), next: false);
-        _blurColumns512.AddSystem<TileSystems.ColumnBlur512System>();
-        _waveColumns = TileWorlds.Warm<WavePlot>(Threads, p => new WavePlot(p), next: false);
-        _waveColumns.AddSystem<TileSystems.ColumnWaveSystem>();
-        _blurCell = TileWorlds.Warm<BlurPlot>(Threads, p => new BlurPlot(p), next: false);
-        _blurCell.AddSystem<TileSystems.CellBlurSystem>();
-        _waveCell = TileWorlds.Warm<WavePlot>(Threads, p => new WavePlot(p), next: false);
-        _waveCell.AddSystem<TileSystems.CellWaveSystem>();
+        _world = Make<TPlot, TStep>(make, next);
+        using var hand = Make<HandPlot, THand>(p => new HandPlot(p), next: true);
         for (int i = 0; i < 3; i++)
         {
-            Blur9_Tile();
-            Blur9_TileDirect();
-            Blur9_Hand();
-            Laplacian_Tile();
-            Laplacian_Hand();
-            Blur9_PingPong();
-            Laplacian_PingPong();
-            Blur9_Columns();
-            Blur9_Columns512();
-            Laplacian_Columns();
-            Blur9_Cell();
-            Laplacian_Cell();
+            _world.Update();
+            hand.Update();
         }
-        TileWorlds.Same(_blurTile, _blurHand);
-        TileWorlds.Same(_blurPingPong, _blurHand);
-        TileWorlds.Same(_wavePingPong, _waveHand);
-        TileWorlds.Same(_blurDirect, _blurHand);
-        TileWorlds.Same(_waveTile, _waveHand);
-        TileWorlds.Same(_blurColumns, _blurHand);
-        TileWorlds.Same(_blurColumns512, _blurHand);
-        TileWorlds.Same(_waveColumns, _waveHand);
-        TileWorlds.Same(_blurCell, _blurHand);
-        TileWorlds.Same(_waveCell, _waveHand);
+        TileWorlds.Same(_world, hand);
+    }
+
+    /// <summary>A world of warm plates stepped by <typeparamref name="TStep"/>, with the commit of the second buffer when it writes one.</summary>
+    private World Make<TPlot, TStep>(Func<Plot, TPlot> make, bool next)
+        where TPlot : struct, IComponent where TStep : struct, allows ref struct
+    {
+        var world = TileWorlds.Warm(Threads, make, next: next);
+        world.AddSystem<TStep>();
+        if (next) world.AddSystem<TileSystems.CommitWarmthSystem>();
+        return world;
     }
 
     [GlobalCleanup]
-    public void Cleanup()
-    {
-        _blurTile.Dispose();
-        _blurDirect.Dispose();
-        _blurHand.Dispose();
-        _waveTile.Dispose();
-        _waveHand.Dispose();
-        _blurPingPong.Dispose();
-        _wavePingPong.Dispose();
-        _blurColumns.Dispose();
-        _blurColumns512.Dispose();
-        _waveColumns.Dispose();
-        _blurCell.Dispose();
-        _waveCell.Dispose();
-    }
+    public void Cleanup() => _world.Dispose();
 
-    [Benchmark] public void Blur9_Tile() => _blurTile.Update();
-    [Benchmark] public void Blur9_TileDirect() => _blurDirect.Update();
-    [Benchmark] public void Blur9_Hand() => _blurHand.Update();
-    [Benchmark] public void Laplacian_Tile() => _waveTile.Update();
-    [Benchmark] public void Laplacian_Hand() => _waveHand.Update();
-    [Benchmark] public void Blur9_PingPong() => _blurPingPong.Update();
-    [Benchmark] public void Laplacian_PingPong() => _wavePingPong.Update();
-    [Benchmark] public void Blur9_Columns() => _blurColumns.Update();
-    [Benchmark] public void Blur9_Columns512() => _blurColumns512.Update();
-    [Benchmark] public void Laplacian_Columns() => _waveColumns.Update();
-    [Benchmark] public void Blur9_Cell() => _blurCell.Update();
-    [Benchmark] public void Laplacian_Cell() => _waveCell.Update();
+    [Benchmark] public void Blur9_Tile() => _world.Update();
+    [Benchmark] public void Blur9_TileDirect() => _world.Update();
+    [Benchmark] public void Blur9_Hand() => _world.Update();
+    [Benchmark] public void Laplacian_Tile() => _world.Update();
+    [Benchmark] public void Laplacian_Hand() => _world.Update();
+    [Benchmark] public void Blur9_PingPong() => _world.Update();
+    [Benchmark] public void Laplacian_PingPong() => _world.Update();
+    [Benchmark] public void Blur9_Columns() => _world.Update();
+    [Benchmark] public void Blur9_Columns512() => _world.Update();
+    [Benchmark] public void Laplacian_Columns() => _world.Update();
+    [Benchmark] public void Blur9_Cell() => _world.Update();
+    [Benchmark] public void Laplacian_Cell() => _world.Update();
 }
 
 /// <summary>
