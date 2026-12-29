@@ -2335,6 +2335,9 @@ numbers are written once about the final code).
       - [x] **A list of handles that keeps its rows** (owner, L77 and L79): `EntityList`, D195 (its numbers, where it loses, what was
             tried). A list walked again is level with DefaultEcs from 100,000 entities on and a third behind at 10,000. Left: the CI
             numbers of `EntityListBenchmark` and `RandomAccessComparison`, with the site's rerun.
+      - [ ] **A pass over an `EntityList`, and a cheaper check after rows moved** (owner, L80; asked to look for more to optimize):
+            `designs/list-pass.md`, branch `list-pass`. Prototypes measured; the implementation is running. After it the CI numbers
+            of `EntityListBenchmark` and `RandomAccessComparison` run again.
       - [x] **`EntityId ==` on ids in registers** wrote two halves to the stack and read them back as one word (a store that is not
             forwarded). The operators take their operands by `in` and compare one word: "every neighbor but myself" 6.6 to 0.56 ns
             an id, 6.6 to 0.50 ns a handle. Two lists compared element by element are level: over ten launches each, before and
