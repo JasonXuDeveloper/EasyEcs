@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -166,6 +167,32 @@ public sealed partial class World
     /// (<see cref="Archetype.Remove"/> and the others that rewrite rows), so no caller can forget to. 64 bits: it never wraps.
     /// </summary>
     internal long Vacated = 1;
+
+    /// Prototype: the entity of each count above Unlogged (its low bits: the place), once a list exists.
+    internal int[] MovedLog = [];
+    internal long Unlogged = 1;
+    private ulong[] _moved = [];
+    private long _movedFrom = -1, _movedTo = -1;
+
+    /// The entities that left or changed rows in (from, to]: a bit an id (more may be set). Null: ask the tables.
+    internal ulong[] MovedSince(long from, long to)
+    {
+        if (from <= Unlogged || to - from > MovedLog.Length) return null;
+        if (_movedTo == to && _movedFrom <= from) return _moved;
+        var log = MovedLog; int mask = log.Length - 1;
+        if (_moved.Length << 6 < Hot.MetaLength) { _moved = new ulong[(BitOperations.RoundUpToPowerOf2((uint)Hot.MetaLength) >> 6) + 1]; _movedFrom = _movedTo = -1; }
+        long at = from;
+        if (_movedFrom <= from && _movedTo > from) at = _movedTo;
+        else
+        {
+            if (_movedFrom > 0 && to - _movedFrom <= log.Length) for (long c = _movedFrom + 1; c <= _movedTo; c++) _moved[log[(int)c & mask] >> 6] = 0;
+            else Array.Clear(_moved);
+            _movedFrom = from;
+        }
+        for (long c = at + 1; c <= to; c++) { int id = log[(int)c & mask]; _moved[id >> 6] |= 1UL << id; }
+        _movedTo = to;
+        return _moved;
+    }
 
     // BitMask -> archetype in group 0 of every grouped column (only touched under the gate).
     private readonly Dictionary<BitMask, Archetype> _archetypes = new();

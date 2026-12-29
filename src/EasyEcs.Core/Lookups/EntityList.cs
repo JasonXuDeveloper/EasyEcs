@@ -59,6 +59,7 @@ public sealed partial class EntityList
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         _world = world;
+        if (world.MovedLog.Length == 0) { world.MovedLog = new int[16_384]; world.Unlogged = world.Vacated; }
         if (capacity > 0) Grow(capacity);
     }
 
@@ -301,6 +302,13 @@ public sealed partial class EntityList
             return end - next;
         }
 
+        if (_count >= 256 && seen - before <= _count >> 2 && _world.MovedSince(before, seen) is { } moved)
+        {
+            CheckMoved(moved, next, end);
+            Volatile.Write(ref _checked[block], seen);
+            return end - next;
+        }
+
         // The gate of a loop over handles (EntityWalk), read here: a field of the walk would cost the loop a register.
         if (typeof(TRows) != typeof(NoRows) && _count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
             Check<TRows>(next, end, before == 0);
@@ -314,6 +322,85 @@ public sealed partial class EntityList
     {
         if (changes != _changes) ThrowChanged(); // also: the places may be another array by now
         return new Entity(_world, _ids[IndexOf(ref place)]);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void CheckMoved(ulong[] moved, int from, int to)
+    {
+        ref var id = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_ids), from);
+        ref ulong bits = ref MemoryMarshal.GetArrayDataReference(moved);
+        ulong hits = 0;
+        for (nint i = 0; i < to - from; i++)
+        {
+            int index = Unsafe.Add(ref id, i).Index;
+            hits |= (Unsafe.Add(ref bits, (nint)(uint)index >> 6) >> index & 1) << (int)i;
+        }
+
+        ref int only = ref _tables[from >> Shift];
+        if (hits == 0) { if (only == 0) only = TableOf(ref _places[from], to - from); return; }
+        for (; hits != 0; hits &= hits - 1)
+        {
+            int i = System.Numerics.BitOperations.TrailingZeroCount(hits);
+            _places[from + i] = Find(_world, Unsafe.Add(ref id, i));
+        }
+
+        only = 0;
+    }
+
+    internal interface IRow<T> { void Execute(ref T value); }
+
+    /// Prototype: a job over the list, one component; guard: compare the world's count after each row.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal unsafe void Run<T, TJob>(ref TJob job, bool guard) where T : unmanaged, IComponent where TJob : struct, IRow<T>
+    {
+        var world = _world;
+        for (int from = 0; from < _count; from += Block)
+        {
+            int block = from >> Shift, to = Math.Min(from + Block, _count);
+            long before = _checked[block], seen = world.Vacated;
+            if (before != seen)
+            {
+                int known = _tables[block];
+                if (known > 0 && world.Tables[known] is { } only && only.LastVacated <= before) { }
+                else if (_count >= 256 && seen - before <= _count >> 2 && world.MovedSince(before, seen) is { } moved) CheckMoved(moved, from, to);
+                else Check<NoRows>(from, to, before == 0);
+                _checked[block] = seen;
+            }
+
+            ref long place = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_places), from);
+            ref long end = ref Unsafe.Add(ref place, to - from);
+            int table = _tables[block];
+            if (table == 0) _tables[block] = table = TableOf(ref place, to - from);
+            if (table > 0)
+            {
+                T* rows = (T*)DirectRows.At(world.Hot.Direct, table, ComponentType<T>.Bit);
+                if (guard) RunGuarded(ref job, world, rows, ref place, ref end, seen);
+                else RunRows(ref job, rows, ref place, ref end);
+            }
+            else
+                for (; Unsafe.IsAddressLessThan(ref place, ref end); place = ref Unsafe.Add(ref place, 1))
+                {
+                    long at = place;
+                    if (at == 0) continue;
+                    job.Execute(ref ((T*)DirectRows.At(world.Hot.Direct, (int)(at >> 32), ComponentType<T>.Bit))[(uint)at]);
+                }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void RunRows<T, TJob>(ref TJob job, T* rows, ref long place, ref long end) where T : unmanaged, IComponent where TJob : struct, IRow<T>
+    {
+        for (; Unsafe.IsAddressLessThan(ref place, ref end); place = ref Unsafe.Add(ref place, 1)) job.Execute(ref rows[(uint)place]);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe void RunGuarded<T, TJob>(ref TJob job, World world, T* rows, ref long place, ref long end, long seen) where T : unmanaged, IComponent where TJob : struct, IRow<T>
+    {
+        for (; Unsafe.IsAddressLessThan(ref place, ref end); place = ref Unsafe.Add(ref place, 1))
+        {
+            job.Execute(ref rows[(uint)place]);
+            if (world.Vacated != seen) return;
+        }
     }
 
     private int IndexOf(ref long place) =>

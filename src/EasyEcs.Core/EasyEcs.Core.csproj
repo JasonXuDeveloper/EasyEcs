@@ -37,6 +37,7 @@
         <InternalsVisibleTo Include="EasyEcs.UnitTest" />
         <!-- World.GroupIndex / UpdateGroup: easyecs_world_group / easyecs_world_update_group name a group without its type -->
         <InternalsVisibleTo Include="EasyEcs.Native" />
+        <InternalsVisibleTo Include="EasyEcs.Benchmark" />
     </ItemGroup>
 
     <ItemGroup>
