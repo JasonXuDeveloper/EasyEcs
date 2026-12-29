@@ -67,6 +67,7 @@ Diagnostics/IntrospectionBenchmark.cs  Introspection (+ Schedule, Entities: the 
 
 ```
 Entities/DestroyLogBenchmark.cs    the destroy log's cost on the destroys
+Entities/EntityIdBenchmark.cs      two ids or handles compared: against the row's own, list against list
 Entities/PrefabBenchmark.cs        one Instantiate per entity against the bulk Instantiate
 Entities/SingleEntityBenchmark.cs  work on one entity at a time (a request handler, an actor's message)
 ```
