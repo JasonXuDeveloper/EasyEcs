@@ -167,6 +167,18 @@ public sealed partial class World
     /// </summary>
     internal long Vacated = 1;
 
+    /// <summary>
+    /// The entity that left its row at each of the last counts of <see cref="Vacated"/>, by the count's low bits (a power of two
+    /// of them). Empty until the world has an <see cref="EntityList"/>, whose checks read it (<see cref="VacatedRows"/>).
+    /// </summary>
+    internal int[] VacatedLog = [];
+
+    /// <summary>The last count of <see cref="Vacated"/> that <see cref="VacatedLog"/> does not name an entity for: a whole table was rewritten, or the log was not there.</summary>
+    internal long Unlogged = 1;
+
+    /// <summary>What the lists of this world ask about the rows vacated since they were checked; null until it has a list.</summary>
+    internal VacatedRows VacatedRows;
+
     // BitMask -> archetype in group 0 of every grouped column (only touched under the gate).
     private readonly Dictionary<BitMask, Archetype> _archetypes = new();
 

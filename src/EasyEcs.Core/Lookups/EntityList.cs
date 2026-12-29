@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -33,6 +34,9 @@ public sealed partial class EntityList
 
     private const int Shift = 6; // log2 of Block
 
+    /// <summary>The table of a block whose entities are in more than one (<see cref="_tables"/>).</summary>
+    private const int Several = int.MinValue;
+
     /// <summary>How many entities ahead a prefetching check asks for the ids their tables hold.</summary>
     private const int Ahead = 24;
 
@@ -47,8 +51,8 @@ public sealed partial class EntityList
     // for an entity that is not alive. 0, which is no version, once an entity was put into the block.
     private long[] _checked = [];
 
-    // Per block: the id of the table all of its entities were in when it was checked, -1 when they were in several, 0 when a
-    // place changed at its last check.
+    // Per block: the id of the table all of its entities were in when it was checked; ~id when those that are alive were and others
+    // are not (~0: none is); Several; 0 when a place changed at its last check.
     private int[] _tables = [];
     private int _count;
     private long _changes; // of the list: a walk ends at the first
@@ -59,6 +63,7 @@ public sealed partial class EntityList
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         _world = world;
+        world.VacatedRows ??= new VacatedRows(world); // from now on the world logs which entities leave their rows
         if (capacity > 0) Grow(capacity);
     }
 
@@ -222,21 +227,104 @@ public sealed partial class EntityList
             if (typeof(TRows) != typeof(NoRows) && Unsafe.Add(ref places, i) != 0) TRows.Prefetch(_world, Unsafe.Add(ref places, i));
         }
 
-        // Where a place changed, the block's table is asked at the next check that finds every place right: a list walked once, or
-        // whose entities move each tick, never pays for it. After the places: another walk of a parallel stage that reads the
-        // table finds them written.
-        ref int only = ref _tables[from >> Shift];
-        if (changed) Volatile.Write(ref only, 0);
-        else if (only == 0) Volatile.Write(ref only, TableOf(ref Unsafe.Add(ref places, from), to - from));
+        Placed(from, to, changed);
     }
 
-    /// <summary>The id of the table all of <paramref name="count"/> places from <paramref name="places"/> are in, -1 when they are in several.</summary>
+    /// <summary>
+    /// The places of a block are right. Where one changed, the block's table is asked at the next check that finds every place right: a
+    /// list walked once, or whose entities move each tick, never pays for it. After the places: another walk of a parallel
+    /// stage that reads the table finds them written.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Placed(int from, int to, bool changed)
+    {
+        ref int only = ref _tables[from >> Shift];
+        if (changed) Volatile.Write(ref only, 0);
+        else if (only == 0) Volatile.Write(ref only, TableOf(ref _places[from], to - from));
+    }
+
+    /// <summary>What <see cref="_tables"/> says of <paramref name="count"/> places from <paramref name="places"/>.</summary>
     private static int TableOf(ref long places, int count)
     {
-        int table = (int)(places >> 32);
-        for (nint i = 1; i < count; i++)
-            if ((int)(Unsafe.Add(ref places, i) >> 32) != table) return -1;
-        return table;
+        int table = 0;
+        bool alive = true;
+        for (nint i = 0; i < count; i++)
+        {
+            int its = (int)(Unsafe.Add(ref places, i) >> 32);
+            if (its == 0) alive = false;
+            else if (table == 0) table = its;
+            else if (its != table) return Several;
+        }
+
+        return alive ? table : ~table;
+    }
+
+    /// <summary>
+    /// Whether every place of a block checked at <paramref name="before"/> is right without a look at it: the one table that holds its
+    /// entities (<paramref name="table"/>, <see cref="_tables"/>) lost none since, nor did they lose their rows. One that is not
+    /// alive has no table that could say so: only what rewrites whole tables (a restored snapshot) brings it back, which the
+    /// world's log does not name entities for.
+    /// </summary>
+    private bool Vouched(int table, long before)
+    {
+        if (table < 0)
+        {
+            if (table == Several || before < _world.Unlogged) return false;
+            table = ~table;
+            if (table == 0) return true;
+        }
+
+        return table != 0 && _world.Tables[table] is { } only && only.LastVacated <= before;
+    }
+
+    /// <summary>
+    /// Bring the places of the block [<paramref name="from"/>, <paramref name="to"/>), checked at <paramref name="before"/>, up to date at
+    /// <paramref name="seen"/>: nothing to do where its table vouches for them, else its ids are tested against the entities that left
+    /// their rows since (<see cref="VacatedRows"/>), else each place is compared with its table (<see cref="Check{TRows}"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Refresh<TRows>(int from, int to, long before, long seen) where TRows : struct, IRows
+    {
+        // One table holds them all and no row of it lost its entity: nor did theirs. A block changed since says 0, before any count.
+        if (!Vouched(Volatile.Read(ref _tables[from >> Shift]), before))
+        {
+            if (_world.VacatedRows.Between(before, seen, _count - from, out int mask) is { } vacated) FindVacated(vacated, mask, from, to);
+            // The gate of a loop over handles (EntityWalk), read here: a field of the walk would cost the loop a register.
+            else if (typeof(TRows) != typeof(NoRows) && _count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
+                Check<TRows>(from, to, before == 0);
+            else Check<NoRows>(from, to, before == 0);
+        }
+
+        Volatile.Write(ref _checked[from >> Shift], seen); // after the places
+    }
+
+    /// <summary>
+    /// Look up the entities of the block [<paramref name="from"/>, <paramref name="to"/>) that are in <paramref name="vacated"/>: the others
+    /// are where they were, or not alive as they were.
+    /// </summary>
+    private void FindVacated(ulong[] vacated, int mask, int from, int to)
+    {
+        ref var ids = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_ids), from);
+        ref long places = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_places), from);
+        ref ulong bits = ref MemoryMarshal.GetArrayDataReference(vacated); // mask + 1 of them at least
+        ulong left = 0;
+        for (int i = 0; i < to - from; i++)
+        {
+            int bit = Unsafe.Add(ref ids, i).Index & mask;
+            left |= (Unsafe.Add(ref bits, bit >> 6) >> bit & 1) << i;
+        }
+
+        bool changed = false; // not by an entity that is in the set for nothing
+        for (; left != 0; left &= left - 1)
+        {
+            int i = BitOperations.TrailingZeroCount(left);
+            ref long place = ref Unsafe.Add(ref places, i);
+            long found = Find(_world, Unsafe.Add(ref ids, i));
+            changed |= found != place;
+            place = found;
+        }
+
+        Placed(from, to, changed);
     }
 
     /// <summary>The rows of an entity a loop over the list uses, by its components (ArityGenerator's, for 1 to 9 of them).</summary>
@@ -290,22 +378,9 @@ public sealed partial class EntityList
         seen = _world.Vacated;
         int next = IndexOf(ref at) + 1;
         if (next >= _count) return 0;
-        int block = next >> Shift, end = Math.Min(next + Block, _count); // next is a block's first
-        long before = Volatile.Read(ref _checked[block]);
-        if (before == seen) return end - next; // read before the places (another walk may have written them)
-        // One table holds them all and no row of it lost its entity: nor did theirs. A block changed since says 0, before any count.
-        int table = Volatile.Read(ref _tables[block]);
-        if (table > 0 && _world.Tables[table] is { } only && only.LastVacated <= before)
-        {
-            Volatile.Write(ref _checked[block], seen);
-            return end - next;
-        }
-
-        // The gate of a loop over handles (EntityWalk), read here: a field of the walk would cost the loop a register.
-        if (typeof(TRows) != typeof(NoRows) && _count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
-            Check<TRows>(next, end, before == 0);
-        else Check<NoRows>(next, end, before == 0);
-        Volatile.Write(ref _checked[block], seen); // after the places
+        int end = Math.Min(next + Block, _count); // next is a block's first
+        long before = Volatile.Read(ref _checked[next >> Shift]); // read before the places (another walk may have written them)
+        if (before != seen) Refresh<TRows>(next, end, before, seen);
         return end - next;
     }
 
