@@ -2335,8 +2335,11 @@ numbers are written once about the final code).
       - [ ] **A list of handles that keeps its rows** (owner, L77): random access past DefaultEcs for a list walked again.
             Design, numbers and what is open: `designs/kept-rows.md` (branch `kept-rows`). Stage 1 done; public form chosen (L79: a type
             `EntityList`). Stage 2 running: a moved version per table tried first, then the full feature (docs, analyzer, comparison row).
-      - [ ] **`EntityId ==` on ids in registers** writes two halves to the stack and reads them back as one word (a store that is not
-            forwarded; found by the item above): compare as one word where the listing shows it, and measure.
+      - [x] **`EntityId ==` on ids in registers** wrote two halves to the stack and read them back as one word (a store that is not
+            forwarded). The operators take their operands by `in` and compare one word: "every neighbor but myself" 6.6 to 0.56 ns
+            an id, 6.6 to 0.50 ns a handle. Two lists compared element by element are level: over ten launches each, before and
+            after, a launch lands on about 860 or 1,200 ns per 1,000 (likely the branch layout the JIT picks from its profile; not proven).
+      - [ ] **The docs of lists of handles**, with stage 2 of the item above.
             Its docs also fill the one gap of the check below: `features` and `choose` have no entry for lists of handles
             (`world.Prefetch`, and this one), and a sample that walks a list of handles again takes it.
       - [ ] **Samples, demo and docs against the public API** (owner, L78), checked 2026-12-28 on 8a8d0883: of the 373 public
