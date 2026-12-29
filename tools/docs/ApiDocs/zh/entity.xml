@@ -139,7 +139,7 @@
       <paramref name="found" />。实体不存活时 <paramref name="found" /> 为 false。找到时，对被追踪组件算一次写入。O(1)。
     </summary>
   </member>
-  <member name="M:EasyEcs.Entity.op_Inequality(EasyEcs.Entity,EasyEcs.Entity)" source="d5b524cd5e20">
+  <member name="M:EasyEcs.Entity.op_Inequality(EasyEcs.Entity@,EasyEcs.Entity@)" source="d5b524cd5e20">
     <summary>两个句柄是否指向不同的实体（或不同的 World）。O(1)。</summary>
   </member>
   <member name="M:EasyEcs.Entity.op_Implicit(EasyEcs.Entity)~EasyEcs.EntityId" source="b15c8d893c64">

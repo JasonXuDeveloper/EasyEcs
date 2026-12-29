@@ -171,6 +171,7 @@ icon: RotateCcwClock
 - 解构一个值（`var (x, y) = points[i]`）的 `[ForEach]` 方法是向量循环，这些点是 private 的、放在结构体的索引器后面时也是。见
   [决策](/zh/docs/decisions#d193-deconstruction)。
 - 比较记录结构体两个值（`seen.Cell == at.Cell`）的 `[ForEach]` 方法是向量循环，除非结构体自己写了 `Equals`。
+- 两个 `EntityId` 或两个句柄的 `==` 只比较一次 8 字节，不再在栈上留副本，“除自己以外的邻居”（`if (id == self.Id) continue;`）不再等内存。
 - 没有预留时，表的扩容和收缩更快，缺页更少。
 - 源生成器和分析器每次按键、每次构建做的工作少了很多。
 

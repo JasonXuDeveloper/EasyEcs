@@ -84,7 +84,7 @@ public override string ToString();
 ### `operator !=` [#op-inequality]
 
 ```csharp
-public static bool operator !=(EntityId left, EntityId right);
+public static bool operator !=(in EntityId left, in EntityId right);
 ```
 
 Different ids name different entities or incarnations.
@@ -92,7 +92,7 @@ Different ids name different entities or incarnations.
 ### `operator ==` [#op-equality]
 
 ```csharp
-public static bool operator ==(EntityId left, EntityId right);
+public static bool operator ==(in EntityId left, in EntityId right);
 ```
 
 Equal ids name the same incarnation of the same entity.
