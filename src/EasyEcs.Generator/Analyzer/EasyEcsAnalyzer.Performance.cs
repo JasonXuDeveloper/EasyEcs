@@ -1576,7 +1576,7 @@ public static partial class EasyEcsAnalyzer
             string counted = $"{counter} += {world}.Count<{typeList}>({filter})";
             context.ReportDiagnostic(Diagnostic.Create(QueryByHand, loop.Syntax.GetLocation(),
                 Binds(model, loop.Syntax, counted, out _) ? Fix(counted + ";", "Count them with Count") : null,
-                "This loop counts the query's entities one by one", $"'{world}.Count<{typeList}>()' sums the tables' row counts"));
+                "This loop counts the query's entities one by one", $"'{world}.Count<{typeList}>({filter})' sums the tables' row counts"));
             return;
         }
 
