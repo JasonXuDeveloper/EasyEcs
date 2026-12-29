@@ -37,6 +37,9 @@ public sealed partial class EntityList
     /// <summary>The table of a block whose entities are in more than one (<see cref="_tables"/>).</summary>
     private const int Several = int.MinValue;
 
+    /// <summary>How many blocks are checked together when a few of their entities moved.</summary>
+    private const int Together = 16;
+
     /// <summary>How many entities ahead a prefetching check asks for the ids their tables hold.</summary>
     private const int Ahead = 24;
 
@@ -288,9 +291,14 @@ public sealed partial class EntityList
         // One table holds them all and no row of it lost its entity: nor did theirs. A block changed since says 0, before any count.
         if (!Vouched(Volatile.Read(ref _tables[from >> Shift]), before))
         {
-            if (_world.VacatedRows.Between(before, seen, _count - from, out int mask) is { } vacated) FindVacated(vacated, mask, from, to);
+            if (_world.VacatedRows.Between(before, seen, _count - from, out int mask) is { } vacated)
+            {
+                FindVacated(vacated, mask, from, before, seen);
+                return;
+            }
+
             // The gate of a loop over handles (EntityWalk), read here: a field of the walk would cost the loop a register.
-            else if (typeof(TRows) != typeof(NoRows) && _count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
+            if (typeof(TRows) != typeof(NoRows) && _count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
                 Check<TRows>(from, to, before == 0);
             else Check<NoRows>(from, to, before == 0);
         }
@@ -299,32 +307,81 @@ public sealed partial class EntityList
     }
 
     /// <summary>
-    /// Look up the entities of the block [<paramref name="from"/>, <paramref name="to"/>) that are in <paramref name="vacated"/>: the others
-    /// are where they were, or not alive as they were.
+    /// Look up the entities of the block from <paramref name="from"/> that are in <paramref name="vacated"/>: the others are where they
+    /// were, or not alive as they were. With it the blocks after it (<see cref="Together"/>) that were checked at the same count, so the misses
+    /// of their few lookups overlap; not in a walk whose body moves rows, which would check them again at each block.
     /// </summary>
-    private void FindVacated(ulong[] vacated, int mask, int from, int to)
+    private void FindVacated(ulong[] vacated, int mask, int from, long before, long seen)
     {
-        ref var ids = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_ids), from);
-        ref long places = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_places), from);
+        ref var ids = ref MemoryMarshal.GetArrayDataReference(_ids);
+        ref long places = ref MemoryMarshal.GetArrayDataReference(_places);
         ref ulong bits = ref MemoryMarshal.GetArrayDataReference(vacated); // mask + 1 of them at least
+        Span<ulong> found = stackalloc ulong[Together]; // per block: its entities that are in the set
+        int first = from >> Shift, end = first + 1, last = (_count + Block - 1) >> Shift;
+        if (first == 0 || Volatile.Read(ref _checked[first - 1]) == seen) last = Math.Min(last, first + Together);
+        else last = end;
+        for (int block = first; block < last; block++)
+        {
+            if (block != first && Volatile.Read(ref _checked[block]) != before) break;
+            end = block + 1;
+            int start = block << Shift;
+            ulong left = InSet(ref bits, mask, ref Unsafe.Add(ref ids, start), Math.Min(Block, _count - start));
+            found[block - first] = left;
+            for (; left != 0; left &= left - 1) LookupLanes.PrefetchRecord(_world, Unsafe.Add(ref ids, start + BitOperations.TrailingZeroCount(left)).Index);
+        }
+
+        for (int block = first; block < end; block++)
+        {
+            int start = block << Shift;
+            bool changed = false; // not by an entity that is in the set for nothing
+            for (ulong left = found[block - first]; left != 0; left &= left - 1)
+            {
+                int i = start + BitOperations.TrailingZeroCount(left);
+                ref long place = ref Unsafe.Add(ref places, i);
+                long now = Find(_world, Unsafe.Add(ref ids, i));
+                changed |= now != place;
+                place = now;
+            }
+
+            Placed(start, Math.Min(start + Block, _count), changed);
+            Volatile.Write(ref _checked[block], seen); // after the places
+        }
+    }
+
+    /// <summary>Which of the <paramref name="count"/> entities from <paramref name="ids"/>, 64 at most, are in the set: a bit each.</summary>
+    private static ulong InSet(ref ulong bits, int mask, ref EntityId ids, int count)
+    {
+        // From the last to the first: a step is a doubling and an addition, where a bit put at its entity's place takes a shift more.
         ulong left = 0;
-        for (int i = 0; i < to - from; i++)
+        ref var id = ref Unsafe.Add(ref ids, count);
+        for (; count >= 8; count -= 8)
         {
-            int bit = Unsafe.Add(ref ids, i).Index & mask;
-            left |= (Unsafe.Add(ref bits, bit >> 6) >> bit & 1) << i;
+            id = ref Unsafe.Subtract(ref id, 8);
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 7));
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 6));
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 5));
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 4));
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 3));
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 2));
+            left = left * 2 + Bit(ref bits, mask, Unsafe.Add(ref id, 1));
+            left = left * 2 + Bit(ref bits, mask, id);
         }
 
-        bool changed = false; // not by an entity that is in the set for nothing
-        for (; left != 0; left &= left - 1)
+        for (; count > 0; count--)
         {
-            int i = BitOperations.TrailingZeroCount(left);
-            ref long place = ref Unsafe.Add(ref places, i);
-            long found = Find(_world, Unsafe.Add(ref ids, i));
-            changed |= found != place;
-            place = found;
+            id = ref Unsafe.Subtract(ref id, 1);
+            left = left * 2 + Bit(ref bits, mask, id);
         }
 
-        Placed(from, to, changed);
+        return left;
+    }
+
+    /// <summary>1 when entity <paramref name="id"/> is in the set, else 0.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Bit(ref ulong bits, int mask, in EntityId id)
+    {
+        uint bit = (uint)(id.Index & mask);
+        return Unsafe.Add(ref bits, (nint)(bit >> 6)) >> (int)bit & 1;
     }
 
     /// <summary>The rows of an entity a loop over the list uses, by its components (ArityGenerator's, for 1 to 9 of them).</summary>

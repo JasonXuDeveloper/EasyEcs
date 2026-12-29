@@ -164,7 +164,7 @@ public class EntityListBenchmark : ListedUnits
     /// What the tick changes: nothing; 1 % of the units stunned (no row moves); 100 shots of a table no list holds; one, 0.1, 1
     /// and 10 % of the units moved to another table.
     /// </summary>
-    [Params("none", "stun 1%", "shots", "move one", "move 0.1%", "move 1%", "move 10%")] public string Change;
+    [Params("none", "split", "stun 1%", "shots", "move one", "move 0.1%", "move 1%", "move 10%")] public string Change;
 
     private int _moved;
     private int _stunned;
@@ -179,7 +179,7 @@ public class EntityListBenchmark : ListedUnits
         Create(Units);
         if (_stunned != 0) // every unit was stunned once: its row has the component's place
             foreach (var target in Targets) { target.Set(new Stunned(3)); target.Remove<Stunned>(); }
-        if (_moved != 0) Move(Units / 2); // both squads hold units
+        if (_moved != 0 || Change == "split") Move(Units / 2); // both squads hold units
     }
 
     private void Tick()
