@@ -310,6 +310,9 @@ Markdown copy of every page.
   ([threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading#reductions)).
 - **Grids** shaded one cell or tile at a time ([grids](https://ecs.xgamedev.net/en/docs/guide/performance/grids)) and **neighbor pairs** with
   `[Neighbor]` ([pairs](https://ecs.xgamedev.net/en/docs/guide/performance/pairs)).
+- **Lists of handles**: `world.Prefetch<T>(list)` for a loop in a large world, and `EntityList`, which keeps each entity's row,
+  for a list walked several times
+  ([entities](https://ecs.xgamedev.net/en/docs/guide/basics/entities-and-components#prefetch)).
 - **Other languages**: `EasyEcs.Native` with bindings for C, Rust, Node and Go
   ([native interop](https://ecs.xgamedev.net/en/docs/guide/production/interop)).
 - **An agent skill**: `npx skills add JasonXuDeveloper/EasyEcs` ([AI assistants](https://ecs.xgamedev.net/en/docs/ai#agent-skill)).

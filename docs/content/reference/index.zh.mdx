@@ -22,6 +22,7 @@ description: EasyEcs 和 EasyEcs.Native 的全部公开类型及其成员、参�
 | [`DrainAttribute`](/zh/docs/reference/drainattribute) | 把遍历发出的每条记录（Emit）处理一次的静态方法：第一个参数是记录，in T；生成器写出一次遍历，按发出的顺序（每次遍历按行的顺序，遍历按运行的顺序）对 Emitted 的每条记录运行它，然后清空，所以没有一条会处理两次。 |
 | [`DynamicBufferExtensions`](/zh/docs/reference/dynamicbufferextensions) | DynamicBuffer 的写入方法。 |
 | [`EcsSystemAttribute`](/zh/docs/reference/ecssystemattribute) | 声明一个系统：一个 ref struct，它的静态方法就是在 World 上运行的逻辑。 |
+| [`EntityList`](/zh/docs/reference/entitylist) | 要遍历不止一次的实体列表（技能的目标、房间的成员）：它记住每个实体的行，遍历时就不用再查找实体。 |
 | [`EntityMethodAttribute`](/zh/docs/reference/entitymethodattribute) | 在单个实体上运行的静态方法：生成器写一个入口，它是方法所在类型的静态成员，和方法同名，接收实体（带 [Changed&lt;T&gt;] / [Removed&lt;T&gt;] 时接着是 tick，然后是方法的其他值），返回方法有没有运行。 |
 | [`EntityRandomEcsExtensions`](/zh/docs/reference/entityrandomecsextensions) | EntityRandom 的具名成员（生成）。 |
 | [`ExportAttribute`](/zh/docs/reference/exportattribute) | Native.ExportComponentAttribute 和 ExportQuery 特性（按一到九个组件生成）共有的部分：它们的 C 函数名。 |
@@ -93,14 +94,17 @@ description: EasyEcs 和 EasyEcs.Native 的全部公开类型及其成员、参�
 | [`Emitted<T>`](/zh/docs/reference/emitted) | 带 Emit 参数的遍历追加的记录，每次遍历内按行的顺序，遍历之间按运行的顺序：一个单例，由第一次产出记录的遍历添加。 |
 | [`Entity`](/zh/docs/reference/entity) | 实体的句柄：id + 版本号 + World（16 字节）。 |
 | [`EntityId`](/zh/docs/reference/entityid) | 实体的身份：下标，加上这个下标的版本号（8 字节，非托管）。 |
+| [`EntityList.Enumerator`](/zh/docs/reference/entitylist-enumerator) | EntityList 的一次遍历（它的 foreach）。 |
 | [`EntityRandom`](/zh/docs/reference/entityrandom) | [ForEach] 方法（包括并行方法）用的确定性随机数（cuRAND 的 Philox，一种基于计数器的生成器）：每个数都是种子、实体、tick 和流的纯函数，没有要推进的状态，所以每次运行、任何线程数、行以任何顺序运行，结果都一样。 |
 | [`EntitySpan`](/zh/docs/reference/entityspan) | 批处理 job 里一段行对应的实体：第 i 个元素，就是这段行各个 span 第 i 个元素所属的实体。 |
 | [`Ground<TTile>`](/zh/docs/reference/ground) | 瓦片的地面：TTile 的网格（多层的瓦片）上一层的瓦片，Width × Depth，以它的侧面为面，光环、邻域和边界与它相同。 |
 | [`Layer<TCell, TTile, TLayer>`](/zh/docs/reference/layer) | 高瓦片第 TLayer 层上、位于它地面某个格子正下方的格子。 |
+| [`ListedEntity`](/zh/docs/reference/listedentity) | 遍历 EntityList 时当前所在的实体：按引用给出它的组件，用列表记下的行找到；结构变了之后，就和实体自己的访问一样去找。 |
 | [`Lookup<T>`](/zh/docs/reference/lookup) | 从 [ForEach] 方法只读访问任意实体的组件 T（MPI 的单边 Get，Unity 的 ComponentLookup）：static void Chase(ref Velocity v, in Target target, Lookup&lt;Position&gt; positions) 用 positions[target.Id] 读目标的位置。 |
 | [`Maybe<T>`](/zh/docs/reference/maybe) | [ForEach] 方法所访问实体的一个可选组件：static void Regen(ref Health h, Maybe&lt;Buff&gt; buff)（这个方法同时给 buff 倒计时）访问所有带 Health 的实体，Maybe.HasValue 告诉你当前这个实体有没有 Buff。 |
 | [`Mut<T>`](/zh/docs/reference/mut) | [ForEach] 方法所访问实体的一个组件，只有方法真的写了它才算写入：static void Aim(Mut&lt;Target&gt; target, in Position p) =&gt; target.SetIfChanged(new Target(Nearest(p)))。 |
 | [`PrefetchedEntities<T1..T9>`](/zh/docs/reference/prefetchedentities) | 一个列表里的实体，按顺序给出，供循环体要读写它们的 T1 的 foreach 使用（World.Prefetch）。 |
+| [`PrefetchedEntityList<T1..T9>`](/zh/docs/reference/prefetchedentitylist) | EntityList 里的实体，按顺序给出，供循环体要读写它们的 T1 的 foreach 使用（EntityList.Prefetch）。 |
 | [`QueryEnumerator<T1..T9>`](/zh/docs/reference/queryenumerator) | 零分配的查询枚举器；遍历途中做结构变更也安全（访问规则和 ForEach 相同）。 |
 | [`QueryFilter`](/zh/docs/reference/queryfilter) | 查询的附加条件：必须存在但不读取的组件（QueryFilter.With），或者必须不存在的组件（QueryFilter.Without）。 |
 | [`QueryItem<T1..T9>`](/zh/docs/reference/queryitem) | 一条查询结果：实体，以及指向它所在行的 ref。 |

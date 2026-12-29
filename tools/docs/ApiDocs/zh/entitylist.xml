@@ -1,0 +1,63 @@
+<doc>
+  <member name="T:EasyEcs.EntityList" source="6326233f74bf">
+    <summary>
+      要遍历不止一次的实体列表（技能的目标、房间的成员）：它记住每个实体的行，遍历时就不用再查找实体。
+      <c>foreach (var target in targets) target.Health.Value -= 1;</c>
+    </summary>
+    <remarks>
+      列表里的实体所在的表，只要没有实体被销毁或移到别的表，遍历就直接用记下的行；否则先核对每个行，只重新查找移动过的实体。
+      两种情况用起来没有区别：访问得到的和实体自己的访问（<see cref="M:EasyEcs.Entity.Get``1" />）一样，循环体移动或销毁了实体之后也是，
+      包括当前这个。两次这样的改动之间只遍历一次的列表，和遍历句柄数组相比没有好处：那里用 <c>world.Prefetch</c>。
+      <para>
+        已销毁的实体会留在列表里，直到把它移除：遍历照样给出它，<see cref="P:EasyEcs.ListedEntity.IsAlive" /> 为 false，需要组件的访问会抛异常。
+        遍历期间不能改动列表：遍历在下一步抛异常，和 <c>List&lt;T&gt;</c> 一样。
+      </para>
+      <para>
+        线程：由 World 的所有者线程添加、移除和遍历。并行阶段里结构不会变，所以它的系统可以同时遍历同一个列表，但都不能改动列表。
+        每个实体占 16 字节，只在扩容时分配内存。
+      </para>
+    </remarks>
+    <seealso cref="M:EasyEcs.World.Prefetch``1(System.ReadOnlySpan{EasyEcs.Entity})" />
+  </member>
+  <member name="M:EasyEcs.EntityList.#ctor(EasyEcs.World,System.Int32)" source="f928a4137f40">
+    <summary>一个空列表，放 <paramref name="world" /> 的实体，预留 <paramref name="capacity" /> 个位置。</summary>
+  </member>
+  <member name="P:EasyEcs.EntityList.Count" source="ee3814b9e950">
+    <summary>列表里的实体数，包括已销毁的。O(1)。</summary>
+  </member>
+  <member name="P:EasyEcs.EntityList.World" source="dc099bb58748">
+    <summary>列表里的实体所属的 World。</summary>
+  </member>
+  <member name="P:EasyEcs.EntityList.Item(System.Int32)" source="8e1309e85cbe">
+    <summary><paramref name="index" /> 处的实体。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.EntityList.Add(EasyEcs.Entity)" source="517719eb7608">
+    <summary>把 <paramref name="entity" /> 加到末尾。均摊 O(1)。</summary>
+    <exception cref="T:System.ArgumentException"><paramref name="entity" /> 属于另一个 World，或者是默认句柄。</exception>
+  </member>
+  <member name="M:EasyEcs.EntityList.Assign(System.ReadOnlySpan{EasyEcs.Entity})" source="b6244268d6bb">
+    <summary>
+      让列表依次存放 <paramref name="entities" />。原来就在同一下标的实体保留它的行：每个 tick 用大致相同的实体重新填充的列表，遍历起来和一直保留的列表一样。O(实体数)。
+    </summary>
+    <exception cref="T:System.ArgumentException">其中有实体属于另一个 World，或者是默认句柄；此时列表为空。</exception>
+  </member>
+  <member name="M:EasyEcs.EntityList.Clear" source="56f8b32cb74a">
+    <summary>移除所有实体；列表保留已有的容量。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.EntityList.GetEnumerator" source="aabba4826a5c">
+    <summary>遍历：<c>foreach (var target in targets)</c>。启动 O(1)；不分配内存。</summary>
+  </member>
+  <member name="M:EasyEcs.EntityList.Prefetch``2" source="e7867ecf5b9c">
+    <summary>
+      列表里的实体，按顺序给出，供读写它们 2 个组件的循环使用：
+      <c>foreach (var target in targets.Prefetch&lt;Health&gt;()) target.Health.Value -= 1;</c>。它就是遍历列表本身的那个循环；
+      实体移动之后要核对记下的行时，如果 World 的实体超出一个核心的 L2 缓存，处理器也有预取指令，还会让处理器提前取这些组件的行。
+      启动 O(1)；不分配内存。
+    </summary>
+    <typeparam name="T1">循环读写的第 1 个组件。</typeparam>
+    <typeparam name="T2">循环读写的第 2 个组件。</typeparam>
+  </member>
+  <member name="M:EasyEcs.EntityList.RemoveAtSwapBack(System.Int32)" source="78f438844b84">
+    <summary>移除 <paramref name="index" /> 处的实体：最后一个实体补到它的位置，其他实体保留各自的行。O(1)。</summary>
+  </member>
+</doc>

@@ -22,6 +22,14 @@ extension(Entity @this) public ref readonly ChildOf ChildOf { get; }
 
 The entity's [`ChildOf`](/en/docs/reference/childof), read-only (`Read`: never a write); write it with `Set`, so the change is stamped and indexed. Throws if missing.
 
+### `ChildOf` [#childof-2]
+
+```csharp
+extension(ListedEntity @this) public ref readonly ChildOf ChildOf { get; }
+```
+
+The entity's [`ChildOf`](/en/docs/reference/childof), read-only (`Read`: never a write). Throws if missing.
+
 ### `ChildOfIndex` [#childofindex]
 
 ```csharp
@@ -34,6 +42,7 @@ The world's index of [`ChildOf`](/en/docs/reference/childof) (`Index<ChildOf, â€
 
 ```csharp
 extension(Entity @this) public bool HasChildOf { get; }
+extension(ListedEntity @this) public bool HasChildOf { get; }
 ```
 
 Whether the entity has a [`ChildOf`](/en/docs/reference/childof).
@@ -66,6 +75,7 @@ Sets the entity's [`ChildOf`](/en/docs/reference/childof) unless it already has 
 
 ```csharp
 extension(Entity @this) public bool TryGetChildOf(out ChildOf value);
+extension(ListedEntity @this) public bool TryGetChildOf(out ChildOf value);
 ```
 
 A copy of the entity's [`ChildOf`](/en/docs/reference/childof) if it has one (not a write).

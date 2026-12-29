@@ -19,7 +19,7 @@ EasyEcs 的全部功能都在这一页，按它在服务器上承担的工作分
 
 | 用途 | 功能 |
 | --- | --- |
-| [模拟](#simulate) | [World 与实体](#worlds-and-entities)、[组件与标签](#components-and-tags)、[生成成员](#generated-members)、系统与 [`[ForEach]`](#systems-and-foreach)、[过滤条件](#filters)、[单例](#singletons)、[可选组件](#optional-components)、[排序、分组与间隔](#system-groups-and-intervals)、[立即生效的结构变更](#immediate-structural-changes)、[临时查询](#ad-hoc-queries)、[遍历后销毁的事件](#consume)、[每次运行的行数预算](#max-rows)、[分帧](#slices)、[lambda 遍历](#lambda-passes)、[视图](#views)、[生成的部分](#generated-parts)、[泛型系统](#generic-systems)、[遍历融合](#pass-fusion)、[批量方法](#batch-methods)、[向量循环](#vector-loops) |
+| [模拟](#simulate) | [World 与实体](#worlds-and-entities)、[组件与标签](#components-and-tags)、[生成成员](#generated-members)、系统与 [`[ForEach]`](#systems-and-foreach)、[过滤条件](#filters)、[单例](#singletons)、[可选组件](#optional-components)、[排序、分组与间隔](#system-groups-and-intervals)、[立即生效的结构变更](#immediate-structural-changes)、[临时查询](#ad-hoc-queries)、[句柄列表](#lists-of-handles)、[遍历后销毁的事件](#consume)、[每次运行的行数预算](#max-rows)、[分帧](#slices)、[lambda 遍历](#lambda-passes)、[视图](#views)、[生成的部分](#generated-parts)、[泛型系统](#generic-systems)、[遍历融合](#pass-fusion)、[批量方法](#batch-methods)、[向量循环](#vector-loops) |
 | [响应变化](#react) | [变更追踪](#change-tracking)、[值变了才算写入](#write-only-when-changed)、[移除检测](#removal-detection)、[销毁日志](#destroy-log)、[清理组件](#cleanup-components)、[禁用与启用](#disable-and-enable) |
 | [查找](#find) | [值索引](#value-indexes)、[唯一键](#unique-keys)、[有序区间](#ordered-ranges)、[按值分表](#table-groups)、[有序表](#ordered-tables) |
 | [组织](#structure) | [预制体与克隆](#prefabs-and-cloning)、[动态缓冲](#dynamic-buffers)、[层级](#hierarchy)、[关系](#relations) |
@@ -159,6 +159,18 @@ public ref struct MovementSystem
   `[EntityMethod]` 的入口（`entity.Run`）是 O(1)，过滤条件每多一个组件多 O(1)。
 - **指南：** [查询与过滤](/zh/docs/guide/basics/queries)、[`[EntityMethod]`](/zh/docs/guide/basics/queries#run-on-one-entity)、
   [运行时选定组件](/zh/docs/guide/basics/queries#runs)
+
+### 句柄列表 [#lists-of-handles]
+
+代码自己存着一批实体时，就遍历这些句柄。`world.Prefetch<Health>(targets)` 还是这个循环，只是后面几行已经提前从内存取来。
+`EntityList` 会记住每个实体的行，再次遍历时，只要行没有移动就不用查找。
+
+- **适合：** 技能的目标、房间成员、待处理队列。实体被销毁或换表之前要遍历好几次的用 `EntityList`，只遍历一次的用 `world.Prefetch`。
+- **别用于：** 查询的全部匹配：写 `[ForEach]` 方法。
+- **开销：** 两种循环都不分配内存。`world.Prefetch` 在 World 超出一个核心的 L2 缓存后才有用；`EntityList` 每个实体占 16 字节，
+  行移动之后的第一次遍历还要核对记下的行。
+- **指南：** [遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)、
+  [多次遍历同一个列表](/zh/docs/guide/basics/entities-and-components#entity-list)
 
 ### 遍历后销毁的事件 [#consume]
 

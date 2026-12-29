@@ -18,6 +18,7 @@ public static class RetiredEcsExtensions
 
 ```csharp
 extension(Entity @this) public bool IsRetired { get; }
+extension(ListedEntity @this) public bool IsRetired { get; }
 ```
 
 实体是否有标签 [`Retired`](/zh/docs/reference/retired)。

@@ -24,4 +24,7 @@
   <member name="M:EasyEcs.ChildOfEcsExtensions.&lt;G&gt;$84DED1C6BBD34F1223F2730C06F98F0A.TryGetChildOf(EasyEcs.ChildOf@)" source="a4ba36c3e072">
     <summary>实体有 <see cref="T:EasyEcs.ChildOf" /> 时取它的一份副本（不算写入）。</summary>
   </member>
+  <member name="P:EasyEcs.ChildOfEcsExtensions.&lt;G&gt;$3B4CBD2A8F250F766027D3DF3B6E526C.ChildOf" source="75cca2afe92f">
+    <summary>实体的 <see cref="T:EasyEcs.ChildOf" />，只读（<c>Read</c>：不算写入）。没有时抛异常。</summary>
+  </member>
 </doc>

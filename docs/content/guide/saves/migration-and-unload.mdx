@@ -208,7 +208,8 @@ world.LoadEntitiesInto(record.WrittenSpan, [restored], markWritten: false);
 - A set names components for a save of entities. It can also name singletons (`WithSingleton<T>()`, or `With(typeof(...))`,
   which takes either kind) for a whole-world [restart](/en/docs/guide/saves/saves#restart): `SaveWithout(output, in exclude)` leaves
   its types out, `LoadKeeping(input, in keep)` keeps its singletons. A save of entities writes no singletons, so
-  `SaveEntitiesWith` and `SaveEntitiesWithout` with a set that names one throw `ArgumentException`.
+  `SaveEntitiesWith` and `SaveEntitiesWithout` with a set that names one throw `ArgumentException`. Code that is handed a set asks
+  it with `set.Contains<Bank>()` for a component and `set.ContainsSingleton<Clock>()` for a singleton.
 - A framework that learns its types at run time builds the set by `Type`:
 
 ```csharp

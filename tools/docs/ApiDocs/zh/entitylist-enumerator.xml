@@ -1,0 +1,11 @@
+<doc>
+  <member name="T:EasyEcs.EntityList.Enumerator" source="028ecc931516">
+    <summary><see cref="T:EasyEcs.EntityList" /> 的一次遍历（它的 <c>foreach</c>）。</summary>
+  </member>
+  <member name="P:EasyEcs.EntityList.Enumerator.Current" source="e360fbaec9e7">
+    <summary>遍历当前所在的实体。</summary>
+  </member>
+  <member name="M:EasyEcs.EntityList.Enumerator.MoveNext" source="b3fe894e3409">
+    <summary>移到下一个实体；过了最后一个时返回 false。O(1)，或者核对接下来几个实体的行。</summary>
+  </member>
+</doc>

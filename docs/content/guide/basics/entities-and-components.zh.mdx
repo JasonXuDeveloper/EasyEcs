@@ -208,6 +208,47 @@ foreach (var target in world.Prefetch<Health, Position>(targets))
 - **必须写成循环。** 单独一句 `world.Prefetch<Health>(targets);` 什么也不做（[EECS139](/zh/docs/guide/help/analyzer#eecs139)）。
   它返回的 `PrefetchedEntities<Health>` 是 ref struct，只能交给 `foreach` 用。
 
+#### 多次遍历同一个列表 [#entity-list]
+
+`EntityList` 是一种会记住每个实体在哪一行的句柄列表。遍历它时直接去记下的行，不用再查找实体。
+反复遍历的列表就用它，比如持续掉血的诅咒目标，或者好几个系统都要访问的房间成员。
+
+```csharp
+var cursed = new EntityList(world);                        // 建一次，诅咒存在多久就留多久
+foreach (var target in targets) cursed.Add(target);
+
+foreach (var target in cursed)                             // 每个 tick：没有行移动就没有查找
+    target.Health.Value -= 1;
+
+foreach (var target in cursed.Prefetch<Health, Position>())   // 同一个循环，用在大 World 里
+    if (target.Position.X >= 0) target.Health.Value -= 1;
+
+for (int i = cursed.Count - 1; i >= 0; i--)                // 去掉死掉的：最后一个补到它的位置
+    if (!cursed[i].IsAlive) cursed.RemoveAtSwapBack(i);
+```
+
+用哪一个，看两次行移动之间列表要遍历几次。以下情况会移动行：实体被销毁（表的最后一行补上空位），加上了所在表没有的组件，或者换了分组：
+
+| 你的列表 | 用 |
+| --- | --- |
+| 它的实体移动之前要遍历三次以上 | `EntityList` |
+| 每次更新遍历一两次，而每次更新都有它的实体移动 | `world.Prefetch` |
+| 建好、遍历一次就丢掉 | `world.Prefetch` |
+| 就是某个查询的全部匹配 | `[ForEach]` 方法 |
+
+- **只有它自己的表算数。** 别的表里实体来来去去，或者在原地加上、去掉组件，都不影响下一次遍历的速度。
+- **结果永远是对的。** 行移动之后，下一次遍历先核对记下的行，只重新查找已经不在原处的实体。访问得到的和实体自己的访问一样，
+  循环体里销毁或移动了实体（包括当前这个）也一样。
+- **循环变量是 `ListedEntity`。** 它有循环里读写要用的东西：生成的属性（`target.Health`、`target.HasHealth`）、`Get`、`Read`、
+  `Has`、`TryGet`、`TryGetRef` 和 `IsAlive`。其他操作走它的句柄：`target.Entity.Destroy()`。
+- **`cursed.Prefetch<Health>()` 同样只能交给 `foreach`**：它返回 `PrefetchedEntityList<Health>`，是 ref struct。它在大 World 里核对行的时候有用，
+  其他时候就是普通循环。
+- **已销毁的实体会留在列表里**，直到你移除它，做法见上面的循环。遍历照样给出它：`IsAlive` 和 `HasHealth` 都是 `false`，
+  `target.Health` 抛异常。记得移除它们：列表里留着已销毁的实体时，任何一张表里有行移动，下一次遍历都要核对。
+- **不要在遍历列表时改这个列表。** 循环在下一步抛 `InvalidOperationException`，和 `List<T>` 一样。在循环里改 World 没问题。
+- **实体每个 tick 都在变时，用 `Assign` 重新填。** `cursed.Assign(targets)` 会保留仍在同一下标的实体的行。
+- **只有一个线程改它，多个线程可以一起遍历。** 添加和移除由 World 的所有者线程做。并行阶段里的系统可以同时遍历同一个列表。
+
 ### 组件 [#components]
 
 泛型 API 适用于任何组件类型，[生成成员](#generated-members)只是它的简写。
@@ -418,6 +459,7 @@ id 不再指向任何实体：World 说它已经不存活。
 | 先 `Has<T>()` 再 `Get<T>()` | `TryGetRef<T>(out found)` | 只查一次 |
 | 每个请求几次 `Get` / `TryGetRef` 再加一次 `Has<Dead>()` | 用 `static readonly` 过滤条件调 [`entity.Run`](/zh/docs/guide/basics/queries#run-on-one-entity) | 所有组件只查一次；ref 跨结构变更依然有效 |
 | 在大 World 里 `foreach` 一长串句柄 | [`foreach (var e in world.Prefetch<T>(list))`](#prefetch) | 循环体用到之前，后面的行已经在路上 |
+| 两次结构变更之间，同一批句柄遍历好几次 | [`EntityList`](#entity-list) | 它记着每个实体的行，不用查找 |
 | 组件里放 `Entity` 字段 | 放 `EntityId` 字段 | 非托管列：GC 不扫描，可整块复制 |
 
 通过句柄逐个访问，每项 1,000 个句柄（`MicroBenchmarks`：`HandleAccess` 通过句柄写 `Position`，`TryGetEntity` 先按 id 查找，
@@ -429,6 +471,11 @@ id 不再指向任何实体：World 说它已经不存活。
 （`HandlePrefetchBenchmark`；`OfTwo` 多读一个组件）：
 
 <BenchTable bench="HandlePrefetchBenchmark" />
+
+乱序列出所有单位，在本 tick 的改动之后遍历一次，按 World 大小和上次遍历以来改了什么区分（`EntityListBenchmark`；`Changes` 是不带遍历的 tick）。
+没有改动的那几行，也是一个 tick 里第二次及以后每次遍历的开销：
+
+<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,ListPrefetch,Changes" />
 
 在已预热的 World 里创建、销毁 1,000 个实体，重复十轮：逐个调用（`Churn`）对比 `CreateEntities` 加 `DestroyAll`
 （`ChurnBatch`）；以及一次调用移出三个组件、再一次调用加回（`RemoveMany`，1,000 个实体）：
@@ -446,6 +493,8 @@ id 不再指向任何实体：World 说它已经不存活。
 - **每张表**（一种组件组合）：列之外另有 1 KiB 的列地址；新的 World 可容纳四张表，共 4 KiB。
 - **通过句柄 `Get`、`Read`、`Has`：** 先读实体记录，再按表和组件读列的地址。O(1)。
 - **`Prefetch<T1, …>(entities)`：** 启动 O(1)；在大 World 里，一个组件时每个实体预取两次，每多一个组件多一次。不分配内存。
+- **`EntityList`：** 每个实体 16 字节，超出容量时扩容一次数组。没有行移动时，每个实体在读组件之前只读 8 字节；行移动之后，
+  先核对记下的行，每次 64 个实体。
 - **创建：** 均摊 O(组件数)；新的组件组合第一次出现时建一张表。
 - **销毁：** O(组件数)；不在遍历中时，表的最后一行立刻补上空位。
 - **移除组件再加回：** 一个存在位。获得新列：复制一次行。
