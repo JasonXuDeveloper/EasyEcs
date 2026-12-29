@@ -136,6 +136,19 @@ public class EntityListTests(bool native, long cache)
         Assert.That((one, three), Is.EqualTo((expected.Count, expected.Count)));
     }
 
+    /// <summary>
+    /// Walks after which each block knows its table: the first places the entities, and the next one after a row of another
+    /// table lost its entity finds every place right.
+    /// </summary>
+    private void AssertSettled(EntityList list, IReadOnlyList<Entity> expected)
+    {
+        AssertWalks(list, expected);
+        var gone = _world.CreateEntity(new ListedTag());
+        _world.CreateEntity(new ListedTag()); // the table stays
+        gone.Destroy();
+        AssertWalks(list, expected);
+    }
+
     // ---- the list ----
 
     [TestCase(0)]
@@ -567,6 +580,48 @@ public class EntityListTests(bool native, long cache)
         int alive = 0;
         foreach (var target in list) alive += target.IsAlive ? 1 : 0;
         Assert.That(alive, Is.EqualTo(stay.Length));
+    }
+
+    /// <summary>
+    /// The listed entities all left a table, which went, and a table with its id is there at the next walk: it lost no row, and
+    /// must not vouch for the block.
+    /// </summary>
+    [Test]
+    public void ANewTableWithTheIdOfTheOneKeptVouchesForNothing()
+    {
+        var entities = Wounded(50);
+        var list = Listed(entities);
+        AssertSettled(list, entities);
+        int kept = _world.MetaRef(entities[0].Id.Index).Table;
+        foreach (var entity in entities) entity.Destroy();
+        _world.TrimExcess();
+        var others = new Entity[50];
+        for (int i = 0; i < others.Length; i++) others[i] = _world.CreateEntity(new ListedArmor(i));
+        Assert.That(_world.MetaRef(others[0].Id.Index).Table, Is.EqualTo(kept), "the id was used again");
+        AssertWalks(list, entities);
+        foreach (var target in list) Assert.That(target.IsAlive, Is.False);
+    }
+
+    /// <summary>
+    /// The last entity takes a removed one's place with a row that is right, in another table than the rest of the block: the
+    /// block is in several tables from then on, and that entity's next move is seen.
+    /// </summary>
+    [Test]
+    public void AnEntityOfAnotherTableMovedIntoABlockIsWatched()
+    {
+        var entities = Wounded(65); // a block and one more
+        entities[64].Destroy();
+        entities[64] = _world.CreateEntity(new ListedArmor(64));
+        var other = _world.CreateEntity(new ListedArmor(65)); // fills the row the last one leaves
+        var list = Listed(entities);
+        AssertSettled(list, entities);
+        list.RemoveAtSwapBack(0);
+        Entity[] now = [entities[64], .. entities[1..64]];
+        AssertWalks(list, now);
+        entities[64].Destroy();
+        AssertWalks(list, now);
+        foreach (var target in list) Assert.That(target.IsAlive, Is.EqualTo(target.Entity != entities[64]));
+        Assert.That(other.Read<ListedArmor>().Value, Is.EqualTo(65));
     }
 
     [Test]
