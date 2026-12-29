@@ -393,7 +393,7 @@ Drop the entity's links of kind `T` to `target` (every element with that target)
 ### `operator !=` [#op-inequality]
 
 ```csharp
-public static bool operator !=(Entity left, Entity right);
+public static bool operator !=(in Entity left, in Entity right);
 ```
 
 Whether the handles name different entities (or worlds). O(1).
@@ -401,7 +401,7 @@ Whether the handles name different entities (or worlds). O(1).
 ### `operator ==` [#op-equality]
 
 ```csharp
-public static bool operator ==(Entity left, Entity right);
+public static bool operator ==(in Entity left, in Entity right);
 ```
 
 Whether both handles name the same entity of the same world: id and version. O(1).

@@ -393,7 +393,7 @@ public int Unlink<T>(EntityId target) where T : struct, IRelation;
 ### `operator !=` [#op-inequality]
 
 ```csharp
-public static bool operator !=(Entity left, Entity right);
+public static bool operator !=(in Entity left, in Entity right);
 ```
 
 两个句柄是否指向不同的实体（或不同的 World）。O(1)。
@@ -401,7 +401,7 @@ public static bool operator !=(Entity left, Entity right);
 ### `operator ==` [#op-equality]
 
 ```csharp
-public static bool operator ==(Entity left, Entity right);
+public static bool operator ==(in Entity left, in Entity right);
 ```
 
 两个句柄是否指向同一个 World 的同一个实体：id 和版本号都相同。O(1)。

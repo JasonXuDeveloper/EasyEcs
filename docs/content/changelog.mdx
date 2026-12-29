@@ -199,6 +199,8 @@ major or minor version that needs code changes? The
   and behind an indexer of a struct. See the [decision](/en/docs/decisions#d193-deconstruction).
 - A `[ForEach]` method that compares two values of a record struct (`seen.Cell == at.Cell`) is a vector loop, unless the struct
   writes its own `Equals`.
+- `==` on two `EntityId`s or two handles is one 8-byte comparison with no copy on the stack, so "every neighbor but myself"
+  (`if (id == self.Id) continue;`) no longer waits on memory.
 - Tables that grow or trim without a reservation do it faster, with fewer page faults.
 - The source generators and the analyzer do much less work per keystroke and per build.
 

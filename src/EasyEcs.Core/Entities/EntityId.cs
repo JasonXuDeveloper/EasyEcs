@@ -35,8 +35,7 @@ public readonly struct EntityId : IEquatable<EntityId>
     public bool IsNull => Version == 0;
 
     /// <inheritdoc/>
-    public bool Equals(EntityId other) =>
-        Unsafe.As<EntityId, long>(ref Unsafe.AsRef(in this)) == Unsafe.As<EntityId, long>(ref other);
+    public bool Equals(EntityId other) => this == other;
 
     /// <inheritdoc/>
     public override bool Equals(object obj) => obj is EntityId other && Equals(other);
@@ -45,10 +44,15 @@ public readonly struct EntityId : IEquatable<EntityId>
     public override int GetHashCode() => Index ^ (Version << 20);
 
     /// <summary>Equal ids name the same incarnation of the same entity.</summary>
-    public static bool operator ==(EntityId left, EntityId right) => left.Equals(right);
+    // One word against one word, both read where they are. By value, the JIT splits an id into its two halves, and comparing
+    // the word writes them to the stack to read them back as one: a load the CPU cannot forward from the two stores.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool operator ==(in EntityId left, in EntityId right) =>
+        Unsafe.BitCast<EntityId, long>(left) == Unsafe.BitCast<EntityId, long>(right);
 
     /// <summary>Different ids name different entities or incarnations.</summary>
-    public static bool operator !=(EntityId left, EntityId right) => !left.Equals(right);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool operator !=(in EntityId left, in EntityId right) => !(left == right);
 
     /// <inheritdoc/>
     public override string ToString() => IsNull ? "Null" : $"{Index}v{Version}";
