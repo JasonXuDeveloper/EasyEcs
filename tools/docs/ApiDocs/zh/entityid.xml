@@ -23,10 +23,10 @@
   <member name="P:EasyEcs.EntityId.Null" source="df0e9ccc6a55">
     <summary>不属于任何实体的 id（<c>default</c>）：空引用。</summary>
   </member>
-  <member name="M:EasyEcs.EntityId.op_Inequality(EasyEcs.EntityId,EasyEcs.EntityId)" source="00cc2c502da6">
+  <member name="M:EasyEcs.EntityId.op_Inequality(EasyEcs.EntityId@,EasyEcs.EntityId@)" source="00cc2c502da6">
     <summary>id 不同，指的就是不同的实体，或同一个下标的不同版本。</summary>
   </member>
-  <member name="M:EasyEcs.EntityId.op_Equality(EasyEcs.EntityId,EasyEcs.EntityId)" source="ddaf84000c5f">
+  <member name="M:EasyEcs.EntityId.op_Equality(EasyEcs.EntityId@,EasyEcs.EntityId@)" source="ddaf84000c5f">
     <summary>id 相等，指的就是同一个实体的同一个版本。</summary>
   </member>
 </doc>

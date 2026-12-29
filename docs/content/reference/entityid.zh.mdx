@@ -84,7 +84,7 @@ public override string ToString();
 ### `operator !=` [#op-inequality]
 
 ```csharp
-public static bool operator !=(EntityId left, EntityId right);
+public static bool operator !=(in EntityId left, in EntityId right);
 ```
 
 id 不同，指的就是不同的实体，或同一个下标的不同版本。
@@ -92,7 +92,7 @@ id 不同，指的就是不同的实体，或同一个下标的不同版本。
 ### `operator ==` [#op-equality]
 
 ```csharp
-public static bool operator ==(EntityId left, EntityId right);
+public static bool operator ==(in EntityId left, in EntityId right);
 ```
 
 id 相等，指的就是同一个实体的同一个版本。
