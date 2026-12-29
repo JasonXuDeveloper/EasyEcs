@@ -25,6 +25,12 @@ public partial class AnalyzerTests
 
     private static string Run(string body) => $"public static class Run {{ public static void F(World world, int n) {{ {body} }} }}";
 
+    /// <summary>EECS032's Count keeps the loop's filter in the message, as the fix does: without it the count is another.</summary>
+    [Test]
+    public async Task ACountingLoopsMessageKeepsTheFilter() =>
+        Assert.That(await Messages("EECS032", "Count<P>(QueryFilter.Create().With<Q>())", GeneratorTests.Components,
+            "public static class U { public static int F(World w) { int n = 0; foreach (var item in w.Query<P>(QueryFilter.Create().With<Q>())) n++; return n; } }"), Has.Length.EqualTo(1));
+
     // A lambda pass is seen as a [ForEach] method: a tracked component (or a view's tracked 'ref' field, written directly
     // or through a member) written on some rows only, and a 'ref' component or singleton the body only reads.
     [TestCase("world.ForEach(static (PT v, in Q q) => { if (q.V > 0) v.T.V = q.V; v.P.V++; });", "EECS053", "The lambda of world.ForEach(…) writes T by 'ref' through field 'T' of view PT")]

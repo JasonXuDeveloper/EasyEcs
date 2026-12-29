@@ -480,8 +480,7 @@ public class EntityListTests(bool native, long cache)
     [Test]
     public void AnElementHasTheGeneratedMembers()
     {
-        var entity = _world.CreateEntity(new ListedWound(3), new ListedMark(4), new ListedTag());
-        entity.Set(new DynamicBuffer<ListedItem>());
+        var entity = _world.CreateEntity(new ListedWound(3), new ListedMark(4), new ListedTag(), new DynamicBuffer<ListedItem>());
         entity.WriteListedItem().Add(new ListedItem(5));
         var bare = _world.CreateEntity();
         var list = Listed([entity, bare]);
@@ -506,12 +505,7 @@ public class EntityListTests(bool native, long cache)
             if (target.HasListedMark) target.WriteListedMark().Value = 6;
         Assert.That((entity.ListedMark.Value, Changed()), Is.EqualTo((6, 1)));
 
-        int Changed()
-        {
-            int changed = 0;
-            foreach (var _ in _world.Read<ListedMark>(default(QueryFilter).Changed<ListedMark>(mark))) changed++;
-            return changed;
-        }
+        int Changed() => _world.Count<ListedMark>(default(QueryFilter).Changed<ListedMark>(mark));
     }
 
     /// <summary>A trim shrinks a table under kept rows; a table that went gives its id to another, smaller one.</summary>
