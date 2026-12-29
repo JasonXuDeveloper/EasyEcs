@@ -89,7 +89,7 @@ public sealed partial class EntityList
         {
             // The entity it had here, for a list filled again: its row is kept.
             ref var id = ref ids[at];
-            if (id.Index != entity.Index || id.Version != entity.Version)
+            if (id != entity.Id)
             {
                 id = entity.Id;
                 _places[at] = 0;
@@ -155,7 +155,7 @@ public sealed partial class EntityList
             {
                 ref readonly var entity = ref entities[i];
                 if (!ReferenceEquals(entity.World, world)) ThrowForeign();
-                if (Bits(ref Unsafe.Add(ref id, i)) == Bits(ref Unsafe.AsRef(in entity.Id))) continue;
+                if (Unsafe.Add(ref id, i) == entity.Id) continue;
                 Unsafe.Add(ref id, i) = entity.Id;
                 Unsafe.Add(ref place, i) = 0;
                 same = false;
@@ -212,7 +212,7 @@ public sealed partial class EntityList
             // row past a table's block is read: a table that went is null here, or a new one with its id; one that shrank or
             // was retired has fewer rows (Archetype.Trim, RetireColumns).
             var table = Unsafe.Add(ref tables, (nint)(kept >> 32));
-            if (table == null || (uint)kept >= (uint)table.Slots.Length || Bits(ref table.Slots.Data[(uint)kept]) != Bits(ref Unsafe.Add(ref ids, i)))
+            if (table == null || (uint)kept >= (uint)table.Slots.Length || table.Slots.Data[(uint)kept] != Unsafe.Add(ref ids, i))
             {
                 Unsafe.Add(ref places, i) = Find(_world, Unsafe.Add(ref ids, i));
                 changed = true;
@@ -276,13 +276,6 @@ public sealed partial class EntityList
         ref var record = ref world.MetaRef(id.Index);
         return record.Version == id.Version && record.Table != 0 ? (long)record.Table << 32 | (uint)record.Slot : 0;
     }
-
-    /// <summary>
-    /// An id as one word: compared by value, the JIT copied its two halves to the stack and read them back as one, a store
-    /// that is not forwarded.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static long Bits(ref EntityId id) => Unsafe.As<EntityId, long>(ref id);
 
     /// <summary>
     /// Where a walk goes on once a block is behind it or the list changed: how many entities after the one whose place is
