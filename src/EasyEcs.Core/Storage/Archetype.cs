@@ -179,7 +179,7 @@ internal sealed class Archetype
     public Archetype(World world, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
     {
         _world = world;
-        LastVacated = world.Unlogged = ++world.Vacated; // it may take the id of a table that went: no row kept there before is this one's
+        LastVacated = ++world.Vacated; // it may take the id of a table that went: no row kept there before is this one's
         ComponentMask = componentMask;
         Groups = groups;
         Components = componentMask.ToBitArray();
@@ -1286,10 +1286,10 @@ internal sealed class Archetype
     public bool Remove(int slot, NativeArray<EntityMeta> meta, bool inPass)
     {
         AliveCount--;
+        Vacate();
         if (HasAbsent) ForgetAbsent(slot);
         // slot < Count <= Slots.Length: no bounds checks.
         ref var rows = ref Slots.Ref0;
-        Vacate(Unsafe.Add(ref rows, slot).Index);
         if (inPass || Count != AliveCount + 1)
         {
             // ~id: the pass that removed it reads the id back (its loops keep no id across the job); the version stays:
@@ -1314,15 +1314,7 @@ internal sealed class Archetype
 
     /// <summary>A row of the table lost its entity (moved, destroyed), or every one (the table is emptied, sorted, rewritten or dropped).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Vacate() => LastVacated = _world.Unlogged = ++_world.Vacated;
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Vacate(int entity)
-    {
-        long count = LastVacated = ++_world.Vacated;
-        var log = _world.MovedLog;
-        if (log.Length != 0) log[(int)count & (log.Length - 1)] = entity;
-    }
+    private void Vacate() => LastVacated = ++_world.Vacated;
 
     /// <summary>A tombstone past the list: a table that has none yet takes its room; a full one leaves the rest to FillHoles' scan.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1349,7 +1341,6 @@ internal sealed class Archetype
         // Rows below Count are within Slots, and ids of rows are valid meta indices.
         ref var rows = ref Slots.Ref0;
         var entity = Unsafe.Add(ref rows, from);
-        Vacate(entity.Index);
         Unsafe.Add(ref rows, to) = entity;
         Unsafe.Add(ref meta.Ref0, entity.Index).Slot = to;
         if (Order != null) Order.Moved(this, to); // a row from elsewhere in the table joins the cluster of its new row
@@ -1874,6 +1865,7 @@ internal sealed class Archetype
         // off with the end. The recorded holes are every tombstone below Count, each once.
         var rows = Rows64(Count);
         int alive = AliveCount;
+        Vacate(); // for the rows moved into the tombstones, which said so when they became ones
         int end = rows.Length; // alive rows still to move live in [alive, end)
         if (_unlisted)
         {
