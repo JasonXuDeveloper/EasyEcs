@@ -4207,6 +4207,10 @@ key, parallel passes, walks two methods share, lambda passes, and the id lists o
 | Row-by-row chases (parallel, fused, buffer, lambda too), `DestroyEntities`, `SaveEntities`, a loop over `world.Prefetch` ([D188](#d188-prefetch-loop)) | one core's L2 |
 | Index probes, chases inside a vector loop | the last-level cache |
 
+A row-by-row chase at an id (`lookup[id]`, `Has`) asks one more question, per run of 256 rows or more: do the targets
+themselves span more than the L2? It compares the lowest and the highest of 16 ids spread over the run, and keeps the answer
+for the next 4,096 rows. When they do not (a horde chasing a few players, created together), the rows run the plain loop.
+
 On x86 it is `PREFETCHT0`; on ARM64 it is SVE's prefetch where the machine has SVE, and nothing otherwise. An unknown L2
 uses the last-level gate, an unknown cache means off. There is nothing to write.
 
@@ -4225,6 +4229,10 @@ with the prefetch off at 262,144, twice every other launch. That machine has suc
 library, and counting it would have favored the prefetch; the four rounds here had none.
 
 **Considered.**
+- **The world's size alone as the gate of a chase:** 100,000 rows chasing 1,000 entities prefetched what was in the cache all
+  along (438 µs against 302 µs with the sample, in parallel 216 against 94 µs; four launches each).
+- **A sample per run without keeping the answer:** a fused walk runs in blocks of 256 rows and paid for one per block, 3-5 %
+  at 262,144 entities; with the answer kept, 2 % (1.69 against 1.72 ms, eight launches each).
 - **One gate for every form:** probes and vector loops are slower forced on between the L2 and the last level.
 - **A fixed record count** (machine-dependent) and **the GC's configured cache budget** (not a contract).
 - **A third stage for a key many entities share** (2.4 times slower); distances from 2 to 64 rows (8 and 16 best).
