@@ -73,5 +73,38 @@ What was found on the way:
 - After a structural change made by the body the elements left in the block look themselves up (up to 63), instead of
   checking again: one comparison less a step.
 
-Open after stage 1: the first walk after any structural change of the world pays the check, also when no listed row moved
-(a version per table would spare it, at a write per moved row); ids and names of the public form.
+**Correction.** The "row moved" and "% moved" rows above moved no row: the benchmark toggled a component whose place the row kept
+(presence bits), so they measured a check after a structural change, not one after moves. Stage 2 measures both apart.
+
+## Stage 2: what ships (`EntityList`, public; D195 has the numbers and the losing cases)
+
+Whether a block has to be checked is asked of its tables now, not of the world's `StorageVersion`:
+- `World.Vacated` counts the rows that lost their entity (`Archetype.Vacate`, at the six places that take entities out of rows), and
+  `Archetype.LastVacated` is the count at the table's last one. Creations, growth and presence bits change neither.
+- A block keeps the id of the one table all its entities are in, -1 for several. While that table lost none since, the block is right.
+- It helps changes outside the listed tables and in place (0.4-0.6 of the time). After a listed entity moved, the walk checks as in stage
+  1: level with it, no faster.
+
+Tried on the way (`--dev`, two rounds; one listed entity moved, against stage 1):
+
+| Form | 10,000 | 100,000 | 262,144 |
+| --- | --- | --- | --- |
+| A version per eight rows of a table | 1.7-2.0 | 2.0-2.4 | 1.8-1.9 |
+| The check in two passes (find the moved ones, then look them up) | 1.23-1.32 | 1.09-1.27 | 1.05-1.28 |
+
+When a block's table is found decides the rest (default job, three rounds, against stage 1; "filled" is a list filled and walked once):
+
+| Form | 1 % moved, 10,000 | Filled, 10,000 | Filled, 100,000 |
+| --- | --- | --- | --- |
+| In the check that looked something up, all 64 places read | 1.05-1.06 | | |
+| The same, stopping at the first place in another table | 1.03-1.05 | 1.09-1.15 | 1.05-1.10 |
+| The looked-up places compared with the first, the scan only if they agree | 1.01-1.02 | 1.02-1.08 | 1.02-1.08 |
+| **In the next check that finds every place right (ships)** | 1.03-1.04 | 1.00-1.04 | 1.01-1.10 |
+
+The last is over 3 % in no row in all three rounds. With 100 rows of an unlisted table changed it takes 0.37-0.63 of the time.
+
+Structural changes (three interleaved default rounds: churn, bulk, destroy, sort, migration, group moves): level. The nearest is
+`BulkBenchmark.StunAndLift` at 1.02-1.05. A table takes 8 bytes more.
+
+Both walks stay. The prefetching one is faster while it checks from 100,000 entities on (one entity moved: 480 µs against 546), and level
+otherwise; the plain one cannot do it by itself, because it does not know which components the body uses.
