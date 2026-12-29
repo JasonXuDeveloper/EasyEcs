@@ -132,14 +132,14 @@ public abstract class ListedUnits
     [MethodImpl(MethodImplOptions.NoInlining)]
     protected void Shoot(int count)
     {
+#pragma warning disable EECS031 // shots end and start one at a time in a game, which this case measures
         for (int i = 0; i < count; i++)
         {
             ref var shot = ref _shots[_nextShot++ & (_shots.Length - 1)];
             shot.Destroy();
-#pragma warning disable EECS031 // shots end and start one at a time in a game, which this case measures
             shot = World.CreateEntity(new Shot(3));
-#pragma warning restore EECS031
         }
+#pragma warning restore EECS031
     }
 
     protected int Next()
