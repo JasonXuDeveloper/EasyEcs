@@ -14,7 +14,34 @@ public record struct ListedArmor(long Value) : IComponent;
 public record struct ListedName(string Value) : IComponent;
 public record struct ListedMark(int Value) : IComponent, ITracked;
 public record struct ListedKind<T>(int Value) : IComponent;
+public record struct ListedTag : IComponent;
+public record struct ListedItem(int Value);
+public record struct ListedTargets(EntityList List) : ISingletonComponent;
+public record struct ListedSum(long Value) : IComponent;
+public record struct ListedSumAhead(long Value) : IComponent;
 public partial record struct ListedRank([OrderBy(Interval = 1)] int Value) : IComponent;
+
+[EcsSystem]
+public ref struct SumsListed
+{
+    [ForEach]
+    static void Sum(ref ListedSum sum, in ListedTargets targets)
+    {
+        sum.Value = 0;
+        foreach (var target in targets.List) sum.Value += target.ListedWound.Taken;
+    }
+}
+
+[EcsSystem]
+public ref struct SumsListedAhead
+{
+    [ForEach]
+    static void Sum(ref ListedSumAhead sum, in ListedTargets targets)
+    {
+        sum.Value = 0;
+        foreach (var target in targets.List.Prefetch<ListedWound>()) sum.Value += target.ListedWound.Taken;
+    }
+}
 
 /// <summary>
 /// An <see cref="EntityList"/> gives what the entity's own access gives, whatever happened to the world since the list
@@ -62,12 +89,14 @@ public class EntityListTests(bool native, long cache)
     }
 
     /// <summary>The element's component is the very ref the entity's own access gives, or both throw.</summary>
-    private static void AssertSame<T>(EntityList.ListedEntity at, Entity entity) where T : struct, IComponent
+    private static void AssertSame<T>(ListedEntity at, Entity entity) where T : struct, IComponent
     {
         ref T own = ref entity.TryGetRef<T>(out bool has);
         ref T listed = ref at.TryGetRef<T>(out bool found);
         if (found != has || !System.Runtime.CompilerServices.Unsafe.AreSame(ref own, ref listed))
             Assert.Fail($"{entity}: found {found}, has {has}, {typeof(T).Name}");
+        if (at.Has<T>() != has || at.TryGet(out T copy) != has || has && !EqualityComparer<T>.Default.Equals(copy, own))
+            Assert.Fail($"{entity}: Has or TryGet, has {has}, {typeof(T).Name}");
         if (has)
         {
             if (!System.Runtime.CompilerServices.Unsafe.AreSame(ref own, ref at.Get<T>())) Assert.Fail($"{entity}: Get");
@@ -81,9 +110,10 @@ public class EntityListTests(bool native, long cache)
         if (!get || !read) Assert.Fail($"{entity}: read without {typeof(T).Name}");
     }
 
-    private static void AssertSame(EntityList.ListedEntity at, Entity entity)
+    private static void AssertSame(ListedEntity at, Entity entity)
     {
         if (at.Entity != entity) Assert.Fail($"{at.Entity} is not {entity}");
+        if (at.IsAlive != entity.IsAlive) Assert.Fail($"{entity}: IsAlive {at.IsAlive}");
         AssertSame<ListedWound>(at, entity);
         AssertSame<ListedArmor>(at, entity);
         AssertSame<ListedName>(at, entity);
@@ -210,7 +240,7 @@ public class EntityListTests(bool native, long cache)
                     bool threw = false;
                     try { _ = at.Entity; } catch (InvalidOperationException) { threw = true; }
                     Assert.That(threw, "the list no longer says which entity this was");
-                    _world.CreateEntity(new ListedArmor(1)); // a structural change: the row must be looked up, by an id the list lost
+                    _world.CreateEntity(new ListedArmor(1)).Destroy(); // a row went: the element's must be looked up, by an id the list lost
                     threw = false;
                     try { at.Get<ListedWound>(); } catch (InvalidOperationException) { threw = true; }
                     Assert.That(threw);
@@ -403,6 +433,74 @@ public class EntityListTests(bool native, long cache)
         _world.ForEach(static (in ListedWound wound) => Assert.That(wound.Taken, Is.EqualTo(-7)));
     }
 
+    /// <summary>What the docs say of destroyed entities: the walk hands them out, they say so, and the others are read as ever.</summary>
+    [Test]
+    public void ADestroyedEntityIsHandedOutAndSaysSo()
+    {
+        var entities = Wounded(200);
+        var list = Listed(entities);
+        AssertWalks(list, entities);
+        for (int i = 0; i < entities.Length; i += 10) entities[i].Destroy();
+        for (int walk = 0; walk < 2; walk++)
+        {
+            int at = 0, dead = 0;
+            foreach (var target in list)
+            {
+                Assert.That(target.Entity, Is.EqualTo(entities[at]));
+                Assert.That(target.IsAlive, Is.EqualTo(at++ % 10 != 0));
+                if (target.IsAlive) target.Get<ListedWound>().Taken = 7;
+                else dead++;
+                Assert.That(target.HasListedWound, Is.EqualTo(target.IsAlive));
+            }
+
+            Assert.That((at, dead, list.Count), Is.EqualTo((200, 20, 200)));
+        }
+
+        // The way to drop them: from the end, so the one that takes the place was looked at.
+        for (int i = list.Count - 1; i >= 0; i--)
+            if (!list[i].IsAlive) list.RemoveAtSwapBack(i);
+        Assert.That(list.Count, Is.EqualTo(180));
+        foreach (var target in list) Assert.That(target.ListedWound.Taken, Is.EqualTo(7));
+    }
+
+    /// <summary>The generated members of an element: the ones of its entity that read or write a component in place.</summary>
+    [Test]
+    public void AnElementHasTheGeneratedMembers()
+    {
+        var entity = _world.CreateEntity(new ListedWound(3), new ListedMark(4), new ListedTag());
+        entity.Set(new DynamicBuffer<ListedItem>());
+        entity.WriteListedItem().Add(new ListedItem(5));
+        var bare = _world.CreateEntity();
+        var list = Listed([entity, bare]);
+        _world.Update();
+        ulong mark = _world.ChangeTick;
+        for (int walk = 0; walk < 2; walk++)
+        {
+            int at = 0;
+            foreach (var target in list)
+            {
+                bool has = at++ == 0;
+                Assert.That((target.HasListedWound, target.IsListedTag, target.HasListedItem, target.TryGetListedMark(out var copy)), Is.EqualTo((has, has, has, has)));
+                if (!has) continue;
+                target.ListedWound.Taken++;
+                Assert.That((copy.Value, target.ListedMark.Value, target.ListedItem[0].Value), Is.EqualTo((4, 4, 5)));
+                Assert.That(Changed(), Is.Zero, "a tracked component's property reads");
+            }
+        }
+
+        Assert.That(entity.ListedWound.Taken, Is.EqualTo(5));
+        foreach (var target in list)
+            if (target.HasListedMark) target.WriteListedMark().Value = 6;
+        Assert.That((entity.ListedMark.Value, Changed()), Is.EqualTo((6, 1)));
+
+        int Changed()
+        {
+            int changed = 0;
+            foreach (var _ in _world.Read<ListedMark>(default(QueryFilter).Changed<ListedMark>(mark))) changed++;
+            return changed;
+        }
+    }
+
     /// <summary>A trim shrinks a table under kept rows; a table that went gives its id to another, smaller one.</summary>
     [Test]
     public void ATableTrimmedOrGoneAndItsIdUsedAgain()
@@ -427,6 +525,50 @@ public class EntityListTests(bool native, long cache)
             if (target.Entity == next) Assert.That(target.Read<ListedKind<int>>().Value, Is.EqualTo(1));
     }
 
+    /// <summary>
+    /// Rows destroyed in a pass stay empty until it ends, and the table's last rows fill them then: a list walked in between
+    /// kept rows that were right until the pass ended.
+    /// </summary>
+    [Test]
+    public void RowsFilledWhenAPassEndsAreNotTheOnesKept()
+    {
+        var entities = new Entity[500];
+        for (int i = 0; i < entities.Length; i++) entities[i] = _world.CreateEntity(new ListedWound(i));
+        var last = entities[^200..];
+        var list = Listed(last);
+        AssertWalks(list, last);
+        int visited = 0;
+        foreach (var _ in _world.Query<ListedWound>())
+        {
+            if (visited++ != 0) continue;
+            for (int i = 0; i < 150; i++) entities[i].Destroy();
+            AssertWalks(list, last);
+        }
+
+        AssertWalks(list, last);
+        int wound = 300;
+        foreach (var target in list) Assert.That(target.Read<ListedWound>().Taken, Is.EqualTo(wound++));
+    }
+
+    /// <summary>A table emptied at once (a destroy by query), and filled again by others, some with the ids of the destroyed.</summary>
+    [Test]
+    public void ATableEmptiedAtOnceIsNotTheOneKept()
+    {
+        var gone = Wounded(200);
+        var stay = new Entity[50];
+        for (int i = 0; i < stay.Length; i++) stay[i] = _world.CreateEntity(new ListedArmor(i));
+        Entity[] all = [.. gone, .. stay];
+        var list = Listed(all);
+        AssertWalks(list, all);
+        Assert.That(_world.DestroyAll<ListedWound>(), Is.EqualTo(gone.Length));
+        AssertWalks(list, all);
+        Wounded(200, 2);
+        AssertWalks(list, all);
+        int alive = 0;
+        foreach (var target in list) alive += target.IsAlive ? 1 : 0;
+        Assert.That(alive, Is.EqualTo(stay.Length));
+    }
+
     [Test]
     public void ASortBetweenWalksMovesTheRows()
     {
@@ -436,9 +578,9 @@ public class EntityListTests(bool native, long cache)
         AssertWalks(list, entities);
         for (int tick = 0; tick < 3; tick++)
         {
-            long was = _world.StorageVersion;
+            long was = _world.Vacated;
             _world.Update();
-            if (tick == 0) Assert.That(_world.StorageVersion, Is.Not.EqualTo(was), "the sort moved rows");
+            if (tick == 0) Assert.That(_world.Vacated, Is.Not.EqualTo(was), "the sort moved rows");
             AssertWalks(list, entities);
             int i = 0;
             foreach (var target in list) Assert.That(target.Read<ListedWound>().Taken, Is.EqualTo(i++));
@@ -544,7 +686,7 @@ public class EntityListTests(bool native, long cache)
         int i2 = 0;
         foreach (var target in list)
         {
-            if (lookedUp) _world.CreateEntity(new ListedArmor(1)); // the structure changed: the element looks its entity up
+            if (lookedUp) _world.CreateEntity(new ListedArmor(1)).Destroy(); // the structure changed: the element looks its entity up
             _ = target.Read<ListedMark>().Value;
             if (i2 % 4 == 0) target.Get<ListedMark>().Value = -1;
             if (i2 % 4 == 1) target.TryGetRef<ListedMark>(out _).Value = -1;
@@ -564,9 +706,9 @@ public class EntityListTests(bool native, long cache)
         var entities = Wounded(100);
         var list = Listed(entities);
         AssertWalks(list, entities);
-        long seen = _world.StorageVersion;
+        long seen = _world.Vacated;
         foreach (var entity in entities) entity.Set(new ListedArmor(1)); // every row moves
-        _world.StorageVersion = seen + (1L << 32); // the same low half
+        _world.Vacated = seen + (1L << 32); // the same low half
         AssertWalks(list, entities);
         foreach (var target in list) Assert.That(target.Read<ListedArmor>().Value, Is.EqualTo(1));
     }
@@ -590,6 +732,43 @@ public class EntityListTests(bool native, long cache)
             });
             Assert.That(wrong, Is.Zero);
         }
+    }
+
+    /// <summary>
+    /// The same in a parallel stage of the schedule: two systems walk one list at once after the owner's changes, one plain, one
+    /// prefetching, and the owner's next walk takes the rows they kept.
+    /// </summary>
+    [Test]
+    public void SystemsOfAParallelStageMayWalkOneList()
+    {
+        _world.Dispose();
+        _world = new World(new WorldOptions { ParallelSystems = true, MaxDegreeOfParallelism = 4 });
+        var entities = Wounded(4_000);
+        var list = Listed(entities);
+        _world.SetListedTargets(list);
+        var plain = _world.CreateEntity(new ListedSum());
+        var ahead = _world.CreateEntity(new ListedSumAhead());
+        _world.AddSystem<SumsListed>();
+        _world.AddSystem<SumsListedAhead>();
+        Assert.That(_world.DescribeSchedule().Groups[0].Stages, Has.Length.EqualTo(1), "one stage: both only read the wounds");
+        long expected = entities.Sum(e => (long)e.ListedWound.Taken);
+        for (int round = 0; round < 200; round++)
+        {
+            for (int i = round % 50; i < entities.Length; i += 50) // others take the rows, in every block
+            {
+                expected += round - entities[i].ListedWound.Taken;
+                entities[i].Destroy();
+                entities[i] = _world.CreateEntity(new ListedWound(round));
+                if (i % 3 == 0) entities[i].Set(new ListedArmor(1)); // in another table
+            }
+
+            list.Assign(entities);
+            _world.Update();
+            if (plain.ListedSum.Value != expected || ahead.ListedSumAhead.Value != expected)
+                Assert.Fail($"round {round}: {plain.ListedSum.Value} and {ahead.ListedSumAhead.Value}, not {expected}");
+        }
+
+        AssertWalks(list, entities);
     }
 
     /// <summary>Walks, with and without rows to check, and a list filled again within its room.</summary>
