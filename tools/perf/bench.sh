@@ -23,18 +23,25 @@ lock=${BENCH_LOCK:-/tmp/bench.lock}
 [ -n "${EASYECS_BENCH_LOCKED:-}" ] || EASYECS_BENCH_LOCKED=1 exec flock -o "$lock.gate" flock -o "$lock" "$0" "$@"
 export MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false
 
-sync=0 fresh=0 classes=()
+sync=0 fresh=0 classes=() failed=()
+# Adds the classes of a listing, one a line. An empty one is a listing that failed: "$(...)" as an argument hides its exit
+# code, and going on would run fewer classes than asked and look complete.
+add() {
+  [ -n "$1" ] || { echo "no classes found for $arg" >&2; exit 1; }
+  mapfile -t -O "${#classes[@]}" classes <<< "$1"
+}
 for arg in "$@"; do
   case $arg in
     --sync) sync=1 ;;
     --fresh) fresh=1 ;;
-    --site) mapfile -t -O "${#classes[@]}" classes < <(python3 -c '
+    --site) add "$(python3 -c '
 import json, sys
 for name, entry in json.load(open(sys.argv[1]))["benchmarks"].items():
-    print(f"{entry[\"namespace\"]}.{name}" if entry.get("namespace") else name)' "$root/docs/src/data/bench.json") ;;
+    namespace = entry.get("namespace")
+    print(f"{namespace}.{name}" if namespace else name)' "$root/docs/src/data/bench.json")" ;;
     --all) for p in EasyEcs.Benchmark EasyEcs.Comparison; do
-             mapfile -t -O "${#classes[@]}" classes < <(dotnet run -c Release --project "$root/benchmarks/$p" -- --list flat 2>/dev/null \
-               | grep -E '^[A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z_][A-Za-z0-9_]*$' | sed 's/\.[^.]*$//' | sort -u)
+             add "$(dotnet run -c Release --project "$root/benchmarks/$p" -- --list flat 2>/dev/null \
+               | grep -E '^[A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z_][A-Za-z0-9_]*$' | sed 's/\.[^.]*$//' | sort -u)"
            done ;;
     -*) echo "unknown option $arg" >&2; exit 2 ;;
     *) classes+=("$arg") ;;
@@ -65,7 +72,7 @@ cd "$root"
 for cls in "${classes[@]}"; do
   [ -f "$art/done/$cls" ] && continue
   build EasyEcs.Benchmark; build EasyEcs.Comparison # here, not in project's subshell, so each is built and listed once
-  p=$(project "$cls") || { echo "  failed: no benchmark class $cls in either project"; continue; }
+  p=$(project "$cls") || { echo "  failed: no benchmark class $cls in either project"; failed+=("$cls"); continue; }
   echo "$(date +%T) $cls"
   case $cls in EasyEcs.*|EcsComparison.*) filter="$cls.*" ;; *) filter="*.$cls.*" ;; esac
   log=$art/done/$cls.log
@@ -75,6 +82,7 @@ for cls in "${classes[@]}"; do
     touch "$art/done/$cls"
   else
     echo "  failed: $log"
+    failed+=("$cls")
   fi
 done
 echo "$(date +%T) done"
@@ -86,3 +94,5 @@ if [ $sync = 1 ]; then
   python3 -I tools/perf/moved.py "$before" docs/src/data/bench.json
   rm -f "$before"
 fi
+# The other classes ran and are kept; the exit code says that the set is not complete.
+[ ${#failed[@]} -eq 0 ] || { echo "failed: ${failed[*]}" >&2; exit 1; }
