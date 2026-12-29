@@ -15,6 +15,7 @@ public abstract class ListedUnits
     public record struct Armor(int Value) : IComponent;
     public record struct Morale(int Value) : IComponent;
     public record struct Stunned(int Ticks) : IComponent;
+    public record struct Shot(int Ticks) : IComponent;
     public record struct Squad(int Id) : IComponent, IGroup
     {
         public readonly int Group => Id;
@@ -26,9 +27,11 @@ public abstract class ListedUnits
     protected Entity[] Targets;
     protected D.World Default;
     protected D.Entity[] DefaultTargets;
-    private protected EntityList Listed;
+    protected EntityList Listed;
     private int[] _moves; // the targets a tick moves, a new window of them each tick
     private int _nextMove;
+    private readonly Entity[] _shots = new Entity[1_024];
+    private int _nextShot;
 
     private static int[] Order(int count)
     {
@@ -45,19 +48,23 @@ public abstract class ListedUnits
         _moves = Order(count);
         new Random(7).Shuffle(_moves);
         World = new World(new WorldOptions { InitialEntityCapacity = count });
+        World.GroupBy<Squad>(); // a table per squad
         Default = new D.World(count + 1);
         var units = new Entity[count];
         var defaults = new D.Entity[count];
-        if (tables == 1) World.Reserve<Wounds, Armor, Morale>(count);
+        if (tables == 1) World.Reserve<Wounds, Armor, Morale, Squad>(count);
         for (int i = 0; i < count; i++)
         {
-            units[i] = World.CreateEntity(new Wounds(0, i % 8), new Armor(i % 5), new Morale(i % 3));
+            units[i] = World.CreateEntity(new Wounds(0, i % 8), new Armor(i % 5), new Morale(i % 3), new Squad(0));
             if (tables > 1) units[i].Set(new Squad(i % tables));
             defaults[i] = Default.CreateEntity();
             defaults[i].Set(new Wounds(0, i % 8));
             defaults[i].Set(new Armor(i % 5));
             defaults[i].Set(new Morale(i % 3));
+            defaults[i].Set(new Squad(i % tables));
         }
+
+        for (int i = 0; i < _shots.Length; i++) _shots[i] = World.CreateEntity(new Shot(3));
 
         Targets = Array.ConvertAll(order, i => units[i]);
         DefaultTargets = Array.ConvertAll(order, i => defaults[i]);
@@ -72,9 +79,34 @@ public abstract class ListedUnits
         Default.Dispose();
     }
 
-    /// <summary>Move the rows of <paramref name="count"/> targets to another table and back at their next turn (a stun that starts or ends).</summary>
+    /// <summary>
+    /// Move the rows of <paramref name="count"/> targets to the next group's table (a unit that changes squads); the last row
+    /// of the old one fills each place.
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)] // the walk is compiled as its own loop
     protected void Move(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var target = Targets[_moves[Next()]];
+            target.Set(new Squad(target.Read<Squad>().Id ^ 1));
+        }
+    }
+
+    /// <summary>As <see cref="Move"/>, in DefaultEcs, where a value changes and nothing moves.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    protected void MoveDefault(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var target = DefaultTargets[_moves[Next()]];
+            target.Set(new Squad(target.Get<Squad>().Id ^ 1));
+        }
+    }
+
+    /// <summary>Stun <paramref name="count"/> targets, or end it: a component that comes and goes, whose rows stay where they are.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    protected void Stun(int count)
     {
         for (int i = 0; i < count; i++)
         {
@@ -84,15 +116,29 @@ public abstract class ListedUnits
         }
     }
 
-    /// <summary>As <see cref="Move"/>, in DefaultEcs.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)] // the walk is compiled as its own loop
-    protected void MoveDefault(int count)
+    /// <summary>As <see cref="Stun"/>, in DefaultEcs.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    protected void StunDefault(int count)
     {
         for (int i = 0; i < count; i++)
         {
             var target = DefaultTargets[_moves[Next()]];
             if (target.Has<Stunned>()) target.Remove<Stunned>();
             else target.Set(new Stunned(3));
+        }
+    }
+
+    /// <summary>A shot is fired and the oldest one ends: rows of a table no list holds come and go.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    protected void Shoot(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            ref var shot = ref _shots[_nextShot++ & (_shots.Length - 1)];
+            shot.Destroy();
+#pragma warning disable EECS031 // shots end and start one at a time in a game, which this case measures
+            shot = World.CreateEntity(new Shot(3));
+#pragma warning restore EECS031
         }
     }
 
@@ -105,31 +151,54 @@ public abstract class ListedUnits
 }
 
 /// <summary>
-/// A tick that moves the rows of some of the listed units, then walks the list once: through the handles, through
-/// <c>world.Prefetch</c>, through DefaultEcs, and through an <see cref="EntityList"/>, without and with its prefetches.
-/// <c>Moves*</c> is the tick without the walk, to subtract. <c>Moved = 0</c> is also the second and each later walk of a tick.
+/// A tick that changes some units, then walks the list once: through the handles, through <c>world.Prefetch</c>, through
+/// DefaultEcs, and through an <see cref="EntityList"/>, without and with its prefetches. <c>Changes*</c> is the tick without
+/// the walk, to subtract. No change is also the second and each later walk of a tick.
 /// </summary>
 [MemoryDiagnoser]
 public class EntityListBenchmark : ListedUnits
 {
     [Params(10_000, 100_000, 262_144)] public int Units;
 
-    /// <summary>The units whose rows a tick moves: none, one, then 0.1, 1 and 10 % of the list.</summary>
-    [Params("0", "one", "0.1%", "1%", "10%")] public string Moved;
+    /// <summary>
+    /// What the tick changes: nothing; 1 % of the units stunned (no row moves); 100 shots of a table no list holds; one, 0.1, 1
+    /// and 10 % of the units moved to another table.
+    /// </summary>
+    [Params("none", "stun 1%", "shots", "move one", "move 0.1%", "move 1%", "move 10%")] public string Change;
 
     private int _moved;
+    private int _stunned;
+    private int _shot;
 
     [GlobalSetup]
     public void Setup()
     {
-        _moved = Moved switch { "0" => 0, "one" => 1, "0.1%" => Units / 1000, "1%" => Units / 100, _ => Units / 10 };
+        _moved = Change switch { "move one" => 1, "move 0.1%" => Units / 1000, "move 1%" => Units / 100, "move 10%" => Units / 10, _ => 0 };
+        _stunned = Change == "stun 1%" ? Units / 100 : 0;
+        _shot = Change == "shots" ? 100 : 0;
         Create(Units);
+        if (_stunned != 0) // every unit was stunned once: its row has the component's place
+            foreach (var target in Targets) { target.Set(new Stunned(3)); target.Remove<Stunned>(); }
+        if (_moved != 0) Move(Units / 2); // both squads hold units
+    }
+
+    private void Tick()
+    {
+        Move(_moved);
+        Stun(_stunned);
+        Shoot(_shot);
+    }
+
+    private void TickDefault()
+    {
+        MoveDefault(_moved);
+        StunDefault(_stunned);
     }
 
     [Benchmark(Baseline = true)]
     public void Handles()
     {
-        Move(_moved);
+        Tick();
         foreach (var target in Targets)
         {
             ref var wounds = ref target.Get<Wounds>();
@@ -140,7 +209,7 @@ public class EntityListBenchmark : ListedUnits
     [Benchmark]
     public void Prefetch()
     {
-        Move(_moved);
+        Tick();
         foreach (var target in World.Prefetch<Wounds>(Targets))
         {
             ref var wounds = ref target.Get<Wounds>();
@@ -151,7 +220,7 @@ public class EntityListBenchmark : ListedUnits
     [Benchmark]
     public void DefaultEcs()
     {
-        MoveDefault(_moved);
+        TickDefault();
         var pool = Default.GetComponents<Wounds>();
         foreach (var target in DefaultTargets)
         {
@@ -163,7 +232,7 @@ public class EntityListBenchmark : ListedUnits
     [Benchmark]
     public void List()
     {
-        Move(_moved);
+        Tick();
         foreach (var target in Listed)
         {
             ref var wounds = ref target.Get<Wounds>();
@@ -174,7 +243,7 @@ public class EntityListBenchmark : ListedUnits
     [Benchmark]
     public void ListPrefetch()
     {
-        Move(_moved);
+        Tick();
         foreach (var target in Listed.Prefetch<Wounds>())
         {
             ref var wounds = ref target.Get<Wounds>();
@@ -186,7 +255,7 @@ public class EntityListBenchmark : ListedUnits
     [Benchmark]
     public void OwnHandlesCompared()
     {
-        Move(_moved);
+        Tick();
         Listed.Assign(Targets);
         foreach (var target in Listed.Prefetch<Wounds>())
         {
@@ -199,7 +268,7 @@ public class EntityListBenchmark : ListedUnits
     [Benchmark]
     public void PlainHandlesFromKeptRows()
     {
-        Move(_moved);
+        Tick();
         foreach (var target in Listed.Prefetch<Wounds>())
         {
             ref var wounds = ref target.Entity.Get<Wounds>();
@@ -207,8 +276,8 @@ public class EntityListBenchmark : ListedUnits
         }
     }
 
-    [Benchmark] public void Moves() => Move(_moved);
-    [Benchmark] public void MovesDefaultEcs() => MoveDefault(_moved);
+    [Benchmark] public void Changes() => Tick();
+    [Benchmark] public void ChangesDefaultEcs() => TickDefault();
 }
 
 /// <summary>A tick that moves 1 % of the units and walks the list 2 to 4 times.</summary>
@@ -368,7 +437,7 @@ public class EntityListChurnBenchmark : ListedUnits
 
         while (_count < Units)
         {
-            var joined = World.CreateEntity(new Wounds(0, 3), new Armor(1), new Morale(1));
+            var joined = World.CreateEntity(new Wounds(0, 3), new Armor(1), new Morale(1), new Squad(0));
             Targets[_count++] = joined;
             if (listed) Listed.Add(joined);
         }
@@ -389,6 +458,7 @@ public class EntityListChurnBenchmark : ListedUnits
             joined.Set(new Wounds(0, 3));
             joined.Set(new Armor(1));
             joined.Set(new Morale(1));
+            joined.Set(new Squad(0));
             DefaultTargets[_count++] = joined;
         }
     }
@@ -446,6 +516,68 @@ public class EntityListChurnBenchmark : ListedUnits
 
     [Benchmark] public void Churns() => Churn(true);
     [Benchmark] public void ChurnsDefaultEcs() => ChurnDefault();
+}
+
+/// <summary>
+/// A list whose dead were not removed: every tenth target is destroyed, and each walk asks <c>IsAlive</c> before it reads. With
+/// <see cref="Shots"/> rows of a table no list holds go each tick, with <see cref="Moves"/> a listed unit changes tables.
+/// </summary>
+[MemoryDiagnoser]
+public class EntityListDeadBenchmark : ListedUnits
+{
+    [Params(10_000, 100_000, 262_144)] public int Units;
+    [Params(0, 100)] public int Shots;
+    [Params(0, 1)] public int Moves;
+
+    private Entity _runner;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        Create(Units);
+        for (int i = 0; i < Units; i += 10) Targets[i].Destroy();
+        _runner = Targets[1];
+    }
+
+    private void Tick()
+    {
+        Shoot(Shots);
+        for (int i = 0; i < Moves; i++) _runner.Set(new Squad(_runner.Read<Squad>().Id ^ 1));
+    }
+
+    [Benchmark(Baseline = true)]
+    public void Handles()
+    {
+        Tick();
+        foreach (var target in Targets)
+            if (target.IsAlive) target.Get<Wounds>().Taken += Power;
+    }
+
+    [Benchmark]
+    public void Prefetch()
+    {
+        Tick();
+        foreach (var target in World.Prefetch<Wounds>(Targets))
+            if (target.IsAlive) target.Get<Wounds>().Taken += Power;
+    }
+
+    [Benchmark]
+    public void List()
+    {
+        Tick();
+        foreach (var target in Listed)
+            if (target.IsAlive) target.Get<Wounds>().Taken += Power;
+    }
+
+    [Benchmark]
+    public void ListPrefetch()
+    {
+        Tick();
+        foreach (var target in Listed.Prefetch<Wounds>())
+            if (target.IsAlive) target.Get<Wounds>().Taken += Power;
+    }
+
+    [Benchmark] public void Changes() => Tick();
 }
 
 /// <summary>100,000 units in many tables (a group each), with no row moved and with 1 % of them.</summary>

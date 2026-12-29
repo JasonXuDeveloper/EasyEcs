@@ -45,6 +45,7 @@ public class RandomAccessComparison
 
     private EasyEcs.World _world;
     private EasyEcs.Entity[] _targets;
+    private EntityList[] _volleys; // the same targets, a list per volley
     private F.EntityStore _store;
     private F.Entity[] _fTargets;
     private A.World _arch;
@@ -71,7 +72,7 @@ public class RandomAccessComparison
 
     private static int Resistance(int unit) => unit % 8;
 
-    [GlobalSetup(Targets = [nameof(EasyEcs_Accessor), nameof(EasyEcs_Prefetch)])]
+    [GlobalSetup(Targets = [nameof(EasyEcs_Accessor), nameof(EasyEcs_Prefetch), nameof(EasyEcs_ListWalkedAgain)])]
     public void SetupEasyEcs()
     {
         _world = new EasyEcs.World(new WorldOptions { InitialEntityCapacity = Units });
@@ -79,7 +80,16 @@ public class RandomAccessComparison
         var units = new EasyEcs.Entity[Units];
         for (int i = 0; i < Units; i++) units[i] = _world.CreateEntity(new Spot(i, -i), new Wounds(0, Resistance(i)));
         _targets = Array.ConvertAll(Order, i => units[i]);
+        _volleys = new EntityList[Units / Hits];
+        for (int v = 0; v < _volleys.Length; v++)
+        {
+            _volleys[v] = new EntityList(_world, Hits);
+            _volleys[v].Assign(_targets.AsSpan(v * Hits, Hits));
+        }
+
         Check(EasyEcs_Accessor, i => units[i].Read<Wounds>().Taken);
+        foreach (var unit in units) unit.Wounds.Taken = 0;
+        Check(EasyEcs_ListWalkedAgain, i => units[i].Read<Wounds>().Taken); // and every list was walked
     }
 
     [GlobalSetup(Target = nameof(Friflo_GetComponent))]
@@ -152,6 +162,20 @@ public class RandomAccessComparison
     public void EasyEcs_Prefetch()
     {
         foreach (var target in _world.Prefetch<Wounds>(_targets.AsSpan(NextVolley(), Hits)))
+        {
+            ref var wounds = ref target.Wounds;
+            wounds.Taken += Power - wounds.Resistance;
+        }
+    }
+
+    /// <summary>
+    /// Not a single access through a handle: the volley's targets are an <c>EntityList</c> that was walked before, and no row
+    /// moved since, so it goes to the rows it kept. A list walked once, or after rows moved, costs more.
+    /// </summary>
+    [Benchmark]
+    public void EasyEcs_ListWalkedAgain()
+    {
+        foreach (var target in _volleys[NextVolley() / Hits])
         {
             ref var wounds = ref target.Wounds;
             wounds.Taken += Power - wounds.Resistance;

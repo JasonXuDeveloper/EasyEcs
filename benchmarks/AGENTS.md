@@ -152,8 +152,10 @@ Locality/Timers.cs          the timer wheel
 
 ```
 Lookups/EntityListBenchmark.cs     EntityList: a list walked again against the loop over handles, world.Prefetch and DefaultEcs
-                                   (its package is referenced for it), with 0 to 10 % of the rows moved a tick; + ...Walks
-                                   (2 to 4 a tick), ...FirstWalk, ...Churn (units die and join), ...Tables, ...OfThree
+                                   (its package is referenced for it), after no change, a change in
+                                   a table not listed, presence bits, and 0.1 to 10 % of the rows moved; + ...Walks
+                                   (2 to 4 a tick), ...FirstWalk, ...Churn (units die and join), ...Dead (every tenth
+                                   handle dead), ...Tables, ...OfThree
                                    components, ...Short (many short lists)
 Lookups/LookupBenchmark.cs         Lookup<T> in parallel and on one thread against a World parameter's reads
 Lookups/LookupChaseBenchmark.cs    random lookups across 1k, 1M and 16M entities: the generated jobs against the
