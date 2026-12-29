@@ -42,7 +42,7 @@ jobs:
         # below the job's 6 h, so a run cut short still uploads the reports of the classes it finished
         timeout-minutes: 340
         env:
-          CLASSES: ${{ inputs.classes || '--site ChangeTrackingWriteBenchmark ConditionalComparison ConsumeBenchmark DestroyLogBenchmark EntityMethodBenchmark FusionBenchmark HostSystemBenchmark InteropBenchmark LambdaPassBenchmark MaxRowsBenchmark NeighborComparison PairMethodBenchmark SlicesBenchmark TileColdStartBenchmark TrimBenchmark VectorLoopBenchmark RandomAccessComparison FragmentationComparison HandlePrefetchBenchmark EntityListBenchmark' }}
+          CLASSES: ${{ inputs.classes || '--site' }}
         # word splitting of CLASSES is wanted: one argument per class
         run: tools/perf/bench.sh $CLASSES
       - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
