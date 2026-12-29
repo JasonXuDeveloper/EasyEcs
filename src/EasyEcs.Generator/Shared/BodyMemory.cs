@@ -82,14 +82,14 @@ internal sealed class BodyMemory
     }
 
     /// <summary>
-    /// Whether <paramref name="op"/> is an <c>Entity</c> or a <c>World</c> used to reach a component that may hold a
+    /// Whether <paramref name="op"/> is an <c>Entity</c> (or a <c>ListedEntity</c>) or a <c>World</c> used to reach a component that may hold a
     /// <paramref name="value"/>: a member of it, or a call it is handed to, but its identity (<c>Id</c>, <c>IsAlive</c>, a
     /// comparison), a read naming a type that holds none, a structural change of the row's own (a loop that keeps copies
     /// makes it after the pass) and a helper with a body here, which is walked. A generated member (<c>e.Health</c>) does not bind in the generator.
     /// </summary>
     private static bool ReadsThrough(IOperation op, ITypeSymbol value, Compilation compilation)
     {
-        if (!Symbols.Named(op.Type, Symbols.Entity) && !Symbols.Named(op.Type, Symbols.World)) return false;
+        if (!Symbols.Named(op.Type, Symbols.Entity) && !Symbols.Named(op.Type, Symbols.ListedEntity) && !Symbols.Named(op.Type, Symbols.World)) return false;
         var user = op.Parent;
         if (user is IArgumentOperation { Parameter.RefKind: RefKind.Out }) return false; // given one, not read through
         while (user is IArgumentOperation or IParenthesizedOperation or IConversionOperation { OperatorMethod: null }) user = user.Parent;

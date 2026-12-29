@@ -163,38 +163,42 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
     /// <summary>
     /// <c>targets.Prefetch&lt;T1..Tn&gt;()</c>: the walk of an <c>EntityList</c>, whose checks also prefetch the rows of its
-    /// components.
+    /// components. The walk's own, so the elements are the plain walk's too.
     /// </summary>
     private static string EntityListWalks()
     {
-        var sb = new StringBuilder(Header).Append("using System.Runtime.CompilerServices;\n\nnamespace EasyEcs;\n");
-        var extensions = new StringBuilder("\n/// <summary>The walks of an <see cref=\"EntityList\"/> that name the components their body uses.</summary>\ninternal static class EntityListExtensions\n{\n");
+        var sb = new StringBuilder(Header).Append("using System;\nusing System.Runtime.CompilerServices;\n\nnamespace EasyEcs;\n");
+        var list = new StringBuilder("\npublic sealed partial class EntityList\n{\n");
         for (int n = 1; n <= MaxArity; n++)
         {
             string tps = TypeParams(n);
             string docs = List(n, i => $"/// <typeparam name=\"T{i}\">Component {i} the loop reads or writes.</typeparam>", "\n");
             sb.Append($$"""
 
-                /// <summary>A walk of an <see cref="EntityList"/> whose body uses {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}} of each entity.</summary>
+                /// <summary>
+                /// The entities of an <see cref="EntityList"/>, in order, for a <c>foreach</c> whose body reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}
+                /// (<see cref="EntityList.Prefetch{{{tps}}}()"/>).
+                /// </summary>
                 {{docs}}
-                internal ref struct EntityListWalk<{{tps}}>
+                public ref struct PrefetchedEntityList<{{tps}}>
                 {{Constraints(n, "    ")}}
                 {
-                    private EntityList.Walk _walk;
+                    private EntityList.Enumerator _walk;
 
-                    internal EntityListWalk(EntityList list) => _walk = list.GetEnumerator();
+                    internal PrefetchedEntityList(EntityList list) => _walk = list.GetEnumerator();
 
                     /// <summary>The loop itself.</summary>
-                    public readonly EntityListWalk<{{tps}}> GetEnumerator() => this;
+                    public readonly PrefetchedEntityList<{{tps}}> GetEnumerator() => this;
 
                     /// <summary>The entity the loop is at.</summary>
-                    public readonly EntityList.ListedEntity Current
+                    public readonly ListedEntity Current
                     {
                         [MethodImpl(MethodImplOptions.AggressiveInlining)]
                         get => _walk.Current;
                     }
 
                     /// <summary>Moves on to the next entity; false after the last.</summary>
+                    /// <exception cref="InvalidOperationException">The list was changed since the loop began.</exception>
                     [MethodImpl(MethodImplOptions.AggressiveInlining)]
                     public bool MoveNext() => _walk.Step() || _walk.Turn<Rows>();
 
@@ -210,23 +214,24 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 }
 
                 """);
-            extensions.Append($$"""
+            list.Append($$"""
                     /// <summary>
-                    /// The entities of <paramref name="list"/>, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
-                    /// the walk of the list itself, which also asks the processor for those rows while it checks the kept ones, once the
-                    /// world's entities outgrow one core's L2 cache. O(1) to start.
+                    /// The entities of the list, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
+                    /// <c>foreach (var target in targets.Prefetch&lt;Health&gt;()) target.Health.Value -= 1;</c>. The loop is the one over the
+                    /// list itself; while it checks the rows the list kept, after entities moved, it also asks the processor for
+                    /// the components' rows, once the world's entities outgrow one core's L2 cache and where the processor has a
+                    /// prefetch. O(1) to start; allocates nothing.
                     /// </summary>
                     {{docs.Replace("\n", "\n    ")}}
-                    /// <param name="list">The list to walk.</param>
-                    public static EntityListWalk<{{tps}}> Prefetch<{{tps}}>(this EntityList list)
+                    public PrefetchedEntityList<{{tps}}> Prefetch<{{tps}}>()
                     {{Constraints(n, "    ")}}
-                        => new(list);
+                        => new(this);
 
 
                 """);
         }
 
-        return sb.Append(extensions).Append("}\n").ToString();
+        return sb.Append(list).Append("}\n").ToString();
     }
 
     // ---------------- World.ForEach(lambda) ----------------

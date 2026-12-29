@@ -158,8 +158,8 @@ public static partial class EasyEcsAnalyzer
     public static readonly DiagnosticDescriptor PrefetchNotWalked = new("EECS139", "A Prefetch whose entities no loop walks",
         "'{0}' does nothing on its own: the loop over what it returns prefetches as it goes; write foreach (var entity in {0})",
         Category, DiagnosticSeverity.Warning, true,
-        "world.Prefetch<T1, …>(entities) returns the entities of the list for a foreach, which asks the processor for the " +
-        "rows of the entities a few places ahead while the body runs at one. Called as a statement it is not a hint for the " +
+        "world.Prefetch<T1, …>(entities), and Prefetch<T1, …>() of an EntityList, return the entities of the list for a " +
+        "foreach, which asks the processor for the rows of the entities ahead while the body runs at one. Called as a statement it is not a hint for the " +
         "loop that follows: a loop over the list itself waits for memory as before.",
         helpLinkUri: Help("EECS139"));
 
@@ -517,7 +517,7 @@ public static partial class EasyEcsAnalyzer
         {
             case IInvocationOperation { TargetMethod: { } method } call when method.ReturnsByRef || method.ReturnsByRefReadonly:
             {
-                bool entity = Symbols.Named(method.ContainingType, Symbols.Entity);
+                bool entity = IsHandle(method.ContainingType);
                 if (!entity && !Symbols.Named(method.ContainingType, Symbols.World) && !Symbols.IsGenerated(method)) return null;
                 string name = (method.ContainingType!.IsExtension ? "" : method.ContainingType.Name + ".") + method.Name;
                 if (method.ReturnsByRef) return (name, !Symbols.IsIndexed(method.ReturnType), null, set);
@@ -626,7 +626,7 @@ public static partial class EasyEcsAnalyzer
             AnalyzeSingletonAdd(context, call, method.TypeArguments[0], core);
 
         // EECS139: Prefetch as a statement.
-        if (onWorld && method.Name == "Prefetch" && call.Parent is IExpressionStatementOperation)
+        if (method.Name == "Prefetch" && (onWorld || Symbols.Named(type, "EasyEcs.EntityList")) && call.Parent is IExpressionStatementOperation)
             context.ReportDiagnostic(Diagnostic.Create(PrefetchNotWalked, call.Syntax.GetLocation(), Shorten(call.Syntax)));
 
         // EECS040: SetIfChanged of a value it cannot compare.
@@ -1146,12 +1146,12 @@ public static partial class EasyEcsAnalyzer
         switch (value)
         {
             case IInvocationOperation call when call.TargetMethod.ReturnsByRef || call.TargetMethod.ReturnsByRefReadonly:
-                return core.Is(call.TargetMethod.ContainingType, core.Entity)
-                       || Symbols.IsGenerated(call.TargetMethod) && core.Is(Symbols.Receiver(call)?.Type, core.Entity) ? call : null;
+                return core.IsHandle(call.TargetMethod.ContainingType)
+                       || Symbols.IsGenerated(call.TargetMethod) && core.IsHandle(Symbols.Receiver(call)?.Type) ? call : null;
             case IPropertyReferenceOperation { Property: { IsIndexer: false } property } reference when property.ReturnsByRef || property.ReturnsByRefReadonly:
                 if (Symbols.IsItem(reference.Instance?.Type))
                     return property.Name.StartsWith("Component") || Symbols.IsGenerated(property) ? reference : null;
-                return Symbols.IsGenerated(property) && core.Is(reference.Instance?.Type, core.Entity) ? reference : null;
+                return Symbols.IsGenerated(property) && core.IsHandle(reference.Instance?.Type) ? reference : null;
             default:
                 return null;
         }

@@ -415,14 +415,14 @@ public static partial class EasyEcsAnalyzer
         {
             // A copy changed and dropped is EECS038's (its advice, Set, is the one that keeps the index).
             case IInvocationOperation { TargetMethod: { ReturnsByRef: true, TypeArguments.Length: 1 } method } call
-                when Symbols.Named(method.ContainingType, Symbols.Entity) && Symbols.IsIndexed(method.TypeArguments[0]) && !IsDroppedCopy(call):
+                when IsHandle(method.ContainingType) && Symbols.IsIndexed(method.TypeArguments[0]) && !IsDroppedCopy(call):
                 // Get<T>() that only reads (or binds a 'ref readonly' local): Read<T>() is the same read.
                 bool reads = method.Name == "Get" && (!Uses.MayWrite(call)
                     || call.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: RefKind.RefReadOnly } });
                 var fix = reads && call.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax name } }
                     ? Fix(call.Syntax.ReplaceToken(name.Identifier, SyntaxFactory.Identifier("Read")).ToString(), "Read it with Read<T>()") : null;
                 context.ReportDiagnostic(Diagnostic.Create(IndexedByRef, call.Syntax.GetLocation(), fix, method.TypeArguments[0].Name,
-                    $"Entity.{method.Name} hands out a ref (read it with Read)"));
+                    $"{method.ContainingType.Name}.{method.Name} hands out a ref (read it with Read)"));
                 break;
             case IVariableDeclaratorOperation { Symbol: { RefKind: RefKind.Ref } local, Initializer.Value: var value } declarator
                 when Symbols.IndexedRoot(value) is { } root:
@@ -432,6 +432,9 @@ public static partial class EasyEcsAnalyzer
                 break;
         }
     }
+
+    /// <summary>Whether <paramref name="type"/> hands out an entity's components: <c>Entity</c>, or the element of a walk over an <c>EntityList</c>.</summary>
+    private static bool IsHandle(ITypeSymbol? type) => Symbols.Named(type, Symbols.Entity) || Symbols.Named(type, Symbols.ListedEntity);
 
     /// <summary>Whether every use of ref local <paramref name="local"/> only reads it: 'ref readonly' then binds it the same way.</summary>
     private static bool LocalOnlyRead(ILocalSymbol local, IOperation declaration)

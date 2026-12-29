@@ -383,6 +383,25 @@ public sealed class ComponentGenerator : IIncrementalGenerator
                 $"global::EasyEcs.Entity Remove{n}() => @this.Remove<{t}>();");
         sb.Append("    }\n");
 
+        if (m.Members.Any(member => member.StartsWith(Listed + ".")))
+        {
+            Extension(sb, Listed);
+            if (Free(Listed, "Is" + n)) Property(sb, $"Whether the entity has the tag <see cref=\"{t}\"/>.", $"bool Is{n}", $"@this.Has<{t}>()");
+            if (Free(Listed, n))
+                Property(sb, s.Watched
+                        ? $"The entity's <see cref=\"{t}\"/>, read-only (<c>Read</c>: never a write). Throws if missing."
+                        : $"The entity's <see cref=\"{t}\"/> by <c>ref</c> (<c>Get</c>); throws if missing.",
+                    $"ref {(s.Watched ? "readonly " : "")}{t} {Code.Escape(n)}", $"ref @this.{(s.Watched ? "Read" : "Get")}<{t}>()");
+            if (Free(Listed, "Has" + n)) Property(sb, $"Whether the entity has a <see cref=\"{t}\"/>.", $"bool Has{n}", $"@this.Has<{t}>()");
+            if (Free(Listed, "Write" + n))
+                Member(sb, $"The entity's <see cref=\"{t}\"/> by <c>ref</c> for writing (<c>Get</c>): stamped as changed. Throws if missing.",
+                    $"ref {t} Write{n}() => ref @this.Get<{t}>();");
+            if (Free(Listed, "TryGet" + n))
+                Member(sb, $"A copy of the entity's <see cref=\"{t}\"/> if it has one (not a write).",
+                    $"bool TryGet{n}(out {t} value) => @this.TryGet(out value);");
+            sb.Append("    }\n");
+        }
+
         if (Free(Filter, "In" + n))
         {
             Extension(sb, Filter);
@@ -454,6 +473,20 @@ public sealed class ComponentGenerator : IIncrementalGenerator
                 $"bool Links{n}(global::EasyEcs.EntityId target) => @this.Links<{e}>(target);");
         sb.Append("    }\n");
 
+        if (m.Members.Any(member => member.StartsWith(Listed + ".")))
+        {
+            Extension(sb, Listed);
+            if (Free(Listed, n))
+                Property(sb, $"The entity's buffer of <see cref=\"{e}\"/>, read-only (<c>Read</c>: never a write). Throws if missing.",
+                    $"ref readonly {t} {Code.Escape(n)}", $"ref @this.Read<{t}>()");
+            if (Free(Listed, "Has" + n))
+                Property(sb, $"Whether the entity has a buffer of <see cref=\"{e}\"/>.", $"bool Has{n}", $"@this.Has<{t}>()");
+            if (Free(Listed, "Write" + n))
+                Member(sb, $"The entity's buffer of <see cref=\"{e}\"/> by <c>ref</c> for writing (<c>Get</c>): stamped as changed. Throws if missing.",
+                    $"ref {t} Write{n}() => ref @this.Get<{t}>();");
+            sb.Append("    }\n");
+        }
+
         if (Free(World, n + "Index"))
         {
             Extension(sb, World);
@@ -492,7 +525,7 @@ public sealed class ComponentGenerator : IIncrementalGenerator
     }
 
     // The receivers of generated members, as Names qualifies them (and as EasyEcs names its types).
-    private const string Entity = "Entity", World = "World", Prefab = "Prefab", Filter = "QueryFilter";
+    private const string Entity = "Entity", Listed = "ListedEntity", World = "World", Prefab = "Prefab", Filter = "QueryFilter";
 
     /// <summary>What a type's named members are: a component's, a singleton's, a buffer element's or a relation's.</summary>
     private enum Kind { Component, Singleton, Element, Relation }
@@ -576,6 +609,13 @@ public sealed class ComponentGenerator : IIncrementalGenerator
                         Add(Entity, "Link" + n);
                         Add(Entity, "Unlink" + n);
                         Add(Entity, "Links" + n);
+                    }
+
+                    Add(Listed, n);
+                    Add(Listed, "Has" + n);
+                    if (Kind == Kind.Element) Add(Listed, "Write" + n);
+                    else
+                    {
                         Add(World, n + "Index");
                         break;
                     }
@@ -606,6 +646,16 @@ public sealed class ComponentGenerator : IIncrementalGenerator
                     // A watched component's writer that skips equal values: no stamp, no index update.
                     if (Watched && !Tag && Comparable) Add(Entity, "Set" + n + "IfChanged");
                     if (Writes) Add(Entity, "Remove" + n);
+                    // What an EntityList's element does itself; the rest is its Entity's.
+                    if (Tag) Add(Listed, "Is" + n);
+                    else
+                    {
+                        Add(Listed, n);
+                        Add(Listed, "Has" + n);
+                        if (Writable) Add(Listed, "Write" + n);
+                        Add(Listed, "TryGet" + n);
+                    }
+
                     if (Grouped) Add(Filter, "In" + n);
                     if (Indexed) Add(World, n + "Index");
                     if (!Writes) break;

@@ -38,7 +38,7 @@ public static partial class EasyEcsAnalyzer
     private static void AnalyzeGenericCall(OperationAnalysisContext context, Core core)
     {
         var call = (IInvocationOperation)context.Operation;
-        if (call.TargetMethod.ContainingType is not { } owner || !core.Is(owner, core.Entity) && !core.Is(owner, core.World)) return;
+        if (call.TargetMethod.ContainingType is not { } owner || !core.IsHandle(owner) && !core.Is(owner, core.World)) return;
         GeneratedEquivalent(context, call, core);
     }
 
@@ -52,7 +52,7 @@ public static partial class EasyEcsAnalyzer
     {
         var method = call.TargetMethod;
         if (IsDroppedCopy(call)) return true;
-        if (core.Is(method.ContainingType, core.Entity) && method is { Name: "Get", TypeArguments.Length: 1 } && core.Tracked(method.TypeArguments[0])
+        if (core.IsHandle(method.ContainingType) && method is { Name: "Get", TypeArguments.Length: 1 } && core.Tracked(method.TypeArguments[0])
             && !Symbols.IsIndexed(method.TypeArguments[0]) && call.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax }
             && !Uses.MayWrite(call))
             return true;
@@ -89,7 +89,7 @@ public static partial class EasyEcsAnalyzer
         var model = call.SemanticModel!;
         string receiver = access.Expression.ToString();
         string args = syntax.ArgumentList.ToString();
-        bool onEntity = core.Is(method.ContainingType, core.Entity);
+        bool onEntity = core.IsHandle(method.ContainingType);
         string? candidate = null;
         bool property = false;
         if (method.TypeArguments.Length == 1 && method.TypeArguments[0] is INamedTypeSymbol type)
