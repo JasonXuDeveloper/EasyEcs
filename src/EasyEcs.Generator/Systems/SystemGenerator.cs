@@ -1038,11 +1038,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     {
         const int k = ForEachModel.ChaseDistance;
         const int span = 2 * k;
-        string At(Chase c, string row)
-        {
-            int column = 1 + method.Parameters.Take(c.Component).Count(p => p.Kind is Symbols.ParamKind.Component or Symbols.ParamKind.Mutable);
-            return $"global::System.Runtime.CompilerServices.Unsafe.Add(ref r{column}, {row})";
-        }
+        string At(Chase c, string row) => ChasedRow(method, c, row);
         string Lookup(Chase c) => $"new global::EasyEcs.Lookup<{method.Parameters[c.Lookup].Type}>(World, null)";
         // Stage s (1-based) of chase c at row `row`, or null when the chase has no such stage.
         string? Stage(Chase c, int s, string row) => c.Kind switch
@@ -1053,7 +1049,10 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             _ => $"{Lookup(c)}.{(s == 1 ? "Prefetch" : "PrefetchRow")}({At(c, row)}{c.Id});",
         };
         sb.Append($"{indent}nint i = 0;\n");
-        sb.Append($"{indent}if (rows > {span}) // the chases {k} and {span} rows ahead\n{indent}{{\n");
+        string scattered = SamplesChases(method)
+            ? $" && (rows < global::EasyEcs.ChaseSpread.FewestRows || ((sampled -= rows) < 0 ? Sample({string.Join(", ", ChasedColumns(method).Select(c => $"ref r{c}"))}, rows) : scattered))"
+            : "";
+        sb.Append($"{indent}if (rows > {span}{scattered}) // the chases {k} and {span} rows ahead\n{indent}{{\n");
         sb.Append($"{indent}    for (nint j = 0; j < {span}; j++)\n{indent}    {{\n");
         foreach (var c in method.Chases) sb.Append($"{indent}        {Stage(c, 1, "j")}\n");
         sb.Append($"{indent}    }}\n");
@@ -1064,6 +1063,40 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                     sb.Append($"{indent}        {line}\n");
         sb.Append($"{indent}        {call}\n{indent}    }}\n{indent}}}\n");
         sb.Append($"{indent}for (; i < rows; i++)\n{indent}    {call}\n");
+    }
+
+    /// <summary>The column (1-based) of the component whose rows hold the ids or keys of chase <paramref name="c"/>.</summary>
+    private static int ChasedColumn(ForEachModel method, Chase c) =>
+        1 + method.Parameters.Take(c.Component).Count(p => p.Kind is Symbols.ParamKind.Component or Symbols.ParamKind.Mutable);
+
+    private static string ChasedRow(ForEachModel method, Chase c, string row) =>
+        $"global::System.Runtime.CompilerServices.Unsafe.Add(ref r{ChasedColumn(method, c)}, {row})";
+
+    private static IEnumerable<int> ChasedColumns(ForEachModel method) => method.Chases.Select(c => ChasedColumn(method, c)).Distinct();
+
+    /// <summary>
+    /// A twin samples the ids its rows chase (ChaseSpread) when each chase reads another entity at an id in the
+    /// row. A key says nothing about where its entry lies, and a buffer's elements are a read away.
+    /// </summary>
+    private static bool SamplesChases(ForEachModel method) => method.Chases.All(c => c.Kind == ChaseKind.Entity);
+
+    /// <summary>
+    /// <c>Sample</c>: whether the entities some chase of a run lands on lie further apart than the L2 holds, kept in the job for
+    /// the next ChaseSpread.KeptRows rows (a fused walk runs its jobs per block of 256 rows; a parallel pass copies the job per
+    /// chunk, so no two threads share the answer). Out of line, so the row loop's locals stay what they were (the JIT inlines
+    /// no job past 32).
+    /// </summary>
+    private static void EmitSample(StringBuilder sb, ForEachModel method)
+    {
+        string columns = string.Join(", ", ChasedColumns(method).Select(c => $"ref {method.Query[c - 1]} r{c}"));
+        sb.Append("\n        private nint sampled; // the rows the last sample still answers for\n        private bool scattered;\n");
+        sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
+        sb.Append($"        private bool Sample({columns}, nint rows)\n        {{\n");
+        for (int c = 0; c < method.Chases.Length; c++) sb.Append($"            var s{c} = default(global::EasyEcs.ChaseSpread);\n");
+        sb.Append("            for (nint j = 0, step = rows / global::EasyEcs.ChaseSpread.Sampled; j < rows; j += step)\n            {\n");
+        for (int c = 0; c < method.Chases.Length; c++) sb.Append($"                s{c}.Add({ChasedRow(method, method.Chases[c], "j")}{method.Chases[c].Id});\n");
+        sb.Append("            }\n            sampled = global::EasyEcs.ChaseSpread.KeptRows;\n            return scattered = ");
+        sb.Append(string.Join(" || ", method.Chases.Select((c, i) => $"s{i}.PastL2<{method.Parameters[c.Lookup].Type}>()"))).Append(";\n        }\n");
     }
 
     private static void EmitJob(StringBuilder sb, OwnerModel owner, ForEachModel method, int number, string suffix = "")
@@ -1380,6 +1413,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             sb.Append($"\n        public void Step(global::EasyEcs.Entity tile) => tile.Run<{method.ComponentTypes}, {job}>(ref this, in __ForEach{owner.TypeParameters}.{method.Name}Filter{number});\n");
         string declaring = method.Simd != null ? "IForEachBatch" : iface; // IForEachMasked declares no masks of its own
         sb.Append($"\n        static int global::EasyEcs.{declaring}<{method.ComponentTypes}>.WriteMask => {writes};\n");
+        if (method.IsChaseTwin && SamplesChases(method)) EmitSample(sb, method);
         sb.Append($"\n        static bool global::EasyEcs.{declaring}<{method.ComponentTypes}>.OneQuery => true; // the method's filter is a constant\n");
         if (own != 0) sb.Append($"        static int global::EasyEcs.{declaring}<{method.ComponentTypes}>.SelfStamped => {own};\n");
         // Tracked components written through a Maybe: the parallel pass opens their blocks as it opens its own columns'.
