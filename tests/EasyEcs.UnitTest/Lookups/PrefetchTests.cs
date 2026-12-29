@@ -213,10 +213,13 @@ public class PrefetchTests
         {
             // A world per form: Retarget clears the targets it finds dead.
             using var world = KernelLookupTests.Build(trackers, tables, run, odd, threads: 4);
-            Course[] off = null, on = null;
+            Course[] off = null, on = null, near = null;
             WithCache(0, () => off = Run(world, pass));
             WithCache(1, () => on = Run(world, pass));
+            // The world just past the L2, so no sample of a run is: the twin's plain loop.
+            WithCache(1, () => near = Run(world, pass), l2: Math.Max(1, world.EntityCount * 24L - 1));
             KernelLookupTests.AssertSame(off, on, name + " prefetching");
+            KernelLookupTests.AssertSame(off, near, name + " with its targets in the L2");
             if (rows != null) KernelLookupTests.AssertSame(Run(world, rows), on, name);
         }
     }
@@ -437,6 +440,35 @@ public class PrefetchTests
     }
 
     /// <summary>
+    /// A run's sample: the memory between the least and the greatest id seen, against the L2; ids of nothing say nothing, and
+    /// a sample of none is near.
+    /// </summary>
+    [Test]
+    public void ASampleOfChasesMeasuresHowFarApartTheirTargetsLie()
+    {
+        const long row = 16 + 8; // a record and a Beacon
+        WithCache(1L << 40, () =>
+        {
+            var none = new ChaseSpread();
+            Assert.That(none.PastL2<Beacon>(), Is.False, "nothing seen");
+            none.Add(default);
+            Assert.That(none.PastL2<Beacon>(), Is.False, "ids of nothing");
+
+            foreach (int first in new[] { 0, 5_000 })
+            {
+                var near = new ChaseSpread();
+                near.Add(new EntityId(first + 100, 1));
+                near.Add(default);
+                near.Add(new EntityId(first, 3));
+                near.Add(new EntityId(first + 7, 1));
+                Assert.That(near.PastL2<Beacon>(), Is.False, "100 records fill the L2 and no more");
+                near.Add(new EntityId(first + 101, 1));
+                Assert.That(near.PastL2<Beacon>(), Is.True, "one further");
+            }
+        }, l2: 100 * row);
+    }
+
+    /// <summary>
     /// What the generator writes: the row form's twin job prefetching its chases (the row stage only for a read, not for
     /// Has), picked by the pass past the cache; the vector loop's prefetches per vector behind the gate its job reads once
     /// per pass; none for an id the method may write; a method sharing a walk runs its twin in the walk's twin.
@@ -472,7 +504,7 @@ public class PrefetchTests
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("if (__Lookup_Spot.PrefetchesPastL2(world))")
             .And.Contain("new __ForEach.RowJob0Chases { World = world }").And.Contain("new __ForEach.RowJob0 { World = world }"));
         Assert.That(Job("RowJob0Chases"), Does.Contain($".Prefetch({add}(ref r2, i + 16).Target);").And.Contain($".PrefetchRow({add}(ref r2, i + 8).Target);")
-            .And.Contain("if (rows > 16)"));
+            .And.Contain("if (rows > 16 && (rows < global::EasyEcs.ChaseSpread.FewestRows || ((sampled -= rows) < 0 ? Sample(ref r2, rows) : scattered)))"));
         Assert.That(Job("RowJob0"), Does.Not.Contain("Prefetch"));
         Assert.That(Job("SeenJob1Chases"), Does.Contain($".Prefetch({add}(ref r1, i + 16).Target);").And.Not.Contain(".PrefetchRow("));
         // The vector loop: per vector, behind the gate the job's initializer reads once per pass.
