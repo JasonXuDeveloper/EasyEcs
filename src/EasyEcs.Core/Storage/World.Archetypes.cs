@@ -159,6 +159,14 @@ public sealed partial class World
     // of the world for the one it saw. A pass compares the low 32 bits: it reads them again at every row. 0 is never current.
     internal long StorageVersion = 1;
 
+    /// <summary>
+    /// How many times rows of any table of the world lost their entity: moved to another row or table, destroyed, or a table
+    /// emptied, sorted, restored or dropped. While it stays, the place a list of entities kept (<see cref="EntityList"/>) is right:
+    /// a new entity, a grown table and a presence bit change none. Only the tables' own changes bump it
+    /// (<see cref="Archetype.Remove"/> and the others that rewrite rows), so no caller can forget to. 64 bits: it never wraps.
+    /// </summary>
+    internal long Vacated = 1;
+
     // BitMask -> archetype in group 0 of every grouped column (only touched under the gate).
     private readonly Dictionary<BitMask, Archetype> _archetypes = new();
 
@@ -312,7 +320,7 @@ public sealed partial class World
 
         // A new table owns its mask: a caller's reused mask (Load) keeps changing its bits past 256.
         var componentMask = mask.Clone();
-        archetype = new Archetype(Direct, in componentMask, groups);
+        archetype = new Archetype(this, in componentMask, groups);
         AssignId(archetype);
         if (archetype.Unique) IndexUnique(archetype); // before the table is registered: throws when no index can be made
         if (TypeDefaults.Any || _orderRequests != null) ApplyDefaults(archetype);

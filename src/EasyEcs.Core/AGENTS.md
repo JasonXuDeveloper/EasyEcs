@@ -165,11 +165,13 @@ Lookups/LookupLanes.cs  the reads of other entities in generated vector loops (D
 Lookups/EntityWalk.cs   the walk over a list of handles behind world.Prefetch<T1..Tn> (D188; the wrappers are ArityGenerator's
                         PrefetchedEntities.g.cs): the gate, one comparison a handle without
                         prefetching, else the record 16 ahead and the entity 8 ahead whose rows the wrapper prefetches
-Lookups/EntityList.cs   a list of entities that keeps each one's table and row (internal: its public form is open,
-                        docs/plans/designs/kept-rows.md): one StorageVersion per 64 entities says whether their rows are right,
-                        else a block is checked against the ids its tables hold there (Check); Walk, its foreach, and
-                        ListedEntity, whose Get / Read / TryGetRef go to the kept row or, once the structure changed, through
-                        the entity (the prefetching walks per arity are ArityGenerator's EntityListWalks.g.cs)
+Lookups/EntityList.cs   EntityList, a list of entities that keeps each one's table and row (D195): per 64 entities the world's count
+                        of vacated rows (World.Vacated) they were checked at, and the one table that holds them all, if one does
+                        (Archetype.LastVacated then says whether a row of it went); else each place is checked against
+                        the ids its table holds (Check); Enumerator, its foreach (the prefetching walks per arity are
+                        ArityGenerator's EntityListWalks.g.cs)
+Lookups/ListedEntity.cs an EntityList walk's element: Get / Read / TryGetRef / Has / TryGet go to the kept row or, once a row of the
+                        world moved, through the entity (its generated members are ComponentGenerator's)
 Lookups/Prefetching.cs  the one software prefetch (Line): x86 PREFETCHT0, ARM64 with SVE a PRFB of one element
                         (the experimental SVE API, SYSLIB5003 suppressed at that call), nothing elsewhere (IsSupported)
 Lookups/CacheSizes.cs   the last-level cache and one core's L2, read once per process from the OS as the GC does
