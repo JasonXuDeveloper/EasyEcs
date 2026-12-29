@@ -2617,9 +2617,11 @@ public class GeneratorTests
         string generated = string.Join("\n", output.SyntaxTrees.Where(t => t.FilePath.Contains("Shared.")).Select(t => t.ToString()));
         foreach (var member in new[] { "bool IsDead\n", "bool HasTarget\n", " ZoneIndex\n" })
             Assert.That(generated, Does.Not.Contain(member), member);
-        // A prefab has IsShieldDisabled once (the tag's), so it keeps it; the entity would have it twice.
+        // A prefab and a list's element have IsShieldDisabled once (the tag's), so they keep it; the entity would have it twice.
         var classes = System.Text.RegularExpressions.Regex.Split(generated, @"\[(?:global::System\.CodeDom\.Compiler\.|__)GeneratedCode\(");
-        Assert.That(classes.Where(c => c.Contains("bool IsShieldDisabled")).Select(c => c.Split('"')[1]), Is.EqualTo(new[] { "EasyEcs.Generator.Prefab" }));
+        Assert.That(classes.Where(c => c.Contains("bool IsShieldDisabled")).Select(c => c.Split('"')[1]), Is.EqualTo(new[] { "EasyEcs.Generator", "EasyEcs.Generator.Prefab" }));
+        var receivers = System.Text.RegularExpressions.Regex.Split(generated, @"\bextension\(").Where(c => c.Contains("bool IsShieldDisabled")).Select(c => c[..c.IndexOf(')')].Split('.', ' ')[^2].TrimStart('_'));
+        Assert.That(receivers, Is.EquivalentTo(new[] { "ListedEntity", "Prefab" }));
         Assert.That(generated, Does.Contain("class LootEcsPrefabBufferExtensions").And.Contain("class LootPrefabEcsBufferExtensions"));
     }
 

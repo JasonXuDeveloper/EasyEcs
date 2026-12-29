@@ -20,6 +20,8 @@
         <PackageReference Include="BenchmarkDotNet" Version="0.15.2"/>
         <!-- GeneratorBenchmark drives the generators and the analyzer through Roslyn -->
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0"/>
+        <!-- EntityListBenchmark: random access through DefaultEcs' map per component, the bar EntityList is measured against (D195) -->
+        <PackageReference Include="DefaultEcs" Version="0.17.2"/>
     </ItemGroup>
 
     <ItemGroup>

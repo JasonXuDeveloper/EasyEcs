@@ -331,6 +331,8 @@ public static partial class EasyEcsAnalyzer
     {
         public INamedTypeSymbol Entity = null!, World = null!, EntitySpan = null!, Track = null!, Prefab = null!;
 
+        private INamedTypeSymbol? _listed;
+
         /// <summary>The compilation's hand-written <c>DynamicBuffer&lt;E&gt;</c> names (<see cref="BufferNamesOf"/>), built once.</summary>
         public System.Lazy<System.Collections.Generic.Dictionary<string, List<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span)>>> BufferNames = null!;
 
@@ -342,11 +344,14 @@ public static partial class EasyEcsAnalyzer
             var track = compilation.GetTypeByMetadataName(Symbols.TrackChanges);
             var prefab = compilation.GetTypeByMetadataName("EasyEcs.Prefab");
             return entity == null || world == null || span == null || track == null || prefab == null ? null
-                : new Core { Entity = entity, World = world, EntitySpan = span, Track = track, Prefab = prefab,
+                : new Core { Entity = entity, World = world, EntitySpan = span, Track = track, Prefab = prefab, _listed = compilation.GetTypeByMetadataName(Symbols.ListedEntity),
                     BufferNames = new(() => BufferNamesOf(compilation)) };
         }
 
         public bool Is(ITypeSymbol? type, INamedTypeSymbol core) => SymbolEqualityComparer.Default.Equals(type, core);
+
+        /// <summary>Whether <paramref name="type"/> hands out an entity's components: Entity, or the element of a walk over an EntityList.</summary>
+        public bool IsHandle(ITypeSymbol? type) => Is(type, Entity) || _listed != null && Is(type, _listed);
 
         public bool Tracked(ITypeSymbol type) => type.AllInterfaces.Contains(Track, SymbolEqualityComparer.Default);
     }
@@ -1443,7 +1448,7 @@ public static partial class EasyEcsAnalyzer
         var method = call.TargetMethod;
         var owner = method.ContainingType;
         bool generated = owner != null && (owner.IsExtension || owner.ContainingType?.IsExtension == true) && Symbols.IsGenerated(method);
-        if (owner == null || !core.Is(owner, core.Entity) && !core.Is(owner, core.World) && !generated) return;
+        if (owner == null || !core.IsHandle(owner) && !core.Is(owner, core.World) && !generated) return;
 
         // In a stable [ForEach] method EECS013 already reports it (Update is a structural call).
         if (core.Is(owner, core.World) && method.Name == "Update" && Symbols.SystemOf(context.ContainingSymbol) is { } system
@@ -1458,7 +1463,7 @@ public static partial class EasyEcsAnalyzer
         // EECS025: a tracked component reached for writing (Get<T>(), the generated WriteX()) and only read; a copy of
         // it changed and dropped is EECS038's (keeping the ref is the fix, not Read).
         if (IsDroppedCopy(call)) return;
-        if (core.Is(owner, core.Entity) && method is { Name: "Get", TypeArguments.Length: 1 } && core.Tracked(method.TypeArguments[0])
+        if (core.IsHandle(owner) && method is { Name: "Get", TypeArguments.Length: 1 } && core.Tracked(method.TypeArguments[0])
             && !Symbols.IsIndexed(method.TypeArguments[0]) && call.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
             && !Uses.MayWrite(call))
         {

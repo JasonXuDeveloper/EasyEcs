@@ -194,6 +194,10 @@ Indexes/OrderedIndexTests.cs  ordered indexes
 ## Lookups/
 
 ```
+Lookups/EntityListTests.cs  an EntityList against the entities' own accesses: random structural changes between walks and in
+                          their bodies, the list changed in its walk, dead and foreign handles, trims and table ids used
+                          again, sorts, restores and loads, a disposed world, stamps, a version that wraps, threads, 0 B;
+                          native and pinned columns, prefetches off and on
 Lookups/LookupTests.cs    Lookup<T>: reads of any entity's component, scheduled as a read, indexes built before
                           the pass
 Lookups/PrefetchTests.cs  chases prefetched past the last-level cache: entity chases, index probes of every

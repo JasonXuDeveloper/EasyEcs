@@ -2332,16 +2332,13 @@ numbers are written once about the final code).
             as the 16-byte records outgrow it (inferred from the sizes; no cache counters were read). Without the version check a 4-byte map is level, so the check, the
             entry's size and the handle's world are the distance. Two instructions fewer on today's path: level. Numbers in
             D187's "Considered"; the verdict and what would change it in `docs/owner-review.md`.
-      - [ ] **A list of handles that keeps its rows** (owner, L77): random access past DefaultEcs for a list walked again.
-            Design, numbers and what is open: `designs/kept-rows.md` (branch `kept-rows`). Stage 1 done; public form chosen (L79: a type
-            `EntityList`). Stage 2 running: a moved version per table tried first, then the full feature (docs, analyzer, comparison row).
+      - [x] **A list of handles that keeps its rows** (owner, L77 and L79): `EntityList`, D195 (its numbers, where it loses, what was
+            tried). A list walked again is level with DefaultEcs from 100,000 entities on and a third behind at 10,000. Left: the CI
+            numbers of `EntityListBenchmark` and `RandomAccessComparison`, with the site's rerun.
       - [x] **`EntityId ==` on ids in registers** wrote two halves to the stack and read them back as one word (a store that is not
             forwarded). The operators take their operands by `in` and compare one word: "every neighbor but myself" 6.6 to 0.56 ns
             an id, 6.6 to 0.50 ns a handle. Two lists compared element by element are level: over ten launches each, before and
             after, a launch lands on about 860 or 1,200 ns per 1,000 (likely the branch layout the JIT picks from its profile; not proven).
-      - [ ] **The docs of lists of handles**, with stage 2 of the item above.
-            Its docs also fill the one gap of the check below: `features` and `choose` have no entry for lists of handles
-            (`world.Prefetch`, and this one), and a sample that walks a list of handles again takes it.
       - [ ] **Samples, demo and docs against the public API** (owner, L78), checked 2026-12-28 on 8a8d0883: of the 373 public
             names of `reference/`, every one a user calls is in `api.mdx` and the guides, in both languages, except
             `ComponentSet.ContainsSingleton` (guide) and the generated members of `ChildOf` and `EntityRandom` (`api.mdx` lists the pattern

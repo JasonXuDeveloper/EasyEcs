@@ -23,7 +23,7 @@ after warm-up, and is covered by the unit tests and a BenchmarkDotNet benchmark.
 
 | Job | Features |
 | --- | --- |
-| [Simulate](#simulate) | [worlds and entities](#worlds-and-entities), [components and tags](#components-and-tags), [generated members](#generated-members), systems and [`[ForEach]`](#systems-and-foreach), [filters](#filters), [singletons](#singletons), [optional components](#optional-components), [ordering, groups and intervals](#system-groups-and-intervals), [immediate structural changes](#immediate-structural-changes), [ad-hoc queries](#ad-hoc-queries), [events destroyed after the pass](#consume), [a budget per run](#max-rows), [slices](#slices), [lambda passes](#lambda-passes), [views](#views), [generated parts](#generated-parts), [generic systems](#generic-systems), [pass fusion](#pass-fusion), [batch methods](#batch-methods), [vector loops](#vector-loops) |
+| [Simulate](#simulate) | [worlds and entities](#worlds-and-entities), [components and tags](#components-and-tags), [generated members](#generated-members), systems and [`[ForEach]`](#systems-and-foreach), [filters](#filters), [singletons](#singletons), [optional components](#optional-components), [ordering, groups and intervals](#system-groups-and-intervals), [immediate structural changes](#immediate-structural-changes), [ad-hoc queries](#ad-hoc-queries), [lists of handles](#lists-of-handles), [events destroyed after the pass](#consume), [a budget per run](#max-rows), [slices](#slices), [lambda passes](#lambda-passes), [views](#views), [generated parts](#generated-parts), [generic systems](#generic-systems), [pass fusion](#pass-fusion), [batch methods](#batch-methods), [vector loops](#vector-loops) |
 | [React to changes](#react) | [change tracking](#change-tracking), [writes that count only when the value changed](#write-only-when-changed), [removal detection](#removal-detection), [destroy log](#destroy-log), [cleanup components](#cleanup-components), [disable and enable](#disable-and-enable) |
 | [Find](#find) | [value indexes](#value-indexes), [unique keys](#unique-keys), [ordered ranges](#ordered-ranges), [table groups](#table-groups), [ordered tables](#ordered-tables) |
 | [Structure](#structure) | [prefabs and cloning](#prefabs-and-cloning), [dynamic buffers](#dynamic-buffers), [hierarchy](#hierarchy), [relations](#relations) |
@@ -190,6 +190,20 @@ bookkeeping. Code that learns the component types at run time uses `world.ForEac
   ad-hoc pass. An `[EntityMethod]` entry point (`entity.Run`) is O(1), plus O(1) per component its filter names.
 - **Guide:** [Queries and filters](/en/docs/guide/basics/queries), [`[EntityMethod]`](/en/docs/guide/basics/queries#run-on-one-entity),
   [components chosen at run time](/en/docs/guide/basics/queries#runs)
+
+### Lists of handles [#lists-of-handles]
+
+Code with its own list of entities loops over the handles. `world.Prefetch<Health>(targets)` is that loop with the next rows
+already on their way from memory. An `EntityList` keeps each entity's row, so walking it again needs no lookup until rows
+move.
+
+- **Use it for:** the targets of a spell, a room's members, a work queue. `EntityList` when the list is walked several times
+  before entities are destroyed or change tables, `world.Prefetch` when it is walked once.
+- **Skip it for:** every match of a query: write a `[ForEach]` method.
+- **Cost:** no allocation in either loop. `world.Prefetch` helps once the world outgrows a core's L2 cache; an `EntityList` holds
+  16 bytes per entity, and its first walk after rows moved also checks the rows it kept.
+- **Guide:** [Loop over a list of handles](/en/docs/guide/basics/entities-and-components#prefetch),
+  [walk one list several times](/en/docs/guide/basics/entities-and-components#entity-list)
 
 ### Events destroyed after the pass [#consume]
 

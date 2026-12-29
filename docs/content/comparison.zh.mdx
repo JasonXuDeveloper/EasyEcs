@@ -185,7 +185,11 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 映射也还留在缓存里。这正是稀疏池擅长的地方，DefaultEcs 在这一项仍然明显更快。检查也不一样：对已销毁实体的句柄，EasyEcs 和 Friflo 会抛异常，Arch 和 DefaultEcs 的这两个调用不检查。
 
 `EasyEcs_Prefetch` 是同一个循环，只是改为遍历 [`world.Prefetch<Wounds>`](/zh/docs/decisions#d188-prefetch-loop)。当实体记录和
-组件行超出单个核心的 L2 缓存时，它会提前加载后面几个句柄的记录和行；世界还放得进 L2 时，它就是普通循环。要处理一类实体中的很多个时，用查询按行顺序遍历，不需要句柄。
+组件行超出单个核心的 L2 缓存时，它会提前加载后面几个句柄的记录和行；世界还放得进 L2 时，它就是普通循环。
+
+`EasyEcs_ListWalkedAgain` 回答的是另一个问题，不要把它当成单次访问的开销：这 10,000 个目标放在一个
+[`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 里，之前遍历过，之后也没有行移动。这时列表直接去它记下的行，
+不做查找，遇到已销毁的实体照样抛异常。第一次遍历，以及行移动之后的第一次遍历，开销都更大（[数据](/zh/docs/decisions#d195-entity-list)）。要处理一类实体中的很多个时，用查询按行顺序遍历，不需要句柄。
 
 ## 很多小表 [#fragmentation]
 

@@ -153,19 +153,29 @@ public readonly partial struct Entity : IEquatable<Entity>
     {
         ref var meta = ref Record(strict);
         if (!strict && Unsafe.IsNullRef(ref meta)) return ref Unsafe.NullRef<T>();
-        int slot = meta.Slot;
+        return ref At<T>(_world, in meta.Table, meta.Slot, strict);
+    }
+
+    /// <summary>
+    /// Ref to <typeparamref name="T"/> in row <paramref name="slot"/> of the table with id <paramref name="table"/>, an alive
+    /// entity's place (from its record, or kept by an <see cref="EntityList"/>); as <see cref="Find{T}"/> when the row lacks it.
+    /// </summary>
+    // The table by reference: a copy of the record's was one more move in every handle access (HandlePrefetchBenchmark.ListOfTwo).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static unsafe ref T At<T>(World world, scoped in int table, int slot, bool strict) where T : struct, IComponent
+    {
         // A JIT-time constant: a managed column has no address to take, its entry holds the array.
         if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
         {
-            ref var lookup = ref Column(_world.ByBitOf(meta), ComponentType<T>.Bit, slot, strict, false, out _);
+            ref var lookup = ref Column(world.ByBitOf(table), ComponentType<T>.Bit, slot, strict, false, out _);
             if (!strict && Unsafe.IsNullRef(ref lookup)) return ref Unsafe.NullRef<T>();
             return ref Row<T>(ref lookup, slot);
         }
 
         // One load says where the column is when every row has the component, and that there is none.
-        nint rows = DirectRows.At(_world.Hot.Direct, meta.Table, ComponentType<T>.Bit);
+        nint rows = DirectRows.At(world.Hot.Direct, table, ComponentType<T>.Bit);
         if (rows <= DirectRows.Entry
-            && Unsafe.IsNullRef(ref rows == 0 ? ref Missing(ComponentType<T>.Bit, strict) : ref Column(_world.ByBitOf(meta), ComponentType<T>.Bit, slot, strict, true, out rows)))
+            && Unsafe.IsNullRef(ref rows == 0 ? ref Missing(ComponentType<T>.Bit, strict) : ref Column(world.ByBitOf(table), ComponentType<T>.Bit, slot, strict, true, out rows)))
             return ref Unsafe.NullRef<T>();
         return ref Unsafe.Add(ref Unsafe.AsRef<T>((void*)rows), slot);
     }
@@ -321,13 +331,19 @@ public readonly partial struct Entity : IEquatable<Entity>
 
     /// <summary>Stamp entity <paramref name="id"/>'s row of tracked component <typeparamref name="T"/>, which it has (cold path).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static unsafe void Stamp<T>(World world, int id) where T : struct, IComponent
+    private static void Stamp<T>(World world, int id) where T : struct, IComponent
     {
         ref var meta = ref world.MetaRef(id);
+        StampAt<T>(world, meta.Table, meta.Slot);
+    }
+
+    /// <summary>Stamp tracked component <typeparamref name="T"/> of row <paramref name="slot"/> of the table with id <paramref name="table"/>, which has it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static unsafe void StampAt<T>(World world, int table, int slot) where T : struct, IComponent
+    {
         // The change-tick column's entry holds the column and its word summaries: a word already at this tick takes the
         // row's bit and the row its tick, and a word new to it finds its block, all without loading the table.
-        ref var ticks = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(world.ByBitOf(meta)), ComponentType<T>.TicksBit);
-        int slot = meta.Slot;
+        ref var ticks = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(world.ByBitOf(table)), ComponentType<T>.TicksBit);
         ulong tick = world.ChangeTick;
         // The row's tick first: its line is often cold, and after the word's branch (either way, by the data) its store waited
         // for the mispredictions (ChangeTrackingBenchmark.Tick, 1,000 writes: 4 % of a write).

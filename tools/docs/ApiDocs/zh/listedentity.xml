@@ -1,0 +1,31 @@
+<doc>
+  <member name="T:EasyEcs.ListedEntity" source="cb158b10bab7">
+    <summary>
+      遍历 <see cref="T:EasyEcs.EntityList" /> 时当前所在的实体：按引用给出它的组件，用列表记下的行找到；结构变了之后，就和实体自己的访问一样去找。
+      生成的成员也通过它读取（<c>target.Health</c>、<c>target.HasArmor</c>）；要改变实体本身，用它的
+      <see cref="P:EasyEcs.ListedEntity.Entity" />（<c>target.Entity.Destroy()</c>）。
+    </summary>
+  </member>
+  <member name="P:EasyEcs.ListedEntity.Entity" source="6da4e79b3df5">
+    <summary>实体的句柄，读写组件之外的操作都用它。O(1)。</summary>
+    <exception cref="T:System.InvalidOperationException">遍历到这个实体之后，列表被改动过。</exception>
+  </member>
+  <member name="P:EasyEcs.ListedEntity.IsAlive" source="9f09c8206f31">
+    <summary>实体是否存活（<see cref="P:EasyEcs.Entity.IsAlive" />）：已销毁的实体会留在列表里，直到被移除。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.ListedEntity.Get``1" source="6fbda8050200">
+    <summary>对这个实体调用 <see cref="M:EasyEcs.Entity.Get``1" />。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.ListedEntity.Has``1" source="88eac14f5ddd">
+    <summary>对这个实体调用 <see cref="M:EasyEcs.Entity.Has``1" />：实体已销毁时为 false。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.ListedEntity.Read``1" source="70f46ddc7536">
+    <summary>对这个实体调用 <see cref="M:EasyEcs.Entity.Read``1" />。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.ListedEntity.TryGet``1(``0@)" source="f6e4f16a7ca4">
+    <summary>对这个实体调用 <see cref="M:EasyEcs.Entity.TryGet``1(``0@)" />：得到一份副本，不算写入。O(1)。</summary>
+  </member>
+  <member name="M:EasyEcs.ListedEntity.TryGetRef``1(System.Boolean@)" source="6859e6e0efce">
+    <summary>对这个实体调用 <see cref="M:EasyEcs.Entity.TryGetRef``1(System.Boolean@)" />。O(1)。</summary>
+  </member>
+</doc>

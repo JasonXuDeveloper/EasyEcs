@@ -164,6 +164,8 @@ public partial class AnalyzerTests
     [TestCase("public static class U { public static void F(World w, Entity e) { ref int v = ref e.Get<P>().V; w.Update(); v = 1; } }", "EECS047")]
     [TestCase("public static class U { public static int F(Entity e) { ref readonly var p = ref e.Read<P>(); e.Set(new Boss()); return p.V; } }", "EECS047")]
     [TestCase("public static class U { public static void F(Entity e, Entity other) { ref var p = ref e.Get<P>(); other.Destroy(); p.V = 1; } }", "EECS047")] // the last row moves into the hole
+    [TestCase("public static class U { public static void F(EntityList all) { foreach (var e in all) { ref var p = ref e.Get<P>(); e.Entity.Set(new Q()); p.V = 1; } } }", "EECS047")] // an EntityList's element
+    [TestCase("public static class U { public static void F(EntityList all) { foreach (var e in all) { ref var p = ref e.P; e.Entity.Destroy(); p.V = 1; } } }", "EECS047")]
     // EECS048: a component that cannot be disabled.
     [TestCase("public static class U { public static void F(Entity e) => e.Disable<ChildOf>(); }", "EECS048")]
     [TestCase("public static class U { public static void F(Entity e) => e.Disable<Lease>(); }", "EECS048")]
@@ -438,11 +440,13 @@ public partial class AnalyzerTests
     // EECS139: Prefetch as a statement, which prefetches nothing for the loop after it.
     [TestCase("public static class U { public static void F(World w, Entity[] all) { w.Prefetch<P>(all); foreach (var e in all) e.Get<P>().V++; } }")]
     [TestCase("public static class U { public static void F(World w, Entity[] all) => w.Prefetch<P, Q>(all); }")]
+    [TestCase("public static class U { public static void F(EntityList all) { all.Prefetch<P>(); foreach (var e in all) e.P.V++; } }")]
     public async Task APrefetchNoLoopWalksIsReported(string source) => await AssertReports("EECS139", Components, source);
 
     [TestCase("public static class U { public static void F(World w, Entity[] all) { foreach (var e in w.Prefetch<P>(all)) e.Get<P>().V++; } }")]
     [TestCase("public static class U { public static void F(World w, Entity[] all) { var ahead = w.Prefetch<P>(all); foreach (var e in ahead) e.Get<P>().V++; } }")]
     [TestCase("public static class U { public static void F(World w, Entity[] all) { var e = w.Prefetch<P>(all); while (e.MoveNext()) e.Current.Get<P>().V++; } }")]
+    [TestCase("public static class U { public static void F(EntityList all) { foreach (var e in all.Prefetch<P>()) e.P.V++; } }")]
     [TestCase("public class World2 { public void Prefetch<T>(int[] ids) { } } public static class U { public static void F(World2 w) => w.Prefetch<P>([1]); }")] // another type's
     public async Task APrefetchALoopWalksIsNotReported(string source) =>
         Assert.That(await Count("EECS139", Components, source), Is.Zero);

@@ -340,7 +340,8 @@ Writing the elements a condition selected side by side, with no gaps: what `Lane
 Asking the CPU to bring memory into its cache before the code reads it, so the read does not wait. It helps when the next
 addresses are known early and are not already in a row. Lookups in a pass do it by themselves; a loop over your own list
 of handles does it through `world.Prefetch<T>`. See
-[lists of handles](/en/docs/guide/basics/entities-and-components#prefetch).
+[lists of handles](/en/docs/guide/basics/entities-and-components#prefetch). A list you walk several times can skip the lookups
+altogether: an [`EntityList`](/en/docs/guide/basics/entities-and-components#entity-list) keeps the rows.
 
 ## Slice [#slice]
 

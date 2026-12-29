@@ -38,6 +38,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             spc.AddSource("Filters.g.cs", SourceText.From(Filters(), Encoding.UTF8));
             spc.AddSource("World.Lambdas.g.cs", SourceText.From(Lambdas(), Encoding.UTF8));
             spc.AddSource("PrefetchedEntities.g.cs", SourceText.From(PrefetchedEntities(), Encoding.UTF8));
+            spc.AddSource("EntityListWalks.g.cs", SourceText.From(EntityListWalks(), Encoding.UTF8));
         });
     }
 
@@ -156,6 +157,81 @@ public sealed class ArityGenerator : IIncrementalGenerator
         }
 
         return sb.Append(world).Append("}\n").ToString();
+    }
+
+    // ---------------- EntityList.Prefetch() ----------------
+
+    /// <summary>
+    /// <c>targets.Prefetch&lt;T1..Tn&gt;()</c>: the walk of an <c>EntityList</c>, whose checks also prefetch the rows of its
+    /// components. The walk's own, so the elements are the plain walk's too.
+    /// </summary>
+    private static string EntityListWalks()
+    {
+        var sb = new StringBuilder(Header).Append("using System;\nusing System.Runtime.CompilerServices;\n\nnamespace EasyEcs;\n");
+        var list = new StringBuilder("\npublic sealed partial class EntityList\n{\n");
+        for (int n = 1; n <= MaxArity; n++)
+        {
+            string tps = TypeParams(n);
+            string docs = List(n, i => $"/// <typeparam name=\"T{i}\">Component {i} the loop reads or writes.</typeparam>", "\n");
+            sb.Append($$"""
+
+                /// <summary>
+                /// The entities of an <see cref="EntityList"/>, in order, for a <c>foreach</c> whose body reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}
+                /// (<see cref="EntityList.Prefetch{{{tps}}}()"/>).
+                /// </summary>
+                {{docs}}
+                public ref struct PrefetchedEntityList<{{tps}}>
+                {{Constraints(n, "    ")}}
+                {
+                    private EntityList.Enumerator _walk;
+
+                    internal PrefetchedEntityList(EntityList list) => _walk = list.GetEnumerator();
+
+                    /// <summary>The loop itself.</summary>
+                    public readonly PrefetchedEntityList<{{tps}}> GetEnumerator() => this;
+
+                    /// <summary>The entity the loop is at.</summary>
+                    public readonly ListedEntity Current
+                    {
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                        get => _walk.Current;
+                    }
+
+                    /// <summary>Moves on to the next entity; false after the last.</summary>
+                    /// <exception cref="InvalidOperationException">The list was changed since the loop began.</exception>
+                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                    public bool MoveNext() => _walk.Step() || _walk.Turn<Rows>();
+
+                    private readonly struct Rows : EntityList.IRows
+                    {
+                        public static int Size => {{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}};
+
+                        public static void Prefetch(World world, long place)
+                        {
+                {{Lines(n, i => $"            EntityList.PrefetchRow<T{i}>(world, place);")}}
+                        }
+                    }
+                }
+
+                """);
+            list.Append($$"""
+                    /// <summary>
+                    /// The entities of the list, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
+                    /// <c>foreach (var target in targets.Prefetch&lt;Health&gt;()) target.Health.Value -= 1;</c>. The loop is the one over the
+                    /// list itself; while it checks the rows the list kept, after entities moved, it also asks the processor for
+                    /// the components' rows, once the world's entities outgrow one core's L2 cache and where the processor has a
+                    /// prefetch. O(1) to start; allocates nothing.
+                    /// </summary>
+                    {{docs.Replace("\n", "\n    ")}}
+                    public PrefetchedEntityList<{{tps}}> Prefetch<{{tps}}>()
+                    {{Constraints(n, "    ")}}
+                        => new(this);
+
+
+                """);
+        }
+
+        return sb.Append(list).Append("}\n").ToString();
     }
 
     // ---------------- World.ForEach(lambda) ----------------
@@ -1307,7 +1383,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     }
 
                     // Inside a pass a structural change leaves the row where it is (a tombstone): the refs stay valid.
-                    int seen = world.StorageVersion;
+                    int seen = (int)world.StorageVersion;
                     bool alone = world.BeginPassAlone();
                     try
                     {
@@ -1315,7 +1391,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     }
                     finally
                     {
-                        if (seen != world.StorageVersion && archetype.Slots[slot].Index < 0)
+                        if (seen != (int)world.StorageVersion && archetype.Slots[slot].Index < 0)
                         {
                             // The entity moved (or died): its old row is a tombstone that holds the job's writes, which
                             // go to the new row, typed (a component the job removed is not there).
@@ -1533,7 +1609,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     // version seen stays in memory (Volatile.Read takes its address): one load per row, while held in
                     // a register it pushes a column ref out, which is then stored and reloaded every row, a dependency
                     // chain through memory (a structural job's call leaves too few callee-saved registers for all).
-                    int seen = StorageVersion;
+                    int seen = (int)StorageVersion;
                     ref EntityId slots = ref archetype.Slots.Ref0;
                     ref EntityId idp = ref Unsafe.Add(ref slots, start);
                     ref EntityId end = ref Unsafe.Add(ref slots, count);
@@ -1546,7 +1622,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{StampRow(n, "            ", "(int)((nuint)Unsafe.ByteOffset(ref slots, ref idp) / (nuint)Unsafe.SizeOf<EntityId>())")}}
                         {{execute}}
 
-                        if (Volatile.Read(ref seen) != StorageVersion)
+                        if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
                             _stop = (long)VisitedId(idp) << 32 | (uint)(Unsafe.ByteOffset(ref idp, ref end) / Unsafe.SizeOf<EntityId>() - 1);
                             return job;
@@ -1632,7 +1708,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{Constraints(n, "        ")}}
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                 {
-                    int seen = StorageVersion;
+                    int seen = (int)StorageVersion;
                     ref EntityId slots = ref archetype.Slots.Ref0;
             {{Lines(n, i => $"            ref T{i} c{i} = ref archetype.Base<T{i}>(b{i});")}}
             {{Stamps(n, "        ")}}
@@ -1646,7 +1722,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{StampRow(n, "        ", "row")}}
                         {{execute}}
 
-                        if (Volatile.Read(ref seen) != StorageVersion)
+                        if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
                             _stop = (long)VisitedId(idp) << 32 | (uint)(count - 1 - row);
                             return job;
@@ -2129,7 +2205,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     [MethodImpl(MethodImplOptions.AggressiveInlining)]
                     public bool MoveNext()
                     {
-                        if (_storage == _world.StorageVersion) // no structural change since the last row
+                        if (_storage == (int)_world.StorageVersion) // no structural change since the last row
                         {
                             if (_count >= 0)
                             {

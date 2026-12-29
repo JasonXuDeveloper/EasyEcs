@@ -158,7 +158,9 @@ Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (and EasyEcs.Native's E
                          Query/Count/Any, QueryItem/QueryEnumerator, Filters.g.cs: QueryFilter.WithAny /
                          ChangedAny / RemovedAny and their attributes), one template each; World.Lambdas.g.cs:
                          World.ForEach / ForEachParallel(values..., Delegate), the calls lambda passes intercept;
-                         PrefetchedEntities.g.cs: World.Prefetch<T1..Tn>(entities) and the loops it returns
+                         PrefetchedEntities.g.cs: World.Prefetch<T1..Tn>(entities) and the loops it returns;
+                         EntityListWalks.g.cs: the same over an EntityList (list.Prefetch<T1..Tn>()) and
+                         its PrefetchedEntityList<T1..Tn>
 ```
 
 ## Declarations/
@@ -177,6 +179,7 @@ Declarations/ComponentGenerator.cs  C# 14 extension members per component / sing
                                     tracked or indexed), HasX, TryGetX, GetOrAddX, SetX(ctor args), SetXIfChanged, RemoveX,
                                     tags IsX,
                                     world.XIndex, singletons world.X / HasX / GetOrAddX / SetX / RemoveX, query items
+                                    an EntityList walk's element target.X / HasX / IsX / TryGetX / WriteX (ListedEntity),
                                     item.X per Query<T1..Tn> shape the code calls, TypeRegistry registration (OrderBy<T, K>
                                     for [OrderBy]); classes carry [GeneratedCode("EasyEcs.Generator")], so Symbols.IsGenerated
                                     lets the analyzer and SystemGenerator treat SetX / GetOrAddX / RemoveX as structural

@@ -37,13 +37,15 @@ internal sealed class Archetype
     public readonly object[] Columns;
 
     /// <summary>
-    /// The world's row addresses by table and component, told whenever a column moves or gets presence bits. The owner of
-    /// native blocks is reached through it: a second reference here moves every count and flag a query's loop reads.
+    /// The table's world. Its row addresses by table and component, told whenever a column moves or gets presence bits, and its
+    /// owner of native blocks are reached through it: a second reference here moves every count and flag a query's loop reads.
     /// </summary>
-    private readonly DirectRows _direct;
+    private readonly World _world;
+
+    private DirectRows Direct => _world.Direct;
 
     /// <summary>The world's owner of native blocks, which the unmanaged columns come from (<see cref="NativeColumns"/>).</summary>
-    private NativeColumns Native => _direct.Native;
+    private NativeColumns Native => Direct.Native;
 
     /// <summary>Column descriptions, parallel to <see cref="Components"/>.</summary>
     private readonly ComponentInfo[] _infos;
@@ -133,6 +135,12 @@ internal sealed class Archetype
     public int Count; // rows in use, tombstones included
     public int AliveCount; // living entities only
 
+    /// <summary>
+    /// The world's count (<see cref="World.Vacated"/>) when a row of this table last lost its entity, or the table was made: a list
+    /// that kept rows here since (<see cref="EntityList"/>) has them right.
+    /// </summary>
+    public long LastVacated;
+
     /// <summary>Has tombstones that the world closes when the last pass ends (registered once, see World.Remove).</summary>
     public bool Dirty;
 
@@ -168,9 +176,10 @@ internal sealed class Archetype
     /// <summary>Rows of a new table, and the fewest a trimmed one keeps (<see cref="Trim"/>).</summary>
     public const int InitialCapacity = 64;
 
-    public Archetype(DirectRows direct, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
+    public Archetype(World world, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
     {
-        _direct = direct;
+        _world = world;
+        LastVacated = ++world.Vacated; // it may take the id of a table that went: no row kept there before is this one's
         ComponentMask = componentMask;
         Groups = groups;
         Components = componentMask.ToBitArray();
@@ -461,7 +470,7 @@ internal sealed class Archetype
         // Inside the structural gate: no pass reads the table meanwhile (parallel ones run frozen), so plain stores do.
         Present[column] = bits;
         ByBit[Components[column]].Bits = (nint)bits.Data;
-        _direct.Publish(this, column);
+        Direct.Publish(this, column);
         return bits.Data;
     }
 
@@ -535,7 +544,9 @@ internal sealed class Archetype
     /// </summary>
     public void RetireColumns()
     {
+        Vacate();
         Slots.Retire();
+        Slots = default; // no row: a place kept in this table (EntityList) is out of its range, never read from the freed block
         for (int i = 0; i < Columns.Length; i++)
         {
             Present[i].Retire();
@@ -552,7 +563,7 @@ internal sealed class Archetype
             ByBit[Components[i]] = default; // a handle's read finds no column
         }
 
-        _direct.Publish(this);
+        Direct.Publish(this);
         Count = AliveCount = 0;
     }
 
@@ -1119,6 +1130,7 @@ internal sealed class Archetype
     /// </summary>
     public void Clear()
     {
+        Vacate();
         if (_hasManaged) ReleaseRows(0, Count);
         foreach (ref var row in Slots.AsSpan(0, Count)) row = new EntityId(Tombstone, row.Version); // versions stay, as Remove leaves them
         Count = 0;
@@ -1249,7 +1261,7 @@ internal sealed class Archetype
                 Removals[c] = Removals[c].Resized(Native, (capacity + 4095) >> 12);
             }
 
-        _direct.Publish(this);
+        Direct.Publish(this);
     }
 
     /// <summary>
@@ -1274,6 +1286,7 @@ internal sealed class Archetype
     public bool Remove(int slot, NativeArray<EntityMeta> meta, bool inPass)
     {
         AliveCount--;
+        Vacate();
         if (HasAbsent) ForgetAbsent(slot);
         // slot < Count <= Slots.Length: no bounds checks.
         ref var rows = ref Slots.Ref0;
@@ -1298,6 +1311,10 @@ internal sealed class Archetype
         if (Order != null) Order.Shrink(last);
         return false;
     }
+
+    /// <summary>A row of the table lost its entity (moved, destroyed), or every one (the table is emptied, sorted, rewritten or dropped).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Vacate() => LastVacated = ++_world.Vacated;
 
     /// <summary>A tombstone past the list: a table that has none yet takes its room; a full one leaves the rest to FillHoles' scan.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1790,6 +1807,7 @@ internal sealed class Archetype
 
         bool kept = !swap && rows != null && Kept(rows, rewrites); // its rows' lists may still match: see CopyChangedLists
         ulong since = rows?.Synced ?? 0;
+        Vacate();
         if (rows != null) rows.Synced = 0; // the caller syncs it again once the table holds its rows (not a load's)
         int count = rows?.Count ?? 0;
         int before = Math.Min(Count, count); // rows both sides held
@@ -1847,6 +1865,7 @@ internal sealed class Archetype
         // off with the end. The recorded holes are every tombstone below Count, each once.
         var rows = Rows64(Count);
         int alive = AliveCount;
+        Vacate(); // for the rows moved into the tombstones, which said so when they became ones
         int end = rows.Length; // alive rows still to move live in [alive, end)
         if (_unlisted)
         {
@@ -1914,6 +1933,7 @@ internal sealed class Archetype
     {
         int n = Count;
         if (order.Length != n || AliveCount != n) throw new InvalidOperationException("A permutation covers every row of a dense table");
+        Vacate();
         for (int c = 0; c < Columns.Length; c++)
         {
             var info = _infos[c];
@@ -1933,7 +1953,7 @@ internal sealed class Archetype
 
             Columns[c] = into;
             ByBit[Components[c]].Set(into, info.Managed);
-            _direct.Publish(this, c);
+            Direct.Publish(this, c);
             spares.Give(old);
         }
 

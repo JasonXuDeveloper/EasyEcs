@@ -203,6 +203,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D192](#d192-static-arrays) | Vector loops read arrays of `static readonly` fields |
 | [D193](#d193-deconstruction) | A vector loop takes values apart, private tables behind an indexer too |
 | [D194](#d194-one-call-site) | A pass calls its job in one place per method |
+| [D195](#d195-entity-list) | `EntityList` keeps the row of each entity it lists |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -5410,3 +5411,62 @@ inlined, and `tools/perf/inlining.sh` checks that class by default, so CI does t
 - **Keeping the gather's prefetches out of line** (`LookupLanes.PrefetchAhead`), which frees the locals too. The call sits in the
   loop, so the vectors are saved and loaded around it: 1.15-1.19 of the time over 1,000 rows in one round
   (`LookupChaseGateBenchmark`'s `HuntingGathered`).
+
+## D195. A list of handles that keeps its rows [#d195-entity-list]
+
+**Decision.** `EntityList` is a type of its own: a list of entities that keeps each one's table and row. A walk
+(`foreach (var target in targets)`) goes to the rows it kept, and its element, a `ListedEntity`, reads and writes components there.
+`targets.Prefetch<Wounds>()` is the same walk with prefetches while it checks ([D188](#d188-prefetch-loop)'s gate). It holds 16
+bytes per entity.
+
+- **Kept rows are never trusted blindly.** The world counts the rows that lost their entity (moved, destroyed, sorted, restored),
+  and each table remembers the count at its last one. A block of 64 entities that all sit in one table is right while that
+  table lost none, once a walk found every place in it right. Otherwise each kept row is compared with the id and version its table holds there, and an entity that is not
+  there any more is looked up.
+- **The body may change the world.** After a row moved, the elements left in the block look their entities up, as a handle does.
+- **Destroyed entities stay until they are removed**, and are handed out with `IsAlive` false. Changing the list inside its own
+  walk throws at the next step.
+
+**Why.** An access through a handle reads the entity's 16-byte record before the row. A list walked several times reads those
+records again for the same answer, and DefaultEcs, which has no such step, was up to 3.4 times faster there.
+
+**Numbers** (one walk over every unit of the world in random order, one 8-byte component, µs, the tick's own changes subtracted,
+0 B; `EntityListBenchmark`, 2.10 GHz VM with a 2 MiB L2):
+
+| Since the last walk | Walk | 10,000 | 100,000 | 262,144 |
+| --- | --- | --- | --- | --- |
+| nothing | handles | 28 | 644 | 2,138 |
+| | `world.Prefetch` | 29 | 497 | 1,502 |
+| | DefaultEcs | 13 | 191 | 905 |
+| | **`EntityList`** | 17 | 196 | 866 |
+| 100 rows of a table the list has no entity in | **`EntityList`** | 17 | 197 | 884 |
+| one listed entity changed tables | **`EntityList`** | 30 | 546 | 1,763 |
+| | **its `Prefetch`** | 30 | 480 | 1,668 |
+| 1 % changed tables | `world.Prefetch` | 29 | 508 | 1,684 |
+| | **`EntityList`** | 35 | 680 | 2,772 |
+| | **its `Prefetch`** | 35 | 633 | 2,581 |
+
+**Where it loses.**
+- **The first walk after listed entities moved** is slower than `world.Prefetch`: 1.2 to 1.6 times with 1 % moved, and 1.8 to 3.5
+  times with 10 %. With 1 % moved between ticks, two walks a tick are level with `world.Prefetch` (65 against 68 µs, 1,045 against 1,156,
+  4,019 against 3,851): the list gains from the third.
+- **A list filled and walked once** takes 1.8-2.4 times the time of `world.Prefetch`.
+- **Lists of 4 entities** gain a quarter over the plain handles while nothing moves and lose a third when 1 % moved. From 16 on they gain
+  half or more, and are level.
+- **At 10,000 entities**, all in the L2, DefaultEcs stays ahead by a third: it reads no table, and checks no version.
+- **A list with dead entities left in it** (one in ten) checks its rows after any row of the world moved, also in another table: a
+  dead entity has no table that could vouch for it.
+
+**Considered.**
+- **One version for the whole world** (the first form: `StorageVersion`). Every created entity, and every component that came or went
+  in place, made the next walk check all rows: 1.6-2.6 times the time after 100 rows of an unlisted table changed.
+- **A version for every eight rows of a table**, so that a move spoils only its neighbors. Reading it costs a random access per
+  entity, as much as the comparison it saves: with one listed entity moved the walk took 1.7-2.4 times as long.
+- **Vouching for a dead entity too**: a restore can bring it back in a table the block does not name.
+- **The caller keeps an ordinary array**, compared with the kept handles at each walk: 25, 350 and 1,157 µs with nothing changed,
+  because every walk reads both.
+- **A walk that hands out plain `Entity` handles**: 44, 961 and 3,146 µs, slower than the handles alone, because each access looks the
+  entity up again.
+- **AVX2 gathers over the records** were no faster than the scalar loads: the bytes read per entity are the cost.
+- **Prefetching in every walk.** While the rows are right, the processor overlaps their misses by itself; prefetching a block first cost
+  1.5 times the time at 100,000.

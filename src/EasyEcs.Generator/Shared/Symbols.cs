@@ -31,6 +31,9 @@ internal static class Symbols
     public const string Component = "EasyEcs.IComponent";
     public const string Singleton = "EasyEcs.ISingletonComponent";
     public const string Entity = "EasyEcs.Entity";
+
+    /// <summary>The element of a walk over an <c>EntityList</c>: the entity's component accesses, on the row the list kept.</summary>
+    public const string ListedEntity = "EasyEcs.ListedEntity";
     public const string EntitySpan = "EasyEcs.EntitySpan";
     public const string World = "EasyEcs.World";
     public const string ComponentSet = "EasyEcs.ComponentSet";

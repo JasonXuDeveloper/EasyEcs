@@ -260,6 +260,9 @@ available as Markdown: add `.md` to its URL.
 - Keep the ids and keys a pass reads other entities by in `in` components or `in` buffers: the generated code
   prefetches those reads once the world outgrows the cache. A loop over your own list of handles does the same as
   `foreach (var e in world.Prefetch<T1, …>(list))`, naming the components the body touches (EECS139 as a statement).
+- A list of handles walked several times before entities are destroyed or change tables is an `EntityList`
+  (`list.Add(e)`, `foreach (var e in list) e.Health.Value -= 1;`): it keeps each entity's row. Its element is a `ListedEntity`;
+  structural changes go through `e.Entity`. Do not change the list inside its own loop. Walked once: `world.Prefetch`.
 - A key that maps onto bounded slots is `[UniqueKey(SlotsPerAxis = N)]` (grid positions) or `IDirectMapped<TKey>`.
 - Give a new entity its components in `CreateEntity(a, b, c)` / `Instantiate(prefab, a, b)`, not a `Set` right
   after (EECS052).

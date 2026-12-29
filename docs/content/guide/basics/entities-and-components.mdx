@@ -228,6 +228,56 @@ foreach (var target in world.Prefetch<Health, Position>(targets))
   ([EECS139](/en/docs/guide/help/analyzer#eecs139)). What it returns, a `PrefetchedEntities<Health>`, is a ref struct
   that only a `foreach` can use.
 
+#### Walk one list several times [#entity-list]
+
+An `EntityList` is a list of handles that remembers where each entity's row is. A loop over it goes straight to the rows it
+kept, so it no longer looks the entities up: use it for a list you walk again and again, such as the targets of a curse
+that ticks, or a room's members that several systems visit.
+
+```csharp
+var cursed = new EntityList(world);                        // made once, kept as long as the curse
+foreach (var target in targets) cursed.Add(target);
+
+foreach (var target in cursed)                             // each tick: no lookup while no row moved
+    target.Health.Value -= 1;
+
+foreach (var target in cursed.Prefetch<Health, Position>())   // the same loop, for a large world
+    if (target.Position.X >= 0) target.Health.Value -= 1;
+
+for (int i = cursed.Count - 1; i >= 0; i--)                // drop the dead: the last one takes the place
+    if (!cursed[i].IsAlive) cursed.RemoveAtSwapBack(i);
+```
+
+Which one to use depends on how often you walk the list before rows move again. A row moves when an entity is destroyed
+(the table's last row fills the hole), gains a component its table has no column for, or changes its group:
+
+| Your list | Use |
+| --- | --- |
+| is walked three times or more before its entities move | `EntityList` |
+| is walked once or twice an update, and some of its entities move in every update | `world.Prefetch` |
+| is built, walked once and dropped | `world.Prefetch` |
+| is every match of a query | a `[ForEach]` method |
+
+- **Only its own tables matter.** Entities that come and go in tables the list has no entity in, and components added or
+  removed in place, cost the next walk nothing.
+- **It is never wrong.** After rows moved, the next walk checks the rows it kept and looks up only the entities that are
+  not there any more. An access gives what the entity's own access gives, also when the loop's body destroyed or moved
+  entities, the current one included.
+- **The loop variable is a `ListedEntity`.** It has what a loop reads and writes: the generated properties (`target.Health`,
+  `target.HasHealth`), `Get`, `Read`, `Has`, `TryGet`, `TryGetRef` and `IsAlive`. Everything else goes through its handle:
+  `target.Entity.Destroy()`.
+- **`cursed.Prefetch<Health>()` is for `foreach` only**, too: it returns a `PrefetchedEntityList<Health>`, a ref struct. It helps while the
+  loop checks the rows of a large world, and is the plain loop otherwise.
+- **A destroyed entity stays in the list** until you remove it, as in the loop above. A walk hands it out: `IsAlive` is
+  `false`, `HasHealth` too, and `target.Health` throws. Do remove them: with dead entities in the list, a move in any table makes the
+  next walk check its rows.
+- **Do not change the list inside its own loop.** The loop throws `InvalidOperationException` at its next step, as over a
+  `List<T>`. Changing the world there is fine.
+- **Fill it again with `Assign`** when the entities change every tick: `cursed.Assign(targets)` keeps the row of every entity
+  that is still at the same index.
+- **One thread changes it, several may walk it.** The world's owner thread adds and removes. Systems of a parallel stage
+  may walk one list at the same time.
+
 ### Components [#components]
 
 The generic API works for any component type; the [generated members](#generated-members) are shorthands for it.
@@ -457,6 +507,7 @@ with `false` instead of throwing. After `Destroy` the stored id names nothing: t
 | `Has<T>()` then `Get<T>()` | `TryGetRef<T>(out found)` | One lookup |
 | Several `Get` / `TryGetRef` and a `Has<Dead>()` per request | [`entity.Run`](/en/docs/guide/basics/queries#run-on-one-entity) with a `static readonly` filter | One lookup for every component; the refs survive structural changes |
 | `foreach` over a long list of handles in a large world | [`foreach (var e in world.Prefetch<T>(list))`](#prefetch) | The rows ahead are on their way before the body needs them |
+| The same list of handles walked several times between structural changes | [An `EntityList`](#entity-list) | It keeps each entity's row: no lookup |
 | An `Entity` field in a component | An `EntityId` field | Unmanaged column: no GC scan, block copies |
 
 Per-entity access through handles, 1,000 handles each (`MicroBenchmarks`: `HandleAccess` writes `Position` through
@@ -468,6 +519,12 @@ the handle, `TryGetEntity` looks the id up first, `TrackedHandleWrite` writes a 
 (`HandlePrefetchBenchmark`; `OfTwo` reads a second component):
 
 <BenchTable bench="HandlePrefetchBenchmark" />
+
+A list of every unit in random order, walked once after the tick's changes, by the size of the world and by what changed
+since the last walk (`EntityListBenchmark`; `Changes` is the tick without a walk). The rows without a change are also what the second and each later walk of a
+tick cost:
+
+<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,ListPrefetch,Changes" />
 
 Creating and destroying in a warm world, 1,000 entities ten times over: one call per entity (`Churn`) against
 `CreateEntities` and `DestroyAll` (`ChurnBatch`); and moving three components out and back in one call each
@@ -489,6 +546,8 @@ fighters then lifting it (two structural changes each):
 - **`Get`, `Read`, `Has` through a handle:** the entity's record, then the column's address by table and component. O(1).
 - **`Prefetch<T1, …>(entities)`:** O(1) to start; in a large world two prefetches per entity for one component, one more
   for each further one. No allocation.
+- **An `EntityList`:** 16 bytes per entity, and one array growth when it outgrows its capacity. A walk with no moved rows reads
+  8 bytes per entity before the component; after rows moved, it first checks the kept rows, 64 entities at a time.
 - **Create:** O(components), amortized; a new combination of components creates its table once.
 - **Destroy:** O(components); outside a pass the table's last row fills the hole at once.
 - **Remove a component, add it back:** one presence bit. Gaining a new column: one row copy.

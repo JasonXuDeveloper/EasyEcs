@@ -137,6 +137,7 @@ const matchups: Matchup[] = [
   },
   {
     bench: 'RandomAccessComparison',
+    ours: ['EasyEcs_Accessor', 'EasyEcs_Prefetch'], // not a list walked again: it looks nothing up
     label: {
       en: 'Read and write a component of 10,000 of 100,000 entities through handles, in shuffled order',
       zh: '按乱序通过句柄读写 10 万实体中 1 万个的一个组件',

@@ -285,6 +285,7 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 在代码读内存之前先让 CPU 把它搬进缓存，读的时候就不用等。当下一批地址能提前知道、又不连续时有用。
 遍历里的查找自己会预取；遍历自己存的一批句柄时用 `world.Prefetch<T>`。见[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)。
+要遍历好几次的列表可以连查找都省掉：[`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 会记住每个实体的行。
 
 ## 分帧（Slice） [#slice]
 

@@ -184,7 +184,8 @@ world.LoadEntitiesInto(record.WrittenSpan, [restored], markWritten: false);
   `Entity` 或 `World` 才能调用（[EECS013](/zh/docs/guide/help/analyzer#eecs013)）。
 - 集合在实体存档里列的是组件。它也能列单例（`WithSingleton<T>()`，或者两种类型都接受的 `With(typeof(...))`），用于整个 World 的
   [重启](/zh/docs/guide/saves/saves#restart)：`SaveWithout(output, in exclude)` 不写这些类型，`LoadKeeping(input, in keep)` 保留这些单例。实体存档不写单例，
-  所以集合里有单例时 `SaveEntitiesWith` 和 `SaveEntitiesWithout` 都抛 `ArgumentException`。
+  所以集合里有单例时 `SaveEntitiesWith` 和 `SaveEntitiesWithout` 都抛 `ArgumentException`。拿到一个集合的代码可以问它：
+  有没有某个组件用 `set.Contains<Bank>()`，有没有某个单例用 `set.ContainsSingleton<Clock>()`。
 - 运行时才知道类型的框架按 `Type` 构建集合：
 
 ```csharp

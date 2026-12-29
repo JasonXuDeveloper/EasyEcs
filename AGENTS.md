@@ -330,6 +330,8 @@ Order in a round: `feature` per change, then the code audits, then `audit-docs`,
   worlds that create one.
 - **Every change a pass must notice bumps `StorageVersion`**: reallocation (columns, `Meta`, entity rows), row moves,
   closing tombstones, and presence bits flipping, so in-flight passes refresh their refs and re-read row filters.
+- **Every change that takes an entity out of its row calls `Archetype.Vacate`** (removed, sorted, compacted, restored, a table dropped):
+  an `EntityList` uses the rows it kept while no table of them did.
 - **Decisions**: every non-obvious choice, and every feature dropped after weighing it, gets a record in
   `docs/content/decisions.mdx` + `.zh.mdx` (decision, why, what was considered, numbers); `docs/content/roadmap.mdx` lists
   what is planned and what was dropped.

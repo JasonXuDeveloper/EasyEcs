@@ -22,6 +22,14 @@ extension(Entity @this) public ref readonly ChildOf ChildOf { get; }
 
 实体的 [`ChildOf`](/zh/docs/reference/childof)，只读（`Read`：从不算写入）；用 `Set` 写入，变更才会打 tick、进索引。没有时抛异常。
 
+### `ChildOf` [#childof-2]
+
+```csharp
+extension(ListedEntity @this) public ref readonly ChildOf ChildOf { get; }
+```
+
+实体的 [`ChildOf`](/zh/docs/reference/childof)，只读（`Read`：不算写入）。没有时抛异常。
+
 ### `ChildOfIndex` [#childofindex]
 
 ```csharp
@@ -34,6 +42,7 @@ World 中 [`ChildOf`](/zh/docs/reference/childof) 的索引（`Index<ChildOf, �
 
 ```csharp
 extension(Entity @this) public bool HasChildOf { get; }
+extension(ListedEntity @this) public bool HasChildOf { get; }
 ```
 
 实体是否有 [`ChildOf`](/zh/docs/reference/childof)。
@@ -66,6 +75,7 @@ extension(Entity @this) public bool SetChildOfIfChanged(EntityId Parent);
 
 ```csharp
 extension(Entity @this) public bool TryGetChildOf(out ChildOf value);
+extension(ListedEntity @this) public bool TryGetChildOf(out ChildOf value);
 ```
 
 实体有 [`ChildOf`](/zh/docs/reference/childof) 时取它的一份副本（不算写入）。

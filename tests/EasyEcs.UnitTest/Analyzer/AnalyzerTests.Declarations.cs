@@ -138,6 +138,7 @@ public partial class AnalyzerTests
     [TestCase("public struct Pair { public Entity A; } public struct Duel : IComponent { public Pair Sides; }", "EECS017")]
     [TestCase("public static class U { public static void F(Entity e) => e.Get<Owned>() = default; }", "EECS015")]
     [TestCase("public static class U { public static void F(Entity e) => e.GetOrAdd<Owned>(); }", "EECS015")]
+    [TestCase("public static class U { public static void F(EntityList all) { foreach (var e in all) e.Get<Owned>() = default; } }", "EECS015")]
     [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(ref Owned o) { } }", "EECS015")]
     [TestCase("[EcsSystem] public ref struct S { [ForEach] static void A(System.Span<Owned> o) { } }", "EECS015")]
     [TestCase("public static class U { public static void F(World w) { foreach (var item in w.Query<Owned>()) item.Component1 = default; } }", "EECS015")]
