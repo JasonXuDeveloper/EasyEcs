@@ -38,22 +38,20 @@ jobs:
             11.0.x
       - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
         run: tools/native/mimalloc.sh
-      # Temporary: a world of 512 by 512 tiles takes two minutes a process to set up here and seconds elsewhere (not page faults:
-      # the kernel's huge page settings change nothing). Which methods the time goes to.
-      - name: Profile a large world's benchmark process
-        timeout-minutes: 60
-        run: |
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > apt.log 2>&1 || sudo apt-get install -y -q linux-perf > apt.log 2>&1 || tail -5 apt.log
-          which perf; lscpu | grep "Model name"
-          dotnet build -c Release benchmarks/EasyEcs.Benchmark -v q -nologo
-          export DOTNET_PerfMapEnabled=1
-          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          dotnet run -c Release --no-build --project benchmarks/EasyEcs.Benchmark -- --filter '*TileStencilBenchmark.Blur9_Tile' 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done > log &
-          sleep 100 # built, and past the two small worlds
-          for i in 1 2 3 4 5 6; do
-            echo "== sample $i at $(date +%s)"
-            sudo perf record -q -F 199 -a -o "perf$i.data" -- sleep 25 > /dev/null 2>&1 || true
-            sudo perf report --force -i "perf$i.data" --stdio --sort comm,dso,symbol 2>/dev/null | grep -vE "^#|^$|swapper" | head -14 | cut -c1-230
-          done
-          wait
-          grep -E "// Benchmark:|// Launch|BeforeAnythingElse|OverheadJitting  1|WorkloadPilot +1:|WorkloadWarmup +1:|WorkloadResult +1:|AfterAll|Global total" log | cut -c1-150
+      - name: Run the benchmarks (tools/perf/bench.sh)
+        # below the job's 6 h, so a run cut short still uploads the reports of the classes it finished
+        timeout-minutes: 340
+        env:
+          # temporary, with the push trigger: the classes the site gains at the next sync
+          CLASSES: ${{ inputs.classes || '--site ChangeTrackingWriteBenchmark ConditionalComparison ConsumeBenchmark DestroyLogBenchmark EntityMethodBenchmark FusionBenchmark HostSystemBenchmark InteropBenchmark LambdaPassBenchmark MaxRowsBenchmark NeighborComparison PairMethodBenchmark SlicesBenchmark TileColdStartBenchmark TrimBenchmark VectorLoopBenchmark RandomAccessComparison FragmentationComparison HandlePrefetchBenchmark EntityListBenchmark' }}
+        # word splitting of CLASSES is wanted: one argument per class
+        run: tools/perf/bench.sh $CLASSES
+      - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmarks
+          path: |
+            BenchmarkDotNet.Artifacts/results
+            BenchmarkDotNet.Artifacts/done/*.log
+          if-no-files-found: warn
