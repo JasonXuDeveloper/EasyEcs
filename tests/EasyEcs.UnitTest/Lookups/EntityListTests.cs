@@ -465,6 +465,45 @@ public class EntityListTests(bool native, long cache)
         AssertWalks(list, entities);
     }
 
+    /// <summary>
+    /// The entity that takes a removed one's place comes with its own block's check: one of a block no walk reached since it moved is
+    /// looked up in a block that was checked after the move.
+    /// </summary>
+    [Test]
+    public void AnEntityThatTakesAPlaceBringsItsOldCheck()
+    {
+        var entities = Wounded(3 * EntityList.Block);
+        var list = Listed(entities);
+        AssertSettled(list, entities);
+        entities[^1].Set(new ListedArmor(1));
+        foreach (var target in list) { Assert.That(target.IsAlive); break; } // the first block alone
+        list.RemoveAtSwapBack(5);
+        entities[5] = entities[^1];
+        AssertWalks(list, entities[..^1]);
+        list.RemoveAtSwapBack(list.Count - 1); // the last: no other block hears of it
+        AssertWalks(list, entities[..^2]);
+    }
+
+    /// <summary>Only a world whose lists are walked again after rows were vacated logs them.</summary>
+    [Test]
+    public void AListWalkedOnceDoesNotStartTheLog()
+    {
+        var entities = Wounded(200);
+        var list = Listed(entities);
+        for (int tick = 0; tick < 3; tick++)
+        {
+            entities[tick].Set(new ListedArmor(1));
+            list.Clear();
+            foreach (var entity in entities) list.Add(entity);
+            foreach (var target in list) Assert.That(target.IsAlive);
+            Assert.That(_world.VacatedLog, Is.Null);
+        }
+
+        entities[7].Set(new ListedArmor(1));
+        foreach (var target in list) Assert.That(target.IsAlive);
+        Assert.That(_world.VacatedLog, Is.Not.Null);
+    }
+
     /// <summary>The log says nothing about the counts before it was there.</summary>
     [Test]
     public void TheSetOfMovedEntitiesReachesNoFurtherThanItsLog()
@@ -473,6 +512,7 @@ public class EntityListTests(bool native, long cache)
         long before = _world.Vacated;
         entities[7].Destroy();
         _ = new EntityList(_world);
+        Assert.That(_world.VacatedRows.Between(before, _world.Vacated, 1_000, out _), Is.Null); // starts it
         long since = _world.Vacated;
         entities[9].Destroy();
         entities[11].Set(new ListedArmor(1));
