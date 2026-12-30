@@ -8,22 +8,24 @@ namespace EasyEcs;
 
 /// <summary>
 /// A list of entities that is walked more than once (the targets of a spell, the members of a room): it keeps each one's
-/// row, so a walk does not look the entity up again. <c>foreach (var target in targets) target.Health.Value -= 1;</c>
+/// row, so a walk does not look the entity up again. <c>targets.ForEach(static (ref Health h) => h.Value -= 1)</c>, or
+/// <c>foreach (var target in targets) target.Health.Value -= 1;</c>
 /// </summary>
 /// <remarks>
 /// While no entity of the tables the list's entities are in is destroyed or moves to another table, a walk uses the rows it
-/// kept; after that it first checks each row, and looks up only the entities that moved. Neither shows: an access finds what the
+/// kept; after that it first finds which of its entities moved, and looks up only those. Neither shows: an access finds what the
 /// entity's own (<see cref="Entity.Get{T}"/>) would, also after the loop's body moved or destroyed entities, the current one
 /// included. A list walked once between two such changes gains nothing over a loop over an array of handles: use
 /// <c>world.Prefetch</c> there.
 /// <para>
 /// A destroyed entity stays in the list until it is removed: a walk hands it out, <see cref="ListedEntity.IsAlive"/> is false and an
-/// access that needs the component throws. The list may not change while it is walked: the walk throws at its next step, as over
-/// a <c>List&lt;T&gt;</c>.
+/// access that needs the component throws; a <c>ForEach</c> skips it. The list may not change while it is walked: a <c>foreach</c>
+/// throws at its next step, as over a <c>List&lt;T&gt;</c>, and in the body of a <c>ForEach</c> the change itself throws.
 /// </para>
 /// <para>
 /// Threads: the world's owner thread adds, removes and walks. Systems of a parallel stage may walk one list at once, as nothing
-/// changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows.
+/// changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows;
+/// a world with a list also logs the entities that move, at most 4 bytes and a bit for each of its entities.
 /// </para>
 /// </remarks>
 /// <seealso cref="World.Prefetch{T1}"/>
@@ -59,13 +61,15 @@ public sealed partial class EntityList
     private int[] _tables = [];
     private int _count;
     private long _changes; // of the list: a walk ends at the first
+    private object _open; // the list's world; Closed while a pass (ForEach) runs over the list, which may not change then
+    private static readonly object Closed = new(); // no entity's world: Add's one check of an entity's world refuses all of them
 
     /// <summary>An empty list of entities of <paramref name="world"/>, with room for <paramref name="capacity"/>.</summary>
     public EntityList(World world, int capacity = 0)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
-        _world = world;
+        _open = _world = world;
         world.VacatedRows ??= new VacatedRows(world); // from now on the world logs which entities leave their rows
         if (capacity > 0) Grow(capacity);
     }
@@ -90,7 +94,7 @@ public sealed partial class EntityList
     /// <exception cref="ArgumentException"><paramref name="entity"/> is of another world, or a default handle.</exception>
     public void Add(Entity entity)
     {
-        if (!ReferenceEquals(entity.World, _world)) ThrowForeign();
+        if (!ReferenceEquals(entity.World, _open)) ThrowRefused();
         int at = _count;
         var ids = _ids;
         if ((uint)at < (uint)ids.Length)
@@ -122,6 +126,7 @@ public sealed partial class EntityList
     /// </summary>
     public void RemoveAtSwapBack(int index)
     {
+        if (Passing) ThrowPassing();
         if ((uint)index >= (uint)_count) ThrowIndex(index);
         int last = --_count;
         if (index != last)
@@ -137,6 +142,7 @@ public sealed partial class EntityList
     /// <summary>Remove every entity; the list keeps its room. O(1).</summary>
     public void Clear()
     {
+        if (Passing) ThrowPassing();
         _count = 0;
         _changes++;
     }
@@ -148,6 +154,7 @@ public sealed partial class EntityList
     /// <exception cref="ArgumentException">One of them is of another world, or a default handle; the list is empty then.</exception>
     public void Assign(ReadOnlySpan<Entity> entities)
     {
+        if (Passing) ThrowPassing();
         int before = _count;
         _count = 0;
         _changes++;
@@ -448,12 +455,79 @@ public sealed partial class EntityList
         return new Entity(_world, _ids[IndexOf(ref place)]);
     }
 
+    // ---------------- passes: ForEach (ArityGenerator's, for 1 to 9 components) ----------------
+
+    /// <summary>The kinds of a pass's filter, as type arguments: a pass without one tests nothing.</summary>
+    private readonly struct Unfiltered
+    {
+        public static readonly QueryFilter Filter = default;
+    }
+
+    private readonly struct Filtered;
+
+    /// <summary>
+    /// A pass begins; true when this call has to end it (<see cref="_open"/>), false inside another pass over the list. Of two systems of
+    /// a parallel stage that pass over the list at once one may end it for both: nothing may change the list there anyway.
+    /// </summary>
+    private bool BeginPass()
+    {
+        if (Passing) return false;
+        _open = Closed;
+        return true;
+    }
+
+    private void EndPass() => _open = _world;
+
+    private bool Passing => !ReferenceEquals(_open, _world);
+
+    /// <summary>
+    /// The places from <paramref name="from"/>, a block's first, are right up to the index returned: one block, and those after it that
+    /// need no check and are in the same table. <paramref name="table"/> is what <see cref="_tables"/> says of each.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int Settle<TRows>(int from, out int table) where TRows : struct, IRows
+    {
+        long seen = _world.Vacated;
+        int block = from >> Shift, end = Math.Min(from + Block, _count);
+        long before = Volatile.Read(ref _checked[block]);
+        if (before != seen) Refresh<TRows>(from, end, before, seen);
+        table = Volatile.Read(ref _tables[block]);
+        if (table == 0) Volatile.Write(ref _tables[block], table = TableOf(ref _places[from], end - from));
+        while (end < _count && Volatile.Read(ref _checked[++block]) == seen && Volatile.Read(ref _tables[block]) == table) end = Math.Min(end + Block, _count);
+        return end;
+    }
+
+    /// <summary>Whether <see cref="Column{T}"/> has the rows of every entity in <paramref name="table"/>: it has the column, and no row lacks the component.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private unsafe bool HasRows<T>(int table) where T : struct, IComponent
+    {
+        if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>() && ComponentType<T>.Bit < DirectRows.Bits)
+            return DirectRows.At(_world.Hot.Direct, table, ComponentType<T>.Bit) > DirectRows.Entry;
+        ref var entry = ref _world.ByBitOf(table)[ComponentType<T>.Bit];
+        return entry.Column != null && entry.Bits == 0;
+    }
+
+    /// <summary>Row 0 of <typeparamref name="T"/> in <paramref name="table"/> (<see cref="HasRows{T}"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref T Column<T>(int table) where T : struct, IComponent => ref Entity.Row<T>(ref _world.ByBitOf(table)[ComponentType<T>.Bit], 0);
+
+    private static void ThrowPassing() => throw ChangedInPass();
+
+    private static InvalidOperationException ChangedInPass() => new("The list was changed by the body of its own ForEach");
+
     private int IndexOf(ref long place) =>
         (int)(Unsafe.ByteOffset(ref MemoryMarshal.GetArrayDataReference(_places), ref place) / sizeof(long));
 
     private static void ThrowIndex(int index) => throw new ArgumentOutOfRangeException(nameof(index), index, "Not an index of the list.");
 
-    private static void ThrowForeign() => throw new ArgumentException("The entity is of another world than the list, or a default handle.");
+    // A throw and nothing else: with a branch here the JIT takes it to return, and every Add saves registers around the call.
+    private void ThrowRefused() => throw Refused();
+
+    private Exception Refused() => Passing ? ChangedInPass() : Foreign();
+
+    private static void ThrowForeign() => throw Foreign();
+
+    private static ArgumentException Foreign() => new("The entity is of another world than the list, or a default handle.");
 
     private static void ThrowChanged() => throw new InvalidOperationException("The list was changed while it was walked");
 

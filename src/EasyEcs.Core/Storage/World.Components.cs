@@ -156,11 +156,11 @@ public sealed partial class World
         StorageVersion++;
     }
 
-    /// <summary>Remove entity row <paramref name="slot"/> from <paramref name="archetype"/>. Inside the structural gate.</summary>
+    /// <summary>Remove entity <paramref name="id"/>, in row <paramref name="slot"/>, from <paramref name="archetype"/>. Inside the structural gate.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void RemoveRow(Archetype archetype, int slot)
+    private void RemoveRow(Archetype archetype, int slot, int id)
     {
-        if (!archetype.Remove(slot, Meta, Volatile.Read(ref PassDepth) != 0)) return;
+        if (!archetype.Remove(slot, id, Meta, Volatile.Read(ref PassDepth) != 0)) return;
         if (_dirtyCount == _dirty.Length) Array.Resize(ref _dirty, _dirty.Length * 2);
         _dirty[_dirtyCount++] = archetype;
     }
@@ -490,7 +490,7 @@ public sealed partial class World
         meta.Table = target.Id; // before the copy: meta is dead in its loop, which keeps the loop's registers free
         meta.Slot = slot;
         transition.CopyRow(oldSlot, slot);
-        RemoveRow(transition.Source, oldSlot); // may move another entity into oldSlot (outside passes)
+        RemoveRow(transition.Source, oldSlot, id); // may move another entity into oldSlot (outside passes)
         StorageVersion++;
     }
 

@@ -170,9 +170,14 @@ Lookups/EntityWalk.cs   the walk over a list of handles behind world.Prefetch<T1
                         prefetching, else the record 16 ahead and the entity 8 ahead whose rows the wrapper prefetches
 Lookups/EntityList.cs   EntityList, a list of entities that keeps each one's table and row (D195): per 64 entities the world's count
                         of vacated rows (World.Vacated) they were checked at, and the one table that holds them all, if one does
-                        (Archetype.LastVacated then says whether a row of it went); else each place is checked against
-                        the ids its table holds (Check); Enumerator, its foreach (the prefetching walks per arity are
-                        ArityGenerator's EntityListWalks.g.cs)
+                        (Archetype.LastVacated then says whether a row of it went); else the block's entities are tested
+                        against those that left a row since (FindVacated, 16 blocks at once), or, when the log does not
+                        tell, each place against the ids its table holds (Check); Enumerator, its foreach; BeginPass / Settle,
+                        what a pass over it starts with (the prefetching walks and the passes per arity are ArityGenerator's
+                        EntityListWalks.g.cs and EntityListPasses.g.cs)
+Lookups/VacatedRows.cs  the entities that left their row since a count, for the lists of a world: the log (World.VacatedLog, from the
+                        first list on: Archetype.Vacate(index) writes it, a change of a whole table sets World.Unlogged) and
+                        the bit per entity id built from it once enough places ask (Between; one thread builds, others check in full)
 Lookups/ListedEntity.cs an EntityList walk's element: Get / Read / TryGetRef / Has / TryGet go to the kept row or, once a row of the
                         world moved, through the entity (its generated members are ComponentGenerator's)
 Lookups/Prefetching.cs  the one software prefetch (Line): x86 PREFETCHT0, ARM64 with SVE a PRFB of one element

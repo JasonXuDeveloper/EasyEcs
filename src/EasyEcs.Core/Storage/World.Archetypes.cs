@@ -168,10 +168,11 @@ public sealed partial class World
     internal long Vacated = 1;
 
     /// <summary>
-    /// The entity that left its row at each of the last counts of <see cref="Vacated"/>, by the count's low bits (a power of two
-    /// of them). Empty until the world has an <see cref="EntityList"/>, whose checks read it (<see cref="VacatedRows"/>).
+    /// The entities that left their rows at each of the last counts of <see cref="Vacated"/>, by the count's low bits (a power of two
+    /// of them): one in the low half, the one that took its row in the high half, or the first again. Null until the world has an
+    /// <see cref="EntityList"/>, whose checks read it (<see cref="VacatedRows"/>).
     /// </summary>
-    internal int[] VacatedLog = [];
+    internal long[] VacatedLog;
 
     /// <summary>The last count of <see cref="Vacated"/> that <see cref="VacatedLog"/> does not name an entity for: a whole table was rewritten, or the log was not there.</summary>
     internal long Unlogged = 1;

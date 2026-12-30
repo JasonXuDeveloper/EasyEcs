@@ -27,8 +27,8 @@ internal sealed class VacatedRows
     /// <summary>Ids of a set per entity in it, where the world has more: one in as many of the others is looked up for nothing.</summary>
     private const int IdsPerEntity = 256;
 
-    /// <summary>The places of a new log.</summary>
-    private const int LeastLog = 1_024;
+    /// <summary>The places of a new log (4 KiB).</summary>
+    private const int LeastLog = 512;
 
     private readonly World _world;
     private ulong[] _bits = [];
@@ -41,16 +41,15 @@ internal sealed class VacatedRows
     public VacatedRows(World world)
     {
         _world = world;
-        world.VacatedLog = new int[LeastLog];
+        world.VacatedLog = new long[LeastLog];
         world.Unlogged = world.Vacated;
     }
 
     /// <summary>
     /// The set of the entities that left their rows in the counts (<paramref name="from"/>, <paramref name="to"/>], and more; entity
     /// <c>i</c>'s bit is <c>i &amp; mask</c>. Null when the log does not say, or while the set would cost more than it saves:
-    /// <paramref name="checks"/> is how many entities the walk has left to check.
+    /// <paramref name="checks"/> is how many entities the walk has left to check, <paramref name="to"/> the world's count now.
     /// </summary>
-    /// <param name="to">The world's count now.</param>
     public ulong[] Between(long from, long to, int checks, out int mask)
     {
         if (Volatile.Read(ref _to) == to && Volatile.Read(ref _from) <= from)
@@ -70,7 +69,7 @@ internal sealed class VacatedRows
         // at once; short ones once they checked as many between them, so nobody pays for a set more than twice what it did without.
         // Counted without a lock: a count another thread's write drops only delays the set.
         if (_askedTo != to) (_askedTo, _asked) = (to, 0);
-        long added = _to == to ? _from - from : _from <= from && from < _to ? to - _to : to - from;
+        long added = 2 * (_to == to ? _from - from : _from <= from && from < _to ? to - _to : to - from); // two a count at most
         if (added > _asked + checks)
         {
             _asked += Math.Min(checks, EntityList.Block);
@@ -92,7 +91,7 @@ internal sealed class VacatedRows
     /// <summary>Make the set reach from <paramref name="from"/> or before to <paramref name="to"/>; false when it cannot. By one thread at a time.</summary>
     private bool Extend(long from, long to)
     {
-        long entities = to - Math.Min(from, _from);
+        long entities = 2 * (to - Math.Min(from, _from)); // two a count at most
         int every = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(_world.Hot.MetaLength, LeastIds)); // a bit an id
         bool roomy = _mask == every - 1 || entities * (IdsPerEntity / 16) <= _mask; // still few of the others share a bit
         if (_to == to)
@@ -113,7 +112,8 @@ internal sealed class VacatedRows
         else
         {
             if (!Logged(from, to)) return false;
-            int ids = to - from >= every / IdsPerEntity ? every : (int)Math.Max(BitOperations.RoundUpToPowerOf2((uint)(to - from) * IdsPerEntity), LeastIds);
+            long few = 2 * (to - from) * IdsPerEntity;
+            int ids = few >= every ? every : (int)Math.Max(BitOperations.RoundUpToPowerOf2((uint)few), LeastIds);
             if (_bits.Length < ids >> 6) _bits = new ulong[ids >> 6];
             else Array.Clear(_bits, 0, ids >> 6);
             _mask = ids - 1;
@@ -127,7 +127,7 @@ internal sealed class VacatedRows
 
     /// <summary>
     /// Whether the log holds the entities of the counts (<paramref name="from"/>, <paramref name="to"/>]. One too short grows, for the
-    /// next time as many leave their rows, up to a place an entity id of the world: 4 bytes.
+    /// next time as many leave their rows, up to a place for every other entity id of the world: 4 bytes an id.
     /// </summary>
     private bool Logged(long from, long to)
     {
@@ -135,8 +135,8 @@ internal sealed class VacatedRows
         if (from < _world.Unlogged) return false;
         if (to - from <= log.Length) return true;
         uint length = BitOperations.RoundUpToPowerOf2((uint)Math.Min(to - from, int.MaxValue / 2));
-        if (length > BitOperations.RoundUpToPowerOf2((uint)Math.Max(_world.Hot.MetaLength, LeastLog))) return false;
-        var grown = new int[length];
+        if (length > BitOperations.RoundUpToPowerOf2((uint)Math.Max(_world.Hot.MetaLength / 2, LeastLog))) return false;
+        var grown = new long[length];
         long kept = Math.Max(_world.Unlogged, to - log.Length);
         for (long count = kept + 1; count <= to; count++) grown[(int)count & (grown.Length - 1)] = log[(int)count & (log.Length - 1)];
         _world.Unlogged = kept;
@@ -150,8 +150,10 @@ internal sealed class VacatedRows
         var (log, bits, mask) = (_world.VacatedLog, _bits, _mask);
         for (long count = from + 1; count <= to; count++)
         {
-            int id = log[(int)count & (log.Length - 1)] & mask;
+            long two = log[(int)count & (log.Length - 1)];
+            int id = (int)two & mask, other = (int)(two >> 32) & mask;
             bits[id >> 6] |= 1UL << id;
+            bits[other >> 6] |= 1UL << other;
         }
     }
 }
