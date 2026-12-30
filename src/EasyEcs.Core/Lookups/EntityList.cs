@@ -25,7 +25,8 @@ namespace EasyEcs;
 /// <para>
 /// Threads: the world's owner thread adds, removes and walks. Systems of a parallel stage may walk one list at once, as nothing
 /// changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows;
-/// a world with a list also logs the entities that move, at most 4 bytes and a bit for each of its entities.
+/// a world whose lists are walked again after such changes also logs the entities that move, at most 4 bytes and a bit for each of
+/// its entities.
 /// </para>
 /// </remarks>
 /// <seealso cref="World.Prefetch{T1}"/>
@@ -59,8 +60,12 @@ public sealed partial class EntityList
     // Per block: the id of the table all of its entities were in when it was checked; ~id when those that are alive were and others
     // are not (~0: none is); Several; 0 when a place changed at its last check.
     private int[] _tables = [];
-    private int _count;
-    private long _changes; // of the list: a walk ends at the first
+
+    // How often the list changed, times Change, plus the entities it holds: written once by an Add or a removal, whose stores are what
+    // a tick that destroys and lists many entities waits for. A walk ends at the first change (one of 2^32 in a walk is not seen).
+    private long _changes;
+    private const long Change = 1L << 32;
+
     private object _open; // the list's world; Closed while a pass (ForEach) runs over the list, which may not change then
     private static readonly object Closed = new(); // no entity's world: Add's one check of an entity's world refuses all of them
 
@@ -70,12 +75,12 @@ public sealed partial class EntityList
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
         _open = _world = world;
-        world.VacatedRows ??= new VacatedRows(world); // from now on the world logs which entities leave their rows
+        world.VacatedRows ??= new VacatedRows(world);
         if (capacity > 0) Grow(capacity);
     }
 
     /// <summary>The entities in the list, destroyed ones included. O(1).</summary>
-    public int Count => _count;
+    public int Count => (int)_changes;
 
     /// <summary>The world whose entities the list holds.</summary>
     public World World => _world;
@@ -85,7 +90,7 @@ public sealed partial class EntityList
     {
         get
         {
-            if ((uint)index >= (uint)_count) ThrowIndex(index);
+            if ((uint)index >= (uint)Count) ThrowIndex(index);
             return new Entity(_world, _ids[index]);
         }
     }
@@ -95,7 +100,8 @@ public sealed partial class EntityList
     public void Add(Entity entity)
     {
         if (!ReferenceEquals(entity.World, _open)) ThrowRefused();
-        int at = _count;
+        long changes = _changes;
+        int at = (int)changes;
         var ids = _ids;
         if ((uint)at < (uint)ids.Length)
         {
@@ -108,8 +114,7 @@ public sealed partial class EntityList
             }
 
             _checked[at >> Shift] = 0;
-            _count = at + 1;
-            _changes++;
+            _changes = changes + Change + 1;
         }
         else AddGrown(entity);
     }
@@ -117,7 +122,7 @@ public sealed partial class EntityList
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddGrown(Entity entity)
     {
-        Grow(_count + 1);
+        Grow(Count + 1);
         Add(entity);
     }
 
@@ -127,24 +132,44 @@ public sealed partial class EntityList
     public void RemoveAtSwapBack(int index)
     {
         if (Passing) ThrowPassing();
-        if ((uint)index >= (uint)_count) ThrowIndex(index);
-        int last = --_count;
+        long changes = _changes;
+        if ((uint)index >= (uint)changes) ThrowIndex(index);
+        int last = (int)changes - 1;
+        _changes = changes + Change - 1; // before KeepChecked, whose call is then the method's last act: no register is saved for it
         if (index != last)
         {
-            _ids[index] = _ids[last];
-            _places[index] = _places[last]; // it may be stale, where its block was not walked since: this block is checked again
-            _checked[index >> Shift] = 0;
+            // index and last are below the count, which no array is shorter than (Grow): no bounds checks.
+            ref var ids = ref MemoryMarshal.GetArrayDataReference(_ids);
+            Unsafe.Add(ref ids, (nint)(uint)index) = Unsafe.Add(ref ids, (nint)(uint)last);
+            ref long places = ref MemoryMarshal.GetArrayDataReference(_places);
+            Unsafe.Add(ref places, (nint)(uint)index) = Unsafe.Add(ref places, (nint)(uint)last);
+            // Where the last block was not checked since an entity was put into it there is nothing to keep.
+            ref long seen = ref MemoryMarshal.GetArrayDataReference(_checked);
+            if (Unsafe.Add(ref seen, (nint)((uint)last >> Shift)) == 0) Unsafe.Add(ref seen, (nint)((uint)index >> Shift)) = 0;
+            else KeepChecked(index >> Shift, last >> Shift);
         }
+    }
 
-        _changes++;
+    /// <summary>
+    /// An entity of block <paramref name="from"/> was put into <paramref name="block"/> with its place: what is known of the block is now
+    /// what was known of both, as of the older of their checks. A walk after a tick's removals then needs only the entities that moved
+    /// since; a block said to be unchecked is compared with its table whole.
+    /// </summary>
+    // Not inlined: the registers it needs were saved and restored by every removal, which cost a list that is changed and not walked 7 %.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void KeepChecked(int block, int from)
+    {
+        if (_checked[from] < _checked[block]) _checked[block] = _checked[from];
+        if (_tables[from] != _tables[block]) _tables[block] = 0;
     }
 
     /// <summary>Remove every entity; the list keeps its room. O(1).</summary>
+    // Not inlined: with its check in the caller, a method that fills the list again took 5 to 10 % more.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void Clear()
     {
         if (Passing) ThrowPassing();
-        _count = 0;
-        _changes++;
+        Empty();
     }
 
     /// <summary>
@@ -155,9 +180,8 @@ public sealed partial class EntityList
     public void Assign(ReadOnlySpan<Entity> entities)
     {
         if (Passing) ThrowPassing();
-        int before = _count;
-        _count = 0;
-        _changes++;
+        int before = Count;
+        Empty();
         if (_ids.Length < entities.Length) Grow(entities.Length);
         var world = _world;
         ref var id = ref MemoryMarshal.GetArrayDataReference(_ids); // at least as long as the entities: no bounds check
@@ -179,8 +203,10 @@ public sealed partial class EntityList
             if (!same) _checked[from >> Shift] = 0;
         }
 
-        _count = entities.Length;
+        _changes += entities.Length;
     }
+
+    private void Empty() => _changes = _changes - Count + Change;
 
     /// <summary>The walk: <c>foreach (var target in targets)</c>. O(1) to start; allocates nothing.</summary>
     public Enumerator GetEnumerator() => new(this);
@@ -212,7 +238,7 @@ public sealed partial class EntityList
         ref var ids = ref MemoryMarshal.GetArrayDataReference(_ids);
         ref long places = ref MemoryMarshal.GetArrayDataReference(_places);
         var records = _world.Hot.MetaData;
-        int count = _count;
+        int count = Count;
         for (nint i = from; i < to; i++)
         {
             if (typeof(TRows) != typeof(NoRows) && i + Ahead < count)
@@ -298,14 +324,14 @@ public sealed partial class EntityList
         // One table holds them all and no row of it lost its entity: nor did theirs. A block changed since says 0, before any count.
         if (!Vouched(Volatile.Read(ref _tables[from >> Shift]), before))
         {
-            if (_world.VacatedRows.Between(before, seen, _count - from, out int mask) is { } vacated)
+            if (_world.VacatedRows.Between(before, seen, Count - from, out int mask) is { } vacated)
             {
                 FindVacated(vacated, mask, from, before, seen);
                 return;
             }
 
             // The gate of a loop over handles (EntityWalk), read here: a field of the walk would cost the loop a register.
-            if (typeof(TRows) != typeof(NoRows) && _count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
+            if (typeof(TRows) != typeof(NoRows) && Count > 2 * EntityWalk.Distance && LookupLanes.Prefetches(_world, TRows.Size, CacheSizes.L2OrLastLevel))
                 Check<TRows>(from, to, before == 0);
             else Check<NoRows>(from, to, before == 0);
         }
@@ -324,7 +350,7 @@ public sealed partial class EntityList
         ref long places = ref MemoryMarshal.GetArrayDataReference(_places);
         ref ulong bits = ref MemoryMarshal.GetArrayDataReference(vacated); // mask + 1 of them at least
         Span<ulong> found = stackalloc ulong[Together]; // per block: its entities that are in the set
-        int first = from >> Shift, end = first + 1, last = (_count + Block - 1) >> Shift;
+        int first = from >> Shift, end = first + 1, last = (Count + Block - 1) >> Shift;
         if (first == 0 || Volatile.Read(ref _checked[first - 1]) == seen) last = Math.Min(last, first + Together);
         else last = end;
         for (int block = first; block < last; block++)
@@ -332,7 +358,7 @@ public sealed partial class EntityList
             if (block != first && Volatile.Read(ref _checked[block]) != before) break;
             end = block + 1;
             int start = block << Shift;
-            ulong left = InSet(ref bits, mask, ref Unsafe.Add(ref ids, start), Math.Min(Block, _count - start));
+            ulong left = InSet(ref bits, mask, ref Unsafe.Add(ref ids, start), Math.Min(Block, Count - start));
             found[block - first] = left;
             for (; left != 0; left &= left - 1) LookupLanes.PrefetchRecord(_world, Unsafe.Add(ref ids, start + BitOperations.TrailingZeroCount(left)).Index);
         }
@@ -350,7 +376,7 @@ public sealed partial class EntityList
                 place = now;
             }
 
-            Placed(start, Math.Min(start + Block, _count), changed);
+            Placed(start, Math.Min(start + Block, Count), changed);
             Volatile.Write(ref _checked[block], seen); // after the places
         }
     }
@@ -441,8 +467,8 @@ public sealed partial class EntityList
         if (changes != _changes) ThrowChanged();
         seen = _world.Vacated;
         int next = IndexOf(ref at) + 1;
-        if (next >= _count) return 0;
-        int end = Math.Min(next + Block, _count); // next is a block's first
+        if (next >= Count) return 0;
+        int end = Math.Min(next + Block, Count); // next is a block's first
         long before = Volatile.Read(ref _checked[next >> Shift]); // read before the places (another walk may have written them)
         if (before != seen) Refresh<TRows>(next, end, before, seen);
         return end - next;
@@ -488,12 +514,12 @@ public sealed partial class EntityList
     private int Settle<TRows>(int from, out int table) where TRows : struct, IRows
     {
         long seen = _world.Vacated;
-        int block = from >> Shift, end = Math.Min(from + Block, _count);
+        int block = from >> Shift, end = Math.Min(from + Block, Count);
         long before = Volatile.Read(ref _checked[block]);
         if (before != seen) Refresh<TRows>(from, end, before, seen);
         table = Volatile.Read(ref _tables[block]);
         if (table == 0) Volatile.Write(ref _tables[block], table = TableOf(ref _places[from], end - from));
-        while (end < _count && Volatile.Read(ref _checked[++block]) == seen && Volatile.Read(ref _tables[block]) == table) end = Math.Min(end + Block, _count);
+        while (end < Count && Volatile.Read(ref _checked[++block]) == seen && Volatile.Read(ref _tables[block]) == table) end = Math.Min(end + Block, Count);
         return end;
     }
 

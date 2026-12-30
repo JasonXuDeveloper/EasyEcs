@@ -169,13 +169,28 @@ public sealed partial class World
 
     /// <summary>
     /// The entities that left their rows at each of the last counts of <see cref="Vacated"/>, by the count's low bits (a power of two
-    /// of them): one in the low half, the one that took its row in the high half, or the first again. Null until the world has an
-    /// <see cref="EntityList"/>, whose checks read it (<see cref="VacatedRows"/>).
+    /// of them): one in the low half, the one that took its row in the high half, or the first again. Null until an
+    /// <see cref="EntityList"/> is walked again after rows were vacated (<see cref="VacatedRows"/>), whose checks read it.
     /// </summary>
     internal long[] VacatedLog;
 
     /// <summary>The last count of <see cref="Vacated"/> that <see cref="VacatedLog"/> does not name an entity for: a whole table was rewritten, or the log was not there.</summary>
     internal long Unlogged = 1;
+
+    /// <summary>
+    /// Write to <see cref="VacatedLog"/>, for the next count, that entity <paramref name="index"/> is about to leave its row of
+    /// <paramref name="table"/>, and which one takes the row: the last, unless a pass runs (that one is then looked up for nothing). Only
+    /// where <see cref="VacatedLog"/> is there. Before the removal and inlined: an entry written after it, or by a call, cost a move or a
+    /// removal up to 9 %.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal unsafe void LogVacated(int index, Archetype table)
+    {
+        var log = VacatedLog;
+        int last = table.Slots.Data[table.Count - 1].Index; // it holds the entity: Count > 0. Negative: a tombstone
+        // Its length is a power of two: no bounds check.
+        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(log), (nint)((uint)(Vacated + 1) & (uint)(log.Length - 1))) = (uint)index | (long)(last < 0 ? index : last) << 32;
+    }
 
     /// <summary>What the lists of this world ask about the rows vacated since they were checked; null until it has a list.</summary>
     internal VacatedRows VacatedRows;

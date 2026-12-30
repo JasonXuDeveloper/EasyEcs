@@ -556,7 +556,8 @@ public sealed partial class World : IDisposable
         if (_freeIdCount == _freeIds.Length) _freeIds = _freeIds.Resized(Native, _freeIds.Length * 2);
         ReleaseRecord(ref meta, id, archetype);
         archetype.ReleaseBuffers(slot, 1);
-        RemoveRow(archetype, slot, id);
+        if (VacatedLog != null) LogVacated(id, archetype);
+        RemoveRow(archetype, slot);
         StorageVersion++;
     }
 

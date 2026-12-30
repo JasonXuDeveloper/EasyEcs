@@ -544,7 +544,7 @@ internal sealed class Archetype
     /// </summary>
     public void RetireColumns()
     {
-        Vacate();
+        VacateAll();
         Slots.Retire();
         Slots = default; // no row: a place kept in this table (EntityList) is out of its range, never read from the freed block
         for (int i = 0; i < Columns.Length; i++)
@@ -1130,7 +1130,7 @@ internal sealed class Archetype
     /// </summary>
     public void Clear()
     {
-        Vacate();
+        VacateAll();
         if (_hasManaged) ReleaseRows(0, Count);
         foreach (ref var row in Slots.AsSpan(0, Count)) row = new EntityId(Tombstone, row.Version); // versions stay, as Remove leaves them
         Count = 0;
@@ -1279,19 +1279,19 @@ internal sealed class Archetype
     }
 
     /// <summary>
-    /// Remove entity <paramref name="index"/>, in row <paramref name="slot"/> (its data was copied away or is dead). Outside passes the last
+    /// Remove the entity in row <paramref name="slot"/> (its data was copied away or is dead). Outside passes the last
     /// row moves into the slot (one row copy, tables stay dense); during a pass, or when the table already has
     /// tombstones, the row becomes a tombstone. Returns true when the table has just become <see cref="Dirty"/>.
     /// </summary>
-    public bool Remove(int slot, int index, NativeArray<EntityMeta> meta, bool inPass)
+    public bool Remove(int slot, NativeArray<EntityMeta> meta, bool inPass)
     {
         AliveCount--;
+        Vacate();
         if (HasAbsent) ForgetAbsent(slot);
         // slot < Count <= Slots.Length: no bounds checks.
         ref var rows = ref Slots.Ref0;
         if (inPass || Count != AliveCount + 1)
         {
-            Vacate(index, index);
             // ~id: the pass that removed it reads the id back (its loops keep no id across the job); the version stays:
             // a pass compares it.
             ref var row = ref Unsafe.Add(ref rows, slot);
@@ -1305,14 +1305,7 @@ internal sealed class Archetype
         }
 
         int last = --Count;
-        if (slot != last)
-        {
-            MoveRow(last, slot, meta);
-            // The moved id from its new row: read before the move, or returned by it, a removal costs 5 % more.
-            Vacate(index, Unsafe.Add(ref rows, slot).Index);
-        }
-        else Vacate(index, index);
-
+        if (slot != last) MoveRow(last, slot, meta);
         Unsafe.Add(ref rows, last) = new EntityId(Tombstone, Unsafe.Add(ref rows, last).Version);
         if (_hasManaged) ReleaseRows(last, 1);
         if (Order != null) Order.Shrink(last);
@@ -1320,23 +1313,14 @@ internal sealed class Archetype
     }
 
     /// <summary>Every row of the table may have lost its entity: it is emptied, sorted, rewritten or dropped.</summary>
-    private void Vacate() => LastVacated = _world.Unlogged = ++_world.Vacated;
+    private void VacateAll() => LastVacated = _world.Unlogged = ++_world.Vacated;
 
     /// <summary>
-    /// Entity <paramref name="index"/> left its row (destroyed, or moved to another row or table), and with it
-    /// <paramref name="other"/>, the one that takes its row (else itself again). Every structural change does this, also in a
-    /// world without a list, so it is one count and at most one store for both.
+    /// An entity leaves its row (destroyed, or moved to another row or table), and with it the one that takes the row. The caller
+    /// has named them to the world's log (<see cref="World.LogVacated"/>).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Vacate(int index, int other)
-    {
-        var world = _world;
-        long count = LastVacated = ++world.Vacated;
-        var log = world.VacatedLog;
-        if (log == null) return;
-        // Its length is a power of two: no bounds check.
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(log), (nint)((uint)count & (uint)(log.Length - 1))) = (uint)index | (long)other << 32;
-    }
+    private void Vacate() => LastVacated = ++_world.Vacated;
 
     /// <summary>A tombstone past the list: a table that has none yet takes its room; a full one leaves the rest to FillHoles' scan.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1353,7 +1337,7 @@ internal sealed class Archetype
 
     /// <summary>
     /// Move the entity of row <paramref name="from"/> (data, id, version, presence bits, meta slot) into row <paramref name="to"/>. The
-    /// caller vacates <paramref name="from"/> (<see cref="Vacate(int, int)"/>), with the row it fills where it can.
+    /// caller vacates <paramref name="from"/> (<see cref="Vacate"/>).
     /// </summary>
     private void MoveRow(int from, int to, NativeArray<EntityMeta> meta)
     {
@@ -1832,7 +1816,7 @@ internal sealed class Archetype
 
         bool kept = !swap && rows != null && Kept(rows, rewrites); // its rows' lists may still match: see CopyChangedLists
         ulong since = rows?.Synced ?? 0;
-        Vacate();
+        VacateAll();
         if (rows != null) rows.Synced = 0; // the caller syncs it again once the table holds its rows (not a load's)
         int count = rows?.Count ?? 0;
         int before = Math.Min(Count, count); // rows both sides held
@@ -1930,9 +1914,9 @@ internal sealed class Archetype
     /// <summary>The entity of row <paramref name="end"/> goes to the tombstone in row <paramref name="hole"/> and leaves one.</summary>
     private void Fill(int hole, int end, NativeArray<EntityMeta> meta)
     {
+        if (_world.VacatedLog != null) _world.LogVacated(Slots[end].Index, this);
+        Vacate();
         MoveRow(end, hole, meta);
-        int moved = Slots[hole].Index;
-        Vacate(moved, moved);
         ref var row = ref Slots[end];
         row = new EntityId(Tombstone, row.Version);
     }
@@ -1965,7 +1949,7 @@ internal sealed class Archetype
     {
         int n = Count;
         if (order.Length != n || AliveCount != n) throw new InvalidOperationException("A permutation covers every row of a dense table");
-        Vacate();
+        VacateAll();
         for (int c = 0; c < Columns.Length; c++)
         {
             var info = _infos[c];

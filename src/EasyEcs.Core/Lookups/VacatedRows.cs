@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace EasyEcs;
@@ -38,12 +39,7 @@ internal sealed class VacatedRows
     private long _asked;    // the entities checked without a set that reaches _askedTo
     private long _askedTo;
 
-    public VacatedRows(World world)
-    {
-        _world = world;
-        world.VacatedLog = new long[LeastLog];
-        world.Unlogged = world.Vacated;
-    }
+    public VacatedRows(World world) => _world = world;
 
     /// <summary>
     /// The set of the entities that left their rows in the counts (<paramref name="from"/>, <paramref name="to"/>], and more; entity
@@ -64,6 +60,14 @@ internal sealed class VacatedRows
     private ulong[] Build(long from, long to, int checks, out int mask)
     {
         mask = 0;
+        if (Volatile.Read(ref _world.VacatedLog) == null) // before Unlogged, which is written first
+        {
+            // From the first walk that finds rows vacated since the one before it: each entry costs the removal that writes it, which a
+            // world whose lists are walked once, or only filled, would pay for nothing.
+            if (from != 0) StartLog(to);
+            return null;
+        }
+
         if (from < _world.Unlogged) return null;
         // An entity in the set costs about what an entity checked without it does. A list with more left to check than that builds it
         // at once; short ones once they checked as many between them, so nobody pays for a set more than twice what it did without.
@@ -86,6 +90,20 @@ internal sealed class VacatedRows
             mask = _mask;
             Volatile.Write(ref _building, 0);
         }
+    }
+
+    /// <summary>The world logs what is vacated after the count <paramref name="now"/>. Threads of a parallel stage may ask at once: one starts it.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void StartLog(long now)
+    {
+        if (Interlocked.CompareExchange(ref _building, 1, 0) != 0) return;
+        if (_world.VacatedLog == null)
+        {
+            _world.Unlogged = now;
+            Volatile.Write(ref _world.VacatedLog, new long[LeastLog]);
+        }
+
+        Volatile.Write(ref _building, 0);
     }
 
     /// <summary>Make the set reach from <paramref name="from"/> or before to <paramref name="to"/>; false when it cannot. By one thread at a time.</summary>
