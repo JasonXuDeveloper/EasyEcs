@@ -210,6 +210,12 @@ its own worktree.
      on both builds: the first method blamed here was innocent, which only the base's addresses showed;
    - a throw helper the JIT cannot see never returns (a branch or a call before the `throw`) gives its caller a frame: `Add` saved
      three registers and lost 7 %. Its body is one `throw` expression;
+   - a rare path inlined into a hot method can cost it more than its branch: the registers it needs are saved on every call
+     (`EntityList.RemoveAtSwapBack` lost 7 % that way). Give it a method of its own, not inlined, and make its call the last act, so it is a
+     jump (`tail.jmp` in the listing) and nothing is saved for it;
+   - in a loop that waits for cache misses (random removals), each extra store or load of a hot method shows: split a loss by
+     dropping one part per build and running all builds in alternating rounds, and compare the medians per launch, not one mean;
+   - bookkeeping for a later reader starts when a reader first needs it (`VacatedRows.StartLog`), so worlds without one pay a null check;
    - `--filter` takes several patterns after the flag; a background wait dies at its timeout (2 h at most), so each
      side of an A/B is its own resumable step; read `*-report.csv` (a harness guard refuses shell lines naming the
      `github.md` report);
