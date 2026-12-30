@@ -38,19 +38,22 @@ jobs:
             11.0.x
       - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
         run: tools/native/mimalloc.sh
-      - name: Run the benchmarks (tools/perf/bench.sh)
-        # below the job's 6 h, so a run cut short still uploads the reports of the classes it finished
-        timeout-minutes: 340
-        env:
-          CLASSES: ${{ inputs.classes || '--site' }}
-        # word splitting of CLASSES is wanted: one argument per class
-        run: tools/perf/bench.sh $CLASSES
-      - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: benchmarks
-          path: |
-            BenchmarkDotNet.Artifacts/results
-            BenchmarkDotNet.Artifacts/done/*.log
-          if-no-files-found: warn
+      # Temporary: a world of 512 by 512 tiles takes two minutes to fill here and seconds elsewhere. Which part of the kernel's page
+      # handling it waits for (HugePages.cs asks for huge pages).
+      - name: Time a large world under each setting of the kernel's huge pages
+        timeout-minutes: 60
+        run: |
+          thp=/sys/kernel/mm/transparent_hugepage
+          uname -r; free -m; nproc; cat $thp/enabled $thp/defrag; lscpu | grep -E "Model name|L2|L3"
+          dotnet build -c Release benchmarks/EasyEcs.Benchmark -v q -nologo
+          probe() {
+            echo "== $1"; cat $thp/enabled $thp/defrag
+            grep -E "^(compact_stall|compact_fail|compact_success|thp_fault_alloc|thp_fault_fallback|pgfault|pgmajfault|pswpout|allocstall_movable) " /proc/vmstat > before
+            /usr/bin/time -v dotnet run -c Release --no-build --project benchmarks/EasyEcs.Benchmark -- --filter '*TileStencilBenchmark.Blur9_Tile' --job dry --inProcess > log 2> err || true
+            grep -E "Elapsed|System time|User time|Maximum resident|page faults" err; grep -E "^\| Blur|WorkloadResult|Global total" log
+            grep -E "^(compact_stall|compact_fail|compact_success|thp_fault_alloc|thp_fault_fallback|pgfault|pgmajfault|pswpout|allocstall_movable) " /proc/vmstat | paste before - | awk '{print $1, $4-$2}'
+          }
+          probe default
+          echo never | sudo tee $thp/enabled; probe "no huge pages"
+          echo madvise | sudo tee $thp/enabled; echo defer | sudo tee $thp/defrag; probe "no direct compaction"
+          echo always | sudo tee $thp/enabled; probe "always"
