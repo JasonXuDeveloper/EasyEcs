@@ -160,7 +160,8 @@ Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (and EasyEcs.Native's E
                          World.ForEach / ForEachParallel(values..., Delegate), the calls lambda passes intercept;
                          PrefetchedEntities.g.cs: World.Prefetch<T1..Tn>(entities) and the loops it returns;
                          EntityListWalks.g.cs: the same over an EntityList (list.Prefetch<T1..Tn>()) and
-                         its PrefetchedEntityList<T1..Tn>
+                         its PrefetchedEntityList<T1..Tn>; EntityListPasses.g.cs: EntityList.ForEach(values..., Delegate),
+                         the call list passes intercept, and the runners that take their job (hidden from IntelliSense)
 ```
 
 ## Declarations/
@@ -507,7 +508,8 @@ Systems/Fusion.cs                     the fusion rule read once for the generato
 Systems/SystemGenerator.Lambdas.cs    lambda passes: world.ForEach / ForEachParallel(values..., static (ref P p, ...) => ...)
                                       -> an interceptor per call ([InterceptsLocation], one file per source file in the namespace
                                       EasyEcs.Generated) running the job a [ForEach] method with the lambda's parameters and body
-                                      gets (body copied with names qualified and constants inlined; the static delegate per
+                                      gets, list.ForEach(...) over an EntityList too (ForEachModel.Listed: the scalar job, no
+                                      vector loop, prefetch or fusion) (body copied with names qualified and constants inlined; the static delegate per
                                       row where it cannot be: EECS096); its calls and the tile loads are bound after their syntax
                                       provider (SystemGenerator.BoundLater), so an IDE that skips their output never binds them;
                                       world.ParallelFor(ref items, values..., static (ref T item, ...) => ...) -> an IForSpan<T>
@@ -523,7 +525,7 @@ Systems/TileLoads.cs                  what a tile load the generator checks once
                                       a positive step, the variable written nowhere else, no function between loop and call;
                                       else the reason it is not, EECS120's)
 Systems/LambdaPass.cs                 what a lambda pass call is, read once for the generator and the analyzer: Read (the call,
-                                      its values, lambda, filters; a change filter's tick first), Problem (EECS095's reason and
+                                      its values, lambda, filters; a change filter's tick first; Listed: over an EntityList), Problem (EECS095's reason and
                                       the captured values), Unreachable (EECS096's reason, through BodyCopy), IsStable, Discards
                                       (an expression lambda's dropped value); ParallelFor's element (Call.Element) and its
                                       rules (BufferProblem); FromJob (EECS133): ParallelFor(ref items, ref job) of an IForSpan<T>

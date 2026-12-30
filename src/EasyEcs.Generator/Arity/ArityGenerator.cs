@@ -39,6 +39,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
             spc.AddSource("World.Lambdas.g.cs", SourceText.From(Lambdas(), Encoding.UTF8));
             spc.AddSource("PrefetchedEntities.g.cs", SourceText.From(PrefetchedEntities(), Encoding.UTF8));
             spc.AddSource("EntityListWalks.g.cs", SourceText.From(EntityListWalks(), Encoding.UTF8));
+            spc.AddSource("EntityListPasses.g.cs", SourceText.From(EntityListPasses(), Encoding.UTF8));
         });
     }
 
@@ -200,21 +201,23 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     /// <summary>Moves on to the next entity; false after the last.</summary>
                     /// <exception cref="InvalidOperationException">The list was changed since the loop began.</exception>
                     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                    public bool MoveNext() => _walk.Step() || _walk.Turn<Rows>();
+                    public bool MoveNext() => _walk.Step() || _walk.Turn<EntityList.Rows<{{tps}}>>();
+                }
 
-                    private readonly struct Rows : EntityList.IRows
+                """);
+            list.Append($$"""
+                    /// <summary>The rows of {{(n == 1 ? "a component" : $"{n} components")}} a loop over the list uses, prefetched while it checks.</summary>
+                    internal readonly struct Rows<{{tps}}> : IRows
+                    {{Constraints(n, "        ")}}
                     {
                         public static int Size => {{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}};
 
                         public static void Prefetch(World world, long place)
                         {
-                {{Lines(n, i => $"            EntityList.PrefetchRow<T{i}>(world, place);")}}
+                {{Lines(n, i => $"            PrefetchRow<T{i}>(world, place);")}}
                         }
                     }
-                }
 
-                """);
-            list.Append($$"""
                     /// <summary>
                     /// The entities of the list, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
                     /// <c>foreach (var target in targets.Prefetch&lt;Health&gt;()) target.Health.Value -= 1;</c>. The loop is the one over the
@@ -234,6 +237,193 @@ public sealed class ArityGenerator : IIncrementalGenerator
         return sb.Append(list).Append("}\n").ToString();
     }
 
+    // ---------------- EntityList.ForEach ----------------
+
+    /// <summary>
+    /// <c>EntityList.ForEach</c> / <c>ForEachEntity</c>: a job over the entities of a list, in order (what
+    /// <c>targets.ForEach(lambda)</c> compiles to), one entity at a time: a list may hold one twice.
+    /// </summary>
+    private static string EntityListPasses()
+    {
+        var sb = new StringBuilder(Header).Append("""
+            using System;
+            using System.ComponentModel;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+
+            namespace EasyEcs;
+
+            public sealed partial class EntityList
+            {
+
+            """);
+        for (int n = 0; n <= MaxLambdaValues; n++)
+            sb.Append($$"""
+                    /// <summary>
+                    /// Runs <paramref name="body"/>, a static lambda, for every entity of the list that is alive and has the components it takes, one
+                    /// at a time in the list's order: <c>targets.ForEach({{(n == 0 ? "" : "dt, ")}}static (ref Burning b{{(n == 0 ? "" : ", float dt")}}) =&gt; b.Left -= {{(n == 0 ? "1" : "dt")}})</c>.
+                    /// The lambda takes what one of <see cref="World.ForEach(Delegate)"/> takes, with its filters, and the generator compiles
+                    /// the call as it compiles that one's. A loop over the list (<c>foreach</c>) does the same work with a handle per entity; this
+                    /// finds the columns once for a block of entities in one table. An entity added twice runs twice. The body may
+                    /// change entities (one it destroys or that loses a component is then skipped), but not the list. Allocation-free. Owner thread, or a system of a
+                    /// parallel stage. O(entities of the list).
+                    /// </summary>{{LambdaValueDocs(n)}}
+                    /// <param name="body">A static lambda written at the call.</param>
+                    /// <exception cref="InvalidOperationException">The generator did not compile this call (EECS095 says why), or the body changed the list.</exception>
+                    public void ForEach{{LambdaTypes(n)}}({{LambdaValues(n)}}Delegate body) => throw World.NotCompiled();
+
+
+                """);
+        for (int n = 1; n <= MaxArity; n++)
+            sb.Append(EntityListPass(n, "ForEach", "IForEach", false)).Append(EntityListPass(n, "ForEachEntity", "IForEachEntity", true));
+        return sb.Append("}\n").ToString();
+    }
+
+    /// <summary>One flavor of <see cref="EntityListPasses"/>; <paramref name="entity"/>: the job receives the entity before the components.</summary>
+    private static string EntityListPass(int n, string name, string job, bool entity)
+    {
+        string tps = TypeParams(n);
+        string cons = Constraints(n, "        ");
+        const string stable = "typeof(INoStructuralChanges).IsAssignableFrom(typeof(TJob))";
+        string stamps = Lines(n, i => $"            if ((TJob.WriteMask & ~TJob.SelfStamped & {1 << (i - 1)}) != 0 && default(T{i}) is ITracked) Entity.StampAt<T{i}>(world, table, row);");
+        string execute = $"job.Execute({(entity ? "new Entity(world, id), " : "")}{List(n, i => $"ref r{i}")});";
+        return $$"""
+                /// <summary>
+                /// Run <paramref name="job"/>{{(entity ? " with the entity" : "")}} on every entity of the list that has all of <c>{{tps}}</c>, in the list's order:
+                /// what the generator compiles <c>list.ForEach(lambda)</c> to. The list cannot change while it runs. O(entities of the list), allocation-free.
+                /// </summary>
+                [EditorBrowsable(EditorBrowsableState.Never)]
+                public void {{name}}<{{tps}}, TJob>(ref TJob job)
+            {{cons}}
+                    where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                    => {{name}}Pass<{{tps}}, TJob, Unfiltered>(ref job, in Unfiltered.Filter);
+
+                /// <summary><see cref="{{name}}{{{tps}}, TJob}(ref TJob)"/> on those that also pass <paramref name="filter"/>, tested as <c>entity.Run</c> tests one.</summary>
+                [EditorBrowsable(EditorBrowsableState.Never)]
+                public void {{name}}<{{tps}}, TJob>(ref TJob job, in QueryFilter filter)
+            {{cons}}
+                    where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                    => {{name}}Pass<{{tps}}, TJob, Filtered>(ref job, in filter);
+
+                [MethodImpl(MethodImplOptions.NoInlining)] // the pass's loops, apart from the gate's try/finally, are inlined into no caller
+                private void {{name}}Pass<{{tps}}, TJob, TFilter>(ref TJob job, in QueryFilter filter)
+            {{cons}}
+                    where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                    where TFilter : struct
+                {
+                    if (_count == 0) return;
+                    var world = _world;
+                    bool began = BeginPass(); // the list's own changes throw until it ends
+                    // As World.{{name}}: a job that promises no structural change runs in a frozen world (a JIT-time test), another as a pass, whose
+                    // rows stay where they are while it moves or destroys their entities.
+                    bool alone = {{stable}} ? world.Gate.FreezeAlone() : world.BeginPassAlone();
+                    try
+                    {
+                        job = {{name}}Blocks<{{tps}}, TJob, TFilter>(job, in filter);
+                    }
+                    finally
+                    {
+                        if (began) EndPass();
+                        if (!{{stable}}) world.EndPassAlone(alone);
+                        else if (alone) world.Gate.ThawAlone();
+                    }
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private TJob {{name}}Blocks<{{tps}}, TJob, TFilter>(TJob job, scoped in QueryFilter filter)
+            {{cons}}
+                    where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                    where TFilter : struct
+                {
+                    // The job goes by value and comes back, as in World.{{name}}: its fields are locals of the row loops.
+                    for (int from = 0, to; from < _count; from = to)
+                    {
+                        to = Settle<Rows<{{tps}}>>(from, out int table);
+                        job = {{stable}} && typeof(TFilter) == typeof(Unfiltered) && table > 0{{string.Concat(Enumerable.Range(1, n).Select(i => $" && HasRows<T{i}>(table)"))}}
+                            ? {{name}}Rows<{{tps}}, TJob>(job, table, from, to)
+                            : {{name}}Places<{{tps}}, TJob, TFilter>(job, from, to, in filter);
+                    }
+
+                    return job;
+                }
+
+                /// <summary>The entities [<paramref name="from"/>, <paramref name="to"/>), all in one table whose every row has the components: their columns are found once.</summary>
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private TJob {{name}}Rows<{{tps}}, TJob>(TJob job, int table, int from, int to)
+            {{cons}}
+                    where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                {
+                    var world = _world;
+            {{Lines(n, i => $"        ref T{i} c{i} = ref Column<T{i}>(table);")}}
+                    ref long place = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_places), from);
+                    ref long end = ref Unsafe.Add(ref place, to - from);
+            {{(entity ? "        ref EntityId id = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_ids), from);\n" : "")}}        for (; Unsafe.IsAddressLessThan(ref place, ref end); place = ref Unsafe.Add(ref place, 1){{(entity ? ", id = ref Unsafe.Add(ref id, 1)" : "")}})
+                    {
+                        int row = (int)place;
+            {{Lines(n, i => $"            ref T{i} r{i} = ref Unsafe.Add(ref c{i}, (nint)(uint)row);")}}
+            {{stamps}}
+                        {{execute}}
+                    }
+
+                    return job;
+                }
+
+                /// <summary>The entities [<paramref name="from"/>, <paramref name="to"/>), whose places were right when the call began: each in its own table, or looked up once the job moved rows.</summary>
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private TJob {{name}}Places<{{tps}}, TJob, TFilter>(TJob job, int from, int to, scoped in QueryFilter filter)
+            {{cons}}
+                    where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                    where TFilter : struct
+                {
+                    var world = _world;
+                    long seen = world.Vacated;
+                    ref long places = ref MemoryMarshal.GetArrayDataReference(_places);
+                    ref var ids = ref MemoryMarshal.GetArrayDataReference(_ids);
+                    for (nint i = from; i < to; i++)
+                    {
+                        long place = Unsafe.Add(ref places, i);
+                        var id = {{(entity ? "Unsafe.Add(ref ids, i)" : $"{stable} ? default : Unsafe.Add(ref ids, i)")}};
+                        if (!{{stable}} && world.Vacated != seen) place = Find(world, id);
+                        if (place == 0) continue; // not alive
+                        int table = (int)(place >> 32), row = (int)place;
+                        if (typeof(TFilter) == typeof(Filtered) && !Passes<{{tps}}>(table, row, in filter)) continue;
+            {{Lines(n, i => $"            ref T{i} r{i} = ref Entity.At<T{i}>(world, in table, row, false);\n            if (Unsafe.IsNullRef(ref r{i})) continue;")}}
+            {{stamps}}
+                        if ({{stable}})
+                        {
+                            {{execute}}
+                            continue;
+                        }
+
+                        var archetype = world.Tables[table];
+                        int version = (int)world.StorageVersion;
+                        {{execute}}
+                        // As World.{{name}}: what the job wrote goes with an entity it moved.
+                        if (version != (int)world.StorageVersion && archetype.Slots[row].Index < 0)
+                            world.CarryOver(archetype, row, id.Index, TJob.WriteMask, [{{List(n, i => $"ComponentType<T{i}>.Bit")}}]);
+                    }
+
+                    return job;
+                }
+
+
+            """
+            // One per arity: the entity flavor takes the same test.
+            + (entity ? "" : $$"""
+                /// <summary>Whether the entity in <paramref name="row"/> passes a filter of a pass over <c>{{tps}}</c>.</summary>
+                private bool Passes<{{tps}}>(int table, int row, in QueryFilter filter)
+            {{cons}}
+                {
+                    var archetype = _world.Tables[table];
+                    return filter.HasOverflow
+                        ? World.RowPasses(_world.Match<{{tps}}>(in filter, {{List(n, i => "out _")}}), archetype, row, filter.Tick)
+                        : filter.Passes(archetype, row, filter.Tick);
+                }
+
+
+            """);
+    }
+
     // ---------------- World.ForEach(lambda) ----------------
 
     /// <summary>
@@ -248,11 +438,6 @@ public sealed class ArityGenerator : IIncrementalGenerator
             for (int n = 0; n <= MaxLambdaValues; n++)
             {
                 string name = parallel ? "ForEachParallel" : "ForEach";
-                string tps = n == 0 ? "" : $"<{List(n, i => $"TValue{i}")}>";
-                string values = string.Concat(Enumerable.Range(1, n).Select(i => $"TValue{i} value{i}, "));
-                string valueDocs = n == 0 ? ""
-                    : $"\n    /// {List(n, i => $"<typeparam name=\"TValue{i}\">The type of <paramref name=\"value{i}\"/>.</typeparam>", "\n    /// ")}\n    /// "
-                      + List(n, i => $"<param name=\"value{i}\">The {Ordinal(i)} value before the lambda, held by its job for the pass: a parameter of the lambda that is no component, singleton or parameter of EasyEcs, in order{(i == 1 ? "; with a change filter, the tick it looks back from (a <c>ulong</c>, which the lambda does not take)" : "")}.</param>", "\n    /// ");
                 sb.Append($$"""
                         /// <summary>
                         /// Runs <paramref name="body"/>, a static lambda, for every entity that has the components it takes{{(parallel ? ", its rows split into chunks run on several threads" : "")}}:
@@ -265,10 +450,10 @@ public sealed class ArityGenerator : IIncrementalGenerator
                         /// The EasyEcs generator compiles each call into the
                         /// job a [ForEach] method gets (a vector loop where the body qualifies), so the call allocates nothing.
                         /// Owner thread only.
-                        /// </summary>{{valueDocs}}
+                        /// </summary>{{LambdaValueDocs(n)}}
                         /// <param name="body">A static lambda written at the call.</param>
                         /// <exception cref="InvalidOperationException">The generator did not compile this call (EECS095 says why).</exception>
-                        public void {{name}}{{tps}}({{values}}Delegate body) => throw NotCompiled();
+                        public void {{name}}{{LambdaTypes(n)}}({{LambdaValues(n)}}Delegate body) => throw NotCompiled();
 
 
                     """);
@@ -303,15 +488,25 @@ public sealed class ArityGenerator : IIncrementalGenerator
         }
 
         sb.Append("""
-                private static InvalidOperationException NotCompiled() => new(
-                    "World.ForEach / ForEachParallel / ParallelFor(lambda) runs the job the EasyEcs generator writes at each call: this call has none (EECS095 says why).");
+                internal static InvalidOperationException NotCompiled() => new(
+                    "World.ForEach / ForEachParallel / ParallelFor(lambda) and EntityList.ForEach(lambda) run the job the EasyEcs generator writes at each call: this call has none (EECS095 says why).");
             }
 
             """);
         return sb.ToString();
-
-        static string Ordinal(int i) => i switch { 1 => "first", 2 => "second", 3 => "third", _ => "fourth" };
     }
+
+    // The values before the lambda of a pass: their type parameters, parameters and documentation.
+
+    private static string LambdaTypes(int n) => n == 0 ? "" : $"<{List(n, i => $"TValue{i}")}>";
+
+    private static string LambdaValues(int n) => string.Concat(Enumerable.Range(1, n).Select(i => $"TValue{i} value{i}, "));
+
+    private static string LambdaValueDocs(int n) => n == 0 ? ""
+        : $"\n    /// {List(n, i => $"<typeparam name=\"TValue{i}\">The type of <paramref name=\"value{i}\"/>.</typeparam>", "\n    /// ")}\n    /// "
+          + List(n, i => $"<param name=\"value{i}\">The {Ordinal(i)} value before the lambda, held by its job for the pass: a parameter of the lambda that is no component, singleton or parameter of EasyEcs, in order{(i == 1 ? "; with a change filter, the tick it looks back from (a <c>ulong</c>, which the lambda does not take)" : "")}.</param>", "\n    /// ");
+
+    private static string Ordinal(int i) => i switch { 1 => "first", 2 => "second", 3 => "third", _ => "fourth" };
 
     // ---------------- WithAny / ChangedAny / RemovedAny ----------------
 
