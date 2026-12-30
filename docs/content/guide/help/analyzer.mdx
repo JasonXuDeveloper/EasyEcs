@@ -2600,8 +2600,8 @@ public ref struct Wander
 }
 ```
 
-The world needs the singleton (`world.SetEntityRandom(seed, 0)`), and the system that advances the simulation's clock
-advances its `Tick`, so each step draws new numbers. Two draws for the same entity need two streams
+The world needs the singleton (`world.SetEntityRandom(Seed: seed)`). Every `World.Update()` advances its tick, so each update
+draws new numbers. Two draws for the same entity need two streams
 ([EECS088](#eecs088)).
 
 ## EECS072 [#eecs072]

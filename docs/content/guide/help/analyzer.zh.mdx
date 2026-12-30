@@ -2437,7 +2437,7 @@ public ref struct Wander
 }
 ```
 
-World 里需要这个单例（`world.SetEntityRandom(seed, 0)`），推进模拟时钟的系统同时推进它的 `Tick`，每一步才会抽到新的数。对同一个实体抽两次需要两个流（[EECS088](#eecs088)）。
+World 里需要这个单例（`world.SetEntityRandom(Seed: seed)`）。每次 `World.Update()` 会推进它的 tick，所以每次更新抽到新的数。对同一个实体抽两次需要两个流（[EECS088](#eecs088)）。
 
 ## EECS072 [#eecs072]
 
