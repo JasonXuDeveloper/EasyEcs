@@ -2335,7 +2335,8 @@ numbers are written once about the final code).
       - [x] **A list of handles that keeps its rows** (owner, L77 and L79): `EntityList`, D195 (its numbers, where it loses, what was
             tried).
       - [x] **A pass over an `EntityList`, and a cheaper check after rows moved** (owner, L80): `targets.ForEach(lambda)`, ahead of
-            DefaultEcs at every size while no row moved, and moved entities found through the world's ring of them; D195. Left: the CI
+            DefaultEcs at every size while no row moved, and moved entities found through the world's ring of them; D195. Merged 2026-12-30 (d2f44cff): a tick that
+            replaces 1 % of a list's entities is level when the list is not walked and 6-17 % faster past 10,000 when it is. Left: the CI
             numbers of `EntityListBenchmark` and `RandomAccessComparison`, with the site's rerun.
       - [x] **Many rows chasing few entities** (found in the CI run 52473752493, `LookupBenchmark.Chase*` at 100,000 slower than in
             October): the pass prefetched targets that never left the cache. A run's ids are sampled now (D147): 430 to 250 us, in
@@ -2354,8 +2355,8 @@ numbers are written once about the final code).
             in the samples and the demo listed again with the merged generator (EECS055 as a warning): 14, each for a reason
             of its work (a key probe, a list per row, a write into the host's buffer, a flag beside an 8-byte tick). Two came from
             the generator and are fixed (branch `record-equality`): a record struct's `==` is compared field by field (0.05-0.85 of the
-            row loop's time, `RecordEqualityBenchmark`), and a refused condition names its key probe, not "from bool to bool". Left:
-            the entries named above, and the same check repeated on the final code (docs item 3).
+            row loop's time, `RecordEqualityBenchmark`), and a refused condition names its key probe, not "from bool to bool". The
+            entries named above were added since (checked 2026-12-30). Left: the same check repeated on the final code (docs item 3).
       - [x] `RemovalComparison` 0.98 at 10 and 1.22 at 1,000 (Friflo), closed 2026-12-26: a tick split into its three parts
             (a timing probe on the VM, two runs, level with each other). Per entity at 1,000, EasyEcs against Friflo: giving
             the component back 10.6 ns / 17.4, removing 22 / 36 (Friflo's holds its callback and the visit), the
