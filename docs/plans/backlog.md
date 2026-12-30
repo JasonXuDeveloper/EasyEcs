@@ -2339,9 +2339,10 @@ numbers are written once about the final code).
             `designs/list-pass.md`, branch `list-pass`. Prototypes measured; the implementation is running. After it the CI numbers
             of `EntityListBenchmark` and `RandomAccessComparison` run again.
       - [x] **Many rows chasing few entities** (found in the CI run 52473752493, `LookupBenchmark.Chase*` at 100,000 slower than in
-            October): the pass prefetched targets that never left the cache. A run's ids are sampled now (D147): 438 to 302 us, in
-            parallel 216 to 94. Scattered targets level; a fused walk at 262,144 entities 2 % slower.
-      - [ ] **The same for a vector loop's chases** (gate: the last-level cache): a machine with 32 MB of it and a world past that.
+            October): the pass prefetched targets that never left the cache. A run's ids are sampled now (D147): 430 to 250 us, in
+            parallel 127 to 66. Scattered targets and a fused walk at 262,144 entities level.
+      - [x] **The same for a vector loop's chases** (gate: the last-level cache): one `ChaseGate` for both forms (D147). A hot world past
+            the last level was not measured: the VM has 260 MB of it.
       - [x] **`EntityId ==` on ids in registers** wrote two halves to the stack and read them back as one word (a store that is not
             forwarded). The operators take their operands by `in` and compare one word: "every neighbor but myself" 6.6 to 0.56 ns
             an id, 6.6 to 0.50 ns a handle. Two lists compared element by element are level: over ten launches each, before and
