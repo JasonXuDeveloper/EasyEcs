@@ -213,10 +213,13 @@ public class PrefetchTests
         {
             // A world per form: Retarget clears the targets it finds dead.
             using var world = KernelLookupTests.Build(trackers, tables, run, odd, threads: 4);
-            Course[] off = null, on = null;
+            Course[] off = null, on = null, near = null;
             WithCache(0, () => off = Run(world, pass));
             WithCache(1, () => on = Run(world, pass));
+            // The world just past the caches, so no sample of a run is: the plain loops behind the gates.
+            WithCache(Math.Max(1, world.EntityCount * 24L - 1), () => near = Run(world, pass));
             KernelLookupTests.AssertSame(off, on, name + " prefetching");
+            KernelLookupTests.AssertSame(off, near, name + " with its targets in the cache");
             if (rows != null) KernelLookupTests.AssertSame(Run(world, rows), on, name);
         }
     }
@@ -437,6 +440,67 @@ public class PrefetchTests
     }
 
     /// <summary>
+    /// A run's sample: the memory between the least and the greatest id seen, against the L2; ids of nothing say nothing, and
+    /// a sample of none is near.
+    /// </summary>
+    [Test]
+    public void ASampleOfChasesMeasuresHowFarApartTheirTargetsLie()
+    {
+        const long row = 16 + 8; // a record and a Beacon
+        WithCache(1L << 40, () =>
+        {
+            var none = new ChaseSpread();
+            Assert.That(none.PastL2<Beacon>(), Is.False, "nothing seen");
+            none.Add(default);
+            Assert.That(none.PastL2<Beacon>(), Is.False, "ids of nothing");
+
+            foreach (int first in new[] { 1, 5_000 })
+            {
+                var near = new ChaseSpread();
+                near.Add(new EntityId(first + 100, 1));
+                near.Add(default);
+                near.Add(new EntityId(first, 3));
+                near.Add(new EntityId(first + 7, 1));
+                Assert.That(near.PastL2<Beacon>(), Is.False, "100 records fill the L2 and no more");
+                near.Add(new EntityId(first + 101, 1));
+                Assert.That(near.PastL2<Beacon>(), Is.True, "one further");
+            }
+        }, l2: 100 * row);
+    }
+
+    /// <summary>A gate samples a run of 256 rows or more, and goes by that sample for the next 4,096 rows and for shorter runs.</summary>
+    [Test]
+    public void AGateKeepsItsSampleForTheRowsAfterIt()
+    {
+        var gate = new ChaseGate();
+        Assert.That(gate.IsOpen, "before any sample");
+        Assert.That(gate.IsStale(ChaseSpread.FewestRows - 1), Is.False, "a short run");
+        Assert.That(gate.IsStale(ChaseSpread.FewestRows), "the first long one");
+        gate.Keep(false);
+        for (int rows = 0; rows < ChaseSpread.KeptRows; rows += 256) Assert.That(gate.IsStale(256), Is.False, $"{rows} rows later");
+        Assert.That(gate.IsOpen, Is.False);
+        Assert.That(gate.IsStale(256), "past the rows kept");
+        gate.Keep(true);
+        Assert.That(gate.IsOpen);
+    }
+
+    /// <summary>A vector loop's gate: the Index lanes of a run's ids (the second of every two), against the last-level cache.</summary>
+    [Test]
+    public void AVectorLoopsGateSamplesItsIdLanes()
+    {
+        var ids = new int[2 * 1_000];
+        for (int i = 0; i < 1_000; i++) (ids[2 * i], ids[2 * i + 1]) = (int.MaxValue, i % 2 == 0 ? 0 : 50 + i % 100); // versions, and ids of nothing
+        WithCache(100 * (16 + 8), () =>
+        {
+            var gate = new ChaseGate();
+            Assert.That(gate.Samples<Beacon, int>(ref ids[0], 2, 1, 1_000), Is.False);
+            for (int i = 0; i < 1_000; i++) ids[2 * i + 1] = 1 + i;
+            Assert.That(gate.Samples<Beacon, int>(ref ids[0], 2, 1, 1_000), Is.False, "the sample kept");
+            Assert.That(new ChaseGate().Samples<Beacon, int>(ref ids[0], 2, 1, 1_000), "a new one");
+        });
+    }
+
+    /// <summary>
     /// What the generator writes: the row form's twin job prefetching its chases (the row stage only for a read, not for
     /// Has), picked by the pass past the cache; the vector loop's prefetches per vector behind the gate its job reads once
     /// per pass; none for an id the method may write; a method sharing a walk runs its twin in the walk's twin.
@@ -472,12 +536,13 @@ public class PrefetchTests
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("if (__Lookup_Spot.PrefetchesPastL2(world))")
             .And.Contain("new __ForEach.RowJob0Chases { World = world }").And.Contain("new __ForEach.RowJob0 { World = world }"));
         Assert.That(Job("RowJob0Chases"), Does.Contain($".Prefetch({add}(ref r2, i + 16).Target);").And.Contain($".PrefetchRow({add}(ref r2, i + 8).Target);")
-            .And.Contain("if (rows > 16)"));
+            .And.Contain("nint last = rows > 16 && (gate.IsStale(rows) ? gate.Keep(IsFar(ref r2, rows)) : gate.IsOpen) ? rows - 16 : 0;"));
         Assert.That(Job("RowJob0"), Does.Not.Contain("Prefetch"));
         Assert.That(Job("SeenJob1Chases"), Does.Contain($".Prefetch({add}(ref r1, i + 16).Target);").And.Not.Contain(".PrefetchRow("));
         // The vector loop: per vector, behind the gate the job's initializer reads once per pass.
         Assert.That(text + GeneratorTests.Unaliased(text), Does.Contain("f3 = global::EasyEcs.Lookup<global::Game.Spot>.PrefetchesPastLastLevel(world)"));
-        Assert.That(Job("VectorJob2"), Does.Contain("if (f3) __p3.PrefetchAhead(ref e2, 2, 1, i, rows, 16, "));
+        Assert.That(Job("VectorJob2"), Does.Contain("if (__f3) __p3.PrefetchAhead(ref e2, 2, 1, i, rows, 16, ")
+            .And.Contain("bool __f3 = f3 && g3.Samples<").And.Contain("(ref e2, 2, 1, rows);"));
         Assert.That(text, Does.Not.Contain("WrittenJob3Chases"));
         Assert.That(Job("WrittenJob3"), Does.Not.Contain("Prefetch").And.Not.Contain("public bool f"));
         // A method sharing a walk with others (fusion) runs its twin in the walk's twin.
