@@ -262,7 +262,7 @@ ran a copy). Its code fix runs the job with `ForEach`; for all cores, use a `Red
 
 [EECS071](/en/docs/guide/help/analyzer#eecs071) is new: `Random.Shared` or `new Random(...)` in a `[ForEach]` method,
 whose numbers no run repeats. Its code fix draws from an [`EntityRandom`](/en/docs/reference/entityrandom)
-singleton, which the world needs (`world.SetEntityRandom(seed, 0)`, its `Tick` advanced each step):
+singleton, which the world needs (`world.SetEntityRandom(Seed: seed)`; every `Update()` advances its tick):
 
 ```csharp tab="4.7" doccheck=expect-EECS071
 [EcsSystem]

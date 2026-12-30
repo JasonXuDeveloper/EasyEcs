@@ -246,7 +246,7 @@ public ref struct TakeHits
 要用满所有核，像上面那样用 `Reduce<T>` 参数。
 
 [EECS071](/zh/docs/guide/help/analyzer#eecs071) 是新规则：`[ForEach]` 方法里的 `Random.Shared` 或 `new Random(...)`，它们的数没有一次运行能重现。
-代码修复改为从单例 [`EntityRandom`](/zh/docs/reference/entityrandom) 抽取，World 需要这个单例（`world.SetEntityRandom(seed, 0)`，每一步推进它的 `Tick`）：
+代码修复改为从单例 [`EntityRandom`](/zh/docs/reference/entityrandom) 抽取，World 需要这个单例（`world.SetEntityRandom(Seed: seed)`；每次 `Update()` 会推进它的 tick）：
 
 ```csharp tab="4.7" doccheck=expect-EECS071
 [EcsSystem]
