@@ -152,9 +152,9 @@ Locality/Timers.cs          the timer wheel
 ## Lookups/
 
 ```
-Lookups/EntityListBenchmark.cs     EntityList: a list walked again against the loop over handles, world.Prefetch and DefaultEcs
+Lookups/EntityListBenchmark.cs     EntityList: a list walked again in a foreach and as a pass (list.ForEach) against the loop over handles, world.Prefetch and DefaultEcs
                                    (its package is referenced for it), after no change, a change in
-                                   a table not listed, presence bits, and 0.1 to 10 % of the rows moved; + ...Walks
+                                   a table not listed, presence bits, and one, 1 % and 10 % of the rows moved; + ...Walks
                                    (2 to 4 a tick), ...FirstWalk, ...Churn (units die and join), ...Dead (every tenth
                                    handle dead), ...Tables, ...OfThree
                                    components, ...Short (many short lists)

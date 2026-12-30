@@ -72,7 +72,7 @@ public class RandomAccessComparison
 
     private static int Resistance(int unit) => unit % 8;
 
-    [GlobalSetup(Targets = [nameof(EasyEcs_Accessor), nameof(EasyEcs_Prefetch), nameof(EasyEcs_ListWalkedAgain)])]
+    [GlobalSetup(Targets = [nameof(EasyEcs_Accessor), nameof(EasyEcs_Prefetch), nameof(EasyEcs_ListWalkedAgain), nameof(EasyEcs_ListPassedAgain)])]
     public void SetupEasyEcs()
     {
         _world = new EasyEcs.World(new WorldOptions { InitialEntityCapacity = Units });
@@ -90,6 +90,8 @@ public class RandomAccessComparison
         Check(EasyEcs_Accessor, i => units[i].Read<Wounds>().Taken);
         foreach (var unit in units) unit.Wounds.Taken = 0;
         Check(EasyEcs_ListWalkedAgain, i => units[i].Read<Wounds>().Taken); // and every list was walked
+        foreach (var unit in units) unit.Wounds.Taken = 0;
+        Check(EasyEcs_ListPassedAgain, i => units[i].Read<Wounds>().Taken);
     }
 
     [GlobalSetup(Target = nameof(Friflo_GetComponent))]
@@ -181,6 +183,11 @@ public class RandomAccessComparison
             wounds.Taken += Power - wounds.Resistance;
         }
     }
+
+    /// <summary>The loop over the walked list as a lambda pass, which finds the table's column once for many targets.</summary>
+    [Benchmark]
+    public void EasyEcs_ListPassedAgain() =>
+        _volleys[NextVolley() / Hits].ForEach(static (ref Wounds wounds) => wounds.Taken += Power - wounds.Resistance);
 
     [Benchmark]
     public void Friflo_GetComponent()
