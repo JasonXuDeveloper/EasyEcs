@@ -4207,6 +4207,10 @@ key, parallel passes, walks two methods share, lambda passes, and the id lists o
 | Row-by-row chases (parallel, fused, buffer, lambda too), `DestroyEntities`, `SaveEntities`, a loop over `world.Prefetch` ([D188](#d188-prefetch-loop)) | one core's L2 |
 | Index probes, chases inside a vector loop | the last-level cache |
 
+A chase at an id (`lookup[id]`, `Has`) asks one more question, per run of 256 rows or more: do the targets
+themselves span more than its gate's cache? It compares the lowest and the highest of 16 ids spread over the run, and keeps the answer
+for the next 4,096 rows. When they do not (a horde chasing a few players, created together), the rows run the plain loop.
+
 On x86 it is `PREFETCHT0`; on ARM64 it is SVE's prefetch where the machine has SVE, and nothing otherwise. An unknown L2
 uses the last-level gate, an unknown cache means off. There is nothing to write.
 
@@ -4225,6 +4229,14 @@ with the prefetch off at 262,144, twice every other launch. That machine has suc
 library, and counting it would have favored the prefetch; the four rounds here had none.
 
 **Considered.**
+- **The world's size alone as the gate of a chase:** 100,000 rows chasing 1,000 entities prefetched what was in the cache all
+  along (430 µs against 250 µs with the sample, in parallel 127 against 66 µs; four alternating rounds).
+- **A sample per run without keeping the answer:** a fused walk runs in blocks of 256 rows and paid for one per block, 3-5 %
+  at 262,144 entities; with the answer kept, 1 % (1.65 against 1.67 ms, four rounds that overlap).
+- **A vector loop's prefetches left to the world's size:** forced on for targets in the cache they double the loop (2.47
+  against 5.16 µs at 1,000 entities), so it samples too. A world past this VM's 260 MiB last level with near targets was not measured.
+- **The gate as a branch around a `for` loop:** the JIT split the loop's blocks, two more jumps a row, 4 % of a scattered chase
+  at 262,144 entities in each of four rounds. The rows to prefetch for are counted first and both loops test at their end.
 - **One gate for every form:** probes and vector loops are slower forced on between the L2 and the last level.
 - **A fixed record count** (machine-dependent) and **the GC's configured cache budget** (not a contract).
 - **A third stage for a key many entities share** (2.4 times slower); distances from 2 to 64 rows (8 and 16 best).

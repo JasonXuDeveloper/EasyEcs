@@ -162,6 +162,9 @@ Lookups/LookupLanes.cs  the reads of other entities in generated vector loops (D
                         prefetches of the rows ahead), Prefetches (the gate a generated pass or vector loop reads once per pass:
                         the records and rows past its form's cache, CacheSizes), PrefetchesIds (the gate of the core's
                         loops over lists of ids: DestroyEntities, SaveEntities)
+Lookups/ChaseSpread.cs  how far apart the entities a run of rows chases lie, from 16 of its ids: a chase prefetches only when
+                        they span more than its form's cache (many rows chasing few entities do not)
+Lookups/ChaseGate.cs    a generated job's field: when a run samples (ChaseSpread), and the answer kept for the next 4,096 rows
 Lookups/EntityWalk.cs   the walk over a list of handles behind world.Prefetch<T1..Tn> (D188; the wrappers are ArityGenerator's
                         PrefetchedEntities.g.cs): the gate, one comparison a handle without
                         prefetching, else the record 16 ahead and the entity 8 ahead whose rows the wrapper prefetches
