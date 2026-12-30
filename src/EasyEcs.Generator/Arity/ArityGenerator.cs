@@ -311,7 +311,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                     where TFilter : struct
                 {
-                    if (_count == 0) return;
+                    if (Count == 0) return;
                     var world = _world;
                     bool began = BeginPass(); // the list's own changes throw until it ends
                     // As World.{{name}}: a job that promises no structural change runs in a frozen world (a JIT-time test), another as a pass, whose
@@ -336,7 +336,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     where TFilter : struct
                 {
                     // The job goes by value and comes back, as in World.{{name}}: its fields are locals of the row loops.
-                    for (int from = 0, to; from < _count; from = to)
+                    for (int from = 0, to; from < Count; from = to)
                     {
                         to = Settle<Rows<{{tps}}>>(from, out int table);
                         job = {{stable}} && typeof(TFilter) == typeof(Unfiltered) && table > 0{{string.Concat(Enumerable.Range(1, n).Select(i => $" && HasRows<T{i}>(table)"))}}
