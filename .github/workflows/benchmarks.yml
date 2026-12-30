@@ -38,22 +38,22 @@ jobs:
             11.0.x
       - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
         run: tools/native/mimalloc.sh
-      # Temporary: a world of 512 by 512 tiles takes two minutes to fill here and seconds elsewhere. Which part of the kernel's page
-      # handling it waits for (HugePages.cs asks for huge pages).
-      - name: Time a large world under each setting of the kernel's huge pages
+      # Temporary: a world of 512 by 512 tiles takes two minutes a process to set up here and seconds elsewhere (not page faults:
+      # the kernel's huge page settings change nothing). Which methods the time goes to.
+      - name: Profile a large world's benchmark process
         timeout-minutes: 60
         run: |
-          thp=/sys/kernel/mm/transparent_hugepage
-          uname -r; free -m; nproc; cat $thp/enabled $thp/defrag; lscpu | grep -E "Model name|L2|L3"
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > apt.log 2>&1 || sudo apt-get install -y -q linux-perf > apt.log 2>&1 || tail -5 apt.log
+          which perf; lscpu | grep "Model name"
           dotnet build -c Release benchmarks/EasyEcs.Benchmark -v q -nologo
-          probe() {
-            echo "== $1"; cat $thp/enabled $thp/defrag
-            grep -E "^(compact_stall|compact_fail|compact_success|thp_fault_alloc|thp_fault_fallback|pgfault|pgmajfault|pswpout|allocstall_movable) " /proc/vmstat > before
-            /usr/bin/time -v dotnet run -c Release --no-build --project benchmarks/EasyEcs.Benchmark -- --filter '*TileStencilBenchmark.Blur9_Tile' --job dry --inProcess > log 2> err || true
-            grep -E "Elapsed|System time|User time|Maximum resident|page faults" err; grep -E "^\| Blur|WorkloadResult|Global total" log
-            grep -E "^(compact_stall|compact_fail|compact_success|thp_fault_alloc|thp_fault_fallback|pgfault|pgmajfault|pswpout|allocstall_movable) " /proc/vmstat | paste before - | awk '{print $1, $4-$2}'
-          }
-          probe default
-          echo never | sudo tee $thp/enabled; probe "no huge pages"
-          echo madvise | sudo tee $thp/enabled; echo defer | sudo tee $thp/defrag; probe "no direct compaction"
-          echo always | sudo tee $thp/enabled; probe "always"
+          export DOTNET_PerfMapEnabled=1
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          dotnet run -c Release --no-build --project benchmarks/EasyEcs.Benchmark -- --filter '*TileStencilBenchmark.Blur9_Tile' 2>&1 | while IFS= read -r l; do echo "$(date +%s) $l"; done > log &
+          sleep 100 # built, and past the two small worlds
+          for i in 1 2 3 4 5 6; do
+            echo "== sample $i at $(date +%s)"
+            sudo perf record -q -F 199 -a -o "perf$i.data" -- sleep 25 > /dev/null 2>&1 || true
+            sudo perf report --force -i "perf$i.data" --stdio --sort comm,dso,symbol 2>/dev/null | grep -vE "^#|^$|swapper" | head -14 | cut -c1-230
+          done
+          wait
+          grep -E "// Benchmark:|// Launch|BeforeAnythingElse|OverheadJitting  1|WorkloadPilot +1:|WorkloadWarmup +1:|WorkloadResult +1:|AfterAll|Global total" log | cut -c1-150
