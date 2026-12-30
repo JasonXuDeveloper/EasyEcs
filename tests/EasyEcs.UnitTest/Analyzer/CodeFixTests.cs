@@ -485,6 +485,9 @@ public class CodeFixTests
     [TestCase("EECS095", "Pass n before a static lambda",
         "public static class U { public static void F(World w, int n) => w.ForEach([Without<Q>] (ref P p) => p.V += n); }",
         "w.ForEach(n, [Without<Q>] static (ref P p, int n) => p.V += n);")]
+    [TestCase("EECS095", "Pass n before a static lambda",
+        "public static class U { public static void F(EntityList l, int n) => l.ForEach((ref P p) => p.V += n); }",
+        "l.ForEach(n, static (ref P p, int n) => p.V += n);")]                                                                // over a list
     [TestCase("EECS096", "Make it internal, so the body is copied",
         "public static class U { private static int Step = 2; public static void F(World w) => w.ForEach(static (ref P p) => p.V += Step); }",
         "internal static int Step = 2;")]

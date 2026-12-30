@@ -3265,7 +3265,7 @@ public class GeneratorTests
     public void AnEditInALambdasFileLeavesTheOtherFilesCached()
     {
         var first = CSharpSyntaxTree.ParseText("using EasyEcs;\npublic static class A { static void F(World w) => w.ForEach(static (ref P p) => p.V++); }", Parse, path: "A.cs");
-        var second = CSharpSyntaxTree.ParseText("using EasyEcs;\npublic static class B { static void F(World w) => w.ForEach(static (ref Q q) => q.V++); }", Parse, path: "B.cs");
+        var second = CSharpSyntaxTree.ParseText("using EasyEcs;\npublic static class B { static void F(World w, EntityList l) { w.ForEach(static (ref Q q) => q.V++); l.ForEach(static (ref Q q) => q.V++); } }", Parse, path: "B.cs");
         var compilation = Compile(Components).AddSyntaxTrees(first, second);
         var driver = Driver().RunGenerators(compilation);
         driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(first,

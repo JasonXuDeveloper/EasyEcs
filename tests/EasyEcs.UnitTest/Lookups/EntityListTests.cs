@@ -130,6 +130,10 @@ public class EntityListTests(bool native, long cache)
             Assert.That(i, Is.EqualTo(expected.Count));
         }
 
+        var passed = new List<Entity>();
+        list.ForEach(passed, static (Entity e, in ListedWound _, List<Entity> passed) => passed.Add(e));
+        Assert.That(passed, Is.EqualTo(expected.Where(e => e.Has<ListedWound>())));
+
         int one = 0, three = 0;
         foreach (var at in list.Prefetch<ListedWound>()) AssertSame(at, expected[one++]);
         foreach (var at in list.Prefetch<ListedWound, ListedName, ListedArmor>()) AssertSame(at, expected[three++]);
@@ -401,6 +405,106 @@ public class EntityListTests(bool native, long cache)
             }
 
             Assert.That(at, Is.EqualTo(entities.Length));
+        }
+    }
+
+    /// <summary>
+    /// A long list walked each round, one walked now and then and many short ones, while few or many rows lose their entities
+    /// (more than the world's log holds, too): each finds every entity, dead ones included, from the set of those that moved or on its own.
+    /// </summary>
+    [TestCase(1)]
+    [TestCase(60)]
+    [TestCase(900)]
+    [TestCase(3_000)]
+    public void EveryListFindsWhatMovedSinceItsOwnWalk(int moves)
+    {
+        var random = new Random(moves);
+        var entities = Wounded(4_000);
+        var all = Listed(entities);
+        var seldom = Listed(entities);
+        var shorts = entities.Chunk(50).Select(some => Listed(some)).ToArray();
+        static void AssertWalk(EntityList list, ReadOnlySpan<Entity> expected)
+        {
+            int at = 0;
+            foreach (var target in list) AssertSame<ListedWound>(target, expected[at++]);
+            Assert.That(at, Is.EqualTo(expected.Length));
+        }
+
+        for (int round = 0; round < 40; round++)
+        {
+            for (int n = moves; n > 0; n--)
+            {
+                var entity = entities[random.Next(entities.Length)];
+                if (!entity.IsAlive) continue;
+                if (random.Next(40) == 0) entity.Destroy(); // the last row of its table fills the place
+                else if (entity.Has<ListedKind<int>>()) entity.Remove<ListedKind<int>>(); // a presence bit after the first time
+                else if (entity.Has<ListedName>()) entity.Set(new ListedKind<int>(n), new ListedArmor(n));
+                else entity.Set(new ListedName("n"));
+            }
+
+            if (round % 4 == 3) _world.TrimExcess(); // tables compacted and dropped: rows move with no change of their entity
+            if (round % 9 == 8) _world.CreateEntity(new ListedTag()).Destroy(); // of no list
+            AssertWalk(shorts[round], entities.AsSpan(round * 50, 50)); // asks first, for the least
+            if (round % 3 == 2) AssertWalk(seldom, entities);
+            AssertWalk(all, entities);
+            for (int i = 0; i < shorts.Length; i++) AssertWalk(shorts[i], entities.AsSpan(i * 50, Math.Min(50, entities.Length - i * 50)));
+        }
+    }
+
+    /// <summary>A walk that ends early leaves the blocks behind it as they were checked before: each is brought up to date from its own check.</summary>
+    [Test]
+    public void ABlockNotReachedIsCheckedFromItsOwnLastWalk()
+    {
+        var entities = Wounded(4 * EntityList.Block);
+        for (int i = EntityList.Block; i < entities.Length; i++) entities[i].Set(new ListedArmor(i)); // each block in one table
+        var list = Listed(entities);
+        AssertWalks(list, entities);
+        entities[EntityList.Block + 3].Set(new ListedName("n"));
+        foreach (var target in list) { Assert.That(target.IsAlive); break; } // the first block alone: no row of its table went
+        entities[3].Set(new ListedName("n"));
+        AssertWalks(list, entities);
+    }
+
+    /// <summary>The log says nothing about the counts before it was there.</summary>
+    [Test]
+    public void TheSetOfMovedEntitiesReachesNoFurtherThanItsLog()
+    {
+        var entities = Wounded(200);
+        long before = _world.Vacated;
+        entities[7].Destroy();
+        _ = new EntityList(_world);
+        long since = _world.Vacated;
+        entities[9].Destroy();
+        entities[11].Set(new ListedArmor(1));
+        Assert.That(_world.VacatedRows.Between(before, _world.Vacated, 1_000, out _), Is.Null);
+        var set = _world.VacatedRows.Between(since, _world.Vacated, 1_000, out int mask);
+        foreach (int moved in new[] { 9, 11 }) Assert.That(set[(entities[moved].Id.Index & mask) >> 6] >> entities[moved].Id.Index & 1, Is.EqualTo(1));
+        Assert.That(set.Sum(word => System.Numerics.BitOperations.PopCount(word)), Is.LessThanOrEqualTo(4)); // and the ones that filled their rows
+    }
+
+    /// <summary>
+    /// Dead entities among the living of a block, and blocks of dead ones alone: found dead without a look at them, until a snapshot
+    /// brings them back, alone or with the row that filled their place.
+    /// </summary>
+    [Test]
+    public void DeadEntitiesAreAliveAgainAfterARestore()
+    {
+        var entities = Wounded(640);
+        var list = Listed(entities);
+        AssertSettled(list, entities);
+        var snapshot = _world.Capture();
+        for (int round = 0; round < 3; round++)
+        {
+            for (int i = 0; i < entities.Length; i++)
+                if (i % 10 == round || i < 128) entities[i].Destroy();
+            AssertSettled(list, entities);
+            _world.CreateEntity(new ListedTag()).Destroy(); // a row of another table
+            AssertWalks(list, entities);
+            entities[500 + round * 10 + 9].Set(new ListedArmor(1)); // one of its own moves
+            AssertWalks(list, entities);
+            _world.Restore(snapshot);
+            AssertWalks(list, entities);
+            foreach (var target in list) Assert.That(target.IsAlive);
         }
     }
 
