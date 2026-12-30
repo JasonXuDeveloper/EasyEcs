@@ -626,7 +626,7 @@ public static partial class EasyEcsAnalyzer
             AnalyzeSingletonAdd(context, call, method.TypeArguments[0], core);
 
         // EECS139: Prefetch as a statement.
-        if (method.Name == "Prefetch" && (onWorld || Symbols.Named(type, "EasyEcs.EntityList")) && call.Parent is IExpressionStatementOperation)
+        if (method.Name == "Prefetch" && (onWorld || Symbols.Named(type, Symbols.EntityList)) && call.Parent is IExpressionStatementOperation)
             context.ReportDiagnostic(Diagnostic.Create(PrefetchNotWalked, call.Syntax.GetLocation(), Shorten(call.Syntax)));
 
         // EECS040: SetIfChanged of a value it cannot compare.
