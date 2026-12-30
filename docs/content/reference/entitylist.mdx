@@ -10,15 +10,15 @@ description: "A list of entities that is walked more than once (the targets of a
 public sealed class EntityList
 ```
 
-A list of entities that is walked more than once (the targets of a spell, the members of a room): it keeps each one's row, so a walk does not look the entity up again. `foreach (var target in targets) target.Health.Value -= 1;`
+A list of entities that is walked more than once (the targets of a spell, the members of a room): it keeps each one's row, so a walk does not look the entity up again. `targets.ForEach(static (ref Health h) => h.Value -= 1)`, or `foreach (var target in targets) target.Health.Value -= 1;`
 
 #### Remarks
 
-While no entity of the tables the list's entities are in is destroyed or moves to another table, a walk uses the rows it kept; after that it first checks each row, and looks up only the entities that moved. Neither shows: an access finds what the entity's own ([`Entity.Get`](/en/docs/reference/entity#get)) would, also after the loop's body moved or destroyed entities, the current one included. A list walked once between two such changes gains nothing over a loop over an array of handles: use `world.Prefetch` there.
+While no entity of the tables the list's entities are in is destroyed or moves to another table, a walk uses the rows it kept; after that it first finds which of its entities moved, and looks up only those. Neither shows: an access finds what the entity's own ([`Entity.Get`](/en/docs/reference/entity#get)) would, also after the loop's body moved or destroyed entities, the current one included. A list walked once between two such changes gains nothing over a loop over an array of handles: use `world.Prefetch` there.
 
-A destroyed entity stays in the list until it is removed: a walk hands it out, [`ListedEntity.IsAlive`](/en/docs/reference/listedentity#isalive) is false and an access that needs the component throws. The list may not change while it is walked: the walk throws at its next step, as over a `List<T>`.
+A destroyed entity stays in the list until it is removed: a walk hands it out, [`ListedEntity.IsAlive`](/en/docs/reference/listedentity#isalive) is false and an access that needs the component throws; a `ForEach` skips it. The list may not change while it is walked: a `foreach` throws at its next step, as over a `List<T>`, and in the body of a `ForEach` the change itself throws.
 
-Threads: the world's owner thread adds, removes and walks. Systems of a parallel stage may walk one list at once, as nothing changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows.
+Threads: the world's owner thread adds, removes and walks. Systems of a parallel stage may walk one list at once, as nothing changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows; a world whose lists are walked again after such changes also logs the entities that move, at most 4 bytes and a bit for each of its entities.
 
 ## Constructors
 
@@ -91,6 +91,46 @@ public void Clear();
 ```
 
 Remove every entity; the list keeps its room. O(1).
+
+### `ForEach` [#foreach]
+
+```csharp
+public void ForEach(Delegate body);
+```
+
+Runs `body`, a static lambda, for every entity of the list that is alive and has the components it takes, one at a time in the list's order: `targets.ForEach(static (ref Burning b) => b.Left -= 1)`. The lambda takes what one of [`World.ForEach`](/en/docs/reference/world#foreach) takes, with its filters, and the generator compiles the call as it compiles that one's. A loop over the list (`foreach`) does the same work with a handle per entity; this finds the columns once for a block of entities in one table. An entity added twice runs twice. The body may change entities (one it destroys or that loses a component is then skipped), but not the list. Allocation-free. Owner thread, or a system of a parallel stage. O(entities of the list).
+
+**Parameters**
+
+- `body`: A static lambda written at the call.
+
+**Exceptions**
+
+- `InvalidOperationException`: The generator did not compile this call (EECS095 says why), or the body changed the list.
+
+### `ForEach` [#foreach-2]
+
+```csharp
+public void ForEach<TValue1>(TValue1 value1, Delegate body);
+public void ForEach<TValue1, TValue2>(TValue1 value1, TValue2 value2, Delegate body);
+public void ForEach<TValue1, TValue2, TValue3>(TValue1 value1, TValue2 value2, TValue3 value3, Delegate body);
+public void ForEach<TValue1, TValue2, TValue3, TValue4>(TValue1 value1, TValue2 value2, TValue3 value3, TValue4 value4, Delegate body);
+```
+
+Runs `body`, a static lambda, for every entity of the list that is alive and has the components it takes, one at a time in the list's order: `targets.ForEach(dt, static (ref Burning b, float dt) => b.Left -= dt)`. The lambda takes what one of [`World.ForEach`](/en/docs/reference/world#foreach) takes, with its filters, and the generator compiles the call as it compiles that one's. A loop over the list (`foreach`) does the same work with a handle per entity; this finds the columns once for a block of entities in one table. An entity added twice runs twice. The body may change entities (one it destroys or that loses a component is then skipped), but not the list. Allocation-free. Owner thread, or a system of a parallel stage. O(entities of the list).
+
+**Type parameters**
+
+- `TValue1`: The type of `value1`.
+
+**Parameters**
+
+- `value1`: The first value before the lambda, held by its job for the pass: a parameter of the lambda that is no component, singleton or parameter of EasyEcs, in order; with a change filter, the tick it looks back from (a `ulong`, which the lambda does not take).
+- `body`: A static lambda written at the call.
+
+**Exceptions**
+
+- `InvalidOperationException`: The generator did not compile this call (EECS095 says why), or the body changed the list.
 
 ### `GetEnumerator` [#getenumerator]
 

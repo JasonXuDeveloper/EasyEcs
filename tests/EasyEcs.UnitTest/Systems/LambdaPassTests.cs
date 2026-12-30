@@ -205,11 +205,64 @@ public class LambdaPassTests
             .And.Contain("LambdaFilter0.Since(__since)").And.Contain(".Changed<global::T>(0)"), code);
     }
 
+    /// <summary>A pass over an <c>EntityList</c> is the same job, one entity at a time in the list's order: no vector loop, and no walk shared with a neighbor.</summary>
+    [Test]
+    public void APassOverAListRunsTheScalarJob()
+    {
+        var (code, errors) = Generate("""
+            public static class Run
+            {
+                public static void F(EntityList list, ulong since, int n)
+                {
+                    list.ForEach(n, static (ref P p, in Q q, int n) => p.V += q.V * n);
+                    list.ForEach(n, static (ref P p, in Q q, int n) => p.V += q.V * n);
+                    list.ForEach(since, n, [Changed<T>] static (Entity e, ref P p, int n) => p.V += n);
+                }
+            }
+            """);
+        Assert.That(errors, Is.Empty, code);
+        Assert.That(code + GeneratorTests.Unaliased(code), Does.Contain("internal static void Lambda0(this global::EasyEcs.EntityList __list, int n, global::System.Delegate __body)")
+            .And.Contain("var __world = __list.World;")
+            .And.Contain("internal static void Lambda1(this global::EasyEcs.EntityList __list, int n, global::System.Delegate __body)")
+            .And.Contain("(this global::EasyEcs.EntityList __list, ulong __since, int n, global::System.Delegate __body)")
+            .And.Contain("__list.ForEach<global::P, global::Q, ")
+            .And.Contain("__list.ForEachEntity<global::P, ").And.Contain(".Since(__since)"), code);
+        Assert.That(code, Does.Not.Contain("Vector512").And.Not.Contain("LaneKernel").And.Not.Contain("__world.ForEach"), code);
+    }
+
     // ---------------- the rules ----------------
 
     private static async System.Threading.Tasks.Task<Microsoft.CodeAnalysis.Diagnostic[]> Rules(string call) =>
         (await GeneratorTests.Analyze([GeneratorTests.Components, $"public static class Run {{ public static void F(World world, int n) => {call}; }}"]))
         .Where(d => d.Id is "EECS095" or "EECS096" or "EECS097").ToArray();
+
+    private static async System.Threading.Tasks.Task<Microsoft.CodeAnalysis.Diagnostic[]> ListRules(string call) =>
+        await RulesIn($"private static int Hidden = 2; public static void F(EntityList list, World world, int n) => {call};");
+
+    [TestCase("list.ForEach(static (ref P p) => p.V++)")] // no EECS097: a pass over a list is scalar by design
+    [TestCase("list.ForEach(n, static (ref P p, in Q q, int n) => p.V += q.V * n)")]
+    [TestCase("list.ForEach(9UL, n, [Changed<T>] static (Entity e, in T t, ref P p, int n) => p.V += t.V * n)")]
+    [TestCase("list.ForEach([With<Q>] static (Entity e, in Clock c) => { })")]
+    [TestCase("list.ForEach(static (Mut<T> t, in P p) => { if (p.V > 0) t.Write().V = p.V; })")]
+    [TestCase("list.ForEach(static (Entity e, World w, in P p) => { if (p.V > 0) e.Destroy(); })")]
+    public async System.Threading.Tasks.Task ACompiledListPassReportsNothing(string call)
+    {
+        var diagnostics = await ListRules(call);
+        Assert.That(diagnostics, Is.Empty, Show(diagnostics));
+    }
+
+    [TestCase("list.ForEach((ref P p) => p.V += n)", "EECS095", "captures 'n'")]
+    [TestCase("list.ForEach(static (ref P p) => p.V)", "EECS095", "returns a value")]
+    [TestCase("list.ForEach([Changed<T>] static (ref P p) => p.V++)", "EECS095", "the tick to look back from")]
+    [TestCase("list.ForEach(static (ref P p, Maybe<Q> q) => p.V++)", "EECS095", "does not take")]
+    [TestCase("list.ForEach(default(System.Delegate))", "EECS095", "no lambda written at the call")]
+    [TestCase("list.ForEach(static (ref P p) => p.V += Hidden)", "EECS096", "Hidden")]
+    public async System.Threading.Tasks.Task AListPassIsHeldToTheSameRules(string call, string id, string reason)
+    {
+        var diagnostics = await ListRules(call);
+        Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo(new[] { id }), Show(diagnostics));
+        Assert.That(diagnostics[0].GetMessage(), Does.Contain(reason).And.Contain("list.ForEach").And.Not.Contain("world.ForEach"));
+    }
 
     private static string Show(Microsoft.CodeAnalysis.Diagnostic[] diagnostics) => string.Join("\n", diagnostics.Select(d => d.ToString()));
 

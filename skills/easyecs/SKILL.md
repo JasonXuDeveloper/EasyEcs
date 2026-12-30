@@ -261,8 +261,10 @@ available as Markdown: add `.md` to its URL.
   prefetches those reads once the world outgrows the cache. A loop over your own list of handles does the same as
   `foreach (var e in world.Prefetch<T1, …>(list))`, naming the components the body touches (EECS139 as a statement).
 - A list of handles walked several times before entities are destroyed or change tables is an `EntityList`
-  (`list.Add(e)`, `foreach (var e in list) e.Health.Value -= 1;`): it keeps each entity's row. Its element is a `ListedEntity`;
-  structural changes go through `e.Entity`. Do not change the list inside its own loop. Walked once: `world.Prefetch`.
+  (`list.Add(e)`): it keeps each entity's row. Prefer `list.ForEach(damage, static (ref Health h, int damage) => h.Value -= damage)`,
+  a lambda pass over the list in its order (same parameters, values and filters as `world.ForEach`; dead entities and those without
+  the components are skipped). `foreach (var e in list)` when the loop must stop early or see the dead: its element is a
+  `ListedEntity`, structural changes go through `e.Entity`. Neither may change the list in its body. Walked once: `world.Prefetch`.
 - A key that maps onto bounded slots is `[UniqueKey(SlotsPerAxis = N)]` (grid positions) or `IDirectMapped<TKey>`.
 - Give a new entity its components in `CreateEntity(a, b, c)` / `Instantiate(prefab, a, b)`, not a `Set` right
   after (EECS052).

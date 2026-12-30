@@ -3191,6 +3191,7 @@ public ref struct Heating
 
 `world.ForEach(static (ref Position p) => ...)` 运行的是生成器在调用处写出的 job。它要求 lambda 是就地写出的 `static` lambda，
 参数是 `[ForEach]` 方法的参数加上写在它前面的值，顺序一致。捕获了局部变量的 lambda 每次调用都要分配一个闭包，所以没有 job，运行到这里会抛异常。
+遍历 [`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 的 `list.ForEach(...)` 也一样。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS095
 public static class Healing

@@ -111,8 +111,9 @@ public sealed partial class SystemGenerator
             bool stable = LambdaPass.IsStable(function);
             string? body = LambdaPass.Unreachable(call, model, ct) == null ? LambdaPass.Copy(call, model, ct) : null;
             string? scalar = null;
-            // A body copied into the generated file is the method's; one run through its delegate has no loop to translate.
-            var simd = body != null
+            // A body copied into the generated file is the method's; one run through its delegate has no loop to translate, and a
+            // list's entities, which may be anywhere and twice, are no lanes.
+            var simd = body != null && !call.Listed
                 ? Kernel.Vectorize(lambda, function, call.Parallel, stable, model, call.Parallel
                     ? static (i, kind) => kind switch { Symbols.ParamKind.Singleton => $"s{i}.Value", Symbols.ParamKind.Reduction => $"l{i}", _ => $"x{i}" }
                     : static (i, kind) => kind switch { Symbols.ParamKind.Singleton => $"s{i}", Symbols.ParamKind.Reduction => $"l{i}", _ => $"x{i}" }, ct, out scalar)
@@ -130,13 +131,14 @@ public sealed partial class SystemGenerator
                 new EquatableArray<string>(changedAny.ToArray()), new EquatableArray<string>(removedAny.ToArray()),
                 "void", "", "", new EquatableArray<string>([]), false)
             {
+                Listed = call.Listed,
                 Simd = simd,
                 Scalar = scalar ?? (body == null ? "it runs through its delegate" : ""),
                 // Reads of other entities at the row's ids (and probes, buffers of links), as a [ForEach] method's.
-                Chases = ForEachModel.Usable(Generator.Chases.Of(function, out _), parameters),
+                Chases = call.Listed ? new([]) : ForEachModel.Usable(Generator.Chases.Of(function, out _), parameters),
                 OutOfLine = parameters.Any(p => p.Kind == Symbols.ParamKind.Scratch) && LambdaPass.LoopsOrCalls(call.Syntax!),
             };
-            var place = body == null || method.Since || method.HasChaseTwin || method.Simd is { VectorTail: true } ? null : LambdaPlace.Of(call, model, ct);
+            var place = body == null || method.Listed || method.Since || method.HasChaseTwin || method.Simd is { VectorTail: true } ? null : LambdaPlace.Of(call, model, ct);
             if (place != null)
                 method = method with
                 {
@@ -267,8 +269,8 @@ public sealed partial class SystemGenerator
     }
 
     /// <summary>
-    /// The file of one source file's lambda passes: per call, its interceptor (the call's own signature, the World as
-    /// <c>this</c>), the method its job calls (the lambda's body, or a call of its delegate) and its job and filter, as a
+    /// The file of one source file's lambda passes: per call, its interceptor (the call's own signature, the World or the
+    /// EntityList as <c>this</c>), the method its job calls (the lambda's body, or a call of its delegate) and its job and filter, as a
     /// [ForEach] method's. Numbered in file order: <c>Lambda3</c>, <c>LambdaJob3</c>, <c>LambdaFilter3</c>.
     /// </summary>
     private static string EmitLambdas(LambdaFile file)
@@ -293,7 +295,8 @@ public sealed partial class SystemGenerator
             const string since = "__since";
             string tick = method.Since ? $", ulong {since}" : "";
             string items = call.Element != null ? $", ref global::EasyEcs.DynamicBuffer<{call.Element}> __items" : "";
-            type.Append($"    internal static void {method.Name}{k}(this global::EasyEcs.World {world}{items}{tick}{string.Concat(values.Select(v => ", " + v))}, global::System.Delegate {body})\n    {{\n");
+            type.Append($"    internal static void {method.Name}{k}(this {(method.Listed ? $"global::EasyEcs.EntityList {ListReceiver}" : $"global::EasyEcs.World {world}")}{items}{tick}{string.Concat(values.Select(v => ", " + v))}, global::System.Delegate {body})\n    {{\n");
+            if (method.Listed) type.Append($"        var {world} = {ListReceiver}.World;\n");
             if (call.Body == null) type.Append($"        {method.Name}{k}Delegate = global::System.Runtime.CompilerServices.Unsafe.As<{method.Name}{k}Body>({body});\n");
             if (groups[k] == 0)
             {
@@ -313,7 +316,7 @@ public sealed partial class SystemGenerator
             {
                 string filter = method.Since ? $"{method.Name}Filter{k}.Since({since})" : $"in {method.Name}Filter{k}";
                 // as a [ForEach] method's pass: the twin past the cache, the rows a vector loop marked changed after it
-                EmitPass(type, method, "__ForEach", k, world, "job", ", " + filter, "", "        ");
+                EmitPass(type, method, "__ForEach", k, world, "job", method.Listed && !method.HasFilter ? "" : ", " + filter, "", "        ");
             }
             type.Append("    }\n\n");
 

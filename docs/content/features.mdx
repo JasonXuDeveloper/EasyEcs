@@ -195,13 +195,13 @@ bookkeeping. Code that learns the component types at run time uses `world.ForEac
 
 Code with its own list of entities loops over the handles. `world.Prefetch<Health>(targets)` is that loop with the next rows
 already on their way from memory. An `EntityList` keeps each entity's row, so walking it again needs no lookup until rows
-move.
+move, and `list.ForEach(static (ref Health h) => ...)` runs a [lambda pass](#lambda-passes) over just its entities.
 
 - **Use it for:** the targets of a spell, a room's members, a work queue. `EntityList` when the list is walked several times
   before entities are destroyed or change tables, `world.Prefetch` when it is walked once.
 - **Skip it for:** every match of a query: write a `[ForEach]` method.
 - **Cost:** no allocation in either loop. `world.Prefetch` helps once the world outgrows a core's L2 cache; an `EntityList` holds
-  16 bytes per entity, and its first walk after rows moved also checks the rows it kept.
+  16 bytes per entity, and its first walk after rows moved also finds which of its entities moved.
 - **Guide:** [Loop over a list of handles](/en/docs/guide/basics/entities-and-components#prefetch),
   [walk one list several times](/en/docs/guide/basics/entities-and-components#entity-list)
 

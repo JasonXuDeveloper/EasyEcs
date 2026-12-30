@@ -582,7 +582,7 @@ public static partial class EasyEcsAnalyzer
                 list.Add(reference);
             }
 
-            string described = $"the lambda of world.{invocation.TargetMethod.Name}(…)";
+            string described = $"the lambda of {call.Name}(…)";
             ControlFlowGraph? graph = null;
             foreach (var p in lambda.Parameters)
             {

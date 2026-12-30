@@ -203,6 +203,19 @@ its own worktree.
    - a gap of about 5 % can be the assembly's layout, not a code path: before blaming a change, diff the generated
      sources of the slower method and A/B a build whose code for it is identical to base (WorldSimulation at 100k
      moved 1.05-1.06x with identical generated sources, from other jobs' text in the same assembly);
+   - up to 20 % can be where the JIT put a method: `EntityListFirstWalkBenchmark.AddAndWalk`, its loops the same instructions
+     in two builds, took 62 us in both when it began on a 64-byte line, and mostly 65 to 75 us in one of them when it began 32
+     bytes past it (a check before the loops had moved them), and BenchmarkDotNet lands on one place for a whole run. When the
+     listings match, run many processes with `DOTNET_PerfMapEnabled=3` and group the times by the methods' addresses modulo 64,
+     on both builds: the first method blamed here was innocent, which only the base's addresses showed;
+   - a throw helper the JIT cannot see never returns (a branch or a call before the `throw`) gives its caller a frame: `Add` saved
+     three registers and lost 7 %. Its body is one `throw` expression;
+   - a rare path inlined into a hot method can cost it more than its branch: the registers it needs are saved on every call
+     (`EntityList.RemoveAtSwapBack` lost 7 % that way). Give it a method of its own, not inlined, and make its call the last act, so it is a
+     jump (`tail.jmp` in the listing) and nothing is saved for it;
+   - in a loop that waits for cache misses (random removals), each extra store or load of a hot method shows: split a loss by
+     dropping one part per build and running all builds in alternating rounds, and compare the medians per launch, not one mean;
+   - bookkeeping for a later reader starts when a reader first needs it (`VacatedRows.StartLog`), so worlds without one pay a null check;
    - `--filter` takes several patterns after the flag; a background wait dies at its timeout (2 h at most), so each
      side of an A/B is its own resumable step; read `*-report.csv` (a harness guard refuses shell lines naming the
      `github.md` report);

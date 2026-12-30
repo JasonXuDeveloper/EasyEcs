@@ -42,6 +42,8 @@ public partial class AnalyzerTests
     [TestCase("world.ForEach(static (ref P p, ref Q q) => q.V = p.V);", "EECS025", "Parameter 'p' of the lambda of world.ForEach(…) (ref) is a write access")]
     [TestCase("world.ForEach(static (ref T t, ref Q q) => q.V = t.V);", "EECS025", "every row it visits is stamped as changed")]                         // tracked
     [TestCase("world.ForEach(static (ref Q q, ref Clock c) => q.V = c.Ticks);", "EECS025", "Parameter 'c' of the lambda")]                                // a singleton
+    [TestCase("new EntityList(world).ForEach(static (ref T t, in Q q) => { if (q.V > 0) t.V = q.V; });", "EECS053", "Parameter 't' of the lambda of list.ForEach(…) takes T by 'ref'")]
+    [TestCase("new EntityList(world).ForEach(static (ref P p, ref Q q) => q.V = p.V);", "EECS025", "Parameter 'p' of the lambda of list.ForEach(…) (ref) is a write access")]
     public async Task ALambdaPassParameterIsSeenAsAMethods(string body, string id, string message) =>
         Assert.That(await Messages(id, "lambda", GeneratorTests.Components, Pt, Run(body)), Has.One.Contains(message));
 

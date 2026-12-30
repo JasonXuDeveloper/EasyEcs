@@ -179,7 +179,7 @@ internal sealed class Archetype
     public Archetype(World world, in BitMask componentMask, int[] groups = null, int initialCapacity = InitialCapacity)
     {
         _world = world;
-        LastVacated = ++world.Vacated; // it may take the id of a table that went: no row kept there before is this one's
+        LastVacated = world.Vacated; // it may take the id of a table that went: no row kept there before is this one's
         ComponentMask = componentMask;
         Groups = groups;
         Components = componentMask.ToBitArray();
@@ -544,7 +544,7 @@ internal sealed class Archetype
     /// </summary>
     public void RetireColumns()
     {
-        Vacate();
+        VacateAll();
         Slots.Retire();
         Slots = default; // no row: a place kept in this table (EntityList) is out of its range, never read from the freed block
         for (int i = 0; i < Columns.Length; i++)
@@ -1130,7 +1130,7 @@ internal sealed class Archetype
     /// </summary>
     public void Clear()
     {
-        Vacate();
+        VacateAll();
         if (_hasManaged) ReleaseRows(0, Count);
         foreach (ref var row in Slots.AsSpan(0, Count)) row = new EntityId(Tombstone, row.Version); // versions stay, as Remove leaves them
         Count = 0;
@@ -1312,7 +1312,13 @@ internal sealed class Archetype
         return false;
     }
 
-    /// <summary>A row of the table lost its entity (moved, destroyed), or every one (the table is emptied, sorted, rewritten or dropped).</summary>
+    /// <summary>Every row of the table may have lost its entity: it is emptied, sorted, rewritten or dropped.</summary>
+    private void VacateAll() => LastVacated = _world.Unlogged = ++_world.Vacated;
+
+    /// <summary>
+    /// An entity leaves its row (destroyed, or moved to another row or table), and with it the one that takes the row. The caller
+    /// has named them to the world's log (<see cref="World.LogVacated"/>).
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Vacate() => LastVacated = ++_world.Vacated;
 
@@ -1329,7 +1335,10 @@ internal sealed class Archetype
         else _unlisted = true;
     }
 
-    /// <summary>Move the entity of row <paramref name="from"/> (data, id, version, presence bits, meta slot) into row <paramref name="to"/>.</summary>
+    /// <summary>
+    /// Move the entity of row <paramref name="from"/> (data, id, version, presence bits, meta slot) into row <paramref name="to"/>. The
+    /// caller vacates <paramref name="from"/> (<see cref="Vacate"/>).
+    /// </summary>
     private void MoveRow(int from, int to, NativeArray<EntityMeta> meta)
     {
         var columns = Columns;
@@ -1807,7 +1816,7 @@ internal sealed class Archetype
 
         bool kept = !swap && rows != null && Kept(rows, rewrites); // its rows' lists may still match: see CopyChangedLists
         ulong since = rows?.Synced ?? 0;
-        Vacate();
+        VacateAll();
         if (rows != null) rows.Synced = 0; // the caller syncs it again once the table holds its rows (not a load's)
         int count = rows?.Count ?? 0;
         int before = Math.Min(Count, count); // rows both sides held
@@ -1865,7 +1874,6 @@ internal sealed class Archetype
         // off with the end. The recorded holes are every tombstone below Count, each once.
         var rows = Rows64(Count);
         int alive = AliveCount;
-        Vacate(); // for the rows moved into the tombstones, which said so when they became ones
         int end = rows.Length; // alive rows still to move live in [alive, end)
         if (_unlisted)
         {
@@ -1879,8 +1887,7 @@ internal sealed class Archetype
                 {
                     int hole = first + BitOperations.TrailingZeroCount(holes);
                     end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
-                    MoveRow(end, hole, meta);
-                    Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+                    Fill(hole, end, meta);
                 }
             }
         }
@@ -1892,8 +1899,7 @@ internal sealed class Archetype
                 int hole = holes[i];
                 if (hole >= alive) continue;
                 end = alive + rows.Slice(alive, end - alive).LastIndexOfAnyExceptInRange(long.MinValue, -1);
-                MoveRow(end, hole, meta);
-                Slots[end] = new EntityId(Tombstone, Slots[end].Version);
+                Fill(hole, end, meta);
             }
         }
 
@@ -1903,6 +1909,16 @@ internal sealed class Archetype
         _unlisted = false;
         Dirty = false;
         Order?.Shrink(alive);
+    }
+
+    /// <summary>The entity of row <paramref name="end"/> goes to the tombstone in row <paramref name="hole"/> and leaves one.</summary>
+    private void Fill(int hole, int end, NativeArray<EntityMeta> meta)
+    {
+        if (_world.VacatedLog != null) _world.LogVacated(Slots[end].Index, this);
+        Vacate();
+        MoveRow(end, hole, meta);
+        ref var row = ref Slots[end];
+        row = new EntityId(Tombstone, row.Version);
     }
 
     /// <summary>Bit i set for each negative element i of <paramref name="rows"/> (at most 64): the tombstones of a word of rows.</summary>
@@ -1933,7 +1949,7 @@ internal sealed class Archetype
     {
         int n = Count;
         if (order.Length != n || AliveCount != n) throw new InvalidOperationException("A permutation covers every row of a dense table");
-        Vacate();
+        VacateAll();
         for (int c = 0; c < Columns.Length; c++)
         {
             var info = _infos[c];

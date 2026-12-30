@@ -515,6 +515,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         sb.Append("}\n\n");
     }
 
+    /// <summary>The EntityList of a lambda pass over one (<see cref="ForEachModel.Listed"/>), in its interceptor.</summary>
+    private const string ListReceiver = "__list";
+
     /// <summary>
     /// One pass of method <paramref name="i"/>: its job made and run over the world, its reductions and [Consume]
     /// after it. A vector loop that marks rows or emits records (<see cref="Kernel.Code.VectorTail"/>) runs only where its
@@ -555,7 +558,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             }
             else if (m.MaxRows > 0) // the first rows collected, then the method on each outside the walk
                 sb.Append($"{at}{world}.ForEachCollected<{m.ComponentTypes}, {name}>(ref {local}, {m.MaxRows}{filter});\n");
-            else sb.Append($"{at}{world}.{m.ForEach}<{m.ComponentTypes}, {name}>(ref {local}{filter}{m.Chunks});\n");
+            else sb.Append($"{at}{(m.Listed ? ListReceiver : world)}.{m.ForEach}<{m.ComponentTypes}, {name}>(ref {local}{filter}{m.Chunks});\n");
             EmitReductions(sb, m, world, local, at);
             EmitConsume(sb, m, world, whole, at);
         }
@@ -1782,6 +1785,9 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         /// <summary>[EntityMethod]: the job runs on one entity (entity.Run), from an entry point that takes it.</summary>
         public bool One { get; init; }
 
+        /// <summary>A lambda pass over an EntityList: its job runs on the list's entities, one by one (EntityList.ForEach).</summary>
+        public bool Listed { get; init; }
+
         /// <summary>[Consume]: the entities the pass visits are destroyed.</summary>
         public bool Consume { get; init; }
 
@@ -1981,7 +1987,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
         /// method that reduces (and takes no Maybe or Mut) runs the same way, a chunk's runs at a time
         /// (ForEachBatchParallel): its partial results stay in registers instead of a load and a store per row.
         /// </summary>
-        public bool Runs => !One && MaxRows == 0 && Stable && !Parameters.Any(p => p.Kind == Symbols.ParamKind.ComponentSpan) && (Parallel
+        public bool Runs => !One && !Listed && MaxRows == 0 && Stable && !Parameters.Any(p => p.Kind == Symbols.ParamKind.ComponentSpan) && (Parallel
             ? (Parameters.Any(p => p.Kind == Symbols.ParamKind.Reduction) || IsChaseTwin) && ParallelRuns
             : Parameters.Any(p => p.Kind is Symbols.ParamKind.Optional or Symbols.ParamKind.Mutable or Symbols.ParamKind.Reduction || p is { Kind: Symbols.ParamKind.Context, RefKind: "ref" }) || Stamps
                 || IsChaseTwin); // the rows ahead of the row it runs: their chases prefetched

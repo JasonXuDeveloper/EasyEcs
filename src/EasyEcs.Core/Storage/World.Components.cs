@@ -489,6 +489,7 @@ public sealed partial class World
         int oldSlot = meta.Slot;
         meta.Table = target.Id; // before the copy: meta is dead in its loop, which keeps the loop's registers free
         meta.Slot = slot;
+        if (VacatedLog != null) LogVacated(id, transition.Source);
         transition.CopyRow(oldSlot, slot);
         RemoveRow(transition.Source, oldSlot); // may move another entity into oldSlot (outside passes)
         StorageVersion++;

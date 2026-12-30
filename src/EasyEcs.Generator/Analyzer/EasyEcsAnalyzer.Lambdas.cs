@@ -16,18 +16,18 @@ namespace EasyEcs.Generator;
 public static partial class EasyEcsAnalyzer
 {
     public static readonly DiagnosticDescriptor BadLambdaPass = new("EECS095", "A lambda pass the generator cannot compile",
-        "world.{0}(…) gets no job and throws: {1}",
+        "{0}(…) gets no job and throws: {1}",
         Category, DiagnosticSeverity.Error, true,
         "world.ForEach(static (ref Position p, in Velocity v) => …) runs the job the generator writes at the call: the " +
         "lambda's body copied into the method a [ForEach] job calls, the values passed before the lambda in the job's " +
         "fields. It needs a static lambda written at the call (a capturing one would allocate a closure and a delegate " +
         "per call), whose parameters are those of a [ForEach] method plus the values before it, in order and of their " +
         "types, and whose attributes are the filters of a [ForEach] method (a change filter takes its tick as the first value " +
-        "before the lambda). A call it cannot compile has no job, " +
-        "and World.ForEach(Delegate) throws.", helpLinkUri: Help("EECS095"));
+        "before the lambda). ForEach of an EntityList, over the list's entities, takes the same lambdas. A call it cannot compile " +
+        "has no job, and World.ForEach(Delegate) throws.", helpLinkUri: Help("EECS095"));
 
     public static readonly DiagnosticDescriptor DelegateLambdaPass = new("EECS096", "A lambda pass that runs through its delegate",
-        "The lambda of world.{0}(…) runs through its delegate, a call per row and no vector loop: {1}",
+        "The lambda of {0}(…) runs through its delegate, a call per row and no vector loop: {1}",
         Category, DiagnosticSeverity.Warning, true,
         "The generator copies a lambda pass's body into a generated file, where it is inlined into the job's row loop and " +
         "may become a vector loop. A body that names a private or protected member of the type around it, or a file-local " +
@@ -36,7 +36,7 @@ public static partial class EasyEcsAnalyzer
         "job reaches its private members.", helpLinkUri: Help("EECS096"));
 
     public static readonly DiagnosticDescriptor ScalarLambdaPass = new("EECS097", "A lambda pass that runs one row at a time",
-        "The lambda of world.{0}(…) runs one row at a time, without a vector loop: {1}",
+        "The lambda of {0}(…) runs one row at a time, without a vector loop: {1}",
         Category, DiagnosticSeverity.Info, true,
         "A lambda pass gets the vector loop a [ForEach] method with its parameters and body would get (EECS055 lists what " +
         "qualifies). This lambda takes components of plain values but misses one of those: the message names the first.",
@@ -75,7 +75,7 @@ public static partial class EasyEcsAnalyzer
         if (invocation.TargetMethod.Name is not (LambdaPass.ForEach or LambdaPass.ForEachParallel or LambdaPass.ParallelFor) || LambdaPass.Read(invocation) is not { } call
             || invocation.SemanticModel is not { } model)
             return;
-        string name = invocation.TargetMethod.Name;
+        string name = call.Name;
         // The lambda's parameters: what the rules are about (the call's name for a body that is no lambda).
         var location = (call.Syntax as Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedLambdaExpressionSyntax)?.ParameterList.GetLocation()
             ?? (call.Invocation.Expression as Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax)?.Name.GetLocation()
@@ -93,7 +93,7 @@ public static partial class EasyEcsAnalyzer
 
         // EECS049: the lambda's parameters and its own filters (a lambda pass takes no group's); a pass that visits
         // nothing has no delegate or loop worth a word. A ParallelFor visits a buffer's elements, not entities.
-        if (call.Element == null && NeverPassed(context.ReportDiagnostic, $"The lambda of world.{name}(…)", Symbols.Requirements(call.Lambda!, context.CancellationToken, groups: false),
+        if (call.Element == null && NeverPassed(context.ReportDiagnostic, $"The lambda of {name}(…)", Symbols.Requirements(call.Lambda!, context.CancellationToken, groups: false),
                 AnyOf(call.Lambda!, false, context.CancellationToken), location, "the pass visits no entity"))
             return;
 
@@ -107,6 +107,8 @@ public static partial class EasyEcsAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(DelegateLambdaPass, location, member, name, unreachable));
             return;
         }
+
+        if (call.Listed) return; // a list's entities run one at a time by design
 
         // A ParallelFor's element is the loop's one column: the generator's own call (Kernel.VectorizeElements) gives the reason.
         if (call.Element is { } element)

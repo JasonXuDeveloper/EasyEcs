@@ -11,7 +11,8 @@ namespace EasyEcs.Generator;
 
 /// <summary>
 /// A lambda pass: <c>world.ForEach(static (ref Position p, in Velocity v) =&gt; …)</c> or <c>ForEachParallel</c>, with
-/// the caller's values before the lambda (<c>world.ForEach(dt, static (…, float dt) =&gt; …)</c>), or <c>ParallelFor</c>
+/// the caller's values before the lambda (<c>world.ForEach(dt, static (…, float dt) =&gt; …)</c>), the same <c>ForEach</c>
+/// over the entities of an EntityList, in its order, or <c>ParallelFor</c>
 /// over a buffer's elements (<c>world.ParallelFor(ref hits.Items, keep, static (ref Hit hit, float keep) =&gt; …)</c>,
 /// an <c>IForSpan&lt;T&gt;</c> job whose element is the loop's one column). The generator
 /// (SystemGenerator.Lambdas.cs) intercepts each call and runs the job a [ForEach] method with the lambda's parameters
@@ -34,16 +35,17 @@ internal static class LambdaPass
         } && arguments[arguments.Count - 1].Expression is ParenthesizedLambdaExpressionSyntax;
 
     /// <summary>
-    /// One of the World methods a lambda pass binds to: <c>ForEach</c> / <c>ForEachParallel</c> / <c>ParallelFor</c> whose
-    /// last parameter is a Delegate (ParallelFor's first is the buffer, by ref).
+    /// One of the methods a lambda pass binds to: World's <c>ForEach</c> / <c>ForEachParallel</c> / <c>ParallelFor</c> or
+    /// EntityList's <c>ForEach</c>, whose last parameter is a Delegate (ParallelFor's first is the buffer, by ref).
     /// </summary>
     public static bool IsTarget(IMethodSymbol? method) =>
-        method is { Name: ForEach or ForEachParallel or ParallelFor, IsStatic: false, Parameters.Length: > 0 } && Symbols.Named(method.ContainingType, Symbols.World)
+        method is { Name: ForEach or ForEachParallel or ParallelFor, IsStatic: false, Parameters.Length: > 0 }
+        && (Symbols.Named(method.ContainingType, Symbols.World) || Symbols.Named(method.ContainingType, Symbols.EntityList))
         && method.Parameters[method.Parameters.Length - 1].Type.SpecialType == SpecialType.System_Delegate
         && (method.Name != ParallelFor || method.Parameters[0].RefKind == RefKind.Ref);
 
     /// <summary>
-    /// A call of a lambda pass: the World method it binds to, its lambda (null when the body is no lambda written at the
+    /// A call of a lambda pass: the method it binds to, its lambda (null when the body is no lambda written at the
     /// call) and the types of the values before the lambda.
     /// </summary>
     public sealed class Call(IInvocationOperation operation, IAnonymousFunctionOperation? function, AnonymousFunctionExpressionSyntax? syntax)
@@ -52,6 +54,13 @@ internal static class LambdaPass
         public IAnonymousFunctionOperation? Function { get; } = function;
         public AnonymousFunctionExpressionSyntax? Syntax { get; } = syntax;
         public IMethodSymbol? Lambda => Function?.Symbol;
+
+        /// <summary>A pass over the entities of an EntityList, one at a time in the list's order.</summary>
+        public bool Listed => Symbols.Named(Operation.TargetMethod.ContainingType, Symbols.EntityList);
+
+        /// <summary>The call as a message names it: <c>world.ForEach</c>, <c>list.ForEach</c>.</summary>
+        public string Name => (Listed ? "list." : "world.") + Operation.TargetMethod.Name;
+
         public bool Parallel => Operation.TargetMethod.Name is ForEachParallel or ParallelFor;
 
         /// <summary>A ParallelFor over a buffer's elements: the element type (its first type argument), else null.</summary>
@@ -86,12 +95,12 @@ internal static class LambdaPass
         if (call.Function is not { } function || call.Lambda is not { } lambda || call.Syntax is not { } syntax)
             return "its last argument is no lambda written at the call: the generator compiles the lambda's body into a job, and a delegate made elsewhere has none";
         if (call.Invocation.Parent is ConditionalAccessExpressionSyntax || call.Invocation.Expression is not MemberAccessExpressionSyntax)
-            return "it is not called as world.ForEach(…): write the call on the World itself";
+            return $"it is not called as {call.Name}(…): write the call on the {(call.Listed ? "EntityList" : "World")} itself";
         captured = Captured(function);
         if (captured.Count > 0)
             return $"the lambda captures {Names(captured)}: a closure and a delegate per call, and a body that runs through the delegate; make it static and pass "
                    + (captured.Any(c => c is IParameterSymbol { IsThis: true } or INamedTypeSymbol) ? "the values it reads" : Names(captured))
-                   + $" before it: world.{call.Operation.TargetMethod.Name}({string.Join(", ", captured.Select(c => c.Name))}, static (…, {string.Join(", ", captured.Select(c => $"{TypeOf(c)?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} {c.Name}"))}) => …)";
+                   + $" before it: {call.Name}({string.Join(", ", captured.Select(c => c.Name))}, static (…, {string.Join(", ", captured.Select(c => $"{TypeOf(c)?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} {c.Name}"))}) => …)";
         if (lambda.IsAsync) return "the lambda is async: a pass runs its rows to the end before it returns";
         // An expression body that is a statement (h.Value += f.Value: a float) gives the lambda a value it drops; a block
         // that returns one, or an expression that is no statement, computes what nothing reads.
@@ -102,7 +111,7 @@ internal static class LambdaPass
         // A change filter looks back from a tick: the first value before the lambda, which the filter takes, not the lambda.
         bool since = Symbols.TracksSince(lambda);
         if (since && (call.Values.Length == 0 || call.Values[0].SpecialType != SpecialType.System_UInt64))
-            return $"its change filter needs the tick to look back from: pass it first, world.{call.Operation.TargetMethod.Name}(since, [Changed<T>] static (…) => …), a ulong such as a system's LastRunTick + 1";
+            return $"its change filter needs the tick to look back from: pass it first, {call.Name}(since, [Changed<T>] static (…) => …), a ulong such as a system's LastRunTick + 1";
         int components = 0, values = since ? 1 : 0;
         foreach (var p in lambda.Parameters)
         {
@@ -117,7 +126,7 @@ internal static class LambdaPass
                     return $"it takes '{p.Name}' by ref, but a lambda pass copies its values into the job: pass it by value, and collect results in a Reduce<T> or an Emit<T>";
                 case Symbols.ParamKind.Context:
                     if (values >= call.Values.Length)
-                        return $"parameter '{p.Name}' is a value the call does not pass: pass it before the lambda (world.{call.Operation.TargetMethod.Name}({p.Name}, static (…) => …))";
+                        return $"parameter '{p.Name}' is a value the call does not pass: pass it before the lambda ({call.Name}({p.Name}, static (…) => …))";
                     if (!SymbolEqualityComparer.Default.Equals(p.Type, call.Values[values]))
                         return $"value {values + 1} before the lambda is a {call.Values[values].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}, but parameter '{p.Name}' is a {p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}";
                     values++;

@@ -36,6 +36,7 @@ internal static class Symbols
     public const string ListedEntity = "EasyEcs.ListedEntity";
     public const string EntitySpan = "EasyEcs.EntitySpan";
     public const string World = "EasyEcs.World";
+    public const string EntityList = "EasyEcs.EntityList";
     public const string ComponentSet = "EasyEcs.ComponentSet";
     public const string DynamicBuffer = "EasyEcs.DynamicBuffer<T>";
     public const string TrackChanges = "EasyEcs.ITracked";

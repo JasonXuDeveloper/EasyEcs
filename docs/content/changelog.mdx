@@ -171,7 +171,8 @@ major or minor version that needs code changes? The
 - `foreach (var target in world.Prefetch<Health>(targets))` does the same for your own list of handles. `SaveEntities`
   and `DestroyEntities` prefetch their ids too. See
   [lists of handles](/en/docs/guide/basics/entities-and-components#prefetch).
-- `EntityList`: a list of handles that keeps each entity's row, for a list you walk several times before rows move. See
+- `EntityList`: a list of handles that keeps each entity's row, for a list you walk several times before rows move, in a
+  `foreach` or as a lambda pass, `list.ForEach(static (ref Health h) => ...)`. See
   [when to use which](/en/docs/guide/basics/entities-and-components#entity-list) and the
   [decision](/en/docs/decisions#d195-entity-list).
 - `Unlink` finds the link it drops in the relation index by its place in the buffer, not by a search. See the

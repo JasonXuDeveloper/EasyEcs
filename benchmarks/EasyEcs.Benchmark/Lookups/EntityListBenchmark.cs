@@ -152,19 +152,20 @@ public abstract class ListedUnits
 
 /// <summary>
 /// A tick that changes some units, then walks the list once: through the handles, through <c>world.Prefetch</c>, through
-/// DefaultEcs, and through an <see cref="EntityList"/>, without and with its prefetches. <c>Changes*</c> is the tick without
+/// DefaultEcs, and through an <see cref="EntityList"/>: its loop, without and with its prefetches, and its pass (<c>ForEach</c> of a
+/// lambda). <c>Changes*</c> is the tick without
 /// the walk, to subtract. No change is also the second and each later walk of a tick.
 /// </summary>
 [MemoryDiagnoser]
 public class EntityListBenchmark : ListedUnits
 {
-    [Params(10_000, 100_000, 262_144)] public int Units;
+    [Params(1_000, 10_000, 100_000, 262_144)] public int Units;
 
     /// <summary>
-    /// What the tick changes: nothing; 1 % of the units stunned (no row moves); 100 shots of a table no list holds; one, 0.1, 1
+    /// What the tick changes: nothing; 1 % of the units stunned (no row moves); 100 shots of a table no list holds; one, 1
     /// and 10 % of the units moved to another table.
     /// </summary>
-    [Params("none", "stun 1%", "shots", "move one", "move 0.1%", "move 1%", "move 10%")] public string Change;
+    [Params("none", "stun 1%", "shots", "move one", "move 1%", "move 10%")] public string Change;
 
     private int _moved;
     private int _stunned;
@@ -173,7 +174,7 @@ public class EntityListBenchmark : ListedUnits
     [GlobalSetup]
     public void Setup()
     {
-        _moved = Change switch { "move one" => 1, "move 0.1%" => Units / 1000, "move 1%" => Units / 100, "move 10%" => Units / 10, _ => 0 };
+        _moved = Change switch { "move one" => 1, "move 1%" => Units / 100, "move 10%" => Units / 10, _ => 0 };
         _stunned = Change == "stun 1%" ? Units / 100 : 0;
         _shot = Change == "shots" ? 100 : 0;
         Create(Units);
@@ -251,29 +252,12 @@ public class EntityListBenchmark : ListedUnits
         }
     }
 
-    /// <summary>The caller keeps its own array of handles: compared with the kept ones at every walk.</summary>
+    /// <summary>The body as a lambda pass over the list.</summary>
     [Benchmark]
-    public void OwnHandlesCompared()
+    public void Pass()
     {
         Tick();
-        Listed.Assign(Targets);
-        foreach (var target in Listed.Prefetch<Wounds>())
-        {
-            ref var wounds = ref target.Get<Wounds>();
-            wounds.Taken += Power - wounds.Resistance;
-        }
-    }
-
-    /// <summary>The loop hands out plain handles: the kept rows are only prefetched, each access looks its entity up.</summary>
-    [Benchmark]
-    public void PlainHandlesFromKeptRows()
-    {
-        Tick();
-        foreach (var target in Listed.Prefetch<Wounds>())
-        {
-            ref var wounds = ref target.Entity.Get<Wounds>();
-            wounds.Taken += Power - wounds.Resistance;
-        }
+        Listed.ForEach(static (ref Wounds wounds) => wounds.Taken += Power - wounds.Resistance);
     }
 
     [Benchmark] public void Changes() => Tick();
@@ -519,7 +503,8 @@ public class EntityListChurnBenchmark : ListedUnits
 }
 
 /// <summary>
-/// A list whose dead were not removed: every tenth target is destroyed, and each walk asks <c>IsAlive</c> before it reads. With
+/// A list whose dead were not removed: every tenth target is destroyed, and each loop asks <c>IsAlive</c> before it reads (the pass
+/// skips them itself). With
 /// <see cref="Shots"/> rows of a table no list holds go each tick, with <see cref="Moves"/> a listed unit changes tables.
 /// </summary>
 [MemoryDiagnoser]
@@ -575,6 +560,13 @@ public class EntityListDeadBenchmark : ListedUnits
         Tick();
         foreach (var target in Listed.Prefetch<Wounds>())
             if (target.IsAlive) target.Get<Wounds>().Taken += Power;
+    }
+
+    [Benchmark]
+    public void Pass()
+    {
+        Tick();
+        Listed.ForEach(static (ref Wounds wounds) => wounds.Taken += Power);
     }
 
     [Benchmark] public void Changes() => Tick();
@@ -707,6 +699,13 @@ public class EntityListOfThreeBenchmark : ListedUnits
         }
     }
 
+    [Benchmark]
+    public void Pass()
+    {
+        Move(Moved);
+        Listed.ForEach(static (ref Wounds wounds, in Armor armor, in Morale morale) => wounds.Taken += Power - wounds.Resistance - armor.Value * morale.Value);
+    }
+
     [Benchmark] public void Moves() => Move(Moved);
     [Benchmark] public void MovesDefaultEcs() => MoveDefault(Moved);
 }
@@ -798,6 +797,13 @@ public class EntityListShortBenchmark : ListedUnits
                 ref var wounds = ref target.Get<Wounds>();
                 wounds.Taken += Power - wounds.Resistance;
             }
+    }
+
+    [Benchmark]
+    public void Pass()
+    {
+        Move(Moved);
+        foreach (var targets in _lists) targets.ForEach(static (ref Wounds wounds) => wounds.Taken += Power - wounds.Resistance);
     }
 
     [Benchmark] public void Moves() => Move(Moved);
