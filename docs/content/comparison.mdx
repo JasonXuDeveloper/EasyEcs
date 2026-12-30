@@ -208,7 +208,7 @@ it runs as the plain loop.
 
 `EasyEcs_ListWalkedAgain` answers a different question, so do not read it as the cost of one access: the 10,000 targets are an
 [`EntityList`](/en/docs/guide/basics/entities-and-components#entity-list) that was walked before, and no row moved since. The
-list then goes to the rows it kept, still throws for a destroyed entity, and looks nothing up. The first walk, and the first one after
+list then goes to the rows it kept, still throws for a destroyed entity, and looks nothing up. `EasyEcs_ListPassedAgain` is the same walk as a lambda pass, `targets.ForEach(static (ref Wounds w) => …)`. The first walk, and the first one after
 rows moved, cost more ([numbers](/en/docs/decisions#d195-entity-list)). For work on many entities of a kind, a query walks the rows in order and needs no handle.
 
 ## Many small tables [#fragmentation]

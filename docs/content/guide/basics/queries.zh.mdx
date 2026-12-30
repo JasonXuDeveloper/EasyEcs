@@ -563,6 +563,7 @@ world.ForEach(mark + 1, [Changed<Shield>] static (in Shield shield) => Console.W
 需要写成 `[ForEach]` 方法。并行 lambda 不能接收 `ref` 单例组件，也不能做结构变更。写成相邻语句、遍历同一批行的两个 lambda 遍历，在大表上可能合并成
 一次遍历；照顺序写就好。
 
+只处理一个 [`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 里的实体时，写 `list.ForEach(static (ref Health h) => …)`，按列表的顺序执行。
 对一个[动态缓冲](/zh/docs/guide/data/dynamic-buffers)的元素做同样的事是
 [`world.ParallelFor`](/zh/docs/guide/performance/threading#parallel-for)。分析器会检查每个 lambda 遍历：捕获了变量、是 `async` 或返回值的
 lambda 是错误（[EECS095](/zh/docs/guide/help/analyzer#eecs095)，有代码修复把捕获的值改成传入）；方法体用到生成文件访问不到的 `private` 成员时，

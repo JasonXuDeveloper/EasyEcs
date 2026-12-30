@@ -163,12 +163,13 @@ public ref struct MovementSystem
 ### 句柄列表 [#lists-of-handles]
 
 代码自己存着一批实体时，就遍历这些句柄。`world.Prefetch<Health>(targets)` 还是这个循环，只是后面几行已经提前从内存取来。
-`EntityList` 会记住每个实体的行，再次遍历时，只要行没有移动就不用查找。
+`EntityList` 会记住每个实体的行，再次遍历时，只要行没有移动就不用查找；
+`list.ForEach(static (ref Health h) => ...)` 只对列表里的实体做一次 [lambda 遍历](#lambda-passes)。
 
 - **适合：** 技能的目标、房间成员、待处理队列。实体被销毁或换表之前要遍历好几次的用 `EntityList`，只遍历一次的用 `world.Prefetch`。
 - **别用于：** 查询的全部匹配：写 `[ForEach]` 方法。
 - **开销：** 两种循环都不分配内存。`world.Prefetch` 在 World 超出一个核心的 L2 缓存后才有用；`EntityList` 每个实体占 16 字节，
-  行移动之后的第一次遍历还要核对记下的行。
+  行移动之后的第一次遍历还要找出哪些实体移动过。
 - **指南：** [遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)、
   [多次遍历同一个列表](/zh/docs/guide/basics/entities-and-components#entity-list)
 

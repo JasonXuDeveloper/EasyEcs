@@ -20,7 +20,7 @@ icon: Signpost
 | 在方法里写一小段遍历 | [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes) | 变长了，或需要名字和单独的测试：换 `[ForEach]` 方法 |
 | 跨行保留状态，或把作业对象传来传去 | [结构体作业](/zh/docs/guide/basics/queries#foreach-a-struct-job) | 状态只是汇总值时：[`Reduce<T>`](/zh/docs/guide/basics/singletons#totals) 在任意线程数下都可用 |
 | 处理一个实体（一个请求、一条消息） | [`[EntityMethod]`](/zh/docs/guide/basics/queries#run-on-one-entity) | 只读写一个组件一次：直接用[实体的成员](/zh/docs/guide/basics/entities-and-components#read-write-add-remove) |
-| 遍历自己存的一批句柄 | [`world.Prefetch<T>(list)`](/zh/docs/guide/basics/entities-and-components#prefetch) | 行移动之前要遍历好几次：[`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) |
+| 遍历自己存的一批句柄 | [`world.Prefetch<T>(list)`](/zh/docs/guide/basics/entities-and-components#prefetch) | 行移动之前要遍历好几次：[`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 和它的 `list.ForEach(…)` |
 | 知道匹配了多少，或有没有 | [`Count` / `Any`](/zh/docs/guide/basics/queries#count) | 反正接下来要逐个访问 |
 | 每 N 次更新运行一次 | [`[UpdateInterval(N)]`](/zh/docs/guide/basics/systems#update-interval) | 尖峰太高时：[`Slices`](/zh/docs/guide/basics/systems#slices) 每次更新处理一部分行 |
 | 每个 tick 最多处理 N 个 | [`[ForEach(MaxRows = N)]`](/zh/docs/guide/changes/structural-changes#budget) | 调用方不是系统时：[`CollectIds`](/zh/docs/guide/basics/queries#collect-ids) |

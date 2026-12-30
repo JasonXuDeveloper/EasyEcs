@@ -3397,7 +3397,8 @@ public ref struct Heating
 
 `world.ForEach(static (ref Position p) => ...)` runs a job the generator writes at the call. It needs a `static` lambda
 written right there, with the parameters of a `[ForEach]` method plus the values passed before it, in order. A lambda that
-captures a local would allocate a closure on every call, so it gets no job, and the call throws when it runs.
+captures a local would allocate a closure on every call, so it gets no job, and the call throws when it runs. The same
+holds for `list.ForEach(...)` over an [`EntityList`](/en/docs/guide/basics/entities-and-components#entity-list).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS095
 public static class Healing

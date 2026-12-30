@@ -619,7 +619,8 @@ none with `[With<T>]`. `Maybe<T>`, spans and grid tiles need a `[ForEach]` metho
 `ref` singleton or change structure. Two lambda passes written as neighboring statements over the same rows may run as
 one walk on large tables; write them in order and let it.
 
-The same call over one list of a [dynamic buffer](/en/docs/guide/data/dynamic-buffers) is
+`list.ForEach(static (ref Health h) => …)` runs a lambda pass over the entities of an
+[`EntityList`](/en/docs/guide/basics/entities-and-components#entity-list) alone, in the list's order. The same call over one list of a [dynamic buffer](/en/docs/guide/data/dynamic-buffers) is
 [`world.ParallelFor`](/en/docs/guide/performance/threading#parallel-for). The analyzer checks every lambda pass: a
 lambda that captures, is `async` or returns a value is an error ([EECS095](/en/docs/guide/help/analyzer#eecs095), with a
 code fix that passes captured values), a body that uses a `private` member the generated file cannot reach runs

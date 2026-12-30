@@ -311,7 +311,7 @@ Markdown copy of every page.
 - **Grids** shaded one cell or tile at a time ([grids](https://ecs.xgamedev.net/en/docs/guide/performance/grids)) and **neighbor pairs** with
   `[Neighbor]` ([pairs](https://ecs.xgamedev.net/en/docs/guide/performance/pairs)).
 - **Lists of handles**: `world.Prefetch<T>(list)` for a loop in a large world, and `EntityList`, which keeps each entity's row,
-  for a list walked several times
+  for a list walked several times, in a `foreach` or as `list.ForEach(static (ref Health h) => ...)`
   ([entities](https://ecs.xgamedev.net/en/docs/guide/basics/entities-and-components#prefetch)).
 - **Other languages**: `EasyEcs.Native` with bindings for C, Rust, Node and Go
   ([native interop](https://ecs.xgamedev.net/en/docs/guide/production/interop)).

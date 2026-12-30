@@ -1,20 +1,22 @@
 <doc>
-  <member name="T:EasyEcs.EntityList" source="6326233f74bf">
+  <member name="T:EasyEcs.EntityList" source="066d15d7be62">
     <summary>
       要遍历不止一次的实体列表（技能的目标、房间的成员）：它记住每个实体的行，遍历时就不用再查找实体。
+      <c>targets.ForEach(static (ref Health h) =&gt; h.Value -= 1)</c>，或者
       <c>foreach (var target in targets) target.Health.Value -= 1;</c>
     </summary>
     <remarks>
-      列表里的实体所在的表，只要没有实体被销毁或移到别的表，遍历就直接用记下的行；否则先核对每个行，只重新查找移动过的实体。
+      列表里的实体所在的表，只要没有实体被销毁或移到别的表，遍历就直接用记下的行；否则先找出列表里有哪些实体移动过，只重新查找它们。
       两种情况用起来没有区别：访问得到的和实体自己的访问（<see cref="M:EasyEcs.Entity.Get``1" />）一样，循环体移动或销毁了实体之后也是，
       包括当前这个。两次这样的改动之间只遍历一次的列表，和遍历句柄数组相比没有好处：那里用 <c>world.Prefetch</c>。
       <para>
-        已销毁的实体会留在列表里，直到把它移除：遍历照样给出它，<see cref="P:EasyEcs.ListedEntity.IsAlive" /> 为 false，需要组件的访问会抛异常。
-        遍历期间不能改动列表：遍历在下一步抛异常，和 <c>List&lt;T&gt;</c> 一样。
+        已销毁的实体会留在列表里，直到把它移除：遍历照样给出它，<see cref="P:EasyEcs.ListedEntity.IsAlive" /> 为 false，需要组件的访问会抛异常；<c>ForEach</c> 会跳过它。
+        遍历期间不能改动列表：<c>foreach</c> 在下一步抛异常，和 <c>List&lt;T&gt;</c> 一样；在 <c>ForEach</c> 的函数体里，改动的那次调用自己抛异常。
       </para>
       <para>
         线程：由 World 的所有者线程添加、移除和遍历。并行阶段里结构不会变，所以它的系统可以同时遍历同一个列表，但都不能改动列表。
-        每个实体占 16 字节，只在扩容时分配内存。
+        每个实体占 16 字节，只在扩容时分配内存；
+        有列表的 World 还会记录移动过的实体，每个实体最多 4 字节加一位。
       </para>
     </remarks>
     <seealso cref="M:EasyEcs.World.Prefetch``1(System.ReadOnlySpan{EasyEcs.Entity})" />
@@ -59,5 +61,32 @@
   </member>
   <member name="M:EasyEcs.EntityList.RemoveAtSwapBack(System.Int32)" source="78f438844b84">
     <summary>移除 <paramref name="index" /> 处的实体：最后一个实体补到它的位置，其他实体保留各自的行。O(1)。</summary>
+  </member>
+
+  <member name="M:EasyEcs.EntityList.ForEach(System.Delegate)" source="f7e1d4d07e03">
+    <summary>
+      对列表里每个存活、并且有它所接收组件的实体执行 <paramref name="body" />（一个静态 lambda），按列表的顺序，一次一个：
+      <c>targets.ForEach(static (ref Burning b) =&gt; b.Left -= 1)</c>。
+      lambda 的参数和过滤条件都和 <see cref="M:EasyEcs.World.ForEach(System.Delegate)" /> 的一样，生成器也用同样的方式编译这处调用。
+      用 <c>foreach</c> 遍历列表做的是同样的事，但每个实体都要经过句柄；这里对同一张表里的一块实体只找一次列。加了两次的实体执行两次。
+      函数体可以改动实体（被它销毁或失去组件的，之后会跳过），不能改动列表。不分配内存。由所有者线程或并行阶段里的系统调用。
+      O(列表里的实体数)。
+    </summary>
+    <param name="body">写在调用处的静态 lambda。</param>
+    <exception cref="T:System.InvalidOperationException">生成器没有编译这处调用（EECS095 说明原因），或者函数体改动了列表。</exception>
+  </member>
+  <member name="M:EasyEcs.EntityList.ForEach``1(``0,System.Delegate)" source="86b0b0c4500c">
+    <summary>
+      对列表里每个存活、并且有它所接收组件的实体执行 <paramref name="body" />（一个静态 lambda），按列表的顺序，一次一个：
+      <c>targets.ForEach(dt, static (ref Burning b, float dt) =&gt; b.Left -= dt)</c>。
+      lambda 的参数和过滤条件都和 <see cref="M:EasyEcs.World.ForEach(System.Delegate)" /> 的一样，生成器也用同样的方式编译这处调用。
+      用 <c>foreach</c> 遍历列表做的是同样的事，但每个实体都要经过句柄；这里对同一张表里的一块实体只找一次列。加了两次的实体执行两次。
+      函数体可以改动实体（被它销毁或失去组件的，之后会跳过），不能改动列表。不分配内存。由所有者线程或并行阶段里的系统调用。
+      O(列表里的实体数)。
+    </summary>
+    <typeparam name="TValue1"><paramref name="value1" /> 的类型。</typeparam>
+    <param name="value1">lambda 前面的第一个值，遍历期间存在 job 里：lambda 第一个不是组件、单例或 EasyEcs 参数的参数，按顺序对应；有变更过滤时，它是回看的起点 tick（一个 <c>ulong</c>，lambda 不接收它）。</param>
+    <param name="body">写在调用处的静态 lambda。</param>
+    <exception cref="T:System.InvalidOperationException">生成器没有编译这处调用（EECS095 说明原因），或者函数体改动了列表。</exception>
   </member>
 </doc>
