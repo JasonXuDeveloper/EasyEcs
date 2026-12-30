@@ -1,5 +1,5 @@
 <doc>
-  <member name="T:EasyEcs.EntityList" source="066d15d7be62">
+  <member name="T:EasyEcs.EntityList" source="0a05a0c1cd4d">
     <summary>
       要遍历不止一次的实体列表（技能的目标、房间的成员）：它记住每个实体的行，遍历时就不用再查找实体。
       <c>targets.ForEach(static (ref Health h) =&gt; h.Value -= 1)</c>，或者
@@ -16,7 +16,7 @@
       <para>
         线程：由 World 的所有者线程添加、移除和遍历。并行阶段里结构不会变，所以它的系统可以同时遍历同一个列表，但都不能改动列表。
         每个实体占 16 字节，只在扩容时分配内存；
-        有列表的 World 还会记录移动过的实体，每个实体最多 4 字节加一位。
+        实体移动之后又遍历列表的 World，还会从那时起记录移动过的实体，每个实体最多 4 字节加一位。
       </para>
     </remarks>
     <seealso cref="M:EasyEcs.World.Prefetch``1(System.ReadOnlySpan{EasyEcs.Entity})" />

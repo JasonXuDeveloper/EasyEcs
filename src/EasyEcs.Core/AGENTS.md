@@ -176,7 +176,8 @@ Lookups/EntityList.cs   EntityList, a list of entities that keeps each one's tab
                         what a pass over it starts with (the prefetching walks and the passes per arity are ArityGenerator's
                         EntityListWalks.g.cs and EntityListPasses.g.cs)
 Lookups/VacatedRows.cs  the entities that left their row since a count, for the lists of a world: the log (World.VacatedLog, from the
-                        first list on: Archetype.Vacate(index) writes it, a change of a whole table sets World.Unlogged) and
+                        first walk of a list that finds rows vacated since the one before: World.LogVacated writes it, a change of a
+                        whole table sets World.Unlogged) and
                         the bit per entity id built from it once enough places ask (Between; one thread builds, others check in full)
 Lookups/ListedEntity.cs an EntityList walk's element: Get / Read / TryGetRef / Has / TryGet go to the kept row or, once a row of the
                         world moved, through the entity (its generated members are ComponentGenerator's)

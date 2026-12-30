@@ -18,7 +18,7 @@ While no entity of the tables the list's entities are in is destroyed or moves t
 
 A destroyed entity stays in the list until it is removed: a walk hands it out, [`ListedEntity.IsAlive`](/en/docs/reference/listedentity#isalive) is false and an access that needs the component throws; a `ForEach` skips it. The list may not change while it is walked: a `foreach` throws at its next step, as over a `List<T>`, and in the body of a `ForEach` the change itself throws.
 
-Threads: the world's owner thread adds, removes and walks. Systems of a parallel stage may walk one list at once, as nothing changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows; a world with a list also logs the entities that move, at most 4 bytes and a bit for each of its entities.
+Threads: the world's owner thread adds, removes and walks. Systems of a parallel stage may walk one list at once, as nothing changes the structure there, but none of them may change the list. It holds 16 bytes per entity and allocates only when it grows; a world whose lists are walked again after such changes also logs the entities that move, at most 4 bytes and a bit for each of its entities.
 
 ## Constructors
 

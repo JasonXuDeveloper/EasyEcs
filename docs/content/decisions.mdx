@@ -5435,8 +5435,8 @@ inlined, and `tools/perf/inlining.sh` checks that class by default, so CI does t
 - **Kept rows are never trusted blindly.** The world counts the rows that lost their entity (moved, destroyed, sorted, restored),
   and each table remembers the count at its last one. A block of 64 entities that all sit in one table is right while that
   table lost none, once a walk found every place in it right.
-- **After rows moved, the list's ids are tested against the entities that moved.** Once a world has a list, each row that loses its
-  entity writes who left and who took the row into a ring (8 bytes a removal; at most 4 bytes per entity id in all). The
+- **After rows moved, the list's ids are tested against the entities that moved.** Once a list was walked again after rows moved, each row that
+  loses its entity writes who left and who took the row into a ring (8 bytes a removal; at most 4 bytes per entity id in all). The
   next walk turns the entries since a block's last check into a set, one bit per entity id: 32 KB for 262,144 entities, where asking the
   tables is a random read per entity. Only the entities found are looked up. A whole table rewritten (cleared, sorted, restored),
   a ring that was overrun, few entities per entry, and a second system of a parallel stage while another reads the set take the
@@ -5484,7 +5484,9 @@ records again for the same answer, and DefaultEcs, which has no such step, was u
 - **After rows moved, a pass gains little over `foreach`**: with the entities in several tables, each one finds its column through its
   table. DefaultEcs, which keeps no tables, stays ahead there.
 - **At 10,000 entities**, all in the L2, DefaultEcs is ahead of `foreach` by a third; the pass is ahead of both.
-- **A structural change in a world with a list** pays for the ring: 2 ns more a move (3-4 % of one). Without a list it is level.
+- **A move in a world that logs** writes one 8-byte entry more: within 3 % of one that writes none. A list that is
+  walked once, or changed and never walked, does not start the log.
+
 **Considered.**
 - **One version for the whole world** (the first form: `StorageVersion`). Every created entity, and every component that came or went
   in place, made the next walk check all rows: 1.6-2.6 times the time after 100 rows of an unlisted table changed.
@@ -5492,8 +5494,12 @@ records again for the same answer, and DefaultEcs, which has no such step, was u
   entity, as much as the comparison it saves: with one listed entity moved the walk took 1.7-2.4 times as long.
 - **AVX2 gathers for the test against the set** took 10-14 % off with one entity moved. x86 only, and slow on Zen and on Intel chips with
   the fix for Downfall, so the scalar loop stayed.
-- **Reading the id of the entity that takes the row before the move, or returning it from the move**, cost each removal 5 %: it is read back
-  from the new row. Two ring entries a removal instead of one cost more, too.
+- **Writing the ring entry after the row moved** cost a tick of moves and removals up to 8 %: the entry is written before, inlined. Two
+  entries a removal instead of one cost more, too.
+- **Marking the block of a removed entity unchecked** (the first form of `RemoveAtSwapBack`). With 1 % of 100,000 entities replaced each
+  tick, half the blocks lost what was known of them, and the two walks after it took 4-10 % longer than without a ring. The entity
+  that takes the place now brings the check of its own block, the older of the two counts: 9-17 % shorter.
+- **The ring from the first list on**: 1 % of 100,000 entities replaced each tick and never walked took 11-16 % longer.
 - **The caller keeps an ordinary array**, compared with the kept handles at each walk: 25, 350 and 1,157 µs with nothing changed,
   because every walk reads both.
 - **A walk that hands out plain `Entity` handles**: 44, 961 and 3,146 µs, slower than the handles alone, because each access looks the
