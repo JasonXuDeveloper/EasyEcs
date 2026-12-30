@@ -2333,11 +2333,10 @@ numbers are written once about the final code).
             entry's size and the handle's world are the distance. Two instructions fewer on today's path: level. Numbers in
             D187's "Considered"; the verdict and what would change it in `docs/owner-review.md`.
       - [x] **A list of handles that keeps its rows** (owner, L77 and L79): `EntityList`, D195 (its numbers, where it loses, what was
-            tried). A list walked again is level with DefaultEcs from 100,000 entities on and a third behind at 10,000. Left: the CI
+            tried).
+      - [x] **A pass over an `EntityList`, and a cheaper check after rows moved** (owner, L80): `targets.ForEach(lambda)`, ahead of
+            DefaultEcs at every size while no row moved, and moved entities found through the world's ring of them; D195. Left: the CI
             numbers of `EntityListBenchmark` and `RandomAccessComparison`, with the site's rerun.
-      - [ ] **A pass over an `EntityList`, and a cheaper check after rows moved** (owner, L80; asked to look for more to optimize):
-            `designs/list-pass.md`, branch `list-pass`. Prototypes measured; the implementation is running. After it the CI numbers
-            of `EntityListBenchmark` and `RandomAccessComparison` run again.
       - [x] **Many rows chasing few entities** (found in the CI run 52473752493, `LookupBenchmark.Chase*` at 100,000 slower than in
             October): the pass prefetched targets that never left the cache. A run's ids are sampled now (D147): 430 to 250 us, in
             parallel 127 to 66. Scattered targets and a fused walk at 262,144 entities level.
