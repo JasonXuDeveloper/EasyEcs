@@ -205,6 +205,9 @@ after the change on the machine of the time; they are history, not the current r
 | [D194](#d194-one-call-site) | A pass calls its job in one place per method |
 | [D195](#d195-entity-list) | `EntityList` keeps the row of each entity it lists |
 | [D196](#d196-rare-calls) | A loop's rare calls come after its vectors |
+| [D197](#d197-fields-in-place) | A statement of one field works on the interleaved lanes; a step under a mask is one operation |
+| [D198](#d198-fused-in-fast) | `FloatMode.Fast` fuses a product and a sum |
+| [D199](#d199-step-constants) | On ARM64 the constants of a constant number of steps are made before the rows |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -1777,7 +1780,7 @@ Later steps took `Vector512` (where the hardware runs it, then `Vector<T>`),
   sum and `a[i]++` is scalar (`vaddss`, `vmulss`, compare and branch, `add`, `inc`): bounds checks go, loops are never
   vectorized. A per-row method stays one row per instruction unless something writes the vector loop.
 - **The same results, so nothing to opt into.** Each lane runs the scalar code's IEEE operations in its order: no
-  reassociation, no fused multiply-add the code did not write, `Vector.Min` / `Max` / `SquareRoot` / `Abs` equal to
+  reassociation, no fused multiply-add the code did not write (`FloatMode.Fast` allows it, [D198](#d198-fused-in-fast)), `Vector.Min` / `Max` / `SquareRoot` / `Abs` equal to
   `Math`'s on NaN, ±0 and infinities, shifts masked as C# masks them. A unit test runs three kernels at 1, 7 and 1,003
   rows over two tables, with NaN, ±0, infinities and random ints, and compares the bits with the method called row by
   row. Change ticks and access sets are those of the per-row method. A switch would only let code be slower.
@@ -5543,3 +5546,62 @@ A tick of `WorldSimulationBenchmark` at 100,000 entities went from 884 to 824 µ
 
 **Considered.** Making room for a run's marks and records before its loop would remove the calls. It would also reserve memory
 for every row of every run, where most passes mark a few.
+
+## D197. A statement of one field works on the interleaved lanes [#d197-fields-in-place]
+
+**Decision.** A component of 2 to 4 fields lies in memory as X Y Z X Y Z. A vector loop takes the fields apart only when that pays.
+
+- **Statements of single fields.** `v.Y -= g`, or `if (p.Y < 0) p.Y = 0`, no longer takes X, Y and Z apart when the other statements
+  treat all fields alike. The constant becomes a vector that changes nothing at the other fields' places, and the
+  condition a mask of its own places.
+- **When it pays.** The generator counts the work spent on lanes of other fields against the shuffles saved, and takes the fields
+  apart as before where that is less work.
+- **Steps under a condition.** Where a mask is a vector, a true lane is the integer -1. So `x -= 1` under a condition is an addition of
+  the mask, `x += 1` a subtraction, and `x = 0` an and-not, each in place of an operation and a select.
+- **Loads that pin nothing.** On ARM64 each load or store of two to four fields pinned its column again, which stores to the
+  stack frame every time. A table's columns never move, so these calls take the address as it is. Loops over
+  spans and tile cells, whose memory may move, keep the pin.
+
+**Why.** Taking fields apart and putting them back were most of the instructions of such loops.
+
+**Numbers** (`AxisLoopBenchmark`, 2.10 GHz Sapphire Rapids VM, .NET 10, ns per pass, the better of two rounds, 0 B). `Fall` is gravity on one
+axis, a move and a floor. `FallWide` is the same on `double`. `Turn` changes one field of two. `Hurt` counts a timer down
+under a condition.
+
+| Loop | Rows | AVX-512 before | AVX-512 after | AVX2 before | AVX2 after |
+| --- | --- | --- | --- | --- | --- |
+| `Fall` | 1,000 | 546 | 295 | 778 | 525 |
+| | 10,000 | 5,383 | 5,709 | 8,061 | 5,745 |
+| | 100,000 | 74,653 | 71,517 | 89,005 | 78,225 |
+| `FallWide` | 1,000 | 1,095 | 598 | 1,544 | 1,070 |
+| `Turn` | 1,000 | 95 | 75 | 263 | 161 |
+| | 100,000 | 19,023 | 18,631 | 26,631 | 18,839 |
+| `Hurt` | 1,000 | 95 | 81 | level | level |
+
+From 10,000 rows on, `Fall` waits for memory on AVX-512, and nine processes each put it at 1.02 of the time before, within their spread.
+The pin was measured on an Apple M4, on hand-written loops: `Fall` went from 0.513 to 0.366 ns a row at 1,024 rows.
+
+**Considered.** Taking the form wherever it is correct made two loops slower (`Settle` 1.2 times on AVX2, `Wrap` 1.4 times on AVX-512),
+which is why the generator counts. Integers under a condition keep the masked select where the CPU has mask registers.
+
+## D198. `FloatMode.Fast` fuses a product and a sum [#d198-fused-in-fast]
+
+**Decision.** Under `FloatMode.Fast`, `a * b + c`, `c - a * b` and `a * b - c` of floats are one fused operation where the CPU has it, rounded once
+instead of twice. `FloatMode.Exact`, the default, never does this.
+
+**Why.** Fusing changes the last bits, and `Fast` is where the method's author accepts that. A CPU without the operation
+multiplies and adds, so results can differ between machines, as `Fast` already says.
+
+**Numbers** (the nearest of 16 points for each row, same machine, µs per pass at 1,000 rows, 0 B): 5.37 before and 5.07 after on AVX2; 2.53
+and 2.55 on AVX-512, which is level.
+
+## D199. On ARM64 the constants of a constant number of steps are made before the rows [#d199-step-constants]
+
+**Decision.** A method that runs a helper's loop of a constant number of steps, such as the nearest of 16 fixed points, reads its
+constants at every step. On ARM64 the vector loop makes them once, before its rows, and reads them from the stack
+frame. It does so from 64 rows on.
+
+**Why.** ARM64 has no operation that spreads a number from memory over the lanes as part of an addition or a compare. Each constant
+was a load of its own for every vector of rows. x64 has that operation, so nothing changes there.
+
+**Numbers.** On an Apple M4, a hand-written loop of this form went from 2.79 to 2.41 ns a row.

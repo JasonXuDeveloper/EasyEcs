@@ -184,6 +184,11 @@ major or minor version that needs code changes? The
   [dynamic buffers](/en/docs/guide/data/dynamic-buffers#pool).
 - `Reserve` also reserves index keys, cleanup rows, free ids and index records, so a reserved world allocates nothing
   to reach its peak. See [prefabs](/en/docs/guide/basics/prefabs#reserve).
+- Vector loops over components of several fields: a statement of one field (gravity on `Y`, a floor) no longer takes the fields
+  apart where that costs more, and timers counted down under a condition take fewer instructions. See the
+  [decision](/en/docs/decisions#d197-fields-in-place).
+- `FloatMode.Fast` fuses `a * b + c` into one operation where the CPU has it. See the
+  [decision](/en/docs/decisions#d198-fused-in-fast).
 - Vector loops use the hardware's widths on x64 and ARM64. For Native AOT, set `IlcInstructionSet` to get the AVX
   forms (the templates and samples do). See [Native AOT](/en/docs/faq#native-aot).
 - Native AOT's default x64 baseline (no AVX): loops over optional components and masked rows check no class on each

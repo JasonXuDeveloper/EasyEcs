@@ -103,6 +103,9 @@ public partial interface ILane<TSelf, T>
     /// (<c>Math.FusedMultiplyAdd</c>, the vector operation of that name: shape 9's Travel).
     /// </summary>
     static abstract TSelf FusedMultiplyAdd(TSelf a, TSelf b, TSelf c);
+
+    /// <summary>a * b + c, rounded once where the hardware fuses them, twice elsewhere (FloatMode.Fast, D198).</summary>
+    static abstract TSelf MultiplyAddEstimate(TSelf a, TSelf b, TSelf c);
 }
 
 public partial struct Lane512<T>
@@ -123,6 +126,9 @@ public partial struct Lane512<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> FusedMultiplyAdd(Lane512<T> a, Lane512<T> b, Lane512<T> c) =>
         typeof(T) == typeof(float) ? new(Vector512.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
         : new(Vector512.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> MultiplyAddEstimate(Lane512<T> a, Lane512<T> b, Lane512<T> c) =>
+        typeof(T) == typeof(float) ? new(Vector512.MultiplyAddEstimate(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
+        : new(Vector512.MultiplyAddEstimate(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
 }
 
@@ -168,6 +174,9 @@ public partial struct Lane256<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> FusedMultiplyAdd(Lane256<T> a, Lane256<T> b, Lane256<T> c) =>
         typeof(T) == typeof(float) ? new(Vector256.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
         : new(Vector256.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> MultiplyAddEstimate(Lane256<T> a, Lane256<T> b, Lane256<T> c) =>
+        typeof(T) == typeof(float) ? new(Vector256.MultiplyAddEstimate(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
+        : new(Vector256.MultiplyAddEstimate(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
 }
 
@@ -211,6 +220,9 @@ public partial struct Lane128<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> FusedMultiplyAdd(Lane128<T> a, Lane128<T> b, Lane128<T> c) =>
         typeof(T) == typeof(float) ? new(Vector128.FusedMultiplyAdd(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
         : new(Vector128.FusedMultiplyAdd(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> MultiplyAddEstimate(Lane128<T> a, Lane128<T> b, Lane128<T> c) =>
+        typeof(T) == typeof(float) ? new(Vector128.MultiplyAddEstimate(a.V.AsSingle(), b.V.AsSingle(), c.V.AsSingle()).As<float, T>())
+        : new(Vector128.MultiplyAddEstimate(a.V.AsDouble(), b.V.AsDouble(), c.V.AsDouble()).As<double, T>());
 #pragma warning restore CS1591
 }
 

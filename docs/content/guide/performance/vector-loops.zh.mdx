@@ -382,7 +382,8 @@ public ref struct MeasureSpeed
 | `Exact`（默认） | 逐位一致：方法体其余部分足够重时逐通道调用，否则方法保持标量 | 方法保持标量 |
 | `Fast` | 用 .NET 的向量近似，与标量函数相差约 2 ulp 以内（`Tan` 在 4 以内） | 每条通道各加各的，舍入不同 |
 
-`float` 的 `Pow` 可以用任意指数，`double` 的 `Pow` 只有 2、3、4、-1、-2 和 0.5 次方有向量形式。`Fast` 除以常量时改为乘它的倒数。
+`float` 的 `Pow` 可以用任意指数，`double` 的 `Pow` 只有 2、3、4、-1、-2 和 0.5 次方有向量形式。`Fast` 除以常量时改为乘它的倒数；
+CPU 有融合乘加指令时，`a * b + c` 只舍入一次（[D198](/zh/docs/decisions#d198-fused-in-fast)）。
 `Fast` 的结果可能和方法不同，也可能和另一台机器不同，和 Burst 的 `FloatMode.Fast` 一样。整数求和，以及任何通道类型的 `Min` / `Max`，两种模式下都精确。
 
 ```csharp tab="Exact" doccheck=expect-EECS055

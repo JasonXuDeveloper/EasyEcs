@@ -212,8 +212,8 @@ public enum FloatMode
 
     /// <summary>
     /// Float sums of a reduction may add their rows in another order (per vector lane), so they round differently, and
-    /// trigonometric, exponential and logarithm functions take vector approximations: results may differ from the method's and
-    /// between machines.
+    /// trigonometric, exponential and logarithm functions take vector approximations. A product and a sum are fused, rounded
+    /// once, where the CPU can. Results may differ from the method's and between machines.
     /// </summary>
     Fast,
 }

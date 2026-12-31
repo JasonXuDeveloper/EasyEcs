@@ -340,13 +340,19 @@ public sealed partial class SystemGenerator
                 hoist.Fold.Append($"if ({of(Hardware(simd))} && {hoist.Count} >= {of(vector)}.Count)\n{{\n").Append(Indent(Tagged(of(simd.Fold), tag))).Append("}\n");
             }
             Width(s => Wide(s, null), "w");
-            Width(s => Narrow(s, null), "n");
+            Width(s => Moving(Narrow(s, null)), "n");
             // Vector128 after Vector<T>: a row of a cell method narrower than Vector<T> (16 bytes of a tile's row on AVX2);
             // only for text that calls no helper of one width (LaneMath, Interleaved: their Vector<T> and 512 forms).
             if (with128 && !OfOneWidth.Any(h => body.IndexOf(h, System.StringComparison.Ordinal) >= 0)) Width(Width128, "q");
         }
         return text.ToString();
     }
+
+    /// <summary>
+    /// A loop's text over elements the GC may move (a span the method holds, a tile's cells), where a table's columns stay
+    /// in place: its loads and stores of several fields through the forms that pin them (<c>Interleaved.LoadMoving2</c>).
+    /// </summary>
+    private static string Moving(string text) => Regex.Replace(text, @"\bInterleaved\.(Load|Store)([234])\(", "Interleaved.$1Moving$2(");
 
     /// <summary>
     /// Where a cell pass puts a reduction's accumulators and fold: once per tile around the walk (<see cref="Setup"/>
@@ -376,7 +382,7 @@ public sealed partial class SystemGenerator
         System.Text.RegularExpressions.Regex.Replace(text, @"\b__(id|a)(\d+)(?!\d)", "__$1$2" + tag);
 
     /// <summary>The Vector128 loop's text: <see cref="Narrow"/>'s, the vector type Vector128.</summary>
-    private static string Width128(string s) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512).Replace(Kernel.MarkNarrow, "")).Replace(WideGuard, "")
+    private static string Width128(string s) => MaskedNumbers(Lines(s, Kernel.Mark128, Kernel.Mark512).Replace(Kernel.MarkNarrow, "")).Replace(WideGuard, "")
         .Replace(Kernel.SquareRoot, Vector128 + ".Sqrt(").Replace(Kernel.V, Vector128).Replace(Kernel.LanesForm, "");
 
     private const string Vector128 = "global::System.Runtime.Intrinsics.Vector128";

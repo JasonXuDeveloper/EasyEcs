@@ -120,6 +120,49 @@ public static partial class Interleaved
         return Vector512.Equals(Vector512.Create((long)(rows >> first)) & bits, bits);
     }
 
+    // The lanes of some fields of a flat loop's vector (Kernel.FieldLanes, D197): a column as lanes, no field split out, so
+    // lane j of the place-th vector of a chunk of whole rows holds field (place * Count + j) % fields. Tables of the
+    // fields' bits: a row of 2 as two rows of a row of 4.
+    private static ReadOnlySpan<int> Fields3x32 => [1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4];
+    private static ReadOnlySpan<int> Fields4x32 => [1, 2, 4, 8, 1, 2, 4, 8, 1, 2, 4, 8, 1, 2, 4, 8];
+    private static ReadOnlySpan<long> Fields3x64 => [1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4, 1, 2, 4];
+    private static ReadOnlySpan<long> Fields4x64 => [1, 2, 4, 8, 1, 2, 4, 8];
+
+    /// <summary>
+    /// The lanes of the fields <paramref name="set"/> (bit f for field f) in the <paramref name="place"/>-th vector of a
+    /// chunk of rows of <paramref name="fields"/> (2 to 4) lanes of 4 bytes: all bits set in those lanes. O(1).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector<int> Fields32(int set, int fields, int place)
+    {
+        var bits = Vector.LoadUnsafe(ref MemoryMarshal.GetReference(fields == 3 ? Fields3x32 : Fields4x32), fields == 3 ? (nuint)(place * Vector<int>.Count) : 0);
+        return Vector.Equals(new Vector<int>(fields == 2 ? set * 5 : set) & bits, bits);
+    }
+
+    /// <summary><see cref="Fields32"/> for lanes of 8 bytes. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector<long> Fields64(int set, int fields, int place)
+    {
+        var bits = Vector.LoadUnsafe(ref MemoryMarshal.GetReference(fields == 3 ? Fields3x64 : Fields4x64), fields == 3 ? (nuint)(place * Vector<long>.Count) : 0);
+        return Vector.Equals(new Vector<long>(fields == 2 ? set * 5 : set) & bits, bits);
+    }
+
+    /// <summary><see cref="Fields32"/> for <c>Vector512&lt;int&gt;</c>. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<int> Fields32In512(int set, int fields, int place)
+    {
+        var bits = Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(fields == 3 ? Fields3x32 : Fields4x32), fields == 3 ? (nuint)place * 16 : 0);
+        return Vector512.Equals(Vector512.Create(fields == 2 ? set * 5 : set) & bits, bits);
+    }
+
+    /// <summary><see cref="Fields64"/> for <c>Vector512&lt;long&gt;</c>. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<long> Fields64In512(int set, int fields, int place)
+    {
+        var bits = Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(fields == 3 ? Fields3x64 : Fields4x64), fields == 3 ? (nuint)place * 8 : 0);
+        return Vector512.Equals(Vector512.Create((long)(fields == 2 ? set * 5 : set)) & bits, bits);
+    }
+
     /// <summary>
     /// <see cref="Lanes32"/> for lanes of 2 bytes: <c>Vector&lt;short&gt;.Count</c> rows (<see cref="Lanes16In512"/> at
     /// the width of <c>Vector&lt;T&gt;</c>).
@@ -264,8 +307,8 @@ public static partial class Interleaved
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static T[] Create()
         {
-            ThreadSetup.Add(ref _setUp, static () => Rows ??= new T[64], typeof(Tail<T>));
-            return Rows ??= new T[64];
+            ThreadSetup.Add(ref _setUp, static () => Rows ??= GC.AllocateArray<T>(64, pinned: true), typeof(Tail<T>));
+            return Rows ??= GC.AllocateArray<T>(64, pinned: true); // the 128-bit loads take its address
         }
     }
 
@@ -445,27 +488,24 @@ public static partial class Interleaved
     // ---------------- 128 bits (ARM64 NEON) ----------------
 
     // The 128-bit forms run only behind IsAccelerated (AdvSimd.Arm64): LD2 / LD3 / LD4 load and de-interleave in one
-    // instruction, ST2 / ST3 / ST4 interleave and store. The column is pinned for the call (a tail copy may live in a
-    // managed array that is not); lanes move as float or double, whatever their type, as the shuffles do.
+    // instruction, ST2 / ST3 / ST4 interleave and store. They take an address, so the column must not move (D197): a
+    // table's columns do not (native blocks, pinned arrays), nor do the arrays that stand in for one (Tail<T>'s copy,
+    // Maybe<T>'s zeros) or a ParallelFor's elements (pinned per chunk); memory that may move goes through LoadMoving2-4 /
+    // StoreMoving2-4. Pinned at every call instead, the loop wrote each address to the frame and cleared it again, six
+    // stores per four rows of Fall. Lanes move as float or double, whatever their type, as the shuffles do.
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static unsafe void Load2<T>(ref T column, nuint row, out Vector128<T> f0, out Vector128<T> f1)
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
-            fixed (float* s = &Unsafe.As<T, float>(ref column))
-            {
-                var (a, b) = AdvSimd.Arm64.Load2xVector128AndUnzip(s + row * 2);
-                (f0, f1) = (a.As<float, T>(), b.As<float, T>());
-            }
+            var (a, b) = AdvSimd.Arm64.Load2xVector128AndUnzip((float*)Unsafe.AsPointer(ref column) + row * 2);
+            (f0, f1) = (a.As<float, T>(), b.As<float, T>());
         }
         else
         {
-            fixed (double* s = &Unsafe.As<T, double>(ref column))
-            {
-                var (a, b) = AdvSimd.Arm64.Load2xVector128AndUnzip(s + row * 2);
-                (f0, f1) = (a.As<double, T>(), b.As<double, T>());
-            }
+            var (a, b) = AdvSimd.Arm64.Load2xVector128AndUnzip((double*)Unsafe.AsPointer(ref column) + row * 2);
+            (f0, f1) = (a.As<double, T>(), b.As<double, T>());
         }
     }
 
@@ -474,19 +514,13 @@ public static partial class Interleaved
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
-            fixed (float* s = &Unsafe.As<T, float>(ref column))
-            {
-                var (a, b, c) = AdvSimd.Arm64.Load3xVector128AndUnzip(s + row * 3);
-                (f0, f1, f2) = (a.As<float, T>(), b.As<float, T>(), c.As<float, T>());
-            }
+            var (a, b, c) = AdvSimd.Arm64.Load3xVector128AndUnzip((float*)Unsafe.AsPointer(ref column) + row * 3);
+            (f0, f1, f2) = (a.As<float, T>(), b.As<float, T>(), c.As<float, T>());
         }
         else
         {
-            fixed (double* s = &Unsafe.As<T, double>(ref column))
-            {
-                var (a, b, c) = AdvSimd.Arm64.Load3xVector128AndUnzip(s + row * 3);
-                (f0, f1, f2) = (a.As<double, T>(), b.As<double, T>(), c.As<double, T>());
-            }
+            var (a, b, c) = AdvSimd.Arm64.Load3xVector128AndUnzip((double*)Unsafe.AsPointer(ref column) + row * 3);
+            (f0, f1, f2) = (a.As<double, T>(), b.As<double, T>(), c.As<double, T>());
         }
     }
 
@@ -495,19 +529,13 @@ public static partial class Interleaved
     {
         if (Unsafe.SizeOf<T>() == 4)
         {
-            fixed (float* s = &Unsafe.As<T, float>(ref column))
-            {
-                var (a, b, c, d) = AdvSimd.Arm64.Load4xVector128AndUnzip(s + row * 4);
-                (f0, f1, f2, f3) = (a.As<float, T>(), b.As<float, T>(), c.As<float, T>(), d.As<float, T>());
-            }
+            var (a, b, c, d) = AdvSimd.Arm64.Load4xVector128AndUnzip((float*)Unsafe.AsPointer(ref column) + row * 4);
+            (f0, f1, f2, f3) = (a.As<float, T>(), b.As<float, T>(), c.As<float, T>(), d.As<float, T>());
         }
         else
         {
-            fixed (double* s = &Unsafe.As<T, double>(ref column))
-            {
-                var (a, b, c, d) = AdvSimd.Arm64.Load4xVector128AndUnzip(s + row * 4);
-                (f0, f1, f2, f3) = (a.As<double, T>(), b.As<double, T>(), c.As<double, T>(), d.As<double, T>());
-            }
+            var (a, b, c, d) = AdvSimd.Arm64.Load4xVector128AndUnzip((double*)Unsafe.AsPointer(ref column) + row * 4);
+            (f0, f1, f2, f3) = (a.As<double, T>(), b.As<double, T>(), c.As<double, T>(), d.As<double, T>());
         }
     }
 
@@ -515,33 +543,80 @@ public static partial class Interleaved
     internal static unsafe void Store2<T>(Vector128<T> f0, Vector128<T> f1, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
-            fixed (float* d = &Unsafe.As<T, float>(ref column))
-                AdvSimd.Arm64.StoreVectorAndZip(d + row * 2, (f0.AsSingle(), f1.AsSingle()));
+            AdvSimd.Arm64.StoreVectorAndZip((float*)Unsafe.AsPointer(ref column) + row * 2, (f0.AsSingle(), f1.AsSingle()));
         else
-            fixed (double* d = &Unsafe.As<T, double>(ref column))
-                AdvSimd.Arm64.StoreVectorAndZip(d + row * 2, (f0.AsDouble(), f1.AsDouble()));
+            AdvSimd.Arm64.StoreVectorAndZip((double*)Unsafe.AsPointer(ref column) + row * 2, (f0.AsDouble(), f1.AsDouble()));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static unsafe void Store3<T>(Vector128<T> f0, Vector128<T> f1, Vector128<T> f2, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
-            fixed (float* d = &Unsafe.As<T, float>(ref column))
-                AdvSimd.Arm64.StoreVectorAndZip(d + row * 3, (f0.AsSingle(), f1.AsSingle(), f2.AsSingle()));
+            AdvSimd.Arm64.StoreVectorAndZip((float*)Unsafe.AsPointer(ref column) + row * 3, (f0.AsSingle(), f1.AsSingle(), f2.AsSingle()));
         else
-            fixed (double* d = &Unsafe.As<T, double>(ref column))
-                AdvSimd.Arm64.StoreVectorAndZip(d + row * 3, (f0.AsDouble(), f1.AsDouble(), f2.AsDouble()));
+            AdvSimd.Arm64.StoreVectorAndZip((double*)Unsafe.AsPointer(ref column) + row * 3, (f0.AsDouble(), f1.AsDouble(), f2.AsDouble()));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static unsafe void Store4<T>(Vector128<T> f0, Vector128<T> f1, Vector128<T> f2, Vector128<T> f3, ref T column, nuint row)
     {
         if (Unsafe.SizeOf<T>() == 4)
-            fixed (float* d = &Unsafe.As<T, float>(ref column))
-                AdvSimd.Arm64.StoreVectorAndZip(d + row * 4, (f0.AsSingle(), f1.AsSingle(), f2.AsSingle(), f3.AsSingle()));
+            AdvSimd.Arm64.StoreVectorAndZip((float*)Unsafe.AsPointer(ref column) + row * 4, (f0.AsSingle(), f1.AsSingle(), f2.AsSingle(), f3.AsSingle()));
         else
-            fixed (double* d = &Unsafe.As<T, double>(ref column))
-                AdvSimd.Arm64.StoreVectorAndZip(d + row * 4, (f0.AsDouble(), f1.AsDouble(), f2.AsDouble(), f3.AsDouble()));
+            AdvSimd.Arm64.StoreVectorAndZip((double*)Unsafe.AsPointer(ref column) + row * 4, (f0.AsDouble(), f1.AsDouble(), f2.AsDouble(), f3.AsDouble()));
+    }
+
+    // ---------------- memory the GC may move ----------------
+
+    // Load2-4 / Store2-4 of Vector<T> for a caller's span, a tile's cells or a list of records: pinned for the call where
+    // the width's form takes an address (128 bits), the plain form elsewhere (it reads through the ref).
+
+    /// <summary><see cref="Load2{T}(ref T, nuint, out Vector{T}, out Vector{T})"/> of memory the GC may move. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void LoadMoving2<T>(ref T column, nuint row, out Vector<T> f0, out Vector<T> f1)
+    {
+        if (Vector<byte>.Count != 16) Load2(ref column, row, out f0, out f1);
+        else fixed (byte* pinned = &Unsafe.As<T, byte>(ref column)) Load2(ref column, row, out f0, out f1);
+    }
+
+    /// <summary><see cref="Store2{T}(Vector{T}, Vector{T}, ref T, nuint)"/> to memory the GC may move. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void StoreMoving2<T>(Vector<T> f0, Vector<T> f1, ref T column, nuint row)
+    {
+        if (Vector<byte>.Count != 16) Store2(f0, f1, ref column, row);
+        else fixed (byte* pinned = &Unsafe.As<T, byte>(ref column)) Store2(f0, f1, ref column, row);
+    }
+
+    /// <summary><see cref="Load3{T}(ref T, nuint, out Vector{T}, out Vector{T}, out Vector{T})"/> of memory the GC may move. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void LoadMoving3<T>(ref T column, nuint row, out Vector<T> f0, out Vector<T> f1, out Vector<T> f2)
+    {
+        if (Vector<byte>.Count != 16) Load3(ref column, row, out f0, out f1, out f2);
+        else fixed (byte* pinned = &Unsafe.As<T, byte>(ref column)) Load3(ref column, row, out f0, out f1, out f2);
+    }
+
+    /// <summary><see cref="Store3{T}(Vector{T}, Vector{T}, Vector{T}, ref T, nuint)"/> to memory the GC may move. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void StoreMoving3<T>(Vector<T> f0, Vector<T> f1, Vector<T> f2, ref T column, nuint row)
+    {
+        if (Vector<byte>.Count != 16) Store3(f0, f1, f2, ref column, row);
+        else fixed (byte* pinned = &Unsafe.As<T, byte>(ref column)) Store3(f0, f1, f2, ref column, row);
+    }
+
+    /// <summary><see cref="Load4{T}(ref T, nuint, out Vector{T}, out Vector{T}, out Vector{T}, out Vector{T})"/> of memory the GC may move. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void LoadMoving4<T>(ref T column, nuint row, out Vector<T> f0, out Vector<T> f1, out Vector<T> f2, out Vector<T> f3)
+    {
+        if (Vector<byte>.Count != 16) Load4(ref column, row, out f0, out f1, out f2, out f3);
+        else fixed (byte* pinned = &Unsafe.As<T, byte>(ref column)) Load4(ref column, row, out f0, out f1, out f2, out f3);
+    }
+
+    /// <summary><see cref="Store4{T}(Vector{T}, Vector{T}, Vector{T}, Vector{T}, ref T, nuint)"/> to memory the GC may move. O(1).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe void StoreMoving4<T>(Vector<T> f0, Vector<T> f1, Vector<T> f2, Vector<T> f3, ref T column, nuint row)
+    {
+        if (Vector<byte>.Count != 16) Store4(f0, f1, f2, f3, ref column, row);
+        else fixed (byte* pinned = &Unsafe.As<T, byte>(ref column)) Store4(f0, f1, f2, f3, ref column, row);
     }
 
     // ---------------- 256 bits (AVX2) ----------------

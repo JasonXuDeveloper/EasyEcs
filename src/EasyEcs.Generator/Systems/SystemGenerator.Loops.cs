@@ -66,8 +66,8 @@ public sealed partial class SystemGenerator
         // A flat loop of 2 or 4 fields beside a row's value spread over the row's lanes (shape 32: Wholes' Turn) walks the
         // flat step in whole runs; its masked words deinterleave (the flat loop's masked form is a whole value's), and
         // take the row loop's interleaved step, a walk of their own: through the emitted loops TurnHoles ran 8-18 %
-        // slower at 1,000 rows than on the kernel.
-        if (masked && simd is { Flat: { } spread, FlatOnly: false } && spread.Body.Contains(".Rows" + Kernel.LanesForm + "(") && LaneStepOf(simd) is { Masked: false }
+        // slower at 1,000 rows than on the kernel. So do those of a flat loop with statements of some fields only.
+        if (masked && simd is { Flat: { } spread, FlatOnly: false } && (spread.Partial || spread.Body.Contains(".Rows" + Kernel.LanesForm + "(") && LaneStepOf(simd) is { Masked: false })
             && LaneStepOf(simd with { Flat = null }) is { Masked: true, Interleaves: true } rowStep && (rowStep.Targets ?? []).All(t => targets.Any(s => s.Name == t)))
         {
             EmitLanes(sb, members, rowStep, simd, components, indent, masked, targets, "__MaskedLanes");
@@ -387,11 +387,61 @@ public sealed partial class SystemGenerator
         if (masked && FoldsWords(simd)) text = CarriedWords(text, simd.Fold, Carried(simd));
         var loops = new List<Loop>();
         if (simd.Wide == null || simd.Wide512) loops.Add(new("Loop512", Wide(guard, simd.Wide), Wide(text, simd.Wide)));
+        if (simd.Wide == null && !masked && !simd.Gathers && !simd.Whole512 && HeldSteps(text) is { } held)
+            loops.Add(new("LoopHeld", Narrow($"{Arm64} && {Hardware(simd)} && rows - i >= {HeldRows}", null), Narrow(held, null)));
         if ((simd.Wide == null || simd.Wide128) && !(simd.Whole512 && !masked)) loops.Add(new("Loop", Narrow(guard, simd.Wide), Narrow(text, simd.Wide)));
         if (simd.Wide != null && simd.Wide256) loops.Add(new("Loop256", Narrow256(guard, simd.Wide, simd.Wide512), Narrow256(text, simd.Wide, simd.Wide512)));
         if (simd.VectorTail) loops.Add(TailLoop(simd, components, masked, split));
         return loops;
     }
+
+    private const string Arm64 = "global::System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported";
+
+    /// <summary>Fewest rows a run holds its steps' constants for: 16 vectors of 4-byte lanes, their broadcasts a small part.</summary>
+    private const int HeldRows = 64;
+
+    /// <summary>
+    /// ARM64's whole-run loop of a method with unrolled steps that read an array each (<see cref="Kernel"/>'s ReadsSteps: the
+    /// nearest of sixteen beacons), its vectors of those elements made once and kept in the frame (<c>StepConstants</c>,
+    /// D199), or null where there are fewer than four. A step's element is broadcast where it is used: x64 folds that
+    /// into the operation (<c>vsubps zmm, zmm, [mem]{1to16}</c>) or a load; NEON's <c>ld1r</c> is a load and a vector
+    /// operation, one more per element and vector than loading the vector whole. One IL local for all of them: a local
+    /// each would take the job past what a runner inlines (<see cref="InlinedLocals"/>).
+    /// </summary>
+    private static string? HeldSteps(string text)
+    {
+        int walk = Regex.Match(text, @"(?m)^(?:for|while) \(|^nint last = ") is { Success: true } start ? start.Index : -1;
+        if (walk < 0) return null;
+        var held = new Dictionary<string, List<string>>();
+        string setup = text.Substring(0, walk);
+        string loop = Rewritten(text.Substring(walk), Kernel.V + ".Create<", (args, call) =>
+        {
+            if (args is not [var value] || value.IndexOf('[') < 0) return null;
+            string type = call.Substring(Kernel.V.Length + ".Create<".Length).TrimEnd('(', '>');
+            if (!held.TryGetValue(type, out var values)) held[type] = values = [];
+            int at = values.IndexOf(value);
+            if (at < 0)
+            {
+                if (values.Count == StepConstants) return null;
+                at = values.Count;
+                values.Add(value);
+            }
+            return $"__steps_{type}[{at}]";
+        });
+        if (held.Values.Sum(v => v.Count) < 4) return null;
+        var before = new StringBuilder(setup);
+        foreach (var of in held)
+        {
+            of.Value.Reverse(); // found from the last step back
+            loop = Regex.Replace(loop, $@"(__steps_{of.Key}\[)(\d+)\]", m => $"{m.Groups[1].Value}{of.Value.Count - 1 - int.Parse(m.Groups[2].Value)}]");
+            before.Append($"global::EasyEcs.StepConstants<{of.Key}> __steps_{of.Key};\nglobal::System.Runtime.CompilerServices.Unsafe.SkipInit(out __steps_{of.Key});\n");
+            for (int k = 0; k < of.Value.Count; k++) before.Append($"__steps_{of.Key}[{k}] = {Kernel.V}.Create<{of.Key}>({of.Value[k]});\n");
+        }
+        return before + loop;
+    }
+
+    /// <summary>The vectors a Core <c>StepConstants</c> holds.</summary>
+    private const int StepConstants = 32;
 
     /// <summary>
     /// The start of a block of a whole run's walk whose every write is under one mask (<see cref="Kernel.Code.Skip"/>; lane-kernel.md,
@@ -679,9 +729,48 @@ public sealed partial class SystemGenerator
         .Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Accelerated, "IsAccelerated512").Replace(Kernel.LanesForm, "In512");
 
     /// <summary>The Vector&lt;T&gt; loop's text: <see cref="Wide"/>'s counterpart, a wide component's 128-bit lines and table lookups.</summary>
-    private static string Narrow(string s, string? layout) => Kernel.Selects(Lines(s, Kernel.Mark128, Kernel.Mark512, Kernel.Mark256).Replace(Kernel.MarkNarrow, ""))
+    private static string Narrow(string s, string? layout) => MaskedNumbers(Lines(s, Kernel.Mark128, Kernel.Mark512, Kernel.Mark256).Replace(Kernel.MarkNarrow, ""))
         .Replace(WideGuard, layout == null ? "" : " && global::System.Runtime.Intrinsics.Arm.AdvSimd.Arm64.IsSupported && global::EasyEcs.Interleaved.IsWideAccelerated" + (layout.Length > 0 ? " && " + layout : ""))
         .Replace(Kernel.V, Vector).Replace(Accelerated, "IsAccelerated").Replace(Kernel.LanesForm, "");
+
+    /// <summary>
+    /// A loop's text for a width without mask registers (Vector&lt;T&gt;, Vector128) with the masks of its selects taken as
+    /// the numbers they are, -1 or 0 a lane (D197), then <see cref="Kernel.Selects(string)"/>: under a mask m an integer
+    /// <c>x - 1</c> is <c>x + m</c>, <c>x + 1</c> is <c>x - m</c>, a zero is <c>AndNot(x, m)</c>, and two values both above
+    /// zero are their Min above it. Each the same bits, one or two instructions less than the operation and its select. The
+    /// Vector512 text keeps the selects: AVX-512 merges the operation under a mask register, and a mask used as a number
+    /// would leave it.
+    /// </summary>
+    internal static string MaskedNumbers(string text)
+    {
+        if (text.IndexOf(SelectCall, System.StringComparison.Ordinal) < 0 && !BothPositive.IsMatch(text)) return Kernel.Selects(text);
+        // the setup's broadcasts, by name: a masked loop reads its constants there (Constants)
+        var broadcasts = Constant.Matches(text).Cast<Match>().ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+        string ValueOf(string x) => broadcasts.TryGetValue(x, out var value) ? value : x;
+        text = Rewritten(text, SelectCall, (args, _) =>
+        {
+            if (args is not [var mask, var a, var b] || !Operand.IsMatch(b)) return null;
+            string value = Bare(a);
+            foreach (var (op, by) in new[] { (" - ", " + "), (" + ", " - ") })
+                if (value.StartsWith(b + op, System.StringComparison.Ordinal) && IntegerOne.IsMatch(ValueOf(value.Substring(b.Length + op.Length))))
+                    return $"({b}{by}{mask})";
+            return ZeroBroadcast.Match(ValueOf(value)) is { Success: true } zero && (zero.Groups[3].Success || IsZeroLiteral(zero.Groups[2].Value))
+                ? $"{Kernel.V}.AndNot({b}, {mask})" : null;
+        });
+        text = BothPositive.Replace(text, m => $"{Kernel.V}.GreaterThan({Kernel.V}.Min({m.Groups[1].Value}, {m.Groups[3].Value}), {m.Groups[2].Value})");
+        return Kernel.Selects(text);
+    }
+
+    private static readonly string AnyV = Regex.Escape(Kernel.V);
+
+    /// <summary>A vector of ones of integer lanes.</summary>
+    private static readonly Regex IntegerOne = new("^" + AnyV + @"(?:<(?:s?byte|u?short|u?int|u?long)>\.One|\.Create<(?:s?byte|u?short|u?int|u?long)>\(\(*(?:\(?\w+\)\()?1[uUlL]*\)*\))$");
+
+    /// <summary>
+    /// <c>GreaterThan(x, 0) &amp; GreaterThan(y, 0)</c> of int lanes: 8-byte lanes have no Min of one instruction, and
+    /// a float's Min has a NaN's rules.
+    /// </summary>
+    private static readonly Regex BothPositive = new(@"\(" + AnyV + @"\.GreaterThan\((\w+), (" + AnyV + @"(?:<int>\.Zero|\.Create<int>\(0\)))\) & " + AnyV + @"\.GreaterThan\((\w+), \2\)\)");
 
     /// <summary>
     /// A wide component's Vector&lt;T&gt; loop of 256 bits (AVX2): <see cref="Narrow"/>'s text with the AVX2 lines
@@ -777,7 +866,7 @@ public sealed partial class SystemGenerator
         // the passing lanes no line reads once the mark takes their bits (MarkBits): not declared
         string text = CallsLast(MarkBits(tail.ToString(), masked ? "(pass >> (int)__at)" : "(ulong.MaxValue >> (64 - __n))"), ""); // one vector: nothing chains
         if (Regex.Matches(text, @"\b__pass\b").Count == 1) text = Regex.Replace(text, @"(?m)^var __pass = [^\n]*\n", "");
-        return new("Tail", "i < rows", Kernel.Selects(Lines(text, Kernel.MarkNarrow, Kernel.Mark512)).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
+        return new("Tail", "i < rows", MaskedNumbers(Lines(text, Kernel.MarkNarrow, Kernel.Mark512)).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
             .Replace(Kernel.LanesForm, "").ToString(), Tail: true);
     }
 
@@ -827,7 +916,7 @@ public sealed partial class SystemGenerator
         string wide = flat != null ? $"{Vector512}.IsHardwareAccelerated" : Wide(Hardware(simd), null);
         string narrowGuard = flat != null ? $"{Vector}.IsHardwareAccelerated" : Narrow(Hardware(simd), null);
         string wideText = flat != null ? text.Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512") : Wide(text, null);
-        string narrowText = flat != null ? Kernel.Selects(text).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "") : Narrow(text, null);
+        string narrowText = flat != null ? MaskedNumbers(text).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "") : Narrow(text, null);
 
         var method = new StringBuilder();
         method.Append($"if ({wide})\n{{\n");
@@ -865,7 +954,9 @@ public sealed partial class SystemGenerator
             var loop = new StringBuilder();
             string lanes = $"{Kernel.V}<{simd.Lane}>.Count";
             string chunk = $"{lanes} * {flat.Fields}"; // whole vectors of whole rows
-            foreach (var line in flat.Setup.Split('\n')) if (line.Length > 0) loop.Append(line).Append('\n');
+            int places = flat.Partial && flat.Fields == 3 ? 3 : 1; // the vectors of a chunk that differ (Kernel.Place)
+            foreach (var line in flat.Setup.Split('\n'))
+                for (int place = 0; line.Length > 0 && place < (line.Contains(Kernel.Place) ? places : 1); place++) loop.Append(line.Replace(Kernel.Place, $"{place}")).Append('\n');
             string body = HoistSpreads(flat.Body, simd, loop);
             if (masked && count > flat.Fields) loop.Append($"var __rb = global::EasyEcs.Interleaved.RowBits32In512({flat.Fields});\n");
             loop.Append($"for (nint end = lanes - (lanes - i) % ({chunk}); i < end; i += {lanes})\n{{\n");
@@ -888,7 +979,10 @@ public sealed partial class SystemGenerator
                 if (simd.Lane != "int") mask = $"{Kernel.V}.As<int, {simd.Lane}>({mask})";
                 stores = FlatStore.Replace(stores, m => $"{Kernel.V}.StoreUnsafe({Kernel.V}.ConditionalSelect({mask}, {m.Groups[1].Value}, {Kernel.V}.LoadUnsafe(ref {m.Groups[2].Value}, (nuint)i)), ref {m.Groups[2].Value}, (nuint)i);");
             }
-            foreach (var line in (body + stores).Split('\n')) if (line.Length > 0) loop.Append("    ").Append(line).Append('\n');
+            if (places == 1) loop.Append(Indent((body + stores).Replace(Kernel.Place, "0")));
+            else
+                for (int place = 0; place < places; place++)
+                    loop.Append("    {\n").Append(Indent(Indent((body + stores).Replace(Kernel.Place, $"{place}")))).Append(place < places - 1 ? $"    }}\n    i += {lanes};\n" : "    }\n");
             loop.Append("}\n");
             // (a masked loop's body runs under a continue: its constants stay setup locals, which the JIT hoists)
             if (!masked) Constants(loop);
@@ -904,7 +998,7 @@ public sealed partial class SystemGenerator
             new("Flat512", guard.Replace(Kernel.V, Vector512), Text(Vector512, 64 / size).Replace(Kernel.SquareRoot, Vector512 + ".Sqrt(").Replace(Kernel.V, Vector512).Replace(Kernel.LanesForm, "In512")),
             // (a Vector<T> wider than 256 bits, DOTNET_MaxVectorTBitWidth=512, would hold several rows: its masked words run the method)
             new("Flat", guard.Replace(Kernel.V, Vector) + (masked ? $" && {Vector}<{simd.Lane}>.Count <= {flat.Fields}" : ""),
-                Kernel.Selects(Text(Vector, 32 / size)).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
+                MaskedNumbers(Text(Vector, 32 / size)).Replace(Kernel.V, Vector).Replace(Kernel.LanesForm, "")),
         ];
     }
 

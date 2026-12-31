@@ -163,9 +163,10 @@ public static class RecordLanes
         if (fields == 1) f0.StoreUnsafe(ref into);
         else if (AdvSimd.Arm64.IsSupported)
         {
-            if (fields == 2) Interleaved.Store2(f0, f1, ref into, 0);
-            else if (fields == 3) Interleaved.Store3(f0, f1, f2, ref into, 0);
-            else Interleaved.Store4(f0, f1, f2, f3, ref into, 0);
+            // a list's array, which the GC may move: through the forms that pin it
+            if (fields == 2) Interleaved.StoreMoving2(f0.AsVector(), f1.AsVector(), ref into, 0);
+            else if (fields == 3) Interleaved.StoreMoving3(f0.AsVector(), f1.AsVector(), f2.AsVector(), ref into, 0);
+            else Interleaved.StoreMoving4(f0.AsVector(), f1.AsVector(), f2.AsVector(), f3.AsVector(), ref into, 0);
         }
         else
         {
