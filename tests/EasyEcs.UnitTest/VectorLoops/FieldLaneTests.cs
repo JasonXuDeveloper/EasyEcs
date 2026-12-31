@@ -15,7 +15,7 @@ public record struct Dial(float Angle, float Reach) : IComponent { public float 
 public record struct Tint(float R, float G, float B, float A) : IComponent { public float R = R, G = G, B = B, A = A; }
 public record struct FarSpot(double X, double Y, double Z) : IComponent { public double X = X, Y = Y, Z = Z; }
 public record struct Tally3(int A, int B, int C) : IComponent { public int A = A, B = B, C = C; }
-public record struct Ward(int Ticks) : IComponent { public int Ticks = Ticks; }
+public record struct Lull(int Ticks) : IComponent { public int Ticks = Ticks; }
 public record struct Verve(int Points) : IComponent { public int Points = Points; }
 public record struct Vault(long Coins) : IComponent { public long Coins = Coins; }
 [InlineArray(16)] public struct Marks { private Dial _first; }
@@ -73,14 +73,14 @@ public static class FieldRules
     }
 
     /// <summary>One less under a condition, and under its opposite with another.</summary>
-    public static void Hurt(ref Ward g, ref Verve v)
+    public static void Hurt(ref Lull g, ref Verve v)
     {
         if (g.Ticks > 0) g.Ticks -= 1;
         else if (v.Points > 0) v.Points -= 1;
     }
 
     /// <summary>Two conditions at once; a zero and a one more under a mask.</summary>
-    public static void Hit(ref Ward g, ref Verve v)
+    public static void Hit(ref Lull g, ref Verve v)
     {
         if (g.Ticks > 0 && v.Points > 0)
         {
@@ -131,8 +131,8 @@ public static partial class FieldLanes
     [ForEach(SimdMode = SimdMode.Require)] internal static void Fade(ref Tint t) => FieldRules.Fade(ref t);
     [ForEach(SimdMode = SimdMode.Require)] internal static void Settle(ref FarSpot p) => FieldRules.Settle(ref p);
     [ForEach(SimdMode = SimdMode.Require)] internal static void Count(ref Tally3 t) => FieldRules.Count(ref t);
-    [ForEach(SimdMode = SimdMode.Require)] internal static void Hurt(ref Ward g, ref Verve v) => FieldRules.Hurt(ref g, ref v);
-    [ForEach(SimdMode = SimdMode.Require)] internal static void Hit(ref Ward g, ref Verve v) => FieldRules.Hit(ref g, ref v);
+    [ForEach(SimdMode = SimdMode.Require)] internal static void Hurt(ref Lull g, ref Verve v) => FieldRules.Hurt(ref g, ref v);
+    [ForEach(SimdMode = SimdMode.Require)] internal static void Hit(ref Lull g, ref Verve v) => FieldRules.Hit(ref g, ref v);
     [ForEach(SimdMode = SimdMode.Require)] internal static void Spend(ref Vault v, in Dial d) => FieldRules.Spend(ref v, in d);
     [ForEach(SimdMode = SimdMode.Require)] internal static void Seek(ref Dial d, in Buoys buoys) => FieldRules.Seek(ref d, in buoys);
     [ForEach(SimdMode = SimdMode.Require, FloatMode = FloatMode.Fast)] internal static void Mix(ref Trail p, in Veer v) => FieldRules.Mix(ref p, in v);
@@ -146,8 +146,8 @@ public static partial class FieldRows
     [ForEach(SimdMode = SimdMode.Off)] internal static void Fade(ref Tint t) => FieldRules.Fade(ref t);
     [ForEach(SimdMode = SimdMode.Off)] internal static void Settle(ref FarSpot p) => FieldRules.Settle(ref p);
     [ForEach(SimdMode = SimdMode.Off)] internal static void Count(ref Tally3 t) => FieldRules.Count(ref t);
-    [ForEach(SimdMode = SimdMode.Off)] internal static void Hurt(ref Ward g, ref Verve v) => FieldRules.Hurt(ref g, ref v);
-    [ForEach(SimdMode = SimdMode.Off)] internal static void Hit(ref Ward g, ref Verve v) => FieldRules.Hit(ref g, ref v);
+    [ForEach(SimdMode = SimdMode.Off)] internal static void Hurt(ref Lull g, ref Verve v) => FieldRules.Hurt(ref g, ref v);
+    [ForEach(SimdMode = SimdMode.Off)] internal static void Hit(ref Lull g, ref Verve v) => FieldRules.Hit(ref g, ref v);
     [ForEach(SimdMode = SimdMode.Off)] internal static void Spend(ref Vault v, in Dial d) => FieldRules.Spend(ref v, in d);
     [ForEach(SimdMode = SimdMode.Off)] internal static void Seek(ref Dial d, in Buoys buoys) => FieldRules.Seek(ref d, in buoys);
 }
@@ -177,11 +177,11 @@ public class FieldLaneTests
         world.AddSingleton<Buoys>();
         for (int k = 0; k < 16; k++) world.GetSingleton<Buoys>().At[k] = new Dial(k * 3 % 17 - 8, k * 5 % 13 - 6);
         var entities = new Entity[count];
-        world.Reserve<Trail, Veer, Dial, Tint, FarSpot, Tally3, Ward, Verve, Vault>(count);
+        world.Reserve<Trail, Veer, Dial, Tint, FarSpot, Tally3, Lull, Verve, Vault>(count);
         for (int i = 0; i < count; i++)
         {
             var e = entities[i] = world.CreateEntity(new Trail(F(), F(), F()), new Veer(F(), F(), F()), new Dial(F(), F()), new Tint(F(), F(), F(), F()),
-                new FarSpot(F(), F(), F()), new Tally3(random.Next(5), random.Next(5), random.Next(5)), new Ward(random.Next(-3, 4)), new Verve(random.Next(-3, 4)),
+                new FarSpot(F(), F(), F()), new Tally3(random.Next(5), random.Next(5), random.Next(5)), new Lull(random.Next(-3, 4)), new Verve(random.Next(-3, 4)),
                 new Vault(random.Next(4) == 0 ? long.MinValue : random.Next(-3, 4)));
             if (!holes || random.Next(3) != 0) continue;
             e.Remove<Veer>();
@@ -218,7 +218,7 @@ public class FieldLaneTests
         Assert.That(Bits<Tint>(a), Is.EqualTo(Bits<Tint>(b)));
         Assert.That(Bits<FarSpot>(a), Is.EqualTo(Bits<FarSpot>(b)));
         Assert.That(Bits<Tally3>(a), Is.EqualTo(Bits<Tally3>(b)));
-        Assert.That(Bits<Ward>(a), Is.EqualTo(Bits<Ward>(b)));
+        Assert.That(Bits<Lull>(a), Is.EqualTo(Bits<Lull>(b)));
         Assert.That(Bits<Verve>(a), Is.EqualTo(Bits<Verve>(b)));
         Assert.That(Bits<Vault>(a), Is.EqualTo(Bits<Vault>(b)));
         lanes.Dispose();
