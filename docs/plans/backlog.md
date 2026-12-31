@@ -2459,9 +2459,14 @@ numbers are written once about the final code).
       - [x] **Whole launches 1.3-3.4 times slower** (the final CI run 52817746829, `EasyEcs_Direct` 14 or 49 us by launch): the
             loop's vectors kept in the frame over the rare call that marks rows or grows the list of records, the frame's place
             drawn per process. Done, D196 (`CallsLast`): stores first, integer totals folded beside the call.
-      - [ ] Launches in two groups not explained by D196: `MicroBenchmarks.Churn` (241 or 602 us on the CI's Zen 4; 251-317 on
-            the VM, never 600; no vector spill in its paths; the stack moved makes no difference there: `tools/perf/launches.sh`), `SlicesBenchmark` Form=Entity, `SingleEntityBenchmark` with one
-            component, `EntityMethodBenchmark`, `RemovalComparison.EasyEcs_Removed` at 1,000.
+      - [x] **The other rows whose launches fall into two groups**, screened on the CI's Zen 4 with `tools/perf/launches.sh`
+            (run 52873131697, 10 processes each, before D196's commit): `SlicesBenchmark` Form=Entity is D196 (62 or 108 us,
+            changing with every 16 bytes the stack moves; its mark was written before its stores, now after). `EntityMethod`
+            8.5-10.1, no groups. `MicroBenchmarks.Churn` 245-356 by process, the stack making no difference; the 602 of the full
+            run did not come back in 20 processes, cause not known. `SingleEntityBenchmark` with one component 10 or 15-20,
+            in the hand-written form in the full run too, varying with the stack without a period: not proven, the suspect
+            is the 32-byte unaligned store that zeroes the frame of the benchmark's method, which holds all 12 cases.
+            `RemovalComparison.EasyEcs_Removed` at 1,000 was not screened: read it in the next full run.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
