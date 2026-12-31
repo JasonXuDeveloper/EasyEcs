@@ -2290,7 +2290,7 @@ numbers are written once about the final code).
       cases corrected (they favored EasyEcs or measured nothing).
 - [ ] **5c. What 5b found** (L60; branch bench-cases): random access by handle behind DefaultEcs, `RelationComparison`'s rows
       that vary by launch, Friflo's 512-bit row, DefaultEcs' row at 1,000 kills.
-      - [ ] **Relation's slow launches** (about 40 us where the others take 21, in every library). Shown on 2026-12-26: the
+      - [x] **Relation's slow launches** (closed 2026-12-31: the last three full CI runs show none; about 40 us where the others take 21, in every library). Shown on 2026-12-26: the
             machine has phases, up to about a second long, in which reads past the L2 slow down. A probe timed four copies
             of the row's world, a random walk over 64 MB and plain arithmetic, side by side, for 26 processes and 1,423
             samples: in both slow samples all four worlds slowed at once (24 to 40-43 and 33-36 us) and the walk with them
@@ -2347,7 +2347,7 @@ numbers are written once about the final code).
             forwarded). The operators take their operands by `in` and compare one word: "every neighbor but myself" 6.6 to 0.56 ns
             an id, 6.6 to 0.50 ns a handle. Two lists compared element by element are level: over ten launches each, before and
             after, a launch lands on about 860 or 1,200 ns per 1,000 (likely the branch layout the JIT picks from its profile; not proven).
-      - [ ] **Samples, demo and docs against the public API** (owner, L78), checked 2026-12-28 on 8a8d0883: of the 373 public
+      - [x] **Samples, demo and docs against the public API** (owner, L78; repeated 2026-12-31 on 5b7d63d9, nothing older or missing found), checked 2026-12-28 on 8a8d0883: of the 373 public
             names of `reference/`, every one a user calls is in `api.mdx` and the guides, in both languages, except
             `ComponentSet.ContainsSingleton` (guide) and the generated members of `ChildOf` and `EntityRandom` (`api.mdx` lists the pattern
             `SetX`, not each); no sample, template or demo file uses an older form. VoxelServer's water stays hand-written
@@ -2467,6 +2467,16 @@ numbers are written once about the final code).
             in the hand-written form in the full run too, varying with the stack without a period: not proven, the suspect
             is the 32-byte unaligned store that zeroes the frame of the benchmark's method, which holds all 12 cases.
             `RemovalComparison.EasyEcs_Removed` at 1,000 was not screened: read it in the next full run.
+      - [x] `OperationBenchmark` Toggle 1.23 (DefaultEcs), closed 2026-12-31 (D200): a pass left its row loop and read its table again
+            after every change, its own entity's included (about 20 ns each). It goes on now: 461 -> 254 us on the VM, DefaultEcs
+            748. `ChangeInPassBenchmark` 382 -> 186 (method), 408 -> 286 (`Query`), single `Set` / `Remove` level.
+      - [x] `OperationBenchmark` Singleton 0.97-1.05, closed 2026-12-31: the case was wrong. A changed cell flipped what the next
+            fighter compared with, so 99,999 of 100,000 changed cell at every pass although none moved: a chain no library can
+            run faster. The grid's origin drifts now, one fighter in fifty changes cell, and `--check` compares the counts:
+            39 us against Friflo's 232.
+      - [x] The full run of 2026-12-31 (52955538165, Intel 8370C, 512 bits, code before D200): no vector loop slower than its method. Three
+            components 1.03 (Friflo): 3.2 MB of columns against 1.25 MB of L2, every library waits for memory (1.4-2.2 on the
+            two EPYCs). Removals at 10: 0.90, the misses of the ten entities, as closed above. Handles in shuffled order 0.52.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, its macOS
@@ -2504,7 +2514,7 @@ numbers are written once about the final code).
       one call first (`DestroyLogBenchmark` has the same gap between the two). Kept: destroying them together at the end would let a
       method that queries the world see requests already served.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
-      bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
+      bench.json), README numbers, `verify`; then the session links leave the commit messages (rehearsed 2026-12-31 on a clone: 745 links gone, the same tree, every cited hash followed; L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
       branch. The owner cuts the release.
 
