@@ -167,6 +167,8 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 - **Instantiate** 生成 5,000 个六组件的 NPC：EasyEcs 一次把 `Prefab` 的行复制到连续的行里，Friflo 逐个克隆 store 里的实体
   （`CloneEntity`）。Arch 和 DefaultEcs 没有预制体：Arch 带六个初值逐个创建（它的批量创建不返回句柄），DefaultEcs 在新实体上
   设置六个组件。
+- **Singleton** 把每个战斗单位放进网格的格子里，网格原点从单例读取并缓慢漂移：每次遍历约五十分之一的单位换格，由单例计数。EasyEcs 一次测试一个向量的
+  单位，只对其中有单位换格的向量运行方法；其他库逐个测试。
 - **Entity**：逐实体方法拿到一个由该行 8 字节 `EntityId` 构造的句柄；Friflo 的 `ForEachEntity` 把实体传给委托，Arch 从
   chunk 的实体数组里读。
 - **普通遍历**两个或三个组件（`Iterate2`、`Iterate3`），各原型库走的都是紧凑数组。DefaultEcs 这里没有向量写法，也没有批量

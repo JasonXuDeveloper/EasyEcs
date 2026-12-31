@@ -181,6 +181,9 @@ of an operation, the row is the faster one measured, or its documented one where
 - **Instantiate** spawns 5,000 NPCs of six components: EasyEcs copies a `Prefab`'s row into consecutive rows at once,
   Friflo clones an entity of the store one by one (`CloneEntity`). Arch and DefaultEcs have no prefabs: Arch creates
   each entity with its six values (its bulk create returns no handles), DefaultEcs sets six components on a new entity.
+- **Singleton** puts each fighter in its cell of a grid whose origin, read from the singleton, drifts: about one in
+  fifty changes its cell per pass, and the singleton counts it. EasyEcs tests a vector of fighters at a time and runs the
+  method for the vectors where one changed; the others test each fighter.
 - **Entity**: a per-entity method receives a handle built from the row's 8-byte `EntityId`; Friflo's `ForEachEntity` passes the
   entity to a delegate, Arch reads it from the chunk's entity array.
 - **Plain iteration** of two or three components (`Iterate2`, `Iterate3`) walks dense arrays in every archetype
