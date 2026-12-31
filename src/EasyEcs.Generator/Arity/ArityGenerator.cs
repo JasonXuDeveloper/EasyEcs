@@ -1819,6 +1819,12 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                         if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
+                            if (OnlyItself(idp.Index, seen))
+                            {
+                                seen = (int)StorageVersion; // no other row changed, and none moved
+                                continue;
+                            }
+
                             _stop = (long)VisitedId(idp) << 32 | (uint)(Unsafe.ByteOffset(ref idp, ref end) / Unsafe.SizeOf<EntityId>() - 1);
                             return job;
                         }
@@ -1919,6 +1925,12 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                         if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
+                            if (OnlyItself(idp.Index, seen))
+                            {
+                                seen = (int)StorageVersion; // no other row changed, and none moved
+                                continue;
+                            }
+
                             _stop = (long)VisitedId(idp) << 32 | (uint)(count - 1 - row);
                             return job;
                         }
