@@ -36,10 +36,12 @@ fi
 rm -rf "$out"
 mkdir -p "$out"
 (cd "$root/bindings" && tar --exclude=target --exclude=node_modules --exclude=Cargo.lock -cf - .) | (cd "$out" && tar -xf -)
+# (sed into a copy: GNU's and macOS's sed take -i differently)
+edit() { sed "${@:2}" "$1" > "$1.new" && mv "$1.new" "$1"; }
 for manifest in "$out"/rust/easyecs-sys/Cargo.toml "$out"/rust/easyecs/Cargo.toml; do
-  sed -i -e "s|^version = \"0\.0\.0\"|version = \"$version\"|" -e "s|version = \"=0\.0\.0\"|version = \"=$version\"|" "$manifest"
+  edit "$manifest" -e "s|^version = \"0\.0\.0\"|version = \"$version\"|" -e "s|version = \"=0\.0\.0\"|version = \"=$version\"|"
 done
-sed -i "s|\"version\": \"0\.0\.0\"|\"version\": \"$version\"|" "$out/node/package.json"
+edit "$out/node/package.json" "s|\"version\": \"0\.0\.0\"|\"version\": \"$version\"|"
 if grep -rq '0\.0\.0' "$out/rust" "$out/node/package.json"; then
   echo "::error::a 0.0.0 left in the staged manifests" >&2
   exit 1

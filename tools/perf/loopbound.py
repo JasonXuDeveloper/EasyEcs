@@ -2,6 +2,7 @@
 """Where each vector loop of a Tier1 listing is bound: the ports, the front end or a loop-carried chain (llvm-mca).
 
     tools/perf/loopbound.py <listing.asm> [--reg zmm] [--cpus icelake-server,znver4] [--keep DIR] [--all] [file.s ...]
+    tools/perf/loopbound.py <listing.asm> --frame [--reg zmm|ymm|neon] [--all]
 
 Reads a DOTNET_JitStdOutFile listing (tools/perf/loopbound.sh writes one), keeps the Tier1 / FullOpts methods, finds every
 innermost loop (a back edge to an earlier label with no back edge inside) that uses the register class --reg, drops
@@ -10,6 +11,11 @@ on each body. Prints a markdown row per job and loop kind ("whole": over whole v
 loop, which tests its pass bits): instructions, then per CPU the simulated cycles per iteration | ports / front end /
 chain | the bound. --all prints every loop (calls included, which the rows skip: cold rows and helper calls). Given
 .s files instead of a listing (llvm-mca input, Intel syntax), it prints the same numbers for each, to compare variants.
+
+--frame needs no llvm-mca and reads ARM64 listings too (--reg neon): a row per loop that stores a vector to the frame (a
+spill, reloaded every iteration; exit code 1 when there is one) or makes a constant (a zero, all ones, a broadcast of a
+literal or a general register) instead of holding it in a register: to read, not a failure, as a value every iteration
+starts anew (a search's best) is made there, and x64's zero costs no port. A broadcast folded into an operation is none.
 
 The three bounds: ports = llvm-mca's block reciprocal throughput; front end = uops per iteration / the model's dispatch
 width; chain = the longest path, with llvm-mca's latencies, from a register the loop reads before it writes it back
@@ -133,7 +139,7 @@ def bound(path, cpu):
 # ---------------- loops of a listing ----------------
 
 LABEL = re.compile(r"^(G_M\d+_IG\d+):")
-JUMP = re.compile(r"^\s+(j\w+)\s+(?:SHORT\s+)?(G_M\d+_IG\d+)")
+JUMP = re.compile(r"^\s+(j\w+|b(?:\.\w+)?|cbn?z\s+\w+,|tbn?z\s+\w+,\s*#\w+,)\s+(?:SHORT\s+)?(G_M\d+_IG\d+)")
 
 
 # The JIT spells an AVX-512 integer compare by its predicate, vpcmp{eq,lt,le,...}{u}{b,w,d,q}; LLVM's assembler takes eq,
@@ -197,7 +203,7 @@ def loops(listing, register):
         seen = set()
         for a, b in inner:
             body = [c for l in lines[a + 1:b + 1] if not LABEL.match(l) and (c := clean(l))]
-            if not any(register in c for c in body):
+            if not any(re.search(r"\b[qv]\d+\b", c) if register == "neon" else register in c for c in body):
                 continue
             body = [re.sub(r"G_M\d+_IG\d+", "LOOP", "call LOOP" if c.startswith("call") else c) for c in body]
             calls = sum(1 for l in lines[a:b + 1] if re.match(r"\s+call\s", l))
@@ -214,6 +220,25 @@ def loops(listing, register):
         print(f"{listing}: {torn} optimized methods skipped, their text torn by another thread's listing", file=sys.stderr)
 
 
+# ---------------- a loop's frame stores and constants ----------------
+
+FRAME_STORE = re.compile(r"^(?:vmov\w+ [xyz]mmword ptr \[r[bs]p[^\]]*\], [xyz]mm\d+|st[pr]\s+q\d+,.*\[(?:fp|sp)\b.*)")
+CONSTANT = re.compile(r"^(?:v?p?xor(?:ps|pd|d|q)? ([xyz]mm\d+), \1(?:, \1)?$|vpternlog[dq] ([xyz]mm\d+), \2, \2, (?:-1|255|0xFF)$"
+                      r"|vp?broadcast\w+ [xyz]mm\d+, (?:[re]\w+$|\w+ ptr \[rip)|movi\s|mvni\s|fmov\s+v\S+, #|dup\s+v\S+, [wx]\w+)")
+
+
+def frame(given, register, every):
+    """The rows of --frame, and how many loops store to the frame."""
+    shown = 0
+    for name, kind, body, calls in loops(given, register):
+        stores, constants = [c for c in body if FRAME_STORE.match(c)], [c for c in body if CONSTANT.match(c)]
+        if calls and not every or not stores and not constants:
+            continue
+        shown += bool(stores)
+        print(f"| {name} | {kind} | {len(body)} | {len(stores)} | {len(constants)} | {'; '.join((stores + constants)[:3])} |")
+    return shown
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("inputs", nargs="+")
@@ -221,7 +246,11 @@ def main():
     parser.add_argument("--cpus", default="icelake-server,znver4")
     parser.add_argument("--keep")
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--frame", action="store_true")
     a = parser.parse_args()
+    if a.frame:
+        print("| Job | Loop | Instr. | Frame stores | Constants | First |\n| --- | --- | --- | --- | --- | --- |")
+        sys.exit(1 if sum([frame(given, a.reg, a.all) for given in a.inputs]) else 0)
     cpus = a.cpus.split(",")
     folder = a.keep or tempfile.mkdtemp(prefix="loopbound-")
     os.makedirs(folder, exist_ok=True)

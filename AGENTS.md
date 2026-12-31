@@ -166,7 +166,8 @@ tools/perf/                    the performance tools. bench.sh: benchmark classe
                                jitdisasm.sh: the Tier1 machine code of a [ForEach] method's job (DOTNET_JitDisasm), to check a vector loop: no
                                call in the loop body, no needless range check. loopbound.sh: where each vector loop of a benchmark class is
                                bound (ports, front end or a loop-carried chain): LoopBound/ runs its methods past Tier1 under DOTNET_JitDisasm,
-                               and loopbound.py runs llvm-mca (icelake-server, znver4) over each loop body. inlining.sh: every generated job a
+                               and loopbound.py runs llvm-mca (icelake-server, znver4) over each loop body; FRAME=1 lists
+                               the loops that spill a vector to the frame or make a constant instead. inlining.sh: every generated job a
                                runner of the benchmark worlds does not inline, with the JIT's reason (Inlining/: each benchmark method run once
                                without tiering while an EventListener reads the inliner's events); exit code 1 if there is one.
                                launches.sh: a benchmark method's time in many processes, the stack moved in each (Launches/), for a row whose
