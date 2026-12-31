@@ -111,9 +111,9 @@ public readonly ref struct MaybeColumn<T> where T : struct, IComponent
 
     /// <summary>
     /// 64 rows of zeros: the lanes a vector loop loads where the table has no such column (<see cref="RowMask"/> keeps
-    /// it at row 0). Never written: the loop stores nothing for such a column.
+    /// it at row 0). Never written: the loop stores nothing for such a column. Pinned, as a column is (Interleaved.Load2-4).
     /// </summary>
-    private static readonly T[] Zeros = new T[64];
+    private static readonly T[] Zeros = RuntimeHelpers.IsReferenceOrContainsReferences<T>() ? new T[64] : GC.AllocateArray<T>(64, pinned: true);
 
     /// <summary>The column of <paramref name="entities"/>' table (found through the run's first entity, one lookup per run); <paramref name="write"/> stamps a tracked component per row reached.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -73,6 +73,14 @@ public partial interface ILane<TSelf, T> where TSelf : struct, ILane<TSelf, T> w
     static abstract TSelf SelectEqual(TSelf x, TSelf y, TSelf a, TSelf b);
     static abstract TSelf AddWhereEqual(TSelf acc, TSelf value, TSelf x, TSelf y);
     static abstract TSelf AddWhereGreaterThan(TSelf acc, TSelf value, TSelf x, TSelf y);
+    /// <summary>
+    /// <paramref name="acc"/> + <paramref name="one"/>, a broadcast 1, where the lanes are equal, else as it is (integer lanes).
+    /// Where masks are vectors, -1 or 0 a lane, the comparison subtracted: one operation for the sum and its select (D197).
+    /// </summary>
+    static abstract TSelf IncrementWhereEqual(TSelf acc, TSelf one, TSelf x, TSelf y);
+    static abstract TSelf IncrementWhereGreaterThan(TSelf acc, TSelf one, TSelf x, TSelf y);
+    static abstract TSelf DecrementWhereEqual(TSelf acc, TSelf one, TSelf x, TSelf y);
+    static abstract TSelf DecrementWhereGreaterThan(TSelf acc, TSelf one, TSelf x, TSelf y);
 
     /// <summary>
     /// <paramref name="a"/> in the lanes of the rows <paramref name="rows"/> sets (bit j for lane j: a <c>Maybe&lt;T&gt;</c>'s
@@ -160,6 +168,14 @@ public partial struct Lane512<T> : ILane<Lane512<T>, T> where T : unmanaged
         new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), a.V, b.V));
     // a sum under a condition (acc + value where x == y) as one expression: the add masked by the comparison's mask
     // register (vpaddd {k}); through SelectEqual the sum reaches the select as an argument's temporary and is blended
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> IncrementWhereEqual(Lane512<T> acc, Lane512<T> one, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V + one.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> IncrementWhereGreaterThan(Lane512<T> acc, Lane512<T> one, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), acc.V + one.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> DecrementWhereEqual(Lane512<T> acc, Lane512<T> one, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V - one.V, acc.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> DecrementWhereGreaterThan(Lane512<T> acc, Lane512<T> one, Lane512<T> x, Lane512<T> y) =>
+        new(Vector512.ConditionalSelect(Vector512.GreaterThan(x.V, y.V), acc.V - one.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddWhereEqual(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
         new(Vector512.ConditionalSelect(Vector512.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> AddWhereGreaterThan(Lane512<T> acc, Lane512<T> value, Lane512<T> x, Lane512<T> y) =>
@@ -233,6 +249,14 @@ public partial struct Lane256<T> : ILane<Lane256<T>, T> where T : unmanaged
         new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> SelectEqual(Lane256<T> x, Lane256<T> y, Lane256<T> a, Lane256<T> b) =>
         new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> IncrementWhereEqual(Lane256<T> acc, Lane256<T> one, Lane256<T> x, Lane256<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V + one.V, acc.V)) : new(acc.V - Vector256.Equals(x.V, y.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> IncrementWhereGreaterThan(Lane256<T> acc, Lane256<T> one, Lane256<T> x, Lane256<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V + one.V, acc.V)) : new(acc.V - Vector256.GreaterThan(x.V, y.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> DecrementWhereEqual(Lane256<T> acc, Lane256<T> one, Lane256<T> x, Lane256<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V - one.V, acc.V)) : new(acc.V + Vector256.Equals(x.V, y.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> DecrementWhereGreaterThan(Lane256<T> acc, Lane256<T> one, Lane256<T> x, Lane256<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector256.ConditionalSelect(Vector256.GreaterThan(x.V, y.V), acc.V - one.V, acc.V)) : new(acc.V + Vector256.GreaterThan(x.V, y.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereEqual(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
         new(Vector256.ConditionalSelect(Vector256.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> AddWhereGreaterThan(Lane256<T> acc, Lane256<T> value, Lane256<T> x, Lane256<T> y) =>
@@ -311,6 +335,14 @@ public partial struct Lane128<T> : ILane<Lane128<T>, T> where T : unmanaged
         new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), a.V, b.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> SelectEqual(Lane128<T> x, Lane128<T> y, Lane128<T> a, Lane128<T> b) =>
         new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), a.V, b.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> IncrementWhereEqual(Lane128<T> acc, Lane128<T> one, Lane128<T> x, Lane128<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V + one.V, acc.V)) : new(acc.V - Vector128.Equals(x.V, y.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> IncrementWhereGreaterThan(Lane128<T> acc, Lane128<T> one, Lane128<T> x, Lane128<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V + one.V, acc.V)) : new(acc.V - Vector128.GreaterThan(x.V, y.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> DecrementWhereEqual(Lane128<T> acc, Lane128<T> one, Lane128<T> x, Lane128<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V - one.V, acc.V)) : new(acc.V + Vector128.Equals(x.V, y.V));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> DecrementWhereGreaterThan(Lane128<T> acc, Lane128<T> one, Lane128<T> x, Lane128<T> y) =>
+        LaneKernel.MaskRegisters<T>() ? new(Vector128.ConditionalSelect(Vector128.GreaterThan(x.V, y.V), acc.V - one.V, acc.V)) : new(acc.V + Vector128.GreaterThan(x.V, y.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereEqual(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>
         new(Vector128.ConditionalSelect(Vector128.Equals(x.V, y.V), acc.V + value.V, acc.V));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> AddWhereGreaterThan(Lane128<T> acc, Lane128<T> value, Lane128<T> x, Lane128<T> y) =>

@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 
 namespace EasyEcs;
 
@@ -147,7 +149,7 @@ public sealed partial class World
             var store = Store;
             if (store.Shares != BufferStore.Segmented)
             {
-                job.Execute(start, new Span<T>(store.Items, start, end - start));
+                Run(ref job, start, new Span<T>(store.Items, start, end - start));
                 return;
             }
 
@@ -155,9 +157,15 @@ public sealed partial class World
             {
                 var run = store.Run(start, end);
                 if (run.IsEmpty) return; // the list changed under the call
-                job.Execute(start, run);
+                Run(ref job, start, run);
                 start += run.Length;
             }
+        }
+
+        // The elements pinned for the chunk: a generated job's vector loop takes their address (Interleaved.Load2-4).
+        private static unsafe void Run(ref TJob job, int start, Span<T> items)
+        {
+            fixed (byte* pinned = &Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(items))) job.Execute(start, items);
         }
 
         public override void Release()

@@ -444,7 +444,10 @@ VectorLoops/StreamingStores.cs  the non-temporal stores of generated vector loop
                                 AVX) and Copy (four pages at a time around the caches), taken by Capture / Restore through
                                 Archetype.CopyBlock (a resize keeps memmove: its allocation outweighs the copy)
 VectorLoops/Interleaved.cs      the deinterleaving loads / interleaving stores of generated vector loops over components
-                                of 2 to 4 fields of one lane type, and the lane masks of the passing rows of a word
+                                of 2 to 4 fields of one lane type (Load / Store take an address that does not move, a
+                                column or a pinned array, and pin nothing; LoadMoving / StoreMoving pin, for spans and tile
+                                cells, D197), Fields: the lanes of some fields among interleaved ones, as a mask (D197), and
+                                the lane masks of the passing rows of a word
                                 (LanesIn512: the 512-bit one by T's size, a bare vector so that a select taking it keeps
                                 the compare in a mask register, lane-kernel.md "Shape 20");
                                 Select: the select of a generated Vector<T> / Vector128 loop with one select (three
@@ -455,6 +458,8 @@ VectorLoops/Interleaved.cs      the deinterleaving loads / interleaving stores o
                                 lookups (TBL / TBX over 1 to 4 registers) of a wide component's 128-bit form, and
                                 IsWideAccelerated (ARM64 with 128-bit Vector<T>); Permute256 / Merge256, its AVX2 form's
                                 permutes (VPERMD, VPBLENDD), and IsWide256 (x64 with 256-bit Vector<T> and AVX2)
+VectorLoops/StepConstants.cs    the constants of a loop of a constant number of steps (a helper's points) as vectors made once
+                                before the loop over rows and read from the frame: ARM64 only, D199
 VectorLoops/LaneMath.cs         lane functions of generated vector loops .NET has no vector form of: the quotient of
                                 int / uint lanes through doubles (exact), FloatMode.Fast's Log10 / Sinh / Cosh / Tanh / Pow of floats;
                                 each at Vector<T>, Vector512 and Vector128 (with AVX: 4 lanes as one Vector256 of doubles)
