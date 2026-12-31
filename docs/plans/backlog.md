@@ -1836,7 +1836,7 @@ Starts now. T1 comes before Finish 1b (the move).
       benchmarks, baselines, ARM64 evidence); Timers.cs goes with the timer wheel's record (docs-todos).
 - [x] **T15. Benchmark rows**: the EECS096 delegate fallback in LambdaPassBenchmark (docs-todos "feat-inline").
       Done: row `VectorLambdaDelegate` (0 B, EECS096 verified to fire without the pragma); the bench.json merge was refused (other machine than the site's numbers), so the site data is unchanged.
-- [ ] **T16. The arm64 job's first run** is the owner's dispatch (Finish 4; `owner-m4.md` 6).
+- [x] **T16. The arm64 job's first run**: green on 7e7f871c (run 52857671449).
 - [x] **T17. The owner's working rules in `AGENTS.md`** (ledger P10, P11; owner 2026-10-27 / 2026-10-30: "用中文对话";
       2026-10-28: "需要我选的给我弹窗，需要我做的给我命令"): a bullet in Workflows: talk to the owner in Chinese (code,
       comments, commits and docs stay English); a choice for the owner is asked as a popup, an action only the owner can take
@@ -2456,6 +2456,12 @@ numbers are written once about the final code).
             5-11 % seen first came from single launches). Without the gate 1.44-1.48 times slower there, so user code
             cannot do it well alone. The owner wanted the API (L75):
             shipped as `world.Prefetch<T1..T9>(entities)` (D188).
+      - [x] **Whole launches 1.3-3.4 times slower** (the final CI run 52817746829, `EasyEcs_Direct` 14 or 49 us by launch): the
+            loop's vectors kept in the frame over the rare call that marks rows or grows the list of records, the frame's place
+            drawn per process. Done, D196 (`CallsLast`): stores first, integer totals folded beside the call.
+      - [ ] Launches in two groups not explained by D196: `MicroBenchmarks.Churn` (241 or 602 us on the CI's Zen 4; 251-317 on
+            the VM, never 600; no vector spill in its paths; the stack moved makes no difference there: `tools/perf/launches.sh`), `SlicesBenchmark` Form=Entity, `SingleEntityBenchmark` with one
+            component, `EntityMethodBenchmark`, `RemovalComparison.EasyEcs_Removed` at 1,000.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
