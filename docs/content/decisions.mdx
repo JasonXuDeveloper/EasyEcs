@@ -204,6 +204,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D193](#d193-deconstruction) | A vector loop takes values apart, private tables behind an indexer too |
 | [D194](#d194-one-call-site) | A pass calls its job in one place per method |
 | [D195](#d195-entity-list) | `EntityList` keeps the row of each entity it lists |
+| [D196](#d196-rare-calls) | A loop's rare calls come after its vectors |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -5507,3 +5508,38 @@ records again for the same answer, and DefaultEcs, which has no such step, was u
 - **AVX2 gathers over the entities' records** were no faster than the scalar loads: the bytes read per entity are the cost.
 - **Prefetching in every walk.** While the rows are right, the processor overlaps their misses by itself; prefetching a block first cost
   1.5 times the time at 100,000.
+
+## D196. A loop's rare calls come after its vectors [#d196-rare-calls]
+
+**Decision.** A vector loop that marks rows for a structural change, or appends records, calls a method now and then: when a
+vector has a row to mark, or when the list of records is full. The generator writes these calls where no vector is needed
+afterwards.
+
+- The marks and the records come after the loop's stores. Neither reads what the stores write.
+- Totals of integers are added into their variable just before the call, and start again after it. The order of adding
+  changes no integer. Totals of floats stay as they were, because their sum would depend on when the list grew.
+- Where a loop does both, the mark's bits are taken before the records are appended.
+
+**Why.** No vector register survives a call on x64 Linux and macOS. The compiler therefore stored every vector needed after the
+call in the stack frame and read it back, for each vector of rows, also where the call was not made. Where the frame
+lies differs from process to process. When such a value crossed a cache line, reading it back had to wait for its store.
+The same program was then up to 3.4 times slower from its start to its end, and as fast as ever at the next start.
+
+**Numbers** (2.10 GHz Sapphire Rapids VM, .NET 10, 100,000 rows, µs, median of six processes before and three after, 0 B;
+`StructuralLoopBenchmark`):
+
+| Loop | Rows marked | Before | After |
+| --- | --- | --- | --- |
+| marks and counts | none | 19.3 | 9.3 |
+| | 1 % | 20.1 | 9.9 |
+| | 10 % | 24.3 | 15.2 |
+| | 50 % | 42.5 | 38.8 |
+| marks and writes a component | none | 17.7 | 12.9 |
+| | 1 % | 16.7 | 14.0 |
+| | 10 % | 23.1 | 19.3 |
+| | 50 % | 43.7 | 38.6 |
+
+A tick of `WorldSimulationBenchmark` at 100,000 entities went from 884 to 824 µs.
+
+**Considered.** Making room for a run's marks and records before its loop would remove the calls. It would also reserve memory
+for every row of every run, where most passes mark a few.

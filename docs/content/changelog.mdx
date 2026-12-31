@@ -191,6 +191,9 @@ major or minor version that needs code changes? The
   ([D184](/en/docs/decisions#d184-x64-literal-masks)).
 - A `[ForEach]` method that destroys its entity and also counts it (`ref Reduce<T>`) or emits a record runs as a vector
   loop. See the [decision](/en/docs/decisions#d186-destroys-that-count).
+- A vector loop that changes structure or emits records under a condition no longer keeps its values in the stack frame over
+  a call it rarely makes. A pass that marks and counts takes about half the time where few rows change, and no longer
+  runs slower in some processes than in others. See the [decision](/en/docs/decisions#d196-rare-calls).
 - A pass that adds into the caller's own variable (`ref long total`) is a vector loop, as one into a singleton or a
   `Reduce<T>` is, and so is every reduction: products, `&`, `|`, `^`, and a `bool` set by any or all rows. See
   [reductions](/en/docs/guide/performance/vector-loops#reductions) and the

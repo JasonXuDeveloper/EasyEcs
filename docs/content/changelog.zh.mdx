@@ -164,6 +164,8 @@ icon: RotateCcwClock
   （[D184](/zh/docs/decisions#d184-x64-literal-masks)）。
 - 销毁自己的实体、同时计数（`ref Reduce<T>`）或产出记录的 `[ForEach]` 方法以向量循环运行。见
   [决策](/zh/docs/decisions#d186-destroys-that-count)。
+- 向量循环在条件下改变结构或发出记录时，不再因为一个很少执行的调用而把数据放在栈帧里。只改动少数行时，边标记边计数的遍历耗时约为原来的一半，
+  也不会再在某些进程里更慢。见[决策](/zh/docs/decisions#d196-rare-calls)。
 - 把每行累加进调用方自己变量（`ref long total`）的遍历也是向量循环，和累加进单例或 `Reduce<T>` 一样；所有归约都是：乘积、`&`、`|`、`^`，
   以及由任意一行或所有行决定的 `bool`。见[归约](/zh/docs/guide/performance/vector-loops#reductions)和
   [决策](/zh/docs/decisions#d191-one-table-of-reductions)。
