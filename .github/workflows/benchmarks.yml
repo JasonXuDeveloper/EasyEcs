@@ -45,13 +45,7 @@ jobs:
           # temporary, with the push trigger: the classes the site gains at the next sync
           CLASSES: ${{ inputs.classes || '--site ChangeTrackingWriteBenchmark ConditionalComparison ConsumeBenchmark DestroyLogBenchmark EntityMethodBenchmark FusionBenchmark HostSystemBenchmark InteropBenchmark LambdaPassBenchmark MaxRowsBenchmark NeighborComparison PairMethodBenchmark SlicesBenchmark TileColdStartBenchmark TrimBenchmark VectorLoopBenchmark RandomAccessComparison FragmentationComparison HandlePrefetchBenchmark EntityListBenchmark' }}
         # word splitting of CLASSES is wanted: one argument per class
-        # temporary: only the rows whose launches fall into two groups on this runner (backlog 5e), a full run after it
-        run: |
-          lscpu | grep "Model name"
-          for m in MicroBenchmarks.Churn "SlicesBenchmark.Update Slices=1 Form=Entity" "SingleEntityBenchmark.Run Components=1 Filtered=False Structural=False" \
-                   EntityMethodBenchmark.EntityMethod; do
-            for pgo in 1 0; do echo "== $m TieredPGO=$pgo"; DOTNET_TieredPGO=$pgo tools/perf/launches.sh -n 10 $m; done
-          done
+        run: tools/perf/bench.sh $CLASSES
       - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
         if: always()
         uses: actions/upload-artifact@v7
