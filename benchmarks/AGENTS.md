@@ -338,6 +338,8 @@ Systems/SystemDispatchBenchmark.cs  what a system costs per update apart from it
 ## VectorLoops/
 
 ```
+VectorLoops/AxisLoopBenchmark.cs            statements of one field among several (Fall, FallWide, Settle, Turn, Wrap) and integer steps
+                                            under a mask (Hurt, Hit), each against SimdMode.Off
 VectorLoops/CompactBenchmark.cs             stream compaction: the ids under a limit (1 %, 50 %, every row) into a singleton's
                                             array
 VectorLoops/CompressBenchmark.cs            a mask to a row list: branch, branchless, AVX2 permutation table, 128-bit shuffle
