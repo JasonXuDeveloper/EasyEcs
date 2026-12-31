@@ -382,6 +382,7 @@ public partial class AnalyzerTests
     [TestCase("EECS129", DiagnosticSeverity.Error)]
     [TestCase("EECS130", DiagnosticSeverity.Warning)]
     [TestCase("EECS139", DiagnosticSeverity.Warning)]
+    [TestCase("EECS140", DiagnosticSeverity.Warning)]
     public void UsageRulesHaveTheirSeverity(string id, DiagnosticSeverity severity) =>
         Assert.That(EasyEcsAnalyzer.All.SelectMany(a => a.SupportedDiagnostics).Where(d => d.Id == id).Select(d => d.DefaultSeverity), Is.Not.Empty.And.All.EqualTo(severity)); // every descriptor of the id (EECS025 has a compilation-end one)
 
@@ -436,6 +437,26 @@ public partial class AnalyzerTests
     [TestCase("public static class U { public static void F(Entity e, int i) => e.Get<Target>().Index = i; }")]                         // not an id's
     public async Task OtherIndexesAreNotReported(string source) =>
         Assert.That(await Count("EECS130", Components, Slots + source), Is.Zero);
+
+    // EECS140: a member of N.Ward called where Ward is the nested component, which has none.
+    private const string Wards = "namespace N { public record struct Ward(int Ticks) : IComponent; public static class Npc { public record struct Ward(int Value) : IComponent; @ } @@ } ";
+
+    [TestCase("public static void F(Entity e) => e.SetWard(2);", "")]
+    [TestCase("public static int F(Entity e) => e.Ward.Ticks;", "")]
+    [TestCase("public static bool F(Entity e) => e.HasWard;", "")]
+    [TestCase("public static void F(Prefab p) => p.SetWard(2);", "")]
+    public async Task AMemberOfAnotherComponentOfTheNameIsReported(string nested, string beside)
+    {
+        string source = Wards.Replace("@@", beside).Replace("@", nested);
+        await AssertReports("EECS140", source);
+        Assert.That((await GeneratorTests.Analyze([source])).Single(d => d.Id == "EECS140").GetMessage(), Does.Contain("component 'N.Ward'").And.Contain("'N.Npc.Ward'"));
+    }
+
+    [TestCase("public static void F(Entity e) => e.Set(new Ward(2));", "")]                                   // the generic method
+    [TestCase("", "public static class U { public static void F(Entity e) => e.SetWard(2); }")]                 // Ward is N.Ward here
+    [TestCase("public static void Set(Entity e) { } public static void F(Entity e) => Set(e);", "")]            // no generated member
+    public async Task AMemberOfItsOwnComponentIsNotReported(string nested, string beside) =>
+        Assert.That(await Count("EECS140", Wards.Replace("@@", beside).Replace("@", nested)), Is.Zero);
 
     // EECS139: Prefetch as a statement, which prefetches nothing for the loop after it.
     [TestCase("public static class U { public static void F(World w, Entity[] all) { w.Prefetch<P>(all); foreach (var e in all) e.Get<P>().V++; } }")]
