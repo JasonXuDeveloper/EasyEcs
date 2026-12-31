@@ -15,6 +15,23 @@ public record struct Perished(EntityId Who, int Value);
 [Sum]
 public partial record struct Toll(int Seen, int Killed, int Lost) : ISingletonComponent;
 
+/// <summary>Totals of every kind a loop folds: a counter of a field wider than its lanes, lanes of integers, a lowest value, and a sum of floats.</summary>
+public partial record struct DeathToll : ISingletonComponent
+{
+    [Sum] public long Killed;
+    [Sum] public int Lost;
+    [Min] public int Lowest;
+    [Sum] public float Weight;
+}
+
+/// <summary>The totals of <see cref="DeathToll"/> a loop starts again beside its rare calls: no float.</summary>
+public partial record struct DeathCount : ISingletonComponent
+{
+    [Sum] public long Killed;
+    [Sum] public int Lost;
+    [Min] public int Lowest;
+}
+
 /// <summary>The same as a running total of the world.</summary>
 public record struct Graves(int Seen, int Killed) : ISingletonComponent;
 
@@ -102,6 +119,62 @@ public static class DyingPasses
         toll.Value.Seen++;
         if (breath.Value > 0) return;
         toll.Value.Killed++;
+        unit.Destroy();
+    }
+
+    // Writes, counts, emits and destroys: the loop's rare calls (the list grows, a row is marked) come after its stores, its
+    // totals of integers folded and started again beside them (DeathCount), those with a float kept (DeathToll).
+    [ForEach(SimdMode = SimdMode.Require)]
+    public static void Tally(Entity unit, ref Breath breath, ref Reduce<DeathCount> deaths, Emit<Perished> perished)
+    {
+        breath.Value -= 3;
+        if (breath.Value > 0) return;
+        deaths.Value.Killed++;
+        deaths.Value.Lost += breath.Value;
+        if (breath.Value < deaths.Value.Lowest) deaths.Value.Lowest = breath.Value;
+        perished.Add(new Perished(unit.Id, breath.Value));
+        breath.Value = -100;
+        unit.Destroy();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void TallyRows(Entity unit, ref Breath breath, ref Reduce<DeathCount> deaths, Emit<Perished> perished)
+    {
+        breath.Value -= 3;
+        if (breath.Value > 0) return;
+        deaths.Value.Killed++;
+        deaths.Value.Lost += breath.Value;
+        if (breath.Value < deaths.Value.Lowest) deaths.Value.Lowest = breath.Value;
+        perished.Add(new Perished(unit.Id, breath.Value));
+        breath.Value = -100;
+        unit.Destroy();
+    }
+
+    [ForEach(SimdMode = SimdMode.Require, FloatMode = FloatMode.Fast)]
+    public static void Weigh(Entity unit, ref Breath breath, ref Reduce<DeathToll> deaths, Emit<Perished> perished)
+    {
+        breath.Value -= 3;
+        if (breath.Value > 0) return;
+        deaths.Value.Killed++;
+        deaths.Value.Lost += breath.Value;
+        if (breath.Value < deaths.Value.Lowest) deaths.Value.Lowest = breath.Value;
+        deaths.Value.Weight += breath.Value * 0.1f;
+        perished.Add(new Perished(unit.Id, breath.Value));
+        breath.Value = -100;
+        unit.Destroy();
+    }
+
+    [ForEach(SimdMode = SimdMode.Off)]
+    public static void WeighRows(Entity unit, ref Breath breath, ref Reduce<DeathToll> deaths, Emit<Perished> perished)
+    {
+        breath.Value -= 3;
+        if (breath.Value > 0) return;
+        deaths.Value.Killed++;
+        deaths.Value.Lost += breath.Value;
+        if (breath.Value < deaths.Value.Lowest) deaths.Value.Lowest = breath.Value;
+        deaths.Value.Weight += breath.Value * 0.1f;
+        perished.Add(new Perished(unit.Id, breath.Value));
+        breath.Value = -100;
         unit.Destroy();
     }
 
@@ -212,6 +285,9 @@ public class DestroyLoopTests
             rows(twin);
             string at = $"{links}, {count} units, round {round}";
             Assert.That(world.GetOrAddSingleton<Toll>(), Is.EqualTo(twin.GetOrAddSingleton<Toll>()), at);
+            Assert.That(world.GetOrAddSingleton<DeathCount>(), Is.EqualTo(twin.GetOrAddSingleton<DeathCount>()), at);
+            Assert.That(world.GetOrAddSingleton<DeathToll>() with { Weight = 0 }, Is.EqualTo(twin.GetOrAddSingleton<DeathToll>() with { Weight = 0 }), at);
+            Assert.That(world.GetSingleton<DeathToll>().Weight, Is.EqualTo(twin.GetSingleton<DeathToll>().Weight).Within(1e-3).Percent, at);
             Assert.That(world.GetSingleton<Graves>(), Is.EqualTo(twin.GetSingleton<Graves>()), at);
             Assert.That(Records(world), Is.EqualTo(Records(twin)), at);
             Assert.That(Destroyed(world), Is.EqualTo(Destroyed(twin)), at);
@@ -235,6 +311,13 @@ public class DestroyLoopTests
     [Test]
     public void DeathsAreCountedAsTheMethodCountsThem([Values] Links links, [Values(1, 7, 64, 1000 + 13)] int count, [Values] bool cleanup) =>
         AssertAlike(links, count, 5 + count, cleanup, static w => DyingPasses.Die(w), static w => DyingPasses.DieRows(w));
+
+    [Test]
+    public void TotalsFoldedBesideARareCallAreTheMethods([Values(Links.None, Links.Gear)] Links links, [Values(1, 7, 64, 1000 + 13)] int count)
+    {
+        AssertAlike(links, count, 29 + count, false, static w => DyingPasses.Tally(w), static w => DyingPasses.TallyRows(w));
+        AssertAlike(links, count, 31 + count, false, static w => DyingPasses.Weigh(w), static w => DyingPasses.WeighRows(w));
+    }
 
     [Test]
     public void ARunningTotalIsTheMethods([Values] Links links, [Values(7, 1000 + 13)] int count) =>

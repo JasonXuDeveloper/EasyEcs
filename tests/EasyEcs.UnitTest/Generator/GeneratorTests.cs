@@ -1326,6 +1326,34 @@ public class GeneratorTests
         Assert.That(even, Does.Contain("ref var e1 = ref this.e1;").And.Contain("ref var e2 = ref this.e2;"), generated);
     }
 
+    // A loop's rare calls come where no vector lives over them (the JIT keeps such a vector in the frame every iteration):
+    // the records and the mark after the stores, the totals of integers folded and started again beside each call, the mark's
+    // bits taken before the records' call. A total of floats would depend on when the list grew, so it stays as it was.
+    [Test]
+    public void ALoopsRareCallsComeAfterItsVectors()
+    {
+        string Loop(string type)
+        {
+            Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, "public struct Hp : IComponent { public int V; } public record struct Gone(EntityId Id, int V);"
+                + " public partial struct Tally : ISingletonComponent { [Sum] public long Rows; [Sum] public " + type + " Lost; }",
+                "[EcsSystem] public ref struct S { [ForEach(SimdMode = SimdMode.Require, FloatMode = FloatMode.Fast)] static void M(Entity e, ref Hp hp, ref Reduce<Tally> tally, Emit<Gone> gone)"
+                + " { hp.V--; if (hp.V > 0) return; tally.Value.Rows++; tally.Value.Lost += hp.V; gone.Add(new Gone(e.Id, hp.V)); e.Destroy(); } }"), out var output, out _);
+            string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"M\"")).ToString();
+            Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+            generated = generated.Substring(generated.IndexOf(" __Loop512(in __EntitySpan", System.StringComparison.Ordinal));
+            return generated.Substring(0, generated.IndexOf("return i;", System.StringComparison.Ordinal));
+        }
+
+        string loop = Loop("int");
+        Assert.That(System.Text.RegularExpressions.Regex.IsMatch(loop, @"StoreUnsafe\(.*ulong __bits = __Lanes\.Ballot\(.*\.AddLanes\(ref .* = __V512\.Create<int>\(__id2\.Lost\);.*\.AddLast\(ref .*if \(__bits is var __marked and not 0\).* = __V512\.Create<int>\(__id2\.Lost\);.*d0\.Mark\(in entities, \(int\)i, __marked\);",
+            System.Text.RegularExpressions.RegexOptions.Singleline), loop);
+        Assert.That(loop.Split(".Rows = unchecked(").Length - 1, Is.EqualTo(3), loop); // beside each call, and after the loop
+
+        loop = Loop("float");
+        Assert.That(loop, Does.Contain("d0.Mark(in entities, (int)i, __bits);").And.Not.Contain("__marked"), loop);
+        Assert.That(loop.IndexOf("StoreUnsafe(", System.StringComparison.Ordinal), Is.LessThan(loop.IndexOf(".AddLanes(", System.StringComparison.Ordinal)), loop);
+    }
+
     // Shape 27: a change's mark takes its mask in the ballot's own expression (a mask local read only there written into
     // it, a masked word's passing lanes anded as the word's bits after it), so with AVX-512 the mask register is the bits;
     // a mask whose inputs are written between its line and the mark stays a local, and a change on every row marks the
