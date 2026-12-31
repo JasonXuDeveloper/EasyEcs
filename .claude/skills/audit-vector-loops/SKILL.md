@@ -633,6 +633,15 @@ computing. Lessons so far (MultiWorld, .NET 10, AVX-512):
   One body for both widths needs a generic vector abstraction: `ISimdVector<TSelf, T>` is internal in .NET 10, so it
   would be our own static-abstract wrapper, adopted only if BenchmarkDotNet and the Tier1 code show no loss.
 
+- **No vector lives over a call, not even one a loop rarely makes** (D196). No vector register is callee-saved on x64
+  SysV (Windows keeps the low 128 bits of xmm6-15), so the JIT writes a value needed after the call to the frame where it is
+  computed and reads it back every vector, call or no call. Once the frame puts it across a cache line, the reload waits for
+  its store: whole processes 1.3-3.4x slower, the frame's place drawn at start (two groups of BenchmarkDotNet
+  launches, `audit-perf`). So a rare call (a list that grows, a mark) comes after the stores, takes the scalars it needs
+  before it, and totals of integers are folded and started again beside it: `SystemGenerator.Loops.cs` `CallsLast`. A Core
+  helper a loop inlines returns whether it did the work (`Emit.AddLanes`) and leaves the cold call to the loop. Check a new
+  form's listing for `vmovups [rbp-..], zmm` in its loop.
+
 - **What runs once per vector loop counts on short loops**: a cell pass runs one loop per row (16 bytes of a voxel
   chunk), so the setup and the fold after it run per row. A Reduce<T> folded through `T.Combine` once per lane was
   16 calls per row with every accumulator spilled around each (the voxel water's cell pass 3.3x its rows' work); each

@@ -311,6 +311,10 @@ its own worktree.
      with `GC.AddMemoryPressure` the same code turned bimodal (feat-later-research, `NativeColumnsBenchmark`);
    - before choosing what to change in a pass, place it on the roofline (below, "Roofline"): a memory-bound pass gains
      from fewer bytes only, a compute-bound one from the loop and the math;
+   - read the launches apart: a row whose BenchmarkDotNet launches fall into two groups (all of one launch's iterations
+     slow, the next launch fast) depends on where the process put something. Vectors kept in the frame over a rare call
+     are the first suspect (`audit-vector-loops`, D196); compare base and new over many launches (`--launchCount`), by
+     the median and the worst launch;
 4. **Ship only a net win** (time and allocations, no regression elsewhere). A loss, a wash or an allocation is first
    explained, not reverted on sight (AGENTS.md, "Try it now; research a problem"): diff the Tier1 listings of base
    and head (`tools/perf/jitdisasm.sh`: spills, calls, range checks, a longer loop), read the generated source and the
