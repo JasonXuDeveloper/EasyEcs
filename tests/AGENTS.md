@@ -286,6 +286,7 @@ Parameters/ScratchTests.cs       Scratch<T>: one value per method and thread, cr
 ## Queries/
 
 ```
+Queries/ChangeInPassTests.cs  components given and taken by the pass that visits them, random against a row-by-row model
 Queries/ChangedTests.cs  [Changed<T>], Mut<T>, ChangedAny
 Queries/QueryTests.cs    queries
 Queries/RemovedTests.cs  [Removed<T>], and the destroy log
