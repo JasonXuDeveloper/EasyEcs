@@ -175,6 +175,9 @@ major or minor version that needs code changes? The
   `foreach` or as a lambda pass, `list.ForEach(static (ref Health h) => ...)`. See
   [when to use which](/en/docs/guide/basics/entities-and-components#entity-list) and the
   [decision](/en/docs/decisions#d195-entity-list).
+- A pass that gives a component to the entity it is at, or takes one from it, goes on without reading its table again:
+  about half the time where one unit in twenty changes. See the
+  [decision](/en/docs/decisions#d200-own-row-changes).
 - `Unlink` finds the link it drops in the relation index by its place in the buffer, not by a search. See the
   [decision](/en/docs/decisions#d190-links-by-place).
 - A unique index keeps each key's entity in the key's record, with no array per key; `SetAll` writes 64 matching rows

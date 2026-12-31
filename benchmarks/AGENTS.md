@@ -305,6 +305,8 @@ Saves/UnloadBenchmark.cs         unloading a plugin (EasyEcs.Benchmark.Plugin) f
 
 ```
 Storage/BulkBenchmark.cs           a round reset in bulk (SetAll / RemoveAll) against per entity
+Storage/ChangeInPassBenchmark.cs  a state given and taken by the pass that finds it: row by row, two changes a visit,
+                                  as a vector loop, by a query
 Storage/GroupBenchmark.cs          players by zone: GroupBy against a value index and a scan
 Storage/HugePageTouchBenchmark.cs  a large pinned array allocated and touched page by page: plain, collapsed,
                                    advised, dropped, and kept as HugePages.AllocatePinned does
