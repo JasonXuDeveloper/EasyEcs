@@ -208,6 +208,7 @@ after the change on the machine of the time; they are history, not the current r
 | [D197](#d197-fields-in-place) | A statement of one field works on the interleaved lanes; a step under a mask is one operation |
 | [D198](#d198-fused-in-fast) | `FloatMode.Fast` fuses a product and a sum |
 | [D199](#d199-step-constants) | On ARM64 the constants of a constant number of steps are made before the rows |
+| [D200](#d200-own-row-changes) | A pass goes on without reading its table again when only the visited entity's own components came or went |
 
 The numbers D85 to D89, D91 to D93 and D96 were never used: numbers are given to work in progress in advance and are not
 reused.
@@ -5610,3 +5611,32 @@ frame. It does so from 64 rows on.
 was a load of its own for every vector of rows. x64 has that operation, so nothing changes there.
 
 **Numbers.** On an Apple M4, a hand-written loop of this form went from 2.79 to 2.41 ns a row.
+
+## D200. A pass goes on when only its own entity changed [#d200-own-row-changes]
+
+**Decision.** Most methods that change structure change the entity they are at: `entity.SetStunned(3)`,
+`entity.RemoveStunned()`. In a table that has the component's column, that flips a presence bit of the entity's own row
+and moves nothing. The world remembers which entity the last such changes belong to, and a pass that sees they were its own
+entity's goes on to the next row. After any other change (another entity's, a move to another table, a destroy, a
+create) it reads the table's columns, row count and filter bits again, as before.
+
+**Why.** Every structural change bumps `StorageVersion`, and a pass that sees a new version cannot tell what changed, so it
+left its row loop, read the table again and came back. That cost about 20 ns per change, more than the change itself.
+
+**Numbers** (`ChangeInPassBenchmark`, 100,000 units of which 5 % change per pass, 2.10 GHz Sapphire Rapids VM, .NET 10,
+µs, median of eight processes, 0 B):
+
+| Pass | Before | After |
+| --- | --- | --- |
+| `[ForEach]` method, one change | 382 | 186 |
+| `[ForEach]` method, two changes to the entity | 460 | 260 |
+| `foreach` over a query | 408 | 286 |
+| Vector loop that marks its rows | 12.1 | 11.9 |
+
+`Set` and `Remove` through a handle outside a pass cost what they did.
+
+**Considered.**
+
+- **Comparing the table and the row** instead of the entity's record made a single `Set` or `Remove` 3-4 % slower. The
+  record's address is at hand in every change, so comparing it costs nothing measurable.
+- **A version per table** would still send the pass back for its own change, which is the common case.

@@ -205,7 +205,7 @@ flowchart TB
   关闭墓碑。
 - 遍历开始前记下每张表的行数，遍历期间新建或搬进来的实体不会被访问：每个实体最多访问一次。
 - 任何可能重新分配存储、搬行或翻存在位的变更都会递增 `StorageVersion`。行循环每处理完一个实体检查一次，只有变了才
-  重新读取列引用。没有墓碑的表跑的是去掉墓碑检查的行循环（[D25](/zh/docs/decisions)）。
+  重新读取列引用；变的只是正在访问的实体在自己行里增减的组件时，也不用重读（[D200](/zh/docs/decisions#d200-own-row-changes)）。没有墓碑的表跑的是去掉墓碑检查的行循环（[D25](/zh/docs/decisions)）。
 - 在条件成立时修改本行实体的[向量循环](/zh/docs/guide/performance/vector-loops#what-a-method-may-use)会先标记这些行，
   这一遍结束时批量应用修改，循环因此保持向量化。
 

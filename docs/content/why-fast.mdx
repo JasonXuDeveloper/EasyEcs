@@ -225,7 +225,8 @@ costs a record per change and a second walk. EasyEcs pays only inside passes:
 - A pass records each table's row count before it walks, so entities created or moved in during the pass are not
   visited: each entity is visited at most once.
 - Every change that can reallocate storage, move rows or flip presence bits bumps `StorageVersion`. The row loop
-  checks it after each entity and re-reads its column refs only when it changed. Tables without tombstones run a row
+  checks it after each entity and re-reads its column refs only when it changed, and not when the change was a component
+  the visited entity gained or lost in its row ([D200](/en/docs/decisions#d200-own-row-changes)). Tables without tombstones run a row
   loop compiled without the tombstone check ([D25](/en/docs/decisions)).
 - A [vector loop](/en/docs/guide/performance/vector-loops#what-a-method-may-use) that changes its row's entity under a
   condition marks the rows and applies the change in bulk when the pass ends, so the loop stays vectorized.
