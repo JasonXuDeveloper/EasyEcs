@@ -3449,10 +3449,15 @@ three measured and left out:
 whose results are the scalar method's, bit for bit:
 
 - **Integer `/` and `%` by a constant.** A power of two is a shift (signed: rounded toward zero by adding the sign's
-  low bits first, as the C# operator does); 1 and -1 are the value or its negation. Any other constant, and a
-  divisor that varies per row, divide 32-bit lanes through `double` (`LaneMath.Quotient`): an int32 quotient computed
+  low bits first, as the C# operator does); 1 and -1 are the value or its negation. A divisor that varies per
+  row divides 32-bit lanes through `double` (`LaneMath.Quotient`): an int32 quotient computed
   in double precision and truncated is exact (both operands are exact in 53 bits and the rounding error,
-  below 2^-21 / |y|, cannot cross an integer). 64-bit lanes take powers of two only.
+  below 2^-21 / |y|, cannot cross an integer). Any other constant multiplies them by its reciprocal instead
+  (`LaneMath.QuotientBy`), exact too when the reciprocal is the double after 1 / d: the product is never nearer zero than
+  x / d, and past it by less than 2^-19 / |d|, so it truncates to the same integer. The lanes convert between `int` and
+  `double` directly; through `long`, which AVX2 cannot convert, .NET works lane by lane and the loop was slower than the
+  method (220 µs against 189 for 100,000 rows; now 63). A division by a constant takes 46 µs on AVX2 where it took 252,
+  and 51 on AVX-512 where it took 97. 64-bit lanes take powers of two only.
 - **Lanes that would throw run the method.** A divisor of 0, `int.MinValue / -1`, `Math.Abs(int.MinValue)`,
   `int.CopySign(int.MinValue, positive)`, `Math.Sign(NaN)` in a vector send that vector's rows to the method, which
   throws as written; the rows before them keep the vector's results. A division behind `y != 0 &&` divides by 1 in

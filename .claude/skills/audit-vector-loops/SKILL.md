@@ -214,7 +214,9 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
     overload, or the copy is dropped (`OfOneWidth`: Interleaved, Lanes, LookupLanes have none; the schedule line then
     omits "Vector128" and a narrow row runs cell by cell). LaneMath has them: with AVX, 4 lanes widen into one
     Vector256 of doubles (vcvtdq2pd / vcvttpd2dq for the quotient; AVX2 has no long-to-double conversion, so the
-    path through longs would be emulated). A new helper Kernel emits gets its Vector128 form with it, checked in Tier1
+    path through longs would be emulated). The same holds for the wider forms: `Vector<int>`'s went through longs until
+    a CI machine without AVX-512 showed the loop slower than its method. So every row that compares a vector loop with its
+    method is measured with AVX-512 and under `DOTNET_EnableAVX512=0`; a loop above its method in either is a bug. A new helper Kernel emits gets its Vector128 form with it, checked in Tier1
     under `DOTNET_EnableAVX512=0` (`DOTNET_JitStdOutFile` appends: delete the file between runs).
   - A column the loop only writes is not loaded (`Kernel.Unloaded`: the JIT keeps a dead load, which may fault); every
     element loop does the same.
@@ -438,8 +440,8 @@ changes nothing and cannot fail:
   `Sqrt`, `Pow(x, -1)` against `1 / x`; `Pow(x, 0)` is NaN for signaling NaNs): Pow rewrites belong to fast math only.
   `Pow(x, 1)` / `Pow(x, 0)` send NaN lanes to the method (the C runtime's `pow` of NaN differs between platforms).
   Exact by default: `Pow(x, 1)`; a float division by a power-of-two constant as a multiply by its reciprocal; integer
-  division and `%` (by a power of two: shifts, any lane size; by another constant or any divisor: through `double` on
-  32-bit lanes, `LaneMath.Quotient`, exact since both operands fit 53 bits; 64-bit lanes stay scalar; the lanes that
+  division and `%` (by a power of two: shifts, any lane size; by another constant: times the double after its
+  reciprocal, `LaneMath.QuotientBy`; by any divisor: through `double` on 32-bit lanes, `LaneMath.Quotient`, both exact; 64-bit lanes stay scalar; the lanes that
   would throw, 0 or MinValue / -1, are sent to the method as `Clamp` does); integer `Abs` / `CopySign` / `Math.Sign`
   with the throwing lanes guarded the same way. Fast math only: `Pow` by a small integer or 0.5, division by any other
   constant, `Log10`, `Tan`, `Sinh` / `Cosh` / `Tanh` through .NET's vector `Exp` / `Log` / `Sin` / `Cos` in double

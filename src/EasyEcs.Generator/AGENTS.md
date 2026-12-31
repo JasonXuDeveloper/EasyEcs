@@ -652,9 +652,9 @@ method's body produced, so no symbol is bound again. A job is flat when:
   hoisted them, Quantize 1.04-1.13x; `V.ConvertToSingle(n)` as `LI.ConvertToSingle<LF>(n)`; Quantize, Aoi; the
   operand's type read from the local where the token names one, so a field of another type is typed by its `As`),
   and Kernel's integer division as it writes it (shape 10: Ratio): a power of two
-  as the shifts, `LI.ShiftRightArithmetic` / `ShiftRightLogical` over 4-byte lanes too, any other divisor
-  `LaneMath.Quotient` as `LI.Quotient` (through doubles; at 256 bits `Vector<int>`'s form where it is 256 bits wide,
-  the emitted loop's code); any other call or token (a float `<=` / `>=` under a select, `Interleaved`, another
+  as the shifts, `LI.ShiftRightArithmetic` / `ShiftRightLogical` over 4-byte lanes too, any other constant
+  `LaneMath.QuotientBy` as `LI.QuotientBy` (times its reciprocal in doubles), a divisor per row `LaneMath.Quotient` as
+  `LI.Quotient` (through doubles); any other call or token (a float `<=` / `>=` under a select, `Interleaved`, another
   `LaneMath` function) keeps the loops;
 - its setup holds constants and uniform scalars of float or int lanes (a singleton's value, a parameter's:
   `var __uN = V.Create<T>(value)`, through one local of the setup at most: a singleton's `ref readonly` alias or a
