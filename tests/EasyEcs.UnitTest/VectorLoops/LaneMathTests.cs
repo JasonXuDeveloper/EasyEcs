@@ -625,6 +625,51 @@ public class LaneMathTests
     }
 
     /// <summary>
+    /// Every width's quotients, by lanes and by one divisor's reciprocal, against the scalar division: multiples of the
+    /// divisor and their neighbors (where a product or a quotient off by an ulp truncates to the wrong side) and random lanes.
+    /// </summary>
+    [Test]
+    public void QuotientsOfEveryWidthAreTheScalarOperations()
+    {
+        var random = new Random(512);
+        int[] small = [3, 5, 6, 7, 9, 10, 11, 13, 100, 641, 1000, 32767, 65535, 65537, 1000003, 0x3FFFFFFF, 0x7FFFFFFE, int.MaxValue];
+        var x = new int[16];
+        for (int round = 0; round < 40000; round++)
+        {
+            int d = round < small.Length * 200 ? small[round % small.Length] : random.Next(3, 1 << random.Next(3, 31));
+            if (round % 2 == 1) d = -d;
+            for (int k = 0; k < 16; k++)
+                x[k] = k switch { 0 => int.MinValue, 1 => int.MaxValue, 2 => 0, 3 => -1, < 11 => unchecked((int)(random.NextInt64(int.MinValue, int.MaxValue) / d * d) + k % 3 - 1), _ => (int)random.NextInt64(int.MinValue, 1L << 31) };
+            double by = Past(d), ub = Past((uint)d);
+            var v = Vector512.Create<int>(x);
+            var u = v.AsUInt32();
+            var y = Vector512.Create(d);
+            Vector512<int>[] signed = [LaneMath.Quotient(v, y), LaneMath.QuotientBy(v, by),
+                Vector512.Create(LaneMath.Quotient(v.GetLower(), y.GetLower()), LaneMath.QuotientBy(v.GetUpper(), by)),
+                Vector512.Create(LaneMath.QuotientBy(v.GetLower(), by), LaneMath.Quotient(v.GetUpper(), y.GetUpper())),
+                Vector512.Create(Vector256.Create(LaneMath.QuotientBy(v.GetLower().GetLower(), by), LaneMath.QuotientBy(v.GetLower().GetUpper(), by)),
+                    Vector256.Create(LaneMath.QuotientBy(v.GetUpper().GetLower(), by), LaneMath.QuotientBy(v.GetUpper().GetUpper(), by)))];
+            Vector512<uint>[] unsigned = [LaneMath.Quotient(u, y.AsUInt32()), LaneMath.QuotientBy(u, ub),
+                Vector512.Create(LaneMath.Quotient(u.GetLower(), y.AsUInt32().GetLower()), LaneMath.QuotientBy(u.GetUpper(), ub)),
+                Vector512.Create(LaneMath.QuotientBy(u.GetLower(), ub), LaneMath.Quotient(u.GetUpper(), y.AsUInt32().GetUpper()))];
+            for (int k = 0; k < 16; k++)
+            {
+                foreach (var q in signed) if (q[k] != x[k] / d) Assert.Fail($"{x[k]} / {d}: {q[k]}");
+                foreach (var q in unsigned) if (q[k] != (uint)x[k] / (uint)d) Assert.Fail($"{(uint)x[k]}u / {(uint)d}: {q[k]}");
+            }
+            for (int k = 0; k < Vector<int>.Count; k++)
+            {
+                Assert.That(LaneMath.Quotient(new Vector<int>(x), new Vector<int>(d))[k], Is.EqualTo(x[k] / d));
+                Assert.That(LaneMath.QuotientBy(new Vector<int>(x), by)[k], Is.EqualTo(x[k] / d));
+                Assert.That(LaneMath.Quotient(new Vector<int>(x).As<int, uint>(), new Vector<uint>((uint)d))[k], Is.EqualTo((uint)x[k] / (uint)d));
+                Assert.That(LaneMath.QuotientBy(new Vector<int>(x).As<int, uint>(), ub)[k], Is.EqualTo((uint)x[k] / (uint)d));
+            }
+        }
+
+        static double Past(double d) => d < 0 ? Math.BitDecrement(1 / d) : Math.BitIncrement(1 / d);
+    }
+
+    /// <summary>
     /// The Vector128 forms (the rows of a cell method narrower than Vector&lt;T&gt;): the quotients exact against the
     /// scalar division over the edges and random operands of both signs (AVX's path, and the path through longs under
     /// DOTNET_EnableAVX=0), the float functions within 2 ulps of the scalar ones.
