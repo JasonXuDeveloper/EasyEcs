@@ -249,7 +249,32 @@ internal sealed partial class Kernel
         /// Vector512 loop runs (SystemGenerator.FlatLoops); without AVX-512 the rows run the method.
         /// </summary>
         public bool Selected512 { get; init; }
+
+        /// <summary>
+        /// A statement of the body is of some fields only (<see cref="FieldLanes"/>): its writes are selected under the
+        /// lanes of those fields.
+        /// </summary>
+        public bool Partial { get; init; }
     }
+
+    /// <summary>
+    /// A token of a partial flat loop's text (<see cref="FlatCode.Partial"/>): the vector's place in a chunk of whole rows,
+    /// 0 to <see cref="FlatCode.Fields"/> - 1. A vector of a power of two of lanes starts at field 0 of a row of 2 or 4
+    /// lanes, and at another field each time of a row of 3: there the loop writes the body once per place, each with its
+    /// own lanes of the fields (SystemGenerator.FlatLoops).
+    /// </summary>
+    internal const string Place = "\u0001Place";
+
+    /// <summary>The lanes of the fields <paramref name="set"/> (bit f for field f) of a flat loop's vector, declared once per run.</summary>
+    private string FieldLanes(int set, int fields)
+    {
+        string name = $"__f{set}_{Place}";
+        if (_fieldSets.Add(set))
+            _setup.Append($"var {name} = {Interleaved}.Fields{_size * 8}{LanesForm}({set}, {fields}, {Place});\n");
+        return name;
+    }
+
+    private readonly HashSet<int> _fieldSets = new();
 
     /// <summary>
     /// The vector type the loop names, as a token: <c>SystemGenerator.VectorLoops</c> writes the Vector512 loop and the
@@ -1559,12 +1584,14 @@ internal sealed partial class Kernel
         System.Text.RegularExpressions.Regex.Match(setup, $@"(?m)^var {name} = [^\n]*\n").Value is { Length: > 0 } line ? line : "\u0000";
 
     /// <summary>
-    /// The flat loop of a method that treats each field alike, or null. Every component has the same 2 to
+    /// The flat loop of a method that treats each field alike, or some of them alone (<see cref="FlatCode.Partial"/>), or null. Every component has the same 2 to
     /// <see cref="MaxFields"/> fields of one type; the method declares no local, returns nowhere, reduces into nothing
     /// and has no call that bails; each of its statements reads and writes field i of the components for one i; and
     /// the statements of each field, translated with that field as the only lane, are one text (the same operations
-    /// on the same uniform values, in the same order). Then field i of every row runs those operations, as in the
-    /// method: lane by lane, the results are the method's bit for bit.
+    /// on the same uniform values, in the same order), or each statement is selected under the lanes of the fields it is of.
+    /// Then field i of every row runs those operations, as in the method: lane by lane, the results are the method's bit
+    /// for bit (a field a statement is not of keeps its bits: selected, not computed with a neutral value, which would quiet
+    /// a NaN, or the packed bits a float field may hold).
     /// </summary>
     private static FlatCode? Flat(Kernel main, IOperation root, System.Func<Kernel> make)
     {
@@ -1639,7 +1666,7 @@ internal sealed partial class Kernel
         Kernel? first = null;
         for (int f = 0; f < fields; f++)
         {
-            if (groups[f].Count == 0) return null; // a field the method leaves alone: a flat loop would not
+            if (groups[f].Count == 0) return Partial(); // a field the method leaves alone
             var kernel = make();
             kernel._flat = f;
             kernel._spread = spread;
@@ -1668,24 +1695,94 @@ internal sealed partial class Kernel
                 (setup, body, first) = (kernel._setup.ToString(), kernel._body.ToString(), kernel);
                 continue;
             }
-            if (kernel._setup.ToString() != setup || kernel._body.ToString() != body) return null;
+            if (kernel._setup.ToString() != setup || kernel._body.ToString() != body) return Partial();
         }
 
-        var loads = new StringBuilder();
-        var stores = new StringBuilder();
-        if (spread.Overlaps(first!._written)) return null;
-        foreach (var (index, _, _) in first!._components.Values.OrderBy(c => c.Index))
+        return Looped(setup!, body!, first!, false);
+
+        FlatCode? Looped(string setup, string body, Kernel first, bool partial)
         {
-            if (spread.Contains(index))
+            var loads = new StringBuilder();
+            var stores = new StringBuilder();
+            if (spread.Overlaps(first._written)) return null;
+            foreach (var (index, _, _) in first._components.Values.OrderBy(c => c.Index))
             {
-                loads.Append($"var __c{index}_0 = {Interleaved}.Rows{LanesForm}(ref e{index}, i, {fields});\n");
-                continue;
+                if (spread.Contains(index))
+                {
+                    loads.Append($"var __c{index}_0 = {Interleaved}.Rows{LanesForm}(ref e{index}, i, {fields});\n");
+                    continue;
+                }
+                loads.Append($"var __c{index}_0 = {V}.LoadUnsafe(ref e{index}, (nuint)i);\n");
+                if (first._written.Contains(index)) stores.Append($"{V}.StoreUnsafe(__c{index}_0, ref e{index}, (nuint)i);\n");
             }
-            loads.Append($"var __c{index}_0 = {V}.LoadUnsafe(ref e{index}, (nuint)i);\n");
-            if (first._written.Contains(index)) stores.Append($"{V}.StoreUnsafe(__c{index}_0, ref e{index}, (nuint)i);\n");
+            return new FlatCode(setup, loads + body, stores.ToString(), fields)
+            {
+                Streamed = partial ? new([]) : new(WriteOnly(loads + body, first._written)),
+                Partial = partial,
+            };
         }
-        return new FlatCode(setup!, loads + body, stores.ToString(), fields) { Streamed = new(WriteOnly(loads + body, first._written)) };
+
+        // Fields the method treats differently (D197): the statements of all fields as one sequence, each once with the
+        // fields it is of. A field's statements keep their order; fields read nothing of each other, so statements of
+        // different fields run in any. Only where that costs less than splitting every field out and back.
+        FlatCode? Partial()
+        {
+            if (main._size < 4 || fields > 4 || spread.Count > 0) return null;
+            var sequence = new List<(string Key, IOperation Op, (Unrolled, int)[] Bound, int Field, int Set)>();
+            for (int f = 0; f < fields; f++)
+            {
+                var kernel = make();
+                kernel._flat = f;
+                int at = 0;
+                foreach (var (statement, bound) in groups[f])
+                {
+                    if (Text(kernel, statement, bound, null) is not { } key) return null;
+                    int same = sequence.FindIndex(at, s => s.Key == key);
+                    if (same >= 0) sequence[same] = sequence[same] with { Set = sequence[same].Set | 1 << f };
+                    else sequence.Insert(same = at, (key, statement, bound, f, 1 << f));
+                    at = same + 1;
+                }
+                if (kernel._bails) return null;
+            }
+            var merged = make();
+            foreach (var (_, statement, bound, field, set) in sequence)
+            {
+                merged._flat = field;
+                if (Text(merged, statement, bound, set == (1 << fields) - 1 ? null : merged.FieldLanes(set, fields)) == null) return null;
+            }
+            if (merged._bails) return null;
+            string text = merged._body.ToString();
+            // The flat loop runs every statement over all the fields' vectors, whichever fields it is of; the other splits
+            // them out of each component it reads and packs them back into each it writes, a shuffle a vector for two
+            // fields, two for three or four. A shuffle counted as an operation: Fall and Turn of AxisLoopBenchmark run
+            // in 0.45-0.7 and 0.59-0.8 of the time, Wrap and Settle, refused, took 1.1-1.4 and 1.0-1.25 (D197).
+            int moves = merged._components.Count + merged._written.Count;
+            return Work(text) * fields >= Work(main._body.ToString()) + (fields == 2 ? 2 : 2 * fields) * moves ? null
+                : Looped(merged._setup.ToString(), text, merged, true);
+        }
+
+        // The operations of a text, a mask's cast none of them.
+        static int Work(string text) => Operations(text.Replace(V + ".As<", "As<"));
+
+        // One statement's text for the lanes of mask, its uniforms by value and its temporaries by their order (two fields'
+        // same statement is then one text), or null where it has none.
+        string? Text(Kernel kernel, IOperation statement, (Unrolled, int)[] bound, string? mask)
+        {
+            int from = kernel._body.Length.All;
+            kernel._lastWrite = null;
+            Bind(kernel, bound);
+            try { kernel.Statement(statement, mask); }
+            catch (Unsupported) { return null; }
+            finally { Unbind(kernel, bound); }
+            var values = kernel._broadcasts.ToDictionary(b => b.Value, b => b.Key);
+            var names = new Dictionary<string, string>();
+            return Temporary.Replace(kernel._body.From(from), m => values.TryGetValue(m.Value, out var value) ? value
+                : names.TryGetValue(m.Value, out var name) ? name : names[m.Value] = $"#{names.Count}");
+        }
     }
+
+    /// <summary>A name <see cref="Temp"/> gave (<c>__u3</c>, <c>__m0</c>), not a column's (<c>__c1_0</c>).</summary>
+    private static readonly System.Text.RegularExpressions.Regex Temporary = new(@"\b__[a-z]+\d+\b(?!_)");
 
     /// <summary>
     /// The lanes of a component, in memory order: 1 to <see cref="MaxFields"/> primitive lane values with C# arithmetic
@@ -3040,6 +3137,7 @@ internal sealed partial class Kernel
         string l = Expr(leftOp), r = Expr(right);
         return kind switch
         {
+            BinaryOperatorKind.Add or BinaryOperatorKind.Subtract when lanes && _fast && IsFloat(type) && Fused(l, r, kind == BinaryOperatorKind.Subtract) is { } fused => fused,
             BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply when lanes && IsLane(type)
                 => $"({l} {Operator(kind)} {r})",
             BinaryOperatorKind.Divide when lanes && IsFloat(type) => $"({l} / {r})",
@@ -3057,6 +3155,28 @@ internal sealed partial class Kernel
             BinaryOperatorKind.GreaterThanOrEqual when lanes => Compare("GreaterThanOrEqual", l, r, leftType!),
             _ => throw new Unsupported($"operator {Operator(kind)} on {leftType?.ToDisplayString()} is not supported"),
         };
+    }
+
+    /// <summary>
+    /// A sum or difference with a product on a side as one multiply-add (FloatMode.Fast, D198): rounded once where the hardware
+    /// fuses them, a product and a sum elsewhere (<c>MultiplyAddEstimate</c>). Null where neither side is a product.
+    /// </summary>
+    private static string? Fused(string left, string right, bool subtract) =>
+        Product(right) is var (c, d) ? $"{V}.MultiplyAddEstimate({(subtract ? $"(-{c})" : c)}, {d}, {left})"
+        : Product(left) is var (a, b) ? $"{V}.MultiplyAddEstimate({a}, {b}, {(subtract ? $"(-{right})" : right)})" : null;
+
+    /// <summary>The factors of <c>(a * b)</c>, a text <see cref="Binary"/> wrote; null for anything else.</summary>
+    private static (string, string)? Product(string text)
+    {
+        if (text.Length < 2 || text[0] != '(' || text[^1] != ')') return null;
+        int depth = 0;
+        for (int k = 1; k < text.Length - 1; k++)
+        {
+            if (text[k] == '(') depth++;
+            else if (text[k] == ')' && --depth < 0) return null;
+            else if (depth == 0 && string.CompareOrdinal(text, k, " * ", 0, 3) == 0) return (text.Substring(1, k - 1), text.Substring(k + 3, text.Length - k - 4));
+        }
+        return null;
     }
 
     /// <summary>

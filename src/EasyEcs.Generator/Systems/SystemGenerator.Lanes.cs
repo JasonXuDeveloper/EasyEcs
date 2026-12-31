@@ -197,6 +197,7 @@ public sealed partial class SystemGenerator
         // lanes of 1, 2 or 8 bytes (shape 8): the row loop of components of one field, no reduction
         if (size != 4 && (reduces || simd.Flat != null)) return null;
         if (simd.Flat is { Selected512: true }) return null; // AVX-512's masked stores: the emitted Vector512 loop alone
+        if (simd.Flat is { Partial: true }) return null; // its lanes of some fields differ by the vector's place: the emitted loop
         if (simd.Flat is { } flat)
             return !reduces && StepText(flat.Setup, flat.Body + flat.Stores, simd.Columns, uniforms, constants, null, optionals, true, 4, out bool trees) is { } text
                 && optionals.Count == 0 && WithVectors(new(text, flat.Fields, false, uniforms, constants), trees, flat.Setup, flat.Body + flat.Stores, simd) is { } flatStep ? Fits(flatStep) : null;
@@ -406,7 +407,7 @@ public sealed partial class SystemGenerator
 
     /// <summary>A kept row's holder written at the row it keeps (Kernel's fold: <c>l2.Value.Holder = entities[__best].Id;</c>).</summary>
     /// <summary>A comparison of narrow lanes in a step's text, fused or not: its lane type and kind (shape 26).</summary>
-    private static readonly Regex NarrowComparison = new(@"\b(LB|LSB|LUS|LS)\.(?:Select|AddWhere|SubtractWhere)?(GreaterThan|Equal)\(");
+    private static readonly Regex NarrowComparison = new(@"\b(LB|LSB|LUS|LS)\.(?:Select|AddWhere|SubtractWhere|IncrementWhere|DecrementWhere)?(GreaterThan|Equal)\(");
 
     /// <summary>
     /// Whether a narrow step's trees compare unsigned lanes in order more often than otherwise (each comparison once, by its
@@ -793,6 +794,11 @@ public sealed partial class SystemGenerator
             if (op is "LessThan" or "GreaterThanOrEqual") (x, y) = (y, x);
             if (negated) (a, b) = (b, a);
             string lane = LaneOf(type), values = LaneOf(valueType), member = op == "Equals" ? "SelectEqual" : "SelectGreaterThan";
+            // one more or one less under the comparison: its mask subtracted or added below AVX-512 (D197, MaskedNumbers)
+            if (values == lane && Integral(type) && Operand.IsMatch(b) && b.StartsWith("__", System.StringComparison.Ordinal) && Bare(a) is var stepped
+                && (stepped.StartsWith(b + " + ", System.StringComparison.Ordinal) || stepped.StartsWith(b + " - ", System.StringComparison.Ordinal))
+                && IntegerOne.IsMatch(stepped.Substring(b.Length + 3)))
+                return $"{lane}.{(stepped[b.Length + 1] == '+' ? "Increment" : "Decrement")}Where{(op == "Equals" ? "Equal" : "GreaterThan")}({b}, {stepped.Substring(b.Length + 3)}, {x}, {y})";
             // a sum under the comparison (old + v where it holds, old where not) is the masked add's member: through a
             // select the sum reaches it as an argument's temporary and is blended, one more operation on a reduction's
             // loop-carried chain (lane-kernel.md, "Reductions"); an add commutes bit for bit for ints and floats alike
@@ -833,9 +839,10 @@ public sealed partial class SystemGenerator
             text = Quotient.Replace(text, "LI.Quotient(");
         }
         // a fused multiply-add of float or double lanes (Math.FusedMultiplyAdd: shape 9's Travel), of its first operand's lanes
-        text = Rewritten(text, $"{V}.FusedMultiplyAdd(", (args, _) =>
-            args is [var fa, var fb, var fc] && TypeOf(fa, columns, locals) is "float" or "double" && (otherSizes || TypeOf(fa, columns, locals) == "float")
-                ? $"{LaneOf(TypeOf(fa, columns, locals)!)}.FusedMultiplyAdd({fa}, {fb}, {fc})" : null);
+        foreach (var name in new[] { "FusedMultiplyAdd", "MultiplyAddEstimate" }) // (the second FloatMode.Fast's)
+            text = Rewritten(text, $"{V}.{name}(", (args, _) =>
+                args is [var fa, var fb, var fc] && TypeOf(fa, columns, locals) is "float" or "double" && (otherSizes || TypeOf(fa, columns, locals) == "float")
+                    ? $"{LaneOf(TypeOf(fa, columns, locals)!)}.{name}({fa}, {fb}, {fc})" : null);
         // Min / Max and the square root, an inner one first: once rewritten it names its lanes for the outer one's type
         foreach (var name in new[] { "Min", "Max", "SquareRoot" })
             text = Rewritten(text, $"{V}.{name}(", (args, _) =>
@@ -1761,8 +1768,8 @@ public sealed partial class SystemGenerator
     /// <summary>What a step may name: the lane operations, its locals, columns and passing lanes, literals.</summary>
     private static readonly Regex StepTokens = new(
         @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|EqualEither|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
-        + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.FusedMultiplyAdd|\b"
-        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.SubtractWhere(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|word|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.(?:FusedMultiplyAdd|MultiplyAddEstimate)|\b"
+        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.(?:Subtract|Increment|Decrement)Where(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|word|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>
     /// A masked step's text with each <c>Keep&lt;M&gt;(pass, word, i, value, old)</c> as its value: the whole run's. With

@@ -668,7 +668,7 @@ internal sealed partial class Kernel
         int ops = 0, heavy = 0;
         string body = _body.ToString();
         foreach (var token in new[] { " + ", " - ", " * ", " / ", " & ", " | ", " ^ ", ".Min(", ".Max(", ".ConditionalSelect(", ".Sqrt(", ".SquareRoot(",
-                     ".Abs(", ".Floor(", ".Ceiling(", ".Round(", ".Truncate(", ".FusedMultiplyAdd(", ".Sin(", ".Cos(", ".Exp(", ".Log(", ".Convert",
+                     ".Abs(", ".Floor(", ".Ceiling(", ".Round(", ".Truncate(", ".FusedMultiplyAdd(", ".MultiplyAddEstimate(", ".Sin(", ".Cos(", ".Exp(", ".Log(", ".Convert",
                      ".Equals(", ".LessThan", ".GreaterThan" })
             ops += Count(body, token);
         foreach (var token in new[] { " / ", ".Sqrt(", ".SquareRoot(", ".Sin(", ".Cos(", ".Exp(", ".Log(" })
