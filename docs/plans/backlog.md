@@ -2469,6 +2469,29 @@ numbers are written once about the final code).
             `RemovalComparison.EasyEcs_Removed` at 1,000 was not screened: read it in the next full run.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
+- [ ] **5f. The owner's list for the vector loops** (L81; before 6, whose full run waits for it). Measured by the owner on an
+      M4 (ns a row, best of several rounds, results checked against the generated loops):
+      - [ ] (1) ARM64: the 128-bit `Interleaved.Load2/3/4` and `Store2/3/4` pin their column at every call, six frame stores per four
+            rows: pin once before the loop. `Fall` 0.513 -> 0.366 at 1,024 rows, 0.498 -> 0.368 at 10,048. Not `AsPointer` as
+            it stands: a tail's copy may lie in an array that is not pinned.
+      - [ ] (2) Fields that take the same operation stay interleaved: a constant of one field is a vector with a neutral value at the
+            others (`+0f` for a subtraction, `-0f` for an addition), a condition of one field a mask at its places. `Fall` 0.232 and
+            0.408; `p += v` of three fields takes `Load3` today. x64 so far only estimated (llvm-mca, against LLVM's code): measure.
+      - [ ] (3) Integers under a mask `m`: `x -= 1` is `x + m`, `x += 1` is `x - m`, `x = 0` is `AndNot(x, m)`; `a > 0 && b > 0` is
+            `Min(a, b) > 0`. `Hurt` 0.179 -> 0.129.
+      - [ ] (4) Constants of a loop of a constant number of steps are made before the loop over rows. `Seek` 2.79 -> 2.41. Also
+            `Create(0)` / `Create(1)` in a reduction's loop without a mask.
+      - [ ] (5) A check that a hot loop stores nothing to the frame and makes no constant in it.
+      - [ ] (6) macOS: `tools/native/bindings.sh` uses GNU `sed -i`; the Rust bindings fail to link (`+verbatim`).
+      - [ ] (7) Its optional items (the owner, 2026-12-31: all of it is done, by a simpler or better way where there is one):
+            `Seek` keeps the index of the nearest and looks the target up once at the end (4-5 % in Rust); a product and a sum fused
+            under `FloatMode.Fast` (10 % in Rust; the last bits change, so never by default); a column per field (fastest, but it
+            changes the storage and what `ref` means: first against D90's measurement).
+      - Measured by the owner without a gain, not to be tried again: `Cool` and `Hurt` at 8 or 16 rows a step, `Seek` with `Min` for
+        its compare and select, or at 8 or 16 rows.
+      - How (1) and (2) are built: (1) table columns never move (native blocks, pinned arrays), so only what else reaches these loads
+        needs care: the tail's copy becomes a pinned array, the other callers are checked one by one, and no call pins. (2) not a
+        second loop but the flat one (`Kernel.Flat`), a statement carrying the fields it applies to as a mask.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
