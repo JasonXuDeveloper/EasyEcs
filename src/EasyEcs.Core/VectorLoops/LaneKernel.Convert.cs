@@ -30,6 +30,9 @@ public partial interface ILane<TSelf, T>
     /// int.MinValue (the generator's divisor is a constant, or its vector's rows went to the method).
     /// </summary>
     static abstract TSelf Quotient(TSelf x, TSelf y);
+
+    /// <summary><paramref name="x"/> / d of int lanes for a constant d, by its reciprocal: <c>LaneMath.QuotientBy</c> at this width.</summary>
+    static abstract TSelf QuotientBy(TSelf x, double reciprocal);
 }
 
 /// <summary>
@@ -75,6 +78,8 @@ public partial struct Lane512<T>
         Unsafe.BitCast<Vector512<float>, TTo>(Vector512.ConvertToSingle(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> Quotient(Lane512<T> x, Lane512<T> y) =>
         new(LaneMath.Quotient(x.V.As<T, int>(), y.V.As<T, int>()).As<int, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane512<T> QuotientBy(Lane512<T> x, double reciprocal) =>
+        new(LaneMath.QuotientBy(x.V.As<T, int>(), reciprocal).As<int, T>());
 #pragma warning restore CS1591
 }
 
@@ -95,13 +100,10 @@ public partial struct Lane256<T>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static TTo ConvertToSingle<TTo>(Lane256<T> a) where TTo : struct, ILane<TTo, float> =>
         Unsafe.BitCast<Vector256<float>, TTo>(Vector256.ConvertToSingle(a.V.As<T, int>()));
 
-    // Vector<T> of 256 bits (AVX2, the default): the emitted Vector<T> loop's quotient, the same code; else (Vector<T> of
-    // another width) the two 128-bit halves
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Lane256<T> Quotient(Lane256<T> x, Lane256<T> y) => Vector<int>.Count == Vector256<int>.Count
-        ? new(LaneMath.Quotient(x.V.As<T, int>().AsVector(), y.V.As<T, int>().AsVector()).AsVector256().As<int, T>())
-        : new(Vector256.Create(LaneMath.Quotient(x.V.As<T, int>().GetLower(), y.V.As<T, int>().GetLower()),
-            LaneMath.Quotient(x.V.As<T, int>().GetUpper(), y.V.As<T, int>().GetUpper())).As<int, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> Quotient(Lane256<T> x, Lane256<T> y) =>
+        new(LaneMath.Quotient(x.V.As<T, int>(), y.V.As<T, int>()).As<int, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane256<T> QuotientBy(Lane256<T> x, double reciprocal) =>
+        new(LaneMath.QuotientBy(x.V.As<T, int>(), reciprocal).As<int, T>());
 #pragma warning restore CS1591
 }
 
@@ -122,5 +124,7 @@ public partial struct Lane128<T>
         Unsafe.BitCast<Vector128<float>, TTo>(Vector128.ConvertToSingle(a.V.As<T, int>()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> Quotient(Lane128<T> x, Lane128<T> y) =>
         new(LaneMath.Quotient(x.V.As<T, int>(), y.V.As<T, int>()).As<int, T>());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Lane128<T> QuotientBy(Lane128<T> x, double reciprocal) =>
+        new(LaneMath.QuotientBy(x.V.As<T, int>(), reciprocal).As<int, T>());
 #pragma warning restore CS1591
 }

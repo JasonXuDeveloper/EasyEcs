@@ -462,7 +462,8 @@ VectorLoops/StepConstants.cs    the constants of a loop of a constant number of 
                                 before the loop over rows and read from the frame: ARM64 only, D199
 VectorLoops/LaneMath.cs         lane functions of generated vector loops .NET has no vector form of: the quotient of
                                 int / uint lanes through doubles (exact), FloatMode.Fast's Log10 / Sinh / Cosh / Tanh / Pow of floats;
-                                each at Vector<T>, Vector512 and Vector128 (with AVX: 4 lanes as one Vector256 of doubles)
+                                each at Vector<T>, Vector512 and Vector128, the quotients at Vector256 too, and by a constant QuotientBy, times its
+                                reciprocal (4 int lanes convert to one Vector256 of doubles directly; AVX2 emulates long to double)
 VectorLoops/LaneMath.PerLane.cs LaneMath.PerLane: math with no vector form (or none bit-exact) called once per lane inside a
                                 vector loop, each lane the scalar function's bits (Of<TFunction, TVector>, one struct per function)
 VectorLoops/RandomLanes.cs      EntityRandom's draws in generated vector loops: the run's ids read as 8-byte lanes in
@@ -504,8 +505,8 @@ VectorLoops/LaneKernel.Interleaved.cs  the lane kernel's components of several f
 VectorLoops/LaneKernel.Convert.cs  the lane kernel's integer quotients and conversions (lane-kernel.md, "Shape 10"):
                                 ILane's ConvertToInt32<TTo> (the saturating conversion, its constants arguments a walk
                                 broadcasts before its loop: with AVX-512 the JIT's own sequence, else LaneConvert's),
-                                ConvertToSingle<TTo> and Quotient (LaneMath.Quotient at the width; at 256 bits
-                                Vector<int>'s form where Vector<T> is 256 bits wide, else two 128-bit halves)
+                                ConvertToSingle<TTo> and Quotient / QuotientBy (LaneMath's at the width: by lanes, by a
+                                constant's reciprocal)
 VectorLoops/LaneKernel.Sizes.cs the lane kernel's other lane sizes (lane-kernel.md, "Shape 8"): ILaneWalk1 / ILaneWalk2 /
                                 ILaneWalk8 (a walk over byte and sbyte, ushort and short, double and long lanes) and their
                                 ILaneForms1 / 2 / 8, LaneKernel.Run1 / RunInlined1 / RunMasked1 (and 2, 8: each width's ends at
