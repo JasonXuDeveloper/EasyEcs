@@ -37,6 +37,21 @@ public struct Sink : ISingletonComponent
     public long Value;
 }
 
+/// <summary>
+/// The grid of <see cref="Cells"/>: its origin drifts, so that about one fighter in fifty is in another cell at each pass
+/// (as when fighters walk), and the cell changes counted.
+/// </summary>
+public struct Grid : ISingletonComponent
+{
+    public const float PerCell = 1f / 64f;
+
+    public float Origin;
+    public long Changes;
+
+    /// <summary>The origin at pass <paramref name="pass"/>: up to a cell away and back, 0.64 units a pass.</summary>
+    public static float OriginAt(int pass) => (pass % 200 is var step && step < 100 ? step : 200 - step) * 0.64f;
+}
+
 [EcsSystem, UpdateInGroup<Iterate1>]
 public ref struct SumHealth
 {
@@ -134,12 +149,12 @@ public ref struct EntityIdsBatch
 public ref struct Cells
 {
     [ForEach, Without<Dead>]
-    private static void UpdateCell(in Position p, ref AoiCell aoi, ref Sink sink)
+    private static void UpdateCell(in Position p, ref AoiCell aoi, ref Grid grid)
     {
-        int cell = (int)(p.Y * (1f / 64f)) * 64 + (int)(p.X * (1f / 64f)) + (int)(sink.Value & 1);
+        int cell = (int)((p.Y + grid.Origin) * Grid.PerCell) * 64 + (int)((p.X + grid.Origin) * Grid.PerCell);
         if (cell == aoi.Cell) return;
         aoi.Cell = cell;
-        sink.Value++;
+        grid.Changes++;
     }
 }
 
@@ -187,6 +202,8 @@ public partial class OperationBenchmark
     private readonly List<int> _fIds = new(8192);
     private Friflo.Engine.ECS.ForEachEntity<F.Health> _fEach;
     private long _sink;
+    private int _pass; // of the singleton operation: where the grid's origin is
+    private long _changes; // the peers' count of cell changes (EasyEcs keeps it in the Grid)
 
     private const int Spawn = 5_000;
 
@@ -197,6 +214,7 @@ public partial class OperationBenchmark
     {
         _world = new World(new WorldOptions { InitialEntityCapacity = Entities * 2 });
         _world.AddSingleton<Sink>();
+        _world.AddSingleton<Grid>();
         _world.AddSystem<SumHealth>();
         _world.AddSystem<Integrate>();
         _world.AddSystem<IntegrateSimd>();
@@ -284,7 +302,14 @@ public partial class OperationBenchmark
     [Benchmark] public void EasyEcs_With() => _world.Update<IterateWith>();
     [Benchmark] public void EasyEcs_Entity() => _world.Update<IterateEntity>();
     [Benchmark] public void EasyEcs_EntityBatch() => _world.Update<IterateEntityBatch>();
-    [Benchmark] public void EasyEcs_Singleton() => _world.Update<IterateSingleton>();
+
+    [Benchmark]
+    public void EasyEcs_Singleton()
+    {
+        _world.Grid.Origin = Grid.OriginAt(_pass++);
+        _world.Update<IterateSingleton>();
+    }
+
     [Benchmark] public void EasyEcs_Toggle() => _world.Update<Toggle>();
 
     /// <summary>Spawn 5,000 projectiles (4 components) and destroy them.</summary>
@@ -393,16 +418,17 @@ public partial class OperationBenchmark
     [Benchmark]
     public void Friflo_Singleton()
     {
+        float origin = Grid.OriginAt(_pass++);
         foreach (var (positions, cells, _) in _cells.Chunks)
         {
             var ps = positions.Span;
             var cs = cells.Span;
             for (int i = 0; i < ps.Length; i++)
             {
-                int cell = (int)(ps[i].Y * (1f / 64f)) * 64 + (int)(ps[i].X * (1f / 64f)) + (int)(_sink & 1);
+                int cell = (int)((ps[i].Y + origin) * Grid.PerCell) * 64 + (int)((ps[i].X + origin) * Grid.PerCell);
                 if (cell == cs[i].Cell) continue;
                 cs[i].Cell = cell;
-                _sink++;
+                _changes++;
             }
         }
     }

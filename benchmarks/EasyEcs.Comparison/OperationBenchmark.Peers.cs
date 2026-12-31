@@ -202,16 +202,17 @@ public partial class OperationBenchmark
     [Benchmark]
     public void Arch_Singleton()
     {
+        float origin = Grid.OriginAt(_pass++);
         foreach (ref var chunk in _aCells.GetChunkIterator())
         {
             var ps = chunk.GetSpan<AP.Position>()[..chunk.Count];
             var cs = chunk.GetSpan<AP.AoiCell>()[..chunk.Count];
             for (int i = 0; i < ps.Length; i++)
             {
-                int cell = (int)(ps[i].Y * (1f / 64f)) * 64 + (int)(ps[i].X * (1f / 64f)) + (int)(_sink & 1);
+                int cell = (int)((ps[i].Y + origin) * Grid.PerCell) * 64 + (int)((ps[i].X + origin) * Grid.PerCell);
                 if (cell == cs[i].Cell) continue;
                 cs[i].Cell = cell;
-                _sink++;
+                _changes++;
             }
         }
     }
@@ -318,16 +319,17 @@ public partial class OperationBenchmark
     [Benchmark]
     public void DefaultEcs_Singleton()
     {
+        float origin = Grid.OriginAt(_pass++);
         var positions = _default.GetComponents<DP.Position>();
         var cells = _default.GetComponents<DP.AoiCell>();
         foreach (ref readonly var e in _dCells.GetEntities())
         {
             ref var p = ref positions[e];
             ref var c = ref cells[e];
-            int cell = (int)(p.Y * (1f / 64f)) * 64 + (int)(p.X * (1f / 64f)) + (int)(_sink & 1);
+            int cell = (int)((p.Y + origin) * Grid.PerCell) * 64 + (int)((p.X + origin) * Grid.PerCell);
             if (cell == c.Cell) continue;
             c.Cell = cell;
-            _sink++;
+            _changes++;
         }
     }
 
