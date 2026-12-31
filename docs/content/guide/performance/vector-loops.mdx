@@ -440,7 +440,8 @@ public ref struct MeasureSpeed
 | `Fast` | .NET's vector approximations, within about 2 ulp of the scalar functions (`Tan` within 4) | Each lane adds its own share, so the rounding differs |
 
 `Pow` of floats takes any exponent; `Pow` of doubles has a vector form only by 2, 3, 4, -1, -2 and 0.5. `Fast` also divides
-by a constant by multiplying with its reciprocal.
+by a constant by multiplying with its reciprocal, and computes `a * b + c` with one rounding where the CPU has a fused
+multiply-add ([D198](/en/docs/decisions#d198-fused-in-fast)).
 `Fast` results can differ from the method's and from another machine's, as Burst's `FloatMode.Fast`. Integer sums, and
 `Min` / `Max` of any lane type, are exact either way.
 

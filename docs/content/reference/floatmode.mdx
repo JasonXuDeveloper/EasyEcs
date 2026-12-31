@@ -28,4 +28,4 @@ Every result bit for bit the method's: float sums of a reduction stay one row at
 Fast = 1;
 ```
 
-Float sums of a reduction may add their rows in another order (per vector lane), so they round differently, and trigonometric, exponential and logarithm functions take vector approximations: results may differ from the method's and between machines.
+Float sums of a reduction may add their rows in another order (per vector lane), so they round differently, and trigonometric, exponential and logarithm functions take vector approximations. A product and a sum are fused, rounded once, where the CPU can. Results may differ from the method's and between machines.
