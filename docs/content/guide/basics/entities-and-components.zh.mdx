@@ -345,6 +345,7 @@ bool changed = hero.SetArmorIfChanged(6);                  // false：Armor 已�
   泛型 API 照样能用。同一命名空间里两个结构体都会生成的同名成员，两边都不生成，因为每次调用都会有歧义：标签 `Dead` 和组件 `IsDead`
   都会生成 `entity.IsDead`，`Zone : IIndexed<int>` 和单例 `ZoneIndex` 都会生成 `world.ZoneIndex`，各自的其他成员照常生成。
   嵌套的组件或缓冲元素和所在命名空间里另一个结构体同名时（`Npc.State` 和 `Player.State`），一个成员都不生成：两者都会生成 `entity.State`。
+  对它用了另一个的成员，[EECS140](/zh/docs/guide/help/analyzer#eecs140) 会报告。
 - EasyEcs 自带的 `ChildOf` 也有生成成员（`entity.ChildOf`、`SetChildOf(parent)`、`world.ChildOfIndex` 等，没有 `DisableChildOf`），
   `Retired` 标签有 `entity.IsRetired`。
 

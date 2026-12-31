@@ -1,7 +1,7 @@
 ---
 title: Analyzer rules
-seoTitle: "EasyEcs analyzer rules EECS002-EECS139 for C# ECS code"
-description: Every EasyEcs analyzer rule, EECS002 to EECS139, with its severity, its code fix, the code it rejects and the code to write instead.
+seoTitle: "EasyEcs analyzer rules EECS002-EECS140 for C# ECS code"
+description: Every EasyEcs analyzer rule, EECS002 to EECS140, with its severity, its code fix, the code it rejects and the code to write instead.
 icon: ShieldCheck
 ---
 
@@ -159,6 +159,7 @@ EECS082 or EECS110 to EECS114.
 | [EECS080](#eecs080) | Warning | A one-entity job written by hand | yes |
 | [EECS129](#eecs129) | Error / Warning | `AddSingleton` of a singleton the world already has | yes |
 | [EECS139](#eecs139) | Warning | A `Prefetch` whose entities no loop walks | — |
+| [EECS140](#eecs140) | Warning | A generated member of another component of the same name | — |
 
 ### Parallel work, reductions and records [#rules-parallel]
 
@@ -4848,6 +4849,43 @@ public static class Volley
     public static void Hit(World world, Entity[] targets)
     {
         foreach (var target in world.Prefetch<Health>(targets)) target.Health.Value -= 10;
+    }
+}
+```
+
+## EECS140 [#eecs140]
+
+**A generated member of another component of the same name.** Warning. No code fix.
+
+A component nested in a type and named like another struct of its namespace gets
+[no generated members](/en/docs/guide/basics/entities-and-components#generated-members): both would get the same ones. Inside that type
+its name means the nested component, but `entity.SetWard(2)` still compiles and writes the other. Use the generic methods for the
+nested one, or give one of the two another name.
+
+```csharp tab="Reported" doccheck=alone,expect-EECS140
+public record struct Ward(int Ticks) : IComponent;
+
+public static class Npc
+{
+    public record struct Ward(int Strength) : IComponent;
+
+    public static void Guard(Entity npc)
+    {
+        npc.SetWard(2);   // writes the outer Ward: Ticks = 2
+    }
+}
+```
+
+```csharp tab="Fixed" doccheck=alone
+public record struct Ward(int Ticks) : IComponent;
+
+public static class Npc
+{
+    public record struct Ward(int Strength) : IComponent;
+
+    public static void Guard(Entity npc)
+    {
+        npc.Set(new Ward(2));
     }
 }
 ```

@@ -384,7 +384,8 @@ bool changed = hero.SetArmorIfChanged(6);                  // false: Armor is 6 
   name two structs of one namespace would both get goes to neither, since every call of it would be ambiguous: the tag
   `Dead` and the component `IsDead` both offer `entity.IsDead`, `Zone : IIndexed<int>` and the singleton `ZoneIndex`
   both offer `world.ZoneIndex`, and each keeps its other members. A nested component or buffer element named like
-  another struct of its namespace (`Npc.State` and `Player.State`) gets none at all: both would get `entity.State`.
+  another struct of its namespace (`Npc.State` and `Player.State`) gets none at all: both would get `entity.State`. Calling
+  the other's members for it is [EECS140](/en/docs/guide/help/analyzer#eecs140).
 - EasyEcs's own `ChildOf` has them too (`entity.ChildOf`, `SetChildOf(parent)`, `world.ChildOfIndex`, ...; no
   `DisableChildOf`), and the `Retired` tag has `entity.IsRetired`.
 
