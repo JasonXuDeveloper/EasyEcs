@@ -642,6 +642,19 @@ computing. Lessons so far (MultiWorld, .NET 10, AVX-512):
   helper a loop inlines returns whether it did the work (`Emit.AddLanes`) and leaves the cold call to the loop. Check a new
   form's listing for `vmovups [rbp-..], zmm` in its loop.
 
+- **A `fixed` in a loop's helper is two frame stores a call** (D197): a pinned local lives in the frame. The table's columns
+  and the tail's array never move, so `Interleaved.Load/Store2-4` take them as they are; only spans and tile cells go
+  through `LoadMoving` / `StoreMoving`. A new caller of a load that takes an address states why its memory cannot move.
+- **A statement of one field stays in the interleaved lanes** (D197): its constant is a vector that is neutral at the other
+  fields' places, its condition a mask of its places (`Kernel.Flat`, `FlatCode.Partial`). It pays only while the work done
+  on lanes of other fields is less than the shuffles saved (`Work`): a form it did not help on AVX-512 or AVX2 is refused by
+  the gate, not kept for the other machine.
+- **Under a mask that is a vector, a step of 1 is one operation** (D197): `x + m`, `x - m`, `AndNot(x, m)`. With mask registers
+  (AVX-512) the masked select is as short, and the step's `one` is an argument made before the loop: written as `One`
+  inside, it was remade for every vector.
+- **Read the listing for frame stores and constants**: `FRAME=1 tools/perf/loopbound.sh <class>`. A frame store in a hot loop
+  is a finding; a constant is one unless the iteration starts a value anew (a search's best).
+
 - **What runs once per vector loop counts on short loops**: a cell pass runs one loop per row (16 bytes of a voxel
   chunk), so the setup and the fold after it run per row. A Reduce<T> folded through `T.Combine` once per lane was
   16 calls per row with every accumulator spilled around each (the voxel water's cell pass 3.3x its rows' work); each
