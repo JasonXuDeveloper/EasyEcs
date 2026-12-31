@@ -31,6 +31,7 @@
     <Project Path="tools/docs/DocCheck/DocCheck.csproj" />
     <Project Path="tools/docs/ApiDocs/ApiDocs.csproj" />
     <Project Path="tools/perf/Inlining/Inlining.csproj" />
+    <Project Path="tools/perf/Launches/Launches.csproj" />
     <Project Path="tools/perf/LoopBound/LoopBound.csproj" />
   </Folder>
   <Folder Name="/templates/">

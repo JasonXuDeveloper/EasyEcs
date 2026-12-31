@@ -168,7 +168,9 @@ tools/perf/                    the performance tools. bench.sh: benchmark classe
                                bound (ports, front end or a loop-carried chain): LoopBound/ runs its methods past Tier1 under DOTNET_JitDisasm,
                                and loopbound.py runs llvm-mca (icelake-server, znver4) over each loop body. inlining.sh: every generated job a
                                runner of the benchmark worlds does not inline, with the JIT's reason (Inlining/: each benchmark method run once
-                               without tiering while an EventListener reads the inliner's events); exit code 1 if there is one
+                               without tiering while an EventListener reads the inliner's events); exit code 1 if there is one.
+                               launches.sh: a benchmark method's time in many processes, the stack moved in each (Launches/), for a row whose
+                               launches fall into two groups
 tools/docs/                    the docs tools. DocCheck/: compiles the C# fences of the docs pages (`doccheck=` flags on a fence; `example`
                                fences of a page compile together as its full example). ApiDocs/: writes docs/content/reference/ from the XML
                                docs and the complexity tables of api.mdx / api.zh.mdx (Complexity.cs), in English and in Chinese: zh/<page>.xml
