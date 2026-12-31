@@ -424,6 +424,9 @@ VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of lon
                                     size from any row, Interleaved.Lanes8 / Lanes16 alike; ILane.Keep writing the lanes of
                                     the word's rows at each width and lane size; ILane.AndNot against a & ~b at
                                     each width and lane type
+VectorLoops/FieldLaneTests.cs       a statement of one field in the interleaved lanes of several (2 to 4 fields, 4 and 8 bytes), integer steps under
+                                    a mask, constants of a constant number of steps, fused products under FloatMode.Fast: against
+                                    the method on the rows, with holes, odd counts, NaN and both zeros
 VectorLoops/LaneMathTests.cs        the math a vector loop lowers: integer division, a float divided by a power of two,
                                     Pow, the throwing Abs / CopySign / Sign, FloatMode.Fast's forms; the Vector128 forms
                                     against the scalar operations; every 32-bit input under the explicit category

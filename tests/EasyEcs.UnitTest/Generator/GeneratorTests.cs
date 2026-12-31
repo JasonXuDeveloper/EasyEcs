@@ -698,7 +698,7 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref Two t, in G g) { if (t.A > 1) t.A = 0; if (t.B > 1) t.B = 0; t.A -= g.Pull; t.B -= g.Pull; }", true)]
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { t.A += u.A * 2; t.B += u.B * 3; }", false)]   // other operations
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { t.A += u.B; t.B += u.A; }", false)]          // field A from B
-    [TestCase("[ForEach] static void A(ref Two t, in Push u) => t.A += u.A;", false)]                      // B left alone
+    [TestCase("[ForEach] static void A(ref Two t, in Push u) => t.A += u.A;", true)]                       // B left alone: selected (FieldLaneTests)
     [TestCase("[ForEach] static void A(ref Two t, in Push u) { float d = u.A; t.A += d; t.B += u.B; }", false)] // a local
     [TestCase("[ForEach] static void A(ref Two t, in F f) { t.A += f.V; t.B += f.V; }", true)]             // one field spread over two (shape 32)
     [TestCase("[ForEach] static void A(ref Two t, ref F f) { t.A += f.V; t.B += f.V; f.V = 0; }", false)]  // one field spread, written
@@ -706,7 +706,7 @@ public class GeneratorTests
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.A + u.A, B = t.B + u.B };", true)] // whole, field by field
     [TestCase("[ForEach] static void A(ref Duo t, in Duet u) => t = new Duo(t.A + u.A, t.B + u.B);", true)]               // a record's constructor
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.B + u.A, B = t.A + u.B };", false)] // whole, fields swapped
-    [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.A + u.A, B = t.B * u.B };", false)] // whole, other operations
+    [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.A + u.A, B = t.B * u.B };", false)] // whole, other operations: more work than the shuffles
     [TestCase("[ForEach] static void A(ref Two t, in Push u) => t = new Two { A = t.A + u.B, B = t.B + u.B };", false)] // whole, one field twice
     public void ComponentsWhoseFieldsMatchAreFlatLanes(string members, bool flat)
     {
@@ -719,8 +719,9 @@ public class GeneratorTests
         bool kernel = generated.Contains("LaneKernel.RunFlat(ref __lanes, rows * 2, 2) / 2;") || generated.Contains("LaneKernel.RunFlatInlined(ref __lanes, rows * 2, 2) / 2;");
         Assert.That(kernel || generated.Contains("lanes = rows * 2;"), Is.EqualTo(flat), generated);
         // masked words, or the loop: a component of several fields used apart is the lane kernel's walk too (shape 7)
-        // (a flat loop with a row's value spread walks the interleaved step in its masked words: shape 32)
-        bool spread = generated.Contains("LoadRows(");
+        // (a flat loop with a row's value spread walks the interleaved step in its masked words: shape 32, and so does one
+        // whose statements are of some fields: D197)
+        bool spread = generated.Contains("LoadRows(") || generated.Contains("Interleaved.Fields32");
         Assert.That(generated.Contains("for (nint last = rows - __Vec_") || (!flat || spread) && generated.Contains("LaneKernel.RunInterleaved"), Is.True, generated);
         if (flat) Assert.That(generated, Does.Contain(kernel ? "LF.Load(ref e1, i)" : "i /= 2;").And.Contain(spread ? "LF.Load2(" : "Interleaved.Load2("), generated); // the masked Execute deinterleaves
     }
