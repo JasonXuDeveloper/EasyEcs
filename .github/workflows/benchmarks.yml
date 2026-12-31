@@ -47,7 +47,7 @@ jobs:
         timeout-minutes: 340
         env:
           # temporary, with the push trigger: the classes the site gains at the next sync
-          CLASSES: ${{ inputs.classes || '--site ChangeTrackingWriteBenchmark ConditionalComparison ConsumeBenchmark DestroyLogBenchmark EntityMethodBenchmark FusionBenchmark HostSystemBenchmark InteropBenchmark LambdaPassBenchmark MaxRowsBenchmark NeighborComparison PairMethodBenchmark SlicesBenchmark TileColdStartBenchmark TrimBenchmark VectorLoopBenchmark RandomAccessComparison FragmentationComparison HandlePrefetchBenchmark EntityListBenchmark' }}
+          CLASSES: ${{ inputs.classes || '--site ChangeTrackingWriteBenchmark ConditionalComparison ConsumeBenchmark DestroyLogBenchmark EntityMethodBenchmark FusionBenchmark HostSystemBenchmark InteropBenchmark LambdaPassBenchmark MaxRowsBenchmark NeighborComparison PairMethodBenchmark SlicesBenchmark TileColdStartBenchmark TrimBenchmark VectorLoopBenchmark RandomAccessComparison FragmentationComparison HandlePrefetchBenchmark EntityListBenchmark ChangeInPassBenchmark' }}
         # word splitting of CLASSES is wanted: one argument per class
         run: tools/perf/bench.sh $CLASSES
       - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
