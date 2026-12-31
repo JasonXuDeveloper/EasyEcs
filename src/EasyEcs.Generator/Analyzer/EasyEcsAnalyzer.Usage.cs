@@ -17,7 +17,7 @@ namespace EasyEcs.Generator;
 /// while its index is walked, a record struct key that prints itself, a sliced filter where every row is needed, and
 /// the world's own tags written by hand, a ref used after a structural change, a component that cannot be disabled,
 /// filters no entity passes, a second group in one filter, an update during a pass and an AddSingleton of a singleton
-/// the world has (EECS129), an entity's index stored in a component (EECS130), a Prefetch no loop walks (EECS139). Each is a call or a declaration the runtime throws for, or a write it loses.
+/// the world has (EECS129), an entity's index stored in a component (EECS130), a Prefetch no loop walks (EECS139), a generated member of another component than its name says (EECS140). Each is a call or a declaration the runtime throws for, or a write it loses.
 /// </summary>
 public static partial class EasyEcsAnalyzer
 {
@@ -163,6 +163,14 @@ public static partial class EasyEcsAnalyzer
         "loop that follows: a loop over the list itself waits for memory as before.",
         helpLinkUri: Help("EECS139"));
 
+    public static readonly DiagnosticDescriptor OtherComponentsMember = new("EECS140", "A generated member of another component of the same name",
+        "'{0}' is a member of component '{1}', but '{2}' here is '{3}', so this reads or writes the other one; call the generic method with '{3}'",
+        Category, DiagnosticSeverity.Warning, true,
+        "A component nested in a type and named like another struct of its namespace gets no generated members, since both would " +
+        "get the same ones. Where its simple name is in scope, entity.SetWard(2) still compiles: it writes the other " +
+        "component. Use the generic methods (entity.Set(new Ward(2)), entity.Get<Ward>()), or give one of the two another name.",
+        helpLinkUri: Help("EECS140"));
+
     public static readonly DiagnosticDescriptor EntryPointNotImported = new("EECS122", "A generated entry point outside the namespaces in scope",
         "'{0}' takes {1}: it is the generated entry point of [{2}] method '{3}', an extension member declared in namespace '{4}', which is not in scope here, so the call binds to the method itself; add 'using {4};'",
         Category, DiagnosticSeverity.Warning, true,
@@ -211,6 +219,7 @@ public static partial class EasyEcsAnalyzer
             if (Core.Create(start.Compilation) is not { } core) return;
             start.RegisterOperationBlockAction(c => AnalyzeJob(c, core));
             start.RegisterOperationAction(c => AnalyzeUsageCall(c, core), OperationKind.Invocation);
+            start.RegisterOperationAction(AnalyzeMembersComponent, OperationKind.Invocation, OperationKind.PropertyReference);
             start.RegisterOperationAction(c => AnalyzeCopy(c), OperationKind.VariableDeclarator);
             start.RegisterSymbolAction(AnalyzeRecordKey, SymbolKind.NamedType);
             start.RegisterSymbolAction(AnalyzeFilters, SymbolKind.Method);
@@ -613,6 +622,31 @@ public static partial class EasyEcsAnalyzer
     }
 
     // ---------------- calls: EECS038 (TryGet), EECS040-EECS042, EECS044, EECS045, EECS048, EECS050, EECS051 ----------------
+
+    /// <summary>
+    /// EECS140: a generated member (<c>entity.SetWard(2)</c>) whose component is not the struct its name means where it is
+    /// called. The generated class says whose it is (<c>WardEcsExtensions</c>, in the component's namespace): the name is
+    /// looked up only for a member of such a class.
+    /// </summary>
+    private static void AnalyzeMembersComponent(OperationAnalysisContext context)
+    {
+        ISymbol member = context.Operation is IInvocationOperation call ? call.TargetMethod : ((IPropertyReferenceOperation)context.Operation).Property;
+        var generated = member.ContainingType;
+        while (generated?.ContainingType != null) generated = generated.ContainingType; // an extension block's class
+        if (generated == null) return;
+        string? flat = new[] { ComponentGenerator.Classes.Members, ComponentGenerator.Classes.Prefab }
+            .Where(c => generated.Name.EndsWith(c, System.StringComparison.Ordinal)).Select(c => generated.Name.Substring(0, generated.Name.Length - c.Length)).FirstOrDefault();
+        if (flat == null || !generated.GetAttributes().Any(a => Symbols.Named(a.AttributeClass, "System.CodeDom.Compiler.GeneratedCodeAttribute")
+                && a.ConstructorArguments is [{ Value: string by }, ..] && by.StartsWith(Symbols.GeneratorName, System.StringComparison.Ordinal))) return; // (a prefab's class: EasyEcs.Generator.Prefab)
+        string name = flat.Substring(flat.LastIndexOf("__", System.StringComparison.Ordinal) is var at and >= 0 ? at + 2 : 0);
+        if (context.Operation.SemanticModel!.LookupNamespacesAndTypes(context.Operation.Syntax.SpanStart, name: name) is not [INamedTypeSymbol { TypeKind: TypeKind.Struct, Arity: 0 } here]
+            || !Symbols.Implements(here, Symbols.Component) && !Symbols.Implements(here, Symbols.Singleton)
+            || Symbols.FlatName(here) == flat && here.ContainingNamespace.ToDisplayString() == generated.ContainingNamespace.ToDisplayString())
+            return;
+        string space = generated.ContainingNamespace.IsGlobalNamespace ? "" : generated.ContainingNamespace.ToDisplayString() + ".";
+        context.ReportDiagnostic(Diagnostic.Create(OtherComponentsMember, context.Operation.Syntax.GetLocation(),
+            member.Name, space + flat.Replace("__", "."), name, here.ToDisplayString()));
+    }
 
     private static void AnalyzeUsageCall(OperationAnalysisContext context, Core core)
     {
@@ -1196,7 +1230,7 @@ public sealed class UsageAnalyzer : EasyEcsAnalyzer.Area
         EasyEcsAnalyzer.NotComparable, EasyEcsAnalyzer.NotDisableable, EasyEcsAnalyzer.RefAcrossChange,
         EasyEcsAnalyzer.RefusedInPass, EasyEcsAnalyzer.RemovedRequired, EasyEcsAnalyzer.SecondGroup,
         EasyEcsAnalyzer.SlicedFilter, EasyEcsAnalyzer.UpdateInPass, EasyEcsAnalyzer.EntryPointNotImported, EasyEcsAnalyzer.SingletonAddedTwice, EasyEcsAnalyzer.RawIndexInData,
-        EasyEcsAnalyzer.PrefetchNotWalked);
+        EasyEcsAnalyzer.PrefetchNotWalked, EasyEcsAnalyzer.OtherComponentsMember);
 
     protected override void Register(AnalysisContext context) => EasyEcsAnalyzer.InitializeUsage(context);
 }

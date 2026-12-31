@@ -2494,6 +2494,8 @@ numbers are written once about the final code).
       - How (1) and (2) are built: (1) table columns never move (native blocks, pinned arrays), so only what else reaches these loads
         needs care: the tail's copy becomes a pinned array, the other callers are checked one by one, and no call pins. (2) not a
         second loop but the flat one (`Kernel.Flat`), a statement carrying the fields it applies to as a mask.
+- [x] **5g. A generated member of the wrong component** (found by gate 102, 2026-12-31: a new test component `Ward` took `SetWard` from
+      `ChangedTests`' nested `Ward`, silently). EECS140 warns where a generated member's component is not the struct its name means there.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished

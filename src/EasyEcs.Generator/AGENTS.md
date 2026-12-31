@@ -21,7 +21,7 @@ Analyzer/PairRewrite.cs                  EECS107's fix, read once for the analyz
                                          writing both sides), only when mechanical (the search is the whole body, the pair reads
                                          nothing of it, the generator reads its test)
 Analyzer/EasyEcsAnalyzer.cs              EECS002-006, EECS009-024, EECS035-036, EECS054, EECS056, EECS070, EECS072-073 and EECS118 (the
-                                         declaration and [ForEach] rules of the range EECS002-EECS139 that are not performance rules;
+                                         declaration and [ForEach] rules of the range EECS002-EECS140 that are not performance rules;
                                          generators never report diagnostics): DeclarationAnalyzer. Every EasyEcsAnalyzer*.cs
                                          file ends with its area's analyzer (DeclarationAnalyzer, SystemAnalyzer, ...: a
                                          DiagnosticAnalyzer deriving from EasyEcsAnalyzer.Area with the rules it reports), since
@@ -59,7 +59,7 @@ Analyzer/EasyEcsAnalyzer.Native.cs       EECS134-135: an [ExportWorld] method th
 Analyzer/EasyEcsAnalyzer.Members.cs      EECS033 (the generated member a call or a guarded Set says shorter) in an analyzer of its
                                          own (MemberAnalyzer): the rule a project most often turns off is the costliest to run, and
                                          Roslyn skips an analyzer only when every rule it reports is suppressed
-Analyzer/EasyEcsAnalyzer.Usage.cs        EECS037-038, EECS040-045, EECS047-051, EECS122, EECS129-130 and EECS139: calls and declarations that compile but do not
+Analyzer/EasyEcsAnalyzer.Usage.cs        EECS037-038, EECS040-045, EECS047-051, EECS122, EECS129-130 and EECS139-140: calls and declarations that compile but do not
                                          do what they say (a job's WriteMask, a dropped copy, SetIfChanged that cannot compare, calls
                                          a pass refuses, an index added to while walked, a record key that prints itself, a sliced
                                          filter where every row is needed, the world's own tags written by hand, a ref used after
@@ -68,7 +68,8 @@ Analyzer/EasyEcsAnalyzer.Usage.cs        EECS037-038, EECS040-045, EECS047-051, 
                                          point that binds to the method itself because the entry point's namespace is not in scope;
                                          EECS129: a singleton added twice, AddSingleton throwing the second time, fix GetOrAddX();
                                          EECS130: an EntityId's Index stored in a component or singleton; EECS139: a Prefetch as
-                                         a statement, which no loop walks)
+                                         a statement, which no loop walks; EECS140: a generated member of another component than the
+                                         one its name means there)
 Analyzer/EasyEcsAnalyzer.Parallel.cs     EECS060-061: code on several threads (a parallel [ForEach] method, the Execute of a job
                                          run by ForEachParallel or ParallelFor) that writes memory every thread shares, a parallel
                                          job's field read after the call; EECS071: System.Random in a [ForEach] method (fix:

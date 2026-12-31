@@ -1,7 +1,7 @@
 ---
 title: 分析器规则
-seoTitle: "EasyEcs 分析器规则 EECS002-EECS139：每条 C# 诊断的含义与修法"
-description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS139：严重级别、代码修复、会被拒绝的写法，以及应该怎么写。
+seoTitle: "EasyEcs 分析器规则 EECS002-EECS140：每条 C# 诊断的含义与修法"
+description: EasyEcs 的每一条分析器规则，从 EECS002 到 EECS140：严重级别、代码修复、会被拒绝的写法，以及应该怎么写。
 icon: ShieldCheck
 ---
 
@@ -150,6 +150,7 @@ dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
 | [EECS080](#eecs080) | 警告 | 手写的单实体 job | 有 |
 | [EECS129](#eecs129) | 错误 / 警告 | 对世界里已经有的单例调用 `AddSingleton` | 有 |
 | [EECS139](#eecs139) | 警告 | 调用了 `Prefetch`，却没有循环遍历它 | — |
+| [EECS140](#eecs140) | 警告 | 用了另一个同名组件的生成成员 | — |
 
 ### 并行、归约和记录 [#rules-parallel]
 
@@ -4574,6 +4575,42 @@ public static class Volley
     public static void Hit(World world, Entity[] targets)
     {
         foreach (var target in world.Prefetch<Health>(targets)) target.Health.Value -= 10;
+    }
+}
+```
+
+## EECS140 [#eecs140]
+
+**用了另一个同名组件的生成成员。** 警告。没有代码修复。
+
+嵌套在类型里的组件，如果和所在命名空间里的另一个结构体同名，就[没有生成的成员](/zh/docs/guide/basics/entities-and-components#generated-members)，
+因为两边会得到一样的成员。在那个类型内部，这个名字指的是嵌套的组件，但 `entity.SetWard(2)` 照样能编译，写的却是另一个。
+嵌套的那个用泛型方法，或者给其中一个改名。
+
+```csharp tab="报告" doccheck=alone,expect-EECS140
+public record struct Ward(int Ticks) : IComponent;
+
+public static class Npc
+{
+    public record struct Ward(int Strength) : IComponent;
+
+    public static void Guard(Entity npc)
+    {
+        npc.SetWard(2);   // 写到了外层的 Ward：Ticks = 2
+    }
+}
+```
+
+```csharp tab="修正" doccheck=alone
+public record struct Ward(int Ticks) : IComponent;
+
+public static class Npc
+{
+    public record struct Ward(int Strength) : IComponent;
+
+    public static void Guard(Entity npc)
+    {
+        npc.Set(new Ward(2));
     }
 }
 ```
