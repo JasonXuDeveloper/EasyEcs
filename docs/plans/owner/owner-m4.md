@@ -85,6 +85,13 @@ Run each once its lane has merged (the backlog marks them "owner, after code"):
   reads `/proc`: skipped on macOS); anything slower -> the osx-arm64 RID keeps the pinned heap. Plus a Godot export of
   `samples/Godot` to iOS and Android: it starts and its columns come from mimalloc (the log line the fallback writes is
   absent).
+- The owner's list for the vector loops (5f, D197-D199). Base `f83f3ae3`, head the work branch's tip; copy
+  `VectorLoops/AxisLoopBenchmark.cs` from head into base first (base does not have it). On each, alternately, twice:
+  `bench --filter '*AxisLoopBenchmark.*Generated*' '*StaticArrayBenchmark.SteerGenerated*' '*InlineArrayBenchmark.*Generated*'
+  '*KernelBenchmark.MoveGenerated*'`. Expected: `Fall` and `FallWide` well below base, `Steer` about 0.86 of it, nothing slower. `Steer` not
+  faster -> the held constants (D199, `HeldSteps`) go. `Wrap` or `Settle` slower -> the gate's shuffle count is set for ARM64 on its own.
+  In a listing of `AxisLoopBenchmark`: `FRAME=1 REG=neon tools/perf/loopbound.sh AxisLoopBenchmark` names no frame store.
+- The Rust bindings on macOS (5f item 6): `RID=osx-arm64 samples/Interop/run.sh rust` links and prints the lines of the sample's README.
 - Optional (microarch M3 candidate 9): if a wide fused walk ever drops on the M4 in the bench sync, run
   `bench --filter '*FusionBenchmark*'` with 8M rows to see the prefetcher's streams.
 
