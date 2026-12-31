@@ -36,6 +36,10 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: The machine (hosted runners differ, with AVX-512 or without)
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|L2|L3"
+          grep -q avx512f /proc/cpuinfo && echo "AVX-512" || echo "no AVX-512"
       - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
         run: tools/native/mimalloc.sh
       - name: Run the benchmarks (tools/perf/bench.sh)
