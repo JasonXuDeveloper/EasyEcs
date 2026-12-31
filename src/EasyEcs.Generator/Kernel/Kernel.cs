@@ -3182,8 +3182,8 @@ internal sealed partial class Kernel
     /// <summary>
     /// x / y or x % y of integer lanes, as C# computes them: the quotient truncated toward zero, the remainder with the
     /// sign of x. By a constant power of two, shifts: a negative x first adds 2^k - 1, so the shift rounds toward zero,
-    /// and the remainder is x less its rounded-down multiple of 2^k. By any other divisor, lanes of 4 bytes divide as
-    /// doubles, exactly (<c>EasyEcs.LaneMath</c>'s remarks); a lane that would throw (a divisor of 0, int.MinValue / -1)
+    /// and the remainder is x less its rounded-down multiple of 2^k. By any other constant, lanes of 4 bytes are
+    /// multiplied by its reciprocal as doubles, by a divisor per row divided as doubles, both exact (<c>EasyEcs.LaneMath</c>); a lane that would throw (a divisor of 0, int.MinValue / -1)
     /// sends its vector's rows to the method itself (which throws as written) and divides by 1 in the meantime.
     /// </summary>
     private string IntegerDivision(bool remainder, IOperation leftOp, IOperation right, ITypeSymbol type)
@@ -3224,9 +3224,8 @@ internal sealed partial class Kernel
                 return d < 0 ? $"({zero} - {quotient})" : quotient;
             }
             if (bits != 32) throw new Unsupported($"{what} of {type.ToDisplayString()} lanes by {Text(right)}, not a power of two, is not supported (no exact vector form for lanes of 8 bytes)");
-            string divisor = Expr(right);
-            string q = remainder ? Hold(Quotient(x, divisor), type) : Quotient(x, divisor);
-            return remainder ? $"({x} - ({q} * {divisor}))" : q;
+            string q = $"global::EasyEcs.LaneMath.QuotientBy({x}, {ReciprocalPast(signed ? d : (double)magnitude)})";
+            return remainder ? $"({x} - ({Hold(q, type)} * {Expr(right)}))" : q;
         }
         if (bits != 32) throw new Unsupported($"{what} of {type.ToDisplayString()} lanes by a value that is not a constant power of two is not supported (no exact vector form for lanes of 8 bytes)");
         string y = Hold(Expr(right), type);
@@ -3239,6 +3238,10 @@ internal sealed partial class Kernel
         string quotientOfSafe = Hold(Quotient(x, safe), type);
         return $"({x} - ({quotientOfSafe} * {safe}))";
     }
+
+    /// <summary>The double after 1 / <paramref name="d"/>, away from zero (<c>LaneMath.QuotientBy</c>'s argument), 17 digits: read back as the same double.</summary>
+    private static string ReciprocalPast(double d) =>
+        System.BitConverter.Int64BitsToDouble(System.BitConverter.DoubleToInt64Bits(1 / d) + 1).ToString("G17", CultureInfo.InvariantCulture) + "d";
 
     /// <summary>The lanes of <paramref name="mask"/> that are evaluated (<see cref="_active"/>) send their vector's rows to the method itself.</summary>
     private void Bail(string mask)

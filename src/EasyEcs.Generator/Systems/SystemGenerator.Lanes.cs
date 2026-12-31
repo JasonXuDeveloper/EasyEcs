@@ -836,7 +836,7 @@ public sealed partial class SystemGenerator
             text = Rewritten(text, $"{V}.ConvertToInt32(", (args, _) => args is [var f] && TypeOf(f, columns, locals) == "float"
                 ? $"LF.ConvertToInt32<LI>({f}, LI.Create(136), LF.Create(2147483648f), LI.Create(int.MaxValue))" : null);
             text = Rewritten(text, $"{V}.ConvertToSingle(", (args, _) => args is [var n] && TypeOf(n, columns, locals) == "int" ? $"LI.ConvertToSingle<LF>({n})" : null);
-            text = Quotient.Replace(text, "LI.Quotient(");
+            text = Quotient.Replace(text, "LI.Quotient$1(");
         }
         // a fused multiply-add of float or double lanes (Math.FusedMultiplyAdd: shape 9's Travel), of its first operand's lanes
         foreach (var name in new[] { "FusedMultiplyAdd", "MultiplyAddEstimate" }) // (the second FloatMode.Fast's)
@@ -1591,8 +1591,8 @@ public sealed partial class SystemGenerator
 
     private static readonly Regex TypeArguments = new(@"\G<[\w.:, ]+>");
 
-    /// <summary>Kernel's quotient of int lanes by a divisor that is no power of two (<c>LaneMath.Quotient</c>, through doubles).</summary>
-    private static readonly Regex Quotient = new(@"global::EasyEcs\.LaneMath\.Quotient\(");
+    /// <summary>Kernel's quotient of int lanes by a divisor that is no power of two (<c>LaneMath.Quotient</c>, by a constant <c>QuotientBy</c>, through doubles).</summary>
+    private static readonly Regex Quotient = new(@"global::EasyEcs\.LaneMath\.Quotient(By)?\(");
 
     private static readonly Regex Widen = new(Regex.Escape(Kernel.V) + @"\.Widen(Lower|Upper)\(");
     private static readonly Regex AccumulatorMinMax = new(Regex.Escape(Kernel.V) + @"\.(Min|Max)\((__a\d+_\d+(?:_\d+)?), ");
@@ -1769,7 +1769,7 @@ public sealed partial class SystemGenerator
     private static readonly Regex StepTokens = new(
         @"\bL[FIDL]\.Shuffle\(global::EasyEcs\.LaneShuffle\.\w+\)|\bL[FI]\.Spread\(\d+\)|\b" + LaneName + @"\.(?:(?:Load|Store)[234]?\b|LoadRows\b|Create|Keep<M>|Select(?:GreaterThan|EqualEither|Equal|Passing)?|AddWherePassing|GreaterThan|Equal|AndNot|As<"
         + LaneName + @", (?:" + LaneTypes + @")>|AddSaturate|SubtractSaturate|Shift(?:Left|RightLogical|RightArithmetic)|Count\b)|\bm\d+\.Present\b|\bLF\.Sqrt|\bLL\.Create|\bL[FD]\.(?:Min|Max)Constant|\bL[FD]\.(?:FusedMultiplyAdd|MultiplyAddEstimate)|\b"
-        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.(?:Subtract|Increment|Decrement)Where(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|word|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
+        + LaneName + @"\.(?:Min|Max)|\bL[FI]\.AddWhere(?:Equal|GreaterThan)|\b" + LaneName + @"\.(?:Subtract|Increment|Decrement)Where(?:Equal|GreaterThan)|\bL[IL]\.Widen(?:Lower|Upper)<LL>|\bLF\.ConvertToInt32<LI>|\bLI\.ConvertToSingle<LF>|\bLI\.Quotient(?:By)?\b|\bLI\.Indices\b|\(int\)i\b|\b(?:var|ref|out|i|word|pass\w*|e\d+|__\w+|unchecked)\b|\((?:byte|sbyte|ushort|short)\)|\b(?:float|int)\.[A-Za-z]\w*|(?<![\w.])(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[fFdDmMuUlL]*");
 
     /// <summary>
     /// A masked step's text with each <c>Keep&lt;M&gt;(pass, word, i, value, old)</c> as its value: the whole run's. With
