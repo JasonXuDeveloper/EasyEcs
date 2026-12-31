@@ -2499,7 +2499,10 @@ numbers are written once about the final code).
 - [x] **5h. Integer division in vector loops** (found 2026-12-31 by the full CI run 52906579350, whose machine has no AVX-512): the quotient
       of 256-bit lanes converted through longs, emulated on AVX2, 1.39 times the method's time there. Converted directly, and by a
       constant as a multiply (D127). In that run it was the only vector loop slower than its method.
-- [ ] **5i.** `MaxRowsBenchmark` generated 1.10-1.25 of the hand-written step in both CI runs (level on the VM on 2026-11): find the cause.
+- [x] **5i.** `MaxRowsBenchmark` generated 1.10-1.25 of the hand-written step: about 6 ns a request, the same on the VM. The generated step
+      destroys each request after its method, so the next run finds it gone; the hand-written one copies the keys and destroys them all in
+      one call first (`DestroyLogBenchmark` has the same gap between the two). Kept: destroying them together at the end would let a
+      method that queries the world see requests already served.
 - [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
       bench.json), README numbers, `verify`; then the session links leave the commit messages (L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
