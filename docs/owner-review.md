@@ -551,3 +551,30 @@ access alone decided.
 
 What would change the verdict: the owner wanting the 1.5 times for 8 bytes an entity and a write per moved row, though it
 stays behind DefaultEcs; then the cost to structural changes is measured first.
+
+## The nearest of many points by its index, looked up once at the end: not built (backlog 5f item 7, 2026-12-31)
+
+**Proposed by** the owner's list for the vector loops: `Seek` keeps the index of the nearest target instead of its x and y, and
+reads the target once at the end (4-5 % faster in Rust on an M4).
+
+**Why not.** On x64 it is slower, 0 B either way (2.10 GHz Sapphire Rapids VM, µs at 1,000 / 10,000 rows, the two loops written
+by hand beside each other):
+
+| Loop | keeps x and y | keeps the index |
+| --- | --- | --- |
+| Vector512 | 2.51 / 25.6 | 2.66 / 26.5 |
+| Vector256, AVX-512 machine | 3.29 / 32.0 | 3.76 / 37.1 |
+| Vector256, AVX2 only | 5.46 / 55.3 | 5.77 / 57.5 |
+
+The lookup at the end (a permute of a table or a gather per coordinate) costs more than the one select a step it saves.
+
+What would change the verdict: a measurement of the generated loop on ARM64 that gains more than the 4-5 %, enough for a form
+of its own there.
+
+## A column per field: not built again (backlog 5f item 7, 2026-12-31)
+
+**Proposed by** the owner's list, to be checked against D90 first. `[Layout(Soa)]` was measured and dropped in
+[D90](content/decisions.mdx): `ref Position` is a reference to one struct in one place, which a column per field cannot give.
+What the list wanted from it, no shuffles for statements of single fields, is what D197 now does without moving a field.
+
+What would change the verdict: an owner decision to give up `ref T` for such components.

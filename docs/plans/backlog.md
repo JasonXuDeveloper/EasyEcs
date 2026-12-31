@@ -2469,21 +2469,23 @@ numbers are written once about the final code).
             `RemovalComparison.EasyEcs_Removed` at 1,000 was not screened: read it in the next full run.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
-- [ ] **5f. The owner's list for the vector loops** (L81; before 6, whose full run waits for it). Measured by the owner on an
+- [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, its macOS
+      link waits for the owner's M4; 7a and 7c not built, docs/owner-review.md; (1) and (4) are for ARM64: correct by CI's ARM64 job, their gain in the
+      generated loops still to be measured on the M4; L81; before 6, whose full run waits for it). Measured by the owner on an
       M4 (ns a row, best of several rounds, results checked against the generated loops):
-      - [ ] (1) ARM64: the 128-bit `Interleaved.Load2/3/4` and `Store2/3/4` pin their column at every call, six frame stores per four
+      - [x] (1) ARM64: the 128-bit `Interleaved.Load2/3/4` and `Store2/3/4` pin their column at every call, six frame stores per four
             rows: pin once before the loop. `Fall` 0.513 -> 0.366 at 1,024 rows, 0.498 -> 0.368 at 10,048. Not `AsPointer` as
             it stands: a tail's copy may lie in an array that is not pinned.
-      - [ ] (2) Fields that take the same operation stay interleaved: a constant of one field is a vector with a neutral value at the
+      - [x] (2) Fields that take the same operation stay interleaved: a constant of one field is a vector with a neutral value at the
             others (`+0f` for a subtraction, `-0f` for an addition), a condition of one field a mask at its places. `Fall` 0.232 and
             0.408; `p += v` of three fields takes `Load3` today. x64 so far only estimated (llvm-mca, against LLVM's code): measure.
-      - [ ] (3) Integers under a mask `m`: `x -= 1` is `x + m`, `x += 1` is `x - m`, `x = 0` is `AndNot(x, m)`; `a > 0 && b > 0` is
+      - [x] (3) Integers under a mask `m`: `x -= 1` is `x + m`, `x += 1` is `x - m`, `x = 0` is `AndNot(x, m)`; `a > 0 && b > 0` is
             `Min(a, b) > 0`. `Hurt` 0.179 -> 0.129.
-      - [ ] (4) Constants of a loop of a constant number of steps are made before the loop over rows. `Seek` 2.79 -> 2.41. Also
+      - [x] (4) Constants of a loop of a constant number of steps are made before the loop over rows. `Seek` 2.79 -> 2.41. Also
             `Create(0)` / `Create(1)` in a reduction's loop without a mask.
-      - [ ] (5) A check that a hot loop stores nothing to the frame and makes no constant in it.
-      - [ ] (6) macOS: `tools/native/bindings.sh` uses GNU `sed -i`; the Rust bindings fail to link (`+verbatim`).
-      - [ ] (7) Its optional items (the owner, 2026-12-31: all of it is done, by a simpler or better way where there is one):
+      - [x] (5) A check that a hot loop stores nothing to the frame and makes no constant in it.
+      - [x] (6) macOS: `tools/native/bindings.sh` uses GNU `sed -i`; the Rust bindings fail to link (`+verbatim`).
+      - [x] (7) Its optional items (the owner, 2026-12-31: all of it is done, by a simpler or better way where there is one):
             `Seek` keeps the index of the nearest and looks the target up once at the end (4-5 % in Rust); a product and a sum fused
             under `FloatMode.Fast` (10 % in Rust; the last bits change, so never by default); a column per field (fastest, but it
             changes the storage and what `ref` means: first against D90's measurement).
