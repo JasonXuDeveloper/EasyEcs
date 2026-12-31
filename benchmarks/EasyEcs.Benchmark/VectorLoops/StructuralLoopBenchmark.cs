@@ -11,14 +11,15 @@ namespace EasyEcs.Benchmark;
 /// passing ids recorded, then a Set per id); <c>SetAll</c> the bound of a bulk change whose rows are already known (a
 /// tag kept on them, <c>world.SetAll</c> over it): no condition evaluated. <c>Lambda</c> is <c>Vector</c>'s method as a
 /// lambda pass (the same vector loop and marked rows; before, a lambda pass that changes structure ran row by row, as
-/// <c>Scalar</c>). Steady state allocates 0 bytes.
+/// <c>Scalar</c>). <c>Written</c> also writes a component of the passing rows, and <c>Counted</c> counts them into a
+/// singleton (<c>Reduce&lt;T&gt;</c>): values the loop computes beside its call that marks rows. Steady state allocates 0 bytes.
 /// </summary>
 [MemoryDiagnoser]
 public class StructuralLoopBenchmark
 {
     [Params(10_000, 100_000)] public int Rows;
 
-    [Params(1, 10, 50)] public int PassPercent;
+    [Params(0, 1, 10, 50)] public int PassPercent;
 
     private World _world;
     private QueryFilter _down, _low;
@@ -29,10 +30,11 @@ public class StructuralLoopBenchmark
         _world = new World();
         _world.Reserve<Health>(Rows);
         _world.AddSingleton<Cutoff>() = new Cutoff(PassPercent);
+        _world.AddSingleton<FallCount>();
         var random = new System.Random(7);
         for (int i = 0; i < Rows; i++)
         {
-            var unit = _world.CreateEntity(new Health(random.Next(100)));
+            var unit = _world.CreateEntity(new Health(random.Next(100)), new Fallen());
             if (unit.Read<Health>().Value < PassPercent) unit.Set(new Low());
         }
         _down = QueryFilter.Create().With<Down>();
@@ -42,6 +44,8 @@ public class StructuralLoopBenchmark
             Scalar();
             Vector();
             Lambda();
+            Written();
+            Counted();
             CommandBuffer();
             SetAll();
         }
@@ -75,6 +79,20 @@ public class StructuralLoopBenchmark
     }
 
     [Benchmark]
+    public int Written()
+    {
+        Falls.FallWriting(_world);
+        return _world.RemoveAll<Down>(in _down);
+    }
+
+    [Benchmark]
+    public int Counted()
+    {
+        Falls.FallCounting(_world);
+        return _world.RemoveAll<Down>(in _down);
+    }
+
+    [Benchmark]
     public int CommandBuffer()
     {
         Falls.Collect(_world);
@@ -92,6 +110,13 @@ public class StructuralLoopBenchmark
     }
 
     public record struct Health(int Value) : IComponent;
+    public record struct Fallen(int Times) : IComponent;
+    public record struct FallCount(int Falls) : ISingletonComponent, IReduction<FallCount>
+    {
+        public static FallCount Identity => default;
+        public static FallCount Combine(FallCount a, FallCount b) => new(a.Falls + b.Falls);
+    }
+
     public record struct Cutoff(int Value) : ISingletonComponent;
     public struct Down : IComponent;
     public struct Low : IComponent;
@@ -110,6 +135,22 @@ public static class Falls
     static void FallEach(Entity unit, in StructuralLoopBenchmark.Health health, in StructuralLoopBenchmark.Cutoff cutoff)
     {
         if (health.Value < cutoff.Value) unit.Set(new StructuralLoopBenchmark.Down());
+    }
+
+    [ForEach(SimdMode = SimdMode.Require), Without<StructuralLoopBenchmark.Down>]
+    static void FallWriting(Entity unit, in StructuralLoopBenchmark.Health health, in StructuralLoopBenchmark.Cutoff cutoff, ref StructuralLoopBenchmark.Fallen fallen)
+    {
+        if (health.Value >= cutoff.Value) return;
+        fallen.Times++;
+        unit.Set(new StructuralLoopBenchmark.Down());
+    }
+
+    [ForEach(SimdMode = SimdMode.Require), Without<StructuralLoopBenchmark.Down>]
+    static void FallCounting(Entity unit, in StructuralLoopBenchmark.Health health, in StructuralLoopBenchmark.Cutoff cutoff, ref Reduce<StructuralLoopBenchmark.FallCount> count)
+    {
+        if (health.Value >= cutoff.Value) return;
+        count.Value.Falls++;
+        unit.Set(new StructuralLoopBenchmark.Down());
     }
 
     [ForEach(SimdMode = SimdMode.Off)]
