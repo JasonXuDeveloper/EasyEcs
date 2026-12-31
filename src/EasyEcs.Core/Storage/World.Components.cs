@@ -26,6 +26,40 @@ public sealed partial class World
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int VisitedId(in EntityId row) => row.Index ^ (row.Index >> 31);
 
+    // The last changes in place: the record of the entity whose components came or went (its address in Meta, compared,
+    // never read), and the storage versions before the first and after the last of them, with nothing else between.
+    private nint _flipped;
+    private long _flippedFrom, _flippedTo;
+
+    /// <summary>
+    /// The entity of <paramref name="meta"/> gained or lost components in place: presence bits of its own row, no row or
+    /// column moved. Passes re-read presence bits, except the one at this very row (<see cref="OnlyItself"/>). Inside the
+    /// structural gate.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private unsafe void Flipped(in EntityMeta meta)
+    {
+        nint record = (nint)Unsafe.AsPointer(ref Unsafe.AsRef(in meta));
+        long version = StorageVersion;
+        if (record != _flipped || version != _flippedTo)
+        {
+            _flipped = record;
+            _flippedFrom = version;
+        }
+
+        _flippedTo = StorageVersion = version + 1;
+    }
+
+    /// <summary>
+    /// Whether every structural change since version <paramref name="seen"/> only gave components to, or took them from,
+    /// the entity <paramref name="id"/> a pass visits, in its row: the pass goes on as it is, for the columns and the rows
+    /// after this one are what they were. After any other change (another entity's, a move, a destroy: the row is a
+    /// tombstone then, <paramref name="id"/> negative) it reads the table again.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // once per structural change, out of the loop
+    internal unsafe bool OnlyItself(int id, int seen) =>
+        _flippedTo == StorageVersion && (int)_flippedFrom - seen <= 0 && id >= 0 && _flipped == (nint)Unsafe.AsPointer(ref Meta[id]);
+
     /// <summary>
     /// Whether a lean structural row loop over rows up to <paramref name="end"/> stopped at a structural change; if so,
     /// re-counts the rows left in <see cref="_stop"/> from <paramref name="count"/>, the end of the caller's rows.
@@ -192,7 +226,7 @@ public sealed partial class World
         if (column >= 0)
         {
             if (!from.MarkPresent(column, meta.Slot)) return from;
-            StorageVersion++; // passes re-read presence bits
+            Flipped(in meta);
             if (from.HasDisabled) Undisable(from, column, meta.Slot);
             return from;
         }
@@ -220,7 +254,7 @@ public sealed partial class World
         var table = NearTableOf(meta);
         int column = table.HeldColumn(bit);
         table.Regained(column);
-        StorageVersion++; // passes re-read presence bits
+        Flipped(in meta);
         if (table.HasDisabled) Undisable(table, column, slot);
     }
 
@@ -315,7 +349,7 @@ public sealed partial class World
     internal void Taken(ref EntityMeta meta, Archetype archetype, bool removed)
     {
         if (!removed) return;
-        StorageVersion++;
+        Flipped(in meta);
         if (archetype.HasCleanup) Released(ref meta);
     }
 

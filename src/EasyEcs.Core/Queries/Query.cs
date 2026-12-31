@@ -1503,7 +1503,7 @@ internal sealed class QueryWalk
     {
         if (ticket == 0) return Rent(world, match, since).Advance();
         if (ticket < 0 || walk.Ticket != ticket) return new QueryStep { Ticket = Ended }; // ended (or a stale copy)
-        return storage != (int)world.StorageVersion ? walk.Refresh(slot) : walk.Advance();
+        return storage != (int)world.StorageVersion ? walk.Refresh(slot, storage) : walk.Advance();
     }
 
     /// <summary>End the walk of <paramref name="ticket"/> early (idempotent: an ended walk or a stale copy is ignored).</summary>
@@ -1556,14 +1556,19 @@ internal sealed class QueryWalk
         Storage = (int)_world.StorageVersion,
     };
 
-    // The caller made a structural change: re-read the presence counts, then go on after the last row it saw.
-    private QueryStep Refresh(int slot)
+    // The caller made structural changes since version storage: re-read the presence counts (unless only the entity of the
+    // last row changed, in its row), then go on after that row.
+    private QueryStep Refresh(int slot, int storage)
     {
         if (Current != null)
         {
-            _mode = _filter.Mode(Current);
-            _word = -1; // presence bits may have flipped
-            StampWord = -1;
+            if (!_world.OnlyItself(Current.Slots[slot].Index, storage))
+            {
+                _mode = _filter.Mode(Current);
+                _word = -1; // presence bits may have flipped
+                StampWord = -1;
+            }
+
             if (_mode != RowFilter.None)
             {
                 int next = _mode == RowFilter.All ? NextAlive(slot + 1) : NextTested(slot);
