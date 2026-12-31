@@ -161,8 +161,6 @@ systems.Update(counters);
 <BenchChart bench="BulkSpawnComparison" methods="EasyEcs_CreateAndDestroyAll,DefaultEcs_PerEntity" title="生成 10,000 发子弹，再全部清掉" />
 <BenchChart bench="SaveComparison" methods="EasyEcs_SaveLoad,DefaultEcs_Binary" title="保存并加载 10,000 个单位" />
 
-这次运行里，结构变更测试在 1,000 次击杀时 DefaultEcs 那一行的误差和均值一样大，并行那几行的误差也很大。
-
 ## DefaultEcs 做得更好的地方 [#what-defaultecs-does-better]
 
 - **覆盖面。** 支持 netstandard1.1 到 2.1 和 Unity；EasyEcs 需要 .NET 10 或更新版本。

@@ -211,14 +211,8 @@ Features both libraries have:
 
 - **Removal callbacks at small counts.** Friflo's `OnComponentRemoved` reports 10 removals in
   <BenchValue k="removed.friflo.10" /> against <BenchValue k="removed.10" /> for `[Removed<T>]`: the callback collects
-  the ids as removals happen. At 1,000 removals they are even.
-- **Relations.** On the friend-list benchmark Friflo is slightly ahead (<BenchValue k="relation.friflo" /> against
-  <BenchValue k="relation.easyecs" />), within the error: both keep a list of links per entity and an index by
-  target.
-- **The parallel query.** Friflo's `ParallelJobRunner` (<BenchValue k="parallelQuery.friflo" />) is ahead of a
-  parallel `[ForEach]` (<BenchValue k="parallelQuery.easyecs" />) in this run, whose parallel rows carry a large
-  error. Friflo keeps worker threads of its own; EasyEcs wakes helper threads of its own only while they pay
-  ([D22](/en/docs/decisions)).
+  the ids as removals happen, so its cost follows their number down to a single one. At 1,000 removals `[Removed<T>]` is
+  ahead.
 - **Reach and tooling.** Unity, netstandard2.1 and net6.0-8.0, events, a thread-safe `CommandBufferSynced` and JSON
   serialization.
 

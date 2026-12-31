@@ -258,7 +258,7 @@ tag added on write and removed after the copy.
 
 `[Changed<T>]` leads at both rates and needs no code at the write site: a write through `ref` is the change. A
 dirty tag is cheap when few entities change, but it moves each written entity between archetypes twice, so it falls
-behind a plain scan at 1,000 writes. A scan costs the whole table every tick, and `WhenChanged<T>()` needs a
+back to about a plain scan's time, or behind it, at 1,000 writes. A scan costs the whole table every tick, and `WhenChanged<T>()` needs a
 `NotifyChanged<T>()` next to every write. How the skipping works: [change-tick summaries](/en/docs/why-fast#change-ticks).
 
 ## Removal detection [#removal-detection]
@@ -283,9 +283,9 @@ once.
 </Tab>
 </Tabs>
 
-At 10 removals, Friflo's event (<BenchValue k="removed.friflo.10" />) is ahead of `[Removed<T>]`
+At 10 removals, Friflo's event (<BenchValue k="removed.friflo.10" />) is about level with `[Removed<T>]`
 (<BenchValue k="removed.10" />): it collects the ids in a callback as the removals happen, a cost per removal, while
-the EasyEcs pass finds them through per-block summaries, a fixed cost that 10 removals do not cover. At 1,000
+the EasyEcs pass finds them through per-block summaries, mostly a fixed cost, which few removals share. At 1,000
 removals, EasyEcs takes <BenchValue k="removed.1000" /> and Friflo <BenchValue k="removed.friflo.1000" />. What
 EasyEcs gives in exchange: no subscription, no list kept by hand, and the removal is visible to any system that runs
 later, not only to the one callback.
@@ -326,7 +326,7 @@ entity, indexed by target), Friflo `ILinkRelation`.
 
 <BenchChart bench="RelationComparison" title="Rewire 100 of 10,000 friend lists, walk 100 follower sets" />
 
-Both libraries keep the same structure, a list of links per entity and an index by target, so the two are close
+Both libraries keep the same structure, a list of links per entity and an index by target
 (EasyEcs <BenchValue k="relation.easyecs" />, Friflo <BenchValue k="relation.friflo" />).
 
 ## Hierarchy [#hierarchy]
@@ -471,9 +471,9 @@ reserved against reserved, the bulk call against each library's fastest way, and
 </Tab>
 </Tabs>
 
-**One by one with nothing reserved, Arch is faster** (EasyEcs takes <BenchValue k="cold.perEntity.overArch" /> as
-long with three components). A fresh EasyEcs table and its entity storage grow by doubling, copying at each step.
-Reserved, or in one call, they are sized once and EasyEcs is the fastest of the four
+EasyEcs is the fastest of the four each way: one by one with nothing reserved, Arch takes
+<BenchValue k="cold.perEntity.arch.ratio" /> as long with three components. It still pays to reserve, or to create in one
+call: a fresh table and the entity storage grow by doubling and copy at each step, and sized once they copy nothing
 ([D28](/en/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap); what to write:
 [Performance](/en/docs/performance#cold-create)).
 
@@ -489,8 +489,7 @@ The runners of Friflo and Arch keep worker threads of their own, so a pass start
 calling thread plus helper threads of its own that spin for 100 µs after a pass, then park, and wakes them only while
 measured runs show they pay, so a small pass between server ticks runs alone
 ([D22](/en/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay); when to use a
-parallel method: [threading](/en/docs/guide/performance/threading#parallel-foreach-methods)). The chart shows where
-each stands; parallel rows carry the largest errors of a run.
+parallel method: [threading](/en/docs/guide/performance/threading#parallel-foreach-methods)). On this pass EasyEcs is ahead of all three.
 
 `ParallelSystemsComparison`: four independent systems over 100,000 entities, sequential and in parallel. DefaultEcs
 is the only peer that schedules whole systems in parallel (`ParallelSystem<T>`); EasyEcs forms the stage from the
@@ -499,7 +498,7 @@ systems' generated access, so you cannot put two conflicting systems in one by m
 <BenchChart bench="ParallelSystemsComparison" title="Four independent systems over 100,000 entities" />
 
 <Callout type="warn" title="Parallel numbers">
-  The reference machine has 4 cores, and the parallel rows of this run carry a large error. Read them as an order of magnitude; they may be re-measured.
+  The reference machine runs 4 threads at a time. On more cores the times differ, and so can the ratios: measure on your own server.
 </Callout>
 
 ## Saves [#saves]

@@ -308,7 +308,7 @@ flowchart LR
 <BenchChart bench="ParallelPassBenchmark" title="驱动 100,000 个实体，单线程与并行" />
 <BenchChart bench="ParallelSystemsBenchmark" title="四个互不相关的系统，串行与作为一个并行阶段" />
 
-参考机器只有 4 核，而且这次运行的并行数字误差很大：把它们理解为“多核下更快”，不要当成精确的加速比。
+参考机器同时只能跑 4 个线程：把并行的行理解为“多核下更快”，不要当成你的服务器上的加速比。
 
 
 ## 代价 [#trade-offs]

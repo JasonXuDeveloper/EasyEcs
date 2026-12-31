@@ -125,8 +125,8 @@ world of each library, a new world for every call, three ways:
 <BenchValue k="cold.reserved.arch" />, <BenchValue k="cold.reserved.arch.ratio" /> as long. Arch also creates a whole
 batch in one call (`Create(count, …)`, in the chart).
 
-**One by one with nothing reserved, Arch is faster.** EasyEcs takes <BenchValue k="cold.perEntity" />,
-<BenchValue k="cold.perEntity.overArch" /> as long as Arch's <BenchValue k="cold.perEntity.arch" />. Without a
+**One by one with nothing reserved,** EasyEcs takes <BenchValue k="cold.perEntity" /> and Arch
+<BenchValue k="cold.perEntity.arch" />, <BenchValue k="cold.perEntity.arch.ratio" /> as long. Without a
 reservation, a fresh table grows by doubling, and so does the entity storage, and each step copies what is there.
 
 A reservation sizes the table and the entity storage once
@@ -677,8 +677,8 @@ ad-hoc job with entity handles (`ForEachEntity` / `ForEachEntityParallel`).
 <BenchChart bench="ParallelSystemsBenchmark" />
 <BenchChart bench="ParallelPassBenchmark" />
 
-The reference machine has 4 cores and the parallel rows carry a large error in this run: read them as "faster on
-several cores", not as a precise speed-up. `ParallelSystemsBenchmark` also runs with `MeasureSystems` off and on
+The reference machine runs 4 threads at a time: read the parallel rows as "faster on several cores", not as the
+speed-up of your server. `ParallelSystemsBenchmark` also runs with `MeasureSystems` off and on
 (`Measure`): the price of per-system timings, bytes and entity counts.
 
 ### Slices [#slices-benchmarks]

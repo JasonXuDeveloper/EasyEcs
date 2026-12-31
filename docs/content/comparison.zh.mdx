@@ -234,7 +234,7 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 </Tabs>
 
 两种写入量下 `[Changed<T>]` 都领先，而且写入处不需要任何代码：通过 `ref` 写就是变更。变化的实体少时脏标签很便宜，但每个
-写过的实体要在原型间搬两次，所以到 1,000 次写入时反而不如普通扫描。扫描每个 tick 都要走整张表；`WhenChanged<T>()` 则
+写过的实体要在原型间搬两次，所以到 1,000 次写入时只和普通扫描差不多，甚至更慢。扫描每个 tick 都要走整张表；`WhenChanged<T>()` 则
 要求每次写入旁边都调 `NotifyChanged<T>()`。跳过是怎么做到的：[变更 tick 摘要](/zh/docs/why-fast#change-ticks)。
 
 ## 移除检测 [#removal-detection]
@@ -258,8 +258,8 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 </Tab>
 </Tabs>
 
-10 次移除时，Friflo 的事件（<BenchValue k="removed.friflo.10" />）领先 `[Removed<T>]`（<BenchValue k="removed.10" />）：
-它在移除发生时就在回调里收集 id，每次移除付一次；EasyEcs 的遍历通过按块的摘要找出移除，是一笔固定开销，10 次移除摊不薄。
+10 次移除时，Friflo 的事件（<BenchValue k="removed.friflo.10" />）和 `[Removed<T>]`（<BenchValue k="removed.10" />）差不多：
+它在移除发生时就在回调里收集 id，每次移除付一次；EasyEcs 的遍历通过按块的摘要找出移除，大部分是固定开销，移除很少时摊不薄。
 1,000 次移除时，EasyEcs 耗时 <BenchValue k="removed.1000" />，Friflo <BenchValue k="removed.friflo.1000" />。EasyEcs 换来的是：不用订阅，不用
 手动维护列表，之后运行的任何系统都能看到这次移除，而不只是那一个回调。
 
@@ -296,7 +296,7 @@ EasyEcs 用索引的 `EntityId`（`IIndexed<EntityId>`），Friflo 用链接组�
 
 <BenchChart bench="RelationComparison" title="改写 10,000 个好友列表里的 100 个，遍历 100 个关注者集合" />
 
-两个库的结构一样，每个实体一个链接列表，再按目标建索引，所以两者很接近（EasyEcs <BenchValue k="relation.easyecs" />，
+两个库的结构一样，每个实体一个链接列表，再按目标建索引（EasyEcs <BenchValue k="relation.easyecs" />，
 Friflo <BenchValue k="relation.friflo" />）。
 
 ## 层级 [#hierarchy]
@@ -427,8 +427,8 @@ Friflo 走 `CreateEntityBatch`，这是它带初值创建最快的方式。上�
 </Tab>
 </Tabs>
 
-**不预留、逐个创建，Arch 更快**（三个组件时，EasyEcs 的耗时是它的 <BenchValue k="cold.perEntity.overArch" />）。新的
-EasyEcs 表和实体存储按倍数扩容，每一步复制一遍。预留之后或者批量创建，大小一次定好，EasyEcs 是四个库里最快的
+三种写法 EasyEcs 都是四个库里最快的：不预留、逐个创建三个组件的实体，Arch 的耗时是它的 <BenchValue k="cold.perEntity.arch.ratio" />。
+预留或者批量创建仍然划算：新的表和实体存储按倍数扩容，每一步复制一遍，大小一次定好就不用复制
 （[D28](/zh/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)；怎么写见
 [性能指南](/zh/docs/performance#cold-create)）。
 
@@ -443,7 +443,7 @@ DefaultEcs 用配 `DefaultParallelRunner` 的 `AComponentSystem`。
 Friflo 和 Arch 的调度器有自己的工作线程，一遍开始时不用唤醒。EasyEcs 在调用线程加自己的帮手线程上运行，帮手做完一遍后自旋 100 µs
 再停放，只在测得划算时唤醒，所以两个服务器 tick 之间的小遍历独自运行
 （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)；什么时候用并行方法见
-[多线程与并行](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。各家的位置看图；并行的行是一次运行里误差最大的。
+[多线程与并行](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。这项遍历里 EasyEcs 比三个库都快。
 
 `ParallelSystemsComparison`：四个互不相关的系统跑 100,000 个实体，串行与并行。同类里只有 DefaultEcs 能把整个系统并行调度
 （`ParallelSystem<T>`）；EasyEcs 依据系统生成的访问集组成阶段，所以不会误把两个冲突的系统放进同一个阶段。
@@ -451,7 +451,7 @@ Friflo 和 Arch 的调度器有自己的工作线程，一遍开始时不用唤�
 <BenchChart bench="ParallelSystemsComparison" title="四个互不相关的系统跑 100,000 个实体" />
 
 <Callout type="warn" title="并行数字">
-  参考机器只有 4 核，而且这次运行的并行数字误差很大。只看数量级；之后可能会重新测量。
+  参考机器同时只能跑 4 个线程。核心更多时，耗时和倍数都会不同，请在自己的服务器上测量。
 </Callout>
 
 ## 存档 [#saves]

@@ -204,12 +204,7 @@ foreach (int id in dead) store.GetEntityById(id).AddTag<Dead>();  // 在这里�
 ## Friflo 做得更好的地方 [#what-friflo-does-better]
 
 - **少量移除时的回调。** Friflo 的 `OnComponentRemoved` 报告 10 次移除用 <BenchValue k="removed.friflo.10" />，
-  `[Removed<T>]` 用 <BenchValue k="removed.10" />：回调在移除发生时就把 id 收集好了。到 1,000 次移除时两者打平。
-- **关系。** 好友列表测试里 Friflo 略快（<BenchValue k="relation.friflo" /> 对 <BenchValue k="relation.easyecs" />），
-  在误差之内：两者都给每个实体存一个链接列表，再按目标建索引。
-- **并行查询。** 这次运行里，Friflo 的 `ParallelJobRunner`（<BenchValue k="parallelQuery.friflo" />）领先并行
-  `[ForEach]`（<BenchValue k="parallelQuery.easyecs" />），而并行那几行误差很大。Friflo 有自己的工作线程；EasyEcs 只在
-  划算时唤醒自己的帮手线程（[D22](/zh/docs/decisions)）。
+  `[Removed<T>]` 用 <BenchValue k="removed.10" />：回调在移除发生时就把 id 收集好，移除越少开销越小。到 1,000 次移除时 `[Removed<T>]` 领先。
 - **覆盖面和工具。** Unity、netstandard2.1 和 net6.0-8.0，事件，线程安全的 `CommandBufferSynced`，以及 JSON 序列化。
 
 ## 什么时候选 Friflo [#when-to-choose-friflo]

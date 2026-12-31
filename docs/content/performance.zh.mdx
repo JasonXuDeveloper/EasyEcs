@@ -114,8 +114,8 @@ World。分三种写法：
 `CreateEntities` 调用要 <BenchValue k="cold.bulk" />；Arch 预留后的循环要 <BenchValue k="cold.reserved.arch" />，是
 EasyEcs 的 <BenchValue k="cold.reserved.arch.ratio" />。Arch 也能一次调用创建一批实体（`Create(count, …)`，见图）。
 
-**不预留、逐个创建，Arch 更快。** EasyEcs 要 <BenchValue k="cold.perEntity" />，Arch 要
-<BenchValue k="cold.perEntity.arch" />，EasyEcs 的耗时是它的 <BenchValue k="cold.perEntity.overArch" />。不预留时，新表按倍数
+**不预留、逐个创建时，** EasyEcs 要 <BenchValue k="cold.perEntity" />，Arch 要
+<BenchValue k="cold.perEntity.arch" />，是 EasyEcs 的 <BenchValue k="cold.perEntity.arch.ratio" />。不预留时，新表按倍数
 扩容，实体存储也一样，每一步都要把已有的内容复制一遍。
 
 预留会一次性定好表和实体存储的大小
@@ -622,7 +622,7 @@ tick 一次、用 `[Changed<T>]` 和 `[Removed<T>]` 做的同步。`BattleServer
 <BenchChart bench="ParallelSystemsBenchmark" />
 <BenchChart bench="ParallelPassBenchmark" />
 
-参考机器只有 4 核，这次运行的并行数字误差很大：把它们理解为“多核下更快”，不要当成精确的加速比。`ParallelSystemsBenchmark`
+参考机器同时只能跑 4 个线程：把并行的行理解为“多核下更快”，不要当成你的服务器上的加速比。`ParallelSystemsBenchmark`
 还分别在关闭和打开 `MeasureSystems` 时各跑一次（`Measure`）：这就是按系统统计耗时、字节和实体数的代价。
 
 ### 分帧 [#slices-benchmarks]
