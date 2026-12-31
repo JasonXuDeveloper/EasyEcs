@@ -188,12 +188,6 @@ world.InlineStructuralEntityQuery<Fight, Attack, Hp>(in Fighters, ref fight);
 
 ## Arch 做得更好的地方 [#what-arch-does-better]
 
-- **自带并行工作线程。** `InlineParallelQuery` 在 Arch 的 job 调度器上运行，它的工作线程在遍历开始前就已就位。EasyEcs 只在划算时
-  唤醒自己的帮手线程
-  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）；两者的位置看上面的图。
-- **不预留就往新 World 里塞实体。** 在新 World 里逐个创建，Arch 要 <BenchValue k="cold.perEntity.arch" />，EasyEcs 要
-  <BenchValue k="cold.perEntity" />：EasyEcs 的表和实体存储一步步翻倍，每步复制一遍。先用
-  `Reserve<T1, …, Tn>(n)` 预留表，或者一次调用批量创建，EasyEcs 就领先了（见[在新 World 里创建实体](/zh/docs/performance#cold-create)）。
 - **覆盖面。** Arch 支持 netstandard2.1、net6.0、net8.0、net10.0 和 Unity。EasyEcs 需要 .NET 10 或更新版本。
 - **核心小。** 只要查询和存储的话，Arch 的核心更小；系统、关系和持久化是用到时再加的包。
 - **事件。** Arch 的 `Arch-Events` 版会发组件和实体事件；EasyEcs 刻意没有（[D1](/zh/docs/decisions)）。

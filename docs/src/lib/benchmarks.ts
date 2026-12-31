@@ -443,13 +443,13 @@ export const keys: Record<string, KeyDef> = {
     method: 'Arch_PerEntity',
     params: C3,
   },
-  /** EasyEcs' time over Arch's, one by one with nothing reserved */
-  'cold.perEntity.overArch': {
+  /** Arch's time over EasyEcs', one by one with nothing reserved */
+  'cold.perEntity.arch.ratio': {
     bench: 'ColdCreateComparison',
-    method: 'EasyEcs_PerEntity',
+    method: 'Arch_PerEntity',
     params: C3,
     field: 'ratio',
-    over: { method: 'Arch_PerEntity', params: C3 },
+    over: { method: 'EasyEcs_PerEntity', params: C3 },
   },
   'cold.reserved.arch': {
     bench: 'ColdCreateComparison',
