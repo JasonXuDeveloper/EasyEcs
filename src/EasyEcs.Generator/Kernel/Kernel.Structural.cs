@@ -268,7 +268,8 @@ internal sealed partial class Kernel
         _records512 |= _size == 8 && lanes.Length > 1;
         var fields = Enumerable.Range(0, RecordFields).Select(f => f < lanes.Length ? As(types[f], _mask, lanes[f]!) : "default");
         string list = $"{(index <= _components.Count ? "this." : "")}e{index}"; // this: when a column ref of the loop shares the name
-        Live(_active, $"if ({LiveLanes} != {Vec(_mask)}.Zero)\n{{\n{ids}global::EasyEcs.Emit<{type.ToDisplayString(Symbols.Fqn)}>.AddLanes(ref {list}, {lanes.Length}, {string.Join(", ", fields)}, {LiveLanes});\n}}\n");
+        string emit = $"global::EasyEcs.Emit<{type.ToDisplayString(Symbols.Fqn)}>", records = $"(ref {list}, {lanes.Length}, {string.Join(", ", fields)}, {LiveLanes})";
+        Live(_active, $"if ({LiveLanes} != {Vec(_mask)}.Zero)\n{{\n{ids}if (!{emit}.AddLanes{records})\n{emit}.AddLast{records}; // no room: the list grows\n}}\n");
     }
 
     /// <summary>The lanes of a record's type, or the reason a vector loop does not write it.</summary>

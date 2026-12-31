@@ -77,40 +77,38 @@ public readonly ref struct Emit<T> where T : struct
     /// <summary>
     /// Append to <paramref name="list"/> the records of the lanes set in <paramref name="rows"/>, in lane order: the vector loop of a method that emits
     /// a record of <paramref name="fields"/> lanes (its fields, those of nested structs included, in memory order), a
-    /// vector per lane, all of ints or all of longs (a field's bits). The caller tests that a lane is set. O(1) while the
-    /// list has room for a vector of records, else O(selected lanes). Generated code calls this.
+    /// vector per lane, all of ints or all of longs (a field's bits). The caller tests that a lane is set. O(1).
+    /// Returns false, nothing appended, when the list has no room for a vector of records: the caller appends them with
+    /// <c>AddLast</c>, a call it writes where none of its vectors is needed after it (the JIT stores a vector that lives
+    /// over a call to the frame every time it is computed, called or not). Generated code calls this.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AddLanes<TLane>(ref DynamicBuffer<T> list, int fields, Vector512<TLane> f0, Vector512<TLane> f1, Vector512<TLane> f2, Vector512<TLane> f3,
+    public static bool AddLanes<TLane>(ref DynamicBuffer<T> list, int fields, Vector512<TLane> f0, Vector512<TLane> f1, Vector512<TLane> f2, Vector512<TLane> f3,
         Vector512<TLane> rows) where TLane : unmanaged
     {
-        // One cold call, the last thing done: a call the vectors live across has the JIT store each where it is computed.
-        if (Fits<TLane>(fields) && list.Store is { } store && store.Count + Vector512<TLane>.Count + RecordLanes.Slack <= store.Items.Length)
-        {
-            int count = store.Count;
-            store.Count = count + RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref MemoryMarshal.GetArrayDataReference(store.Items), count));
-        }
-        else AddLast(ref list, fields, f0, f1, f2, f3, rows);
+        if (!Fits<TLane>(fields) || list.Store is not { } store || store.Count + Vector512<TLane>.Count + RecordLanes.Slack > store.Items.Length) return false;
+        int count = store.Count;
+        store.Count = count + RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref MemoryMarshal.GetArrayDataReference(store.Items), count));
+        return true;
     }
 
     /// <inheritdoc cref="AddLanes{TLane}(ref DynamicBuffer{T}, int, Vector512{TLane}, Vector512{TLane}, Vector512{TLane}, Vector512{TLane}, Vector512{TLane})"/>
     [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AddLanes<TLane>(ref DynamicBuffer<T> list, int fields, Vector<TLane> f0, Vector<TLane> f1, Vector<TLane> f2, Vector<TLane> f3,
+    public static bool AddLanes<TLane>(ref DynamicBuffer<T> list, int fields, Vector<TLane> f0, Vector<TLane> f1, Vector<TLane> f2, Vector<TLane> f3,
         Vector<TLane> rows) where TLane : unmanaged
     {
-        // One cold call, the last thing done: a call the vectors live across has the JIT store each where it is computed.
-        if (Fits<TLane>(fields) && list.Store is { } store && store.Count + Vector<TLane>.Count + RecordLanes.Slack <= store.Items.Length)
-        {
-            int count = store.Count;
-            store.Count = count + RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref MemoryMarshal.GetArrayDataReference(store.Items), count));
-        }
-        else AddLast(ref list, fields, f0, f1, f2, f3, rows);
+        if (!Fits<TLane>(fields) || list.Store is not { } store || store.Count + Vector<TLane>.Count + RecordLanes.Slack > store.Items.Length) return false;
+        int count = store.Count;
+        store.Count = count + RecordLanes.Write(fields, f0, f1, f2, f3, rows, ref Lane<TLane>(ref MemoryMarshal.GetArrayDataReference(store.Items), count));
+        return true;
     }
 
-    // A list without room for a whole vector of records: they are written beside it and the selected ones appended, so it
-    // grows only when those do not fit.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void AddLast<TLane>(ref DynamicBuffer<T> list, int fields, Vector512<TLane> f0, Vector512<TLane> f1, Vector512<TLane> f2, Vector512<TLane> f3, Vector512<TLane> rows)
+    /// <summary>
+    /// <c>AddLanes</c> for a list without room for a whole vector of records: they are written beside it and the selected
+    /// ones appended, so it grows only when those do not fit. O(selected lanes). Generated code calls this.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.NoInlining)]
+    public static void AddLast<TLane>(ref DynamicBuffer<T> list, int fields, Vector512<TLane> f0, Vector512<TLane> f1, Vector512<TLane> f2, Vector512<TLane> f3, Vector512<TLane> rows)
         where TLane : unmanaged
     {
         if (!Fits<TLane>(fields)) ThrowLayout();
@@ -119,8 +117,9 @@ public readonly ref struct Emit<T> where T : struct
         new Emit<T>(ref list, false).AddRange(records[..count]);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void AddLast<TLane>(ref DynamicBuffer<T> list, int fields, Vector<TLane> f0, Vector<TLane> f1, Vector<TLane> f2, Vector<TLane> f3, Vector<TLane> rows)
+    /// <inheritdoc cref="AddLast{TLane}(ref DynamicBuffer{T}, int, Vector512{TLane}, Vector512{TLane}, Vector512{TLane}, Vector512{TLane}, Vector512{TLane})"/>
+    [EditorBrowsable(EditorBrowsableState.Never), MethodImpl(MethodImplOptions.NoInlining)]
+    public static void AddLast<TLane>(ref DynamicBuffer<T> list, int fields, Vector<TLane> f0, Vector<TLane> f1, Vector<TLane> f2, Vector<TLane> f3, Vector<TLane> rows)
         where TLane : unmanaged
     {
         if (!Fits<TLane>(fields)) ThrowLayout();

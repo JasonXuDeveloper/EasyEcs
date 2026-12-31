@@ -381,8 +381,8 @@ public sealed partial class SystemGenerator
         if (!masked && !simd.Gathers) Constants(loop);
         // Only the tokens are replaced: setup lines name user types (in Vector3 wind, in Vector<float> bias) as written.
         // Vector512 names the same operations alike, except the square root (Vector.SquareRoot, Vector512.Sqrt).
-        string text = MarkBits(loop.Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString(),
-            masked ? "(pass >> (int)i)" : null);
+        string text = CallsLast(MarkBits(loop.Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)i").ToString(),
+            masked ? "(pass >> (int)i)" : null), masked ? "" : simd.Fold);
         if (masked) text = SkipByBits(text, $"{vector}.Count");
         if (masked && FoldsWords(simd)) text = CarriedWords(text, simd.Fold, Carried(simd));
         var loops = new List<Loop>();
@@ -496,6 +496,79 @@ public sealed partial class SystemGenerator
         }
         return anded ? text.Insert(mark.Groups[1].Index + mark.Groups[1].Length, $" & {passBits}") : text;
     }
+
+    /// <summary>
+    /// The loop's rare calls (<c>MarkedRows.Add</c> for a vector with a row to mark, <c>Emit.AddLast</c> for a list
+    /// without room) where no vector lives over them. No vector register survives a call, so a value the loop needs after
+    /// one was written to the frame each time it was computed and read back every vector, called or not. Where the frame
+    /// lies differs from process to process, and a vector read back over a cache line's end waits for its store:
+    /// StructuralChangeComparison took 14 or 49 us on Zen 4, 15 or 20 on Sapphire Rapids, by process. So the marks and
+    /// the records go after the stores that follow them (neither reads what the stores write), and a whole run's
+    /// accumulators of integers (<paramref name="fold"/>, "" where they are not folded here) are folded into their
+    /// variable and started again before the call: a few operations beside it, and what is added in which order changes no
+    /// integer. Those of floats stay in the frame: their sum would depend on when a list grew.
+    /// </summary>
+    private static string CallsLast(string text, string fold)
+    {
+        text = MarkThenStores.Replace(text, "$2$1");
+        var records = RecordBlock.Matches(text);
+        for (int k = records.Count - 1; k >= 0; k--) // from the last, so the places of those before it stay
+        {
+            var block = records[k];
+            var after = ToStores.Match(text, block.Index + block.Length);
+            if (!after.Success || Rewrites(after.Groups[1].Value, block.Value)) continue;
+            text = text.Substring(0, block.Index) + after.Value + block.Value + text.Substring(after.Index + after.Length);
+        }
+
+        // a mark after the records: its bits, a scalar, are taken before their call, not its mask read after it
+        text = RecordsThenMark.Replace(text, m => $"{m.Groups["indent"].Value}ulong __bits = {m.Groups["ballot"].Value};\n{m.Groups["records"].Value}{m.Groups["indent"].Value}{m.Groups["mark"].Value}__bits);\n");
+        var calls = RareCall.Matches(text);
+        if (fold.Length == 0 || calls.Count == 0 || RunsLoop.Matches(text).Count != 1) return text;
+        var lanes = AccumulatorStart.Matches(text).Cast<Match>().ToArray();
+        // every accumulator the fold reads (a counter too) is one of integers, which the fold can start again
+        var read = Regex.Matches(fold, @"\b__a\d\w*").Cast<Match>().Select(m => m.Value).Distinct().ToArray();
+        if (read.Any(name => lanes.All(l => l.Groups[1].Value != name))) return text;
+        for (int k = calls.Count - 1; k >= 0; k--)
+        {
+            var call = calls[k];
+            string indent = call.Groups[1].Value, inner = indent + "    ";
+            string folded = string.Concat(fold.Split('\n').Where(l => l.Length > 0).Select(l => $"{inner}{l}\n"))
+                + string.Concat(lanes.Where(l => read.Contains(l.Groups[1].Value)).Select(l => $"{inner}{l.Groups[1].Value} = {l.Groups[2].Value};\n"));
+            text = text.Substring(0, call.Index) + (call.Groups["ballot"].Success
+                    ? $"{indent}if ({call.Groups["ballot"].Value} is var __marked and not 0) // folded first: no lanes live over the call\n{indent}{{\n{folded}{inner}{call.Groups["mark"].Value}__marked);\n{indent}}}\n"
+                    : $"{indent}{call.Groups["room"].Value}{indent}{{\n{folded}{inner}{call.Groups["last"].Value}\n{indent}}}\n")
+                + text.Substring(call.Index + call.Length);
+        }
+
+        return text;
+    }
+
+    /// <summary>Whether a line of <paramref name="lines"/> assigns or declares a local <paramref name="block"/> names.</summary>
+    private static bool Rewrites(string lines, string block) => Regex.Matches(lines, @"\b(__\w+)\b\s*(?:[|&^+\-*/]|<<|>>)?=(?!=)|\bout [^,)]*?\b(\w+)(?=[,)])").Cast<Match>()
+        .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Any(name => Regex.IsMatch(block, $@"\b{Regex.Escape(name)}\b"));
+
+    private const string StoreLine = @"[^\n]*\b(?:StoreUnsafe|Interleaved\.Store\w*)\([^\n]*\n";
+
+    /// <summary>A mark's line, and the stores after it (<see cref="CallsLast"/>).</summary>
+    private static readonly Regex MarkThenStores = new($@"(?m)^([ \t]*d0\.Mark\([^\n]*\n)((?:{StoreLine})+)");
+
+    /// <summary>The lines that append a vector's records (<c>Kernel.Record</c>).</summary>
+    private static readonly Regex RecordBlock = new(@"(?m)^[ \t]*if \([^\n]* != [^\n]*\.Zero\)\n[ \t]*\{\n(?:[^\n]*RecordLanes\.Ids\([^\n]*\n)*[^\n]*\.AddLanes\([^\n]*\n[^\n]*\.AddLast\([^\n]*\n[ \t]*\}\n");
+
+    /// <summary>The lines that append records, and the mark after them.</summary>
+    private static readonly Regex RecordsThenMark = new($@"(?m)(?<records>(?:{RecordBlock})+)(?<indent>[ \t]*)(?<mark>d0\.Mark\(in entities, [^,]+, )(?<ballot>[^\n]+)\);\n");
+
+    /// <summary>From where it starts, the lines up to the loop's stores (none a block) and those stores.</summary>
+    private static readonly Regex ToStores = new($@"\G((?:(?!{StoreLine})[^\n{{}}]*\n)*)(?:{StoreLine})+");
+
+    /// <summary>A rare call of a loop: a mark, or a list without room.</summary>
+    private static readonly Regex RareCall = new(@"(?m)^([ \t]*)(?:(?<mark>d0\.Mark\(in entities, [^,]+, )(?<ballot>[^\n]+)\);\n|(?<room>if \(!global::EasyEcs\.Emit<[^\n]*\.AddLanes\([^\n]*\n)[ \t]*(?<last>[^\n]*\.AddLast\([^\n]*)\n)");
+
+    /// <summary>An accumulator of integers before its loop (lanes, or the counter of a wider field): its name and what it starts from.</summary>
+    private static readonly Regex AccumulatorStart = new(@"(?m)^[ \t]*var (__a\d\w*) = (0|" + Regex.Escape(Kernel.V) + @"\.Create<(?:s?byte|u?short|u?int|u?long)>\([^\n]*\));\n");
+
+    /// <summary>A loop over a run's vectors.</summary>
+    private static readonly Regex RunsLoop = new(@"(?m)^[ \t]*for \(nint last = ");
 
     /// <summary>
     /// A masked word's loop whose passing lanes nothing reads but the skip of a vector without a passing row (a mark that
@@ -702,7 +775,7 @@ public sealed partial class SystemGenerator
         foreach (int k in simd.Written) tail.Append($"{interleaved}.StoreTail(ref {unsafeType}.Add(ref r{k}, __at), __n);\n");
         if (!split) tail.Append("i = rows;\n");
         // the passing lanes no line reads once the mark takes their bits (MarkBits): not declared
-        string text = MarkBits(tail.ToString(), masked ? "(pass >> (int)__at)" : "(ulong.MaxValue >> (64 - __n))");
+        string text = CallsLast(MarkBits(tail.ToString(), masked ? "(pass >> (int)__at)" : "(ulong.MaxValue >> (64 - __n))"), ""); // one vector: nothing chains
         if (Regex.Matches(text, @"\b__pass\b").Count == 1) text = Regex.Replace(text, @"(?m)^var __pass = [^\n]*\n", "");
         return new("Tail", "i < rows", Kernel.Selects(Lines(text, Kernel.MarkNarrow, Kernel.Mark512)).Replace(Kernel.Visited, masked ? "pass" : "ulong.MaxValue").Replace(Kernel.Row, "(int)__at").Replace(Kernel.V, Vector)
             .Replace(Kernel.LanesForm, "").ToString(), Tail: true);

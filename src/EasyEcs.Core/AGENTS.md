@@ -263,7 +263,7 @@ Parameters/Emit.cs          Emit<T>: records a [ForEach] pass appends to a poole
                             chunk order to singleton Emitted<T> (a DynamicBuffer<T>; passes append, readers clear) as
                             segments, not copied: EmitStore (BufferStore.Segmented) joins them only when read as one
                             span or written; Count, Clear, [Drain] and ParallelFor take them in place (Run);
-                            AddLanes: a vector loop's records of the passing rows, whole vectors at the list's end (RecordLanes);
+                            AddLanes: a vector loop's records of the passing rows, whole vectors at the list's end (RecordLanes), false without room: the loop then calls AddLast (D196);
                             Emitted<T>.Drain + IDrain<T>: a [Drain] pass (the records walked, then cleared)
 Parameters/EntityRandom.cs  EntityRandom: deterministic random numbers, a pure function of (seed, entity, tick, stream)
                             (four SplitMix64 finalizer rounds); a singleton (Seed, and a Tick the world adds one to
