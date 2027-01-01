@@ -61,7 +61,8 @@ internal sealed partial class Kernel
                 || !results.Contains(r)) return null;
             string key = r.Name + "." + field.Name;
             type = field.Type;
-            if (!Starts.ContainsKey(key)) Fields[key] = Starts[key] = new StartValue(field.Type);
+            if (!Starts.TryGetValue(key, out var start)) Starts[key] = start = new StartValue(field.Type);
+            if (!Fields.ContainsKey(key)) Fields[key] = start; // not read on this path yet (one arm of an if may have)
             return key;
         }
 
@@ -112,10 +113,12 @@ internal sealed partial class Kernel
                         if (!other.TryGetValue(key, out var v) || !Same(state[key], v)) state[key] = null;
                     foreach (var key in other.Keys)
                         if (!state.ContainsKey(key)) state[key] = null;
-                    foreach (var f in fieldsTrue) // a field read first in one arm started there: its start is the same object
-                        Fields[f.Key] = Fields.TryGetValue(f.Key, out var v) && Same(v, f.Value) ? v : null;
-                    foreach (var key in Fields.Keys.ToList())
-                        if (!fieldsTrue.ContainsKey(key)) Fields[key] = null;
+                    foreach (var key in fieldsTrue.Keys.Union(Fields.Keys).ToList()) // one an arm never reads holds its start there
+                    {
+                        object? whenTrue = fieldsTrue.TryGetValue(key, out var t) ? t : Starts[key];
+                        object? whenFalse = Fields.TryGetValue(key, out var f) ? f : Starts[key];
+                        Fields[key] = Same(whenTrue, whenFalse) ? whenTrue : null;
+                    }
                     return true;
                 }
                 case IEmptyOperation:
@@ -389,6 +392,7 @@ internal sealed partial class Kernel
         private static object? Default(ITypeSymbol type) => type.SpecialType == SpecialType.System_Boolean ? false
             : Convert(0L, type) ?? (type.IsValueType ? new OpaqueValue() : null);
 
-        private static bool Same(object? a, object? b) => a != null && b != null && (a is OpaqueValue ? ReferenceEquals(a, b) : Equals(a, b));
+        private static bool Same(object? a, object? b) => a != null && b != null && (a is OpaqueValue ? ReferenceEquals(a, b) : Equals(a, b)
+            && (a is not (float or double) || System.BitConverter.DoubleToInt64Bits(ToDouble(a)) == System.BitConverter.DoubleToInt64Bits(ToDouble(b!)))); // 0 is not -0
     }
 }
