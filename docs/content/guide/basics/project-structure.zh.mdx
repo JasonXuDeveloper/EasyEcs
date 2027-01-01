@@ -166,7 +166,7 @@ public ref struct ExpireSystem
 
 | 你想要 | 用 | 为什么不用别的 |
 | --- | --- | --- |
-| 由宿主决定什么时候跑（输入一到就读、复制、自动存档） | [系统分组](/zh/docs/guide/basics/systems#system-groups)加 `world.Update<G>()` | 系统里自己数次数，重复了宿主已经知道的事 |
+| 由宿主决定什么时候跑（输入一到就读、同步、自动存档） | [系统分组](/zh/docs/guide/basics/systems#system-groups)加 `world.Update<G>()` | 系统里自己数次数，重复了宿主已经知道的事 |
 | 一个系统每隔 N 次分组更新跑一次 | `[UpdateInterval(N)]` | 在方法里按 tick 写 `if`，实体照样要遍历一遍 |
 | 由数据决定的规则（该刷一波了、天黑了） | 在方法或 `OnUpdate` 里写 `if` | 间隔读不到 World |
 
@@ -539,7 +539,7 @@ using System.Collections.Concurrent;
 
 namespace MyServer.Host;
 
-// 管道代码，不是 ECS：代替网络。它在自己的线程上
+// 周边代码，不是 ECS：代替网络。它在自己的线程上
 // 每隔 100 毫秒往收件箱投一条开火指令，共五条。它从不碰 World。
 public static class FakeClient
 {
@@ -679,7 +679,7 @@ stopped after 60 ticks
 ```
 
 五条指令在前半秒内到达，变成五颗子弹，和第一波的 100 发一起飞。到第 60 个 tick，第一波寿命用完，第三波刚刷出来；打出去的子弹晚了几个
-tick 才出生，所以还活着。`Program.cs` 没有一行知道子弹的存在：宿主只设置数据、添加系统、掌握时间。
+tick 才出生，所以还活着。`Program.cs` 没有一行知道子弹的存在：宿主只设置数据、添加系统、控制节奏。
 
 ### 计时器是拿来读的数，不是倒计时 [#timers]
 
@@ -705,7 +705,7 @@ tick 才出生，所以还活着。`Program.cs` 没有一行知道子弹的存�
 | `Program.cs` 和测试各自按不同顺序添加系统 | 测试通过的 tick 是服务器从来不跑的那个 | 共用一个 `Game.AddSystems` |
 | 第一次更新之后才设置单例，或者根本没设 | 第一个读它的系统抛 `InvalidOperationException`，并说出它的名字 | 运行时，第一次更新时 |
 | 系统用静态字段保存计数器或计时器 | 存档、快照和测试都看不到这份状态 | [EECS007](/zh/docs/guide/help/analyzer#eecs007) |
-| 网络线程自己创建实体 | 结构闸门抛异常；闸门没赶上竞争时，表被写坏 | [EECS014](/zh/docs/guide/help/analyzer#eecs014)（能看到时）；改成投递到邮箱 |
+| 网络线程自己创建实体 | 结构闸门抛异常；闸门没能拦住竞争时，表被写坏 | [EECS014](/zh/docs/guide/help/analyzer#eecs014)（能看到时）；改成投递到邮箱 |
 | 测试目录放在服务器项目里 | NUnit 的类型被编译进服务器 | `<Compile Remove="MyServer.Tests\**"/>`（模板已经写好） |
 
 ## 最佳实践 [#best-practices]

@@ -93,13 +93,13 @@ int cleared = world.DestroyAll<Position>(QueryFilter.Create().With<Dead>());
 | 单个实体（一个请求、一条消息） | [`[EntityMethod]`](#run-on-one-entity) 方法 | 连续几次 `Get` 要查实体几次 |
 | 遍历中读另一个实体的组件 | [`Lookup<T>`](#lookups) 参数 | `World` 参数让方法只能单线程 |
 | 只要某个 tick 之后写过或移除的行 | `Changed<T>` / `Removed<T>` [过滤条件](#filters) | 自己比较值需要保存旧值 |
-| 多线程 | [`ForEachParallel`](#on-several-threads-foreachparallel-and-foreachentityparallel) 或 `[ForEach(Parallel = true)]` | 自己分行要自己找数据竞争 |
+| 多线程 | [`ForEachParallel`](#on-several-threads-foreachparallel-and-foreachentityparallel) 或 `[ForEach(Parallel = true)]` | 自己拆分行，数据竞争要自己排查 |
 | 能传来传去、结果放在字段里的 job 对象 | [结构体 job](#foreach-a-struct-job) | 方法不能在行之间保存状态 |
 | 成段的连续行，自己写向量化 | [`ForEachBatch`](#entity-and-batch-jobs) | 多数 `[ForEach]` 方法不用它也会向量化 |
 | 过滤后一张表里只有部分行通过，自己写向量代码 | [`ForEachMasked`](#masked) | `ForEachBatch` 把每一小段通过的行分开交给 job |
 | 每次调用有行数预算，每行都可任意改结构 | [`ForEachCollected`](#collected) | 走表时不能一边收集一边改 |
 | 组件类型运行时才知道 | [`ForEachRuns`](#runs) | 别的形式都在代码里写明类型 |
-| 有序表的邻居结构 | [`world.Clusters<T>()`](#clusters) | 邻居对方法替你做了 |
+| 有序表的邻居结构 | [`world.Clusters<T>()`](#clusters) | 邻居对方法已经替你做了 |
 | 按值查找，或找指向某实体的实体 | `world.Index<T, TKey>().Find(key)`（[索引](/zh/docs/guide/data/indexes-and-relations)） | 扫描要读每一行 |
 | 每次只处理一部分行 | `Slice(index, of)`，或 [`[ForEach(Slices = N)]`](/zh/docs/guide/basics/systems#slices) | 用 `if` 跳过的行照样要走 |
 
@@ -138,7 +138,7 @@ world.Update();
 int dirty = world.Count<Armor>(Replication.Dirty.Since(mark));
 ```
 
-`Slice(index, of)` 让一次遍历只处理每张表的一部分：index 从 0 到 `count - 1` 轮流跑一遍，每一行正好过一次。只有
+`Slice(index, of)` 让一次遍历只处理每张表的一部分：index 从 0 到 `of - 1` 轮流跑一遍，每一行正好过一次。只有
 `ForEach` 系列认它；`Query`、`Read`、`Count`、`Any`、`DestroyAll`、`entity.Run` 和批量调用（`SetAll`、`RemoveAll` 等）需要
 所有匹配的行，遇到分帧过滤条件会抛 `ArgumentException`。在系统里，[`[ForEach(Slices = N)]`](/zh/docs/guide/basics/systems#slices)
 会替你选好这一次的分帧。
@@ -559,7 +559,7 @@ world.ForEach(mark + 1, [Changed<Shield>] static (in Shield shield) => Console.W
 ```
 
 参数可以是组件（`ref` 或 `in`）、单例组件、`Reduce<T>`、`Mut<T>`、`Emit<T>`、`Scratch<T>`、`Lookup<T>`、`Entity` 和
-[`[View]`](/zh/docs/guide/basics/systems#foreach-methods) 结构体；组件 1 到 9 个，或者配 `[With<T>]` 时不带组件。`Maybe<T>`、span 和网格瓦片
+[`[View]`](/zh/docs/guide/basics/systems#views) 结构体；组件 1 到 9 个，或者配 `[With<T>]` 时不带组件。`Maybe<T>`、span 和网格瓦片
 需要写成 `[ForEach]` 方法。并行 lambda 不能接收 `ref` 单例组件，也不能做结构变更。写成相邻语句、遍历同一批行的两个 lambda 遍历，在大表上可能合并成
 一次遍历；照顺序写就好。
 
@@ -585,7 +585,7 @@ lambda 是错误（[EECS095](/zh/docs/guide/help/analyzer#eecs095)，有代码�
 
 `ForEachBatch` 的 job 拿到的是连续通过的行段。当过滤条件要逐行判断（一张表里有些实体有 `Burning`、有些没有）时，行段很短，在上面写向量循环收益很小。
 实现 `IForEachMasked<T1..Tn>` 的 job 还能整个拿到 64 行的一个字，通过的行用位表示：`rows` 的第 `i` 位对应每个 span 的第 `i` 行。job
-爱怎么算就怎么算，别的行保持原样。带向量循环的 `[ForEach]` 方法编译出来就是这个；只有自己写向量代码时才需要手写。
+怎么算由你决定，别的行保持原样。带向量循环的 `[ForEach]` 方法编译出来就是这个；只有自己写向量代码时才需要手写。
 
 ```csharp
 public record struct Fuse(int Ticks) : IComponent;
@@ -642,7 +642,7 @@ var serve = new Serve();
 int served = world.ForEachCollected<Fuse, Serve>(ref serve, maxRows: 8);
 ```
 
-它只在 World 的所有者线程上运行，`maxRows <= 0` 时什么也不做，不接受分帧过滤条件，热身之后不分配。
+它只在 World 的所有者线程上运行，`maxRows <= 0` 时什么也不做，不接受分帧过滤条件，预热之后不分配。
 
 ### `ForEachRuns`：组件类型运行时才决定 [#runs]
 
@@ -713,7 +713,7 @@ foreach (var clusters in world.Clusters<Spot>())          // 每张有序表一�
 
 ## 完整例子 [#full-example]
 
-系统里用过滤条件，系统外用查询、计数和 struct job。三个单位在移动，其中一个被冻住，第四个没有速度。把这几个文件放进一个
+系统里用过滤条件，系统外用查询、计数和结构体 job。三个单位在移动，其中一个被冻住，第四个没有速度。把这几个文件放进一个
 引用了 EasyEcs 的控制台项目（`dotnet add package EasyEcs`），用 `dotnet run` 运行。
 
 <Accordions>
@@ -775,7 +775,7 @@ public static class Filters
     public static readonly QueryFilter Moving = QueryFilter.Create().Without<Frozen>();
 }
 
-// struct job：系统外最快的遍历方式，没有委托。
+// 结构体 job：系统外最快的遍历方式，没有委托。
 public struct SumX : IForEach<Position>
 {
     public float Sum;
@@ -815,7 +815,7 @@ int moving = world.Count<Position, Velocity>(Filters.Moving);
 bool anyFrozen = world.Any<Frozen>();
 Console.WriteLine($"moving: {moving}, any frozen: {anyFrozen}");
 
-// 对所有 Position 跑一遍 struct job，没有速度的单位也算在内。
+// 对所有 Position 跑一遍结构体 job，没有速度的单位也算在内。
 var sumX = new SumX();
 world.ForEach<Position, SumX>(ref sumX);
 Console.WriteLine($"sum of X: {sumX.Sum}");
@@ -833,7 +833,7 @@ moving: 2, any frozen: True
 sum of X: 11
 ```
 
-冻住的单位留在原地，着火的单位以一半速度移动。没有速度的单位不算移动者，但只要求 `Position` 的 job 会把它算进去。
+冻住的单位留在原地，着火的单位以一半速度移动。没有速度的单位不算在移动的单位里，但只要求 `Position` 的 job 会把它算进去。
 
 ## 怎么用得快 [#how-to-use-it-fast]
 
@@ -884,11 +884,11 @@ M 是匹配的表数，S 是访问的行数。
 | `Any` | 最坏 O(M + S / 64)，找到第一个就停 | 否 |
 | `DestroyAll` | O(M + S) | 否 |
 | `CollectIds` | O(M)，加上填满 span 之前读过的行 | 否 |
-| `ForEachCollected` | 同 `CollectIds`，再加每行一次 job 调用 | 热身后否 |
+| `ForEachCollected` | 同 `CollectIds`，再加每行一次 job 调用 | 预热后否 |
 | `ForEachRuns` | O(M + 段数)，行状态不一致的表加 S / 64 | 否（不超过 64 个组件） |
 | `world.Clusters<T>()` | O(1)，遍历是 O(表数) | 否 |
-| `clusters.Pairs(cutoff, into)` | O(B log B + 对数)，B 是簇数 | 热身后否 |
-| `SortRows` | 行要移动时 O(N × (键字节 + 列数))，否则 O(N) | 热身后否 |
+| `clusters.Pairs(cutoff, into)` | O(B log B + 对数)，B 是簇数 | 预热后否 |
+| `SortRows` | 行要移动时 O(N × (键字节 + 列数))，否则 O(N) | 预热后否 |
 | `Lookup<T>` 读取 | O(1)；按键查找一次哈希探测 | 否 |
 
 - **某个查询形状**（组件加过滤条件）**第一次使用时**会把所有表过一遍，建好缓存项。之后新建的表会自动加入它匹配的缓存项。
@@ -909,7 +909,7 @@ M 是匹配的表数，S 是访问的行数。
 | 并行 job 写单例组件或别的实体 | 块之间发生竞争 | 代码审查（`[ForEach]` 方法由 [EECS010](/zh/docs/guide/help/analyzer#eecs010) 检查） |
 | 一个过滤条件里 `Changed`、`Removed`、`ChangedAny` 或 `RemovedAny` 用了不同的 tick | 抛 `ArgumentException` | 运行时 |
 | 把分帧过滤条件（`Slice`）传给 `Query`、`Read`、`Count`、`Any`、`DestroyAll`、`entity.Run` 或批量调用 | 抛 `ArgumentException`：这些调用需要所有匹配的行 | [EECS044](/zh/docs/guide/help/analyzer#eecs044) |
-| 在同一个 World 的查询循环里调用 `Update()` | 循环还在走表，所有系统就跑了一遍；更新还在循环底下填掉它的空洞：还没走到的行挪到了它身后，被漏掉 | [EECS051](/zh/docs/guide/help/analyzer#eecs051)；在系统里调用时由 [EECS034](/zh/docs/guide/help/analyzer#eecs034) 检查 |
+| 在同一个 World 的查询循环里调用 `Update()` | 循环还在遍历表，所有系统就跑了一遍；更新还在循环底下填掉它的空洞：还没走到的行挪到了它身后，被漏掉 | [EECS051](/zh/docs/guide/help/analyzer#eecs051)；在系统里调用时由 [EECS034](/zh/docs/guide/help/analyzer#eecs034) 检查 |
 | `entity.Run` 的 job 没声明 `WriteMask` | 默认值 -1 会给 job 拿到的每个被追踪组件打 tick | 声明 `WriteMask`（只读的 job 写 `0`） |
 | 会改结构的 `Run` job 却实现了 `INoStructuralChanges` | 变更处抛 `InvalidOperationException` | 运行时 |
 | 把 `Run` 返回 `false` 当成“死了” | 缺组件、过滤条件不满足也返回 `false` | 代码审查：查 `IsAlive` |
