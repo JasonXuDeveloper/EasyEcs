@@ -18,7 +18,7 @@ public record struct ListedTag : IComponent;
 public record struct ListedItem(int Value);
 public record struct ListedTargets(EntityList List) : ISingletonComponent;
 public record struct ListedSum(long Value) : IComponent;
-public record struct ListedSumAhead(long Value) : IComponent;
+public record struct ListedSecondSum(long Value) : IComponent;
 public partial record struct ListedRank([OrderBy(Interval = 1)] int Value) : IComponent;
 
 [EcsSystem]
@@ -33,20 +33,20 @@ public ref struct SumsListed
 }
 
 [EcsSystem]
-public ref struct SumsListedAhead
+public ref struct SumsListedAgain
 {
     [ForEach]
-    static void Sum(ref ListedSumAhead sum, in ListedTargets targets)
+    static void Sum(ref ListedSecondSum sum, in ListedTargets targets)
     {
         sum.Value = 0;
-        foreach (var target in targets.List.Prefetch<ListedWound>()) sum.Value += target.ListedWound.Taken;
+        foreach (var target in targets.List) sum.Value += target.ListedWound.Taken;
     }
 }
 
 /// <summary>
 /// An <see cref="EntityList"/> gives what the entity's own access gives, whatever happened to the world since the list
 /// kept its rows, or happens in the loop's body. With the unmanaged columns on mimalloc's blocks and on the pinned heap,
-/// each without and with the prefetches.
+/// each without and with the prefetches of a pass's checks.
 /// </summary>
 [TestFixture(true, 0), TestFixture(true, 1), TestFixture(false, 0), TestFixture(false, 1)]
 public class EntityListTests(bool native, long cache)
@@ -120,7 +120,7 @@ public class EntityListTests(bool native, long cache)
         AssertSame<ListedMark>(at, entity);
     }
 
-    /// <summary>Two walks (the second takes the rows the first kept), and the prefetching ones.</summary>
+    /// <summary>Two walks (the second takes the rows the first kept), and a pass.</summary>
     private static void AssertWalks(EntityList list, IReadOnlyList<Entity> expected)
     {
         for (int walk = 0; walk < 2; walk++)
@@ -133,11 +133,6 @@ public class EntityListTests(bool native, long cache)
         var passed = new List<Entity>();
         list.ForEach(passed, static (Entity e, in ListedWound _, List<Entity> passed) => passed.Add(e));
         Assert.That(passed, Is.EqualTo(expected.Where(e => e.Has<ListedWound>())));
-
-        int one = 0, three = 0;
-        foreach (var at in list.Prefetch<ListedWound>()) AssertSame(at, expected[one++]);
-        foreach (var at in list.Prefetch<ListedWound, ListedName, ListedArmor>()) AssertSame(at, expected[three++]);
-        Assert.That((one, three), Is.EqualTo((expected.Count, expected.Count)));
     }
 
     /// <summary>
@@ -858,7 +853,7 @@ public class EntityListTests(bool native, long cache)
             Assert.That(found, Is.False);
         }
 
-        foreach (var target in list.Prefetch<ListedWound>())
+        foreach (var target in list)
             try { target.Read<ListedWound>(); } catch (InvalidOperationException) { refused++; }
         Assert.That(refused, Is.EqualTo(290 + 300));
         _world = null;
@@ -919,7 +914,7 @@ public class EntityListTests(bool native, long cache)
             Parallel.For(0, 4, thread =>
             {
                 int i = 0, bad = 0;
-                foreach (var target in list.Prefetch<ListedWound>())
+                foreach (var target in list)
                     if (target.Read<ListedWound>().Taken != entities[i++].Read<ListedWound>().Taken) bad++;
                 if (bad > 0 || i != entities.Length) System.Threading.Interlocked.Increment(ref wrong);
             });
@@ -928,8 +923,8 @@ public class EntityListTests(bool native, long cache)
     }
 
     /// <summary>
-    /// The same in a parallel stage of the schedule: two systems walk one list at once after the owner's changes, one plain, one
-    /// prefetching, and the owner's next walk takes the rows they kept.
+    /// The same in a parallel stage of the schedule: two systems walk one list at once after the owner's changes,
+    /// and the owner's next walk takes the rows they kept.
     /// </summary>
     [Test]
     public void SystemsOfAParallelStageMayWalkOneList()
@@ -940,9 +935,9 @@ public class EntityListTests(bool native, long cache)
         var list = Listed(entities);
         _world.SetListedTargets(list);
         var plain = _world.CreateEntity(new ListedSum());
-        var ahead = _world.CreateEntity(new ListedSumAhead());
+        var again = _world.CreateEntity(new ListedSecondSum());
         _world.AddSystem<SumsListed>();
-        _world.AddSystem<SumsListedAhead>();
+        _world.AddSystem<SumsListedAgain>();
         Assert.That(_world.DescribeSchedule().Groups[0].Stages, Has.Length.EqualTo(1), "one stage: both only read the wounds");
         long expected = entities.Sum(e => (long)e.ListedWound.Taken);
         for (int round = 0; round < 200; round++)
@@ -957,8 +952,8 @@ public class EntityListTests(bool native, long cache)
 
             list.Assign(entities);
             _world.Update();
-            if (plain.ListedSum.Value != expected || ahead.ListedSumAhead.Value != expected)
-                Assert.Fail($"round {round}: {plain.ListedSum.Value} and {ahead.ListedSumAhead.Value}, not {expected}");
+            if (plain.ListedSum.Value != expected || again.ListedSecondSum.Value != expected)
+                Assert.Fail($"round {round}: {plain.ListedSum.Value} and {again.ListedSecondSum.Value}, not {expected}");
         }
 
         AssertWalks(list, entities);
@@ -977,7 +972,6 @@ public class EntityListTests(bool native, long cache)
             if (moved.Has<ListedArmor>()) moved.Remove<ListedArmor>();
             else moved.Set(new ListedArmor(1));
             foreach (var target in list) target.Get<ListedWound>().Taken++;
-            foreach (var target in list.Prefetch<ListedWound, ListedArmor>()) target.Get<ListedWound>().Taken++;
             list.Assign(entities);
             list.RemoveAtSwapBack(3);
             list.Clear();

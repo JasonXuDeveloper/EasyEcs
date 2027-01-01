@@ -35,7 +35,7 @@ public ref struct PassesOverListed
 public ref struct PassesOverListedToo
 {
     [ForEach]
-    static void Sum(ref ListedSumAhead sum, in ListedTargets targets, ref ListedBoxToo box)
+    static void Sum(ref ListedSecondSum sum, in ListedTargets targets, ref ListedBoxToo box)
     {
         box.Sums[0] = 0;
         targets.List.ForEach(box.Sums, static (in ListedWound wound, long[] sums) => sums[0] += wound.Taken);
@@ -393,7 +393,7 @@ public class EntityListPassTests(bool native, long cache)
         _world.SetListedBox(new long[1]);
         _world.SetListedBoxToo(new long[1]);
         var one = _world.CreateEntity(new ListedSum());
-        var two = _world.CreateEntity(new ListedSumAhead());
+        var two = _world.CreateEntity(new ListedSecondSum());
         _world.AddSystem<PassesOverListed>();
         _world.AddSystem<PassesOverListedToo>();
         Assert.That(_world.DescribeSchedule().Groups[0].Stages, Has.Length.EqualTo(1), "one stage");
@@ -416,8 +416,8 @@ public class EntityListPassTests(bool native, long cache)
             }
 
             _world.Update();
-            if (one.ListedSum.Value != expected || two.ListedSumAhead.Value != expected)
-                Assert.Fail($"round {round}: {one.ListedSum.Value} and {two.ListedSumAhead.Value}, not {expected}");
+            if (one.ListedSum.Value != expected || two.ListedSecondSum.Value != expected)
+                Assert.Fail($"round {round}: {one.ListedSum.Value} and {two.ListedSecondSum.Value}, not {expected}");
             list.Add(entities[0]); // the stage's passes are over
             list.RemoveAtSwapBack(list.Count - 1);
         }

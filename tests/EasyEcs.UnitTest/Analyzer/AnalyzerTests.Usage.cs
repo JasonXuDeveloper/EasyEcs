@@ -461,13 +461,11 @@ public partial class AnalyzerTests
     // EECS139: Prefetch as a statement, which prefetches nothing for the loop after it.
     [TestCase("public static class U { public static void F(World w, Entity[] all) { w.Prefetch<P>(all); foreach (var e in all) e.Get<P>().V++; } }")]
     [TestCase("public static class U { public static void F(World w, Entity[] all) => w.Prefetch<P, Q>(all); }")]
-    [TestCase("public static class U { public static void F(EntityList all) { all.Prefetch<P>(); foreach (var e in all) e.P.V++; } }")]
     public async Task APrefetchNoLoopWalksIsReported(string source) => await AssertReports("EECS139", Components, source);
 
     [TestCase("public static class U { public static void F(World w, Entity[] all) { foreach (var e in w.Prefetch<P>(all)) e.Get<P>().V++; } }")]
     [TestCase("public static class U { public static void F(World w, Entity[] all) { var ahead = w.Prefetch<P>(all); foreach (var e in ahead) e.Get<P>().V++; } }")]
     [TestCase("public static class U { public static void F(World w, Entity[] all) { var e = w.Prefetch<P>(all); while (e.MoveNext()) e.Current.Get<P>().V++; } }")]
-    [TestCase("public static class U { public static void F(EntityList all) { foreach (var e in all.Prefetch<P>()) e.P.V++; } }")]
     [TestCase("public class World2 { public void Prefetch<T>(int[] ids) { } } public static class U { public static void F(World2 w) => w.Prefetch<P>([1]); }")] // another type's
     public async Task APrefetchALoopWalksIsNotReported(string source) =>
         Assert.That(await Count("EECS139", Components, source), Is.Zero);
