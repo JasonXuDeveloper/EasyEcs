@@ -48,37 +48,8 @@ public ref struct PassesOverListedToo
 /// components would, whatever happened to the world since the list kept its rows, or happens in the body.
 /// </summary>
 [TestFixture(true, 0), TestFixture(true, 1), TestFixture(false, 0), TestFixture(false, 1)]
-public class EntityListPassTests(bool native, long cache)
+public class EntityListPassTests(bool native, long cache) : ListedWorld(native, cache)
 {
-    private bool _was;
-    private long _lastLevel, _l2;
-    private World _world;
-
-    [SetUp]
-    public void SetUp()
-    {
-        (_was, _lastLevel, _l2) = (NativeBlocks.Enabled, CacheSizes.LastLevel, CacheSizes.L2);
-        if (native && !NativeBlocks.Loaded) Assert.Ignore("mimalloc is not loaded here (tools/native/mimalloc.sh)");
-        NativeBlocks.Enabled = native;
-        CacheSizes.LastLevel = CacheSizes.L2 = cache;
-        _world = new World();
-    }
-
-    [TearDown]
-    public void TearDown()
-    {
-        _world?.Dispose();
-        (NativeBlocks.Enabled, CacheSizes.LastLevel, CacheSizes.L2) = (_was, _lastLevel, _l2);
-    }
-
-    private Entity[] Wounded(int count, int seed = 1)
-    {
-        var entities = new Entity[count];
-        for (int i = 0; i < count; i++) entities[i] = _world.CreateEntity(new ListedWound(i));
-        new Random(seed).Shuffle(entities);
-        return entities;
-    }
-
     private EntityList Listed(params Entity[] entities)
     {
         var list = new EntityList(_world);
