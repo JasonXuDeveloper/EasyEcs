@@ -312,7 +312,7 @@ static helpers: a ref struct has no base class.
 The generator merges consecutive `[ForEach]` methods that visit the same rows into one walk, with the results of
 separate passes: each row is read from memory once. Two systems that run one after the other can share a walk too.
 
-- **Use it for:** nothing to do: it is automatic. `FusionMode.Require` turns a lost walk into a build error,
+- **Use it for:** every system; it is automatic. `FusionMode.Require` turns a lost walk into a build error,
   `FusionMode.Off` keeps a pass apart.
 - **Cost:** none. It pays once the rows no longer fit in the cache; vector loops and span methods share the walk only
   from 131,072 matching rows unless two of them write the same component.
@@ -340,7 +340,7 @@ job: `if` and `?:` become masks, singletons and constants are copied to every la
 one vector each, and the results are those of the per-row method bit for bit.
 
 - **Use it for:** arithmetic over many rows: decay, integration, clamps, counters.
-- **Skip it for:** nothing: it is automatic. A method that does not qualify (a `byte` beside a `float`, a `Mut<T>`, a
+- **Skip it for:** nothing; it is automatic. A method that does not qualify (a `byte` beside a `float`, a `Mut<T>`, a
   `World`, a call on every path) runs row by row as before, and [EECS055](/en/docs/guide/help/analyzer#eecs055) names
   why; `SimdMode = SimdMode.Require` makes that a build error ([EECS056](/en/docs/guide/help/analyzer#eecs056)),
   `SimdMode.Off` silences it. Parallel methods, `Maybe<T>` parameters, `byte` and `short` lanes, `Vector2` / `Vector3`
@@ -723,14 +723,15 @@ time. The access is generated from the `ref` and `in` parameters, and the result
 order.
 
 - **Use it for:** several heavy, independent systems and spare cores.
-- **Skip it for:** light systems over a few thousand entities: a stage costs a thread-pool hand-off.
+- **Skip it for:** light systems over a few thousand entities: each stage costs a hand-off to other threads.
 - **Cost:** allocation-free; `MaxDegreeOfParallelism` bounds the threads.
 - **Guide:** [Threading](/en/docs/guide/performance/threading)
 
 ### Parallel [ForEach] [#parallel-foreach]
 
-`[ForEach(Parallel = true)]` cuts one method's rows into chunks that the calling thread and thread-pool threads run
-at once. The analyzer rejects methods that could race ([EECS010](/en/docs/guide/help/analyzer#eecs010)): structural
+`[ForEach(Parallel = true)]` cuts one method's rows into chunks that the calling thread and the library's helper
+threads run at once. The analyzer rejects methods that could race
+([EECS010](/en/docs/guide/help/analyzer#eecs010)): structural
 changes, batch methods, singletons taken by `ref`. `world.ForEachParallel` and `ForEachEntityParallel` do the same
 for struct jobs.
 
@@ -845,8 +846,9 @@ the flat field under them, and quiet tiles sleep and wake when an edge beside th
   cells around it.
 - **Skip it for:** entities that react to those near them ([neighbor pairs](#pair-methods)), sparse objects on a map (an
   [index](#value-indexes) of cells) and grids small enough for one buffer.
-- **Cost:** one copy of the tile and its halo into a texture of the thread per tile; the rows a stencil cannot change
-  are skipped. [EECS059](/en/docs/guide/help/analyzer#eecs059), [EECS072](/en/docs/guide/help/analyzer#eecs072) and
+- **Cost:** per tile, one copy of its cells and its neighbors' edges into memory the thread reuses; rows that
+  cannot change are skipped. [EECS059](/en/docs/guide/help/analyzer#eecs059),
+  [EECS072](/en/docs/guide/help/analyzer#eecs072) and
   [EECS073](/en/docs/guide/help/analyzer#eecs073) report the misuses.
 - **Guide:** [Grid tiles](/en/docs/guide/performance/grids)
 

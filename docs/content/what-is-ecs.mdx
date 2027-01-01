@@ -8,7 +8,7 @@ faq: true
 
 An **Entity Component System (ECS)** is a way to structure a program around its data. An **entity** is an id, a
 **component** is a piece of plain data attached to an entity, and a **system** is logic that runs over every entity
-that has a given set of components. Behaviour comes from which components an entity has, not from which class it is
+that has a given set of components. Behavior comes from which components an entity has, not from which class it is
 an instance of.
 
 The pattern comes from game development, where a world holds thousands of things that share some traits and differ
@@ -63,7 +63,7 @@ Entity unit = world.CreateEntity(new Position(0, 0), new Health(100));
 </Tab>
 <Tab value="Component">
 
-A **component** is plain data: a struct with fields and no behaviour. An empty struct is a **tag**, a yes-or-no
+A **component** is plain data: a struct with fields and no behavior. An empty struct is a **tag**, a yes-or-no
 state such as `Dead` or `Stunned`. Data that exists once per world (the clock, the map) is a **singleton**.
 
 ```csharp
@@ -96,7 +96,7 @@ public ref struct MovementSystem
 </Tabs>
 
 A **query** is the question a system asks: "every entity with `Position` and `Velocity` but without `Dead`". The
-answer changes as entities gain and lose components, which is how an entity changes behaviour: add `Velocity` and it
+answer changes as entities gain and lose components, which is how an entity changes behavior: add `Velocity` and it
 starts moving, add `Dead` and every system that excludes `Dead` stops seeing it.
 
 The code on this page is EasyEcs. To try it, follow [Getting started](/en/docs/getting-started); each idea has a guide page
@@ -107,14 +107,14 @@ of its own: [entities and components](/en/docs/guide/basics/entities-and-compone
 ## When should you use an ECS? [#when-to-use]
 
 <Callout type="idea" title="An ECS fits when">
-  - Many entities (thousands to millions) share behaviour in different combinations.
+  - Many entities (thousands to millions) share behavior in different combinations.
   - The world is updated in ticks, and most of the time goes into loops over those entities.
   - Things change what they are at run time: a unit is stunned, burning, dead, then respawned.
   - You want each piece of logic isolated, so it can be tested, reordered or run in parallel on its own.
 </Callout>
 
 <Callout type="warn" title="It is the wrong tool when">
-  - There are a few dozen objects with very different behaviour.
+  - There are a few dozen objects with very different behavior.
   - The work is request and response over a database, with no per-tick simulation.
   - The data is deeply nested documents rather than flat, uniform records.
 </Callout>
@@ -131,8 +131,8 @@ epidemic simulation, a market simulation or a fleet of IoT devices, has the same
 ## Isn't this just composition over inheritance? [#composition]
 
 It starts there. "Composition over inheritance" builds an object from parts instead of a class hierarchy, and an ECS
-does the same with components. The difference is where the behaviour lives: composed objects still carry their
-methods and call each other, while an ECS moves all behaviour into systems that run over every entity with the right
+does the same with components. The difference is where the behavior lives: composed objects still carry their
+methods and call each other, while an ECS moves all behavior into systems that run over every entity with the right
 parts. That is what makes the data contiguous and each system independent.
 
 ## How an ECS stores components [#storage]
@@ -216,7 +216,7 @@ which entities change and changes them together at the end of the pass, with the
 For the work an ECS is built for, usually yes, for two reasons: memory layout and the absence of virtual dispatch.
 
 In typical object-oriented code, each game object is a class instance on the heap with its fields together, and its
-behaviour is a virtual `Update()` method. Updating 100,000 of them means following 100,000 references to scattered
+behavior is a virtual `Update()` method. Updating 100,000 of them means following 100,000 references to scattered
 objects and making 100,000 virtual calls, each of which drags the whole object through the cache to read two fields.
 In an ECS, the movement system reads exactly two arrays, `Position` and `Velocity`, in order, with no call per entity.
 
@@ -233,13 +233,13 @@ The difference in how you design is just as large:
 | | Object-oriented | ECS |
 | --- | --- | --- |
 | A kind of thing | A class, often in an inheritance hierarchy | A combination of components |
-| Behaviour | Methods on the object | Systems over every matching entity |
+| Behavior | Methods on the object | Systems over every matching entity |
 | Changing what something does | Change its class, or add flags and branches | Add or remove a component |
 | Shared state | Objects reference each other | Systems read and write components; singletons hold world state |
 | Memory | An object per thing, wherever the heap put it | A column per component, contiguous |
 
 Neither is better everywhere. Object-oriented code is a fine fit for a few long-lived objects with rich, distinct
-behaviour, such as services, UI and business workflows, and an ECS gains little there.
+behavior, such as services, UI and business workflows, and an ECS gains little there.
 
 ## Can an ECS run systems in parallel? [#parallel]
 

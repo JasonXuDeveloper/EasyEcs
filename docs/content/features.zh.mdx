@@ -19,7 +19,7 @@ EasyEcs 的全部功能都在这一页，按它在服务器上承担的工作分
 
 | 用途 | 功能 |
 | --- | --- |
-| [模拟](#simulate) | [World 与实体](#worlds-and-entities)、[组件与标签](#components-and-tags)、[生成成员](#generated-members)、系统与 [`[ForEach]`](#systems-and-foreach)、[过滤条件](#filters)、[单例](#singletons)、[可选组件](#optional-components)、[排序、分组与间隔](#system-groups-and-intervals)、[立即生效的结构变更](#immediate-structural-changes)、[临时查询](#ad-hoc-queries)、[句柄列表](#lists-of-handles)、[遍历后销毁的事件](#consume)、[每次运行的行数预算](#max-rows)、[分帧](#slices)、[lambda 遍历](#lambda-passes)、[视图](#views)、[生成的部分](#generated-parts)、[泛型系统](#generic-systems)、[遍历融合](#pass-fusion)、[批量方法](#batch-methods)、[向量循环](#vector-loops) |
+| [模拟](#simulate) | [World 与实体](#worlds-and-entities)、[组件与标签](#components-and-tags)、[生成成员](#generated-members)、系统与 [`[ForEach]`](#systems-and-foreach)、[过滤条件](#filters)、[单例](#singletons)、[可选组件](#optional-components)、[排序、分组与间隔](#system-groups-and-intervals)、[立即生效的结构变更](#immediate-structural-changes)、[临时查询](#ad-hoc-queries)、[句柄列表](#lists-of-handles)、[遍历后销毁的事件](#consume)、[每次运行的行数预算](#max-rows)、[分帧](#slices)、[lambda 遍历](#lambda-passes)、[视图](#views)、[生成的 partial 部分](#generated-parts)、[泛型系统](#generic-systems)、[遍历融合](#pass-fusion)、[批量方法](#batch-methods)、[向量循环](#vector-loops) |
 | [响应变化](#react) | [变更追踪](#change-tracking)、[值变了才算写入](#write-only-when-changed)、[移除检测](#removal-detection)、[销毁日志](#destroy-log)、[清理组件](#cleanup-components)、[禁用与启用](#disable-and-enable) |
 | [查找](#find) | [值索引](#value-indexes)、[唯一键](#unique-keys)、[有序区间](#ordered-ranges)、[按值分表](#table-groups)、[有序表](#ordered-tables) |
 | [组织](#structure) | [预制体与克隆](#prefabs-and-cloning)、[动态缓冲](#dynamic-buffers)、[层级](#hierarchy)、[关系](#relations) |
@@ -66,7 +66,7 @@ public ref struct MovementSystem
 组件是结构体（`IComponent`），存放在原型（archetype）表里：每种组件组合一张表，每种组件一列，每个实体一行。非托管列固定在内存里，
 并从 64 字节边界开始。空结构体就是标签。移除组件只清一个存在位、保留这一行，再加回来同样便宜。
 
-- **适合：** 每个实体的数据，按系统会一起读的内容拆分；来来去去的状态用标签。
+- **适合：** 每个实体的数据，按系统会一起读的内容拆分；反复出现又消失的状态用标签。
 - **别用于：** 大多数实体每个 tick 都在变的值，不要做成标签，用字段。
 - **开销：** 一次遍历只加载它读的列。获得一个表里没有对应列的组件，这一行拷贝一次；之后再开关只是翻一个位。
 - **指南：** [实体与组件](/zh/docs/guide/basics/entities-and-components)
@@ -147,7 +147,8 @@ public ref struct MovementSystem
 ### 临时查询 [#ad-hoc-queries]
 
 在任何代码里遍历：`foreach (var item in world.Query<T…>(filter))`、结构体 job（`world.ForEach`、`ForEachEntity`）、
-`world.Count` 和 `world.Any`。系统之外的静态 `[ForEach]` 方法会生成一个入口（`Reports.CountAlive(world, ref alive)`），
+`world.Count`、`world.Any`，以及取一批有上限的匹配 id 的 `world.CollectIds`。
+系统之外的静态 `[ForEach]` 方法会生成一个入口（`Reports.CountAlive(world, ref alive)`），
 带着调用方传入的值，当作结构体 job 执行。静态 `[EntityMethod]` 方法在单个实体上运行，
 拿到的 `ref` 和遍历时一样：它的入口（`Requests.TakeHit(unit, damage)`）在实体已销毁、缺组件或不满足过滤条件时返回 `false`；
 `entity.Run<Health, TJob>(ref job, filter)` 用同样的方式运行手写的 job。job 的 `static int WriteMask` 指明哪些组件算作写入（默认全部）；
@@ -175,12 +176,12 @@ public ref struct MovementSystem
 
 ### 遍历后销毁的事件 [#consume]
 
-`[ForEach, Consume]` 在遍历结束时正好销毁这一遍访问过的行：处理事件或命令实体的方法每个只处理一次，方法体里不用写 `entity.Destroy()`。
+`[ForEach, Consume]` 在遍历结束时正好销毁这一遍访问过的行：处理事件或命令实体的方法，对每个实体只处理一次，方法体里不用写 `entity.Destroy()`。
 
-- **适合：** 伤害事件、客户端命令、请求：只活一遍的实体。
+- **适合：** 伤害事件、客户端命令、请求：只存在一次遍历的实体。
 - **别用于：** 比读它的系统活得更久的实体；分帧的方法（[EECS085](/zh/docs/guide/help/analyzer#eecs085)）。
-- **开销：** 没有结构变更的遍历之后，每张表一次 `DestroyAll`，而不是每行一次销毁（这时遍历抛异常就什么都不销毁）；所在的系统独自运行。
-  手写的销毁由 [EECS084](/zh/docs/guide/help/analyzer#eecs084) 报告。
+- **开销：** 没有结构变更的遍历之后，每张表一次 `DestroyAll`，而不是每行一次销毁（这时遍历抛异常就什么都不销毁）；所在的系统独占运行。
+  手写销毁会报 [EECS084](/zh/docs/guide/help/analyzer#eecs084)。
 - **指南：** [系统](/zh/docs/guide/basics/systems#consume)
 
 ### 每次运行的行数预算 [#max-rows]
@@ -192,8 +193,7 @@ public ref struct MovementSystem
 - **别用于：** 晚一点也无妨、但必须轮流覆盖每一行的工作（用[分帧](#slices)）。处理过的行必须不再匹配（`[Consume]`，或移除请求组件），
   否则下一次还是这些行。
 - **开销：** 先收集 id，之后每行一次实体查找和一次组件拷贝；单线程执行，没有向量循环。
-  不能和什么组合见 [EECS118](/zh/docs/guide/help/analyzer#eecs118)，手写的同样循环由
-  [EECS119](/zh/docs/guide/help/analyzer#eecs119) 报告。
+  不能和什么组合见 [EECS118](/zh/docs/guide/help/analyzer#eecs118)，手写同样的循环会报 [EECS119](/zh/docs/guide/help/analyzer#eecs119)。
 - **指南：** [`MaxRows`](/zh/docs/guide/basics/systems#max-rows)、[每个 tick 的预算](/zh/docs/guide/changes/structural-changes#budget)
 
 ### 分帧 [#slices]
@@ -216,8 +216,7 @@ public ref struct MovementSystem
 
 - **适合：** 只属于某个请求处理方法或初始化方法的简短遍历。
 - **别用于：** 会变长、或需要单独测试的遍历（写成 `[ForEach]` 方法）；`Maybe<T>`、span 和网格瓦片。
-- **开销：** 和 `[ForEach]` 方法相同，没有闭包，也没有委托。捕获变量的 lambda 由
-  [EECS095](/zh/docs/guide/help/analyzer#eecs095) 拒绝。
+- **开销：** 和 `[ForEach]` 方法相同，没有闭包，也没有委托。捕获变量的 lambda 会报 [EECS095](/zh/docs/guide/help/analyzer#eecs095)。
 - **指南：** [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)
 
 ### 视图 [#views]
@@ -227,11 +226,10 @@ public ref struct MovementSystem
 
 - **适合：** 几个方法共用、作用于同一组组件的规则（护甲减免一次受击）。
 - **别用于：** 只有一个方法时，直接把组件写成参数。
-- **开销：** 没有：生成代码在行上直接构造它。误用由
-  [EECS098-101](/zh/docs/guide/help/analyzer#eecs098) 报告。
+- **开销：** 没有：生成代码直接在这一行上构造它。误用会报 [EECS098-101](/zh/docs/guide/help/analyzer#eecs098)。
 - **指南：** [`[View]`](/zh/docs/guide/basics/systems#views)
 
-### 生成的部分 [#generated-parts]
+### 生成的 partial 部分 [#generated-parts]
 
 组件或单例原本要手写实现的东西，用特性声明，生成器把它写进 `partial` 类型：成员（或结构体本身）上的 `[LookupKey]` / `[UniqueKey]`
 写出 `IIndexed<TKey>` / `IUniqueIndexed<TKey>` 和它们的 `Key`，`[Group]` 写出 `IGroup`，单例字段上的 `[Sum]`、`[Product]`、`[Min]`、
@@ -246,7 +244,7 @@ public partial struct Census : ISingletonComponent { [Sum] public int Alive; [Ma
 - **适合：** 所有的键、分组和逐字段的总数：一个特性代替一个接口及其成员。
 - **别用于：** 由多个成员算出的键、不是逐字段的归约：手写接口。
 - **开销：** 运行时没有；生成的成员就是你本来要写的那些。设置类特性从 World 第一张包含该类型的表起生效。
-- **指南：** [生成的部分](/zh/docs/guide/basics/entities-and-components#declared-parts)、
+- **指南：** [生成的 partial 部分](/zh/docs/guide/basics/entities-and-components#declared-parts)、
   [EECS062-069](/zh/docs/guide/help/analyzer#eecs062)
 
 ### 泛型系统 [#generic-systems]
@@ -256,14 +254,14 @@ public partial struct Census : ISingletonComponent { [Sum] public int Alive; [Ma
 
 - **适合：** 同一条规则作用于几种组件类型（计数、衰减、按资源种类清理）。
 - **别用于：** 泛型的 `[ForEach]` 方法：没人能给它提供类型实参（[EECS004](/zh/docs/guide/help/analyzer#eecs004)）；把系统做成泛型。
-- **开销：** 除了封闭出来的系统本身没有额外开销。它们的代码写进点名它们的程序集，Native AOT 和 WebAssembly 也能跑；只有靠反射构造的封闭类型没有代码（`AddSystem` 抛异常）。
+- **开销：** 除了封闭出来的系统本身没有额外开销。它们的代码生成在用到它们的程序集里，Native AOT 和 WebAssembly 也能跑；只有靠反射构造的封闭类型没有代码（`AddSystem` 抛异常）。
 - **指南：** [系统](/zh/docs/guide/basics/systems#generic-systems)
 
 ### 遍历融合 [#pass-fusion]
 
 生成器把相邻、访问同一批行的 `[ForEach]` 方法合并成一次遍历，结果和分开遍历一样：每行只从内存读一次。先后执行的两个系统也能共用一次遍历。
 
-- **适合：** 什么都不用做：它是自动的。`FusionMode.Require` 让没能合并成为构建错误，`FusionMode.Off` 让一次遍历单独执行。
+- **适合：** 所有系统，它是自动的。`FusionMode.Require` 在没能合并时报构建错误，`FusionMode.Off` 让某次遍历单独执行。
 - **开销：** 没有。行数超出缓存后才见效；向量循环和接收 span 的方法要到 131,072 个匹配行才在运行时共用遍历，除非其中两个写同一个组件。
   两个相近的方法为什么没合并，看 [EECS093](/zh/docs/guide/help/analyzer#eecs093)。
 - **指南：** [遍历融合](/zh/docs/guide/basics/systems#fusion)
@@ -286,8 +284,9 @@ public partial struct Census : ISingletonComponent { [Sum] public int Alive; [Ma
 结果和逐行方法逐位相同。
 
 - **适合：** 对大量行做算术：衰减、积分、截断、计数。
-- **别用于：** 不用管：它是自动的。不符合条件的方法（`byte` 和 `float` 混用、`Mut<T>`、`World`、每条路径上都有函数调用）照旧逐行运行，
-  [EECS055](/zh/docs/guide/help/analyzer#eecs055) 会说明原因；`SimdMode = SimdMode.Require` 让它成为构建错误（[EECS056](/zh/docs/guide/help/analyzer#eecs056)），
+- **别用于：** 没有不适合的，它是自动的。不符合条件的方法（`byte` 和 `float` 混用、`Mut<T>`、`World`、每条路径上都有函数调用）照旧逐行运行，
+  [EECS055](/zh/docs/guide/help/analyzer#eecs055) 会说明原因；
+  `SimdMode = SimdMode.Require` 把它变成构建错误（[EECS056](/zh/docs/guide/help/analyzer#eecs056)），
   `SimdMode.Off` 不再提示。并行方法、`Maybe<T>` 参数、`byte` 和 `short` 通道、`Vector2` / `Vector3` 字段、整体赋值（`new T(...)`、`with`）、
   条件分支里的调用、同一条件下的多个结构变更、`Emit<T>` 记录，以及方法里对缓冲 span 的循环也能得到向量循环；
   `FloatMode.Fast` 让 `Sin`、`Exp`、`Log` 等改用向量近似。`SystemInfo.Loops` 列出每个方法得到的循环。
@@ -474,7 +473,7 @@ var guard = world.Instantiate(goblin, new ChildOf(archer));          // 自带�
 
 `Prefab` 是一份不属于任何 World 的组件值配方，所以没有查询能看到它，也没有系统需要过滤它。实体种类可以声明为 `[Prefab]` partial struct
 （每个组件一个字段，生成器写出 `Goblin.Prefab`），也可以在代码里搭配方。`world.Instantiate(prefab)` 创建一个实体，
-`Instantiate(prefab, span)` 创建一整波；`new Prefab(base)` 生成变体，`AddMember()` 组成一组（首领带着小怪和坐骑）。
+`Instantiate(prefab, span)` 创建一整波；`new Prefab(base)` 生成变体，`AddMember()` 组成一组（首领带着小怪）。
 `Instantiate(prefab, new ChildOf(boss), new Position(x, y))` 在同一次调用里给实例最多九个自己的组件：覆盖预制体里的值，或者新加上去。
 `entity.Clone()` 复制一个活着的实体。`SetAbsent<T>()` 给配方留一列 `T` 但不带这个组件，实例之后进入的状态（`SetEnraged()`）只翻一个存在位，
 不用搬行。
@@ -565,7 +564,7 @@ restarted.Load(bytes.WrittenSpan);
 （场景边界外的幽灵行）。记录只保存需要持久化的部分：`SaveEntitiesWith(writer, ids, set)`
 配一个 `ComponentSet`，只写出集合里的组件；`LoadEntitiesInto(bytes, entities)` 把它们放到已经存在的实体上。
 加上 `markWritten: false`，恢复的值不算变更，按变更存盘的系统就不会立刻把它写回去。`SaveEntitiesWithout(writer, ids, set)` 反过来：
-除了集合都写，留给加载后会重新算的数据。
+写出集合之外的所有组件，适合那些加载后会重新计算的数据。
 
 - **适合：** 玩家换场景或换服，对局结束把幸存者交给大厅（用 `Descendants` 收集整组）；实体先于存储数据出现的 actor 用记录。
 - **开销：** O(给出的实体数 × 组件数)；`MoveEntities` 直接拷贝行。
@@ -610,13 +609,13 @@ restarted.Load(bytes.WrittenSpan);
 结果始终和顺序执行一致。
 
 - **适合：** 几个互相独立的重系统，加上空闲的核。
-- **别用于：** 只处理几千个实体的轻系统：每个阶段都有一次线程池交接的开销。
+- **别用于：** 只处理几千个实体的轻系统：每个阶段都要把工作交给其他线程，有一次交接的开销。
 - **开销：** 零分配；`MaxDegreeOfParallelism` 限制线程数。
 - **指南：** [多线程与并行](/zh/docs/guide/performance/threading)
 
 ### 并行 [ForEach] [#parallel-foreach]
 
-`[ForEach(Parallel = true)]` 把一个方法要处理的行切成块，由调用线程和线程池线程同时执行。分析器拒绝可能竞争的方法
+`[ForEach(Parallel = true)]` 把一个方法要处理的行切成块，由调用线程和库自己的辅助线程同时执行。分析器拒绝可能竞争的方法
 （[EECS010](/zh/docs/guide/help/analyzer#eecs010)）：结构变更、批量方法、以 `ref` 接收单例。`world.ForEachParallel` 和
 `ForEachEntityParallel` 对结构体 job 做同样的事。
 
@@ -646,8 +645,8 @@ restarted.Load(bytes.WrittenSpan);
 
 - **适合：** 并行遍历给其他实体或网络产出的东西：要结算的伤害、要发送的事件。
 - **别用于：** 每行一个的结果（行自己的组件）或一个总数（[归约](#reductions)）。
-- **开销：** 每条记录追加一次到块的池化列表，遍历结束时每个列表直接交接，不拷贝；稳定运行时零分配。手工填充的列表由
-  [EECS089](/zh/docs/guide/help/analyzer#eecs089) 报告，读自己记录的遍历由 [EECS070](/zh/docs/guide/help/analyzer#eecs070) 报告。
+- **开销：** 每条记录追加一次到块的池化列表，遍历结束时每个列表直接交接，不拷贝；稳定运行时零分配。手工填充列表会报 [EECS089](/zh/docs/guide/help/analyzer#eecs089)，
+  遍历读自己发出的记录会报 [EECS070](/zh/docs/guide/help/analyzer#eecs070)。
 - **指南：** [`Emit<T>` 和 `[Drain]`](/zh/docs/guide/basics/singletons#records)、[多线程与并行](/zh/docs/guide/performance/threading#emit)
 
 ### 并行方法里的临时空间和查找 [#scratch-and-lookups]
@@ -670,8 +669,9 @@ restarted.Load(bytes.WrittenSpan);
 
 - **适合：** 游荡、刷怪判定、掉落、暴击、AI 选择：回放或测试必须重现的随机性。
 - **别用于：** 机密（`RandomNumberGenerator`），以及遍历之外没人需要重现的随机性（`Random.Shared`）。
-- **开销：** 每个数四轮整数混合，不写任何状态，所以方法仍是只读的，可以并行。`[ForEach]` 方法里的 `System.Random` 由
-  [EECS071](/zh/docs/guide/help/analyzer#eecs071) 报告，同一个流抽两次由 [EECS088](/zh/docs/guide/help/analyzer#eecs088) 报告。
+- **开销：** 每个数四轮整数混合，不写任何状态，所以方法仍是只读的，可以并行。
+  `[ForEach]` 方法里用 `System.Random` 会报 [EECS071](/zh/docs/guide/help/analyzer#eecs071)，
+  同一个流抽两次会报 [EECS088](/zh/docs/guide/help/analyzer#eecs088)。
 - **指南：** [多线程与并行](/zh/docs/guide/performance/threading#entity-random)
 
 ### 其他数据上的并行循环 [#parallel-for]
@@ -682,7 +682,7 @@ restarted.Load(bytes.WrittenSpan);
 - **适合：** 列表或数组上的重活：处理遍历产出的记录、填充网格。
 - **别用于：** 实体的行（用并行 `[ForEach]`），以及几千个元素的轻活。
 - **开销：** 和并行 `[ForEach]` 一样的分块和辅助线程，每种 job 第一次调用之后零分配；每块一份 job 拷贝
-  （调用之后读 job 字段由 [EECS061](/zh/docs/guide/help/analyzer#eecs061) 报告）。
+  （调用之后再读 job 字段会报 [EECS061](/zh/docs/guide/help/analyzer#eecs061)）。
 - **指南：** [多线程与并行](/zh/docs/guide/performance/threading#parallel-for)
 
 ### 邻居对 [#pair-methods]
@@ -690,39 +690,38 @@ restarted.Load(bytes.WrittenSpan);
 带 `[Neighbor]` 参数的 `[ForEach]` 方法，对每一对“本行实体和它附近的实体”执行一次：你只写距离判断和这一对要做什么。
 生成器让表按位置保持有序，按行簇搜索而不是两两比较，并写出向量循环。方法可以同时写两边（`[Neighbor] ref`），也可以并行。
 
-- **适合：** 分离与拥挤、碰撞、视野和兴趣列表、最近目标、光环、拾取：每次更新都要对大量实体执行的距离内规则。
+- **适合：** 分离与拥挤、碰撞、视野和兴趣列表、最近目标、光环技能、拾取：每次更新都要对大量实体执行、只在一定距离内生效的规则。
 - **别用于：** 偶尔问一次的问题（用[值索引](#value-indexes)）；存在于空间而不是实体上的值（用[网格瓦片](#grid-tiles)）。
 - **开销：** O(行数 × 行附近行簇里的邻居数)，预热后零分配；World 保存行簇包围盒和邻居列表。
-  不能按对执行的方法、生成器读不出的截断判断、手写的邻居搜索由
-  [EECS105-107](/zh/docs/guide/help/analyzer#eecs105) 报告。
+  方法不能按对执行、生成器读不出截断半径、手写了邻居搜索，会报 [EECS105-107](/zh/docs/guide/help/analyzer#eecs105)。
 - **指南：** [邻居对](/zh/docs/guide/performance/pairs)
 
 ### 网格瓦片 [#grid-tiles]
 
 把网格切成瓦片，每个瓦片一个实体，格子存在 `DynamicBuffer<TCell>` 里；瓦片键上的 `[Tile]` 声明网格。带 `Cell<TCell, TTile>`
 参数的方法从邻居算出一个格子，循环由生成器写；`Tile<TCell, TTile>` 参数把整个瓦片连同邻居的边（模板计算的光环，MPI 的 ghost 格子）
-交给你自己遍历：先 `ExchangeHalo`，再按行走，行内用 `Columns` 按列走。高瓦片分层（`ITileLayers` 把遍历限定在其中几层），`Ground<TTile>` 是它下面的平面场，安静的瓦片会休眠，旁边的边变了再醒来。
+交给你自己遍历：先 `ExchangeHalo`，再按行走，行内用 `Columns` 按列走。高瓦片分层（`ITileLayers` 把遍历限定在其中几层），`Ground<TTile>` 是它下面的平面场。没有变化的瓦片会休眠，
+相邻的边变了再醒来。
 
 - **适合：** 热量、流体、元胞自动机、影响力场、体素光照：格子的下一个值由周围的格子算出。
-- **别用于：** 对附近实体做反应的实体（用[邻居对](#pair-methods)）、地图上稀疏的物体（用格子的[索引](#value-indexes)），以及一个缓冲就装得下的小网格。
-- **开销：** 每个瓦片把自己和光环拷贝一次到线程的纹理里；模板计算改变不了的行直接跳过。误用由
-  [EECS059](/zh/docs/guide/help/analyzer#eecs059)、[EECS072](/zh/docs/guide/help/analyzer#eecs072) 和 [EECS073](/zh/docs/guide/help/analyzer#eecs073) 报告。
+- **别用于：** 要对附近实体做出反应的实体（用[邻居对](#pair-methods)）、地图上稀疏的物体（用格子的[索引](#value-indexes)），以及一个缓冲就装得下的小网格。
+- **开销：** 每个瓦片把自己的格子和邻居的边拷贝一次，放进线程复用的内存里；不可能变化的行直接跳过。误用会报
+  [EECS059](/zh/docs/guide/help/analyzer#eecs059)、[EECS072](/zh/docs/guide/help/analyzer#eecs072) 和 [EECS073](/zh/docs/guide/help/analyzer#eecs073)。
 - **指南：** [网格瓦片](/zh/docs/guide/performance/grids)
 
 ### 推进网格 [#stepping-grids]
 
-网格方法可以写它读的那份网格：`out` 就是自身格子类型的 cell 方法（热量、水、生命游戏）是一次推进，从旧值算出新值；
+网格方法可以写它读的那份网格：`out` 就是自身格子类型的 格子方法（热量、水、生命游戏）是一次推进，从旧值算出新值；
 `ref Tile` 方法上的 `[GaussSeidel]` 原地写格子，每个瓦片反复扫描直到不再变化（距离场、气味），瓦片按颜色分组，相邻的瓦片不会同时执行。扫描中 `tile.Sweep` 是当前是第几遍，`tile.ColdStart` 让瓦片从给定的初值重新收敛。
 
 - **适合：** 随时间变化的场（推进），或只关心收敛结果的场（`[GaussSeidel]`：信息一次更新就能传遍网格，而不是每次一格）。
-- **别用于：** 从另一个缓冲算出的值（用 [cell 方法](#grid-tiles)）。
-- **开销：** 安静的瓦片休眠；任意线程数结果相同。生成器写不了的推进和手写的推进由
-  [EECS115-117](/zh/docs/guide/help/analyzer#eecs115) 报告。
-- **指南：** [收敛的推进](/zh/docs/guide/performance/settling-steps)
+- **别用于：** 从另一个缓冲算出的值（用 [格子方法](#grid-tiles)）。
+- **开销：** 没有变化的瓦片会休眠；用多少线程结果都一样。生成器写不了的推进和手写的推进会报 [EECS115-117](/zh/docs/guide/help/analyzer#eecs115)。
+- **指南：** [收敛的步骤](/zh/docs/guide/performance/settling-steps)
 
 ## 构建与运维 [#operate]
 
-让代码库在增长中保持正确、让运行中的服务器可观测的那部分功能。
+代码越写越多时，帮你守住正确性；服务器上线后，让你看得见它在做什么。
 
 ### 分析器与代码修复 [#analyzer]
 
@@ -813,7 +812,7 @@ World 跑在 ASP.NET Core 应用或 Worker Service 里，由一个托管服务�
 - **适合：** 用另一种语言的宿主来驱动模拟，组件和高性能系统仍然用 C# 写。
 - **别用于：** C# 程序（直接引用库）；带字符串、数组或对象的数据（只有 `unmanaged` 值能过界）。
 - **开销：** 按句柄找到 World 是 O(1)；大量实体用数组和 run 批量传递，不要一个实体调一次。
-  导出无法承载的写法由 [EECS134-138](/zh/docs/guide/help/analyzer#eecs134) 报告。
+  导出不了的写法会报 [EECS134-138](/zh/docs/guide/help/analyzer#eecs134)。
 - **指南：** [原生互操作](/zh/docs/guide/production/interop)、[示例](/zh/docs/samples/interop)
 
 ## 和其他库的对比 [#compared]

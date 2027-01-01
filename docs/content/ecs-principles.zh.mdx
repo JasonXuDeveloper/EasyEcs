@@ -41,7 +41,7 @@ flowchart LR
 | --- | --- | --- |
 | **实体** | 一个身份（下标加版本号）：代码里持有 `Entity` 句柄，数据里存 `EntityId` | 逻辑的容器、基类、放字段的地方 |
 | **组件** | 描述某个实体某一方面的字段结构体（`Health`、`Velocity`）；计算属性没问题 | 类、带行为的对象、引用系统或服务的地方 |
-| **标签** | 用作过滤的空组件（`Dead`、`Frozen`） | 每个 tick 翻来翻去的布尔值（那该用字段） |
+| **标签** | 用作过滤的空组件（`Dead`、`Frozen`） | 每个 tick 都在翻转的布尔值（那该用字段） |
 | **单例** | 每个 World 一份的结构体：时钟、配置、计数器、空间网格 | 静态字段（会被所有 World 共享） |
 | **系统** | 只负责一件事的行为，读写组件和单例：一个只有静态方法的 `[EcsSystem] ref struct`，从来不是对象 | 存状态的地方，或者供其他系统调用的服务 |
 
@@ -100,7 +100,7 @@ public ref struct DeathSystem
 ```
 
 拆分在运行时几乎没有代价。每个方法只写一个实体的逻辑，循环由生成器来写，方法体允许时就是
-[向量循环](/zh/docs/guide/performance/vector-loops)，而只做一件事的方法更容易得到它。前后相邻、遍历同样行的几次遍历还可以合成一次
+[向量循环](/zh/docs/guide/performance/vector-loops)，而只做一件事的方法更容易得到它。紧挨着执行、访问同一批行的几次遍历还可以合成一次
 （[融合](/zh/docs/guide/basics/systems#fusion)，[D121](/zh/docs/decisions#d121-pass-fusion)）。每个系统每次更新的开销是对生成代码的一次直接调用
 （所在程序集系统集合里的一个 `switch` 分支，没有虚调用），有 `OnUpdate` 方法时再加一次调用，以及每个单例参数一次查找；每次遍历直接读按 job
 类型保存的查询。拿不准就拆。
@@ -158,7 +158,7 @@ public ref struct DeathSystem
 系统只声明静态成员（[EECS075](/zh/docs/guide/help/analyzer#eecs075)）。常量和 `static readonly` 字段（查找表）可以有；
 可变的静态字段报 [EECS007](/zh/docs/guide/help/analyzer#eecs007)：它是所有 World 共享的状态，系统移除后还留着。
 
-### 3. 系统从不引用系统 [#3-systems-never-reference-systems]
+### 3. 系统之间不互相引用 [#3-systems-never-reference-systems]
 
 调用另一个系统的成员（[EECS008](/zh/docs/guide/help/analyzer#eecs008)），或者通过 `world.System<T>()`、`TryGetSystem<T>(out …)` 拿到它的系统，再也没法单独移除、
 调整顺序或单独测试。改为通过数据协作：
@@ -208,7 +208,7 @@ flowchart LR
 ### 5. 频繁的变化选最便宜的表示 [#5-choose-the-cheapest-representation-for-frequent-changes]
 
 移除组件，或者加回实体以前有过的组件，只是翻一个存在位，实体的行不动。获得一个它所在的表没有对应列的组件，会把这一行拷到另一张表，
-只拷一次。所以给来来去去的状态（`Stunned`、`Burning`、`Dead`）用标签很便宜。但对每个 tick 都变的值，字段仍然比结构变更便宜：
+只拷一次。所以 `Stunned`、`Burning`、`Dead` 这类反复出现又消失的状态，用标签很便宜。但对每个 tick 都变的值，字段仍然比结构变更便宜：
 
 - 实体每个 tick 本来就要写时（着火的单位在掉血），用倒计时字段（`Burning.Ticks`），不要每个 tick 重新添加组件；
 - 实体只是在等时，记下到期的 tick（`Cooldown.Until`），不要倒计时：`clock.Tick < Until` 只读这个数，到期之前什么都不写
@@ -348,7 +348,7 @@ public static class PlayerRules
 | 组件是数据 | 一个实现了 `IComponent` 的类 | [EECS006](/zh/docs/guide/help/analyzer#eecs006) |
 | 系统不是对象 | `[EcsSystem]` 标在 class 或普通 struct 上；系统里有实例成员 | [EECS074](/zh/docs/guide/help/analyzer#eecs074)、[EECS075](/zh/docs/guide/help/analyzer#eecs075) |
 | [2. 系统不保存状态](#2-systems-are-stateless) | 系统上的可变静态字段 | [EECS007](/zh/docs/guide/help/analyzer#eecs007) |
-| [3. 系统从不引用系统](#3-systems-never-reference-systems) | 调用另一个系统的成员，系统内调用 `System<T>()` / `TryGetSystem<T>(out …)` | [EECS008](/zh/docs/guide/help/analyzer#eecs008) |
+| [3. 系统之间不互相引用](#3-systems-never-reference-systems) | 调用另一个系统的成员，系统内调用 `System<T>()` / `TryGetSystem<T>(out …)` | [EECS008](/zh/docs/guide/help/analyzer#eecs008) |
 | [5. 频繁的变化选最便宜的表示](#5-choose-the-cheapest-representation-for-frequent-changes) | 只读追踪组件的 `Query` 循环（每一行都被打 tick） | [EECS046](/zh/docs/guide/help/analyzer#eecs046)（警告） |
 | [6. 让调度决定效果的先后](#6-let-the-schedule-order-effects) | `[UpdateBefore<T>]` / `[UpdateAfter<T>]` 成环 | [EECS019](/zh/docs/guide/help/analyzer#eecs019) |
 | [7. 保存句柄，不要保存 ref](#7-keep-entity-handles-never-refs-across-boundaries) | 组件里的 `Entity` 字段；结构变更之后还用旧的 `ref` | [EECS017](/zh/docs/guide/help/analyzer#eecs017)、[EECS047](/zh/docs/guide/help/analyzer#eecs047)（警告） |
@@ -376,7 +376,7 @@ public static class PlayerRules
     每种任务的首选写法，以及什么时候该换别的。
   </Card>
   <Card title="示例：战斗服" href="/zh/docs/example">
-    在更大的程序里应用这些规则：十四个系统，互相从不提到对方。
+    在更大的程序里应用这些规则：十四个系统，从不互相调用。
   </Card>
   <Card title="系统" href="/zh/docs/guide/basics/systems">
     `[ForEach]` 方法的参数、过滤条件、排序和分组。

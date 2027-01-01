@@ -71,7 +71,7 @@ using EasyEcs;
 public record struct Position(float X, float Y) : IComponent;
 public record struct Velocity(float X, float Y) : IComponent;
 public record struct Health(int Value) : IComponent;
-public record struct Burning(int Ticks) : IComponent;   // 一个会来也会走的状态
+public record struct Burning(int Ticks) : IComponent;   // 会出现也会消失的状态
 public struct Dead : IComponent;                        // 标签：没有字段
 ```
 
@@ -140,8 +140,8 @@ foreach (var item in world.Read<Position>(alive))
 ```
 
 `Read` 用于只看不写的循环；要写就用 `world.Query<Position>(alive)`，它的元素给出 `ref`。查询不分配内存，适合偶尔跑一次的代码；
-每个 tick 都要跑的逻辑写进系统，也就是下一步。详见[查询与过滤](/zh/docs/guide/basics/queries)，里面还有就地写循环又很快的
-[lambda pass](/zh/docs/guide/basics/queries#lambda-passes)。
+每个 tick 都要跑的逻辑写进系统，也就是下一步。详见[查询与过滤](/zh/docs/guide/basics/queries)，
+里面还讲了 [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes)。
 
 </Step>
 <Step>
@@ -302,7 +302,7 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
 </Step>
 <Step>
 
-### 用系统分组加一个节奏 [#system-groups]
+### 用系统分组加第二种更新节奏 [#system-groups]
 
 不是所有逻辑都要每个 tick 跑。**系统分组**是一个实现 `ISystemGroup` 的结构体；标了 `[UpdateInGroup<G>]` 的系统只在调用
 `world.Update<G>()` 时执行。加一个每秒打印一次的战报：
@@ -375,7 +375,7 @@ using EasyEcs;
 public record struct Position(float X, float Y) : IComponent;
 public record struct Velocity(float X, float Y) : IComponent;
 public record struct Health(int Value) : IComponent;
-public record struct Burning(int Ticks) : IComponent;   // 一个会来也会走的状态
+public record struct Burning(int Ticks) : IComponent;   // 会出现也会消失的状态
 public struct Dead : IComponent;                        // 标签：没有字段
 public record struct Arena(long Tick, int Deaths) : ISingletonComponent;
 public struct Report : ISystemGroup;
@@ -490,7 +490,7 @@ Console.WriteLine($"the scout is at {scout.Position.X}, the others at {units[2].
 | --- | --- | --- | --- |
 | 组件 | 每个实体各有一份的数据 | 整个 World 只有一个值：单例 | [实体与组件](/zh/docs/guide/basics/entities-and-components#what-it-costs) |
 | 标签 | 供系统过滤的“是或否”状态 | 每个 tick 都变：字段 | [标签](/zh/docs/guide/basics/entities-and-components#tags) |
-| `Count`、`Read`、`Query` | 系统之外的提问或循环 | 每个 tick 都要跑：`[ForEach]` 方法 | [查询](/zh/docs/guide/basics/queries#what-it-costs) |
+| `Count`、`Read`、`Query` | 系统之外的查询或循环 | 每个 tick 都要跑：`[ForEach]` 方法 | [查询](/zh/docs/guide/basics/queries#what-it-costs) |
 | `[ForEach]` 方法 | 每个 tick 对所有匹配的实体执行的逻辑 | 只针对一个实体：[`[EntityMethod]`](/zh/docs/guide/basics/systems#entity-method) | [系统](/zh/docs/guide/basics/systems#what-it-costs) |
 | 单例 | 每个 World 一份的值 | 好几个东西各有一份：组件 | [单例](/zh/docs/guide/basics/singletons#what-it-costs) |
 | `SetX`、`RemoveX`、`Destroy` | 实体的状态或身份变了 | 所有匹配的实体一起变：批量操作 | [结构变更](/zh/docs/guide/changes/structural-changes#what-it-costs) |

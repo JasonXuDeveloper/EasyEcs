@@ -24,7 +24,7 @@ EasyEcs 文档里的术语，每个用几句话讲清，并链接到详细讲解
 实现 `IComponent` 的结构体：描述实体某一方面的纯数据，比如 `Position`、`Health`。组件不带行为，也不引用系统或服务。
 见 [ECS 设计原则](/zh/docs/ecs-principles)。
 
-## 生成的部分（Generated part） [#generated-part]
+## 生成的 partial 部分（Generated part） [#generated-part]
 
 生成器根据声明上的特性往 `partial` 结构体里加的成员：`[LookupKey]` 或 `[UniqueKey]` 写出 `IIndexed<TKey>` 的显式 `Key`，`[Group]`
 写出 `IGroup` 的 `Group`，`[Sum]`、`[Min]`、`[Max]` 等写出归约的 `Identity` 和 `Combine`。类型上的初始化特性（`[GroupBy]`、
@@ -109,7 +109,7 @@ actor 类型各配一个分组）。见[系统](/zh/docs/guide/basics/systems#sy
 一串相邻、彼此没有顺序约束、[读写](#access-set)也不冲突的系统。打开 `WorldOptions.ParallelSystems` 后，同一阶段的系统同时执行；
 不打开时，每个系统各自是一个阶段。Bevy 把阶段之间的点叫 sync point。见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)。
 
-## 访问集（Access set） [#access-set]
+## 读写集合（Access set） [#access-set]
 
 一个系统读什么、写什么，由生成器根据 `[ForEach]` 参数得出：`ref` 的组件或单例算写，`in` 的算读，`Mut<T>` 参数算写 `T`，
 `[Changed<T>]`、`[Removed<T>]` 算读 `T`。一个写了另一个读或写的东西，两个系统就冲突。能碰到整个 World 的系统（带 `Entity` 或 `World` 参数、
@@ -118,26 +118,26 @@ actor 类型各配一个分组）。见[系统](/zh/docs/guide/basics/systems#sy
 ## 执行器（Runner） [#runner]
 
 World 用来跑并行工作的部件：一个阶段里的系统，或者一个并行方法的各个块。调用线程和最多 `WorldOptions.MaxDegreeOfParallelism - 1`
-个复用的线程池工作项一起领取任务，所以并行执行零分配。只有实测表明帮手线程确实让工作变快时，它才去唤醒它们；执行器正忙时，
+个辅助线程（库自己的线程，不是线程池线程）一起领取任务，工作项会复用，所以并行执行零分配。只有实测表明辅助线程确实让工作变快时，才会唤醒它们；执行器正忙时，
 任务留给调用线程自己跑。见[多线程与并行](/zh/docs/guide/performance/threading#parallel-systems)。
 
 ## 块（Chunk） [#chunk]
 
-并行方法（`[ForEach(Parallel = true)]`、`ForEachParallel`）把匹配的行切成的一段：行数是 64 的倍数，默认每个线程大约四块，
-在 1,024 到 16,384 行之间（方法写被追踪组件时是 4,096 的倍数），或者是 `ChunkSize` 向上取整到 64。[执行器](#runner)的线程做完一块
+并行方法（`[ForEach(Parallel = true)]`、`ForEachParallel`）把匹配的行切成的一段：行数是 64 的倍数，默认按总行数和之前测得的每行开销决定，
+最多 16,384 行（方法写被追踪组件时是 4,096 的倍数），设了 `ChunkSize` 就用它向上取整到 64。[执行器](#runner)的线程做完一块
 就领下一块（OpenMP 的 `schedule(dynamic, n)`）；不足两块时只在调用线程上跑。见[块大小](/zh/docs/guide/performance/threading#chunk-rows)。
 
 ## 归约（Reduction） [#reduction]
 
 对一遍里所有行求的总数，分段计算再合并：`[ForEach]` 方法的 `Reduce<T>` 参数给每个[块](#chunk)（单线程时是整遍）一个从 `T.Identity`
 开始的部分结果，这一遍结束时用 `T.Combine` 按行的顺序把部分结果合并进单例 `T`。字段上标 `[Sum]`、`[Min]`、`[Max]` 等特性，生成器就会写出这两个成员。
-就是 OpenMP 的 `reduction`、MPI 的 `Allreduce`。
+相当于 OpenMP 的 `reduction`、MPI 的 `Allreduce`。
 见[归约](/zh/docs/guide/performance/threading#reductions)。
 
 ## 保留的行（`[MinBy]`、`[MaxBy]`） [#kept-row]
 
 保留键最小或最大那一行的整个值（而不只是键）的归约：在归约结构体的键字段上标 `[MinBy]` 或 `[MaxBy]`。键相同时保留靠前的行，
-所以线程数不影响结果。就是 MPI 的 `MINLOC` 和 `MAXLOC`。见[保留的行](/zh/docs/guide/basics/singletons#kept-row)。
+所以线程数不影响结果。相当于 MPI 的 `MINLOC` 和 `MAXLOC`。见[保留的行](/zh/docs/guide/basics/singletons#kept-row)。
 
 ## 累计值（`[Accumulate]`） [#accumulate]
 
@@ -146,17 +146,18 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 ## 临时空间（Scratch） [#scratch]
 
 `[ForEach]` 方法在运行它的线程上的工作内存：`Scratch<T>` 参数每个方法、每个线程持有一个 `T`，在行、遍历和 World 之间保留，从不重置，
-所以列表每个线程只分配一次。就是 OpenMP 的 `threadprivate`。见[临时空间](/zh/docs/guide/performance/threading#scratch)。
+所以列表每个线程只分配一次。相当于 OpenMP 的 `threadprivate`。见[临时空间](/zh/docs/guide/performance/threading#scratch)。
 
 ## 查找（Lookup） [#lookup]
 
 在 `[ForEach]` 方法里读另一个实体的组件：`Lookup<T>` 参数读取任意实体在这一遍之前的 `T`（按 id，带索引的 `T` 还能按键），系统按 `T` 的读者调度，
-所以方法可以并行。就是 MPI 的单边 `Get`、Unity 的 `ComponentLookup`。见[查找](/zh/docs/guide/basics/queries#lookups)。
+所以方法可以并行。相当于 MPI 的单边 `Get`、Unity 的 `ComponentLookup`。见[查找](/zh/docs/guide/basics/queries#lookups)。
 
 ## 发出的记录（Emit） [#emit]
 
 一遍产生、留给后面系统处理的记录（命中、数据包）：`Emit<T>` 参数追加到所在[块](#chunk)自己的列表，遍历结束时这些列表按行的顺序追加到单例
-`Emitted<T>`。`[Drain]` 方法再按这个顺序把每条记录处理一次，然后清空（排空列表）。就是 Unity 的 `NativeStream`。见[发出记录](/zh/docs/guide/performance/threading#emit)。
+`Emitted<T>`。`[Drain]` 方法再按这个顺序把每条记录处理一次，然后清空（排空列表）。相当于 Unity 的 `NativeStream`。
+见[发出记录](/zh/docs/guide/performance/threading#emit)。
 
 ## 流（`EntityRandom` 的 stream） [#stream]
 
@@ -165,7 +166,7 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 瓦片和光环（Tile、Halo） [#tile]
 
-瓦片是把网格切成一箱箱格子后的一个实体：一个用 `[Tile]` 声明（或实现 `ITile<TKey>`：形状和键）的组件，加上格子的 `DynamicBuffer<TCell>`。光环是围着它、
+把网格切成一块块格子，每一块是一个实体，就是瓦片：一个用 `[Tile]` 声明（或实现 `ITile<TKey>`：形状和键）的组件，加上格子的 `DynamicBuffer<TCell>`。光环是围着它、
 宽 `Halo` 个格子的一圈，`Tile<TCell, TTile>.ExchangeHalo()` 从邻居朝向它的边拷进来（MPI 的幽灵格子、CUDA 瓦片的 apron）。见[网格瓦片](/zh/docs/guide/performance/grids)。
 
 ## 格子方法（Cell method） [#cell-method]
@@ -184,13 +185,13 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 层和瓦片的层范围（Layer） [#layer]
 
-`Height` 大于 1 的瓦片有多层（y）。实现 `ITileLayers`（`From`、`To`）的组件把遍历限定在有活要干的层。
+`Height` 大于 1 的瓦片有多层（y）。实现 `ITileLayers`（`From`、`To`）的组件把遍历限定在需要计算的层。
 `Layer<TCell, TTile, TLayer>` 从扁平的 `Ground<TTile>` 格子下面读其中一层。见[高瓦片](/zh/docs/guide/performance/grids#layers)。
 
 ## 推进（雅可比） [#step]
 
 网格的一个时间步：每个格子读上一步的值，新值写进第二个缓冲，然后两个缓冲交换位置（乒乓缓冲）。用 `out` 写格子自己的类型，
-或者取 `ref Tile`。见[收敛与推进](/zh/docs/guide/performance/settling-steps)。
+或者取 `ref Tile`。见[收敛的步骤](/zh/docs/guide/performance/settling-steps)。
 
 ## 扫描与收敛（高斯-赛德尔） [#sweep]
 
@@ -234,7 +235,7 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 直接映射窗口（Direct-mapped window） [#direct-mapped]
 
-唯一键映射上去的有界槽数组，比如网格位置标 `[UniqueKey(SlotsPerAxis = 64)]`：这个大小的窗口里的键落在不同的槽上，
+大小固定的槽数组，每个唯一键直接对应一个槽，比如网格位置标 `[UniqueKey(SlotsPerAxis = 64)]`：这个大小的窗口里的键落在不同的槽上，
 查找只读一个元素。CPU 缓存的术语。见[直接映射的键](/zh/docs/guide/data/indexes-and-relations#direct-index)。
 
 ## 邻居对方法（Pair method） [#pair-method]
@@ -264,7 +265,8 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 向量循环（Vector loop） [#vector-loop]
 
-生成器为组件有 1 到 4 个同样大小数值的逐行 `[ForEach]` 方法写出的 SIMD 循环（CPU 支持 AVX-512 时用 `Vector512`，之后用 `Vector<T>`）：一条指令按向量能装下的行数计算方法体，分支变成掩码，
+生成器为组件有 1 到 4 个同样大小数值的逐行 `[ForEach]` 方法写出的 SIMD 循环（CPU 支持 AVX-512 时用 `Vector512`，否则用 `Vector<T>`）：
+一条指令同时计算向量装得下的那么多行，分支变成掩码，
 剩下的行调用方法本身。方法没有得到向量循环时，EECS055 说明原因。Unity 的 Burst 和 ISPC 同样从标量代码生成向量代码。见[向量循环](/zh/docs/guide/performance/vector-loops)。
 
 ## 通道和掩码（Lane、Mask） [#lane]
@@ -275,7 +277,7 @@ World 用来跑并行工作的部件：一个阶段里的系统，或者一个�
 
 ## 聚集（Gather） [#gather]
 
-从不相邻的地址各读一个值装进各个通道，向量循环经 `Lookup<T>` 读其他实体时就这么做。它比从一列里连续读取贵。
+从不相邻的地址各读一个值装进各个通道，向量循环经 `Lookup<T>` 读其他实体时就这么做。它的开销比从一列里连续读取大。
 见[向量循环](/zh/docs/guide/performance/vector-loops)。
 
 ## 流压缩（Stream compaction） [#stream-compaction]
@@ -321,7 +323,7 @@ World 执行系统的顺序：每个[分组](#system-group)的[阶段](#stage)�
 实现 `IForEach<T…>`、`IForEachEntity<T…>` 或 `IForEachBatch<T…>` 的结构体，行循环调用它的 `Execute` 方法。JIT 会把它内联，
 所以每个实体既没有委托调用，也没有虚调用。生成器为每个 `[ForEach]` 方法写一个。`entity.Run<T…, TJob>(ref job)` 在单个实体上跑一个
 `IForEachEntity` job。job 的 `static int WriteMask` 指明它写哪些组件；实现 `INoStructuralChanges` 表示保证不做结构变更。
-近似于 Unity 的 `IJobEntity` 和 `IJobChunk`。
+类似 Unity 的 `IJobEntity` 和 `IJobChunk`。
 见[查询与过滤](/zh/docs/guide/basics/queries#foreach-a-struct-job)。
 
 ## 入口方法（Entry point） [#entry-point]
@@ -388,7 +390,7 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 
 ## 遍历（Pass） [#pass]
 
-对匹配行的一次完整走查：一次 `[ForEach]` 方法的执行、一个 `ForEach` job 或一个 `Query` 循环。一次遍历里每个实体最多访问一次；
+把匹配的行从头到尾走一次：一次 `[ForEach]` 方法的执行、一个 `ForEach` job 或一个 `Query` 循环。一次遍历里每个实体最多访问一次；
 轮到之前就不再匹配的实体会跳过；遍历途中才进入匹配表的实体，这次遍历不会访问。
 见[结构变更](/zh/docs/guide/changes/structural-changes#during-a-pass)。
 
@@ -488,7 +490,7 @@ World 上的一个计数器（`world.ChangeTick`），每个阶段加一，每�
 
 ## 快照（Snapshot） [#snapshot]
 
-World 在内存里的一份拷贝：`world.Capture()` 拍下，`world.Restore(snapshot)` 回滚。用于撤销、回滚预测，以及测试之间重置 World。
+World 在内存里的一份拷贝：`world.Capture()` 拍下，`world.Restore(snapshot)` 回滚。用于撤销、预测回滚，以及测试之间重置 World。
 见[快照](/zh/docs/guide/saves/snapshots)。
 
 ## 存档（Save） [#save]

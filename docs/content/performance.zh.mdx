@@ -6,7 +6,7 @@ icon: Gauge
 ---
 
 EasyEcs 是为每隔几毫秒跑一次、一跑就是几个月的服务器 tick 设计的：系统按常规写法写出来，就已经是生成、内联的 struct
-job；繁忙的 World 每个 tick 都不分配。本页给出一个真实 tick 的开销、每种循环该用哪个 API、当某个系统在计时里冒头时值得
+job；繁忙的 World 每个 tick 都不分配。本页给出一个真实 tick 的开销、每种循环该用哪个 API、当某个系统在耗时统计里排到前面时值得
 做的改写，以及这些数字背后的全部跑分。库本身是怎么做到的，见 [EasyEcs 为什么快](/zh/docs/why-fast)。
 页面上的数字是 .NET 10 的。这个包也能在 .NET 11 上运行，实测与 .NET 10 持平（[D15](/zh/docs/decisions#d15-net-10-only)）。
 
@@ -72,7 +72,8 @@ World。分三种写法：
 - **`PerEntity`**：每个实体调一次 `CreateEntity`，不预留。
 - **`PerEntity_Reserved`**：先给全部实体留好空间，再跑同样的循环。EasyEcs 用 `world.Reserve<T1, …, Tn>(n)`，Friflo
   在 store 和 archetype 上各调一次 `EnsureCapacity`，Arch 用带签名的 `EnsureCapacity`。DefaultEcs 没有按组件组合预留的接口。
-- **`Bulk`**：一次 `world.CreateEntities(span, values)` 调用。只有 EasyEcs 跑这一项；逐项对比里，拿其他库各自最快的写法和它比。
+- **`Bulk`**：一次调用全部创建：EasyEcs 是 `world.CreateEntities(span, values)`，Arch 是 `Create(count, values)`。
+  Friflo 和 DefaultEcs 没有这样的调用，逐项对比里取它们其他写法中最快的。
 
 <Tabs items={['1 个组件', '2 个组件', '3 个组件']}>
 <Tab value="1 个组件">
@@ -135,18 +136,18 @@ for (int i = 0; i < 100_000; i++)
 world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health(100));
 ```
 
-在 Linux 5.14 及以上，预留时还会立即让这些内存缺页，所以填充世界的那一帧不再付缺页的代价
+在 Linux 5.14 及以上，预留时还会立即把这些内存页调入，所以填充 World 的那个 tick 不再有缺页的开销
 （[D163](/zh/docs/decisions#d163-populate-reservations)）。开启了透明大页时，预留出的大表还会放在 2 MiB 页上；一行行长大的表则不会
 （[FAQ](/zh/docs/faq#huge-pages)）。
 
-只有 World 第一次装满时才要付扩容的钱。空间已经够的 World，创建和销毁都是全速：见[单项操作](/zh/docs/comparison#operations)里的
+只有 World 第一次装满时才有扩容的开销。空间已经够的 World，创建和销毁都是全速：见[单项操作](/zh/docs/comparison#operations)里的
 `CreateDestroy`。
 
 <BenchSource />
 
 ## 选择遍历 API [#choosing-an-iteration-api]
 
-每个 API 都是从头到尾走同样的表。区别在每一行周围的簿记：一次委托调用、一个枚举器、一次结构变更检查。取第一个合适的：
+每个 API 都是从头到尾走同样的表。区别在每一行周围的簿记：一次委托调用、一个枚举器、一次结构变更检查。从上往下选第一个合适的：
 
 | 需求 | 用 | 实测 |
 | --- | --- | --- |
@@ -168,7 +169,7 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 
 ## 常规写法与最快写法 [#regular-code-and-the-fastest-code]
 
-常规写法适合大多数系统：短，而且已经是生成的 struct job。当某个系统在 `WorldOptions.MeasureSystems` 的计时里冒头
+常规写法适合大多数系统：短，而且已经是生成的 struct job。当某个系统在 `WorldOptions.MeasureSystems` 的耗时统计里排到前面
 （[测量系统](/zh/docs/guide/basics/systems#measuring-systems)），跑分测的就是下面这些改写：
 
 | 常规 | 最快 | 实测 |
@@ -342,7 +343,7 @@ public ref struct StunnedTagSystem // 最快：让过滤来做判断
 
 ### 变了的少数行：`[Changed<T>]` [#the-few-rows-that-changed-changedt]
 
-同步或存盘系统如果扫描每一行，就要为没人写过的行买单。把组件标成 `ITracked`，再用 `[Changed<T>]` 过滤：没写过的表、
+同步或存盘系统如果扫描每一行，就要为没人写过的行付出开销。把组件标成 `ITracked`，再用 `[Changed<T>]` 过滤：没写过的表、
 4,096 行的区段和 64 行的字都会被跳过。用 `in` 接组件，访问才不会被算成写入。
 
 ```csharp title="ShieldReplicationSystem.cs"
@@ -369,7 +370,7 @@ public ref struct ShieldReplicationSystem
 如果写入落在大多数 64 行的字里，就没什么可跳过的，测变更 tick 的开销和读这一列差不多。对于一个大多数行每个 tick 都写的
 列做廉价检查（比如对 `Health` 做死亡检查），普通扫描一样快，也更简单。
 
-### 没了的东西：`[Removed<T>]` [#what-went-away-removedt]
+### 失去的组件：`[Removed<T>]` [#what-went-away-removedt]
 
 用标记标签同步一次移除（一团火灭了），每次移除要做一次结构变更，还要遍历一遍标签；拿每一行和客户端上次收到的比，要扫描
 一遍。被追踪的组件被移除时已经在它的行上记了 tick，所以 `[Removed<T>]` 只访问失去它的实体，跳过的方式和 `[Changed<T>]`
@@ -407,7 +408,7 @@ private static readonly Prefab Goblin = new Prefab().SetPosition(0, 0).SetHealth
 ```csharp
 world.CreateEntities(1_000, new Position(0, 0), new Velocity(1, 0));   // 只过一次结构闸门
 world.Instantiate(Goblin, 1_000);                                      // 一波预制体，同样如此
-int removed = world.DestroyAll<Dead>();                               // 所有死亡实体，一遍搞定
+int removed = world.DestroyAll<Dead>();                               // 所有死亡实体，一遍处理完
 int lifted = world.RemoveAll<Stunned>();                              // 解除所有眩晕，按整字处理行
 ```
 
@@ -466,7 +467,7 @@ int lifted = world.RemoveAll<Stunned>();                              // 解除�
 | 只读被追踪组件的 `ref` 参数 | 访问过的每一行都算变了 | [EECS025](/zh/docs/guide/help/analyzer#eecs025)（警告，代码修复：`in`） |
 | 每次更新都跑的代码里有闭包或 LINQ | 每个 tick 都产生垃圾 | [EECS028](/zh/docs/guide/help/analyzer#eecs028)（警告），再加上自己测试里 `AllocationTests` 式的检查 |
 | `[ForEach]` 方法里通过被访问的 `Entity` 查组件 | 每行查一次 | [EECS027](/zh/docs/guide/help/analyzer#eecs027)（警告） |
-| 遍历查询逐个实体做结构变化 | 每次调用搬一行 | [EECS030](/zh/docs/guide/help/analyzer#eecs030)（警告，代码修复：批量调用） |
+| 遍历查询逐个实体做结构变更 | 每次调用搬一行 | [EECS030](/zh/docs/guide/help/analyzer#eecs030)（警告，代码修复：批量调用） |
 | 新 World 不预留空间，逐个塞满实体 | 表和实体存储一步步翻倍，每步复制一遍（[见上](#cold-create)） | [EECS031](/zh/docs/guide/help/analyzer#eecs031)（警告，代码修复：`CreateEntities` 或 `Reserve<T1, …, Tn>(n)`） |
 
 ## 覆盖了什么 [#coverage]
@@ -502,7 +503,7 @@ int lifted = world.RemoveAll<Stunned>();                              // 解除�
 | 存档 | `SerializationTests` | `SnapshotBenchmark`（`Save`、`Load`、`SaveWithout`、`LoadKeeping`） | [`SaveComparison`](/zh/docs/comparison#saves) |
 | 在 World 之间搬实体 | `MoveTests` | `MigrationBenchmark` | — |
 | 卸载插件的类型 | `UnloadTests` | `UnloadBenchmark` | — |
-| 内省、系统统计和调度 | `IntrospectionTests`、`SystemTests` | `IntrospectionBenchmark`、`ParallelSystemsBenchmark`（`Measure`） | — |
+| 运行时自省、系统统计和调度 | `IntrospectionTests`、`SystemTests` | `IntrospectionBenchmark`、`ParallelSystemsBenchmark`（`Measure`） | — |
 | 还回内存（`TrimExcess`） | `IntrospectionTests`、`AllocationTests` | `TrimBenchmark` | — |
 | 泛型系统 | `GenericTests` | — | — |
 | 生成器、分析器、代码修复 | `GeneratorTests`、`CodeFixTests` | — | — |
@@ -574,7 +575,7 @@ tick 一次、用 `[Changed<T>]` 和 `[Removed<T>]` 做的同步。`BattleServer
 
 ### 变更追踪 [#change-tracking-benchmarks]
 
-`ChangeTrackingBenchmark` 同步血量：每个 tick 写 100,000 个实体里的 10 个（安静的 tick）或 1,000 个，然后一个系统用
+`ChangeTrackingBenchmark` 同步血量：每个 tick 写 100,000 个实体里的 10 个（写入很少的 tick）或 1,000 个，然后一个系统用
 `[Changed<Health>]`（`Changed=True`）或访问每一行，把血量复制到副本。`QueryTick` 用临时 `Query` 做同样的事。
 `DynamicBufferBenchmark` 同步 100,000 个背包里变了的 1,000 个，背包分别存为 `DynamicBuffer<int>` 和被追踪组件里的
 `List<int>`。`ChangeTrackingWriteBenchmark` 每个 tick 重算 100,000 个瞄准方向，其中十分之一会变：通过 `ref Aim` 写
@@ -649,7 +650,7 @@ tick 一次、用 `[Changed<T>]` 和 `[Removed<T>]` 做的同步。`BattleServer
 <BenchChart bench="MigrationBenchmark" />
 <BenchChart bench="UnloadBenchmark" />
 
-### 内省与修剪 [#introspection-benchmarks]
+### 运行时自省与释放内存 [#introspection-benchmarks]
 
 `IntrospectionBenchmark` 为仪表盘描述战斗服务器的 World（`world.DescribeTables()`：每张表及其列、行数和字节），为调试器描述
 一个实体（`entity.Describe()`，值会装箱），再描述它的系统调度（`world.DescribeSchedule()`）。每一项都会分配它返回的描述：

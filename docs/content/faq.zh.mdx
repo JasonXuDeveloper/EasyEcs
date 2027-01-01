@@ -13,7 +13,7 @@ import { Lightbulb, Scale, Shapes } from 'lucide-react';
 不是。EasyEcs 是面向 C# 和 .NET 10 及更新版本的 ECS 库，适合反复更新大量实体的任务：游戏服务端、用 Godot 4 .NET 做的游戏
 （[Unity 与 Godot](#unity-godot)）、仿真，以及其他实时后端。
 World 保存组件数据，系统按 tick 处理匹配的实体；库不要求实体一定是玩家，也不要求 tick 来自游戏。例如，服务可以把车辆、设备或
-工作单元建模为实体，让移动、状态变化和过期处理分别由系统执行。
+工人建模为实体，让移动、状态变化和过期处理分别由系统执行。
 
 是否适合，取决于工作负载。大量对象需要执行相同的更新、而且热路径成本需要稳定时，ECS 值得考虑；若只是普通的数据库增删改查，
 几乎没有针对大量对象的共同处理，就没必要引入 ECS。EasyEcs 负责 World、查询、系统和状态管理，网络传输与宿主由应用提供。
@@ -27,7 +27,7 @@ EasyEcs 以 MIT 协议发布在 [NuGet](https://www.nuget.org/packages/EasyEcs) 
   （[示例](/zh/docs/example)）。
 - 覆盖每个功能的 BenchmarkDotNet 基准，以及与 Friflo.Engine.ECS、Arch、DefaultEcs 的对比，每项结果都在 setup 里校验
   （[性能指南](/zh/docs/performance)）。
-- CI 会构建、测试、运行所有 sample 和 example，编译本文档里的 C# 代码片段，并检查自动生成的 API 参考是否最新。
+- CI 会构建、测试、运行所有示例项目和示例代码，编译本文档里的 C# 代码片段，并检查自动生成的 API 参考是否最新。
 - 分析器会拒绝 ECS 里常见的设计错误（EECS002 到 EECS140），并提供代码修复。
 
 需要权衡的地方：它只面向 `net10.0`（.NET 10 及更新版本）；在走向成熟的过程中，小版本之间 API 会有变化（4.0 到 4.1 改名、删除了几个成员，4.2 起读取没添加过的单例会抛异常，4.7 改了几个调用的名字，让名字说明调用做什么，
@@ -49,7 +49,7 @@ EasyEcs 以 MIT 协议发布在 [NuGet](https://www.nuget.org/packages/EasyEcs) 
 
 只在你要求时。表满了翻倍，实体走了行还留着，下一波实体来了直接复用、不用分配；所以一个装过一百万实体的 World 会一直留着这些行。
 `world.TrimExcess()` 丢掉空表，把其余的表缩到现在装着的大小（向上取整到 2 的幂），并释放存档、加载和迁移用的缓冲。句柄、查询、
-索引和快照照常可用。在所有者线程上、安静的时候调（一局比赛之后、维护任务里），不要每个 tick 都调：它丢掉的东西下次用时还要再分配
+索引和快照照常可用。在所有者线程上、空闲的时候调（一局比赛之后、维护任务里），不要每个 tick 都调：它丢掉的东西下次用时还要再分配
 （[还回内存](/zh/docs/guide/production/diagnostics#trim)）。
 
 ## 它是线程安全的吗？ [#is-it-thread-safe]
@@ -60,7 +60,7 @@ EasyEcs 以 MIT 协议发布在 [NuGet](https://www.nuget.org/packages/EasyEcs) 
   World 之间不共享任何东西，不加锁就能用满多核。
 - **结构变更属于所有者线程。** 增删组件、创建销毁实体都会检查一个普通的所有者标志：在并行阶段、并行 `[ForEach]` 或声称不做结构变更的遍历里
   做结构变更，会直接抛异常，而不会把表弄坏。分析器能看出的跨线程修改会直接报错（[EECS013、EECS014](/zh/docs/guide/help/analyzer)）。
-- **EasyEcs 自己加的并行是经过检查的。** `WorldOptions.ParallelSystems` 只让生成的访问集互不冲突的系统一起跑，结果与逐个运行相同；
+- **EasyEcs 自己加的并行是经过检查的。** `WorldOptions.ParallelSystems` 只让生成的读写集合互不冲突的系统一起跑，结果与逐个运行相同；
   `[ForEach(Parallel = true)]` 方法不能做结构变更，也不能写单例（EECS010）；它的线程做完一块就领下一块（OpenMP 的
   `schedule(dynamic, n)`），块大小按测得的每行开销决定，`ChunkSize = n` 可覆盖（[块大小](/zh/docs/guide/performance/threading#chunk-rows)）。对所有行求总数用 `Reduce<T>` 参数，
   每块一个部分结果（[归约](/zh/docs/guide/performance/threading#reductions)）；并行方法写静态字段或共享对象报 EECS060，遍历之后读并行 job 的字段报 EECS061。
@@ -174,7 +174,7 @@ world.Load(output.WrittenSpan);  // 组件里存的 EntityId 仍然指向同样�
 
 支持。`EasyEcs.Core` 标记了 `IsAotCompatible`，库的每次构建都会跑裁剪和 AOT 分析器；生成的代码直接调用你的方法，热路径上没有反射
 （[D16](/zh/docs/decisions#d16-no-partial-generated-code-lives-outside-the-users-type)）。基于它的程序可以用 `PublishAot` 无警告地发布并正常运行：CI 把战斗服务器示例（含被追踪组件、
-禁用组件、存档和在另一个程序集里闭合的泛型系统）以“警告即错误”发布成原生可执行文件并运行它。泛型系统由每个写出它某个封闭类型的程序集注册
+禁用组件、存档和封闭类型写在另一个程序集里的泛型系统）以“警告即错误”发布成原生可执行文件并运行它。泛型系统由每个写出它某个封闭类型的程序集注册
 （`AddSystem<Regen<Health>>()`、`[UpdateAfter<Regen<Health>>]`）；只有运行时用反射造出的封闭类型没有代码，`AddSystem` 会抛出写明该类型的异常
 （[D20](/zh/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names)）。
 
@@ -191,14 +191,14 @@ world.Load(output.WrittenSpan);  // 组件里存的 EntityId 仍然指向同样�
 ## EasyEcs 使用大页吗？ [#huge-pages]
 
 在 Linux 上是的，除非透明大页设成了 `never`；不需要任何配置。大小事先确定的大列或记录数组（预留、`InitialEntityCapacity`、
-快照副本）会放到 2 MiB 页上，在大型世界里随机查找可以少掉很多页表缺失。逐行长大的表仍用 4 KiB 页，所以知道峰值就先预留
-（[D123](/zh/docs/decisions#d123-huge-pages)）。在 Linux 5.14 及以上，预留还会立即把页缺页进来，填充它的那个 tick 不再付缺页代价
+快照副本）会放到 2 MiB 页上，在大的 World 里随机查找可以少掉很多页表缺失。逐行增长的表仍用 4 KiB 页，所以知道峰值就先预留
+（[D123](/zh/docs/decisions#d123-huge-pages)）。在 Linux 5.14 及以上，预留还会立即把这些页全部调入内存，填充它的那个 tick 不再有缺页的开销
 （[D163](/zh/docs/decisions#d163-populate-reservations)）。
 
-## 有大型世界的服务器该用什么 GC 设置？ [#gc-settings]
+## World 很大的服务器该用什么 GC 设置？ [#gc-settings]
 
 保持默认。World 的非托管列和实体记录是原生内存，GC 设置管不到（[D170](/zh/docs/decisions#d170-mimalloc)）；含引用类型的列仍在
-GC 堆上。想在需要它的那个 tick 之前就把大型世界的内存付掉，就用 `Reserve`
+GC 堆上。想在需要它的那个 tick 之前就把大 World 的内存分配好，就用 `Reserve`
 （[预留](/zh/docs/performance#cold-create)）。EasyEcs 自己不设置任何 GC 选项：它们由宿主决定。
 
 ## 为什么没有事件？ [#why-are-there-no-events]
@@ -305,7 +305,7 @@ foreach (var item in world.Query<Position, Velocity>())
 ## 为什么 IDE 说 `[ForEach]` 方法从没被使用？ [#never-used]
 
 你的代码里确实没人调用它：调用它的是生成的代码，经 `[UnsafeAccessor]` 按名字调用，IDE 的“未使用的私有成员”分析器不把这算作使用。
-EasyEcs 对两类 IDE 都有交代：分析器包里带一个诊断抑制器，在 `[ForEach]`、`[EntityMethod]`、`OnCreate`、`OnUpdate` 和 `OnDestroy`
+两类 IDE 都处理了：分析器包里带一个诊断抑制器，在 `[ForEach]`、`[EntityMethod]`、`OnCreate`、`OnUpdate` 和 `OnDestroy`
 方法上隐藏 IDE0051 和 IDE0052（Visual Studio、VS Code、`dotnet build`）；`[ForEach]`、`[EntityMethod]` 和 `[EcsSystem]` 还标了 JetBrains 的 `[MeansImplicitUse]`，
 Rider 和 ReSharper 会读它（[D107](/zh/docs/decisions#d107-never-used-warnings)）。如果提示还在，说明项目引用 EasyEcs 时没带上它的分析器
 （包上写了 `ExcludeAssets="analyzers"`，或者引用源码时没把生成器作为 `Analyzer` 引用），这时代码也根本没有生成。

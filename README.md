@@ -282,7 +282,7 @@ The documentation lives at **[ecs.xgamedev.net](https://ecs.xgamedev.net)**; its
 |---|---|
 | [Getting started](https://ecs.xgamedev.net/docs/getting-started) | Step-by-step tutorial: entities, components, tags, queries, systems, singletons, groups, the update loop. |
 | [Features](https://ecs.xgamedev.net/docs/features) | Every feature: what it does, when to use it, when not, what it costs. |
-| [What to use when](https://ecs.xgamedev.net/en/docs/choose) | The first choice for each task, and when to leave it. |
+| [What to use when](https://ecs.xgamedev.net/en/docs/choose) | The first choice for each task, and when to use something else. |
 | [Comparison](https://ecs.xgamedev.net/docs/comparison) | Features and benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs. |
 | [Guide](https://ecs.xgamedev.net/docs#guide) | One page per concept: entities and components, prefabs and cloning, queries, systems, singletons, structural changes, change tracking and removal detection, dynamic buffers, indexes and relations, hierarchy, groups, cleanup and disable, bulk changes, snapshots, saves, migration and unloading, `ref` and `await`, threading, high-performance code, vector loops, neighbor pairs, grids, hosting, testing, diagnostics, native interop, troubleshooting, analyzer rules. |
 | [ECS principles](https://ecs.xgamedev.net/docs/ecs-principles) | How to design features with entities, components, singletons and systems. |
@@ -313,7 +313,8 @@ Markdown copy of every page.
   ([vector loops](https://ecs.xgamedev.net/en/docs/guide/performance/vector-loops)).
 - **Parallel passes without locks**: `Reduce<T>`, `Emit<T>`, `Lookup<T>`, `Scratch<T>`, `EntityRandom`
   ([threading](https://ecs.xgamedev.net/en/docs/guide/performance/threading#reductions)).
-- **Grids** shaded one cell or tile at a time ([grids](https://ecs.xgamedev.net/en/docs/guide/performance/grids)) and **neighbor pairs** with
+- **Grids** computed one cell or tile at a time ([grids](https://ecs.xgamedev.net/en/docs/guide/performance/grids))
+  and **neighbor pairs** with
   `[Neighbor]` ([pairs](https://ecs.xgamedev.net/en/docs/guide/performance/pairs)).
 - **Lists of handles**: `world.Prefetch<T>(list)` for a loop in a large world, and `EntityList`, which keeps each entity's row,
   for a list walked several times, in a `foreach` or as `list.ForEach(static (ref Health h) => ...)`
