@@ -45,13 +45,18 @@ public sealed partial class EasyEcsCodeFixes
     /// OnUpdate and OnDestroy overrides become static hooks of the same name; the World property becomes a
     /// <c>World world</c> parameter and RunCount, LastRunTick, Enabled, Error and Stats are read through a
     /// <c>SystemHandle system</c> parameter, each added to the methods that use it (or call a method of the class that
-    /// does). Null (no fix) for a class with constructor arguments, an abstract base, or a [ForEach] method that reads
-    /// the handle.
+    /// does). Null (no fix) for a class with constructor arguments, an abstract base, a member that implements an interface, or
+    /// a [ForEach] method that reads the handle.
     /// </summary>
     private static TypeDeclarationSyntax? ToSystem(ClassDeclarationSyntax type, SimpleBaseTypeSyntax old)
     {
         if (type.ParameterList is { Parameters.Count: > 0 } || type.Modifiers.Any(SyntaxKind.AbstractKeyword)
             || type.BaseList!.Types.IndexOf(old) != 0) return null;
+        // An interface's members stay instance members, which a system has no instance to call on.
+        if (type.BaseList.Types.Count > 1 && type.Members.Any(static m => m is MethodDeclarationSyntax { ExplicitInterfaceSpecifier: not null }
+                or BasePropertyDeclarationSyntax { ExplicitInterfaceSpecifier: not null }
+            || m is MethodDeclarationSyntax or BasePropertyDeclarationSyntax or EventFieldDeclarationSyntax && m.Modifiers.Any(SyntaxKind.PublicKeyword)
+               && !m.Modifiers.Any(SyntaxKind.StaticKeyword) && !m.Modifiers.Any(SyntaxKind.OverrideKeyword))) return null;
         foreach (var constructor in type.Members.OfType<ConstructorDeclarationSyntax>())
             if (!constructor.Modifiers.Any(SyntaxKind.StaticKeyword)
                 && (constructor.ParameterList.Parameters.Count > 0 || constructor.Initializer != null
@@ -196,7 +201,7 @@ public sealed partial class EasyEcsCodeFixes
                 {
                     case MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } self:
                         return Rename(self.Name.Identifier.ValueText, self.Name).WithTriviaFrom(self);
-                    case IdentifierNameSyntax id when IsBaseMember((IdentifierNameSyntax)original):
+                    case IdentifierNameSyntax id when original.Parent is not MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } && IsBaseMember((IdentifierNameSyntax)original):
                         return Rename(id.Identifier.ValueText, id);
                     case InvocationExpressionSyntax call when original is InvocationExpressionSyntax { Expression: var callee } && CalleeName(callee) is { } calleeName:
                         var added = new List<ArgumentSyntax>();
