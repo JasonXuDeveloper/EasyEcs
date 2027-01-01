@@ -10,8 +10,8 @@ import { Boxes, Layers, Save, Workflow } from 'lucide-react';
 
 游戏逻辑放在插件里的服务器：宿主把插件加载进可回收的 `AssemblyLoadContext`，运行它，把它的类型移出 World，卸载，
 再重新加载；这期间宿主自己的实体和系统一直在跑，插件的组件值在重载后也还在。本页每段代码都直接引用自
-[`samples/HotReload`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/HotReload)，CI 会构建并运行它，建议先读 [SaveLoad](/zh/docs/samples/save-load)。
-并把输出和下面的结果比对。
+[`samples/HotReload`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/HotReload)，CI 会构建并运行它，
+并把输出和下面的结果比对。建议先读 [SaveLoad](/zh/docs/samples/save-load)。
 
 ## 运行 [#run-it]
 

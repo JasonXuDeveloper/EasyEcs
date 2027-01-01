@@ -33,7 +33,7 @@ dotnet run --project samples/HelloWorld
 
 <include lang="csharp" meta='title="Systems.cs"'>../../../samples/HelloWorld/Systems.cs</include>
 
-生成器把 `Move` 这样的 `[ForEach]` 方法变成一个一条指令处理多个实体的 job，即[向量循环](/zh/docs/guide/performance/vector-loops)，你不用多写任何东西：
+生成器把 `Move` 这样的 `[ForEach]` 方法变成一条指令处理多个实体的 job，也就是[向量循环](/zh/docs/guide/performance/vector-loops)，你不用多写任何东西：
 
 <Tabs items={['你写的', '生成器写的']}>
 <Tab value="你写的">
@@ -64,7 +64,7 @@ for (; i < end; i += Vector512<float>.Count)            // 16 个 float：8 个�
 </Tab>
 </Tabs>
 
-循环装不下的行（比如最后几行）直接运行 `Move` 本身，所以结果一样。
+循环处理不了的行（比如最后几行）直接运行 `Move` 本身，所以结果一样。
 
 ## 程序 [#program]
 
