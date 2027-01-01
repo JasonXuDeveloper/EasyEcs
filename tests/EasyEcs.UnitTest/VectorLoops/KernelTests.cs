@@ -1318,33 +1318,7 @@ public class KernelTests
     private static void Check<T1, T2>(int count, Func<Random, int, T1> make1, Func<Random, int, T2> make2,
         Action<World> generated, ScalarRow<T1, T2> scalar)
         where T1 : struct, IComponent where T2 : struct, IComponent
-    {
-        using var world = new World();
-        world.Reserve<T1, T2>(count);
-        var random = new Random(count);
-        var a = new T1[count];
-        var b = new T2[count];
-        var entities = new Entity[count];
-        for (int i = 0; i < count; i++)
-        {
-            a[i] = make1(random, i);
-            b[i] = make2(random, i);
-            entities[i] = world.CreateEntity(a[i], b[i]);
-            if (i % 3 == 0) entities[i].Set(new Frozen());
-        }
-
-        for (int round = 0; round < 3; round++)
-        {
-            generated(world);
-            for (int i = 0; i < count; i++) scalar(ref a[i], ref b[i]);
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            Assert.That(Same(entities[i].Get<T1>(), a[i]), $"{typeof(T1).Name} of row {i} of {count}: {Bits(entities[i].Get<T1>())} instead of {Bits(a[i])} ({b[i]})");
-            Assert.That(Same(entities[i].Get<T2>(), b[i]), $"{typeof(T2).Name} of row {i} of {count}: {entities[i].Get<T2>()} instead of {b[i]}");
-        }
-    }
+        => CheckHoles(count, _ => false, make1, make2, generated, scalar, twoTables: true);
 
     internal delegate void ScalarRow<T1, T2>(ref T1 a, ref T2 b);
 
@@ -2010,9 +1984,11 @@ public class KernelTests
     /// they were).
     /// </summary>
     [TestCaseSource(nameof(HoleCases))]
-    public void RowsWithoutAComponentAreLanesTheLoopLeavesOut(string pattern, int count)
+    public void RowsWithoutAComponentAreLanesTheLoopLeavesOut(string pattern, int count) =>
+        LeavesOutTheHoles(count, Holes.First(h => h.Name == pattern).Hole);
+
+    private static void LeavesOutTheHoles(int count, Func<int, bool> hole)
     {
-        var hole = Holes.First(h => h.Name == pattern).Hole;
         CheckHoles(count, hole, (r, i) => new Spot3 { X = NextFloat(r, i), Y = NextFloat(r, i + 1), Z = NextFloat(r, i + 2) },
             (r, i) => new Drift3 { X = NextFloat(r, i + 3), Y = NextFloat(r, i + 4), Z = NextFloat(r, i + 5) },
             w => FieldKernels.Seek(w, 4f), (ref Spot3 p, ref Drift3 v) => FieldKernels.Seek(ref p, ref v, 4f));
@@ -2033,9 +2009,11 @@ public class KernelTests
     /// which split their fields: the passing rows as the method computes them, the others as they were.
     /// </summary>
     [TestCaseSource(nameof(HoleCases))]
-    public void FlatMethodsKeepTheRowsAMaskedWordLeaves(string pattern, int count)
+    public void FlatMethodsKeepTheRowsAMaskedWordLeaves(string pattern, int count) =>
+        FlatMethodsKeepTheHoles(count, Holes.First(h => h.Name == pattern).Hole);
+
+    private static void FlatMethodsKeepTheHoles(int count, Func<int, bool> hole)
     {
-        var hole = Holes.First(h => h.Name == pattern).Hole;
         CheckHoles(count, hole, (r, i) => new Locus2(NextFloat(r, i), NextFloat(r, i + 1)), (r, i) => new Shift2(NextFloat(r, i + 2), NextFloat(r, i + 3)),
             FieldKernels.Push, (ref Locus2 p, ref Shift2 v) => FieldKernels.Push(ref p, in v));
         CheckHoles(count, hole, (r, i) => new Color4(NextFloat(r, i), NextFloat(r, i + 1), NextFloat(r, i + 2), NextFloat(r, i + 3)),
@@ -2058,22 +2036,8 @@ public class KernelTests
     public void TheLastRowsOfEveryLengthAreTheMethodsRows(int count, string pattern)
     {
         Func<int, bool> hole = pattern == "none" ? _ => false : i => i % 3 == 0;
-        CheckHoles(count, hole, (r, i) => new Spot3 { X = NextFloat(r, i), Y = NextFloat(r, i + 1), Z = NextFloat(r, i + 2) },
-            (r, i) => new Drift3 { X = NextFloat(r, i + 3), Y = NextFloat(r, i + 4), Z = NextFloat(r, i + 5) },
-            w => FieldKernels.Seek(w, 4f), (ref Spot3 p, ref Drift3 v) => FieldKernels.Seek(ref p, ref v, 4f));
-        CheckHoles(count, hole, NextLevel, NextTally, MoreKernels.Masks, (ref Level l, ref Rank t) => MoreKernels.Masks(ref l, ref t));
-        var bounds = new Bounds(-5, 5);
-        CheckHoles(count, hole, NextLevel, NextTally, w => { w.SetBounds(bounds.Min, bounds.Max); MoreKernels.Clamp(w); },
-            (ref Level l, ref Rank t) => MoreKernels.Clamp(ref l, in t, in bounds));
-        CheckHoles(count, hole, (r, i) => new Far3 { X = NextDouble(r, i), Y = NextDouble(r, i + 1), Z = NextDouble(r, i + 2) },
-            (r, i) => new Pace { Value = NextDouble(r, i + 3) }, FieldKernels.Travel, (ref Far3 p, ref Pace v) => FieldKernels.Travel(ref p, in v));
-        CheckHoles(count, hole, (r, i) => new Locus2(NextFloat(r, i), NextFloat(r, i + 1)), (r, i) => new Shift2(NextFloat(r, i + 2), NextFloat(r, i + 3)),
-            FieldKernels.Push, (ref Locus2 p, ref Shift2 v) => FieldKernels.Push(ref p, in v));
-        CheckHoles(count, hole, (r, i) => new Color4(NextFloat(r, i), NextFloat(r, i + 1), NextFloat(r, i + 2), NextFloat(r, i + 3)),
-            (r, i) => new Hue4(NextFloat(r, i + 4), NextFloat(r, i + 1), NextFloat(r, i + 2), NextFloat(r, i + 3)),
-            FieldKernels.Tint, (ref Color4 c, ref Hue4 h) => FieldKernels.Tint(ref c, in h));
-        CheckHoles(count, hole, (r, i) => new Cell2 { X = r.NextInt64(), Y = r.NextInt64() }, (r, i) => new Step2 { X = r.NextInt64() - long.MaxValue / 2, Y = r.NextInt64() - long.MaxValue / 2 },
-            FieldKernels.Walk, (ref Cell2 c, ref Step2 s) => FieldKernels.Walk(ref c, in s));
+        LeavesOutTheHoles(count, hole);
+        FlatMethodsKeepTheHoles(count, hole);
         if (pattern == "none") ReductionsMatchTheMethodBitForBit(count);
     }
 
@@ -2136,9 +2100,10 @@ public class KernelTests
     /// <summary>
     /// <see cref="Check{T1, T2}"/> over one table whose rows in <paramref name="hole"/> lack one of the two components
     /// (the first for odd rows, the second for even ones): the method runs on the rows that have both.
+    /// <paramref name="twoTables"/>: every third entity in a table of its own.
     /// </summary>
     internal static void CheckHoles<T1, T2>(int count, Func<int, bool> hole, Func<Random, int, T1> make1, Func<Random, int, T2> make2,
-        Action<World> generated, ScalarRow<T1, T2> scalar)
+        Action<World> generated, ScalarRow<T1, T2> scalar, bool twoTables = false)
         where T1 : struct, IComponent where T2 : struct, IComponent
     {
         using var world = new World();
@@ -2152,6 +2117,7 @@ public class KernelTests
             a[i] = make1(random, i);
             b[i] = make2(random, i);
             entities[i] = world.CreateEntity(a[i], b[i]);
+            if (twoTables && i % 3 == 0) entities[i].Set(new Frozen());
         }
 
         for (int i = 0; i < count; i++)
@@ -2169,8 +2135,8 @@ public class KernelTests
 
         for (int i = 0; i < count; i++)
         {
-            if (entities[i].Has<T1>()) Assert.That(Same(entities[i].Get<T1>(), a[i]), $"{typeof(T1).Name} of row {i} of {count}: {Bits(entities[i].Get<T1>())} instead of {Bits(a[i])}");
-            if (entities[i].Has<T2>()) Assert.That(Same(entities[i].Get<T2>(), b[i]), $"{typeof(T2).Name} of row {i} of {count}: {Bits(entities[i].Get<T2>())} instead of {Bits(b[i])}");
+            if (!hole(i) || entities[i].Has<T1>()) Assert.That(Same(entities[i].Get<T1>(), a[i]), $"{typeof(T1).Name} of row {i} of {count}: {Bits(entities[i].Get<T1>())} instead of {Bits(a[i])} ({b[i]})");
+            if (!hole(i) || entities[i].Has<T2>()) Assert.That(Same(entities[i].Get<T2>(), b[i]), $"{typeof(T2).Name} of row {i} of {count}: {Bits(entities[i].Get<T2>())} instead of {Bits(b[i])}");
         }
     }
 
