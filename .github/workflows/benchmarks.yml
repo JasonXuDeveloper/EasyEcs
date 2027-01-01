@@ -9,6 +9,7 @@ name: Benchmarks
 
 on:
   # Temporary (owner, ledger L67): until this workflow is on master GitHub cannot dispatch it. Removed after the sync.
+  # Last fired for c0eadcdb (D200's loop form).
   push:
     branches: [ "claude/relaxed-ramanujan-j4j9k4" ]
     paths: [ ".github/workflows/benchmarks.yml" ]
