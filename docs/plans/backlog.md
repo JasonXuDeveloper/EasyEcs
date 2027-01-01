@@ -2477,6 +2477,12 @@ numbers are written once about the final code).
       - [x] The full run of 2026-12-31 (52955538165, Intel 8370C, 512 bits, code before D200): no vector loop slower than its method. Three
             components 1.03 (Friflo): 3.2 MB of columns against 1.25 MB of L2, every library waits for memory (1.4-2.2 on the
             two EPYCs). Removals at 10: 0.90, the misses of the ten entities, as closed above. Handles in shuffled order 0.52.
+      - [x] **D200 made passes that change nothing slower**, found by the full run on bbec4f1a (53007573318, EPYC 7763, 256 bits):
+            `MicroBenchmarks.ForEachIterate` 11.5 -> 37.8 us, `ForEachWrite` 9.5 -> 11.9. The test after a change is a call in the
+            row loop, which kept a job's floats in the frame at every row. Fixed in c0eadcdb: the loop that goes on is a form of
+            its own (`Changing`), taken from the first change on. Against the code before D200, both sides with mimalloc:
+            `ForEachIterate` 1.00, `ForEachWrite` 0.99, `CreateAddDestroy` 0.99, `ChangeInPassBenchmark` 0.52 (method), 0.64 (two
+            changes), 0.83 (`Query`); Toggle 0.56. That run's numbers are not published; the site's come from the next one.
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, its macOS
