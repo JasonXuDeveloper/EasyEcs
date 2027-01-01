@@ -645,25 +645,4 @@ public partial class FusionTests
         var found = await FusionRules(source);
         Assert.That(found.Select(d => d.Id), Is.EqualTo(expected.Length == 0 ? [] : expected.Split(' ')), string.Join("\n", found.Select(d => d.ToString())));
     }
-
-    [Test]
-    public void RowsLackingAComponentAreNeitherWalkedNorStamped()
-    {
-        const int count = SystemCode.FusedRows + 77;
-        using var fused = Populate(count, false, w => { w.AddSystem<Stride>(); w.AddSystem<Tire>(); });
-        using var twin = Populate(count, true, w => { w.AddSystem<StrideApart>(); w.AddSystem<TireApart>(); });
-        Assert.That(Schedule(fused), Does.Contain("one walk"));
-        for (int i = 0; i < 6; i++)
-        {
-            foreach (var world in new[] { fused, twin })
-                for (int n = i; n < count; n += 5 + i) // in place: single rows, then whole stretches of them
-                    if (n / 300 % 4 != 3) world.GetEntity(new EntityId(n, 1)).Remove<Drift>();
-                    else if (n % 2 == 0) world.GetEntity(new EntityId(n, 1)).Set(new Drift(1, 2));
-            fused.Update();
-            twin.Update();
-        }
-
-        AssertSame(fused, twin);
-        Assert.That(fused.Count<Stamina>(), Is.GreaterThan(fused.Count<Stamina, Drift>()));
-    }
 }

@@ -353,6 +353,8 @@ Systems/ConsumeTests.cs        [Consume]
 Systems/EntityMethodTests.cs   [EntityMethod]
 Systems/ForEachSystemTests.cs  [ForEach] systems, and Slices
 Systems/FusionTests.cs         fused walks against FusionMode.Off twins, the exclusions
+Systems/FusionTests.Words.cs   two systems in one walk over words of which some rows lack a component; apart from FusionTests.cs,
+                               whose generated text GeneratedTextTests counts
 Systems/GenericTests.cs        generic components and systems
 Systems/LambdaPassTests.cs     lambda passes, EECS095-097
 Systems/MaxRowsTests.cs        [ForEach(MaxRows = N)]: the budget, the plain form against the OnUpdate by hand, rows

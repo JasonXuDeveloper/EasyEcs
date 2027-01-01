@@ -39,6 +39,9 @@ public partial struct Dispatch : IComponent { public string Text; public int Sta
 [NinoType, NinoFormerName("EasyEcs.UnitTest.Dispatch")]
 public partial struct ShortDispatch : IComponent { public string Text; }
 
+/// <summary>A component a later build no longer has.</summary>
+public struct Discarded : IComponent { public int X; }
+
 // A restart's types: configuration the new version brings, a world-local cache Nino cannot write, persisted balances.
 [NinoType]
 public partial struct Config : ISingletonComponent { public int Rate; }
@@ -680,6 +683,46 @@ public class SerializationTests
                 TypeRegistry.Component<Dispatch>();
                 TypeRegistry.Component<ShortDispatch>();
             }
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TablesThatDifferByATypeNoLongerKnownLoadIntoOne(bool partlyFirst)
+    {
+        // Two tables of positions and health, one of them with a component the loading build lacks; in one of the two
+        // some rows lack their health.
+        const int count = 100;
+        byte[] bytes;
+        try
+        {
+            using (var world = new World())
+            {
+                for (int i = 0; i < 2 * count; i++)
+                {
+                    var e = world.CreateEntity(new Position(i, 0), new Health(i));
+                    if (i >= count) e.Set(new Discarded { X = i });
+                }
+
+                int from = partlyFirst ? 0 : count;
+                for (int i = from; i < from + count; i += 3) world.GetEntity(new EntityId(i, 1)).Remove<Health>(); // in place
+                bytes = Save(world);
+            }
+
+            TypeRegistry.Forget(type => type == typeof(Discarded));
+            using var loaded = new World();
+            loaded.Load(bytes);
+            Assert.That((loaded.Count<Position>(), loaded.Count<Health>()), Is.EqualTo((2 * count, 2 * count - 34)));
+            foreach (var row in loaded.Read<Position>())
+            {
+                int i = (int)row.Position.X;
+                bool lacks = i < count == partlyFirst && i % count % 3 == 0;
+                Assert.That((row.Entity.TryGet<Health>(out var health), health.Value), Is.EqualTo((!lacks, lacks ? 0 : i)), $"entity {i}");
+            }
+        }
+        finally
+        {
+            TypeRegistry.Component<Discarded>();
         }
     }
 

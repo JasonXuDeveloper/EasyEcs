@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -9,7 +10,7 @@ namespace EasyEcs.UnitTest;
 /// entity changed (World.OnlyItself) and reads the table again after any other change. Random changes against a model that
 /// walks the rows one by one.
 /// </summary>
-public class ChangeInPassTests
+public partial class ChangeInPassTests
 {
     public record struct Unit(int Number) : IComponent;
     public record struct Reeling(int Ticks) : IComponent;
@@ -189,5 +190,48 @@ public class ChangeInPassTests
         }
 
         Assert.That(visits, Is.EqualTo(Units / 2));
+    }
+
+    /// <summary>Wears shields down and takes them off: a written optional component beside structural changes.</summary>
+    [EcsSystem]
+    public ref struct Wearing
+    {
+        [ForEach(SimdMode = SimdMode.Off)]
+        static void Wear(ref Unit unit, Maybe<Shield> shield, Entity entity)
+        {
+            bool has = shield.HasValue;
+            unit.Number += has ? 1000 : 0;
+            if (has && --shield.Value.Left == 0) entity.Remove<Shield>();
+            else if (!has && unit.Number % 2 == 0) entity.Set(new Marked(unit.Number));
+        }
+    }
+
+    [Test]
+    public void AnOptionalComponentIsWrittenByAPassThatChangesStructure()
+    {
+        using var world = new World();
+        world.AddSystem<Wearing>();
+        var units = new Entity[Units];
+        for (int i = 0; i < Units; i++)
+        {
+            units[i] = world.CreateEntity(new Unit(i));
+            if (i % 3 != 0) units[i].Set(new Shield(i % 3)); // 1 or 2 left
+        }
+
+        for (int update = 1; update <= 3; update++)
+        {
+            ulong before = world.ChangeTick;
+            world.Update();
+            for (int i = 0; i < Units; i++)
+            {
+                int had = i % 3;
+                Assert.That(units[i].TryGet<Shield>(out var shield) ? shield.Left : 0, Is.EqualTo(Math.Max(0, had - update)), $"shield {i}, update {update}");
+                Assert.That(units[i].Read<Unit>().Number, Is.EqualTo(i + 1000 * Math.Min(had, update)), $"unit {i}, update {update}");
+                Assert.That(units[i].Has<Marked>(), Is.EqualTo(update > had && i % 2 == 0), $"mark {i}, update {update}");
+            }
+
+            // Every shield left was written, so stamped.
+            Assert.That(world.Count<Shield>(QueryFilter.Create().Changed<Shield>(before)), Is.EqualTo(units.Count(u => u.Has<Shield>())));
+        }
     }
 }
