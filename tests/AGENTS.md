@@ -286,6 +286,8 @@ Parameters/ScratchTests.cs       Scratch<T>: one value per method and thread, cr
 ## Queries/
 
 ```
+Queries/ArityTests.cs    the members ArityGenerator writes for 1 to 9 components, one template per concern expanded per arity: creates,
+                         Set/Remove, prefabs, queries, passes (serial, parallel, over handles), set filters
 Queries/ChangeInPassTests.cs  components given and taken by the pass that visits them, random against a row-by-row model
 Queries/ChangedTests.cs  [Changed<T>], Mut<T>, ChangedAny
 Queries/QueryTests.cs    queries
