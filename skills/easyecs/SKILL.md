@@ -193,17 +193,20 @@ available as Markdown: add `.md` to its URL.
     layers where the work is.
   https://ecs.xgamedev.net/en/docs/guide/performance/grids
 - Hot per-row arithmetic over numbers: a static per-entity `[ForEach]` method (on one thread or `Parallel`; no
-  `Entity`, `World`, span, `Mut<T>`, `Scratch<T>`, `Lookup<T>`, `Emit<T>` or `Tile` parameter) gets a generated vector loop when its components hold 1 to 4 lanes of
+  `World`, span, `DynamicBuffer<T>`, `Mut<T>`, `Scratch<T>` or `Tile` parameter) gets a generated vector loop when its components hold 1 to 4 lanes of
   one size: 4-byte `float` / `int` / `uint`, 8-byte `double` / `long` / `ulong`, or narrow `byte` / `sbyte` / `short`
   / `ushort` lanes, whose `int` arithmetic must fit the lanes (`(byte)Math.Min(a.X + b.X, 255)` is a saturating add;
   a value the lanes cannot hold stays scalar). Struct values are one vector per lane: `Vector2` / `Vector3` /
   `Vector4` fields, `p = new Position(...)`, `p with { ... }`; a combining call (`Dot`, `Length`) stays scalar. On
   AVX-512 and ARM64 a wider component qualifies when the method uses a few of its 4- or 8-byte fields and does enough
   work to pay for collecting them; one struct of 5 to 16 fields of one type qualifies when each field gets the same work. A `Maybe<T>` of a
-  lane component is a mask of the rows that have it (on one thread only). An `if`, `?:`, `switch` or pattern becomes a mask (not a list pattern or a `switch` over strings or objects); a branch the loop
-  cannot express (a call, a loop, logging) is cold, and the vectors where a lane takes it run the method. Do not mix
-  lane sizes (`float` with `double`, `int` with `byte`; `float` with `int` is fine), and keep `bool` fields out of hot
-  components. A variable the rows only reduce into (`+=`, `-=`, `++`, `*=`, `&=`, `|=`, `^=`, `Math.Min` / `Max`, `if (c) found = true;`:
+  lane component is a mask of the rows that have it. An `Entity` keeps the loop for changes of the row's entity under one
+  condition, each value the same for every row (`if (hp.Value <= 0) unit.SetDead();`, `unit.Destroy();`): several conditions
+  are several methods. An `Emit<T>` keeps it for records of one to four numbers (an `EntityId` is two), `in EntityRandom` for
+  draws of the row's entity, and a `Lookup<T>` only with `SimdMode.Require`, which pays over many rows. An `if`, `?:`, `switch` or pattern becomes a mask (not a list pattern or a `switch` over strings or objects); a branch the loop
+  cannot express (a call, a loop, logging) is cold, and the vectors where a lane takes it run the method. Lanes of one
+  size and of twice that size go together (`short` with `int`, `int` with `long`), four times apart do not (`byte` with
+  `float`: widen the `byte` to `short`). A `bool` is a component of its own or a tag, not a field beside numbers. A variable the rows only reduce into (`+=`, `-=`, `++`, `*=`, `&=`, `|=`, `^=`, `Math.Min` / `Max`, `if (c) found = true;`:
   one operation each, read nowhere else) keeps the loop: a number, `bool` or struct the caller passes by `ref`, a `ref`
   singleton, a `Reduce<T>` field (by attribute or a hand-written `Combine`), a variable of a loop over a span. Results are bit for bit the method's
   (`FloatMode.Exact`, the default); `[ForEach(FloatMode = FloatMode.Fast)]` lets `MathF.Sin` / `Cos` / `Exp` / `Log`
@@ -211,7 +214,7 @@ available as Markdown: add `.md` to its URL.
   same across vector widths): keep `Exact` where results must match on every machine. EECS055 names why a method
   stayed scalar: a warning when the method can be rewritten as the message says (split the few fields it uses out of
   a wide component), a suggestion when what it computes stops the loop (a call outside a condition, a narrow value
-  out of range, a `Maybe<T>` in a parallel method). Do not write the vector loop of a batch method by hand (EECS103):
+  out of range, changes under different conditions). Do not write the vector loop of a batch method by hand (EECS103):
   write the method for one row. Your own helpers are inlined into the loop (not virtual, interface or delegate calls; make
   a mutable static a helper names `internal`, not `private`); put `[ForEach(SimdMode = SimdMode.Require)]` on a hot method so losing the loop fails the
   build (EECS056), `SimdMode.Off` on one that should stay scalar. A wide component vectorizes on AVX-512 and on ARM64
