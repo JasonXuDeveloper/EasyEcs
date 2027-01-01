@@ -40,7 +40,9 @@ for tool in dotnet git cmake cc cargo; do command -v $tool >/dev/null || missing
 run() {
   local log=$art/log/$1.log; shift
   "$@" > "$log" 2>&1 && return
-  echo "  failed: $* (log: $log)"; grep -iE "error|fail" "$log" | sort -u | head -8 | cut -c1-240
+  local status=$?
+  echo "  failed with exit code $status: $* (log: $log)"; grep -iE "error|fail" "$log" | sort -u | head -8 | cut -c1-240
+  echo "  the log's last lines:"; tail -12 "$log" | cut -c1-240
   return 1
 }
 # Benchmarks of a checkout: bench <name> <checkout> <arguments>; the reports in $art/<name>/results. A benchmark that
@@ -76,8 +78,10 @@ aot() {
 arrays() { bench arrays "$root" --filter '*.AxisLoopBenchmark.*' '*.StaticArrayBenchmark.*' '*.InlineArrayBenchmark.*' '*.EntityRandomBenchmark.*'; }
 # Constants held in registers (D199) against the commit before them, alternately, twice.
 # Its checkout is outside the repository: BenchmarkDotNet refuses two projects of one name under the folder it searches.
+# And by its real path: macOS's temporary folder is a link (/var -> /private/var), and a build through a link loses the
+# packages a referenced project brings (Nino).
 held() {
-  local held=${TMPDIR:-/tmp}; held=${held%/}/easyecs-held-base
+  local held; held=$(cd -P "${TMPDIR:-/tmp}" && pwd)/easyecs-held-base
   git worktree remove --force "$held" 2>/dev/null; git worktree prune   # left by a run cut short
   run held-checkout git worktree add --detach "$held" $base || return 1
   mkdir -p "$held/artifacts" && cp -R artifacts/native "$held/artifacts/"
