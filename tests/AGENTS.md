@@ -96,6 +96,8 @@ Analyzer/AnalyzerTests.Tiles.cs         EECS115-117, EECS120's reasons, cell met
 Analyzer/AnalyzerTests.Usage.cs         usage rules
 Analyzer/CodeFixTests.cs                each fix compiles, adds no diagnostic and is not offered again
 Analyzer/FormTests.cs                   EECS080 / EECS084
+Analyzer/HandSimdRewriteTests.cs        EECS103's method for one row against the loop it replaces, one vector operation at a
+                                        time, run over every pair of values where they could differ
 Analyzer/HotColdTests.cs                EECS091
 Analyzer/UnusedTests.cs                 methods called through UnsafeAccessor are not reported unused (the analyzer's
                                         suppression, [MeansImplicitUse])
