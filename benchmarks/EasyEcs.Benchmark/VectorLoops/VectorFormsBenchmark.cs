@@ -19,6 +19,8 @@ namespace EasyEcs.Benchmark;
 /// RemoveAll for the next run; before, a structural change with narrow lanes kept the method scalar.</item>
 /// <item><c>NegativeNarrow</c>: an sbyte compared with -3 and -100 and set to -128, masked words of 64 lanes: the negative
 /// literals constants of the walk (lane-kernel.md, shape 19) where they were uniforms read in Execute.</item>
+/// <item><c>CarryNarrow</c>: the sum of two bytes compared with 255 as an int (its carry decides), masked words of 64
+/// lanes; before, such a comparison kept the method scalar.</item>
 /// <item><c>MaskedKept</c>: a parallel [MinBy] kept row over masked words (the emitted loops: a kept row's masked word
 /// keeps them), the key and its row selected under the comparison and the passing rows (lane-kernel.md, shape 24).</item>
 /// </list>
@@ -31,7 +33,7 @@ public partial class VectorFormsBenchmark
 
     [Params(8)] public int HoleEvery;
 
-    [Params("MaskedParallel", "MaybeParallel", "MaskedNarrow", "MaybeNarrow", "Pow", "MarkNarrow", "NegativeNarrow", "MaskedKept")] public string Case;
+    [Params("MaskedParallel", "MaybeParallel", "MaskedNarrow", "MaybeNarrow", "Pow", "MarkNarrow", "NegativeNarrow", "CarryNarrow", "MaskedKept")] public string Case;
 
     private World _vector, _scalar;
 
@@ -114,6 +116,7 @@ public partial class VectorFormsBenchmark
             case "MaybeNarrow": Forms.MaybeNarrowScalar(_scalar); break;
             case "MarkNarrow": Forms.MarkNarrowScalar(_scalar); _scalar.RemoveAll<Lit>(); break;
             case "NegativeNarrow": Forms.NegativeNarrowScalar(_scalar); break;
+            case "CarryNarrow": Forms.CarryNarrowScalar(_scalar); break;
             case "MaskedKept": Forms.MaskedKeptScalar(_scalar); break;
             default: Forms.PowScalar(_scalar); break;
         }
@@ -130,6 +133,7 @@ public partial class VectorFormsBenchmark
             case "MaybeNarrow": Forms.MaybeNarrow(_vector); break;
             case "MarkNarrow": Forms.MarkNarrow(_vector); _vector.RemoveAll<Lit>(); break;
             case "NegativeNarrow": Forms.NegativeNarrow(_vector); break;
+            case "CarryNarrow": Forms.CarryNarrow(_vector); break;
             case "MaskedKept": Forms.MaskedKept(_vector); break;
             default: Forms.Pow(_vector); break;
         }
@@ -187,6 +191,20 @@ public partial class VectorFormsBenchmark
         [ForEach(SimdMode = SimdMode.Off)]
         internal static void NegativeNarrowScalar(ref Slope slope, in Tint tint) =>
             slope = new Slope(slope.Value < -3 && tint.Value > 9 ? slope.Value < -100 ? (sbyte)-128 : (sbyte)(slope.Value - 1) : (sbyte)(slope.Value + 3));
+
+        [ForEach]
+        internal static void CarryNarrow(ref Dye dye, in Tint tint)
+        {
+            int sum = dye.Value + tint.Value;
+            dye = new Dye((byte)(sum <= 255 ? sum : sum - 255));
+        }
+
+        [ForEach(SimdMode = SimdMode.Off)]
+        internal static void CarryNarrowScalar(ref Dye dye, in Tint tint)
+        {
+            int sum = dye.Value + tint.Value;
+            dye = new Dye((byte)(sum <= 255 ? sum : sum - 255));
+        }
 
         [ForEach(Parallel = true)]
         internal static void MaskedKept(Entity entity, in Charge charge, in Drain drain, ref Reduce<Faint> faint)

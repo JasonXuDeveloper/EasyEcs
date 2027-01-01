@@ -401,8 +401,8 @@ VectorLoops/TablePrefetchBenchmark.cs       many small tables (5 to 20 rows) in 
 VectorLoops/VectorLoopBenchmark.cs          the pages' summary of the generated loops: six game rules, each one row at a time
                                             (SimdMode.Off) and as its vector loop
 VectorLoops/VectorFormsBenchmark.cs         masked words in parallel chunks, Maybe<T> in parallel and of byte lanes, masked words
-                                            of byte lanes, negative literals of sbyte lanes over masked words, a [MinBy] kept row
-                                            over masked words in parallel, Pow of floats under FloatMode.Fast: each method
+                                            of byte lanes, negative literals of sbyte lanes over masked words, a byte sum against
+                                            255 by its carry, a [MinBy] kept row over masked words in parallel, Pow of floats under FloatMode.Fast: each method
                                             against SimdMode.Off
 VectorLoops/ColdBranchBenchmark.cs          methods whose rare statements no vector loop translates (the entity, a singleton the
                                             condition reads, a batch loop's entity), taken by 0, 1, 10, 100 or 500 rows in 1,000,
