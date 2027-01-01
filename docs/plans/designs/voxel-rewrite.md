@@ -399,7 +399,7 @@ Stopped, with the numbers (the patches are not kept):
   3,600 ticks, two runs) against 0.158-0.160 on the old core and Pick's 0.085-0.095, its output equal to the old
   core's. Still not kept: the players move out of a box at almost every pass (their boxes kept again on 86 % of the
   passes), so their 2,000 rows are refreshed (23 us), their grid placed and the list drawn again (32 us) each pass;
-  keeping only the boxes that left (tried, d54e0097, reverted) moved that cost into extensions (0.1231 ms). Step 4
+  keeping only the boxes that left (tried, 062c2987, reverted) moved that cost into extensions (0.1231 ms). Step 4
   waits on a neighbors' table whose boxes hold across passes, a pair method sliced as Pick (a share of the seekers a
   tick), and Pickup / merge under churn (`research-pair-wide-clusters`).
 - Step 5 and step 6: done on research-voxel-pingpong (section 12).
@@ -413,17 +413,17 @@ FluidStep split) is kept, with three core fixes it needed:
   that are not tracked, and a `Reduce`), and `LeaveJacobi` took a pass that does not sleep as "changed": every stepped
   chunk was swapped and stamped, and `SendChunks` sent 101,949 block updates where the old sample sent 33,714. The pass
   now compares each tile up to its first changed row and stamps only the tiles that changed, sleeping pass or not
-  (fb8a2274, test 2bc65811). Block updates are back to 33,714. Cells filled 16,069 -> 16,059: the water is bit for bit
+  (e702c584, test bf8a9560). Block updates are back to 33,714. Cells filled 16,069 -> 16,059: the water is bit for bit
   the old one every tick (a hash probe over the run); the old `Commit` (`[Changed<FluidStep>]`) replayed the saved step
   of a chunk read back (tick 438) and counted its cells twice.
-- A tile step's state held a set of rows per entity index a tile ever had: 443cbffd keeps the peak of the tiles
-  (spares from tiles that left), and ReserveBuffers reserves the second buffer of a Jacobi-stepped tile (886f892b,
-  e6a1c126: generated `TileCells.Steps`). Steady.Check: 16,496 B -> 0 B.
+- A tile step's state held a set of rows per entity index a tile ever had: 578ec932 keeps the peak of the tiles
+  (spares from tiles that left), and ReserveBuffers reserves the second buffer of a Jacobi-stepped tile (1fc9bc12,
+  5f4b362e: generated `TileCells.Steps`). Steady.Check: 16,496 B -> 0 B.
 - The water still allocated 39,672 B after the warm-up at 50 players (125,048 B at 2,000): 54 chunks joining the grid at
   entity indexes that never held a tile, at new peaks of the loaded chunks, took new row sets in the pass. The state now
-  keeps a row set for every row the grid's tables have room for (73a56430; `AGridGrowingToItsReservedPeakAllocatesNothing`
-  238,400 B -> 0 B, dbe9dcd6).
-TickBenchmark (100 ticks; base be929ed3 / head, two rounds, pp results in the session): 50 players 20.95 / 20.29 ms
+  keeps a row set for every row the grid's tables have room for (fdaa84c3; `AGridGrowingToItsReservedPeakAllocatesNothing`
+  238,400 B -> 0 B, 53c9d47c).
+TickBenchmark (100 ticks; base f6bd525f / head, two rounds, pp results in the session): 50 players 20.95 / 20.29 ms
 against 22.38 / 18.89, 500 players 39.35 / 33.94 against 42.19 / 37.41 (spread 8-12 ms), 2,000 players 81.60 / 81.17
 against 88.26 / 74.44; 0 B. Not slower: no row is slower in both rounds.
 
@@ -433,12 +433,12 @@ Black, the generic step and settle, NextScent, ScentStep, Spreading and ScentWak
 as planned (block updates 33,714 -> 33,645: the zombies follow the field in another order while it settles);
 VoxelServerTests and check-sample pass, Steady.Check 0 B. TickBenchmark (head / head6, two rounds): 50 players 23.01 / 24.10 ms
 against 21.57 / 18.20, 500 players 39.57 / 37.76 against 40.94 / 37.32 (spread 5-10 ms), 2,000 players 105.51 / 111.16
-against 100.90 / 97.84; 0 B. Faster or level in both rounds. With 73a56430 the sample allocates nothing after its
+against 100.90 / 97.84; 0 B. Faster or level in both rounds. With fdaa84c3 the sample allocates nothing after its
 warm-up in the water at 50 players (39,672 B before) and 4,088 B at 2,000 (125,048 B before; the old form 29,080 B),
 and nothing in the scent (19,904 / 41,112 B before). The 4,088 B are the part boxes of the pass's `Reduce<Stats>`
 (ForEachEntityChunks' `_parts`, one per chunk of the pass) growing to 16 when the loaded chunks reach a new peak, as
 `FloatSystem`'s and `SendEntitiesSystem`'s do (a probe on their growth, 2,000 players): backlog `research-parts-peak`.
-The core commits' A/B (Jacobi and [GaussSeidel] tile classes, base be929ed3 against head, two rounds; tables in the session's pp/cb/ab.md): of 108
+The core commits' A/B (Jacobi and [GaussSeidel] tile classes, base f6bd525f against head, two rounds; tables in the session's pp/cb/ab.md): of 108
 rows, 96 level, 7 faster (Active Cell at 32, Ground Cross / Box 512 at 1 thread, ColdStartColumns 1 thread 4, settle Hand
 1 thread 256: hand-written, the control), 5 over the rule in both rounds, none from the change: Laplacian_PingPong 1 thread 32 (+5.3 / +5.7 %; a third round 571 -> 510
 us, head faster), Blur9_PingPong 4 threads 512 (+9 / +6 %; head with the old unseen swap measured the same, 79.2 against

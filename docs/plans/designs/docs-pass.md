@@ -1,6 +1,6 @@
 # The docs pass, page by page
 
-Inventory and work list for backlog Finish 3 (#141, ledger L56), made at ca776afa. Internal, not published. It does
+Inventory and work list for backlog Finish 3 (#141, ledger L56), made at 2ea5e72d. Internal, not published. It does
 not rewrite anything. To-dos are cited by the line of their `## ` heading in `docs/plans/docs-todos.md`.
 
 How it was checked: pages were read by script (headings, callouts, sections) and searched for old names; nothing was
@@ -90,7 +90,7 @@ Anatomy: applies to feature pages (guide); "generator tabs" = no "You write / Th
 | `samples/hot-reload` | 2037 feat-foreign-bodies | generator tabs | sample code committed after the page (code 2026-11-16): regions, prose and output to re-check | edit |
 | `samples/actors` | - | generator tabs | - | check |
 | `samples/godot` | - | generator tabs | sample code committed after the page (code 2026-11-16): regions, prose and output to re-check | edit |
-| `samples/voxel-server` | 5 Sweep 2026-11-07: read; 1185 feat-locality-pairs; 1584 feat-zombie-field; 1871 feat-tiles-pingpong; 2086 feat-tiles-rest; 2110 feat-deferred-consume; 2210 feat-field-gaps; 2792 feat-inner-loops; 3183 feat-generated-members; 3253 feat-inner-loops; 3347 fix-tooling-lane3; 4823 exemplar-finish | generator tabs | sample code changed after the page (page aced169b 2026-11-18, sample d66fbe1d 2026-12-23) | rewrite |
+| `samples/voxel-server` | 5 Sweep 2026-11-07: read; 1185 feat-locality-pairs; 1584 feat-zombie-field; 1871 feat-tiles-pingpong; 2086 feat-tiles-rest; 2110 feat-deferred-consume; 2210 feat-field-gaps; 2792 feat-inner-loops; 3183 feat-generated-members; 3253 feat-inner-loops; 3347 fix-tooling-lane3; 4823 exemplar-finish | generator tabs | sample code changed after the page (page 424a9dd5 2026-11-18, sample f5683004 2026-12-23) | rewrite |
 | `guide/basics/project-structure` | 5 Sweep 2026-11-07: read; 3537 feat-analyzer-lane2 | Best practices*, generator tabs | countdown lesson; the template Spawner (sweep, 3537) | edit |
 | `guide/basics/entities-and-components` | - | Best practices* | - | edit |
 | `guide/basics/prefabs` | 5 Sweep 2026-11-07: read; 647 feat-cow-buffers; 4746 Parallel passes and; 4778 Reserve and the | Best practices*, generator tabs | 91-108 `Countdown` spawner example (countdown lesson); reserve table (4746, 4778) | edit |

@@ -362,11 +362,11 @@ without masked words) and KernelTests, InlineArrayTests, LambdaPassTests, ViewTe
 FusionTests, BattleServerTests bit for bit in the default mode and under `DOTNET_PreferredVectorBitWidth=256`,
 `DOTNET_EnableAVX=0` and `DOTNET_EnableHWIntrinsic=0` (one failure there, TheScheduleNamesEachMethodsLoop, is the
 schedule's "; rows on this hardware" under no SIMD at all, on base too). The full suite on net10.0 and net11.0; the
-AOT check (BattleServer's Move is a kernel job). A/B: `scratchpad/kernelD/ab.sh` (base 89090767 against af168ac8,
+AOT check (BattleServer's Move is a kernel job). A/B: `scratchpad/kernelD/ab.sh` (base 06c8f7a9 against d25e8b27,
 two rounds; KernelBenchmark's flat cases, LaneKernelBenchmark, VectorFormsBenchmark, the headline worlds,
 GeneratorBenchmark Cold and Edit); the numbers go here and into docs-todos `feat-lane-kernel`.
 
-**The A/B and the fix.** The first A/B (`scratchpad/kernelD/ab.sh`, base 89090767 against af168ac8, two rounds,
+**The A/B and the fix.** The first A/B (`scratchpad/kernelD/ab.sh`, base 06c8f7a9 against d25e8b27, two rounds,
 the AVX-512 machine, two other A/Bs interleaved on it) said hold: controls level (median 0.995 / 0.997), five rows
 slower in both rounds. A focused rerun of those rows (`scratchpad/kernelD2/focus.sh`, three launches, two rounds) and
 the generated text and Tier1 listings of base and head (`scratchpad/kernelD2/asm`) sorted them:
@@ -398,14 +398,14 @@ the generated text and Tier1 listings of base and head (`scratchpad/kernelD2/asm
   cached on that edit: the step runs base's code, allocates the same to 10 KB (84.14 MB both), and NS=True is level
   (0.95-1.03). Its StdDev is 35-110 ms on 440 ms.
 
-The A/B of the fix (a08825cf against 89090767, two rounds): `scratchpad/kernelD2/ab/ab.sh`, its numbers to be added
+The A/B of the fix (70d1651e against 06c8f7a9, two rounds): `scratchpad/kernelD2/ab/ab.sh`, its numbers to be added
 here before the merge.
 
 **Next shapes** (package F, below, each only once level at 0 B): uniforms (the walk form, broadcasts before its
 loop: form 1), a select under one comparison and Min / Max against constants (the fused members), 8-byte lanes
 (`ILaneWalk8`), reductions.
 
-## Package F: the walk form (branch feat-lane-walk, on feat-lane-kernel 05f91b47)
+## Package F: the walk form (branch feat-lane-walk, on feat-lane-kernel eebe0b46)
 
 One form per package, each shipped only once level or a win at 0 B (GeneratorBenchmark Cold / Edit included) and bit
 for bit under the four width settings. Listings: `$S/kernelF/` (`exp/` the hand-written reproduction,
@@ -490,7 +490,7 @@ with GeneratorTests by `$S/kernelF/recheck.sh` into `$S/kernelF/RECHECKDONE`);
 `tools/perf/inlining.sh` over KernelBenchmark, the headline worlds, FusionBenchmark, LookupGatherBenchmark,
 LaneKernelBenchmark, VectorFormsBenchmark, ViewBenchmark and AccessBenchmark: every job inlined. After the rebase,
 the masked words' fix and AddWhereEqual: `$S/kernelF2/gate.sh` (the same gate and LaneKernelTests'
-AddWhereEqualIsTheSelectOfTheSum, into `gate.log`) and the A/B `$S/kernelF2/ab.sh` (base a08825cf with head's three
+AddWhereEqualIsTheSelectOfTheSum, into `gate.log`) and the A/B `$S/kernelF2/ab.sh` (base 70d1651e with head's three
 benchmark files and AddWhereEqual, which the study needs; two rounds of KernelBenchmark's Haul / HolesHaul /
 MoveVector / Integrate rows, LaneKernelBenchmark, BattleServer and WorldSimulation, then two rounds of the
 KernelBenchmark rows and LaneKernelBenchmark under `DOTNET_EnableAVX=0`). The first A/B:
@@ -524,7 +524,7 @@ walk, must stay in place (above).
 **Proof.** GeneratorTests.ALaneWalksConstantsAreBroadcastBeforeItsLoop; the full suite on net10.0 and net11.0 (4,486
 passed each, `$S/haulF/gate.log`); the vector-loop classes under `DOTNET_PreferredVectorBitWidth=256`,
 `DOTNET_EnableAVX=0` and `DOTNET_EnableHWIntrinsic=0`; `tools/perf/inlining.sh` over the nine benchmark classes:
-every job inlined. The A/B (`$S/haulF/ab.sh`, base = claude/relaxed-ramanujan-j4j9k4 775d7ef4 with head's three benchmark
+every job inlined. The A/B (`$S/haulF/ab.sh`, base = claude/relaxed-ramanujan-j4j9k4 4565909c with head's three benchmark
 files and `AddWhereEqual`, head = this branch; three interleaved rounds of KernelBenchmark's Haul / HolesHaul rows and
 LaneKernelBenchmark, under `DOTNET_EnableAVX=0` and the default; `$S/haulF/ab.txt`): every row level at 0 B. Under
 SSE4.1: HaulGenerated 1,000 131.5 / 132.6 / 130.7 ns -> 138.3 / 135.1 / 136.8 (+5.2 / +1.9 / +4.7 %, was +10.5 / +5.9 /
@@ -607,7 +607,7 @@ test corpus. The stress world's Mix (`$S/kernelF2/stressM`, seven components) ke
 (Tier1, `gen/bsd.sh`, `out/bs-*.asm`): its `ForEachBatchRuns`, `Masked` and `MaskedRun` hold base's calls less the
 three, two and one `LaneKernel:Walk` calls; nothing else of the tick's code changes.
 
-**A/B** (`$S/walkI/ab/ab.sh`, base 62218aef, head = base + the Core and generator change; three interleaved rounds
+**A/B** (`$S/walkI/ab/ab.sh`, base bff64f4c, head = base + the Core and generator change; three interleaved rounds
 of KernelBenchmark's Haul / HolesHaul / Fragments rows and LaneKernelBenchmark under `DOTNET_EnableAVX=0`, the same
 plus BattleServer and WorldSimulation under the default; `ab/ab.txt`). SSE4.1: all 58 rows level at 0 B;
 HaulGenerated 1,000 135.5 / 135.7 / 134.8 -> 131.9 / 130.1 / 132.7 ns (-2.7 / -4.1 / -1.6 %, the emitted loop's 131:
@@ -646,14 +646,14 @@ over the ten benchmark classes: every job inlined, no lane operation left as a c
 `$S` = `/tmp/claude-0/-workspace/1ad27225-4a0d-50e5-acbc-5950e4df5375/scratchpad`.
 
 **The census** (`$S/shapes1/diag.patch`: a probe that writes, in each job's Execute, why `LaneStepOf` refused it; the
-benchmark project at b06a48da). Of the jobs left on the emitted loops (a whole run's Execute each): 72 refused only for
+benchmark project at db44c419). Of the jobs left on the emitted loops (a whole run's Execute each): 72 refused only for
 `Vector<int>.One` (the ones a `++` / `--` adds: SystemDispatchBenchmark 64, AccessBenchmark 5, SparseBenchmark 2,
 KernelBenchmark's Count 1; one more of byte lanes); 38 interleaved; 25 reductions (8 of them interleaved too); 14
 streamed; 20 a select, comparison or Min / Max (3 of them a `Maybe<T>`'s mask); 7 a parameter's uniform through a local
 of the setup (`var __p2 = x2;`: ArrayPasses, Healing, two lambda passes); the rest bails, marked rows, gathers, wide
 components, byte lanes, lanes of two sizes, a conversion, an integer quotient. Shape 1 was the most jobs and needed nothing of Core.
 
-### Shape 1: ++ and -- (branch feat-lane-shapes-step, e51a4146)
+### Shape 1: ++ and -- (branch feat-lane-shapes-step, 1727452e)
 
 **The form.** `StepText` writes `Vector<T>.One` as `LF.Create(1f)` / `LI.Create(1)`: a constant of the step, `__kN`
 broadcast before the walk's loop like a literal's. Bit for bit by construction (a vector of ones). 72 jobs of the
@@ -667,7 +667,7 @@ folded them into the add's operand) and a 128-bit loop for the rows the 256-bit 
 AccessBenchmark's WithTag and WithFilter runners (`Masked`, `ForEachBatchRuns`) are base's bytes, PGO counts aside:
 one 128-bit width on both sides.
 
-**A/B** (`$S/shapes1/ab/ab.sh`, base b06a48da, head c9bb692b; three rounds, order alternating, KernelBenchmark's Count
+**A/B** (`$S/shapes1/ab/ab.sh`, base db44c419, head a5cb98bc; three rounds, order alternating, KernelBenchmark's Count
 rows, SystemDispatchBenchmark, AccessBenchmark, SparseBenchmark, BattleServer, WorldSimulation; default and
 `DOTNET_EnableAVX2=0`; `ab/ab.txt`). 78 rows (39 a setting), 0 B on both sides (base's EntityHasPerRow 1 B once). Four
 past the bar: default SystemDispatch Plain +10.4 / +5.7 / +6.0 % (spread 5.6); SSE AccessBenchmark WithAttribute
@@ -689,7 +689,7 @@ job inlined.
 local's value as the uniform's is form 1 again), then reductions (25 jobs; the walk's accumulators and the copy
 written back, `AddWhereEqual`), then the select under one comparison and Min / Max against constants (of the 20).
 
-### Shape 2: a parameter's value through its setup local (branch feat-lane-shapes-uniform, 9f5d1c1e)
+### Shape 2: a parameter's value through its setup local (branch feat-lane-shapes-uniform, dd4c4794)
 
 **The form.** A value parameter is a local of the setup (`var __p2 = x2;`, Kernel.Make) its broadcast reads
 (`Create<float>(__p2)`); `UniformNames` refused the uniform because its value named `__p2`. `AliasLine` now reads
@@ -712,7 +712,7 @@ and the JIT does not contain a load through it: writing the load at its one use 
 __u0`, an experiment in `$S/shapes2/ab/exp`) leaves the same listing. A Core form, not this shape's: the walk of every
 lane job loads this way (shape 1's listings too).
 
-**A/B** (`$S/shapes2/ab/ab.sh`, base f025ee5c, head 9f5d1c1e; three rounds, order alternating, InlineArrayBenchmark,
+**A/B** (`$S/shapes2/ab/ab.sh`, base a8d5f8c0, head dd4c4794; three rounds, order alternating, InlineArrayBenchmark,
 LambdaPassBenchmark, LambdaFusionBenchmark, BattleServer, WorldSimulation; default and `DOTNET_EnableAVX2=0`;
 `ab/ab.txt`). 86 rows (43 a setting), 0 B on both sides. Past the bar only rows whose code did not change: default
 LambdaPass ScalarMethod 1,000 (Healing.Divided) +5.3 / +8.5 / +7.5 %, SSE SpectrumHandWritten 100,000 +6.2 / +3.1 /
@@ -738,7 +738,7 @@ select under one comparison and Min / Max against constants (of the 20). The loa
 operation (above) is a Core question for any shape: a step of `V`-typed operations, or the lane types' operators
 taking the load, measured on a job of int multiplies under SSE.
 
-### Shape 3: integer reductions (branch feat-lane-shapes-reduce, 503a092c + 2db83bd6)
+### Shape 3: integer reductions (branch feat-lane-shapes-reduce, 9fa89997 + 078ef611)
 
 **Why the study's Tally was slower** (package F: TallyTyped / TallyGenerated 1.15-1.29x at 100,000 rows; Tier1,
 `$S/shapes3/asm/tally.log`). With `AddWhereEqual` the loop is the emitted one but for its constants: the study's walk
@@ -774,7 +774,7 @@ only on their widths (512, then `Vector<T>`'s), not with a 128-bit width after 2
 (`acc - mask`) and select under it, KernelBenchmark's Lowest keeps a row (`LessThan`, the lanes' indices, a fold reading
 the run's entities): the next shape's comparisons and selects.
 
-**A/B** (`$S/shapes3/ab/ab.sh`, base dfa3d938, head 9f130257; three rounds, order alternating, KernelBenchmark's Tally
+**A/B** (`$S/shapes3/ab/ab.sh`, base 89c41e47, head 53bfe8ca; three rounds, order alternating, KernelBenchmark's Tally
 and Wealth rows, LaneKernelBenchmark's Tally rows, AccessBenchmark's Tracked / Untracked rows, ReduceBenchmark's
 SumSerial / SumParallelReduce / SumParallelGenerated, AccumulateBenchmark, BattleServer, WorldSimulation; default and
 `DOTNET_EnableAVX2=0`; `ab/ab.txt`). 82 rows (41 a setting), 0 B on both sides; none slower in every round past
@@ -792,7 +792,7 @@ Tier1 under `DOTNET_EnableAVX2=0` (`asm/wsse-*.asm`): Wealth's 128-bit loop is b
 (`vpmovsxdq; vpaddq; vpsrldq; vpmovsxdq; vpaddq`). What a 37-row run of Tally pays is the call per run (its walk is
 past `InlinedWalkOperations` once the fold's operations count) and the 128-bit width's identity and fold for its one
 vector against base's four rows through the method. **Tried:** counting only the step's operations, so Tally's walk
-is inlined into the runner (`ab/ab3.sh`, base 9f130257 against that, three rounds, `ab/ab3.txt`): 37 rows -1.6 /
+is inlined into the runner (`ab/ab3.sh`, base 53bfe8ca against that, three rounds, `ab/ab3.txt`): 37 rows -1.6 /
 -0.9 / -0.5 % (SSE -3.2 / -6.0 / -0.1 %), but SSE LaneKernelBenchmark TallyGenerated 100,000 slower in every round
 (+6.4 / +3.7 / +4.5 %, spread 3.4): dropped, the fold counts. Ships: level at 0 B.
 
@@ -867,7 +867,7 @@ VectorForms' Boost, AccessBenchmark's MaybeParameter: the lanes' presence as a m
 kept row: its fold reads the run's entities); Accrue (8-byte lanes), Ratio (`LaneMath.Quotient`, shifts), Quantize
 (conversions): not this shape.
 
-**A/B** (`$S/shapes4/ab/ab.sh`, base e7ce5f2d, head = base + 6f7d999b, b299884b; three rounds, order alternating,
+**A/B** (`$S/shapes4/ab/ab.sh`, base af1499f8, head = base + 5b25e248, e60049e0; three rounds, order alternating,
 KernelBenchmark's moved rows (Step, StepHelpers, StepParallel, Holes, Halves, Cycle, CycleHoles, Wave, ClampVector,
 Expire, Cool, Survey; ExpireScalar as a control), ChangeTrackingBenchmark's Tick, ChangeTrackingSomeRowsBenchmark's
 Write, TimerWheelBenchmark's Scan and Countdown, StreamingStoreGateBenchmark's Predict and Mix,
@@ -929,9 +929,9 @@ job inlined (`inl.log`); GeneratedTextTests unchanged.
 widths), then masks combined (`&`, `|`, `~` of comparisons selected under): through a lane struct a mask local is a
 vector, so it needs a member per combination or the runtime change the study's recommendation names.
 
-### Shape 5: float reductions (branch feat-lane-shapes-float, Core 549fc3df + 62ba79b9, Generator e799a91c)
+### Shape 5: float reductions (branch feat-lane-shapes-float, Core 9e68abb6 + 4ea88e7e, Generator cb42a2b2)
 
-**The census** (`$S/shapes5/gen-base`, the benchmark project's generated text at 5462a614): the jobs whose emitted
+**The census** (`$S/shapes5/gen-base`, the benchmark project's generated text at 83097a51): the jobs whose emitted
 loops pair a float chain (`Code.Chains`, `var __a1_0b = __a1_0;`) are KernelBenchmark's Spread (a float Min and Max
 of one column) and Energy (a FloatMode.Fast sum), ReduceBenchmark's BoundsHandWritten / BoundsGenerated (a Min and Max
 of both fields of a two-field component: interleaved) and Showcase's FindNearest (a `[MinBy]` kept row); ElementPasses'
@@ -967,16 +967,16 @@ fold reads the run's entities, Lowest's cause in shape 4), the masked words of S
 reduction keeps its loops: another text), a float sum into a double (lanes of two sizes: the walk has no `LD`; no job
 of the census has one).
 
-**What was slower first, and why.** The first A/B (`$S/shapes5/ab/ab.sh`, base 5462a614, head 1b115730, three
+**What was slower first, and why.** The first A/B (`$S/shapes5/ab/ab.sh`, base 83097a51, head 2b62ce74, three
 rounds, `ab/ab.txt`): every row level but SSE IntegrateGenerated 100,000 (+12.7 / +17.8 / +23.1 %, spread 1.5), a job
 whose generated text did not change; rerun alone (`ab2.sh`, `bdn2`) SSE IntegrateGenerated 1,000 +6.3 / +12.4 /
 +10.9 % (spread 2.4). Its Tier1 listings (`asm/intsse-*-t1.asm`): the same 128-bit loop, but other registers in the
 runner's prologue (15 bytes shorter), so the loop's `align` padding stopped at 0x230 (16 bytes) where base's reached
 0x240 (32): the loop crossed a 32-byte boundary. The cause was Core's first form, a `bool vectorT` parameter of `Ends`
-(constant at every call): one tree more in every flat job's import. `VectorTEnds` apart (62ba79b9) leaves `Ends` as it
+(constant at every call): one tree more in every flat job's import. `VectorTEnds` apart (4ea88e7e) leaves `Ends` as it
 was: Integrate's runner is base's instruction for instruction (`asm/intsse2-head-t1.asm`).
 
-**A/B** (`$S/shapes5/ab/ab3.sh`, base 5462a614, head 62ba79b9; three rounds, order alternating; KernelBenchmark's
+**A/B** (`$S/shapes5/ab/ab3.sh`, base 83097a51, head 4ea88e7e; three rounds, order alternating; KernelBenchmark's
 Energy and Spread rows with their scalar twins as controls, Integrate, Haul, Tally, Wealth, BattleServer,
 WorldSimulation; default and `DOTNET_EnableAVX2=0`; `ab/ab3.txt`): 38 rows (19 a setting), 0 B on both sides. This
 machine was noisier than in shapes 1-4 (base's own spread 2-30 %, the scalar controls, whose code is the same on both
@@ -1008,11 +1008,11 @@ base's emitted loops (the generator's refusal of chains put back: green under de
 `DOTNET_EnableAVX2=0`), and a walk on `Run`'s widths fails it (12 lengths at default and without AVX-512: the 128-bit
 width after 256); FloatReductionsTakeTheLaneKernel reads the schedule (`vector (lane kernel: Vector512,
 Vector<float>'s width)` for the sum); GeneratorTests' AFloatReductionRunsTwoVectorsPerIteration reads the paired
-walk and `RunVectorT`. At 62ba79b9: the solution's Release build at 0 warnings; the full suite on net10.0 and net11.0
+walk and `RunVectorT`. At 4ea88e7e: the solution's Release build at 0 warnings; the full suite on net10.0 and net11.0
 (4,991 passed each, 17 skipped); the vector-loop classes under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`,
 `DOTNET_EnableHWIntrinsic=0` on both (`$S/shapes5/gate2.sh` then `gate3.sh`, `gate2.log` / `gate3.log`);
 `tools/perf/inlining.sh` over its default classes (KernelBenchmark among them): every job inlined at default; under
-`DOTNET_EnableAVX2=0` one call, `BrakeForcedJob45::__Loop256` (too many locals), the same on base 5462a614: BrakeForced
+`DOTNET_EnableAVX2=0` one call, `BrakeForcedJob45::__Loop256` (too many locals), the same on base 83097a51: BrakeForced
 is Brake under SimdMode.Require, every wide form forced open past the cost gates (D131, 'the 32-locals limit still
 applies'), not a lane walk; `tools/agents.sh --check` 0 problems.
 
@@ -1092,7 +1092,7 @@ mask, 1.2x at AVX-512, and as vectors at 512 bits the `vpmovm2d` per comparison)
 job of the census; its vector form is unwritten); a float `<=` / `>=` under a select (not the negation of a `>` where a
 lane is NaN); a presence used twice.
 
-**A/B** (`$S/shapes6/ab/ab.sh`, base e40d9e66; head this branch before Cool's rule, Grade's and Move's forms as private
+**A/B** (`$S/shapes6/ab/ab.sh`, base b441be2c; head this branch before Cool's rule, Grade's and Move's forms as private
 methods of `__Lanes` in round 1 and as `ILaneForms4` after it, the same FullOpts machine code; three rounds, order
 alternating; KernelBenchmark's Grade, Gate, Optional and Cool rows with their scalar twins, TimerWheelBenchmark,
 ChangeTrackingBenchmark, ChangeTrackingSomeRowsBenchmark, MaybeBenchmark, VectorFormsBenchmark, AccessBenchmark's
@@ -1147,7 +1147,7 @@ lanes read once) leaves the benchmark project's generated text byte for byte the
 ### Shape 7: components of several fields used apart (branch feat-lane-shapes-interleaved)
 
 **The census** (`$S/shapes7/gen-diag`, a probe writing in each job's emitted loops why the kernel refused them, at
-331982a3): of the jobs whose whole runs deinterleave a component (`Code.Interleaves`, not a flat loop), about 38 for that
+f6328f4a): of the jobs whose whole runs deinterleave a component (`Code.Interleaves`, not a flat loop), about 38 for that
 reason alone, the census of "feat-lane-shapes"; 8 more are reductions (Bounds and HandBounds: a float Min / Max per
 field; Showcase's SumHealth / SumMana, an int sum; ReplicationSystem's two counts; AoiSystem's conversions;
 FindNearest's kept row); the rest gathers, marked rows, streamed columns, bails, 8-byte lanes.
@@ -1230,7 +1230,7 @@ column; read whole (a copy, a select, an equality) it needs no deinterleave at a
 (`RunInterleaved*`: the widths `Interleaved` has a form for) is the one to extend when NEON's 128-bit form or an x64
 128-bit deinterleave joins.
 
-**A/B** (`$S/shapes7/ab/ab.sh`, base 331982a3, head 6d05385f + 233642a9 + 9c420ea1 + e6543580; three rounds, order
+**A/B** (`$S/shapes7/ab/ab.sh`, base f6328f4a, head 1ad5550f + 67a2775d + 6f04290e + 00627963; three rounds, order
 alternating; OrderingBenchmark, ParallelSystemsBenchmark, FusionBenchmark, SlicesBenchmark, InlineArrayBenchmark's Mix
 rows, BattleServerBenchmark, ReduceBenchmark's Bounds rows, KernelBenchmark's Seek rows and Integrate rows as controls,
 WorldSimulation; default and `DOTNET_EnableAVX2=0`; `ab/bdn3.txt`). 162 rows (81 a setting), 0 B on both sides (a few
@@ -1274,7 +1274,7 @@ the values, with masked words; InterleavedJobsTakeTheLaneKernel reads the schedu
 masks combined keep the loops); InterleavedLoadsAreTheFieldsOfTheRows checks Load2-4 / Store2-4 with LaneShuffle's
 index vectors at each width the machine runs; GeneratorTests (QualifyingMethodsGetAVectorLoop,
 ComponentsWhoseFieldsMatchAreFlatLanes, AFieldAddedToAComponentReemitsTheLoopsThatSplitIt,
-LargeJobsStayWithinTheInlinersLocals), ViewTests and ParallelForTests read the walks. The gate at e6543580
+LargeJobsStayWithinTheInlinersLocals), ViewTests and ParallelForTests read the walks. The gate at 00627963
 (`$S/shapes7/gate.sh`, `gate.log`): the solution's Release build at 0 warnings; the full suite on net10.0 and net11.0
 (5,146 passed each, 17 skipped); the vector-loop classes (and the Reduce, Accumulate, Changed, Locality, Maybe,
 Scratch classes) under `DOTNET_EnableAVX512F=0`, `DOTNET_EnableAVX2=0`, `DOTNET_EnableHWIntrinsic=0` on both;
@@ -1288,7 +1288,7 @@ ARM64 (the 128-bit width through NEON's LD2-4) is untested here: the owner's M4 
 ### Shape 8: every primitive lane size a vector holds (branch feat-lane-shapes-sizes)
 
 **The census** (`$S/shapes8/gen-diag`, a probe in each job's emitted loops naming why the kernel refused them, at
-28b87516; reverted): the benchmark project's jobs of lanes other than 4 bytes are Kernel.Narrow's byte jobs (Flags'
+b81ccb49; reverted): the benchmark project's jobs of lanes other than 4 bytes are Kernel.Narrow's byte jobs (Flags'
 Rage, Wake and Paint; VectorForms' MaskedNarrow, MaybeNarrow and MarkNarrow; KernelBenchmark's Brighten; TileSystems'
 Sleep), one job of long lanes beside int ones (KernelBenchmark's Accrue: `Balance += Ticks * 3L`, Kernel.Pairs' two
 long vectors per int vector), and one of 8-byte fields interleaved (Travel: three doubles). No job of short / ushort,
@@ -1386,7 +1386,7 @@ already takes any lane. Its fields through shape 7's `LoadN` / `StoreN` over 8-b
 return `Tables64`'s vectors where `Unsafe.SizeOf<T>() == 8`, then the generator can lift its refusal of 8-byte
 interleaved fields.
 
-**A/B** (`$S/shapes8/ab/ab.sh`, base 28b87516 with the two new benchmarks, head this branch; order alternating;
+**A/B** (`$S/shapes8/ab/ab.sh`, base b81ccb49 with the two new benchmarks, head this branch; order alternating;
 default and `DOTNET_EnableAVX2=0`). The first run (`ab/bdn.txt`, every lane-kernel class) and its six-round rerun
 (`ab/rr.txt`) found the causes above. The final code was run three rounds over FlagLanesBenchmark's vector rows,
 KernelBenchmark's Brighten, Accrue and Grade rows, VectorFormsBenchmark.Vector, BattleServerBenchmark and
@@ -1422,7 +1422,7 @@ MultiWorld, Fusion, LookupGather, FlagLanes, VectorForms): every job inlined at 
 ### Shape 9: values of 16, 32 and 64 bytes (branch feat-lane-shapes-structs)
 
 **The census** (`$S/shapes9/gen-diag`, a probe in each job's emitted loops naming why the kernel refused them, at
-55ca5758; and `ProbeWhole`, a test writing the generated text of thirteen methods over whole values; both reverted).
+a40adf3f; and `ProbeWhole`, a test writing the generated text of thirteen methods over whole values; both reverted).
 The benchmark project's jobs still on emitted loops whose values are wider than one lane are Travel (three doubles
 used apart, the one job shape 8 left for 8-byte fields) and Kernel.Wide's six gathers (components of up to 64 bytes,
 a few fields read). The forms the owner named (L48) were probed one by one:
@@ -1466,7 +1466,7 @@ acc - v, acc)` (Cycle's `heat -= 100 + mass`, Decay's `hp - dose * 2` under `dos
 masked subtract of the emitted loop. Cycle's whole runs also fit the inlined budget with the select's temporary
 gone (`RunInlined`).
 
-**A/B** (`$S/shapes9/ab/ab.sh`, base 55ca5758, head this branch; three rounds, order alternating; default widths
+**A/B** (`$S/shapes9/ab/ab.sh`, base a40adf3f, head this branch; three rounds, order alternating; default widths
 and `DOTNET_EnableAVX2=0`; `ab/bdn.txt`): KernelBenchmark's Travel, Cycle and Integrate rows, FusionBenchmark (every
 case: Vitals runs Decay), BattleServerBenchmark and WorldSimulationBenchmark. Every row is at 0 B (FusionBenchmark's
 parallel cases show 1-17 B on both sides, the thread pool's).
@@ -1505,7 +1505,7 @@ and under `DOTNET_EnableAVX2=0` only base's BrakeForcedJob45 `__Loop256`; `tools
 
 ### Shape 10: integer quotients and conversions (branch feat-lane-shapes-convert)
 
-**The census** (`$S/shapes10/gen-diag`, the probe of shape 9 in each refused job's emitted loops, at 5cd8e0ff,
+**The census** (`$S/shapes10/gen-diag`, the probe of shape 9 in each refused job's emitted loops, at b142e495,
 reverted). The benchmark project's jobs refused for a quotient, a conversion or a field of another type than its
 column: KernelBenchmark's Ratio (`x / 7`: `LaneMath.Quotient`; `x % 8`: Kernel's shifts, which the generator rewrote
 only over narrow lanes), Quantize (`(int)f` and back: `V.ConvertToInt32` / `ConvertToSingle`), HuntWalkSystem's Steer
@@ -1560,7 +1560,7 @@ interleaved walk, as it does for a group past `InlinedWalkOperations`: Steer kee
 base's again (`gen-head3`; `LaneKernelTests.AnInterleavedJobFusedWithAChaseKeepsItsLoops`, which fails without the
 change). A walk through a call per run (`RunInterleaved`) would pay a call per 256-row block of the fused walk.
 
-**A/B** (`$S/shapes10/ab/ab.sh` / `ab2.sh`, base 5cd8e0ff; head the first form, `ab/bdn.txt`; head2 the final form for
+**A/B** (`$S/shapes10/ab/ab.sh` / `ab2.sh`, base b142e495; head the first form, `ab/bdn.txt`; head2 the final form for
 the rows its conversion touches, `ab/bdn2.txt`; three rounds, order alternating, default widths and
 `DOTNET_EnableAVX2=0`; the AVX2 width, `DOTNET_EnableAVX512=0`, head2 against base, `ab3.sh`, `ab/bdn3.txt`). Every row
 at 0 B (the .NET Parallel.For rows' ~2 KB on both sides are the thread pool's).
@@ -1629,13 +1629,13 @@ kernel: Grade, CountJob2, GradeJob2 and TickJob0 (`~n & m` as AndNot).
 **What stays, and why: the tests' Calm.** `~a & ~b` alone under a select: a not no and takes (De Morgan's
 `~(a | b)` would still leave a not). The fix is swapping the select's arms over `a | b` (shape 13).
 
-**llvm-mca** (`$S/shapes11/lb/`, `loopbound.sh` over Tier1 listings, base b3b7fd12 against head; icelake-server):
+**llvm-mca** (`$S/shapes11/lb/`, `loopbound.sh` over Tier1 listings, base bbc780ba against head; icelake-server):
 Wake level at every width (xmm 17 instructions against 16, about 3.3 against 3.1 cycles; zmm the ternlog note
 above). Rage head better at xmm, ymm and zmm. Grade at ymm and xmm 42 instructions and 8.3 cycles against 45 and
 9.0 (the masked twins 46 / 8.7 against 49 / 9.2); zmm identical. MaskedNarrow at xmm and ymm equal or better (27
 against 29 instructions, 7 against 9); zmm identical.
 
-**A/B** (`$S/shapes11/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base b3b7fd12, three rounds, order alternating; filters
+**A/B** (`$S/shapes11/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base bbc780ba, three rounds, order alternating; filters
 FlagLanesBenchmark, KernelBenchmark.Grade*, VectorFormsBenchmark). Slower only where every round exceeds max(3 %,
 the base's spread). Every row at 0 B.
 
@@ -1666,7 +1666,7 @@ components holding one struct used whole, at 1,000 and 100,000 rows, whole runs 
 against its `SimdMode.Off` twin and three against a loop written by hand: Recompute (eight int stats = base + bonus),
 Grow (eight int stats = base * the row's level, an int component), Snapshot (a 4x4 float matrix copied), Respawn
 (the base copied under `health <= 0`), Show (a matrix copied under a flag), Turn (a quaternion), Sync (a Vector4
-compared with `!=` and copied with a dirty flag). At base (3cbf87c7) every one of them is scalar: a component of
+compared with `!=` and copied with a dirty flag). At base (4ae4556e) every one of them is scalar: a component of
 more than 4 fields was refused before the lane kernel was asked (shape 9's census).
 
 **The form.** Kernel (`Kernel.Lanes` with `Wholes`): a whole value of 5 to 16 lanes of one 4- or 8-byte type, up to 64
@@ -1702,7 +1702,7 @@ float jobs. **What stays scalar, and why** (each a reason EECS055 reports):
 RecomputeJob0 zmm 8 instructions, 2.1 cycles a vector of two rows (ymm 1.8 a row, xmm 1.8 a half row); GrowJob2 zmm
 12 instructions, 2.7 (ymm 10 / 2.1, xmm 11 / 2.4), its LoadRows one VPERMD. The hand-written GrowBatch at ymm 11 / 2.5.
 
-**A/B** (`$S/shapes12/ab/ab.sh`, `cmp.py`, `bdn2.txt`, `rr.txt`; base 3cbf87c7 with the benchmark file, head this
+**A/B** (`$S/shapes12/ab/ab.sh`, `cmp.py`, `bdn2.txt`, `rr.txt`; base 4ae4556e with the benchmark file, head this
 branch; three rounds, order alternating, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX2=0`). Slower
 only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
 
@@ -1775,8 +1775,8 @@ zero vector is an and (next item). The walk reads its comparison constant as a m
 [reloc]`), folded by the JIT, no column ref reloaded. `inlining.sh` over FlagLanes and Kernel at default widths and
 `DOTNET_EnableAVX512=0`, base and head: every generated job inlined.
 
-**A/B** (`$S/shapes13/ab/ab.sh`, `cmp.py`, `cmp3.txt`, `rr.txt`; base 0d137417 with the Calm benchmark copied in, head
-11844da9; three rounds, order alternating, filters FlagLanesBenchmark and KernelBenchmark.Grade*). Slower only where
+**A/B** (`$S/shapes13/ab/ab.sh`, `cmp.py`, `cmp3.txt`, `rr.txt`; base e18057ba with the Calm benchmark copied in, head
+09245ca2; three rounds, order alternating, filters FlagLanesBenchmark and KernelBenchmark.Grade*). Slower only where
 every round exceeds max(3 %, the base's spread). Every row at 0 B.
 
 | Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
@@ -1850,7 +1850,7 @@ vector). Calm's walk: xmm 15 instructions 3.1 / 3.1 -> 13, 2.8 / 3.1; ymm the sa
 uniform's broadcast). The 128-bit loop under AVX-512 was `vpternlogd` of the zero (one op) and is `vpand`.
 `inlining.sh FlagLanes` at default widths and `DOTNET_EnableAVX512=0`, base and head: every generated job inlined.
 
-**A/B** (`$S/shapes14/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base b690f767, head 8d2794df; three rounds, order alternating,
+**A/B** (`$S/shapes14/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base c589ac92, head 7b0084bd; three rounds, order alternating,
 filter FlagLanesBenchmark). Slower only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
 
 | Row (head / base) | default widths | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX2=0` |
@@ -1882,7 +1882,7 @@ Done in shape 16.
 
 ### Shape 15: kept rows (branch feat-lane-shapes-kept)
 
-**The form** (Core cd47a167, Generator ba38c210 + 68ac0c2f, `SystemGenerator.Lanes.cs`). A `[MinBy]` / `[MaxBy]` kept
+**The form** (Core 54c8e053, Generator f767f228 + 301e385a, `SystemGenerator.Lanes.cs`). A `[MinBy]` / `[MaxBy]` kept
 row of a 4-byte key and one Entity / EntityId holder (`Kernel.KeptReduction`: ReduceBenchmark's Lowest, the battle
 server's FindNearest, the tests' FindFewest / FindHeaviest / FindLeast) walks the lane kernel instead of its emitted
 loop. Per lane the walk keeps the best key and its row. The row is `LI.Create((int)i) + __kN` with `__kN =
@@ -1900,7 +1900,7 @@ Execute writes it after the run: `if (__w2 >= 0) l2.Value.Who = entities[__w2].I
 - before the one fold, `KeptCombine` writes the step's own selects with B as the kept-so-far and A as the candidate,
   so a tie keeps the lower row, which is in the first half.
 
-The first pairing (c5e1163f) alternated vectors and folded the lanes of both sets. That second fold cost more than
+The first pairing (84a157f0) alternated vectors and folded the lanes of both sets. That second fold cost more than
 the chain saved on runs of 1,000 rows: LowestVector 1,000 at default widths was +12.2 .. +21.8 % in three rounds
 (A/B `bdn2`). The halves replaced it. A walk that two sets would push past `InlinedLocals` (32, counted
 syntactically) keeps one set. FindNearest's interleaved walk (Position's X / Y) is one, so it stays at one chain.
@@ -1915,14 +1915,14 @@ from `Kernel.Vectorize`, which this change does not touch.
   - ReduceBenchmark's LowestVectorJob9.
   - Showcase's FindNearestJob3 (BattleServer.cs).
   - NearestPlayerBenchmark's new Generated row: FindNearest over the nearest-player world. FindNearestRows is its
-    `SimdMode.Off` twin. Both came in 9718779b, the A/B's base.
+    `SimdMode.Off` twin. Both came in 46e4a730, the A/B's base.
 - Tests: ReduceTests FindFewest / FindHeaviest / FindLeast, KeptRows Least / Heaviest, and the new LaneKernelTests and
   GeneratorTests types.
 
 No other job's text changed.
 
 **Asm** (`$S/shapes15/asm`, `asm2`, `asm-head1`; `loopbound.sh`). The cycles are for one iteration of the loop on
-icelake-server and znver4. LoopBound now runs benchmark methods that return their result (f20b79b8).
+icelake-server and znver4. LoopBound now runs benchmark methods that return their result (e6227431).
 
 | Loop | Width | Instructions | icelake-server | znver4 |
 |---|---|---|---|---|
@@ -1944,7 +1944,7 @@ base and head: every generated job inlined.
 
 **A/B** (`$S/shapes15/ab/ab.sh`, `cmp.py`, `cmp3.txt`).
 
-- Base: 9718779b with the LoopBound fix. Head: c44d5301.
+- Base: 46e4a730 with the LoopBound fix. Head: e9c8f122.
 - Three rounds, in alternating order.
 - Filter: ReduceBenchmark Lowest* and NearestPlayerBenchmark.
 - A row is faster, or slower, only where every round is past max(3 %, the base's spread).
@@ -2009,7 +2009,7 @@ through `Kernel.Loops`' broadcast of a uniform, `V.Create<byte>((byte)2)`. The w
 from fields of the walk set in Execute and broadcast them before its loop, and SwitchRules' Tint read all four of its
 arms' literals so.
 
-**The form** (Generator a1e2139c, `SystemGenerator.Lanes.cs`). `NarrowUniformLiteral` reads a uniform of byte, sbyte,
+**The form** (Generator 89f7f26a, `SystemGenerator.Lanes.cs`). `NarrowUniformLiteral` reads a uniform of byte, sbyte,
 ushort or short lanes through `Peeled`: its parentheses, `unchecked` and the casts to the uniform's own type taken off
 (the digits are then its value). `Peeled` is the one reading of a literal's spellings: shape 14's `IsZeroLiteral` is
 now `ZeroLiteral.IsMatch(Peeled(value, null))`, where a zero stays zero through a cast to any lane type. The constant
@@ -2040,8 +2040,8 @@ already hoisted the uniforms' broadcasts into registers. What goes is the prolog
 now `vbroadcastss` of a constant. So the whole runs are level by construction; the change is fewer fields, one constant
 per value, and Wake's masked words on the walk.
 
-**A/B** (`$S/shapes16/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base 49867db8 with the new FlagLanesBenchmark copied in, head
-7072199d; three rounds, order alternating; round 1 every FlagLanes row, rounds 2-3 the changed ones). The new rows
+**A/B** (`$S/shapes16/ab/ab.sh`, `cmp.py`, `cmp3.txt`; base 9847377b with the new FlagLanesBenchmark copied in, head
+6fb61872; three rounds, order alternating; round 1 every FlagLanes row, rounds 2-3 the changed ones). The new rows
 `EnumHoles*` / `BoolHoles*` run Rage and Wake over a world where every eighth row lacks its Fear, so every word is
 masked. Slower only where every round exceeds max(3 %, the base's spread). Every row at 0 B.
 
@@ -2056,7 +2056,7 @@ masked. Slower only where every round exceeds max(3 %, the base's spread). Every
 Level everywhere, as the listings predict. Wake's masked words under SSE leaned slower in two rounds of three (+5.8,
 +4.9) but not in the third; at 512 bits they leaned faster in all three, inside the base's spread.
 
-**Proof.** `GeneratorTests.NarrowLiteralUniformsAreConstantsOfTheWalk` (400a73f9): Rage (an enum's members), Tint (a
+**Proof.** `GeneratorTests.NarrowLiteralUniformsAreConstantsOfTheWalk` (fa8921b2): Rage (an enum's members), Tint (a
 switch's arms) and Wake take the kernel with no narrow uniform left, each zero one `LB.Create((byte)0)`, never
 `unchecked((byte)0)`; a negative `(sbyte)-3` stays a uniform. Rage, Tint, Wake, Quiet, Rest and Pick were already
 checked bit for bit against their `SimdMode.Off` twins with and without holes (`KernelTests`, `SwitchLoopTests`,
@@ -2087,7 +2087,7 @@ presence `__has`, the tail of a loop that marks rows), so RageJob0's emitted mas
 walk (68) paid alike. 16-bit lanes the same way (`Spread16`: four rows per multiply). The walk, `Keep<M>` and the
 runner cost what the whole runs cost; the expansion was the difference.
 
-**The form** (Core 3531818e, `Interleaved.cs`). The word is broadcast into every 8-byte lane (`vpbroadcastq`), a byte
+**The form** (Core ab75972d, `Interleaved.cs`). The word is broadcast into every 8-byte lane (`vpbroadcastq`), a byte
 shuffle whose constant indices stay in their 16-byte lane gives each lane the byte of the word holding its row's bit
 (`vpshufb`, which the JIT emits for `Vector512.Shuffle` / `Vector256.Shuffle` / `Vector128.Shuffle` of in-lane
 constant indices; NEON `tbl` on ARM64), and each lane is tested against its bit (`vpandd; vpcmpeqb`). Five instructions
@@ -2112,7 +2112,7 @@ accelerate computes the same lanes in software. x64's baseline in .NET 10 has SS
 change: the generated text of every job is base's byte for byte.
 
 **Asm** (`$S/shapes17/asm/`: `loopbound.sh FlagLanesBenchmark 100000 EnumHolesVector,BoolHolesVector` and
-`VectorFormsBenchmark 100000 Vector`, base e170070a against head 44ddcc3e, icelake-server cycles per iteration by
+`VectorFormsBenchmark 100000 Vector`, base 58be035e against head 880ad3dd, icelake-server cycles per iteration by
 llvm-mca; the probe of the three forms under FullOpts, `$S/shapes17/probe`):
 
 | Loop | Width | base instr. | head instr. | base cycles | head cycles |
@@ -2132,7 +2132,7 @@ compare's k-mask into a vector, `vptestmb; kortestq` for the kernel's "no lane p
 by `vpternlogd`. `inlining.sh FlagLanesBenchmark`, `VectorFormsBenchmark` and `KernelBenchmark`, at default widths and
 `DOTNET_EnableAVX512=0`, base and head: every generated job inlined.
 
-**A/B** (`$S/shapes17/ab/ab.sh`, `cmp.py`, `cmp234.txt`; base e170070a, head 44ddcc3e; the rows whose jobs build a
+**A/B** (`$S/shapes17/ab/ab.sh`, `cmp.py`, `cmp234.txt`; base 58be035e, head 880ad3dd; the rows whose jobs build a
 narrow lane mask, FlagLanes' whole rows and Brighten's whole runs as controls, VectorForms' 4-byte cases and Pow as
 others). The container restarted inside round 2, and the machine ran about 30 % faster after it, so round 1 (both sides
 before the restart) is read on its own, and def's round 2 was run again with both sides after it. The verdict is over
@@ -2163,7 +2163,7 @@ whole runs pay once per run.
 
 **Proof.** `LaneSizesTests.RowsAreTheLanesOfTheRowsOfAWord` now checks `ILane.Rows` from every first row of the word
 (a run starts anywhere in it; it stepped by whole vectors) with the empty and the full word, and the new
-`NarrowLaneMasksAreTheRowsOfAWord` checks `Interleaved.Lanes8` / `Lanes16` alike (44ddcc3e). The jobs with holes were
+`NarrowLaneMasksAreTheRowsOfAWord` checks `Interleaved.Lanes8` / `Lanes16` alike (880ad3dd). The jobs with holes were
 already bit for bit against their `SimdMode.Off` twins (`LaneSizesTests`, `KernelTests`, `SwitchLoopTests`,
 `StructuralLoopTests`: masked words, `Maybe<T>` of narrow lanes, marked rows). A mutation (a wrong index byte at 512 bits and a
 wrong 16-bit lane at 256) failed 12 tests of LaneSizes and KernelTests at default widths and 9 under
@@ -2204,7 +2204,7 @@ alive rows, the passing rows' line and bounds), its values in stack slots around
 the "no lane passes" test materialized the mask (`vpmovm2b`) to test it (`vptestmb; kortestq`) on the vector ports,
 ahead of the vector's loads, where the shifted word the mask is built from answers it in a scalar test.
 
-**The form** (Core 8d018d87, Generator cf7c5501, Core eaa6cb9e; Core a72e18cf, Generator 1ad7059c after the A/B below).
+**The form** (Core 3b35bfd9, Generator c35b80d4, Core 3706bfe4; Core a3c46519, Generator 13e7f56e after the A/B below).
 
 - `RowWords` (`Queries/Query.cs`), set up once per table or chunk from the `RowFilter`: where one presence column
   alone decides which rows pass (`RowFilter.Decider`: no WithAny, no tick test, exactly one required or excluded
@@ -2216,15 +2216,15 @@ ahead of the vector's loads, where the shifted word the mask is built from answe
   tests each word's ids), so a table of sparse holes no longer pays the walk per whole word.
 - `LaneKernel.Lanes` / `LanesOf` test the vector's rows in the word first (`AnyRow`: `shrx; test; je`), then build
   the lane mask from the same shifted word; the walk loses `vptestmb; kortestq` and the branch waits on no vector.
-- The walk holds no register more than base's across the job. The first head (eaa6cb9e) kept the filter and the
+- The walk holds no register more than base's across the job. The first head (3706bfe4) kept the filter and the
   table inside `RowWords`; with the table also live as `MaskedRuns`' argument, the job's inlined row loop of a scalar
   masked word ran one register short and spilled one per row (`asm/rig-maskedruns-head-avx2.asm`, Tier1 of
   RigHolesGenerated at 1,000 rows under `DOTNET_EnableAVX512=0`: `mov [rbp-0xD8], r13` ... `mov r13, [rbp-0xD8]`
   around every row's body; base's loop has none), 5-12 % slower in all three rounds under AVX2 and SSE (first A/B
-  below). `RowWords` now holds the two scalars alone, its fallbacks taking the walk's own filter and table (a72e18cf);
+  below). `RowWords` now holds the two scalars alone, its fallbacks taking the walk's own filter and table (a3c46519);
   with them in registers the loop still reloaded the count of words per row (`asm/rig-maskedruns-head4-avx2.asm`), so
   `MaskedRuns` keeps neither that count (the loop tests `w << 6 < count`, the calls compute it) nor `first` (a word
-  starts at `Math.Max(w << 6, end)`: `end` is `first` in the first word and at most `w << 6` after) (1ad7059c). Its row
+  starts at `Math.Max(w << 6, end)`: `end` is `first` in the first word and at most `w << 6` after) (13e7f56e). Its row
   loop is spill-free again (`asm/rig-maskedruns-head5-avx2.asm`).
 
 The generated text of every job is base's (`$S/shapes18/gentext.sh`, `gendiff.py`, `gen/normalized-diff.txt` on the
@@ -2234,25 +2234,25 @@ final head: the benchmarks' and the unit tests' generator output with the tree's
 **Asm** (Tier1, 512 bits, Wake's masked word through `MaskedRuns`, instructions on the path of one masked word of
 64 passing-or-not rows, counted per block; the walk's loop by llvm-mca, icelake-server):
 
-| | base fbcbf3f8 | RowWords (cf7c5501) | eaa6cb9e | final 1ad7059c |
+| | base ed0be348 | RowWords (c35b80d4) | 3706bfe4 | final 13e7f56e |
 |---|---|---|---|---|
 | a masked word's path through MaskedRuns | 174 | 117 | 116 | 122 |
 | of which the walk's vector | 29 (8.1 cycles) | 29 (8.1) | 27 (6.8) | 27 (6.8) |
 | of which the passing rows (`Word` / `RowWords`) and `NextWord` | 65 | 11 | 11 | 11 |
 
-The final head's 6 more than eaa6cb9e's are the `RowFilter` passed by value to `RowWords`' inlined members: the JIT
+The final head's 6 more than 3706bfe4's are the `RowFilter` passed by value to `RowWords`' inlined members: the JIT
 stores the struct's two fields to a stack copy twice a word (`[rbp-0x80]` / `[rbp-0x78]`, `[rbp-0x98]` / `[rbp-0x90]`,
 `asm/wake-maskedruns-head3-def.asm`) for the fallback's instance call it never takes there (follow-up below). What is
 left of the path, about 80 instructions, is the walk over words (the word's range, the pending run's two bounds and
 its tests, tombstones' test, the passing rows' line, the span refs handed to the job's Execute) with its locals in
 stack slots: no one of them is the cause of a cycle on its own.
 
-**A/B** (BenchmarkDotNet, `$S/shapes18/ab/ab.sh`, three rounds alternating order, base fbcbf3f8 against the head, at
+**A/B** (BenchmarkDotNet, `$S/shapes18/ab/ab.sh`, three rounds alternating order, base ed0be348 against the head, at
 default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes Enum / Bool and their holes rows,
 VectorForms' Vector rows, Kernel's Brighten and every holes row; a row is slower only if every round exceeds
-max(3 %, base spread)). The first head, eaa6cb9e (`ab/cmp-v1.txt`): every holes row faster or level, controls level,
+max(3 %, base spread)). The first head, 3706bfe4 (`ab/cmp-v1.txt`): every holes row faster or level, controls level,
 but RigHolesGenerated at 1,000 rows slower in all three rounds under AVX2 (+6.3 / +12.1 / +5.2 %, spread 2.6) and
-SSE (+5.9 / +4.6 / +4.8 %, spread 4.2), the spill per row above. The final head, 1ad7059c (`ab/cmp-bdn2.txt`), head
+SSE (+5.9 / +4.6 / +4.8 %, spread 4.2), the spill per row above. The final head, 13e7f56e (`ab/cmp-bdn2.txt`), head
 against base, % per round:
 
 | row | default | AVX512=0 | AVX=0 |
@@ -2277,9 +2277,9 @@ over five hole patterns (`HolePattern`: none, every word masked, sparse holes wi
 passing row / one hole / none in turn, the table's first and last rows), the holes removed in place on even rows and
 disabled on odd ones, Tilt beside Dim so Rage and Sway read two columns with holes (no one column decides:
 `RowFilter.Word`), and a new pair `ExcludedLaneSystem` / `ExcludedLaneRows` whose `[Without<Dim>]` table's excluded
-column decides (its words inverted), bit for bit against the `SimdMode.Off` twins (9417ca05). KernelTests' hole
+column decides (its words inverted), bit for bit against the `SimdMode.Off` twins (806ad6a7). KernelTests' hole
 patterns (4-byte lanes, flat jobs, tails) run through the same `MaskedRuns`. Mutations (`$S/shapes18/mutate.sh`,
-`mutate.out`, on eaa6cb9e): the excluded column not inverted (140 failures), `WholeEnd` one word too far (3),
+`mutate.out`, on 3706bfe4): the excluded column not inverted (140 failures), `WholeEnd` one word too far (3),
 `NextPassing` skipping every word (24), `AnyRow` missing the vector's last row (22), the indexer passing every row
 (142); `WholeEnd` bounded by the partial last word instead of the whole words is equivalent (that word is whole only
 when its rows all pass). With holes only disabled (the test's old form), the flip mutation passed: Lift's excluded
@@ -2320,7 +2320,7 @@ digits, and `Peeled` never peeled a sign: its cast pattern (`ZeroCast`, looking 
 Execute and broadcast before the loop: Kernel.Narrow's own `unchecked((byte)(-3))` (a compare `t.Value < -3` in
 unsigned lanes: LaneSizes' Sway), a constant's `(sbyte)(-128)`, `(short)(-32768)`, a minus over a cast `-(sbyte)3`.
 
-**The form** (Generator 102467a5, f2c1a56f; `SystemGenerator.Lanes.cs`).
+**The form** (Generator 568d6c8b, 2772fb15; `SystemGenerator.Lanes.cs`).
 
 - `Peeled(value, castTo, out negated)` is still the one reading of a literal's spellings: with the uniform's type it
   also peels a prefix cast to that type and a unary minus (not `--`), toggling `negated`; `IsZeroLiteral` passes no
@@ -2329,7 +2329,7 @@ unsigned lanes: LaneSizes' Sway), a constant's `(sbyte)(-128)`, `(short)(-32768)
   `NarrowUniformLiteral` writes it in the lanes' own range, a negative one with its sign in parentheses,
   `(sbyte)(-3)`: Tidy's parenthesis pass reads `(sbyte)-3` as a parenthesized name minus 3. `NarrowLiteral` (the
   token the step's text admits) accepts that spelling.
-- All bits set (-1, `(byte)255`, `(ushort)65535`) stays a uniform (f2c1a56f, after the first A/B below): the JIT
+- All bits set (-1, `(byte)255`, `(ushort)65535`) stays a uniform (2772fb15, after the first A/B below): the JIT
   rematerializes an all-ones constant inside the loop at 256 and 128 bits (`vpcmpeqd ymm5, ymm5, ymm5` a vector,
   `asm/FlagLanesBenchmark-head-avx2.asm`, Steady's `EveryRow` walk, 18 instructions against base's 17) where it held
   the uniform's broadcast in a register. llvm-mca reads the idiom as a dependency on the register (7.0 cycles, chain);
@@ -2352,7 +2352,7 @@ a constant that became a uniform:
 **Asm** (Tier1, `tools/perf/loopbound.sh` at 100,000 rows, `asm/*.lb`, instructions and llvm-mca icelake-server cycles
 a vector):
 
-| Loop | base c6c12d35 | first head e2b245b0 | final head |
+| Loop | base b28cb15a | first head 1ae94ce1 | final head |
 |---|---|---|---|
 | Steady, whole run, 512 bits | 13 (3.1) | 13 (3.1) | 13 (3.1) |
 | Steady, masked word, 512 bits | 102 | 100 | 102 |
@@ -2362,10 +2362,10 @@ a vector):
 | NegativeNarrow, masked walk, AVX2 | 31 | 32 (two constants rebroadcast `vbroadcastss [rip]` in the loop) | 32 |
 
 **A/B** (BenchmarkDotNet, `$S/shapes19/ab/ab.sh`, three rounds alternating order, base = the head tree with
-c6c12d35's generator, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Signed, Short,
+b28cb15a's generator, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Signed, Short,
 Enum and Bool rows, VectorForms' Vector rows; a row is slower only if every round exceeds max(3 %, base spread)).
 
-The first head, e2b245b0 (`ab/cmp-v1.txt`): every row level or faster at 0 B but SignedVector under AVX2, +6.2 / +5.8
+The first head, 1ae94ce1 (`ab/cmp-v1.txt`): every row level or faster at 0 B but SignedVector under AVX2, +6.2 / +5.8
 / +3.5 % (spread 1.8), the rematerialized all-ones above (SSE +10.1 / +2.7 / +4.3, spread 8.5: level). The final
 head (`ab/cmp-v2.txt`), head against base, % per round:
 
@@ -2385,11 +2385,11 @@ BoolVector, whose text did not change, +13.9 / +4.4 there; round 3, run alone, -
 the same 13 instructions on base and both heads, the loop at the same offset (0x2E, no padding) as on the first head,
 which was level there in all three rounds (+1.8 / +0.6 / -0.6).
 
-**Proof.** `LaneSizesTests.NegativeLiteralsTakeTheLaneKernel` / `NegativeLiteralsMatchTheMethodBitForBit` (5165cf1b):
+**Proof.** `LaneSizesTests.NegativeLiteralsTakeTheLaneKernel` / `NegativeLiteralsMatchTheMethodBitForBit` (bded227e):
 four methods over sbyte and short lanes (Floor, Flip, Sink, Drop: -1, -3, -100, -128, -32000, -32768 in every
 spelling: a literal converted, a cast of a negative literal, a minus over a cast, the sign in parentheses) bit for bit
 against their `SimdMode.Off` twins at every length and hole pattern, the rows starting at the boundaries (-128, -127,
-127; -32768, -32767, 32767). `GeneratorTests.NarrowLiteralUniformsAreConstantsOfTheWalk` (5165cf1b, 30852be2): N, Q
+127; -32768, -32767, 32767). `GeneratorTests.NarrowLiteralUniformsAreConstantsOfTheWalk` (bded227e, fc7a2dc2): N, Q
 and P keep no uniform and no `unchecked` (`LB.Create((byte)253)` beside `LSB.Create((sbyte)(-3))`, `(sbyte)(-2)`,
 `(short)(-32768)`), U keeps -1 a uniform, Tint's 255 its one uniform. Mutation: negation ignored in `Peeled`, 249 of
 292 LaneSizes and NarrowLiteral tests failed.
@@ -2427,7 +2427,7 @@ register (`vpmovm2b zmm, k1`) and the select was bitwise logic (`vpternlogd ...,
 `ConditionalSelect` from a bare `Vector512<T>` gives `vpcmpeqb k1; vpblendmb zmm {k1}`; the same mask returned through
 `Lane512<T>` (by a `switch` or by conditionals) gives `vpcmpeqb k1; vpmovm2b; vpternlogd`.
 
-**The form** (Core af22ce35, Generator 7ff690e5, benchmarks 88c9621e).
+**The form** (Core 76d3b3b4, Generator 44957881, benchmarks b15d65f5).
 
 - `Interleaved.LanesIn512<T>(rows, first)`: the 512-bit lane mask of the rows by `T`'s size as conditionals the JIT
   folds (`Lanes8In512` ... `Lanes64In512`), a bare vector. `Lane512<T>.Rows` wraps it.
@@ -2453,8 +2453,8 @@ llvm-mca (icelake-server, cycles a vector): Wake's masked walk 7.1 to 6.4, Maske
 Brighten 25 to 24 (5.4 to 5.2), Step 36 to 35 (10.0 to 9.6). Under `DOTNET_EnableAVX512=0` every 256 and 128-bit walk
 is the same listing on both sides except Step's 256-bit walk (one `mov` less, register choice).
 
-**A/B** (BenchmarkDotNet, `$S/shapes20/ab/ab.sh`, three rounds alternating order on a quiet machine, base 282889f1
-against head 88c9621e, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Enum, Bool and
+**A/B** (BenchmarkDotNet, `$S/shapes20/ab/ab.sh`, three rounds alternating order on a quiet machine, base 2d39e161
+against head b15d65f5, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Enum, Bool and
 *Holes rows, VectorForms' Vector rows, Kernel's Brighten, *Holes and HolesHaul rows; L33's bar: a row is slower only if
 every round exceeds max(3 %, base spread)). `ab/cmp-v1.txt`, head against base, % per round:
 
@@ -2478,12 +2478,12 @@ changed (Brighten's EveryRow walk and Cycle's masked loop are the same instructi
 The change is shorter code at the same speed: a masked word's 512-bit vector is few instructions of a walk bound by its
 loads and the per-word work outside it (shape 18).
 
-**Proof.** `LaneSizesTests.KeepWritesTheLanesOfTheRowsOfAWord` (30a71386): Keep of PassingRows writes the value in the
+**Proof.** `LaneSizesTests.KeepWritesTheLanesOfTheRowsOfAWord` (ac644410): Keep of PassingRows writes the value in the
 lanes of the word's rows from i and keeps the old one in the others, Keep of EveryRow is the value, at each width and
 byte, short, int, float and long lanes, every i, words 0, all ones, the two ends and random ones. The generated text's
 Keep with the word and row (GeneratorTests, ParallelForTests' expected text).
 
-Gate on head 88c9621e (`$S/shapes20/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 and
+Gate on head b15d65f5 (`$S/shapes20/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 and
 net11.0 (5,675 passed, 17 skipped each); the vector-loop classes, TileTests, QueryFilter and Disable under
 `DOTNET_EnableAVX512=0` (2,359 passed), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,331 each) and
 `DOTNET_EnableHWIntrinsic=0` (2,323) on both runtimes; `tools/perf/inlining.sh` of FlagLanes, VectorForms and Kernel
@@ -2536,7 +2536,7 @@ The representation is the cause that matters: the k combination alone (K8) saves
 bytes saves four, and as bytes the existing select tree (shape 6's `Trees` form) gets within one of the k form without
 a new kernel member or a bare-vector path in the generator.
 
-**The form** (Generator 050f33cb, tests 56ed4dbc). `SystemGenerator.BoolBytes`, in the 512-bit (`Trees`) step of
+**The form** (Generator 0c213704, tests 2fd2d310). `SystemGenerator.BoolBytes`, in the 512-bit (`Trees`) step of
 byte lanes only: a bool column loaded as a mask, written once from masks combined (plainly or through a masked word's
 `ConditionalSelect(__pass, x, old)`), read nowhere else but in that write and the store, becomes its bytes: the load
 raw, its read inside the masks `GreaterThan(bytes, 0)` (a leaf like any compare), the write
@@ -2554,8 +2554,8 @@ LB.Store(__c1_0, ref e1, i);
 
 Over every benchmark's generated files only Wake's (`Flags.*.ForEach.g.cs`) changed.
 
-**Asm** (Tier1, `tools/perf/loopbound.sh` at 100,000 rows, `asm/*-{basef,headf}-{def,avx2}.{asm,lb}`, base 2fa0505f
-against head 56ed4dbc).
+**Asm** (Tier1, `tools/perf/loopbound.sh` at 100,000 rows, `asm/*-{basef,headf}-{def,avx2}.{asm,lb}`, base 7fcc57b6
+against head 2fd2d310).
 
 | Walk | base | head |
 |---|---|---|
@@ -2570,8 +2570,8 @@ MaybeParallel 60 / 63, MaskedNarrow's 256-bit EveryRow 22 / 162 with the OSR bod
 FlagLanes Calm and Steady captured in one listing and not the other). Wake's 256 / 128-bit walks now run through
 `ILaneForms1.Vectors` (the job has a `Trees` form), the same instructions in its loop.
 
-**A/B** (BenchmarkDotNet, `$S/shapes21/ab/ab.sh`, three rounds alternating order, base 2fa0505f against head
-56ed4dbc, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Enum, Bool and *Holes rows,
+**A/B** (BenchmarkDotNet, `$S/shapes21/ab/ab.sh`, three rounds alternating order, base 7fcc57b6 against head
+2fd2d310, at default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`; FlagLanes' Enum, Bool and *Holes rows,
 VectorForms' Vector rows, Kernel's Brighten, *Holes and HolesHaul rows; L33's bar). `ab/cmp.txt`, head against base,
 % per round:
 
@@ -2596,7 +2596,7 @@ write, which keeps its emitted loops) against `SimdMode.Off` twins at every leng
 masked words too, three rounds; `GeneratorTests.ABoolWrittenFromMasksCombinedIsItsBytesAtFiveTwelveBits` (the `Trees`
 text, `Vectors` keeping the negated store, a bool read after its write left alone).
 
-Gate on head 56ed4dbc (`$S/shapes21/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 (5,820
+Gate on head 2fd2d310 (`$S/shapes21/gate.sh`, `gate/`): Release build 0 warnings; the full suite on net10.0 (5,820
 passed, 17 skipped) and net11.0 (5,819 passed, 17 skipped); the vector-loop classes, TileTests, QueryFilter and
 Disable under `DOTNET_EnableAVX512=0` (2,503 passed), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,475 each) and
 `DOTNET_EnableHWIntrinsic=0` (2,467) on both runtimes; `tools/perf/inlining.sh` of FlagLanes, VectorForms and Kernel
@@ -2638,7 +2638,7 @@ its flip. And the `RowWords` members, taking the filter by value, stored it to a
 the job, `RunMasked1` copied the job's walk before testing for a whole 512-bit word, so the other widths' copy was
 stored to the frame on the whole word's path too (`[rbp-0x208]` / `[rbp-0x210]`, beside the job's own spans).
 
-**The form** (Core b2aca44d, Generator f7ae41b4, Core 6dc3347d).
+**The form** (Core 390fbc01, Generator b8a0164a, Core fd69367a).
 
 - `RowWords`' members take the filter by `in` (`MaskedRuns` passes its parameter's address: its home is written once
   in the prolog, no copy per word), which frees r14 / r15 for the word's row and the pending run's end.
@@ -2657,7 +2657,7 @@ it (`[rbp-0x7C]`), 101 instructions either way; the local reads better.
 **Asm** (Tier1, the path of one masked word of Wake through `MaskedRuns`, every block counted once but the job's
 vector loop, which runs once at 512 bits and twice at 256; frame accesses are the instructions naming `[rbp...]`):
 
-| Wake's masked word | base 00aa2a6a | `in` (in1) | + the copy (in2) | + the row loop (in3) | head (in4 / head1) |
+| Wake's masked word | base 9a200d22 | `in` (in1) | + the copy (in2) | + the row loop (in3) | head (in4 / head1) |
 |---|---|---|---|---|---|
 | 512 bits: instructions (frame accesses) | 117 (33) | 113 (25) | 110 (22) | 110 (21) | 101 (19) |
 | of which the job's vector loop | 22 | 22 | 22 | 22 | 23 (its `jmp` back) |
@@ -2672,7 +2672,7 @@ What is left, about 78 instructions: the table (r14) still spilled and reloaded 
 register, `at` and `bits` through the frame across `AliveRows` / `MaskedRun`, the word (`[rbp-0x4C]`) for the cold
 calls, and the job's own spans and length stored before its whole-word test (4 stores) for the other widths' path.
 
-**A/B** (base 00aa2a6a against head 8c4f14b5, frozen trees; three rounds in alternating order under each setting;
+**A/B** (base 9a200d22 against head f3898ddf, frozen trees; three rounds in alternating order under each setting;
 `ab/cmp.txt`; head/base % per round, verdict by L33: a row is slower only if every round exceeds max(3 %, the base's
 spread)). No row is slower in any setting; 9 of 78 rows are faster in all three rounds (the hole patterns of FlagLanes,
 MaskedParallel / NegativeNarrow / MarkNarrow, HolesHaul at AVX=0), the rest level. Every row is 0 B (Pow under AVX512=0
@@ -2718,7 +2718,7 @@ every third word, on one row a 4,096-row block, on the last row and on none; a m
 filter by `in`, the row loop, no `NextWord`). The hole patterns of `LaneSizesTests` and `KernelTests` run every width
 through the same walk.
 
-**Gate** (`gate.sh`, on head 8c4f14b5): Release build 0 warnings; full suite net10.0 5,967 / net11.0 5,966 passed (17
+**Gate** (`gate.sh`, on head f3898ddf): Release build 0 warnings; full suite net10.0 5,967 / net11.0 5,966 passed (17
 skipped); the vector-loop classes under `DOTNET_EnableAVX512=0` (2,649 passed), `DOTNET_EnableAVX=0` and
 `DOTNET_EnableAVX2=0` (2,621 each) and `DOTNET_EnableHWIntrinsic=0` (2,613) on both runtimes; `inlining.sh` of FlagLanes
 (19), VectorForms (2) and Kernel (114) at default widths and `DOTNET_EnableAVX512=0`: every generated job inlined;
@@ -2767,7 +2767,7 @@ generated text of both sides (`gen-base`, `gen-h1`), the scripts and the reports
    against 5, about -37 %, the measured -31.5 to -40.5 %. The gain was in the loop's chain, which the model
    understates, not outside the loop.
 
-**The form** (Core ab0733c0, Generator ce46e45c).
+**The form** (Core e493d0f2, Generator 516212bd).
 
 - `LaneKernel.KeptRow` (Core `VectorLoops/LaneKernel.Kept.cs`; `ILane.KeptRow` at Lane512 / 256 / 128): a kept row's
   lanes folded by a tree of halves, each step the step's own select (a strictly better key, or an equal key and a
@@ -2796,8 +2796,8 @@ compares, `vpternlogd`, `pshufd`); at 256 bits the same tree of and / andn / or.
 is gone but the first half's running row is stored and reloaded once a pair (`[rbp-0x10]`, xmm0, which the tail
 loop's `pblendvb` pins). FindNearest under SSE keeps the scalar job on both sides (x64 has no 128-bit deinterleave).
 
-**A/B** (`ab/cmp.txt`, three rounds, alternating order, base 50e6f228 with BattleServerBenchmark's Census row added,
-head 44c88318; head/base % per round, L33's bar max(3 %, the base's spread); every row 0 B):
+**A/B** (`ab/cmp.txt`, three rounds, alternating order, base 8a69129f with BattleServerBenchmark's Census row added,
+head c143854f; head/base % per round, L33's bar max(3 %, the base's spread); every row 0 B):
 
 | Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
 |---|---|---|---|
@@ -2838,7 +2838,7 @@ turning the row compare around fails 78 of 137 cases. `KeptRowsTakeTheLaneKernel
 FindWeakest against a row-by-row twin every fourth tick of 240. `GeneratorTests.AKeptRowWalksTheLaneKernel`: the
 running row, KeptRow, the second half's assignments, the two sets of the interleaved walk, no `Element(`.
 
-**Gate** (`gate.sh`, on head 44c88318): Release build 0 warnings; full suite net10.0 / net11.0 5,969 passed each (17
+**Gate** (`gate.sh`, on head c143854f): Release build 0 warnings; full suite net10.0 / net11.0 5,969 passed each (17
 skipped); the vector-loop classes with ReduceTests and BattleServerTests under `DOTNET_EnableAVX512=0` (2,723 passed),
 `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,695 each) and `DOTNET_EnableHWIntrinsic=0` (2,687) on both runtimes;
 `inlining.sh` of ReduceBenchmark (22), NearestPlayerBenchmark (5) and BattleServerBenchmark (2) at default widths and
@@ -2859,10 +2859,10 @@ the example page (en, zh) clean.
 
 `$S/shapes24/` holds the listings (`asm/`: Tier1 of ReduceBenchmark's LowestVector and BoundsParallelGenerated,
 VectorFormsBenchmark's Vector (MaskedKept, the new case) and NearestPlayerBenchmark's Generated at 100,000 rows,
-`base` f3ad6732, `h1` 99eaabce, `i4` / `i5` the two tail forms tried, under default widths, `DOTNET_EnableAVX512=0` and
+`base` 3a27df10, `h1` 15510673, `i4` / `i5` the two tail forms tried, under default widths, `DOTNET_EnableAVX512=0` and
 `DOTNET_EnableAVX=0`, with `loopbound.sh`'s llvm-mca rows and `keep-*` loop bodies), the k-mask probe (`probe/`), the
-generated text (`gen-base`, `gen-h1`), the scripts and the reports (`ab/`, `gate/`). Base f3ad6732 is d64cde12 with
-VectorFormsBenchmark's MaskedKept case (a `[MinBy]` kept row over masked words in parallel, f3ad6732), as shape 23
+generated text (`gen-base`, `gen-h1`), the scripts and the reports (`ab/`, `gate/`). Base 3a27df10 is f46ba11b with
+VectorFormsBenchmark's MaskedKept case (a `[MinBy]` kept row over masked words in parallel, 3a27df10), as shape 23
 added its Census row.
 
 **The causes**, one per item shape 23 left.
@@ -2887,7 +2887,7 @@ added its Census row.
    not CSE it. Written as one block (`if (i < end)`, i4) it stays two compares. Both read the same registers, so the
    second is one uop off the chain, once per run and width.
 
-**The form** (Core 5ef1344d and b43c7ea5, Generator 815cca88, da2d9e2f and 4aff35b2).
+**The form** (Core 3e69b6f7 and 07a3e9d5, Generator 9288df44, 06fe2a78 and 9772ee76).
 
 - `LaneKernel.MinAcross` / `MaxAcross` (Core `VectorLoops/LaneKernel.Folds.cs`, formerly `LaneKernel.Kept.cs`; ILane's
   members at Lane512 / 256 / 128): the lanes folded by a tree of halves (512 -> 256 -> 128, then the lanes moved down by
@@ -2905,7 +2905,7 @@ added its Census row.
   then the pairs from `__h = i + (end - i) / 2`; the runners' ends are whole vectors of each width, so the walk has no
   loop after the pairs and ends with the fold. The odd vector's block keeps item 4's second compare.
 
-**Asm** (Tier1, per loop iteration; llvm-mca cycles, icelake-server / znver4; base f3ad6732, head da2d9e2f's text, i5):
+**Asm** (Tier1, per loop iteration; llvm-mca cycles, icelake-server / znver4; base 3a27df10, head 06fe2a78's text, i5):
 
 | Loop | Width | base | head |
 |---|---|---|---|
@@ -2923,7 +2923,7 @@ the emitted loops on both sides (no 128-bit deinterleave on x64).
 **A/B** (`ab/cmp.txt`, three rounds, alternating order; head/base % per round, L33's bar max(3 %, the base's spread);
 every row 0 B):
 
-Round set 1 (`ab/cmp.txt`, base f3ad6732 against 5b231fcc, all the rows below):
+Round set 1 (`ab/cmp.txt`, base 3a27df10 against f89f0ab5, all the rows below):
 
 | Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
 |---|---|---|---|
@@ -2946,7 +2946,7 @@ helper it went through (`MinAcross` -> `Across` -> three `Pick` and three `Down`
 the job reached the JIT's 512 locals: the inliner's failures under SSE4.1 (`tools/perf/Inlining`, every failure of
 `Spread_0` listed) gained `Vector128.Count`, `CountWhereAllBitsSet`, `Cell`'s constructor, `TileRow.Y` / `Z` and the
 accessor to the method, all "too many locals", the first two in the row loop. `MinAcross` / `MaxAcross` within 128 bits
-are now one body each (Core b43c7ea5: the swap and the shifts written out, no helper), and the job's failures are
+are now one body each (Core 07a3e9d5: the swap and the shifts written out, no helper), and the job's failures are
 base's set again (the folds themselves calls past the limit, as base's `get_Item` were). The Bounds walk's Tier1 is
 unchanged by it (no stack store in the walks at 512 or 256 bits; base: 18 and 9).
 
@@ -2955,11 +2955,11 @@ operations of Spread's 128-bit walk left as calls in the parallel runner (`ForEa
 every job inlined). Spread (a float Min and Max into a `Reduce<T>`) crossed `InlinedWalkOperations` the other way: base's
 fold loops counted `LF.Count` and `LF.Element` each time, the fold by `LF.MinAcross` counted one, so the runner took the
 walk inlined (`RunInlined`, base `Run`), and each fold brings four inlinees (the lane type's, then LaneKernel's at 512,
-256 and 128 bits). `LaneOperations` counts a Min / Max fold as four (Generator 4aff35b2): Spread is `Run` again, the only
-job of the benchmark project whose runner changed (the generated text against 5b231fcc's: that line and item 3's walks),
+256 and 128 bits). `LaneOperations` counts a Min / Max fold as four (Generator 9772ee76): Spread is `Run` again, the only
+job of the benchmark project whose runner changed (the generated text against f89f0ab5's: that line and item 3's walks),
 and every job of KernelBenchmark inlines at default widths and under `DOTNET_EnableAVX512=0`.
 
-Round set 2 (`ab/cmp2.txt`, base f3ad6732 against b43c7ea5, the rows MinAcross reaches: TileTally, Kernel Tally*,
+Round set 2 (`ab/cmp2.txt`, base 3a27df10 against 07a3e9d5, the rows MinAcross reaches: TileTally, Kernel Tally*,
 Reduce Bounds*, VectorForms at default; three rounds per setting, 0 B): no row slower.
 
 | Row | default | `DOTNET_EnableAVX512=0` | `DOTNET_EnableAVX=0` |
@@ -2973,7 +2973,7 @@ Reduce Bounds*, VectorForms at default; three rounds per setting, 0 B): no row s
 (BoundsParallelHandWritten is the same method over a hand-written `IReduction<T>` combine; both fold four float
 Min / Max fields, so both gain.)
 
-Round set 3 (`ab/cmp3.txt`, base f3ad6732 against 4aff35b2, KernelBenchmark's Spread and Tally rows, three rounds per
+Round set 3 (`ab/cmp3.txt`, base 3a27df10 against 9772ee76, KernelBenchmark's Spread and Tally rows, three rounds per
 setting, 0 B): SpreadGenerated at 1,000 rows -51.8 / -51.8 / -51.1 at default widths with its walk called once per run
 again (the gain is the fold's: base stored both accumulators to the stack for each lane), TallyGenerated at 1,000 -56.0 /
 -56.1 / -55.2 at default and -7.2 / -5.3 / -6.0 under `DOTNET_EnableAVX512=0`, every other row level, no row slower.
@@ -2986,7 +2986,7 @@ words included, so the 512-bit k-mask selects) and the reductions' tests against
 length; `GeneratorTests`: the Min fold through MinAcross and no `__j`, the two-set fold, the odd vector first and no
 loop after the pairs, the masked kept row's 512-bit selects.
 
-**Gate** (`$S/shapes24/gate.sh`, at 4aff35b2): Release build 0 warnings; the full suite 5,970 passed on net10.0 and on
+**Gate** (`$S/shapes24/gate.sh`, at 9772ee76): Release build 0 warnings; the full suite 5,970 passed on net10.0 and on
 net11.0; the vector classes, TileTests, ReduceTests, BattleServerTests and LocalityTests under `DOTNET_EnableAVX512=0`
 (2,766), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,738 each) and `DOTNET_EnableHWIntrinsic=0` (2,730) on both
 runtimes, 0 failed; `tools/perf/inlining.sh` of Reduce, NearestPlayer, BattleServer, VectorForms, Kernel and TileTally at
@@ -3005,10 +3005,10 @@ default widths and `DOTNET_EnableAVX512=0`: every generated job inlined; agents.
 ### Shape 25: the masked word walk's registers, Bulk and Pairs through RowWords (branch feat-lane-shapes-words)
 
 `$S/shapes25/` holds the listings (`asm/`: Tier1 of `MaskedRuns` for FlagLanesBenchmark's BoolHolesVector (Wake) and
-SignedHolesVector and KernelBenchmark's RigHolesGenerated and HolesGenerated, tags `base` 0722c89e, `h1`-`h9` the forms
+SignedHolesVector and KernelBenchmark's RigHolesGenerated and HolesGenerated, tags `base` cabc0716, `h1`-`h9` the forms
 tried, `head` / `head2` / `head4` the A/B trees, under default widths, `DOTNET_EnableAVX512=0` and `DOTNET_EnableAVX=0`),
 the scripts (`asm.sh`, `asm-one.sh`, `path.py`: a block path's instructions and frame accesses) and the reports (`ab/`,
-`gate/`). Base for the A/B is 0722c89e with BulkBenchmark's StunAndLiftArmored (0d473149).
+`gate/`). Base for the A/B is cabc0716 with BulkBenchmark's StunAndLiftArmored (422ce50d).
 
 **The causes**, one per item shape 22 left.
 
@@ -3026,8 +3026,8 @@ the scripts (`asm.sh`, `asm-one.sh`, `path.py`: a block path's instructions and 
    pass (`RowFilter.All`, every case of BulkBenchmark). Pairs (`PairState`'s Passing) reads the words once per table
    and pass: O(words) beside a pair pass of O(pairs).
 
-**The form** (Generator a358bab2, 2ec57ddd, 09c196aa, 3a1fd938; Core 670b9564, 38ef61eb; tests c4a50ad4, 8d2729cd,
-51519c0b).
+**The form** (Generator f61d2da7, 3937a2ee, 55748dcc, 2c6bd855; Core 715c6d33, a570b79e; tests 5b2c4740, f91f3513,
+63e1a018).
 
 - A masked word's rows after its last whole vector run out of line: `__Rest(pass >> i, ref r1[i], ..., rows - i)`, a
   NoInlining method of the job holding the same loop, generated only for a method that does not take its entity (the
@@ -3090,11 +3090,11 @@ Set 1 (`cmp.txt`, base against the tree before the 256-bit gate: every item, Pai
 Every other row (FlagLanes Enum / BoolVector, SignedHoles, Kernel's Brighten, Cycle, Grade, Holes, HolesHaul, RigHoles
 at 1,000 and 100,000, PairFilter's other cases, VectorForms' other cases) level at all three settings.
 
-Set 2 (`cmp2.txt`, base against 09c196aa: the 256-bit gate for every lane size; the masked rows and a control, all
+Set 2 (`cmp2.txt`, base against 55748dcc: the 256-bit gate for every lane size; the masked rows and a control, all
 three settings): HolesGenerated under SSE level (-1.0 / +1.5 / -11.2); FlagLanes Bool / Enum / SignedHolesVector
 -5..-12 % faster at default; **SignedHolesVector under SSE +8.2 / +13.7 / +8.9 slower**; every other row level.
 
-Set 3 (`cmp4.txt`, base against 3a1fd938, the form shipped; SSE, the masked rows): every row level, BrightenHoles at
+Set 3 (`cmp4.txt`, base against 2c6bd855, the form shipped; SSE, the masked rows): every row level, BrightenHoles at
 100,000 faster (-5.2 / -6.4 / -5.3), SignedHolesVector +0.9 / -6.9 / +3.4, HolesGenerated -5.2 / -1.9 / -13.5. At
 default and `DOTNET_EnableAVX512=0` each job's text is set 1's (narrow lanes) or set 2's (4-byte lanes).
 
@@ -3104,7 +3104,7 @@ behind the 256-bit gate with the inline loop for a float one, none for a method 
 against their `SimdMode.Off` twins at every length (a mutation, `__Rest(pass, ...)` without the shift, failed 572 of
 1,958), BulkTests and the pair tests.
 
-**Gate** (`$S/shapes25/gate.sh`, at 51519c0b): Release build 0 warnings (EECS031 in the new benchmark's setup fixed:
+**Gate** (`$S/shapes25/gate.sh`, at 63e1a018): Release build 0 warnings (EECS031 in the new benchmark's setup fixed:
 `Reserve` before its loop); the full suite 5,972 passed (17 skipped) on net10.0 and on net11.0; the vector classes,
 TileTests, ReduceTests, BattleServerTests, LocalityTests and the Masked / Bulk / Pair / FlagLanes tests under
 `DOTNET_EnableAVX512=0` (2,901), `DOTNET_EnableAVX=0` and `DOTNET_EnableAVX2=0` (2,873 each) and
@@ -3122,7 +3122,7 @@ agents.sh 0 problems. The docs check did not run (`react-router` not installed i
 ### Shape 26: shape 21's follow-ups, masks in their lanes and mask registers below 512 bits (branch feat-lane-shapes-bytes)
 
 `$S/shapes26/` holds the listings (`asm/`: Tier1 of FlagLanes, VectorForms and Kernel at 1,000 rows by
-`loopbound.sh`; tags `base` da8f6948, `baseE` (base with FlagLanes' Echo rows), `head` (the first head: the trees at
+`loopbound.sh`; tags `base` e990c8fe, `baseE` (base with FlagLanes' Echo rows), `head` (the first head: the trees at
 every width for every lane size), `head2`, `head4` (UnsignedForms, Passing), `head6` (ColumnLocals) and `head8` (the
 head shipped: Rage's masked words back on their loops); widths `def`, `avx2` (`DOTNET_EnableAVX512=0`), `sse`
 (`DOTNET_EnableAVX=0`) and `w256` (`DOTNET_PreferredVectorBitWidth=256`: AVX512VL with 256-bit vectors, the default
@@ -3235,7 +3235,7 @@ and masked words) begins `ref var e1 = ref this.e1;` for each column it loads or
 loop 24 -> 21 instructions (the three reloads); bdn6 (three rounds, the four settings, every row of ab.sh) has no row
 past the bar from it.
 
-**A/B** (BenchmarkDotNet, `$S/shapes26/ab/ab3.sh`, three rounds alternating order, base da8f6948 with the Echo rows;
+**A/B** (BenchmarkDotNet, `$S/shapes26/ab/ab3.sh`, three rounds alternating order, base e990c8fe with the Echo rows;
 L33's bar). The last run, bdn6 (head6: ColumnLocals on head4), every row of ab.sh at the four settings; head8 differs
 from head6 only in Rage's masked words, which are base's emitted loops again (EnumHolesVector's job identical to
 base's). Rows past the bar, head against base, % per round:
@@ -3280,7 +3280,7 @@ prints `vpcmpfalseub` for a not-equal compare; item 1's K9 on a step of many ble
 ### Shape 27: the constants and masks the walks rebuild (branch feat-lane-shapes-consts)
 
 `$S/shapes27/` holds the listings (`asm/`: Tier1 of FlagLanes and VectorForms at 1,000 rows by `loopbound.sh`; tags
-`base` 5a36a074 and `head1`; widths `def`, `avx2`, `sse`, `w256`; `m2s.py` counts `vpmovm2*` per job), the generated
+`base` 897f68c7 and `head1`; widths `def`, `avx2`, `sse`, `w256`; `m2s.py` counts `vpmovm2*` per job), the generated
 files of the benchmarks (`gen-base`, `gen-head`), the scripts and the reports (`ab/`: `ab.sh`, `cmp.py`, `cmp.txt`;
 `gate/`).
 
@@ -3336,7 +3336,7 @@ the text; it would pay if the JIT hoisted out of the runner's word loop.
 **5. All-ones constants of 4-byte lanes (shape 19): not built.** No benchmark walk has a 4-byte all-ones constant; the
 corpus's one is a test's masked `Keep` of -1 (Neighbors). Its rematerialization is `vpcmpeqd`, one uop and no load.
 
-**A/B** (BenchmarkDotNet, `$S/shapes27/ab/ab.sh`, base 5a36a074 against the head tree, three rounds alternating order,
+**A/B** (BenchmarkDotNet, `$S/shapes27/ab/ab.sh`, base 897f68c7 against the head tree, three rounds alternating order,
 the four settings; FlagLanes, VectorForms, StructuralLoop Vector and Lambda, WorldSimulation and BattleServer Tick,
 Slices Update; L33's bar). Rows past the bar in every round:
 
@@ -3368,7 +3368,7 @@ lanes`); the column loads no longer folded under AVX2 at a mark (front end only)
 ### Shape 28: the masked runner's work per word (branch feat-lane-shapes-runner)
 
 `$S/shapes28/` holds the listings (`asm/`: Tier1 of FlagLanes, VectorForms and Kernel at 1,000 rows by `loopbound.sh`;
-tags `base` def315e8, `probe` (Rage's masked words on the kernel, no runner change), `head1` / `head2` the head; widths
+tags `base` f6f1c2d6, `probe` (Rage's masked words on the kernel, no runner change), `head1` / `head2` the head; widths
 `def`, `avx2`, `sse`, `w256`; `rage-mr-*.asm`, `wake-mr-*.asm`: `MaskedRuns` extracted; `lsra/`: one tree's SSE listings
 in ten processes), the generated files (`gen-base`, `gen-head`), the scripts and the reports (`ab/`: `ab.sh`, `cmp.py`,
 `cmp.txt`; `gate/`).
@@ -3430,7 +3430,7 @@ PGO's block weights differ per process (Tier0 instrumentation counts whichever w
 spills by weight. With `DOTNET_TieredPGO=0` (`lsra/off-*`) the five processes' `MaskedRuns` listings are identical
 (the five with it on are five different listings). Nothing in the generated text or the runner picks the weights; a fix would be the JIT's.
 
-**A/B** (BenchmarkDotNet, `$S/shapes28/ab/ab.sh`, base def315e8 against the head tree, three rounds alternating order,
+**A/B** (BenchmarkDotNet, `$S/shapes28/ab/ab.sh`, base f6f1c2d6 against the head tree, three rounds alternating order,
 the four settings; FlagLanes Vector rows and CalmGenerated, VectorForms, StructuralLoop Vector and Lambda,
 WorldSimulation and BattleServer Tick, Slices Update, Kernel's holes rows; L33's bar). Rows past the bar in every round:
 
@@ -3472,7 +3472,7 @@ constants (item 3, the JIT's LICM); LSRA's per-process spills under dynamic PGO 
 ### Shape 29: the follow-ups on compares, selects and folds (branch feat-lane-shapes-selects)
 
 `$S/shapes29/` holds the listings (`asm/`: Tier1 of FlagLanes, VectorForms, Reduce, TileTally and Kernel at 1,000 rows
-by `loopbound.sh`; tags `base` ab4a2dee, `h1` (the 256-bit unsigned compare by min and the float key's int blend, both
+by `loopbound.sh`; tags `base` 22d3fc2a, `h1` (the 256-bit unsigned compare by min and the float key's int blend, both
 dropped), `h3` (the head); widths `def`, `avx2` (`DOTNET_EnableAVX512=0`), `sse` (`DOTNET_EnableAVX=0`), `w256`
 (`DOTNET_PreferredVectorBitWidth=256`); `keep-*` the loop bodies; `ReduceBenchmark-def-h3pgo0.asm`, item 1a's listing
 under `DOTNET_TieredPGO=0`), the probes through llvm-mca (`probe/`: Rage's three 256-bit forms, Grade's 512-bit
@@ -3502,7 +3502,7 @@ cause is wider than the note said: without AVX512VL, `ConditionalSelect` is a va
 the JIT sees in that call; two selects sharing one comparison (CSE'd into a local: the kept row's key and row) or a
 mask through a lane struct (`Select`) is `vpand; vpandn; vpor`. Lane256 / Lane128's `Select`, `SelectGreaterThan`,
 `SelectEqual` and `AddWhere*` blending by the lanes' top bits under AVX2 without AVX512VL (`LaneKernel.Blends`:
-`vpblendvb` / `vblendvps` / `vblendvpd`, Core 90a5d2bd + 031a668a) cut the 256-bit loops under
+`vpblendvb` / `vblendvps` / `vblendvpd`, Core 77bc1cfd + 044d4d0f) cut the 256-bit loops under
 `DOTNET_EnableAVX512=0` (instructions a vector, `h1` / `h3` against base): Lowest's two-set walk 22 -> 14, Grade
 40 -> 34, Rage 18 -> 14, Paint 17 -> 13, Steady 17 -> 13, Echo 18 -> 16, Cycle 18 -> 14, Expire 16 -> 12. The A/B had
 CycleGenerated at 100,000 rows -7.4 / -5.3 / -8.7 and FlagLanes ShortVector -4.1 / -5.6 / -4.0, but LowestVector at
@@ -3512,7 +3512,7 @@ Rapids (family 6, model 173: AMX, AVX512-FP16), whose `vpblendvb` / `vblendvps` 
 `graniterapids`, `sapphirerapids`, `alderlake` alike; `skylake` and `icelake-server` two uops of latency 2, `znver4`
 one of latency 1), where `vpand; vpandn; vpor` is three uops whose critical path is 2. On a loop-carried chain (the
 kept row's key and row) the blend is a cycle longer: Lowest's walk by llvm-mca `graniterapids` 5.4 cycles a vector on
-both sides, its chain 3 -> 4. Dropped (Core bf6236b6): Lane256 / Lane128 are base's. What would change the verdict: a
+both sides, its chain 3 -> 4. Dropped (Core 329e6424): Lane256 / Lane128 are base's. What would change the verdict: a
 decision machine of the Skylake / Ice Lake or Zen class, where the blend is the cheaper form, or a per-core choice the
 JIT does not offer.
 
@@ -3564,7 +3564,7 @@ lines (a second prolog, an "Instrumented Tier0" body inside a Tier1-OSR one) or 
 of 477 optimized methods; TileTally's cell job at three settings): a loop read from it mixes two methods. The script
 now skips such methods and counts them on stderr; a row's job names its runner (`Run1.RageJob0`).
 
-**Tier1** (instructions a vector of the loop, llvm-mca cycles graniterapids / icelake-server; base ab4a2dee, head the
+**Tier1** (instructions a vector of the loop, llvm-mca cycles graniterapids / icelake-server; base 22d3fc2a, head the
 tree shipped):
 
 | Loop | Setting | base | head |
@@ -3635,7 +3635,7 @@ Lake, Zen); `kandw` / `korw` computed once per select (the JIT lowers each selec
 ### Shape 30: a whole value's masked words (branch feat-lane-shapes-30)
 
 `$S/shapes30/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the census (`tools/census.py`,
-`census-base.tsv`: every job of the benchmark project at base 1a060e29 by how its whole runs and its masked words run,
+`census-base.tsv`: every job of the benchmark project at base 8c26c699 by how its whole runs and its masked words run,
 lane kernel, emitted loops or the method, with its traits), the generated files (`gen-base`, `gen-head`), the Tier1
 listings (`asm/`: WholeValueBenchmark at the four settings, `base`, `h1`-`h3`), the inlining reports (`inl/`), the
 A/B (`ab/`: `ab.sh`, `cmp.py`, `cmp.txt`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids).
@@ -3692,7 +3692,7 @@ patterns), `AMaskedWordsRowLanesAreItsRowsBits` (`RowLanes32In512` against the w
 "masked words vector"); `GeneratorTests.AWholeValuesMaskedWordsTakeItsFlatLoop` (both forms' text). The generated
 text of the benchmark project changes in Wholes and ArrayPasses alone (`gen-base` against `gen-head`).
 
-**A/B** (`ab/cmp.txt`; base 1a060e29 against d0eeff6c, which the later commits change only in comments and docs; three
+**A/B** (`ab/cmp.txt`; base 8c26c699 against 80019c4b, which the later commits change only in comments and docs; three
 rounds alternating order; the four settings; WholeValueBenchmark's Recompute* and Grow*, InlineArrayBenchmark's
 Spectrum*, WorldSimulation and BattleServer Tick; the bar max(3 %, base's spread)):
 
@@ -3707,7 +3707,7 @@ No row slower, every row 0 B. RecomputeHolesGenerated at 1,000 rows runs in 0.38
 `Scalar` twin's rows stay 2.3-3.3 us); at 100,000 rows the three 32-byte columns stream from memory and the form
 moves nothing but under SSE4.1.
 
-**Gate** (`gate/`, on 8ea927d5, the head's code): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,127 passed and 17
+**Gate** (`gate/`, on 0fc49454, the head's code): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,127 passed and 17
 skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
 `DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,830-2,865 passed each, none failed; `inlining.sh`
 of WholeValue (21), InlineArray (7) and Kernel (114) at the four settings: every generated job inlined but Kernel's four
@@ -3742,7 +3742,7 @@ without the listing, ran clean (`crash.sh`), and every test setting passed: reco
 ### Shape 31: masked words' reductions folded once per table (branch feat-lane-shapes-31)
 
 `$S/shapes31/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the census (`census-base.tsv`, shape 30's
-`tools/census.py` over the benchmark project at 2b107722; `census-spread.tsv`, the same with the spread allowed beside 2 to 4
+`tools/census.py` over the benchmark project at 219c9741; `census-spread.tsv`, the same with the spread allowed beside 2 to 4
 lanes), the generated files (`gen-base`, `gen-h1` .. `gen-h5`, one per form tried), the Tier1 listings (`asm/`), the
 inlining reports (`inl/`), the A/B (`ab/`: `ab.sh`, `run.sh`, `cmp.py`, `cmp.txt`; the forms dropped on the way in
 `ab-v1/`, `ab-v2/`, `probe*/`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids).
@@ -3788,8 +3788,8 @@ the head: no `FoldWords` call after the last word fails 125 cases (the new tests
 ReduceTests' parallel reduction, the throwing pass), a fold that leaves its flags set 58, the fused walk without its
 members' fold the fused test.
 
-**A/B** (`ab/cmp.txt`; base 0ca52fb2, shape 30's head with the new rows TallyHoles and SpreadHoles, against
-5967577a (the form shipped before the one-sum rule: the head differs from it in seven jobs, Kernel's Cycle and Energy,
+**A/B** (`ab/cmp.txt`; base 81c07758, shape 30's head with the new rows TallyHoles and SpreadHoles, against
+56812676 (the form shipped before the one-sum rule: the head differs from it in seven jobs, Kernel's Cycle and Energy,
 Aoi's UpdateCell, the battle server's Send, SendGoal, SumHealth and SumMana, each of them base's text again, checked job
 by job over the generated files, `gen-h5` / `gen-h6`); three rounds alternating order; the four settings; KernelBenchmark's TallyHoles*, SpreadHoles*,
 CycleHoles*, Tally / Cycle / Spread / Energy / Wealth Generated, LaneKernelBenchmark's TallyGenerated (37 rows: the job's
@@ -3840,14 +3840,14 @@ saw the same in that process); every test setting passed.
 `$S/shapes32/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the generated files (`gen-base`, `gen-h1` ..
 `gen-h3`), the masked store's prototype (`proto/`, `proto.log`), the Tier1 listings (`probe/`, `probe-base/`), the A/B
 (`ab/`: `ab.sh`, `run.sh`, `cmp.py`, `cmp.txt`; the heads replaced on the way in `ab-v1/` .. `ab-v5/`), the inlining
-reports (`inl/`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids). Base: 690be38f (shape 31's merge)
-with the benchmark commit 3127ed89 (WholeValueBenchmark's TurnHoles and SyncHoles: the holes world's rows lack their
+reports (`inl/`) and the gate (`gate/`). The machine is shape 29's (Granite Rapids). Base: d5cdd9ec (shape 31's merge)
+with the benchmark commit e1cca627 (WholeValueBenchmark's TurnHoles and SyncHoles: the holes world's rows lack their
 weight and facing too). Only WholeValueBenchmark's Wholes file changes in the benchmark project's generated text.
 
 **What was built: the three items of shape 31's list.**
 
-1. *A Vector2 / 3 / 4's `==` / `!=`, and stores skipped where no row passes* (Generator 325f989f, fd33e1d3, 71b12e24,
-   761635af; tests db0e4599, 1807f25f, dafc3694, ff8dea11). `Kernel.VectorEquality` reads a known vector type's
+1. *A Vector2 / 3 / 4's `==` / `!=`, and stores skipped where no row passes* (Generator 34135790, 33ac1dab, 16f42c76,
+   950f0743; tests 8147915c, 02f51de9, 631a2d53, ee33b618). `Kernel.VectorEquality` reads a known vector type's
    equality operator as the and of its fields' `Equals` compares and its inequality as the or of their negations
    (System.Numerics' operators compare as `Vector128.EqualsAll`, NaN unequal and the zeros equal; Godot's field by
    field; `!=` is `!(==)` in both), so Sync and Same get a vector loop: the emitted interleaved loops (a mask of nots and
@@ -3864,8 +3864,8 @@ weight and facing too). Only WholeValueBenchmark's Wholes file changes in the be
    (`SteppedRows`: indexed, each row took a `lea` per column more, +19 %), still ran 5-9 % longer at 1,000 rows with AVX2
    than through the per-row runner (`ab-v4/`, the loops' machine code alike, `probe/sync-t1b.asm`). A fused group keeps
    the masked job, its rows stepped by ref below AVX-512.
-2. *AVX-512's masked store for a whole value written under a condition* (Core 65eaba9f, 666eebbc; Generator 1c0f7cf4;
-   tests 424931dc). `Interleaved.StoreSelected<T>(mask, value, ref at, lane)`: `Avx512F.MaskStore` of 4- or 8-byte
+2. *AVX-512's masked store for a whole value written under a condition* (Core 37e64efa, 25b077f6; Generator a07ded3a;
+   tests 7e0e03ea). `Interleaved.StoreSelected<T>(mask, value, ref at, lane)`: `Avx512F.MaskStore` of 4- or 8-byte
    lanes at a ref, so generated code needs no unsafe context. Where a Vector512 holds several rows (32 bytes or less a
    row: Respawn's eight int stats, two rows a vector), `Kernel.Selected512` turns each written column's `c = Select(m,
    x, c)` into the store under `m`, its load and select dropped, and the flat loop keeps its Vector512 width alone
@@ -3878,7 +3878,7 @@ weight and facing too). Only WholeValueBenchmark's Wholes file changes in the be
    masked one (`probe/respawn.asm`), and RespawnGenerated ran 26 % slower than base at 1,000 rows (`ab-v1/`); the
    address taken by `Unsafe.AsPointer` (a column of unmanaged components lives on native blocks or the pinned heap)
    leaves 13 instructions a vector of two rows.
-3. *A row's value spread beside a flat loop of 2 or 4 fields* (Generator d79444b2, 290b7ea1; tests c699067e, 8981e73f).
+3. *A row's value spread beside a flat loop of 2 or 4 fields* (Generator e56b27f5, 20909a31; tests dc1555f5, db981b7c).
    `Kernel.Flat` spreads a component of one field beside components of 2 or 4 fields of its type (it did beside whole
    values alone): Turn's whole runs walk the flat lane kernel, one `vpermd` a vector where the interleaved walk took two
    `Load4` and a `Store4` (12 permutes per 16 rows at 512 bits). Its masked words would have left the lane kernel for
@@ -3920,7 +3920,7 @@ the method in both (no interleaved width under SSE), the walk is base's, and the
 the block order of the masked runner (`World.MaskedRuns`, 2,412 against 2,427 bytes, the same instructions,
 `probe*/mr-sse.asm`), which inlines the whole run's Execute.
 
-**Gate** (`gate/`, on ff8dea11): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,283 passed and 17
+**Gate** (`gate/`, on ee33b618): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,283 passed and 17
 skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
 `DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,979-3,015 passed each, none failed; `inlining.sh` of
 WholeValue, Kernel, WorldSimulation and BattleServer at the four settings: every generated job inlined but Kernel's four
@@ -3949,16 +3949,16 @@ under SSE (BrakeForced, Dive, Share, Steer: base's report), WholeValue's at ever
 ### Shape 33: the spread constant hoisted, the step's skip measured, a vector type's != compared as the rows lie (branch feat-lane-shapes-33)
 
 `$S/shapes33/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots of each head (`snap-h2` ..
-`snap-h11`, `item1`: 3d6e5741's tree), the A/B runs (`ab/`: item 2; `ab3/` .. `ab11/`: item 3's forms; `ab-item1/`:
+`snap-h11`, `item1`: b14a18d4's tree), the A/B runs (`ab/`: item 2; `ab3/` .. `ab11/`: item 3's forms; `ab-item1/`:
 item 1; the scripts `ab/ab2.sh`, `ab/cmp.py`), the Tier1 listings (`probe3/asm/`: item 2; `probe5/asm/`: item 3), item
 2's reverted code (`item2-reverted/`: `LaneKernel.Skips.cs` and the diff), item 3's prototype (`proto/`) and the gate
-(`gate/`). The machine is shape 29's (Granite Rapids). Base: 463458dd (shape 32's merge and L52); item 3's A/B base is
-`base3`, 463458dd with the benchmark commit 4f7b27c1 (WholeValueBenchmark's Mirror: a Vector4 compared and written on
+(`gate/`). The machine is shape 29's (Granite Rapids). Base: a8251ba0 (shape 32's merge and L52); item 3's A/B base is
+`base3`, a8251ba0 with the benchmark commit 99abe94a (WholeValueBenchmark's Mirror: a Vector4 compared and written on
 every row, the rows Sync's form never skips).
 
 **What was built: shape 32's list, in its order.**
 
-1. *The emitted flat loop's spread constant, read before the loop* (Core f5eb06cd, Generator ba65340a, tests 3d6e5741).
+1. *The emitted flat loop's spread constant, read before the loop* (Core 82fc1ce8, Generator 6d1b56b0, tests b14a18d4).
    `Interleaved.Rows` / `RowsIn512` take the spread as an argument (`Interleaved.Spread(n)` / `SpreadIn512(n)` build
    it) and the emitted flat loop declares `var __spN = Interleaved.SpreadIn512<int>(n);` before each loop
    (`SystemGenerator.Loops.cs`, HoistSpreads), as the lane kernel's `LoadRows` takes its `__kN`. Base's Respawn and
@@ -3969,7 +3969,7 @@ every row, the rows Sync's form never skips).
    their All forms (`LaneKernel.Skips.cs`), and `SystemGenerator.Lanes.cs`' `Skipping`: a step whose every write is under
    one comparison (`Code.Skip`) left the walk's iteration after the declarations holding the comparison's operands (`if
    (LI.AllGreaterThan(x, y)) continue;`), a compare and `kortest` at 512 bits, a compare and `vptest` below; whole runs
-   and masked words (156 tests passed; the test inverted failed 138). A/B (`ab/cmp.txt`, two rounds, base 463458dd):
+   and masked words (156 tests passed; the test inverted failed 138). A/B (`ab/cmp.txt`, two rounds, base a8251ba0):
    ChangeTracking's `Tick(Written=10, Changed=False)`, whose rows almost never pass, 15-30 % faster at the default
    widths, with AVX2 and at 256 bits; but TurnGenerated, whose weights pass half the rows at random, slower everywhere:
    1,000 rows +23 / +32 % at the default widths and +56 / +62 % under SSE4.1, 100,000 rows +63 / +64 % with AVX2 and
@@ -3980,8 +3980,8 @@ every row, the rows Sync's form never skips).
    every row pays it; at 256 bits the compare the test shares with the selects turned their blend into `vandps` /
    `vandnps` / `vorps` and split the loop's body around a `jmp`, and under SSE4.1 the comparison was computed twice. The
    skip pays only where rows rarely pass, and the pass rate is not in the code: a step cannot choose it. Reverted.
-3. *A vector type's `!=` of two whole columns compared as the rows lie, below AVX-512* (benchmarks 4f7b27c1, Generator
-   5ba49fa0, tests 9b7bbf00). `Code.RowTest` ("left right lanes"): a `Whole512` method whose skip's condition is a `!=`
+3. *A vector type's `!=` of two whole columns compared as the rows lie, below AVX-512* (benchmarks 99abe94a, Generator
+   7adbd312, tests df9364ed). `Code.RowTest` ("left right lanes"): a `Whole512` method whose skip's condition is a `!=`
    of two components that are each the whole Vector2 or Vector4 of floats (Sync's `facing.Value != sent.Value`). Its
    `Vectorizes` holds with Vector256 too, and below the Vector512 loop (`Vector256.IsHardwareAccelerated &&
    !Vector512.IsHardwareAccelerated`: where Vector512 runs, its loop leaves less than a vector and the text is base's)
@@ -4032,7 +4032,7 @@ Vector512 guard; three rounds alternating order; base3; the bar max(3 %, base's 
 No row slower by the rule, every row 0 B. To watch: MirrorGenerated at 1,000 rows at 256 bits, +4.3 to +8.5 in each
 round, within base's spread of 7.6: its rows change every pass, so the run is two tests and two blocks (256, then 512).
 
-**A/B** of item 1 (`ab-item1/`: base-tree, 463458dd, against `item1`, 3d6e5741; WholeValueBenchmark's Recompute*,
+**A/B** of item 1 (`ab-item1/`: base-tree, a8251ba0, against `item1`, b14a18d4; WholeValueBenchmark's Recompute*,
 Grow*, Respawn*; three rounds at the default widths and with AVX2, two at 256 bits, three under SSE4.1): every row level
 and 0 B but two under SSE4.1, RecomputeGenerated and RecomputeHolesGenerated at 100,000 rows (+15.0 / +13.0 / +5.4 and
 +9.2 / +6.5 / +5.5). Under SSE4.1 the change does nothing: `Lane128.LoadRows` takes no index vector, the spread local is
@@ -4041,7 +4041,7 @@ and 0 B but two under SSE4.1, RecomputeGenerated and RecomputeHolesGenerated at 
 level both ways (+10.3 / +2.9 / -6.9, spread 18.9; -4.4 / +12.7 / +3.1): rows of 100,000 bound by memory, which moved
 with the machine's load while the gate ran beside the first rounds.
 
-**Gate** (`gate/`, on 9b7bbf00): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,287 passed and 17
+**Gate** (`gate/`, on df9364ed): Release build 0 warnings; the full suite on net10.0 and net11.0, 6,287 passed and 17
 skipped each; the vector classes at the default widths, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX512=0`,
 `DOTNET_PreferredVectorBitWidth=256` and `=128` on both runtimes, 2,979-3,015 passed each, none failed; `inlining.sh` of
 WholeValue at the four settings: every generated job inlined, base's report (`__Block` is NoInlining by design, a call per block); `agents.sh --check`.
@@ -4072,7 +4072,7 @@ WholeValue at the four settings: every generated job inlined, base's report (`__
 
 ### Shape 34: the skip that tunes itself, and what a skipped vector does not load (branch feat-lane-shapes-34)
 
-`$S/shapes34/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots (`snap-base`: de4d3c12 with this
+`$S/shapes34/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots (`snap-base`: d2c655b2 with this
 shape's PassRateBenchmark; `snap-noskip`: base with the emitted loops' `Code.Skip` off; `snap-h1` .. `snap-h10`: the
 forms, h11 the head; `snap-rb64`: item 3), the A/B runs (`full*/`, `re*/`, `rb/`; `ab.sh`, `cmp.py`), the Tier1 listings
 (`probe/asm/`) and the gate (`gate/`). The container restarted once: the lane kernel's runs (`full2/`) are from before,
@@ -4181,7 +4181,7 @@ the test), `ALongRunOfWritesUnderOneComparisonTestsBetweenBlocks`. Mutations the
 a block (22 failures), `GreaterThanAny` as All at 512 bits (27), the block's test inverted (101), the vector's test
 inverted (180).
 
-**Gate** (`gate2/`, on 5615915d, the last code commit; `inlining.sh` on the same code): Release build 0 warnings; the
+**Gate** (`gate2/`, on 28300b32, the last code commit; `inlining.sh` on the same code): Release build 0 warnings; the
 full suite, 6,368 passed on net10.0 and 6,369 on net11.0, 17 skipped each, none failed; the vector classes and
 SkippingWalkTests on both runtimes under `DOTNET_EnableAVX=0` (3,052 passed each), `DOTNET_EnableAVX512=0` (3,087),
 `DOTNET_PreferredVectorBitWidth=256` (3,088) and `=128` (3,060), none failed; `inlining.sh` of WholeValue, PassRate,
@@ -4202,7 +4202,7 @@ run of 1,024 vectors or more); `agents.sh --check`.
 
 ### Shape 35: the row test's blocks of mixed rows on the vector loop (branch feat-lane-shapes-35)
 
-`$S/shapes35/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots (`snap-base`: aaf638a3 with this
+`$S/shapes35/` (`$S` = `/tmp/claude-0/s/647225328238/scratchpad`) holds the snapshots (`snap-base`: 0b524517 with this
 shape's benchmark; `snap-h1` .. `snap-h10`: the forms, h10 the head), the A/B runs (`g*/`: h10; `h8-ab/`, `h9-ab/`: the
 forms before it), the listings (`probe/asm/`, `lay/`) and the gate (`gate/`). Same machine as shape 34's.
 
@@ -4321,9 +4321,9 @@ any register; ARM64's BSL has no fixed register: the issue is x64 without AVX al
 
 **First form (19d064fc, on feat-lane-kernel): every select of a Vector<T> / Vector128 text through
 `Interleaved.Select`**, `whenFalse ^ ((whenTrue ^ whenFalse) & mask)` when `Sse41.IsSupported && !Avx.IsSupported`,
-else ConditionalSelect. A/B (`$S/kernelE/cmp.out`, two rounds, base 035b3b6f) under `DOTNET_EnableAVX=0`: Brighten,
+else ConditionalSelect. A/B (`$S/kernelE/cmp.out`, two rounds, base 69e61c00) under `DOTNET_EnableAVX=0`: Brighten,
 Cool, Tally -34..-57 %, Step -26..-33 %, LaneKernelBenchmark's generated Step / Holes / Tally -17..-44 %, all at 0 B;
-but 20 rows slower. The causes, from Tier1 listings of base 89090767 and the rebased head under `DOTNET_EnableAVX=0`
+but 20 rows slower. The causes, from Tier1 listings of base 06c8f7a9 and the rebased head under `DOTNET_EnableAVX=0`
 (`$S/kernelE2/ls/{base,head}-*.asm`, `tools/perf/loopbound.py` for the llvm-mca columns, Ice Lake server model):
 
 | row (SSE) | moved | selects in the loop | cause |
@@ -4338,7 +4338,7 @@ but 20 rows slower. The causes, from Tier1 listings of base 89090767 and the reb
 | WorldSimulation Tick (10k) | +6.5 % | Move: 1 | Move's loop lost its XMM0 spill (20 -> 19 instructions); the other differences in the listings are tiering and inlining choices in code without a select (Fight_0 397 -> 209 instructions, CheckDeath 96 -> 356). Re-measured. |
 | LaneKernelBenchmark HolesKernel, StepTyped, TallyTyped | +3.5-75 % | Lane128 | Package D's Lane128 hunk, which E carried; dropped with the rebase onto main (D is not merged). |
 
-**The fix (2d3012e8): the select form per loop.** A spill around the blend costs an iteration once, for all its selects;
+**The fix (aa92b255): the select form per loop.** A spill around the blend costs an iteration once, for all its selects;
 the xor form costs two uops and two cycles of latency per select, and enough of them stop the JIT's hoisting. So
 `Kernel.Selects`, on the text of one loop, writes `Interleaved.Select` only when the loop has one select; a loop with
 several keeps ConditionalSelect. Every winning row has one select in its loop (Tally's conditional sum, Cool, Brighten,
@@ -4352,8 +4352,8 @@ stay the same code as base.
 **Proof.** KernelTests.SelectIsConditionalSelectsBits; GeneratorTests read Interleaved.Select in one-select loops and
 ConditionalSelect in loops with several; the vector-loop classes under the four width settings (under
 `DOTNET_EnableHWIntrinsic=0` TheScheduleNamesEachMethodsLoop and ALambdaPassChangingStructureEndsWhereTheMethodDoes
-fail on base 89090767 alike); the full suite on net10.0 and net11.0; agents.sh --check; inlining.sh (every job
-inlined). A/B: `$S/kernelE2/ab.sh` (base 89090767 against the fix, KernelBenchmark's
+fail on base 06c8f7a9 alike); the full suite on net10.0 and net11.0; agents.sh --check; inlining.sh (every job
+inlined). A/B: `$S/kernelE2/ab.sh` (base 06c8f7a9 against the fix, KernelBenchmark's
 *Generated / *Forced rows, VectorFormsBenchmark, WorldSimulation and BattleServer, two interleaved rounds under
 `DOTNET_EnableAVX=0` and two at the default widths; reports in `$S/kernelE2/bdn/`). Ships only as a win under SSE with
 every row level or faster, at 0 B.

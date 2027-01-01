@@ -284,11 +284,11 @@ every vector load of a whole run starts on a line for 4, 8 and 16-byte rows, and
 steps 192 bytes (16 or 8 rows) from a line too (Tier1 listings of Travel and Move3Gaps: loads at +0 / +0x40 / +0x80
 from `col + size * start`). Sequential column reads are the hardware prefetcher's (candidate 9). Three ideas were
 tried on this machine (Sapphire Rapids KVM, 4 cores, L1d 48 KB, L2 2 MB, no PMU), BenchmarkDotNet default job, base
-ffcc09a4 against each variant built from its own `git archive` tree, two rounds or more with the order alternated,
+1a91ea47 against each variant built from its own `git archive` tree, two rounds or more with the order alternated,
 every row 0 B.
 
 **Shipped: (c) a masked word's spans start on the cache line of its first passing row** (`ArityGenerator`, the
-`Masked` runner; commit 41d4e3bf). A word that is not whole went to the job from its first passing row
+`Masked` runner; commit 041e40b2). A word that is not whole went to the job from its first passing row
 (`low = w * 64 + tzcnt(bits)`), so for any row size every 512-bit load of the word was split across two lines unless
 that row happened to start one. The span now starts at `max(first, low & -line)`, `line` the rows of a cache line in
 every column (64 bytes over the largest power of two dividing each size, the largest of them: a JIT-time constant),

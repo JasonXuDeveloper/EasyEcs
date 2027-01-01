@@ -105,7 +105,7 @@ Measured first: the headline worlds and the classes below on net11.0 against net
   host's own included: `dotnet run -f net11.0` and `--frameworks` both died before the first case (0.15.8's validator
   is the same; only the 0.16 previews name `Net11_0`). `BenchmarkConfig.OnRuntime` gives a net11.0 job the project
   toolchain of its target framework without that check (`Unchecked`), the config sets `DisableParallelBuild` (so the
-  version is never asked), and net10.0 is `CoreRuntime.Core10_0` when it is not the host (d3d564a8).
+  version is never asked), and net10.0 is `CoreRuntime.Core10_0` when it is not the host (538f9c30).
 
 ### B0. What the runtime alone gives: nothing measurable on the headline worlds
 

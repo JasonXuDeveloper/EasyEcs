@@ -46,20 +46,20 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
 
 - [x] **`feat-lane4-rest`** merged 2026-11-09 (691ae22): the inlining fix (`MaskedRuns` out of line), G5, G7, G8, G15,
       G17, G18, G11 9c measured; G7's NaN sign is the JIT's choice (evidence in the test's comment).
-- [x] **`feat-lane-kernel`** merged: D 227f62d9, E fe99f0e3, F e3743ce6, the size rule 37930073. The shapes F left
+- [x] **`feat-lane-kernel`** merged: D 0a2c9810, E 8876122e, F 309c9e81, the size rule 6034016d. The shapes F left
       (select under one comparison, Min/Max against constants, 8-byte lanes, reductions such as Tally, the masked walk's
       passing-bits constant) are `feat-lane-shapes` below. (owner, L29; `designs/lane-kernel.md`), three packages, merged in order D -> E -> F:
-      **D** (`feat-lane-kernel` 05f91b47: flat jobs through `LaneKernel`, one NoInlining walk per run). Final A/B
+      **D** (`feat-lane-kernel` eebe0b46: flat jobs through `LaneKernel`, one NoInlining walk per run). Final A/B
       2026-11-16 (scratchpad kernelD2/cmp2/D.txt; head2 started under load 13.5): 56 level, 3 faster (Pow -10 %,
       FragmentsMove2 1,000 -6 %, EditMethodBodyIde -23 %), 4 slower: FragmentsIntegrateScalar 100k +10.6 %, VectorForms
       MarkNarrow +9.7 %, MaskedParallel +9.7 %, MaybeNarrow +5 %; LaneKernelBenchmark has no base side. Those rows are
       re-run in three interleaved rounds (scratchpad rerunDF/D.txt): all four level (every round within the base's own
-      spread), all 0 B. **Merged 2026-11-17 (227f62d9), gated.**
-      **E** (`feat-sse-path` 3498fd4f, rebased onto main 89090767 without D's Lane128 hunk): every slower SSE row has its
+      spread), all 0 B. **Merged 2026-11-17 (0a2c9810), gated.**
+      **E** (`feat-sse-path` e184943d, rebased onto main 06c8f7a9 without D's Lane128 hunk): every slower SSE row has its
       cause (lane-kernel.md package E): the blend's XMM0 mask made a store/reload chain where one select sits in a loop
       (the wins), while xor-and-xor pushed loops of several selects past the JIT's constant hoisting (Gate) or lengthened
       nested chains (Grade, Clamp, Step's masked loop). The select form is now written only for loops with one select;
-      Count, Energy, Move4, Survey and WorldSimulation differ by layout only. **Merged 2026-11-17 (fe99f0e3)**, gated; the A/B is in
+      Count, Energy, Move4, Survey and WorldSimulation differ by layout only. **Merged 2026-11-17 (8876122e)**, gated; the A/B is in
       the entry below. Open risk: MaybeParallel keeps the xor form.
       **F** (`feat-lane-walk` 99293792, on D; owner L36: the loop lives in each job's generated Walk): HolesHaul's cause
       was D's call per masked word (now inlined into `MaskedRuns`); Tally's was the JIT blending the conditional sum
@@ -79,7 +79,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the stress world's inlining budget, so it needs a size rule: next form. Gate green (net10.0 / net11.0 full
       suite, the vector classes under the width settings, inlining.sh). Not merged. Left for F: select under one comparison, Min/Max against
       constants, 8-byte lanes, reductions, the masked walk's passing-bits constant.
-      **The size rule** (2026-11-17, branch `feat-lane-walk-inline` on 62218aef; lane-kernel.md "The call per run"):
+      **The size rule** (2026-11-17, branch `feat-lane-walk-inline` on bff64f4c; lane-kernel.md "The call per run"):
       `LaneKernel.RunInlined` / `RunFlatInlined` inline a whole run's walk of at most 16 lane operations over at most 6
       components (`SystemGenerator.InlinesWalk`); larger walks keep the call. Edge from a sweep of 1-9 components at
       Tier1 / FullOpts and three widths (`$S/walkI/out/g1-*.sum`): the runner's three call sites x three widths reach
@@ -89,17 +89,17 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       SSE 58 level, HaulGenerated 1,000 -2.7 / -4.1 / -1.6 % (131 ns, the emitted loop's); default 60 level, BattleServer
       +4.1-4.8 % rerun alone in six rounds level (-4.1 / +8.7 / -4.3 / -1.9 / +3.1 / +27.8 %, spread 23 %; only
       Move's runner changed, its walk calls gone). inlining.sh now reports lane operations left as calls. Not merged.
-- [x] **`fix-no-simd-structural`** merged 2026-11-16 (5ddc511a): a lambda calling a generated writer (`e.SetDaze`) was
+- [x] **`fix-no-simd-structural`** merged 2026-11-16 (41c6aa3b): a lambda calling a generated writer (`e.SetDaze`) was
       marked free of structural changes, so its row-by-row job (no SIMD) froze the gate; `Symbols.UnboundEntityWriter`
       reads such calls by name.
 - [x] **`fix-no-simd-lambda-end`** closed 2026-11-17, no code change: already fixed by fix-no-simd-structural
-      (5ddc511a). Every failing log (hwcheck, kernelD2, kernelE2, kernelF2) ran on 89090767 or a package branch forked
+      (41c6aa3b). Every failing log (hwcheck, kernelD2, kernelE2, kernelF2) ran on 06c8f7a9 or a package branch forked
       from it, before that merge: the throw was its frozen-gate `InvalidOperationException` (the `Rows` job carrying
       `INoStructuralChanges`), so the pass stopped at the first change and ended short of the method; the schedule
-      failure was the test's old expectation, before the fix made it expect "; rows on this hardware". At 227f62d9 the
+      failure was the test's old expectation, before the fix made it expect "; rows on this hardware". At 0a2c9810 the
       lambda's `LambdaJob0Rows` has no `INoStructuralChanges`, and under `DOTNET_EnableHWIntrinsic=0` the vector-loop
       classes (EntityRandomTests added) pass on net10.0 and net11.0 (1472 + 18 skipped each), the full suite on both
-      (4484 + 1 skipped). Gate: scratchpad `nosimd-end/gate.sh`. A package branch forked before 5ddc511a still fails
+      (4484 + 1 skipped). Gate: scratchpad `nosimd-end/gate.sh`. A package branch forked before 41c6aa3b still fails
       these three until it merges the work branch.
 - [x] **`fix-view-alloc-under-load`** (branch `fix-view-alloc-under-load`): `ViewTests.APassThroughAViewAllocatesNothing`
       allocated 98,352 B in its 10 updates in feat-ground-layer's gate (scratchpad gate.log, layer-test.log: 4 of 4
@@ -148,7 +148,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       spread the most along (cells about a box wide; boxes wider than four cells walk the other side's grid; one-axis
       boxes keep the sweep), the lists by two counting sorts (the per-cluster sort was 6 ms of a draw): draw 12 ms at
       100k (grid 9, lists 3), 0.24 ms for the static 10k crowd (the same probe). Wide threshold 1 / 2 / 3 / 4 cells: 160 / 14 / 9 / 9 ms.
-      A/B (default job, two rounds, base 402ab80e + the benchmark, grid 1e71c4de, head): head / base per round: PairChurn (ms a tick, base -> head, round 1 / 2)
+      A/B (default job, two rounds, base a9c6e9e9 + the benchmark, grid 2fe1476a, head): head / base per round: PairChurn (ms a tick, base -> head, round 1 / 2)
       Generated 10k 0.1 % 5.72 / 5.64 -> 2.08 / 2.12, 1 % 23.6 / 22.4 -> 2.31 / 2.17, 10 % 84.1 / 81.7 -> 2.38 / 2.39,
       100k 0.1 % 249 / 256 -> 23.4 / 23.5, 1 % 2,035 / 2,072 -> 26.3 / 23.8; Both 10k 7.19 / 7.40 -> 4.19 / 4.06,
       22 -> 3.9, 77-79 -> 3.7-3.8, 100k 243 / 242 -> 43.6 / 41.1, 1,796 / 1,804 -> 41.8 / 40.6 (the grid alone: 0.42-0.71
@@ -185,7 +185,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       work held every color's phase (Hilbert colors the chunks in 6 phases of 106 to 6 chunks where Morton took 24):
       its probe alone on the small phase beat the helpers' average on the large ones (probe: alone 23k ticks
       against 65k with helpers, alone chosen). Fix: each phase index its own work (`PairHalves.Runs`). A/B (default
-      job, base f1045528, head 95134f63, two interleaved rounds, head / base): PairsBenchmark Generated 0.54-0.77,
+      job, base e27719f1, head 018a639d, two interleaved rounds, head / base): PairsBenchmark Generated 0.54-0.77,
       GeneratedParallel 0.66-0.79, GeneratedBoth / Rows / ParallelResult level (0.84-1.25, none above max(3 %, base
       spread) in both rounds); PairChurn Generated 0.69-0.84, Both 0.74-0.93; PairLists Generated 0.59-0.81,
       GeneratedRows 0.65-0.96; PairHalves Full 0.58-0.72, Parallel 0.75-1.11, Serial 0.84-1.10; PairGroups 0.61-0.72;
@@ -197,8 +197,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       forced collection, `research-tile-bdn-1b`; 0 B in every other run). Earlier rounds of the cell: Hilbert by the cutoff 0.62-0.77 where by half 0.64-0.72
       on Generated, half ahead on crowd and churn, level on sparse.
 - [x] **`research-pair-hilbert-3d`** closed 2026-12-18 (branch `research-pair-hilbert-3d`, not merged; commits:
-      Benchmarks Pairs3DBenchmark a6368635, Core 3D Hilbert key 9c75e615, Generator db21b86e, Tests 4a2b32dd, Core three
-      levels a step 3f266c15, Plans). Cause: a pair method over three axes kept the Morton key, whose jumps (at every
+      Benchmarks Pairs3DBenchmark 3911c63c, Core 3D Hilbert key fbd542fd, Generator dd05f8a5, Tests 3053d1a9, Core three
+      levels a step 60363f6d, Plans). Cause: a pair method over three axes kept the Morton key, whose jumps (at every
       octant boundary) leave clusters spanning up to the map and many more L-shaped. A model of the core's clusters
       (C#, scratch: rows in key order, clusters of 8, boxes widened by the margin 0.1, cluster pairs within the
       cutoff; a uniform cube, 24 / 2 neighbors, cells of half the cutoff): row-pair candidates 100,000 crowd 64.96M ->
@@ -211,7 +211,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       512 ushorts, 24 KB built once: seven loads a key, no branch). Equal to Skilling's AxestoTranspose (every cell of a
       16^3 corner and 10,000 random ones), an aligned block in key order steps cell to cell. Key cost (scratch
       BenchmarkDotNet, 100,000 keys of a 120^3 box): Morton 4.7 ns, one level a step 30.3, two 15.8, three 11.3 ns.
-      A/B (default job, base a6368635 = a96d55dc + the benchmark, head 4a2b32dd (two levels a step), two interleaved
+      A/B (default job, base 3911c63c = 49af6c4c + the benchmark, head 3053d1a9 (two levels a step), two interleaved
       rounds, head / base): Pairs3DBenchmark (20 ticks an op: a step, an update whose cadence sorts every 10, the pass)
       Generated 10k crowd 0.657 / 0.705, sparse 0.631 / 0.629, 100k crowd 0.764 / 0.718, sparse 0.698 / 0.660;
       GeneratedRows 0.742 / 0.780, 0.661 / 0.646, 0.792 / 0.755, 0.649 / 0.652; GeneratedBoth 0.740 / 0.790, 0.761 /
@@ -244,7 +244,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       sort (its pairs follow the filter, not the rows out of place); a wide box of the other table tests a partial
       list's few boxes, not every cluster. Pairs bit for bit (NeighborTests: serial and parallel against every pair on
       a map and a strip while seekers change, rows jump and come and go; SymmetricPairTests: the half walk of the rows
-      passing; 0 B). A/B (default job, base bea792c4 = 603c5b5a + the benchmark, head, rounds interleaved): PairFilter
+      passing; 0 B). A/B (default job, base d8d58fe9 = ba6c38a1 + the benchmark, head, rounds interleaved): PairFilter
       (us a tick, two rounds) (4,000, 3 per mille) 247 / 235 -> 73 / 69 (0.30), (4,000, 30) 334 / 334 -> 244 / 228,
       (4,000, every hunter) 2,727 / 2,760 -> 2,651 / 2,613, (40,000, 3) 2,711 / 2,803 -> 751 / 827 (0.28-0.30);
       PairChurn 0.89-1.02 of base (the estimate between samples: a churned list is estimated at every draw); PairLists
@@ -265,8 +265,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       core tree and the step 4 tree; base, core and head 0 B in six runs after), on code no pair method touches.
       Open: `research-pair-draw-few` (below); the steady-state flake at 2,000 players (`research-water-steady-2000`).
 - [x] **`research-pair-draw-few`** closed 2026-12-16 (branch `research-pair-draw-few`, not merged; commits: Core few
-      clusters fb8212be, Tests fd7a4ff5, Core wide boxes and estimate 0dc6b3e7, Docs file maps fcd1b02d, Core lone
-      jumps d54e0097 reverted by a381b857, Tests 8ae38f96 / f9dcb7c8, Plans). Kept, pairs bit for bit:
+      clusters 43d31a70, Tests d62e57db, Core wide boxes and estimate 29f03cf3, Docs file maps 866c3460, Core lone
+      jumps 062c2987 reverted by f74d2e36, Tests 428c91d8 / 9f97a7e8, Plans). Kept, pairs bit for bit:
       (1) a pass over a filter passing few rows (fewer clusters holding one than one in four) of a table unchanged
       since its keep checks only those clusters' boxes and reads only their rows' cutoffs (`PairState.Few`; the
       generated cutoffs start at the run's first cluster), keeping a cluster that left its box or whose reach grew
@@ -282,7 +282,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       cutoffs), the quarries' refresh 35 (O(their rows), every pass), list 163 (draws 52 on 24 % of the passes, the
       quarries' boxes kept again by their motion and the sort, the grid placed again 14; extensions 110: 116 clusters
       added a tick at about 1 us each, 37 cells and 26 boxes met), listed 12, the job 86 (the candidates).
-      A/B (default job, base 355027a0, head = fcd1b02d's code, rounds interleaved, order reversed in round 2):
+      A/B (default job, base 00d24850, head = 866c3460's code, rounds interleaved, order reversed in round 2):
       PairFilter (us a tick, round 1 / 2) (4,000, 3) 85.8 / 73.0 -> 55.7 / 53.4 (0.65 / 0.73), (4,000, 30) 281 / 270 ->
       264 / 243 (0.94 / 0.90), (4,000, every hunter) 3,103 / 3,027 -> 3,130 / 2,763 (1.01 / 0.91), (40,000, 3) 961 / 879
       -> 623 / 603 (0.65 / 0.69); PairChurn 0.89-1.06, PairLists 0.88-1.15, PairsBenchmark Generated* / CoreClusters
@@ -290,7 +290,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       PairHalves: Full 100k Crowd 4 threads above in rounds 1 / 2 (1.095 / 1.258, base spread 0.09 then), run in two
       more interleaved rounds: 0.705 / 0.950 (none of its 24 rows above max(3 %, base spread) in all four; its code
       differs from base by the list's layout and an O(1) check per pass). 0 B everywhere.
-      Dropped after measuring: keeping a lone jump's boxes one by one on any table (d54e0097: the other table's grid
+      Dropped after measuring: keeping a lone jump's boxes one by one on any table (062c2987: the other table's grid
       stays placed, a list adds what a moved box meets): VoxelServer's zombie search 0.1231 ms a tick against
       0.1226-0.1234 without it (the list draws it saved, about 18 us a tick, went into extensions testing the moved
       boxes), and PairFilter, where it never fires (0.01 a tick), 1.03-1.05 of the tree without it in both rounds.
@@ -305,7 +305,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       refresh of only the boxes near the covered clusters), a pair method sliced as Pick was (a share of the seekers
       a tick), and Pickup / merge's churned item table (`research-pair-wide-clusters`).
 - [x] **`research-water-steady-2000`** closed 2026-12-16 (branch `research-alloc-cause`, not merged; commits: Samples
-      8b691201, Tests 171f0f00, Plans). Cause: the check's own snapshot. `Steady.Check` captures the world, and the
+      0b93174d, Tests 1651eea6, Plans). Cause: the check's own snapshot. `Steady.Check` captures the world, and the
       snapshot keeps the buffers' lists as they were while the rows written since take copies (a Jacobi chunk whose
       water list the snapshot shares gives its buffer the list it stepped into and takes a new second buffer): up to
       as many lists as the world held, past the server's `ReserveBuffers` (2 per chunk). Past its reserve a pool is not
@@ -404,7 +404,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       same way (one cause on net11); their 56 B of 2026-10 was D128's `Lock` (the queue's lock then, fixed by the spin
       gate). The isolated sequence (Reduce 400k, the scratch test, ParallelEmits, 30 times per runtime under load) and
       a loaded full suite per runtime did not hit it before the fix: it is that rare. A/B (BenchmarkDotNet, base
-      cc567c29 against the fix, interleaved): ParallelPassBenchmark and ParallelSystemsBenchmark 6 rounds,
+      cad35286 against the fix, interleaved): ParallelPassBenchmark and ParallelSystemsBenchmark 6 rounds,
       ParallelRunnerBenchmark and SystemDispatchBenchmark.ParallelStage 2, level within the machine's noise (the serial
       rows of the same classes moved as much), 0 B; the wake itself (new ParkedWakeBenchmark: 300 µs idle, then a
       pass) .NET 10 305.1 against 307.4 µs (medians of 6 rounds, about 2 µs a wake of parked helpers), .NET 11 306.2
@@ -422,15 +422,15 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       before, 0 B after; cut by count 3 then 25: 2,928 B before, 0 B after; .NET 10 and 11). Voxel server at 2,000
       players, after the warm-up: WaterFlowSystem 4,088 -> 0 B, FloatSystem 2,296 -> 0 B, SendEntitiesSystem 343,864 ->
       342,720 B (its boxes; the rest is `research-voxel-late-allocs`), the output identical. A/B (BenchmarkDotNet, base
-      536fbdbd, interleaved): ParallelPassBenchmark, ReduceBenchmark's parallel rows and EmitBenchmark's parallel and
+      80de6e97, interleaved): ParallelPassBenchmark, ReduceBenchmark's parallel rows and EmitBenchmark's parallel and
       serial rows, 4 rounds with the growth in the loop, then ReduceBenchmark's Sum rows and EmitBenchmark's
       EmitParallel / EmitSerial 3 rounds of base, that form and the final one rotated: no row slower in every round past
       max(3%, the base's spread), 0 B. The 100,000-row light reductions (5 µs, 13 chunks) swung 0.83-1.58x either way
       on both forms, as the unchanged serial rows did. Left: the pair passes' copies (`Pairs.cs`' PairChunks and
       `PairHalves`, a `TJob[]` grown to the chunks of a run) grow the same way, bounded by about 64 chunks per run
       of a pair of tables (cut by count), not sized from the room.
-- [x] **`research-voxel-late-allocs`** closed 2026-12-18 (branch `research-voxel-late-allocs`; commits: Core 8b4ff983,
-      a295eecd, 1fa303e1, b1f72f47, Tests 91f2ae28, 5e62f0b1, Plans). The voxel server at 2,000 players after its
+- [x] **`research-voxel-late-allocs`** closed 2026-12-18 (branch `research-voxel-late-allocs`; commits: Core 36ce4805,
+      f57dad5e, 9b5b86c1, 71c4cd60, Tests ea454e46, f41989ce, Plans). The voxel server at 2,000 players after its
       warm-up: 801,960 B (818,208 in about one run in four: 16,344 more in FireSystem) -> 567,904 (551,560 in some runs
       and with `TieredCompilation=0`), the output identical, `Steady` 0 B. Method: EventPipe traces of
       `GCSampledObjectAllocationHigh` with stacks (TraceEvent over the late ticks, marked by an EventSource), a probe of
@@ -440,20 +440,20 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       records (57,120 B). A new peak no reserve covers (a list's records are the method's): owner-review "Emit lists
       reserved for a pass's peak of chunks". FireSystem 80,008 -> 14,448 (30,792 in some runs): `WorkOf` copied the
       works array twice as long for every new job type, also into a free slot (65,560 B: the third doubling), fixed
-      (Core 8b4ff983); left: the pass's first parallel run (work 424, chunk slots 8,544), its marks growing 16 -> 128
+      (Core 36ce4805); left: the pass's first parallel run (work 424, chunk slots 8,544), its marks growing 16 -> 128
       words (5,056: the pass's first marking, new `MarkedRows` of the pool; sizing every marks from the reserved tables'
       words was tried and cost 11 KB more, the night renting new marks), a masked tail's per-thread setup (200) and, as
       tiering decides, a thread's thread-static storage growing with it (16,344, in ZombieChase with `TieredPGO=0`,
       never with `TieredCompilation=0`). ZombieChaseSystem 41,752 -> 8,960 and ZombieTargetSystem 25,368 -> 8,960: the
       same doubling (32,792 and 16,408), fixed; left: their first parallel run. ZombieDeathSystem 66,328 -> 616 and
       AoiDespawnSystem 66,672 -> 960: the zombie table's tombstones (the dawn's burning zombies retired in a pass) and
-      the retired table's (their release in a pass) grew 16 -> 8,192 (65,712 / 65,624 B): fixed in core (1fa303e1): a
+      the retired table's (their release in a pass) grew 16 -> 8,192 (65,712 / 65,624 B): fixed in core (9b5b86c1): a
       table lists one tombstone per 64 rows of its room, sized with its rows, and past that FillHoles closes them by a
-      vectorized scan of the rows (the sign bits of 64 rows at a time, b1f72f47; at most 64 rows read per tombstone); a
+      vectorized scan of the rows (the sign bits of 64 rows at a time, 71c4cd60; at most 64 rows read per tombstone); a
       list sized by `Reserve` for every reserved row was tried first (4 bytes a row: PageFaultBenchmark.Reserve +8 %
       bytes, rows 0.74-1.51x across 3 rounds, BattleServer Tick 1.07-1.18x) and replaced; left: a masked tail's setup
       (616) and the native blocks' list (904). DigSystem 43,976 -> 39,856: the `Dropped` ordered index, sorted after the
-      reserve, grew its sorted keys 16 -> 512 (4,120), now covered (Core a295eecd); left, with GridSystem 29,432,
+      reserve, grew its sorted keys 16 -> 512 (4,120), now covered (Core f57dad5e); left, with GridSystem 29,432,
       NightSpawnSystem 24,752, AoiViewSystem 7,080, FootprintSystem 4,392, ItemExpirySystem 3,672, PickupSystem 1,504
       and PlayerRespawnSystem 328 (about 110 KB): index keys holding more entities than ever (a chunk's horde, a tick's
       drops: arrays of 8 to 256 ids and the spares' lists by length), which a reserve of a key per entity cannot cover:
@@ -465,7 +465,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       `AllocationTests.APassDestroyingEveryReservedRowDoesNotGrowItsTombstones` (131,248 B before),
       `TombstonesPastTheListAreClosedByAScan`, `AnOrderedIndexBuiltAfterAReserveHasRoomForTheReservedKeys` (16,424 B
       before), `ANewParallelPassTakesItsSlotWithoutCopyingTheOthers` (the array copied 4 times before). A/B
-      (BenchmarkDotNet default job, base c0aab536, 3 rounds rotated, h/b): the final form, PageFaultBenchmark Reserve
+      (BenchmarkDotNet default job, base b9a0a311, 3 rounds rotated, h/b): the final form, PageFaultBenchmark Reserve
       and Create (1M and 16M rows, both page sizes and prefault modes) 0.74-1.42x and 0.81-1.23x, no row over in every
       round (+1/16 byte a row: 49.60 -> 49.66 MB), BattleServer Tick 0.88-1.05, Census 0.97-1.04, Cleanup, Consume,
       DestroyLog 0.86-1.08, OrderedIndex Ordered 0.66-1.44 (its base spread 40 %), ParallelPass 0.84-1.17, Hierarchy
@@ -484,21 +484,21 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
 - [x] **`feat-lane-shapes`** (closed with shape 35, 2026-12-23: nothing left in reach here, L52) (owner, L33: shape by shape until each is level): the lane kernel for the shapes package F
       left, one shape per hand-back, each kept only as a win or level at 0 B with nothing slower (lane-kernel.md,
       "feat-lane-shapes": the census of the jobs left and why).
-      **Shape 1, `++` / `--`** (branch `feat-lane-shapes-step`, e51a4146 + tests c9bb692b, f22cd87a; not merged): the
+      **Shape 1, `++` / `--`** (branch `feat-lane-shapes-step`, 1727452e + tests a5cb98bc, c20fc5b6; not merged): the
       ones of `Vector<T>.One` as a constant `__kN` of the step, 72 jobs of the benchmark project (SystemDispatch 64,
       Access 5, Sparse 2, Count). A/B three rounds, default and `DOTNET_EnableAVX2=0` (`$S/shapes1/ab/ab.txt`): 74 of 78
       rows level at 0 B; the four past the bar rerun alone with their listings, three rounds (`ab2.txt`): level (SSE
       WithTag / WithFilter bimodal per process on both sides, base's machine code). Gate green (full suite net10.0 /
       net11.0, the vector classes under the three width settings, inlining.sh, agents.sh, build 0 warnings).
-      **Shape 2, a parameter's value through its setup local** (branch `feat-lane-shapes-uniform`, 9f5d1c1e + tests
-      4180f559, e078ec96; not merged): `var __p2 = x2;` read as a uniform's alias, the 7 jobs of the census (Healing,
+      **Shape 2, a parameter's value through its setup local** (branch `feat-lane-shapes-uniform`, dd4c4794 + tests
+      9b696791, 8e6428a8; not merged): `var __p2 = x2;` read as a uniform's alias, the 7 jobs of the census (Healing,
       ArrayPasses, VectorLambda, LambdaFusion's four). A/B three rounds, default and `DOTNET_EnableAVX2=0`
       (`$S/shapes2/ab/ab.txt`): 86 rows level at 0 B but two whose code did not change; reruns alone (`ab2.txt`,
       `ab3.txt`) level. SSE VectorLambda 1,000 leans +3-6 % without passing the bar: the lane struct keeps the load out
       of `vpmulld` (a Core form, lane-kernel.md "Shape 2"). Gate green (full suite net10.0 / net11.0, the vector
       classes under the three width settings, inlining.sh, agents.sh, build 0 warnings).
-      **Shape 3, integer reductions** (branch `feat-lane-shapes-reduce`, Core 503a092c, Generator 2db83bd6, tests
-      8694536d, study 9f130257; not merged): the study's Tally was slower only for its constants written in the loop
+      **Shape 3, integer reductions** (branch `feat-lane-shapes-reduce`, Core 9fa89997, Generator 078ef611, tests
+      cdecab22, study 53bfe8ca; not merged): the study's Tally was slower only for its constants written in the loop
       (embedded broadcasts, two loads more a vector; hoisted it is the emitted loop, 0.95x). A whole run's reduction into
       int or widened long accumulators walks (identity and accumulators before the loop, fold after it by reference into
       the run's `Reduce<T>` or the singleton; `AddWhereEqual`; `Walk<LF, LI, LL, M>`): 14 walks (Tally, Wealth, Access's
@@ -510,8 +510,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       settings, inlining.sh, agents.sh, build 0 warnings). Left of the 25, with their causes (lane-kernel.md
       "Shape 3"): 8 interleaved, float reductions (paired chains; a Fast sum's association needs the emitted widths),
       Survey / Cycle / Lowest (comparisons, selects, a kept row: the next shape).
-      **Shape 4, selects under one comparison and Min / Max** (branch `feat-lane-shapes-select`, Core 6f7d999b,
-      Generator b299884b, tests 2a77e675; not merged): the cause of Step's first 1.06-1.10x at 1,000 rows was its Min /
+      **Shape 4, selects under one comparison and Min / Max** (branch `feat-lane-shapes-select`, Core 5b25e248,
+      Generator e60049e0, tests ddca7ca0; not merged): the cause of Step's first 1.06-1.10x at 1,000 rows was its Min /
       Max constants, a load in the loop when written in the call and the IEEE sequence (`vrangeps`, `vfixupimmps`)
       through a broadcast local: `ILane.MinConstant` / `MaxConstant` (x86's `minps` with the constant's broadcast
       first) gives the emitted loop's sixteen instructions. Selects under one comparison as the fused members, a mask
@@ -527,22 +527,22 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       loads and stores in another order, 4K aliasing) needs counters this VM lacks; owner (L47): merged, Countdown is checked on a machine with counters with the owner-m4 runs. Gate green (full suite net10.0 / net11.0, the vector classes
       under the three width settings, inlining.sh, agents.sh, build 0 warnings). Left, with causes (lane-kernel.md
       "Shape 4"): masks combined (Grade, Gate, Scenario's Move), `Maybe<T>`'s masks (4), Lowest's kept row.
-      **Shape 5, float reductions** (branch `feat-lane-shapes-float`, Core 549fc3df + 62ba79b9, Generator e799a91c,
-      tests 1b115730; not merged): the walk keeps the emitted loops' order bit for bit, the pairing (`PairedText`, two
+      **Shape 5, float reductions** (branch `feat-lane-shapes-float`, Core 9e68abb6 + 4ea88e7e, Generator cb42a2b2,
+      tests 2b62ce74; not merged): the walk keeps the emitted loops' order bit for bit, the pairing (`PairedText`, two
       vectors an iteration into two sets where the emitted loops pair), the widths (`LaneKernel.RunVectorT`: 512 bits,
       then `Vector<T>`'s alone, the rest the method's; `Run`'s 128-bit width after 256 would add rows the emitted loops
       leave to the method) and the fold (`LF.Sum`); a float Min / Max is the same bits in any order and runs `Run`.
       Moved: Spread and Energy. The first A/B's one slower row (SSE IntegrateGenerated, unchanged text, +6..+23 %) was
       Core's first form: a `bool` parameter of `Ends` moved every flat runner's prologue registers and Integrate's loop
-      across a 32-byte boundary; `VectorTEnds` apart (62ba79b9) gives base's runner. A/B three rounds, default and
+      across a 32-byte boundary; `VectorTEnds` apart (4ea88e7e) gives base's runner. A/B three rounds, default and
       `DOTNET_EnableAVX2=0` (`$S/shapes5/ab/ab3.txt`): 38 rows level at 0 B but SSE Tally 1,000 (unchanged code);
       the rows leaning slower rerun alone six rounds (`ab4.txt`): level. Gate green (full suite net10.0 / net11.0, the
       vector classes under the three width settings, inlining.sh: every job inlined, under SSE but BrakeForced's forced
       wide loop as on base; agents.sh, build 0 warnings). Left, with causes (lane-kernel.md "Shape 5"): Bounds
       (interleaved), FindNearest (a kept row), the masked words of Spread and Energy, a float sum into a double (lanes
       of two sizes).
-      **Shape 6, masks combined and a `Maybe<T>`'s presence** (branch `feat-lane-shapes-masks`, Core d7424dd5, Generator
-      aa63593c, tests 4451c4cb; not merged): masks combined through lane structs are vectors (`vpmovm2d` per
+      **Shape 6, masks combined and a `Maybe<T>`'s presence** (branch `feat-lane-shapes-masks`, Core 1acb68ae, Generator
+      0b1e390a, tests 5f1fe23c; not merged): masks combined through lane structs are vectors (`vpmovm2d` per
       comparison, `vpord`, `vpternlogd`: Move 16 instructions against 13, Gate 34 against 28), so a select under a
       formula is a tree of selects under one comparison each at 512 bits (`SelectTrees`, each comparison in a mask
       register), and the kernel's masks as vectors at the other widths (`WithVectors`: without mask registers a tree's
@@ -561,8 +561,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (lane-kernel.md "Shape 6"): Gate (a comparison at two leaves of its trees: a blend more than the emitted loop's
       combined mask, 1.2x), a reduction under masks combined (no job; its vector form unwritten), a float `<=` / `>=`
       under a select, a presence used twice.
-      **Shape 7, components of several fields used apart** (branch `feat-lane-shapes-interleaved`, Core 21620ae7 +
-      e6543580, Generator dead671f + 233642a9, tests 6d05385f + 9c420ea1; not merged): Interleaved's loads and stores
+      **Shape 7, components of several fields used apart** (branch `feat-lane-shapes-interleaved`, Core 579f284d +
+      00627963, Generator d0ec92b2 + 67a2775d, tests 1ad5550f + 6f04290e; not merged): Interleaved's loads and stores
       as `ILane.Load2`-`4` / `Store2`-`4`, their permutes' index vectors arguments the walk reads before its loop
       (`LaneShuffle`: read inside the members, each was a load a vector, Regenerate 21 instructions against 16), on the
       widths Interleaved has a form for (`LaneKernel.RunInterleaved*`: 512, 256 with AVX2, 128 on ARM64 only; x64 has no
@@ -664,7 +664,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       text unchanged). Gate green (`$S/shapes13/gate.sh`: Release build 0 warnings, full suite net10.0 5,452 / net11.0 5,451 passed,
       the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes, inlining.sh at
       default and `DOTNET_EnableAVX512=0`, agents.sh) (lane-kernel.md "Shape 13").
-      **Shape 14, selects against a zero arm** (branch `feat-lane-shapes-zero`, 8d2794df + tests 9f8ed2ad; not merged):
+      **Shape 14, selects against a zero arm** (branch `feat-lane-shapes-zero`, 7b0084bd + tests 6533017a; not merged):
       in the vectors' form a select whose arm is proven +0 bits (a zero literal, the lanes' `Zero`, a uniform of one) is
       `mask & x` / `AndNot(x, mask)`; the trees' fused members keep the select with a zero uniform as a constant (an
       and of a 512-bit comparison would cost `vpmovm2d`); `-0f` keeps its select; the emitted loops stay (their zeros
@@ -674,8 +674,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       100,000 rows). Gate green (`$S/shapes14/gate.sh`: Release build 0 warnings, full suite net10.0 5,453 / net11.0
       5,452 passed, the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes,
       inlining.sh at default and `DOTNET_EnableAVX512=0`, agents.sh) (lane-kernel.md "Shape 14").
-      **Shape 15, kept rows** (branch `feat-lane-shapes-kept`; Core cd47a167, Generator ba38c210 + c5e1163f + 68ac0c2f,
-      tests bdec22a9 + 7442f216 + c44d5301, benchmarks 9718779b + f20b79b8; not merged). A `[MinBy]` / `[MaxBy]` kept
+      **Shape 15, kept rows** (branch `feat-lane-shapes-kept`; Core 54c8e053, Generator f767f228 + 84a157f0 + 301e385a,
+      tests f542bce9 + e3d73239 + e9c8f122, benchmarks 46e4a730 + e6227431; not merged). A `[MinBy]` / `[MaxBy]` kept
       row walks the lane kernel: the best key and its row per lane (`LI.Create((int)i) + LI.Indices`, new
       `ILane.Indices`), the holder's row in an Execute local the walk holds by ref, written after the run. Two sets of
       accumulators run over the run's two halves and are combined with the step's own selects before one fold, so ties
@@ -688,7 +688,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and
       `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 15").
       **Shape 16, narrow literal uniforms in every spelling** (branch `feat-lane-shapes-narrowzero`; Generator
-      a1e2139c, tests 400a73f9, benchmarks 7072199d; not merged): a uniform of narrow lanes whose value is a literal
+      89f7f26a, tests fa8921b2, benchmarks 6fb61872; not merged): a uniform of narrow lanes whose value is a literal
       of no sign is a constant of the walk whether Kernel.Narrow wrote `unchecked((byte)(0))` or a constant's cast
       wrote `(byte)2` (`NarrowUniformLiteral` over `Peeled`, the one reading of a literal's spellings it shares with
       `IsZeroLiteral`), written `(byte)0` as the narrow zero is, so one value is one constant. Changed: FlagLanes'
@@ -700,8 +700,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       passed; the vector classes under `DOTNET_EnableAVX512=0`, `DOTNET_EnableAVX=0`, `DOTNET_EnableAVX2=0` and
       `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 16").
-      **Shape 17, masked words of narrow lanes** (branch `feat-lane-shapes-maskedwords`; Core 3531818e, tests
-      44ddcc3e; not merged): the cause was the lane mask of 1- and 2-byte lanes, 43 of a masked word's 68
+      **Shape 17, masked words of narrow lanes** (branch `feat-lane-shapes-maskedwords`; Core ab75972d, tests
+      880ad3dd; not merged): the cause was the lane mask of 1- and 2-byte lanes, 43 of a masked word's 68
       instructions at 512 bits (eight multiplies and eight inserts per vector). `Interleaved.Lanes8` / `Lanes16` and
       their 512 / 256 / 128-bit forms now broadcast the word and shuffle each lane's byte into it with one in-lane
       `vpshufb` (NEON `tbl`), five instructions a vector; `ILane.Rows` of narrow lanes calls them at every width
@@ -713,8 +713,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       suite net10.0 5,529 / net11.0 5,530 passed; the vector classes and TileTests under the three settings and
       `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 17").
-      **Shape 18, a masked word's work outside its vectors** (branch `feat-lane-shapes-maskedruns`; Core 8d018d87,
-      a72e18cf, eaa6cb9e, Generator cf7c5501, 1ad7059c, tests 9417ca05; not merged): the cause was `MaskedRuns`
+      **Shape 18, a masked word's work outside its vectors** (branch `feat-lane-shapes-maskedruns`; Core 3b35bfd9,
+      a3c46519, 3706bfe4, Generator c35b80d4, 13e7f56e, tests 806ad6a7; not merged): the cause was `MaskedRuns`
       reading each word's passing rows through the filter's lists (65 of Wake's 174 instructions a masked word, the
       plan reloaded after every job call). `RowWords` reads the one deciding presence column (one load a word, runs
       of whole or empty words 4 per compare, `RowFilter.FirstExcept`), `AnyRow` tests a vector's rows on the shifted
@@ -726,8 +726,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       controls level. Gate green (`$S/shapes18/gate.sh`: Release build 0 warnings; full suite net10.0 / net11.0 5,529
       passed; the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes;
       inlining.sh at default and `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 18").
-      **Shape 19, negative narrow literals** (branch `feat-lane-shapes-neglit`; Generator 102467a5, f2c1a56f, tests
-      5165cf1b, 30852be2, benchmarks e2b245b0, a88a5b8e; not merged): the cause was `Peeled` peeling no sign, so
+      **Shape 19, negative narrow literals** (branch `feat-lane-shapes-neglit`; Generator 568d6c8b, 2772fb15, tests
+      bded227e, fc7a2dc2, benchmarks 1ae94ce1, 138d9c47; not merged): the cause was `Peeled` peeling no sign, so
       `NarrowUniformLiteral` left every negative spelling (Kernel.Narrow's `unchecked((byte)(-3))`, `(sbyte)(-128)`,
       `-(sbyte)3`) a uniform read in Execute. `Peeled` with the uniform's type peels its casts and unary minuses,
       `NarrowValue` wraps the value once, and the constant is written `(sbyte)(-3)`. All bits set (-1, `(byte)255`)
@@ -738,8 +738,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Gate green (`$S/shapes19/gate.sh`: Release build 0 warnings; full suite net10.0 5,673 / net11.0 5,674 passed;
       the vector classes under the three settings and `DOTNET_EnableHWIntrinsic=0` on both runtimes; inlining.sh at
       default and `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 19").
-      **Shape 20, a masked word's 512-bit Keep by a mask register** (branch `feat-lane-shapes-kmask`; Core af22ce35,
-      Generator 7ff690e5, tests 30a71386, benchmarks 88c9621e; not merged): the cause was the walk's lane mask held in
+      **Shape 20, a masked word's 512-bit Keep by a mask register** (branch `feat-lane-shapes-kmask`; Core 76d3b3b4,
+      Generator 44957881, tests ac644410, benchmarks b15d65f5; not merged): the cause was the walk's lane mask held in
       a local (`pass`): x64's JIT keeps an AVX-512 compare in a k register only inside the expression that uses it, so
       Keep's select was `vpmovm2b` + `vpternlogd`. `ILane.Keep<M>(pass, word, i, value, old)`; `Lane512.Keep` builds
       the mask in its own select from `Interleaved.LanesIn512<T>` (a bare vector by T's size, which `Lane512.Rows`
@@ -750,7 +750,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       classes under the four settings on both runtimes; inlining.sh of FlagLanes, VectorForms and Kernel at default and
       `DOTNET_EnableAVX512=0`; agents.sh) (lane-kernel.md "Shape 20").
       **Shape 21, a bool column written from masks combined, its bytes at 512 bits** (branch
-      `feat-lane-shapes-kmask-combine`; Generator 050f33cb, tests 56ed4dbc; not merged): the cause was the kernel holding
+      `feat-lane-shapes-kmask-combine`; Generator 0c213704, tests 2fd2d310; not merged): the cause was the kernel holding
       a bool column as a mask (load a compare, store its negation): its read, Keep's old value and the store were
       vectors, so Wake's three compares left their k registers (`vpmovm2b` x3, `vpandnd`, `vpord`, `vpsubb`); the k
       combination alone (`kandq` / `korq` through bare vectors) saved one instruction in the probe. In the 512-bit
@@ -764,7 +764,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 21").
       **Shape 22, a masked word's work outside its vectors, round two** (branch `feat-lane-shapes-wordwalk`; Core
-      b2aca44d, 6dc3347d, Generator f7ae41b4, tests 8c4f14b5; not merged): the cause was too many values live across the
+      390fbc01, fd69367a, Generator b8a0164a, tests f3898ddf; not merged): the cause was too many values live across the
       walk's cold calls for the five registers a call keeps (System V): the `RowFilter` by value held two of them for
       the whole walk and was copied to the frame twice a word for the fallback's call, and the JIT kept `w << 6` as a
       second value; the word, the run's bounds, `at` and `bits` went through the frame. `RowWords` takes the filter by
@@ -778,8 +778,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       full suite net10.0 5,967 / net11.0 5,966 passed; the vector classes under the four settings on both runtimes;
       inlining.sh of FlagLanes, VectorForms and Kernel at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 22").
-      **Shape 23, a kept row's fold** (branch `feat-lane-shapes-fold`; Core ab0733c0, Generator ce46e45c, tests 3290edb4,
-      benchmarks 2ce586e1, docs 44c88318; not merged): shape 15's follow-ups. `LaneKernel.KeptRow` folds a kept row's
+      **Shape 23, a kept row's fold** (branch `feat-lane-shapes-fold`; Core e493d0f2, Generator 516212bd, tests e1a53829,
+      benchmarks ecae5b88, docs c143854f; not merged): shape 15's follow-ups. `LaneKernel.KeptRow` folds a kept row's
       lanes by a tree of halves (ties to the lower row) in the walks and the emitted loops, where the fold read each lane
       at a variable index and stored the vector to the stack once a lane. The walk's row is a running vector
       (`__row += __rowStep`, no broadcast of `i` a vector). The paired loop's second half assigns the first half's
@@ -794,8 +794,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Release build 0 warnings; full suite net10.0 / net11.0 5,969 passed each; the vector classes, ReduceTests and
       BattleServerTests under the four settings on both runtimes; inlining.sh of Reduce, NearestPlayer and BattleServer
       at default and `DOTNET_EnableAVX512=0`; agents.sh; docs check) (lane-kernel.md "Shape 23").
-      **Shape 24, shape 23's follow-ups** (branch `feat-lane-shapes-reduce`; benchmarks f3ad6732, Core 5ef1344d +
-      b43c7ea5, Generator 815cca88 + da2d9e2f + 4aff35b2, tests 99eaabce + 5b231fcc, plans: this entry; not merged):
+      **Shape 24, shape 23's follow-ups** (branch `feat-lane-shapes-reduce`; benchmarks 3a27df10, Core 3e69b6f7 +
+      07a3e9d5, Generator 9288df44 + 06fe2a78 + 9772ee76, tests 15510673 + f89f0ab5, plans: this entry; not merged):
       Min / Max folds of plain reductions by a tree of halves (`LaneKernel.MinAcross` / `MaxAcross`, one body per
       width), no stack store left in the Bounds walks (base 18 at 512 bits, 9 at 256); the emitted masked kept loop's
       512-bit selects under `kandw` with the compare and the word's lanes written inline (23 -> 20 instructions, no
@@ -810,8 +810,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       slower, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 5,970
       passed each; the vector classes, TileTests, ReduceTests, BattleServerTests, LocalityTests under the four settings on
       both runtimes; inlining.sh of six classes at default and `DOTNET_EnableAVX512=0`; agents.sh; docs check) (lane-kernel.md "Shape 24").
-      **Shape 25, shape 22's follow-ups** (branch `feat-lane-shapes-words`; benchmarks 0d473149, Generator a358bab2 +
-      2ec57ddd + 09c196aa + 3a1fd938, Core 670b9564 + 38ef61eb, tests c4a50ad4 + 8d2729cd + 51519c0b, plans: this entry;
+      **Shape 25, shape 22's follow-ups** (branch `feat-lane-shapes-words`; benchmarks 422ce50d, Generator f61d2da7 +
+      3937a2ee + 55748dcc + 2c6bd855, Core 715c6d33 + a570b79e, tests 5b2c4740 + f91f3513 + 63e1a018, plans: this entry;
       not merged): the 4 stores before the whole-word test were the inline tail's call per row (refs, row count, pass
       live across it), now `__Rest` out of line (4-byte lanes only where 256-bit vectors run: under SSE the call on
       nearly every word cost 9-23 %, HolesGenerated; narrow lane kernels at every width: inline, a byte walk's index got
@@ -825,9 +825,9 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       build 0 warnings; full suite net10.0 / net11.0 5,972 passed each; the vector, Masked, Bulk, Pair classes under the
       four settings on both runtimes; inlining.sh of five classes at default and `DOTNET_EnableAVX512=0`; agents.sh)
       (lane-kernel.md "Shape 25").
-      **Shape 26, shape 21's follow-ups** (branch `feat-lane-shapes-bytes`; Generator f0cbf0bf + ad29e0c1 + c8ebad03 +
-      49234908 + 16d68ff4, Core f81636d2 + 8b4921df + f458c71a + ac49cd65 + 56e0a418, tests 34b6f908 + af4e470f +
-      4fad23a5, benchmarks 3b009a11, docs d3ce0918 + 2482dd70, plans: this entry; not merged): K9 (masks combined in k
+      **Shape 26, shape 21's follow-ups** (branch `feat-lane-shapes-bytes`; Generator 1b537873 + 4145601b + 62e73992 +
+      c7eea12e + 93cc0322, Core 666f9413 + 0aaf3705 + 402688e7 + 0388c80b + 591886a1, tests 1cebd5a0 + 3fd73070 +
+      0230e158, benchmarks c2a55839, docs 7c21ec75 + fb6e573b, plans: this entry; not merged): K9 (masks combined in k
       registers, the bool as bytes) not built: port 5 binds it and the tree alike at 6.0 cycles on Icelake, a win on Zen
       4 only; a bool read after its write is the written bytes' comparison (Echo on the kernel, `w256` 5-9 % faster);
       unsigned narrow compares under AVX512VL walk the trees at 256 and 128 bits (`UnsignedForms1` / `2`, `MostlyUnsigned`;
@@ -839,8 +839,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (`ColumnLocals`). A/B (`$S/shapes26/ab/cmp6.txt`, three rounds, the four settings): Calm, Brighten, Cycle at
       `w256` 8-17 % faster; no row slower in the form shipped, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 5,973 passed each; the vector
       classes under the five settings on both runtimes; inlining.sh of three classes at three settings; agents.sh) (lane-kernel.md "Shape 26").
-      **Shape 27, the constants and masks the walks rebuild** (branch `feat-lane-shapes-consts`; Generator e49887a5,
-      tests 5574a88c, docs b67c0304, plans: this entry; not merged): a structural change's mask written into its ballot
+      **Shape 27, the constants and masks the walks rebuild** (branch `feat-lane-shapes-consts`; Generator d3cf3278,
+      tests 368c80e9, docs 6682d8b2, plans: this entry; not merged): a structural change's mask written into its ballot
       and a masked word's passing lanes anded as bits after it (`MarkBits`: MarkNarrow's `vpmovm2*` 29 -> 18, its masked
       512-bit loop 29 -> 25 instructions, 7.5 -> 5.4 cycles; 3-6 % faster at the default widths); a narrow `++`'s one
       spelled as a literal's (Echo's two constants of 01h one). Not built, causes recorded: the same bits in two lane types
@@ -849,8 +849,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       (`$S/shapes27/ab/cmp.txt`, three rounds, the four settings): no row slower, 0 B. Gate green (Release build 0
       warnings; full suite net10.0 / net11.0 5,980 passed each; the vector classes under the five settings on both
       runtimes; inlining.sh of three classes at three settings; agents.sh) (lane-kernel.md "Shape 27").
-      **Shape 28, the masked runner's work per word** (branch `feat-lane-shapes-runner`; Core 8a932f5d, 64ad6b40,
-      Generator d663676d, f9137417, tests 0b742cd6, docs ff03a081, plans: this entry; not merged): a whole masked word
+      **Shape 28, the masked runner's work per word** (branch `feat-lane-shapes-runner`; Core d8de55cc, a42c9212,
+      Generator dc7abb55, db85a5f0, tests 11802607, docs 62abbaef, plans: this entry; not merged): a whole masked word
       walked at the widest width alone (`WholeWord1` / `2` / `8`, the 4-byte `RunMasked`): at 256 bits the word loop
       83 -> 70 instructions, Rage's masked words on the kernel (`CastOperations` deleted) -4.4 to -7.4 % against base's
       emitted loops at `w256`, Rage -7.5 to -9.8 % at the default widths; a mark's masked skip tests the word's bits
@@ -859,9 +859,9 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       flip load per word left, off the chain); the byte-lane index spill under SSE (dynamic PGO's per-process block
       weights steer LSRA: five processes, five listings; with `TieredPGO=0` five identical). A/B (`$S/shapes28/ab/cmp.txt`,
       three rounds, the four settings): no row slower, 0 B. Gate: lane-kernel.md "Shape 28".
-      **Shape 29, the follow-ups on compares, selects and folds** (branch `feat-lane-shapes-selects`; Core 5f75f940,
-      Generator b492ae04, c9b295a1, tests 899ec97f, d7d41c75, tools 335c9039, 229e0c2f, fe443dec, docs d650c133, plans:
-      this entry; Core 90a5d2bd + 031a668a built and dropped by bf6236b6; not merged): a select tree's `|` of two
+      **Shape 29, the follow-ups on compares, selects and folds** (branch `feat-lane-shapes-selects`; Core 58851363,
+      Generator 6b9089f9, 1333ab8b, tests abc9f896, 2e38b876, tools 6f154c3e, 0677a674, 4704daa3, docs 66cf4422, plans:
+      this entry; Core 77bc1cfd + 044d4d0f built and dropped by 329e6424; not merged): a select tree's `|` of two
       equalities is one `SelectEqualEither` (`korw` and one blend at 512 bits: Grade, level); a widened field's Min / Max
       folds both halves in one tree (TileTally's cell job under SSE no longer at the JIT's 512 locals, level);
       `loopbound.py` takes the JIT's `vpcmpgtub` / `vpcmpfalseub` spellings and skips listings torn by two threads. Not
@@ -871,8 +871,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Rapids, whose `vpblendvb` is 3 uops of latency 3); Rage's 256-bit round trip (not the loop's bound, today's form the
       fastest of three by llvm-mca; `min != a` folds back into a k compare). A/B (`$S/shapes29/ab*/cmp.txt`): the head
       shipped level at def, avx2 and sse, 0 B. Gate: lane-kernel.md "Shape 29".
-      **Shape 30, a whole value's masked words** (branch `feat-lane-shapes-30`; Core 09033dd1, Generator 3017e3af +
-      700991d3, tests 611bf09f + 73297bbc + d0eeff6c, docs 13627891, plans: this entry; not merged): the census of the
+      **Shape 30, a whole value's masked words** (branch `feat-lane-shapes-30`; Core 9286be8a, Generator dedded95 +
+      340925ff, tests 2c6190aa + 4a194336 + 80019c4b, docs 98366415, plans: this entry; not merged): the census of the
       "Next:" list (523 jobs, `$S/shapes30/census-base.tsv`) put G4 first: the masked words of a whole value
       (`Code.FlatOnly`) ran the method row by row. They take the flat loop now where a row is a power of two of lanes
       (`SystemGenerator.MaskedFlat`): a vector of one row or part of one skips on its row's bit and stores as computed, a
@@ -885,10 +885,10 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       4-24 %; no row slower, 0 B. Gate green (Release build 0 warnings; full suite net10.0 / net11.0 6,127 passed each;
       the vector classes under the five settings on both runtimes; inlining.sh of three classes at four settings;
       agents.sh) (lane-kernel.md "Shape 30").
-      **Shape 31, masked words' reductions folded once per table** (branch `feat-lane-shapes-31`; benchmarks 0ca52fb2,
-      Core da770c58 + b519a321, Generator d1aa4856, cc5f22d8, b796f398, 5373727d, 53248605, 37cf79b2, 530d99ac, tests
-      13d35f08, e6bed178, c24906f4, f764c795, 5bd03b74, 6dfd30b6, 5967577a, 005c3d18, docs 33106fe6, 2dc62bc0, a15c1c1c,
-      b9bfec87, 8ea927d5, plans: this entry; not merged): `IForEachMasked.FoldWords`, called by `MaskedRuns` before a
+      **Shape 31, masked words' reductions folded once per table** (branch `feat-lane-shapes-31`; benchmarks 81c07758,
+      Core 1a891980 + 33287e8d, Generator 7d383372, 98bf8830, ee9c6610, 0c208107, 801b5b7d, 007664b5, 62f58b35, tests
+      f9b2dc16, 89a54a0e, d15cd5cd, 0961165d, aad057d7, b9dbab53, 56812676, e0a5f3f9, docs 19c06a8d, 7c7c3f27, 62a6ad05,
+      c334c75d, 0fc49454, plans: this entry; not merged): `IForEachMasked.FoldWords`, called by `MaskedRuns` before a
       table's or chunk's first word and after its last; a masked word's reductions of several accumulators or a Min /
       Max (not a kept row: a whole run between words would win a tie; not one sum: its fold costs what carrying does)
       start each word at the identity and combine into the lanes of `__Carried`, the thread's object of the job's type,
@@ -902,9 +902,9 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       on both runtimes; inlining.sh of five classes at four settings, base's report; agents.sh) (lane-kernel.md
       "Shape 31").
       **Shape 32, a vector type's equality, skipped stores, masked stores, a spread beside 2-4 fields** (branch
-      `feat-lane-shapes-32`; Generator 325f989f, d79444b2, 1c0f7cf4, 290b7ea1, fd33e1d3, 71b12e24, 761635af, Core
-      65eaba9f + 666eebbc, benchmarks 3127ed89, tests db0e4599, c699067e, 424931dc, 8981e73f, 1807f25f, dafc3694,
-      ff8dea11, plans: this entry; not merged): a Vector2 / 3 / 4's `==` / `!=` is the and / or of its fields' compares
+      `feat-lane-shapes-32`; Generator 34135790, e56b27f5, a07ded3a, 20909a31, 33ac1dab, 16f42c76, 950f0743, Core
+      37e64efa + 25b077f6, benchmarks e1cca627, tests 8147915c, dc1555f5, 7e0e03ea, db981b7c, 02f51de9, 631a2d53,
+      ee33b618, plans: this entry; not merged): a Vector2 / 3 / 4's `==` / `!=` is the and / or of its fields' compares
       (Sync and Same vector loops; whole runs at 512 bits alone, `Code.Whole512`, and below AVX-512 a pass of its own
       runs the method's own job); a method whose every write is under its last `if` skips a vector of rows none passes
       before its stores (`Code.Skip`, the emitted loops); a whole value written under a condition, several rows a
@@ -918,8 +918,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       five settings on both runtimes; inlining.sh of four classes at four settings, base's report; agents.sh)
       (lane-kernel.md "Shape 32").
       **Shape 33, the spread constant hoisted, the step's skip measured, a vector type's != compared as the rows lie**
-      (branch `feat-lane-shapes-33`; Core f5eb06cd, Generator ba65340a, 5ba49fa0, benchmarks 4f7b27c1, tests 3d6e5741,
-      9b7bbf00, plans: this entry; not merged): the emitted flat loop reads its spread constant before the loop
+      (branch `feat-lane-shapes-33`; Core 82fc1ce8, Generator 6d1b56b0, 7adbd312, benchmarks 99abe94a, tests b14a18d4,
+      df9364ed, plans: this entry; not merged): the emitted flat loop reads its spread constant before the loop
       (`Interleaved.Rows` / `RowsIn512` take it; base reloaded it every vector), level; the lane kernel's skip built and
       reverted (ChangeTracking's sparse writes 15-30 % faster, Turn's random rows 23-397 % slower: a mispredicted branch
       a vector; owner-review.md, the pass-rate hint); a Vector2 / Vector4 `!=` of two whole columns (Sync) compared as
@@ -930,7 +930,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       6,287 passed each; the vector classes under the five settings on both runtimes; inlining.sh of WholeValue at four
       settings, base's report; agents.sh) (lane-kernel.md "Shape 33").
       **Shape 34, the skip that tunes itself, and what a skipped vector does not load** (branch `feat-lane-shapes-34`,
-      from de4d3c12; its commits, WIP ones included, are listed by `git log`; merged f88622ae, gate mg77 green; ledger L53, no hint): a lane
+      from d2c655b2; its commits, WIP ones included, are listed by `git log`; merged da24867e, gate mg77 green; ledger L53, no hint): a lane
       kernel step whose every write is under one comparison tests vectors until one passes, then runs a block untested
       (`LaneKernel.RunSkipping`, `ILaneSkips4.Passing`, from 1,024 vectors): ChangeTracking's sparse writes 19-35 %
       faster at the default widths, with AVX2 and at 256 bits, level under SSE4.1, Turn level; an emitted loop writing
@@ -942,8 +942,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       green (Release build 0 warnings; full suite net10.0 / net11.0; the vector classes under the four settings on both
       runtimes; inlining.sh, one deliberate call; agents.sh)
       (lane-kernel.md "Shape 34").
-      **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch `feat-lane-shapes-35`, from aaf638a3;
-      merged 034c2d1d, gate mg78 green): below AVX-512 a vector type's `!=` of two whole columns
+      **Shape 35, the row test's blocks of mixed rows on the vector loop** (branch `feat-lane-shapes-35`, from 0b524517;
+      merged 8310ef02, gate mg78 green): below AVX-512 a vector type's `!=` of two whole columns
       samples its blocks of rows (`RowBlocks`) and runs the emitted loop where they mix: PassRateBenchmark's Differ and
       Follow (new: four lanes written) 59-85 % faster where half the rows differ, with AVX2 and at 256 bits; Sync 1,000
       23-44 % faster, Mirror level, no row slower. Fixes generated code that did not compile (such a `!=` in a method that
@@ -953,8 +953,8 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       show, but Guard 10,000 / 10 through state kept per query, not tried and accepted by the owner as it is (L54); the rest
       is JIT layout or lowering, other hardware (Skylake / Ice Lake, Zen, ARM64's `tbl`: owner-m4), or a fused group no
       benchmark has.
-- [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 93164c9,
-      C18 4dda817 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 920ad1d2). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
+- [x] **`feat-lane1-core`** done: the rerun settled every item (C12-C18 below: C12 7df979e + 2877f4f, C16 fc0155e,
+      C18 8e386d6 shipped; C13, C14, C15, C17 recorded in owner-review.md; C19 merged 6aac6012). The first run (from 3315196) was **lost with its container on 2026-11-09** before any
       push; only its interim reports survive. Rule since then: a lane hands back per item, each item is gated,
       merged and pushed before the next. What the lost run found (to rebuild or to record, not to re-research):
       - C11 dropped: both variants lose (Runner 1000 10.3 -> 16.4 us, ChunkSize Light 100k 18.1 -> 22.2 us,
@@ -978,7 +978,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
         runner labels already in use: the package carries linux-x64's library, other runtimes keep the pinned heap);
         prototype 0.14-0.70x of pinned for allocate-fill-free; `GC.AddMemoryPressure` dropped (it starts gen2
         collections). Built on every runtime and measured: see the C19 item below.
-- [x] **`feat-net11`** merged (f2da0801) (owner, 2026-11-14, ledger L14): `net11.0` beside `net10.0` in the package, tests, benchmarks,
+- [x] **`feat-net11`** merged (70ec9ce9) (owner, 2026-11-14, ledger L14): `net11.0` beside `net10.0` in the package, tests, benchmarks,
       CI and docs; .NET 11's performance features tried one by one, each kept only as a measured win.
       Running on branch `feat-net11` (from e83188c). Package A (compatibility) handed back: both targets build at 0
       warnings and pass every test; two generator fixes .NET 11 needed (Kernel.Tables' `[..]`, DegreesToRadians as the
@@ -995,7 +995,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       Benchmarks workflow (`tools/perf/sync-ci.sh`), .NET 11 as the headline runtime with .NET 10 as fallback,
       BenchmarkDotNet 0.15 made to run on .NET 11; net11.0 equals net10.0 within error on the headline worlds; no .NET
       11 API ships code (net11.md section 3). Open: the first CI `--site` run and its sync; D21's .NET 11 part.
-- [x] **`feat-generated-text-2`** merged (packages A and B, 0da239ce; C-F through feat-lane-kernel) (owner, 2026-11-14, ledger L15): running on branch `feat-generated-text-2` (from
+- [x] **`feat-generated-text-2`** merged (packages A and B, 1d83f422; C-F through feat-lane-kernel) (owner, 2026-11-14, ledger L15): running on branch `feat-generated-text-2` (from
       b95fb459 + feat-ground-cells). **Package A handed back** (a-h and what a read of the output added): `Tidy` (the
       last pass of `Code.Aliased`) aliases every type a file names twice or more and drops the parentheses precedence
       does not need (the benchmark assembly's 16,999 method bodies IL-identical); Kernel / Loops: no temp before a
@@ -1011,7 +1011,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       GeneratedTextTests). GeneratorBenchmark Cold: the masked jobs translated twice more for the pass masks (+60 MB),
       fixed (PassMasks over the loops written once); then the alias passes made cheap (no regex, one buffer, collections
       per thread, one read per line): Cold 0.91-0.99x of base at 336 MB against 416 MB, the Edit rows level (0.85-1.11x
-      across two rounds, both directions), Compile level at lower allocation. Merged claude/relaxed-ramanujan-j4j9k4 (a1eeebb5).
+      across two rounds, both directions), Compile level at lower allocation. Merged claude/relaxed-ramanujan-j4j9k4 (e36302e4).
       **Package B handed back**: item i as the merge of an if / else's two writes of one lane (x = Select(m, a, b), a
       masked word selecting by __pass once; KernelBenchmark Step / StepHelpers / Holes / Halves 0.75-1.01x, two rounds,
       5 runners shorter in FullOpts, none longer); item p, aliases of one simple name qualified by the outer names that
@@ -1025,7 +1025,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       **Owner, L33**: roll the kernel out for flat jobs first (package D), keep researching the walk form and the
       reduction until each shape is level, then shape by shape (package F); fix today's 128-bit (SSE) path apart
       (package E).
-      **Package D handed back on branch `feat-lane-kernel`** (from 89090767 + this branch): Core's LaneKernel
+      **Package D handed back on branch `feat-lane-kernel`** (from 06c8f7a9 + this branch): Core's LaneKernel
       (the typed form: ILane, Lane512/256/128, ILaneStep4, Run / RunFlat / RunMasked, hidden; the width and walk
       forms moved to benchmarks/.../LaneKernelStudy.cs); SystemGenerator.LaneStepOf decides the flat shape from
       Kernel.Code (src/EasyEcs.Generator/AGENTS.md, "The lane kernel's shape"; audit-vector-loops) and EmitLanes
@@ -1033,13 +1033,13 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the benchmark project's 260 vector jobs take it; Integrate's job 4,304 -> 2,372 bytes, the project's generated
       files 4,522,249 -> 4,502,057, the GeneratedTextTests corpus 11,532,139 -> 11,524,667. Bit for bit under the
       four width settings (LaneKernelTests and the vector-loop test classes), full suite on both runtimes, AOT,
-      inlining.sh 0. A/B (two rounds, base 89090767, scratchpad/kernelD/ab.sh): FragmentsIntegrate 1.10-1.25x (a
-      NoInlining walk call per width on 5-20-row tables); fixed by one walk per run with the job by value (a08825cf,
+      inlining.sh 0. A/B (two rounds, base 06c8f7a9, scratchpad/kernelD/ab.sh): FragmentsIntegrate 1.10-1.25x (a
+      NoInlining walk call per width on 5-20-row tables); fixed by one walk per run with the job by value (70d1651e,
       FragmentStudy level to 0.89x); the fix's A/B scratchpad/kernelD2/ab/ab.sh: the merge waits for it
       (only level or a win at 0 B with nothing slower ships). Details: lane-kernel.md "Package D", docs-todos
       `feat-lane-kernel`.
       Package E (open): today's generator's 128-bit path from what the kernel's SSE code shows.
-      **Package F, form 1 handed back on branch `feat-lane-walk`** (rebased onto feat-lane-kernel 05f91b47, the walk
+      **Package F, form 1 handed back on branch `feat-lane-walk`** (rebased onto feat-lane-kernel eebe0b46, the walk
       once per run): uniforms. The step form's broadcast stayed in the loop because RyuJIT's hoisting declines a cheap
       tree once the loop's count of vector locals (lane-struct temporaries included) reaches the registers it assumes;
       every lane job is now its own walk (ILaneWalk4.Walk, its loop in the job, uniforms broadcast before it, read in
@@ -1048,7 +1048,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       vectors); masked words now inline their walks into the runner. The owner's reduction item (2026-11-16): the
       study's Tally 1.3-1.45x at 100,000 rows was the conditional sum blended instead of a masked add (the sum reached
       SelectEqual as an argument temporary); ILane.AddWhereEqual gives the emitted loop's instructions. Gate
-      scratchpad/kernelF2/gate.sh; A/B scratchpad/kernelF2/ab.sh (base a08825cf): ships only as level or a win at 0 B.
+      scratchpad/kernelF2/gate.sh; A/B scratchpad/kernelF2/ab.sh (base 70d1651e): ships only as level or a win at 0 B.
       Details: lane-kernel.md "Package F".
       Package F (open after form 1): a select under one comparison, Min / Max against constants, 8-byte lanes
       (ILaneWalk8), reductions, the masked walk's passing bits hoisted; each rolled out once level at 0 B.
@@ -1152,7 +1152,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
          (scratchpad/kernelE2): SSE4.1 25 rows faster (Tally, Cool, Brighten 40-60 %), 95 level, Move4Generated
          100k slower +8/+28 % (no select, its text is unchanged: noise at a memory-bound size, the same row at 1k
          is faster); default (AVX-512) 3 faster, 118 level; all 0 B. Details: lane-kernel.md "Package E".
-- [x] **`feat-net10-only`** merged (27baf410) (owner, L25, L26): undo feat-net11's second target. Core, tests, AOT check, benchmarks,
+- [x] **`feat-net10-only`** merged (c3976ef1) (owner, L25, L26): undo feat-net11's second target. Core, tests, AOT check, benchmarks,
       plugin, tools, samples and the template target `net10.0` only; `global.json` back to the .NET 10 SDK; CI and
       release install .NET 10 only (the per-runtime matrices go, the Benchmarks workflow runs one runtime);
       `bench.json` and the site back to one runtime, `sync-benchmarks --replace` and `tools/perf/sync-ci.sh` kept for
@@ -1164,7 +1164,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       nothing else targets or installs .NET 11 (benchmarks, AOT, samples, tools, template, release).
       Handed back on branch `feat-net10-only`: done as described, with L27 (global.json on SDK 11.0.100; the unit
       tests on both runtimes, CI's x64 test job a matrix over them); the site's numbers still come from CI (L17).
-- [x] **`feat-interleaved-256`** merged (cc240a9e) (found by feat-net11's B1): a two-source permute (`vpermt2ps`,
+- [x] **`feat-interleaved-256`** merged (313cc807) (found by feat-net11's B1): a two-source permute (`vpermt2ps`,
       `Avx512F.VL.PermuteVar8x32x2`) in `Interleaved`'s 256-bit loads and stores, behind `Avx512F.VL`: the path x64
       AVX-512 machines run by default (`Vector<T>` stays 256 bits there), 4 shuffles a pair of fields today. Both
       runtimes. Proof: KernelBenchmark's interleaved cases, the headline worlds, Tier1; DOTNET_EnableAVX512=0 unchanged.
@@ -1172,33 +1172,33 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       the path runs only where Vector512 is not accelerated (Skylake-SP / X, Cascade Lake, Cooper Lake by default, or
       DOTNET_PreferredVectorBitWidth=256), so x64 machines from Ice Lake on keep their Vector512 loops. Load3 and the
       8-byte Load4 keep their forms (llvm-mca: no better). Numbers and listings in docs-todos.
-- [x] **`fix-allocation-tests-warmup`** merged (95ff51e5) handed back on its branch (causes, fix and proof in docs-todos): JIT compiles in
+- [x] **`fix-allocation-tests-warmup`** merged (66c77787) handed back on its branch (causes, fix and proof in docs-todos): JIT compiles in
       the window (`Allocations.Steady`), a Scratch list made late, a test frame that leaked links, and a core fix (a
       merging parallel pair pass cut by count). The item as it was: 0 B tests that fail once in many full-suite runs on a loaded machine and
       never alone: `AllocationTests.ParallelReductionsScratchAndLookupsDoNotAllocate` (net11.0, AVX-512 off, gate of
-      f2da0801) and `NeighborTests.APassOverListsAllocatesNothingOnceWarm` (net10.0, 336 B, lane 1's gate). Suspected:
+      70ec9ce9) and `NeighborTests.APassOverListsAllocatesNothingOnceWarm` (net10.0, 336 B, lane 1's gate). Suspected:
       a fixed warm-up count loses the race with tier-up (OSR / Tier1 of a job compiling inside the measured window)
       when other processes hold the cores. Find the allocation's source first (an EventListener on the JIT and GC
       allocation ticks in the failing window, or `DOTNET_TieredCompilation` settings to reproduce: `TC_BackgroundWorkerTimeoutMs`,
       a busy machine), then fix the cause: warm up until N consecutive updates allocate nothing and the JIT has
       compiled nothing new, in one helper (`Allocations.WarmUp`) every 0 B test uses. Also: `HugePagesTests` goes
       Inconclusive without a free 2 MiB page (the count of tests then differs by one): expected, say so in tests/AGENTS.md.
-- [x] **`chunk-floor-by-bytes`** merged (004db709) (owner, L31, L32): `MergedChunkRows` = max(floor, NextPowerOfTwo(rows) / 64), the floor
+- [x] **`chunk-floor-by-bytes`** merged (f9bbd674) (owner, L31, L32): `MergedChunkRows` = max(floor, NextPowerOfTwo(rows) / 64), the floor
       from bytes: at least `MinChunkBytes` (a constant, measured: try 16 KB, 32 KB, 64 KB) of the columns the pass
       reads and writes, as rows = NextPowerOfTwo(MinChunkBytes / bytesPerRow), at least 64; a pair pass's bytes per
       row times its cluster's neighbour count (data, not machine). Needs the pass's bytes per row in the runner
       (the generated job knows its columns: a static `RowBytes`). Proof: the merging `[ForEach]` rows of
       ReduceBenchmark / EmitBenchmark and PairsBenchmark.GeneratedParallelResult level with the per-kind floors at
       every size, 0 B, results bit-identical across thread counts (a test at 1, 2 and 8 threads).
-      **Running** on branch `chunk-floor-by-bytes` (built: core 352702af, generator 7ea76252, tests 6d2658c7;
+      **Running** on branch `chunk-floor-by-bytes` (built: core 437a00d1, generator 816b9f98, tests eef12a88;
       `MinChunkBytes` = 32 KB until the A/B picks; a hand-written job's `RowBytes` defaults to its type arguments' sizes,
       a hand-written pair job's to 0, one word). Full suite green on net10.0 and net11.0 but the new pair test's first
-      build (fixed in 6d2658c7). The A/B (base 7e9e5e40 against 16 / 32 / 64 KB, two rounds, each side from its own root)
+      build (fixed in eef12a88). The A/B (base a1977453 against 16 / 32 / 64 KB, two rounds, each side from its own root)
       and GeneratorBenchmark Cold / Edit* (base against head) run from the scratchpad scripts `floorbytes/run.sh`,
       `genbench.sh`, compared by `compare.py`; first round: 16 KB slower at 100,000 rows (chunks of 2,048 rows of an
       8-byte Spot: 49 chunks against 16), faster at 10,000.
-      **A/B result:** 3-repeat interleaved --dev screens at 32 KB (49 chunks at 100,000 Spots) against base 7e9e5e40: level (not slower beyond both error bars in 2 of 3 repeats; EmitParallel 10,000 11.2-11.9 us against 13.7-14.9, 100,000 48.9-68.5 us against 49.0-65.2, LowestVector 1,000 to 1,000,000 rows level, 0 B everywhere), so `MinChunkBytes` stays 32 KB and `MergedChunks` 64; 32 KB with `MergedChunks` = 16 and 64 KB were also level.
-- [x] **`fix-no-simd-structural`** (from 004db709; merged 2026-11-16, 5ddc511a): under `DOTNET_EnableHWIntrinsic=0` a lambda pass changing
+      **A/B result:** 3-repeat interleaved --dev screens at 32 KB (49 chunks at 100,000 Spots) against base a1977453: level (not slower beyond both error bars in 2 of 3 repeats; EmitParallel 10,000 11.2-11.9 us against 13.7-14.9, 100,000 48.9-68.5 us against 49.0-65.2, LowestVector 1,000 to 1,000,000 rows level, 0 B everywhere), so `MinChunkBytes` stays 32 KB and `MergedChunks` 64; 32 KB with `MergedChunks` = 16 and 64 KB were also level.
+- [x] **`fix-no-simd-structural`** (from f9bbd674; merged 2026-11-16, 41c6aa3b): under `DOTNET_EnableHWIntrinsic=0` a lambda pass changing
       structure through a generated writer (`e.SetDaze(round)`) threw from the frozen gate: `LambdaPass.IsStable` saw
       only bound calls, the generator cannot bind another generator's writers, so the `Rows` job hardware without
       vectors runs carried `INoStructuralChanges`. Fix: `Symbols.UnboundEntityWriter` (the name rule of
@@ -1206,23 +1206,23 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
       hardware, failed before the fix). `TheScheduleNamesEachMethodsLoop` expects "; rows on this hardware" where the
       machine has neither width. Gate from the scratchpad `nosimd/gate.sh`; branch not merged.
 - [x] **`perf-align-prefetch`** (owner asked 2026-11-16: "simd 有没有考虑内存对齐和 prefetch"), closed 2026-11-19 on
-      branch `perf-align-prefetch` (from ffcc09a4; not merged). Results, numbers and causes: microarch.md,
+      branch `perf-align-prefetch` (from 1a91ea47; not merged). Results, numbers and causes: microarch.md,
       "perf-align-prefetch". What held already: unmanaged columns start row 0 on a line (`Archetype.Aligned`), runs and
       chunks on 64-row words, so whole runs load whole lines (Tier1 listings, 12 and 24-byte rows included); sequential
-      reads are the hardware prefetcher's. **Shipped (c)** (41d4e3bf, tests d979e81a): a masked word's spans start on
+      reads are the hardware prefetcher's. **Shipped (c)** (041e40b2, tests b1590ed7): a masked word's spans start on
       the cache line of its first passing row, not on the row (every 512-bit load of the word was split across two
       lines): default job, four rounds against base, Halves 100k 0.82-0.88, 1k 0.90-1.02; Move2Gaps 1k 0.88-0.93;
       LateHoles Move2 / Move3 100k 0.88-0.98; LateHoles Move2 1k 1.04 / 1.06 then 0.98 / 1.01 (not slower in every
       round); Move2Gaps 100k slower in two of six rounds (base StdDev to 8 %). `IForEachMasked.Execute` no longer says
-      bit 0 is set (reference regenerated, 72b26a0f). **Dropped (a)**, prefetching the next small table's columns: in
+      bit 0 is set (reference regenerated, 5a9f84f1). **Dropped (a)**, prefetching the next small table's columns: in
       the L2 every form slower (1.06-1.65; loads without the prefetch as slow: the next table's metadata chase costs),
       gated past the L2 slower both rounds (TablePrefetch 16,384 Integrate 1.147 / 1.083, Move2 1.112 / 1.079);
-      `TablePrefetchBenchmark` (48b06f34) kept as the evidence. **Dropped (b)**, prefetching the next page's first line
+      `TablePrefetchBenchmark` (29e10bb6) kept as the evidence. **Dropped (b)**, prefetching the next page's first line
       per column: level to slower at 4M and 16M rows (0.98-1.11 but one 0.76). Gate: tests net10.0 and net11.0 4577
       passed each (2 skipped); ApiDocs: no new problem (World.ReserveBuffers' stale zh entry is from before). Docs:
       docs-todos "perf-align-prefetch".
-- [x] **`feat-ground-layer`** (owner, L19; L34) merged (e87d5bdc) (branch head 6c594ca3 + this Plans commit, from
-      ff4baa8d): `Layer<TCell, TTile, TLayer>` (TLayer : ILayer, a static Index) beside a `Cell<TCell, Ground<TTile>>`,
+- [x] **`feat-ground-layer`** (owner, L19; L34) merged (f2546f3b) (branch head 9d4500a2 + this Plans commit, from
+      d398864f): `Layer<TCell, TTile, TLayer>` (TLayer : ILayer, a static Index) beside a `Cell<TCell, Ground<TTile>>`,
       its layer exchanged alone (`Tile.ExchangeLayer`) and read as one more stream of the row's vector loop; EECS115 for a
       layer it cannot read (another tile, past its layers, no ground cell); EECS073 for two layers of the same cells (the
       thread's one texture of them; its message now names the cells, not a Tile<> of the Layer's arguments). Code fix:
@@ -1356,7 +1356,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       losing, each an item below: C0a-C0d.
 - [x] **C0a. ParallelFor LightParallelFor at 10k is 1.36x serial** (5.6 vs 4.1 us), and its lambda form LightLambda
       is 1.64 us: find why the struct form costs 3.4x the lambda form at 10k (and 1.8x at 100k). Opus.
-      **Done (perf-c0ab, 4027dbfe).** Re-measured on c9bb1b7c: 5.69 / 4.18 us (1.36x), LightLambda 2.01 us. Two causes.
+      **Done (perf-c0ab, 0c031d9a).** Re-measured on 940dd466: 5.69 / 4.18 us (1.36x), LightLambda 2.01 us. Two causes.
       (1) Dynamic PGO devirtualized `ParallelWork.Run` at the runner's call sites and inlined the job there; inlined into
       `RunChunks`' one-chunk branch (inside its try / finally) the job's loop reloaded its two constants from memory at
       every element (9 instructions against 7, three loads against one): 1.35x its serial loop, in a process whose
@@ -1374,7 +1374,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
 - [x] **C0b. Laplacian_Tile at Side 32 is 1.10x Hand (1 thread) and 1.16x (4 threads)**; Laplacian_Cell beats Hand
       (371 / 252 us). Find the Tile form's extra cost against Blur9_Tile, which beats Hand; or teach EECS116 to
       point the tile method to its cell form. Opus.
-      **Done (perf-c0ab).** Re-measured on c9bb1b7c: 546 / 475 us (1.15x) at 1 thread, 311 / 271 (1.15x) at 4. Cause
+      **Done (perf-c0ab).** Re-measured on 940dd466: 546 / 475 us (1.15x) at 1 thread, 311 / 271 (1.15x) at 4. Cause
       (Tier1 listing of WaveSystem.Step): each intercepted load computed `(uint)(dx + r)`, dx a temp of `x + k` (the
       interceptor used dx in both branches, so the inliner spilled it): a 32-bit add and a zero extension per load
       (`lea eax,[rdi+k]; add eax,2`), 26 instructions per column of the Laplacian's 13 loads, while the hand form folds
@@ -1395,7 +1395,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
 - [x] **C0c. MassParallelReduce at 1k / 10k is 1.12x / 1.06x MassSerialRef**: the parallel pass should fall back to
       the serial form below its break-even, as Sum does; and Mass has no serial Reduce row to compare. Sonnet for the
       row, Opus for the threshold.
-      **Done (perf-c0cd: 09bba4f2 the MassSerialReduce row, fed67810 Core, 07aa862a Tests).** Re-measured on 6458f44b
+      **Done (perf-c0cd: 983754c8 the MassSerialReduce row, 5e3a41f4 Core, ee65351f Tests).** Re-measured on 92848d60
       (default job, two interleaved rounds): MassParallelReduce 1k 619 / 552 ns against MassSerialRef 539 / 511. Sum
       did not fall back either: its serial Reduce is the vector loop (SumSerialReduce 63 ns at 1k, SumSerialRef 288),
       and SumParallelReduce was 84 / 93 ns, 1.35x its serial form; the comparison with the ref rows hid it. Cause: a
@@ -1417,7 +1417,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       bench.json's rows first; a real one becomes its own item.
       **Done (perf-c0cd).** bench.json's rows of these classes come from 2ef8d8fd ("benchmark numbers of the full run",
       code of fa2770f7, 2026-10-23); A/B of that commit (renamed rows mapped: ForParallelBenchmark ->
-      ParallelForBenchmark, *ParallelFor -> *DotNetParallelFor) against 6458f44b, default job, interleaved rounds,
+      ParallelForBenchmark, *ParallelFor -> *DotNetParallelFor) against 92848d60, default job, interleaved rounds,
       base / head ratios. EmitSerial 10k 1.05, 1.03, 1.03, 0.92, 0.81, 0.98; 100k 1.00, 1.16, 1.02, 0.99, 1.07, 1.24:
       no regression. The DotNetParallelFor baselines (the same BCL code on both sides) 0.78-1.53 in both directions
       across rows and rounds: the machine, as noted. ComponentThenScan 10k is faster (0.53-0.73); 100k 1.09, 1.02,
@@ -1442,7 +1442,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       after four runs with helpers, the first run uncounted as cold; then 16 to 1,024 runs apart, doubling while helpers
       keep winning), and helpers stay only while they beat D22's rule and are not a quarter slower than that run alone.
       A work a run alone moved alone keeps that test at its probes with helpers; a work D22's rule moved alone comes
-      back by D22's rule alone. A/B (default job, base 6c7024bb / head; rounds 5-6 alternated order, 7-8 six launches):
+      back by D22's rule alone. A/B (default job, base bf5c8460 / head; rounds 5-6 alternated order, 7-8 six launches):
       MassParallelInterlocked 1k 129.4 / 9.7, 123.1 / 10.6 us; 10k 1,198 / 99, 1,597 / 101 us; 1M 153 / 9.5, 127 / 9.6 ms;
       BoundsParallelLock 1k 204 / 17.1, 243 / 18.1 us, 100k 16.2 / 1.68, 17.4 / 1.78 ms; SumParallelInterlocked 10k 292 /
       49.6, 333 / 49.1 us; EmitBenchmark.ConcurrentQueue 10k 2,495 / 110, 2,221 / 113 us, 100k 21.2 / 1.16, 16.5 / 1.08
@@ -1468,8 +1468,8 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       and the runner's Tier1 listings in both builds: the extra branch and call in RunChunks may have changed what PGO
       inlines there, C0a's lesson): `ParallelWork.StaysAlone` consumed Wide's choice in RunChunks and left a probe for the
       runner's Wide. Opus.
-      **Done (perf-c0f: 76341fd4 Core, 659da598 Generator, 1d582e79 Tests).** perf-c0cd's slowdowns were not the branch:
-      rebuilt on 06443ddf (v1: the alone path out of line in RunChunks), PairsBenchmark.GeneratedParallel 10k Sparse
+      **Done (perf-c0f: 88fb2e90 Core, 9418fb71 Generator, cc9a3fdf Tests).** perf-c0cd's slowdowns were not the branch:
+      rebuilt on 1db4c20f (v1: the alone path out of line in RunChunks), PairsBenchmark.GeneratedParallel 10k Sparse
       read 1.53 at one launch, then 1.22 and 1.01 at six; HeavyParallelFor 10k 0.79 and 0.89. A probe counting the
       runner's choices showed those works wide (1,998 of 2,000 runs; 2 probes alone), so they never took the new path,
       and their time per tick moves 95-160 us between processes in both builds alike. The Tier1 RunChunks of both
@@ -1499,7 +1499,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       the item), and measure what the scan pays for lines another core wrote (a chunk order kept per core across passes
       would leave them where the next pass reads them). Sonnet for the rounds.
       **Done (perf-c0g): no slowdown, no code change; the cause is not who wrote the lines.** PendingOnly / CollectOnly
-      are now rows of EmitBenchmark. (1) CollectOnly, 2ef8d8fd / head 920ad1d2 (C19 in), default job, four rounds in
+      are now rows of EmitBenchmark. (1) CollectOnly, 2ef8d8fd / head 6aac6012 (C19 in), default job, four rounds in
       alternated order: 100k 0.99, 0.98, 0.96, 0.96; 10k 1.02, 0.98, 1.01, 1.07: the serial row walk did not slow down.
       ComponentThenScan 100k 0.87, 0.94, 0.95, 0.81 and 10k 0.69-0.86, PendingOnly 100k 0.63-0.69: head is faster.
       (2) A probe of the case (scratch driver, the counters inside the runner, medians past 4 s of tier-up) splits the
@@ -1595,7 +1595,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
 - [x] **C16. P6: unsized resizes uninitialized** (`perf.md` P6), after `[PageFaultDiagnoser]` and Tier1 of `Resize`
       show the clear costs. Files: ComponentInfo.cs, Archetype.cs. Proof: ColdCreateComparison PerEntity,
       MicroBenchmarks CreateAddDestroy, PageFaultBenchmark Grow, FullCopyBenchmark Grow.
-      **Done** (perf-c16, 93164c9 + 540d9f8). Measured first: Grow 1M allocates 104 MB and faults 14 MB a op (the
+      **Done** (perf-c16, fc0155e + 0368469). Measured first: Grow 1M allocates 104 MB and faults 14 MB a op (the
       rest is memory the GC hands out again and zeroes inside `GC.AllocateNewArray`, not in the Tier1 listing, which
       shows the allocation and a `MEMCPY`: 335 bytes); ColdCreate PerEntity faults 3.3-4 MB of 8-10 MB. Cause of the lost
       run's ColdCreate 1.14-1.33x: the GC zeroes only reused memory and leaves fresh pages untouched, so a plain clear of
@@ -1615,14 +1615,14 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       which a log still pays).
 - [x] **C18. P8: integer tuple keys hashed by bytes** (`perf.md` P8, low). Files: ValueIndex.cs. Proof:
       IndexBenchmark LookupUnique, ValueQueryComparison, IndexComparison.
-      **Done** (feat-lane1-core rerun, 4dda817 + 0bbab15): `ValueIndex` keys integer tuples by a wrapper,
+      **Done** (feat-lane1-core rerun, 8e386d6 + f146726): `ValueIndex` keys integer tuples by a wrapper,
       `BytesKey<TKey>` (the dictionary's own key, so its default comparer calls the byte hash and compare directly),
       read element by element. Three forms lost first, each with its cause: a comparer handed to the dictionary (an
       interface call per hash and per compare: LookupUnique 82.9 / 67.2 -> 204.7 / 225.4 us); the wrapper reading the key
       as bytes or through `Unsafe.BitCast` (one 8-byte load over the two 4-byte stores that wrote an `(int, int)`: a
       store-forwarding stall per probe, seen in the BenchmarkDotNet process's Tier1 listing of the workload,
       `mov dword [rbp-0x30]; mov dword [rbp-0x2C]; mov rax, qword [rbp-0x30]`; 160.6 / 154.2 against 89.2 / 69.0 us; a
-      plain loop whose keys came from memory whole did not show it). Shipped form against c9518a2, default job, two
+      plain loop whose keys came from memory whole did not show it). Shipped form against c8032d5, default job, two
       rounds, net10.0, 0 B: LookupUnique base 102.5 / 74.3 us, head 53.0 / 49.9 us; LookupGrid 29.0 / 28.5 against
       23.7 / 25.2 us; LookupDirect (no hash on its path) level over four rounds (base 16.8 / 19.5 / 22.3 / 19.7, head
       20.7 / 20.1 / 17.8 / 22.2 us); RekeyAndLookup, RekeyAndLookupUnique, CreateUnique, TradeAndCount level.
@@ -1630,7 +1630,7 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       the lane and after Finish 1b's move: columns off `Array`, Dispose and a finalizer, `GC.AddMemoryPressure`, the
       NuGet `runtimes/` binaries and the pinned-heap fallback. Proof: `native-columns.md` section 4 (nothing slower,
       gen2 collections during creation counted); the M4 part is "owner, after code".
-      Built on branch `perf-c19` (7fb0c9aa..HEAD, not merged; the owner holds the merge until the slower rows are
+      Built on branch `perf-c19` (5614374b..HEAD, not merged; the owner holds the merge until the slower rows are
       found and fixed, L43): every unmanaged buffer a world owns on mimalloc v2.1.7 blocks (columns, presence bits,
       change summaries, entity records, marked rows, cluster scratch, Verlet near lists, save selection), on all six
       runtimes (L39), statically linked under Native AOT (L42) and compiled into a WebAssembly app's native build from
@@ -1638,30 +1638,30 @@ ArityGenerator.cs: not beside lane 4's generated-text steps.
       measured slower). Entity records name their table by id (L40): `World.HotFields` puts Meta's address and length,
       the table and bit-lookup arrays and the last table touched on one 64-byte line. Retired blocks free when no pass
       runs; a trim frees nothing inside the call (L44): what it lets go waits for the next update or trim.
-      Causes found by bisecting the commits on each slower row (trees 7fb0c9aa, 67b83f1a, 63ceca96, a1a559b8, 80553a8a,
+      Causes found by bisecting the commits on each slower row (trees 5614374b, de82d21f, 22262f15, 5739081f, eff1f09c,
       head; launch count 3) and diffing the jobs' Tier1 listings, each fixed and screened:
-      - RowOrder Churn1 / Reverse: 15beaee5 (records on a block) made them 1.5-2.0x; 80553a8a's pointer readers brought
-        them back (head 0.84-1.07x of base, level with 7d6c5513 in a three-way screen).
+      - RowOrder Churn1 / Reverse: 941659bc (records on a block) made them 1.5-2.0x; eff1f09c's pointer readers brought
+        them back (head 0.84-1.07x of base, level with eb067467 in a three-way screen).
       - TrimExcess 1.28-1.73x: the trim freed its large blocks inside the call; deferred (L44): 0.71-0.87x.
       - PageFault Create, WorldCreate 1M / 4M, FullCopyBenchmark.Grow 4M (1.07-1.47x): mimalloc's 10 ms purge delay gave
         a disposed or trimmed world's pages back to the OS before the next world took them (2,817 minor faults a round
         against the pinned heap's 954). `NativeBlocks.PurgeDelayMs` = 1,000 ms (unless MIMALLOC_PURGE_DELAY is set):
         Create 0.59-0.69x, WorldCreate 1M 0.77-0.85x, Grow 4M 0.46x. Never purging (0.44-0.89x) and MADV_FREE
         (0.68-0.87x) measured and not taken.
-      - PairsBenchmark.GeneratedRows 1.14-1.21x, from 67b83f1a (entity rows on a block): `NativeArray`'s indexer threw
+      - PairsBenchmark.GeneratedRows 1.14-1.21x, from de82d21f (entity rows on a block): `NativeArray`'s indexer threw
         through a NoInlining helper the JIT took to return, a call inside the pair loop that clobbered the caller-saved
         registers (184-byte frame against 88, the column refs spilled). [DoesNotReturn] without NoInlining: frame 88,
         364 instructions against 389, GeneratedRows 0.92-1.04x.
-      Final A/B (head against base 117897c4, default job, net10.0, two rounds alternating order, bar max(3 %, base
+      Final A/B (head against base a33ef351, default job, net10.0, two rounds alternating order, bar max(3 %, base
       spread)), 0 B everywhere the base had 0 B: wins ColdCreate PerEntity 0.32-0.41x, Bulk 0.46-0.72x, SaveLoad
       0.67-0.71x; WorldCreate 100k 0.36-0.37x (managed bytes per world 6.8 -> 1.6 MB, gen2 per 1000 creations 948 ->
       497); Snapshot Capture 0.67x, Load 0.65-0.74x, FullCopy Grow 0.30-0.46x, RollbackSpawning 0.70x; every PageFault
       row 0.32-0.95x; TrackedHandleWrite 0.87x, ChurnBatch 0.84-0.89x; LookupChase Prefetched / Parallel 0.72-0.93x.
-      Still slower in both rounds of this A/B and of the one before it (7d6c5513, same code on these paths; a three-way
-      screen shows head level with 7d6c5513, so they are not from the fixes above):
+      Still slower in both rounds of this A/B and of the one before it (eb067467, same code on these paths; a three-way
+      screen shows head level with eb067467, so they are not from the fixes above):
       - Voxel TickBenchmark.HundredTicks 50, 1.20-1.27x: the cost is per process, not per tick (a launch runs all its
         iterations near 18 ms or all near 28 ms; head's launches land in the slow mode 6-9 times in 24 against base's
-        2-3), from 80553a8a; with Dynamic PGO off (DOTNET_TieredPGO=0) head is 0.85-1.08x of base, so the slow mode is
+        2-3), from eff1f09c; with Dynamic PGO off (DOTNET_TieredPGO=0) head is 0.85-1.08x of base, so the slow mode is
         a PGO outcome; Hot.Last removed takes it to 5 in 24 (1.04x of base). Not fixed.
       - AccessBenchmark.HasInLoop 1.07-1.28x, MaybeParameterRow 1.11-1.20x, WithFilterQuery 1.10-1.16x, EntityReadPerRow
         1.02-1.18x, SetTogether 1.03-1.12x; SingleEntityBenchmark.Run with a filter 1.05-1.17x; ChangeTrackingBenchmark
@@ -1836,7 +1836,7 @@ Starts now. T1 comes before Finish 1b (the move).
       benchmarks, baselines, ARM64 evidence); Timers.cs goes with the timer wheel's record (docs-todos).
 - [x] **T15. Benchmark rows**: the EECS096 delegate fallback in LambdaPassBenchmark (docs-todos "feat-inline").
       Done: row `VectorLambdaDelegate` (0 B, EECS096 verified to fire without the pragma); the bench.json merge was refused (other machine than the site's numbers), so the site data is unchanged.
-- [x] **T16. The arm64 job's first run**: green on 7e7f871c (run 52857671449).
+- [x] **T16. The arm64 job's first run**: green on 3dc23883 (run 52857671449).
 - [x] **T17. The owner's working rules in `AGENTS.md`** (ledger P10, P11; owner 2026-10-27 / 2026-10-30: "用中文对话";
       2026-10-28: "需要我选的给我弹窗，需要我做的给我命令"): a bullet in Workflows: talk to the owner in Chinese (code,
       comments, commits and docs stay English); a choice for the owner is asked as a popup, an action only the owner can take
@@ -2167,7 +2167,7 @@ numbers are written once about the final code).
       g. **What is still slow** (owner, L60, 2026-12-24), before the bench sync:
          - [x] **records of several fields in vector loops** (`emit-records`, D182): one to four numbers of the lanes'
            size, several 8-byte ones at 512 bits only. The row loop's `Add` stays: its cost is the mispredicted branch,
-           not `Count` in memory. A row emitted from a vector loop takes about half the time. `EmitSerial` against 918ababc: docs-todos.md has the launches; it differs only under
+           not `Count` in memory. A row emitted from a vector loop takes about half the time. `EmitSerial` against 984ae23b: docs-todos.md has the launches; it differs only under
            dynamic PGO, by less than launches of one binary differ.
          - [x] **VoxelServer's two zones** (measured 2026-12-24 by phase, 100 ticks from tick 900, 60-90 iterations a
            process, scratchpad `vz/`): one zone is not slower than the sample before the zones (50 players 10.6-13.7 against
@@ -2180,7 +2180,7 @@ numbers are written once about the final code).
            unpacked in two passes, 5.3 to 2.0 ms, the exchange 9.0 to 5.7, two zones 65-68 to 61-63 ms over four pairs, the
            same crossings, packets and ghosts. The 5 ms left are about the exchange itself. TickBenchmark now warms up 100 iterations (120 recorded in two processes a
            case: 50 players 24 to 9-11 ms, settled after 80-100; 500 players 43 to 22, after 30), so L45's voxel row at 50
-           players was measured before it settled; settled, it is level with 117897c4 (9.1-9.7 against 8.4-11.6 ms);
+           players was measured before it settled; settled, it is level with a33ef351 (9.1-9.7 against 8.4-11.6 ms);
          - [x] **the rows merged as slower exceptions** (L45, L47, L54): none is slower on today's code (2026-12-25). Seven
            alternating launches against the code before each: Guard 10,000 rows 0.85-0.95x at 512 bits and 0.80-0.98x at 256
            (1 % passing: 0.95 / 0.98), Countdown 1.01x with the ranges overlapping (13.6-15.5 against 13.3-15.6 us); L45's
@@ -2197,7 +2197,7 @@ numbers are written once about the final code).
          - [x] **`SendFire` and `SendFireOut` of the battle server**: scalar because they count `bool` rows into an `int`, not
            for `Battle`'s `long`. Totals of any integer size now count rows from the mask (D185: 10-25x at 100,000 rows);
          - [x] **whether mimalloc earns its place** (owner, L61): it stays. Today's code with its blocks from mimalloc / the
-           pinned heap / the C runtime, against 117897c4 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
+           pinned heap / the C runtime, against a33ef351 (one round): WorldCreate 100k 0.28 / 0.63 / 0.32, Grow 100k 0.44 /
            1.15 / 0.70, Grow 4M 0.45 / 0.64 / 1.28, SetTogether 1.17 / 1.18 / 1.19. The rows of L45 were slow on all three:
            they are the code's, and are fixed there. The voxel server, warmed up, one zone, ms per 100 ticks before /
            mimalloc / pinned: 50 players 8.4-11.6 / 9.1-9.7 / 9.6; 500 23.9-26.0 / 23.4-24.5 / 23.4-24.8; 2,000 96.5-101.1 /
@@ -2208,7 +2208,7 @@ numbers are written once about the final code).
            does a singleton taken by `ref` as a running total. A property whose accessor computes (`get => field * 2`) is
            no longer taken for the field behind it: a component of an assembly built without the generator's records was
            read wrong;
-         - [x] **bulk creation without handles** (merged 27ffdc36): `Instantiate(prefab, count)`, `Instantiate<T..>(prefab,
+         - [x] **bulk creation without handles** (merged 2066286e): `Instantiate(prefab, count)`, `Instantiate<T..>(prefab,
            count, values)` and `CreateEntities<T..>(count, values)` share one core with the span forms; 1,000 entities
            6.4-6.7 us against 8.0-8.5 with a span (10.5-11.2 before); EECS031 rewrites a creation-only loop whose handles
            nobody reads into them. Left for 2f: the measured benchmarks that still fill an array of handles nobody reads
@@ -2224,7 +2224,7 @@ numbers are written once about the final code).
       analyzer page's guard test (docs-todos: every id anchored, severities equal to the descriptors') committed with
       the page; DocCheck and ApiDocs at 0.
       - [x] The structure: the order from simple to hard, `guide/performance/vector-loops`, `bun run lint:coverage`
-            (merged 4392db9a, 2026-12-24). It names 69 of 276 public names in no guide page: the pages below bring it to 0,
+            (merged c34f6fc1, 2026-12-24). It names 69 of 276 public names in no guide page: the pages below bring it to 0,
             then it joins `bun run check`.
       - [x] **W5** (data, saves, production, entities-and-components, prefabs, project-structure) merged 2026-12-24.
             Its notes for later pages: `api.mdx` still says a copy "gets its own list" (shared until written), so does the
@@ -2257,7 +2257,7 @@ numbers are written once about the final code).
             (interop), D167 (no interior / ring overlap). Later pages still link them.
       - [x] **W6** (the sample pages and READMEs, branch docs-samples): the learning order of the sidebar in the index and
             the READMEs, the voxel server page rewritten to the code. Left for W13: `docs/content/README.md`'s
-            MultiWorld row and the `lint:seo` cap on `llms-full.txt` (over it already at db0afbb7).
+            MultiWorld row and the `lint:seo` cap on `llms-full.txt` (over it already at bb125cd9).
       - [x] W7 (branch docs-learn): the learn pages, the battle server's walkthrough, the demo page.
             Left: the demo bundle's rebuild (`bun run demo:build`; `source.sha256` differs from the sources).
       - [x] **W8, W9** (help and comparison pages, docs-compare), **W10** (docs-shared), **W11** (docs-history), **W13**
@@ -2302,25 +2302,25 @@ numbers are written once about the final code).
             (`AnonHugePages` 0 kB in slow and fast samples alike), the process's footprint (Friflo padded to ours shows
             it too). **Open:** launches slow from the first warmup to the last iteration (41 us, a4 round 3), which the
             probe did not catch; a longer phase would look like that, but none was seen.
-      - [x] **Memory of the links** (2026-12-26, merged d7c2e73e): a link is 16 bytes instead of 20 (its source was never
+      - [x] **Memory of the links** (2026-12-26, merged e7c2d6e5): a link is 16 bytes instead of 20 (its source was never
             read), building them up 2 % faster; growing by half instead of doubling dropped (docs/owner-review.md).
-- [x] **5d. The CI run of 2026-12-25** (owner's dispatch, 54a84834): 11 of 13 jobs green; the AOT job's check and the ARM64
+- [x] **5d. The CI run of 2026-12-25** (owner's dispatch, 940c9b72): 11 of 13 jobs green; the AOT job's check and the ARM64
       test's list of exceptions fixed after it. Both jobs stopped there, so their later steps are proven by the next dispatch.
-      The second dispatch (fca01488): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,
+      The second dispatch (331e6018): 13 of 14 jobs green, all 6,893 tests on ARM64. The ARM64 job's last step,
       `tools/perf/inlining.sh`, found three jobs over wide components left as calls: the 256-bit loop, dead there, was
       imported and inlined, for its guard asked a property and no intrinsic. Its guard names the instruction set now
       (branch arm-inline; reproduced with DOTNET_EnableAVX=0). Proven on ARM64 by the third dispatch
-      (51877477238, 9f0b24d7): 13 of 14 jobs green, `arm64` and `native-aot` to their last step. The one left, doc-snippets,
+      (51877477238, 6d2f6efb): 13 of 14 jobs green, `arm64` and `native-aot` to their last step. The one left, doc-snippets,
       found the live demo not rebuilt after the generator change: rebuilt with 5c's core change, proven by the next dispatch.
-      The fourth dispatch (51942904024, a42f3f77, 2026-12-26): all 14 jobs green. Known: without AVX
+      The fourth dispatch (51942904024, 1a46ce6f, 2026-12-26): all 14 jobs green. Known: without AVX
       on x64, `Share`'s interleaved loop is dead and inlined the same way (`Interleaved.IsAccelerated`); no CI job runs that.
 - [x] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
       push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
       1.25. Each is studied (`audit-perf`: the cause from the machine code or a profile, a fix measured by A/B at 0 B with
       nothing slower) until it is a clear win or its cause is shown to be out of reach, and that cause is written here.
-      The screening run (51867975357, 2026-12-26, 5c2dea9c; 41 rows): 29 lead by more than 1.25. The other 12, the lead over
+      The screening run (51867975357, 2026-12-26, 1ed2cbe9; 41 rows): 29 lead by more than 1.25. The other 12, the lead over
       the fastest other library, and where each stands:
-      - [x] `RandomAccessComparison` 0.32 (DefaultEcs), closed 2026-12-27, still behind: direct row addresses merged (9eac44b5,
+      - [x] `RandomAccessComparison` 0.32 (DefaultEcs), closed 2026-12-27, still behind: direct row addresses merged (3a115733,
             D187), 14-16 % faster. The cause of the rest is the storage: an access reads the entity's 16-byte record (version,
             table, row) and then the row, where DefaultEcs reads a 4-byte map and its pool and does not check that the entity is
             alive. Records of 8 bytes were tried (D187). `world.Prefetch` (D188) helps past one core's L2, which one component
@@ -2336,7 +2336,7 @@ numbers are written once about the final code).
       - [x] **A list of handles that keeps its rows** (owner, L77 and L79): `EntityList`, D195 (its numbers, where it loses, what was
             tried).
       - [x] **A pass over an `EntityList`, and a cheaper check after rows moved** (owner, L80): `targets.ForEach(lambda)`, ahead of
-            DefaultEcs at every size while no row moved, and moved entities found through the world's ring of them; D195. Merged 2026-12-30 (d2f44cff): a tick that
+            DefaultEcs at every size while no row moved, and moved entities found through the world's ring of them; D195. Merged 2026-12-30 (1e20c5f7): a tick that
             replaces 1 % of a list's entities is level when the list is not walked and 6-17 % faster past 10,000 when it is. Left: the CI
             numbers of `EntityListBenchmark` and `RandomAccessComparison`, with the site's rerun.
       - [x] **Many rows chasing few entities** (found in the CI run 52473752493, `LookupBenchmark.Chase*` at 100,000 slower than in
@@ -2348,7 +2348,7 @@ numbers are written once about the final code).
             forwarded). The operators take their operands by `in` and compare one word: "every neighbor but myself" 6.6 to 0.56 ns
             an id, 6.6 to 0.50 ns a handle. Two lists compared element by element are level: over ten launches each, before and
             after, a launch lands on about 860 or 1,200 ns per 1,000 (likely the branch layout the JIT picks from its profile; not proven).
-      - [x] **Samples, demo and docs against the public API** (owner, L78; repeated 2026-12-31 on 5b7d63d9, nothing older or missing found), checked 2026-12-28 on 8a8d0883: of the 373 public
+      - [x] **Samples, demo and docs against the public API** (owner, L78; repeated 2026-12-31 on cafec04d, nothing older or missing found), checked 2026-12-28 on 3c699cfe: of the 373 public
             names of `reference/`, every one a user calls is in `api.mdx` and the guides, in both languages, except
             `ComponentSet.ContainsSingleton` (guide) and the generated members of `ChildOf` and `EntityRandom` (`api.mdx` lists the pattern
             `SetX`, not each); no sample, template or demo file uses an older form. VoxelServer's water stays hand-written
@@ -2412,14 +2412,14 @@ numbers are written once about the final code).
             the world's columns; `Holds`, a search of the tables only once the pass has run 32 rows for each), and the rows
             run on the copy where it lies in none. Against the form on the variable, three interleaved rounds: 10 rows 0.82-0.88
             (38-40 -> 32-34 ns), 1,000 rows level. The chain through memory named here before was not the cost at 1,000
-            rows: with it gone the time stays. Against the untested copy of 9ac8054b, 1.02-1.06 at 10 rows (the test) and
+            rows: with it gone the time stays. Against the untested copy of 3fa4271d, 1.02-1.06 at 10 rows (the test) and
             1.04-1.08 at 1,000, narrowed down but not explained (branch `deconstruct`, three interleaved rounds each of
-            `ReduceOpBenchmark.Targets`): it is the test's code in the runner. 5d545c42 with that test replaced by `false`, and
-            all else as it is (`MayHold` before the pass, the job's field), takes 0.99-1.00 of 9ac8054b's time; 5d545c42's Core under
-            9ac8054b's generator 0.98-0.99; 5d545c42 whole 1.06. So not Core, the tables' or columns' addresses, the prefetch gate,
+            `ReduceOpBenchmark.Targets`): it is the test's code in the runner. 1bae130c with that test replaced by `false`, and
+            all else as it is (`MayHold` before the pass, the job's field), takes 0.99-1.00 of 3fa4271d's time; 1bae130c's Core under
+            3fa4271d's generator 0.98-0.99; 1bae130c whole 1.06. So not Core, the tables' or columns' addresses, the prefetch gate,
             the pass before its runs or the job's size. The test does change the loop the JIT writes: its condition stays at the
             top, with a jump back per row, where the untested loop has it at the end; written as a `do` loop it has it at the
-            end again, the instructions of 9ac8054b's, and still takes 1.06 (one round), so that was not kept. Left are the
+            end again, the instructions of 3fa4271d's, and still takes 1.06 (one round), so that was not kept. Left are the
             registers and where the loop lies: it starts at 0x7E of the method in both fast builds and at 0x85 and 0x87 in the
             slow ones, but the instructions timed alone at 16 offsets took 1,620-1,735 ns at each, and the JIT's alignment
             settings change nothing in a release runtime. To try, if the 5 % ever matters: choose between a job with the test and
@@ -2452,7 +2452,7 @@ numbers are written once about the final code).
             its numbers, and the owner decides when it needs a public API. In a vector loop's straight walk the hardware
             prefetches already, and D147 found nothing to gain: not tried again without a new reason.
             Results (2026-12-26): (1) `SaveEntities` prefetches its ids' records, 1.2 times faster past the L2 (merged
-            d7c2e73e, D147); the row stage, Move and Copy gain nothing; (2) slower or level, dropped; (3) on 10,000 handles
+            e7c2d6e5, D147); the row stage, Move and Copy gain nothing; (2) slower or level, dropped; (3) on 10,000 handles
             58-60 -> 43-45 us in a world of 100,000 and 341-352 -> 240-252 us at 16M, level inside the L2 with the gate (the
             5-11 % seen first came from single launches). Without the gate 1.44-1.48 times slower there, so user code
             cannot do it well alone. The owner wanted the API (L75):
@@ -2478,13 +2478,13 @@ numbers are written once about the final code).
       - [x] The full run of 2026-12-31 (52955538165, Intel 8370C, 512 bits, code before D200): no vector loop slower than its method. Three
             components 1.03 (Friflo): 3.2 MB of columns against 1.25 MB of L2, every library waits for memory (1.4-2.2 on the
             two EPYCs). Removals at 10: 0.90, the misses of the ten entities, as closed above. Handles in shuffled order 0.52.
-      - [x] **D200 made passes that change nothing slower**, found by the full run on bbec4f1a (53007573318, EPYC 7763, 256 bits):
+      - [x] **D200 made passes that change nothing slower**, found by the full run on 5863a9e0 (53007573318, EPYC 7763, 256 bits):
             `MicroBenchmarks.ForEachIterate` 11.5 -> 37.8 us, `ForEachWrite` 9.5 -> 11.9. The test after a change is a call in the
-            row loop, which kept a job's floats in the frame at every row. Fixed in c0eadcdb: the loop that goes on is a form of
+            row loop, which kept a job's floats in the frame at every row. Fixed in a61f7332: the loop that goes on is a form of
             its own (`Changing`), taken from the first change on. Against the code before D200, both sides with mimalloc:
             `ForEachIterate` 1.00, `ForEachWrite` 0.99, `CreateAddDestroy` 0.99, `ChangeInPassBenchmark` 0.52 (method), 0.64 (two
             changes), 0.83 (`Query`); Toggle 0.56. That run's numbers are not published; the site's come from the next one.
-      - [x] **The published run** (53069329876 on ad9774f3, 2026-12-31, Xeon 8573C, AVX-512; 74 classes): level: 1,000 removals 0.99 and
+      - [x] **The published run** (53069329876 on 95683b53, 2026-12-31, Xeon 8573C, AVX-512; 74 classes): level: 1,000 removals 0.99 and
             16 archetypes 0.97; slower: 256 archetypes 0.96 (DefaultEcs), 10 removals 0.82 (Friflo), handles in shuffled order 0.42
             (DefaultEcs), each with its cause above. No row points to a regression against the two runs before it.
             Found while checking the text: `EntityList.Prefetch` gains nothing that repeats over the plain `foreach` in three
@@ -2526,10 +2526,10 @@ numbers are written once about the final code).
       destroys each request after its method, so the next run finds it gone; the hand-written one copies the keys and destroys them all in
       one call first (`DestroyLogBenchmark` has the same gap between the two). Kept: destroying them together at the end would let a
       method that queries the world see requests already served.
-- [ ] **6.** The numbers are in (run 53069329876, synced; the temporary trigger removed from benchmarks.yml). Left: the owner's
-      dispatch of ci.yml on the final head, `verify`; then the session links leave the commit messages (rehearsed 2026-12-31 on a clone: 745 links gone, the same tree, every cited hash followed; L59: the branch rewritten
-      once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
-      branch. The owner cuts the release.
+- [x] **6.** The numbers are in (run 53069329876, synced; the temporary trigger removed from benchmarks.yml); CI green on
+      the final head (run 53139493785), the full gate green; the session links left the commit messages (L59,
+      2027-01-01: 2,791 commits rewritten once, signed again, the same tree, cited hashes followed); then master. Left
+      to the owner: the finished branches, the M4 runs, the first publish of the bindings, the release.
 
 ## Done this round (for the record)
 

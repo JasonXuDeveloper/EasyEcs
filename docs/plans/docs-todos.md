@@ -3966,7 +3966,7 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   KernelBenchmark's Move2 masked loop 10.1 -> 8.1 cycles per vector on Ice Lake, 14.1 -> 8.1 on Skylake-SP; the flat
   loops of Push / Move4 1.8 -> 1.6. Not taken: three fields (6 two-source permutes, all on port 5, 6.0 cycles against
   3.0 for 3 permutes and 6 blends) and four 8-byte fields (8 shuffles either way, 8.0 cycles both, more
-  instructions). Numbers (DOTNET_PreferredVectorBitWidth=256, base 27baf410 against head, two interleaved rounds,
+  instructions). Numbers (DOTNET_PreferredVectorBitWidth=256, base c3976ef1 against head, two interleaved rounds,
   0 B everywhere; .NET 11 in process: BenchmarkDotNet 0.15 cannot build for a .NET 11 host): Move2GapsGenerated
   0.86-1.00 at 1k rows, 0.92-0.98 at 100k; SlicesBenchmark (an Npc of four floats) 0.81-0.97 in most rows; the
   headline worlds level within the run's noise (control rows without interleaved code moved +-15 % on this VM).
@@ -4207,12 +4207,12 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
   off), which failed 3 of 32 runs before: 24 of 24 in a row after (and 24 of 24 before the links fix, the other
   causes fixed). Full suite 4,379 passed on net10.0 and net11.0; build 0 warnings; inlining.sh 0.
 - **Measured (follow-up, PairsBenchmark.GeneratedParallelResult, new: a parallel pair method into a Reduce<T>;
-  net10.0, AVX-512, 4 cores, default job, base = main with Pairs.cs and World.Parallel.cs of 1ab64d96, each side
+  net10.0, AVX-512, 4 cores, default job, base = main with Pairs.cs and World.Parallel.cs of 6d4451c2, each side
   from its own root).** No benchmark ran a merging pair pass before. Round 1, base (cut by cost) against cut by count
   with the 1,024-row floor: Crowd 1,000 35.0 -> 98.4 us (2.8x: one chunk on the caller), Crowd 10,000 506 -> 544,
   Crowd 100,000 4,863 -> 5,067, Sparse 1,000 12.2 -> 12.3, Sparse 10,000 124 -> 136, Sparse 100,000 1,634 -> 1,557
   (all but the first within their error); the control GeneratedParallel (not merging) level (31.8 / 29.6,
-  266 / 266, 2,758 / 2,830 us). Tuned by count (764dcd7a): a pair pass's floor is 64 rows, one word, so it still
+  266 / 266, 2,758 / 2,830 us). Tuned by count (cc679f31): a pair pass's floor is 64 rows, one word, so it still
   makes 16 chunks at any thread count and cost. Its A/B, two rounds (base / head, us): Crowd 1,000 35.6 / 33.6 and
   31.0 / 32.7 (level again); Crowd 10,000 520 / 495 and 506 / 535; Crowd 100,000 5,154 / 5,278 and 4,668 / 5,199;
   Sparse 1,000 11.5 / 11.2 and 12.8 / 11.4; Sparse 10,000 123 / 121 and 131 / 126; Sparse 100,000 1,496 / 1,578
@@ -4244,18 +4244,18 @@ layer it cannot read (another tile than the ground's, past the tile's layers, no
       arguments); a pair pass's is a neighbor's point and `[Neighbor]` components times the neighbors a row meets
       (`PairRun.NeighborsPerRow`: the run's lists, else its clusters' ranges). Never the core count or a measured cost:
       the same bits on every thread count and run. Considered: K = 64 with a 64-row floor (4-11x slower on small cheap
-      merging passes, d1ca87c7), the per-kind floors (64 rows for pairs, 1,024 for `[ForEach]`, 764dcd7a). The numbers:
+      merging passes, d1ca87c7), the per-kind floors (64 rows for pairs, 1,024 for `[ForEach]`, cc679f31). The numbers:
       the A/B of the branch (backlog entry). Note what the pair floor still depends on: the neighbors of a cluster's
       ranges grow with the cluster's size (`Vector<float>.Count`), so the floor of a pair pass without lists can differ
       between an AVX-512 and an ARM64 machine (never between thread counts or runs).
-      The numbers: 3-repeat interleaved --dev screens at 32 KB (49 chunks at 100,000 Spots) against base 7e9e5e40: level (not slower beyond both error bars in 2 of 3 repeats; EmitParallel 10,000 11.2-11.9 us against 13.7-14.9, 100,000 48.9-68.5 us against 49.0-65.2, LowestVector 1,000 to 1,000,000 rows level, 0 B everywhere), so `MinChunkBytes` stays 32 KB and `MergedChunks` 64; 32 KB with `MergedChunks` = 16 and 64 KB were also level.
+      The numbers: 3-repeat interleaved --dev screens at 32 KB (49 chunks at 100,000 Spots) against base a1977453: level (not slower beyond both error bars in 2 of 3 repeats; EmitParallel 10,000 11.2-11.9 us against 13.7-14.9, 100,000 48.9-68.5 us against 49.0-65.2, LowestVector 1,000 to 1,000,000 rows level, 0 B everywhere), so `MinChunkBytes` stays 32 KB and `MergedChunks` 64; 32 KB with `MergedChunks` = 16 and 64 KB were also level.
 - [x] (W14: the XML docs no longer say 16 chunks) **Stale text** (public XML docs, with their zh entries in `tools/docs/ApiDocs/zh/`): `Reduce.cs` ("16 chunks of
       1,024 to 16,384 rows"), `ForEachAttributes.cs` (`ChunkSize`: "16 chunks"), the `ForEachParallel` family's summary in
       `ArityGenerator.cs` ("16 for a job that merges"); the pages `reference/reduce.mdx`, `reference/foreachattribute.mdx`
       (regenerated), `guide/performance/threading` where it says how a reducing pass is cut, D125's text.
 - [x] (W11: `Reduce`/`Emit` are new in 4.8, so no entry) **Changelog (Performance or Fixes, by the numbers):** a parallel `Reduce<T>` / `Emit<T>` pass cuts its chunks
       from its rows and the bytes each row reads; a float result is still the same at any thread count.
-- [x] (W14: DocCheck reports 0 problems) **DocCheck: 28 problems on ffcc09a4 (fix-generated-dead-lines merged), none on the pages that branch touched.**
+- [x] (W14: DocCheck reports 0 problems) **DocCheck: 28 problems on 1a91ea47 (fix-generated-dead-lines merged), none on the pages that branch touched.**
       The 16 above (guide/help/analyzer, guide/performance/grids), plus 12 EECS055 warnings on pages whose fences use the
       entity in the method: ecs-principles (en + zh, `Tick`: two structural changes, `RemoveBurning` and `SetDead`: split
       the method), migrate-from-arch and vs-arch (en + zh, `Fight`: `entity.Id.Index`), migrate-from-arch, migrate-from-friflo
@@ -5045,7 +5045,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] **`guide/production/diagnostics#trim`** (`TrimExcess`): it also lets the lists of emitting passes go.
 - [x] (W11: `Emit` is new in 4.8, so no entry) **Changelog (Fixes):** worlds emitting the same record on several threads no longer grow each other's lists; a second
       world's `ReserveBuffers` no longer counts the first's lists as its own.
-- [x] (W12: D173) In the same record, the numbers: against 918ababc the parallel emit rows are 6-12 % faster or level at 0 B.
+- [x] (W12: D173) In the same record, the numbers: against 984ae23b the parallel emit rows are 6-12 % faster or level at 0 B.
       `EmitSerial` at 100,000 rows read 8-10 % slower in three A/B rounds, although the row loop's Tier1 code is the
       base's line for line; with the parallel passes taken out of the benchmark's setup it is level (128.5 against
       128.3 us, 20 launches a side). Measured since (emit-records): the records and the columns lie at the same virtual
