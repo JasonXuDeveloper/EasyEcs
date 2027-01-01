@@ -211,6 +211,25 @@ flowchart TD
   g0n0 -. "registration order" .-> g0n3
 ```
 
+把这段文本放到支持 mermaid 的地方（比如 GitHub 或文档页），画出来就是这张图：
+
+```mermaid
+flowchart TD
+  subgraph g0["Default"]
+    subgraph g0s0["Stage 1"]
+      g0n0["MoveSystem<br/>reads: Velocity<br/>writes: Position"]
+      g0n1["RegenSystem<br/>writes: Health"]
+    end
+    subgraph g0s1["Stage 2"]
+      g0n2["PoisonSystem<br/>reads: Poisoned<br/>writes: Health"]
+      g0n3["ReplicateSystem<br/>reads: Position<br/>writes: NetPosition"]
+    end
+  end
+  g0n1 -->|"Health"| g0n2
+  g0n0 -->|"Position"| g0n3
+  g0n0 -. "registration order" .-> g0n3
+```
+
 启动时、最后一次 `AddSystem` 之后把调度写一次日志：每次部署的日志里都记着系统是怎么跑的，新冒出来的“只靠注册顺序”的系统对在
 代码审查时就能看到，不用等它变成 bug。`DescribeSchedule` 是冷路径（分配返回值，每个组 O(系统数³)），任何线程都可以调：它读的是
 最近一次 `AddSystem` 或 `RemoveSystem` 发布的调度。

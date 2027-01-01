@@ -798,7 +798,7 @@ const copy: Record<Locale, Copy> = {
         note: '[ForEach] 加法，对比两个普通数组上的循环',
       },
       {
-        title: 'presence bit',
+        title: '存在位',
         text: '实体失去又重新获得某个状态时，只翻转所在行的一个位，实体不会在表之间搬家。',
         metric: speed.presence,
         note: '切换状态，对比 Friflo',

@@ -14,7 +14,7 @@ public sealed class DrainAttribute : Attribute
 
 ```csharp
 [Drain]
-static void Send(in EntityUpdate update, ref Stats stats) => stats.Sent += update.Viewers;   // each update, once
+static void Send(in EntityUpdate update, ref Stats stats) => stats.Sent += update.Viewers;   // 每次更新只取一次
 ```
 
 ## 构造函数 [#constructors]

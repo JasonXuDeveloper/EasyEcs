@@ -23,6 +23,7 @@ import {
   formatRatio,
   formatTime,
   libraryName,
+  paramValue,
   sourceLine,
 } from '@/lib/benchmarks';
 import {
@@ -86,7 +87,7 @@ export function comparisonTable(
     rows: rows.map((item) => [
       ...(own ? [] : [libraryName(item.library)]),
       ...(withCase ? [item.case || '—'] : []),
-      ...varying.map((k) => item.row.params[k]),
+      ...varying.map((k) => paramValue(item.row.params[k], zh)),
       formatTime(item.row.meanNs),
       item.vsOurs === null ? '—' : formatRatio(item.vsOurs),
       formatBytes(item.row.allocatedBytes),

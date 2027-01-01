@@ -1,5 +1,6 @@
 /**
- * Checks the terms of the Chinese pages against the glossary (tools/docs/ApiDocs/zh/README.md, glossary.zh.mdx): a
+ * Fails on English left in a Chinese page (the label of a code tab, a comment written in a fence; the sources a page
+ * includes keep theirs) and checks the terms of the Chinese pages against the glossary (tools/docs/ApiDocs/zh/README.md, glossary.zh.mdx): a
  * word the glossary replaced, or a link to a page labelled with another name than the page's title, fails. Code
  * (fences and inline) is skipped: identifiers stay as they are.
  *
@@ -73,10 +74,53 @@ function prose(text: string) {
     .replace(/`[^`\n]*`/g, (code) => ' '.repeat(code.length));
 }
 
+const chinese = /[\u4e00-\u9fff]/;
+/** Tab labels that are names in both languages */
+const names = new Set(['Unity Entities', 'skills CLI']);
+
+/** What a line of a fence, or the labels of a <Tabs>, leave in English; undefined when nothing does */
+function english(line: string, fenced: boolean) {
+  const labels = fenced
+    ? []
+    : [
+        ...(line.match(/^\s*```.*\btab="([^"]*)"/)?.slice(1) ?? []),
+        ...[
+          ...(line.match(/<Tabs items=\{\[(.*?)\]\}/)?.[1] ?? '').matchAll(
+            /'([^']*)'/g,
+          ),
+        ].map((m) => m[1]),
+      ];
+  const label = labels.find(
+    (l) => /[A-Za-z]+ [A-Za-z]+/.test(l) && !chinese.test(l) && !names.has(l),
+  );
+  if (label) return label;
+  // A comment of two words or more; a quoted one is a message of the analyzer, which speaks English
+  const comment = fenced && line.match(/(?<![:"'\w])\/\/+\s*(.*)|^\s*#\s+(.*)/);
+  const text = comment ? (comment[1] ?? comment[2]) : '';
+  return /\b[a-z]{2,} [a-z]{2,}/.test(text) &&
+    !chinese.test(text) &&
+    !/^(?:\[!code|EECS\d+|[“"])/.test(text)
+    ? text
+    : undefined;
+}
+
 let problems = 0;
 for (const path of pages(content)) {
   const file = relative(content, path).replaceAll('\\', '/');
-  const lines = prose(readFileSync(path, 'utf8')).split('\n');
+  const source = readFileSync(path, 'utf8');
+  let fenced = false;
+  let quoted = false; // inside “...” over several comment lines
+  source.split('\n').forEach((line, index) => {
+    const fence = /^\s*```/.test(line);
+    const left = quoted ? undefined : english(line, fenced && !fence);
+    if (fence) fenced = !fenced;
+    if (line.includes('“')) quoted = true;
+    if (line.includes('”') || fence) quoted = false;
+    if (left === undefined) return;
+    console.error(`content/${file}:${index + 1}: "${left}" is not translated`);
+    problems++;
+  });
+  const lines = prose(source).split('\n');
   lines.forEach((line, index) => {
     for (const rule of rules) {
       for (const match of line.matchAll(rule.wrong)) {
@@ -95,4 +139,6 @@ if (problems > 0) {
   );
   process.exit(1);
 }
-console.log('Chinese terms follow the glossary');
+console.log(
+  'Chinese pages hold no untranslated label or comment; their terms follow the glossary',
+);

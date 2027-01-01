@@ -677,14 +677,34 @@ export function libraryName(library: string) {
 export function comparisonLabel(
   item: ComparisonRow,
   varying: string[],
+  zh: boolean,
   withLibrary = true,
 ) {
   const parts = [
     withLibrary && !item.own ? libraryName(item.library) : '',
     item.case,
   ].filter(Boolean);
-  const params = varying.map((k) => `${k}=${item.row.params[k]}`).join(', ');
+  const params = varying
+    .map((k) => `${k}=${paramValue(item.row.params[k], zh)}`)
+    .join(', ');
   return `${parts.join(': ')}${params ? ` (${params})` : ''}`;
+}
+
+/** [Params] values that are words, as the Chinese pages show them */
+const paramValuesZh: Record<string, string> = {
+  True: '是',
+  False: '否',
+  none: '没有改动',
+  'stun 1%': '眩晕 1%',
+  shots: '生成并销毁 100 发子弹',
+  'move one': '移动 1 个',
+  'move 1%': '移动 1%',
+  'move 10%': '移动 10%',
+};
+
+/** A [Params] value in the page's language; names of code stay as they are */
+export function paramValue(value: string, zh: boolean) {
+  return (zh && paramValuesZh[value]) || value;
 }
 
 /** One line naming the machine and the tool, under every chart and table */

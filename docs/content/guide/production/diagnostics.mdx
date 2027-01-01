@@ -228,6 +228,25 @@ flowchart TD
   g0n0 -. "registration order" .-> g0n3
 ```
 
+Put that text wherever mermaid is drawn (GitHub, a docs page), and it is this picture:
+
+```mermaid
+flowchart TD
+  subgraph g0["Default"]
+    subgraph g0s0["Stage 1"]
+      g0n0["MoveSystem<br/>reads: Velocity<br/>writes: Position"]
+      g0n1["RegenSystem<br/>writes: Health"]
+    end
+    subgraph g0s1["Stage 2"]
+      g0n2["PoisonSystem<br/>reads: Poisoned<br/>writes: Health"]
+      g0n3["ReplicateSystem<br/>reads: Position<br/>writes: NetPosition"]
+    end
+  end
+  g0n1 -->|"Health"| g0n2
+  g0n0 -->|"Position"| g0n3
+  g0n0 -. "registration order" .-> g0n3
+```
+
 Log the schedule once at startup, after the last `AddSystem`: the log of every deployment then says how its systems
 ran, and a new registration-only pair shows up in review before it shows up as a bug. `DescribeSchedule` is cold
 (it allocates its answer and is O(systems³) per group) and may be called from any thread: it reads the schedule the

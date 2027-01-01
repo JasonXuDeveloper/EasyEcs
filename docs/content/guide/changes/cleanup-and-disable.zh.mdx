@@ -138,11 +138,11 @@ int stunnedCasters = world.Count<Disabled<Cooldown>>();
 caster.EnableCooldown();                // 回来时 Ticks 仍是 3
 ```
 
-```csharp tab="You write" doccheck=skip
+```csharp tab="你写的" doccheck=skip
 public record struct Cooldown(int Ticks) : IComponent;
 ```
 
-```csharp tab="The generator writes" doccheck=skip
+```csharp tab="生成器写的" doccheck=skip
 // 生成的代码，有删节 (Cooldown.….Component.g.cs).
 extension(Entity entity)
 {

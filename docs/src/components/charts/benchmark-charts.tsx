@@ -271,7 +271,7 @@ export function BenchChart({
     const keyOf = (library: string) =>
       library === 'EasyEcs' ? 'ours' : library;
     for (const item of rows) {
-      const label = comparisonLabel(item, varying, false);
+      const label = comparisonLabel(item, varying, zh, false);
       let row = chartRows.find((r) => r.label === label);
       if (!row) {
         row = { label, code: true, values: {}, text: {} };
@@ -288,7 +288,7 @@ export function BenchChart({
         const slower = item.vsOurs >= 1;
         row.badge = row.badge
           ? {
-              text: `${row.badge.text}, ${ratio}`,
+              text: `${row.badge.text}${zh ? '，' : ', '}${ratio}`,
               tone: row.badge.tone === 'win' && slower ? 'win' : 'par',
             }
           : { text: ratio, tone: slower ? 'win' : 'par' };
@@ -298,7 +298,7 @@ export function BenchChart({
   } else {
     for (const item of rows) {
       chartRows.push({
-        label: comparisonLabel(item, varying),
+        label: comparisonLabel(item, varying, zh),
         values: item.ours
           ? { ours: item.row.meanNs }
           : { other: item.row.meanNs },

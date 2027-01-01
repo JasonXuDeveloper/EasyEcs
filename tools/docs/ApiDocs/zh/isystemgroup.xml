@@ -11,8 +11,8 @@
       [EcsSystem, UpdateInGroup&lt;NetworkGroup&gt;]
       ref struct Receive { ... }
 
-      world.Update&lt;NetworkGroup&gt;();   // whenever packets arrive
-      world.Update();                     // fixed tick: default group
+      world.Update&lt;NetworkGroup&gt;();   // 收到数据包就运行
+      world.Update();                     // 固定 tick：默认分组
       </code>
       分组上可以加 <see cref="T:EasyEcs.WithAttribute`1" />、<see cref="T:EasyEcs.WithoutAttribute`1" /> 和
       <c>[WithAny&lt;T1, T2&gt;]</c> 过滤条件：生成器把它们加到分组里所有系统的每个 [ForEach] 方法上

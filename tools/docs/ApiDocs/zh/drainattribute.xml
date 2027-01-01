@@ -11,7 +11,7 @@
       <see cref="T:EasyEcs.Emitted`1" /> 的记录不处理就被清空（同一种记录的 <see cref="T:EasyEcs.Emit`1" /> 会被拒绝：EECS108）。
       <code>
             [Drain]
-            static void Send(in EntityUpdate update, ref Stats stats) =&gt; stats.Sent += update.Viewers;   // each update, once
+            static void Send(in EntityUpdate update, ref Stats stats) =&gt; stats.Sent += update.Viewers;   // 每次更新只取一次
             </code>
     </summary>
   </member>

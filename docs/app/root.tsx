@@ -135,6 +135,7 @@ function useReloadOnce(enabled: boolean) {
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   useReloadOnce(isStaleBuild(error));
+  const { pathname } = useLocation();
   if (isRouteErrorResponse(error) && error.status === 404)
     return (
       <Suspense>
@@ -142,14 +143,17 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       </Suspense>
     );
 
+  const zh = getLocale(pathname.split('/')[1]) === 'zh';
   const message =
     import.meta.env.DEV && error instanceof Error
       ? error.message
-      : 'An unexpected error occurred.';
+      : zh
+        ? '页面出错了，请刷新重试。'
+        : 'An unexpected error occurred.';
 
   return (
     <main className="mx-auto w-full max-w-3xl p-8 pt-16">
-      <h1 className="text-2xl font-semibold">Error</h1>
+      <h1 className="text-2xl font-semibold">{zh ? '出错了' : 'Error'}</h1>
       <p className="mt-2 text-fd-muted-foreground">{message}</p>
     </main>
   );

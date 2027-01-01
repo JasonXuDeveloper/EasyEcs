@@ -10,7 +10,7 @@
       static void Separate(in Position p, ref Push push, [Neighbor] in Position other)
       {
           float dx = p.X - other.X, dy = p.Y - other.Y, d2 = dx * dx + dy * dy;
-          if (d2 &gt;= Range * Range || d2 == 0) return;          // the cutoff: farther pairs never run
+          if (d2 &gt;= Range * Range || d2 == 0) return;          // 截断半径：更远的对不会运行
           push.X += (Range * Range - d2) * dx;
           push.Y += (Range * Range - d2) * dy;
       }

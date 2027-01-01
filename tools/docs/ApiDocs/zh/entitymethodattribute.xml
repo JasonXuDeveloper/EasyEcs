@@ -17,7 +17,7 @@
           static void Buy(ref Stock stock, ref Sales sales, int quantity) { stock.Items -= quantity; sales.Count += quantity; }
       }
 
-      bool sold = Orders.Buy(shop, 3);   // false: closed, no Stock or Sales, or not alive
+      bool sold = Orders.Buy(shop, 3);   // false：已打烊、没有 Stock 或 Sales，或实体已不存活
       </code>
     </summary>
   </member>

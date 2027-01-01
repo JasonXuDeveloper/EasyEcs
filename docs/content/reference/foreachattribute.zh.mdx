@@ -69,7 +69,7 @@ public int MaxRows { get; init; }
 
 ```csharp
 [ForEach(MaxRows = 8), Consume]
-static void Load(in LoadRequest request, World world) => world.LoadEntities(Files.Read(request.Pos));   // 8 a tick
+static void Load(in LoadRequest request, World world) => world.LoadEntities(Files.Read(request.Pos));   // 每个 tick 8 个
 ```
 
 ### `Parallel` [#parallel]

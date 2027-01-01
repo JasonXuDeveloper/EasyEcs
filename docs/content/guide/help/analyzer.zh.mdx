@@ -2995,7 +2995,7 @@ public record struct Clock(int Ticks) : ISingletonComponent;
 [EcsSystem]
 public ref struct Timekeeper
 {
-    static void Update(World world) => world.GetOrAddClock().Ticks++;   // never called
+    static void Update(World world) => world.GetOrAddClock().Ticks++;   // 永远不会被调用
 }
 ```
 
@@ -3024,7 +3024,7 @@ public record struct Unit(float X, float Vx, string Name, long Born, long Kills)
 public ref struct Movement
 {
     [ForEach]
-    static void Step(ref Unit unit) => unit.X += unit.Vx;       // 8 of the 32 bytes
+    static void Step(ref Unit unit) => unit.X += unit.Vx;       // 32 字节里只用到 8 字节
 }
 
 [UpdateInterval(60)]
@@ -3500,7 +3500,7 @@ public ref struct Crowding
     {
         float dx = spot.X - other.X;
         if (dx * dx >= 1) return;
-        spot.X += dx;                  // writes what the pair reads of the neighbor
+        spot.X += dx;                  // 写了这一对要从邻居那里读的字段
     }
 }
 ```
@@ -4222,7 +4222,7 @@ public ref struct Burning2
     static void Step(ref Health health, ref Reduce<Damage> damage)
     {
         damage.Value.Total += 1;
-        if (damage.Value.Total > 1000) health.Value = 0;     // a partial result
+        if (damage.Value.Total > 1000) health.Value = 0;     // 只是一部分结果
     }
 }
 ```

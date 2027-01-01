@@ -81,11 +81,11 @@ world.Update();
 
 生成器为每个组件写出这些读写成员，每个成员是否打 tick 由它的名字决定：
 
-```csharp tab="You write" doccheck=skip
+```csharp tab="你写的" doccheck=skip
 public record struct Health(int Value) : IComponent, ITracked;
 ```
 
-```csharp tab="The generator writes" doccheck=skip
+```csharp tab="生成器写的" doccheck=skip
 // 生成的代码，有删节 (Health.….Component.g.cs).
 extension(Entity entity)
 {

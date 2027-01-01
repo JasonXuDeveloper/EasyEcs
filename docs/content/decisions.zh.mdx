@@ -2263,13 +2263,13 @@ public partial struct Goblin
     public Health Health = new(30);
     public Position Position;
     public Speed Speed = new(2f);
-    public IsGoblin Tag;                                                  // what systems filter on
+    public IsGoblin Tag;                                                  // 系统用它过滤
 }
 
-var goblin = world.Instantiate(Goblin.Prefab);                            // the defaults
-var fast = world.Instantiate(Goblin.Prefab, new Speed(9f));               // only what differs
-world.Instantiate(Goblin.Prefab, wave);                                   // a span, at once
-var boss = new Prefab(Goblin.Prefab).SetBuffer(new Drops(7));             // a variant
+var goblin = world.Instantiate(Goblin.Prefab);                            // 全部用默认值
+var fast = world.Instantiate(Goblin.Prefab, new Speed(9f));               // 只写不同的部分
+world.Instantiate(Goblin.Prefab, wave);                                   // 一个 span，一次完成
+var boss = new Prefab(Goblin.Prefab).SetBuffer(new Drops(7));             // 一个变体
 ```
 
 EECS102 拒绝生成器写不出来的声明（不是 partial、泛型、ref struct、属性、ref 字段或非组件字段、`DynamicBuffer<T>` 字段、同一组件两次、

@@ -103,7 +103,7 @@ gun.SetChildOf(ship);                      // 改挂到船上
 ```
 
 ```csharp tab="生成器写的" doccheck=skip
-// ChildOfEcsExtensions, shipped in EasyEcs: the members every indexed component gets
+// ChildOfEcsExtensions，随 EasyEcs 提供：每个带索引的组件都有这些成员
 public static class ChildOfEcsExtensions
 {
     extension(Entity @this)
@@ -111,7 +111,7 @@ public static class ChildOfEcsExtensions
         public ref readonly ChildOf ChildOf => ref @this.Read<ChildOf>();
         public bool HasChildOf => @this.Has<ChildOf>();
         public void SetChildOf(EntityId Parent) => @this.Set(new ChildOf(Parent));
-        // TryGetChildOf, SetChildOfIfChanged, RemoveChildOf, ...
+        // 还有 TryGetChildOf、SetChildOfIfChanged、RemoveChildOf 等
     }
 }
 ```

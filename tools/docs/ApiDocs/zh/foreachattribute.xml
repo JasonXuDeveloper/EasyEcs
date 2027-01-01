@@ -92,7 +92,7 @@
       默认 0：所有行，一次遍历。
       <code>
             [ForEach(MaxRows = 8), Consume]
-            static void Load(in LoadRequest request, World world) =&gt; world.LoadEntities(Files.Read(request.Pos));   // 8 a tick
+            static void Load(in LoadRequest request, World world) =&gt; world.LoadEntities(Files.Read(request.Pos));   // 每个 tick 8 个
             </code>
     </summary>
   </member>

@@ -5,34 +5,34 @@
 <c>easyecs_last_error</c> 外，每个函数返回 <c>int32_t</c>：成功时是 0 或数量，失败时是负的状态码，消息随后由 <c>easyecs_last_error()</c> 返回。
 异常不会穿过边界：每个导出函数都会捕获。
 <code>
-            uint32_t    easyecs_abi_version(void);                     // NativeAbi.Version: major &lt;&lt; 16 | minor
-            const char* easyecs_last_error(void);                      // this thread's last failure, UTF-8 ("" before any)
-            int32_t     easyecs_world_create(uint64_t* world);         // the [ExportWorld] method's world, as a handle
-            int32_t     easyecs_world_destroy(uint64_t world);         // disposes it; the handle turns stale
+            uint32_t    easyecs_abi_version(void);                     // NativeAbi.Version：主版本 &lt;&lt; 16 | 次版本
+            const char* easyecs_last_error(void);                      // 本线程最近一次失败的消息，UTF-8（还没有失败时是 ""）
+            int32_t     easyecs_world_create(uint64_t* world);         // [ExportWorld] 方法创建的 World，以句柄返回
+            int32_t     easyecs_world_destroy(uint64_t world);         // 释放它，句柄随之失效
             int32_t     easyecs_world_update(uint64_t world);          // World.Update()
-            int32_t     easyecs_world_group(uint64_t world, const char* name, int32_t* group); // a group's id by its type's name
+            int32_t     easyecs_world_group(uint64_t world, const char* name, int32_t* group); // 按类型名取分组的 id
             int32_t     easyecs_world_update_group(uint64_t world, int32_t group);            // World.Update&lt;TGroup&gt;()
             int32_t     easyecs_entity_count(uint64_t world);          // World.EntityCount
-            int32_t     easyecs_entity_destroy(uint64_t world, uint64_t entity);  // 1 destroyed, 0 not alive
-            int32_t     easyecs_entity_is_alive(uint64_t world, uint64_t entity); // 1 alive, 0 not
-            int32_t     easyecs_size_of(const char* name);             // the bytes of an exported type: "position", "movers_run" (1.1)
-            int32_t     easyecs_world_remove_system(uint64_t world, uint64_t system); // 1 removed, 0 not alive (1.2)
+            int32_t     easyecs_entity_destroy(uint64_t world, uint64_t entity);  // 1 已销毁，0 不存活
+            int32_t     easyecs_entity_is_alive(uint64_t world, uint64_t entity); // 1 存活，0 不存活
+            int32_t     easyecs_size_of(const char* name);             // 导出类型的字节数："position"、"movers_run"（1.1）
+            int32_t     easyecs_world_remove_system(uint64_t world, uint64_t system); // 1 已移除，0 不存活（1.2）
             </code>
 从 1.1 起，程序集用 <see cref="T:EasyEcs.Native.ExportComponentAttribute`1">[assembly: ExportComponent&lt;T&gt;]</see> 和
 <c>[assembly: ExportQuery&lt;T1, ...&gt;]</c> 声明的类型，会增加以它们命名的函数（<c>position</c> 是 <c>Position</c> 的 C 名字；<c>movers</c> 是查询的名字）：
 <code>
-            int32_t easyecs_position_get(uint64_t world, uint64_t entity, easyecs_position* value);        // 1 copied, 0 not alive or lacks it
-            int32_t easyecs_position_set(uint64_t world, uint64_t entity, const easyecs_position* value);  // 1 added or replaced, 0 not alive
-            int32_t easyecs_position_remove(uint64_t world, uint64_t entity);                      // 1 removed, 0 not alive or lacks it
-            int32_t easyecs_position_get_many(uint64_t world, const uint64_t* entities, int32_t count, easyecs_position* values); // how many had it (the rest zeroed)
-            int32_t easyecs_position_set_many(uint64_t world, const uint64_t* entities, int32_t count, const easyecs_position* values); // how many were alive
-            int32_t easyecs_clock_get(uint64_t world, easyecs_clock* value);        // a singleton: 1 copied, 0 the world has none
-            int32_t easyecs_clock_set(uint64_t world, const easyecs_clock* value);  // added or replaced
+            int32_t easyecs_position_get(uint64_t world, uint64_t entity, easyecs_position* value);        // 1 已复制，0 不存活或没有它
+            int32_t easyecs_position_set(uint64_t world, uint64_t entity, const easyecs_position* value);  // 1 已添加或替换，0 不存活
+            int32_t easyecs_position_remove(uint64_t world, uint64_t entity);                      // 1 已移除，0 不存活或没有它
+            int32_t easyecs_position_get_many(uint64_t world, const uint64_t* entities, int32_t count, easyecs_position* values); // 有它的实体数（其余清零）
+            int32_t easyecs_position_set_many(uint64_t world, const uint64_t* entities, int32_t count, const easyecs_position* values); // 存活的实体数
+            int32_t easyecs_clock_get(uint64_t world, easyecs_clock* value);        // 单例：1 已复制，0 World 里没有
+            int32_t easyecs_clock_set(uint64_t world, const easyecs_clock* value);  // 添加或替换
             int32_t easyecs_movers_spawn(uint64_t world, int32_t count, const easyecs_position* position, const easyecs_velocity* velocity,
-                                         uint64_t* entities);              // count entities from the arrays (NULL: default values)
-            int32_t easyecs_movers_runs(uint64_t world, easyecs_movers_run* runs, int32_t capacity); // how many runs (the first capacity written)
+                                         uint64_t* entities);              // 用数组创建 count 个实体（NULL：默认值）
+            int32_t easyecs_movers_runs(uint64_t world, easyecs_movers_run* runs, int32_t capacity); // 一共多少段（只写入前 capacity 段）
             typedef struct easyecs_movers_run { intptr_t count; const uint64_t* entities; easyecs_position* position; easyecs_velocity* velocity; } easyecs_movers_run;
-            typedef int32_t (*easyecs_movers_system_fn)(void* user, const easyecs_movers_run* runs, int32_t count); // a host system (1.2)
+            typedef int32_t (*easyecs_movers_system_fn)(void* user, const easyecs_movers_run* runs, int32_t count); // 宿主系统（1.2）
             int32_t easyecs_movers_add_system(uint64_t world, const char* name, int32_t group, const char* after, const char* before,
                                               uint32_t writes, easyecs_movers_system_fn callback, void* user, uint64_t* system);
             </code>

@@ -684,9 +684,9 @@ internal readonly struct __BankSales_SystemCode : ISystemCode
         if (SystemCode.Measuring(world)) SystemCode.Visit(system, world.Count<Sale>(in __ForEach.BankFilter0));
         var job0 = new __ForEach.BankJob0 { a1 = new Reduce<Takings> { Value = Takings.Identity } };
         world.ForEachMasked<Sale, __ForEach.BankJob0>(ref job0, in __ForEach.BankFilter0);
-        ref var total = ref world.GetOrAddSingleton(Takings.Identity);   // [Accumulate]: the total, then this pass
+        ref var total = ref world.GetOrAddSingleton(Takings.Identity);   // [Accumulate]：先取已有的总数，再加上这一遍
         total = Takings.Combine(total, job0.a1.Value);
-        world.DestroyAll<Sale>(in __ForEach.BankFilter0);                // [Consume]: the rows the pass visited
+        world.DestroyAll<Sale>(in __ForEach.BankFilter0);                // [Consume]：销毁这一遍访问过的行
     }
 }
 
