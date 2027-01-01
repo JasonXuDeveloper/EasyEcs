@@ -219,8 +219,12 @@ icon: RotateCcwClock
   数量抛出 `ArgumentOutOfRangeException`。
 - 遍历 `World.Entities` 途中又创建了大量实体时，也会跳过途中销毁的实体。
 - `Dispose` 把各行 `DynamicBuffer` 的列表还给回收池。
+- 存档损坏、`Load` 被拒绝后不再留下任何数据：下一次正常的读档不会再多出那次的组件或实体。损坏的行 id 和其他损坏一样抛出
+  `InvalidDataException`。
+- 对一次遍历的行做批量修改，因唯一键已被占用而被拒绝时，这次遍历会正常结束：之后可以立即调用 `TrimExcess`、`Capture` 和读档。
 - 用自己的组件创建 `Prefab` 的插件现在能卸载。见[卸载插件的类型](/zh/docs/guide/saves/migration-and-unload#remove-types)。
 - 私有或 `file` 结构体不再抢走别处同名结构体的生成成员。EECS033 不再建议另一个同名组件的生成成员（那个修复会读错组件）。
+- 迁移类系统的代码修复能处理 `this.Enabled`；类的成员实现了其他接口时不再提供这个修复，以前它会写出编译不过的代码。
 - 代码修复不再留下后续诊断，同一个修复应用两次也不再崩溃。
 
 ## 4.7.0 [#v4-7-0]
