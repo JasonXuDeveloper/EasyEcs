@@ -214,6 +214,33 @@ job changes the archetype of the entity it visits. `INoStructuralChanges` promis
 destroys, adds or removes: the pass then skips the bookkeeping that keeps changes safe and freezes the structure, so
 a change made anyway throws instead of tearing rows. Generated `[ForEach]` jobs set both from the method.
 
+#### A parallel job that returns a value: `Merges` [#job-merges]
+
+`world.ForEachParallel` gives each chunk its own copy of the job, so what a copy adds to a field is lost when the chunk
+ends. A job with `static bool Merges => true` keeps the copies, and the pass calls its `Merge` to combine each into your
+job, in chunk order. Prefer a `[ForEach(Parallel = true)]` method with a
+[`Reduce<T>`](/en/docs/guide/performance/threading#reductions): the generator writes these two members for it. Write
+them yourself only for a hand-written job, and start its fields at values that change nothing (0 for a sum), as every
+copy starts from them too:
+
+```csharp
+using System.Runtime.CompilerServices;
+
+public struct TotalHealth : IForEach<Health>, INoStructuralChanges
+{
+    public long Sum;
+
+    public static int WriteMask => 0;
+    public static bool Merges => true;
+
+    public void Execute(ref Health hp) => Sum += hp.Value;
+
+    // TSelf is always this job's own type
+    public static void Merge<TSelf>(ref TSelf job, in TSelf chunk) where TSelf : struct =>
+        Unsafe.As<TSelf, TotalHealth>(ref job).Sum += Unsafe.As<TSelf, TotalHealth>(ref Unsafe.AsRef(in chunk)).Sum;
+}
+```
+
 #### With the entity, or in runs of rows [#entity-and-batch-jobs]
 
 - `IForEachEntity<T1..Tn>` with `world.ForEachEntity` also receives the `Entity`, built from the table's entity rows

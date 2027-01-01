@@ -1,7 +1,7 @@
 ---
 title: EasyEcs 为什么快
 seoTitle: "EasyEcs 为什么快：原型表、存在位、生成的 job 与零分配"
-description: "EasyEcs 为什么快，每条机制都对应一个跑分：对齐的原型列、16 字节实体记录、存在位、生成的 struct job、变更 tick 摘要和 SIMD。"
+description: "EasyEcs 为什么快，每条机制都对应一个跑分：对齐的原型列、16 字节实体记录、存在位、生成的结构体 job、变更 tick 摘要和 SIMD。"
 icon: Zap
 ---
 
@@ -22,7 +22,7 @@ EasyEcs 快，是因为一个服务器 tick 只做必须做的最少的工作：
 | [原型表，64 字节对齐的列](#archetype-tables) | 指针追逐和跨缓存行 | 每个实体 <BenchValue k="forEach.perEntity" />，比两个普通数组（<BenchValue k="rawArray.perEntity" />）还快 |
 | [16 字节的实体记录](#entity-records) | 每次句柄访问多一次查找 | `MicroBenchmarks.HandleAccess` |
 | [存在位](#presence-bits) | 每次状态变化复制一次行 | <BenchValue k="ops.toggle" />，Friflo 要挪行，用 <BenchValue k="ops.toggle.friflo" /> |
-| [生成的 struct job](#generated-jobs) | 每行一次委托调用 | <BenchValue k="runner.runner" />，`Query` 循环用 <BenchValue k="runner.query" /> |
+| [生成的结构体 job](#generated-jobs) | 每行一次委托调用 | <BenchValue k="runner.runner" />，`Query` 循环用 <BenchValue k="runner.query" /> |
 | [无锁查询缓存](#query-cache) | 每次调用的锁和查表 | 每次查询调用 <BenchValue k="callsite.once" /> |
 | [变更 tick 摘要](#change-ticks) | 访问没人写过的行 | <BenchValue k="changed.10" />，全扫描用 <BenchValue k="changed.10.scan" /> |
 | [当场生效的结构变更](#structural-changes) | 记录并回放命令缓冲 | `StructuralChangeComparison` |
@@ -63,7 +63,7 @@ flowchart LR
   bench="MicroBenchmarks"
   methods="RawArrayWrite,ForEachSystemWrite,ForEachWrite"
   title="给 10,000 个实体的 Position 加上 Velocity"
-  subtitle="RawArrayWrite 是两个普通数组，即没有 ECS 时的下限。ForEachSystemWrite 是 [ForEach] 系统，ForEachWrite 是手写的 struct job。"
+  subtitle="RawArrayWrite 是两个普通数组，即没有 ECS 时的下限。ForEachSystemWrite 是 [ForEach] 系统，ForEachWrite 是手写的结构体 job。"
 />
 
 ## 16 字节的实体记录 [#entity-records]
@@ -110,9 +110,9 @@ flowchart LR
 
 <BenchChart bench="OperationBenchmark" methods="EasyEcs_Toggle,Friflo_Toggle" title="眩晕 100,000 个战斗单位中的 5%，再让他们恢复" />
 
-## 用生成的 struct job 代替委托 [#generated-jobs]
+## 用生成的结构体 job 代替委托 [#generated-jobs]
 
-源生成器把 `[ForEach]` 方法编译成一个 struct job，World 通过一个约束到该 struct 的泛型方法来运行它：
+源生成器把 `[ForEach]` 方法编译成一个结构体 job，World 通过一个约束到该 struct 的泛型方法来运行它：
 `world.ForEach<Position, Velocity, MoveJob>(ref job, in filter)`。JIT 为每种 job 类型特化行循环，并把你的方法内联进去。
 没有委托，每行没有虚调用，也没有闭包。
 
@@ -134,12 +134,12 @@ flowchart LR
 - **过滤**，作为 `static readonly` 字段，只构造一次。
 
 生成的代码通过 `UnsafeAccessor` 调用私有方法，所以系统不需要 `partial`，调用编译成直接调用。系统之外的静态 `[ForEach]`
-方法会得到一个以 World 为参数的入口，至少和手写的 struct job 一样快；方法能变成向量循环时更快。
+方法会得到一个以 World 为参数的入口，至少和手写的结构体 job 一样快；方法能变成向量循环时更快。
 
 <BenchChart
   bench="RunnerBenchmark"
   title="在系统之外统计 100,000 个战斗单位里的伤员"
-  subtitle="Runner：静态 [ForEach] 方法生成的入口。HandWrittenJob：它替代的 struct job。Query：一个 foreach 循环。"
+  subtitle="Runner：静态 [ForEach] 方法生成的入口。HandWrittenJob：它替代的结构体 job。Query：一个 foreach 循环。"
 />
 
 ## 无锁的查询缓存快照 [#query-cache]
@@ -230,7 +230,7 @@ flowchart TB
 
 靠这些做到：
 
-- **struct job 和 struct 枚举器**：任何遍历路径上都没有委托、闭包和装箱。
+- **结构体 job 和 struct 枚举器**：任何遍历路径上都没有委托、闭包和装箱。
 - **池化的冷状态**：`Query` 遍历的每表簿记放在 `QueryWalk` 里，按线程和嵌套层级池化。
 - **只构造一次的缓存**：转移边、查询缓存项、预制体目标表和溢出掩码都在第一次需要时分配，稳态路径上从不分配。
 - **有界增长**：表满了翻倍，只在你调 `TrimExcess` 时才收缩；id 回收；缓冲复用。

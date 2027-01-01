@@ -200,6 +200,31 @@ job 的参数全是 `ref`，所以用一个可选的 `static int WriteMask` 说�
 `INoStructuralChanges` 承诺 `Execute` 不创建、不销毁、不添加、不移除：遍历就会跳过保证结构变更安全的那套簿记，并冻结结构，
 真做了变更会直接抛异常，而不是把行写坏。生成的 `[ForEach]` job 会根据方法自动设置这两项。
 
+#### 并行 job 要返回结果：`Merges` [#job-merges]
+
+`world.ForEachParallel` 给每块一份 job 的副本，副本往字段里累加的值在这一块结束时就丢了。job 声明 `static bool Merges => true` 后，
+遍历会保留这些副本，并按块的顺序调用 `Merge`，逐份合并进你的 job。优先用带
+[`Reduce<T>`](/zh/docs/guide/performance/threading#reductions) 的 `[ForEach(Parallel = true)]` 方法，这两个成员由生成器写好。
+只有手写 job 才需要自己写；字段的初值必须不影响结果（求和就是 0），因为每份副本也从它开始：
+
+```csharp
+using System.Runtime.CompilerServices;
+
+public struct TotalHealth : IForEach<Health>, INoStructuralChanges
+{
+    public long Sum;
+
+    public static int WriteMask => 0;
+    public static bool Merges => true;
+
+    public void Execute(ref Health hp) => Sum += hp.Value;
+
+    // TSelf 总是这个 job 自己的类型
+    public static void Merge<TSelf>(ref TSelf job, in TSelf chunk) where TSelf : struct =>
+        Unsafe.As<TSelf, TotalHealth>(ref job).Sum += Unsafe.As<TSelf, TotalHealth>(ref Unsafe.AsRef(in chunk)).Sum;
+}
+```
+
 #### 带实体，或按段处理 [#entity-and-batch-jobs]
 
 - `IForEachEntity<T1..Tn>` 配 `world.ForEachEntity`，额外拿到 `Entity`，直接从表的实体行构造，不需要查找。

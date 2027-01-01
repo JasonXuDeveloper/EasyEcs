@@ -52,7 +52,7 @@ netstandard1.1-2.1 和 Unity，EasyEcs 需要 .NET 10 或更新版本。
 | 遍历集合的系统 | `[With(typeof(A)), Without(typeof(B))] class S : AEntitySetSystem<TState>` | `[EcsSystem] ref struct S`，内含 `[ForEach, Without<B>] static void M(ref A a)` |
 | 遍历单个组件的系统 | `AComponentSystem<TState, A>` | 参数为 `ref A` 的 `[ForEach]` 方法 |
 | 系统序列 | `new SequentialSystem<T>(systems)` | 按顺序 `world.AddSystem<S>()`，或用 `[UpdateBefore<T>]` / `[UpdateAfter<T>]` |
-| 并行系统 | `new ParallelSystem<T>(runner, systems)` | `WorldOptions.ParallelSystems`（冲突由生成的访问集判断） |
+| 并行系统 | `new ParallelSystem<T>(runner, systems)` | `WorldOptions.ParallelSystems`（冲突由生成的读写集合判断） |
 | 并行遍历集合 | 配 `DefaultParallelRunner` 的 `AEntitySetSystem` | `[ForEach(Parallel = true)]` |
 | 实体集合 | `world.GetEntities().With<A>().Without<B>().AsSet()` | `QueryFilter`、`world.Query<A>(filter)`、`world.Count<A>(filter)` |
 | 上次之后变过的 | `.WhenChanged<T>()` + `NotifyChanged<T>()` + `Complete()` | `ITracked` + `[Changed<T>]` |

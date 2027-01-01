@@ -7,7 +7,7 @@ icon: GitCompare
 
 [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) 是和 EasyEcs 最接近的同类：都是原型（archetype）ECS，
 每个服务器 tick 都不分配，都有标签、索引组件、关系和层级，主 tick 上 Friflo 是另外三个库里最接近的。区别在模型。Friflo 遍历缓存查询的
-chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成 struct job，变更当场生效，组件被移除后用存在位保留原行，
+chunk，把结构变更记进命令缓冲；EasyEcs 从 `[ForEach]` 方法生成结构体 job，变更当场生效，组件被移除后用存在位保留原行，
 变更和移除都作为数据追踪，而不是事件。
 
 两个库都参与的 <FeatureCount library="Friflo" k="total" /> 项正面对比里，EasyEcs 在 <FeatureCount library="Friflo" k="ahead" /> 项更快，<FeatureCount library="Friflo" k="even" /> 项差距在测量误差之内，

@@ -251,7 +251,7 @@ flowchart LR
 | 部分 | 做什么 |
 | --- | --- |
 | `ArityGenerator` | 用一个模板生成 `EasyEcs.Core` 里每一族 T1..T9 重载（`Entity.Set` / `Remove`、`World.CreateEntity` / `CreateEntities` / `DestroyAll`、各个 job 接口、`ForEach` 及其变体、`Query`、`Count`、`Any`）。只对 `EasyEcs.Core` 运行。 |
-| `SystemGenerator` | 把 `[ForEach]` 方法变成结构体 job（逐实体，或对 span 参数按连续行段），放在单独的 file 类里，通过 `[UnsafeAccessor]` 调用用户方法（[D16](/zh/docs/decisions#d16-no-partial-generated-code-lives-outside-the-users-type)）。每个 `[EcsSystem]` 得到一个代码结构体（`__X_SystemCode : ISystemCode`：钩子、job、访问集和节奏），每个程序集得到一个系统集合（`__EasyEcsSystems`），由模块初始化器注册；系统之外的静态方法得到一个入口。生成的 job 声明 `OneQuery`（它的过滤条件是常量），遍历直接读 World 按 job 类型保存的查询（[D104](/zh/docs/decisions#d104-one-query-per-job-type)）。`[Changed<T>]` / `[Removed<T>]` 变成 `Since(LastRunTick + 1)` 加一次对 `T` 的读声明；`Parallel = true` 把 job 分块执行。不可能做结构变更的 job 会加上 `INoStructuralChanges`。处理数值的逐实体方法会按方法体生成向量循环（`Kernel`：分支用掩码，支持窄通道、结构体值、宽行；[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)），否则给出逐行运行的原因；`[EntityMethod]`、`[Consume]` 和 `[UpdateInterval]` 也在这里编译。 |
+| `SystemGenerator` | 把 `[ForEach]` 方法变成结构体 job（逐实体，或对 span 参数按连续行段），放在单独的 file 类里，通过 `[UnsafeAccessor]` 调用用户方法（[D16](/zh/docs/decisions#d16-no-partial-generated-code-lives-outside-the-users-type)）。每个 `[EcsSystem]` 得到一个代码结构体（`__X_SystemCode : ISystemCode`：钩子、job、读写集合和节奏），每个程序集得到一个系统集合（`__EasyEcsSystems`），由模块初始化器注册；系统之外的静态方法得到一个入口。生成的 job 声明 `OneQuery`（它的过滤条件是常量），遍历直接读 World 按 job 类型保存的查询（[D104](/zh/docs/decisions#d104-one-query-per-job-type)）。`[Changed<T>]` / `[Removed<T>]` 变成 `Since(LastRunTick + 1)` 加一次对 `T` 的读声明；`Parallel = true` 把 job 分块执行。不可能做结构变更的 job 会加上 `INoStructuralChanges`。处理数值的逐实体方法会按方法体生成向量循环（`Kernel`：分支用掩码，支持窄通道、结构体值、宽行；[D68](/zh/docs/decisions#d68-vector-loops-without-opting-in)），否则给出逐行运行的原因；`[EntityMethod]`、`[Consume]` 和 `[UpdateInterval]` 也在这里编译。 |
 | `ComponentGenerator` | 为每个组件和单例生成 C# 14 扩展成员：`entity.Health`、`HasHealth`、`SetHealth(…)`、`IsDead`、`world.Clock`、`world.KillsIndex`、每种查询形状的 `item.Position`、缓冲和预制体的写方法，以及存档可以引用的类型和类型声明的设置（`[GroupBy]`、`[WhenTargetDestroyed]`、`[NotSaved]`）的注册。 |
 | `PartGenerator` | 把 partial 结构体用特性声明的内容写进它的另一个部分：由 `[Sum]` .. `[Any]` 生成 `IReduction<T>`，由 `[LookupKey]` / `[UniqueKey]` 生成显式的 `Key`，由 `[Group]` 生成 `Group`（[D101](/zh/docs/decisions#d101-declaration-attributes)）。 |
 | `EasyEcsAnalyzer` | 报告 EECS002–EECS140：生成器跳过的无效输入，以及违反 [ECS 设计原则](/zh/docs/ecs-principles)的代码，以及能用但有开销的代码。每个领域一个分析器（声明、系统、性能、用法、线程、生成部分、生成形式、lambda 遍历、视图、记录、遍历融合、配对、瓦片、成员、原生互操作；`EasyEcsAnalyzer.All`），所以 `NoWarn` 掉一个领域的规则就省下它的开销。生成器从不报诊断，两者共用同一套检查。机械性的修复由 [EasyEcs.CodeFixes](/zh/docs/guide/help/analyzer) 提供。 |
@@ -285,7 +285,7 @@ flowchart TB
     Owner["所有者线程<br/>Update、查询、结构变更"] --> Gate{"结构闸门<br/>普通标志位"}
     Owner --> Stage["并行阶段或<br/>并行 [ForEach]"]
     Stage -->|冻结| Gate
-    Stage --> Helpers["调用线程 + 本库的帮手线程<br/>通过一个游标领取任务"]
+    Stage --> Helpers["调用线程 + 本库的辅助线程<br/>通过一个游标领取任务"]
     Helpers --> Shared{"共享闸门（CAS）<br/>只走冷路径"}
 ```
 
@@ -302,17 +302,17 @@ flowchart TB
   组件类型、系统、驻留的过滤条件、缓冲池和记录池），要么用 CAS 换掉一个不可变数组（查询缓存、查询备忘，以及按 job 类型保存的查询，
   重置是一次 `Interlocked.Exchange`）。从不锁普通对象（`lock (this)`、`lock (list)`）：它的监视器在对象头里，竞争时会膨胀
   （[D106](/zh/docs/decisions#d106-lock-or-cas)）。
-- 并行运行使用调用线程，加上每个进程一组固定的帮手线程，不用线程池：线程池启动线程时会分配内存，还要建立它的每线程状态
-  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）。帮手通过一个独占缓存行的
-  `Interlocked` 游标领取任务（高 32 位是本次运行的纪元，启动太晚的帮手不会碰到下一次运行），也就是动态调度，OpenMP 的
-  `schedule(dynamic, n)`。没有事可做的帮手先自旋 100 µs 再停放。
+- 并行运行使用调用线程，加上每个进程一组固定的辅助线程，不用线程池：线程池启动线程时会分配内存，还要建立它的每线程状态
+  （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)）。辅助线程通过一个独占缓存行的
+  `Interlocked` 游标领取任务（高 32 位是本次运行的纪元，启动太晚的辅助线程不会碰到下一次运行），也就是动态调度，OpenMP 的
+  `schedule(dynamic, n)`。没有事可做的辅助线程先自旋 100 µs 再停放。
 - **分块**是 64 行的倍数，两个线程不会共用一个存在位字。块大小由测得的每行开销决定
   （[D130](/zh/docs/decisions#d130-measured-chunks)）；每块要合并结果的一遍（`Reduce<T>`、`Emit<T>`）只按行数和字节数切分，约 64 块、
   每块至少 32 KB，边界因此与时间无关（[D125](/zh/docs/decisions#d125-scheduler-tuning)）。写追踪组件的方法在块足够长时按 4,096 行的
   倍数切块，两个线程不会共用一个块的变更 tick 摘要；更短的块（重的行、`ChunkSize`）先按本次遍历的 tick 打开它覆盖的块，摘要每写
   64 行做一次原子 OR（[D67](/zh/docs/decisions#d67-chunk-rows)）。
-- **唤醒。** 每个 job 和阶段都测量自己的运行，只有当带帮手的一次运行比各项线程时间之和快五分之一、且不比独自运行慢四分之一以上
-  （独自运行隔一段时间测一次）时才留着帮手。每次更新零分配。
+- **唤醒。** 每个 job 和阶段都测量自己的运行，只有当带辅助线程的一次运行比各项线程时间之和快五分之一、且不比独自运行慢四分之一以上
+  （独自运行隔一段时间测一次）时才留着辅助线程。每次更新零分配。
 - 一次运行的同步只按块、按次，从不按行：领一块是在游标上做一次比较并交换，做完一块是对剩余块数做一次 `Interlocked.Decrement`（再对用时做一次
   `Interlocked.Add`）；调用线程用 `Volatile.Read` 自旋等这个计数，每次 `Decrement` 的完整内存屏障让这一块的写入（包括它的部分结果）排在合并之前
   （[运行器怎样同步](/zh/docs/guide/performance/threading#runner-contract)）。

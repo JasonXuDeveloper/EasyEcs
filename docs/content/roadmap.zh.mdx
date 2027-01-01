@@ -16,7 +16,7 @@ import { RotateCcwClock, Lightbulb } from 'lucide-react';
 ### 让生成器替用户少写代码 [#less-code-through-the-generator]
 
 生成器已经会写 `entity.Health`、`HasHealth`、`SetHealth(…)`、`SetHealthIfChanged(…)`、`IsDead`、单例组件成员、`world.XIndex`、缓冲成员、
-命名的查询元素、预制体的缓冲写方法，以及 job 和访问集。每次发布前都会重新过一遍 API、[战斗服示例](/zh/docs/example)和各篇指南：
+命名的查询元素、预制体的缓冲写方法，以及 job 和读写集合。每次发布前都会重新过一遍 API、[战斗服示例](/zh/docs/example)和各篇指南：
 用户写了两遍的代码都是生成成员的候选，没人用的生成成员就删掉。候选能在真实代码里省下代码、又不给每次调用加开销才会加入；
 只是换个写法的会被否决（[D26](/zh/docs/decisions#d26-generated-members-and-a-suggestion-to-use-them)）。
 

@@ -6,7 +6,7 @@ icon: GitCompare
 ---
 
 [Arch](https://github.com/genaray/Arch) 和 EasyEcs 都是 C# 的原型（archetype）ECS：组件相同的实体共用一张表，查询顺着
-表的列走。区别在于核心库替你做了多少。Arch 是一个小而快的核心：查询、struct job、chunk、命令缓冲和（3.2 起的）结构查询，系统和源生成器在
+表的列走。区别在于核心库替你做了多少。Arch 是一个小而快的核心：查询、结构体 job、chunk、命令缓冲和（3.2 起的）结构查询，系统和源生成器在
 单独的 Arch.Extended 包里。EasyEcs 把系统、生成的 job、变更追踪、索引、关系、存档和快照都放进一个包，面向运行在 .NET 10 及更新版本上的
 服务器和游戏；每个方法里的结构变更都当场生效，而 Arch 要记进命令缓冲，或改用单独的结构查询。
 
@@ -45,7 +45,7 @@ icon: GitCompare
 | 标签 | 空 struct | 实现 `IComponent` 的空 struct |
 | 单例 | 没有（挂在某个实体上的组件） | `ISingletonComponent`、`world.AddSingleton<T>()` |
 | 查询 | `new QueryDescription().WithAll<A, B>().WithNone<C>()` | 方法上的 `[ForEach, Without<C>]`；临时调用用 `QueryFilter.Create().Without<C>()` |
-| struct job | `IForEach<A, B>` 的 `Update(ref A, ref B)`，由 `world.InlineQuery<Job, A, B>(in query, ref job)` 运行 | `IForEach<A, B>` 的 `Execute(ref A, ref B)`，由 `world.ForEach<A, B, Job>(ref job, in filter)` 运行 |
+| 结构体 job | `IForEach<A, B>` 的 `Update(ref A, ref B)`，由 `world.InlineQuery<Job, A, B>(in query, ref job)` 运行 | `IForEach<A, B>` 的 `Execute(ref A, ref B)`，由 `world.ForEach<A, B, Job>(ref job, in filter)` 运行 |
 | 带实体的 job | `IForEachWithEntity<A>`、`InlineEntityQuery` | `IForEachEntity<A>`、`ForEachEntity`，或 `[ForEach]` 方法的 `Entity` 参数 |
 | chunk | `world.Query(in query).GetChunkIterator()`，再 `chunk.GetSpan<T>()` | 参数为 `Span<T>` 的批量 `[ForEach]` 方法，或 `ForEachBatch` |
 | 系统 | Arch.Extended 的 `BaseSystem` | 带 `[ForEach]` 方法的 `[EcsSystem]` |
@@ -124,7 +124,7 @@ world.InlineStructuralEntityQuery<Fight, Attack, Hp>(in Fighters, ref fight);
 </Tab>
 </Tabs>
 
-在 EasyEcs 里，过滤、job struct 和调用都由方法生成；系统的访问集（写 `Attack` 和 `Hp`）也是生成的，违反它的方法会被
+在 EasyEcs 里，过滤、结构体 job 和调用都由方法生成；系统的读写集合（写 `Attack` 和 `Hp`）也是生成的，违反它的方法会被
 分析器拦下。
 
 ## 数字 [#numbers]

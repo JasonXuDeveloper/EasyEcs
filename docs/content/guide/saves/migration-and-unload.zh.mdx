@@ -287,7 +287,7 @@ World 已经分出去的键。`LoadEntities`、`LoadEntitiesInto` 和 `MoveEntit
 
 `world.RemoveTypes(assembly)`（或 `RemoveTypes(context)`，针对一个 `AssemblyLoadContext` 里的所有程序集）把插件的一切从 World 中移除：
 它的系统（会执行 `OnDestroy`）、单例、索引和分组设置，以及所有实体上它的组件。实体本身保留，只是没了这些组件。含有这类列的表会连同
-引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。插件的行排序影响到的表会失去这个顺序。带邻居对方法或有序组件的插件，和其他插件一样能卸载。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
+引用它们的所有缓存一起丢弃，World 不再持有对这个程序集的任何引用。按插件定义的顺序排过的表，会失去这个顺序。带邻居对方法或有序组件的插件，和其他插件一样能卸载。所有 World 都移除之后，可回收上下文就能卸载；卸载时，EasyEcs
 会忘掉这些类型的存档 id，并在没有存活 World 用到它们时复用其组件位。
 
 [`Prefab`](/zh/docs/guide/basics/prefabs) 不会让插件一直留在内存里，所以插件可以把自己的预制体放在静态字段中。宿主如果保存着含插件组件的

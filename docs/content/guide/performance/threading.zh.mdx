@@ -927,14 +927,14 @@ unit 0 at (7.06, 7.06) with 60 hp
 
 | 库 | 系统顺序 | 并行运行 | 怎样避免冲突 |
 | --- | --- | --- | --- |
-| **EasyEcs** | 注册顺序，`[UpdateBefore<T>]` / `[UpdateAfter<T>]` | 没有顺序约束也没有冲突的系统；一个方法的行按块切分 | 由 `ref` / `in` 生成访问集；分析器拒绝可能竞争的并行方法 |
+| **EasyEcs** | 注册顺序，`[UpdateBefore<T>]` / `[UpdateAfter<T>]` | 没有顺序约束也没有冲突的系统；一个方法的行按块切分 | 由 `ref` / `in` 生成读写集合；分析器拒绝可能竞争的并行方法 |
 | Arch | 你的调用顺序（Arch.System：分组顺序） | 单个查询内（`ParallelQuery`） | 由你保证查询体互不相关 |
 | Friflo.Engine.ECS | `SystemRoot` / `SystemGroup` 顺序 | 单个查询内（`RunParallel`） | 由你保证查询体互不相关 |
 | DefaultEcs | `SequentialSystem` 顺序 | `ParallelSystem`（所有子系统同时）、按集合的 runner | 由你只把互不相关的系统放进 `ParallelSystem` |
-| Bevy（Rust） | 不排序就不确定 | 访问互不冲突的任意系统 | 从参数类型读出访问集 |
+| Bevy（Rust） | 不排序就不确定 | 访问互不冲突的任意系统 | 从参数类型读出读写集合 |
 | Unity DOTS | 分组内 `UpdateBefore` / `UpdateAfter` | Job | 读写句柄和 Job 安全系统 |
 
-EasyEcs 采用 Bevy 和 Unity DOTS 基于访问集的模型，同时保持顺序完全确定。和其他库的并行 runner 对比：
+EasyEcs 采用 Bevy 和 Unity DOTS 基于读写集合的模型，同时保持顺序完全确定。和其他库的并行 runner 对比：
 
 <BenchChart bench="ParallelSystemsComparison" title="四个互不相关的系统跑 10 万个实体，顺序与并行" />
 

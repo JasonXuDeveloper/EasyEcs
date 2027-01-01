@@ -47,10 +47,10 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `[NotSaved]` | Runtime state no save holds (a connection, a cache); needs no Nino formatter | [Saves](/en/docs/guide/saves/saves#not-saved) |
 | `[Accumulate]` on a reducing singleton | A total across updates: each pass adds its result to the value | [Totals](/en/docs/guide/basics/singletons#accumulate) |
 | `[MinBy]` / `[MaxBy]` on one field of a reducing singleton | Keeps the whole row with the lowest / highest key | [Kept row](/en/docs/guide/basics/singletons#kept-row) |
-| `[OrderBy(nameof(X), nameof(Y))]` on a key member | Keeps the rows of the tables sorted by it | [Order](/en/docs/guide/performance/pairs#order-by) |
+| `[OrderBy(nameof(X), nameof(Y))]` on a key member | Keeps the rows of the tables sorted by it; `Interval` is the updates between sorts, `Margin` widens the boxes searches skip by. `IOrderKey<TKey>` by hand for another key | [Order](/en/docs/guide/performance/pairs#order-by) |
 | `[Prefab]` on a `partial` struct, one field per component | `X.Prefab`: the defaults of a kind of entity | [Prefabs](/en/docs/guide/basics/prefabs#declarations) |
 | `[View]` on a `ref struct` of component refs | Several components of one entity with their methods, taken as one parameter | [Views](/en/docs/guide/basics/systems#views) |
-| `[Tile(Width = 16, Depth = 16)]` on a `partial` struct with a `[LookupKey]` member (or `ITile<TKey>` by hand) | A grid tile: its cells in a `DynamicBuffer<TCell>`, its neighbors found by key | [Grid tiles](/en/docs/guide/performance/grids) |
+| `[Tile(Width = 16, Depth = 16)]` on a `partial` struct with a `[LookupKey]` member (or `ITile<TKey>` by hand) | A grid tile: its cells in a `DynamicBuffer<TCell>`, its neighbors found by key. `Faces`, `Neighborhood`, `Halo` and `Boundary` say which neighbors it reads, how far, and what lies past the edge | [Grid tiles](/en/docs/guide/performance/grids) |
 | `: ICleanupComponent` | Outlives `Destroy`: the other components go, the entity gets the `Retired` tag and stays until a system removes the last cleanup component | [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable) |
 | `Disabled<T>` | The tag an entity carries while its `T` is disabled: query it to find the paused ones | [Cleanup and disable](/en/docs/guide/changes/cleanup-and-disable) |
 | `DynamicBuffer<T>` | A list per entity, every write tracked | [Dynamic buffers](/en/docs/guide/data/dynamic-buffers) |
@@ -215,6 +215,7 @@ bit
 | `in EntityRandom` | The singleton of deterministic random numbers | `random.Float(entity.Id, stream)`, `Range`, `Chance`, `Bits`: the same on any thread count ([EntityRandom](/en/docs/guide/performance/threading#entity-random), [EECS071](/en/docs/guide/help/analyzer#eecs071)) |
 | `Tile<TCell, TTile>` | A grid tile's cells with its neighbors' edges | `tile.ExchangeHalo()`, then `Rows` and `At(row).Load128`; by `ref`, a step that writes `tile.Write(row)`; parallel ([grid tiles](/en/docs/guide/performance/grids)) |
 | `Cell<TCell, TTile>` with `out T` | One cell of a grid tile and its neighbors | `c.Value`, `c[dx, 0, dz]`; an `out TCell` steps the grid ([cell methods](/en/docs/guide/performance/grids#cell-method)) |
+| `Layer<TCell, TTile, TLayer>` | The cells of one layer of a tall tile, read under a cell of its flat field `Ground<TTile>` | `TLayer` names the layer (`ILayer`) ([a field of another height](/en/docs/guide/performance/grids#ground)) |
 | `[Neighbor] in T` / `ref T` / `Entity` | The other entity of a pair | The method runs for every pair within its cutoff ([pairs](/en/docs/guide/performance/pairs)) |
 | A `[View]` struct | The components of the view, with its methods | [Views](/en/docs/guide/basics/systems#views) |
 | `Mut<T>` | A component the method writes on some rows | `Value` reads; `Write()` and a `SetIfChanged(value)` that changed it stamp the row; a write for the scheduler |
@@ -232,7 +233,7 @@ bit
 | `[ForEach(MaxRows = N)]` | Method | At most `N` rows per run, any change allowed; the rest wait ([budget](/en/docs/guide/basics/systems#max-rows)) |
 | `[ForEach(FusionMode = FusionMode.Require)]` | Method | Neighboring methods share one walk (`Auto` does it when the results are the same); `Require` makes a miss an error, `Off` turns it off ([fusion](/en/docs/guide/basics/systems#fusion)) |
 | `[Drain]` | Static method taking `in T` | Runs on each record of `Emitted<T>` in order, then clears them ([records](/en/docs/guide/basics/singletons#records)) |
-| `[GaussSeidel]` | Method with a `ref Tile` | The step writes in place and sweeps until the tile settles ([settling](/en/docs/guide/performance/settling-steps#gauss-seidel)) |
+| `[GaussSeidel]` | Method with a `ref Tile` | The step writes in place and sweeps until the tile settles; `MaxSweeps` bounds the sweeps of one update ([settling](/en/docs/guide/performance/settling-steps#gauss-seidel)) |
 | `[EntityMethod]` | Static method | Runs on one entity through a generated entry point, `Owner.Method(entity, values)` ([one entity](/en/docs/guide/basics/queries#run-on-one-entity), [EECS080](/en/docs/guide/help/analyzer#eecs080)) |
 | `[ForEach(Slices = N)]` | Method | Each run visits one slice, about 1 / N of the rows: every row once per N runs (not with `Changed` / `Removed`: [EECS035](/en/docs/guide/help/analyzer#eecs035)) |
 | `[With<T>]` | Method, system group | Requires `T` without passing it |
@@ -314,8 +315,9 @@ bool anyDead = world.Any<Dead>();
 | `Runner.Method(world, …)` | The entry point of a static `[ForEach]` method outside a system |
 | `static int WriteMask => mask` on a job | Components the job writes (bit k - 1 for component k), stamped for change tracking; default `-1`, all |
 | `: INoStructuralChanges` on a job | The job promises no structural change: no per-entity bookkeeping, structure frozen while it runs |
+| `static bool Merges => true` and `static void Merge<TSelf>(…)` on a job | A parallel pass combines each chunk's copy of the job into yours, in chunk order ([merging](/en/docs/guide/basics/queries#job-merges)) |
 | `world.ForEach(static (ref P p, in V v) => …)` / `ForEachParallel` | A lambda pass, compiled into the job a `[ForEach]` method would get ([lambda passes](/en/docs/guide/basics/queries#lambda-passes)) |
-| `world.ForEachRuns(components, writes, ref job)` | Components named at run time, one `ComponentRun` per run of rows ([runs](/en/docs/guide/basics/queries#runs)) |
+| `world.ForEachRuns(components, writes, ref job)` | Components named at run time: `IForEachRun`, one `ComponentRun` per run of rows ([runs](/en/docs/guide/basics/queries#runs)) |
 
 A pass outside a system has four forms. Take the first that fits:
 

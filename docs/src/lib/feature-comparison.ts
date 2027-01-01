@@ -111,7 +111,7 @@ const matchups: Matchup[] = [
     anchor: 'cold-create',
     why: {
       en: 'A fresh EasyEcs world grows its table and entity storage by doubling, copying at each step (D28). Reserve the table with `Reserve<T1..Tn>(count)` or create the entities with `CreateEntities`, and nothing is copied while the world fills.',
-      zh: '新的 EasyEcs 世界按倍数扩容表和实体存储，每一步复制一遍（D28）。用 `Reserve<T1..Tn>(count)` 预留表，或用 `CreateEntities` 创建实体，填充过程中就不再复制。',
+      zh: '新的 EasyEcs World按倍数扩容表和实体存储，每一步复制一遍（D28）。用 `Reserve<T1..Tn>(count)` 预留表，或用 `CreateEntities` 创建实体，填充过程中就不再复制。',
     },
   },
   {

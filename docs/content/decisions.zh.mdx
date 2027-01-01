@@ -175,11 +175,11 @@ EasyEcs 为什么是现在这个样子：每条记录写明决定了什么、为
 | [D167](#d167-halo-pull) | 光环每次遍历都拉取，只保留邻居的 id |
 | [D168](#d168-query-stamps) | 查询只给访问到的行打戳；整数元组键逐元素读取 |
 | [D169](#d169-generated-text) | 生成代码写得像人写的一样，IL 不变 |
-| [D170](#d170-mimalloc) | 世界的非托管内存来自 mimalloc |
+| [D170](#d170-mimalloc) | World 的非托管内存来自 mimalloc |
 | [D171](#d171-mimalloc-aot-wasm) | Native AOT 静态链接 mimalloc，WebAssembly 编译它 |
 | [D172](#d172-tombstone-list) | 一张表按容量每 64 行列一个墓碑位置 |
-| [D173](#d173-world-emit-lists) | Emit 列表和缓冲预留属于世界 |
-| [D174](#d174-native-world) | `EasyEcs.Native`：其他语言通过 C 库驱动 C# 世界 |
+| [D173](#d173-world-emit-lists) | Emit 列表和缓冲预留属于 World |
+| [D174](#d174-native-world) | `EasyEcs.Native`：其他语言通过 C 库驱动 C# World |
 | [D175](#d175-native-bindings) | 绑定在构建后写出；固定部分发布到包仓库 |
 | [D176](#d176-host-systems) | 宿主系统是在导出查询上的回调 |
 | [D177](#d177-runner-one-call) | 执行器只在一处调用 job，小的合并遍历不切块 |
@@ -418,7 +418,7 @@ int pooled = world.Count<Bullet>(QueryFilter.Create().With<Inactive>()); // 存�
 ## D16. 不需要 `partial`：生成的代码不放进用户的类型 [#d16-no-partial-generated-code-lives-outside-the-users-type]
 
 **决定。** 生成器把 `[ForEach]` 方法的 job 写进单独的 `file` 类，通过 `[UnsafeAccessor]` 调用这个方法（不管是不是私有）。
-系统的钩子、方法和访问集是它所在程序集系统集里的一个代码 struct，由模块初始化器注册（弱引用持有，可回收的程序集才能卸载；
+系统的钩子、方法和读写集合是它所在程序集系统集里的一个代码 struct，由模块初始化器注册（弱引用持有，可回收的程序集才能卸载；
 [D103](#d103-system-sets)）；runner 的入口是它所在类型上的 C# 14 静态扩展成员。生成的代码无法引用的类型（私有组件、私有 runner 类型）报 EECS022。
 
 **原因。** 系统就是普通的类型：它和外层类型都不用写 `partial`，类体里也不生成任何东西，生成的成员不会和用户的冲突。`UnsafeAccessor`
@@ -519,7 +519,7 @@ int pooled = world.Count<Bullet>(QueryFilter.Create().With<Inactive>()); // 存�
   助手的运行胜过这个和，却比单线程慢 6 倍。这类遍历从比单线程慢 4-13 倍降到串行水平。
 
 **比较过。**
-- **自旋 50 µs** 时，四个各 35 µs 系统的阶段慢了四分之一（每隔一个 tick 就有助手停泊）；200 µs 没有收益，战斗服务器还慢
+- **自旋 50 µs** 时，四个各 35 µs 系统的阶段慢了四分之一（每隔一个 tick 就有辅助线程停放）；200 µs 没有收益，战斗服务器还慢
   几个百分点。
 - `ThreadPool.UnfairSemaphoreSpinLimit`：能消除首尾相接的差距，但它是进程级的，会让线程池线程在 tick 之间一直自旋（每 16 ms tick 49 ms CPU），
   所以留给应用自己决定。
@@ -1461,7 +1461,7 @@ C# 14 扩展成员和泛型特性。拦截器只替换一种调用：lambda 遍�
   （`vaddss`、`vmulss`、比较加分支、`add`、`inc`）：边界检查去掉了，循环从不向量化。除非有谁写出向量循环，逐行方法就一条指令一行。
 - **结果相同，所以不用开启。** 每条通道按标量代码的顺序执行同样的 IEEE 运算：不重排结合顺序，不加代码没写的融合乘加（`FloatMode.Fast` 允许，见 [D198](#d198-fused-in-fast)），`Vector.Min` /
   `Max` / `SquareRoot` / `Abs` 对 NaN、±0 和无穷大的结果与 `Math` 相同，移位的位数和 C# 一样取模。单元测试在两张表上以 1、7 和 1,003
-  行运行三个内核，数据含 NaN、±0、无穷大和随机整数，逐位比较它与逐行调用方法的结果。变更 tick 和访问集合与逐行方法相同。开关只能让代码变慢。
+  行运行三个内核，数据含 NaN、±0、无穷大和随机整数，逐位比较它与逐行调用方法的结果。变更 tick 和读写集合与逐行方法相同。开关只能让代码变慢。
 - **测量**（`KernelBenchmark`，100,000 行，逐行 job 对比生成的循环）：随机数据上带分支的截断 472 µs → 29.4 µs，`h += v * dt`
   62.9 µs → 9.9 µs，整数自增 33.2 µs → 8.2 µs；1,000 行：1,372 ns → 309 ns、485 → 83 ns、399 → 62 ns。方法本来就符合条件的现有基准，代码
   未改：`AccessBenchmark` 的静态方法 38.7 → 8.0 µs，`SparseBenchmark.PassOverTheRest` 50.2 → 9.3 µs，`MaybeBenchmark.TwoMethods`
@@ -1745,13 +1745,13 @@ EECS070 拒绝同时接收 `Emitted<T>` 或同一个 `T` 有两个 `Emit<T>` 的
 
 **决定。** `world.ParallelFor(count, ref job)` 对下标运行 `IForRange` job（`Execute(start, end)`），`world.ParallelFor(ref buffer, ref job)` 对一个
 `DynamicBuffer<T>`（`Emitted<T>` 的记录）的元素运行 `IForSpan<T>` job（`Execute(start, span)`），都在 World 的运行器上：并行 `[ForEach]` 的块
-（每个线程约四块，1,024 到 `MaxChunkSize` 之间 64 的整数倍，或 `chunkSize`）、同样的认领和唤醒帮手线程的方式，调用期间结构被冻结。
+（每个线程约四块，1,024 到 `MaxChunkSize` 之间 64 的整数倍，或 `chunkSize`）、同样的认领和唤醒辅助线程的方式，调用期间结构被冻结。
 每块一个 job 副本，什么都不合并回来。EECS060 和 EECS061 检查这些 job。对列表元素的简单循环用 lambda 写更短（[D166](#d166-inline-arrays-parallelfor)）。
 
 **原因。**
 - **记录需要在产出它们的遍历之后处理。** `ParallelForBenchmark`，4 核：每条记录一个重的步骤（几次平方根），在 10,000 / 100,000 条记录时比单线程快
   1.2 到 2 倍（机器是共用的，所以两轮的收益不同），和在同样的块上用静态委托的 `Parallel.For` 持平（两轮中彼此都在噪声范围内），后者每次调用分配 2 KB；ParallelFor 不分配。轻的步骤（一次乘加）受内存带宽限制：10,000 条记录时比单线程慢 1.7 到 1.8 倍（分发块的开销超过了工作本身），100,000 条时是单线程用时的 0.9 到 1.2 倍；这样的步骤还是写成循环。
-- **一个运行器。** 在 World 的运行器旁边再用 `Parallel.For`，会让两组帮手线程挤在同样的核上；运行器的自适应唤醒已经知道什么时候帮手划算。
+- **一个运行器。** 在 World 的运行器旁边再用 `Parallel.For`，会让两组辅助线程挤在同样的核上；运行器的自适应唤醒已经知道什么时候辅助线程划算。
 - **小，而且和其他 API 一致。** 两个接口、两个调用；每块一个 span，和 `ForEachBatchParallel` 给的一样。
 
 **考虑过的方案。**
@@ -3308,7 +3308,7 @@ Native AOT 的循环里也不检查类初始化。`Lanes.Selection(mask, first, 
 - **给等待中实体用的时间轮**（`TimerWheelBenchmark`，10 万个在等，每 tick 醒 1 %）：是生成的向量扫描（每 tick 21 µs）的
   1.18-1.26 倍，带标签时 3.6-3.9 倍。它只赢过逐行扫描（3 倍）。向量循环处理不了的等待、或者每个等待实体的唤醒少得多时，
   它才划算。计时只是一次比较时，存截止时刻、读它就行（`clock.Tick < cooldown.Until`）：每个 tick 不写任何行。
-- **NUMA 放置和混合核心**（首次访问决定列所在节点、每节点一个世界、固定帮手线程、区分 P 核和 E 核）：按节点放置要用专用线程，
+- **NUMA 放置和混合核心**（首次访问决定列所在节点、每节点一个世界、固定辅助线程、区分 P 核和 E 核）：按节点放置要用专用线程，
   而 [D22](#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay) 否决了专用线程；按实测代价分块本来就让
   慢的线程少分块（[D130](#d130-measured-chunks)）。双路或混合核心机器上出现放置能消除的性能损失时再看。
 - **索引的批量探测**（带补充的向量化探测）：16M 个键时比逐个查慢 1.25-1.63 倍（聚集读取要等最慢的通道）。真正划算的是提前
@@ -3478,7 +3478,7 @@ x86 用 `PREFETCHT0`；ARM64 上机器支持 SVE 时用 SVE 预取，否则什�
 
 **决定。**
 - **写两侧**（同一组件既对本行 `ref`、又 `[Neighbor] ref`，不需要特性）时，每个无序对只运行一次，一对一对来。并行时按 256 行
-  切块并着色，同色的块不写同一个簇，颜色依次执行：任意线程数结果相同（浮点和与串行遍历的最后几位不同）。决定要几个帮手线程
+  切块并着色，同色的块不写同一个簇，颜色依次执行：任意线程数结果相同（浮点和与串行遍历的最后几位不同）。决定要几个辅助线程
   时，每种颜色单独计时。
 - **簇对通过网格查找**，网格建在包围盒分布最广的两个轴上，而不是沿一个轴扫描。
 - **过滤条件只放过很少的行**时，只给含这些行的簇（少于四分之一时）建列表，新有行通过的簇直接加进列表、不重建。
@@ -3701,7 +3701,7 @@ IL 完全一致。
 
 **考虑过。** 只要能缩短文本就引入局部变量（作业超过 32 个 IL 局部变量就不再内联，见 D135）。
 
-## D170. 世界的非托管内存来自 mimalloc [#d170-mimalloc]
+## D170. World 的非托管内存来自 mimalloc [#d170-mimalloc]
 
 **决定。** 世界拥有的所有非托管缓冲（实体记录和实体行、非托管列、存在位、tick 汇总、空闲 id、关系链接、快照副本、排序和邻居对
 的临时空间）都放在 mimalloc v2.1.7 的 64 字节对齐内存块上，包内带六个运行时的库。托管列和引用数组留在 GC 堆。库加载不了时
@@ -3769,7 +3769,7 @@ browser-wasm 构建原生模块的应用编译包里带的 mimalloc 源码；没
 **考虑过。** 只按进程记长度（数量仍取决于遍历如何相遇）；每线程一个池（记录在所有者线程合并，列表会到处跑）；由用户声明预留
 的 `world.ReserveEmitted<T>(records)`：只有预热后块数还会增长的遍历用得上，而且只能省下一次几个列表的分配。
 
-## D174. `EasyEcs.Native`：其他语言通过 C 库驱动 C# 世界 [#d174-native-world]
+## D174. `EasyEcs.Native`：其他语言通过 C 库驱动 C# World [#d174-native-world]
 
 **决定。** 单独的包 `EasyEcs.Native` 把项目变成 Native AOT 动态库：每个程序集一个 `[ExportWorld]` 方法创建世界，
 `[assembly: ExportComponent<T>]` 和 `ExportQuery<T1..T9>` 选择还要导出什么，生成器把导出函数写进用户的程序集。组件和系统仍用

@@ -88,7 +88,7 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 | `SystemAccess` | struct | What a system reads and writes; filled only by generated code. |
 | `QueryFilter` | readonly struct | `With`, `Without`, `WithAny`, `Changed`, `Removed`, `ChangedAny`, `RemovedAny`, `InGroup`, `Since`, `Slice`; holds no object reference. |
 | `QueryEnumerator<T1..Tn>`, `QueryItem<T1..Tn>` | ref structs | The result of `Query`: `item.Entity` and refs into the row (`item.Position`). |
-| `IForEach<…>`, `IForEachEntity<…>`, `IForEachBatch<…>`, `IForEachMasked<…>`, `INoStructuralChanges` | interfaces | Struct jobs for ad-hoc passes (`IForEachMasked`: a batch job that also takes a word of 64 rows with its passing rows as bits, what a vector loop compiles to); `EntitySpan` holds a batch run's entities. |
+| `IForEach<…>`, `IForEachEntity<…>`, `IForEachBatch<…>`, `IForEachMasked<…>`, `INoStructuralChanges` | interfaces | Struct jobs for ad-hoc passes (`IForEachMasked`: a batch job that also takes a word of 64 rows with its passing rows as bits, what a vector loop compiles to); `EntitySpan` holds a batch run's entities. A job's optional static members: `WriteMask`, and `Merges` with `Merge<TSelf>` (a parallel pass [combines its copies](/en/docs/guide/basics/queries#job-merges)). |
 | `SingletonRef<T>` | readonly struct | A stable singleton handle; `.Value` is `ref T`. |
 | `WorldSnapshot` | sealed class | A copy of a world in memory (`world.Capture()`). |
 | `ComponentSet` | readonly struct | Component and singleton types, built once: what `SaveEntitiesWith` writes, what `SaveWithout` leaves out, which singletons `LoadKeeping` keeps. |

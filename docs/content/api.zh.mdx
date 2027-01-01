@@ -85,7 +85,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `SystemAccess` | struct | 系统读写了哪些数据；只由生成的代码填写。 |
 | `QueryFilter` | readonly struct | `With`、`Without`、`WithAny`、`Changed`、`Removed`、`ChangedAny`、`RemovedAny`、`InGroup`、`Since`、`Slice`；不持有对象引用。 |
 | `QueryEnumerator<T1..Tn>`、`QueryItem<T1..Tn>` | ref struct | `Query` 的结果：`item.Entity` 和指向行内数据的 ref（`item.Position`）。 |
-| `IForEach<…>`、`IForEachEntity<…>`、`IForEachBatch<…>`、`IForEachMasked<…>`、`INoStructuralChanges` | 接口 | 临时遍历用的结构体 job（`IForEachMasked`：批处理 job，还接收一个 64 行的字，把通过的行记成位；向量循环编译出来的就是这种 job）；`EntitySpan` 是批处理一段行对应的实体。 |
+| `IForEach<…>`、`IForEachEntity<…>`、`IForEachBatch<…>`、`IForEachMasked<…>`、`INoStructuralChanges` | 接口 | 临时遍历用的结构体 job（`IForEachMasked`：批处理 job，还接收一个 64 行的字，把通过的行记成位；向量循环编译出来的就是这种 job）；`EntitySpan` 是批处理一段行对应的实体。job 可选的静态成员：`WriteMask`，以及 `Merges` 配 `Merge<TSelf>`（并行遍历[合并各块的副本](/zh/docs/guide/basics/queries#job-merges)） |
 | `SingletonRef<T>` | readonly struct | 稳定的单例句柄；`.Value` 是 `ref T`。 |
 | `WorldSnapshot` | sealed class | World 的内存副本（`world.Capture()`）。 |
 | `ComponentSet` | readonly struct | 组件和单例类型的集合，建一次：`SaveEntitiesWith` 写哪些组件，`SaveWithout` 不写哪些，`LoadKeeping` 保留哪些单例。 |

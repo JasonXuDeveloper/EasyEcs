@@ -304,7 +304,7 @@ InvalidOperationException: The world keeps no destroy log: set WorldOptions.Dest
 
 ## 为什么我的系统没有并行？ [#not-parallel]
 
-开了 `ParallelSystems`，系统只有在访问集已知、且不冲突时才会共享一个阶段。带 `World` 参数或不只当身份用的 `Entity` 参数、有 `OnUpdate` 方法、
+开了 `ParallelSystems`，系统只有在读写集合已知、且不冲突时才会共享一个阶段。带 `World` 参数或不只当身份用的 `Entity` 参数、有 `OnUpdate` 方法、
 有 `[Consume]` 方法，或者一个 `[ForEach]` 方法都没有的系统，都单独运行。一个写另一个读或写的东西，两个系统就冲突；`ref` 参数即使
 方法体只读也算写：改用 `in`（[并行系统](/zh/docs/guide/performance/threading#parallel-systems)）。顺序（`[UpdateAfter<T>]`）也会把后面的
 系统放进后面的阶段。
