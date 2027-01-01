@@ -816,6 +816,18 @@ public class CodeFixTests
             "static void Both(ref Five t, ref FiveA tA, ref P p) => p.V = (int)(tA.A + t.C + t.D + t.E);",
             "w.CreateEntity(new Five { C = 2 }, new FiveA { A = 1 })",
         })]
+    [TestCase("EECS091", "Move Name, Born and Kind into a new component BodyName", // a span, a Maybe and a Mut, each read by its own form
+        Body + "[EcsSystem, UpdateInterval(10)] public ref struct Batch { [ForEach] static void Age(System.Span<Body> b) { for (int i = 0; i < b.Length; i++) b[i].Born++; } }\n"
+             + "[EcsSystem, UpdateInterval(10)] public ref struct Both { [ForEach] static void Sum(System.ReadOnlySpan<Body> b, System.Span<P> p) { for (int i = 0; i < p.Length; i++) p[i].V = (int)(b[i].X + b[i].Kind); } }\n"
+             + "[EcsSystem, UpdateInterval(10)] public ref struct Changing { [ForEach] static void Set(Mut<Body> b, in P p) { if (b.Value.Kind != p.V) b.Write().Kind = p.V; } }\n"
+             + "[EcsSystem, UpdateInterval(10)] public ref struct Optional { [ForEach] static void Read(Maybe<Body> b, ref P p) { if (b.HasValue) p.V = (int)b.Value.Born; } }",
+        new[]
+        {
+            "static void Age(System.Span<BodyName> b) { for (int i = 0; i < b.Length; i++) b[i].Born++; }",
+            "static void Sum(System.ReadOnlySpan<Body> b, System.ReadOnlySpan<BodyName> bName, System.Span<P> p) { for (int i = 0; i < p.Length; i++) p[i].V = (int)(b[i].X + bName[i].Kind); }",
+            "static void Set(Mut<BodyName> b, in P p) { if (b.Value.Kind != p.V) b.Write().Kind = p.V; }",
+            "static void Read(Maybe<BodyName> b, ref P p) { if (b.HasValue) p.V = (int)b.Value.Born; }",
+        })]
     public async Task SplitsAComponent(string id, string title, string source, string[] expected)
     {
         var document = Document(Data + source, generate: true);
@@ -874,6 +886,14 @@ public class CodeFixTests
         "static void OnCreate(World world) => Make(world); static void Make(World world) => world.CreateEntity(new P()); }")]
     [TestCase("[UpdateInterval(2)] internal class Pace : EcsSystem { private const int Step = 2; [ForEach] void A(ref P p) => p.V += Step; }",
         "[UpdateInterval(2), EcsSystem] internal ref struct Pace { private const int Step = 2; [ForEach] static void A(ref P p) => p.V += Step; }")]
+    [TestCase("public class Table : EcsSystem { protected readonly int[] Steps = { 1, 2 }; private enum Kind { A } public Table() { } [ForEach] void A(ref P p) => p.V += Steps[(int)Kind.A]; }",
+        "private static readonly int[] Steps = { 1, 2 }; private enum Kind { A } [ForEach] static void A(ref P p) => p.V += Steps[(int)Kind.A]; }")]
+    [TestCase("public class Own : EcsSystem { protected override void OnUpdate() { this.Make(3); this.Enabled = false; } protected virtual void Make(int n) { for (int i = 0; i < n; i++) this.World.CreateEntity(new P()); } }",
+        "static void OnUpdate(World world, SystemHandle system) { Make(world, 3); system.Enabled = false; } private static void Make(World world, int n) { for (int i = 0; i < n; i++) world.CreateEntity(new P()); } }")]
+    [TestCase("public class Feed : EcsSystem { [ForEach] void A(ref P p) => p.V = World.Count<T>(); }",
+        "[ForEach] static void A(ref P p, World world) => p.V = world.Count<T>(); }")]
+    [TestCase("public class Outer { protected internal class Inner : EcsSystem, IMarker { [ForEach] void A(ref P p) => p.V++; } } public interface IMarker;",
+        "internal ref struct Inner : IMarker { [ForEach] static void A")]
     public async Task MigratesASystemOfTheOldForm(string source, string expected)
     {
         var document = Document(Data + source);
@@ -890,11 +910,13 @@ public class CodeFixTests
 
     // What the migration cannot write mechanically: configuration taken by a constructor (it goes into a singleton),
     // a base class of other systems, a [ForEach] method that reads the system's run (the handle is no [ForEach]
-    // parameter).
+    // parameter), an interface's member (a system has no instance).
     [TestCase("public class Slow(int every) : EcsSystem { [ForEach] void A(ref P p) => p.V += every; }")]
     [TestCase("public class Slow : EcsSystem { private readonly int _every; public Slow(int every) => _every = every; [ForEach] void A(ref P p) => p.V += _every; }")]
     [TestCase("public abstract class Base : EcsSystem { [ForEach] void A(ref P p) => p.V++; }")]
     [TestCase("public class Count : EcsSystem { [ForEach] void A(ref P p) => p.V = (int)RunCount; }")]
+    [TestCase("public class Closes : EcsSystem, System.IDisposable { public void Dispose() { } [ForEach] void A(ref P p) => p.V++; }")]
+    [TestCase("public class Closes : EcsSystem, System.IDisposable { void System.IDisposable.Dispose() { } [ForEach] void A(ref P p) => p.V++; }")]
     public async Task OffersNoMigrationThatBreaksTheCode(string source)
     {
         var document = Document(Data + source);
