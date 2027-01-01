@@ -2282,7 +2282,7 @@ numbers are written once about the final code).
       - [x] **Home page and README** (home-readme, merged 2026-12-25): the method beside the loop the generator writes; cards
             for pairs, grids and other languages; `bun run sync:readme` writes the README's numbers from `bench.json`
             (`bench.sh --sync` runs it, `bun run check` checks it). After 6: the headline "The fastest ECS" with the new
-            counts, the owner's call: of 42 comparisons 37 ahead, 2 within the error, 3 slower (run 53069329876).
+            counts, kept (L83): of 42 comparisons 37 ahead, 2 within the error, 3 slower (run 53069329876).
       - [x] **The home page's code** (owner, L64, L65; the numbers come with 6): the most impressive loop the generator writes in place of the movement loop,
             real emitted code; the biggest lead ("44x", measured 2026-10-23 against Arch 2.1.0) measured again.
 - [x] **5b. Benchmark coverage before the rerun** (owner, L71), merged 2026-12-25 (bench-pages, bench-cases): numbers for the
@@ -2489,7 +2489,7 @@ numbers are written once about the final code).
             (DefaultEcs), each with its cause above. No row points to a regression against the two runs before it.
             Found while checking the text: `EntityList.Prefetch` gains nothing that repeats over the plain `foreach` in three
             CI runs (past 10,000 entities 8 % less to 9 % more time, within 3 % in the last run)
-            (asked: the owner's call); a reduction holding a nested struct runs row by row (docs/owner-review.md).
+            (taken out, L82); a reduction holding a nested struct runs row by row (docs/owner-review.md).
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, its macOS
