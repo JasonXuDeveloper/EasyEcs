@@ -5618,7 +5618,8 @@ was a load of its own for every vector of rows. x64 has that operation, so nothi
 `entity.RemoveStunned()`. In a table that has the component's column, that flips a presence bit of the entity's own row
 and moves nothing. The world remembers which entity the last such changes belong to, and a pass that sees they were its own
 entity's goes on to the next row. After any other change (another entity's, a move to another table, a destroy, a
-create) it reads the table's columns, row count and filter bits again, as before.
+create) it reads the table's columns, row count and filter bits again, as before. The row loop that goes on is a form of
+its own, which a pass switches to at its first change: a pass that changes nothing runs the loop it always did.
 
 **Why.** Every structural change bumps `StorageVersion`, and a pass that sees a new version cannot tell what changed, so it
 left its row loop, read the table again and came back. That cost about 20 ns per change, more than the change itself.
@@ -5639,4 +5640,7 @@ left its row loop, read the table again and came back. That cost about 20 ns per
 
 - **Comparing the table and the row** instead of the entity's record made a single `Set` or `Remove` 3-4 % slower. The
   record's address is at hand in every change, so comparing it costs nothing measurable.
+- **One loop for both.** The test after a change is a call, and no vector register survives a call on Linux, so the loop
+  kept a job's floats in memory at every row: a job summing 10,000 rows that changes nothing went from 9.5 to 25 µs.
+  Inlining the test left some processes slow.
 - **A version per table** would still send the pass back for its own change, which is the common case.
