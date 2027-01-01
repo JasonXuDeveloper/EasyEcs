@@ -239,11 +239,12 @@ Every iteration API walks tables front to back. What differs is the bookkeeping 
   being filled. A pass records each matching table's row count before walking it; rows appended during the pass
   (entities created or moved into a matching table) are past that count and not visited. Each entity is visited at
   most once, and one that loses a queried component or is destroyed before its turn is skipped.
-- Each table is walked by a row loop compiled twice: for a table with tombstones (each row tests its id) and for one
-  without (no test) ([D25](/en/docs/decisions#d25-structural-row-loops-are-compiled-for-tables-without-tombstones)).
+- Each table is walked by a row loop compiled in three forms: for a table with tombstones (each row tests its id), for
+  one without (no test) ([D25](/en/docs/decisions#d25-structural-row-loops-are-compiled-for-tables-without-tombstones)),
+  and for the rest of a pass that has changed structure.
   After each entity, the pass compares the world's `StorageVersion` with the value it last saw: every change that can
   reallocate storage, move rows or flip presence bits bumps it, and the pass then re-reads its column refs and bits
-  from the next row, unless only the entity it is at gained or lost components in its row
+  from the next row. The third form skips that when only the entity it is at gained or lost components in its row
   ([D200](/en/docs/decisions#d200-own-row-changes)).
 - When a job changes the archetype of the entity it visits, its writes through the refs land in the old row (now a
   tombstone). After the job returns, the pass copies the components the job writes (`WriteMask`, generated from its

@@ -458,6 +458,7 @@ World 保持原样。
 | `_add_system`、`easyecs_world_remove_system` | 同 `AddSystem` / `RemoveSystem`（冷路径） | 用宿主语言写的系统：每次更新回调一次，拿到查询的全部行段，期间结构冻结；一次更新的代价是 `_runs` 加回调 |
 
 每个调用按句柄找到 World，O(1)。对同一个 World 的调用同一时间只能来自一个线程。
+
 ## 相关页面 [#related]
 
 <Cards>

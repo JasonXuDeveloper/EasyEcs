@@ -470,6 +470,7 @@ npm package over koffi) and `go/` (a cgo module). The last three depend on publi
 | `_add_system`, `easyecs_world_remove_system` | as `AddSystem` / `RemoveSystem` (cold) | a system written in the host's language: its callback gets every run of the query once per update, with the structure frozen; an update costs `_runs` plus the callback |
 
 Every call finds its world by handle in O(1). Calls into one world come from one thread at a time.
+
 ## Related [#related]
 
 <Cards>

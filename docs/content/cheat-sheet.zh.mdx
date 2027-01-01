@@ -402,6 +402,7 @@ public ref struct DamageSystem
 ```
 
 指南：[单例](/zh/docs/guide/basics/singletons#totals)、[多线程与并行](/zh/docs/guide/performance/threading#emit)。
+
 ## 变更追踪 [#change-tracking]
 
 | 算写入 | 不算写入 |
@@ -635,6 +636,7 @@ public ref struct DiffuseSystem
 | 只处理部分层 | 实现 `ITileLayers` 的组件，按 `in` 取 |
 
 指南：[网格瓦片](/zh/docs/guide/performance/grids)、[收敛与推进](/zh/docs/guide/performance/settling-steps)。
+
 ## 快照、存档、迁移 [#persistence]
 
 | 调用 | 作用 |
@@ -690,6 +692,7 @@ next.LoadKeeping(restart.WrittenSpan, NewConfig, markWritten: false);   // Confi
 | `[assembly: ExportQuery<A, B>(Name = "movers")]` | `spawn`、`runs`（不复制的列）和 `add_system`（用宿主语言写的系统） |
 
 指南：[跨语言调用](/zh/docs/guide/production/interop)。
+
 ## World 选项 [#world-options]
 
 | `WorldOptions` | 默认值 | 作用 |

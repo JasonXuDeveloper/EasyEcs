@@ -170,6 +170,7 @@ threads. MPI's `MINLOC` and `MAXLOC`. See [the kept row](/en/docs/guide/basics/s
 
 A reducing singleton that keeps growing: each pass combines its result into the world's value instead of replacing it.
 See [totals across updates](/en/docs/guide/basics/singletons#accumulate).
+
 ## Scratch [#scratch]
 
 A `[ForEach]` method's working memory on the thread running it: a `Scratch<T>` parameter holds one `T` per method
@@ -308,6 +309,7 @@ without leaving it. See [searching the clusters](/en/docs/guide/performance/pair
 Numbers that put positions near each other in space near each other in order: a Morton code (Z-order) interleaves the
 bits of the cell's coordinates, a Hilbert code also has no long jumps. `RowKeys.Morton` and `RowKeys.Hilbert` compute
 them. See [choosing the order](/en/docs/guide/performance/pairs#order-by).
+
 ## Vector loop [#vector-loop]
 
 The SIMD loop the generator writes for a per-row `[ForEach]` method over components of 1 to 4 numbers of one size
@@ -365,6 +367,7 @@ group](#system-group) is updated at its own, and an [ordered table](#ordered-tab
 Neighboring `[ForEach]` methods over the same rows run as one walk: each row is loaded into cache once and the methods
 run on it in order. The generator does it when the result is the same as separate passes (`FusionMode`). Array
 languages and GPU compilers call it loop fusion. See [fusion](/en/docs/guide/basics/systems#fusion).
+
 ## Schedule [#schedule]
 
 The order in which a world runs its systems: per [group](#system-group), its [stages](#stage) and their systems.
@@ -399,6 +402,7 @@ pass would give, and returns whether it ran. See [entity methods](/en/docs/guide
 A pass written where it runs, as a `static` lambda: `world.ForEach(static (ref Position p, in Velocity v) => ...)`. The
 generator compiles it into the job a `[ForEach]` method would get, vector loop included. See
 [lambda passes](/en/docs/guide/basics/queries#lambda-passes).
+
 ## Event entity [#event-entity]
 
 An entity that stands for something that happened or was asked (a hit, a sale, a client's command), created by one
@@ -418,6 +422,7 @@ the structure is [frozen](#frozen-structure) while it runs. Write one to vectori
 A `ref struct` of refs to several components of one entity, with methods on them. A `[ForEach]` method takes it as one
 parameter, and outside a pass `entity.AsX()` builds it. It costs nothing over taking the components. See
 [views](/en/docs/guide/basics/systems#views).
+
 ## Optional component (`Maybe<T>`) [#maybe]
 
 A `[ForEach]` parameter for a component the entity may lack: the method visits every entity with its other
@@ -518,6 +523,7 @@ A recipe of component values that belongs to no world (`new Prefab().SetHealth(3
 
 A `partial` struct with one field per component and its default as the initializer. The generator writes `X.Prefab`, a
 shared [prefab](#prefab) of those defaults. See [declarations](/en/docs/guide/basics/prefabs#declarations).
+
 ## Dynamic buffer [#dynamic-buffer]
 
 A `DynamicBuffer<T>` component: a list that belongs to one entity, such as a bag of loot or a path. Its writes need
@@ -651,6 +657,7 @@ structure frozen. Its access mask says which columns the callback writes, so the
 
 A way to publish a package from a CI workflow with a short-lived token the registry issues to that workflow, so no secret
 key is stored. NuGet, npm and crates.io support it.
+
 ## Related [#related]
 
 <Cards>

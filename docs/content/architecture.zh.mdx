@@ -202,10 +202,11 @@ flowchart LR
 - **其他遍历**会向 World 登记（`BeginPass` / `EndPass`），被移除的行变成墓碑而不是被填上。遍历开始扫一张表之前先记下它的行数；
   遍历期间追加的行（新建的实体、迁入匹配表的实体）在这个行数之外，不会被访问。每个实体最多被访问一次；轮到它之前失去了被查询组件
   或被销毁的实体会被跳过。
-- 每张表用编译了两份的行循环来扫：一份给有墓碑的表（每行检查 id），一份给没有墓碑的表（不检查）
-  （[D25](/zh/docs/decisions#d25-structural-row-loops-are-compiled-for-tables-without-tombstones)）。每处理完一个实体，
+- 每张表用编译了三份的行循环来扫：一份给有墓碑的表（每行检查 id），一份给没有墓碑的表（不检查）
+  （[D25](/zh/docs/decisions#d25-structural-row-loops-are-compiled-for-tables-without-tombstones)），还有一份给已经改过结构的遍历，
+  处理它剩下的行。每处理完一个实体，
   遍历把 World 的 `StorageVersion` 和上次看到的值比较：任何可能重新分配存储、搬行或翻存在位的改动都会让它加一，遍历随即从下一行起
-  重新读取列引用和位；只有正在访问的实体在自己的行里增减了组件时，不用重读（[D200](/zh/docs/decisions#d200-own-row-changes)）。
+  重新读取列引用和位；只有正在访问的实体在自己的行里增减了组件时，第三份循环不用重读（[D200](/zh/docs/decisions#d200-own-row-changes)）。
 - job 改变了正在访问的实体的原型时，它通过 `ref` 写的东西落在旧行（现在是墓碑）里。job 返回后，遍历把 job 写的组件
   （`WriteMask`，由 `ref` 参数生成）复制到实体的新行，写入一个都不会丢。
 - 在条件成立时修改本行实体的向量循环只做标记；被标记的行在遍历结束时按方法的行顺序得到修改

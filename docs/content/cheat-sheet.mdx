@@ -407,6 +407,7 @@ public ref struct DamageSystem
 ```
 
 Guides: [Singletons](/en/docs/guide/basics/singletons#totals), [Threading](/en/docs/guide/performance/threading#emit).
+
 ## Change tracking [#change-tracking]
 
 | Is a write | Is not a write |
@@ -645,6 +646,7 @@ public ref struct DiffuseSystem
 | Work on some layers only | a component implementing `ITileLayers`, taken by `in` |
 
 Guides: [Grid tiles](/en/docs/guide/performance/grids), [Settling and steps](/en/docs/guide/performance/settling-steps).
+
 ## Snapshots, saves, migration [#persistence]
 
 | Call | Does |
@@ -701,6 +703,7 @@ The package `EasyEcs.Native` drives a world from C, Rust, Node or Go through a N
 | `[assembly: ExportQuery<A, B>(Name = "movers")]` | `spawn`, `runs` (columns without a copy) and `add_system` (a system in the host's language) |
 
 Guide: [Interop](/en/docs/guide/production/interop).
+
 ## World options [#world-options]
 
 | `WorldOptions` | Default | Does |
