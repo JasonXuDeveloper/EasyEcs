@@ -636,6 +636,12 @@ internal struct Tombstones;
 internal struct NoTombstones;
 
 /// <summary>
+/// The structural row loop of a job that has changed structure in this pass, over rows with or without tombstones: it goes
+/// on after a change to the visited entity's own row (<see cref="World.OnlyItself"/>).
+/// </summary>
+internal struct Changing;
+
+/// <summary>
 /// The row test of one pass: a table's <see cref="RowPlan"/> and the change tick its <see cref="RowPlan.Changed"/>
 /// columns must reach (a pass value: plans are shared by every pass of the query).
 /// </summary>

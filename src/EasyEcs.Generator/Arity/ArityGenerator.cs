@@ -1705,6 +1705,10 @@ public sealed class ArityGenerator : IIncrementalGenerator
         string startAt = Lines(n, i => $"                ref T{i} r{i} = ref Unsafe.Add(ref archetype.Base<T{i}>(b{i}), start);");
         string bits = List(n, i => $"b{i}");
         string ushorts = List(n, i => $"ushort b{i}");
+        // The lean loop over a run of rows: the form of a pass that has changed structure, else the one its table needs.
+        string live(string rows) =>
+            $"(changing ? {name}Live<{tps}, TJob, Changing>(job, archetype, {rows}, {bits}) : archetype.Count == archetype.AliveCount " +
+            $"? {name}Live<{tps}, TJob, NoTombstones>(job, archetype, {rows}, {bits}) : {name}Live<{tps}, TJob, Tombstones>(job, archetype, {rows}, {bits}))";
         return Lean(rowArg, $$"""
                 /// <summary>
                 /// Run <paramref name="job"/> with {{receives}} for every entity having all of <c>{{tps}}</c> (and matching
@@ -1751,6 +1755,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     // of tiered compilation (no OSR, no PGO), and with it the inlining of the job into the loop.
                     int[] counts = PassCounts(archetypes.Length);
                     for (int ai = 0; ai < archetypes.Length; ai++) counts[ai] = archetypes[ai].Count;
+                    bool changing = false; // the job has changed structure: its loops go on after changes to the visited entity
                     bool alone = BeginPassAlone(); // a plain count on the owner thread while nothing holds the gate
                     try // a job that throws still ends the pass, so its tombstones are closed
                     {
@@ -1767,10 +1772,11 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             for (int at = first; at < count && mode != RowFilter.None;)
                             {
                                 job = mode == RowFilter.All
-                                    ? (archetype.Count == archetype.AliveCount ? {{name}}Live<{{tps}}, TJob, NoTombstones>(job, archetype, at, count, {{bits}}) : {{name}}Live<{{tps}}, TJob, Tombstones>(job, archetype, at, count, {{bits}}))
-                                    : {{name}}LiveTested<{{tps}}, TJob>(job, archetype, rows, at, count, {{bits}});
+                                    ? {{live("at, count")}}
+                                    : {{name}}LiveTested<{{tps}}, TJob>(job, archetype, rows, at, count, changing, {{bits}});
                                 long stop = _stop;
                                 if (stop < 0) break; // the rows ran out without a structural change
+                                changing = true;
                                 at = count - (int)stop;
                                 int moved = (int)(stop >> 32);
                                 if (archetype.Slots[at - 1].Index < 0) CarryOver(archetype, at - 1, moved, TJob.WriteMask, [{{bits}}]);
@@ -1798,7 +1804,10 @@ public sealed class ArityGenerator : IIncrementalGenerator
                     where TRows : struct
                 {
                     // TRows is NoTombstones when the table had none at the call: one appears only with a structural
-                    // change (a destroy or a move bumps StorageVersion), which ends the loop, so it tests no row.
+                    // change (a destroy or a move bumps StorageVersion), which ends the loop, so it tests no row. Changing is
+                    // the form of a job that has changed structure in this pass: it goes on after a change to the visited
+                    // entity's own row. The others leave the loop at any change, and so hold no call: a call here, however
+                    // rare, would keep the job's floats in the frame at every row (no vector register survives one).
                     // The loop walks refs up to an end ref: no row index or count stays live across the job (the row
                     // is computed only to stamp a tracked write), so the job's own values keep more registers. The
                     // version seen stays in memory (Volatile.Read takes its address): one load per row, while held in
@@ -1812,14 +1821,14 @@ public sealed class ArityGenerator : IIncrementalGenerator
             {{Stamps(n, "        ")}}
                     for (; Unsafe.IsAddressLessThan(ref idp, ref end); idp = ref Unsafe.Add(ref idp, 1), {{advance}})
                     {
-                        if (typeof(TRows) == typeof(Tombstones) && idp.Index < 0) continue; // a JIT-time test
+                        if (typeof(TRows) != typeof(NoTombstones) && idp.Index < 0) continue; // a JIT-time test
 
             {{StampRow(n, "            ", "(int)((nuint)Unsafe.ByteOffset(ref slots, ref idp) / (nuint)Unsafe.SizeOf<EntityId>())")}}
                         {{execute}}
 
                         if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
-                            if (OnlyItself(idp.Index, seen))
+                            if (typeof(TRows) == typeof(Changing) && OnlyItself(idp.Index, seen))
                             {
                                 seen = (int)StorageVersion; // no other row changed, and none moved
                                 continue;
@@ -1841,7 +1850,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 /// <c>{{name}}Live</c>.
                 /// </summary>
                 [MethodImpl(MethodImplOptions.NoInlining)] // per table: kept out of the caller like the lean loop
-                private TJob {{name}}LiveTested<{{tps}}, TJob>(TJob job, Archetype archetype, RowFilter rows, int start, int count, {{ushorts}})
+                private TJob {{name}}LiveTested<{{tps}}, TJob>(TJob job, Archetype archetype, RowFilter rows, int start, int count, bool changing, {{ushorts}})
             {{Constraints(n, "        ")}}
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
                 {
@@ -1865,7 +1874,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             // Doubling from 4 words keeps the words scanned again within twice the rows run since the
                             // last change, while a long stretch without changes takes few runs.
                             if ((w + 1) - (run >> 6) < ahead) continue;
-                            job = (archetype.Count == archetype.AliveCount ? {{name}}Live<{{tps}}, TJob, NoTombstones>(job, archetype, run, (w + 1) << 6, {{bits}}) : {{name}}Live<{{tps}}, TJob, Tombstones>(job, archetype, run, (w + 1) << 6, {{bits}}));
+                            job = {{live("run, (w + 1) << 6")}};
                             if (Stopped((w + 1) << 6, count)) return job;
                             run = -1;
                             ahead = Math.Min(ahead * 2, 1024);
@@ -1874,7 +1883,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                         if (run >= 0)
                         {
-                            job = (archetype.Count == archetype.AliveCount ? {{name}}Live<{{tps}}, TJob, NoTombstones>(job, archetype, run, w << 6, {{bits}}) : {{name}}Live<{{tps}}, TJob, Tombstones>(job, archetype, run, w << 6, {{bits}}));
+                            job = {{live("run, w << 6")}};
                             if (Stopped(w << 6, count)) return job;
                             run = -1;
                         }
@@ -1886,13 +1895,13 @@ public sealed class ArityGenerator : IIncrementalGenerator
                             continue;
                         }
 
-                        job = {{name}}Bits<{{tps}}, TJob>(job, archetype, w, pass, count, {{bits}});
+                        job = changing ? {{name}}Bits<{{tps}}, TJob, Changing>(job, archetype, w, pass, count, {{bits}}) : {{name}}Bits<{{tps}}, TJob, Tombstones>(job, archetype, w, pass, count, {{bits}});
                         if (_stop >= 0) return job;
                     }
 
                     if (run >= 0)
                     {
-                        job = (archetype.Count == archetype.AliveCount ? {{name}}Live<{{tps}}, TJob, NoTombstones>(job, archetype, run, words << 6, {{bits}}) : {{name}}Live<{{tps}}, TJob, Tombstones>(job, archetype, run, words << 6, {{bits}})); // whole words: <= count
+                        job = {{live("run, words << 6")}}; // whole words: <= count
                         if (Stopped(words << 6, count)) return job;
                     }
 
@@ -1905,9 +1914,10 @@ public sealed class ArityGenerator : IIncrementalGenerator
                 /// structural changes. Returns like <c>{{name}}Live</c> (rows left counted to <paramref name="count"/>).
                 /// </summary>
                 [MethodImpl(MethodImplOptions.NoInlining)] // per word: the row comes from the bit, no ref per column stays live
-                private TJob {{name}}Bits<{{tps}}, TJob>(TJob job, Archetype archetype, int w, ulong pass, int count, {{ushorts}})
+                private TJob {{name}}Bits<{{tps}}, TJob, TRows>(TJob job, Archetype archetype, int w, ulong pass, int count, {{ushorts}})
             {{Constraints(n, "        ")}}
                     where TJob : struct, {{job}}<{{tps}}>, allows ref struct
+                    where TRows : struct
                 {
                     int seen = (int)StorageVersion;
                     ref EntityId slots = ref archetype.Slots.Ref0;
@@ -1925,7 +1935,7 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                         if (Volatile.Read(ref seen) != (int)StorageVersion)
                         {
-                            if (OnlyItself(idp.Index, seen))
+                            if (typeof(TRows) == typeof(Changing) && OnlyItself(idp.Index, seen))
                             {
                                 seen = (int)StorageVersion; // no other row changed, and none moved
                                 continue;

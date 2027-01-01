@@ -281,8 +281,8 @@ Queries/Query.cs           QueryFilter (With/Without/WithAny/Changed/Removed, th
                            (cached per query and table), RowFilter (skip / all rows / test presence bits and change
                            ticks, skipping unwritten blocks and words), RowWords (a table's passing rows for a walk
                            over its words, MaskedRuns: the one deciding presence column read per word, runs of words
-                           that all pass or none found 4 per compare), Tombstones / NoTombstones (the two compiled
-                           forms of a structural loop), QueryWalk (the cold state of a walk, pooled per thread)
+                           that all pass or none found 4 per compare), Tombstones / NoTombstones / Changing (the
+                           compiled forms of a structural loop), QueryWalk (the cold state of a walk, pooled per thread)
 Queries/QuerySlice.cs      QueryFilter.Slice: the rows of a table one slice visits (64-row words, rotated per table)
 Queries/FilterOverflow.cs  interned filter bits past 255, and FilterAnySets: the ChangedAny / RemovedAny sets
                            interned whole (a QueryFilter holds ids, no object reference)
