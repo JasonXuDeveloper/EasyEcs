@@ -498,9 +498,9 @@ public sealed partial class World
 
         using (Structural())
         {
-            for (int i = 0; i < snapshot.TableCount; i++) Empty(snapshot.Tables[i], _allArchetypes[i]);
+            foreach (var rows in snapshot.Tables) Empty(rows); // all of them: a refused load filled some without counting them
             int tableCount = Count(ref reader, 2 * sizeof(int));
-            for (int t = 0; t < tableCount; t++) LoadTable(ref reader, bits, snapshot);
+            for (int t = 0; t < tableCount; t++) LoadTable(ref reader, bits, snapshot, nextId != 0);
             snapshot.Native.FreeRetired(); // the copies' blocks GrowRows replaced: nothing reads them
 
             var tables = _allArchetypes; // with the tables the load created
@@ -586,18 +586,23 @@ public sealed partial class World
 
     /// <summary>
     /// Read one saved table into the rows of the table of this world it maps to (several saved tables map to one when
-    /// a component is skipped). Records each entity's table and row in the snapshot's entity records.
+    /// a component is skipped). Records each entity's table and row in the snapshot's entity records, which a save of a
+    /// whole <paramref name="world"/> brings for every id it used and a group's does not.
     /// </summary>
-    private void LoadTable(ref Reader reader, Span<int> bits, WorldSnapshot snapshot)
+    private void LoadTable(ref Reader reader, Span<int> bits, WorldSnapshot snapshot, bool world)
     {
         int columns = Count(ref reader, sizeof(int));
         Span<int> columnBits = columns <= 32 ? stackalloc int[columns] : new int[columns];
-        ref var mask = ref _loadMask; // reused: bits past 256 keep their overflow vectors
         for (int c = 0; c < columns; c++)
         {
             int type = reader.Read<int>();
             if ((uint)type >= (uint)bits.Length) throw Damaged();
-            int bit = columnBits[c] = bits[type];
+            columnBits[c] = bits[type];
+        }
+
+        ref var mask = ref _loadMask; // reused (bits past 256 keep their overflow vectors), so set once the columns are read: clear whatever was refused
+        foreach (int bit in columnBits)
+        {
             if (bit < 0) continue;
             mask.SetBit(bit);
             if (ComponentInfo.Of(bit).Companion is var ticks and >= 0) mask.SetBit(ticks); // saves leave tick columns out
@@ -619,7 +624,12 @@ public sealed partial class World
         {
             int id = ids[r].Index;
             if (id < 0 || ids[r].IsNull) throw Damaged();
-            if (id >= snapshot.NextId) Extend(snapshot, id + 1); // a group's bytes record no ids of their own
+            if (id >= snapshot.NextId)
+            {
+                if (world || id == int.MaxValue) throw Damaged();
+                Extend(snapshot, id + 1); // a group's bytes record no ids of their own
+            }
+
             ref var meta = ref snapshot.Meta[id];
             if (meta.Table != 0) throw Damaged(); // one row per entity
             meta.Version = ids[r].Version;
@@ -684,12 +694,12 @@ public sealed partial class World
     /// Empty rows an earlier load filled (null: none), keeping their arrays: managed values are cleared (no
     /// references kept alive), presence bits dropped and kept for the next load that needs them.
     /// </summary>
-    private static void Empty(Archetype.TableCopy rows, Archetype table)
+    private static void Empty(Archetype.TableCopy rows)
     {
         if (rows == null) return;
         for (int c = 0; c < rows.Columns.Length; c++)
         {
-            var info = table.Info(c);
+            var info = rows.Table.Info(c);
             // Buffer columns keep their lists: the next read refills them (ComponentInfo.Read).
             if (info.Managed && !info.IsBuffer && rows.Columns[c] != null) info.Clear(rows.Columns[c], 0, rows.Count);
             rows.DropBits(c);

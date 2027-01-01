@@ -635,4 +635,62 @@ public class SerializationTests
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
         Assert.That((world.Count<Balance>(), world.GetSingleton<Config>().Rate, world.HasSingleton<Cache>()), Is.EqualTo((1000, 1, false)));
     }
+
+    [Test]
+    public void ASaveWithAnyNumberDamagedLoadsOrIsRefusedAsDamaged()
+    {
+        byte[] bytes;
+        using (var world = new World())
+        {
+            world.CreateEntity(new Position(1, 2), new Title { Text = "kept" }).Set(new DynamicBuffer<DynamicBufferTests.Loot>());
+            var e = world.CreateEntity(new Position(1, 2), new Health(3));
+            e.Remove<Health>();
+            world.CreateEntity(new Health(3)).Destroy();
+            world.AddSingleton<Score>() = new Score(1, 1);
+            bytes = Save(world);
+        }
+
+        using var loaded = new World();
+        foreach (int number in new[] { -1, 1 << 20, int.MaxValue, int.MinValue })
+            for (int at = 0; at + 4 <= bytes.Length; at++)
+            {
+                var damaged = bytes.AsSpan().ToArray();
+                BitConverter.TryWriteBytes(damaged.AsSpan(at), number);
+                try
+                {
+                    loaded.Load(damaged);
+                }
+                catch (InvalidDataException)
+                {
+                    loaded.Load(bytes); // what a refused load read does not reach the next one
+                    Assert.That((loaded.EntityCount, loaded.Count<Position>(), loaded.Count<Title>(), loaded.Count<Health>(), loaded.Count<DynamicBuffer<DynamicBufferTests.Loot>>()),
+                        Is.EqualTo((2, 2, 1, 0, 1)), $"after {number} at {at}");
+                }
+                catch (Exception e)
+                {
+                    Assert.Fail($"{number} at {at} of {bytes.Length}: {e}");
+                }
+            }
+    }
+
+    [Test]
+    public void AWorldsFirstLoadRefusedLeavesNothingToTheNext()
+    {
+        byte[] bytes;
+        using (var world = new World())
+        {
+            world.CreateEntity(new Position(1, 2), new Title { Text = "kept" });
+            world.CreateEntity(new Health(3));
+            world.AddSingleton<Score>() = new Score(1, 1);
+            bytes = Save(world);
+        }
+
+        for (int length = 0; length < bytes.Length; length++)
+        {
+            using var loaded = new World();
+            Assert.Throws<InvalidDataException>(() => loaded.Load(bytes.AsSpan(0, length)));
+            loaded.Load(bytes);
+            Assert.That((loaded.EntityCount, loaded.Count<Position>(), loaded.Count<Health>()), Is.EqualTo((2, 1, 1)), $"after a cut at {length}");
+        }
+    }
 }
