@@ -163,6 +163,8 @@ tools/perf/                    the performance tools. bench.sh: benchmark classe
                                under a shared lock), merged into docs/src/data/bench.json (--sync); --site runs the classes the site shows.
                                sync-ci.sh: the site's numbers from a run of the Benchmarks workflow (its artifact downloaded and synced);
                                moved.py: the rows that moved between two bench.json, for both.
+                               arm64.sh: what only an ARM64 machine answers (the owner's M4, docs/plans/owner/owner-m4.md), every step in one run,
+                               resumable, its reports in one archive; runs under macOS's bash 3.2
                                jitdisasm.sh: the Tier1 machine code of a [ForEach] method's job (DOTNET_JitDisasm), to check a vector loop: no
                                call in the loop body, no needless range check. loopbound.sh: where each vector loop of a benchmark class is
                                bound (ports, front end or a loop-carried chain): LoopBound/ runs its methods past Tier1 under DOTNET_JitDisasm,
