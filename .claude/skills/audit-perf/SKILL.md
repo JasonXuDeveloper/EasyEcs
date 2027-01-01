@@ -110,6 +110,10 @@ its own worktree.
      BenchmarkDotNet rebuilds from source, so a tree someone edits changes under the run; two rounds, interleaved; a
      run past about 2 h is split into one background job per round; gated forms (a prefetch on and off, a switch
      forced) are compared inside one binary, since edits made while a head run builds enter its binaries;
+   - give every copy the native allocator: `artifacts/native/` is not in git, so a fresh worktree falls back to managed
+     memory and allocates in `new World()` what the base does not (D200: `CreateAddDestroy` 925 to 1,065 us and 8 to 55
+     gen2 collections with three unused fields as the only change). `mkdir -p <copy>/artifacts && cp -r artifacts/native
+     <copy>/artifacts/`, build, check that `libmimalloc` lies beside the benchmark's assembly, and compare the `// GC:` lines of the two logs before believing a slower row.
    - run each side from its own root (`cd` into the copy before `dotnet run --project`): BenchmarkDotNet's generated
      project references the benchmark csproj it finds from the working directory, not the one `--project` built, so a
      base copy run from the worktree measures the worktree's code on both sides (feat-lane4-generator: every base row
@@ -200,6 +204,10 @@ its own worktree.
      class's defaults;
    - a multi-stage prefetch is measured one stage at a time: a stage whose address needs a second lookup (a shared
      key's list of ids) cost 2.4x at 16M keys;
+   - a change to the row loops of `ArityGenerator` is A/B'd on the jobs that do NOT take the new path too, at the default
+     widths and with `DOTNET_EnableAVX512=0`: `MicroBenchmarks.ForEach*`, `RunnerBenchmark`, `CallSiteBenchmark`,
+     `LambdaPassBenchmark`. D200's first form was measured only on passes that change structure, and the full CI run found
+     `ForEachIterate` 3 times slower: one rare call inside the loop put the job's float in the frame at every row
    - a gap of about 5 % can be the assembly's layout, not a code path: before blaming a change, diff the generated
      sources of the slower method and A/B a build whose code for it is identical to base (WorldSimulation at 100k
      moved 1.05-1.06x with identical generated sources, from other jobs' text in the same assembly);
