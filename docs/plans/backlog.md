@@ -1887,7 +1887,7 @@ Starts now. T1 comes before Finish 1b (the move).
       ReduceBenchmark (FindWeakest), ties keep the earlier row.
       Done (7101f0d, ReduceTests 9a933ed, ReduceBenchmark 8e8e51c): LowestVector 507 -> 282 ns at 1k, 5.87 -> 2.87 us at 10k, 38.3 -> 8.3 us at 100k, 353 -> 59.5 us at 1M; 0 B. Parts.KeptRowReason deleted (064ebf8).
 - [x] **G10. The ARM gate's rejected `Brake` shape: a benchmark pair forced open** (backlog history, ARM64 parity),
-      then "owner, after code" (`owner-m4.md` 4). Files: KernelBenchmark.cs, Kernel.Wide.cs's gate.
+      then "owner, after code" (`owner-m4.md`, step `loops`). Files: KernelBenchmark.cs, Kernel.Wide.cs's gate.
       Done (43132be: SimdMode.Require opens every wide form; 87160d0; 8d4a9d3: BrakeScalar / BrakeGenerated / BrakeForced). On x64 BrakeForced = BrakeGenerated (AVX-512 opens it anyway); the ARM64 run is owner-m4.md 4, "owner, after code".
 - [x] **G11. Incremental rules** (`generator.md` 9): Recorder's SemanticModel per member (9a, use the transform's
       model), `Symbols.ModelOf` cached (9b), `ClosedSystems` measured before any change (9c). Proof: GeneratorBenchmark
@@ -2268,9 +2268,9 @@ numbers are written once about the final code).
       - [x] The demo bundle (rebuilt after every merge that changes its sources) and the owner's two calls (L68, L69: not built).
       - [x] The numbers and the final audit, 2026-12-31 and 2027-01-01: every sentence beside a benchmark checked against the run
             in 6, in both languages (`verify` and the release stay in 6).
-- [x] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
+- [x] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md`, "Not on the M4"): a wrong runner label fails at once
       and is fixed then.
-- [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
+- [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (`tools/perf/arm64.sh`; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
       recorded where the file says.
 - [x] **5a. Home page, README, comparison** (owner, L63), before 6:

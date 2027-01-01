@@ -1,101 +1,40 @@
 # The owner's hardware runs, after all code changes (internal, not published)
 
-> The owner (2026-11-07): every run that needs hardware this VM does not have is his, on his M4, once every code
-> change is done (backlog: "owner, after code"). This file is the script: each command, what it compares, and what
-> result changes what. Run from a clone of the work branch's final tip; `bench` below is
-> `dotnet run -c Release --project benchmarks/EasyEcs.Benchmark --` (after Finish 1b the paths of `tools/` scripts
-> move to `tools/perf/`). Add `--launchCount 6` to any 100k case that differs past its error (page placement,
-> `audit-perf`). Send the BenchmarkDotNet reports (`BenchmarkDotNet.Artifacts/results`); the agent that reads them
-> records the numbers in the decision records named.
+> The owner (2026-11-07): every run that needs hardware this VM does not have is the owner's, on an M4, once every code
+> change is done (backlog: "owner, after code"). One command on a quiet machine, plugged in, about two and a half hours:
 >
-> Not in this file: the helpers' queue line and thread pinning (`owner-review.md`: an 8+ core quiet machine).
+> ```bash
+> git checkout master && git pull
+> tools/perf/arm64.sh --quick   # first: does every step work on this machine?
+> tools/perf/arm64.sh
+> ```
+>
+> Send `BenchmarkDotNet.Artifacts/arm64-results.tar.gz`. A run cut short goes on where it stopped when started again.
+> It needs the .NET 11 SDK, git, cmake, the Xcode command line tools and cargo (it names what is missing).
+> The agent that reads the reports records the numbers in the decision records named here.
 
-## 1. Native AOT: the loops' tables, a no-change check (backlog history "Native AOT: no class-initialization check")
+Until 2027-01-01 this file held loose commands. They failed in zsh (it does not split `$F` into its words) and asked
+for two checkouts run by hand; the script replaces them.
 
-What it compares: base `85e0394` against `d5e0227` (feat-aot-tables' tip): the x64 lane masks became literals behind
-`!AdvSimd.IsSupported`; ARM64 runs the same `Masks.Narrow`, statics and `fixed` LD/ST before and after, so it should
-show no change.
+## What each step decides
 
-```bash
-git worktree add ../ecs-base 85e0394
-git worktree add ../ecs-head d5e0227
-F="*KernelBenchmark.Move2Generated *KernelBenchmark.Move3Generated *KernelBenchmark.Move4Generated \
-*KernelBenchmark.StepGenerated *KernelBenchmark.HolesGenerated *KernelBenchmark.IntegrateGenerated \
-*KernelBenchmark.WaveGenerated *KernelBenchmark.ShareGenerated *KernelBenchmark.SeekGenerated \
-*KernelBenchmark.GlideGenerated *KernelBenchmark.OptionalGenerated *KernelBenchmark.BrightenGenerated \
-*KernelBenchmark.GradeGenerated"
-echo '<Project><PropertyGroup><IlcInstructionSet>native</IlcInstructionSet></PropertyGroup></Project>' > ../ilc-native.targets
-# in each worktree, alternately, twice; JIT then Native AOT:
-dotnet run -c Release --project benchmarks/EasyEcs.Benchmark -- --filter $F
-CustomAfterMicrosoftCommonTargets=$PWD/../ilc-native.targets \
-  dotnet run -c Release --project benchmarks/EasyEcs.Benchmark -- --runtimes nativeaot10.0 --filter $F
-```
+| Step | What it compares | What changes what |
+|---|---|---|
+| `checks` | The bodies of another assembly (`ForeignBodyTests`), the Native AOT app, the Rust host of `samples/Interop` | A failure is a bug on ARM64: fixed before the release |
+| `loops` | Vector loops (`Generated`) against the method row by row (`Scalar`), and the forms the ARM64 gate refuses, forced (`BrakeForced`, `AimForced`) | `Generated` slower at 100,000 rows -> the gate closes for that form; a forced form faster in both sizes -> the gate loosens (`Kernel.Wide.cs`), `ParityTests` rerun |
+| `aot` | The same pairs under Native AOT | `Generated` slower than `Scalar` only here -> the lane tables are read through the ILC listing and written as literals |
+| `arrays` | Loops over arrays, axes and random draws: `AxisLoopBenchmark`, `StaticArrayBenchmark`, `InlineArrayBenchmark`, `EntityRandomBenchmark` | `Wrap` or `Settle` slower than `Scalar` -> the shuffle count of the gate is set for ARM64 on its own; `PassEntityRandom` -> the random lanes stay closed there |
+| `held` | Constants held in registers (D199) against `9a200b77`, the commit before, two rounds | `Steer` not faster -> the held constants (`HeldSteps`) go; anything slower -> its cause is found |
+| `heap` | A world's memory from mimalloc against the pinned heap, which EasyEcs uses without the library | mimalloc slower -> osx-arm64 keeps the pinned heap |
 
-What changes what: equal within the error -> the item closes. A case slower on head past the error in both rounds ->
-the literal arm is not as inert on ARM64 as built; the agent reads the ILC listing of that runner and moves the
-literals behind a narrower condition.
+Dropped with the rewrite: the no-change check of `85e0394` against `d5e0227` (the lane tables under Native AOT). Both are
+months old and their code has changed since; `aot` answers the question for the code that ships. The demo in a browser: it is
+WebAssembly, the same on every machine, and CI and the site run it.
 
-## 2. 8g: helpers of another assembly with a hidden static field (UnsafeAccessor), ARM64 and Native AOT
+By hand, optional: a Godot export of `samples/Godot` to iOS or Android starts, without the log line the fallback to the
+pinned heap writes.
 
-What it compares: nothing against a base; it proves the recorded bodies run on ARM64 (JIT and AOT): a hidden
-`static readonly` field read once per run through an `[UnsafeAccessor(StaticField)]` extern.
-
-```bash
-dotnet test tests/EasyEcs.UnitTest -c Release --filter "FullyQualifiedName~ForeignBodyTests"
-dotnet publish tests/EasyEcs.Aot -c Release -r osx-arm64 && ./tests/EasyEcs.Aot/bin/Release/net10.0/osx-arm64/publish/EasyEcs.Aot
-cd docs && bun run demo:build && bun run dev   # open /en/docs/demo: the demo runs (Mono AOT, WebAssembly)
-```
-
-What changes what: all pass -> done. A failure under AOT or in the browser -> the generator falls back to the method
-for a hidden static on that target (the reason text names it), and the agent records why.
-
-## 3. 8j: switches and patterns as lane masks on ARM64
-
-```bash
-bench --filter '*KernelBenchmark.GradeScalar' '*KernelBenchmark.GradeGenerated'
-```
-
-What it compares: the generated loop of a switch expression / statement against the method row by row (x64: 0.022-0.133
-of scalar). Generated faster at 100k -> done. Slower -> the select chain is gated off on ARM64 (the agent reads the
-loop with `tools/perf/jitdisasm.sh`).
-
-## 4. The ARM gate's rejected shape `Brake` (8 words, 3 fields), forced open
-
-Needs the benchmark pair the vector-loop generator lane builds first (backlog). Then:
-
-```bash
-bench --filter '*KernelBenchmark.Brake*'
-```
-
-What it compares: Brake's wide form with the ARM gate forced open against its scalar form and the gate's own choice.
-Forced open faster in both rounds -> the gate loosens for that shape class (the agent changes `Kernel.Wide.cs`' ARM
-gate and reruns `ParityTests`); slower or equal -> the gate stays and the record says so.
-
-## 5. Items built after this file was written that name the M4
-
-Run each once its lane has merged (the backlog marks them "owner, after code"):
-
-- `EntityRandom` draws as vector lanes (vector-loop lane, generator sweep 5): NEON has no 64-bit multiply, so the
-  lowering is emulated. `bench --filter '*EntityRandomBenchmark*'`: generated slower than scalar on the M4 -> the
-  ARM64 gate stays closed for it.
-- A uniform table read at a lane index through `TBL` (vector-loop lane, perf P2):
-  `bench --filter '*KernelBenchmark.SteerTable*' '*BattleServerBenchmark*'`: TBL slower than scalar -> rows on ARM64.
-- mimalloc columns (core lane, `native-columns.md`): `bench --filter '*NativeColumnsBenchmark*' '*SnapshotBenchmark*'
-  '*FullCopyBenchmark*' '*BattleServerBenchmark*' '*WorldSimulationBenchmark*'` on base and head (PageFaultDiagnoser
-  reads `/proc`: skipped on macOS); anything slower -> the osx-arm64 RID keeps the pinned heap. Plus a Godot export of
-  `samples/Godot` to iOS and Android: it starts and its columns come from mimalloc (the log line the fallback writes is
-  absent).
-- The owner's list for the vector loops (5f, D197-D199). Base `9a200b77`, head the work branch's tip; copy
-  `VectorLoops/AxisLoopBenchmark.cs` from head into base first (base does not have it). On each, alternately, twice:
-  `bench --filter '*AxisLoopBenchmark.*Generated*' '*StaticArrayBenchmark.SteerGenerated*' '*InlineArrayBenchmark.*Generated*'
-  '*KernelBenchmark.MoveGenerated*'`. Expected: `Fall` and `FallWide` well below base, `Steer` about 0.86 of it, nothing slower. `Steer` not
-  faster -> the held constants (D199, `HeldSteps`) go. `Wrap` or `Settle` slower -> the gate's shuffle count is set for ARM64 on its own.
-  In a listing of `AxisLoopBenchmark`: `FRAME=1 REG=neon tools/perf/loopbound.sh AxisLoopBenchmark` names no frame store.
-- The Rust bindings on macOS (5f item 6): `RID=osx-arm64 samples/Interop/run.sh rust` links and prints the lines of the sample's README.
-- Optional (microarch M3 candidate 9): if a wide fused walk ever drops on the M4 in the bench sync, run
-  `bench --filter '*FusionBenchmark*'` with 8M rows to see the prefetcher's streams.
-
-## 6. Not on the M4
+## Not on the M4
 
 - **SVE's PRFB**: the M4 has SVE in streaming mode only. The proof is the CI's `arm64` job (`ubuntu-24.04-arm`), run by
   hand: Actions -> CI -> Run workflow on the work branch. Its step "The prefetch this runner issues" passing (and

@@ -51,7 +51,7 @@ against the code at f9faa23. What changed in the file itself:
       `[GroupBy]` on the struct, EntityRandom's tick by hand; backlog R4): no page or record may still promise them
       (decisions, migration, analyzer.mdx, AGENTS.md's CodeFixes line, en + zh). (changelog, migration: done)
 - [x] (W12: D147) **S7. The prefetch gates' decision record** (en + zh): proven only on this VM's 260 MiB LLC; a run on an x86 box
-      with a 32 MiB LLC (`owner-m4.md` 6) is what would move a gate. Owner, 2026-11-07: that run is not made.
+      with a 32 MiB LLC (`owner-m4.md`, "Not on the M4") is what would move a gate. Owner, 2026-11-07: that run is not made.
 - [x] **S4. Stale ApiDocs zh entries** (was 133, 170): done in c24847b.
 - [x] (done: W10) **S5. Glossary (glossary.mdx + zh, and tools/docs/ApiDocs/zh/README.md for zh terms), one pass** (was 430 ordered
       table / cluster / box / margin / cadence, 1037-1041 source fields, 1209 ghost row / halo exchange, 1360 Jacobi /
