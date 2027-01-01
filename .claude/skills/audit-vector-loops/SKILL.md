@@ -223,7 +223,8 @@ EntityRandom draws, "(Vector512 only)" forms and AVX-512's masked stores.
   - A target-typed `new(...)` is a conversion to its own type around the creation (`Keeps`), as a switch expression is.
   - Byte lanes: a sum of non-negative values that may pass 255 (Life's count of eight neighbors) is followed as its
     saturated lanes too (`Wide.Saturated`: a chain of AddSaturate, exact since every partial sum is non-negative), and a
-    comparison with a constant below 255 reads those (`count == 3` is one `vpaddusb` chain and a `vpcmpeqb`).
+    comparison with a constant below 255 reads those (`count == 3` is one `vpaddusb` chain and a `vpcmpeqb`). A sum or difference of two unsigned lanes against any
+    other constant (`a + b <= 255`) is decided by its carry and its low bits (`Kernel.Carried`).
 - **Not kernels** (measured or overlapping, D90): parent transforms stay scalar, and so do `Lookup<T>` reads in
   `SimdMode.Auto` (above, D131); a per-element parameter for buffers would say what an inner loop says.
 - **Hand-written SIMD where the plain form vectorizes** is reported (`audit-analyzer`, written by hand where the
