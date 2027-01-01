@@ -364,9 +364,9 @@ export function homeCards(): Card[] {
       title: claim.en,
       description: [
         first && second
-          ? `${formatRatio(first.ratio)} faster ${first.short.en} and ${formatRatio(second.ratio)} faster ${second.short.en} than the next-fastest of Friflo.Engine.ECS, Arch and DefaultEcs`
+          ? `${formatRatio(first.ratio)} faster ${first.short.en} and ${formatRatio(second.ratio)} faster ${second.short.en} than the next-fastest of Friflo, Arch and DefaultEcs`
           : 'Source-generated systems for C# and .NET 10',
-        alloc ? `, with ${alloc} allocated per tick.` : '.',
+        alloc ? `, with ${alloc} per tick.` : '.',
       ].join(''),
     },
     {

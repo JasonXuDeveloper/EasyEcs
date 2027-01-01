@@ -14,8 +14,8 @@ method, where Arch records them into a command buffer or takes a separate struct
 
 In the <FeatureCount library="Arch" k="total" /> head-to-head benchmarks both libraries take part in, EasyEcs is faster in
 <FeatureCount library="Arch" k="ahead" />, within the measurement error in <FeatureCount library="Arch" k="even" /> and slower in <FeatureCount library="Arch" k="slower" />.
-On the same server tick of 100,000 entities, Arch takes <BenchValue k="peers.arch.ratio" /> the time of EasyEcs and
-allocates <BenchValue k="peers.arch.alloc" /> per tick, where EasyEcs allocates <BenchValue k="peers.easyecs.alloc" />.
+On the same server tick of 100,000 entities, Arch takes <BenchValue k="peers.arch.ratio" /> the time of EasyEcs, and neither
+allocates.
 Arch runs on more runtimes (netstandard2.1, net6.0, net8.0, net10.0 and Unity); EasyEcs needs .NET 10 or later.
 
 <Stats>
@@ -36,7 +36,7 @@ Arch runs on more runtimes (netstandard2.1, net6.0, net8.0, net10.0 and Unity); 
 | Systems | built in, generated from `[ForEach]` methods | Arch.Extended |
 | Change and removal tracking | `[Changed<T>]`, `[Removed<T>]` | events, in the separate `Arch-Events` build |
 | Indexes, relations, hierarchy | built in | relations in a separate package |
-| Allocation per server tick | none | <BenchValue k="peers.arch.alloc" /> in the port |
+| Allocation per server tick | none | none in the port |
 | Runtimes | .NET 10 and later | netstandard2.1, net6.0, net8.0, net10.0; Unity |
 
 ## Concepts side by side [#concepts]
@@ -62,7 +62,7 @@ Arch runs on more runtimes (netstandard2.1, net6.0, net8.0, net10.0 and Unity); 
 
 The combat system of the headline tick: fighters attack on a cooldown and some hits set the target on fire. A plain
 Arch query cannot add `Burning` while it iterates; the port runs the system as a structural query, which can
-(`ArchSimulation.cs`; faster there than a command buffer). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
+(`ArchSimulation.cs`). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
 vector loop, and a `[Drain]` method adds `Burning` when it ends (`WorldSimulation.cs`).
 
 <Tabs items={['EasyEcs', 'Arch']}>
@@ -142,8 +142,7 @@ The headline tick, the same rules in both libraries, checked to produce the same
 
 <PeerChart />
 
-Arch takes <BenchValue k="peers.arch.ratio" /> the time of EasyEcs on this tick and allocates
-<BenchValue k="peers.arch.alloc" /> per tick.
+Arch takes <BenchValue k="peers.arch.ratio" /> the time of EasyEcs on this tick; neither allocates.
 
 <BenchChart
   bench="StructuralChangeComparison"
@@ -203,8 +202,8 @@ Every other result, including the ones without Arch (Arch has no value index or 
 
 Choose Arch when you need Unity or a runtime older than .NET 10, want a minimal core and are happy to assemble
 systems and tooling from Arch.Extended. Choose EasyEcs for a server or Godot game on .NET 10 or later whose state changes every tick: changes
-applied where they are decided, generated and analyzer-checked systems, change and removal tracking, and no
-allocation per tick. Porting an Arch codebase: [Migrate from Arch](/en/docs/migrate-from-arch).
+applied where they are decided, generated and analyzer-checked systems, and change and removal
+tracking. Porting an Arch codebase: [Migrate from Arch](/en/docs/migrate-from-arch).
 
 ## Related [#related]
 

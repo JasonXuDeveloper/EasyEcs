@@ -573,8 +573,8 @@ A world with no tile or cell parameter pays none of this.
 
 <BenchTable bench="TileStencilBenchmark" />
 
-The table compares tile methods with loops written by hand over the same grid. That grid fits in the cache, and the
-hand-written loops are faster on it: the tile saves you their neighbor lookups and edge cases. Numbers come from the
+The table compares tile methods with loops written by hand over the same grids, a small one and a
+large one. The tile methods are about as fast or faster, and they save you the neighbor lookups and edge cases. Numbers come from the
 [performance page](/en/docs/performance)'s machine.
 
 ## Pitfalls [#pitfalls]

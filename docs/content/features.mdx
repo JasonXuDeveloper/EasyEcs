@@ -186,8 +186,8 @@ bookkeeping. Code that learns the component types at run time uses `world.ForEac
 - **Use it for:** tools, tests, request handlers between updates, one-off passes; `[EntityMethod]` for a request or a
   message to one entity.
 - **Skip it for:** per-tick logic: a system is ordered, scheduled and measured.
-- **Cost:** allocation-free. `Count` sums table counts; `Any` stops at the first match; a struct job is the fastest
-  ad-hoc pass. An `[EntityMethod]` entry point (`entity.Run`) is O(1), plus O(1) per component its filter names.
+- **Cost:** allocation-free. `Count` sums table counts; `Any` stops at the first match; a static `[ForEach]`
+  method's entry point is the fastest ad-hoc pass. An `[EntityMethod]` entry point (`entity.Run`) is O(1), plus O(1) per component its filter names.
 - **Guide:** [Queries and filters](/en/docs/guide/basics/queries), [`[EntityMethod]`](/en/docs/guide/basics/queries#run-on-one-entity),
   [components chosen at run time](/en/docs/guide/basics/queries#runs)
 
@@ -340,7 +340,7 @@ job: `if` and `?:` become masks, singletons and constants are copied to every la
 one vector each, and the results are those of the per-row method bit for bit.
 
 - **Use it for:** arithmetic over many rows: decay, integration, clamps, counters.
-- **Skip it for:** nothing: it is automatic. A method that does not qualify (lanes of two sizes, a `Mut<T>`, a
+- **Skip it for:** nothing: it is automatic. A method that does not qualify (a `byte` beside a `float`, a `Mut<T>`, a
   `World`, a call on every path) runs row by row as before, and [EECS055](/en/docs/guide/help/analyzer#eecs055) names
   why; `SimdMode = SimdMode.Require` makes that a build error ([EECS056](/en/docs/guide/help/analyzer#eecs056)),
   `SimdMode.Off` silences it. Parallel methods, `Maybe<T>` parameters, `byte` and `short` lanes, `Vector2` / `Vector3`
@@ -984,8 +984,8 @@ EasyEcs is faster in <FeatureCount k="ahead" /> of <FeatureCount k="total" /> an
 
 <LeadChart limit="6" />
 
-The same server tick, ported to each library (100,000 entities), is closer, since most of a tick is iteration bound
-by memory:
+The same server tick, ported to each library (100,000 entities), is closer, because it mixes
+every kind of work, the ones with small leads included:
 
 <PeerChart />
 

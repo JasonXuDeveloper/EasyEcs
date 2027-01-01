@@ -245,8 +245,8 @@ A comparison written by hand before a `Set` (`if (e.Position.X != x) e.SetPositi
 - **For the scheduler**, a `Mut<T>` parameter is a write of `T`: the system never shares a parallel stage with a
   reader of `T`.
 - **The cost:** `Value` is free. Each `Write()`, and each `SetIfChanged` that changes the value, finds the entity's
-  row (one record lookup) and stamps it: a little more than a `ref` per row written, nothing per row left alone. Each
-  `SetIfChanged` compares the two values, O(size of `T`).
+  row (one record lookup) and stamps it, which costs more than a write through a `ref`. Each `SetIfChanged` compares the
+  two values, O(size of `T`), also for a row it leaves alone.
 
 ## Removal detection [#removal-detection]
 
@@ -584,7 +584,8 @@ nothing was written and nothing is visited.
 
 - **Read with `in`.** A `ref` parameter that only reads marks every row it visits as changed, and every
   `[Changed<T>]` reader downstream then visits them all.
-- **Write through `Mut<T>` when most values stay the same.** `SetIfChanged` stamps only the rows whose value
+- **Write through `Mut<T>` when most values stay the same and a reader does real work per row** (sends it, saves it).
+  The write itself costs more than a `ref`. `SetIfChanged` stamps only the rows whose value
   differs, so the readers downstream visit the real changes instead of every row the writer visited.
 - **One `ChangedAny` filter for all clients**, moved with `Since(ackTick)`, instead of one pass per client and per
   component.
@@ -601,12 +602,13 @@ Measured on one system over 100,000 rows of a tracked component (`ChangeTracking
 | Rows written since the last run | `[Changed<T>]` | Plain `[ForEach]` over every row |
 | --- | --- | --- |
 | 10 | <BenchValue k="changed.10" /> | <BenchValue k="changed.10.scan" /> (<BenchValue k="changed.10.speedup" /> slower) |
-| 1,000 scattered | <BenchValue k="changed.1000" /> | <BenchValue k="changed.1000.scan" /> (<BenchValue k="changed.1000.speedup" /> slower) |
+| 1,000 scattered | <BenchValue k="changed.1000" /> | <BenchValue k="changed.1000.scan" /> |
 
 <BenchSource />
 
 A few writes, or writes to neighboring rows, skip almost the whole walk. A thousand writes scattered over 100,000
-rows touch most 64-row words, and then the saving is mostly the method calls that do not run.
+rows touch most 64-row words, and a method this cheap then saves nothing: finding the written rows costs about as much as
+visiting them all. A method that does more per row still saves the calls that do not run.
 
 ## What it costs [#what-it-costs]
 

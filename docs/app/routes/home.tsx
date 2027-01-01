@@ -79,10 +79,6 @@ const oursPeer = peerList.find((p) => p.ours);
 const tickBytes = (
   oursPeer ? formatBytes(oursPeer.row.allocatedBytes) : text(tickAlloc)
 ).replace(' ', '\u00a0');
-const slowerPeers = peerList.filter((p) => !p.ours && (p.row.ratio ?? 0) >= 2);
-const slowRange = slowerPeers.length
-  ? `${formatRatio(Math.min(...slowerPeers.map((p) => p.row.ratio ?? 0)))}–${formatRatio(Math.max(...slowerPeers.map((p) => p.row.ratio ?? 0)))}`
-  : '';
 /** "EasyEcs 4.1 1.79 ms, Friflo.Engine.ECS 3.6 1.96 ms, ..." */
 const peerTimes = (zh: boolean) =>
   peerList
@@ -574,7 +570,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: 'What is the fastest ECS for C# and .NET?',
-        answer: `It depends on the work. The EasyEcs repository measures it against Friflo.Engine.ECS, Arch and DefaultEcs in ${counts.total} head-to-head benchmarks with BenchmarkDotNet on .NET 10, each library doing the same work its own idiomatic way, with identical results checked in setup. EasyEcs is faster in ${counts.ahead} of them. Its biggest leads over the next-fastest library: ${leadList(false, 5)}. On the full 100,000-entity server tick: ${peerTimes(false)}.${slowRange ? ` The two fastest allocate nothing per tick; the others take ${slowRange} as long and allocate every tick.` : ''}`,
+        answer: `It depends on the work. The EasyEcs repository measures it against Friflo.Engine.ECS, Arch and DefaultEcs in ${counts.total} head-to-head benchmarks with BenchmarkDotNet on .NET 10, each library doing the same work its own idiomatic way, with identical results checked in setup. EasyEcs is faster in ${counts.ahead} of them. Its biggest leads over the next-fastest library: ${leadList(false, 5)}. On the full 100,000-entity server tick: ${peerTimes(false)}.`,
         more: {
           text: 'Comparison with Friflo, Arch and DefaultEcs',
           href: 'comparison',
@@ -851,7 +847,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: 'C# / .NET 里最快的 ECS 是哪个？',
-        answer: `取决于负载。EasyEcs 仓库在 .NET 10 上用 BenchmarkDotNet 把它和 Friflo.Engine.ECS、Arch、DefaultEcs 做了 ${counts.total} 项正面对比，每个库都用自己惯用的写法做同样的事，并在 setup 中校验结果一致。EasyEcs 在其中 ${counts.ahead} 项更快。领先次快的库最多的几项：${leadList(true, 5)}。10 万实体的完整服务器 tick：${peerTimes(true)}。${slowRange ? `最快的两个库每个 tick 都不分配内存；另外两个耗时是它的 ${slowRange}，而且每个 tick 都有分配。` : ''}`,
+        answer: `取决于负载。EasyEcs 仓库在 .NET 10 上用 BenchmarkDotNet 把它和 Friflo.Engine.ECS、Arch、DefaultEcs 做了 ${counts.total} 项正面对比，每个库都用自己惯用的写法做同样的事，并在 setup 中校验结果一致。EasyEcs 在其中 ${counts.ahead} 项更快。领先次快的库最多的几项：${leadList(true, 5)}。10 万实体的完整服务器 tick：${peerTimes(true)}。`,
         more: {
           text: '与 Friflo、Arch、DefaultEcs 的对比',
           href: 'comparison',

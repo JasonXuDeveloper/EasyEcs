@@ -61,7 +61,8 @@ flowchart LR
   along a transition cached per component bit (and per generic signature for several components), with a copy plan
   computed once per edge.
 
-The aligned columns are why the generated job beats the same loop over two plain arrays:
+The generated job beats the same loop over two plain arrays because the generator writes it as a vector loop, over
+aligned columns:
 
 <BenchChart
   bench="MicroBenchmarks"
@@ -148,7 +149,7 @@ What the generator also decides for you:
 
 The generated code reaches private methods through `UnsafeAccessor`, so systems need no `partial` and the call
 compiles to a direct call. A static `[ForEach]` method outside a system gets an entry point that takes the world:
-it runs as fast as the struct job it replaces, written by hand.
+it runs at least as fast as the struct job written by hand, and faster where the method becomes a vector loop.
 
 <BenchChart
   bench="RunnerBenchmark"

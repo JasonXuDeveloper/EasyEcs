@@ -170,6 +170,8 @@ entity, where EasyEcs walks the columns of a table front to back.
 - **Reach.** netstandard1.1 to 2.1 and Unity; EasyEcs needs .NET 10 or later.
 - **Shared components.** `SetSameAs` lets entities share one component value; EasyEcs has no shared components
   ([D14](/en/docs/decisions)): keep the shared data in a singleton and an id into it.
+- **Random access through handles.** Its pool per component is indexed by entity id, so one access skips the table and
+  the row ([numbers](/en/docs/comparison#random-access)); it does not check that the entity is alive.
 - **Messages.** A built-in publish / subscribe channel; EasyEcs models messages as data.
 - **A text serializer** next to the binary one.
 - **Sparse storage** suits worlds where entities change their component set constantly and are rarely iterated as
@@ -178,7 +180,7 @@ entity, where EasyEcs walks the columns of a table front to back.
 ## When to choose DefaultEcs [#when-to-choose-defaultecs]
 
 Choose DefaultEcs when you need old runtimes or Unity, reactive sets or messaging as the way systems talk, and the
-world is small enough that per-tick allocations and pool lookups do not matter. Choose EasyEcs for a server or Godot game on .NET 10 or later
+world is small enough that its per-tick allocations do not matter. Choose EasyEcs for a server or Godot game on .NET 10 or later
 that iterates many entities every tick, wants change tracking without a `NotifyChanged` at every write, and must not
 allocate per tick. Porting a DefaultEcs codebase: [Migrate from DefaultEcs](/en/docs/migrate-from-defaultecs).
 

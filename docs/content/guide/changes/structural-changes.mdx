@@ -428,7 +428,8 @@ The comparison with 10 changes per pass: [Comparison](/en/docs/comparison).
 ## What it costs [#what-it-costs]
 
 - **A pass that may change structure** checks one storage version per entity, so it notices changes; a method that
-  cannot change structure skips even that.
+  cannot change structure skips even that. After a change to the visited entity's own row (a component whose column the
+  table has comes or goes), the pass goes on at the next row; after any other change it reads the table again first.
 - **Removing a component and adding it back:** one presence bit. **Gaining a component the table has no column for:**
   one row copy, once per new combination (the move plan is cached).
 - **`Instantiate` with given components:** one row copy, the target table cached per prefab table and set of given

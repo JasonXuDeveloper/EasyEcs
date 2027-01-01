@@ -57,7 +57,7 @@ flowchart LR
 - **搬行走缓存的边。** 多了一个表里没有列的组件时，行沿着按组件位缓存的转移边（多个组件时按泛型签名）复制到目标表，
   复制方案每条边只算一次。
 
-生成的 job 能跑赢同样的循环写在两个普通数组上，靠的就是对齐的列：
+生成的 job 能跑赢同样的循环写在两个普通数组上，因为生成器把它写成了对齐列上的向量循环：
 
 <BenchChart
   bench="MicroBenchmarks"
@@ -134,7 +134,7 @@ flowchart LR
 - **过滤**，作为 `static readonly` 字段，只构造一次。
 
 生成的代码通过 `UnsafeAccessor` 调用私有方法，所以系统不需要 `partial`，调用编译成直接调用。系统之外的静态 `[ForEach]`
-方法会得到一个以 World 为参数的入口，跑得和它替代的手写 struct job 一样快。
+方法会得到一个以 World 为参数的入口，至少和手写的 struct job 一样快；方法能变成向量循环时更快。
 
 <BenchChart
   bench="RunnerBenchmark"

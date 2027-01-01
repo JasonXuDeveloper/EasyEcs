@@ -155,7 +155,7 @@ public ref struct MovementSystem
 
 - **适合：** 工具、测试、两次更新之间的请求处理、一次性的遍历；发给单个实体的请求或消息用 `[EntityMethod]`。
 - **别用于：** 每个 tick 都要跑的逻辑：系统有排序、有调度、有耗时统计。
-- **开销：** 零分配。`Count` 只是把表的行数加起来；`Any` 找到第一个就停；结构体 job 是最快的临时遍历。
+- **开销：** 零分配。`Count` 只是把表的行数加起来；`Any` 找到第一个就停；静态 `[ForEach]` 方法的入口是最快的临时遍历。
   `[EntityMethod]` 的入口（`entity.Run`）是 O(1)，过滤条件每多一个组件多 O(1)。
 - **指南：** [查询与过滤](/zh/docs/guide/basics/queries)、[`[EntityMethod]`](/zh/docs/guide/basics/queries#run-on-one-entity)、
   [运行时选定组件](/zh/docs/guide/basics/queries#runs)
@@ -286,7 +286,7 @@ public partial struct Census : ISingletonComponent { [Sum] public int Alive; [Ma
 结果和逐行方法逐位相同。
 
 - **适合：** 对大量行做算术：衰减、积分、截断、计数。
-- **别用于：** 不用管：它是自动的。不符合条件的方法（两种大小的通道、`Mut<T>`、`World`、每条路径上都有函数调用）照旧逐行运行，
+- **别用于：** 不用管：它是自动的。不符合条件的方法（`byte` 和 `float` 混用、`Mut<T>`、`World`、每条路径上都有函数调用）照旧逐行运行，
   [EECS055](/zh/docs/guide/help/analyzer#eecs055) 会说明原因；`SimdMode = SimdMode.Require` 让它成为构建错误（[EECS056](/zh/docs/guide/help/analyzer#eecs056)），
   `SimdMode.Off` 不再提示。并行方法、`Maybe<T>` 参数、`byte` 和 `short` 通道、`Vector2` / `Vector3` 字段、整体赋值（`new T(...)`、`with`）、
   条件分支里的调用、同一条件下的多个结构变更、`Emit<T>` 记录，以及方法里对缓冲 span 的循环也能得到向量循环；
@@ -823,7 +823,7 @@ World 跑在 ASP.NET Core 应用或 Worker Service 里，由一个托管服务�
 
 <LeadChart limit="6" />
 
-同一个服务器 tick 移植到各个库上（10 万实体），差距要小一些，因为一个 tick 的大部分时间是受内存限制的遍历：
+同一个服务器 tick 移植到各个库上（10 万实体），差距要小一些，因为它什么活都有，领先不多的那些也在内：
 
 <PeerChart />
 

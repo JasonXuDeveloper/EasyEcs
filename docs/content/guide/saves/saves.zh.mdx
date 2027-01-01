@@ -25,7 +25,7 @@ icon: Save
 | 你想要 | 用 | 为什么不用别的 |
 | --- | --- | --- |
 | 整个 World 写到磁盘，或带到另一个进程 | `Save` / `Load` | 快照只在本进程的内存里 |
-| 在本进程里回滚或重放 | [快照](/zh/docs/guide/saves/snapshots) | 编码和解码比复制行贵 |
+| 在本进程里回滚或重放 | [快照](/zh/docs/guide/saves/snapshots) | 回滚只是复制行，比加载存档便宜得多 |
 | 把一部分实体变成字节（某个玩家的记录） | [`SaveEntities`](/zh/docs/guide/saves/migration-and-unload#save-entities) | 整体存档会带上所有东西 |
 | 把实体搬到本进程的另一个 World | [`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) | 中间不需要字节 |
 

@@ -354,18 +354,21 @@ Console.WriteLine($"{crowd.Count} 个单位，x 从 {crowd.MinX} 到 {crowd.MaxX
   （[EECS057](/zh/docs/guide/help/analyzer#eecs057)）。归约方法生成的 job 会合并各块的副本，所以 [EECS061](/zh/docs/guide/help/analyzer#eecs061)
   （并行遍历之后读 job 的字段）不报它。
 
-`ReduceBenchmark` 在 1,000 行和 1,000,000 行上测量整数求和、浮点求和和包围盒：`Reduce<T>` 多线程和单线程两种，对比单线程的 `ref`
+`ReduceBenchmark` 在 1,000 到 1,000,000 行上测量整数求和、浮点求和和包围盒：`Reduce<T>` 多线程和单线程两种，对比单线程的 `ref`
 上下文值、每行一次 `Interlocked` 加法、每行一把锁、按遍历自己的块运行的 `Parallel.For`，以及逐行的
 `Parallel.For<TLocal>(from, to, localInit, body, localFinally)`。数字，以及每种写法 200 次运行得到的不同浮点结果个数，见
 [决策记录](/zh/docs/decisions#d69-reductions)。
 
 <BenchTable bench="ReduceBenchmark" />
 
+`BoundsParallelReduce` 把包围盒放在归约结构体里的另一个结构体中，所以逐行运行。`BoundsParallelGenerated` 把四个数直接写成归约结构体的字段，
+是向量循环：照这种写法写。
+
 **为什么不用带 `localInit` / `localFinally` 的 `Parallel.For`：** 它是 .NET 的线程局部模式，也是和 `Reduce<T>` 最接近的写法，但每一项都输了。
 它没有传状态的重载，所以 `static` lambda 只能用静态状态（这一列、结果），而静态状态不可重入：两个 World 不能同时归约。它每次调用都分配
 （委托、分区状态），所以从不能做到 0 B。逐行的写法每行调用一次委托，比 `Reduce<T>` 慢好几倍；遍历很小时，光是交给线程池的开销就比遍历本身还大。
-它的分区跟着线程池的工作窃取走，所以浮点总数每次运行都会变。按遍历自己的块运行、按顺序累加部分结果的 `Parallel.For` 在时间上跟得上，结果也确定，
-但它照样每次调用都分配，照样需要静态状态。World 的运行器按 `ref` 传 job，不分配，并按块的顺序合并部分结果（[D69](/zh/docs/decisions#d69-reductions)）。
+它的分区跟着线程池的工作窃取走，所以浮点总数每次运行都会变。按遍历自己的块运行、按顺序累加部分结果的 `Parallel.For` 结果是确定的，浮点求和的时间也接近，
+但整数求和落后，照样每次调用都分配，照样需要静态状态。World 的运行器按 `ref` 传 job，不分配，并按块的顺序合并部分结果（[D69](/zh/docs/decisions#d69-reductions)）。
 
 归约方法以批处理 job 运行：每块把它持有的连续行段交给方法（[`ForEachBatchParallel`](/zh/docs/guide/basics/queries#on-several-threads-foreachparallel-and-foreachentityparallel)），
 这段行的部分结果是一个局部变量，JIT 把它留在寄存器里。如果逐行运行，部分结果就在这块的 job 副本里，每行都要加载、存储一次。

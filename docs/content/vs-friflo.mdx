@@ -211,8 +211,8 @@ Features both libraries have:
 
 - **Removal callbacks at small counts.** Friflo's `OnComponentRemoved` reports 10 removals in
   <BenchValue k="removed.friflo.10" /> against <BenchValue k="removed.10" /> for `[Removed<T>]`: the callback collects
-  the ids as removals happen, so its cost follows their number down to a single one. At 1,000 removals `[Removed<T>]` is
-  ahead.
+  the ids as removals happen, so its cost follows their number down to a single one. At 1,000 removals the two are
+  about level.
 - **Reach and tooling.** Unity, netstandard2.1 and net6.0-8.0, events, a thread-safe `CommandBufferSynced` and JSON
   serialization.
 

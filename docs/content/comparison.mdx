@@ -8,9 +8,9 @@ icon: Scale
 Which C# ECS is fastest depends on the work. EasyEcs is measured against Friflo.Engine.ECS, Arch and DefaultEcs in
 <FeatureCount k="total" /> head-to-head benchmarks: it is faster in <FeatureCount k="ahead" />, within the
 measurement error in <FeatureCount k="even" /> and slower in <FeatureCount k="slower" />. The biggest leads are in
-the work a server does in bulk or now and then (saving, bulk changes, spawning, value queries, hierarchies, indexes,
-change detection); plain iteration over dense columns is close, because there the loop is bound by memory, not by the
-library. This page lists every result, sorted by lead, losses included and explained.
+bulk changes, in passes whose per-entity method becomes a vector loop, in structural changes made while iterating, and
+in systems running in parallel. The gap is smallest where every library runs a SIMD loop written
+by hand. This page lists every result, sorted by lead, losses included and explained.
 
 <Stats>
   <Stat hero count="ahead" of="total" label="Head-to-head benchmarks EasyEcs is faster in">Against Friflo.Engine.ECS, Arch and DefaultEcs, beyond the measurement error</Stat>
@@ -45,7 +45,7 @@ The fastest other library takes at least 1.25 times as long as EasyEcs.
 
 ### Close [#close]
 
-EasyEcs ahead by less than that; the full server tick is one of these rows.
+EasyEcs ahead by less than that.
 
 <FeatureComparison tier="close" />
 
@@ -132,8 +132,8 @@ where the two came out level). How EasyEcs makes immediate changes cheap is on
 
 ## The same server tick [#the-same-server-tick]
 
-A whole tick mixes every kind of work, so it shows what a real server gets, and it is closer than the single
-features: most of its time is iteration, where the loop is bound by memory. `EcsComparisonBenchmark` runs the headline world of EasyEcs (30% players, 70% NPCs, projectiles; movement, area of
+A whole tick mixes every kind of work, so it shows what a real server gets, and it is closer than the
+biggest single leads, because the work with small leads is in it too. `EcsComparisonBenchmark` runs the headline world of EasyEcs (30% players, 70% NPCs, projectiles; movement, area of
 interest, combat, status effects, death, respawn, shooting) in each library, single-threaded. The EasyEcs side is
 `benchmarks/EasyEcs.Benchmark/WorldSimulation.cs` compiled unchanged; the others are `ArchSimulation.cs`,
 `FrifloSimulation.cs` and `DefaultEcsSimulation.cs`. Setup warms every world up for 200 ticks and checks that its
@@ -154,9 +154,9 @@ exactly, because entity ids feed the random rolls and each library recycles ids 
 </Tabs>
 
 Friflo takes <BenchValue k="peers.friflo.ratio" /> the time of EasyEcs on this tick at 100,000 entities and
-<BenchValue k="peers.friflo10k.ratio" /> at 10,000, the closest of the three, and both allocate nothing per tick. Arch and DefaultEcs take <BenchValue k="peers.arch.ratio" /> and
-<BenchValue k="peers.defaultecs.ratio" /> the time; per tick Arch allocates <BenchValue k="peers.arch.alloc" /> and
-DefaultEcs <BenchValue k="peers.defaultecs.alloc" />. EasyEcs gains in the systems that add, remove and destroy
+<BenchValue k="peers.friflo10k.ratio" /> at 10,000, the closest of the three. Arch and DefaultEcs take <BenchValue k="peers.arch.ratio" /> and
+<BenchValue k="peers.defaultecs.ratio" /> the time. Only DefaultEcs allocates on the tick:
+<BenchValue k="peers.defaultecs.alloc" />. EasyEcs gains in the systems that add, remove and destroy
 (presence bits, no archetype moves) and in those that pass the entity to the job.
 
 ## Operations [#operations]
@@ -259,7 +259,8 @@ tag added on write and removed after the copy.
 </Tab>
 </Tabs>
 
-`[Changed<T>]` leads at both rates and needs no code at the write site: a write through `ref` is the change. A
+`[Changed<T>]` is ahead of the other libraries at both rates and needs no code at the write site: a write through `ref` is
+the change. At 1,000 writes EasyEcs' own scan, a vector loop over all rows, costs about the same. A
 dirty tag is cheap when few entities change, but it moves each written entity between archetypes twice, so it falls
 back to about a plain scan's time, or behind it, at 1,000 writes. A scan costs the whole table every tick, and `WhenChanged<T>()` needs a
 `NotifyChanged<T>()` next to every write. How the skipping works: [change-tick summaries](/en/docs/why-fast#change-ticks).
@@ -286,7 +287,7 @@ once.
 </Tab>
 </Tabs>
 
-At 10 removals, Friflo's event (<BenchValue k="removed.friflo.10" />) is about level with `[Removed<T>]`
+At 10 removals, Friflo's event (<BenchValue k="removed.friflo.10" />) is a little faster than `[Removed<T>]`
 (<BenchValue k="removed.10" />): it collects the ids in a callback as the removals happen, a cost per removal, while
 the EasyEcs pass finds them through per-block summaries, mostly a fixed cost, which few removals share. At 1,000
 removals, EasyEcs takes <BenchValue k="removed.1000" /> and Friflo <BenchValue k="removed.friflo.1000" />. What
@@ -361,8 +362,8 @@ keeps the value while queries skip it; Friflo `entity.Enabled` (a `Disabled` tag
 </Tab>
 </Tabs>
 
-At 100 switched, the sum dominates and Friflo's `Enabled` is close to EasyEcs. With frequent switching, moving
-entities between archetypes costs more than flipping bits, and the gap grows.
+At 100 switched, most of the time is the sum, which EasyEcs runs as a vector loop. At 10,000, it is the switching:
+flipping bits against moving entities between archetypes.
 
 ## Structural changes [#structural-changes]
 

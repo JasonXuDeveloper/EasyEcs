@@ -57,7 +57,7 @@ job；繁忙的 World 每个 tick 都不分配。本页给出一个真实 tick �
 
 <LeadChart limit="8" />
 
-完整服务器 tick 的差距小一些，因为一个 tick 的大部分时间是在紧凑的列上遍历，瓶颈更多在内存而不在库：
+完整服务器 tick 的差距小一些，因为它什么活都有，领先不多的那些也在内：
 
 <PeerChart />
 
@@ -152,7 +152,7 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 | --- | --- | --- |
 | 系统的逐实体逻辑 | [`[ForEach]`](/zh/docs/guide/basics/systems) 方法 | 每个实体 <BenchValue k="forEach.perEntity" />，两个普通数组是 <BenchValue k="rawArray.perEntity" /> |
 | 多行上的算术 | 同一个 [`[ForEach]`](/zh/docs/guide/performance/vector-loops) 方法：生成器把它写成向量循环；只有向量循环表达不了的才写批量方法（span） | 见[下面](#vector-benchmarks)的 `VectorLoopBenchmark` |
-| 繁重的逐实体工作 | `[ForEach(Parallel = true)]` | <BenchValue k="parallel.forEach.on" />，单线程是 <BenchValue k="parallel.forEach.off" />（100,000 个实体，4 核） |
+| 繁重的逐实体工作 | `[ForEach(Parallel = true)]` | <BenchValue k="parallel.forEach.on" />，单线程是 <BenchValue k="parallel.forEach.off" />（100,000 个实体，4 个线程） |
 | 系统之外、每个 tick 都跑的循环 | 通过入口运行的静态 `[ForEach]` 方法，或 struct job（`world.ForEach`） | <BenchValue k="runner.runner" />，`Query` 循环是 <BenchValue k="runner.query" /> |
 | 工具、测试或请求处理里的循环 | `foreach (var item in world.Query<...>())` | <BenchValue k="micro.queryIterate" />，struct job 是 <BenchValue k="micro.forEachIterate" />（10,000 个实体） |
 | “有多少？”/“有没有？” | `world.Count` / `world.Any` | 100,000 行需要逐位测试时 <BenchValue k="count.tested" /> |
@@ -162,7 +162,7 @@ world.CreateEntities(100_000, new Position(0, 0), new Velocity(0, 0), new Health
 
 <BenchSource />
 
-`[ForEach]` 能跑赢两个普通数组，是因为它的列从 64 字节边界开始：大小为 2 的幂的组件，一行永远不会跨两个缓存行。
+`[ForEach]` 能跑赢两个普通数组，是因为生成器把它写成了向量循环，而且它的列从 64 字节边界开始：大小为 2 的幂的组件，一行永远不会跨两个缓存行。
 `MicroBenchmarks.ForEachSystemWrite` 跑在只有一张表的 World 上；`MicroBenchmarks` 里其他遍历项用的 World 中每隔一个实体
 还有 `Health`（两张表），所以只在同一个 World 内比较 API，不要跨 World 比。
 
@@ -284,7 +284,7 @@ public ref struct CollectJob : IForEach<Position>, INoStructuralChanges
 }
 ```
 
-系统之外的静态 `[ForEach]` 方法用更少的代码做到同样的事：生成器写好 job，再加一个以 World 为参数的入口
+系统之外的静态 `[ForEach]` 方法用更少的代码做到同样的事，还能以向量循环运行（手写的 job 不行）：生成器写好 job，再加一个以 World 为参数的入口
 （`RunnerBenchmark` 两种都测了）。
 
 ```csharp title="Census.cs"
@@ -357,7 +357,7 @@ public ref struct ShieldReplicationSystem
 }
 ```
 
-写入的行少，或写入的行挨得近时，它最划算：
+写入的行少，或写入的行挨得近时，它最划算；大量写入散布在整张表时，几乎没有可跳过的行：
 
 | 100,000 行里写了多少 | `[Changed<T>]` | 每一行 |
 | --- | --- | --- |
@@ -557,7 +557,12 @@ tick 一次、用 `[Changed<T>]` 和 `[Removed<T>]` 做的同步。`BattleServer
 <BenchTable bench="CountBenchmark" />
 <BenchChart bench="MaybeBenchmark" />
 
-### 批量结构变更 [#bulk-benchmarks]
+### 结构变更 [#bulk-benchmarks]
+
+`ChangeInPassBenchmark` 让 100,000 个单位里每二十个有一个受击、再恢复，由找到它们的遍历直接改：逐行执行（`ForEachMethod`；每次多改
+一个组件的是 `TwoChanges`）、用 `Query`，以及生成器把同样的方法写成的向量循环（`VectorLoop`），它先标记行，最后一起改。
+
+<BenchChart bench="ChangeInPassBenchmark" title="ChangeInPassBenchmark：100,000 个单位，每次遍历 5% 改变状态" />
 
 `BulkBenchmark` 眩晕 100,000 个战斗单位再解除，以及对一个区禁用某个状态再启用，每种都分批量（`SetAll` / `RemoveAll`、
 `DisableAll` / `EnableAll`）和逐个实体两种做法。`PrefabBenchmark` 从预制体生成 1,000 个实体，逐个与成波各一次。
@@ -593,8 +598,6 @@ tick 一次、用 `[Changed<T>]` 和 `[Removed<T>]` 做的同步。`BattleServer
 <BenchChart bench="DynamicBufferBenchmark" />
 <BenchChart bench="ChangeTrackingWriteBenchmark" />
 <BenchChart bench="DestroyLogBenchmark" />
-
-“每一行”那几项在参考虚拟机上每次运行都有波动（取决于 100,000 行落在物理内存的哪里）；`[Changed]` 那几项是稳定的。
 
 ### 索引、关系、分组和层级 [#index-benchmarks]
 

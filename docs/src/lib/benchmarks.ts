@@ -217,13 +217,6 @@ export const keys: Record<string, KeyDef> = {
     method: 'Tick',
     params: { Written: '1000', Changed: 'False' },
   },
-  'changed.1000.speedup': {
-    bench: 'ChangeTrackingBenchmark',
-    method: 'Tick',
-    params: { Written: '1000', Changed: 'False' },
-    field: 'ratio',
-    over: { method: 'Tick', params: { Written: '1000', Changed: 'True' } },
-  },
   'changed.query.10': {
     bench: 'ChangeTrackingBenchmark',
     method: 'QueryTick',
@@ -269,12 +262,6 @@ export const keys: Record<string, KeyDef> = {
     method: 'Friflo',
     params: { Entities: '100000' },
     field: 'ratio',
-  },
-  'peers.arch.alloc': {
-    bench: 'EcsComparisonBenchmark',
-    method: 'Arch',
-    params: { Entities: '100000' },
-    field: 'allocated',
   },
   'peers.defaultecs.alloc': {
     bench: 'EcsComparisonBenchmark',

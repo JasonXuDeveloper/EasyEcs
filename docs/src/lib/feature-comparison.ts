@@ -30,6 +30,12 @@ interface Matchup {
   why?: Text;
 }
 
+/** Why the fragmentation rows are close: every library's row is a vector loop */
+const onePool: Text = {
+  en: 'The fastest loop of each other library is a vector loop written by hand, and does the same work as the one EasyEcs generates from a method for one unit. What differs is how often it starts: once per table in an archetype library, once over the one pool DefaultEcs keeps per component.',
+  zh: '其他库最快的循环都是手写的向量循环，和 EasyEcs 从只写一个单位的方法生成的循环干同样的活。差别在启动次数：原型库每张表启动一次，DefaultEcs 每种组件一个池，只启动一次。',
+};
+
 /**
  * Every head-to-head comparison: the same work done in each library its own
  * idiomatic way, with identical results checked in setup. The order here does
@@ -158,10 +164,7 @@ const matchups: Matchup[] = [
     },
     short: { en: 'iterating 16 archetypes', zh: '遍历 16 个原型' },
     anchor: 'fragmentation',
-    why: {
-      en: 'DefaultEcs keeps every value of a component in one pool, so a vector loop written by hand over that pool starts once; an archetype library starts its loop once per table.',
-      zh: 'DefaultEcs 把一种组件的所有值放在一个池里，在池上手写的向量循环只启动一次；原型库的循环每张表启动一次。',
-    },
+    why: onePool,
   },
   {
     bench: 'FragmentationComparison',
@@ -172,10 +175,7 @@ const matchups: Matchup[] = [
     },
     short: { en: 'iterating 256 archetypes', zh: '遍历 256 个原型' },
     anchor: 'fragmentation',
-    why: {
-      en: 'DefaultEcs keeps every value of a component in one pool, so a vector loop written by hand over that pool starts once; an archetype library starts its loop once per table.',
-      zh: 'DefaultEcs 把一种组件的所有值放在一个池里，在池上手写的向量循环只启动一次；原型库的循环每张表启动一次。',
-    },
+    why: onePool,
   },
   {
     bench: 'HierarchyComparison',
@@ -418,6 +418,10 @@ const matchups: Matchup[] = [
     },
     short: { en: 'removal detection', zh: '移除检测' },
     anchor: 'removal-detection',
+    why: {
+      en: "Friflo's `OnComponentRemoved` event collects each id as the removal happens; `[Removed<T>]` finds the removals when the pass runs. At this many removals the two cost about the same, and `[Removed<T>]` needs no subscription.",
+      zh: 'Friflo 的 `OnComponentRemoved` 事件在移除发生时收集 id；`[Removed<T>]` 在遍历时找出移除。移除这么多时，两者开销差不多，而 `[Removed<T>]` 不用订阅。',
+    },
   },
   {
     bench: 'RemovalComparison',
@@ -509,8 +513,8 @@ const matchups: Matchup[] = [
     short: { en: 'a full scan after many writes', zh: '大量写入后的全表扫描' },
     anchor: 'change-tracking',
     why: {
-      en: "Not the way to do it in EasyEcs: the component is `ITracked`, so each of the 1,000 writes also stamps its row's change tick, which `[Changed<T>]` needs and the scan ignores; Friflo's component is not tracked. `[Changed<T>]` does the same job faster than every library's scan.",
-      zh: '在 EasyEcs 里不该这么写：组件实现了 `ITracked`，1,000 次写入每次都给所在行打上变更 tick，`[Changed<T>]` 要用它，扫描却用不上；Friflo 的组件没有追踪。同样的活，`[Changed<T>]` 比每个库的扫描都快。',
+      en: "Not the way to do it in EasyEcs: the component is `ITracked`, so each of the 1,000 writes also stamps its row's change tick, which `[Changed<T>]` needs and the scan ignores; Friflo's component is not tracked. With few writes, `[Changed<T>]` does the same job far faster than every library's scan.",
+      zh: '在 EasyEcs 里不该这么写：组件实现了 `ITracked`，1,000 次写入每次都给所在行打上变更 tick，`[Changed<T>]` 要用它，扫描却用不上；Friflo 的组件没有追踪。写入少时，同样的活用 `[Changed<T>]` 比每个库的扫描都快得多。',
     },
   },
   {

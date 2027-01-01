@@ -1127,7 +1127,7 @@ When two methods differ by little, the analyzer says what keeps them apart
 | `Require` | the method must share the walk of the method before it, else a build error ([EECS094](/en/docs/guide/help/analyzer#eecs094)) |
 | `Off` | never share a walk, when you want a pass to finish before the next starts |
 
-Sharing pays once the rows no longer fit in the processor's cache. So methods that compile to vector loops, or that take
+For vector loops, sharing pays once the rows no longer fit in the processor's cache. So methods that compile to vector loops, or that take
 spans, share the walk at run time only from 131,072 matching rows, unless two of them write the same component; below
 that, each pass runs on its own. Methods that run row by row, and parallel methods, share it at any size.
 
@@ -1143,7 +1143,7 @@ its run count and its error.
 To see what was merged, print `world.DescribeSchedule()`: a method's loop line ends in `one walk with …`, and
 `SystemInfo.FusedWith` names the next system a system shares a walk with.
 
-Each case runs the same two methods apart (`Apart`, the second with `FusionMode.Off`) and fused (`Fused`); compare the two rows of a case. Fusion saves the second load of each row, so it shows once the rows no longer fit in the cache (`FusionBenchmark`):
+Each case runs the same two methods apart (`Apart`, the second with `FusionMode.Off`) and fused (`Fused`); compare the two rows of a case. Fusion saves the second load of each row. Vector loops gain once the rows no longer fit in the cache; methods that run row by row gain earlier (`FusionBenchmark`):
 
 <BenchChart
   bench="FusionBenchmark"

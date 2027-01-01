@@ -231,7 +231,7 @@ bool moved = npcs[7].SetPositionIfChanged(1, 0);   // false：走了一步，已
   `Mut<T>` 就是普通的 `ref`。
 - **对调度器来说**，`Mut<T>` 参数就是对 `T` 的写入：这个系统不会和读 `T` 的系统排进同一个并行阶段。
 - **开销：** `Value` 零开销。每次 `Write()`，以及每次真正改了值的 `SetIfChanged`，都要找到实体所在的行（查一次实体记录）
-  再打 tick：每写一行比 `ref` 略贵，没写的行不花钱。每次 `SetIfChanged` 都要比较两个值，O(`T` 的大小)。
+  再打 tick，比通过 `ref` 写贵。每次 `SetIfChanged` 都要比较两个值，O(`T` 的大小)，最后没写的行也一样。
 
 ## 移除检测 [#removal-detection]
 
@@ -549,7 +549,7 @@ written since the mark: 2
 ## 怎么用得快 [#how-to-use-it-fast]
 
 - **只读就用 `in`。** 只读不写的 `ref` 参数会把访问到的每一行都标记成已变化，下游所有 `[Changed<T>]` 读取方都得把它们全部过一遍。
-- **值大多不变时，用 `Mut<T>` 写。** `SetIfChanged` 只给值真的变了的行打 tick，下游读取方只访问真正的变化，而不是写入方
+- **值大多不变、读取方每行又要做不少事（发送、存盘）时，用 `Mut<T>` 写。** 写入本身比 `ref` 贵。`SetIfChanged` 只给值真的变了的行打 tick，下游读取方只访问真正的变化，而不是写入方
   访问过的每一行。
 - **所有客户端共用一个 `ChangedAny` 过滤条件**，用 `Since(ackTick)` 移动 tick，不要每个客户端、每个组件各跑一遍。
 - **优先写成系统，而不是查询。** `[Changed<T>]` 方法在碰到任何一行之前，会先跳过没人写过的表、4,096 行的区段和 64 行的字。
@@ -563,12 +563,12 @@ written since the mark: 2
 | 上次运行后写入的行数 | `[Changed<T>]` | 普通 `[ForEach]` 遍历每一行 |
 | --- | --- | --- |
 | 10 | <BenchValue k="changed.10" /> | <BenchValue k="changed.10.scan" />（慢 <BenchValue k="changed.10.speedup" />） |
-| 1,000（分散） | <BenchValue k="changed.1000" /> | <BenchValue k="changed.1000.scan" />（慢 <BenchValue k="changed.1000.speedup" />） |
+| 1,000（分散） | <BenchValue k="changed.1000" /> | <BenchValue k="changed.1000.scan" /> |
 
 <BenchSource />
 
 写入很少，或者写入集中在相邻的行，几乎整个遍历都能跳过。1,000 次写入分散在 10 万行里时，大部分 64 行的字都会被碰到，
-这时省下的主要是那些不必执行的方法调用。
+这么便宜的方法就省不下什么：找出写过的行，和把所有行走一遍差不多贵。每行要做更多事的方法，仍然能省下那些不必执行的调用。
 
 ## 开销 [#what-it-costs]
 

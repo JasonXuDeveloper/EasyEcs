@@ -7,8 +7,8 @@ icon: Scale
 
 哪个 C# ECS 框架最快，要看具体负载。EasyEcs 和 Friflo.Engine.ECS、Arch、DefaultEcs 做了 <FeatureCount k="total" /> 项正面
 对比：<FeatureCount k="ahead" /> 项更快，<FeatureCount k="even" /> 项差距在测量误差之内，<FeatureCount k="slower" /> 项
-更慢。领先最多的是服务器成批做、或隔一阵才做一次的事（存档、批量变更、批量生成、按值查询、层级、索引、变更检测）；在紧凑
-的列上做普通遍历时差距很小，因为那里的瓶颈是内存，不是库。本页按领先幅度列出全部结果，落后的也在内，并写明原因。
+更慢。领先最多的是批量变更、逐实体的方法能变成向量循环的遍历、
+边遍历边改结构，以及并行运行的系统；各个库都手写 SIMD 循环时，差距最小。本页按领先幅度列出全部结果，落后的也在内，并写明原因。
 
 <Stats>
   <Stat hero count="ahead" of="total" label="EasyEcs 更快的正面对比">对比 Friflo.Engine.ECS、Arch 和 DefaultEcs，差距超出测量误差</Stat>
@@ -40,7 +40,7 @@ EasyEcs 和 .NET 上最常用的三个 ECS 库做了对比：[Friflo.Engine.ECS]
 
 ### 接近 [#close]
 
-EasyEcs 领先，但不到上面的幅度；完整服务器 tick 就在这里。
+EasyEcs 领先，但不到上面的幅度。
 
 <FeatureComparison tier="close" />
 
@@ -123,7 +123,7 @@ public ref struct DeathSystem
 
 ## 同一个服务器 tick [#the-same-server-tick]
 
-一个完整的 tick 什么活都有，最能说明真实服务器拿到的是什么；它也比单项更接近，因为大部分时间花在遍历上，瓶颈是内存。
+一个完整的 tick 什么活都有，最能说明真实服务器拿到的是什么；它的差距比领先最多的单项小，因为领先不多的活也在里面。
 `EcsComparisonBenchmark` 在每个库里单线程运行 EasyEcs 的主 World（30% 玩家、70% NPC，外加子弹；移动、视野、战斗、
 状态效果、死亡、复活、射击）。EasyEcs 一侧是原样编译的 `benchmarks/EasyEcs.Benchmark/WorldSimulation.cs`；其他库是
 `ArchSimulation.cs`、`FrifloSimulation.cs` 和 `DefaultEcsSimulation.cs`。setup 让每个 World 预热 200 个 tick，并校验其
@@ -144,9 +144,9 @@ public ref struct DeathSystem
 </Tabs>
 
 这个 tick 上，100,000 个实体时 Friflo 的耗时是 EasyEcs 的 <BenchValue k="peers.friflo.ratio" />，10,000 个时是
-<BenchValue k="peers.friflo10k.ratio" />，是三个库里最接近的，两者每个 tick 都不分配。Arch 和 DefaultEcs 的耗时分别是
-<BenchValue k="peers.arch.ratio" /> 和 <BenchValue k="peers.defaultecs.ratio" />；每个 tick Arch 分配
-<BenchValue k="peers.arch.alloc" />，DefaultEcs 分配 <BenchValue k="peers.defaultecs.alloc" />。EasyEcs 在添加、移除、销毁的系统里占优
+<BenchValue k="peers.friflo10k.ratio" />，是三个库里最接近的。Arch 和 DefaultEcs 的耗时分别是
+<BenchValue k="peers.arch.ratio" /> 和 <BenchValue k="peers.defaultecs.ratio" />。只有 DefaultEcs 在 tick 里分配内存，每次
+<BenchValue k="peers.defaultecs.alloc" />。EasyEcs 在添加、移除、销毁的系统里占优
 （存在位，不搬原型），在把实体传给 job 的系统里也占优。
 
 ## 单项操作 [#operations]
@@ -235,7 +235,8 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 </Tab>
 </Tabs>
 
-两种写入量下 `[Changed<T>]` 都领先，而且写入处不需要任何代码：通过 `ref` 写就是变更。变化的实体少时脏标签很便宜，但每个
+两种写入量下 `[Changed<T>]` 都领先其他库，而且写入处不需要任何代码：通过 `ref` 写就是变更。写入 1,000 次时，
+EasyEcs 自己的全表扫描是向量循环，开销和它差不多。变化的实体少时脏标签很便宜，但每个
 写过的实体要在原型间搬两次，所以到 1,000 次写入时只和普通扫描差不多，甚至更慢。扫描每个 tick 都要走整张表；`WhenChanged<T>()` 则
 要求每次写入旁边都调 `NotifyChanged<T>()`。跳过是怎么做到的：[变更 tick 摘要](/zh/docs/why-fast#change-ticks)。
 
@@ -260,7 +261,7 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 </Tab>
 </Tabs>
 
-10 次移除时，Friflo 的事件（<BenchValue k="removed.friflo.10" />）和 `[Removed<T>]`（<BenchValue k="removed.10" />）差不多：
+10 次移除时，Friflo 的事件（<BenchValue k="removed.friflo.10" />）比 `[Removed<T>]`（<BenchValue k="removed.10" />）快一点：
 它在移除发生时就在回调里收集 id，每次移除付一次；EasyEcs 的遍历通过按块的摘要找出移除，大部分是固定开销，移除很少时摊不薄。
 1,000 次移除时，EasyEcs 耗时 <BenchValue k="removed.1000" />，Friflo <BenchValue k="removed.friflo.1000" />。EasyEcs 换来的是：不用订阅，不用
 手动维护列表，之后运行的任何系统都能看到这次移除，而不只是那一个回调。
@@ -328,7 +329,7 @@ EasyEcs 用 `Asleep` 标签（一个存在位）或 `Disable<Vigor>()`，后者�
 </Tab>
 </Tabs>
 
-切换 100 个时，求和占了大头，Friflo 的 `Enabled` 和 EasyEcs 很接近。切换频繁时，在原型间搬实体比翻位贵，差距随之拉大。
+切换 100 个时，大部分时间花在求和上，EasyEcs 把它跑成向量循环。切换 10,000 个时，时间花在切换上：一边是翻位，一边是在原型间搬实体。
 
 ## 结构变更 [#structural-changes]
 

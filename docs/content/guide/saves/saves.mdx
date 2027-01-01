@@ -29,7 +29,7 @@ loading again into the same buffers allocates nothing.
 | You want | Use | Why not the other |
 | --- | --- | --- |
 | The whole world on disk, or in another process | `Save` / `Load` | A snapshot lives only in this process's memory |
-| To roll back or replay in this process | A [snapshot](/en/docs/guide/saves/snapshots) | Encoding and decoding cost more than copying rows |
+| To roll back or replay in this process | A [snapshot](/en/docs/guide/saves/snapshots) | Going back copies rows, which is far cheaper than loading a save |
 | Some entities as bytes (a player's record) | [`SaveEntities`](/en/docs/guide/saves/migration-and-unload#save-entities) | A full save takes everything |
 | Entities moved to another world in this process | [`MoveEntities`](/en/docs/guide/saves/migration-and-unload#move-entities) | No bytes in between |
 

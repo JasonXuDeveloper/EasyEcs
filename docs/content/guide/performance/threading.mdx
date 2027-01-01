@@ -398,7 +398,7 @@ Console.WriteLine($"{crowd.Count} units between x = {crowd.MinX} and x = {crowd.
   method merges its chunks' copies, so [EECS061](/en/docs/guide/help/analyzer#eecs061) (a job field read after a parallel
   pass) leaves it alone.
 
-`ReduceBenchmark` measures an integer sum, a float sum and a bounding box over 1,000 and 1,000,000 rows with
+`ReduceBenchmark` measures an integer sum, a float sum and a bounding box over 1,000 to 1,000,000 rows with
 `Reduce<T>` on several threads and on one, against a serial `ref` context value, an `Interlocked` add per row, a lock
 per row, `Parallel.For` over the chunks a pass cuts and the per-row `Parallel.For<TLocal>(from, to, localInit, body,
 localFinally)`. The numbers, with the distinct float results of 200 runs of each, are in the
@@ -406,14 +406,17 @@ localFinally)`. The numbers, with the distinct float results of 200 runs of each
 
 <BenchTable bench="ReduceBenchmark" />
 
+`BoundsParallelReduce` keeps its box in a struct inside the reduction, so it runs row by row. `BoundsParallelGenerated` has
+the four numbers as fields of the reduction itself and is a vector loop: write them that way.
+
 **Why not `Parallel.For` with `localInit` / `localFinally`:** it is .NET's thread-local pattern and the nearest thing to
 `Reduce<T>`, and it lost on every count. It has no overload that passes state, so a `static` lambda needs static state
 (the column, the result), which is not reentrant: two worlds cannot reduce at once. It allocates on every call (its
 delegates, its partition state), so it never runs at 0 B. Its per-row form calls a delegate per row and runs several
 times slower than `Reduce<T>`; over a small pass its hand-off alone costs more than the pass. And its partitions follow
 the thread pool's work stealing, so a float total changes from run to run. `Parallel.For` over the pass's own chunks,
-with the partial results summed in order, keeps up in time and is deterministic, but it still allocates per call and
-still needs the static state. The world's runner passes the job by `ref`, allocates nothing, and combines the partial
+with the partial results summed in order, is deterministic and comes close on the float sum. But it falls behind on the
+integer sum, allocates per call and still needs the static state. The world's runner passes the job by `ref`, allocates nothing, and combines the partial
 results in chunk order ([D69](/en/docs/decisions#d69-reductions)).
 
 A reducing method runs as a batch job: each chunk hands it the runs of consecutive rows it holds

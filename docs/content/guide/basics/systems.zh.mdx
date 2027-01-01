@@ -1043,7 +1043,7 @@ public ref struct FallSystem
 | `Require` | 必须和前一个方法共用遍历，否则编译错误（[EECS094](/zh/docs/guide/help/analyzer#eecs094)） |
 | `Off` | 从不合并：需要前一遍完全结束再开始下一遍时用 |
 
-行数多到装不进处理器缓存时，合并才划算。所以生成了向量循环或接收 span 的方法，运行时只在匹配行数达到 131,072 时才合并，除非其中两个写
+对向量循环来说，行数多到装不进处理器缓存时，合并才划算。所以生成了向量循环或接收 span 的方法，运行时只在匹配行数达到 131,072 时才合并，除非其中两个写
 同一个组件；行数更少时各跑各的。逐行执行的方法和并行方法，任何行数都合并。
 
 **两个系统**也能共用一遍遍历。第二个系统必须紧接着第一个运行：用 `[UpdateAfter<T>]` / `[UpdateBefore<T>]` 指明这一对，或者它是同一个
@@ -1055,7 +1055,7 @@ public ref struct FallSystem
 想知道哪些被合并了，打印 `world.DescribeSchedule()`：方法的循环说明末尾是 `one walk with …`；`SystemInfo.FusedWith` 给出和这个系统
 共用遍历的下一个系统。
 
-每个用例把同样的两个方法分开跑（`Apart`，第二个方法带 `FusionMode.Off`）和融合成一遍跑（`Fused`）；同一用例的两行对比着看。融合省掉的是每行的第二次读取，所以当行装不进缓存时才看得出来（`FusionBenchmark`）：
+每个用例把同样的两个方法分开跑（`Apart`，第二个方法带 `FusionMode.Off`）和融合成一遍跑（`Fused`）；同一用例的两行对比着看。融合省掉的是每行的第二次读取。向量循环要到行装不进缓存时才有收益，逐行运行的方法更早就有（`FusionBenchmark`）：
 
 <BenchChart
   bench="FusionBenchmark"
