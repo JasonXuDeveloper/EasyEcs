@@ -1,10 +1,6 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.Loader;
 using System.Threading.Tasks;
-using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -56,9 +52,8 @@ public class HandSimdRewriteTests
 
     private static readonly string[] Classes = ["Vector", "Vector128", "Vector256"];
 
-    private AssemblyLoadContext _context = null!;
-    private Assembly _assembly = null!;
-    private string[] _rows = null!;
+    private CompiledAssembly _compiled;
+    private string[] _rows;
 
     private static string Values(string lane) => lane switch
     {
@@ -130,16 +125,11 @@ public class HandSimdRewriteTests
                 }
                 """;
         }));
-        GeneratorTests.Driver().RunGeneratorsAndUpdateCompilation(GeneratorTests.Compile(source + checks), out var output, out _);
-        using var image = new MemoryStream();
-        Assert.That(output.Emit(image).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
-        image.Position = 0;
-        _context = new AssemblyLoadContext("rewrites", isCollectible: true);
-        _assembly = _context.LoadFromStream(image);
+        _compiled = new(source + checks);
     }
 
     [OneTimeTearDown]
-    public void Unload() => _context?.Unload();
+    public void Unload() => _compiled?.Dispose();
 
     private static IEnumerable<TestCaseData> Loops => Cases.SelectMany((c, i) => Classes.Select((v, n) => new TestCaseData(i, n).SetArgDisplayNames(c.Lane, c.Value, v)));
 
@@ -148,6 +138,6 @@ public class HandSimdRewriteTests
     {
         string row = _rows[i * Classes.Length + v];
         Assert.That(row, Is.Not.Null, "not reported");
-        Assert.That(_assembly.GetType($"Row{i}_{v}")!.GetMethod("Check")!.Invoke(null, null), Is.Null, row);
+        Assert.That(_compiled.Call<string>($"Row{i}_{v}", "Check"), Is.Null, row);
     }
 }

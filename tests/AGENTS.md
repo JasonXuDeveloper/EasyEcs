@@ -135,6 +135,7 @@ Generator/AliasTests.cs              a generated file's aliases where type names
                                      named like the BCL aliases, names starting with __ the user's code declares; each compiles
 Generator/BlankProofTests.cs         the proof that a cell method's blank rows need no walk: each body compiled as a cell method
                                      and as a plain method, run over blank rows, equal and proved exactly where it says
+Generator/CompiledAssembly.cs        source compiled with the generators and loaded, for tests that run a table of bodies
 Generator/GeneratedTextTests.cs      the generated text's dead lines counted per kind over the corpora of every vector form
                                      (global:: outside the alias block, needless parentheses, identity copies, unread locals,
                                      marks zeroed then OR-ed once, empty methods, constants made in a method), each against a
@@ -415,6 +416,8 @@ VectorLoops/LaneKernelTests.cs      flat jobs over the lane kernel (one field, i
                                     keeping its emitted loops; reductions over masked words of two tables, serial and
                                     parallel on 1 and 4 threads (ints, a long, a count, float Min / Max: their lanes
                                     carried across words, folded once per table or chunk)
+VectorLoops/LaneParityTests.cs      a table of bodies, each as a vector loop and as the plain method, over every pair of values
+                                    where the two could differ (ints in byte lanes, patterns, tuples, Vector3's methods)
 VectorLoops/LaneSizesTests.cs       jobs of lanes of 1, 2 and 8 bytes and of long lanes beside int ones over the lane
                                     kernel (a saturating add, shifts, selects under one comparison and under masks
                                     combined, byte / sbyte / ushort / short / double / long columns, an int column widened

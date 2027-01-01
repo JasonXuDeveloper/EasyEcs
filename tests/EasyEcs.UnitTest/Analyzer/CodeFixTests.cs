@@ -677,6 +677,22 @@ public class CodeFixTests
         Assert.That(errors, Is.Empty, all);
     }
 
+    // EECS086's fix declares the total [Accumulate] where it is written, in another document than the method.
+    [Test]
+    public async Task TheTotalFixDeclaresItInItsOwnDocument()
+    {
+        var document = Document(Data + "[EcsSystem] public ref struct S { [ForEach(Parallel = true)] static void A(in P p, ref Tot t) => t.Sum += p.V; }");
+        document = document.Project.AddDocument("Tot.cs", "using EasyEcs;\npublic partial struct Tot : ISingletonComponent { [Sum] public int Sum; }").Project.GetDocument(document.Id)!;
+        var diagnostic = (await Analyze(document)).Single(d => d.Id == "EECS086");
+        var actions = new List<CodeAction>();
+        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
+        var action = actions.Single(a => a.Title == "Take it as a Reduce<Tot> and declare Tot [Accumulate]");
+        var project = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single().ChangedSolution.Projects.Single();
+        var texts = project.Documents.ToDictionary(d => d.Name, d => d.GetTextAsync().Result.ToString());
+        Assert.That(texts["Test.cs"], Does.Contain("static void A(in P p, ref Reduce<Tot> t) => t.Value.Sum += p.V;"));
+        Assert.That(texts["Tot.cs"], Does.Contain("[Accumulate]\npublic partial struct Tot : ISingletonComponent { [Sum] public int Sum; }"));
+    }
+
     /// <summary>The case's own EasyEcs diagnostics (not Data's), counted per id.</summary>
     private static async Task<Dictionary<string, int>> Counts(Document document) =>
         (await Analyze(document)).Where(d => d.Location.SourceSpan.Start >= Data.Length).GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.Count());

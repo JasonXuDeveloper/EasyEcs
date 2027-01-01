@@ -1,9 +1,5 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.Loader;
-using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -113,8 +109,7 @@ public class BlankProofTests
         ("next = w; if (g > 0) t.Value.Sum += w; else t.Value.Sum += 1;", false),
     ];
 
-    private AssemblyLoadContext _context = null!;
-    private Assembly _assembly = null!;
+    private CompiledAssembly _compiled;
 
     /// <summary>Every case in one assembly: system S{i}, and Run{i} with its plain method.</summary>
     [OneTimeSetUp]
@@ -146,24 +141,18 @@ public class BlankProofTests
                 public static (string, string) Check() => Game.Run(world => world.AddSystem<S{{i}}>(), Plain);
             }
             """));
-        GeneratorTests.Driver().RunGeneratorsAndUpdateCompilation(GeneratorTests.Compile(Fixture, "using System;\n" + systems), out var output, out var problems);
-        using var image = new MemoryStream();
-        var emitted = output.Emit(image);
-        Assert.That(problems.Concat(emitted.Diagnostics).Where(d => d.Severity == DiagnosticSeverity.Error || d.Id == "CS8785"), Is.Empty);
-        image.Position = 0;
-        _context = new AssemblyLoadContext("blank", isCollectible: true);
-        _assembly = _context.LoadFromStream(image);
+        _compiled = new(Fixture, "using System;\n" + systems);
     }
 
     [OneTimeTearDown]
-    public void Unload() => _context.Unload();
+    public void Unload() => _compiled?.Dispose();
 
     private static IEnumerable<TestCaseData> Bodies => Cases.Select((c, i) => new TestCaseData(i, c.Proved).SetArgDisplayNames(c.Body, c.Proved ? "proved" : "not proved"));
 
     [TestCaseSource(nameof(Bodies))]
     public void BlankRowsAreSkippedOnlyWhereTheirResultIsConstant(int system, bool proved)
     {
-        var (wrong, schedule) = ((string, string))_assembly.GetType($"Run{system}")!.GetMethod("Check")!.Invoke(null, null)!;
+        var (wrong, schedule) = _compiled.Call<(string, string)>($"Run{system}", "Check");
         Assert.That(wrong, Is.Null, schedule);
         Assert.That(schedule, Does.Contain(proved ? "blank rows proved constant" : "every row: several cells"));
     }
