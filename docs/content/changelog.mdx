@@ -242,8 +242,10 @@ major or minor version that needs code changes? The
 
 ### Fixes [#v4-8-0-fixes]
 
-- A `[ForEach]` method that takes a value by `ref` reads what earlier rows wrote when that value lies in a component or
-  singleton the pass takes, or in what a row reads of other entities (through a `Lookup<T>` or any `Entity`), a tile, a buffer, an array or a static field. It kept a copy per run of rows, so those rows read the value from before the run.
+- A `[ForEach]` method that takes a value by `ref` now reads what earlier rows wrote to it, also when the value is part
+  of a component or singleton the pass takes, or of something a row reads elsewhere (another entity through a `Lookup<T>`
+  or any `Entity`, a tile, a buffer, an array or a static field). It kept a copy per run of rows, so the later rows of a
+  run read the value from before it.
 - A `[ForEach]` method whose helper swaps its value parameters (`(a, b) = (b, a)`) no longer writes the caller's
   components, and one whose own class declares a private `static readonly` field it reads now compiles.
 - A vector loop that destroys its rows frees their ids in the method's order when other entities link to them, and gives
@@ -374,7 +376,7 @@ major or minor version that needs code changes? The
 
 ### Fixes [#v4-7-0-fixes]
 
-- One mistake that two analyzer rules saw was reported twice, with two fixes that undo each other. Now one rule reports
+- One mistake that two analyzer rules matched was reported twice, with two fixes that undo each other. Now one rule reports
   it (EECS038 over EECS025 and EECS015, EECS016 and EECS049 over the costs of a parameter they exclude, EECS010 over
   EECS029 and EECS025, EECS032 and EECS030 over EECS046, EECS041 and EECS013 over EECS028, EECS045 over EECS030, EECS027
   and EECS052 over EECS033, EECS002 over EECS012), and EECS010 offers EECS029's "Make it static". See
@@ -424,7 +426,7 @@ major or minor version that needs code changes? The
 - `MoveEntities` of an entity holding cleanup components copied them to the new entity too, while the original kept
   them to be released, so the resource was released twice. Cleanup components now stay behind only. See
   [migration](/en/docs/guide/saves/migration-and-unload#move-entities).
-- `SetAll` without a filter naming `Retired` reached retired entities (kept alive for their cleanup
+- `SetAll` with a filter that does not name `Retired` reached retired entities (kept alive for their cleanup
   components), giving them the component and bringing them back into queries. They are now left out. See
   [bulk changes](/en/docs/guide/changes/bulk).
 - `Clone()` of a retired entity (kept alive for its cleanup components) made another such entity, with a copy

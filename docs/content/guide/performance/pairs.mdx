@@ -279,8 +279,8 @@ effects you can see:
   Sorting moves rows, so it is a [structural change](/en/docs/guide/changes/structural-changes): a `ref` into storage taken before it is no longer
   valid.
 - After that they are sorted again at the start of `world.Update()` (the default group), every 10 updates, and sooner
-  for new tables or when many entities arrived or left. A table whose rows come and go every update is sorted as often
-  as that costs less than the extra pairs its boxes make the pass compare, which may be every update. Results are right
+  for new tables or when many entities arrived or left. A table whose rows come and go every update is sorted again
+  whenever that costs less than the extra pairs its loose boxes would make the pass compare, which may be every update. Results are right
   between sorts too: each pass checks the boxes against the positions.
 - The order follows a Hilbert curve over the two or three axes of the position (over one axis, the coordinate), so rows
   close in space are close in memory and the clusters stay compact. There is nothing to set.
@@ -533,12 +533,12 @@ least those within the cutoff).
 | `clusters.Pairs(...)` | O(B log B + candidate pairs) for `B` clusters | Nothing after warm-up |
 
 The world holds, for the sorts and the passes: one spare column per component type of the sorted tables, the boxes of
-the clusters, and the lists of near clusters or neighbors of each pair method.
+the clusters, and the lists of near clusters or neighbors of each pair method. They are reused and grow when the
+entities get more or closer together.
 
 A `[With<T>]` filter that few rows pass (the hunters that lost their target) makes the pass cost about the clusters with
 a passing row, plus one look at the boxes of the neighbors' table, not the whole table. Write the filter; there is no
-list of seekers to keep by hand. They are reused and grow when the
-entities get more or closer together.
+list of seekers to keep by hand.
 
 Agents that push their neighbours apart, about 24 within reach of each, per update: a grid written by hand,
 reading each neighbour through a `Lookup<T>` (`GridOfIds`, the baseline) or from copies kept in the cells

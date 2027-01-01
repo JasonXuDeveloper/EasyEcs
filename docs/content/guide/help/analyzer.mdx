@@ -49,7 +49,7 @@ dotnet_diagnostic.EECS033.severity = none      # turn a rule off
   does not exist. A warning can be suppressed, at the cost it describes.
 </Callout>
 
-One mistake gets one diagnostic: where two rules see the same code, the one whose fix resolves the other's case reports
+One mistake gets one diagnostic: where two rules match the same code, only the one whose fix also resolves the other's case reports
 it ([D60](/en/docs/decisions#d60-one-diagnostic-per-mistake)).
 
 ## All rules [#rules]

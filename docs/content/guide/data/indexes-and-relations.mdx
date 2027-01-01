@@ -41,7 +41,7 @@ an `IRelation` buffer links one entity to many.
 Mark the member the entity is found by with `[LookupKey]` (on a positional parameter, a field or a property of a
 `partial` struct): the generator adds `IIndexed<TKey>` with an explicit `Key` returning it. `world.Index<T, TKey>()`
 creates the index on first use; the generated `world.XIndex` property returns the same one. A key computed from several
-members is written by hand: implement `IIndexed<TKey>` and its `Key` ([below](#direct-index) a cell's `(X, Y)`).
+members is written by hand: implement `IIndexed<TKey>` and its `Key` (such as a cell's `(X, Y)`, [below](#direct-index)).
 
 <Tabs items={['You write', 'The generator writes']}>
 <Tab value="You write">

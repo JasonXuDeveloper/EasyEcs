@@ -62,7 +62,7 @@ Arch runs on more runtimes (netstandard2.1, net6.0, net8.0, net10.0 and Unity); 
 
 The combat system of the headline tick: fighters attack on a cooldown and some hits set the target on fire. A plain
 Arch query cannot add `Burning` while it iterates; the port runs the system as a structural query, which can
-(`ArchSimulation.cs`). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
+(`ArchSimulation.cs`; faster there than a command buffer). EasyEcs could add it inside the pass; here the pass emits the few units hit, which keeps it a
 vector loop, and a `[Drain]` method adds `Burning` when it ends (`WorldSimulation.cs`).
 
 <Tabs items={['EasyEcs', 'Arch']}>

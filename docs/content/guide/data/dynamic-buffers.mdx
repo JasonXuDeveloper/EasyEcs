@@ -523,7 +523,7 @@ changed bags (`DynamicBufferBenchmark`), against the same bag as a `List<T>` in 
 
 <BenchTable bench="DynamicBufferBenchmark" />
 
-The buffer and the list it replaces are measured side by side above, and the bag cannot change without the change
+Besides the times in the table, the buffer guarantees something the list does not: the bag cannot change without the change
 being tracked.
 
 1,000 actors with a mailbox of four messages unloaded and loaded again each operation (`BufferChurnBenchmark`): the

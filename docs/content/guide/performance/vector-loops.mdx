@@ -34,7 +34,7 @@ Read first: [systems and `[ForEach]`](/en/docs/guide/basics/systems#foreach-meth
 </Callout>
 
 <Callout type="warn" title="Skip it for">
-  Work that is not arithmetic on numbers: most calls into objects, strings, working memory per row. Those methods run one
+  Work that is not arithmetic on numbers: most method calls on objects, strings, working memory per row. Those methods run one
   row at a time, which is correct and often the right answer. A table with a few dozen rows has nothing to gain.
 </Callout>
 
@@ -229,7 +229,7 @@ A method qualifies when it is `static`, returns nothing, and its parameters and 
 | Components by `ref` or `in`, with number fields: `float`, `double`, `int`, `uint`, `long`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums, or a `bool` as the component's only field | Yes |
 | Tags, and [`Maybe<T>` / `ReadOnlyMaybe<T>`](/en/docs/guide/basics/systems#maybe) | Yes: a tag only filters, `HasValue` is a lane mask |
 | Singletons by `in`, and values the caller passes | Yes |
-| A table among them read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]`, or an array of a `static readonly` field, of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
+| A table in one of them, read at an `int` of the row (`waypoints.Points[goal.Waypoint]`): an `[InlineArray]`, or an array of a `static readonly` field, of at most 16 elements of 4-byte numbers | Yes. A row whose index is outside the table runs the method. A longer table, or one of 8-byte numbers, keeps the method scalar |
 | A value the caller passes by `ref`, or a singleton by `ref`, that the method only [reduces into](#reductions) (`total += x`, `totals.Count++`) | Yes, on one thread |
 | [`ref Reduce<T>`](/en/docs/guide/performance/threading#reductions) | Yes, on any number of threads, when each field takes one of the [operations](#reductions). A total whose size is neither the columns' nor twice it (an `int` beside `bool` components) can only count rows: `if (lit) totals.Value.Count++` |
 | `Entity` | Yes, for the changes and records below |
@@ -517,8 +517,8 @@ public ref struct PickWounded
 
 ## Full example [#full-example]
 
-Three systems and the loop line of each method: one that gets a vector loop, one that stays scalar because of a parameter,
-and one that needs the gathers it was not asked for.
+Three methods and the loop line of each: one gets a vector loop, one gets a loop that only marks rows (the change is
+applied after the pass), and one stays scalar because it does not ask for gathers.
 
 <Accordions type="multiple">
 <Accordion title="Components.cs">
