@@ -185,4 +185,30 @@ public class BulkTests
                 Assert.That((row.Component1.Id, row.Component2.Value % 3), Is.EqualTo((zone, zone)));
         Assert.That(world.Count<Zone>(QueryFilter.Create().InGroup<Zone>(0)), Is.EqualTo(34));
     }
+
+    [Test]
+    public void RemoveAllOfAManagedComponentLetsItsValuesGo()
+    {
+        using var world = new World();
+        var weak = Spawn(world);
+        Assert.That(world.RemoveAll<Name>(QueryFilter.Create().Without<Frozen>()), Is.EqualTo(150));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        for (int i = 0; i < weak.Length; i++) Assert.That(weak[i].IsAlive, Is.EqualTo(i % 4 == 0), $"row {i}");
+        foreach (var row in world.Read<Name, Health>()) Assert.That(row.Component1.Value, Is.EqualTo($"name {row.Component2.Value}"));
+
+        static WeakReference[] Spawn(World world)
+        {
+            var weak = new WeakReference[200];
+            for (int i = 0; i < weak.Length; i++)
+            {
+                string name = $"name {i}";
+                weak[i] = new WeakReference(name);
+                var e = world.CreateEntity(new Health(i), new Name(name), new Frozen());
+                if (i % 4 != 0) e.Remove<Frozen>(); // in place: both kinds of rows in each word of the table
+            }
+
+            return weak;
+        }
+    }
 }

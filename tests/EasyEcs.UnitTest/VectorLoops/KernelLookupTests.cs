@@ -295,4 +295,19 @@ public class KernelLookupTests
 
         Assert.That(Allocations.Steady(Frame, 50, 10), Is.Zero); // the query cache, until the JIT settles
     }
+
+    [Test]
+    public void TargetsWhoseTableLacksTheComponentHaveNoValue()
+    {
+        using var world = new World();
+        var bare = new Entity[40];
+        world.CreateEntities(bare, new Band(1));
+        for (int i = 0; i < 1_003; i++) world.CreateEntity(new Beacon(i, -i), new Tracker(bare[i * 7 % 40].Id), new Course(5, 5));
+        for (int i = 0; i < 40; i += 9) bare[i].Destroy();
+        Compare(world, w => LookupKernels.Steer(w), w => LookupKernels.SteerRows(w), "a table of bare targets");
+        Compare(world, w => LookupKernels.Probe(w), w => LookupKernels.ProbeRows(w), "a table of bare targets");
+        foreach (var e in bare)
+            if (e.IsAlive) e.Destroy();
+        Compare(world, w => LookupKernels.Steer(w), w => LookupKernels.SteerRows(w), "no target left");
+    }
 }

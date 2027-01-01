@@ -28,6 +28,23 @@ public enum Tier : short { Low = -2, Mid = 0, High = 3 }
 /// <summary>A tier ordered by an enum of short.</summary>
 public partial record struct Tiered([OrderBy] Tier Tier) : IComponent;
 
+/// <summary>An order by a key of each small and 64-bit type (bool by its own, as no list of values covers it).</summary>
+public interface IKeyed<TSelf, TKey>
+{
+    TKey Key { get; }
+    static abstract TSelf Of(TKey key);
+}
+
+public partial record struct ByBool([OrderBy(Interval = 1)] bool Key) : IComponent, IKeyed<ByBool, bool> { public static ByBool Of(bool key) => new(key); }
+public partial record struct ByByte([OrderBy(Interval = 1)] byte Key) : IComponent, IKeyed<ByByte, byte> { public static ByByte Of(byte key) => new(key); }
+public partial record struct BySByte([OrderBy(Interval = 1)] sbyte Key) : IComponent, IKeyed<BySByte, sbyte> { public static BySByte Of(sbyte key) => new(key); }
+public partial record struct ByShort([OrderBy(Interval = 1)] short Key) : IComponent, IKeyed<ByShort, short> { public static ByShort Of(short key) => new(key); }
+public partial record struct ByUShort([OrderBy(Interval = 1)] ushort Key) : IComponent, IKeyed<ByUShort, ushort> { public static ByUShort Of(ushort key) => new(key); }
+public partial record struct ByChar([OrderBy(Interval = 1)] char Key) : IComponent, IKeyed<ByChar, char> { public static ByChar Of(char key) => new(key); }
+public partial record struct ByUInt([OrderBy(Interval = 1)] uint Key) : IComponent, IKeyed<ByUInt, uint> { public static ByUInt Of(uint key) => new(key); }
+public partial record struct ByULong([OrderBy(Interval = 1)] ulong Key) : IComponent, IKeyed<ByULong, ulong> { public static ByULong Of(ulong key) => new(key); }
+public partial record struct ByDouble([OrderBy(Interval = 1)] double Key) : IComponent, IKeyed<ByDouble, double> { public static ByDouble Of(double key) => new(key); }
+
 /// <summary>A swimmer in 3D, boxes over a Vector3.</summary>
 public partial struct Swimmer : IComponent
 {
@@ -963,5 +980,81 @@ public class OrderTests
         Fill();                                                         // rows past the count were left as before
         world.SortRows<Walker>();
         CheckOrdered(world);
+    }
+
+    [Test]
+    public void KeysOfSmallAnd64BitTypesSortAsTheirValues()
+    {
+        Check<ByBool, bool>(true, false);
+        Check<ByByte, byte>(0, 1, 127, 128, 255);
+        Check<BySByte, sbyte>(-128, -1, 0, 1, 127);
+        Check<ByShort, short>(short.MinValue, -256, -1, 0, 255, short.MaxValue);
+        Check<ByUShort, ushort>(0, 255, 256, 0x8000, ushort.MaxValue);
+        Check<ByChar, char>('\0', 'a', 'z', '\u8000', '\uffff');
+        Check<ByUInt, uint>(0, 1, 0x8000_0000, uint.MaxValue);
+        Check<ByULong, ulong>(0, 1, 1UL << 32, 1UL << 63, ulong.MaxValue);
+        Check<ByDouble, double>(double.NegativeInfinity, -1e300, -1, -double.Epsilon, 0, double.Epsilon, 1, 1e300, double.PositiveInfinity);
+
+        static void Check<T, TKey>(params TKey[] keys) where T : struct, IComponent, IKeyed<T, TKey>
+        {
+            using var world = new World();
+            var random = new Random(18);
+            var given = new List<TKey>();
+            for (int i = 0; i < 100; i++)
+            {
+                given.Add(keys[random.Next(keys.Length)]);
+                world.CreateEntity(T.Of(given[i]));
+            }
+
+            world.Update();
+            Assert.That(Rows<T>(world).Select(row => row.Key), Is.EqualTo(given.Order()), typeof(TKey).Name);
+        }
+    }
+
+    [Test]
+    public void ClustersRefuseWhatTheirBoxesDoNotCover()
+    {
+        using var world = new World();
+        for (int i = 0; i < 40; i++) world.CreateEntity(new Walker(i, i));
+        for (int i = 0; i < 40; i++) world.CreateEntity(new OrderRank(i));
+        for (int i = 0; i < 40; i++) world.CreateEntity(new Swimmer { At = new Vector3(i) });
+        world.Update();
+        foreach (var flat in world.Clusters<Walker>())
+        {
+            Assert.That(Error<ArgumentOutOfRangeException>(flat, c => c.Min(2)), Does.Contain("2 axes"));
+            Assert.That(Error<ArgumentOutOfRangeException>(flat, c => c.Max(-1)), Does.Contain("2 axes"));
+            Assert.That(Error<InvalidOperationException>(flat, c => c.Read<Health>()), Does.Contain("no Health column"));
+            foreach (float cutoff in new[] { -1, float.NaN, float.PositiveInfinity })
+                Assert.That(Error<ArgumentOutOfRangeException>(flat, c => c.Pairs(cutoff, default)), Does.Contain("finite"));
+            foreach (var deep in world.Clusters<Swimmer>())
+                try
+                {
+                    flat.Pairs(deep, 1, default);
+                    Assert.Fail("boxes of 2 and 3 axes");
+                }
+                catch (InvalidOperationException e)
+                {
+                    Assert.That(e.Message, Does.Contain("2 and 3 axes"));
+                }
+        }
+
+        foreach (var ranks in world.Clusters<OrderRank>())
+            Assert.That(Error<InvalidOperationException>(ranks, c => c.Pairs(1, default)), Does.Contain("no axis"));
+    }
+
+    private delegate void Ask(RowClusters clusters);
+
+    private static string Error<TException>(RowClusters clusters, Ask ask) where TException : Exception
+    {
+        try
+        {
+            ask(clusters);
+        }
+        catch (TException e)
+        {
+            return e.Message;
+        }
+
+        return "nothing thrown";
     }
 }

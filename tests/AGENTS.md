@@ -154,6 +154,8 @@ Generator/ViewTests.cs               [View] parameters, Mut fields, AsX, EECS053
 ## Grids/
 
 ```
+Grids/TileReadTests.cs    reading a tile by hand: the rows a mask names for cells of 1 to 16 bytes, a copy made before the
+                          exchange, the neighbor of one face, sweeps exchanging other layers than the first
 Grids/TileTests.cs        tiles: column loads checked once per loop against the indexer, and past the row still
                           throwing
 Grids/TileTests.Steps.cs  Jacobi and [GaussSeidel] steps against the whole grid, sleeping tiles (woken by a tile the
@@ -312,7 +314,7 @@ Relations/TargetPolicyTests.cs  [WhenTargetDestroyed] policies
 Saves/CopyEntitiesTests.cs   World.CopyEntities<TTag>: rows copied from another world under a tag (a ghost of a
                              neighbor's border), tracked tags stamped, gathered columns of any size
 Saves/MoveTests.cs           moving entities between worlds
-Saves/SerializationTests.cs  saves and loads, and restart saves
+Saves/SerializationTests.cs  saves and loads, damaged and changed ones refused, and restart saves
 Saves/SnapshotTests.cs       snapshots
 Saves/UnloadTests.cs         game logic as a plugin assembly, compiled with the generators and unloaded
 ```
@@ -320,7 +322,7 @@ Saves/UnloadTests.cs         game logic as a plugin assembly, compiled with the 
 ## Storage/
 
 ```
-Storage/BulkTests.cs       bulk changes
+Storage/BulkTests.cs       bulk changes, and those of a pass's marked rows
 Storage/DirectRowsTests.cs the row addresses a handle's access reads agree with the tables' column entries after growth,
                            trims, presence bits, many tables, a table id used again, sorts, restores and removed types;
                            a disposed world's handles stale

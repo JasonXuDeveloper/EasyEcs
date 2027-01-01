@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using NUnit.Framework;
@@ -1030,6 +1031,8 @@ public class IndexTests
         Assert.That(TupleKeys<(long, long, long)>.Bytes, Is.True);
         Assert.That(TupleKeys<(int, long)>.Bytes, Is.False);   // padding between the fields
         Assert.That(TupleKeys<(int, string)>.Bytes, Is.False);
+        Assert.That(TupleKeys<(byte, byte)>.Bytes, Is.False); // as fast by its own hash
+        Assert.That(TupleKeys<ValueTuple<int>>.Bytes, Is.False);
         Assert.That(TupleKeys<int>.Bytes, Is.False);
 
         using var world = new World();
@@ -1066,5 +1069,41 @@ public class IndexTests
         }
 
         Assert.That(walked, Is.EqualTo(40 * 30));
+    }
+
+    /// <summary>A seat unique by its number, also readable by its row.</summary>
+#pragma warning disable EECS036 // the analyzer refuses both: what a caller that silences it gets
+    public record struct Seat(int Number, string Row) : IComponent, IUniqueIndexed<int>, IIndexed<string>
+    {
+        readonly int IIndexed<int>.Key => Number;
+        readonly string IIndexed<string>.Key => Row;
+    }
+
+    /// <summary>A saddle unique by its rider, whom a load would renumber.</summary>
+    public record struct Saddle(EntityId Rider) : IComponent, IUniqueIndexed<EntityId>
+    {
+        public readonly EntityId Key => Rider;
+    }
+#pragma warning restore EECS036
+
+    [Test]
+    public void AUniqueComponentIsIndexedByItsUniqueKeyOnly()
+    {
+        using var world = new World();
+        Assert.That(() => world.Index<Seat, string>(), Throws.InvalidOperationException.With.Message.Contains("another key"));
+        Assert.That(() => world.Index<Saddle, EntityId>(), Throws.TypeOf<NotSupportedException>().With.Message.Contains("EntityId"));
+        var seat = world.CreateEntity(new Seat(3, "C"));
+        Assert.That(world.Index<Seat, int>().Get(3), Is.EqualTo(seat));
+    }
+
+    [Test]
+    public void AnOrderedWalkTellsEachEntitysKey()
+    {
+        using var world = new World();
+        for (int i = 0; i < 20; i++) world.CreateEntity(new TupleCell(i * 7 % 20, -i));
+        var walk = world.Index<TupleCell, (int, int)>().Ascending();
+        int seen = 0;
+        for (; walk.MoveNext(); seen++) Assert.That(walk.Key, Is.EqualTo(walk.Current.Read<TupleCell>().Key));
+        Assert.That(seen, Is.EqualTo(20));
     }
 }
