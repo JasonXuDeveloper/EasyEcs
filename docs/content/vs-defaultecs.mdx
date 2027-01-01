@@ -175,7 +175,9 @@ entity, where EasyEcs walks the columns of a table front to back.
 - **Messages.** A built-in publish / subscribe channel; EasyEcs models messages as data.
 - **A text serializer** next to the binary one.
 - **Sparse storage** suits worlds where entities change their component set constantly and are rarely iterated as
-  a whole: adding a component never copies the others.
+  a whole: adding a component never copies the others. It shows most in a list of handles walked right after many of its
+  entities moved to another table: DefaultEcs is faster there at every size measured, an `EntityList` included
+  (the `move` rows of [this table](/en/docs/guide/basics/entities-and-components#entity-list)).
 
 ## When to choose DefaultEcs [#when-to-choose-defaultecs]
 

@@ -88,7 +88,7 @@ Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运�
   （[D102](/zh/docs/decisions#d102-systems-are-ref-structs)）。
 - 系统分派用每个系统一个函数指针、覆盖整个调度的一个生成 switch、拦截器或带保护的去虚化：按程序集的 switch 让每个系统都是直接调用，调度里连续的一段只付一次间接调用，生成器也保持增量
   （[D103](/zh/docs/decisions#d103-system-sets)）。
-- 网格瓦片的推送光环，以及光环到达时先步进瓦片内部：保留下来的光环和交换本来要拷的字节一样；保留下来的是邻居 id
+- 网格瓦片的推送光环，以及光环到达时先推进瓦片内部：保留下来的光环和交换本来要拷的字节一样；保留下来的是邻居 id
   （[D167](/zh/docs/decisions#d167-halo-pull)）。
 - 时间轮、NUMA 与大小核放置、索引批量探测：更慢，或没有机器表现出它们能消除的损失
   （[D145](/zh/docs/decisions#d145-not-added-scheduling)）。

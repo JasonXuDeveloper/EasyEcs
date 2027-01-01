@@ -37,7 +37,7 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 - **只下发变了的东西**：[`[Changed<T>]` 和 `[ChangedAny<..>]`](/zh/docs/guide/changes/change-tracking#changed-any)、
   [`ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#read-only-maybe)、[`Emit<T>` 和 `[Drain]`](/zh/docs/guide/performance/threading#emit)，
   以及一次[批量移除](/zh/docs/guide/changes/bulk)（[下发](#replication)）。
-- **水和气味是网格上的步进**：自己载入光环的[瓦片](/zh/docs/guide/performance/grids)，一个向量算 16 个方块，第二个缓冲由这一趟交换进来，
+- **水和气味是网格上的推进**：自己载入光环的[瓦片](/zh/docs/guide/performance/grids)，一个向量算 16 个方块，第二个缓冲由这一趟交换进来，
   要立刻稳定的场用 [`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)（[水](#water)、[气味](#scent)）。
 - **数据是网格或一列时用 SIMD**：手写的着色器，和生成器自动向量化的循环（[SIMD](#simd)）。
 - **一张地图，两个 World**：地图的每一半是一个 World，各占一个线程；越过边界的用
@@ -395,7 +395,7 @@ flowchart LR
 
 - *高斯-赛德尔*步在同一个缓冲里计算，一行能读到这一遍已经写过的行，一个值一遍就能穿过整块瓦片。每一遍换一个方向，从北到南、
   再从南到北（`tile.Sweep`），直到某一遍什么都没变。
-- 地形按棋盘格分成两种颜色轮流步进，后一种颜色能读到前一种的新边界：气味每次更新能跨两片地形。
+- 地形按棋盘格分成两种颜色轮流推进，后一种颜色能读到前一种的新边界：气味每次更新能跨两片地形。
 - 沿着一行，16 列是一个 `Vector128<byte>`：每列在地面允许时，拿相隔 1、2、4、8 列的气味，按相应步数衰减。
 - `tile.ColdStart()` 让地形从零开始稳定，而不是从上一次的场开始。场稳定的过程中气味只会变强，走掉的玩家留下的值每一遍只能衰减一步，
   就像距离向量路由的“计数到无穷”。
@@ -415,7 +415,7 @@ flowchart LR
 <include lang="csharp" meta='tab="Step"'>../../../samples/VoxelServer/Systems/Scent/Step.cs</include>
 
 `ZombieChaseSystem` 读自己这一列的 `Trail`，朝旁边那一列的中心走，所以不会蹭过第三个方块的角。站在玩家那一列时，它直接走向自己追的玩家。
-在一个 tick 里它排在气味步进之前，所以跟的是上一次更新的场，最多晚几个 tick。
+在一个 tick 里它排在气味推进之前，所以跟的是上一次更新的场，最多晚几个 tick。
 
 <include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#chase</include>
 

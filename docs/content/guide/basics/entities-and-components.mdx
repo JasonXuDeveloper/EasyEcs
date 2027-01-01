@@ -549,10 +549,11 @@ the handle, `TryGetEntity` looks the id up first, `TrackedHandleWrite` writes a 
 <BenchTable bench="HandlePrefetchBenchmark" />
 
 A list of every unit in random order, walked once after the tick's changes, by the size of the world and by what changed
-since the last walk (`EntityListBenchmark`; `Pass` is `list.ForEach`, `Changes` is the tick without a walk). The rows without a change are also what the second and each later walk of a
+since the last walk (`EntityListBenchmark`; `Pass` is `list.ForEach`, `Changes` is the tick without a walk, and the
+`DefaultEcs` methods are the same in that library, whose pools suit this access when rows move). The rows without a change are also what the second and each later walk of a
 tick cost:
 
-<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,Pass,Changes" />
+<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,Pass,DefaultEcs,Changes,ChangesDefaultEcs" />
 
 Creating and destroying in a warm world, 1,000 entities ten times over: one call per entity (`Churn`) against
 `CreateEntities` and `DestroyAll` (`ChurnBatch`); and moving three components out and back in one call each

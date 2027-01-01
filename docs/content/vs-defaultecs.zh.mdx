@@ -170,7 +170,9 @@ systems.Update(counters);
   （[数字](/zh/docs/comparison#random-access)）；它不检查实体是否还活着。
 - **消息。** 内置发布 / 订阅；EasyEcs 把消息建模成数据。
 - **文本序列化器**，和二进制的并存。
-- **稀疏存储** 适合实体频繁改变组件组合、却很少整体遍历的 World：加组件从不复制其他组件。
+- **稀疏存储** 适合实体频繁改变组件组合、却很少整体遍历的 World：加组件从不复制其他组件。最明显的情形是很多实体刚换了表，马上又遍历它们的
+  句柄列表：测过的每种规模下 DefaultEcs 都更快，用 `EntityList` 也追不上（[这张表](/zh/docs/guide/basics/entities-and-components#entity-list)里
+  带 `move` 的几行）。
 
 ## 什么时候选 DefaultEcs [#when-to-choose-defaultecs]
 

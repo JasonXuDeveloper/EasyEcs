@@ -27,7 +27,7 @@ icon: Grid3x3
 | 想要 | 用 | 为什么不用别的 |
 | --- | --- | --- |
 | 每个格子由邻居算出一个值 | [格子方法](#cell-method) | 手动遍历 `Tile` 更长，而且要自己写向量循环 |
-| 网格按步推进（热扩散、水流） | 步进，见[收敛的步骤](/zh/docs/guide/performance/settling-steps) | 手写第二份缓冲和复制更慢，还会被报告（[EECS116](/zh/docs/guide/help/analyzer#eecs116)） |
+| 随时间变化的网格（热扩散、水流） | 推进，见[收敛与推进](/zh/docs/guide/performance/settling-steps) | 手写第二份缓冲和复制更慢，还会被报告（[EECS116](/zh/docs/guide/help/analyzer#eecs116)） |
 | 每行一个结果，或格子表达不了的向量操作 | 带行和游标的 [`Tile` 参数](#shader) | 格子方法只写逐格和逐瓦片的值 |
 | 彼此靠近的对象对 | [邻居对方法](/zh/docs/guide/performance/pairs) | 网格会存下每个格子，空的也一样 |
 
@@ -92,7 +92,7 @@ public partial record struct Plate([LookupKey] PlatePos Pos) : IComponent;
 
 ### 给每块瓦片放格子 [#cells]
 
-格子是瓦片实体上的 `DynamicBuffer<TCell>`。由它算出的值放在同样大小的另一个缓冲里。没有缓冲或缓冲为空的瓦片按边界处理；[步进](/zh/docs/guide/performance/settling-steps)会把它所步进瓦片的空缓冲补到应有大小。
+格子是瓦片实体上的 `DynamicBuffer<TCell>`。由它算出的值放在同样大小的另一个缓冲里。没有缓冲或缓冲为空的瓦片按边界处理；[推进](/zh/docs/guide/performance/settling-steps)会把它所推进瓦片的空缓冲补到应有大小。
 瓦片缓冲不需要写 `MaxPooledLength`：它会提高到瓦片的格子数。
 
 ```csharp
@@ -315,12 +315,12 @@ public ref struct GasSystem
 （[EECS123](/zh/docs/guide/help/analyzer#eecs123)）。
 
 在 `Tile` 方法里，`ExchangeHalo(from, to)` 只复制这些层。`ExchangeHalo(from, to, border)` 设置边界值；`mask: false` 跳过为激活行检查
-格子的步骤，用于只采样的第二个场（此时 `Rows` 抛异常）。
+格子的推进，用于只采样的第二个场（此时 `Rows` 抛异常）。
 
 ### 瓦片下面的地面 [#ground]
 
 高瓦片的网格往往还有一个平面场：体素柱子的地面。`Ground<TTile>` 是同样实体和键上的单层形状，缓冲有 `Width` x `Depth` 个格子。
-`ref Tile<Scent, Ground<Chunk>>` 像任何瓦片一样步进这个平面场，不需要第二个瓦片组件和索引。格子方法可以用 `Layer<TCell, TTile, TLayer>` 读地面格子下方高瓦片的某一层，`TLayer` 是给层命名的类型（`ILayer`）：
+`ref Tile<Scent, Ground<Chunk>>` 像任何瓦片一样推进这个平面场，不需要第二个瓦片组件和索引。格子方法可以用 `Layer<TCell, TTile, TLayer>` 读地面格子下方高瓦片的某一层，`TLayer` 是给层命名的类型（`ILayer`）：
 
 ```csharp doccheck=alone
 public record struct ChunkPos(int X, int Z);
@@ -347,10 +347,10 @@ public ref struct ScentSystem
 
 ### 休眠与唤醒瓦片 [#sleep]
 
-大部分瓦片从不变化的网格，代价应当只取决于在变化的那些。网格的[步进](/zh/docs/guide/performance/settling-steps#sleep)会自动做到：
+大部分瓦片从不变化的网格，代价应当只取决于在变化的那些。网格的[推进](/zh/docs/guide/performance/settling-steps#sleep)会自动做到：
 格子或邻居边缘变化时唤醒瓦片，其余休眠。
 
-自己推动的步骤，用 `tile.ChangedEdges(next, out changed)` 比较新值和瓦片的格子，返回边缘（距该面 `Halo` 以内的格子）变化了的面；
+自己写的推进，用 `tile.ChangedEdges(next, out changed)` 比较新值和瓦片的格子，返回边缘（距该面 `Halo` 以内的格子）变化了的面；
 `tile.Facing(edges)` 列出会读到这些边缘的邻居实体（`TileIds`）：
 
 ```csharp doccheck=alone
@@ -368,7 +368,7 @@ public struct Awake : IComponent;
 [EcsSystem]
 public ref struct WakeSystem
 {
-    // 在你的步骤写完 NextHeat 之后、复制回 Heat 之前运行。
+    // 在你的推进写完 NextHeat 之后、复制回 Heat 之前运行。
     [ForEach, With<Awake>]
     static void Wake(World world, Entity plate, Tile<Heat, Field> heat, in DynamicBuffer<NextHeat> next)
     {
@@ -409,7 +409,7 @@ public ref struct WakeSystem
 | `TileNeighborhood.Faces` / `All` | 冯·诺依曼 / 摩尔模板 | 面 / 面、棱和角交换 |
 | `TileBoundary.Border` / `Clamp` / `Mirror` | `cudaAddressModeBorder` / `Clamp` / `Mirror` | Dirichlet / 零梯度 / Neumann |
 | 绕回的 `Beside` | `cudaAddressModeWrap` | 周期性笛卡尔拓扑 |
-| 网格的[步进](/zh/docs/guide/performance/settling-steps) | 乒乓缓冲 | Jacobi 扫描的新旧两个数组 |
+| 网格的[推进](/zh/docs/guide/performance/settling-steps) | 乒乓缓冲 | Jacobi 扫描的新旧两个数组 |
 
 ## 完整示例 [#full-example]
 
@@ -547,7 +547,7 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 | 形状不合法（光环比瓦片宽、超过 64 行） | 第一次遍历抛异常 | [EECS072](/zh/docs/guide/help/analyzer#eecs072) |
 | 同一种格子类型和网格的两个 `Tile` 或 `Cell` 参数 | 第二个会覆盖第一个 | [EECS073](/zh/docs/guide/help/analyzer#eecs073) |
 | 在同一遍历里写模板读取的格子 | 邻居读到改了一半的值：写到别的缓冲，或推进网格 | [EECS059](/zh/docs/guide/help/analyzer#eecs059) |
-| 手写的步骤加复制 | 每次遍历复制每个格子 | [EECS116](/zh/docs/guide/help/analyzer#eecs116)（有代码修复） |
+| 手写的推进加复制 | 每次遍历复制每个格子 | [EECS116](/zh/docs/guide/help/analyzer#eecs116)（有代码修复） |
 | 带源项的规则用 `Rows(TileStencil.Layer)` | 冷行被跳过，永远拿不到源 | 走 `Rows(TileStencil.All)` |
 | 偏移或加载超出光环 | `ArgumentOutOfRangeException` | 遍历时的检查 |
 | 九点规则用默认的 `Neighborhood` | 光环的角上是边界值，不是斜角瓦片 | 不报告：声明 `All` |
@@ -562,13 +562,13 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 - 从格子方法开始。只在格子表达不了时用 `Tile`。
 - 格子保持小、每种字段一个类型：一个向量装下的 `byte` 格子是 `float` 格子的四倍。
 - 瓦片大小选成让一行是向量的整数倍（16 字节或更多）。
-- 大量瓦片闲着的网格用[步进](/zh/docs/guide/performance/settling-steps)，让它们休眠。
+- 大量瓦片闲着的网格用[推进](/zh/docs/guide/performance/settling-steps)，让它们休眠。
 - 用 `world.DescribeSchedule()` 查看得到的格子循环。
 
 ## 相关 [#related]
 
 <Cards>
-  <Card title="收敛的步骤" href="/zh/docs/guide/performance/settling-steps" description="把网格推进到稳定：热量、水、距离场。" />
+  <Card title="收敛与推进" href="/zh/docs/guide/performance/settling-steps" description="把网格推进到稳定：热量、水、距离场。" />
   <Card title="向量循环" href="/zh/docs/guide/performance/vector-loops" description="按行的循环如何向量化。" />
   <Card title="动态缓冲" href="/zh/docs/guide/data/dynamic-buffers" description="瓦片的格子放在哪里。" />
   <Card title="索引与关系" href="/zh/docs/guide/data/indexes-and-relations" description="瓦片如何找到邻居。" />

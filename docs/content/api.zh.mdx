@@ -76,7 +76,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `TileRows<TTile>`、`TileRow<TTile>`、`TileCursor<TCell, TTile>`、`TileStencil` | ref struct、结构体、枚举 | `ExchangeHalo` 之后，瓦片持有模板采样的层，外面带一圈 `Halo` 个格子的 halo：`Rows(reads)` 遍历活跃行，`At(row)` 在一行周围采样（`Load128`、`Load256`、`LoadVector`、`this[dx, dy, dz]`），`this[x, y, z]`。 |
 | `Cell<TCell, TTile>` | ref struct | 处理瓦片一个格子的方法的 `[ForEach]` 参数：`Value`、`X`、`Y`、`Z`、`this[dx, dy, dz]`；写一个 `TCell` 的 `out`，方法就成了网格的一步。 |
 | `Layer<TCell, TTile, TLayer>`、`ILayer`、`Ground<TTile>`、`ITileLayers` | ref struct、接口、结构体 | 格子方法读高瓦片里的一层（`TLayer` 指明哪一层）、同一网格上只有一层的瓦片形状，以及把遍历限定在 `From` 到 `To` 层的组件。 |
-| `GaussSeidelAttribute` | 特性 | 用在 `ref Tile` 方法上的 `[ForEach, GaussSeidel]`：原地写格子，瓦片按颜色分批步进；`MaxSweeps`（0 表示瓦片的格子数）限制每次更新的扫描次数。每个醒着的瓦片 O(扫描次数 × 格子数)。 |
+| `GaussSeidelAttribute` | 特性 | 用在 `ref Tile` 方法上的 `[ForEach, GaussSeidel]`：原地写格子，瓦片按颜色分批推进；`MaxSweeps`（0 表示瓦片的格子数）限制每次更新的扫描次数。每个醒着的瓦片 O(扫描次数 × 格子数)。 |
 | `TileColumns<TCell, TTile>` | ref struct | 按向量遍历一行的各列（`cursor.Columns(step)`）：`Load128` 到 `Load512`、`LoadVector`、`Store`、`X`。 |
 | `ISystemGroup`、`ISystemGroupWith<T>`、`ISystemGroupWithout<T>`、`[UpdateInGroup<T>]`、`[UpdateBefore<T>]`、`[UpdateAfter<T>]`、`[UpdateInterval(n, Phase = p)]` | 接口、特性 | 系统分组（可通过接口加过滤条件）、排序与节奏。 |
 | `SystemErrorPolicy` | 枚举 | `Throw`（默认）或 `Disable`：系统抛异常时怎么办。 |

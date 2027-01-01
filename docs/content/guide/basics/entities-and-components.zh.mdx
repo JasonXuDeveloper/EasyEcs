@@ -498,10 +498,11 @@ id 不再指向任何实体：World 说它已经不存活。
 
 <BenchTable bench="HandlePrefetchBenchmark" />
 
-乱序列出所有单位，在本 tick 的改动之后遍历一次，按 World 大小和上次遍历以来改了什么区分（`EntityListBenchmark`；`Pass` 是 `list.ForEach`，`Changes` 是不带遍历的 tick）。
+乱序列出所有单位，在本 tick 的改动之后遍历一次，按 World 大小和上次遍历以来改了什么区分（`EntityListBenchmark`；`Pass` 是 `list.ForEach`，`Changes` 是不带遍历的 tick；
+带 `DefaultEcs` 的是那个库里的同样写法，行经常移动时它的组件池更适合这种访问）。
 没有改动的那几行，也是一个 tick 里第二次及以后每次遍历的开销：
 
-<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,Pass,Changes" />
+<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,Pass,DefaultEcs,Changes,ChangesDefaultEcs" />
 
 在已预热的 World 里创建、销毁 1,000 个实体，重复十轮：逐个调用（`Churn`）对比 `CreateEntities` 加 `DestroyAll`
 （`ChurnBatch`）；以及一次调用移出三个组件、再一次调用加回（`RemoveMany`，1,000 个实体）：

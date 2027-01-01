@@ -69,7 +69,7 @@ icon: RotateCcwClock
   [网格](/zh/docs/guide/performance/grids)。
 - `Ground<TTile>` 和 `ITileLayers` 让方法读取瓦片下方的地面，只访问用到的层。见
   [瓦片下方的地面](/zh/docs/guide/performance/grids#ground)。
-- `tile.ColdStart(value)` 让瓦片从给定的值重新迭代。`[GaussSeidel]` 按颜色逐批更新瓦片，原地把场迭代到稳定。见[稳定化步进](/zh/docs/guide/performance/settling-steps)。
+- `tile.ColdStart(value)` 让瓦片从给定的值重新迭代。`[GaussSeidel]` 按颜色逐批更新瓦片，原地把场迭代到稳定。见[收敛与推进](/zh/docs/guide/performance/settling-steps)。
 - 邻居对方法（pair method）：只写一个实体如何处理距离之内的一个 `[Neighbor]`，邻居由 World 查找。两侧都按 `ref` 写的方法每对只处理一次，
   `Parallel = true` 也能切分邻居对方法。`[OrderBy]` 让表里的行按键的顺序
   存放，`world.SortRows<T>()` 和 `world.Clusters<T>()` 让你手动使用同一套结构。见
