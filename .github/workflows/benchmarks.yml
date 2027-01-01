@@ -8,11 +8,6 @@ name: Benchmarks
 # the site's source line names the machine.
 
 on:
-  # Temporary (owner, ledger L67): until this workflow is on master GitHub cannot dispatch it. Removed after the sync.
-  # Last fired for c0eadcdb (D200's loop form).
-  push:
-    branches: [ "claude/relaxed-ramanujan-j4j9k4" ]
-    paths: [ ".github/workflows/benchmarks.yml" ]
   workflow_dispatch:
     inputs:
       classes:
@@ -47,8 +42,7 @@ jobs:
         # below the job's 6 h, so a run cut short still uploads the reports of the classes it finished
         timeout-minutes: 340
         env:
-          # temporary, with the push trigger: the classes the site gains at the next sync
-          CLASSES: ${{ inputs.classes || '--site ChangeTrackingWriteBenchmark ConditionalComparison ConsumeBenchmark DestroyLogBenchmark EntityMethodBenchmark FusionBenchmark HostSystemBenchmark InteropBenchmark LambdaPassBenchmark MaxRowsBenchmark NeighborComparison PairMethodBenchmark SlicesBenchmark TileColdStartBenchmark TrimBenchmark VectorLoopBenchmark RandomAccessComparison FragmentationComparison HandlePrefetchBenchmark EntityListBenchmark ChangeInPassBenchmark' }}
+          CLASSES: ${{ inputs.classes }}
         # word splitting of CLASSES is wanted: one argument per class
         run: tools/perf/bench.sh $CLASSES
       - name: Upload the reports (results/ for sync-benchmarks.ts, the logs per class)
