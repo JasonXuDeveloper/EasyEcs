@@ -56,7 +56,7 @@ dotnet add package EasyEcs
 | `world.Add(entity, c)` | `entity.SetHealth(100, 100)`、`entity.Set(c)` |
 | `world.Add<Dead>(entity)` | `entity.SetDead()` |
 | `world.Remove<Health>(entity)` | `entity.RemoveHealth()`、`entity.Remove<T>()` |
-| `world.Has<Health>(entity)` | `entity.HasHealth`、标签用 `entity.IsDead`, `entity.Has<T>()` |
+| `world.Has<Health>(entity)` | `entity.HasHealth`、标签用 `entity.IsDead`、`entity.Has<T>()` |
 | `ref var c = ref world.Get<Health>(entity)` | `ref var hp = ref entity.Health`、`entity.Get<T>()` |
 | `world.Size` | `world.EntityCount` |
 | `entity.Id` | `entity.Id.Index`；数据里存 `entity.Id`（`EntityId`） |

@@ -30,13 +30,13 @@ heat[7] -= 1                         剩下的行（不足 8 行）：逐行运�
 </Callout>
 
 <Callout type="warn" title="不适合">
-  不是数值算术的活：大部分对象调用、字符串、每行一份的工作内存。这些方法逐行运行，结果正确，而且往往就该这样。只有几十行的表也没有多少可省。
+  不是数值算术的活：大部分对对象方法的调用、字符串、每行一份的工作内存。这些方法逐行运行，结果正确，而且往往就该这样。只有几十行的表也没有多少可省。
 </Callout>
 
 | 想要 | 用 | 为什么不用别的 |
 | --- | --- | --- |
 | 大量行上的逐行算术 | 普通的 `[ForEach]` 方法 | 手写 SIMD 循环更长，只有一种宽度，也没有任何检查（[EECS103](/zh/docs/guide/help/analyzer#eecs103)） |
-| 哪次改动让循环消失时得到通知 | `[ForEach(SimdMode = SimdMode.Require)]` | 默认值会退回逐行运行，构建照样通过 |
+| 改动让循环消失时能发现 | `[ForEach(SimdMode = SimdMode.Require)]` | 默认值会退回逐行运行，构建照样通过 |
 | 方法必须逐行运行 | `[ForEach(SimdMode = SimdMode.Off)]` | 默认值能用向量循环就用 |
 | 最后几位可以不同，换速度 | `[ForEach(FloatMode = FloatMode.Fast)]` | 默认值和方法逐位一致 |
 | 按一行写的方法表达不了的 shuffle 或筛选 | 用 `Vector256<T>` 和 [`Lanes`](#names-in-generated-code) 写[批处理方法](/zh/docs/guide/basics/systems#batch-methods) | 生成器只翻译按一行写的方法体 |
@@ -210,7 +210,7 @@ public ref struct SeekWater
 | `ref` 或 `in` 的组件，字段是数值：`float`、`double`、`int`、`uint`、`long`、`ulong`、`byte`、`sbyte`、`short`、`ushort`、枚举，或组件唯一的字段是 `bool` | 可以 |
 | 标签，以及 [`Maybe<T>` / `ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | 可以：标签只做过滤，`HasValue` 是通道掩码 |
 | `in` 的单例，以及调用方传入的值 | 可以 |
-| 其中的表按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]` 或 `static readonly` 字段里的数组，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
+| 这些单例或传入值里的表，按本行的一个 `int` 读取（`waypoints.Points[goal.Waypoint]`）：`[InlineArray]` 或 `static readonly` 字段里的数组，最多 16 个由 4 字节数值组成的元素 | 可以。下标越界的行运行方法本身。更长的表或 8 字节数值的表让方法保持标量 |
 | 调用方按 `ref` 传入的值，或 `ref` 单例，方法只往里[归约](#reductions)（`total += x`、`totals.Count++`） | 可以，限单线程 |
 | [`ref Reduce<T>`](/zh/docs/guide/performance/threading#reductions) | 可以，任意线程数，条件是每个字段都用下列[运算](#reductions)之一。总计字段的大小既不等于列、也不是列的两倍时（`bool` 组件配 `int` 总计），只能用来数行：`if (lit) totals.Value.Count++` |
 | `Entity` | 可以，用于下面的结构变更和记录 |
@@ -289,7 +289,7 @@ public ref struct SeekWater
 对每个运算符，`t = t + x` 都等同于 `t += x`。每个变量只用一种运算，可以放在任何条件下，方法的其他地方不能读它：把累计到当前行的总数写进各行，
 就必须逐行运行。如果调用方传入的变量就在这一遍所读的组件里，每一行都要看到上一行写下的值，所以每段连续的行开始前会检查一次，遇到这种情况就逐行运行方法。
 通过 `Lookup<T>` 读的组件每次遍历检查一次：局部变量或对象的字段只要两次比较；变量在某个组件里时，先逐行运行开头的一些行（每个表 32 行），
-然后在世界的表里查找它。一行通过 `Entity`、瓦片或缓冲读到的内容无法提前检查：如果其中含有变量的类型（`other.Get<Health>()` 里是 `int`，总数也是 `ref int`），
+然后在 World 的表里查找它。一行通过 `Entity`、瓦片或缓冲读到的内容无法提前检查：如果其中含有变量的类型（`other.Get<Health>()` 里是 `int`，总数也是 `ref int`），
 方法就逐行运行。改用 `Reduce<T>`，或换一种类型的总数（`ref long`），就能保留向量循环。
 
 ### 你自己的辅助方法 [#helpers]
@@ -541,7 +541,7 @@ loop Follow: scalar (it reads other entities through a Lookup<T>: a vector loop 
 | 热点方法加 `SimdMode = SimdMode.Require` | 之后让它失去循环的改动会让构建失败 |
 | 最后几位无所谓时用 `FloatMode.Fast` | 浮点求和和 `Sin` / `Exp` 不再拖住方法 |
 | 用标签或 `ReadOnlyMaybe<T>`，不用标志字段 | 其他字段里混着 `bool` 会让方法保持标量 |
-| 让参与的行成长段出现 | 整个向量都参与比中间有空洞的便宜 |
+| 让参与的行尽量连成长段 | 整个向量都参与比中间有空洞的便宜 |
 | 方法不读的列整体赋值（`x = new X(…)`，不用 `+=`） | 超出末级缓存时循环可以用流式存储写它 |
 
 **流式存储。** 一遍要搬动的列大过末级缓存、且一段至少有 1,024 行时，循环用非时间性存储写它从不读取的列，旧内容就不用先读进缓存。`+=`

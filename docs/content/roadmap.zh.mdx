@@ -69,7 +69,7 @@ Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运�
   （[D77](/zh/docs/decisions#d77-tiles)）。
 - 部分快照 API：用一个系统把需要的值拷进单例里的环形缓冲（延迟补偿的写法），只拷需要的东西
   （[D51](/zh/docs/decisions#d51-not-added)）。
-- 按依赖驱动的系统调度（系统在与它冲突的系统结束后就开始，而不是等阶段屏障）：测过的世界的依赖图路径与阶段路径相同
+- 按依赖驱动的系统调度（系统在与它冲突的系统结束后就开始，而不是等阶段屏障）：在测过的 World 上，依赖图的关键路径和按阶段执行一样长
   （[D76](/zh/docs/decisions#d76-stages-not-a-dependency-graph)）。
 - 为累计总数（跨更新增长的分数）建议归约，以及为手写的 `Scratch<T>` 单设规则：前者不是同一段代码，EECS028 已经指出 `Scratch<T>`
   （[D97](/zh/docs/decisions#d97-hand-written-parameters)）。
@@ -100,7 +100,7 @@ Godot 不需要这些：面向 `net10.0` 的 Godot 4 .NET 项目现在就能运�
   （[D161](/zh/docs/decisions#d161-declined-gaps)）。
 - 由 `Enter` 交出瓦片、`Rows()` 自己反向走奇数次扫描、通道移位辅助（[D162](/zh/docs/decisions#d162-tile-copy-forms)）。
 - `[Accumulate]` 系统共享阶段、批量方法的行掩码参数、给助手线程绑核（[D164](/zh/docs/decisions#d164-parallel-not-built)）。
-- 给一次调用整体写满的数组预先缺页、把已销毁世界的列留给下一个世界、用预先缺页降低大页缺页的代价：都不更快
+- 给一次调用整体写满的数组预先缺页、把已销毁 World 的列留给下一个 World、用预先缺页降低大页缺页的代价：都不更快
   （[D163](/zh/docs/decisions#d163-populate-reservations)）。
 - 把手写的计算步加提交系统作为随时间推进的网格的写法：第二个缓冲区由生成器保管（[D156](/zh/docs/decisions#d156-tile-steps)）。
 - 值的 zone map（`ref` 写入会让区段的上下界过期）和键的字典编码（稠密键用 `IDirectMapped<TKey>`）。

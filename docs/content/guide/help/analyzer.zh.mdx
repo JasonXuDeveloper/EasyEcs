@@ -41,7 +41,7 @@ dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
   用 `#pragma` 压掉 `EECS` 错误：生成器已经跳过了规则所指的方法或类型，它需要的代码根本不存在。警告可以压掉，代价就是它描述的那些。
 </Callout>
 
-一个错误只报一条诊断：两条规则看到同一段代码时，由修法能消掉另一条情形的那条来报
+同一个错误只报一条诊断：两条规则匹配同一段代码时，报的是这样一条：照它的修法改完，另一条的情形也随之消失
 （[D60](/zh/docs/decisions#d60-one-diagnostic-per-mistake)）。
 
 ## 全部规则 [#rules]
@@ -148,7 +148,7 @@ dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
 | [EECS052](#eecs052) | 警告 | 实体刚创建就添加组件 | 有 |
 | [EECS053](#eecs053) | 警告 | 追踪变化的组件以 `ref` 传入，却只在部分行上写入 | 有 |
 | [EECS080](#eecs080) | 警告 | 手写的单实体 job | 有 |
-| [EECS129](#eecs129) | 错误 / 警告 | 对世界里已经有的单例调用 `AddSingleton` | 有 |
+| [EECS129](#eecs129) | 错误 / 警告 | 对 World 里已经有的单例调用 `AddSingleton` | 有 |
 | [EECS139](#eecs139) | 警告 | 调用了 `Prefetch`，却没有循环遍历它 | — |
 | [EECS140](#eecs140) | 警告 | 用了另一个同名组件的生成成员 | — |
 
@@ -203,10 +203,10 @@ dotnet_diagnostic.EECS033.severity = none      # 关掉一条规则
 | [EECS073](#eecs073) | 错误 | 同一格子类型和网格的两个瓦片 | — |
 | [EECS115](#eecs115) | 错误 | 生成器写不出的瓦片步进 | — |
 | [EECS116](#eecs116) | 警告 | 手写的瓦片步进和提交 | 有 |
-| [EECS117](#eecs117) | 信息 | 每次遍历只传一个单元格的松弛迭代 | 有 |
+| [EECS117](#eecs117) | 信息 | 每次遍历只传一个格子的松弛迭代 | 有 |
 | [EECS120](#eecs120) | 信息 | 每次调用都做检查的瓦片载入 | — |
-| [EECS121](#eecs121) | 警告 | 瓦片单元格被一个没人写的缓冲区覆盖 | — |
-| [EECS123](#eecs123) | 警告 | 单元格方法的图层范围限制不了遍历 | — |
+| [EECS121](#eecs121) | 警告 | 瓦片格子被一个没人写的缓冲区覆盖 | — |
+| [EECS123](#eecs123) | 警告 | 格子方法的层范围限制不了遍历 | — |
 
 ### 视图（view） [#rules-views]
 
@@ -1126,7 +1126,7 @@ public ref struct CorpseSystem
 （[D28](/zh/docs/decisions#d28-reservations-grow-to-what-they-need-entity-storage-on-the-pinned-heap)）。`CreateEntities` 和
 `Instantiate(prefab, …)` 一遍就能创建完；每个实体的值各不相同时，先用 `Reserve` 预留空间。规则不报告这些循环：
 次数是小于 4,096 的常量，或者遍历的是用这样的常量创建的数组（只会倍增几次）；前面已经预留过容量；只在分支里或内层循环里创建；
-在系统里（运行中的 World会复用已有的行）。这样的循环里用相同的值调用 `Instantiate(prefab)` 或 `Instantiate(prefab, in c1..cn)`
+在系统里（运行中的 World 会复用已有的行）。这样的循环里用相同的值调用 `Instantiate(prefab)` 或 `Instantiate(prefab, in c1..cn)`
 也会报告，修复是改成批量形式 `Instantiate(prefab, entities, in c1..cn)`。当循环从零开始、循环体只做这一次创建且没有代码读返回的句柄时，
 修复是传数量的形式，不需要数组：`world.Instantiate(prefab, count)` 或 `world.CreateEntities(count, values)`。
 
@@ -3430,7 +3430,7 @@ public partial struct Goblin
 
 ## EECS103 [#eecs103]
 
-**手写的向量循环，生成器本来会替你写。** 警告。代码修复：改写成处理一行的方法、普通的元素循环或单元格方法。只有当改写结果能得到向量循环时才提供。
+**手写的向量循环，生成器本来会替你写。** 警告。代码修复：改写成处理一行的方法、普通的元素循环或格子方法。只有当改写结果能得到向量循环时才提供。
 
 批量方法把 span 载入 `Vector<T>`（或 `Vector128`/`256`/`512`）、按通道运算、再写回，剩下的行用标量循环处理，做的就是把单行方法在每条通道上算一遍。
 生成器自己就会写出这个循环，使用硬件支持的最宽向量，结果逐位一致。你的版本更长、只跑一种宽度，而且分析器检查不了它。对缓冲区元素手写的循环、
@@ -3684,7 +3684,7 @@ public ref struct Book
 
 以 `ref` 接收[瓦片](/zh/docs/guide/performance/grids)的 `[ForEach]` 方法负责步进它，遍历对整个网格按每个实体一个瓦片步进。
 所以它不能是 `[EntityMethod]`，不能用 `Slices` 或 `[Consume]`；`[GaussSeidel]` 方法需要这样的瓦片，且瓦片键由整数组成；`Write` 只用于正在步进的瓦片；
-`ColdStart` 和 `Sweep` 只用于方法步进的瓦片（`ColdStart` 要在 `[GaussSeidel]` 下）。单元格方法的输入必须是同一个瓦片的单元格，图层要在同一瓦片的地面单元格下读取：`Layer<TCell, TTile, TLayer>` 需要旁边有同一 `TTile` 的 `Cell<TCell, Ground<TTile>>`，且 `TLayer.Index` 在瓦片的 `Height` 之内。消息会指出违反了哪一条。
+`ColdStart` 和 `Sweep` 只用于方法步进的瓦片（`ColdStart` 要在 `[GaussSeidel]` 下）。格子方法的输入必须是同一个瓦片的格子，层要在同一瓦片的地面格子下读取：`Layer<TCell, TTile, TLayer>` 需要旁边有同一 `TTile` 的 `Cell<TCell, Ground<TTile>>`，且 `TLayer.Index` 在瓦片的 `Height` 之内。消息会指出违反了哪一条。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS115
 public record struct PlatePos(int X, int Z);
@@ -3724,11 +3724,11 @@ public ref struct Diffuse
 
 ## EECS116 [#eecs116]
 
-**手写的瓦片步进和提交。** 警告。代码修复：把步进改成用 `ref` 接收瓦片（单元格方法则让 `out` 单元格用单元格自己的类型），并删掉提交，以及别处不再用到的缓冲类型。
+**手写的瓦片步进和提交。** 警告。代码修复：把步进改成用 `ref` 接收瓦片（格子方法则让 `out` 格子用格子自己的类型），并删掉提交，以及别处不再用到的缓冲类型。
 
-光环计算读的是遍历之前的单元格，所以要写进第二个缓冲区，再由另一个遍历在所有瓦片步进完后拷回去：两种缓冲区类型、每个单元格都拷一次、每个瓦片都打 tick。
+光环计算读的是遍历之前的格子，所以要写进第二个缓冲区，再由另一个遍历在所有瓦片步进完后拷回去：两种缓冲区类型、每个格子都拷一次、每个瓦片都打 tick。
 用 `ref` 接收瓦片的方法用 `Write(row)` 写行：遍历为每个瓦片保存第二个缓冲区，交换两者（每个瓦片 O(1)），只给变了的瓦片打 tick，
-不会变化的瓦片可以休眠。单元格方法的 `out` 单元格和当前单元格同类型时，也用同样的方式步进瓦片。当方法体只做这次拷贝时，在编译结束时报出。
+不会变化的瓦片可以休眠。格子方法的 `out` 格子和当前格子同类型时，也用同样的方式步进瓦片。当方法体只做这次拷贝时，在编译结束时报出。
 
 只有别处没有引用提交方法时，修复才删掉它。这时如果系统里只有这个提交，系统和它的 `AddSystem<T>()` 语句也一起删掉；缓冲的元素类型
 在别处没有引用时同样删掉。保留下来的提交由 [EECS121](#eecs121) 报告。
@@ -3784,11 +3784,11 @@ public ref struct Diffuse
 
 ## EECS117 [#eecs117]
 
-**每次遍历只传一个单元格的松弛迭代。** 建议（信息级别）。代码修复：加上 `[GaussSeidel]`，仅当网格的键带有可用来给瓦片着色的整数字段时提供。
+**每次遍历只传一个格子的松弛迭代。** 建议（信息级别）。代码修复：加上 `[GaussSeidel]`，仅当网格的键带有可用来给瓦片着色的整数字段时提供。
 
-对邻居取 `Min` 或 `Max` 的步进（距离场、洪水填充、气味）读的是上一次遍历留下的单元格，所以一个值每次只能传一个单元格。
+对邻居取 `Min` 或 `Max` 的步进（距离场、洪水填充、气味）读的是上一次遍历留下的格子，所以一个值每次只能传一个格子。
 [`[GaussSeidel]`](/zh/docs/guide/performance/grids) 原地写入：每次扫描读到刚写过的行，瓦片扫描到稳定为止，稳定的瓦片休眠。
-一次遍历后的结果和普通步进不同，所以当别的系统要在两次遍历之间读这个场（水、热、波）时，保持普通步进。只有当没有其他方法提到这些单元格时才报。
+一次遍历后的结果和普通步进不同，所以当别的系统要在两次遍历之间读这个场（水、热、波）时，保持普通步进。只有当没有其他方法提到这些格子时才报。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS117
 public record struct PlatePos(int X, int Z);
@@ -3905,7 +3905,7 @@ public ref struct Serve
 
 **每次调用都做检查的瓦片载入。** 建议（信息级别）。没有代码修复。
 
-`TileCursor` 的载入（`Load128`、`Load256`、`Load512`、`LoadVector`）会检查它读的单元格在带光环的行范围内。在生成器能追踪的列循环里
+`TileCursor` 的载入（`Load128`、`Load256`、`Load512`、`LoadVector`）会检查它读的格子在带光环的行范围内。在生成器能追踪的列循环里
 （`for (int x = 常量; x < TTile.Width; x += 常量)`，且没有别处写 `x`），它只检查一次首列和末列。其他地方载入依然正确，但每次调用都要检查。
 写成这样的循环，或用 `Columns(step)` 遍历行。
 
@@ -3964,9 +3964,9 @@ public ref struct Read
 
 ## EECS121 [#eecs121]
 
-**瓦片单元格被一个没人写的缓冲区覆盖。** 警告。没有代码修复。
+**瓦片格子被一个没人写的缓冲区覆盖。** 警告。没有代码修复。
 
-提交是在步进写完第二个缓冲区后，把它拷到瓦片单元格上。如果没有任何方法写这个缓冲区，拷贝就是每次遍历都把同样的旧值放回去。
+提交是在步进写完第二个缓冲区后，把它拷到瓦片格子上。如果没有任何方法写这个缓冲区，拷贝就是每次遍历都把同样的旧值放回去。
 这通常是步进改成用 `ref` 接收瓦片之后留下的东西。删掉拷贝、它所在的方法和缓冲区，或者在步进运行的地方写这个缓冲区。
 只是调整缓冲区大小（`SetCount`、`Clear`、`EnsureCapacity`）不算写入。没有修复，因为删掉拷贝会改变遍历的行为。
 
@@ -4067,10 +4067,10 @@ namespace Server
 
 ## EECS123 [#eecs123]
 
-**单元格方法的图层范围限制不了遍历。** 警告。没有代码修复。
+**格子方法的层范围限制不了遍历。** 警告。没有代码修复。
 
-接收实现了 `ITileLayers` 的组件的单元格方法，遍历只走 `From` 到 `To` 的层。只有当生成器能证明方法在空白行上算出什么时，才能跳过其他层：
-方法接收一个单元格、不读自己的位置（`X`、`Y`、`Z`）、没有按瓦片的结果时可以；或者能证明输出是常量时。否则遍历走所有层，图层范围没有任何作用。
+接收实现了 `ITileLayers` 的组件的格子方法，遍历只走 `From` 到 `To` 的层。只有当生成器能证明方法在空白行上算出什么时，才能跳过其他层：
+方法接收一个格子、不读自己的位置（`X`、`Y`、`Z`）、没有按瓦片的结果时可以；或者能证明输出是常量时。否则遍历走所有层，层范围没有任何作用。
 让空白行上的结果可证明（消息会说明为什么不能），或去掉这个参数。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS123
@@ -4241,9 +4241,9 @@ public ref struct Burning2
 
 ## EECS129 [#eecs129]
 
-**对世界里已经有的单例调用 `AddSingleton`。** 错误或警告，取决于代码。代码修复：改用 `GetOrAddSingleton` 取用，或用 `Set{Name}` 换值。
+**对 World 里已经有的单例调用 `AddSingleton`。** 错误或警告，取决于代码。代码修复：改用 `GetOrAddSingleton` 取用，或用 `Set{Name}` 换值。
 
-`AddSingleton<T>()` 添加世界里没有的单例，已经有了就抛 `InvalidOperationException`。如果它跟在一条一定会执行、并让世界拥有 `T` 的语句
+`AddSingleton<T>()` 添加 World 里没有的单例，已经有了就抛 `InvalidOperationException`。如果它跟在一条一定会执行、并让 World 拥有 `T` 的语句
 （`SetX`、`AddSingleton`、`GetOrAddSingleton`、`GetOrAddX`、`GetSingleton`）之后，是错误，因为一定抛异常。如果它在会重复运行的 `OnUpdate` 或
 `[ForEach]` 方法里，且之前没有 `Remove` 或 `Has` 检查，是警告，因为第二次运行起就抛。`GetOrAddSingleton<T>()` 从不抛。
 
@@ -4439,8 +4439,8 @@ public static class Game
 
 **一个程序集里有两个 `[ExportWorld]` 方法。** 错误。没有代码修复。
 
-一个原生库只导出一个世界：`easyecs_world_create` 只有一个符号。有两个 `[ExportWorld]` 方法时生成器无法选择，一个导出都不写。
-在一个方法里按配置决定创建哪种世界，或每种世界各建一个库。在编译结束时报出。
+一个原生库只导出一个 World：`easyecs_world_create` 只有一个符号。有两个 `[ExportWorld]` 方法时生成器无法选择，一个导出都不写。
+在一个方法里按配置决定创建哪种 World，或每种 World 各建一个库。在编译结束时报出。
 
 ```csharp tab="报告" doccheck=skip
 using EasyEcs.Native;
@@ -4530,7 +4530,7 @@ public static class Game
 
 **有导出却没有 `[ExportWorld]` 方法。** 警告。没有代码修复。
 
-导出的组件、单例和查询的函数都要接收 `[ExportWorld]` 方法创建的世界句柄。没有这个方法（或有两个，见 [EECS135](#eecs135)），生成器一个都不写。
+导出的组件、单例和查询的函数都要接收 `[ExportWorld]` 方法创建的 World 句柄。没有这个方法（或有两个，见 [EECS135](#eecs135)），生成器一个都不写。
 把这些特性放进作为共享库发布的那个项目里，和它的 `[ExportWorld]` 方法放在一起。在编译结束时报出。
 
 ```csharp tab="报告" doccheck=skip

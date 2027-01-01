@@ -484,7 +484,7 @@ bags synced: 7
 | 在缓冲的 span 上反复读改写很多遍 | 在 `stackalloc` 的 span 上算完，再复制一次进 `SetCount(n)` 返回的 span | 每一遍都在方法自己的内存上跑，缓冲只写一次 |
 | `Add` 之后还用之前的 span | 可能扩容的调用之后重新取 span | `Add`、`AddRange`、`Insert`、`SetCount`、`EnsureCapacity`、`TrimExcess` 都可能换数组 |
 | 超过 4 KB、反复出现又消失的缓冲（地形、大信箱） | 启动时把 [`MaxPooledLength`](#pool) 调到它们的长度 | 新缓冲重用销毁缓冲的列表，不再分配 |
-| World 涨到已知峰值的途中不断分配列表 | 启动时、设好 `MaxPooledLength` 之后调用 [`FillPool(peak)`](#pool) | 列表在第一个 tick 之前就付清 |
+| World 涨到已知峰值的途中不断分配列表 | 启动时、设好 `MaxPooledLength` 之后调用 [`FillPool(peak)`](#pool) | 列表在第一个 tick 之前就分配好 |
 | 只在部分行写入的 `ref` 缓冲 | 改成 [`Mut<DynamicBuffer<T>>`](/zh/docs/guide/changes/change-tracking#set-if-changed)（`x.Write().Add(…)`） | 只给写过的行打 tick（[EECS053](/zh/docs/guide/help/analyzer#eecs053)） |
 
 10 万个装 8 件物品的背包，每 tick 有 1,000 个交易一件物品，再由一个 `[Changed]` 系统发送变化的背包
@@ -492,7 +492,7 @@ bags synced: 7
 
 <BenchTable bench="DynamicBufferBenchmark" />
 
-缓冲和它替代的列表在上表里并排实测，而且背包的任何改动都逃不过追踪。
+除了表里的耗时，缓冲还多给一项 `List<T>` 没有的保证：背包的任何改动都逃不过追踪。
 
 1,000 个 Actor 各带一个装 4 条消息的信箱，每次操作先卸载再重新加载（`BufferChurnBenchmark`）：新缓冲直接接过已销毁缓冲的列表。
 
@@ -508,7 +508,7 @@ bags synced: 7
 - **空缓冲不持有列表**，预制体给实例的空缓冲（不带元素的 `SetBuffer<T>()`）也一样：写入第一个元素时才从池里取列表。`LoadEntities`
   和 `Load` 把每个缓冲读进池里取来的列表，再把这个列表直接交给实体，不再复制一遍。
 - **`TrimExcess`** 把曾经变大的列表多余的空间还回去。缓冲为空时，它把列表还给池：缓冲不再持有列表，任何 `T` 缓冲的下一次
-  首次写入会重用它。只在实体活跃时才用的临时缓冲（模拟一阵一阵跑、中间会休眠的那一步），空闲期间就不占内存。
+  首次写入会重用它。只在实体活跃时才用的临时缓冲（比如一阵一阵模拟、中间会休眠的实体的工作缓冲），空闲期间就不占内存。
 - **并行方法** 可以接收 `ref DynamicBuffer<T>`：每个块只写自己那些实体的列表。
 - **共享的列表** 在被写入之前没有开销；每个持有者的第一次写入复制一份。
 

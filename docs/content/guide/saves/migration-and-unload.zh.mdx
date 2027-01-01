@@ -6,7 +6,7 @@ icon: ArrowRightLeft
 ---
 
 玩家穿过传送门进入另一个区域的 World，或者被交给另一台服务器。他的实体、物品和宠物必须一起过去，彼此之间的指向也不能断。
-`SaveEntities` / `LoadEntities` 通过字节传送这些实体，`MoveEntities` 直接把它拷进同一线程的另一个 World，两者都会把其中的
+`SaveEntities` / `LoadEntities` 通过字节传送这些实体，`MoveEntities` 直接把它们拷进同一线程的另一个 World，两者都会把其中的
 `EntityId` 改写成新实体的 id。长期运行的服务器还要在不重启的情况下替换游戏逻辑：`RemoveTypes` 把插件的系统和组件从 World 中移除，
 它所在的可回收 `AssemblyLoadContext` 就能卸载，新版本再加载存下来的数据。
 
@@ -127,7 +127,7 @@ neighbor.CopyEntities<Ghost>(world, CollectionsMarshal.AsSpan(border), Ghosts.Se
 - 清理组件从不复制。索引和分组会记录副本，副本的组件算作已写入。
 - 每次调用都创建新 id 的新实体。要每个 tick 刷新边界，先删掉旧的幽灵行（对 `With<Ghost>` 调 `DestroyAll`），再复制一次。
 - 目标里已经有的唯一键会让整次复制被拒绝（`InvalidOperationException`）；标签不能是唯一组件（`ArgumentException`）。
-- 复制按「一段相邻的行拷一次列」计费，所以副本带多个组件、id 顺着表的行序时划算。只有一个很窄的组件、行又分散时，
+- 复制开销按“每段相邻的行拷一次列”算，所以副本带多个组件、id 顺着表的行序时划算。只有一个很窄的组件、行又分散时，
   用 `CreateEntity` 循环一样快。
 
 ### 只存需要持久化的部分 [#records]
@@ -550,7 +550,7 @@ saving 0v1: 650 gold
 
 ## 最佳实践 [#best-practices]
 
-- **整个家族一次搬走**：用 `Descendants` 和索引收集，父在子前。
+- **整组实体一次搬走**：用 `Descendants` 和索引收集，父在子前。
 - **`ComponentSet` 只建一次**，放在 `static readonly` 字段里；持久化与不持久化两边，列较少的那一边。
 - **大量实体同时到达或离开时，用 `[ForEach(MaxRows = N)]` 限制每个 tick 的量。**
 - **宿主的类型不放进插件里**，热重载就永远不会丢掉它们。

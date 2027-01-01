@@ -245,7 +245,7 @@ public ref struct TakeHits
 [EECS061](/zh/docs/guide/help/analyzer#eecs061) 是新规则：`ForEachParallel` 之后读并行 job 的字段（每一块跑的是副本）。代码修复改用 `ForEach`；
 要用满所有核，像上面那样用 `Reduce<T>` 参数。
 
-[EECS071](/zh/docs/guide/help/analyzer#eecs071) 是新规则：`[ForEach]` 方法里的 `Random.Shared` 或 `new Random(...)`，它们的数没有一次运行能重现。
+[EECS071](/zh/docs/guide/help/analyzer#eecs071) 是新规则：`[ForEach]` 方法里的 `Random.Shared` 或 `new Random(...)`，这样抽出的随机数，换一次运行就无法复现。
 代码修复改为从单例 [`EntityRandom`](/zh/docs/reference/entityrandom) 抽取，World 需要这个单例（`world.SetEntityRandom(Seed: seed)`；每次 `Update()` 会推进它的 tick）：
 
 ```csharp tab="4.7" doccheck=expect-EECS071
@@ -699,7 +699,7 @@ world.Update();
 
 ## v4.0 → v4.1 [#v4-0-to-v4-1]
 
-有几个 API 变了（先列出来）。为 4.0 写的其他代码不用改就能编译，除非它把 `Query` 的结果存进字段、跨 `await` 使用、在 lambda
+有几个 API 变了，下面先列出它们。为 4.0 写的其他代码不用改就能编译，除非它把 `Query` 的结果存进字段、跨 `await` 使用、在 lambda
 里捕获、在迭代器或 LINQ 里使用，或者当作泛型参数传递：这些结果现在是 ref struct。存储从“每种组件一列（按实体 id 下标）”换成了原型（archetype）表（每个实体一行，列按
 64 字节对齐），有几处行为因此变了。
 

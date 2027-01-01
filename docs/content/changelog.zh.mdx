@@ -63,7 +63,7 @@ icon: RotateCcwClock
 
 **网格与邻居**
 
-- 瓦片（tile）：方法只算网格里的一个单元格（`Cell<TCell, TTile>`）和它的邻居，邻居可以跨瓦片边界，生成器写成向量循环。
+- 瓦片（tile）：方法只算网格里的一个格子（`Cell<TCell, TTile>`）和它的邻居，邻居可以跨瓦片边界，生成器写成向量循环。
   格子方法可以读取多个格子、写出多个格子，并按瓦片返回总计（`ref Reduce<T>`）。
   第二份缓冲由生成器管理，稳定下来的瓦片可以休眠，常见的瓦片声明写一个 `[Tile]` 即可。`Tile` 方法可以用 `c.Columns(step)` 按列遍历一行，用 `col.Store` 写回。见
   [网格](/zh/docs/guide/performance/grids)。
@@ -136,7 +136,7 @@ icon: RotateCcwClock
 - World 的非托管内存改由 mimalloc 分配：gen2 回收更少，创建、扩容、捕获和加载更快。包里带有 Linux、Windows 和 macOS（x64 与
   ARM64）的库，Native AOT 程序静态链接它，WebAssembly 应用在构建时编译它；其他平台内存仍在 .NET 堆上。见
   [决策](/zh/docs/decisions#d170-mimalloc)。
-- Linux 上的大世界使用 2 MiB 页，`Reserve` 时就把缺页做完。见[决策](/zh/docs/decisions#d163-populate-reservations)。
+- Linux 上的大 World 使用 2 MiB 页，`Reserve` 时就把缺页做完。见[决策](/zh/docs/decisions#d163-populate-reservations)。
 - `Capture(into)` 和 `Restore` 只复制上次之后写过的部分，超过末级缓存的复制绕过缓存写入，向量循环写它不读取的列时也一样。克隆或预制体实例共享缓冲列表，直到
   有一方写它。见关于[快照](/zh/docs/decisions#d152-fewer-copies)和[共享缓冲](/zh/docs/decisions#d124-shared-buffers)的决策。
 - 并行遍历：不均匀或很重的行会分到所有线程上，小遍历和归约的开销与串行方法相当，行之间争用共享状态的遍历不再比单线程慢很多。
@@ -158,7 +158,7 @@ icon: RotateCcwClock
 - 唯一索引把每个键的实体存在键自己的记录里，不再为每个键分配数组；`SetAll` 对匹配的 64 行一次填充；`MoveEntities` 更快。
 - 缓冲回收池跨线程共享，预制体的空缓冲不占列表，`LoadEntities` 直接交出读出来的列表，对空缓冲调用 `TrimExcess` 归还它的列表。
   见[动态缓冲](/zh/docs/guide/data/dynamic-buffers#pool)。
-- `Reserve` 同时预留索引键、清理行、空闲 id 和索引记录，预留过的世界增长到峰值时不分配任何内存。见
+- `Reserve` 同时预留索引键、清理行、空闲 id 和索引记录，预留过的 World 增长到峰值时不分配任何内存。见
   [预制体](/zh/docs/guide/basics/prefabs#reserve)。
 - 遍历多字段组件的向量循环：只涉及一个字段的语句（`Y` 上的重力、落地判断）在拆开字段更费时时不再拆开，条件下递减的计时器也少用几条指令。见
   [决策](/zh/docs/decisions#d197-fields-in-place)。
@@ -205,12 +205,12 @@ icon: RotateCcwClock
 
 ### 修复 [#v4-8-0-fixes]
 
-- `[ForEach]` 方法按 `ref` 接收的值如果就在这一遍所用的组件或单例里，或在一行从别的实体（通过 `Lookup<T>` 或任何 `Entity`）、瓦片、缓冲、数组或静态字段读到的内容里，后面的行现在能读到前面的行写下的值。以前每段连续的行用一份副本，
+- `[ForEach]` 方法按 `ref` 接收的某个值，可能同时位于本次遍历接收的组件或单例里，或者位于某一行读到的别处数据里：别的实体（通过 `Lookup<T>` 或任何 `Entity`）、瓦片、缓冲、数组、静态字段。这种情况下，后面的行现在能读到前面的行写入的值。以前每段连续的行用一份副本，
   这些行读到的是这段开始前的值。
 - 辅助方法交换自己的值参数（`(a, b) = (b, a)`）时，`[ForEach]` 方法不再改写调用方的组件；方法所在的类声明了私有的 `static readonly` 字段并读取它时，现在能编译。
 - 销毁自己的行的向量循环，在有其他实体链接到这些行时，按方法的顺序释放 id；遍历清理组件、或查询点名链接组件时，结果和方法一致。
 - World 有值索引、唯一索引或关系索引时，或实体缺少所在表里的某个组件时，`Restore`、`Load` 和 `LoadEntities` 不再每次调用都分配。
-  两次存档之间世界变大时，加载不再每次复制全部 id 记录。
+  两次存档之间 World 变大时，加载不再每次复制全部 id 记录。
 - `Capture(into)` 和 `Restore` 把每行的 `DynamicBuffer` 和关系链接复制进该行已有的列表，不再每行丢一个列表给 GC。
 - 并行方法通过 `Maybe<T>` 写追踪组件时不再丢失 tick（此前 `[Changed<T>]` 系统会漏掉行）。见
   [决策](/zh/docs/decisions#d94-optional-writes)。

@@ -131,7 +131,7 @@ public ref struct DangerSystem
 - 把它们的边缘读成光环，
 - 对每一行格子跑向量循环，
 - 能从你的方法证明全零格子算出什么时，直接填好这样的行而不运行，
-- `Parallel = true` 时在世界的线程上并行处理瓦片。
+- `Parallel = true` 时在 World 的线程上并行处理瓦片。
 
 除了格子之外，方法还可以接收瓦片实体的组件、单例和你传入的值。每一行是向量循环，结果和逐格运行你的方法逐位相同。
 用非常量偏移读格子，或把格子传给辅助方法，会让每个格子都走你的方法（[EECS055](/zh/docs/guide/help/analyzer#eecs055) 会指出）。
@@ -534,7 +534,7 @@ plate 1: threat on it 0, peak danger 4, at its west edge 4
 | `ChangedEdges` | O(瓦片的格子数) |
 | 内存 | 你声明的缓冲，加上每个线程每种瓦片类型一块带填充的纹理 |
 
-没有瓦片或格子参数的世界不付任何代价。
+没有瓦片或格子参数的 World 不付任何代价。
 
 <BenchTable bench="TileStencilBenchmark" />
 
