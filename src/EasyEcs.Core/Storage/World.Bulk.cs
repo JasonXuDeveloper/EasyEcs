@@ -200,35 +200,45 @@ public sealed partial class World
     {
         var op = new SetOp<T> { Value = value, Bit = ComponentType<T>.Bit };
         bool pass = false;
-        using (Structural())
+        try
         {
-            marks.CheckUnmoved();
-            if (ComponentType<T>.Unique)
+            using (Structural())
             {
-                var index = UniqueIndex(op.Bit);
-                index.BeginBatch();
-                var claim = new ClaimOp<T> { Index = Unsafe.As<IUniqueOf<T>>(index), Value = value, Bit = op.Bit };
-                WalkMarks(marks, ref claim, ref pass);
+                marks.CheckUnmoved();
+                if (ComponentType<T>.Unique)
+                {
+                    var index = UniqueIndex(op.Bit);
+                    index.BeginBatch();
+                    var claim = new ClaimOp<T> { Index = Unsafe.As<IUniqueOf<T>>(index), Value = value, Bit = op.Bit };
+                    WalkMarks(marks, ref claim, ref pass);
+                }
+
+                WalkMarks(marks, ref op, ref pass);
             }
-
-            WalkMarks(marks, ref op, ref pass);
         }
-
-        EndMarks(marks, pass);
+        finally
+        {
+            EndMarks(marks, pass);
+        }
     }
 
     internal void RemoveMarked<T>(MarkedRows marks) where T : struct, IComponent
     {
         var op = new RemoveMarkedOp { Remove = new RemoveOp { Bit = ComponentType<T>.Bit } };
         bool pass = false;
-        using (Structural())
+        try
         {
-            marks.CheckUnmoved();
-            WalkMarks(marks, ref op, ref pass);
-            if (_targetCount != 0) FollowLinks(); // a retired entity freed by losing its last cleanup component
+            using (Structural())
+            {
+                marks.CheckUnmoved();
+                WalkMarks(marks, ref op, ref pass);
+                if (_targetCount != 0) FollowLinks(); // a retired entity freed by losing its last cleanup component
+            }
         }
-
-        EndMarks(marks, pass);
+        finally
+        {
+            EndMarks(marks, pass);
+        }
     }
 
     internal void DisableMarked<T>(MarkedRows marks) where T : struct, IComponent
@@ -236,63 +246,78 @@ public sealed partial class World
         Entity.ThrowIfNotDisableable<T>();
         var op = new DisableOp { Bit = ComponentType<T>.Bit, Tag = DisabledType<T>.Bit };
         bool pass = false;
-        using (Structural())
+        try
         {
-            marks.CheckUnmoved();
-            WalkMarks(marks, ref op, ref pass);
+            using (Structural())
+            {
+                marks.CheckUnmoved();
+                WalkMarks(marks, ref op, ref pass);
+            }
         }
-
-        EndMarks(marks, pass);
+        finally
+        {
+            EndMarks(marks, pass);
+        }
     }
 
     internal void EnableMarked<T>(MarkedRows marks) where T : struct, IComponent
     {
         var op = new EnableOp<T> { Bit = ComponentType<T>.Bit, Tag = DisabledType<T>.Bit };
         bool pass = false;
-        using (Structural())
+        try
         {
-            marks.CheckUnmoved();
-            if (ComponentType<T>.Unique)
+            using (Structural())
             {
-                var index = UniqueIndex(op.Bit);
-                index.BeginBatch();
-                var claim = new ClaimKeptOp<T> { Index = Unsafe.As<IUniqueOf<T>>(index), Bit = op.Bit, Tag = op.Tag };
-                WalkMarks(marks, ref claim, ref pass);
+                marks.CheckUnmoved();
+                if (ComponentType<T>.Unique)
+                {
+                    var index = UniqueIndex(op.Bit);
+                    index.BeginBatch();
+                    var claim = new ClaimKeptOp<T> { Index = Unsafe.As<IUniqueOf<T>>(index), Bit = op.Bit, Tag = op.Tag };
+                    WalkMarks(marks, ref claim, ref pass);
+                }
+
+                WalkMarks(marks, ref op, ref pass);
             }
-
-            WalkMarks(marks, ref op, ref pass);
         }
-
-        EndMarks(marks, pass);
+        finally
+        {
+            EndMarks(marks, pass);
+        }
     }
 
     internal void DestroyMarked(MarkedRows marks)
     {
         PrepareCascade();
         bool pass = false;
-        using (Structural())
+        try
         {
-            marks.CheckUnmoved();
-            // A table whose every row is marked is freed at once (no row moves, one clear), as DestroyAll frees one, its
-            // ids in row order; the others row by row. Tables in the order the pass marked them: the method's order. Where
-            // entities link to others by a rule, every table goes row by row and what follows a row goes right after it, as
-            // it does in the method: the ids are freed, and logged, in its order.
-            bool links = HasRuleLinks();
-            var op = new DestroyMarkedOp();
-            for (int start = 0, end; start < marks.Count; start = end)
+            using (Structural())
             {
-                var table = marks.Table(start);
-                int marked = BitOperations.PopCount(marks.Bits(start));
-                for (end = start + 1; end < marks.Count && ReferenceEquals(marks.Table(end), table); end++) marked += BitOperations.PopCount(marks.Bits(end));
-                if (!links && marked == table.Count && table.Count == table.AliveCount && !table.HasCleanup && Volatile.Read(ref PassDepth) == (pass ? 1 : 0))
-                    FreeTable(table, ascending: true); // no other pass runs (the walk's own leaves this table's rows alone)
-                else WalkTable(marks, start, end, ref op, ref pass);
+                marks.CheckUnmoved();
+                // A table whose every row is marked is freed at once (no row moves, one clear), as DestroyAll frees one, its
+                // ids in row order; the others row by row. Tables in the order the pass marked them: the method's order. Where
+                // entities link to others by a rule, every table goes row by row and what follows a row goes right after it, as
+                // it does in the method: the ids are freed, and logged, in its order.
+                bool links = HasRuleLinks();
+                var op = new DestroyMarkedOp();
+                for (int start = 0, end; start < marks.Count; start = end)
+                {
+                    var table = marks.Table(start);
+                    int marked = BitOperations.PopCount(marks.Bits(start));
+                    for (end = start + 1; end < marks.Count && ReferenceEquals(marks.Table(end), table); end++) marked += BitOperations.PopCount(marks.Bits(end));
+                    if (!links && marked == table.Count && table.Count == table.AliveCount && !table.HasCleanup && Volatile.Read(ref PassDepth) == (pass ? 1 : 0))
+                        FreeTable(table, ascending: true); // no other pass runs (the walk's own leaves this table's rows alone)
+                    else WalkTable(marks, start, end, ref op, ref pass);
+                }
+
+                StorageVersion++;
             }
-
-            StorageVersion++;
         }
-
-        EndMarks(marks, pass);
+        finally
+        {
+            EndMarks(marks, pass);
+        }
     }
 
     /// <summary>Whether any entity links to another by a rule that a destroy applies (the rules prepared).</summary>
@@ -384,10 +409,10 @@ public sealed partial class World
     /// </summary>
     internal void EachMarked<TJob>(MarkedRows marks, ref TJob job) where TJob : struct, IMarkedRow, allows ref struct
     {
-        marks.CheckUnmoved();
         BeginPass();
         try
         {
+            marks.CheckUnmoved();
             for (int r = 0; r < marks.Count; r++)
             {
                 var table = marks.Table(r);
@@ -407,7 +432,10 @@ public sealed partial class World
         }
     }
 
-    /// <summary>After a walk: the pass it opened ended (its tombstones closed, outside the gate), the marks returned.</summary>
+    /// <summary>
+    /// After a walk, one a refused change ended too (a unique key taken, rows that moved): the pass it opened ended (its
+    /// tombstones closed, outside the gate), the marks returned.
+    /// </summary>
     private void EndMarks(MarkedRows marks, bool pass)
     {
         if (pass) EndPass();

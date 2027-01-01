@@ -1,3 +1,4 @@
+using System;
 using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
@@ -84,7 +85,7 @@ public class BulkTests
         Assert.That(world.EnableAll<Stun>(), Is.EqualTo(130));
         for (int i = 0; i < entities.Length; i++) Assert.That(entities[i].Get<Stun>().Ticks, Is.EqualTo(i));
 #pragma warning disable EECS048 // the refused call itself
-        Assert.Throws<System.InvalidOperationException>(() => world.DisableAll<ChildOf>());
+        Assert.Throws<InvalidOperationException>(() => world.DisableAll<ChildOf>());
 #pragma warning restore EECS048
     }
 
@@ -103,5 +104,85 @@ public class BulkTests
         Assert.That(world.EnableAll<Armor>(), Is.EqualTo(200));
         Assert.That(world.Count<Health>(QueryFilter.Create().Changed<Armor>(since)), Is.EqualTo(200));
         for (int i = 0; i < entities.Length; i++) Assert.That(entities[i].Read<Armor>().Value, Is.EqualTo(i));
+    }
+
+    // Marks the rows with at most `most` health, as the vector loop of `if (hp.Value <= most) unit.SetX();` does.
+    private ref struct MarkWeak(MarkedRows marks, int most) : IForEachBatch<Health>, INoStructuralChanges
+    {
+        public static int WriteMask => 0;
+
+        public readonly void Execute(EntitySpan entities, Span<Health> health)
+        {
+            for (int i = 0; i < health.Length; i++) marks.Mark(in entities, i, health[i].Value <= most ? 1UL : 0);
+        }
+    }
+
+    private static MarkedRows Weak(World world, int most)
+    {
+        var marks = MarkedRows.Rent(world);
+        var job = new MarkWeak(marks, most);
+        world.ForEachBatch<Health, MarkWeak>(ref job);
+        return marks;
+    }
+
+    [Test]
+    public void MarkedRowsClaimTheirUniqueKeysBeforeOneChanges()
+    {
+        using var world = new World();
+        var accounts = world.Index<Login, int>();
+        var units = new Entity[3];
+        for (int i = 0; i < units.Length; i++) units[i] = world.CreateEntity(new Health(i), new Login(i));
+
+        Weak(world, 0).SetAll(new Login(7));
+        Assert.That((accounts.Get(7), accounts.Count(0)), Is.EqualTo((units[0], 0)));
+        Assert.Throws<InvalidOperationException>(() => Weak(world, 1).SetAll(new Login(8)), "two rows, one key");
+        Assert.Throws<InvalidOperationException>(() => Weak(world, 0).SetAll(new Login(2)), "another entity's key");
+        Assert.That((units[0].Read<Login>().Id, units[1].Read<Login>().Id, accounts.Count(8)), Is.EqualTo((7, 1, 0)));
+
+        // A disabled component gives its key free; enabled, it takes the kept one back.
+        Weak(world, 1).DisableAll<Login>();
+        Assert.That((accounts.Count(7), accounts.Count(1), accounts.Count(2)), Is.EqualTo((0, 0, 1)));
+        Weak(world, 1).EnableAll<Login>();
+        Assert.That((accounts.Get(7), accounts.Get(1)), Is.EqualTo((units[0], units[1])));
+        Weak(world, 1).DisableAll<Login>();
+        units[2].Set(new Login(1));
+        Assert.Throws<InvalidOperationException>(() => Weak(world, 1).EnableAll<Login>(), "the kept key was taken meanwhile");
+        Assert.That(units[0].IsDisabled<Login>() && units[1].IsDisabled<Login>(), Is.True, "none is enabled");
+        Assert.That((accounts.Count(7), accounts.Get(1)), Is.EqualTo((0, units[2])));
+
+        // A refused change ends its pass: rows removed from here on leave no tombstones, and a trim is taken.
+        units[2].Destroy();
+        world.TrimExcess();
+        Weak(world, 1).EnableAll<Login>();
+        Assert.That((accounts.Get(7), accounts.Get(1)), Is.EqualTo((units[0], units[1])));
+    }
+
+    [Test]
+    public void MarksOfRowsThatMovedAreRefusedOnce()
+    {
+        using var world = new World();
+        var units = new Entity[100];
+        for (int i = 0; i < units.Length; i++) units[i] = world.CreateEntity(new Health(i));
+        var marks = Weak(world, 9);
+        units[3].Destroy(); // the last row fills its place
+        Assert.That(() => marks.SetAll(new Stun(1)), Throws.InvalidOperationException.With.Message.Contains("moved"));
+        Assert.That(world.Count<Stun>(), Is.Zero);
+        Weak(world, 9).SetAll(new Stun(1)); // the next pass's marks start empty
+        Assert.That(world.Count<Stun>(), Is.EqualTo(9));
+    }
+
+    [Test]
+    public void EnableAllOfAGroupedComponentMovesEachRowToItsGroup()
+    {
+        using var world = new World();
+        world.GroupBy<Zone>();
+        var units = new Entity[100];
+        for (int i = 0; i < units.Length; i++) units[i] = world.CreateEntity(new Zone(i % 3), new Health(i));
+        Assert.That(world.DisableAll<Zone>(), Is.EqualTo(100));
+        Assert.That(world.EnableAll<Zone>(QueryFilter.Create().With<Health>()), Is.EqualTo(100));
+        for (int zone = 0; zone < 3; zone++)
+            foreach (var row in world.Read<Zone, Health>(QueryFilter.Create().InGroup<Zone>(zone)))
+                Assert.That((row.Component1.Id, row.Component2.Value % 3), Is.EqualTo((zone, zone)));
+        Assert.That(world.Count<Zone>(QueryFilter.Create().InGroup<Zone>(0)), Is.EqualTo(34));
     }
 }
