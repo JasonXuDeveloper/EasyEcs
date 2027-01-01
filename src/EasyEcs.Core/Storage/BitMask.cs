@@ -155,9 +155,6 @@ internal struct BitMask : IEquatable<BitMask>
         return copy;
     }
 
-    /// <summary>True when bits past 255 have storage.</summary>
-    public readonly bool HasOverflow => _overflow != null;
-
     /// <summary>The storage of bits past 255 (null: none).</summary>
     public readonly Vector256<long>[] Overflow => _overflow;
 

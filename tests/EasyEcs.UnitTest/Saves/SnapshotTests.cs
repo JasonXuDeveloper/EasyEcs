@@ -370,4 +370,28 @@ public class SnapshotTests
         world.Restore(snapshot);
         Assert.That(unit.Read<Armor>().Value, Is.EqualTo(7));
     }
+
+    [Test]
+    public void ManyDroppedSnapshotsLeaveTheKeptOnesRestoring()
+    {
+        using var world = new World();
+        for (int i = 0; i < 100; i++) world.CreateEntity(new Health(i), new Frozen());
+        var kept = world.Capture();
+        for (int i = 0; i < 40; i++)
+        {
+            if (i % 8 == 0) GC.Collect(); // the dropped ones go from the world's list
+            Drop(world);
+        }
+
+        world.DestroyAll<Health>();
+        for (int i = 0; i < 1_000; i++) world.CreateEntity(new Position(i, 0));
+        world.TrimExcess(); // keeps the table the kept one holds rows of
+        world.Restore(kept);
+        Assert.That((world.EntityCount, world.Count<Health>(QueryFilter.Create().With<Frozen>()), world.Count<Position>()), Is.EqualTo((100, 100, 0)));
+        world.DestroyAll<Health>();
+        Assert.That(world.EntityCount, Is.Zero);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void Drop(World world) => world.Capture();
+    }
 }

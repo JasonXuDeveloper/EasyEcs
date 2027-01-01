@@ -126,4 +126,23 @@ public class GroupTests
         foreach (var _ in world.Query<Zone>())
             Assert.Throws<InvalidOperationException>(() => world.GroupBy<Zone>());
     }
+
+    [Test]
+    public void AGroupWhoseEmptyTableWasTrimmedGetsANewOne()
+    {
+        using var world = new World();
+        world.GroupBy<Zone>();
+        var stays = world.CreateEntity(new Zone(0), new Health(1));
+        var moves = world.CreateEntity(new Zone(0), new Health(2));
+        for (int i = 0; i < 3; i++)
+        {
+            moves.Set(new Zone(1));
+            Assert.That(world.Count<Health>(QueryFilter.Create().InGroup<Zone>(1)), Is.EqualTo(1));
+            moves.Set(new Zone(0));
+            world.TrimExcess(); // drops zone 1's empty table, which the move above led to
+        }
+
+        Assert.That(world.Count<Health>(QueryFilter.Create().InGroup<Zone>(0)), Is.EqualTo(2));
+        Assert.That((stays.Read<Health>().Value, moves.Read<Health>().Value), Is.EqualTo((1, 2)));
+    }
 }

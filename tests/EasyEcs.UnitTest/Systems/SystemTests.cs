@@ -216,6 +216,9 @@ public class SystemTests
         var x = world.AddSystem<X>();
         var again = world.AddSystem<Tick>();
         Assert.That((tick.IsAlive, x.IsAlive, again.IsAlive, again == tick), Is.EqualTo((false, true, true, false)));
+        Assert.That((tick.ToString(), x.ToString(), again.ToString()), Is.EqualTo(("stale system", "X", "Tick")));
+        Assert.That(new HashSet<object> { tick, x, again, world.System<X>() }, Has.Count.EqualTo(3));
+        Assert.That((x != again, x != world.System<X>(), x.Equals((object)"X")), Is.EqualTo((true, false, false)));
     }
 
     [Test]

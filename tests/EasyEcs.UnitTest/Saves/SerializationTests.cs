@@ -28,6 +28,20 @@ public partial struct Vitals : IComponent { public int Hp; public int Mana; }
 [NinoFormerName("EasyEcs.UnitTest.Stats")]
 public struct RawStats : IComponent { public int Hp; }
 
+// One raw and one managed component as three builds wrote them: a field more, a field of another type.
+public struct SpotXY : IComponent { public int X, Y; }
+[NinoFormerName("EasyEcs.UnitTest.SpotXY")]
+public struct SpotXYZ : IComponent { public int X, Y, Z; }
+[NinoFormerName("EasyEcs.UnitTest.SpotXY")]
+public struct SpotFloats : IComponent { public float X, Y; }
+[NinoType]
+public partial struct Dispatch : IComponent { public string Text; public int Stamp; }
+[NinoType, NinoFormerName("EasyEcs.UnitTest.Dispatch")]
+public partial struct ShortDispatch : IComponent { public string Text; }
+
+/// <summary>A component a later build no longer has.</summary>
+public struct Discarded : IComponent { public int X; }
+
 // A restart's types: configuration the new version brings, a world-local cache Nino cannot write, persisted balances.
 [NinoType]
 public partial struct Config : ISingletonComponent { public int Rate; }
@@ -634,5 +648,188 @@ public class SerializationTests
         world.LoadKeeping(output.WrittenSpan, in NewConfig);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
         Assert.That((world.Count<Balance>(), world.GetSingleton<Config>().Rate, world.HasSingleton<Cache>()), Is.EqualTo((1000, 1, false)));
+    }
+
+    [Test]
+    public void AComponentWhoseSizeOrFieldsChangedIsRefused()
+    {
+        Assert.That(Reload<SpotXY, SpotXYZ>(new SpotXY { X = 1 }), Does.Contain("size").And.Contain("8 bytes saved, 12 now"));
+        Assert.That(Reload<SpotXY, SpotFloats>(new SpotXY { X = 1 }), Does.Contain("The fields of").And.Contain("changed"));
+        Assert.That(Reload<Dispatch, ShortDispatch>(new Dispatch { Text = "a", Stamp = 2 }), Does.Contain("The fields of").And.Contain("changed"));
+
+        // Saved by the build with TOld, loaded by the one with TNew: the message of the refusal.
+        static string Reload<TOld, TNew>(TOld value) where TOld : struct, IComponent where TNew : struct, IComponent
+        {
+            Type[] builds = [typeof(SpotXY), typeof(SpotXYZ), typeof(SpotFloats), typeof(Dispatch), typeof(ShortDispatch)];
+            try
+            {
+                TypeRegistry.Forget(type => Array.IndexOf(builds, type) >= 0 && type != typeof(TOld));
+                using var world = new World();
+                world.CreateEntity(value, new Position(1, 1));
+                var bytes = Save(world);
+                TypeRegistry.Forget(type => type == typeof(TOld));
+                TypeRegistry.Component<TNew>();
+                using var loaded = new World();
+                var mine = loaded.CreateEntity(new Health(3));
+                string message = Assert.Throws<InvalidDataException>(() => loaded.Load(bytes))!.Message;
+                Assert.That((loaded.EntityCount, mine.Read<Health>().Value), Is.EqualTo((1, 3)), "the world stays as it was");
+                return message;
+            }
+            finally
+            {
+                TypeRegistry.Component<SpotXY>();
+                TypeRegistry.Component<SpotXYZ>();
+                TypeRegistry.Component<SpotFloats>();
+                TypeRegistry.Component<Dispatch>();
+                TypeRegistry.Component<ShortDispatch>();
+            }
+        }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TablesThatDifferByATypeNoLongerKnownLoadIntoOne(bool partlyFirst)
+    {
+        // Two tables of positions and health, one of them with a component the loading build lacks; in one of the two
+        // some rows lack their health.
+        const int count = 100;
+        byte[] bytes;
+        try
+        {
+            using (var world = new World())
+            {
+                for (int i = 0; i < 2 * count; i++)
+                {
+                    var e = world.CreateEntity(new Position(i, 0), new Health(i));
+                    if (i >= count) e.Set(new Discarded { X = i });
+                }
+
+                int from = partlyFirst ? 0 : count;
+                for (int i = from; i < from + count; i += 3) world.GetEntity(new EntityId(i, 1)).Remove<Health>(); // in place
+                bytes = Save(world);
+            }
+
+            TypeRegistry.Forget(type => type == typeof(Discarded));
+            using var loaded = new World();
+            loaded.Load(bytes);
+            Assert.That((loaded.Count<Position>(), loaded.Count<Health>()), Is.EqualTo((2 * count, 2 * count - 34)));
+            foreach (var row in loaded.Read<Position>())
+            {
+                int i = (int)row.Position.X;
+                bool lacks = i < count == partlyFirst && i % count % 3 == 0;
+                Assert.That((row.Entity.TryGet<Health>(out var health), health.Value), Is.EqualTo((!lacks, lacks ? 0 : i)), $"entity {i}");
+            }
+        }
+        finally
+        {
+            TypeRegistry.Component<Discarded>();
+        }
+    }
+
+    [Test]
+    public void ASaveWithAnyNumberDamagedLoadsOrIsRefusedAsDamaged()
+    {
+        byte[] bytes;
+        using (var world = new World())
+        {
+            world.CreateEntity(new Position(1, 2), new Title { Text = "kept" }).Set(new DynamicBuffer<DynamicBufferTests.Loot>());
+            var e = world.CreateEntity(new Position(1, 2), new Health(3));
+            e.Remove<Health>();
+            world.CreateEntity(new Health(3)).Destroy();
+            world.AddSingleton<Score>() = new Score(1, 1);
+            bytes = Save(world);
+        }
+
+        using var loaded = new World();
+        foreach (int number in new[] { -1, 1 << 20, int.MaxValue, int.MinValue })
+            for (int at = 0; at + 4 <= bytes.Length; at++)
+            {
+                var damaged = bytes.AsSpan().ToArray();
+                BitConverter.TryWriteBytes(damaged.AsSpan(at), number);
+                try
+                {
+                    loaded.Load(damaged);
+                }
+                catch (InvalidDataException)
+                {
+                    loaded.Load(bytes); // what a refused load read does not reach the next one
+                    Assert.That((loaded.EntityCount, loaded.Count<Position>(), loaded.Count<Title>(), loaded.Count<Health>(), loaded.Count<DynamicBuffer<DynamicBufferTests.Loot>>()),
+                        Is.EqualTo((2, 2, 1, 0, 1)), $"after {number} at {at}");
+                }
+                catch (Exception e)
+                {
+                    Assert.Fail($"{number} at {at} of {bytes.Length}: {e}");
+                }
+            }
+    }
+
+    [Test]
+    public void AWorldsFirstLoadRefusedLeavesNothingToTheNext()
+    {
+        byte[] bytes;
+        using (var world = new World())
+        {
+            world.CreateEntity(new Position(1, 2), new Title { Text = "kept" });
+            world.CreateEntity(new Health(3));
+            world.AddSingleton<Score>() = new Score(1, 1);
+            bytes = Save(world);
+        }
+
+        for (int length = 0; length < bytes.Length; length++)
+        {
+            using var loaded = new World();
+            Assert.Throws<InvalidDataException>(() => loaded.Load(bytes.AsSpan(0, length)));
+            loaded.Load(bytes);
+            Assert.That((loaded.EntityCount, loaded.Count<Position>(), loaded.Count<Health>()), Is.EqualTo((2, 1, 1)), $"after a cut at {length}");
+        }
+    }
+
+    [NinoType]
+    public partial struct Line { public string Text; public int Number; }
+
+    [Test]
+    public void ABufferOfManagedItemsIsSavedItemByItem()
+    {
+        byte[] bytes;
+        using (var world = new World())
+        {
+            for (int n = 0; n < 3; n++)
+            {
+                ref var lines = ref world.CreateEntity(new Health(n)).GetOrAdd<DynamicBuffer<Line>>();
+                for (int i = 0; i < n * 3; i++) lines.Add(new Line { Text = i % 2 == 0 ? $"line {i}" : null, Number = i });
+            }
+
+            bytes = Save(world);
+        }
+
+        using var loaded = new World();
+        for (int round = 0; round < 2; round++) // the second load refills the lists of the first
+        {
+            loaded.Load(bytes);
+            int seen = 0;
+            foreach (var row in loaded.Read<Health, DynamicBuffer<Line>>())
+            {
+                seen++;
+                Assert.That(row.Component2.Count, Is.EqualTo(row.Component1.Value * 3));
+                for (int i = 0; i < row.Component2.Count; i++)
+                    Assert.That((row.Component2[i].Text, row.Component2[i].Number), Is.EqualTo((i % 2 == 0 ? $"line {i}" : null, i)));
+            }
+
+            Assert.That(seen, Is.EqualTo(3));
+        }
+    }
+
+    /// <summary>Per entity and world-wide.</summary>
+    public record struct Volume(int Level) : IComponent, ISingletonComponent;
+
+    [Test]
+    public void ATypeThatIsBothKindsIsNamedByItsKind()
+    {
+        using var world = new World();
+        world.CreateEntity(new Volume(1));
+        world.AddSingleton<Volume>() = new Volume(2);
+        Assert.That(() => ComponentSet.Create().With(typeof(Volume)), Throws.ArgumentException.With.Message.Contains("both"));
+        var set = ComponentSet.Create().WithSingleton<Volume>();
+        Assert.That((set.Contains<Volume>(), set.ContainsSingleton<Volume>()), Is.EqualTo((false, true)));
     }
 }

@@ -129,11 +129,8 @@ public sealed class MarkedRows
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowMoved()
-    {
-        Return();
+    private static void ThrowMoved() =>
         throw new InvalidOperationException("The rows moved after they were marked: apply marks right after the pass that marked them.");
-    }
 
     /// <summary>Empty, back to the world's pool.</summary>
     internal void Return()

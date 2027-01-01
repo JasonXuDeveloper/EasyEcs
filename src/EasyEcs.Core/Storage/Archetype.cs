@@ -598,24 +598,10 @@ internal sealed class Archetype
     }
 
     /// <summary>
-    /// <see cref="Stamp{T}"/> for a pass that writes row after row (a query, a per-entity job): the row's word loses
-    /// its exact rows, which such a pass would rebuild bit by bit, so readers compare the word's ticks (stores only).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void StampVisited<T>(int slot, ulong tick) where T : struct, IComponent
-    {
-        if (default(T) is ITracked)
-        {
-            int column = TicksColumn<T>();
-            NoteVisited(column, slot, tick);
-            Unsafe.Add(ref Data<RowTick>(column), slot).Value = tick;
-        }
-    }
-
-    /// <summary>
-    /// <see cref="StampVisited{T}"/> with the change-tick column of a component looked up once
-    /// (<see cref="Visiting{T}"/>): a pass that may change structure stamps row after row through it, and ends at the
-    /// first structural change (a reallocation bumps StorageVersion), so its refs stay valid while it is used.
+    /// <see cref="Stamp{T}"/> for a pass that writes row after row and may change structure, the change-tick column
+    /// looked up once (<see cref="Visiting{T}"/>): a row's word loses its exact rows, which such a pass would rebuild bit
+    /// by bit, so readers compare the word's ticks (stores only). It ends at the first structural change (a reallocation
+    /// bumps StorageVersion), so its refs stay valid while it is used.
     /// </summary>
     public ref struct VisitStamp
     {
@@ -664,8 +650,8 @@ internal sealed class Archetype
     }
 
     /// <summary>
-    /// The summaries of <see cref="StampVisited{T}"/> alone: they then cover any row of the word stamped at
-    /// <paramref name="tick"/> with <see cref="StampRowTick{T}"/> (a pass notes each word once).
+    /// The summaries of a <see cref="VisitStamp"/>'s write alone: they then cover any row of the word stamped at
+    /// <paramref name="tick"/> through <see cref="TickBase{T}"/> (a pass notes each word once).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void NoteVisited<T>(int slot, ulong tick) where T : struct, IComponent
@@ -707,14 +693,6 @@ internal sealed class Archetype
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal ref RowTick TickBase<T>() where T : struct, IComponent => ref Base<RowTick>(ComponentType<T>.TicksBit);
-
-    /// <summary>The row's change tick alone; its word must have been noted at <paramref name="tick"/> (<see cref="NoteVisited{T}"/>).</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void StampRowTick<T>(int slot, ulong tick) where T : struct, IComponent
-    {
-        if (default(T) is ITracked)
-            Unsafe.Add(ref TickBase<T>(), slot).Value = tick;
-    }
 
     /// <summary>
     /// Row <paramref name="slot"/> of the change ticks of <typeparamref name="T"/>, noting a write at
@@ -1221,8 +1199,8 @@ internal sealed class Archetype
     /// one a reservation asked for, not a doubling step or a trim: only those columns go onto huge pages, as the entity
     /// records (World.AllocateMeta), so a table grown row by row allocates what it did without them.
     /// <paramref name="prefault"/>: the entity rows and unmanaged columns faulted in (<see cref="Reserve"/>). The arrays
-    /// of unmanaged elements are allocated uninitialized and only what the copy leaves is zeroed (<see cref="Resized{T}"/>,
-    /// <see cref="NativeColumns.Resize"/>, which retires the old block): the GC zeroes memory it hands out again whole,
+    /// of unmanaged elements are allocated uninitialized and only what the copy leaves is zeroed
+    /// (<see cref="NativeColumns.Resize"/>, which retires the old block): the GC zeroes memory it hands out again whole,
     /// the copied rows included.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1262,20 +1240,6 @@ internal sealed class Archetype
             }
 
         Direct.Publish(this);
-    }
-
-    /// <summary>
-    /// <paramref name="array"/> copied into a new array of <paramref name="length"/> elements, grown or shrunk: as
-    /// <see cref="Array.Resize{T}"/>, but allocated uninitialized and only the elements past the copy zeroed (the pages a
-    /// fresh allocation never touched left so, <see cref="HugePages.Clear"/>), where the GC would zero the copied ones too.
-    /// </summary>
-    private static unsafe T[] Resized<T>(T[] array, int length) where T : unmanaged
-    {
-        var resized = GC.AllocateUninitializedArray<T>(length);
-        int kept = Math.Min(array.Length, length);
-        array.AsSpan(0, kept).CopyTo(resized);
-        fixed (T* rows = resized) HugePages.Clear((byte*)(rows + kept), (nint)(length - kept) * sizeof(T));
-        return resized;
     }
 
     /// <summary>

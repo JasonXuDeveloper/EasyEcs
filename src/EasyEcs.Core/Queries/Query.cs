@@ -1488,9 +1488,6 @@ internal sealed class QueryWalk
     /// <summary>Table of the current row.</summary>
     public Archetype Current;
 
-    /// <summary>The world walked.</summary>
-    public World World => _world;
-
     /// <summary>
     /// Enumerators with tracked components: the word of the current table whose change-tick summaries were noted at
     /// <see cref="StampTick"/> (rows come in order, so once per word and tick).

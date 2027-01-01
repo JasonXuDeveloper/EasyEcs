@@ -1102,4 +1102,18 @@ public class ChangedTests
 
         static int IForEachEntity<Armor>.WriteMask => 0;
     }
+
+    /// <summary>Managed without an equality of its own.</summary>
+    public struct Banner : IComponent, ITracked { public string Text; }
+
+    [Test]
+    public void SetIfChangedRefusesAManagedStructWithoutEquality()
+    {
+        using var world = new World();
+        var e = world.CreateEntity(new Banner { Text = "a" });
+#pragma warning disable EECS040 // the misuse under test: the runtime refuses what the analyzer reports
+        Assert.That(() => e.SetIfChanged(new Banner { Text = "b" }), Throws.TypeOf<NotSupportedException>().With.Message.Contains("IEquatable<Banner>"));
+#pragma warning restore EECS040
+        Assert.That(e.Read<Banner>().Text, Is.EqualTo("a"));
+    }
 }

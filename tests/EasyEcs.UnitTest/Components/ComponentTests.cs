@@ -193,6 +193,36 @@ public class ComponentTests
     }
 
     [Test]
+    public void FiltersAndSetsNameComponentsPast256()
+    {
+        var all = _world.CreateEntity();
+        Wide.AddAll(all);
+        all.Set(new Armor(1));
+        var late = _world.CreateEntity(new Armor(1));
+        late.GetOrAdd<Wide.Bit<Wide.D2, Wide.D9, Wide.D7>>();
+        var bare = _world.CreateEntity(new Armor(1));
+        var any = QueryFilter.Create().WithAny<Wide.Bit<Wide.D2, Wide.D9, Wide.D7>, Wide.Bit<Wide.D2, Wide.D9, Wide.D8>>();
+        Assert.That(_world.Count<Armor>(any), Is.EqualTo(2));
+        Assert.That(_world.Count<Armor>(any.Without<Wide.Bit<Wide.D2, Wide.D9, Wide.D8>>()), Is.EqualTo(1));
+        late.Remove<Wide.Bit<Wide.D2, Wide.D9, Wide.D7>>();
+        Assert.That(_world.Count<Armor>(any), Is.EqualTo(1));
+
+        _world.Update();
+        ulong tick = _world.ChangeTick;
+        all.Get<Armor>().Value++;
+        bare.Get<Armor>().Value++;
+        Assert.That(_world.Count<Armor>(any.Changed<Armor>(tick)), Is.EqualTo(1));
+
+        // The set that names them all, whose bits grow as they come.
+        var set = ComponentSet.Create();
+        for (int bit = 0; bit < ComponentInfo.Count; bit++)
+            if (ComponentInfo.Of(bit) is { Owner: < 0 } info && World.Source(all).Table.ColumnIndex(bit) >= 0)
+                set = set.With(info.Type);
+        Assert.That((set.Contains<Wide.Bit<Wide.D0, Wide.D0, Wide.D0>>(), set.Contains<Wide.Bit<Wide.D2, Wide.D9, Wide.D9>>(), set.Contains<Stun>()),
+            Is.EqualTo((true, true, false)));
+    }
+
+    [Test]
     public void ComponentsOfEverySizeKeepEveryByteWhenRowsMove()
     {
         MovedRowsKeepEveryByte<Bytes1>(1);

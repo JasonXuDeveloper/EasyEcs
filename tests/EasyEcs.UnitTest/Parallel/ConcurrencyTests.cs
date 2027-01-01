@@ -183,4 +183,50 @@ public class ConcurrencyTests
         holder.Join();
         Assert.That((allocated, releasedFirst), Is.EqualTo((0L, true)));
     }
+
+    public struct Inner : ISystemGroup;
+
+    /// <summary>Runs another group's update from a system that shares a parallel stage.</summary>
+    [EcsSystem]
+    public ref struct UpdateInner
+    {
+#pragma warning disable EECS013 // reached around the schedule, as a helper would: the runtime must neither hang nor race
+        [ForEach]
+        static void Run(in Spawner spawner) => spawner.Owner.World.Update<Inner>();
+#pragma warning restore EECS013
+    }
+
+    [EcsSystem, UpdateInGroup<Inner>]
+    public ref struct InnerArmor
+    {
+        [ForEach]
+        static void Run(ref Armor armor) => armor.Value++;
+    }
+
+    [EcsSystem, UpdateInGroup<Inner>]
+    public ref struct InnerStun
+    {
+        [ForEach]
+        static void Run(ref Stun stun) => stun.Ticks++;
+    }
+
+    [Test]
+    public void AnUpdateFromInsideAParallelStageRunsItsSystemsInTurn()
+    {
+        using var world = new World(new WorldOptions { ParallelSystems = true, MaxDegreeOfParallelism = 4 });
+        var owner = world.CreateEntity(new Health(0), new Armor(0), new Stun(0));
+        world.CreateEntity(new Spawner(owner));
+        world.AddSystem<UpdateInner>();
+        world.AddSystem<Heal>();
+        world.AddSystem<InnerArmor>();
+        world.AddSystem<InnerStun>();
+        foreach (var group in world.DescribeSchedule().Groups) Assert.That(group.Stages, Has.Length.EqualTo(1), group.Name);
+        for (int i = 1; i <= 20; i++)
+        {
+            world.Update();
+            Assert.That((owner.Read<Health>().Value, owner.Read<Armor>().Value, owner.Read<Stun>().Ticks), Is.EqualTo((i, i, i)));
+        }
+
+        owner.Set(new Marked()); // the gate is open again
+    }
 }

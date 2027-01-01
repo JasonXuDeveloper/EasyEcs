@@ -839,4 +839,60 @@ public class EmitTests
                 $"{attackers} attackers on {threads} threads");
         }
     }
+
+    [Test]
+    public void AWorldEmitsOnAfterARecordListItLoaded()
+    {
+        const int attackers = 20_000;
+        var (world, targets) = Fight(attackers, 37, 4);
+        using (world)
+        {
+            var nothing = new NinoArrayBufferWriter();
+            world.Save(nothing);
+            world.AddSystem<ParallelHeals>();
+            var once = Rows(attackers, targets, (n, t) => n % 7 == 0 ? new Hit(t, -n) : null);
+            world.Update();
+            var output = new NinoArrayBufferWriter();
+            world.Save(output);
+            using var loaded = new World(new WorldOptions { MaxDegreeOfParallelism = 4 });
+            loaded.Load(output.WrittenSpan);
+            loaded.AddSystem<ParallelHeals>();
+            loaded.Update(); // after the records loaded
+            Assert.That(loaded.GetSingleton<Emitted<Hit>>().Items.AsReadOnlySpan().SequenceEqual(once.Concat(once).ToArray()), Is.True);
+
+            loaded.Load(nothing.WrittenSpan); // a save from before the first record
+            Assert.That(loaded.HasSingleton<Emitted<Hit>>() && loaded.GetSingleton<Emitted<Hit>>().Items.Count != 0, Is.False);
+            loaded.Update();
+            Assert.That(loaded.GetSingleton<Emitted<Hit>>().Items.AsReadOnlySpan().SequenceEqual(once), Is.True);
+        }
+    }
+
+    public record struct Vent(int Number) : IComponent;
+    public record struct Puff(int Vent);
+
+    [EcsSystem]
+    public ref struct ParallelVents
+    {
+        [ForEach(Parallel = true, ChunkSize = 64, SimdMode = SimdMode.Off)]
+        static void Blow(in Vent vent, Emit<Puff> puffs)
+        {
+            if (vent.Number / 64 % 5 == 3) puffs.Add(new Puff(vent.Number)); // four chunks in five emit nothing
+        }
+    }
+
+    [Test]
+    public void ChunksThatEmitNothingLeaveTheOthersInOrder()
+    {
+        using var world = new World(new WorldOptions { MaxDegreeOfParallelism = 4 });
+        for (int i = 0; i < 64 * 40; i++) world.CreateEntity(new Vent(i));
+        world.AddSystem<ParallelVents>();
+        var expected = Enumerable.Range(0, 64 * 40).Where(i => i / 64 % 5 == 3).Select(i => new Puff(i));
+        for (int i = 0; i < 3; i++)
+        {
+            world.Update();
+            ref var puffs = ref world.GetSingleton<Emitted<Puff>>().Items;
+            Assert.That(puffs.AsReadOnlySpan().ToArray(), Is.EqualTo(expected));
+            puffs.Clear();
+        }
+    }
 }
