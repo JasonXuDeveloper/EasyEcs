@@ -215,7 +215,7 @@ public sealed class ComponentGenerator : IIncrementalGenerator
             || Parts.Of(type) is not { WritesOrder: true, OrderOf: { } order })
             return null;
         string name = type.ToDisplayString(Symbols.Fqn);
-        string margin = order.Margin.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "f";
+        string margin = global::EasyEcs.Generator.Code.Number(order.Margin)!;
         return new SavedType($"OrderBy<{name}, {order.Type}>({order.Axes}, {order.Interval}, {margin})", name, new EquatableArray<string>([]), "");
     }
 
@@ -1017,13 +1017,7 @@ public sealed class ComponentGenerator : IIncrementalGenerator
             if (inner.TypeKind == TypeKind.Enum) return $" = ({inner.ToDisplayString(TypeName)})({SymbolDisplay.FormatPrimitive(value, false, false)})";
             return " = " + value switch
             {
-                float f when float.IsNaN(f) => "float.NaN",
-                float f when float.IsInfinity(f) => f > 0 ? "float.PositiveInfinity" : "float.NegativeInfinity",
-                double d when double.IsNaN(d) => "double.NaN",
-                double d when double.IsInfinity(d) => d > 0 ? "double.PositiveInfinity" : "double.NegativeInfinity",
-                float f => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "f",
-                double d => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "d",
-                decimal m => m.ToString(System.Globalization.CultureInfo.InvariantCulture) + "m",
+                float or double or decimal => global::EasyEcs.Generator.Code.Number(value),
                 long l => l + "L",
                 ulong u => u + "UL",
                 uint u => u + "U",

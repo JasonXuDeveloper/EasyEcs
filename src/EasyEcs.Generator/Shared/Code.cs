@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,6 +21,30 @@ internal static class Code
 
     /// <summary>A C# string literal of <paramref name="text"/>, quoted and escaped.</summary>
     public static string Literal(string text) => SymbolDisplay.FormatLiteral(text, true);
+
+    /// <summary>A float, double or decimal as the C# literal that reads back as exactly that value (null: another type).</summary>
+    public static string? Number(object? value) => value switch
+    {
+        float f when float.IsNaN(f) => "float.NaN",
+        float f when float.IsInfinity(f) => f > 0 ? "float.PositiveInfinity" : "float.NegativeInfinity",
+        float f => Exact(f, "G9", t => float.Parse(t, CultureInfo.InvariantCulture)) + "f",
+        double d when double.IsNaN(d) => "double.NaN",
+        double d when double.IsInfinity(d) => d > 0 ? "double.PositiveInfinity" : "double.NegativeInfinity",
+        double d => Exact(d, "G17", t => double.Parse(t, CultureInfo.InvariantCulture)) + "d",
+        decimal m => m.ToString(CultureInfo.InvariantCulture) + "m",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The shortest text of <paramref name="value"/> that parses back to it. A compiler on .NET Framework (Visual Studio's
+    /// MSBuild) writes 0 for -0, and for some doubles an "R" text one bit away: those get <paramref name="digits"/>.
+    /// </summary>
+    private static string Exact<T>(T value, string digits, Func<string, T> parse) where T : IFormattable, IConvertible
+    {
+        if (value.ToDouble(null) == 0) return BitConverter.DoubleToInt64Bits(value.ToDouble(null)) < 0 ? "-0" : "0";
+        string text = value.ToString("R", CultureInfo.InvariantCulture);
+        return parse(text).Equals(value) ? text : value.ToString(digits, CultureInfo.InvariantCulture);
+    }
 
     public static string Constraints(int n, string indent) =>
         Lines(n, i => $"{indent}where T{i} : struct, IComponent");

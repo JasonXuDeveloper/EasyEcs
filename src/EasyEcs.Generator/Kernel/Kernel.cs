@@ -3734,14 +3734,7 @@ internal sealed partial class Kernel
 
     private static string Literal(object? value, ITypeSymbol? type) => value switch
     {
-        float f when float.IsNaN(f) => "float.NaN",
-        float f when float.IsPositiveInfinity(f) => "float.PositiveInfinity",
-        float f when float.IsNegativeInfinity(f) => "float.NegativeInfinity",
-        float f => f.ToString("R", CultureInfo.InvariantCulture) + "f",
-        double d when double.IsNaN(d) => "double.NaN",
-        double d when double.IsPositiveInfinity(d) => "double.PositiveInfinity",
-        double d when double.IsNegativeInfinity(d) => "double.NegativeInfinity",
-        double d => d.ToString("R", CultureInfo.InvariantCulture) + "d",
+        float or double => global::EasyEcs.Generator.Code.Number(value)!,
         bool b => b ? "true" : "false",
         // A negative literal in parentheses (it may follow a unary or binary operator); the others bare.
         int i => i == int.MinValue ? "int.MinValue" : i < 0 ? $"({i.ToString(CultureInfo.InvariantCulture)})" : i.ToString(CultureInfo.InvariantCulture),
