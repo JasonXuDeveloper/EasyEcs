@@ -158,9 +158,8 @@ public static partial class EasyEcsAnalyzer
     public static readonly DiagnosticDescriptor PrefetchNotWalked = new("EECS139", "A Prefetch whose entities no loop walks",
         "'{0}' does nothing on its own: the loop over what it returns prefetches as it goes; write foreach (var entity in {0})",
         Category, DiagnosticSeverity.Warning, true,
-        "world.Prefetch<T1, …>(entities), and Prefetch<T1, …>() of an EntityList, return the entities of the list for a " +
-        "foreach, which asks the processor for the rows of the entities ahead while the body runs at one. Called as a statement it is not a hint for the " +
-        "loop that follows: a loop over the list itself waits for memory as before.",
+        "world.Prefetch<T1, …>(entities) returns the entities of the list for a foreach, which asks the processor for the rows of the " +
+        "entities ahead while the body runs at one. Called as a statement it is not a hint for the loop that follows: a loop over the list itself waits for memory as before.",
         helpLinkUri: Help("EECS139"));
 
     public static readonly DiagnosticDescriptor OtherComponentsMember = new("EECS140", "A generated member of another component of the same name",
@@ -660,7 +659,7 @@ public static partial class EasyEcsAnalyzer
             AnalyzeSingletonAdd(context, call, method.TypeArguments[0], core);
 
         // EECS139: Prefetch as a statement.
-        if (method.Name == "Prefetch" && (onWorld || Symbols.Named(type, Symbols.EntityList)) && call.Parent is IExpressionStatementOperation)
+        if (method.Name == "Prefetch" && onWorld && call.Parent is IExpressionStatementOperation)
             context.ReportDiagnostic(Diagnostic.Create(PrefetchNotWalked, call.Syntax.GetLocation(), Shorten(call.Syntax)));
 
         // EECS040: SetIfChanged of a value it cannot compare.

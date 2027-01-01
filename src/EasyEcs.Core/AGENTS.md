@@ -173,8 +173,7 @@ Lookups/EntityList.cs   EntityList, a list of entities that keeps each one's tab
                         (Archetype.LastVacated then says whether a row of it went); else the block's entities are tested
                         against those that left a row since (FindVacated, 16 blocks at once), or, when the log does not
                         tell, each place against the ids its table holds (Check); Enumerator, its foreach; BeginPass / Settle,
-                        what a pass over it starts with (the prefetching walks and the passes per arity are ArityGenerator's
-                        EntityListWalks.g.cs and EntityListPasses.g.cs)
+                        what a pass over it starts with (the passes per arity are ArityGenerator's EntityListPasses.g.cs)
 Lookups/VacatedRows.cs  the entities that left their row since a count, for the lists of a world: the log (World.VacatedLog, from the
                         first walk of a list that finds rows vacated since the one before: World.LogVacated writes it, a change of a
                         whole table sets World.Unlogged) and

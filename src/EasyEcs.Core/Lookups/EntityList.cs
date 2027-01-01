@@ -226,7 +226,7 @@ public sealed partial class EntityList
     /// table holds the entity in that row (the id and version there also say that it is alive), else the entity's record
     /// gives it (<see cref="Find"/>). No read depends on the entity before, so the misses of a block overlap. With
     /// <typeparamref name="TRows"/> other than <see cref="NoRows"/> the ids (or records) of the entities <see cref="Ahead"/> and the rows
-    /// the loop will use are prefetched: the check leaves too few instructions in flight to overlap all the misses it could.
+    /// the pass will use are prefetched: the check leaves too few instructions in flight to overlap all the misses it could.
     /// <paramref name="changed"/>: the list put entities into the block since its last check.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -417,8 +417,8 @@ public sealed partial class EntityList
         return Unsafe.Add(ref bits, (nint)(bit >> 6)) >> (int)bit & 1;
     }
 
-    /// <summary>The rows of an entity a loop over the list uses, by its components (ArityGenerator's, for 1 to 9 of them).</summary>
-    internal interface IRows
+    /// <summary>The rows of an entity a pass over the list uses, by its components (ArityGenerator's, for 1 to 9 of them).</summary>
+    private interface IRows
     {
         /// <summary>The bytes of the components together.</summary>
         static abstract int Size { get; }
@@ -427,8 +427,8 @@ public sealed partial class EntityList
         static abstract void Prefetch(World world, long place);
     }
 
-    /// <summary>A walk that names no components, or a check in a world that fits the cache: nothing is prefetched.</summary>
-    internal readonly struct NoRows : IRows
+    /// <summary>A <c>foreach</c>, which names no components, or a check in a world that fits the cache: nothing is prefetched.</summary>
+    private readonly struct NoRows : IRows
     {
         public static int Size => 0;
 
@@ -440,7 +440,7 @@ public sealed partial class EntityList
     /// column gives one that is not mapped, which a prefetch ignores.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static unsafe void PrefetchRow<T>(World world, long place) where T : struct, IComponent
+    private static unsafe void PrefetchRow<T>(World world, long place) where T : struct, IComponent
     {
         if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             Prefetching.Line((void*)(DirectRows.At(world.Hot.Direct, (int)(place >> 32), ComponentType<T>.Bit) + (nint)(uint)place * Unsafe.SizeOf<T>()));
@@ -462,7 +462,7 @@ public sealed partial class EntityList
     /// look their entities up, to the block's end.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private int Advance<TRows>(ref long at, long changes, out long seen) where TRows : struct, IRows
+    private int Advance(ref long at, long changes, out long seen)
     {
         if (changes != _changes) ThrowChanged();
         seen = _world.Vacated;
@@ -470,7 +470,7 @@ public sealed partial class EntityList
         if (next >= Count) return 0;
         int end = Math.Min(next + Block, Count); // next is a block's first
         long before = Volatile.Read(ref _checked[next >> Shift]); // read before the places (another walk may have written them)
-        if (before != seen) Refresh<TRows>(next, end, before, seen);
+        if (before != seen) Refresh<NoRows>(next, end, before, seen);
         return end - next;
     }
 
@@ -583,11 +583,11 @@ public sealed partial class EntityList
 
         /// <summary>Moves on to the next entity; false after the last. O(1), or a check of the next entities' rows.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool MoveNext() => Step() || Turn<NoRows>();
+        public bool MoveNext() => Step() || Turn();
 
         /// <summary>Moves on among the entities checked: false at their end, and once the list changed.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool Step()
+        private bool Step()
         {
             if (!Unsafe.IsAddressLessThan(ref _at, ref _last) || _list._changes != _changes) return false;
             _at = ref Unsafe.Add(ref _at, 1);
@@ -597,9 +597,9 @@ public sealed partial class EntityList
 
         /// <summary>Moves on when <see cref="Step"/> did not; false after the last.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal bool Turn<TRows>() where TRows : struct, IRows
+        private bool Turn()
         {
-            int count = _list.Advance<TRows>(ref _at, _changes, out long seen); // a local: no field of the walk has its address taken
+            int count = _list.Advance(ref _at, _changes, out long seen); // a local: no field of the walk has its address taken
             _seen = seen;
             _place = 0;
             if (count == 0) return false;

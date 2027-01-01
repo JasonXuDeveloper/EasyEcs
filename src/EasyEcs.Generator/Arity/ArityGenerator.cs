@@ -38,7 +38,6 @@ public sealed class ArityGenerator : IIncrementalGenerator
             spc.AddSource("Filters.g.cs", SourceText.From(Filters(), Encoding.UTF8));
             spc.AddSource("World.Lambdas.g.cs", SourceText.From(Lambdas(), Encoding.UTF8));
             spc.AddSource("PrefetchedEntities.g.cs", SourceText.From(PrefetchedEntities(), Encoding.UTF8));
-            spc.AddSource("EntityListWalks.g.cs", SourceText.From(EntityListWalks(), Encoding.UTF8));
             spc.AddSource("EntityListPasses.g.cs", SourceText.From(EntityListPasses(), Encoding.UTF8));
         });
     }
@@ -160,83 +159,6 @@ public sealed class ArityGenerator : IIncrementalGenerator
         return sb.Append(world).Append("}\n").ToString();
     }
 
-    // ---------------- EntityList.Prefetch() ----------------
-
-    /// <summary>
-    /// <c>targets.Prefetch&lt;T1..Tn&gt;()</c>: the walk of an <c>EntityList</c>, whose checks also prefetch the rows of its
-    /// components. The walk's own, so the elements are the plain walk's too.
-    /// </summary>
-    private static string EntityListWalks()
-    {
-        var sb = new StringBuilder(Header).Append("using System;\nusing System.Runtime.CompilerServices;\n\nnamespace EasyEcs;\n");
-        var list = new StringBuilder("\npublic sealed partial class EntityList\n{\n");
-        for (int n = 1; n <= MaxArity; n++)
-        {
-            string tps = TypeParams(n);
-            string docs = List(n, i => $"/// <typeparam name=\"T{i}\">Component {i} the loop reads or writes.</typeparam>", "\n");
-            sb.Append($$"""
-
-                /// <summary>
-                /// The entities of an <see cref="EntityList"/>, in order, for a <c>foreach</c> whose body reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}
-                /// (<see cref="EntityList.Prefetch{{{tps}}}()"/>).
-                /// </summary>
-                {{docs}}
-                public ref struct PrefetchedEntityList<{{tps}}>
-                {{Constraints(n, "    ")}}
-                {
-                    private EntityList.Enumerator _walk;
-
-                    internal PrefetchedEntityList(EntityList list) => _walk = list.GetEnumerator();
-
-                    /// <summary>The loop itself.</summary>
-                    public readonly PrefetchedEntityList<{{tps}}> GetEnumerator() => this;
-
-                    /// <summary>The entity the loop is at.</summary>
-                    public readonly ListedEntity Current
-                    {
-                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                        get => _walk.Current;
-                    }
-
-                    /// <summary>Moves on to the next entity; false after the last.</summary>
-                    /// <exception cref="InvalidOperationException">The list was changed since the loop began.</exception>
-                    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                    public bool MoveNext() => _walk.Step() || _walk.Turn<EntityList.Rows<{{tps}}>>();
-                }
-
-                """);
-            list.Append($$"""
-                    /// <summary>The rows of {{(n == 1 ? "a component" : $"{n} components")}} a loop over the list uses, prefetched while it checks.</summary>
-                    internal readonly struct Rows<{{tps}}> : IRows
-                    {{Constraints(n, "        ")}}
-                    {
-                        public static int Size => {{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}};
-
-                        public static void Prefetch(World world, long place)
-                        {
-                {{Lines(n, i => $"            PrefetchRow<T{i}>(world, place);")}}
-                        }
-                    }
-
-                    /// <summary>
-                    /// The entities of the list, in order, for a loop that reads or writes their {{(n == 1 ? "<typeparamref name=\"T1\"/>" : $"{n} components")}}:
-                    /// <c>foreach (var target in targets.Prefetch&lt;Health&gt;()) target.Health.Value -= 1;</c>. The loop is the one over the
-                    /// list itself; while it checks the rows the list kept, after entities moved, it also asks the processor for
-                    /// the components' rows, once the world's entities outgrow one core's L2 cache and where the processor has a
-                    /// prefetch. O(1) to start; allocates nothing.
-                    /// </summary>
-                    {{docs.Replace("\n", "\n    ")}}
-                    public PrefetchedEntityList<{{tps}}> Prefetch<{{tps}}>()
-                    {{Constraints(n, "    ")}}
-                        => new(this);
-
-
-                """);
-        }
-
-        return sb.Append(list).Append("}\n").ToString();
-    }
-
     // ---------------- EntityList.ForEach ----------------
 
     /// <summary>
@@ -275,9 +197,26 @@ public sealed class ArityGenerator : IIncrementalGenerator
 
                 """);
         for (int n = 1; n <= MaxArity; n++)
-            sb.Append(EntityListPass(n, "ForEach", "IForEach", false)).Append(EntityListPass(n, "ForEachEntity", "IForEachEntity", true));
+            sb.Append(EntityListRows(n)).Append(EntityListPass(n, "ForEach", "IForEach", false)).Append(EntityListPass(n, "ForEachEntity", "IForEachEntity", true));
         return sb.Append("}\n").ToString();
     }
+
+    /// <summary>The rows a pass of <paramref name="n"/> components prefetches while the list checks the places it kept (<c>EntityList.Check</c>).</summary>
+    private static string EntityListRows(int n) => $$"""
+            /// <summary>The rows of {{(n == 1 ? "a component" : $"{n} components")}} a pass over the list uses, prefetched while it checks.</summary>
+            private readonly struct Rows<{{TypeParams(n)}}> : IRows
+            {{Constraints(n, "        ")}}
+            {
+                public static int Size => {{List(n, i => $"Unsafe.SizeOf<T{i}>()", " + ")}};
+
+                public static void Prefetch(World world, long place)
+                {
+        {{Lines(n, i => $"            PrefetchRow<T{i}>(world, place);")}}
+                }
+            }
+
+
+        """;
 
     /// <summary>One flavor of <see cref="EntityListPasses"/>; <paramref name="entity"/>: the job receives the entity before the components.</summary>
     private static string EntityListPass(int n, string name, string job, bool entity)

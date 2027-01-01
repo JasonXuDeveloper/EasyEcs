@@ -160,9 +160,7 @@ Arity/ArityGenerator.cs  T1..T9 families of EasyEcs.Core (and EasyEcs.Native's E
                          ChangedAny / RemovedAny and their attributes), one template each; World.Lambdas.g.cs:
                          World.ForEach / ForEachParallel(values..., Delegate), the calls lambda passes intercept;
                          PrefetchedEntities.g.cs: World.Prefetch<T1..Tn>(entities) and the loops it returns;
-                         EntityListWalks.g.cs: the same over an EntityList (list.Prefetch<T1..Tn>()) and
-                         its PrefetchedEntityList<T1..Tn>; EntityListPasses.g.cs: EntityList.ForEach(values..., Delegate),
-                         the call list passes intercept, and the runners that take their job (hidden from IntelliSense)
+                         EntityListPasses.g.cs: EntityList.ForEach(values..., Delegate), the call list passes intercept, and the runners that take their job (hidden from IntelliSense)
 ```
 
 ## Declarations/
