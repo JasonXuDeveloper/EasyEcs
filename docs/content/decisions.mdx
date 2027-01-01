@@ -2320,7 +2320,8 @@ write, and each method's loop is listed:
   them as `int`, so the generator follows each value as low bits plus the interval it lies in, and takes an operation
   only where that proves the narrow lane is the `int` result's: wrapping `+ - * & | ^ ~ <<` (the low bits of the `int`
   result), `Math.Min` / `Max` chains around a sum or difference as `AddSaturate` / `SubtractSaturate`, compares against
-  a constant inside the range (a saturated sum against 255 is not), right shifts and `Abs` of exact values.
+  a constant (a sum or difference that leaves the lanes, `a + b <= 255`, by its low bits and its carry), right shifts
+  and `Abs` of exact values.
 - **Struct values.** A field of `System.Numerics` or Godot `Vector2` / `Vector3` / `Vector4` (or another struct of
   lanes) gives its lanes; `new T(...)` (a record's positional constructor, or one that only sets fields), `with`, the
   vector types' component-wise operators, `Min` / `Max` / `Abs` / `SquareRoot` and struct locals become one statement

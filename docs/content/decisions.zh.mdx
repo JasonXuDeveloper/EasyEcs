@@ -1852,7 +1852,7 @@ EECS070 拒绝同时接收 `Emitted<T>` 或同一个 `T` 有两个 `Emit<T>` 的
   对没有 `T` 的行读 `Value`，会把这个向量的行交给方法本身，按写法抛出异常。
 - **窄通道。** `byte`、`sbyte`、`short` 和 `ushort` 组件每个 `Vector512` 处理 64 或 32 行。C# 按 `int` 计算它们，所以生成器把每个值追踪为低位加上它所在的区间，
   只在区间证明窄通道就是 `int` 结果时才接受一个运算：回绕的 `+ - * & | ^ ~ <<`（`int` 结果的低位）、包住和或差的 `Math.Min` / `Max` 链对应
-  `AddSaturate` / `SubtractSaturate`、与范围内常量的比较（饱和和与 255 比较不行）、精确值的右移和 `Abs`。
+  `AddSaturate` / `SubtractSaturate`、与常量的比较（和或差超出通道时，如 `a + b <= 255`，由低位和进位决定）、精确值的右移和 `Abs`。
 - **结构体值。** `System.Numerics` 或 Godot 的 `Vector2` / `Vector3` / `Vector4` 字段（或其他由通道组成的结构体）给出自己的通道；`new T(...)`
   （record 的位置构造函数，或只给字段赋值的构造函数）、`with`、向量类型逐分量的运算符、`Min` / `Max` / `Abs` / `SquareRoot` 和结构体局部变量
   都变成每个通道一条语句，所以 Godot 示例的 `position = new Position(position.Value + velocity.Value * dt)` 是一个扁平循环。
