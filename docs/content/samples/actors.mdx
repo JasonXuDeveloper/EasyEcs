@@ -100,7 +100,7 @@ restarted: shop 1 has 3 (sold 0), bank 7 has 1060
 ```
 
 Only the new shop is saved after activation: the two records loaded with `markWritten: false` are not changes. The
-third order is refused before its job runs (the shop sold out on the second one and closed), and bank 8 was never
+third order is refused before its method runs (the shop sold out on the second one and closed), and bank 8 was never
 activated. After the messages shop 1 and bank 7 are saved; shop 2, saved after activation and not written since, is
 not. After the restart the shop has its saved stock but no sales: `Sales` lives only in memory.
 

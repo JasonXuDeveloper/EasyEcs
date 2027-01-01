@@ -80,8 +80,8 @@ world of each library, a new world for every call, three ways:
 - **`PerEntity_Reserved`**: the same loop after reserving room for all of them: `world.Reserve<T1, …, Tn>(n)` in
   EasyEcs, `EnsureCapacity` on the store and the archetype in Friflo, `EnsureCapacity` with the signature in Arch.
   DefaultEcs has no reservation per component set.
-- **`Bulk`**: one `world.CreateEntities(span, values)` call. Only EasyEcs runs this case; the comparisons count each
-  other library's fastest way against it.
+- **`Bulk`**: one call for all of them: `world.CreateEntities(span, values)` in EasyEcs, `Create(count, values)` in
+  Arch. Friflo and DefaultEcs have no such call, so the comparisons count their fastest other way.
 
 <Tabs items={['1 component', '2 components', '3 components']}>
 <Tab value="1 component">

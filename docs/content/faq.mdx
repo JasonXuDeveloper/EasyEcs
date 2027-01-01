@@ -242,8 +242,8 @@ so the tick that fills it pays no page fault ([D163](/en/docs/decisions#d163-pop
 ## Which GC settings should a server with large worlds use? [#gc-settings]
 
 Keep the defaults. A world's unmanaged columns and entity records are native memory, which GC settings do not manage
-([D170](/en/docs/decisions#d170-mimalloc)); columns of types with references stay on the GC heap. To pay a large
-world's memory before the tick that needs it, `Reserve` it
+([D170](/en/docs/decisions#d170-mimalloc)); columns of types with references stay on the GC heap. To allocate a
+large world's memory before the tick that needs it, `Reserve` it
 ([reservations](/en/docs/performance#cold-create)). EasyEcs sets no GC setting itself: they are the host's.
 
 ## Why are there no events? [#why-are-there-no-events]
@@ -358,18 +358,21 @@ private or not, through `[UnsafeAccessor]`, which compiles to a direct call
 ([D16](/en/docs/decisions#d16-no-partial-generated-code-lives-outside-the-users-type)). A system is a plain
 `[EcsSystem] ref struct`, and generated members never collide with yours. `partial` still compiles.
 
+A component or singleton that declares members with attributes (`[Sum]`, `[LookupKey]`, `[Group]`) is different: it is
+partial, with the types around it, because the generator writes those members into the type itself
+([EECS062](/en/docs/guide/help/analyzer#eecs062)).
+
 ## Why does my IDE say a `[ForEach]` method is never used? [#never-used]
 
 Nothing in your code calls it: the generated code does, through `[UnsafeAccessor]`, by name, which the IDE's "unused
-private member" analyzers do not count as a use. EasyEcs answers both IDEs. Its analyzer package ships a diagnostic
+private member" analyzers do not count as a use. EasyEcs handles both kinds of IDE: its analyzer package ships a
+diagnostic
 suppressor that hides IDE0051 and IDE0052 on `[ForEach]`, `[EntityMethod]`, `OnCreate`, `OnUpdate` and
 `OnDestroy` methods (Visual Studio, VS Code, `dotnet build`), and `[ForEach]`, `[EntityMethod]` and `[EcsSystem]` carry
 JetBrains' `[MeansImplicitUse]`, which Rider and ReSharper read
 ([D107](/en/docs/decisions#d107-never-used-warnings)). If the hint still shows, the project references
 EasyEcs without its analyzers (`ExcludeAssets="analyzers"` on the package, or a reference to the sources without
-the generator as an `Analyzer`), and then no code is generated either. A component or singleton that
-declares members with attributes (`[Sum]`, `[LookupKey]`, `[Group]`) is partial, with the types around it: the
-generator writes those members into the type itself ([EECS062](/en/docs/guide/help/analyzer#eecs062)).
+the generator as an `Analyzer`), and then no code is generated either.
 
 ## Related [#related]
 

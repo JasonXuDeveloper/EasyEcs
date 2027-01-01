@@ -247,8 +247,8 @@ costs a record per change and a second walk. EasyEcs pays only inside passes:
 
 ## Zero allocation [#zero-allocation]
 
-A busy world allocates nothing per tick, so a long-running server has no GC pauses from the ECS. The rule is enforced,
-not hoped for: `AllocationTests` run a frame of updates, queries, structural changes, tracked removals, index churn,
+A busy world allocates nothing per tick, so a long-running server has no GC pauses from the ECS. The rule is
+enforced: `AllocationTests` run a frame of updates, queries, structural changes, tracked removals, index churn,
 prefab waves, relations, cascades and parallel passes 100 times after warm-up and require
 `GC.GetAllocatedBytesForCurrentThread()` to be unchanged, on every `dotnet test`.
 

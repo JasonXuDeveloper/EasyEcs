@@ -31,7 +31,7 @@ icon: Link
 | 读取被追踪的组件 | `Read<T>()` 或属性 | `ref` 会算作写入 |
 | 读取可能不存在的组件 | `TryGetRef<T>(out found)` | `Has` 再 `Get` 要查两次 |
 | 以后还要用某个实体 | 保存 `Entity` 或 `EntityId` | `ref` 到下一次结构变更就失效 |
-| `await` 之后修改世界 | 把数据交给所有者线程 | 只有所有者线程能碰世界 |
+| `await` 之后修改 World | 把数据交给所有者线程 | 只有所有者线程能碰 World |
 | 随时用到某个单例 | [`SingletonRef<T>`](#singletons) | 每次查找都有开销 |
 
 ### 副本与 ref [#copies-and-refs]
@@ -118,7 +118,7 @@ public static class Potions
 ```
 
 只有当 `await` 之后的代码仍在 World 的所有者线程上运行时，这样写才正确，比如带有单线程 `SynchronizationContext` 的服务器主循环。
-如果续体可能在线程池上恢复，它就完全不能碰 World：把结果当作数据交给所有者线程，由一个系统来应用。
+如果 `await` 之后的代码可能在线程池上恢复，它就完全不能碰 World：把结果当作数据交给所有者线程，由一个系统来应用。
 
 ```csharp
 using System.Collections.Concurrent;
@@ -355,7 +355,7 @@ Bob 的结果指向 `1v1`，而索引 1 上现在是 `1v2`，所以 `TryGetEntit
 
 - 拿到 `ref`，马上用，用完就丢：先写，再做结构变更。
 - 要跨时间保存就存 `EntityId`，之后用 `TryGetEntity` 重新查。
-- 异步工作放在世界之外：它只交回数据，由系统应用。
+- 异步工作放在 World 之外：它只交回数据，由系统应用。
 
 ## 相关页面 [#related]
 

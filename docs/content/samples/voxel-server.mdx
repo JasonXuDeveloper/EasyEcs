@@ -33,7 +33,8 @@ it. Read [HelloWorld](/en/docs/samples/hello-world), [GameLoop](/en/docs/samples
   entity) and handing data to the next; none calls another.
 - **Moving bodies**: [parallel methods](/en/docs/guide/basics/systems#parallel-methods) that read other entities through
   [`Lookup<T>`](/en/docs/guide/performance/threading#lookups), and `Mut<T>` to stamp only what moved ([movement](#movement)).
-- **Time and state are data**: cooldowns, fires and an item's age are the tick they end; digging, death and respawn
+- **Time and state are data**: a cooldown or a fire is the tick it ends, an item's age the tick it was dropped;
+  digging, death and respawn
   are components and entities ([items](#items), [zombies](#zombies)).
 - **A sorted scoreboard**: an [ordered index](/en/docs/guide/data/indexes-and-relations#ordered-index) of the players by
   blocks dug ([leaderboard](#leaderboard)).
@@ -311,7 +312,7 @@ stands in for the disk, in arrays rented from the shared `ArrayPool`.
 An *area of interest* (AOI) is what a client is told about: here, the loaded chunks of the square around its player,
 and the entities in them. A view is a square of chunks around the player's `ViewCenter`, so it is one value, not a
 list of chunks, and whatever changes, what a client gains or loses is the difference of two squares: a strip of one
-row of chunks for a step into the next chunk, the whole square for a respawn. Four systems react to four changes:
+row of chunks for a step into the next chunk, the whole square for a respawn. Four systems react to five changes:
 
 | What happens | What the client gets | System |
 | --- | --- | --- |

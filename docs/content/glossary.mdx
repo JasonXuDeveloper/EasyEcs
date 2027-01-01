@@ -25,7 +25,7 @@ point at other entities; `world.TryGetEntity(id, out entity)` turns one back int
 ## Component [#component]
 
 A struct implementing `IComponent`: plain data for one aspect of an entity (`Position`, `Health`). Components hold
-no behaviour and no references to systems or services. See [ECS principles](/en/docs/ecs-principles).
+no behavior and no references to systems or services. See [ECS principles](/en/docs/ecs-principles).
 
 ## Generated part [#generated-part]
 
@@ -140,16 +140,18 @@ the other reads or writes. A system that can reach the whole world (an `Entity` 
 ## Runner [#runner]
 
 What runs parallel work for a world: the systems of a stage, or the chunks of a parallel method. The calling thread
-works through the items together with up to `WorldOptions.MaxDegreeOfParallelism - 1` reusable thread-pool work
-items, so a parallel run allocates nothing. It wakes those helpers only while measured runs show they make the work
+works through the items together with up to `WorldOptions.MaxDegreeOfParallelism - 1` helper threads (the library's
+own, not the thread pool's), and its work items are reused, so a parallel run allocates nothing. It wakes those
+helpers only while measured runs show they make the work
 faster; a busy runner leaves the items to the calling thread. See
 [Threading](/en/docs/guide/performance/threading#parallel-systems).
 
 ## Chunk [#chunk]
 
 A slice of the matching rows of a parallel method (`[ForEach(Parallel = true)]`, `ForEachParallel`): a multiple of 64
-rows, by default about four per thread, between 1,024 and 16,384 rows (a multiple of 4,096 when the method writes a
-tracked component), or `ChunkSize` rounded up to 64. The [runner](#runner)'s threads claim the chunks one at a time
+rows, by default sized from the row count and from what a row has cost in earlier runs, at most 16,384 rows (a
+multiple of 4,096 when the method writes a tracked component), or `ChunkSize` rounded up to 64. The
+[runner](#runner)'s threads claim the chunks one at a time
 as they finish (OpenMP's `schedule(dynamic, n)`); fewer than two chunks run on the calling thread alone. See
 [chunk size](/en/docs/guide/performance/threading#chunk-rows).
 

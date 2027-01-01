@@ -104,7 +104,7 @@ From each package's public API and the comparison ports, which compile against t
 
 ## How changes are made [#how-changes-are-made]
 
-The biggest difference is not speed but how a system changes the world. Friflo and DefaultEcs forbid (or do not
+The biggest difference is how a system changes the world. Friflo and DefaultEcs forbid (or do not
 guard) structural changes while a query iterates, so a system records them in a command buffer that is played back
 later: until then the entity still has its old components, and the order of effects depends on when buffers are
 flushed. Arch's ordinary queries are the same; since 3.2 it also has a separate structural query that applies changes

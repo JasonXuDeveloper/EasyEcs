@@ -363,7 +363,7 @@ world.Instantiate(Monsters.Troll, 5_000);             // 不扩容，不分配
 `count` 为负数，或者加上它会超过一个 World 能容纳的实体数时，抛 `ArgumentOutOfRangeException`。
 
 在 Linux 5.14 及以上，预留还会立即提交内存，填充它的那个 tick 不再付缺页的代价
-（[D163](/zh/docs/decisions#d163-populate-reservations)）。透明大页开启时，预留出的大表放在 2 MiB 页上；逐行长大的表不会
+（[D163](/zh/docs/decisions#d163-populate-reservations)）。透明大页开启时，预留出的大表放在 2 MiB 页上；逐行增长的表不会
 （[FAQ](/zh/docs/faq#huge-pages)）。
 
 <Callout type="idea" title="适合">
@@ -553,7 +553,7 @@ boss 50 hp, twin 50 hp
 | 先 `Instantiate`，再 `Set` 预制体没有的组件 | `Instantiate(prefab, in c1, …, in cn)` | 一次行复制直接进最终的表，不移动 |
 | 循环调用 `Instantiate(prefab, 相同的值)` | `Instantiate(prefab, span 或 count, in c1, …, in cn)` | 只过一次闸门，每个给定的列一次填满 |
 | 在生成的那个 tick 里扩容 | 提前 `Reserve(prefab, count)` | 这波生成不分配内存 |
-| World 涨到峰值的途中，索引键、空闲 id 和退休表不断扩容 | 启动时每种实体按峰值 [`Reserve`](#reserve) 一次 | 它们都和行一起预留好 |
+| World 增长到峰值的途中，索引键、空闲 id 和退休表不断扩容 | 启动时每种实体按峰值 [`Reserve`](#reserve) 一次 | 它们都和行一起预留好 |
 | 先 `CreateEntity`，再逐个 `Set` 同一类实体的组件 | 用预制体 | 一次行复制，目标表按预制体缓存 |
 | 每次生成都 new 一个 `Prefab` | 每类一个预制体：`[Prefab]` 结构体，或者一个字段 | 第一次实例化后，表查找就缓存了 |
 | 把模板做成隐藏实体 | 用 `Prefab` | 查询不用付跳过它们的代价 |

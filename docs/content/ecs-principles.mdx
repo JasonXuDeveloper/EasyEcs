@@ -5,7 +5,7 @@ description: "How to design features with an ECS: eight rules for entities, comp
 icon: Compass
 ---
 
-EasyEcs separates **data** (entities, components, singletons) from **behaviour** (systems). That split is what makes
+EasyEcs separates **data** (entities, components, singletons) from **behavior** (systems). That split is what makes
 iteration fast, with dense columns and no virtual call per entity, and it is also what keeps a large code base
 decoupled: systems never know about each other, only about data. This page gives each role, eight rules for
 designing with them and a checklist for a new feature. The analyzer enforces the mechanical parts at build time.
@@ -22,7 +22,7 @@ flowchart LR
         C[Component<br/>per-entity data]
         S[Singleton<br/>per-world data]
     end
-    subgraph Behaviour
+    subgraph Behavior
         A[System A]
         B[System B]
         H[System C]
@@ -35,16 +35,16 @@ flowchart LR
     E -.->|has| C
 ```
 
-There are no arrows between systems. Every dependency goes through data, and every piece of behaviour runs inside
+There are no arrows between systems. Every dependency goes through data, and every piece of behavior runs inside
 the schedule, in registration order or in the order `[UpdateBefore<T>]` / `[UpdateAfter<T>]` declare.
 
 | Element | Is | Is not |
 | --- | --- | --- |
 | **Entity** | An identity (index and version), held as an `Entity` handle in code and as an `EntityId` in data | A container of logic, a base class, a place for fields |
-| **Component** | A struct of fields for one aspect of one entity (`Health`, `Velocity`); computed getters are fine | A class, an object with behaviour, a holder of references to systems or services |
+| **Component** | A struct of fields for one aspect of one entity (`Health`, `Velocity`); computed getters are fine | A class, an object with behavior, a holder of references to systems or services |
 | **Tag** | An empty component (`Dead`, `Frozen`) used as a filter | A boolean flipped every tick (use a field) |
 | **Singleton** | One struct per world: clock, configuration, counters, a spatial grid | A static field (it would be shared by every world) |
-| **System** | Behaviour with one responsibility, reading and writing components and singletons: an `[EcsSystem] ref struct` of static methods, never an object | A place to keep state, or a service other systems call |
+| **System** | Behavior with one responsibility, reading and writing components and singletons: an `[EcsSystem] ref struct` of static methods, never an object | A place to keep state, or a service other systems call |
 
 ## The rules [#rules]
 
@@ -386,7 +386,7 @@ The full list, with a fix for each rule, is in [Analyzer rules](/en/docs/guide/h
 ## Checklist for a new feature [#checklist]
 
 1. List the data: which components (per entity) and singletons (per world) does it need?
-2. List the behaviours, one system each, named by what it does.
+2. List the behaviors, one system each, named by what it does.
 3. Order the systems by data flow (registration order, `[UpdateBefore<T>]` / `[UpdateAfter<T>]`): producers before
    consumers.
 4. Express reactions across modules as systems querying the state another system wrote, or draining the records it
@@ -404,10 +404,10 @@ The full list, with a fix for each rule, is in [Analyzer rules](/en/docs/guide/h
     The rules applied, step by step, in a small simulation.
   </Card>
   <Card title="What to use when" href="/en/docs/choose">
-    The first choice for each task, and when to leave it.
+    The first choice for each task, and when to use something else.
   </Card>
   <Card title="Example: a battle server" href="/en/docs/example">
-    The rules in a larger program: fourteen systems that never name each other.
+    The rules in a larger program: fourteen systems that never call each other.
   </Card>
   <Card title="Systems" href="/en/docs/guide/basics/systems">
     Parameters, filters, ordering and groups of `[ForEach]` methods.

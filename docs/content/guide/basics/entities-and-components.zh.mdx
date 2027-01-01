@@ -134,7 +134,7 @@ var reused = world.CreateEntity();                     // 可能拿到同一个�
 bool same = reused.Id == fromClient;                   // false
 ```
 
-- **索引会被复用**，后进先出：刚释放的槽位还热在缓存里，实体记录的数量也不会超过人口峰值。
+- **索引会被复用**，后进先出：刚释放的槽位还在缓存里，实体记录的数量也不会超过实体数的峰值。
 - **版本从 1 开始。** `EntityId.Null`（即 `default`）版本为 0，不指向任何实体，用 `id.IsNull` 判断。
 - `world.GetEntity(id)` 找不到时直接抛异常，而不是返回 false。
 
@@ -263,7 +263,7 @@ cursed.ForEach(damage, [Without<Frozen>] static (Entity target, ref Health healt
 
 所有遍历方式都适用：
 
-- **只有它自己的表算数。** 别的表里实体来来去去，或者在原地加上、去掉组件，都不影响下一次遍历的速度。
+- **只受它自己的表影响。** 别的表里创建、销毁实体，或者在原地加上、去掉组件，都不影响下一次遍历的速度。
 - **结果永远是对的。** 行移动之后，下一次遍历先找出列表里有哪些实体移动过，只重新查找这些。访问得到的和实体自己的访问一样，
   循环体里销毁或移动了实体（包括当前这个）也一样。
 - **循环变量是 `ListedEntity`。** 它有循环里读写要用的东西：生成的属性（`target.Health`、`target.HasHealth`）、`Get`、`Read`、
@@ -346,7 +346,7 @@ bool changed = hero.SetArmorIfChanged(6);                  // false：Armor 已�
 - EasyEcs 自带的 `ChildOf` 也有生成成员（`entity.ChildOf`、`SetChildOf(parent)`、`world.ChildOfIndex` 等，没有 `DisableChildOf`），
   `Retired` 标签有 `entity.IsRetired`。
 
-### 用特性声明：生成的部分 [#declared-parts]
+### 用特性声明：生成的 partial 部分 [#declared-parts]
 
 组件在字段之外的含义（按哪个键建索引、按哪个字段分表、归约怎样合并）写成声明上的特性。生成器在类型的另一个部分里写出接口成员，所以类型要是
 `partial`（[EECS062](/zh/docs/guide/help/analyzer#eecs062)）；设置类的特性只登记一次，每个 World 从第一张存放这个类型的表开始遵守它们。
@@ -379,7 +379,7 @@ public partial record struct Owner : IIndexed<EntityId>
 ### 标签 [#tags]
 
 标签是没有字段的组件：`public struct Dead : IComponent;`。它不占列，只用来过滤（`[Without<Dead>]`、
-`QueryFilter.Create().With<Stunned>()`）。来来去去的状态（死亡、眩晕、燃烧）都适合用标签。移除标签再加回来，只是翻转实体
+`QueryFilter.Create().With<Stunned>()`）。反复出现又消失的状态（死亡、眩晕、燃烧）都适合用标签。移除标签再加回来，只是翻转实体
 那一行的一个存在位，每隔几个 tick 就切换一次的状态也不会搬动数据。每个 tick 都在变的值，用字段还是更便宜：
 见 [ECS 原则第 5 条](/zh/docs/ecs-principles#5-choose-the-cheapest-representation-for-frequent-changes)。
 
@@ -552,7 +552,7 @@ id 不再指向任何实体：World 说它已经不存活。
 - **创建实体时把组件一次给全。** 用 `CreateEntity(a, b, c)` 或[预制体](/zh/docs/guide/basics/prefabs)，一次放到位；
   一个一个地加，每多一个新列就要搬一次行。
 - **引用别的实体用 `EntityId`**，组件、记录和消息里都一样（战斗服的 `Friend`、`Kill`），用到时再用 `TryGetEntity` 解析。
-- **外面传来的 id 只当作一种声称。** 客户端可能发来失效的或根本不存在的 id，两种情况 `TryGetEntity` 都返回 false，
+- **外面传来的 id 不要直接相信。** 客户端可能发来失效的或根本不存在的 id，两种情况 `TryGetEntity` 都返回 false，
   在入口处查一次就够了。
 - **状态用标签，数值用字段。** `Dead` 供过滤条件挑选实体；每个 tick 都变的倒计时则是组件里的字段。
 

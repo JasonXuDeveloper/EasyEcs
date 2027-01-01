@@ -57,7 +57,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `ChildOf(EntityId Parent)` | 内置的层级链接 | [层级](/zh/docs/guide/data/hierarchy) |
 | `struct G : ISystemGroup` | 有自己节奏的一组系统 | [系统](/zh/docs/guide/basics/systems) |
 | 分组（或它实现的接口）上的 `: ISystemGroupWith<T>` / `ISystemGroupWithout<T>` | 分组里的系统只访问有 / 没有 `T` 的实体；一个泛型接口就能给每种 actor 类型各配一个带过滤的分组 | [系统](/zh/docs/guide/basics/systems#group-filters) |
-| `[EcsSystem] ref struct S<T>` | 泛型系统：每个闭合类型（`S<Position>`）都是一个独立的系统 | [系统](/zh/docs/guide/basics/systems#generic-systems) |
+| `[EcsSystem] ref struct S<T>` | 泛型系统：每个封闭类型（`S<Position>`）都是一个独立的系统 | [系统](/zh/docs/guide/basics/systems#generic-systems) |
 
 组件必须是结构体（[EECS006](/zh/docs/guide/help/analyzer#eecs006)）。指向实体的链接存 `EntityId`，不要存 `Entity`
 （[EECS017](/zh/docs/guide/help/analyzer#eecs017)）。
@@ -88,7 +88,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 
 ```csharp
 Console.WriteLine(world.DescribeSchedule());        // 阶段、等待关系、只靠注册顺序的系统对
-world.TrimExcess();                                 // 一波怪清完之后：内存还回去，什么都不会坏
+world.TrimExcess();                                 // 一波怪清完之后：内存还回去，句柄和查询照常可用
 ```
 
 ## 实体 [#entities]
@@ -558,7 +558,7 @@ partial struct Projectile
 | `EnsureCapacity(n)` / `TrimExcess()` | 已知数量时先扩容一次，或者把内存还回去 |
 | `AsSpan()` | 元素的 `Span<T>`，用来原地写 |
 | `SetCount(n)` | 设置元素个数（新增的是 `default`），返回 span，原地写整个缓冲 |
-| `DynamicBuffer<T>.MaxPooledLength = n`（静态） | 死掉的 `T` 缓冲最多把多长的列表还给池，启动时设一次（[缓冲池](/zh/docs/guide/data/dynamic-buffers#pool)） |
+| `DynamicBuffer<T>.MaxPooledLength = n`（静态） | 销毁的 `T` 缓冲最多把多长的列表还给池，启动时设一次（[缓冲池](/zh/docs/guide/data/dynamic-buffers#pool)） |
 | `DynamicBuffer<T>.FillPool(n)`（静态） | 启动时、设好 `MaxPooledLength` 之后，往池里放 `n` 个空列表 |
 
 ```csharp
@@ -599,7 +599,7 @@ public ref struct SeparationSystem
 | --- | --- |
 | 修改邻居 | `[Neighbor] ref`（这时各对逐个运行） |
 | 每个无序对只处理一次 | 行和邻居按 `ref` 取同一个组件 |
-| 按自己的顺序排行 | 键成员标 `[OrderBy]` |
+| 让行按指定的顺序排列 | 键成员标 `[OrderBy]` |
 | 在别的代码里搜索 | `world.Clusters<T>()`，再 `clusters.Pairs(cutoff, pairs)` |
 
 指南：[邻居对](/zh/docs/guide/performance/pairs)。
@@ -635,7 +635,7 @@ public ref struct DiffuseSystem
 | 用更少的更新次数得到结果 | `[GaussSeidel]`，配合 `tile.ColdStart(value)` 和 `tile.Sweep` |
 | 只处理部分层 | 实现 `ITileLayers` 的组件，按 `in` 取 |
 
-指南：[网格瓦片](/zh/docs/guide/performance/grids)、[收敛与推进](/zh/docs/guide/performance/settling-steps)。
+指南：[网格瓦片](/zh/docs/guide/performance/grids)、[收敛的步骤](/zh/docs/guide/performance/settling-steps)。
 
 ## 快照、存档、迁移 [#persistence]
 
@@ -648,7 +648,7 @@ public ref struct DiffuseSystem
 | `world.SaveEntities(writer, ids)` / `LoadEntities(bytes, handles)` | 把一组实体搬到另一个 World 或进程 |
 | `ComponentSet.Create().With<T>()….WithSingleton<S>()` | 组件（整个 World 的存档还可以有单例），在 `static readonly` 字段里构建一次 |
 | `world.SaveEntitiesWith(writer, ids, set)` | 一条记录：只写集合里的组件 |
-| `world.SaveEntitiesWithout(writer, ids, set)` | 除了集合都写：加载后会重新算的数据不进存档 |
+| `world.SaveEntitiesWithout(writer, ids, set)` | 写出集合之外的所有组件：加载后会重新计算的数据不进存档 |
 | `world.LoadEntitiesInto(bytes, entities, markWritten: false)` | 把记录放到已有的实体上；`markWritten: false` 让它不算变更 |
 | `world.MoveEntities(target, ids, moved)` | 在同一线程的两个 World 之间直接搬，不编码；跳过已退休、只为清理留着的实体，清理组件留在原处 |
 | `world.CopyEntities<TTag>(target, ids, set)` | 把部分组件复制到另一个 World，带上 `TTag`：幽灵行、只读副本 |

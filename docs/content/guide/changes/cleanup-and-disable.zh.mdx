@@ -104,8 +104,8 @@ public ref struct AssignSeats
 | 用来 | 在实体离开前，拿组件最后的值执行代码：关掉它的 socket，还回它的座位 | 告诉读者哪些实体走了：向客户端同步，或者维护你自己在 World 之外的索引 |
 | 读者拿到什么 | 实体本身，还活着，带 `Retired` 标签和它的清理组件 | 只有 `EntityId`：实体已经没了，值也跟着没了 |
 | 读者数量 | 只有一条释放路径：最后一个清理组件移除时实体才释放 | 任意多个，各自从自己的 tick 读起（每个客户端读到它确认过的 tick） |
-| 会不会漏 | 不会：实体一直等它的系统来处理 | 落后超过环大小的读者会被告知要重新同步（`DestroyedSince` 返回 `false`） |
-| 开销 | 释放之前留着一行退休的数据 | 一个固定大小的环，每条记录 16 字节，默认关闭 |
+| 会不会漏 | 不会：实体一直等它的系统来处理 | 落后超过环形缓冲容量的读者会被告知要重新同步（`DestroyedSince` 返回 `false`） |
+| 开销 | 释放之前留着一行退休的数据 | 一个固定大小的环形缓冲，每条记录 16 字节，默认关闭 |
 
 会话持有 socket、客户端又要同步它的时候，两个一起用：清理组件关掉 socket，日志通知每个客户端会话没了。带清理组件的实体在真正释放时
 （最后一个清理组件被移除）才记进日志，退休时不记，因为在那之前它还活着。
@@ -267,7 +267,7 @@ public record struct Seats(int Released) : ISingletonComponent;
 ```csharp title="Systems.cs" doccheck=example
 using EasyEcs;
 
-// 所有冷却倒数。被禁用的冷却对这个方法不可见，所以会暂停。
+// 给所有冷却倒计时。被禁用的冷却对这个方法不可见，所以会暂停。
 [EcsSystem]
 public ref struct CooldownSystem
 {
@@ -381,7 +381,7 @@ after the update: alive False, seats released 1
 ## 最佳实践 [#best-practices]
 
 - 每种外部资源用一个清理组件和一个释放系统，获取资源的系统加 `Without<Retired>`。
-- 优先用系统明确写出来的标签，而不是隐藏状态：读系统的人能看到它跳过了什么。
+- 优先用系统明确写出来的标签，而不是隐藏状态：读代码的人能看到它跳过了什么。
 - 值以后还要用时用 `Disable<T>()`，不要了才用 `Remove`。
 
 ## 相关页面 [#related]

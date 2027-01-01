@@ -49,7 +49,7 @@ dotnet run --project samples/Actors
 
 <include lang="csharp" meta='tab="Systems/BankSystems.cs"'>../../../samples/Actors/Systems/BankSystems.cs</include>
 
-## 保存变过的 [#saving]
+## 只保存变过的数据 [#saving]
 
 保存分组只有一个系统，覆盖所有种类的 Actor。它的 `[Changed<T>]` 方法选出它上次运行后被写过的行，所以每次运行列出的是上次保存后
 被写过的 Actor，它自己的运行就是标记。保存记录会改写表，遍历期间不允许（[EECS041](/zh/docs/guide/help/analyzer#eecs041)），所以
@@ -59,7 +59,7 @@ dotnet run --project samples/Actors
 
 ## 激活 [#activation]
 
-`Activate` 返回已激活的 Actor；没有就用这一类的预制体创建一个，再用 `LoadEntitiesInto(..., markWritten: false)` 把它的
+`Activate` 返回已激活的 Actor；没有就用这一类的预制体（如 `ShopKind.Prefab`）创建一个，再用 `LoadEntitiesInto(..., markWritten: false)` 把它的
 [记录](/zh/docs/guide/saves/migration-and-unload#records)（持久化组件的 `ComponentSet`）加载上去，加载不算变更。新 Actor 没有记录，默认值就是它的初始状态，
 下一次保存会写下它们。
 
@@ -88,7 +88,7 @@ saved after the messages: 2
 restarted: shop 1 has 3 (sold 0), bank 7 has 1060
 ```
 
-激活后只保存了新商店：用 `markWritten: false` 加载的两条记录不算变更。第三笔订单在任务运行前就被拒绝（商店在第二笔后卖完并关门），
+激活后只保存了新商店：用 `markWritten: false` 加载的两条记录不算变更。第三笔订单在方法运行前就被拒绝（商店在第二笔后卖完并关门），
 银行 8 从未激活。发完消息后保存了商店 1 和银行 7；商店 2 激活后已经保存过，之后没人写它，所以不再保存。重启后商店保留了存下的库存，但销量归零：`Sales` 只在内存里。
 
 下一个示例：[Godot](/zh/docs/samples/godot)，把 World 放进游戏引擎。
@@ -103,7 +103,7 @@ restarted: shop 1 has 3 (sold 0), bank 7 has 1060
     系统分组和分组的过滤条件，每类 Actor 一个。
   </Card>
   <Card icon={<Workflow />} title="查询" href="/zh/docs/guide/basics/queries#run-on-one-entity">
-    `[EntityMethod]` 方法：一个实体上的工作，也就是消息的形状。
+    `[EntityMethod]` 方法：针对一个实体的工作，消息就是这样写的。
   </Card>
   <Card icon={<Database />} title="迁移与记录" href="/zh/docs/guide/saves/migration-and-unload#records">
     要持久化的记录，加载到 Actor 上。

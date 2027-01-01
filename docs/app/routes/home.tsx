@@ -789,7 +789,7 @@ const copy: Record<Locale, Copy> = {
         title: '结构体 job，不用委托',
         text: '遍历以 JIT 能内联的结构体运行：每个实体不经过委托、枚举器或虚调用。[ForEach] 方法和手写的 job 都一样。',
         metric: speed.jobs,
-        note: '同样的工作，struct job 对比 foreach 遍历 Query',
+        note: '同样的工作，结构体 job 对比 foreach 遍历 Query',
       },
       {
         title: '64 字节对齐的列',
@@ -811,7 +811,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         title: '按字批量处理行',
-        text: 'SetAll、RemoveAll 通过 presence bit 一步处理 64 行，而不是逐个搬动实体。',
+        text: 'SetAll、RemoveAll 通过存在位一步处理 64 行，而不是逐个搬动实体。',
         metric: speed.bulk,
         note: '给 10 万个单位上眩晕再解除，对比 Arch',
       },
@@ -1187,7 +1187,7 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
                   title={t.leadsTitle}
                   link={{ to: `${docs}/performance`, text: t.compareLink }}
                 >
-                  {/* Hairlines between the cells: the grid's gap shows the border colour */}
+                  {/* Hairlines between the cells: the grid's gap shows the border color */}
                   <div className="grid gap-px bg-fd-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
                     {nextLeads.map((l) => (
                       <LeadRow

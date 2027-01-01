@@ -2,7 +2,7 @@
 title: "SaveLoad：存档与迁移"
 navTitle: SaveLoad
 seoTitle: "C# ECS 存档、读档与实体迁移：SaveLoad 示例"
-description: "保存整个 EasyEcs World 再读回来，把玩家连同子实体通过字节带到另一个 World，以及在 World 之间直接迁移活实体。"
+description: "保存整个 EasyEcs World 再读回来，把玩家连同子实体通过字节带到另一个 World，以及在 World 之间直接迁移实体。"
 icon: Save
 ---
 
@@ -36,14 +36,14 @@ dotnet run --project samples/SaveLoad
 三步，每步都有检查：
 
 1. 整个 World：[`world.Save(writer)`](/zh/docs/guide/saves/saves#save) 写到文件，再用 [`world.Load(bytes)`](/zh/docs/guide/saves/saves#load)
-   读进新 World。id、组件、动态缓冲和单例都原样回来。
+   读进新 World。id、组件、动态缓冲和单例都原样恢复。
 2. bob 和他的剑：[`SaveEntities`](/zh/docs/guide/saves/migration-and-unload#save-entities)，再像另一台服务器那样 `LoadEntities` 进另一个 World。
    到达的实体拿到新 id，彼此之间的链接跟着改过来。
 3. carol：[`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) 一次调用把她交给同一线程上的另一个 World，中间不做任何编码。
 
 打印检查结果和 World 的
 `Checks`、`WorldText` 在 [`Support.cs`](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/samples/SaveLoad/Support.cs)：
-是管道代码，不是本课重点。
+是周边代码，不是本课重点。
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/SaveLoad/Program.cs</include>
 

@@ -81,7 +81,7 @@ EasyEcs 领先，但不到上面的幅度。
 | 层级 | ✅ `ChildOf`、`Children`、级联销毁 | ✅ `AddChild`、`ChildEntities` | ❌ | ❌ |
 | 禁用组件并保留值 | ✅ `Disable<T>()` / `Enable<T>()` | ⚠️ 整个实体（`Enabled`） | ❌ | ⚠️ 整个实体，或单个组件（`Disable<T>()`） |
 | 邻居查找 | ✅ [邻居对方法](/zh/docs/guide/performance/pairs)（`[Neighbor]`） | ❌ | ❌ | ❌ |
-| 并行系统 | ✅ 由生成的访问集组成无冲突阶段 | ❌ | ❌ | ✅ `ParallelSystem<T>`（是否独立由你保证） |
+| 并行系统 | ✅ 由生成的读写集合组成无冲突阶段 | ❌ | ❌ | ✅ `ParallelSystem<T>`（是否独立由你保证） |
 | 并行查询 | ✅ `[ForEach(Parallel = true)]`，分析器检查，块动态领取（`ChunkSize`） | ✅ `QueryJob`、`ParallelJobRunner` | ✅ `InlineParallelQuery`、`JobScheduler` | ✅ `DefaultParallelRunner` |
 | 内存快照 | ✅ `Capture` / `Restore` | ❌ | ❌ | ❌ |
 | 存档 | ✅ 二进制 `Save` / `Load`（Nino） | ✅ JSON | ✅ 二进制和 JSON（`Arch.Persistence`） | ✅ 文本和二进制 |
@@ -99,7 +99,7 @@ EasyEcs 领先，但不到上面的幅度。
 
 ## 变更怎么生效 [#how-changes-are-made]
 
-最大的区别不在速度，而在系统怎么改动 World。Friflo 和 DefaultEcs 在查询迭代时禁止（或不保护）结构变更，所以系统要
+最大的区别是系统怎么改动 World。Friflo 和 DefaultEcs 在查询迭代时禁止（或不保护）结构变更，所以系统要
 把变更记进命令缓冲，之后再回放：在那之前实体还是旧的组件，效果的先后取决于缓冲何时刷新。Arch 的普通查询也一样；3.2 起
 另有一个单独的结构查询，变更当场生效。EasyEcs 在每个 `[ForEach]` 方法里都当场生效，遍历同一张表的途中也一样，并且每个
 实体仍然最多访问一次：
@@ -123,7 +123,7 @@ public ref struct DeathSystem
 
 ## 同一个服务器 tick [#the-same-server-tick]
 
-一个完整的 tick 什么活都有，最能说明真实服务器拿到的是什么；它的差距比领先最多的单项小，因为领先不多的活也在里面。
+一个完整的 tick 里各种工作都有，最能说明真实服务器拿到的是什么；它的差距比领先最多的单项小，因为领先不多的工作也在里面。
 `EcsComparisonBenchmark` 在每个库里单线程运行 EasyEcs 的主 World（30% 玩家、70% NPC，外加子弹；移动、视野、战斗、
 状态效果、死亡、复活、射击）。EasyEcs 一侧是原样编译的 `benchmarks/EasyEcs.Benchmark/WorldSimulation.cs`；其他库是
 `ArchSimulation.cs`、`FrifloSimulation.cs` 和 `DefaultEcsSimulation.cs`。setup 让每个 World 预热 200 个 tick，并校验其
@@ -187,7 +187,7 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 映射也还留在缓存里。这正是稀疏池擅长的地方，DefaultEcs 在这一项仍然明显更快。检查也不一样：对已销毁实体的句柄，EasyEcs 和 Friflo 会抛异常，Arch 和 DefaultEcs 的这两个调用不检查。
 
 `EasyEcs_Prefetch` 是同一个循环，只是改为遍历 [`world.Prefetch<Wounds>`](/zh/docs/decisions#d188-prefetch-loop)。当实体记录和
-组件行超出单个核心的 L2 缓存时，它会提前加载后面几个句柄的记录和行；世界还放得进 L2 时，它就是普通循环。
+组件行超出单个核心的 L2 缓存时，它会提前加载后面几个句柄的记录和行；World 还放得进 L2 时，它就是普通循环。
 
 `EasyEcs_ListWalkedAgain` 回答的是另一个问题，不要把它当成单次访问的开销：这 10,000 个目标放在一个
 [`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 里，之前遍历过，之后也没有行移动。这时列表直接去它记下的行，
@@ -218,8 +218,8 @@ DefaultEcs。每个操作结束时都把 World 还原，校验步骤会比较各
 
 ## 变更追踪 [#change-tracking]
 
-`ChangeTrackingComparison`：100,000 个实体，每个 tick 有 10 个（安静的 tick）或 1,000 个拿到新的血量，一个系统把变了的
-血量复制到副本。有内置功能的库用内置功能（EasyEcs 的 `[Changed<T>]`，DefaultEcs 由 `NotifyChanged<T>()` 喂数据的
+`ChangeTrackingComparison`：100,000 个实体，每个 tick 有 10 个（写入很少的 tick）或 1,000 个拿到新的血量，一个系统把变了的
+血量复制到副本。有内置功能的库用内置功能（EasyEcs 的 `[Changed<T>]`，DefaultEcs 由 `NotifyChanged<T>()` 通知的
 `WhenChanged<T>()`），没有的就用比较值的扫描，或写入时加、复制后删的脏标签。
 
 <Tabs items={['写 10 个', '写 1,000 个']}>
@@ -243,7 +243,7 @@ EasyEcs 自己的全表扫描是向量循环，开销和它差不多。变化的
 ## 移除检测 [#removal-detection]
 
 `RemovalComparison`：100,000 个带 buff 的实体；每个 tick 有 10 个或 1,000 个 buff 到期，上一个 tick 到期的那些再加回来，
-然后自上个 tick 以来失去 buff 的实体各访问一次。EasyEcs 用 `[Removed<T>]`，DefaultEcs 用每个 tick 后 Complete 的
+然后自上个 tick 以来失去 buff 的实体各访问一次。EasyEcs 用 `[Removed<T>]`，DefaultEcs 用每个 tick 后调用 `Complete` 的
 `WhenRemoved<T>()` 集合，Friflo 用收集 id 的 `OnComponentRemoved` 事件，Arch 给每个 buff 到期的实体加一个 `Lost` 标签，再按查询移除 buff（它的事件在单独编译的
 `Arch-Events` 里）。setup
 校验每次移除恰好发送一次。
@@ -352,7 +352,7 @@ Arch 按它文档给的两种写法都测：结构查询（变更当场生效）
 </Tabs>
 
 另外三个库逐个单位找出要改的少数几个；EasyEcs 一次测试一个向量的单位，没有命中的直接跳过。DefaultEcs
-的标记带一个从不读取的字节：空组件由所有持有它的实体共用一个值，移除它时可能要扫描整个世界的实体，找出另一个持有者。
+的标记带一个从不读取的字节：空组件由所有持有它的实体共用一个值，移除它时可能要扫描整个 World 的实体，找出另一个持有者。
 
 ## 带条件的运算和汇总 [#conditional-arithmetic]
 
@@ -438,18 +438,18 @@ Friflo 走 `CreateEntityBatch`，这是它带初值创建最快的方式。上�
 ## 并行工作 [#parallel]
 
 `ParallelQueryComparison`：100,000 个代理在所有核心上转向 16 个路点中最近的一个。EasyEcs 用
-`[ForEach(Parallel = true)]`，Friflo 用配 `ParallelJobRunner` 的 `QueryJob`，Arch 用 job 调度器上的 `InlineParallelQuery`，
+`[ForEach(Parallel = true)]`，Friflo 用配 `ParallelJobRunner` 的 `QueryJob`，Arch 用 job 执行器上的 `InlineParallelQuery`，
 DefaultEcs 用配 `DefaultParallelRunner` 的 `AComponentSystem`。
 
 <BenchChart bench="ParallelQueryComparison" title="用所有核心驱动 100,000 个代理" />
 
-Friflo 和 Arch 的调度器有自己的工作线程，一遍开始时不用唤醒。EasyEcs 在调用线程加自己的帮手线程上运行，帮手做完一遍后自旋 100 µs
+Friflo 和 Arch 的执行器有自己的工作线程，一遍开始时不用唤醒。EasyEcs 在调用线程加自己的辅助线程上运行，辅助线程做完一遍后自旋 100 µs
 再停放，只在测得划算时唤醒，所以两个服务器 tick 之间的小遍历独自运行
 （[D22](/zh/docs/decisions#d22-parallel-runs-use-the-thread-pool-and-wake-helpers-only-when-they-pay)；什么时候用并行方法见
 [多线程与并行](/zh/docs/guide/performance/threading#parallel-foreach-methods)）。这项遍历里 EasyEcs 比三个库都快。
 
 `ParallelSystemsComparison`：四个互不相关的系统跑 100,000 个实体，串行与并行。同类里只有 DefaultEcs 能把整个系统并行调度
-（`ParallelSystem<T>`）；EasyEcs 依据系统生成的访问集组成阶段，所以不会误把两个冲突的系统放进同一个阶段。
+（`ParallelSystem<T>`）；EasyEcs 依据系统生成的读写集合组成阶段，所以不会误把两个冲突的系统放进同一个阶段。
 
 <BenchChart bench="ParallelSystemsComparison" title="四个互不相关的系统跑 100,000 个实体" />
 

@@ -94,7 +94,7 @@ private static Prefab __BuildPrefab()
 先设单例，再按分组加系统，然后是主循环：每次唤醒处理输入，到点跑一个模拟 tick，每三个 tick 同步一次。`--ticks N` 决定跑多久，Ctrl+C 干净退出，
 [`WorldOptions.MeasureSystems`](/zh/docs/guide/production/diagnostics#timing) 给出报告里每个系统的运行次数和耗时。邮箱、假客户端、
 固定 tick 计时器、网络和报告都在 [`Host/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/GameLoop/Host)：
-是必要的管道代码，不是本课重点。
+是周边代码，不是本课重点。
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/GameLoop/Program.cs</include>
 

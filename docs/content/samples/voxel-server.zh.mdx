@@ -14,7 +14,7 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 [`samples/VoxelServer`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer)。CI 会构建并运行它，
 拿输出和下面的结果逐行比对。
 
-它写的是服务器，但里面没有一处只属于服务器：同一个 World 也能放在客户端。客户端跑同样的地形、水和刚体，在服务器的包到达之前先预测；
+它写的是服务器，但里面没有一处只属于服务器：同一个 World 也能放在客户端。客户端跑同样的地形、水和物体移动，在服务器的包到达之前先预测；
 每个 tick 之后，渲染层读位置和方块画出来。见[客户端与服务器](#client-and-server)。
 
 ## 你会学到 [#what-you-learn]
@@ -24,11 +24,12 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 [SaveLoad](/zh/docs/samples/save-load)：本页直接使用它们的概念，不再解释。分区部分可以先看
 [HotReload](/zh/docs/samples/hot-reload) 和 [MultiWorld](/zh/docs/samples/multi-world)。
 
-- **一个 tick 分三部分**：模拟是默认组，由 `world.Update()` 运行；输入和同步各是一个[系统组](/zh/docs/guide/basics/systems#system-groups)（[一个 tick](#one-tick)）。
+- **一个 tick 分三部分**：模拟是默认分组，由 `world.Update()` 运行；
+  输入和同步各是一个[系统分组](/zh/docs/guide/basics/systems#system-groups)（[一个 tick](#one-tick)）。
 - **一个系统只做一件事**：37 个小系统，每个只响应一份数据（一个标签、一个变了的组件、一个请求实体），再把数据交给下一个；没有系统调用别的系统。
 - **移动物体**：通过 [`Lookup<T>`](/zh/docs/guide/performance/threading#lookups) 读别的实体的[并行方法](/zh/docs/guide/basics/systems#parallel-methods)，
   用 `Mut<T>` 只给动了的行打 tick（[移动](#movement)）。
-- **时间和状态都是数据**：冷却、着火、掉落物的存在时间都是它们结束的 tick；挖掘、死亡、重生都是组件和实体（[掉落物](#items)、[僵尸](#zombies)）。
+- **时间和状态都是数据**：冷却和着火记的是结束的 tick，掉落物记的是掉下的 tick；挖掘、死亡、重生都是组件和实体（[掉落物](#items)、[僵尸](#zombies)）。
 - **自动排好序的排行榜**：按挖掘数索引玩家的[有序索引](/zh/docs/guide/data/indexes-and-relations#ordered-index)（[排行榜](#leaderboard)）。
 - **地形是实体，它的状态是存在位**：[唯一索引](/zh/docs/guide/data/indexes-and-relations#unique-keys)找到某个位置的地形，
   [动态缓冲](/zh/docs/guide/data/dynamic-buffers)装它的方块和水，带 `[Consume]` 的
@@ -37,8 +38,8 @@ import { Boxes, FlaskConical, Network, Save } from 'lucide-react';
 - **只下发变了的东西**：[`[Changed<T>]` 和 `[ChangedAny<..>]`](/zh/docs/guide/changes/change-tracking#changed-any)、
   [`ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#read-only-maybe)、[`Emit<T>` 和 `[Drain]`](/zh/docs/guide/performance/threading#emit)，
   以及一次[批量移除](/zh/docs/guide/changes/bulk)（[下发](#replication)）。
-- **水和气味是网格上的推进**：自己载入光环的[瓦片](/zh/docs/guide/performance/grids)，一个向量算 16 个方块，第二个缓冲由这一趟交换进来，
-  要立刻稳定的场用 [`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)（[水](#water)、[气味](#scent)）。
+- **水和气味在网格上推进**：自己载入光环的[瓦片](/zh/docs/guide/performance/grids)，一个向量算 16 个方块，第二个缓冲由这一趟交换进来，
+  要立刻收敛的场用 [`[GaussSeidel]`](/zh/docs/guide/performance/settling-steps#gauss-seidel)（[水](#water)、[气味](#scent)）。
 - **数据是网格或一列时用 SIMD**：手写的着色器，和生成器自动向量化的循环（[SIMD](#simd)）。
 - **一张地图，两个 World**：地图的每一半是一个 World，各占一个线程；越过边界的用
   [`MoveEntities`](/zh/docs/guide/saves/migration-and-unload#move-entities) 迁走，隔着边界看到的是幽灵，系统的写法和只有一个 World 时一样（[两个区](#zones)）。
@@ -98,7 +99,8 @@ flowchart LR
   unload --> send
 ```
 
-一个 tick 分三部分。模拟是所有没有指定组的系统，也就是默认组；输入和同步各是一个[系统组](/zh/docs/guide/basics/systems#system-groups)：一个起名用的 struct，加上它的系统上的 `[UpdateInGroup<T>]`。
+一个 tick 分三部分。模拟是所有没有指定分组的系统，也就是默认分组；输入和同步各是一个[系统分组](/zh/docs/guide/basics/systems#system-groups)：一个起名用的 struct，
+加上它的系统上的 `[UpdateInGroup<T>]`。
 
 <include lang="csharp" meta='title="Groups.cs"'>../../../samples/VoxelServer/Groups.cs</include>
 
@@ -260,7 +262,7 @@ stateDiagram-v2
 
 *视野*（area of interest，AOI）是告诉客户端的范围：这里是它的玩家周围那个正方形里已加载的地形，以及其中的实体。视野是以玩家的
 `ViewCenter` 为中心的一个正方形地形范围，所以它是一个值，不是一串地形；不管发生什么，客户端多出和少掉的都是两个正方形的差：
-走进下一片地形是一行宽的一条地形，重生则是整个正方形。四个系统响应四种变化：
+走进下一片地形是一行宽的一条地形，重生则是整个正方形。四个系统响应五种变化：
 
 | 发生了什么 | 客户端收到什么 | 系统 |
 | --- | --- | --- |
@@ -344,13 +346,13 @@ flowchart LR
 
 不必清零的都不清零。模板（`Rows(TileStencil.Layer | TileStencil.Above)`）只访问自己、旁边或上面有水的行，其余的行不写：这一趟把第二个缓冲里
 原来有水、又没有 `Write` 写到的行清零，干的行本来就该是零。纹理每个线程只分配一次，加载会写满循环要采样的每个纹素。
-一片地形这一步写回的水和原来一样，就既不交换也不盖戳，所以同步只发送水变了的地形。第二个缓冲是缓冲池里的一个 `Fluid` 列表，
+一片地形这一步写回的水和原来一样，就既不交换也不打 tick，所以同步只发送水变了的地形。第二个缓冲是缓冲池里的一个 `Fluid` 列表，
 地形加载期间一直持有：`ReserveBuffers` 为每片地形的水预留两个列表。
 
 这一步的结果是数据：`FluidStep` 是水变了的边（被追踪，所以后面的系统只访问走过这一步的地形），`Stepped` 是水动没动，
 `FluidAhead` 是这一步之后按 `FluidCount` 计的水。这一步填满的格子通过 `Reduce<Stats>` 计入 `Stats`。`WaterSettleSystem` 等所有地形都走完，
-再把这个水量设为地形的 `FluidCount`（这一趟运行时，旁边的地形要读邻居的水量），并把水什么都没动的地形移出各趟。
-同一步里刚静下来的地形，仍会被水流到它这里的邻居唤醒：`WaterWakeSystem` 在下一刻开始时读这些步，唤醒变化的边旁边的地形。
+再把这个水量设为地形的 `FluidCount`（这一趟运行时，旁边的地形要读邻居的水量），并让水已经不动的地形退出各趟。
+同一步里刚静下来的地形，仍会被水流到它这里的邻居唤醒：`WaterWakeSystem` 在下一个 tick 开始时读这些步，唤醒变化的边旁边的地形。
 
 <include lang="csharp" meta='tab="Water/Flow.cs"'>../../../samples/VoxelServer/Systems/Water/Flow.cs</include>
 
@@ -395,7 +397,7 @@ flowchart LR
 
 - *高斯-赛德尔*步在同一个缓冲里计算，一行能读到这一遍已经写过的行，一个值一遍就能穿过整块瓦片。每一遍换一个方向，从北到南、
   再从南到北（`tile.Sweep`），直到某一遍什么都没变。
-- 地形按棋盘格分成两种颜色轮流推进，后一种颜色能读到前一种的新边界：气味每次更新能跨两片地形。
+- 地形按棋盘格分成两种颜色轮流计算，后一种颜色能读到前一种的新边界：气味每次更新能跨两片地形。
 - 沿着一行，16 列是一个 `Vector128<byte>`：每列在地面允许时，拿相隔 1、2、4、8 列的气味，按相应步数衰减。
 - `tile.ColdStart()` 让地形从零开始稳定，而不是从上一次的场开始。场稳定的过程中气味只会变强，走掉的玩家留下的值每一遍只能衰减一步，
   就像距离向量路由的“计数到无穷”。
@@ -415,7 +417,7 @@ flowchart LR
 <include lang="csharp" meta='tab="Step"'>../../../samples/VoxelServer/Systems/Scent/Step.cs</include>
 
 `ZombieChaseSystem` 读自己这一列的 `Trail`，朝旁边那一列的中心走，所以不会蹭过第三个方块的角。站在玩家那一列时，它直接走向自己追的玩家。
-在一个 tick 里它排在气味推进之前，所以跟的是上一次更新的场，最多晚几个 tick。
+在一个 tick 里它排在气味那一步之前，所以跟的是上一次更新的场，最多晚几个 tick。
 
 <include lang="csharp" meta='title="Systems/Zombies.cs"'>../../../samples/VoxelServer/Systems/Zombies.cs#chase</include>
 
@@ -508,7 +510,7 @@ World 和它的选项：[`MeasureSystems`](/zh/docs/guide/production/diagnostics
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#options</include>
 
 玩家是玩家预制体的实例，带着自己的客户端编号、位置和地形。tick 循环、bot 和区域文件在
-[`Host/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Host) 里：是管道，不是本课内容。
+[`Host/`](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/VoxelServer/Host) 里：是周边代码，不是本课重点。
 
 <include lang="csharp" meta='title="Program.cs"'>../../../samples/VoxelServer/Program.cs#players</include>
 
@@ -556,7 +558,7 @@ bot 回来时再读回。耗时打印到 stderr：平均 tick 与 50 ms 预算�
 ## 没用到的功能，以及原因 [#not-used]
 
 - **按地形 `GroupBy`**。按地形拆表能让“一片地形里的实体”在内存里连续，但实体每跨进另一片地形，它的行就要搬到另一张表，
-  每个走动的实体每秒都要搬好几次。`InChunk` 索引在跨地形时只更新一次索引，别的什么都不花。
+  每个走动的实体每秒都要搬好几次。`InChunk` 索引在跨地形时只更新一次索引，没有别的开销。
 - **用清理组件在卸载时保存地形**。退休的实体会失去其他组件，缓冲也在其中，到那时已经没东西可存了。地形在销毁之前保存。
   （消失包倒是靠一个清理组件 `Visible` 发的：它要留住的只是一片地形位置。）
 - **用销毁日志下发消失**。日志里只有被销毁实体的 id 和时间，没有它在哪里，而消失包要发给看得见它所在地形的玩家。`Visible` 正好把地形留到需要的时候为止。

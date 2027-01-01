@@ -7,12 +7,12 @@ icon: Layers
 
 回合结束，所有战士被眩晕；眩晕从所有人身上解除；某个区域冻结；一波怪物刷出来，过一会儿再清掉。逐个实体写，每一件都是一个
 结构变更的循环。`SetAll`、`RemoveAll`、`DisableAll` 和 `EnableAll` 只经过一次结构闸门，就能对过滤条件选中的所有实体修改同一个组件，
-能整字处理时一次处理 64 行，结果和循环完全一样：被追踪组件算作写入，索引和分组都会跟上。
+能按整个字处理时一次处理 64 行，结果和循环完全一样：被追踪组件算作写入，索引和分组都会跟上。
 
 ## 什么时候用 [#when-to-use-it]
 
 <Callout type="idea" title="适合">
-  一次对很多实体做同样的改动：回合重置、给整支队伍或整个区域加上或解除某个状态、到处暂停某个组件（`DisableAll`）、
+  一次对很多实体做同样的改动：回合重置、给整支队伍或整个区域加上或解除某个状态、全局暂停某个组件（`DisableAll`）、
   刷出和清理一波实体（`CreateEntities`、`DestroyAll`、`DestroyEntities(ids)`）。
 </Callout>
 
@@ -179,7 +179,7 @@ var fighters = new Entity[1_000];
 world.CreateEntities(fighters, new Fighter(1), new Health(100), new Regen(2));
 Entity first = fighters[0];
 
-// 回合结束：一趟遍历眩晕所有战士。
+// 回合结束：一次遍历眩晕所有战士。
 int stunned = world.SetAll(new Stun(3), Rounds.Fighters);
 world.Update();
 Console.WriteLine($"stunned {stunned}: health {first.Health.Value}");
@@ -206,7 +206,7 @@ world.Update();
 int stillPaused = world.Count<Disabled<Regen>>();
 Console.WriteLine($"set while paused: health {first.Health.Value}, still paused {stillPaused}");
 
-// 一次调用生成一轮齐射，一趟遍历全部清掉。
+// 一次调用生成一轮齐射，一次遍历全部清掉。
 world.CreateEntities(10_000, new Shot(5));
 int cleared = world.DestroyAll<Shot>();
 Console.WriteLine($"shots cleared: {cleared}, entities left: {world.EntityCount}");

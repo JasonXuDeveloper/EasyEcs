@@ -22,8 +22,8 @@ import { FlaskConical, Gauge, Rocket, Shapes } from 'lucide-react';
 一场有 `units` 个实体的战斗，三分之一是玩家，其余是 NPC，地图 4,096 × 4,096，分成四个区域：
 
 - NPC 先规划要去哪个路点，再朝它移动；所有单位都会移动、按冷却攻击，还可能着火或被冻住。
-- 血量归零即死亡。玩家在活着的好友身边复活；NPC 把掉落交给随机一个区域里的一名玩家，再由一个新 NPC
-  在那名玩家身边顶替。
+- 血量归零即死亡。玩家在活着的好友身边复活；NPC 把掉落交给随机一个区域里的一名玩家，再有一个新 NPC
+  在那名玩家身边补上。
 - 玩家消耗法力发射投射物，投射物飞行二十个 tick，归属于发射它的玩家。
 - 开局时的玩家都是机器人；客户端用账号登录，拿到一个属于自己的英雄。
 - 每三个 tick 同步一次变化：血量、刚着火或刚熄灭的状态、NPC 的目标、背包。断开一阵后回来的客户端，从它最后确认的
@@ -52,14 +52,14 @@ flowchart LR
 | [组件、标签、单例](/zh/docs/guide/basics/entities-and-components) | `Position`、`Health`、`Player`、`Dead`；单例 `Battle`、`BattleClock`、`Rules`、`Waypoints` |
 | 生成的成员 | `players[i].Position = …`、`SetZone`、`SetFrozen`、`RemoveBurning`、`SetDead`、`IsDead`、`HasAccount`、`TryGetMana`、`World.Battle`、`KillsIndex`、`AccountIndex`；缓冲 `player.Loot`、`WriteLoot()`；`DisableAttack` / `EnableAttack`；预制体上的 `SetHealth`、`SetNpc`、`SetLifetime` |
 | [系统](/zh/docs/guide/basics/systems)与过滤（`With`、`Without`、`WithAny`） | 所有系统；`TallySystem` 用 `World.Count` 统计着火**或**冻住的单位 |
-| 并行 [`[ForEach]`](/zh/docs/guide/performance/threading#parallel-foreach-methods) | `SteeringSystem`；`Reports.SumHealth`、`SumMana`、`FindWeakest` 和 `Scatter`；`NewRound` 里回血的 lambda pass |
+| 并行 [`[ForEach]`](/zh/docs/guide/performance/threading#parallel-foreach-methods) | `SteeringSystem`；`Reports.SumHealth`、`SumMana`、`FindWeakest` 和 `Scatter`；`NewRound` 里回血的 lambda 遍历 |
 | 并行系统（`WorldOptions.ParallelSystems`）、[`DescribeSchedule`](/zh/docs/guide/production/diagnostics#schedule) | `PlanningSystem` 和 `ManaSystem`：数据互不相交；`Schedule()` 能看到这一点 |
 | [分帧](/zh/docs/guide/basics/systems#slices)（`[ForEach(Slices = N)]`、`RunCount`） | `PlanningSystem` 每次只规划四分之一的 NPC |
 | [`Mut<T>`](/zh/docs/guide/changes/change-tracking#set-if-changed) 与 [`SetIfChanged`](/zh/docs/guide/changes/change-tracking#set-if-changed) | `PlanningSystem.Plan` 只在目标变了时才写；`CombatSystem` 和 `RegenerationSystem` 只在命中或回血时给 `Health` 打 tick |
 | 只写一个实体的方法得到的[向量循环](/zh/docs/guide/performance/vector-loops) | 要求必须有（`SimdMode.Require`）：`MovementSystem`、`ZoneSystem`；自动得到：`SteeringSystem`、`StatusSystem.Burn` 和 `Thaw`、`DeathSystem`、`ProjectileSystem.Expire`、`Reports.SumHealth`；主动关掉：`StatusSystem.Afflict` |
 | [归约](/zh/docs/guide/basics/singletons#totals)（`Reduce<T>`、`[Sum]`、`[MinBy]`、[`[Accumulate]`](/zh/docs/guide/basics/singletons#accumulate)） | `Battle` 跨 tick 累计，`Strikes` 只数一次遍历；`Weakest` 和 `Nearest` 保留一行 |
 | [系统之外的 `[ForEach]` runner](/zh/docs/guide/basics/systems#foreach-outside-systems)、[邻居对方法](/zh/docs/guide/performance/pairs)（`[Neighbor]`） | `Reports`：`NearestPlayer` 背后的 `FindNearest`，`Sightings` 背后的 `See` |
-| [`[View]`](/zh/docs/guide/basics/systems#views)、[lambda pass](/zh/docs/guide/basics/queries#lambda-passes) | `CombatSystem` 接收的 `Fighter`；`NewRound` 里的回血 |
+| [`[View]`](/zh/docs/guide/basics/systems#views)、[lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes) | `CombatSystem` 接收的 `Fighter`；`NewRound` 里的回血 |
 | [`Emit<T>` 与 `[Drain]`](/zh/docs/guide/basics/singletons#records) | `DeathSystem` 发出 `Kill`，`KillFeedSystem` 排空它们 |
 | [`EntityRandom`](/zh/docs/guide/performance/threading#entity-random)、[`Scratch<T>`](/zh/docs/guide/performance/threading#scratch) | 所有掷骰，各用 `Draws` 的一个流；`RespawnSystem.Respawn` 里的好友列表 |
 | [`ReadOnlyMaybe<T>`](/zh/docs/guide/basics/systems#maybe) | `RegenerationSystem`：着火的玩家回血更少 |
@@ -79,7 +79,7 @@ flowchart LR
 | [查询](/zh/docs/guide/basics/queries)、实体句柄与[单实体方法](/zh/docs/guide/basics/queries#run-on-one-entity) | `Census`、`ShotsLeft`；`Hit` 调用 `[EntityMethod]` 方法 `Requests.TakeHit` |
 | [批量操作](/zh/docs/guide/changes/bulk) | `Instantiate(prefab, span)`、`DestroyAll`、`RemoveAll`、`EnableAll` |
 | [快照](/zh/docs/guide/saves/snapshots)、[存档与迁移](/zh/docs/guide/saves/saves) | `Checkpoint` / `Rewind`、`Save` / `Load`、`Transfer` |
-| 内省、诊断、错误策略 | `Tables`、`Schedule`、`Slowest`、`Failure` |
+| 运行时自省、诊断、错误策略 | `Tables`、`Schedule`、`Slowest`、`Failure` |
 
 ## 数据 [#data]
 
@@ -112,7 +112,7 @@ flowchart LR
 ## 系统 [#systems]
 
 每个系统只做一件事，和其他系统之间只共享组件和单例。`[ForEach]` 方法的参数说明它做什么：`in` 读，`ref` 写它经过的每一行，`Mut<T>` 只写它改了的行，`Reduce<T>` 计数，
-`Emit<T>` 交出记录；生成器据此生成循环和访问集。这里的每个方法都只写一个实体的逻辑，只要方法体允许，生成的就是
+`Emit<T>` 交出记录；生成器据此生成循环和读写集合。这里的每个方法都只写一个实体的逻辑，只要方法体允许，生成的就是
 [向量循环](/zh/docs/guide/performance/vector-loops)，一条指令处理多个实体。
 
 ### 移动 [#moving]
@@ -237,8 +237,8 @@ NPC 死亡时，把下一个 NPC 的出生点写进 `Spawn` 清理组件，再�
 ## tick 之外的遍历 [#reports]
 
 普通静态类里的静态 `[ForEach]` 方法就是一个 runner：生成器会写一个入口，参数是 World 加上方法的其余参数
-（`Reports.SumMana(world)`）。宿主在两次 tick 之间调用它们。`SumHealth` 和 `SumMana` 用上所有核心累加进归约，每个分块是一个向量循环；
-`Scatter` 分块并行。`FindWeakest` 保留生命值最低的活着的玩家（`Weakest`，一个 `[MinBy]` 归约）：每个分块由向量循环保留该块最弱的玩家，
+（`Reports.SumMana(world)`）。宿主在两次 tick 之间调用它们。`SumHealth` 和 `SumMana` 用归约求和，所有核心一起算，每块一个向量循环；
+`Scatter` 也分块并行。`FindWeakest` 保留生命值最低的活着的玩家（`Weakest`，一个 `[MinBy]` 归约）：每个分块由向量循环保留该块最弱的玩家，
 各块按顺序合并，所以不论多少线程，平局时都是靠前的行胜出。`FindNearest` 保留离某个点最近的活着的玩家：它的结果 `Nearest` 是一个 `[MinBy]` 归约，
 点是调用者传入的坐标。`See` 是邻居对方法：`[Neighbor]` 标出配对的另一个单位，生成器根据距离判断写出邻居搜索
 （[邻居对方法](/zh/docs/guide/performance/pairs)），所以 `Sightings` 不必比较每一对就能数出每个活着的玩家会被告知哪些单位。`Scatter` 从 `EntityRandom` 掷骰
@@ -318,7 +318,7 @@ tick 中表不会再扩容。`SpawnNpc` 实例化重生的 NPC 时直接给出�
 
 ### 新一轮 [#new-round]
 
-批量调用逐表处理所有匹配：一次遍历销毁全部投射物，移除状态，启用被禁用的组件，再用一个 [lambda pass](/zh/docs/guide/basics/queries#lambda-passes) 在所有核心上回满血（只用一次的遍历不需要名字），并用并行 runner 打散 NPC。
+批量调用逐表处理所有匹配：一次遍历销毁全部投射物，移除状态，启用被禁用的组件，再用一个 [lambda 遍历](/zh/docs/guide/basics/queries#lambda-passes) 在所有核心上回满血（只用一次的遍历不需要名字），并用并行 runner 打散 NPC。
 
 <include lang="csharp" meta='title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#new-round</include>
 

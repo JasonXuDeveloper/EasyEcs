@@ -85,7 +85,7 @@ samples/Interop/run.sh c          # 也可以是 rust、go、node；可同时给
 </Tab>
 </Tabs>
 
-各世界共用的那部分绑定（crate `easyecs` 和 `easyecs-sys`、npm 包 `easyecs-native`、Go 模块）在这里取自本仓库：
+绑定里通用的部分（crate `easyecs` 和 `easyecs-sys`、npm 包 `easyecs-native`、Go 模块）在这里取自本仓库：
 `run.sh` 把它们暂存到 `publish/packages`。改用已发布的包后，`[patch.crates-io]` 段、`overrides` 项，以及 Go 里针对
 已发布模块的 `replace` 都可以删掉（见[构建会写出什么](/zh/docs/guide/production/interop#what-a-build-writes)）。
 

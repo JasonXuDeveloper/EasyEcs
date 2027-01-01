@@ -104,12 +104,12 @@ int left = orc.Health.Value;                       // 6
     },
     ChunkSize: {
       type: 'int',
-      description: '配合 Parallel：一个线程每次领多少行，向上取整到 64（OpenMP 的 schedule(dynamic, n)）；0 表示按行数决定。EECS054。',
+      description: '配合 Parallel：一个线程每次领多少行，向上取整到 64（OpenMP 的 schedule(dynamic, n)）；0 表示按行数和测得的每行开销决定。EECS054。',
       default: '0',
     },
     Slices: {
       type: 'int',
-      description: '每次运行访问约 1 / N 的行，每行每 N 次运行访问一次（见上文的分帧）。不能和变更过滤一起用：EECS035。',
+      description: '每次运行访问约 1 / N 的行，每行每 N 次运行访问一次（见下文的分帧）。不能和变更过滤一起用：EECS035。',
       default: '1',
     },
     SimdMode: {
@@ -176,7 +176,7 @@ public ref struct CorpseCleanup
 }
 ```
 
-整个方法体只是一次结构变化、每一行都一样的方法，是一个 world 自己能跑得更快的循环：在 `OnUpdate` 方法里一次
+如果整个方法体就是一次结构变更，而且每一行都一样，这个循环交给 World 自己跑更快：在 `OnUpdate` 方法里一次
 [批量调用](/zh/docs/guide/changes/bulk)，一次改完整张表（[EECS030](/zh/docs/guide/help/analyzer#eecs030) 会指出这一点）：
 
 ```csharp
@@ -262,8 +262,8 @@ public ref struct Regeneration
 
 #### 只读：`ReadOnlyMaybe<T>` [#read-only-maybe]
 
-`ReadOnlyMaybe<T>` 也是可选参数，只是 `Value` 返回 `ref readonly`：方法只读 `T`，编译器会把住这一点，被追踪的 `T` 永远不会被打 tick。
-[带索引的组件](/zh/docs/guide/data/indexes-and-relations#value-indexes)只能用它当可选参数：`Maybe<T>` 给出的 `ref` 可能背着索引改掉键
+`ReadOnlyMaybe<T>` 也是可选参数，只是 `Value` 返回 `ref readonly`：方法只读 `T`，编译器保证这一点，被追踪的 `T` 永远不会被打 tick。
+[带索引的组件](/zh/docs/guide/data/indexes-and-relations#value-indexes)只能用它当可选参数：`Maybe<T>` 给出的 `ref` 可能绕过索引改掉键
 （[EECS015](/zh/docs/guide/help/analyzer#eecs015)），改从 `Entity` 上读又是每行查一次（[EECS027](/zh/docs/guide/help/analyzer#eecs027)）。
 
 | 方法对一个有些实体没有的组件 | 用 |
@@ -573,7 +573,7 @@ public ref struct HungerSystem
 - **和间隔一起用：** `[UpdateInterval(M)]` 加上 `Slices = N`，每一行每 N × M 次更新访问一次。
 - **各种写法都支持：** 逐实体方法、[批处理方法](#batch-methods)（片内成段的行）和[并行方法](#parallel-methods)（把这一片
   再切成块）。
-- **不能和变化过滤一起用：** `[Changed<T>]`、`[Removed<T>]`、`[ChangedAny<…>]`、`[RemovedAny<…>]` 都不能分帧，`Slices`
+- **不能和变更过滤一起用：** `[Changed<T>]`、`[Removed<T>]`、`[ChangedAny<…>]`、`[RemovedAny<…>]` 都不能分帧，`Slices`
   也不能小于 1（[EECS035](/zh/docs/guide/help/analyzer#eecs035)）：系统每次运行都会推进自己的 `LastRunTick`，其他片里的行
   发生的变化就丢了。
 
@@ -640,7 +640,7 @@ int waiting = world.Count<SpawnRequest>();         // 12：留给后面的更新
 
 行怎么销毁取决于方法：
 
-- **不做结构变更的方法**（静态，不接收 `World`，`Entity` 只用来读）：遍历结束后批量销毁，按方法的过滤条件做一次 `DestroyAll`，
+- **不做结构变更的方法**（不接收 `World`，`Entity` 只用来读）：遍历结束后批量销毁，按方法的过滤条件做一次 `DestroyAll`，
   整张表一起释放。这种遍历里没有行会开始或停止匹配，所以结束时匹配的行就是它访问过的行。遍历抛异常时什么也不销毁，这些行下次还会被访问。
 - **可能做结构变更的方法**（接收 `World`，或通过 `Entity` 改了什么）：方法处理完一行就销毁那一行。遍历期间才开始匹配的实体不会被销毁，
   下一次运行会访问它。
@@ -725,13 +725,13 @@ int pending = world.Count<Sale>();             // 0：两笔交易都被消费�
   bench="ConsumeBenchmark"
   param="Events=100000"
   title="处理并销毁事件，每次更新 100,000 个事件"
-  subtitle="HandWritten 在方法里逐个销毁实体。Bulk 是没有结构变更的 [Consume]；EachRow 是拿 World 的方法上的 [Consume]。"
+  subtitle="HandWritten 在方法里逐个销毁实体。Bulk 是没有结构变更的 [Consume]；EachRow 是接收 World 的方法上的 [Consume]。"
 />
 
 ### `[EntityMethod]`：只处理一个实体 [#entity-method]
 
 一个请求、发给 actor 的一条消息、客户端的一个命令，针对的都是一个实体。把这项工作写成标了 `[EntityMethod]` 的静态方法。它的参数可以是
-组件、单例组件、`Lookup<T>`、`Entity`、`World` 和你自己的值，生成器再加一个同名的入口方法：先传实体，再传那些值，返回方法有没有执行。
+组件、单例组件、`Lookup<T>`、`Entity`、`World` 和你自己的值，生成器再加一个同名的入口方法：先传实体，再传那些值，返回方法有没有执行。实体已失效、缺少组件或不满足过滤条件时返回 `false`。
 
 ```csharp
 public static class Combat
@@ -828,8 +828,8 @@ public ref struct SendPositionsSystem
 
 ### 并行方法 [#parallel-methods]
 
-`[ForEach(Parallel = true)]` 把匹配的行切成块（默认每个线程大约四块，块大小是 64 行的倍数，介于 1,024 和
-`World.MaxChunkSize` = 16,384 之间），调用线程加上最多 `WorldOptions.MaxDegreeOfParallelism - 1` 个线程池线程做完一块就领下一块，
+`[ForEach(Parallel = true)]` 把匹配的行切成块（块大小是 64 行的倍数，最多 `World.MaxChunkSize` = 16,384 行，按总行数和之前测得的每行开销决定），
+调用线程加上最多 `WorldOptions.MaxDegreeOfParallelism - 1` 个辅助线程（库自己的线程，不是线程池线程）做完一块就领下一块，
 和 OpenMP 的 `schedule(dynamic, n)` 一样。它适合几万个实体、每个实体计算量都很重的工作（寻路、转向、AI 评分），或者配上 `ChunkSize`
 处理只有几百行、每行几微秒的活；计算很轻时，分发的开销比省下的还多。
 
@@ -889,13 +889,13 @@ public ref struct RouteSystem
 
 ### 泛型系统 [#generic-systems]
 
-系统可以是泛型的。每个封闭类型都是一个独立的系统，有自己生成的 job 和访问集合，所以 `CountOf<Position>` 和 `CountOf<Health>`
+系统可以是泛型的。每个封闭类型都是一个独立的系统，有自己生成的 job 和读写集合，所以 `CountOf<Position>` 和 `CountOf<Health>`
 各自添加、各自排序、各自调度。系统之间共享代码就靠泛型系统：ref struct 没有基类，原来放在基类里的东西改成泛型系统或静态辅助方法。
 
-封闭类型的代码写进点名它的程序集（`AddSystem<CountOf<Position>>()`、`System<…>`、`HasSystem<…>`、`TryGetSystem<…>`、
+封闭类型的代码写进用到它的程序集（`AddSystem<CountOf<Position>>()`、`System<…>`、`HasSystem<…>`、`TryGetSystem<…>`、
 `RemoveSystem<…>`、`[UpdateBefore<…>]`、`[UpdateAfter<…>]`），泛型系统来自别的库也一样：运行时什么都不用生成，JIT、Native AOT 和
 WebAssembly 跑的是同一份代码（[D20](/zh/docs/decisions#d20-generic-systems-register-the-closed-types-their-assembly-names)）。
-代码里从没点名的封闭类型（通过反射构造）没有代码：`AddSystem` 抛 `NotSupportedException`，并说明该在哪里点名它。
+代码里从没写到的封闭类型（通过反射构造）没有代码：`AddSystem` 抛 `NotSupportedException`，并说明该在哪里写出它。
 
 ```csharp
 [Accumulate, Sum] public partial struct Tally : ISingletonComponent { public int Count; }
@@ -907,7 +907,7 @@ public ref struct CountOf<T> where T : struct, IComponent   // world.AddSystem<C
 }
 ```
 
-系统里的 `[ForEach]` 方法本身不能是泛型的：没有人能给它提供类型参数（[EECS004](/zh/docs/guide/help/analyzer#eecs004)）。特性的类型参数
+系统里的 `[ForEach]` 方法本身不能是泛型的：没有地方能给它提供类型参数（[EECS004](/zh/docs/guide/help/analyzer#eecs004)）。特性的类型参数
 不能引用类型形参（C# 规则 CS8968），所以 `[With<T>]` 这类过滤只能写具体类型。
 
 ### 系统之外的 `[ForEach]` [#foreach-outside-systems]
@@ -1185,7 +1185,7 @@ run order: MoveSystem
 | 向量循环覆盖不到的数据（混合的通道类型、查找表） | 用 `Vector<T>` 的批处理方法 | 对整段行做 SIMD |
 | 最热的循环里用 `Maybe<T>` | 用 `[With<T>]` / `[Without<T>]` 拆成两个方法 | 每行不用判断存在位 |
 | 很轻的计算也 `Parallel = true` | 普通 `[ForEach]` | 分发的开销比省下的多 |
-| 只有几百行重活的 `Parallel = true`，默认只成一块 | [`ChunkSize = 64`](/zh/docs/guide/performance/threading#chunk-rows) | 每个线程都领块，而不是一个线程包圆 |
+| 只有几百行重活的 `Parallel = true`，默认只成一块 | [`ChunkSize = 64`](/zh/docs/guide/performance/threading#chunk-rows) | 每个线程都领块，而不是由一个线程全部做完 |
 | 只读的 `Maybe<T>`（或通过 `Entity` 逐行查找） | [`ReadOnlyMaybe<T>`](#read-only-maybe) | 调度时算读，从不打 tick，也不用每行查找（[EECS027](/zh/docs/guide/help/analyzer#eecs027)） |
 | 同一个节奏的每个方法都重复写一个过滤 | [分组过滤](#group-filters) | 只写一次 |
 | 可以等的工作每个 tick 都做 | `[UpdateInterval(N, Phase = P)]` | 分摊到多个 tick |
@@ -1260,7 +1260,7 @@ run order: MoveSystem
 | `AddSystem<T>`、`[UpdateAfter<T>]` 等用了不是 `[EcsSystem]` 的 `T` | `AddSystem` 抛异常，其他的永远找不到它 | [EECS077](/zh/docs/guide/help/analyzer#eecs077) |
 | 系统里有可变的静态字段 | 别人看不到的状态，所有 World 共用，系统移除后还在 | [EECS007](/zh/docs/guide/help/analyzer#eecs007) |
 | 系统引用另一个系统 | 两者再也不能独立修改 | [EECS008](/zh/docs/guide/help/analyzer#eecs008) |
-| 系统方法里有其他类型的参数 | 没有人能提供它 | [EECS002](/zh/docs/guide/help/analyzer#eecs002) |
+| 系统方法里有其他类型的参数 | 没有地方能提供它的值 | [EECS002](/zh/docs/guide/help/analyzer#eecs002) |
 | 没有组件参数，也没有 `[With<T>]` | 不知道要遍历什么 | [EECS003](/zh/docs/guide/help/analyzer#eecs003) |
 | 系统里的泛型 `[ForEach]` 方法 | 没有类型参数 | [EECS004](/zh/docs/guide/help/analyzer#eecs004)；改成泛型系统 |
 | span 和逐实体参数混用 | 一段行对应不到单个值 | [EECS009](/zh/docs/guide/help/analyzer#eecs009) |
@@ -1296,8 +1296,8 @@ run order: MoveSystem
 - 状态放在组件和单例组件里。系统的静态字段只放常量和过滤条件。
 - 只读的用 `in`；只有用到 `Entity`、`World` 的方法才接收它们。
 - 事件做成实体、用 `[Consume]` 处理，一遍遍历的结果写成 `Reduce<T>` 或 `Emit<T>` 记录，不要让一个系统去调用另一个。
-- [对战服务器](/zh/docs/example)把这些规则放进了一个程序，
-  [samples](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples) 里还有更小的。
+- [战斗服示例](/zh/docs/example)把这些规则放进了一个程序，
+  [示例项目](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples) 里还有更小的。
 
 ## 相关页面 [#related]
 

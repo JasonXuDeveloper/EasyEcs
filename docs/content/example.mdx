@@ -328,7 +328,7 @@ the lookup that throws when no entity has the key.
 
 `PlayersIn` counts one group's table. `Any` stops at the first match. `ShotsLeft` and `Hit` start from a handle or an id
 a client sent: a stale one answers false. `Hit` is a request on one unit, so it calls `Requests.TakeHit`, the entry
-point of a `[EntityMethod]` method: one lookup for the method's components, and `[Without<Dead>]` turns a dead unit
+point of an `[EntityMethod]` method: one lookup for the method's components, and `[Without<Dead>]` turns a dead unit
 away. The method takes `Health` by `ref`, so the hit is stamped for the next replication.
 
 <include lang="csharp" meta='tab="Queries" title="BattleServer.cs"'>../../benchmarks/EasyEcs.Benchmark/BattleServer.cs#queries</include>

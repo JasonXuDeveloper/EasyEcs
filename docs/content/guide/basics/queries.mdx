@@ -145,7 +145,7 @@ world.Update();
 int dirty = world.Count<Armor>(Replication.Dirty.Since(mark));
 ```
 
-`Slice(index, of)` keeps a pass to part of each table: passes with each index from 0 to `count - 1` in turn visit
+`Slice(index, of)` keeps a pass to part of each table: passes with each index from 0 to `of - 1` in turn visit
 every row once. Only the `ForEach` family honours it; `Query`, `Read`, `Count`, `Any`, `DestroyAll`, `entity.Run` and
 the bulk calls (`SetAll`, `RemoveAll`, …) need every matching row and throw `ArgumentException` for a sliced filter.
 In a system, [`[ForEach(Slices = N)]`](/en/docs/guide/basics/systems#slices) picks the slice for you.
@@ -614,7 +614,7 @@ world.ForEach(mark + 1, [Changed<Shield>] static (in Shield shield) => Console.W
 ```
 
 The parameters may be components (`ref` or `in`), singletons, `Reduce<T>`, `Mut<T>`, `Emit<T>`, `Scratch<T>`,
-`Lookup<T>`, `Entity` and a [`[View]`](/en/docs/guide/basics/systems#foreach-methods) struct; 1 to 9 components, or
+`Lookup<T>`, `Entity` and a [`[View]`](/en/docs/guide/basics/systems#views) struct; 1 to 9 components, or
 none with `[With<T>]`. `Maybe<T>`, spans and grid tiles need a `[ForEach]` method. A parallel lambda cannot take a
 `ref` singleton or change structure. Two lambda passes written as neighboring statements over the same rows may run as
 one walk on large tables; write them in order and let it.
