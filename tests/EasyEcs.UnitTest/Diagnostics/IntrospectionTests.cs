@@ -39,8 +39,11 @@ public class IntrospectionTests
             new ComponentValue(new Armor(2), false),
         }));
 
+        var shown = new EntityDebugView(entity); // what a debugger lists
+        Assert.That((shown.Id, shown.IsAlive), Is.EqualTo((entity.Id, true)));
         entity.Destroy();
         Assert.That(entity.Describe(), Is.Empty);
+        Assert.That(shown.IsAlive, Is.False);
     }
 
     [Test]

@@ -386,4 +386,74 @@ public class UnloadTests
         world.RemoveTypes(next);
         next.Unload();
     }
+
+    // A link of the plugin's with a rule for destroyed targets, and passes long enough to run on several threads.
+    private const string Links = """
+        using EasyEcs;
+        using EasyEcs.UnitTest;
+        namespace Plugin;
+
+        [WhenTargetDestroyed(TargetPolicy.Destroy)]
+        public partial record struct Summoned([LookupKey] EntityId By) : IComponent;
+        public record struct Mana(int Value) : IComponent;
+
+        [EcsSystem]
+        public ref struct Regenerate
+        {
+            [ForEach(Parallel = true, ChunkSize = 64, SimdMode = SimdMode.Off)]
+            static void Run(ref Mana mana) => mana.Value += VERSION;
+        }
+
+        public static class Entry
+        {
+            public static void Setup(World world, Entity owner)
+            {
+                for (int i = 0; i < 20_000; i++) world.CreateEntity(new Mana(0));
+                world.CreateEntity(new Summoned(owner.Id));
+                world.AddSystem<Regenerate>();
+            }
+
+            public static int Least(World world)
+            {
+                int least = int.MaxValue;
+                foreach (var row in world.Read<Mana>()) least = System.Math.Min(least, row.Component1.Value);
+                return least;
+            }
+        }
+        """;
+
+    [Test]
+    public void APluginWithTargetRulesAndParallelPassesUnloads()
+    {
+        using var world = new World(new WorldOptions { MaxDegreeOfParallelism = 4 });
+        world.Index<Follows, EntityId>().WhenTargetDestroyed(TargetPolicy.Remove); // the host's own rule stays
+        var owner = world.CreateEntity(new Position(0, 0));
+        var unloaded = RunLinksAndUnload(world, owner, Compile(1, Links));
+        for (int i = 0; i < 20 && unloaded.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(unloaded.IsAlive, Is.False, "nothing of EasyEcs roots the old version");
+        var fan = world.CreateEntity(new Follows(owner.Id));
+        owner.Destroy();
+        Assert.That((fan.IsAlive, fan.Has<Follows>()), Is.EqualTo((true, false)));
+    }
+
+    // Not inlined: no reference to the plugin's types survives on the test's stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RunLinksAndUnload(World world, Entity owner, byte[] image)
+    {
+        var context = new PluginContext();
+        var plugin = context.LoadFromStream(new MemoryStream(image));
+        Entry(plugin, "Setup").Invoke(null, [world, owner]);
+        for (int i = 0; i < 3; i++) world.Update();
+        Assert.That(Entry(plugin, "Least").Invoke(null, [world]), Is.EqualTo(3));
+        var other = world.CreateEntity();
+        other.Destroy(); // prepares the rules
+        world.RemoveTypes(context);
+        context.Unload();
+        return new WeakReference(context);
+    }
 }

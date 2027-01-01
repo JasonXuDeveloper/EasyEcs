@@ -358,4 +358,52 @@ public class MoveTests
     [Test]
     public void MovingIntoItselfIsRefused() =>
         Assert.Throws<ArgumentException>(() => { using var world = new World(); world.MoveEntities(world, []); });
+
+    [Test]
+    public void ARecordLeavesWhatItsRowLacksAsTheTargetHasIt()
+    {
+        // Two saved rows of one table, one without the health the other has.
+        var output = new NinoArrayBufferWriter();
+        using (var from = new World())
+        {
+            var whole = from.CreateEntity(new Position(1, 1), new Health(5));
+            var part = from.CreateEntity(new Position(2, 2), new Health(6));
+            part.Remove<Health>(); // in place
+            from.SaveEntities(output, [whole.Id, part.Id, part.Id]);
+        }
+
+        using var to = new World();
+        var a = to.CreateEntity(new Armor(1));
+        var b = to.CreateEntity(new Armor(2));
+        Assert.That(to.LoadEntitiesInto(output.WrittenSpan, [a, b]), Is.EqualTo(2));
+        Assert.That((a.Read<Health>().Value, b.Has<Health>(), b.Read<Position>(), b.Read<Armor>().Value), Is.EqualTo((5, false, new Position(2, 2), 2)));
+        Assert.That(to.Count<Health>(), Is.EqualTo(1));
+
+        var c = to.CreateEntity(new Health(9));
+        var d = to.CreateEntity(new Health(8));
+        to.LoadEntitiesInto(output.WrittenSpan, [c, d]);
+        Assert.That((c.Read<Health>().Value, d.Read<Health>().Value), Is.EqualTo((5, 8)), "a target's own value stays");
+    }
+
+    [Test]
+    public void SavingEntitiesAgainAfterATrimWritesTheSame()
+    {
+        using var world = new World();
+        var all = new Entity[500];
+        for (int i = 0; i < all.Length; i++) all[i] = world.CreateEntity(new Position(i, 0), new Health(i));
+        var ids = Array.ConvertAll(all[100..200], e => e.Id);
+        byte[] before = Save(), after;
+        world.TrimExcess(); // gives the save's buffers back
+        after = Save();
+        Assert.That(after, Is.EqualTo(before));
+        using var target = new World();
+        Assert.That(target.LoadEntities(after), Is.EqualTo(100));
+
+        byte[] Save()
+        {
+            var output = new NinoArrayBufferWriter();
+            world.SaveEntities(output, ids);
+            return output.WrittenSpan.ToArray();
+        }
+    }
 }
