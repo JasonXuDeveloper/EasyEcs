@@ -2487,7 +2487,8 @@ numbers are written once about the final code).
       - [x] **The published run** (53069329876 on ad9774f3, 2026-12-31, Xeon 8573C, AVX-512; 74 classes): level: 1,000 removals 0.99 and
             16 archetypes 0.97; slower: 256 archetypes 0.96 (DefaultEcs), 10 removals 0.82 (Friflo), handles in shuffled order 0.42
             (DefaultEcs), each with its cause above. No row points to a regression against the two runs before it.
-            Found while checking the text: `EntityList.Prefetch` is level with the plain `foreach` in every row of three CI runs
+            Found while checking the text: `EntityList.Prefetch` gains nothing that repeats over the plain `foreach` in three
+            CI runs (past 10,000 entities 8 % less to 9 % more time, within 3 % in the last run)
             (asked: the owner's call); a reduction holding a nested struct runs row by row (docs/owner-review.md).
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
