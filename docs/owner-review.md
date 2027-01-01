@@ -578,3 +578,14 @@ of its own there.
 What the list wanted from it, no shuffles for statements of single fields, is what D197 now does without moving a field.
 
 What would change the verdict: an owner decision to give up `ref T` for such components.
+
+## A reduction that holds a nested struct as a vector loop: not built (2027-01-01)
+
+`Reduce<Extent>`, where `Extent` holds an `Area` of four floats, runs row by row: `ReduceBenchmark.BoundsParallelReduce` takes
+104 us over 100,000 rows, and the same box with the four floats as fields of the reduction 12 us. The cause is in the generator:
+`Kernel.Reduced` gives lanes only to fields of a reduction that are numbers, and reads `Combine` field by field.
+
+Not built, because the flat form does the same job, is shorter (`[Min]` and `[Max]` write `Combine`), and EECS055 names the field that
+stands in the way. The threading page says to write it flat.
+
+What would change the verdict: a reduction type from another library that cannot be flattened, or a user asking for it.

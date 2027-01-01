@@ -2218,7 +2218,7 @@ numbers are written once about the final code).
 - [x] **2b.** merged 2026-11-16 (exemplar-samples): the nine items of 2.b, MultiWorld's ghosts through
       `CopyEntities<Ghost>`, the template's wave in a pooled array (an Entity cannot be stackalloc'd), EECS092 counting
       a `[Drain]` as the clear; the demo bundle is stale until the docs pass rebuilds it. A2 still waits on 2a / 2c.
-- [ ] **3. Docs pass** (#141, `audit-docs`; owner, L56: a large restructure, by `docs/WRITING.md` and `docs/AGENTS.md`,
+- [x] **3. Docs pass** (#141, `audit-docs`; owner, L56: a large restructure, by `docs/WRITING.md` and `docs/AGENTS.md`,
       with the skills `audit-docs`, `audit-naming` and then `verify`; planned per page in
       `docs/plans/designs/docs-pass.md` first): everything in `docs-todos.md` ("Sweep 2026-11-07" first), with the
       analyzer page's guard test (docs-todos: every id anchored, severities equal to the descriptors') committed with
@@ -2266,13 +2266,14 @@ numbers are written once about the final code).
       - [x] The 705 plain bullets of `docs-todos.md`, one by one (branches docs-bullets-a: lines 1-2456, docs-bullets-b: the
             rest): 700 checked (5 were inside a code fence); 92 added to the pages, 2 wrong statements put right.
       - [x] The demo bundle (rebuilt after every merge that changes its sources) and the owner's two calls (L68, L69: not built).
-      - [ ] Left, all with 6: the numbers (5 items), the final audit, `verify`, the release.
+      - [x] The numbers and the final audit, 2026-12-31 and 2027-01-01: every sentence beside a benchmark checked against the run
+            in 6, in both languages (`verify` and the release stay in 6).
 - [x] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md` 6): a wrong runner label fails at once
       and is fixed then.
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (1-5; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
       recorded where the file says.
-- [ ] **5a. Home page, README, comparison** (owner, L63), before 6:
+- [x] **5a. Home page, README, comparison** (owner, L63), before 6:
       - [x] **Comparison cases** (merged 2026-12-25): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
             release); new cases: arithmetic under a condition with a total (with a hand-written Friflo SIMD loop), and
             neighbor search; saves with Arch.Persistence; every other library in its fastest measured form (Friflo's
@@ -2281,14 +2282,14 @@ numbers are written once about the final code).
       - [x] **Home page and README** (home-readme, merged 2026-12-25): the method beside the loop the generator writes; cards
             for pairs, grids and other languages; `bun run sync:readme` writes the README's numbers from `bench.json`
             (`bench.sh --sync` runs it, `bun run check` checks it). After 6: the headline "The fastest ECS" with the new
-            counts (3 of 37 were slower), the owner's call.
+            counts, the owner's call: of 42 comparisons 37 ahead, 2 within the error, 3 slower (run 53069329876).
       - [x] **The home page's code** (owner, L64, L65; the numbers come with 6): the most impressive loop the generator writes in place of the movement loop,
             real emitted code; the biggest lead ("44x", measured 2026-10-23 against Arch 2.1.0) measured again.
 - [x] **5b. Benchmark coverage before the rerun** (owner, L71), merged 2026-12-25 (bench-pages, bench-cases): numbers for the
       vector loops, pair methods, interop, `[Consume]`, `[EntityMethod]`, `MaxRows`, fusion, lambda passes and cold starts;
       random access by handle and many small tables against the other libraries; the Index, Relation, Bulk and Conditional
       cases corrected (they favored EasyEcs or measured nothing).
-- [ ] **5c. What 5b found** (L60; branch bench-cases): random access by handle behind DefaultEcs, `RelationComparison`'s rows
+- [x] **5c. What 5b found** (L60; branch bench-cases): random access by handle behind DefaultEcs, `RelationComparison`'s rows
       that vary by launch, Friflo's 512-bit row, DefaultEcs' row at 1,000 kills.
       - [x] **Relation's slow launches** (closed 2026-12-31: the last three full CI runs show none; about 40 us where the others take 21, in every library). Shown on 2026-12-26: the
             machine has phases, up to about a second long, in which reads past the L2 slow down. A probe timed four copies
@@ -2313,7 +2314,7 @@ numbers are written once about the final code).
       found the live demo not rebuilt after the generator change: rebuilt with 5c's core change, proven by the next dispatch.
       The fourth dispatch (51942904024, a42f3f77, 2026-12-26): all 14 jobs green. Known: without AVX
       on x64, `Share`'s interleaved loop is dead and inlined the same way (`Interleaved.IsAccelerated`); no CI job runs that.
-- [ ] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
+- [x] **5e. Slower and level rows** (owner, L72; before 6): a CI run of every comparison class (the workflow's temporary
       push trigger; screening only, not synced) gives the rows where the lead over the fastest other library is below
       1.25. Each is studied (`audit-perf`: the cause from the machine code or a profile, a fix measured by A/B at 0 B with
       nothing slower) until it is a clear win or its cause is shown to be out of reach, and that cause is written here.
@@ -2483,6 +2484,11 @@ numbers are written once about the final code).
             its own (`Changing`), taken from the first change on. Against the code before D200, both sides with mimalloc:
             `ForEachIterate` 1.00, `ForEachWrite` 0.99, `CreateAddDestroy` 0.99, `ChangeInPassBenchmark` 0.52 (method), 0.64 (two
             changes), 0.83 (`Query`); Toggle 0.56. That run's numbers are not published; the site's come from the next one.
+      - [x] **The published run** (53069329876 on ad9774f3, 2026-12-31, Xeon 8573C, AVX-512; 74 classes): level: 1,000 removals 0.99 and
+            16 archetypes 0.97; slower: 256 archetypes 0.96 (DefaultEcs), 10 removals 0.82 (Friflo), handles in shuffled order 0.42
+            (DefaultEcs), each with its cause above. No row points to a regression against the two runs before it.
+            Found while checking the text: `EntityList.Prefetch` is level with the plain `foreach` in every row of three CI runs
+            (asked: the owner's call); a reduction holding a nested struct runs row by row (docs/owner-review.md).
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
 - [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, its macOS
@@ -2519,8 +2525,8 @@ numbers are written once about the final code).
       destroys each request after its method, so the next run finds it gone; the hand-written one copies the keys and destroys them all in
       one call first (`DestroyLogBenchmark` has the same gap between the two). Kept: destroying them together at the end would let a
       method that queries the world see requests already served.
-- [ ] **6.** `tools/perf/bench.sh --site --sync` on the final code (perf's stale rows re-read, the classes missing from
-      bench.json), README numbers, `verify`; then the session links leave the commit messages (rehearsed 2026-12-31 on a clone: 745 links gone, the same tree, every cited hash followed; L59: the branch rewritten
+- [ ] **6.** The numbers are in (run 53069329876, synced; the temporary trigger removed from benchmarks.yml). Left: the owner's
+      dispatch of ci.yml on the final head, `verify`; then the session links leave the commit messages (rehearsed 2026-12-31 on a clone: 745 links gone, the same tree, every cited hash followed; L59: the branch rewritten
       once, signed again, cited hashes updated, force-pushed with a lease; the 4 commits on master stay), master; then the owner deletes `research-copy-asm` and every finished
       branch. The owner cuts the release.
 
