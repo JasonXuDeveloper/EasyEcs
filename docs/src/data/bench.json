@@ -901,18 +901,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "1000",
-            "Change": "move 1%"
-          },
-          "meanNs": 2860.279,
-          "errorNs": 72.1331,
-          "stdDevNs": 70.8444,
-          "ratio": 1.21,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "1000",
@@ -994,18 +982,6 @@
           "errorNs": 72.9387,
           "stdDevNs": 71.6355,
           "ratio": 1.2,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "1000",
-            "Change": "move 10%"
-          },
-          "meanNs": 8500.002,
-          "errorNs": 72.0706,
-          "stdDevNs": 70.783,
-          "ratio": 1.22,
           "allocatedBytes": 0
         },
         {
@@ -1093,18 +1069,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "1000",
-            "Change": "move one"
-          },
-          "meanNs": 2062.473,
-          "errorNs": 23.1335,
-          "stdDevNs": 22.7202,
-          "ratio": 1.164,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "1000",
@@ -1186,18 +1150,6 @@
           "errorNs": 35.9666,
           "stdDevNs": 33.6432,
           "ratio": 0.753,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "1000",
-            "Change": "none"
-          },
-          "meanNs": 1235.116,
-          "errorNs": 21.5927,
-          "stdDevNs": 20.1978,
-          "ratio": 0.744,
           "allocatedBytes": 0
         },
         {
@@ -1285,18 +1237,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "1000",
-            "Change": "shots"
-          },
-          "meanNs": 3705.485,
-          "errorNs": 38.6515,
-          "stdDevNs": 37.961,
-          "ratio": 0.91,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "1000",
@@ -1381,18 +1321,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "1000",
-            "Change": "stun 1%"
-          },
-          "meanNs": 1373.809,
-          "errorNs": 9.326,
-          "stdDevNs": 9.1594,
-          "ratio": 0.72,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "1000",
@@ -1473,18 +1401,6 @@
           "meanNs": 32787.521,
           "errorNs": 251.3844,
           "stdDevNs": 235.1451,
-          "ratio": 1.04,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "10000",
-            "Change": "move 1%"
-          },
-          "meanNs": 32519.607,
-          "errorNs": 465.3788,
-          "stdDevNs": 435.3156,
           "ratio": 1.04,
           "allocatedBytes": 0
         },
@@ -1573,18 +1489,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "10000",
-            "Change": "move 10%"
-          },
-          "meanNs": 90975.985,
-          "errorNs": 561.5333,
-          "stdDevNs": 525.2586,
-          "ratio": 1.05,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "10000",
@@ -1666,18 +1570,6 @@
           "errorNs": 525.6155,
           "stdDevNs": 516.2247,
           "ratio": 0.885,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "10000",
-            "Change": "move one"
-          },
-          "meanNs": 22320.776,
-          "errorNs": 237.0673,
-          "stdDevNs": 221.7529,
-          "ratio": 0.872,
           "allocatedBytes": 0
         },
         {
@@ -1765,18 +1657,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "10000",
-            "Change": "none"
-          },
-          "meanNs": 14180.056,
-          "errorNs": 418.4357,
-          "stdDevNs": 391.405,
-          "ratio": 0.574,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "10000",
@@ -1857,18 +1737,6 @@
           "meanNs": 17010.026,
           "errorNs": 412.2113,
           "stdDevNs": 385.5827,
-          "ratio": 0.655,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "10000",
-            "Change": "shots"
-          },
-          "meanNs": 17002.163,
-          "errorNs": 173.4648,
-          "stdDevNs": 162.259,
           "ratio": 0.655,
           "allocatedBytes": 0
         },
@@ -1957,18 +1825,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "10000",
-            "Change": "stun 1%"
-          },
-          "meanNs": 14159.728,
-          "errorNs": 528.8679,
-          "stdDevNs": 468.8276,
-          "ratio": 0.64,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "10000",
@@ -2049,18 +1905,6 @@
           "meanNs": 473293.213,
           "errorNs": 6572.6428,
           "stdDevNs": 6455.214,
-          "ratio": 0.67,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "100000",
-            "Change": "move 1%"
-          },
-          "meanNs": 473920.778,
-          "errorNs": 4361.3416,
-          "stdDevNs": 4283.4206,
           "ratio": 0.67,
           "allocatedBytes": 0
         },
@@ -2149,18 +1993,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "100000",
-            "Change": "move 10%"
-          },
-          "meanNs": 1697367.3,
-          "errorNs": 18419.9485,
-          "stdDevNs": 17230.0313,
-          "ratio": 0.97,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "100000",
@@ -2242,18 +2074,6 @@
           "errorNs": 3555.952,
           "stdDevNs": 3492.4203,
           "ratio": 0.489,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "100000",
-            "Change": "move one"
-          },
-          "meanNs": 285229.098,
-          "errorNs": 2658.4167,
-          "stdDevNs": 2610.9206,
-          "ratio": 0.494,
           "allocatedBytes": 0
         },
         {
@@ -2341,18 +2161,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "100000",
-            "Change": "none"
-          },
-          "meanNs": 174572.789,
-          "errorNs": 3311.9331,
-          "stdDevNs": 3097.9842,
-          "ratio": 0.287,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "100000",
@@ -2434,18 +2242,6 @@
           "errorNs": 2870.4911,
           "stdDevNs": 2819.2061,
           "ratio": 0.295,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "100000",
-            "Change": "shots"
-          },
-          "meanNs": 176755.119,
-          "errorNs": 1870.8751,
-          "stdDevNs": 1750.0178,
-          "ratio": 0.29,
           "allocatedBytes": 0
         },
         {
@@ -2533,18 +2329,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "100000",
-            "Change": "stun 1%"
-          },
-          "meanNs": 188553.501,
-          "errorNs": 3587.1321,
-          "stdDevNs": 3523.0434,
-          "ratio": 0.43,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "100000",
@@ -2626,18 +2410,6 @@
           "errorNs": 42865.112,
           "stdDevNs": 42099.2716,
           "ratio": 0.76,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "262144",
-            "Change": "move 1%"
-          },
-          "meanNs": 1752742.76,
-          "errorNs": 30856.5254,
-          "stdDevNs": 28863.213,
-          "ratio": 0.74,
           "allocatedBytes": 0
         },
         {
@@ -2725,18 +2497,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "262144",
-            "Change": "move 10%"
-          },
-          "meanNs": 5345031.06,
-          "errorNs": 83292.8531,
-          "stdDevNs": 77912.1865,
-          "ratio": 0.93,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "262144",
@@ -2821,18 +2581,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "262144",
-            "Change": "move one"
-          },
-          "meanNs": 1145220.28,
-          "errorNs": 5526.828,
-          "stdDevNs": 5169.7983,
-          "ratio": 0.582,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "262144",
@@ -2913,18 +2661,6 @@
           "meanNs": 818691.036,
           "errorNs": 8878.241,
           "stdDevNs": 8304.7121,
-          "ratio": 0.408,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "262144",
-            "Change": "none"
-          },
-          "meanNs": 818650.637,
-          "errorNs": 8715.7828,
-          "stdDevNs": 7726.3144,
           "ratio": 0.408,
           "allocatedBytes": 0
         },
@@ -3013,18 +2749,6 @@
           "allocatedBytes": 0
         },
         {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "262144",
-            "Change": "shots"
-          },
-          "meanNs": 830573.284,
-          "errorNs": 4159.1736,
-          "stdDevNs": 3890.4935,
-          "ratio": 0.417,
-          "allocatedBytes": 0
-        },
-        {
           "method": "Pass",
           "params": {
             "Units": "262144",
@@ -3105,18 +2829,6 @@
           "meanNs": 503434.152,
           "errorNs": 4759.6636,
           "stdDevNs": 4674.6261,
-          "ratio": 0.35,
-          "allocatedBytes": 0
-        },
-        {
-          "method": "ListPrefetch",
-          "params": {
-            "Units": "262144",
-            "Change": "stun 1%"
-          },
-          "meanNs": 508460.305,
-          "errorNs": 2678.3006,
-          "stdDevNs": 2505.2841,
           "ratio": 0.35,
           "allocatedBytes": 0
         },

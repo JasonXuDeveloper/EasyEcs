@@ -49,16 +49,6 @@
   <member name="M:EasyEcs.EntityList.GetEnumerator" source="aabba4826a5c">
     <summary>遍历：<c>foreach (var target in targets)</c>。启动 O(1)；不分配内存。</summary>
   </member>
-  <member name="M:EasyEcs.EntityList.Prefetch``2" source="e7867ecf5b9c">
-    <summary>
-      列表里的实体，按顺序给出，供读写它们 2 个组件的循环使用：
-      <c>foreach (var target in targets.Prefetch&lt;Health&gt;()) target.Health.Value -= 1;</c>。它就是遍历列表本身的那个循环；
-      实体移动之后要核对记下的行时，如果 World 的实体超出一个核心的 L2 缓存，处理器也有预取指令，还会让处理器提前取这些组件的行。
-      启动 O(1)；不分配内存。
-    </summary>
-    <typeparam name="T1">循环读写的第 1 个组件。</typeparam>
-    <typeparam name="T2">循环读写的第 2 个组件。</typeparam>
-  </member>
   <member name="M:EasyEcs.EntityList.RemoveAtSwapBack(System.Int32)" source="78f438844b84">
     <summary>移除 <paramref name="index" /> 处的实体：最后一个实体补到它的位置，其他实体保留各自的行。O(1)。</summary>
   </member>

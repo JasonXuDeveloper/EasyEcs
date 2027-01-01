@@ -115,7 +115,6 @@ may make it ([Threading](/en/docs/guide/performance/threading)).
 | `list.Assign(ReadOnlySpan<Entity>)` | O(entities) | fills the list again; an entity still at the same index keeps its row |
 | `foreach` over an `EntityList` | O(1) per entity | no lookup while no row of its entities' tables moved; after that, a test of each entity against those that moved, and a lookup for each one that did; destroyed entities are handed out (`IsAlive` false); systems of a parallel stage may walk one list at once; allocation-free |
 | `list.ForEach(values…, static (ref P p, …) => …)` | O(1) per entity, O(n) for one that moved or whose block of 64 spans tables | a lambda pass over the list, in its order: the parameters, values and filters of `world.ForEach(…)` below; entities not alive or without the components are skipped, one added twice is visited twice; the body may change the world, not the list (which throws); one entity at a time, no parallel form; 0 B |
-| `list.Prefetch<T1..Tn>()` | O(1) to start, O(1) per entity, O(n) where it checks | the same walk; while it checks the kept rows it also prefetches those of the components named, once the world's entities outgrow one core's L2 cache ([EECS139](/en/docs/guide/help/analyzer#eecs139)) |
 | `ListedEntity`: `Get` / `Read` / `Has` / `TryGet` / `TryGetRef` / `IsAlive` / `Entity` | O(1) | the element of a walk: what `Entity`'s members of the same names do, on the row the list kept |
 | `world.EntityCount` | O(1) | |
 | `world.Entities` | O(capacity) | living entities in id order, for diagnostics |

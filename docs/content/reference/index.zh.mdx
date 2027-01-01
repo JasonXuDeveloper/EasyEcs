@@ -104,7 +104,6 @@ description: EasyEcs 和 EasyEcs.Native 的全部公开类型及其成员、参�
 | [`Maybe<T>`](/zh/docs/reference/maybe) | [ForEach] 方法所访问实体的一个可选组件：static void Regen(ref Health h, Maybe&lt;Buff&gt; buff)（这个方法同时给 buff 倒计时）访问所有带 Health 的实体，Maybe.HasValue 告诉你当前这个实体有没有 Buff。 |
 | [`Mut<T>`](/zh/docs/reference/mut) | [ForEach] 方法所访问实体的一个组件，只有方法真的写了它才算写入：static void Aim(Mut&lt;Target&gt; target, in Position p) =&gt; target.SetIfChanged(new Target(Nearest(p)))。 |
 | [`PrefetchedEntities<T1..T9>`](/zh/docs/reference/prefetchedentities) | 一个列表里的实体，按顺序给出，供循环体要读写它们的 T1 的 foreach 使用（World.Prefetch）。 |
-| [`PrefetchedEntityList<T1..T9>`](/zh/docs/reference/prefetchedentitylist) | EntityList 里的实体，按顺序给出，供循环体要读写它们的 T1 的 foreach 使用（EntityList.Prefetch）。 |
 | [`QueryEnumerator<T1..T9>`](/zh/docs/reference/queryenumerator) | 零分配的查询枚举器；遍历途中做结构变更也安全（访问规则和 ForEach 相同）。 |
 | [`QueryFilter`](/zh/docs/reference/queryfilter) | 查询的附加条件：必须存在但不读取的组件（QueryFilter.With），或者必须不存在的组件（QueryFilter.Without）。 |
 | [`QueryItem<T1..T9>`](/zh/docs/reference/queryitem) | 一条查询结果：实体，以及指向它所在行的 ref。 |

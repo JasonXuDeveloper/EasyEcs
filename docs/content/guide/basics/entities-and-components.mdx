@@ -263,7 +263,6 @@ How to walk it:
 | --- | --- | --- |
 | The same work on every entity that has some components | `cursed.ForEach(static (ref Health health) => …)` | A `foreach` finds the row of each entity's component apart, and you check for the dead yourself |
 | To stop early, to see the dead ones too, or to keep results in locals | `foreach (var target in cursed)` | A lambda pass visits every match and captures nothing |
-| That loop, in a large world whose rows moved since the last walk | `foreach (var target in cursed.Prefetch<Health>())` | The plain loop waits for each row it checks |
 
 `cursed.ForEach` is a [lambda pass](/en/docs/guide/basics/queries#lambda-passes) over the list instead of the world. The
 parameters, the values before the lambda and the filters are the same, and so is what the generator refuses
@@ -297,8 +296,6 @@ About every walk of a list:
 - **The loop variable is a `ListedEntity`.** It has what a loop reads and writes: the generated properties (`target.Health`,
   `target.HasHealth`), `Get`, `Read`, `Has`, `TryGet`, `TryGetRef` and `IsAlive`. Everything else goes through its handle:
   `target.Entity.Destroy()`.
-- **`cursed.Prefetch<Health>()` is for `foreach` only**, too: it returns a `PrefetchedEntityList<Health>`, a ref struct. It helps while the
-  loop checks the rows of a large world, and is the plain loop otherwise.
 - **A destroyed entity stays in the list** until you remove it, as in the loop above. A walk hands it out: `IsAlive` is
   `false`, `HasHealth` too, and `target.Health` throws. Do remove them: each one still takes 16 bytes and a step of every walk.
 - **Do not change the list inside its own loop.** The loop throws `InvalidOperationException` at its next step, as over a
@@ -555,7 +552,7 @@ A list of every unit in random order, walked once after the tick's changes, by t
 since the last walk (`EntityListBenchmark`; `Pass` is `list.ForEach`, `Changes` is the tick without a walk). The rows without a change are also what the second and each later walk of a
 tick cost:
 
-<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,ListPrefetch,Pass,Changes" />
+<BenchTable bench="EntityListBenchmark" methods="Handles,Prefetch,List,Pass,Changes" />
 
 Creating and destroying in a warm world, 1,000 entities ten times over: one call per entity (`Churn`) against
 `CreateEntities` and `DestroyAll` (`ChurnBatch`); and moving three components out and back in one call each

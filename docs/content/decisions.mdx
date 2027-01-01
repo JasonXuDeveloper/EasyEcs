@@ -5438,8 +5438,7 @@ inlined, and `tools/perf/inlining.sh` checks that class by default, so CI does t
 
 **Decision.** `EntityList` is a type of its own: a list of entities that keeps each one's table and row. A walk
 (`foreach (var target in targets)`) goes to the rows it kept, and its element, a `ListedEntity`, reads and writes components there.
-`targets.Prefetch<Wounds>()` is the same walk with prefetches while it checks ([D188](#d188-prefetch-loop)'s gate), and
-`targets.ForEach(static (ref Wounds w) => ...)` a pass whose body is compiled into the loop, in the form and with the limits of
+`targets.ForEach(static (ref Wounds w) => ...)` is a pass whose body is compiled into the loop, in the form and with the limits of
 `world.ForEach(lambda)` (owner, L80). It holds 16 bytes per entity.
 
 - **Kept rows are never trusted blindly.** The world counts the rows that lost their entity (moved, destroyed, sorted, restored),
@@ -5478,7 +5477,6 @@ records again for the same answer, and DefaultEcs, which has no such step, was u
 | | **its `ForEach`** | 24 | 304 | 1,262 |
 | 1 % changed tables | `world.Prefetch` | 29 | 497 | 1,730 |
 | | **`foreach` over the list** | 31 | 484 | 2,083 |
-| | **its `Prefetch`** | 30 | 488 | 2,050 |
 | | **its `ForEach`** | 31 | 445 | 1,964 |
 | 10 % changed tables | `world.Prefetch` | 26 | 517 | 1,436 |
 | | **`foreach` over the list** | 34 | 725 | 3,716 |
@@ -5515,6 +5513,9 @@ records again for the same answer, and DefaultEcs, which has no such step, was u
 - **A walk that hands out plain `Entity` handles**: 44, 961 and 3,146 µs, slower than the handles alone, because each access looks the
   entity up again.
 - **AVX2 gathers over the entities' records** were no faster than the scalar loads: the bytes read per entity are the cost.
+- **`targets.Prefetch<Wounds>()`**, the walk with prefetches while it checks ([D188](#d188-prefetch-loop)'s gate). Built, and taken out
+  before its first release: in three full CI runs, at 100,000 and 262,144 entities, it took 0.93-1.09 of the plain walk's time, with no case
+  that gained in each of them. A pass still prefetches so while it checks.
 - **Prefetching in every walk.** While the rows are right, the processor overlaps their misses by itself; prefetching a block first cost
   1.5 times the time at 100,000.
 

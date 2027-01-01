@@ -4829,8 +4829,7 @@ public static class Game
 `world.Prefetch<T1, …>(entities)` returns the list's entities for a `foreach`, and the loop prefetches as it goes: the rows
 a few entities ahead of the one the body is at. As a statement of its own it does nothing, and a loop over the list itself
 waits for memory as before. Loop over what it returns
-([a list of handles](/en/docs/guide/basics/entities-and-components#prefetch)). `Prefetch<T1, …>()` of an
-[`EntityList`](/en/docs/guide/basics/entities-and-components#entity-list) is the same.
+([a list of handles](/en/docs/guide/basics/entities-and-components#prefetch)).
 
 ```csharp tab="Reported" doccheck=alone,expect-EECS139
 public static class Volley

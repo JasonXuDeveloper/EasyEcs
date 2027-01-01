@@ -78,7 +78,7 @@ public record struct Config(int MaxPlayers) : ISingletonComponent;
 | `world.Reserve<T1, …, Tn>(n)` / `Reserve(prefab, n)` / `EnsureEntityCapacity(n)` / `ReserveBuffers(prefab, n)` | 在已知峰值或一波刷怪之前预分配 |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` / `IsAlive(id)` | 从 `EntityId` 换回经过校验的句柄 |
 | `foreach (var e in world.Prefetch<T1, …>(entities))` | 遍历自己存的一批句柄，在大 World 里预取后面的行（[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)） |
-| `new EntityList(world)`、`list.Add(e)`、`list.ForEach(static (ref P p) => …)` / `foreach (var e in list)` / `list.Prefetch<T1, …>()` | 要遍历好几次的一批句柄：它记住每个实体的行，行移动之前都不用查找（[选哪一个](/zh/docs/guide/basics/entities-and-components#entity-list)） |
+| `new EntityList(world)`、`list.Add(e)`、`list.ForEach(static (ref P p) => …)` / `foreach (var e in list)` | 要遍历好几次的一批句柄：它记住每个实体的行，行移动之前都不用查找（[选哪一个](/zh/docs/guide/basics/entities-and-components#entity-list)） |
 | `world.DescribeTables()` | 表、列、行数和字节数，供工具使用 |
 | `world.DescribeSchedule()` | 每个分组的阶段、每个系统读写什么、为什么要等、哪些系统对只靠注册顺序；`ToString()` / `ToMermaid()` |
 | `world.TrimExcess()` | 峰值过后、空闲时删掉空表并缩小其他表 |

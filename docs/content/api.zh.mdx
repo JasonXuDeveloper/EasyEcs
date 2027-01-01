@@ -112,7 +112,6 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `list.Assign(ReadOnlySpan<Entity>)` | O(实体数) | 重新填充列表；仍在同一下标的实体保留它的行 |
 | 遍历 `EntityList` 的 `foreach` | 每个实体 O(1) | 它的实体所在的表没有行移动时不查找；移动之后先看每个实体有没有移动过，移动过的各查找一次；已销毁的实体也会给出（`IsAlive` 为 false）；并行阶段的系统可以同时遍历同一个列表；不分配 |
 | `list.ForEach(values…, static (ref P p, …) => …)` | 每个实体 O(1)，移动过的或所在的 64 个一块跨多张表时 O(n) | 按列表顺序进行的 lambda 遍历：参数、值和过滤与下面的 `world.ForEach(…)` 相同；跳过已销毁和缺少组件的实体，加了两次的访问两次；函数体可以改 World，不能改列表（会抛异常）；一次一个实体，没有并行形式；0 B |
-| `list.Prefetch<T1..Tn>()` | 启动 O(1)，每个实体 O(1)，核对时 O(n) | 同一种遍历；World 的实体超出一个核心的 L2 缓存时，核对记下的行的同时预取所列组件的行（[EECS139](/zh/docs/guide/help/analyzer#eecs139)） |
 | `ListedEntity`：`Get` / `Read` / `Has` / `TryGet` / `TryGetRef` / `IsAlive` / `Entity` | O(1) | 遍历给出的元素：和 `Entity` 的同名成员一样，用的是列表记下的行 |
 | `world.EntityCount` | O(1) | |
 | `world.Entities` | O(容量) | 按 id 顺序列出存活实体，用于诊断 |

@@ -4556,7 +4556,6 @@ public static class Game
 
 `world.Prefetch<T1, …>(entities)` 返回列表里的实体，给 `foreach` 用；预取发生在循环过程中：循环体处理当前实体时，取后面几个实体的行。
 单独写成一句什么也不做，之后直接遍历列表照样等内存。遍历它的返回值（[遍历一批句柄](/zh/docs/guide/basics/entities-and-components#prefetch)）。
-[`EntityList`](/zh/docs/guide/basics/entities-and-components#entity-list) 的 `Prefetch<T1, …>()` 也是这样。
 
 ```csharp tab="报告" doccheck=alone,expect-EECS139
 public static class Volley
