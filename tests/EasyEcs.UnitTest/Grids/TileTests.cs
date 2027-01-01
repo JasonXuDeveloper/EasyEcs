@@ -783,7 +783,7 @@ public partial class TileTests
     [TestCase(4)]
     public void HeatOnTilesIsTheHeatOfTheWholeGrid(int threads)
     {
-        const int size = 9, cells = size * 16;
+        const int size = 9;
         var holes = new[] { new TilePos(4, 0, 4), new TilePos(0, 0, 8), new TilePos(7, 0, 2) };
         var (world, plates) = HeatWorld(threads, size, holes);
         using var _ = world;
@@ -792,19 +792,26 @@ public partial class TileTests
         for (int step = 0; step < 60; step++)
         {
             world.Update();
-            var next = new float[cells, cells];
-            for (int z = 0; z < cells; z++)
-            for (int x = 0; x < cells; x++)
-            {
-                if (!plates.ContainsKey(new TilePos(x / 16, 0, z / 16))) continue;
-                float here = grid[x, z];
-                float around = At(x - 1, z) + At(x + 1, z) + At(x, z - 1) + At(x, z + 1);
-                next[x, z] = here + (around - here * 4f) * DiffuseSystem.Rate;
-            }
-
-            grid = next;
+            grid = HeatStep(grid, plates);
             Same(plates, 16, 16, grid, (Entity e, int i) => e.Read<DynamicBuffer<Heat>>()[i].T, $"step {step}");
         }
+    }
+
+    /// <summary>The whole grid of heat a step of <see cref="DiffuseSystem"/> later: nothing flows where no plate is.</summary>
+    private static float[,] HeatStep(float[,] grid, Dictionary<TilePos, Entity> plates)
+    {
+        int cells = grid.GetLength(0);
+        var next = new float[cells, cells];
+        for (int z = 0; z < cells; z++)
+        for (int x = 0; x < cells; x++)
+        {
+            if (!plates.ContainsKey(new TilePos(x / 16, 0, z / 16))) continue;
+            float here = grid[x, z];
+            float around = At(x - 1, z) + At(x + 1, z) + At(x, z - 1) + At(x, z + 1);
+            next[x, z] = here + (around - here * 4f) * DiffuseSystem.Rate;
+        }
+
+        return next;
 
         float At(int x, int z) => x < 0 || z < 0 || x >= cells || z >= cells || !plates.ContainsKey(new TilePos(x / 16, 0, z / 16)) ? 0 : grid[x, z];
     }
@@ -916,15 +923,8 @@ public partial class TileTests
         static void Step(Tile<Heat, BlurTorus> heat, Mut<DynamicBuffer<NextHeat>> next) => Blur(heat, next);
     }
 
-    [TestCase(TileBoundary.Border, 1)]
-    [TestCase(TileBoundary.Border, 4)]
-    [TestCase(TileBoundary.Clamp, 1)]
-    [TestCase(TileBoundary.Clamp, 4)]
-    [TestCase(TileBoundary.Mirror, 1)]
-    [TestCase(TileBoundary.Mirror, 4)]
-    [TestCase(null, 1)]
-    [TestCase(null, 4)]
-    public void ABlurOnTilesIsTheBlurOfTheWholeGrid(TileBoundary? boundary, int threads)
+    [Test]
+    public void ABlurOnTilesIsTheBlurOfTheWholeGrid([Values(TileBoundary.Border, TileBoundary.Clamp, TileBoundary.Mirror, null)] TileBoundary? boundary, [Values(1, 4)] int threads)
     {
         switch (boundary)
         {
@@ -1036,6 +1036,24 @@ public partial class TileTests
             next.AsReadOnlySpan().CopyTo(MemoryMarshal.Cast<Life, NextLife>(life.Write().AsSpan()));
     }
 
+    /// <summary>The whole torus a step later: the cells of a plate that is gone or has no cells are dead and stay dead.</summary>
+    private static byte[,] LifeStep(byte[,] grid, ISet<TilePos> dead)
+    {
+        const int cells = Torus * 16;
+        var next = new byte[cells, cells];
+        for (int z = 0; z < cells; z++)
+        for (int x = 0; x < cells; x++)
+        {
+            if (dead.Contains(new TilePos(x / 16, 0, z / 16))) continue;
+            int count = 0;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                if ((dx | dz) != 0) count += grid[(x + dx + cells) % cells, (z + dz + cells) % cells];
+            next[x, z] = (byte)(count == 3 || count == 2 && grid[x, z] == 1 ? 1 : 0);
+        }
+        return next;
+    }
+
     private static (World World, Dictionary<TilePos, Entity> Plates) LifeWorld(int threads)
     {
         var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
@@ -1060,25 +1078,20 @@ public partial class TileTests
     [TestCase(4)]
     public void TheGameOfLifeOnTilesIsTheGameOfTheWholeTorus(int threads)
     {
-        const int cells = Torus * 16;
         var (world, plates) = LifeWorld(threads);
         using var _ = world;
+        FollowsTheGameOfLife(world, plates, 40);
+    }
+
+    /// <summary>Updates <paramref name="world"/>, holding its torus of plates to <see cref="LifeStep"/> after each generation.</summary>
+    private static void FollowsTheGameOfLife(World world, Dictionary<TilePos, Entity> plates, int generations)
+    {
         var grid = Whole(plates, 16, 16, (Entity e, int i) => e.Read<DynamicBuffer<Life>>()[i].Alive, Torus);
-        for (int step = 0; step < 40; step++)
+        var none = new HashSet<TilePos>();
+        for (int step = 0; step < generations; step++)
         {
             world.Update();
-            var next = new byte[cells, cells];
-            for (int z = 0; z < cells; z++)
-            for (int x = 0; x < cells; x++)
-            {
-                int count = 0;
-                for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if ((dx | dz) != 0) count += grid[(x + dx + cells) % cells, (z + dz + cells) % cells];
-                next[x, z] = (byte)(count == 3 || count == 2 && grid[x, z] == 1 ? 1 : 0);
-            }
-
-            grid = next;
+            grid = LifeStep(grid, none);
             Same(plates, 16, 16, grid, (Entity e, int i) => e.Read<DynamicBuffer<Life>>()[i].Alive, $"generation {step}");
         }
     }

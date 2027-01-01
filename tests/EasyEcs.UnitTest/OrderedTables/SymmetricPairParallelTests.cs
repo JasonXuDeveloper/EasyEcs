@@ -96,20 +96,8 @@ public class SymmetricPairParallelTests
     [TearDown]
     public void Restore() => PairHalves.ChunkRows = _rows;
 
-    private static World Bodies(int count, float extent, int seed, bool tables, int threads)
-    {
-        var world = new World(new WorldOptions { MaxDegreeOfParallelism = threads });
-        var random = new Random(seed);
-        world.Reserve<BodyAt, BodyForce>(count);
-        for (int i = 0; i < count; i++)
-        {
-            var e = world.CreateEntity(new BodyAt((float)random.NextDouble() * extent, (float)random.NextDouble() * extent), new BodyForce(),
-                new BodySight(0.3f + (float)random.NextDouble()), new BodyContacts());
-            if (tables && i % 3 == 0) e.Set(new BodyHeavy()); // a second table
-        }
-
-        return world;
-    }
+    private static World Bodies(int count, float extent, int seed, bool tables, int threads) =>
+        SymmetricPairTests.Bodies(count, extent, seed, tables, sight: true, threads);
 
     private static Dictionary<EntityId, (BodyForce, BodyContacts)> Rows(World world)
     {

@@ -257,14 +257,16 @@ public class LaneSizesTests
 {
     private static readonly int[] Lengths = [.. Enumerable.Range(0, 140), 255, 1000, 1021];
 
-    [Test]
-    public void JobsOfEveryLaneSizeTakeTheLaneKernel()
+    private static void AssertTakesTheLaneKernel<TSystem>(int jobs) where TSystem : struct, allows ref struct
     {
         using var world = new World();
-        world.AddSystem<LaneSizeSystem>();
+        world.AddSystem<TSystem>();
         var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(23).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
+        Assert.That(loops, Has.Length.EqualTo(jobs).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
     }
+
+    [Test]
+    public void JobsOfEveryLaneSizeTakeTheLaneKernel() => AssertTakesTheLaneKernel<LaneSizeSystem>(23);
 
     [TestCaseSource(nameof(Lengths))]
     public void JobsOfEveryLaneSizeMatchTheMethodBitForBit(int count)
@@ -286,13 +288,7 @@ public class LaneSizesTests
     }
 
     [Test]
-    public void ChangedRowsTakeTheLaneKernel()
-    {
-        using var world = new World();
-        world.AddSystem<ChangedLaneSystem>();
-        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(1).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
-    }
+    public void ChangedRowsTakeTheLaneKernel() => AssertTakesTheLaneKernel<ChangedLaneSystem>(1);
 
     // The rows written between updates: every row, rows of every third word, one row in 4,096 (a block of change ticks
     // with one written word), the table's last row, or none; a pass after the first sees only those (Changed<Gleam>).
@@ -347,13 +343,7 @@ public class LaneSizesTests
     private static readonly int[] ChangedLengths = [.. Enumerable.Range(0, 140), 255, 1000, 1021, 4097, 9000];
 
     [Test]
-    public void NegativeLiteralsTakeTheLaneKernel()
-    {
-        using var world = new World();
-        world.AddSystem<NegativeLiteralSystem>();
-        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(4).And.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
-    }
+    public void NegativeLiteralsTakeTheLaneKernel() => AssertTakesTheLaneKernel<NegativeLiteralSystem>(4);
 
     // Every row starts at a boundary or beside one (-128, -127, -4 to 1, 127; -32768, -32767, -32001, -3 to 1, 32767) or at
     // random, in every hole pattern (Plumb and Shim removed or disabled: Flip's and Drop's words masked).
@@ -554,15 +544,8 @@ public class LaneSizesTests
     }
 
     [Test]
-    public void BoolsWrittenFromMasksTakeTheLaneKernel()
-    {
-        using var world = new World();
-        world.AddSystem<BoolLaneSystem>();
-        var loops = world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops;
-        Assert.That(loops, Has.Length.EqualTo(3), string.Join("\n", loops));
-        // Echo reads its bool after writing it: the written bytes' comparison (shape 26)
-        Assert.That(loops, Has.All.Contain("vector (lane kernel: Vector512, Vector256, Vector128"), string.Join("\n", loops));
-    }
+    public void BoolsWrittenFromMasksTakeTheLaneKernel() =>
+        AssertTakesTheLaneKernel<BoolLaneSystem>(3); // Echo reads its bool after writing it: the written bytes' comparison (shape 26)
 
     // Small values beside each other (Hue against Dim, Dim at 0 and 4), every hole pattern (Dim removed or disabled: the
     // words masked), the flags as the rows leave them for three rounds.

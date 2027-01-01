@@ -1,4 +1,5 @@
 using EasyEcs;
+using NUnit.Framework;
 
 namespace EasyEcs.UnitTest;
 
@@ -48,6 +49,24 @@ public record struct C8(int V) : IComponent;
 public record struct C9(int V) : IComponent;
 public record struct Clock(long Tick) : ISingletonComponent;
 public record struct Score(int Deaths, int Points) : ISingletonComponent;
+
+/// <summary>What a system's loops say in the schedule.</summary>
+public static class VectorLoopChecks
+{
+    /// <summary>
+    /// Every method of <typeparamref name="TSystem"/> runs as a vector loop, in a world <paramref name="setup"/> readied.
+    /// Ignored without vector hardware.
+    /// </summary>
+    public static void AssertAll<TSystem>(System.Action<World> setup = null) where TSystem : struct, allows ref struct
+    {
+        if (!System.Numerics.Vector.IsHardwareAccelerated) Assert.Ignore("no vector hardware: the scalar job runs");
+        using var world = new World();
+        setup?.Invoke(world);
+        world.AddSystem<TSystem>();
+        foreach (var loop in world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops)
+            Assert.That(loop, Does.Contain(": vector"), loop);
+    }
+}
 
 /// <summary>
 /// Allocation measurements: a thread's allocated bytes (<see cref="System.GC.GetAllocatedBytesForCurrentThread"/>) read

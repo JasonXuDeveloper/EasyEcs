@@ -259,23 +259,16 @@ public class ParallelTests
     }
 
     [Test]
-    public void SystemsThatReachTheWorldRunAlone()
-    {
-        using var world = ParallelWorld(timeoutMs: 100);
-        world.AddSystem<WriteLeft>();
-        world.AddSystem<WriteRightThroughEntity>();
-        world.Update();
-
-        foreach (var item in world.Query<Left, Right>())
-            Assert.That((item.Component1.Met, item.Component2.Met), Is.EqualTo((false, false)), "never at the same time");
-    }
+    public void SystemsThatReachTheWorldRunAlone() => AssertRunsAlone<WriteRightThroughEntity>();
 
     [Test]
-    public void SubclassesTheGeneratorDidNotSeeRunAlone()
+    public void SubclassesTheGeneratorDidNotSeeRunAlone() => AssertRunsAlone<WriteRightWithUpdate>();
+
+    private static void AssertRunsAlone<TSystem>() where TSystem : struct, allows ref struct
     {
         using var world = ParallelWorld(timeoutMs: 100);
         world.AddSystem<WriteLeft>();
-        world.AddSystem<WriteRightWithUpdate>();
+        world.AddSystem<TSystem>();
         world.Update();
 
         foreach (var item in world.Query<Left, Right>())

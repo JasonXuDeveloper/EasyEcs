@@ -59,7 +59,8 @@ AllocationTests.cs    the 0 B budget of steady-state ticks, structural changes, 
                       not paying the cast cache an unloaded assembly dropped
 BattleServerTests.cs  the world of docs/content/example.mdx as a whole (BattleServer.cs linked from
                       EasyEcs.Benchmark)
-Fixtures.cs           the shared test components; Allocations (Of, Baseline, Steady, WarmUp, PoolRents)
+Fixtures.cs           the shared test components; VectorLoopChecks.AssertAll; Allocations (Of, Baseline, Steady,
+                      WarmUp, PoolRents)
 LocalityTests.cs      the phase 0 prototypes of docs/plans/designs/locality.md and borrowed-ideas.md
                       (benchmarks/EasyEcs.Benchmark/Locality linked): each against its plain form, 0 B per
                       tick
@@ -199,9 +200,9 @@ Indexes/OrderedIndexTests.cs  ordered indexes
 ## Lookups/
 
 ```
-Lookups/EntityListTests.cs  an EntityList against the entities' own accesses: random structural changes between walks and in
-                          their bodies, the list changed in its walk, dead and foreign handles, trims and table ids used
-                          again, sorts, restores and loads, a disposed world, stamps, a version that wraps, threads, 0 B;
+Lookups/EntityListTests.cs  ListedWorld, the fixtures' world; an EntityList against the entities' own accesses: random
+                          structural changes between walks and in their bodies, the list changed in its walk, dead and
+                          foreign handles, trims and table ids used again, sorts, restores and loads, a disposed world, stamps, a version that wraps, threads, 0 B;
                           the entities found from the log of vacated rows by long, seldom and short lists; native and pinned
                           columns, prefetches off and on
 Lookups/EntityListPassTests.cs  list.ForEach(lambda): the list's order, entities skipped, filters, values and every parameter form,

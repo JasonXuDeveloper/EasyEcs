@@ -91,15 +91,7 @@ public class ForeignBodyTests
     }
 
     [Test]
-    public void EveryMethodGetsAVectorLoop()
-    {
-        if (!System.Numerics.Vector.IsHardwareAccelerated) Assert.Ignore("no vector hardware: the scalar job runs");
-        using var world = new World();
-        world.GetOrAddSingleton<Vents>();
-        world.AddSystem<ForeignRules>();
-        foreach (var loop in world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops)
-            Assert.That(loop, Does.Contain(": vector"), loop);
-    }
+    public void EveryMethodGetsAVectorLoop() => VectorLoopChecks.AssertAll<ForeignRules>(world => world.GetOrAddSingleton<Vents>());
 
     [TestCase(1, 1)]
     [TestCase(7, 2)]

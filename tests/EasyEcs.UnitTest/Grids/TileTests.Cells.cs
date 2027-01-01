@@ -56,15 +56,8 @@ public partial class TileTests
             + w[-1, 0, 1].T + w[0, 0, 1].T + w[1, 0, 1].T) * (1f / 9));
     }
 
-    [TestCase(TileBoundary.Border, 1)]
-    [TestCase(TileBoundary.Border, 4)]
-    [TestCase(TileBoundary.Clamp, 1)]
-    [TestCase(TileBoundary.Clamp, 4)]
-    [TestCase(TileBoundary.Mirror, 1)]
-    [TestCase(TileBoundary.Mirror, 4)]
-    [TestCase(null, 1)]
-    [TestCase(null, 4)]
-    public void ABlurOfCellsIsTheBlurOfTheWholeGrid(TileBoundary? boundary, int threads)
+    [Test]
+    public void ABlurOfCellsIsTheBlurOfTheWholeGrid([Values(TileBoundary.Border, TileBoundary.Clamp, TileBoundary.Mirror, null)] TileBoundary? boundary, [Values(1, 4)] int threads)
     {
         switch (boundary)
         {

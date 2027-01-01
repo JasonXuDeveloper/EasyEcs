@@ -79,24 +79,6 @@ public partial class TileTests
         return plate;
     }
 
-    /// <summary>The whole torus a step later: the cells of a plate that is gone or has no cells are dead and stay dead.</summary>
-    private static byte[,] LifeStep(byte[,] grid, ISet<TilePos> dead)
-    {
-        const int cells = Torus * 16;
-        var next = new byte[cells, cells];
-        for (int z = 0; z < cells; z++)
-        for (int x = 0; x < cells; x++)
-        {
-            if (dead.Contains(new TilePos(x / 16, 0, z / 16))) continue;
-            int count = 0;
-            for (int dz = -1; dz <= 1; dz++)
-            for (int dx = -1; dx <= 1; dx++)
-                if ((dx | dz) != 0) count += grid[(x + dx + cells) % cells, (z + dz + cells) % cells];
-            next[x, z] = (byte)(count == 3 || count == 2 && grid[x, z] == 1 ? 1 : 0);
-        }
-        return next;
-    }
-
     [TestCase(1)]
     [TestCase(4)]
     public void KeptNeighborsGiveTheGameOfTheWholeTorusWhateverChangesTheGrid(int threads)

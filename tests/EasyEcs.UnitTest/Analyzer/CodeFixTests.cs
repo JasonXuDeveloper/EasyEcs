@@ -1111,20 +1111,8 @@ public class CodeFixTests
                          + "        position.X = position.X + velocity.X * dt;\n        position.Y = position.Y + velocity.Y * dt;\n    }" })]
     public async Task RewritesAHandWrittenVectorLoop(int index, string[] expected)
     {
-        var document = Document("using EasyEcs;\n" + AnalyzerTests.Usings + AnalyzerTests.Lanes + "\n" + AnalyzerTests.HandWrittenLoops[index].Replace("\r\n", "\n"), generate: true);
-        var before = await Analyze(document);
-        var diagnostic = before.Single(d => d.Id == "EECS103");
-        var actions = new List<CodeAction>();
-        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
-        var action = actions.Single(a => a.Title == "Write the method for one row");
-        var operation = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
-        var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
-        var text = (await fixedDocument.GetTextAsync()).ToString();
-        foreach (var part in expected) Assert.That(text, Does.Contain(part));
-        var errors = (await fixedDocument.Project.GetCompilationAsync())!.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
-        Assert.That(errors, Is.Empty, text);
-        var after = await Analyze(fixedDocument);
-        Assert.That(after.Where(d => d.Id is "EECS103" or "EECS055"), Is.Empty, text); // the generator's loop: no scalar-loop message
+        var (before, after, text) = await RewritesAHandWrittenLoop(AnalyzerTests.Lanes + "\n" + AnalyzerTests.HandWrittenLoops[index].Replace("\r\n", "\n"),
+            "Write the method for one row", expected);
         foreach (var group in after.GroupBy(d => d.Id))
             Assert.That(group.Count(), Is.LessThanOrEqualTo(before.Count(d => d.Id == group.Key)), $"the fix adds {group.Key}:\n{text}");
     }
@@ -1138,20 +1126,7 @@ public class CodeFixTests
     [TestCase(1, "        var dst = to.AsSpan();\n        for (int i = 0; i < src.Length; i++) dst[i] = src[i] * gain.Value + 1f;\n    }")]
     public async Task RewritesAHandWrittenElementLoop(int index, string expected)
     {
-        var document = Document("using EasyEcs;\n" + AnalyzerTests.Usings + AnalyzerTests.Buffers + "\n" + AnalyzerTests.HandWrittenElementLoops[index].Replace("\r\n", "\n"), generate: true);
-        var before = await Analyze(document);
-        var diagnostic = before.Single(d => d.Id == "EECS103");
-        var actions = new List<CodeAction>();
-        await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
-        var action = actions.Single(a => a.Title == "Write the plain loop");
-        var operation = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
-        var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
-        var text = (await fixedDocument.GetTextAsync()).ToString();
-        Assert.That(text, Does.Contain(expected));
-        var errors = (await fixedDocument.Project.GetCompilationAsync())!.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
-        Assert.That(errors, Is.Empty, text);
-        var after = await Analyze(fixedDocument);
-        Assert.That(after.Where(d => d.Id is "EECS103" or "EECS055"), Is.Empty, text);
+        await RewritesAHandWrittenLoop(AnalyzerTests.Buffers + "\n" + AnalyzerTests.HandWrittenElementLoops[index].Replace("\r\n", "\n"), "Write the plain loop", expected);
     }
 
     /// <summary>
@@ -1166,21 +1141,32 @@ public class CodeFixTests
                  + "        next = new Warm(here + (warm[-1, 0, 0].T + warm[1, 0, 0].T - 2f * here) * 0.25f);\n    }")]
     public async Task RewritesAHandWrittenStencil(int index, string expected)
     {
-        var document = Document("using EasyEcs;\n" + AnalyzerTests.Usings + AnalyzerTests.TileParts + "\n" + AnalyzerTests.Stencils + "\n"
-                                + AnalyzerTests.HandWrittenStencils[index].Replace("\r\n", "\n"), generate: true);
+        await RewritesAHandWrittenLoop(AnalyzerTests.TileParts + "\n" + AnalyzerTests.Stencils + "\n" + AnalyzerTests.HandWrittenStencils[index].Replace("\r\n", "\n"),
+            "Write the method for one cell", expected);
+    }
+
+    /// <summary>
+    /// Applies the EECS103 fix <paramref name="title"/> to <paramref name="source"/>: the fixed text holds each of
+    /// <paramref name="expected"/>, compiles, gets the generator's loop (no EECS055) and is not offered the fix again.
+    /// Returns what the analyzer reported before and after, and the fixed text.
+    /// </summary>
+    private static async Task<(Diagnostic[] Before, Diagnostic[] After, string Text)> RewritesAHandWrittenLoop(string source, string title, params string[] expected)
+    {
+        var document = Document("using EasyEcs;\n" + AnalyzerTests.Usings + source, generate: true);
         var before = await Analyze(document);
         var diagnostic = before.Single(d => d.Id == "EECS103");
         var actions = new List<CodeAction>();
         await Register(new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None));
-        var action = actions.Single(a => a.Title == "Write the method for one cell");
+        var action = actions.Single(a => a.Title == title);
         var operation = (await action.GetOperationsAsync(CancellationToken.None)).OfType<ApplyChangesOperation>().Single();
         var fixedDocument = operation.ChangedSolution.GetDocument(document.Id)!;
         var text = (await fixedDocument.GetTextAsync()).ToString();
-        Assert.That(text, Does.Contain(expected));
+        foreach (var part in expected) Assert.That(text, Does.Contain(part));
         var errors = (await fixedDocument.Project.GetCompilationAsync())!.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
         Assert.That(errors, Is.Empty, text);
         var after = await Analyze(fixedDocument);
-        Assert.That(after.Where(d => d.Id is "EECS103" or "EECS055"), Is.Empty, text);
+        Assert.That(after.Where(d => d.Id is "EECS103" or "EECS055"), Is.Empty, text); // the generator's loop: no scalar-loop message
+        return (before, after, text);
     }
 
     private static async Task<Diagnostic[]> Analyze(Document document)

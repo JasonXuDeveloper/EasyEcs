@@ -44,16 +44,14 @@ public ref struct SumsListedAgain
 }
 
 /// <summary>
-/// An <see cref="EntityList"/> gives what the entity's own access gives, whatever happened to the world since the list
-/// kept its rows, or happens in the loop's body. With the unmanaged columns on mimalloc's blocks and on the pinned heap,
-/// each without and with the prefetches of a pass's checks.
+/// A world for the <see cref="EntityList"/> fixtures, its unmanaged columns on mimalloc's blocks or on the pinned heap
+/// (<paramref name="native"/>), under the cache sizes <paramref name="cache"/> that decide whether a pass prefetches.
 /// </summary>
-[TestFixture(true, 0), TestFixture(true, 1), TestFixture(false, 0), TestFixture(false, 1)]
-public class EntityListTests(bool native, long cache)
+public abstract class ListedWorld(bool native, long cache)
 {
     private bool _was;
     private long _lastLevel, _l2;
-    private World _world;
+    protected World _world;
 
     [SetUp]
     public void SetUp()
@@ -73,14 +71,23 @@ public class EntityListTests(bool native, long cache)
     }
 
     /// <summary><paramref name="count"/> entities with a wound of their number, in random order.</summary>
-    private Entity[] Wounded(int count, int seed = 1)
+    protected Entity[] Wounded(int count, int seed = 1)
     {
         var entities = new Entity[count];
         for (int i = 0; i < count; i++) entities[i] = _world.CreateEntity(new ListedWound(i));
         new Random(seed).Shuffle(entities);
         return entities;
     }
+}
 
+/// <summary>
+/// An <see cref="EntityList"/> gives what the entity's own access gives, whatever happened to the world since the list
+/// kept its rows, or happens in the loop's body. With the unmanaged columns on mimalloc's blocks and on the pinned heap,
+/// each without and with the prefetches of a pass's checks.
+/// </summary>
+[TestFixture(true, 0), TestFixture(true, 1), TestFixture(false, 0), TestFixture(false, 1)]
+public class EntityListTests(bool native, long cache) : ListedWorld(native, cache)
+{
     private EntityList Listed(ReadOnlySpan<Entity> entities)
     {
         var list = new EntityList(_world);

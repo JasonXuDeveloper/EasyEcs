@@ -86,23 +86,11 @@ public partial class TileTests
         for (int step = 0; step < 60; step++)
         {
             world.Update();
-            var next = new float[cells, cells];
-            for (int z = 0; z < cells; z++)
-            for (int x = 0; x < cells; x++)
-            {
-                if (!plates.ContainsKey(new TilePos(x / 16, 0, z / 16))) continue;
-                float here = grid[x, z];
-                float around = At(x - 1, z) + At(x + 1, z) + At(x, z - 1) + At(x, z + 1);
-                next[x, z] = here + (around - here * 4f) * DiffuseSystem.Rate;
-            }
-
-            grid = next;
+            grid = HeatStep(grid, plates);
             foreach (var plate in plates.Values) Assert.That(plate.Read<DynamicBuffer<Heat>>().Count, Is.EqualTo(256), "a tile's cells, sized from its shape");
             Same(plates, 16, 16, grid, (Entity e, int i) => e.Read<DynamicBuffer<Heat>>()[i].T, $"step {step}");
         }
         Assert.That(DynamicBuffer<Heat>.MaxPooledLength, Is.GreaterThanOrEqualTo(256), "the pool keeps the lists of a tile's cells");
-
-        float At(int x, int z) => x < 0 || z < 0 || x >= cells || z >= cells || !plates.ContainsKey(new TilePos(x / 16, 0, z / 16)) ? 0 : grid[x, z];
     }
 
     [TestCase(1)]
@@ -187,15 +175,8 @@ public partial class TileTests
         static void Step(ref Tile<Heat, BlurTorus> heat) => PingBlur(ref heat);
     }
 
-    [TestCase(TileBoundary.Border, 1)]
-    [TestCase(TileBoundary.Border, 4)]
-    [TestCase(TileBoundary.Clamp, 1)]
-    [TestCase(TileBoundary.Clamp, 4)]
-    [TestCase(TileBoundary.Mirror, 1)]
-    [TestCase(TileBoundary.Mirror, 4)]
-    [TestCase(null, 1)]
-    [TestCase(null, 4)]
-    public void APingPongBlurIsTheBlurOfTheWholeGrid(TileBoundary? boundary, int threads)
+    [Test]
+    public void APingPongBlurIsTheBlurOfTheWholeGrid([Values(TileBoundary.Border, TileBoundary.Clamp, TileBoundary.Mirror, null)] TileBoundary? boundary, [Values(1, 4)] int threads)
     {
         switch (boundary)
         {
@@ -259,27 +240,9 @@ public partial class TileTests
     [TestCase(4)]
     public void PingPongLifeIsTheGameOfTheWholeTorus(int threads)
     {
-        const int cells = Torus * 16;
         var (world, plates) = PingLifeWorld(threads);
         using var _ = world;
-        var grid = Whole(plates, 16, 16, (Entity e, int i) => e.Read<DynamicBuffer<Life>>()[i].Alive, Torus);
-        for (int step = 0; step < 80; step++)
-        {
-            world.Update();
-            var next = new byte[cells, cells];
-            for (int z = 0; z < cells; z++)
-            for (int x = 0; x < cells; x++)
-            {
-                int count = 0;
-                for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if ((dx | dz) != 0) count += grid[(x + dx + cells) % cells, (z + dz + cells) % cells];
-                next[x, z] = (byte)(count == 3 || count == 2 && grid[x, z] == 1 ? 1 : 0);
-            }
-
-            grid = next;
-            Same(plates, 16, 16, grid, (Entity e, int i) => e.Read<DynamicBuffer<Life>>()[i].Alive, $"generation {step}");
-        }
+        FollowsTheGameOfLife(world, plates, 80);
     }
 
     [Test]
@@ -294,25 +257,7 @@ public partial class TileTests
         var glider = new[] { (1, 0), (2, 1), (0, 2), (1, 2), (2, 2) };
         var start = plates[new TilePos(0, 0, 0)].GetOrAdd<DynamicBuffer<Life>>().AsSpan();
         foreach (var (x, z) in glider) start[(z + 6) * 16 + x + 6] = new Life(1);
-        const int cells = Torus * 16;
-        var grid = Whole(plates, 16, 16, (Entity e, int i) => e.Read<DynamicBuffer<Life>>()[i].Alive, Torus);
-        for (int step = 0; step < 4 * 40; step++) // a glider crosses a plate in 64 generations
-        {
-            world.Update();
-            var next = new byte[cells, cells];
-            for (int z = 0; z < cells; z++)
-            for (int x = 0; x < cells; x++)
-            {
-                int count = 0;
-                for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if ((dx | dz) != 0) count += grid[(x + dx + cells) % cells, (z + dz + cells) % cells];
-                next[x, z] = (byte)(count == 3 || count == 2 && grid[x, z] == 1 ? 1 : 0);
-            }
-
-            grid = next;
-            Same(plates, 16, 16, grid, (Entity e, int i) => e.Read<DynamicBuffer<Life>>()[i].Alive, $"generation {step}");
-        }
+        FollowsTheGameOfLife(world, plates, 4 * 40); // a glider crosses a plate in 64 generations
         Assert.That(plates.Values.Sum(p => p.Read<DynamicBuffer<Life>>().AsReadOnlySpan().ToArray().Count(c => c.Alive != 0)), Is.EqualTo(5), "the glider, still whole");
         Assert.That(plates[new TilePos(0, 0, 0)].Read<DynamicBuffer<Life>>().AsReadOnlySpan().ToArray().Count(c => c.Alive != 0), Is.LessThan(5), "it moved on");
     }

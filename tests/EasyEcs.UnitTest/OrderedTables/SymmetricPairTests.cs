@@ -195,7 +195,7 @@ public ref struct SymmetricRules
 
 public class SymmetricPairTests
 {
-    private static World Bodies(int count, float extent, int seed, bool tables = false, bool sight = false, int threads = 0)
+    internal static World Bodies(int count, float extent, int seed, bool tables = false, bool sight = false, int threads = 0)
     {
         var world = threads > 0 ? new World(new WorldOptions { MaxDegreeOfParallelism = threads }) : new World();
         var random = new Random(seed);
