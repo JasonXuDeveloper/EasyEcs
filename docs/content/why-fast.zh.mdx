@@ -117,12 +117,12 @@ flowchart LR
 没有委托，每行没有虚调用，也没有闭包。
 
 ```mermaid
-flowchart LR
-    U["[ForEach] static void Move(ref Position p, in Velocity v)"] --> G["生成器"]
-    G --> J["struct MoveJob : IForEach&lt;Position, Velocity&gt;<br/>+ INoStructuralChanges"]
+flowchart TB
+    U["[ForEach]<br/>static void Move(ref Position p, in Velocity v)"] --> G["生成器"]
+    G --> J["struct MoveJob<br/>IForEach&lt;Position, Velocity&gt;<br/>INoStructuralChanges"]
     G --> F["static readonly QueryFilter"]
     G --> A["读写集合：写 Position，读 Velocity"]
-    J --> L["world.ForEach&lt;Position, Velocity, MoveJob&gt;<br/>由 JIT 特化并内联"]
+    J --> L["world.ForEach<br/>&lt;Position, Velocity, MoveJob&gt;<br/>由 JIT 特化并内联"]
 ```
 
 生成器还替你决定了这些：

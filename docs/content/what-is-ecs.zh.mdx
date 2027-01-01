@@ -24,26 +24,23 @@ Godot 4 游戏与模拟：系统就是 `[ForEach]` 方法，遍历的循环由�
 
 ```mermaid
 flowchart LR
-    subgraph 实体
-        E1["实体 1"]
-        E2["实体 2"]
-        E3["实体 3"]
+    subgraph S["系统：逻辑"]
+        M["MovementSystem<br/>处理有 Position 和 Velocity 的实体"]
+        D["DeathSystem<br/>处理有 Health 的实体"]
     end
-    subgraph 组件
-        P["Position"]
-        V["Velocity"]
-        H["Health"]
+    subgraph E["实体：每个带着自己的组件（数据）"]
+        E1["实体 1<br/>Position、Velocity"]
+        E2["实体 2<br/>Position、Velocity、Health"]
+        E3["实体 3<br/>Position、Health"]
     end
-    subgraph 系统
-        M["MovementSystem<br/>Position + Velocity"]
-        D["DeathSystem<br/>Health"]
-    end
-    E1 --- P & V & H
-    E2 --- P & H
-    E3 --- P & V
-    M -->|读 Velocity，写 Position| P
-    D -->|读| H
+    M -->|移动| E1
+    M -->|移动| E2
+    D -->|检查血量| E2
+    D -->|检查血量| E3
 ```
+
+实体不归属于某个系统。系统只声明自己需要哪些组件，凡是拥有这些组件的实体都会被它处理：实体 2 三个组件都有，
+所以两个系统都会处理它；实体 3 没有 `Velocity`，`MovementSystem` 会跳过它。
 
 <Tabs items={['实体', '组件', '系统']}>
 <Tab value="实体">

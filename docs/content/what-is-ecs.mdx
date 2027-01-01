@@ -28,26 +28,23 @@ allocates
 
 ```mermaid
 flowchart LR
-    subgraph Entities
-        E1["Entity 1"]
-        E2["Entity 2"]
-        E3["Entity 3"]
+    subgraph S["Systems: the logic"]
+        M["MovementSystem<br/>entities with Position and Velocity"]
+        D["DeathSystem<br/>entities with Health"]
     end
-    subgraph Components
-        P["Position"]
-        V["Velocity"]
-        H["Health"]
+    subgraph E["Entities, each with its components: the data"]
+        E1["Entity 1<br/>Position, Velocity"]
+        E2["Entity 2<br/>Position, Velocity, Health"]
+        E3["Entity 3<br/>Position, Health"]
     end
-    subgraph Systems
-        M["MovementSystem<br/>Position + Velocity"]
-        D["DeathSystem<br/>Health"]
-    end
-    E1 --- P & V & H
-    E2 --- P & H
-    E3 --- P & V
-    M -->|reads Velocity, writes Position| P
-    D -->|reads| H
+    M -->|moves| E1
+    M -->|moves| E2
+    D -->|checks health| E2
+    D -->|checks health| E3
 ```
+
+An entity belongs to no system. A system names the components it needs and runs on every entity that has them: entity 2
+has all three, so both systems run on it; entity 3 has no `Velocity`, so `MovementSystem` skips it.
 
 <Tabs items={['Entity', 'Component', 'System']}>
 <Tab value="Entity">

@@ -81,7 +81,7 @@ dotnet run -c Release --project samples/VoxelServer -- --schedule        # 系�
 ## 一个 tick：三部分 [#one-tick]
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph ClientInput
     input[Bot 填 Input]
   end
@@ -321,8 +321,8 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-  wake[WaterWakeSystem：方块变了，Flowing] --> flow[WaterFlowSystem：瓦片和光环，着色器，并行，写入第二个缓冲，再换进来]
-  flow --> settle[WaterSettleSystem：水量；什么都没动，休眠]
+  wake["WaterWakeSystem<br/>方块变了就标记 Flowing"] --> flow["WaterFlowSystem<br/>并行推进每个瓦片<br/>写入第二个缓冲，再换进来"]
+  flow --> settle["WaterSettleSystem<br/>统计水量；没有变化就休眠"]
   settle -.->|变化的边，下一刻| wake
 ```
 

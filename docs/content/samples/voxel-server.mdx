@@ -99,7 +99,7 @@ hundred ticks of the server with BenchmarkDotNet, each iteration from the same s
 ## One tick: three parts [#one-tick]
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph ClientInput
     input[Bots fill Input]
   end
@@ -380,8 +380,8 @@ system in its own file (`Systems/Water/`), with one job: they hand each other da
 
 ```mermaid
 flowchart LR
-  wake[WaterWakeSystem: blocks changed, Flowing] --> flow[WaterFlowSystem: the tile and its halo, the shader, in parallel, into the second buffer, swapped in]
-  flow --> settle[WaterSettleSystem: the count; moved nothing, sleep]
+  wake["WaterWakeSystem<br/>blocks changed: marks Flowing"] --> flow["WaterFlowSystem<br/>steps each tile, in parallel, into<br/>the second buffer, then swaps it in"]
+  flow --> settle["WaterSettleSystem<br/>counts the water; nothing moved: sleeps"]
   settle -.->|the edges that changed, next tick| wake
 ```
 

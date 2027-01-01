@@ -25,8 +25,9 @@ const renderOptions = {
   mermaidConfig: {
     theme: 'neutral',
     securityLevel: 'strict',
+    flowchart: { wrappingWidth: 320 }, // a label breaks at its <br/>, not in the middle of a name
     // The site's text font (Tailwind's --font-sans): labels are measured
-    // with the build's fonts and shown with the reader's.
+    // with the build's fonts and shown with the reader's (labelRoom).
     fontFamily:
       "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif",
   } satisfies MermaidConfig,
@@ -68,7 +69,9 @@ const memory = new Map<string, Promise<string[]>>();
 
 function cacheKey(diagrams: string[]) {
   return createHash('sha256')
-    .update(JSON.stringify([mermaidVersion, renderOptions, diagrams]))
+    .update(
+      JSON.stringify([mermaidVersion, renderOptions, labelRoom, diagrams]),
+    )
     .digest('hex');
 }
 
@@ -159,6 +162,13 @@ async function renderInTab({
   );
 }
 
+/**
+ * Room for the reader's font: a label's box is measured with the build's, and
+ * macOS's system font is some 6 % wider, which cut the last letters off. Only
+ * the measurement is spaced out; the SVG does not carry this style.
+ */
+const labelRoom = 'foreignObject { letter-spacing: 0.05em; }';
+
 /** One tab: takes pages off the queue until it is empty. */
 async function tab() {
   open++;
@@ -176,6 +186,7 @@ async function tab() {
         url: fileUrl('@fortawesome/fontawesome-free/css/all.css'),
       }),
       page.addStyleTag({ url: fileUrl('katex/dist/katex.css') }),
+      page.addStyleTag({ content: labelRoom }),
       page.addScriptTag({ url: fileUrl('mermaid/dist/mermaid.js') }),
     ]);
     const config = renderOptions.mermaidConfig;

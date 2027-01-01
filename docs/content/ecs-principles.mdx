@@ -17,22 +17,11 @@ pick between two features for a task you already know, use [What to use when](/e
 
 ```mermaid
 flowchart LR
-    subgraph Data
-        E[Entity<br/>identity]
-        C[Component<br/>per-entity data]
-        S[Singleton<br/>per-world data]
-    end
-    subgraph Behavior
-        A[System A]
-        B[System B]
-        H[System C]
-    end
-    A -->|reads / writes| C
-    A -->|reads / writes| S
-    B -->|reads / writes| C
-    H -->|reads| C
-    H -->|reads / writes| S
-    E -.->|has| C
+    A["System A"] -->|reads / writes| C["Component<br/>per-entity data"]
+    B["System B"] -->|reads / writes| C
+    A -->|reads / writes| S["Singleton<br/>per-world data"]
+    B -->|reads / writes| S
+    E["Entity<br/>identity"] -.->|has| C
 ```
 
 There are no arrows between systems. Every dependency goes through data, and every piece of behavior runs inside

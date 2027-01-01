@@ -149,9 +149,12 @@ changes: "about twice as fast" is a claim the data must keep supporting, so pref
 
 ## Diagrams
 
-Mermaid fences (` ```mermaid `), rendered on the client in the site's theme. Keep them small: `flowchart LR` or
-`TB`, at most about ten nodes, short labels (Chinese labels on Chinese pages), no colours or styles (the theme sets
-them). A diagram explains a flow or a structure; a list of things is a list, not a diagram.
+Mermaid fences (` ```mermaid `), drawn at build time in the site's theme, with room in every box for a wider font than
+the build's. Say in the box or on the arrow what a name is there for: a component written under a system's name with
+no word between them left readers guessing (owner, 2027-01-01). Look at the drawn picture before committing it: no
+tangled arrows, no label broken inside a name, no text too small to read. Keep them small: `flowchart LR` or `TB`, at
+most about ten nodes, short labels (Chinese labels on Chinese pages), no colours or styles (the theme sets them). A
+diagram explains a flow or a structure; a list of things is a list, not a diagram.
 
 ## Components
 

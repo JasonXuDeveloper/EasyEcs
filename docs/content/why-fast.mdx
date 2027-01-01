@@ -128,12 +128,12 @@ specializes the row loop for each job type and inlines your method into it. Ther
 per row and no closure.
 
 ```mermaid
-flowchart LR
-    U["[ForEach] static void Move(ref Position p, in Velocity v)"] --> G["generator"]
-    G --> J["struct MoveJob : IForEach&lt;Position, Velocity&gt;<br/>+ INoStructuralChanges"]
+flowchart TB
+    U["[ForEach]<br/>static void Move(ref Position p, in Velocity v)"] --> G["generator"]
+    G --> J["struct MoveJob<br/>IForEach&lt;Position, Velocity&gt;<br/>INoStructuralChanges"]
     G --> F["static readonly QueryFilter"]
     G --> A["access: writes Position, reads Velocity"]
-    J --> L["world.ForEach&lt;Position, Velocity, MoveJob&gt;<br/>specialized and inlined by the JIT"]
+    J --> L["world.ForEach<br/>&lt;Position, Velocity, MoveJob&gt;<br/>specialized and inlined by the JIT"]
 ```
 
 What the generator also decides for you:
