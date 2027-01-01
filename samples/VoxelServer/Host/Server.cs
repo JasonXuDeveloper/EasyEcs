@@ -72,7 +72,7 @@ public static class Server
     {
         int count = 0;
         foreach (var zone in map.Zones)
-        foreach (var chunk in zone.Read<FluidCount>(QueryFilter.Create().Without<Ghost>())) count += chunk.FluidCount.Blocks;
+        foreach (var chunk in zone.Read<FluidCount>(Map.Owned)) count += chunk.FluidCount.Blocks;
         return count;
     }
 
@@ -80,7 +80,7 @@ public static class Server
     {
         var s = map.Stats;
         if (map.Zones.Length > 1)
-            Console.WriteLine($"zones: {string.Join(" and ", map.Zones.Select(z => z.Count<Player>(QueryFilter.Create().Without<Ghost>())))} players; {s.Crossed} bodies crossed the border");
+            Console.WriteLine($"zones: {string.Join(" and ", map.Zones.Select(z => z.Count<Player>(Map.Owned)))} players; {s.Crossed} bodies crossed the border");
         Console.WriteLine($"chunks: {s.ChunksGenerated} generated, {s.ChunksUnloaded} unloaded, {s.ChunksLoaded} loaded back");
         Console.WriteLine($"blocks dug: {s.BlocksDug}; items: {s.ItemsPickedUp} picked up, {s.ItemsExpired} expired");
         Console.WriteLine($"zombies: {s.ZombiesSpawned} spawned, {s.ZombiesBurned} burned, {s.Hits} hits; player deaths: {s.PlayerDeaths}");

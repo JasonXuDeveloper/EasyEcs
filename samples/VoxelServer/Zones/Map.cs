@@ -53,11 +53,14 @@ public sealed class Map : IDisposable
     }
     // #endregion tick
 
+    // What a zone owns: not the ghosts of its neighbor's.
+    public static readonly QueryFilter Owned = QueryFilter.Create().Without<Ghost>();
+
     // The entities with T in all zones, each counted by the zone that owns it.
     public int Count<T>() where T : struct, IComponent
     {
         int count = 0;
-        foreach (var zone in Zones) count += zone.Count<T>(QueryFilter.Create().Without<Ghost>());
+        foreach (var zone in Zones) count += zone.Count<T>(Owned);
         return count;
     }
 

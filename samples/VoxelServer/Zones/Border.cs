@@ -16,9 +16,8 @@ public sealed class Border(World west, World east, int players)
     // How far from the border a player has a ghost beyond it, in chunks: as far as it sees, or a zombie sees it.
     internal static readonly int Sight = Rules.ChunksIn(MathF.Max(Rules.PlayerVision, Rules.ZombieVision));
 
-    static readonly QueryFilter Own = QueryFilter.Create().Without<Ghost>();
     static readonly QueryFilter Ghosts = QueryFilter.Create().With<Ghost>();
-    static readonly QueryFilter Entered = Own.Changed<InChunk>(0);              // Since(tick): into another chunk since
+    static readonly QueryFilter Entered = Map.Owned.Changed<InChunk>(0);        // Since(tick): into another chunk since
 
     readonly List<EntityId> _ids = [], _players = [];                           // reused: no allocation once large enough
     readonly Entity[] _made = new Entity[1];
@@ -124,7 +123,7 @@ public sealed class Border(World west, World east, int players)
         CopyChanged<Block>(from, to);                                           // digs
         CopyChanged<Fluid>(from, to);
         CopyChanged<Scent>(from, to);
-        foreach (var chunk in from.Read<Chunk, FluidStep, Stepped, FluidCount>(Own.Changed<FluidStep>(from.Exchanged.Tick)))
+        foreach (var chunk in from.Read<Chunk, FluidStep, Stepped, FluidCount>(Map.Owned.Changed<FluidStep>(from.Exchanged.Tick)))
         {
             if (!to.ChunkIndex.TryGet(chunk.Chunk.Pos, out var ghost)) continue;
             ghost.SetFluidStep(chunk.FluidStep.Edges);                          // wakes the water beside the edges that changed
@@ -134,7 +133,7 @@ public sealed class Border(World west, World east, int players)
 
         // The chunks loaded since, whole.
         _ids.Clear();
-        foreach (var chunk in from.Read<Chunk>(Own))
+        foreach (var chunk in from.Read<Chunk>(Map.Owned))
             if (to.Zone.Within(chunk.Chunk.Pos, 1) && !to.ChunkIndex.TryGet(chunk.Chunk.Pos, out _))
                 _ids.Add(chunk.Entity.Id);
         from.CopyEntities<Ghost>(to, CollectionsMarshal.AsSpan(_ids), ChunkSeen);
@@ -142,7 +141,7 @@ public sealed class Border(World west, World east, int players)
 
     static void CopyChanged<T>(World from, World to) where T : unmanaged
     {
-        foreach (var chunk in from.Read<Chunk, DynamicBuffer<T>>(Own.Changed<DynamicBuffer<T>>(from.Exchanged.Tick)))
+        foreach (var chunk in from.Read<Chunk, DynamicBuffer<T>>(Map.Owned.Changed<DynamicBuffer<T>>(from.Exchanged.Tick)))
         {
             if (!to.ChunkIndex.TryGet(chunk.Component1.Pos, out var ghost)) continue;
             var cells = chunk.Component2.AsReadOnlySpan();

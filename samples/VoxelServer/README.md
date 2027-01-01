@@ -16,7 +16,7 @@ What each file teaches, with its code, is on the docs site:
 
 | File | What it holds |
 |---|---|
-| [Components/](Components) | the data, one file per part of the world: [Chunks.cs](Components/Chunks.cs) (blocks, chunks, load requests, `Fresh`, `Unloading`, `Viewers`), [Water.cs](Components/Water.cs) (the water, its height map and the data of its passes), [Bodies.cs](Components/Bodies.cs), [Players.cs](Components/Players.cs) (`Input`, `Score`, the inventory, `ViewCenter`, `Visible`), [Mobs.cs](Components/Mobs.cs) (zombies, items), [Scent.cs](Components/Scent.cs) (the zombies' distance field: `Ground`, `Footing`, `Scent`, `Seed`, `Trail`, `Footprint`), [Singletons.cs](Components/Singletons.cs) |
+| [Components/](Components) | the data, one file per part of the world: [Chunks.cs](Components/Chunks.cs) (blocks, chunks, load requests, `Fresh`, `Unloading`, `Viewers`), [Water.cs](Components/Water.cs) (the water, its height map and the data of its passes), [Bodies.cs](Components/Bodies.cs) (`Position`, `Velocity`, `Health`, `InChunk`, `Visible`: what every player, zombie and item has, and the `EntityUpdate` clients get), [Players.cs](Components/Players.cs) (`Input`, `Score`, the inventory, `ViewCenter`), [Mobs.cs](Components/Mobs.cs) (zombies, items), [Scent.cs](Components/Scent.cs) (the zombies' distance field: `Ground`, `Footing`, `Scent`, `Seed`, `Trail`, `Footprint`), [Singletons.cs](Components/Singletons.cs) |
 | [Groups.cs](Groups.cs) | the groups around the simulation (the default group): `ClientInput`, `Replication` |
 | [Rules.cs](Rules.cs) | the numbers of the game (ticks, speeds, damage, ranges) and the spawn points |
 | [Terrain.cs](Terrain.cs) | chunk coordinates, terrain generation, `Nearby` (the blocks, water and height map around a body, one chunk lookup), the square of chunks around a point and the strip a view gains |
@@ -28,7 +28,7 @@ What each file teaches, with its code, is on the docs site:
 | [Systems/Zombies.cs](Systems/Zombies.cs) | `NightSpawnSystem`, `ZombieTargetSystem`, `ZombieChaseSystem` (down the scent's trail), `ZombieAttackSystem`, `FireSystem` (the sun, the fire, the water) |
 | [Systems/Items.cs](Systems/Items.cs) | `DigSystem`, `PickupSystem` and the inventory, `ItemExpirySystem` (the ordered index of drop ticks) |
 | [Systems/Health.cs](Systems/Health.cs) | `ZombieDeathSystem`, `PlayerRespawnSystem` |
-| [Systems/Replication.cs](Systems/Replication.cs) | `SendChunksSystem`, `ChunkSentSystem`, `SendEntitiesSystem`, `ClockSystem` (the first system of the simulation) |
+| [Systems/Replication.cs](Systems/Replication.cs) | `SendChunksSystem`, `ChunkSentSystem`, `SendEntitiesSystem`, `SendPacketsSystem`, `ClockSystem` (the first system of the simulation) |
 | [Zones/](Zones) | the map as two worlds: [Zone.cs](Zones/Zone.cs) (the three rules, `Zone`, `Ghost`), [Border.cs](Zones/Border.cs) (the exchange between two ticks: bodies that crossed, ghost players, ghost chunks), [Map.cs](Zones/Map.cs) (the zones and their tick) |
 | [Program.cs](Program.cs) | the world and its options, the prefabs, the systems in tick order, the players, the top diggers, the save on stop |
 | [Host/](Host) | plumbing that is not the ECS lesson: the bots that stand in for clients, the region files in memory, the tick loop and its report, the thread of the second zone, options |
