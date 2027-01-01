@@ -359,6 +359,47 @@ internal sealed partial class Kernel
 
     // ---------------- comparisons ----------------
 
+    /// <summary>c &lt; x is x &gt; c: <paramref name="kind"/> with its sides swapped.</summary>
+    private static BinaryOperatorKind Mirrored(BinaryOperatorKind kind) => kind switch
+    {
+        BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
+        BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
+        _ => kind,
+    };
+
+    /// <summary>
+    /// A sum (or difference) of two values of unsigned lanes against a constant the lanes do not hold
+    /// (<c>a + b &lt;= 255 ? a + b : 255</c>), from its low bits and its carry: the sum is low + 2^bits where it wrapped
+    /// (low &lt; x), the difference low - 2^bits where it borrowed (x &lt; y), so the high parts decide and the low bits
+    /// break their tie. Null when <paramref name="w"/> is no such sum.
+    /// </summary>
+    private string? Carried(BinaryOperatorKind kind, Wide w, long c)
+    {
+        if (w.Low == null || w.Pending is not { Chain.Length: 0 } sum || !Fits(sum.X, false) || !Fits(sum.Y, false)) return null;
+        string Less(string a, string b) => As(Unsigned, _mask, $"{V}.LessThan<{Unsigned}>({a}, {b})");
+        string wrapped = Held(sum.Add ? Less(w.Low, In(sum.X, false)) : Less(In(sum.X, false), In(sum.Y, false)));
+        long span = 1L << Bits;
+
+        string Below(long bound, bool equal) // value < bound, or value == bound
+        {
+            long high = bound >> Bits; // floored: -1 is -2^bits plus all ones
+            string low = Constant(bound & (span - 1)).Low!;
+            string tie = equal ? As(Unsigned, _mask, $"{V}.Equals<{Unsigned}>({w.Low}, {low})") : Less(w.Low!, low);
+            string Part(long part, string where) => !equal && part < high ? where : part == high ? $"({where} & {tie})" : $"{Vec(_mask)}.Zero";
+            return Held($"({Part(0, $"~{wrapped}")} | {Part(sum.Add ? 1 : -1, wrapped)})");
+        }
+        return kind switch
+        {
+            BinaryOperatorKind.LessThan => Below(c, false),
+            BinaryOperatorKind.LessThanOrEqual => Below(c + 1, false),
+            BinaryOperatorKind.GreaterThan => $"(~{Below(c + 1, false)})",
+            BinaryOperatorKind.GreaterThanOrEqual => $"(~{Below(c, false)})",
+            BinaryOperatorKind.Equals => Below(c, true),
+            BinaryOperatorKind.NotEquals => $"(~{Below(c, true)})",
+            _ => null,
+        };
+    }
+
     /// <summary>A comparison of ints as a mask: decided by the intervals, or by the lanes where both sides are exact.</summary>
     private string WideCompare(BinaryOperatorKind kind, Wide l, Wide r, IOperation leftOp, IOperation rightOp)
     {
@@ -409,6 +450,8 @@ internal sealed partial class Kernel
         bool Below(Wide w) => Fits(w, false) && w.Hi < Top(false);
         if (l.Saturated != null && Below(r) || r.Saturated != null && Below(l))
             return Lanes(l, r, false, (w, k) => w.Saturated ?? In(w, k));
+        if (r.Lo == r.Hi && Carried(kind, l, r.Lo) is { } sumFirst) return sumFirst;
+        if (l.Lo == l.Hi && Carried(Mirrored(kind), r, l.Lo) is { } constantFirst) return constantFirst;
         throw new Unsupported($"'{Text(op)}' compares ints that {Bits}-bit lanes do not hold");
     }
 
