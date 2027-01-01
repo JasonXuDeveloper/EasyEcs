@@ -152,7 +152,7 @@ public abstract class ListedUnits
 
 /// <summary>
 /// A tick that changes some units, then walks the list once: through the handles, through <c>world.Prefetch</c>, through
-/// DefaultEcs, and through an <see cref="EntityList"/>: its loop, without and with its prefetches, and its pass (<c>ForEach</c> of a
+/// DefaultEcs, and through an <see cref="EntityList"/>: its loop and its pass (<c>ForEach</c> of a
 /// lambda). <c>Changes*</c> is the tick without
 /// the walk, to subtract. No change is also the second and each later walk of a tick.
 /// </summary>
@@ -241,17 +241,6 @@ public class EntityListBenchmark : ListedUnits
         }
     }
 
-    [Benchmark]
-    public void ListPrefetch()
-    {
-        Tick();
-        foreach (var target in Listed.Prefetch<Wounds>())
-        {
-            ref var wounds = ref target.Get<Wounds>();
-            wounds.Taken += Power - wounds.Resistance;
-        }
-    }
-
     /// <summary>The body as a lambda pass over the list.</summary>
     [Benchmark]
     public void Pass()
@@ -312,18 +301,6 @@ public class EntityListWalksBenchmark : ListedUnits
         }
     }
 
-    [Benchmark]
-    public void ListPrefetch()
-    {
-        Move(Units / 100);
-        for (int walk = 0; walk < Walks; walk++)
-            foreach (var target in Listed.Prefetch<Wounds>())
-            {
-                ref var wounds = ref target.Get<Wounds>();
-                wounds.Taken += Power - wounds.Resistance;
-            }
-    }
-
     [Benchmark] public void Moves() => Move(Units / 100);
     [Benchmark] public void MovesDefaultEcs() => MoveDefault(Units / 100);
 }
@@ -371,7 +348,7 @@ public class EntityListFirstWalkBenchmark : ListedUnits
     public void AssignAndWalk()
     {
         Listed.Assign(Fresh());
-        foreach (var target in Listed.Prefetch<Wounds>())
+        foreach (var target in Listed)
         {
             ref var wounds = ref target.Get<Wounds>();
             wounds.Taken += Power - wounds.Resistance;
@@ -383,7 +360,7 @@ public class EntityListFirstWalkBenchmark : ListedUnits
     {
         Listed.Clear();
         foreach (var target in Fresh()) Listed.Add(target);
-        foreach (var target in Listed.Prefetch<Wounds>())
+        foreach (var target in Listed)
         {
             ref var wounds = ref target.Get<Wounds>();
             wounds.Taken += Power - wounds.Resistance;
@@ -486,18 +463,6 @@ public class EntityListChurnBenchmark : ListedUnits
         }
     }
 
-    [Benchmark]
-    public void ListPrefetch()
-    {
-        Churn(true);
-        for (int walk = 0; walk < 2; walk++)
-            foreach (var target in Listed.Prefetch<Wounds>())
-            {
-                ref var wounds = ref target.Get<Wounds>();
-                wounds.Taken += Power - wounds.Resistance;
-            }
-    }
-
     [Benchmark] public void Churns() => Churn(true);
     [Benchmark] public void ChurnsDefaultEcs() => ChurnDefault();
 }
@@ -555,14 +520,6 @@ public class EntityListDeadBenchmark : ListedUnits
     }
 
     [Benchmark]
-    public void ListPrefetch()
-    {
-        Tick();
-        foreach (var target in Listed.Prefetch<Wounds>())
-            if (target.IsAlive) target.Get<Wounds>().Taken += Power;
-    }
-
-    [Benchmark]
     public void Pass()
     {
         Tick();
@@ -611,17 +568,6 @@ public class EntityListTablesBenchmark : ListedUnits
         foreach (var target in DefaultTargets)
         {
             ref var wounds = ref pool[target];
-            wounds.Taken += Power - wounds.Resistance;
-        }
-    }
-
-    [Benchmark]
-    public void ListPrefetch()
-    {
-        Move(Moved);
-        foreach (var target in Listed.Prefetch<Wounds>())
-        {
-            ref var wounds = ref target.Get<Wounds>();
             wounds.Taken += Power - wounds.Resistance;
         }
     }
@@ -682,17 +628,6 @@ public class EntityListOfThreeBenchmark : ListedUnits
     {
         Move(Moved);
         foreach (var target in Listed)
-        {
-            ref var wounds = ref target.Get<Wounds>();
-            wounds.Taken += Power - wounds.Resistance - target.Read<Armor>().Value * target.Read<Morale>().Value;
-        }
-    }
-
-    [Benchmark]
-    public void ListPrefetch()
-    {
-        Move(Moved);
-        foreach (var target in Listed.Prefetch<Wounds, Armor, Morale>())
         {
             ref var wounds = ref target.Get<Wounds>();
             wounds.Taken += Power - wounds.Resistance - target.Read<Armor>().Value * target.Read<Morale>().Value;
@@ -781,18 +716,6 @@ public class EntityListShortBenchmark : ListedUnits
         Move(Moved);
         foreach (var targets in _lists)
             foreach (var target in targets)
-            {
-                ref var wounds = ref target.Get<Wounds>();
-                wounds.Taken += Power - wounds.Resistance;
-            }
-    }
-
-    [Benchmark]
-    public void ListPrefetch()
-    {
-        Move(Moved);
-        foreach (var targets in _lists)
-            foreach (var target in targets.Prefetch<Wounds>())
             {
                 ref var wounds = ref target.Get<Wounds>();
                 wounds.Taken += Power - wounds.Resistance;
