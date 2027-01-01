@@ -681,7 +681,7 @@ public class CodeFixTests
     [Test]
     public async Task TheTotalFixDeclaresItInItsOwnDocument()
     {
-        var document = Document(Data + "[EcsSystem] public ref struct S { [ForEach(Parallel = true)] static void A(in P p, ref Tot t) => t.Sum += p.V; }");
+        var document = Document(Data + "[EcsSystem] public ref struct S { [ForEach] static void A(in P p, ref Tot t) => t.Sum += p.V; }");
         document = document.Project.AddDocument("Tot.cs", "using EasyEcs;\npublic partial struct Tot : ISingletonComponent { [Sum] public int Sum; }").Project.GetDocument(document.Id)!;
         var diagnostic = (await Analyze(document)).Single(d => d.Id == "EECS086");
         var actions = new List<CodeAction>();

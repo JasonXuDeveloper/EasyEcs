@@ -2670,7 +2670,8 @@ public class GeneratorTests
             public struct Defaults : IComponent
             {
                 public float F; public Color C; public double D; public decimal M; public long L;
-                public Defaults(float f = 1.5f, Color c = Color.Blue, double d = double.NaN, decimal m = 2.5m, long l = -3, string? s = null) { F = f; C = c; D = d; M = m; L = l; }
+                public Defaults(float f = 1.5f, Color c = Color.Blue, double d = double.NaN, decimal m = 2.5m, long l = -3, string? s = null,
+                    ulong u = ulong.MaxValue, uint i = 3, double e = double.NegativeInfinity, float g = -0f, string t = "a\"b", char q = (char)39, Color? n = null) { F = f; C = c; D = d; M = m; L = l; }
             }
             public struct This : IComponent { public int this_; public This(int @this) => this_ = @this; }   // a parameter named this
             public struct Self : IComponent { public int This; }

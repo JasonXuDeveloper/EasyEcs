@@ -49,6 +49,7 @@ public class LaneParityTests
         ["Kind"] = "[Kind.None, Kind.Low, Kind.High, (Kind)7, (Kind)255]",
         ["int"] = "[0, 1, -1, 7, -8, 300, int.MaxValue, int.MinValue]",
         ["float"] = "[0f, -0f, 1f, -2.5f, 0.5f, 1e9f, float.NaN, float.PositiveInfinity, float.NegativeInfinity]",
+        ["double"] = "[0d, -0d, 1d, 0.1, -1e-310, double.NaN, double.NegativeInfinity]",
         ["Vector3"] = "[default, new(1, -2, 3), new(-0f, 0.5f, 1e9f), new(float.NaN, 4, -4), new(2, 2, 2)]",
     };
 
@@ -90,6 +91,11 @@ public class LaneParityTests
         ("float", "float", "float n = a.V; n++; n *= b.V; a.V = n--;"),
         ("float", "float", "a.V = MathF.Max(a.V, b.V) - MathF.Min(b.V, a.V);"),
         ("float", "float", "a.V = MathF.Abs(a.V) >= b.V ? MathF.Floor(a.V) : MathF.Ceiling(b.V);"),
+        // Constants the generated code writes again: each reads back as the same bits.
+        ("float", "float", "a.V = b.V > 0 ? -0f : b.V < 0 ? 1.17549435E-38f : 16777217f;"),
+        ("float", "float", "a.V = b.V > 0 ? float.NaN : b.V < 0 ? float.PositiveInfinity : float.NegativeInfinity;"),
+        ("double", "double", "a.V = b.V > 0 ? -0d : b.V < 0 ? 5E-324 : 0.84551240822557006;"),
+        ("double", "double", "a.V = b.V > 0 ? double.NaN : b.V < 0 ? double.PositiveInfinity : double.MinValue;"),
         // Vector3's static methods, by name.
         ("Vector3", "Vector3", "a.V = Vector3.Add(a.V, Vector3.Multiply(b.V, b.V));"),
         ("Vector3", "Vector3", "a.V = Vector3.Divide(Vector3.Subtract(a.V, b.V), new Vector3(2, 4, 8));"),
