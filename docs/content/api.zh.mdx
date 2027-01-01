@@ -85,7 +85,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `SystemAccess` | struct | 系统读写了哪些数据；只由生成的代码填写。 |
 | `QueryFilter` | readonly struct | `With`、`Without`、`WithAny`、`Changed`、`Removed`、`ChangedAny`、`RemovedAny`、`InGroup`、`Since`、`Slice`；不持有对象引用。 |
 | `QueryEnumerator<T1..Tn>`、`QueryItem<T1..Tn>` | ref struct | `Query` 的结果：`item.Entity` 和指向行内数据的 ref（`item.Position`）。 |
-| `IForEach<…>`、`IForEachEntity<…>`、`IForEachBatch<…>`、`IForEachMasked<…>`、`INoStructuralChanges` | 接口 | 临时遍历用的结构体 job（`IForEachMasked`：批处理 job，还接收一个 64 行的字，通过的行记成位，向量循环就编译成它）；`EntitySpan` 是批处理一段行对应的实体。 |
+| `IForEach<…>`、`IForEachEntity<…>`、`IForEachBatch<…>`、`IForEachMasked<…>`、`INoStructuralChanges` | 接口 | 临时遍历用的结构体 job（`IForEachMasked`：批处理 job，还接收一个 64 行的字，把通过的行记成位；向量循环编译出来的就是这种 job）；`EntitySpan` 是批处理一段行对应的实体。 |
 | `SingletonRef<T>` | readonly struct | 稳定的单例句柄；`.Value` 是 `ref T`。 |
 | `WorldSnapshot` | sealed class | World 的内存副本（`world.Capture()`）。 |
 | `ComponentSet` | readonly struct | 组件和单例类型的集合，建一次：`SaveEntitiesWith` 写哪些组件，`SaveWithout` 不写哪些，`LoadKeeping` 保留哪些单例。 |
@@ -106,7 +106,7 @@ EasyEcs 的每个公开类型和调用，按用途分组，并标出各自的开
 | `world.DestroyEntities(ids)` | O(id 数 × c) | 一次过闸门、一次级联销毁一组 id 并返回数量；失效的和重复的 id 会跳过；遍历期间也安全 |
 | `entity.IsAlive` / `world.IsAlive(id)` | O(1) | |
 | `world.TryGetEntity(id, out e)` / `GetEntity(id)` | O(1) | 这个版本的实体不存活时返回 false（或抛异常） |
-| `world.Prefetch<T1..Tn>(ReadOnlySpan<Entity> entities)` | 启动 O(1)，每个实体 O(n) | 按顺序给出列表里的实体，供 `foreach` 使用（[EECS139](/zh/docs/guide/help/analyzer#eecs139)）；列表超过 16 个、且世界的实体超出一个核心的 L2 缓存时，提前 8 个实体预取所列组件的行；不做检查（已销毁的实体也会给出）；不分配 |
+| `world.Prefetch<T1..Tn>(ReadOnlySpan<Entity> entities)` | 启动 O(1)，每个实体 O(n) | 按顺序给出列表里的实体，供 `foreach` 使用（[EECS139](/zh/docs/guide/help/analyzer#eecs139)）；列表超过 16 个、且 World 的实体超出一个核心的 L2 缓存时，提前 8 个实体预取所列组件的行；不做检查（已销毁的实体也会给出）；不分配 |
 | `new EntityList(world, capacity)` | O(capacity) | 会记住每个实体的行的列表，每个实体 16 字节（[多次遍历同一个列表](/zh/docs/guide/basics/entities-and-components#entity-list)） |
 | `list.Add(entity)` / `RemoveAtSwapBack(i)` / `Clear()` | O(1)，`Add` 为均摊 | 最后一个实体补到被移除的位置；只能在所有者线程上调用，也不能在遍历这个列表时调用（`foreach` 在下一步抛异常，在 `list.ForEach` 里调用时当场抛异常） |
 | `list.Assign(ReadOnlySpan<Entity>)` | O(实体数) | 重新填充列表；仍在同一下标的实体保留它的行 |
@@ -362,7 +362,7 @@ World 保持原样。
 | API | 复杂度 | 说明 |
 | --- | --- | --- |
 | `world.Capture()` / `Capture(into)` | O(实体数 × 组件数 + 表数 + 单例数) | 按值复制；`Capture(into)` 复用之前快照的数组，够大之后不再分配；遍历进行时不可用 |
-| `world.Restore(snapshot)` | O(实体数 × 组件数 + 表数 + 单例数) | 快照里的句柄重新有效，之后创建的句柄失效；每个恢复的行都算写入（或移除） |
+| `world.Restore(snapshot)` | O(实体数 × 组件数 + 表数 + 单例数) | 快照里的句柄重新有效，之后创建的句柄失效；行没有变过的表只拷回之后写过的行，也只有这些行算写入；其他表的每一行都算写入（或移除） |
 | `world.Save(output)` | O(实体数 × 组件数) | 把 World 写成字节：非托管行原样写出，托管值走 Nino；缓冲够大之后不再分配；输出是 `NinoArrayBufferWriter` 时原地写入，其他 writer 多复制一次 |
 | `world.SaveWithout(output, in ComponentSet exclude)` | O(实体数 × 组件数) | 不写 `exclude` 里的组件和单例（`Disabled<T>` 跟着 `T` 一起不写），这些类型不需要格式化器；缓冲够大之后不再分配 |
 | `world.Load(input, markWritten)` | O(实体数 × 组件数) | 实体保留原 id；组件布局变了会抛 `InvalidDataException`，World 保持原样；`markWritten: false`：加载的行算作从未写过 |
