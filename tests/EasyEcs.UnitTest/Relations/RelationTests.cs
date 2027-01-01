@@ -218,4 +218,22 @@ public class RelationTests
         Assert.That(member.Unlink<MemberOf>(party.Id), Is.EqualTo(1));
         Assert.That(world.Count<DynamicBuffer<MemberOf>>(changed), Is.EqualTo(1));
     }
+
+    [Test]
+    public void ABulkSetOfAnEmptyListDropsEveryLink()
+    {
+        using var world = new World();
+        var red = world.CreateEntity();
+        var parties = world.Relations<MemberOf>();
+        Assert.That(parties.Count(red), Is.Zero); // built: what follows keeps it current
+        var members = new Entity[100];
+        world.CreateEntities(members, new DynamicBuffer<MemberOf>());
+        foreach (var member in members) member.Link(new MemberOf(red));
+        members[0].Set(new Frozen()); // out of the filter's table
+        Assert.That(parties.Count(red), Is.EqualTo(100));
+        world.SetAll(new DynamicBuffer<MemberOf>(), QueryFilter.Create().With<DynamicBuffer<MemberOf>>().Without<Frozen>());
+        Assert.That(All(parties.Find(red)), Is.EqualTo(new[] { members[0] }));
+        members[1].Link(new MemberOf(red)); // a list of its own again
+        Assert.That((parties.Count(red), members[2].MemberOf.Count), Is.EqualTo((2, 0)));
+    }
 }

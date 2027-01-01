@@ -401,4 +401,67 @@ public class QueryTests
         for (int i = 0; i < all.Length; i++)
             Assert.That(visited.Contains(all[i]), Is.EqualTo(i % 3 != 0 && !destroyed.Contains(all[i])), $"row {i}");
     }
+
+    [Test]
+    public void CountOfALargeTableLeavesOutTheRowsThatFail()
+    {
+        using var world = new World();
+        var all = new Entity[1_300];
+        world.CreateEntities(all, new Health(1), new Armor(1), new Frozen());
+        int armored = 0, awake = 0;
+        for (int i = 0; i < all.Length; i++) // in place: the rows stay in one table
+        {
+            if (i % 3 == 0) all[i].Remove<Armor>();
+            if (i % 7 < 2) all[i].Remove<Frozen>();
+            if (i % 3 != 0) armored++;
+            if (i % 3 != 0 && i % 7 < 2) awake++;
+        }
+
+        Assert.That(world.Count<Health, Armor>(), Is.EqualTo(armored));
+        Assert.That(world.Count<Health, Armor>(QueryFilter.Create().Without<Frozen>()), Is.EqualTo(awake));
+        Assert.That(world.Count<Health>(QueryFilter.Create().Without<Armor>()), Is.EqualTo(all.Length - armored));
+    }
+
+    private struct DestroyThenBatch : IForEachEntity<Health>
+    {
+        public CountBatch Left;
+
+        public void Execute(Entity entity, ref Health health)
+        {
+            if (entity.Id.Index % 3 == 0) entity.Destroy();
+            if (entity.Id.Index == 299) entity.World.ForEachBatch<Health, CountBatch>(ref Left, QueryFilter.Create().Without<Frozen>());
+        }
+    }
+
+    private struct CountBatch : IForEachBatch<Health>, INoStructuralChanges
+    {
+        public int Rows, Dead;
+        public static int WriteMask => 0;
+
+        public void Execute(EntitySpan entities, Span<Health> health)
+        {
+            Rows += health.Length;
+            for (int i = 0; i < health.Length; i++)
+                if (!entities[i].IsAlive || health[i].Value != entities[i].Id.Index) Dead++;
+        }
+    }
+
+    [Test]
+    public void ABatchPassInsideAStructuralOneGetsNoTombstones()
+    {
+        using var world = new World();
+        var all = new Entity[300];
+        world.CreateEntities(all, new Health(1), new Frozen());
+        for (int i = 0; i < all.Length; i++)
+        {
+            all[i].Get<Health>() = new Health(i);
+            if (i % 10 != 1) all[i].Remove<Frozen>(); // runs of nine rows, then cut by every third row's destroy
+        }
+
+        var outer = new DestroyThenBatch();
+        world.ForEachEntity<Health, DestroyThenBatch>(ref outer);
+        int expected = 0;
+        for (int i = 0; i < 300; i++) expected += i % 3 != 0 && i % 10 != 1 ? 1 : 0;
+        Assert.That((outer.Left.Rows, outer.Left.Dead), Is.EqualTo((expected, 0)));
+    }
 }

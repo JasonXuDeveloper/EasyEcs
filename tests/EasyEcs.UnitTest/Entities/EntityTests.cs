@@ -407,4 +407,29 @@ public class EntityTests
         Assert.That(visited, Does.Not.Contain(ahead));
         Assert.That(visited.Count, Is.EqualTo(3), "ids past the capacity captured at the start are not visited");
     }
+
+    [Test]
+    public void DestroyingMoreThanEverFreeAfterATrimRecyclesEachIdOnce()
+    {
+        using var world = new World();
+        var first = new Entity[5_000];
+        world.CreateEntities(first, new Health(1));
+        world.TrimExcess(); // no free id: the list shrinks to its least
+        Assert.That(world.DestroyAll<Health>(), Is.EqualTo(5_000));
+        var again = new Entity[5_000];
+        world.CreateEntities(again, new Health(2));
+        var ids = new System.Collections.Generic.HashSet<EntityId>();
+        foreach (var e in first) Assert.That(e.IsAlive, Is.False);
+        foreach (var e in again) Assert.That(ids.Add(e.Id) && e.Id.Index < 5_000 && e.IsAlive, Is.True);
+    }
+
+    [Test]
+    public void AHandleBoxedEqualsItsEntityOnly()
+    {
+        using var world = new World();
+        var a = world.CreateEntity();
+        var b = world.CreateEntity();
+        object boxed = a;
+        Assert.That((boxed.Equals(new Entity(world, a.Id)), boxed.Equals(b), boxed.Equals(a.Id)), Is.EqualTo((true, false, false)));
+    }
 }

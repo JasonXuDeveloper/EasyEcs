@@ -166,4 +166,62 @@ public class RunsTests
             world.ForEachRuns(Moving, writes, ref job);
         }, 100, 1000), Is.Zero);
     }
+
+    /// <summary>Destroys every third entity; at the last one, walks the runs of the rows left.</summary>
+    private struct DestroyThenWalk(ComponentSet set) : IForEachEntity<Position>
+    {
+        public Move Walk;
+
+        public void Execute(Entity entity, ref Position position)
+        {
+            if (entity.Id.Index % 3 == 0) entity.Destroy();
+            if (entity.Id.Index == 299) entity.World.ForEachRuns(set, Positions, ref Walk);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true, TestName = "RunsInsideAPassLeaveOutItsTombstones(some rows lack a component)")]
+    public void RunsInsideAPassLeaveOutItsTombstones(bool mixed)
+    {
+        using var world = new World();
+        var all = new Entity[300];
+        world.CreateEntities(all, new Position(0, 0), new Velocity(1, 0));
+        var expected = new List<EntityId>();
+        for (int i = 0; i < all.Length; i++)
+        {
+            bool still = mixed && i % 10 == 1;
+            if (still) all[i].Remove<Velocity>();
+            if (i % 3 != 0 && !still) expected.Add(all[i].Id);
+        }
+
+        var job = new DestroyThenWalk(Moving) { Walk = new Move { Seen = [] } };
+        world.ForEachEntity<Position, DestroyThenWalk>(ref job);
+        Assert.That(job.Walk.Seen, Is.EqualTo(expected));
+        foreach (var id in expected) Assert.That(world.GetEntity(id).Read<Position>().X, Is.EqualTo(1));
+    }
+
+    private struct CountRows : IForEachRun
+    {
+        public int Rows;
+        public void Execute(in ComponentRun run) => Rows += run.Count;
+    }
+
+    [Test]
+    public void ASetOfMoreThan64ComponentsIsWalked()
+    {
+        using var world = new World();
+        Wide.AddAll(world.CreateEntity());
+        world.CreateEntity(new Position(1, 1));
+        Type[] digits = [typeof(Wide.D0), typeof(Wide.D1), typeof(Wide.D2), typeof(Wide.D3), typeof(Wide.D4), typeof(Wide.D5), typeof(Wide.D6)];
+        var set = ComponentSet.Create();
+        foreach (var tens in digits)
+            foreach (var ones in digits)
+                foreach (var hundreds in digits[..3])
+                    set = set.With(typeof(Wide.Bit<,,>).MakeGenericType(hundreds, tens, ones));
+        var job = new CountRows();
+        world.ForEachRuns(set, default, ref job);
+        Assert.That(job.Rows, Is.EqualTo(1));
+        world.ForEachRuns(set.With<Position>(), default, ref job);
+        Assert.That(job.Rows, Is.EqualTo(1), "no row holds them all and a position");
+    }
 }

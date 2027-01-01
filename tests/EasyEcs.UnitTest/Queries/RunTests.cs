@@ -140,4 +140,29 @@ public class RunTests
         bare.Set(new Frozen());                                   // the gate is free again after the passes
         Assert.That(bare.Has<Frozen>(), Is.True);
     }
+
+    [Test]
+    public void AWithAnyOrRemovedFilterTestsTheRow()
+    {
+        using var world = new World();
+        var armed = world.CreateEntity(new Health(1), new Armor(1));
+        var frozen = world.CreateEntity(new Health(2), new Frozen());
+        var bare = world.CreateEntity(new Health(3));
+        var stripped = world.CreateEntity(new Health(4), new Armor(1));
+        world.Update();
+        ulong tick = world.ChangeTick;
+        stripped.Remove<Armor>(); // in place: its row stays in the table that has the column
+        var any = QueryFilter.Create().WithAny<Armor, Frozen>();
+        var lost = QueryFilter.Create().Removed<Armor>(tick);
+        Assert.That((Runs(armed, any), Runs(frozen, any), Runs(bare, any), Runs(stripped, any)), Is.EqualTo((true, true, false, false)));
+        Assert.That((Runs(armed, lost), Runs(frozen, lost), Runs(bare, lost), Runs(stripped, lost)), Is.EqualTo((false, false, false, true)));
+        world.Update();
+        Assert.That(Runs(stripped, lost.Since(world.ChangeTick)), Is.False, "removed before that tick");
+
+        static bool Runs(Entity entity, QueryFilter filter)
+        {
+            var job = new Read();
+            return entity.Run<Health, Read>(ref job, filter);
+        }
+    }
 }
