@@ -219,14 +219,7 @@ public class HelperLoopTests
     }
 
     [Test]
-    public void EveryMethodGetsAVectorLoop()
-    {
-        if (!System.Numerics.Vector.IsHardwareAccelerated) Assert.Ignore("no vector hardware: the scalar job runs");
-        using var world = new World();
-        world.AddSystem<HelperRules>();
-        foreach (var loop in world.DescribeSchedule().Groups[0].Stages[0].Systems[0].Loops)
-            Assert.That(loop, Does.Contain(": vector"), loop);
-    }
+    public void EveryMethodGetsAVectorLoop() => VectorLoopChecks.AssertAll<HelperRules>();
 
     /// <summary>
     /// The vector world and the one run row by row over the same random rows, six updates with new values each: every

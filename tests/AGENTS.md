@@ -59,7 +59,8 @@ AllocationTests.cs    the 0 B budget of steady-state ticks, structural changes, 
                       not paying the cast cache an unloaded assembly dropped
 BattleServerTests.cs  the world of docs/content/example.mdx as a whole (BattleServer.cs linked from
                       EasyEcs.Benchmark)
-Fixtures.cs           the shared test components; Allocations (Of, Baseline, Steady, WarmUp, PoolRents)
+Fixtures.cs           the shared test components; VectorLoopChecks.AssertAll; Allocations (Of, Baseline, Steady,
+                      WarmUp, PoolRents)
 LocalityTests.cs      the phase 0 prototypes of docs/plans/designs/locality.md and borrowed-ideas.md
                       (benchmarks/EasyEcs.Benchmark/Locality linked): each against its plain form, 0 B per
                       tick
