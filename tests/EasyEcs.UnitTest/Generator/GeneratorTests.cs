@@ -1140,6 +1140,28 @@ public class GeneratorTests
             .And.Contain("__Interleaved.IsWideAccelerated"));
     }
 
+    // Where a wide component's form does not pay, the rows after the last whole vector are every row of the pass: they read a
+    // light `in` singleton from a copy made once per run, as the vector loops do, and step the column by ref. A singleton of
+    // more than four values, or one the method writes, stays behind its ref; a loop with every form keeps its short tail.
+    [TestCase("Light", "in", true)]
+    [TestCase("Heavy", "in", false)]
+    [TestCase("Light", "ref", false)]
+    public void RowsWhereNoWideFormPaysHoldTheirSingletons(string singleton, string modifier, bool held)
+    {
+        Driver().RunGeneratorsAndUpdateCompilation(Compile(Components, Lanes, $$"""
+            public struct Light : ISingletonComponent { public float Value, B, C, D; }
+            public struct Heavy : ISingletonComponent { public float Value, B, C, D, E; }
+            public struct Eight : IComponent { public float X, A1, A2, P, A4, A5, A6, Q; }
+            [EcsSystem] public ref struct S { [ForEach] static void A(ref Eight r, {{modifier}} Light l) { r.X = r.X - r.P * l.Value; r.Q = System.MathF.Min(r.Q + r.X, 10) * 0.5f + l.Value * l.Value; } }
+            """.Replace(modifier + " Light l", modifier + " " + singleton + " l")), out var output, out _);
+        string generated = output.SyntaxTrees.Single(t => IsCode(t) && t.ToString().Contains("Name = \"A\"")).ToString();
+        Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty, generated);
+        Assert.That(generated, Does.Contain("PermuteVar16x32x2(").And.Not.Contain("IsWideAccelerated"), generated); // AVX-512's form pays, ARM64's does not
+        Assert.That(generated, Does.Contain("t1 = ref __Unsafe.Add(ref t1, 1);"), generated);
+        Assert.That(generated.Contains("var __s1 = s1;"), Is.EqualTo(held), generated);
+        Assert.That(generated.Contains("ref t1, in __s1)"), Is.EqualTo(held), generated);
+    }
+
     // A form that does not pay is not written: 16 words a row put each field of a 128-bit vector's 4 rows in 4 vectors,
     // and the table lookups cost more than the method's operations gain at 4 lanes, while AVX-512's permutes pay (two
     // fields: a third would take its loop past the locals a runner inlines, ScalarLoopsNameTheirReason; its masked words,
