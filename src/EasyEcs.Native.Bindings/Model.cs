@@ -123,12 +123,7 @@ internal sealed class Model
         foreach (var e in exports.Where(e => e[0] == "query"))
         {
             var columns = e.Skip(3).Select(c => (Name: c[..c.IndexOf(':')], Struct: structs[c[(c.IndexOf(':') + 1)..]])).ToList();
-            // A host system's writes mask is 32 bits wide in the ABI (uint32_t), one bit per column, so a
-            // query past 32 columns has no flag for its later columns: the C writer would emit (1u << 32),
-            // which is undefined behaviour, and the Rust writer a u32 constant that does not compile.
-            // Fail here, naming the query, instead of writing broken bindings.
-            if (columns.Count > 32)
-                throw new InvalidDataException($"query '{e[1]}' has {columns.Count} columns, but a host system's writes mask holds at most 32: split the query or widen the mask in the ABI");
+            CheckQueryColumns(e[1], columns.Count);
             // A run: its count, its entities, then a pointer per column (NativeExports.QueryRuns writes them pointer-sized).
             var runFields = new List<Field> { new("count", "intptr_t", 0, 0, IntPtr.Size, false), new("entities", "const uint64_t*", 0, IntPtr.Size, IntPtr.Size, false) };
             runFields.AddRange(columns.Select((c, k) => new Field(c.Name, c.Struct.Name + "*", 0, (2 + k) * IntPtr.Size, IntPtr.Size, false) { Struct = c.Struct }));
@@ -137,6 +132,18 @@ internal sealed class Model
         }
 
         return new Model { Library = library, Functions = functions, Structs = order, Components = components, Queries = queries, Callbacks = callbacks };
+    }
+
+    /// <summary>
+    /// Refuses a query past 32 columns: a host system's writes mask is 32 bits wide in the ABI (uint32_t), one bit
+    /// per column, so such a query has no flag for its later columns: the C writer would emit (1u &lt;&lt; 32), which is
+    /// undefined behaviour, and the Rust writer a u32 constant that does not compile. Fail naming the query instead
+    /// of writing broken bindings.
+    /// </summary>
+    internal static void CheckQueryColumns(string name, int columns)
+    {
+        if (columns > 32)
+            throw new InvalidDataException($"query '{name}' has {columns} columns, but a host system's writes mask holds at most 32: split the query or widen the mask in the ABI");
     }
 
     /// <summary>A record's parameters after its return type and name: "type name" each.</summary>

@@ -97,6 +97,15 @@ public class BindingsWriterTests
             Throws.TypeOf<InvalidDataException>().With.Message.Contains("PackedByOne.B lies at byte 1, where C places it at 4"));
 
     [Test]
+    public void AQueryPast32ColumnsIsRefused()
+    {
+        // 32 columns fill the writes mask exactly; the 33rd has no flag bit (see Model.CheckQueryColumns).
+        Assert.That(() => Model.CheckQueryColumns("wide", 32), Throws.Nothing);
+        Assert.That(() => Model.CheckQueryColumns("wide", 33),
+            Throws.TypeOf<InvalidDataException>().With.Message.Contains("query 'wide' has 33 columns"));
+    }
+
+    [Test]
     public void EachLanguageStatesEveryFunctionAndLayout()
     {
         string header = CHeader.Write(Exports);
