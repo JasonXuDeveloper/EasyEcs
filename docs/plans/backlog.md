@@ -43,6 +43,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
 
 ## Running (worktrees under `.claude/worktrees/`; merge with the `audit` triage checks)
 
+- [x] **Public copy** (master, L86–L89): aligned the bilingual site, README, package sources and GitHub metadata. Upload the refreshed `.github/social-preview.png` in GitHub Settings → General → Social preview. Registry copy ships with the next release.
 - [x] **`feat-lane4-rest`** merged 2026-11-09 (691ae22): the inlining fix (`MaskedRuns` out of line), G5, G7, G8, G15,
       G17, G18, G11 9c measured; G7's NaN sign is the JIT's choice (evidence in the test's comment).
 - [x] **`feat-lane-kernel`** merged: D 0a2c9810, E 8876122e, F 309c9e81, the size rule 6034016d. The shapes F left

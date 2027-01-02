@@ -72,6 +72,12 @@ Read `docs/WRITING.md` (page anatomy, tone, numbers) and `docs/AGENTS.md` first.
 
 ## Across pages
 
+- **Public entry points (L86–L89)**: compare the README, GitHub About and topics, home, search and social copy,
+  JSON-LD and `llms` headers. Lead with simple C#, performance and the optional Agent Skill (link the open format and
+  current tool list). Scope fastest to the same server comparison, never a standalone time. Show the crowd's reads
+  and writes before the expandable SIMD and parallel paths. Trim repetition, not the feature range or tutorials.
+  Start the docs with basics, C# and AI. Inspect published archives as well as sources: the main package and templates
+  point to the skill, each interop package to the right generated dependency or export step.
 - **Order and completeness** (owner, L58; stated in `docs/WRITING.md`, "Order and completeness"): check that sections,
   pages and examples go from simple to hard, that an advanced page names what to read first, that every public name has
   one owning guide page with when, how, cost, complexity and pitfalls (`bun run lint:coverage` at 0), and that every

@@ -131,6 +131,8 @@ generator (owner, L65). Write the loop as it runs with AVX-512, in public .NET c
 `__c1_0`, `e1`, `SelectEqual`) never appear, except on a decision or migration page about them. Say in its first line,
 or in the title above it, that it is trimmed, renamed or simplified, and that other processors use narrower vectors. It must do what
 the emitted file does: read that file (`EmitCompilerGeneratedFiles`) before writing or refreshing the sample.
+For a neighbor pair use the actual `Vector<float>` width, not `Vector512`. Keep the README's `crowd:*` markers:
+the home page reads those same blocks. For public copy, AI entry points and the scope of comparisons see `audit-docs`.
 
 ## Numbers
 
