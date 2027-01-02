@@ -148,6 +148,10 @@ scripts/                 chromium.ts (a headless Chromium for mermaid), git-hist
 - The GitHub social preview (`.github/social-preview.png`, `bun run og:github`) takes its numbers from
   `src/data/bench.json` and the analyzer's source (`analyzerRules`); upload it in the repository settings after
   redrawing it.
+- `bun run indexnow` (`scripts/indexnow.ts`) sends the live sitemap's URLs to IndexNow (Bing and the AI searches over it);
+  its key is the file `public/<key>.txt`. The owner runs it after a deploy that changes many pages.
+- The registries' pages link here: each package has a README (`bindings/node`, `bindings/rust/*`) and is in the JSON-LD's
+  `sameAs` (`bindingUrls`).
 - Search console verification: `VITE_GOOGLE_SITE_VERIFICATION`, `VITE_BING_SITE_VERIFICATION`,
   `VITE_BAIDU_SITE_VERIFICATION` at build time.
 

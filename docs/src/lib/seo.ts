@@ -11,6 +11,7 @@ import type { MetaDescriptor } from 'react-router';
 import type { Locale } from './i18n';
 import {
   author,
+  bindingUrls,
   docsVersion,
   githubUrl,
   languageTag,
@@ -183,20 +184,21 @@ export function homeMeta({
         url: `${siteUrl}/en`,
         license: licenseUrl,
         author: { '@id': ids.author },
-        runtimePlatform: ['.NET 10'],
+        runtimePlatform: ['.NET 10', '.NET 11'],
         keywords:
-          'ECS, Entity Component System, C# ECS, .NET ECS, archetype ECS, game server, simulation, Godot ECS, zero allocation, source generator, Roslyn analyzer, change tracking, data-oriented design, Arch alternative, Friflo.Engine.ECS alternative, DefaultEcs alternative, NativeAOT',
-        sameAs: [githubUrl, nugetUrl],
+          'ECS, Entity Component System, C# ECS, .NET ECS, archetype ECS, game server, simulation, Godot ECS, zero allocation, source generator, Roslyn analyzer, change tracking, data-oriented design, Arch alternative, Friflo.Engine.ECS alternative, DefaultEcs alternative, SIMD, auto-vectorization, Native AOT, Rust, Go, Node.js',
+        sameAs: [githubUrl, nugetUrl, ...bindingUrls],
         targetProduct: {
           '@type': 'SoftwareApplication',
           name: 'EasyEcs',
           applicationCategory: 'DeveloperApplication',
           applicationSubCategory: 'Entity Component System library',
-          operatingSystem: 'Cross-platform (.NET 10: Linux, Windows, macOS)',
+          operatingSystem:
+            'Cross-platform (.NET 10 and later: Linux, Windows, macOS)',
           downloadUrl: nugetUrl,
           installUrl: nugetUrl,
           softwareVersion: docsVersion,
-          softwareRequirements: '.NET 10 (net10.0)',
+          softwareRequirements: '.NET 10 or later (net10.0)',
           offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         },
       },
@@ -270,8 +272,8 @@ export function docDescription(
 ) {
   if (seo.description) return seo.description;
   return seo.lang === 'zh'
-    ? `${seo.title}：EasyEcs 文档，面向 C# 与 .NET 10 的高性能 ECS。`
-    : `${seo.title}: documentation for EasyEcs, the high-performance ECS for C# and .NET 10.`;
+    ? `${seo.title}：EasyEcs 文档，面向 C#（.NET 10 及以上）的高性能 ECS。`
+    : `${seo.title}: documentation for EasyEcs, the high-performance ECS for C# on .NET 10 and later.`;
 }
 
 export function docMeta(seo: DocSeo): MetaDescriptor[] {
