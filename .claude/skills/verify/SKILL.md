@@ -97,5 +97,9 @@ tests/EasyEcs.Native.Package/package.sh          # the EasyEcs.Native package pa
     every later release publishes through OIDC alone.
     - Go: nothing (the module is the repository's tag; pkg.go.dev lists it after the workflow's fetch).
     - NuGet: the existing Trusted Publishing policy covers EasyEcs.Native (same owner, repository and workflow).
+  - **Before the next release, look at npm's Trusted Publisher** (npmjs.com/package/easyecs-native/access): a new one lapses unless a
+    workflow publishes within two days, and 4.8.0 was published by hand, so it lapses on 2027-01-04. Delete it and add it again
+    with the same values and `npm publish` among its permissions; the first publish from CI makes it stay. A first publish by hand may wait as a staged
+    version (`npm stage list`, `npm stage approve <id>`, npm 11.15 or later); until approved the registry shows `0.0.0-stage`.
   - The npm name is `easyecs-native` because `easyecs` on npm belongs to another project (2026-12-16); the crate names
     `easyecs` and `easyecs-sys` were free.
