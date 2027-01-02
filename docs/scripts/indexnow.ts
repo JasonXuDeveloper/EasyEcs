@@ -35,7 +35,13 @@ if (!process.argv.includes('--check')) {
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify({ host, key, keyLocation, urlList }),
   });
-  // 200: taken; 202: taken, the key is checked later
+  // 200: taken; 202: taken, the key is checked later; 403: a new key is still being checked
+  if (response.status === 403) {
+    console.error(
+      'IndexNow is still checking the key (a new one takes a while): run this again in a few hours. Nothing was sent.',
+    );
+    process.exit(1);
+  }
   if (!response.ok)
     throw new Error(
       `IndexNow: HTTP ${response.status} ${await response.text()}`,
