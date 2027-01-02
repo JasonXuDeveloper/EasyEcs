@@ -30,7 +30,6 @@ import {
   type BenchNumber,
   bench,
   benchNumber,
-  formatBytes,
   formatRatio,
   formatTime,
   libraryName,
@@ -73,12 +72,6 @@ const zeroAlloc = tickAlloc?.value === 0;
 
 /** The peers of the headline tick, fastest first */
 const peerList = peers();
-/** EasyEcs' own row of the headline tick: what the headline's allocation figure quotes */
-const oursPeer = peerList.find((p) => p.ours);
-/** "0 B": the memory one headline tick allocates */
-const tickBytes = (
-  oursPeer ? formatBytes(oursPeer.row.allocatedBytes) : text(tickAlloc)
-).replace(' ', '\u00a0');
 /** "EasyEcs 4.1 1.79 ms, Friflo.Engine.ECS 3.6 1.96 ms, ..." */
 const peerTimes = (zh: boolean) =>
   peerList
@@ -334,17 +327,17 @@ public ref struct MovementSystem
   `using var world = new World();
 world.AddSystem<MovementSystem>();
 world.CreateEntity(new Position(0, 0), new Velocity(1, 0));
-world.Update();                                // 0 B once warmed up`,
+world.Update();                                // one tick, no garbage`,
 ];
 
 const copy: Record<Locale, Copy> = {
   en: {
-    description: `C# ECS for .NET 10+: plain [ForEach] methods become SIMD loops, ${tickBytes} allocated per tick, faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} benchmarks.`,
+    description: `C# ECS for .NET 10+: plain methods run at SIMD speed${zeroAlloc ? ' and create no garbage' : ''}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} benchmarks.`,
     pill: `EasyEcs ${docsVersion} · C# ECS for .NET 10+`,
     headline: fastest ? 'The fastest ECS' : 'High-performance ECS',
     headlineAccent: 'for performance-critical .NET.',
-    lede: `Write a [ForEach] method for one row. EasyEcs turns it into a vector loop and runs it over every matching entity${zeroAlloc ? ', allocating nothing per tick' : ''}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks.`,
-    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# on .NET 10 and later, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick allocates nothing' : ''}. Write plain data and [ForEach] methods; a source generator turns them into vector loops and struct jobs, and an analyzer catches design mistakes at compile time.`,
+    lede: `Write a plain C# method for one entity. EasyEcs runs it over all of them at SIMD speed${zeroAlloc ? ', and leaves no garbage for the GC' : ''}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks.`,
+    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# on .NET 10 and later, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick creates no garbage, so EasyEcs never causes a GC pause' : ''}. Write plain data and methods for one entity; a source generator turns them into SIMD loops, and an analyzer catches design mistakes at compile time.`,
     start: 'Get started',
     github: 'View on GitHub',
     demo: 'Try it in the browser',
@@ -391,14 +384,14 @@ const copy: Record<Locale, Copy> = {
         note: `per entity; a plain loop over two arrays takes ${text(rawArray)}`,
       },
       {
-        label: 'Allocated per tick',
+        label: 'Garbage per update',
         value: text(tickAlloc),
-        note: 'one world of 100,000 entities, after warm-up',
+        note: '100,000 entities, after warm-up: nothing for the GC to collect',
       },
     ],
     numbersNote: `Entities spawn, die, gain and lose components every tick. ${sourceLine(false)}`,
     numbersLink: 'What the tick simulates',
-    codeTitle: 'You write one row. The generator writes the SIMD.',
+    codeTitle: 'You write it for one entity. The generator writes the SIMD.',
     codeText:
       'An if, two limits and a count: the kind of rule a compiler usually leaves as a branch per unit. The build turns it into a loop without branches that works on up to 16 units at once and counts them on the way, with the same results bit for bit.',
     codeYours: 'You write',
@@ -431,14 +424,14 @@ const copy: Record<Locale, Copy> = {
     features: [
       {
         icon: Zap,
-        title: 'Vector loops from plain methods',
-        text: 'A [ForEach] method for one row runs as a SIMD loop, with the same results bit for bit. The analyzer says why when a method stays scalar.',
+        title: 'SIMD from plain methods',
+        text: 'A [ForEach] method for one entity runs over up to 16 at once, with the same results bit for bit. The analyzer says why when a method cannot.',
         href: 'guide/performance/vector-loops',
       },
       {
         icon: Recycle,
-        title: 'Zero garbage per tick',
-        text: 'After warm-up, updates, queries and structural changes allocate nothing. Unit tests enforce it on every run.',
+        title: 'No garbage, no GC pauses',
+        text: 'Once warmed up, EasyEcs allocates no memory while your game or server runs, so it never makes the GC stop it. Unit tests enforce it on every run.',
         href: 'performance',
       },
       {
@@ -509,7 +502,7 @@ const copy: Record<Locale, Copy> = {
     speed: [
       {
         title: 'SIMD over whole columns',
-        text: 'Write a [ForEach] method for one row; the generator writes it as a vector loop over contiguous rows, as wide as the CPU allows.',
+        text: 'Write a [ForEach] method for one entity; the generator runs it over as many at once as the CPU allows.',
         metric: speed.simd,
         note: "two-component update: your method vs hand-written SIMD on Friflo's spans",
       },
@@ -551,9 +544,9 @@ const copy: Record<Locale, Copy> = {
       },
       {
         title: 'Zero allocation',
-        text: 'Pooled, pinned, recycled: after warm-up a tick allocates nothing, and a unit test fails the build if it ever does.',
+        text: 'Pooled, pinned, recycled: after warm-up an update allocates nothing, and a unit test fails the build if it ever does.',
         metric: zeroAlloc ? '0 B' : text(tickAlloc),
-        note: 'per tick, enforced in CI',
+        note: 'of garbage per update, enforced in CI',
       },
     ],
     serversTitle: 'Made for processes that run for months',
@@ -589,7 +582,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: 'Does EasyEcs allocate memory during updates?',
-        answer: `No. After warm-up, updates, queries and structural changes allocate 0 bytes, and a unit test enforces that budget on every run.${zeroAlloc ? ' A full server tick of 100,000 entities allocates 0 B.' : ''}`,
+        answer: `No. After warm-up, updates, queries and structural changes allocate 0 bytes, and a unit test enforces that budget on every run.${zeroAlloc ? ' So EasyEcs never causes a garbage collection while your game or server runs.' : ''}`,
         more: { text: 'Performance guide', href: 'performance' },
       },
       {
@@ -618,12 +611,12 @@ const copy: Record<Locale, Copy> = {
     ctaLlms: 'Docs for AI assistants',
   },
   zh: {
-    description: `C# ECS 框架（.NET 10+）：[ForEach] 方法生成 SIMD 循环，每 tick 分配 ${tickBytes}，${counts.total} 项对比中 ${counts.ahead} 项领先。`,
+    description: `C# ECS 框架（.NET 10+）：普通方法跑出 SIMD 速度${zeroAlloc ? '，不产生 GC 垃圾' : ''}，${counts.total} 项对比中 ${counts.ahead} 项领先。`,
     pill: `EasyEcs ${docsVersion} · C# 高性能 ECS 框架`,
     headline: fastest ? '最快的 ECS 框架' : '高性能 ECS 框架',
     headlineAccent: '为高性能场景而生。',
-    lede: `按一行数据写一个 [ForEach] 方法，EasyEcs 把它变成向量循环，跑遍所有匹配的实体${zeroAlloc ? '，每个 tick 零分配' : ''}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快。`,
-    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C#（.NET 10 及以上），适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不分配任何内存' : ''}。你只写普通数据和 [ForEach] 方法：源生成器把它们编译成向量循环和结构体 job，分析器在编译期拦下设计错误。`,
+    lede: `按一个实体写普通的 C# 方法，EasyEcs 用 SIMD 批量跑完所有实体${zeroAlloc ? '，运行时不产生 GC 垃圾' : ''}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快。`,
+    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C#（.NET 10 及以上），适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不产生任何垃圾，不会因为它触发 GC 停顿' : ''}。你只写普通数据，以及针对一个实体的方法：源生成器把它们变成 SIMD 循环，分析器在编译期拦下设计错误。`,
     start: '快速开始',
     github: '在 GitHub 上查看',
     demo: '在浏览器里试试',
@@ -669,14 +662,14 @@ const copy: Record<Locale, Copy> = {
         note: `每个实体；两个普通数组上的循环要 ${text(rawArray)}`,
       },
       {
-        label: '每个 tick 的分配',
+        label: '每次更新产生的垃圾',
         value: text(tickAlloc),
-        note: '单个 World，10 万实体，预热之后',
+        note: '10 万实体，预热之后：GC 没有东西要回收',
       },
     ],
     numbersNote: `每个 tick 都有实体生成、死亡、增减组件。${sourceLine(true)}`,
     numbersLink: '这个 tick 模拟了什么',
-    codeTitle: '你写一行的逻辑，SIMD 交给生成器',
+    codeTitle: '你只管一个实体的逻辑，SIMD 交给生成器',
     codeText:
       '一个 if、两个上下限、一个计数：这样的规则，编译器通常会给每个单位留一次分支。构建时它变成没有分支的循环，一次最多处理 16 个单位，边算边数，结果逐位一致。',
     codeYours: '你写的',
@@ -709,14 +702,14 @@ const copy: Record<Locale, Copy> = {
     features: [
       {
         icon: Zap,
-        title: '普通方法，向量循环',
-        text: '按一行写的 [ForEach] 方法以 SIMD 循环运行，结果逐位一致。哪个方法没能向量化，分析器会说明原因。',
+        title: '普通方法，SIMD 速度',
+        text: '按一个实体写的 [ForEach] 方法，运行时一次最多处理 16 个，结果逐位一致。哪个方法没能向量化，分析器会说明原因。',
         href: 'guide/performance/vector-loops',
       },
       {
         icon: Recycle,
-        title: '每个 tick 零垃圾',
-        text: '预热之后，更新、查询和结构变更都不分配内存。单元测试每次运行都会检查这一点。',
+        title: '没有垃圾，没有 GC 停顿',
+        text: '预热之后，游戏或服务器运行期间 EasyEcs 不再分配内存，不会因为它触发 GC 停顿。单元测试每次运行都会检查这一点。',
         href: 'performance',
       },
       {
@@ -787,7 +780,7 @@ const copy: Record<Locale, Copy> = {
     speed: [
       {
         title: '整列 SIMD',
-        text: '按一行写一个 [ForEach] 方法，生成器把它写成在连续行上跑的向量循环，CPU 支持多宽就用多宽。',
+        text: '按一个实体写一个 [ForEach] 方法，CPU 一次能处理多少个，生成器就让它一次跑多少个。',
         metric: speed.simd,
         note: '双组件更新：你写的方法，对比在 Friflo 的 span 上手写的 SIMD',
       },
@@ -829,9 +822,9 @@ const copy: Record<Locale, Copy> = {
       },
       {
         title: '零分配',
-        text: '池化、固定、复用：预热之后每个 tick 不分配任何内存，一旦分配，单元测试就会让构建失败。',
+        text: '池化、固定、复用：预热之后每次更新都不分配内存，一旦分配，单元测试就会让构建失败。',
         metric: zeroAlloc ? '0 B' : text(tickAlloc),
-        note: '每个 tick，CI 强制检查',
+        note: '每次更新产生的垃圾，CI 强制检查',
       },
     ],
     serversTitle: '为一跑就是几个月的进程而生',
@@ -866,7 +859,7 @@ const copy: Record<Locale, Copy> = {
       },
       {
         question: 'EasyEcs 在更新时会分配内存吗？',
-        answer: `不会。预热之后，更新、查询和结构变更都分配 0 字节，单元测试在每次运行时都会检查这个预算。${zeroAlloc ? '10 万实体的完整服务器 tick 分配 0 B。' : ''}`,
+        answer: `不会。预热之后，更新、查询和结构变更都分配 0 字节，单元测试在每次运行时都会检查这个预算。${zeroAlloc ? '所以游戏或服务器运行期间，不会因为 EasyEcs 触发垃圾回收。' : ''}`,
         more: { text: '性能指南', href: 'performance' },
       },
       {

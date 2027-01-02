@@ -7,13 +7,15 @@
 [![License: MIT](https://img.shields.io/github/license/JasonXuDeveloper/EasyEcs)](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/LICENSE)
 
 **EasyEcs is a high-performance archetype Entity Component System (ECS) for C# and .NET 10 and later**, for anything
-that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. You
-write plain structs and a `[ForEach]` method for one row. A source generator turns it into a vector loop, an analyzer
-catches mistakes at compile time, and a warmed-up world allocates nothing.
+that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends.
+
+- **Fast without tricks in your code.** You write a plain C# method for one entity. A source generator runs it over
+  many entities at once: up to 16 per CPU instruction (SIMD) where the work is arithmetic.
+- **No GC pauses from the ECS.** Once warmed up, EasyEcs creates no garbage while your game or server runs.
+- **Mistakes fail the build.** A bundled analyzer finds them as you type and offers the fix.
 
 <!-- bench:intro -->
-A warmed-up world of 100,000 entities runs nine simulation systems in **717 μs** and
-allocates **0 B**. In 42 head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs,
+One update of **100,000 entities** through nine game systems takes **717 μs** (about 4% of a frame at 60 fps) and creates **no garbage**. In 42 head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs,
 EasyEcs is faster in 37, within the measurement error in 2 and slower in 3
 ([full comparison](https://ecs.xgamedev.net/en/docs/comparison#feature-by-feature)).
 <!-- /bench:intro -->
@@ -77,7 +79,7 @@ world.AddSystem<MovementSystem>();
 world.AddSystem<DeathSystem>();
 
 var hero = world.CreateEntity(new Position(0, 0), new Velocity(1, 0), new Health(100));
-world.Update();                                                // 0 B per update once warmed up
+world.Update();                                                // one tick; creates no garbage
 hero.SetHealth(0);                                             // DeathSystem sees it
 world.Update();
 System.Console.WriteLine(hero.IsDead);                         // True
@@ -86,8 +88,9 @@ System.Console.WriteLine(hero.IsDead);                         // True
 <details>
 <summary>What the generator writes for <code>Move</code></summary>
 
-`Move` above is a method for one row. The generator writes it as a vector loop over the two columns (trimmed here; rows
-past the last whole vector run `Move` itself):
+`Move` above is written for one entity. EasyEcs keeps all positions side by side in memory, and all velocities too, so the
+generator can write a loop that loads, adds and stores 8 entities at a time (trimmed here; the few left at the end run
+`Move` itself):
 
 ```csharp doccheck=skip
 // As it runs with AVX-512, with readable names; other processors run it over Vector256 or Vector128
@@ -111,16 +114,17 @@ benchmark below and the world of the scenario tests. The step-by-step tutorial i
 
 ## Why EasyEcs
 
-- **SIMD without writing it.** A `[ForEach]` method over numbers becomes a vector loop, the way Unity's Burst compiles a
-  job, with the same results bit for bit. No vector types in your code.
-- **No garbage.** After warm-up, updates, queries and structural changes allocate nothing, and unit tests guard it.
-- **Structural changes apply at once.** Spawn, destroy, add and remove components in the middle of a pass; there is no
-  command buffer to flush. Toggling a status back and forth flips a bit and moves no row, so state can be tags.
-- **React to changes, not to events.** `[Changed<T>]` visits only the rows written since a system last ran, writes
+- **SIMD without writing it.** A `[ForEach]` method over numbers runs on many entities at once, the way Unity's Burst
+  compiles a job, with the same results bit for bit. No vector types in your code.
+- **No garbage.** Once every list has grown to the size your game needs (the warm-up), updating, querying, spawning and
+  destroying allocate no memory, so the GC has nothing to collect. Unit tests guard it.
+- **Changes apply at once.** Spawn, destroy, add and remove components in the middle of a loop; there is no command buffer
+  to flush. Turning a status such as `Stunned` on and off flips one bit, so a state can simply be a component.
+- **React to changes, not to events.** `[Changed<T>]` visits only the entities written since a system last ran, writes
   through `ref` included, and `[Removed<T>]` finds the entities that lost a component.
 - **Mistakes fail the build.** The bundled analyzer (EECS002-EECS140, with code fixes) reports stateful systems, systems
   that call each other, parallel code that would race, structural changes off the owner thread and more, and says why a
-  method lost its vector loop.
+  method could not use SIMD.
 - **Parallel without locks.** `[ForEach(Parallel = true)]` spreads a method over the cores; `Reduce<T>`, `Emit<T>`,
   `Lookup<T>`, `Scratch<T>` and `EntityRandom` parameters do what shared state would do with locks.
 - **Neighbors and grids.** A `[Neighbor]` parameter runs a method for every pair of entities within a distance. A grid
@@ -254,7 +258,7 @@ What each library has built in:
 | In-memory world snapshot | ✅ | ❌ | ❌ | ❌ |
 | Systems, groups, parallel systems | ✅ | ✅ (no parallel systems) | ❌ core | ✅ |
 | Source-generated systems + analyzer | ✅ | ❌ | ❌ | ❌ |
-| 0 B per tick | ✅ | ✅ | ✅ | ❌ |
+| No garbage while updating | ✅ | ✅ | ✅ | ❌ |
 | Events | ❌ (state is data) | ✅ | ⚠️ `Arch-Events` build | ✅ |
 | Serialization | ✅ `Save` / `Load` (Nino) | ✅ JSON | ✅ `Arch.Persistence` | ✅ text, binary |
 | Godot 4 (.NET) | ✅ net10.0+ project | ✅ | ✅ | ✅ |

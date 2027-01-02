@@ -120,6 +120,11 @@ readers search for, one `##` per question.
 - Examples follow the ECS principles (`content/ecs-principles.md`): components are plain data, systems are stateless
   `[ForEach]` methods with one job, state changes are data. Readers copy examples; they must be exemplary.
 
+**The first thing a visitor reads** (README, home page, docs index, social cards, package and repository descriptions)
+says the benefit in plain words, then the term if it is needed (owner, 2027-01-02, L85): "creates no garbage, so no GC
+pauses from the ECS", not "0 B per tick"; "a method for one entity", not "one row"; "SIMD", not "vector loop". A time
+comes with something to compare it with (a share of a frame). Tables of measurements and guide pages keep the exact terms.
+
 **Generated code** shown on a page, the home page or the README is for a reader who knows C# and has never seen the
 generator (owner, L65). Write the loop as it runs with AVX-512, in public .NET calls (`Vector512.LoadUnsafe`,
 `Vector512.ConditionalSelect`), with each local named after what it holds. The generator's own names (`LF`, `LI`,

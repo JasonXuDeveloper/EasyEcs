@@ -23,17 +23,18 @@ import {
   Swords,
 } from 'lucide-react';
 
-**EasyEcs is an open-source, allocation-free archetype Entity Component System (ECS) for C# and .NET 10 and later, for
+**EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# and .NET 10 and later, for
 anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time
-backends.** You write plain data and `[ForEach]` methods. A source generator turns them into inlined struct jobs, an
-analyzer catches design mistakes at compile time, and a full server tick of 100,000 entities takes
-<BenchValue k="tick.oneWorld" /> and allocates <BenchValue k="tick.oneWorld.alloc" />.
+backends.** You write plain data and, for each rule of your game, a method for one entity. A source generator makes it
+run over all of them at SIMD speed, and an analyzer catches design mistakes at compile time. One update of 100,000
+entities takes <BenchValue k="tick.oneWorld" />, and once warmed up EasyEcs creates no garbage, so it never causes a GC
+pause.
 
 <Stats>
   <Stat hero lead />
   <Stat count="ahead" of="total" label="Head-to-head benchmarks it is faster in">against Friflo.Engine.ECS, Arch and DefaultEcs</Stat>
   <Stat k="tick.oneWorld" label="One server tick">100,000 entities in one world</Stat>
-  <Stat k="tick.oneWorld.alloc" label="Allocated per tick">after warm-up</Stat>
+  <Stat k="tick.oneWorld.alloc" label="Garbage per update">after warm-up: nothing for the GC to collect</Stat>
 </Stats>
 
 <BenchSource />

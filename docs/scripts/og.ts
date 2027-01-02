@@ -345,8 +345,8 @@ function biggestLeads(n: number) {
 
 /** The one-line claim of the home cards and the GitHub preview: speed first, then garbage */
 const claim: Record<Locale, string> = {
-  en: 'High-performance, allocation-free ECS for C# and .NET',
-  zh: '高性能、零分配的 C# / .NET ECS',
+  en: 'High-performance, garbage-free ECS for C# and .NET',
+  zh: '高性能、不产生 GC 垃圾的 C# / .NET ECS',
 };
 
 /**
@@ -354,7 +354,6 @@ const claim: Record<Locale, string> = {
  * (public/og.png), so every share of the site says the same thing.
  */
 export function homeCards(): Card[] {
-  const alloc = benchNumber('tick.oneWorld.alloc')?.text;
   const [first, second] = biggestLeads(2);
   return [
     {
@@ -366,7 +365,7 @@ export function homeCards(): Card[] {
         first && second
           ? `${formatRatio(first.ratio)} faster ${first.short.en} and ${formatRatio(second.ratio)} faster ${second.short.en} than the next-fastest of Friflo, Arch and DefaultEcs`
           : 'Source-generated systems for C# and .NET 10',
-        alloc ? `, with ${alloc} per tick.` : '.',
+        '.',
       ].join(''),
     },
     {
@@ -378,7 +377,7 @@ export function homeCards(): Card[] {
         first && second
           ? `对比 Friflo.Engine.ECS、Arch、DefaultEcs 中次快的库，${first.short.zh}快 ${formatRatio(first.ratio)}，${second.short.zh}快 ${formatRatio(second.ratio)}`
           : '面向 C# 与 .NET 10 的源生成系统',
-        alloc ? `，每个 tick 分配 ${alloc}。` : '。',
+        '。',
       ].join(''),
     },
   ];
@@ -400,11 +399,11 @@ async function drawGithubPreview() {
   if (leads.length < 4 || !perEntity || !alloc)
     throw new Error('Benchmark data is missing the comparisons');
   const facts = [
-    { value: perEntity.text, label: 'per entity update, [ForEach]' },
-    { value: alloc.text, label: 'allocated per server tick' },
+    { value: perEntity.text, label: 'to move one entity' },
+    { value: alloc.text, label: 'of garbage per update' },
     {
       value: String(analyzerRules),
-      label: 'analyzer rules, code fixes',
+      label: 'kinds of mistakes caught',
     },
   ];
   // The biggest leads as bars: how many times longer the next-fastest library takes

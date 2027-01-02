@@ -51,10 +51,22 @@ const counts = featureCounts();
 /** The other libraries with the versions the comparison ran */
 const rivalNames = list(rivals.map((p) => peerLabel(p.method, '')));
 
+/** What the headline update takes of one frame at 60 frames per second */
+function frameShare() {
+  const tick = tickPeers.find((p) => p.ours);
+  if (!tick) return '';
+  const percent = (tick.row.meanNs / (1e9 / 60)) * 100;
+  return ` (about ${percent.toFixed(0)}% of a frame at 60 fps)`;
+}
+
+const garbage =
+  benchNumber('tick.oneWorld.alloc')?.value === 0
+    ? 'no garbage'
+    : `${value('tick.oneWorld.alloc')} of garbage`;
+
 function intro() {
   return [
-    `A warmed-up world of 100,000 entities runs nine simulation systems in **${value('tick.oneWorld')}** and`,
-    `allocates **${value('tick.oneWorld.alloc')}**. In ${counts.total} head-to-head benchmarks against ${list(rivals.map((p) => libraryName(p.method)))},`,
+    `One update of **100,000 entities** through nine game systems takes **${value('tick.oneWorld')}**${frameShare()} and creates **${garbage}**. In ${counts.total} head-to-head benchmarks against ${list(rivals.map((p) => libraryName(p.method)))},`,
     `EasyEcs is faster in ${counts.ahead}, within the measurement error in ${counts.even} and slower in ${counts.slower}`,
     `([full comparison](${site}/comparison#feature-by-feature)).`,
   ].join('\n');
