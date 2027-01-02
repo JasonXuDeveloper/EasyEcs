@@ -4205,6 +4205,14 @@ does, and the schedule line says which widths were emitted.
 **Numbers** (`KernelBenchmark.Steer*` and `Glide*`, an Apple M4, 0 B): Steer 2.07 and 1.55 times faster than rows at
 1,000 and 100,000 entities, Glide 1.87 and 1.63 times.
 
+**Where a form does not pay, the rows hold what the loop holds.** A light method over 2 of 8 fields pays on AVX-512 and not on
+ARM64, where all its rows run one by one: on the M4 its table lookups, forced, were level at 1,000 rows and 1.19 times slower at
+100,000, so the gate stays. Those rows were still written as the few an AVX-512 loop leaves over. They read the singleton through
+the job for every row, 1.23 to 1.47 times slower than the plain row loop. They now copy an `in` singleton of up to four values
+once per run, as the vector loop does: with AVX2, which refuses the same method, 1,000 rows went from 0.97 to 0.72 µs, level with the
+plain loop. Running the method's own row job there instead was tried first: it still read through the job, and rows with holes lost
+half their speed.
+
 ## D147. Prefetching, behind a cache-size gate per form [#d147-prefetching]
 
 **Decision.** A pass that reads other entities at keys or ids it already holds (an `in` component's field, an `in`
