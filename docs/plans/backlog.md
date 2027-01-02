@@ -18,9 +18,9 @@ records in `docs-todos.md`.
 - [ ] Delete the remote branch `research-copy-asm` (the proxy refused it from a session), together with every other
       finished branch, at the very end of the Finish chain, after master (Finish 6).
 - [x] The hardware runs of `owner-m4.md` (the owner, 2027-01-02).
-- [ ] At the first release with EasyEcs.Native: publish `easyecs-sys`, `easyecs` and `easyecs-native` by hand from a
-      logged-in machine, set up their Trusted Publishing, then run the Release workflow (L51; the verify skill's
-      "Releases" has the commands). No repository secret.
+- [x] The first release with EasyEcs.Native: 4.8.0, 2027-01-02 (the owner). NuGet, crates.io, npm and Go installed from the
+      registries and tested (template, its tests, the smoke world from C, Rust, Node and Go). npm's Trusted Publisher is looked at
+      again before the next release (the verify skill's "Releases").
 
 ## Order (set by the owner)
 
@@ -2527,7 +2527,7 @@ numbers are written once about the final code).
 - [x] **6.** The numbers are in (run 53069329876, synced; the temporary trigger removed from benchmarks.yml); CI green on
       the final head (run 53139493785), the full gate green; the session links left the commit messages (L59,
       2027-01-01: 2,791 commits rewritten once, signed again, the same tree, cited hashes followed); then master. Left
-      to the owner: the finished branches, the first publish of the bindings, the release.
+      to the owner: the finished branches.
 
 ## Done this round (for the record)
 
