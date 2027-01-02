@@ -44,7 +44,7 @@ Every SIMD path covers ARM64 (`audit-vector-loops`, "Every vector form runs on A
 ## Running (worktrees under `.claude/worktrees/`; merge with the `audit` triage checks)
 
 - [x] **Docs framework refresh** (master, L91–L92): migrated MDX and Mermaid, cached compiled pages, parallelized indexing and shared sidebar data. Measured cold and repeat builds. Set Node and Bun for both Pages environments.
-- [x] **Public copy** (master, L86–L90): pushed through 41a226b9. GitHub's live social preview matches `.github/social-preview.png`. Registry copy ships with the next release.
+- [x] **Public copy** (master, L86–L90): pushed through 326d072a. GitHub's live social preview matches `.github/social-preview.png`. Registry copy ships with the next release.
 - [x] **`feat-lane4-rest`** merged 2026-11-09 (691ae22): the inlining fix (`MaskedRuns` out of line), G5, G7, G8, G15,
       G17, G18, G11 9c measured; G7's NaN sign is the JIT's choice (evidence in the test's comment).
 - [x] **`feat-lane-kernel`** merged: D 0a2c9810, E 8876122e, F 309c9e81, the size rule 6034016d. The shapes F left
