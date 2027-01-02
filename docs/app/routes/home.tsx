@@ -322,7 +322,8 @@ const copy: Record<Locale, Copy> = {
     description:
       'A high-performance C# ECS for .NET 10+ game servers, Godot 4 and simulations. Compare benchmarks, try automatic SIMD or install the official AI agent skill.',
     headline: 'High-performance C# ECS',
-    headlineAccent: 'A simple API and an official skill for AI agents',
+    headlineAccent:
+      'Less boilerplate, with an official skill to get your AI agent started',
     lede: 'Write game rules in plain C#. EasyEcs generates SIMD loops where possible, combines compatible passes and sizes parallel jobs based on measured cost.',
     definition:
       'EasyEcs is an open-source Entity Component System for .NET 10+. Components are plain C# structs. A method’s parameters tell EasyEcs which entities to visit and what it can read or change. You can test movement without running combat or connecting a game client.',
@@ -607,7 +608,7 @@ const copy: Record<Locale, Copy> = {
     description:
       'EasyEcs 是面向游戏服务器、Godot 4 和模拟的高性能 C# ECS 框架。查看 .NET 10 性能对比、自动 SIMD 示例，或安装官方 AI 编程技能。',
     headline: '高性能 C# ECS',
-    headlineAccent: '写法简单，支持 AI 编程助手',
+    headlineAccent: '少写样板代码，AI 也能快速上手',
     lede: '用普通 C# 写游戏逻辑。EasyEcs 为适合的计算生成 SIMD 循环，能合并的遍历只走一遍，并根据实际开销调整并行任务的大小。',
     definition:
       'EasyEcs 是面向 .NET 10 及以上版本的开源实体组件系统。组件就是普通的 C# 结构体。看方法参数就知道它处理哪些实体、读什么、改什么。要测试移动规则，不用启动战斗系统，也不用接入游戏客户端。',
