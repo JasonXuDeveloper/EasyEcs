@@ -133,14 +133,24 @@ function comparisonSummary() {
   ].join('\n');
 }
 
+/** How many leads the README shows before the fold */
+const shownLeads = 10;
+
 function comparisonTables() {
   const leads = featureComparison('lead');
   const close = featureComparison('close');
   const behind = featureComparison('behind');
   const out = [
-    `**Clear leads** (${leads.length}), where the next-fastest library takes at least ${leadRatio} times as long:`,
+    `The ${shownLeads} biggest of ${leads.length} clear leads (the next-fastest library takes at least ${leadRatio} times as long):`,
     '',
-    ...table(leads),
+    ...table(leads.slice(0, shownLeads)),
+    '',
+    '<details>',
+    `<summary><b>The other ${leads.length - shownLeads} clear leads</b></summary>`,
+    '',
+    ...table(leads.slice(shownLeads)),
+    '',
+    '</details>',
     '',
     '<details>',
     `<summary><b>The ${close.length} close results and the ${behind.length} where another library is faster</b></summary>`,
