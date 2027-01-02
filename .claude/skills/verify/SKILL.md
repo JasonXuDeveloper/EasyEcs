@@ -79,7 +79,7 @@ tests/EasyEcs.Native.Package/package.sh          # the EasyEcs.Native package pa
 - What the owner sets up for the bindings (no secret is ever stored; owner, ledger L51):
   - **First release with EasyEcs.Native**: a registry trusts a workflow only for a package that exists, so the owner
     publishes the first version of the three packages by hand, from a machine already logged in (`cargo login`,
-    `npm login`), right before running the Release workflow with the same version:
+    `npm login`; `npm whoami` must print a name: without one a publish fails with E404), right before running the Release workflow with the same version:
     ```bash
     git checkout master && git pull
     sed -i 's|<Version>[^<]*</Version>|<Version>X.Y.Z</Version>|' Directory.Build.props   # local only, not committed
