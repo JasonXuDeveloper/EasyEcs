@@ -21,7 +21,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { docExtras, isFallback, isHistory, source } from '../src/lib/source';
+import { isFallback, isHistory, source } from '../src/lib/source';
 
 const outDir = path.resolve('build/client');
 const siteUrl = 'https://ecs.xgamedev.net';
@@ -158,7 +158,7 @@ export function lintSeo() {
         canonical: own ? page.url : (english?.url ?? page.url),
         both: hasBoth(page.slugs),
         kind: 'doc',
-        faq: own && Boolean(docExtras(page).faq),
+        faq: own && Boolean(page.data.faq),
       };
     }),
   ];

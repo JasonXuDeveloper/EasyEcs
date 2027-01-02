@@ -13,8 +13,10 @@ import {
   featureCounts,
   serverHeadline,
 } from '../src/lib/feature-comparison';
+import { hasFullHistory } from '../src/lib/git-dates.server';
 import type { Locale } from '../src/lib/i18n';
 import { pageBodyMarkdown } from '../src/lib/markdown';
+import { searchIndex } from '../src/lib/search-index.server';
 import { docDescription, markdownPath } from '../src/lib/seo';
 import {
   docsVersion,
@@ -45,6 +47,7 @@ const localeOf = (page: Page): Locale => (page.locale === 'zh' ? 'zh' : 'en');
 const isOwn = (page: Page) => !isFallback(page, localeOf(page));
 
 function lastModifiedOf(page: Page) {
+  if (!hasFullHistory) return;
   const date = page.data.lastModified;
   return date && !Number.isNaN(date.getTime()) ? date : undefined;
 }
@@ -509,18 +512,17 @@ export async function generateStatic() {
 
   const moved = await flattenPages(outDir);
 
-  // The prerender also writes a .data file (the same JSON, for client-side
-  // navigation) next to each search index: nothing requests it.
-  for (const locale of locales)
-    await fs.rm(path.join(outDir, `api/search/${locale}.json.data`), {
-      force: true,
-    });
-
   const tasks: Promise<void>[] = [
     write('sitemap.xml', sitemap()),
     write('robots.txt', robots()),
   ];
   for (const locale of locales) {
+    tasks.push(
+      write(
+        `api/search/${locale}.json`,
+        JSON.stringify(await searchIndex(locale)),
+      ),
+    );
     const list = llmsList(locale);
     const full = await llmsFull(locale, false);
     const reference = await llmsFull(locale, true);

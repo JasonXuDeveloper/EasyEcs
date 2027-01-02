@@ -1,25 +1,25 @@
-import { docs } from 'collections/server';
 import type { LoaderPlugin } from 'fumadocs-core/source';
 import { loader } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/plugins/lucide-icons';
+import { docs } from './collections';
 import { i18n } from './i18n';
 
-// content/README.md is the docs index for readers on GitHub; the site's
-// index is index.mdx, so README.md is left out. (Filtered here: the
-// collection's `files` globs cannot exclude it, Fumadocs prefixes each
-// pattern with "./" and the build's import.meta.glob has no extglobs.)
-const files = docs.toFumadocsSource();
-files.files = files.files.filter((file) => file.path !== 'README.md');
-
-/** The sidebar shows a page's `navTitle` when it has one (source.config.ts). */
+/** The sidebar shows a page's `navTitle` when it has one. */
 const navTitlePlugin: LoaderPlugin = {
   name: 'nav-title',
   transformPageTree: {
     file(node, path) {
       const file = path ? this.storage.read(path) : undefined;
       const navTitle =
-        file?.format === 'page' ? (file.data as DocExtras).navTitle : undefined;
-      return navTitle ? { ...node, name: navTitle } : node;
+        file?.format === 'page' && 'navTitle' in file.data
+          ? file.data.navTitle
+          : undefined;
+      // Only the previous/next links use page descriptions. The loader supplies those two.
+      return {
+        ...node,
+        name: typeof navTitle === 'string' ? navTitle : node.name,
+        description: undefined,
+      };
     },
   },
 };
@@ -27,21 +27,10 @@ const navTitlePlugin: LoaderPlugin = {
 // Pages are served at /{lang}/docs/{page}; content/index.mdx is /{lang}/docs.
 export const source = loader({
   baseUrl: '/docs',
-  source: files,
+  source: docs.toFumadocsSource(),
   i18n,
   plugins: [lucideIconsPlugin(), navTitlePlugin],
 });
-
-/** Frontmatter fields added in source.config.ts (`docSchema`) */
-export interface DocExtras {
-  seoTitle?: string;
-  navTitle?: string;
-  faq?: boolean;
-}
-
-export function docExtras(page: { data: object }): DocExtras {
-  return page.data as DocExtras;
-}
 
 type Page = NonNullable<ReturnType<typeof source.getPage>>;
 
@@ -51,9 +40,7 @@ type Page = NonNullable<ReturnType<typeof source.getPage>>;
  */
 export function isFallback(page: Page, lang: string) {
   if (lang === 'en') return false;
-  return (
-    !page.path.endsWith(`.${lang}.mdx`) && !page.path.endsWith(`.${lang}.md`)
-  );
+  return !page.path.endsWith(`.${lang}.mdx`);
 }
 
 /** The page in a language, only when it has its own file in that language */

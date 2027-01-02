@@ -1,7 +1,7 @@
-import browserCollections from 'collections/browser';
-import type * as PageTree from 'fumadocs-core/page-tree';
+import * as PageTree from 'fumadocs-core/page-tree';
 import { useFumadocsLoader } from 'fumadocs-core/source/client';
 import { Callout } from 'fumadocs-ui/components/callout';
+import { Lightbox } from 'fumadocs-ui/components/image-zoom';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import {
   DocsBody,
@@ -10,19 +10,21 @@ import {
   DocsTitle,
   EditOnGitHub,
 } from 'fumadocs-ui/layouts/docs/page';
+import { use } from 'react';
 import { Link } from 'react-router';
 import { LLMCopyButton, ViewOptions } from '@/components/ai/page-actions';
 import { handlePageFeedback } from '@/components/feedback/actions';
-import { Feedback } from '@/components/feedback/client';
+import { BlockFeedbackProvider, Feedback } from '@/components/feedback/client';
 import { LastUpdated } from '@/components/last-updated';
-import { firstCommitDate } from '@/lib/git-dates.server';
+import { docsClient } from '@/lib/collections';
+import { firstCommitDate, hasFullHistory } from '@/lib/git-dates.server';
 import { getLocale, type Locale } from '@/lib/i18n';
 import { baseOptions } from '@/lib/layout.shared';
 import { faqFromMarkdown, pageBodyMarkdown } from '@/lib/markdown';
 import { type DocSeo, docMeta, markdownPath } from '@/lib/seo';
 import { contentBlobUrl, contentEditUrl } from '@/lib/site';
-import { docExtras, getOwnPage, isFallback, source } from '@/lib/source';
-import { getMDXComponents } from '@/mdx-components';
+import { getOwnPage, isFallback, source } from '@/lib/source';
+import { mdxComponents } from '@/mdx-components';
 import type { Route } from './+types/docs';
 
 export async function loader({ params }: Route.LoaderArgs) {
@@ -57,7 +59,8 @@ export async function loader({ params }: Route.LoaderArgs) {
       collect(node.children);
     }
   };
-  collect(source.getPageTree(lang).children);
+  const tree = source.getPageTree(lang);
+  collect(tree.children);
   for (let i = 1; i <= slugs.length; i++) {
     const parentSlugs = slugs.slice(0, i);
     const parent = source.getPage(parentSlugs, lang);
@@ -68,7 +71,7 @@ export async function loader({ params }: Route.LoaderArgs) {
       });
   }
 
-  const lastModified = page.data.lastModified;
+  const lastModified = hasFullHistory ? page.data.lastModified : undefined;
   const own = (l: Locale) => getOwnPage(page.slugs, l)?.url;
   const seo: DocSeo = {
     lang,
@@ -76,28 +79,40 @@ export async function loader({ params }: Route.LoaderArgs) {
     url: page.url,
     canonicalUrl: englishUrl,
     title: page.data.title,
-    seoTitle: docExtras(page).seoTitle,
+    seoTitle: page.data.seoTitle,
     description: page.data.description,
     lastModified:
       lastModified && !Number.isNaN(lastModified.getTime())
         ? lastModified.toISOString()
         : undefined,
-    published: await firstCommitDate(`content/${page.path}`),
+    published: firstCommitDate(`content/${page.path}`),
     alternates: { en: own('en'), zh: own('zh') },
     breadcrumbs,
-    faq: docExtras(page).faq
+    faq: page.data.faq
       ? faqFromMarkdown(await pageBodyMarkdown(page, lang))
       : undefined,
   };
 
+  const { previous, next } = PageTree.findNeighbour(tree, page.url);
+  function footerItem(item?: PageTree.Item) {
+    if (!item) return;
+    const data = source.getNodePage(item, lang)?.data;
+    return {
+      url: item.url,
+      name: typeof item.name === 'string' ? item.name : data?.title,
+      description: data?.description,
+    };
+  }
   return {
     lang,
     englishUrl,
     path: page.path,
+    full: page.data.full,
+    footer: { previous: footerItem(previous), next: footerItem(next) },
     // The Markdown copy of a fallback page is the English one.
     markdownUrl: markdownPath(englishUrl ?? page.url),
     seo,
-    pageTree: await serializedTree(source.getPageTree(lang)),
+    pageTree: await serializedTree(tree),
   };
 }
 
@@ -124,13 +139,6 @@ export function meta({ loaderData }: Route.MetaArgs) {
   return docMeta(loaderData.seo);
 }
 
-interface ContentProps {
-  lang: Locale;
-  path: string;
-  markdownUrl: string;
-  englishUrl?: string;
-}
-
 /** On a Chinese URL whose page has no Chinese file yet */
 function FallbackNotice({ englishUrl }: { englishUrl: string }) {
   return (
@@ -143,19 +151,17 @@ function FallbackNotice({ englishUrl }: { englishUrl: string }) {
   );
 }
 
-const clientLoader = browserCollections.docs.createClientLoader<ContentProps>({
-  component(
-    { default: Mdx, frontmatter, toc, lastModified },
-    { lang, path, markdownUrl, englishUrl },
-  ) {
-    // <title>, description, canonical, social cards and JSON-LD come from
-    // `meta` above (src/lib/seo.ts).
-    return (
-      <DocsPage toc={toc} full={frontmatter.full}>
-        <DocsTitle>{frontmatter.title}</DocsTitle>
-        <DocsDescription className="mb-0">
-          {frontmatter.description}
-        </DocsDescription>
+export default function DocsRoute({ loaderData }: Route.ComponentProps) {
+  const { pageTree, lang, path, markdownUrl, englishUrl, seo, full, footer } =
+    useFumadocsLoader(loaderData);
+  const page = docsClient.getPage(path);
+  if (!page) throw new Error(`Missing MDX page: ${path}`);
+  const { toc } = use(page.load());
+  return (
+    <DocsLayout tree={pageTree} {...baseOptions(lang)}>
+      <DocsPage toc={toc} full={full} footer={{ items: footer }}>
+        <DocsTitle>{seo.title}</DocsTitle>
+        <DocsDescription className="mb-0">{seo.description}</DocsDescription>
         <div className="mb-4 flex flex-row items-center gap-2 border-b pt-2 pb-4">
           <LLMCopyButton markdownUrl={markdownUrl} locale={lang} />
           <ViewOptions
@@ -166,25 +172,21 @@ const clientLoader = browserCollections.docs.createClientLoader<ContentProps>({
         </div>
         {englishUrl && <FallbackNotice englishUrl={englishUrl} />}
         <DocsBody>
-          <Mdx components={getMDXComponents()} />
+          <Lightbox key={path}>
+            <BlockFeedbackProvider>
+              <page.body components={mdxComponents} />
+            </BlockFeedbackProvider>
+          </Lightbox>
         </DocsBody>
         <div className="flex flex-row flex-wrap items-center justify-between gap-4">
           <EditOnGitHub href={`${contentEditUrl}/${path}`} />
-          <LastUpdated date={lastModified} lang={lang} />
+          <LastUpdated
+            date={seo.lastModified ? new Date(seo.lastModified) : undefined}
+            lang={lang}
+          />
         </div>
         <Feedback onSendAction={handlePageFeedback} />
       </DocsPage>
-    );
-  },
-});
-
-export default function DocsRoute({ loaderData }: Route.ComponentProps) {
-  const { pageTree, lang, path, markdownUrl, englishUrl } =
-    useFumadocsLoader(loaderData);
-
-  return (
-    <DocsLayout tree={pageTree} {...baseOptions(lang)}>
-      {clientLoader.useContent(path, { lang, path, markdownUrl, englishUrl })}
     </DocsLayout>
   );
 }

@@ -1,17 +1,17 @@
 /**
  * Checks the site search the way a reader uses it: each query of
- * scripts/search-expectations.json runs through Fumadocs' static search
- * client (the one the search dialog uses: ZBSearch over the built
- * /api/search/{lang}.json, the dialog's parameters from src/lib/search.ts),
+ * scripts/search-expectations.json runs through ZBSearch over the built
+ * /api/search/{lang}.json with the dialog's parameters from src/lib/search.ts,
  * and the page it expects must be the first result, or within the first
  * `top` results where two pages are legitimately equal.
  *
  * Usage: `bun run lint:search` after `react-router build` (`bun run build`
  * runs it last). Prints the top three pages of every query.
  */
+
+import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { staticClient } from 'fumadocs-core/search/client/orama-static';
+import { create, load, search } from 'zbsearch';
 import { searchParams } from '../src/lib/search';
 import expectations from './search-expectations.json';
 
@@ -29,20 +29,23 @@ const rows: string[] = [];
 for (const [lang, list] of Object.entries(
   expectations as Record<string, Expectation[]>,
 )) {
-  const client = staticClient({
-    // Bun's fetch reads file: URLs, so the client loads the built index as
-    // the browser loads /api/search/{lang}.json.
-    from: pathToFileURL(path.join(indexDir, `${lang}.json`)).href,
-    locale: lang,
-    search: searchParams,
-  });
+  const db = create({ schema: { content: 'string', page_id: 'string' } });
+  load(
+    db,
+    JSON.parse(readFileSync(path.join(indexDir, `${lang}.json`), 'utf8')),
+  );
   const prefix = new RegExp(`^/${lang}/docs/?`);
   for (const { query, page, top = 1 } of list) {
-    const results = await client.search(query);
-    const pages: string[] = [];
-    for (const result of results)
-      if (result.type === 'page')
-        pages.push(result.url.replace(prefix, '') || 'index');
+    const { groups } = await search(db, {
+      term: query,
+      properties: ['content'],
+      groupBy: { properties: ['page_id'], maxResult: 8 },
+      limit: 60,
+      ...searchParams,
+    });
+    const pages = (groups ?? []).map(
+      (group) => String(group.values[0]).replace(prefix, '') || 'index',
+    );
     const rank = pages.indexOf(page) + 1;
     rows.push(`| ${lang} | ${query} | ${pages.slice(0, 3).join(', ')} |`);
     if (rank === 0 || rank > top)

@@ -1,4 +1,3 @@
-import type { FeedbackBlockProps } from 'fumadocs-core/mdx-plugins/remark-feedback-block';
 import { buttonVariants } from 'fumadocs-ui/components/ui/button';
 import {
   Collapsible,
@@ -12,15 +11,18 @@ import {
 import { MessageSquare, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   type ReactNode,
+  type RefObject,
   type SyntheticEvent,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useTransition,
 } from 'react';
 import { useLocation } from 'react-router';
 import { z } from 'zod/mini';
 import { cn } from '@/lib/cn';
+import { handleBlockFeedback } from './actions';
 import {
   type ActionResponse,
   actionResponse,
@@ -239,20 +241,53 @@ export function Feedback({
   );
 }
 
-/**
- * A feedback component for each content block in page, should be used with `remark-feedback-block`.
- *
- * See https://fumadocs.dev/docs/integrations/feedback.
- */
+type FeedbackTarget = { id: string; content: RefObject<HTMLDivElement | null> };
+
+/** One Base UI popover per page. Only the active block needs a form and storage lookup. */
+export function BlockFeedbackProvider({ children }: { children: ReactNode }) {
+  return (
+    <Popover<FeedbackTarget>>
+      {({ payload }) => (
+        <>
+          {children}
+          <PopoverContent className="min-w-[300px]">
+            {payload && <BlockForm key={payload.id} {...payload} />}
+          </PopoverContent>
+        </>
+      )}
+    </Popover>
+  );
+}
+
 export function FeedbackBlock({
   id,
-  body,
-  onSendAction,
   children,
-}: FeedbackBlockProps & {
-  onSendAction: (feedback: BlockFeedback) => Promise<ActionResponse>;
+}: {
+  id: string;
   children: ReactNode;
 }) {
+  const content = useRef<HTMLDivElement>(null);
+  const t = useTranslations();
+  return (
+    <div className="relative group/feedback hover:bg-fd-accent has-data-popup-open:bg-fd-accent">
+      <PopoverTrigger
+        payload={{ id, content }}
+        className={cn(
+          buttonVariants({ color: 'secondary', size: 'sm' }),
+          'absolute -top-7 end-0 text-fd-muted-foreground gap-1.5 opacity-0 pointer-events-none group-hover/feedback:pointer-events-auto group-hover/feedback:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 data-popup-open:pointer-events-auto',
+        )}
+      >
+        <MessageSquare className="size-3.5" />
+        {t.feedback}
+      </PopoverTrigger>
+      <div ref={content} className="[.prose-no-margin_&]:prose-no-margin">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function BlockForm({ id, content }: FeedbackTarget) {
   const { pathname } = useLocation();
   const url = normalizeFeedbackPath(pathname);
   const t = useTranslations();
@@ -264,18 +299,17 @@ export function FeedbackBlock({
   });
   const [message, setMessage] = useState('');
   const [isPending, startTransition] = useTransition();
-  const [open, setOpen] = useState(false);
 
   function submit(e?: SyntheticEvent) {
     startTransition(async () => {
       const feedback: BlockFeedback = {
         blockId,
-        blockBody: body?.slice(0, 2000),
+        blockBody: content.current?.textContent?.slice(0, 2000),
         url,
         message,
       };
 
-      const response = await onSendAction(feedback);
+      const response = await handleBlockFeedback(feedback);
       setPrevious({
         response,
         ...feedback,
@@ -287,94 +321,66 @@ export function FeedbackBlock({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <div className="relative group/feedback">
-        <div
-          className={cn(
-            'absolute -inset-1 rounded-sm pointer-events-none z-[-1]',
-            open ? 'bg-fd-accent' : 'group-hover/feedback:bg-fd-accent',
-          )}
-        />
-        <PopoverTrigger
-          className={cn(
-            buttonVariants({ color: 'secondary', size: 'sm' }),
-            'absolute -top-7 end-0 backdrop-blur-sm text-fd-muted-foreground gap-1.5',
-            !open && 'invisible group-hover/feedback:visible hover:visible',
-          )}
-          onClick={(e) => {
-            setOpen((prev) => !prev);
-            e.stopPropagation();
-            e.preventDefault();
-          }}
-        >
-          <MessageSquare className="size-3.5" />
-          {t.feedback}
-        </PopoverTrigger>
-
-        <div className="[.prose-no-margin_&]:prose-no-margin">{children}</div>
-      </div>
-
-      <PopoverContent className="min-w-[300px]">
-        {previous ? (
-          <div className="flex flex-col items-center gap-2 text-fd-muted-foreground text-sm text-center rounded-xl">
-            <p>{previous.response?.githubUrl ? t.thankYou : t.failed}</p>
-            <div className="flex flex-row items-center gap-2">
-              <a
-                hidden={!previous.response?.githubUrl}
-                href={previous.response?.githubUrl}
-                rel="noreferrer noopener"
-                target="_blank"
-                className={cn(
-                  buttonVariants({
-                    color: 'primary',
-                  }),
-                  'text-xs',
-                )}
-              >
-                {t.viewOnGitHub}
-              </a>
-
-              <button
-                type="button"
-                className={cn(
-                  buttonVariants({
-                    color: 'secondary',
-                  }),
-                  'text-xs',
-                )}
-                onClick={() => {
-                  setPrevious(null);
-                }}
-              >
-                {t.submitAgain}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form className="flex flex-col gap-2" onSubmit={submit}>
-            <textarea
-              required
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              className="border rounded-lg bg-fd-secondary text-fd-secondary-foreground p-3 resize-none focus-visible:outline-none placeholder:text-fd-muted-foreground"
-              placeholder={t.leaveFeedback}
-              onKeyDown={(e) => {
-                if (!e.shiftKey && e.key === 'Enter') {
-                  submit(e);
-                }
-              }}
-            />
-            <button
-              type="submit"
-              className={cn(buttonVariants({ color: 'outline' }), 'w-fit px-3')}
-              disabled={isPending}
+    <>
+      {previous ? (
+        <div className="flex flex-col items-center gap-2 text-fd-muted-foreground text-sm text-center rounded-xl">
+          <p>{previous.response?.githubUrl ? t.thankYou : t.failed}</p>
+          <div className="flex flex-row items-center gap-2">
+            <a
+              hidden={!previous.response?.githubUrl}
+              href={previous.response?.githubUrl}
+              rel="noreferrer noopener"
+              target="_blank"
+              className={cn(
+                buttonVariants({
+                  color: 'primary',
+                }),
+                'text-xs',
+              )}
             >
-              {t.submit}
+              {t.viewOnGitHub}
+            </a>
+
+            <button
+              type="button"
+              className={cn(
+                buttonVariants({
+                  color: 'secondary',
+                }),
+                'text-xs',
+              )}
+              onClick={() => {
+                setPrevious(null);
+              }}
+            >
+              {t.submitAgain}
             </button>
-          </form>
-        )}
-      </PopoverContent>
-    </Popover>
+          </div>
+        </div>
+      ) : (
+        <form className="flex flex-col gap-2" onSubmit={submit}>
+          <textarea
+            required
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            className="border rounded-lg bg-fd-secondary text-fd-secondary-foreground p-3 resize-none focus-visible:outline-none placeholder:text-fd-muted-foreground"
+            placeholder={t.leaveFeedback}
+            onKeyDown={(e) => {
+              if (!e.shiftKey && e.key === 'Enter') {
+                submit(e);
+              }
+            }}
+          />
+          <button
+            type="submit"
+            className={cn(buttonVariants({ color: 'outline' }), 'w-fit px-3')}
+            disabled={isPending}
+          >
+            {t.submit}
+          </button>
+        </form>
+      )}
+    </>
   );
 }
 

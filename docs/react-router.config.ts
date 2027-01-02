@@ -11,31 +11,23 @@ function getDocSlug(file: string) {
 export default {
   // Fully static: every page is prerendered into build/client, no server.
   ssr: false,
-  future: {
-    v8_middleware: true,
-    v8_splitRouteModules: true,
-    v8_viteEnvironmentApi: true,
-    v8_passThroughRequests: true,
-    v8_trailingSlashAwareDataRequests: true,
-  },
-  async prerender({ getStaticPaths }) {
-    const paths = new Set([
-      '/',
-      '/en',
-      '/zh',
-      '/404',
-      '/api/search/en.json',
-      '/api/search/zh.json',
-      ...getStaticPaths(),
-    ]);
-    // Every page in both languages: a page without a Chinese file is served
-    // in the Chinese tree too, in English (i18n fallback, src/lib/i18n.ts).
-    for await (const file of glob('**/*.{md,mdx}', { cwd: 'content' })) {
-      if (file === 'README.md') continue; // the GitHub index, not a site page
-      const slug = getDocSlug(file);
-      for (const lang of ['en', 'zh'])
-        paths.add(slug ? `/${lang}/docs/${slug}` : `/${lang}/docs`);
-    }
-    return [...paths];
+  prerender: {
+    concurrency: 4,
+    async paths({ getStaticPaths }) {
+      const paths = new Set(['/', '/en', '/zh', '/404', ...getStaticPaths()]);
+      // React Router validates every loader against this list even in the dev server.
+      if (process.env.NODE_ENV !== 'production') {
+        paths.add('/api/search/en.json');
+        paths.add('/api/search/zh.json');
+      }
+      // Every page in both languages: a page without a Chinese file is served
+      // in the Chinese tree too, in English (i18n fallback, src/lib/i18n.ts).
+      for await (const file of glob('**/*.mdx', { cwd: 'content' })) {
+        const slug = getDocSlug(file);
+        for (const lang of ['en', 'zh'])
+          paths.add(slug ? `/${lang}/docs/${slug}` : `/${lang}/docs`);
+      }
+      return [...paths];
+    },
   },
 } satisfies Config;

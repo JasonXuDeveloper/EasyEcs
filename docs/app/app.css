@@ -290,7 +290,7 @@
     color-mix(in oklab, var(--color-fd-primary) 45%, transparent);
 }
 
-/* Code on the home page: Shiki's dual themes, switched by the dark class */
+/* Highlights keeps the dual-theme variables for the home page's code. */
 .home-code span {
   color: var(--shiki-light);
 }

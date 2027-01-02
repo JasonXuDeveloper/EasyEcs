@@ -1,17 +1,37 @@
-/**
- * A ```mermaid fence of the docs, drawn at build time (src/lib/mermaid.ts):
- * the children are the SVG, so the page loads no Mermaid and the diagram is
- * there before hydration. `chart` (the source) is for the Markdown copies.
- * A label fills its box, centered, and is never cut: the reader's font is not
- * the one it was measured with.
- * Mermaid's `neutral` theme is grayscale; the dark theme inverts it.
- */
-import type { ReactNode } from 'react';
+import { ImageZoom } from 'fumadocs-ui/components/image-zoom';
+import { useI18n } from 'fumadocs-ui/contexts/i18n';
 
-export function Mermaid({ children }: { chart: string; children?: ReactNode }) {
+export function Mermaid({
+  svg,
+  width,
+  height,
+}: {
+  chart: string;
+  svg: string;
+  width: string;
+  height: string;
+}) {
+  const { locale } = useI18n();
   return (
-    <div className="not-prose my-6 flex justify-center overflow-x-auto [&_foreignObject]:overflow-visible [&_foreignObject>div]:block! [&_foreignObject>div]:w-full! [&_foreignObject>div]:max-w-none! [&_svg]:h-auto [&_svg]:max-w-full dark:[&_svg]:hue-rotate-180 dark:[&_svg]:invert-[.88]">
-      {children}
+    <div className="not-prose my-6 flex justify-center [&_svg]:h-auto [&_svg]:max-w-full [&_svg]:cursor-zoom-in dark:[&_svg]:invert-[.88]">
+      <ImageZoom
+        width={Math.ceil(Number(width))}
+        height={Math.ceil(Number(height))}
+        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+        alt={locale === 'zh' ? '放大图表' : 'Enlarge diagram'}
+        zoomInProps={{
+          className: 'w-full h-full object-contain dark:invert-[.88]',
+        }}
+      >
+        <span className="sr-only">
+          {locale === 'zh' ? '放大图表' : 'Enlarge diagram'}
+        </span>
+        <span
+          className="block"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: repository diagrams rendered in strict mode at build time
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      </ImageZoom>
     </div>
   );
 }

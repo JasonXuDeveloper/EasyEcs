@@ -5,7 +5,9 @@
  * out as plain Markdown instead of JSX. Build-time only (scripts/).
  */
 import { asMarkdown, md, renderToMarkdown } from 'fumadocs-core/server';
-import type { ComponentProps, ReactNode } from 'react';
+import { fromHtmlIsomorphic } from 'hast-util-from-html-isomorphic';
+import { type ComponentProps, isValidElement, type ReactNode } from 'react';
+import { visit } from 'unist-util-visit';
 import { benchTable, featureTable } from '@/components/bench-data';
 import { type StatProps, statData } from '@/components/stats';
 import {
@@ -18,7 +20,7 @@ import {
   sourceLine,
 } from '@/lib/benchmarks';
 import { featureCounts, type Tier } from '@/lib/feature-comparison';
-import { getMDXComponents } from '@/mdx-components';
+import { mdxComponents } from '@/mdx-components';
 import type { Locale } from './i18n';
 import { docsVersion, siteUrl } from './site';
 import type { source } from './source';
@@ -75,9 +77,28 @@ function markdownComponents(lang: Locale, pageUrl: string) {
       if (!href) return children;
       return md`[${children}](${link(href)})`;
     },
-    FeedbackBlock({ children }: Children) {
+    pre({ children, ...props }: ComponentProps<'pre'>) {
       asMarkdown();
-      return children;
+      // Highlights serializes tokens as HTML rather than thousands of JSX elements.
+      if (
+        isValidElement<ComponentProps<'code'>>(children) &&
+        children.props.dangerouslySetInnerHTML
+      ) {
+        const tree = fromHtmlIsomorphic(
+          String(children.props.dangerouslySetInnerHTML.__html),
+          { fragment: true },
+        );
+        let text = '';
+        visit(tree, 'text', (node) => {
+          text += node.value;
+        });
+        return (
+          <pre {...props}>
+            <code className={children.props.className}>{text}</code>
+          </pre>
+        );
+      }
+      return <pre {...props}>{children}</pre>;
     },
     AnchorRedirect() {
       asMarkdown();
@@ -318,7 +339,7 @@ function markdownComponents(lang: Locale, pageUrl: string) {
 
 /** The page body as Markdown, without the title. */
 export async function pageBodyMarkdown(page: Page, lang: Locale) {
-  const Body = page.data.body as (props: {
+  const Body = (await page.data.load()).body as (props: {
     components: Record<string, unknown>;
   }) => ReactNode;
   // Call the MDX content directly: its elements are then rendered with the
@@ -335,7 +356,7 @@ export async function pageBodyMarkdown(page: Page, lang: Locale) {
  */
 function withFallbacks(components: Record<string, unknown>) {
   const all: Record<string, unknown> = {};
-  for (const name of Object.keys(getMDXComponents())) {
+  for (const name of Object.keys(mdxComponents)) {
     if (!/^[A-Z]/.test(name)) continue;
     all[name] = ({ children }: Children) => {
       asMarkdown();

@@ -6,7 +6,9 @@ export default [
   route('404', 'routes/not-found.tsx', { id: 'routes/404' }),
   route(':lang', 'routes/home.tsx'),
   route(':lang/docs/*', 'routes/docs.tsx'),
-  // /api/search/en.json, /api/search/zh.json
-  route('api/search/:file', 'routes/search.ts'),
+  // Production writes the two indexes directly, without prerendering duplicate .data requests.
+  ...(process.env.NODE_ENV === 'production'
+    ? []
+    : [route('api/search/:file', 'routes/search.ts')]),
   route('*', 'routes/not-found.tsx'),
 ] satisfies RouteConfig;

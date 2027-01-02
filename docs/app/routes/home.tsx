@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { getHighlighter } from 'fumadocs-core/highlight';
+import { highlight } from 'fumadocs-core/highlight';
 import { Card, Cards } from 'fumadocs-ui/components/card';
 import { CodeBlock, Pre } from 'fumadocs-ui/components/codeblock';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
@@ -24,6 +24,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { Link } from 'react-router';
 import { type Bar, Bars } from '@/components/bars';
 import { Count } from '@/components/count';
@@ -916,25 +917,21 @@ export async function loader() {
     if (!block) throw new Error(`Missing README crowd example: ${name}`);
     return block[1];
   };
-  const highlighter = await getHighlighter('js', {
-    langs: ['csharp'],
-    themes: ['github-light', 'github-dark'],
-  });
-  const html = (code: string) =>
-    highlighter.codeToHtml(code, {
-      lang: 'csharp',
-      themes: { light: 'github-light', dark: 'github-dark' },
-      defaultColor: false,
-    });
-  return {
-    system: html(snippet('system')),
-    program: html(snippet('program')),
-    simd: html(snippet('vector')),
-    parallel: html(snippet('parallel')),
-    hero: html(heroCode),
-    vector: html(vectorCode),
-    steps: stepCode.map(html),
-  };
+  const [system, program, simd, parallel, hero, vector, ...steps] =
+    await Promise.all(
+      [
+        snippet('system'),
+        snippet('program'),
+        snippet('vector'),
+        snippet('parallel'),
+        heroCode,
+        vectorCode,
+        ...stepCode,
+      ].map(async (code) =>
+        renderToStaticMarkup(await highlight(code, { lang: 'csharp' })),
+      ),
+    );
+  return { system, program, simd, parallel, hero, vector, steps };
 }
 
 export function meta({ params }: Route.MetaArgs) {
@@ -954,7 +951,7 @@ function Code({ html, className }: { html: string; className?: string }) {
         'home-code overflow-x-auto font-mono text-[13px] leading-relaxed [&_pre]:p-5 max-sm:[&_pre]:whitespace-pre-wrap max-sm:[&_pre]:break-words max-sm:[&_pre]:p-3',
         className,
       )}
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: Shiki's HTML for the page's own code samples, made at build time
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: the page's own highlighted samples, rendered at build time
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

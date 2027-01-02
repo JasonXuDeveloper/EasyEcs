@@ -15,6 +15,7 @@
  * repository's social preview, ../.github/social-preview.png (1280×640).
  */
 import { execFileSync } from 'node:child_process';
+import { createHash, hash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import sharp from 'sharp';
@@ -65,7 +66,7 @@ function escapeMarkup(text: string) {
 /** Download a Google Fonts subset (TrueType) with just these characters. */
 async function googleFont(family: string, weight: Weight, chars: string) {
   const text = [...new Set(chars)].sort().join('');
-  const key = `${family.replace(/\s+/g, '-')}-${weight}-${Buffer.from(text).toString('base64url').slice(0, 24)}-${text.length}`;
+  const key = `${family.replace(/\s+/g, '-')}-${weight}-${hash('sha256', text)}`;
   const file = path.join(cacheDir, `${key}.ttf`);
   try {
     await fs.access(file);
@@ -291,7 +292,7 @@ async function drawCard(card: Card, fonts: FontSet) {
 
   return sharp(background)
     .composite(layers)
-    .png({ compressionLevel: 9, palette: true, quality: 90 })
+    .png({ compressionLevel: 6, palette: true, quality: 90, effort: 1 })
     .toBuffer();
 }
 
@@ -308,8 +309,30 @@ export async function writeCards(
   fallback: string,
 ) {
   const fonts = await loadFonts(cards);
+  // Only cache with known font files. Machine-specific fallback fonts can change independently.
+  const renderer = createHash('sha256')
+    .update(await fs.readFile('scripts/og.ts'))
+    .update(await fs.readFile(logo))
+    .update(JSON.stringify(sharp.versions));
+  const keys = new Map<Locale, string>();
+  for (const lang of ['en', 'zh'] as const) {
+    const set = fonts[lang];
+    if (set?.[400] && set[700]) {
+      keys.set(
+        lang,
+        renderer
+          .copy()
+          .update(await fs.readFile(set[400]))
+          .update(await fs.readFile(set[700]))
+          .digest('hex'),
+      );
+    }
+  }
+  const cache = path.join(cacheDir, 'cards');
+  await fs.mkdir(cache, { recursive: true });
   sharp.concurrency(2);
   let drawn = 0;
+  let reused = 0;
   let copied = 0;
   const queue = [...cards];
   async function worker() {
@@ -317,6 +340,26 @@ export async function writeCards(
       const target = path.join(outDir, 'og', `${card.url.slice(1)}.png`);
       await fs.mkdir(path.dirname(target), { recursive: true });
       const set = fonts[card.lang];
+      const key = keys.get(card.lang);
+      const cached =
+        key &&
+        path.join(cache, `${hash('sha256', key + JSON.stringify(card))}.png`);
+      if (cached) {
+        try {
+          await fs.copyFile(cached, target);
+          reused++;
+          continue;
+        } catch (error) {
+          if (
+            !(
+              error instanceof Error &&
+              'code' in error &&
+              error.code === 'ENOENT'
+            )
+          )
+            throw error;
+        }
+      }
       try {
         if (!set) throw new Error('no font');
         await fs.writeFile(target, await drawCard(card, set));
@@ -325,12 +368,14 @@ export async function writeCards(
         if (set) console.warn(`[og] ${card.url}: ${(error as Error).message}`);
         await fs.copyFile(fallback, target);
         copied++;
+        continue;
       }
+      if (cached) await fs.copyFile(target, cached);
     }
   }
   await Promise.all(Array.from({ length: 2 }, worker));
   console.log(
-    `[og] ${drawn} social cards drawn${copied ? `, ${copied} use the default card` : ''}`,
+    `[og] ${drawn} social cards drawn, ${reused} reused${copied ? `, ${copied} use the default card` : ''}`,
   );
 }
 

@@ -15,8 +15,7 @@
     "types": ["node", "vite/client", "@cloudflare/workers-types"],
     "rootDirs": [".", "./.react-router/types"],
     "paths": {
-      "@/*": ["./src/*"],
-      "collections/*": ["./.source/*"]
+      "@/*": ["./src/*"]
     }
   },
   "include": [
@@ -29,7 +28,6 @@
     "source.config.ts",
     "vite.config.ts",
     "react-router.config.ts",
-    ".source/**/*.ts",
     ".react-router/types/**/*"
   ],
   "exclude": ["node_modules", "build"]

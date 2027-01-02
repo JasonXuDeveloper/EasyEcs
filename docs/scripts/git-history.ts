@@ -1,14 +1,14 @@
 /**
  * Runs before every build: makes sure the full git history is there, so the
  * "last updated" date of each page (fumadocs-mdx `lastModified`, read from
- * `git log` in source.config.ts) is the date of the last commit that touched
+ * `git log` for src/lib/collections.ts) is the date of the last commit that touched
  * the page.
  *
  * In a shallow clone, the oldest commit we have looks like it added every
  * file, so pages that did not change since would all show that commit's date.
  * This script fetches the rest of the history. It never fails the build: if
  * there is no git, no remote or no network, it prints a warning, and
- * source.config.ts leaves the date out while the clone is still shallow.
+ * git-dates.server.ts suppresses dates while the clone is still shallow.
  */
 import { spawnSync } from 'node:child_process';
 
