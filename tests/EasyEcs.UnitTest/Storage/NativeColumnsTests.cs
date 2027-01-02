@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Buffers;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -40,7 +41,48 @@ public unsafe class NativeColumnsTests
         // Built by tools/native/mimalloc.sh and copied beside the assembly: it must load (CI builds it before the tests).
         string file = OperatingSystem.IsWindows() ? "mimalloc.dll" : OperatingSystem.IsMacOS() ? "libmimalloc.dylib" : "libmimalloc.so";
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, file))) Assert.Ignore($"no {file} beside the tests");
+        if (AppContext.TryGetSwitch(NativeBlocks.Switch, out _)) Assert.Ignore("the switch chose, not the default");
         Assert.That(NativeBlocks.Loaded, Is.True);
+        // Apple silicon ticks and copies faster on the pinned heap: the default there, whatever is loaded (D170).
+        bool apple = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+        Assert.That(NativeBlocks.Enabled, Is.EqualTo(!apple));
+    }
+
+    [Test]
+    public void APinnedColumnPassesAnArraysTwoBillionBytes([Values(false, true)] bool sized)
+    {
+        nint bytes = unchecked((nint)((4L << 30) + (1 << 20))); // past 2^32 too, where a size cut to 32 bits would be a small block
+        if (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes < 2L * bytes) Assert.Ignore("needs a machine with more memory");
+        NativeBlocks.Enabled = false;
+        var (huge, prefault) = (HugePages.Enabled, HugePages.Prefault);
+        HugePages.Enabled = HugePages.Prefault = false; // nothing zeroes or faults the pages: two are touched
+        try
+        {
+            var owner = new NativeColumns();
+            var block = owner.Allocate(bytes, sized);
+            Assert.That(block.Native, Is.False);
+            Assert.That((long)block.Rows % Archetype.CacheLine, Is.Zero);
+            ((byte*)block.Rows)[0] = 1;
+            ((byte*)block.Rows)[bytes - 1] = 2; // the last row's last byte is the block's
+            Assert.That(((byte*)block.Rows)[0], Is.EqualTo(1));
+            Assert.That(block.Pinned.Length * (long)Archetype.CacheLine, Is.GreaterThanOrEqualTo((long)bytes + Archetype.CacheLine - 1));
+        }
+        finally
+        {
+            (HugePages.Enabled, HugePages.Prefault) = (huge, prefault);
+        }
+    }
+
+    [Test]
+    public void APinnedBlocksLinesHoldItsRowsWhereverTheArrayStarts()
+    {
+        foreach (long bytes in new long[] { 0, 1, 63, 64, 65, 4096, int.MaxValue, 1L << 32, 1L << 36 })
+        {
+            long held = ColumnBlock.PinnedLines((nint)bytes) * (long)Archetype.CacheLine;
+            Assert.That(held, Is.InRange(bytes + Archetype.CacheLine - 1, bytes + 2 * Archetype.CacheLine));
+        }
+
+        Assert.Throws<OverflowException>(() => ColumnBlock.PinnedLines(unchecked((nint)(1L << 38))));
     }
 
     [Test]

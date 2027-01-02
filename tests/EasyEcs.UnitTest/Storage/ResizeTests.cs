@@ -96,10 +96,11 @@ public unsafe class ResizeTests(bool native)
     {
         Assert.That(new ReadOnlySpan<byte>((byte*)block.Rows + (nint)rows * size, (int)(block.Bytes - (nint)rows * size)).IndexOfAnyExcept((byte)0),
             Is.EqualTo(-1), $"{step}: past row {rows}");
-        if (block.Pinned is not { } pinned) return;
-        int head = (int)(block.Rows - (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(pinned)));
-        Assert.That(pinned.AsSpan(0, head).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: slack before row 0");
-        Assert.That(pinned.AsSpan(head + (int)block.Bytes).IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: slack after the rows");
+        if (block.Pinned == null) return;
+        var pinned = MemoryMarshal.AsBytes(block.Pinned.AsSpan());
+        int head = (int)(block.Rows - (nint)Unsafe.AsPointer(ref MemoryMarshal.GetReference(pinned)));
+        Assert.That(pinned[..head].IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: slack before row 0");
+        Assert.That(pinned[(head + (int)block.Bytes)..].IndexOfAnyExcept((byte)0), Is.EqualTo(-1), $"{step}: slack after the rows");
     }
 
     /// <summary>Every byte of <paramref name="table"/>'s arrays past its first <paramref name="rows"/> rows is zero.</summary>
