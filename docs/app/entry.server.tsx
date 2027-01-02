@@ -1,4 +1,4 @@
-import { renderToReadableStream } from 'react-dom/server';
+import { prerender } from 'react-dom/static';
 import { type EntryContext, ServerRouter } from 'react-router';
 
 export const streamTimeout = 5_000;
@@ -11,7 +11,7 @@ export default async function handleRequest(
 ) {
   if (request.method === 'HEAD') return new Response(null, { status, headers });
 
-  const stream = await renderToReadableStream(
+  const { prelude, postponed } = await prerender(
     <ServerRouter context={context} url={request.url} />,
     {
       signal: AbortSignal.any([
@@ -25,8 +25,7 @@ export default async function handleRequest(
       },
     },
   );
-  // Write lazy charts and MDX in place, not in hidden chunks that require JS to reveal.
-  await stream.allReady;
+  if (postponed) throw new Error(`Incomplete static page: ${request.url}`);
   headers.set('Content-Type', 'text/html; charset=utf-8');
-  return new Response(stream, { status, headers });
+  return new Response(prelude, { status, headers });
 }

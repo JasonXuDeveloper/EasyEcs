@@ -5,9 +5,7 @@
  * out as plain Markdown instead of JSX. Build-time only (scripts/).
  */
 import { asMarkdown, md, renderToMarkdown } from 'fumadocs-core/server';
-import { fromHtmlIsomorphic } from 'hast-util-from-html-isomorphic';
 import { type ComponentProps, isValidElement, type ReactNode } from 'react';
-import { visit } from 'unist-util-visit';
 import { benchTable, featureTable } from '@/components/bench-data';
 import { type StatProps, statData } from '@/components/stats';
 import {
@@ -21,6 +19,7 @@ import {
 } from '@/lib/benchmarks';
 import { featureCounts, type Tier } from '@/lib/feature-comparison';
 import { mdxComponents } from '@/mdx-components';
+import { decodeHtml } from './html';
 import type { Locale } from './i18n';
 import { docsVersion, siteUrl } from './site';
 import type { source } from './source';
@@ -79,19 +78,17 @@ function markdownComponents(lang: Locale, pageUrl: string) {
     },
     pre({ children, ...props }: ComponentProps<'pre'>) {
       asMarkdown();
-      // Highlights serializes tokens as HTML rather than thousands of JSX elements.
+      // Highlights' HTML token format contains only spans and escaped text.
+      // Strip the spans before decoding so literal C# generics and tags survive.
       if (
         isValidElement<ComponentProps<'code'>>(children) &&
         children.props.dangerouslySetInnerHTML
       ) {
-        const tree = fromHtmlIsomorphic(
-          String(children.props.dangerouslySetInnerHTML.__html),
-          { fragment: true },
-        );
-        let text = '';
-        visit(tree, 'text', (node) => {
-          text += node.value;
-        });
+        const tokens = String(children.props.dangerouslySetInnerHTML.__html);
+        const escaped = tokens.replace(/<\/?span(?:\s[^>]*)?>/g, '');
+        if (escaped.includes('<'))
+          throw new Error('Unexpected code token HTML');
+        const text = decodeHtml(escaped);
         return (
           <pre {...props}>
             <code className={children.props.className}>{text}</code>

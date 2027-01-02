@@ -15,6 +15,7 @@ export default defineConfig({
       ? false
       : {
           addLanguageClass: true,
+          tokens: 'html',
           cache: new Map(),
         },
     remarkImageOptions: { external: false, publicDir: 'public' },

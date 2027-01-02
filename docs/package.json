@@ -45,7 +45,6 @@
     "fumadocs-core": "17.0.10",
     "fumadocs-mdx": "16.2.0",
     "fumadocs-ui": "17.0.10",
-    "hast-util-from-html-isomorphic": "2.0.0",
     "lucide-react": "1.98.0",
     "mermaid": "13.0.0",
     "number-flow": "0.6.2",

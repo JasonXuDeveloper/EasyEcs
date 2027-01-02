@@ -21,6 +21,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { decodeHtml } from '../src/lib/html';
 import { isFallback, isHistory, source } from '../src/lib/source';
 
 const outDir = path.resolve('build/client');
@@ -50,15 +51,6 @@ function width(text: string) {
   return w;
 }
 
-function decode(value: string) {
-  return value
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
-}
-
 interface Head {
   titles: string[];
   meta: Map<string, string[]>;
@@ -70,14 +62,14 @@ interface Head {
 function attrs(tag: string) {
   const result: Record<string, string> = {};
   for (const m of tag.matchAll(/([a-zA-Z:-]+)="([^"]*)"/g))
-    result[m[1].toLowerCase()] = decode(m[2]);
+    result[m[1].toLowerCase()] = decodeHtml(m[2]);
   return result;
 }
 
 function parseHead(html: string): Head {
   const head = html.slice(0, html.indexOf('</head>'));
   const titles = [...head.matchAll(/<title>([\s\S]*?)<\/title>/g)].map((m) =>
-    decode(m[1]),
+    decodeHtml(m[1]),
   );
   const meta = new Map<string, string[]>();
   for (const m of head.matchAll(/<meta\s[^>]*>/g)) {
