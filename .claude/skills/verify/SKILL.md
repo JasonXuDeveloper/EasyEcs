@@ -75,7 +75,9 @@ tests/EasyEcs.Native.Package/package.sh          # the EasyEcs.Native package pa
   EasyEcs, EasyEcs.Native and EasyEcs.Templates, checks them (`tools/native/check-package.sh`), pushes to NuGet through
   Trusted Publishing (OIDC, no API key; nuget.org policy: repository EasyEcs, workflow `release.yml`) and creates the
   GitHub release with generated notes (merged pull requests), so changes land through pull requests with meaningful
-  titles. A failed job is retried with "Re-run failed jobs" (a version a registry already has is skipped).
+  titles. A failed job is retried with "Re-run failed jobs" (a version a registry already has is skipped). When the workflow
+  itself was at fault a re-run keeps its old text: fix it on master and run Release again with the same version, which
+  publishes the tag as it is (a version with a GitHub release is refused).
 - What the owner sets up for the bindings (no secret is ever stored; owner, ledger L51):
   - **First release with EasyEcs.Native**: a registry trusts a workflow only for a package that exists, so the owner
     publishes the first version of the three packages by hand, from a machine already logged in (`cargo login`,
