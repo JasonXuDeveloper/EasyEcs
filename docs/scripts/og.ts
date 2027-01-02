@@ -17,6 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, hash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import * as path from 'node:path';
 import sharp from 'sharp';
 import { benchNumber, formatRatio } from '../src/lib/benchmarks';
@@ -115,17 +116,18 @@ const families: Record<Locale, string> = {
 /** Font files per language, or null when the language cannot be drawn. */
 async function loadFonts(cards: Card[]) {
   const fonts: Partial<Record<Locale, FontSet | null>> = {};
-  for (const lang of ['en', 'zh'] as const) {
+  async function load(lang: Locale) {
     const chars = cards
       .filter((card) => card.lang === lang)
       .map((card) => `${card.eyebrow}${card.title}${card.description ?? ''}`)
       .join('')
       .concat('ecs.xgamedev.net…');
     try {
-      fonts[lang] = {
-        400: await googleFont(families[lang], 400, chars),
-        700: await googleFont(families[lang], 700, chars),
-      };
+      const [regular, bold] = await Promise.all([
+        googleFont(families[lang], 400, chars),
+        googleFont(families[lang], 700, chars),
+      ]);
+      fonts[lang] = { 400: regular, 700: bold };
     } catch (error) {
       const fallback = systemHasFont(lang);
       console.warn(
@@ -134,6 +136,7 @@ async function loadFonts(cards: Card[]) {
       fonts[lang] = fallback ? { 400: undefined, 700: undefined } : null;
     }
   }
+  await Promise.all([load('en'), load('zh')]);
   return fonts;
 }
 
@@ -373,7 +376,12 @@ export async function writeCards(
       if (cached) await fs.copyFile(target, cached);
     }
   }
-  await Promise.all(Array.from({ length: 2 }, worker));
+  // Each image uses two libvips threads; Node's default I/O pool has four slots.
+  const workers = Math.min(
+    4,
+    Math.max(2, Math.floor(availableParallelism() / 2)),
+  );
+  await Promise.all(Array.from({ length: workers }, worker));
   console.log(
     `[og] ${drawn} social cards drawn, ${reused} reused${copied ? `, ${copied} use the default card` : ''}`,
   );

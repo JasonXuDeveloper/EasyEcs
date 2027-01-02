@@ -1,5 +1,8 @@
 import * as PageTree from 'fumadocs-core/page-tree';
-import { useFumadocsLoader } from 'fumadocs-core/source/client';
+import {
+  deserializePageTree,
+  type SerializedPageTree,
+} from 'fumadocs-core/source/client';
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Lightbox } from 'fumadocs-ui/components/image-zoom';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
@@ -10,7 +13,8 @@ import {
   DocsTitle,
   EditOnGitHub,
 } from 'fumadocs-ui/layouts/docs/page';
-import { use } from 'react';
+import { use, useMemo } from 'react';
+import { preload } from 'react-dom';
 import { Link } from 'react-router';
 import { LLMCopyButton, ViewOptions } from '@/components/ai/page-actions';
 import { handlePageFeedback } from '@/components/feedback/actions';
@@ -22,6 +26,7 @@ import { getLocale, type Locale } from '@/lib/i18n';
 import { baseOptions } from '@/lib/layout.shared';
 import { faqFromMarkdown, pageBodyMarkdown } from '@/lib/markdown';
 import { type DocSeo, docMeta, markdownPath } from '@/lib/seo';
+import { buildSidebar } from '@/lib/sidebar.server';
 import { contentBlobUrl, contentEditUrl } from '@/lib/site';
 import { getOwnPage, isFallback, source } from '@/lib/source';
 import { mdxComponents } from '@/mdx-components';
@@ -112,26 +117,43 @@ export async function loader({ params }: Route.LoaderArgs) {
     // The Markdown copy of a fallback page is the English one.
     markdownUrl: markdownPath(englishUrl ?? page.url),
     seo,
-    pageTree: await serializedTree(tree),
+    sidebar: import.meta.env.DEV
+      ? await source.serializePageTree(tree)
+      : (await buildSidebar(lang)).url,
   };
 }
 
-/**
- * The sidebar of a language, serialized once for all its pages (the prerender
- * serializes it ~140 times otherwise); keyed by the tree, which a content
- * change in `dev` replaces.
- */
-const serializedTrees = new WeakMap<
-  PageTree.Root,
-  ReturnType<typeof source.serializePageTree>
->();
-function serializedTree(tree: PageTree.Root) {
-  let serialized = serializedTrees.get(tree);
-  if (!serialized) {
-    serialized = source.serializePageTree(tree);
-    serializedTrees.set(tree, serialized);
+const sidebars = new Map<string, Promise<PageTree.Root>>();
+
+async function readSidebar(url: string, lang: Locale) {
+  if (import.meta.env.SSR) {
+    const { source } = await import('@/lib/source');
+    return deserializePageTree(
+      await source.serializePageTree(source.getPageTree(lang)),
+    );
   }
-  return serialized;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Sidebar ${response.status}: ${url}`);
+  return deserializePageTree({
+    $fumadocs_loader: 'page-tree',
+    data: await response.text(),
+  });
+}
+
+function useSidebar(sidebar: string | SerializedPageTree, lang: Locale) {
+  const value = useMemo(
+    () =>
+      typeof sidebar === 'string' ? sidebar : deserializePageTree(sidebar),
+    [sidebar],
+  );
+  if (typeof value !== 'string') return value;
+  preload(value, { as: 'fetch', crossOrigin: 'anonymous' });
+  let tree = sidebars.get(value);
+  if (!tree) {
+    tree = readSidebar(value, lang);
+    sidebars.set(value, tree);
+  }
+  return use(tree);
 }
 
 export function meta({ loaderData }: Route.MetaArgs) {
@@ -152,11 +174,13 @@ function FallbackNotice({ englishUrl }: { englishUrl: string }) {
 }
 
 export default function DocsRoute({ loaderData }: Route.ComponentProps) {
-  const { pageTree, lang, path, markdownUrl, englishUrl, seo, full, footer } =
-    useFumadocsLoader(loaderData);
+  const { sidebar, lang, path, markdownUrl, englishUrl, seo, full, footer } =
+    loaderData;
   const page = docsClient.getPage(path);
   if (!page) throw new Error(`Missing MDX page: ${path}`);
-  const { toc } = use(page.load());
+  const content = page.load();
+  const pageTree = useSidebar(sidebar, lang);
+  const { toc } = use(content);
   return (
     <DocsLayout tree={pageTree} {...baseOptions(lang)}>
       <DocsPage toc={toc} full={full} footer={{ items: footer }}>

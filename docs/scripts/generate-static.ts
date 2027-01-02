@@ -4,8 +4,10 @@
  * (404.html, sitemap, robots.txt, llms.txt, Markdown copies of each page,
  * social cards).
  */
+import { once } from 'node:events';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { formatRatio, sourceLine } from '../src/lib/benchmarks';
 import {
@@ -16,8 +18,9 @@ import {
 import { hasFullHistory } from '../src/lib/git-dates.server';
 import type { Locale } from '../src/lib/i18n';
 import { pageBodyMarkdown } from '../src/lib/markdown';
-import { searchIndex } from '../src/lib/search-index.server';
+import { searchOptions } from '../src/lib/search-index.server';
 import { docDescription, markdownPath } from '../src/lib/seo';
+import { buildSidebar } from '../src/lib/sidebar.server';
 import {
   docsVersion,
   githubUrl,
@@ -492,7 +495,27 @@ export function drawCards() {
 
 /* ------------------------------------------------------------------ */
 
-/** Everything but the social cards, once the pages are prerendered */
+// Tokenization is CPU-bound. Give each worker just the structured records,
+// not the MDX modules, and write the large JSON directly from the worker.
+export async function writeSearchIndexes() {
+  const dir = path.join(outDir, 'api/search');
+  await fs.mkdir(dir, { recursive: true });
+  await Promise.all(
+    locales.map(async (lang) => {
+      const worker = new Worker(path.resolve('scripts/search-worker.ts'), {
+        workerData: {
+          file: path.join(dir, `${lang}.json`),
+          options: await searchOptions(lang),
+        },
+      });
+      const [code] = await once(worker, 'exit');
+      if (code !== 0)
+        throw new Error(`${lang} search worker exited with ${code}`);
+    }),
+  );
+}
+
+/** The remaining files, once the pages are prerendered */
 export async function generateStatic() {
   // Cloudflare serves /404.html (status 404) for unknown paths. It is shown at
   // any URL, so it must not hydrate: the router would try to load that URL.
@@ -517,12 +540,8 @@ export async function generateStatic() {
     write('robots.txt', robots()),
   ];
   for (const locale of locales) {
-    tasks.push(
-      write(
-        `api/search/${locale}.json`,
-        JSON.stringify(await searchIndex(locale)),
-      ),
-    );
+    const { url, tree } = await buildSidebar(locale);
+    tasks.push(write(url.slice(1), tree.data));
     const list = llmsList(locale);
     const full = await llmsFull(locale, false);
     const reference = await llmsFull(locale, true);
@@ -559,7 +578,7 @@ export async function generateStatic() {
 // `bun run generate:static` (vite-node --mode scripts), after `react-router build`
 if (import.meta.env.MODE === 'scripts') {
   try {
-    await Promise.all([generateStatic(), drawCards()]);
+    await Promise.all([generateStatic(), drawCards(), writeSearchIndexes()]);
   } catch (error) {
     console.error(error);
     process.exit(1);

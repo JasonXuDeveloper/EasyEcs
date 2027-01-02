@@ -112,7 +112,7 @@ function isStaleBuild(error: unknown) {
   if (isRouteErrorResponse(error)) return error.status === 404;
   return (
     error instanceof Error &&
-    /dynamically imported module|Importing a module script failed|Unable to preload|error loading dynamically/i.test(
+    /dynamically imported module|Importing a module script failed|Unable to preload|error loading dynamically|^Sidebar 404:/i.test(
       error.message,
     )
   );

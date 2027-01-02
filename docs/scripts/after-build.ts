@@ -4,24 +4,31 @@
  * build, so it shares the compiled pages (src/lib/source) with the prerender
  * instead of compiling every page a third time.
  *
- * - `beforePrerender`: the social cards need only the pages' data, so sharp
- *   draws them on its own threads while the prerender renders on this one.
+ * - `beforePrerender`: draw cards and index the compiled pages on other threads.
  * - `afterPrerender`: the files made from the prerendered pages, then the
  *   checks over the finished build/client (they need the cards).
  */
-import { drawCards, generateStatic } from './generate-static';
+import {
+  drawCards,
+  generateStatic,
+  writeSearchIndexes,
+} from './generate-static';
 import { lintSeo } from './lint-seo';
 
-let cards: Promise<void> | undefined;
+async function buildAssets() {
+  await Promise.all([drawCards(), writeSearchIndexes()]);
+}
+
+let assets: Promise<void> | undefined;
 
 export function beforePrerender() {
-  cards = drawCards();
+  assets = buildAssets();
   // Awaited after the prerender; a failure before that is not unhandled.
-  cards.catch(() => {});
+  assets.catch(() => {});
 }
 
 export async function afterPrerender() {
-  await generateStatic();
-  await (cards ?? drawCards());
+  if (!assets) throw new Error('Static assets were not started');
+  await Promise.all([generateStatic(), assets]);
   lintSeo();
 }

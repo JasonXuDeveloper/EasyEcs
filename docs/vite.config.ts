@@ -1,4 +1,11 @@
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  globSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { reactRouter } from '@react-router/dev/vite';
@@ -7,6 +14,33 @@ import { fumadocsMdx } from 'fumadocs-mdx/vite';
 import { defineConfig, type Plugin } from 'vite';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+
+// Fumadocs checks the MDX text, not the compiler settings or files expanded by
+// <include>. Frontmatter (including Git dates) is loaded separately on every build.
+function mdxCacheDir() {
+  const inputs = new Set([
+    'bun.lock',
+    'source.config.ts',
+    'src/lib/collections.ts',
+    'src/lib/cjk.ts',
+    'src/lib/mermaid.ts',
+    'src/lib/search-skip.ts',
+  ]);
+  for (const file of globSync('content/**/*.mdx', { cwd: root })) {
+    const text = readFileSync(path.join(root, file), 'utf8');
+    for (const [, target] of text.matchAll(
+      /<include\b[^>]*>([^<]+)<\/include>/g,
+    ))
+      inputs.add(path.join(path.dirname(file), target.trim().split('#')[0]));
+  }
+  const key = createHash('sha256').update(process.version);
+  for (const file of [...inputs].sort())
+    key
+      .update(file)
+      .update('\0')
+      .update(readFileSync(path.resolve(root, file)));
+  return path.join(root, 'node_modules/.cache/easyecs-mdx', key.digest('hex'));
+}
 
 /**
  * The search records are only used to build /api/search/{lang}.json.
@@ -116,9 +150,15 @@ function analyzerRules() {
 
 // `--mode scripts`: the scripts in scripts/ (run with vite-node) only load the
 // content, compiled without diagrams or highlighting (source.config.ts).
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   if (mode === 'scripts') process.env.DOCS_CONTENT_ONLY = '1';
-  const mdx = fumadocsMdx({ macro: { include: 'src/lib/collections.ts' } });
+  const mdx = fumadocsMdx({
+    macro: { include: 'src/lib/collections.ts' },
+    globalOptions:
+      command === 'build' && mode !== 'scripts'
+        ? { experimentalBuildCache: mdxCacheDir() }
+        : undefined,
+  });
   return {
     plugins:
       mode === 'scripts'

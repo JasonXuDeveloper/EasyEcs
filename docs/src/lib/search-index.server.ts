@@ -1,9 +1,9 @@
-import { initAdvancedSearch } from 'fumadocs-core/search/server';
+import type { AdvancedOptions } from 'fumadocs-core/search/server';
 import type { Locale } from './i18n';
 import { source } from './source';
 
 // Fumadocs 17 exports a single database. Keep each language a separate download.
-export async function searchIndex(lang: Locale) {
+export async function searchOptions(lang: Locale) {
   const indexes = await Promise.all(
     source.getPages(lang).map(async (page) => ({
       id: page.url,
@@ -13,8 +13,8 @@ export async function searchIndex(lang: Locale) {
       structuredData: await page.data.structuredData(),
     })),
   );
-  return initAdvancedSearch({
+  return {
     language: lang === 'en' ? 'english' : 'multilingual',
     indexes,
-  }).export();
+  } satisfies AdvancedOptions;
 }
