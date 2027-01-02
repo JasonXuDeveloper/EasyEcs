@@ -13,7 +13,7 @@ bun run dev              # http://localhost:5173
 bun run check            # tsc, Biome, links + anchors + icons (scripts/lint-links.ts), Chinese terms (lint-terms.ts),
                          # public names (lint:coverage), the README's numbers (lint:readme)
 bun run build            # git history, benchmark sync, prerender with scripts/after-build.ts (an entry of
-                         # the server build, on the pages the prerender compiled: social cards drawn during the
+                         # the server build, on the pages the prerender compiled: cards and search built during the
                          # prerender, then the static files -> build/client and lint:seo), lint:search
 bun run lint:seo         # titles, descriptions, canonical, hreflang, cards, JSON-LD, sitemap, robots, llms files
 bun run lint:terms       # the Chinese pages use the glossary's terms (tools/docs/ApiDocs/zh/README.md)
@@ -30,7 +30,9 @@ bun run og:github        # redraw the repository's social preview (../.github/so
 bun run favicons         # favicons from public/icon.svg
 ```
 
-Node 26 LTS (`.node-version`), Bun 1.5.0. Dependency versions are pinned; `patches/` holds the patched packages.
+Use the latest stable Node and Bun, not older compatibility targets (L92). Pin Node in `.node-version` and Bun in
+`package.json` (`packageManager`); CI reads both. Keep `engines` and both Pages environments below in sync.
+Dependency versions are pinned; `patches/` holds the patched packages.
 CI runs `bun run check` on every change under `docs/` (`.github/workflows/docs.yml`); Cloudflare runs only the build.
 
 ## Structure
@@ -49,7 +51,8 @@ app/                     routes: home.tsx (landing page, bilingual copy; its loa
                          ../README.md so DocCheck covers the same example), docs.tsx, not-found,
                          redirect-root (/ -> /en or /zh), search.ts (development endpoint only)
 src/lib/                 site.ts (domain, links, product summary), seo.ts (meta, hreflang, JSON-LD), source.ts,
-                         collections.ts (MDX macro and lazy browser pages), git-dates.server.ts (first publication),
+                         collections.ts (MDX macro and lazy browser pages), sidebar.server.ts (one tree per language),
+                         git-dates.server.ts (first publication),
                          i18n.ts / i18n-ui.ts, benchmarks.ts, markdown.tsx (the .md copies), mermaid.ts (SVG),
                          search-index.server.ts, search.ts (ranking), search-skip.ts (`{/* search: skip */}`)
 src/components/          bench-data.tsx (BenchValue, BenchTable, BenchSource), charts/ (visx BarChart, PeerChart,
@@ -61,7 +64,7 @@ functions/               Cloudflare Pages Functions: [[path]].ts (locale redirec
 public/                  _redirects, _headers, _routes.json, icons, manifest, demo/ (the live demo's .NET runtime)
 scripts/                 check-site.ts (headless smoke test), git-history.ts, sync-benchmarks.ts, sync-readme.ts
                          (the README's numbers),
-                         after-build.ts (the build's afterBuild entry: cards, then generate-static.ts and lint-seo.ts),
+                         after-build.ts (cards and search-worker.ts, then generate-static.ts and lint-seo.ts),
                          generate-static.ts, og.ts, lint-links.ts, lint-terms.ts, lint-coverage.ts, lint-seo.ts, lint-search.ts
                          (+ search-expectations.json), generate-favicons.ts, build-demo.sh (+ demo-source.sh: the hash
                          of the demo's sources, public/demo/source.sha256, which CI compares)
@@ -77,6 +80,12 @@ scripts/                 check-site.ts (headless smoke test), git-history.ts, sy
   browser client. There are no generated `.source` imports or postinstall step.
 - A page description belongs in its metadata, search index and adjacent pages' footer links. Do not serialize all
   page descriptions into every sidebar: the docs route looks up the previous and next pages with `findNeighbour`.
+  Production prerenders the navigation and preloads a single hashed sidebar JSON per language for hydration and
+  client navigation. Dev keeps the tree inline so edits show up without rebuilding.
+- Fumadocs' `experimentalBuildCache` checks the MDX text only. `mdxCacheDir` in `vite.config.ts` also keys the
+  build cache on the toolchain, plugins and files expanded by `<include>`. Add new compiler inputs there.
+  Frontmatter and Git dates load separately. Measure builds with and without `node_modules/.cache/easyecs-{mdx,og}`;
+  a local cache hit is not a Cloudflare build time.
 - A new MDX component needs a Markdown form in `src/lib/markdown.tsx`.
 - Page and folder icons are names from lucide's `icons` table, not alias exports; `bun run lint:links` fails on an
   unknown one.
@@ -234,7 +243,7 @@ scripts/                 check-site.ts (headless smoke test), git-history.ts, sy
 | Root directory | `docs` |
 | Build command | `bun run build` |
 | Build output directory | `build/client` |
-| Environment variable | `BUN_VERSION=1.5.0` |
+| Build variables (Production and Preview) | `NODE_VERSION=26.15.1`, `BUN_VERSION=1.5.0` |
 | Compatibility flags | `nodejs_compat` |
 | Build watch paths | include `docs/*`; exclude `docs/plans/*` and `docs/owner-review.md` (paths from the repository root; a push of 20+ commits always builds) |
 | Secrets (Production) | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` |
