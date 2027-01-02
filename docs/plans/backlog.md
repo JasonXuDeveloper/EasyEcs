@@ -2273,6 +2273,8 @@ numbers are written once about the final code).
 - [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (`tools/perf/arm64.sh`; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
       record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
       recorded where the file says.
+      First full run in (2027-01-02): every open gate confirmed; two slower rows found and fixed (`Brake`, `Pick`). Left: the second,
+      one-hour run (`--fresh checks pairs held heap`), which proves the two fixes and decides D199 and mimalloc on osx-arm64.
 - [x] **5a. Home page, README, comparison** (owner, L63), before 6:
       - [x] **Comparison cases** (merged 2026-12-25): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
             release); new cases: arithmetic under a condition with a total (with a hand-written Friflo SIMD loop), and
