@@ -15,7 +15,10 @@ export const docs = defineDocs({
     }),
     lastModified: true,
     // The site's Markdown renderer expands benchmark and demo components itself.
-    postprocess: { includeProcessedMarkdown: false },
+    postprocess: {
+      includeProcessedMarkdown: false,
+      extractLinkReferences: process.env.DOCS_CONTENT_ONLY === '1',
+    },
   },
 });
 

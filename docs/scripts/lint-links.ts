@@ -1,6 +1,6 @@
 /**
  * Checks every internal link in the docs: the target page must exist and,
- * when the link has a #fragment, the target page must have that heading.
+ * when the link has a #fragment, the target page must have that heading or accordion.
  * Also checks every page and folder icon: Fumadocs looks it up in lucide's
  * `icons` table, which leaves out alias names such as `History`, and only
  * logs a warning for a name it does not find (the sidebar shows no icon).
@@ -10,6 +10,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { icons } from 'lucide-react';
+import { accordionId } from '../src/lib/accordion';
 import { isFallback, source } from '../src/lib/source';
 
 type Page = ReturnType<typeof source.getPages>[number];
@@ -22,25 +23,25 @@ const pages = allPages.filter((page) => !isFallback(page, page.locale ?? 'en'));
 // Links to pages that are not docs pages
 const otherPages = new Set(['/en', '/zh']);
 
-const headings = new Map<Page, Set<string>>();
-async function headingsOf(page: Page) {
-  let ids = headings.get(page);
-  if (!ids) {
-    const { toc } = await page.data.load();
-    ids = new Set(toc.map((item) => decodeURIComponent(item.url.slice(1))));
-    headings.set(page, ids);
-  }
-  return ids;
-}
-
-function linksOf(content: string) {
-  const links: string[] = [];
-  // Skip code blocks and inline code
+async function pageLinks(page: Page, errors: string[]) {
+  const { toc, extractedReferences } = await page.data.load();
+  if (!extractedReferences) throw new Error(`Missing links: ${page.path}`);
+  const ids = new Set(toc.map((item) => decodeURIComponent(item.url.slice(1))));
+  const links = extractedReferences.map(({ href }) => href);
+  // Fumadocs resolves Markdown links and definitions, but not JSX props on Cards.
+  const content = await page.data.getText('raw');
   const text = content.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
-  for (const match of text.matchAll(/\]\(([^)\s]+)\)/g)) links.push(match[1]);
   for (const match of text.matchAll(/href=["']([^"']+)["']/g))
     links.push(match[1]);
-  return links;
+  for (const [tag] of text.matchAll(/<Accordion\s[^>]*>/g)) {
+    const title = /\btitle=["']([^"']+)["']/.exec(tag)?.[1];
+    const id =
+      /\bid=["']([^"']+)["']/.exec(tag)?.[1] ?? (title && accordionId(title));
+    if (!id) errors.push(`${page.path}: missing accordion id on ${tag}`);
+    else if (ids.has(id)) errors.push(`${page.path}: duplicate anchor #${id}`);
+    else ids.add(id);
+  }
+  return { page, links, ids };
 }
 
 function iconErrors(dir = 'content'): string[] {
@@ -62,11 +63,13 @@ function iconErrors(dir = 'content'): string[] {
 }
 
 async function main() {
-  const errors: string[] = iconErrors();
-
+  const errors = iconErrors();
+  const index = new Map<string, Awaited<ReturnType<typeof pageLinks>>>();
   for (const page of pages) {
-    const content = await page.data.getText('raw');
-    for (const link of linksOf(content)) {
+    index.set(page.path, await pageLinks(page, errors));
+  }
+  for (const { page, links } of index.values()) {
+    for (const link of links) {
       if (/^(https?:|mailto:)/.test(link)) continue;
 
       const [rawPath, rawHash] = link.split('#');
@@ -83,8 +86,8 @@ async function main() {
         continue;
       }
       const hash = rawHash && decodeURIComponent(rawHash);
-      if (hash && !(await headingsOf(target)).has(hash)) {
-        errors.push(`${page.path}: no heading #${hash} in ${path}`);
+      if (hash && !index.get(target.path)?.ids.has(hash)) {
+        errors.push(`${page.path}: no anchor #${hash} in ${path}`);
       }
     }
   }

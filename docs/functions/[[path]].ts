@@ -1,3 +1,5 @@
+import { isMarkdownPreferred } from 'fumadocs-core/negotiation';
+
 interface Env {
   ASSETS: Fetcher;
 }
@@ -58,14 +60,17 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     });
   }
 
-  if (prefersMarkdown(request) && docsMarkdownPattern.test(url.pathname)) {
+  const markdown = isMarkdownPreferred(request, {
+    markdownMediaTypes: ['text/markdown', 'text/x-markdown'],
+  });
+  if (markdown && docsMarkdownPattern.test(url.pathname)) {
     return serveMarkdown(context, url);
   }
 
   // The home pages in Markdown are their language's llms.txt: what EasyEcs
   // is, the key facts and every page.
   const home = homePattern.exec(url.pathname);
-  if (home && prefersMarkdown(request)) {
+  if (home && markdown) {
     const response = await context.env.ASSETS.fetch(
       new URL(`/${home[1]}/llms.txt`, url),
     );
@@ -118,20 +123,6 @@ function shouldBypass(pathname: string) {
 
   const extension = pathname.match(/\.[a-z0-9]+$/i)?.[0].toLowerCase();
   return extension ? bypassExtensions.has(extension) : false;
-}
-
-function prefersMarkdown(request: Request) {
-  const accept = request.headers.get('accept');
-  if (!accept) return false;
-
-  const parts = accept.split(',').map((part) => part.trim().toLowerCase());
-  const markdownIndex = parts.findIndex((part) =>
-    part.startsWith('text/markdown'),
-  );
-  if (markdownIndex === -1) return false;
-
-  const htmlIndex = parts.findIndex((part) => part.startsWith('text/html'));
-  return htmlIndex === -1 || markdownIndex < htmlIndex;
 }
 
 async function serveMarkdown(

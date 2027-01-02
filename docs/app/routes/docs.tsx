@@ -12,11 +12,12 @@ import {
   DocsPage,
   DocsTitle,
   EditOnGitHub,
+  MarkdownCopyButton,
 } from 'fumadocs-ui/layouts/docs/page';
 import { use, useMemo } from 'react';
 import { preload } from 'react-dom';
 import { Link } from 'react-router';
-import { LLMCopyButton, ViewOptions } from '@/components/ai/page-actions';
+import { ViewOptions } from '@/components/ai/page-actions';
 import { handlePageFeedback } from '@/components/feedback/actions';
 import { BlockFeedbackProvider, Feedback } from '@/components/feedback/client';
 import { LastUpdated } from '@/components/last-updated';
@@ -187,7 +188,7 @@ export default function DocsRoute({ loaderData }: Route.ComponentProps) {
         <DocsTitle>{seo.title}</DocsTitle>
         <DocsDescription className="mb-0">{seo.description}</DocsDescription>
         <div className="mb-4 flex flex-row items-center gap-2 border-b pt-2 pb-4">
-          <LLMCopyButton markdownUrl={markdownUrl} locale={lang} />
+          <MarkdownCopyButton markdownUrl={markdownUrl} />
           <ViewOptions
             markdownUrl={markdownUrl}
             githubUrl={`${contentBlobUrl}/${path}`}

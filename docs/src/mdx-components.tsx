@@ -21,8 +21,19 @@ import { EcsDemo } from '@/components/demo';
 import { FeedbackBlock } from '@/components/feedback/client';
 import { Mermaid } from '@/components/mermaid';
 import { Stat, Stats } from '@/components/stats';
+import { accordionId } from '@/lib/accordion';
 
 type Block = { 'data-block'?: string };
+
+function ExampleAccordion({
+  id,
+  title,
+  ...props
+}: ComponentProps<typeof Accordion>) {
+  const anchor =
+    id ?? (typeof title === 'string' ? accordionId(title) : undefined);
+  return <Accordion {...props} id={anchor} title={title} />;
+}
 
 function paragraph(props: ComponentProps<'p'> & Block) {
   if (props['data-block'] !== 'feedback' || !props.id) return <p {...props} />;
@@ -50,7 +61,7 @@ export const mdxComponents: MDXComponents = {
   img: (props: ComponentProps<'img'>) => (
     <ImageZoom {...(props as ComponentProps<typeof ImageZoom>)} />
   ),
-  Accordion,
+  Accordion: ExampleAccordion,
   Accordions,
   BenchChart,
   BenchSource,

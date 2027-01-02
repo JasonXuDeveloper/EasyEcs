@@ -57,6 +57,13 @@ try {
   );
   assert.match(markdown, /```csharp\n[\s\S]*Vector512/);
   assert.match(markdown, /```mermaid\nflowchart/);
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+  await page.getByRole('button', { name: 'Copy Markdown' }).click();
+  await page.getByRole('button', { name: 'Copied Markdown' }).waitFor();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    markdown,
+  );
 
   await page.locator('#nd-sidebar a[href="/en/docs/ai"]').click();
   await page
@@ -106,6 +113,32 @@ try {
     .waitFor();
   assert.equal(sidebars.length, 2, 'One sidebar request per language');
   assert.match(sidebars[1], /^\/assets\/sidebar-zh-/);
+  await page.getByRole('button', { name: '打开', exact: true }).click();
+  await page.getByRole('link', { name: '查看 Markdown 原文' }).waitFor();
+  for (const name of ['Cursor', 'T3 Chat', 'ChatGPT', 'Claude', 'Scira AI']) {
+    const href = await page
+      .getByRole('link', { name: `在 ${name} 中打开` })
+      .getAttribute('href');
+    assert.ok(href);
+    const params = new URL(href).searchParams;
+    assert.ok(
+      params
+        .get(name === 'Cursor' ? 'text' : 'q')
+        ?.includes('https://ecs.xgamedev.net/zh/docs/ai.md'),
+    );
+  }
+
+  await page.goto(
+    `${origin}/zh/docs/guide/changes/change-tracking#file-systems.cs`,
+  );
+  const example = page.locator('[id="file-systems.cs"]');
+  await example.locator('button[aria-expanded="true"]').waitFor();
+  await example.getByRole('button', { name: '复制链接' }).click();
+  await example.getByRole('button', { name: '已复制链接' }).waitFor();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    page.url(),
+  );
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
