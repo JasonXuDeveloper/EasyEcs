@@ -197,7 +197,7 @@ world.Load(output.WrittenSpan);  // 组件里存的 EntityId 仍然指向同样�
 
 ## World 很大的服务器该用什么 GC 设置？ [#gc-settings]
 
-保持默认。World 的非托管列和实体记录是原生内存，GC 设置管不到（[D170](/zh/docs/decisions#d170-mimalloc)）；含引用类型的列仍在
+保持默认。World 的非托管列和实体记录是原生内存（Apple 芯片的 Mac 除外），GC 设置管不到（[D170](/zh/docs/decisions#d170-mimalloc)）；含引用类型的列仍在
 GC 堆上。想在需要它的那个 tick 之前就把大 World 的内存分配好，就用 `Reserve`
 （[预留](/zh/docs/performance#cold-create)）。EasyEcs 自己不设置任何 GC 选项：它们由宿主决定。
 

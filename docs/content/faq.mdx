@@ -241,7 +241,7 @@ so the tick that fills it pays no page fault ([D163](/en/docs/decisions#d163-pop
 
 ## Which GC settings should a server with large worlds use? [#gc-settings]
 
-Keep the defaults. A world's unmanaged columns and entity records are native memory, which GC settings do not manage
+Keep the defaults. A world's unmanaged columns and entity records are native memory (but on Macs with Apple silicon), which GC settings do not manage
 ([D170](/en/docs/decisions#d170-mimalloc)); columns of types with references stay on the GC heap. To allocate a
 large world's memory before the tick that needs it, `Reserve` it
 ([reservations](/en/docs/performance#cold-create)). EasyEcs sets no GC setting itself: they are the host's.

@@ -151,7 +151,7 @@ major or minor version that needs code changes? The
 
 - A world's unmanaged memory comes from mimalloc: fewer gen2 collections and faster creation, growth, capture and load.
   The package carries it for Linux, Windows and macOS (x64 and ARM64), links it into Native AOT programs and builds it
-  into WebAssembly apps; elsewhere the memory stays on the .NET heap. See the
+  into WebAssembly apps; elsewhere, and by default on Macs with Apple silicon, the memory stays on the .NET heap. See the
   [decision](/en/docs/decisions#d170-mimalloc).
 - Large worlds on Linux use 2 MiB pages, and a `Reserve` pays its page faults up front. See the
   [decision](/en/docs/decisions#d163-populate-reservations).

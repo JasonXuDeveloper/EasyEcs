@@ -134,7 +134,7 @@ icon: RotateCcwClock
 ### 性能 [#v4-8-0-performance]
 
 - World 的非托管内存改由 mimalloc 分配：gen2 回收更少，创建、扩容、捕获和加载更快。包里带有 Linux、Windows 和 macOS（x64 与
-  ARM64）的库，Native AOT 程序静态链接它，WebAssembly 应用在构建时编译它；其他平台内存仍在 .NET 堆上。见
+  ARM64）的库，Native AOT 程序静态链接它，WebAssembly 应用在构建时编译它；其他平台，以及默认情况下 Apple 芯片的 Mac，内存仍在 .NET 堆上。见
   [决策](/zh/docs/decisions#d170-mimalloc)。
 - Linux 上的大 World 使用 2 MiB 页，`Reserve` 时就把缺页做完。见[决策](/zh/docs/decisions#d163-populate-reservations)。
 - `Capture(into)` 和 `Restore` 只复制上次之后写过的部分，超过末级缓存的复制绕过缓存写入，向量循环写它不读取的列时也一样。克隆或预制体实例共享缓冲列表，直到

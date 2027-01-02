@@ -4211,7 +4211,7 @@ ARM64, where all its rows run one by one: on the M4 its table lookups, forced, w
 the job for every row, 1.23 to 1.47 times slower than the plain row loop. They now copy an `in` singleton of up to four values
 once per run, as the vector loop does: with AVX2, which refuses the same method, 1,000 rows went from 0.97 to 0.72 µs, level with the
 plain loop. Running the method's own row job there instead was tried first: it still read through the job, and rows with holes lost
-half their speed.
+half their speed. On the M4 the method is now level with the plain loop, 1.00 and 1.02 times its time.
 
 ## D147. Prefetching, behind a cache-size gate per form [#d147-prefetching]
 
@@ -4666,7 +4666,7 @@ IL-identical for the aliases and parentheses.
 **Decision.** Every unmanaged buffer a world owns (entity records and rows, unmanaged columns, presence bits, tick
 summaries, free ids, relation links, snapshot copies, sort and pair scratch) lives on 64-byte-aligned blocks of mimalloc
 v2.1.7, carried by the package for six runtimes. Managed columns and arrays of references stay on the GC heap. Where the
-library does not load, the pinned heap is used.
+library does not load, and by default on a Mac with Apple silicon, the pinned heap is used.
 - **A replaced block is freed late**, once no pass runs, since a pass may hold an address into it; what `TrimExcess`
   lets go waits for the next update or trim. `Dispose` frees all but the records (stale handles still read them).
 - **Freed memory stays mapped for 1 s** unless `MIMALLOC_PURGE_DELAY` says otherwise: at the default 10 ms the next
@@ -4694,6 +4694,24 @@ ran with its blocks from three allocators, against the code before it:
 The slow row was slow on all three: its cost was in how the code reached a column, not in the memory, and it was
 fixed there (a column's address, presence bits and ticks come from its entry alone). Mimalloc is the fastest of the
 three wherever memory is allocated, so it stays.
+
+**Apple silicon.** On an Apple M4 (three alternating rounds of two processes a side; the fastest process of each) the trade is the
+other way round, so a Mac with Apple silicon keeps the pinned heap:
+
+| | mimalloc against the pinned heap |
+| --- | --- |
+| grow and trim a table of 100,000 / 4M rows | 0.60x / 0.38x |
+| the battle server's tick, 100,000 units | 1.31x |
+| the world simulation's tick, 10,000 / 100,000 entities | 1.17x / 1.13x |
+| capture a whole copy, 100,000 / 4M entities | 1.79x / 1.22x |
+| restore a whole copy, 100,000 / 4M entities | 2.14x / 1.20x |
+| save a snapshot | 1.22x |
+
+Mimalloc still wins wherever a world grows, but a world grows once and ticks for hours. Why the same loops run slower over its blocks is
+not known: it shows only on that hardware. A program that makes and drops worlds all the time can take mimalloc there with
+`<RuntimeHostConfigurationOption Include="EasyEcs.NativeColumns" Value="true" />` in its project; `false` turns it off anywhere.
+
+A pinned block is an array of 64-byte lines, not of bytes, so a column may pass the 2^31 elements an array holds.
 
 **Considered.** `NativeMemory`, the C runtime's allocator (about the pinned heap's time; glibc's was 1.4-2.4x slower at
 1-4M rows); `GC.AddMemoryPressure` (starts the collections being removed); freeing at once (unsafe for passes in
@@ -5364,6 +5382,9 @@ written before the loop and again after rows the method ran, which left the JIT 
 loop. Tables in an `[InlineArray]` gain from it too: `KernelBenchmark`'s `SteerTable` over 1,000 rows goes from 792-798 ns to
 721-749.
 
+On ARM64 one table lookup covers the whole table, where each register was once looked up on its own and merged: on an Apple M4
+`PickGenerated` was 1.2 times slower than row by row at 100,000 rows; `Pick` and `PickPoint` are now 1.35 to 2.1 times faster.
+
 **Considered.**
 - **A local per element and step**, broadcast before the loop. Sixteen points of two fields are 32 vectors, more than there
   are registers, and they take the job past what the JIT inlines into a pass. A broadcast from memory is part of the load.
@@ -5620,7 +5641,8 @@ frame. It does so from 64 rows on.
 **Why.** ARM64 has no operation that spreads a number from memory over the lanes as part of an addition or a compare. Each constant
 was a load of its own for every vector of rows. x64 has that operation, so nothing changes there.
 
-**Numbers.** On an Apple M4, a hand-written loop of this form went from 2.79 to 2.41 ns a row.
+**Numbers.** On an Apple M4, a hand-written loop of this form went from 2.79 to 2.41 ns a row. The generated
+loop of `SteerGenerated` takes 0.82 of its time before at 1,000 rows, and is level at 100,000 (four alternating rounds).
 
 ## D200. A pass goes on when only its own entity changed [#d200-own-row-changes]
 

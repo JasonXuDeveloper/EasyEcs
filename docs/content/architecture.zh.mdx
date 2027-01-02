@@ -121,7 +121,7 @@ flowchart LR
 
 - **原生内存。** World 拥有的所有非托管缓冲（实体记录和行、非托管列、存在位、变更 tick 摘要、空闲 id、关系链接、快照副本、排序和配对
   的临时空间）都是 [mimalloc](https://github.com/microsoft/mimalloc) 上按 64 字节对齐的块，包里带着六个运行时的库，分配和扩容它们
-  不会触发垃圾回收。含引用类型的列和值索引的 id 列表仍在 GC 堆上；库加载不了时用固定对象堆
+  不会触发垃圾回收。含引用类型的列和值索引的 id 列表仍在 GC 堆上；库加载不了时，以及在 Apple 芯片的 Mac 上，用固定对象堆
   （[D170](/zh/docs/decisions#d170-mimalloc)、[D171](/zh/docs/decisions#d171-mimalloc-aot-wasm)）。
 - **释放 World 时释放它的内存块。** 从未释放的 World 由终结器释放。
   [`DescribeTables`](/zh/docs/guide/production/diagnostics#tables) 报告每张表占的字节数。

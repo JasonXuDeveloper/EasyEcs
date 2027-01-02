@@ -145,7 +145,7 @@ flowchart LR
   change-tick summaries, free ids, relation links, snapshot copies, sort and pair scratch) is a 64-byte-aligned block
   of [mimalloc](https://github.com/microsoft/mimalloc), which the package carries for six runtimes, so allocating and
   growing them starts no garbage collection. Columns of types with references and value indexes' id lists stay on the
-  GC heap; where the library does not load, the pinned heap is used
+  GC heap; where the library does not load, and on Macs with Apple silicon, the pinned heap is used
   ([D170](/en/docs/decisions#d170-mimalloc), [D171](/en/docs/decisions#d171-mimalloc-aot-wasm)).
 - **Disposing a world frees its blocks.** A world never disposed is freed by a finalizer.
   [`DescribeTables`](/en/docs/guide/production/diagnostics#tables) reports the bytes of each table.
