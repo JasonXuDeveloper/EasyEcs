@@ -75,7 +75,9 @@ Each feature page has these parts, in this order, with these headings (Chinese i
 4. **Full example** [完整例子], on the page of a feature a short program can show alone:
    `## Full example [#full-example]`, one program that uses the feature on its own, as
    `<Accordions>` with an `<Accordion>` per file (`Components.cs`, `Systems.cs`, `Program.cs`, ...), then the output
-   it prints (a `text` fence, pasted from a real run) and a sentence on what to notice in it. Each file's fence is
+   it prints (a `text` fence, pasted from a real run) and a sentence on what to notice in it. Readers can copy a link
+   to a file (`Systems.cs` gets `#file-systems.cs`) and the accordion opens on arrival. For other titles or a
+   repeated file name set an explicit, unique `id` shared by both languages. Each file's fence is
    ` ```csharp title="Components.cs" doccheck=example `: DocCheck compiles the `example` fences of a page together, as
    one program apart from the page's other fences. The files read top-down: comments on their own line above the
    code they explain, one statement per line, lines of at most 100 characters, plumbing that is not the lesson in a

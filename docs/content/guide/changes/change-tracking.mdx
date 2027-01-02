@@ -273,26 +273,26 @@ component's removal stamps the row's change tick. A removed row is a row like an
 writes the entity's other components, and a batch method receives removed rows in runs.
 
 <Accordions>
-  <Accordion title="Once per removal">
+  <Accordion id="once-per-removal" title="Once per removal">
     An entity that lost `T` and still lacks it is visited once, by the system's first run after the removal.
     Removed again later, it is visited again.
   </Accordion>
-  <Accordion title="Removed and added back">
+  <Accordion id="removed-and-added-back" title="Removed and added back">
     Removed and added back before the system runs is not a removal (the entity has `T`). `[Changed<T>]` sees it
     instead, since adding writes the component.
   </Accordion>
-  <Accordion title="Destroyed entities">
+  <Accordion id="destroyed-entities" title="Destroyed entities">
     A destroyed entity has no row, so `[Removed<T>]` does not visit it. The [destroy log](#destroy-log) reports it
     instead: `world.DestroyedSince(tick, …)` lists the entities destroyed since a tick, for any number of readers. An
     entity retired by `Destroy` because it holds [cleanup components](/en/docs/guide/changes/cleanup-and-disable#cleanup-components)
     keeps its row until they go, but losing its other components is not a removal either: nothing reports it until the
     destroy log does, when it is freed.
   </Accordion>
-  <Accordion title="Lacking is not losing">
+  <Accordion id="lacking-is-not-losing" title="Lacking is not losing">
     An entity created, instantiated from a [prefab](/en/docs/guide/basics/prefabs) or cloned without `T` never lost it,
     so it is not reported.
   </Accordion>
-  <Accordion title="After a restore">
+  <Accordion id="after-a-restore" title="After a restore">
     After `world.Restore`, every restored row lacking `T` counts as removed, just as every row having it counts as
     written: a restore re-sends everything.
   </Accordion>

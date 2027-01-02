@@ -257,22 +257,22 @@ public ref struct ReplicateFire
 tick。被移除的行和普通行没有区别，方法照样能读写实体的其他组件，批处理方法也会成段地拿到这些行。
 
 <Accordions>
-  <Accordion title="每次移除只报告一次">
+  <Accordion id="once-per-removal" title="每次移除只报告一次">
     失去 `T` 且一直没有补回的实体，只会被移除之后系统的第一次运行访问一次。之后再次被移除，会再次被访问。
   </Accordion>
-  <Accordion title="移除后又加回">
+  <Accordion id="removed-and-added-back" title="移除后又加回">
     在系统运行之前移除又加回，不算移除（实体身上有 `T`）。这种情况由 `[Changed<T>]` 看到，因为添加组件本身就是一次写入。
   </Accordion>
-  <Accordion title="被销毁的实体">
+  <Accordion id="destroyed-entities" title="被销毁的实体">
     被销毁的实体已经没有行了，所以 `[Removed<T>]` 不会访问它。它们由[销毁日志](#destroy-log)报告：
     `world.DestroyedSince(tick, …)` 列出某个 tick 以来被销毁的实体，读取方有多少个都行。因持有
     [清理组件](/zh/docs/guide/changes/cleanup-and-disable#cleanup-components)而被 `Destroy` 变成退休的实体会保留它的行直到这些组件被移除，
     但它失去其他组件同样不算移除：在它被释放、由销毁日志报告之前，什么都不会报告它。
   </Accordion>
-  <Accordion title="没有不等于失去">
+  <Accordion id="lacking-is-not-losing" title="没有不等于失去">
     创建时就没有 `T`、从[预制体](/zh/docs/guide/basics/prefabs)实例化或克隆出来时就没有 `T` 的实体，从来没有失去过它，所以不会被报告。
   </Accordion>
-  <Accordion title="恢复快照之后">
+  <Accordion id="after-a-restore" title="恢复快照之后">
     `world.Restore` 之后，恢复出来且没有 `T` 的每一行都算作被移除，正如有 `T` 的每一行都算作被写入：恢复一次就是全量重发。
   </Accordion>
 </Accordions>

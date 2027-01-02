@@ -57,7 +57,8 @@ src/lib/                 site.ts (domain, links, product summary), seo.ts (meta,
                          search-index.server.ts, search.ts (ranking), search-skip.ts (`{/* search: skip */}`)
 src/components/          bench-data.tsx (BenchValue, BenchTable, BenchSource), charts/ (visx BarChart, PeerChart,
                          BenchChart), stats.tsx (Stats, Stat), count.tsx (Count), bars.tsx, demo/ (EcsDemo, the live
-                         demo), mermaid.tsx, search.tsx, feedback, page actions
+                         demo), mermaid.tsx, search.tsx, feedback, ai/page-actions.tsx (the Open menu keeps T3 Chat
+                         alongside Cursor and the other assistants; MarkdownCopyButton is Fumadocs')
 src/data/bench.json      every benchmark number the site shows (generated, committed)
 functions/               Cloudflare Pages Functions: [[path]].ts (locale redirect, markdown negotiation),
                          api/feedback.ts (GitHub Discussions)
@@ -86,7 +87,8 @@ scripts/                 check-site.ts (headless smoke test), git-history.ts, sy
   build cache on the toolchain, plugins and files expanded by `<include>`. Add new compiler inputs there.
   Frontmatter and Git dates load separately. Measure builds with and without `node_modules/.cache/easyecs-{mdx,og}`;
   a local cache hit is not a Cloudflare build time.
-- A new MDX component needs a Markdown form in `src/lib/markdown.tsx`.
+- A new MDX component needs a Markdown form in `src/lib/markdown.tsx`. `lint:links` uses Fumadocs MDX's
+  `extractedReferences` in scripts mode for inline and reference links, plus JSX links and accordion IDs.
 - Page and folder icons are names from lucide's `icons` table, not alias exports; `bun run lint:links` fails on an
   unknown one.
 - **Changelog** (`content/changelog.mdx` / `changelog.zh.mdx`): one section per release, newest first, headed with
@@ -151,7 +153,8 @@ scripts/                 check-site.ts (headless smoke test), git-history.ts, sy
   (hreflang alternates, `lastmod` from git), robots.txt (all crawlers, AI crawlers and Baiduspider named),
   `llms.txt`, `llms-full.txt` (the written pages; the decisions, the changelog and the migration page as links) and `llms-reference.txt` (the generated API reference, capped apart)
   and their `.zh` versions, a Markdown copy of every page (`<page>.md`, also served for
-  `Accept: text/markdown` by `functions/[[path]].ts`) and the social cards (`scripts/og.ts`).
+  `Accept: text/markdown` or `text/x-markdown` by `functions/[[path]].ts`, using Fumadocs content negotiation
+  with media quality weights) and the social cards (`scripts/og.ts`).
 - `scripts/lint-seo.ts` (last step of `bun run build`) fails on: a `<title>` over 60 characters (a Chinese character
   counts as two) or shared with another page, a description outside 70-160 characters (Chinese 40-90), a missing
   canonical, hreflang, Open Graph / Twitter tag or card, JSON-LD that does not parse or lacks its types, a page missing
@@ -214,7 +217,8 @@ scripts/                 check-site.ts (headless smoke test), git-history.ts, sy
 - Mermaid 13 renders directly in Node (`remarkMermaidSvg`, `src/lib/mermaid.ts`). Keep `chart` for Markdown,
   `svg` for the prerendered page and the intrinsic dimensions for Fumadocs' lightbox. Neither the build nor dev
   needs a browser. The reader gets a zoomable SVG, not the diagram engine. Scripts in content-only mode skip drawing.
-- Highlights emits HTML tokens. Preserve the language and text of every example in `src/lib/markdown.tsx`, and
+- Highlights emits only spans and escaped text for HTML tokens. `src/lib/markdown.tsx` removes the spans before
+  decoding entities once (`src/lib/html.ts`), without parsing another HTML tree. Preserve the language and text of every example and
   keep inactive tabs mounted in the prerender. After a framework upgrade check the HTML, `.md` copies, search and
   zoom, not only the types. Social cards reuse PNGs keyed by card text, font contents, renderer, logo and Sharp versions.
 - The browser bundle of a page leaves out `_markdown` and `structuredData` (build-time only, `vite.config.ts`); the
