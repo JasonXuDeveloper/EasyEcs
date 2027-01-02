@@ -1,54 +1,29 @@
-# The owner's hardware runs, after all code changes (internal, not published)
+# The owner's hardware runs (internal, not published)
 
-> The owner (2026-11-07): every run that needs hardware this VM does not have is the owner's, on an M4, once every code
-> change is done (backlog: "owner, after code"). The first full run is in (2027-01-02, below). What is left is a second,
-> shorter one, about an hour, on a quiet machine, plugged in, Low Power Mode off:
->
-> ```bash
-> git checkout master && git pull
-> tools/perf/arm64.sh --fresh checks pairs held heap
-> ```
->
-> Send `BenchmarkDotNet.Artifacts/arm64-results.tar.gz`. A run cut short goes on where it stopped when started again without `--fresh`.
-> It needs the .NET 11 SDK, git, cmake, the Xcode command line tools and cargo (it names what is missing).
-> The agent that reads the reports records the numbers in the decision records named here.
+> Every run that needs hardware this VM does not have is the owner's, on an M4, once every code change is done (owner,
+> 2026-11-07). **Done on 2027-01-02**: two runs of `tools/perf/arm64.sh` (Apple M4, macOS 27.0.1, .NET 10.0.0). Nothing is left. The
+> script stays for the next change to the ARM64 forms: `tools/perf/arm64.sh --fresh`, about an hour and a half, plugged in, Low
+> Power Mode off, the machine unused; its report is `BenchmarkDotNet.Artifacts/arm64-results.tar.gz`.
 
-## The first run (2027-01-02, Apple M4, macOS 27.0.1, .NET 10.0.0)
+## What each step decides, and what it said
 
-- `checks`: all passed.
-- `loops`, `aot`: every open form wins at both sizes, from 1.15 times (`Glide`, Native AOT, 100,000 rows) to 92 times (`Brighten`).
-  The refused forms, forced, gain nothing (`Brake` 1.02 and 0.84 times as fast as the rows, `Aim` no faster than the gate's choice):
-  the gates stay.
-- **`Brake`, whose form the gate refuses, ran 1.23 and 1.47 times slower than the plain row loop.** Found and fixed (D146): its rows
-  read the singleton through the job on every row.
-- `arrays`: `Wrap`, `Settle` and every other loop win, except **`Pick`** (an array read at a row's index): level at 1,000 rows, 1.2 times
-  slower at 100,000. Each lookup took a `TBL` per register and a merge; it takes one over all of them now (`TableLanes.Pick128`).
-- `held`, `heap`: **no answer.** The same code took up to 1.7 times as long from one run to the next (`held-head-1` against
-  `held-head-2`), which looks like macOS moving the process to the efficiency cores. mimalloc won at growth (3 times), captures of a
-  snapshot (3.6) and the world simulation (1.4), and lost at the full copy (1.3 to 1.7) and a snapshot's restore (1.3), one run of
-  each side. The script compares in alternating rounds now.
-
-Until 2027-01-01 this file held loose commands. They failed in zsh (it does not split `$F` into its words) and asked
-for two checkouts run by hand; the script replaces them.
-
-## What each step decides
-
-| Step | What it compares | What changes what |
+| Step | What changes what | 2027-01-02 |
 |---|---|---|
-| `checks` | The vector loop tests, the bodies of another assembly (`ForeignBodyTests`), the Native AOT app, the Rust host of `samples/Interop` | A failure is a bug on ARM64: fixed before the release |
-| `loops` | Vector loops (`Generated`) against the method row by row (`Scalar`), and the forms the ARM64 gate refuses, forced (`BrakeForced`, `AimForced`) | `Generated` slower at 100,000 rows -> the gate closes for that form; a forced form faster in both sizes -> the gate loosens (`Kernel.Wide.cs`), `ParityTests` rerun |
-| `aot` | The same pairs under Native AOT | `Generated` slower than `Scalar` only here -> the lane tables are read through the ILC listing and written as literals |
-| `arrays` | Loops over arrays, axes and random draws: `AxisLoopBenchmark`, `StaticArrayBenchmark`, `InlineArrayBenchmark`, `EntityRandomBenchmark` | `Wrap` or `Settle` slower than `Scalar` -> the shuffle count of the gate is set for ARM64 on its own; `PassEntityRandom` -> the random lanes stay closed there |
-| `pairs` | `Brake` and `Pick` row by row against their loops, three rounds: the two fixes of the first run | `Generated` slower in its fastest round -> its cause is found |
-| `held` | Constants held in registers (D199) against `9a200b77`, the commit before, four alternating rounds | `Steer` not faster -> the held constants (`HeldSteps`) go; anything slower -> its cause is found |
-| `heap` | A world's memory from mimalloc against the pinned heap, which EasyEcs uses without the library, three alternating rounds | mimalloc slower -> osx-arm64 keeps the pinned heap |
+| `checks` | A failure is a bug on ARM64: fixed before the release | passed twice: the vector loop tests, the Native AOT app, the Rust host |
+| `loops` | `Generated` slower than `Scalar` -> the gate closes for that form; a forced form faster in both sizes -> it loosens | every open form wins, 1.15 to 92 times; `Brake` and `Aim`, forced, gain nothing: the gates stay. `Brake`'s rows were 1.23 to 1.47 times slower than the plain loop: fixed (D146) |
+| `aot` | `Generated` slower only here -> the lane tables are written as literals | no such case: they stay statics (H5) |
+| `arrays` | `Generated` slower -> the gate is set for ARM64 on its own | all win but `Pick`, 1.2 times slower at 100,000 rows: fixed (`TableLanes.Pick128`, one `TBL`) |
+| `pairs` | `Generated` slower in its fastest round -> its cause is found | after the fixes: `Brake` level (1.00, 1.02), `Pick` and `PickPoint` 1.35 to 2.1 times faster than the rows |
 
-Dropped with the rewrite: the no-change check of `85e0394` against `d5e0227` (the lane tables under Native AOT). Both are
-months old and their code has changed since; `aot` answers the question for the code that ships. The demo in a browser: it is
-WebAssembly, the same on every machine, and CI and the site run it.
+Two more questions were answered once and left the script (git has the steps):
 
-By hand, optional: a Godot export of `samples/Godot` to iOS or Android starts, without the log line the fallback to the
-pinned heap writes.
+- **Constants held in registers (D199)** against the commit before them: `Steer` 0.82 of the time at 1,000 rows, level at 100,000: they stay.
+  `Hurt` and `Hit`, two axis loops run along, were within the noise (fastest process 0.86 to 1.07).
+- **mimalloc against the pinned heap**: faster only where a world grows; slower in ticks, copies and restores. A Mac with Apple silicon keeps
+  the pinned heap by default (D170, with the numbers).
+
+Noise: a process macOS puts on an efficiency core takes 1.5 to 1.7 times as long, for minutes. So sides alternate in rounds and the
+fastest process of each is read.
 
 ## Not on the M4
 

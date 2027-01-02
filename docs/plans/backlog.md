@@ -17,7 +17,7 @@ records in `docs-todos.md`.
       owner, 2026-11-07).
 - [ ] Delete the remote branch `research-copy-asm` (the proxy refused it from a session), together with every other
       finished branch, at the very end of the Finish chain, after master (Finish 6).
-- [ ] The hardware runs of `owner-m4.md`, after all code changes (marked "owner, after code" below).
+- [x] The hardware runs of `owner-m4.md` (the owner, 2027-01-02).
 - [ ] At the first release with EasyEcs.Native: publish `easyecs-sys`, `easyecs` and `easyecs-native` by hand from a
       logged-in machine, set up their Trusted Publishing, then run the Release workflow (L51; the verify skill's
       "Releases" has the commands). No repository secret.
@@ -2270,11 +2270,9 @@ numbers are written once about the final code).
             in 6, in both languages (`verify` and the release stay in 6).
 - [x] **4.** The `arm64` CI job's first run (owner's dispatch, `owner-m4.md`, "Not on the M4"): a wrong runner label fails at once
       and is fixed then.
-- [ ] **5.** "Owner, after code": the runs of `owner-m4.md` (`tools/perf/arm64.sh`; the x86 prefetch run is not made, owner 2026-11-07: the gates' decision
-      record says they were proven on this VM's 260 MiB LLC only and that a 32 MiB-LLC x86 run is what would move them), each result
-      recorded where the file says.
-      First full run in (2027-01-02): every open gate confirmed; two slower rows found and fixed (`Brake`, `Pick`). Left: the second,
-      one-hour run (`--fresh checks pairs held heap`), which proves the two fixes and decides D199 and mimalloc on osx-arm64.
+- [x] **5.** "Owner, after code": the M4 runs (`owner-m4.md`; two on 2027-01-02). Every open gate confirmed; two slower rows found, fixed
+      and measured again (`Brake`, `Pick`); D199 stays; a Mac with Apple silicon keeps the pinned heap (D170), which took columns past
+      2 GB for that (`PinnedLine`). The x86 prefetch run is not made (owner 2026-11-07; the gates' decision record says so).
 - [x] **5a. Home page, README, comparison** (owner, L63), before 6:
       - [x] **Comparison cases** (merged 2026-12-25): Arch 2.1.0 -> 3.2.0 (the others are at their latest stable
             release); new cases: arithmetic under a condition with a total (with a hand-written Friflo SIMD loop), and
@@ -2494,9 +2492,7 @@ numbers are written once about the final code).
             (taken out, L82); a reduction holding a nested struct runs row by row (docs/owner-review.md).
       How (owner, L73): SIMD and unconventional forms are tried; one general mechanism per concern, no special case for a
       benchmark.
-- [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, its macOS
-      link waits for the owner's M4; 7a and 7c not built, docs/owner-review.md; (1) and (4) are for ARM64: correct by CI's ARM64 job, their gain in the
-      generated loops still to be measured on the M4; L81; before 6, whose full run waits for it). Measured by the owner on an
+- [x] **5f. The owner's list for the vector loops** (built: D197 (1, 2, 3), D199 (4), D198 (7b); `FRAME=1 tools/perf/loopbound.sh` (5); (6) runs on Linux, and links on macOS (the M4's `checks`); 7a and 7c not built, docs/owner-review.md; (1) and (4) are for ARM64: correct by CI's ARM64 job, measured on the M4, D199; L81; before 6, whose full run waits for it). Measured by the owner on an
       M4 (ns a row, best of several rounds, results checked against the generated loops):
       - [x] (1) ARM64: the 128-bit `Interleaved.Load2/3/4` and `Store2/3/4` pin their column at every call, six frame stores per four
             rows: pin once before the loop. `Fall` 0.513 -> 0.366 at 1,024 rows, 0.498 -> 0.368 at 10,048. Not `AsPointer` as
@@ -2531,7 +2527,7 @@ numbers are written once about the final code).
 - [x] **6.** The numbers are in (run 53069329876, synced; the temporary trigger removed from benchmarks.yml); CI green on
       the final head (run 53139493785), the full gate green; the session links left the commit messages (L59,
       2027-01-01: 2,791 commits rewritten once, signed again, the same tree, cited hashes followed); then master. Left
-      to the owner: the finished branches, the M4 runs, the first publish of the bindings, the release.
+      to the owner: the finished branches, the first publish of the bindings, the release.
 
 ## Done this round (for the record)
 
