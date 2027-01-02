@@ -14,8 +14,9 @@ name: Release
 #             GitHub release: install line, the
 #            version's changelog section, every commit since the previous tag (.github/scripts/release-notes.sh), then
 #            GitHub's generated notes (What's Changed from the merged pull requests, New Contributors, Full Changelog). If it
-#            fails, fix the cause and use "Re-run failed jobs": the tag stays, NuGet skips a version it already has,
-#            the release is created once.
+#            fails, use "Re-run failed jobs": the tag stays, NuGet skips a version it already has, the release is created
+#            once. If this workflow itself was at fault, fix it on master and run it again with the same version: a tag
+#            without a GitHub release is published as it is, by the new workflow.
 # Trusted Publishing policies: nuget.org (owner JasonXuDeveloper, repository EasyEcs, workflow release.yml), crates.io
 # (each of easyecs-sys and easyecs: repository JasonXuDeveloper/EasyEcs, workflow release.yml) and npm (easyecs-native:
 # the same), the last two set up after the owner's first publish by hand (a registry trusts a workflow only for a package
@@ -49,15 +50,23 @@ jobs:
           fetch-depth: 0
 
       - name: Validate version
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::'$VERSION' is not a semantic version (x.y.z or x.y.z-suffix)"; exit 1
           fi
           if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
-            echo "::error::tag v$VERSION already exists (to retry publishing, re-run the failed job of its run)"; exit 1
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" >/dev/null 2>&1; then
+              echo "::error::v$VERSION is released already"; exit 1
+            fi
+            echo "v$VERSION is tagged and not released: publishing that tag with this commit's workflow"
+            echo "resume=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Bump version
+        if: steps.validate.outputs.resume != 'true'
         run: |
           sed -i "s|<Version>[^<]*</Version>|<Version>$VERSION</Version>|" Directory.Build.props
           grep -q "<Version>$VERSION</Version>" Directory.Build.props
@@ -68,6 +77,7 @@ jobs:
           grep -q "^module github.com/JasonXuDeveloper/EasyEcs/bindings/go/easyecs$suffix$" bindings/go/easyecs/go.mod
 
       - uses: actions/setup-dotnet@v6
+        if: steps.validate.outputs.resume != 'true'
         with:
           # the SDK global.json names (11) builds net10.0 and the unit tests' net11.0; .NET 10 runs the rest
           dotnet-version: |
@@ -75,14 +85,17 @@ jobs:
             11.0.x
 
       - name: Build mimalloc (tools/native/mimalloc.sh, from its pinned source)
+        if: steps.validate.outputs.resume != 'true'
         run: tools/native/mimalloc.sh
 
       - name: Build and test the bumped version
+        if: steps.validate.outputs.resume != 'true'
         run: |
           dotnet build --configuration Release
           dotnet test --no-build --configuration Release
 
       - name: Commit and tag
+        if: steps.validate.outputs.resume != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -221,6 +234,7 @@ jobs:
           tools/native/mimalloc.sh --source # mimalloc's sources, packed for WebAssembly apps
           dotnet build src/EasyEcs.Core/EasyEcs.Core.csproj --configuration Release
           dotnet pack src/EasyEcs.Core/EasyEcs.Core.csproj --no-build --configuration Release --output artifacts
+          dotnet restore src/EasyEcs.Native.Bindings/EasyEcs.Native.Bindings.csproj # the pack builds it without restoring it
           dotnet pack src/EasyEcs.Native/EasyEcs.Native.csproj --configuration Release --output artifacts
           dotnet pack templates/EasyEcs.Templates/EasyEcs.Templates.csproj --configuration Release --output artifacts
           ls artifacts/EasyEcs.$VERSION.nupkg artifacts/EasyEcs.Native.$VERSION.nupkg artifacts/EasyEcs.Templates.$VERSION.nupkg
@@ -247,6 +261,7 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then PRERELEASE="--prerelease"; fi
           # Our notes go first (install, the changelog's highlights, every commit since the previous tag); the
           # generated notes (pull requests, Full Changelog) are appended.
-          .github/scripts/release-notes.sh "$VERSION" > notes.md
+          git show "$GITHUB_SHA:.github/scripts/release-notes.sh" > "$RUNNER_TEMP/release-notes.sh" # this commit's, not the tag's
+          bash "$RUNNER_TEMP/release-notes.sh" "$VERSION" > notes.md
           gh release create "v$VERSION" artifacts/*.nupkg --verify-tag --title "v$VERSION" $PRERELEASE \
             --notes-file notes.md --generate-notes
