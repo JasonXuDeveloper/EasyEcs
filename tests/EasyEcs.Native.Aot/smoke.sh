@@ -71,7 +71,7 @@ easyecs-sys = { path = "../packages/rust/easyecs-sys" }
 [workspace]
 TOML
       (cd "$work" && cargo build --quiet --release && cargo clippy --quiet --release -- -D warnings && cargo clippy --quiet --release -p easyecs-world -- -D warnings)
-      LD_LIBRARY_PATH="$out" "$work/target/release/easyecs-smoke"
+      LD_LIBRARY_PATH="$out" cargo run --quiet --release --manifest-path "$work/Cargo.toml"
       ;;
     node)
       cp "$here/smoke.mjs" "$work/smoke.mjs"
