@@ -1,13 +1,13 @@
-// Package easyecs is the fixed part of EasyEcs.Native from Go: what every C# EasyEcs world published as a Native AOT
-// library exports, whatever its components (the ABI version, the last error, a world's create / destroy / update /
-// groups, the entity count, is-alive and destroy, type sizes, host systems' removal), the status codes and errors, and
-// the plumbing of host systems. A C# project's build writes its own package (module easyecs-world) beside the library:
-// it links the library, binds its fixed functions here (Bind) and wraps World with the project's components,
-// singletons, queries and host systems. Depend on that package: it re-exports what is here.
+// Package easyecs provides the runtime for calling a C# EasyEcs simulation from Go.
+// Import the generated easyecs-world module to work with your components, singletons, queries and host systems.
+// The EasyEcs.Native build writes it beside the shared library. See the [interop guide] and [Go example].
 //
 // This package links nothing: the library's file is named after the C# project, so the generated package hands it
 // the addresses of the fixed functions in an init function. A World's methods hold its mutex: calls into one world are
 // serialized, and goroutines may share it.
+//
+// [interop guide]: https://ecs.xgamedev.net/en/docs/guide/production/interop
+// [Go example]: https://github.com/JasonXuDeveloper/EasyEcs/blob/master/samples/Interop/hosts/go/main.go
 package easyecs
 
 /*

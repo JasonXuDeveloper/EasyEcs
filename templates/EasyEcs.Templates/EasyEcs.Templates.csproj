@@ -9,12 +9,13 @@
         <PackageId>EasyEcs.Templates</PackageId>
         <Title>EasyEcs templates</Title>
         <Authors>JasonXuDeveloper</Authors>
-        <Description>dotnet new templates for EasyEcs: `easyecs` creates a server tick-loop console project (`--tests` adds an NUnit test project), `easyecs-system` adds one system.</Description>
+        <Description>Create a runnable C# game server with dotnet new easyecs. Add --tests for NUnit tests or use dotnet new easyecs-system to add a system. The optional EasyEcs skill helps AI coding agents follow the same project layout.</Description>
         <Copyright>JasonXuDeveloper</Copyright>
         <PackageProjectUrl>https://ecs.xgamedev.net</PackageProjectUrl>
         <RepositoryUrl>https://github.com/JasonXuDeveloper/EasyEcs</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
-        <PackageTags>ecs;entity-component-system;game-server;dotnet-new;templates</PackageTags>
+        <PackageTags>ecs;entity-component-system;game-server;dotnet-new;templates;csharp;nunit;agent-skills</PackageTags>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <IncludeSymbols>false</IncludeSymbols>
@@ -25,6 +26,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <None Include="..\README.md" Pack="true" PackagePath="\"/>
         <TemplateSource Include="content\**\*" Exclude="content\**\bin\**;content\**\obj\**"/>
     </ItemGroup>
 

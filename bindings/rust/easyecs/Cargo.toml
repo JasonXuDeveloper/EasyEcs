@@ -3,10 +3,10 @@ name = "easyecs"
 version = "0.0.0" # stamped from Directory.Build.props by tools/native/bindings.sh
 edition = "2021"
 rust-version = "1.77"
-description = "A safe API over easyecs-sys: the world of a C# EasyEcs project published as a Native AOT library"
+description = "Safe Rust bindings for simulations built with EasyEcs in C#. Start with the easyecs-world crate generated for your project."
 license = "MIT"
 repository = "https://github.com/JasonXuDeveloper/EasyEcs"
-homepage = "https://ecs.xgamedev.net"
+homepage = "https://ecs.xgamedev.net/en/docs/guide/production/interop"
 keywords = ["ecs", "csharp", "ffi", "gamedev", "dotnet"]
 categories = ["api-bindings", "game-development"]
 

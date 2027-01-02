@@ -1,17 +1,28 @@
 # EasyEcs.Templates
 
-`dotnet new` templates, published to NuGet as `EasyEcs.Templates` with each release (same version as `EasyEcs`).
+Start a [C# game server](https://ecs.xgamedev.net/en/docs/guide/basics/project-structure) on .NET 10+.
+The starter project spawns, moves and expires bullets at 20 ticks per second.
 
 ## Commands
 
 ```bash
 dotnet new install EasyEcs.Templates
-dotnet new easyecs -n MyServer              # a console server: a world updated at 20 Hz until Ctrl+C
-dotnet new easyecs -n MyServer --tests      # plus MyServer.Tests (NUnit), one test file per system
+dotnet new easyecs -n MyServer
 cd MyServer
-dotnet new easyecs-system -n RegenSystem -o Systems   # one more system, in Systems/
-dotnet run -- --ticks 100                   # stop after 100 ticks
+dotnet run -- --ticks 100
 ```
+
+For NUnit tests, use `dotnet new easyecs -n MyServer --tests` **instead of** the second command.
+From `MyServer`, run `dotnet test MyServer.Tests` to test each system in isolation.
+
+Using a coding agent? Install the optional [EasyEcs skill](https://ecs.xgamedev.net/en/docs/ai) in `MyServer`:
+
+```bash
+npx skills add JasonXuDeveloper/EasyEcs
+```
+
+Try asking it to add gravity to the bullets and test that their vertical velocity changes after one tick.
+To add a system yourself, run `dotnet new easyecs-system -n RegenSystem -o Systems`.
 
 `easyecs-system` takes the project's root namespace when it runs inside the project, as above; pass
 `--namespace` to choose another.

@@ -18,9 +18,9 @@
         <PackageId>EasyEcs.Native</PackageId>
         <Title>EasyEcs.Native</Title>
         <Authors>JasonXuDeveloper</Authors>
-        <Description>Drive an EasyEcs world written in C# from C, Rust, Go or Node: mark the method that makes it [ExportWorld], export components and queries with [assembly: ExportComponent&lt;T&gt;] / ExportQuery&lt;...&gt;, publish with Native AOT (PublishAot, NativeLib=Shared), and the build writes a C header and Rust, Node and Go bindings beside the library (over the easyecs crates, the easyecs-native npm package and the Go module). Host systems add callbacks in the host's language to the world's schedule.</Description>
+        <Description>Run your C# EasyEcs simulation from C, Rust, Go or Node.js. Publish it as a native shared library with generated bindings for your components and queries. The host does not need .NET installed.</Description>
         <Copyright>JasonXuDeveloper</Copyright>
-        <PackageProjectUrl>https://ecs.xgamedev.net</PackageProjectUrl>
+        <PackageProjectUrl>https://ecs.xgamedev.net/en/docs/guide/production/interop</PackageProjectUrl>
         <RepositoryUrl>https://github.com/JasonXuDeveloper/EasyEcs</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageTags>ecs;entity-component-system;native-aot;ffi;interop;rust;go;nodejs;c;gamedev;game-server</PackageTags>
@@ -44,7 +44,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
+        <None Update="README.md" Pack="true" PackagePath="\"/>
         <!-- after a build of a project with an [ExportWorld] method: the bindings (not buildTransitive: only the published
              project's own assembly exports, so the package is referenced by that project) -->
         <None Include="build\EasyEcs.Native.targets" Pack="true" PackagePath="build"/>
