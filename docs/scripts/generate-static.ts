@@ -265,8 +265,8 @@ Sitemap: ${siteUrl}/sitemap.xml
 function startLinks(lang: Locale) {
   const base = `${siteUrl}/${lang}/docs`;
   return lang === 'zh'
-    ? `[快速开始](${base}/getting-started.md) · [官方 AI 技能](${base}/ai.md#agent-skill)：\`${skillCommand}\` · [API 参考](${siteUrl}/llms-reference.zh.txt)`
-    : `[Quickstart](${base}/getting-started.md) · [Official AI skill](${base}/ai.md#agent-skill): \`${skillCommand}\` · [API reference](${siteUrl}/llms-reference.txt)`;
+    ? `[快速开始](${base}/getting-started.md) · [官方 AI 技能](${base}/ai.md)：\`${skillCommand}\` · [API 参考](${siteUrl}/llms-reference.zh.txt)`
+    : `[Quickstart](${base}/getting-started.md) · [Official AI skill](${base}/ai.md): \`${skillCommand}\` · [API reference](${siteUrl}/llms-reference.txt)`;
 }
 
 /** The head-to-head comparisons: counts, the biggest leads, where EasyEcs is behind */
@@ -288,7 +288,7 @@ const llmsCopy: Record<Locale, { facts: string[]; optional: string[] }> = {
   en: {
     facts: [
       ...(features.total ? [featureFact('en')] : []),
-      `${serverHeadline('en')} ${sourceLine(false)} [Same server tick](${siteUrl}/en/docs/comparison.md#the-same-server-tick).`,
+      `${serverHeadline('en')} ${sourceLine(false)} [Same server tick](${siteUrl}/en/docs/comparison#the-same-server-tick).`,
       `Crowd simulation: [neighbor search, SIMD and parallelism](${siteUrl}/en/docs/guide/performance/pairs.md). Check the generated loops with \`world.DescribeSchedule()\`.`,
       `Install: \`${installCommand}\` in a net10.0 project ([NuGet](${nugetUrl})); the package includes the source generator, the analyzer and its code fixes.`,
       'Usage: components are structs implementing `IComponent` (empty structs are tags, `ISingletonComponent` for per-world state); a system is an `[EcsSystem]` `ref struct` of static `[ForEach]` methods, each written for one entity and compiled into a job, a vector loop where the method qualifies; `world.AddSystem<T>()`, `world.CreateEntity(...)`, `world.Update()`.',
@@ -309,7 +309,7 @@ const llmsCopy: Record<Locale, { facts: string[]; optional: string[] }> = {
       // URLs are Markdown links: bare URLs followed by full-width punctuation
       // (。）：) are misread by link extractors.
       ...(features.total ? [featureFact('zh')] : []),
-      `${serverHeadline('zh')} ${sourceLine(true)} [同一轮服务器更新](${siteUrl}/zh/docs/comparison.md#the-same-server-tick)。`,
+      `${serverHeadline('zh')} ${sourceLine(true)} [同一轮服务器更新](${siteUrl}/zh/docs/comparison#the-same-server-tick)。`,
       `怪潮模拟：[邻居搜索、SIMD 和并行](${siteUrl}/zh/docs/guide/performance/pairs.md)。用 \`world.DescribeSchedule()\` 查看生成的循环。`,
       `安装：在 net10.0 项目中运行 \`${installCommand}\`（[NuGet](${nugetUrl})），包内已包含源生成器、分析器和代码修复。`,
       '用法：组件是实现 `IComponent` 的结构体（空结构体即标签，World 级状态用 `ISingletonComponent`）；系统是标了 `[EcsSystem]` 的 `ref struct`，逻辑写在静态 `[ForEach]` 方法里：按一个实体写，编译成 job，符合条件时生成向量循环；然后调用 `world.AddSystem<T>()`、`world.CreateEntity(...)`、`world.Update()`。',

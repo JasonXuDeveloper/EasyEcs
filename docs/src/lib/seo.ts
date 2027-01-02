@@ -234,6 +234,13 @@ export function homeMeta({
       type: 'website',
       indexable: true,
     }),
+    {
+      tagName: 'link',
+      rel: 'alternate',
+      type: 'text/plain',
+      href: `${siteUrl}${url}/llms.txt`,
+      title: 'llms.txt',
+    },
     { 'script:ld+json': jsonLd },
   ];
 }

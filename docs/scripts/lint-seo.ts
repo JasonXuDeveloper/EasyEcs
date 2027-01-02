@@ -220,14 +220,24 @@ export function lintSeo() {
         .map((l) => [l.hreflang as string, l.href]),
     );
     if (t.indexable && t.both) {
-      for (const lang of ['en', 'zh', 'zh-CN', 'x-default'])
-        if (!alternates.get(lang)?.startsWith(siteUrl))
-          fail(t.url, `no hreflang ${lang}`);
-      if (alternates.get(t.lang === 'zh' ? 'zh' : 'en') !== siteUrl + t.url)
-        fail(t.url, 'hreflang of its own language is not the page');
+      for (const lang of ['en', 'zh', 'zh-CN', 'x-default']) {
+        const prefix = lang.startsWith('zh') ? '/zh' : '/en';
+        const expected = siteUrl + t.url.replace(/^\/(en|zh)\b/, prefix);
+        if (alternates.get(lang) !== expected)
+          fail(t.url, `hreflang ${lang} must point to ${expected}`);
+      }
     }
     if (!t.indexable && alternates.size > 0)
       fail(t.url, 'hreflang on a noindex page');
+
+    const home = t.kind === 'home';
+    const type = home ? 'text/plain' : 'text/markdown';
+    const alternate = `${siteUrl}${t.canonical}${home ? '/llms.txt' : '.md'}`;
+    const copies = head.links.filter(
+      (l) => l.rel === 'alternate' && l.type === type,
+    );
+    if (copies.length !== 1 || copies[0].href !== alternate)
+      fail(t.url, `expected one ${type} alternate pointing to ${alternate}`);
 
     // Open Graph and Twitter
     for (const key of [
@@ -337,6 +347,12 @@ export function lintSeo() {
     const full = lang === 'en' ? 'llms-full.txt' : 'llms-full.zh.txt';
     if (!llms[lang].includes('dotnet add package EasyEcs'))
       fail(name, 'no install line');
+    if (
+      readFileSync(path.join(outDir, lang, 'llms.txt'), 'utf8') !== llms[lang]
+    )
+      fail(name, `/${lang}/llms.txt differs from the language index`);
+    if (/\.md#[^)]+\)/.test(llms[lang]))
+      fail(name, 'link to a section on its HTML page, not a raw Markdown file');
     // The list stays a list: it is read whole by agents with small budgets.
     if (llms[lang].length > 60_000)
       fail(name, `${llms[lang].length} characters (max 60,000)`);
