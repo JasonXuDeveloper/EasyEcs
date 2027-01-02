@@ -110,6 +110,8 @@ const burnLead = featureComparison().find(
 );
 /** Every other clear lead (the other library takes at least `leadRatio` times as long), biggest first */
 const nextLeads = leads.slice(1);
+/** How many of them show at once; the rest open on a click (still in the HTML) */
+const shownLeads = 8;
 /** How many times EasyEcs' time the next-fastest library takes for the whole tick, when EasyEcs is the fastest */
 const tickLead =
   peerList[0]?.ours && peerList[1]?.row.ratio
@@ -223,6 +225,8 @@ interface Copy {
   /** After a ratio: "faster" */
   faster: string;
   leadsTitle: string;
+  /** Opens the leads past the first `shownLeads` */
+  moreLeads: (count: number) => string;
   whatTitle: string;
   facts: { term: string; detail: string; mono?: boolean }[];
   numbersTitle: string;
@@ -349,7 +353,8 @@ const copy: Record<Locale, Copy> = {
     statClaim: (l) =>
       `${l.label.en}: ${time(l.ours.meanNs)} with EasyEcs, ${time(l.versus.row.meanNs)} with ${libraryName(l.versus.library)}.`,
     faster: 'faster',
-    leadsTitle: 'Every clear lead, by margin',
+    leadsTitle: 'The next biggest leads',
+    moreLeads: (count) => `Show the other ${count} clear leads`,
     whatTitle: 'What is EasyEcs?',
     facts: [
       { term: 'Install', detail: installCommand, mono: true },
@@ -626,7 +631,8 @@ const copy: Record<Locale, Copy> = {
     statClaim: (l) =>
       `${l.label.zh}：EasyEcs 用时 ${time(l.ours.meanNs)}，${libraryName(l.versus.library)} 要 ${time(l.versus.row.meanNs)}。`,
     faster: '更快',
-    leadsTitle: '所有明显领先的项目，按领先幅度排序',
+    leadsTitle: '领先幅度紧随其后的项目',
+    moreLeads: (count) => `展开其余 ${count} 项明显领先`,
     whatTitle: 'EasyEcs 是什么？',
     facts: [
       { term: '安装', detail: installCommand, mono: true },
@@ -1015,6 +1021,30 @@ function LeadRow({
   );
 }
 
+/** Leads in two columns, hairlines between the cells: the grid's gap shows the border color */
+function LeadGrid({
+  leads,
+  lang,
+  faster,
+}: {
+  leads: FeatureResult[];
+  lang: Locale;
+  faster: string;
+}) {
+  return (
+    <div className="grid gap-px bg-fd-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
+      {leads.map((l) => (
+        <LeadRow
+          key={l.label.en + l.versus.library}
+          lead={l}
+          lang={lang}
+          faster={faster}
+        />
+      ))}
+    </div>
+  );
+}
+
 /** A card of the lead section: a title, rows split by hairlines, a link at the foot */
 function StatCard({
   title,
@@ -1185,19 +1215,35 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
               {nextLeads.length > 0 && (
                 <StatCard
                   title={t.leadsTitle}
-                  link={{ to: `${docs}/performance`, text: t.compareLink }}
+                  link={{
+                    to: `${docs}/comparison#feature-by-feature`,
+                    text: t.compareLink,
+                  }}
                 >
-                  {/* Hairlines between the cells: the grid's gap shows the border color */}
-                  <div className="grid gap-px bg-fd-border sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
-                    {nextLeads.map((l) => (
-                      <LeadRow
-                        key={l.label.en + l.versus.library}
-                        lead={l}
-                        lang={lang}
-                        faster={t.faster}
-                      />
-                    ))}
-                  </div>
+                  <LeadGrid
+                    leads={nextLeads.slice(0, shownLeads)}
+                    lang={lang}
+                    faster={t.faster}
+                  />
+                  {nextLeads.length > shownLeads && (
+                    // <details>: every lead stays in the HTML (crawlers read it) and opens on click.
+                    <details className="group border-t">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-medium transition-colors hover:bg-fd-accent/40 sm:px-6 [&::-webkit-details-marker]:hidden">
+                        {t.moreLeads(nextLeads.length - shownLeads)}
+                        <ChevronDown
+                          className="size-4 shrink-0 text-fd-muted-foreground transition-transform group-open:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </summary>
+                      <div className="border-t">
+                        <LeadGrid
+                          leads={nextLeads.slice(shownLeads)}
+                          lang={lang}
+                          faster={t.faster}
+                        />
+                      </div>
+                    </details>
+                  )}
                 </StatCard>
               )}
               <p className="text-xs leading-relaxed text-fd-muted-foreground">
