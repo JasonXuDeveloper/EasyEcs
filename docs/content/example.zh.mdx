@@ -33,7 +33,7 @@ import { FlaskConical, Gauge, Rocket, Shapes } from 'lucide-react';
 每次 `Tick()` 按下面的顺序跑默认分组的系统，每三个 tick 再跑一次 `Replication` 分组：
 
 ```mermaid
-flowchart LR
+flowchart TB
     M["规划、转向、<br/>移动、法力、区域"] --> F["战斗、状态、<br/>计数、死亡"]
     F --> R["复活、移除、<br/>重生"]
     R --> P["投射物、<br/>回血"]

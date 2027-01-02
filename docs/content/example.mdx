@@ -37,7 +37,7 @@ zones:
 One call to `Tick()` runs the default group of systems, in this order, and the `Replication` group every third tick:
 
 ```mermaid
-flowchart LR
+flowchart TB
     M["Planning, steering,<br/>movement, mana, zones"] --> F["Combat, statuses,<br/>tally, deaths"]
     F --> R["Respawn, despawn,<br/>revive"]
     R --> P["Projectiles,<br/>regeneration"]

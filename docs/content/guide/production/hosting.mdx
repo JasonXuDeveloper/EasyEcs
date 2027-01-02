@@ -39,7 +39,7 @@ Everything that is not the world's owner reaches it through two doors: a channel
 immutable status the tick publishes.
 
 ```mermaid
-flowchart LR
+flowchart TB
     H[HTTP handlers, sockets] -->|requests| C[Channel]
     C --> L[World loop: Update]
     L -->|replies| H

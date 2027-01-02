@@ -37,7 +37,7 @@ icon: Server
 World 的所有者之外，一切都只走两扇门：tick 消费的请求通道，以及 tick 发布的不可变状态。
 
 ```mermaid
-flowchart LR
+flowchart TB
     H[HTTP 处理、socket] -->|请求| C[通道]
     C --> L[World 循环：Update]
     L -->|回复| H
