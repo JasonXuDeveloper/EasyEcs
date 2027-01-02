@@ -12,7 +12,7 @@ This crate declares the functions every such library exports, and does not link 
 | | |
 |---|---|
 | [Native interop](https://ecs.xgamedev.net/en/docs/guide/production/interop) | Export a world, build it, call it: the full guide |
-| [What is EasyEcs?](https://ecs.xgamedev.net) | The C# ECS: SIMD loops from plain methods, 0 B per tick |
+| [What is EasyEcs?](https://ecs.xgamedev.net) | The C# ECS: plain methods at SIMD speed, no garbage while running |
 | [Interop sample](https://github.com/JasonXuDeveloper/EasyEcs/tree/master/samples/Interop) | One world, driven from C, Rust, Node and Go |
 | [Benchmarks](https://ecs.xgamedev.net/en/docs/comparison) | Against Friflo.Engine.ECS, Arch and DefaultEcs |
 
