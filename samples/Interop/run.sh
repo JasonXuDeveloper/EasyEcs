@@ -30,8 +30,8 @@ for language in "${languages[@]}"; do
       "$out/game-c"
       ;;
     rust)
-      cargo build --quiet --release --manifest-path "$host/Cargo.toml" >&2
-      LD_LIBRARY_PATH="$out" DYLD_LIBRARY_PATH="$out" "$host/target/release/interop-host"   # (DYLD_: macOS)
+      # (cargo runs it: a user's cargo settings may put the program elsewhere than target/; DYLD_: macOS)
+      LD_LIBRARY_PATH="$out" DYLD_LIBRARY_PATH="$out" cargo run --quiet --release --manifest-path "$host/Cargo.toml"
       ;;
     node)
       # npm keeps its copy of a package of the same version, so the generated ones are removed first
