@@ -2,8 +2,8 @@
 # What only an ARM64 machine can answer (the owner's M4; docs/plans/owner/owner-m4.md says what each result decides):
 # the vector loops, the gates and mimalloc measured there, and the checks that run nowhere else. macOS or Linux.
 #
-#   tools/perf/arm64.sh                 every step, about two and a half hours on a quiet machine
-#   tools/perf/arm64.sh checks aot      the given steps: checks loops aot arrays held heap
+#   tools/perf/arm64.sh                 every step, about three hours on a quiet machine
+#   tools/perf/arm64.sh checks aot      the given steps: checks loops aot arrays pairs held heap
 #   tools/perf/arm64.sh --quick         every step with one short run a benchmark: does everything work here?
 #
 # A step that finished is marked in BenchmarkDotNet.Artifacts/arm64/done/ and skipped by the next run (--fresh clears
@@ -17,11 +17,11 @@ for arg in "$@"; do
   case $arg in
     --quick) dev=--dev ;;
     --fresh) fresh=1 ;;
-    checks|loops|aot|arrays|held|heap) steps="$steps $arg" ;;
+    checks|loops|aot|arrays|pairs|held|heap) steps="$steps $arg" ;;
     *) sed -n '5,7p' "$0"; exit 2 ;;
   esac
 done
-[ -n "$steps" ] || steps="checks loops aot arrays held heap"
+[ -n "$steps" ] || steps="checks loops aot arrays pairs held heap"
 [ -n "$dev" ] && art=$art-quick
 [ $fresh = 1 ] && rm -rf "$art/done"
 mkdir -p "$art/done" "$art/log"
@@ -62,7 +62,7 @@ for m in Move2 Move3 Move4 Step Holes Integrate Wave Share Seek Glide Optional B
 done
 
 checks() {
-  run foreign dotnet test tests/EasyEcs.UnitTest -c Release -f net10.0 --filter "FullyQualifiedName~ForeignBodyTests" &&
+  run tests dotnet test tests/EasyEcs.UnitTest -c Release -f net10.0 --filter "FullyQualifiedName~KernelTests|FullyQualifiedName~ArrayTests|FullyQualifiedName~ParityTests|FullyQualifiedName~ForeignBodyTests" &&
     run aot-publish dotnet publish tests/EasyEcs.Aot -c Release -r $rid -o "$art/aot-app" &&
     run aot-run "$art/aot-app/EasyEcs.Aot" && RID=$rid run rust samples/Interop/run.sh rust
   local ok=$?
@@ -76,7 +76,19 @@ aot() {
   CustomAfterMicrosoftCommonTargets=$art/ilc-native.targets bench aot "$root" --runtimes nativeaot10.0 --filter "${kernels[@]}"
 }
 arrays() { bench arrays "$root" --filter '*.AxisLoopBenchmark.*' '*.StaticArrayBenchmark.*' '*.InlineArrayBenchmark.*' '*.EntityRandomBenchmark.*'; }
-# Constants held in registers (D199) against the commit before them, alternately, twice.
+# The steps below compare in rounds, one side after the other each time: a process macOS puts on an efficiency core takes 1.5
+# to 1.7 times as long, for minutes at a time, so one run of each side can say anything. Read the fastest round of each.
+# A '?' in a filter stands for the space in a benchmark's name.
+
+# The method row by row against its loop where the two were close: Brake (no vector form pays), arrays read at a row's index.
+pairs() {
+  local round ok=0 f="*.KernelBenchmark.BrakeScalar* *.KernelBenchmark.BrakeGenerated* *.StaticArrayBenchmark.Pick*Entities:?1000,* *.StaticArrayBenchmark.Pick*Entities:?100000,*"
+  set -f   # the filters are patterns of benchmark names, not of files
+  for round in 1 2 3; do bench pairs-$round "$root" --filter $f || { ok=1; break; }; done
+  set +f
+  return $ok
+}
+# Constants held in registers (D199) against the commit before them.
 # Its checkout is outside the repository: BenchmarkDotNet refuses two projects of one name under the folder it searches.
 # And by its real path: macOS's temporary folder is a link (/var -> /private/var), and a build through a link loses the
 # packages a referenced project brings (Nino).
@@ -86,27 +98,30 @@ held() {
   run held-checkout git worktree add --detach "$held" $base || return 1
   mkdir -p "$held/artifacts" && cp -R artifacts/native "$held/artifacts/"
   cp benchmarks/EasyEcs.Benchmark/VectorLoops/AxisLoopBenchmark.cs "$held/benchmarks/EasyEcs.Benchmark/VectorLoops/"
-  local ok=0 f="*.AxisLoopBenchmark.*Generated* *.StaticArrayBenchmark.SteerGenerated*"
-  set -f   # the filters are patterns of benchmark names, not of files
-  bench held-base-1 "$held" --filter $f && bench held-head-1 "$root" --filter $f &&
-    bench held-head-2 "$root" --filter $f && bench held-base-2 "$held" --filter $f || ok=1
+  local round ok=0 f="*.StaticArrayBenchmark.SteerGenerated(Entities:?1000*False) *.AxisLoopBenchmark.H*Generated(Entities:?1000) *.AxisLoopBenchmark.H*Generated(Entities:?100000)"
+  set -f
+  for round in 1 2 3 4; do
+    bench held-base-$round "$held" --filter $f && bench held-head-$round "$root" --filter $f || { ok=1; break; }
+  done
   set +f
   git worktree remove --force "$held"
   return $ok
 }
 # A world's memory from mimalloc against the garbage collector's pinned heap, which EasyEcs uses without the library.
 heap() {
-  local native=$root/artifacts/native/$rid f="*.SnapshotBenchmark.* *.FullCopyBenchmark.* *.BattleServerBenchmark.* *.WorldSimulationBenchmark.*" ok=0
+  local native=$root/artifacts/native/$rid round ok=0
+  local f="*.FullCopyBenchmark.* *.BattleServerBenchmark.Tick* *.WorldSimulationBenchmark.* *.SnapshotBenchmark.Capture* *.SnapshotBenchmark.Restore* *.SnapshotBenchmark.Save(*"
   set -f
-  bench heap-columns "$root" --filter '*.NativeColumnsBenchmark.*' && bench heap-mimalloc "$root" --filter $f || ok=1
-  if [ $ok = 0 ]; then
+  for round in 1 2 3; do
+    bench heap-mimalloc-$round "$root" --filter $f || { ok=1; break; }
     trap 'mv "$native.off" "$native"; exit 1' INT TERM
     mv "$native" "$native.off"
     find benchmarks/EasyEcs.Benchmark/bin src/EasyEcs.Core/bin -name 'libmimalloc.*' -delete
-    bench heap-pinned "$root" --filter $f || ok=1
+    bench heap-pinned-$round "$root" --filter $f || ok=1
     mv "$native.off" "$native"
     trap - INT TERM
-  fi
+    [ $ok = 0 ] || break
+  done
   set +f
   return $ok
 }
