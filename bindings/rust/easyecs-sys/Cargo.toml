@@ -7,7 +7,7 @@ description = "The fixed C functions of EasyEcs.Native: a C# EasyEcs world publi
 license = "MIT"
 repository = "https://github.com/JasonXuDeveloper/EasyEcs"
 homepage = "https://ecs.xgamedev.net"
-keywords = ["ecs", "entity-component-system", "ffi", "gamedev", "dotnet"]
+keywords = ["ecs", "csharp", "ffi", "gamedev", "dotnet"]
 categories = ["external-ffi-bindings", "game-development"]
 
 [lib]

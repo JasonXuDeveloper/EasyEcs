@@ -6,8 +6,8 @@
 #
 #   tools/native/bindings.sh [--check] [out]      (out: artifacts/bindings)
 #
-# --check also runs each registry's own checks over the staged packages, as a publish would: rustfmt, clippy and
-# `cargo publish --workspace --dry-run`; `npm pack --dry-run`; gofmt, go vet and go build. CI runs it on every push; the
+# --check also runs each registry's own checks over the staged packages, as a publish would: rustfmt, clippy, crates.io's
+# limits on keywords and `cargo publish --workspace --dry-run`; `npm pack --dry-run`; gofmt, go vet and go build. CI runs it on every push; the
 # Release workflow stages with it and publishes from <out> (crates.io, npm; the Go module is its tag).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -50,6 +50,17 @@ echo "bindings $version staged in $out"
 
 if [ "$check" = 1 ]; then
   echo "== rust"
+  # crates.io checks these on upload only, past any dry run: at most 5 keywords of 20 characters
+  (cd "$out/rust" && cargo metadata --no-deps --format-version 1) | node -e '
+    const crates = JSON.parse(require("fs").readFileSync(0, "utf8")).packages, problems = [];
+    for (const { name, keywords, categories, description, license } of crates) {
+      if (keywords.length > 5) problems.push(`${name}: ${keywords.length} keywords, crates.io takes 5`);
+      for (const k of keywords) if (!/^[A-Za-z0-9][A-Za-z0-9_+-]{0,19}$/.test(k)) problems.push(`${name}: keyword "${k}" (at most 20 letters, digits, _ + -)`);
+      if (categories.length > 5) problems.push(`${name}: ${categories.length} categories, crates.io takes 5`);
+      if (!description || !license) problems.push(`${name}: no description or license`);
+    }
+    for (const p of problems) console.error(`::error::${p}`);
+    process.exit(problems.length ? 1 : 0);'
   (cd "$out/rust" && cargo fmt --check && cargo clippy --quiet -- -D warnings && cargo publish --workspace --dry-run --allow-dirty --quiet)
   echo "== node"
   (cd "$out/node" && npm pack --dry-run --silent >/dev/null && node --check index.mjs)

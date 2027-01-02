@@ -7,7 +7,7 @@ description = "A safe API over easyecs-sys: the world of a C# EasyEcs project pu
 license = "MIT"
 repository = "https://github.com/JasonXuDeveloper/EasyEcs"
 homepage = "https://ecs.xgamedev.net"
-keywords = ["ecs", "entity-component-system", "ffi", "gamedev", "dotnet"]
+keywords = ["ecs", "csharp", "ffi", "gamedev", "dotnet"]
 categories = ["api-bindings", "game-development"]
 
 [lib]
