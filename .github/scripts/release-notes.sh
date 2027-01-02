@@ -9,7 +9,7 @@ set -euo pipefail
 version="$1"
 site="https://ecs.xgamedev.net"
 
-echo "Install: \`dotnet add package EasyEcs --version $version\` · templates: \`dotnet new install EasyEcs.Templates::$version\`"
+echo "Install: \`dotnet add package EasyEcs --version $version\` · templates: \`dotnet new install EasyEcs.Templates@$version\`"
 echo
 
 section=$(awk -v v="$version" '
