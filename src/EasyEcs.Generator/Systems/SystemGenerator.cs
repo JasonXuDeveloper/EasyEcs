@@ -1338,7 +1338,10 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                 sb.Append($"{indent}nint rows = {(components.Length > 0 ? "c1.Length" : "entities.Length")};\n");
                 EmitInPlace(sb, loops, method, components, call, masked, scope);
                 // A whole run's rows below the Vector512 loop (Code.Whole512): their locals count in Execute's.
-                string? wholeRows = !masked && method.Simd is { Whole512: true } wholes
+                var (holds, held) = HeldPerRun(method, call, indent);
+                string? wholeRows = !masked && method.Simd is { RowsRun: true, Bails: false, Gathers: false }
+                    ? holds + SteppedRows(held, components.Length, indent, note: " // the rows after the last whole vector, every row where no vector pays: the method itself")
+                    : !masked && method.Simd is { Whole512: true } wholes
                     ? RowTest(wholes, components, call, indent, scope, loops) + SteppedRows(call, components.Length, indent, note: " // the rows after the last whole vector: the method itself")
                     : null;
                 // The rows after the last whole vector of a loop that leaves for the method's rows, on an index of their own:
@@ -1352,7 +1355,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                         ? restNarrow
                             ? $"{indent}if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); // the rows after the last whole vector that pass: the method itself\n"
                             : $"{indent}if (global::System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated) {{ if (i < rows) __Rest(pass >> (int)i, {List(components.Length, k => $"ref global::System.Runtime.CompilerServices.Unsafe.Add(ref r{k}, i)")}, rows - i); }} // the rows after the last whole vector that pass: the method itself\n"
-                          + $"{indent}else for ({from}; {at} < rows; {at}++)\n{indent}    if (((pass >> (int){at}) & 1) != 0) {last}\n"
+                          + (holds.Length == 0 ? $"{indent}else for ({from}; {at} < rows; {at}++)\n{indent}    if (((pass >> (int){at}) & 1) != 0) {last}\n"
+                              : $"{indent}else\n{indent}{{\n{HeldPerRun(method, call, indent + "    ").Holds}{indent}    for ({from}; {at} < rows; {at}++)\n{indent}        if (((pass >> (int){at}) & 1) != 0) {held}\n{indent}}}\n")
                     : masked
                         ? $"{indent}for ({from}; {at} < rows; {at}++) // the rows after the last whole vector that pass: the method itself\n{indent}    if (((pass >> (int){at}) & 1) != 0) {last}\n"
                         : wholeRows ?? $"{indent}for ({from}; {at} < rows; {at}++) // the rows after the last whole vector: the method itself\n{indent}    {last}\n";
@@ -1378,7 +1382,8 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             // A masked word's rows after its last whole vector that pass, one by one, out of the walk over words.
             sb.Append("\n        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n");
             sb.Append($"        private void __Rest(ulong pass, {List(components.Length, k => $"ref {components[k - 1]} r{k}")}, nint rows)\n");
-            sb.Append($"        {{\n            for (nint i = 0; i < rows; i++)\n                if (((pass >> (int)i) & 1) != 0) {call}\n        }}\n");
+            var (holds, held) = HeldPerRun(method, call, "            ");
+            sb.Append($"        {{\n{holds}            for (nint i = 0; i < rows; i++)\n                if (((pass >> (int)i) & 1) != 0) {held}\n        }}\n");
         }
         if (rows != null)
         {
@@ -1548,6 +1553,38 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
             return text + $"{indent}ref var last = ref {add}(ref r{first}, {end});\n{indent}while (global::System.Runtime.CompilerServices.Unsafe.IsAddressLessThan(ref t{first}, ref last))\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
         }
         return text + $"{indent}for (; i < {end}; i++){note}\n{indent}{{\n{indent}    {stepped}\n{steps}{indent}}}\n";
+    }
+
+    /// <summary>
+    /// <paramref name="call"/> reading its light <c>in</c> singletons from copies, and the lines that make them, for the rows of a
+    /// job where some hardware runs no vector (Kernel.Code.RowsRun); any other job's call as it is. Through the job's ref each row
+    /// loaded the ref, then the value, and computed again what depends on it alone, as a store to a column may have changed
+    /// either: KernelBenchmark.Brake took 1.15 to 1.5 times as long as the method row by row on an Apple M4, 1.15 to 1.33 here
+    /// with AVX2. The vector loops read a singleton once per run already, so nothing the method does can write one.
+    /// </summary>
+    private static (string Holds, string Call) HeldPerRun(ForEachModel method, string call, string indent)
+    {
+        var holds = new StringBuilder();
+        for (int i = 0; method.Simd is { RowsRun: true } && i < method.Parameters.Length; i++)
+            if (method.Parameters[i] is { Kind: Symbols.ParamKind.Singleton, RefKind: "in", Light: true })
+            {
+                string field = method.Parallel ? $"s{i}.Value" : $"s{i}";
+                holds.Append($"{indent}var __s{i} = {field}; // read once: in registers over the rows\n");
+                call = Regex.Replace(call, $@"\bin {Regex.Escape(field)}(?![\w.])", $"in __s{i}");
+            }
+        return (holds.ToString(), call);
+    }
+
+    /// <summary>The values a struct holds, its structs' counted: 5 for any more, or for a reference or fixed buffer among them.</summary>
+    private static int Values(ITypeSymbol type)
+    {
+        if (type.IsReferenceType || type.TypeKind is not (TypeKind.Struct or TypeKind.Enum)) return 5;
+        if (type.TypeKind == TypeKind.Enum || type.SpecialType != SpecialType.None) return 1;
+        if (Kernel.IsInlineArray(type)) return 5;
+        int count = 0;
+        foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+            if (!field.IsStatic && !field.IsConst && (count += field.IsFixedSizeBuffer ? 5 : Values(field.Type)) > 4) return 5;
+        return count;
     }
 
     /// <summary>
@@ -1727,10 +1764,12 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
     /// </param>
     /// <param name="Sweeps">[GaussSeidel(MaxSweeps = N)]'s N.</param>
     /// <param name="Sleeps">A stepping tile's pass lets tiles sleep: the method reads nothing whose change the pass cannot see.</param>
+    /// <param name="Light">A singleton of at most four values: the JIT holds a copy of it in registers (<see cref="HeldPerRun"/>).</param>
     /// <param name="Wakes">What else wakes a stepping tile: "cells:T" (another tile of the grid, its buffer of T) or "component:T" (a tracked component of the entity).</param>
     private sealed record ParamModel(Symbols.ParamKind Kind, string Type, string RefKind, string Name, string Declared, bool Tracked = false, string Key = "",
         string Cell = "", string Grid = "", EquatableArray<ViewFieldModel> Fields = default, bool Accumulates = false, string Shape = "",
-        string Colors = "", int Sweeps = 0, bool Sleeps = false, EquatableArray<string> Wakes = default, bool Woken = false, bool Pooled = false);
+        string Colors = "", int Sweeps = 0, bool Sleeps = false, EquatableArray<string> Wakes = default, bool Woken = false, bool Pooled = false,
+        bool Light = false);
 
     /// <summary>A view's component field: its name, its component, and "ref" (written) or "in" (read).</summary>
     /// <summary>A view's field: its name, component, and how the job sets it: "ref", "in" (ref readonly) or "mut" (a Mut&lt;T&gt;).</summary>
@@ -2031,7 +2070,7 @@ public sealed partial class SystemGenerator : IIncrementalGenerator
                     Symbols.ParamKind.View => ViewParameter(p, declared),
                     Symbols.ParamKind.Context => new ParamModel(Symbols.ParamKind.Context, p.Type.ToDisplayString(Symbols.Fqn),
                         p.RefKind switch { RefKind.Ref => "ref", RefKind.In => "in", _ => "" }, p.Name, declared),
-                    var kind => new ParamModel(kind, p.Type.ToDisplayString(Symbols.Fqn), p.RefKind == RefKind.Ref ? "ref" : "in", p.Name, declared),
+                    var kind => new ParamModel(kind, p.Type.ToDisplayString(Symbols.Fqn), p.RefKind == RefKind.Ref ? "ref" : "in", p.Name, declared, Light: kind == Symbols.ParamKind.Singleton && Values(p.Type) <= 4),
                 };
             }).ToArray();
             parameters = Sleeping(method, parameters); // a stepping tile: whether its tiles may sleep, and what wakes them

@@ -219,7 +219,7 @@ internal sealed partial class Kernel
     });
 
     /// <summary>An [InlineArray(N)] struct: N values one after another behind its one declared field.</summary>
-    private static bool IsInlineArray(ITypeSymbol? type) => InlineArrayLength(type) != null;
+    internal static bool IsInlineArray(ITypeSymbol? type) => InlineArrayLength(type) != null;
 
     /// <summary>The length of an [InlineArray(N)] struct, or null for any other type.</summary>
     private static int? InlineArrayLength(ITypeSymbol? type) =>

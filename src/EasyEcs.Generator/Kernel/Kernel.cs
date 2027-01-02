@@ -188,6 +188,12 @@ internal sealed partial class Kernel
         public bool Wide256 { get; init; }
 
         /// <summary>
+        /// A wide component of which a form does not pay (Kernel.Wide.cs, Gate): on that hardware the rows after the last whole
+        /// vector are every row of the pass, so they hold what the vector loops hold per run (<c>SystemGenerator.HeldPerRun</c>).
+        /// </summary>
+        public bool RowsRun => Wide != null && !(Wide512 && Wide256 && Wide128);
+
+        /// <summary>
         /// The largest index the vector form holds exactly in its narrow lanes (<see cref="Lane.IndexFits"/>), which the
         /// caller checks before entering it; 0 when it assumes none.
         /// </summary>
