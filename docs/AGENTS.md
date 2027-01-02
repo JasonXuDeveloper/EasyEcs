@@ -149,6 +149,8 @@ scripts/                 check-site.ts (headless smoke test), git-history.ts, sy
   code are computed at build time (`vite.config.ts`): `docsVersion` from the changelog, `analyzerRules` from the EECS
   ids in `src/EasyEcs.Generator`; the landing page and the social cards state them, never a typed count.
 - hreflang `en`, `zh`, `zh-CN` and `x-default` on every page with both languages.
+- Each home page advertises its language's `llms.txt` (`text/plain`); each article advertises its Markdown
+  copy (`text/markdown`). Link to sections on the HTML page: the raw text has no HTML anchor IDs.
 - `scripts/generate-static.ts` moves pages to `x.html` (slash-less URLs serve 200), writes 404.html, the sitemap
   (hreflang alternates, `lastmod` from git), robots.txt (all crawlers, AI crawlers and Baiduspider named),
   `llms.txt`, `llms-full.txt` (the written pages; the decisions, the changelog and the migration page as links) and `llms-reference.txt` (the generated API reference, capped apart)
