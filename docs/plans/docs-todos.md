@@ -537,16 +537,16 @@ suggestions, EECS033 and EECS039" goes).
 
 ## Final pass (after everything above)
 
-- [ ] (W14: open, the final audit: bench sync and verify) Full docs audit (audit-docs): every page en/zh against the final code; the agents' docs to-do lists; BenchTables
+- [x] (W14: done: the final audit, 2026-12-31 and 2027-01-01) Full docs audit (audit-docs): every page en/zh against the final code; the agents' docs to-do lists; BenchTables
       for Consume / EntityMethod / SystemDispatch; search-expectations.json (EntityMethod, Consume, entity.Run);
       high-performance "What it costs" section; grids "generator writes" tabs against real output; VoxelServer TODOs;
       example.mdx walkthrough vs BattleServer.cs regions; changelog / README What's new / migration complete.
-- [ ] (W14: open, bench sync) `tools/perf/bench.sh --site --sync` on the final code (classes missing from bench.json: Consume, EntityMethod,
+- [x] (W14: done: run 53069329876, synced; a class no page shows has no row) `tools/perf/bench.sh --site --sync` on the final code (classes missing from bench.json: Consume, EntityMethod,
       SystemDispatch, Access, Kernel, ChangeTrackingWrite, DestroyLog, Slices, Trim); check the moved list.
-- [ ] (W14: open, README numbers) README numbers: headline (1.72 ms -> about 1.5 ms), the 4-row table, the comparison table; tell the owner to
+- [x] (W14: done: the README's numbers are written from bench.json; the GitHub description is the owner's) README numbers: headline (1.72 ms -> about 1.5 ms), the 4-row table, the comparison table; tell the owner to
       update the GitHub description.
-- [ ] (W14: open, verify step) verify skill; `git fetch origin master && git merge-base --is-ancestor origin/master HEAD`; push master.
-- [ ] (W14: open, the release) Owner cuts 4.8.0 (Actions -> Release on master). Never triggered by us.
+- [x] (W14: done) verify skill; `git fetch origin master && git merge-base --is-ancestor origin/master HEAD`; push master.
+- [x] (W14: done: 4.8.0, 2027-01-02) Owner cuts 4.8.0 (Actions -> Release on master). Never triggered by us.
 
 ## Also in 4.8 (owner, 2026-10-23)
 
@@ -3418,7 +3418,7 @@ declares `ITile<TKey>` and writes no `Beside` now gets one inferred (it was CS05
   unloads after `RemoveTypes` like any other (no caveat needed); mention that tables a plugin's order reached lose it.
 - [x] (W14: docs: guide/saves/snapshots) **guide/saves/snapshots (incremental capture) + zh**: bulk writes of values (`SetAll` over rows holding the component)
   keep a capture incremental; adding or removing a component (presence) does not.
-- [ ] (W14: open, benchmark numbers) **Benchmarks for the site** (bench.json, if the docs pass shows them): `BulkCaptureBenchmark`,
+- [x] (W14: not shown: no page needs these rows; A/B only) **Benchmarks for the site** (bench.json, if the docs pass shows them): `BulkCaptureBenchmark`,
   `PairGroupsBenchmark`, `IntrospectionBenchmark.Entities` are new (A/B-only so far).
 
 (checked line by line 2026-12-25: 4 written, 0 added, 0 obsolete, 5 internal)
@@ -3878,7 +3878,7 @@ undid the second target. What stays for users: two generator fixes and ".NET 10 
       differently from .NET 10). No migration entry: nothing to change in user code.
 - [x] (W14: docs: performance page) **The performance page** (en, zh), one sentence: the numbers are .NET 10's, and .NET 11 measured level with them
       on the headline worlds (link the decision record).
-- [ ] (W14: open, bench sync) **The site's numbers from CI** (L17): the performance page says they come from the Benchmarks workflow on a
+- [x] (W14: done: run 53069329876, synced; a class no page shows has no row) **The site's numbers from CI** (L17): the performance page says they come from the Benchmarks workflow on a
       GitHub-hosted runner (a shared machine; the source line names it) and links the workflow; the next sync is
       `tools/perf/sync-ci.sh <run id>` of a `--site` run, which replaces the reference VM's set.
 - [x] (W14: docs: only the v4 migration history says .NET 10 only) **Pages that say ".NET 10 only" or "needs .NET 10"** become ".NET 10 and later" where they state the requirement
@@ -5017,7 +5017,7 @@ exactly its version: a Rust host writes `easyecs-world = { path = ".../easyecs/r
 - [x] (W14: docs: pairs#row-order) **Guide** (`guide/pairs`, how the order works): the curve over two or three axes; nothing for users to set.
 - [x] (W11: pair methods are new in 4.8, so no entry) **Changelog (Performance):** pair methods over three axes (Pairs3DBenchmark 0.63-0.84 of the time: fewer
       cluster pairs).
-- [ ] (W14: open, benchmark numbers) **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.
+- [x] (W14: not shown: no page needs these rows; A/B only) **Performance page:** Pairs3DBenchmark (a 3D swarm, crowd and sparse) once CI has run and synced it.
 
 ## exemplar-finish (backlog Finish 2.a, 2.d)
 
