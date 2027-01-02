@@ -213,7 +213,7 @@ jobs:
           test "$(wc -l < artifacts/native-abi-exports.txt)" -eq 32
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version-file: docs/.node-version
       - uses: actions/setup-go@v6
         with:
           go-version: '1.24'

@@ -164,7 +164,7 @@ jobs:
           ref: v${{ inputs.version }}
       - uses: actions/setup-node@v6
         with:
-          node-version: 24 # npm 11.5+: Trusted Publishing
+          node-version-file: docs/.node-version # npm 11.5+: Trusted Publishing
           registry-url: https://registry.npmjs.org
       - uses: actions/setup-go@v6
         with:

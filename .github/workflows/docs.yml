@@ -23,7 +23,7 @@ jobs:
           node-version-file: docs/.node-version
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.5.0
+          bun-version-file: docs/package.json
       - name: Install (the pinned versions of bun.lock)
         run: bun install --frozen-lockfile
       - name: tsc, Biome, links + anchors + icons, the Chinese pages' terms, the README's numbers (bun run check)

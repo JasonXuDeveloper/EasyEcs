@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "node": ">=26.15.1",
+    "bun": ">=1.5.0"
+  },
   "scripts": {
     "dev": "react-router dev",
     "build": "bun scripts/git-history.ts && bun scripts/sync-benchmarks.ts && react-router build && bun run lint:search",
