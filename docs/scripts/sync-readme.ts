@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   benchNumber,
+  crowdTimes,
   formatBytes,
   formatRatio,
   formatTime,
@@ -23,6 +24,7 @@ import {
   featureComparison,
   featureCounts,
   leadRatio,
+  serverHeadline,
 } from '../src/lib/feature-comparison';
 
 const readme = path.resolve(import.meta.dirname, '../../README.md');
@@ -51,24 +53,24 @@ const counts = featureCounts();
 /** The other libraries with the versions the comparison ran */
 const rivalNames = list(rivals.map((p) => peerLabel(p.method, '')));
 
-/** What the headline update takes of one frame at 60 frames per second */
-function frameShare() {
-  const tick = tickPeers.find((p) => p.ours);
-  if (!tick) return '';
-  const percent = (tick.row.meanNs / (1e9 / 60)) * 100;
-  return ` (about ${percent.toFixed(0)}% of a frame at 60 fps)`;
+function intro() {
+  return `**${serverHeadline('en')}** [Compare all four](${site}/comparison#the-same-server-tick)`;
 }
 
-const garbage =
-  benchNumber('tick.oneWorld.alloc')?.value === 0
-    ? 'no garbage'
-    : `${value('tick.oneWorld.alloc')} of garbage`;
-
-function intro() {
+function crowd() {
+  const names = [
+    'Grid of entity IDs',
+    'Grid of copied components',
+    'EasyEcs, one thread',
+    'EasyEcs, parallel',
+  ];
   return [
-    `One update of **100,000 entities** through nine game systems takes **${value('tick.oneWorld')}**${frameShare()} and creates **${garbage}**. In ${counts.total} head-to-head benchmarks against ${list(rivals.map((p) => libraryName(p.method)))},`,
-    `EasyEcs is faster in ${counts.ahead}, within the measurement error in ${counts.even} and slower in ${counts.slower}`,
-    `([full comparison](${site}/comparison#feature-by-feature)).`,
+    '| Push calculation for 100,000 monsters | Time per tick | Allocated |',
+    '|---|---:|---:|',
+    ...crowdTimes().map(
+      (r, i) =>
+        `| ${names[i]} | ${time(r.meanNs)} | ${keep(formatBytes(r.allocatedBytes))} |`,
+    ),
   ].join('\n');
 }
 
@@ -128,12 +130,6 @@ function table(results: FeatureResult[]) {
 }
 
 function comparisonSummary() {
-  const tickLine = tickPeers
-    .map(
-      (p) =>
-        `${p.name} ${formatTime(p.row.meanNs)} (${formatBytes(p.row.allocatedBytes)})`,
-    )
-    .join(', ');
   return [
     `${counts.total} head-to-head benchmarks (project \`EasyEcs.Comparison\`, same machine) port the same work to ${rivalNames},`,
     'each library its own idiomatic way, and check in setup that every library computes the same result. EasyEcs is',
@@ -141,7 +137,12 @@ function comparisonSummary() {
     'fastest other library over the time of EasyEcs (2× = it takes twice as long); the site sorts the same data live',
     `([feature by feature](${site}/comparison#feature-by-feature)).`,
     '',
-    `The full server tick over 100,000 entities, with what each library allocates per tick: ${tickLine}.`,
+    '| Same server tick, 100,000 entities | Time | Allocated |',
+    '|---|---:|---:|',
+    ...tickPeers.map(
+      (p) =>
+        `| ${p.name} | ${time(p.row.meanNs)} | ${keep(formatBytes(p.row.allocatedBytes))} |`,
+    ),
   ].join('\n');
 }
 
@@ -190,6 +191,7 @@ function comparisonTables() {
 
 const blocks: Record<string, () => string> = {
   intro,
+  crowd,
   tick,
   'comparison-summary': comparisonSummary,
   'comparison-tables': comparisonTables,

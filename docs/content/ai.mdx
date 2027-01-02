@@ -1,29 +1,19 @@
 ---
-title: Using EasyEcs with AI assistants
+title: EasyEcs agent skill and AI assistants
 seoTitle: "EasyEcs with AI assistants: agent skill, llms.txt, Markdown"
-description: "Install the EasyEcs agent skill (npx skills add) for Claude Code, Cursor, Codex or Copilot, or give any assistant the docs as llms.txt and Markdown."
+description: "Install the official EasyEcs skill for AI coding agents, try a C# crowd simulation and check the result. Chat assistants can use llms.txt or Markdown."
 icon: Bot
 ---
 
 import { BookOpen, CircleQuestionMark, Shapes } from 'lucide-react';
 
-EasyEcs is newer than most models' training data, and its rules (stateless systems, state changes as data, `in` and
-`ref` parameters, the owner thread) are what an assistant gets wrong first. A coding agent working in your project
-gets them from the EasyEcs skill; a chat assistant gets the docs themselves, as `llms.txt` or a Markdown copy of any
-page.
+Using a coding agent? Install the official skill in your project. In a chat window, you can
+[share the docs as text](#docs-as-text) instead.
 
-## The EasyEcs skill [#agent-skill]
+## Install the EasyEcs agent skill [#agent-skill]
 
-The skill holds the rules that matter when writing EasyEcs code: components and systems, method and group filters,
-structural changes, `[EntityMethod]` for a request on one entity, threads and refs, performance, persistence (snapshots,
-saves, records with `LoadEntitiesInto`), what EasyEcs does not do (including the actor pattern it leaves to you),
-project layout and debugging, and an example. They are drawn from the [ECS principles](/en/docs/ecs-principles), the
-[analyzer rules](/en/docs/guide/help/analyzer), the [performance guide](/en/docs/performance),
-[project structure](/en/docs/guide/basics/project-structure) and [diagnostics](/en/docs/guide/production/diagnostics).
-
-An agent reads only the skill's description until a task writes, reviews or migrates EasyEcs code; then it loads the
-rules. Other conversations pay nothing for them. Claude Code, Cursor, Codex, GitHub Copilot, Gemini CLI and the other
-agents that read [Agent Skills](https://agentskills.io) all load it.
+In a [.NET 10+ project](/en/docs/getting-started#create-a-project), add the library with `dotnet add package EasyEcs`.
+The skill is optional. It uses the open [Agent Skills](https://agentskills.io) format.
 
 <Tabs items={['skills CLI', 'By hand']}>
 <Tab value="skills CLI">
@@ -52,7 +42,40 @@ Download it again after a release.
 </Tab>
 </Tabs>
 
-The analyzer still checks every build, so a rule the agent misses becomes a compile error or a warning, not a bug.
+The [CLI’s list of agents](https://github.com/vercel-labs/skills/blob/main/docs/agents.md) includes Claude Code,
+Codex, GitHub Copilot, Cursor, Gemini CLI, OpenCode, Antigravity, Cline, Kiro CLI, Trae, Qwen Code and Kimi Code CLI.
+The [skill](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/skills/easyecs/SKILL.md) covers component design,
+stateless systems, filters, structural changes, threading, persistence, performance, project layout and debugging.
+
+## Try the crowd example [#crowd]
+
+> In EasyEcs, make nearby monsters push apart and adjust to their neighbors’ velocity. Reset each push
+> every tick. Use a parallel `[ForEach]` with `[Neighbor]` and a radius of one. Test that two stationary
+> monsters half a unit apart push in opposite directions and that a distant one gets no push.
+
+Compare the result with the [working example](/en#crowd). The two `in` parameters marked `[Neighbor]`
+read the same other monster. Only `ref Push` on the current monster changes.
+
+1. Have the agent run `dotnet build` and the tests. Ask it to explain each [EECS diagnostic](/en/docs/guide/help/analyzer)
+   before applying a code fix. For example, EECS106 means the generator couldn't read the distance check and may visit every pair.
+2. After registering the system, inspect the [schedule](/en/docs/guide/production/diagnostics#schedule):
+
+```csharp
+Console.WriteLine(world.DescribeSchedule());
+```
+
+For the [README example](https://github.com/JasonXuDeveloper/EasyEcs#100000-monsters-write-the-rule-for-two),
+look for this line:
+
+```text
+loop Separate: pairs within the cutoff, a cluster of rows against each neighbor (vector)
+```
+
+3. Ask which loops are vectorized, which share a pass and why a system waits. To reject a change that prevents
+   vectorization, use [`SimdMode.Require`](/en/docs/guide/help/analyzer#eecs056) on that method.
+4. The schedule isn't a stopwatch. For [time and allocations](/en/docs/guide/production/diagnostics#timing),
+   create a separate world with `new WorldOptions { MeasureSystems = true }` and inspect `system.Stats` after warm-up.
+   Measuring individual systems prevents fusion between systems. Compare final timings with measurement off.
 
 ## The docs as text [#docs-as-text]
 

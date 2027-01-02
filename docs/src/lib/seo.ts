@@ -186,11 +186,13 @@ export function homeMeta({
         author: { '@id': ids.author },
         runtimePlatform: ['.NET 10', '.NET 11'],
         keywords:
-          'ECS, Entity Component System, C# ECS, .NET ECS, archetype ECS, game server, simulation, Godot ECS, zero allocation, source generator, Roslyn analyzer, change tracking, data-oriented design, Arch alternative, Friflo.Engine.ECS alternative, DefaultEcs alternative, SIMD, auto-vectorization, Native AOT, Rust, Go, Node.js',
+          'C# ECS, Entity Component System, .NET, game server, Godot 4, simulation, Agent Skills, SIMD, loop fusion, adaptive parallelism, zero allocation, Roslyn analyzer, Native AOT',
         sameAs: [githubUrl, nugetUrl, ...bindingUrls],
         targetProduct: {
           '@type': 'SoftwareApplication',
           name: 'EasyEcs',
+          description: softwareDescription,
+          url: `${siteUrl}${url}`,
           applicationCategory: 'DeveloperApplication',
           applicationSubCategory: 'Entity Component System library',
           operatingSystem:

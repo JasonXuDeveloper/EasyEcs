@@ -1,7 +1,7 @@
 ---
 title: EasyEcs 文档
 seoTitle: EasyEcs 文档 – 面向 C# 与 .NET 的零分配 ECS
-description: 从这里开始：EasyEcs 是什么、怎么安装、十几行代码写出第一个系统，以及推荐的阅读顺序。
+description: 第一次接触 ECS，可以先看图解，也可以用 C# 写一个模拟，或给 AI 编程助手安装 EasyEcs 官方技能。
 icon: House
 ---
 
@@ -23,19 +23,20 @@ import {
   Swords,
 } from 'lucide-react';
 
-**EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C# 与 .NET 10 及更新版本，
-适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。**
-你只写普通数据，再为每条规则写一个针对单个实体的方法：源生成器让它以 SIMD 速度跑完所有实体，分析器在编译期拦下设计错误。
-更新一次 10 万个实体只要 <BenchValue k="tick.oneWorld" />；预热之后 EasyEcs 不再产生垃圾，不会因为它触发 GC 停顿。
+EasyEcs 是用于游戏服务器、Godot 4 .NET 游戏和模拟的 C# 实体组件系统（ECS）。
+写好一个实体的规则，EasyEcs 会把它应用到所有符合条件的实体上。
 
-<Stats>
-  <Stat hero lead />
-  <Stat count="ahead" of="total" label="跑得更快的对比项">对比 Friflo.Engine.ECS、Arch 和 DefaultEcs</Stat>
-  <Stat k="tick.oneWorld" label="一个服务器 tick">一个 World，10 万实体</Stat>
-  <Stat k="tick.oneWorld.alloc" label="每次更新产生的垃圾">预热之后：GC 没有东西要回收</Stat>
-</Stats>
-
-<BenchSource />
+<Cards>
+  <Card icon={<Shapes />} title="第一次接触 ECS" href="/zh/docs/what-is-ecs">
+    看图了解实体、组件和系统怎么配合。
+  </Card>
+  <Card icon={<Rocket />} title="直接写代码" href="/zh/docs/getting-started">
+    从空的 C# 控制台项目开始，让一千个单位动起来。
+  </Card>
+  <Card icon={<Bot />} title="用 AI 开发" href="/zh/docs/ai">
+    安装官方技能，试着写一个怪潮模拟，再检查生成的循环。
+  </Card>
+</Cards>
 
 ## 前置知识 [#before-you-start]
 
@@ -200,9 +201,6 @@ flowchart LR
   </Card>
   <Card icon={<CircleQuestionMark />} title="常见问题" href="/zh/docs/faq">
     生产可用性、分配、线程、Unity 与 Godot、存档、热重载、Native AOT。
-  </Card>
-  <Card icon={<Bot />} title="AI 助手" href="/zh/docs/ai">
-    给 AI 智能体用的 EasyEcs 技能（`npx skills add`）、`llms.txt` 和 Markdown 版本。
   </Card>
   <Card icon={<RotateCcwClock />} title="更新日志" href="/zh/docs/changelog">
     每个版本改了什么。

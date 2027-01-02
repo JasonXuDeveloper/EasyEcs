@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { getHighlighter } from 'fumadocs-core/highlight';
 import { Card, Cards } from 'fumadocs-ui/components/card';
 import { CodeBlock, Pre } from 'fumadocs-ui/components/codeblock';
@@ -30,6 +31,7 @@ import {
   type BenchNumber,
   bench,
   benchNumber,
+  crowdTimes,
   formatRatio,
   formatTime,
   libraryName,
@@ -42,6 +44,7 @@ import {
   type FeatureResult,
   featureComparison,
   featureCounts,
+  serverHeadline,
 } from '@/lib/feature-comparison';
 import { getLocale, type Locale } from '@/lib/i18n';
 import { baseOptions } from '@/lib/layout.shared';
@@ -51,6 +54,7 @@ import {
   docsVersion,
   githubUrl,
   installCommand,
+  skillCommand,
 } from '@/lib/site';
 import { button, surface } from '@/lib/ui';
 import type { Route } from './+types/home';
@@ -104,22 +108,7 @@ const burnLead = featureComparison().find(
 /** Every other clear lead (the other library takes at least `leadRatio` times as long), biggest first */
 const nextLeads = leads.slice(1);
 /** How many of them show at once; the rest open on a click (still in the HTML) */
-const shownLeads = 8;
-/** How many times EasyEcs' time the next-fastest library takes for the whole tick, when EasyEcs is the fastest */
-const tickLead =
-  peerList[0]?.ours && peerList[1]?.row.ratio
-    ? peerList[1].row.ratio
-    : undefined;
-/**
- * The headline says "fastest" only while the data backs it: EasyEcs runs the
- * full server tick fastest, is faster beyond the measurement error in more
- * than half of the head-to-head comparisons, and slower beyond it in at most
- * one in ten. Otherwise it says "high-performance".
- */
-const fastest =
-  tickLead !== undefined &&
-  counts.ahead * 2 > counts.total &&
-  counts.slower * 10 <= counts.total;
+const shownLeads = 2;
 /** "Friflo" -> "Friflo.Engine.ECS 3.6", with the version the comparison ran */
 const versioned = (library: string) => peerLabel(library, docsVersion);
 /** "Friflo.Engine.ECS 3.6, Arch 2.1 and DefaultEcs 0.17" */
@@ -201,8 +190,6 @@ interface Faq {
 
 interface Copy {
   description: string;
-  pill: string;
-  /** The h1 on two lines, the second in the gradient */
   headline: string;
   headlineAccent: string;
   /** The short paragraph under the h1 */
@@ -255,7 +242,7 @@ interface Copy {
   ctaText: string;
   ctaStart: string;
   ctaExample: string;
-  ctaLlms: string;
+  ai: string;
 }
 
 const heroCode = `public record struct Burn(int Phase, float Damage) : IComponent;
@@ -332,15 +319,16 @@ world.Update();                                // one tick, no garbage`,
 
 const copy: Record<Locale, Copy> = {
   en: {
-    description: `C# ECS for .NET 10+: plain methods run at SIMD speed${zeroAlloc ? ' and create no garbage' : ''}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} benchmarks.`,
-    pill: `EasyEcs ${docsVersion} · C# ECS for .NET 10+`,
-    headline: fastest ? 'The fastest ECS' : 'High-performance ECS',
-    headlineAccent: 'for performance-critical .NET.',
-    lede: `Write a plain C# method for one entity. EasyEcs runs it over all of them at SIMD speed${zeroAlloc ? ', and leaves no garbage for the GC' : ''}. Faster than Friflo, Arch and DefaultEcs in ${counts.ahead} of ${counts.total} head-to-head benchmarks.`,
-    definition: `EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# on .NET 10 and later, for anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends. In ${counts.total} head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs, each library doing the same work its own way, it is faster in ${counts.ahead}${zeroAlloc ? ', and a full server tick creates no garbage, so EasyEcs never causes a GC pause' : ''}. Write plain data and methods for one entity; a source generator turns them into SIMD loops, and an analyzer catches design mistakes at compile time.`,
+    description:
+      'A high-performance C# ECS for .NET 10+ game servers, Godot 4 and simulations. Compare benchmarks, try automatic SIMD or install the official AI agent skill.',
+    headline: 'High-performance C# ECS',
+    headlineAccent: 'A simple API and an official skill for AI agents',
+    lede: 'Write game rules in plain C#. EasyEcs generates SIMD loops where possible, combines compatible passes and sizes parallel jobs based on measured cost.',
+    definition:
+      'EasyEcs is an open-source Entity Component System for .NET 10+. Components are plain C# structs. A method’s parameters tell EasyEcs which entities to visit and what it can read or change. You can test movement without running combat or connecting a game client.',
     start: 'Get started',
     github: 'View on GitHub',
-    demo: 'Try it in the browser',
+    demo: 'Live particle demo',
     statLabel: (library) =>
       `Biggest lead, against the fastest of the others (${library})`,
     statClaim: (l) =>
@@ -391,7 +379,7 @@ const copy: Record<Locale, Copy> = {
     ],
     numbersNote: `Entities spawn, die, gain and lose components every tick. ${sourceLine(false)}`,
     numbersLink: 'What the tick simulates',
-    codeTitle: 'You write it for one entity. The generator writes the SIMD.',
+    codeTitle: 'Another example: burn damage, healing and a count',
     codeText:
       'An if, two limits and a count: the kind of rule a compiler usually leaves as a branch per unit. The build turns it into a loop without branches that works on up to 16 units at once and counts them on the way, with the same results bit for bit.',
     codeYours: 'You write',
@@ -408,8 +396,8 @@ const copy: Record<Locale, Copy> = {
         code: stepCode[0],
       },
       {
-        title: 'Write one method per system',
-        text: 'A [ForEach] method is the whole system. The generator writes the loop over every matching entity; filters are attributes.',
+        title: 'Skip stunned units',
+        text: 'Add Without<Stunned> to the method. The movement formula stays the same, and the unit moves again when the tag is removed.',
         code: stepCode[1],
       },
       {
@@ -430,8 +418,8 @@ const copy: Record<Locale, Copy> = {
       },
       {
         icon: Recycle,
-        title: 'No garbage, no GC pauses',
-        text: 'Once warmed up, EasyEcs allocates no memory while your game or server runs, so it never makes the GC stop it. Unit tests enforce it on every run.',
+        title: 'Allocation-free updates',
+        text: 'Reserve room before a spawn wave. After warm-up, updates, queries and structural changes reuse memory instead of creating garbage.',
         href: 'performance',
       },
       {
@@ -448,14 +436,14 @@ const copy: Record<Locale, Copy> = {
       },
       {
         icon: ShieldCheck,
-        title: 'Mistakes fail the build',
-        text: `${analyzerRules} analyzer rules with code fixes catch stateful systems, systems that call each other, writes through in, and structural changes off the owner thread.`,
+        title: 'Checks as you type',
+        text: 'The analyzer flags shared writes in parallel code and explains missed SIMD opportunities. Many diagnostics include a code fix.',
         href: 'guide/help/analyzer',
       },
       {
         icon: Cpu,
-        title: 'Parallel without data races',
-        text: 'Systems whose reads and writes do not conflict run side by side, and a parallel [ForEach] splits rows across cores. The analyzer rejects methods that would race.',
+        title: 'Adaptive parallelism',
+        text: 'Run independent systems together or split a heavy method across cores. EasyEcs measures the work to size each chunk and can keep small jobs on one thread.',
         href: 'guide/performance/threading',
       },
       {
@@ -466,8 +454,8 @@ const copy: Record<Locale, Copy> = {
       },
       {
         icon: Grid3x3,
-        title: 'Grid cells',
-        text: 'Water, light, heat: write what one cell computes from its neighbors. The generator reads across tile edges and runs the tiles, in parallel if you ask.',
+        title: 'Water, light and heat',
+        text: 'Write the rule for one cell. EasyEcs handles tile boundaries and can skip tiles that have settled until a nearby change wakes them.',
         href: 'guide/performance/grids',
       },
       {
@@ -485,7 +473,7 @@ const copy: Record<Locale, Copy> = {
       {
         icon: History,
         title: 'Snapshots, saves, migration',
-        text: 'Capture and restore a world in memory for undo, prediction and replays. Save a whole world, or move a group of entities to another world or process.',
+        text: 'Roll back a simulation, save it or move entities between worlds. Without structural changes, a reused snapshot skips untouched rows of tracked components and copies untracked columns in full.',
         href: 'guide/saves/snapshots',
       },
       {
@@ -497,7 +485,7 @@ const copy: Record<Locale, Copy> = {
     ],
     speedTitle: 'Why it is fast',
     speedText:
-      'No single trick: every layer, from the memory layout to the generated loop, is built so the CPU does only the work the simulation needs. Each claim below is a measured ratio.',
+      'Gravity and movement can stay in separate methods. If they visit the same entities and the order is safe, EasyEcs can run both in one pass.',
     speedLink: 'How each one works',
     speed: [
       {
@@ -561,6 +549,11 @@ const copy: Record<Locale, Copy> = {
     faqTitle: 'Questions about EasyEcs and ECS in C#',
     faq: [
       {
+        question: 'Can I use EasyEcs with my AI coding agent?',
+        answer: `Yes. Run ${skillCommand} in your project for agents that support Agent Skills. For other assistants, share the Markdown docs. The analyzer checks both handwritten and AI-generated C# at build time.`,
+        more: { text: 'Set up your agent', href: 'ai#agent-skill' },
+      },
+      {
         question: 'What is an Entity Component System (ECS)?',
         answer:
           'An Entity Component System is a way to structure a program around data. Entities are ids, components are plain data attached to entities, and systems are the logic that runs over every entity with a given set of components. Systems cooperate only through the data they write, so each does one job and can be tested and reordered on its own. EasyEcs is an archetype ECS: entities with the same set of components share a table whose columns are walked front to back.',
@@ -603,23 +596,24 @@ const copy: Record<Locale, Copy> = {
       },
     ],
     allFaq: 'All design questions',
-    ctaTitle: 'Build your first world in ten minutes',
+    ctaTitle: 'Build a simulation with 1,000 moving units',
     ctaText:
       'The tutorial walks through entities, components, queries, systems, singletons and the update loop, one runnable step at a time.',
     ctaStart: 'Read the tutorial',
     ctaExample: 'See a full battle server',
-    ctaLlms: 'Docs for AI assistants',
+    ai: 'Set up your AI agent',
   },
   zh: {
-    description: `C# ECS 框架（.NET 10+）：普通方法跑出 SIMD 速度${zeroAlloc ? '，不产生 GC 垃圾' : ''}，${counts.total} 项对比中 ${counts.ahead} 项领先。`,
-    pill: `EasyEcs ${docsVersion} · C# 高性能 ECS 框架`,
-    headline: fastest ? '最快的 ECS 框架' : '高性能 ECS 框架',
-    headlineAccent: '为高性能场景而生。',
-    lede: `按一个实体写普通的 C# 方法，EasyEcs 用 SIMD 批量跑完所有实体${zeroAlloc ? '，运行时不产生 GC 垃圾' : ''}。与 Friflo、Arch、DefaultEcs 正面对比 ${counts.total} 项，${counts.ahead} 项更快。`,
-    definition: `EasyEcs 是开源、高性能的 archetype（原型）实体组件系统（ECS），面向 C#（.NET 10 及以上），适合每帧或每个 tick 都要更新大量实体的程序：游戏服务器、Godot 4 游戏、模拟与实时后端。与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${counts.total} 项正面对比里，每个库用自己的写法做同样的事，它在 ${counts.ahead} 项更快${zeroAlloc ? '，完整的服务器 tick 也不产生任何垃圾，不会因为它触发 GC 停顿' : ''}。你只写普通数据，以及针对一个实体的方法：源生成器把它们变成 SIMD 循环，分析器在编译期拦下设计错误。`,
+    description:
+      'EasyEcs 是面向游戏服务器、Godot 4 和模拟的高性能 C# ECS 框架。查看 .NET 10 性能对比、自动 SIMD 示例，或安装官方 AI 编程技能。',
+    headline: '高性能 C# ECS',
+    headlineAccent: '写法简单，支持 AI 编程助手',
+    lede: '用普通 C# 写游戏逻辑。EasyEcs 为适合的计算生成 SIMD 循环，能合并的遍历只走一遍，并根据实际开销调整并行任务的大小。',
+    definition:
+      'EasyEcs 是面向 .NET 10 及以上版本的开源实体组件系统。组件就是普通的 C# 结构体。看方法参数就知道它处理哪些实体、读什么、改什么。要测试移动规则，不用启动战斗系统，也不用接入游戏客户端。',
     start: '快速开始',
     github: '在 GitHub 上查看',
-    demo: '在浏览器里试试',
+    demo: '在线粒子演示',
     statLabel: (library) => `领先最多的一项，对比其余库中最快的 ${library}`,
     statClaim: (l) =>
       `${l.label.zh}：EasyEcs 用时 ${time(l.ours.meanNs)}，${libraryName(l.versus.library)} 要 ${time(l.versus.row.meanNs)}。`,
@@ -669,7 +663,7 @@ const copy: Record<Locale, Copy> = {
     ],
     numbersNote: `每个 tick 都有实体生成、死亡、增减组件。${sourceLine(true)}`,
     numbersLink: '这个 tick 模拟了什么',
-    codeTitle: '你只管一个实体的逻辑，SIMD 交给生成器',
+    codeTitle: '再看一个例子：灼烧、回血和计数',
     codeText:
       '一个 if、两个上下限、一个计数：这样的规则，编译器通常会给每个单位留一次分支。构建时它变成没有分支的循环，一次最多处理 16 个单位，边算边数，结果逐位一致。',
     codeYours: '你写的',
@@ -686,8 +680,8 @@ const copy: Record<Locale, Copy> = {
         code: stepCode[0],
       },
       {
-        title: '一个系统一个方法',
-        text: '一个 [ForEach] 方法就是整个系统。遍历匹配实体的循环由生成器来写，过滤条件写成特性即可。',
+        title: '跳过被击晕的单位',
+        text: '加上 Without<Stunned> 就行，移动公式不用改。眩晕标记一去掉，单位下一次更新就能继续移动。',
         code: stepCode[1],
       },
       {
@@ -708,8 +702,8 @@ const copy: Record<Locale, Copy> = {
       },
       {
         icon: Recycle,
-        title: '没有垃圾，没有 GC 停顿',
-        text: '预热之后，游戏或服务器运行期间 EasyEcs 不再分配内存，不会因为它触发 GC 停顿。单元测试每次运行都会检查这一点。',
+        title: '更新时不产生垃圾',
+        text: '刷怪前可以先预留容量。预热后，更新、查询和结构变更都复用已有内存，不产生 GC 垃圾。',
         href: 'performance',
       },
       {
@@ -726,14 +720,14 @@ const copy: Record<Locale, Copy> = {
       },
       {
         icon: ShieldCheck,
-        title: '写错了就编译不过',
-        text: `${analyzerRules} 条带代码修复的分析器规则，拦下有状态的系统、系统互相调用、经 in 写入、在非所有者线程做结构变更等问题。`,
+        title: '写代码时就能发现问题',
+        text: '并行代码写了共享数据、方法没法生成 SIMD 循环，分析器会指出原因。许多问题还可以直接在编辑器里修复。',
         href: 'guide/help/analyzer',
       },
       {
         icon: Cpu,
-        title: '并行且无数据竞争',
-        text: '读写不冲突的系统并行执行，并行 [ForEach] 把行分给多个核心。会产生竞争的方法，分析器直接拒绝。',
+        title: '自适应并行',
+        text: '独立系统可以同时跑，一个耗时的方法也能分给多个核心。EasyEcs 根据实测开销调整每块的大小，任务很小时可以留在当前线程。',
         href: 'guide/performance/threading',
       },
       {
@@ -744,8 +738,8 @@ const copy: Record<Locale, Copy> = {
       },
       {
         icon: Grid3x3,
-        title: '网格格子',
-        text: '水、光照、热量：只写一个格子怎么根据邻居计算。跨瓦片边缘的读取由生成器处理，需要时瓦片并行执行。',
+        title: '水流、光照与热量',
+        text: '只写一个格子怎么算，跨瓦片的读取由 EasyEcs 处理。水面静下来后，稳定的瓦片可以休眠，等附近有变化再唤醒。',
         href: 'guide/performance/grids',
       },
       {
@@ -763,7 +757,7 @@ const copy: Record<Locale, Copy> = {
       {
         icon: History,
         title: '快照、存档与迁移',
-        text: '在内存里捕获和恢复 World，用于撤销、预测和回放。保存整个 World，或把一组实体迁到另一个 World 或进程。',
+        text: '支持模拟回滚、存档和跨 World 迁移。没有结构变更时，复用快照只需复制已追踪组件中写过的行，未追踪的组件仍然整列复制。',
         href: 'guide/saves/snapshots',
       },
       {
@@ -775,7 +769,7 @@ const copy: Record<Locale, Copy> = {
     ],
     speedTitle: '为什么这么快',
     speedText:
-      '没有单一的秘诀：从内存布局到生成的循环，每一层都只让 CPU 做模拟真正需要的事。下面每一条都是实测的倍数。',
+      '重力和移动可以分开写。如果两个方法处理同一批实体，合在一起跑也不影响结果，EasyEcs 就有机会把两次遍历合成一次。',
     speedLink: '逐项看原理',
     speed: [
       {
@@ -827,7 +821,7 @@ const copy: Record<Locale, Copy> = {
         note: '每次更新产生的垃圾，CI 强制检查',
       },
     ],
-    serversTitle: '为一跑就是几个月的进程而生',
+    serversTitle: '游戏服务器长期运行时',
     serversText:
       '每个 World 一个所有者线程，每个线程一个 World：游戏服务器、模拟和其他实时后端可以铺满多核，业务代码里不用加锁。',
     serverPoints: [
@@ -838,6 +832,11 @@ const copy: Record<Locale, Copy> = {
     ],
     faqTitle: '关于 EasyEcs 与 C# ECS 的常见问题',
     faq: [
+      {
+        question: '我用的 AI 编程助手能写 EasyEcs 吗？',
+        answer: `支持 Agent Skills 的工具可以在项目里运行 ${skillCommand} 安装官方技能。其他助手也能直接读 Markdown 文档。无论谁写的 C#，构建时分析器都会检查。`,
+        more: { text: '安装和使用', href: 'ai#agent-skill' },
+      },
       {
         question: '什么是实体组件系统（ECS）？',
         answer:
@@ -880,19 +879,19 @@ const copy: Record<Locale, Copy> = {
       },
     ],
     allFaq: '全部设计问答',
-    ctaTitle: '十分钟搭出你的第一个 World',
+    ctaTitle: '从空项目到一千个会移动的单位',
     ctaText:
       '教程一步一步带你走完实体、组件、查询、系统、单例和更新循环，每一步都能直接运行。',
     ctaStart: '阅读教程',
     ctaExample: '看一个完整的战斗服',
-    ctaLlms: '给 AI 助手的文档',
+    ai: '用 AI 开发',
   },
 };
 
 // Search result titles: the product and the category people search for.
 const seoTitle: Record<Locale, string> = {
-  en: 'EasyEcs – High-Performance ECS for C# and .NET 10',
-  zh: 'EasyEcs – 高性能 C# / .NET 10 ECS 框架',
+  en: 'EasyEcs – High-performance C# ECS for .NET 10+ | AI skill',
+  zh: 'EasyEcs – 高性能 C# ECS 框架与 AI 编程技能 | .NET 10+',
 };
 
 /** The home FAQ as plain text, for the FAQPage JSON-LD */
@@ -907,6 +906,15 @@ function homeFaq(lang: Locale) {
 // Code is highlighted at build time (the page is prerendered), with both
 // themes in the HTML: app.css switches them with the dark class.
 export async function loader() {
+  // Share the DocCheck-compiled example with GitHub, without shipping the README to the browser.
+  const readme = await readFile('../README.md', 'utf8');
+  const snippet = (name: string) => {
+    const block = readme
+      .split(`<!-- crowd:${name} -->`)[1]
+      ?.match(/^\s*```csharp[^\n]*\n([\s\S]*?)\n```/);
+    if (!block) throw new Error(`Missing README crowd example: ${name}`);
+    return block[1];
+  };
   const highlighter = await getHighlighter('js', {
     langs: ['csharp'],
     themes: ['github-light', 'github-dark'],
@@ -918,6 +926,10 @@ export async function loader() {
       defaultColor: false,
     });
   return {
+    system: html(snippet('system')),
+    program: html(snippet('program')),
+    simd: html(snippet('vector')),
+    parallel: html(snippet('parallel')),
     hero: html(heroCode),
     vector: html(vectorCode),
     steps: stepCode.map(html),
@@ -938,7 +950,7 @@ function Code({ html, className }: { html: string; className?: string }) {
   return (
     <div
       className={cn(
-        'home-code overflow-x-auto font-mono text-[13px] leading-relaxed [&_pre]:p-5',
+        'home-code overflow-x-auto font-mono text-[13px] leading-relaxed [&_pre]:p-5 max-sm:[&_pre]:whitespace-pre-wrap max-sm:[&_pre]:break-words max-sm:[&_pre]:p-3',
         className,
       )}
       // biome-ignore lint/security/noDangerouslySetInnerHtml: Shiki's HTML for the page's own code samples, made at build time
@@ -1089,65 +1101,230 @@ function Section({
   );
 }
 
+function Crowd({
+  lang,
+  code,
+}: {
+  lang: Locale;
+  code: Route.ComponentProps['loaderData'];
+}) {
+  const zh = lang === 'zh';
+  const labels = zh
+    ? ['网格存 ID', '网格存副本', '单线程', '并行']
+    : ['Grid: IDs', 'Grid: copies', 'One thread', 'Parallel'];
+  const details = [
+    {
+      title: zh
+        ? '怎么找到附近的怪物？'
+        : 'How does EasyEcs find nearby monsters?',
+      text: zh
+        ? '生成器从 d2 >= Range2 读出搜索范围。EasyEcs 把位置相近的实体排在一起，整组跳过太远的怪物，再检查候选邻居的实际距离。d2 == 0 会跳过自己，也会跳过位置完全重合的怪物。'
+        : 'The generator reads the radius from d2 >= Range2. EasyEcs groups nearby positions, skips distant groups and checks the exact distance to each candidate. The zero check skips the monster itself and any other monster at the same point.',
+    },
+    {
+      title: zh
+        ? '生成的 SIMD 循环怎么处理 if？'
+        : 'What happens to the if in the SIMD loop?',
+      text: zh
+        ? '同一个邻居和一组怪物同时算距离。ConditionalSelect 只更新范围内且不重合的怪物。下面是生成代码中 X 轴的计算，已简化变量名。Vector<float> 的宽度取决于 CPU。'
+        : 'Compare one neighbor with several monsters at once. ConditionalSelect keeps the old push for excluded pairs. This is the X step of the generated loop, trimmed and renamed. The CPU determines the width of Vector<float>.',
+      html: code.simd,
+    },
+    {
+      title: zh
+        ? '多个线程能同时读同一只怪物吗？'
+        : 'Can two threads read the same neighbor?',
+      text: zh
+        ? '可以。运行时把当前怪物分块，每只怪物的 Push 只由一个线程写。工作量小时，调用线程就能做完。下面是生成的调用，名字已简化。2 指二维空间，不是两个线程。'
+        : 'Yes. The runtime divides the current monsters into chunks. Only one thread writes each Push. Small jobs can stay on the calling thread. In this generated call (names shortened), 2 means two spatial axes, not two threads.',
+      html: code.parallel,
+    },
+    {
+      title: zh
+        ? '运行示例：先拿两只怪物试试'
+        : 'Run the example with two monsters',
+      text: zh
+        ? '新建 .NET 10 控制台项目，添加 EasyEcs，把上面的系统和下面的代码依次放进 Program.cs，执行 dotnet run。左侧怪物受到向左的推力，输出 -0.375。'
+        : 'In a .NET 10 console project with EasyEcs installed, replace Program.cs with the system above followed by this code. Run dotnet run. The left monster gets a push to the left: -0.375.',
+      html: code.program,
+    },
+  ];
+  return (
+    <Section
+      id="crowd"
+      title={
+        zh
+          ? '十万只怪物，代码里只写两只'
+          : '100,000 monsters. Write the rule for two.'
+      }
+      text={
+        zh
+          ? '试着告诉 AI：“怪物挨得太近时要互相推开，周围的怪物往哪跑，自己也跟着偏一点。每轮先把推力清零。”'
+          : 'Try asking your agent: “Push nearby monsters apart and nudge each one toward its neighbors’ velocity. Reset the push every tick.”'
+      }
+    >
+      <div className="grid items-center gap-7 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Code html={code.system} className={cn(surface, 'min-w-0')} />
+        <div className="min-w-0 space-y-6 text-sm">
+          <figure className="text-center">
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                zh ? '当前怪物' : 'Current monster',
+                zh ? '邻居' : 'Neighbor',
+              ].map((name, i) => (
+                <div key={name}>
+                  <div className={cn(surface, 'px-1 py-3')}>
+                    <strong>{name}</strong>
+                    <code className="mt-1 block text-xs">
+                      Position, Velocity
+                    </code>
+                  </div>
+                  <code className="mt-2 block text-xs">
+                    {i === 1 && '[Neighbor] '}in
+                  </code>
+                  <span aria-hidden="true">↓</span>
+                </div>
+              ))}
+            </div>
+            <div className="rounded-md bg-fd-secondary py-2 font-mono">
+              Separate
+            </div>
+            <div className="py-2">
+              ↓ <code>ref Push</code>
+            </div>
+            <figcaption>
+              {zh
+                ? '两边的位置和速度都只读，推力只加到当前怪物身上。'
+                : 'Read both positions and velocities. Add to the current monster’s push only.'}
+            </figcaption>
+          </figure>
+          <div className="space-y-3 border-t pt-5">
+            <h3 className="font-medium">
+              {zh
+                ? '十万只怪物每轮计算推力的耗时'
+                : 'Time to compute pushes for 100,000 monsters'}
+            </h3>
+            <Bars
+              rows={crowdTimes().map((r, i) => ({
+                name: labels[i],
+                ns: r.meanNs,
+                ours: i >= 2,
+              }))}
+            />
+            <p className="text-xs text-fd-muted-foreground">
+              {zh
+                ? '每只约有 24 个邻居。包括清零和累加，不含移动和渲染。'
+                : 'About 24 neighbors each. Includes reset and accumulation, not movement or rendering.'}
+            </p>
+            <MoreLink
+              to={`/${lang}/docs/guide/performance/pairs#what-it-costs`}
+            >
+              {zh ? '测试环境与完整结果' : 'Benchmark setup and results'}
+            </MoreLink>
+          </div>
+        </div>
+      </div>
+      <div className="mt-6 divide-y border-y">
+        {details.map((item) => (
+          <details key={item.title} className="min-w-0">
+            <summary className="cursor-pointer py-4 font-medium">
+              {item.title}
+            </summary>
+            <p className="mb-4 max-w-3xl text-sm leading-relaxed text-fd-muted-foreground">
+              {item.text}
+            </p>
+            {item.html && <Code html={item.html} className="mb-4 bg-fd-card" />}
+          </details>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
 export default function HomePage({ params, loaderData }: Route.ComponentProps) {
   const lang = getLocale(params.lang);
+  const zh = lang === 'zh';
   const t = copy[lang];
   const docs = `/${lang}/docs`;
 
   return (
     <HomeLayout {...baseOptions(lang)}>
       <main className="flex flex-1 flex-col items-center">
-        {/* Hero, as on the family sites: centred claim, the second line in the gradient */}
         <section className="relative isolate w-full px-4 pt-12 pb-12 sm:px-6 md:pt-20 md:pb-16">
           <div
             aria-hidden="true"
             className="ecs-hero-glow pointer-events-none absolute inset-0 -z-10"
           />
           <div className="mx-auto flex max-w-5xl flex-col items-center text-center">
-            <span className="mb-4 rounded-full border bg-fd-secondary/50 px-3 py-1 text-xs font-medium text-fd-muted-foreground">
-              {t.pill}
-            </span>
             <h1 className="text-4xl font-extrabold tracking-tight text-balance break-keep sm:text-5xl lg:text-6xl">
               {t.headline}{' '}
-              <span className="ecs-gradient-text mx-auto block w-fit pb-1">
+              <span className="mt-3 block text-xl font-semibold tracking-tight sm:text-3xl">
                 {t.headlineAccent}
               </span>
             </h1>
-            <p className="mt-3 max-w-xl text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
+            <Link
+              to={`${docs}/comparison#the-same-server-tick`}
+              className="mt-6 max-w-2xl font-medium text-balance underline-offset-4 hover:underline"
+            >
+              {serverHeadline(lang)}{' '}
+              <ArrowRight className="inline size-4" aria-hidden="true" />
+            </Link>
+            <p className="mt-3 max-w-2xl text-base leading-relaxed text-balance text-fd-muted-foreground">
               {t.lede}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                to={`${docs}/ai#agent-skill`}
+                className={button('secondary')}
+              >
+                <Bot />
+                {t.ai}
+              </Link>
               <Link to={`${docs}/getting-started`} className={button()}>
                 {t.start}
                 <ArrowRight />
+              </Link>
+              <Link to={`${docs}/demo`} className={button('secondary')}>
+                {t.demo}
               </Link>
               <a
                 href={githubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={button('secondary')}
+                className={button('ghost')}
               >
                 <GitHubIcon />
                 {t.github}
               </a>
             </div>
-            {/* Fumadocs' code block: the same copy button as every code sample in the docs */}
-            <CodeBlock
-              className="my-0 mt-4 w-full max-w-sm text-start"
-              keepBackground={false}
-            >
-              <Pre className="px-4">
-                <code>{installCommand}</code>
-              </Pre>
-            </CodeBlock>
-            <p className="mt-4">
-              <MoreLink to={`${docs}/demo`}>{t.demo}</MoreLink>
-            </p>
+            <div className="mt-6 grid w-full max-w-3xl gap-3 text-start md:grid-cols-[.85fr_1.15fr]">
+              {[
+                [`EasyEcs ${docsVersion} · .NET 10+`, installCommand],
+                [
+                  zh
+                    ? '可选：安装官方 AI 技能'
+                    : 'Optional: install the AI skill',
+                  skillCommand,
+                ],
+              ].map(([label, command]) => (
+                <CodeBlock key={command} title={label} className="my-0 min-w-0">
+                  <Pre className="px-3 text-xs">
+                    <code>{command}</code>
+                  </Pre>
+                </CodeBlock>
+              ))}
+            </div>
           </div>
         </section>
 
-        {/* Code sample: the method the user writes beside the loop the generator writes for it */}
-        <Section title={t.codeTitle} text={t.codeText}>
+        <Crowd lang={lang} code={loaderData} />
+        <details className="w-full max-w-6xl px-4 pb-6">
+          <summary className="cursor-pointer font-medium">
+            {t.codeTitle}
+          </summary>
+          <p className="my-4 max-w-3xl text-fd-muted-foreground">
+            {t.codeText}
+          </p>
           <div className="grid gap-4 lg:grid-cols-2">
             {[
               { title: t.codeYours, html: loaderData.hero },
@@ -1177,12 +1354,33 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
               <Bars rows={allBars(burnLead)} />
             </figure>
           )}
-        </Section>
+        </details>
 
         {/* The biggest lead as one figure, then the next leads and the whole tick */}
         {topLead && (
           <section className="w-full border-t px-4 py-12 sm:px-6 md:py-16">
             <div className="mx-auto flex max-w-5xl flex-col gap-10">
+              <StatCard
+                title={
+                  zh
+                    ? '同一轮服务器更新，四款 ECS 各用多久？'
+                    : 'The same server tick in four C# ECS libraries'
+                }
+                link={{
+                  to: `${docs}/comparison#the-same-server-tick`,
+                  text: zh ? '查看测试方法' : 'How we measured it',
+                }}
+              >
+                <div className="p-5">
+                  <Bars
+                    rows={peerList.map((p) => ({
+                      name: p.method,
+                      ns: p.row.meanNs,
+                      ours: p.ours,
+                    }))}
+                  />
+                </div>
+              </StatCard>
               <div className="grid items-end gap-x-14 gap-y-5 lg:grid-cols-[auto_minmax(0,1fr)]">
                 <div>
                   <p className="text-sm text-fd-muted-foreground">
@@ -1316,6 +1514,27 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
           </div>
         </section>
 
+        <Section title={t.howTitle} text={t.howText}>
+          <ol className={cn(surface, 'divide-y overflow-hidden')}>
+            {t.steps.map((s, i) => (
+              <li
+                key={s.title}
+                className="grid min-w-0 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+              >
+                <div className="p-5 md:p-6">
+                  <h3 className="font-medium">{s.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-fd-muted-foreground">
+                    {s.text}
+                  </p>
+                </div>
+                <div className="flex min-w-0 items-center border-t bg-fd-background/60 md:border-t-0 md:border-s">
+                  <Code html={loaderData.steps[i]} className="w-full" />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </Section>
+
         {/* Why it is fast: each mechanism with its measured ratio */}
         <Section title={t.speedTitle} text={t.speedText}>
           <dl className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
@@ -1341,36 +1560,83 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
               </div>
             ))}
           </dl>
-          <p className="mt-10">
+          <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3">
+            <MoreLink to={`${docs}/guide/basics/systems#fusion`}>
+              {zh ? '遍历融合' : 'Loop fusion'}
+            </MoreLink>
+            <MoreLink
+              to={`${docs}/guide/basics/entities-and-components#prefetch`}
+            >
+              {zh ? '大世界的内存预取' : 'Prefetching in large worlds'}
+            </MoreLink>
+            <MoreLink to={`${docs}/guide/basics/systems#slices`}>
+              {zh ? '分帧' : 'Spread work across ticks'}
+            </MoreLink>
+            <MoreLink to={`${docs}/guide/basics/systems#max-rows`}>
+              {zh ? '每轮预算' : 'Per-tick budgets'}
+            </MoreLink>
+            <MoreLink to={`${docs}/guide/performance/high-performance#memory`}>
+              {zh ? '预留内存与大页' : 'Reserving memory and huge pages'}
+            </MoreLink>
+            <MoreLink to={`${docs}/guide/performance/settling-steps#sleep`}>
+              {zh ? '跳过静止的水面' : 'Sleeping tiles in a water simulation'}
+            </MoreLink>
+            <MoreLink to={`${docs}/guide/saves/snapshots`}>
+              {zh ? '增量快照与回滚' : 'Incremental snapshots for rollback'}
+            </MoreLink>
             <MoreLink to={`${docs}/why-fast`}>{t.speedLink}</MoreLink>
-          </p>
+          </div>
         </Section>
 
-        {/* How it works */}
-        <Section title={t.howTitle} text={t.howText}>
-          <ol className={cn(surface, 'divide-y overflow-hidden')}>
-            {t.steps.map((s, i) => (
-              <li
-                key={s.title}
-                className="grid min-w-0 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+        <Section
+          id="ai"
+          title={
+            zh
+              ? '让 AI 写规则，怎么知道改完还快不快？'
+              : 'Did your agent’s edit keep the fast path?'
+          }
+          text={
+            zh
+              ? '给编程助手安装官方技能后，试试让它改上面的怪潮示例：“把搜索半径改成两倍，检查方法还能不能用 SIMD。”'
+              : 'Install the official skill, then try this on the crowd example: “Double the search radius and check whether the method still gets a SIMD loop.”'
+          }
+        >
+          <div className="grid gap-6 md:grid-cols-2">
+            <div className="space-y-4">
+              <p className="text-sm leading-relaxed">
+                Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI,
+                OpenCode, Antigravity, Cline, Kiro CLI, Trae, Qwen Code, Kimi
+                Code CLI
+              </p>
+              <a
+                className="text-sm underline underline-offset-4"
+                href="https://github.com/vercel-labs/skills/blob/main/docs/agents.md"
               >
-                <div className="flex gap-4 p-5 md:p-6">
-                  <span className="font-mono text-xs leading-6 text-fd-muted-foreground">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  <div>
-                    <h3 className="font-medium">{s.title}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-fd-muted-foreground">
-                      {s.text}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex min-w-0 items-center border-t bg-fd-background/60 md:border-t-0 md:border-s">
-                  <Code html={loaderData.steps[i]} className="w-full" />
-                </div>
-              </li>
-            ))}
-          </ol>
+                {zh
+                  ? '查看 skills CLI 支持的所有工具'
+                  : 'All tools supported by the skills CLI'}
+              </a>
+            </div>
+            <div className="min-w-0 space-y-4">
+              <code className="block break-words text-sm">
+                Console.WriteLine(world.DescribeSchedule());
+              </code>
+              <p className="text-sm leading-relaxed text-fd-muted-foreground">
+                {zh
+                  ? '调度信息列出生成的循环、哪些方法共用一次遍历、哪些系统需要等待。想看实际耗时和内存分配，用 MeasureSystems 单独测量。'
+                  : 'Inspect generated loops, shared passes and why systems wait. Measure time and allocations separately with MeasureSystems.'}
+              </p>
+            </div>
+          </div>
+          <div className="mt-6 flex flex-wrap gap-6">
+            <MoreLink to={`${docs}/ai#agent-skill`}>{t.ai}</MoreLink>
+            <MoreLink to={`${docs}/guide/production/diagnostics#schedule`}>
+              {zh ? '读懂调度结果' : 'Read the schedule'}
+            </MoreLink>
+            <MoreLink to={`${docs}/ai#docs-as-text`}>
+              {zh ? '给聊天助手的文档' : 'Docs for chat assistants'}
+            </MoreLink>
+          </div>
         </Section>
 
         {/* Features: Fumadocs' own cards, the same as the docs pages' */}
@@ -1386,6 +1652,18 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
               />
             ))}
           </Cards>
+          <div className="mt-6 flex flex-wrap gap-6">
+            <MoreLink to={`${docs}/features`}>
+              {zh ? '全部功能' : 'All features'}
+            </MoreLink>
+            <MoreLink to={`${docs}/example`}>
+              {zh ? '战斗服务器' : 'Battle server'}
+            </MoreLink>
+            <MoreLink to={`${docs}/samples/godot`}>Godot 4 .NET</MoreLink>
+            <MoreLink to={`${docs}/samples/interop`}>
+              C, Rust, Go, Node.js
+            </MoreLink>
+          </div>
         </Section>
 
         {/* Built for servers */}
@@ -1462,13 +1740,13 @@ export default function HomePage({ params, loaderData }: Route.ComponentProps) {
               <Link to={`${docs}/example`} className={button('secondary')}>
                 {t.ctaExample}
               </Link>
-              <a
-                href={lang === 'zh' ? '/llms-full.zh.txt' : '/llms-full.txt'}
+              <Link
+                to={`${docs}/ai#agent-skill`}
                 className={button('secondary')}
               >
                 <Bot />
-                {t.ctaLlms}
-              </a>
+                {t.ai}
+              </Link>
             </div>
           </div>
         </section>

@@ -1,20 +1,18 @@
 ---
 title: 让 AI 助手用好 EasyEcs
-seoTitle: "在 AI 助手中使用 EasyEcs：智能体技能、llms.txt 与 Markdown"
-description: "为 Claude Code、Cursor、Codex 或 Copilot 安装 EasyEcs 技能，或把 llms.txt 和 Markdown 文档交给任何 AI 助手。"
+seoTitle: "用 AI 写 EasyEcs：官方技能与 Markdown 文档"
+description: "给 AI 编程助手安装 EasyEcs 官方技能，试着用 C# 写怪潮模拟，再检查生成结果。用聊天助手时也可以直接分享 llms.txt 或 Markdown 文档。"
 icon: Bot
 ---
 
 import { BookOpen, CircleQuestionMark, Shapes } from 'lucide-react';
 
-EasyEcs 比大多数模型的训练数据都新，它的规则（无状态系统、状态变化即数据、`in` 和 `ref` 参数、所有者线程）恰恰是 AI 助手最先写错的地方。在项目里工作的编码智能体从 EasyEcs 技能获得这些规则；聊天助手则直接读文档：`llms.txt`，或任意页面的 Markdown 版本。
+在项目里用 AI 写代码，可以安装官方技能。用的是网页聊天助手，直接[把文档发给它](#docs-as-text)就行。
 
 ## EasyEcs 技能 [#agent-skill]
 
-技能收录了编写 EasyEcs 代码时最要紧的规则：
-组件和系统、方法和分组的过滤条件、结构变更、用 `[EntityMethod]` 处理单个实体的请求、线程与 ref、性能、持久化（快照、存档、用 `LoadEntitiesInto` 写入记录）、EasyEcs 不做的事（包括留给你实现的 actor 模式）、项目结构与调试，以及一个示例。它们来自 [ECS 原则](/zh/docs/ecs-principles)、[分析器规则](/zh/docs/guide/help/analyzer)、[性能指南](/zh/docs/performance)、[项目结构](/zh/docs/guide/basics/project-structure)和[诊断](/zh/docs/guide/production/diagnostics)。
-
-智能体平时只读技能的描述，任务编写、审查或迁移 EasyEcs 代码时才加载规则，其他对话不占上下文。Claude Code、Cursor、Codex、GitHub Copilot、Gemini CLI 以及其他支持 [Agent Skills](https://agentskills.io) 的智能体都能加载它。
+在 [.NET 10 或更新版本的项目](/zh/docs/getting-started#create-a-project)里运行 `dotnet add package EasyEcs` 安装框架。
+下面的技能按需安装，采用开放的 [Agent Skills](https://agentskills.io) 格式。
 
 <Tabs items={['skills CLI', '手动安装']}>
 <Tab value="skills CLI">
@@ -40,7 +38,37 @@ curl -fsSL --create-dirs -o .claude/skills/easyecs/SKILL.md \
 </Tab>
 </Tabs>
 
-分析器仍会检查每次构建，所以智能体漏掉的规则会变成编译错误或警告，而不是 bug。
+[支持的工具](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)包括 Claude Code、Codex、GitHub Copilot、Cursor、
+Gemini CLI、OpenCode、Antigravity、Cline、Kiro CLI、Trae、Qwen Code 和 Kimi Code CLI 等。
+[技能原文](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/skills/easyecs/SKILL.md)涵盖组件设计、无状态系统、
+过滤条件、结构变更、多线程、持久化、性能、项目结构和调试。
+
+## 试试怪潮模拟 [#crowd]
+
+> 用 EasyEcs 让附近的怪物互相推开，速度往周围怪物的速度靠拢。每轮先把推力清零。
+> 用并行的 `[ForEach]` 和 `[Neighbor]`，搜索半径设为 1。加个测试：两只静止的怪物相距 0.5，受到的推力方向应该相反，远处的第三只不受影响。
+
+对照[首页的可运行示例](/zh#crowd)看看结果。标有 `[Neighbor]` 的两个 `in` 参数读的是同一只邻居，只有当前怪物的 `ref Push` 会被改动。
+
+1. 让助手执行 `dotnet build` 和测试，先解释[分析器的提示](/zh/docs/guide/help/analyzer)，再修复。
+   例如 EECS106 表示生成器没看懂距离判断，可能会把所有实体两两比较。
+2. 注册系统后，打印[调度信息](/zh/docs/guide/production/diagnostics#schedule)：
+
+```csharp
+Console.WriteLine(world.DescribeSchedule());
+```
+
+运行 [README 的怪潮示例](https://github.com/JasonXuDeveloper/EasyEcs#100000-monsters-write-the-rule-for-two)时，
+看 `Separate` 这一行。末尾的 `vector` 表示生成了向量循环：
+
+```text
+loop Separate: pairs within the cutoff, a cluster of rows against each neighbor (vector)
+```
+
+3. 请助手指出哪些方法生成了 SIMD 循环、哪些共用一次遍历、哪个系统在等谁。某个方法必须保留向量循环时，
+   加上 [`SimdMode.Require`](/zh/docs/guide/help/analyzer#eecs056)，以后改到无法向量化时构建就会报错。
+4. 要看[耗时和内存分配](/zh/docs/guide/production/diagnostics#timing)，另建一个 World，传入
+   `new WorldOptions { MeasureSystems = true }`，预热后读 `system.Stats`。单独计时会阻止跨系统的遍历融合，比较最终耗时时记得关闭。
 
 ## 纯文本形式的文档 [#docs-as-text]
 

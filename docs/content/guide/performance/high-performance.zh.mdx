@@ -141,8 +141,12 @@ Console.WriteLine($"{spin.Name}: {spin.Stats.LastTime.TotalMicroseconds} μs, {s
 - **[动态缓冲](/zh/docs/guide/data/dynamic-buffers)的列表**，池化并复用。
 - **可复用的工作内存**：遍历、存档和加载用的。
 
-纯数值的列、实体记录这类数据放在原生内存里，不在 .NET 的垃圾回收堆上，所以它们再大也不会让垃圾回收更频繁（包里的原生分配器加载不了时，
-改用固定数组）。带引用的组件（`string`、数组）留在托管堆上，垃圾回收器必须能看到它们。
+EasyEcs 通常用 [mimalloc](/zh/docs/decisions#d170-mimalloc) 把数值列和实体记录放在托管堆之外。
+分配器不可用时改用固定数组，搭载 Apple 芯片的 Mac 默认也用固定数组。含有字符串、数组等引用的组件仍留在托管堆上。
+
+在 Linux 上，大块内存可以使用 2 MiB 的透明大页。刷怪前调用 `Reserve`，可以
+[提前把需要的页调入内存](/zh/docs/decisions#d163-populate-reservations)。
+如果更新时要跳着读取其他实体，[预取](/zh/docs/guide/basics/entities-and-components#prefetch)能让 CPU 在处理当前实体时就开始读后面的数据。
 
 `world.DescribeTables()` 给出每张表的实体数、容量和字节数（[诊断](/zh/docs/guide/production/diagnostics#tables)）。三个调用用来控制大小：
 

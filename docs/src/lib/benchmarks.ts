@@ -538,6 +538,17 @@ export function peers(entities = '100000'): Peer[] {
     .sort((a, b) => a.row.meanNs - b.row.meanNs);
 }
 
+/** The four implementations of the crowd example, not the whole server tick. */
+export function crowdTimes() {
+  return ['GridOfIds', 'GridOfCopies', 'PairMethod', 'PairMethodParallel'].map(
+    (method) => {
+      const row = bench('PairMethodBenchmark', method, { Agents: '100000' });
+      if (!row) throw new Error(`Missing crowd benchmark: ${method}`);
+      return row;
+    },
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Comparisons (BenchChart / BenchTable)                               */
 /* ------------------------------------------------------------------ */

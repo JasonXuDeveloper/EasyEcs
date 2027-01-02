@@ -1,5 +1,6 @@
 {
   "en": [
+    { "query": "EasyEcs agent skill", "page": "ai" },
     { "query": "singleton", "page": "guide/basics/singletons" },
     {
       "query": "remove while iterating",
@@ -104,6 +105,7 @@
     { "query": "entity.Run", "page": "guide/basics/queries", "top": 3 }
   ],
   "zh": [
+    { "query": "AI 编程助手", "page": "ai" },
     { "query": "向量循环", "page": "guide/performance/vector-loops" },
     { "query": "块大小", "page": "guide/performance/threading", "top": 3 },
     { "query": "缓冲池", "page": "guide/data/dynamic-buffers", "top": 3 },

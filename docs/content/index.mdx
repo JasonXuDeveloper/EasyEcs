@@ -1,7 +1,7 @@
 ---
 title: EasyEcs documentation
 seoTitle: EasyEcs Docs – Allocation-Free ECS for C# and .NET
-description: Start here. What EasyEcs is, how to install it, a first system in a dozen lines, and the order to read the guide in.
+description: Learn what an ECS does, build a C# simulation on .NET 10+ or set up your AI coding agent with the official EasyEcs skill.
 icon: House
 ---
 
@@ -23,21 +23,20 @@ import {
   Swords,
 } from 'lucide-react';
 
-**EasyEcs is an open-source, high-performance archetype Entity Component System (ECS) for C# and .NET 10 and later, for
-anything that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time
-backends.** You write plain data and, for each rule of your game, a method for one entity. A source generator makes it
-run over all of them at SIMD speed, and an analyzer catches design mistakes at compile time. One update of 100,000
-entities takes <BenchValue k="tick.oneWorld" />, and once warmed up EasyEcs creates no garbage, so it never causes a GC
-pause.
+EasyEcs is a C# Entity Component System (ECS) for game servers, Godot 4 .NET games and simulations.
+Write the rule for one entity and EasyEcs runs it for every match.
 
-<Stats>
-  <Stat hero lead />
-  <Stat count="ahead" of="total" label="Head-to-head benchmarks it is faster in">against Friflo.Engine.ECS, Arch and DefaultEcs</Stat>
-  <Stat k="tick.oneWorld" label="One server tick">100,000 entities in one world</Stat>
-  <Stat k="tick.oneWorld.alloc" label="Garbage per update">after warm-up: nothing for the GC to collect</Stat>
-</Stats>
-
-<BenchSource />
+<Cards>
+  <Card icon={<Shapes />} title="New to ECS?" href="/en/docs/what-is-ecs">
+    Learn how entities, components and systems fit together.
+  </Card>
+  <Card icon={<Rocket />} title="Start with C#" href="/en/docs/getting-started">
+    Build a simulation with 1,000 moving units from an empty console project.
+  </Card>
+  <Card icon={<Bot />} title="Use an AI agent" href="/en/docs/ai">
+    Install the skill, try a crowd simulation and inspect the generated loops.
+  </Card>
+</Cards>
 
 ## Before you start [#before-you-start]
 
@@ -209,9 +208,6 @@ Coming from another ECS? See EasyEcs against [Arch](/en/docs/vs-arch), [Friflo](
   </Card>
   <Card icon={<CircleQuestionMark />} title="FAQ" href="/en/docs/faq">
     Production use, allocations, threads, Unity and Godot, saves, hot reload, Native AOT.
-  </Card>
-  <Card icon={<Bot />} title="AI assistants" href="/en/docs/ai">
-    The EasyEcs agent skill (`npx skills add`), `llms.txt` and Markdown copies.
   </Card>
   <Card icon={<RotateCcwClock />} title="Changelog" href="/en/docs/changelog">
     What changed in each release.

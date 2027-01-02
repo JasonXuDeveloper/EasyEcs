@@ -19,7 +19,10 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import sharp from 'sharp';
 import { benchNumber, formatRatio } from '../src/lib/benchmarks';
-import { featureComparison } from '../src/lib/feature-comparison';
+import {
+  featureComparison,
+  serverHeadline,
+} from '../src/lib/feature-comparison';
 import type { Locale } from '../src/lib/i18n';
 import { analyzerRules } from '../src/lib/site';
 
@@ -343,10 +346,10 @@ function biggestLeads(n: number) {
   return featureComparison('lead').slice(0, n);
 }
 
-/** The one-line claim of the home cards and the GitHub preview: speed first, then garbage */
+/** The one-line claim of the home cards and the GitHub preview. */
 const claim: Record<Locale, string> = {
-  en: 'High-performance, garbage-free ECS for C# and .NET',
-  zh: '高性能、不产生 GC 垃圾的 C# / .NET ECS',
+  en: 'High-performance C# ECS with an official AI skill',
+  zh: '高性能 C# ECS，配有官方 AI 编程技能',
 };
 
 /**
@@ -354,31 +357,20 @@ const claim: Record<Locale, string> = {
  * (public/og.png), so every share of the site says the same thing.
  */
 export function homeCards(): Card[] {
-  const [first, second] = biggestLeads(2);
   return [
     {
       url: '/en',
       lang: 'en',
       eyebrow: 'EasyEcs',
       title: claim.en,
-      description: [
-        first && second
-          ? `${formatRatio(first.ratio)} faster ${first.short.en} and ${formatRatio(second.ratio)} faster ${second.short.en} than the next-fastest of Friflo, Arch and DefaultEcs`
-          : 'Source-generated systems for C# and .NET 10',
-        '.',
-      ].join(''),
+      description: serverHeadline('en'),
     },
     {
       url: '/zh',
       lang: 'zh',
       eyebrow: 'EasyEcs',
       title: claim.zh,
-      description: [
-        first && second
-          ? `对比 Friflo.Engine.ECS、Arch、DefaultEcs 中次快的库，${first.short.zh}快 ${formatRatio(first.ratio)}，${second.short.zh}快 ${formatRatio(second.ratio)}`
-          : '面向 C# 与 .NET 10 的源生成系统',
-        '。',
-      ].join(''),
+      description: serverHeadline('zh'),
     },
   ];
 }

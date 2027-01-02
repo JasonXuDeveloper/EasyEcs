@@ -157,10 +157,14 @@ A running world keeps its memory, so that a steady tick allocates nothing:
 - **The lists of [dynamic buffers](/en/docs/guide/data/dynamic-buffers)**, which are pooled and reused.
 - **Reusable working memory** of passes, saves and loads.
 
-Columns of plain numbers, entity records and similar data are kept in native memory, outside the .NET garbage-collected
-heap, so their size does not make garbage collections more frequent (where the native allocator of the package cannot be
-loaded, they are pinned arrays). Components that hold references (a `string`, an array) stay on the managed heap, where
-the garbage collector must see them.
+EasyEcs normally keeps numeric columns and entity records outside the managed heap with
+[mimalloc](/en/docs/decisions#d170-mimalloc). When the allocator is unavailable, and by default on Apple silicon Macs,
+it uses pinned arrays. Components containing references such as strings or arrays stay on the managed heap.
+
+On Linux, large allocations can use 2 MiB transparent huge pages. `Reserve` can
+[bring pages into memory before a spawn wave](/en/docs/decisions#d163-populate-reservations).
+If your update jumps between entities instead of reading a column in order,
+[prefetching](/en/docs/guide/basics/entities-and-components#prefetch) can start the next reads while you process the current entity.
 
 `world.DescribeTables()` shows each table's entities, capacity and bytes
 ([diagnostics](/en/docs/guide/production/diagnostics#tables)). Three calls size it:

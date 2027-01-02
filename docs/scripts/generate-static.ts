@@ -7,10 +7,11 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type * as PageTree from 'fumadocs-core/page-tree';
-import { benchNumber, formatRatio, sourceLine } from '../src/lib/benchmarks';
+import { formatRatio, sourceLine } from '../src/lib/benchmarks';
 import {
   featureComparison,
   featureCounts,
+  serverHeadline,
 } from '../src/lib/feature-comparison';
 import type { Locale } from '../src/lib/i18n';
 import { pageBodyMarkdown } from '../src/lib/markdown';
@@ -23,6 +24,7 @@ import {
   nugetUrl,
   productSummary,
   siteUrl,
+  skillCommand,
 } from '../src/lib/site';
 import { getOwnPage, isFallback, isHistory, source } from '../src/lib/source';
 import { type Card, homeCards, writeCards } from './og';
@@ -254,17 +256,12 @@ Sitemap: ${siteUrl}/sitemap.xml
 /* llms.txt                                                            */
 /* ------------------------------------------------------------------ */
 
-const oneWorld = benchNumber('tick.oneWorld');
-const oneWorldAlloc = benchNumber('tick.oneWorld.alloc');
-const peerRatios = {
-  friflo: benchNumber('peers.friflo.ratio'),
-  arch: benchNumber('peers.arch.ratio'),
-  defaultecs: benchNumber('peers.defaultecs.ratio'),
-};
-const hasPeers = Object.values(peerRatios).every(Boolean);
-/** "Fastest" only while the data says so */
-const fastestOnTick =
-  hasPeers && Object.values(peerRatios).every((r) => (r?.value ?? 0) > 1);
+function startLinks(lang: Locale) {
+  const base = `${siteUrl}/${lang}/docs`;
+  return lang === 'zh'
+    ? `[快速开始](${base}/getting-started.md) · [官方 AI 技能](${base}/ai.md#agent-skill)：\`${skillCommand}\` · [API 参考](${siteUrl}/llms-reference.zh.txt)`
+    : `[Quickstart](${base}/getting-started.md) · [Official AI skill](${base}/ai.md#agent-skill): \`${skillCommand}\` · [API reference](${siteUrl}/llms-reference.txt)`;
+}
 
 /** The head-to-head comparisons: counts, the biggest leads, where EasyEcs is behind */
 const features = featureCounts();
@@ -272,7 +269,9 @@ const featureFact = (lang: Locale) => {
   const leads = featureComparison('lead')
     .slice(0, 6)
     .map((l) => `${l.short[lang]} ${formatRatio(l.ratio)}`);
-  const behind = featureComparison('behind').map((b) => b.short[lang]);
+  const behind = featureComparison('behind')
+    .filter((b) => !b.withinError)
+    .map((b) => b.short[lang]);
   const url = `${siteUrl}/${lang}/docs/comparison.md`;
   return lang === 'zh'
     ? `与 Friflo.Engine.ECS、Arch、DefaultEcs 的 ${features.total} 项正面对比（每个库用自己惯用的写法做同样的事，setup 中校验结果一致）：EasyEcs 在 ${features.ahead} 项更快，${features.even} 项差距在测量误差之内，${features.slower} 项更慢。领先次快的库最多的是：${leads.join('、')}。其他库领先的项目：${behind.join('、')}，原因见[横向对比](${url})。`
@@ -283,16 +282,8 @@ const llmsCopy: Record<Locale, { facts: string[]; optional: string[] }> = {
   en: {
     facts: [
       ...(features.total ? [featureFact('en')] : []),
-      ...(oneWorld
-        ? [
-            `Performance: one server tick of 9 systems over 100,000 entities takes ${oneWorld.text}${oneWorldAlloc ? ` and allocates ${oneWorldAlloc.text}` : ''} (${sourceLine(false)}) See [Performance](${siteUrl}/en/docs/performance.md).`,
-          ]
-        : []),
-      ...(hasPeers
-        ? [
-            `${fastestOnTick ? 'Fastest of the C# ECS libraries measured on a full server tick' : 'Compared with the other C# ECS libraries on the same tick'}: Friflo.Engine.ECS takes ${peerRatios.friflo?.text} the time of EasyEcs, Arch ${peerRatios.arch?.text} and DefaultEcs ${peerRatios.defaultecs?.text}; Friflo is the closest, and it runs on Unity and older .NET, which EasyEcs does not. Feature matrix and every head-to-head benchmark: [Comparison](${siteUrl}/en/docs/comparison.md).`,
-          ]
-        : []),
+      `${serverHeadline('en')} ${sourceLine(false)} [Same server tick](${siteUrl}/en/docs/comparison.md#the-same-server-tick).`,
+      `Crowd simulation: [neighbor search, SIMD and parallelism](${siteUrl}/en/docs/guide/performance/pairs.md). Check the generated loops with \`world.DescribeSchedule()\`.`,
       `Install: \`${installCommand}\` in a net10.0 project ([NuGet](${nugetUrl})); the package includes the source generator, the analyzer and its code fixes.`,
       'Usage: components are structs implementing `IComponent` (empty structs are tags, `ISingletonComponent` for per-world state); a system is an `[EcsSystem]` `ref struct` of static `[ForEach]` methods, each written for one entity and compiled into a job, a vector loop where the method qualifies; `world.AddSystem<T>()`, `world.CreateEntity(...)`, `world.Update()`.',
       `Project layout: \`dotnet new install EasyEcs.Templates\` and \`dotnet new easyecs\` create a server with \`Components/\`, one system per file in \`Systems/\` and \`Program.cs\` as the host ([Structuring a real project](${siteUrl}/en/docs/guide/basics/project-structure.md)). Debugging: \`world.DescribeTables()\`, \`entity.Describe()\`, \`system.Stats\` and \`system.Error\` ([Debugging and diagnostics](${siteUrl}/en/docs/guide/production/diagnostics.md)).`,
@@ -312,16 +303,8 @@ const llmsCopy: Record<Locale, { facts: string[]; optional: string[] }> = {
       // URLs are Markdown links: bare URLs followed by full-width punctuation
       // (。）：) are misread by link extractors.
       ...(features.total ? [featureFact('zh')] : []),
-      ...(oneWorld
-        ? [
-            `性能：10 万实体、9 个系统的一个服务器 tick 耗时 ${oneWorld.text}${oneWorldAlloc ? `，分配 ${oneWorldAlloc.text}` : ''}（${sourceLine(true)}）参见[性能](${siteUrl}/zh/docs/performance.md)。`,
-          ]
-        : []),
-      ...(hasPeers
-        ? [
-            `${fastestOnTick ? '在完整服务器 tick 上是实测最快的 C# ECS' : '与其他 C# ECS 框架在同一个 tick 上对比'}：Friflo.Engine.ECS 的耗时是 EasyEcs 的 ${peerRatios.friflo?.text}，Arch 是 ${peerRatios.arch?.text}，DefaultEcs 是 ${peerRatios.defaultecs?.text}；Friflo 最接近，而且支持 Unity 和更老的 .NET，EasyEcs 不支持。功能矩阵与全部正面对比：[横向对比](${siteUrl}/zh/docs/comparison.md)。`,
-          ]
-        : []),
+      `${serverHeadline('zh')} ${sourceLine(true)} [同一轮服务器更新](${siteUrl}/zh/docs/comparison.md#the-same-server-tick)。`,
+      `怪潮模拟：[邻居搜索、SIMD 和并行](${siteUrl}/zh/docs/guide/performance/pairs.md)。用 \`world.DescribeSchedule()\` 查看生成的循环。`,
       `安装：在 net10.0 项目中运行 \`${installCommand}\`（[NuGet](${nugetUrl})），包内已包含源生成器、分析器和代码修复。`,
       '用法：组件是实现 `IComponent` 的结构体（空结构体即标签，World 级状态用 `ISingletonComponent`）；系统是标了 `[EcsSystem]` 的 `ref struct`，逻辑写在静态 `[ForEach]` 方法里：按一个实体写，编译成 job，符合条件时生成向量循环；然后调用 `world.AddSystem<T>()`、`world.CreateEntity(...)`、`world.Update()`。',
       `项目结构：\`dotnet new install EasyEcs.Templates\` 后运行 \`dotnet new easyecs\`，生成带 \`Components/\`、\`Systems/\`（一个文件一个系统）和宿主 \`Program.cs\` 的服务器（[项目结构](${siteUrl}/zh/docs/guide/basics/project-structure.md)）。调试：\`world.DescribeTables()\`、\`entity.Describe()\`、\`system.Stats\` 与 \`system.Error\`（[调试与诊断](${siteUrl}/zh/docs/guide/production/diagnostics.md)）。`,
@@ -404,6 +387,8 @@ function llmsList(locale: Locale) {
     '',
     `> ${productSummary[locale]}`,
     '',
+    startLinks(locale),
+    '',
     ...t.facts.map((fact) => `- ${fact}`),
     '',
   ];
@@ -457,6 +442,8 @@ async function llmsFull(locale: Locale, reference: boolean) {
     `# EasyEcs ${docsVersion} ${title}`,
     '',
     `> ${productSummary[locale]}`,
+    '',
+    startLinks(locale),
     '',
     ...(links.length > 0
       ? [

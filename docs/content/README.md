@@ -11,6 +11,7 @@ its source: each page is `<page>.mdx` (English) and `<page>.zh.mdx` (Chinese), a
 |---|---|---|
 | [What is ECS](https://ecs.xgamedev.net/en/docs/what-is-ecs) | [what-is-ecs.mdx](what-is-ecs.mdx) | Learn entities, components and systems from scratch. |
 | [Getting started](https://ecs.xgamedev.net/en/docs/getting-started) | [getting-started.mdx](getting-started.mdx) | Build a small simulation step by step. |
+| [EasyEcs agent skill and AI assistants](https://ecs.xgamedev.net/en/docs/ai) | [ai.mdx](ai.mdx) | Install the [skill](../../skills/easyecs/SKILL.md), try the crowd example and check the generated loops. |
 | [Features](https://ecs.xgamedev.net/en/docs/features) | [features.mdx](features.mdx) | See every feature on one page. |
 | [ECS principles](https://ecs.xgamedev.net/en/docs/ecs-principles) | [ecs-principles.mdx](ecs-principles.mdx) | Design features as data plus one-job systems. |
 | [What to use when](https://ecs.xgamedev.net/en/docs/choose) | [choose.mdx](choose.mdx) | Pick the feature for a task. |
@@ -98,7 +99,6 @@ One page per concept, under [guide/](guide), in the sidebar order:
 | [API and complexity](https://ecs.xgamedev.net/en/docs/api) | [api.mdx](api.mdx) | Every public API with its complexity (read by `tools/docs/ApiDocs`). |
 | [Architecture](https://ecs.xgamedev.net/en/docs/architecture) | [architecture.mdx](architecture.mdx) | Storage, entity lifecycle, query cache, systems, generators, threads. |
 | [FAQ](https://ecs.xgamedev.net/en/docs/faq) | [faq.mdx](faq.mdx) | Short answers to common questions. |
-| [Using EasyEcs with AI assistants](https://ecs.xgamedev.net/en/docs/ai) | [ai.mdx](ai.mdx) | The agent skill ([skills/easyecs](../../skills/easyecs/SKILL.md), `npx skills add JasonXuDeveloper/EasyEcs`), `llms.txt` and Markdown copies. |
 | [Design decisions](https://ecs.xgamedev.net/en/docs/decisions) | [decisions.mdx](decisions.mdx) | Why EasyEcs is the way it is. |
 | [Roadmap](https://ecs.xgamedev.net/en/docs/roadmap) | [roadmap.mdx](roadmap.mdx) | What is planned and what was dropped. |
 | [Changelog](https://ecs.xgamedev.net/en/docs/changelog) | [changelog.mdx](changelog.mdx) | What changed in each release. |

@@ -6,123 +6,189 @@
 [![.NET 10+](https://img.shields.io/badge/.NET-10%2B-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet)
 [![License: MIT](https://img.shields.io/github/license/JasonXuDeveloper/EasyEcs)](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/LICENSE)
 
-**EasyEcs is a high-performance archetype Entity Component System (ECS) for C# and .NET 10 and later**, for anything
-that updates many entities every frame or tick: game servers, Godot 4 games, simulations and real-time backends.
-
-- **Fast without tricks in your code.** You write a plain C# method for one entity. A source generator runs it over
-  many entities at once: up to 16 per CPU instruction (SIMD) where the work is arithmetic.
-- **No GC pauses from the ECS.** Once warmed up, EasyEcs creates no garbage while your game or server runs.
-- **Mistakes fail the build.** A bundled analyzer finds them as you type and offers the fix.
+**A high-performance C# Entity Component System (ECS) with a simple API and an official skill for AI coding agents.**
 
 <!-- bench:intro -->
-One update of **100,000 entities** through nine game systems takes **717 μs** (about 4% of a frame at 60 fps) and creates **no garbage**. In 42 head-to-head benchmarks against Friflo.Engine.ECS, Arch and DefaultEcs,
-EasyEcs is faster in 37, within the measurement error in 2 and slower in 3
-([full comparison](https://ecs.xgamedev.net/en/docs/comparison#feature-by-feature)).
+**Fastest of four C# ECS libraries in our game server benchmark. 100,000 entities, 9 systems, 735 μs per tick, no garbage after warm-up.** [Compare all four](https://ecs.xgamedev.net/en/docs/comparison#the-same-server-tick)
 <!-- /bench:intro -->
 
-**Documentation: [ecs.xgamedev.net](https://ecs.xgamedev.net)** (English · [中文](https://ecs.xgamedev.net/zh)) ·
-**[Getting started](https://ecs.xgamedev.net/en/docs/getting-started)** ·
-**[Live demo](https://ecs.xgamedev.net/en/docs/demo)**
+Write your game rules in plain C#. EasyEcs generates SIMD loops for suitable methods, combines compatible passes
+and adapts parallel work to the cost of each update. Use it for game servers, Godot 4 games, simulations and
+real-time applications on .NET 10+.
+
+[Quickstart](https://ecs.xgamedev.net/en/docs/getting-started) ·
+[AI agents](https://ecs.xgamedev.net/en/docs/ai) ·
+[Live particle demo](https://ecs.xgamedev.net/en/docs/demo) ·
+[Benchmarks](https://ecs.xgamedev.net/en/docs/comparison) ·
+[Docs](https://ecs.xgamedev.net/en/docs) · [中文文档](https://ecs.xgamedev.net/zh/docs)
+
+**Add EasyEcs** to your .NET project. The source generator, analyzer and code fixes are included.
 
 ```bash
-dotnet add package EasyEcs        # generator, analyzer and Nino included
+dotnet add package EasyEcs
 ```
 
-**Try it in your browser:** set the [live particle demo](https://ecs.xgamedev.net/en/docs/demo) to **100k**, then
-move your pointer across the particles. The demo's C# runs through Mono AOT to WebAssembly. Its
-[movement](demo/EasyEcs.Demo/Systems/MovementSystem.cs) and [drag](demo/EasyEcs.Demo/Systems/DragSystem.cs) systems
-are plain `[ForEach]` methods written for one particle, which the generator turns into vector loops.
+**Using an AI coding agent?** Install the optional [EasyEcs skill](https://ecs.xgamedev.net/en/docs/ai#agent-skill)
+in your project. It covers component design, parallel work, performance and how to fix analyzer diagnostics.
 
-<a href="https://ecs.xgamedev.net/en/docs/demo"><img src="docs/public/demo-vortex-100k.png" alt="The EasyEcs browser demo moving 100,000 sparks" width="560"></a>
+```bash
+npx skills add JasonXuDeveloper/EasyEcs
+```
 
-## Example
+The [Agent Skills](https://agentskills.io) format works with Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI,
+OpenCode, Antigravity, Cline, Kiro CLI, Trae, Qwen Code, Kimi Code CLI and
+[other agents](https://github.com/vercel-labs/skills/blob/main/docs/agents.md).
+For chat assistants, share the [docs index](https://ecs.xgamedev.net/llms.txt) or a page as Markdown.
 
-Data is plain structs, each system is one `[ForEach]` method, and systems cooperate only through the data they write:
+## 100,000 monsters. Write the rule for two.
 
+Try this prompt with your agent:
+
+> Calculate the push on each monster in a crowd. Push nearby monsters apart and nudge each one toward
+> its neighbors' velocity. Reset the push every tick. Don't write a spatial grid by hand.
+
+Here's the rule from the [crowd benchmark](https://github.com/JasonXuDeveloper/EasyEcs/blob/master/benchmarks/EasyEcs.Benchmark/Locality/CrowdPairs.cs)
+as a system. Each monster has a position, a velocity and a push to apply when it moves.
+
+<!-- crowd:system -->
 ```csharp
 using EasyEcs;
 
-public record struct Position(float X, float Y) : IComponent;
-public record struct Velocity(float X, float Y) : IComponent;
-public record struct Health(int Value) : IComponent, ITracked; // writes are tracked
-public struct Dead : IComponent;                               // a tag
-public record struct Clock(float Dt) : ISingletonComponent;    // one value per world
-
 [EcsSystem]
-public ref struct MovementSystem
+public ref struct SeparationSystem
 {
-    [ForEach, Without<Dead>]                                   // in reads, ref writes
-    static void Move(ref Position p, in Velocity v, in Clock clock)
-    {
-        p.X += v.X * clock.Dt;
-        p.Y += v.Y * clock.Dt;
-    }
-}
+    const float Range2 = 1f, Drag = 0.5f;
 
-[EcsSystem, UpdateAfter<MovementSystem>]                       // registration order otherwise
-public ref struct DeathSystem
-{
-    [ForEach, Without<Dead>, Changed<Health>]                  // written since last run
-    static void Die(Entity unit, in Health hp)
+    [ForEach]
+    static void Reset(ref Push push) => push = default;
+
+    [ForEach(Parallel = true)]
+    static void Separate(in Position position, in Velocity velocity,
+        ref Push push, [Neighbor] in Position other,
+        [Neighbor] in Velocity otherVelocity)
     {
-        if (hp.Value <= 0) unit.SetDead();                     // visible at once
+        float dx = position.X - other.X, dy = position.Y - other.Y;
+        float d2 = dx * dx + dy * dy;
+        if (d2 >= Range2 || d2 == 0) return;
+
+        float weight = Range2 - d2;
+        push.X += weight * (dx + Drag * (otherVelocity.X - velocity.X));
+        push.Y += weight * (dy + Drag * (otherVelocity.Y - velocity.Y));
     }
 }
 ```
 
-The host owns the world and ticks it:
-
-```csharp
-using var world = new World();
-world.SetClock(1 / 30f);                                       // set the singleton first
-world.AddSystem<MovementSystem>();
-world.AddSystem<DeathSystem>();
-
-var hero = world.CreateEntity(new Position(0, 0), new Velocity(1, 0), new Health(100));
-world.Update();                                                // one tick; creates no garbage
-hero.SetHealth(0);                                             // DeathSystem sees it
-world.Update();
-System.Console.WriteLine(hero.IsDead);                         // True
+```mermaid
+flowchart TB
+    A["Current monster<br/>Position, Velocity"] -->|in: read| S[Separate]
+    B["Neighbor<br/>Position, Velocity"] -->|Neighbor + in: read| S
+    S -->|ref: add to| P["Current monster's Push"]
 ```
+
+`[Neighbor]` supplies the other monster's components. Both positions and velocities are read-only (`in`).
+Only the current monster's `Push` changes (`ref`). The distance check excludes monsters at or beyond the radius
+and any at exactly the same point, including the monster itself.
 
 <details>
-<summary>What the generator writes for <code>Move</code></summary>
+<summary>Run the example: add these types below the system in Program.cs</summary>
 
-`Move` above is written for one entity. EasyEcs keeps all positions side by side in memory, and all velocities too, so the
-generator can write a loop that loads, adds and stores 8 entities at a time (trimmed here; the few left at the end run
-`Move` itself):
+<!-- crowd:program -->
+```csharp
+public record struct Position(float X, float Y) : IComponent;
+public record struct Velocity(float X, float Y) : IComponent;
+public record struct Push(float X, float Y) : IComponent;
 
-```csharp doccheck=skip
-// As it runs with AVX-512, with readable names; other processors run it over Vector256 or Vector128
-var dt = Vector512.Create(clock.Dt);                     // read once, not per row
-for (; i < end; i += Vector512<float>.Count)             // 16 floats: the X and Y of 8 entities
+public static class Program
 {
-    var position = Vector512.LoadUnsafe(ref positions, i);
-    var velocity = Vector512.LoadUnsafe(ref velocities, i);
-    position = position + velocity * dt;
-    position.StoreUnsafe(ref positions, i);
+    public static void Main()
+    {
+        using var world = new World();
+        world.AddSystem<SeparationSystem>();
+        var left = world.CreateEntity(new Position(0, 0), new Velocity(), new Push());
+        world.CreateEntity(new Position(0.5f, 0), new Velocity(), new Push());
+        world.Update();
+        System.Console.WriteLine(left.Push.X); // -0.375
+        System.Console.WriteLine(world.DescribeSchedule());
+    }
 }
+```
+
+Replace the contents of a .NET 10+ console project's `Program.cs` with the two blocks and run `dotnet run`.
+With both monsters at rest, the one on the left gets a push to the left. The schedule describes the generated loops.
+
+</details>
+
+<details>
+<summary>How does EasyEcs find nearby monsters?</summary>
+
+The generator reads the radius from the distance check. EasyEcs keeps nearby positions close in memory
+and skips whole groups that are too far apart. The method still checks the exact distance.
+[Neighbor search and its limits](https://ecs.xgamedev.net/en/docs/guide/performance/pairs#cutoff)
+
+</details>
+
+<details>
+<summary>What the generator writes: the SIMD loop</summary>
+
+One neighbor is compared with several monsters at once. This is the inner step for X, trimmed and renamed.
+`Vector<float>` adapts to the CPU. The loop writes back once it has visited the group's candidate neighbors.
+
+<!-- crowd:vector -->
+```csharp doccheck=skip
+// Broadcast one neighbor across the current monsters.
+var dx = x - Vector.Create(other.X);
+var dy = y - Vector.Create(other.Y);
+var d2 = dx * dx + dy * dy;
+var skip = Vector.GreaterThanOrEqual(d2, range2) | Vector.Equals(d2, zero);
+var next = pushX + (range2 - d2) * (dx + drag * (Vector.Create(otherVelocity.X) - vx));
+// Keep the old push for inactive or out-of-range lanes.
+pushX = Vector.ConditionalSelect(active & ~skip, next, pushX);
 ```
 
 </details>
 
-[A full battle server](https://ecs.xgamedev.net/en/docs/example) uses most features
-(parallel steering, replication by change tracking and removal detection, NPC kinds as prefabs, bags of loot in
-dynamic buffers, indexes, relations, snapshots, system groups, struct jobs) in one world; it is the battle server
-benchmark below and the world of the scenario tests. The step-by-step tutorial is
-[Getting started](https://ecs.xgamedev.net/en/docs/getting-started).
+<details>
+<summary>How does Parallel = true split the work?</summary>
+
+The generated call (names shortened) passes two filters and the number of spatial axes, not a thread count:
+
+<!-- crowd:parallel -->
+```csharp doccheck=skip
+SeparateJob job = default;
+world.ForPairsParallel<Position, PositionOrder, SeparateJob>(
+    ref job, in rows, in neighbors, 2);
+```
+
+The runtime hands out chunks of current monsters. Threads can read the same neighbor, but only one thread
+writes each monster's push. Small jobs can stay on the calling thread.
+
+</details>
+
+<!-- bench:crowd -->
+| Push calculation for 100,000 monsters | Time per tick | Allocated |
+|---|---:|---:|
+| Grid of entity IDs | 110 ms | 0 B |
+| Grid of copied components | 46.7 ms | 0 B |
+| EasyEcs, one thread | 5.14 ms | 0 B |
+| EasyEcs, parallel | 2.73 ms | 0 B |
+<!-- /bench:crowd -->
+
+About 24 neighbors per monster. Includes clearing and accumulating pushes, not movement or rendering.
+[Benchmark setup and results](https://ecs.xgamedev.net/en/docs/guide/performance/pairs#what-it-costs)
 
 ## Why EasyEcs
 
-- **SIMD without writing it.** A `[ForEach]` method over numbers runs on many entities at once, the way Unity's Burst
-  compiles a job, with the same results bit for bit. No vector types in your code.
+- **Separate rules, one loop.** Keep gravity and movement in separate methods. EasyEcs can
+  [combine compatible passes](https://ecs.xgamedev.net/en/docs/guide/basics/systems#fusion) without changing their results.
+- **SIMD without hand-written vectors.** Write the arithmetic for one entity. `SimdMode.Require` makes the build fail if a later edit
+  prevents the generator from producing a vector loop.
 - **No garbage.** Once every list has grown to the size your game needs (the warm-up), updating, querying, spawning and
   destroying allocate no memory, so the GC has nothing to collect. Unit tests guard it.
 - **Changes apply at once.** Spawn, destroy, add and remove components in the middle of a loop; there is no command buffer
   to flush. Turning a status such as `Stunned` on and off flips one bit, so a state can simply be a component.
 - **React to changes, not to events.** `[Changed<T>]` visits only the entities written since a system last ran, writes
   through `ref` included, and `[Removed<T>]` finds the entities that lost a component.
-- **Mistakes fail the build.** The bundled analyzer (EECS002-EECS140, with code fixes) reports stateful systems, systems
+- **Build-time checks.** The bundled analyzer (with code fixes) reports stateful systems, systems
   that call each other, parallel code that would race, structural changes off the owner thread and more, and says why a
   method could not use SIMD.
 - **Parallel without locks.** `[ForEach(Parallel = true)]` spreads a method over the cores; `Reduce<T>`, `Emit<T>`,
@@ -134,12 +200,25 @@ benchmark below and the world of the scenario tests. The step-by-step tutorial i
 - **Callable from C, Rust, Node and Go.** `EasyEcs.Native` publishes a world as a C shared library, and the build writes
   the bindings.
 
+For large worlds, [prefetch scattered reads](https://ecs.xgamedev.net/en/docs/guide/basics/entities-and-components#prefetch),
+[spread work across ticks](https://ecs.xgamedev.net/en/docs/features#slices) or
+[cap the work per update](https://ecs.xgamedev.net/en/docs/features#max-rows).
+Quiet [grid tiles](https://ecs.xgamedev.net/en/docs/guide/performance/settling-steps#sleep) sleep until something can change them.
+[Reused snapshots](https://ecs.xgamedev.net/en/docs/guide/saves/snapshots) can skip untouched tracked data when the structure stays the same.
+
+**Check what changed after an edit.** `world.DescribeSchedule()` shows which methods got SIMD loops, which
+share a pass and why systems wait. Turn on `WorldOptions.MeasureSystems` to inspect actual
+[per-system times and allocations](https://ecs.xgamedev.net/en/docs/guide/production/diagnostics#timing).
+
 ## Performance
 
 The headline benchmark is a whole server tick of nine systems (movement, AOI, combat, status effects, death, respawn,
 projectiles and more), with entities that spawn, die, gain and lose components every tick
 ([what it simulates](https://ecs.xgamedev.net/en/docs/performance#benchmarks)). The battle server row runs the [example](https://ecs.xgamedev.net/en/docs/example), which uses
 most features (no grids or saves).
+
+<details>
+<summary>Standalone benchmarks: one world, four worlds and the battle server</summary>
 
 <!-- bench:tick -->
 BenchmarkDotNet 0.15.2, .NET 10.0.16, INTEL XEON PLATINUM 8573C 2.30GHz, 2 cores, Ubuntu 26.04.1 LTS.
@@ -161,6 +240,8 @@ More benchmarks and how to run them are in [Performance](https://ecs.xgamedev.ne
 dotnet run -c Release --project benchmarks/EasyEcs.Benchmark -- --filter '*'
 ```
 
+</details>
+
 ## Compared with other ECS libraries
 
 <!-- bench:comparison-summary -->
@@ -170,8 +251,16 @@ faster in 37, within the measurement error in 2 and slower in 3. "Its time vs Ea
 fastest other library over the time of EasyEcs (2× = it takes twice as long); the site sorts the same data live
 ([feature by feature](https://ecs.xgamedev.net/en/docs/comparison#feature-by-feature)).
 
-The full server tick over 100,000 entities, with what each library allocates per tick: EasyEcs 735 μs (0 B), Friflo.Engine.ECS 1.31 ms (0 B), Arch 1.94 ms (0 B), DefaultEcs 4.18 ms (60.9 KB).
+| Same server tick, 100,000 entities | Time | Allocated |
+|---|---:|---:|
+| EasyEcs | 735 μs | 0 B |
+| Friflo.Engine.ECS | 1.31 ms | 0 B |
+| Arch | 1.94 ms | 0 B |
+| DefaultEcs | 4.18 ms | 60.9 KB |
 <!-- /bench:comparison-summary -->
+
+<details>
+<summary>Compare individual operations, including close results and losses</summary>
 
 <!-- bench:comparison-tables -->
 The 10 biggest of 35 clear leads (the next-fastest library takes at least 1.25 times as long):
@@ -245,7 +334,10 @@ The 10 biggest of 35 clear leads (the next-fastest library takes at least 1.25 t
 </details>
 <!-- /bench:comparison-tables -->
 
-What each library has built in:
+</details>
+
+<details>
+<summary>What each library has built in</summary>
 
 | | EasyEcs | Friflo.Engine.ECS | Arch | DefaultEcs |
 |---|:-:|:-:|:-:|:-:|
@@ -264,6 +356,8 @@ What each library has built in:
 | Godot 4 (.NET) | ✅ net10.0+ project | ✅ | ✅ | ✅ |
 | Unity / netstandard | ❌ net10.0+ | ✅ | ✅ | ✅ |
 
+</details>
+
 ## When to use it
 
 | Good fit | Probably not |
@@ -278,6 +372,9 @@ What each library has built in:
 [Features](https://ecs.xgamedev.net/en/docs/features) describes each one with what it costs and when to use it, [What to use when](https://ecs.xgamedev.net/en/docs/choose)
 picks between them by task, and [API and complexity](https://ecs.xgamedev.net/en/docs/api) lists every call.
 
+<details>
+<summary>All guides by task</summary>
+
 | Job | Guide pages |
 |---|---|
 | Data | [Entities, components and tags](https://ecs.xgamedev.net/en/docs/guide/basics/entities-and-components), [prefabs and cloning](https://ecs.xgamedev.net/en/docs/guide/basics/prefabs), [singletons](https://ecs.xgamedev.net/en/docs/guide/basics/singletons), [dynamic buffers](https://ecs.xgamedev.net/en/docs/guide/data/dynamic-buffers), [structural changes](https://ecs.xgamedev.net/en/docs/guide/changes/structural-changes), [bulk changes](https://ecs.xgamedev.net/en/docs/guide/changes/bulk), [cleanup and disable](https://ecs.xgamedev.net/en/docs/guide/changes/cleanup-and-disable) |
@@ -287,6 +384,8 @@ picks between them by task, and [API and complexity](https://ecs.xgamedev.net/en
 | Finding | [Value indexes and relations](https://ecs.xgamedev.net/en/docs/guide/data/indexes-and-relations), [hierarchy](https://ecs.xgamedev.net/en/docs/guide/data/hierarchy), [table groups](https://ecs.xgamedev.net/en/docs/guide/data/groups) |
 | Saving | [Snapshots](https://ecs.xgamedev.net/en/docs/guide/saves/snapshots), [saves and restarts](https://ecs.xgamedev.net/en/docs/guide/saves/saves), [migration and plugin unloading](https://ecs.xgamedev.net/en/docs/guide/saves/migration-and-unload) |
 | Operating | [Timing and introspection](https://ecs.xgamedev.net/en/docs/guide/production/diagnostics), [analyzer rules](https://ecs.xgamedev.net/en/docs/guide/help/analyzer), [other languages](https://ecs.xgamedev.net/en/docs/guide/production/interop) |
+
+</details>
 
 ## Documentation
 
@@ -302,17 +401,10 @@ Start with [Getting started](https://ecs.xgamedev.net/en/docs/getting-started); 
 | [Architecture](https://ecs.xgamedev.net/en/docs/architecture) | Storage, memory layout, archetypes, id recycling, iteration safety, generators. |
 | [Migration guide](https://ecs.xgamedev.net/en/docs/migration) | What to change when upgrading: between 4.x releases, from v3 to v4 and from v2 to v3. |
 
-### With an AI assistant
+Try the [particle demo](https://ecs.xgamedev.net/en/docs/demo) in your browser or walk through the
+[battle server](https://ecs.xgamedev.net/en/docs/example) from steering to replication.
 
-Install the EasyEcs skill, and Claude Code, Cursor, Codex, Copilot or any agent that reads
-[Agent Skills](https://agentskills.io) follows the EasyEcs rules when it writes your ECS code:
-
-```bash
-npx skills add JasonXuDeveloper/EasyEcs
-```
-
-[Using EasyEcs with AI assistants](https://ecs.xgamedev.net/en/docs/ai#agent-skill) covers the skill, `llms.txt` and the
-Markdown copy of every page.
+<a href="https://ecs.xgamedev.net/en/docs/demo"><img src="https://raw.githubusercontent.com/JasonXuDeveloper/EasyEcs/master/docs/public/demo-vortex-100k.png" alt="The EasyEcs browser demo moving 100,000 sparks" width="560"></a>
 
 ## What's new in 4.8
 

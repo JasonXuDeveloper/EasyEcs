@@ -7,7 +7,13 @@
  * <FeatureComparison /> and <LeadChart />, the home page, the social cards
  * and llms.txt.
  */
-import { type BenchRow, benchRows, splitMethod } from './benchmarks';
+import {
+  type BenchRow,
+  benchRows,
+  formatTime,
+  peers,
+  splitMethod,
+} from './benchmarks';
 import type { Locale } from './i18n';
 
 type Text = Record<Locale, string>;
@@ -668,4 +674,23 @@ export function featureCounts(library?: string) {
     close: count((r) => r.tier === 'close'),
     behind: count((r) => r.tier === 'behind'),
   };
+}
+
+/** Use the same run for the time, allocation and rank on every public surface. */
+export function serverHeadline(lang: Locale) {
+  const entries = peers();
+  const tick = entries.find((p) => p.ours)?.row;
+  if (!tick) throw new Error('Missing EasyEcs server comparison');
+  const counts = featureCounts();
+  const fastest =
+    entries.length === 4 &&
+    entries[0].ours &&
+    entries[1].row.meanNs > tick.meanNs &&
+    counts.ahead * 2 > counts.total &&
+    counts.slower * 10 <= counts.total;
+  const time = formatTime(tick.meanNs);
+  const clean = tick.allocatedBytes === 0;
+  return lang === 'zh'
+    ? `${fastest ? '在游戏服务器基准测试中，EasyEcs 是四款 C# ECS 里最快的。' : '游戏服务器实测：'}10 万个实体，9 个系统，每轮 ${time}${clean ? '，预热后不产生 GC 垃圾' : ''}。`
+    : `${fastest ? 'Fastest of four C# ECS libraries in our game server benchmark.' : 'Game server benchmark:'} 100,000 entities, 9 systems, ${time} per tick${clean ? ', no garbage after warm-up' : ''}.`;
 }
